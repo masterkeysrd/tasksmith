@@ -3,6 +3,8 @@ package ripgrep
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,10 +12,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 )
 
 func newHostRunner(workDir string) *Runner {
-	return New(func(ctx context.Context, name string, args []string, dir string) ([]byte, int, error) {
+	return New(func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
 		cmdDir := workDir
 		if dir != "" && dir != "." {
 			if filepath.IsAbs(dir) {
@@ -24,14 +28,15 @@ func newHostRunner(workDir string) *Runner {
 		}
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir = cmdDir
-		out, err := cmd.Output()
+		cmd.Stdout = stdout
+		err := cmd.Run()
 		if err != nil {
 			if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-				return out, exitErr.ExitCode(), nil
+				return exitErr.ExitCode(), nil
 			}
-			return nil, -1, err
+			return -1, err
 		}
-		return out, 0, nil
+		return 0, nil
 	})
 }
 
@@ -77,9 +82,9 @@ func TestRunner_IsAvailable_Mock(t *testing.T) {
 
 	// 2. Mock missing/failing rg
 	var calls atomic.Int32
-	failingRunner := New(func(ctx context.Context, name string, args []string, dir string) ([]byte, int, error) {
+	failingRunner := New(func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
 		calls.Add(1)
-		return nil, -1, errors.New("command not found")
+		return -1, errors.New("command not found")
 	})
 
 	if failingRunner.IsAvailable(ctx) {
@@ -99,12 +104,12 @@ func TestRunner_IsAvailable_Mock(t *testing.T) {
 
 	// 3. Mock available rg
 	var successCalls atomic.Int32
-	successRunner := New(func(ctx context.Context, name string, args []string, dir string) ([]byte, int, error) {
+	successRunner := New(func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
 		successCalls.Add(1)
 		if name == "rg" && len(args) > 0 && args[0] == "--version" {
-			return []byte("ripgrep 14.1.0\n"), 0, nil
+			return 0, nil
 		}
-		return nil, 0, nil
+		return 0, nil
 	})
 
 	if !successRunner.IsAvailable(ctx) {
@@ -196,7 +201,7 @@ func TestSearch(t *testing.T) {
 	}
 
 	// 1. Literal search
-	matches, err := runner.Search(ctx, "", "Hello World", SearchOptions{Literal: true})
+	matches, _, err := runner.Search(ctx, "", "Hello World", SearchOptions{Literal: true})
 	if err != nil {
 		t.Fatalf("Search(Hello World) error: %v", err)
 	}
@@ -209,7 +214,7 @@ func TestSearch(t *testing.T) {
 	}
 
 	// 2. Case-insensitive search
-	matches, err = runner.Search(ctx, "", "hello world", SearchOptions{
+	matches, _, err = runner.Search(ctx, "", "hello world", SearchOptions{
 		Literal:         true,
 		CaseInsensitive: true,
 	})
@@ -221,7 +226,11 @@ func TestSearch(t *testing.T) {
 	}
 
 	// 3. Include filter
-	matches, err = runner.Search(ctx, "", "package", SearchOptions{Include: "*.txt"})
+	include, err := fsutils.Compile("*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches, _, err = runner.Search(ctx, "", "package", SearchOptions{Include: include})
 	if err != nil {
 		t.Fatalf("Search(with include) error: %v", err)
 	}
@@ -229,12 +238,84 @@ func TestSearch(t *testing.T) {
 		t.Errorf("expected 0 matches in *.txt for 'package', got %v", matches)
 	}
 
+	for name, content := range map[string]string{
+		".gitignore":  "ignored.txt\n",
+		"ignored.txt": "needle\n",
+		"large.txt":   "needle\n",
+		"small.txt":   "before\nneedle\nafter\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Truncate(filepath.Join(dir, "large.txt"), MaxFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	matches, truncated, err := runner.Search(ctx, ".", "needle", SearchOptions{ContextLines: 1, Include: include})
+	if err != nil || truncated || len(matches) != 1 || matches[0].Path != "small.txt" ||
+		!slices.Equal(matches[0].Before, []string{"before"}) || !slices.Equal(matches[0].After, []string{"after"}) {
+		t.Fatalf("context matches: %+v, truncated=%t err=%v", matches, truncated, err)
+	}
+
 	// 4. No matches -> returns nil, nil
-	matches, err = runner.Search(ctx, "", "ZzZzNonExistentZzZz")
+	matches, _, err = runner.Search(ctx, "", "ZzZzNonExistentZzZz")
 	if err != nil {
 		t.Fatalf("Search(nonexistent) error: %v", err)
 	}
 	if len(matches) != 0 {
 		t.Errorf("expected 0 matches, got %v", matches)
+	}
+}
+
+func TestSearchStopsProducerAfterContext(t *testing.T) {
+	written := 0
+	r := New(func(ctx context.Context, name string, args []string, dir string, out io.Writer) (int, error) {
+		if args[0] == "--version" {
+			return 0, nil
+		}
+		for i := 1; i <= 10000; i++ {
+			_, err := fmt.Fprintf(out, `{"type":"match","data":{"path":{"text":"a"},"line_number":%d,"lines":{"text":"hit"}}}`+"\n", i)
+			if err != nil {
+				return -1, err
+			}
+			written++
+		}
+		return 0, nil
+	})
+	matches, truncated, err := r.Search(t.Context(), ".", "hit", SearchOptions{Limit: 1, ContextLines: 2})
+	if err != nil || !truncated || len(matches) != 1 || len(matches[0].After) != 2 || written > 4 {
+		t.Fatalf("matches=%v truncated=%t written=%d err=%v", matches, truncated, written, err)
+	}
+}
+
+func TestSearchPassesSafeGlobAndSkipsExcludedUnreadableFiles(t *testing.T) {
+	ctx := t.Context()
+	dir := setupRipgrepTestTree(t)
+	runner := newHostRunner(dir)
+	if !runner.IsAvailable(ctx) {
+		t.Skip("ripgrep (rg) binary not installed on host")
+	}
+
+	// Create an unreadable file excluded by *.go; rg must not open it.
+	unreadable := filepath.Join(dir, "blocked.log")
+	if err := os.WriteFile(unreadable, []byte("package secret\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+
+	include, err := fsutils.Compile("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	matches, _, err := runner.Search(ctx, "", "Hello World", SearchOptions{
+		Literal: true,
+		Include: include,
+	})
+	if err != nil {
+		t.Fatalf("Search with *.go failed on excluded unreadable file: %v", err)
+	}
+	if len(matches) != 1 || matches[0].Path != "pkg/util/util.go" {
+		t.Fatalf("matches = %+v, want pkg/util/util.go", matches)
 	}
 }

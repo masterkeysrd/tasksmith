@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -251,6 +252,23 @@ func TestStats(t *testing.T) {
 	})
 }
 
+func TestUnifiedWithStatsLargeMiddle(t *testing.T) {
+	const n = 10000
+	prefix := strings.Repeat("prefix\n", n)
+	suffix := strings.Repeat("suffix\n", n)
+	a := prefix + strings.Repeat("old\n", n) + suffix
+	b := prefix + strings.Repeat("new\n", n) + suffix
+
+	text, added, removed := UnifiedWithStats("a", "b", a, b)
+	if added != n || removed != n || strings.Count(text, " prefix\n") != 3 || strings.Count(text, " suffix\n") != 3 {
+		t.Fatalf("incorrect trimmed replacement: +%d -%d", added, removed)
+	}
+	wantAdded, wantRemoved := Stats(a, b)
+	if text != FormatUnified("a", "b", a, b) || added != wantAdded || removed != wantRemoved {
+		t.Fatal("combined result differs from separate operations")
+	}
+}
+
 func TestMerge3(t *testing.T) {
 	t.Run("Non-overlapping changes merge cleanly", func(t *testing.T) {
 		ancestor := []string{"1", "2", "3", "4", "5"}
@@ -291,4 +309,56 @@ func TestMerge3(t *testing.T) {
 			t.Errorf("merged = %v, want %v", merged, left)
 		}
 	})
+}
+
+func BenchmarkMyersRewrite(b *testing.B) {
+	a, bLines := make([]string, 10000), make([]string, 10000)
+	for i := range a {
+		a[i] = "old"
+		bLines[i] = "new"
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		MyersDiff(a, bLines)
+	}
+}
+
+func TestMyersDiffMediumEditAndMerge3NoFalseConflict(t *testing.T) {
+	baseLines := make([]string, 500)
+	for i := range baseLines {
+		baseLines[i] = fmt.Sprintf("line-%03d", i)
+	}
+	base := strings.Join(baseLines, "\n") + "\n"
+
+	// Left adds 1 line near the top and 300 lines near the bottom (> 256 edits),
+	// leaving 490+ interior lines completely untouched.
+	var leftLines []string
+	leftLines = append(leftLines, baseLines[:5]...)
+	leftLines = append(leftLines, "added-import")
+	leftLines = append(leftLines, baseLines[5:495]...)
+	for i := range 300 {
+		leftLines = append(leftLines, fmt.Sprintf("new-fn-line-%03d", i))
+	}
+	leftLines = append(leftLines, baseLines[495:]...)
+	left := strings.Join(leftLines, "\n") + "\n"
+
+	// Right edits an unrelated interior line (line 250).
+	rightLines := append([]string(nil), baseLines...)
+	rightLines[250] = "right-edited-250"
+
+	_, add, del := UnifiedWithStats("a", "b", base, left)
+	if add != 301 || del != 0 {
+		t.Fatalf("stats = (+%d -%d), want (+301 -0)", add, del)
+	}
+
+	mergedLines, hasConflict := Merge3(baseLines, leftLines, rightLines)
+	if hasConflict {
+		t.Fatal("Merge3 reported false conflict on non-overlapping >256-line edit")
+	}
+	merged := strings.Join(mergedLines, "\n")
+	if !strings.Contains(merged, "added-import") ||
+		!strings.Contains(merged, "new-fn-line-299") ||
+		!strings.Contains(merged, "right-edited-250") {
+		t.Fatal("merged output missing expected non-overlapping changes")
+	}
 }

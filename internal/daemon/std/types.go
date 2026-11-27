@@ -191,6 +191,8 @@ type GrepResult struct {
 
 // WriteRequest configures a file creation or overwrite operation via [Std.Write].
 type WriteRequest struct {
+	Prepared *WriteResult `json:"-"`
+
 	// Path is the target file path within the sandbox.
 	Path string `json:"path"`
 
@@ -230,6 +232,8 @@ type WriteResult struct {
 
 // EditRequest configures a targeted string replacement within a file via [Std.Edit].
 type EditRequest struct {
+	Prepared *EditResult `json:"-"`
+
 	// Path is the target file path within the sandbox.
 	Path string `json:"path"`
 

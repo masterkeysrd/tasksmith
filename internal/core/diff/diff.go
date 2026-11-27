@@ -48,29 +48,16 @@ type hunk struct {
 // string with 3 lines of context. It normalizes "\r\n" line endings to "\n".
 // If the contents are identical (after line splitting), it returns "".
 func FormatUnified(nameA, nameB, contentA, contentB string) string {
-	linesA := splitLines(contentA)
-	linesB := splitLines(contentB)
+	return formatUnified(nameA, nameB, MyersDiff(splitLines(contentA), splitLines(contentB)))
+}
 
-	if len(linesA) == 0 && len(linesB) == 0 {
-		return ""
-	}
+func UnifiedWithStats(nameA, nameB, contentA, contentB string) (string, int, int) {
+	edits := MyersDiff(splitLines(contentA), splitLines(contentB))
+	added, removed := editStats(edits)
+	return formatUnified(nameA, nameB, edits), added, removed
+}
 
-	edits := MyersDiff(linesA, linesB)
-	if len(edits) == 0 {
-		return ""
-	}
-
-	allEqual := true
-	for _, e := range edits {
-		if e.Op != OpEqual {
-			allEqual = false
-			break
-		}
-	}
-	if allEqual {
-		return ""
-	}
-
+func formatUnified(nameA, nameB string, edits []Edit) string {
 	hunks := groupEdits(edits, 3)
 	if len(hunks) == 0 {
 		return ""
@@ -116,13 +103,10 @@ func FormatUnified(nameA, nameB, contentA, contentB string) string {
 // Stats computes the number of inserted ([OpInsert]) and deleted ([OpDelete])
 // lines between contentA and contentB.
 func Stats(contentA, contentB string) (added int, removed int) {
-	linesA := splitLines(contentA)
-	linesB := splitLines(contentB)
-	if len(linesA) == 0 && len(linesB) == 0 {
-		return 0, 0
-	}
+	return editStats(MyersDiff(splitLines(contentA), splitLines(contentB)))
+}
 
-	edits := MyersDiff(linesA, linesB)
+func editStats(edits []Edit) (added, removed int) {
 	for _, e := range edits {
 		switch e.Op {
 		case OpInsert:
@@ -134,120 +118,134 @@ func Stats(contentA, contentB string) (added int, removed int) {
 	return added, removed
 }
 
-// MyersDiff implements the Myers shortest-edit-script algorithm to compute the
-// minimal sequence of [Edit] operations transforming slice a into slice b.
 func MyersDiff(a, b []string) []Edit {
-	n, m := len(a), len(b)
-	if n == 0 && m == 0 {
-		return nil
+	edits := make([]Edit, 0, len(a)+len(b))
+	const maxDistance = 4096
+	maxHalf := maxDistance/2 + 1
+	bufLen := 2*maxHalf + 3
+	vf := make([]int, bufLen)
+	vb := make([]int, bufLen)
+	return myersDiffRec(a, b, vf, vb, maxHalf, edits)
+}
+
+func appendEditLines(edits []Edit, lines []string, op Op) []Edit {
+	for _, line := range lines {
+		edits = append(edits, Edit{Op: op, Line: line})
+	}
+	return edits
+}
+
+func myersDiffRec(a, b []string, vf, vb []int, maxHalf int, edits []Edit) []Edit {
+	prefix := 0
+	for prefix < min(len(a), len(b)) && a[prefix] == b[prefix] {
+		prefix++
+	}
+	i, j := len(a), len(b)
+	for i > prefix && j > prefix && a[i-1] == b[j-1] {
+		i--
+		j--
 	}
 
-	max := n + m
-	v := make([]int, 2*max+1)
-	vOffset := max
+	edits = appendEditLines(edits, a[:prefix], OpEqual)
+	midA, midB := a[prefix:i], b[prefix:j]
 
-	trace := make([][]int, 0, max+1)
-	found := false
-	var d int
+	switch {
+	case len(midA) == 0:
+		edits = appendEditLines(edits, midB, OpInsert)
+	case len(midB) == 0:
+		edits = appendEditLines(edits, midA, OpDelete)
+	default:
+		if s, ok := findMiddleSnake(midA, midB, vf, vb, maxHalf); ok {
+			edits = myersDiffRec(midA[:s.x0], midB[:s.y0], vf, vb, maxHalf, edits)
+			edits = appendEditLines(edits, midA[s.x0:s.x1], OpEqual)
+			edits = myersDiffRec(midA[s.x1:], midB[s.y1:], vf, vb, maxHalf, edits)
+		} else {
+			edits = appendEditLines(edits, midA, OpDelete)
+			edits = appendEditLines(edits, midB, OpInsert)
+		}
+	}
 
-	for d = 0; d <= max; d++ {
-		vCopy := make([]int, len(v))
-		copy(vCopy, v)
-		trace = append(trace, vCopy)
+	return appendEditLines(edits, a[i:], OpEqual)
+}
 
+type snake struct {
+	x0, y0 int
+	x1, y1 int
+}
+
+// findMiddleSnake implements Myers' linear-space middle-snake search (1986 §4b).
+// Callers must pass non-empty slices whose first and last elements already differ.
+func findMiddleSnake(a, b []string, vf, vb []int, maxHalf int) (snake, bool) {
+	n, m := len(a), len(b)
+	delta := n - m
+	if delta > 2*maxHalf || delta < -2*maxHalf {
+		return snake{}, false
+	}
+
+	odd := delta&1 != 0
+	half := min((n+m+1)/2, maxHalf)
+	offset := half + 1
+
+	vf[offset+1] = 0
+	vb[offset+1] = 0
+
+	for d := 0; d <= half; d++ {
 		for k := -d; k <= d; k += 2 {
 			var x int
-			kIdx := k + vOffset
-
-			if k == -d || (k != d && v[kIdx-1] < v[kIdx+1]) {
-				x = v[kIdx+1]
+			if k == -d || (k != d && vf[offset+k-1] < vf[offset+k+1]) {
+				x = vf[offset+k+1]
 			} else {
-				x = v[kIdx-1] + 1
+				x = vf[offset+k-1] + 1
 			}
-
 			y := x - k
-
+			x0, y0 := x, y
 			for x < n && y < m && a[x] == b[y] {
 				x++
 				y++
 			}
+			vf[offset+k] = x
 
-			v[kIdx] = x
-
-			if x >= n && y >= m {
-				found = true
-				break
+			if odd {
+				c := delta - k
+				if c >= -(d-1) && c <= d-1 && x0 <= n && y0 <= m && x+vb[offset+c] >= n {
+					if (x0 == n && y0 == m) || (x == 0 && y == 0) {
+						return snake{}, false
+					}
+					return snake{x0: x0, y0: y0, x1: x, y1: y}, true
+				}
 			}
 		}
-		if found {
-			break
+
+		for c := -d; c <= d; c += 2 {
+			var u int
+			if c == -d || (c != d && vb[offset+c-1] < vb[offset+c+1]) {
+				u = vb[offset+c+1]
+			} else {
+				u = vb[offset+c-1] + 1
+			}
+			w := u - c
+			u0, w0 := u, w
+			for u < n && w < m && a[n-1-u] == b[m-1-w] {
+				u++
+				w++
+			}
+			vb[offset+c] = u
+
+			if !odd {
+				k := delta - c
+				if k >= -d && k <= d && u0 <= n && w0 <= m && vf[offset+k]+u >= n {
+					sx, sy := n-u, m-w
+					tx, ty := n-u0, m-w0
+					if sx < 0 || sy < 0 || (sx == n && sy == m) || (tx == 0 && ty == 0) {
+						return snake{}, false
+					}
+					return snake{x0: sx, y0: sy, x1: tx, y1: ty}, true
+				}
+			}
 		}
 	}
 
-	if !found {
-		return nil
-	}
-
-	// Backtrack through the frontier trace to reconstruct the edit path.
-	type point struct{ x, y int }
-	var path []point
-	x, y := n, m
-	for d >= 0 {
-		k := x - y
-		kIdx := k + vOffset
-		vCurrent := trace[d]
-
-		var prevK int
-		if k == -d || (k != d && vCurrent[kIdx-1] < vCurrent[kIdx+1]) {
-			prevK = k + 1
-		} else {
-			prevK = k - 1
-		}
-
-		prevX := vCurrent[prevK+vOffset]
-		prevY := prevX - prevK
-
-		for x > prevX && y > prevY {
-			path = append(path, point{x, y})
-			x--
-			y--
-		}
-
-		if d > 0 {
-			path = append(path, point{x, y})
-		}
-		x, y = prevX, prevY
-		d--
-	}
-
-	// Reverse path into forward order.
-	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
-		path[i], path[j] = path[j], path[i]
-	}
-
-	edits := make([]Edit, 0, len(path))
-	currX, currY := 0, 0
-	for _, pt := range path {
-		if pt.x == currX+1 && pt.y == currY {
-			edits = append(edits, Edit{Op: OpDelete, Line: a[currX]})
-			currX++
-		} else if pt.x == currX && pt.y == currY+1 {
-			edits = append(edits, Edit{Op: OpInsert, Line: b[currY]})
-			currY++
-		} else if pt.x == currX+1 && pt.y == currY+1 {
-			edits = append(edits, Edit{Op: OpEqual, Line: a[currX]})
-			currX++
-			currY++
-		}
-	}
-
-	for currX < n && currY < m {
-		edits = append(edits, Edit{Op: OpEqual, Line: a[currX]})
-		currX++
-		currY++
-	}
-
-	return edits
+	return snake{}, false
 }
 
 // groupEdits clusters edits into hunks with up to context unchanged lines.

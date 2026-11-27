@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,10 +56,10 @@ const (
 	MaxGrepLimit = 500
 
 	// MaxGrepLineBytes is the maximum byte length of a matched or context line in Grep.
-	MaxGrepLineBytes = 500
+	MaxGrepLineBytes = ripgrep.MaxLineBytes
 
 	// MaxGrepBytes is the maximum total byte budget for Grep matches (32 KiB).
-	MaxGrepBytes = 32 * 1024
+	MaxGrepBytes = ripgrep.MaxResultBytes
 
 	// DefaultMaxFetchBytes is the default response body cap for Fetch (10 MiB).
 	DefaultMaxFetchBytes int64 = 10 * 1024 * 1024
@@ -125,16 +126,18 @@ func New(cfg Config) (*Std, error) {
 		sandbox: cfg.Sandbox,
 		tracker: cfg.Tracker,
 		logger:  cfg.Logger.ForComponent("std"),
-		rg: ripgrep.New(func(ctx context.Context, name string, args []string, dir string) ([]byte, int, error) {
+		rg: ripgrep.New(func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
 			res, err := cfg.Sandbox.Proc().Exec(ctx, sandbox.Command{
-				Name: name,
-				Args: args,
-				Dir:  dir,
+				Name:   name,
+				Args:   args,
+				Dir:    dir,
+				Stdout: stdout,
+				Stderr: io.Discard,
 			})
 			if err != nil {
-				return nil, -1, err
+				return -1, err
 			}
-			return res.Stdout, res.ExitCode, nil
+			return res.ExitCode, nil
 		}),
 		searchClient:   &http.Client{Timeout: DefaultSearchTimeout},
 		searchEndpoint: resolveSearchEndpoint(cfg.SearchEndpoint),
@@ -228,16 +231,4 @@ func isBinaryContent(data []byte) bool {
 		sniff = sniff[:binarySniffLen]
 	}
 	return bytes.IndexByte(sniff, 0) >= 0
-}
-
-func splitTextLines(content string) []string {
-	if content == "" {
-		return nil
-	}
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
 }

@@ -13,11 +13,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/ripgrep"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
@@ -1301,6 +1304,124 @@ func TestTrackerMRUCap(t *testing.T) {
 		want := min(n+1, maxRecentPaths)
 		if len(got) != want || cap(got) != want || got[0] != "latest" {
 			t.Errorf("input length %d: length %d, capacity %d", n, len(got), cap(got))
+		}
+	}
+}
+
+func TestStreamingViewAndFallbackSearch(t *testing.T) {
+	s, tracker, dir := newTestStd(t, false)
+	s.rg = nil
+
+	text := strings.Repeat("x", 1<<20) + "needle\r\nmatch\r\nlast"
+	file := filepath.Join(dir, "page.txt")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := s.View(t.Context(), ViewRequest{Path: "page.txt", Offset: 2, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Content != "match" || page.StartLine != 2 || page.EndLine != 2 ||
+		page.TotalLines != 3 || !page.Truncated || page.Hash != hash.SHA256Hex([]byte(text)) {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+	if h, _ := tracker.LastHash("page.txt"); h != page.Hash {
+		t.Fatalf("tracker hash = %s", h)
+	}
+
+	large := filepath.Join(dir, "large.txt")
+	if err := os.WriteFile(large, []byte("needle\n"+strings.Repeat("a", binarySniffLen)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(large, ripgrep.MaxFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := s.Grep(t.Context(), GrepRequest{
+		Path:         ".",
+		Include:      "*.txt",
+		Pattern:      "needle|match",
+		ContextLines: 1,
+		Limit:        1,
+	})
+	if err != nil || !result.Truncated || len(result.Matches) != 1 {
+		t.Fatalf("fallback: %+v, %v", result, err)
+	}
+	m := result.Matches[0]
+	if m.Path != "page.txt" || m.Column != (1<<20)+1 || len(m.After) != 1 || m.After[0] != "match" {
+		t.Fatalf("unexpected match: %+v", m)
+	}
+
+	// Fallback walk must stop immediately after collector.Truncated is set near EOF
+	// instead of descending into later directories/files.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hit\nhit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := filepath.Join(dir, "z_blocked.txt")
+	if err := os.WriteFile(unreadable, []byte("hit\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+
+	eofRes, err := s.Grep(t.Context(), GrepRequest{
+		Path:         ".",
+		Include:      "*.txt",
+		Pattern:      "hit",
+		ContextLines: 2,
+		Limit:        1,
+	})
+	if err != nil || !eofRes.Truncated || len(eofRes.Matches) != 1 {
+		t.Fatalf("EOF-adjacent truncation continued walking: res=%+v err=%v", eofRes, err)
+	}
+
+	if err := os.WriteFile(file, []byte(text+"\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.View(t.Context(), ViewRequest{Path: "page.txt", Limit: 1}); !errors.Is(err, ErrBinaryFile) {
+		t.Fatalf("late binary byte: %v", err)
+	}
+
+	pdf := filepath.Join(dir, "big.pdf")
+	if err := os.WriteFile(pdf, []byte("%PDF-1.7"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(pdf, 500<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.View(t.Context(), ViewRequest{Path: "big.pdf"}); !errors.Is(err, media.ErrTooLarge) {
+		t.Fatalf("oversize pdf: %v", err)
+	}
+}
+
+func TestPreparedEditRequiresMatchingAfterHash(t *testing.T) {
+	s, tracker, _ := newTestStd(t, false)
+	ctx := t.Context()
+	if _, err := s.Write(ctx, WriteRequest{Path: "f", Content: "before"}); err != nil {
+		t.Fatal(err)
+	}
+	req := EditRequest{Path: "f", OldText: "before", NewText: "preview", DryRun: true}
+	preview, err := s.Edit(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Prepared, req.DryRun, req.NewText = preview, false, "one\ntwo"
+	res, err := s.Edit(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := tracker.ChangesForPath("f")
+	if res.Diff == preview.Diff || res.Additions != 2 || len(changes) != 2 || changes[1].Additions != 2 {
+		t.Fatalf("stale edit stats: %+v", res)
+	}
+}
+
+func TestReadMediaRejectsSizeBeforePayload(t *testing.T) {
+	for _, modality := range []media.Modality{media.ModalityPDF, media.ModalityImage} {
+		size := media.MaxBytesForModality(modality) + 1
+		reader := iotest.ErrReader(errors.New("unexpected payload read"))
+		if _, err := readMedia(reader, modality, size); !errors.Is(err, media.ErrTooLarge) {
+			t.Fatalf("%s: %v", modality, err)
 		}
 	}
 }

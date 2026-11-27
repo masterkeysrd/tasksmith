@@ -9,7 +9,8 @@ import (
 
 // Glob represents a compiled glob pattern.
 type Glob struct {
-	re *regexp.Regexp
+	pattern string
+	re      *regexp.Regexp
 }
 
 // Compile compiles pattern into a [Glob].
@@ -81,7 +82,15 @@ func Compile(pattern string) (*Glob, error) {
 		return nil, fmt.Errorf("glob: invalid pattern %q: %w", pattern, err)
 	}
 
-	return &Glob{re: re}, nil
+	return &Glob{pattern: pattern, re: re}, nil
+}
+
+// Pattern returns the original glob pattern string.
+func (g *Glob) Pattern() string {
+	if g == nil {
+		return ""
+	}
+	return g.pattern
 }
 
 // Match reports whether text matches the compiled glob pattern.

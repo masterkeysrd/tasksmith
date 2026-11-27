@@ -1,14 +1,20 @@
 package std
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,33 +43,63 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 		return nil, fmt.Errorf("%w: path must refer to a file", ErrInvalidArgument)
 	}
 
-	data, err := s.sandbox.FS().ReadFile(ctx, normPath)
+	file, err := s.sandbox.FS().OpenFile(ctx, normPath, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
 
-	mediaInfo, isMedia := media.Detect(normPath, data)
-	var pages string
+	reader := bufio.NewReaderSize(file, 512)
+	prefix, err := reader.Peek(512)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+
+	mediaInfo, isMedia := media.Detect(normPath, prefix)
+	res := &ViewResult{Path: normPath}
+	var data []byte
+
 	if isMedia {
-		if err := media.CheckSize(mediaInfo.Modality, int64(len(data))); err != nil {
+		data, err = readMedia(reader, mediaInfo.Modality, info.Size())
+		if err != nil {
 			return nil, err
 		}
+		res.Hash = hash.SHA256Hex(data)
+		res.Media = &ViewMedia{
+			Modality: mediaInfo.Modality,
+			MIMEType: mediaInfo.MIMEType,
+			ByteSize: int64(len(data)),
+			Data:     data,
+		}
 		if mediaInfo.Modality == media.ModalityPDF {
-			pages, err = media.ParsePages(req.Pages)
+			res.Media.Pages, err = media.ParsePages(req.Pages)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrInvalidArgument, err)
 			}
 		}
-	} else if isBinaryContent(data) {
-		return nil, fmt.Errorf("%w: %s", ErrBinaryFile, normPath)
+	} else if err := readTextPage(ctx, reader, req, res); err != nil {
+		return nil, err
 	}
 
-	hash := hash.SHA256Hex(data)
-
-	if prevHash, ok := s.tracker.LastHash(normPath); ok && prevHash != "" && prevHash != hash {
+	if prevHash, ok := s.tracker.LastHash(normPath); ok && prevHash != "" && prevHash != res.Hash {
 		if prevContent, hasPriorChange := s.tracker.LastContent(normPath); hasPriorChange {
 			var add, del int
 			if !isMedia {
+				if _, err := file.Seek(0, io.SeekStart); err != nil {
+					return nil, err
+				}
+				data, err = io.ReadAll(file)
+				if err != nil {
+					return nil, err
+				}
+				if hash.SHA256Hex(data) != res.Hash {
+					return nil, fmt.Errorf("%w: %s", ErrFileModified, normPath)
+				}
 				add, del = diff.Stats(string(prevContent), string(data))
 			}
 			change := FileChange{
@@ -73,7 +109,7 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 					Tool:       "external",
 					Kind:       api.KindModified,
 					BeforeHash: prevHash,
-					AfterHash:  hash,
+					AfterHash:  res.Hash,
 					Additions:  add,
 					Deletions:  del,
 					Timestamp:  time.Now().UTC(),
@@ -88,26 +124,30 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 		}
 	}
 
-	if err := s.tracker.RecordRead(ctx, normPath, hash); err != nil {
+	if err := s.tracker.RecordRead(ctx, normPath, res.Hash); err != nil {
 		return nil, err
 	}
 
-	if isMedia {
-		return &ViewResult{
-			Path: normPath,
-			Hash: hash,
-			Media: &ViewMedia{
-				Modality: mediaInfo.Modality,
-				MIMEType: mediaInfo.MIMEType,
-				ByteSize: int64(len(data)),
-				Pages:    pages,
-				Data:     data,
-			},
-		}, nil
-	}
+	return res, nil
+}
 
-	lines := splitTextLines(string(data))
-	totalLines := len(lines)
+func readMedia(r io.Reader, modality media.Modality, size int64) ([]byte, error) {
+	if err := media.CheckSize(modality, size); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(r, media.MaxBytesForModality(modality)+1))
+	if err != nil {
+		return nil, err
+	}
+	if err := media.CheckSize(modality, int64(len(data))); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func readTextPage(ctx context.Context, src io.Reader, req ViewRequest, res *ViewResult) error {
+	digest := sha256.New()
+	reader := bufio.NewReader(io.TeeReader(src, digest))
 
 	offset := req.Offset
 	if offset <= 0 {
@@ -120,45 +160,68 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 		limit = MaxViewLimit
 	}
 
-	res := &ViewResult{
-		Path:       normPath,
-		TotalLines: totalLines,
-		Hash:       hash,
-	}
-
-	if totalLines == 0 || offset > totalLines {
-		return res, nil
-	}
-
-	startIdx := offset - 1
-	endIdx := startIdx + limit
-	if endIdx < totalLines {
-		res.Truncated = true
-	} else {
-		endIdx = totalLines
-	}
-
 	var selected []string
+	var line []byte
 	var contentBytes int
-	for i := startIdx; i < endIdx; i++ {
-		line, lineTrunc := strutils.TruncateLine(lines[i], MaxViewLineBytes, " ... [line truncated]")
-		if lineTrunc {
-			res.Truncated = true
+	var pageFull, partial bool
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		addedBytes := len(line)
-		if len(selected) > 0 {
-			addedBytes++
+		part, err := reader.ReadSlice('\n')
+		if err != nil && err != bufio.ErrBufferFull && err != io.EOF {
+			return err
 		}
-		if len(selected) > 0 && contentBytes+addedBytes > MaxViewBytes {
-			res.Truncated = true
+		if bytes.IndexByte(part, 0) >= 0 {
+			return fmt.Errorf("%w: %s", ErrBinaryFile, res.Path)
+		}
+		if len(part) == 0 && !partial {
 			break
 		}
-		selected = append(selected, line)
-		contentBytes += addedBytes
+
+		number := res.TotalLines + 1
+		keep := number >= offset && !pageFull && len(selected) < limit
+		if keep {
+			part = bytes.TrimSuffix(part, []byte{'\n'})
+			line = append(line, part[:min(len(part), MaxViewLineBytes+2-len(line))]...)
+		}
+		partial = err == bufio.ErrBufferFull
+		if partial {
+			continue
+		}
+
+		res.TotalLines++
+		if keep {
+			if err == nil {
+				line = bytes.TrimSuffix(line, []byte{'\r'})
+			}
+			text, truncated := strutils.TruncateLine(string(line), MaxViewLineBytes, " ... [line truncated]")
+			if len(selected) > 0 && contentBytes+len(text)+1 > MaxViewBytes {
+				pageFull = true
+			} else {
+				if len(selected) > 0 {
+					contentBytes++
+				}
+				contentBytes += len(text)
+				selected = append(selected, text)
+				res.Truncated = res.Truncated || truncated
+			}
+			line = line[:0]
+		}
+		if err == io.EOF {
+			break
+		}
 	}
 
-	res.StartLine = startIdx + 1
-	res.EndLine = startIdx + len(selected)
+	res.Hash = hex.EncodeToString(digest.Sum(nil))
+	if len(selected) == 0 {
+		return nil
+	}
+
+	res.StartLine = offset
+	res.EndLine = offset + len(selected) - 1
+	res.Truncated = res.Truncated || res.EndLine < res.TotalLines
 	res.Content = strings.Join(selected, "\n")
 
 	width := len(strconv.Itoa(res.EndLine))
@@ -167,16 +230,17 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 		if i > 0 {
 			numbered.WriteByte('\n')
 		}
-		fmt.Fprintf(&numbered, "%*d\t%s", width, startIdx+i+1, line)
+		fmt.Fprintf(&numbered, "%*d\t%s", width, offset+i, line)
 	}
 	res.Numbered = numbered.String()
 
-	return res, nil
+	return nil
 }
 
 // List enumerates directory entries within the sandbox filesystem.
 func (s *Std) List(ctx context.Context, req ListRequest) (*ListResult, error) {
-	if err := validateGlobPatterns(req.Ignore); err != nil {
+	ignored, err := compileGlobs(req.Ignore)
+	if err != nil {
 		return nil, err
 	}
 
@@ -227,7 +291,7 @@ func (s *Std) List(ctx context.Context, req ListRequest) (*ListResult, error) {
 				relToBase = strings.TrimPrefix(entryPath, basePath+"/")
 			}
 
-			if matchesAnyIgnore(req.Ignore, name, relToBase, entryPath) {
+			if ignored.matches(name, relToBase, entryPath) {
 				continue
 			}
 
@@ -281,10 +345,8 @@ func (s *Std) Glob(ctx context.Context, req GlobRequest) (*GlobResult, error) {
 	if rawPattern == "" {
 		return nil, fmt.Errorf("%w: glob pattern is required", ErrInvalidArgument)
 	}
-	if err := validateGlobPattern(rawPattern); err != nil {
-		return nil, err
-	}
-	if err := validateGlobPatterns(req.Ignore); err != nil {
+	ignored, err := compileGlobs(req.Ignore)
+	if err != nil {
 		return nil, err
 	}
 	normPattern := strings.TrimPrefix(rawPattern, "./")
@@ -337,7 +399,7 @@ func (s *Std) Glob(ctx context.Context, req GlobRequest) (*GlobResult, error) {
 					relToBase = strings.TrimPrefix(entryPath, basePath+"/")
 				}
 
-				if matchesAnyIgnore(req.Ignore, path.Base(entryPath), relToBase, entryPath) {
+				if ignored.matches(path.Base(entryPath), relToBase, entryPath) {
 					continue
 				}
 
@@ -345,7 +407,9 @@ func (s *Std) Glob(ctx context.Context, req GlobRequest) (*GlobResult, error) {
 					continue
 				}
 
-				matched := g.Match(relToBase) || (dirGlob != nil && dirGlob.Match(relToBase)) || (basePath != "." && (g.Match(entryPath) || (dirGlob != nil && dirGlob.Match(entryPath))))
+				matched := g.Match(relToBase) ||
+					(dirGlob != nil && dirGlob.Match(relToBase)) ||
+					(basePath != "." && (g.Match(entryPath) || (dirGlob != nil && dirGlob.Match(entryPath))))
 				if matched {
 					entryBytes := len(entryPath) + 4
 					if len(res.Matches) >= limit || (len(res.Matches) > 0 && totalBytes+entryBytes > MaxGlobBytes) {
@@ -389,7 +453,7 @@ func (s *Std) Glob(ctx context.Context, req GlobRequest) (*GlobResult, error) {
 				relToBase = strings.TrimPrefix(entryPath, basePath+"/")
 			}
 
-			if matchesAnyIgnore(req.Ignore, name, relToBase, entryPath) {
+			if ignored.matches(name, relToBase, entryPath) {
 				continue
 			}
 
@@ -433,9 +497,12 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 	if req.Pattern == "" {
 		return nil, fmt.Errorf("%w: grep pattern is required", ErrInvalidArgument)
 	}
+	var include *fsutils.Glob
 	if req.Include != "" {
-		if err := validateGlobPattern(req.Include); err != nil {
-			return nil, err
+		var err error
+		include, err = fsutils.Compile(strings.TrimSpace(req.Include))
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid glob pattern %q: %v", ErrInvalidArgument, req.Include, err)
 		}
 	}
 
@@ -465,105 +532,96 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 	} else if limit > MaxGrepLimit {
 		limit = MaxGrepLimit
 	}
-	var totalBytes int
-
-	if s.rg != nil && s.rg.IsAvailable(ctx) && !filepath.IsAbs(basePath) && req.ContextLines == 0 {
-		rgMatches, err := s.rg.Search(ctx, basePath, req.Pattern, ripgrep.SearchOptions{
-			Include:         req.Include,
-			CaseInsensitive: req.CaseInsensitive,
-			IncludeHidden:   req.IncludeHidden,
-		})
-		if err == nil {
-			for _, m := range rgMatches {
-				text, _ := strutils.TruncateLine(m.Content, MaxGrepLineBytes, "...")
-				matchBytes := len(m.Path) + len(text) + 32
-				if len(res.Matches) >= limit || (len(res.Matches) > 0 && totalBytes+matchBytes > MaxGrepBytes) {
-					res.Truncated = true
-					break
-				}
-				res.Matches = append(res.Matches, GrepMatch{
-					Path:   m.Path,
-					Line:   m.Line,
-					Column: m.Column,
-					Text:   text,
-				})
-				totalBytes += matchBytes
-			}
-			return res, nil
+	if !info.IsDir() && info.Size() > ripgrep.MaxFileBytes {
+		return res, nil
+	}
+	setMatches := func(matches []ripgrep.Match, truncated bool) {
+		res.Truncated = truncated
+		for _, m := range matches {
+			res.Matches = append(res.Matches, GrepMatch{
+				Path:   m.Path,
+				Line:   m.Line,
+				Column: m.Column,
+				Text:   m.Content,
+				Before: m.Before,
+				After:  m.After,
+			})
 		}
 	}
+	if !filepath.IsAbs(basePath) && s.rg.IsAvailable(ctx) {
+		matches, truncated, err := s.rg.Search(ctx, basePath, req.Pattern, ripgrep.SearchOptions{
+			Include:         include,
+			CaseInsensitive: req.CaseInsensitive,
+			IncludeHidden:   req.IncludeHidden,
+			ContextLines:    req.ContextLines,
+			Limit:           limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		setMatches(matches, truncated)
+		return res, nil
+	}
+	collector := ripgrep.NewCollector(limit, req.ContextLines)
 
 	searchFile := func(filePath, relToBase string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if req.Include != "" {
-			if !matchesIncludeGlob(req.Include, path.Base(filePath), relToBase, filePath) {
-				return nil
-			}
-		}
-
-		data, err := s.sandbox.FS().ReadFile(ctx, filePath)
-		if err != nil {
-			return err
-		}
-		if isBinaryContent(data) {
+		if include != nil && !include.Match(path.Base(filePath)) && !include.Match(relToBase) && !include.Match(filePath) {
 			return nil
 		}
 
-		lines := splitTextLines(string(data))
-		for i, line := range lines {
-			loc := re.FindStringIndex(line)
-			if loc == nil {
-				continue
+		file, err := s.sandbox.FS().OpenFile(ctx, filePath, os.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = file.Close() }()
+
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if info.Size() > ripgrep.MaxFileBytes {
+			return nil
+		}
+
+		reader := bufio.NewReaderSize(io.LimitReader(file, ripgrep.MaxFileBytes), binarySniffLen)
+		prefix, err := reader.Peek(binarySniffLen)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if isBinaryContent(prefix) {
+			return nil
+		}
+
+		for number := 1; ; number++ {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-
-			text, _ := strutils.TruncateLine(line, MaxGrepLineBytes, "...")
-			match := GrepMatch{
-				Path:   filePath,
-				Line:   i + 1,
-				Column: loc[0] + 1,
-				Text:   text,
+			line, err := reader.ReadString('\n')
+			if err != nil && err != io.EOF {
+				return err
 			}
-			matchBytes := len(filePath) + len(text) + 32
-
-			if req.ContextLines > 0 {
-				startCtx := max(i-req.ContextLines, 0)
-				if startCtx < i {
-					before := make([]string, i-startCtx)
-					for j, ctxLine := range lines[startCtx:i] {
-						before[j], _ = strutils.TruncateLine(ctxLine, MaxGrepLineBytes, "...")
-						matchBytes += len(before[j]) + 4
-					}
-					match.Before = before
-				}
-
-				endCtx := min(i+1+req.ContextLines, len(lines))
-				if i+1 < endCtx {
-					after := make([]string, endCtx-(i+1))
-					for j, ctxLine := range lines[i+1 : endCtx] {
-						after[j], _ = strutils.TruncateLine(ctxLine, MaxGrepLineBytes, "...")
-						matchBytes += len(after[j]) + 4
-					}
-					match.After = after
-				}
-			}
-
-			if len(res.Matches) >= limit || (len(res.Matches) > 0 && totalBytes+matchBytes > MaxGrepBytes) {
-				res.Truncated = true
+			if len(line) == 0 {
 				return nil
 			}
+			if err == nil {
+				line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+			}
 
-			res.Matches = append(res.Matches, match)
-			totalBytes += matchBytes
+			col := 0
+			if loc := re.FindStringIndex(line); loc != nil {
+				col = loc[0] + 1
+			}
+			if collector.Line(filePath, number, col, line) {
+				return nil
+			}
 		}
-		return nil
 	}
 
 	if !info.IsDir() {
 		if err := searchFile(basePath, path.Base(basePath)); err != nil {
 			return nil, err
 		}
+		setMatches(collector.Matches, collector.Truncated)
 		return res, nil
 	}
 
@@ -599,7 +657,7 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 				if err := walk(entryPath); err != nil {
 					return err
 				}
-				if res.Truncated {
+				if collector.Truncated {
 					return nil
 				}
 				continue
@@ -608,7 +666,7 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 			if err := searchFile(entryPath, relToBase); err != nil {
 				return err
 			}
-			if res.Truncated {
+			if collector.Truncated {
 				return nil
 			}
 		}
@@ -619,6 +677,7 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 		return nil, err
 	}
 
+	setMatches(collector.Matches, collector.Truncated)
 	return res, nil
 }
 
@@ -683,8 +742,14 @@ func (s *Std) Write(ctx context.Context, req WriteRequest) (*WriteResult, error)
 	afterHash := hash.SHA256Hex(afterBytes)
 
 	beforeStr := string(diskBytes)
-	unifiedDiff := diff.FormatUnified("a/"+normPath, "b/"+normPath, beforeStr, req.Content)
-	add, del := diff.Stats(beforeStr, req.Content)
+	var unifiedDiff string
+	var add, del int
+	if prev := req.Prepared; prev != nil && prev.Path == normPath &&
+		prev.BeforeHash == diskHash && prev.AfterHash == afterHash {
+		unifiedDiff, add, del = prev.Diff, prev.Additions, prev.Deletions
+	} else {
+		unifiedDiff, add, del = diff.UnifiedWithStats("a/"+normPath, "b/"+normPath, beforeStr, req.Content)
+	}
 
 	if !req.DryRun {
 		parent := path.Dir(normPath)
@@ -784,8 +849,14 @@ func (s *Std) Edit(ctx context.Context, req EditRequest) (*EditResult, error) {
 
 	afterBytes := []byte(afterStr)
 	afterHash := hash.SHA256Hex(afterBytes)
-	unifiedDiff := diff.FormatUnified("a/"+normPath, "b/"+normPath, beforeStr, afterStr)
-	add, del := diff.Stats(beforeStr, afterStr)
+	var unifiedDiff string
+	var add, del int
+	if prev := req.Prepared; prev != nil && prev.Path == normPath &&
+		prev.BeforeHash == diskHash && prev.AfterHash == afterHash {
+		unifiedDiff, add, del = prev.Diff, prev.Additions, prev.Deletions
+	} else {
+		unifiedDiff, add, del = diff.UnifiedWithStats("a/"+normPath, "b/"+normPath, beforeStr, afterStr)
+	}
 
 	if !req.DryRun {
 		fileMode := fs.FileMode(0o644)
@@ -868,8 +939,7 @@ func (s *Std) Remove(ctx context.Context, req RemoveRequest) (*RemoveResult, err
 	)
 	if !isBin {
 		beforeStr := string(diskBytes)
-		unifiedDiff = diff.FormatUnified("a/"+normPath, "b/"+normPath, beforeStr, "")
-		_, del = diff.Stats(beforeStr, "")
+		unifiedDiff, _, del = diff.UnifiedWithStats("a/"+normPath, "b/"+normPath, beforeStr, "")
 	}
 
 	if !req.DryRun {
@@ -1015,23 +1085,31 @@ func (s *Std) verifyCAS(normPath, diskHash, expectedHash string) error {
 	return nil
 }
 
-func validateGlobPatterns(patterns []string) error {
-	for _, p := range patterns {
-		if strings.TrimSpace(p) == "" {
+type globSet []*fsutils.Glob
+
+func compileGlobs(patterns []string) (globSet, error) {
+	var compiled globSet
+	for _, pat := range patterns {
+		pat = strings.TrimSpace(pat)
+		if pat == "" {
 			continue
 		}
-		if err := validateGlobPattern(p); err != nil {
-			return err
+		g, err := fsutils.Compile(pat)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid glob pattern %q: %v", ErrInvalidArgument, pat, err)
 		}
+		compiled = append(compiled, g)
 	}
-	return nil
+	return compiled, nil
 }
 
-func validateGlobPattern(pattern string) error {
-	if _, err := fsutils.Compile(pattern); err != nil {
-		return fmt.Errorf("%w: invalid glob pattern %q: %v", ErrInvalidArgument, pattern, err)
+func (set globSet) matches(paths ...string) bool {
+	for _, g := range set {
+		if slices.ContainsFunc(paths, g.Match) {
+			return true
+		}
 	}
-	return nil
+	return false
 }
 
 func patternTargetsHidden(pattern string) bool {
@@ -1051,49 +1129,4 @@ func hasDotSegment(p string) bool {
 		}
 	}
 	return false
-}
-
-func matchesAnyIgnore(patterns []string, name, relToBase, fullPath string) bool {
-	for _, pat := range patterns {
-		pat = strings.TrimSpace(pat)
-		if pat == "" {
-			continue
-		}
-		if ok, _ := matchGlob(pat, name); ok {
-			return true
-		}
-		if ok, _ := matchGlob(pat, relToBase); ok {
-			return true
-		}
-		if ok, _ := matchGlob(pat, fullPath); ok {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesIncludeGlob(pattern, name, relToBase, fullPath string) bool {
-	pattern = strings.TrimSpace(pattern)
-	if !strings.Contains(pattern, "/") {
-		if ok, _ := matchGlob(pattern, name); ok {
-			return true
-		}
-	}
-	if ok, _ := matchGlob(pattern, relToBase); ok {
-		return true
-	}
-	if ok, _ := matchGlob(pattern, fullPath); ok {
-		return true
-	}
-	return false
-}
-
-// matchGlob matches a slash-separated target path against a glob pattern that
-// supports *, ?, [...], and ** (zero or more directory segments).
-func matchGlob(pattern, target string) (bool, error) {
-	g, err := fsutils.Compile(pattern)
-	if err != nil {
-		return false, fmt.Errorf("%w: invalid glob pattern %q: %v", ErrInvalidArgument, pattern, err)
-	}
-	return g.Match(target), nil
 }

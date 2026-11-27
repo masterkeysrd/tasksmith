@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
@@ -277,8 +278,9 @@ func (t *grepTool) Execute(ctx context.Context, in api.GrepInput) (api.GrepOutpu
 }
 
 type writeTool struct {
-	std   *std.Std
-	guard *shellguard.Guard
+	prepared atomic.Pointer[std.WriteResult]
+	std      *std.Std
+	guard    *shellguard.Guard
 }
 
 func (t *writeTool) Prepare(ctx context.Context, in api.WriteInput) (*tools.Plan, error) {
@@ -291,6 +293,9 @@ func (t *writeTool) Prepare(ctx context.Context, in api.WriteInput) (*tools.Plan
 	if err != nil {
 		return nil, err
 	}
+	preview := *res
+	preview.Diff = capToolDiff(preview.Diff)
+	t.prepared.Store(&preview)
 	_, safety := t.guard.EvaluatePath(res.Path, api.ActionWrite)
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolWrite,
@@ -322,10 +327,11 @@ func capToolDiff(diffStr string) string {
 
 func (t *writeTool) Execute(ctx context.Context, in api.WriteInput) (api.WriteOutput, error) {
 	res, err := t.std.Write(ctx, std.WriteRequest{
-		Path:    in.Path,
-		Content: in.Content,
-		Force:   in.Force,
-		DryRun:  false,
+		Prepared: t.prepared.Swap(nil),
+		Path:     in.Path,
+		Content:  in.Content,
+		Force:    in.Force,
+		DryRun:   false,
 	})
 	if err != nil {
 		return api.WriteOutput{}, err
@@ -343,8 +349,9 @@ func (t *writeTool) Execute(ctx context.Context, in api.WriteInput) (api.WriteOu
 }
 
 type editTool struct {
-	std   *std.Std
-	guard *shellguard.Guard
+	prepared atomic.Pointer[std.EditResult]
+	std      *std.Std
+	guard    *shellguard.Guard
 }
 
 func (t *editTool) Prepare(ctx context.Context, in api.EditInput) (*tools.Plan, error) {
@@ -359,6 +366,9 @@ func (t *editTool) Prepare(ctx context.Context, in api.EditInput) (*tools.Plan, 
 	if err != nil {
 		return nil, err
 	}
+	preview := *res
+	preview.Diff = capToolDiff(preview.Diff)
+	t.prepared.Store(&preview)
 	_, safety := t.guard.EvaluatePath(res.Path, api.ActionWrite)
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolEdit,
@@ -374,6 +384,7 @@ func (t *editTool) Prepare(ctx context.Context, in api.EditInput) (*tools.Plan, 
 
 func (t *editTool) Execute(ctx context.Context, in api.EditInput) (api.EditOutput, error) {
 	res, err := t.std.Edit(ctx, std.EditRequest{
+		Prepared:   t.prepared.Swap(nil),
 		Path:       in.Path,
 		OldText:    in.OldText,
 		NewText:    in.NewText,

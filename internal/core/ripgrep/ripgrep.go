@@ -7,19 +7,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
+	"strconv"
+
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
 
 // ErrNotAvailable is returned when the ripgrep binary cannot be found or executed.
 var ErrNotAvailable = errors.New("ripgrep: rg binary not available")
 
-// ExecFunc executes a binary by name with args in dir and returns its stdout,
-// exit code, and any execution error.
-type ExecFunc func(ctx context.Context, name string, args []string, dir string) (stdout []byte, exitCode int, err error)
+// ExecFunc executes a binary by name with args in dir and streams its output to stdout.
+type ExecFunc func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (exitCode int, err error)
 
 // Runner executes ripgrep commands through an injected ExecFunc (such as a
 // sandbox Proc capability) and caches binary availability per Runner instance.
@@ -52,7 +58,7 @@ func (r *Runner) IsAvailable(ctx context.Context) bool {
 		return false
 	}
 	r.lastChecked = now
-	_, exitCode, err := r.exec(ctx, "rg", []string{"--version"}, ".")
+	exitCode, err := r.exec(ctx, "rg", []string{"--version"}, ".", io.Discard)
 	r.available = (err == nil && exitCode == 0)
 	return r.available
 }
@@ -101,9 +107,10 @@ func (r *Runner) Glob(ctx context.Context, searchPath, pattern string, opts ...G
 	if searchPath != "" {
 		targetDir = searchPath
 	}
-	args = append(args, targetDir)
+	args = append(args, "--", targetDir)
 
-	out, exitCode, err := r.exec(ctx, "rg", args, ".")
+	var out bytes.Buffer
+	exitCode, err := r.exec(ctx, "rg", args, ".", &out)
 	if err != nil {
 		return nil, fmt.Errorf("ripgrep glob: %w", err)
 	}
@@ -114,7 +121,7 @@ func (r *Runner) Glob(ctx context.Context, searchPath, pattern string, opts ...G
 		return nil, fmt.Errorf("ripgrep glob exited with code %d", exitCode)
 	}
 
-	entries := bytes.Split(out, []byte{0})
+	entries := bytes.Split(out.Bytes(), []byte{0})
 	var matches []string
 	for _, entry := range entries {
 		raw := strings.TrimSpace(string(entry))
@@ -134,16 +141,19 @@ func (r *Runner) Glob(ctx context.Context, searchPath, pattern string, opts ...G
 
 // Match represents a text match returned by [Search].
 type Match struct {
-	Path    string `json:"path"`
-	Line    int    `json:"line"`
-	Column  int    `json:"column"`
-	Content string `json:"content"`
+	Path          string `json:"path"`
+	Line          int    `json:"line"`
+	Column        int    `json:"column"`
+	Content       string `json:"content"`
+	Before, After []string
 }
 
 // SearchOptions configures pattern search options for [Search].
 type SearchOptions struct {
+	ContextLines    int
+	Limit           int
 	Literal         bool
-	Include         string
+	Include         *fsutils.Glob
 	CaseInsensitive bool
 	IncludeHidden   bool
 }
@@ -166,9 +176,9 @@ type rgMsg struct {
 }
 
 // Search searches for pattern in text files under searchPath using ripgrep.
-func (r *Runner) Search(ctx context.Context, searchPath, pattern string, opts ...SearchOptions) ([]Match, error) {
+func (r *Runner) Search(ctx context.Context, searchPath, pattern string, opts ...SearchOptions) ([]Match, bool, error) {
 	if !r.IsAvailable(ctx) {
-		return nil, ErrNotAvailable
+		return nil, false, ErrNotAvailable
 	}
 
 	var opt SearchOptions
@@ -176,7 +186,22 @@ func (r *Runner) Search(ctx context.Context, searchPath, pattern string, opts ..
 		opt = opts[0]
 	}
 
-	args := []string{"--line-number", "--json", "-H", "--glob", "!.git", "--glob", "!.bare"}
+	args := []string{
+		"--sort", "path",
+		"--max-filesize", strconv.Itoa(MaxFileBytes),
+		"--line-buffered",
+		"--line-number",
+		"--json",
+		"-H",
+		"--glob", "!.git",
+		"--glob", "!.bare",
+	}
+	if opt.ContextLines > 0 {
+		args = append(args, "-C", strconv.Itoa(opt.ContextLines))
+	}
+	if typeGlob, ok := safeRipgrepTypeGlob(opt.Include); ok {
+		args = append(args, "--type-add", "tsinc:"+typeGlob, "--type", "tsinc")
+	}
 	if opt.IncludeHidden {
 		args = append(args, "--hidden")
 	}
@@ -186,77 +211,224 @@ func (r *Runner) Search(ctx context.Context, searchPath, pattern string, opts ..
 	if opt.CaseInsensitive {
 		args = append(args, "-i")
 	}
-	if opt.Include != "" {
-		inc := strings.TrimPrefix(strings.TrimSpace(opt.Include), "./")
-		args = append(args, "--glob", inc)
-	}
-
 	args = append(args, "-e", pattern)
 
 	targetDir := "."
 	if searchPath != "" {
 		targetDir = searchPath
 	}
-	args = append(args, targetDir)
+	args = append(args, "--", targetDir)
 
-	out, exitCode, err := r.exec(ctx, "rg", args, ".")
-	if err != nil {
-		return nil, fmt.Errorf("ripgrep search: %w", err)
-	}
-	if exitCode == 1 {
-		return nil, nil
-	}
-	if exitCode != 0 {
-		return nil, fmt.Errorf("ripgrep search exited with code %d", exitCode)
-	}
+	child, cancel := context.WithCancel(ctx)
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
 
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	buf := make([]byte, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
+	go func() {
+		code, err := r.exec(child, "rg", args, ".", writer)
+		if err == nil && code != 0 && code != 1 {
+			err = fmt.Errorf("ripgrep search exited with code %d", code)
+		}
+		_ = writer.CloseWithError(err)
+		done <- err
+	}()
 
-	var matches []Match
+	collector := NewCollector(opt.Limit, opt.ContextLines)
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64<<10), 2*MaxFileBytes)
+
+	var decodeErr error
 	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
 		var msg rgMsg
-		if err := json.Unmarshal(line, &msg); err != nil {
+		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
+			decodeErr = err
+			break
+		}
+		if msg.Type != "match" && msg.Type != "context" {
 			continue
 		}
-		if msg.Type != "match" {
+
+		path := filepath.ToSlash(filepath.Clean(msg.Data.Path.Text))
+		if g := opt.Include; g != nil && !g.Match(filepath.Base(path)) &&
+			!g.Match(path) && !g.Match(strings.TrimPrefix(path, searchPath+"/")) {
 			continue
 		}
-		p := msg.Data.Path.Text
-		relSlash := filepath.ToSlash(filepath.Clean(p))
-		relSlash = strings.TrimPrefix(relSlash, "./")
 
-		col := 1
-		if len(msg.Data.Submatches) > 0 {
-			col = msg.Data.Submatches[0].Start + 1
+		col := 0
+		if msg.Type == "match" {
+			col = 1
+			if len(msg.Data.Submatches) > 0 {
+				col = msg.Data.Submatches[0].Start + 1
+			}
 		}
-		text := strings.TrimRight(msg.Data.Lines.Text, "\r\n")
 
-		matches = append(matches, Match{
-			Path:    relSlash,
-			Line:    msg.Data.LineNumber,
-			Column:  col,
-			Content: text,
-		})
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("ripgrep scan: %w", err)
+		text := strings.TrimSuffix(msg.Data.Lines.Text, "\n")
+		if len(text) != len(msg.Data.Lines.Text) {
+			text = strings.TrimSuffix(text, "\r")
+		}
+		if collector.Line(path, msg.Data.LineNumber, col, text) {
+			break
+		}
 	}
 
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].Path != matches[j].Path {
-			return matches[i].Path < matches[j].Path
-		}
-		if matches[i].Line != matches[j].Line {
-			return matches[i].Line < matches[j].Line
-		}
-		return matches[i].Column < matches[j].Column
-	})
+	scanErr := scanner.Err()
+	cancel()
+	_ = reader.Close()
+	execErr := <-done
 
-	return matches, nil
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	if decodeErr != nil {
+		return nil, false, decodeErr
+	}
+	if errors.Is(scanErr, bufio.ErrTooLong) {
+		collector.Truncated = true
+	} else if scanErr != nil {
+		return nil, false, scanErr
+	} else if !collector.Truncated && execErr != nil {
+		return nil, false, execErr
+	}
+
+	return collector.Matches, collector.Truncated, nil
+}
+
+// safeRipgrepTypeGlob extracts a conservative basename glob for ripgrep's
+// --type-add / --type flags so excluded files are never opened or JSON-encoded,
+// while preserving .gitignore precedence (unlike positive --glob, which
+// overrides .gitignore). Patterns whose syntax diverges from ripgrep's type
+// globs fall back to Go post-filtering.
+func safeRipgrepTypeGlob(g *fsutils.Glob) (string, bool) {
+	if g == nil {
+		return "", false
+	}
+	pat := strings.TrimSpace(g.Pattern())
+	if pat == "" || strings.HasPrefix(pat, "!") || strings.ContainsAny(pat, "{}\\") {
+		return "", false
+	}
+	pat = strings.TrimPrefix(pat, "./")
+	if i := strings.LastIndexByte(pat, '/'); i >= 0 {
+		pat = pat[i+1:]
+	}
+	if pat == "" || pat == "*" || pat == "**" || strings.HasPrefix(pat, "include:") {
+		return "", false
+	}
+	return pat, true
+}
+
+const (
+	MaxFileBytes   = 10 << 20
+	MaxResultBytes = 32 << 10
+	MaxLineBytes   = 500
+)
+
+type Collector struct {
+	Matches                []Match
+	Truncated              bool
+	limit, context, used   int
+	history                []string
+	historyBytes, lastLine int
+	dropped                int
+	path                   string
+}
+
+func NewCollector(limit, contextLines int) *Collector {
+	if limit <= 0 {
+		limit = 100
+	}
+	return &Collector{limit: limit, context: max(0, contextLines)}
+}
+
+func matchBytes(m Match) int {
+	size := len(m.Path) + len(m.Content) + 32
+	for _, s := range m.Before {
+		size += len(s) + 4
+	}
+	for _, s := range m.After {
+		size += len(s) + 4
+	}
+	return size
+}
+
+func (c *Collector) Line(path string, number, column int, raw string) bool {
+	if path != c.path || number != c.lastLine+1 {
+		if c.Truncated {
+			return true
+		}
+		c.history = nil
+		c.historyBytes = 0
+		c.dropped = 0
+	}
+	c.path, c.lastLine = path, number
+	if column == 0 && c.context == 0 {
+		return c.Truncated
+	}
+
+	text, _ := strutils.TruncateLine(raw, MaxLineBytes, "...")
+	if c.attachAfter(path, number, text) {
+		return true
+	}
+	if column > 0 && !c.Truncated {
+		m := Match{Path: path, Line: number, Column: column, Content: text}
+		size := matchBytes(m) + c.historyBytes
+		missingBefore := c.dropped > 0 && number-c.dropped <= c.context
+		switch {
+		case len(c.Matches) == 0 && (size > MaxResultBytes || missingBefore):
+			before := c.history
+			for size > MaxResultBytes && len(before) > 0 {
+				size -= len(before[0]) + 4
+				before = before[1:]
+			}
+			m.Before = slices.Clone(before)
+			c.Matches = append(c.Matches, m)
+			c.Truncated = true
+			return true
+		case len(c.Matches) >= c.limit || c.used+size > MaxResultBytes || missingBefore:
+			c.Truncated = true
+		default:
+			m.Before = slices.Clone(c.history)
+			c.Matches = append(c.Matches, m)
+			c.used += size
+		}
+	}
+	if c.Truncated {
+		last := c.Matches[len(c.Matches)-1]
+		return last.Path != path || number-last.Line >= c.context
+	}
+	if c.context > 0 {
+		c.history = append(c.history, text)
+		c.historyBytes += len(text) + 4
+		for len(c.history) > c.context || c.historyBytes > MaxResultBytes {
+			c.dropped = number - len(c.history) + 1
+			c.historyBytes -= len(c.history[0]) + 4
+			c.history[0] = ""
+			c.history = c.history[1:]
+		}
+	}
+	return false
+}
+
+func (c *Collector) attachAfter(path string, number int, text string) bool {
+	size := len(text) + 4
+	for i := len(c.Matches) - 1; i >= 0; i-- {
+		m := &c.Matches[i]
+		if m.Path != path || number-m.Line > c.context {
+			break
+		}
+		m.After = append(m.After, text)
+		c.used += size
+	}
+	for c.used > MaxResultBytes && len(c.Matches) > 1 {
+		last := len(c.Matches) - 1
+		c.used -= matchBytes(c.Matches[last])
+		c.Matches[last] = Match{}
+		c.Matches = c.Matches[:last]
+		c.Truncated = true
+	}
+	if c.used > MaxResultBytes {
+		m := &c.Matches[0]
+		m.After = m.After[:len(m.After)-1]
+		c.Truncated = true
+		return true
+	}
+	return false
 }

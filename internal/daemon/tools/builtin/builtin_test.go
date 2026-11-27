@@ -484,6 +484,35 @@ func TestWriteEditAndCASConflict(t *testing.T) {
 	}
 }
 
+func TestForcedWriteRechecksPreview(t *testing.T) {
+	dir, c, _, _, _ := setupBuiltinEnv(t, false)
+
+	call := &message.ToolCall{
+		ID:   "write",
+		Name: builtin.ToolWrite,
+		Args: map[string]any{
+			"path":    "out",
+			"content": "new\n",
+			"force":   true,
+		},
+	}
+	plan, err := c.Prepare(t.Context(), call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "out"), []byte("external\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Execute(t.Context(), call)
+	if err != nil || res.IsError {
+		t.Fatalf("execute: %v, %v", res, err)
+	}
+	out := res.StructuredContent.(api.WriteOutput)
+	if out.Diff == plan.Diff || !strings.Contains(out.Diff, "-external\n") || out.Deletions != 1 {
+		t.Fatalf("used stale preview: %+v", out)
+	}
+}
+
 func TestEditFallbackPreviewMatchesExecution(t *testing.T) {
 	ctx := t.Context()
 	dir, c, _, _, _ := setupBuiltinEnv(t, false)
