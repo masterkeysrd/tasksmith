@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -439,8 +440,15 @@ func TestCompactAndContextCommands(t *testing.T) {
 	})
 }
 
-func TestWorkspaceCommandsAndSkillsSlashExecutionAndValidation(t *testing.T) {
+func TestWorkspaceCommandsAndSkillsAutocomplete(t *testing.T) {
 	r := NewRegistry()
+	r.RegisterWorkspace([]api.Command{{Name: "sessions"}}, []api.Skill{{Name: "ls"}})
+	for _, name := range []string{"sessions", "ls"} {
+		cmd, ok := r.Lookup(name)
+		if !ok || cmd.Name != "sessions" || cmd.Handler == nil {
+			t.Fatalf("overwritten builtin %s", name)
+		}
+	}
 
 	cmds := []api.Command{
 		{
@@ -485,42 +493,10 @@ func TestWorkspaceCommandsAndSkillsSlashExecutionAndValidation(t *testing.T) {
 		t.Fatal("expected /deploy skill to be registered")
 	}
 
-	// 2. Client-side argument validation: Missing required argument fails immediately
-	err := r.Execute("/review")
-	if err == nil || !strings.Contains(err.Error(), "missing required argument \"pr_number\"") {
-		t.Fatalf("expected missing required argument error for /review, got: %v", err)
-	}
-
-	// 3. Client-side argument validation: Passing positional argument satisfies required argument
-	// Initialize fake store client to verify store.Send
-	store.ResetSession()
-	store.ClearTranscript()
-	defer store.ResetSession()
-	defer store.ClearTranscript()
-
-	if err := r.Execute("/review 123"); err != nil {
-		t.Fatalf("unexpected error for valid /review positional: %v", err)
-	}
-
-	// 4. Client-side argument validation: Passing named flag satisfies required argument
-	if err := r.Execute("/review --pr_number=456"); err != nil {
-		t.Fatalf("unexpected error for valid /review flag: %v", err)
-	}
-
-	// 5. Plugin namespaced command validation
-	if err := r.Execute("/git/review"); err == nil || !strings.Contains(err.Error(), "missing required argument \"target\"") {
-		t.Fatalf("expected missing required argument error for /git/review, got: %v", err)
-	}
-	if err := r.Execute("/git/review prod"); err != nil {
-		t.Fatalf("unexpected error for valid /git/review: %v", err)
-	}
-
-	// 6. Skill validation
-	if err := r.Execute("/deploy"); err == nil || !strings.Contains(err.Error(), "missing required argument \"env\"") {
-		t.Fatalf("expected missing required argument error for /deploy, got: %v", err)
-	}
-	if err := r.Execute("/deploy production"); err != nil {
-		t.Fatalf("unexpected error for valid /deploy: %v", err)
+	for _, line := range []string{"/review", "/git/review prod", "/deploy production"} {
+		if !errors.Is(r.Execute(line), ErrUnknownCommand) {
+			t.Fatalf("%q not forwarded", line)
+		}
 	}
 
 	// 7. Verify Autocomplete Sources

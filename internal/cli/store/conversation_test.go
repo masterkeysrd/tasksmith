@@ -15,6 +15,36 @@ import (
 	"github.com/masterkeysrd/tasksmith/client"
 )
 
+func TestThinkingTimelineMetadata(t *testing.T) {
+	ResetSession()
+	t.Cleanup(ResetSession)
+	acc := newConversationAccumulator()
+	acc.loadTimeline([]api.TimelineEntry{{
+		Kind:     api.TimelineKindThinking,
+		Thinking: &api.ThinkingChange{To: &api.ThinkingSetting{Type: "effort", Effort: "high"}},
+	}})
+	if got := GetSession().Thinking; got != "high" {
+		t.Fatal(got)
+	}
+}
+
+func TestTerminalEventsClearPrompts(t *testing.T) {
+	for _, ev := range []api.Event{
+		{Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: "s"}},
+		{Type: api.EventError, Payload: api.ErrorEvent{SessionID: "s", Error: "failed"}},
+	} {
+		acc := newConversationAccumulator()
+		acc.setSessionID("s")
+		acc.SeedPermissions([]api.PermissionRequest{{ID: "p"}})
+		acc.SeedQuestions([]api.QuestionRequest{{ID: "q"}})
+		acc.SeedPlanReviews([]api.PlanReviewRequest{{ID: "r"}})
+		acc.applyEvent(ev)
+		if len(acc.permissions)+len(acc.questions)+len(acc.planReviews) != 0 {
+			t.Fatalf("%s left pending prompts", ev.Type)
+		}
+	}
+}
+
 func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	ResetStream()
 	ClearTranscript()

@@ -572,6 +572,9 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
 	}, 2*time.Second, "initial composer render")
 
+	store.SetWorkspaceCommands([]api.Command{{Name: "help", Description: "workspace override"}})
+	t.Cleanup(func() { store.SetWorkspaceCommands(nil) })
+
 	// 1. Type "/help" and press Enter
 	for _, ch := range "/help" {
 		b.PostEvent(&backend.RawKeyEvent{

@@ -138,7 +138,11 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 			Autocomplete:    engine,
 			CompletionViews: views,
 			OnSubmit: func(text string, attachments []api.Attachment) {
-				if strings.HasPrefix(text, "/") && !strings.HasPrefix(text, command.MCPRefPrefix) {
+				if strings.HasPrefix(text, command.MCPRefPrefix) {
+					command.SubmitMCPReference(text, attachments...)
+					return
+				}
+				if strings.HasPrefix(text, "/") {
 					if err := registry.Execute(text); err != nil {
 						// A line no local handler owns may still be a workspace
 						// command, skill, or MCP prompt the daemon resolves, so

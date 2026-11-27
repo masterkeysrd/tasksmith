@@ -2354,18 +2354,28 @@ func TestMCPResourceSubmissionAttachesBody(t *testing.T) {
 	}
 }
 
-func TestMCPSubmissionReportsUnknownItem(t *testing.T) {
-	newMCPFixture(t, mcpTestServers())
+func TestMCPSubmissionForwardsSlashLine(t *testing.T) {
+	fixture := newMCPFixture(t, mcpTestServers())
 	store.SetWorkspaceMCPServers(mcpTestServers())
-	store.ResetTranscript()
-	defer store.ResetTranscript()
-
-	if !SubmitMCPReference("/mcp:notes:missing") {
-		t.Fatal("expected the line to be handled as a reference")
+	line := "/mcp:notes:summarize \"two words\"\n@mcp:notes:secret @file:plan#L2-L3"
+	if !SubmitMCPReference(line, api.Attachment{
+		Kind:            api.AttachmentMCP,
+		Ref:             "@mcp:notes:secret",
+		Target:          "notes:secret",
+		AllowProhibited: true,
+	}) {
+		t.Fatal("expected MCP invocation")
 	}
-	out := strings.ToLower(transcriptText())
-	if !strings.Contains(out, "was not found on server") {
-		t.Fatalf("expected an error notice, got:\n%s", out)
+	if !waitFor(t, func() bool { return len(fixture.pathCalls("/send")) > 0 }) {
+		t.Fatal("no send request")
+	}
+	body := fixture.pathCalls("/send")[0].body
+	atts := body["attachments"].([]any)
+	if body["content"] != line || len(atts) != 2 || atts[0].(map[string]any)["allow_prohibited"] != true {
+		t.Fatal(body)
+	}
+	if calls := fixture.pathCalls("/prompts/summarize"); len(calls) != 0 {
+		t.Fatal("prompt was rendered locally")
 	}
 }
 

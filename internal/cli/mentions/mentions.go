@@ -1,6 +1,7 @@
 package mentions
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -8,7 +9,37 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
 )
+
+func ResolveWorkspace(ctx context.Context, c *client.Client, sessionID, text string, tracked []api.Attachment) []api.Attachment {
+	return Resolve(text, tracked, func(candidate string) (string, bool) {
+		query := strings.TrimSuffix(candidate, "/")
+		files, err := c.ListWorkspaceFiles(ctx, api.ListFilesRequest{
+			Query:     query,
+			SessionID: sessionID,
+			Limit:     50,
+		})
+		if err != nil {
+			return "", false
+		}
+
+		var target string
+		for _, file := range files {
+			if file.ShortPath != candidate && file.Path != query {
+				continue
+			}
+			if target != "" {
+				return "", false
+			}
+			target = file.Path
+			if file.IsDir {
+				target = strings.TrimSuffix(target, "/") + "/"
+			}
+		}
+		return target, target != ""
+	})
+}
 
 var lineRangeRe = regexp.MustCompile(`#(?:L?(\d+))(?:-L?(\d+))?$`)
 

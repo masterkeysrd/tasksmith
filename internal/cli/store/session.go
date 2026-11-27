@@ -107,6 +107,44 @@ func (s SessionState) ModelLabels() ModelLabels {
 	return ModelLabels{label + suffix, label}
 }
 
+type draftCreation struct {
+	cancel  context.CancelFunc
+	done    chan struct{}
+	session *api.Session
+	err     error
+}
+
+var navigation struct {
+	sync.Mutex
+	generation uint64
+	switchGen  uint64
+	cancel     context.CancelFunc
+	creating   *draftCreation
+}
+
+func cancelPendingSwitchLocked() {
+	navigation.switchGen++
+	if navigation.cancel != nil {
+		navigation.cancel()
+		navigation.cancel = nil
+	}
+}
+
+func invalidateNavigationLocked() {
+	navigation.generation++
+	cancelPendingSwitchLocked()
+	if navigation.creating != nil {
+		navigation.creating.cancel()
+		navigation.creating = nil
+	}
+}
+
+func navigationGeneration() uint64 {
+	navigation.Lock()
+	defer navigation.Unlock()
+	return navigation.generation
+}
+
 type sessionLifecycle struct {
 	gen    uint64
 	ctx    context.Context
@@ -169,6 +207,7 @@ var (
 	activeLifecycle      *sessionLifecycle
 	sessionGen           uint64
 	streamCancel         context.CancelFunc
+	streamDone           chan struct{}
 	modeDebounceTimer    *time.Timer
 	modeDebounceDelay    = 500 * time.Millisecond
 	workspaceSandboxMode api.SandboxMode
@@ -221,6 +260,9 @@ type InitSessionOptions struct {
 // InitSession initializes or attaches to a session. It starts background watchers
 // for session metadata and stream events.
 func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
+	navigation.Lock()
+	invalidateNavigationLocked()
+	navigation.Unlock()
 	sessMu.Lock()
 	cancelModeDebounceLocked()
 	prev := activeLifecycle
@@ -271,7 +313,9 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 						Agent: agent,
 						Model: model,
 					},
-				}); err == nil && updated != nil {
+				}); err != nil {
+					AppendWarning(fmt.Sprintf("Could not update resumed session; original configuration remains active: %v", err))
+				} else {
 					sess = updated
 				}
 			}
@@ -379,6 +423,20 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 // GetSession/Timeline so events published during the snapshot fetch are
 // replayed from the daemon's ring instead of falling into the gap between the
 // fetch and the subscription. An empty since subscribes live-only.
+func stopSessionStreamWatcher() {
+	sessMu.Lock()
+	if streamCancel != nil {
+		streamCancel()
+		streamCancel = nil
+	}
+	done := streamDone
+	streamDone = nil
+	sessMu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
 func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since string) {
 	sessMu.Lock()
 	if activeLifecycle != lc || activeClient == nil || sessionID == "" {
@@ -389,6 +447,8 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 		streamCancel()
 	}
 	watchCtx, cancel := context.WithCancel(lc.ctx)
+	done := make(chan struct{})
+	streamDone = done
 	streamCancel = cancel
 	c := activeClient
 	sessMu.Unlock()
@@ -398,6 +458,7 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 	})
 
 	if !lc.goRun(func(context.Context) {
+		defer close(done)
 		defer cancel()
 		for {
 			if watchCtx.Err() != nil {
@@ -457,6 +518,7 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 		}
 	}) {
 		cancel()
+		close(done)
 	}
 }
 
@@ -525,22 +587,9 @@ func startSessionsWatcher(lc *sessionLifecycle) {
 				if ev.ID != "" {
 					since = ev.ID
 				}
-				if p, ok := ev.Payload.(api.SessionUpdatedEvent); ok {
-					sessMu.Lock()
-					curr := GetSession().Session
-					sessMu.Unlock()
-					if curr != nil {
-						if curr.ID == p.Session.ID {
-							sess := p.Session
-							SetSession(&sess)
-							showSessionDiagnostics(&sess, false)
-							if ws, err := c.GetWorkspace(ctx); err == nil {
-								updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
-							}
-						} else if p.Session.ParentID != "" && p.Session.ParentID == curr.ID {
-							UpsertSubagent(p.Session)
-							refreshSubagentState()
-						}
+				if p, ok := ev.Payload.(api.SessionUpdatedEvent); ok && applySessionUpdate(p.Session) {
+					if ws, err := c.GetWorkspace(ctx); err == nil {
+						updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
 					}
 				}
 			}
@@ -551,6 +600,25 @@ func startSessionsWatcher(lc *sessionLifecycle) {
 			}
 		}
 	})
+}
+
+func applySessionUpdate(updated api.Session) bool {
+	navigation.Lock()
+	defer navigation.Unlock()
+	current := GetSession().Session
+	if current == nil {
+		return false
+	}
+	if current.ID == updated.ID {
+		SetSession(&updated)
+		showSessionDiagnostics(&updated, false)
+		return true
+	}
+	if updated.ParentID == current.ID {
+		UpsertSubagent(updated)
+		refreshSubagentState()
+	}
+	return false
 }
 
 // draftSandboxMode predicts the sandbox backend a draft session will get:
@@ -570,15 +638,31 @@ func draftSandboxMode() api.SandboxMode {
 	return api.SandboxNative
 }
 
-func getOrCreateSession(ctx context.Context, lc *sessionLifecycle) (*api.Session, error) {
-	sessMu.Lock()
-	sess := GetSession().Session
-	if sess != nil && sess.ID != "" {
-		sessMu.Unlock()
+func getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation uint64) (*api.Session, error) {
+	navigation.Lock()
+	if generation != navigation.generation || !isActiveLifecycle(lc) {
+		navigation.Unlock()
+		return nil, context.Canceled
+	}
+	if pending := navigation.creating; pending != nil {
+		navigation.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-pending.done:
+			return pending.session, pending.err
+		}
+	}
+	state := GetSession()
+	sess := state.Session
+	if sess != nil {
+		navigation.Unlock()
 		return sess, nil
 	}
+	sessMu.Lock()
 	if activeClient == nil {
 		sessMu.Unlock()
+		navigation.Unlock()
 		return nil, errors.New("repl: no active client to create session")
 	}
 	title := strings.TrimSpace(activeOpts.Title)
@@ -586,11 +670,17 @@ func getOrCreateSession(ctx context.Context, lc *sessionLifecycle) (*api.Session
 	agent := activeOpts.Agent
 	model := activeOpts.Model
 	sandbox := activeOpts.Sandbox
-	cfg := GetSession().Config
+	cfg := state.Config
 	mode := cfg.Mode
 	sessMu.Unlock()
 
-	created, err := c.CreateSession(ctx, api.CreateSessionRequest{
+	createCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pending := &draftCreation{done: make(chan struct{}), cancel: cancel}
+	navigation.creating = pending
+	navigation.Unlock()
+
+	created, err := c.CreateSession(createCtx, api.CreateSessionRequest{
 		Title: title,
 		Config: api.SessionConfig{
 			Agent:    cmp.Or(cfg.Agent, agent),
@@ -600,12 +690,27 @@ func getOrCreateSession(ctx context.Context, lc *sessionLifecycle) (*api.Session
 			Sandbox:  sandbox,
 		},
 	})
+	navigation.Lock()
+	defer navigation.Unlock()
+	defer close(pending.done)
+	if navigation.creating != pending || !isActiveLifecycle(lc) {
+		pending.err = context.Canceled
+		if err == nil && created != nil {
+			createdID := created.ID
+			go func() {
+				delCtx, delCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer delCancel()
+				_ = c.DeleteSession(delCtx, createdID)
+			}()
+		}
+		return nil, pending.err
+	}
+	navigation.creating = nil
+	pending.session, pending.err = created, err
 	if err != nil {
 		return nil, err
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
+	cancelPendingSwitchLocked()
 	SetSession(created)
 	globalConversation.setSessionID(created.ID)
 	showSessionDiagnostics(created, false)
@@ -649,6 +754,8 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 	if trimmed == "" {
 		return
 	}
+	navigation.Lock()
+	defer navigation.Unlock()
 	reconciled := mentions.Resolve(userText, attachments, nil)
 	FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
@@ -669,10 +776,11 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 		return
 	}
 
+	generation := navigation.generation
 	lc.goRun(func(ctx context.Context) {
-		sess, err := getOrCreateSession(ctx, lc)
+		sess, err := getOrCreateSession(ctx, lc, generation)
 		if err != nil {
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 				globalConversation.cancelPendingUser(msgID, err)
 			}
 			return
@@ -698,33 +806,7 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			})
 		}
 
-		finalAttachments := mentions.Resolve(userText, reconciled, func(cand string) (string, bool) {
-			q := strings.TrimSuffix(cand, "/")
-			files, err := c.ListWorkspaceFiles(ctx, api.ListFilesRequest{
-				Query:     q,
-				SessionID: sess.ID,
-				Limit:     50,
-			})
-			if err != nil {
-				return "", false
-			}
-			var matched *api.WorkspaceFile
-			for i := range files {
-				if files[i].ShortPath == cand || files[i].Path == q {
-					if matched != nil {
-						return "", false
-					}
-					matched = &files[i]
-				}
-			}
-			if matched == nil {
-				return "", false
-			}
-			if matched.IsDir && !strings.HasSuffix(matched.Path, "/") {
-				return matched.Path + "/", true
-			}
-			return matched.Path, true
-		})
+		finalAttachments := mentions.ResolveWorkspace(ctx, c, sess.ID, userText, reconciled)
 		if len(finalAttachments) > len(reconciled) {
 			globalConversation.setPendingUserAttachments(msgID, finalAttachments)
 		}
@@ -734,7 +816,7 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			if att.Kind != api.AttachmentMedia {
 				continue
 			}
-			staged, ok := takeStagedMedia(att.Target)
+			staged, ok := readStagedMedia(att.Target)
 			if !ok {
 				continue
 			}
@@ -745,6 +827,9 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 				}
 				return
 			}
+			sessMu.Lock()
+			delete(stagedMedia, att.Target)
+			sessMu.Unlock()
 			att.Target = uploaded.SHA256
 			att.Media = uploaded
 		}
@@ -767,6 +852,8 @@ func SendCommand(cmd string) {
 	if trimmed == "" {
 		return
 	}
+	navigation.Lock()
+	defer navigation.Unlock()
 	FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
 	globalConversation.addPendingCommand(msgID, trimmed)
@@ -781,10 +868,11 @@ func SendCommand(cmd string) {
 	lc := ensureLifecycleLocked()
 	sessMu.Unlock()
 
+	generation := navigation.generation
 	lc.goRun(func(ctx context.Context) {
-		sess, err := getOrCreateSession(ctx, lc)
+		sess, err := getOrCreateSession(ctx, lc, generation)
 		if err != nil {
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 				globalConversation.cancelPendingUser(msgID, err)
 			}
 			return
@@ -1752,21 +1840,25 @@ func resyncDaemonState(ctx context.Context, c *client.Client, lc *sessionLifecyc
 			updateDraftModel(ctx, c, cfg)
 		}
 	} else {
+		generation := navigationGeneration()
 		watchSince := client.NewCursor()
-		if loadedSess, err := c.GetSession(ctx, sess.ID); err == nil && loadedSess != nil {
-			if ctx.Err() != nil || !isActiveLifecycle(lc) {
-				return
-			}
+		loadedSess, sessErr := c.GetSession(ctx, sess.ID)
+		tl, timelineErr := c.Timeline(ctx, sess.ID)
+		navigation.Lock()
+		defer navigation.Unlock()
+		current := GetSession().Session
+		if generation != navigation.generation || current == nil || current.ID != sess.ID ||
+			ctx.Err() != nil || !isActiveLifecycle(lc) {
+			return
+		}
+		stopSessionStreamWatcher()
+		if sessErr == nil {
 			SetSession(loadedSess)
 			sess = loadedSess
 		}
-		if tl, err := c.Timeline(ctx, sess.ID); err == nil {
-			if ctx.Err() != nil || !isActiveLifecycle(lc) {
-				return
-			}
+		if timelineErr == nil {
 			globalConversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
 		}
-		loadSessionUsage(ctx, c, sess.ID)
 		if ctx.Err() != nil || !isActiveLifecycle(lc) {
 			return
 		}
@@ -2001,17 +2093,16 @@ func DefaultModel() string {
 
 // NewDraftSession resets the REPL to a new draft session, preserving mode.
 func NewDraftSession(modelOverride string) {
+	navigation.Lock()
+	invalidateNavigationLocked()
 	sessMu.Lock()
 	cancelModeDebounceLocked()
-	if streamCancel != nil {
-		streamCancel()
-		streamCancel = nil
-	}
 	c := activeClient
 	ctx := activeCtx
 	defAgent := activeOpts.Agent
 	defModel := activeOpts.Model
 	sessMu.Unlock()
+	stopSessionStreamWatcher()
 
 	ResetStream()
 
@@ -2040,11 +2131,13 @@ func NewDraftSession(modelOverride string) {
 		return s
 	})
 
+	ResetToDraft()
+	navigation.Unlock()
+
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
 	updateDraftModel(ctx, c, cfg)
-	ResetToDraft()
 }
 
 // SwitchSession loads an existing session and switches to it asynchronously.
@@ -2059,7 +2152,15 @@ func SwitchSession(sessionID string) {
 		return
 	}
 
-	lc.goRun(func(ctx context.Context) {
+	navigation.Lock()
+	cancelPendingSwitchLocked()
+	switchGen := navigation.switchGen
+	ctx, cancel := context.WithCancel(lc.ctx)
+	navigation.cancel = cancel
+	navigation.Unlock()
+
+	lc.goRun(func(context.Context) {
+		defer cancel()
 		watchSince := client.NewCursor()
 		loaded, err := c.GetSession(ctx, sessionID)
 		if err != nil {
@@ -2069,31 +2170,33 @@ func SwitchSession(sessionID string) {
 			return
 		}
 
+		tl, err := c.Timeline(ctx, loaded.ID)
+		navigation.Lock()
+		defer navigation.Unlock()
+		if switchGen != navigation.switchGen || ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			AppendError("Error", err.Error())
+			return
+		}
+
 		sessMu.Lock()
 		if activeLifecycle != lc || activeClient != c {
 			sessMu.Unlock()
 			return
 		}
-		if streamCancel != nil {
-			streamCancel()
-			streamCancel = nil
-		}
 		sessMu.Unlock()
+
+		stopSessionStreamWatcher()
+		invalidateNavigationLocked()
 
 		SetSession(loaded)
 		globalConversation.reset()
 		globalConversation.setSessionID(loaded.ID)
 		ResetForSessionSwitch()
 
-		if tl, err := c.Timeline(ctx, loaded.ID); err == nil {
-			if ctx.Err() != nil || !isActiveLifecycle(lc) {
-				return
-			}
-			globalConversation.loadTimelineSnapshot(loaded, tl, loaded.PendingQuestions, loaded.PendingPlanReviews)
-		}
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
-			return
-		}
+		globalConversation.loadTimelineSnapshot(loaded, tl, loaded.PendingQuestions, loaded.PendingPlanReviews)
 		if len(loaded.PendingPermissions) > 0 {
 			globalConversation.SeedPermissions(loaded.PendingPermissions)
 		}
@@ -2182,13 +2285,10 @@ func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) 
 	}
 }
 
-func takeStagedMedia(sha string) (stagedMediaItem, bool) {
+func readStagedMedia(sha string) (stagedMediaItem, bool) {
 	sessMu.Lock()
 	defer sessMu.Unlock()
 	item, ok := stagedMedia[sha]
-	if ok {
-		delete(stagedMedia, sha)
-	}
 	return item, ok
 }
 
@@ -2331,6 +2431,9 @@ func SetAgent(agentName string) {
 // any active watchers or session-scoped background goroutines, and waits for
 // them to exit.
 func ResetSession() {
+	navigation.Lock()
+	invalidateNavigationLocked()
+	navigation.Unlock()
 	sessMu.Lock()
 	clear(stagedMedia)
 	cancelModeDebounceLocked()

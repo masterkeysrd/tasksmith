@@ -900,6 +900,373 @@ func TestCycleModeDebounce(t *testing.T) {
 	mu.Unlock()
 }
 
+func TestRejectedResumeConfigWarns(t *testing.T) {
+	ClearTranscript()
+	t.Cleanup(ClearTranscript)
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		status, body := 200, `{}`
+		if r.URL.Path == "/v1/sessions/resumed" {
+			if r.Method == http.MethodPatch {
+				status, body = 409, `{"message":"not supported"}`
+			} else {
+				body = `{"id":"resumed","config":{"model":"original"}}`
+			}
+		}
+		if strings.HasSuffix(r.URL.Path, "/timeline") {
+			body = `[]`
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	InitSession(t.Context(), Client(), InitSessionOptions{
+		SessionID: "resumed",
+		Model:     "unavailable",
+	})
+	if GetSession().Config.Model != "original" {
+		t.Fatal(GetSession().Config)
+	}
+
+	if items := GetTranscript().Items; items != nil {
+		for _, item := range *items {
+			if notice, ok := item.Data.(NoticeData); ok && strings.Contains(notice.Text, "not supported") {
+				return
+			}
+		}
+	}
+	t.Fatal("missing rejected configuration notice")
+}
+
+func TestUploadRetryRetainsStagedMedia(t *testing.T) {
+	failed := make(chan struct{})
+	sent := make(chan struct{}, 1)
+	var attempts atomic.Int32
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		body, status := `{}`, 200
+		switch r.URL.Path {
+		case "/v1/sessions/s/media":
+			data, err := io.ReadAll(r.Body)
+			if err != nil || string(data) != "image" {
+				return nil, errors.New("unexpected media bytes")
+			}
+			if attempts.Add(1) == 1 {
+				close(failed)
+				status = 503
+			} else {
+				body = `{"sha256":"uploaded"}`
+			}
+		case "/v1/sessions/s/send":
+			sent <- struct{}{}
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	SetSession(&api.Session{ID: "s"})
+	att := StageClipboardMedia("[Image #1]", []byte("image"), "image/png", "image.png")
+
+	Send(att.Ref, att)
+	select {
+	case <-failed:
+	case <-time.After(time.Second):
+		t.Fatal("upload did not start")
+	}
+
+	Send(att.Ref, att)
+	select {
+	case <-sent:
+	case <-time.After(time.Second):
+		t.Fatal("retry did not send")
+	}
+
+	if _, ok := readStagedMedia(att.Target); ok || attempts.Load() != 2 {
+		t.Fatal("upload not retried and consumed")
+	}
+}
+
+func TestNewDraftCancelsPendingCreation(t *testing.T) {
+	entered := make(chan struct{})
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v1/sessions" {
+			close(entered)
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+
+	sessMu.Lock()
+	lc := ensureLifecycleLocked()
+	sessMu.Unlock()
+
+	gen := navigationGeneration()
+	done := make(chan error, 1)
+	go func() {
+		_, err := getOrCreateSession(lc.ctx, lc, gen)
+		done <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("creation did not start")
+	}
+
+	NewDraftSession("")
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) || GetSession().Session != nil {
+			t.Fatalf("stale creation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("creation did not observe navigation")
+	}
+}
+
+func TestStaleDraftCreationDeletesOrphan(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	deleted := make(chan string, 1)
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions":
+			close(entered)
+			<-release
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"id":"orphan-1"}`)),
+			}, nil
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/sessions/"):
+			deleted <- strings.TrimPrefix(r.URL.Path, "/v1/sessions/")
+			return &http.Response{
+				StatusCode: http.StatusNoContent,
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		default:
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		}
+	})
+
+	sessMu.Lock()
+	lc := ensureLifecycleLocked()
+	sessMu.Unlock()
+
+	gen := navigationGeneration()
+	done := make(chan error, 1)
+	go func() {
+		_, err := getOrCreateSession(lc.ctx, lc, gen)
+		done <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("creation did not start")
+	}
+
+	NewDraftSession("")
+	close(release)
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("creation did not return")
+	}
+
+	select {
+	case id := <-deleted:
+		if id != "orphan-1" {
+			t.Fatalf("deleted %q, want orphan-1", id)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("orphan session was not deleted")
+	}
+}
+
+func TestFailedSwitchPreservesPendingSend(t *testing.T) {
+	createEntered := make(chan struct{})
+	createRelease := make(chan struct{})
+	sent := make(chan string, 1)
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions":
+			close(createEntered)
+			<-createRelease
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"id":"draft-ok"}`)),
+			}, nil
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/sessions/missing":
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(strings.NewReader(`{"message":"not found"}`)),
+			}, nil
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions/draft-ok/send":
+			sent <- r.URL.Path
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		default:
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		}
+	})
+
+	Send("keep going")
+	select {
+	case <-createEntered:
+	case <-time.After(time.Second):
+		t.Fatal("draft creation did not start")
+	}
+
+	// A failing switch must not cancel or wedge the in-flight draft send.
+	SwitchSession("missing")
+	time.Sleep(20 * time.Millisecond)
+	close(createRelease)
+
+	select {
+	case path := <-sent:
+		if path != "/v1/sessions/draft-ok/send" {
+			t.Fatalf("unexpected send path %q", path)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pending draft send did not complete after failed switch")
+	}
+}
+
+func TestConcurrentDraftSends(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	sent := make(chan string, 2)
+	var creates atomic.Int32
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions":
+			if creates.Add(1) == 1 {
+				close(entered)
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			body = `{"id":"created"}`
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/send"):
+			sent <- r.URL.Path
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	Send("first")
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("creation did not start")
+	}
+
+	Send("second")
+	close(release)
+
+	for range 2 {
+		select {
+		case path := <-sent:
+			if path != "/v1/sessions/created/send" {
+				t.Fatal(path)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("send did not complete")
+		}
+	}
+
+	if creates.Load() != 1 {
+		t.Fatalf("created %d sessions", creates.Load())
+	}
+}
+
+func TestSupersededSwitch(t *testing.T) {
+	entered := make(chan struct{})
+	canceled := make(chan struct{})
+
+	setupNavigationClient(t, func(r *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch r.URL.Path {
+		case "/v1/sessions/first":
+			body = `{"id":"first"}`
+		case "/v1/sessions/second":
+			body = `{"id":"second"}`
+		case "/v1/sessions/first/timeline":
+			close(entered)
+			<-r.Context().Done()
+			close(canceled)
+			return nil, r.Context().Err()
+		case "/v1/sessions/second/timeline":
+			body = `[]`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	SwitchSession("first")
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first timeline not requested")
+	}
+	if GetSession().Session != nil {
+		t.Fatal("session installed before snapshot")
+	}
+
+	SwitchSession("second")
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("previous switch still running")
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if s := GetSession().Session; s != nil && s.ID == "second" {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("second session not installed")
+}
+
+func setupNavigationClient(t *testing.T, handler func(*http.Request) (*http.Response, error)) {
+	t.Helper()
+
+	ResetSession()
+	ResetStream()
+	ResetApp()
+	t.Cleanup(ResetStream)
+	t.Cleanup(ResetSession)
+
+	c, err := client.New("daemon.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
+		Transport: &mockSessionRoundTripper{handler: handler},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sessMu.Lock()
+	activeClient = c
+	activeCtx = t.Context()
+	sessMu.Unlock()
+}
+
 func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	ResetSession()
 	ResetStream()

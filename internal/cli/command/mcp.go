@@ -547,6 +547,20 @@ func resolveMCPSubmission(text string) (target mcpTarget, remainder string, refe
 // confirmation. It reports whether the line was handled, so the caller only
 // forwards an ordinary message when this returns false.
 func SubmitMCPReference(text string, attachments ...api.Attachment) bool {
+	if strings.HasPrefix(text, MCPRefPrefix) {
+		ref := strings.Fields(text)[0]
+		server, kind, item, _, ok := parseMCPRef(ref)
+		if servers := store.GetApp().MCPServers; ok && servers != nil {
+			if target, found := mcpTargetFor(*servers, server, kind, item); found && !target.allowed {
+				target.attachments = attachments
+				target.rawText = text
+				confirmMCPSubmission(target, strings.TrimSpace(strings.TrimPrefix(text, ref)))
+				return true
+			}
+		}
+		store.Send(text, attachments...)
+		return true
+	}
 	target, remainder, referenced, err := resolveMCPSubmission(text)
 	if err != nil {
 		store.AppendError("MCP", err.Error())
@@ -668,6 +682,10 @@ func parseMCPPromptArgs(target mcpTarget, raw string) (map[string]string, error)
 // turn, so the rendered template drives the request instead of being quoted
 // into it.
 func submitMCPPrompt(target mcpTarget, suffix string) {
+	if target.allowed && strings.HasPrefix(target.rawText, MCPRefPrefix) {
+		store.Send(target.rawText, target.attachments...)
+		return
+	}
 	c := store.Client()
 	if c == nil {
 		store.AppendError("MCP", "No daemon connection; cannot run MCP prompt "+target.ref())

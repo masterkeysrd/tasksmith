@@ -991,6 +991,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.discardDraftLocked()
 		acc.clearPermissionsLocked()
 		acc.clearQuestionsLocked()
+		acc.clearPlanReviewsLocked()
 		acc.publishLocked()
 
 	case api.EventError:
@@ -1012,6 +1013,9 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			acc.err = fmt.Errorf("%s", p.Error)
 		}
 		acc.discardDraftLocked()
+		acc.clearPermissionsLocked()
+		acc.clearQuestionsLocked()
+		acc.clearPlanReviewsLocked()
 		acc.publishLocked()
 		if acc.hooks.onError != nil {
 			acc.hooks.onError("Error", p.Error)
@@ -1095,7 +1099,7 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 				})
 				acc.removeSlot(permSlotID(reqID))
 			}
-		case api.TimelineKindMode, api.TimelineKindModel, api.TimelineKindAgent, api.TimelineKindEffort:
+		case api.TimelineKindMode, api.TimelineKindModel, api.TimelineKindAgent, api.TimelineKindEffort, api.TimelineKindThinking:
 			acc.applyTimelineMetadata(entry)
 		case api.TimelineKindMessage:
 			if entry.Message != nil {

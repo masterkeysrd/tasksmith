@@ -92,7 +92,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}, wind.MutationOptions[renamePayload, *api.Session]{
 		OnSuccess: func(s *api.Session, v renamePayload, mc wind.MutationContext) {
 			result.Refetch()
-			if store.GetSession().Session != nil && store.GetSession().Session.ID == v.id {
+			if active := store.GetSession().Session; active != nil && active.ID == v.id {
 				store.SetSession(s)
 			}
 		},
@@ -112,7 +112,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}, wind.MutationOptions[string, any]{
 		OnSuccess: func(_ any, id string, mc wind.MutationContext) {
 			result.Refetch()
-			if store.GetSession().Session != nil && store.GetSession().Session.ID == id {
+			if active := store.GetSession().Session; active != nil && active.ID == id {
 				store.NewDraftSession("")
 			}
 		},
@@ -149,9 +149,10 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		return nil
 	}
 
+	active := store.GetSession().Session
 	activeID := ""
-	if store.GetSession().Session != nil {
-		activeID = store.GetSession().Session.ID
+	if active != nil {
+		activeID = active.ID
 	}
 
 	opts := make([]uicomponents.Option, len(result.Data))

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
@@ -96,28 +95,20 @@ func (r *Registry) RegisterCommandResource(cmd api.Command) {
 		usage = formatUsageFromArguments("/"+cmd.Name, cmd.Arguments)
 	}
 
+	if _, exists := r.Lookup(cmd.Name); exists {
+		return
+	}
 	r.Register(Command{
 		Name:        cmd.Name,
 		Usage:       usage,
 		Description: cmd.Description,
-		Handler: func(args []string) error {
-			if err := validateArguments(cmd.Arguments, args, usage); err != nil {
-				return err
-			}
-			line := "/" + cmd.Name
-			if len(args) > 0 {
-				line += " " + strings.Join(args, " ")
-			}
-			store.Send(line)
-			return nil
-		},
-		Complete: argumentCompleter(cmd.Arguments),
+		Complete:    argumentCompleter(cmd.Arguments),
 	})
 }
 
 // RegisterSkillResource registers a workspace Skill manifest as a REPL slash command.
 func (r *Registry) RegisterSkillResource(sk api.Skill) {
-	if strings.ToLower(sk.Name) == "skills" {
+	if _, exists := r.Lookup(sk.Name); exists {
 		return
 	}
 	usage := "/" + sk.Name
@@ -137,53 +128,8 @@ func (r *Registry) RegisterSkillResource(sk api.Skill) {
 		Usage:       usage,
 		Description: sk.Description,
 		skill:       true,
-		Handler: func(args []string) error {
-			if err := validateArguments(sk.Arguments, args, usage); err != nil {
-				return err
-			}
-			line := "/" + sk.Name
-			if len(args) > 0 {
-				line += " " + strings.Join(args, " ")
-			}
-			store.Send(line)
-			return nil
-		},
-		Complete: argumentCompleter(sk.Arguments),
+		Complete:    argumentCompleter(sk.Arguments),
 	})
-}
-
-func validateArguments(argDefs []api.Argument, args []string, usage string) error {
-	if len(argDefs) == 0 {
-		return nil
-	}
-
-	named := make(map[string]string)
-	var positional []string
-	for _, arg := range args {
-		if strings.Contains(arg, "=") {
-			parts := strings.SplitN(arg, "=", 2)
-			k := strings.TrimPrefix(parts[0], "--")
-			named[strings.ToLower(k)] = parts[1]
-		} else {
-			positional = append(positional, arg)
-		}
-	}
-
-	for i, def := range argDefs {
-		if !def.Required || def.Default != "" {
-			continue
-		}
-		// Check named
-		if val, ok := named[strings.ToLower(def.Name)]; ok && strings.TrimSpace(val) != "" {
-			continue
-		}
-		// Check positional
-		if i < len(positional) && strings.TrimSpace(positional[i]) != "" {
-			continue
-		}
-		return fmt.Errorf("missing required argument %q. Usage: %s", def.Name, usage)
-	}
-	return nil
 }
 
 func formatUsageFromArguments(prefix string, args []api.Argument) string {
@@ -253,11 +199,8 @@ func (r *Registry) Execute(line string) error {
 
 	fields := strings.Fields(trimmed)
 	cmd, ok := r.Lookup(fields[0])
-	if !ok {
+	if !ok || cmd.Handler == nil {
 		return fmt.Errorf("%w: %s", ErrUnknownCommand, trimmed)
-	}
-	if cmd.Handler == nil {
-		return fmt.Errorf("command /%s has no handler", cmd.Name)
 	}
 	return cmd.Handler(fields[1:])
 }
