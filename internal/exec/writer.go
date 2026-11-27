@@ -207,17 +207,30 @@ func (w *textWriter) finish(res api.ExecResult) error {
 
 // jsonWriter buffers everything and prints one [api.ExecResult] envelope.
 type jsonWriter struct {
-	out io.Writer
+	commands []string
+	out      io.Writer
 }
 
 func (w *jsonWriter) begin(api.ExecHeaderFrame) error { return nil }
-func (w *jsonWriter) event(api.Event) error           { return nil }
-func (w *jsonWriter) commandResult(api.ExecCommandResultFrame) error {
+
+func (w *jsonWriter) event(api.Event) error { return nil }
+
+func (w *jsonWriter) commandResult(res api.ExecCommandResultFrame) error {
+	if res.Output != "" {
+		w.commands = append(w.commands, res.Output)
+	}
 	return nil
 }
+
 func (w *jsonWriter) delta(string, string) error { return nil }
 
 func (w *jsonWriter) finish(res api.ExecResult) error {
+	if len(w.commands) > 0 {
+		if res.Text != "" {
+			w.commands = append(w.commands, res.Text)
+		}
+		res.Text = strings.Join(w.commands, "\n\n")
+	}
 	return api.WriteNDJSON(w.out, res)
 }
 

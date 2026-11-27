@@ -59,6 +59,16 @@ func runExecCLIReader(t *testing.T, sock, ws string, stdin io.Reader, args ...st
 	return outBuf.String(), errBuf.String(), exec.ExitCode(err)
 }
 
+func TestPrintForceFlag(t *testing.T) {
+	cmd := NewRootCmd()
+	if err := cmd.ParseFlags([]string{"-p", "--model", "example", "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	if force, err := cmd.Flags().GetBool("force"); err != nil || !force {
+		t.Fatalf("force = %t: %v", force, err)
+	}
+}
+
 func decodeFrames[T any](t *testing.T, raw string) []T {
 	t.Helper()
 	var frames []T

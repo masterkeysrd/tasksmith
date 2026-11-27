@@ -600,34 +600,7 @@ func (r *run) sendPrompt(trimmed, userText string) error {
 // attachments from userText, resolving bare @filename tokens against the
 // workspace file index identically to the TUI composer.
 func (r *run) resolveMentions(userText string, existing []api.Attachment) []api.Attachment {
-	reconciled := mentions.Resolve(userText, existing, nil)
-	return mentions.Resolve(userText, reconciled, func(cand string) (string, bool) {
-		q := strings.TrimSuffix(cand, "/")
-		files, err := r.c.ListWorkspaceFiles(r.ctx, api.ListFilesRequest{
-			Query:     q,
-			SessionID: r.sess.ID,
-			Limit:     50,
-		})
-		if err != nil {
-			return "", false
-		}
-		var matched *api.WorkspaceFile
-		for i := range files {
-			if files[i].ShortPath == cand || files[i].Path == q {
-				if matched != nil {
-					return "", false
-				}
-				matched = &files[i]
-			}
-		}
-		if matched == nil {
-			return "", false
-		}
-		if matched.IsDir && !strings.HasSuffix(matched.Path, "/") {
-			return matched.Path + "/", true
-		}
-		return matched.Path, true
-	})
+	return mentions.ResolveWorkspace(r.ctx, r.c, r.sess.ID, userText, existing)
 }
 
 // loop serializes daemon events, input frames, stream failures, and signals
@@ -695,7 +668,11 @@ func (r *run) loop() int {
 				continue
 			}
 			if err := r.applyFrame(frame); err != nil {
-				r.warn(fmt.Sprintf("input frame error: %v", err))
+				if r.opts.OutputFormat == OutputJSONL {
+					r.reportCommand(string(frame.Type), "", err)
+				} else {
+					r.warn(fmt.Sprintf("input frame error: %v", err))
+				}
 			}
 		}
 	}

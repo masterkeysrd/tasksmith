@@ -16,6 +16,43 @@ import (
 	"github.com/masterkeysrd/tasksmith/client"
 )
 
+func TestRejectedControlFrameOnStdout(t *testing.T) {
+	var output bytes.Buffer
+	r, err := newRun(t.Context(), &Options{InputFormat: InputJSONL, OutputFormat: OutputJSONL, Stdout: &output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.cancel()
+	r.actions <- api.ExecInputFrame{Type: api.ExecInputConfig}
+	r.actions <- api.ExecInputFrame{Type: api.ExecInputClose}
+	if code := r.loop(); code != ExitOK {
+		t.Fatal(code)
+	}
+	frame, err := api.NewExecFrameReader(&output).NextOutputFrame()
+	if err != nil ||
+		frame.CommandResult == nil ||
+		frame.CommandResult.OK ||
+		frame.CommandResult.Command != "config" ||
+		frame.CommandResult.Error == "" {
+		t.Fatalf("%+v: %v", frame, err)
+	}
+}
+
+func TestJSONCommandText(t *testing.T) {
+	var output bytes.Buffer
+	w := &jsonWriter{out: &output}
+	if err := w.commandResult(api.ExecCommandResultFrame{OK: true, Output: "available models"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.finish(api.ExecResult{}); err != nil {
+		t.Fatal(err)
+	}
+	var result api.ExecResult
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Text != "available models" {
+		t.Fatalf("%+v: %v", result, err)
+	}
+}
+
 func TestRelativeWorkspace(t *testing.T) {
 	opts := Options{Workspace: "./dir/../child"}
 	r, err := newRun(t.Context(), &opts)

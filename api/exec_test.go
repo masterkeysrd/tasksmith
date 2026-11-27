@@ -10,6 +10,24 @@ import (
 	"testing"
 )
 
+func TestNextOutputFrame(t *testing.T) {
+	r := NewExecFrameReader(strings.NewReader(`{"type":"session","session_id":"s"}
+{"type":"command_result","command":"config","error":"invalid"}
+{"type":"completed","payload":{"session_id":"s"}}
+{"type":"result","text":"done"}`))
+	for _, check := range []func(ExecOutputFrame) bool{
+		func(f ExecOutputFrame) bool { return f.Session != nil && f.Session.SessionID == "s" },
+		func(f ExecOutputFrame) bool { return f.CommandResult != nil && f.CommandResult.Error == "invalid" },
+		func(f ExecOutputFrame) bool { return f.Event != nil && f.Event.Type == EventCompleted },
+		func(f ExecOutputFrame) bool { return f.Result != nil && f.Result.Text == "done" },
+	} {
+		f, err := r.NextOutputFrame()
+		if err != nil || !check(f) {
+			t.Fatalf("unexpected frame %+v: %v", f, err)
+		}
+	}
+}
+
 func TestWriteNDJSONRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	in := ExecInputFrame{

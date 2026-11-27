@@ -151,6 +151,7 @@ func newExecCmd(rootOpts *rootOptions) *cobra.Command {
 // command for the REPL and are reused here; only the headless-specific flags
 // are added, so the two surfaces never collide.
 type printOptions struct {
+	force        bool
 	active       bool
 	inputFormat  string
 	outputFormat string
@@ -167,6 +168,7 @@ func (p *printOptions) bind(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&p.effort, "effort", "", "Reasoning effort level for --print (e.g. low, medium, high, default)")
 	cmd.Flags().StringVar(&p.mode, "mode", "", "Permission mode for --print (default, accept_edits, plan, ask, auto)")
 	cmd.Flags().IntVar(&p.maxTurns, "max-turns", 0, "Stop the --print run after this many completed turns (0 = no limit)")
+	cmd.Flags().BoolVar(&p.force, "force", false, "Allow the selected model to omit unsupported historical media")
 	cmd.Flags().BoolVar(&p.ephemeral, "ephemeral", false, "Delete the --print session after the run settles")
 }
 
@@ -187,6 +189,7 @@ func (p *printOptions) runExec(cmd *cobra.Command, rootOpts *rootOptions, replOp
 		title:        replOpts.title,
 		maxTurns:     p.maxTurns,
 		ephemeral:    p.ephemeral,
+		force:        p.force,
 	}
 	return runExec(cmd, rootOpts, opts, args)
 }

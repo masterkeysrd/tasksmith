@@ -205,3 +205,43 @@ func (r *ExecFrameReader) NextInputFrame() (ExecInputFrame, error) {
 	}
 	return f, nil
 }
+
+type ExecOutputFrame struct {
+	Type          string
+	Session       *ExecHeaderFrame
+	CommandResult *ExecCommandResultFrame
+	Result        *ExecResult
+	Event         *Event
+}
+
+func (r *ExecFrameReader) NextOutputFrame() (ExecOutputFrame, error) {
+	var frame ExecOutputFrame
+	var raw json.RawMessage
+	if err := r.Next(&raw); err != nil {
+		return frame, err
+	}
+	var header struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return frame, err
+	}
+	frame.Type = header.Type
+	var payload any
+	switch frame.Type {
+	case ExecHeaderType:
+		payload = &frame.Session
+	case ExecCommandResultType:
+		payload = &frame.CommandResult
+	case ExecResultType:
+		payload = &frame.Result
+	case "":
+		return frame, errors.New("api: missing exec output frame type")
+	default:
+		payload = &frame.Event
+	}
+	if err := json.Unmarshal(raw, payload); err != nil {
+		return ExecOutputFrame{}, err
+	}
+	return frame, nil
+}

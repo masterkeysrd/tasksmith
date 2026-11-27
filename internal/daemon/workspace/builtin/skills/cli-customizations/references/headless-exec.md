@@ -34,8 +34,7 @@ those files before quoting any flag, frame field, or exit code.
 | `--force` | bool | force a resumed session's `--model` switch even when it drops active modalities |
 
 The root command's `-p`/`--print` shorthand reuses the REPL's flags plus
-`--input-format`, `--output-format`, `--mode`, `--max-turns`, and `--ephemeral`; it does
-not repeat every `exec` flag. Both surfaces start the daemon when none is reachable.
+`--input-format`, `--output-format`, `--mode`, `--effort`, `--max-turns`, `--force`, and `--ephemeral`. Both surfaces start the daemon when none is reachable. In JSONL stdout, a rejected control frame produces `command_result` with `ok: false`, its frame type in `command`, and an `error` message.
 
 ## Input rules
 
