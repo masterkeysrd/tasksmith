@@ -95,6 +95,8 @@ Permission prompts let you allow once, grant a displayed pattern for the session
 or reject. Dismissing the prompt does **not** grant access. **Always reject** saves the
 shown pattern as a project deny rule.
 
+Use `!command` in a text prompt to run a shell command in the session sandbox. Attach workspace context with `@file`, `@rule:`, `@skill:`, or `@mcp:` mentions. If a model change would omit media from the active context, confirm the change in the editor's form or switch models in the terminal UI.
+
 Structured questions and plan reviews need the editor's `elicitation.form` capability.
 Without it, TaskSmith cancels the turn and suggests retrying in the TUI rather than waiting indefinitely.
 
