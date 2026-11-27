@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -267,6 +268,13 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 		out = append(out, sdk.SessionUpdate{
 			CurrentModeUpdate: &sdk.SessionCurrentModeUpdate{CurrentModeId: sdk.SessionModeId(e.Mode.To)},
 		})
+	}
+
+	if rec := e.Command; rec != nil {
+		if replay {
+			out = append(out, sdk.UpdateUserMessageText("!"+rec.Command))
+		}
+		return append(out, sdk.UpdateAgentMessageText(fmt.Sprintf("%s\n(exit %d)", rec.Output, rec.ExitCode)))
 	}
 
 	m := e.Message

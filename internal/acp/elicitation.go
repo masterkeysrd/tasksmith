@@ -80,12 +80,13 @@ func (a *agent) form(
 	call, message string,
 	schema sdk.ElicitationSchema,
 ) (*sdk.CreateElicitationAccept, error) {
+	scope := &sdk.ElicitationSessionScope{SessionId: id}
+	if call != "" {
+		scope.ToolCallId = new(sdk.ToolCallId(call))
+	}
 	res, err := a.conn.CreateElicitation(ctx, sdk.CreateElicitationRequest{
 		Form: &sdk.CreateElicitationForm{
-			Session: &sdk.ElicitationSessionScope{
-				SessionId:  id,
-				ToolCallId: new(sdk.ToolCallId(call)),
-			},
+			Session:         scope,
 			Message:         message,
 			RequestedSchema: schema,
 		},

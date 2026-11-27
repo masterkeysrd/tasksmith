@@ -58,7 +58,7 @@ func thoughtValue(s *api.ThinkingSetting) string {
 		return "off"
 	case "effort":
 		return s.Effort
-	case "budget":
+	case "budget", "budget_tokens":
 		return "budget:" + strconv.Itoa(s.Budget)
 	default:
 		return cmp.Or(s.Type, "default")
@@ -121,7 +121,15 @@ func configuration(ctx context.Context, c *client.Client, s *api.Session) ([]sdk
 	}
 
 	if len(names) > 0 {
-		opts = append(opts, selectOption("agent", "Agent", cmp.Or(s.Config.Agent, "main"), "_agent", names))
+		current := s.Config.Agent
+		if current == "" {
+			workspace, err := c.GetWorkspace(ctx)
+			if err != nil {
+				return nil, err
+			}
+			current = cmp.Or(workspace.DefaultAgent, "main")
+		}
+		opts = append(opts, selectOption("agent", "Agent", current, "_agent", names))
 	}
 
 	return opts, nil

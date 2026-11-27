@@ -12,6 +12,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/mentions"
 )
 
 func (a *agent) Cancel(ctx context.Context, r sdk.CancelNotification) error {
@@ -30,10 +31,11 @@ func (a *agent) Cancel(ctx context.Context, r sdk.CancelNotification) error {
 }
 
 func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (out api.SendRequest, err error) {
-	var parts []string
+	var parts, userParts []string
 	for _, b := range r.Prompt {
 		switch {
 		case b.Text != nil:
+			userParts = append(userParts, b.Text.Text)
 			parts = append(parts, b.Text.Text)
 		case b.ResourceLink != nil:
 			parts = append(parts, b.ResourceLink.Name+": "+b.ResourceLink.Uri)
@@ -62,6 +64,7 @@ func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (ou
 			}
 
 			ref := fmt.Sprintf("[%s #%d]", label, len(out.Attachments)+1)
+			userParts = append(userParts, ref)
 			parts = append(parts, ref)
 			out.Attachments = append(out.Attachments, api.Attachment{
 				Ref:    ref,
@@ -76,15 +79,20 @@ func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (ou
 
 	out.Content = strings.Join(parts, "\n")
 	if len(r.Prompt) == 1 && r.Prompt[0].Text != nil {
+		if command, ok := strings.CutPrefix(strings.TrimSpace(out.Content), "!"); ok {
+			return api.SendRequest{Command: strings.TrimSpace(command)}, nil
+		}
 		fields := strings.Fields(out.Content)
 		if len(fields) > 0 && fields[0] == "/compact" {
 			out.Compact = &api.CompactRequest{
 				Focus: strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out.Content), "/compact")),
 			}
 			out.Content = ""
+			return out, nil
 		}
 	}
 
+	out.Attachments = mentions.ResolveWorkspace(ctx, c, string(r.SessionId), strings.Join(userParts, "\n"), out.Attachments)
 	return
 }
 

@@ -133,6 +133,10 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				t.Error(err)
 			}
 			switch cfg := patch.Config; {
+			case cfg.Model == "text-only" && !patch.Force:
+				http.Error(w, `{"code":"capability_mismatch","message":"image input unsupported"}`, http.StatusConflict)
+				return
+			case cfg.Model == "text-only" && patch.Force:
 			case cfg.Model == "invalid" || cfg.Mode == "auto":
 				http.Error(w, `{"message":"unsupported configuration"}`, http.StatusBadRequest)
 				return
@@ -146,8 +150,10 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				ID:     "s",
 				Config: patch.Config,
 			})
+		case "/v1/workspace":
+			_, _ = fmt.Fprint(w, `{"default_agent":"team"}`)
 		case "/v1/agents":
-			_, _ = fmt.Fprint(w, `[{"name":"main"}]`)
+			_, _ = fmt.Fprint(w, `[{"name":"main"},{"name":"team"}]`)
 		case "/v1/models":
 			_, _ = fmt.Fprint(w, `[{"id":"one"},{"id":"two"}]`)
 		case "/v1/commands":
@@ -321,6 +327,9 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		t.Fatalf("new: %+v %v", created, err)
 	}
 
+	if created.ConfigOptions[3].Select.CurrentValue != "team" {
+		t.Fatalf("default agent = %v", created.ConfigOptions[3])
+	}
 	opts, err := peer.SetSessionConfigOption(ctx, sdk.SetSessionConfigOptionRequest{
 		ValueId: &sdk.SetSessionConfigOptionValueId{
 			SessionId: "s",
@@ -330,6 +339,26 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	})
 	if err != nil || opts.ConfigOptions[0].Select.CurrentValue != "two" {
 		t.Fatalf("models: %+v %v", opts, err)
+	}
+
+	if rich {
+		ed.responses <- sdk.CreateElicitationResponse{Accept: &sdk.CreateElicitationAccept{
+			Content: map[string]sdk.ElicitationContentValue{"confirm": sdk.NewElicitationContentValueBoolean(true)},
+		}}
+	}
+	_, err = peer.SetSessionConfigOption(ctx, sdk.SetSessionConfigOptionRequest{
+		ValueId: &sdk.SetSessionConfigOptionValueId{SessionId: "s", ConfigId: "model", Value: "text-only"},
+	})
+	if rich {
+		if err != nil {
+			t.Fatal(err)
+		}
+		form := <-ed.forms
+		if form.Form == nil || !strings.Contains(form.Form.Message, "image input unsupported") {
+			t.Fatal(form)
+		}
+	} else {
+		assertRPCCode(t, err, -32602)
 	}
 
 	for key, value := range map[sdk.SessionConfigId]sdk.SessionConfigValueId{
@@ -651,6 +680,9 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	})
 	if err != nil || resumed.Modes == nil || len(resumed.ConfigOptions) != 4 {
 		t.Fatalf("resume: %+v, %v", resumed, err)
+	}
+	if _, err = peer.CloseSession(ctx, sdk.CloseSessionRequest{SessionId: "s"}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = peer.DeleteSession(ctx, sdk.DeleteSessionRequest{SessionId: "s"}); err != nil {
 		t.Fatal(err)
@@ -1528,6 +1560,64 @@ func TestTurnCleanup(t *testing.T) {
 				t.Fatal("adapter shutdown blocked")
 			}
 		})
+	}
+}
+
+func TestStreamBuffersDuringReview(t *testing.T) {
+	c, err := client.New("test", client.WithHTTPClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		resp := jsonResponse(http.StatusOK, strings.Repeat("data: {\"type\":\"completed\",\"payload\":{}}\n\n", 3))
+		resp.Header = http.Header{}
+		resp.Header.Set(api.HeaderSubscriberID, "sub")
+		resp.Header.Set("Content-Type", "text/event-stream")
+		return resp, nil
+	})}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := subscribe(t.Context(), c, "", []string{api.SessionStreamTopic("s")})
+	deadline := time.Now().Add(time.Second)
+	for len(ch) < 4 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(ch) < 4 {
+		t.Fatalf("only %d items buffered before consumer resumed", len(ch))
+	}
+}
+
+func TestPromptCommandsAndMentions(t *testing.T) {
+	prompt := func(text string) api.SendRequest {
+		t.Helper()
+		req, err := promptInput(t.Context(), nil, sdk.PromptRequest{
+			Prompt: []sdk.ContentBlock{sdk.TextBlock(text)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+
+	if req := prompt("!pwd"); req.Command != "pwd" || req.Content != "" {
+		t.Fatal(req)
+	}
+
+	req := prompt("@file:test.go#L2 @rule:style @skill:review @mcp:docs:index")
+	if len(req.Attachments) != 4 || req.Attachments[0].StartLine != 2 {
+		t.Fatal(req.Attachments)
+	}
+
+	if got := thoughtValue(&api.ThinkingSetting{Type: "budget_tokens", Budget: 128}); got != "budget:128" {
+		t.Fatal(got)
+	}
+
+	updates := newTranslation("").entry(api.TimelineEntry{
+		Kind: api.TimelineKindCommand,
+		Command: &api.CommandRecord{
+			Command: "pwd",
+			Output:  "project",
+		},
+	}, true)
+	if len(updates) != 2 || updates[0].UserMessageChunk == nil || updates[1].AgentMessageChunk == nil {
+		t.Fatal(updates)
 	}
 }
 

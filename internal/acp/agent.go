@@ -24,6 +24,7 @@ type agent struct {
 	base       *client.Client
 	conn       *sdk.AgentSideConnection
 	mu         sync.Mutex
+	workdirs   map[sdk.SessionId]string
 	sessions   map[sdk.SessionId]*loadedSession
 	turns      map[sdk.SessionId]*activeTurn
 	output     *sessionOutput
@@ -46,6 +47,7 @@ const cleanupTimeout = 5 * time.Second
 func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) error {
 	a := &agent{
 		base:     c,
+		workdirs: make(map[sdk.SessionId]string),
 		sessions: make(map[sdk.SessionId]*loadedSession),
 		turns:    make(map[sdk.SessionId]*activeTurn),
 		output: &sessionOutput{
@@ -202,10 +204,22 @@ func (a *agent) DeleteSession(
 		return
 	}
 	if c == nil {
+		a.mu.Lock()
+		cwd := a.workdirs[r.SessionId]
+		a.mu.Unlock()
 		c = a.base
+		if cwd != "" {
+			c = c.WithCWD(cwd)
+		}
 	}
 
-	return out, sessionError(r.SessionId, c.DeleteSession(ctx, string(r.SessionId)))
+	err = sessionError(r.SessionId, c.DeleteSession(ctx, string(r.SessionId)))
+	if err == nil {
+		a.mu.Lock()
+		delete(a.workdirs, r.SessionId)
+		a.mu.Unlock()
+	}
+	return out, err
 }
 
 func (a *agent) ResumeSession(
@@ -406,6 +420,7 @@ func (a *agent) attach(
 	}
 
 	a.mu.Lock()
+	a.workdirs[id] = c.CWD()
 	a.sessions[id] = &loadedSession{
 		Client: c,
 		usage: sdk.SessionUsageUpdate{
@@ -509,7 +524,32 @@ func (a *agent) SetSessionConfigOption(
 		return
 	}
 
-	s, err := c.UpdateSession(ctx, string(v.SessionId), api.UpdateSessionRequest{Config: cfg})
+	req := api.UpdateSessionRequest{Config: cfg}
+	s, err := c.UpdateSession(ctx, string(v.SessionId), req)
+	if e, ok := errors.AsType[*api.APIError](err); ok &&
+		e.StatusCode == http.StatusConflict && e.Code == api.ErrCodeCapabilityMismatch {
+		a.mu.Lock()
+		caps := a.clientCaps.Elicitation
+		a.mu.Unlock()
+		if caps == nil || caps.Form == nil {
+			return out, sdk.NewInvalidParams(e.Code + ": " + e.Message + "; confirm this switch in the terminal UI")
+		}
+		accepted, formErr := a.form(ctx, v.SessionId, "", e.Message+" Switch and omit unsupported media?", sdk.ElicitationSchema{
+			Type:     sdk.ElicitationSchemaTypeObject,
+			Required: []string{"confirm"},
+			Properties: map[string]sdk.ElicitationPropertySchema{
+				"confirm": {Boolean: &sdk.ElicitationPropertySchemaBoolean{}},
+			},
+		})
+		if formErr != nil {
+			return out, formErr
+		}
+		if accepted == nil || accepted.Content["confirm"].Boolean == nil || !bool(*accepted.Content["confirm"].Boolean) {
+			return out, sdk.NewInvalidParams("Model switch not confirmed; original model remains active")
+		}
+		req.Force = true
+		s, err = c.UpdateSession(ctx, string(v.SessionId), req)
+	}
 	if err != nil {
 		if e, ok := errors.AsType[*api.APIError](err); ok && e.StatusCode == http.StatusBadRequest {
 			return out, sdk.NewInvalidParams(e.Message)

@@ -23,7 +23,7 @@ type streamItem struct {
 }
 
 func subscribe(ctx context.Context, c *client.Client, cursor string, topics []string) <-chan streamItem {
-	ch := make(chan streamItem, 1)
+	ch := make(chan streamItem, 256)
 
 	go func() {
 		defer close(ch)
@@ -204,7 +204,7 @@ func (s *turnStream) events(ctx context.Context) iter.Seq2[api.Event, error] {
 		s.children = make(map[string]*translation)
 		s.request.ID = client.NewCursor()
 
-		if s.request.Compact != nil {
+		if s.request.Compact != nil || s.request.Command != "" {
 			history, err := s.client.Timeline(ctx, s.id)
 			if err != nil {
 				yield(api.Event{}, sessionError(sdk.SessionId(s.id), err))
@@ -351,7 +351,8 @@ func (s *turnStream) recover(ctx context.Context, yield func(api.Event, error) b
 		}
 		return e.Message != nil && e.Message.ID == s.request.ID
 	})
-	if start < 0 && (s.lastEntry != "" || s.request.Compact == nil) {
+	noUserMessage := s.request.Compact != nil || s.request.Command != ""
+	if start < 0 && (s.lastEntry != "" || !noUserMessage) {
 		start = len(entries) - 1
 	}
 
