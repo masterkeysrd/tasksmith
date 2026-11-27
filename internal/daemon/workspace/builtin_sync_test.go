@@ -107,6 +107,34 @@ func TestBuiltinSyncRejectsStaleTraversal(t *testing.T) {
 	}
 }
 
+func TestBuiltinDiscoveryIgnoresUntrackedAgent(t *testing.T) {
+	setupTestXDG(t)
+	dir, err := EnsureBuiltinDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := builtinFS.ReadFile("builtin/agents/main.agent.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray := strings.Replace(string(data), "name: main", "name: untracked-agent", 1)
+	if stray == string(data) {
+		t.Fatal("main agent name not found")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents/untracked-agent.agent.md"), []byte(stray), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, restricted := range []bool{false, true} {
+		ws, err := Open(t.Context(), t.TempDir(), WithRestrictedMode(restricted))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := ws.Catalog().GetAgent("untracked-agent"); ok {
+			t.Fatalf("restricted=%t: admitted untracked agent", restricted)
+		}
+	}
+}
+
 func TestBuiltinSkillDiscoveryAndFallback(t *testing.T) {
 	root := setupTestXDG(t)
 	ws, err := Open(context.Background(), t.TempDir())

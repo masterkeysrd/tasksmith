@@ -232,17 +232,15 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		w.opts.restricted = err != nil || !trusted || changed
 	}
 
-	var sysProviders []warp.ResourceProvider
-	if builtinDir, err := EnsureBuiltinDir(); err == nil {
-		sysProviders = append(sysProviders, warp.NewFSResourceProvider(os.DirFS(builtinDir), builtinDir))
-	} else {
-		slog.Warn("workspace: unable to materialize built-in resources; using embedded resources", "error", err)
-		subBuiltin, subErr := fs.Sub(builtinFS, "builtin")
-		if subErr != nil {
-			return fmt.Errorf("workspace: load embedded resources: %w", subErr)
-		}
-		sysProviders = append(sysProviders, warp.NewFSResourceProvider(subBuiltin, ""))
+	subBuiltin, err := fs.Sub(builtinFS, "builtin")
+	if err != nil {
+		return fmt.Errorf("workspace: load embedded resources: %w", err)
 	}
+	builtinDir, err := EnsureBuiltinDir()
+	if err != nil {
+		slog.Warn("workspace: unable to materialize built-in resources; using embedded resources", "error", err)
+	}
+	sysProviders := []warp.ResourceProvider{warp.NewFSResourceProvider(subBuiltin, builtinDir)}
 	for _, fsys := range w.opts.builtinFS {
 		sysProviders = append(sysProviders, warp.NewFSResourceProvider(fsys, ""))
 	}
