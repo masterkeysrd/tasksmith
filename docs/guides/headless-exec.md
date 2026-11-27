@@ -95,6 +95,7 @@ FRAMES
 ```
 
 Look for a `session` header, `command_result` frames for the queries, and a final `result`.
+If a control frame is rejected, read its `command_result` on stdout: `command` names the frame type and `error` explains what to correct.
 To run a model turn, send a normal prompt. A live driver should:
 
 1. Start the subprocess with separate stdin, stdout, and stderr. Save the `session_id`

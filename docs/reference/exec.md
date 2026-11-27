@@ -86,7 +86,7 @@ Payload field names (all snake_case, from the canonical `api/` structs):
 - **`plan_review`** (`api.PlanReviewDecision`): `request_id`, `tool_call_id`, `approved` (`bool`), optional `mode` (`accept_edits` / `default` / `auto` when approved), `feedback` (when keeping planning), and `canceled`.
 - **`config`** (`api.UpdateSessionRequest`): `title` plus a `config` object (`agent`, `model`, `mode`, `thinking`).
 
-Blank lines between frames are ignored; a single frame may not exceed 8 MiB.
+Blank lines between frames are ignored; a single frame may not exceed 8 MiB. If applying a control frame fails, JSONL stdout carries a `command_result` with `ok: false`, the frame type in `command`, and an `error` message. SDK consumers can use `ExecFrameReader.NextOutputFrame()` for mixed streams of session headers, command results, daemon events, and terminal results.
 
 ### Non-Interactive Guard
 
@@ -184,7 +184,7 @@ Other REPL-oriented events (`task_updated`, `todos_updated`, `queue_updated`, `c
 | `/help` | — | Lists local commands and the forwarding rule. |
 | `/exit` | `/quit` | Ends the run (pending turns drain first in bidirectional mode). |
 
-Results print as plain text in `text` output and as `command_result` frames in `jsonl`. `!command` shell input works in both modes. An unrecognized bare `/name` fails fast with `unknown slash command` (exit `1`) instead of being sent to the model; filesystem paths (`/etc/hosts`) and `mcp:` references are never mistaken for commands.
+Results print as plain text in `text` output, in the result's `text` field for `json`, and as `command_result` frames in `jsonl`. `!command` shell input works in both modes. An unrecognized bare `/name` fails fast with `unknown slash command` (exit `1`) instead of being sent to the model; filesystem paths (`/etc/hosts`) and `mcp:` references are never mistaken for commands.
 
 `/grill-me [topic]` is a forwarded workspace command. Use `--input-format jsonl` to answer its `question_requested` events with `question` control frames; a non-interactive run exits with `needs_input` at the first question.
 

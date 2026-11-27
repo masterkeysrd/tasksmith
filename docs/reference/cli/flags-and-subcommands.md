@@ -22,7 +22,7 @@ git diff | tasksmith -p "review this diff"
 | Command | Usage | Description |
 | :--- | :--- | :--- |
 | **`repl`** | `tasksmith repl [flags]` | Starts the [interactive terminal REPL](../../guides/cli.md) (identical to invoking `tasksmith` directly). |
-| **`acp`** | `tasksmith acp [--socket <path>] [-w <workspace>]` | Serves [editor sessions](../../guides/acp.md) over JSON-RPC stdio. Each new, loaded, or resumed session uses the editor’s `cwd`; `-w` supplies the fallback workspace for listing and deleting detached sessions. Load replays history; resume does not. Close detaches without deleting history. |
+| **`acp`** | `tasksmith acp [--socket <path>] [-w <workspace>]` | Serves [editor sessions](../../guides/acp.md) over JSON-RPC stdio. Each new, loaded, or resumed session uses the editor’s `cwd`; `-w` supplies the fallback workspace for listing and deleting unknown sessions. Deleting a previously closed session uses its original workspace. Load replays history; resume does not. Close detaches without deleting history. |
 | **`exec`** | `tasksmith exec [flags] [prompt...]` | Runs a single headless task against the Brain daemon and exits. Prompt text comes from arguments and/or piped stdin; `--input-format jsonl` drives a bidirectional NDJSON session. See the [Headless Execution Reference](../exec.md). |
 | **`daemon serve`** | `tasksmith daemon serve [flags]` | Runs the Brain daemon server in the foreground. |
 | **`daemon start`** | `tasksmith daemon start` | Spawns and detaches the Brain daemon process in the background. |
@@ -73,7 +73,7 @@ Headless execution has its own reference page: [Headless Execution Reference](..
 | `--mode <mode>` | | `default` | Permission mode: `default`, `accept_edits`, `plan`, `ask`, `auto`. |
 | `--max-turns <n>` | | `0` | Stop after this many completed turns (`0` = unlimited). Enforced client-side; most useful in bidirectional runs. |
 | `--ephemeral` | | `off` | Delete the session once the run settles. Ideal for throwaway CI runs. |
-| `--force` | | `off` | `exec` only. Force a resumed session's `--model` switch even if it drops input modalities active in live context. |
+| `--force` | | `off` | `exec` and root `-p`. Force a resumed session's `--model` switch even if it drops input modalities active in live context. |
 
 ## Daemon Flags
 
