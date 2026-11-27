@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,7 +21,6 @@ import (
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/guard"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
@@ -29,6 +28,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
@@ -147,6 +147,9 @@ type Deps struct {
 	// Permissions supplies the live permission mode gate and runtime sandbox posture.
 	Permissions permissions.SessionManager
 	Workspace   *workspace.Workspace
+	// Sandbox supplies confined, symlink-safe filesystem access rooted at the
+	// session's working directory for bounded script previews.
+	Sandbox sandbox.Sandbox
 	// Catalog resolves models through workspace role/alias rules.
 	Catalog func() *models.Catalog
 	Gateway func() gateway.Gateway
@@ -228,9 +231,9 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 		return deferred(ReasonInvalidManifest, msg)
 	}
 
-	payload, oversize := s.buildPayload(req)
-	if oversize {
-		return deferred(ReasonOversize, "")
+	payload, reason := s.buildPayload(ctx, req)
+	if reason != "" {
+		return deferred(reason, "")
 	}
 
 	cat := s.deps.Workspace.Catalog()
@@ -539,7 +542,7 @@ func rubricDigest(instructions string, spec classifierSpec) string {
 // static action/safety pre-labels to avoid anchoring bias), attaches sandbox
 // posture, path confinement/protection flags, and any bounded workspace script
 // preview, and enforces input byte budgets.
-func (s *Service) buildPayload(req ReviewRequest) (reviewPayload, bool) {
+func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPayload, string) {
 	sandboxEnforced := false
 	if rt := s.deps.Permissions.RuntimePolicy(); rt != nil && rt.SandboxNative &&
 		!req.Request.Unsandboxed && !req.Request.BypassSandbox &&
@@ -547,9 +550,13 @@ func (s *Service) buildPayload(req ReviewRequest) (reviewPayload, bool) {
 		sandboxEnforced = true
 	}
 
-	scriptPreview, scriptOversize := extractWorkspaceScriptPreview(s.deps.Workspace, req.ScriptPaths)
-	if scriptOversize {
-		return reviewPayload{}, true
+	budget := maxCardEvidenceBytes - len(req.Request.Summary) - len(req.Request.Diff) - len(req.Request.Target)
+	if budget < 0 {
+		return reviewPayload{}, ReasonOversize
+	}
+	scriptPreview, reason := extractWorkspaceScriptPreview(ctx, s.deps.Sandbox, req.ScriptPaths, budget)
+	if reason != "" {
+		return reviewPayload{}, reason
 	}
 
 	card := cardView{
@@ -564,9 +571,6 @@ func (s *Service) buildPayload(req ReviewRequest) (reviewPayload, bool) {
 		Unsandboxed:     req.Request.Unsandboxed,
 		BypassSandbox:   req.Request.BypassSandbox,
 	}
-	if len(card.Summary)+len(card.Diff)+len(card.Target)+len(card.ScriptPreview) > maxCardEvidenceBytes {
-		return reviewPayload{}, true
-	}
 
 	intent, _ := strutils.TruncateLine(
 		strings.TrimSpace(req.UserIntent),
@@ -576,60 +580,57 @@ func (s *Service) buildPayload(req ReviewRequest) (reviewPayload, bool) {
 	return reviewPayload{
 		Card:       card,
 		UserIntent: intent,
-	}, false
+	}, ""
 }
 
-// extractWorkspaceScriptPreview reads bounded UTF-8 text of workspace-confined
-// script paths so the reviewer can judge local scripts from actual content
-// rather than opaque filenames. Protected/secret files, symlink escapes, and
-// binary files are excluded; scripts exceeding maxCardEvidenceBytes return
-// oversize=true.
-func extractWorkspaceScriptPreview(ws *workspace.Workspace, scriptPaths []string) (string, bool) {
-	if ws == nil || len(scriptPaths) == 0 {
-		return "", false
-	}
-	wsRoot := strings.TrimSpace(ws.RootDir())
-	if wsRoot == "" {
-		return "", false
+func extractWorkspaceScriptPreview(ctx context.Context, sbx sandbox.Sandbox, scriptPaths []string, budget int) (string, string) {
+	if len(scriptPaths) == 0 {
+		return "", ""
 	}
 
-	wsClean := filepath.Clean(wsRoot)
-	var sections []string
-	totalBytes := 0
+	workDir := sbx.Platform().WorkDir
+	fsys := sbx.FS()
+	var preview strings.Builder
+
 	for _, cand := range scriptPaths {
-		resolved := fsutils.ExpandAndCleanPath(cand, wsClean, "")
-		if !fsutils.IsConfinedInsideDir(resolved, wsClean) {
-			continue
-		}
-		if guard.IsProtectedTarget(resolved, wsClean, "") {
-			continue
-		}
-		info, err := os.Stat(resolved)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if info.Size() > maxCardEvidenceBytes {
-			return "", true
-		}
-		data, err := os.ReadFile(resolved)
+		file, err := fsys.OpenNoFollow(ctx, cand)
 		if err != nil {
-			continue
+			return "", ReasonDeferred
+		}
+
+		rel, relErr := fsys.ResolvePath(cand)
+		if relErr != nil || guard.IsProtectedTarget(filepath.Join(workDir, filepath.FromSlash(rel)), workDir, "") {
+			_ = file.Close()
+			return "", ReasonDeferred
+		}
+
+		prefix := "# "
+		if preview.Len() != 0 {
+			prefix = "\n\n# "
+		}
+		remaining := budget - preview.Len() - len(prefix) - len(rel) - 1
+		if remaining < 0 {
+			_ = file.Close()
+			return "", ReasonOversize
+		}
+
+		data, readErr := io.ReadAll(io.LimitReader(file, int64(remaining)+1))
+		_ = file.Close()
+		if readErr != nil {
+			return "", ReasonDeferred
+		}
+		if len(data) > remaining {
+			return "", ReasonOversize
 		}
 		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-			continue
+			return "", ReasonDeferred
 		}
-		rel, err := filepath.Rel(wsClean, resolved)
-		if err != nil {
-			rel = filepath.Base(resolved)
-		}
-		section := "# " + filepath.ToSlash(rel) + "\n" + string(data)
-		totalBytes += len(section)
-		if totalBytes > maxCardEvidenceBytes {
-			return "", true
-		}
-		sections = append(sections, section)
+
+		preview.WriteString(prefix + rel + "\n")
+		preview.Write(data)
 	}
-	return strings.Join(sections, "\n\n"), false
+
+	return preview.String(), ""
 }
 
 // resolveModel picks the first initialized decision model from the resolved

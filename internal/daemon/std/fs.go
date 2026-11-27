@@ -626,6 +626,9 @@ func (s *Std) Grep(ctx context.Context, req GrepRequest) (*GrepResult, error) {
 // When overwriting an existing file and !req.Force, Write enforces
 // Read-Before-Overwrite (ErrFileNotRead) and Compare-And-Swap (ErrFileModified).
 func (s *Std) Write(ctx context.Context, req WriteRequest) (*WriteResult, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	if strings.TrimSpace(req.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", ErrInvalidArgument)
 	}
@@ -741,6 +744,9 @@ func (s *Std) Write(ctx context.Context, req WriteRequest) (*WriteResult, error)
 // Edit replaces text in an existing file in the sandbox, enforcing
 // Read-Before-Overwrite and Compare-And-Swap unless req.Force is true.
 func (s *Std) Edit(ctx context.Context, req EditRequest) (*EditResult, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	if strings.TrimSpace(req.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", ErrInvalidArgument)
 	}
@@ -832,6 +838,9 @@ func (s *Std) Edit(ctx context.Context, req EditRequest) (*EditResult, error) {
 // Remove deletes an existing file from the sandbox filesystem, enforcing
 // Read-Before-Overwrite and Compare-And-Swap unless req.Force is true.
 func (s *Std) Remove(ctx context.Context, req RemoveRequest) (*RemoveResult, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	if strings.TrimSpace(req.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", ErrInvalidArgument)
 	}

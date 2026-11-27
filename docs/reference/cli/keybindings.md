@@ -49,6 +49,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
+| `a` | Permission prompt | Highlight the first persistent rule, or grant the highlighted persistent rule after inspecting its exact pattern and scope. |
 | `e` | Main session permission prompt | **Yes, and switch to accept_edits**: approve the selected write and switch the session to `accept_edits` without creating a rule. Available for writes not classified as unsafe, except explicit sandbox-bypass retries or when already in `accept_edits` or `auto`. See [Interactive Tool Approvals](../../guides/permissions.md#respond-to-interactive-approval-prompts). |
 
 ## Plan Review Prompt (`exit_plan_mode`)

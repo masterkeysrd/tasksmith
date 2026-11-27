@@ -23,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
@@ -350,11 +351,18 @@ func newTestService(t *testing.T, mode api.PermissionMode, wsDir string, decisio
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
+	sbx, err := sandbox.New(sandbox.Config{WorkDir: ws.RootDir()})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+	t.Cleanup(func() { _ = sbx.Close() })
+
 	rec := &metricsRecorder{}
 	sess := permissions.NewSession(mode, api.Permissions{}, nil)
 	svc := New(Deps{
 		Permissions: sess,
 		Workspace:   ws,
+		Sandbox:     sbx,
 		Catalog:     func() *models.Catalog { return cat },
 		Gateway:     func() gateway.Gateway { return gw },
 		Metrics:     rec,
@@ -691,32 +699,39 @@ func TestReviewPayloadSandboxPostureAndScriptPreview(t *testing.T) {
 		Unsandboxed:   true,
 		BypassSandbox: true,
 	}
-	_ = svc.Review(context.Background(), ReviewRequest{
+	blocked := svc.Review(context.Background(), ReviewRequest{
 		Request:       envCard,
 		ProtectedPath: true,
 		ScriptPaths:   []string{".env"},
 		UserIntent:    "run",
 	})
-	gw.native.mu.Lock()
-	rawEnv, err := json.Marshal(gw.native.calls[len(gw.native.calls)-1].Input.State)
-	gw.native.mu.Unlock()
-	if err != nil {
+	if blocked.Verdict != VerdictDefer || len(gw.native.calls) != 1 {
+		t.Fatal("protected script evidence must defer before a model call")
+	}
+	bypassed, _ := svc.buildPayload(t.Context(), ReviewRequest{Request: envCard})
+	if bypassed.Card.SandboxEnforced {
+		t.Fatal("bypassed command reported as sandboxed")
+	}
+	if err := os.Symlink("scripts/format.sh", wsDir+"/linked"); err != nil {
 		t.Fatal(err)
 	}
-	payload = struct {
-		Card struct {
-			SandboxEnforced bool   `json:"sandbox_enforced"`
-			ScriptPreview   string `json:"script_preview"`
-		} `json:"card"`
-	}{}
-	if err := json.Unmarshal(rawEnv, &payload); err != nil {
+	if err := os.Symlink(t.TempDir(), wsDir+"/outside"); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Card.SandboxEnforced {
-		t.Fatal("expected sandbox_enforced=false when bypass_sandbox=true")
+	if err := writeFile(wsDir+"/large", strings.Repeat("x", maxCardEvidenceBytes+1)); err != nil {
+		t.Fatal(err)
 	}
-	if payload.Card.ScriptPreview != "" {
-		t.Fatalf("secret .env leaked into script_preview: %q", payload.Card.ScriptPreview)
+	for _, name := range []string{
+		"linked",
+		"outside/script",
+		"outside/../scripts/format.sh",
+		"../script",
+		"large",
+	} {
+		preview, reason := extractWorkspaceScriptPreview(t.Context(), svc.deps.Sandbox, []string{name}, maxCardEvidenceBytes)
+		if reason == "" || preview != "" {
+			t.Errorf("unexpected evidence for %q", name)
+		}
 	}
 }
 

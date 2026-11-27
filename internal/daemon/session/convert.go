@@ -74,7 +74,7 @@ func ToAPISession(sess *Session) api.Session {
 		Title:              sess.Title,
 		Config:             sess.Config,
 		Status:             status,
-		Diagnostics:        slices.Clone(sess.Diagnostics),
+		Diagnostics:        slices.Concat(sess.Diagnostics, sess.sandboxDiagnostics),
 		Context:            ctxState,
 		PendingPermissions: perms,
 		PendingQuestions:   questions,

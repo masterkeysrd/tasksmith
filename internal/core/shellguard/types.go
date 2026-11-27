@@ -16,17 +16,20 @@ type Pipeline struct {
 
 // ParsedCommand represents a single command invocation or subshell block.
 type ParsedCommand struct {
-	Env           []EnvVar        // Environment variable assignments, e.g. PORT=8080
-	Executable    string          // Command executable, e.g. "git", "npm", "sudo"
-	Args          []string        // Arguments, e.g. ["commit", "-m", "hello"]
-	ArgsIsDynamic []bool          // Indicates if the corresponding argument contains variables/subshells
-	Redirects     []Redirect      // Parsed redirects, e.g. > out.log
-	SubCommand    *ParsedCommand  // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
-	SubChain      *CommandChain   // Full parsed sub-chain for multi-command wrapper invocations (e.g., bash -c "a && b")
-	Subshell      *CommandChain   // Isolated subshell command chain for (...) nodes
-	SubstCommands []ParsedCommand // Commands extracted from command substitutions $(...) or `...`
-	HasCmdSubst   bool            // True if the command uses $(...) or `...`
-	Raw           string          // Raw command string (populated for collapsed compound summary commands)
+	precedingOperator string
+	negated           bool
+	group             *CommandChain
+	Env               []EnvVar        // Environment variable assignments, e.g. PORT=8080
+	Executable        string          // Command executable, e.g. "git", "npm", "sudo"
+	Args              []string        // Arguments, e.g. ["commit", "-m", "hello"]
+	ArgsIsDynamic     []bool          // Indicates if the corresponding argument contains variables/subshells
+	Redirects         []Redirect      // Parsed redirects, e.g. > out.log
+	SubCommand        *ParsedCommand  // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
+	SubChain          *CommandChain   // Full parsed sub-chain for multi-command wrapper invocations (e.g., bash -c "a && b")
+	Subshell          *CommandChain   // Isolated subshell command chain for (...) nodes
+	SubstCommands     []ParsedCommand // Commands extracted from command substitutions $(...) or `...`
+	HasCmdSubst       bool            // True if the command uses $(...) or `...`
+	Raw               string          // Raw command string (populated for collapsed compound summary commands)
 }
 
 // EnvVar represents a shell variable assignment prefixing a command.

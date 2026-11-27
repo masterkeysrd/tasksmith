@@ -5,6 +5,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,14 +176,18 @@ func buildBwrapArgs(params bwrapParams) []string {
 	out := []string{
 		"--ro-bind", "/", "/",
 	}
-	for _, step := range planMountSteps(mountPlanInput{
+	steps, warnings := planMountSteps(mountPlanInput{
 		WorkDir:     params.WorkDir,
 		RealWorkDir: params.RealWorkDir,
 		TempDir:     params.TempDir,
 		RealTempDir: params.RealTempDir,
 		ReadOnly:    params.ReadOnly,
 		Filesystem:  params.Filesystem,
-	}) {
+	})
+	if len(warnings) != 0 {
+		slog.Warn("bubblewrap cannot enforce some filesystem rules", "rules", warnings)
+	}
+	for _, step := range steps {
 		switch step.Kind {
 		case mountAllowRead:
 			out = append(out, "--ro-bind", step.Path, step.Path)
@@ -195,6 +200,7 @@ func buildBwrapArgs(params bwrapParams) []string {
 			// file/dir decision needs a fresh stat.
 			info, err := os.Stat(step.Path)
 			if err != nil {
+				slog.Warn("bubblewrap cannot mask path", "path", step.Path, "error", err)
 				continue
 			}
 			if !info.IsDir() {

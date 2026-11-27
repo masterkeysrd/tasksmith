@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
@@ -102,6 +103,7 @@ func (c *Config) Validate() error {
 // Std implements TaskSmith's Standard Operations Library over an isolated
 // [sandbox.Sandbox] and a [FileTracker].
 type Std struct {
+	writeMu sync.Mutex
 	sandbox sandbox.Sandbox
 	tracker FileTracker
 	logger  log.Interface

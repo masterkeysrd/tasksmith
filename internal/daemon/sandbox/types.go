@@ -102,6 +102,12 @@ func (p *NetworkPolicy) ProxyPolicy() ProxyPolicy {
 	}
 }
 
+type UnenforceableRule struct {
+	Kind   string
+	Path   string
+	Reason string
+}
+
 // Sandbox represents an isolated OS execution environment exposing confined
 // filesystem, process, and network capabilities.
 type Sandbox interface {
@@ -135,6 +141,8 @@ type Sandbox interface {
 	// Filesystem returns a defensive copy of the sandbox's current native
 	// filesystem path policy.
 	Filesystem() FilesystemPolicy
+
+	UnenforceablePaths() []UnenforceableRule
 
 	// SetFilesystemPolicy atomically replaces the native filesystem path
 	// policy for future child processes, defensively cloning policy so
@@ -183,6 +191,7 @@ type File interface {
 	io.ReaderAt
 	io.Seeker
 	Sync() error
+	Truncate(size int64) error
 }
 
 // FS provides traversal-safe filesystem operations confined to the sandbox's
@@ -194,6 +203,12 @@ type FS interface {
 	ReadFile(ctx context.Context, path string) ([]byte, error)
 	WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error
 	OpenFile(ctx context.Context, path string, flag int, perm fs.FileMode) (File, error)
+
+	// OpenNoFollow opens a regular file strictly inside WorkDir without
+	// following symlinks at any path component and without blocking on special
+	// files such as FIFOs. Paths containing ".." components, escaping WorkDir,
+	// or traversing a symlink return ErrPathEscape.
+	OpenNoFollow(ctx context.Context, path string) (fs.File, error)
 
 	Stat(ctx context.Context, path string) (fs.FileInfo, error)
 	Lstat(ctx context.Context, path string) (fs.FileInfo, error)

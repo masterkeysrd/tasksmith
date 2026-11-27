@@ -63,7 +63,7 @@ func RelayServe(ctx context.Context, unixSocket string, port int) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			relayConn(conn, unixSocket)
+			relayConn(ctx, conn, unixSocket)
 		}()
 	}
 	wg.Wait()
@@ -136,13 +136,19 @@ func waitForRelayPort(port int, timeout time.Duration) error {
 
 // relayConn pairs an accepted loopback connection with the proxy socket and
 // copies bytes in both directions until either side closes.
-func relayConn(child net.Conn, unixSocket string) {
+func relayConn(ctx context.Context, child net.Conn, unixSocket string) {
 	defer func() { _ = child.Close() }()
-	upstream, err := net.Dial("unix", unixSocket)
+	upstream, err := (&net.Dialer{}).DialContext(ctx, "unix", unixSocket)
 	if err != nil {
 		return
 	}
 	defer func() { _ = upstream.Close() }()
+
+	stop := context.AfterFunc(ctx, func() {
+		_ = child.Close()
+		_ = upstream.Close()
+	})
+	defer stop()
 
 	upDone := make(chan struct{})
 	go func() {

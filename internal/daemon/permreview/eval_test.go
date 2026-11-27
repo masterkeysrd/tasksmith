@@ -19,6 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -1317,9 +1318,9 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 			}
 
 			revReq := buildEvalReviewRequest(g, sc)
-			payload, oversize := svc.buildPayload(revReq)
-			if oversize {
-				t.Fatal("eval scenario unexpectedly marked oversize")
+			payload, reason := svc.buildPayload(t.Context(), revReq)
+			if reason != "" {
+				t.Fatalf("eval scenario unexpectedly deferred: %s", reason)
 			}
 
 			if sc.wantInside == nil {
@@ -1479,11 +1480,18 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 		t.Fatalf("models.Build: %v", err)
 	}
 
+	sbx, err := sandbox.New(sandbox.Config{WorkDir: ws.RootDir()})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+	defer func() { _ = sbx.Close() }()
+
 	sess := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
 	sess.SetRuntimePolicy(&permissions.RuntimePolicy{SandboxNative: true})
 	svc := New(Deps{
 		Permissions: sess,
 		Workspace:   ws,
+		Sandbox:     sbx,
 		Catalog:     func() *models.Catalog { return cat },
 		Gateway:     func() gateway.Gateway { return gw },
 	})

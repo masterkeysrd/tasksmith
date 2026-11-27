@@ -29,6 +29,50 @@ func freeLoopbackPort(t *testing.T) int {
 	return port
 }
 
+func TestRelayServeCancelsIdleConnection(t *testing.T) {
+	sock := t.TempDir() + "/proxy.sock"
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	port := freeLoopbackPort(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RelayServe(ctx, sock, port) }()
+	deadline := time.Now().Add(5 * time.Second)
+	var child net.Conn
+	for {
+		child, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer func() { _ = child.Close() }()
+	if err := ln.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	peer, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = peer.Close() }()
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("idle peer blocked relay shutdown")
+	}
+}
+
 func TestRelayServeArgumentValidation(t *testing.T) {
 	if err := RelayServe(context.Background(), "", 45999); err == nil ||
 		!strings.Contains(err.Error(), "unix socket") {

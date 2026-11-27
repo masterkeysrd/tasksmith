@@ -326,6 +326,79 @@ func TestFSReadOnlyEnforcement(t *testing.T) {
 	}
 }
 
+func TestRenameConfinesWorkspaceEndpoints(t *testing.T) {
+	work, external := t.TempDir(), t.TempDir()
+	s, err := New(Config{WorkDir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkClose(t, s)
+	if err := os.Symlink(external, filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{
+		{"link/src", "dst"},
+		{"link/src", filepath.Join(external, "dst")},
+		{filepath.Join(external, "src"), "link/dst"},
+	} {
+		if err := s.FS().Rename(t.Context(), pair[0], pair[1]); !errors.Is(err, ErrPathEscape) {
+			t.Errorf("Rename%v: got %v, want path escape", pair, err)
+		}
+	}
+}
+
+func TestFSOpenNoFollow(t *testing.T) {
+	work, external := t.TempDir(), t.TempDir()
+	s, err := New(Config{WorkDir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkClose(t, s)
+
+	if err := os.MkdirAll(filepath.Join(work, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(work, "scripts", "run.sh")
+	if err := os.WriteFile(scriptPath, []byte("echo ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(scriptPath, filepath.Join(work, "linked.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(work, "extdir")); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := s.FS().OpenNoFollow(t.Context(), "scripts/run.sh")
+	if err != nil {
+		t.Fatalf("OpenNoFollow valid script: %v", err)
+	}
+	_ = file.Close()
+
+	for _, bad := range []string{
+		"linked.sh",
+		"extdir/file",
+		"extdir/../scripts/run.sh",
+		"../outside.sh",
+		filepath.Join(external, "file"),
+	} {
+		f, err := s.FS().OpenNoFollow(t.Context(), bad)
+		if err == nil {
+			_ = f.Close()
+			t.Errorf("OpenNoFollow(%q) succeeded, want ErrPathEscape", bad)
+			continue
+		}
+		if !errors.Is(err, ErrPathEscape) {
+			t.Errorf("OpenNoFollow(%q) = %v, want ErrPathEscape", bad, err)
+		}
+	}
+
+	if f, err := s.FS().OpenNoFollow(t.Context(), "scripts"); err == nil {
+		_ = f.Close()
+		t.Error("OpenNoFollow on directory succeeded, want error")
+	}
+}
+
 func TestUploadAndDownload(t *testing.T) {
 	ctx := context.Background()
 	workDir := t.TempDir()

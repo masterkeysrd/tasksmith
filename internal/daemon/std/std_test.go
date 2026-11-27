@@ -755,6 +755,54 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	}
 }
 
+func TestDownloadConcurrentDestinationChange(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		exists, force bool
+	}{
+		{name: "edited", exists: true, force: false},
+		{name: "created", exists: false, force: false},
+		{name: "forced", exists: true, force: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, tracker, dir := newTestStd(t, true)
+			name := filepath.Join(dir, "artifact")
+			if tc.exists {
+				if err := os.WriteFile(name, []byte("before"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.View(t.Context(), ViewRequest{Path: "artifact"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if err := os.WriteFile(name, []byte("local"), 0o644); err != nil {
+					t.Error(err)
+				}
+				_, _ = w.Write([]byte("remote"))
+			}))
+			defer srv.Close()
+			_, err := s.Download(t.Context(), DownloadRequest{Path: "artifact", URL: srv.URL, Force: tc.force})
+			want := "local"
+			if tc.force {
+				if err != nil {
+					t.Fatal(err)
+				}
+				changes := tracker.ChangesForPath("artifact")
+				if len(changes) != 1 || string(changes[0].BeforeContent) != "local" {
+					t.Fatalf("incorrect history: %+v", changes)
+				}
+				want = "remote"
+			} else if !errors.Is(err, ErrFileModified) {
+				t.Fatalf("expected conflict, got %v", err)
+			}
+			if data, err := os.ReadFile(name); err != nil || string(data) != want {
+				t.Fatalf("file=%q err=%v", data, err)
+			}
+		})
+	}
+}
+
 func TestFetchAndDownload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

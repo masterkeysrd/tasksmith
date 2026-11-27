@@ -83,8 +83,9 @@ Two steps: pick a scope (`Project` / `Global`), then browse one of two lists (`a
 Rules persist to `permissions.json` in the selected scope (Global: `~/.config/tasksmith/`,
 Project: `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/`). Deny beats allow; a plain `bash(...)`
 deny also blocks unsandboxed variants, while `bash_unsandboxed(...)` covers only bypass retries.
-Approving a prompt with a persistent scope mints the same rule shapes, so review after bulk
-approvals is normal.
+At an approval prompt, highlight **Always allow** to inspect the full pattern and scope before
+confirming. `Tab` changes scope. From another row, `a` selects the first persistent rule;
+`Enter` or `a` confirms the inspected rule.
 
 ## `/tools` & `/mcp` — tool and MCP availability
 

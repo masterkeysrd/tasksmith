@@ -182,6 +182,11 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
 	inst2.Frame()
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'a', Text: "a"}})
+	inst2.Frame()
+	if dec2.Kind != "" {
+		t.Fatal("shortcut granted a rule before inspection")
+	}
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
 	if dec2.Kind != api.DecisionAllowSession || dec2.GrantPattern != "bash(go *)" || dec2.Scope != api.ScopeProject {
 		t.Errorf("expected DecisionAllowSession with scope project on 'a', got %+v", dec2)
 	}
@@ -420,6 +425,18 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 
 	if out2 := testutils.SurfaceText(b2); strings.Contains(out2, "UNSANDBOXED") {
 		t.Errorf("did not expect UNSANDBOXED badge for sandboxed request, got:\n%s", out2)
+	}
+}
+
+func TestPermissionPromptShowsExactGrant(t *testing.T) {
+	pattern := "read(" + strings.Repeat("long-directory/", 8) + "specific-file)"
+	app := testutils.NewApp(t, PermissionPrompt(PermissionPromptProps{
+		Request: api.PermissionRequest{GrantPatterns: []string{pattern}},
+	}), 170, 24)
+	app.Press(key.Key{Code: key.KeyDown})
+	out := app.Press(key.Key{Code: key.KeyTab})
+	if !strings.Contains(out, "Rule [project]") || !strings.Contains(out, pattern) {
+		t.Fatalf("missing exact grant details:\n%s", out)
 	}
 }
 

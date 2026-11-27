@@ -371,6 +371,21 @@ func (s *session) SetFilesystemPolicy(policy FilesystemPolicy) {
 	s.fsPolicy.Store(normalizeFilesystemPolicy(policy))
 }
 
+func (s *session) UnenforceablePaths() []UnenforceableRule {
+	if runtime.GOOS != "linux" || s.mode != ModeNative {
+		return nil
+	}
+	_, warnings := planMountSteps(mountPlanInput{
+		WorkDir:     s.workDir,
+		RealWorkDir: s.realWorkDir,
+		TempDir:     s.tempDir,
+		RealTempDir: s.realTempDir,
+		ReadOnly:    s.ReadOnly(),
+		Filesystem:  s.Filesystem(),
+	})
+	return warnings
+}
+
 func (s *session) FS() FS {
 	return s.fsCap
 }

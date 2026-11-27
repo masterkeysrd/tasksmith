@@ -7,10 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"golang.org/x/sys/unix"
 )
 
 func (s *session) isSessionWritePath(absPath string) bool {
@@ -166,6 +168,61 @@ func (f *sandboxFS) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 	return &sandboxFile{File: file, readOnly: true}, nil
+}
+
+// OpenNoFollow opens a regular file strictly inside WorkDir without following
+// symlinks at any path component and without blocking on special files such as
+// FIFOs.
+func (f *sandboxFS) OpenNoFollow(ctx context.Context, path string) (fs.File, error) {
+	if err := f.checkPreconditions(ctx, false); err != nil {
+		return nil, err
+	}
+
+	if slices.Contains(strings.Split(filepath.ToSlash(strings.TrimSpace(path)), "/"), "..") {
+		return nil, fmt.Errorf("%w: %q contains parent traversal", ErrPathEscape, path)
+	}
+
+	rel, err := f.resolvePath(path)
+	if err != nil {
+		return nil, err
+	}
+	if rel == "." {
+		return nil, fmt.Errorf("sandbox: %q is not a regular file", path)
+	}
+
+	root, err := os.Open(f.s.workDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
+	const flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
+	cur := root
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		fd, openErr := unix.Openat(int(cur.Fd()), part, flags, 0)
+		if cur != root {
+			_ = cur.Close()
+		}
+		if openErr != nil {
+			if errors.Is(openErr, unix.ELOOP) {
+				return nil, fmt.Errorf("%w: symlink at %q", ErrPathEscape, path)
+			}
+			return nil, openErr
+		}
+		cur = os.NewFile(uintptr(fd), filepath.Join(cur.Name(), part))
+	}
+
+	info, err := cur.Stat()
+	if err != nil {
+		_ = cur.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		_ = cur.Close()
+		return nil, fmt.Errorf("sandbox: %q is not a regular file", path)
+	}
+
+	return &sandboxFile{File: cur, readOnly: true}, nil
 }
 
 func (f *sandboxFS) ReadFile(ctx context.Context, path string) ([]byte, error) {
@@ -374,18 +431,13 @@ func (f *sandboxFS) Rename(ctx context.Context, oldpath, newpath string) error {
 	if err := f.checkWriteTarget(ctx, targetNew); err != nil {
 		return err
 	}
-	if targetOld.isRel && targetNew.isRel {
+	if targetOld.isRel != targetNew.isRel {
+		return fmt.Errorf("%w: cannot rename across the workspace boundary", ErrPathEscape)
+	}
+	if targetOld.isRel {
 		return wrapRootError(f.s.root.Rename(targetOld.rel, targetNew.rel))
 	}
-	oldAbs := targetOld.abs
-	if targetOld.isRel {
-		oldAbs = filepath.Join(f.s.workDir, targetOld.rel)
-	}
-	newAbs := targetNew.abs
-	if targetNew.isRel {
-		newAbs = filepath.Join(f.s.workDir, targetNew.rel)
-	}
-	return os.Rename(oldAbs, newAbs)
+	return os.Rename(targetOld.abs, targetNew.abs)
 }
 
 func (f *sandboxFS) Chmod(ctx context.Context, path string, perm fs.FileMode) error {
@@ -406,6 +458,13 @@ func (f *sandboxFS) Chmod(ctx context.Context, path string, perm fs.FileMode) er
 type sandboxFile struct {
 	*os.File
 	readOnly bool
+}
+
+func (sf *sandboxFile) Truncate(size int64) error {
+	if sf.readOnly {
+		return ErrReadOnly
+	}
+	return sf.File.Truncate(size)
 }
 
 func (sf *sandboxFile) Write(b []byte) (int, error) {

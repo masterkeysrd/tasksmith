@@ -352,10 +352,11 @@ type Session struct {
 	// sandbox; allowUnsandboxed, autoAllowBash, and excludedCommands snapshot
 	// the live sandbox posture for the permission engine and direct `!`
 	// commands. Guarded by the session lock.
-	sandboxNative    bool
-	allowUnsandboxed bool
-	autoAllowBash    bool
-	excludedCommands []string
+	sandboxDiagnostics []api.SessionDiagnostic
+	sandboxNative      bool
+	allowUnsandboxed   bool
+	autoAllowBash      bool
+	excludedCommands   []string
 
 	Root        string          `json:"-"` // Path to <WorkspaceDir>/sessions/<id>
 	Sandbox     sandbox.Sandbox `json:"-"`
@@ -418,45 +419,46 @@ func (s *Session) Clone() *Session {
 	cpConfig := s.Config
 	cpConfig.Thinking = ptr.Clone(s.Config.Thinking)
 	cp := &Session{
-		ID:               s.ID,
-		Title:            s.Title,
-		Config:           cpConfig,
-		ParentID:         s.ParentID,
-		ForkedFrom:       s.ForkedFrom,
-		WorkDir:          s.WorkDir,
-		parent:           s.parent,
-		children:         slices.Clone(s.children),
-		commandDelegated: s.commandDelegated,
-		db:               s.db,
-		Diagnostics:      slices.Clone(s.Diagnostics),
-		CreatedAt:        s.CreatedAt,
-		UpdatedAt:        s.UpdatedAt,
-		Permissions:      s.Permissions.Clone(),
-		PermManager:      s.PermManager,
-		permRoot:         s.permRoot,
-		sandboxCfg:       s.sandboxCfg,
-		Root:             s.Root,
-		Sandbox:          s.Sandbox,
-		sbxPolicy:        s.sbxPolicy,
-		sbxNetwork:       s.sbxNetwork,
-		Timeline:         s.Timeline,
-		Journal:          s.Journal,
-		Tools:            s.Tools,
-		Tasks:            s.Tasks,
-		Harness:          s.Harness,
-		Std:              s.Std,
-		mediaStore:       s.mediaStore,
-		spiller:          s.spiller,
-		workspace:        s.workspace,
-		gateway:          s.gateway,
-		catalog:          s.catalog,
-		metrics:          s.metrics,
-		reloadLock:       s.reloadLock,
-		publisher:        s.publisher,
-		logger:           s.logger,
-		bgCtx:            s.bgCtx,
-		wg:               s.wg,
-		onUpdate:         s.onUpdate,
+		ID:                 s.ID,
+		Title:              s.Title,
+		Config:             cpConfig,
+		ParentID:           s.ParentID,
+		ForkedFrom:         s.ForkedFrom,
+		WorkDir:            s.WorkDir,
+		parent:             s.parent,
+		children:           slices.Clone(s.children),
+		commandDelegated:   s.commandDelegated,
+		db:                 s.db,
+		Diagnostics:        slices.Clone(s.Diagnostics),
+		sandboxDiagnostics: slices.Clone(s.sandboxDiagnostics),
+		CreatedAt:          s.CreatedAt,
+		UpdatedAt:          s.UpdatedAt,
+		Permissions:        s.Permissions.Clone(),
+		PermManager:        s.PermManager,
+		permRoot:           s.permRoot,
+		sandboxCfg:         s.sandboxCfg,
+		Root:               s.Root,
+		Sandbox:            s.Sandbox,
+		sbxPolicy:          s.sbxPolicy,
+		sbxNetwork:         s.sbxNetwork,
+		Timeline:           s.Timeline,
+		Journal:            s.Journal,
+		Tools:              s.Tools,
+		Tasks:              s.Tasks,
+		Harness:            s.Harness,
+		Std:                s.Std,
+		mediaStore:         s.mediaStore,
+		spiller:            s.spiller,
+		workspace:          s.workspace,
+		gateway:            s.gateway,
+		catalog:            s.catalog,
+		metrics:            s.metrics,
+		reloadLock:         s.reloadLock,
+		publisher:          s.publisher,
+		logger:             s.logger,
+		bgCtx:              s.bgCtx,
+		wg:                 s.wg,
+		onUpdate:           s.onUpdate,
 	}
 	if s.State != nil {
 		cp.State = s.State.Clone()
@@ -615,6 +617,14 @@ func (s *Session) applyReadOnlyPolicy() {
 		return
 	}
 	sbx.SetReadOnly(s.effectiveReadOnlyPolicy(parentReadOnly))
+	s.sandboxDiagnostics = nil
+	for _, rule := range sbx.UnenforceablePaths() {
+		s.sandboxDiagnostics = append(s.sandboxDiagnostics, api.SessionDiagnostic{
+			Code:    "sandbox_unenforceable_path",
+			Setting: "sandbox",
+			Message: fmt.Sprintf("Bubblewrap cannot enforce %s for %q: %s", rule.Kind, rule.Path, rule.Reason),
+		})
+	}
 }
 
 // publishSandboxPosture snapshots the resolved isolation backend and the
@@ -807,6 +817,7 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 	s.permReviewer = permreview.New(permreview.Deps{
 		Permissions: s.PermManager,
 		Workspace:   s.workspace,
+		Sandbox:     s.Sandbox,
 		Catalog:     s.catalog,
 		Gateway:     s.gateway,
 		Metrics:     s.metrics,

@@ -1338,6 +1338,58 @@ func TestNetworkCommands(t *testing.T) {
 	}
 }
 
+func TestPipelineAndConditionalCWD(t *testing.T) {
+	work := t.TempDir()
+	g := New(Config{WorkspaceDir: work})
+	for _, tc := range []struct {
+		command string
+		unknown bool
+	}{
+		{"cd /tmp | cat foo", false},
+		{"cd /tmp | echo ok; cat foo", false},
+		{"(cd /tmp && cat foo); cat bar", false},
+		{"false && cd /tmp; cat foo", true},
+		{"true || cd /tmp; cat foo", true},
+		{"true || cd /tmp && cat foo", true},
+		{"[[ -n x ]] && cd /tmp; cat foo", true},
+		{"cd /tmp | [[ -n x ]]; cat foo", false},
+	} {
+		ops, err := g.AnalyzeDetailed(tc.command)
+		if err != nil || len(ops) == 0 {
+			t.Fatalf("%s: ops=%v err=%v", tc.command, ops, err)
+		}
+		last := ops[len(ops)-1]
+		if tc.unknown && last.Safety != api.SafetyUnknown || !tc.unknown && last.CWD != work {
+			t.Errorf("%s: unexpected final operation: %+v", tc.command, last)
+		}
+	}
+
+	for _, tc := range []struct {
+		command string
+		want    api.SafetyLevel
+	}{
+		{command: "! cd .. || cat secrets.txt", want: api.SafetyOutside},
+		{command: "! cd .. || touch pwned", want: api.SafetyUnsafe},
+	} {
+		ops, err := g.AnalyzeDetailed(tc.command)
+		if err != nil || len(ops) == 0 {
+			t.Fatalf("%s: ops=%v err=%v", tc.command, ops, err)
+		}
+		last := ops[len(ops)-1]
+		if last.Safety != tc.want || last.CWD != filepath.Dir(work) {
+			t.Errorf("%s: got safety=%s cwd=%q, want %s in %q", tc.command, last.Safety, last.CWD, tc.want, filepath.Dir(work))
+		}
+	}
+
+	ops, err := g.AnalyzeDetailed("! cd .. && echo ok; cat foo")
+	if err != nil || len(ops) == 0 {
+		t.Fatalf("negated && sequence: ops=%v err=%v", ops, err)
+	}
+	if last := ops[len(ops)-1]; last.Safety != api.SafetyUnknown {
+		t.Errorf("negated && sequence: got safety=%s, want unknown", last.Safety)
+	}
+}
+
 func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	wsDir := "/tmp/test-ws"
 	readDir := "/tmp/test-readonly-outputs"

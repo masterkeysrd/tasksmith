@@ -75,6 +75,11 @@ func parseStmt(stmt *syntax.Stmt) (CommandChain, error) {
 		}
 	}
 
+	// If the statement is negated (!), flip the exit polarity of its pipeline.
+	if stmt.Negated && len(chain.Pipelines) > 0 && len(chain.Pipelines[0].Commands) > 0 {
+		chain.Pipelines[0].Commands[0].negated = !chain.Pipelines[0].Commands[0].negated
+	}
+
 	// If the statement is backgrounded, add & operator.
 	if stmt.Background && len(chain.Pipelines) > 0 {
 		chain.Pipelines[len(chain.Pipelines)-1].Operator = "&"
@@ -110,33 +115,23 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		isCompound := left.IsCompound || right.IsCompound
 		op := n.Op.String()
 
-		if len(left.Pipelines) > 0 && len(right.Pipelines) > 0 {
-			last := len(left.Pipelines) - 1
-			left.Pipelines[last].Commands = append(
-				left.Pipelines[last].Commands,
-				right.Pipelines[0].Commands...,
-			)
-			// Last operator wins.
-			if right.Pipelines[0].Operator != "" {
-				left.Pipelines[last].Operator = right.Pipelines[0].Operator
-			} else {
-				left.Pipelines[last].Operator = op
-			}
-			if len(right.Pipelines) > 1 {
-				left.Pipelines = append(left.Pipelines, right.Pipelines[1:]...)
-			}
-			left.IsCompound = isCompound
-			return left, nil
+		if len(left.Pipelines) == 0 {
+			left.Pipelines = []Pipeline{{Commands: []ParsedCommand{{}}}}
 		}
-		if len(left.Pipelines) > 0 {
-			left.IsCompound = isCompound
-			return left, nil
+		if len(right.Pipelines) == 0 {
+			right.Pipelines = []Pipeline{{Commands: []ParsedCommand{{}}}}
 		}
-		if len(right.Pipelines) > 0 {
-			right.IsCompound = isCompound
-			return right, nil
+		right.Pipelines[0].Commands[0].precedingOperator = op
+		last := len(left.Pipelines) - 1
+		left.Pipelines[last].Commands = append(left.Pipelines[last].Commands, right.Pipelines[0].Commands...)
+		if right.Pipelines[0].Operator != "" {
+			left.Pipelines[last].Operator = right.Pipelines[0].Operator
+		} else {
+			left.Pipelines[last].Operator = op
 		}
-		return CommandChain{IsCompound: isCompound}, nil
+		left.Pipelines = append(left.Pipelines, right.Pipelines[1:]...)
+		left.IsCompound = isCompound
+		return left, nil
 
 	case *syntax.Subshell:
 		subChain, err := parseStmts(n.Stmts)
@@ -153,7 +148,17 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		}, nil
 
 	case *syntax.Block:
-		return parseStmts(n.Stmts)
+		group, err := parseStmts(n.Stmts)
+		if err != nil {
+			return CommandChain{}, err
+		}
+		if len(group.Pipelines) == 1 && len(group.Pipelines[0].Commands) == 1 {
+			return group, nil
+		}
+		return CommandChain{
+			Pipelines:  []Pipeline{{Commands: []ParsedCommand{{group: &group}}}},
+			IsCompound: group.IsCompound,
+		}, nil
 
 	case *syntax.IfClause:
 		return parseIfClause(n)
@@ -418,7 +423,9 @@ func countChainCommands(chain CommandChain) int {
 	count := 0
 	for _, p := range chain.Pipelines {
 		for _, c := range p.Commands {
-			if c.Subshell != nil {
+			if c.group != nil {
+				count += countChainCommands(*c.group)
+			} else if c.Subshell != nil {
 				count += countChainCommands(*c.Subshell)
 			} else {
 				count++

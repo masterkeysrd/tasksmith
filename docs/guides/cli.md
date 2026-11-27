@@ -126,7 +126,8 @@ to choose. Some views also accept `k`/`j`.
 ### Respond to an approval, question, or plan
 
 - **Permission:** inspect the target and any diff before choosing. `y` allows once;
-  `a` grants the displayed pattern. `Tab` cycles session, project, and global scope.
+  `a` highlights a persistent rule for inspection. Check its full pattern and scope, then
+  press `Enter` or `a` to grant it. `Tab` cycles session, project, and global scope.
   `n` denies; `r` lets you explain why so the agent can take a different approach.
 - **Question:** choose an option or **Custom answer**. For multi-select, `Space` toggles
   and `Enter` confirms; confirmations offer Yes/No. In multi-step forms, `Left` or

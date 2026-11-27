@@ -61,7 +61,7 @@ func TestPlanMountStepsReopensWritableRootUnderBroadDeny(t *testing.T) {
 	leaky := filepath.Join(home, "other", "nested")
 	writePlannerTree(t, work, protected, filepath.Join(home, "other", "nested"))
 
-	steps := planMountSteps(mountPlanInput{
+	steps, _ := planMountSteps(mountPlanInput{
 		WorkDir: work, RealWorkDir: work,
 		TempDir: filepath.Join(home, "tmp"), RealTempDir: filepath.Join(home, "tmp"),
 		Filesystem: FilesystemPolicy{
@@ -93,7 +93,7 @@ func TestPlanMountStepsReadOnlyReopensWorkRead(t *testing.T) {
 	temp := filepath.Join(home, "tmp")
 	writePlannerTree(t, work, temp)
 
-	steps := planMountSteps(mountPlanInput{
+	steps, _ := planMountSteps(mountPlanInput{
 		WorkDir: work, RealWorkDir: work,
 		TempDir: temp, RealTempDir: temp,
 		ReadOnly:   true,
@@ -114,12 +114,43 @@ func TestPlanMountStepsReadOnlyReopensWorkRead(t *testing.T) {
 	}
 }
 
+func TestPlanMountStepsAbsentRules(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(base, "work")
+	mask := filepath.Join(work, "masked")
+	ro := filepath.Join(work, "readonly")
+	writePlannerTree(t, mask, ro)
+	link := filepath.Join(work, "dangling")
+	if err := os.Symlink("missing", link); err != nil {
+		t.Fatal(err)
+	}
+	leaf := filepath.Join(work, "absent")
+	secret := filepath.Join(base, "credential")
+	_, rules := planMountSteps(mountPlanInput{WorkDir: work, Filesystem: FilesystemPolicy{
+		DeniedReadPaths:  []string{mask, filepath.Join(mask, "secret"), secret},
+		DeniedWritePaths: []string{leaf, link, ro, filepath.Join(ro, "child"), filepath.Join(base, "outside")},
+	}})
+	want := map[string]string{leaf: "denyWrite", link: "denyWrite", secret: "denyRead"}
+	for _, rule := range rules {
+		if want[rule.Path] != rule.Kind || rule.Reason == "" {
+			t.Errorf("unexpected rule: %+v", rule)
+		}
+		delete(want, rule.Path)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing warnings: %v", want)
+	}
+}
+
 func TestPlanMountStepsExplicitRootDenyWins(t *testing.T) {
 	home := t.TempDir()
 	work := filepath.Join(home, "project")
 	writePlannerTree(t, work)
 
-	steps := planMountSteps(mountPlanInput{
+	steps, _ := planMountSteps(mountPlanInput{
 		WorkDir: work, RealWorkDir: work,
 		TempDir: filepath.Join(home, "tmp"), RealTempDir: filepath.Join(home, "tmp"),
 		Filesystem: FilesystemPolicy{DeniedReadPaths: []string{work}},

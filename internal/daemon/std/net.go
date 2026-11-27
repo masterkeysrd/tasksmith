@@ -242,15 +242,20 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	}
 	duration := time.Since(start)
 
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	parent := path.Dir(normPath)
 	if parent != "." && parent != "" {
 		if err := s.sandbox.FS().MkdirAll(ctx, parent, 0o755); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.sandbox.FS().WriteFile(ctx, normPath, bodyBytes, fileMode); err != nil {
+	diskBytes, diskHash, err = s.commitDownload(ctx, normPath, diskHash, bodyBytes, fileMode, req.Force)
+	if err != nil {
 		return nil, err
 	}
+	exists = diskHash != ""
 
 	afterHash := hash.SHA256Hex(bodyBytes)
 	isBin := isBinaryContent(bodyBytes) || (exists && isBinaryContent(diskBytes))
@@ -303,4 +308,53 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 		IsBinary:     isBin,
 		Duration:     duration,
 	}, nil
+}
+
+func (s *Std) commitDownload(
+	ctx context.Context, name, observedHash string, body []byte, mode fs.FileMode, force bool,
+) (before []byte, beforeHash string, err error) {
+	fsys := s.sandbox.FS()
+	var file sandbox.File
+	if observedHash != "" || force {
+		file, err = fsys.OpenFile(ctx, name, os.O_RDWR, 0)
+		if errors.Is(err, fs.ErrNotExist) && !force {
+			return nil, "", fmt.Errorf("%w: %s disappeared during download", ErrFileModified, name)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, "", err
+		}
+	}
+
+	existing := file != nil
+	if !existing {
+		file, err = fsys.OpenFile(ctx, name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if errors.Is(err, fs.ErrExist) {
+			return nil, "", fmt.Errorf("%w: %s appeared during download", ErrFileModified, name)
+		}
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+
+	if existing {
+		before, err = io.ReadAll(file)
+		if err != nil {
+			return nil, "", err
+		}
+		beforeHash = hash.SHA256Hex(before)
+		if !force && beforeHash != observedHash {
+			return nil, "", fmt.Errorf("%w: %s changed during download", ErrFileModified, name)
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return nil, "", err
+		}
+	}
+	if _, err := file.Write(body); err != nil {
+		return nil, "", err
+	}
+	if len(before) > len(body) {
+		err = file.Truncate(int64(len(body)))
+	}
+	return before, beforeHash, err
 }

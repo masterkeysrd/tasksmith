@@ -57,7 +57,7 @@ Path values: `~` and `~/...` expand to the home directory; project-relative path
 - **Monotonic locks**: `failIfUnavailable` is OR-merged (either scope enabling it can never be relaxed by the other). `allowUnsandboxed` is AND-merged (either scope setting `false` locks the hatch off), and a restricted (untrusted) workspace forces it `false` regardless.
 - **Arrays** (`excludedCommands`, `filesystem.*`, `network.*` domains): deduplicated unions. `excludedCommands` is additionally cleared entirely when the `allowUnsandboxed` hatch is locked off.
 - **Path overlap precedence**: writes resolve as built-in protected floor > user `denyWrite` > user `allowWrite`. Reads resolve narrowest-canonical-prefix-wins between `denyRead` and `allowRead`, with ties going to `denyRead`. TaskSmith's own secret stores (`$XDG_CONFIG_HOME/tasksmith/.env`, `$XDG_DATA_HOME/tasksmith/credentials`, `$XDG_DATA_HOME/tasksmith/mcp`) can never be re-opened through `allowRead`.
-- **Built-in floors** (workspace `.agents`, `.git/hooks`, `.git/config`, shell dotfiles, TaskSmith's XDG stores, host credential dirs like `~/.ssh`) are always write/read denied and cannot be removed by any scope.
+- **Built-in floors** (workspace `.agents`, `.git/hooks`, `.git/config`, shell dotfiles, TaskSmith's XDG stores, host credential dirs like `~/.ssh`) are always included in policy and cannot be removed by any scope. On Linux, Bubblewrap cannot mount over a missing or dangling target. A session diagnostic identifies rules not covered by active ancestor mounts; do not assume those rules are kernel-enforced.
 
 Example — allow a build cache, hide secrets, and pin a CI box to an API allowlist:
 

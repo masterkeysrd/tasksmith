@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -30,6 +31,12 @@ func compactSingleLine(s string, maxRunes int) string {
 var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptProps) trail.Node {
 	scheme := theme.UseTheme()
 
+	inspectionStyle := styles.Use(func(s *theme.Scheme) style.Style {
+		return style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere).
+			Foreground(s.Color.Text.Primary)
+	})
 	scope, setScope := kitex.UseState(api.ScopeSession)
 	feedbackMode, setFeedbackMode := kitex.UseState(false)
 	feedbackText, setFeedbackText := kitex.UseState("")
@@ -78,13 +85,13 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 			}
 
 		case input == "a" || input == "A" || k.MatchString("a"):
-			pat := patterns[0]
-			if cursor.Index >= 1 && cursor.Index <= len(patterns) {
-				pat = patterns[cursor.Index-1]
+			if cursor.Index < 1 || cursor.Index > len(patterns) {
+				cursor.Set(1)
+				return
 			}
 			submitDecision(api.PermissionDecision{
 				Kind:         api.DecisionAllowSession,
-				GrantPattern: pat,
+				GrantPattern: patterns[cursor.Index-1],
 				Scope:        scope(),
 			})
 
@@ -213,6 +220,11 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 				})
 			}
 		},
+	}))
+
+	boxChildren = append(boxChildren, kitex.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() trail.Node {
+		return trail.Span(trail.SpanProps{Style: inspectionStyle},
+			trail.Text("Rule "+scopeTag+": "+patterns[cursor.Index-1]))
 	}))
 
 	// Inline feedback input

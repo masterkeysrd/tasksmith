@@ -351,43 +351,99 @@ func (g *Guard) analyzePipelines(
 	ops *[]Operation,
 ) {
 	for _, pipeline := range pipelines {
-		for _, cmd := range pipeline.Commands {
-			// Subshell (...): evaluate against an isolated value copy of trackerState
-			// so directory changes inside the subshell never leak to outer commands.
-			if cmd.Subshell != nil {
-				subState := *state
-				g.analyzePipelines(cmd.Subshell.Pipelines, &subState, ops)
-				continue
+		initial := *state
+		success, failure := initial, initial
+		conditional := false
+		commands := pipeline.Commands
+		for len(commands) > 0 {
+			op := commands[0].precedingOperator
+			input := success
+			if op == "||" {
+				input = failure
 			}
 
-			if cmd.Executable == "cd" {
-				literal := literalCdTarget(cmd)
-				if !literal || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
-					*ops = append(*ops, g.determineOperation(cmd, state))
+			end := 1
+			for end < len(commands) && isPipe(commands[end].precedingOperator) {
+				end++
+			}
+			output := input
+			for _, cmd := range commands[:end] {
+				stage := input
+				g.analyzeCommand(cmd, &stage, ops)
+				if end == 1 && !isPipe(op) {
+					output = stage
 				}
-				if literal {
-					g.applyCdCommand(cmd, state)
-				} else {
-					state.isCWDUnknown = true
-				}
-				continue
 			}
 
-			// Multi-command wrapper invocation (e.g., bash -c "cmd1 && cmd2"):
-			// evaluate in an isolated subshell state copy.
-			if cmd.Executable != "sudo" && cmd.SubChain != nil && countChainCommands(*cmd.SubChain) > 1 {
-				subState := *state
-				g.analyzePipelines(cmd.SubChain.Pipelines, &subState, ops)
-				continue
+			failed := input
+			if commands[0].group != nil {
+				failed = mergeCWD(input, output)
 			}
-
-			// Skip bare variable assignments without executable, redirects, or command substitutions
-			if cmd.Executable == "" && len(cmd.Redirects) == 0 && !cmd.HasCmdSubst && len(cmd.SubstCommands) == 0 {
-				continue
+			if commands[0].negated {
+				output, failed = failed, output
 			}
+			switch op {
+			case "&&":
+				conditional = true
+				success, failure = output, mergeCWD(failure, failed)
+			case "||":
+				conditional = true
+				success, failure = mergeCWD(success, output), failed
+			default:
+				success, failure = output, failed
+			}
+			commands = commands[end:]
+		}
+		if pipeline.Operator != "&" {
+			*state = success
+			if conditional {
+				*state = mergeCWD(success, failure)
+			}
+		}
+	}
+}
 
+func isPipe(op string) bool { return op == "|" || op == "|&" }
+
+func mergeCWD(a, b trackerState) trackerState {
+	if a != b {
+		a.isCWDUnknown = true
+	}
+	return a
+}
+
+func (g *Guard) analyzeCommand(cmd ParsedCommand, state *trackerState, ops *[]Operation) {
+	if cmd.group != nil || cmd.Subshell != nil {
+		if len(cmd.Redirects) != 0 {
 			*ops = append(*ops, g.determineOperation(cmd, state))
 		}
+		if cmd.group != nil {
+			g.analyzePipelines(cmd.group.Pipelines, state, ops)
+		} else {
+			sub := *state
+			g.analyzePipelines(cmd.Subshell.Pipelines, &sub, ops)
+		}
+		return
+	}
+	if cmd.Executable == "cd" {
+		literal := literalCdTarget(cmd)
+		if !literal || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
+			*ops = append(*ops, g.determineOperation(cmd, state))
+		}
+		if literal {
+			g.applyCdCommand(cmd, state)
+		} else {
+			state.isCWDUnknown = true
+		}
+		return
+	}
+	if cmd.Executable != "sudo" && cmd.SubChain != nil && countChainCommands(*cmd.SubChain) > 1 {
+		sub := *state
+		g.analyzePipelines(cmd.SubChain.Pipelines, &sub, ops)
+		return
+	}
+	if cmd.Executable != "" || len(cmd.Redirects) != 0 || cmd.HasCmdSubst || len(cmd.SubstCommands) != 0 {
+		*ops = append(*ops, g.determineOperation(cmd, state))
 	}
 }
 
@@ -1046,6 +1102,9 @@ func TouchesProtectedPath(cmdStr, wsRoot, homeDir string) bool {
 	checkChain = func(ch CommandChain) bool {
 		for _, p := range ch.Pipelines {
 			for _, cmd := range p.Commands {
+				if cmd.group != nil && checkChain(*cmd.group) {
+					return true
+				}
 				if cmd.Subshell != nil && checkChain(*cmd.Subshell) {
 					return true
 				}
@@ -1138,6 +1197,9 @@ func ExtractScriptPaths(cmdStr string) []string {
 	collect = func(ch CommandChain) {
 		for _, p := range ch.Pipelines {
 			for _, cmd := range p.Commands {
+				if cmd.group != nil {
+					collect(*cmd.group)
+				}
 				if cmd.Subshell != nil {
 					collect(*cmd.Subshell)
 					continue
@@ -1182,6 +1244,9 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 				return ""
 			}
 			return curr.Args[i+1]
+		}
+		if base == "awk" {
+			continue
 		}
 		if strings.HasPrefix(arg, "-") {
 			continue

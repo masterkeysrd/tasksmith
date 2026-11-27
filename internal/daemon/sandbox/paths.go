@@ -122,7 +122,7 @@ type mountPlanInput struct {
 // any broader tmpfs mask and protected DeniedWritePaths overlays land after
 // every writable bind that covers them. An explicit read deny at exactly a
 // writable root wins over the implicit re-open.
-func planMountSteps(params mountPlanInput) []mountStep {
+func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	type op struct {
 		kind mountKind
 		path string
@@ -140,6 +140,7 @@ func planMountSteps(params mountPlanInput) []mountStep {
 	}
 
 	add(mountDenyRead, params.Filesystem.DeniedReadPaths...)
+	add(mountDenyWrite, params.Filesystem.DeniedWritePaths...)
 	add(mountAllowRead, params.Filesystem.AllowReadPaths...)
 
 	roots := operationalPolicyRoots(params.WorkDir, params.RealWorkDir, params.TempDir, params.RealTempDir, params.Filesystem.ExtraWritePaths)
@@ -148,7 +149,6 @@ func planMountSteps(params mountPlanInput) []mountStep {
 		// double as the implicit read re-open for the sandbox's own roots.
 		add(mountWritable, params.WorkDir, params.RealWorkDir, params.TempDir, params.RealTempDir)
 		add(mountWritable, params.Filesystem.ExtraWritePaths...)
-		add(mountDenyWrite, params.Filesystem.DeniedWritePaths...)
 	} else {
 		// A read-only session still has to read its own roots when a broad
 		// denyRead masks them, so the work dir and extra write paths are
@@ -184,6 +184,7 @@ func planMountSteps(params mountPlanInput) []mountStep {
 		filepath.Clean(strings.TrimSpace(params.TempDir)):     {},
 		filepath.Clean(strings.TrimSpace(params.RealTempDir)): {},
 	}
+	var missing []UnenforceableRule
 	candidates := make([]op, 0, len(expanded))
 	for _, o := range expanded {
 		if _, ok := forced[o.path]; ok {
@@ -191,6 +192,13 @@ func planMountSteps(params mountPlanInput) []mountStep {
 			continue
 		}
 		if _, err := os.Stat(o.path); err != nil {
+			if o.kind == mountDenyRead || o.kind == mountDenyWrite {
+				kind := "denyRead"
+				if o.kind == mountDenyWrite {
+					kind = "denyWrite"
+				}
+				missing = append(missing, UnenforceableRule{Kind: kind, Path: o.path, Reason: err.Error()})
+			}
 			continue
 		}
 		candidates = append(candidates, o)
@@ -222,7 +230,15 @@ func planMountSteps(params mountPlanInput) []mountStep {
 		}
 		steps = append(steps, mountStep{Kind: o.kind, Path: o.path})
 	}
-	return steps
+	return steps, slices.DeleteFunc(missing, func(rule UnenforceableRule) bool {
+		effective := mountAllowRead
+		for _, step := range steps {
+			if fsutils.IsInsideDir(rule.Path, step.Path) {
+				effective = step.Kind
+			}
+		}
+		return effective == mountDenyRead || (rule.Kind == "denyWrite" && effective != mountWritable)
+	})
 }
 
 // insideAnyMask reports whether p is strictly inside an active read mask that
