@@ -196,7 +196,7 @@ func wrapProviderAuthError(inst *providerInstance, observer AuthObserver, err er
 	}
 
 	if !errors.Is(err, ErrMissingCredential) && observer != nil {
-		observer.RecordAuthFailure(inst.cfg.Name, inst.cfg.Type, state, inst.authRevision(), err.Error())
+		observer.RecordAuthFailure(inst.cfg.Name, inst.cfg.Type, state, inst.credRevision, err.Error())
 	}
 
 	return &ProviderAuthError{

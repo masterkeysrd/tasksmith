@@ -171,6 +171,88 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	}
 }
 
+func TestProviderCredentialFiles(t *testing.T) {
+	_, cli, root := setupDaemonTest(t, nil)
+	spec := "  type: openai\n  auth:\n"
+	file := seedWorkspaceProvider(t, root, "empty-key", spec+"    type: bearer\n    token: '${file:empty}'\n")
+	seedWorkspaceProvider(t, root, "basic-key", spec+"    type: basic\n    username: user\n    password: '${file:password}'\n")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(file), "empty"), []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(file), "password"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := cli.ListWorkspaceProviders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, ok := findWorkspaceProvider(list, "empty-key")
+	if !ok || empty.Status != "missing_auth" || empty.HasKey {
+		t.Fatal("empty credential file accepted", empty)
+	}
+	basic, ok := findWorkspaceProvider(list, "basic-key")
+	if !ok || basic.Status != "active" || !basic.HasKey {
+		t.Fatal("relative password file unavailable", basic)
+	}
+}
+
+func TestPublicationFailureRestoresEnv(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), ".env")
+		const prior = "# preserve formatting\nSHARED=original\n"
+		if existing {
+			if err := os.WriteFile(path, []byte(prior), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		failed := errors.New("manifest publication failed")
+		err := publishWithSecret(path, "SHARED", "new", func() error {
+			data, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(data), "SHARED=new") {
+				t.Fatal("secret not staged", err)
+			}
+			return failed
+		})
+		if !errors.Is(err, failed) {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if existing && (err != nil || string(data) != prior) {
+			t.Fatal("shared variable not restored", err)
+		}
+		if !existing && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("new env file survived failure", err)
+		}
+	}
+}
+
+func TestManifestConflictLeavesSharedEnvUntouched(t *testing.T) {
+	_, cli, root := setupDaemonTest(t, nil)
+	if _, err := cli.ListWorkspaceProviders(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(root, ".agents", "providers", "conflict.provider.yaml")
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, ".env")
+	if err := os.WriteFile(path, []byte("SHARED=original\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
+		Name:    "conflict",
+		Type:    "openai",
+		AuthEnv: "SHARED",
+		APIKey:  "new",
+	})
+	if err == nil {
+		t.Fatal("accepted occupied destination")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "SHARED=original\n" {
+		t.Fatal("env changed", err)
+	}
+}
+
 func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 	_, cli, wsDir := setupDaemonTest(t, nil)
 	ctx := context.Background()

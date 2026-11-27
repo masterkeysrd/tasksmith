@@ -56,15 +56,17 @@ func providerStatusFor(rec workspace.ProviderRecord, wsEnv map[string]string, gw
 		return "invalid_config", false, ""
 	}
 	auth := rec.Def.Spec.Auth
+	available := "active"
 	if isLocalEndpoint(rec.Def) || rec.Name == "ollama" {
-		if auth != nil && auth.Type != warp.AuthTypeNone && auth.Type != warp.AuthTypeOAuth2 && (auth.Token != "" || auth.Password != "") {
-			if rev := providerSecretRevision(auth, wsEnv, rec.Def.GetDir()); rev != "" {
-				if h, failed := authMgr.Health(rec.Name, rev); failed && h.State == providerauth.HealthInvalid {
-					return string(providerauth.HealthInvalid), false, ""
-				}
-			}
+		available = "local"
+	}
+
+	revision := providerSecretRevision(auth, wsEnv, rec.Def.GetDir())
+	if revision != "" {
+		if h, failed := authMgr.Health(rec.Name, revision); failed {
+			return string(h.State), false, ""
 		}
-		return "local", true, ""
+		return available, true, ""
 	}
 	if auth != nil && auth.Type == warp.AuthTypeOAuth2 {
 		provType := cmp.Or(rec.Def.Spec.Type, rec.Name)
@@ -76,19 +78,10 @@ func providerStatusFor(rec workspace.ProviderRecord, wsEnv map[string]string, gw
 		}
 		return "missing_auth", false, ""
 	}
-	if auth == nil || auth.Type == warp.AuthTypeNone || (auth.Token == "" && auth.Password == "") {
-		return "active", true, ""
+	if auth == nil || auth.Type == warp.AuthTypeNone {
+		return available, true, ""
 	}
-	hasKey = providerSecretAvailable(auth, wsEnv)
-	if !hasKey {
-		return "missing_auth", false, ""
-	}
-	if rev := providerSecretRevision(auth, wsEnv, rec.Def.GetDir()); rev != "" {
-		if h, failed := authMgr.Health(rec.Name, rev); failed && h.State == providerauth.HealthInvalid {
-			return string(providerauth.HealthInvalid), false, ""
-		}
-	}
-	return "active", true, ""
+	return "missing_auth", false, ""
 }
 
 func providerSecretRevision(pa *warp.ProviderAuth, wsEnv map[string]string, providerDir string) string {
@@ -110,26 +103,6 @@ func isLocalEndpoint(def *warp.ModelProvider) bool {
 	return strings.HasPrefix(endpoint, "http://localhost") ||
 		strings.HasPrefix(endpoint, "http://127.0.0.1") ||
 		strings.HasPrefix(endpoint, "http://[::1]")
-}
-
-// providerSecretAvailable reports whether the manifest's auth secret resolves
-// from the workspace environment (host env plus the user and project .env
-// layers the daemon already loaded), or a ${file:...} secret exists on disk.
-func providerSecretAvailable(auth *warp.ProviderAuth, wsEnv map[string]string) bool {
-	if auth == nil {
-		return false
-	}
-	for _, name := range workspace.ProviderAuthEnvNames(auth) {
-		if strings.TrimSpace(wsEnv[name]) != "" || strings.TrimSpace(os.Getenv(name)) != "" {
-			return true
-		}
-	}
-	if expr, ok := warp.ParseExpression(strings.TrimSpace(auth.Token)); ok && expr.Scheme == "file" {
-		if _, err := os.Stat(os.ExpandEnv(expr.Target)); err == nil {
-			return true
-		}
-	}
-	return false
 }
 
 func providerModelInfos(def *warp.ModelProvider) []api.ProviderModelInfo {
@@ -606,20 +579,6 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 			auth.Header = spec.Auth.Header
 		}
 		spec.Auth = auth
-		if apiKey != "" {
-			envPath, envErr := providerEnvPath(scope, ws.RootDir())
-			if envErr != nil {
-				return nil, fmt.Errorf("daemon: resolve provider env path: %w", envErr)
-			}
-			if err := env.SetInFile(envPath, authEnv, apiKey); err != nil {
-				return nil, fmt.Errorf("daemon: write provider secret: %w", err)
-			}
-			if scope != "user" {
-				if err := workspace.EnsureGitignoreEntry(ws.RootDir(), ".env"); err != nil {
-					return nil, fmt.Errorf("daemon: keep .env out of git: %w", err)
-				}
-			}
-		}
 	}
 
 	dir := filepath.Join(ws.RootDir(), warp.DefaultAgentsDir, "providers")
@@ -658,9 +617,27 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 			Code:       "already_exists",
 			Message:    "provider manifest already exists: " + fsutils.PortablePath(path, ws.RootDir(), os.Getenv("HOME")),
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("daemon: inspect manifest destination: %w", err)
 	}
-	if err := fsutils.WriteFileAtomic(path, data, 0o644); err != nil {
-		return nil, fmt.Errorf("daemon: write provider manifest: %w", err)
+
+	publish := func() error { return fsutils.WriteFileAtomic(path, data, 0o644) }
+	if apiKey == "" {
+		err = publish()
+	} else {
+		envPath, envErr := providerEnvPath(scope, ws.RootDir())
+		if envErr != nil {
+			return nil, envErr
+		}
+		if scope != "user" {
+			if err := workspace.EnsureGitignoreEntry(ws.RootDir(), ".env"); err != nil {
+				return nil, fmt.Errorf("daemon: keep .env out of git: %w", err)
+			}
+		}
+		err = publishWithSecret(envPath, authEnv, apiKey, publish)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("daemon: publish provider: %w", err)
 	}
 
 	if err := rt.Reload(ctx); err != nil {
@@ -681,6 +658,35 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		}
 	}
 	return nil, &api.APIError{StatusCode: http.StatusInternalServerError, Code: "error", Message: fmt.Sprintf("provider %q was written but is not visible after reload", name)}
+}
+
+func publishWithSecret(path, key, value string, publish func() error) error {
+	info, err := os.Lstat(path)
+	missing := errors.Is(err, os.ErrNotExist)
+	var prior []byte
+	if !missing {
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("daemon: not a regular env file: %s", path)
+		}
+		prior, err = os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := env.SetInFile(path, key, value); err != nil {
+		return err
+	}
+	if err := publish(); err != nil {
+		if missing {
+			return errors.Join(err, os.Remove(path))
+		}
+		return errors.Join(err, fsutils.WriteFileAtomic(path, prior, info.Mode().Perm()))
+	}
+	return nil
 }
 
 // modelRefDeclared reports whether a defaultModels reference (raw id, model

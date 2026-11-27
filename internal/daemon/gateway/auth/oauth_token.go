@@ -70,7 +70,11 @@ func SaveProviderToken(provider string, tok *oauth2.Token, account string) error
 
 	var existing OAuthToken
 	if data, rErr := os.ReadFile(tokenPath); rErr == nil {
-		_ = json.Unmarshal(data, &existing)
+		if err := json.Unmarshal(data, &existing); err != nil {
+			return fmt.Errorf("gateway: parse token registry: %w", err)
+		}
+	} else if !errors.Is(rErr, os.ErrNotExist) {
+		return fmt.Errorf("gateway: read token registry: %w", rErr)
 	}
 
 	if existing.Accounts == nil {

@@ -226,7 +226,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	for i := range workers {
 		wg.Go(func() {
 			<-start
-			tkn, rErr := store.ForceRefresh(context.Background(), "stale-access")
+			tkn, rErr := first.ForceRefresh(context.Background(), "stale-access")
 			errs[i] = rErr
 			if tkn != nil {
 				results[i] = tkn.AccessToken
@@ -269,7 +269,21 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	if !store.IsExpired() {
 		t.Fatal("expired credentials without refresh token should report IsExpired=true")
 	}
-	if _, err := store.ForceRefresh(context.Background(), "dead-access"); !errors.Is(err, loomauth.ErrAuthRequired) {
+	attempts := 0
+	transport := NewRefreshOnUnauthorizedTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		attempts++
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+	}), first.ForceRefresh)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer stale-access")
+	if _, err := transport.RoundTrip(req); !errors.Is(err, ErrMissingCredential) || attempts != 1 {
+		t.Fatalf("stale registration replay: attempts=%d err=%v", attempts, err)
+	}
+	replacement, err := store.TokenSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replacement.ForceRefresh(context.Background(), "dead-access"); !errors.Is(err, loomauth.ErrAuthRequired) {
 		t.Fatalf("ForceRefresh without refresh token = %v, want ErrAuthRequired", err)
 	}
 	if email, ok := store.Account(); !ok || email != "user@example.test" {
@@ -374,7 +388,7 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	if _, err := m.Logout("codex", "codex"); err != nil {
 		t.Fatalf("Logout(codex): %v", err)
 	}
-	if _, ok := m.Health("codex", ""); ok {
+	if _, ok := m.Health("codex", browserDriver.revision); ok {
 		t.Fatal("Logout should clear health entry")
 	}
 }

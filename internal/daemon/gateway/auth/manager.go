@@ -93,7 +93,7 @@ type Manager struct {
 	mu                 sync.Mutex
 	flows              map[string]*authFlow
 	browserAuthWriteMu map[string]*sync.Mutex
-	health             map[string]HealthStatus
+	health             map[string]map[string]HealthStatus
 }
 
 // NewManager constructs a provider authentication Manager.
@@ -112,21 +112,22 @@ func NewManager(cfg ManagerConfig) *Manager {
 		browserDrivers:     browserDrivers,
 		flows:              make(map[string]*authFlow),
 		browserAuthWriteMu: make(map[string]*sync.Mutex),
-		health:             make(map[string]HealthStatus),
+		health:             make(map[string]map[string]HealthStatus),
 	}
 }
 
 type authFlow struct {
-	mu       sync.Mutex
-	provider string
-	status   string
-	authURL  string
-	account  string
-	err      string
-	cancel   context.CancelFunc
-	session  *loomauth.AuthSession
-	settled  chan struct{}
-	claimed  bool
+	generation uint64
+	mu         sync.Mutex
+	provider   string
+	status     string
+	authURL    string
+	account    string
+	err        string
+	cancel     context.CancelFunc
+	session    *loomauth.AuthSession
+	settled    chan struct{}
+	claimed    bool
 }
 
 // claim atomically takes exclusive ownership of completing a PKCE flow so a
@@ -243,7 +244,13 @@ func (m *Manager) Start(_ context.Context, provider string) (*FlowSnapshot, erro
 }
 
 func (m *Manager) beginPKCEFlow(prov string, driver OAuthDriver) (*FlowSnapshot, error) {
+	fence := fenceFor(prov)
+	fence.mu.Lock()
+	fence.flowGeneration++
 	flowCtx, flow := m.registerFlow(prov)
+	flow.generation = fence.flowGeneration
+	fence.mu.Unlock()
+
 	oauthCfg := driver.OAuthConfig()
 	session, err := loomauth.BeginAuth(oauthCfg)
 	if err != nil {
@@ -287,12 +294,26 @@ func (m *Manager) finishPKCEFlow(ctx context.Context, flow *authFlow, driver OAu
 	}
 
 	account := driver.ExtractAccount(tok)
+	fence := fenceFor(flow.provider)
+	fence.mu.Lock()
+	m.mu.Lock()
+	current := m.flows[flow.provider] == flow && fence.flowGeneration == flow.generation
+	m.mu.Unlock()
+	if !current {
+		fence.mu.Unlock()
+		flow.settle("error", "", context.Canceled.Error())
+		return
+	}
 	if err := SaveProviderToken(flow.provider, tok, account); err != nil {
+		fence.mu.Unlock()
 		flow.settle("error", "", err.Error())
 		return
 	}
 
 	m.ClearHealth(flow.provider)
+	fence.generation++
+	fence.refreshedDigest = ""
+	fence.mu.Unlock()
 	m.notifyAuthenticated(ctx)
 	flow.settle("authenticated", account, "")
 }
@@ -451,9 +472,6 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 }
 
 // RecordFailure records a runtime authentication failure for providerName.
-// When state is [HealthExpired], any settled non-authorizing flow snapshot is
-// cleared so [Manager.Status] surfaces expired_auth instead of a stale
-// authenticated flow.
 func (m *Manager) RecordFailure(providerName string, state HealthState, revision, reason string) {
 	prov := strings.TrimSpace(strings.ToLower(providerName))
 	if prov == "" || state == HealthOK {
@@ -461,16 +479,14 @@ func (m *Manager) RecordFailure(providerName string, state HealthState, revision
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.health[prov] = HealthStatus{
+	if m.health[prov] == nil {
+		m.health[prov] = make(map[string]HealthStatus)
+	}
+	m.health[prov][revision] = HealthStatus{
 		State:     state,
 		Reason:    strings.TrimSpace(reason),
 		Revision:  strings.TrimSpace(revision),
 		UpdatedAt: time.Now().UTC(),
-	}
-	if state == HealthExpired {
-		if flow := m.flows[prov]; flow != nil && flow.snapshot().Status != "authorizing" {
-			delete(m.flows, prov)
-		}
 	}
 }
 
@@ -487,8 +503,13 @@ func (m *Manager) RecordAuthFailure(providerName, providerType string, state Hea
 
 // RecordAuthSuccess clears any recorded runtime authentication failure for
 // providerName.
-func (m *Manager) RecordAuthSuccess(providerName string) {
-	m.ClearHealth(providerName)
+func (m *Manager) RecordAuthSuccess(providerName, providerType, revision string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.health[strings.ToLower(providerName)], revision)
+	if m.IsCanonicalBrowserOnly(providerType) {
+		delete(m.health[strings.ToLower(providerType)], revision)
+	}
 }
 
 // ClearHealth removes any recorded runtime authentication failure for providerName.
@@ -502,9 +523,7 @@ func (m *Manager) ClearHealth(providerName string) {
 	m.mu.Unlock()
 }
 
-// Health returns the recorded runtime authentication failure for providerName,
-// automatically clearing and suppressing stale entries when currentRevision
-// differs from the revision that failed.
+// Health returns the recorded runtime authentication failure for providerName and currentRevision.
 func (m *Manager) Health(providerName, currentRevision string) (HealthStatus, bool) {
 	prov := strings.TrimSpace(strings.ToLower(providerName))
 	if prov == "" {
@@ -512,16 +531,8 @@ func (m *Manager) Health(providerName, currentRevision string) (HealthStatus, bo
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	h, ok := m.health[prov]
-	if !ok || h.State == HealthOK {
-		return HealthStatus{}, false
-	}
-	cur := strings.TrimSpace(currentRevision)
-	if h.Revision != "" && cur != "" && h.Revision != cur {
-		delete(m.health, prov)
-		return HealthStatus{}, false
-	}
-	return h, true
+	h, ok := m.health[prov][currentRevision]
+	return h, ok
 }
 
 // OAuthHealth reports whether the named OAuth provider has a runtime auth
@@ -588,33 +599,21 @@ func (m *Manager) Logout(providerType, providerName string) (bool, error) {
 		return m.logoutBrowser(provType, driver)
 	}
 
+	fence := fenceFor(provName)
+	fence.mu.Lock()
+	defer fence.mu.Unlock()
+	fence.generation++
+	fence.flowGeneration++
+	fence.refreshedDigest = ""
+
 	m.mu.Lock()
-	flow := m.flows[provName]
-	if flow != nil {
+	if flow := m.flows[provName]; flow != nil {
+		flow.cancel()
 		delete(m.flows, provName)
 	}
 	delete(m.health, provName)
-	if provType != provName {
-		delete(m.health, provType)
-	}
+	delete(m.health, provType)
 	m.mu.Unlock()
-
-	if flow != nil {
-		flow.mu.Lock()
-		cancel, settled := flow.cancel, flow.settled
-		flow.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-		// Wait briefly so a flow completing concurrently cannot re-save its
-		// token after the credential file is removed.
-		if settled != nil {
-			select {
-			case <-settled:
-			case <-time.After(5 * time.Second):
-			}
-		}
-	}
 
 	return DeleteProviderToken(provName, "")
 }
@@ -690,7 +689,10 @@ func (m *Manager) CredentialRevision(providerType, providerName string) string {
 	if providerName == "" {
 		providerName = providerType
 	}
-	return OAuthCredentialDigest(providerName)
+	fence := fenceFor(providerName)
+	fence.mu.Lock()
+	defer fence.mu.Unlock()
+	return fence.credentialRevision(providerName)
 }
 
 // LoginLabel returns the browser sign-in button label for browser-only drivers,

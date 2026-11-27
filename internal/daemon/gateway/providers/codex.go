@@ -106,7 +106,7 @@ func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*loomco
 		return nil, err
 	}
 	baseClient := *http.DefaultClient
-	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(baseClient.Transport, codexOAuth.ForceRefresh)
+	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(baseClient.Transport, source.ForceRefresh)
 	provider, err := loomcodex.NewProvider(source, &baseClient)
 	if err != nil {
 		return nil, fmt.Errorf("%w: initialize Codex: %w", ErrInvalidConfig, err)

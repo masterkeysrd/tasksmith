@@ -62,6 +62,26 @@ func (fakeBrowserAuthDriver) LoginLabel() string         { return "Fake browser 
 func (fakeBrowserAuthDriver) Account() (string, bool)    { return "", false }
 func (fakeBrowserAuthDriver) CredentialRevision() string { return "" }
 
+func TestVerifyPresetFromUserEnv(t *testing.T) {
+	testutils.SetupXDG(t, "verify-preset")
+	t.Setenv("OPENAI_API_KEY", "")
+	path, err := providerEnvPath("user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("OPENAI_API_KEY=user-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{auth: auth.NewManager(auth.ManagerConfig{})}
+	res, err := d.VerifyProvider(t.Context(), api.VerifyProviderRequest{Provider: "openai"})
+	if err != nil || !res.Valid {
+		t.Fatalf("verify provider: %+v, %v", res, err)
+	}
+}
+
 func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 	const provider = "stale-browser-flow"
 	_, cli, _ := setupDaemonTest(t, nil)

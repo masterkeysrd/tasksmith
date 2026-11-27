@@ -47,7 +47,7 @@ type ProviderInfo struct {
 // from provider calls. Optional; nil disables runtime health tracking.
 type AuthObserver interface {
 	RecordAuthFailure(providerName, providerType string, state auth.HealthState, revision, reason string)
-	RecordAuthSuccess(providerName string)
+	RecordAuthSuccess(providerName, providerType, revision string)
 }
 
 // Gateway provides access to initialized AI models across providers.

@@ -225,6 +225,43 @@ func TestManagerFlowCancellationKeepsOutcome(t *testing.T) {
 	}
 }
 
+func TestLogoutDuringManualExchange(t *testing.T) {
+	testutils.SetupXDG(t, "pkce-race")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"old","token_type":"Bearer"}`))
+	}))
+	defer server.Close()
+	defer unblock()
+
+	driver := managerFakeOAuthDriver{tokenURL: server.URL, account: "old"}
+	mgr := NewManager(ManagerConfig{OAuthDrivers: map[string]OAuthDriver{"pkce": driver}})
+	started, err := mgr.Start(t.Context(), "pkce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, _, _ := strings.Cut(strings.SplitN(started.AuthURL, "state=", 2)[1], "&")
+	done := make(chan error, 1)
+	go func() {
+		_, err := mgr.Complete(t.Context(), "pkce", "http://localhost/callback?code=test&state="+state)
+		done <- err
+	}()
+
+	awaitChannel(t, entered, "manual exchange")
+	if _, err := mgr.Logout("pkce", "pkce"); err != nil {
+		t.Fatal(err)
+	}
+	unblock()
+	if err := awaitChannel(t, done, "manual completion"); err == nil || HasProviderToken("pkce") {
+		t.Fatal("stale manual exchange survived logout", err)
+	}
+}
+
 func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 	const provider, other = "blocked-browser-commit", "other-browser-auth"
 	ctx := t.Context()

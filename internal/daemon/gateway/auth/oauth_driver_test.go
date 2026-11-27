@@ -84,6 +84,120 @@ func (d refreshOAuthTestDriver) OAuthConfig() *oauth2.Config {
 func (d refreshOAuthTestDriver) AuthCodeOptions() []oauth2.AuthCodeOption { return nil }
 func (d refreshOAuthTestDriver) ExtractAccount(*oauth2.Token) string      { return "" }
 
+func TestForcedRefreshAfterReplacement(t *testing.T) {
+	testutils.SetupXDG(t, "refresh-race")
+	const provider = "refresh-race"
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		select {
+		case <-release:
+		case <-t.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"stale-result","token_type":"Bearer"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	old := &oauth2.Token{AccessToken: "old", RefreshToken: "refresh"}
+	if err := SaveProviderToken(provider, old, "old"); err != nil {
+		t.Fatal(err)
+	}
+	source := newRefreshableOAuthTokenSource(t.Context(), provider, refreshOAuthTestDriver{tokenURL: srv.URL})
+	done := make(chan error, 1)
+	go func() {
+		_, err := source.ForceRefresh(t.Context(), "old")
+		done <- err
+	}()
+
+	awaitChannel(t, entered, "forced refresh")
+	mgr := NewManager(ManagerConfig{})
+	if _, err := mgr.Logout(provider, provider); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveProviderToken(provider, &oauth2.Token{AccessToken: "new"}, "replacement"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := awaitChannel(t, done, "forced refresh completion"); err == nil {
+		t.Fatal("stale refresh succeeded")
+	}
+	tok, account, err := LoadProviderToken(provider)
+	if err != nil || account != "replacement" || tok.AccessToken != "new" {
+		t.Fatal("replacement lost", err)
+	}
+}
+
+func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
+	testutils.SetupXDG(t, "refresh-pkce-start")
+	const provider = "refresh-pkce-start"
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		select {
+		case <-release:
+		case <-t.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	initial := &oauth2.Token{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		Expiry:       time.Now().Add(-time.Minute),
+	}
+	if err := SaveProviderToken(provider, initial, "user@example.test"); err != nil {
+		t.Fatal(err)
+	}
+
+	driver := refreshOAuthTestDriver{tokenURL: srv.URL}
+	source := newRefreshableOAuthTokenSource(t.Context(), provider, driver)
+
+	type result struct {
+		tok *oauth2.Token
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		tok, err := source.Token()
+		done <- result{tok: tok, err: err}
+	}()
+
+	awaitChannel(t, entered, "refresh start")
+
+	// Starting a new PKCE browser flow without committing credentials must not
+	// abort an active refresh for the current registration.
+	mgr := NewManager(ManagerConfig{})
+	t.Cleanup(func() { _ = mgr.Close() })
+	if _, err := mgr.beginPKCEFlow(provider, driver); err != nil {
+		t.Fatalf("beginPKCEFlow: %v", err)
+	}
+
+	close(release)
+	res := awaitChannel(t, done, "refresh completion")
+	if res.err != nil {
+		t.Fatalf("Token() failed during concurrent PKCE start: %v", res.err)
+	}
+	if res.tok.AccessToken != "rotated-access" {
+		t.Fatalf("AccessToken = %q, want rotated-access", res.tok.AccessToken)
+	}
+
+	stored, account, err := LoadProviderToken(provider)
+	if err != nil {
+		t.Fatalf("LoadProviderToken: %v", err)
+	}
+	if account != "user@example.test" || stored.RefreshToken != "rotated-refresh" {
+		t.Fatalf("stored = (%q, %q), want (user@example.test, rotated-refresh)", account, stored.RefreshToken)
+	}
+}
+
 func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testing.T) {
 	testutils.SetupXDG(t, "oauth-refresh-account")
 

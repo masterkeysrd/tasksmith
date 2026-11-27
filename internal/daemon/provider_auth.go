@@ -38,10 +38,18 @@ func loadUserEnv() map[string]string {
 	return userEnv
 }
 
-func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, envLayers ...map[string]string) (hasKey bool, account, status string) {
+func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, layer map[string]string) (hasKey bool, account, status string) {
 	if p == nil {
 		return false, "", ""
 	}
+	if revision := providerSecretRevision(p.Spec.Auth, layer, p.GetDir()); revision != "" {
+		label := cmp.Or(workspace.ProviderAuthPrimaryEnv(p.Spec.Auth), "credential")
+		if _, failed := d.auth.Health(p.Metadata.Name, revision); failed {
+			return false, "", fmt.Sprintf("⚠ %s rejected (invalid key)", label)
+		}
+		return true, "", fmt.Sprintf("✓ %s detected", label)
+	}
+
 	if p.Spec.Auth != nil && p.Spec.Auth.Type == warp.AuthTypeOAuth2 {
 		provType := cmp.Or(p.Spec.Type, p.Metadata.Name)
 		if email, ok := d.auth.Account(provType, p.Metadata.Name); ok {
@@ -55,23 +63,6 @@ func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, envLayers ...map[strin
 				return true, email, fmt.Sprintf("✓ %s (OAuth)", email)
 			}
 			return true, "", "✓ OAuth authenticated"
-		}
-	}
-	if authEnv := workspace.ProviderAuthPrimaryEnv(p.Spec.Auth); authEnv != "" {
-		val := os.Getenv(authEnv)
-		for _, layer := range envLayers {
-			if strings.TrimSpace(val) != "" {
-				break
-			}
-			if layer != nil {
-				val = layer[authEnv]
-			}
-		}
-		if strings.TrimSpace(val) != "" {
-			if h, failed := d.auth.Health(p.Metadata.Name, providerauth.SecretRevision(val)); failed && h.State == providerauth.HealthInvalid {
-				return false, "", fmt.Sprintf("⚠ %s rejected (invalid key)", authEnv)
-			}
-			return true, "", fmt.Sprintf("✓ %s detected", authEnv)
 		}
 	}
 	return false, "", ""
@@ -123,9 +114,10 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 
 	foundPreset := findPreset(provName)
 
+	userEnv := loadUserEnv()
 	apiKey := strings.TrimSpace(req.APIKey)
 	if apiKey == "" && req.AuthEnv != "" {
-		apiKey = strings.TrimSpace(os.Getenv(req.AuthEnv))
+		apiKey = cmp.Or(strings.TrimSpace(userEnv[req.AuthEnv]), strings.TrimSpace(os.Getenv(req.AuthEnv)))
 	}
 
 	if provName == "ollama" {
@@ -170,7 +162,13 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 	}
 
 	if foundPreset != nil && foundPreset.Spec.Auth != nil {
-		hasKey, _, _ := d.resolvePresetAuth(foundPreset)
+		var hasKey bool
+		switch {
+		case !d.auth.IsCanonicalBrowserOnly(foundPreset.Spec.Type) && (req.AuthEnv != "" || apiKey != ""):
+			hasKey = apiKey != ""
+		default:
+			hasKey, _, _ = d.resolvePresetAuth(foundPreset, userEnv)
+		}
 		if foundPreset.Spec.Auth.Type == warp.AuthTypeOAuth2 {
 			if !hasKey {
 				return &api.VerifyProviderResponse{
@@ -312,7 +310,7 @@ func (d *Daemon) checkMissingCredentials(cleanDir string) []string {
 	if p == nil {
 		return missing
 	}
-	if hasKey, _, _ := d.resolvePresetAuth(p, localEnv, userEnv); !hasKey {
+	if hasKey, _, _ := d.resolvePresetAuth(p, env.Merge(userEnv, localEnv)); !hasKey {
 		if envVar := workspace.ProviderAuthPrimaryEnv(p.Spec.Auth); envVar != "" {
 			missing = append(missing, envVar)
 		}

@@ -171,7 +171,7 @@ func (s *BrowserSessionStore[C]) Logout() (bool, error) {
 }
 
 // TokenSource returns the shared source for the active registration.
-func (s *BrowserSessionStore[C]) TokenSource() (oauth2.TokenSource, error) {
+func (s *BrowserSessionStore[C]) TokenSource() (RefreshableTokenSource, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	path, record, err := s.load()
@@ -212,10 +212,8 @@ func (s *BrowserSessionStore[C]) IsExpired() bool {
 	return s.isStaticExpired(record.Account)
 }
 
-// ForceRefresh exchanges the stored refresh token for a fresh access token
-// after an upstream 401 response. Concurrent callers presenting the same failed
-// access token share a single refresh and reuse the rotated token.
-func (s *BrowserSessionStore[C]) ForceRefresh(ctx context.Context, failedAccessToken string) (*oauth2.Token, error) {
+func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccessToken string) (*oauth2.Token, error) {
+	s := session.store
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -231,17 +229,11 @@ func (s *BrowserSessionStore[C]) ForceRefresh(ctx context.Context, failedAccessT
 		return nil, err
 	}
 
-	if active := s.active; active != nil &&
-		active.path == path &&
-		active.revision == record.Revision &&
-		active.lastAccessToken != "" &&
-		failedAccessToken != "" &&
-		active.lastAccessToken != failedAccessToken {
-		tok, err := active.source.Token()
-		if err == nil && tok != nil {
-			active.lastAccessToken = tok.AccessToken
-		}
-		return tok, err
+	if session != s.active || session.path != path || session.revision != record.Revision {
+		return nil, s.signInRequired()
+	}
+	if failedAccessToken != "" && session.lastAccessToken != "" && session.lastAccessToken != failedAccessToken {
+		return session.tokenLocked()
 	}
 
 	if s.expire == nil {
@@ -265,17 +257,9 @@ func (s *BrowserSessionStore[C]) ForceRefresh(ctx context.Context, failedAccessT
 		return nil, err
 	}
 
-	if s.active != nil && s.active.path == path && s.active.revision == record.Revision {
-		s.active.source = source
-		if tok != nil {
-			s.active.lastAccessToken = tok.AccessToken
-		}
-	} else {
-		active := &browserSession[C]{store: s, path: path, revision: record.Revision, source: source}
-		if tok != nil {
-			active.lastAccessToken = tok.AccessToken
-		}
-		s.active = active
+	session.source = source
+	if tok != nil {
+		session.lastAccessToken = tok.AccessToken
 	}
 	return tok, nil
 }
@@ -306,6 +290,10 @@ func (s *browserSession[C]) Token() (*oauth2.Token, error) {
 	if s.store.active != s {
 		return nil, s.store.signInRequired()
 	}
+	return s.tokenLocked()
+}
+
+func (s *browserSession[C]) tokenLocked() (*oauth2.Token, error) {
 	tok, err := s.source.Token()
 	if err == nil && tok != nil {
 		s.lastAccessToken = tok.AccessToken

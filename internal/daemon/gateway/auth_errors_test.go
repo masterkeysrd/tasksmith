@@ -46,10 +46,47 @@ func (r *recordingAuthObserver) RecordAuthFailure(providerName, providerType str
 	})
 }
 
-func (r *recordingAuthObserver) RecordAuthSuccess(providerName string) {
+func (r *recordingAuthObserver) RecordAuthSuccess(providerName, providerType, revision string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.successes = append(r.successes, providerName)
+}
+
+func TestLateAuthResultsPreserveReplacementHealth(t *testing.T) {
+	mgr := auth.NewManager(auth.ManagerConfig{})
+	inst := &providerInstance{
+		cfg:          ProviderConfig{Name: "codex", Type: "codex"},
+		credRevision: "old-registration",
+	}
+	mgr.RecordFailure("codex", auth.HealthExpired, "new-registration", "new failure")
+	if err := wrapProviderAuthError(inst, mgr, loomauth.ErrAuthRequired); !errors.Is(err, loomauth.ErrAuthRequired) {
+		t.Fatal("auth failure lost its cause", err)
+	}
+	if h, ok := mgr.Health("codex", "new-registration"); !ok || h.Reason != "new failure" {
+		t.Fatal("late rejection replaced newer failure", h)
+	}
+	if _, ok := mgr.Health("codex", "old-registration"); !ok {
+		t.Fatal("failure not attributed to original registration")
+	}
+
+	mw := errorEnrichingLLMMiddleware(nil, inst, mgr)
+	stream, err := mw(func(context.Context, *llm.Request) (llm.StreamResponse, error) {
+		return func(func(message.AssistantChunk, error) bool) {}, nil
+	})(t.Context(), &llm.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, streamErr := range stream {
+		if streamErr != nil {
+			t.Fatal(streamErr)
+		}
+	}
+	if _, ok := mgr.Health("codex", "old-registration"); ok {
+		t.Fatal("old registration did not recover")
+	}
+	if h, ok := mgr.Health("codex", "new-registration"); !ok || h.Reason != "new failure" {
+		t.Fatal("late success cleared newer failure", h)
+	}
 }
 
 func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {

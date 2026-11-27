@@ -48,13 +48,6 @@ func (inst *providerInstance) isOAuth() bool {
 	return (inst.cfg.Auth != nil && inst.cfg.Auth.Scheme() == auth.TypeOAuth2) || auth.HasOAuth(inst.cfg.Type)
 }
 
-func (inst *providerInstance) authRevision() string {
-	if inst.isOAuth() {
-		return auth.CredentialRevision(inst.cfg.Type, inst.cfg.Name)
-	}
-	return inst.credRevision
-}
-
 func (inst *providerInstance) clients() [3]any {
 	return [3]any{inst.llmProv, inst.decisionProv, inst.embeddingProv}
 }
@@ -72,6 +65,9 @@ func (inst *providerInstance) initBrowserCompletion(client interface {
 	llm.Provider
 	llm.ModelLister
 }, err error) (*providerInstance, error) {
+	if err == nil && inst.credRevision != auth.CredentialRevision(inst.cfg.Type, inst.cfg.Name) {
+		err = fmt.Errorf("%w: registration changed while initializing %q", ErrMissingCredential, inst.cfg.Name)
+	}
 	if errors.Is(err, ErrInvalidConfig) {
 		return inst.failConfig(err)
 	}
@@ -87,6 +83,10 @@ func (inst *providerInstance) initBrowserCompletion(client interface {
 
 func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string) (*providerInstance, error) {
 	inst := &providerInstance{cfg: cfg}
+
+	if inst.isOAuth() {
+		inst.credRevision = auth.CredentialRevision(cfg.Type, cfg.Name)
+	}
 
 	pType := strings.TrimSpace(cfg.Type)
 	if pType == "" {
@@ -150,7 +150,9 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		inst.warning = inst.authErr.Error()
 		return inst, nil
 	}
-	inst.credRevision = auth.SecretRevision(token)
+	if token != "" {
+		inst.credRevision = auth.SecretRevision(token)
+	}
 
 	transport := auth.BuildHTTPTransport(nil, cfg.Auth, token, cfg.Headers, pType)
 	httpClient := &http.Client{Transport: transport, CheckRedirect: netutils.CheckSameOriginRedirect}
@@ -259,6 +261,9 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 			inst.authErr = err
 			inst.warning = err.Error()
 			return inst, nil
+		}
+		if bound, ok := ts.(interface{ CredentialRevision() string }); ok {
+			inst.credRevision = bound.CredentialRevision()
 		}
 		if !hasCredentials {
 			if cfg.Auth != nil && cfg.Auth.Token != nil && cfg.Auth.Token.Env != "" {

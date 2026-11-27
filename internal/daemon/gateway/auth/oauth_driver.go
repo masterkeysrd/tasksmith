@@ -132,10 +132,37 @@ func ProviderTokenSource(ctx context.Context, provider, providerType, token stri
 	return source, HasProviderToken(provider), nil
 }
 
+type registrationFence struct {
+	mu                sync.Mutex
+	flowGeneration    uint64
+	generation        uint64
+	refreshedDigest   string
+	refreshedRevision string
+}
+
+func (f *registrationFence) credentialRevision(provider string) string {
+	digest := OAuthCredentialDigest(provider)
+	if digest == f.refreshedDigest {
+		return f.refreshedRevision
+	}
+	return fmt.Sprintf("%d:%s", f.generation, digest)
+}
+
+var registrationFences sync.Map
+
+func fenceFor(provider string) *registrationFence {
+	key := strings.ToLower(strings.TrimSpace(provider))
+	fence, _ := registrationFences.LoadOrStore(key, new(registrationFence))
+	return fence.(*registrationFence)
+}
+
 type refreshableOAuthTokenSource struct {
-	ctx      context.Context
-	provider string
-	driver   OAuthDriver
+	fence      *registrationFence
+	generation uint64
+	revision   string
+	ctx        context.Context
+	provider   string
+	driver     OAuthDriver
 
 	mu    sync.Mutex
 	inner oauth2.TokenSource
@@ -144,20 +171,57 @@ type refreshableOAuthTokenSource struct {
 var _ RefreshableTokenSource = (*refreshableOAuthTokenSource)(nil)
 
 func newRefreshableOAuthTokenSource(ctx context.Context, provider string, driver OAuthDriver) *refreshableOAuthTokenSource {
+	fence := fenceFor(provider)
+	fence.mu.Lock()
+	generation := fence.generation
+	revision := fence.credentialRevision(provider)
+	fence.mu.Unlock()
+
 	s := &refreshableOAuthTokenSource{
-		ctx:      ctx,
-		provider: provider,
-		driver:   driver,
+		fence:      fence,
+		revision:   revision,
+		generation: generation,
+		ctx:        ctx,
+		provider:   provider,
+		driver:     driver,
 	}
 	s.inner = s.buildInner()
 	return s
+}
+
+func (s *refreshableOAuthTokenSource) CredentialRevision() string {
+	return s.revision
+}
+
+func (s *refreshableOAuthTokenSource) load() (*oauth2.Token, string, error) {
+	s.fence.mu.Lock()
+	defer s.fence.mu.Unlock()
+	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
+		return nil, "", loomauth.ErrAuthRequired
+	}
+	return LoadProviderToken(s.provider)
+}
+
+func (s *refreshableOAuthTokenSource) save(tok *oauth2.Token, account string) error {
+	s.fence.mu.Lock()
+	defer s.fence.mu.Unlock()
+	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
+		return loomauth.ErrAuthRequired
+	}
+	if err := SaveProviderToken(s.provider, tok, account); err != nil {
+		return err
+	}
+
+	s.fence.refreshedDigest = OAuthCredentialDigest(s.provider)
+	s.fence.refreshedRevision = s.revision
+	return nil
 }
 
 func (s *refreshableOAuthTokenSource) buildInner() oauth2.TokenSource {
 	var loadedAccount string
 	return loomauth.NewPersistentTokenSource(s.ctx, s.driver.OAuthConfig(), loomauth.PersistentConfig{
 		Load: func() (*oauth2.Token, error) {
-			tok, account, err := LoadProviderToken(s.provider)
+			tok, account, err := s.load()
 			if err == nil {
 				loadedAccount = account
 			}
@@ -168,7 +232,7 @@ func (s *refreshableOAuthTokenSource) buildInner() oauth2.TokenSource {
 			if account == "" {
 				account = loadedAccount
 			}
-			return SaveProviderToken(s.provider, tok, account)
+			return s.save(tok, account)
 		},
 	})
 }
@@ -176,7 +240,15 @@ func (s *refreshableOAuthTokenSource) buildInner() oauth2.TokenSource {
 func (s *refreshableOAuthTokenSource) Token() (*oauth2.Token, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inner.Token()
+
+	tok, err := s.inner.Token()
+	s.fence.mu.Lock()
+	defer s.fence.mu.Unlock()
+	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
+		s.inner = s.buildInner()
+		return nil, loomauth.ErrAuthRequired
+	}
+	return tok, err
 }
 
 func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAccessToken string) (*oauth2.Token, error) {
@@ -187,7 +259,7 @@ func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAc
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	stored, account, err := LoadProviderToken(s.provider)
+	stored, account, err := s.load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, loomauth.ErrAuthRequired
@@ -223,7 +295,7 @@ func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAc
 	if extracted := s.driver.ExtractAccount(tok); extracted != "" {
 		account = extracted
 	}
-	if err := SaveProviderToken(s.provider, tok, account); err != nil {
+	if err := s.save(tok, account); err != nil {
 		return nil, err
 	}
 	s.inner = s.buildInner()

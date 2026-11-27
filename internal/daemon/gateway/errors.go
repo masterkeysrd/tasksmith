@@ -110,7 +110,7 @@ func errorEnrichingLLMMiddleware(readQuota quotaReader, inst *providerInstance, 
 					}
 				}
 				if !hadError && ctx.Err() == nil && observer != nil && inst != nil {
-					observer.RecordAuthSuccess(inst.cfg.Name)
+					observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 				}
 			}
 			return wrappedStream, nil
@@ -126,7 +126,7 @@ func errorEnrichingDecisionMiddleware(inst *providerInstance, observer AuthObser
 				return nil, wrapProviderAuthError(inst, observer, formatProviderError(err))
 			}
 			if observer != nil && inst != nil {
-				observer.RecordAuthSuccess(inst.cfg.Name)
+				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 			}
 			return resp, nil
 		}
@@ -141,7 +141,7 @@ func errorEnrichingEmbeddingMiddleware(inst *providerInstance, observer AuthObse
 				return nil, wrapProviderAuthError(inst, observer, formatProviderError(err))
 			}
 			if observer != nil && inst != nil {
-				observer.RecordAuthSuccess(inst.cfg.Name)
+				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 			}
 			return resp, nil
 		}
