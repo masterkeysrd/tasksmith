@@ -34,6 +34,87 @@ func setupTestWorkspace(t *testing.T) (string, *workspace.Workspace) {
 	return dir, ws
 }
 
+func TestSharedGlobalUpdates(t *testing.T) {
+	_, ws := setupTestWorkspace(t)
+	first, err := permissions.New(permissions.Config{Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := workspace.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := permissions.New(permissions.Config{Workspace: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 16
+	start := make(chan struct{})
+	done := make(chan error, workers*3)
+	for range workers {
+		for _, manager := range []permissions.Manager{first, second} {
+			go func() {
+				<-start
+				done <- manager.AddRule(api.ScopeGlobal, api.EffectAllow, "view("+uuid.NewString()+")")
+			}()
+		}
+		go func() {
+			<-start
+			done <- permissions.UpdateGlobal(api.ModeAsk)
+		}()
+	}
+	close(start)
+	for range workers * 3 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	p, err := first.Get(api.ScopeGlobal)
+	if err != nil || len(p.Allow) != 2*workers || p.DefaultMode != api.ModeAsk {
+		t.Fatalf("lost updates: %+v %v", p, err)
+	}
+
+	path, err := xdg.SubConfigDir("permissions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := permissions.UpdateGlobal(api.ModeDefault); err == nil {
+		t.Fatal("accepted corrupt policy")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "broken" {
+		t.Fatal("overwrote corrupt policy", err)
+	}
+}
+
+func TestSessionGrantPersistsBeforePublication(t *testing.T) {
+	var session permissions.SessionManager
+	calls := 0
+	failed := errors.New("persistence failed")
+	session = permissions.NewSession(api.ModeDefault, api.Permissions{}, func(candidate api.Permissions) error {
+		calls++
+		if len(session.Permissions().Allow) != 0 || !slices.Contains(candidate.Allow, "view(test)") {
+			t.Fatal("grant published before persistence")
+		}
+		if calls == 1 {
+			return failed
+		}
+		return nil
+	})
+	if err := session.AddAllow("view(test)"); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if err := session.ForSubagent().AddAllow("view(test)"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !slices.Contains(session.Permissions().Allow, "view(test)") {
+		t.Fatal("retry did not persist grant")
+	}
+}
+
 func TestParseAndFormatRule(t *testing.T) {
 	valid := []struct {
 		raw         string

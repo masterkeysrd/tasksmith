@@ -59,6 +59,7 @@ type RuntimePolicy struct {
 }
 
 type sessionState struct {
+	mutationMu  sync.Mutex
 	mu          sync.RWMutex
 	manager     Manager
 	ws          *workspace.Workspace
@@ -240,31 +241,31 @@ func (s *sessionManager) addRule(effect api.PermissionEffect, rule string) error
 		return err
 	}
 
-	s.mu.Lock()
-	switch effect {
-	case api.EffectAllow:
-		if slices.Contains(s.permissions.Allow, rule) {
-			s.mu.Unlock()
-			return nil
-		}
-		s.permissions.Allow = append(s.permissions.Allow, rule)
-	case api.EffectDeny:
-		if slices.Contains(s.permissions.Deny, rule) {
-			s.mu.Unlock()
-			return nil
-		}
-		s.permissions.Deny = append(s.permissions.Deny, rule)
-	default:
-		s.mu.Unlock()
-		return fmt.Errorf("%w: invalid effect %q", ErrInvalidRule, effect)
-	}
-	updated := s.permissions.Clone()
-	onUpdate := s.onUpdate
-	s.mu.Unlock()
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
 
-	if onUpdate != nil {
-		return onUpdate(updated)
+	candidate := s.Permissions()
+	rules := &candidate.Allow
+	if effect == api.EffectDeny {
+		rules = &candidate.Deny
 	}
+	if slices.Contains(*rules, rule) {
+		return nil
+	}
+	*rules = append(*rules, rule)
+	return s.persist(candidate)
+}
+
+func (s *sessionManager) persist(candidate api.Permissions) error {
+	if s.onUpdate != nil {
+		if err := s.onUpdate(candidate.Clone()); err != nil {
+			return err
+		}
+	}
+
+	s.mu.Lock()
+	s.permissions = candidate
+	s.mu.Unlock()
 	return nil
 }
 
@@ -280,16 +281,9 @@ func (s *sessionManager) AddDeny(rule string) error {
 
 // Clear removes all session-scoped allow and deny rules.
 func (s *sessionManager) Clear() error {
-	s.mu.Lock()
-	s.permissions = api.Permissions{}
-	updated := s.permissions.Clone()
-	onUpdate := s.onUpdate
-	s.mu.Unlock()
-
-	if onUpdate != nil {
-		return onUpdate(updated)
-	}
-	return nil
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
+	return s.persist(api.Permissions{})
 }
 
 // ApplyDecision processes a user's [api.PermissionDecision] for req.

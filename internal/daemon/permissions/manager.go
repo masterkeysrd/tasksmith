@@ -34,10 +34,21 @@ type Manager interface {
 }
 
 type manager struct {
-	mu          sync.RWMutex
 	ws          *workspace.Workspace
 	globalPath  string
 	projectPath string
+}
+
+var policyLocks sync.Map
+
+func policyLock(path string) *sync.Mutex {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	key := fsutils.ResolveDeepestExisting(filepath.Dir(abs))
+	lock, _ := policyLocks.LoadOrStore(filepath.Join(key, filepath.Base(abs)), new(sync.Mutex))
+	return lock.(*sync.Mutex)
 }
 
 var _ Manager = (*manager)(nil)
@@ -55,6 +66,11 @@ func New(cfg Config) (Manager, error) {
 			return nil, fmt.Errorf("permissions: resolve global config dir: %w", err)
 		}
 		globalPath = p
+	}
+
+	globalPath, err := filepath.Abs(globalPath)
+	if err != nil {
+		return nil, err
 	}
 
 	wsDataDir, err := xdg.WorkspaceDir(cfg.Workspace.RootDir())
@@ -81,7 +97,7 @@ func (m *manager) filePath(scope api.PermissionScope) (string, error) {
 	}
 }
 
-func (m *manager) readFromFile(path string) (api.Permissions, error) {
+func readFromFile(path string) (api.Permissions, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -116,7 +132,7 @@ func deduplicateRules(rules []string) []string {
 	return result
 }
 
-func (m *manager) writeToFile(path string, perms api.Permissions) error {
+func writeToFile(path string, perms api.Permissions) error {
 	if err := ValidatePermissions(perms); err != nil {
 		return err
 	}
@@ -163,10 +179,7 @@ func (m *manager) Get(scope api.PermissionScope) (api.Permissions, error) {
 		return api.Permissions{}, err
 	}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	p, err := m.readFromFile(path)
+	p, err := readFromFile(path)
 	if err != nil {
 		return api.Permissions{}, err
 	}
@@ -180,10 +193,11 @@ func (m *manager) Set(scope api.PermissionScope, perms api.Permissions) error {
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	mu := policyLock(path)
+	mu.Lock()
+	defer mu.Unlock()
 
-	return m.writeToFile(path, perms)
+	return writeToFile(path, perms)
 }
 
 // AddRule appends rule to the specified scope and effect if not already present.
@@ -197,10 +211,11 @@ func (m *manager) AddRule(scope api.PermissionScope, effect api.PermissionEffect
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	mu := policyLock(path)
+	mu.Lock()
+	defer mu.Unlock()
 
-	perms, err := m.readFromFile(path)
+	perms, err := readFromFile(path)
 	if err != nil {
 		return err
 	}
@@ -218,7 +233,7 @@ func (m *manager) AddRule(scope api.PermissionScope, effect api.PermissionEffect
 		return fmt.Errorf("%w: invalid effect %q", ErrInvalidRule, effect)
 	}
 
-	return m.writeToFile(path, perms)
+	return writeToFile(path, perms)
 }
 
 // RemoveRule deletes all occurrences of rule from the specified scope and effect.
@@ -228,10 +243,11 @@ func (m *manager) RemoveRule(scope api.PermissionScope, effect api.PermissionEff
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	mu := policyLock(path)
+	mu.Lock()
+	defer mu.Unlock()
 
-	perms, err := m.readFromFile(path)
+	perms, err := readFromFile(path)
 	if err != nil {
 		return err
 	}
@@ -245,7 +261,7 @@ func (m *manager) RemoveRule(scope api.PermissionScope, effect api.PermissionEff
 		return fmt.Errorf("%w: invalid effect %q", ErrInvalidRule, effect)
 	}
 
-	return m.writeToFile(path, perms)
+	return writeToFile(path, perms)
 }
 
 // Attach binds a new [SessionManager] initialized with the given permission mode,
@@ -271,13 +287,20 @@ func UpdateGlobal(defaultMode api.PermissionMode) error {
 	if err != nil {
 		return err
 	}
-	var perms api.Permissions
-	if data, err := os.ReadFile(globalPath); err == nil {
-		_ = json.Unmarshal(data, &perms)
+	mu := policyLock(globalPath)
+	mu.Lock()
+	defer mu.Unlock()
+
+	perms, err := readFromFile(globalPath)
+	if err != nil {
+		return err
 	}
-	perms.Schema = 1
 	if defaultMode != "" {
 		perms.DefaultMode = defaultMode
 	}
-	return fsutils.WriteJSONAtomic(globalPath, perms, 0o600)
+	if perms.DefaultMode != "" && !perms.DefaultMode.IsValid() {
+		return fmt.Errorf("%w: invalid default mode %q", ErrInvalidConfig, perms.DefaultMode)
+	}
+
+	return writeToFile(globalPath, perms)
 }
