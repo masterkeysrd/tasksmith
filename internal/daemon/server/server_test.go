@@ -19,6 +19,63 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/server"
 )
 
+func TestWorkspaceRoutesRejectMalformedJSON(t *testing.T) {
+	handler := setupTestServer(&mockBackend{})
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/workspace/init"},
+		{http.MethodPost, "/v1/providers/verify"},
+		{http.MethodPost, "/v1/workspace/trust"},
+		{http.MethodPost, "/v1/permissions"},
+		{http.MethodDelete, "/v1/permissions"},
+	} {
+		for _, body := range []string{"{", ""} {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, strings.NewReader(body)))
+			var res api.ErrorResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 400 || res.Code != "bad_request" {
+				t.Fatalf("%s %s: %d %s", route.method, route.path, rec.Code, rec.Body)
+			}
+		}
+	}
+}
+
+func TestDecodeErrors(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{"", 400, "bad_request"},
+		{"{", 400, "bad_request"},
+		{"{}" + strings.Repeat(" ", api.MaxExecFrameBytes), 413, "payload_too_large"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+		_, err := server.DecodeJSON[api.InitWorkspaceRequest](r)
+		w := httptest.NewRecorder()
+		server.WriteError(w, err)
+		var body api.ErrorResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Code != tc.code {
+			t.Fatalf("got %d %+v: %v", w.Code, body, err)
+		}
+	}
+}
+
+func TestWriteCapabilityError(t *testing.T) {
+	w := httptest.NewRecorder()
+	server.WriteError(w, &api.APIError{
+		StatusCode:        http.StatusConflict,
+		Code:              api.ErrCodeCapabilityMismatch,
+		Model:             "text",
+		MissingModalities: []string{"image"},
+	})
+	var body api.ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil ||
+		body.Model != "text" ||
+		!slices.Equal(body.MissingModalities, []string{"image"}) {
+		t.Fatalf("got %+v: %v", body, err)
+	}
+}
+
 type mockBackend struct {
 	server.Backend
 

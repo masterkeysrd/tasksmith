@@ -511,7 +511,7 @@ func (c *Client) GetCommand(ctx context.Context, name string) (*api.Command, err
 	if name == "" {
 		return nil, errors.New("client: command name must not be empty")
 	}
-	path := "/v1/commands/" + url.PathEscape(name)
+	path := "/v1/commands/" + escapeSegments(name)
 	var out api.Command
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
@@ -574,7 +574,7 @@ func (c *Client) GetSkill(ctx context.Context, name string) (*api.Skill, error) 
 	if name == "" {
 		return nil, errors.New("client: skill name must not be empty")
 	}
-	path := "/v1/skills/" + url.PathEscape(name)
+	path := "/v1/skills/" + escapeSegments(name)
 	var out api.Skill
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
@@ -763,6 +763,14 @@ func (c *Client) ListModels(ctx context.Context) ([]api.Model, error) {
 	return out, nil
 }
 
+func escapeSegments(id string) string {
+	parts := strings.Split(id, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
+}
+
 // GetModel retrieves a model by ID or qualified identifier (e.g. "ollama/qwen3.8").
 func (c *Client) GetModel(ctx context.Context, id string) (*api.Model, error) {
 	if err := c.requireCWD(); err != nil {
@@ -772,11 +780,7 @@ func (c *Client) GetModel(ctx context.Context, id string) (*api.Model, error) {
 	if id == "" {
 		return nil, errors.New("client: model ID must not be empty")
 	}
-	parts := strings.Split(id, "/")
-	for i, p := range parts {
-		parts[i] = url.PathEscape(p)
-	}
-	path := "/v1/models/" + strings.Join(parts, "/")
+	path := "/v1/models/" + escapeSegments(id)
 	var out api.Model
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
@@ -1307,7 +1311,7 @@ func (r *sseTouchedReader) Read(p []byte) (int, error) {
 
 func streamSSE(ctx context.Context, body io.Reader, yield func(api.Event, error) bool) {
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), api.MaxExecFrameBytes)
 
 	var dataBuf bytes.Buffer
 

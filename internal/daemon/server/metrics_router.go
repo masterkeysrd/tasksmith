@@ -31,7 +31,7 @@ func (m *metricsRouter) Routes() []Route { return m.routes }
 func (m *metricsRouter) postQuery(w http.ResponseWriter, r *http.Request) {
 	req, err := DecodeJSON[api.MetricsQuery](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	res, err := m.b.MetricsQuery(r.Context(), req)

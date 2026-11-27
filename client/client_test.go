@@ -21,6 +21,27 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
+func TestQualifiedResourcePaths(t *testing.T) {
+	var paths []string
+	hc := &http.Client{Transport: streamTransport(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.EscapedPath())
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}
+	c, err := New("daemon.sock", WithCWD(t.TempDir()), WithHTTPClient(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.GetSkill(t.Context(), "ns/a b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.GetCommand(t.Context(), "ns/cmd"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(paths, []string{"/v1/skills/ns/a%20b", "/v1/commands/ns/cmd"}) {
+		t.Fatal(paths)
+	}
+}
+
 func TestNewAndValidation(t *testing.T) {
 	if _, err := New("   "); !errors.Is(err, ErrInvalidSocketPath) {
 		t.Fatalf("New empty socketPath error = %v, want %v", err, ErrInvalidSocketPath)

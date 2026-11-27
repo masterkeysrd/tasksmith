@@ -165,7 +165,7 @@ func (e *eventRouter) postSubscribe(w http.ResponseWriter, r *http.Request) {
 	subID := strings.TrimSpace(r.Header.Get(api.HeaderSubscriberID))
 	req, err := DecodeJSON[api.SubscriptionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	topics, err := e.b.Subscribe(r.Context(), subID, req.Since, req.Topics...)
@@ -180,7 +180,7 @@ func (e *eventRouter) postUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	subID := strings.TrimSpace(r.Header.Get(api.HeaderSubscriberID))
 	req, err := DecodeJSON[api.SubscriptionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	topics, err := e.b.Unsubscribe(r.Context(), subID, req.Topics...)
@@ -284,7 +284,7 @@ func (w *workspaceRouter) postProviderAuthCallback(rw http.ResponseWriter, r *ht
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.ProviderAuthCallbackRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	resp, err := w.b.CompleteProviderAuth(r.Context(), name, req)
@@ -317,7 +317,7 @@ func (w *workspaceRouter) listWorkspaceProviders(rw http.ResponseWriter, r *http
 func (w *workspaceRouter) postCreateProvider(rw http.ResponseWriter, r *http.Request) {
 	req, err := DecodeJSON[api.CreateProviderRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	provider, err := w.b.CreateProvider(r.Context(), RequestWorkspace(r), req)
@@ -332,7 +332,7 @@ func (w *workspaceRouter) patchProviderEnabled(rw http.ResponseWriter, r *http.R
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.SetProviderEnabledRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	providers, err := w.b.SetProviderEnabled(r.Context(), RequestWorkspace(r), name, req.Enabled)
@@ -347,7 +347,7 @@ func (w *workspaceRouter) patchProviderModels(rw http.ResponseWriter, r *http.Re
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.UpdateProviderModelsRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	providers, err := w.b.UpdateProviderModels(r.Context(), RequestWorkspace(r), name, req)
@@ -380,7 +380,7 @@ func (w *workspaceRouter) listModelAliases(rw http.ResponseWriter, r *http.Reque
 func (w *workspaceRouter) postAssignModelAliases(rw http.ResponseWriter, r *http.Request) {
 	req, err := DecodeJSON[api.AssignModelAliasesRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	resp, err := w.b.AssignModelAliases(r.Context(), RequestWorkspace(r), req)
@@ -573,7 +573,7 @@ func (w *workspaceRouter) patchToolEnabled(rw http.ResponseWriter, r *http.Reque
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.SetToolEnabledRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	tools, err := w.b.SetToolEnabled(r.Context(), RequestWorkspace(r), name, req.Enabled)
@@ -717,7 +717,7 @@ func (w *workspaceRouter) getSandbox(rw http.ResponseWriter, r *http.Request) {
 func (w *workspaceRouter) putSandbox(rw http.ResponseWriter, r *http.Request) {
 	req, err := DecodeJSON[api.UpdateSandboxRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	resp, err := w.b.UpdateSandbox(r.Context(), RequestWorkspace(r), req)
@@ -775,7 +775,7 @@ func (m *mcpRouter) patchMCPEnabled(rw http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.SetMCPEnabledRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	mcps, err := m.b.SetMCPEnabled(r.Context(), RequestWorkspace(r), name, req.Enabled)
@@ -816,7 +816,7 @@ func (m *mcpRouter) postAuthCallback(rw http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.MCPAuthCallbackRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	if err := m.b.CompleteMCPAuth(r.Context(), RequestWorkspace(r), name, req); err != nil {
@@ -831,7 +831,7 @@ func (m *mcpRouter) postPrompt(rw http.ResponseWriter, r *http.Request) {
 	prompt := r.PathValue("prompt")
 	req, err := DecodeOptionalJSON[api.MCPPromptRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	resp, err := m.b.GetMCPPrompt(r.Context(), RequestWorkspace(r), name, prompt, req)
@@ -846,7 +846,7 @@ func (m *mcpRouter) postResource(rw http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.MCPResourceRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	resp, err := m.b.ReadMCPResource(r.Context(), RequestWorkspace(r), name, req)
@@ -861,7 +861,7 @@ func (m *mcpRouter) postPolicyAllow(rw http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	req, err := DecodeJSON[api.MCPAllowPolicyRequest](r)
 	if err != nil {
-		WriteBadRequest(rw, err.Error())
+		WriteError(rw, err)
 		return
 	}
 	server, err := m.b.AllowMCPPolicy(r.Context(), RequestWorkspace(r), name, req)
@@ -915,7 +915,7 @@ func (s *sessionRouter) initRoutes() {
 func (s *sessionRouter) postSessionCreate(w http.ResponseWriter, r *http.Request) {
 	req, err := DecodeOptionalJSON[api.CreateSessionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	sess, created, err := s.b.CreateSession(r.Context(), RequestWorkspace(r), req)
@@ -933,7 +933,7 @@ func (s *sessionRouter) postSessionCreate(w http.ResponseWriter, r *http.Request
 func (s *sessionRouter) postSessionPreview(w http.ResponseWriter, r *http.Request) {
 	req, err := DecodeOptionalJSON[api.PreviewSessionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	preview, err := s.b.PreviewSession(r.Context(), RequestWorkspace(r), req)
@@ -983,7 +983,7 @@ func (s *sessionRouter) patchSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := DecodeJSON[api.UpdateSessionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	sess, err := s.b.UpdateSession(r.Context(), RequestWorkspace(r), id, req)
@@ -998,7 +998,7 @@ func (s *sessionRouter) postFork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := DecodeOptionalJSON[api.ForkSessionRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	sess, err := s.b.ForkSession(r.Context(), RequestWorkspace(r), id, req)
@@ -1032,7 +1032,7 @@ func (s *sessionRouter) postSend(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := DecodeJSON[api.SendRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	if err := s.b.Send(r.Context(), RequestWorkspace(r), id, req); err != nil {
@@ -1105,7 +1105,7 @@ func (s *sessionRouter) postRevert(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	req, err := DecodeOptionalJSON[api.RevertRequest](r)
 	if err != nil {
-		WriteBadRequest(w, err.Error())
+		WriteError(w, err)
 		return
 	}
 	if err := s.b.Revert(r.Context(), RequestWorkspace(r), id, req); err != nil {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -104,8 +105,10 @@ func WriteError(w http.ResponseWriter, err error) {
 			code = "error"
 		}
 		WriteJSON(w, apiErr.StatusCode, api.ErrorResponse{
-			Code:    code,
-			Message: apiErr.Message,
+			Code:              code,
+			Message:           apiErr.Message,
+			Model:             apiErr.Model,
+			MissingModalities: apiErr.MissingModalities,
 		})
 		return
 	}
@@ -187,29 +190,32 @@ func classifyError(err error) (int, string) {
 	}
 }
 
-// DecodeJSON reads up to 4MB from the request body and decodes it as JSON into T.
 func DecodeJSON[T any](r *http.Request) (T, error) {
-	var v T
-	if r.Body == nil {
-		return v, errors.New("empty request body")
-	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := dec.Decode(&v); err != nil {
-		return v, err
-	}
-	return v, nil
+	return decodeBody[T](r, false)
 }
 
-// DecodeOptionalJSON reads up to 4MB from the request body and decodes it into T
-// if present, returning the zero value and nil error if empty or EOF.
 func DecodeOptionalJSON[T any](r *http.Request) (T, error) {
+	return decodeBody[T](r, true)
+}
+
+func decodeBody[T any](r *http.Request, optional bool) (T, error) {
 	var v T
-	if r.Body == nil {
-		return v, nil
+	var data []byte
+	var err error
+	if r.Body != nil {
+		data, err = io.ReadAll(http.MaxBytesReader(nil, r.Body, api.MaxExecFrameBytes))
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
-	if err := dec.Decode(&v); err != nil && !errors.Is(err, io.EOF) {
-		return v, err
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return v, &api.APIError{StatusCode: http.StatusRequestEntityTooLarge, Code: "payload_too_large", Message: err.Error()}
+	}
+	if err == nil {
+		if optional && len(bytes.TrimSpace(data)) == 0 {
+			return v, nil
+		}
+		err = json.Unmarshal(data, &v)
+	}
+	if err != nil {
+		return v, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: err.Error()}
 	}
 	return v, nil
 }
