@@ -101,6 +101,32 @@ func TestHelpersWriteNonZeroMeasurementsAndAlwaysDuration(t *testing.T) {
 	}
 }
 
+func TestEvictReloadsUsageForReadAndWrite(t *testing.T) {
+	store := newStore(t)
+	live := metrics.NewLive(store, nil)
+	ctx := scoped("s1", "")
+	call := llmCall("m", 100, true, "")
+	if err := metrics.RecordLLMCall(ctx, live, call); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		live.Evict("s1")
+		if err := metrics.RecordLLMCall(ctx, store, call); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			if err := metrics.RecordLLMCall(ctx, live, call); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := live.SessionUsage(ctx, "s1")
+		want := int64(2 + 2*i)
+		if err != nil || got.Totals.Calls != want || got.Totals.CostNano != 100*want {
+			t.Fatalf("after eviction %d: totals = %+v, error = %v", i, got.Totals, err)
+		}
+	}
+}
+
 func TestLiveUsageAndPublish(t *testing.T) {
 	s := newStore(t)
 	var got []api.SessionUsage

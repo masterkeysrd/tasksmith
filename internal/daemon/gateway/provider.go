@@ -34,6 +34,7 @@ import (
 
 type providerInstance struct {
 	cfg                 ProviderConfig
+	transport           *http.Transport
 	llmProv             llm.Provider
 	decisionProv        decision.Provider
 	embeddingProv       embedding.Provider
@@ -154,7 +155,12 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		inst.credRevision = auth.SecretRevision(token)
 	}
 
-	transport := auth.BuildHTTPTransport(nil, cfg.Auth, token, cfg.Headers, pType)
+	base := http.DefaultTransport
+	if t, ok := base.(*http.Transport); ok {
+		inst.transport = t.Clone()
+		base = inst.transport
+	}
+	transport := auth.BuildHTTPTransport(base, cfg.Auth, token, cfg.Headers, pType)
 	httpClient := &http.Client{Transport: transport, CheckRedirect: netutils.CheckSameOriginRedirect}
 
 	switch pType {

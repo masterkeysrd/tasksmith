@@ -167,6 +167,8 @@ func (p *fakeGatewayPool) Acquire(ctx context.Context, _ gateway.Config) (gatewa
 	return p.gw, nil
 }
 
+func (p *fakeGatewayPool) Release(gateway.Gateway) error { return nil }
+
 func (p *fakeGatewayPool) Close() error {
 	return nil
 }

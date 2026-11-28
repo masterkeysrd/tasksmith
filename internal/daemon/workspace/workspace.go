@@ -94,10 +94,15 @@ func WithBuiltinFS(fsys ...fs.FS) Option {
 
 // Presets returns all embedded model provider presets sorted by metadata name.
 func Presets() []*warp.ModelProvider {
-	return loadWarpPresets()
+	cached := loadWarpPresets()
+	providers := make([]*warp.ModelProvider, len(cached))
+	for i, provider := range cached {
+		providers[i] = provider.DeepCopy()
+	}
+	return providers
 }
 
-func loadWarpPresets() []*warp.ModelProvider {
+var loadWarpPresets = sync.OnceValue(func() []*warp.ModelProvider {
 	var providers []*warp.ModelProvider
 	_ = fs.WalkDir(presetFS, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -124,7 +129,7 @@ func loadWarpPresets() []*warp.ModelProvider {
 		return providers[i].Metadata.Name < providers[j].Metadata.Name
 	})
 	return providers
-}
+})
 
 func findWarpPreset(name string) *warp.ModelProvider {
 	if name == "" {
@@ -132,7 +137,7 @@ func findWarpPreset(name string) *warp.ModelProvider {
 	}
 	for _, p := range loadWarpPresets() {
 		if p.Metadata.Name == name {
-			return p
+			return p.DeepCopy()
 		}
 	}
 	return nil

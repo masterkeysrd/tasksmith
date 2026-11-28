@@ -19,6 +19,37 @@ func (g *poolTestGateway) Close() error {
 	return g.closeErr
 }
 
+func TestFinalReleaseClosesGateway(t *testing.T) {
+	pool := NewPool()
+	acquire := func() Gateway {
+		t.Helper()
+		gw, err := pool.Acquire(t.Context(), Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gw
+	}
+
+	first, second := acquire(), acquire()
+	if first != second {
+		t.Fatal("identical acquisitions returned different gateways")
+	}
+
+	if err := pool.Release(first); err != nil || first.(*gatewayImpl).closed {
+		t.Fatalf("first release closed a shared gateway: %v", err)
+	}
+	if err := pool.Release(second); err != nil || !first.(*gatewayImpl).closed {
+		t.Fatalf("last release did not close gateway: %v", err)
+	}
+
+	if acquire() == first {
+		t.Fatal("pool reused released gateway")
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPoolCloseAggregatesGatewayErrors(t *testing.T) {
 	first := &poolTestGateway{closeErr: errors.New("first gateway close failed")}
 	second := &poolTestGateway{closeErr: errors.New("second gateway close failed")}

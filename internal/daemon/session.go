@@ -29,7 +29,7 @@ func (r *workspaceRuntime) getLiveSession(ctx context.Context, id string) (*sess
 
 func (r *workspaceRuntime) getLiveSessionWithLock(ctx context.Context, id string, createMuHeld bool) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
-	if sess, ok := owner.sessions.Snapshot().Get(id); ok {
+	if sess, ok := owner.sessions.Snapshot().Get(id); ok && sess.Touch() {
 		return sess, nil
 	}
 
@@ -96,7 +96,7 @@ func (r *workspaceRuntime) sessionRuntimeForWorkDir(ctx context.Context, dbSess 
 
 func (r *workspaceRuntime) loadOrCacheSession(ctx context.Context, dbSess *session.Session, createMuHeld bool) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
-	if sess, ok := owner.sessions.Snapshot().Get(dbSess.ID); ok {
+	if sess, ok := owner.sessions.Snapshot().Get(dbSess.ID); ok && sess.Touch() {
 		return sess, nil
 	}
 
@@ -126,6 +126,7 @@ func (r *workspaceRuntime) loadOrCacheSession(ctx context.Context, dbSess *sessi
 			defer owner.createMu.Unlock()
 		}
 		if existing, ok := owner.sessions.Snapshot().Get(dbSess.ID); ok {
+			existing.Touch()
 			return existing, false, nil
 		}
 		current, err := owner.sessionStore.Get(ctx, dbSess.ID)
@@ -236,6 +237,7 @@ func (r *workspaceRuntime) discardSession(ctx context.Context, id string) error 
 	r.createMu.Lock()
 	defer r.createMu.Unlock()
 	r.sessions.Delete(id)
+	r.metrics.Evict(id)
 	err := r.sessionStore.Delete(ctx, id)
 	if errors.Is(err, session.ErrSessionNotFound) {
 		return nil
@@ -323,7 +325,7 @@ func (r *workspaceRuntime) LatestSessionMeta(ctx context.Context) (api.Session, 
 }
 
 // ListSessions lists all sessions for this workspace runtime.
-func (r *workspaceRuntime) ListSessions(ctx context.Context) ([]*session.Session, error) {
+func (r *workspaceRuntime) ListSessions(ctx context.Context) ([]api.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -334,26 +336,28 @@ func (r *workspaceRuntime) ListSessions(ctx context.Context) ([]*session.Session
 	if err != nil {
 		return nil, err
 	}
-	all := make([]*session.Session, len(list))
 	byID := make(map[string]*session.Session, len(list))
-	for i, dbSess := range list {
-		live, err := r.getLiveSession(ctx, dbSess.ID)
-		if err != nil {
-			return nil, err
+	resident := owner.sessions.Snapshot()
+	for i, row := range list {
+		if live, ok := resident.Get(row.ID); ok {
+			row = live.Clone()
+			list[i] = row
 		}
-		all[i] = live
-		byID[live.ID] = live
+		byID[row.ID] = row
 	}
 
-	var roots []*session.Session
-	for _, sess := range all {
+	for _, sess := range list {
 		if sess.ParentID != "" {
 			if parent, ok := byID[sess.ParentID]; ok {
 				parent.AddChild(sess)
-				sess.SetParent(parent)
 			}
-		} else {
-			roots = append(roots, sess)
+		}
+	}
+
+	roots := make([]api.Session, 0)
+	for _, sess := range list {
+		if sess.ParentID == "" {
+			roots = append(roots, session.ToAPISession(sess))
 		}
 	}
 	return roots, nil
@@ -459,6 +463,7 @@ func (r *workspaceRuntime) DeleteSession(ctx context.Context, id string) error {
 
 	owner.createMu.Lock()
 	owner.sessions.Delete(id)
+	r.metrics.Evict(id)
 	err := owner.sessionStore.Delete(ctx, id)
 	if err != nil {
 		owner.createMu.Unlock()

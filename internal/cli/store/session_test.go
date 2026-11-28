@@ -352,6 +352,51 @@ func TestRefreshDraftModelPreviewRefreshesDraftBadge(t *testing.T) {
 	}
 }
 
+func TestIndependentCatalogRequestsOverlap(t *testing.T) {
+	ResetSession()
+	ResetApp()
+	t.Cleanup(ResetApp)
+	t.Cleanup(ResetSession)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	var requests atomic.Int32
+	ready := make(chan struct{})
+	rt := &mockSessionRoundTripper{
+		handler: func(req *http.Request) (*http.Response, error) {
+			body := "{}"
+			switch req.URL.Path {
+			case "/v1/workspace/mcps", "/v1/commands", "/v1/skills", "/v1/workspace/rules", "/v1/agents", "/v1/workspace/tools":
+				if requests.Add(1) == 6 {
+					close(ready)
+				}
+				select {
+				case <-ready:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				body = "[]"
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Header:     make(http.Header),
+			}, nil
+		},
+	}
+
+	c, err := client.New("test.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{Transport: rt}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	InitSession(ctx, c, InitSessionOptions{})
+	if ctx.Err() != nil || requests.Load() != 6 {
+		t.Fatalf("catalog GETs did not overlap: %d requests, context %v", requests.Load(), ctx.Err())
+	}
+}
+
 func TestInitSessionWithWorkspaceWarnings(t *testing.T) {
 	ResetApp()
 	defer ResetApp()

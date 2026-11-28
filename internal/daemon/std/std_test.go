@@ -25,6 +25,37 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
 
+func TestIndexRefreshEventsAndSubsequenceScoring(t *testing.T) {
+	idx := &FileIndex{byPath: map[string]api.WorkspaceFile{"known": {Path: "known"}}}
+	for _, tc := range []struct {
+		event   sandbox.WatchEvent
+		refresh bool
+	}{
+		{sandbox.WatchEvent{Path: "known", Op: sandbox.WatchChmod}, false},
+		{sandbox.WatchEvent{Path: "known", Op: sandbox.WatchWrite}, false},
+		{sandbox.WatchEvent{Path: "new", Op: sandbox.WatchWrite}, true},
+		{sandbox.WatchEvent{Path: "known", Op: sandbox.WatchWrite | sandbox.WatchRename}, true},
+	} {
+		if got := idx.needsRefresh(tc.event); got != tc.refresh {
+			t.Errorf("needsRefresh(%v) = %t", tc.event, got)
+		}
+	}
+	for _, path := range []string{"Long/path-toSome_file.go", "läñg/path-toSome_file.go"} {
+		normal := strings.ToLower(path)
+		for _, query := range []string{"ptsf", "pä", "no-match"} {
+			got, ok := matchSubsequence(path, normal, query)
+			want, found := scoreSubsequence([]rune(path), []rune(normal), []rune(query))
+			if got != want || ok != found {
+				t.Fatalf("score(%q, %q) = (%d,%t); want (%d,%t)", path, query, got, ok, want, found)
+			}
+		}
+	}
+	path := strings.Repeat("long/", 40)
+	if allocs := testing.AllocsPerRun(100, func() { matchSubsequence(path, path, "lll") }); allocs != 0 {
+		t.Fatalf("ASCII scoring allocated %v times", allocs)
+	}
+}
+
 func newTestStd(t *testing.T, allowLoopback bool) (*Std, *MemoryTracker, string) {
 	t.Helper()
 	workDir := t.TempDir()

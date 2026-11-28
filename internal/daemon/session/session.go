@@ -133,6 +133,7 @@ func initSession(ctx context.Context, sess *Session, cfg Config) error {
 		return err
 	}
 	sess.State = NewState()
+	sess.lastAccess = time.Now()
 	sess.permRoot = cfg.Permissions
 	sess.sandboxCfg = cfg.SandboxSettings
 	sess.Root = dir
@@ -226,9 +227,7 @@ func New(ctx context.Context, cfg Config) (*Session, error) {
 	if err := initSession(ctx, sess, cfg); err != nil {
 		return nil, err
 	}
-	_ = sess.configureHarness(ctx)
-
-	return sess, nil
+	return sess.finishOpen(ctx)
 }
 
 // Open restores and initializes an existing [Session] from persisted state.
@@ -306,9 +305,14 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 		}
 		sess.Unlock()
 	}
-	_ = sess.configureHarness(ctx)
+	return sess.finishOpen(ctx)
+}
 
-	return sess, nil
+func (s *Session) finishOpen(ctx context.Context) (*Session, error) {
+	if err := s.configureHarness(ctx); err != nil && s.Tools == nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	return s, nil
 }
 
 // Session represents a persistent user-facing chat thread and its runtime state.
@@ -342,6 +346,7 @@ type Session struct {
 	PermManager permissions.SessionManager `json:"-"`
 	permRoot    permissions.Manager        `json:"-"`
 
+	lastAccess    time.Time
 	forkMu        sync.RWMutex
 	localWG       sync.WaitGroup
 	turnOverride  string
@@ -502,6 +507,7 @@ func (s *Session) setStatus(next api.SessionStatus) {
 		s.Unlock()
 		return
 	}
+	s.lastAccess = time.Now()
 	s.Status = next
 	s.Running = (next == api.StatusThinking || next == api.StatusGenerating || next == api.StatusExecuting || next == api.StatusCompacting)
 	switch next {
@@ -790,16 +796,6 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 	}
 	s.spiller = sp
 
-	initialAgent := s.Config.Agent
-	if initialAgent == "" {
-		initialAgent = s.workspace.Catalog().DefaultAgentName()
-	}
-	container, err := s.buildToolsForAgent(initialAgent)
-	if err != nil {
-		return err
-	}
-	s.Tools = container
-
 	if s.parent != nil && s.parent.PermManager != nil {
 		s.PermManager = s.parent.PermManager.ForSubagent()
 	} else {
@@ -823,24 +819,6 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 		Metrics:     s.metrics,
 		Logger:      s.logger,
 	})
-
-	attResolver, err := harness.NewAttachmentResolver(harness.AttachmentResolverConfig{
-		AgentName:        s.Config.Agent,
-		Workspace:        s.workspace,
-		Tools:            s.Tools,
-		Std:              s.Std,
-		Sandbox:          s.Sandbox,
-		Permissions:      s.PermManager,
-		WorkDir:          s.WorkDir,
-		MCPCaller:        s.mcpCaller,
-		MediaStore:       s.mediaStore,
-		SupportsModality: s.supportsMediaModality,
-		Logger:           s.logger,
-	})
-	if err != nil {
-		return fmt.Errorf("session: initialize attachment resolver: %w", err)
-	}
-	s.attachments = attResolver
 
 	h, err := harness.New(harness.Config{
 		ID:          s.ID,
@@ -901,11 +879,12 @@ func (s *Session) Refresh(ctx context.Context) {
 		return
 	}
 	s.Diagnostics = s.modelDiagnostics(s.Config)
-	if s.FileIndex != nil {
-		s.FileIndex.SetAllowExec(s.workspace != nil && !s.workspace.IsRestricted())
-		s.FileIndex.Invalidate()
-	}
 	s.Unlock()
+
+	if s.FileIndex != nil {
+		_ = s.FileIndex.Close()
+		s.FileIndex = nil
+	}
 	s.refreshSandboxPolicy(ctx)
 	_ = s.configureHarnessLocked(ctx)
 	s.publisher.Publish(api.TopicSessions, api.SessionUpdatedEvent{
@@ -1177,6 +1156,58 @@ func (s *Session) Workspace() *workspace.Workspace {
 	return s.workspace
 }
 
+func (s *Session) Touch() bool {
+	s.Lock()
+	defer s.Unlock()
+	if s.closing {
+		return false
+	}
+	s.lastAccess = time.Now()
+	return true
+}
+
+func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
+	var locked []*Session
+	defer func() {
+		for _, sess := range locked {
+			sess.Unlock()
+		}
+	}()
+	var claim func(*Session) bool
+	claim = func(node *Session) bool {
+		if !node.TryLock() {
+			return false
+		}
+		locked = append(locked, node)
+		if node.closing || node.Running || node.done != nil || node.titleGenerating || node.waitingForInteractionLocked() ||
+			len(node.queue) != 0 || !node.lastAccess.Before(cutoff) || !node.UpdatedAt.Before(cutoff) {
+			return false
+		}
+		if observer, ok := node.publisher.(topicObserver); ok && observer.HasSubscribers(api.SessionStreamTopic(node.ID)) {
+			node.lastAccess = time.Now()
+			return false
+		}
+		for _, task := range node.State.Tasks {
+			if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
+				return false
+			}
+		}
+		for _, child := range node.children {
+			if !claim(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if !claim(s) || s.ParentID != "" {
+		return nil
+	}
+	for _, sess := range locked {
+		sess.closing = true
+	}
+	return locked
+}
+
 // Close closes session-scoped runtime resources like the Sandbox.
 func (s *Session) Close() error {
 	s.Lock()
@@ -1216,16 +1247,23 @@ func (s *Session) Close() error {
 	return nil
 }
 
-// GetFileIndex returns the session's FileIndex, creating it lazily if needed.
-func (s *Session) GetFileIndex() (*std.FileIndex, error) {
+func (s *Session) HasIndexPolicy(policy sandbox.FilesystemPolicy) bool {
 	s.Lock()
 	defer s.Unlock()
+	return slices.Equal(s.sbxPolicy.AllowReadPaths, policy.AllowReadPaths) &&
+		slices.Equal(s.sbxPolicy.DeniedReadPaths, policy.DeniedReadPaths)
+}
+
+// GetFileIndex returns the session's FileIndex, creating it lazily if needed.
+func (s *Session) GetFileIndex() (*std.FileIndex, error) {
+	s.reconfigureMu.Lock()
+	defer s.reconfigureMu.Unlock()
+	if s.IsClosing() {
+		return nil, context.Canceled
+	}
 	if s.FileIndex != nil {
 		s.FileIndex.SetAllowExec(s.workspace != nil && !s.workspace.IsRestricted())
 		return s.FileIndex, nil
-	}
-	if s.Std == nil {
-		return nil, errors.New("session: std uninitialized")
 	}
 	idx, err := std.NewFileIndex(std.FileIndexOptions{
 		Std:       s.Std,
@@ -1296,32 +1334,6 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	modelName := config.Model
 
 	limits, staticCtx := s.updateContextLimits(agentName, modelName)
-
-	model, found := s.catalog().Get(models.ID(modelName))
-	if !found {
-		err := fmt.Errorf("session: model %q unavailable", modelName)
-		s.Lock()
-		s.harnessErr = err
-		s.Unlock()
-		return err
-	}
-	settings := s.modelSettings(config)
-	cfg, _, err := model.Configure(settings)
-	if err != nil {
-		err = fmt.Errorf("session: configure model %q: %w", modelName, err)
-		s.Lock()
-		s.harnessErr = err
-		s.Unlock()
-		return err
-	}
-	llmModel, err := s.gateway().LLM(ctx, model, cfg)
-	if err != nil {
-		err = fmt.Errorf("session: resolve model %q: %w", modelName, err)
-		s.Lock()
-		s.harnessErr = err
-		s.Unlock()
-		return err
-	}
 
 	systemPrompt := s.renderSystemPrompt(agentName)
 
@@ -1414,6 +1426,37 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		return err
 	}
 
+	s.Lock()
+	s.Tools = container
+	s.attachments = attachmentResolver
+	s.Unlock()
+
+	model, found := s.catalog().Get(models.ID(modelName))
+	if !found {
+		err := fmt.Errorf("session: model %q unavailable", modelName)
+		s.Lock()
+		s.harnessErr = err
+		s.Unlock()
+		return err
+	}
+	settings := s.modelSettings(config)
+	cfg, _, err := model.Configure(settings)
+	if err != nil {
+		err = fmt.Errorf("session: configure model %q: %w", modelName, err)
+		s.Lock()
+		s.harnessErr = err
+		s.Unlock()
+		return err
+	}
+	llmModel, err := s.gateway().LLM(ctx, model, cfg)
+	if err != nil {
+		err = fmt.Errorf("session: resolve model %q: %w", modelName, err)
+		s.Lock()
+		s.harnessErr = err
+		s.Unlock()
+		return err
+	}
+
 	opts := harness.NodeOptions{
 		Model:        llmModel,
 		ModelInfo:    model,
@@ -1430,8 +1473,6 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	err = s.Harness.Configure(opts)
 
 	s.Lock()
-	s.Tools = container
-	s.attachments = attachmentResolver
 	s.harnessErr = err
 	s.Unlock()
 

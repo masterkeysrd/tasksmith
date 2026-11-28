@@ -13,21 +13,29 @@ type Pool interface {
 	// Acquire returns an existing Gateway matching the configuration fingerprint,
 	// or initializes and caches a new one.
 	Acquire(ctx context.Context, cfg Config) (Gateway, error)
+	Release(Gateway) error
 
 	// Close shuts down this pool's cached gateways.
 	Close() error
 }
 
 type poolImpl struct {
-	mu       sync.RWMutex
+	mu       sync.Mutex
+	leases   map[Gateway]*lease
 	gateways map[string]Gateway
 	closed   bool
+}
+
+type lease struct {
+	key  string
+	refs int
 }
 
 // NewPool creates an empty, content-addressable Gateway Pool.
 func NewPool() Pool {
 	return &poolImpl{
 		gateways: make(map[string]Gateway),
+		leases:   make(map[Gateway]*lease),
 	}
 }
 
@@ -38,19 +46,6 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 
 	key := cfg.Fingerprint()
 
-	// Fast path: read lock check
-	p.mu.RLock()
-	if p.closed {
-		p.mu.RUnlock()
-		return nil, ErrGatewayClosed
-	}
-	if gw, ok := p.gateways[key]; ok {
-		p.mu.RUnlock()
-		return gw, nil
-	}
-	p.mu.RUnlock()
-
-	// Slow path: write lock and initialize
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -58,8 +53,8 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 		return nil, ErrGatewayClosed
 	}
 
-	// Double check after acquiring write lock
 	if gw, ok := p.gateways[key]; ok {
+		p.leases[gw].refs++
 		return gw, nil
 	}
 
@@ -68,8 +63,25 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 		return nil, fmt.Errorf("pool: failed to initialize gateway: %w", err)
 	}
 
+	p.leases[gw] = &lease{key: key, refs: 1}
 	p.gateways[key] = gw
 	return gw, nil
+}
+
+func (p *poolImpl) Release(gw Gateway) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l := p.leases[gw]
+	if l == nil {
+		return nil
+	}
+	l.refs--
+	if l.refs != 0 {
+		return nil
+	}
+	delete(p.gateways, l.key)
+	delete(p.leases, gw)
+	return gw.Close()
 }
 
 func (p *poolImpl) Close() error {
@@ -80,6 +92,7 @@ func (p *poolImpl) Close() error {
 		return nil
 	}
 	p.closed = true
+	clear(p.leases)
 
 	var errs []error
 	for key, gw := range p.gateways {

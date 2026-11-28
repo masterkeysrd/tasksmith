@@ -175,6 +175,8 @@ func (p *fakeGatewayPool) Acquire(ctx context.Context, _ gateway.Config) (gatewa
 	return p.gw, nil
 }
 
+func (p *fakeGatewayPool) Release(gateway.Gateway) error { return nil }
+
 func (p *fakeGatewayPool) Close() error {
 	return p.closeErr
 }
@@ -4833,5 +4835,146 @@ func TestUsageWhileRenamingSession(t *testing.T) {
 
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
+	testutils.SetupXDG(t, "cold-session-projection")
+	d := newTestDaemon(t, newFakeGatewayPool(nil))
+	ctx := t.Context()
+
+	rt, err := d.workspace(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(title string) *session.Session {
+		t.Helper()
+		s, _, err := rt.CreateSession(ctx, api.CreateSessionRequest{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	cold := create("cold")
+	active := create("original")
+	waiting := create("waiting")
+	for _, s := range []*session.Session{cold, active} {
+		if _, err := d.ListWorkspaceFiles(ctx, rt.dir, api.ListFilesRequest{SessionID: s.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if s.FileIndex != nil || rt.fileIndex == nil {
+			t.Fatal("same-workspace session did not reuse the runtime index")
+		}
+	}
+
+	// Updating sandbox.json must invalidate the shared runtime index so subsequent
+	// sessions continue sharing an index built with the new policy.
+	if _, err := d.UpdateSandbox(ctx, rt.dir, api.UpdateSandboxRequest{
+		Scope: api.ScopeProject,
+		Settings: api.SandboxSettings{
+			Filesystem: api.SandboxFilesystemSettings{DenyRead: []string{"secret.txt"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rt.fileIndex != nil {
+		t.Fatal("UpdateSandbox left stale runtime fileIndex open")
+	}
+	if _, err := d.ListWorkspaceFiles(ctx, rt.dir, api.ListFilesRequest{SessionID: active.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if active.FileIndex != nil || rt.fileIndex == nil {
+		t.Fatal("session did not share refreshed runtime index after UpdateSandbox")
+	}
+
+	active.Lock()
+	active.Title = "live"
+	active.Status = api.StatusThinking
+	active.Running = true
+	active.Unlock()
+
+	waiting.Lock()
+	waiting.Status = api.StatusWaitingQuestion
+	waiting.Unlock()
+
+	rt.sweepIdle(time.Now().Add(time.Hour))
+	if !cold.IsClosing() || active.IsClosing() || waiting.IsClosing() {
+		t.Fatal("unexpected eviction of running or waiting session, or idle session retained")
+	}
+
+	child := &session.Session{
+		ID:       uuid.NewString(),
+		ParentID: cold.ID,
+		Title:    "tree",
+		WorkDir:  t.TempDir(),
+	}
+	if err := rt.sessionStore.Save(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := rt.ListSessions(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list returned %d roots: %v", len(list), err)
+	}
+	for _, row := range list {
+		switch row.ID {
+		case active.ID:
+			if row.Title != "live" || row.Status != api.StatusThinking {
+				t.Fatalf("missing live metadata: %+v", row)
+			}
+		case cold.ID:
+			if len(row.Subagents) != 1 || row.Subagents[0].ID != child.ID {
+				t.Fatalf("missing cold child: %+v", row.Subagents)
+			}
+		}
+	}
+
+	summary := api.UsageSummary{
+		TopSessions: []api.UsageSession{
+			{SessionID: cold.ID},
+			{SessionID: active.ID},
+			{SessionID: child.ID},
+		},
+	}
+	d.fillSessionTitles(ctx, rt.dir, &summary)
+	for i, want := range []string{"cold", "live", "tree"} {
+		if got := summary.TopSessions[i].Title; got != want {
+			t.Fatalf("title %d = %q; want %q", i, got, want)
+		}
+	}
+	if n := len(rt.sessions.Snapshot().All()); n != 2 {
+		t.Fatalf("metadata reads left %d sessions resident; want 2", n)
+	}
+
+	reopened, err := rt.GetSession(ctx, cold.ID)
+	if err != nil || reopened == cold || reopened.IsClosing() || reopened.Title != "cold" {
+		t.Fatalf("idle session did not reopen: %v", err)
+	}
+	if _, err := d.ListWorkspaceFiles(ctx, rt.dir, api.ListFilesRequest{SessionID: child.ID}); err != nil {
+		t.Fatal(err)
+	}
+	tree, ok := reopened.Child(child.ID)
+	if !ok || tree.FileIndex == nil || tree.FileIndex == rt.fileIndex {
+		t.Fatal("distinct working directory did not get a separate file index")
+	}
+
+	tree.Lock()
+	tree.Running = true
+	tree.Unlock()
+	rt.sweepIdle(time.Now().Add(time.Hour))
+	if reopened.IsClosing() || tree.IsClosing() {
+		t.Fatal("active child did not protect its session tree")
+	}
+
+	tree.Lock()
+	tree.Running = false
+	tree.Unlock()
+	rt.sweepIdle(time.Now().Add(time.Hour))
+	if !reopened.IsClosing() || !tree.IsClosing() {
+		t.Fatal("idle session tree was not closed")
+	}
+	if _, ok := rt.sessions.Snapshot().Get(tree.ID); ok {
+		t.Fatal("evicted child remained in the resident map")
 	}
 }

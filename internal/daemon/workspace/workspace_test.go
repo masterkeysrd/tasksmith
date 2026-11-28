@@ -23,6 +23,15 @@ func setupTestXDG(t *testing.T) string {
 	return xdgRoot
 }
 
+func TestPresetsAreIndependent(t *testing.T) {
+	first := Presets()[0]
+	name := first.Metadata.Name
+	first.Metadata.Name = "modified"
+	if Presets()[0].Metadata.Name != name || findWarpPreset(name) == nil {
+		t.Fatal("modifying a preset changed the embedded cache")
+	}
+}
+
 func TestPresets(t *testing.T) {
 	setupTestXDG(t)
 

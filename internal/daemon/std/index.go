@@ -49,7 +49,7 @@ type FileIndex struct {
 	allowExec atomic.Bool
 
 	mu      sync.RWMutex
-	files   []api.WorkspaceFile
+	files   []indexedFile
 	byPath  map[string]api.WorkspaceFile
 	indexed bool
 
@@ -57,6 +57,12 @@ type FileIndex struct {
 	cancel    context.CancelFunc
 	closed    atomic.Bool
 	refreshCh chan struct{}
+}
+
+type indexedFile struct {
+	api.WorkspaceFile
+	lowerPath string
+	lowerName string
 }
 
 // NewFileIndex constructs and initializes a new thread-safe FileIndex.
@@ -131,9 +137,12 @@ func (idx *FileIndex) watchLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case _, ok := <-idx.watcher.Events():
+		case event, ok := <-idx.watcher.Events():
 			if !ok {
 				return
+			}
+			if !idx.needsRefresh(event) {
+				continue
 			}
 			if timerActive {
 				if !timer.Stop() {
@@ -156,6 +165,19 @@ func (idx *FileIndex) watchLoop(ctx context.Context) {
 			_ = idx.Refresh(ctx)
 		}
 	}
+}
+
+func (idx *FileIndex) needsRefresh(event sandbox.WatchEvent) bool {
+	if event.Op&(sandbox.WatchCreate|sandbox.WatchRemove|sandbox.WatchRename) != 0 {
+		return true
+	}
+	if event.Op&sandbox.WatchWrite == 0 {
+		return false
+	}
+	idx.mu.RLock()
+	_, known := idx.byPath[event.Path]
+	idx.mu.RUnlock()
+	return !known
 }
 
 // Refresh re-scans the workspace filesystem and updates in-memory entries.
@@ -209,11 +231,15 @@ func (idx *FileIndex) Refresh(ctx context.Context) error {
 		}
 	}
 
-	all := make([]api.WorkspaceFile, 0, len(byPath))
+	all := make([]indexedFile, 0, len(byPath))
 	for _, wf := range byPath {
-		all = append(all, wf)
+		all = append(all, indexedFile{
+			WorkspaceFile: wf,
+			lowerPath:     strings.ToLower(wf.Path),
+			lowerName:     strings.ToLower(wf.Name),
+		})
 	}
-	slices.SortFunc(all, func(a, b api.WorkspaceFile) int {
+	slices.SortFunc(all, func(a, b indexedFile) int {
 		if a.Path < b.Path {
 			return -1
 		}
@@ -256,7 +282,7 @@ func (idx *FileIndex) Refresh(ctx context.Context) error {
 			}
 		}
 		all[i].ShortPath = chosen
-		byPath[all[i].Path] = all[i]
+		byPath[all[i].Path] = all[i].WorkspaceFile
 	}
 
 	idx.mu.Lock()
@@ -431,8 +457,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 	}
 
 	idx.mu.RLock()
-	candidates := make([]api.WorkspaceFile, len(idx.files))
-	copy(candidates, idx.files)
+	candidates := idx.files
 	idx.mu.RUnlock()
 
 	limit := opts.Limit
@@ -470,7 +495,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 			if idx, ok := recentMap[f.Path]; ok {
 				score = 100000 - idx*100
 			}
-			matched = append(matched, scoredItem{item: f, score: score})
+			matched = append(matched, scoredItem{item: f.WorkspaceFile, score: score})
 		}
 	} else {
 		smartCase := hasUpper(query)
@@ -488,11 +513,11 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 			pathNorm := f.Path
 			nameNorm := f.Name
 			if !smartCase {
-				pathNorm = strings.ToLower(f.Path)
-				nameNorm = strings.ToLower(f.Name)
+				pathNorm = f.lowerPath
+				nameNorm = f.lowerName
 			}
 
-			score := calculateScore(f, pathNorm, nameNorm, qNorm, qParts)
+			score := calculateScore(f.WorkspaceFile, pathNorm, nameNorm, qNorm, qParts)
 			if score <= 0 {
 				continue
 			}
@@ -508,7 +533,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 			}
 
 			score -= pathDepth(f.Path) * 10
-			matched = append(matched, scoredItem{item: f, score: score})
+			matched = append(matched, scoredItem{item: f.WorkspaceFile, score: score})
 		}
 	}
 
@@ -606,9 +631,22 @@ func matchSubsequence(origTarget, target, query string) (int, bool) {
 		return 0, false
 	}
 
-	origRunes := []rune(origTarget)
-	tRunes := []rune(target)
-	qRunes := []rune(query)
+	if isASCII(origTarget) && isASCII(target) && isASCII(query) {
+		return scoreSubsequence([]byte(origTarget), []byte(target), []byte(query))
+	}
+	return scoreSubsequence([]rune(origTarget), []rune(target), []rune(query))
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func scoreSubsequence[T byte | rune](origRunes, tRunes, qRunes []T) (int, bool) {
 	if len(tRunes) < len(qRunes) {
 		return 0, false
 	}
@@ -629,8 +667,8 @@ func matchSubsequence(origTarget, target, query string) (int, bool) {
 				if prev == '/' || prev == '_' || prev == '-' || prev == '.' || prev == ' ' {
 					isBoundary = true
 				} else if tIdx < len(origRunes) {
-					prevOrig := origRunes[tIdx-1]
-					currOrig := origRunes[tIdx]
+					prevOrig := rune(origRunes[tIdx-1])
+					currOrig := rune(origRunes[tIdx])
 					if (unicode.IsLower(prevOrig) && unicode.IsUpper(currOrig)) ||
 						(unicode.IsDigit(prevOrig) && unicode.IsLetter(currOrig)) {
 						isBoundary = true

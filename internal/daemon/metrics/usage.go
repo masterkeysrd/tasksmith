@@ -609,24 +609,10 @@ func (l *Live) Record(ctx context.Context, r Record) error {
 		ids = append(ids, e.ParentSessionID)
 	}
 
-	// Totals must be loaded before the new entry is queued so it isn't counted twice.
-	for _, id := range ids {
-		if err := l.ensure(ctx, id); err != nil {
-			return err
-		}
-	}
-	if err := l.store.Write(e); err != nil {
+	updates, err := l.record(ctx, e, ids)
+	if err != nil {
 		return err
 	}
-
-	updates := make(map[string]api.SessionUsage, len(ids))
-	l.mu.Lock()
-	for _, id := range ids {
-		u := l.sessions[id]
-		u.Apply(e)
-		updates[id] = u.Snapshot()
-	}
-	l.mu.Unlock()
 	if l.publish != nil {
 		for id, usage := range updates {
 			l.publish(id, usage)
@@ -635,11 +621,36 @@ func (l *Live) Record(ctx context.Context, r Record) error {
 	return nil
 }
 
-func (l *Live) ensure(ctx context.Context, sessionID string) error {
+func (l *Live) record(ctx context.Context, e Entry, ids []string) (map[string]api.SessionUsage, error) {
 	l.mu.Lock()
-	_, ok := l.sessions[sessionID]
+	defer l.mu.Unlock()
+	// Totals must be loaded before the new entry is queued so it isn't counted twice.
+	for _, id := range ids {
+		if err := l.ensureLocked(ctx, id); err != nil {
+			return nil, err
+		}
+	}
+	if err := l.store.Write(e); err != nil {
+		return nil, err
+	}
+
+	updates := make(map[string]api.SessionUsage, len(ids))
+	for _, id := range ids {
+		u := l.sessions[id]
+		u.Apply(e)
+		updates[id] = u.Snapshot()
+	}
+	return updates, nil
+}
+
+func (l *Live) Evict(sessionID string) {
+	l.mu.Lock()
+	delete(l.sessions, sessionID)
 	l.mu.Unlock()
-	if ok {
+}
+
+func (l *Live) ensureLocked(ctx context.Context, sessionID string) error {
+	if _, ok := l.sessions[sessionID]; ok {
 		return nil
 	}
 	if err := l.store.Flush(ctx); err != nil {
@@ -649,21 +660,17 @@ func (l *Live) ensure(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	l.mu.Lock()
-	if _, ok := l.sessions[sessionID]; !ok {
-		l.sessions[sessionID] = u
-	}
-	l.mu.Unlock()
+	l.sessions[sessionID] = u
 	return nil
 }
 
 // SessionUsage returns the live usage of sessionID, loading it on first access.
 func (l *Live) SessionUsage(ctx context.Context, sessionID string) (api.SessionUsage, error) {
-	if err := l.ensure(ctx, sessionID); err != nil {
-		return api.SessionUsage{}, err
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.ensureLocked(ctx, sessionID); err != nil {
+		return api.SessionUsage{}, err
+	}
 	return l.sessions[sessionID].Snapshot(), nil
 }
 

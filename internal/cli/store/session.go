@@ -344,19 +344,38 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 	// workspace payload fetched above can still describe them as connecting. Cache
 	// the listing now and keep watching briefly so a server that needs a login or
 	// failed to start reports itself in the timeline instead of staying invisible.
-	if servers, err := c.ListMCPs(subCtx); err == nil {
-		SetWorkspaceMCPServers(servers)
-		watchMCPSettlement(subCtx, c, servers, lc)
+	var catalogs sync.WaitGroup
+	catalogs.Go(func() {
+		if servers, err := c.ListMCPs(subCtx); err == nil {
+			SetWorkspaceMCPServers(servers)
+			watchMCPSettlement(subCtx, c, servers, lc)
+		}
+	})
+	catalogs.Go(func() {
+		if cmds, err := c.ListCommands(subCtx); err == nil {
+			SetWorkspaceCommands(cmds)
+		}
+	})
+	catalogs.Go(func() {
+		if skills, err := c.ListSkills(subCtx); err == nil {
+			SetWorkspaceSkills(skills)
+		}
+	})
+	catalogs.Go(func() {
+		if rules, err := c.ListRules(subCtx); err == nil {
+			SetWorkspaceRules(rules)
+		}
+	})
+
+	toolsNeedAgentValidation := sess == nil && strings.TrimSpace(opts.Agent) != ""
+	if !toolsNeedAgentValidation {
+		agent := strings.TrimSpace(GetApp().DefaultAgent)
+		if sess != nil {
+			agent = effectiveToolAgent()
+		}
+		catalogs.Go(func() { refreshWorkspaceTools(subCtx, c, agent) })
 	}
-	if cmds, err := c.ListCommands(subCtx); err == nil {
-		SetWorkspaceCommands(cmds)
-	}
-	if skills, err := c.ListSkills(subCtx); err == nil {
-		SetWorkspaceSkills(skills)
-	}
-	if rules, err := c.ListRules(subCtx); err == nil {
-		SetWorkspaceRules(rules)
-	}
+
 	var agents []api.Agent
 	if ags, err := c.ListAgents(subCtx); err == nil {
 		agents = ags
@@ -390,9 +409,10 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 		}
 	}
 
-	// Tool statuses depend on the effective agent, which is only known once the
-	// session config and workspace default agent are resolved.
-	refreshWorkspaceTools(subCtx, c, effectiveToolAgent())
+	if toolsNeedAgentValidation {
+		refreshWorkspaceTools(subCtx, c, effectiveToolAgent())
+	}
+	catalogs.Wait()
 
 	if sid != "" && sess != nil {
 		FreezeTranscript()

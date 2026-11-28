@@ -57,7 +57,9 @@ type run struct {
 	started     time.Time
 	seenEntries map[string]bool
 	startCursor string
-	watchedSubs map[string]struct{}
+	watchedSubs map[string]*subWatcher
+	knownSubs   map[string]struct{}
+	subCursors  map[string]string
 
 	// watchCancel aborts the main session watcher's subscription context.
 	// /fork cancels and replaces it so the watcher re-subscribes to the
@@ -109,7 +111,9 @@ func newRun(ctx context.Context, opts *Options) (*run, error) {
 		tracker:          newTurnTracker(),
 		resync:           make(chan snapshotRequest),
 		seenEntries:      make(map[string]bool),
-		watchedSubs:      make(map[string]struct{}),
+		watchedSubs:      make(map[string]*subWatcher),
+		knownSubs:        make(map[string]struct{}),
+		subCursors:       make(map[string]string),
 		permOwners:       make(map[string]string),
 		questionOwners:   make(map[string]string),
 		planReviewOwners: make(map[string]string),
@@ -273,7 +277,7 @@ func (r *run) startWatcher() {
 	r.startCursor = cursor
 	r.rebindMainWatch()
 	for i := range r.sess.Subagents {
-		r.ensureSubagentWatcher(r.sess.Subagents[i].ID)
+		r.ensureSubagentWatcher(&r.sess.Subagents[i])
 	}
 }
 
@@ -291,20 +295,38 @@ func (r *run) rebindMainWatch() {
 	go r.watch(watchCtx, sessionID, r.startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
 }
 
+type subWatcher struct {
+	rearm    bool
+	stopIdle func()
+}
+
 // ensureSubagentWatcher subscribes to a child subagent's turn stream once so
 // subagent events (chunks, tool entries, permission/question prompts) flow
 // onto the single NDJSON output stream keyed by session_id.
-func (r *run) ensureSubagentWatcher(subID string) {
+func (r *run) ensureSubagentWatcher(sub *api.Session) {
+	subID := sub.ID
 	if subID == "" || subID == r.sess.ID {
 		return
 	}
+
 	r.watchMu.Lock()
-	if _, exists := r.watchedSubs[subID]; exists {
+	r.knownSubs[subID] = struct{}{}
+	if sessionQuiescent(sub) && len(sub.PendingPermissions) == 0 &&
+		len(sub.PendingQuestions) == 0 && len(sub.PendingPlanReviews) == 0 {
 		r.watchMu.Unlock()
 		return
 	}
-	r.watchedSubs[subID] = struct{}{}
-	since := r.startCursor
+	if w, exists := r.watchedSubs[subID]; exists {
+		w.rearm = true
+		if w.stopIdle != nil {
+			w.stopIdle()
+		}
+		r.watchMu.Unlock()
+		return
+	}
+	w := &subWatcher{}
+	r.watchedSubs[subID] = w
+	since := max(r.startCursor, r.subCursors[subID])
 	r.watchMu.Unlock()
 
 	go r.watch(r.ctx, subID, since, api.SessionStreamTopic(subID))
@@ -315,25 +337,110 @@ type snapshotRequest struct {
 	done      chan error
 }
 
-func (r *run) watch(ctx context.Context, id, since string, topics ...string) {
+const (
+	childCompletedGrace = 50 * time.Millisecond
+	childIdleGrace      = time.Second
+)
+
+func (r *run) watch(parentCtx context.Context, id, since string, topics ...string) {
+	child := len(topics) == 1
+	if !child {
+		r.watchLoop(parentCtx, id, &since, nil, topics...)
+		return
+	}
+
+	defer func() {
+		r.watchMu.Lock()
+		r.subCursors[id] = since
+		delete(r.watchedSubs, id)
+		r.watchMu.Unlock()
+	}()
+
+	for {
+		watchCtx, cancel := context.WithCancel(parentCtx)
+		var idleTimer *time.Timer
+		disarmIdleLocked := func() {
+			if idleTimer != nil {
+				idleTimer.Stop()
+				idleTimer = nil
+			}
+		}
+
+		r.watchMu.Lock()
+		w := r.watchedSubs[id]
+		if w != nil {
+			w.rearm = false
+			w.stopIdle = disarmIdleLocked
+		}
+		r.watchMu.Unlock()
+
+		armIdle := func(delay time.Duration) {
+			r.watchMu.Lock()
+			disarmIdleLocked()
+			if w == nil || !w.rearm {
+				idleTimer = time.AfterFunc(delay, cancel)
+			}
+			r.watchMu.Unlock()
+		}
+		disarmIdle := func() {
+			r.watchMu.Lock()
+			disarmIdleLocked()
+			r.watchMu.Unlock()
+		}
+
+		r.watchLoop(watchCtx, id, &since, func(ev api.Event) {
+			switch payload := ev.Payload.(type) {
+			case api.CompletedEvent:
+				armIdle(childCompletedGrace)
+			case api.StatusChangedEvent:
+				if payload.Status == api.StatusIdle {
+					armIdle(childIdleGrace)
+				} else {
+					disarmIdle()
+				}
+			default:
+				disarmIdle()
+			}
+		}, topics...)
+
+		r.watchMu.Lock()
+		disarmIdleLocked()
+		if w != nil {
+			w.stopIdle = nil
+		}
+		r.subCursors[id] = since
+		rearm := w != nil && w.rearm && parentCtx.Err() == nil
+		r.watchMu.Unlock()
+		cancel()
+
+		if !rearm {
+			return
+		}
+	}
+}
+
+func (r *run) watchLoop(ctx context.Context, id string, since *string, onEvent func(api.Event), topics ...string) {
 	var err error
 	for attempt := 0; attempt <= streamReconnectAttempts; attempt++ {
 		err = errors.New("event stream ended")
-		for ev, streamErr := range r.c.Watch(ctx, since, topics...) {
+		for ev, streamErr := range r.c.Watch(ctx, *since, topics...) {
 			if streamErr != nil {
 				err = streamErr
 				break
 			}
 			if ev.ID != "" {
-				if ev.ID != since {
+				if ev.ID != *since {
 					attempt = 0
 				}
-				since = ev.ID
+				*since = ev.ID
 			}
 			select {
 			case r.events <- ev:
 			case <-ctx.Done():
 				return
+			}
+			if onEvent != nil {
+				onEvent(ev)
 			}
 		}
 		if ctx.Err() != nil {
@@ -352,7 +459,7 @@ func (r *run) watch(ctx context.Context, id, since string, topics ...string) {
 				if err != nil {
 					break
 				}
-				since = next
+				*since = next
 			case <-ctx.Done():
 				return
 			}
@@ -506,6 +613,19 @@ func (r *run) isWatchedSubagent(id string) bool {
 	_, ok := r.watchedSubs[id]
 	r.watchMu.Unlock()
 	return ok
+}
+
+func (r *run) isKnownSubagent(id string) bool {
+	r.watchMu.Lock()
+	_, ok := r.knownSubs[id]
+	r.watchMu.Unlock()
+	return ok
+}
+
+func (r *run) forgetSubagent(id string) {
+	r.watchMu.Lock()
+	delete(r.knownSubs, id)
+	r.watchMu.Unlock()
 }
 
 // watchSignals forwards SIGINT/SIGTERM to the loop as a cancel request so
@@ -808,7 +928,7 @@ func (r *run) handleSessionLifecycleEvent(ev api.Event) bool {
 		}
 		r.seedSingleSessionPending(&p.Session)
 		if p.Session.ParentID == r.sess.ID {
-			r.ensureSubagentWatcher(p.Session.ID)
+			r.ensureSubagentWatcher(&p.Session)
 		}
 		return r.checkNonInteractiveSession(&p.Session)
 
@@ -823,7 +943,7 @@ func (r *run) handleSessionLifecycleEvent(ev api.Event) bool {
 			r.sess = &p.Session
 			r.seedSessionPending(&p.Session)
 			for i := range p.Session.Subagents {
-				r.ensureSubagentWatcher(p.Session.Subagents[i].ID)
+				r.ensureSubagentWatcher(&p.Session.Subagents[i])
 				if r.checkNonInteractiveSession(&p.Session.Subagents[i]) {
 					return true
 				}
@@ -831,13 +951,14 @@ func (r *run) handleSessionLifecycleEvent(ev api.Event) bool {
 			return r.checkNonInteractiveSession(&p.Session)
 		}
 		r.seedSingleSessionPending(&p.Session)
-		r.ensureSubagentWatcher(p.Session.ID)
+		r.ensureSubagentWatcher(&p.Session)
 		return r.checkNonInteractiveSession(&p.Session)
 
 	case api.SessionDeletedEvent:
-		if p.SessionID != r.sess.ID && !r.isWatchedSubagent(p.SessionID) {
+		if p.SessionID != r.sess.ID && !r.isKnownSubagent(p.SessionID) {
 			return false
 		}
+		r.forgetSubagent(p.SessionID)
 		if err := r.w.event(ev); err != nil {
 			r.warn(fmt.Sprintf("write event: %v", err))
 		}

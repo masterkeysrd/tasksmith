@@ -310,9 +310,13 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 	}
 
 	const count = 500
+	var publishers sync.WaitGroup
 	for i := range count {
-		b.Publish("test.mono", testEvent{fmt.Sprintf("e-%d", i)})
+		publishers.Go(func() {
+			b.Publish("test.mono", testEvent{fmt.Sprintf("e-%d", i)})
+		})
 	}
+	publishers.Wait()
 
 	var lastID string
 	for i := range count {
@@ -334,6 +338,32 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 			t.Fatalf("msg[%d] ID %q not strictly greater than previous %q", i, msg.ID, lastID)
 		}
 		lastID = msg.ID
+	}
+}
+
+func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
+	b := New(WithIdleTTL(time.Minute))
+	sub := registered(t, b, "active")
+	if _, err := sub.Subscribe("kept", "dropped"); err != nil {
+		t.Fatal(err)
+	}
+	cursor := uuid.Must(uuid.NewV7()).String()
+	b.Publish("kept", testEvent{"active"})
+	b.Publish("dropped", testEvent{"inactive"})
+	sub.Unsubscribe("dropped")
+	b.sweepLocked(time.Now().Add(2 * time.Minute))
+	if b.rings["dropped"] != nil || b.rings["kept"] == nil {
+		t.Fatal("sweep did not reclaim only the idle ring")
+	}
+	replay := registered(t, b, "replay")
+	if _, err := replay.SubscribeSince(cursor, "dropped"); !errors.Is(err, ErrNeedSync) {
+		t.Fatalf("lost replay did not request a fresh snapshot: %v", err)
+	}
+	if _, err := replay.SubscribeSince(cursor, "kept"); err != nil {
+		t.Fatal(err)
+	}
+	if msg := receive(t, replay); msg.Event.EventType() != "active" || msg.ID <= cursor {
+		t.Fatalf("unexpected replay: %+v", msg)
 	}
 }
 

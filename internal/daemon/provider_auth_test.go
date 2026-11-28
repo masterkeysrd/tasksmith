@@ -355,6 +355,9 @@ type authFailingPool struct {
 func (p *authFailingPool) Acquire(_ context.Context, cfg gateway.Config) (gateway.Gateway, error) {
 	return &authFailingGateway{prov: p.prov, observer: cfg.AuthObserver}, nil
 }
+
+func (p *authFailingPool) Release(gateway.Gateway) error { return nil }
+
 func (p *authFailingPool) Close() error { return nil }
 
 type authFailingGateway struct {

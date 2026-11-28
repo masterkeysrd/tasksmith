@@ -66,6 +66,103 @@ func TestRelativeWorkspace(t *testing.T) {
 	}
 }
 
+func TestChildWatcherLifecycle(t *testing.T) {
+	closed := make(chan struct{})
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		reader, writer := io.Pipe()
+		go func() {
+			defer close(closed)
+			_, _ = io.WriteString(writer, `data: {"type":"completed","topic":"sessions.child.stream","payload":{"session_id":"child"}}`+"\n\n")
+			<-req.Context().Done()
+			_ = writer.Close()
+		}()
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: reader}, nil
+	})
+
+	r := newExecRun(t, &Options{}, rt)
+	r.sess = &api.Session{ID: "root"}
+
+	child := api.Session{ID: "child", ParentID: "root", Status: api.StatusIdle}
+	r.ensureSubagentWatcher(&child)
+	if r.isWatchedSubagent(child.ID) {
+		t.Fatal("started a watcher for an idle child")
+	}
+	if !r.isKnownSubagent(child.ID) {
+		t.Fatal("idle child was not recorded in knownSubs for SessionDeletedEvent")
+	}
+
+	child.Status = api.StatusExecuting
+	r.ensureSubagentWatcher(&child)
+	select {
+	case event := <-r.events:
+		if event.Type != api.EventCompleted {
+			t.Fatal(event)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing completion event")
+	}
+
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("child transport stayed open after completion")
+	}
+
+	// Idle/completed child deletion must still be recognized as belonging to root.
+	var deletedOut bytes.Buffer
+	r.w = &jsonlWriter{out: &deletedOut}
+	r.handleSessionLifecycleEvent(api.Event{
+		Type: api.EventSessionDeleted,
+		Payload: api.SessionDeletedEvent{
+			SessionID: child.ID,
+		},
+	})
+	if !strings.Contains(deletedOut.String(), `"session_deleted"`) {
+		t.Fatalf("expected session_deleted frame for completed child, got %q", deletedOut.String())
+	}
+}
+
+func TestChildWatcherSurvivesReplayedCompletedAndRearm(t *testing.T) {
+	closed := make(chan struct{})
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		reader, writer := io.Pipe()
+		go func() {
+			defer close(closed)
+			_, _ = io.WriteString(writer, `data: {"id":"1","type":"completed","topic":"sessions.child.stream","payload":{"session_id":"child"}}`+"\n\n")
+			_, _ = io.WriteString(writer, `data: {"id":"2","type":"status_changed","topic":"sessions.child.stream","payload":{"session_id":"child","status":"thinking"}}`+"\n\n")
+			_, _ = io.WriteString(writer, `data: {"id":"3","type":"completed","topic":"sessions.child.stream","payload":{"session_id":"child"}}`+"\n\n")
+			<-req.Context().Done()
+			_ = writer.Close()
+		}()
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: reader}, nil
+	})
+
+	r := newExecRun(t, &Options{}, rt)
+	r.sess = &api.Session{ID: "root"}
+
+	child := api.Session{ID: "child", ParentID: "root", Status: api.StatusThinking}
+	r.ensureSubagentWatcher(&child)
+
+	var got []api.EventType
+	for range 3 {
+		select {
+		case ev := <-r.events:
+			got = append(got, ev.Type)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for replayed + turn 2 events; got %v", got)
+		}
+	}
+	if got[0] != api.EventCompleted || got[1] != api.EventStatusChanged || got[2] != api.EventCompleted {
+		t.Fatalf("unexpected event sequence: %v", got)
+	}
+
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("child watcher did not close after final completion")
+	}
+}
+
 func TestNeedSyncSnapshot(t *testing.T) {
 	for _, tc := range []struct {
 		name, session string

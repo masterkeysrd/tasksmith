@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/guard"
@@ -65,10 +66,12 @@ func (s *gatewaySlot) get() gateway.Gateway {
 	return s.value
 }
 
-func (s *gatewaySlot) set(gw gateway.Gateway) {
+func (s *gatewaySlot) set(gw gateway.Gateway) gateway.Gateway {
 	s.mu.Lock()
+	old := s.value
 	s.value = gw
 	s.mu.Unlock()
+	return old
 }
 
 type workspaceRuntime struct {
@@ -80,7 +83,7 @@ type workspaceRuntime struct {
 	catalog      *catalogSlot
 	pool         gateway.Pool
 	authObserver gateway.AuthObserver
-	metrics      metrics.Service
+	metrics      *metrics.Live
 	perms        permissions.Manager
 	sandboxCfg   sandboxcfg.Manager
 	sessionStore session.Store
@@ -102,6 +105,7 @@ type workspaceRuntime struct {
 	fileIndexMu      sync.Mutex
 	fileIndex        *std.FileIndex
 	indexSbx         sandbox.Sandbox
+	indexPolicy      sandbox.FilesystemPolicy
 }
 
 func (r *workspaceRuntime) Dir() string                       { return r.dir }
@@ -209,6 +213,11 @@ func (r *workspaceRuntime) reloadLocked(ctx context.Context) error {
 		catalog *models.Catalog
 	}
 	prepared := make([]preparedReload, 0, len(siblings))
+	defer func() {
+		for _, p := range prepared {
+			p.rt.releaseGateway(p.gw)
+		}
+	}()
 	for _, sib := range siblings {
 		nextWS, commitWS, err := sib.ws.PrepareReload(ctx)
 		if err != nil {
@@ -220,6 +229,7 @@ func (r *workspaceRuntime) reloadLocked(ctx context.Context) error {
 		}
 		nextCat, err := models.BuildContext(ctx, nextWS.Catalog(), nextGW)
 		if err != nil {
+			sib.releaseGateway(nextGW)
 			return fmt.Errorf("daemon: build model catalog: %w", err)
 		}
 		prepared = append(prepared, preparedReload{
@@ -233,19 +243,15 @@ func (r *workspaceRuntime) reloadLocked(ctx context.Context) error {
 
 	for _, p := range prepared {
 		p.commit()
-		p.rt.gw.set(p.gw)
+		p.rt.releaseGateway(p.rt.gw.set(p.gw))
 		p.rt.catalog.set(p.catalog)
 		if p.rt.sandboxCfg != nil {
 			p.rt.sandboxCfg.SetRestricted(p.ws.IsRestricted())
 		}
-		p.rt.fileIndexMu.Lock()
-		if p.rt.fileIndex != nil {
-			p.rt.fileIndex.SetAllowExec(p.rt.ws != nil && !p.rt.ws.IsRestricted())
-			p.rt.fileIndex.Invalidate()
-		}
-		p.rt.fileIndexMu.Unlock()
+		p.rt.closeFileIndex()
 	}
 
+	prepared = nil
 	owner.reloadMCP(ctx, owner.ws)
 	owner.RefreshSessions()
 	return nil
@@ -267,6 +273,41 @@ func (r *workspaceRuntime) reloadMCP(ctx context.Context, rootWorkspace *workspa
 	owner.mcpManager.Sync(ctx)
 }
 
+func (r *workspaceRuntime) sweepIdle(cutoff time.Time) {
+	var roots []*session.Session
+	r.createMu.Lock()
+	for _, sess := range r.sessions.Snapshot().All() {
+		tree := sess.ClaimIdleTree(cutoff)
+		if len(tree) == 0 {
+			continue
+		}
+		for _, node := range tree {
+			r.sessions.Delete(node.ID)
+			r.metrics.Evict(node.ID)
+		}
+		roots = append(roots, sess)
+	}
+	r.createMu.Unlock()
+	for _, sess := range roots {
+		_ = sess.Close()
+	}
+}
+
+func (r *workspaceRuntime) startIdleSweeper(ttl time.Duration) {
+	r.wg.Go(func() {
+		ticker := time.NewTicker(max(ttl/2, time.Nanosecond))
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.bgCtx.Done():
+				return
+			case now := <-ticker.C:
+				r.sweepIdle(now.Add(-ttl))
+			}
+		}
+	})
+}
+
 func (r *workspaceRuntime) closeFileIndex() {
 	r.fileIndexMu.Lock()
 	if r.fileIndex != nil {
@@ -278,6 +319,12 @@ func (r *workspaceRuntime) closeFileIndex() {
 		r.indexSbx = nil
 	}
 	r.fileIndexMu.Unlock()
+}
+
+func (r *workspaceRuntime) releaseGateway(gw gateway.Gateway) {
+	if err := r.pool.Release(gw); err != nil {
+		slog.Warn("daemon: release gateway", "workspace", r.dir, "error", err)
+	}
 }
 
 func (r *workspaceRuntime) Close() error {
@@ -306,6 +353,11 @@ func (r *workspaceRuntime) Close() error {
 	}
 	r.wg.Wait()
 	for _, sib := range r.snapshotSiblings() {
+		if sib.gw != nil {
+			if gw := sib.gw.set(nil); gw != nil {
+				sib.releaseGateway(gw)
+			}
+		}
 		if sib.ws != nil {
 			sib.ws.SetMCPService(nil)
 		}
@@ -318,10 +370,13 @@ func (r *workspaceRuntime) Close() error {
 	return dbErr
 }
 
-func (r *workspaceRuntime) getFileIndex() (*std.FileIndex, error) {
+func (r *workspaceRuntime) getFileIndex(sess *session.Session) (*std.FileIndex, error) {
 	r.fileIndexMu.Lock()
 	defer r.fileIndexMu.Unlock()
 	if r.fileIndex != nil {
+		if sess != nil && !sess.HasIndexPolicy(r.indexPolicy) {
+			return sess.GetFileIndex()
+		}
 		r.fileIndex.SetAllowExec(r.ws != nil && !r.ws.IsRestricted())
 		return r.fileIndex, nil
 	}
@@ -335,16 +390,15 @@ func (r *workspaceRuntime) getFileIndex() (*std.FileIndex, error) {
 		DeniedReadPaths:  guard.HostCredentialPaths(r.dir),
 		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(r.dir),
 	}
-	if cfgMgr := r.sandboxCfg; cfgMgr != nil {
-		if eff, err := cfgMgr.EffectiveFor(r.dir); err == nil {
-			fsPolicy.DeniedReadPaths = append(fsPolicy.DeniedReadPaths, eff.DeniedReadPaths...)
-			fsPolicy.AllowReadPaths = eff.AllowReadPaths
-		} else {
-			r.logger.Warn("workspace: effective sandbox settings for indexing failed",
-				log.String("work_dir", r.dir),
-				log.String("error", err.Error()),
-			)
-		}
+	eff, err := r.sandboxCfg.EffectiveFor(r.dir)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: resolve filesystem policy for indexing: %w", err)
+	}
+	readPolicy := eff.Overlay(fsPolicy)
+	fsPolicy.DeniedReadPaths = readPolicy.DeniedReadPaths
+	fsPolicy.AllowReadPaths = readPolicy.AllowReadPaths
+	if sess != nil && !sess.HasIndexPolicy(fsPolicy) {
+		return sess.GetFileIndex()
 	}
 	sbx, err := sandbox.New(sandbox.Config{
 		WorkDir:    r.dir,
@@ -377,6 +431,7 @@ func (r *workspaceRuntime) getFileIndex() (*std.FileIndex, error) {
 		return nil, fmt.Errorf("daemon: create workspace file index: %w", err)
 	}
 
+	r.indexPolicy = fsPolicy
 	r.indexSbx = sbx
 	r.fileIndex = idx
 	return idx, nil
@@ -479,6 +534,14 @@ func (d *Daemon) openWorkspace(ctx context.Context, cleanDir string) (*workspace
 	if err != nil {
 		return nil, fmt.Errorf("daemon: acquire gateway for %q: %w", cleanDir, err)
 	}
+	leased := true
+	defer func() {
+		if leased {
+			if err := d.cfg.GatewayPool.Release(gw); err != nil {
+				slog.Warn("daemon: release gateway after failed open", "workspace", cleanDir, "error", err)
+			}
+		}
+	}()
 	gwSlot := owner.gw
 	if owner.sessionStore != nil {
 		gwSlot = &gatewaySlot{}
@@ -641,9 +704,11 @@ func (d *Daemon) openWorkspace(ctx context.Context, cleanDir string) (*workspace
 	root.owner = owner
 
 	if justStartedMCP && owner.mcpManager != nil {
+		owner.startIdleSweeper(d.cfg.IdleSessionTTL)
 		owner.mcpManager.Sync(context.WithoutCancel(ctx))
 	}
 
+	leased = false
 	return rt, nil
 }
 

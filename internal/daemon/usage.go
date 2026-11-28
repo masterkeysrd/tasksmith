@@ -77,19 +77,22 @@ func (d *Daemon) Usage(ctx context.Context, rawWS string, req api.UsageRequest) 
 // fillSessionTitles adds titles to the top sessions of a workspace summary.
 // Sessions that no longer exist keep an empty title.
 func (d *Daemon) fillSessionTitles(ctx context.Context, rawWS string, summary *api.UsageSummary) {
+	if len(summary.TopSessions) == 0 {
+		return
+	}
+
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return
 	}
-	sessions, err := rt.ListSessions(ctx)
-	if err != nil {
-		return
-	}
-	titles := make(map[string]string, len(sessions))
-	for _, s := range sessions {
-		titles[s.ID] = s.GetTitle()
-	}
+	owner := rt.sessionOwnerOrSelf()
+	resident := owner.sessions.Snapshot()
 	for i := range summary.TopSessions {
-		summary.TopSessions[i].Title = titles[summary.TopSessions[i].SessionID]
+		top := &summary.TopSessions[i]
+		if live, ok := resident.Get(top.SessionID); ok {
+			top.Title = live.GetTitle()
+		} else if row, err := owner.sessionStore.Get(ctx, top.SessionID); err == nil {
+			top.Title = row.Title
+		}
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -99,7 +98,17 @@ func ValidateTopic(topic string) error {
 	return nil
 }
 
+func WithIdleTTL(ttl time.Duration) Option {
+	return func(b *Broker) {
+		if ttl > 0 {
+			b.idleTTL = ttl
+		}
+	}
+}
+
 type topicRing struct {
+	lastUse time.Time
+	floor   string
 	buf     []Message
 	cap     int
 	start   int
@@ -163,11 +172,17 @@ type Broker struct {
 	rings       map[string]*topicRing
 	ringSizeFn  func(topic string) int
 	lastID      string
+	seed        idSeed
+	idleTTL     time.Duration
+	nextSweep   time.Time
+	reclaimed   string
 }
 
 // New returns a broker with no subscribers.
 func New(opts ...Option) *Broker {
 	b := &Broker{
+		seed:        idSeed(uuid.New()),
+		idleTTL:     5 * time.Minute,
 		subscribers: make(map[string]*Subscriber),
 		topics:      make(map[string]map[*Subscriber]struct{}),
 		rings:       make(map[string]*topicRing),
@@ -187,32 +202,28 @@ func (b *Broker) ringSizeFor(topic string) int {
 	return DefaultRingSize
 }
 
+type idSeed uuid.UUID
+
+func (s *idSeed) Read(p []byte) (int, error) {
+	return copy(p, s[:]), nil
+}
+
 func (b *Broker) nextIDLocked() string {
-	u := uuid.Must(uuid.NewV7())
-	id := strings.ToLower(u.String())
-	if b.lastID == "" || id > b.lastID {
-		b.lastID = id
-		return id
-	}
+	b.lastID = uuid.Must(uuid.NewV7FromReader(&b.seed)).String()
+	return b.lastID
+}
 
-	// Increment trailing 12 hex digits (rand_b) of b.lastID.
-	lastTail := b.lastID[24:]
-	val, err := strconv.ParseUint(lastTail, 16, 64)
-	if err == nil && val < 0xffffffffffff {
-		val++
-		id = fmt.Sprintf("%s%012x", b.lastID[:24], val)
-		b.lastID = id
-		return id
+func (b *Broker) sweepLocked(now time.Time) {
+	if now.Before(b.nextSweep) {
+		return
 	}
-
-	for {
-		u = uuid.Must(uuid.NewV7())
-		id = strings.ToLower(u.String())
-		if id > b.lastID {
-			b.lastID = id
-			return id
+	b.nextSweep = now.Add(b.idleTTL)
+	for topic, ring := range b.rings {
+		if len(b.topics[topic]) == 0 && now.Sub(ring.lastUse) >= b.idleTTL {
+			latest := ring.buf[(ring.start+ring.count-1)%ring.cap].ID
+			b.reclaimed = max(b.reclaimed, latest)
+			delete(b.rings, topic)
 		}
-		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -306,14 +317,18 @@ func (b *Broker) Publish(topic string, event Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	now := time.Now()
+	b.sweepLocked(now)
 	id := b.nextIDLocked()
 	message := Message{ID: id, Topic: topic, Event: event}
 
 	ring := b.rings[topic]
 	if ring == nil {
 		ring = newTopicRing(b.ringSizeFor(topic))
+		ring.floor = b.reclaimed
 		b.rings[topic] = ring
 	}
+	ring.lastUse = now
 	ring.push(message)
 
 	for sub := range b.topics[topic] {
@@ -344,6 +359,7 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 		return nil, ErrNotRegistered
 	}
 
+	b.sweepLocked(time.Now())
 	var added []string
 	for _, topic := range topics {
 		if _, ok := sub.topics[topic]; ok || slices.Contains(added, topic) {
@@ -358,6 +374,9 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 	if since != "" {
 		for _, topic := range added {
 			ring := b.rings[topic]
+			if ring == nil && since < b.reclaimed || ring != nil && since < ring.floor {
+				return nil, fmt.Errorf("%w: topic %q", ErrNeedSync, topic)
+			}
 			if ring != nil && ring.evicted && ring.count > 0 && since < ring.oldest().ID {
 				return nil, fmt.Errorf("%w: topic %q", ErrNeedSync, topic)
 			}
@@ -421,6 +440,9 @@ func (b *Broker) dropLocked(topic string, sub *Subscriber) {
 	delete(index, sub)
 	if len(index) == 0 {
 		delete(b.topics, topic)
+		if ring := b.rings[topic]; ring != nil {
+			ring.lastUse = time.Now()
+		}
 	}
 }
 

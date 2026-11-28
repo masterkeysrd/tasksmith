@@ -185,8 +185,25 @@ func TestRuntimeSharesGatewayAcrossModelOverrides(t *testing.T) {
 			t.Fatalf("catalog limit: %+v", model)
 		}
 	}
-	if runtimes[0].Gateway() != runtimes[1].Gateway() {
+	shared := runtimes[0].Gateway()
+	if shared != runtimes[1].Gateway() {
 		t.Fatal("identical providers did not share a gateway")
+	}
+	for i, rt := range runtimes {
+		manifest := filepath.Join(rt.dir, ".agents", "local.provider.yaml")
+		if err := os.Remove(manifest); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.Reload(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if rt.Gateway() == shared {
+			t.Fatal("reload retained a superseded gateway")
+		}
+		_, err := shared.Quota(ctx, models.Model{})
+		if closed := errors.Is(err, gateway.ErrGatewayClosed); closed != (i == 1) {
+			t.Fatalf("after reload %d: gateway closed = %v, error = %v", i, closed, err)
+		}
 	}
 }
 

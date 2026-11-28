@@ -76,6 +76,7 @@ type Config struct {
 	// MCP operation asks for them. It exists for tests, which must not launch the
 	// commands or reach the endpoints a workspace's manifests declare.
 	DisableMCPAutoConnect bool
+	IdleSessionTTL        time.Duration
 }
 
 // Validate checks that all required fields in [Config] are provided with zero
@@ -135,6 +136,9 @@ var _ server.Backend = (*Daemon)(nil)
 // New validates cfg, initializes internal subsystems, creates the HTTP multiplexer,
 // and constructs a new [Daemon].
 func New(cfg Config) (*Daemon, error) {
+	if cfg.IdleSessionTTL <= 0 {
+		cfg.IdleSessionTTL = 15 * time.Minute
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -772,6 +776,9 @@ func (d *Daemon) ListWorkspaceFiles(ctx context.Context, rawWS string, req api.L
 		return nil, err
 	}
 
+	rt.reloadMu.RLock()
+	defer rt.reloadMu.RUnlock()
+
 	var idx *std.FileIndex
 	var recentPaths []string
 	var sessPerms permissions.SessionManager
@@ -781,14 +788,19 @@ func (d *Daemon) ListWorkspaceFiles(ctx context.Context, rawWS string, req api.L
 
 	if strings.TrimSpace(req.SessionID) != "" {
 		sess, err := rt.getLiveSession(ctx, req.SessionID)
-		if err == nil && sess != nil {
-			idx, err = sess.GetFileIndex()
+		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
+			return nil, err
+		}
+		if err == nil {
+			if sess.WorkDir == rt.Dir() && sess.Workspace() == rt.Workspace() {
+				idx, err = rt.getFileIndex(sess)
+			} else {
+				idx, err = sess.GetFileIndex()
+			}
 			if err != nil {
 				return nil, err
 			}
-			if sess.Journal != nil {
-				recentPaths = sess.Journal.RecentPaths()
-			}
+			recentPaths = sess.Journal.RecentPaths()
 			sessPerms = sess.PermManager
 			if sess.WorkDir != "" {
 				workDir = sess.WorkDir
@@ -800,7 +812,7 @@ func (d *Daemon) ListWorkspaceFiles(ctx context.Context, rawWS string, req api.L
 	}
 
 	if idx == nil {
-		idx, err = rt.getFileIndex()
+		idx, err = rt.getFileIndex(nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1058,9 +1070,13 @@ func (d *Daemon) UpdateSandbox(ctx context.Context, rawWS string, req api.Update
 		}
 		d.wsMu.Unlock()
 		for _, wsRT := range runtimes {
+			wsRT.closeFileIndex()
 			wsRT.RefreshSessions()
 		}
 	} else {
+		for _, sib := range rt.sessionOwnerOrSelf().snapshotSiblings() {
+			sib.closeFileIndex()
+		}
 		rt.RefreshSessions()
 	}
 
@@ -1316,16 +1332,7 @@ func (d *Daemon) ListSessions(ctx context.Context, rawWS string) ([]api.Session,
 		return nil, err
 	}
 
-	list, err := rt.ListSessions(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]api.Session, len(list))
-	for i, s := range list {
-		out[i] = session.ToAPISession(s)
-	}
-	return out, nil
+	return rt.ListSessions(ctx)
 }
 
 // LatestSession returns metadata for the workspace's most recently updated
