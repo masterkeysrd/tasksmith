@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
@@ -46,7 +47,8 @@ type Task struct {
 	// that fix their standard input at launch (a payload, or nothing)
 	// leave it false, and WriteInput rejects them instead of writing into
 	// a pipe no one reads.
-	AcceptsInput bool
+	AcceptsInput         bool
+	RegisterOnBackground bool
 
 	mu           sync.Mutex
 	status       api.TaskStatus
@@ -57,6 +59,7 @@ type Task struct {
 	logPath      string
 	logFile      *os.File
 	writtenBytes int64
+	logTruncated bool
 	buf          bytes.Buffer
 	stdinR       *os.File
 	stdinW       *os.File
@@ -232,22 +235,40 @@ func (t *Task) Tail(maxLines int) (string, error) {
 		maxLines = 100
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	suffix := t.buf.String()
+	path := t.logPath
+	useBuffer := path == "" || t.logTruncated || t.writtenBytes <= int64(len(suffix))
+	t.mu.Unlock()
 
-	var data []byte
-	if t.logPath != "" {
-		if t.logFile != nil {
-			_ = t.logFile.Sync()
-		}
-		if b, err := os.ReadFile(t.logPath); err == nil {
-			data = b
-		} else {
-			data = t.buf.Bytes()
-		}
-	} else {
-		data = t.buf.Bytes()
+	if useBuffer || strings.Count(strings.TrimSuffix(suffix, "\n"), "\n") >= maxLines {
+		return tailString(suffix, maxLines), nil
 	}
 
+	f, err := os.Open(path)
+	if err != nil {
+		return tailString(suffix, maxLines), nil
+	}
+	defer func() { _ = f.Close() }()
+
+	end, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return "", err
+	}
+	const window = 4 * MaxLogMemBytes
+	n := min(end, window)
+	data, err := io.ReadAll(io.NewSectionReader(f, end-n, n))
+	if err != nil {
+		return "", err
+	}
+	if end > n {
+		if idx := bytes.IndexByte(bytes.TrimSuffix(data, []byte("\n")), '\n'); idx >= 0 {
+			data = data[idx+1:]
+		} else {
+			for len(data) > 0 && !utf8.RuneStart(data[0]) {
+				data = data[1:]
+			}
+		}
+	}
 	return tailString(string(data), maxLines), nil
 }
 
@@ -277,19 +298,7 @@ func (t *Task) SubscribeOutput() (<-chan string, string, func()) {
 		t.subscribers = make(map[chan string]struct{})
 	}
 
-	var initial string
-	if t.logPath != "" {
-		if t.logFile != nil {
-			_ = t.logFile.Sync()
-		}
-		if b, err := os.ReadFile(t.logPath); err == nil {
-			initial = string(b)
-		} else {
-			initial = t.buf.String()
-		}
-	} else {
-		initial = t.buf.String()
-	}
+	initial := t.buf.String()
 
 	ch := make(chan string, 100)
 	if t.done != nil {
@@ -323,6 +332,12 @@ func (t *Task) Write(p []byte) (n int, err error) {
 		return 0, nil
 	}
 
+	// Spill to disk before the rolling buffer evicts bytes so a foreground
+	// command that later transitions to background never loses its prefix.
+	if t.logFile == nil && t.RegisterOnBackground && t.outputsDir != "" && t.buf.Len()+len(p) > MaxLogMemBytes {
+		_ = t.openLogLocked()
+	}
+
 	// 1. In-memory rolling buffer capped at MaxLogMemBytes (64 KB)
 	if len(p) >= MaxLogMemBytes {
 		t.buf.Reset()
@@ -352,6 +367,7 @@ func (t *Task) Write(p []byte) (n int, err error) {
 				t.writtenBytes += int64(nw)
 			}
 			if t.writtenBytes >= MaxLogDiskBytes {
+				t.logTruncated = true
 				_, _ = t.logFile.WriteString("\n[output truncated: exceeded 16MB cap]\n")
 			}
 		}
@@ -366,6 +382,31 @@ func (t *Task) Write(p []byte) (n int, err error) {
 	}
 
 	return len(p), nil
+}
+
+func (t *Task) openLogLocked() error {
+	if t.outputsDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(t.outputsDir, 0o755); err != nil {
+		return fmt.Errorf("tasks: create outputs dir: %w", err)
+	}
+
+	path := filepath.Join(t.outputsDir, t.ID+".log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("tasks: open log file: %w", err)
+	}
+	n, err := f.Write(t.buf.Bytes())
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("tasks: seed task log: %w", err)
+	}
+
+	t.logPath = path
+	t.logFile = f
+	t.writtenBytes = int64(n)
+	return nil
 }
 
 func (t *Task) Run(ctx context.Context) error {
@@ -393,6 +434,14 @@ func (t *Task) Run(ctx context.Context) error {
 			t.mu.Unlock()
 			return errors.New("tasks: store is closed")
 		}
+		if t.RegisterOnBackground && t.Wait > 0 {
+			owner.foreground[t] = struct{}{}
+			defer func() {
+				owner.mu.Lock()
+				delete(owner.foreground, t)
+				owner.mu.Unlock()
+			}()
+		}
 		owner.wg.Add(1)
 		owner.mu.Unlock()
 		defer owner.wg.Done()
@@ -406,30 +455,19 @@ func (t *Task) Run(ctx context.Context) error {
 	if t.done == nil {
 		t.done = make(chan struct{})
 	}
-	taskID := t.ID
-	outputsDir := t.outputsDir
 	bgCtx := t.bgCtx
 
-	var logFile *os.File
-	var logPath string
-	if outputsDir != "" {
-		if err := os.MkdirAll(outputsDir, 0o755); err != nil {
+	if !t.RegisterOnBackground || t.Wait <= 0 {
+		if err := t.openLogLocked(); err != nil {
 			t.mu.Unlock()
-			return fmt.Errorf("tasks: create outputs dir: %w", err)
+			return err
 		}
-		logPath = filepath.Join(outputsDir, taskID+".log")
-		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.mu.Unlock()
-			return fmt.Errorf("tasks: open log file: %w", err)
-		}
-		logFile = f
 	}
 
 	stdinR, stdinW, pipeErr := os.Pipe()
 	if pipeErr != nil {
-		if logFile != nil {
-			_ = logFile.Close()
+		if t.logFile != nil {
+			_ = t.logFile.Close()
 		}
 		t.mu.Unlock()
 		return fmt.Errorf("tasks: create stdin pipe: %w", pipeErr)
@@ -440,8 +478,6 @@ func (t *Task) Run(ctx context.Context) error {
 	}
 	taskCtx, taskCancel := context.WithCancel(bgCtx)
 
-	t.logPath = logPath
-	t.logFile = logFile
 	t.stdinR = stdinR
 	t.stdinW = stdinW
 	t.cancel = taskCancel
@@ -471,6 +507,10 @@ func (t *Task) Run(ctx context.Context) error {
 			_ = t.logFile.Sync()
 			_ = t.logFile.Close()
 			t.logFile = nil
+		}
+		if !t.backgrounded && t.RegisterOnBackground && t.logPath != "" {
+			_ = os.Remove(t.logPath)
+			t.logPath = ""
 		}
 		t.finishedAt = time.Now().UTC()
 		t.exitCode = exitCode
@@ -530,6 +570,17 @@ func (t *Task) Run(ctx context.Context) error {
 		case <-t.done:
 			// Task completed before/when timer fired
 		default:
+			if t.RegisterOnBackground && owner != nil {
+				if t.logFile == nil {
+					if err := t.openLogLocked(); err != nil {
+						t.cancelLocked()
+						t.mu.Unlock()
+						<-t.Done()
+						return err
+					}
+				}
+				owner.db.Save(t)
+			}
 			t.backgrounded = true
 			snap = t.snapshotLocked()
 			shouldUpdate = true
@@ -560,6 +611,7 @@ type Store interface {
 }
 
 type store struct {
+	foreground map[*Task]struct{}
 	db         *memdb.DB[*Task]
 	bgCtx      context.Context
 	outputsDir string
@@ -578,6 +630,7 @@ func New(cfg Config) Store {
 	}
 	db := memdb.New(func(t *Task) string { return t.ID })
 	return &store{
+		foreground: make(map[*Task]struct{}),
 		db:         db,
 		bgCtx:      bgCtx,
 		outputsDir: strings.TrimSpace(cfg.OutputsDir),
@@ -614,7 +667,9 @@ func (s *store) Add(task *Task) error {
 	task.outputsDir = s.outputsDir
 	task.onUpdate = s.onUpdate
 
-	s.db.Save(task)
+	if !task.RegisterOnBackground || task.Wait <= 0 {
+		s.db.Save(task)
+	}
 	return nil
 }
 
@@ -660,8 +715,15 @@ func (s *store) List() []api.Task {
 func (s *store) Close() error {
 	s.mu.Lock()
 	s.closed = true
+	foreground := make([]*Task, 0, len(s.foreground))
+	for t := range s.foreground {
+		foreground = append(foreground, t)
+	}
 	s.mu.Unlock()
 
+	for _, t := range foreground {
+		t.Cancel()
+	}
 	for _, t := range s.db.Snapshot().All() {
 		t.Cancel()
 	}

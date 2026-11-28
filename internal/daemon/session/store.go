@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 )
 
 // timestampFormat is a fixed-width UTC RFC3339Nano layout so SQLite TEXT
@@ -36,6 +37,7 @@ const sessionColumns = "id, title, config, permissions, parent_id, work_dir, for
 
 // Store persists session metadata in SQLite.
 type Store interface {
+	TouchUpdatedAt(ctx context.Context, id string, updatedAt time.Time) error
 	Save(ctx context.Context, sess *Session) error
 	Get(ctx context.Context, id string) (*Session, error)
 	List(ctx context.Context, filter ListFilter) ([]*Session, error)
@@ -57,6 +59,15 @@ func NewStore(ctx context.Context, db *sql.DB) (Store, error) {
 		return nil, err
 	}
 	return &sqliteStore{db: db}, nil
+}
+
+func (s *sqliteStore) TouchUpdatedAt(ctx context.Context, id string, updatedAt time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET updated_at = max(updated_at, ?) WHERE id = ?`,
+		formatTime(updatedAt), id)
+	if err != nil {
+		return fmt.Errorf("session: touch %q: %w", id, err)
+	}
+	return nil
 }
 
 func (s *sqliteStore) Save(ctx context.Context, sess *Session) error {
@@ -205,7 +216,13 @@ func (s *sqliteStore) List(ctx context.Context, filter ListFilter) ([]*Session, 
 }
 
 func (s *sqliteStore) Delete(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("session: delete session %q: %w", id, err)
 	}
@@ -216,7 +233,10 @@ func (s *sqliteStore) Delete(ctx context.Context, id string) error {
 	if affected == 0 {
 		return ErrSessionNotFound
 	}
-	return nil
+	if err := harness.DeleteCheckpoints(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type rowScanner interface {

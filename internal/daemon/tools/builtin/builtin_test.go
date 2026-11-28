@@ -81,7 +81,10 @@ func setupBuiltinEnvSearch(t *testing.T, allowLoopback bool, searchEndpoint stri
 		WorkspaceDir: dir,
 	})
 
+	taskStore := tasks.New(tasks.Config{OutputsDir: filepath.Join(dir, ".task-logs")})
+	t.Cleanup(func() { _ = taskStore.Close() })
 	builtinTools, err := builtin.New(builtin.Config{
+		Tasks:        taskStore,
 		Std:          stdLib,
 		Sandbox:      sb,
 		Guard:        guard,
@@ -887,7 +890,7 @@ func TestBashPrepareDescription(t *testing.T) {
 }
 
 func TestBashStreamingSpill(t *testing.T) {
-	_, c, _, _, _ := setupBuiltinEnv(t, false)
+	dir, c, _, _, _ := setupBuiltinEnv(t, false)
 	ctx := scope.With(context.Background(), scope.Scope{
 		SessionID:  "sess-bash-spill",
 		ToolCallID: "call-bash-spill",
@@ -913,6 +916,11 @@ func TestBashStreamingSpill(t *testing.T) {
 	}
 	if bashOut.ExitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d", bashOut.ExitCode)
+	}
+
+	logs, err := filepath.Glob(filepath.Join(dir, ".task-logs", "*.log"))
+	if err != nil || len(logs) != 0 || bashOut.TaskID != "" {
+		t.Fatalf("foreground bash created task %q or logs %v: %v", bashOut.TaskID, logs, err)
 	}
 
 	// Verify truncation preview in Output

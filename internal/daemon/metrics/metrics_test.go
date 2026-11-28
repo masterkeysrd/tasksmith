@@ -34,6 +34,66 @@ func newStore(t *testing.T) *metrics.Store {
 	return s
 }
 
+func TestScopedQueryPlans(t *testing.T) {
+	s := newStore(t)
+	for _, tc := range []struct {
+		name  string
+		query api.MetricsQuery
+		want  []string
+	}{
+		{
+			name: "turn usage",
+			query: api.MetricsQuery{
+				Kind:       "llm_call",
+				Filter:     api.MetricsFilter{TurnIDs: []string{"a", "b"}},
+				GroupBy:    []string{"attr.priced", "attr.billing", "status"},
+				Aggregates: []api.MetricsAggregate{{Metric: "tokens.input", Func: "sum"}},
+			},
+			want: []string{"metrics_records_turn"},
+		},
+		{
+			name:  "session with children",
+			query: api.MetricsQuery{Filter: api.MetricsFilter{SessionID: "parent", IncludeChildren: true}},
+			want:  []string{"MULTI-INDEX OR", "metrics_records_session", "metrics_records_parent"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query, args, err := metrics.BuildSQL(tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rows.Close() }()
+
+			var plan []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasPrefix(detail, "SCAN r") {
+					t.Fatal(detail)
+				}
+				plan = append(plan, detail)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range tc.want {
+				if !strings.Contains(strings.Join(plan, "\n"), want) {
+					t.Fatalf("missing %s in plan %v", want, plan)
+				}
+			}
+		})
+	}
+}
+
 func scoped(session, parent string) context.Context {
 	return scope.With(context.Background(), scope.Scope{
 		SessionID: session, ParentSessionID: parent, WorkspaceRoot: "/ws", Agent: "build",

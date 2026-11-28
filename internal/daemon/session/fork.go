@@ -127,7 +127,7 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 		return nil, err
 	}
 	copyBase := time.Now().UTC()
-	copied, err := copyForkTimeline(ctx, sourceTimeline, child.Timeline, copyBase)
+	copied, err := sourceTimeline.CopyTo(ctx, child.ID, copyBase)
 	if err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
@@ -183,28 +183,6 @@ func (s *Session) adoptForkedState(ctx context.Context) error {
 	s.Context = state.Context
 	s.Todos = slices.Clone(state.Todos)
 	return nil
-}
-
-// copyForkTimeline copies every timeline entry from the source into the
-// destination and reports how many were copied. Entry IDs are re-identified
-// with fresh clock-ordered UUIDs (the timeline ID column is a global primary
-// key), while message payloads keep their original IDs so the fork's timeline
-// stays consistent with its forked checkpoint.
-func copyForkTimeline(ctx context.Context, src, dst timeline.Timeline, base time.Time) (int, error) {
-	entries, err := src.List(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("session: list source timeline: %w", err)
-	}
-
-	for i, entry := range entries {
-		next := entry.Clone()
-		next.ID = uuid.Monotonic(base, i)
-		next.SessionID = ""
-		if err := dst.Append(ctx, &next); err != nil {
-			return 0, fmt.Errorf("session: copy forked timeline entry: %w", err)
-		}
-	}
-	return len(entries), nil
 }
 
 // recordForkMarkers appends a fork marker to both sides of the fork event: a

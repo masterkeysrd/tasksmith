@@ -408,6 +408,7 @@ type Session struct {
 	interactionMu sync.Mutex
 	modeUpdateMu  sync.Mutex
 	onDiscard     func(context.Context, string) error
+	metadataStore Store
 	onUpdate      func(ctx context.Context, s *Session) error
 }
 
@@ -491,7 +492,13 @@ func (s *Session) CheckpointTo(ctx context.Context, store Store) error {
 	if s.IsClosing() {
 		return nil
 	}
-	return store.Save(ctx, s.Clone())
+	if err := store.Save(ctx, s); err != nil {
+		return err
+	}
+	s.Lock()
+	s.metadataStore = store
+	s.Unlock()
+	return nil
 }
 
 func (s *Session) checkpoint(ctx context.Context) error {

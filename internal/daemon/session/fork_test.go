@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -36,6 +37,12 @@ func TestSessionForkCopiesConversationAndState(t *testing.T) {
 	}
 	if err := source.Wait(ctx); err != nil {
 		t.Fatalf("Wait: %v", err)
+	}
+
+	var count int
+	err = source.db.QueryRowContext(ctx, `SELECT count(*) FROM checkpoints WHERE thread_id = ?`, source.ID).Scan(&count)
+	if err != nil || count < 2 {
+		t.Fatalf("turn lost checkpoint history: count=%d, err=%v", count, err)
 	}
 
 	forked, err := source.Fork(ctx, "")
@@ -96,6 +103,13 @@ func TestSessionForkCopiesConversationAndState(t *testing.T) {
 		t.Fatalf("fork timeline len = %d, source len = %d", len(forkEntries), len(sourceEntries))
 	}
 	for i := range sourceEntries {
+		if i < len(sourceEntries)-1 {
+			original, copied := sourceEntries[i], forkEntries[i]
+			copied.ID, copied.SessionID = original.ID, original.SessionID
+			if !reflect.DeepEqual(original, copied) {
+				t.Fatalf("fork changed entry %d: %+v != %+v", i, original, copied)
+			}
+		}
 		if forkEntries[i].Kind != sourceEntries[i].Kind {
 			t.Errorf("entry %d kind = %s, want %s", i, forkEntries[i].Kind, sourceEntries[i].Kind)
 		}
@@ -311,6 +325,15 @@ func TestStoreLatestSkipsSubagentsAndOrdersByUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create recent: %v", err)
 	}
+	updated := recent.UpdatedAt.Add(time.Minute)
+	if err := store.TouchUpdatedAt(ctx, recent.ID, updated); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := store.Get(ctx, recent.ID)
+	if err != nil || !persisted.UpdatedAt.Equal(updated) || persisted.Title != "Recent" {
+		t.Fatalf("touched session = %+v, %v", persisted, err)
+	}
+
 	// Backdate the older session so updated_at ordering is deterministic.
 	oldDB, err := store.Get(ctx, old.ID)
 	if err != nil {
@@ -417,10 +440,10 @@ type pausedTimeline struct {
 	entered, release chan struct{}
 }
 
-func (tl pausedTimeline) List(ctx context.Context) ([]timeline.Entry, error) {
+func (tl pausedTimeline) CopyTo(ctx context.Context, destination string, base time.Time) (int, error) {
 	close(tl.entered)
 	<-tl.release
-	return tl.Timeline.List(ctx)
+	return tl.Timeline.CopyTo(ctx, destination, base)
 }
 
 func TestForkBlocksSendDuringTimelineCapture(t *testing.T) {

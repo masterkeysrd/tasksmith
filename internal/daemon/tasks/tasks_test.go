@@ -59,9 +59,10 @@ func TestFastSynchronousCompletion(t *testing.T) {
 	defer checkClose(t, mgr)
 
 	task := &Task{
-		Kind:  "test",
-		Title: "fast task",
-		Wait:  time.Second,
+		Kind:                 "test",
+		Title:                "fast task",
+		RegisterOnBackground: true,
+		Wait:                 time.Second,
 		Fn: func(ctx context.Context, output io.Writer, stdin io.Reader) (int, error) {
 			time.Sleep(10 * time.Millisecond)
 			_, _ = output.Write([]byte("quick result\n"))
@@ -92,6 +93,10 @@ func TestFastSynchronousCompletion(t *testing.T) {
 	mu.Unlock()
 	if callCount != 0 {
 		t.Fatalf("expected OnUpdate not called for sync completion, got %d calls", callCount)
+	}
+
+	if _, ok := mgr.Get(task.ID); ok || task.LogPath() != "" {
+		t.Fatal("synchronous foreground task was persisted")
 	}
 
 	// List should only return backgrounded tasks
@@ -155,9 +160,10 @@ func TestBackgroundTransitionWhenWaitExpires(t *testing.T) {
 
 	unblock := make(chan struct{})
 	task := &Task{
-		Kind:  "bash",
-		Title: "backgrounded task",
-		Wait:  25 * time.Millisecond,
+		Kind:                 "bash",
+		Title:                "backgrounded task",
+		RegisterOnBackground: true,
+		Wait:                 25 * time.Millisecond,
 		Fn: func(ctx context.Context, output io.Writer, stdin io.Reader) (int, error) {
 			<-unblock
 			_, _ = output.Write([]byte("done\n"))
@@ -468,6 +474,70 @@ func TestBoundedMemoryAndDiskWrites(t *testing.T) {
 	}
 }
 
+func TestBoundedTailWindow(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	task := &Task{logFile: f, logPath: f.Name()}
+	chunk := strings.Repeat("x", MaxLogMemBytes)
+	for range 8 {
+		if _, err := io.WriteString(task, chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 32 {
+			_, _ = task.Write([]byte("x"))
+		}
+	}()
+	tail, err := task.Tail(2)
+	<-done
+	if err != nil || len(tail) <= MaxLogMemBytes || len(tail) > 4*MaxLogMemBytes {
+		t.Fatalf("disk tail size = %d, %v", len(tail), err)
+	}
+}
+
+func TestTailAfterDiskCap(t *testing.T) {
+	store := New(Config{OutputsDir: t.TempDir()})
+	defer checkClose(t, store)
+
+	task := &Task{
+		Wait: time.Second,
+		Fn: func(_ context.Context, output io.Writer, _ io.Reader) (int, error) {
+			chunk := []byte(strings.Repeat("a", MaxLogMemBytes))
+			for range MaxLogDiskBytes / len(chunk) {
+				if _, err := output.Write(chunk); err != nil {
+					return 1, err
+				}
+			}
+			_, err := io.WriteString(output, "\nlive suffix\n")
+			return 0, err
+		},
+	}
+	if err := store.Add(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-task.Done()
+
+	tail, err := task.Tail(1)
+	if err != nil || tail != "live suffix\n" {
+		t.Fatalf("Tail = %q, %v", tail, err)
+	}
+	_, initial, unsub := task.SubscribeOutput()
+	defer unsub()
+	if len(initial) > MaxLogMemBytes || !strings.HasSuffix(initial, tail) {
+		t.Fatal("subscription did not start with the current rolling window")
+	}
+}
+
 func TestKillTaskLifecycle(t *testing.T) {
 	mgr := New(Config{})
 	defer checkClose(t, mgr)
@@ -590,5 +660,126 @@ func TestCloseWaitsForTaskCallback(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestForegroundToBackgroundPreservesFullLogPrefix(t *testing.T) {
+	outputsDir := t.TempDir()
+	mgr := New(Config{OutputsDir: outputsDir})
+	defer checkClose(t, mgr)
+
+	wrote := make(chan struct{})
+	release := make(chan struct{})
+	prefix := "FIRST-LINE-MARKER\n"
+	filler := strings.Repeat("a", MaxLogMemBytes+4096) + "\n"
+
+	task := &Task{
+		Wait:                 40 * time.Millisecond,
+		RegisterOnBackground: true,
+		Fn: func(ctx context.Context, out io.Writer, _ io.Reader) (int, error) {
+			_, _ = io.WriteString(out, prefix)
+			_, _ = io.WriteString(out, filler)
+			close(wrote)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return -1, ctx.Err()
+			}
+			_, _ = io.WriteString(out, "LAST-LINE-MARKER\n")
+			return 0, nil
+		},
+	}
+	if err := mgr.Add(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	<-wrote
+	close(release)
+	<-task.Done()
+
+	snap := task.Snapshot()
+	if snap.LogPath == "" {
+		t.Fatal("backgrounded task missing log path")
+	}
+	raw, err := os.ReadFile(snap.LogPath)
+	if err != nil {
+		t.Fatalf("read background log: %v", err)
+	}
+	if !strings.HasPrefix(string(raw), prefix) || !strings.HasSuffix(string(raw), "LAST-LINE-MARKER\n") {
+		t.Fatalf("background log lost prefix or suffix: len=%d", len(raw))
+	}
+
+	// Fast synchronous foreground task exceeding 64 KiB must remove its temporary log on completion.
+	fast := &Task{
+		Wait:                 time.Second,
+		RegisterOnBackground: true,
+		Fn: func(_ context.Context, out io.Writer, _ io.Reader) (int, error) {
+			_, _ = io.WriteString(out, filler)
+			return 0, nil
+		},
+	}
+	if err := mgr.Add(fast); err != nil {
+		t.Fatal(err)
+	}
+	if err := fast.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if fast.Snapshot().LogPath != "" {
+		t.Fatalf("fast foreground task retained log path %q", fast.Snapshot().LogPath)
+	}
+}
+
+func TestTailAvoidsTruncatedLeadingLineAndSplitUTF8(t *testing.T) {
+	outputsDir := t.TempDir()
+	mgr := New(Config{OutputsDir: outputsDir})
+	defer checkClose(t, mgr)
+
+	longLine := "START-" + strings.Repeat("x", MaxLogMemBytes+1024) + "-END\n"
+	task := &Task{
+		Fn: func(_ context.Context, out io.Writer, _ io.Reader) (int, error) {
+			_, _ = io.WriteString(out, longLine)
+			return 0, nil
+		},
+	}
+	if err := mgr.Add(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-task.Done()
+
+	got, err := task.Tail(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != longLine {
+		t.Fatalf("Tail(1) truncated >64KiB line: got len=%d prefix=%q", len(got), got[:min(len(got), 20)])
+	}
+
+	// Exceed the 256 KiB disk seek window with multi-byte UTF-8 characters.
+	utf8Task := &Task{
+		Fn: func(_ context.Context, out io.Writer, _ io.Reader) (int, error) {
+			_, _ = io.WriteString(out, strings.Repeat("✓", 150000)+"\n")
+			return 0, nil
+		},
+	}
+	if err := mgr.Add(utf8Task); err != nil {
+		t.Fatal(err)
+	}
+	if err := utf8Task.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-utf8Task.Done()
+
+	utf8Tail, err := utf8Task.Tail(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(utf8Tail, "✓") {
+		t.Fatalf("Tail split UTF-8 rune at seek boundary: prefix bytes=%x", utf8Tail[:min(len(utf8Tail), 8)])
 	}
 }

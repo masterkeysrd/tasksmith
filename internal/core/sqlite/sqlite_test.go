@@ -36,6 +36,10 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("expected nested directory %q to be created: %v", nestedDir, err)
 	}
 
+	if got := db.Stats().MaxOpenConnections; got != 4 {
+		t.Fatalf("file pool limit = %d, want 4", got)
+	}
+
 	var fkEnabled int
 	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fkEnabled); err != nil {
 		t.Fatalf("query PRAGMA foreign_keys: %v", err)

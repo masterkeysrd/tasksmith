@@ -2896,8 +2896,9 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 			return []message.AssistantChunk{{Content: []message.Block{&message.TextBlock{Text: text}}, Done: true}}, nil
 		},
 	}
+	db := openTestSQLite(t)
 	h, err := New(Config{
-		ID: "manual-compact-stream", DB: openTestSQLite(t),
+		ID: "manual-compact-stream", DB: db,
 		Permissions: perm, Queue: &fakeQueue{}, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
 	})
@@ -2938,6 +2939,12 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 			finished++
 		}
 	}
+	var count int
+	err = db.QueryRowContext(ctx, `SELECT count(*) FROM checkpoints WHERE thread_id = 'manual-compact-stream'`).Scan(&count)
+	if err != nil || count < 2 {
+		t.Fatalf("compaction lost checkpoint history: count=%d, err=%v", count, err)
+	}
+
 	if started != 1 || completed != 1 || finished != 1 || len(provider.recordedTurns()) != 2 {
 		t.Fatalf("unexpected lifecycle events: started=%d completed=%d finished=%d calls=%d", started, completed, finished, len(provider.recordedTurns()))
 	}

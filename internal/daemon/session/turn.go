@@ -790,8 +790,14 @@ func (s *Session) appendTimeline(ctx context.Context, entry *timeline.Entry) err
 	}
 	s.Lock()
 	s.UpdatedAt = entry.CreatedAt
+	store := s.metadataStore
 	s.Unlock()
-	if err := s.checkpoint(ctx); err != nil {
+
+	if store != nil {
+		if err := store.TouchUpdatedAt(ctx, s.ID, entry.CreatedAt); err != nil {
+			return err
+		}
+	} else if err := s.checkpoint(ctx); err != nil {
 		return err
 	}
 	publishEntryAdded(s.publisher, s.ID, entry)

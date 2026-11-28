@@ -198,11 +198,12 @@ func (t *bashTool) Execute(ctx context.Context, in api.BashInput) (api.BashOutpu
 	unsandboxedExec := tools.UnsandboxedExecutionFromContext(ctx)
 
 	task := &tasks.Task{
-		Kind:         "bash",
-		Title:        title,
-		Command:      in.Command,
-		Wait:         wait,
-		AcceptsInput: true,
+		Kind:                 "bash",
+		Title:                title,
+		Command:              in.Command,
+		Wait:                 wait,
+		AcceptsInput:         true,
+		RegisterOnBackground: !in.RunInBackground,
 		Fn: func(taskCtx context.Context, out io.Writer, stdin io.Reader) (int, error) {
 			mw := io.MultiWriter(out, sw)
 			res, err := t.std.Bash(taskCtx, std.BashRequest{

@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS metrics_measurements (
 );
 
 CREATE INDEX IF NOT EXISTS metrics_measurements_metric ON metrics_measurements (metric);
+`, `
+CREATE INDEX metrics_records_turn ON metrics_records (turn_id, kind);
+DROP INDEX metrics_records_parent;
+CREATE INDEX metrics_records_parent ON metrics_records (parent_session_id);
 `}
 
 type flushReq struct {

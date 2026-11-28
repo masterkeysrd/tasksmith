@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/embedding"
+	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
@@ -4417,6 +4419,21 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			cp, err := sqlite.NewCheckpointer(rt.db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{parent.ID, childID, "untouched"} {
+				if id == "" {
+					continue
+				}
+				if err := cp.Record(ctx, graph.Checkpoint{
+					Location: graph.Location{ThreadID: id, CheckpointNS: "test", CheckpointID: "seed"},
+					State:    graph.StateMap{"channel": []byte(`"seed"`)},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			rt.sessions.Delete(parent.ID)
 			if err := parent.Close(); err != nil {
 				t.Fatal(err)
@@ -4463,6 +4480,16 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 			err = <-done
 			if tree && err != nil || !tree && !errors.Is(err, session.ErrSessionNotFound) {
 				t.Fatalf("unexpected result: %v", err)
+			}
+			for _, table := range []string{"checkpoints", "checkpoint_writes", "checkpoint_blobs"} {
+				var remaining, untouched int
+				query := "SELECT count(*), count(*) FILTER (WHERE thread_id = 'untouched') FROM " + table
+				if err := rt.db.QueryRowContext(ctx, query).Scan(&remaining, &untouched); err != nil {
+					t.Fatal(err)
+				}
+				if remaining != 1 || untouched != 1 {
+					t.Fatalf("%s: %d remaining, %d untouched", table, remaining, untouched)
+				}
 			}
 			for _, id := range []string{parent.ID, childID} {
 				if id == "" {

@@ -461,14 +461,25 @@ func (r *workspaceRuntime) DeleteSession(ctx context.Context, id string) error {
 		}
 	}
 
+	children, err := owner.sessionStore.List(ctx, session.ListFilter{ParentID: &id})
+	if err != nil {
+		return err
+	}
+	for _, child := range children {
+		if err := r.DeleteSession(ctx, child.ID); err != nil {
+			return err
+		}
+	}
+
 	owner.createMu.Lock()
 	owner.sessions.Delete(id)
-	r.metrics.Evict(id)
-	err := owner.sessionStore.Delete(ctx, id)
+	err = owner.sessionStore.Delete(ctx, id)
 	if err != nil {
 		owner.createMu.Unlock()
 		return err
 	}
+
+	r.metrics.Evict(id)
 
 	sessDir, err := session.SessionDir(owner.ws.RootDir(), id)
 	if err == nil {

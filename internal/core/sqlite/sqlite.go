@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"weak"
 
 	_ "modernc.org/sqlite"
 )
@@ -51,6 +54,9 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 
 	if isMemory {
 		db.SetMaxOpenConns(1)
+	} else {
+		db.SetMaxOpenConns(4)
+		db.SetMaxIdleConns(4)
 	}
 
 	if err := db.PingContext(ctx); err != nil {
@@ -66,6 +72,26 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+type migrationState struct {
+	mu       sync.Mutex
+	versions map[string]int
+}
+
+var migrated sync.Map
+
+func migrationStateFor(db *sql.DB) *migrationState {
+	key := weak.Make(db)
+	if state, ok := migrated.Load(key); ok {
+		return state.(*migrationState)
+	}
+
+	state, loaded := migrated.LoadOrStore(key, &migrationState{versions: make(map[string]int)})
+	if !loaded {
+		runtime.AddCleanup(db, func(key weak.Pointer[sql.DB]) { migrated.Delete(key) }, key)
+	}
+	return state.(*migrationState)
+}
+
 // Migrate executes any unapplied SQL migrations in migrations for the given
 // subsystem scope, tracking applied indices in `<scope>_migrations`.
 func Migrate(ctx context.Context, db *sql.DB, scope string, migrations []string) error {
@@ -78,6 +104,13 @@ func Migrate(ctx context.Context, db *sql.DB, scope string, migrations []string)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+
+	state := migrationStateFor(db)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if n, ok := state.versions[scope]; ok && n >= len(migrations) {
+		return nil
 	}
 
 	tableName := scope + "_migrations"
@@ -109,6 +142,7 @@ CREATE TABLE IF NOT EXISTS %s (
 		}
 	}
 
+	state.versions[scope] = len(migrations)
 	return nil
 }
 

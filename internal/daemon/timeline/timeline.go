@@ -21,6 +21,7 @@ const timestampFormat = "2006-01-02T15:04:05.000000000Z"
 type Timeline interface {
 	Append(ctx context.Context, entry *Entry) error
 	Get(ctx context.Context, id string) (*Entry, error)
+	CopyTo(ctx context.Context, destination string, base time.Time) (int, error)
 	List(ctx context.Context) ([]Entry, error)
 	Messages(ctx context.Context) (message.MessageList, error)
 	Delete(ctx context.Context) error
@@ -199,6 +200,26 @@ func marshalPayload(entry *Entry) ([]byte, error) {
 		return nil, fmt.Errorf("timeline: marshal %s %q: %w", entry.Kind, entry.ID, err)
 	}
 	return data, nil
+}
+
+func (s *sqliteTimeline) CopyTo(ctx context.Context, destination string, base time.Time) (int, error) {
+	const query = `WITH ordered AS (
+		SELECT kind, payload, created_at, row_number() OVER (ORDER BY id) - 1 AS seq
+		FROM timeline WHERE session_id = ?
+	), stamped AS (
+		SELECT *, ? + seq / 4096 AS ms FROM ordered
+	)
+	INSERT INTO timeline (id, session_id, kind, payload, created_at)
+	SELECT printf('%08x-%04x-7%03x-80%s-%s', ms >> 16, ms & 65535, seq % 4096,
+		lower(hex(randomblob(1))), lower(hex(randomblob(6)))), ?, kind, payload, created_at
+	FROM stamped`
+
+	result, err := s.db.ExecContext(ctx, query, s.sessionID, base.UnixMilli(), destination)
+	if err != nil {
+		return 0, fmt.Errorf("timeline: copy session %q: %w", s.sessionID, err)
+	}
+	count, err := result.RowsAffected()
+	return int(count), err
 }
 
 // Get retrieves an entry by its ID within this session.

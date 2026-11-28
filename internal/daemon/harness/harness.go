@@ -277,6 +277,21 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 	}
 }
 
+func DeleteCheckpoints(ctx context.Context, tx *sql.Tx, threadID string) error {
+	var exists bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'checkpoints')`).Scan(&exists)
+	if err != nil || !exists {
+		return err
+	}
+
+	for _, table := range []string{"checkpoint_writes", "checkpoint_blobs", "checkpoints"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE thread_id = ?", threadID); err != nil {
+			return fmt.Errorf("delete %s for %q: %w", table, threadID, err)
+		}
+	}
+	return nil
+}
+
 func (h *harness) prepareInput(ctx context.Context, input Input, state State) (graph.Update[State], message.Message, []RuleLoaded, error) {
 	if !input.HasInteractiveContent() {
 		if len(state.PendingPermissions) > 0 {
