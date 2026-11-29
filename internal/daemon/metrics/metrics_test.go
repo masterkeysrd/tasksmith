@@ -102,7 +102,7 @@ func scoped(session, parent string) context.Context {
 
 func llmCall(model string, cost int64, priced bool, tier string) metrics.LLMCall {
 	return metrics.LLMCall{
-		Provider: "p", Model: model, Purpose: metrics.PurposeChat, Status: metrics.StatusOK,
+		Provider: "p", Model: model, Purpose: api.PurposeChat, Status: metrics.StatusOK,
 		Tokens:   api.UsageTokens{Input: 100, Output: 10, CacheRead: 60, CacheWrite: 20},
 		Cost:     metrics.Cost{Total: cost},
 		CostTier: tier, Priced: priced, Duration: 250 * time.Millisecond,
@@ -153,10 +153,10 @@ func TestHelpersWriteNonZeroMeasurementsAndAlwaysDuration(t *testing.T) {
 		t.Fatalf("entries=%v err=%v", entries, err)
 	}
 	e := entries[0]
-	if len(e.Measurements) != 1 || e.Measurements[0].Metric != metrics.LatencyDuration {
+	if len(e.Measurements) != 1 || e.Measurements[0].Metric != api.LatencyDuration {
 		t.Fatalf("measurements = %+v", e.Measurements)
 	}
-	if e.Attr(metrics.AttrPriced) != "false" || e.Attr(metrics.AttrCostTier) != "" || e.Agent != "build" || e.WorkspaceRoot != "/ws" {
+	if e.Attr(api.AttrPriced) != "false" || e.Attr(api.AttrCostTier) != "" || e.Agent != "build" || e.WorkspaceRoot != "/ws" {
 		t.Fatalf("unexpected entry %+v", e)
 	}
 }
@@ -245,7 +245,7 @@ func TestChildModelAndCacheHistory(t *testing.T) {
 	fast.Billing = metrics.BillingQuota
 	fast.Tokens.CacheRead = 5
 	title := llmCall("title", 10, true, "")
-	title.Purpose = metrics.PurposeTitle
+	title.Purpose = api.PurposeTitle
 	for _, r := range []struct {
 		ctx  context.Context
 		call metrics.LLMCall
@@ -276,10 +276,10 @@ func TestQueryGroupingAndFilters(t *testing.T) {
 	}
 
 	res, err := s.Query(ctx, api.MetricsQuery{
-		Kind:       string(metrics.KindLLMCall),
-		Aggregates: []api.MetricsAggregate{{Metric: string(metrics.CostTotal), Func: string(metrics.AggSum)}},
+		Kind:       api.KindLLMCall,
+		Aggregates: []api.MetricsAggregate{{Metric: api.CostTotal, Func: api.AggSum}},
 		GroupBy:    []string{"attr.model"},
-		Bucket:     string(metrics.BucketDay),
+		Bucket:     api.BucketDay,
 		Filter:     api.MetricsFilter{WorkspaceRoot: "/ws", Attrs: map[string]string{"provider": "p"}},
 		Since:      time.Now().Add(-time.Hour),
 	})
@@ -290,13 +290,13 @@ func TestQueryGroupingAndFilters(t *testing.T) {
 		t.Fatalf("rows = %+v", res.Rows)
 	}
 	first := res.Rows[0]
-	if first.Group["attr.model"] != "m1" || first.Count != 2 || first.Values[string(metrics.CostTotal)] != 400 || first.Bucket.IsZero() {
+	if first.Group["attr.model"] != "m1" || first.Count != 2 || first.Values[api.CostTotal] != 400 || first.Bucket.IsZero() {
 		t.Fatalf("first row = %+v", first)
 	}
 
 	maxRes, err := s.Query(ctx, api.MetricsQuery{
-		Kind:       string(metrics.KindLLMCall),
-		Aggregates: []api.MetricsAggregate{{Metric: string(metrics.CostTotal), Func: string(metrics.AggMax)}},
+		Kind:       api.KindLLMCall,
+		Aggregates: []api.MetricsAggregate{{Metric: api.CostTotal, Func: api.AggMax}},
 		GroupBy:    []string{"attr.model"},
 		Filter:     api.MetricsFilter{WorkspaceRoot: "/ws", Attrs: map[string]string{"provider": "p"}},
 		Since:      time.Now().Add(-time.Hour),
@@ -304,13 +304,13 @@ func TestQueryGroupingAndFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(maxRes.Rows) != 2 || maxRes.Rows[0].Values[string(metrics.CostTotal)] != 300 {
+	if len(maxRes.Rows) != 2 || maxRes.Rows[0].Values[api.CostTotal] != 300 {
 		t.Fatalf("max rows = %+v", maxRes.Rows)
 	}
 
 	countRes, err := s.Query(ctx, api.MetricsQuery{
-		Kind:       string(metrics.KindLLMCall),
-		Aggregates: []api.MetricsAggregate{{Metric: string(metrics.LatencyTTFT), Func: string(metrics.AggCount)}},
+		Kind:       api.KindLLMCall,
+		Aggregates: []api.MetricsAggregate{{Metric: api.LatencyTTFT, Func: api.AggCount}},
 		Filter:     api.MetricsFilter{WorkspaceRoot: "/ws"},
 	})
 	if err != nil {
@@ -318,27 +318,27 @@ func TestQueryGroupingAndFilters(t *testing.T) {
 	}
 	// The three calls above recorded a duration but no time to first token, so
 	// the per-metric count is zero while the record count is three.
-	if len(countRes.Rows) != 1 || countRes.Rows[0].Count != 3 || countRes.Rows[0].Values[string(metrics.LatencyTTFT)] != 0 {
+	if len(countRes.Rows) != 1 || countRes.Rows[0].Count != 3 || countRes.Rows[0].Values[api.LatencyTTFT] != 0 {
 		t.Fatalf("count rows = %+v", countRes.Rows)
 	}
 
 	durRes, err := s.Query(ctx, api.MetricsQuery{
-		Kind:       string(metrics.KindLLMCall),
-		Aggregates: []api.MetricsAggregate{{Metric: string(metrics.LatencyDuration), Func: string(metrics.AggCount)}},
+		Kind:       api.KindLLMCall,
+		Aggregates: []api.MetricsAggregate{{Metric: api.LatencyDuration, Func: api.AggCount}},
 		Filter:     api.MetricsFilter{WorkspaceRoot: "/ws"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(durRes.Rows) != 1 || durRes.Rows[0].Values[string(metrics.LatencyDuration)] != 3 {
+	if len(durRes.Rows) != 1 || durRes.Rows[0].Values[api.LatencyDuration] != 3 {
 		t.Fatalf("duration count rows = %+v", durRes.Rows)
 	}
 
 	one, err := s.Query(ctx, api.MetricsQuery{
-		Aggregates: []api.MetricsAggregate{{Metric: string(metrics.CostTotal), Func: string(metrics.AggSum)}},
+		Aggregates: []api.MetricsAggregate{{Metric: api.CostTotal, Func: api.AggSum}},
 		Filter:     api.MetricsFilter{SessionID: "s2", IncludeChildren: true},
 	})
-	if err != nil || len(one.Rows) != 1 || one.Rows[0].Values[string(metrics.CostTotal)] != 50 {
+	if err != nil || len(one.Rows) != 1 || one.Rows[0].Values[api.CostTotal] != 50 {
 		t.Fatalf("session filter: %+v err=%v", one, err)
 	}
 }
@@ -395,14 +395,14 @@ func TestSummaryAndFlushOnClose(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Record(ws, metrics.Record{Kind: metrics.KindToolCall}); err != metrics.ErrClosed {
+	if err := s.Record(ws, metrics.Record{Kind: api.KindToolCall}); err != metrics.ErrClosed {
 		t.Fatalf("Record after close = %v", err)
 	}
 }
 
 func chatCall(read, write int64) metrics.LLMCall {
 	return metrics.LLMCall{
-		Provider: "p", Model: "m", Purpose: metrics.PurposeChat, Status: metrics.StatusOK, Priced: true,
+		Provider: "p", Model: "m", Purpose: api.PurposeChat, Status: metrics.StatusOK, Priced: true,
 		Tokens: api.UsageTokens{Input: 1000, CacheRead: read, CacheWrite: write},
 	}
 }
@@ -415,7 +415,7 @@ func TestCacheMissAnalysis(t *testing.T) {
 	_ = metrics.RecordLLMCall(ctx, live, chatCall(500, 100)) // warm
 	_ = metrics.RecordLLMCall(ctx, live, chatCall(0, 600))   // miss
 	_ = metrics.RecordLLMCall(ctx, live, chatCall(600, 0))   // warm again
-	_ = metrics.RecordLLMCall(ctx, live, metrics.LLMCall{Provider: "p", Model: "m", Purpose: metrics.PurposeCompaction, Status: metrics.StatusOK})
+	_ = metrics.RecordLLMCall(ctx, live, metrics.LLMCall{Provider: "p", Model: "m", Purpose: api.PurposeCompaction, Status: metrics.StatusOK})
 	_ = metrics.RecordLLMCall(ctx, live, chatCall(0, 200)) // drop after compaction: rebuild, not a miss
 
 	u, err := live.SessionUsage(ctx, "s1")

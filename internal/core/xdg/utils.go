@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // WorkspacesHome returns the root directory for all workspaces (<DataHome>/workspaces).
@@ -43,6 +44,29 @@ func LogFilePath(filename string) (string, error) {
 // "brain.sock" or "brain.lock") inside the application's runtime directory.
 func SocketPath(name string) (string, error) {
 	return SubRuntimeDir(name)
+}
+
+// DefaultSocketPath returns the default XDG runtime Unix domain socket path
+// ("brain.sock") the daemon serves.
+func DefaultSocketPath() (string, error) {
+	return SocketPath("brain.sock")
+}
+
+// DefaultLockPath returns the default XDG runtime lockfile path ("brain.lock")
+// paired with [DefaultSocketPath].
+func DefaultLockPath() (string, error) {
+	return SocketPath("brain.lock")
+}
+
+// LockPathForSocket returns the lockfile path paired with a socket path: the
+// same directory and base name with a ".lock" extension. A socket that does
+// not end in ".sock" gets ".lock" appended.
+func LockPathForSocket(socketPath string) string {
+	base := filepath.Clean(strings.TrimSpace(socketPath))
+	if before, ok := strings.CutSuffix(base, ".sock"); ok {
+		return before + ".lock"
+	}
+	return base + ".lock"
 }
 
 // HistoryDir returns the directory path for persistent history files

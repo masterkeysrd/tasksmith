@@ -6,28 +6,27 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
 // statsSummaryMetrics are the summed measurements of one model group.
-var statsSummaryMetrics = []metrics.Metric{
-	metrics.TokensInput, metrics.TokensOutput, metrics.TokensCacheRead, metrics.TokensCacheWrite,
-	metrics.LatencyDuration, metrics.LatencyTTFT, metrics.LatencyProcessing, metrics.LatencyGeneration,
-	metrics.CostTotal,
+var statsSummaryMetrics = []string{
+	api.TokensInput, api.TokensOutput, api.TokensCacheRead, api.TokensCacheWrite,
+	api.LatencyDuration, api.LatencyTTFT, api.LatencyProcessing, api.LatencyGeneration,
+	api.CostTotal,
 }
 
 // statsCountMetrics are measured per call, so their counts are the correct
 // denominators for the averages /stats shows. Zero measurements are never
 // recorded, so a metric recorded on only some calls would otherwise be
 // averaged over every call and understate the result.
-var statsCountMetrics = []metrics.Metric{
-	metrics.LatencyDuration, metrics.LatencyTTFT, metrics.LatencyProcessing, metrics.LatencyGeneration,
-	metrics.CostTotal,
+var statsCountMetrics = []string{
+	api.LatencyDuration, api.LatencyTTFT, api.LatencyProcessing, api.LatencyGeneration,
+	api.CostTotal,
 }
 
 // statsMaxMetrics are the worst-case latencies shown next to their averages.
-var statsMaxMetrics = []metrics.Metric{metrics.LatencyDuration, metrics.LatencyTTFT}
+var statsMaxMetrics = []string{api.LatencyDuration, api.LatencyTTFT}
 
 // statsModel carries one model's measurements over the selected range.
 type statsModel struct {
@@ -167,7 +166,7 @@ func buildStats(summary, counts, maxes api.MetricsResult) statsData {
 	order := []string{}
 	byModel := func(res api.MetricsResult, apply func(m *statsModel, row api.MetricsRow)) {
 		for _, row := range res.Rows {
-			key := row.Group["attr.model"]
+			key := row.Group[api.AttrPrefix+api.AttrModel]
 			m, ok := index[key]
 			if !ok {
 				m = &statsModel{Model: key}
@@ -180,26 +179,26 @@ func buildStats(summary, counts, maxes api.MetricsResult) statsData {
 
 	byModel(summary, func(m *statsModel, row api.MetricsRow) {
 		m.Calls += row.Count
-		m.Tokens.Input += row.Values[string(metrics.TokensInput)]
-		m.Tokens.Output += row.Values[string(metrics.TokensOutput)]
-		m.Tokens.CacheRead += row.Values[string(metrics.TokensCacheRead)]
-		m.Tokens.CacheWrite += row.Values[string(metrics.TokensCacheWrite)]
-		m.CostNano += row.Values[string(metrics.CostTotal)]
-		m.DurationMS += row.Values[string(metrics.LatencyDuration)]
-		m.TTFTMS += row.Values[string(metrics.LatencyTTFT)]
-		m.ProcessingMS += row.Values[string(metrics.LatencyProcessing)]
-		m.GenerationMS += row.Values[string(metrics.LatencyGeneration)]
+		m.Tokens.Input += row.Values[api.TokensInput]
+		m.Tokens.Output += row.Values[api.TokensOutput]
+		m.Tokens.CacheRead += row.Values[api.TokensCacheRead]
+		m.Tokens.CacheWrite += row.Values[api.TokensCacheWrite]
+		m.CostNano += row.Values[api.CostTotal]
+		m.DurationMS += row.Values[api.LatencyDuration]
+		m.TTFTMS += row.Values[api.LatencyTTFT]
+		m.ProcessingMS += row.Values[api.LatencyProcessing]
+		m.GenerationMS += row.Values[api.LatencyGeneration]
 	})
 	byModel(counts, func(m *statsModel, row api.MetricsRow) {
-		m.DurationN += row.Values[string(metrics.LatencyDuration)]
-		m.TTFTN += row.Values[string(metrics.LatencyTTFT)]
-		m.ProcessingN += row.Values[string(metrics.LatencyProcessing)]
-		m.GenerationN += row.Values[string(metrics.LatencyGeneration)]
-		m.CostN += row.Values[string(metrics.CostTotal)]
+		m.DurationN += row.Values[api.LatencyDuration]
+		m.TTFTN += row.Values[api.LatencyTTFT]
+		m.ProcessingN += row.Values[api.LatencyProcessing]
+		m.GenerationN += row.Values[api.LatencyGeneration]
+		m.CostN += row.Values[api.CostTotal]
 	})
 	byModel(maxes, func(m *statsModel, row api.MetricsRow) {
-		m.MaxDurationMS = max(m.MaxDurationMS, row.Values[string(metrics.LatencyDuration)])
-		m.MaxTTFTMS = max(m.MaxTTFTMS, row.Values[string(metrics.LatencyTTFT)])
+		m.MaxDurationMS = max(m.MaxDurationMS, row.Values[api.LatencyDuration])
+		m.MaxTTFTMS = max(m.MaxTTFTMS, row.Values[api.LatencyTTFT])
 	})
 
 	out := make([]statsModel, 0, len(order))

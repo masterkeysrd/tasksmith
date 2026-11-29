@@ -25,10 +25,10 @@ import (
 	openaiopt "github.com/openai/openai-go/v3/option"
 	"google.golang.org/genai"
 
+	tsapi "github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
 
@@ -566,7 +566,7 @@ func antigravitySessionMiddleware() llm.Middleware {
 		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			if req != nil {
 				sc, ok := scope.From(ctx)
-				if ok && sc.Purpose != string(metrics.PurposeTitle) && (sc.SessionID != "" || sc.TurnID != "") {
+				if ok && sc.Purpose != tsapi.PurposeTitle && (sc.SessionID != "" || sc.TurnID != "") {
 					extensions := make(map[string]llm.Extension, len(req.Extensions)+1)
 					maps.Copy(extensions, req.Extensions)
 
@@ -610,7 +610,7 @@ func anthropicCachingMiddleware() llm.Middleware {
 		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			if req != nil {
 				skip := false
-				if sc, ok := scope.From(ctx); ok && sc.Purpose == string(metrics.PurposeTitle) {
+				if sc, ok := scope.From(ctx); ok && sc.Purpose == tsapi.PurposeTitle {
 					skip = true
 				}
 				if !skip {

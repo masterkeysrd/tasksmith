@@ -48,16 +48,16 @@ func RecordLLMCall(ctx context.Context, r Recorder, c LLMCall) error {
 		return nil
 	}
 	rec := Record{
-		Kind:   KindLLMCall,
+		Kind:   api.KindLLMCall,
 		Status: c.Status,
 		Attrs: attrs(
-			AttrProvider, c.Provider,
-			AttrModel, c.Model,
-			AttrPurpose, string(c.Purpose),
-			AttrCostTier, c.CostTier,
-			AttrPriced, strconv.FormatBool(c.Priced),
-			AttrBilling, c.Billing,
-			AttrErrorKind, c.ErrorKind,
+			api.AttrProvider, c.Provider,
+			api.AttrModel, c.Model,
+			api.AttrPurpose, string(c.Purpose),
+			api.AttrCostTier, c.CostTier,
+			api.AttrPriced, strconv.FormatBool(c.Priced),
+			api.AttrBilling, c.Billing,
+			api.AttrErrorKind, c.ErrorKind,
 		),
 	}
 	add := func(m Metric, v int64) {
@@ -65,21 +65,21 @@ func RecordLLMCall(ctx context.Context, r Recorder, c LLMCall) error {
 			rec.Measurements = append(rec.Measurements, Measurement{Metric: m, Value: v})
 		}
 	}
-	add(TokensInput, c.Tokens.Input)
-	add(TokensOutput, c.Tokens.Output)
-	add(TokensCacheRead, c.Tokens.CacheRead)
-	add(TokensCacheWrite, c.Tokens.CacheWrite)
-	add(TokensReasoning, c.Tokens.Reasoning)
-	add(CostInput, c.Cost.Input)
-	add(CostOutput, c.Cost.Output)
-	add(CostCacheRead, c.Cost.CacheRead)
-	add(CostCacheWrite, c.Cost.CacheWrite)
-	add(CostReasoning, c.Cost.Reasoning)
-	add(CostTotal, c.Cost.Total)
-	rec.Measurements = append(rec.Measurements, Measurement{Metric: LatencyDuration, Value: c.Duration.Milliseconds()})
-	add(LatencyTTFT, c.TTFT.Milliseconds())
-	add(LatencyProcessing, c.Processing.Milliseconds())
-	add(LatencyGeneration, c.Generation.Milliseconds())
+	add(api.TokensInput, c.Tokens.Input)
+	add(api.TokensOutput, c.Tokens.Output)
+	add(api.TokensCacheRead, c.Tokens.CacheRead)
+	add(api.TokensCacheWrite, c.Tokens.CacheWrite)
+	add(api.TokensReasoning, c.Tokens.Reasoning)
+	add(api.CostInput, c.Cost.Input)
+	add(api.CostOutput, c.Cost.Output)
+	add(api.CostCacheRead, c.Cost.CacheRead)
+	add(api.CostCacheWrite, c.Cost.CacheWrite)
+	add(api.CostReasoning, c.Cost.Reasoning)
+	add(api.CostTotal, c.Cost.Total)
+	rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LatencyDuration, Value: c.Duration.Milliseconds()})
+	add(api.LatencyTTFT, c.TTFT.Milliseconds())
+	add(api.LatencyProcessing, c.Processing.Milliseconds())
+	add(api.LatencyGeneration, c.Generation.Milliseconds())
 	return r.Record(ctx, rec)
 }
 
@@ -89,14 +89,14 @@ func RecordToolCall(ctx context.Context, r Recorder, c ToolCall) error {
 		return nil
 	}
 	return r.Record(ctx, Record{
-		Kind:   KindToolCall,
+		Kind:   api.KindToolCall,
 		Status: c.Status,
 		Attrs: attrs(
-			AttrTool, c.Tool,
-			AttrToolCallID, c.ToolCallID,
-			AttrErrorKind, c.ErrorKind,
+			api.AttrTool, c.Tool,
+			api.AttrToolCallID, c.ToolCallID,
+			api.AttrErrorKind, c.ErrorKind,
 		),
-		Measurements: []Measurement{{Metric: LatencyDuration, Value: c.Duration.Milliseconds()}},
+		Measurements: []Measurement{{Metric: api.LatencyDuration, Value: c.Duration.Milliseconds()}},
 	})
 }
 
@@ -121,23 +121,23 @@ func RecordFileChange(ctx context.Context, r Recorder, c api.FileChange) error {
 		revert = "true"
 	}
 	rec := Record{
-		Kind:   KindFileChange,
+		Kind:   api.KindFileChange,
 		Status: StatusOK,
 		Attrs: attrs(
-			AttrTool, c.Tool,
-			AttrToolCallID, c.ToolCallID,
-			AttrPath, c.Path,
-			AttrSource, string(c.Source),
-			AttrChange, string(c.Kind),
-			AttrRevert, revert,
+			api.AttrTool, c.Tool,
+			api.AttrToolCallID, c.ToolCallID,
+			api.AttrPath, c.Path,
+			api.AttrSource, string(c.Source),
+			api.AttrChange, string(c.Kind),
+			api.AttrRevert, revert,
 		),
-		Measurements: []Measurement{{Metric: FilesChanged, Value: 1}},
+		Measurements: []Measurement{{Metric: api.FilesChanged, Value: 1}},
 	}
 	if c.Additions != 0 {
-		rec.Measurements = append(rec.Measurements, Measurement{Metric: LinesAdded, Value: int64(c.Additions)})
+		rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LinesAdded, Value: int64(c.Additions)})
 	}
 	if c.Deletions != 0 {
-		rec.Measurements = append(rec.Measurements, Measurement{Metric: LinesRemoved, Value: int64(c.Deletions)})
+		rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LinesRemoved, Value: int64(c.Deletions)})
 	}
 	return r.Record(ctx, rec)
 }

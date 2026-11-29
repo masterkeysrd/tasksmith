@@ -187,12 +187,105 @@ type UsageSummary struct {
 	Previous *UsageGroup `json:"previous,omitempty"`
 }
 
+// Purpose values.
+const (
+	PurposeChat       = "chat"
+	PurposeCompaction = "compaction"
+	PurposeTitle      = "title"
+	// PurposePermissionReview labels inference performed by the auto-mode
+	// permission reviewer rather than the conversational agent.
+	PurposePermissionReview = "permission_review"
+)
+
+// Kinds written by TaskSmith.
+const (
+	KindLLMCall    = "llm_call"
+	KindToolCall   = "tool_call"
+	KindFileChange = "file_change"
+	// KindPermissionReview records one auto-mode permission-reviewer outcome
+	// (including deferrals), separate from the llm_call inference record.
+	KindPermissionReview = "permission_review"
+)
+
+// Attribute keys written by TaskSmith.
+const (
+	AttrProvider   = "provider"
+	AttrModel      = "model"
+	AttrPurpose    = "purpose"
+	AttrCostTier   = "cost_tier"
+	AttrPriced     = "priced"
+	AttrBilling    = "billing"
+	AttrErrorKind  = "error_kind"
+	AttrTool       = "tool"
+	AttrToolCallID = "tool_call_id"
+	AttrPath       = "path"
+	AttrSource     = "source"
+	AttrChange     = "change"
+	AttrRevert     = "revert"
+
+	AttrOutcome      = "outcome"
+	AttrRequestClass = "request_class"
+	AttrDecision     = "decision_scope"
+	AttrRubricDigest = "rubric_digest"
+)
+
+// Metric names written by TaskSmith.
+const (
+	TokensInput      = "tokens.input"
+	TokensOutput     = "tokens.output"
+	TokensCacheRead  = "tokens.cache_read"
+	TokensCacheWrite = "tokens.cache_write"
+	TokensReasoning  = "tokens.reasoning"
+
+	CostInput      = "cost.input"
+	CostOutput     = "cost.output"
+	CostCacheRead  = "cost.cache_read"
+	CostCacheWrite = "cost.cache_write"
+	CostReasoning  = "cost.reasoning"
+	CostTotal      = "cost.total"
+
+	LatencyDuration   = "latency.duration_ms"
+	LatencyTTFT       = "latency.ttft_ms"
+	LatencyProcessing = "latency.processing_ms"
+	LatencyGeneration = "latency.generation_ms"
+
+	LinesAdded   = "lines.added"
+	LinesRemoved = "lines.removed"
+	FilesChanged = "files.changed"
+)
+
+// AggFunc is an aggregate function over a metric.
+type AggFunc string
+
+// Aggregate functions. COUNT is per-metric: it counts only records that
+// recorded the metric, so sum/COUNT is the mean over the calls that measured
+// it rather than over all calls.
+const (
+	AggSum   AggFunc = "sum"
+	AggMin   AggFunc = "min"
+	AggMax   AggFunc = "max"
+	AggCount AggFunc = "count"
+)
+
+type Bucket string
+
+// Time buckets.
+const (
+	BucketNone  Bucket = ""
+	BucketHour  Bucket = "hour"
+	BucketDay   Bucket = "day"
+	BucketWeek  Bucket = "week"
+	BucketMonth Bucket = "month"
+)
+
+const AttrPrefix = "attr."
+
 // MetricsQuery is the request body of POST /v1/metrics/query.
 type MetricsQuery struct {
 	Kind       string             `json:"kind,omitempty"`
 	Aggregates []MetricsAggregate `json:"aggregates,omitempty"`
 	GroupBy    []string           `json:"group_by,omitempty"`
-	Bucket     string             `json:"bucket,omitempty"`
+	Bucket     Bucket             `json:"bucket,omitempty"`
 	Filter     MetricsFilter      `json:"filter"`
 	Since      time.Time          `json:"since"`
 	Until      time.Time          `json:"until"`
@@ -200,8 +293,8 @@ type MetricsQuery struct {
 
 // MetricsAggregate selects a metric and aggregate function (sum, min, max).
 type MetricsAggregate struct {
-	Metric string `json:"metric"`
-	Func   string `json:"func,omitempty"`
+	Metric string  `json:"metric"`
+	Func   AggFunc `json:"func,omitempty"`
 }
 
 // MetricsFilter restricts the records a [MetricsQuery] considers.

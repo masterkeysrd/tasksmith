@@ -10,7 +10,6 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 )
 
 func (r *Registry) registerStatsCommand() {
@@ -90,7 +89,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		rng := statsRanges[rangeIdx()]
 		// Chat calls only: compaction re-reads a whole context and title
 		// generation is a tiny call, so both would distort prompt speed.
-		filter := api.MetricsFilter{Attrs: map[string]string{metrics.AttrPurpose: string(metrics.PurposeChat)}}
+		filter := api.MetricsFilter{Attrs: map[string]string{api.AttrPurpose: api.PurposeChat}}
 		if tab() == usageTabSession {
 			session := store.GetSession()
 			if session.Session == nil {
@@ -102,7 +101,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 			filter.IncludeChildren = true
 		}
 		base := api.MetricsQuery{
-			Kind:   string(metrics.KindLLMCall),
+			Kind:   api.KindLLMCall,
 			Filter: filter,
 			Since:  rng.since(now),
 		}
@@ -124,17 +123,19 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 				}
 				base.Filter.WorkspaceRoot = ws.RootDir
 			}
-			summary, err := queryStats(ctx, c, base, metricsAgg(statsSummaryMetrics, metrics.AggSum), []string{"attr.model"})
+
+			groupBy := []string{api.AttrPrefix + api.AttrModel}
+			summary, err := queryStats(ctx, c, base, metricsAgg(statsSummaryMetrics, api.AggSum), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
 				return
 			}
-			counts, err := queryStats(ctx, c, base, metricsAgg(statsCountMetrics, metrics.AggCount), []string{"attr.model"})
+			counts, err := queryStats(ctx, c, base, metricsAgg(statsCountMetrics, api.AggCount), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
 				return
 			}
-			maxes, err := queryStats(ctx, c, base, metricsAgg(statsMaxMetrics, metrics.AggMax), []string{"attr.model"})
+			maxes, err := queryStats(ctx, c, base, metricsAgg(statsMaxMetrics, api.AggMax), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
 				return
@@ -198,10 +199,10 @@ type statsQuerier interface {
 }
 
 // metricsAgg builds one aggregate function over a list of metrics.
-func metricsAgg(ms []metrics.Metric, fn metrics.AggFunc) []api.MetricsAggregate {
+func metricsAgg(ms []string, fn api.AggFunc) []api.MetricsAggregate {
 	out := make([]api.MetricsAggregate, len(ms))
 	for i, m := range ms {
-		out[i] = api.MetricsAggregate{Metric: string(m), Func: string(fn)}
+		out[i] = api.MetricsAggregate{Metric: m, Func: fn}
 	}
 	return out
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/api"
+
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
@@ -53,48 +55,6 @@ type Measurement struct {
 // Purpose identifies why an LLM call was made.
 type Purpose string
 
-// Purpose values.
-const (
-	PurposeChat       Purpose = "chat"
-	PurposeCompaction Purpose = "compaction"
-	PurposeTitle      Purpose = "title"
-	// PurposePermissionReview labels inference performed by the auto-mode
-	// permission reviewer rather than the conversational agent.
-	PurposePermissionReview Purpose = "permission_review"
-)
-
-// Kinds written by TaskSmith.
-const (
-	KindLLMCall    Kind = "llm_call"
-	KindToolCall   Kind = "tool_call"
-	KindFileChange Kind = "file_change"
-	// KindPermissionReview records one auto-mode permission-reviewer outcome
-	// (including deferrals), separate from the llm_call inference record.
-	KindPermissionReview Kind = "permission_review"
-)
-
-// Attribute keys written by TaskSmith.
-const (
-	AttrProvider   = "provider"
-	AttrModel      = "model"
-	AttrPurpose    = "purpose"
-	AttrCostTier   = "cost_tier"
-	AttrPriced     = "priced"
-	AttrBilling    = "billing"
-	AttrErrorKind  = "error_kind"
-	AttrTool       = "tool"
-	AttrToolCallID = "tool_call_id"
-	AttrPath       = "path"
-	AttrSource     = "source"
-	AttrChange     = "change"
-	AttrRevert     = "revert"
-
-	AttrOutcome      = "outcome"
-	AttrRequestClass = "request_class"
-	AttrDecision     = "decision_scope"
-	AttrRubricDigest = "rubric_digest"
-)
-
 // Billing modes recorded on llm_call records. A quota-billed call has no price
 // by design rather than a missing one, which is why it is recorded separately
 // from an unpriced per-token call.
@@ -136,43 +96,18 @@ func RecordPermissionReview(ctx context.Context, r Recorder, c PermissionReview)
 		return nil
 	}
 	return r.Record(ctx, Record{
-		Kind:   KindPermissionReview,
+		Kind:   api.KindPermissionReview,
 		Status: StatusOK,
 		Attrs: attrs(
-			AttrOutcome, c.Outcome,
-			AttrRequestClass, c.RequestClass,
-			AttrModel, c.Model,
-			AttrDecision, c.Decision,
-			AttrRubricDigest, c.RubricDigest,
+			api.AttrOutcome, c.Outcome,
+			api.AttrRequestClass, c.RequestClass,
+			api.AttrModel, c.Model,
+			api.AttrDecision, c.Decision,
+			api.AttrRubricDigest, c.RubricDigest,
 		),
-		Measurements: []Measurement{{Metric: LatencyDuration, Value: c.Duration.Milliseconds()}},
+		Measurements: []Measurement{{Metric: api.LatencyDuration, Value: c.Duration.Milliseconds()}},
 	})
 }
-
-// Metric names written by TaskSmith.
-const (
-	TokensInput      Metric = "tokens.input"
-	TokensOutput     Metric = "tokens.output"
-	TokensCacheRead  Metric = "tokens.cache_read"
-	TokensCacheWrite Metric = "tokens.cache_write"
-	TokensReasoning  Metric = "tokens.reasoning"
-
-	CostInput      Metric = "cost.input"
-	CostOutput     Metric = "cost.output"
-	CostCacheRead  Metric = "cost.cache_read"
-	CostCacheWrite Metric = "cost.cache_write"
-	CostReasoning  Metric = "cost.reasoning"
-	CostTotal      Metric = "cost.total"
-
-	LatencyDuration   Metric = "latency.duration_ms"
-	LatencyTTFT       Metric = "latency.ttft_ms"
-	LatencyProcessing Metric = "latency.processing_ms"
-	LatencyGeneration Metric = "latency.generation_ms"
-
-	LinesAdded   Metric = "lines.added"
-	LinesRemoved Metric = "lines.removed"
-	FilesChanged Metric = "files.changed"
-)
 
 // Entry is a [Record] after attribution: it carries the identity, timestamp
 // and scope fields that the [Recorder] fills in. Callers never construct it.

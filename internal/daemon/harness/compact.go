@@ -20,7 +20,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
@@ -579,7 +578,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 
 	compactCtxScope := scope.With(ctx, scope.Scope{
 		TurnID:  state.LastUserMessageID(),
-		Purpose: string(metrics.PurposeCompaction),
+		Purpose: api.PurposeCompaction,
 	})
 	messages = hydrateMessagesForLLM(n.media, n.modelInfo, messages)
 	resp, err := model.Invoke(compactCtxScope, messages)

@@ -291,7 +291,7 @@ func (r *metricsRecorder) outcomeRecords() []metrics.Record {
 	defer r.mu.Unlock()
 	var out []metrics.Record
 	for _, rec := range r.records {
-		if rec.Kind == metrics.KindPermissionReview {
+		if rec.Kind == api.KindPermissionReview {
 			out = append(out, rec)
 		}
 	}
@@ -406,7 +406,7 @@ func TestReviewApproveOnceNative(t *testing.T) {
 		t.Fatalf("expected 1 native call, got %d", gw.native.count())
 	}
 	outs := rec.outcomeRecords()
-	if len(outs) != 1 || attrValue(outs[0], metrics.AttrOutcome) != metrics.ReviewOutcomeApproved {
+	if len(outs) != 1 || attrValue(outs[0], api.AttrOutcome) != metrics.ReviewOutcomeApproved {
 		t.Fatalf("outcome records = %+v", outs)
 	}
 }
@@ -556,7 +556,7 @@ func TestReviewMalformedManifestDefers(t *testing.T) {
 		t.Fatalf("warning must dedupe per session, got %q", res2.WarnOnce)
 	}
 	outs := rec.outcomeRecords()
-	if len(outs) != 2 || attrValue(outs[0], metrics.AttrOutcome) != metrics.ReviewOutcomeInvalidManifest {
+	if len(outs) != 2 || attrValue(outs[0], api.AttrOutcome) != metrics.ReviewOutcomeInvalidManifest {
 		t.Fatalf("outcome records = %+v", outs)
 	}
 }

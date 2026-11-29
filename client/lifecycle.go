@@ -26,24 +26,20 @@ import (
 // DefaultSocketPath returns the default XDG runtime Unix domain socket path
 // ("brain.sock") the daemon serves.
 func DefaultSocketPath() (string, error) {
-	return xdg.SocketPath("brain.sock")
+	return xdg.DefaultSocketPath()
 }
 
 // DefaultLockPath returns the default XDG runtime lockfile path ("brain.lock")
 // paired with [DefaultSocketPath].
 func DefaultLockPath() (string, error) {
-	return xdg.SocketPath("brain.lock")
+	return xdg.DefaultLockPath()
 }
 
 // LockPathForSocket returns the lockfile path paired with a socket path: the
 // same directory and base name with a ".lock" extension. A socket that does
 // not end in ".sock" gets ".lock" appended.
 func LockPathForSocket(socketPath string) string {
-	base := filepath.Clean(strings.TrimSpace(socketPath))
-	if before, ok := strings.CutSuffix(base, ".sock"); ok {
-		return before + ".lock"
-	}
-	return base + ".lock"
+	return xdg.LockPathForSocket(socketPath)
 }
 
 // SpawnedDaemon describes a detached daemon child process spawned by

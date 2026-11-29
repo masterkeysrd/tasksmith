@@ -1,7 +1,6 @@
 package mentions
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -9,37 +8,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/client"
 )
-
-func ResolveWorkspace(ctx context.Context, c *client.Client, sessionID, text string, tracked []api.Attachment) []api.Attachment {
-	return Resolve(text, tracked, func(candidate string) (string, bool) {
-		query := strings.TrimSuffix(candidate, "/")
-		files, err := c.ListWorkspaceFiles(ctx, api.ListFilesRequest{
-			Query:     query,
-			SessionID: sessionID,
-			Limit:     50,
-		})
-		if err != nil {
-			return "", false
-		}
-
-		var target string
-		for _, file := range files {
-			if file.ShortPath != candidate && file.Path != query {
-				continue
-			}
-			if target != "" {
-				return "", false
-			}
-			target = file.Path
-			if file.IsDir {
-				target = strings.TrimSuffix(target, "/") + "/"
-			}
-		}
-		return target, target != ""
-	})
-}
 
 var lineRangeRe = regexp.MustCompile(`#(?:L?(\d+))(?:-L?(\d+))?$`)
 
@@ -203,23 +172,23 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 // ScanTokens parses all valid @tokens outside fenced code blocks from text.
 func ScanTokens(text string) []ScannedToken {
 	var tokens []ScannedToken
-	inFence := false
-	fenceMarker := ""
+	var fence string
 
 	for line := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
-		if !inFence {
-			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-				inFence = true
-				fenceMarker = trimmed[:3]
-				continue
-			}
-		} else {
-			if strings.HasPrefix(trimmed, fenceMarker) {
-				inFence = false
-				fenceMarker = ""
+		if fence != "" {
+			if rest, ok := strings.CutPrefix(trimmed, fence); ok && strings.TrimSpace(strings.TrimLeft(rest, fence[:1])) == "" {
+				fence = ""
 			}
 			continue
+		}
+
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			rest := strings.TrimLeft(trimmed, trimmed[:1])
+			if trimmed[0] != '`' || !strings.Contains(rest, "`") {
+				fence = trimmed[:len(trimmed)-len(rest)]
+				continue
+			}
 		}
 
 		for i := 0; i < len(line); {

@@ -6,11 +6,10 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 )
 
 func statsRow(model string, values map[string]int64, count int64) api.MetricsRow {
-	group := map[string]string{"attr.model": model}
+	group := map[string]string{api.AttrPrefix + api.AttrModel: model}
 	if model == "" {
 		group = map[string]string{}
 	}
@@ -50,25 +49,25 @@ func TestPromptTokensExcludesOnlyCacheReads(t *testing.T) {
 func TestBuildStatsMergesSumsCountsAndMaxes(t *testing.T) {
 	summary := api.MetricsResult{Rows: []api.MetricsRow{
 		statsRow("opus", map[string]int64{
-			string(metrics.TokensInput): 1000, string(metrics.TokensCacheRead): 500,
-			string(metrics.TokensOutput): 200, string(metrics.LatencyProcessing): 500,
-			string(metrics.LatencyGeneration): 2000, string(metrics.LatencyDuration): 4000,
-			string(metrics.LatencyTTFT): 800, string(metrics.CostTotal): 1200,
+			api.TokensInput: 1000, api.TokensCacheRead: 500,
+			api.TokensOutput: 200, api.LatencyProcessing: 500,
+			api.LatencyGeneration: 2000, api.LatencyDuration: 4000,
+			api.LatencyTTFT: 800, api.CostTotal: 1200,
 		}, 4),
-		statsRow("", map[string]int64{string(metrics.TokensInput): 50, string(metrics.TokensOutput): 10}, 1),
+		statsRow("", map[string]int64{api.TokensInput: 50, api.TokensOutput: 10}, 1),
 	}}
 	counts := api.MetricsResult{Rows: []api.MetricsRow{
 		// Two of the four calls recorded processing and generation; none of the
 		// unknown-model calls recorded anything.
 		statsRow("opus", map[string]int64{
-			string(metrics.LatencyProcessing): 2, string(metrics.LatencyGeneration): 3,
-			string(metrics.LatencyDuration): 4, string(metrics.LatencyTTFT): 4,
-			string(metrics.CostTotal): 3,
+			api.LatencyProcessing: 2, api.LatencyGeneration: 3,
+			api.LatencyDuration: 4, api.LatencyTTFT: 4,
+			api.CostTotal: 3,
 		}, 4),
 	}}
 	maxes := api.MetricsResult{Rows: []api.MetricsRow{
 		statsRow("opus", map[string]int64{
-			string(metrics.LatencyDuration): 1900, string(metrics.LatencyTTFT): 640,
+			api.LatencyDuration: 1900, api.LatencyTTFT: 640,
 		}, 4),
 	}}
 

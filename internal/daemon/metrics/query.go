@@ -13,38 +13,10 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-// AggFunc is an aggregate function over a metric.
-type AggFunc string
-
-// Aggregate functions. COUNT is per-metric: it counts only records that
-// recorded the metric, so sum/COUNT is the mean over the calls that measured
-// it rather than over all calls.
-const (
-	AggSum   AggFunc = "sum"
-	AggMin   AggFunc = "min"
-	AggMax   AggFunc = "max"
-	AggCount AggFunc = "count"
-)
-
-// Bucket is a time bucket size.
-type Bucket string
-
-// Time buckets.
-const (
-	BucketNone  Bucket = ""
-	BucketHour  Bucket = "hour"
-	BucketDay   Bucket = "day"
-	BucketWeek  Bucket = "week"
-	BucketMonth Bucket = "month"
-)
-
 // Dimension is a column name (workspace_root, session_id, parent_session_id,
 // turn_id, message_id, agent, status, kind) or an attr key prefixed with
 // "attr." (e.g. "attr.model").
 type Dimension string
-
-// AttrPrefix prefixes attr keys used as a [Dimension].
-const AttrPrefix = "attr."
 
 // ErrInvalidQuery is returned for malformed queries.
 var ErrInvalidQuery = errors.New("metrics: invalid query")
@@ -71,7 +43,7 @@ func dimensionExpr(d Dimension) (string, []any, error) {
 		return expr, nil, nil
 	}
 
-	if key, ok := strings.CutPrefix(name, AttrPrefix); ok {
+	if key, ok := strings.CutPrefix(name, api.AttrPrefix); ok {
 		if !identPattern.MatchString(key) {
 			return "", nil, fmt.Errorf("%w: invalid attr key %q", ErrInvalidQuery, key)
 		}
@@ -80,15 +52,15 @@ func dimensionExpr(d Dimension) (string, []any, error) {
 	return "", nil, fmt.Errorf("%w: unknown dimension %q", ErrInvalidQuery, name)
 }
 
-func bucketExpr(b Bucket) (string, error) {
+func bucketExpr(b api.Bucket) (string, error) {
 	switch b {
-	case BucketHour:
+	case api.BucketHour:
 		return "strftime('%Y-%m-%dT%H:00:00Z', r.created_at)", nil
-	case BucketDay:
+	case api.BucketDay:
 		return "strftime('%Y-%m-%dT00:00:00Z', r.created_at)", nil
-	case BucketWeek:
+	case api.BucketWeek:
 		return "strftime('%Y-%m-%dT00:00:00Z', date(r.created_at, 'weekday 0', '-6 days'))", nil
-	case BucketMonth:
+	case api.BucketMonth:
 		return "strftime('%Y-%m-01T00:00:00Z', r.created_at)", nil
 	}
 	return "", fmt.Errorf("%w: unknown bucket %q", ErrInvalidQuery, b)
@@ -102,8 +74,8 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		args    []any
 		groups  []string
 	)
-	if q.Bucket != "" && Bucket(q.Bucket) != BucketNone {
-		expr, err := bucketExpr(Bucket(q.Bucket))
+	if q.Bucket != "" && api.Bucket(q.Bucket) != api.BucketNone {
+		expr, err := bucketExpr(api.Bucket(q.Bucket))
 		if err != nil {
 			return "", nil, err
 		}
@@ -132,14 +104,14 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 			return "", nil, fmt.Errorf("%w: duplicate metric %q", ErrInvalidQuery, a.Metric)
 		}
 		seen[a.Metric] = true
-		switch AggFunc(a.Func) {
-		case AggSum, "":
+		switch api.AggFunc(a.Func) {
+		case api.AggSum, "":
 			selects = append(selects, "COALESCE(SUM(CASE WHEN m.metric = ? THEN m.value END), 0)")
-		case AggMin:
+		case api.AggMin:
 			selects = append(selects, "COALESCE(MIN(CASE WHEN m.metric = ? THEN m.value END), 0)")
-		case AggMax:
+		case api.AggMax:
 			selects = append(selects, "COALESCE(MAX(CASE WHEN m.metric = ? THEN m.value END), 0)")
-		case AggCount:
+		case api.AggCount:
 			// COUNT over a CASE yields the records that recorded the metric,
 			// which is the denominator a mean needs.
 			selects = append(selects, "COUNT(CASE WHEN m.metric = ? THEN 1 END)")
@@ -247,7 +219,7 @@ func RunQuery(ctx context.Context, db *sql.DB, q api.MetricsQuery) (api.MetricsR
 			values = make([]int64, len(q.Aggregates))
 			dest   []any
 		)
-		if q.Bucket != "" && Bucket(q.Bucket) != BucketNone {
+		if q.Bucket != "" && q.Bucket != api.BucketNone {
 			dest = append(dest, &bucket)
 		}
 		for i := range groups {

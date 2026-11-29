@@ -12,7 +12,6 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/mentions"
 )
 
 func (a *agent) Cancel(ctx context.Context, r sdk.CancelNotification) error {
@@ -92,7 +91,7 @@ func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (ou
 		}
 	}
 
-	out.Attachments = mentions.ResolveWorkspace(ctx, c, string(r.SessionId), strings.Join(userParts, "\n"), out.Attachments)
+	out.Attachments = c.ResolveMentions(ctx, string(r.SessionId), strings.Join(userParts, "\n"), out.Attachments)
 	return
 }
 

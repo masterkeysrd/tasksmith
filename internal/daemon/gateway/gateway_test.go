@@ -19,7 +19,6 @@ import (
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/warp"
@@ -511,7 +510,7 @@ func TestAnthropicCachingMiddleware_AutoBreakpoint(t *testing.T) {
 }
 
 func TestAnthropicCachingMiddleware_SkipsTitleCalls(t *testing.T) {
-	ctx := scope.With(context.Background(), scope.Scope{Purpose: string(metrics.PurposeTitle)})
+	ctx := scope.With(context.Background(), scope.Scope{Purpose: api.PurposeTitle})
 
 	mock := &mockCapturingProvider{}
 	gw := &gatewayImpl{

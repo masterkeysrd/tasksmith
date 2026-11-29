@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
@@ -698,7 +697,7 @@ func (s *Session) generateTitle(userText string) {
 		SessionID:       s.ID,
 		WorkspaceRoot:   s.workspace.RootDir(),
 		Agent:           sessionAgent,
-		Purpose:         string(metrics.PurposeTitle),
+		Purpose:         api.PurposeTitle,
 	})
 	resp, err := llmModel.Invoke(titleCtx, msgs)
 	if err != nil || resp == nil {

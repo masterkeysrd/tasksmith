@@ -14,7 +14,6 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/mentions"
 )
 
 // streamReconnectAttempts bounds how often the event watcher re-attaches after
@@ -720,7 +719,7 @@ func (r *run) sendPrompt(trimmed, userText string) error {
 // attachments from userText, resolving bare @filename tokens against the
 // workspace file index identically to the TUI composer.
 func (r *run) resolveMentions(userText string, existing []api.Attachment) []api.Attachment {
-	return mentions.ResolveWorkspace(r.ctx, r.c, r.sess.ID, userText, existing)
+	return r.c.ResolveMentions(r.ctx, r.sess.ID, userText, existing)
 }
 
 // loop serializes daemon events, input frames, stream failures, and signals

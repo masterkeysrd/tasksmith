@@ -61,25 +61,25 @@ func group(m map[string]*api.UsageGroup, key string) *api.UsageGroup {
 func addLLM(g *api.UsageGroup, r Record) {
 	g.Calls++
 	switch {
-	case r.Attr(AttrBilling) == BillingQuota:
+	case r.Attr(api.AttrBilling) == BillingQuota:
 		g.QuotaCalls++
-	case r.Attr(AttrPriced) != "true":
+	case r.Attr(api.AttrPriced) != "true":
 		g.UnpricedCalls++
 	}
 	if r.Status != StatusOK {
 		g.Errors++
 	}
-	g.Tokens.Input += r.Value(TokensInput)
-	g.Tokens.Output += r.Value(TokensOutput)
-	g.Tokens.CacheRead += r.Value(TokensCacheRead)
-	g.Tokens.CacheWrite += r.Value(TokensCacheWrite)
-	g.Tokens.Reasoning += r.Value(TokensReasoning)
-	g.CostNano += r.Value(CostTotal)
-	g.CostCacheReadNano += r.Value(CostCacheRead)
-	g.CostCacheWriteNano += r.Value(CostCacheWrite)
-	g.DurationMS += r.Value(LatencyDuration)
-	if r.Value(TokensInput) > api.LargeContextTokens {
-		g.LargeContextCostNano += r.Value(CostTotal)
+	g.Tokens.Input += r.Value(api.TokensInput)
+	g.Tokens.Output += r.Value(api.TokensOutput)
+	g.Tokens.CacheRead += r.Value(api.TokensCacheRead)
+	g.Tokens.CacheWrite += r.Value(api.TokensCacheWrite)
+	g.Tokens.Reasoning += r.Value(api.TokensReasoning)
+	g.CostNano += r.Value(api.CostTotal)
+	g.CostCacheReadNano += r.Value(api.CostCacheRead)
+	g.CostCacheWriteNano += r.Value(api.CostCacheWrite)
+	g.DurationMS += r.Value(api.LatencyDuration)
+	if r.Value(api.TokensInput) > api.LargeContextTokens {
+		g.LargeContextCostNano += r.Value(api.CostTotal)
 	}
 }
 
@@ -95,7 +95,7 @@ func (u *Usage) tool(name string) *api.ToolUsage {
 // Apply adds one record to the accumulator. Kinds it does not know are ignored.
 func (u *Usage) Apply(e Entry) {
 	switch e.Kind {
-	case KindLLMCall, KindToolCall, KindFileChange, KindPermissionReview:
+	case api.KindLLMCall, api.KindToolCall, api.KindFileChange, api.KindPermissionReview:
 		if u.firstAt.IsZero() || e.CreatedAt.Before(u.firstAt) {
 			u.firstAt = e.CreatedAt
 		}
@@ -104,22 +104,22 @@ func (u *Usage) Apply(e Entry) {
 		}
 	}
 	switch e.Kind {
-	case KindLLMCall:
+	case api.KindLLMCall:
 		addLLM(&u.totals, e.Record)
-		addLLM(group(u.models, e.Attr(AttrProvider)+"/"+e.Attr(AttrModel)), e.Record)
-		tier := e.Attr(AttrCostTier)
+		addLLM(group(u.models, e.Attr(api.AttrProvider)+"/"+e.Attr(api.AttrModel)), e.Record)
+		tier := e.Attr(api.AttrCostTier)
 		if tier == "" {
 			tier = BaseTierKey
 		}
 		addLLM(group(u.tiers, tier), e.Record)
-		addLLM(group(u.purposes, e.Attr(AttrPurpose)), e.Record)
+		addLLM(group(u.purposes, e.Attr(api.AttrPurpose)), e.Record)
 		u.applyCache(e)
-	case KindPermissionReview:
+	case api.KindPermissionReview:
 		if u.review == nil {
 			u.review = &api.UsagePermissionReview{Outcomes: map[string]int64{}}
 		}
 		u.review.Reviews++
-		outcome := e.Attr(AttrOutcome)
+		outcome := e.Attr(api.AttrOutcome)
 		if outcome == "" {
 			outcome = "error"
 		}
@@ -129,9 +129,9 @@ func (u *Usage) Apply(e Entry) {
 		} else {
 			u.review.Deferred++
 		}
-		u.review.DurationMS += e.Value(LatencyDuration)
-	case KindToolCall:
-		t := u.tool(e.Attr(AttrTool))
+		u.review.DurationMS += e.Value(api.LatencyDuration)
+	case api.KindToolCall:
+		t := u.tool(e.Attr(api.AttrTool))
 		t.Calls++
 		switch e.Status {
 		case StatusError:
@@ -141,20 +141,20 @@ func (u *Usage) Apply(e Entry) {
 		case StatusCanceled:
 			t.Canceled++
 		}
-		d := e.Value(LatencyDuration)
+		d := e.Value(api.LatencyDuration)
 		t.DurationMS += d
 		t.MaxDurationMS = max(t.MaxDurationMS, d)
-	case KindFileChange:
-		if e.Attr(AttrRevert) == "true" {
+	case api.KindFileChange:
+		if e.Attr(api.AttrRevert) == "true" {
 			return
 		}
-		u.changes.LinesAdded += e.Value(LinesAdded)
-		u.changes.LinesRemoved += e.Value(LinesRemoved)
-		u.changes.Files += e.Value(FilesChanged)
-		if tool := e.Attr(AttrTool); tool != "" {
+		u.changes.LinesAdded += e.Value(api.LinesAdded)
+		u.changes.LinesRemoved += e.Value(api.LinesRemoved)
+		u.changes.Files += e.Value(api.FilesChanged)
+		if tool := e.Attr(api.AttrTool); tool != "" {
 			t := u.tool(tool)
-			t.LinesAdded += e.Value(LinesAdded)
-			t.LinesRemoved += e.Value(LinesRemoved)
+			t.LinesAdded += e.Value(api.LinesAdded)
+			t.LinesRemoved += e.Value(api.LinesRemoved)
 		}
 	}
 }
@@ -168,13 +168,13 @@ func (u *Usage) applyCache(e Entry) {
 		h = &cacheHistory{}
 		u.cacheHistory[e.SessionID] = h
 	}
-	switch Purpose(e.Attr(AttrPurpose)) {
-	case PurposeCompaction:
+	switch Purpose(e.Attr(api.AttrPurpose)) {
+	case api.PurposeCompaction:
 		h.compactedSince = true
-	case PurposeChat:
-		read := e.Value(TokensCacheRead)
+	case api.PurposeChat:
+		read := e.Value(api.TokensCacheRead)
 		u.cache.Requests++
-		u.cache.InputTokens += e.Value(TokensInput)
+		u.cache.InputTokens += e.Value(api.TokensInput)
 		u.cache.CacheReadTokens += read
 		if h.havePrev && read < h.prevCacheRead {
 			if h.compactedSince {
@@ -183,7 +183,7 @@ func (u *Usage) applyCache(e Entry) {
 				u.cache.Misses++
 				u.cache.LastMissAt = e.CreatedAt
 				u.cache.LastMissGapMS = e.CreatedAt.Sub(h.prevAt).Milliseconds()
-				u.cache.LastMissRecachedTokens = e.Value(TokensCacheWrite)
+				u.cache.LastMissRecachedTokens = e.Value(api.TokensCacheWrite)
 			}
 		}
 		h.havePrev = true
@@ -308,14 +308,17 @@ func (s *Store) loadUsage(ctx context.Context, sessionID string) (*Usage, error)
 const topSessionsLimit = 10
 
 var llmMetrics = []Metric{
-	TokensInput, TokensOutput, TokensCacheRead, TokensCacheWrite, TokensReasoning,
-	CostTotal, CostCacheRead, CostCacheWrite, LatencyDuration,
+	api.TokensInput, api.TokensOutput, api.TokensCacheRead, api.TokensCacheWrite, api.TokensReasoning,
+	api.CostTotal, api.CostCacheRead, api.CostCacheWrite, api.LatencyDuration,
 }
 
 func sumAggregates(ms ...Metric) []api.MetricsAggregate {
 	out := make([]api.MetricsAggregate, len(ms))
 	for i, m := range ms {
-		out[i] = api.MetricsAggregate{Metric: string(m), Func: string(AggSum)}
+		out[i] = api.MetricsAggregate{
+			Metric: string(m),
+			Func:   api.AggSum,
+		}
 	}
 	return out
 }
@@ -324,9 +327,13 @@ func sumAggregates(ms ...Metric) []api.MetricsAggregate {
 // groups in key order plus their combined totals.
 func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string, groupKey func(api.MetricsRow) string) ([]api.UsageGroup, api.UsageGroup, error) {
 	q := base
-	q.Kind = string(KindLLMCall)
+	q.Kind = string(api.KindLLMCall)
 	q.Aggregates = sumAggregates(llmMetrics...)
-	q.GroupBy = []string{"attr.priced", "attr.billing", "status"}
+	q.GroupBy = []string{
+		api.AttrPrefix + api.AttrPriced,
+		api.AttrPrefix + api.AttrBilling,
+		"status",
+	}
 	if dim != "" {
 		q.GroupBy = append([]string{dim}, q.GroupBy...)
 	}
@@ -347,23 +354,23 @@ func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string
 		}
 		for _, t := range []*api.UsageGroup{g, &total} {
 			t.Calls += row.Count
-			if row.Group["attr.billing"] == BillingQuota {
+			if row.Group[api.AttrPrefix+api.AttrBilling] == BillingQuota {
 				t.QuotaCalls += row.Count
-			} else if row.Group["attr.priced"] != "true" {
+			} else if row.Group[api.AttrPrefix+api.AttrPriced] != "true" {
 				t.UnpricedCalls += row.Count
 			}
 			if row.Group["status"] != string(StatusOK) {
 				t.Errors += row.Count
 			}
-			t.Tokens.Input += row.Values[string(TokensInput)]
-			t.Tokens.Output += row.Values[string(TokensOutput)]
-			t.Tokens.CacheRead += row.Values[string(TokensCacheRead)]
-			t.Tokens.CacheWrite += row.Values[string(TokensCacheWrite)]
-			t.Tokens.Reasoning += row.Values[string(TokensReasoning)]
-			t.CostNano += row.Values[string(CostTotal)]
-			t.CostCacheReadNano += row.Values[string(CostCacheRead)]
-			t.CostCacheWriteNano += row.Values[string(CostCacheWrite)]
-			t.DurationMS += row.Values[string(LatencyDuration)]
+			t.Tokens.Input += row.Values[string(api.TokensInput)]
+			t.Tokens.Output += row.Values[string(api.TokensOutput)]
+			t.Tokens.CacheRead += row.Values[string(api.TokensCacheRead)]
+			t.Tokens.CacheWrite += row.Values[string(api.TokensCacheWrite)]
+			t.Tokens.Reasoning += row.Values[string(api.TokensReasoning)]
+			t.CostNano += row.Values[string(api.CostTotal)]
+			t.CostCacheReadNano += row.Values[string(api.CostCacheRead)]
+			t.CostCacheWriteNano += row.Values[string(api.CostCacheWrite)]
+			t.DurationMS += row.Values[string(api.LatencyDuration)]
 		}
 	}
 	sort.Strings(order)
@@ -390,26 +397,31 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 
 	var (
 		dim    string
-		bucket string
+		bucket api.Bucket
 	)
 	switch req.GroupBy {
 	case api.UsageGroupByModel:
-		dim = "attr.model"
+		dim = api.AttrPrefix + api.AttrModel
 	case api.UsageGroupByProvider:
-		dim = "attr.provider"
+		dim = api.AttrPrefix + api.AttrProvider
 	case api.UsageGroupByAgent:
 		dim = "agent"
 	case api.UsageGroupByPurpose:
-		dim = "attr.purpose"
+		dim = api.AttrPrefix + api.AttrPurpose
 	case api.UsageGroupByTier:
-		dim = "attr.cost_tier"
+		dim = api.AttrPrefix + api.AttrCostTier
 	case api.UsageGroupByDay:
-		bucket = string(BucketDay)
+		bucket = api.BucketDay
 	default:
 		return api.UsageSummary{}, fmt.Errorf("%w: unknown group_by %q", ErrInvalidQuery, req.GroupBy)
 	}
 
-	base := api.MetricsQuery{Filter: filter, Since: req.Since, Until: req.Until, Bucket: bucket}
+	base := api.MetricsQuery{
+		Filter: filter,
+		Since:  req.Since,
+		Until:  req.Until,
+		Bucket: bucket,
+	}
 	out := api.UsageSummary{Scope: req.Scope, GroupBy: req.GroupBy, Since: req.Since, Until: req.Until}
 
 	var err error
@@ -421,7 +433,7 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 				return BaseTierKey
 			}
 			return key
-		case bucket != "" && Bucket(bucket) != BucketNone:
+		case bucket != "" && api.Bucket(bucket) != api.BucketNone:
 			return row.Bucket.Format("2006-01-02")
 		}
 		return ""
@@ -464,8 +476,8 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 func (s *Store) summarizeSessions(ctx context.Context, base api.MetricsQuery, out *api.UsageSummary) error {
 	q := base
 	q.Bucket = ""
-	q.Kind = string(KindLLMCall)
-	q.Aggregates = sumAggregates(CostTotal)
+	q.Kind = string(api.KindLLMCall)
+	q.Aggregates = sumAggregates(api.CostTotal)
 	q.GroupBy = []string{"session_id", "workspace_root"}
 	res, err := RunQuery(ctx, s.db, q)
 	if err != nil {
@@ -479,7 +491,7 @@ func (s *Store) summarizeSessions(ctx context.Context, base api.MetricsQuery, ou
 		}
 		sessions = append(sessions, api.UsageSession{
 			SessionID: id, Workspace: row.Group["workspace_root"],
-			CostNano: row.Values[string(CostTotal)], Calls: row.Count,
+			CostNano: row.Values[string(api.CostTotal)], Calls: row.Count,
 		})
 	}
 	out.Sessions = int64(len(sessions))
@@ -494,9 +506,11 @@ func (s *Store) summarizeSessions(ctx context.Context, base api.MetricsQuery, ou
 func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *api.UsageSummary) error {
 	q := base
 	q.Bucket = ""
-	q.Kind = string(KindToolCall)
-	q.Aggregates = []api.MetricsAggregate{{Metric: string(LatencyDuration), Func: string(AggSum)}}
-	q.GroupBy = []string{"attr.tool", "status"}
+	q.Kind = string(api.KindToolCall)
+	q.Aggregates = []api.MetricsAggregate{
+		{Metric: string(api.LatencyDuration), Func: api.AggSum},
+	}
+	q.GroupBy = []string{api.AttrPrefix + api.AttrTool, "status"}
 	res, err := RunQuery(ctx, s.db, q)
 	if err != nil {
 		return err
@@ -511,7 +525,7 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		return t
 	}
 	for _, row := range res.Rows {
-		t := get(row.Group["attr.tool"])
+		t := get(row.Group[api.AttrPrefix+api.AttrTool])
 		t.Calls += row.Count
 		switch Status(row.Group["status"]) {
 		case StatusError:
@@ -521,40 +535,45 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		case StatusCanceled:
 			t.Canceled += row.Count
 		}
-		t.DurationMS += row.Values[string(LatencyDuration)]
+		t.DurationMS += row.Values[string(api.LatencyDuration)]
 	}
 	// The max aggregate shares the metric key with the sum, so it needs its own query.
 	maxQ := q
-	maxQ.Aggregates = []api.MetricsAggregate{{Metric: string(LatencyDuration), Func: string(AggMax)}}
-	maxQ.GroupBy = []string{"attr.tool"}
+	maxQ.Aggregates = []api.MetricsAggregate{
+		{Metric: string(api.LatencyDuration), Func: api.AggMax},
+	}
+	maxQ.GroupBy = []string{api.AttrPrefix + api.AttrTool}
 	maxRes, err := RunQuery(ctx, s.db, maxQ)
 	if err != nil {
 		return err
 	}
 	for _, row := range maxRes.Rows {
-		get(row.Group["attr.tool"]).MaxDurationMS = row.Values[string(LatencyDuration)]
+		get(row.Group[api.AttrPrefix+api.AttrTool]).MaxDurationMS = row.Values[string(api.LatencyDuration)]
 	}
 
 	cq := base
 	cq.Bucket = ""
-	cq.Kind = string(KindFileChange)
-	cq.Aggregates = sumAggregates(LinesAdded, LinesRemoved, FilesChanged)
-	cq.GroupBy = []string{"attr.tool", "attr.revert"}
+	cq.Kind = string(api.KindFileChange)
+	cq.Aggregates = sumAggregates(api.LinesAdded, api.LinesRemoved, api.FilesChanged)
+	cq.GroupBy = []string{
+		api.AttrPrefix + api.AttrTool,
+		api.AttrPrefix + api.AttrRevert,
+	}
 	cres, err := RunQuery(ctx, s.db, cq)
 	if err != nil {
 		return err
 	}
 	for _, row := range cres.Rows {
-		if row.Group["attr.revert"] == "true" {
+		if row.Group[api.AttrPrefix+api.AttrRevert] == "true" {
 			continue
 		}
-		out.Changes.LinesAdded += row.Values[string(LinesAdded)]
-		out.Changes.LinesRemoved += row.Values[string(LinesRemoved)]
-		out.Changes.Files += row.Values[string(FilesChanged)]
-		if name := row.Group["attr.tool"]; name != "" {
+		out.Changes.LinesAdded += row.Values[string(api.LinesAdded)]
+		out.Changes.LinesRemoved += row.Values[string(api.LinesRemoved)]
+		out.Changes.Files += row.Values[string(api.FilesChanged)]
+		if name := row.Group[api.AttrPrefix+api.AttrTool]; name != "" {
 			t := get(name)
-			t.LinesAdded += row.Values[string(LinesAdded)]
-			t.LinesRemoved += row.Values[string(LinesRemoved)]
+			t.LinesAdded += row.Values[string(api.LinesAdded)]
+			t.LinesRemoved += row.Values[string(api.LinesRemoved)]
 		}
 	}
 	out.Tools = sortedTools(byTool)

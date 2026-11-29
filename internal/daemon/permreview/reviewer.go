@@ -258,7 +258,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 		return deferred(ReasonInvalidManifest, fmt.Sprintf("permission reviewer decision questions invalid: %v", err))
 	}
 
-	reviewCtx := scope.With(ctx, scope.Scope{Purpose: string(metrics.PurposePermissionReview)})
+	reviewCtx := scope.With(ctx, scope.Scope{Purpose: api.PurposePermissionReview})
 	resp, err := model.Evaluate(reviewCtx, decision.State(payload), questions...)
 
 	latency := time.Since(start)

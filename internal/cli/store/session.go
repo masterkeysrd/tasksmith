@@ -18,8 +18,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/mentions"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
+	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
 )
 
 // SessionState holds the active session and its configuration, permission mode,
@@ -826,7 +826,7 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			})
 		}
 
-		finalAttachments := mentions.ResolveWorkspace(ctx, c, sess.ID, userText, reconciled)
+		finalAttachments := c.ResolveMentions(ctx, sess.ID, userText, reconciled)
 		if len(finalAttachments) > len(reconciled) {
 			globalConversation.setPendingUserAttachments(msgID, finalAttachments)
 		}

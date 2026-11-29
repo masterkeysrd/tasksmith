@@ -45,9 +45,9 @@ func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, layer map[string]strin
 	if revision := providerSecretRevision(p.Spec.Auth, layer, p.GetDir()); revision != "" {
 		label := cmp.Or(workspace.ProviderAuthPrimaryEnv(p.Spec.Auth), "credential")
 		if _, failed := d.auth.Health(p.Metadata.Name, revision); failed {
-			return false, "", fmt.Sprintf("⚠ %s rejected (invalid key)", label)
+			return false, "", fmt.Sprintf("%s rejected (invalid key)", label)
 		}
-		return true, "", fmt.Sprintf("✓ %s detected", label)
+		return true, "", fmt.Sprintf("%s detected", label)
 	}
 
 	if p.Spec.Auth != nil && p.Spec.Auth.Type == warp.AuthTypeOAuth2 {
@@ -55,14 +55,14 @@ func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, layer map[string]strin
 		if email, ok := d.auth.Account(provType, p.Metadata.Name); ok {
 			if _, expired := d.auth.OAuthHealth(provType, p.Metadata.Name); expired {
 				if email != "" {
-					return false, email, fmt.Sprintf("⚠ %s (session expired)", email)
+					return false, email, fmt.Sprintf("%s (session expired)", email)
 				}
-				return false, "", "⚠ session expired"
+				return false, "", "session expired"
 			}
 			if email != "" {
-				return true, email, fmt.Sprintf("✓ %s (OAuth)", email)
+				return true, email, fmt.Sprintf("%s (OAuth)", email)
 			}
-			return true, "", "✓ OAuth authenticated"
+			return true, "", "OAuth authenticated"
 		}
 	}
 	return false, "", ""

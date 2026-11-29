@@ -75,18 +75,18 @@ func TestMetricsMiddlewareTieredCost(t *testing.T) {
 		t.Fatalf("records = %d", len(rec.records))
 	}
 	r := rec.records[0]
-	if r.Kind != metrics.KindLLMCall || r.Status != metrics.StatusOK {
+	if r.Kind != api.KindLLMCall || r.Status != metrics.StatusOK {
 		t.Fatalf("record = %+v", r)
 	}
-	if r.Attr(metrics.AttrCostTier) != "long" || r.Attr(metrics.AttrPriced) != "true" || r.Attr(metrics.AttrPurpose) != "chat" ||
-		r.Attr(metrics.AttrProvider) != "p" || r.Attr(metrics.AttrModel) != "m" {
+	if r.Attr(api.AttrCostTier) != "long" || r.Attr(api.AttrPriced) != "true" || r.Attr(api.AttrPurpose) != "chat" ||
+		r.Attr(api.AttrProvider) != "p" || r.Attr(api.AttrModel) != "m" {
 		t.Fatalf("attrs = %+v", r.Attrs)
 	}
 	// uncached 1000*2 + output 100*4 + cache read 1000*1 = 3400 per-million units *1000 nano.
-	if got := r.Value(metrics.CostTotal); got != 3_400_000 {
+	if got := r.Value(api.CostTotal); got != 3_400_000 {
 		t.Fatalf("cost.total = %d", got)
 	}
-	if r.Value(metrics.TokensInput) != 2000 || r.Value(metrics.LatencyProcessing) != 1000 {
+	if r.Value(api.TokensInput) != 2000 || r.Value(api.LatencyProcessing) != 1000 {
 		t.Fatalf("measurements = %+v", r.Measurements)
 	}
 }
@@ -99,7 +99,7 @@ func TestMetricsMiddlewareUnpricedAndErrors(t *testing.T) {
 	if err := drain(t, mw(ok), context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if r := rec.records[0]; r.Attr(metrics.AttrPriced) != "false" || r.Value(metrics.CostTotal) != 0 || r.Value(metrics.TokensOutput) != 5 {
+	if r := rec.records[0]; r.Attr(api.AttrPriced) != "false" || r.Value(api.CostTotal) != 0 || r.Value(api.TokensOutput) != 5 {
 		t.Fatalf("unpriced record = %+v", r)
 	}
 
@@ -108,7 +108,7 @@ func TestMetricsMiddlewareUnpricedAndErrors(t *testing.T) {
 	if err := drain(t, mw(failing), context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if r := rec.records[1]; r.Status != metrics.StatusError || r.Attr(metrics.AttrErrorKind) == "" {
+	if r := rec.records[1]; r.Status != metrics.StatusError || r.Attr(api.AttrErrorKind) == "" {
 		t.Fatalf("error record = %+v", r)
 	}
 
@@ -170,13 +170,13 @@ func TestMetricsDecisionMiddlewareNativeSingleRecord(t *testing.T) {
 		t.Fatalf("records = %d, want exactly 1 llm_call", len(rec.records))
 	}
 	r := rec.records[0]
-	if r.Kind != metrics.KindLLMCall || r.Status != metrics.StatusOK {
+	if r.Kind != api.KindLLMCall || r.Status != metrics.StatusOK {
 		t.Fatalf("record = %+v", r)
 	}
-	if r.Attr(metrics.AttrPurpose) != "permission_review" {
-		t.Fatalf("purpose = %q", r.Attr(metrics.AttrPurpose))
+	if r.Attr(api.AttrPurpose) != "permission_review" {
+		t.Fatalf("purpose = %q", r.Attr(api.AttrPurpose))
 	}
-	if r.Attr(metrics.AttrProvider) != "p" || r.Attr(metrics.AttrModel) != "dec" {
+	if r.Attr(api.AttrProvider) != "p" || r.Attr(api.AttrModel) != "dec" {
 		t.Fatalf("attrs = %+v", r.Attrs)
 	}
 }
@@ -195,8 +195,8 @@ func TestMetricsDecisionMiddlewareErrorAndCancel(t *testing.T) {
 	if len(rec.records) != 1 || rec.records[0].Status != metrics.StatusError {
 		t.Fatalf("records = %+v", rec.records)
 	}
-	if rec.records[0].Attr(metrics.AttrBilling) != metrics.BillingQuota {
-		t.Fatalf("billing = %q", rec.records[0].Attr(metrics.AttrBilling))
+	if rec.records[0].Attr(api.AttrBilling) != metrics.BillingQuota {
+		t.Fatalf("billing = %q", rec.records[0].Attr(api.AttrBilling))
 	}
 
 	rec2 := &captureRecorder{}
@@ -239,7 +239,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 					},
 				},
 			}
-			ctx := scope.With(t.Context(), scope.Scope{Purpose: string(metrics.PurposePermissionReview)})
+			ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposePermissionReview})
 			model, err := gw.Decision(ctx, models.Model{
 				ID:           providerName + "/test-model",
 				Capabilities: models.Capabilities{Completion: new(true)},
@@ -276,7 +276,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 				}
 			}
 			if len(recorder.records) != 1 || recorder.records[0].Status != metrics.StatusOK ||
-				recorder.records[0].Attr(metrics.AttrPurpose) != string(metrics.PurposePermissionReview) {
+				recorder.records[0].Attr(api.AttrPurpose) != api.PurposePermissionReview {
 				t.Errorf("records = %+v, want one successful permission review call", recorder.records)
 			}
 		})

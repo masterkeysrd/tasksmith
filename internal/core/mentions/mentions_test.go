@@ -125,3 +125,17 @@ func TestResolveEdgeCases(t *testing.T) {
 		t.Errorf("expected edited range 30-45 bound to composer.go, got %+v", resEdited)
 	}
 }
+
+func TestResolveNestedFence(t *testing.T) {
+	text := "````markdown\n```\n@file:first\n~~~~\n@file:second\n```` info\n@file:third\n````` \t\n@file:real"
+	got := Resolve(text, nil, nil)
+	if len(got) != 1 || got[0].Target != "real" {
+		t.Fatalf("attachments = %+v, want only real", got)
+	}
+
+	inlineSpan := "```` ``` ````\n@file:next-line\n```inline``` @file:same-line"
+	gotInline := Resolve(inlineSpan, nil, nil)
+	if len(gotInline) != 2 || gotInline[0].Target != "next-line" || gotInline[1].Target != "same-line" {
+		t.Fatalf("inline code span swallowed mentions: %+v", gotInline)
+	}
+}

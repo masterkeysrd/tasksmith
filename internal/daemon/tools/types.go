@@ -374,19 +374,10 @@ func (t *typedTool[In, Out]) Execute(ctx context.Context, call *message.ToolCall
 		return nil, err
 	}
 
-	var content message.Content
-	if cp, ok := any(out).(tool.ContentProvider); ok {
-		content = cp.ToolContent()
-	} else if tp, ok := any(out).(tool.TextContentProvider); ok {
-		content = message.Content{&message.TextBlock{Text: tp.TextContent()}}
-	} else if s, ok := any(out).(string); ok {
-		content = message.Content{&message.TextBlock{Text: s}}
-	}
-
 	return &message.Tool{
 		ToolCallID:        callID,
 		Name:              name,
-		Content:           content,
+		Content:           outputContent(out),
 		StructuredContent: out,
 	}, nil
 }

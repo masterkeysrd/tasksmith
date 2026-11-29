@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
 )
 
 const baseURL = "http://unix"
@@ -617,6 +618,41 @@ func (c *Client) ListWorkspaceFiles(ctx context.Context, req api.ListFilesReques
 		return nil, err
 	}
 	return out, nil
+}
+
+// ResolveMentions parses inline @file:, @rule:, @skill:, @mcp:, and bare
+// @<path> tokens in text, resolving bare workspace file candidates through
+// ListWorkspaceFiles when the client is non-nil.
+func (c *Client) ResolveMentions(ctx context.Context, sessionID, text string, tracked []api.Attachment) []api.Attachment {
+	if c == nil {
+		return mentions.Resolve(text, tracked, nil)
+	}
+	return mentions.Resolve(text, tracked, func(candidate string) (string, bool) {
+		query := strings.TrimSuffix(candidate, "/")
+		files, err := c.ListWorkspaceFiles(ctx, api.ListFilesRequest{
+			Query:     query,
+			SessionID: sessionID,
+			Limit:     50,
+		})
+		if err != nil {
+			return "", false
+		}
+
+		var target string
+		for _, file := range files {
+			if file.ShortPath != candidate && file.Path != query {
+				continue
+			}
+			if target != "" {
+				return "", false
+			}
+			target = file.Path
+			if file.IsDir {
+				target = strings.TrimSuffix(target, "/") + "/"
+			}
+		}
+		return target, target != ""
+	})
 }
 
 // ListTools returns all effective built-in and custom tool resources in the

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -130,42 +129,4 @@ func cutQuotedSuffix(text string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(strings.TrimPrefix(remainder, ":")), true
-}
-
-// MCPServerWarning explains in one line what a user must do about an unhealthy
-// MCP server, or returns an empty string for a server that needs nothing. The
-// advice differs by why the server is unhealthy: an interactive login can be
-// started, while a missing static credential has to be supplied by the user.
-func MCPServerWarning(server MCPServer) string {
-	switch server.Status {
-	case MCPStatusAuthRequired:
-		switch {
-		case server.AuthURL != "" || MCPSchemeUsesOAuth(server.AuthType):
-			return fmt.Sprintf("MCP server %q requires authentication — run /mcp auth %s", server.Name, server.Name)
-		case strings.TrimSpace(server.Error) != "":
-			return fmt.Sprintf("MCP server %q requires authentication (%s) — run /mcp restart %s",
-				server.Name, CleanMCPError(server.Error), server.Name)
-		default:
-			return fmt.Sprintf("MCP server %q requires authentication — run /mcp to inspect", server.Name)
-		}
-	case MCPStatusError:
-		if reason := strings.TrimSpace(CleanMCPError(server.Error)); reason != "" {
-			return fmt.Sprintf("MCP server %q failed to connect (%s) — run /mcp to inspect", server.Name, reason)
-		}
-		return fmt.Sprintf("MCP server %q failed to connect — run /mcp to inspect", server.Name)
-	default:
-		return ""
-	}
-}
-
-// MCPServerWarnings renders the actionable warning for every MCP server that is
-// unauthenticated or failing to connect, skipping healthy and in-flight servers.
-func MCPServerWarnings(servers []MCPServer) []string {
-	var warnings []string
-	for _, server := range servers {
-		if warning := MCPServerWarning(server); warning != "" {
-			warnings = append(warnings, warning)
-		}
-	}
-	return warnings
 }

@@ -123,7 +123,7 @@ type WorkspaceStatus struct {
 type ProviderSummary struct {
 	Name             string   `json:"name"`
 	DisplayName      string   `json:"display_name,omitempty"`
-	Status           string   `json:"status,omitempty"` // e.g. "✓ key", "✓ local", "needs key", "sign-in"
+	Status           string   `json:"status,omitempty"`
 	HasKey           bool     `json:"has_key"`
 	AuthType         string   `json:"auth_type,omitempty"` // "env", "bearer", "oauth2", etc.
 	AuthEnv          string   `json:"auth_env,omitempty"`

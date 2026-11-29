@@ -69,10 +69,10 @@ func TestWarningsView(t *testing.T) {
 	}
 
 	app.Press(down)
-	if out := app.Press(enter); !strings.Contains(out, "Source: MCP") || !strings.Contains(out, api.MCPServerWarning(auth)) {
+	if out := app.Press(enter); !strings.Contains(out, "Source: MCP") || !strings.Contains(out, store.MCPServerWarning(auth)) {
 		t.Fatalf("MCP details did not preserve authoritative remediation:\n%s", out)
 	}
-	if out := app.Press(key.Key{Code: 'r', Text: "r"}); !strings.Contains(out, api.MCPServerWarning(auth)) {
+	if out := app.Press(key.Key{Code: 'r', Text: "r"}); !strings.Contains(out, store.MCPServerWarning(auth)) {
 		t.Fatalf("unbound key should not trigger remediation or close details:\n%s", out)
 	}
 

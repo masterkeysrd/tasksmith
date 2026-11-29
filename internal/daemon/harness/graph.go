@@ -432,7 +432,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	callCtx := scope.With(ctx, scope.Scope{
 		TurnID:    state.LastUserMessageID(),
 		MessageID: msgID,
-		Purpose:   string(metrics.PurposeChat),
+		Purpose:   api.PurposeChat,
 	})
 	llmMessages = hydrateMessagesForLLM(n.media, n.modelInfo, llmMessages)
 	resp, err := boundModel.Invoke(callCtx, llmMessages)

@@ -15,9 +15,9 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"golang.org/x/oauth2"
@@ -474,7 +474,7 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	chatCtx := scope.With(ctx, scope.Scope{
 		SessionID: "sess-abc-123",
 		TurnID:    "turn-xyz-456",
-		Purpose:   string(metrics.PurposeChat),
+		Purpose:   api.PurposeChat,
 	})
 	if _, err := llmModel.Invoke(chatCtx, []message.Message{message.NewUserText("hello")}); err != nil {
 		t.Fatalf("Invoke(chat): %v", err)
@@ -490,7 +490,7 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	// title prompts never collide with the session's sticky KV-cache slot.
 	titleCtx := scope.With(ctx, scope.Scope{
 		SessionID: "sess-abc-123",
-		Purpose:   string(metrics.PurposeTitle),
+		Purpose:   api.PurposeTitle,
 	})
 	if _, err := llmModel.Invoke(titleCtx, []message.Message{message.NewUserText("title")}); err != nil {
 		t.Fatalf("Invoke(title): %v", err)

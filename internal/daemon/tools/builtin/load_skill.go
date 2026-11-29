@@ -113,7 +113,7 @@ func (t *loadSkillTool) Execute(_ context.Context, in api.LoadSkillInput) (api.L
 
 	// Resolve the skill's declared tools against the workspace and agent policy
 	// ceilings and activate the deferred ones into the model's context via
-	// tool-reference blocks (rendered by LoadSkillOutput.ToolContent).
+	// tool-reference blocks (rendered by internal/daemon/tools).
 	if t.ws != nil && t.ws.Catalog() != nil {
 		skillRef := sk.QualifiedName()
 		if skillRef == "" {
