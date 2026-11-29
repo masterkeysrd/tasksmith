@@ -248,7 +248,7 @@ func (d *Daemon) scanGlobalProviders() []api.ProviderSummary {
 
 		authType := "bearer"
 		if p.Spec.Auth != nil && p.Spec.Auth.Type != "" {
-			authType = string(p.Spec.Auth.Type)
+			authType = p.Spec.Auth.Type
 		}
 		loginLabel := d.auth.LoginLabel(cmp.Or(p.Spec.Type, p.Metadata.Name))
 

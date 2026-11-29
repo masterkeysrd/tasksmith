@@ -443,7 +443,7 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 				return BaseTierKey
 			}
 			return key
-		case bucket != "" && api.Bucket(bucket) != api.BucketNone:
+		case bucket != "" && bucket != api.BucketNone:
 			return row.Bucket.Format("2006-01-02")
 		}
 		return ""

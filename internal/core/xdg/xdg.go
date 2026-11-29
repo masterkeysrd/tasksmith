@@ -72,7 +72,6 @@ var (
 )
 
 func init() {
-
 	mu.Lock()
 	loadAppNameLocked()
 	mu.Unlock()

@@ -74,8 +74,9 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		args    []any
 		groups  []string
 	)
-	if q.Bucket != "" && api.Bucket(q.Bucket) != api.BucketNone {
-		expr, err := bucketExpr(api.Bucket(q.Bucket))
+
+	if q.Bucket != "" && q.Bucket != api.BucketNone {
+		expr, err := bucketExpr(q.Bucket)
 		if err != nil {
 			return "", nil, err
 		}
@@ -104,7 +105,8 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 			return "", nil, fmt.Errorf("%w: duplicate metric %q", ErrInvalidQuery, a.Metric)
 		}
 		seen[a.Metric] = true
-		switch api.AggFunc(a.Func) {
+
+		switch a.Func {
 		case api.AggSum, "":
 			selects = append(selects, "COALESCE(SUM(CASE WHEN m.metric = ? THEN m.value END), 0)")
 		case api.AggMin:

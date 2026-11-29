@@ -160,7 +160,7 @@ func (s *session) startNetProxy() error {
 func (s *session) netProxyConfig(network NetworkPolicy) ProxyConfig {
 	cfg := ProxyConfig{Policy: network.ProxyPolicy()}
 	if s.onUnlistedHost != nil {
-		cfg.Approver = HostApprovalFunc(s.onUnlistedHost)
+		cfg.Approver = s.onUnlistedHost
 	}
 	// On Linux the child runs in a closed network namespace and can only reach
 	// the proxy through a Unix socket on the bind-mounted temp dir; macOS

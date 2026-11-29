@@ -526,7 +526,6 @@ func TestMCPToolOutputSpilling(t *testing.T) {
 	if err != nil || string(data) != `"`+payload+`"` {
 		t.Fatalf("spilled JSON: %d bytes, %v", len(data), err)
 	}
-
 }
 
 // TestMCPToolProhibitedAfterTightenedPolicy verifies the container refuses a tool

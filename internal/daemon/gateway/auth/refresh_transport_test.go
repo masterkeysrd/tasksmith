@@ -176,7 +176,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 					}
 					n := exchanges.Add(1)
 					time.Sleep(20 * time.Millisecond)
-					current.AccessToken = "rotated-access-" + string(rune('0'+n))
+					current.AccessToken = "rotated-access-" + string('0'+n)
 					current.Expiry = time.Now().Add(time.Hour)
 					if err := save(current); err != nil {
 						return nil, err

@@ -1,0 +1,45 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - nolintlint
+    - unconvert
+    - whitespace
+  settings:
+    lll:
+      line-length: 120
+      tab-width: 4
+    wsl_v5:
+      default: none
+      enable:
+        - branch
+        - defer
+        - go
+        - if
+        - range
+        - return
+        - select
+        - switch
+      allow-first-in-block: true
+      allow-whole-block: false
+      branch-max-lines: 2
+  exclusions:
+    generated: lax
+    rules:
+      - linters:
+          - lll
+        source: "(https?://|^\\s*//go:)"
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    golines:
+      max-len: 120
+      tab-len: 4
+      shorten-comments: false
+      reformat-tags: false
+      chain-split-dots: true
+  exclusions:
+    generated: lax

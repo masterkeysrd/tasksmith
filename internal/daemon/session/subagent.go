@@ -786,7 +786,7 @@ func subagentModelSummary(m models.Model) api.ManageAgentsModel {
 	out := api.ManageAgentsModel{
 		ID:           string(m.ID),
 		Provider:     m.ID.Provider(),
-		Name:         cmp.Or(m.Name, string(m.ID.Name())),
+		Name:         cmp.Or(m.Name, m.ID.Name()),
 		Description:  m.Description,
 		Aliases:      m.AliasRefs(),
 		ContextLimit: m.Limits.Context,

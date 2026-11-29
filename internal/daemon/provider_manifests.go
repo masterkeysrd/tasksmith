@@ -842,7 +842,7 @@ func catalogPricing(p profile.Profile) *api.ModelPricing {
 		out.Tiers = append(out.Tiers, api.ModelPricingTier{
 			Label:         tier.Label,
 			ConditionType: string(tier.Condition.Type),
-			ConditionSize: int(tier.Condition.Size),
+			ConditionSize: tier.Condition.Size,
 			Input:         tier.Input,
 			Output:        tier.Output,
 			CacheRead:     tier.CacheRead,
