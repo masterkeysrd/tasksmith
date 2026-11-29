@@ -780,7 +780,7 @@ func (n *ToolsNode) cancelCalls(ctx context.Context, asstIdx int, unfulfilled []
 		s.QuestionResponses = nil
 		s.PendingPlanReviews = nil
 		s.PlanReviewDecisions = nil
-		s.Context = computeContextState(n.static, s, n.limits)
+		s.recalculateContext(n.static, n.limits)
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
 		return s
 	}), nil
@@ -905,7 +905,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 			}
 			s = applyPlanToolStateUpdates(s, toolToolMessages(toolMsgs))
 			s = s.RecordLoadedTools(newTools...)
-			s.Context = computeContextState(n.static, s, n.limits)
+			s.recalculateContext(n.static, n.limits)
 			emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
 			return s
 		}), nil

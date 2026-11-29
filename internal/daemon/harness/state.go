@@ -190,6 +190,7 @@ func SystemKindOf(msg message.Message) string {
 // State holds the checkpointed conversation and permission state for a thread.
 // It implements [github.com/masterkeysrd/loom/graph.State].
 type State struct {
+	estimates           []messageEstimate
 	Messages            message.MessageList               `json:"messages"`
 	PendingCompaction   *api.CompactRequest               `json:"pending_compaction,omitempty"`
 	PendingPermissions  []api.PermissionRequest           `json:"pending_permissions,omitempty"`
@@ -283,6 +284,7 @@ func (s State) Copy() State {
 
 	return State{
 		Messages:            msgs,
+		estimates:           s.estimates,
 		PendingCompaction:   pendingCompact,
 		PendingPermissions:  pending,
 		PendingToolPlans:    pendingToolPlans,
@@ -477,14 +479,15 @@ func (s State) ApplyCompaction(static StaticContext, limits models.Limits) State
 	s.LoadedSkills = nil
 	s.SuggestedRules = nil
 	s.Mode = ""
-	s.Context = computeContextState(static, s, limits)
+	s.estimates = nil
+	s.recalculateContext(static, limits)
 	return s
 }
 
 func (s State) PrependMessage(msg message.Message, opts MessageUpdateOptions) State {
 	s.Messages = append(message.MessageList{msg}, s.Messages...)
 	if !opts.SkipContextRecalculation {
-		s.Context = computeContextState(opts.Static, s, opts.Limits)
+		s.recalculateContext(opts.Static, opts.Limits)
 	}
 	return s
 }
@@ -496,7 +499,7 @@ func (s State) AppendMessage(msg message.Message, opts MessageUpdateOptions) Sta
 func (s State) AppendMessages(msgs message.MessageList, opts MessageUpdateOptions) State {
 	s.Messages = append(s.Messages, msgs...)
 	if !opts.SkipContextRecalculation {
-		s.Context = computeContextState(opts.Static, s, opts.Limits)
+		s.recalculateContext(opts.Static, opts.Limits)
 	}
 	return s
 }

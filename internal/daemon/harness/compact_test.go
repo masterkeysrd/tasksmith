@@ -731,3 +731,20 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 		t.Fatalf("ShouldAutoCompact() returned false when UsedTokens (%d) >= TriggerTokens (%d)", updated.Context.UsedTokens, trigger)
 	}
 }
+
+func TestContextEstimateMutationAndCompaction(t *testing.T) {
+	tool := &message.Tool{Name: "view", StructuredContent: map[string]any{"result": "old"}}
+	s := State{}.AppendMessage(tool, MessageUpdateOptions{})
+	tool.StructuredContent.(map[string]any)["result"] = strings.Repeat("changed", 100)
+	s = s.AppendMessage(message.NewUserText("next"), MessageUpdateOptions{})
+	want := estimateMessageTokens(tool) + estimateMessageTokens(s.Messages[1])
+	if s.Context.UsedTokens != want {
+		t.Fatalf("tokens=%d, want %d", s.Context.UsedTokens, want)
+	}
+	s = s.Copy()
+	s.Messages = message.MessageList{message.NewUserText("summary")}
+	s = s.ApplyCompaction(StaticContext{}, models.Limits{})
+	if s.Context.UsedTokens != estimateMessageTokens(s.Messages[0]) {
+		t.Fatal(s.Context)
+	}
+}

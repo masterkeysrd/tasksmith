@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"text/template"
@@ -150,9 +151,112 @@ func CompactionTriggerTokens(limits models.Limits) (reserveTokens, triggerTokens
 	return reserveTokens, triggerTokens
 }
 
+type messageEstimate struct {
+	content    message.Content
+	structured any
+	name       string
+	role       message.Role
+	summary    bool
+	tokens     int
+	tools      int
+	valid      bool
+}
+
+func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
+	if msg == nil {
+		return messageEstimate{}
+	}
+	var structured any
+	var name string
+	if tool, ok := msg.(*message.Tool); ok {
+		structured, name = tool.StructuredContent, tool.Name
+	}
+	summary := msg.Role() == message.RoleUser && SystemKindOf(msg) == SystemKindCompaction
+	if prior.valid && prior.role == msg.Role() && prior.name == name && prior.summary == summary &&
+		reflect.DeepEqual(prior.content, msg.GetContent()) && reflect.DeepEqual(prior.structured, structured) {
+		return prior
+	}
+
+	next := messageEstimate{name: name, role: msg.Role(), summary: summary}
+	for _, block := range msg.GetContent() {
+		count := estimateBlockTokens(block)
+		next.tokens += count
+		if _, ok := block.(*message.ToolCall); ok {
+			next.tools += count
+		}
+	}
+	if tool, ok := msg.(*message.Tool); ok {
+		next.tokens += estimateTokens(name)
+		if structured != nil {
+			data, err := tool.CanonicalStructuredContent()
+			if err != nil {
+				return next
+			}
+			next.tokens += estimateTokens(string(data))
+			dst := reflect.New(reflect.TypeOf(structured))
+			if err := json.Unmarshal(data, dst.Interface()); err != nil {
+				return next
+			}
+			next.structured = dst.Elem().Interface()
+		}
+	}
+
+	content := msg.GetContent()
+	if content != nil {
+		next.content = make(message.Content, len(content))
+	}
+	for i, block := range content {
+		switch b := block.(type) {
+		case nil:
+			continue
+		case *message.TextBlock:
+			next.content[i] = &message.TextBlock{
+				Text:   b.Text,
+				Extras: b.Extras,
+			}
+		case *message.ThinkingBlock:
+			next.content[i] = &message.ThinkingBlock{
+				ID:       b.ID,
+				Thinking: b.Thinking,
+				Extras:   b.Extras,
+			}
+		default:
+			data, err := json.Marshal(content[i : i+1])
+			if err != nil {
+				return next
+			}
+			var cloned message.Content
+			if err := json.Unmarshal(data, &cloned); err != nil || len(cloned) != 1 {
+				return next
+			}
+			next.content[i] = cloned[0]
+		}
+	}
+	next.valid = reflect.DeepEqual(next.content, content) && reflect.DeepEqual(next.structured, structured)
+	return next
+}
+
+func (s *State) recalculateContext(static StaticContext, limits models.Limits) {
+	estimates := make([]messageEstimate, len(s.Messages))
+	for i, msg := range s.Messages {
+		var prior messageEstimate
+		if i < len(s.estimates) {
+			prior = s.estimates[i]
+		}
+		estimates[i] = estimateFor(msg, prior)
+	}
+	s.estimates = estimates
+	s.Context = contextFromEstimates(static, *s, limits)
+}
+
 // computeContextState computes the context window token usage and calibrated breakdown
 // according to compaction.md Section 2.3.
 func computeContextState(static StaticContext, state State, limits models.Limits) api.ContextState {
+	state.recalculateContext(static, limits)
+	return state.Context
+}
+
+func contextFromEstimates(static StaticContext, state State, limits models.Limits) api.ContextState {
 	contextLimit := limits.Context
 	if contextLimit <= 0 {
 		contextLimit = 128000
@@ -168,29 +272,17 @@ func computeContextState(static StaticContext, state State, limits models.Limits
 	rawAgent := 0
 	rawTools := 0
 
-	for _, msg := range state.Messages {
-		if msg == nil {
-			continue
-		}
-		switch m := msg.(type) {
-		case *message.User:
-			if SystemKindOf(m) == SystemKindCompaction {
-				rawSummary += estimateMessageTokens(m)
-			} else {
-				rawUser += estimateMessageTokens(m)
-			}
-		case *message.Assistant:
-			for _, b := range m.GetContent() {
-				if _, ok := b.(*message.ToolCall); ok {
-					rawTools += estimateBlockTokens(b)
-				} else {
-					rawAgent += estimateBlockTokens(b)
-				}
-			}
-		case *message.Tool:
-			rawTools += estimateMessageTokens(m)
+	for _, est := range state.estimates {
+		switch {
+		case est.summary:
+			rawSummary += est.tokens
+		case est.role == message.RoleAssistant:
+			rawTools += est.tools
+			rawAgent += est.tokens - est.tools
+		case est.role == message.RoleTool:
+			rawTools += est.tokens
 		default:
-			rawUser += estimateMessageTokens(m)
+			rawUser += est.tokens
 		}
 	}
 
@@ -220,7 +312,7 @@ func computeContextState(static StaticContext, state State, limits models.Limits
 		}
 		trailingEstimate := 0
 		for j := lastAsstIdx + 1; j < len(state.Messages); j++ {
-			trailingEstimate += estimateMessageTokens(state.Messages[j])
+			trailingEstimate += state.estimates[j].tokens
 		}
 		usedTokens = asstTokens + trailingEstimate
 		inputTokens = lastAsst.Metrics.Tokens.Input
