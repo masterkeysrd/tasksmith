@@ -980,7 +980,9 @@ func mcpOptionBPrompt(target mcpTarget, suffix string) components.PickerProps {
 		})
 	}
 
+	release := store.RetainClipboardMedia(target.attachments)
 	props := components.NewPicker("Prohibited MCP item", options, func(opt uicomponents.Option) {
+		defer release()
 		switch opt.Value {
 		case "once":
 			runMCPTarget(target, suffix)
@@ -996,6 +998,7 @@ func mcpOptionBPrompt(target mcpTarget, suffix string) components.PickerProps {
 		{Key: "esc", Label: "Cancel"},
 	}
 	props.OnCancel = func() {
+		release()
 		store.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
 	}
 

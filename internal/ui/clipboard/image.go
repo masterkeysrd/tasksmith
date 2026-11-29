@@ -2,10 +2,12 @@ package clipboard
 
 import (
 	"io"
+	"mime"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	coremime "github.com/masterkeysrd/tasksmith/internal/core/mime"
 )
@@ -166,7 +168,7 @@ func resolveExistingRegularFile(raw string) (string, bool) {
 		return "", false
 	}
 	info, err := os.Stat(s)
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
 	return filepath.Clean(s), true
@@ -236,11 +238,23 @@ func readLocalImageCandidates(paths []string) []ImageCandidate {
 	var out []ImageCandidate
 	for _, p := range paths {
 		info, err := os.Stat(p)
-		if err != nil || info.IsDir() {
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		f, err := os.Open(p)
+		f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 		if err != nil {
+			continue
+		}
+		info, err = f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			_ = f.Close()
+			continue
+		}
+		if info.Size() > MaxImageBytes {
+			_ = f.Close()
+			if kind, ok := coremime.KindFor(mime.TypeByExtension(filepath.Ext(p))); ok && kind == coremime.KindImage {
+				out = append(out, ImageCandidate{DisplayName: filepath.Base(p), TooLarge: info.Size()})
+			}
 			continue
 		}
 		var header [512]byte
@@ -254,15 +268,7 @@ func readLocalImageCandidates(paths []string) []ImageCandidate {
 			_ = f.Close()
 			continue
 		}
-		if info.Size() > MaxImageBytes {
-			_ = f.Close()
-			out = append(out, ImageCandidate{
-				DisplayName: filepath.Base(p),
-				TooLarge:    info.Size(),
-			})
-			continue
-		}
-		rest, err := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
+		rest, err := io.ReadAll(io.LimitReader(f, MaxImageBytes+1-int64(n)))
 		_ = f.Close()
 		if err != nil {
 			continue

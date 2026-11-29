@@ -777,6 +777,14 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 	navigation.Lock()
 	defer navigation.Unlock()
 	reconciled := mentions.Resolve(userText, attachments, nil)
+	sessMu.Lock()
+	for _, att := range reconciled {
+		if item, ok := stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
+			item.submitted = true
+			stagedMedia[att.Target] = item
+		}
+	}
+	sessMu.Unlock()
 	FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
 	globalConversation.addPendingUser(msgID, text, reconciled)
@@ -848,7 +856,14 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 				return
 			}
 			sessMu.Lock()
-			delete(stagedMedia, att.Target)
+			if item, ok := stagedMedia[att.Target]; ok {
+				if item.drafts == 0 {
+					delete(stagedMedia, att.Target)
+				} else {
+					item.submitted = false
+					stagedMedia[att.Target] = item
+				}
+			}
 			sessMu.Unlock()
 			att.Target = uploaded.SHA256
 			att.Media = uploaded
@@ -2274,23 +2289,45 @@ type stagedMediaItem struct {
 	Data        []byte
 	MIMEType    string
 	DisplayName string
+	drafts      int
+	submitted   bool
 }
 
+const maxStagedMediaBytes = 64 << 20
+
 var stagedMedia = make(map[string]stagedMediaItem)
+
+func StagedClipboardBytes() int {
+	sessMu.Lock()
+	defer sessMu.Unlock()
+	return stagedClipboardBytesLocked()
+}
+
+func stagedClipboardBytesLocked() int {
+	total := 0
+	for _, item := range stagedMedia {
+		total += len(item.Data)
+	}
+	return total
+}
 
 // StageClipboardMedia buffers pasted media bytes in memory until the turn is
 // submitted (avoiding orphaned session creation or disk writes on canceled
 // drafts) and returns the corresponding Attachment descriptor.
-func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) api.Attachment {
+func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) (api.Attachment, error) {
 	sha := hash.SHA256Hex(data)
 
 	sessMu.Lock()
-	stagedMedia[sha] = stagedMediaItem{
-		Data:        slices.Clone(data),
-		MIMEType:    mimeType,
-		DisplayName: displayName,
+	defer sessMu.Unlock()
+	item, exists := stagedMedia[sha]
+	if !exists {
+		if len(data) > maxStagedMediaBytes-stagedClipboardBytesLocked() {
+			return api.Attachment{}, fmt.Errorf("clipboard image exceeds the total staged image limit of %d MiB", maxStagedMediaBytes>>20)
+		}
+		item = stagedMediaItem{Data: slices.Clone(data), MIMEType: mimeType, DisplayName: displayName}
 	}
-	sessMu.Unlock()
+	item.drafts++
+	stagedMedia[sha] = item
 
 	return api.Attachment{
 		Kind:   api.AttachmentMedia,
@@ -2302,6 +2339,37 @@ func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) 
 			ByteSize:    int64(len(data)),
 			DisplayName: displayName,
 		},
+	}, nil
+}
+
+func RetainClipboardMedia(attachments []api.Attachment) func() {
+	sessMu.Lock()
+	var held []string
+	for _, att := range attachments {
+		if item, ok := stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
+			item.drafts++
+			stagedMedia[att.Target] = item
+			held = append(held, att.Target)
+		}
+	}
+	sessMu.Unlock()
+	return sync.OnceFunc(func() {
+		for _, sha := range held {
+			ReleaseClipboardMedia(sha)
+		}
+	})
+}
+
+func ReleaseClipboardMedia(sha string) {
+	sessMu.Lock()
+	defer sessMu.Unlock()
+	if item, ok := stagedMedia[sha]; ok {
+		item.drafts--
+		if item.drafts == 0 && !item.submitted {
+			delete(stagedMedia, sha)
+		} else {
+			stagedMedia[sha] = item
+		}
 	}
 }
 

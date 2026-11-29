@@ -362,6 +362,90 @@ func TestComposerHistoryDeduplication(t *testing.T) {
 	}
 }
 
+func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
+	coretestutils.SetupXDG(t, "tasksmith")
+	store.ResetSession()
+	t.Cleanup(store.ResetSession)
+	inst, b := createComposerInstance(t, ComposerProps{})
+	cb := &staticMapClipboard{items: map[string][]byte{"image/png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1}}}
+	inst.Engine().Document().SetClipboardProvider(cb)
+	pressKey(inst, 'v', key.ModCtrl)
+	deadline := time.Now().Add(time.Second)
+	for !strings.Contains(testutils.SurfaceText(b), "Image #1 ·") {
+		if time.Now().After(deadline) {
+			t.Fatal("image pill did not render")
+		}
+		inst.Frame()
+	}
+	if n := store.StagedClipboardBytes(); n != len(cb.items["image/png"]) {
+		t.Fatalf("staged %d bytes after paste", n)
+	}
+	pressKey(inst, key.KeyBackspace, 0)
+	pressKey(inst, key.KeyBackspace, 0)
+	if n := store.StagedClipboardBytes(); n != 0 {
+		t.Fatalf("retained %d bytes after pill deletion", n)
+	}
+	typeText(inst, "]")
+	if out := testutils.SurfaceText(b); !strings.Contains(out, "[Image #1]") || strings.Contains(out, "Image #1 ·") {
+		t.Fatalf("typing the deleted label restored the pill:\n%s", out)
+	}
+}
+
+func TestConcurrentHistoryCompaction(t *testing.T) {
+	coretestutils.SetupXDG(t, "tasksmith")
+	seed := make([]HistoryEntry, maxHistoryEntries)
+	for i := range seed {
+		seed[i].Text = fmt.Sprintf("seed-%d", i)
+	}
+	if err := persistHistory(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 2)
+	for writer := range 2 {
+		go func() {
+			for i := range 8 {
+				if _, err := appendHistory(HistoryEntry{Text: fmt.Sprintf("%d:%d", writer, i)}); err != nil {
+					done <- err
+					return
+				}
+			}
+			done <- nil
+		}()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, err := xdg.HistoryFilePath("repl.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n != maxHistoryEntries {
+		t.Fatalf("persisted %d lines, want %d", n, maxHistoryEntries)
+	}
+	entries := loadHistoryFromFile()
+	if entries[0].Text != "seed-16" {
+		t.Fatalf("oldest entry: %q", entries[0].Text)
+	}
+	for writer := range 2 {
+		n := 0
+		for _, e := range entries[maxHistoryEntries-16:] {
+			if e.Text == fmt.Sprintf("%d:%d", writer, n) {
+				n++
+			}
+		}
+		if n != 8 {
+			t.Fatalf("writer %d: retained %d ordered entries", writer, n)
+		}
+	}
+}
+
 func TestComposerHistoryCap500(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 

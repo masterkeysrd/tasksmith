@@ -982,6 +982,34 @@ func TestRejectedResumeConfigWarns(t *testing.T) {
 	t.Fatal("missing rejected configuration notice")
 }
 
+func TestStagedMediaBudgetAndRelease(t *testing.T) {
+	ResetSession()
+	t.Cleanup(ResetSession)
+	data := make([]byte, maxStagedMediaBytes)
+	first, err := StageClipboardMedia("first", data, "image/png", "a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := StageClipboardMedia("second", data, "image/png", "a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ReleaseClipboardMedia(first.Target)
+	if _, ok := readStagedMedia(second.Target); !ok {
+		t.Fatal("released bytes with a live reference")
+	}
+	if _, err := StageClipboardMedia("third", []byte{1}, "image/png", "b.png"); err == nil {
+		t.Fatal("accepted image beyond total budget")
+	}
+	ReleaseClipboardMedia(second.Target)
+	if _, ok := readStagedMedia(first.Target); ok {
+		t.Fatal("retained bytes without a reference")
+	}
+	if _, err := StageClipboardMedia("third", []byte{1}, "image/png", "b.png"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUploadRetryRetainsStagedMedia(t *testing.T) {
 	failed := make(chan struct{})
 	sent := make(chan struct{}, 1)
@@ -1008,9 +1036,13 @@ func TestUploadRetryRetainsStagedMedia(t *testing.T) {
 	})
 
 	SetSession(&api.Session{ID: "s"})
-	att := StageClipboardMedia("[Image #1]", []byte("image"), "image/png", "image.png")
+	att, err := StageClipboardMedia("[Image #1]", []byte("image"), "image/png", "image.png")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	Send(att.Ref, att)
+	ReleaseClipboardMedia(att.Target)
 	select {
 	case <-failed:
 	case <-time.After(time.Second):

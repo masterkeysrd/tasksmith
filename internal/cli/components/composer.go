@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/element"
@@ -17,6 +18,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -153,25 +155,14 @@ func usePromptHistory() PromptHistory {
 	}
 
 	add := func(entry HistoryEntry) {
-		hist := history()
-		// Skip consecutive duplicates (by text).
-		if len(hist) > 0 && hist[len(hist)-1].Text == entry.Text {
-			setHistoryIdx(len(hist))
-			setDraft(HistoryEntry{})
-			setBrowsing(false)
-			return
-		}
-		hist = append(hist, entry)
-		// Cap at maxHistoryEntries (keep most recent).
-		if len(hist) > maxHistoryEntries {
-			hist = hist[len(hist)-maxHistoryEntries:]
+		hist, err := appendHistory(entry)
+		if err != nil {
+			hist = mergeHistory(history(), entry)
 		}
 		setHistory(hist)
 		setHistoryIdx(len(hist))
 		setDraft(HistoryEntry{})
 		setBrowsing(false)
-		// Fail-safe: disk errors must not crash the REPL.
-		_ = persistHistory(hist)
 	}
 
 	// cancel abandons browsing and restores the pre-navigation draft.
@@ -210,9 +201,17 @@ func loadHistoryFromFile() []HistoryEntry {
 	if err != nil {
 		return nil
 	}
+	entries, _ := readHistory(path)
+	return entries
+}
+
+func readHistory(path string) ([]HistoryEntry, error) {
 	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil // gracefully handle missing file
+		return nil, err
 	}
 	var entries []HistoryEntry
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -228,7 +227,44 @@ func loadHistoryFromFile() []HistoryEntry {
 	if len(entries) > maxHistoryEntries {
 		entries = entries[len(entries)-maxHistoryEntries:]
 	}
-	return entries
+	return entries, nil
+}
+
+func mergeHistory(entries []HistoryEntry, entry HistoryEntry) []HistoryEntry {
+	if len(entries) == 0 || entries[len(entries)-1].Text != entry.Text {
+		entries = append(entries, entry)
+	}
+	return entries[max(0, len(entries)-maxHistoryEntries):]
+}
+
+func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
+	path, err := xdg.HistoryFilePath("repl.jsonl")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Close() }()
+	for {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	entries, err := readHistory(path)
+	if err != nil {
+		return nil, err
+	}
+	entries = mergeHistory(entries, entry)
+	return entries, persistHistory(entries)
 }
 
 // persistHistory writes the given entries to the history file in JSONL format.
@@ -251,7 +287,7 @@ func persistHistory(entries []HistoryEntry) error {
 		}
 	}
 
-	return os.WriteFile(path, data.Bytes(), 0o600)
+	return fsutils.WriteFileAtomic(path, data.Bytes(), 0o600)
 }
 
 // Composer is a trail functional component managing multi-line user prompt drafting,
@@ -270,6 +306,34 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	history := usePromptHistory()
 	nextImageNum := kitex.UseRef(1)
 	attachmentsRef := kitex.UseRef[[]api.Attachment](nil)
+	ownedMedia := kitex.UseRef(make(map[string]string))
+	visible := draft().Value
+	saved := ""
+	if history.Browsing() {
+		saved = history.Draft.Text
+	}
+	kitex.UseLayoutEffect(func() {
+		for ref, sha := range ownedMedia.Current {
+			if !strings.Contains(visible, ref) && !strings.Contains(saved, ref) {
+				store.ReleaseClipboardMedia(sha)
+				delete(ownedMedia.Current, ref)
+			}
+		}
+		current := attachments()
+		missing := func(att api.Attachment) bool {
+			return att.Kind == api.AttachmentMedia && !strings.Contains(visible, att.Ref)
+		}
+		if slices.ContainsFunc(current, missing) {
+			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
+		}
+	}, []any{visible, saved})
+	kitex.UseEffectCleanup(func() func() {
+		return func() {
+			for _, sha := range ownedMedia.Current {
+				store.ReleaseClipboardMedia(sha)
+			}
+		}
+	}, []any{})
 	attachmentsRef.Current = attachments()
 
 	disabled := props.Disabled || hide
@@ -614,9 +678,18 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if displayName == "" {
 				displayName = fmt.Sprintf("image-%d%s", imgIdx, clipboard.ExtForImageMIME(cand.MIMEType))
 			}
-			nextAtts = append(nextAtts, store.StageClipboardMedia(ref, cand.Data, cand.MIMEType, displayName))
+			att, err := store.StageClipboardMedia(ref, cand.Data, cand.MIMEType, displayName)
+			if err != nil {
+				store.AppendNotice(err.Error())
+				continue
+			}
+			ownedMedia.Current[ref] = att.Target
+			nextAtts = append(nextAtts, att)
 			refs.WriteString(ref)
 			refs.WriteByte(' ')
+		}
+		if refs.Len() == 0 {
+			return
 		}
 		attachmentsRef.Current = nextAtts
 		setAttachments(nextAtts)

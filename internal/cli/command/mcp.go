@@ -691,7 +691,9 @@ func submitMCPPrompt(target mcpTarget, suffix string) {
 		store.AppendError("MCP", "No daemon connection; cannot run MCP prompt "+target.ref())
 		return
 	}
+	release := store.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
+		defer release()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		resp, err := c.GetMCPPrompt(ctx, target.server.Name, target.name, api.MCPPromptRequest{
@@ -783,7 +785,9 @@ func enableMCPPolicyAndRun(target mcpTarget, suffix string) {
 		store.AppendError("MCP", "No daemon connection; cannot update the manifest for "+target.ref())
 		return
 	}
+	release := store.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
+		defer release()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		value := target.name
