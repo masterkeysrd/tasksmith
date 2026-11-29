@@ -77,6 +77,11 @@ type Options struct {
 	OnDiscover func()
 }
 
+type connectAttempt struct {
+	done chan struct{}
+	err  error
+}
+
 // serverState holds one server's live runtime state.
 type serverState struct {
 	mu       sync.Mutex
@@ -99,7 +104,7 @@ type serverState struct {
 	resyncPending bool
 
 	discovered bool
-	connecting bool
+	inflight   *connectAttempt
 	closed     bool
 }
 
@@ -206,7 +211,7 @@ func (m *Manager) Sync(ctx context.Context) {
 		}
 		if ok {
 			existing.mu.Lock()
-			connecting := existing.connecting
+			connecting := existing.inflight != nil
 			existing.mu.Unlock()
 			if connecting {
 				// A connect is already in flight with the values that were current
@@ -623,7 +628,7 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 			return nil
 		}
 		state.mu.Lock()
-		connecting := state.connecting
+		connecting := state.inflight != nil
 		state.mu.Unlock()
 		if !connecting {
 			break
@@ -656,7 +661,7 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 				return err
 			}
 			state.mu.Lock()
-			connecting := state.connecting
+			connecting := state.inflight != nil
 			state.mu.Unlock()
 			if !connecting {
 				if lastErr != "" {
@@ -668,7 +673,7 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 			return waitCtx.Err()
 		case <-ticker.C:
 			state.mu.Lock()
-			connecting := state.connecting
+			connecting := state.inflight != nil
 			state.mu.Unlock()
 			if !connecting {
 				select {
@@ -845,9 +850,6 @@ func (m *Manager) definition(name string) (*warp.MCP, error) {
 // clientFor returns a live client for def, connecting on demand when needed.
 func (m *Manager) clientFor(ctx context.Context, def *warp.MCP) (*loommcp.Client, error) {
 	state := m.state(def)
-	if client := state.currentClient(); client != nil {
-		return client, nil
-	}
 	if err := m.attempt(ctx, state); err != nil {
 		return nil, err
 	}
@@ -881,11 +883,21 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 		state.mu.Unlock()
 		return ErrManagerClosed
 	}
-	if state.connecting {
+	if attempt := state.inflight; attempt != nil {
+		state.mu.Unlock()
+		select {
+		case <-attempt.done:
+			return attempt.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if state.client != nil {
 		state.mu.Unlock()
 		return nil
 	}
-	state.connecting = true
+	attempt := &connectAttempt{done: make(chan struct{})}
+	state.inflight = attempt
 	state.status = api.MCPStatusConnecting
 	def := state.def
 	state.mu.Unlock()
@@ -906,7 +918,9 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 	}
 
 	state.mu.Lock()
-	state.connecting = false
+	state.inflight = nil
+	attempt.err = err
+	close(attempt.done)
 	if err != nil {
 		state.status = status
 		state.lastErr = err.Error()

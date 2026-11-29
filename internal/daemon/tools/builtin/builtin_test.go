@@ -1020,6 +1020,22 @@ func TestWebFetchStreamingSpill(t *testing.T) {
 	}
 }
 
+func TestWebFetchSourceTruncation(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(strings.Repeat("a", int(std.DefaultMaxFetchBytes)+1)))
+	}))
+	defer ts.Close()
+	_, c, _, _, _ := setupBuiltinEnv(t, true)
+	res, err := c.Execute(t.Context(), &message.ToolCall{ID: "large-fetch", Name: builtin.ToolWebFetch, Args: map[string]any{"url": ts.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := res.StructuredContent.(api.WebFetchOutput).Text; !strings.Contains(text, "truncated at the fetch limit") || !strings.Contains(text, "cannot be recovered from the spill file") {
+		t.Fatalf("missing source truncation notice: %.200s", text)
+	}
+}
+
 func TestWebFetchFormats(t *testing.T) {
 	const rawHTML = `<html><head><title>Page</title></head><body><p>Hello <a href="/docs">docs</a>.</p></body></html>`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

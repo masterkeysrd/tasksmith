@@ -43,11 +43,15 @@ func (t *webFetchTool) Execute(ctx context.Context, in api.WebFetchInput) (api.W
 	if err != nil {
 		return api.WebFetchOutput{}, err
 	}
+	text := tools.Spill(ctx, res.Text)
+	if res.Truncated {
+		text += "\n\nThe remote response body was truncated at the fetch limit. The omitted bytes cannot be recovered from the spill file."
+	}
 	return api.WebFetchOutput{
 		URL:         res.URL,
 		StatusCode:  res.StatusCode,
 		ContentType: res.ContentType,
-		Text:        tools.Spill(ctx, res.Text),
+		Text:        text,
 	}, nil
 }
 

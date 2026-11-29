@@ -507,6 +507,26 @@ func TestMCPToolOutputSpilling(t *testing.T) {
 	if !strings.Contains(text, "full output saved to") {
 		t.Errorf("result = %.300s, want a pointer to the spilled file", text)
 	}
+	payload := strings.Repeat("x", 16384)
+	f.caller.chunks = []message.ToolChunk{{StructuredContent: payload}}
+	res, err = c.Execute(t.Context(), &message.ToolCall{ID: "structured", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := res.Content.Text()
+	if res.IsError || res.StructuredContent != payload || len(preview) > 2048 {
+		t.Fatalf("unexpected structured result: error=%t, preview length=%d", res.IsError, len(preview))
+	}
+	_, path, found := strings.Cut(preview, "full output saved to ")
+	if !found {
+		t.Fatalf("no spill path: %s", preview)
+	}
+	path, _, _ = strings.Cut(path, ". Use view or grep")
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != `"`+payload+`"` {
+		t.Fatalf("spilled JSON: %d bytes, %v", len(data), err)
+	}
+
 }
 
 // TestMCPToolProhibitedAfterTightenedPolicy verifies the container refuses a tool

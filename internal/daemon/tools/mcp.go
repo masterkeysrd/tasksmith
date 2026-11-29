@@ -267,15 +267,18 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 		}
 	}
 
+	if !hasText && structured != nil {
+		data, err := json.Marshal(structured)
+		if err == nil {
+			_, err = w.Write(data)
+		}
+		if err != nil {
+			return message.Content{&message.TextBlock{Text: err.Error()}}, structured, true
+		}
+	}
 	var blocks message.Content
 	if text := w.String(); text != "" {
 		blocks = append(blocks, &message.TextBlock{Text: text})
-		hasText = true
-	}
-	if !hasText && structured != nil {
-		if data, err := json.Marshal(structured); err == nil {
-			blocks = append(blocks, &message.TextBlock{Text: string(data)})
-		}
 	}
 	blocks = append(blocks, media...)
 	if len(blocks) == 0 {

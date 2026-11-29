@@ -1239,3 +1239,68 @@ func TestRawToolNameCanonical(t *testing.T) {
 		}
 	}
 }
+
+type gatedSyncer struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *gatedSyncer) SyncMCPTools(_ *warp.MCP, _ []*warp.Tool) error {
+	close(s.entered)
+	<-s.release
+	return nil
+}
+
+type waitContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *waitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
+func TestClientForWaitsForInitialConnection(t *testing.T) {
+	srv := newTestServer(t)
+	def := remoteDef("notes", srv.endpoint, nil)
+	mgr, _, _ := newManager(t, def)
+	gate := &gatedSyncer{entered: make(chan struct{}), release: make(chan struct{})}
+	mgr.opts.Syncer = gate
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	first := make(chan error, 1)
+	go func() { _, err := mgr.clientFor(t.Context(), def); first <- err }()
+	select {
+	case <-gate.entered:
+	case err := <-first:
+		t.Fatalf("connection returned before publish: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := mgr.clientFor(ctx, def); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled waiter: %v", err)
+	}
+	waiting := &waitContext{Context: t.Context(), waiting: make(chan struct{})}
+	second := make(chan error, 1)
+	go func() {
+		client, err := mgr.clientFor(waiting, def)
+		if err == nil && client == nil {
+			err = errors.New("nil client")
+		}
+		second <- err
+	}()
+	select {
+	case <-waiting.waiting:
+	case err := <-second:
+		t.Fatalf("second caller returned before publish: %v", err)
+	}
+	release()
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+}
