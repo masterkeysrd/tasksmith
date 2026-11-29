@@ -111,12 +111,15 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			Modalities:   models.Modalities{Input: []string{"text", "image"}},
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "check"}, blk)
-		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg, userMsg})
 
 		if ib := userMsg.Content[1].(*message.ImageBlock); len(ib.Data) != 0 {
 			t.Fatalf("original state block mutated with %d raw bytes", len(ib.Data))
 		}
 		gotImg := got[0].GetContent()[1].(*message.ImageBlock)
+		if &gotImg.Data[0] != &got[1].GetContent()[1].(*message.ImageBlock).Data[0] {
+			t.Fatal("duplicate digest allocated twice")
+		}
 		if string(gotImg.Data) != string(pngBytes) {
 			t.Fatalf("hydrated bytes = %x, want %x", gotImg.Data, pngBytes)
 		}

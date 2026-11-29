@@ -113,6 +113,8 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 }
 
 func TestConversationProjectsMediaBlocks(t *testing.T) {
+	ClearTranscript()
+	t.Cleanup(ClearTranscript)
 	acc := newConversationAccumulator()
 	acc.setSessionID("s1")
 	acc.applyEvent(api.Event{
@@ -133,8 +135,13 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 			},
 		},
 	})
-	history, streamMsgs := acc.projectLocked()
-	all := append(history, streamMsgs...)
+	items := GetTranscript().Items
+	var all []Message
+	for _, item := range *items {
+		if item.ID == "m1" && item.Kind == TranscriptKindMessage {
+			all = append(all, item.Data.(Message))
+		}
+	}
 	if len(all) != 1 || len(all[0].Parts) != 2 {
 		t.Fatalf("expected 1 message with 2 parts, got %+v", all)
 	}

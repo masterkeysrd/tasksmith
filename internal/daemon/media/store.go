@@ -1,12 +1,15 @@
 package media
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
@@ -14,7 +17,17 @@ import (
 
 // Store manages immutable, content-addressed media blobs under <session-dir>/media/<sha256>.
 type Store struct {
-	dir string
+	dir     string
+	mu      sync.Mutex
+	entries map[string]*list.Element
+	order   list.List
+	size    int
+	limit   int
+}
+
+type cachedBlob struct {
+	digest string
+	data   []byte
 }
 
 // NewStore returns a Store rooted at dir (typically <session-dir>/media).
@@ -23,7 +36,7 @@ func NewStore(dir string) (*Store, error) {
 	if clean == "" || clean == "." {
 		return nil, errors.New("media: store directory is required")
 	}
-	return &Store{dir: clean}, nil
+	return &Store{dir: clean, entries: make(map[string]*list.Element), limit: 16 << 20}, nil
 }
 
 // Dir returns the backing directory path on disk.
@@ -61,6 +74,13 @@ func (s *Store) Read(sha256Hex string) ([]byte, error) {
 	if !hash.IsValidSHA256(sha256Hex) {
 		return nil, fmt.Errorf("media: invalid sha256 %q", sha256Hex)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry := s.entries[sha256Hex]; entry != nil {
+		s.order.MoveToFront(entry)
+		return slices.Clone(entry.Value.(cachedBlob).data), nil
+	}
+
 	root, err := os.OpenRoot(s.dir)
 	if err != nil {
 		return nil, err
@@ -69,6 +89,15 @@ func (s *Store) Read(sha256Hex string) ([]byte, error) {
 	data, err := root.ReadFile(sha256Hex)
 	if err != nil {
 		return nil, fmt.Errorf("media: read blob %s: %w", sha256Hex, err)
+	}
+	if len(data) <= s.limit {
+		for s.size+len(data) > s.limit {
+			old := s.order.Remove(s.order.Back()).(cachedBlob)
+			delete(s.entries, old.digest)
+			s.size -= len(old.data)
+		}
+		s.entries[sha256Hex] = s.order.PushFront(cachedBlob{sha256Hex, slices.Clone(data)})
+		s.size += len(data)
 	}
 	return data, nil
 }

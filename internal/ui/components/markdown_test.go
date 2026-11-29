@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/testenv"
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -232,4 +233,17 @@ func firstCellIndex(line, needle string) int {
 		return -1
 	}
 	return utf8.RuneCountInString(before)
+}
+
+func TestMarkdownAttachmentContext(t *testing.T) {
+	env := testutils.NewEnv(t, 60, 4)
+	for _, label := range []string{"first", "second", "first"} {
+		out := env.Render(Markdown(MarkdownProps{
+			Source:      "@ref",
+			Attachments: []api.Attachment{{Kind: api.AttachmentSkill, Ref: "@ref", Target: label}},
+		}))
+		if !strings.Contains(out, label) {
+			t.Fatalf("expected %s in %q", label, out)
+		}
+	}
 }

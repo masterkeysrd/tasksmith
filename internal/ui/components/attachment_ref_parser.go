@@ -42,13 +42,16 @@ var knownPrefixes = map[string]string{
 	"@mcp:":   "mcp",
 }
 
-type attachmentRefParser struct {
-	attachments map[string]api.Attachment
-}
+var attachmentsContextKey = parser.NewContextKey()
 
-func (p *attachmentRefParser) Trigger() []byte { return []byte{'@', '['} }
+type attachmentRefParser struct{}
 
-func (p *attachmentRefParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
+type attachmentRefs map[string]api.Attachment
+
+func (attachmentRefParser) Trigger() []byte { return []byte{'@', '['} }
+
+func (attachmentRefParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	refs := pc.Get(attachmentsContextKey).(attachmentRefs)
 	line, _ := block.PeekLine()
 	if len(line) > 0 && line[0] == '[' {
 		end := scanBracketRefEnd(line)
@@ -56,7 +59,7 @@ func (p *attachmentRefParser) Parse(_ ast.Node, block text.Reader, _ parser.Cont
 			return nil
 		}
 		rawToken := string(line[:end])
-		if att, ok := p.attachments[rawToken]; ok && att.Kind == api.AttachmentMedia {
+		if att, ok := refs[rawToken]; ok && att.Kind == api.AttachmentMedia {
 			block.Advance(end)
 			target := "image.png"
 			if att.Media != nil && att.Media.DisplayName != "" {
@@ -73,7 +76,7 @@ func (p *attachmentRefParser) Parse(_ ast.Node, block text.Reader, _ parser.Cont
 	end := scanInlineRefEnd(line)
 	rawToken := string(line[:end])
 
-	if node, advance := p.matchAttachment(rawToken); node != nil {
+	if node, advance := refs.matchAttachment(rawToken); node != nil {
 		block.Advance(advance)
 		return node
 	}
@@ -96,12 +99,12 @@ func (p *attachmentRefParser) Parse(_ ast.Node, block text.Reader, _ parser.Cont
 	return nil
 }
 
-func (p *attachmentRefParser) matchAttachment(rawToken string) (*AttachmentRefNode, int) {
-	if len(p.attachments) == 0 {
+func (refs attachmentRefs) matchAttachment(rawToken string) (*AttachmentRefNode, int) {
+	if len(refs) == 0 {
 		return nil, 0
 	}
 	trimmed := strings.TrimRight(rawToken, ".,;:!?)]}")
-	att, advance, ok := p.lookup(rawToken, trimmed)
+	att, advance, ok := refs.lookup(rawToken, trimmed)
 	if !ok {
 		return nil, 0
 	}
@@ -125,17 +128,17 @@ func (p *attachmentRefParser) matchAttachment(rawToken string) (*AttachmentRefNo
 	}, advance
 }
 
-func (p *attachmentRefParser) lookup(rawToken, trimmed string) (api.Attachment, int, bool) {
-	if att, ok := p.attachments[rawToken]; ok {
+func (refs attachmentRefs) lookup(rawToken, trimmed string) (api.Attachment, int, bool) {
+	if att, ok := refs[rawToken]; ok {
 		return att, len(rawToken), true
 	}
 	if trimmed != rawToken {
-		if att, ok := p.attachments[trimmed]; ok {
+		if att, ok := refs[trimmed]; ok {
 			return att, len(trimmed), true
 		}
 	}
 	if base, _, hasHash := strings.Cut(trimmed, "#"); hasHash {
-		if att, ok := p.attachments[base]; ok {
+		if att, ok := refs[base]; ok {
 			return att, len(trimmed), true
 		}
 	}

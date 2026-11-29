@@ -270,3 +270,32 @@ func TestBlobOperationsStayInStore(t *testing.T) {
 		t.Fatalf("external file changed: %q, %v", got, err)
 	}
 }
+
+func TestStoreReadLRU(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.limit = 4
+	read := func(text string) string {
+		t.Helper()
+		id, _, err := s.Put(t.Context(), []byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := s.Read(id)
+		if err != nil || string(data) != text {
+			t.Fatalf("read=%q, err=%v", data, err)
+		}
+		data[0] = 0
+		return id
+	}
+	first := read("aa")
+	second := read("bb")
+	read("aa")
+	read("cc")
+	large := read("large")
+	if s.size != 4 || s.entries[first] == nil || s.entries[second] != nil || s.entries[large] != nil {
+		t.Fatalf("cache size=%d, entries=%v", s.size, s.entries)
+	}
+}

@@ -22,6 +22,23 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 		return msgs
 	}
 
+	blobs := make(map[string][]byte)
+	read := func(digest string) []byte {
+		if data, ok := blobs[digest]; ok {
+			return data
+		}
+		if store == nil || digest == "" {
+			return nil
+		}
+
+		data, err := store.Read(digest)
+		if err != nil {
+			return nil
+		}
+		blobs[digest] = data
+		return data
+	}
+
 	out := make([]message.Message, 0, len(msgs))
 	var pendingToolMedia []message.Block
 
@@ -66,7 +83,7 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 				continue
 			}
 
-			hydratedBlk, ok := hydrateSingleBlock(blk, desc, store)
+			hydratedBlk, ok := hydrateSingleBlock(blk, desc, read)
 			if !ok {
 				nextContent = append(nextContent, &message.TextBlock{Text: media.UnavailablePlaceholder(mod, desc)})
 				continue
@@ -118,17 +135,14 @@ func messagesHaveMediaBlocks(msgs []message.Message) bool {
 	return false
 }
 
-func hydrateSingleBlock(blk message.Block, desc api.Media, store *media.Store) (message.Block, bool) {
+func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []byte) (message.Block, bool) {
 	switch b := blk.(type) {
 	case *message.ImageBlock:
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
-		if store == nil || desc.SHA256 == "" {
-			return nil, false
-		}
-		data, err := store.Read(desc.SHA256)
-		if err != nil || len(data) == 0 {
+		data := read(desc.SHA256)
+		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b
@@ -139,11 +153,8 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, store *media.Store) (
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
-		if store == nil || desc.SHA256 == "" {
-			return nil, false
-		}
-		data, err := store.Read(desc.SHA256)
-		if err != nil || len(data) == 0 {
+		data := read(desc.SHA256)
+		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b
@@ -154,11 +165,8 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, store *media.Store) (
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
-		if store == nil || desc.SHA256 == "" {
-			return nil, false
-		}
-		data, err := store.Read(desc.SHA256)
-		if err != nil || len(data) == 0 {
+		data := read(desc.SHA256)
+		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b

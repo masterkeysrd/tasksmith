@@ -33,8 +33,19 @@ type MarkdownProps struct {
 	IsDirectory       func(path string) bool
 }
 
+var markdownEngine = goldmark.New(
+	goldmark.WithExtensions(extension.Table),
+	goldmark.WithParserOptions(
+		parser.WithBlockParsers(util.Prioritized(mathBlockParser{}, 850)),
+		parser.WithInlineParsers(
+			util.Prioritized(mathInlineParser{}, 150),
+			util.Prioritized(attachmentRefParser{}, 999),
+		),
+	),
+)
+
 // Markdown renders markdown content into Kite UI nodes using goldmark.
-var Markdown = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
+var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 	t := theme.UseTheme() // *theme.Scheme
 
 	// Only re-parse when Source changes.
@@ -51,17 +62,9 @@ var Markdown = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
 		}
 
 		src := []byte(props.Source)
-		md := goldmark.New(
-			goldmark.WithExtensions(extension.Table),
-			goldmark.WithParserOptions(
-				parser.WithBlockParsers(util.Prioritized(mathBlockParser{}, 850)),
-				parser.WithInlineParsers(
-					util.Prioritized(mathInlineParser{}, 150),
-					util.Prioritized(&attachmentRefParser{attachments: attMap}, 999),
-				),
-			),
-		)
-		doc := md.Parser().Parse(text.NewReader(src))
+		pc := parser.NewContext()
+		pc.Set(attachmentsContextKey, attachmentRefs(attMap))
+		doc := markdownEngine.Parser().Parse(text.NewReader(src), parser.WithContext(pc))
 
 		// renderInline renders inline nodes (Text, Span) inside a block.
 		var renderInline func(n ast.Node) kitex.Node
