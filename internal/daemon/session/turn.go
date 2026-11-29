@@ -14,10 +14,12 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
@@ -241,23 +243,31 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	return s.startTurn(hInput)
 }
 
-// Cancel interrupts any active conversational turn executing on this session
-// (and any user-invoked delegated slash-command child), leaving autonomous
-// invoke_agent background subagents and background tasks running.
+// Cancel interrupts any currently active turn on this session. For a top-level
+// session it also cancels user-invoked delegated slash-command children while
+// leaving autonomous invoke_agent subagents and background tasks running. For
+// a child subagent it cancels all nested children and kills active background
+// tasks so a subagent waiting on background work settles cleanly to idle.
 func (s *Session) Cancel(ctx context.Context) error {
 	if s == nil {
 		return errors.New("session: uninitialized session")
 	}
-	for _, ch := range s.Children() {
-		if ch.IsCommandDelegated() {
-			_ = ch.Cancel(ctx)
-		}
-	}
+	isSubagent := s.parent != nil
+
 	s.Lock()
+	children := slices.Clone(s.children)
 	cancel := s.cancel
 	done := s.done
+	wasWaitingBackground := s.waitingForBackground
+	if isSubagent {
+		s.waitingForBackground = false
+		s.deferredReplyText = ""
+	}
 	hadVisibleQueue := len(s.visibleQueueLocked()) > 0
 	s.queue = slices.DeleteFunc(s.queue, func(it queueItem) bool {
+		if isSubagent {
+			return true
+		}
 		return it.Kind == api.QueueKindMessage || it.Kind == api.QueueKindCommand
 	})
 	s.Unlock()
@@ -266,6 +276,16 @@ func (s *Session) Cancel(ctx context.Context) error {
 		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
 			SessionID: s.ID,
 		})
+	}
+
+	for _, ch := range children {
+		if isSubagent || ch.IsCommandDelegated() {
+			_ = ch.Cancel(ctx)
+		}
+	}
+
+	if isSubagent {
+		s.killActiveTasks(ctx)
 	}
 
 	s.cancelHostApprovals(context.Canceled)
@@ -278,9 +298,31 @@ func (s *Session) Cancel(ctx context.Context) error {
 		}
 	}
 
+	var (
+		settledIdle bool
+		canDrain    bool
+	)
 	s.Lock()
-	canDrain := len(s.queue) > 0 && !s.Running && !s.waitingForInteractionLocked() && !s.closing
+	if isSubagent && wasWaitingBackground && !s.Running && s.done == nil &&
+		!s.waitingForInteractionLocked() && s.Status != api.StatusIdle {
+		s.Status = api.StatusIdle
+		s.Activity = ""
+		s.lastAccess = time.Now()
+		settledIdle = true
+		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
+			SessionID: s.ID,
+			Status:    api.StatusIdle,
+		})
+	}
+	canDrain = len(s.queue) > 0 && !s.Running && !s.waitingForInteractionLocked() && !s.closing
 	s.Unlock()
+
+	if settledIdle {
+		s.notifyParentUpdate()
+	}
+	if isSubagent {
+		s.parent.checkBackgroundSettlement()
+	}
 	if canDrain {
 		_ = s.startTurn(harness.Input{})
 	}
@@ -463,6 +505,8 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 
 	s.Status = initialStatus
 	s.Running = true
+	s.waitingForBackground = false
+	s.deferredReplyText = ""
 	if hInput.Message != nil {
 		s.PendingPermissions = nil
 		s.PendingQuestions = nil
@@ -483,12 +527,11 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 	s.turnOverride = hInput.ModelOverride
 	s.wg.Add(1)
 	s.localWG.Add(1)
-	s.Unlock()
-
 	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
 		SessionID: s.ID,
 		Status:    initialStatus,
 	})
+	s.Unlock()
 	s.notifyParentUpdate()
 
 	go func() {
@@ -502,16 +545,16 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 				if s.Status != api.StatusWaitingPermission && s.Status != api.StatusWaitingQuestion && s.Status != api.StatusWaitingPlanReview && s.Status != api.StatusIdle {
 					s.Status = api.StatusIdle
 					statusChanged = true
+					s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
+						SessionID: s.ID,
+						Status:    api.StatusIdle,
+					})
 				}
 				s.cancel = nil
 				s.done = nil
 			}
 			s.Unlock()
 			if statusChanged {
-				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
-					SessionID: s.ID,
-					Status:    api.StatusIdle,
-				})
 				s.notifyParentUpdate()
 			}
 			cancel()
@@ -567,46 +610,237 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 		}
 
 		for {
+			var parentPending bool
+			if s.parent != nil {
+				s.parent.beginPendingDelivery()
+				parentPending = true
+			}
+
 			s.Lock()
-			hasMore := s.done == done && !s.waitingForInteractionLocked() && runCtx.Err() == nil && len(s.queue) > 0
-			s.Unlock()
-			if !hasMore {
+			if s.done != done || s.waitingForInteractionLocked() || runCtx.Err() != nil {
+				s.Unlock()
+				if parentPending {
+					s.parent.endPendingDelivery()
+				}
 				break
 			}
+			if len(s.queue) > 0 {
+				s.Unlock()
+				if parentPending {
+					s.parent.endPendingDelivery()
+				}
+				reply, err := s.send(sCtx, s.Harness.Stream(sCtx, harness.Input{}))
+				if err != nil {
+					s.handleAsyncError(runCtx, err)
+					return
+				}
+				if reply != nil {
+					lastReply = reply
+					s.finishTurn(api.TurnStatusDone)
+				}
+				continue
+			}
 
-			reply, err := s.send(sCtx, s.Harness.Stream(sCtx, harness.Input{}))
-			if err != nil {
-				s.handleAsyncError(runCtx, err)
+			s.Running = false
+			s.cancel = nil
+			s.done = nil
+			s.lastAccess = time.Now()
+
+			var outText string
+			if lastReply != nil {
+				outText = strings.TrimSpace(lastReply.GetContent().Text())
+			}
+
+			if s.parent != nil && s.hasActiveBackgroundWorkLocked() {
+				prevStatus := s.Status
+				s.waitingForBackground = true
+				s.deferredReplyText = outText
+				s.Status = api.StatusExecuting
+				s.Activity = s.backgroundWaitActivityLocked()
+				if prevStatus != api.StatusExecuting {
+					s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
+						SessionID: s.ID,
+						Status:    api.StatusExecuting,
+					})
+				}
+				s.Unlock()
+				if parentPending {
+					s.parent.endPendingDelivery()
+				}
+				s.notifyParentUpdate()
 				return
 			}
-			if reply != nil {
-				lastReply = reply
-				s.finishTurn(api.TurnStatusDone)
+
+			prevStatus := s.Status
+			s.waitingForBackground = false
+			s.deferredReplyText = ""
+			s.Status = api.StatusIdle
+			s.Activity = ""
+			if prevStatus != api.StatusIdle {
+				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
+					SessionID: s.ID,
+					Status:    api.StatusIdle,
+				})
 			}
-		}
-
-		s.Lock()
-		settled := s.done == done && !s.waitingForInteractionLocked()
-		s.Unlock()
-
-		if settled && runCtx.Err() == nil {
-			s.setStatus(api.StatusIdle)
 			s.publisher.Publish(api.SessionStreamTopic(s.ID), api.CompletedEvent{
 				SessionID: s.ID,
 			})
+			s.Unlock()
+
 			s.notifyParentUpdate()
 			if s.parent != nil {
-				var outText string
-				if lastReply != nil {
-					outText = strings.TrimSpace(lastReply.GetContent().Text())
-				}
-				text := fmt.Sprintf("<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n%s\n</subagent_completed>",
-					s.ID, s.configSnapshot().Agent, s.GetTitle(), s.WorkDir, outText)
-				s.parent.Enqueue(message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}))
+				s.notifyParentCompleted(outText, parentPending)
 			}
+			return
 		}
 	}()
 	return nil
+}
+
+func (s *Session) beginPendingDelivery() {
+	if s == nil {
+		return
+	}
+	s.Lock()
+	s.pendingDeliveries++
+	s.Unlock()
+}
+
+func (s *Session) endPendingDelivery() {
+	if s == nil {
+		return
+	}
+	var shouldCheck bool
+	s.Lock()
+	if s.pendingDeliveries > 0 {
+		s.pendingDeliveries--
+		shouldCheck = s.pendingDeliveries == 0 && s.waitingForBackground
+	}
+	s.Unlock()
+	if shouldCheck {
+		s.checkBackgroundSettlement()
+	}
+}
+
+func (s *Session) hasActiveTasksLocked() bool {
+	for _, task := range s.State.Tasks {
+		if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) hasActiveChildrenLocked() bool {
+	for _, child := range s.children {
+		child.Lock()
+		active := child.Running ||
+			child.waitingForInteractionLocked() ||
+			child.waitingForBackground ||
+			child.pendingDeliveries > 0 ||
+			child.hasActiveTasksLocked()
+		child.Unlock()
+		if active {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) hasActiveBackgroundWorkLocked() bool {
+	return s.pendingDeliveries > 0 || s.hasActiveTasksLocked() || s.hasActiveChildrenLocked()
+}
+
+func (s *Session) backgroundWaitActivityLocked() string {
+	for _, task := range s.State.Tasks {
+		if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
+			if title := strings.TrimSpace(task.Title); title != "" {
+				truncated, _ := strutils.TruncateLine(title, 45, "...")
+				return "Waiting on task: " + truncated
+			}
+			return "Waiting on background task"
+		}
+	}
+	return "Waiting on subagent"
+}
+
+func (s *Session) killActiveTasks(ctx context.Context) {
+	if s.Tasks == nil {
+		return
+	}
+	var canceled []*tasks.Task
+	for _, snap := range s.Tasks.List() {
+		if snap.Status == api.TaskStatusPending || snap.Status == api.TaskStatusRunning {
+			if t, ok := s.Tasks.Get(snap.ID); ok {
+				t.Cancel()
+				canceled = append(canceled, t)
+			}
+		}
+	}
+	for _, t := range canceled {
+		select {
+		case <-t.Done():
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (s *Session) notifyParentCompleted(outText string, releasePending bool) {
+	if s.parent == nil {
+		return
+	}
+	text := fmt.Sprintf(
+		"<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n%s\n</subagent_completed>",
+		s.ID, s.configSnapshot().Agent, s.GetTitle(), s.WorkDir, outText,
+	)
+	s.parent.enqueueWithPendingRelease(
+		message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}),
+		releasePending,
+	)
+}
+
+func (s *Session) checkBackgroundSettlement() {
+	if s == nil {
+		return
+	}
+	var parentPending bool
+	if s.parent != nil {
+		s.parent.beginPendingDelivery()
+		parentPending = true
+	}
+
+	s.Lock()
+	if !s.waitingForBackground || s.Running || s.done != nil || s.closing ||
+		s.waitingForInteractionLocked() || len(s.queue) > 0 || s.hasActiveBackgroundWorkLocked() {
+		s.Unlock()
+		if parentPending {
+			s.parent.endPendingDelivery()
+		}
+		return
+	}
+	outText := s.deferredReplyText
+	prevStatus := s.Status
+	s.waitingForBackground = false
+	s.deferredReplyText = ""
+	s.Status = api.StatusIdle
+	s.Activity = ""
+	s.lastAccess = time.Now()
+	if prevStatus != api.StatusIdle {
+		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
+			SessionID: s.ID,
+			Status:    api.StatusIdle,
+		})
+	}
+	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.CompletedEvent{
+		SessionID: s.ID,
+	})
+	s.Unlock()
+
+	s.notifyParentUpdate()
+	if s.parent != nil {
+		s.notifyParentCompleted(outText, parentPending)
+	}
 }
 
 func (s *Session) clearTurnOverride(done chan struct{}) {
@@ -625,7 +859,14 @@ func (s *Session) clearTurnOverride(done chan struct{}) {
 
 // Enqueue adds a message to the session's execution queue or initiates an immediate turn if idle.
 func (s *Session) Enqueue(msg message.Message) {
+	s.enqueueWithPendingRelease(msg, false)
+}
+
+func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending bool) {
 	if msg == nil {
+		if releasePending {
+			s.endPendingDelivery()
+		}
 		return
 	}
 	kind := api.QueueKindMessage
@@ -636,28 +877,56 @@ func (s *Session) Enqueue(msg message.Message) {
 		kind = api.QueueKindSubagent
 	}
 	item := queueItem{
-		ID:      msg.GetID(),
-		Kind:    kind,
-		Message: message.CloneMessage(msg),
+		ID:        msg.GetID(),
+		Kind:      kind,
+		Message:   message.CloneMessage(msg),
+		CreatedAt: time.Now().UTC(),
 	}
-	s.forkMu.RLock()
-	defer s.forkMu.RUnlock()
-	if err := s.enqueueItem(item); err != nil {
-		return
+	if item.ID == "" && !uuid.Validate(item.ID) {
+		item.ID = uuid.NewString()
 	}
 
+	s.forkMu.RLock()
+	defer s.forkMu.RUnlock()
+
+	var (
+		vis      []api.QueueItem
+		canStart bool
+		enqueued bool
+	)
 	s.Lock()
-	canStart := !s.Running && !s.waitingForInteractionLocked()
+	if releasePending && s.pendingDeliveries > 0 {
+		s.pendingDeliveries--
+	}
+	if !s.closing {
+		s.queue = append(s.queue, item)
+		enqueued = true
+		if item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand {
+			vis = s.visibleQueueLocked()
+		}
+		canStart = !s.Running && !s.waitingForInteractionLocked()
+	}
 	s.Unlock()
+
+	if enqueued && (item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand) {
+		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{
+			SessionID: s.ID,
+			Queue:     vis,
+		})
+	}
 	if canStart {
 		_ = s.startTurn(harness.Input{})
 	}
 }
 
 func (s *Session) onTaskUpdate(snap api.Task) {
+	willNotify := snap.Status == api.TaskStatusCompleted || snap.Status == api.TaskStatusFailed
 	s.Lock()
 	if s.Tasks != nil {
 		s.State.Tasks = s.Tasks.List()
+	}
+	if willNotify {
+		s.pendingDeliveries++
 	}
 	s.Unlock()
 
@@ -666,7 +935,7 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 		Task:      snap,
 	})
 
-	if snap.Status == api.TaskStatusCompleted || snap.Status == api.TaskStatusFailed {
+	if willNotify {
 		var tail string
 		if s.Tasks != nil {
 			if t, ok := s.Tasks.Get(snap.ID); ok {
@@ -675,7 +944,17 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 		}
 		text := fmt.Sprintf("<background_task_completed task_id=%q kind=%q title=%q status=%q exit_code=\"%d\" log_path=%q>\n%s\n</background_task_completed>",
 			snap.ID, snap.Kind, snap.Title, snap.Status, snap.ExitCode, snap.LogPath, tail)
-		s.Enqueue(message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindTask}))
+		s.enqueueWithPendingRelease(
+			message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindTask}),
+			true,
+		)
+		return
+	}
+	if snap.Status == api.TaskStatusCanceled {
+		s.checkBackgroundSettlement()
+		if s.parent != nil {
+			s.parent.checkBackgroundSettlement()
+		}
 	}
 }
 
@@ -1018,8 +1297,23 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 		}
 	}
 
+	var parentPending bool
+	if s.parent != nil && !canceled {
+		s.parent.beginPendingDelivery()
+		parentPending = true
+	}
+
+	if s.parent != nil {
+		for _, ch := range s.Children() {
+			_ = ch.Cancel(context.Background())
+		}
+		s.killActiveTasks(context.Background())
+	}
+
 	s.Lock()
 	s.Running = false
+	s.waitingForBackground = false
+	s.deferredReplyText = ""
 	s.PendingPermissions = nil
 	s.PendingQuestions = nil
 	s.PendingPlanReviews = nil
@@ -1032,20 +1326,20 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 		s.queue = nil
 	}
 	s.Status = api.StatusIdle
+	s.Activity = ""
 	s.FinishedAt = time.Now().UTC()
 	s.err = err
 	if !canceled {
 		s.Error = errMsg
 	}
-	s.Unlock()
 	if hadVisible {
 		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{SessionID: s.ID})
 	}
-
 	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
 		SessionID: s.ID,
 		Status:    api.StatusIdle,
 	})
+	s.Unlock()
 
 	status := api.TurnStatusFailed
 	if canceled {
@@ -1074,7 +1368,12 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	if s.parent != nil && !canceled {
 		text := fmt.Sprintf("<subagent_completed session_id=%q agent=%q title=%q status=\"failed\" error=%q work_dir=%q>\n</subagent_completed>",
 			s.ID, s.configSnapshot().Agent, s.GetTitle(), errMsg, s.WorkDir)
-		s.parent.Enqueue(message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}))
+		s.parent.enqueueWithPendingRelease(
+			message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}),
+			parentPending,
+		)
+	} else if s.parent != nil && canceled {
+		s.parent.checkBackgroundSettlement()
 	}
 }
 

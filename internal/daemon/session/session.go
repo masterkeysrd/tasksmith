@@ -534,12 +534,11 @@ func (s *Session) setStatus(next api.SessionStatus) {
 			s.Activity = "Thinking..."
 		}
 	}
-	s.Unlock()
-
 	s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
 		SessionID: s.ID,
 		Status:    next,
 	})
+	s.Unlock()
 	s.notifyParentUpdate()
 }
 
@@ -1187,7 +1186,8 @@ func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 			return false
 		}
 		locked = append(locked, node)
-		if node.closing || node.Running || node.done != nil || node.titleGenerating || node.waitingForInteractionLocked() ||
+		if node.closing || node.Running || node.done != nil || node.titleGenerating ||
+			node.waitingForInteractionLocked() || node.waitingForBackground || node.pendingDeliveries > 0 ||
 			len(node.queue) != 0 || !node.lastAccess.Before(cutoff) || !node.UpdatedAt.Before(cutoff) {
 			return false
 		}

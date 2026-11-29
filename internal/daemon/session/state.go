@@ -28,18 +28,21 @@ type State struct {
 	StartedAt          time.Time               `json:"started_at,omitzero"`
 	FinishedAt         time.Time               `json:"finished_at,omitzero"`
 
-	cancel             context.CancelFunc                `json:"-"`
-	done               chan struct{}                     `json:"-"`
-	err                error                             `json:"-"`
-	decisions          map[string]api.PermissionDecision `json:"-"`
-	answers            map[string]api.QuestionResponse   `json:"-"`
-	planReviews        map[string]api.PlanReviewDecision `json:"-"`
-	hostApprovals      map[string]*hostApproval          `json:"-"`
-	hostReviews        map[string]*hostReviewFlight      `json:"-"`
-	hostApprovalActive int                               `json:"-"`
-	closing            bool                              `json:"-"`
-	queue              []queueItem                       `json:"-"`
-	titleGenerating    bool                              `json:"-"`
+	cancel               context.CancelFunc                `json:"-"`
+	done                 chan struct{}                     `json:"-"`
+	err                  error                             `json:"-"`
+	decisions            map[string]api.PermissionDecision `json:"-"`
+	answers              map[string]api.QuestionResponse   `json:"-"`
+	planReviews          map[string]api.PlanReviewDecision `json:"-"`
+	hostApprovals        map[string]*hostApproval          `json:"-"`
+	hostReviews          map[string]*hostReviewFlight      `json:"-"`
+	hostApprovalActive   int                               `json:"-"`
+	closing              bool                              `json:"-"`
+	queue                []queueItem                       `json:"-"`
+	titleGenerating      bool                              `json:"-"`
+	waitingForBackground bool                              `json:"-"`
+	deferredReplyText    string                            `json:"-"`
+	pendingDeliveries    int                               `json:"-"`
 }
 
 // NewState constructs a new [State] initialized to [api.StatusIdle].
