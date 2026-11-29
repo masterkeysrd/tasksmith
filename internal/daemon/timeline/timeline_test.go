@@ -957,3 +957,20 @@ func checkClose(t *testing.T, closer io.Closer) {
 		t.Errorf("close %T: %v", closer, err)
 	}
 }
+
+func TestLastAssistantMessage(t *testing.T) {
+	tl, _, ctx := openTestTimeline(t, "child")
+	if got, err := tl.LastAssistantMessage(ctx); err != nil || got != nil {
+		t.Fatalf("empty: %v, %v", got, err)
+	}
+	for i, msg := range []message.Message{message.NewAssistantText("first"), message.NewAssistantText("second"), message.NewUserText("later")} {
+		msg.SetID([]string{"a", "b", "c"}[i])
+		if err := tl.Append(ctx, NewMessageEntry(msg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := tl.LastAssistantMessage(ctx)
+	if err != nil || got == nil || got.Content.Text() != "second" {
+		t.Fatalf("last: %v, %v", got, err)
+	}
+}

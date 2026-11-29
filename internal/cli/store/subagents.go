@@ -349,14 +349,21 @@ func (s *SubagentConversation) RemovePlanReview(id string) {
 
 // SubagentConversation maintains an isolated conversation stream for a subagent session.
 type SubagentConversation struct {
-	acc *conversationAccumulator
+	acc     *conversationAccumulator
+	history []Message
 }
 
 // NewSubagentConversation creates an isolated accumulator for tracking a subagent session's live timeline and events.
 func NewSubagentConversation(sessionID string) *SubagentConversation {
-	return &SubagentConversation{
-		acc: newIsolatedConversationAccumulator(sessionID),
+	s := &SubagentConversation{acc: newIsolatedConversationAccumulator(sessionID)}
+	s.acc.hooks.onTranscript = func(items ...TranscriptItem) {
+		for _, item := range items {
+			if msg, ok := item.Data.(Message); ok {
+				s.history = append(s.history, msg)
+			}
+		}
 	}
+	return s
 }
 
 // LoadTimeline initializes or updates the conversation history from timeline entries.
@@ -402,7 +409,8 @@ func (s *SubagentConversation) Messages() []Message {
 	s.acc.mu.Lock()
 	defer s.acc.mu.Unlock()
 	history, streamMsgs := s.acc.projectLocked()
-	all := make([]Message, 0, len(history)+len(streamMsgs))
+	all := make([]Message, 0, len(s.history)+len(history)+len(streamMsgs))
+	all = append(all, s.history...)
 	all = append(all, history...)
 	all = append(all, streamMsgs...)
 	return all

@@ -183,18 +183,17 @@ func AppendTranscript(items ...TranscriptItem) {
 			})
 		}
 
+		seen := make(map[string]struct{}, len(current)+len(items))
+		for _, existing := range current {
+			seen[existing.ID] = struct{}{}
+		}
+
 		for _, item := range items {
 			if item.ID != "" {
-				duplicate := false
-				for _, existing := range current {
-					if existing.ID == item.ID {
-						duplicate = true
-						break
-					}
-				}
-				if duplicate {
+				if _, duplicate := seen[item.ID]; duplicate {
 					continue
 				}
+				seen[item.ID] = struct{}{}
 			}
 			current = append(current, item)
 		}

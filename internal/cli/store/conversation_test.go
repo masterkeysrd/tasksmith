@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -2349,5 +2351,67 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	}
 	if gotPlanReview == nil || gotPlanReview.RequestID != "perm-plan-1" {
 		t.Fatalf("expected ToolPart.PermissionReview populated from TimelineKindPermission, got %+v", gotPlanReview)
+	}
+}
+
+func TestConversationChunkFrames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		acc := newConversationAccumulator()
+		acc.frame = 25 * time.Millisecond
+		var frames []string
+		acc.hooks.onPublishStream = func(state StreamState) {
+			if state.Messages != nil {
+				frames = append(frames, (*state.Messages)[0].Parts[0].Text.Text)
+			}
+		}
+		chunk := api.Event{Type: api.EventChunk, Payload: api.ChunkEvent{Chunk: api.Chunk{
+			Content: []api.Block{{Type: api.BlockText, Text: "x"}},
+		}}}
+		acc.applyEvent(chunk)
+		acc.applyEvent(chunk)
+		acc.applyEvent(chunk)
+		acc.mu.Lock()
+		leading := slices.Clone(frames)
+		acc.mu.Unlock()
+		if !slices.Equal(leading, []string{"x"}) {
+			t.Fatalf("leading frames: %v", leading)
+		}
+		time.Sleep(acc.frame)
+		synctest.Wait()
+		if !slices.Equal(frames, []string{"x", "xxx"}) {
+			t.Fatalf("trailing frames: %v", frames)
+		}
+		acc.applyEvent(chunk)
+		acc.applyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+		if frames[len(frames)-1] != "xxxx" || acc.timer != nil {
+			t.Fatalf("pending frame: %v", frames)
+		}
+	})
+}
+
+func TestConversationSnapshotPrunesOrderedBatch(t *testing.T) {
+	ClearTranscript()
+	t.Cleanup(ClearTranscript)
+	acc := newConversationAccumulator()
+	message := api.TimelineEntry{Kind: api.TimelineKindMessage, Message: &api.Message{ID: "m", Role: api.RoleUser}}
+	entry := api.TimelineEntry{Kind: api.TimelineKindInterrupted, ID: "i"}
+	acc.loadTimeline([]api.TimelineEntry{message, entry, message, entry})
+	items := *GetTranscript().Items
+	if len(acc.messages) != 0 || len(items) != 2 || items[0].ID != "m" || items[1].ID != "i" {
+		t.Fatalf("remaining=%d, transcript=%v", len(acc.messages), items)
+	}
+}
+
+func BenchmarkConversationDraftBurst(b *testing.B) {
+	acc := newIsolatedConversationAccumulator("bench")
+	chunk := api.Chunk{Content: []api.Block{{Type: api.BlockText, Text: "delta"}}}
+	b.ReportAllocs()
+	for b.Loop() {
+		for range 1024 {
+			if err := acc.addChunkLocked(chunk); err != nil {
+				b.Fatal(err)
+			}
+		}
+		acc.discardDraftLocked()
 	}
 }

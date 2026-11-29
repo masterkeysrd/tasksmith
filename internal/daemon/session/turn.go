@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -1077,10 +1078,49 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	}
 }
 
+type thoughtPreview struct {
+	id     string
+	active bool
+	line   []rune
+	done   bool
+}
+
+func (p *thoughtPreview) add(id, delta string) string {
+	if p.active && id != "" && id != p.id {
+		*p = thoughtPreview{}
+	}
+	if !p.active {
+		p.id = id
+		p.active = true
+	}
+	if p.done {
+		return ""
+	}
+	for _, r := range delta {
+		if len(p.line) == 0 && unicode.IsSpace(r) {
+			continue
+		}
+		if r == '\n' || r == '\r' {
+			p.done = true
+			return string(p.line) + "\nx"
+		}
+		if len(p.line) == 60 {
+			if unicode.IsSpace(r) {
+				continue
+			}
+			p.done = true
+			return string(p.line) + string(r)
+		}
+		p.line = append(p.line, r)
+	}
+	return string(p.line)
+}
+
 func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*message.Assistant, error) {
 	var reply *message.Assistant
 	var interrupted bool
 	var pendingTools int
+	var preview thoughtPreview
 	agg := message.NewAssistantAggregator()
 
 	for raw, err := range stream {
@@ -1103,21 +1143,20 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 				agg.Add(ev)
 				status := api.StatusGenerating
 				for _, b := range ev.Content {
-					switch b.(type) {
+					switch block := b.(type) {
 					case *message.TextBlock, *message.ToolCall, *message.ToolCallChunk:
 						status = api.StatusGenerating
+						preview = thoughtPreview{}
 					case *message.ThinkingBlock:
 						status = api.StatusThinking
-					}
-				}
-				s.setStatus(status)
-				if status == api.StatusThinking {
-					if partialMsg, buildErr := agg.Build(); buildErr == nil && partialMsg != nil && len(partialMsg.Content) > 0 {
-						if blk, ok := partialMsg.Content[len(partialMsg.Content)-1].(*message.ThinkingBlock); ok && blk.Thinking != "" {
-							s.updateActivityFromThought(blk.Thinking)
+						if s.ParentID != "" {
+							if line := preview.add(block.ID, block.Thinking); line != "" {
+								s.updateActivityFromThought(line)
+							}
 						}
 					}
 				}
+				s.setStatus(status)
 				clonedChunk := message.CloneAssistantChunk(*ev)
 				apiChunk := toAPIChunk(&clonedChunk)
 				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.ChunkEvent{SessionID: s.ID, Chunk: *apiChunk})
@@ -1126,6 +1165,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 		case message.Message:
 			if ev != nil {
 				agg = message.NewAssistantAggregator()
+				preview = thoughtPreview{}
 				entry := timeline.NewMessageEntry(ev)
 				if err := s.appendTimeline(ctx, entry); err != nil {
 					return nil, err

@@ -139,6 +139,9 @@ func UseStream[U comparable](selector func(StreamState) U) U {
 
 // GetStream returns the current StreamState snapshot.
 func GetStream() StreamState {
+	globalConversation.mu.Lock()
+	defer globalConversation.mu.Unlock()
+	globalConversation.flushFrameLocked()
 	return stream.Get()
 }
 
@@ -151,10 +154,10 @@ func UseIsStreaming() bool {
 
 // ResetStream resets StreamState to its initial empty state.
 func ResetStream() {
+	globalConversation.reset()
 	stream.Set(func(StreamState) StreamState {
 		return StreamState{}
 	})
-	globalConversation.reset()
 }
 
 // ApplyEvent applies an API SSE event to the active conversation stream.
@@ -189,8 +192,7 @@ type conversationMessage struct {
 }
 
 type conversationHooks struct {
-	onAppendMessage    func(msg Message)
-	onAppendTimeline   func(entry api.TimelineEntry)
+	onTranscript       func(...TranscriptItem)
 	onEnqueueSlot      func(slot SlotItem)
 	onRemoveSlot       func(slotID string)
 	onPublishStream    func(state StreamState)
@@ -228,6 +230,12 @@ type conversationAccumulator struct {
 	runningSubagents    int
 	queue               []api.QueueItem
 	todos               []api.TodoItem
+	resolvedTools       map[string]bool
+	frame               time.Duration
+	lastChunk           time.Time
+	timer               *time.Timer
+	textBuilder         strings.Builder
+	signatureBuilder    strings.Builder
 	flushedIDs          map[string]bool
 	identities          map[string]string
 	nextDraft           uint64
@@ -243,14 +251,14 @@ type conversationAccumulator struct {
 }
 
 func (acc *conversationAccumulator) appendMessage(msg Message) {
-	if acc.hooks.onAppendMessage != nil {
-		acc.hooks.onAppendMessage(msg)
+	if acc.hooks.onTranscript != nil {
+		acc.hooks.onTranscript(TranscriptItem{ID: msg.ID, Kind: TranscriptKindMessage, Data: msg})
 	}
 }
 
 func (acc *conversationAccumulator) appendTimeline(entry api.TimelineEntry) {
-	if acc.hooks.onAppendTimeline != nil {
-		acc.hooks.onAppendTimeline(entry)
+	if acc.hooks.onTranscript != nil {
+		acc.hooks.onTranscript(TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
 	}
 }
 
@@ -283,14 +291,14 @@ func newConversationAccumulator() *conversationAccumulator {
 		draft:         -1,
 		status:        StreamIdle,
 		sessionStatus: api.StatusIdle,
+		resolvedTools: make(map[string]bool),
 		flushedIDs:    make(map[string]bool),
 		identities:    make(map[string]string),
 	}
 	acc.hooks = conversationHooks{
-		onAppendMessage:  AppendMessage,
-		onAppendTimeline: AppendTimelineEntry,
-		onEnqueueSlot:    EnqueueSlot,
-		onRemoveSlot:     RemoveSlot,
+		onTranscript:  AppendTranscript,
+		onEnqueueSlot: EnqueueSlot,
+		onRemoveSlot:  RemoveSlot,
 		onPublishStream: func(state StreamState) {
 			stream.Set(func(StreamState) StreamState { return state })
 		},
@@ -345,7 +353,11 @@ func newConversationAccumulator() *conversationAccumulator {
 	return acc
 }
 
-var globalConversation = newConversationAccumulator()
+var globalConversation = func() *conversationAccumulator {
+	acc := newConversationAccumulator()
+	acc.frame = 25 * time.Millisecond
+	return acc
+}()
 
 func newIsolatedConversationAccumulator(sessionID string) *conversationAccumulator {
 	return &conversationAccumulator{
@@ -353,6 +365,7 @@ func newIsolatedConversationAccumulator(sessionID string) *conversationAccumulat
 		draft:         -1,
 		status:        StreamIdle,
 		sessionStatus: api.StatusIdle,
+		resolvedTools: make(map[string]bool),
 		flushedIDs:    make(map[string]bool),
 		identities:    make(map[string]string),
 	}
@@ -396,6 +409,8 @@ func (acc *conversationAccumulator) reset() {
 	defer acc.mu.Unlock()
 	acc.sessionID = ""
 	acc.messages = nil
+	acc.textBuilder.Reset()
+	acc.signatureBuilder.Reset()
 	acc.clearPermissionsLocked()
 	acc.permissionReviews = nil
 	acc.clearQuestionsLocked()
@@ -414,6 +429,8 @@ func (acc *conversationAccumulator) reset() {
 	acc.runningSubagents = 0
 	acc.queue = nil
 	acc.todos = nil
+	acc.stopFrameLocked()
+	clear(acc.resolvedTools)
 	acc.flushedIDs = make(map[string]bool)
 	acc.identities = make(map[string]string)
 	acc.nextDraft = 0
@@ -631,6 +648,11 @@ func CancelTurn() {
 func (acc *conversationAccumulator) applyEvent(event api.Event) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
+	if event.Type != api.EventChunk {
+		acc.flushFrameLocked()
+		acc.lastChunk = time.Time{}
+	}
 
 	switch event.Type {
 	case api.EventConnected:
@@ -852,9 +874,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
-		if slices.ContainsFunc(acc.messages, func(record conversationMessage) bool {
-			return !record.draft && record.message.ID == p.Chunk.ID
-		}) {
+		if _, persisted := acc.identities[p.Chunk.ID]; persisted {
 			return
 		}
 		acc.markParentTurnLocked()
@@ -875,6 +895,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 				hasThinking = true
 			}
 		}
+		previousStatus := acc.sessionStatus
 		if hasGenerating {
 			acc.sessionStatus = api.StatusGenerating
 		} else if hasThinking {
@@ -882,7 +903,10 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		} else if acc.sessionStatus == "" || acc.sessionStatus == api.StatusIdle {
 			acc.sessionStatus = api.StatusGenerating
 		}
-		acc.publishLocked()
+		if previousStatus != acc.sessionStatus || p.Chunk.Done {
+			acc.lastChunk = time.Time{}
+		}
+		acc.publishChunkLocked()
 
 	case api.EventPermissionRequested:
 		p, ok := event.Payload.(api.PermissionRequestedEvent)
@@ -1176,20 +1200,25 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 	}
 
 	// Pass 2: Flush in exact chronological timeline order
+	items := make([]TranscriptItem, 0, len(entries))
 	for _, entry := range entries {
 		if entry.Kind == api.TimelineKindMessage {
 			if entry.Message != nil {
 				if h, ok := historyBySourceID[entry.Message.ID]; ok && !acc.flushedIDs[h.ID] {
-					acc.flushedIDs[h.ID] = true
-					acc.appendMessage(h)
+					acc.markFlushedLocked(h)
+					items = append(items, TranscriptItem{ID: h.ID, Kind: TranscriptKindMessage, Data: h})
 				}
 			}
 		} else if entry.Kind == api.TimelineKindPermission && entry.Permission != nil &&
 			entry.Permission.Request.ToolName == "net" && entry.Permission.Review != nil {
-			acc.appendTimeline(entry)
+			items = append(items, TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
 		} else if entry.Kind == api.TimelineKindCompacted || entry.Kind == api.TimelineKindCacheBroken || (entry.Kind != api.TimelineKindPermission && entry.Kind != api.TimelineKindQuestion && entry.Kind != api.TimelineKindPlanReview) {
-			acc.appendTimeline(entry)
+			items = append(items, TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
 		}
+	}
+
+	if acc.hooks.onTranscript != nil {
+		acc.hooks.onTranscript(items...)
 	}
 
 	acc.publishLocked()
@@ -1439,9 +1468,7 @@ func (acc *conversationAccumulator) addPlanReviewsLocked(requests []api.PlanRevi
 		if req.ID == "" || req.ToolCallID == "" || req.Path == "" || acc.resolvedPlanReviews[req.ID] {
 			continue
 		}
-		if slices.ContainsFunc(acc.messages, func(m conversationMessage) bool {
-			return m.message.Role == api.RoleTool && m.message.ToolCallID == req.ToolCallID
-		}) {
+		if acc.resolvedTools[req.ToolCallID] {
 			continue
 		}
 		if slices.ContainsFunc(acc.planReviews, func(r api.PlanReviewRequest) bool { return r.ID == req.ID }) {
@@ -1472,9 +1499,7 @@ func (acc *conversationAccumulator) addQuestionsLocked(requests []api.QuestionRe
 		if req.ID == "" || req.ToolCallID == "" || len(req.Questions) == 0 || acc.resolvedQuestions[req.ID] {
 			continue
 		}
-		if slices.ContainsFunc(acc.messages, func(m conversationMessage) bool {
-			return m.message.Role == api.RoleTool && m.message.ToolCallID == req.ToolCallID
-		}) {
+		if acc.resolvedTools[req.ToolCallID] {
 			continue
 		}
 		if slices.ContainsFunc(acc.questions, func(r api.QuestionRequest) bool { return r.ID == req.ID }) {
@@ -1537,21 +1562,12 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 	if message.ID == "" || message.Role == "" {
 		return errors.New("conversation: persisted messages require an ID and role")
 	}
-	calls := make(map[string]bool)
+	if _, exists := acc.identities[message.ID]; exists {
+		return nil
+	}
 	for _, block := range message.Content {
 		if err := validateConversationBlock(block, false); err != nil {
 			return err
-		}
-		if message.Role != api.RoleTool && block.ToolCall != nil {
-			calls[block.ToolCall.ID] = true
-		}
-	}
-	for _, existing := range acc.messages {
-		if existing.message.ID == message.ID {
-			if message.Role == api.RoleAssistant {
-				acc.discardDraftLocked()
-			}
-			return nil
 		}
 	}
 	if message.Role == api.RoleAssistant && acc.draft >= 0 {
@@ -1566,6 +1582,7 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 		})
 	}
 	if message.Role == api.RoleTool {
+		acc.resolvedTools[message.ToolCallID] = true
 		if message.Name == "todos" && len(message.StructuredContent) > 0 {
 			var out api.TodosOutput
 			if err := json.Unmarshal(message.StructuredContent, &out); err == nil && out.Todos != nil {
@@ -1593,6 +1610,8 @@ func (acc *conversationAccumulator) discardDraftLocked() {
 	if acc.draft >= 0 && acc.draft < len(acc.messages) {
 		acc.messages = slices.Delete(acc.messages, acc.draft, acc.draft+1)
 		acc.draft = -1
+		acc.textBuilder.Reset()
+		acc.signatureBuilder.Reset()
 	}
 }
 
@@ -1611,7 +1630,7 @@ func (acc *conversationAccumulator) addChunkLocked(chunk api.Chunk) error {
 	}
 	record := &acc.messages[acc.draft]
 	for _, block := range chunk.Content {
-		record.message.Content = appendConversationBlock(record.message.Content, block)
+		record.message.Content = acc.appendConversationBlock(record.message.Content, block)
 	}
 	record.done = chunk.Done
 	return nil
@@ -1622,10 +1641,7 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 		if request.ID == "" || request.ToolCallID == "" {
 			continue
 		}
-		resolved := slices.ContainsFunc(acc.messages, func(record conversationMessage) bool {
-			return record.message.Role == api.RoleTool && record.message.ToolCallID == request.ToolCallID
-		})
-		if resolved {
+		if acc.resolvedTools[request.ToolCallID] {
 			continue
 		}
 		index := slices.IndexFunc(acc.permissions, func(existing api.PermissionRequest) bool {
@@ -1646,14 +1662,71 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 	return nil
 }
 
+func (acc *conversationAccumulator) stopFrameLocked() {
+	if acc.timer != nil {
+		acc.timer.Stop()
+		acc.timer = nil
+	}
+	acc.lastChunk = time.Time{}
+}
+
+func (acc *conversationAccumulator) flushFrameLocked() {
+	if acc.timer != nil {
+		acc.publishLocked()
+	}
+}
+
+func (acc *conversationAccumulator) publishChunkLocked() {
+	delay := acc.frame - time.Since(acc.lastChunk)
+	if delay <= 0 {
+		acc.publishLocked()
+		acc.lastChunk = time.Now()
+		return
+	}
+	if acc.timer != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		acc.mu.Lock()
+		defer acc.mu.Unlock()
+		if acc.timer == timer {
+			acc.publishLocked()
+			acc.lastChunk = time.Now()
+		}
+	})
+	acc.timer = timer
+}
+
+func (acc *conversationAccumulator) markFlushedLocked(msg Message) {
+	acc.flushedIDs[msg.ID] = true
+	for _, part := range msg.Parts {
+		if tool := part.Tool; tool != nil && tool.Response != nil {
+			delete(acc.questionRecords, tool.ID)
+			delete(acc.permissionReviews, tool.ID)
+			acc.flushedIDs[acc.identities[tool.Response.ID]] = true
+		}
+	}
+}
+
 func (acc *conversationAccumulator) publishLocked() {
+	acc.stopFrameLocked()
 	history, streamMsgs := acc.projectLocked()
 
 	// Flush newly confirmed history messages to Transcript
 	for _, h := range history {
 		if !acc.flushedIDs[h.ID] {
-			acc.flushedIDs[h.ID] = true
+			acc.markFlushedLocked(h)
 			acc.appendMessage(h)
+		}
+	}
+
+	if acc.hooks.onTranscript != nil && len(history) > 0 {
+		acc.messages = slices.DeleteFunc(acc.messages, func(record conversationMessage) bool {
+			return acc.flushedIDs[record.id]
+		})
+		if acc.draft >= 0 {
+			acc.draft = slices.IndexFunc(acc.messages, func(record conversationMessage) bool { return record.draft })
 		}
 	}
 
@@ -1889,7 +1962,7 @@ func validateConversationBlock(block api.Block, partial bool) error {
 	}
 }
 
-func appendConversationBlock(blocks []api.Block, block api.Block) []api.Block {
+func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, block api.Block) []api.Block {
 	if block.Type == api.BlockToolCall {
 		for i, block0 := range slices.Backward(blocks) {
 			call := block0.ToolCall
@@ -1919,8 +1992,10 @@ func appendConversationBlock(blocks []api.Block, block api.Block) []api.Block {
 		if last.Type == block.Type {
 			switch block.Type {
 			case api.BlockText, api.BlockReasoning:
-				last.Text += block.Text
-				last.Signature += block.Signature
+				acc.textBuilder.WriteString(block.Text)
+				acc.signatureBuilder.WriteString(block.Signature)
+				last.Text = acc.textBuilder.String()
+				last.Signature = acc.signatureBuilder.String()
 				return blocks
 			}
 		}
@@ -1930,6 +2005,10 @@ func appendConversationBlock(blocks []api.Block, block api.Block) []api.Block {
 		call.Args = maps.Clone(call.Args)
 		block.ToolCall = &call
 	}
+	acc.textBuilder.Reset()
+	acc.signatureBuilder.Reset()
+	acc.textBuilder.WriteString(block.Text)
+	acc.signatureBuilder.WriteString(block.Signature)
 	return append(blocks, block)
 }
 

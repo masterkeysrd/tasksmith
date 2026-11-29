@@ -233,3 +233,79 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 		t.Fatal("expected TimelineKindInterrupted entry on user cancel")
 	}
 }
+
+func TestThoughtPreview(t *testing.T) {
+	_, ws, _, pub, mgr := setupTestEnv(t, nil)
+	defer closeTestResource(t, mgr)
+
+	newChild := func() *Session {
+		return &Session{
+			State:     NewState(),
+			ParentID:  "parent-1",
+			workspace: ws,
+			publisher: pub,
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		chunks []string
+		want   string
+	}{
+		{
+			name:   "multiline trims leading whitespace",
+			chunks: []string{" \n", "look", " here\nlater"},
+			want:   "look here...",
+		},
+		{
+			name:   "crlf strips carriage return",
+			chunks: []string{"check config\r\nnext line"},
+			want:   "check config...",
+		},
+		{
+			name:   "60 runes ending with dot and space avoids double ellipsis",
+			chunks: []string{strings.Repeat("a", 58) + ". ", "more words"},
+			want:   strings.Repeat("a", 58) + ". ...",
+		},
+		{
+			name:   "multibyte runes truncate at 60",
+			chunks: []string{strings.Repeat("界", 59), "界界"},
+			want:   strings.Repeat("界", 60) + "...",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newChild()
+			var preview thoughtPreview
+			for _, chunk := range tc.chunks {
+				if raw := preview.add("t1", chunk); raw != "" {
+					s.updateActivityFromThought(raw)
+				}
+			}
+			if preview.add("t1", "ignored") != "" {
+				t.Fatal("expected completed preview to ignore trailing deltas")
+			}
+			if s.Activity != tc.want {
+				t.Fatalf("activity = %q, want %q", s.Activity, tc.want)
+			}
+			if strings.Contains(s.Activity, "\r") || strings.Contains(s.Activity, "....") {
+				t.Fatalf("malformed activity %q", s.Activity)
+			}
+		})
+	}
+
+	// Switching to a distinct ThinkingBlock ID resets the preview for the new reasoning item.
+	s := newChild()
+	var preview thoughtPreview
+	if raw := preview.add("t1", "first thought\nmore"); raw != "" {
+		s.updateActivityFromThought(raw)
+	}
+	if s.Activity != "first thought..." {
+		t.Fatalf("first activity = %q", s.Activity)
+	}
+	if raw := preview.add("t2", "second thought\nmore"); raw != "" {
+		s.updateActivityFromThought(raw)
+	}
+	if s.Activity != "second thought..." {
+		t.Fatalf("second activity = %q, want second thought...", s.Activity)
+	}
+}

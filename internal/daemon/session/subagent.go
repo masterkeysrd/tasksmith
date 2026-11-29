@@ -609,14 +609,12 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		}
 
 		var output string
-		entries, err := child.Timeline.List(ctx)
-		if err == nil {
-			for _, entrie := range slices.Backward(entries) {
-				if asst, ok := entrie.Message.(*message.Assistant); ok {
-					output = strings.TrimSpace(asst.GetContent().Text())
-					break
-				}
-			}
+		asst, err := child.Timeline.LastAssistantMessage(ctx)
+		if err != nil {
+			return api.ManageAgentsOutput{}, err
+		}
+		if asst != nil {
+			output = strings.TrimSpace(asst.GetContent().Text())
 		}
 
 		child.Lock()

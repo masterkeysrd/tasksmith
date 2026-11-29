@@ -22,6 +22,7 @@ type Timeline interface {
 	Append(ctx context.Context, entry *Entry) error
 	Get(ctx context.Context, id string) (*Entry, error)
 	CopyTo(ctx context.Context, destination string, base time.Time) (int, error)
+	LastAssistantMessage(ctx context.Context) (*message.Assistant, error)
 	List(ctx context.Context) ([]Entry, error)
 	Messages(ctx context.Context) (message.MessageList, error)
 	Delete(ctx context.Context) error
@@ -241,6 +242,27 @@ func (s *sqliteTimeline) Get(ctx context.Context, id string) (*Entry, error) {
 		return nil, fmt.Errorf("timeline: get entry %q: %w", id, err)
 	}
 	return entry, nil
+}
+
+func (s *sqliteTimeline) LastAssistantMessage(ctx context.Context) (*message.Assistant, error) {
+	const query = `SELECT id, payload FROM timeline
+ WHERE session_id = ? AND kind = ? AND json_extract(CAST(payload AS TEXT), '$[0].role') = ?
+ ORDER BY id DESC LIMIT 1`
+	var id string
+	var payload []byte
+	err := s.db.QueryRowContext(ctx, query, s.sessionID, api.TimelineKindMessage, message.RoleAssistant).Scan(&id, &payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("timeline: last assistant message: %w", err)
+	}
+
+	msg, err := unmarshalMessagePayload(id, payload)
+	if err != nil {
+		return nil, err
+	}
+	return msg.(*message.Assistant), nil
 }
 
 // List returns all timeline entries for this session ordered by id ASC.
