@@ -28,12 +28,14 @@ func TestMain(m *testing.M) {
 func runTestSandboxRelay(args []string) int {
 	fs := flag.NewFlagSet(SandboxRelayArg, flag.ContinueOnError)
 	var (
-		serve  bool
-		socket string
-		port   int
+		serve   bool
+		socket  string
+		port    int
+		readyFD int
 	)
 	fs.BoolVar(&serve, "serve", false, "Run the relay server itself instead of supervising a command")
 	fs.StringVar(&socket, "socket", "", "Proxy Unix socket path")
+	fs.IntVar(&readyFD, "ready-fd", -1, "Inherited relay readiness pipe")
 	fs.IntVar(&port, "port", 0, "Loopback port to bridge")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -42,7 +44,7 @@ func runTestSandboxRelay(args []string) int {
 	if serve {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := RelayServe(ctx, socket, port); err != nil {
+		if err := RelayServe(ctx, socket, port, readyFD); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}

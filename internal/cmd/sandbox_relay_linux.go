@@ -12,9 +12,10 @@ import (
 // sandbox.RelayServe for the two modes.
 func newSandboxRelayCmd() *cobra.Command {
 	var (
-		serve  bool
-		socket string
-		port   int
+		serve   bool
+		socket  string
+		port    int
+		readyFD int
 	)
 	cmd := &cobra.Command{
 		Use:    sandbox.SandboxRelayArg + " [--socket PATH --port N] [--] [COMMAND ...]",
@@ -22,7 +23,7 @@ func newSandboxRelayCmd() *cobra.Command {
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if serve {
-				return sandbox.RelayServe(cmd.Context(), socket, port)
+				return sandbox.RelayServe(cmd.Context(), socket, port, readyFD)
 			}
 			if len(args) == 0 {
 				return cmd.Usage()
@@ -32,6 +33,7 @@ func newSandboxRelayCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&serve, "serve", false, "Run the relay server itself instead of supervising a command")
 	cmd.Flags().StringVar(&socket, "socket", "", "Proxy Unix socket path")
+	cmd.Flags().IntVar(&readyFD, "ready-fd", -1, "Inherited relay readiness pipe")
 	cmd.Flags().IntVar(&port, "port", 0, "Loopback port to bridge")
 	return cmd
 }

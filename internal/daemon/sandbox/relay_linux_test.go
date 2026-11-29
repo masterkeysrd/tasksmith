@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -40,18 +42,30 @@ func TestRelayServeCancelsIdleConnection(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- RelayServe(ctx, sock, port) }()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	fd, err := syscall.Dup(int(w.Fd()))
+	_ = w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() { done <- RelayServe(ctx, sock, port, fd) }()
 	deadline := time.Now().Add(5 * time.Second)
-	var child net.Conn
-	for {
-		child, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := r.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	signal, err := io.ReadAll(r)
+	if err != nil || string(signal) != "\x01" {
+		t.Fatalf("relay readiness = %x, err = %v", signal, err)
+	}
+
+	child, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer func() { _ = child.Close() }()
 	if err := ln.SetDeadline(deadline); err != nil {
@@ -74,11 +88,11 @@ func TestRelayServeCancelsIdleConnection(t *testing.T) {
 }
 
 func TestRelayServeArgumentValidation(t *testing.T) {
-	if err := RelayServe(context.Background(), "", 45999); err == nil ||
+	if err := RelayServe(context.Background(), "", 45999, -1); err == nil ||
 		!strings.Contains(err.Error(), "unix socket") {
 		t.Fatalf("RelayServe(empty socket) = %v, want missing-socket error", err)
 	}
-	if err := RelayServe(context.Background(), "/tmp/whatever.sock", 0); err == nil ||
+	if err := RelayServe(context.Background(), "/tmp/whatever.sock", 0, -1); err == nil ||
 		!strings.Contains(err.Error(), "invalid relay port") {
 		t.Fatalf("RelayServe(port 0) = %v, want invalid-port error", err)
 	}
@@ -130,7 +144,7 @@ func TestRelayServeBridgesTCPToUnixSocket(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- RelayServe(ctx, sock, port) }()
+	go func() { serveErr <- RelayServe(ctx, sock, port, -1) }()
 
 	client := &http.Client{
 		Transport: &http.Transport{

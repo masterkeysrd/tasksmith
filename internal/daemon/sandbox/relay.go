@@ -32,7 +32,7 @@ const SandboxRelayArg = "sandbox-relay"
 // The listener is bound before RelayServe returns so a supervising process
 // can exec its target the moment the port answers. It blocks until ctx is
 // canceled and closes the listener and the socket file before returning.
-func RelayServe(ctx context.Context, unixSocket string, port int) error {
+func RelayServe(ctx context.Context, unixSocket string, port, readyFD int) error {
 	if port <= 0 || port > 65535 {
 		return fmt.Errorf("sandbox: invalid relay port %d", port)
 	}
@@ -44,6 +44,14 @@ func RelayServe(ctx context.Context, unixSocket string, port int) error {
 		return fmt.Errorf("sandbox: relay cannot listen on loopback port %d: %w", port, err)
 	}
 	defer func() { _ = ln.Close() }()
+
+	if readyFD >= 0 {
+		ready := os.NewFile(uintptr(readyFD), "relay-ready")
+		_, writeErr := ready.Write([]byte{1})
+		if err := errors.Join(writeErr, ready.Close()); err != nil {
+			return fmt.Errorf("sandbox: signal relay readiness: %w", err)
+		}
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -90,8 +98,19 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	if err != nil {
 		return fmt.Errorf("sandbox: locate TaskSmith binary for network relay: %w", err)
 	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("sandbox: open relay readiness pipe: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	if err := r.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		_ = w.Close()
+		return err
+	}
+
 	serve := exec.Command(self, SandboxRelayArg, "--serve",
-		"--socket", unixSocket, "--port", strconv.Itoa(port))
+		"--socket", unixSocket, "--port", strconv.Itoa(port), "--ready-fd", "3")
+	serve.ExtraFiles = []*os.File{w}
 	// The helper shares the command's stderr pipe; Pdeathsig guarantees it
 	// dies with the exec'd target (which replaces this process) so output
 	// draining never waits on a lingering helper.
@@ -99,14 +118,17 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	serve.Stdin = nil
 	serve.Stdout = nil
 	serve.Stderr = os.Stderr
-	if err := serve.Start(); err != nil {
+	err = serve.Start()
+	_ = w.Close()
+	if err != nil {
 		return fmt.Errorf("sandbox: start network relay server: %w", err)
 	}
 
-	if err := waitForRelayPort(port, 10*time.Second); err != nil {
+	var signal [1]byte
+	if _, err := io.ReadFull(r, signal[:]); err != nil {
 		_ = serve.Process.Kill()
 		_ = serve.Wait()
-		return err
+		return fmt.Errorf("sandbox: await relay readiness: %w", err)
 	}
 
 	err = syscall.Exec(target, append([]string{target}, args...), os.Environ())
@@ -114,24 +136,6 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	_ = serve.Process.Kill()
 	_ = serve.Wait()
 	return fmt.Errorf("sandbox: relay exec %s: %w", target, err)
-}
-
-// waitForRelayPort polls the loopback relay port until it accepts a
-// connection or the deadline passes.
-func waitForRelayPort(port int, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	for {
-		conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("sandbox: network relay never became ready on %s: %w", addr, err)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
 }
 
 // relayConn pairs an accepted loopback connection with the proxy socket and
