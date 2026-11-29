@@ -25,9 +25,13 @@ const (
 	StatusLineTokens   StatusLineSegmentID = "tokens"
 )
 
-var DefaultStatusLineRows = [][]StatusLineSegmentID{
-	{StatusLineHint, StatusLineMode, StatusLineModel, StatusLineEffort, StatusLineWarnings},
-	{StatusLineContext, StatusLineCost, StatusLineTokens},
+var DefaultStatusLineRows = defaultStatusLineRows()
+
+func defaultStatusLineRows() [][]StatusLineSegmentID {
+	return [][]StatusLineSegmentID{
+		{StatusLineHint, StatusLineMode, StatusLineModel, StatusLineEffort, StatusLineWarnings},
+		{StatusLineContext, StatusLineCost, StatusLineTokens},
+	}
 }
 
 type StatusLineConfig struct {
@@ -40,11 +44,9 @@ type statusLineState struct {
 	dropped []string
 }
 
-var statusLine = kites.Create(statusLineState{cfg: defaultStatusLine(false)})
-
 func defaultStatusLine(compact bool) StatusLineConfig {
 	return StatusLineConfig{
-		Rows:    [][]StatusLineSegmentID{slices.Clone(DefaultStatusLineRows[0]), slices.Clone(DefaultStatusLineRows[1])},
+		Rows:    defaultStatusLineRows(),
 		Compact: compact,
 	}
 }
@@ -55,6 +57,7 @@ func statusLineConfigPath() (string, error) {
 
 func ValidateStatusLineConfig(cfg StatusLineConfig) (StatusLineConfig, []string) {
 	cleaned := StatusLineConfig{Rows: [][]StatusLineSegmentID{{}, {}}, Compact: cfg.Compact}
+	defaults := defaultStatusLineRows()
 	seen := make(map[StatusLineSegmentID]bool)
 	var dropped []string
 	for i, row := range cfg.Rows {
@@ -66,7 +69,7 @@ func ValidateStatusLineConfig(cfg StatusLineConfig) (StatusLineConfig, []string)
 			id := StatusLineSegmentID(strings.ToLower(strings.TrimSpace(string(raw))))
 			switch {
 			case id == "":
-			case !slices.Contains(DefaultStatusLineRows[0], id) && !slices.Contains(DefaultStatusLineRows[1], id):
+			case !slices.Contains(defaults[0], id) && !slices.Contains(defaults[1], id):
 				dropped = append(dropped, string(id))
 			case seen[id]:
 				dropped = append(dropped, fmt.Sprintf("duplicate segment %q", id))
@@ -82,7 +85,7 @@ func ValidateStatusLineConfig(cfg StatusLineConfig) (StatusLineConfig, []string)
 	return cleaned, dropped
 }
 
-func LoadStatusLine() {
+func (s *Store) LoadStatusLine() {
 	path, err := statusLineConfigPath()
 	if err != nil {
 		return
@@ -93,24 +96,24 @@ func LoadStatusLine() {
 	}
 	var raw StatusLineConfig
 	if err := json.Unmarshal(data, &raw); err != nil {
-		statusLine.Set(func(s statusLineState) statusLineState {
-			s.dropped = []string{fmt.Sprintf("statusline.json: %v", err)}
-			return s
+		s.statusLine.Set(func(state statusLineState) statusLineState {
+			state.dropped = []string{fmt.Sprintf("statusline.json: %v", err)}
+			return state
 		})
 		return
 	}
-	_, _ = ApplyStatusLine(raw)
+	_, _ = s.ApplyStatusLine(raw)
 }
 
-func ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
+func (s *Store) ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
 	cleaned, dropped := ValidateStatusLineConfig(cfg)
-	statusLine.Set(func(statusLineState) statusLineState {
+	s.statusLine.Set(func(statusLineState) statusLineState {
 		return statusLineState{cfg: cleaned, dropped: dropped}
 	})
 	return dropped, nil
 }
 
-func SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
+func (s *Store) SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
 	cleaned, dropped := ValidateStatusLineConfig(cfg)
 	path, err := statusLineConfigPath()
 	if err != nil {
@@ -126,20 +129,33 @@ func SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 		return dropped, err
 	}
-	statusLine.Set(func(statusLineState) statusLineState {
+	s.statusLine.Set(func(statusLineState) statusLineState {
 		return statusLineState{cfg: cleaned, dropped: dropped}
 	})
 	return dropped, nil
 }
 
-func GetStatusLine() StatusLineConfig {
-	return statusLine.Get().cfg
+func (s *Store) GetStatusLine() StatusLineConfig {
+	return s.statusLine.Get().cfg
 }
 
-func GetStatusLineDropped() []string {
-	return statusLine.Get().dropped
+func (s *Store) GetStatusLineDropped() []string {
+	return s.statusLine.Get().dropped
 }
 
 func UseStatusLine() StatusLineConfig {
-	return kites.Use(statusLine, func(s statusLineState) StatusLineConfig { return s.cfg })
+	s := Use()
+	return kites.Use(s.statusLine, func(s statusLineState) StatusLineConfig { return s.cfg })
 }
+
+func LoadStatusLine() { defaultStore.LoadStatusLine() }
+
+func ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
+	return defaultStore.ApplyStatusLine(cfg)
+}
+
+func SaveStatusLine(cfg StatusLineConfig) ([]string, error) { return defaultStore.SaveStatusLine(cfg) }
+
+func GetStatusLine() StatusLineConfig { return defaultStore.GetStatusLine() }
+
+func GetStatusLineDropped() []string { return defaultStore.GetStatusLineDropped() }

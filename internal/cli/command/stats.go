@@ -17,11 +17,11 @@ func (r *Registry) registerStatsCommand() {
 		Name:        "stats",
 		Usage:       "/stats [session|workspace|global]",
 		Description: "Browse prompt processing and token generation speed per model",
-		Handler:     handleStats,
+		Handler:     r.handleStats,
 	})
 }
 
-func handleStats(args []string) error {
+func (r *Registry) handleStats(args []string) error {
 	tab := usageTabSession
 	if len(args) > 1 {
 		return fmt.Errorf("stats: /stats [session|workspace|global]")
@@ -37,7 +37,7 @@ func handleStats(args []string) error {
 			return fmt.Errorf("unknown stats view %q (expected session, workspace or global)", args[0])
 		}
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return statsBrowser(statsBrowserProps{slotID: slotID, tab: tab})
@@ -67,6 +67,7 @@ const statsAutoRefresh = 15 * time.Second
 // statsBrowser renders the /stats slot: throughput headline numbers and a
 // per-model speed table over a selectable scope and range.
 var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.Node {
+	st := store.Use()
 	tab, setTab := kitex.UseState(props.tab)
 	rangeIdx, setRangeIdx := kitex.UseState(0)
 	tick, setTick := kitex.UseState(0)
@@ -80,7 +81,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 
 	currentKey := fmt.Sprintf("%d/%d/%d", tab(), rangeIdx(), tick())
 	kitex.UseEffectCleanup(func() func() {
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			setFetch(statsFetch{key: currentKey, err: "Client unavailable."})
 			return nil
@@ -91,7 +92,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		// generation is a tiny call, so both would distort prompt speed.
 		filter := api.MetricsFilter{Attrs: map[string]string{api.AttrPurpose: api.PurposeChat}}
 		if tab() == usageTabSession {
-			session := store.GetSession()
+			session := st.GetSession()
 			if session.Session == nil {
 				// Rendered as "No active session." before the fetch state is read.
 				setFetch(statsFetch{key: currentKey})
@@ -144,7 +145,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 			setFetch(statsFetch{key: key, data: &data})
 		}()
 		return cancel
-	}, []any{currentKey})
+	}, []any{st, currentKey})
 
 	// Only the Session tab refreshes on a timer: it reads the calls happening
 	// right now, while the wider scopes scan history and gain nothing from a
@@ -157,7 +158,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 
 	var lines []usageLine
 	switch {
-	case tab() == usageTabSession && store.GetSession().Session == nil:
+	case tab() == usageTabSession && st.GetSession().Session == nil:
 		lines = []usageLine{{Text: "No active session.", Style: lineDim}}
 	case fetch().key != currentKey || fetch().loading:
 		lines = []usageLine{{Text: "Loading stats...", Style: lineDim}}
@@ -181,7 +182,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		ShowRange: true,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(statsRanges)) },
 		Refresh:   func() { setTick(tick() + 1) },
-		Close:     func() { store.RemoveSlot(props.slotID) },
+		Close:     func() { st.RemoveSlot(props.slotID) },
 	})
 })
 

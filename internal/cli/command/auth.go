@@ -37,34 +37,31 @@ func goAuthBackground(fn func()) {
 	authBackground.Go(fn)
 }
 
-func init() {
-	store.SetProviderAuthLauncher(EnqueueProviderAuth)
-}
-
 func (r *Registry) registerAuthCommands() {
+	r.store.SetProviderAuthLauncher(func(provider string) { EnqueueProviderAuthFor(r.store, provider) })
 	r.Register(Command{
 		Name:        "login",
 		Aliases:     []string{"auth", "signin"},
 		Usage:       "/login [provider]",
 		Description: "Sign in to an OAuth provider through the daemon",
-		Handler:     handleLogin,
-		Complete:    completeOAuthProviders,
+		Handler:     r.handleLogin,
+		Complete:    r.completeOAuthProviders,
 	})
 }
 
-func handleLogin(args []string) error {
+func (r *Registry) handleLogin(args []string) error {
 	provider := strings.TrimSpace(strings.Join(args, " "))
-	EnqueueProviderAuth(provider)
+	EnqueueProviderAuthFor(r.store, provider)
 	return nil
 }
 
 // completeOAuthProviders offers the OAuth-capable presets the daemon reports,
 // which is the only set /login can act on.
-func completeOAuthProviders(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeOAuthProviders(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -86,10 +83,10 @@ func completeOAuthProviders(ctx context.Context, _ autocomplete.Request) ([]auto
 	return candidates, nil
 }
 
-// EnqueueProviderAuth opens the sign-in screen for one provider. An empty name
+// EnqueueProviderAuthFor opens the sign-in screen for one provider. An empty name
 // lets the daemon resolve the sole OAuth preset.
-func EnqueueProviderAuth(provider string) {
-	store.EnqueueSlot(store.SlotItem{
+func EnqueueProviderAuthFor(st *store.Store, provider string) {
+	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return providerAuthView(providerAuthViewProps{
@@ -111,6 +108,7 @@ type providerAuthState struct {
 }
 
 type providerAuthFlow struct {
+	store *store.Store
 	state *kites.Store[providerAuthState]
 	stop  context.CancelFunc
 }
@@ -137,9 +135,9 @@ func readProviderAuth(state *kites.Store[providerAuthState]) providerAuthState {
 // progress on a tracked background goroutine. Cancelling the flow only stops
 // this client from reporting: the daemon holds its callback open on a timer of
 // its own, so finishing in the browser still completes the login.
-func startProviderAuthFlow(provider string, state *kites.Store[providerAuthState]) *providerAuthFlow {
+func startProviderAuthFlow(st *store.Store, provider string, state *kites.Store[providerAuthState]) *providerAuthFlow {
 	ctx, cancel := context.WithCancel(context.Background())
-	flow := &providerAuthFlow{state: state, stop: cancel}
+	flow := &providerAuthFlow{store: st, state: state, stop: cancel}
 	if state == nil {
 		cancel()
 		return flow
@@ -148,7 +146,7 @@ func startProviderAuthFlow(provider string, state *kites.Store[providerAuthState
 	flow.update(func(next *providerAuthState) { *next = providerAuthState{provider: provider} })
 	goAuthBackground(func() {
 		startCtx, cancel := context.WithTimeout(ctx, authPollTimeout)
-		outcome := providerAuthStart(startCtx, provider)
+		outcome := providerAuthStart(st, startCtx, provider)
 		cancel()
 		if outcome.settled {
 			flow.finish(outcome)
@@ -180,8 +178,8 @@ type providerAuthOutcome struct {
 
 // soleOAuthProvider resolves an unnamed /login to the only OAuth-capable preset
 // the daemon reports; anything else needs the user to name one.
-func soleOAuthProvider(ctx context.Context) (string, error) {
-	c := store.Client()
+func soleOAuthProvider(st *store.Store, ctx context.Context) (string, error) {
+	c := st.Client()
 	if c == nil {
 		return "", errors.New("no daemon connection; cannot sign in")
 	}
@@ -209,13 +207,13 @@ func soleOAuthProvider(ctx context.Context) (string, error) {
 // open. The daemon parks the flow for its own callback, so this returns as soon
 // as there is a URL rather than waiting for the user. An empty provider is
 // resolved to the sole OAuth preset when exactly one exists.
-func providerAuthStart(ctx context.Context, provider string) providerAuthOutcome {
-	c := store.Client()
+func providerAuthStart(st *store.Store, ctx context.Context, provider string) providerAuthOutcome {
+	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{message: "No daemon connection; cannot sign in", settled: true, failed: true}
 	}
 	if strings.TrimSpace(provider) == "" {
-		resolved, err := soleOAuthProvider(ctx)
+		resolved, err := soleOAuthProvider(st, ctx)
 		if err != nil {
 			return providerAuthOutcome{message: err.Error(), settled: true, failed: true}
 		}
@@ -250,7 +248,7 @@ func (f *providerAuthFlow) watch(ctx context.Context) {
 		if readProviderAuth(f.state).settled {
 			return
 		}
-		outcome := providerAuthCheck(ctx, f.name())
+		outcome := providerAuthCheck(f.store, ctx, f.name())
 		if outcome.settled {
 			f.finish(outcome)
 			return
@@ -266,8 +264,8 @@ func (f *providerAuthFlow) watch(ctx context.Context) {
 }
 
 // providerAuthCheck reads the daemon's view of the flow currently in progress.
-func providerAuthCheck(ctx context.Context, provider string) providerAuthOutcome {
-	c := store.Client()
+func providerAuthCheck(st *store.Store, ctx context.Context, provider string) providerAuthOutcome {
+	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{message: "No daemon connection; cannot check the sign-in", settled: true, failed: true}
 	}
@@ -294,8 +292,8 @@ func providerAuthResult(resp *api.ProviderAuthResponse) providerAuthOutcome {
 
 // providerAuthSubmit hands a pasted redirect URL to the daemon, which exchanges
 // the code synchronously and answers with the final status.
-func providerAuthSubmit(ctx context.Context, provider, callbackURL string) providerAuthOutcome {
-	c := store.Client()
+func providerAuthSubmit(st *store.Store, ctx context.Context, provider, callbackURL string) providerAuthOutcome {
+	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{message: "No daemon connection; cannot submit the callback", settled: true, failed: true}
 	}
@@ -366,7 +364,7 @@ func (f *providerAuthFlow) submit(ctx context.Context, callbackURL string) {
 		next.report = "Submitting the callback…"
 	})
 	goAuthBackground(func() {
-		outcome := providerAuthSubmit(ctx, f.name(), callbackURL)
+		outcome := providerAuthSubmit(f.store, ctx, f.name(), callbackURL)
 		if outcome.settled {
 			f.finish(outcome)
 			return
@@ -389,6 +387,7 @@ type providerAuthViewProps struct {
 // when no browser appeared, and a field to paste the redirect back when the
 // browser could not reach the daemon's callback listener.
 var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewProps) trail.Node {
+	st := store.Use()
 	reported, setReported := kitex.UseState(false)
 
 	authStore := kitex.UseMemo(newProviderAuthStore, []any{})
@@ -400,9 +399,9 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 
 	flowRef := kitex.UseRef[*providerAuthFlow](nil)
 	kitex.UseEffectCleanup(func() func() {
-		flowRef.Current = startProviderAuthFlow(provider, authStore)
+		flowRef.Current = startProviderAuthFlow(st, provider, authStore)
 		return flowRef.Current.cancel
-	}, []any{})
+	}, []any{st})
 
 	// A sign-in that finishes while the screen is open reports itself once in
 	// the timeline (or hands off to the hosting pane) so the outcome is
@@ -417,7 +416,7 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 			goAuthBackground(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
-				refreshProviderWorkspaceContext(ctx)
+				refreshProviderWorkspaceContext(st, ctx)
 			})
 		}
 		if flowRef.Current != nil {
@@ -429,13 +428,13 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 		}
 		if message != "" {
 			if state.failed {
-				store.AppendError("Auth", message)
+				st.AppendError("Auth", message)
 			} else {
-				store.AppendCommandOutput("/login", message)
+				st.AppendCommandOutput("/login", message)
 			}
 		}
-		store.RemoveSlot(props.slotID)
-	}, []any{state.settled, state.report})
+		st.RemoveSlot(props.slotID)
+	}, []any{st, state.settled, state.report})
 
 	closeView := func() {
 		if flowRef.Current != nil {
@@ -447,9 +446,9 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 			return
 		}
 		if inFlight {
-			store.AppendCommandOutput("/login", "Left the sign-in screen. The daemon keeps the flow open for five more minutes, so finishing in the browser still signs you in.")
+			st.AppendCommandOutput("/login", "Left the sign-in screen. The daemon keeps the flow open for five more minutes, so finishing in the browser still signs you in.")
 		}
-		store.RemoveSlot(props.slotID)
+		st.RemoveSlot(props.slotID)
 	}
 
 	title := "Signing in"

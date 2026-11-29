@@ -49,14 +49,15 @@ func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 }
 
 func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
+	st := store.New()
 	props := OnboardingWizardProps{}
-	picker := testutils.Render(t, renderProviderPickStep(props, store.OnboardingState{}), 100, 30)
+	picker := testutils.Render(t, renderProviderPickStep(st, props, store.OnboardingState{}), 100, 30)
 	for _, description := range []string{"OpenAI", "Google GenAI", "sign in with ChatGPT", "gpt-6.2-sol, gpt-6.2-astra", "neon, hydrogen, carbon, argon"} {
 		if !strings.Contains(picker, description) {
 			t.Fatalf("provider picker omitted %q:\n%s", description, picker)
 		}
 	}
-	credentials := testutils.Render(t, renderCredentialsStep(props, store.OnboardingState{
+	credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{
 		SelectedProvider: "codex",
 		Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
 			Name: "codex", AuthType: "oauth2", BrowserAuthLabel: "Continue with ChatGPT",
@@ -73,21 +74,23 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 }
 
 func TestOnboardingShowsTypeSafeDisplayName(t *testing.T) {
+	st := store.New()
 	props := OnboardingWizardProps{}
-	app := testutils.NewApp(t, renderProviderPickStep(props, store.OnboardingState{}), 100, 30)
+	app := testutils.NewApp(t, renderProviderPickStep(st, props, store.OnboardingState{}), 100, 30)
 	for range 8 {
 		app.Press(key.Key{Code: key.KeyDown})
 	}
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "TypeSafe") })
-	credentials := testutils.Render(t, renderCredentialsStep(props, store.OnboardingState{SelectedProvider: "typesafe"}), 100, 30)
+	credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{SelectedProvider: "typesafe"}), 100, 30)
 	if !strings.Contains(credentials, "Configure TypeSafe credentials") {
 		t.Fatalf("expected branded credentials title:\n%s", credentials)
 	}
 }
 
 func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
+	st := store.New()
 	props := OnboardingWizardProps{}
-	picker := testutils.Render(t, renderProviderPickStep(props, store.OnboardingState{Scope: "workspace"}), 100, 30)
+	picker := testutils.Render(t, renderProviderPickStep(st, props, store.OnboardingState{Scope: "workspace"}), 100, 30)
 	for _, tc := range []struct {
 		provider, label, description, loginLabel string
 	}{
@@ -98,7 +101,7 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 			if !strings.Contains(picker, tc.label) || !strings.Contains(picker, tc.description) {
 				t.Fatalf("provider picker omitted %s:\n%s", tc.label, picker)
 			}
-			credentials := testutils.Render(t, renderCredentialsStep(props, store.OnboardingState{
+			credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{
 				SelectedProvider: tc.provider,
 				Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
 					Name: tc.provider, AuthType: "oauth2", BrowserAuthLabel: tc.loginLabel,

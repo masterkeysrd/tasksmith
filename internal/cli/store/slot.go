@@ -3,8 +3,6 @@ package store
 import (
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/masterkeysrd/kite/extras/kites"
 )
@@ -60,8 +58,6 @@ type SlotState struct {
 	Queue  *[]SlotItem
 }
 
-var slot = kites.Create(SlotState{})
-
 func normalizeSlotState(items []SlotItem) SlotState {
 	if len(items) == 0 {
 		return SlotState{
@@ -79,12 +75,13 @@ func normalizeSlotState(items []SlotItem) SlotState {
 
 // UseSlot subscribes a component to a comparable slice of SlotState.
 func UseSlot[U comparable](selector func(SlotState) U) U {
-	return kites.Use(slot, selector)
+	s := Use()
+	return kites.Use(s.slot, selector)
 }
 
 // GetSlot returns the current SlotState snapshot.
-func GetSlot() SlotState {
-	return slot.Get()
+func (s *Store) GetSlot() SlotState {
+	return s.slot.Get()
 }
 
 // UseActiveSlot returns the currently active SlotItem, or nil if none.
@@ -108,19 +105,17 @@ func UseHasActiveSlot() bool {
 	})
 }
 
-var nextSlotID atomic.Uint64
-
 // EnqueueSlot enqueues an item into the slot queue. If item.ID is empty, a unique
 // non-empty ID is automatically assigned. If an item with the same ID already exists,
 // it is updated in place to prevent duplicates.
-func EnqueueSlot(item SlotItem) {
+func (s *Store) EnqueueSlot(item SlotItem) {
 	if strings.TrimSpace(item.ID) == "" {
-		item.ID = "slot-" + strconv.FormatUint(nextSlotID.Add(1), 10)
+		item.ID = "slot-" + strconv.FormatUint(s.nextSlotID.Add(1), 10)
 	}
-	slot.Set(func(s SlotState) SlotState {
+	s.slot.Set(func(state SlotState) SlotState {
 		var current []SlotItem
-		if s.Queue != nil {
-			current = append(current, *s.Queue...)
+		if state.Queue != nil {
+			current = append(current, *state.Queue...)
 		}
 		for i, existing := range current {
 			if existing.ID == item.ID {
@@ -134,17 +129,17 @@ func EnqueueSlot(item SlotItem) {
 }
 
 // RemoveSlot removes the item with matching ID from the slot queue.
-func RemoveSlot(id string) {
+func (s *Store) RemoveSlot(id string) {
 	if id == "" {
 		return
 	}
-	slot.Set(func(s SlotState) SlotState {
-		if s.Queue == nil || len(*s.Queue) == 0 {
-			return s
+	s.slot.Set(func(state SlotState) SlotState {
+		if state.Queue == nil || len(*state.Queue) == 0 {
+			return state
 		}
 		var current []SlotItem
 		found := false
-		for _, item := range *s.Queue {
+		for _, item := range *state.Queue {
 			if !found && item.ID == id {
 				found = true
 				continue
@@ -152,48 +147,57 @@ func RemoveSlot(id string) {
 			current = append(current, item)
 		}
 		if !found {
-			return s
+			return state
 		}
 		return normalizeSlotState(current)
 	})
 }
 
 // DequeueSlot removes the front item from the slot queue if non-empty.
-func DequeueSlot() {
-	slot.Set(func(s SlotState) SlotState {
-		if s.Queue == nil || len(*s.Queue) == 0 {
-			return s
+func (s *Store) DequeueSlot() {
+	s.slot.Set(func(state SlotState) SlotState {
+		if state.Queue == nil || len(*state.Queue) == 0 {
+			return state
 		}
-		return normalizeSlotState((*s.Queue)[1:])
+		return normalizeSlotState((*state.Queue)[1:])
 	})
 }
 
 // ClearSlot resets SlotState to empty.
-func ClearSlot() {
-	slot.Set(func(SlotState) SlotState {
+func (s *Store) ClearSlot() {
+	s.slot.Set(func(SlotState) SlotState {
 		return SlotState{}
 	})
 }
 
-var (
-	providerAuthLauncherMu sync.RWMutex
-	providerAuthLauncher   func(provider string)
-)
-
 // SetProviderAuthLauncher registers the callback invoked when the inline
 // re-authentication prompt starts a provider sign-in flow.
-func SetProviderAuthLauncher(fn func(provider string)) {
-	providerAuthLauncherMu.Lock()
-	providerAuthLauncher = fn
-	providerAuthLauncherMu.Unlock()
+func (s *Store) SetProviderAuthLauncher(fn func(provider string)) {
+	s.providerAuthLauncherMu.Lock()
+	s.providerAuthLauncher = fn
+	s.providerAuthLauncherMu.Unlock()
 }
 
 // LaunchProviderAuth triggers the registered provider sign-in screen, if any.
-func LaunchProviderAuth(provider string) {
-	providerAuthLauncherMu.RLock()
-	fn := providerAuthLauncher
-	providerAuthLauncherMu.RUnlock()
+func (s *Store) LaunchProviderAuth(provider string) {
+	s.providerAuthLauncherMu.RLock()
+	fn := s.providerAuthLauncher
+	s.providerAuthLauncherMu.RUnlock()
 	if fn != nil {
 		fn(provider)
 	}
 }
+
+func GetSlot() SlotState { return defaultStore.GetSlot() }
+
+func EnqueueSlot(item SlotItem) { defaultStore.EnqueueSlot(item) }
+
+func RemoveSlot(id string) { defaultStore.RemoveSlot(id) }
+
+func DequeueSlot() { defaultStore.DequeueSlot() }
+
+func ClearSlot() { defaultStore.ClearSlot() }
+
+func SetProviderAuthLauncher(fn func(provider string)) { defaultStore.SetProviderAuthLauncher(fn) }
+
+func LaunchProviderAuth(provider string) { defaultStore.LaunchProviderAuth(provider) }

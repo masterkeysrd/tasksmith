@@ -19,21 +19,21 @@ func (r *Registry) registerSandboxCommands() {
 		Name:        "sandbox",
 		Usage:       "/sandbox",
 		Description: "Inspect and edit sandbox isolation settings",
-		Handler:     handleSandbox,
+		Handler:     r.handleSandbox,
 	})
 }
 
-func handleSandbox(args []string) error {
+func (r *Registry) handleSandbox(args []string) error {
 	if len(args) > 0 {
 		return errors.New("/sandbox does not accept arguments")
 	}
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
-		store.AppendNotice("Client unavailable.")
+		r.store.AppendNotice("Client unavailable.")
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: SandboxBrowser,
 	})
@@ -73,7 +73,8 @@ func sandboxLockedKnobs(resp api.SandboxResponse) map[api.PermissionScope]map[co
 
 // SandboxBrowser renders an interactive sandbox configuration editor inside <Slot />.
 var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
 
@@ -113,18 +114,18 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		if sandboxQuery.IsLoading {
 			return
 		}
 		if sandboxQuery.IsError {
-			store.RemoveSlot(slotID)
-			store.AppendError("Error", sandboxQuery.Error.Error())
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", sandboxQuery.Error.Error())
 		}
-	}, []any{c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error})
+	}, []any{st, c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error})
 
 	sessionMode := store.UseSession(func(s store.SessionState) api.SandboxMode { return s.SandboxMode })
 
@@ -220,8 +221,8 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 			setErrMsg("")
 		},
 		OnClose: func() {
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/sandbox", "Exited /sandbox command")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/sandbox", "Exited /sandbox command")
 		},
 	})
 })

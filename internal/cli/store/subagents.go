@@ -5,29 +5,23 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-var (
-	subagentOpenerMu sync.RWMutex
-	subagentOpener   func(string)
-)
-
 // SetSubagentOpener registers a callback that opens a subagent's live view.
-func SetSubagentOpener(fn func(string)) {
-	subagentOpenerMu.Lock()
-	defer subagentOpenerMu.Unlock()
-	subagentOpener = fn
+func (s *Store) SetSubagentOpener(fn func(string)) {
+	s.subagentOpenerMu.Lock()
+	defer s.subagentOpenerMu.Unlock()
+	s.subagentOpener = fn
 }
 
 // OpenSubagent opens the subagent live view for the specified subagent ID.
-func OpenSubagent(subagentID string) {
-	subagentOpenerMu.RLock()
-	fn := subagentOpener
-	subagentOpenerMu.RUnlock()
+func (s *Store) OpenSubagent(subagentID string) {
+	s.subagentOpenerMu.RLock()
+	fn := s.subagentOpener
+	s.subagentOpenerMu.RUnlock()
 	if fn != nil {
 		fn(subagentID)
 	}
@@ -88,8 +82,8 @@ func UseWaitingSubagents() []api.Session {
 }
 
 // GetSubagents returns a snapshot of child subagents for the active session.
-func GetSubagents() []api.Session {
-	st := GetSession()
+func (s *Store) GetSubagents() []api.Session {
+	st := s.GetSession()
 	if st.Subagents == nil {
 		return nil
 	}
@@ -97,12 +91,12 @@ func GetSubagents() []api.Session {
 }
 
 // GetRunningSubagents returns a snapshot of running subagents for the active session.
-func GetRunningSubagents() []api.Session {
-	all := GetSubagents()
+func (s *Store) GetRunningSubagents() []api.Session {
+	all := s.GetSubagents()
 	var running []api.Session
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle {
-			running = append(running, s)
+	for _, state := range all {
+		if state.Status != "" && state.Status != api.StatusIdle {
+			running = append(running, state)
 		}
 	}
 	return running
@@ -110,36 +104,36 @@ func GetRunningSubagents() []api.Session {
 
 // GetRunningDelegatedSubagents returns running delegated slash-command subagents
 // (excluding autonomous invoke_agent background subagents).
-func GetRunningDelegatedSubagents() []api.Session {
-	all := GetSubagents()
+func (s *Store) GetRunningDelegatedSubagents() []api.Session {
+	all := s.GetSubagents()
 	var running []api.Session
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle && IsCommandDelegatedSubagent(s) {
-			running = append(running, s)
+	for _, state := range all {
+		if state.Status != "" && state.Status != api.StatusIdle && IsCommandDelegatedSubagent(state) {
+			running = append(running, state)
 		}
 	}
 	return running
 }
 
 // GetWaitingSubagents returns a snapshot of subagents waiting for permission or a question.
-func GetWaitingSubagents() []api.Session {
-	all := GetSubagents()
+func (s *Store) GetWaitingSubagents() []api.Session {
+	all := s.GetSubagents()
 	var waiting []api.Session
-	for _, s := range all {
-		if s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion || s.Status == api.StatusWaitingPlanReview || len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0 || len(s.PendingPlanReviews) > 0 {
-			waiting = append(waiting, s)
+	for _, state := range all {
+		if state.Status == api.StatusWaitingPermission || state.Status == api.StatusWaitingQuestion || state.Status == api.StatusWaitingPlanReview || len(state.PendingPermissions) > 0 || len(state.PendingQuestions) > 0 || len(state.PendingPlanReviews) > 0 {
+			waiting = append(waiting, state)
 		}
 	}
 	return waiting
 }
 
 // UpsertSubagent updates an existing child subagent in SessionState by ID, or appends it.
-func UpsertSubagent(sub api.Session) {
-	session.Set(func(s SessionState) SessionState {
+func (s *Store) UpsertSubagent(sub api.Session) {
+	s.session.Set(func(state SessionState) SessionState {
 		var current []api.Session
-		if s.Subagents != nil {
-			current = make([]api.Session, len(*s.Subagents))
-			copy(current, *s.Subagents)
+		if state.Subagents != nil {
+			current = make([]api.Session, len(*state.Subagents))
+			copy(current, *state.Subagents)
 		}
 		found := false
 		for i, existing := range current {
@@ -152,24 +146,24 @@ func UpsertSubagent(sub api.Session) {
 		if !found {
 			current = append(current, sub)
 		}
-		s.Subagents = &current
-		if s.Session != nil {
-			s.Session.Subagents = current
+		state.Subagents = &current
+		if state.Session != nil {
+			state.Session.Subagents = current
 		}
-		return s
+		return state
 	})
 }
 
 // KillSubagent sends a cancel request to terminate an active child subagent.
-func KillSubagent(subagentID string) error {
+func (s *Store) KillSubagent(subagentID string) error {
 	subagentID = strings.TrimSpace(subagentID)
 	if subagentID == "" {
 		return errors.New("repl: subagent ID must not be empty")
 	}
-	sessMu.Lock()
-	c := activeClient
-	ctx := activeCtx
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	ctx := s.activeCtx
+	s.sessMu.Unlock()
 
 	if c == nil {
 		return errors.New("repl: no active client")
@@ -181,7 +175,7 @@ func KillSubagent(subagentID string) error {
 }
 
 // DecideSubagentPermission submits a user decision on a pending permission request for a child subagent.
-func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec api.PermissionDecision) {
+func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec api.PermissionDecision) {
 	if req.ID == "" || subagentID == "" {
 		return
 	}
@@ -189,12 +183,12 @@ func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec 
 	dec.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingPermissions in SessionState
-	session.Set(func(s SessionState) SessionState {
-		if s.Subagents == nil {
-			return s
+	s.session.Set(func(state SessionState) SessionState {
+		if state.Subagents == nil {
+			return state
 		}
-		subs := make([]api.Session, len(*s.Subagents))
-		copy(subs, *s.Subagents)
+		subs := make([]api.Session, len(*state.Subagents))
+		copy(subs, *state.Subagents)
 		for i := range subs {
 			if subs[i].ID == subagentID {
 				subs[i].PendingPermissions = slices.DeleteFunc(subs[i].PendingPermissions, func(p api.PermissionRequest) bool {
@@ -206,17 +200,17 @@ func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec 
 				break
 			}
 		}
-		s.Subagents = &subs
-		if s.Session != nil {
-			s.Session.Subagents = subs
+		state.Subagents = &subs
+		if state.Session != nil {
+			state.Session.Subagents = subs
 		}
-		return s
+		return state
 	})
 
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil {
 		return
@@ -225,13 +219,13 @@ func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec 
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, subagentID, api.SendRequest{Decision: &dec})
 		if err != nil && ctx.Err() == nil {
-			AppendError("Error", err.Error())
+			s.AppendError("Error", err.Error())
 		}
 	})
 }
 
 // SubmitSubagentQuestion submits a user answer to a pending question for a child subagent.
-func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
+func (s *Store) SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
 	if req.ID == "" || subagentID == "" {
 		if done != nil {
 			done(errors.New("repl: invalid subagent or question request"))
@@ -242,12 +236,12 @@ func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api
 	resp.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingQuestions in SessionState
-	session.Set(func(s SessionState) SessionState {
-		if s.Subagents == nil {
-			return s
+	s.session.Set(func(state SessionState) SessionState {
+		if state.Subagents == nil {
+			return state
 		}
-		subs := make([]api.Session, len(*s.Subagents))
-		copy(subs, *s.Subagents)
+		subs := make([]api.Session, len(*state.Subagents))
+		copy(subs, *state.Subagents)
 		for i := range subs {
 			if subs[i].ID == subagentID {
 				subs[i].PendingQuestions = slices.DeleteFunc(subs[i].PendingQuestions, func(q api.QuestionRequest) bool {
@@ -259,17 +253,17 @@ func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api
 				break
 			}
 		}
-		s.Subagents = &subs
-		if s.Session != nil {
-			s.Session.Subagents = subs
+		state.Subagents = &subs
+		if state.Session != nil {
+			state.Session.Subagents = subs
 		}
-		return s
+		return state
 	})
 
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil {
 		if done != nil {
@@ -286,11 +280,11 @@ func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api
 	})
 }
 
-func SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+func (s *Store) SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 	if c == nil || id == "" || req.ID == "" {
 		if done != nil {
 			done(errors.New("repl: no active client or plan review"))
@@ -301,11 +295,11 @@ func SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, id, api.SendRequest{PlanReview: &decision})
 		if err == nil && ctx.Err() == nil {
-			session.Set(func(s SessionState) SessionState {
-				if s.Subagents == nil {
-					return s
+			s.session.Set(func(state SessionState) SessionState {
+				if state.Subagents == nil {
+					return state
 				}
-				subs := slices.Clone(*s.Subagents)
+				subs := slices.Clone(*state.Subagents)
 				for i := range subs {
 					sub := &subs[i]
 					if sub.ID != id {
@@ -318,15 +312,15 @@ func SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api
 					if len(sub.PendingPlanReviews) == 0 && sub.Status == api.StatusWaitingPlanReview {
 						sub.Status = api.StatusExecuting
 					}
-					s.Subagents = &subs
-					if s.Session != nil {
-						parent := *s.Session
+					state.Subagents = &subs
+					if state.Session != nil {
+						parent := *state.Session
 						parent.Subagents = subs
-						s.Session = &parent
+						state.Session = &parent
 					}
 					break
 				}
-				return s
+				return state
 			})
 		}
 		if done != nil {
@@ -354,16 +348,16 @@ type SubagentConversation struct {
 }
 
 // NewSubagentConversation creates an isolated accumulator for tracking a subagent session's live timeline and events.
-func NewSubagentConversation(sessionID string) *SubagentConversation {
-	s := &SubagentConversation{acc: newIsolatedConversationAccumulator(sessionID)}
-	s.acc.hooks.onTranscript = func(items ...TranscriptItem) {
+func (s *Store) NewSubagentConversation(sessionID string) *SubagentConversation {
+	state := &SubagentConversation{acc: s.newIsolatedConversationAccumulator(sessionID)}
+	state.acc.hooks.onTranscript = func(items ...TranscriptItem) {
 		for _, item := range items {
 			if msg, ok := item.Data.(Message); ok {
-				s.history = append(s.history, msg)
+				state.history = append(state.history, msg)
 			}
 		}
 	}
-	return s
+	return state
 }
 
 // LoadTimeline initializes or updates the conversation history from timeline entries.
@@ -461,4 +455,36 @@ func (s *SubagentConversation) PendingQuestions() []api.QuestionRequest {
 	s.acc.mu.Lock()
 	defer s.acc.mu.Unlock()
 	return slices.Clone(s.acc.questions)
+}
+
+func SetSubagentOpener(fn func(string)) { defaultStore.SetSubagentOpener(fn) }
+
+func OpenSubagent(subagentID string) { defaultStore.OpenSubagent(subagentID) }
+
+func GetSubagents() []api.Session { return defaultStore.GetSubagents() }
+
+func GetRunningSubagents() []api.Session { return defaultStore.GetRunningSubagents() }
+
+func GetRunningDelegatedSubagents() []api.Session { return defaultStore.GetRunningDelegatedSubagents() }
+
+func GetWaitingSubagents() []api.Session { return defaultStore.GetWaitingSubagents() }
+
+func UpsertSubagent(sub api.Session) { defaultStore.UpsertSubagent(sub) }
+
+func KillSubagent(subagentID string) error { return defaultStore.KillSubagent(subagentID) }
+
+func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec api.PermissionDecision) {
+	defaultStore.DecideSubagentPermission(subagentID, req, dec)
+}
+
+func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
+	defaultStore.SubmitSubagentQuestion(subagentID, req, resp, done)
+}
+
+func SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
+	defaultStore.SubmitSubagentPlanReview(id, req, decision, done)
+}
+
+func NewSubagentConversation(sessionID string) *SubagentConversation {
+	return defaultStore.NewSubagentConversation(sessionID)
 }

@@ -20,7 +20,7 @@ import (
 func TestThinkingTimelineMetadata(t *testing.T) {
 	ResetSession()
 	t.Cleanup(ResetSession)
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.loadTimeline([]api.TimelineEntry{{
 		Kind:     api.TimelineKindThinking,
 		Thinking: &api.ThinkingChange{To: &api.ThinkingSetting{Type: "effort", Effort: "high"}},
@@ -35,7 +35,7 @@ func TestTerminalEventsClearPrompts(t *testing.T) {
 		{Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: "s"}},
 		{Type: api.EventError, Payload: api.ErrorEvent{SessionID: "s", Error: "failed"}},
 	} {
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("s")
 		acc.SeedPermissions([]api.PermissionRequest{{ID: "p"}})
 		acc.SeedQuestions([]api.QuestionRequest{{ID: "q"}})
@@ -54,7 +54,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. Add pending user message
@@ -135,7 +135,7 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// Add chunk
@@ -211,7 +211,7 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// A slash command delegated to a subagent never echoes its user message
@@ -303,7 +303,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		defer ResetStream()
 		defer ClearTranscript()
 
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(entryAdded("cmd-msg-1"))
@@ -324,7 +324,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		defer ResetStream()
 		defer ClearTranscript()
 
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(completed)
@@ -345,7 +345,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		defer ResetStream()
 		defer ClearTranscript()
 
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(completed)
@@ -364,7 +364,7 @@ func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("cmd-msg-err", "/commit")
@@ -398,7 +398,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 		ClearSlot()
 		var slots []SlotItem
 		var refreshed int
-		acc := newIsolatedConversationAccumulator("sess-auth")
+		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -427,7 +427,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	t.Run("invalid_api_key_refreshes_warnings_without_slot", func(t *testing.T) {
 		var slots []SlotItem
 		var refreshed int
-		acc := newIsolatedConversationAccumulator("sess-auth")
+		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -452,7 +452,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	t.Run("generic_error_enqueues_nothing", func(t *testing.T) {
 		var slots []SlotItem
 		var refreshed int
-		acc := newIsolatedConversationAccumulator("sess-auth")
+		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -477,7 +477,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-err", "Failing prompt")
@@ -517,7 +517,7 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. User message confirmed
@@ -622,7 +622,7 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// User message initiates running turn
@@ -727,7 +727,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	defer ClearTranscript()
 	defer ClearSlot()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	permReq := api.PermissionRequest{
@@ -865,7 +865,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-queue-test")
 
 	// 1. Initial turn starts
@@ -1016,9 +1016,9 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	origDelay := modeDebounceDelay
-	modeDebounceDelay = 30 * time.Millisecond
-	defer func() { modeDebounceDelay = origDelay }()
+	origDelay := defaultStore.modeDebounceDelay
+	defaultStore.modeDebounceDelay = 30 * time.Millisecond
+	defer func() { defaultStore.modeDebounceDelay = origDelay }()
 
 	rt := &trackingRoundTripper{}
 	c, err := client.New("/tmp/dummy.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: rt}))
@@ -1026,10 +1026,10 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 
 	SetSession(&api.Session{
 		ID:     "sess-1",
@@ -1040,7 +1040,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		t.Fatalf("expected ModeDefault, got %s", GetSession().Config.Mode)
 	}
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. Receiving api.TimelineKindMode via applyEvent (SSE event)
@@ -1111,7 +1111,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-timeline-order")
 
 	now := time.Now()
@@ -1393,7 +1393,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 	defer ClearTranscript()
 	defer ResetSession()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-comp")
 
 	// 1. EventCompactionStarted sets stream status to StreamRunning and sessionStatus to StatusCompacting
@@ -1492,7 +1492,7 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	// 1. User sends first prompt in draft session (sessionID == "")
 	acc.addPendingUser("user-msg-1", "Check what changes are in progress")
 
@@ -1552,7 +1552,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// A delegated command starts a child session and never starts a turn on this
@@ -1596,16 +1596,16 @@ func TestRefreshSubagentStateClearsDelegated(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	globalConversation.setSessionID("sess-1")
+	defaultStore.conversation.setSessionID("sess-1")
 	UpsertSubagent(runningSubagent("sub-1", "main"))
-	globalConversation.addPendingUser("cmd-msg-1", "/commit")
+	defaultStore.conversation.addPendingUser("cmd-msg-1", "/commit")
 
 	if st := GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated while a subagent runs, got %+v", st)
 	}
 
 	UpsertSubagent(api.Session{ID: "sub-1", ParentID: "sess-1", Status: api.StatusIdle, Config: api.SessionConfig{Agent: "main"}})
-	refreshSubagentState()
+	defaultStore.refreshSubagentState()
 
 	if st := GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated to clear from the session watcher path, got %+v", st)
@@ -1620,7 +1620,7 @@ func TestConversationNotDelegatedWithoutSubagents(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-1", "hello")
@@ -1653,20 +1653,20 @@ func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
 	}
 
 	UpsertSubagent(bgSub)
-	globalConversation.setSessionID("sess-1")
-	globalConversation.loadTimelineSnapshot(parentSnap, nil, nil)
+	defaultStore.conversation.setSessionID("sess-1")
+	defaultStore.conversation.loadTimelineSnapshot(parentSnap, nil, nil)
 	if st := GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("idle parent with invoke_agent subagent must not be Streaming or Delegated, got %+v", st)
 	}
 
-	globalConversation.ReconcileStreamStatus(parentSnap)
+	defaultStore.conversation.ReconcileStreamStatus(parentSnap)
 	if st := GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("ReconcileStreamStatus must keep idle parent non-Streaming with invoke_agent subagent, got %+v", st)
 	}
 
 	// Sending a regular prompt while an invoke_agent subagent runs must not
 	// label the stream as Delegated ("subagent running • esc to cancel").
-	globalConversation.addPendingUser("msg-2", "follow-up question")
+	defaultStore.conversation.addPendingUser("msg-2", "follow-up question")
 	if st := GetStream(); !st.Streaming || st.Delegated {
 		t.Fatalf("expected regular prompt Streaming=true Delegated=false while invoke_agent subagent runs, got %+v", st)
 	}
@@ -1680,7 +1680,7 @@ func TestConversationParentTurnClearsDelegated(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	UpsertSubagent(runningSubagent("sub-1", "main"))
@@ -1712,7 +1712,7 @@ func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
@@ -1754,7 +1754,7 @@ func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.loadTimeline([]api.TimelineEntry{
@@ -1797,7 +1797,7 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 	defer ClearTranscript()
 
 	for _, status := range []api.SessionStatus{api.StatusThinking, api.StatusExecuting, api.StatusGenerating, api.StatusCompacting} {
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("sess-run")
 
 		acc.ReconcileStreamStatus(&api.Session{ID: "sess-run", Status: status})
@@ -1824,7 +1824,7 @@ func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-stall")
 	acc.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-stall", Status: api.StatusThinking}})
 	if st := GetStream(); !st.Streaming {
@@ -1852,7 +1852,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-a")
 	acc.addPendingUser("user-1", "in flight from this client")
 
@@ -1862,7 +1862,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	}
 
 	ResetStream()
-	acc2 := newConversationAccumulator()
+	acc2 := defaultStore.newConversationAccumulator()
 	acc2.setSessionID("sess-a")
 	acc2.SeedPermissions([]api.PermissionRequest{{ID: "perm-1", ToolCallID: "call-1"}})
 	acc2.ReconcileStreamStatus(&api.Session{ID: "sess-a", Status: api.StatusThinking})
@@ -1871,7 +1871,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	}
 
 	ResetStream()
-	acc3 := newConversationAccumulator()
+	acc3 := defaultStore.newConversationAccumulator()
 	acc3.setSessionID("sess-a")
 	acc3.ReconcileStreamStatus(&api.Session{ID: "sess-b", Status: api.StatusThinking})
 	if st := GetStream(); st.Streaming {
@@ -1954,7 +1954,7 @@ func TestLoadTimelineSnapshotKeepsInFlightToolInStream(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-run")
 
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-run", Status: api.StatusExecuting}, snapshotTimeline(), nil)
@@ -1978,7 +1978,7 @@ func TestLoadTimelineSnapshotSeedsWaitingPermissionTool(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-perm")
 
 	acc.loadTimelineSnapshot(&api.Session{
@@ -2008,7 +2008,7 @@ func TestLoadTimelineSnapshotRunningSnapshotIsNotDelegated(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 	UpsertSubagent(runningSubagent("sub-1", "main"))
 
@@ -2030,7 +2030,7 @@ func TestReconcileStreamStatusRunningSeedsParentTurnActive(t *testing.T) {
 	defer ResetStream()
 	defer ClearTranscript()
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 	UpsertSubagent(runningSubagent("sub-1", "main"))
 
@@ -2093,7 +2093,7 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		},
 	}
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-timer")
 	acc.loadTimelineSnapshot(&api.Session{
 		ID:        "sess-timer",
@@ -2222,7 +2222,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 		},
 	}
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-review")
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-review", Status: api.StatusIdle}, entries, nil)
 
@@ -2292,7 +2292,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	// even when the subsequent tool message (e.g. exit_plan_mode) omits PermissionReview.
 	ClearTranscript()
 	ResetStream()
-	planAcc := newConversationAccumulator()
+	planAcc := defaultStore.newConversationAccumulator()
 	planAcc.setSessionID("sess-plan-review")
 	planRev := &api.PermissionReview{
 		RequestID:     "perm-plan-1",
@@ -2356,7 +2356,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 
 func TestConversationChunkFrames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		acc := newConversationAccumulator()
+		acc := defaultStore.newConversationAccumulator()
 		acc.frame = 25 * time.Millisecond
 		var frames []string
 		acc.hooks.onPublishStream = func(state StreamState) {
@@ -2392,7 +2392,7 @@ func TestConversationChunkFrames(t *testing.T) {
 func TestConversationSnapshotPrunesOrderedBatch(t *testing.T) {
 	ClearTranscript()
 	t.Cleanup(ClearTranscript)
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	message := api.TimelineEntry{Kind: api.TimelineKindMessage, Message: &api.Message{ID: "m", Role: api.RoleUser}}
 	entry := api.TimelineEntry{Kind: api.TimelineKindInterrupted, ID: "i"}
 	acc.loadTimeline([]api.TimelineEntry{message, entry, message, entry})
@@ -2403,7 +2403,7 @@ func TestConversationSnapshotPrunesOrderedBatch(t *testing.T) {
 }
 
 func BenchmarkConversationDraftBurst(b *testing.B) {
-	acc := newIsolatedConversationAccumulator("bench")
+	acc := defaultStore.newIsolatedConversationAccumulator("bench")
 	chunk := api.Chunk{Content: []api.Block{{Type: api.BlockText, Text: "delta"}}}
 	b.ReportAllocs()
 	for b.Loop() {

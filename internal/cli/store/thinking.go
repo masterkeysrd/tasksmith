@@ -7,9 +7,9 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-func CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
-	c := Client()
-	state := GetSession()
+func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
+	c := s.Client()
+	state := s.GetSession()
 	if state.Session != nil {
 		if state.Session.Model != nil {
 			return state.Session.Model, nil
@@ -48,34 +48,34 @@ func thinkingDisplay(setting *api.ThinkingSetting) string {
 	return ThinkingProviderDefault
 }
 
-func ApplyThinkingChange(setting *api.ThinkingSetting) {
-	session.Set(func(s SessionState) SessionState {
-		s.Config.Thinking = setting
-		if s.Session != nil {
-			updated := *s.Session
-			updated.Config = s.Config
-			s.Session = &updated
+func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
+	s.session.Set(func(snapshot SessionState) SessionState {
+		snapshot.Config.Thinking = setting
+		if snapshot.Session != nil {
+			updated := *snapshot.Session
+			updated.Config = snapshot.Config
+			snapshot.Session = &updated
 		}
-		s.Thinking = thinkingDisplay(setting)
-		return s
+		snapshot.Thinking = thinkingDisplay(setting)
+		return snapshot
 	})
 	if setting == nil {
-		state := GetSession()
+		state := s.GetSession()
 		if state.Session != nil {
-			SetSessionModelInfo(state.Session.Model, nil)
+			s.SetSessionModelInfo(state.Session.Model, nil)
 		} else {
-			updateDraftModel(context.Background(), Client(), state.Config)
+			s.updateDraftModel(context.Background(), s.Client(), state.Config)
 		}
 	}
 }
 
-func SetThinking(setting api.ThinkingSetting, command, description string) {
-	state := GetSession()
+func (s *Store) SetThinking(setting api.ThinkingSetting, command, description string) {
+	state := s.GetSession()
 	if state.Session != nil && state.Session.ID != "" {
-		sessMu.Lock()
-		c := activeClient
-		lc := ensureLifecycleLocked()
-		sessMu.Unlock()
+		s.sessMu.Lock()
+		c := s.activeClient
+		lc := s.ensureLifecycleLocked()
+		s.sessMu.Unlock()
 		if c == nil {
 			return
 		}
@@ -83,27 +83,37 @@ func SetThinking(setting api.ThinkingSetting, command, description string) {
 			updated, err := c.UpdateSession(ctx, state.Session.ID, api.UpdateSessionRequest{Config: api.SessionConfig{Thinking: &setting}})
 			if err != nil {
 				if ctx.Err() == nil {
-					AppendError("Error", err.Error())
+					s.AppendError("Error", err.Error())
 				}
 				return
 			}
-			if ctx.Err() != nil || !isActiveLifecycle(lc) {
+			if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 				return
 			}
-			SetSession(updated)
-			showSessionDiagnostics(updated, false)
+			s.SetSession(updated)
+			s.showSessionDiagnostics(updated, false)
 		})
 		return
 	}
-	session.Set(func(s SessionState) SessionState {
+	s.session.Set(func(snapshot SessionState) SessionState {
 		if setting.Type == "default" {
-			s.Config.Thinking = nil
+			snapshot.Config.Thinking = nil
 		} else {
 			value := setting
-			s.Config.Thinking = &value
+			snapshot.Config.Thinking = &value
 		}
-		return s
+		return snapshot
 	})
-	updateDraftModel(context.Background(), Client(), GetSession().Config)
-	AppendCommandOutput(command, description)
+	s.updateDraftModel(context.Background(), s.Client(), s.GetSession().Config)
+	s.AppendCommandOutput(command, description)
+}
+
+func CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
+	return defaultStore.CurrentThinkingModel(ctx)
+}
+
+func ApplyThinkingChange(setting *api.ThinkingSetting) { defaultStore.ApplyThinkingChange(setting) }
+
+func SetThinking(setting api.ThinkingSetting, command, description string) {
+	defaultStore.SetThinking(setting, command, description)
 }

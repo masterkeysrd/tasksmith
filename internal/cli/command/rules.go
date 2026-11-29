@@ -23,15 +23,15 @@ func (r *Registry) registerRuleCommands() {
 		Name:        "rules",
 		Usage:       "/rules",
 		Description: "List, inspect, and reload workspace rules",
-		Handler:     handleRules,
+		Handler:     r.handleRules,
 	})
 }
 
-func handleRules(args []string) error {
+func (r *Registry) handleRules(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/rules does not accept arguments (did you mean to invoke /%s?)", strings.TrimPrefix(args[0], "/"))
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: RulesBrowser,
 	})
@@ -90,6 +90,7 @@ type ruleMarkdownProps struct {
 }
 
 var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) trail.Node {
+	st := store.Use()
 	rule := props.rule
 	priority := ""
 	if rule.Priority != 0 {
@@ -111,8 +112,8 @@ var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 		actionLabel:  "Attach rule",
 		onClose:      props.onClose,
 		onAction: func() {
-			store.RemoveSlot(props.slotID)
-			store.Send("@rule:" + rule.Name + " ")
+			st.RemoveSlot(props.slotID)
+			st.Send("@rule:" + rule.Name + " ")
 		},
 	})
 })
@@ -210,21 +211,22 @@ func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicom
 
 // RulesBrowser renders an interactive rules list and markdown inspector inside <Slot />.
 var RulesBrowser = trail.FC("RulesBrowser", func(slotID string) trail.Node {
+	st := store.Use()
 	records := store.UseApp(selectRules)
 	transcriptItems := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem { return s.Items })
 	streamMessages := store.UseStream(func(s store.StreamState) *[]store.Message { return s.Messages })
-	reload, onReload := useWorkspaceReload("rules", selectRules)
+	reload, onReload := useWorkspaceReload(st, "rules", selectRules)
 	width := resourceDescriptionWidth(trail.UseWindowSize().Width, 30+12+10+8+4)
-	c := store.Client()
+	c := st.Client()
 	kitex.UseEffect(func() {
 		if records == nil && c != nil {
 			go func() {
 				if rules, err := c.ListRules(context.Background()); err == nil {
-					store.SetWorkspaceRules(rules)
+					st.SetWorkspaceRules(rules)
 				}
 			}()
 		}
-	}, []any{records == nil, c == nil})
+	}, []any{st, records == nil, c == nil})
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: rulesListRoute{},

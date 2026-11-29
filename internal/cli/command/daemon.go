@@ -21,12 +21,12 @@ func (r *Registry) registerDaemonCommands() {
 		Name:        "daemon",
 		Usage:       "/daemon [status|restart|start|stop]",
 		Description: "Inspect or manage the background Brain Daemon",
-		Handler:     handleDaemon,
+		Handler:     r.handleDaemon,
 		Complete:    completeDaemon,
 	})
 }
 
-func handleDaemon(args []string) error {
+func (r *Registry) handleDaemon(args []string) error {
 	sub := "status"
 	if len(args) > 0 {
 		sub = strings.ToLower(strings.TrimSpace(args[0]))
@@ -34,23 +34,23 @@ func handleDaemon(args []string) error {
 
 	switch sub {
 	case "", "status":
-		store.EnqueueSlot(store.SlotItem{
+		r.store.EnqueueSlot(store.SlotItem{
 			Kind: store.SlotKindPicker,
 			Data: DaemonBrowser,
 		})
 		return nil
 
 	case "restart":
-		store.AppendCommandOutput("/daemon restart", "Restarting daemon...")
+		r.store.AppendCommandOutput("/daemon restart", "Restarting daemon...")
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			h, err := store.RestartDaemon(ctx)
+			h, err := r.store.RestartDaemon(ctx)
 			if err != nil {
-				store.AppendError("Error", err.Error())
+				r.store.AppendError("Error", err.Error())
 				return
 			}
-			store.AppendOutput(fmt.Sprintf("Daemon restarted (pid=%d).", h.PID))
+			r.store.AppendOutput(fmt.Sprintf("Daemon restarted (pid=%d).", h.PID))
 		}()
 		return nil
 
@@ -58,23 +58,23 @@ func handleDaemon(args []string) error {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			c := store.Client()
+			c := r.store.Client()
 			if c != nil {
 				pingCtx, pingCancel := context.WithTimeout(ctx, 300*time.Millisecond)
 				h, err := c.Health(pingCtx)
 				pingCancel()
 				if err == nil && h != nil {
-					store.AppendCommandOutput("/daemon start", fmt.Sprintf("Daemon is already running (pid=%d).", h.PID))
+					r.store.AppendCommandOutput("/daemon start", fmt.Sprintf("Daemon is already running (pid=%d).", h.PID))
 					return
 				}
 			}
-			store.AppendCommandOutput("/daemon start", "Starting daemon...")
-			h, err := store.StartDaemon(ctx)
+			r.store.AppendCommandOutput("/daemon start", "Starting daemon...")
+			h, err := r.store.StartDaemon(ctx)
 			if err != nil {
-				store.AppendError("Error", err.Error())
+				r.store.AppendError("Error", err.Error())
 				return
 			}
-			store.AppendOutput(fmt.Sprintf("Daemon started (pid=%d).", h.PID))
+			r.store.AppendOutput(fmt.Sprintf("Daemon started (pid=%d).", h.PID))
 		}()
 		return nil
 
@@ -82,11 +82,11 @@ func handleDaemon(args []string) error {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := store.StopDaemon(ctx); err != nil {
-				store.AppendError("Error", err.Error())
+			if err := r.store.StopDaemon(ctx); err != nil {
+				r.store.AppendError("Error", err.Error())
 				return
 			}
-			store.AppendCommandOutput("/daemon stop", "Daemon stopped.")
+			r.store.AppendCommandOutput("/daemon stop", "Daemon stopped.")
 		}()
 		return nil
 
@@ -109,12 +109,13 @@ func completeDaemon(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 
 // DaemonBrowser renders an interactive view of daemon health and controls in <Slot />.
 var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
+	st := store.Use()
 	status := store.UseDaemonStatus()
 	health, setHealth := kitex.UseState[*api.HealthResponse](nil)
 	inProgress, setInProgress := kitex.UseState(false)
 
 	refreshHealth := func() {
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			setHealth(nil)
 			return
@@ -132,7 +133,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 	}
 
 	kitex.UseEffect(func() {
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			setHealth(nil)
 			return
@@ -145,7 +146,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		} else {
 			setHealth(nil)
 		}
-	}, []any{status})
+	}, []any{st, status})
 
 	doStart := func() {
 		if inProgress() {
@@ -156,7 +157,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			defer setInProgress(false)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			h, err := store.StartDaemon(ctx)
+			h, err := st.StartDaemon(ctx)
 			if err == nil && h != nil {
 				setHealth(h)
 			} else {
@@ -174,7 +175,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			defer setInProgress(false)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			h, err := store.RestartDaemon(ctx)
+			h, err := st.RestartDaemon(ctx)
 			if err == nil && h != nil {
 				setHealth(h)
 			} else {
@@ -192,7 +193,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			defer setInProgress(false)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			_ = store.StopDaemon(ctx)
+			_ = st.StopDaemon(ctx)
 			setHealth(nil)
 		}()
 	}
@@ -205,13 +206,13 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		{Keys: []string{"r"}, Label: "Restart", Disabled: !running || busy, OnPress: doRestart},
 		{Keys: []string{"x"}, Label: "Stop", Disabled: !running || busy, OnPress: doStop},
 		{Keys: []string{"g"}, Label: "Refresh", Disabled: busy, OnPress: refreshHealth},
-		{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { store.RemoveSlot(slotID) }},
+		{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { st.RemoveSlot(slotID) }},
 	}, true)
 	sheet := styles.UseCommon()
 
-	sockPath := store.SocketPath()
+	sockPath := st.SocketPath()
 	if sockPath == "" {
-		if c := store.Client(); c != nil {
+		if c := st.Client(); c != nil {
 			sockPath = c.SocketPath()
 		}
 	}

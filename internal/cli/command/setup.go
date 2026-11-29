@@ -3,8 +3,6 @@ package command
 import (
 	"context"
 	"time"
-
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func (r *Registry) registerSetupCommands() {
@@ -12,18 +10,18 @@ func (r *Registry) registerSetupCommands() {
 		Name:        "setup",
 		Usage:       "/setup",
 		Description: "Configure workspace trust, providers, permissions, and tools",
-		Handler:     handleSetup,
+		Handler:     r.handleSetup,
 	})
 }
 
-func handleSetup(args []string) error {
-	c := store.Client()
+func (r *Registry) handleSetup(args []string) error {
+	c := r.store.Client()
 	if c == nil {
-		store.AppendError("Error", "Client unavailable.")
+		r.store.AppendError("Error", "Client unavailable.")
 		return nil
 	}
 
-	wsDir := store.GetApp().Workspace
+	wsDir := r.store.GetApp().Workspace
 	if wsDir == "" {
 		wsDir = c.CWD()
 	}
@@ -33,10 +31,10 @@ func handleSetup(args []string) error {
 
 	status, err := c.GetWorkspaceStatus(ctx)
 	if err != nil {
-		store.AppendError("Error", "Failed to retrieve workspace status: "+err.Error())
+		r.store.AppendError("Error", "Failed to retrieve workspace status: "+err.Error())
 		return nil
 	}
 
-	store.StartOnboarding(wsDir, *status, true)
+	r.store.StartOnboarding(wsDir, *status, true)
 	return nil
 }

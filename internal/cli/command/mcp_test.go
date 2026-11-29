@@ -924,7 +924,7 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 	}
 	fixture.servers = servers
 	fixture.mu.Unlock()
-	if _, err := refreshMCPServers(t.Context()); err != nil {
+	if _, err := refreshMCPServers(store.Default(), t.Context()); err != nil {
 		t.Fatalf("refreshMCPServers: %v", err)
 	}
 
@@ -1071,7 +1071,7 @@ func TestResolveMCPSubmission(t *testing.T) {
 	store.SetWorkspaceMCPServers(mcpTestServers())
 
 	t.Run("allowed prompt", func(t *testing.T) {
-		target, remainder, referenced, err := resolveMCPSubmission("/mcp:notes:summarize")
+		target, remainder, referenced, err := resolveMCPSubmission(store.Default(), "/mcp:notes:summarize")
 		if err != nil || !referenced {
 			t.Fatalf("referenced=%v err=%v", referenced, err)
 		}
@@ -1084,7 +1084,7 @@ func TestResolveMCPSubmission(t *testing.T) {
 	})
 
 	t.Run("prohibited resource", func(t *testing.T) {
-		target, remainder, referenced, err := resolveMCPSubmission("explain @mcp:notes:notes://secret please")
+		target, remainder, referenced, err := resolveMCPSubmission(store.Default(), "explain @mcp:notes:notes://secret please")
 		if err != nil || !referenced {
 			t.Fatalf("referenced=%v err=%v", referenced, err)
 		}
@@ -1097,7 +1097,7 @@ func TestResolveMCPSubmission(t *testing.T) {
 	})
 
 	t.Run("unknown item on known server is an error", func(t *testing.T) {
-		_, _, referenced, err := resolveMCPSubmission("/mcp:notes:missing")
+		_, _, referenced, err := resolveMCPSubmission(store.Default(), "/mcp:notes:missing")
 		if !referenced || err == nil {
 			t.Fatalf("expected an error, referenced=%v err=%v", referenced, err)
 		}
@@ -1107,7 +1107,7 @@ func TestResolveMCPSubmission(t *testing.T) {
 	})
 
 	t.Run("unknown server is prose", func(t *testing.T) {
-		_, _, referenced, err := resolveMCPSubmission("/mcp:ghost:thing")
+		_, _, referenced, err := resolveMCPSubmission(store.Default(), "/mcp:ghost:thing")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1117,14 +1117,14 @@ func TestResolveMCPSubmission(t *testing.T) {
 	})
 
 	t.Run("two references is ambiguous", func(t *testing.T) {
-		_, _, referenced, err := resolveMCPSubmission("/mcp:notes:summarize @mcp:notes:notes://secret")
+		_, _, referenced, err := resolveMCPSubmission(store.Default(), "/mcp:notes:summarize @mcp:notes:notes://secret")
 		if !referenced || err == nil || !strings.Contains(err.Error(), "one MCP reference at a time") {
 			t.Fatalf("expected an ambiguity error, referenced=%v err=%v", referenced, err)
 		}
 	})
 
 	t.Run("ordinary message", func(t *testing.T) {
-		_, _, referenced, err := resolveMCPSubmission("summarize the auth handler")
+		_, _, referenced, err := resolveMCPSubmission(store.Default(), "summarize the auth handler")
 		if err != nil || referenced {
 			t.Fatalf("referenced=%v err=%v", referenced, err)
 		}
@@ -1210,7 +1210,7 @@ func TestParseMCPPromptArgs(t *testing.T) {
 func TestMCPPromptCompleters(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	prompts, err := completeMCPPrompts(context.Background(), autocomplete.Request{})
+	prompts, err := NewRegistry().completeMCPPrompts(context.Background(), autocomplete.Request{})
 	if err != nil {
 		t.Fatalf("completeMCPPrompts: %v", err)
 	}
@@ -1237,7 +1237,7 @@ func TestMCPPromptCompleters(t *testing.T) {
 		t.Errorf("expected candidate data to carry the target, got %T", allowed.Data)
 	}
 
-	resources, err := completeMCPResources(context.Background(), autocomplete.Request{})
+	resources, err := NewRegistry().completeMCPResources(context.Background(), autocomplete.Request{})
 	if err != nil {
 		t.Fatalf("completeMCPResources: %v", err)
 	}
@@ -1269,7 +1269,7 @@ func TestMCPServerNameCompletion(t *testing.T) {
 		t.Fatalf("unexpected subcommand candidates: %+v", subs)
 	}
 
-	names, err := completeMCPServerNames(context.Background(), autocomplete.Request{})
+	names, err := NewRegistry().completeMCPServerNames(context.Background(), autocomplete.Request{})
 	if err != nil {
 		t.Fatalf("completeMCPServerNames: %v", err)
 	}
@@ -1306,7 +1306,7 @@ func TestMCPPromptCompletionInsertsReference(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
 	engine := autocomplete.New()
-	if err := engine.Register(autocomplete.Source{Name: "mcp-prompts", Trigger: "/mcp:", Complete: completeMCPPrompts}); err != nil {
+	if err := engine.Register(autocomplete.Source{Name: "mcp-prompts", Trigger: "/mcp:", Complete: NewRegistry().completeMCPPrompts}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	input := "run /mcp:"
@@ -2138,7 +2138,7 @@ func TestMCPOptionBPromptOptions(t *testing.T) {
 	servers := mcpTestServers()
 
 	prohibited, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
-	props := mcpOptionBPrompt(prohibited, "")
+	props := mcpOptionBPrompt(store.Default(), prohibited, "")
 	if props.Title != "Prohibited MCP item" {
 		t.Errorf("title = %q", props.Title)
 	}
@@ -2164,7 +2164,7 @@ func TestMCPOptionBPromptOptions(t *testing.T) {
 	// A user-scoped manifest cannot be rewritten, so that choice is withheld.
 	userScope := prohibited
 	userScope.server.Scope = "User"
-	props = mcpOptionBPrompt(userScope, "")
+	props = mcpOptionBPrompt(store.Default(), userScope, "")
 	if len(props.Options) != 2 {
 		t.Fatalf("expected the manifest choice to be withheld, got %+v", props.Options)
 	}
@@ -2181,7 +2181,7 @@ func TestMCPOptionBUseOnceSendsAllowProhibited(t *testing.T) {
 
 	// The daemon rejects the prohibited prompt unless AllowProhibited is set, so
 	// a successful render proves the flag reached the wire.
-	confirmMCPSubmission(target, "and list the fallout")
+	confirmMCPSubmission(store.Default(), target, "and list the fallout")
 	active := store.GetSlot().Active
 	if active == nil {
 		t.Fatal("expected the Option B confirmation to be enqueued")
@@ -2214,7 +2214,7 @@ func TestMCPOptionBCancelChangesNothing(t *testing.T) {
 
 	servers := mcpTestServers()
 	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
-	confirmMCPSubmission(target, "")
+	confirmMCPSubmission(store.Default(), target, "")
 	props, ok := store.GetSlot().Active.Data.(components.PickerProps)
 	if !ok {
 		t.Fatalf("expected PickerProps, got %T", store.GetSlot().Active.Data)
@@ -2237,7 +2237,7 @@ func TestMCPOptionBEnableInManifest(t *testing.T) {
 
 	servers := mcpTestServers()
 	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
-	confirmMCPSubmission(target, "")
+	confirmMCPSubmission(store.Default(), target, "")
 	props, ok := store.GetSlot().Active.Data.(components.PickerProps)
 	if !ok {
 		t.Fatalf("expected PickerProps, got %T", store.GetSlot().Active.Data)
@@ -2281,7 +2281,7 @@ func TestMCPAllowedItemRunsImmediately(t *testing.T) {
 
 	servers := mcpTestServers()
 	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "summarize")
-	confirmMCPSubmission(target, "")
+	confirmMCPSubmission(store.Default(), target, "")
 
 	if active := store.GetSlot().Active; active != nil {
 		t.Fatalf("an allowed item must not prompt, got slot %+v", active)
@@ -2300,7 +2300,7 @@ func TestMCPResourceSubmissionAttachesBody(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	if !SubmitMCPReference("summarize @mcp:notes:notes://specs/spec-1") {
+	if !NewRegistry().SubmitMCPReference("summarize @mcp:notes:notes://specs/spec-1") {
 		t.Fatal("expected the reference to be handled")
 	}
 	if !waitFor(t, func() bool { return len(fixture.pathCalls("/v1/sessions/sess-mcp")) > 0 }) {
@@ -2323,7 +2323,7 @@ func TestMCPResourceSubmissionAttachesBody(t *testing.T) {
 	}
 
 	// Prohibited resource prompts Option B confirmation and sets allow_prohibited=true on "Use once".
-	if !SubmitMCPReference("explain @mcp:notes:notes://secret please") {
+	if !NewRegistry().SubmitMCPReference("explain @mcp:notes:notes://secret please") {
 		t.Fatal("expected prohibited resource reference to be handled")
 	}
 	active := store.GetSlot().Active
@@ -2358,7 +2358,7 @@ func TestMCPSubmissionForwardsSlashLine(t *testing.T) {
 	fixture := newMCPFixture(t, mcpTestServers())
 	store.SetWorkspaceMCPServers(mcpTestServers())
 	line := "/mcp:notes:summarize \"two words\"\n@mcp:notes:secret @file:plan#L2-L3"
-	if !SubmitMCPReference(line, api.Attachment{
+	if !NewRegistry().SubmitMCPReference(line, api.Attachment{
 		Kind:            api.AttachmentMCP,
 		Ref:             "@mcp:notes:secret",
 		Target:          "notes:secret",
@@ -2383,7 +2383,7 @@ func TestMCPSubmissionIgnoresOrdinaryMessage(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 	store.SetWorkspaceMCPServers(mcpTestServers())
 
-	if SubmitMCPReference("what does the auth handler do?") {
+	if NewRegistry().SubmitMCPReference("what does the auth handler do?") {
 		t.Fatal("an ordinary message must not be handled as a reference")
 	}
 }
@@ -2401,7 +2401,7 @@ func TestMCPServerActions(t *testing.T) {
 	store.SetWorkspaceMCPServers([]api.MCPServer{notes})
 
 	var notices []string
-	message, ok := restartMCPServer(ctx, "notes", func(msg string) { notices = append(notices, msg) })
+	message, ok := restartMCPServer(store.Default(), ctx, "notes", func(msg string) { notices = append(notices, msg) })
 	if !ok {
 		t.Fatalf("expected a successful restart, got %q", message)
 	}
@@ -2428,7 +2428,7 @@ func TestMCPServerActions(t *testing.T) {
 func TestMCPServerActionWithoutClient(t *testing.T) {
 	store.ResetSession()
 	var notices []string
-	message, ok := restartMCPServer(context.Background(), "notes", func(msg string) { notices = append(notices, msg) })
+	message, ok := restartMCPServer(store.Default(), context.Background(), "notes", func(msg string) { notices = append(notices, msg) })
 	if ok {
 		t.Fatal("expected a restart to fail without a daemon connection")
 	}
@@ -2448,7 +2448,7 @@ func TestMCPRestartCommandWritesTheTimeline(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	if err := handleMCP([]string{"restart", "notes"}); err != nil {
+	if err := NewRegistry().handleMCP([]string{"restart", "notes"}); err != nil {
 		t.Fatalf("handleMCP: %v", err)
 	}
 	if !waitFor(t, func() bool { return len(fixture.pathCalls("/restart")) > 0 }) {
@@ -2470,7 +2470,7 @@ func TestMCPRestartCommandReportsFailure(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	if err := handleMCP([]string{"restart", "does-not-exist"}); err != nil {
+	if err := NewRegistry().handleMCP([]string{"restart", "does-not-exist"}); err != nil {
 		t.Fatalf("handleMCP: %v", err)
 	}
 	if !waitFor(t, func() bool { return strings.Contains(transcriptText(), "Failed to restart does-not-exist") }) {
@@ -2484,7 +2484,7 @@ func TestMCPBrowserRefreshesRosterWithoutTimelineNotices(t *testing.T) {
 	store.ClearTranscript()
 	store.SetWorkspaceMCPServers(nil)
 
-	if err := handleMCP(nil); err != nil {
+	if err := NewRegistry().handleMCP(nil); err != nil {
 		t.Fatalf("handleMCP: %v", err)
 	}
 	env := mcpMountActiveSlot(t)
@@ -2511,7 +2511,7 @@ func TestMCPAuthCommandOpensTheAuthScreen(t *testing.T) {
 	defer store.ClearSlot()
 	mcpStubAuthFlow(t)
 
-	if err := handleMCP([]string{"auth", "sentry"}); err != nil {
+	if err := NewRegistry().handleMCP([]string{"auth", "sentry"}); err != nil {
 		t.Fatalf("handleMCP: %v", err)
 	}
 	slot := store.GetSlot()
@@ -2531,13 +2531,13 @@ func TestMCPAuthCommandOpensTheAuthScreen(t *testing.T) {
 
 func TestMCPAuthCommandRequiresAServerName(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
-	if err := handleMCP([]string{"auth"}); err == nil {
+	if err := NewRegistry().handleMCP([]string{"auth"}); err == nil {
 		t.Error("expected an error for a missing server name")
 	}
-	if err := handleMCP([]string{"restart", "  "}); err == nil {
+	if err := NewRegistry().handleMCP([]string{"restart", "  "}); err == nil {
 		t.Error("expected an error for a blank server name")
 	}
-	if err := handleMCP([]string{"bogus"}); err == nil {
+	if err := NewRegistry().handleMCP([]string{"bogus"}); err == nil {
 		t.Error("expected an error for an unknown subcommand")
 	}
 }
@@ -2597,7 +2597,7 @@ func TestMCPStartAuthOpensTheBrowser(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 	opened := mcpStubAuthFlow(t)
 
-	outcome := mcpStartAuth(context.Background(), "sentry")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "sentry")
 	if outcome.Settled {
 		t.Fatalf("expected a flow still waiting on the browser, got %+v", outcome)
 	}
@@ -2618,7 +2618,7 @@ func TestMCPStartAuthKeepsTheURLWhenNoBrowserExists(t *testing.T) {
 	mcpLaunchAuthURL = func(string) bool { return false }
 	t.Cleanup(func() { mcpLaunchAuthURL = original })
 
-	outcome := mcpStartAuth(context.Background(), "sentry")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "sentry")
 	if outcome.Settled {
 		t.Fatalf("expected a flow still waiting on the browser, got %+v", outcome)
 	}
@@ -2631,7 +2631,7 @@ func TestMCPAuthorizeReportsServersWithoutAnInteractiveFlow(t *testing.T) {
 	fixture := newMCPFixture(t, mcpTestServers())
 	opened := mcpStubAuthFlow(t)
 
-	outcome := mcpStartAuth(context.Background(), "notes")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "notes")
 	if opened.count() != 0 {
 		t.Errorf("expected no browser launch, saw %v", opened.all())
 	}
@@ -2656,7 +2656,7 @@ func TestMCPAuthorizeReportsAlreadyAuthorizedServers(t *testing.T) {
 	fixture := newMCPFixture(t, servers)
 	opened := mcpStubAuthFlow(t)
 
-	outcome := mcpStartAuth(context.Background(), "sentry")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "sentry")
 	if opened.count() != 0 {
 		t.Errorf("expected no browser launch, saw %v", opened.all())
 	}
@@ -2679,7 +2679,7 @@ func TestMCPAuthorizeReportsAlreadyAuthorizedServers(t *testing.T) {
 // no daemon to ask.
 func TestMCPStartAuthWithoutDaemonConnection(t *testing.T) {
 	store.ResetSession()
-	outcome := mcpStartAuth(context.Background(), "notes")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "notes")
 	if !outcome.Settled || !outcome.Failed {
 		t.Fatalf("expected a settled failure, got %+v", outcome)
 	}
@@ -2935,7 +2935,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	fixture.mu.Lock()
 	fixture.servers = mcpTestServers()
 	fixture.mu.Unlock()
-	if _, err := refreshMCPServers(context.Background()); err != nil {
+	if _, err := refreshMCPServers(store.Default(), context.Background()); err != nil {
 		t.Fatalf("refreshMCPServers: %v", err)
 	}
 	mcpSettle(env)
@@ -3182,7 +3182,7 @@ func TestMCPStaticAuthInstructionNamesTheCredential(t *testing.T) {
 	}
 	opened := mcpStubAuthFlow(t)
 
-	outcome := mcpStartAuth(context.Background(), "notes")
+	outcome := mcpStartAuth(store.Default(), context.Background(), "notes")
 
 	if opened.count() != 0 {
 		t.Errorf("expected no browser launch, saw %v", opened.all())
@@ -3572,7 +3572,7 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	if err := handleMCP([]string{"auth", "sentry"}); err != nil {
+	if err := NewRegistry().handleMCP([]string{"auth", "sentry"}); err != nil {
 		t.Fatalf("handleMCP: %v", err)
 	}
 	slot := store.GetSlot()
@@ -3603,7 +3603,7 @@ func TestMCPAuthScreenReportsAFailedAuthorization(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 	store.ClearTranscript()
 
-	mcpAuthTimelineReport(mcpAuthState{
+	mcpAuthTimelineReport(store.Default(), mcpAuthState{
 		server:  "sentry",
 		outcome: "Authorization for sentry failed: token endpoint returned 400",
 		settled: true,
@@ -3624,7 +3624,7 @@ func TestMCPAuthScreenReportsSuccessAsCommandOutput(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 	store.ClearTranscript()
 
-	mcpAuthTimelineReport(mcpAuthState{
+	mcpAuthTimelineReport(store.Default(), mcpAuthState{
 		server:  "sentry",
 		outcome: "Authentication successful. Connected to sentry.",
 		settled: true,
@@ -3644,7 +3644,7 @@ func TestMCPAuthScreenStaysQuietWhileFlowing(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 	store.ClearTranscript()
 
-	mcpAuthTimelineReport(mcpAuthState{server: "sentry", status: "Opened the authorization page for sentry"})
+	mcpAuthTimelineReport(store.Default(), mcpAuthState{server: "sentry", status: "Opened the authorization page for sentry"})
 	if out := transcriptText(); out != "" {
 		t.Fatalf("an in-flight authorization must not report to the timeline, got:\n%s", out)
 	}
@@ -3654,7 +3654,7 @@ func TestMCPAuthScreenStaysQuietWhileFlowing(t *testing.T) {
 // there is nothing to paste to, which has to settle rather than poll forever.
 func TestMCPAuthFlowSubmitReportsWithoutADaemonConnection(t *testing.T) {
 	store.ResetSession()
-	outcome := mcpSubmitAuthCallback(context.Background(), "sentry", "code=abc")
+	outcome := mcpSubmitAuthCallback(store.Default(), context.Background(), "sentry", "code=abc")
 	if !outcome.Settled || !outcome.Failed {
 		t.Fatalf("submit without a daemon connection = %+v, want a settled failure", outcome)
 	}
@@ -3669,7 +3669,7 @@ func TestMCPAuthFlowSubmitKeepsWaitingAfterAcceptance(t *testing.T) {
 	fixture := newMCPFixture(t, mcpTestServers())
 	fixture.callbackConnects = true
 
-	outcome := mcpSubmitAuthCallback(context.Background(), "sentry", "code=abc")
+	outcome := mcpSubmitAuthCallback(store.Default(), context.Background(), "sentry", "code=abc")
 	if outcome.Settled || outcome.Failed {
 		t.Fatalf("an accepted paste = %+v, want the flow to keep waiting", outcome)
 	}

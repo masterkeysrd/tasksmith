@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -24,25 +23,25 @@ func (r *Registry) Sources() []autocomplete.Source {
 		Name:        "files",
 		Trigger:     "@",
 		Passthrough: true,
-		Complete:    completeFiles,
+		Complete:    r.completeFiles,
 	}, {
 		Name:     "rules",
 		Trigger:  "@rule:",
-		Complete: completeRules,
+		Complete: r.completeRules,
 	}, {
 		Name:     "skills",
 		Trigger:  "@skill:",
-		Complete: completeSkills,
+		Complete: r.completeSkills,
 	}, {
 		// MCP prompts and resources are invoked by reference, so their trigger
 		// includes the leading character and candidates insert only the body.
 		Name:     "mcp-prompts",
 		Trigger:  "/mcp:",
-		Complete: completeMCPPrompts,
+		Complete: r.completeMCPPrompts,
 	}, {
 		Name:     "mcp-resources",
 		Trigger:  "@mcp:",
-		Complete: completeMCPResources,
+		Complete: r.completeMCPResources,
 	}}
 
 	for _, cmd := range commands {
@@ -91,7 +90,7 @@ func (r *Registry) Sources() []autocomplete.Source {
 
 	// The /mcp subcommands take a server name as their second argument, which the
 	// command's own "/mcp " trigger cannot reach, so they register their own.
-	sources = append(sources, mcpServerNameSources()...)
+	sources = append(sources, r.mcpServerNameSources()...)
 	for _, name := range []string{"workspace", "ws"} {
 		for _, sub := range []string{"reload", "refresh"} {
 			sources = append(sources, autocomplete.Source{
@@ -132,12 +131,12 @@ func completeModes(ctx context.Context, _ autocomplete.Request) ([]autocomplete.
 	return candidates, nil
 }
 
-func completeModels(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeModels(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -183,12 +182,12 @@ func completeModels(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 	return candidates, nil
 }
 
-func completeAgents(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeAgents(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -211,12 +210,12 @@ func completeAgents(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 
 // completeRules suggests workspace rules for the @rule: attachment trigger,
 // inserting @rule:<name> so the agent auto-injects the rule's instructions.
-func completeRules(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeRules(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -241,12 +240,12 @@ func completeRules(ctx context.Context, _ autocomplete.Request) ([]autocomplete.
 
 // completeSkills suggests workspace skills for the @skill: attachment trigger,
 // inserting @skill:<name> so the agent auto-injects the skill's instructions.
-func completeSkills(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeSkills(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -270,18 +269,18 @@ func completeSkills(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 }
 
 // completeFiles suggests workspace files and directories for the @ attachment trigger.
-func completeFiles(ctx context.Context, req autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeFiles(ctx context.Context, req autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
 		return nil, nil
 	}
 
 	var sessionID string
-	if sessState := store.GetSession(); sessState.Session != nil {
+	if sessState := r.store.GetSession(); sessState.Session != nil {
 		sessionID = sessState.Session.ID
 	}
 
@@ -335,12 +334,12 @@ func completeFiles(ctx context.Context, req autocomplete.Request) ([]autocomplet
 	return candidates, nil
 }
 
-func completeEffort(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeEffort(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	model, err := store.CurrentThinkingModel(ctx)
+	model, err := r.store.CurrentThinkingModel(ctx)
 	if err != nil {
 		return nil, nil
 	}
@@ -358,12 +357,12 @@ func completeEffort(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 
 // completeThinking offers the thinking strategies the active model declares, so
 // an adaptive-only model does not suggest on/off and vice versa.
-func completeThinking(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeThinking(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	model, err := newThinkingModel(ctx)
+	model, err := newThinkingModel(r.store, ctx)
 	if err != nil {
 		return nil, nil
 	}

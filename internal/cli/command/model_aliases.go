@@ -30,7 +30,8 @@ type modelAliasEditorSlotProps struct {
 // loads the workspace-wide alias report, and performs the atomic-move save, so
 // /model and /providers drive one editor and one daemon endpoint.
 var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 	providers, setProviders := kitex.UseState[[]api.WorkspaceProvider](nil)
 	assignments, setAssignments := kitex.UseState[[]api.AliasAssignment](nil)
 	loading, setLoading := kitex.UseState(true)
@@ -55,7 +56,7 @@ var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAlia
 			}
 			setLoading(false)
 		}()
-	}, []any{c != nil, props.ProviderName})
+	}, []any{c, props.ProviderName})
 
 	provider := providerByName(providers(), props.ProviderName)
 
@@ -141,19 +142,19 @@ type aliasEditorClient interface {
 // diagnostics and the model badge reflect the patched manifests. With no
 // session yet it refreshes the draft preview instead of skipping it. Callers
 // run it off the render thread (inside a background callback).
-func refreshProviderWorkspaceContext(ctx context.Context) {
-	c := store.Client()
+func refreshProviderWorkspaceContext(st *store.Store, ctx context.Context) {
+	c := st.Client()
 	if c == nil {
 		return
 	}
 	if ws, err := c.GetWorkspace(ctx); err == nil {
-		store.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+		st.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
 	}
-	if state := store.GetSession(); state.Session != nil {
+	if state := st.GetSession(); state.Session != nil {
 		if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
-			store.SetSession(updated)
+			st.SetSession(updated)
 		}
 		return
 	}
-	store.RefreshDraftModelPreview(ctx)
+	st.RefreshDraftModelPreview(ctx)
 }

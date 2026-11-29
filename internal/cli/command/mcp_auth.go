@@ -25,6 +25,7 @@ type mcpAuthState struct {
 
 // mcpAuthFlow drives one authorization and publishes its progress.
 type mcpAuthFlow struct {
+	store  *store.Store
 	state  *kites.Store[mcpAuthState]
 	server string
 	stop   context.CancelFunc
@@ -39,17 +40,17 @@ func newMCPAuthStore() *kites.Store[mcpAuthState] {
 // a background goroutine. Cancelling the returned flow stops this client from
 // reporting on the authorization; it does not abort it, because the daemon holds the
 // callback open on a timer of its own.
-func startMCPAuth(server string, state *kites.Store[mcpAuthState]) *mcpAuthFlow {
+func startMCPAuth(st *store.Store, server string, state *kites.Store[mcpAuthState]) *mcpAuthFlow {
 	if state == nil {
 		panic("startMCPAuth requires a state store")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	flow := &mcpAuthFlow{state: state, server: server, stop: cancel}
+	flow := &mcpAuthFlow{store: st, state: state, server: server, stop: cancel}
 
 	flow.update(func(next *mcpAuthState) { *next = mcpAuthState{server: server} })
 	goMCPBackground(func() {
 		startCtx, cancel := context.WithTimeout(ctx, mcpAuthPollTimeout)
-		outcome := mcpStartAuth(startCtx, server)
+		outcome := mcpStartAuth(st, startCtx, server)
 		cancel()
 		if outcome.Settled {
 			flow.finish(outcome)
@@ -79,7 +80,7 @@ func (f *mcpAuthFlow) watch(ctx context.Context) {
 		if f.state.Get().settled {
 			return
 		}
-		outcome := mcpCheckAuth(ctx, f.server)
+		outcome := mcpCheckAuth(f.store, ctx, f.server)
 		if outcome.Settled {
 			f.finish(outcome)
 			return
@@ -147,7 +148,7 @@ func (f *mcpAuthFlow) submit(ctx context.Context, callbackURL string) {
 		next.status = "Submitting the callback for " + f.server + "…"
 	})
 	goMCPBackground(func() {
-		outcome := mcpSubmitAuthCallback(ctx, f.server, callbackURL)
+		outcome := mcpSubmitAuthCallback(f.store, ctx, f.server, callbackURL)
 		if outcome.Settled {
 			f.finish(outcome)
 			return
@@ -165,7 +166,7 @@ func (f *mcpAuthFlow) submit(ctx context.Context, callbackURL string) {
 // timeline, where it can still be read and copied after the browser closes. A notice
 // in the browser's title disappears with it, which is no use to someone retrying a
 // failed login.
-func mcpAuthTimelineReport(state mcpAuthState) {
+func mcpAuthTimelineReport(st *store.Store, state mcpAuthState) {
 	if !state.settled {
 		return
 	}
@@ -174,8 +175,8 @@ func mcpAuthTimelineReport(state mcpAuthState) {
 		return
 	}
 	if state.failed {
-		store.AppendError("MCP", message)
+		st.AppendError("MCP", message)
 		return
 	}
-	store.AppendCommandOutput("/mcp", message)
+	st.AppendCommandOutput("/mcp", message)
 }

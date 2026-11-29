@@ -24,13 +24,13 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 	ResetStream()
 	defer ResetStream()
 	SetSession(&api.Session{ID: "sess-1"})
-	globalConversation.setSessionID("sess-1")
+	defaultStore.conversation.setSessionID("sess-1")
 
 	// Earlier turns already used 40k input / 1k output.
 	SetUsage(api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: 2, Tokens: api.UsageTokens{Input: 40_000, Output: 1_000}}})
 
 	// The turn starts: the user message is pending and the stream is running.
-	globalConversation.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-1", Status: api.StatusThinking}})
+	defaultStore.conversation.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-1", Status: api.StatusThinking}})
 	if in, out := turnTokens(); in != 0 || out != 0 {
 		t.Fatalf("turn start = %d/%d, want 0/0", in, out)
 	}
@@ -40,7 +40,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 		id := "asst-" + string(rune('0'+i))
 		// Mid-call chunks carry the call's cumulative usage.
 		for _, outSoFar := range []int{100, 300} {
-			globalConversation.applyEvent(api.Event{Type: api.EventChunk, Payload: api.ChunkEvent{
+			defaultStore.conversation.applyEvent(api.Event{Type: api.EventChunk, Payload: api.ChunkEvent{
 				SessionID: "sess-1",
 				Chunk: api.Chunk{
 					ID:      id,
@@ -60,7 +60,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 		totalIn += 20_000
 		totalOut += 300
 		SetUsage(api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}}})
-		globalConversation.applyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
+		defaultStore.conversation.applyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
 			SessionID: "sess-1",
 			Usage:     api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}}},
 		}})

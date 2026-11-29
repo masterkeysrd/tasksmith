@@ -11,14 +11,14 @@ func (r *Registry) registerWarningsCommand() {
 		Name:        "warnings",
 		Usage:       "/warnings",
 		Description: "Inspect currently unresolved warnings",
-		Handler:     handleWarnings,
+		Handler:     r.handleWarnings,
 	})
 }
 
-func handleWarnings(args []string) error {
+func (r *Registry) handleWarnings(args []string) error {
 	if len(args) > 0 {
 		return errors.New("/warnings does not accept arguments; use /warnings to inspect current warnings")
 	}
-	components.OpenWarnings()
+	components.OpenWarnings(r.store)
 	return nil
 }

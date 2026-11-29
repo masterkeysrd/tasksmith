@@ -65,27 +65,27 @@ func (r *Registry) registerMCPCommands() {
 		Aliases:     []string{"mcps"},
 		Usage:       "/mcp [auth <name>|restart <name>]",
 		Description: "Browse, inspect, authenticate, and restart MCP servers",
-		Handler:     handleMCP,
+		Handler:     r.handleMCP,
 		Complete:    completeMCPSubcommands,
 	})
 }
 
-func handleMCP(args []string) error {
+func (r *Registry) handleMCP(args []string) error {
 	switch {
 	case len(args) == 0:
-		enqueueMCPBrowser("")
+		enqueueMCPBrowser(r.store, "")
 		return nil
 	case args[0] == "auth":
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return fmt.Errorf("/mcp %s requires a server name (usage: /mcp %s <name>)", args[0], args[0])
 		}
-		enqueueMCPBrowserAuth(strings.TrimSpace(args[1]))
+		enqueueMCPBrowserAuth(r.store, strings.TrimSpace(args[1]))
 		return nil
 	case args[0] == "restart":
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return fmt.Errorf("/mcp %s requires a server name (usage: /mcp %s <name>)", args[0], args[0])
 		}
-		restartMCPServerFromCommand(strings.TrimSpace(args[1]))
+		restartMCPServerFromCommand(r.store, strings.TrimSpace(args[1]))
 		return nil
 	default:
 		return fmt.Errorf("unknown /mcp subcommand %q (expected auth or restart, or run /mcp to browse)", args[0])
@@ -96,17 +96,17 @@ func handleMCP(args []string) error {
 // reports the outcome in the timeline, the way /daemon restart and /workspace
 // reload do. A restart is reversible and reveals nothing the user cannot undo, so
 // it asks for nothing beyond the command itself.
-func restartMCPServerFromCommand(name string) {
-	store.AppendCommandOutput("/mcp restart "+name, "Restarting "+name+"…")
+func restartMCPServerFromCommand(st *store.Store, name string) {
+	st.AppendCommandOutput("/mcp restart "+name, "Restarting "+name+"…")
 	goMCPBackground(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), mcpRestartTimeout)
 		defer cancel()
-		message, ok := restartMCPServer(ctx, name, nil)
+		message, ok := restartMCPServer(st, ctx, name, nil)
 		if ok {
-			store.AppendOutput(message)
+			st.AppendOutput(message)
 			return
 		}
-		store.AppendError("MCP", message)
+		st.AppendError("MCP", message)
 	})
 }
 
@@ -114,11 +114,11 @@ func restartMCPServerFromCommand(name string) {
 // plus whether it was a success. Progress is reported through notice, which may be
 // nil. The message always says what happened, including when there was no daemon
 // connection to restart through, so a caller logging it never writes a blank line.
-func restartMCPServer(ctx context.Context, name string, notice func(string)) (string, bool) {
+func restartMCPServer(st *store.Store, ctx context.Context, name string, notice func(string)) (string, bool) {
 	if notice == nil {
 		notice = func(string) {}
 	}
-	c := store.Client()
+	c := st.Client()
 	if c == nil {
 		failure := "No daemon connection; cannot restart " + name
 		notice(failure)
@@ -129,14 +129,14 @@ func restartMCPServer(ctx context.Context, name string, notice func(string)) (st
 	if err != nil {
 		failure := "Failed to restart " + name + ": " + api.CleanMCPError(err.Error())
 		notice(failure)
-		_, _ = refreshMCPServers(ctx)
+		_, _ = refreshMCPServers(st, ctx)
 		return failure, false
 	}
 	// The status wording matches the list row, so a completion message and
 	// the row the user just watched agree on what state the server is in.
 	done := fmt.Sprintf("Restarted %s — %s.", name, mcpStatusLabel(server.Status))
 	notice(done)
-	_, _ = refreshMCPServers(ctx)
+	_, _ = refreshMCPServers(st, ctx)
 	return done, true
 }
 
@@ -175,8 +175,8 @@ type mcpAuthOutcome struct {
 // the page to open. The daemon parks the server in auth_required and holds the
 // flow open for its own callback, so this returns as soon as there is a URL
 // rather than waiting for the user.
-func mcpStartAuth(ctx context.Context, name string) mcpAuthOutcome {
-	c := store.Client()
+func mcpStartAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutcome {
+	c := st.Client()
 	if c == nil {
 		return mcpAuthOutcome{
 			Message:       "No daemon connection; cannot authorize " + name,
@@ -187,7 +187,7 @@ func mcpStartAuth(ctx context.Context, name string) mcpAuthOutcome {
 	}
 	auth, err := c.AuthenticateMCP(ctx, name)
 	if err != nil {
-		_, _ = refreshMCPServers(ctx)
+		_, _ = refreshMCPServers(st, ctx)
 		// A server with static credentials has no browser flow, so the daemon
 		// answers with the credential to supply instead of a generic failure.
 		if instruction := mcpStaticAuthInstruction(err); instruction != "" {
@@ -200,7 +200,7 @@ func mcpStartAuth(ctx context.Context, name string) mcpAuthOutcome {
 		}
 	}
 	if auth.AuthURL == "" {
-		_, _ = refreshMCPServers(ctx)
+		_, _ = refreshMCPServers(st, ctx)
 		return mcpAuthOutcome{
 			Message:       fmt.Sprintf("%s needs no interactive authorization — %s.", name, mcpStatusLabel(auth.Status)),
 			Settled:       true,
@@ -223,8 +223,8 @@ func mcpStartAuth(ctx context.Context, name string) mcpAuthOutcome {
 // named server has settled. The daemon flips the server to connected once the
 // callback lands and the token exchange finishes, which is what makes polling a
 // sound way to detect completion.
-func mcpCheckAuth(ctx context.Context, name string) mcpAuthOutcome {
-	updated, err := refreshMCPServers(ctx)
+func mcpCheckAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutcome {
+	updated, err := refreshMCPServers(st, ctx)
 	if err != nil {
 		return mcpAuthOutcome{Message: "Still waiting for " + name + " authorization: " + err.Error()}
 	}
@@ -258,8 +258,8 @@ func mcpAuthTimeoutMessage(name string) string {
 // mcpSubmitAuthCallback hands a redirect URL copied from the user's browser to the
 // authorization the daemon still holds open. The flow continues on its own
 // afterwards, so the caller keeps waiting for the server to connect.
-func mcpSubmitAuthCallback(ctx context.Context, name, callbackURL string) mcpAuthOutcome {
-	c := store.Client()
+func mcpSubmitAuthCallback(st *store.Store, ctx context.Context, name, callbackURL string) mcpAuthOutcome {
+	c := st.Client()
 	if c == nil {
 		return mcpAuthOutcome{
 			Message: "No daemon connection; cannot complete the authorization for " + name,
@@ -461,13 +461,13 @@ func isMCPSpace(b byte) bool {
 // typed alongside it is preserved. It reports whether the line referenced a
 // known server, and fails when the reference names an item that server does not
 // offer, because silently forwarding a broken reference wastes a turn.
-func resolveMCPSubmission(text string) (target mcpTarget, remainder string, referenced bool, err error) {
+func resolveMCPSubmission(st *store.Store, text string) (target mcpTarget, remainder string, referenced bool, err error) {
 	spans := findMCPRefs(text)
 	if len(spans) == 0 {
 		return mcpTarget{}, "", false, nil
 	}
 	var servers []api.MCPServer
-	if cached := store.GetApp().MCPServers; cached != nil {
+	if cached := st.GetApp().MCPServers; cached != nil {
 		servers = *cached
 	}
 
@@ -546,31 +546,31 @@ func resolveMCPSubmission(text string) (target mcpTarget, remainder string, refe
 // reference. Allowed items run immediately; prohibited ones present the Option B
 // confirmation. It reports whether the line was handled, so the caller only
 // forwards an ordinary message when this returns false.
-func SubmitMCPReference(text string, attachments ...api.Attachment) bool {
+func (r *Registry) SubmitMCPReference(text string, attachments ...api.Attachment) bool {
 	if strings.HasPrefix(text, MCPRefPrefix) {
 		ref := strings.Fields(text)[0]
 		server, kind, item, _, ok := parseMCPRef(ref)
-		if servers := store.GetApp().MCPServers; ok && servers != nil {
+		if servers := r.store.GetApp().MCPServers; ok && servers != nil {
 			if target, found := mcpTargetFor(*servers, server, kind, item); found && !target.allowed {
 				target.attachments = attachments
 				target.rawText = text
-				confirmMCPSubmission(target, strings.TrimSpace(strings.TrimPrefix(text, ref)))
+				confirmMCPSubmission(r.store, target, strings.TrimSpace(strings.TrimPrefix(text, ref)))
 				return true
 			}
 		}
-		store.Send(text, attachments...)
+		r.store.Send(text, attachments...)
 		return true
 	}
-	target, remainder, referenced, err := resolveMCPSubmission(text)
+	target, remainder, referenced, err := resolveMCPSubmission(r.store, text)
 	if err != nil {
-		store.AppendError("MCP", err.Error())
+		r.store.AppendError("MCP", err.Error())
 		return true
 	}
 	if !referenced {
 		return false
 	}
 	target.attachments = attachments
-	confirmMCPSubmission(target, remainder)
+	confirmMCPSubmission(r.store, target, remainder)
 	return true
 }
 
@@ -681,17 +681,17 @@ func parseMCPPromptArgs(target mcpTarget, raw string) (map[string]string, error)
 // submitMCPPrompt renders an MCP prompt and submits its messages as the user's
 // turn, so the rendered template drives the request instead of being quoted
 // into it.
-func submitMCPPrompt(target mcpTarget, suffix string) {
+func submitMCPPrompt(st *store.Store, target mcpTarget, suffix string) {
 	if target.allowed && strings.HasPrefix(target.rawText, MCPRefPrefix) {
-		store.Send(target.rawText, target.attachments...)
+		st.Send(target.rawText, target.attachments...)
 		return
 	}
-	c := store.Client()
+	c := st.Client()
 	if c == nil {
-		store.AppendError("MCP", "No daemon connection; cannot run MCP prompt "+target.ref())
+		st.AppendError("MCP", "No daemon connection; cannot run MCP prompt "+target.ref())
 		return
 	}
-	release := store.RetainClipboardMedia(target.attachments)
+	release := st.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
 		defer release()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -701,7 +701,7 @@ func submitMCPPrompt(target mcpTarget, suffix string) {
 			AllowProhibited: !target.allowed,
 		})
 		if err != nil {
-			store.AppendError("MCP", "Failed to run "+target.ref()+": "+err.Error())
+			st.AppendError("MCP", "Failed to run "+target.ref()+": "+err.Error())
 			return
 		}
 		var promptBuilder strings.Builder
@@ -715,21 +715,21 @@ func submitMCPPrompt(target mcpTarget, suffix string) {
 			promptBuilder.WriteString(msg.Text)
 		}
 		if promptBuilder.Len() == 0 {
-			store.AppendError("MCP", "MCP prompt "+target.ref()+" rendered no messages.")
+			st.AppendError("MCP", "MCP prompt "+target.ref()+" rendered no messages.")
 			return
 		}
 		text := promptBuilder.String()
 		if trimmed := strings.TrimSpace(suffix); trimmed != "" {
 			text += "\n\n" + trimmed
 		}
-		store.SendWithUserText(text, suffix, target.attachments...)
+		st.SendWithUserText(text, suffix, target.attachments...)
 	})
 }
 
 // attachMCPResource binds an MCP resource as a structured AttachmentMCP on the
 // user's turn so the daemon resolves and injects it into <system_reminders>
 // while preserving the inline @mcp: reference in the transcript.
-func attachMCPResource(target mcpTarget, _ string) {
+func attachMCPResource(st *store.Store, target mcpTarget, _ string) {
 	msgText := strings.TrimSpace(target.rawText)
 	if msgText == "" {
 		msgText = target.ref()
@@ -753,39 +753,39 @@ func attachMCPResource(target mcpTarget, _ string) {
 			atts = append(atts, att)
 		}
 	}
-	store.Send(msgText, atts...)
+	st.Send(msgText, atts...)
 }
 
 // confirmMCPSubmission presents the Option B flow for a prohibited item: cancel
 // (default), use once, or enable in the manifest. Allowed items run directly.
-func confirmMCPSubmission(target mcpTarget, suffix string) {
+func confirmMCPSubmission(st *store.Store, target mcpTarget, suffix string) {
 	if target.allowed {
-		runMCPTarget(target, suffix)
+		runMCPTarget(st, target, suffix)
 		return
 	}
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: mcpOptionBPrompt(target, suffix),
+		Data: mcpOptionBPrompt(st, target, suffix),
 	})
 }
 
-func runMCPTarget(target mcpTarget, suffix string) {
+func runMCPTarget(st *store.Store, target mcpTarget, suffix string) {
 	if target.kind == mcpTargetResource {
-		attachMCPResource(target, suffix)
+		attachMCPResource(st, target, suffix)
 		return
 	}
-	submitMCPPrompt(target, suffix)
+	submitMCPPrompt(st, target, suffix)
 }
 
 // enableMCPPolicyAndRun rewrites the server manifest to permit one item, then
 // runs the original request.
-func enableMCPPolicyAndRun(target mcpTarget, suffix string) {
-	c := store.Client()
+func enableMCPPolicyAndRun(st *store.Store, target mcpTarget, suffix string) {
+	c := st.Client()
 	if c == nil {
-		store.AppendError("MCP", "No daemon connection; cannot update the manifest for "+target.ref())
+		st.AppendError("MCP", "No daemon connection; cannot update the manifest for "+target.ref())
 		return
 	}
-	release := store.RetainClipboardMedia(target.attachments)
+	release := st.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
 		defer release()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -799,18 +799,18 @@ func enableMCPPolicyAndRun(target mcpTarget, suffix string) {
 			kind = api.MCPAllowPolicyKindResource
 		}
 		if _, err := c.AllowMCPPolicy(ctx, target.server.Name, api.MCPAllowPolicyRequest{Kind: kind, Value: value}); err != nil {
-			store.AppendError("MCP", "Failed to enable "+target.label()+" in "+target.server.Path+": "+err.Error())
+			st.AppendError("MCP", "Failed to enable "+target.label()+" in "+target.server.Path+": "+err.Error())
 			return
 		}
-		store.AppendCommandOutput("/mcp", fmt.Sprintf("Enabled %s %q in %s.", target.kind, value, target.server.Path))
+		st.AppendCommandOutput("/mcp", fmt.Sprintf("Enabled %s %q in %s.", target.kind, value, target.server.Path))
 		// The manifest change also invalidates the cached listing, so the next
 		// browse reflects the new policy.
 		if servers, err := c.ListMCPs(ctx); err == nil {
-			store.SetWorkspaceMCPServers(servers)
+			st.SetWorkspaceMCPServers(servers)
 		}
 		// The item is permitted now, so it runs through the normal allowed path.
 		target.allowed = true
-		runMCPTarget(target, suffix)
+		runMCPTarget(st, target, suffix)
 	})
 }
 
@@ -828,11 +828,11 @@ func completeMCPSubcommands(ctx context.Context, _ autocomplete.Request) ([]auto
 // completeMCPServerNames suggests server names for "/mcp auth <name>" and
 // "/mcp restart <name>". The status is part of the description so the user can
 // see at a glance whether a server even needs authorizing.
-func completeMCPServerNames(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeMCPServerNames(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	servers, err := fetchMCPServers(ctx)
+	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -853,14 +853,14 @@ func completeMCPServerNames(ctx context.Context, _ autocomplete.Request) ([]auto
 
 // mcpServerNameSources supplies name completion for the subcommands' argument,
 // which the command's own trigger cannot reach because it ends at the subcommand.
-func mcpServerNameSources() []autocomplete.Source {
+func (r *Registry) mcpServerNameSources() []autocomplete.Source {
 	var sources []autocomplete.Source
 	for _, sub := range []string{"auth", "restart"} {
 		sources = append(sources, autocomplete.Source{
 			Name:      "commands:mcp-" + sub,
 			Trigger:   "/mcp " + sub + " ",
 			StartOnly: true,
-			Complete:  completeMCPServerNames,
+			Complete:  r.completeMCPServerNames,
 		})
 	}
 	return sources
@@ -868,11 +868,11 @@ func mcpServerNameSources() []autocomplete.Source {
 
 // fetchMCPServers returns the cached listing when present and otherwise asks
 // the daemon, caching whatever comes back.
-func fetchMCPServers(ctx context.Context) ([]api.MCPServer, error) {
-	if cached := store.GetApp().MCPServers; cached != nil && len(*cached) > 0 {
+func fetchMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
+	if cached := st.GetApp().MCPServers; cached != nil && len(*cached) > 0 {
 		return *cached, nil
 	}
-	c := store.Client()
+	c := st.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -885,7 +885,7 @@ func fetchMCPServers(ctx context.Context) ([]api.MCPServer, error) {
 	}
 	// A cancelled publish only means the cache stays as it was; the listing is
 	// still the right answer for the caller that asked.
-	_ = publishMCPServers(ctx, servers)
+	_ = publishMCPServers(st, ctx, servers)
 	return servers, nil
 }
 
@@ -898,20 +898,20 @@ var refreshMu sync.Mutex
 // publishMCPServers stores a freshly fetched listing, skipping the write when
 // its request was cancelled while in flight so a stale listing cannot replace a
 // newer one.
-func publishMCPServers(ctx context.Context, servers []api.MCPServer) error {
+func publishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {
 	refreshMu.Lock()
 	defer refreshMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	store.SetWorkspaceMCPServers(servers)
+	st.SetWorkspaceMCPServers(servers)
 	return nil
 }
 
 // refreshMCPServers always re-reads the daemon, because a connection state or
 // discovery result may have changed since the last listing.
-func refreshMCPServers(ctx context.Context) ([]api.MCPServer, error) {
-	c := store.Client()
+func refreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
+	c := st.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -922,7 +922,7 @@ func refreshMCPServers(ctx context.Context) ([]api.MCPServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := publishMCPServers(ctx, servers); err != nil {
+	if err := publishMCPServers(st, ctx, servers); err != nil {
 		return nil, err
 	}
 	return servers, nil
@@ -930,11 +930,11 @@ func refreshMCPServers(ctx context.Context) ([]api.MCPServer, error) {
 
 // completeMCPPrompts suggests "/mcp:<server>:<prompt>" bodies, including
 // prohibited prompts labeled so the user can see what a policy blocks.
-func completeMCPPrompts(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeMCPPrompts(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	servers, err := fetchMCPServers(ctx)
+	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -965,11 +965,11 @@ func completeMCPPrompts(ctx context.Context, _ autocomplete.Request) ([]autocomp
 
 // completeMCPResources suggests "@mcp:<server>:<uri>" bodies, including
 // prohibited resources labeled so the user can see what a policy blocks.
-func completeMCPResources(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeMCPResources(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	servers, err := fetchMCPServers(ctx)
+	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}

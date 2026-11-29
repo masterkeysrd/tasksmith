@@ -70,13 +70,13 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 	}
 	check(true, true)
 	DismissWorkspaceTrust()
-	resyncDaemonState(ctx, c, activeLifecycle)
+	defaultStore.resyncDaemonState(ctx, c, defaultStore.activeLifecycle)
 	check(true, false)
 	restricted.Store(false)
-	resyncDaemonState(ctx, c, activeLifecycle)
+	defaultStore.resyncDaemonState(ctx, c, defaultStore.activeLifecycle)
 	check(false, false)
 	restricted.Store(true)
-	resyncDaemonState(ctx, c, activeLifecycle)
+	defaultStore.resyncDaemonState(ctx, c, defaultStore.activeLifecycle)
 	check(true, true)
 	if err := TrustWorkspace(ctx, c, api.TrustScopeFolder, api.WorkspaceStatus{}); err != nil {
 		t.Fatal(err)
@@ -102,27 +102,27 @@ func TestDiagnosticNotices(t *testing.T) {
 	defer ResetSession()
 	defer ClearTranscript()
 	sess := &api.Session{ID: "one", Config: api.SessionConfig{Agent: "agent", Model: "model"}, Diagnostics: []api.SessionDiagnostic{{Code: "temperature_unsupported", Message: "Temperature omitted"}}}
-	showSessionDiagnostics(sess, true)
+	defaultStore.showSessionDiagnostics(sess, true)
 	sess.Diagnostics = append(sess.Diagnostics, sess.Diagnostics[0])
-	showSessionDiagnostics(sess, false)
+	defaultStore.showSessionDiagnostics(sess, false)
 	items := GetTranscript().Items
 	if items == nil || len(*items) != 1 || (*items)[0].Kind != TranscriptKindNotice || (*items)[0].Data.(NoticeData) != (NoticeData{Text: "Warning: Temperature omitted", Severity: NoticeSeverityWarning}) {
 		t.Fatalf("notices: %+v", items)
 	}
 	ClearScreen()
-	showSessionDiagnostics(sess, false)
+	defaultStore.showSessionDiagnostics(sess, false)
 	if items := GetTranscript().Items; items != nil && len(*items) != 0 {
 		t.Fatalf("dismissed notice returned: %+v", *items)
 	}
 	sess.Config.Model = "other"
-	showSessionDiagnostics(sess, false)
+	defaultStore.showSessionDiagnostics(sess, false)
 	if items := GetTranscript().Items; items == nil || len(*items) != 1 {
 		t.Fatalf("changed model notice missing: %+v", items)
 	}
 	sess.Diagnostics = nil
-	showSessionDiagnostics(sess, false)
+	defaultStore.showSessionDiagnostics(sess, false)
 	sess.Diagnostics = []api.SessionDiagnostic{{Code: "temperature_unsupported", Message: "Temperature omitted"}}
-	showSessionDiagnostics(sess, false)
+	defaultStore.showSessionDiagnostics(sess, false)
 	if items := GetTranscript().Items; items == nil || len(*items) != 2 {
 		t.Fatalf("reappearing notice missing: %+v", items)
 	}
@@ -249,7 +249,7 @@ func TestDraftModelUsesDaemonSelection(t *testing.T) {
 	ResetSession()
 	defer ResetSession()
 	cfg := api.SessionConfig{Agent: "custom-agent"}
-	session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
+	defaultStore.session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/v1/sessions/preview" || req.Method != http.MethodPost {
 			t.Fatalf("unexpected preview request: %s %s", req.Method, req.URL)
@@ -265,7 +265,7 @@ func TestDraftModelUsesDaemonSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updateDraftModel(context.Background(), c, cfg)
+	defaultStore.updateDraftModel(context.Background(), c, cfg)
 	if got := GetSession(); got.ModelLabel != "Available model" {
 		t.Fatalf("draft model = %q", got.ModelLabel)
 	}
@@ -276,7 +276,7 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 	defer ResetSession()
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	cfg := api.SessionConfig{Agent: "old"}
-	session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
+	defaultStore.session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		close(started)
 		<-release
@@ -286,9 +286,9 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { updateDraftModel(context.Background(), c, cfg); close(done) }()
+	go func() { defaultStore.updateDraftModel(context.Background(), c, cfg); close(done) }()
 	<-started
-	session.Set(func(s SessionState) SessionState { s.Config.Agent = "new"; s.ModelLabel = "new model"; return s })
+	defaultStore.session.Set(func(s SessionState) SessionState { s.Config.Agent = "new"; s.ModelLabel = "new model"; return s })
 	close(release)
 	<-done
 	if got := GetSession().ModelLabel; got != "new model" {
@@ -687,7 +687,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 			t.Cleanup(ResetStream)
 			t.Cleanup(ClearTranscript)
 
-			acc := newConversationAccumulator()
+			acc := defaultStore.newConversationAccumulator()
 			acc.setSessionID("session")
 			acc.SeedPermissions([]api.PermissionRequest{selected, other})
 			var patches, sends int
@@ -731,7 +731,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			approvePermissionAndAcceptEdits(t.Context(), c, "session", selected.ID)
+			defaultStore.approvePermissionAndAcceptEdits(t.Context(), c, "session", selected.ID)
 
 			if patches != 1 || sends > 1 || (sends == 1) != tt.wantSend {
 				t.Errorf("PATCH called %d times, POST called %d times (want POST=%t)", patches, sends, tt.wantSend)
@@ -781,16 +781,16 @@ func TestAcceptEditsPermissionCancelsModeDebounce(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetSession(&api.Session{ID: "session", Config: api.SessionConfig{Mode: api.ModeDefault}})
-	sessMu.Lock()
-	activeClient, activeCtx = c, t.Context()
-	modeDebounceTimer = time.NewTimer(time.Hour)
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient, defaultStore.activeCtx = c, t.Context()
+	defaultStore.modeDebounceTimer = time.NewTimer(time.Hour)
+	defaultStore.sessMu.Unlock()
 
 	ApprovePermissionAndAcceptEdits(api.PermissionRequest{ID: "selected", Action: api.ActionWrite, Safety: api.SafetySafe})
 
-	sessMu.Lock()
-	debounced := modeDebounceTimer != nil
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	debounced := defaultStore.modeDebounceTimer != nil
+	defaultStore.sessMu.Unlock()
 	if debounced {
 		t.Fatal("pending debounce not canceled synchronously")
 	}
@@ -808,9 +808,9 @@ func TestCycleModeDebounce(t *testing.T) {
 	ResetSession()
 	defer ResetSession()
 
-	origDelay := modeDebounceDelay
-	modeDebounceDelay = 40 * time.Millisecond
-	defer func() { modeDebounceDelay = origDelay }()
+	origDelay := defaultStore.modeDebounceDelay
+	defaultStore.modeDebounceDelay = 40 * time.Millisecond
+	defer func() { defaultStore.modeDebounceDelay = origDelay }()
 
 	var updateRequests []api.UpdateSessionRequest
 	var mu sync.Mutex
@@ -844,10 +844,10 @@ func TestCycleModeDebounce(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 
 	SetSession(&api.Session{
 		ID:     "sess-1",
@@ -922,7 +922,7 @@ func TestCycleModeDebounce(t *testing.T) {
 		ID:     "sess-2",
 		Config: api.SessionConfig{Mode: ""},
 	})
-	session.Set(func(s SessionState) SessionState {
+	defaultStore.session.Set(func(s SessionState) SessionState {
 		s.Session.Config.Mode = ""
 		return s
 	})
@@ -995,14 +995,14 @@ func TestStagedMediaBudgetAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	ReleaseClipboardMedia(first.Target)
-	if _, ok := readStagedMedia(second.Target); !ok {
+	if _, ok := defaultStore.readStagedMedia(second.Target); !ok {
 		t.Fatal("released bytes with a live reference")
 	}
 	if _, err := StageClipboardMedia("third", []byte{1}, "image/png", "b.png"); err == nil {
 		t.Fatal("accepted image beyond total budget")
 	}
 	ReleaseClipboardMedia(second.Target)
-	if _, ok := readStagedMedia(first.Target); ok {
+	if _, ok := defaultStore.readStagedMedia(first.Target); ok {
 		t.Fatal("retained bytes without a reference")
 	}
 	if _, err := StageClipboardMedia("third", []byte{1}, "image/png", "b.png"); err != nil {
@@ -1056,7 +1056,7 @@ func TestUploadRetryRetainsStagedMedia(t *testing.T) {
 		t.Fatal("retry did not send")
 	}
 
-	if _, ok := readStagedMedia(att.Target); ok || attempts.Load() != 2 {
+	if _, ok := defaultStore.readStagedMedia(att.Target); ok || attempts.Load() != 2 {
 		t.Fatal("upload not retried and consumed")
 	}
 }
@@ -1072,14 +1072,14 @@ func TestNewDraftCancelsPendingCreation(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})
 
-	sessMu.Lock()
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	lc := defaultStore.ensureLifecycleLocked()
+	defaultStore.sessMu.Unlock()
 
-	gen := navigationGeneration()
+	gen := defaultStore.navigationGeneration()
 	done := make(chan error, 1)
 	go func() {
-		_, err := getOrCreateSession(lc.ctx, lc, gen)
+		_, err := defaultStore.getOrCreateSession(lc.ctx, lc, gen)
 		done <- err
 	}()
 
@@ -1128,14 +1128,14 @@ func TestStaleDraftCreationDeletesOrphan(t *testing.T) {
 		}
 	})
 
-	sessMu.Lock()
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	lc := defaultStore.ensureLifecycleLocked()
+	defaultStore.sessMu.Unlock()
 
-	gen := navigationGeneration()
+	gen := defaultStore.navigationGeneration()
 	done := make(chan error, 1)
 	go func() {
-		_, err := getOrCreateSession(lc.ctx, lc, gen)
+		_, err := defaultStore.getOrCreateSession(lc.ctx, lc, gen)
 		done <- err
 	}()
 
@@ -1338,10 +1338,10 @@ func setupNavigationClient(t *testing.T, handler func(*http.Request) (*http.Resp
 		t.Fatal(err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = t.Context()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = t.Context()
+	defaultStore.sessMu.Unlock()
 }
 
 func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
@@ -1418,10 +1418,10 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 
 	// Initial SwitchSession to sess-same-id
 	SwitchSession("sess-same-id")
@@ -1558,7 +1558,7 @@ func TestRefreshWorkspaceToolsCachingAndFallback(t *testing.T) {
 
 	// A fresh cache for the requested agent skips the fetch entirely.
 	SetWorkspaceTools([]api.Tool{{Name: "cached"}}, "main")
-	if count, err := refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "main", false); err != nil || count != 0 {
+	if count, err := defaultStore.refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "main", false); err != nil || count != 0 {
 		t.Fatalf("fresh cache refresh = (%d, %v), want (0, nil)", count, err)
 	}
 	if len(requests) != 0 {
@@ -1566,7 +1566,7 @@ func TestRefreshWorkspaceToolsCachingAndFallback(t *testing.T) {
 	}
 
 	// A different agent triggers a scoped fetch that replaces the cache.
-	count, err := refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "reviewer", false)
+	count, err := defaultStore.refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "reviewer", false)
 	if err != nil || count != 1 {
 		t.Fatalf("agent refresh = (%d, %v), want (1, nil)", count, err)
 	}
@@ -1578,7 +1578,7 @@ func TestRefreshWorkspaceToolsCachingAndFallback(t *testing.T) {
 	// An unresolvable agent falls back to the unscoped catalog but keeps the
 	// requested agent as the cache label so the browser stops retrying.
 	ResetApp()
-	count, err = refreshWorkspaceToolsForce(context.Background(), newClient(t, false), "ghost", false)
+	count, err = defaultStore.refreshWorkspaceToolsForce(context.Background(), newClient(t, false), "ghost", false)
 	if err != nil {
 		t.Fatalf("fallback refresh: %v", err)
 	}
@@ -1595,7 +1595,7 @@ func TestRefreshWorkspaceToolsCachingAndFallback(t *testing.T) {
 
 	// Forcing a refresh bypasses the fresh-cache check.
 	before := len(requests)
-	if _, err := refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "ghost", true); err != nil {
+	if _, err := defaultStore.refreshWorkspaceToolsForce(context.Background(), newClient(t, true), "ghost", true); err != nil {
 		t.Fatalf("forced refresh: %v", err)
 	}
 	if len(requests) <= before {
@@ -1603,7 +1603,7 @@ func TestRefreshWorkspaceToolsCachingAndFallback(t *testing.T) {
 	}
 
 	// Without a client the refresh reports the missing connection.
-	if _, err := refreshWorkspaceToolsForce(context.Background(), nil, "main", true); err == nil {
+	if _, err := defaultStore.refreshWorkspaceToolsForce(context.Background(), nil, "main", true); err == nil {
 		t.Fatal("expected error when no daemon connection is available")
 	}
 }
@@ -1718,12 +1718,12 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 	defer SetWorkspaceWarnings(nil)
 	defer SetWorkspaceMCPServers(nil)
 
-	origInterval, origTimeout := mcpSettleInterval, mcpSettleTimeout
-	mcpSettleInterval = 50 * time.Millisecond
-	mcpSettleTimeout = 2 * time.Second
+	origInterval, origTimeout := defaultStore.mcpSettleInterval, defaultStore.mcpSettleTimeout
+	defaultStore.mcpSettleInterval = 50 * time.Millisecond
+	defaultStore.mcpSettleTimeout = 2 * time.Second
 	t.Cleanup(func() {
-		mcpSettleInterval = origInterval
-		mcpSettleTimeout = origTimeout
+		defaultStore.mcpSettleInterval = origInterval
+		defaultStore.mcpSettleTimeout = origTimeout
 	})
 
 	handler := &mcpInitHandler{
@@ -1766,7 +1766,7 @@ func TestActiveModelIDPrefersResolvedModel(t *testing.T) {
 		t.Fatalf("unknown active model = %q, want empty", got)
 	}
 
-	session.Set(func(s SessionState) SessionState {
+	defaultStore.session.Set(func(s SessionState) SessionState {
 		s.Config = api.SessionConfig{Model: "@fast"}
 		return s
 	})
@@ -1941,17 +1941,17 @@ func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 	defer func() {
-		sessMu.Lock()
-		if streamCancel != nil {
-			streamCancel()
-			streamCancel = nil
+		defaultStore.sessMu.Lock()
+		if defaultStore.streamCancel != nil {
+			defaultStore.streamCancel()
+			defaultStore.streamCancel = nil
 		}
-		sessMu.Unlock()
+		defaultStore.sessMu.Unlock()
 	}()
 
 	SwitchSession("sess-run")
@@ -2042,17 +2042,17 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 		t.Fatalf("client.New: %v", err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 	defer func() {
-		sessMu.Lock()
-		if streamCancel != nil {
-			streamCancel()
-			streamCancel = nil
+		defaultStore.sessMu.Lock()
+		if defaultStore.streamCancel != nil {
+			defaultStore.streamCancel()
+			defaultStore.streamCancel = nil
 		}
-		sessMu.Unlock()
+		defaultStore.sessMu.Unlock()
 	}()
 
 	SwitchSession("sess-cmd")
@@ -2083,7 +2083,7 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 		Status:   api.StatusIdle,
 		Config:   api.SessionConfig{Agent: "main"},
 	})
-	refreshSubagentState()
+	defaultStore.refreshSubagentState()
 
 	if st := GetStream(); st.Delegated || !st.Streaming {
 		t.Fatalf("expected Delegated to clear while parent turn stays in flight, got %+v", st)
@@ -2167,17 +2167,17 @@ func TestForkSessionSwitchesToFork(t *testing.T) {
 
 	SetSession(&api.Session{ID: "s1", Title: "Source"})
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 	defer func() {
-		sessMu.Lock()
-		if streamCancel != nil {
-			streamCancel()
-			streamCancel = nil
+		defaultStore.sessMu.Lock()
+		if defaultStore.streamCancel != nil {
+			defaultStore.streamCancel()
+			defaultStore.streamCancel = nil
 		}
-		sessMu.Unlock()
+		defaultStore.sessMu.Unlock()
 	}()
 
 	ForkSession("", "")
@@ -2210,14 +2210,14 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 	defer ResetSession()
 	defer ClearTranscript()
 
-	sessMu.Lock()
-	previousClient := activeClient
-	activeClient = nil
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	previousClient := defaultStore.activeClient
+	defaultStore.activeClient = nil
+	defaultStore.sessMu.Unlock()
 	defer func() {
-		sessMu.Lock()
-		activeClient = previousClient
-		sessMu.Unlock()
+		defaultStore.sessMu.Lock()
+		defaultStore.activeClient = previousClient
+		defaultStore.sessMu.Unlock()
 	}()
 
 	ForkSession("", "")

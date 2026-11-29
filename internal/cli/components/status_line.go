@@ -202,7 +202,7 @@ func planStatusRow(width int, compact bool, row []store.StatusLineSegmentID, fie
 	return visible, gap
 }
 
-func renderStatusRow(width, index int, compact bool, row []store.StatusLineSegmentID, fields map[store.StatusLineSegmentID]statusField, canOpenWarnings bool) trail.Node {
+func renderStatusRow(st *store.Store, width, index int, compact bool, row []store.StatusLineSegmentID, fields map[store.StatusLineSegmentID]statusField, canOpenWarnings bool) trail.Node {
 	rightSeparator := ""
 	if index > 0 {
 		rightSeparator = " · "
@@ -229,7 +229,7 @@ func renderStatusRow(width, index int, compact bool, row []store.StatusLineSegme
 		}
 		props := trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(part.color).Bold(part.bold)}
 		if part.id == store.StatusLineWarnings && canOpenWarnings {
-			props.OnClick = func(event.Event) { OpenWarnings() }
+			props.OnClick = func(event.Event) { OpenWarnings(st) }
 		}
 		children = append(children, trail.Span(props, trail.Text(part.text)))
 	}
@@ -245,6 +245,7 @@ func renderStatusRow(width, index int, compact bool, row []store.StatusLineSegme
 }
 
 var DefaultStatusLine = trail.SimpleFC("DefaultStatusLine", func() trail.Node {
+	st := store.Use()
 	scheme := theme.UseTheme()
 	width := trail.UseWindowSize().Width
 	cfg := store.UseStatusLine()
@@ -311,7 +312,7 @@ var DefaultStatusLine = trail.SimpleFC("DefaultStatusLine", func() trail.Node {
 			}
 			row = append([]store.StatusLineSegmentID{badge}, row...)
 		}
-		if node := renderStatusRow(width, i, cfg.Compact, row, fields, !hasSlot); node != nil {
+		if node := renderStatusRow(st, width, i, cfg.Compact, row, fields, !hasSlot); node != nil {
 			rows = append(rows, node)
 		}
 	}

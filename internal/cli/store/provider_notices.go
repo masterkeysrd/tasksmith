@@ -6,7 +6,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-func AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias) {
+func (s *Store) AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias) {
 	for _, alias := range skipped {
 		message := fmt.Sprintf("Skipped preset alias %s for %s", alias.Alias, alias.ModelID)
 		switch {
@@ -17,6 +17,10 @@ func AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias) {
 		default:
 			message += "; it already points to " + alias.Owner + ". To move it, use the F2 alias editor in /model or /providers."
 		}
-		AppendWarning(message)
+		s.AppendWarning(message)
 	}
+}
+
+func AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias) {
+	defaultStore.AppendSkippedPresetAliasNotices(skipped)
 }

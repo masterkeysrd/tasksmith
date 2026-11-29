@@ -15,8 +15,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func OpenWarnings() {
-	store.EnqueueSlot(store.SlotItem{
+func OpenWarnings(st *store.Store) {
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "slot-warnings",
 		Kind: store.SlotKindPicker,
 		Data: warningsView,
@@ -89,6 +89,7 @@ func warningPreviewOption(warning store.Warning, width int, selected bool, schem
 }
 
 var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
+	st := store.Use()
 	scheme := theme.UseTheme()
 	window := trail.UseWindowSize()
 	warnings := store.UseWarnings()
@@ -111,8 +112,8 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 		case k.MatchString("enter") && len(warnings) > 0:
 			setSelected(warnings[cursor.Index])
 		case k.MatchString("esc", "escape"):
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/warnings", "Exited /warnings command")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/warnings", "Exited /warnings command")
 		}
 	}, trail.InputOptions{IsActive: !inspecting})
 

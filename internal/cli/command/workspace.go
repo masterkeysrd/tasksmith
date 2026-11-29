@@ -31,12 +31,12 @@ func (r *Registry) registerWorkspaceCommands() {
 		Aliases:     []string{"ws"},
 		Usage:       workspaceUsage,
 		Description: "Reload the active workspace resources from disk",
-		Handler:     handleWorkspace,
+		Handler:     r.handleWorkspace,
 		Complete:    completeWorkspace,
 	})
 }
 
-func handleWorkspace(args []string) error {
+func (r *Registry) handleWorkspace(args []string) error {
 	if len(args) > 0 && (strings.EqualFold(args[0], "reload") || strings.EqualFold(args[0], "refresh")) {
 		args = args[1:]
 	}
@@ -44,17 +44,17 @@ func handleWorkspace(args []string) error {
 	if len(args) > 0 && !force {
 		return fmt.Errorf("unexpected workspace arguments %q; usage: %s", strings.Join(args, " "), workspaceUsage)
 	}
-	if force || !workspaceHasHistory() {
-		triggerWorkspaceReload()
+	if force || !workspaceHasHistory(r.store) {
+		triggerWorkspaceReload(r.store)
 		return nil
 	}
-	cancel := func() { store.AppendCommandOutput("/workspace reload", "Workspace reload canceled.") }
+	cancel := func() { r.store.AppendCommandOutput("/workspace reload", "Workspace reload canceled.") }
 	picker := components.NewPicker("Reload workspace?", []uicomponents.Option{
 		{Value: "cancel", Label: "Cancel"},
 		{Value: "reload", Label: "Reload workspace"},
 	}, func(opt uicomponents.Option) {
 		if opt.Value == "reload" {
-			triggerWorkspaceReload()
+			triggerWorkspaceReload(r.store)
 		} else {
 			cancel()
 		}
@@ -62,16 +62,16 @@ func handleWorkspace(args []string) error {
 	picker.Subtitle = "Reloading AGENTS.md, rules, skills, tools, and MCP servers can change the system prompt or tool definitions. " +
 		"This can invalidate the provider prompt cache. Previously cached input tokens may be billed at the uncached rate on the next turn."
 	picker.OnCancel = cancel
-	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
 	return nil
 }
 
-func workspaceHasHistory() bool {
-	st := store.GetStream()
-	if (st.Messages != nil && len(*st.Messages) > 0) || (st.Streaming && st.PendingCommand == "") {
+func workspaceHasHistory(st *store.Store) bool {
+	stream := st.GetStream()
+	if (stream.Messages != nil && len(*stream.Messages) > 0) || (stream.Streaming && stream.PendingCommand == "") {
 		return true
 	}
-	s := store.GetSession()
+	s := st.GetSession()
 	if s.Session == nil {
 		return false
 	}
@@ -82,7 +82,7 @@ func workspaceHasHistory() bool {
 	if b.UserMessages > 0 || b.AgentResponses > 0 || b.Summary > 0 || s.Context.InputTokens > 0 {
 		return true
 	}
-	if items := store.GetTranscript().Items; items != nil {
+	if items := st.GetTranscript().Items; items != nil {
 		for _, item := range *items {
 			if item.Kind == store.TranscriptKindMessage {
 				return true
@@ -96,20 +96,20 @@ func workspaceHasHistory() bool {
 // disk and refreshes the store's cached agents, skills, commands, and warnings.
 // The reload runs asynchronously so the REPL stays responsive, and the outcome
 // is reported back to the transcript scrollback.
-func triggerWorkspaceReload() {
-	if store.Client() == nil {
-		store.AppendError("Error", "Client unavailable.")
+func triggerWorkspaceReload(st *store.Store) {
+	if st.Client() == nil {
+		st.AppendError("Error", "Client unavailable.")
 		return
 	}
 
-	store.AppendCommandOutput("/workspace reload", "Reloading workspace resources...")
+	st.AppendCommandOutput("/workspace reload", "Reloading workspace resources...")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := store.ReloadWorkspace(ctx); err != nil {
-			store.AppendError("Error", err.Error())
+		if err := st.ReloadWorkspace(ctx); err != nil {
+			st.AppendError("Error", err.Error())
 			return
 		}
-		store.AppendOutput("Workspace reloaded successfully.")
+		st.AppendOutput("Workspace reloaded successfully.")
 	}()
 }

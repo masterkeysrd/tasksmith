@@ -19,75 +19,75 @@ import (
 // Send sends a user prompt message to the active session. If no session exists yet,
 // one is created lazily.
 // Send sends a prompt to the active session, creating one lazily if needed.
-func Send(text string, attachments ...api.Attachment) {
-	SendWithUserText(text, text, attachments...)
+func (s *Store) Send(text string, attachments ...api.Attachment) {
+	s.SendWithUserText(text, text, attachments...)
 }
 
 // SendWithUserText sends text to the active session while scanning only userText
 // (rather than any server-rendered prompt or MCP resource body in text) for
 // structured @-mention reconciliation and 3.4 fallback lookup.
-func SendWithUserText(text, userText string, attachments ...api.Attachment) {
-	sendWithUserText(text, userText, "", attachments...)
+func (s *Store) SendWithUserText(text, userText string, attachments ...api.Attachment) {
+	s.sendWithUserText(text, userText, "", attachments...)
 }
 
 // SetModeAndSend switches the session permission mode synchronously (canceling
 // any pending mode debounce) and immediately submits text as a turn in that mode.
-func SetModeAndSend(mode api.PermissionMode, text string, attachments ...api.Attachment) {
+func (s *Store) SetModeAndSend(mode api.PermissionMode, text string, attachments ...api.Attachment) {
 	if mode == "" {
 		mode = api.ModeDefault
 	}
-	sessMu.Lock()
-	cancelModeDebounceLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	s.cancelModeDebounceLocked()
+	s.sessMu.Unlock()
 
-	session.Set(func(s SessionState) SessionState {
-		s.Config.Mode = mode
-		return s
+	s.session.Set(func(state SessionState) SessionState {
+		state.Config.Mode = mode
+		return state
 	})
-	sendWithUserText(text, text, mode, attachments...)
+	s.sendWithUserText(text, text, mode, attachments...)
 }
 
-func sendWithUserText(text, userText string, modeOverride api.PermissionMode, attachments ...api.Attachment) {
+func (s *Store) sendWithUserText(text, userText string, modeOverride api.PermissionMode, attachments ...api.Attachment) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return
 	}
-	navigation.Lock()
-	defer navigation.Unlock()
+	s.navigation.Lock()
+	defer s.navigation.Unlock()
 	reconciled := mentions.Resolve(userText, attachments, nil)
-	sessMu.Lock()
+	s.sessMu.Lock()
 	for _, att := range reconciled {
-		if item, ok := stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
+		if item, ok := s.stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
 			item.submitted = true
-			stagedMedia[att.Target] = item
+			s.stagedMedia[att.Target] = item
 		}
 	}
-	sessMu.Unlock()
-	FreezeTranscript()
+	s.sessMu.Unlock()
+	s.FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
-	globalConversation.addPendingUser(msgID, text, reconciled)
+	s.conversation.addPendingUser(msgID, text, reconciled)
 
-	if status := GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
-		globalConversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
+	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+		s.conversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
 		return
 	}
 
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil {
-		globalConversation.cancelPendingUser(msgID, errors.New("repl: no active client"))
+		s.conversation.cancelPendingUser(msgID, errors.New("repl: no active client"))
 		return
 	}
 
-	generation := navigation.generation
+	generation := s.navigation.generation
 	lc.goRun(func(ctx context.Context) {
-		sess, err := getOrCreateSession(ctx, lc, generation)
+		sess, err := s.getOrCreateSession(ctx, lc, generation)
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-				globalConversation.cancelPendingUser(msgID, err)
+				s.conversation.cancelPendingUser(msgID, err)
 			}
 			return
 		}
@@ -97,24 +97,24 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			})
 			if uerr != nil {
 				if ctx.Err() == nil {
-					globalConversation.cancelPendingUser(msgID, uerr)
+					s.conversation.cancelPendingUser(msgID, uerr)
 				}
 				return
 			}
 			if updated != nil {
 				sess = updated
 			}
-			session.Set(func(s SessionState) SessionState {
-				if s.Session != nil && s.Session.ID == sess.ID {
-					s.Session.Config.Mode = modeOverride
+			s.session.Set(func(state SessionState) SessionState {
+				if state.Session != nil && state.Session.ID == sess.ID {
+					state.Session.Config.Mode = modeOverride
 				}
-				return s
+				return state
 			})
 		}
 
 		finalAttachments := c.ResolveMentions(ctx, sess.ID, userText, reconciled)
 		if len(finalAttachments) > len(reconciled) {
-			globalConversation.setPendingUserAttachments(msgID, finalAttachments)
+			s.conversation.setPendingUserAttachments(msgID, finalAttachments)
 		}
 
 		for i := range finalAttachments {
@@ -122,27 +122,27 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			if att.Kind != api.AttachmentMedia {
 				continue
 			}
-			staged, ok := readStagedMedia(att.Target)
+			staged, ok := s.readStagedMedia(att.Target)
 			if !ok {
 				continue
 			}
 			uploaded, uerr := c.UploadMedia(ctx, sess.ID, staged.Data, staged.MIMEType, staged.DisplayName)
 			if uerr != nil {
 				if ctx.Err() == nil {
-					globalConversation.cancelPendingUser(msgID, uerr)
+					s.conversation.cancelPendingUser(msgID, uerr)
 				}
 				return
 			}
-			sessMu.Lock()
-			if item, ok := stagedMedia[att.Target]; ok {
+			s.sessMu.Lock()
+			if item, ok := s.stagedMedia[att.Target]; ok {
 				if item.drafts == 0 {
-					delete(stagedMedia, att.Target)
+					delete(s.stagedMedia, att.Target)
 				} else {
 					item.submitted = false
-					stagedMedia[att.Target] = item
+					s.stagedMedia[att.Target] = item
 				}
 			}
-			sessMu.Unlock()
+			s.sessMu.Unlock()
 			att.Target = uploaded.SHA256
 			att.Media = uploaded
 		}
@@ -153,40 +153,40 @@ func sendWithUserText(text, userText string, modeOverride api.PermissionMode, at
 			Attachments: finalAttachments,
 		})
 		if err != nil && ctx.Err() == nil {
-			globalConversation.cancelPendingUser(msgID, err)
+			s.conversation.cancelPendingUser(msgID, err)
 		}
 	})
 }
 
 // SendCommand executes a direct user shell command (!) in the active session sandbox
 // without triggering an LLM turn. If no session exists yet, one is created lazily.
-func SendCommand(cmd string) {
+func (s *Store) SendCommand(cmd string) {
 	trimmed := strings.TrimSpace(cmd)
 	if trimmed == "" {
 		return
 	}
-	navigation.Lock()
-	defer navigation.Unlock()
-	FreezeTranscript()
+	s.navigation.Lock()
+	defer s.navigation.Unlock()
+	s.FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
-	globalConversation.addPendingCommand(msgID, trimmed)
+	s.conversation.addPendingCommand(msgID, trimmed)
 
-	if status := GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
-		globalConversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
+	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+		s.conversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
 		return
 	}
 
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
-	generation := navigation.generation
+	generation := s.navigation.generation
 	lc.goRun(func(ctx context.Context) {
-		sess, err := getOrCreateSession(ctx, lc, generation)
+		sess, err := s.getOrCreateSession(ctx, lc, generation)
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-				globalConversation.cancelPendingUser(msgID, err)
+				s.conversation.cancelPendingUser(msgID, err)
 			}
 			return
 		}
@@ -196,34 +196,34 @@ func SendCommand(cmd string) {
 			Command: trimmed,
 		})
 		if err != nil && ctx.Err() == nil {
-			globalConversation.cancelPendingUser(msgID, err)
+			s.conversation.cancelPendingUser(msgID, err)
 		}
 	})
 }
 
 // SendCompact triggers manual context compaction for the active session.
-func SendCompact(focus string) {
-	if status := GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
-		AppendError("Error", "daemon is not running (run /daemon start or /daemon restart)")
+func (s *Store) SendCompact(focus string) {
+	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+		s.AppendError("Error", "daemon is not running (run /daemon start or /daemon restart)")
 		return
 	}
 
-	sessMu.Lock()
-	sess := GetSession().Session
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	sess := s.GetSession().Session
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
-		AppendNotice("Nothing to compact")
+		s.AppendNotice("Nothing to compact")
 		return
 	}
 
-	FreezeTranscript()
+	s.FreezeTranscript()
 	msgID := uuid.Must(uuid.NewV7()).String()
 
 	if c == nil {
-		AppendError("Error", "repl: no active client")
+		s.AppendError("Error", "repl: no active client")
 		return
 	}
 
@@ -233,40 +233,40 @@ func SendCompact(focus string) {
 			Compact: &api.CompactRequest{Focus: strings.TrimSpace(focus)},
 		})
 		if err != nil && ctx.Err() == nil {
-			AppendError("Error", err.Error())
+			s.AppendError("Error", err.Error())
 		}
 	})
 }
 
 // Cancel aborts the active turn if streaming.
-func Cancel() {
-	if !GetStream().Streaming {
+func (s *Store) Cancel() {
+	if !s.GetStream().Streaming {
 		return
 	}
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sess := GetSession().Session
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
-		globalConversation.cancelTurn()
+		s.conversation.cancelTurn()
 		return
 	}
 
 	lc.goRun(func(ctx context.Context) {
 		_ = c.Cancel(ctx, sess.ID)
 		if ctx.Err() == nil {
-			globalConversation.cancelTurn()
+			s.conversation.cancelTurn()
 		}
 	})
 }
 
-func SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done func(error)) {
-	sessMu.Lock()
-	c, lc := activeClient, ensureLifecycleLocked()
-	sess := GetSession().Session
-	sessMu.Unlock()
+func (s *Store) SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done func(error)) {
+	s.sessMu.Lock()
+	c, lc := s.activeClient, s.ensureLifecycleLocked()
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 	if sess == nil || sess.ID == "" || req.ID == "" {
 		if done != nil {
 			done(fmt.Errorf("no active session for question"))
@@ -278,12 +278,12 @@ func SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, sessionID, api.SendRequest{Question: &response})
 		if err == nil && ctx.Err() == nil {
-			globalConversation.mu.Lock()
-			if globalConversation.sessionID == sessionID {
-				globalConversation.removeQuestionLocked(req.ID)
-				globalConversation.publishLocked()
+			s.conversation.mu.Lock()
+			if s.conversation.sessionID == sessionID {
+				s.conversation.removeQuestionLocked(req.ID)
+				s.conversation.publishLocked()
 			}
-			globalConversation.mu.Unlock()
+			s.conversation.mu.Unlock()
 		}
 		if done != nil {
 			done(err)
@@ -292,11 +292,11 @@ func SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done
 }
 
 // SubmitPlanReview submits a user approval or keep-planning decision for a pending plan review.
-func SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
-	sessMu.Lock()
-	c, lc := activeClient, ensureLifecycleLocked()
-	sess := GetSession().Session
-	sessMu.Unlock()
+func (s *Store) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
+	s.sessMu.Lock()
+	c, lc := s.activeClient, s.ensureLifecycleLocked()
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 	if sess == nil || sess.ID == "" || req.ID == "" {
 		if done != nil {
 			done(fmt.Errorf("no active session for plan review"))
@@ -308,12 +308,12 @@ func SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, sessionID, api.SendRequest{PlanReview: &decision})
 		if err == nil && ctx.Err() == nil {
-			globalConversation.mu.Lock()
-			if globalConversation.sessionID == sessionID {
-				globalConversation.removePlanReviewLocked(req.ID)
-				globalConversation.publishLocked()
+			s.conversation.mu.Lock()
+			if s.conversation.sessionID == sessionID {
+				s.conversation.removePlanReviewLocked(req.ID)
+				s.conversation.publishLocked()
 			}
-			globalConversation.mu.Unlock()
+			s.conversation.mu.Unlock()
 		}
 		if done != nil {
 			done(err)
@@ -322,21 +322,21 @@ func SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision
 }
 
 // DecidePermission submits a user decision on a pending permission request.
-func DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
+func (s *Store) DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
 	if req.ID == "" {
 		return
 	}
 	dec.RequestID = req.ID
 	dec.ToolCallID = req.ToolCallID
 
-	RemoveSlot("perm-" + req.ID)
-	globalConversation.removePermission(req.ID)
+	s.RemoveSlot("perm-" + req.ID)
+	s.conversation.removePermission(req.ID)
 
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sess := GetSession().Session
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 
 	if c == nil || sess == nil || sess.ID == "" {
 		return
@@ -345,33 +345,33 @@ func DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, sess.ID, api.SendRequest{Decision: &dec})
 		if err != nil && ctx.Err() == nil {
-			AppendError("Error", err.Error())
-			globalConversation.SeedPermissions([]api.PermissionRequest{req})
+			s.AppendError("Error", err.Error())
+			s.conversation.SeedPermissions([]api.PermissionRequest{req})
 		}
 	})
 }
 
-func ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
-	sessMu.Lock()
-	c, lc, sess := activeClient, ensureLifecycleLocked(), GetSession().Session
-	cancelModeDebounceLocked()
-	sessMu.Unlock()
+func (s *Store) ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
+	s.sessMu.Lock()
+	c, lc, sess := s.activeClient, s.ensureLifecycleLocked(), s.GetSession().Session
+	s.cancelModeDebounceLocked()
+	s.sessMu.Unlock()
 
 	if c == nil || sess == nil || sess.ID == "" {
-		AppendError("Could not switch to accept_edits", "No active session connection")
+		s.AppendError("Could not switch to accept_edits", "No active session connection")
 		return
 	}
 	lc.goRun(func(ctx context.Context) {
-		approvePermissionAndAcceptEdits(ctx, c, sess.ID, req.ID)
+		s.approvePermissionAndAcceptEdits(ctx, c, sess.ID, req.ID)
 	})
 }
 
-func approvePermissionAndAcceptEdits(ctx context.Context, c *client.Client, sessionID, requestID string) {
+func (s *Store) approvePermissionAndAcceptEdits(ctx context.Context, c *client.Client, sessionID, requestID string) {
 	updated, err := c.UpdateSession(ctx, sessionID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Mode: api.ModeAcceptEdits},
 	})
 	if err != nil {
-		AppendError("Could not switch to accept_edits", err.Error())
+		s.AppendError("Could not switch to accept_edits", err.Error())
 		return
 	}
 
@@ -381,7 +381,7 @@ func approvePermissionAndAcceptEdits(ctx context.Context, c *client.Client, sess
 		}
 		dec := api.PermissionDecision{RequestID: pending.ID, ToolCallID: pending.ToolCallID, Kind: api.DecisionAllowOnce}
 		if err := c.Send(ctx, sessionID, api.SendRequest{Decision: &dec}); err != nil {
-			AppendError("Could not approve permission", err.Error())
+			s.AppendError("Could not approve permission", err.Error())
 		}
 		return
 	}
@@ -397,17 +397,15 @@ type stagedMediaItem struct {
 
 const maxStagedMediaBytes = 64 << 20
 
-var stagedMedia = make(map[string]stagedMediaItem)
-
-func StagedClipboardBytes() int {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	return stagedClipboardBytesLocked()
+func (s *Store) StagedClipboardBytes() int {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	return s.stagedClipboardBytesLocked()
 }
 
-func stagedClipboardBytesLocked() int {
+func (s *Store) stagedClipboardBytesLocked() int {
 	total := 0
-	for _, item := range stagedMedia {
+	for _, item := range s.stagedMedia {
 		total += len(item.Data)
 	}
 	return total
@@ -416,20 +414,20 @@ func stagedClipboardBytesLocked() int {
 // StageClipboardMedia buffers pasted media bytes in memory until the turn is
 // submitted (avoiding orphaned session creation or disk writes on canceled
 // drafts) and returns the corresponding Attachment descriptor.
-func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) (api.Attachment, error) {
+func (s *Store) StageClipboardMedia(ref string, data []byte, mimeType, displayName string) (api.Attachment, error) {
 	sha := hash.SHA256Hex(data)
 
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	item, exists := stagedMedia[sha]
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	item, exists := s.stagedMedia[sha]
 	if !exists {
-		if len(data) > maxStagedMediaBytes-stagedClipboardBytesLocked() {
+		if len(data) > maxStagedMediaBytes-s.stagedClipboardBytesLocked() {
 			return api.Attachment{}, fmt.Errorf("clipboard image exceeds the total staged image limit of %d MiB", maxStagedMediaBytes>>20)
 		}
 		item = stagedMediaItem{Data: slices.Clone(data), MIMEType: mimeType, DisplayName: displayName}
 	}
 	item.drafts++
-	stagedMedia[sha] = item
+	s.stagedMedia[sha] = item
 
 	return api.Attachment{
 		Kind:   api.AttachmentMedia,
@@ -444,40 +442,84 @@ func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) 
 	}, nil
 }
 
-func RetainClipboardMedia(attachments []api.Attachment) func() {
-	sessMu.Lock()
+func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
+	s.sessMu.Lock()
 	var held []string
 	for _, att := range attachments {
-		if item, ok := stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
+		if item, ok := s.stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
 			item.drafts++
-			stagedMedia[att.Target] = item
+			s.stagedMedia[att.Target] = item
 			held = append(held, att.Target)
 		}
 	}
-	sessMu.Unlock()
+	s.sessMu.Unlock()
 	return sync.OnceFunc(func() {
 		for _, sha := range held {
-			ReleaseClipboardMedia(sha)
+			s.ReleaseClipboardMedia(sha)
 		}
 	})
 }
 
-func ReleaseClipboardMedia(sha string) {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	if item, ok := stagedMedia[sha]; ok {
+func (s *Store) ReleaseClipboardMedia(sha string) {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	if item, ok := s.stagedMedia[sha]; ok {
 		item.drafts--
 		if item.drafts == 0 && !item.submitted {
-			delete(stagedMedia, sha)
+			delete(s.stagedMedia, sha)
 		} else {
-			stagedMedia[sha] = item
+			s.stagedMedia[sha] = item
 		}
 	}
 }
 
-func readStagedMedia(sha string) (stagedMediaItem, bool) {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	item, ok := stagedMedia[sha]
+func (s *Store) readStagedMedia(sha string) (stagedMediaItem, bool) {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	item, ok := s.stagedMedia[sha]
 	return item, ok
 }
+
+func Send(text string, attachments ...api.Attachment) { defaultStore.Send(text, attachments...) }
+
+func SendWithUserText(text, userText string, attachments ...api.Attachment) {
+	defaultStore.SendWithUserText(text, userText, attachments...)
+}
+
+func SetModeAndSend(mode api.PermissionMode, text string, attachments ...api.Attachment) {
+	defaultStore.SetModeAndSend(mode, text, attachments...)
+}
+
+func SendCommand(cmd string) { defaultStore.SendCommand(cmd) }
+
+func SendCompact(focus string) { defaultStore.SendCompact(focus) }
+
+func Cancel() { defaultStore.Cancel() }
+
+func SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done func(error)) {
+	defaultStore.SubmitQuestion(req, response, done)
+}
+
+func SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
+	defaultStore.SubmitPlanReview(req, decision, done)
+}
+
+func DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
+	defaultStore.DecidePermission(req, dec)
+}
+
+func ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
+	defaultStore.ApprovePermissionAndAcceptEdits(req)
+}
+
+func StagedClipboardBytes() int { return defaultStore.StagedClipboardBytes() }
+
+func StageClipboardMedia(ref string, data []byte, mimeType, displayName string) (api.Attachment, error) {
+	return defaultStore.StageClipboardMedia(ref, data, mimeType, displayName)
+}
+
+func RetainClipboardMedia(attachments []api.Attachment) func() {
+	return defaultStore.RetainClipboardMedia(attachments)
+}
+
+func ReleaseClipboardMedia(sha string) { defaultStore.ReleaseClipboardMedia(sha) }

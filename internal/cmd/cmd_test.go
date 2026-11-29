@@ -410,15 +410,16 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 		"/new claude-opus-4-6",
 		"/exit",
 	)
-	if err := cli.Run(ctx1, cli.Options{
+	res, err := cli.Run(ctx1, cli.Options{
 		Client:    c,
 		Workspace: wsDir,
 		Backend:   b1,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("repl no-prompt run failed: %v", err)
 	}
-	if sess := cli.ActiveSession(); sess != nil {
-		t.Errorf("expected nil ActiveSession() after exiting draft REPL, got %+v", sess)
+	if sess := res.Session; sess != nil {
+		t.Errorf("expected nil result session after exiting draft REPL, got %+v", sess)
 	}
 	initialSessions, err := c.ListSessions(context.Background())
 	if err != nil {
@@ -443,14 +444,15 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	defer cancel2()
 	b2 := mock.New(80, 24)
 	feedMockREPLInput(ctx2, b2, "/exit")
-	if err := cli.Run(ctx2, cli.Options{
+	res, err = cli.Run(ctx2, cli.Options{
 		Client:    c,
 		Workspace: wsDir,
 		SessionID: sess.ID,
 		Title:     "Resumed Mutated Session",
 		Model:     "claude-haiku-4-5",
 		Backend:   b2,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("repl resume failed: %v", err)
 	}
 	if b2.InsertedAboveCount() == 0 {
@@ -468,8 +470,8 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if resumedSess.Title != "Resumed Mutated Session" {
 		t.Errorf("resumed session title = %q, want 'Resumed Mutated Session'", resumedSess.Title)
 	}
-	if active := cli.ActiveSession(); active == nil || active.ID != sess.ID {
-		t.Errorf("expected ActiveSession().ID = %q, got %+v", sess.ID, active)
+	if active := res.Session; active == nil || active.ID != sess.ID {
+		t.Errorf("expected result session ID = %q, got %+v", sess.ID, active)
 	}
 
 	// 3. Verify runREPL prints resume command summary on exit of active session and prints nothing on draft exit

@@ -10,6 +10,56 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
+func TestWarningsViewStoreIsolation(t *testing.T) {
+	t.Parallel()
+
+	first := store.New()
+	second := store.New()
+	defaultSlot := store.Default().GetSlot()
+	defaultItems := store.Default().GetTranscript().Items
+
+	first.SetWorkspaceWarnings([]string{"first warning"})
+	second.SetWorkspaceWarnings([]string{"second warning"})
+	OpenWarnings(first)
+	OpenWarnings(second)
+
+	firstApp := testutils.NewApp(t, store.Provider(first, Slot()), 80, 24)
+	secondApp := testutils.NewApp(t, store.Provider(second, Slot()), 80, 24)
+
+	firstOut := firstApp.Text()
+	if !strings.Contains(firstOut, "first warning") || strings.Contains(firstOut, "second warning") {
+		t.Fatalf("unexpected warnings in first tree:\n%s", firstOut)
+	}
+
+	firstApp.Press(key.Key{Code: key.KeyEscape})
+
+	items := first.GetTranscript().Items
+	want := store.CommandData{
+		Command: "/warnings",
+		Output:  "Exited /warnings command",
+	}
+	if first.GetSlot().Active != nil ||
+		items == nil ||
+		len(*items) != 1 ||
+		(*items)[0].Data != want {
+		t.Fatalf("dismissal did not close the first slot and record its command output: %v", items)
+	}
+
+	secondOut := secondApp.Text()
+	if !strings.Contains(secondOut, "second warning") || strings.Contains(secondOut, "first warning") {
+		t.Fatalf("unexpected warnings in second tree after dismissal:\n%s", secondOut)
+	}
+
+	if second.GetSlot().Active == nil || second.GetTranscript().Items != nil {
+		t.Fatal("dismissal changed the second store")
+	}
+
+	if store.Default().GetSlot() != defaultSlot ||
+		store.Default().GetTranscript().Items != defaultItems {
+		t.Fatal("warning actions changed the default store")
+	}
+}
+
 func TestWarningsView(t *testing.T) {
 	store.ClearSlot()
 	store.ClearTranscript()
@@ -23,8 +73,8 @@ func TestWarningsView(t *testing.T) {
 	})
 
 	store.AppendWarning("Old timeline warning")
-	OpenWarnings()
-	OpenWarnings()
+	OpenWarnings(store.Default())
+	OpenWarnings(store.Default())
 	if q := store.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].Kind != store.SlotKindPicker {
 		t.Fatalf("expected one picker after two opens, got %v", q)
 	}
@@ -99,7 +149,7 @@ func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 		store.SetWorkspaceWarnings(nil)
 		store.SetWorkspaceMCPServers(nil)
 	})
-	OpenWarnings()
+	OpenWarnings(store.Default())
 	app := testutils.NewApp(t, Slot(), 100, 24)
 	out := strings.Join(testutils.TrimmedLines(testutils.SurfaceTextKeepBlanks(app.Backend)), "\n")
 	for _, want := range []string{
@@ -123,7 +173,7 @@ func TestWarningsViewWrapsDetailsAtNarrowWidth(t *testing.T) {
 		store.ClearSlot()
 		store.SetWorkspaceWarnings(nil)
 	})
-	OpenWarnings()
+	OpenWarnings(store.Default())
 	app := testutils.NewApp(t, Slot(), 32, 16)
 	if out := app.Text(); !strings.Contains(out, "…") || strings.Contains(out, "review notes.") {
 		t.Fatalf("expected a truncated list preview:\n%s", out)

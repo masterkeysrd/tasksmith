@@ -26,10 +26,11 @@ type OnboardingWizardProps struct {
 
 // OnboardingWizard renders the multi-step onboarding/setup wizard matching §4.
 var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardProps) trail.Node {
+	st := store.Use()
 	_ = store.UseOnboarding(func(s store.OnboardingState) int { return s.Revision })
 	step := store.UseOnboarding(func(s store.OnboardingState) store.OnboardingStep { return s.Step })
 	active := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
-	state := store.GetOnboarding()
+	state := st.GetOnboarding()
 	trustError, setTrustError := kitex.UseState("")
 	scheme := theme.UseTheme()
 
@@ -42,24 +43,24 @@ var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardP
 	var content trail.Node
 	switch step {
 	case store.StepTrust:
-		content = renderTrustStep(props, state, setTrustError)
+		content = renderTrustStep(st, props, state, setTrustError)
 		if trustError() != "" {
 			content = kitex.Fragment(trail.Span(trail.SpanProps{
 				Style: style.S().Foreground(scheme.Color.Text.Error),
 			}, trail.Text(trustError())), content)
 		}
 	case store.StepProviderSrc:
-		content = renderProviderSrcStep(props)
+		content = renderProviderSrcStep(st, props)
 	case store.StepProviderPick:
-		content = renderProviderPickStep(props, state)
+		content = renderProviderPickStep(st, props, state)
 	case store.StepCredentials:
-		content = renderCredentialsStep(props, state)
+		content = renderCredentialsStep(st, props, state)
 	case store.StepMode:
-		content = renderModeStep(props)
+		content = renderModeStep(st, props)
 	case store.StepTools:
-		content = renderToolsStep(props, state)
+		content = renderToolsStep(st, props, state)
 	case store.StepReview:
-		content = renderReviewStep(props, state, scheme)
+		content = renderReviewStep(st, props, state, scheme)
 	default:
 		content = nil
 	}
@@ -154,7 +155,7 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 	)
 }
 
-func renderTrustStep(props OnboardingWizardProps, state store.OnboardingState, setError func(string)) trail.Node {
+func renderTrustStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState, setError func(string)) trail.Node {
 	return TrustPrompt(TrustPromptProps{
 		Status: toTrustStatus(state.Status),
 		OnSelect: func(decision TrustDecision) {
@@ -165,12 +166,12 @@ func renderTrustStep(props OnboardingWizardProps, state store.OnboardingState, s
 				if decision == TrustDecisionParent {
 					scope = api.TrustScopeParent
 				}
-				if err := store.TrustWorkspace(ctx, props.Client, scope, state.Status); err != nil {
+				if err := st.TrustWorkspace(ctx, props.Client, scope, state.Status); err != nil {
 					setError("Could not trust workspace: " + err.Error())
 					return
 				}
 				setError("")
-				nextStepAfterTrust(state)
+				nextStepAfterTrust(st, state)
 			case TrustDecisionRestricted:
 				// Proceed into restricted mode session
 				if props.OnFinish != nil {
@@ -190,21 +191,21 @@ func renderTrustStep(props OnboardingWizardProps, state store.OnboardingState, s
 	})
 }
 
-func nextStepAfterTrust(state store.OnboardingState) {
+func nextStepAfterTrust(st *store.Store, state store.OnboardingState) {
 	if state.Status.IsConfigured {
 		if len(state.Status.MissingCredentials) > 0 {
-			store.GoToStep(store.StepCredentials)
+			st.GoToStep(store.StepCredentials)
 		} else {
-			store.CloseOnboarding()
+			st.CloseOnboarding()
 		}
 	} else if len(state.Status.GlobalProviders) > 0 {
-		store.GoToStep(store.StepProviderSrc)
+		st.GoToStep(store.StepProviderSrc)
 	} else {
-		store.GoToStep(store.StepProviderPick)
+		st.GoToStep(store.StepProviderPick)
 	}
 }
 
-func renderProviderSrcStep(props OnboardingWizardProps) trail.Node {
+func renderProviderSrcStep(st *store.Store, props OnboardingWizardProps) trail.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       "global",
@@ -235,25 +236,25 @@ func renderProviderSrcStep(props OnboardingWizardProps) trail.Node {
 		OnSelect: func(opt uicomponents.Option) {
 			switch opt.Value {
 			case "global":
-				store.SetOnboardingScope("user")
-				store.GoToStep(store.StepMode)
+				st.SetOnboardingScope("user")
+				st.GoToStep(store.StepMode)
 			case "project":
-				store.SetOnboardingScope("project")
-				store.GoToStep(store.StepProviderPick)
+				st.SetOnboardingScope("project")
+				st.GoToStep(store.StepProviderPick)
 			default:
-				store.SetOnboardingScope("workspace")
-				store.GoToStep(store.StepProviderPick)
+				st.SetOnboardingScope("workspace")
+				st.GoToStep(store.StepProviderPick)
 			}
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
 	})
 }
 
-func renderProviderPickStep(props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
 	presetList := []struct {
 		name string
 		desc string
@@ -313,33 +314,33 @@ func renderProviderPickStep(props OnboardingWizardProps, state store.OnboardingS
 			"tab": func(_ uicomponents.Option) {
 				switch state.Scope {
 				case "user":
-					store.SetOnboardingScope("workspace")
+					st.SetOnboardingScope("workspace")
 				case "workspace":
-					store.SetOnboardingScope("project")
+					st.SetOnboardingScope("project")
 				default:
-					store.SetOnboardingScope("user")
+					st.SetOnboardingScope("user")
 				}
 			},
 		},
 		OnSelect: func(opt uicomponents.Option) {
-			store.SetOnboardingProvider(opt.Value)
+			st.SetOnboardingProvider(opt.Value)
 			summary := state.ProviderSummary(opt.Value)
 			isOAuth := (summary != nil && summary.AuthType == "oauth2") || state.AuthType == "oauth2"
 			if opt.Value == "ollama" || (state.IsProviderConfigured(opt.Value) && !isOAuth) {
-				store.GoToStep(store.StepMode)
+				st.GoToStep(store.StepMode)
 			} else {
-				store.GoToStep(store.StepCredentials)
+				st.GoToStep(store.StepCredentials)
 			}
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
 	})
 }
 
-func renderCredentialsStep(props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
 	prov := state.SelectedProvider
 	if prov == "" && len(state.Status.MissingCredentials) > 0 {
 		prov = state.Status.MissingCredentials[0]
@@ -347,7 +348,7 @@ func renderCredentialsStep(props OnboardingWizardProps, state store.OnboardingSt
 
 	summary := state.ProviderSummary(prov)
 	if state.AuthType == "oauth2" || (summary != nil && summary.AuthType == "oauth2") {
-		return renderOAuthCredentialsStep(props, state)
+		return renderOAuthCredentialsStep(st, props, state)
 	}
 
 	options := []uicomponents.Option{
@@ -371,7 +372,7 @@ func renderCredentialsStep(props OnboardingWizardProps, state store.OnboardingSt
 			"key": {
 				Prompt: "API Key: ",
 				OnSubmit: func(_ uicomponents.Option, val string) {
-					store.SetOnboardingCredentials(val, state.Endpoint, state.AuthType, state.AuthEnv)
+					st.SetOnboardingCredentials(val, state.Endpoint, state.AuthType, state.AuthEnv)
 				},
 			},
 		},
@@ -383,14 +384,14 @@ func renderCredentialsStep(props OnboardingWizardProps, state store.OnboardingSt
 					APIKey:   state.APIKey,
 				})
 				if err == nil && resp.Valid {
-					store.GoToStep(store.StepMode)
+					st.GoToStep(store.StepMode)
 					return
 				}
 			}
-			store.GoToStep(store.StepMode)
+			st.GoToStep(store.StepMode)
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
@@ -404,18 +405,19 @@ type oauthWaiterProps struct {
 }
 
 var oauthWaiter = trail.FC("OAuthWaiter", func(props oauthWaiterProps) trail.Node {
+	st := store.Use()
 	kitex.UseInterval(func() {
 		resp, err := props.Client.GetProviderAuthStatus(context.Background(), props.Provider)
 		if err == nil && resp != nil {
 			switch resp.Status {
 			case "authenticated":
-				store.SetOnboardingOAuth("authenticated", "", resp.Account, "")
-				store.GoToStep(store.StepMode)
+				st.SetOnboardingOAuth("authenticated", "", resp.Account, "")
+				st.GoToStep(store.StepMode)
 			case "error":
-				store.SetOnboardingOAuth("error", "", "", resp.Error)
+				st.SetOnboardingOAuth("error", "", "", resp.Error)
 			}
 		}
-	}, 500*time.Millisecond, []any{})
+	}, 500*time.Millisecond, []any{st, props.Client, props.Provider})
 
 	options := []uicomponents.Option{
 		{
@@ -437,15 +439,15 @@ var oauthWaiter = trail.FC("OAuthWaiter", func(props oauthWaiterProps) trail.Nod
 		Subtitle: subtitle,
 		Options:  options,
 		OnSelect: func(_ uicomponents.Option) {
-			store.SetOnboardingOAuth("idle", "", "", "")
+			st.SetOnboardingOAuth("idle", "", "", "")
 		},
 		OnCancel: func() {
-			store.SetOnboardingOAuth("idle", "", "", "")
+			st.SetOnboardingOAuth("idle", "", "", "")
 		},
 	})
 })
 
-func renderOAuthCredentialsStep(props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
 	prov := state.SelectedProvider
 	if prov == "" && len(state.Status.MissingCredentials) > 0 {
 		prov = state.Status.MissingCredentials[0]
@@ -474,10 +476,10 @@ func renderOAuthCredentialsStep(props OnboardingWizardProps, state store.Onboard
 			defer cancel()
 			resp, err := props.Client.StartProviderAuth(ctx, prov)
 			if err != nil {
-				store.SetOnboardingOAuth("error", "", "", err.Error())
+				st.SetOnboardingOAuth("error", "", "", err.Error())
 				return
 			}
-			store.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
+			st.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
 			if resp.AuthURL != "" {
 				_ = auth.OpenBrowser(resp.AuthURL)
 			}
@@ -528,21 +530,21 @@ func renderOAuthCredentialsStep(props OnboardingWizardProps, state store.Onboard
 				"env": {
 					Prompt: fmt.Sprintf("%s: ", envVar),
 					OnSubmit: func(_ uicomponents.Option, val string) {
-						store.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
-						store.GoToStep(store.StepMode)
+						st.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
+						st.GoToStep(store.StepMode)
 					},
 				},
 			},
 			OnSelect: func(opt uicomponents.Option) {
 				switch opt.Value {
 				case "continue":
-					store.GoToStep(store.StepMode)
+					st.GoToStep(store.StepMode)
 				case "reauth":
 					startLogin()
 				}
 			},
 			OnCancel: func() {
-				if !store.GoBack() && props.OnExit != nil {
+				if !st.GoBack() && props.OnExit != nil {
 					props.OnExit()
 				}
 			},
@@ -584,8 +586,8 @@ func renderOAuthCredentialsStep(props OnboardingWizardProps, state store.Onboard
 			"env": {
 				Prompt: fmt.Sprintf("%s: ", envVar),
 				OnSubmit: func(_ uicomponents.Option, val string) {
-					store.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
-					store.GoToStep(store.StepMode)
+					st.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
+					st.GoToStep(store.StepMode)
 				},
 			},
 		},
@@ -594,18 +596,18 @@ func renderOAuthCredentialsStep(props OnboardingWizardProps, state store.Onboard
 			case "login":
 				startLogin()
 			case "skip":
-				store.GoToStep(store.StepMode)
+				st.GoToStep(store.StepMode)
 			}
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
 	})
 }
 
-func renderModeStep(props OnboardingWizardProps) trail.Node {
+func renderModeStep(st *store.Store, props OnboardingWizardProps) trail.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       string(api.ModeDefault),
@@ -639,18 +641,18 @@ func renderModeStep(props OnboardingWizardProps) trail.Node {
 		Subtitle: "Change any time with /mode or shift+tab (session only).",
 		Options:  options,
 		OnSelect: func(opt uicomponents.Option) {
-			store.SetOnboardingMode(api.PermissionMode(opt.Value))
-			store.GoToStep(store.StepTools)
+			st.SetOnboardingMode(api.PermissionMode(opt.Value))
+			st.GoToStep(store.StepTools)
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
 	})
 }
 
-func renderToolsStep(props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
 	availableTools := []struct {
 		name  string
 		group string
@@ -712,24 +714,24 @@ func renderToolsStep(props OnboardingWizardProps, state store.OnboardingState) t
 		Keys: map[string]func(uicomponents.Option){
 			"space": func(opt uicomponents.Option) {
 				if after, ok := strings.CutPrefix(opt.Value, "mcp:"); ok {
-					store.ToggleOnboardingMCP(after)
+					st.ToggleOnboardingMCP(after)
 				} else {
-					store.ToggleOnboardingTool(opt.Value)
+					st.ToggleOnboardingTool(opt.Value)
 				}
 			},
 		},
 		OnSelect: func(opt uicomponents.Option) {
-			store.GoToStep(store.StepReview)
+			st.GoToStep(store.StepReview)
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},
 	})
 }
 
-func renderReviewStep(props OnboardingWizardProps, state store.OnboardingState, scheme *theme.Scheme) trail.Node {
+func renderReviewStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState, scheme *theme.Scheme) trail.Node {
 	var changes []string
 	if state.Scope != "user" {
 		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+state.SelectedProvider+")")
@@ -782,17 +784,17 @@ func renderReviewStep(props OnboardingWizardProps, state store.OnboardingState, 
 		OnSelect: func(opt uicomponents.Option) {
 			if opt.Value == "write" {
 				ctx := context.Background()
-				if err := store.FinishOnboarding(ctx, props.Client); err == nil {
+				if err := st.FinishOnboarding(ctx, props.Client); err == nil {
 					if props.OnFinish != nil {
 						props.OnFinish()
 					}
 				}
 			} else {
-				_ = store.GoBack()
+				_ = st.GoBack()
 			}
 		},
 		OnCancel: func() {
-			if !store.GoBack() && props.OnExit != nil {
+			if !st.GoBack() && props.OnExit != nil {
 				props.OnExit()
 			}
 		},

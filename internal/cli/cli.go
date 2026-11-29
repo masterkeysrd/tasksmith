@@ -51,38 +51,46 @@ func (o Options) Validate() error {
 	return nil
 }
 
+type RunResult struct {
+	Session *api.Session
+	Usage   api.SessionUsage
+	Quota   *api.ModelQuota
+}
+
 // Run starts the REPL application using the Kite trail inline engine.
-func Run(ctx context.Context, opts Options) error {
+func Run(ctx context.Context, opts Options) (RunResult, error) {
+	st := store.New()
+	defer st.Close()
+	return runWithStore(ctx, opts, st)
+}
+
+func runWithStore(ctx context.Context, opts Options, st *store.Store) (RunResult, error) {
 	if err := opts.Validate(); err != nil {
-		return err
+		return RunResult{}, err
 	}
 
 	theme.SetClient(theme.ClientCLI)
-	store.LoadStatusLine()
+	st.LoadStatusLine()
 
 	if opts.Client.CWD() == "" && opts.Workspace != "" {
 		opts.Client = opts.Client.WithCWD(opts.Workspace)
 	}
 
-	store.ResetApp()
-	store.ClearSlot()
-	store.ResetSession()
-	store.ClearTranscript()
-	store.ResetStream()
-
-	store.SetHeaderMeta(opts.Version, opts.Workspace)
-	store.SetClient(opts.Client)
-	store.SetProviderAuthLauncher(command.EnqueueProviderAuth)
+	st.SetHeaderMeta(opts.Version, opts.Workspace)
+	st.SetClient(opts.Client)
+	st.SetProviderAuthLauncher(func(provider string) {
+		command.EnqueueProviderAuthFor(st, provider)
+	})
 
 	for _, notice := range opts.StartupNotices {
-		store.AppendWarning(notice)
+		st.AppendWarning(notice)
 	}
 
 	status, err := opts.Client.GetWorkspaceStatus(ctx)
 	if err == nil && status != nil && status.NeedsOnboarding && opts.SessionID == "" {
-		store.StartOnboarding(opts.Workspace, *status, false)
+		st.StartOnboarding(opts.Workspace, *status, false)
 	} else {
-		store.InitSession(ctx, opts.Client, store.InitSessionOptions{
+		st.InitSession(ctx, opts.Client, store.InitSessionOptions{
 			WorkspaceStatus: status,
 			SessionID:       opts.SessionID,
 			Agent:           opts.Agent,
@@ -98,25 +106,13 @@ func Run(ctx context.Context, opts Options) error {
 		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
 	}
 
-	if err := trail.Run(ctx, App(), trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
-		return err
+	if err := trail.Run(ctx, App(AppProps{Store: st}), trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
+		return RunResult{}, err
 	}
-	return nil
-}
 
-// ActiveSession returns the currently active session from the store, or nil if none.
-func ActiveSession() *api.Session {
-	return store.GetSession().Session
-}
-
-// ActiveUsage returns the active session's usage snapshot; it is empty for
-// draft sessions that never recorded calls.
-func ActiveUsage() api.SessionUsage {
-	return store.GetUsage()
-}
-
-// ActiveQuota returns the store's latest quota reading for the active model,
-// or nil when the model has no subscription window or none was ever read.
-func ActiveQuota() *api.ModelQuota {
-	return store.GetQuota()
+	return RunResult{
+		Session: st.GetSession().Session,
+		Usage:   st.GetUsage(),
+		Quota:   st.GetQuota(),
+	}, nil
 }

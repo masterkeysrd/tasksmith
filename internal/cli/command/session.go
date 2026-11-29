@@ -23,7 +23,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/new [model]",
 		Description: "Create and switch to a new session",
 		Handler: func(args []string) error {
-			store.NewDraftSession(strings.TrimSpace(strings.Join(args, " ")))
+			r.store.NewDraftSession(strings.TrimSpace(strings.Join(args, " ")))
 			return nil
 		},
 	})
@@ -32,7 +32,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/clear",
 		Description: "Create and switch to a new session",
 		Handler: func(_ []string) error {
-			store.NewDraftSession("")
+			r.store.NewDraftSession("")
 			return nil
 		},
 	})
@@ -41,7 +41,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/fork [title]",
 		Description: "Fork the current session into a new branch and switch to it",
 		Handler: func(args []string) error {
-			store.ForkSession("", strings.TrimSpace(strings.Join(args, " ")))
+			r.store.ForkSession("", strings.TrimSpace(strings.Join(args, " ")))
 			return nil
 		},
 	})
@@ -50,17 +50,17 @@ func (r *Registry) registerSessionCommands() {
 		Aliases:     []string{"session", "ls"},
 		Usage:       "/sessions [session_id]",
 		Description: "Browse, switch, or manage workspace sessions",
-		Handler:     handleSessions,
+		Handler:     r.handleSessions,
 	})
 }
 
-func handleSessions(args []string) error {
+func (r *Registry) handleSessions(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-		store.SwitchSession(strings.TrimSpace(args[0]))
+		r.store.SwitchSession(strings.TrimSpace(args[0]))
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: SessionBrowser,
 	})
@@ -69,7 +69,8 @@ func handleSessions(args []string) error {
 
 // SessionBrowser renders an interactive session browser with rename (f2), fork (f3), and delete (f4).
 var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 
 	result := wind.Use("sessions", promise.WrapWithProps(func(ctx context.Context, _ string) ([]api.Session, error) {
 		if c == nil {
@@ -92,12 +93,12 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}, wind.MutationOptions[renamePayload, *api.Session]{
 		OnSuccess: func(s *api.Session, v renamePayload, mc wind.MutationContext) {
 			result.Refetch()
-			if active := store.GetSession().Session; active != nil && active.ID == v.id {
-				store.SetSession(s)
+			if active := st.GetSession().Session; active != nil && active.ID == v.id {
+				st.SetSession(s)
 			}
 		},
 		OnError: func(err error, _ renamePayload, _ wind.MutationContext) {
-			store.AppendError("Error renaming session", err.Error())
+			st.AppendError("Error renaming session", err.Error())
 		},
 	})
 
@@ -112,32 +113,32 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}, wind.MutationOptions[string, any]{
 		OnSuccess: func(_ any, id string, mc wind.MutationContext) {
 			result.Refetch()
-			if active := store.GetSession().Session; active != nil && active.ID == id {
-				store.NewDraftSession("")
+			if active := st.GetSession().Session; active != nil && active.ID == id {
+				st.NewDraftSession("")
 			}
 		},
 		OnError: func(err error, _ string, _ wind.MutationContext) {
-			store.AppendError("Error deleting session", err.Error())
+			st.AppendError("Error deleting session", err.Error())
 		},
 	})
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		if result.IsLoading {
 			return
 		}
 		if result.IsError {
-			store.RemoveSlot(slotID)
-			store.AppendError("Error", result.Error.Error())
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", result.Error.Error())
 		} else if len(result.Data) == 0 {
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/sessions", "No sessions found.")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/sessions", "No sessions found.")
 		}
-	}, []any{c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
+	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
 
 	if c == nil {
 		return nil
@@ -149,7 +150,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		return nil
 	}
 
-	active := store.GetSession().Session
+	active := st.GetSession().Session
 	activeID := ""
 	if active != nil {
 		activeID = active.ID
@@ -175,8 +176,8 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}
 
 	pickerProps := components.NewPicker("Sessions", opts, func(opt uicomponents.Option) {
-		store.RemoveSlot(slotID)
-		store.SwitchSession(opt.Value)
+		st.RemoveSlot(slotID)
+		st.SwitchSession(opt.Value)
 	})
 	pickerProps.Columns = []uicomponents.Column{
 		{Width: 0},
@@ -194,13 +195,13 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	}
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"f3": func(opt uicomponents.Option) {
-			store.RemoveSlot(slotID)
-			store.ForkSession(opt.Value, "")
+			st.RemoveSlot(slotID)
+			st.ForkSession(opt.Value, "")
 		},
 	}
 	pickerProps.OnCancel = func() {
-		store.RemoveSlot(slotID)
-		store.AppendCommandOutput("/sessions", "Exited /sessions command")
+		st.RemoveSlot(slotID)
+		st.AppendCommandOutput("/sessions", "Exited /sessions command")
 	}
 	pickerProps.InputActions = map[string]components.InputAction{
 		"f2": {

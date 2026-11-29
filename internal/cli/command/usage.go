@@ -22,7 +22,7 @@ func (r *Registry) registerUsageCommand() {
 		Name:        "usage",
 		Usage:       "/usage [session|workspace|global|quotas]",
 		Description: "Browse token usage, cost, cache and tool metrics",
-		Handler:     handleUsage,
+		Handler:     r.handleUsage,
 	})
 }
 
@@ -43,7 +43,7 @@ var usageTabs = []uicomponents.TabItem{
 // own: quota capacity is a cost concept and lives in /usage only.
 var statsTabs = usageTabs[:usageTabQuotas]
 
-func handleUsage(args []string) error {
+func (r *Registry) handleUsage(args []string) error {
 	tab := usageTabSession
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /usage [session|workspace|global|quotas]")
@@ -61,7 +61,7 @@ func handleUsage(args []string) error {
 			return fmt.Errorf("unknown usage view %q (expected session, workspace, global or quotas)", args[0])
 		}
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return usageBrowser(usageBrowserProps{slotID: slotID, tab: tab})
@@ -90,6 +90,7 @@ const usageViewRows = 22
 // usageBrowser renders the /usage slot: Session, Workspace, Global, and Quotas
 // tabs with group-by, range, and model-list hotkeys.
 var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.Node {
+	st := store.Use()
 	winSize := trail.UseWindowSize()
 
 	tab, setTab := kitex.UseState(props.tab)
@@ -114,7 +115,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 
 	currentKey := fmt.Sprintf("%d/%s/%d/%d", tab(), group, rangeIdx(), tick())
 	kitex.UseEffectCleanup(func() func() {
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			setFetch(usageFetch{key: currentKey, err: "Client unavailable."})
 			return nil
@@ -154,16 +155,16 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 			setFetch(usageFetch{key: key, summary: &summary})
 		}()
 		return cancel
-	}, []any{currentKey})
+	}, []any{st, currentKey})
 
 	var lines []usageLine
 	now := time.Now()
 	switch {
 	case tab() == usageTabSession:
-		if store.GetSession().Session == nil {
+		if st.GetSession().Session == nil {
 			lines = []usageLine{{Text: "No active session.", Style: lineDim}}
 		} else {
-			lines = sessionLines(store.GetUsage(), now)
+			lines = sessionLines(st.GetUsage(), now)
 		}
 	case tab() == usageTabQuotas:
 		switch {
@@ -174,8 +175,8 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 		default:
 			lines = quotaLines(
 				fetch().quotas,
-				store.GetQuota(),
-				store.GetSession().ActiveModelID(),
+				st.GetQuota(),
+				st.GetSession().ActiveModelID(),
 				now,
 				quotaOptions{Width: viewWidth, ShowModels: showModels()},
 			)
@@ -233,7 +234,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 		ShowRange: summary,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(usageRanges)) },
 		Refresh:   func() { setTick(tick() + 1) },
-		Close:     func() { store.RemoveSlot(props.slotID) },
+		Close:     func() { st.RemoveSlot(props.slotID) },
 	})
 })
 

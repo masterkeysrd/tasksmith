@@ -12,13 +12,13 @@ func (r *Registry) registerContextCommand() {
 		Name:        "context",
 		Usage:       "/context",
 		Description: "Show context window token usage by category",
-		Handler:     handleContext,
+		Handler:     r.handleContext,
 	})
 }
 
-func handleContext(_ []string) error {
-	ctx := store.GetContext()
-	sess := store.GetSession()
+func (r *Registry) handleContext(_ []string) error {
+	ctx := r.store.GetContext()
+	sess := r.store.GetSession()
 	modelName := sess.ModelLabel
 	if modelName == "" {
 		modelName = "default"
@@ -31,7 +31,7 @@ func handleContext(_ []string) error {
 		modelName = fmt.Sprintf("%s · %s", modelName, cfgModel)
 	}
 
-	store.AppendContextUsage(store.ContextUsageData{
+	r.store.AppendContextUsage(store.ContextUsageData{
 		ModelName: modelName,
 		Context:   ctx,
 	})

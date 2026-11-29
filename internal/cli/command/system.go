@@ -35,54 +35,54 @@ func (r *Registry) registerSystemCommands() {
 		Name:        "mode",
 		Usage:       "/mode [default|accept_edits|plan|ask|auto]",
 		Description: "Read or update the session permission mode",
-		Handler:     handleMode,
+		Handler:     r.handleMode,
 		Complete:    completeModes,
 	})
 	r.Register(Command{
 		Name:        "plan",
 		Usage:       "/plan [prompt]",
 		Description: "Switch to plan mode, optionally submitting a planning prompt",
-		Handler:     handlePlan,
+		Handler:     r.handlePlan,
 	})
 	r.Register(Command{
 		Name:        "model",
 		Usage:       "/model [--force] [model_id]",
 		Description: "Select or switch the active model",
-		Handler:     handleModel,
-		Complete:    completeModels,
+		Handler:     r.handleModel,
+		Complete:    r.completeModels,
 	})
 	r.Register(Command{
 		Name:        "agent",
 		Usage:       "/agent [agent_name]",
 		Description: "Select or switch the active agent",
-		Handler:     handleAgent,
-		Complete:    completeAgents,
+		Handler:     r.handleAgent,
+		Complete:    r.completeAgents,
 	})
 	r.Register(Command{
 		Name:        "effort",
 		Usage:       "/effort [level|default]",
 		Description: "Set reasoning effort for the model",
-		Handler:     handleEffort,
-		Complete:    completeEffort,
+		Handler:     r.handleEffort,
+		Complete:    r.completeEffort,
 	})
 	r.Register(Command{
 		Name:        "budget",
 		Usage:       "/budget [tokens|default]",
 		Description: "Set the thinking token budget",
-		Handler:     handleBudget,
+		Handler:     r.handleBudget,
 	})
 	r.Register(Command{
 		Name:        "thinking",
 		Usage:       "/thinking [on|off|adaptive|default]",
 		Description: "Choose the thinking strategy for supported models",
-		Handler:     handleThinking,
-		Complete:    completeThinking,
+		Handler:     r.handleThinking,
+		Complete:    r.completeThinking,
 	})
 	r.Register(Command{
 		Name:        "theme",
 		Usage:       "/theme [theme_name]",
 		Description: "Select or switch the REPL color theme",
-		Handler:     handleTheme,
+		Handler:     r.handleTheme,
 		Complete:    completeThemes,
 	})
 	r.Register(Command{
@@ -91,7 +91,7 @@ func (r *Registry) registerSystemCommands() {
 		Usage:       "/exit",
 		Description: "Exit the REPL",
 		Handler: func(_ []string) error {
-			store.RequestExit()
+			r.store.RequestExit()
 			return nil
 		},
 	})
@@ -120,9 +120,9 @@ func (r *Registry) handleHelp(_ []string) error {
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		store.AppendCommandOutput("/help", "Exited /help command")
+		r.store.AppendCommandOutput("/help", "Exited /help command")
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: picker,
 	})
@@ -162,26 +162,26 @@ func isValidPermissionMode(m api.PermissionMode) bool {
 	}
 }
 
-func handleMode(args []string) error {
+func (r *Registry) handleMode(args []string) error {
 	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
-		activeMode := store.GetSession().Config.Mode
-		if store.GetSession().Session != nil {
-			activeMode = store.GetSession().Session.Config.Mode
+		activeMode := r.store.GetSession().Config.Mode
+		if r.store.GetSession().Session != nil {
+			activeMode = r.store.GetSession().Session.Config.Mode
 		}
 		if activeMode == "" {
 			activeMode = api.ModeDefault
 		}
 
 		picker := components.NewPicker("Select permission mode:", modeOptionsWithActive(activeMode), func(opt uicomponents.Option) {
-			store.SetMode(api.PermissionMode(opt.Value))
-			if store.GetSession().Session == nil {
-				store.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
+			r.store.SetMode(api.PermissionMode(opt.Value))
+			if r.store.GetSession().Session == nil {
+				r.store.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
 			}
 		})
 		picker.OnCancel = func() {
-			store.AppendCommandOutput("/mode", "Exited /mode command")
+			r.store.AppendCommandOutput("/mode", "Exited /mode command")
 		}
-		store.EnqueueSlot(store.SlotItem{
+		r.store.EnqueueSlot(store.SlotItem{
 			Kind: store.SlotKindPicker,
 			Data: picker,
 		})
@@ -192,27 +192,27 @@ func handleMode(args []string) error {
 	if !isValidPermissionMode(nextMode) {
 		return fmt.Errorf("invalid permission mode %q (valid: default, accept_edits, plan, ask, auto)", nextMode)
 	}
-	store.SetMode(nextMode)
-	if store.GetSession().Session == nil {
-		store.AppendCommandOutput("/mode "+string(nextMode), fmt.Sprintf("Switched to %s mode.", nextMode))
+	r.store.SetMode(nextMode)
+	if r.store.GetSession().Session == nil {
+		r.store.AppendCommandOutput("/mode "+string(nextMode), fmt.Sprintf("Switched to %s mode.", nextMode))
 	}
 	return nil
 }
 
-func handlePlan(args []string) error {
+func (r *Registry) handlePlan(args []string) error {
 	prompt := strings.TrimSpace(strings.Join(args, " "))
 	if prompt == "" {
-		store.SetMode(api.ModePlan)
-		if store.GetSession().Session == nil {
-			store.AppendCommandOutput("/plan", "Switched to plan mode.")
+		r.store.SetMode(api.ModePlan)
+		if r.store.GetSession().Session == nil {
+			r.store.AppendCommandOutput("/plan", "Switched to plan mode.")
 		}
 		return nil
 	}
-	store.SetModeAndSend(api.ModePlan, prompt)
+	r.store.SetModeAndSend(api.ModePlan, prompt)
 	return nil
 }
 
-func handleModel(args []string) error {
+func (r *Registry) handleModel(args []string) error {
 	var force bool
 	var modelID string
 	for _, a := range args {
@@ -230,14 +230,14 @@ func handleModel(args []string) error {
 	}
 	if modelID != "" {
 		if force {
-			store.ForceSetModel(modelID)
+			r.store.ForceSetModel(modelID)
 		} else {
-			store.SetModel(modelID)
+			r.store.SetModel(modelID)
 		}
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: ModelPicker,
 	})
@@ -411,7 +411,8 @@ func modelAliasRefs(aliases []string) []string {
 
 // ModelPicker renders an interactive model picker querying daemon models via wind.
 var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 	winSize := trail.UseWindowSize()
 
 	currentModel := store.UseSession(store.SessionState.ActiveModelID)
@@ -439,14 +440,14 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 				setAliasState(list)
 			}
 		}()
-	}, []any{c != nil})
+	}, []any{c})
 
 	opts := modelPickerOptions(result.Data, currentModel)
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		if result.IsLoading {
@@ -454,16 +455,16 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		}
 		switch {
 		case result.IsError:
-			store.RemoveSlot(slotID)
-			store.AppendError("Error", result.Error.Error())
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", result.Error.Error())
 		case len(result.Data) == 0:
-			store.RemoveSlot(slotID)
-			store.AppendNotice("No models available.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("No models available.")
 		case len(opts) == 0:
-			store.RemoveSlot(slotID)
-			store.AppendNotice("No chat-capable models available.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("No chat-capable models available.")
 		}
-	}, []any{c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data), len(opts)})
+	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data), len(opts)})
 
 	if c == nil {
 		return nil
@@ -483,25 +484,25 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 			onDone: func(message string, err error) {
 				setShowEditor(false)
 				if err != nil {
-					store.AppendError("Alias editor", err.Error())
+					st.AppendError("Alias editor", err.Error())
 					return
 				}
-				store.AppendCommandOutput("/model", message)
+				st.AppendCommandOutput("/model", message)
 				refreshPickerAliases(c, setAliasState)
 				// Manifest aliases changed, so the model rows' @alias badges and
 				// the workspace warnings are stale until re-pulled.
 				if windClient != nil {
 					windClient.InvalidateQueries("models")
 				}
-				refreshProviderWorkspaceContext(context.Background())
+				refreshProviderWorkspaceContext(st, context.Background())
 			},
 			onCancel: func() { setShowEditor(false) },
 		})
 	}
 
 	picker := components.NewPicker("Select model:", opts, func(opt uicomponents.Option) {
-		store.RemoveSlot(slotID)
-		store.SetModel(opt.Value)
+		st.RemoveSlot(slotID)
+		st.SetModel(opt.Value)
 	})
 	picker.Filterable = true
 	picker.Subtitle = modelAliasStatusLine(aliasState(), winSize.Width)
@@ -529,8 +530,8 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		},
 	}
 	picker.OnCancel = func() {
-		store.RemoveSlot(slotID)
-		store.AppendCommandOutput("/model", "Exited /model command")
+		st.RemoveSlot(slotID)
+		st.AppendCommandOutput("/model", "Exited /model command")
 	}
 
 	return components.Picker(picker)
@@ -591,10 +592,10 @@ func modelAliasStatusLine(assignments []api.AliasAssignment, width int) string {
 	return line
 }
 
-func handleAgent(args []string) error {
+func (r *Registry) handleAgent(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 		agentName := strings.TrimSpace(args[0])
-		if agents := store.GetApp().Agents; agents != nil {
+		if agents := r.store.GetApp().Agents; agents != nil {
 			for _, a := range *agents {
 				if a.Name == agentName {
 					if !a.CanHumanTrigger() {
@@ -604,11 +605,11 @@ func handleAgent(args []string) error {
 				}
 			}
 		}
-		store.SetAgent(agentName)
+		r.store.SetAgent(agentName)
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: AgentPicker,
 	})
@@ -636,7 +637,8 @@ func agentDescription(a api.Agent) string {
 
 // AgentPicker renders an interactive agent picker querying daemon agents via wind.
 var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 
 	result := wind.Use("agents", promise.WrapWithProps(func(ctx context.Context, _ string) ([]api.Agent, error) {
 		if c == nil {
@@ -647,21 +649,21 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		if result.IsLoading {
 			return
 		}
 		if result.IsError {
-			store.RemoveSlot(slotID)
-			store.AppendError("Error", result.Error.Error())
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", result.Error.Error())
 		} else if len(result.Data) == 0 {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("No agents available.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("No agents available.")
 		}
-	}, []any{c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
+	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
 
 	if c == nil {
 		return nil
@@ -673,9 +675,9 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 		return nil
 	}
 
-	currentAgent := store.GetSession().Config.Agent
-	if store.GetSession().Session != nil {
-		currentAgent = store.GetSession().Session.Config.Agent
+	currentAgent := st.GetSession().Config.Agent
+	if st.GetSession().Session != nil {
+		currentAgent = st.GetSession().Session.Config.Agent
 	}
 
 	opts := make([]uicomponents.Option, len(result.Data))
@@ -689,29 +691,29 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 	}
 
 	picker := components.NewPicker("Select agent:", opts, func(opt uicomponents.Option) {
-		store.RemoveSlot(slotID)
+		st.RemoveSlot(slotID)
 		for _, a := range result.Data {
 			if a.Name == opt.Value {
 				if !a.CanHumanTrigger() {
-					store.AppendError("Error", fmt.Sprintf("Agent %q cannot be triggered by human (triggers: %s)", a.Name, strings.Join(a.Triggers, ", ")))
+					st.AppendError("Error", fmt.Sprintf("Agent %q cannot be triggered by human (triggers: %s)", a.Name, strings.Join(a.Triggers, ", ")))
 					return
 				}
 				break
 			}
 		}
-		store.SetAgent(opt.Value)
+		st.SetAgent(opt.Value)
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		store.RemoveSlot(slotID)
-		store.AppendCommandOutput("/agent", "Exited /agent command")
+		st.RemoveSlot(slotID)
+		st.AppendCommandOutput("/agent", "Exited /agent command")
 	}
 
 	return components.Picker(picker)
 })
 
-func handleEffort(args []string) error {
-	model, err := currentThinkingModel()
+func (r *Registry) handleEffort(args []string) error {
+	model, err := currentThinkingModel(r.store)
 	if err != nil {
 		return err
 	}
@@ -725,7 +727,7 @@ func handleEffort(args []string) error {
 	if len(args) == 1 {
 		value := strings.ToLower(args[0])
 		if value == "default" {
-			store.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
+			r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
 			return nil
 		}
 		values := make([]string, 0, len(capability.Values))
@@ -735,31 +737,31 @@ func handleEffort(args []string) error {
 		if !slices.Contains(values, value) {
 			return fmt.Errorf("unsupported effort %q (available: %s)", value, strings.Join(values, ", "))
 		}
-		store.SetThinking(api.ThinkingSetting{Type: "effort", Effort: value}, "/effort "+value, "Thinking effort set to "+value)
+		r.store.SetThinking(api.ThinkingSetting{Type: "effort", Effort: value}, "/effort "+value, "Thinking effort set to "+value)
 		return nil
 	}
 	opts := make([]uicomponents.Option, 0, len(capability.Values)+1)
 	for _, value := range capability.Values {
-		opts = append(opts, uicomponents.Option{Value: value.Value, Label: value.Value, Description: value.Description, Current: strings.EqualFold(value.Value, store.GetSession().Thinking)})
+		opts = append(opts, uicomponents.Option{Value: value.Value, Label: value.Value, Description: value.Description, Current: strings.EqualFold(value.Value, r.store.GetSession().Thinking)})
 	}
 	opts = append(opts, uicomponents.Option{Value: "default", Label: "default"})
 	picker := components.NewPicker("Select thinking effort:", opts, func(opt uicomponents.Option) {
-		if err := handleEffort([]string{opt.Value}); err != nil {
-			store.AppendError("Error", err.Error())
+		if err := r.handleEffort([]string{opt.Value}); err != nil {
+			r.store.AppendError("Error", err.Error())
 		}
 	})
-	picker.OnCancel = func() { store.AppendCommandOutput("/effort", "Exited /effort command") }
-	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+	picker.OnCancel = func() { r.store.AppendCommandOutput("/effort", "Exited /effort command") }
+	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
 	return nil
 }
 
-func handleTheme(args []string) error {
+func (r *Registry) handleTheme(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 		themeName := strings.TrimSpace(args[0])
 		if err := theme.Set(themeName); err != nil {
 			return err
 		}
-		store.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
+		r.store.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
 		return nil
 	}
 
@@ -776,14 +778,14 @@ func handleTheme(args []string) error {
 
 	picker := components.NewPicker("Select theme:", opts, func(opt uicomponents.Option) {
 		if err := theme.Set(opt.Value); err == nil {
-			store.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
+			r.store.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
 		}
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		store.AppendCommandOutput("/theme", "Exited /theme command")
+		r.store.AppendCommandOutput("/theme", "Exited /theme command")
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: picker,
 	})

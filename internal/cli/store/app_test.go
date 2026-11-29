@@ -50,7 +50,7 @@ func TestStoreApp(t *testing.T) {
 
 func TestHeaderWorkspaceBranch(t *testing.T) {
 	old := GetApp()
-	t.Cleanup(func() { app.Set(func(AppState) AppState { return old }) })
+	t.Cleanup(func() { defaultStore.app.Set(func(AppState) AppState { return old }) })
 
 	dir := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), "git", "init", "--initial-branch=main", dir)
@@ -237,13 +237,13 @@ func TestEffectiveToolAgent(t *testing.T) {
 
 	// With no session agent, the workspace default agent classifies the tools.
 	SetDefaultAgent("workspace-default")
-	if got := effectiveToolAgent(); got != "workspace-default" {
+	if got := defaultStore.effectiveToolAgent(); got != "workspace-default" {
 		t.Errorf("effectiveToolAgent() = %q, want workspace-default", got)
 	}
 
 	// An active session's agent wins over the workspace default.
 	SetSession(&api.Session{ID: "sess-1", Config: api.SessionConfig{Agent: "reviewer"}})
-	if got := effectiveToolAgent(); got != "reviewer" {
+	if got := defaultStore.effectiveToolAgent(); got != "reviewer" {
 		t.Errorf("effectiveToolAgent() = %q, want reviewer", got)
 	}
 }

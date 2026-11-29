@@ -197,7 +197,7 @@ func TestLoginProviderCompletionDescriptions(t *testing.T) {
 		{Name: "codex", AuthType: "oauth2"},
 		{Name: "openai", AuthType: "bearer"},
 	}})
-	candidates, err := completeOAuthProviders(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry().completeOAuthProviders(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestLoginEnqueuesAuthScreen(t *testing.T) {
 	newAuthFixture(t, &authFixture{})
 	store.ClearSlot()
 
-	if err := handleLogin([]string{"antigravity"}); err != nil {
+	if err := NewRegistry().handleLogin([]string{"antigravity"}); err != nil {
 		t.Fatalf("/login: %v", err)
 	}
 	slot := store.GetSlot()
@@ -234,7 +234,7 @@ func TestProviderAuthStartReportsTheURL(t *testing.T) {
 	})
 	opened := stubAuthBrowser(t)
 
-	outcome := providerAuthStart(context.Background(), "antigravity")
+	outcome := providerAuthStart(store.Default(), context.Background(), "antigravity")
 	if outcome.settled || outcome.authURL != "https://authorize.example/x" {
 		t.Fatalf("start outcome = %+v, want the URL and an unsettled flow", outcome)
 	}
@@ -247,7 +247,7 @@ func TestProviderAuthStartFailureSettles(t *testing.T) {
 	newAuthFixture(t, &authFixture{startErr: "oauth not supported for provider \"ghost\""})
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(context.Background(), "ghost")
+	outcome := providerAuthStart(store.Default(), context.Background(), "ghost")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "oauth not supported") {
 		t.Fatalf("start outcome = %+v, want a settled failure with the daemon's reason", outcome)
 	}
@@ -264,7 +264,7 @@ func TestProviderAuthStartResolvesSoleOAuthProvider(t *testing.T) {
 	newAuthFixture(t, f)
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(context.Background(), "")
+	outcome := providerAuthStart(store.Default(), context.Background(), "")
 	if outcome.settled || outcome.provider != "antigravity" {
 		t.Fatalf("start outcome = %+v, want the sole OAuth preset resolved", outcome)
 	}
@@ -279,7 +279,7 @@ func TestProviderAuthStartWithoutSoleProvider(t *testing.T) {
 	})
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(context.Background(), "")
+	outcome := providerAuthStart(store.Default(), context.Background(), "")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "multiple OAuth providers") {
 		t.Fatalf("start outcome = %+v, want the ambiguity explained", outcome)
 	}
@@ -315,7 +315,7 @@ func TestProviderAuthCheckMapsStatuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			newAuthFixture(t, &authFixture{statuses: tt.statuses})
-			outcome := providerAuthCheck(context.Background(), "p")
+			outcome := providerAuthCheck(store.Default(), context.Background(), "p")
 			if outcome.settled != tt.wantSettled || outcome.failed != tt.wantFailed {
 				t.Fatalf("outcome = %+v, want settled=%t failed=%t", outcome, tt.wantSettled, tt.wantFailed)
 			}
@@ -332,7 +332,7 @@ func TestProviderAuthSubmitPostsTheCallback(t *testing.T) {
 	}
 	newAuthFixture(t, f)
 
-	outcome := providerAuthSubmit(context.Background(), "p", "http://localhost:1/cb?code=abc")
+	outcome := providerAuthSubmit(store.Default(), context.Background(), "p", "http://localhost:1/cb?code=abc")
 	if !outcome.settled || outcome.failed {
 		t.Fatalf("submit outcome = %+v, want a settled success", outcome)
 	}
@@ -346,7 +346,7 @@ func TestProviderAuthSubmitRejectionSettlesAsFailure(t *testing.T) {
 	f := &authFixture{callbackErr: "no provider auth flow in progress"}
 	newAuthFixture(t, f)
 
-	outcome := providerAuthSubmit(context.Background(), "p", "code=abc")
+	outcome := providerAuthSubmit(store.Default(), context.Background(), "p", "code=abc")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "Could not use that callback URL") {
 		t.Fatalf("submit outcome = %+v, want a settled rejection", outcome)
 	}

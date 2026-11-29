@@ -47,7 +47,7 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	err := handleSubagents(nil)
+	err := NewRegistry().handleSubagents(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -62,12 +62,13 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 }
 
 func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
+	st := store.New()
+	t.Cleanup(st.Close)
+	NewRegistry(st)
 
-	store.OpenSubagent("test-sub-1")
+	st.OpenSubagent("test-sub-1")
 
-	active := store.GetSlot().Active
+	active := st.GetSlot().Active
 	if active == nil {
 		t.Fatal("expected active slot item after OpenSubagent")
 	}

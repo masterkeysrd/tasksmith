@@ -29,6 +29,7 @@ func isCtrlC(k event.KeyEvent) bool {
 }
 
 var appContent = trail.SimpleFC("AppContent", func() trail.Node {
+	st := store.Use()
 	app := trail.UseApp()
 	doc := kitex.UseDocument()
 	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
@@ -54,14 +55,14 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 				Width(style.Percent(100)),
 		},
 			components.OnboardingWizard(components.OnboardingWizardProps{
-				Client: store.Client(),
+				Client: st.Client(),
 				OnFinish: func() {
-					store.CloseOnboarding()
-					if store.GetOnboarding().OfferInit {
-						store.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
+					st.CloseOnboarding()
+					if st.GetOnboarding().OfferInit {
+						st.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
 					}
-					if store.GetSession().Session == nil && store.Client() != nil {
-						store.InitSession(context.Background(), store.Client(), store.InitSessionOptions{})
+					if st.GetSession().Session == nil && st.Client() != nil {
+						st.InitSession(context.Background(), st.Client(), store.InitSessionOptions{})
 					}
 				},
 				OnExit: func() {
@@ -81,7 +82,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 	skills := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
 
 	registry := kitex.UseMemo(func() *command.Registry {
-		r := command.NewRegistry()
+		r := command.NewRegistry(st)
 		var cmds []api.Command
 		if commands != nil {
 			cmds = *commands
@@ -92,7 +93,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		}
 		r.RegisterWorkspace(cmds, sks)
 		return r
-	}, []any{commands, skills})
+	}, []any{st, commands, skills})
 
 	engine := kitex.UseMemo(func() *autocomplete.Engine {
 		e := autocomplete.New()
@@ -108,21 +109,21 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if isCtrlC(k) {
-			if store.GetApp().CtrlCPending {
+			if st.GetApp().CtrlCPending {
 				app.Exit(nil)
 			} else {
-				store.SetCtrlCPending(true)
+				st.SetCtrlCPending(true)
 			}
-		} else if store.GetApp().CtrlCPending {
-			store.SetCtrlCPending(false)
+		} else if st.GetApp().CtrlCPending {
+			st.SetCtrlCPending(false)
 		}
 	})
 
 	trail.UseTimeout(func() {
-		if store.GetApp().CtrlCPending {
-			store.SetCtrlCPending(false)
+		if st.GetApp().CtrlCPending {
+			st.SetCtrlCPending(false)
 		}
-	}, CtrlCTimeout, []any{ctrlCPending})
+	}, CtrlCTimeout, []any{st, ctrlCPending})
 
 	return trail.Box(trail.BoxProps{
 		Style: style.S().
@@ -139,7 +140,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 			CompletionViews: views,
 			OnSubmit: func(text string, attachments []api.Attachment) {
 				if strings.HasPrefix(text, command.MCPRefPrefix) {
-					command.SubmitMCPReference(text, attachments...)
+					registry.SubmitMCPReference(text, attachments...)
 					return
 				}
 				if strings.HasPrefix(text, "/") {
@@ -148,26 +149,26 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 						// command, skill, or MCP prompt the daemon resolves, so
 						// forward it instead of failing locally.
 						if errors.Is(err, command.ErrUnknownCommand) {
-							store.Send(text, attachments...)
+							st.Send(text, attachments...)
 							return
 						}
-						store.AppendError("Error", err.Error())
+						st.AppendError("Error", err.Error())
 					}
 					return
 				}
 				if strings.HasPrefix(text, "!") {
-					store.SendCommand(strings.TrimSpace(text[1:]))
+					st.SendCommand(strings.TrimSpace(text[1:]))
 					return
 				}
 				// An MCP reference runs or attaches the referenced item instead of
 				// being forwarded to the model as a bare token.
-				if command.SubmitMCPReference(text, attachments...) {
+				if registry.SubmitMCPReference(text, attachments...) {
 					return
 				}
-				store.Send(text, attachments...)
+				st.Send(text, attachments...)
 			},
-			OnCancel:    store.Cancel,
-			OnCycleMode: func() { _ = store.CycleMode() },
+			OnCancel:    st.Cancel,
+			OnCycleMode: func() { _ = st.CycleMode() },
 		}),
 		components.Slot(),
 		components.Tasks(),
@@ -175,16 +176,20 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 	)
 })
 
+type AppProps struct {
+	Store *store.Store
+}
+
 // App is the root REPL UI component, wrapped in a wind.Provider.
-var App = trail.SimpleFC("App", func() trail.Node {
+var App = trail.FC("App", func(props AppProps) trail.Node {
 	queryClient := kitex.UseMemo(func() *wind.Client {
 		return wind.NewClient()
-	}, nil)
+	}, []any{})
 
 	// TerminalStatus mounts beside the app rather than inside it because the
 	// onboarding wizard swaps the whole content subtree, and terminal status
 	// reporting must survive that swap.
-	return kitex.Fragment(
+	return store.Provider(props.Store,
 		wind.Provider(wind.ProviderProps{Client: queryClient}, appContent()),
 		components.TerminalStatus(),
 	)

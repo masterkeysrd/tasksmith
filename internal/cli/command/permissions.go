@@ -19,18 +19,18 @@ func (r *Registry) registerPermissionCommands() {
 		Aliases:     []string{"perm", "perms"},
 		Usage:       "/permissions",
 		Description: "View and edit project and global permission rules",
-		Handler:     handlePermissions,
+		Handler:     r.handlePermissions,
 	})
 }
 
-func handlePermissions(_ []string) error {
-	c := store.Client()
+func (r *Registry) handlePermissions(_ []string) error {
+	c := r.store.Client()
 	if c == nil {
-		store.AppendNotice("Client unavailable.")
+		r.store.AppendNotice("Client unavailable.")
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: PermissionBrowser,
 	})
@@ -46,7 +46,8 @@ type editRuleParams struct {
 
 // PermissionBrowser renders an interactive permission configuration editor inside <Slot />.
 var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.Node {
-	c := store.Client()
+	st := store.Use()
+	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
 
 	permsQuery := wind.Use("permissions", promise.WrapWithProps(func(ctx context.Context, _ string) (api.PermissionsResponse, error) {
@@ -134,18 +135,18 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		if permsQuery.IsLoading {
 			return
 		}
 		if permsQuery.IsError {
-			store.RemoveSlot(slotID)
-			store.AppendError("Error", permsQuery.Error.Error())
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", permsQuery.Error.Error())
 		}
-	}, []any{c == nil, permsQuery.IsLoading, permsQuery.IsError, permsQuery.Error})
+	}, []any{st, c == nil, permsQuery.IsLoading, permsQuery.IsError, permsQuery.Error})
 
 	if c == nil {
 		return nil
@@ -187,8 +188,8 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 			setErrMsg("")
 		},
 		OnClose: func() {
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/permissions", "Exited /permissions command")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/permissions", "Exited /permissions command")
 		},
 	})
 })

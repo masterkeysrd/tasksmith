@@ -69,10 +69,10 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sessMu.Lock()
-	activeClient = c
-	activeCtx = context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient = c
+	defaultStore.activeCtx = context.Background()
+	defaultStore.sessMu.Unlock()
 	SetSession(&api.Session{ID: "s1", Config: api.SessionConfig{Model: "anthropic/claude"}})
 
 	SetModel("local/text")
@@ -114,7 +114,7 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 func TestConversationProjectsMediaBlocks(t *testing.T) {
 	ClearTranscript()
 	t.Cleanup(ClearTranscript)
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("s1")
 	acc.applyEvent(api.Event{
 		Type: api.EventEntryAdded,

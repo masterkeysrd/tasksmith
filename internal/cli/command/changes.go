@@ -23,40 +23,40 @@ func (r *Registry) registerChangesCommands() {
 		Name:        "changes",
 		Usage:       "/changes",
 		Description: "List and inspect tracked file changes",
-		Handler:     handleChanges,
+		Handler:     r.handleChanges,
 	})
 	r.Register(Command{
 		Name:        "revert",
 		Usage:       "/revert [path] [entry_id]",
 		Description: "Revert tracked changes for a file or the entire session",
-		Handler:     handleRevert,
+		Handler:     r.handleRevert,
 	})
 }
 
-func handleChanges(_ []string) error {
-	sess := store.GetSession().Session
+func (r *Registry) handleChanges(_ []string) error {
+	sess := r.store.GetSession().Session
 	if sess == nil || sess.ID == "" {
-		store.AppendCommandOutput("/changes", "No active session.")
+		r.store.AppendCommandOutput("/changes", "No active session.")
 		return nil
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: ChangesBrowser,
 	})
 	return nil
 }
 
-func handleRevert(args []string) error {
-	sess := store.GetSession().Session
+func (r *Registry) handleRevert(args []string) error {
+	sess := r.store.GetSession().Session
 	if sess == nil || sess.ID == "" {
-		store.AppendCommandOutput("/revert", "No active session.")
+		r.store.AppendCommandOutput("/revert", "No active session.")
 		return nil
 	}
 
-	c := store.Client()
+	c := r.store.Client()
 	if c == nil {
-		store.AppendNotice("Client unavailable.")
+		r.store.AppendNotice("Client unavailable.")
 		return nil
 	}
 
@@ -74,7 +74,7 @@ func handleRevert(args []string) error {
 			EntryID: entryID,
 		})
 		if err != nil {
-			store.AppendError("Revert Error", err.Error())
+			r.store.AppendError("Revert Error", err.Error())
 			return
 		}
 		cmdName := "/revert"
@@ -84,7 +84,7 @@ func handleRevert(args []string) error {
 		if entryID != "" {
 			cmdName += " " + entryID
 		}
-		store.AppendCommandOutput(cmdName, "Changes reverted.")
+		r.store.AppendCommandOutput(cmdName, "Changes reverted.")
 	}()
 	return nil
 }
@@ -145,6 +145,7 @@ type changeDiffProps struct {
 }
 
 var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
@@ -152,7 +153,7 @@ var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) 
 	type result struct{ text, err string }
 	diff, setDiff := kitex.UseState[*result](nil)
 	kitex.UseEffectCleanup(func() func() {
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			setDiff(&result{err: "Error loading diff: client unavailable"})
 			return nil
@@ -171,7 +172,7 @@ var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) 
 			}
 		}()
 		return cancel
-	}, []any{props.sessionID, props.path})
+	}, []any{st, props.sessionID, props.path})
 
 	panel := uicomponents.PanelProps{Title: fmt.Sprintf("Diff for %s (%s):", props.path, props.kind), Bindings: bindings}
 	data := diff()
@@ -191,25 +192,26 @@ type changeDiffRoute struct{ Path string }
 
 // ChangesBrowser renders an interactive changes list and inline diff viewer inside <Slot />.
 var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
+	st := store.Use()
 	sessID := store.UseSession(func(s store.SessionState) string {
 		if s.Session != nil {
 			return s.Session.ID
 		}
 		return ""
 	})
-	c := store.Client()
+	c := st.Client()
 	changes, setChanges := kitex.UseState[[]api.FileChange](nil)
 	loading, setLoading := kitex.UseState(true)
 	generation, refresh := kitex.UseState(0)
 	kitex.UseEffectCleanup(func() func() {
 		switch {
 		case sessID == "":
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/changes", "No active session.")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/changes", "No active session.")
 			return nil
 		case c == nil:
-			store.RemoveSlot(slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(slotID)
+			st.AppendNotice("Client unavailable.")
 			return nil
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -220,15 +222,15 @@ var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
 				return
 			}
 			if err != nil {
-				store.RemoveSlot(slotID)
-				store.AppendError("Error", err.Error())
+				st.RemoveSlot(slotID)
+				st.AppendError("Error", err.Error())
 				return
 			}
 			setChanges(aggregateFileChanges(entries))
 			setLoading(false)
 		}()
 		return cancel
-	}, []any{sessID, c, generation()})
+	}, []any{st, sessID, c, generation()})
 
 	return changesStack(changesListProps{
 		slotID:    slotID,
@@ -238,7 +240,7 @@ var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
 		revert: func(path string) {
 			go func() {
 				if err := c.Revert(context.Background(), sessID, api.RevertRequest{Path: path}); err != nil {
-					store.AppendError("Revert Error", err.Error())
+					st.AppendError("Revert Error", err.Error())
 					return
 				}
 				refresh(generation() + 1)
@@ -298,9 +300,10 @@ func newChangesListStyles(s *theme.Scheme) changesListStyles {
 }
 
 var changesList = trail.FC("ChangesList", func(props changesListProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	sheet := styles.Use(newChangesListStyles)
-	closeList := func() { store.RemoveSlot(props.slotID) }
+	closeList := func() { st.RemoveSlot(props.slotID) }
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},
 	}, len(props.changes) == 0)

@@ -293,6 +293,7 @@ func persistHistory(entries []HistoryEntry) error {
 // Composer is a trail functional component managing multi-line user prompt drafting,
 // autocomplete, prompt history navigation, and mode cycling.
 var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
+	st := store.Use()
 	hide := store.UseHideComposer()
 	ctrlCPending := store.UseApp(func(s store.AppState) bool {
 		return s.CtrlCPending
@@ -315,7 +316,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	kitex.UseLayoutEffect(func() {
 		for ref, sha := range ownedMedia.Current {
 			if !strings.Contains(visible, ref) && !strings.Contains(saved, ref) {
-				store.ReleaseClipboardMedia(sha)
+				st.ReleaseClipboardMedia(sha)
 				delete(ownedMedia.Current, ref)
 			}
 		}
@@ -326,14 +327,15 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if slices.ContainsFunc(current, missing) {
 			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
 		}
-	}, []any{visible, saved})
+	}, []any{st, visible, saved})
 	kitex.UseEffectCleanup(func() func() {
 		return func() {
-			for _, sha := range ownedMedia.Current {
-				store.ReleaseClipboardMedia(sha)
+			for ref, sha := range ownedMedia.Current {
+				st.ReleaseClipboardMedia(sha)
+				delete(ownedMedia.Current, ref)
 			}
 		}
-	}, []any{})
+	}, []any{st})
 	attachmentsRef.Current = attachments()
 
 	disabled := props.Disabled || hide
@@ -430,13 +432,13 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			setAttachments(nil)
 			if bashMode() {
 				setBashMode(false)
-				store.SetHint(store.DefaultHint)
+				st.SetHint(store.DefaultHint)
 			}
 			if history.Browsing() {
 				history.Exit(HistoryEntry{})
 			}
 		}
-	}, []any{ctrlCPending})
+	}, []any{st, ctrlCPending})
 
 	// Entering history browsing shows the history hint; leaving it restores
 	// the default hint unless another mode (bash) owns it. Bash mode keeps
@@ -448,13 +450,13 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		wasBrowsing.Current = browsing
 		switch {
 		case bashMode():
-			store.SetHint(BashModeHint)
+			st.SetHint(BashModeHint)
 		case browsing:
-			store.SetHint(HistoryModeHint)
+			st.SetHint(HistoryModeHint)
 		case prev:
-			store.SetHint(store.DefaultHint)
+			st.SetHint(store.DefaultHint)
 		}
-	}, []any{browsing, bashMode()})
+	}, []any{st, browsing, bashMode()})
 
 	handleKeyDown := func(e event.Event) {
 		ke, ok := e.(*event.KeyEvent)
@@ -469,26 +471,26 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			e.PreventDefault()
 			e.StopPropagation()
 			setBashMode(true)
-			store.SetHint(BashModeHint)
+			st.SetHint(BashModeHint)
 			return
 		}
 
 		switch {
 		case ke.MatchString("ctrl+y"):
-			waiting := store.GetWaitingSubagents()
+			waiting := st.GetWaitingSubagents()
 			if len(waiting) > 0 && len(waiting[0].PendingPermissions) > 0 {
 				e.PreventDefault()
 				e.StopPropagation()
-				store.DecideSubagentPermission(waiting[0].ID, waiting[0].PendingPermissions[0], api.PermissionDecision{Kind: api.DecisionAllowOnce})
+				st.DecideSubagentPermission(waiting[0].ID, waiting[0].PendingPermissions[0], api.PermissionDecision{Kind: api.DecisionAllowOnce})
 				return
 			}
 
 		case ke.MatchString("ctrl+g"):
-			waiting := store.GetWaitingSubagents()
+			waiting := st.GetWaitingSubagents()
 			if len(waiting) > 0 {
 				e.PreventDefault()
 				e.StopPropagation()
-				store.OpenSubagent(waiting[0].ID)
+				st.OpenSubagent(waiting[0].ID)
 				return
 			}
 
@@ -498,7 +500,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if props.OnCycleMode != nil {
 				props.OnCycleMode()
 			} else {
-				store.CycleMode()
+				st.CycleMode()
 			}
 
 		case ke.MatchString("esc", "escape"):
@@ -506,7 +508,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			e.StopPropagation()
 			if bashMode() {
 				setBashMode(false)
-				store.SetHint(store.DefaultHint)
+				st.SetHint(store.DefaultHint)
 				return
 			}
 			if browsing {
@@ -525,7 +527,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				e.PreventDefault()
 				e.StopPropagation()
 				setBashMode(false)
-				store.SetHint(store.DefaultHint)
+				st.SetHint(store.DefaultHint)
 				return
 			}
 
@@ -605,7 +607,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				replaceDraft(DraftEdit{})
 				setAttachments(nil)
 				setBashMode(false)
-				store.SetHint(store.DefaultHint)
+				st.SetHint(store.DefaultHint)
 				if text != "" {
 					history.Add(HistoryEntry{Text: "!" + text})
 					if props.OnSubmit != nil {
@@ -655,7 +657,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		var valid []clipboard.ImageCandidate
 		for _, cand := range candidates {
 			if cand.TooLarge > 0 {
-				store.AppendNotice(fmt.Sprintf("Clipboard image (%s) exceeds the %s limit.", format.Bytes(cand.TooLarge), format.Bytes(clipboard.MaxImageBytes)))
+				st.AppendNotice(fmt.Sprintf("Clipboard image (%s) exceeds the %s limit.", format.Bytes(cand.TooLarge), format.Bytes(clipboard.MaxImageBytes)))
 				continue
 			}
 			valid = append(valid, cand)
@@ -663,8 +665,8 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if len(valid) == 0 {
 			return
 		}
-		if modelID, supported := store.ActiveModelSupports("image"); !supported {
-			store.AppendNotice(fmt.Sprintf("Model %s does not support image input; clipboard image was not attached.", modelID))
+		if modelID, supported := st.ActiveModelSupports("image"); !supported {
+			st.AppendNotice(fmt.Sprintf("Model %s does not support image input; clipboard image was not attached.", modelID))
 			return
 		}
 
@@ -678,9 +680,9 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if displayName == "" {
 				displayName = fmt.Sprintf("image-%d%s", imgIdx, clipboard.ExtForImageMIME(cand.MIMEType))
 			}
-			att, err := store.StageClipboardMedia(ref, cand.Data, cand.MIMEType, displayName)
+			att, err := st.StageClipboardMedia(ref, cand.Data, cand.MIMEType, displayName)
 			if err != nil {
-				store.AppendNotice(err.Error())
+				st.AppendNotice(err.Error())
 				continue
 			}
 			ownedMedia.Current[ref] = att.Target

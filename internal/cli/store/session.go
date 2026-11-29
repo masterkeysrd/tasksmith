@@ -48,8 +48,6 @@ type SessionState struct {
 	SandboxMode api.SandboxMode
 }
 
-var session = kites.Create(SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}})
-
 // ActiveModelID reports which model the session actually runs on. A draft
 // session selects none explicitly — the daemon resolves it to the agent or
 // workspace default — and an explicit selection may be an alias, so the
@@ -108,35 +106,27 @@ type draftCreation struct {
 	err     error
 }
 
-var navigation struct {
-	sync.Mutex
-	generation uint64
-	switchGen  uint64
-	cancel     context.CancelFunc
-	creating   *draftCreation
-}
-
-func cancelPendingSwitchLocked() {
-	navigation.switchGen++
-	if navigation.cancel != nil {
-		navigation.cancel()
-		navigation.cancel = nil
+func (s *Store) cancelPendingSwitchLocked() {
+	s.navigation.switchGen++
+	if s.navigation.cancel != nil {
+		s.navigation.cancel()
+		s.navigation.cancel = nil
 	}
 }
 
-func invalidateNavigationLocked() {
-	navigation.generation++
-	cancelPendingSwitchLocked()
-	if navigation.creating != nil {
-		navigation.creating.cancel()
-		navigation.creating = nil
+func (s *Store) invalidateNavigationLocked() {
+	s.navigation.generation++
+	s.cancelPendingSwitchLocked()
+	if s.navigation.creating != nil {
+		s.navigation.creating.cancel()
+		s.navigation.creating = nil
 	}
 }
 
-func navigationGeneration() uint64 {
-	navigation.Lock()
-	defer navigation.Unlock()
-	return navigation.generation
+func (s *Store) navigationGeneration() uint64 {
+	s.navigation.Lock()
+	defer s.navigation.Unlock()
+	return s.navigation.generation
 }
 
 type sessionLifecycle struct {
@@ -192,47 +182,29 @@ func (l *sessionLifecycle) stopAndWait() {
 	l.wg.Wait()
 }
 
-var (
-	sessMu               sync.Mutex
-	activeClient         *client.Client
-	activeOpts           InitSessionOptions
-	activeCtx            context.Context
-	activeCancel         context.CancelFunc
-	activeLifecycle      *sessionLifecycle
-	sessionGen           uint64
-	streamCancel         context.CancelFunc
-	streamDone           chan struct{}
-	modeDebounceTimer    *time.Timer
-	modeDebounceDelay    = 500 * time.Millisecond
-	workspaceSandboxMode api.SandboxMode
-	diagnosticSession    string
-	diagnosticConfig     api.SessionConfig
-	displayedDiagnostics []api.SessionDiagnostic
-)
-
-func ensureLifecycleLocked() *sessionLifecycle {
-	if activeLifecycle != nil {
-		return activeLifecycle
+func (s *Store) ensureLifecycleLocked() *sessionLifecycle {
+	if s.activeLifecycle != nil {
+		return s.activeLifecycle
 	}
-	sessionGen++
-	lc := newSessionLifecycle(activeCtx, sessionGen)
-	activeLifecycle = lc
-	activeCtx = lc.ctx
-	activeCancel = lc.cancel
+	s.sessionGen++
+	lc := newSessionLifecycle(s.activeCtx, s.sessionGen)
+	s.activeLifecycle = lc
+	s.activeCtx = lc.ctx
+	s.activeCancel = lc.cancel
 	return lc
 }
 
-func isActiveLifecycle(lc *sessionLifecycle) bool {
-	sessMu.Lock()
-	active := activeLifecycle == lc && !lc.isClosed()
-	sessMu.Unlock()
+func (s *Store) isActiveLifecycle(lc *sessionLifecycle) bool {
+	s.sessMu.Lock()
+	active := s.activeLifecycle == lc && !lc.isClosed()
+	s.sessMu.Unlock()
 	return active
 }
 
-func cancelModeDebounceLocked() {
-	if modeDebounceTimer != nil {
-		modeDebounceTimer.Stop()
-		modeDebounceTimer = nil
+func (s *Store) cancelModeDebounceLocked() {
+	if s.modeDebounceTimer != nil {
+		s.modeDebounceTimer.Stop()
+		s.modeDebounceTimer = nil
 	}
 }
 
@@ -253,38 +225,38 @@ type InitSessionOptions struct {
 
 // InitSession initializes or attaches to a session. It starts background watchers
 // for session metadata and stream events.
-func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
-	navigation.Lock()
-	invalidateNavigationLocked()
-	navigation.Unlock()
-	sessMu.Lock()
-	cancelModeDebounceLocked()
-	prev := activeLifecycle
-	activeLifecycle = nil
-	if activeCancel != nil {
-		activeCancel()
-		activeCancel = nil
+func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
+	s.navigation.Lock()
+	s.invalidateNavigationLocked()
+	s.navigation.Unlock()
+	s.sessMu.Lock()
+	s.cancelModeDebounceLocked()
+	prev := s.activeLifecycle
+	s.activeLifecycle = nil
+	if s.activeCancel != nil {
+		s.activeCancel()
+		s.activeCancel = nil
 	}
-	if streamCancel != nil {
-		streamCancel()
-		streamCancel = nil
+	if s.streamCancel != nil {
+		s.streamCancel()
+		s.streamCancel = nil
 	}
-	sessMu.Unlock()
+	s.sessMu.Unlock()
 
 	if prev != nil {
 		prev.stopAndWait()
 	}
 
-	sessMu.Lock()
-	sessionGen++
-	lc := newSessionLifecycle(ctx, sessionGen)
-	activeLifecycle = lc
-	activeCtx = lc.ctx
-	activeCancel = lc.cancel
-	activeClient = c
-	activeOpts = opts
-	workspaceSandboxMode = ""
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	s.sessionGen++
+	lc := newSessionLifecycle(ctx, s.sessionGen)
+	s.activeLifecycle = lc
+	s.activeCtx = lc.ctx
+	s.activeCancel = lc.cancel
+	s.activeClient = c
+	s.activeOpts = opts
+	s.workspaceSandboxMode = ""
+	s.sessMu.Unlock()
 	subCtx := lc.ctx
 
 	var sess *api.Session
@@ -308,7 +280,7 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 						Model: model,
 					},
 				}); err != nil {
-					AppendWarning(fmt.Sprintf("Could not update resumed session; original configuration remains active: %v", err))
+					s.AppendWarning(fmt.Sprintf("Could not update resumed session; original configuration remains active: %v", err))
 				} else {
 					sess = updated
 				}
@@ -316,23 +288,23 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 			requested := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(opts.Sandbox))))
 			active := api.SandboxMode(strings.ToLower(string(sess.SandboxMode)))
 			if requested != "" && active != "" && requested != active {
-				AppendWarning(fmt.Sprintf("Session %s already runs under the %s sandbox backend; the --sandbox %s request cannot be applied to an existing session.", sid, sess.SandboxMode, requested))
+				s.AppendWarning(fmt.Sprintf("Session %s already runs under the %s sandbox backend; the --sandbox %s request cannot be applied to an existing session.", sid, sess.SandboxMode, requested))
 			}
-			SetSession(sess)
-			globalConversation.reset()
-			globalConversation.setSessionID(sid)
+			s.SetSession(sess)
+			s.conversation.reset()
+			s.conversation.setSessionID(sid)
 		}
 	}
 
 	var ws *api.Workspace
 	if loaded, err := c.GetWorkspace(subCtx); err == nil {
 		ws = loaded
-		updateRestriction(subCtx, c, lc, ws.IsRestricted, sess != nil, opts.WorkspaceStatus)
-		SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
-		sessMu.Lock()
-		workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
-		sessMu.Unlock()
-		SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+		s.updateRestriction(subCtx, c, lc, ws.IsRestricted, sess != nil, opts.WorkspaceStatus)
+		s.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+		s.sessMu.Lock()
+		s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
+		s.sessMu.Unlock()
+		s.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
 	}
 	// MCP servers connect in the background when the workspace opens, so the
 	// workspace payload fetched above can still describe them as connecting. Cache
@@ -341,105 +313,105 @@ func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions)
 	var catalogs sync.WaitGroup
 	catalogs.Go(func() {
 		if servers, err := c.ListMCPs(subCtx); err == nil {
-			SetWorkspaceMCPServers(servers)
-			watchMCPSettlement(subCtx, c, servers, lc)
+			s.SetWorkspaceMCPServers(servers)
+			s.watchMCPSettlement(subCtx, c, servers, lc)
 		}
 	})
 	catalogs.Go(func() {
 		if cmds, err := c.ListCommands(subCtx); err == nil {
-			SetWorkspaceCommands(cmds)
+			s.SetWorkspaceCommands(cmds)
 		}
 	})
 	catalogs.Go(func() {
 		if skills, err := c.ListSkills(subCtx); err == nil {
-			SetWorkspaceSkills(skills)
+			s.SetWorkspaceSkills(skills)
 		}
 	})
 	catalogs.Go(func() {
 		if rules, err := c.ListRules(subCtx); err == nil {
-			SetWorkspaceRules(rules)
+			s.SetWorkspaceRules(rules)
 		}
 	})
 
 	toolsNeedAgentValidation := sess == nil && strings.TrimSpace(opts.Agent) != ""
 	if !toolsNeedAgentValidation {
-		agent := strings.TrimSpace(GetApp().DefaultAgent)
+		agent := strings.TrimSpace(s.GetApp().DefaultAgent)
 		if sess != nil {
-			agent = effectiveToolAgent()
+			agent = s.effectiveToolAgent()
 		}
-		catalogs.Go(func() { refreshWorkspaceTools(subCtx, c, agent) })
+		catalogs.Go(func() { s.refreshWorkspaceTools(subCtx, c, agent) })
 	}
 
 	var agents []api.Agent
 	if ags, err := c.ListAgents(subCtx); err == nil {
 		agents = ags
-		SetWorkspaceAgents(ags)
+		s.SetWorkspaceAgents(ags)
 	}
 
 	if sess == nil {
-		cfg := GetSession().Config
+		cfg := s.GetSession().Config
 		cfg.Agent, cfg.Model = opts.Agent, opts.Model
 		if agent := strings.TrimSpace(opts.Agent); agent != "" {
 			for _, ag := range agents {
 				if ag.Name == agent {
 					if !ag.CanHumanTrigger() {
-						AppendError("Error", fmt.Sprintf("Agent %q cannot be triggered by human (triggers: %s)", ag.Name, strings.Join(ag.Triggers, ", ")))
+						s.AppendError("Error", fmt.Sprintf("Agent %q cannot be triggered by human (triggers: %s)", ag.Name, strings.Join(ag.Triggers, ", ")))
 						cfg.Agent = ""
 					}
 					break
 				}
 			}
 		}
-		session.Set(func(s SessionState) SessionState {
-			s.Config = cfg
-			s.SandboxMode = draftSandboxMode()
-			return s
+		s.session.Set(func(state SessionState) SessionState {
+			state.Config = cfg
+			state.SandboxMode = s.draftSandboxMode()
+			return state
 		})
 
 		if ws != nil && strings.TrimSpace(cfg.Agent) == "" && strings.TrimSpace(cfg.Model) == "" {
-			SetSessionModelInfo(ws.DefaultModel, cfg.Thinking)
+			s.SetSessionModelInfo(ws.DefaultModel, cfg.Thinking)
 		} else {
-			updateDraftModel(subCtx, c, cfg)
+			s.updateDraftModel(subCtx, c, cfg)
 		}
 	}
 
 	if toolsNeedAgentValidation {
-		refreshWorkspaceTools(subCtx, c, effectiveToolAgent())
+		s.refreshWorkspaceTools(subCtx, c, s.effectiveToolAgent())
 	}
 	catalogs.Wait()
 
 	if sid != "" && sess != nil {
-		FreezeTranscript()
+		s.FreezeTranscript()
 		if tl, err := c.Timeline(subCtx, sid); err == nil {
-			globalConversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
+			s.conversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
 		}
 		if len(sess.PendingPermissions) > 0 {
-			globalConversation.SeedPermissions(sess.PendingPermissions)
+			s.conversation.SeedPermissions(sess.PendingPermissions)
 		}
-		globalConversation.SeedQuestions(sess.PendingQuestions)
-		globalConversation.SeedPlanReviews(sess.PendingPlanReviews)
+		s.conversation.SeedQuestions(sess.PendingQuestions)
+		s.conversation.SeedPlanReviews(sess.PendingPlanReviews)
 		if len(sess.Queue) > 0 {
-			SeedQueue(sess.Queue)
+			s.SeedQueue(sess.Queue)
 		}
 		if len(sess.Todos) > 0 {
-			SeedTodos(sess.Todos)
+			s.SeedTodos(sess.Todos)
 		}
-		globalConversation.ReconcileStreamStatus(sess)
-		showSessionDiagnostics(sess, true)
-		startSessionStreamWatcher(lc, sid, watchSince)
+		s.conversation.ReconcileStreamStatus(sess)
+		s.showSessionDiagnostics(sess, true)
+		s.startSessionStreamWatcher(lc, sid, watchSince)
 	}
 
-	startSessionsWatcher(lc)
+	s.startSessionsWatcher(lc)
 }
 
-func getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation uint64) (*api.Session, error) {
-	navigation.Lock()
-	if generation != navigation.generation || !isActiveLifecycle(lc) {
-		navigation.Unlock()
+func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation uint64) (*api.Session, error) {
+	s.navigation.Lock()
+	if generation != s.navigation.generation || !s.isActiveLifecycle(lc) {
+		s.navigation.Unlock()
 		return nil, context.Canceled
 	}
-	if pending := navigation.creating; pending != nil {
-		navigation.Unlock()
+	if pending := s.navigation.creating; pending != nil {
+		s.navigation.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -447,32 +419,32 @@ func getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation ui
 			return pending.session, pending.err
 		}
 	}
-	state := GetSession()
+	state := s.GetSession()
 	sess := state.Session
 	if sess != nil {
-		navigation.Unlock()
+		s.navigation.Unlock()
 		return sess, nil
 	}
-	sessMu.Lock()
-	if activeClient == nil {
-		sessMu.Unlock()
-		navigation.Unlock()
+	s.sessMu.Lock()
+	if s.activeClient == nil {
+		s.sessMu.Unlock()
+		s.navigation.Unlock()
 		return nil, errors.New("repl: no active client to create session")
 	}
-	title := strings.TrimSpace(activeOpts.Title)
-	c := activeClient
-	agent := activeOpts.Agent
-	model := activeOpts.Model
-	sandbox := activeOpts.Sandbox
+	title := strings.TrimSpace(s.activeOpts.Title)
+	c := s.activeClient
+	agent := s.activeOpts.Agent
+	model := s.activeOpts.Model
+	sandbox := s.activeOpts.Sandbox
 	cfg := state.Config
 	mode := cfg.Mode
-	sessMu.Unlock()
+	s.sessMu.Unlock()
 
 	createCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pending := &draftCreation{done: make(chan struct{}), cancel: cancel}
-	navigation.creating = pending
-	navigation.Unlock()
+	s.navigation.creating = pending
+	s.navigation.Unlock()
 
 	created, err := c.CreateSession(createCtx, api.CreateSessionRequest{
 		Title: title,
@@ -484,10 +456,10 @@ func getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation ui
 			Sandbox:  sandbox,
 		},
 	})
-	navigation.Lock()
-	defer navigation.Unlock()
+	s.navigation.Lock()
+	defer s.navigation.Unlock()
 	defer close(pending.done)
-	if navigation.creating != pending || !isActiveLifecycle(lc) {
+	if s.navigation.creating != pending || !s.isActiveLifecycle(lc) {
 		pending.err = context.Canceled
 		if err == nil && created != nil {
 			createdID := created.ID
@@ -499,27 +471,28 @@ func getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation ui
 		}
 		return nil, pending.err
 	}
-	navigation.creating = nil
+	s.navigation.creating = nil
 	pending.session, pending.err = created, err
 	if err != nil {
 		return nil, err
 	}
-	cancelPendingSwitchLocked()
-	SetSession(created)
-	globalConversation.setSessionID(created.ID)
-	showSessionDiagnostics(created, false)
-	startSessionStreamWatcher(lc, created.ID, "")
+	s.cancelPendingSwitchLocked()
+	s.SetSession(created)
+	s.conversation.setSessionID(created.ID)
+	s.showSessionDiagnostics(created, false)
+	s.startSessionStreamWatcher(lc, created.ID, "")
 	return created, nil
 }
 
 // UseSession subscribes a component to a comparable slice of SessionState.
 func UseSession[U comparable](selector func(SessionState) U) U {
-	return kites.Use(session, selector)
+	s := Use()
+	return kites.Use(s.session, selector)
 }
 
 // GetSession returns the current SessionState snapshot.
-func GetSession() SessionState {
-	return session.Get()
+func (s *Store) GetSession() SessionState {
+	return s.session.Get()
 }
 
 // UseContext subscribes a component to the active session's ContextState.
@@ -530,8 +503,8 @@ func UseContext() api.ContextState {
 }
 
 // GetContext returns the current ContextState snapshot.
-func GetContext() api.ContextState {
-	return GetSession().Context
+func (s *Store) GetContext() api.ContextState {
+	return s.GetSession().Context
 }
 
 // UseMode returns the active permission mode, defaulting to api.ModeDefault if unset.
@@ -541,13 +514,13 @@ func UseMode() api.PermissionMode {
 	})
 }
 
-func showSessionDiagnostics(sess *api.Session, force bool) {
+func (s *Store) showSessionDiagnostics(sess *api.Session, force bool) {
 	if sess == nil {
 		return
 	}
-	sessMu.Lock()
-	changed := force || diagnosticSession != sess.ID || diagnosticConfig.Agent != sess.Config.Agent || diagnosticConfig.Model != sess.Config.Model || !reflect.DeepEqual(diagnosticConfig.Thinking, sess.Config.Thinking)
-	previous := displayedDiagnostics
+	s.sessMu.Lock()
+	changed := force || s.diagnosticSession != sess.ID || s.diagnosticConfig.Agent != sess.Config.Agent || s.diagnosticConfig.Model != sess.Config.Model || !reflect.DeepEqual(s.diagnosticConfig.Thinking, sess.Config.Thinking)
+	previous := s.displayedDiagnostics
 	if changed {
 		previous = nil
 	}
@@ -559,99 +532,99 @@ func showSessionDiagnostics(sess *api.Session, force bool) {
 			seen = append(seen, diagnostic)
 		}
 	}
-	diagnosticSession = sess.ID
-	diagnosticConfig = sess.Config
+	s.diagnosticSession = sess.ID
+	s.diagnosticConfig = sess.Config
 	if sess.Config.Thinking != nil {
 		thinking := *sess.Config.Thinking
-		diagnosticConfig.Thinking = &thinking
+		s.diagnosticConfig.Thinking = &thinking
 	}
-	displayedDiagnostics = slices.Clone(sess.Diagnostics)
-	sessMu.Unlock()
+	s.displayedDiagnostics = slices.Clone(sess.Diagnostics)
+	s.sessMu.Unlock()
 	for _, notice := range notices {
-		AppendWarning("Warning: " + notice)
+		s.AppendWarning("Warning: " + notice)
 	}
 }
 
 // SetSession updates the session and its configuration. If sess is non-nil,
 // Mode defaults to api.ModeDefault if empty.
-func SetSession(sess *api.Session) {
-	sessMu.Lock()
-	cancelModeDebounceLocked()
-	sessMu.Unlock()
+func (s *Store) SetSession(sess *api.Session) {
+	s.sessMu.Lock()
+	s.cancelModeDebounceLocked()
+	s.sessMu.Unlock()
 
-	session.Set(func(s SessionState) SessionState {
-		if sess == nil || s.Session == nil || s.Session.ID != sess.ID {
-			s.Usage = api.SessionUsage{}
+	s.session.Set(func(snapshot SessionState) SessionState {
+		if sess == nil || snapshot.Session == nil || snapshot.Session.ID != sess.ID {
+			snapshot.Usage = api.SessionUsage{}
 		}
 		quotaBilled := sess != nil && sess.Model != nil && sess.Model.QuotaBilled
 		// A reading belongs to one model's window: switching between two
 		// quota-billed models must drop the previous window just as switching
 		// to or from a per-token model does.
-		if quotaBilled != s.ModelQuotaBilled || (quotaBilled && modelIdentifier(sess.Model) != s.ModelID) {
-			s.Quota = nil
+		if quotaBilled != snapshot.ModelQuotaBilled || (quotaBilled && modelIdentifier(sess.Model) != snapshot.ModelID) {
+			snapshot.Quota = nil
 		}
-		s.ModelQuotaBilled = quotaBilled
-		s.Session = sess
+		snapshot.ModelQuotaBilled = quotaBilled
+		snapshot.Session = sess
 		if sess != nil {
-			s.Model = sess.Model
-			s.ModelID = modelIdentifier(sess.Model)
-			s.ModelLabel, s.Thinking = modelDisplay(sess.Model, sess.Config.Thinking)
-			s.SandboxMode = sess.SandboxMode
-			s.Ready = true
-			s.Context = sess.Context
-			s.Config = sess.Config
-			if s.Config.Mode == "" {
-				s.Config.Mode = api.ModeDefault
+			snapshot.Model = sess.Model
+			snapshot.ModelID = modelIdentifier(sess.Model)
+			snapshot.ModelLabel, snapshot.Thinking = modelDisplay(sess.Model, sess.Config.Thinking)
+			snapshot.SandboxMode = sess.SandboxMode
+			snapshot.Ready = true
+			snapshot.Context = sess.Context
+			snapshot.Config = sess.Config
+			if snapshot.Config.Mode == "" {
+				snapshot.Config.Mode = api.ModeDefault
 			}
-			if s.Session.Config.Mode == "" {
-				s.Session.Config.Mode = api.ModeDefault
+			if snapshot.Session.Config.Mode == "" {
+				snapshot.Session.Config.Mode = api.ModeDefault
 			}
 			if sess.Tasks != nil {
 				tasksCopy := make([]api.Task, len(sess.Tasks))
 				copy(tasksCopy, sess.Tasks)
-				s.Tasks = &tasksCopy
+				snapshot.Tasks = &tasksCopy
 			} else {
-				s.Tasks = nil
+				snapshot.Tasks = nil
 			}
 			if sess.Subagents != nil {
 				subagentsCopy := make([]api.Session, len(sess.Subagents))
 				copy(subagentsCopy, sess.Subagents)
-				s.Subagents = &subagentsCopy
+				snapshot.Subagents = &subagentsCopy
 			} else {
-				s.Subagents = nil
+				snapshot.Subagents = nil
 			}
 		} else {
-			s.Tasks = nil
-			s.Subagents = nil
-			s.SandboxMode = ""
+			snapshot.Tasks = nil
+			snapshot.Subagents = nil
+			snapshot.SandboxMode = ""
 		}
-		return s
+		return snapshot
 	})
 
-	if state := GetSession(); state.ModelQuotaBilled && state.Quota == nil {
-		sessMu.Lock()
-		c := activeClient
-		sessMu.Unlock()
-		refreshQuotaSoon(c)
+	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
+		s.sessMu.Lock()
+		c := s.activeClient
+		s.sessMu.Unlock()
+		s.refreshQuotaSoon(c)
 	}
 }
 
 // NewDraftSession resets the REPL to a new draft session, preserving mode.
-func NewDraftSession(modelOverride string) {
-	navigation.Lock()
-	invalidateNavigationLocked()
-	sessMu.Lock()
-	cancelModeDebounceLocked()
-	c := activeClient
-	ctx := activeCtx
-	defAgent := activeOpts.Agent
-	defModel := activeOpts.Model
-	sessMu.Unlock()
-	stopSessionStreamWatcher()
+func (s *Store) NewDraftSession(modelOverride string) {
+	s.navigation.Lock()
+	s.invalidateNavigationLocked()
+	s.sessMu.Lock()
+	s.cancelModeDebounceLocked()
+	c := s.activeClient
+	ctx := s.activeCtx
+	defAgent := s.activeOpts.Agent
+	defModel := s.activeOpts.Model
+	s.sessMu.Unlock()
+	s.stopSessionStreamWatcher()
 
-	ResetStream()
+	s.ResetStream()
 
-	currentMode := GetSession().Config.Mode
+	currentMode := s.GetSession().Config.Mode
 	if currentMode == "" {
 		currentMode = api.ModeDefault
 	}
@@ -662,47 +635,47 @@ func NewDraftSession(modelOverride string) {
 		Model: targetModel,
 	}
 
-	session.Set(func(s SessionState) SessionState {
-		s.Session = nil
-		s.Config = cfg
-		s.Tasks = nil
-		s.Subagents = nil
-		s.Usage = api.SessionUsage{}
-		s.SandboxMode = draftSandboxMode()
+	s.session.Set(func(state SessionState) SessionState {
+		state.Session = nil
+		state.Config = cfg
+		state.Tasks = nil
+		state.Subagents = nil
+		state.Usage = api.SessionUsage{}
+		state.SandboxMode = s.draftSandboxMode()
 		// A draft has no resolved model yet: any window carried over from the
 		// previous session belongs to a model this draft may never run.
-		s.ModelQuotaBilled = false
-		s.Quota = nil
-		return s
+		state.ModelQuotaBilled = false
+		state.Quota = nil
+		return state
 	})
 
-	ResetToDraft()
-	navigation.Unlock()
+	s.ResetToDraft()
+	s.navigation.Unlock()
 
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
-	updateDraftModel(ctx, c, cfg)
+	s.updateDraftModel(ctx, c, cfg)
 }
 
 // SwitchSession loads an existing session and switches to it asynchronously.
-func SwitchSession(sessionID string) {
-	sessMu.Lock()
-	cancelModeDebounceLocked()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+func (s *Store) SwitchSession(sessionID string) {
+	s.sessMu.Lock()
+	s.cancelModeDebounceLocked()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
 
-	navigation.Lock()
-	cancelPendingSwitchLocked()
-	switchGen := navigation.switchGen
+	s.navigation.Lock()
+	s.cancelPendingSwitchLocked()
+	switchGen := s.navigation.switchGen
 	ctx, cancel := context.WithCancel(lc.ctx)
-	navigation.cancel = cancel
-	navigation.Unlock()
+	s.navigation.cancel = cancel
+	s.navigation.Unlock()
 
 	lc.goRun(func(context.Context) {
 		defer cancel()
@@ -710,52 +683,52 @@ func SwitchSession(sessionID string) {
 		loaded, err := c.GetSession(ctx, sessionID)
 		if err != nil {
 			if ctx.Err() == nil {
-				AppendError("Error", err.Error())
+				s.AppendError("Error", err.Error())
 			}
 			return
 		}
 
 		tl, err := c.Timeline(ctx, loaded.ID)
-		navigation.Lock()
-		defer navigation.Unlock()
-		if switchGen != navigation.switchGen || ctx.Err() != nil {
+		s.navigation.Lock()
+		defer s.navigation.Unlock()
+		if switchGen != s.navigation.switchGen || ctx.Err() != nil {
 			return
 		}
 		if err != nil {
-			AppendError("Error", err.Error())
+			s.AppendError("Error", err.Error())
 			return
 		}
 
-		sessMu.Lock()
-		if activeLifecycle != lc || activeClient != c {
-			sessMu.Unlock()
+		s.sessMu.Lock()
+		if s.activeLifecycle != lc || s.activeClient != c {
+			s.sessMu.Unlock()
 			return
 		}
-		sessMu.Unlock()
+		s.sessMu.Unlock()
 
-		stopSessionStreamWatcher()
-		invalidateNavigationLocked()
+		s.stopSessionStreamWatcher()
+		s.invalidateNavigationLocked()
 
-		SetSession(loaded)
-		globalConversation.reset()
-		globalConversation.setSessionID(loaded.ID)
-		ResetForSessionSwitch()
+		s.SetSession(loaded)
+		s.conversation.reset()
+		s.conversation.setSessionID(loaded.ID)
+		s.ResetForSessionSwitch()
 
-		globalConversation.loadTimelineSnapshot(loaded, tl, loaded.PendingQuestions, loaded.PendingPlanReviews)
+		s.conversation.loadTimelineSnapshot(loaded, tl, loaded.PendingQuestions, loaded.PendingPlanReviews)
 		if len(loaded.PendingPermissions) > 0 {
-			globalConversation.SeedPermissions(loaded.PendingPermissions)
+			s.conversation.SeedPermissions(loaded.PendingPermissions)
 		}
-		globalConversation.SeedQuestions(loaded.PendingQuestions)
-		globalConversation.SeedPlanReviews(loaded.PendingPlanReviews)
+		s.conversation.SeedQuestions(loaded.PendingQuestions)
+		s.conversation.SeedPlanReviews(loaded.PendingPlanReviews)
 		if len(loaded.Queue) > 0 {
-			SeedQueue(loaded.Queue)
+			s.SeedQueue(loaded.Queue)
 		}
 		if len(loaded.Todos) > 0 {
-			SeedTodos(loaded.Todos)
+			s.SeedTodos(loaded.Todos)
 		}
-		globalConversation.ReconcileStreamStatus(loaded)
-		showSessionDiagnostics(loaded, true)
-		startSessionStreamWatcher(lc, loaded.ID, watchSince)
+		s.conversation.ReconcileStreamStatus(loaded)
+		s.showSessionDiagnostics(loaded, true)
+		s.startSessionStreamWatcher(lc, loaded.ID, watchSince)
 	})
 }
 
@@ -763,20 +736,20 @@ func SwitchSession(sessionID string) {
 // sessionID is empty) into a new top-level session that starts from the same
 // conversation, then switches to it. An empty title derives one from the
 // source session's title.
-func ForkSession(sessionID, title string) {
-	sessMu.Lock()
-	c := activeClient
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+func (s *Store) ForkSession(sessionID, title string) {
+	s.sessMu.Lock()
+	c := s.activeClient
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
-		if active := GetSession().Session; active != nil {
+		if active := s.GetSession().Session; active != nil {
 			sid = active.ID
 		}
 	}
 	if c == nil || sid == "" {
-		AppendWarning("There is no active session to fork. Start a session first or pass a session ID.")
+		s.AppendWarning("There is no active session to fork. Start a session first or pass a session ID.")
 		return
 	}
 
@@ -784,51 +757,69 @@ func ForkSession(sessionID, title string) {
 		forked, err := c.ForkSession(ctx, sid, api.ForkSessionRequest{Title: strings.TrimSpace(title)})
 		if err != nil {
 			if ctx.Err() == nil {
-				AppendError("Error forking session", err.Error())
+				s.AppendError("Error forking session", err.Error())
 			}
 			return
 		}
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SwitchSession(forked.ID)
+		s.SwitchSession(forked.ID)
 	})
 }
 
 // ResetSession resets the session state to its initial default mode, cancels
 // any active watchers or session-scoped background goroutines, and waits for
 // them to exit.
-func ResetSession() {
-	navigation.Lock()
-	invalidateNavigationLocked()
-	navigation.Unlock()
-	sessMu.Lock()
-	clear(stagedMedia)
-	cancelModeDebounceLocked()
-	prev := activeLifecycle
-	activeLifecycle = nil
-	if activeCancel != nil {
-		activeCancel()
-		activeCancel = nil
+func (s *Store) ResetSession() {
+	s.navigation.Lock()
+	s.invalidateNavigationLocked()
+	s.navigation.Unlock()
+	s.sessMu.Lock()
+	clear(s.stagedMedia)
+	s.cancelModeDebounceLocked()
+	prev := s.activeLifecycle
+	s.activeLifecycle = nil
+	if s.activeCancel != nil {
+		s.activeCancel()
+		s.activeCancel = nil
 	}
-	if streamCancel != nil {
-		streamCancel()
-		streamCancel = nil
+	if s.streamCancel != nil {
+		s.streamCancel()
+		s.streamCancel = nil
 	}
-	activeClient = nil
-	activeOpts = InitSessionOptions{}
-	activeCtx = nil
-	workspaceSandboxMode = ""
-	diagnosticSession = ""
-	diagnosticConfig = api.SessionConfig{}
-	displayedDiagnostics = nil
-	sessMu.Unlock()
+	s.activeClient = nil
+	s.activeOpts = InitSessionOptions{}
+	s.activeCtx = nil
+	s.workspaceSandboxMode = ""
+	s.diagnosticSession = ""
+	s.diagnosticConfig = api.SessionConfig{}
+	s.displayedDiagnostics = nil
+	s.sessMu.Unlock()
 
 	if prev != nil {
 		prev.stopAndWait()
 	}
 
-	session.Set(func(SessionState) SessionState {
+	s.session.Set(func(SessionState) SessionState {
 		return SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}}
 	})
 }
+
+func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
+	defaultStore.InitSession(ctx, c, opts)
+}
+
+func GetSession() SessionState { return defaultStore.GetSession() }
+
+func GetContext() api.ContextState { return defaultStore.GetContext() }
+
+func SetSession(sess *api.Session) { defaultStore.SetSession(sess) }
+
+func NewDraftSession(modelOverride string) { defaultStore.NewDraftSession(modelOverride) }
+
+func SwitchSession(sessionID string) { defaultStore.SwitchSession(sessionID) }
+
+func ForkSession(sessionID, title string) { defaultStore.ForkSession(sessionID, title) }
+
+func ResetSession() { defaultStore.ResetSession() }

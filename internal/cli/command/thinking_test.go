@@ -131,7 +131,7 @@ func TestThinkingAdaptive(t *testing.T) {
 
 	// Adaptive stays hidden from suggestions only when the model lacks it, so
 	// check both listings.
-	candidates, err := completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestThinkingToggleStillOffersOnlyToggle(t *testing.T) {
 	if err := r.Execute("/thinking adaptive"); err == nil || !strings.Contains(err.Error(), "adaptive thinking is not supported") {
 		t.Fatalf("adaptive on a toggle-only model: %v", err)
 	}
-	candidates, err := completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatalf("unexpected effort picker: %+v", slot.Data)
 	}
 	store.ClearSlot()
-	candidates, err := completeEffort(ctx, autocomplete.Request{})
+	candidates, err := NewRegistry().completeEffort(ctx, autocomplete.Request{})
 	if err != nil || len(candidates) != 4 || candidates[0].Description != "Provider hint" || candidates[1].Value != "custom" || candidates[1].Description != "" {
 		t.Fatalf("unexpected effort completion: %+v, %v", candidates, err)
 	}
@@ -269,7 +269,7 @@ func TestThinkingOffersEveryStrategyTheModelDeclares(t *testing.T) {
 		t.Fatalf("thinking: %+v", got)
 	}
 
-	candidates, err := completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}

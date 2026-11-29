@@ -27,15 +27,15 @@ func (r *Registry) registerProviderCommands() {
 		Aliases:     []string{"provider"},
 		Usage:       "/providers",
 		Description: "Browse, toggle, and manage configured model providers",
-		Handler:     handleProviders,
+		Handler:     r.handleProviders,
 	})
 }
 
-func handleProviders(args []string) error {
+func (r *Registry) handleProviders(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/providers does not accept arguments (run /providers to browse and manage configured providers)")
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return providersBrowser(providersBrowserProps{slotID: slotID})
@@ -196,8 +196,9 @@ var providersBrowser = trail.FC("ProvidersBrowser", func(props providersBrowserP
 })
 
 var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
-	c := store.Client()
+	c := st.Client()
 
 	providers, setProviders := kitex.UseState[[]api.WorkspaceProvider](nil)
 	loading, setLoading := kitex.UseState(true)
@@ -207,8 +208,8 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	clientReady := c != nil
 	kitex.UseEffect(func() {
 		if c == nil {
-			store.RemoveSlot(props.slotID)
-			store.AppendNotice("Client unavailable.")
+			st.RemoveSlot(props.slotID)
+			st.AppendNotice("Client unavailable.")
 			return
 		}
 		go func() {
@@ -222,7 +223,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			}
 			setLoading(false)
 		}()
-	}, []any{clientReady})
+	}, []any{st, clientReady})
 
 	runBusy := func(key string, fn func(ctx context.Context, report func(string))) {
 		if busy() != "" || c == nil {
@@ -250,7 +251,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 				return
 			}
 			setProviders(list)
-			refreshProviderWorkspaceContext(ctx)
+			refreshProviderWorkspaceContext(st, ctx)
 			state := "enabled"
 			if target {
 				state = "disabled"
@@ -273,7 +274,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 				return
 			}
 			setProviders(list)
-			refreshProviderWorkspaceContext(ctx)
+			refreshProviderWorkspaceContext(st, ctx)
 		})
 	}
 
@@ -319,7 +320,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 				return
 			}
 			setProviders(list)
-			refreshProviderWorkspaceContext(ctx)
+			refreshProviderWorkspaceContext(st, ctx)
 			report(message)
 			if route.pane == providersPaneCatalog {
 				popAfterSave()
@@ -353,10 +354,10 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			client: c,
 			onBack: back,
 			onCreated: func(created api.WorkspaceProvider, verdict string) {
-				store.RemoveSlot(props.slotID)
-				refreshProviderWorkspaceContext(context.Background())
-				store.AppendCommandOutput("/providers", "Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".")
-				store.AppendSkippedPresetAliasNotices(created.SkippedPresetAliases)
+				st.RemoveSlot(props.slotID)
+				refreshProviderWorkspaceContext(st, context.Background())
+				st.AppendCommandOutput("/providers", "Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".")
+				st.AppendSkippedPresetAliasNotices(created.SkippedPresetAliases)
 			},
 		})
 	case providersPaneAlias:
@@ -410,8 +411,8 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	}
 
 	closeBrowser := func() {
-		store.RemoveSlot(props.slotID)
-		store.AppendCommandOutput("/providers", "Exited /providers command")
+		st.RemoveSlot(props.slotID)
+		st.AppendCommandOutput("/providers", "Exited /providers command")
 	}
 	addProvider := func() { open(providersPaneAdd, "") }
 	if len(providers()) == 0 {

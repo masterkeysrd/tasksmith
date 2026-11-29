@@ -44,15 +44,15 @@ var mcpAuthScreen = trail.FC("MCPAuthScreen", func(props mcpAuthScreenProps) tra
 })
 
 // enqueueMCPBrowser opens the server browser with an optional status line.
-func enqueueMCPBrowser(notice string) {
-	enqueueMCPBrowserWithStore(notice, nil)
+func enqueueMCPBrowser(st *store.Store, notice string) {
+	enqueueMCPBrowserWithStore(st, notice, nil)
 }
 
 // enqueueMCPBrowserAuth opens the browser directly on the interactive
 // authorization screen for one server. Naming a server in the composer is already
 // the decision to authenticate it, so nothing is asked on the way in.
-func enqueueMCPBrowserAuth(name string) {
-	store.EnqueueSlot(store.SlotItem{
+func enqueueMCPBrowserAuth(st *store.Store, name string) {
+	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return mcpBrowser(mcpBrowserProps{
@@ -64,8 +64,8 @@ func enqueueMCPBrowserAuth(name string) {
 	})
 }
 
-func enqueueMCPBrowserWithStore(notice string, noticeStore *kites.Store[string]) {
-	store.EnqueueSlot(store.SlotItem{
+func enqueueMCPBrowserWithStore(st *store.Store, notice string, noticeStore *kites.Store[string]) {
+	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: func(slotID string) trail.Node {
 			return mcpBrowser(mcpBrowserProps{
@@ -964,7 +964,7 @@ func mcpInspectorHeight(termHeight int) int {
 
 // mcpOptionBPrompt renders the three-choice confirmation for a prohibited item.
 // The default choice is Cancel, so an accidental Enter changes nothing.
-func mcpOptionBPrompt(target mcpTarget, suffix string) components.PickerProps {
+func mcpOptionBPrompt(st *store.Store, target mcpTarget, suffix string) components.PickerProps {
 	message := mcpProhibitedMessage(target)
 	reason := mcpEnableManifestReason(target.server)
 
@@ -980,16 +980,16 @@ func mcpOptionBPrompt(target mcpTarget, suffix string) components.PickerProps {
 		})
 	}
 
-	release := store.RetainClipboardMedia(target.attachments)
+	release := st.RetainClipboardMedia(target.attachments)
 	props := components.NewPicker("Prohibited MCP item", options, func(opt uicomponents.Option) {
 		defer release()
 		switch opt.Value {
 		case "once":
-			runMCPTarget(target, suffix)
+			runMCPTarget(st, target, suffix)
 		case "manifest":
-			enableMCPPolicyAndRun(target, suffix)
+			enableMCPPolicyAndRun(st, target, suffix)
 		default:
-			store.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
+			st.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
 		}
 	})
 	props.Bindings = []uicomponents.KeyBinding{
@@ -999,7 +999,7 @@ func mcpOptionBPrompt(target mcpTarget, suffix string) components.PickerProps {
 	}
 	props.OnCancel = func() {
 		release()
-		store.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
+		st.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
 	}
 
 	scheme := theme.Get()
@@ -1021,6 +1021,7 @@ type mcpArgsPromptProps struct {
 // mcpArgsPrompt collects a prompt's arguments as a JSON object. A
 // single-argument prompt accepts a bare value, which is the common case.
 var mcpArgsPrompt = trail.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) trail.Node {
+	st := store.Use()
 	value, setValue := kitex.UseState(mcpPromptArgsTemplate(props.target))
 	inputRef := kitex.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
@@ -1030,7 +1031,7 @@ var mcpArgsPrompt = trail.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) tra
 		{Keys: []string{"enter"}, Label: "Run prompt", OnPress: func() {
 			args, err := parseMCPPromptArgs(props.target, value())
 			if err != nil {
-				store.AppendError("MCP", err.Error())
+				st.AppendError("MCP", err.Error())
 				return
 			}
 			if props.onSubmit != nil {
@@ -1242,6 +1243,7 @@ var mcpBrowser = trail.FC("MCPBrowser", func(props mcpBrowserProps) trail.Node {
 })
 
 var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	current := props.route
 	serversPtr := store.UseApp(func(s store.AppState) *[]api.MCPServer { return s.MCPServers })
@@ -1284,12 +1286,12 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	// in progress, which is when the view changes on its own. Client availability is
 	// a dependency so the initial fetch retries once a daemon connection exists; a nil
 	// deps slice would instead re-fetch on every render.
-	clientReady := store.Client() != nil
+	clientReady := st.Client() != nil
 	kitex.UseEffect(func() {
-		if _, err := refreshMCPServers(context.Background()); err != nil {
+		if _, err := refreshMCPServers(st, context.Background()); err != nil {
 			setNotice("Failed to load MCP servers: " + err.Error())
 		}
-	}, []any{clientReady})
+	}, []any{st, clientReady})
 
 	var servers []api.MCPServer
 	if serversPtr != nil {
@@ -1303,8 +1305,8 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		}
 	}
 	kitex.UseTimeout(func() {
-		_, _ = refreshMCPServers(context.Background())
-	}, 2*time.Second, []any{connecting, notice()})
+		_, _ = refreshMCPServers(st, context.Background())
+	}, 2*time.Second, []any{st, connecting, notice()})
 
 	// runBusy performs one action at a time and reports progress in the title.
 	runBusy := func(key string, fn func(ctx context.Context, notice func(string))) {
@@ -1323,11 +1325,11 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	doReload := func() {
 		runBusy("workspace", func(ctx context.Context, report func(string)) {
 			report("Reloading workspace…")
-			if err := store.ReloadWorkspace(ctx); err != nil {
+			if err := st.ReloadWorkspace(ctx); err != nil {
 				report("Failed to reload workspace: " + err.Error())
 				return
 			}
-			updated, err := refreshMCPServers(ctx)
+			updated, err := refreshMCPServers(st, ctx)
 			if err != nil {
 				report("Workspace reloaded, but the MCP listing failed: " + err.Error())
 				return
@@ -1346,14 +1348,14 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		}
 		runBusy(name, func(ctx context.Context, report func(string)) {
 			report("Restarting " + name + "…")
-			message, ok := restartMCPServer(ctx, name, nil)
+			message, ok := restartMCPServer(st, ctx, name, nil)
 			report("")
-			store.RemoveSlot(props.slotID)
+			st.RemoveSlot(props.slotID)
 			if ok {
-				store.AppendCommandOutput("/mcp", message)
+				st.AppendCommandOutput("/mcp", message)
 				return
 			}
-			store.AppendError("MCP", message)
+			st.AppendError("MCP", message)
 		})
 	}
 
@@ -1368,7 +1370,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		}
 		target := server.Enabled
 		runBusy("toggle:"+name, func(ctx context.Context, report func(string)) {
-			c := store.Client()
+			c := st.Client()
 			if c == nil {
 				report("No daemon connection; cannot update " + name)
 				return
@@ -1378,7 +1380,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 				report("Failed to update " + name + ": " + err.Error())
 				return
 			}
-			store.SetWorkspaceMCPServers(list)
+			st.SetWorkspaceMCPServers(list)
 			if target {
 				report("Disabled " + name + ".")
 			} else {
@@ -1402,7 +1404,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if flowRef.Current != nil {
 			flowRef.Current.cancel()
 		}
-		flowRef.Current = startMCPAuth(name, authStore)
+		flowRef.Current = startMCPAuth(st, name, authStore)
 	}
 
 	// leaveAuth stops this client's reporting and returns to wherever the user came
@@ -1416,7 +1418,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		// /mcp auth <name> opened this screen directly, so going back means leaving
 		// the browser too; there is nothing behind it to return to.
 		if props.initialAuthServer != "" {
-			store.RemoveSlot(props.slotID)
+			st.RemoveSlot(props.slotID)
 			return
 		}
 		nav.Reset(mcpRoute{})
@@ -1430,9 +1432,9 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			return
 		}
 		setAuthReported(true)
-		mcpAuthTimelineReport(authState)
-		store.RemoveSlot(props.slotID)
-	}, []any{authState.settled, authState.outcome})
+		mcpAuthTimelineReport(st, authState)
+		st.RemoveSlot(props.slotID)
+	}, []any{st, authState.settled, authState.outcome})
 
 	// /mcp auth <name> names the server to authorize, so the browser opens on that
 	// flow rather than on a list the user has already decided they did not want.
@@ -1441,7 +1443,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			return
 		}
 		doAuth(props.initialAuthServer)
-	}, []any{props.initialAuthServer})
+	}, []any{st, props.initialAuthServer})
 
 	// enableTool rewrites the server manifest to permit one prohibited tool, then
 	// refreshes the listing so the tool's detail view shows the new verdict without
@@ -1450,7 +1452,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	enableTool := func(server api.MCPServer, tool api.MCPToolSummary) {
 		name := mcpToolName(tool)
 		runBusy("enable:"+server.Name+":"+name, func(ctx context.Context, _ func(string)) {
-			c := store.Client()
+			c := st.Client()
 			if c == nil {
 				setToolNotice("No daemon connection; cannot update " + server.Path)
 				return
@@ -1462,7 +1464,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 				setToolNotice("Failed to enable " + name + " in " + server.Path + ": " + err.Error())
 				return
 			}
-			_, _ = refreshMCPServers(ctx)
+			_, _ = refreshMCPServers(st, ctx)
 			setToolNotice("Enabled " + name + " in " + server.Path + ".")
 		})
 	}
@@ -1475,8 +1477,8 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			nav.Push(mcpRoute{pane: mcpPaneArgs, server: target.server.Name, item: target.name})
 			return
 		}
-		store.RemoveSlot(props.slotID)
-		confirmMCPSubmission(target, "")
+		st.RemoveSlot(props.slotID)
+		confirmMCPSubmission(st, target, "")
 	}
 
 	server, found := findMCPServer(servers, current.server)
@@ -1516,8 +1518,8 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			onSubmit: func(args map[string]string) {
 				submission := target
 				submission.args = args
-				store.RemoveSlot(props.slotID)
-				confirmMCPSubmission(submission, "")
+				st.RemoveSlot(props.slotID)
+				confirmMCPSubmission(st, submission, "")
 			},
 			onCancel: nav.Pop,
 		})
@@ -1590,7 +1592,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		return mcpEmptyNotice(mcpEmptyNoticeProps{
 			title:    "Manage MCP servers (0 configured)",
 			message:  message,
-			action:   func() { store.RemoveSlot(props.slotID) },
+			action:   func() { st.RemoveSlot(props.slotID) },
 			onReload: doReload,
 		})
 	}
@@ -1672,8 +1674,8 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		"ctrl+r": func(_ uicomponents.Option) { doReload() },
 	}
 	pickerProps.OnCancel = func() {
-		store.RemoveSlot(props.slotID)
-		store.AppendCommandOutput("/mcp", "Exited /mcp command")
+		st.RemoveSlot(props.slotID)
+		st.AppendCommandOutput("/mcp", "Exited /mcp command")
 	}
 
 	return components.Picker(pickerProps)

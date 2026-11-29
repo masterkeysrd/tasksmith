@@ -311,7 +311,7 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 	defer acc.mu.Unlock()
 	for _, existing := range acc.permissions {
 		if !slices.ContainsFunc(requests, func(req api.PermissionRequest) bool { return req.ID == existing.ID }) {
-			RemoveSlot(permSlotID(existing.ID))
+			acc.store.RemoveSlot(permSlotID(existing.ID))
 		}
 	}
 	acc.permissions = slices.DeleteFunc(acc.permissions, func(existing api.PermissionRequest) bool {
@@ -331,8 +331,8 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 }
 
 // SeedQueue imports initial queue items (e.g. from session state) into the active conversation queue.
-func SeedQueue(items []api.QueueItem) {
-	globalConversation.SeedQueue(items)
+func (s *Store) SeedQueue(items []api.QueueItem) {
+	s.conversation.SeedQueue(items)
 }
 
 // SeedQueue imports initial queue items (e.g. from session state) into the active conversation queue.
@@ -344,8 +344,8 @@ func (acc *conversationAccumulator) SeedQueue(items []api.QueueItem) {
 }
 
 // SeedTodos imports initial todos (e.g. from session state) into the active conversation checklist.
-func SeedTodos(items []api.TodoItem) {
-	globalConversation.SeedTodos(items)
+func (s *Store) SeedTodos(items []api.TodoItem) {
+	s.conversation.SeedTodos(items)
 }
 
 // SeedTodos imports initial todos (e.g. from session state) into the active conversation checklist.
@@ -361,7 +361,7 @@ func (acc *conversationAccumulator) SeedQuestions(requests []api.QuestionRequest
 	defer acc.mu.Unlock()
 	for _, existing := range acc.questions {
 		if !slices.ContainsFunc(requests, func(r api.QuestionRequest) bool { return r.ID == existing.ID }) {
-			RemoveSlot(questionSlotID(existing.ID))
+			acc.store.RemoveSlot(questionSlotID(existing.ID))
 		}
 	}
 	acc.questions = slices.DeleteFunc(acc.questions, func(r api.QuestionRequest) bool {
@@ -388,7 +388,7 @@ func (acc *conversationAccumulator) SeedPlanReviews(requests []api.PlanReviewReq
 	defer acc.mu.Unlock()
 	for _, existing := range acc.planReviews {
 		if !slices.ContainsFunc(requests, func(r api.PlanReviewRequest) bool { return r.ID == existing.ID }) {
-			RemoveSlot(planReviewSlotID(existing.ID))
+			acc.store.RemoveSlot(planReviewSlotID(existing.ID))
 		}
 	}
 	acc.planReviews = slices.DeleteFunc(acc.planReviews, func(r api.PlanReviewRequest) bool {
@@ -526,3 +526,7 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 	}
 	return nil
 }
+
+func SeedQueue(items []api.QueueItem) { defaultStore.SeedQueue(items) }
+
+func SeedTodos(items []api.TodoItem) { defaultStore.SeedTodos(items) }

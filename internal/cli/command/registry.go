@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -31,13 +33,19 @@ type Command struct {
 
 // Registry maintains the collection of REPL slash commands.
 type Registry struct {
+	store    *store.Store
 	commands []Command
 	byName   map[string]int
 }
 
 // NewRegistry constructs a Registry pre-populated with all built-in REPL commands.
-func NewRegistry() *Registry {
+func NewRegistry(stores ...*store.Store) *Registry {
+	st := store.Default()
+	if len(stores) > 0 && stores[0] != nil {
+		st = stores[0]
+	}
 	r := &Registry{
+		store:  st,
 		byName: make(map[string]int),
 	}
 	r.registerBuiltins()

@@ -51,21 +51,21 @@ func TestFailFastWhenOffline(t *testing.T) {
 
 	// Send should fail fast without sending to client
 	Send("hello world")
-	if globalConversation.status != StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", globalConversation.status)
+	if defaultStore.conversation.status != StreamFailed {
+		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
 	}
-	if globalConversation.err == nil || !strings.Contains(globalConversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", globalConversation.err)
+	if defaultStore.conversation.err == nil || !strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
+		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
 	}
 
 	// SendCommand should fail fast without sending
 	ResetStream()
 	SendCommand("ls -la")
-	if globalConversation.status != StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", globalConversation.status)
+	if defaultStore.conversation.status != StreamFailed {
+		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
 	}
-	if globalConversation.err == nil || !strings.Contains(globalConversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", globalConversation.err)
+	if defaultStore.conversation.err == nil || !strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
+		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
 	}
 
 	// SendCompact should fail fast

@@ -34,6 +34,7 @@ type TrustPromptProps struct {
 }
 
 var inlineTrustPrompt = trail.FC("InlineTrustPrompt", func(status api.WorkspaceStatus) trail.Node {
+	st := store.Use()
 	sheet := styles.UseCommon()
 	failure, setFailure := kitex.UseState("")
 	return kitex.Fragment(
@@ -46,13 +47,13 @@ var inlineTrustPrompt = trail.FC("InlineTrustPrompt", func(status api.WorkspaceS
 				switch decision {
 				case TrustDecisionFolder, TrustDecisionParent:
 					scope := api.TrustScope(decision)
-					if err := store.TrustWorkspace(context.Background(), store.Client(), scope, status); err != nil {
+					if err := st.TrustWorkspace(context.Background(), st.Client(), scope, status); err != nil {
 						setFailure("Could not trust workspace: " + err.Error())
 					}
 				case TrustDecisionRestricted:
-					store.DismissWorkspaceTrust()
+					st.DismissWorkspaceTrust()
 				case TrustDecisionExit:
-					store.RequestExit()
+					st.RequestExit()
 				}
 			},
 		}),

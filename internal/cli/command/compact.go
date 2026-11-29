@@ -2,8 +2,6 @@ package command
 
 import (
 	"strings"
-
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func (r *Registry) registerCompactCommand() {
@@ -11,12 +9,12 @@ func (r *Registry) registerCompactCommand() {
 		Name:        "compact",
 		Usage:       "/compact [focus]",
 		Description: "Compact conversation history to free context",
-		Handler:     handleCompact,
+		Handler:     r.handleCompact,
 	})
 }
 
-func handleCompact(args []string) error {
+func (r *Registry) handleCompact(args []string) error {
 	focus := strings.TrimSpace(strings.Join(args, " "))
-	store.SendCompact(focus)
+	r.store.SendCompact(focus)
 	return nil
 }

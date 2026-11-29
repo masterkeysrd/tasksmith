@@ -25,12 +25,12 @@ func (r *Registry) registerTaskCommands() {
 		Name:        "tasks",
 		Usage:       "/tasks",
 		Description: "List and manage background tasks",
-		Handler:     handleTasks,
+		Handler:     r.handleTasks,
 	})
 }
 
-func handleTasks(_ []string) error {
-	store.EnqueueSlot(store.SlotItem{
+func (r *Registry) handleTasks(_ []string) error {
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: TasksBrowser,
 	})
@@ -89,6 +89,7 @@ func newTaskOutputStyles(s *theme.Scheme) taskOutputStyles {
 }
 
 var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) trail.Node {
+	st := store.Use()
 	t := props.task
 	sheet := styles.Use(newTaskOutputStyles)
 	output, setOutput := kitex.UseState("")
@@ -100,7 +101,7 @@ var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) 
 		go func() {
 			defer setIsStreaming(false)
 			var acc string
-			for chunk, err := range store.StreamTaskOutput(ctx, t.ID) {
+			for chunk, err := range st.StreamTaskOutput(ctx, t.ID) {
 				if err != nil {
 					break
 				}
@@ -110,7 +111,7 @@ var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) 
 			}
 		}()
 		return cancel
-	}, []any{t.ID})
+	}, []any{st, t.ID})
 
 	killLabel := "Kill task"
 	if !taskCanKill(t.Status) {
@@ -121,7 +122,7 @@ var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) 
 		{Keys: []string{"x"}, Label: killLabel, OnPress: func() {
 			if taskCanKill(t.Status) {
 				setNotice("")
-				_ = store.KillTask(t.ID)
+				_ = st.KillTask(t.ID)
 			} else {
 				setNotice(fmt.Sprintf("Task is already %s.", t.Status))
 			}
@@ -195,6 +196,7 @@ type tasksListProps struct {
 }
 
 var tasksList = trail.FC("TasksList", func(props tasksListProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	tasks := store.UseTasks()
 	title, toggleLabel := "Background Tasks", "Show all"
@@ -212,7 +214,7 @@ var tasksList = trail.FC("TasksList", func(props tasksListProps) trail.Node {
 			hasKillable = hasKillable || active
 		}
 	}
-	closeList := func() { store.RemoveSlot(props.slotID) }
+	closeList := func() { st.RemoveSlot(props.slotID) }
 	emptyBindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a"}, Label: toggleLabel, Disabled: len(tasks) == 0 && !props.showAll, OnPress: props.toggle},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},
@@ -240,7 +242,7 @@ var tasksList = trail.FC("TasksList", func(props tasksListProps) trail.Node {
 	picker.Keys = map[string]func(uicomponents.Option){"a": func(uicomponents.Option) { props.toggle() }}
 	picker.OnCancel = func() {
 		closeList()
-		store.AppendCommandOutput("/tasks", "Exited /tasks command")
+		st.AppendCommandOutput("/tasks", "Exited /tasks command")
 	}
 	picker.ConfirmActions = map[string]components.ConfirmAction{
 		"x": {
@@ -253,7 +255,7 @@ var tasksList = trail.FC("TasksList", func(props tasksListProps) trail.Node {
 			Prompt: func(opt uicomponents.Option) string { return "Kill background task " + opt.Label + "?" },
 			OnConfirm: func(opt uicomponents.Option) {
 				if taskCanKill(statuses[opt.Value]) {
-					_ = store.KillTask(opt.Value)
+					_ = st.KillTask(opt.Value)
 				}
 			},
 		},

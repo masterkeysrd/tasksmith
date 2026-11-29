@@ -24,38 +24,35 @@ import (
 )
 
 func (r *Registry) registerSubagentCommands() {
-	r.Register(Command{
-		Name:        "subagents",
-		Aliases:     []string{"subagent"},
-		Usage:       "/subagents",
-		Description: "List and inspect subagents",
-		Handler:     handleSubagents,
-	})
-}
-
-func handleSubagents(_ []string) error {
-	store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
-		Data: SubagentsBrowser,
-	})
-	return nil
-}
-
-func init() {
-	store.SetSubagentOpener(func(subagentID string) {
-		store.EnqueueSlot(store.SlotItem{
+	r.store.SetSubagentOpener(func(subagentID string) {
+		r.store.EnqueueSlot(store.SlotItem{
 			ID:   "subagent-viewer-" + subagentID,
 			Kind: store.SlotKindPicker,
 			Data: func(slotID string) trail.Node {
 				return SubagentViewer(SubagentViewerProps{
 					SubagentID: subagentID,
 					OnClose: func() {
-						store.RemoveSlot(slotID)
+						r.store.RemoveSlot(slotID)
 					},
 				})
 			},
 		})
 	})
+	r.Register(Command{
+		Name:        "subagents",
+		Aliases:     []string{"subagent"},
+		Usage:       "/subagents",
+		Description: "List and inspect subagents",
+		Handler:     r.handleSubagents,
+	})
+}
+
+func (r *Registry) handleSubagents(_ []string) error {
+	r.store.EnqueueSlot(store.SlotItem{
+		Kind: store.SlotKindPicker,
+		Data: SubagentsBrowser,
+	})
+	return nil
 }
 
 func formatSubagentStatus(s api.SessionStatus) string {
@@ -104,6 +101,7 @@ func newSubagentViewerStyles(s *theme.Scheme) subagentViewerStyles {
 
 // SubagentViewer renders a live, non-static, navigable chat view of a subagent session.
 var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) trail.Node {
+	st := store.Use()
 	sheet := styles.Use(newSubagentViewerStyles)
 	allSubs := store.UseSubagents()
 	var sub *api.Session
@@ -120,8 +118,8 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 	}
 
 	conv := kitex.UseMemo(func() *store.SubagentConversation {
-		return store.NewSubagentConversation(props.SubagentID)
-	}, []any{props.SubagentID})
+		return st.NewSubagentConversation(props.SubagentID)
+	}, []any{st, props.SubagentID})
 
 	rev, setRev := kitex.UseState(0)
 	revCounter := kitex.UseMemo(func() *atomic.Int64 {
@@ -137,7 +135,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 
 	kitex.UseEffectCleanup(func() func() {
 		ctx, cancel := context.WithCancel(context.Background())
-		c := store.Client()
+		c := st.Client()
 		if c == nil {
 			return cancel
 		}
@@ -162,7 +160,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 			}
 		}()
 		return cancel
-	}, []any{props.SubagentID})
+	}, []any{st, props.SubagentID})
 
 	var perms []api.PermissionRequest
 	var questions []api.QuestionRequest
@@ -201,7 +199,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 		{
 			Keys: []string{"x"}, Label: "Kill subagent",
 			Disabled: hasPrompt || sub == nil || sub.Status == api.StatusIdle,
-			OnPress:  func() { _ = store.KillSubagent(props.SubagentID) },
+			OnPress:  func() { _ = st.KillSubagent(props.SubagentID) },
 		},
 		{Keys: []string{"esc", "escape"}, Label: "Return", OnPress: props.OnClose},
 	}, !planReviewActive)
@@ -222,7 +220,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 			status = sub.Status
 		}
 		if sub.WorkDir != "" {
-			mainSess := store.GetSession().Session
+			mainSess := st.GetSession().Session
 			if mainSess != nil && mainSess.WorkDir != "" && sub.WorkDir != mainSess.WorkDir {
 				isWorktree = true
 			}
@@ -292,7 +290,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 			Request: perms[0],
 			OnDecision: func(req api.PermissionRequest, dec api.PermissionDecision) {
 				conv.RemovePermission(req.ID)
-				store.DecideSubagentPermission(props.SubagentID, req, dec)
+				st.DecideSubagentPermission(props.SubagentID, req, dec)
 			},
 		})
 	} else if len(questions) > 0 {
@@ -300,14 +298,14 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 			Request: questions[0],
 			OnSubmit: func(req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
 				conv.RemoveQuestion(req.ID)
-				store.SubmitSubagentQuestion(props.SubagentID, req, resp, done)
+				st.SubmitSubagentQuestion(props.SubagentID, req, resp, done)
 			},
 		})
 	} else if len(reviews) > 0 {
 		promptNode = components.PlanReviewPrompt(components.PlanReviewPromptProps{
 			Request: reviews[0],
 			OnSubmit: func(req api.PlanReviewRequest, dec api.PlanReviewDecision, done func(error)) {
-				store.SubmitSubagentPlanReview(props.SubagentID, req, dec, func(err error) {
+				st.SubmitSubagentPlanReview(props.SubagentID, req, dec, func(err error) {
 					if err == nil {
 						conv.RemovePlanReview(req.ID)
 						if cur := subSession(); cur != nil && len(cur.PendingPlanReviews) > 0 {
@@ -340,9 +338,10 @@ type emptySubagentsViewProps struct {
 }
 
 var emptySubagentsView = trail.FC("EmptySubagentsView", func(props emptySubagentsViewProps) trail.Node {
+	st := store.Use()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a"}, Label: props.toggleLabel, Disabled: !props.hasAllSubagents, OnPress: props.onToggle},
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { store.RemoveSlot(props.slotID) }},
+		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
 	}, true)
 	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.emptyMsg, Bindings: bindings})
 })
@@ -379,6 +378,7 @@ var subagentDetailView = trail.FC("SubagentDetailView", func(id string) trail.No
 })
 
 var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
 	allSubs := store.UseSubagents()
@@ -419,7 +419,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 		})
 	}
 
-	mainSess := store.GetSession().Session
+	mainSess := st.GetSession().Session
 	opts := make([]uicomponents.Option, len(visibleSubs))
 	for i, s := range visibleSubs {
 		timeStr := "--:--:--"
@@ -493,8 +493,8 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 		},
 	}
 	pickerProps.OnCancel = func() {
-		store.RemoveSlot(props.slotID)
-		store.AppendCommandOutput("/subagents", "Exited /subagents command")
+		st.RemoveSlot(props.slotID)
+		st.AppendCommandOutput("/subagents", "Exited /subagents command")
 	}
 	pickerProps.ConfirmActions = map[string]components.ConfirmAction{
 		"x": {
@@ -521,7 +521,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 				return ""
 			},
 			OnConfirm: func(opt uicomponents.Option) {
-				_ = store.KillSubagent(opt.Value)
+				_ = st.KillSubagent(opt.Value)
 			},
 		},
 	}

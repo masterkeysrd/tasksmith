@@ -18,38 +18,38 @@ import (
 // GetSession/Timeline so events published during the snapshot fetch are
 // replayed from the daemon's ring instead of falling into the gap between the
 // fetch and the subscription. An empty since subscribes live-only.
-func stopSessionStreamWatcher() {
-	sessMu.Lock()
-	if streamCancel != nil {
-		streamCancel()
-		streamCancel = nil
+func (s *Store) stopSessionStreamWatcher() {
+	s.sessMu.Lock()
+	if s.streamCancel != nil {
+		s.streamCancel()
+		s.streamCancel = nil
 	}
-	done := streamDone
-	streamDone = nil
-	sessMu.Unlock()
+	done := s.streamDone
+	s.streamDone = nil
+	s.sessMu.Unlock()
 	if done != nil {
 		<-done
 	}
 }
 
-func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since string) {
-	sessMu.Lock()
-	if activeLifecycle != lc || activeClient == nil || sessionID == "" {
-		sessMu.Unlock()
+func (s *Store) startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since string) {
+	s.sessMu.Lock()
+	if s.activeLifecycle != lc || s.activeClient == nil || sessionID == "" {
+		s.sessMu.Unlock()
 		return
 	}
-	if streamCancel != nil {
-		streamCancel()
+	if s.streamCancel != nil {
+		s.streamCancel()
 	}
 	watchCtx, cancel := context.WithCancel(lc.ctx)
 	done := make(chan struct{})
-	streamDone = done
-	streamCancel = cancel
-	c := activeClient
-	sessMu.Unlock()
+	s.streamDone = done
+	s.streamCancel = cancel
+	c := s.activeClient
+	s.sessMu.Unlock()
 
 	lc.goRun(func(context.Context) {
-		loadSessionUsage(watchCtx, c, sessionID)
+		s.loadSessionUsage(watchCtx, c, sessionID)
 	})
 
 	if !lc.goRun(func(context.Context) {
@@ -66,32 +66,32 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 					}
 					if client.IsNeedSync(err) {
 						resyncSince := client.NewCursor()
-						loadSessionUsage(watchCtx, c, sessionID)
+						s.loadSessionUsage(watchCtx, c, sessionID)
 						sess, sessErr := c.GetSession(watchCtx, sessionID)
 						if watchCtx.Err() != nil {
 							return
 						}
 						if sessErr == nil && sess != nil {
-							SetSession(sess)
+							s.SetSession(sess)
 						}
 						if tl, tlErr := c.Timeline(watchCtx, sessionID); tlErr == nil {
 							if watchCtx.Err() != nil {
 								return
 							}
 							if sessErr == nil && sess != nil {
-								globalConversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
+								s.conversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
 							} else {
-								globalConversation.loadTimeline(tl)
+								s.conversation.loadTimeline(tl)
 							}
 						}
 						if watchCtx.Err() != nil {
 							return
 						}
 						if sessErr == nil && sess != nil {
-							globalConversation.reconcilePermissions(sess.PendingPermissions)
-							globalConversation.SeedQuestions(sess.PendingQuestions)
-							globalConversation.SeedPlanReviews(sess.PendingPlanReviews)
-							globalConversation.ReconcileStreamStatus(sess)
+							s.conversation.reconcilePermissions(sess.PendingPermissions)
+							s.conversation.SeedQuestions(sess.PendingQuestions)
+							s.conversation.SeedPlanReviews(sess.PendingPlanReviews)
+							s.conversation.ReconcileStreamStatus(sess)
 						}
 						since = resyncSince
 					}
@@ -103,7 +103,7 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 				if ev.ID != "" {
 					since = ev.ID
 				}
-				globalConversation.applyEvent(ev)
+				s.conversation.applyEvent(ev)
 			}
 			select {
 			case <-watchCtx.Done():
@@ -117,14 +117,14 @@ func startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since str
 	}
 }
 
-func startSessionsWatcher(lc *sessionLifecycle) {
-	sessMu.Lock()
-	if activeLifecycle != lc || activeClient == nil {
-		sessMu.Unlock()
+func (s *Store) startSessionsWatcher(lc *sessionLifecycle) {
+	s.sessMu.Lock()
+	if s.activeLifecycle != lc || s.activeClient == nil {
+		s.sessMu.Unlock()
 		return
 	}
-	c := activeClient
-	sessMu.Unlock()
+	c := s.activeClient
+	s.sessMu.Unlock()
 
 	lc.goRun(func(ctx context.Context) {
 		var since string
@@ -142,14 +142,14 @@ func startSessionsWatcher(lc *sessionLifecycle) {
 						break
 					}
 					if !isDaemonHealthy(ctx, c) {
-						if ctx.Err() != nil || !isActiveLifecycle(lc) {
+						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 							return
 						}
-						if GetApp().DaemonStatus == DaemonConnected {
-							SetDaemonStatus(DaemonDisconnected)
-							st := GetStream()
+						if s.GetApp().DaemonStatus == DaemonConnected {
+							s.SetDaemonStatus(DaemonDisconnected)
+							st := s.GetStream()
 							if st.Streaming || st.WaitingPermission || st.WaitingQuestion || st.WaitingPlanReview || st.PendingCommand != "" {
-								CancelTurn()
+								s.CancelTurn()
 							}
 						}
 
@@ -164,27 +164,27 @@ func startSessionsWatcher(lc *sessionLifecycle) {
 						}
 						ticker.Stop()
 
-						if ctx.Err() != nil || !isActiveLifecycle(lc) {
+						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 							return
 						}
 						since = ""
-						resyncDaemonState(ctx, c, lc)
-						if ctx.Err() != nil || !isActiveLifecycle(lc) {
+						s.resyncDaemonState(ctx, c, lc)
+						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 							return
 						}
-						SetDaemonStatus(DaemonConnected)
+						s.SetDaemonStatus(DaemonConnected)
 					}
 					break
 				}
-				if ctx.Err() != nil || !isActiveLifecycle(lc) {
+				if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 					return
 				}
 				if ev.ID != "" {
 					since = ev.ID
 				}
-				if p, ok := ev.Payload.(api.SessionUpdatedEvent); ok && applySessionUpdate(p.Session) {
+				if p, ok := ev.Payload.(api.SessionUpdatedEvent); ok && s.applySessionUpdate(p.Session) {
 					if ws, err := c.GetWorkspace(ctx); err == nil {
-						updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
+						s.updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
 					}
 				}
 			}
@@ -197,32 +197,32 @@ func startSessionsWatcher(lc *sessionLifecycle) {
 	})
 }
 
-func applySessionUpdate(updated api.Session) bool {
-	navigation.Lock()
-	defer navigation.Unlock()
-	current := GetSession().Session
+func (s *Store) applySessionUpdate(updated api.Session) bool {
+	s.navigation.Lock()
+	defer s.navigation.Unlock()
+	current := s.GetSession().Session
 	if current == nil {
 		return false
 	}
 	if current.ID == updated.ID {
-		SetSession(&updated)
-		showSessionDiagnostics(&updated, false)
+		s.SetSession(&updated)
+		s.showSessionDiagnostics(&updated, false)
 		return true
 	}
 	if updated.ParentID == current.ID {
-		UpsertSubagent(updated)
-		refreshSubagentState()
+		s.UpsertSubagent(updated)
+		s.refreshSubagentState()
 	}
 	return false
 }
 
 // UpsertTask updates an existing task in SessionState by ID, or appends it.
-func UpsertTask(task api.Task) {
-	session.Set(func(s SessionState) SessionState {
+func (s *Store) UpsertTask(task api.Task) {
+	s.session.Set(func(state SessionState) SessionState {
 		var current []api.Task
-		if s.Tasks != nil {
-			current = make([]api.Task, len(*s.Tasks))
-			copy(current, *s.Tasks)
+		if state.Tasks != nil {
+			current = make([]api.Task, len(*state.Tasks))
+			copy(current, *state.Tasks)
 		}
 		found := false
 		for i, t := range current {
@@ -235,11 +235,11 @@ func UpsertTask(task api.Task) {
 		if !found {
 			current = append(current, task)
 		}
-		s.Tasks = &current
-		if s.Session != nil {
-			s.Session.Tasks = current
+		state.Tasks = &current
+		if state.Session != nil {
+			state.Session.Tasks = current
 		}
-		return s
+		return state
 	})
 }
 
@@ -267,8 +267,8 @@ func UseRunningTasks() []api.Task {
 }
 
 // GetTasks returns a snapshot of background tasks for the active session.
-func GetTasks() []api.Task {
-	st := GetSession()
+func (s *Store) GetTasks() []api.Task {
+	st := s.GetSession()
 	if st.Tasks == nil {
 		return nil
 	}
@@ -276,8 +276,8 @@ func GetTasks() []api.Task {
 }
 
 // GetRunningTasks returns a snapshot of active running and pending tasks for the active session.
-func GetRunningTasks() []api.Task {
-	all := GetTasks()
+func (s *Store) GetRunningTasks() []api.Task {
+	all := s.GetTasks()
 	var running []api.Task
 	for _, t := range all {
 		if t.Status == api.TaskStatusRunning || t.Status == api.TaskStatusPending {
@@ -288,16 +288,16 @@ func GetRunningTasks() []api.Task {
 }
 
 // KillTask sends a kill request for an active background task in the active session.
-func KillTask(taskID string) error {
+func (s *Store) KillTask(taskID string) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
 		return errors.New("repl: task ID must not be empty")
 	}
-	sessMu.Lock()
-	c := activeClient
-	ctx := activeCtx
-	sess := GetSession().Session
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	c := s.activeClient
+	ctx := s.activeCtx
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
 		return errors.New("repl: no active session")
@@ -309,11 +309,11 @@ func KillTask(taskID string) error {
 }
 
 // StreamTaskOutput streams live output chunks for a background task.
-func StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
-	sessMu.Lock()
-	c := activeClient
-	sess := GetSession().Session
-	sessMu.Unlock()
+func (s *Store) StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
+	s.sessMu.Lock()
+	c := s.activeClient
+	sess := s.GetSession().Session
+	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
 		return func(yield func(string, error) bool) {
@@ -324,25 +324,25 @@ func StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, erro
 }
 
 // SetClient sets the active daemon client in the session store.
-func SetClient(c *client.Client) {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	activeClient = c
+func (s *Store) SetClient(c *client.Client) {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	s.activeClient = c
 }
 
 // Client returns the currently active daemon client, if any.
-func Client() *client.Client {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	return activeClient
+func (s *Store) Client() *client.Client {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	return s.activeClient
 }
 
 // SocketPath returns the Unix domain socket path of the active client, if any.
-func SocketPath() string {
-	sessMu.Lock()
-	defer sessMu.Unlock()
-	if activeClient != nil {
-		return activeClient.SocketPath()
+func (s *Store) SocketPath() string {
+	s.sessMu.Lock()
+	defer s.sessMu.Unlock()
+	if s.activeClient != nil {
+		return s.activeClient.SocketPath()
 	}
 	return ""
 }
@@ -357,137 +357,129 @@ func isDaemonHealthy(ctx context.Context, c *client.Client) bool {
 	return err == nil
 }
 
-func resyncDaemonState(ctx context.Context, c *client.Client, lc *sessionLifecycle) {
-	if c == nil || ctx.Err() != nil || !isActiveLifecycle(lc) {
+func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *sessionLifecycle) {
+	if c == nil || ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 		return
 	}
 	if ws, err := c.GetWorkspace(ctx); err == nil && ws != nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
-		SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
-		sessMu.Lock()
-		workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
-		sessMu.Unlock()
-		SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+		s.updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
+		s.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+		s.sessMu.Lock()
+		s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
+		s.sessMu.Unlock()
+		s.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
 	}
 	// A resync follows a daemon restart, so MCP connections are starting over and
 	// the cached health is stale; re-list and keep watching while they settle.
 	if servers, err := c.ListMCPs(ctx); err == nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SetWorkspaceMCPServers(servers)
-		watchMCPSettlement(ctx, c, servers, lc)
+		s.SetWorkspaceMCPServers(servers)
+		s.watchMCPSettlement(ctx, c, servers, lc)
 	}
 	if cmds, err := c.ListCommands(ctx); err == nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SetWorkspaceCommands(cmds)
+		s.SetWorkspaceCommands(cmds)
 	}
 	if skills, err := c.ListSkills(ctx); err == nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SetWorkspaceSkills(skills)
+		s.SetWorkspaceSkills(skills)
 	}
 	if rules, err := c.ListRules(ctx); err == nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SetWorkspaceRules(rules)
+		s.SetWorkspaceRules(rules)
 	}
 	if agents, err := c.ListAgents(ctx); err == nil {
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		SetWorkspaceAgents(agents)
+		s.SetWorkspaceAgents(agents)
 	}
-	if ctx.Err() != nil || !isActiveLifecycle(lc) {
+	if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 		return
 	}
-	refreshWorkspaceTools(ctx, c, effectiveToolAgent())
+	s.refreshWorkspaceTools(ctx, c, s.effectiveToolAgent())
 
-	sessMu.Lock()
-	sess := GetSession().Session
-	opts := activeOpts
-	sessMu.Unlock()
+	s.sessMu.Lock()
+	sess := s.GetSession().Session
+	opts := s.activeOpts
+	s.sessMu.Unlock()
 
-	if ctx.Err() != nil || !isActiveLifecycle(lc) {
+	if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 		return
 	}
 
 	if sess == nil {
-		cfg := GetSession().Config
+		cfg := s.GetSession().Config
 		cfg.Agent, cfg.Model = opts.Agent, opts.Model
-		session.Set(func(s SessionState) SessionState {
-			s.Config = cfg
-			s.SandboxMode = draftSandboxMode()
-			return s
+		s.session.Set(func(state SessionState) SessionState {
+			state.Config = cfg
+			state.SandboxMode = s.draftSandboxMode()
+			return state
 		})
 
 		ws, _ := c.GetWorkspace(ctx)
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
 		if ws != nil && strings.TrimSpace(cfg.Agent) == "" && strings.TrimSpace(cfg.Model) == "" {
-			SetSessionModelInfo(ws.DefaultModel, cfg.Thinking)
+			s.SetSessionModelInfo(ws.DefaultModel, cfg.Thinking)
 		} else {
-			updateDraftModel(ctx, c, cfg)
+			s.updateDraftModel(ctx, c, cfg)
 		}
 	} else {
-		generation := navigationGeneration()
+		generation := s.navigationGeneration()
 		watchSince := client.NewCursor()
 		loadedSess, sessErr := c.GetSession(ctx, sess.ID)
 		tl, timelineErr := c.Timeline(ctx, sess.ID)
-		navigation.Lock()
-		defer navigation.Unlock()
-		current := GetSession().Session
-		if generation != navigation.generation || current == nil || current.ID != sess.ID ||
-			ctx.Err() != nil || !isActiveLifecycle(lc) {
+		s.navigation.Lock()
+		defer s.navigation.Unlock()
+		current := s.GetSession().Session
+		if generation != s.navigation.generation || current == nil || current.ID != sess.ID ||
+			ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		stopSessionStreamWatcher()
+		s.stopSessionStreamWatcher()
 		if sessErr == nil {
-			SetSession(loadedSess)
+			s.SetSession(loadedSess)
 			sess = loadedSess
 		}
 		if timelineErr == nil {
-			globalConversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
+			s.conversation.loadTimelineSnapshot(sess, tl, sess.PendingQuestions, sess.PendingPlanReviews)
 		}
-		if ctx.Err() != nil || !isActiveLifecycle(lc) {
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
 		if len(sess.PendingPermissions) > 0 {
-			globalConversation.SeedPermissions(sess.PendingPermissions)
+			s.conversation.SeedPermissions(sess.PendingPermissions)
 		}
-		globalConversation.SeedQuestions(sess.PendingQuestions)
-		globalConversation.SeedPlanReviews(sess.PendingPlanReviews)
+		s.conversation.SeedQuestions(sess.PendingQuestions)
+		s.conversation.SeedPlanReviews(sess.PendingPlanReviews)
 		if len(sess.Queue) > 0 {
-			SeedQueue(sess.Queue)
+			s.SeedQueue(sess.Queue)
 		}
 		if len(sess.Todos) > 0 {
-			SeedTodos(sess.Todos)
+			s.SeedTodos(sess.Todos)
 		}
-		globalConversation.ReconcileStreamStatus(sess)
-		showSessionDiagnostics(sess, false)
-		startSessionStreamWatcher(lc, sess.ID, watchSince)
+		s.conversation.ReconcileStreamStatus(sess)
+		s.showSessionDiagnostics(sess, false)
+		s.startSessionStreamWatcher(lc, sess.ID, watchSince)
 	}
 }
 
-// mcpSettleInterval and mcpSettleTimeout bound the background poll that waits for
-// MCP servers still connecting when a session initializes. They are variables so
-// tests can watch a whole settle without waiting out a real connect budget.
-var (
-	mcpSettleInterval = 400 * time.Millisecond
-	mcpSettleTimeout  = 10 * time.Second
-)
-
 // watchMCPSettlement refreshes the cached MCP listing in the background until no
 // server is still connecting, the wait expires, or the session context ends.
-func watchMCPSettlement(ctx context.Context, c *client.Client, servers []api.MCPServer, lc *sessionLifecycle) {
+func (s *Store) watchMCPSettlement(ctx context.Context, c *client.Client, servers []api.MCPServer, lc *sessionLifecycle) {
 	if !hasConnectingMCP(servers) {
 		return
 	}
@@ -498,8 +490,8 @@ func watchMCPSettlement(ctx context.Context, c *client.Client, servers []api.MCP
 			stop := context.AfterFunc(ctx, cancel)
 			defer stop()
 		}
-		deadline := time.Now().Add(mcpSettleTimeout)
-		ticker := time.NewTicker(mcpSettleInterval)
+		deadline := time.Now().Add(s.mcpSettleTimeout)
+		ticker := time.NewTicker(s.mcpSettleInterval)
 		defer ticker.Stop()
 		for time.Now().Before(deadline) {
 			select {
@@ -511,7 +503,7 @@ func watchMCPSettlement(ctx context.Context, c *client.Client, servers []api.MCP
 			if err != nil || pollCtx.Err() != nil {
 				return
 			}
-			SetWorkspaceMCPServers(updated)
+			s.SetWorkspaceMCPServers(updated)
 			if !hasConnectingMCP(updated) {
 				return
 			}
@@ -527,37 +519,37 @@ func hasConnectingMCP(servers []api.MCPServer) bool {
 }
 
 // StartDaemon ensures the background Brain Daemon is running.
-func StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
-	sessMu.Lock()
-	c := activeClient
-	starter := activeOpts.StartDaemon
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	s.sessMu.Lock()
+	c := s.activeClient
+	starter := s.activeOpts.StartDaemon
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil {
 		return nil, errors.New("repl: no active client")
 	}
 
 	if h, err := c.Health(ctx); err == nil {
-		SetDaemonStatus(DaemonConnected)
+		s.SetDaemonStatus(DaemonConnected)
 		return h, nil
 	}
 
-	SetDaemonStatus(DaemonRestarting)
+	s.SetDaemonStatus(DaemonRestarting)
 
 	spawned, spawnErr := spawnDaemon(c, starter, ctx)
 	if spawnErr != nil {
-		SetDaemonStatus(DaemonDisconnected)
+		s.SetDaemonStatus(DaemonDisconnected)
 		return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
 	}
 
 	h, err := awaitSpawnedDaemon(ctx, c, spawned, 5*time.Second)
 	if err != nil {
-		SetDaemonStatus(DaemonDisconnected)
+		s.SetDaemonStatus(DaemonDisconnected)
 		return nil, err
 	}
-	resyncDaemonState(ctx, c, lc)
-	SetDaemonStatus(DaemonConnected)
+	s.resyncDaemonState(ctx, c, lc)
+	s.SetDaemonStatus(DaemonConnected)
 	return h, nil
 }
 
@@ -593,10 +585,10 @@ func waitForDaemonLockRelease(ctx context.Context, c *client.Client) {
 }
 
 // StopDaemon gracefully stops the running Brain Daemon.
-func StopDaemon(ctx context.Context) error {
-	sessMu.Lock()
-	c := activeClient
-	sessMu.Unlock()
+func (s *Store) StopDaemon(ctx context.Context) error {
+	s.sessMu.Lock()
+	c := s.activeClient
+	s.sessMu.Unlock()
 
 	if c == nil {
 		return errors.New("repl: no active client")
@@ -621,26 +613,26 @@ loop:
 
 	waitForDaemonLockRelease(ctx, c)
 
-	CancelTurn()
-	SetDaemonStatus(DaemonDisconnected)
+	s.CancelTurn()
+	s.SetDaemonStatus(DaemonDisconnected)
 	return nil
 }
 
 // RestartDaemon stops any running daemon, spawns a new background process,
 // waits for it to become healthy, and resyncs state.
-func RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
-	sessMu.Lock()
-	c := activeClient
-	starter := activeOpts.StartDaemon
-	lc := ensureLifecycleLocked()
-	sessMu.Unlock()
+func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	s.sessMu.Lock()
+	c := s.activeClient
+	starter := s.activeOpts.StartDaemon
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
 
 	if c == nil {
 		return nil, errors.New("repl: no active client")
 	}
 
-	SetDaemonStatus(DaemonRestarting)
-	CancelTurn()
+	s.SetDaemonStatus(DaemonRestarting)
+	s.CancelTurn()
 
 	if isDaemonHealthy(ctx, c) {
 		_ = c.Shutdown(ctx)
@@ -661,16 +653,44 @@ func RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 
 	spawned, spawnErr := spawnDaemon(c, starter, ctx)
 	if spawnErr != nil {
-		SetDaemonStatus(DaemonDisconnected)
+		s.SetDaemonStatus(DaemonDisconnected)
 		return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
 	}
 
 	h, err := awaitSpawnedDaemon(ctx, c, spawned, 10*time.Second)
 	if err != nil {
-		SetDaemonStatus(DaemonDisconnected)
+		s.SetDaemonStatus(DaemonDisconnected)
 		return nil, err
 	}
-	resyncDaemonState(ctx, c, lc)
-	SetDaemonStatus(DaemonConnected)
+	s.resyncDaemonState(ctx, c, lc)
+	s.SetDaemonStatus(DaemonConnected)
 	return h, nil
+}
+
+func UpsertTask(task api.Task) { defaultStore.UpsertTask(task) }
+
+func GetTasks() []api.Task { return defaultStore.GetTasks() }
+
+func GetRunningTasks() []api.Task { return defaultStore.GetRunningTasks() }
+
+func KillTask(taskID string) error { return defaultStore.KillTask(taskID) }
+
+func StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
+	return defaultStore.StreamTaskOutput(ctx, taskID)
+}
+
+func SetClient(c *client.Client) { defaultStore.SetClient(c) }
+
+func Client() *client.Client { return defaultStore.Client() }
+
+func SocketPath() string { return defaultStore.SocketPath() }
+
+func StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	return defaultStore.StartDaemon(ctx)
+}
+
+func StopDaemon(ctx context.Context) error { return defaultStore.StopDaemon(ctx) }
+
+func RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	return defaultStore.RestartDaemon(ctx)
 }

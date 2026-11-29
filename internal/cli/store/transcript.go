@@ -72,13 +72,11 @@ type TranscriptState struct {
 	Items  *[]TranscriptItem
 }
 
-var transcript = kites.Create(TranscriptState{})
-
 // CurrentHeaderData returns a snapshot of HeaderData combining AppState metadata
 // with the active session's ModelLabel and Thinking effort.
-func CurrentHeaderData() HeaderData {
-	appState := GetApp()
-	sess := GetSession()
+func (s *Store) CurrentHeaderData() HeaderData {
+	appState := s.GetApp()
+	sess := s.GetSession()
 	var warnings []string
 	if appState.SandboxWarnings != nil {
 		warnings = make([]string, len(*appState.SandboxWarnings))
@@ -148,12 +146,13 @@ func UseHeaderData() HeaderData {
 
 // UseTranscript subscribes a component to a comparable slice of TranscriptState.
 func UseTranscript[U comparable](selector func(TranscriptState) U) U {
-	return kites.Use(transcript, selector)
+	s := Use()
+	return kites.Use(s.transcript, selector)
 }
 
 // GetTranscript returns the current TranscriptState snapshot.
-func GetTranscript() TranscriptState {
-	return transcript.Get()
+func (s *Store) GetTranscript() TranscriptState {
+	return s.transcript.Get()
 }
 
 // AppendTranscript appends items to the transcript. It allocates a new
@@ -162,24 +161,24 @@ func GetTranscript() TranscriptState {
 // the current epoch. In frozen mode, if the transcript is currently empty and the
 // first item being appended is not a Header, a snapshot HeaderItem is prepended.
 // In draft mode (!Frozen), items are simply appended without a Header item.
-func AppendTranscript(items ...TranscriptItem) {
+func (s *Store) AppendTranscript(items ...TranscriptItem) {
 	if len(items) == 0 {
 		return
 	}
-	transcript.Set(func(s TranscriptState) TranscriptState {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
 		var current []TranscriptItem
-		if s.Items != nil {
-			current = make([]TranscriptItem, len(*s.Items), len(*s.Items)+len(items)+1)
-			copy(current, *s.Items)
+		if state.Items != nil {
+			current = make([]TranscriptItem, len(*state.Items), len(*state.Items)+len(items)+1)
+			copy(current, *state.Items)
 		} else {
 			current = make([]TranscriptItem, 0, len(items)+1)
 		}
 
-		if s.Frozen && len(current) == 0 && len(items) > 0 && items[0].Kind != TranscriptKindHeader {
+		if state.Frozen && len(current) == 0 && len(items) > 0 && items[0].Kind != TranscriptKindHeader {
 			current = append(current, TranscriptItem{
 				ID:   "header",
 				Kind: TranscriptKindHeader,
-				Data: CurrentHeaderData(),
+				Data: s.CurrentHeaderData(),
 			})
 		}
 
@@ -202,8 +201,8 @@ func AppendTranscript(items ...TranscriptItem) {
 			itemsPtr = &current
 		}
 		return TranscriptState{
-			Epoch:  s.Epoch,
-			Frozen: s.Frozen,
+			Epoch:  state.Epoch,
+			Frozen: state.Frozen,
 			Items:  itemsPtr,
 		}
 	})
@@ -211,22 +210,22 @@ func AppendTranscript(items ...TranscriptItem) {
 
 // FreezeTranscript transitions the transcript from live draft mode to frozen static scrollback.
 // If items does not already start with a Header item, one is prepended with CurrentHeaderData().
-func FreezeTranscript() {
-	transcript.Set(func(s TranscriptState) TranscriptState {
-		if s.Frozen {
-			return s
+func (s *Store) FreezeTranscript() {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
+		if state.Frozen {
+			return state
 		}
 		var current []TranscriptItem
-		if s.Items != nil {
-			current = make([]TranscriptItem, len(*s.Items))
-			copy(current, *s.Items)
+		if state.Items != nil {
+			current = make([]TranscriptItem, len(*state.Items))
+			copy(current, *state.Items)
 		}
 		hasHeader := len(current) > 0 && current[0].Kind == TranscriptKindHeader
 		if !hasHeader {
 			hdr := TranscriptItem{
 				ID:   "header",
 				Kind: TranscriptKindHeader,
-				Data: CurrentHeaderData(),
+				Data: s.CurrentHeaderData(),
 			}
 			current = append([]TranscriptItem{hdr}, current...)
 		}
@@ -235,7 +234,7 @@ func FreezeTranscript() {
 			itemsPtr = &current
 		}
 		return TranscriptState{
-			Epoch:  s.Epoch,
+			Epoch:  state.Epoch,
 			Frozen: true,
 			Items:  itemsPtr,
 		}
@@ -245,10 +244,10 @@ func FreezeTranscript() {
 // ResetToDraft resets the transcript back to draft mode.
 // If the transcript was frozen, Epoch is incremented to clear terminal scrollback.
 // If it was not frozen (draft), Epoch is preserved and items are simply cleared.
-func ResetToDraft() {
-	transcript.Set(func(s TranscriptState) TranscriptState {
-		epoch := s.Epoch
-		if s.Frozen {
+func (s *Store) ResetToDraft() {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
+		epoch := state.Epoch
+		if state.Frozen {
 			epoch++
 		}
 		return TranscriptState{
@@ -261,16 +260,16 @@ func ResetToDraft() {
 
 // ResetForSessionSwitch prepares the transcript for a loaded or resumed session.
 // It snapshots the Header and enters Frozen mode. If previously frozen, it increments Epoch.
-func ResetForSessionSwitch() {
+func (s *Store) ResetForSessionSwitch() {
 	hdr := TranscriptItem{
 		ID:   "header",
 		Kind: TranscriptKindHeader,
-		Data: CurrentHeaderData(),
+		Data: s.CurrentHeaderData(),
 	}
 	items := []TranscriptItem{hdr}
-	transcript.Set(func(s TranscriptState) TranscriptState {
-		epoch := s.Epoch
-		if s.Frozen {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
+		epoch := state.Epoch
+		if state.Frozen {
 			epoch++
 		}
 		return TranscriptState{
@@ -282,8 +281,8 @@ func ResetForSessionSwitch() {
 }
 
 // AppendHeader appends a header item to the transcript scrollback.
-func AppendHeader(d HeaderData) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendHeader(d HeaderData) {
+	s.AppendTranscript(TranscriptItem{
 		ID:   "header",
 		Kind: TranscriptKindHeader,
 		Data: d,
@@ -291,8 +290,8 @@ func AppendHeader(d HeaderData) {
 }
 
 // AppendTimelineEntry appends an API timeline entry to the transcript scrollback.
-func AppendTimelineEntry(e api.TimelineEntry) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendTimelineEntry(e api.TimelineEntry) {
+	s.AppendTranscript(TranscriptItem{
 		ID:   e.ID,
 		Kind: TranscriptKindTimeline,
 		Data: e,
@@ -300,8 +299,8 @@ func AppendTimelineEntry(e api.TimelineEntry) {
 }
 
 // AppendMessage appends a finalized message to the transcript scrollback.
-func AppendMessage(msg Message) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendMessage(msg Message) {
+	s.AppendTranscript(TranscriptItem{
 		ID:   msg.ID,
 		Kind: TranscriptKindMessage,
 		Data: msg,
@@ -309,46 +308,46 @@ func AppendMessage(msg Message) {
 }
 
 // AppendNotice appends a local informational notice to the transcript scrollback.
-func AppendNotice(text string) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendNotice(text string) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindNotice,
 		Data: NoticeData{Text: text},
 	})
 }
 
-func AppendWarning(text string) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendWarning(text string) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindNotice,
 		Data: NoticeData{Text: text, Severity: NoticeSeverityWarning},
 	})
 }
 
 // AppendError appends a local or turn error message to the transcript scrollback.
-func AppendError(title, msg string) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendError(title, msg string) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindError,
 		Data: ErrorData{Title: title, Message: msg},
 	})
 }
 
 // AppendCommandOutput appends the output of a local slash command to the transcript scrollback.
-func AppendCommandOutput(cmd, out string) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendCommandOutput(cmd, out string) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindCommand,
 		Data: CommandData{Command: cmd, Output: out},
 	})
 }
 
-func AppendOutput(out string) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendOutput(out string) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindNotice,
 		Data: NoticeData{Text: out},
 	})
 }
 
 // AppendContextUsage appends a /context usage view to the transcript scrollback.
-func AppendContextUsage(d ContextUsageData) {
-	AppendTranscript(TranscriptItem{
+func (s *Store) AppendContextUsage(d ContextUsageData) {
+	s.AppendTranscript(TranscriptItem{
 		Kind: TranscriptKindContextUsage,
 		Data: d,
 	})
@@ -356,8 +355,8 @@ func AppendContextUsage(d ContextUsageData) {
 
 // ResetTranscript increments Epoch by 1 and sets Items to a copy of initial,
 // or nil if len(initial) == 0.
-func ResetTranscript(initial ...TranscriptItem) {
-	transcript.Set(func(s TranscriptState) TranscriptState {
+func (s *Store) ResetTranscript(initial ...TranscriptItem) {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
 		var itemsPtr *[]TranscriptItem
 		if len(initial) > 0 {
 			cp := make([]TranscriptItem, len(initial))
@@ -365,8 +364,8 @@ func ResetTranscript(initial ...TranscriptItem) {
 			itemsPtr = &cp
 		}
 		return TranscriptState{
-			Epoch:  s.Epoch + 1,
-			Frozen: s.Frozen,
+			Epoch:  state.Epoch + 1,
+			Frozen: state.Frozen,
 			Items:  itemsPtr,
 		}
 	})
@@ -375,28 +374,28 @@ func ResetTranscript(initial ...TranscriptItem) {
 // ClearScreen clears the transcript screen.
 // In draft mode (!Frozen), it simply clears draft items without incrementing Epoch.
 // In frozen mode, it clears terminal scrollback and repaints only the header banner.
-func ClearScreen() {
-	transcript.Set(func(s TranscriptState) TranscriptState {
-		if !s.Frozen {
+func (s *Store) ClearScreen() {
+	s.transcript.Set(func(state TranscriptState) TranscriptState {
+		if !state.Frozen {
 			return TranscriptState{
-				Epoch:  s.Epoch,
+				Epoch:  state.Epoch,
 				Frozen: false,
 				Items:  nil,
 			}
 		}
 
-		if s.Items != nil && len(*s.Items) == 1 && (*s.Items)[0].Kind == TranscriptKindHeader {
-			return s
+		if state.Items != nil && len(*state.Items) == 1 && (*state.Items)[0].Kind == TranscriptKindHeader {
+			return state
 		}
 
 		hdr := TranscriptItem{
 			ID:   "header",
 			Kind: TranscriptKindHeader,
-			Data: CurrentHeaderData(),
+			Data: s.CurrentHeaderData(),
 		}
 		items := []TranscriptItem{hdr}
 		return TranscriptState{
-			Epoch:  s.Epoch + 1,
+			Epoch:  state.Epoch + 1,
 			Frozen: true,
 			Items:  &items,
 		}
@@ -404,8 +403,8 @@ func ClearScreen() {
 }
 
 // ClearTranscript resets TranscriptState to Epoch 0, Frozen false, and nil Items.
-func ClearTranscript() {
-	transcript.Set(func(TranscriptState) TranscriptState {
+func (s *Store) ClearTranscript() {
+	s.transcript.Set(func(TranscriptState) TranscriptState {
 		return TranscriptState{
 			Epoch:  0,
 			Frozen: false,
@@ -413,3 +412,39 @@ func ClearTranscript() {
 		}
 	})
 }
+
+func CurrentHeaderData() HeaderData { return defaultStore.CurrentHeaderData() }
+
+func GetTranscript() TranscriptState { return defaultStore.GetTranscript() }
+
+func AppendTranscript(items ...TranscriptItem) { defaultStore.AppendTranscript(items...) }
+
+func FreezeTranscript() { defaultStore.FreezeTranscript() }
+
+func ResetToDraft() { defaultStore.ResetToDraft() }
+
+func ResetForSessionSwitch() { defaultStore.ResetForSessionSwitch() }
+
+func AppendHeader(d HeaderData) { defaultStore.AppendHeader(d) }
+
+func AppendTimelineEntry(e api.TimelineEntry) { defaultStore.AppendTimelineEntry(e) }
+
+func AppendMessage(msg Message) { defaultStore.AppendMessage(msg) }
+
+func AppendNotice(text string) { defaultStore.AppendNotice(text) }
+
+func AppendWarning(text string) { defaultStore.AppendWarning(text) }
+
+func AppendError(title, msg string) { defaultStore.AppendError(title, msg) }
+
+func AppendCommandOutput(cmd, out string) { defaultStore.AppendCommandOutput(cmd, out) }
+
+func AppendOutput(out string) { defaultStore.AppendOutput(out) }
+
+func AppendContextUsage(d ContextUsageData) { defaultStore.AppendContextUsage(d) }
+
+func ResetTranscript(initial ...TranscriptItem) { defaultStore.ResetTranscript(initial...) }
+
+func ClearScreen() { defaultStore.ClearScreen() }
+
+func ClearTranscript() { defaultStore.ClearTranscript() }

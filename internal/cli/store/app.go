@@ -56,20 +56,19 @@ type AppState struct {
 	SandboxWarnings *[]string
 }
 
-var app = kites.Create(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected})
-
 // UseApp subscribes a component to a comparable slice of AppState.
 func UseApp[U comparable](selector func(AppState) U) U {
-	return kites.Use(app, selector)
+	s := Use()
+	return kites.Use(s.app, selector)
 }
 
 // GetApp returns the current AppState snapshot.
-func GetApp() AppState {
-	return app.Get()
+func (s *Store) GetApp() AppState {
+	return s.app.Get()
 }
 
 // SetHeaderMeta updates the version and workspace metadata in AppState.
-func SetHeaderMeta(version, workspace string) {
+func (s *Store) SetHeaderMeta(version, workspace string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
@@ -81,68 +80,69 @@ func SetHeaderMeta(version, workspace string) {
 		}
 	}
 
-	app.Set(func(s AppState) AppState {
-		s.Version = version
-		s.Workspace = workspace
-		s.Branch = branch
-		return s
+	s.app.Set(func(state AppState) AppState {
+		state.Version = version
+		state.Workspace = workspace
+		state.Branch = branch
+		return state
 	})
 }
 
-func SetWorkspaceRestricted(restricted bool) bool {
+func (s *Store) SetWorkspaceRestricted(restricted bool) bool {
 	var changed bool
-	app.Set(func(s AppState) AppState {
-		changed = s.IsRestricted != restricted
-		s.IsRestricted = restricted
-		return s
+	s.app.Set(func(state AppState) AppState {
+		changed = state.IsRestricted != restricted
+		state.IsRestricted = restricted
+		return state
 	})
 	return changed
 }
 
 // SetCtrlCPending updates the Ctrl+C exit confirmation state.
-func SetCtrlCPending(pending bool) {
-	app.Set(func(s AppState) AppState {
-		s.CtrlCPending = pending
-		return s
+func (s *Store) SetCtrlCPending(pending bool) {
+	s.app.Set(func(state AppState) AppState {
+		state.CtrlCPending = pending
+		return state
 	})
 }
 
 // RequestExit requests the REPL application to terminate.
-func RequestExit() {
-	app.Set(func(s AppState) AppState {
-		s.ExitRequested = true
-		return s
+func (s *Store) RequestExit() {
+	s.app.Set(func(state AppState) AppState {
+		state.ExitRequested = true
+		return state
 	})
 }
 
 // SetHint updates the status line hint.
-func SetHint(hint string) {
-	app.Set(func(s AppState) AppState {
-		s.Hint = hint
-		return s
+func (s *Store) SetHint(hint string) {
+	s.app.Set(func(state AppState) AppState {
+		state.Hint = hint
+		return state
 	})
 }
 
 // UseHint sets the status line hint while the calling component is mounted
 // and restores the previous hint when the component unmounts.
 func UseHint(hint string) {
+	s := Use()
 	trail.UseLayoutEffectCleanup(func() func() {
-		prev := GetApp().Hint
-		SetHint(hint)
+		prev := s.GetApp().Hint
+		s.SetHint(hint)
 		return func() {
-			if GetApp().Hint == hint {
-				SetHint(prev)
+			if s.GetApp().Hint == hint {
+				s.SetHint(prev)
 			}
 		}
-	}, []any{hint})
+	}, []any{s, hint})
 }
 
 // SetWorkspaceWarnings updates the warning view and the sandbox-only header warnings.
-func SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
-	app.Set(func(s AppState) AppState {
-		s.Warnings = warningSnapshot(s.Warnings, warnings)
-		s.SandboxWarnings = warningSnapshot(s.SandboxWarnings, sandboxWarnings)
-		return s
+func (s *Store) SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
+	s.app.Set(func(state AppState) AppState {
+		state.Warnings = warningSnapshot(state.Warnings, warnings)
+		state.SandboxWarnings = warningSnapshot(state.SandboxWarnings, sandboxWarnings)
+		return state
 	})
 }
 
@@ -163,122 +163,122 @@ func warningSnapshot(previous *[]string, warnings []string) *[]string {
 }
 
 // SetWorkspaceAgents updates the workspace agents in AppState.
-func SetWorkspaceAgents(agents []api.Agent) {
-	app.Set(func(s AppState) AppState {
+func (s *Store) SetWorkspaceAgents(agents []api.Agent) {
+	s.app.Set(func(state AppState) AppState {
 		if len(agents) == 0 {
-			if s.Agents == nil {
-				return s
+			if state.Agents == nil {
+				return state
 			}
-			s.Agents = nil
-			return s
+			state.Agents = nil
+			return state
 		}
 		a := slices.Clone(agents)
-		s.Agents = &a
-		return s
+		state.Agents = &a
+		return state
 	})
 }
 
 // SetWorkspaceCommands updates the workspace commands in AppState.
-func SetWorkspaceCommands(commands []api.Command) {
-	app.Set(func(s AppState) AppState {
+func (s *Store) SetWorkspaceCommands(commands []api.Command) {
+	s.app.Set(func(state AppState) AppState {
 		if len(commands) == 0 {
-			if s.Commands == nil {
-				return s
+			if state.Commands == nil {
+				return state
 			}
-			s.Commands = nil
-			return s
+			state.Commands = nil
+			return state
 		}
 		c := slices.Clone(commands)
-		s.Commands = &c
-		return s
+		state.Commands = &c
+		return state
 	})
 }
 
 // SetWorkspaceSkills updates the workspace skills in AppState.
-func SetWorkspaceSkills(skills []api.Skill) {
-	app.Set(func(s AppState) AppState {
+func (s *Store) SetWorkspaceSkills(skills []api.Skill) {
+	s.app.Set(func(state AppState) AppState {
 		if len(skills) == 0 {
-			if s.Skills == nil {
-				return s
+			if state.Skills == nil {
+				return state
 			}
-			s.Skills = nil
-			return s
+			state.Skills = nil
+			return state
 		}
 		sk := slices.Clone(skills)
-		s.Skills = &sk
-		return s
+		state.Skills = &sk
+		return state
 	})
 }
 
 // SetWorkspaceRules updates the workspace rules in AppState.
-func SetWorkspaceRules(rules []api.Rule) {
-	app.Set(func(s AppState) AppState {
+func (s *Store) SetWorkspaceRules(rules []api.Rule) {
+	s.app.Set(func(state AppState) AppState {
 		if len(rules) == 0 {
-			if s.Rules == nil {
-				return s
+			if state.Rules == nil {
+				return state
 			}
-			s.Rules = nil
-			return s
+			state.Rules = nil
+			return state
 		}
 		rl := slices.Clone(rules)
-		s.Rules = &rl
-		return s
+		state.Rules = &rl
+		return state
 	})
 }
 
 // SetWorkspaceMCPServers replaces the cached listing used by the warnings view and MCP tools.
-func SetWorkspaceMCPServers(servers []api.MCPServer) {
-	app.Set(func(s AppState) AppState {
+func (s *Store) SetWorkspaceMCPServers(servers []api.MCPServer) {
+	s.app.Set(func(state AppState) AppState {
 		if len(servers) == 0 {
-			if s.MCPServers == nil {
-				return s
+			if state.MCPServers == nil {
+				return state
 			}
-			s.MCPServers = nil
-			return s
+			state.MCPServers = nil
+			return state
 		}
 		sm := slices.Clone(servers)
-		s.MCPServers = &sm
-		return s
+		state.MCPServers = &sm
+		return state
 	})
 }
 
 // SetDefaultAgent records the workspace's default agent name in AppState. It is
 // the agent used for tool status classification when the session has none.
-func SetDefaultAgent(agent string) {
-	app.Set(func(s AppState) AppState {
-		if s.DefaultAgent == agent {
-			return s
+func (s *Store) SetDefaultAgent(agent string) {
+	s.app.Set(func(state AppState) AppState {
+		if state.DefaultAgent == agent {
+			return state
 		}
-		s.DefaultAgent = agent
-		return s
+		state.DefaultAgent = agent
+		return state
 	})
 }
 
 // SetWorkspaceTools updates the workspace tools in AppState along with the name
 // of the agent the tool statuses were classified for.
-func SetWorkspaceTools(tools []api.Tool, agent string) {
-	app.Set(func(s AppState) AppState {
-		s.ToolsFetched = true
+func (s *Store) SetWorkspaceTools(tools []api.Tool, agent string) {
+	s.app.Set(func(state AppState) AppState {
+		state.ToolsFetched = true
 		if len(tools) == 0 {
-			if s.Tools == nil && s.ToolsAgent == agent {
-				return s
+			if state.Tools == nil && state.ToolsAgent == agent {
+				return state
 			}
-			s.Tools = nil
-			s.ToolsAgent = agent
-			return s
+			state.Tools = nil
+			state.ToolsAgent = agent
+			return state
 		}
 		tl := slices.Clone(tools)
-		s.Tools = &tl
-		s.ToolsAgent = agent
-		return s
+		state.Tools = &tl
+		state.ToolsAgent = agent
+		return state
 	})
 }
 
 // SetDaemonStatus updates the daemon connection status in AppState.
-func SetDaemonStatus(status DaemonStatus) {
-	app.Set(func(s AppState) AppState {
-		s.DaemonStatus = status
-		return s
+func (s *Store) SetDaemonStatus(status DaemonStatus) {
+	s.app.Set(func(state AppState) AppState {
+		state.DaemonStatus = status
+		return state
 	})
 }
 
@@ -290,16 +290,52 @@ func UseDaemonStatus() DaemonStatus {
 }
 
 // ResetApp resets AppState to its default values while preserving version, workspace, and warnings.
-func ResetApp() {
-	app.Set(func(s AppState) AppState {
+func (s *Store) ResetApp() {
+	s.app.Set(func(state AppState) AppState {
 		return AppState{
 			Hint:            DefaultHint,
-			Version:         s.Version,
-			Workspace:       s.Workspace,
-			Branch:          s.Branch,
-			Warnings:        s.Warnings,
-			SandboxWarnings: s.SandboxWarnings,
+			Version:         state.Version,
+			Workspace:       state.Workspace,
+			Branch:          state.Branch,
+			Warnings:        state.Warnings,
+			SandboxWarnings: state.SandboxWarnings,
 			DaemonStatus:    DaemonConnected,
 		}
 	})
 }
+
+func GetApp() AppState { return defaultStore.GetApp() }
+
+func SetHeaderMeta(version, workspace string) { defaultStore.SetHeaderMeta(version, workspace) }
+
+func SetWorkspaceRestricted(restricted bool) bool {
+	return defaultStore.SetWorkspaceRestricted(restricted)
+}
+
+func SetCtrlCPending(pending bool) { defaultStore.SetCtrlCPending(pending) }
+
+func RequestExit() { defaultStore.RequestExit() }
+
+func SetHint(hint string) { defaultStore.SetHint(hint) }
+
+func SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
+	defaultStore.SetWorkspaceWarnings(warnings, sandboxWarnings...)
+}
+
+func SetWorkspaceAgents(agents []api.Agent) { defaultStore.SetWorkspaceAgents(agents) }
+
+func SetWorkspaceCommands(commands []api.Command) { defaultStore.SetWorkspaceCommands(commands) }
+
+func SetWorkspaceSkills(skills []api.Skill) { defaultStore.SetWorkspaceSkills(skills) }
+
+func SetWorkspaceRules(rules []api.Rule) { defaultStore.SetWorkspaceRules(rules) }
+
+func SetWorkspaceMCPServers(servers []api.MCPServer) { defaultStore.SetWorkspaceMCPServers(servers) }
+
+func SetDefaultAgent(agent string) { defaultStore.SetDefaultAgent(agent) }
+
+func SetWorkspaceTools(tools []api.Tool, agent string) { defaultStore.SetWorkspaceTools(tools, agent) }
+
+func SetDaemonStatus(status DaemonStatus) { defaultStore.SetDaemonStatus(status) }
+
+func ResetApp() { defaultStore.ResetApp() }

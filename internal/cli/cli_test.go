@@ -36,20 +36,23 @@ func waitFor(t *testing.T, condition func() bool, timeout time.Duration, msg str
 	t.Fatalf("timed out waiting for %s", msg)
 }
 
-func startRun(t *testing.T, opts Options) (<-chan error, context.CancelFunc) {
+func startRun(t *testing.T, opts Options) (*store.Store, <-chan error, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
+	ui := store.New()
+	t.Cleanup(ui.Close)
 	errCh := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		errCh <- Run(ctx, opts)
+		_, err := runWithStore(ctx, opts, ui)
+		errCh <- err
 	}()
 	t.Cleanup(func() {
 		cancel()
 		<-done
 	})
-	return errCh, cancel
+	return ui, errCh, cancel
 }
 
 func TestBuiltinSkillAutocomplete(t *testing.T) {
@@ -63,7 +66,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 	})
 	store.SetWorkspaceSkills([]api.Skill{{Name: "tasksmith-customizations", Namespace: "system", Description: "Built-in customization guidance"}})
 	b := mock.New(100, 24)
-	inst, err := trail.New(App(), trail.WithBackend(b))
+	inst, err := trail.New(App(AppProps{}), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +85,62 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("built-in skill missing from autocomplete:\n%s", testutils.SurfaceText(b))
+}
+
+func TestAppStoreIsolation(t *testing.T) {
+	first := store.New()
+	second := store.New()
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+
+	defaultStore := store.Default()
+	initialVersion := defaultStore.GetApp().Version
+	initialTranscript := defaultStore.GetTranscript()
+	initialSlot := defaultStore.GetSlot().Active
+
+	a := testutils.NewApp(t, App(AppProps{Store: first}), 100, 40)
+	b := testutils.NewApp(t, App(AppProps{Store: second}), 100, 40)
+
+	first.SetHeaderMeta("first-only", t.TempDir())
+	first.AppendHeader(first.CurrentHeaderData())
+	first.AppendNotice("notice for first app")
+
+	out := a.Text()
+	if !strings.Contains(out, "first-only") || !strings.Contains(out, "notice for first app") {
+		t.Fatalf("first app did not render its header and notice:\n%s", out)
+	}
+
+	a.Type("/help")
+	a.Press(key.Key{Code: key.KeyEnter})
+
+	out = a.Text()
+	if first.GetSlot().Active == nil || !strings.Contains(out, "Available commands:") {
+		t.Fatalf("/help did not open in the first app:\n%s", out)
+	}
+
+	secondOut := b.Text()
+	if second.GetSlot().Active != nil ||
+		strings.Contains(secondOut, "Available commands:") ||
+		strings.Contains(secondOut, "notice for first app") ||
+		strings.Contains(secondOut, "first-only") {
+		t.Fatalf("first app state appeared in the second app:\n%s", secondOut)
+	}
+
+	if defaultStore.GetSlot().Active != initialSlot {
+		t.Fatal("/help changed the default slot")
+	}
+
+	a.Press(key.Key{Code: key.KeyEscape})
+
+	if first.GetSlot().Active != nil || second.GetTranscript().Items != nil {
+		t.Fatal("slot dismissal did not stay in the first app")
+	}
+
+	if defaultStore.GetApp().Version != initialVersion ||
+		defaultStore.GetTranscript() != initialTranscript ||
+		defaultStore.GetSlot().Active != initialSlot {
+		t.Fatal("first app interaction changed the default store")
+	}
 }
 
 func TestOptionsValidate(t *testing.T) {
@@ -130,7 +189,7 @@ func TestOptionsValidate(t *testing.T) {
 	}
 
 	// Verify Run also returns validation error
-	if err := Run(context.Background(), Options{}); !errors.Is(err, ErrInvalidOptions) {
+	if _, err := Run(context.Background(), Options{}); !errors.Is(err, ErrInvalidOptions) {
 		t.Fatalf("Run() error = %v, want ErrInvalidOptions", err)
 	}
 }
@@ -142,7 +201,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	errCh, _ := startRun(t, Options{
+	ui, errCh, _ := startRun(t, Options{
 		Client:    c,
 		Workspace: "/tmp/ws",
 		Backend:   b,
@@ -152,7 +211,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 		return b.LastFrame().Surface != nil
 	}, 2*time.Second, "initial frame render")
 
-	if store.GetApp().CtrlCPending {
+	if ui.GetApp().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be false initially")
 	}
 
@@ -161,9 +220,9 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 		Key: key.Key{Code: 'c', Mod: key.ModCtrl},
 	})
 
-	// Verify store.GetApp().CtrlCPending becomes true and screen contains "Press Ctrl+C again to exit"
+	// Verify ui.GetApp().CtrlCPending becomes true and screen contains "Press Ctrl+C again to exit"
 	waitFor(t, func() bool {
-		return store.GetApp().CtrlCPending && strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
+		return ui.GetApp().CtrlCPending && strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
 	}, 2*time.Second, "CtrlCPending and screen update on first Ctrl+C")
 
 	// Verify Run is still running
@@ -196,7 +255,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	errCh, _ := startRun(t, Options{
+	ui, errCh, _ := startRun(t, Options{
 		Client:    c,
 		Workspace: "/tmp/ws",
 		Backend:   b,
@@ -212,7 +271,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return store.GetApp().CtrlCPending
+		return ui.GetApp().CtrlCPending
 	}, 2*time.Second, "CtrlCPending to become true")
 
 	// 2. Send 'a'
@@ -221,7 +280,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return !store.GetApp().CtrlCPending && !strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
+		return !ui.GetApp().CtrlCPending && !strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
 	}, 2*time.Second, "CtrlCPending to be disarmed by other key")
 
 	// 3. Send third Ctrl+C (only re-arms)
@@ -230,7 +289,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return store.GetApp().CtrlCPending && strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
+		return ui.GetApp().CtrlCPending && strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
 	}, 2*time.Second, "CtrlCPending to re-arm")
 
 	// Verify Run is still running
@@ -254,8 +313,8 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 		t.Fatal("timed out waiting for Run to exit after fourth Ctrl+C")
 	}
 
-	if active := ActiveSession(); active != nil {
-		t.Errorf("expected nil ActiveSession() on draft REPL exit, got %+v", active)
+	if active := ui.GetSession().Session; active != nil {
+		t.Errorf("expected nil ui.GetSession().Session on draft REPL exit, got %+v", active)
 	}
 }
 
@@ -266,7 +325,7 @@ func TestRunContextCanceled(t *testing.T) {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	errCh, cancel := startRun(t, Options{
+	_, errCh, cancel := startRun(t, Options{
 		Client:    c,
 		Workspace: "/tmp/ws",
 		Backend:   b,
@@ -304,7 +363,7 @@ func TestRunWithCWD(t *testing.T) {
 		Backend:   b,
 	}
 
-	errCh, cancel := startRun(t, opts)
+	_, errCh, cancel := startRun(t, opts)
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil
@@ -390,15 +449,15 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 		Backend:   b,
 	}
 
-	startRun(t, opts)
+	ui, _, _ := startRun(t, opts)
 
 	waitFor(t, func() bool {
 		frame := testutils.SurfaceText(b)
 		return strings.Contains(frame, ">") && strings.Contains(frame, "[default]")
 	}, 2*time.Second, "initial composer render with default mode")
 
-	if store.GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected ModeDefault initially, got %q", store.GetSession().Config.Mode)
+	if ui.GetSession().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected ModeDefault initially, got %q", ui.GetSession().Config.Mode)
 	}
 
 	// Press Shift+Tab -> cycles to accept_edits
@@ -407,7 +466,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return store.GetSession().Config.Mode == api.ModeAcceptEdits &&
+		return ui.GetSession().Config.Mode == api.ModeAcceptEdits &&
 			strings.Contains(testutils.SurfaceText(b), "[accept edits]")
 	}, 2*time.Second, "status line to show accept edits mode")
 
@@ -417,7 +476,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return store.GetSession().Config.Mode == api.ModePlan &&
+		return ui.GetSession().Config.Mode == api.ModePlan &&
 			strings.Contains(testutils.SurfaceText(b), "[plan]")
 	}, 2*time.Second, "status line to show plan mode")
 }
@@ -434,7 +493,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 		Backend:   b,
 	}
 
-	startRun(t, opts)
+	ui, _, _ := startRun(t, opts)
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
@@ -496,7 +555,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
-		return !store.GetStream().Streaming &&
+		return !ui.GetStream().Streaming &&
 			!strings.Contains(txt, "Thinking...") &&
 			!strings.Contains(txt, "streaming • esc to cancel") &&
 			strings.Contains(txt, store.DefaultHint)
@@ -510,7 +569,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	errCh, _ := startRun(t, Options{
+	ui, errCh, _ := startRun(t, Options{
 		Client:    c,
 		Workspace: "/tmp/ws",
 		Backend:   b,
@@ -529,7 +588,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
 
 	waitFor(t, func() bool {
-		return store.GetSession().Config.Mode == api.ModeAuto
+		return ui.GetSession().Config.Mode == api.ModeAuto
 	}, 2*time.Second, "mode to switch to auto")
 
 	// Type "/exit"
@@ -551,18 +610,13 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 }
 
 func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
-	store.ClearTranscript()
-	store.ClearSlot()
-	t.Cleanup(store.ClearTranscript)
-	t.Cleanup(store.ClearSlot)
-
 	b := mock.New(80, 24)
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	startRun(t, Options{
+	ui, _, _ := startRun(t, Options{
 		Client:    c,
 		Workspace: "/tmp/ws",
 		Backend:   b,
@@ -572,8 +626,8 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
 	}, 2*time.Second, "initial composer render")
 
-	store.SetWorkspaceCommands([]api.Command{{Name: "help", Description: "workspace override"}})
-	t.Cleanup(func() { store.SetWorkspaceCommands(nil) })
+	ui.SetWorkspaceCommands([]api.Command{{Name: "help", Description: "workspace override"}})
+	t.Cleanup(func() { ui.SetWorkspaceCommands(nil) })
 
 	// 1. Type "/help" and press Enter
 	for _, ch := range "/help" {
@@ -585,7 +639,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
-		return store.GetSlot().Active != nil &&
+		return ui.GetSlot().Active != nil &&
 			strings.Contains(txt, "Available commands:") &&
 			strings.Contains(txt, "Filter:")
 	}, 2*time.Second, "help picker to open in slot")
@@ -595,7 +649,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
-		return store.GetSlot().Active == nil &&
+		return ui.GetSlot().Active == nil &&
 			strings.Contains(txt, "Exited /help command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
 	}, 2*time.Second, "help picker to close and exit notice to appear")
@@ -610,7 +664,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
-		return store.GetSlot().Active != nil &&
+		return ui.GetSlot().Active != nil &&
 			strings.Contains(txt, "Select permission mode:")
 	}, 2*time.Second, "mode picker to open in slot")
 
@@ -619,7 +673,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
-		return store.GetSlot().Active == nil &&
+		return ui.GetSlot().Active == nil &&
 			strings.Contains(txt, "Exited /mode command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
 	}, 2*time.Second, "mode picker to close and exit notice to appear")
@@ -646,11 +700,6 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 }
 
 func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
-	store.ClearTranscript()
-	store.ClearSlot()
-	t.Cleanup(store.ClearTranscript)
-	t.Cleanup(store.ClearSlot)
-
 	b := mock.New(80, 24)
 	c, st := startTestUnixDaemon(t)
 
@@ -690,18 +739,18 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 		Backend:   b,
 	}
 
-	startRun(t, opts)
+	ui, _, _ := startRun(t, opts)
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
 	}, 2*time.Second, "initial composer render")
 
 	waitFor(t, func() bool {
-		items := store.GetTranscript().Items
+		items := ui.GetTranscript().Items
 		return items != nil && len(*items) >= 3
 	}, 2*time.Second, "transcript to load header and timeline entries")
 
-	items := *store.GetTranscript().Items
+	items := *ui.GetTranscript().Items
 	if items[0].Kind != store.TranscriptKindHeader {
 		t.Fatalf("expected items[0] to be header, got %s", items[0].Kind)
 	}
@@ -711,17 +760,12 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 	if items[2].Kind != store.TranscriptKindMessage {
 		t.Fatalf("expected items[2] to be message, got %s", items[2].Kind)
 	}
-	if active := ActiveSession(); active == nil || active.ID != sess.ID {
-		t.Errorf("expected ActiveSession().ID = %q, got %+v", sess.ID, active)
+	if active := ui.GetSession().Session; active == nil || active.ID != sess.ID {
+		t.Errorf("expected ui.GetSession().Session.ID = %q, got %+v", sess.ID, active)
 	}
 }
 
 func TestRunClearReprintHeader(t *testing.T) {
-	store.ClearTranscript()
-	store.ClearSlot()
-	t.Cleanup(store.ClearTranscript)
-	t.Cleanup(store.ClearSlot)
-
 	b := testutils.NewClearingBackend(mock.New(80, 24))
 	c, _ := startTestUnixDaemon(t)
 
@@ -732,7 +776,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 		Backend:   b,
 	}
 
-	startRun(t, opts)
+	ui, _, _ := startRun(t, opts)
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b.Backend), ">")
@@ -744,7 +788,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 	}, 2*time.Second, "initial header in InsertedAbove")
 
 	// Append a notice to make transcript dirty
-	store.AppendNotice("old notice that must be cleared")
+	ui.AppendNotice("old notice that must be cleared")
 
 	waitFor(t, func() bool {
 		return strings.Contains(b.AllText(), "old notice that must be cleared")
@@ -765,8 +809,8 @@ func TestRunClearReprintHeader(t *testing.T) {
 	}, 2*time.Second, "draft notice cleared from surface")
 
 	// Now test frozen mode: freeze transcript, append notice, and /clear should wipe backend
-	store.FreezeTranscript()
-	store.AppendNotice("frozen notice to be cleared")
+	ui.FreezeTranscript()
+	ui.AppendNotice("frozen notice to be cleared")
 
 	waitFor(t, func() bool {
 		return strings.Contains(b.AllText(), "frozen notice to be cleared")
@@ -825,7 +869,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 		},
 	})
 
-	app := testutils.NewApp(t, App(), 100, 30)
+	app := testutils.NewApp(t, App(AppProps{}), 100, 30)
 
 	checkRows := func(text string, hintVisible bool) {
 		t.Helper()

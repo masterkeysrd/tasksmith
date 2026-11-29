@@ -25,15 +25,15 @@ func (r *Registry) registerToolCommands() {
 		Name:        "tools",
 		Usage:       "/tools",
 		Description: "List, inspect, and reload workspace tools",
-		Handler:     handleTools,
+		Handler:     r.handleTools,
 	})
 }
 
-func handleTools(args []string) error {
+func (r *Registry) handleTools(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/tools does not accept arguments (run /tools to browse the workspace toolset)")
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: ToolsBrowser,
 	})
@@ -299,10 +299,11 @@ type emptyToolsViewProps struct {
 }
 
 var emptyToolsView = trail.FC("EmptyToolsView", func(props emptyToolsViewProps) trail.Node {
+	st := store.Use()
 	common := styles.UseCommon()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: props.onReload},
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { store.RemoveSlot(props.slotID) }},
+		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
 	}, true)
 	emptyStyle := common.Secondary.
 		WhiteSpace(style.WhiteSpacePreWrap).
@@ -332,6 +333,7 @@ var ToolsBrowser = trail.FC("ToolsBrowser", func(slotID string) trail.Node {
 })
 
 var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
 	winSize := trail.UseWindowSize()
@@ -365,15 +367,15 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		if toolsFetched && cachedAgent == agent {
 			return
 		}
-		if store.Client() == nil {
+		if st.Client() == nil {
 			return
 		}
 		go func() {
-			if _, err := store.RefreshWorkspaceTools(context.Background(), agent); err != nil {
-				store.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
+			if _, err := st.RefreshWorkspaceTools(context.Background(), agent); err != nil {
+				st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
 			}
 		}()
-	}, []any{agent, cachedAgent, toolsFetched})
+	}, []any{st, agent, cachedAgent, toolsFetched})
 
 	doReload := func() {
 		if isReloading() {
@@ -385,12 +387,12 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 			defer setIsReloading(false)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := store.ReloadWorkspace(ctx); err != nil {
+			if err := st.ReloadWorkspace(ctx); err != nil {
 				setNotice("Failed to reload workspace: " + err.Error())
 				return
 			}
 			count := 0
-			if s := store.GetApp().Tools; s != nil {
+			if s := st.GetApp().Tools; s != nil {
 				for _, t := range *s {
 					if t.Enabled {
 						count++
@@ -407,7 +409,7 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 	// built-in tools. The PATCH response already reflects the new state, but
 	// statuses are agent-classified, so the store cache is refetched.
 	toggleEnabled := func(opt uicomponents.Option) {
-		c := store.Client()
+		c := st.Client()
 		if c == nil || toggling() != "" {
 			return
 		}
@@ -427,7 +429,7 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 				setNotice("Failed to update " + opt.Value + ": " + err.Error())
 				return
 			}
-			if _, err := store.ForceRefreshWorkspaceTools(ctx); err != nil {
+			if _, err := st.ForceRefreshWorkspaceTools(ctx); err != nil {
 				setNotice("Updated " + opt.Value + ", but refreshing the tool listing failed: " + err.Error())
 				return
 			}
@@ -539,8 +541,8 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		"i": inspect,
 	}
 	pickerProps.OnCancel = func() {
-		store.RemoveSlot(slotID)
-		store.AppendCommandOutput("/tools", "Exited /tools command")
+		st.RemoveSlot(slotID)
+		st.AppendCommandOutput("/tools", "Exited /tools command")
 	}
 
 	return components.Picker(pickerProps)

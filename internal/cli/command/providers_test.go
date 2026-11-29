@@ -877,7 +877,7 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	stubAuthBrowser(t)
 	f.authURL = "https://authorize.example/start"
 	f.callback = make(chan string, 1)
-	if err := handleProviders(nil); err != nil {
+	if err := NewRegistry().handleProviders(nil); err != nil {
 		t.Fatal(err)
 	}
 	env := mcpMountActiveSlot(t)

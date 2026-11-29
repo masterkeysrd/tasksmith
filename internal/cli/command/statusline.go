@@ -20,15 +20,15 @@ func (r *Registry) registerStatusLineCommands() {
 		Aliases:     []string{"status"},
 		Usage:       "/statusline",
 		Description: "Configure the REPL status line segments, rows, and compact mode",
-		Handler:     handleStatusLine,
+		Handler:     r.handleStatusLine,
 	})
 }
 
-func handleStatusLine(args []string) error {
+func (r *Registry) handleStatusLine(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/statusline does not accept arguments; edit %s directly to configure it non-interactively", "statusline.json")
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: StatusLineEditor,
 	})
@@ -78,10 +78,11 @@ func statusLineSegmentPosition(rows [][]store.StatusLineSegmentID, id store.Stat
 // inside <Slot />. Edits apply live (the rendered status line below previews
 // them); s saves to statusline.json, esc discards and restores.
 var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.Node {
+	st := store.Use()
 	scheme := theme.UseTheme()
 
-	original := kitex.UseRef(store.GetStatusLine())
-	issues := kitex.UseRef(store.GetStatusLineDropped())
+	original := kitex.UseRef(st.GetStatusLine())
+	issues := kitex.UseRef(st.GetStatusLineDropped())
 	draft, setDraft := kitex.UseState(original.Current)
 	all := statusLineEditorSegments(draft().Rows)
 	cursor := uicomponents.UseCursor(len(all), 0)
@@ -96,12 +97,12 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 		row, index := statusLineSegmentPosition(cfg.Rows, id)
 		switch {
 		case k.MatchString("esc", "escape"):
-			if _, err := store.ApplyStatusLine(original.Current); err != nil {
-				store.AppendError("/statusline", "Failed to restore status line: "+err.Error())
+			if _, err := st.ApplyStatusLine(original.Current); err != nil {
+				st.AppendError("/statusline", "Failed to restore status line: "+err.Error())
 				return
 			}
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/statusline", "Exited /statusline without saving.")
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/statusline", "Exited /statusline without saving.")
 			return
 		case k.MatchString("space", "enter", "t"):
 			if row < 0 {
@@ -137,23 +138,23 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 		case k.MatchString("c"):
 			cfg.Compact = !cfg.Compact
 		case k.MatchString("s"):
-			dropped, err := store.SaveStatusLine(cfg)
+			dropped, err := st.SaveStatusLine(cfg)
 			if err != nil {
-				store.AppendError("/statusline", "Failed to save statusline.json: "+err.Error())
+				st.AppendError("/statusline", "Failed to save statusline.json: "+err.Error())
 				return
 			}
 			msg := "Status line saved to statusline.json."
 			if len(dropped) > 0 {
 				msg += " Ignored entries: " + strings.Join(dropped, ", ") + "."
 			}
-			store.RemoveSlot(slotID)
-			store.AppendCommandOutput("/statusline", msg)
+			st.RemoveSlot(slotID)
+			st.AppendCommandOutput("/statusline", msg)
 			return
 		default:
 			return
 		}
-		if _, err := store.ApplyStatusLine(cfg); err != nil {
-			store.AppendError("/statusline", "Failed to preview status line: "+err.Error())
+		if _, err := st.ApplyStatusLine(cfg); err != nil {
+			st.AppendError("/statusline", "Failed to preview status line: "+err.Error())
 			return
 		}
 		setDraft(cfg)

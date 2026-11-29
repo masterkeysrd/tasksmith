@@ -16,7 +16,7 @@ import (
 func TestPermissionResyncReconcilesSlots(t *testing.T) {
 	ClearSlot()
 	defer ClearSlot()
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("session")
 	old := api.PermissionRequest{ID: "old", ToolCallID: "old-call"}
 	current := api.PermissionRequest{ID: "new", ToolCallID: "new-call"}
@@ -46,7 +46,7 @@ func TestQuestionEventsAndSessionReconciliation(t *testing.T) {
 	ClearTranscript()
 	defer ClearSlot()
 	defer ClearTranscript()
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("session")
 	q := api.QuestionRequest{ID: "q1", ToolCallID: "call1", Questions: []api.Question{{Type: "confirm", Question: "Proceed?"}}}
 	p := api.PermissionRequest{ID: "p1", ToolCallID: "call2"}
@@ -96,7 +96,7 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 		{ID: "assistant-entry", Kind: api.TimelineKindMessage, Message: message},
 		{ID: "question-entry", Kind: api.TimelineKindQuestion, Question: &record},
 	}
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("session")
 	acc.loadTimeline(entries, []api.QuestionRequest{q2})
 	if GetStream().Messages == nil || len(*GetStream().Messages) != 1 {
@@ -135,13 +135,13 @@ func TestSubmitQuestionSendsStructuredResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessMu.Lock()
-	activeClient, activeCtx = c, context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient, defaultStore.activeCtx = c, context.Background()
+	defaultStore.sessMu.Unlock()
 	SetSession(&api.Session{ID: "session"})
-	globalConversation.setSessionID("session")
+	defaultStore.conversation.setSessionID("session")
 	q := api.QuestionRequest{ID: "req", ToolCallID: "call", Questions: []api.Question{{Type: "text", Question: "Why?"}}}
-	globalConversation.SeedQuestions([]api.QuestionRequest{q})
+	defaultStore.conversation.SeedQuestions([]api.QuestionRequest{q})
 	done := make(chan error, 1)
 	SubmitQuestion(q, api.QuestionResponse{Answers: []api.QuestionAnswer{{Question: "Why?", Text: "Reason"}}}, func(err error) { done <- err })
 	select {
@@ -178,7 +178,7 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		Content:    "# Plan\n",
 	}
 
-	acc := newConversationAccumulator()
+	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("session")
 	acc.applyEvent(api.Event{
 		Type:    api.EventPlanReviewRequested,
@@ -229,12 +229,12 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessMu.Lock()
-	activeClient, activeCtx = c, context.Background()
-	sessMu.Unlock()
+	defaultStore.sessMu.Lock()
+	defaultStore.activeClient, defaultStore.activeCtx = c, context.Background()
+	defaultStore.sessMu.Unlock()
 	SetSession(&api.Session{ID: "session"})
-	globalConversation.setSessionID("session")
-	globalConversation.SeedPlanReviews([]api.PlanReviewRequest{pr})
+	defaultStore.conversation.setSessionID("session")
+	defaultStore.conversation.SeedPlanReviews([]api.PlanReviewRequest{pr})
 	done := make(chan error, 1)
 	SubmitPlanReview(pr, api.PlanReviewDecision{Approved: true, Mode: api.ModeAuto}, func(err error) { done <- err })
 	select {

@@ -144,7 +144,7 @@ func (acc *conversationAccumulator) publishLocked() {
 	}
 
 	if isStreaming && !acc.wasStreaming {
-		totals := GetUsage().Totals
+		totals := acc.store.GetUsage().Totals
 		if acc.turnStart.IsZero() {
 			acc.turnStart = time.Now()
 		}
@@ -158,7 +158,7 @@ func (acc *conversationAccumulator) publishLocked() {
 	// A session with running delegated-command children but no turn of its own is
 	// waiting on them, which is a different thing to tell the user than "I am
 	// thinking". Autonomous invoke_agent workers run independently in TasksBar.
-	running := len(GetRunningDelegatedSubagents())
+	running := len(acc.store.GetRunningDelegatedSubagents())
 	acc.runningSubagents = running
 	delegated := isStreaming && !acc.parentTurnActive && running > 0
 

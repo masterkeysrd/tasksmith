@@ -110,7 +110,7 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		sessionID = forked.ID
 	}
 
-	if err := cli.Run(ctx, cli.Options{
+	res, err := cli.Run(ctx, cli.Options{
 		Client:         c,
 		Workspace:      wsDir,
 		Version:        version.Get(),
@@ -121,19 +121,20 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		Backend:        opts.backend,
 		Sandbox:        sandboxMode,
 		StartupNotices: notices,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 
-	if sess := cli.ActiveSession(); sess != nil && sess.ID != "" {
-		usage := cli.ActiveUsage()
+	if sess := res.Session; sess != nil && sess.ID != "" {
+		usage := res.Usage
 		// Only subscription-billed models have a window to show: a per-token
 		// model must never pay a quota round trip at exit, and a priced model
 		// on a quota-capable provider still has no window. A failed fetch
 		// falls back to the reading the store already holds.
 		var quota *api.ModelQuota
 		if sess.Model != nil && sess.Model.QuotaBilled {
-			quota = cli.ActiveQuota()
+			quota = res.Quota
 			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			if fresh, err := c.WithCWD(wsDir).GetModelQuota(qctx, sess.Model.ID); err == nil && fresh != nil {
 				quota = fresh

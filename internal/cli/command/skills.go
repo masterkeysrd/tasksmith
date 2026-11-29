@@ -26,15 +26,15 @@ func (r *Registry) registerSkillCommands() {
 		Name:        "skills",
 		Usage:       "/skills",
 		Description: "List, inspect, and reload workspace skills",
-		Handler:     handleSkills,
+		Handler:     r.handleSkills,
 	})
 }
 
-func handleSkills(args []string) error {
+func (r *Registry) handleSkills(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/skills does not accept arguments (did you mean to invoke /%s?)", strings.TrimPrefix(args[0], "/"))
 	}
-	store.EnqueueSlot(store.SlotItem{
+	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: SkillsBrowser,
 	})
@@ -123,6 +123,7 @@ type skillMarkdownProps struct {
 }
 
 var skillMarkdownViewer = trail.FC("SkillMarkdownViewer", func(props skillMarkdownProps) trail.Node {
+	st := store.Use()
 	sk := props.skill
 	return resourceInspector(resourceInspectorProps{
 		title:       "Skill: " + sk.Name,
@@ -139,15 +140,15 @@ var skillMarkdownViewer = trail.FC("SkillMarkdownViewer", func(props skillMarkdo
 		actionLabel:  "Invoke skill",
 		onClose:      props.onClose,
 		onAction: func() {
-			store.RemoveSlot(props.slotID)
-			store.Send("/" + sk.Name)
+			st.RemoveSlot(props.slotID)
+			st.Send("/" + sk.Name)
 		},
 	})
 })
 
 type resourceReload struct{ notice, failure string }
 
-func useWorkspaceReload[T any](kind string, selectRecords func(store.AppState) *[]T) (resourceReload, func()) {
+func useWorkspaceReload[T any](st *store.Store, kind string, selectRecords func(store.AppState) *[]T) (resourceReload, func()) {
 	status, setStatus := kitex.UseState(resourceReload{})
 	busy, setBusy := kitex.UseState(false)
 	return status(), func() {
@@ -160,12 +161,12 @@ func useWorkspaceReload[T any](kind string, selectRecords func(store.AppState) *
 			defer setBusy(false)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := store.ReloadWorkspace(ctx); err != nil {
+			if err := st.ReloadWorkspace(ctx); err != nil {
 				setStatus(resourceReload{failure: "Failed to reload workspace: " + err.Error()})
 				return
 			}
 			count := 0
-			if records := selectRecords(store.GetApp()); records != nil {
+			if records := selectRecords(st.GetApp()); records != nil {
 				count = len(*records)
 			}
 			setStatus(resourceReload{notice: fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind)})
@@ -183,11 +184,12 @@ type resourceListProps struct {
 }
 
 var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node {
+	st := store.Use()
 	nav := flight.UseNavigation()
-	st := styles.UseCommon()
+	sheet := styles.UseCommon()
 	kind := strings.ToLower(p.title)
 	title := fmt.Sprintf("%s (%d available)", p.title, len(p.options))
-	closeSlot := func() { store.RemoveSlot(p.slotID) }
+	closeSlot := func() { st.RemoveSlot(p.slotID) }
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: p.onReload},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeSlot},
@@ -195,7 +197,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 	if len(p.options) == 0 {
 		return uicomponents.Panel(uicomponents.PanelProps{
 			Title: title, Notice: p.reload.notice, Error: p.reload.failure, Bindings: bindings,
-		}, trail.Span(trail.SpanProps{Style: st.Secondary}, trail.Text("  No "+kind+" configured in workspace.")))
+		}, trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("  No "+kind+" configured in workspace.")))
 	}
 	if message := cmp.Or(p.reload.failure, p.reload.notice); message != "" {
 		title += " — " + message
@@ -216,7 +218,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 	}
 	picker.OnCancel = func() {
 		closeSlot()
-		store.AppendCommandOutput("/"+kind, "Exited /"+kind+" command")
+		st.AppendCommandOutput("/"+kind, "Exited /"+kind+" command")
 	}
 	return components.Picker(picker)
 })
@@ -296,19 +298,20 @@ func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
 
 // SkillsBrowser renders an interactive skills list and markdown inspector inside <Slot />.
 var SkillsBrowser = trail.FC("SkillsBrowser", func(slotID string) trail.Node {
+	st := store.Use()
 	records := store.UseApp(selectSkills)
-	reload, onReload := useWorkspaceReload("skills", selectSkills)
+	reload, onReload := useWorkspaceReload(st, "skills", selectSkills)
 	width := resourceDescriptionWidth(trail.UseWindowSize().Width, 30+10+8+4)
-	c := store.Client()
+	c := st.Client()
 	kitex.UseEffect(func() {
 		if records == nil && c != nil {
 			go func() {
 				if skills, err := c.ListSkills(context.Background()); err == nil {
-					store.SetWorkspaceSkills(skills)
+					st.SetWorkspaceSkills(skills)
 				}
 			}()
 		}
-	}, []any{records == nil, c == nil})
+	}, []any{st, records == nil, c == nil})
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: skillsListRoute{},

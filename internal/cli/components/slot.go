@@ -13,6 +13,7 @@ type SlotComponent func(slotID string) trail.Node
 
 // Slot is the host component that renders the currently active slot item.
 var Slot = trail.SimpleFC("Slot", func() trail.Node {
+	st := store.Use()
 	active := store.UseActiveSlot()
 	mode := store.UseMode()
 	if active == nil {
@@ -31,11 +32,11 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 		} else if req, ok := active.Data.(api.PermissionRequest); ok {
 			props := PermissionPromptProps{
 				Request:    req,
-				OnDecision: store.DecidePermission,
+				OnDecision: st.DecidePermission,
 			}
 			if req.Action == api.ActionWrite && req.Safety != api.SafetyUnsafe && !req.BypassSandbox &&
 				mode != api.ModeAcceptEdits && mode != api.ModeAuto {
-				props.OnAcceptEdits = store.ApprovePermissionAndAcceptEdits
+				props.OnAcceptEdits = st.ApprovePermissionAndAcceptEdits
 			}
 			child = PermissionPrompt(props)
 		}
@@ -43,27 +44,27 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 		if props, ok := active.Data.(QuestionPromptProps); ok {
 			child = QuestionPrompt(props)
 		} else if req, ok := active.Data.(api.QuestionRequest); ok {
-			child = QuestionPrompt(QuestionPromptProps{Request: req, OnSubmit: store.SubmitQuestion})
+			child = QuestionPrompt(QuestionPromptProps{Request: req, OnSubmit: st.SubmitQuestion})
 		}
 	case store.SlotKindPlanReview:
 		if props, ok := active.Data.(PlanReviewPromptProps); ok {
 			child = PlanReviewPrompt(props)
 		} else if req, ok := active.Data.(api.PlanReviewRequest); ok {
-			child = PlanReviewPrompt(PlanReviewPromptProps{Request: req, OnSubmit: store.SubmitPlanReview})
+			child = PlanReviewPrompt(PlanReviewPromptProps{Request: req, OnSubmit: st.SubmitPlanReview})
 		}
 	case store.SlotKindPicker:
 		switch v := active.Data.(type) {
 		case PickerProps:
 			origSelect := v.OnSelect
 			v.OnSelect = func(opt uicomponents.Option) {
-				store.RemoveSlot(active.ID)
+				st.RemoveSlot(active.ID)
 				if origSelect != nil {
 					origSelect(opt)
 				}
 			}
 			origCancel := v.OnCancel
 			v.OnCancel = func() {
-				store.RemoveSlot(active.ID)
+				st.RemoveSlot(active.ID)
 				if origCancel != nil {
 					origCancel()
 				}
@@ -84,12 +85,12 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 			child = ModelSwitchPrompt(ModelSwitchPromptProps{
 				Request: req,
 				OnForce: func() {
-					store.RemoveSlot(active.ID)
-					store.ForceSetModel(req.Model)
+					st.RemoveSlot(active.ID)
+					st.ForceSetModel(req.Model)
 				},
 				OnCancel: func() {
-					store.RemoveSlot(active.ID)
-					store.AppendCommandOutput("/model "+req.Model, "Canceled model switch")
+					st.RemoveSlot(active.ID)
+					st.AppendCommandOutput("/model "+req.Model, "Canceled model switch")
 				},
 			})
 		}
@@ -98,11 +99,11 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 			child = ProviderReauthPrompt(ProviderReauthPromptProps{
 				Request: req,
 				OnSignIn: func() {
-					store.RemoveSlot(active.ID)
-					store.LaunchProviderAuth(req.Provider)
+					st.RemoveSlot(active.ID)
+					st.LaunchProviderAuth(req.Provider)
 				},
 				OnDismiss: func() {
-					store.RemoveSlot(active.ID)
+					st.RemoveSlot(active.ID)
 				},
 			})
 		}
