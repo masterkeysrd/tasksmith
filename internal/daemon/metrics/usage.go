@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -204,10 +205,19 @@ func (u *Usage) Snapshot() api.SessionUsage {
 		Tools:     sortedTools(u.tools),
 		Changes:   u.changes,
 		Cache:     u.cache,
-		Review:    u.review,
+		Review:    clonePermissionReview(u.review),
 		FirstAt:   u.firstAt,
 		LastAt:    u.lastAt,
 	}
+}
+
+func clonePermissionReview(r *api.UsagePermissionReview) *api.UsagePermissionReview {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.Outcomes = maps.Clone(r.Outcomes)
+	return &cp
 }
 
 func sortedGroups(m map[string]*api.UsageGroup) []api.UsageGroup {

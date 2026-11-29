@@ -2,10 +2,12 @@ package metrics_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -559,6 +561,60 @@ func TestPermissionReviewUsageSummary(t *testing.T) {
 	}
 	if loaded.Review == nil || !reflect.DeepEqual(*loaded.Review, *u.Review) {
 		t.Fatalf("loaded review %+v != live %+v", loaded.Review, u.Review)
+	}
+}
+
+func TestPermissionReviewSnapshotConcurrentMarshal(t *testing.T) {
+	s := newStore(t)
+	var marshalWG sync.WaitGroup
+	live := metrics.NewLive(s, func(sessionID string, usage api.SessionUsage) {
+		ev := api.Event{
+			Type:    api.EventUsageUpdated,
+			Payload: api.UsageUpdatedEvent{SessionID: sessionID, Usage: usage},
+		}
+		marshalWG.Add(1)
+		go func() {
+			defer marshalWG.Done()
+			if _, err := json.Marshal(ev); err != nil {
+				t.Errorf("marshal usage event: %v", err)
+			}
+		}()
+	})
+
+	outcomes := []string{
+		metrics.ReviewOutcomeApproved,
+		metrics.ReviewOutcomeDeferred,
+		metrics.ReviewOutcomeBelowThreshold,
+		metrics.ReviewOutcomeTimeout,
+	}
+
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			ctx := scoped("child-"+string(rune('a'+id)), "parent-1")
+			for i := range 40 {
+				if err := metrics.RecordPermissionReview(ctx, live, metrics.PermissionReview{
+					Outcome:      outcomes[(id+i)%len(outcomes)],
+					RequestClass: "unsafe",
+					Duration:     time.Millisecond,
+				}); err != nil {
+					t.Errorf("record review: %v", err)
+				}
+			}
+		}(g)
+	}
+
+	wg.Wait()
+	marshalWG.Wait()
+
+	u, err := live.SessionUsage(context.Background(), "parent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Review == nil || u.Review.Reviews != 160 {
+		t.Fatalf("parent review summary = %+v, want 160 reviews", u.Review)
 	}
 }
 
