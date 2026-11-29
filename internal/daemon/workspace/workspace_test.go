@@ -2834,3 +2834,26 @@ func TestInitializeRejectsUnsafeProviderNames(t *testing.T) {
 		}
 	}
 }
+
+func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
+	setupTestXDG(t)
+	opts := InitOptions{Provider: "openai", Scope: "user", AuthEnv: "CUSTOM_TOKEN", APIKey: "test-value"}
+	if _, err := Initialize(t.Context(), t.TempDir(), opts); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := xdg.SubConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := loadProviderManifest(ProviderRecord{Path: filepath.Join(cfg, "agents", "providers", "openai.provider.yaml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auth := provider.Spec.Auth; auth == nil || auth.Token != "${env:CUSTOM_TOKEN}" {
+		t.Fatalf("unexpected preset auth: %+v", auth)
+	}
+	data, err := os.ReadFile(filepath.Join(cfg, ".env"))
+	if err != nil || !strings.Contains(string(data), "CUSTOM_TOKEN=") {
+		t.Fatalf("custom env not saved: %v", err)
+	}
+}

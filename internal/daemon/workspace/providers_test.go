@@ -1,7 +1,10 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"os"
 	"path/filepath"
 	"slices"
@@ -547,6 +550,25 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	original, err := os.ReadFile(pathB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail := errors.New("destination write failed")
+	err = w.assignModelAliases("prova", "a-fast", []string{"fast"}, false, func(path string, data []byte, mode os.FileMode) error {
+		if filepath.Base(path) == filepath.Base(pathA) {
+			return fail
+		}
+		return fsutils.WriteFileAtomic(path, data, mode)
+	})
+	if !errors.Is(err, fail) {
+		t.Fatalf("expected destination failure, got %v", err)
+	}
+	restored, err := os.ReadFile(pathB)
+	if err != nil || !bytes.Equal(original, restored) {
+		t.Fatalf("source manifest not restored: %q, %v", restored, err)
 	}
 
 	// Assigning @fast to prova/a-fast must strip it from provb/b-fast while

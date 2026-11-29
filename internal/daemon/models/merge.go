@@ -182,7 +182,7 @@ func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Mode
 }
 
 func fromThinkingCapabilities(in []warp.ProviderModelThinkingCapability) []ThinkingOption {
-	if len(in) == 0 {
+	if in == nil {
 		return nil
 	}
 	out := make([]ThinkingOption, len(in))

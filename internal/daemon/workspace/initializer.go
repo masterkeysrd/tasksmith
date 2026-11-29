@@ -256,6 +256,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 				if opts.Endpoint != "" {
 					providerSpec.Endpoint = opts.Endpoint
 				}
+				applySetupAuth(&providerSpec, baseProvider, opts)
 				provDef := &warp.ModelProvider{
 					BaseResource: warp.BaseResource{
 						APIVersion: warp.APIVersion,
@@ -397,39 +398,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			providerSpec.DefaultModels = defaultModels.DeepCopy()
 		}
 
-		if opts.AuthType != "" {
-			authConf := &warp.ProviderAuth{
-				Type: opts.AuthType,
-			}
-			if opts.AuthType == warp.AuthTypeAPIKey && opts.AuthHeader != "" {
-				authConf.Header = opts.AuthHeader
-			}
-			if opts.AuthFile != "" {
-				authConf.Token = fmt.Sprintf("${file:%s}", opts.AuthFile)
-			} else if opts.AuthEnv != "" {
-				authConf.Token = fmt.Sprintf("${env:%s}", opts.AuthEnv)
-			} else if envName := ProviderAuthPrimaryEnv(baseProviderAuth(baseProvider)); envName != "" {
-				authConf.Token = fmt.Sprintf("${env:%s}", envName)
-			} else if opts.AuthType != warp.AuthTypeNone && opts.AuthType != warp.AuthTypeOAuth2 && opts.AuthType != warp.AuthTypeClientCredentials && opts.AuthType != warp.AuthTypeEnterprise {
-				authConf.Token = "${env:API_KEY}"
-			}
-			providerSpec.Auth = authConf
-		} else if baseProvider != nil && baseProvider.Spec.Auth != nil {
-			authConf := baseProvider.Spec.Auth.DeepCopy()
-			if opts.APIKey != "" && authConf.Token == "" && authConf.Type != warp.AuthTypeOAuth2 && authConf.Type != warp.AuthTypeNone {
-				authConf.Token = "${env:API_KEY}"
-			}
-			providerSpec.Auth = authConf
-		} else if opts.APIKey != "" || opts.AuthEnv != "" {
-			envKey := opts.AuthEnv
-			if envKey == "" {
-				envKey = "API_KEY"
-			}
-			providerSpec.Auth = &warp.ProviderAuth{
-				Type:  warp.AuthTypeBearer,
-				Token: fmt.Sprintf("${env:%s}", envKey),
-			}
-		}
+		applySetupAuth(&providerSpec, baseProvider, opts)
 
 		providerRes := &warp.ModelProvider{
 			BaseResource: warp.BaseResource{
@@ -531,4 +500,44 @@ func copyDirRecursive(srcDir, dstDir string) error {
 		}
 		return copyFile(path, target, info.Mode().Perm())
 	})
+}
+
+func applySetupAuth(providerSpec *warp.ModelProviderSpec, baseProvider *warp.ModelProvider, opts InitOptions) {
+	if opts.AuthType != "" {
+		authConf := &warp.ProviderAuth{
+			Type: opts.AuthType,
+		}
+		if opts.AuthType == warp.AuthTypeAPIKey && opts.AuthHeader != "" {
+			authConf.Header = opts.AuthHeader
+		}
+		if opts.AuthFile != "" {
+			authConf.Token = fmt.Sprintf("${file:%s}", opts.AuthFile)
+		} else if opts.AuthEnv != "" {
+			authConf.Token = fmt.Sprintf("${env:%s}", opts.AuthEnv)
+		} else if envName := ProviderAuthPrimaryEnv(baseProviderAuth(baseProvider)); envName != "" {
+			authConf.Token = fmt.Sprintf("${env:%s}", envName)
+		} else if opts.AuthType != warp.AuthTypeNone && opts.AuthType != warp.AuthTypeOAuth2 && opts.AuthType != warp.AuthTypeClientCredentials && opts.AuthType != warp.AuthTypeEnterprise {
+			authConf.Token = "${env:API_KEY}"
+		}
+		providerSpec.Auth = authConf
+	} else if baseProvider != nil && baseProvider.Spec.Auth != nil {
+		authConf := baseProvider.Spec.Auth.DeepCopy()
+		if opts.AuthFile != "" {
+			authConf.Token = fmt.Sprintf("${file:%s}", opts.AuthFile)
+		} else if opts.AuthEnv != "" {
+			authConf.Token = fmt.Sprintf("${env:%s}", opts.AuthEnv)
+		} else if opts.APIKey != "" && authConf.Token == "" && authConf.Type != warp.AuthTypeOAuth2 && authConf.Type != warp.AuthTypeNone {
+			authConf.Token = "${env:API_KEY}"
+		}
+		providerSpec.Auth = authConf
+	} else if opts.APIKey != "" || opts.AuthEnv != "" {
+		envKey := opts.AuthEnv
+		if envKey == "" {
+			envKey = "API_KEY"
+		}
+		providerSpec.Auth = &warp.ProviderAuth{
+			Type:  warp.AuthTypeBearer,
+			Token: fmt.Sprintf("${env:%s}", envKey),
+		}
+	}
 }

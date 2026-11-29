@@ -663,7 +663,9 @@ type state struct {
 	transparent bool
 }
 
-var themeStore = sync.OnceValue(func() *kites.Store[state] {
+var themeStore = sync.OnceValue(loadThemeStore)
+
+func loadThemeStore() *kites.Store[state] {
 	themeName := Default
 	transparent := false
 	if dir, err := xdg.SubConfigDir(); err == nil {
@@ -682,20 +684,21 @@ var themeStore = sync.OnceValue(func() *kites.Store[state] {
 		}
 	}
 
-	t, err := getBuiltin(themeName)
-	if err != nil {
-		t, err = getBuiltin(Default)
-		themeName = Default
-	}
 	st := state{themeName: themeName, client: ClientCLI, transparent: transparent}
+	t, err := Find(themeName)
 	if err == nil {
+		st.scheme, err = ResolveFor(t, ClientCLI)
+	}
+	if err != nil {
+		st.themeName = Default
+		t, _ = getBuiltin(Default)
 		st.scheme, _ = ResolveFor(t, ClientCLI)
-		if transparent && st.scheme != nil {
-			st.scheme = st.scheme.WithTransparent(true)
-		}
+	}
+	if transparent && st.scheme != nil {
+		st.scheme = st.scheme.WithTransparent(true)
 	}
 	return kites.Create(st)
-})
+}
 
 // SetClient updates the active client type and refreshes the scheme.
 func SetClient(client Client) {

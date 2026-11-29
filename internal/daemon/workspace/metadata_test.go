@@ -136,12 +136,13 @@ func TestRunMigrationsAscendingAndFailure(t *testing.T) {
 		t.Fatalf("expected stored version v1.2.0, got %s", meta.Version)
 	}
 
-	// PendingUpgrades should find v1.1.5 when queried before upgrading
-	pending, err := PendingUpgrades(wsDir, "v2.0.0")
+	pending, err := PendingUpgrades(wsDir, "v1.2.0")
 	if err != nil {
 		t.Fatalf("PendingUpgrades failed: %v", err)
 	}
-	_ = pending
+	if len(pending) != 1 || pending[0].TargetVersion != "v1.1.5" {
+		t.Fatalf("expected pending review for v1.1.5, got %+v", pending)
+	}
 }
 
 func TestRunMigrationsDowngradeAndDev(t *testing.T) {
@@ -207,5 +208,30 @@ func TestRunMigrationsFailureStopsAtLastApplied(t *testing.T) {
 	meta, _ := ReadMetadata(wsDir)
 	if meta.Version != "v1.0.1" {
 		t.Fatalf("expected stored version to be v1.0.1 after partial failure, got %s", meta.Version)
+	}
+}
+
+func TestMetadataWritesDoNotShareTemporaryPath(t *testing.T) {
+	setupTestXDG(t)
+	dir := t.TempDir()
+	path, err := MetadataPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 16)
+	for range cap(results) {
+		go func() { results <- WriteMetadata(dir, Metadata{Version: "v1.0.1"}) }()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ReadMetadata(dir)
+	if err != nil || got.Version != "v1.0.1" {
+		t.Fatalf("read back: %+v, %v", got, err)
 	}
 }

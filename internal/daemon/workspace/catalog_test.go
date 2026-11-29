@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1161,5 +1163,38 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	partCleared := cat.PartitionAgentTools(resolved)
 	if slices.Contains(partCleared.Eager, "read_mcp_resource") {
 		t.Errorf("cleared probe: read_mcp_resource unexpectedly in Eager = %v", partCleared.Eager)
+	}
+}
+
+func TestCatalogKeepsValidationWarningsDuringRefresh(t *testing.T) {
+	setupTestXDG(t)
+	dir := t.TempDir()
+	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata: {name: test}\nspec: {defaultAgent: missing}\n---\n"
+	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ws.Catalog()
+	observed := make(chan []string, 1)
+	c.SetMCPResourceProbe(func() bool {
+		select {
+		case observed <- c.Warnings():
+		default:
+		}
+		return false
+	})
+	if err := c.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case warnings := <-observed:
+		if !warnContains(warnings, "missing agent") {
+			t.Fatalf("warnings during agent resolution: %v", warnings)
+		}
+	default:
+		t.Fatal("agent resolution never consulted resource probe")
 	}
 }

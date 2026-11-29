@@ -68,6 +68,12 @@ func TestMergeListsReplaced(t *testing.T) {
 		t.Fatalf("thinking list should be replaced by manifest: %+v", m.Capabilities.Thinking)
 	}
 
+	manifest.Capabilities.Thinking = []warp.ProviderModelThinkingCapability{}
+	m = Merge(ID("p/m"), "ollama", manifest, base)
+	if m.Capabilities.Thinking == nil || len(m.Capabilities.Thinking) != 0 {
+		t.Fatalf("empty manifest thinking should override profile: %#v", m.Capabilities.Thinking)
+	}
+
 	// Modalities replaced, not merged.
 	manifest = &warp.ProviderModel{ID: "m", Capabilities: &warp.ProviderModelCapabilities{
 		Modalities: &warp.ProviderModelModalities{Input: []string{"image"}},

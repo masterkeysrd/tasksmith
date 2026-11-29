@@ -212,14 +212,8 @@ func loadProviderManifest(rec ProviderRecord) (*warp.ModelProvider, error) {
 // re-parsed before writing so a caller never reports a patch that leaves an
 // unparseable manifest behind.
 func writeProviderManifest(path string, mp *warp.ModelProvider) error {
-	data, err := warp.Format(mp)
+	data, err := formatProviderManifest(path, mp)
 	if err != nil {
-		return fmt.Errorf("workspace: format provider manifest: %w", err)
-	}
-	if _, err := warp.Parse(path, string(data)); err != nil {
-		return fmt.Errorf("workspace: edited provider manifest %s no longer parses: %w", path, err)
-	}
-	if err := validateProviderSpec(mp); err != nil {
 		return err
 	}
 	mode := os.FileMode(0o644)
@@ -230,6 +224,20 @@ func writeProviderManifest(path string, mp *warp.ModelProvider) error {
 		return fmt.Errorf("workspace: write provider manifest %s: %w", path, err)
 	}
 	return nil
+}
+
+func formatProviderManifest(path string, mp *warp.ModelProvider) ([]byte, error) {
+	data, err := warp.Format(mp)
+	if err != nil {
+		return nil, fmt.Errorf("workspace: format provider manifest: %w", err)
+	}
+	if _, err := warp.Parse(path, string(data)); err != nil {
+		return nil, fmt.Errorf("workspace: edited provider manifest %s no longer parses: %w", path, err)
+	}
+	if err := validateProviderSpec(mp); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // validateProviderSpec mirrors WARP's per-provider alias rules (empty,
@@ -594,6 +602,12 @@ func clearCompletionDefault(mp *warp.ModelProvider) {
 // routes it there. All touched manifests are validated before any file is
 // written, so a rejected save leaves no partial edit behind.
 func (w *Workspace) AssignModelAliases(providerName, modelID string, aliases []string, defaultHere bool) error {
+	return w.assignModelAliases(providerName, modelID, aliases, defaultHere, fsutils.WriteFileAtomic)
+}
+
+type manifestWriter func(string, []byte, os.FileMode) error
+
+func (w *Workspace) assignModelAliases(providerName, modelID string, aliases []string, defaultHere bool, write manifestWriter) error {
 	providerName = strings.TrimSpace(providerName)
 	modelID = strings.TrimSpace(modelID)
 	rec, ok := w.ProviderRecord(providerName)
@@ -626,11 +640,7 @@ func (w *Workspace) AssignModelAliases(providerName, modelID string, aliases []s
 		return fmt.Errorf("workspace: provider %s has no model %q", providerName, modelID)
 	}
 
-	type pendingWrite struct {
-		path string
-		mp   *warp.ModelProvider
-	}
-	var writes []pendingWrite
+	var writes []manifestReplacement
 
 	for _, other := range w.providerRecords() {
 		if !other.Writable || other.Name == providerName {
@@ -647,7 +657,7 @@ func (w *Workspace) AssignModelAliases(providerName, modelID string, aliases []s
 			changed = changed || len(otherMP.Spec.Models[i].Aliases) != before
 		}
 		if changed {
-			writes = append(writes, pendingWrite{path: other.Path, mp: otherMP})
+			writes = append(writes, manifestReplacement{path: other.Path, mp: otherMP})
 		}
 	}
 
@@ -668,20 +678,59 @@ func (w *Workspace) AssignModelAliases(providerName, modelID string, aliases []s
 		clearCompletionDefault(target)
 	}
 
-	if err := validateProviderSpec(target); err != nil {
-		return err
-	}
-	for _, pw := range writes {
-		if err := validateProviderSpec(pw.mp); err != nil {
+	writes = append(writes, manifestReplacement{path: rec.Path, mp: target})
+	return commitManifestReplacements(writes, write)
+}
+
+type manifestReplacement struct {
+	path           string
+	mp             *warp.ModelProvider
+	data, original []byte
+	mode           os.FileMode
+	existed        bool
+}
+
+func commitManifestReplacements(writes []manifestReplacement, write manifestWriter) error {
+	for i := range writes {
+		w := &writes[i]
+		var err error
+		w.data, err = formatProviderManifest(w.path, w.mp)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(w.path)
+		if errors.Is(err, os.ErrNotExist) {
+			w.mode = 0o644
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		w.mode = info.Mode().Perm()
+		w.existed = true
+		w.original, err = os.ReadFile(w.path)
+		if err != nil {
 			return err
 		}
 	}
-	for _, pw := range writes {
-		if err := writeProviderManifest(pw.path, pw.mp); err != nil {
-			return err
+	for i, w := range writes {
+		if err := write(w.path, w.data, w.mode); err != nil {
+			failure := fmt.Errorf("workspace: write provider manifest %s: %w", w.path, err)
+			for _, prev := range slices.Backward(writes[:i]) {
+				var restoreErr error
+				if prev.existed {
+					restoreErr = write(prev.path, prev.original, prev.mode)
+				} else {
+					restoreErr = os.Remove(prev.path)
+				}
+				if restoreErr != nil {
+					failure = errors.Join(failure, fmt.Errorf("restore provider manifest %s: %w", prev.path, restoreErr))
+				}
+			}
+			return failure
 		}
 	}
-	return writeProviderManifest(rec.Path, target)
+	return nil
 }
 
 // AliasOwner is one "provider/model" pair declaring an alias.

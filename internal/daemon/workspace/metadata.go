@@ -3,10 +3,12 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,8 +30,9 @@ const legacySetupFile = "setup.json"
 
 // Metadata represents the persisted workspace.json state.
 type Metadata struct {
-	Schema  int    `json:"schema"`
-	Version string `json:"version"`
+	Schema        int      `json:"schema"`
+	Version       string   `json:"version"`
+	PendingReview []string `json:"pending_review,omitempty"`
 }
 
 // MigrationAction defines an atomic version migration step for a workspace.
@@ -263,16 +266,20 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 		if action.TouchesCommitted {
 			// Rule 6: Actions touching committed files are not applied silently.
 			// They surface in /setup and go through Review.
+			target := version.Normalize(action.TargetVersion)
+			if !slices.Contains(meta.PendingReview, target) {
+				meta.PendingReview = append(meta.PendingReview, target)
+			}
 			continue
 		}
 
 		if action.Apply != nil {
 			if err := action.Apply(ctx, cleanDir); err != nil {
 				// Stop and record last successfully applied version
-				_ = WriteMetadata(cleanDir, Metadata{
-					Schema:  WorkspaceMetadataSchema,
-					Version: lastAppliedVersion,
-				})
+				meta.Version = lastAppliedVersion
+				if writeErr := WriteMetadata(cleanDir, *meta); writeErr != nil {
+					return errors.Join(err, writeErr)
+				}
 				return fmt.Errorf("workspace migration %s (%s) failed: %w", action.TargetVersion, action.Description, err)
 			}
 		}
@@ -280,10 +287,8 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 	}
 
 	// Update to running version
-	return WriteMetadata(cleanDir, Metadata{
-		Schema:  WorkspaceMetadataSchema,
-		Version: running,
-	})
+	meta.Version = running
+	return WriteMetadata(cleanDir, *meta)
 }
 
 // PendingUpgrades returns any registered migration actions that touch committed
@@ -308,7 +313,7 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 	}
 
 	stored := version.Normalize(meta.Version)
-	if isDevVersion(stored) || semver.Compare(stored, running) >= 0 {
+	if isDevVersion(stored) || semver.Compare(stored, running) > 0 {
 		return nil, nil
 	}
 
@@ -321,7 +326,7 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 			continue
 		}
 		target := version.Normalize(action.TargetVersion)
-		if semver.Compare(target, stored) > 0 && semver.Compare(target, running) <= 0 {
+		if (semver.Compare(target, stored) > 0 || slices.Contains(meta.PendingReview, target)) && semver.Compare(target, running) <= 0 {
 			pending = append(pending, action)
 		}
 	}

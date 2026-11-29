@@ -696,10 +696,20 @@ func (c *Catalog) populate() {
 	}
 	c.rules.Replace(ruleList...)
 
-	// Publish token counts before computing per-agent context breakdowns, which
-	// read them back through the published state. The copy keeps the scratch state
-	// safe to keep mutating while readers hold this snapshot.
-	c.state.Store(st.clone())
+	view := &Catalog{
+		registry:  c.registry,
+		cwd:       c.cwd,
+		rootDir:   c.rootDir,
+		agents:    c.agents,
+		skills:    c.skills,
+		commands:  c.commands,
+		rules:     c.rules,
+		tools:     c.tools,
+		mcps:      c.mcps,
+		providers: c.providers,
+	}
+	view.state.Store(st)
+	view.mcpResources.Store(c.mcpResources.Load())
 
 	// 6. Agents
 	var agentList []AgentSnapshot
@@ -713,10 +723,10 @@ func (c *Catalog) populate() {
 			if baseAgent == nil {
 				baseAgent = ag
 			}
-			ctxBreakdown := c.calculateAgentContext(baseAgent, resolved)
+			ctxBreakdown := view.calculateAgentContext(baseAgent, resolved)
 			// Emit a diagnostic when the agent loads more than the recommended
 			// number of eager tools on the first request.
-			if partition := c.PartitionAgentTools(resolved); len(partition.Eager) > MaxRecommendedEagerTools {
+			if partition := view.PartitionAgentTools(resolved); len(partition.Eager) > MaxRecommendedEagerTools {
 				st.validationWarnings = append(st.validationWarnings, fmt.Sprintf("Agent %q loads %d tools on the first request (recommended maximum is %d); consider reducing spec.tools to use deferred loading", baseAgent.Metadata.Name, len(partition.Eager), MaxRecommendedEagerTools))
 			}
 			agentList = append(agentList, AgentSnapshot{
@@ -769,7 +779,7 @@ func (c *Catalog) populate() {
 		}
 	}
 
-	c.state.Store(st.clone())
+	c.state.Store(st)
 }
 
 // isToleratedSystemTierIssue reports whether issue is an unresolvable-model-ref
@@ -805,23 +815,6 @@ func isToleratedSystemTierIssue(issue warp.ValidationIssue) bool {
 			strings.Contains(issue.Message, "has no default or decision model for @default")
 	}
 	return false
-}
-
-// clone returns a defensive copy so a published state is never mutated afterwards.
-func (s *catalogState) clone() *catalogState {
-	if s == nil {
-		return &catalogState{toolTokens: make(map[string]int)}
-	}
-	out := &catalogState{
-		workspaceTokens: s.workspaceTokens,
-		toolTokens:      make(map[string]int, len(s.toolTokens)),
-		availability:    s.availability,
-	}
-	maps.Copy(out.toolTokens, s.toolTokens)
-	if len(s.validationWarnings) > 0 {
-		out.validationWarnings = slices.Clone(s.validationWarnings)
-	}
-	return out
 }
 
 // explicitlyNamedAgentTools returns the tool names an agent lists outright in

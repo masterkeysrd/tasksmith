@@ -2,9 +2,43 @@ package theme
 
 import (
 	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
+
+func TestStartupLoadsCustomTheme(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith")
+	dir, err := xdg.SubConfigDir("themes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "theme.json"), []byte(`{"theme":"custom"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "custom.json")
+	custom := `{"name":"custom","extends":"dark","colors":{"text":{"primary":"#123456"}}}`
+	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := loadThemeStore().Get()
+	if st.themeName != "custom" || st.scheme.Color.Text.Primary != (color.RGBA{0x12, 0x34, 0x56, 255}) {
+		t.Fatalf("custom theme not restored: %s, %v", st.themeName, st.scheme.Color.Text.Primary)
+	}
+	if err := os.WriteFile(path, []byte(`{"name":"custom","extends":"custom"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := loadThemeStore().Get(); st.themeName != Default || st.scheme == nil {
+		t.Fatal("invalid theme did not fall back")
+	}
+}
 
 func TestBuiltinThemesLoadAndResolve(t *testing.T) {
 	builtins := []string{"dark", "light", "tokyo-night", "solarized", "github-dark", "catppuccin", "gruvbox"}
