@@ -85,14 +85,5 @@ func (d *Daemon) fillSessionTitles(ctx context.Context, rawWS string, summary *a
 	if err != nil {
 		return
 	}
-	owner := rt.sessionOwnerOrSelf()
-	resident := owner.sessions.Snapshot()
-	for i := range summary.TopSessions {
-		top := &summary.TopSessions[i]
-		if live, ok := resident.Get(top.SessionID); ok {
-			top.Title = live.GetTitle()
-		} else if row, err := owner.sessionStore.Get(ctx, top.SessionID); err == nil {
-			top.Title = row.Title
-		}
-	}
+	rt.FillSessionTitles(ctx, summary)
 }

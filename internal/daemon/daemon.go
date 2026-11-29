@@ -30,10 +30,10 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/server"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/internal/version"
@@ -45,7 +45,7 @@ var (
 	ErrInvalidConfig  = errs.E(errs.Invalid, "daemon: invalid configuration")
 	ErrAlreadyRunning = errs.E(errs.Conflict, "daemon: server is already running")
 	ErrSessionRunning = session.ErrSessionRunning
-	ErrEmptyWorkspace = errs.E(errs.Invalid, "daemon: workspace parameter is required")
+	ErrEmptyWorkspace = runtime.ErrEmptyWorkspace
 	ErrEmptyMessage   = session.ErrEmptyMessage
 )
 
@@ -106,26 +106,20 @@ type Daemon struct {
 	srv        *server.Server
 	httpServer *http.Server
 
-	mu             sync.Mutex
-	lockFile       *os.File
-	listener       net.Listener
-	started        bool
-	closed         atomic.Bool
-	openCtx        context.Context
-	openCancel     context.CancelFunc
-	wsMu           sync.Mutex
-	workspaces     map[string]*workspaceRuntime
-	opening        map[string]*workspaceOpen
-	roots          map[string]*workspaceRoot
-	workspaceNames atomic.Pointer[[]string]
-	db             *sql.DB
-	metricsStore   *metrics.Store
-	usage          *metrics.Live
-	shutdownCh     chan struct{}
-	shutdownOnce   sync.Once
-	closeOnce      sync.Once
-	closeErr       error
-	serveErrCh     chan error
+	mu           sync.Mutex
+	lockFile     *os.File
+	listener     net.Listener
+	started      bool
+	closed       atomic.Bool
+	runtimes     *runtime.Manager
+	db           *sql.DB
+	metricsStore *metrics.Store
+	usage        *metrics.Live
+	shutdownCh   chan struct{}
+	shutdownOnce sync.Once
+	closeOnce    sync.Once
+	closeErr     error
+	serveErrCh   chan error
 
 	providerInstallMu sync.Mutex
 	auth              *auth.Manager
@@ -136,9 +130,6 @@ var _ server.Backend = (*Daemon)(nil)
 // New validates cfg, initializes internal subsystems, creates the HTTP multiplexer,
 // and constructs a new [Daemon].
 func New(cfg Config) (*Daemon, error) {
-	if cfg.IdleSessionTTL <= 0 {
-		cfg.IdleSessionTTL = 15 * time.Minute
-	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -176,8 +167,6 @@ func New(cfg Config) (*Daemon, error) {
 		b.Publish(api.SessionStreamTopic(sessionID), api.UsageUpdatedEvent{SessionID: sessionID, Usage: u})
 	})
 
-	openCtx, openCancel := context.WithCancel(context.Background())
-
 	d := &Daemon{
 		db:           db,
 		metricsStore: store,
@@ -187,17 +176,20 @@ func New(cfg Config) (*Daemon, error) {
 		startedAt:    time.Now().UTC(),
 		broker:       b,
 		srv:          server.NewServer(serverLogger),
-		openCtx:      openCtx,
-		openCancel:   openCancel,
-		workspaces:   make(map[string]*workspaceRuntime),
-		opening:      make(map[string]*workspaceOpen),
-		roots:        make(map[string]*workspaceRoot),
 		shutdownCh:   make(chan struct{}),
 		serveErrCh:   make(chan error, 1),
 	}
-	d.publishWorkspacesLocked()
 	d.auth = auth.NewManager(auth.ManagerConfig{
 		OnAuthenticated: d.reloadAllWorkspaces,
+	})
+	d.runtimes = runtime.NewManager(runtime.ManagerConfig{
+		GatewayPool:           cfg.GatewayPool,
+		Logger:                daemonLogger,
+		Metrics:               usage,
+		AuthObserver:          d.auth,
+		Publisher:             b,
+		DisableMCPAutoConnect: cfg.DisableMCPAutoConnect,
+		IdleSessionTTL:        cfg.IdleSessionTTL,
 	})
 
 	mux := d.srv.CreateMux(
@@ -359,7 +351,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 	d.closeOnce.Do(func() {
 		d.mu.Lock()
 		d.closed.Store(true)
-		d.openCancel()
+		d.runtimes.StopOpening()
 
 		ln := d.listener
 		lockFile := d.lockFile
@@ -377,7 +369,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 			_ = os.Remove(d.cfg.SocketPath)
 		}
 
-		if err := d.closeWorkspaces(); err != nil {
+		if err := d.runtimes.Close(); err != nil {
 			errs = append(errs, err)
 		}
 
@@ -760,69 +752,7 @@ func (d *Daemon) ListWorkspaceFiles(ctx context.Context, rawWS string, req api.L
 		return nil, err
 	}
 
-	rt.reloadMu.RLock()
-	defer rt.reloadMu.RUnlock()
-
-	var idx *std.FileIndex
-	var recentPaths []string
-	var sessPerms permissions.SessionManager
-
-	workDir := rt.Dir()
-	checkWS := rt.Workspace()
-
-	if strings.TrimSpace(req.SessionID) != "" {
-		sess, err := rt.getLiveSession(ctx, req.SessionID)
-		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
-			return nil, err
-		}
-		if err == nil {
-			if sess.WorkDir == rt.Dir() && sess.Workspace() == rt.Workspace() {
-				idx, err = rt.getFileIndex(sess)
-			} else {
-				idx, err = sess.GetFileIndex()
-			}
-			if err != nil {
-				return nil, err
-			}
-			recentPaths = sess.Journal.RecentPaths()
-			sessPerms = sess.PermManager
-			if sess.WorkDir != "" {
-				workDir = sess.WorkDir
-			}
-			if sessWS := sess.Workspace(); sessWS != nil {
-				checkWS = sessWS
-			}
-		}
-	}
-
-	if idx == nil {
-		idx, err = rt.getFileIndex(nil)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	files, err := idx.Search(ctx, std.SearchOptions{
-		Query:         req.Query,
-		Limit:         req.Limit,
-		RecentPaths:   recentPaths,
-		IncludeHidden: req.IncludeHidden,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	checker := permissions.NewFileAccessChecker(permissions.FileAccessConfig{
-		WorkDir:   workDir,
-		Workspace: checkWS,
-		Manager:   rt.perms,
-		Session:   sessPerms,
-	})
-	for i := range files {
-		files[i].Allowed = checker.Check(files[i].Path, files[i].Path, files[i].IsDir) == nil
-	}
-
-	return files, nil
+	return rt.ListFiles(ctx, req)
 }
 
 func (d *Daemon) ListModels(ctx context.Context, rawWS string) ([]api.Model, error) {
@@ -1027,32 +957,7 @@ func (d *Daemon) UpdateSandbox(ctx context.Context, rawWS string, req api.Update
 		return nil, err
 	}
 
-	// A global-scope edit changes ~/.config/tasksmith/sandbox.json, which is
-	// the base posture of every workspace the daemon hosts, so every open
-	// runtime must re-resolve its live sessions' policies — not just the
-	// caller's. Runtimes are deduplicated because several workspace keys can
-	// map to the same runtime.
-	if req.Scope == api.ScopeGlobal {
-		d.wsMu.Lock()
-		seen := make(map[*workspaceRuntime]struct{}, len(d.workspaces))
-		runtimes := make([]*workspaceRuntime, 0, len(d.workspaces))
-		for _, wsRT := range d.workspaces {
-			if _, ok := seen[wsRT]; !ok {
-				seen[wsRT] = struct{}{}
-				runtimes = append(runtimes, wsRT)
-			}
-		}
-		d.wsMu.Unlock()
-		for _, wsRT := range runtimes {
-			wsRT.closeFileIndex()
-			wsRT.RefreshSessions()
-		}
-	} else {
-		for _, sib := range rt.sessionOwnerOrSelf().snapshotSiblings() {
-			sib.closeFileIndex()
-		}
-		rt.RefreshSessions()
-	}
+	d.runtimes.RefreshSandbox(rt, req.Scope)
 
 	return d.GetSandbox(ctx, rawWS)
 }
@@ -1602,4 +1507,27 @@ func (d *Daemon) FormatEvent(msg broker.Message) (api.Event, error) {
 	default:
 		return api.Event{ID: msg.ID}, fmt.Errorf("daemon: unknown broker event type %T", msg.Event)
 	}
+}
+
+func (d *Daemon) workspace(ctx context.Context, dir string) (*runtime.Workspace, error) {
+	return d.runtimes.Open(ctx, dir)
+}
+
+func (d *Daemon) Workspaces() []string { return d.runtimes.Names() }
+
+func (d *Daemon) reloadAllWorkspaces(ctx context.Context) {
+	if err := d.reloadWorkspacesUnder(ctx, ""); err != nil {
+		d.logger.Warn("failed to reload workspaces", log.String("error", err.Error()))
+	}
+}
+
+func (d *Daemon) reloadWorkspacesUnder(ctx context.Context, dir string) error {
+	owners := d.runtimes.ForRoot(dir)
+	var errs []error
+	for _, owner := range owners {
+		if err := owner.Reload(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("reload %q: %w", owner.Dir(), err))
+		}
+	}
+	return errors.Join(errs...)
 }

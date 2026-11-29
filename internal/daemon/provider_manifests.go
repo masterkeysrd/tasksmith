@@ -22,6 +22,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -88,7 +89,7 @@ func providerSecretRevision(pa *warp.ProviderAuth, wsEnv map[string]string, prov
 	if pa == nil {
 		return ""
 	}
-	secret, err := providerauth.ResolveCredential(toGatewayAuth(pa, providerDir), wsEnv)
+	secret, err := providerauth.ResolveCredential(runtime.GatewayAuth(pa, providerDir), wsEnv)
 	if err != nil || strings.TrimSpace(secret) == "" {
 		return ""
 	}

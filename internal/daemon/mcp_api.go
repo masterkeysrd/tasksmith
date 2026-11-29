@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -28,7 +29,7 @@ var mcpPolicySections = map[string]string{
 // structured 503 error explaining that the workspace's MCP servers are not
 // connected. Sibling worktrees share their root's runtime, because MCP tools are
 // registered against the root's tool registry.
-func mcpRuntime(rt *workspaceRuntime) (workspace.MCPService, error) {
+func mcpRuntime(rt *runtime.Workspace) (workspace.MCPService, error) {
 	if srv := rt.MCPRuntime(); srv != nil {
 		return srv, nil
 	}
@@ -60,7 +61,7 @@ func mcpPolicyBlocked(ws *workspace.Workspace, kind, item, manifestPath string) 
 
 // resolveMCP resolves the effective MCP server definition for name from the
 // workspace root, returning a 404 error when no such server is declared.
-func (d *Daemon) resolveMCP(ctx context.Context, rawWS, name string) (*workspaceRuntime, *warp.MCP, error) {
+func (d *Daemon) resolveMCP(ctx context.Context, rawWS, name string) (*runtime.Workspace, *warp.MCP, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, nil, err

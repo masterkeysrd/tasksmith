@@ -1,4 +1,4 @@
-package daemon
+package runtime
 
 import (
 	"context"
@@ -16,18 +16,18 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 )
 
-func (r *workspaceRuntime) sessionOwnerOrSelf() *workspaceRuntime {
+func (r *Workspace) sessionOwnerOrSelf() *Workspace {
 	if r.sessionOwner != nil {
 		return r.sessionOwner
 	}
 	return r
 }
 
-func (r *workspaceRuntime) getLiveSession(ctx context.Context, id string) (*session.Session, error) {
+func (r *Workspace) getLiveSession(ctx context.Context, id string) (*session.Session, error) {
 	return r.getLiveSessionWithLock(ctx, id, false)
 }
 
-func (r *workspaceRuntime) getLiveSessionWithLock(ctx context.Context, id string, createMuHeld bool) (*session.Session, error) {
+func (r *Workspace) getLiveSessionWithLock(ctx context.Context, id string, createMuHeld bool) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	if sess, ok := owner.sessions.Snapshot().Get(id); ok && sess.Touch() {
 		return sess, nil
@@ -40,11 +40,11 @@ func (r *workspaceRuntime) getLiveSessionWithLock(ctx context.Context, id string
 	return r.loadOrCacheSession(ctx, dbSess, createMuHeld)
 }
 
-// sessionRuntimeForWorkDir resolves the workspaceRuntime matching dbSess.WorkDir
+// sessionRuntimeForWorkDir resolves the Workspace matching dbSess.WorkDir
 // so a persisted subproject session restored from SQLite retains its subproject
 // Workspace (AGENTS.md, .agents/, .env) and model Catalog instead of falling back
 // to whichever runtime triggered the load.
-func (r *workspaceRuntime) sessionRuntimeForWorkDir(ctx context.Context, dbSess *session.Session) *workspaceRuntime {
+func (r *Workspace) sessionRuntimeForWorkDir(ctx context.Context, dbSess *session.Session) *Workspace {
 	owner := r.sessionOwnerOrSelf()
 	targetDir := strings.TrimSpace(dbSess.WorkDir)
 	if targetDir == "" {
@@ -94,7 +94,7 @@ func (r *workspaceRuntime) sessionRuntimeForWorkDir(ctx context.Context, dbSess 
 	return owner
 }
 
-func (r *workspaceRuntime) loadOrCacheSession(ctx context.Context, dbSess *session.Session, createMuHeld bool) (*session.Session, error) {
+func (r *Workspace) loadOrCacheSession(ctx context.Context, dbSess *session.Session, createMuHeld bool) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	if sess, ok := owner.sessions.Snapshot().Get(dbSess.ID); ok && sess.Touch() {
 		return sess, nil
@@ -117,7 +117,7 @@ func (r *workspaceRuntime) loadOrCacheSession(ctx context.Context, dbSess *sessi
 		OnDiscard:       owner.discardSession,
 		// Restored sessions need the caller too, or a session resumed after a
 		// daemon restart would silently lose every MCP tool.
-		MCPCaller: sessionRT.MCPCaller,
+		MCPCaller: sessionRT.mcpCaller,
 	}
 
 	sess, opened, err := func() (*session.Session, bool, error) {
@@ -166,7 +166,7 @@ func (r *workspaceRuntime) loadOrCacheSession(ctx context.Context, dbSess *sessi
 }
 
 // CreateSession initializes and registers a new session in SQLite and in-memory cache.
-func (r *workspaceRuntime) CreateSession(ctx context.Context, req api.CreateSessionRequest) (*session.Session, bool, error) {
+func (r *Workspace) CreateSession(ctx context.Context, req api.CreateSessionRequest) (*session.Session, bool, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -209,7 +209,7 @@ func (r *workspaceRuntime) CreateSession(ctx context.Context, req api.CreateSess
 		Context:         owner.bgCtx,
 		WaitGroup:       &owner.wg,
 		OnDiscard:       owner.discardSession,
-		MCPCaller:       r.MCPCaller,
+		MCPCaller:       r.mcpCaller,
 		OnUpdate:        owner.persistSession,
 	}
 
@@ -233,7 +233,7 @@ func (r *workspaceRuntime) CreateSession(ctx context.Context, req api.CreateSess
 	return newSession, true, nil
 }
 
-func (r *workspaceRuntime) discardSession(ctx context.Context, id string) error {
+func (r *Workspace) discardSession(ctx context.Context, id string) error {
 	r.createMu.Lock()
 	defer r.createMu.Unlock()
 	r.sessions.Delete(id)
@@ -248,7 +248,7 @@ func (r *workspaceRuntime) discardSession(ctx context.Context, id string) error 
 // persistSession checkpoints a live session unless teardown has started.
 // Serializing with DeleteSession on createMu prevents background goroutines
 // (such as async title generation) from resurrecting a deleted session row.
-func (r *workspaceRuntime) persistSession(ctx context.Context, s *session.Session) error {
+func (r *Workspace) persistSession(ctx context.Context, s *session.Session) error {
 	owner := r.sessionOwnerOrSelf()
 	owner.createMu.Lock()
 	defer owner.createMu.Unlock()
@@ -263,7 +263,7 @@ func (r *workspaceRuntime) persistSession(ctx context.Context, s *session.Sessio
 }
 
 // PreviewSession inspects the proposed session configuration without creating a session.
-func (r *workspaceRuntime) PreviewSession(ctx context.Context, config api.SessionConfig) (api.SessionConfig, models.Model, []api.SessionDiagnostic, bool, error) {
+func (r *Workspace) PreviewSession(ctx context.Context, config api.SessionConfig) (api.SessionConfig, models.Model, []api.SessionDiagnostic, bool, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -274,7 +274,7 @@ func (r *workspaceRuntime) PreviewSession(ctx context.Context, config api.Sessio
 }
 
 // GetSession returns an active or persisted session by ID.
-func (r *workspaceRuntime) GetSession(ctx context.Context, id string) (*session.Session, error) {
+func (r *Workspace) GetSession(ctx context.Context, id string) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -305,7 +305,7 @@ func (r *workspaceRuntime) GetSession(ctx context.Context, id string) (*session.
 // backing quick resume (`-c` / `--continue`). It reports ErrSessionNotFound
 // when the target directory has no sessions, and overlays the live status when
 // the newest session happens to be resident.
-func (r *workspaceRuntime) LatestSessionMeta(ctx context.Context) (api.Session, error) {
+func (r *Workspace) LatestSessionMeta(ctx context.Context) (api.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return api.Session{}, err
 	}
@@ -325,7 +325,7 @@ func (r *workspaceRuntime) LatestSessionMeta(ctx context.Context) (api.Session, 
 }
 
 // ListSessions lists all sessions for this workspace runtime.
-func (r *workspaceRuntime) ListSessions(ctx context.Context) ([]api.Session, error) {
+func (r *Workspace) ListSessions(ctx context.Context) ([]api.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -364,7 +364,7 @@ func (r *workspaceRuntime) ListSessions(ctx context.Context) ([]api.Session, err
 }
 
 // UpdateSession updates an existing session's configuration or title.
-func (r *workspaceRuntime) UpdateSession(ctx context.Context, id string, req api.UpdateSessionRequest) (*session.Session, error) {
+func (r *Workspace) UpdateSession(ctx context.Context, id string, req api.UpdateSessionRequest) (*session.Session, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, session.ErrEmptySessionID
@@ -382,7 +382,7 @@ func (r *workspaceRuntime) UpdateSession(ctx context.Context, id string, req api
 // ForkSession branches an existing session into a new top-level session that
 // starts from the source's full conversation, and registers it in SQLite and
 // the in-memory cache.
-func (r *workspaceRuntime) ForkSession(ctx context.Context, id string, req api.ForkSessionRequest) (*session.Session, error) {
+func (r *Workspace) ForkSession(ctx context.Context, id string, req api.ForkSessionRequest) (*session.Session, error) {
 	owner := r.sessionOwnerOrSelf()
 	owner.reloadMu.RLock()
 	defer owner.reloadMu.RUnlock()
@@ -415,7 +415,7 @@ func (r *workspaceRuntime) ForkSession(ctx context.Context, id string, req api.F
 }
 
 // DeleteSession terminates, cancels, and purges a session and its data from SQLite and disk.
-func (r *workspaceRuntime) DeleteSession(ctx context.Context, id string) error {
+func (r *Workspace) DeleteSession(ctx context.Context, id string) error {
 	owner := r.sessionOwnerOrSelf()
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -497,8 +497,8 @@ func (r *workspaceRuntime) DeleteSession(ctx context.Context, id string) error {
 	return nil
 }
 
-// RefreshSessions re-evaluates model diagnostics and harnesses for all live sessions.
-func (r *workspaceRuntime) RefreshSessions() {
+// refreshSessions re-evaluates model diagnostics and harnesses for all live sessions.
+func (r *Workspace) refreshSessions() {
 	owner := r.sessionOwnerOrSelf()
 	if owner.sessions == nil {
 		return
@@ -509,5 +509,18 @@ func (r *workspaceRuntime) RefreshSessions() {
 	}
 	for _, sess := range owner.sessions.Snapshot().All() {
 		sess.Refresh(ctx)
+	}
+}
+
+func (rt *Workspace) FillSessionTitles(ctx context.Context, summary *api.UsageSummary) {
+	owner := rt.sessionOwnerOrSelf()
+	resident := owner.sessions.Snapshot()
+	for i := range summary.TopSessions {
+		top := &summary.TopSessions[i]
+		if live, ok := resident.Get(top.SessionID); ok {
+			top.Title = live.GetTitle()
+		} else if row, err := owner.sessionStore.Get(ctx, top.SessionID); err == nil {
+			top.Title = row.Title
+		}
 	}
 }

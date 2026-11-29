@@ -10,6 +10,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
@@ -126,7 +127,7 @@ func (f *fakeMCPService) AllowPolicyItem(_ context.Context, name string, req api
 
 // setupMCPDaemon opens a workspace holding the given manifests and returns the
 // daemon plus its runtime so tests can attach a fake MCP runtime.
-func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *workspaceRuntime, string) {
+func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *runtime.Workspace, string) {
 	t.Helper()
 	srv, _, wsDir := setupDaemonTest(t, nil)
 	writeMCPScripts(t, wsDir, manifests)
@@ -146,15 +147,16 @@ func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *worksp
 
 // detachMCPRuntime disconnects the workspace's MCP runtime so a test can exercise
 // the manifest-only paths used when a workspace has no MCP manager attached.
-func detachMCPRuntime(t *testing.T, rt *workspaceRuntime) {
+func detachMCPRuntime(t *testing.T, rt *runtime.Workspace) {
 	t.Helper()
 	owner := rt.SessionRuntime()
 	if owner == nil {
 		t.Fatal("workspace runtime has no session owner")
 	}
+	service := owner.MCPRuntime()
 	owner.RootWorkspace().SetMCPService(nil)
-	if owner.mcpManager != nil {
-		if err := owner.mcpManager.Close(); err != nil {
+	if closer, ok := service.(interface{ Close() error }); ok {
+		if err := closer.Close(); err != nil {
 			t.Fatalf("close MCP manager: %v", err)
 		}
 	}
