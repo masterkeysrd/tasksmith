@@ -548,11 +548,10 @@ func TestCmdModelCapabilityMismatchRequiresForce(t *testing.T) {
 			_ = json.NewDecoder(req.Body).Decode(&body)
 			sawForce = append(sawForce, body.Force)
 			if !body.Force {
-				raw, _ := json.Marshal(api.ErrorResponse{
-					Code:              api.ErrCodeCapabilityMismatch,
-					Message:           `model "local/text" does not support image used in this session`,
-					Model:             "local/text",
-					MissingModalities: []string{"image"},
+				raw, _ := json.Marshal(api.Error{
+					Code:    api.ErrCodeCapabilityMismatch,
+					Message: `model "local/text" does not support image used in this session`,
+					Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image"}},
 				})
 				return &http.Response{
 					StatusCode: http.StatusConflict,
@@ -600,11 +599,10 @@ func TestResolveSessionModelCapabilityMismatchHintAndForce(t *testing.T) {
 			_ = json.NewDecoder(req.Body).Decode(&body)
 			sawForce = append(sawForce, body.Force)
 			if !body.Force {
-				raw, _ := json.Marshal(api.ErrorResponse{
-					Code:              api.ErrCodeCapabilityMismatch,
-					Message:           `model "local/text" does not support image used in this session`,
-					Model:             "local/text",
-					MissingModalities: []string{"image"},
+				raw, _ := json.Marshal(api.Error{
+					Code:    api.ErrCodeCapabilityMismatch,
+					Message: `model "local/text" does not support image used in this session`,
+					Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image"}},
 				})
 				return &http.Response{
 					StatusCode: http.StatusConflict,

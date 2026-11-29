@@ -3,7 +3,6 @@ package metrics
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 )
 
 // Dimension is a column name (workspace_root, session_id, parent_session_id,
@@ -19,7 +19,7 @@ import (
 type Dimension string
 
 // ErrInvalidQuery is returned for malformed queries.
-var ErrInvalidQuery = errors.New("metrics: invalid query")
+var ErrInvalidQuery = errs.E(errs.Invalid, "metrics: invalid query")
 
 var (
 	identPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)

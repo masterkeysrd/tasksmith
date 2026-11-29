@@ -610,8 +610,8 @@ func TestHealthAndSessionCRUD(t *testing.T) {
 		t.Fatalf("DeleteSession s1: %v", err)
 	}
 
-	var apiErr *api.APIError
-	if _, err := cli.GetSession(ctx, s1.ID); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
+	var apiErr *api.Error
+	if _, err := cli.GetSession(ctx, s1.ID); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 		t.Errorf("GetSession deleted s1 error = %v, want 404 APIError", err)
 	}
 }
@@ -810,8 +810,8 @@ func TestBackgroundTurnSurvivesClientDisconnect(t *testing.T) {
 	}
 
 	// Concurrent Decision while running must return 409 Conflict
-	var apiErr *api.APIError
-	if err := cli.Send(ctx, sess.ID, api.SendRequest{Decision: &api.PermissionDecision{Kind: api.DecisionAllowOnce}}); !errors.As(err, &apiErr) || apiErr.StatusCode != 409 {
+	var apiErr *api.Error
+	if err := cli.Send(ctx, sess.ID, api.SendRequest{Decision: &api.PermissionDecision{Kind: api.DecisionAllowOnce}}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindConflict {
 		t.Errorf("concurrent Decision error = %v, want 409 Conflict", err)
 	}
 
@@ -1259,8 +1259,8 @@ func TestConversionsAndErrorPublishing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	var apiErr *api.APIError
-	if err := cli.Send(ctx, sess.ID, api.SendRequest{Content: "valid text", Blocks: []api.Block{{Type: "image"}}}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	var apiErr *api.Error
+	if err := cli.Send(ctx, sess.ID, api.SendRequest{Content: "valid text", Blocks: []api.Block{{Type: "image"}}}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Fatalf("invalid block error = %v, want bad request", err)
 	}
 
@@ -1429,8 +1429,8 @@ func TestWorkspaceAgentsModelsEndpoints(t *testing.T) {
 		t.Errorf("ag.Name = %q, want 'main'", ag.Name)
 	}
 
-	var apiErr *api.APIError
-	if _, err := cli.GetAgent(ctx, "nonexistent-agent"); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
+	var apiErr *api.Error
+	if _, err := cli.GetAgent(ctx, "nonexistent-agent"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 		t.Errorf("GetAgent non-existent = %v, want 404 APIError", err)
 	}
 
@@ -1524,12 +1524,12 @@ func TestWorkspacePermissionsEndpoints(t *testing.T) {
 	}
 
 	// 6. Validation errors (invalid rule, invalid scope, invalid effect)
-	var apiErr *api.APIError
+	var apiErr *api.Error
 	if _, err := cli.AddPermissionRule(ctx, api.PermissionRuleRequest{
 		Scope:  api.ScopeProject,
 		Effect: api.EffectAllow,
 		Rule:   "invalid-rule-format",
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 Bad Request for invalid rule format, got %v", err)
 	}
 
@@ -1537,7 +1537,7 @@ func TestWorkspacePermissionsEndpoints(t *testing.T) {
 		Scope:  "unknown-scope",
 		Effect: api.EffectAllow,
 		Rule:   "bash(*)",
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 Bad Request for invalid scope, got %v", err)
 	}
 
@@ -1545,7 +1545,7 @@ func TestWorkspacePermissionsEndpoints(t *testing.T) {
 		Scope:  api.ScopeProject,
 		Effect: "unknown-effect",
 		Rule:   "bash(*)",
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 Bad Request for invalid effect, got %v", err)
 	}
 }
@@ -1621,17 +1621,17 @@ func TestWorkspaceSandboxEndpoints(t *testing.T) {
 	}
 
 	// 4. Validation errors surface as 400 Bad Request.
-	var apiErr *api.APIError
+	var apiErr *api.Error
 	if _, err := cli.UpdateSandbox(ctx, api.UpdateSandboxRequest{
 		Scope: "unknown-scope",
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 for invalid scope, got %v", err)
 	}
 
 	if _, err := cli.UpdateSandbox(ctx, api.UpdateSandboxRequest{
 		Scope:    api.ScopeProject,
 		Settings: api.SandboxSettings{Mode: "docker"},
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 for invalid mode, got %v", err)
 	}
 
@@ -1640,7 +1640,7 @@ func TestWorkspaceSandboxEndpoints(t *testing.T) {
 		Settings: api.SandboxSettings{
 			Filesystem: api.SandboxFilesystemSettings{AllowWrite: []string{"relative/path"}},
 		},
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 for relative path in global scope, got %v", err)
 	}
 
@@ -1649,7 +1649,7 @@ func TestWorkspaceSandboxEndpoints(t *testing.T) {
 		Settings: api.SandboxSettings{
 			Network: api.SandboxNetworkSettings{AllowedDomains: []string{"not a domain/"}},
 		},
-	}); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 for invalid domain pattern, got %v", err)
 	}
 }
@@ -3468,8 +3468,8 @@ func TestDaemonTasksEndpoints(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error killing already finished task, got nil")
 	}
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict {
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindConflict {
 		t.Fatalf("expected 409 Conflict, got %v", err)
 	}
 }
@@ -3691,8 +3691,8 @@ Deploying to environment {{.target}}.
 	if cmd.Name != "review" || cmd.ArgumentHint != "Usage: /review <pr_number> [branch]" {
 		t.Errorf("unexpected cmd: %+v", cmd)
 	}
-	var apiErr *api.APIError
-	if _, err := cli.GetCommand(ctx, "nonexistent"); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
+	var apiErr *api.Error
+	if _, err := cli.GetCommand(ctx, "nonexistent"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 		t.Errorf("GetCommand non-existent = %v, want 404 APIError", err)
 	}
 
@@ -3717,7 +3717,7 @@ Deploying to environment {{.target}}.
 	if sk.Name != "deploy" || sk.ArgumentHint != "Usage: /deploy <target>" {
 		t.Errorf("unexpected sk: %+v", sk)
 	}
-	if _, err := cli.GetSkill(ctx, "nonexistent"); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
+	if _, err := cli.GetSkill(ctx, "nonexistent"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 		t.Errorf("GetSkill non-existent = %v, want 404 APIError", err)
 	}
 
@@ -3745,7 +3745,7 @@ Deploying to environment {{.target}}.
 	waitForPrompt("Reviewing PR #456 on branch main.")
 
 	// 6. Execution: Missing required argument returns 400 Bad Request
-	if err := cli.Send(ctx, sess.ID, api.SendRequest{Content: "/review"}); !errors.As(err, &apiErr) || apiErr.StatusCode != 400 {
+	if err := cli.Send(ctx, sess.ID, api.SendRequest{Content: "/review"}); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("expected 400 Bad Request on missing required argument, got: %v", err)
 	}
 
@@ -3904,8 +3904,8 @@ Run the project linter over the requested path.
 	if _, err := cli.ListTools(ctx, "no-such-agent"); err == nil {
 		t.Fatal("expected error listing tools for unknown agent")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 			t.Errorf("unknown agent error = %v, want 404 API error", err)
 		}
 	}
@@ -4025,31 +4025,31 @@ func TestSendWithInvalidID(t *testing.T) {
 
 	tests := map[string]struct {
 		req  api.SendRequest
-		code int
+		kind api.ErrorKind
 	}{
 		"not-a-uuid": {
 			req:  api.SendRequest{ID: "not-a-uuid", Content: "hello"},
-			code: http.StatusBadRequest,
+			kind: api.ErrKindInvalid,
 		},
 		"uuid-v4": {
 			req:  api.SendRequest{ID: uuid.NewString(), Content: "hello"},
-			code: http.StatusBadRequest,
+			kind: api.ErrKindInvalid,
 		},
 		"decision-and-id": {
 			req: api.SendRequest{
 				ID:       uuid.Must(uuid.NewV7()).String(),
 				Decision: &api.PermissionDecision{Kind: api.DecisionAllowOnce},
 			},
-			code: http.StatusBadRequest,
+			kind: api.ErrKindInvalid,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			err := cli.Send(ctx, sess.ID, tc.req)
-			var apiErr *api.APIError
-			if !errors.As(err, &apiErr) || apiErr.StatusCode != tc.code {
-				t.Fatalf("Send error = %v, want HTTP status %d", err, tc.code)
+			var apiErr *api.Error
+			if !errors.As(err, &apiErr) || apiErr.Kind != tc.kind {
+				t.Fatalf("Send error = %v, want HTTP kind %s", err, tc.kind)
 			}
 		})
 	}
@@ -4094,16 +4094,16 @@ func TestCreateSessionIDErrors(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		req  api.CreateSessionRequest
-		code int
+		kind api.ErrorKind
 	}{
-		"conflicting title": {api.CreateSessionRequest{ID: id, Title: "Different"}, http.StatusConflict},
-		"invalid id":        {api.CreateSessionRequest{ID: "not-a-uuid"}, http.StatusBadRequest},
-		"uuid v4":           {api.CreateSessionRequest{ID: uuid.NewString()}, http.StatusBadRequest},
+		"conflicting title": {api.CreateSessionRequest{ID: id, Title: "Different"}, api.ErrKindConflict},
+		"invalid id":        {api.CreateSessionRequest{ID: "not-a-uuid"}, api.ErrKindInvalid},
+		"uuid v4":           {api.CreateSessionRequest{ID: uuid.NewString()}, api.ErrKindInvalid},
 	} {
 		_, err := cli.CreateSession(ctx, tc.req)
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != tc.code {
-			t.Errorf("%s: err = %v, want API error with status %d", name, err, tc.code)
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != tc.kind {
+			t.Errorf("%s: err = %v, want API error with kind %s", name, err, tc.kind)
 		}
 	}
 }

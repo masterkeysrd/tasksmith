@@ -16,14 +16,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 var (
-	ErrTaskNotFound     = errors.New("tasks: task not found")
-	ErrNotRunning       = errors.New("tasks: task is not running")
-	ErrInputUnsupported = errors.New("tasks: task does not read standard input")
+	ErrTaskNotFound     = errs.E(errs.NotFound, "tasks: task not found")
+	ErrNotRunning       = errs.E(errs.Conflict, "tasks: task is not running")
+	ErrInputUnsupported = errs.E(errs.Invalid, "tasks: task does not read standard input")
 )
 
 const (

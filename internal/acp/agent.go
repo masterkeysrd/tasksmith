@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,7 +151,7 @@ func notFound(id sdk.SessionId) error {
 }
 
 func sessionError(id sdk.SessionId, err error) error {
-	if e, ok := errors.AsType[*api.APIError](err); ok && e.StatusCode == http.StatusNotFound {
+	if e, ok := errors.AsType[*api.Error](err); ok && e.Kind == api.ErrKindNotFound {
 		return notFound(id)
 	}
 
@@ -526,15 +526,19 @@ func (a *agent) SetSessionConfigOption(
 
 	req := api.UpdateSessionRequest{Config: cfg}
 	s, err := c.UpdateSession(ctx, string(v.SessionId), req)
-	if e, ok := errors.AsType[*api.APIError](err); ok &&
-		e.StatusCode == http.StatusConflict && e.Code == api.ErrCodeCapabilityMismatch {
+	e, _ := errors.AsType[*api.Error](err)
+	if model, missing, ok := e.CapabilityMismatch(); ok && e.Kind == api.ErrKindConflict {
+		reason := e.Message
+		if model != "" && len(missing) > 0 {
+			reason = fmt.Sprintf("Model %q does not support %s used in this session.", model, strings.Join(missing, ", "))
+		}
 		a.mu.Lock()
 		caps := a.clientCaps.Elicitation
 		a.mu.Unlock()
 		if caps == nil || caps.Form == nil {
-			return out, sdk.NewInvalidParams(e.Code + ": " + e.Message + "; confirm this switch in the terminal UI")
+			return out, sdk.NewInvalidParams(string(e.Code) + ": " + e.Message + "; confirm this switch in the terminal UI")
 		}
-		accepted, formErr := a.form(ctx, v.SessionId, "", e.Message+" Switch and omit unsupported media?", sdk.ElicitationSchema{
+		accepted, formErr := a.form(ctx, v.SessionId, "", reason+" Switch and omit unsupported media?", sdk.ElicitationSchema{
 			Type:     sdk.ElicitationSchemaTypeObject,
 			Required: []string{"confirm"},
 			Properties: map[string]sdk.ElicitationPropertySchema{
@@ -551,7 +555,7 @@ func (a *agent) SetSessionConfigOption(
 		s, err = c.UpdateSession(ctx, string(v.SessionId), req)
 	}
 	if err != nil {
-		if e, ok := errors.AsType[*api.APIError](err); ok && e.StatusCode == http.StatusBadRequest {
+		if e, ok := errors.AsType[*api.Error](err); ok && e.Kind == api.ErrKindInvalid {
 			return out, sdk.NewInvalidParams(e.Message)
 		}
 		return out, sessionError(v.SessionId, err)

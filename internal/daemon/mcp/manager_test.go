@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/warp"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
@@ -1137,7 +1138,7 @@ func TestAuthenticateMCPExplainsStaticCredentials(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected guidance for a server with no interactive flow")
 	}
-	var apiErr *api.APIError
+	var apiErr *errs.Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected a structured API error, got %T: %v", err, err)
 	}
@@ -1145,12 +1146,12 @@ func TestAuthenticateMCPExplainsStaticCredentials(t *testing.T) {
 		t.Errorf("code = %q, want %q", apiErr.Code, api.ErrCodeMCPAuthStatic)
 	}
 	for _, want := range []string{"GITHUB_TOKEN", "bearer", "/mcp restart github"} {
-		if !strings.Contains(apiErr.Message, want) {
-			t.Errorf("message %q must mention %q", apiErr.Message, want)
+		if !strings.Contains(apiErr.Error(), want) {
+			t.Errorf("message %q must mention %q", apiErr.Error(), want)
 		}
 	}
-	if strings.Contains(strings.ToLower(apiErr.Message), "does not use") {
-		t.Errorf("message should be actionable rather than a dead end: %q", apiErr.Message)
+	if strings.Contains(strings.ToLower(apiErr.Error()), "does not use") {
+		t.Errorf("message should be actionable rather than a dead end: %q", apiErr.Error())
 	}
 }
 

@@ -239,8 +239,7 @@ func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher,
 					m.closeStreamLocked()
 				}
 				m.mu.Unlock()
-				var apiErr *api.APIError
-				if errors.As(err, &apiErr) && apiErr.Code == api.ErrCodeNeedSync {
+				if IsNeedSync(err) {
 					return "", fmt.Errorf("%w: %w", ErrNeedSync, err)
 				}
 				return "", fmt.Errorf("client: subscribe additional topics: %w", err)

@@ -36,11 +36,10 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 					_ = json.NewDecoder(r.Body).Decode(&req)
 					calls = append(calls, req)
 					if !req.Force {
-						errBody, _ := json.Marshal(api.ErrorResponse{
-							Code:              api.ErrCodeCapabilityMismatch,
-							Message:           `model "local/text" does not support image, pdf used in this session`,
-							Model:             "local/text",
-							MissingModalities: []string{"image", "pdf"},
+						errBody, _ := json.Marshal(api.Error{
+							Code:    api.ErrCodeCapabilityMismatch,
+							Message: `model "local/text" does not support image, pdf used in this session`,
+							Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image", "pdf"}},
 						})
 						return &http.Response{
 							StatusCode: http.StatusConflict,

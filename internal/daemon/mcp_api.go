@@ -3,20 +3,15 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
-
-// ErrCodeMCPUnavailable is the API error code returned when an MCP operation is
-// requested but the workspace has no MCP runtime attached to connect its
-// configured servers.
-const ErrCodeMCPUnavailable = "mcp_unavailable"
 
 // The workspace MCP manager is the runtime every MCP endpoint below delegates to.
 var _ workspace.MCPService = (*mcp.Manager)(nil)
@@ -37,20 +32,15 @@ func mcpRuntime(rt *workspaceRuntime) (workspace.MCPService, error) {
 	if srv := rt.MCPRuntime(); srv != nil {
 		return srv, nil
 	}
-	return nil, &api.APIError{
-		StatusCode: http.StatusServiceUnavailable,
-		Code:       ErrCodeMCPUnavailable,
-		Message:    "workspace has no MCP runtime attached; MCP servers are discovered from manifests but not connected",
-	}
+	return nil, errs.E(
+		errs.Unavailable, api.ErrCodeMCPUnavailable,
+		"workspace has no MCP runtime attached; MCP servers are discovered from manifests but not connected",
+	)
 }
 
 // mcpServerNotFound builds the 404 error for an unknown MCP server name.
 func mcpServerNotFound(name string) error {
-	return &api.APIError{
-		StatusCode: http.StatusNotFound,
-		Code:       "not_found",
-		Message:    fmt.Sprintf("MCP server %q not found in workspace", name),
-	}
+	return errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("MCP server %q not found in workspace", name))
 }
 
 // mcpPolicyBlocked builds the 403 error naming the manifest path and policy
@@ -65,11 +55,7 @@ func mcpPolicyBlocked(ws *workspace.Workspace, kind, item, manifestPath string) 
 	if portable := strings.TrimSpace(ws.PortablePath(manifestPath)); portable != "" {
 		message += " in " + portable
 	}
-	return &api.APIError{
-		StatusCode: http.StatusForbidden,
-		Code:       "mcp_policy_prohibited",
-		Message:    message,
-	}
+	return errs.E(errs.Permission, api.ErrCodeMCPPolicyProhibited, message)
 }
 
 // resolveMCP resolves the effective MCP server definition for name from the
@@ -81,22 +67,17 @@ func (d *Daemon) resolveMCP(ctx context.Context, rawWS, name string) (*workspace
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, nil, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "MCP server name must not be empty",
-		}
+		return nil, nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP server name must not be empty")
 	}
 	snap, ok := rt.RootWorkspace().Catalog().GetMCPSnapshot(name)
 	if !ok || snap.Def == nil {
 		return nil, nil, mcpServerNotFound(name)
 	}
 	if !snap.Enabled {
-		return nil, nil, &api.APIError{
-			StatusCode: http.StatusForbidden,
-			Code:       "mcp_disabled",
-			Message:    fmt.Sprintf("MCP server %q is disabled in this workspace", name),
-		}
+		return nil, nil, errs.E(
+			errs.Permission, api.ErrCodeMCPDisabled,
+			fmt.Sprintf("MCP server %q is disabled in this workspace", name),
+		)
 	}
 	return rt, snap.Def, nil
 }
@@ -187,11 +168,7 @@ func (d *Daemon) CompleteMCPAuth(ctx context.Context, rawWS, name string, req ap
 	}
 	callbackURL := strings.TrimSpace(req.CallbackURL)
 	if callbackURL == "" {
-		return &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "MCP callback URL must not be empty",
-		}
+		return errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP callback URL must not be empty")
 	}
 	srv, err := mcpRuntime(rt)
 	if err != nil {
@@ -210,11 +187,7 @@ func (d *Daemon) GetMCPPrompt(ctx context.Context, rawWS, name, prompt string, r
 	}
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
-		return api.MCPPromptResponse{}, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "MCP prompt name must not be empty",
-		}
+		return api.MCPPromptResponse{}, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP prompt name must not be empty")
 	}
 	ws := rt.RootWorkspace()
 	if !req.AllowProhibited && !def.AllowsPrompt(prompt) {
@@ -237,11 +210,10 @@ func (d *Daemon) ReadMCPResource(ctx context.Context, rawWS, name string, req ap
 	}
 	uri := strings.TrimSpace(req.URI)
 	if uri == "" {
-		return api.MCPResourceResponse{}, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "MCP resource URI must not be empty",
-		}
+		return api.MCPResourceResponse{}, errs.E(
+			errs.Invalid, api.ErrCodeBadRequest,
+			"MCP resource URI must not be empty",
+		)
 	}
 	req.URI = uri
 	ws := rt.RootWorkspace()
@@ -265,20 +237,12 @@ func (d *Daemon) AllowMCPPolicy(ctx context.Context, rawWS, name string, req api
 	}
 	req.Kind = strings.ToLower(strings.TrimSpace(req.Kind))
 	if _, ok := mcpPolicySections[req.Kind]; !ok {
-		return api.MCPServer{}, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message: fmt.Sprintf("MCP policy kind %q must be one of %s, %s, or %s", req.Kind,
-				api.MCPAllowPolicyKindTool, api.MCPAllowPolicyKindPrompt, api.MCPAllowPolicyKindResource),
-		}
+		return api.MCPServer{}, errs.E(errs.Invalid, api.ErrCodeBadRequest, fmt.Sprintf("MCP policy kind %q must be one of %s, %s, or %s", req.Kind,
+			api.MCPAllowPolicyKindTool, api.MCPAllowPolicyKindPrompt, api.MCPAllowPolicyKindResource))
 	}
 	req.Value = strings.TrimSpace(req.Value)
 	if req.Value == "" {
-		return api.MCPServer{}, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "MCP policy value must not be empty",
-		}
+		return api.MCPServer{}, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP policy value must not be empty")
 	}
 	srv, err := mcpRuntime(rt)
 	if err != nil {

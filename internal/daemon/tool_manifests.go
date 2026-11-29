@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
@@ -20,11 +20,11 @@ func resourceAPIError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, workspace.ErrToolNotFound), errors.Is(err, workspace.ErrMCPNotFound):
-		return &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: err.Error()}
+		return errs.E(errs.NotFound, api.ErrCodeNotFound, err)
 	case errors.Is(err, workspace.ErrManifestReadOnly):
-		return &api.APIError{StatusCode: http.StatusConflict, Code: "manifest_read_only", Message: err.Error()}
+		return errs.E(errs.Conflict, api.ErrCodeManifestReadOnly, err)
 	case errors.Is(err, workspace.ErrNoSafePolicyEdit):
-		return &api.APIError{StatusCode: http.StatusConflict, Code: "policy_pattern_conflict", Message: err.Error()}
+		return errs.E(errs.Conflict, api.ErrCodePolicyPatternConflict, err)
 	default:
 		return err
 	}
@@ -40,7 +40,7 @@ func (d *Daemon) SetToolEnabled(ctx context.Context, rawWS, name string, enabled
 		return nil, err
 	}
 	if strings.TrimSpace(name) == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "tool name is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "tool name is required")
 	}
 	rt.reloadMu.Lock()
 	defer rt.reloadMu.Unlock()
@@ -62,7 +62,7 @@ func (d *Daemon) SetMCPEnabled(ctx context.Context, rawWS, name string, enabled 
 		return nil, err
 	}
 	if strings.TrimSpace(name) == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "MCP server name is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP server name is required")
 	}
 	rt.reloadMu.Lock()
 	defer rt.reloadMu.Unlock()

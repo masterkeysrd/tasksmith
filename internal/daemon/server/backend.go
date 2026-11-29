@@ -96,6 +96,7 @@ type MCPBackend interface {
 }
 
 type SessionBackend interface {
+	Done() <-chan struct{}
 	CreateSession(ctx context.Context, workspace string, req api.CreateSessionRequest) (*api.Session, bool, error)
 	PreviewSession(ctx context.Context, workspace string, req api.PreviewSessionRequest) (*api.SessionPreview, error)
 	ListSessions(ctx context.Context, workspace string) ([]api.Session, error)

@@ -318,7 +318,7 @@ type authStatusDetails struct {
 func singleAuthStatus(ctx context.Context, c *client.Client, provider string) (authStatusDetails, error) {
 	flow, flowErr := c.GetProviderAuthStatus(ctx, provider)
 	var details authStatusDetails
-	apiErr, badRequest := errors.AsType[*api.APIError](flowErr)
+	apiErr, badRequest := errors.AsType[*api.Error](flowErr)
 	if flowErr != nil && (!badRequest || apiErr.Code != "bad_request") {
 		return details, flowErr
 	}

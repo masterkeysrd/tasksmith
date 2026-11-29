@@ -11,9 +11,19 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
+
+// RequestWorkspace extracts the workspace directory from either the X-TaskSmith-CWD
+// header or the "workspace" query parameter.
+func RequestWorkspace(r *http.Request) string {
+	if cwd := strings.TrimSpace(r.Header.Get(api.HeaderCWD)); cwd != "" {
+		return cwd
+	}
+	return strings.TrimSpace(r.URL.Query().Get("workspace"))
+}
 
 type systemRouter struct {
 	b      SystemBackend
@@ -161,6 +171,13 @@ func (e *eventRouter) getEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func nonNilList[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
 func (e *eventRouter) postSubscribe(w http.ResponseWriter, r *http.Request) {
 	subID := strings.TrimSpace(r.Header.Get(api.HeaderSubscriberID))
 	req, err := DecodeJSON[api.SubscriptionRequest](r)
@@ -173,7 +190,7 @@ func (e *eventRouter) postSubscribe(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, api.SubscriptionResponse{Topics: topics})
+	WriteJSON(w, http.StatusOK, api.SubscriptionResponse{Topics: nonNilList(topics)})
 }
 
 func (e *eventRouter) postUnsubscribe(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +205,7 @@ func (e *eventRouter) postUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, api.SubscriptionResponse{Topics: topics})
+	WriteJSON(w, http.StatusOK, api.SubscriptionResponse{Topics: nonNilList(topics)})
 }
 
 type workspaceRouter struct {
@@ -257,7 +274,7 @@ func (w *workspaceRouter) listProviders(rw http.ResponseWriter, r *http.Request)
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, providers)
+	WriteListJSON(rw, http.StatusOK, providers)
 }
 
 func (w *workspaceRouter) postProviderAuth(rw http.ResponseWriter, r *http.Request) {
@@ -311,7 +328,7 @@ func (w *workspaceRouter) listWorkspaceProviders(rw http.ResponseWriter, r *http
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, providers)
+	WriteListJSON(rw, http.StatusOK, providers)
 }
 
 func (w *workspaceRouter) postCreateProvider(rw http.ResponseWriter, r *http.Request) {
@@ -340,7 +357,7 @@ func (w *workspaceRouter) patchProviderEnabled(rw http.ResponseWriter, r *http.R
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, providers)
+	WriteListJSON(rw, http.StatusOK, providers)
 }
 
 func (w *workspaceRouter) patchProviderModels(rw http.ResponseWriter, r *http.Request) {
@@ -355,7 +372,7 @@ func (w *workspaceRouter) patchProviderModels(rw http.ResponseWriter, r *http.Re
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, providers)
+	WriteListJSON(rw, http.StatusOK, providers)
 }
 
 func (w *workspaceRouter) getProviderCatalog(rw http.ResponseWriter, r *http.Request) {
@@ -365,7 +382,7 @@ func (w *workspaceRouter) getProviderCatalog(rw http.ResponseWriter, r *http.Req
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, entries)
+	WriteListJSON(rw, http.StatusOK, entries)
 }
 
 func (w *workspaceRouter) listModelAliases(rw http.ResponseWriter, r *http.Request) {
@@ -374,7 +391,7 @@ func (w *workspaceRouter) listModelAliases(rw http.ResponseWriter, r *http.Reque
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, aliases)
+	WriteListJSON(rw, http.StatusOK, aliases)
 }
 
 func (w *workspaceRouter) postAssignModelAliases(rw http.ResponseWriter, r *http.Request) {
@@ -500,7 +517,7 @@ func (w *workspaceRouter) getAgentsList(rw http.ResponseWriter, r *http.Request)
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, agents)
+	WriteListJSON(rw, http.StatusOK, agents)
 }
 
 func (w *workspaceRouter) getAgent(rw http.ResponseWriter, r *http.Request) {
@@ -519,7 +536,7 @@ func (w *workspaceRouter) getCommandsList(rw http.ResponseWriter, r *http.Reques
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, commands)
+	WriteListJSON(rw, http.StatusOK, commands)
 }
 
 func (w *workspaceRouter) getCommand(rw http.ResponseWriter, r *http.Request) {
@@ -538,7 +555,7 @@ func (w *workspaceRouter) getSkillsList(rw http.ResponseWriter, r *http.Request)
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, skills)
+	WriteListJSON(rw, http.StatusOK, skills)
 }
 
 func (w *workspaceRouter) getSkill(rw http.ResponseWriter, r *http.Request) {
@@ -557,7 +574,7 @@ func (w *workspaceRouter) listRules(rw http.ResponseWriter, r *http.Request) {
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, rules)
+	WriteListJSON(rw, http.StatusOK, rules)
 }
 
 func (w *workspaceRouter) listTools(rw http.ResponseWriter, r *http.Request) {
@@ -566,7 +583,7 @@ func (w *workspaceRouter) listTools(rw http.ResponseWriter, r *http.Request) {
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, tools)
+	WriteListJSON(rw, http.StatusOK, tools)
 }
 
 func (w *workspaceRouter) patchToolEnabled(rw http.ResponseWriter, r *http.Request) {
@@ -581,7 +598,7 @@ func (w *workspaceRouter) patchToolEnabled(rw http.ResponseWriter, r *http.Reque
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, tools)
+	WriteListJSON(rw, http.StatusOK, tools)
 }
 
 func (w *workspaceRouter) getWorkspaceFiles(rw http.ResponseWriter, r *http.Request) {
@@ -615,7 +632,7 @@ func (w *workspaceRouter) getWorkspaceFiles(rw http.ResponseWriter, r *http.Requ
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, files)
+	WriteListJSON(rw, http.StatusOK, files)
 }
 
 func (w *workspaceRouter) getModelsList(rw http.ResponseWriter, r *http.Request) {
@@ -624,7 +641,7 @@ func (w *workspaceRouter) getModelsList(rw http.ResponseWriter, r *http.Request)
 		WriteError(rw, err)
 		return
 	}
-	WriteJSON(rw, http.StatusOK, models)
+	WriteListJSON(rw, http.StatusOK, models)
 }
 
 func (w *workspaceRouter) getModel(rw http.ResponseWriter, r *http.Request) {
@@ -645,10 +662,11 @@ func (w *workspaceRouter) getModelQuota(rw http.ResponseWriter, r *http.Request)
 			WriteError(rw, err)
 			return
 		}
-		if snap == nil {
-			snap = &api.QuotaSnapshotResponse{}
+		var providers []api.ProviderQuotaSnapshot
+		if snap != nil {
+			providers = snap.Providers
 		}
-		WriteJSON(rw, http.StatusOK, snap)
+		WriteJSON(rw, http.StatusOK, api.QuotaSnapshotResponse{Providers: nonNilList(providers)})
 		return
 	}
 	id := strings.TrimSpace(q.Get("model"))
@@ -765,10 +783,7 @@ func (m *mcpRouter) listMCPs(rw http.ResponseWriter, r *http.Request) {
 		WriteError(rw, err)
 		return
 	}
-	if mcps == nil {
-		mcps = []api.MCPServer{}
-	}
-	WriteJSON(rw, http.StatusOK, mcps)
+	WriteListJSON(rw, http.StatusOK, mcps)
 }
 
 func (m *mcpRouter) patchMCPEnabled(rw http.ResponseWriter, r *http.Request) {
@@ -783,10 +798,7 @@ func (m *mcpRouter) patchMCPEnabled(rw http.ResponseWriter, r *http.Request) {
 		WriteError(rw, err)
 		return
 	}
-	if mcps == nil {
-		mcps = []api.MCPServer{}
-	}
-	WriteJSON(rw, http.StatusOK, mcps)
+	WriteListJSON(rw, http.StatusOK, mcps)
 }
 
 func (m *mcpRouter) postRestart(rw http.ResponseWriter, r *http.Request) {
@@ -950,7 +962,7 @@ func (s *sessionRouter) getSessionsList(w http.ResponseWriter, r *http.Request) 
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, sessions)
+	WriteListJSON(w, http.StatusOK, sessions)
 }
 
 func (s *sessionRouter) getLatestSession(w http.ResponseWriter, r *http.Request) {
@@ -960,10 +972,7 @@ func (s *sessionRouter) getLatestSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if sess == nil {
-		WriteJSON(w, http.StatusNotFound, api.ErrorResponse{
-			Code:    "not_found",
-			Message: "session: no sessions in this workspace",
-		})
+		WriteError(w, errs.E(errs.NotFound, api.ErrCodeNotFound, "session: no sessions in this workspace"))
 		return
 	}
 	WriteJSON(w, http.StatusOK, sess)
@@ -1025,7 +1034,7 @@ func (s *sessionRouter) getTimeline(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, entries)
+	WriteListJSON(w, http.StatusOK, entries)
 }
 
 func (s *sessionRouter) postSend(w http.ResponseWriter, r *http.Request) {
@@ -1054,10 +1063,7 @@ func (s *sessionRouter) postMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if int64(len(data)) > media.MaxUploadBytes {
-		WriteJSON(w, http.StatusRequestEntityTooLarge, api.ErrorResponse{
-			Code:    "payload_too_large",
-			Message: fmt.Sprintf("media payload exceeds maximum %s upload limit", format.Bytes(media.MaxUploadBytes)),
-		})
+		WriteError(w, errs.E(errs.TooLarge, api.ErrCodePayloadTooLarge, fmt.Sprintf("media payload exceeds maximum %s upload limit", format.Bytes(media.MaxUploadBytes))))
 		return
 	}
 	mimeType := strings.TrimSpace(r.Header.Get("Content-Type"))
@@ -1086,7 +1092,7 @@ func (s *sessionRouter) getChanges(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, changes)
+	WriteListJSON(w, http.StatusOK, changes)
 }
 
 func (s *sessionRouter) getDiff(w http.ResponseWriter, r *http.Request) {
@@ -1122,10 +1128,7 @@ func (s *sessionRouter) getTasks(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	if list == nil {
-		list = []api.Task{}
-	}
-	WriteJSON(w, http.StatusOK, api.TasksResponse{Tasks: list})
+	WriteJSON(w, http.StatusOK, api.TasksResponse{Tasks: nonNilList(list)})
 }
 
 func (s *sessionRouter) postKillTask(w http.ResponseWriter, r *http.Request) {
@@ -1161,7 +1164,9 @@ func (s *sessionRouter) getTaskOutput(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	if initial != "" {
-		_, _ = w.Write([]byte(initial))
+		if _, err := w.Write([]byte(initial)); err != nil {
+			return
+		}
 		flusher.Flush()
 	}
 
@@ -1169,12 +1174,16 @@ func (s *sessionRouter) getTaskOutput(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.b.Done():
+			return
 		case chunk, open := <-ch:
 			if !open {
 				return
 			}
 			if chunk != "" {
-				_, _ = w.Write([]byte(chunk))
+				if _, err := w.Write([]byte(chunk)); err != nil {
+					return
+				}
 				flusher.Flush()
 			}
 		}

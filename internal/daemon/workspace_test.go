@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
@@ -116,9 +116,9 @@ func TestTrustWorkspaceRollsBackTrustOnReloadFailure(t *testing.T) {
 		t.Fatal("workspace remained persisted as trusted after failed TrustWorkspace reload")
 	}
 
-	var apiErr *api.APIError
+	var apiErr *errs.Error
 	err = d.TrustWorkspace(t.Context(), api.TrustFolderRequest{Path: dir, Scope: api.TrustScope("invalid")})
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+	if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Fatalf("invalid trust scope: got %v, want 400 APIError", err)
 	}
 }

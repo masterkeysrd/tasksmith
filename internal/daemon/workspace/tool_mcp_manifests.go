@@ -9,16 +9,17 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/warp"
 )
 
 // ErrToolNotFound marks operations naming a tool the workspace does not declare.
-var ErrToolNotFound = errors.New("workspace: tool not found")
+var ErrToolNotFound = errs.E(errs.NotFound, "workspace: tool not found")
 
 // ErrMCPNotFound marks operations naming an MCP server the workspace does not
 // declare.
-var ErrMCPNotFound = errors.New("workspace: MCP server not found")
+var ErrMCPNotFound = errs.E(errs.NotFound, "workspace: MCP server not found")
 
 // ErrManifestReadOnly marks a toggle attempt against a resource whose manifest
 // is not writable on disk (built-in, embedded, or read-only). Such resources are

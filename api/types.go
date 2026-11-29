@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -577,38 +576,6 @@ type HealthResponse struct {
 	Version    string    `json:"version,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
 	Workspaces []string  `json:"workspaces,omitempty"`
-}
-
-// ErrCodeCapabilityMismatch is returned when switching a session's model drops
-// one or more input modalities present in active context without Force set.
-const ErrCodeCapabilityMismatch = "capability_mismatch"
-
-// ErrorResponse is the JSON wire envelope returned on non-2xx HTTP responses.
-type ErrorResponse struct {
-	Code              string   `json:"code"`
-	Message           string   `json:"message"`
-	Model             string   `json:"model,omitempty"`
-	MissingModalities []string `json:"missing_modalities,omitempty"`
-}
-
-// APIError represents a structured HTTP error returned by the Brain Daemon.
-type APIError struct {
-	StatusCode        int      `json:"status_code"`
-	Code              string   `json:"code"`
-	Message           string   `json:"message"`
-	Model             string   `json:"model,omitempty"`
-	MissingModalities []string `json:"missing_modalities,omitempty"`
-}
-
-// Error implements the standard error interface.
-func (e *APIError) Error() string {
-	if e == nil {
-		return ""
-	}
-	if e.Code != "" {
-		return fmt.Sprintf("api: %s (%d): %s", e.Code, e.StatusCode, e.Message)
-	}
-	return fmt.Sprintf("api: status %d: %s", e.StatusCode, e.Message)
 }
 
 // SessionStatus describes the live execution state of a session.

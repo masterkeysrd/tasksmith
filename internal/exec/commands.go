@@ -142,7 +142,8 @@ func (r *run) cmdModel(args []string) error {
 	})
 	if err != nil {
 		if apiErr, ok := client.IsCapabilityMismatch(err); ok {
-			return fmt.Errorf("%s; pass /model --force %s to omit unsupported attachments on future turns", apiErr.Message, cmp.Or(apiErr.Model, id))
+			model, _, _ := apiErr.CapabilityMismatch()
+			return fmt.Errorf("%s; pass /model --force %s to omit unsupported attachments on future turns", apiErr.Message, cmp.Or(model, id))
 		}
 		return err
 	}

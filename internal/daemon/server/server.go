@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 )
 
@@ -36,10 +37,7 @@ func (s *Server) CreateMux(ctx context.Context, routers ...Router) http.Handler 
 
 	// Setup a default handler for unmatched routes
 	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
-		WriteJSON(w, http.StatusNotFound, api.ErrorResponse{
-			Code:    "route_not_found",
-			Message: "Route not found",
-		})
+		WriteError(w, errs.E(errs.NotFound, api.ErrCodeRouteNotFound, "Route not found"))
 	})
 
 	return validateWorkspace(mux)

@@ -2,7 +2,6 @@ package media
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	coremime "github.com/masterkeysrd/tasksmith/internal/core/mime"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -42,9 +42,9 @@ const (
 )
 
 var (
-	ErrTooLarge        = errors.New("media: file exceeds maximum allowed size")
-	ErrUnsupportedType = errors.New("media: unsupported media type")
-	ErrInvalidPages    = errors.New("media: invalid PDF page range")
+	ErrTooLarge        = errs.E(errs.TooLarge, "media: file exceeds maximum allowed size")
+	ErrUnsupportedType = errs.E(errs.Invalid, "media: unsupported media type")
+	ErrInvalidPages    = errs.E(errs.Invalid, "media: invalid PDF page range")
 )
 
 // Info describes a detected multimodal file.

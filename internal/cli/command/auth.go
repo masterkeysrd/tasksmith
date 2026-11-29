@@ -303,7 +303,7 @@ func providerAuthSubmit(ctx context.Context, provider, callbackURL string) provi
 	if err != nil {
 		// A structured answer means the daemon understood the paste and refused
 		// it (usually no flow is open any more); waiting would only time out.
-		if _, ok := errors.AsType[*api.APIError](err); ok {
+		if _, ok := errors.AsType[*api.Error](err); ok {
 			return providerAuthOutcome{message: "Could not use that callback URL: " + err.Error(), settled: true, failed: true}
 		}
 		return providerAuthOutcome{message: "Could not reach the daemon to submit the callback: " + err.Error()}

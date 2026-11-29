@@ -145,7 +145,7 @@ func restartMCPServer(ctx context.Context, name string, notice func(string)) (st
 // other failure. The daemon names the environment variable or credential file to
 // supply, which reads as advice rather than the wrapped API error it arrives as.
 func mcpStaticAuthInstruction(err error) string {
-	var apiErr *api.APIError
+	var apiErr *api.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != api.ErrCodeMCPAuthStatic {
 		return ""
 	}
@@ -272,7 +272,7 @@ func mcpSubmitAuthCallback(ctx context.Context, name, callbackURL string) mcpAut
 		// usually because no authorization is open any more. Waiting would only end
 		// in a timeout, so the reason is reported now. A transport failure says
 		// nothing about the paste, so the flow keeps waiting as it was.
-		if _, ok := errors.AsType[*api.APIError](err); ok {
+		if _, ok := errors.AsType[*api.Error](err); ok {
 			return mcpAuthOutcome{
 				Message: "Could not use that callback URL: " + api.CleanMCPError(err.Error()),
 				Settled: true,

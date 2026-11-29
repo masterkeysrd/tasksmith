@@ -3,13 +3,13 @@ package daemon
 import (
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
@@ -160,16 +160,10 @@ func detachMCPRuntime(t *testing.T, rt *workspaceRuntime) {
 	}
 }
 
-// assertAPIError asserts that err is an *api.APIError with the expected HTTP
-// status and machine-readable code.
-func assertAPIError(t *testing.T, label string, err error, wantStatus int, wantCode string) {
+func assertAPIError(t *testing.T, label string, err error, kind errs.Kind, code api.ErrorCode) {
 	t.Helper()
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("%s: expected *api.APIError, got %v", label, err)
-	}
-	if apiErr.StatusCode != wantStatus || apiErr.Code != wantCode {
-		t.Errorf("%s = (%d, %q), want (%d, %q)", label, apiErr.StatusCode, apiErr.Code, wantStatus, wantCode)
+	if errs.KindOf(err) != kind || errs.CodeOf(err) != code {
+		t.Fatalf("%s: got %v (%s, %s), want %s, %s", label, err, errs.KindOf(err), errs.CodeOf(err), kind, code)
 	}
 }
 
@@ -285,7 +279,7 @@ func TestMCPProhibitedPromptAndResourceAreRejected(t *testing.T) {
 	// Prohibited prompt is rejected before the server is touched.
 	fake.promptName = ""
 	_, err := srv.GetMCPPrompt(ctx, wsDir, "github", "danger", api.MCPPromptRequest{})
-	assertAPIError(t, "prohibited prompt", err, http.StatusForbidden, "mcp_policy_prohibited")
+	assertAPIError(t, "prohibited prompt", err, errs.Permission, "mcp_policy_prohibited")
 	if fake.promptName != "" {
 		t.Errorf("prohibited prompt must not reach the MCP runtime, got %q", fake.promptName)
 	}
@@ -308,7 +302,7 @@ func TestMCPProhibitedPromptAndResourceAreRejected(t *testing.T) {
 
 	// Prohibited resource is rejected.
 	_, err = srv.ReadMCPResource(ctx, wsDir, "github", api.MCPResourceRequest{URI: "file://.env.local"})
-	assertAPIError(t, "prohibited resource", err, http.StatusForbidden, "mcp_policy_prohibited")
+	assertAPIError(t, "prohibited resource", err, errs.Permission, "mcp_policy_prohibited")
 }
 
 func TestMCPProhibitedMessageNamesManifestAndSection(t *testing.T) {
@@ -316,18 +310,17 @@ func TestMCPProhibitedMessageNamesManifestAndSection(t *testing.T) {
 	srv, _, wsDir := setupMCPDaemon(t, map[string]string{"github.mcp.yaml": mcpManifestWithPolicies})
 
 	_, err := srv.GetMCPPrompt(ctx, wsDir, "github", "danger", api.MCPPromptRequest{})
-	apiErr := &api.APIError{}
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("expected APIError, got %v", err)
+	if err == nil {
+		t.Fatal("expected policy error")
 	}
-	if !strings.Contains(apiErr.Message, "spec.policies.prompts") {
-		t.Errorf("message must name the policy section, got %q", apiErr.Message)
+	if !strings.Contains(err.Error(), "spec.policies.prompts") {
+		t.Errorf("message must name the policy section, got %q", err.Error())
 	}
-	if !strings.Contains(apiErr.Message, "github.mcp.yaml") {
-		t.Errorf("message must name the manifest path, got %q", apiErr.Message)
+	if !strings.Contains(err.Error(), "github.mcp.yaml") {
+		t.Errorf("message must name the manifest path, got %q", err.Error())
 	}
-	if strings.Contains(apiErr.Message, wsDir) {
-		t.Errorf("message must not leak the absolute workspace path %q", apiErr.Message)
+	if strings.Contains(err.Error(), wsDir) {
+		t.Errorf("message must not leak the absolute workspace path %q", err.Error())
 	}
 }
 
@@ -336,19 +329,19 @@ func TestMCPUnknownServerAndInvalidRequests(t *testing.T) {
 	srv, _, wsDir := setupMCPDaemon(t, map[string]string{"github.mcp.yaml": mcpManifestWithPolicies})
 
 	_, err := srv.RestartMCP(ctx, wsDir, "nope")
-	assertAPIError(t, "restart unknown server", err, http.StatusNotFound, "not_found")
+	assertAPIError(t, "restart unknown server", err, errs.NotFound, "not_found")
 
 	_, err = srv.GetMCPPrompt(ctx, wsDir, "github", "   ", api.MCPPromptRequest{})
-	assertAPIError(t, "empty prompt name", err, http.StatusBadRequest, "bad_request")
+	assertAPIError(t, "empty prompt name", err, errs.Invalid, "bad_request")
 
 	_, err = srv.ReadMCPResource(ctx, wsDir, "github", api.MCPResourceRequest{})
-	assertAPIError(t, "empty resource URI", err, http.StatusBadRequest, "bad_request")
+	assertAPIError(t, "empty resource URI", err, errs.Invalid, "bad_request")
 
 	_, err = srv.AllowMCPPolicy(ctx, wsDir, "github", api.MCPAllowPolicyRequest{Kind: "widget", Value: "x"})
-	assertAPIError(t, "unknown policy kind", err, http.StatusBadRequest, "bad_request")
+	assertAPIError(t, "unknown policy kind", err, errs.Invalid, "bad_request")
 
 	_, err = srv.AllowMCPPolicy(ctx, wsDir, "github", api.MCPAllowPolicyRequest{Kind: api.MCPAllowPolicyKindTool})
-	assertAPIError(t, "empty policy value", err, http.StatusBadRequest, "bad_request")
+	assertAPIError(t, "empty policy value", err, errs.Invalid, "bad_request")
 }
 
 func TestMCPOperationsWithoutRuntimeReportUnavailable(t *testing.T) {
@@ -357,16 +350,16 @@ func TestMCPOperationsWithoutRuntimeReportUnavailable(t *testing.T) {
 	detachMCPRuntime(t, rt)
 
 	_, err := srv.RestartMCP(ctx, wsDir, "github")
-	assertAPIError(t, "restart without runtime", err, http.StatusServiceUnavailable, ErrCodeMCPUnavailable)
+	assertAPIError(t, "restart without runtime", err, errs.Unavailable, api.ErrCodeMCPUnavailable)
 
 	_, err = srv.AuthenticateMCP(ctx, wsDir, "github")
-	assertAPIError(t, "auth without runtime", err, http.StatusServiceUnavailable, ErrCodeMCPUnavailable)
+	assertAPIError(t, "auth without runtime", err, errs.Unavailable, api.ErrCodeMCPUnavailable)
 
 	_, err = srv.AllowMCPPolicy(ctx, wsDir, "github", api.MCPAllowPolicyRequest{
 		Kind:  api.MCPAllowPolicyKindTool,
 		Value: "create_issue",
 	})
-	assertAPIError(t, "policies/allow without runtime", err, http.StatusServiceUnavailable, ErrCodeMCPUnavailable)
+	assertAPIError(t, "policies/allow without runtime", err, errs.Unavailable, api.ErrCodeMCPUnavailable)
 }
 
 func TestMCPRestartAuthAndAllowPolicyDelegateToRuntime(t *testing.T) {
@@ -543,13 +536,13 @@ func TestCompleteMCPAuthRejectsUnusableRequests(t *testing.T) {
 	rt.Workspace().SetMCPService(fake)
 
 	err := srv.CompleteMCPAuth(ctx, wsDir, "github", api.MCPAuthCallbackRequest{CallbackURL: "   "})
-	assertAPIError(t, "blank callback URL", err, http.StatusBadRequest, "bad_request")
+	assertAPIError(t, "blank callback URL", err, errs.Invalid, "bad_request")
 	if fake.callbackName != "" {
 		t.Errorf("callback server = %q, want the service untouched for a blank paste", fake.callbackName)
 	}
 
 	err = srv.CompleteMCPAuth(ctx, wsDir, "nope", api.MCPAuthCallbackRequest{CallbackURL: "code=abc"})
-	assertAPIError(t, "unknown server", err, http.StatusNotFound, "not_found")
+	assertAPIError(t, "unknown server", err, errs.NotFound, "not_found")
 }
 
 func TestCompleteMCPAuthWithoutRuntimeReportsUnavailable(t *testing.T) {
@@ -558,5 +551,5 @@ func TestCompleteMCPAuthWithoutRuntimeReportsUnavailable(t *testing.T) {
 	detachMCPRuntime(t, rt)
 
 	err := srv.CompleteMCPAuth(ctx, wsDir, "github", api.MCPAuthCallbackRequest{CallbackURL: "code=abc"})
-	assertAPIError(t, "callback without runtime", err, http.StatusServiceUnavailable, ErrCodeMCPUnavailable)
+	assertAPIError(t, "callback without runtime", err, errs.Unavailable, api.ErrCodeMCPUnavailable)
 }

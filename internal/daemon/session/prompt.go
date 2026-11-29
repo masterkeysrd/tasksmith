@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -275,7 +276,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 			Globals:   mergedGlobals,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to render command %q: %w", cmd.Name, err)
+			return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render command %q: %w", cmd.Name, err))
 		}
 
 		// Eagerly embed the command's declared skills and rules into the prompt
@@ -290,7 +291,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Agent:     activeAgent,
 				})
 				if rerr != nil {
-					return nil, fmt.Errorf("failed to render skill %q for command %q: %w", sk.Metadata.Name, cmd.Name, rerr)
+					return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render skill %q for command %q: %w", sk.Metadata.Name, cmd.Name, rerr))
 				}
 				skillPath := s.workspace.PortablePath(sk.Directory)
 				fmt.Fprintf(&b, "<embedded_skill name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n", sk.Metadata.Name, skillPath, skRendered)
@@ -302,7 +303,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Agent:     activeAgent,
 				})
 				if rerr != nil {
-					return nil, fmt.Errorf("failed to render rule %q for command %q: %w", rl.Metadata.Name, cmd.Name, rerr)
+					return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render rule %q for command %q: %w", rl.Metadata.Name, cmd.Name, rerr))
 				}
 				rulePath := s.workspace.PortablePath(rl.GetPath())
 				if rulePath == "" {
@@ -359,7 +360,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 			Globals:   mergedGlobals,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to render skill %q: %w", sk.Name, err)
+			return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render skill %q: %w", sk.Name, err))
 		}
 
 		skillPath := s.workspace.PortablePath(sk.Def.Directory)
@@ -502,7 +503,7 @@ func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promp
 	defer cancel()
 	resp, err := caller.GetMCPPrompt(ctx, snap.Name, promptName, args, false)
 	if err != nil {
-		return nil, fmt.Errorf("failed to render MCP prompt %q from server %q: %w", promptName, snap.Name, err)
+		return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render MCP prompt %q from server %q: %w", promptName, snap.Name, err))
 	}
 
 	var builder strings.Builder

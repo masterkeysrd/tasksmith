@@ -16,6 +16,7 @@ import (
 
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/ptr"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
@@ -1038,10 +1039,10 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 				}
 				if len(missing) > 0 {
 					s.Unlock()
-					return &CapabilityMismatchError{
-						Model:             newConfig.Model,
-						MissingModalities: missing,
-					}
+					return errs.E(errs.Conflict, api.ErrCodeCapabilityMismatch, ErrCapabilityMismatch,
+						errs.Details{"model": newConfig.Model, "missing_modalities": slices.Clone(missing)},
+						fmt.Sprintf("model %q does not support %s used in this session", newConfig.Model, strings.Join(missing, ", ")),
+					)
 				}
 			}
 		}

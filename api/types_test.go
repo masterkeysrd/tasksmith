@@ -9,30 +9,6 @@ import (
 	"time"
 )
 
-func TestAPIErrorFormatting(t *testing.T) {
-	var nilErr *APIError
-	if got := nilErr.Error(); got != "" {
-		t.Errorf("nil APIError.Error() = %q, want empty", got)
-	}
-
-	withCode := &APIError{
-		StatusCode: 404,
-		Code:       "not_found",
-		Message:    "session not found",
-	}
-	if got := withCode.Error(); got != "api: not_found (404): session not found" {
-		t.Errorf("withCode.Error() = %q", got)
-	}
-
-	withoutCode := &APIError{
-		StatusCode: 500,
-		Message:    "internal error",
-	}
-	if got := withoutCode.Error(); got != "api: status 500: internal error" {
-		t.Errorf("withoutCode.Error() = %q", got)
-	}
-}
-
 func TestMessageStructuredContentJSONRoundTrip(t *testing.T) {
 	for _, test := range []struct {
 		name string

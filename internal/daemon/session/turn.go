@@ -1006,14 +1006,14 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 
 	var (
 		errMsg      string
-		errCode     string
+		errCode     api.ErrorCode
 		errProvider string
 	)
 	if !canceled {
 		errMsg = err.Error()
 		if authErr, isAuth := gateway.ClassifyAuthError(err); isAuth && authErr.Provider != "" {
 			errMsg = authErr.UserMessage()
-			errCode = string(authErr.Kind)
+			errCode = authErr.Kind
 			errProvider = authErr.Provider
 		}
 	}

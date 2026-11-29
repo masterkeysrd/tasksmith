@@ -112,7 +112,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		name := providerNameInPath(r.URL.Path)
 		var req api.SetProviderEnabledRequest
 		if err := decodeJSONBody(r, &req); err != nil {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: err.Error()})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		found := false
 		for i := range f.providers {
@@ -126,7 +126,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		}
 		if !found {
-			return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unknown provider " + name})
+			return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown provider " + name})
 		}
 		return mcpJSONResponse(http.StatusOK, f.providers)
 
@@ -134,7 +134,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		name := providerNameInPath(r.URL.Path)
 		var req api.UpdateProviderModelsRequest
 		if err := decodeJSONBody(r, &req); err != nil {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: err.Error()})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		for i := range f.providers {
 			if f.providers[i].Name != name {
@@ -157,7 +157,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/workspace/providers":
 		var req api.CreateProviderRequest
 		if err := decodeJSONBody(r, &req); err != nil {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: err.Error()})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		f.created = append(f.created, req)
 		return mcpJSONResponse(http.StatusOK, api.WorkspaceProvider{
@@ -170,7 +170,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/workspace/model-aliases/assign":
 		var req api.AssignModelAliasesRequest
 		if err := decodeJSONBody(r, &req); err != nil {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: err.Error()})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		f.assigned = append(f.assigned, req)
 		return mcpJSONResponse(http.StatusOK, api.AssignModelAliasesResponse{
@@ -208,7 +208,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		})
 	}
 
-	return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unhandled path " + r.URL.Path})
+	return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unhandled path " + r.URL.Path})
 }
 
 func (f *providerFixture) enabledState(name string) (bool, string) {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/warp"
@@ -20,7 +21,7 @@ var ErrProviderReadOnly = errors.New("workspace: provider manifest is read-only"
 
 // ErrProviderNotFound marks operations naming a provider the workspace does not
 // declare in any tier.
-var ErrProviderNotFound = errors.New("workspace: provider not found")
+var ErrProviderNotFound = errs.E(errs.NotFound, "workspace: provider not found")
 
 // ProviderModelEdit is one model entry written into a provider manifest.
 type ProviderModelEdit struct {

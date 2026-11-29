@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -25,7 +25,7 @@ const DefaultConnectTimeout = 30 * time.Second
 
 // ErrServerNotFound reports that the workspace declares no MCP server with the
 // requested name.
-var ErrServerNotFound = errors.New("mcp server not found")
+var ErrServerNotFound = errs.E(errs.NotFound, "mcp server not found")
 
 // ErrManagerClosed reports that the manager has been shut down with its workspace.
 var ErrManagerClosed = errors.New("mcp manager is closed")
@@ -552,11 +552,7 @@ func (m *Manager) AuthenticateMCP(ctx context.Context, name string) (api.MCPAuth
 	if def.Spec.Auth == nil || !isOAuthScheme(def.Spec.Auth.Type) {
 		env, _ := m.runtimeContext()
 		if instruction, ok := staticAuthInstruction(def, env); ok {
-			return api.MCPAuthResponse{}, &api.APIError{
-				StatusCode: http.StatusBadRequest,
-				Code:       api.ErrCodeMCPAuthStatic,
-				Message:    instruction,
-			}
+			return api.MCPAuthResponse{}, errs.E(errs.Invalid, api.ErrCodeMCPAuthStatic, instruction)
 		}
 		return api.MCPAuthResponse{}, fmt.Errorf("MCP server %q does not use an interactive authorization flow", def.Metadata.Name)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,11 +14,130 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/server"
 )
+
+func TestWriteErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   api.ErrorCode
+		kind   api.ErrorKind
+	}{
+		{errs.E(errs.Invalid), 400, "bad_request", errs.Invalid},
+		{errs.E(errs.Unauthorized), 401, "unauthorized", errs.Unauthorized},
+		{errs.E(errs.Permission), 403, "forbidden", errs.Permission},
+		{errs.E(errs.NotFound), 404, "not_found", errs.NotFound},
+		{errs.E(errs.Conflict), 409, "conflict", errs.Conflict},
+		{broker.ErrNeedSync, 409, api.ErrCodeNeedSync, errs.Conflict},
+		{errs.E(errs.TooLarge), 413, "payload_too_large", errs.TooLarge},
+		{errs.E(errs.Internal), 500, "internal_error", errs.Internal},
+		{fmt.Errorf("subscriber not found"), 500, "internal_error", errs.Internal},
+		{errs.E(errs.Unavailable), 503, api.ErrCodeUnavailable, errs.Unavailable},
+	} {
+		rec := httptest.NewRecorder()
+		err := fmt.Errorf("context: %w", tc.err)
+		server.WriteError(rec, err)
+		var body api.Error
+		if decodeErr := json.Unmarshal(rec.Body.Bytes(), &body); decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+		if rec.Code != tc.status || body.Code != tc.code || body.Kind != tc.kind || body.Message != err.Error() {
+			t.Errorf("%v: got %d %+v", err, rec.Code, body)
+		}
+	}
+}
+
+func TestWriteJSON(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{
+		{[]byte(`{"raw":true}`), `{"raw":true}`},
+		{[]byte(nil), ""},
+		{json.RawMessage(nil), "null\n"},
+		{nil, ""},
+		{map[string]int(nil), "null\n"},
+	} {
+		rec := httptest.NewRecorder()
+		server.WriteJSON(rec, 200, tc.value)
+		if got := rec.Body.String(); got != tc.want {
+			t.Errorf("%T: got %q, want %q", tc.value, got, tc.want)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	server.WriteListJSON[int](rec, 200, nil)
+	if got := rec.Body.String(); got != "[]\n" {
+		t.Errorf("WriteListJSON(nil) = %q, want %q", got, "[]\n")
+	}
+
+	rec = httptest.NewRecorder()
+	server.WriteListJSON(rec, 200, []int{1, 2})
+	if got := rec.Body.String(); got != "[1,2]\n" {
+		t.Errorf("WriteListJSON([1,2]) = %q, want %q", got, "[1,2]\n")
+	}
+}
+
+type failedStreamWriter struct {
+	*httptest.ResponseRecorder
+	writes int
+}
+
+func (w *failedStreamWriter) Write([]byte) (int, error) {
+	w.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestTaskOutputStops(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		initial, chunk string
+		writes         int
+	}{
+		{"shutdown", "", "", 0},
+		{"initial write failure", "history", "", 1},
+		{"chunk write failure", "", "output", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &mockBackend{initial: tc.initial, chunks: make(chan string, 1), doneCh: make(chan struct{})}
+			if tc.chunk != "" {
+				mock.chunks <- tc.chunk
+			}
+			if tc.writes == 0 {
+				close(mock.doneCh)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			req := httptest.NewRequestWithContext(ctx, "GET", "/v1/sessions/s/tasks/id/output", nil)
+			w := &failedStreamWriter{ResponseRecorder: httptest.NewRecorder()}
+			setupTestServer(mock).ServeHTTP(w, req)
+			if ctx.Err() != nil || !mock.streamCanceled || w.writes != tc.writes || w.Flushed {
+				t.Fatalf("ctx=%v canceled=%v writes=%d flushed=%v", ctx.Err(), mock.streamCanceled, w.writes, w.Flushed)
+			}
+		})
+	}
+}
+
+func TestEmptyWrappedLists(t *testing.T) {
+	handler := setupTestServer(&mockBackend{})
+	for _, tc := range []struct{ method, path, want string }{
+		{"POST", "/v1/events/subscribe", `{"topics":[]}`},
+		{"POST", "/v1/events/unsubscribe", `{"topics":[]}`},
+		{"GET", "/v1/quotas", `{"providers":[]}`},
+		{"GET", "/v1/sessions/s/tasks", `{"tasks":[]}`},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}")))
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != tc.want {
+			t.Errorf("%s: got %d %s", tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}
 
 func TestWorkspaceRoutesRejectMalformedJSON(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
@@ -31,7 +151,7 @@ func TestWorkspaceRoutesRejectMalformedJSON(t *testing.T) {
 		for _, body := range []string{"{", ""} {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, strings.NewReader(body)))
-			var res api.ErrorResponse
+			var res api.Error
 			if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 400 || res.Code != "bad_request" {
 				t.Fatalf("%s %s: %d %s", route.method, route.path, rec.Code, rec.Body)
 			}
@@ -43,7 +163,7 @@ func TestDecodeErrors(t *testing.T) {
 	for _, tc := range []struct {
 		body   string
 		status int
-		code   string
+		code   api.ErrorCode
 	}{
 		{"", 400, "bad_request"},
 		{"{", 400, "bad_request"},
@@ -53,7 +173,7 @@ func TestDecodeErrors(t *testing.T) {
 		_, err := server.DecodeJSON[api.InitWorkspaceRequest](r)
 		w := httptest.NewRecorder()
 		server.WriteError(w, err)
-		var body api.ErrorResponse
+		var body api.Error
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Code != tc.code {
 			t.Fatalf("got %d %+v: %v", w.Code, body, err)
 		}
@@ -62,22 +182,25 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestWriteCapabilityError(t *testing.T) {
 	w := httptest.NewRecorder()
-	server.WriteError(w, &api.APIError{
-		StatusCode:        http.StatusConflict,
-		Code:              api.ErrCodeCapabilityMismatch,
-		Model:             "text",
-		MissingModalities: []string{"image"},
+	server.WriteError(w, &api.Error{
+		Kind:    api.ErrKindConflict,
+		Code:    api.ErrCodeCapabilityMismatch,
+		Details: map[string]any{"model": "text", "missing_modalities": []string{"image"}},
 	})
-	var body api.ErrorResponse
+	var body api.Error
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil ||
-		body.Model != "text" ||
-		!slices.Equal(body.MissingModalities, []string{"image"}) {
+		body.Message != "" ||
+		body.DetailString("model") != "text" ||
+		!slices.Equal(body.DetailStrings("missing_modalities"), []string{"image"}) {
 		t.Fatalf("got %+v: %v", body, err)
 	}
 }
 
 type mockBackend struct {
 	server.Backend
+	chunks         chan string
+	initial        string
+	streamCanceled bool
 
 	healthResp         *api.HealthResponse
 	healthErr          error
@@ -213,6 +336,14 @@ func (m *mockBackend) Subscribe(ctx context.Context, subscriberID, since string,
 
 func (m *mockBackend) Unsubscribe(ctx context.Context, subscriberID string, topics ...string) ([]string, error) {
 	return m.unsubTopics, m.unsubErr
+}
+
+func (m *mockBackend) StreamTaskOutput(context.Context, string, string, string) (<-chan string, string, func(), error) {
+	return m.chunks, m.initial, func() { m.streamCanceled = true }, nil
+}
+
+func (m *mockBackend) Tasks(context.Context, string, string) ([]api.Task, error) {
+	return nil, nil
 }
 
 func (m *mockBackend) Done() <-chan struct{} {
@@ -513,7 +644,7 @@ func TestMuxFallbackRouteNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
-	var errResp api.ErrorResponse
+	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
@@ -768,7 +899,7 @@ func TestSandboxRoutes(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("put sandbox invalid scope status = %d, want 400", rec.Code)
 	}
-	var errResp api.ErrorResponse
+	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("decode error body: %v", err)
 	}
@@ -786,7 +917,7 @@ func TestSandboxRoutes(t *testing.T) {
 	}
 
 	// GET backend errors keep their envelope status.
-	mock.sandboxErr = &api.APIError{StatusCode: http.StatusInternalServerError, Code: "internal_error", Message: "sandbox manager unavailable"}
+	mock.sandboxErr = &api.Error{Kind: api.ErrKindInternal, Code: "internal_error", Message: "sandbox manager unavailable"}
 	req = httptest.NewRequest(http.MethodGet, "/v1/sandbox", nil)
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
@@ -847,13 +978,13 @@ func TestWorkspaceRouterToolsEndpoint(t *testing.T) {
 	}
 
 	// Backend failures surface as an API error envelope.
-	mock.toolsErr = &api.APIError{StatusCode: http.StatusInternalServerError, Code: "internal", Message: "workspace unavailable"}
+	mock.toolsErr = &api.Error{Kind: api.ErrKindInternal, Code: "internal", Message: "workspace unavailable"}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/workspace/tools", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("list tools error status = %d, want 500", rec.Code)
 	}
-	var errResp api.ErrorResponse
+	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
@@ -949,7 +1080,7 @@ func TestLatestSessionEndpointNotFoundWhenEmpty(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("latest session status = %d, want 404", rec.Code)
 	}
-	var errResp api.ErrorResponse
+	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
@@ -960,15 +1091,15 @@ func TestLatestSessionEndpointNotFoundWhenEmpty(t *testing.T) {
 
 func TestWriteErrorFormatting(t *testing.T) {
 	rec := httptest.NewRecorder()
-	server.WriteError(rec, &api.APIError{
-		StatusCode: http.StatusNotFound,
-		Code:       "session_not_found",
-		Message:    "Session was not found",
+	server.WriteError(rec, &api.Error{
+		Kind:    api.ErrKindNotFound,
+		Code:    "session_not_found",
+		Message: "Session was not found",
 	})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
-	var errResp api.ErrorResponse
+	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -1052,7 +1183,7 @@ func TestMCPRouterListAndMutations(t *testing.T) {
 	}
 
 	// Unknown server surfaces the backend's 404.
-	mock.restartMCPErr = &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
+	mock.restartMCPErr = &api.Error{Kind: api.ErrKindNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/nope/restart", nil))
 	if rec.Code != http.StatusNotFound {
@@ -1087,14 +1218,14 @@ func TestMCPRouterAuthCallbackEndpoint(t *testing.T) {
 	}
 
 	// A backend rejection keeps its status and message.
-	mock.authCallbackErr = &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
+	mock.authCallbackErr = &api.Error{Kind: api.ErrKindNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/nope/auth/callback",
 		strings.NewReader(`{"callbackUrl":"code=abc"}`)))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("callback status for an unknown server = %d, want 404", rec.Code)
 	}
-	var failed api.ErrorResponse
+	var failed api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &failed); err != nil {
 		t.Fatalf("unmarshal callback error: %v", err)
 	}
@@ -1157,17 +1288,17 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 
 	// A prompt prohibited by spec.policies is rejected with 403 unless the user
 	// authorizes a single use.
-	mock.mcpPromptErr = &api.APIError{
-		StatusCode: http.StatusForbidden,
-		Code:       "mcp_policy_prohibited",
-		Message:    `MCP prompt "danger" is prohibited by spec.policies.prompts in .agents/github.mcp.yaml`,
+	mock.mcpPromptErr = &api.Error{
+		Kind:    api.ErrKindPermission,
+		Code:    "mcp_policy_prohibited",
+		Message: `MCP prompt "danger" is prohibited by spec.policies.prompts in .agents/github.mcp.yaml`,
 	}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/prompts/danger", strings.NewReader(`{}`)))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("prohibited prompt status = %d, want 403", rec.Code)
 	}
-	var policyErr api.ErrorResponse
+	var policyErr api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &policyErr); err != nil {
 		t.Fatalf("unmarshal policy error: %v", err)
 	}

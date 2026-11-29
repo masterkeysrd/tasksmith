@@ -28,15 +28,16 @@ import (
 	"sync"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
 // Sentinel errors returned by the sandboxcfg package.
 var (
-	ErrInvalidConfig = errors.New("sandboxcfg: invalid configuration")
-	ErrInvalidScope  = errors.New("sandboxcfg: unsupported scope")
-	ErrInvalidValue  = errors.New("sandboxcfg: invalid sandbox setting")
+	ErrInvalidConfig = errs.E(errs.Invalid, "sandboxcfg: invalid configuration")
+	ErrInvalidScope  = errs.E(errs.Invalid, "sandboxcfg: unsupported scope")
+	ErrInvalidValue  = errs.E(errs.Invalid, "sandboxcfg: invalid sandbox setting")
 )
 
 // Config configures the per-workspace sandbox [Manager].

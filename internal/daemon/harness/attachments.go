@@ -5,11 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -136,11 +136,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 			norm.StartLine, norm.EndLine = normalizeLineRange(att.StartLine, att.EndLine)
 			m, _ := fileMentionFromAttachment(norm)
 			if err := r.CheckFileAccess(ctx, m); err != nil {
-				return nil, &api.APIError{
-					StatusCode: http.StatusForbidden,
-					Code:       "forbidden",
-					Message:    err.Error(),
-				}
+				return nil, errs.E(errs.Permission, api.ErrCodeForbidden, err)
 			}
 
 		case api.AttachmentMCP:
@@ -152,18 +148,16 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 			norm.AllowProhibited = att.AllowProhibited
 			def, found := cat.GetMCP(serverName)
 			if !found {
-				return nil, &api.APIError{
-					StatusCode: http.StatusNotFound,
-					Code:       "not_found",
-					Message:    fmt.Sprintf("MCP server %q is not configured in this workspace", serverName),
-				}
+				return nil, errs.E(
+					errs.NotFound, api.ErrCodeNotFound,
+					fmt.Sprintf("MCP server %q is not configured in this workspace", serverName),
+				)
 			}
 			if !norm.AllowProhibited && !def.AllowsResource(uri) {
-				return nil, &api.APIError{
-					StatusCode: http.StatusForbidden,
-					Code:       "mcp_policy_prohibited",
-					Message:    fmt.Sprintf("MCP resource %q is prohibited by spec.policies.resources", uri),
-				}
+				return nil, errs.E(
+					errs.Permission, api.ErrCodeMCPPolicyProhibited,
+					fmt.Sprintf("MCP resource %q is prohibited by spec.policies.resources", uri),
+				)
 			}
 
 		case api.AttachmentSymbol:

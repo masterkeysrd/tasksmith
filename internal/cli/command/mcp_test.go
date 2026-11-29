@@ -144,7 +144,7 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		failure := f.failAuthCallback
 		f.mu.Unlock()
 		if failure != "" {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: failure})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: failure})
 		}
 		// The daemon answers 204 with no body: the flow continues on its own, so
 		// there is nothing to report yet beyond "the code reached the daemon".
@@ -156,7 +156,7 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		failure := f.failRestart
 		f.mu.Unlock()
 		if failure != "" {
-			return mcpJSONResponse(http.StatusBadGateway, api.APIError{Code: "bad_gateway", Message: failure})
+			return mcpJSONResponse(http.StatusBadGateway, api.Error{Code: "bad_gateway", Message: failure})
 		}
 		for _, server := range servers {
 			if server.Name == name {
@@ -166,7 +166,7 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 				return mcpJSONResponse(http.StatusOK, updated)
 			}
 		}
-		return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unknown MCP server " + name})
+		return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown MCP server " + name})
 
 	case strings.HasSuffix(req.URL.Path, "/auth"):
 		name := mcpServerInPath(req.URL.Path)
@@ -190,23 +190,23 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 				})
 			default:
 				if instruction, ok := f.staticAuthInstruction(name); ok {
-					return mcpJSONResponse(http.StatusBadRequest, api.APIError{
+					return mcpJSONResponse(http.StatusBadRequest, api.Error{
 						Code:    api.ErrCodeMCPAuthStatic,
 						Message: instruction,
 					})
 				}
-				return mcpJSONResponse(http.StatusBadRequest, api.APIError{
+				return mcpJSONResponse(http.StatusBadRequest, api.Error{
 					Code:    "bad_request",
 					Message: fmt.Sprintf("MCP server %q does not use an interactive authorization flow", name),
 				})
 			}
 		}
-		return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unknown MCP server " + name})
+		return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown MCP server " + name})
 
 	case strings.Contains(req.URL.Path, "/prompts/"):
 		prompt := req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]
 		if _, prohibited := body["allowProhibited"]; !prohibited && prompt == "danger" {
-			return mcpJSONResponse(http.StatusForbidden, api.APIError{
+			return mcpJSONResponse(http.StatusForbidden, api.Error{
 				Code:    "mcp_policy_prohibited",
 				Message: `MCP prompt "danger" is prohibited by spec.policies.prompts`,
 			})
@@ -219,7 +219,7 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		uri, _ := body["uri"].(string)
 		prohibited, _ := body["allowProhibited"].(bool)
 		if !prohibited && uri == "notes://secret" {
-			return mcpJSONResponse(http.StatusForbidden, api.APIError{
+			return mcpJSONResponse(http.StatusForbidden, api.Error{
 				Code:    "mcp_policy_prohibited",
 				Message: `MCP resource "notes://secret" is prohibited by spec.policies.resources`,
 			})
@@ -241,19 +241,19 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		kind, _ := body["kind"].(string)
 		value, _ := body["value"].(string)
 		if reason := f.policyAllowFailure(); reason != "" {
-			return mcpJSONResponse(http.StatusBadRequest, api.APIError{Code: "bad_request", Message: reason})
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: reason})
 		}
 		// Permitting an item rewrites the manifest, so the change has to persist in
 		// the fixture: the CLI re-reads the listing afterwards and must see the item
 		// allowed, exactly as it would against the daemon.
 		found, updated := f.allowPolicy(name, kind, value)
 		if !found {
-			return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unknown MCP server " + name})
+			return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown MCP server " + name})
 		}
 		return mcpJSONResponse(http.StatusOK, updated)
 	}
 
-	return mcpJSONResponse(http.StatusNotFound, api.APIError{Code: "not_found", Message: "unhandled path " + req.URL.Path})
+	return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unhandled path " + req.URL.Path})
 }
 
 // policyAllowFailure reports the configured failure reason for a manifest policy

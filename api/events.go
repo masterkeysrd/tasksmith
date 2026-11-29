@@ -9,21 +9,6 @@ import (
 // HeaderSubscriberID is the HTTP header carrying the SSE subscriber ID.
 const HeaderSubscriberID = "X-TaskSmith-Subscriber-ID"
 
-// ErrCodeNeedSync is the API error code returned when a subscriber's cursor is out of date.
-const ErrCodeNeedSync = "need_sync"
-
-// ErrCodeUnknownCommand is the API error code returned when a prompt begins with
-// a "/" that resolves to no command, skill, or MCP reference. Clients use it to
-// distinguish a mistyped workflow from other rejected requests.
-const ErrCodeUnknownCommand = "unknown_command"
-
-// Structured auth error codes carried on [ErrorEvent.Code] when a provider
-// rejects credentials at runtime.
-const (
-	ErrCodeProviderAuthExpired = "provider_auth_expired"
-	ErrCodeProviderAuthInvalid = "provider_auth_invalid"
-)
-
 // TopicSessions is the broker topic for session lifecycle and metadata events.
 const TopicSessions = "sessions"
 
@@ -189,10 +174,10 @@ func (QueueUpdatedEvent) EventType() string { return string(EventQueueUpdated) }
 
 // ErrorEvent represents the payload for an [EventError] event.
 type ErrorEvent struct {
-	SessionID string `json:"session_id"`
-	Error     string `json:"error"`
-	Code      string `json:"code,omitempty"`
-	Provider  string `json:"provider,omitempty"`
+	SessionID string    `json:"session_id"`
+	Error     string    `json:"error"`
+	Code      ErrorCode `json:"code,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
 }
 
 func (ErrorEvent) EventType() string { return string(EventError) }

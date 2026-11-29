@@ -16,6 +16,7 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
@@ -247,8 +248,8 @@ func TestProviderAuthAPIErrorMapping(t *testing.T) {
 		auth.ErrInvalidProviderName,
 	} {
 		err := providerAuthAPIError(sentinel)
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest || apiErr.Code != "bad_request" {
+		var apiErr *errs.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid || apiErr.Code != "bad_request" {
 			t.Errorf("providerAuthAPIError(%v) = %v, want 400 bad_request APIError", sentinel, err)
 		}
 	}

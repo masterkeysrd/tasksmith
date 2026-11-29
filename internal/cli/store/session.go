@@ -2364,11 +2364,12 @@ func setModel(modelID string, force bool) {
 					return
 				}
 				if apiErr, ok := client.IsCapabilityMismatch(err); ok {
+					model, missing, _ := apiErr.CapabilityMismatch()
 					EnqueueSlot(SlotItem{
 						Kind: SlotKindModelSwitch,
 						Data: ModelSwitchRequest{
-							Model:             cmp.Or(apiErr.Model, modelID),
-							MissingModalities: slices.Clone(apiErr.MissingModalities),
+							Model:             cmp.Or(model, modelID),
+							MissingModalities: slices.Clone(missing),
 						},
 					})
 					return

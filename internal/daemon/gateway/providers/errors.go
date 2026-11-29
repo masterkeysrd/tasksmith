@@ -1,14 +1,14 @@
 package providers
 
 import (
-	"errors"
 	"fmt"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
 // ErrInvalidConfig indicates that a provider rejected its configuration.
-var ErrInvalidConfig = errors.New("gateway: invalid configuration")
+var ErrInvalidConfig = errs.E(errs.Invalid, "gateway: invalid configuration")
 
 func requireBrowserOAuth(expectedName, name string, credentials *auth.Config, hasOverrides bool) error {
 	hasAuthOverride := credentials != nil && (credentials.Token != nil || credentials.Header != "" || credentials.Username != "" || credentials.Password != nil)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,8 +91,8 @@ func TestWorkspaceProvidersAPIListsAndToggles(t *testing.T) {
 	if _, err := cli.SetProviderEnabled(ctx, "ghostprovider", false); err == nil {
 		t.Fatal("expected error for unknown provider")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 			t.Fatalf("unknown provider error = %v, want 404 APIError", err)
 		}
 	}
@@ -308,8 +307,8 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected already_exists conflict")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict || apiErr.Code != "already_exists" {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindConflict || apiErr.Code != "already_exists" {
 			t.Fatalf("duplicate create error = %v, want 409 already_exists", err)
 		}
 	}
@@ -468,8 +467,8 @@ func TestCreateProviderRejectsBrowserOAuthOverridesBeforeWriting(t *testing.T) {
 					req := api.CreateProviderRequest{Scope: scope.name, Name: name, Type: name}
 					tc.edit(&req)
 					_, err := cli.CreateProvider(t.Context(), req)
-					var apiErr *api.APIError
-					if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest || apiErr.Code != "bad_request" {
+					var apiErr *api.Error
+					if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid || apiErr.Code != "bad_request" {
 						t.Errorf("CreateProvider error = %v, want 400 bad_request", err)
 					}
 					for _, path := range []string{

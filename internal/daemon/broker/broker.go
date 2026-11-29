@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 )
 
 // Event is something that happened. It carries no routing information: which
@@ -49,24 +51,24 @@ var (
 
 	// ErrNotRegistered is returned when a subscriber that is not registered
 	// with a [Broker] subscribes to a topic.
-	ErrNotRegistered = errors.New("broker: subscriber is not registered")
+	ErrNotRegistered = errs.E(errs.Invalid, "broker: subscriber is not registered")
 
 	// ErrExists is returned when a subscriber ID is already registered.
-	ErrExists = errors.New("broker: subscriber ID already registered")
+	ErrExists = errs.E(errs.Conflict, "broker: subscriber ID already registered")
 
 	// ErrInvalidTopic is returned for a topic that is not a well-formed name.
-	ErrInvalidTopic = errors.New("broker: invalid topic")
+	ErrInvalidTopic = errs.E(errs.Invalid, "broker: invalid topic")
 
 	// ErrTooManyTopics is returned when a subscription would exceed
 	// [MaxTopics].
-	ErrTooManyTopics = errors.New("broker: too many topics")
+	ErrTooManyTopics = errs.E(errs.Invalid, "broker: too many topics")
 
 	// ErrInvalidCursor is returned when a non-empty since cursor is not a canonical UUIDv7.
-	ErrInvalidCursor = errors.New("broker: invalid cursor")
+	ErrInvalidCursor = errs.E(errs.Invalid, "broker: invalid cursor")
 
 	// ErrNeedSync is returned when a subscriber's since cursor is older than the
 	// oldest retained message in a topic's ring buffer.
-	ErrNeedSync = errors.New("broker: subscriber cursor is out of date")
+	ErrNeedSync = errs.E(errs.Conflict, api.ErrCodeNeedSync, "broker: subscriber cursor is out of date")
 )
 
 // Option configures a [Broker].

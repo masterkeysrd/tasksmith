@@ -24,7 +24,7 @@
 //     [http.ServeMux] using Go 1.22+ method-and-path patterns (e.g.
 //     `"GET /v1/sessions/{id}"`, `"GET /v1/models/{id...}"`), supporting multiple
 //     HTTP methods on shared path patterns natively, and attaching a fallback
-//     handler returning [api.ErrorResponse] with code `"route_not_found"` and
+//     handler returning [api.Error] with code `"route_not_found"` and
 //     HTTP 404 StatusNotFound.
 //
 //   - SSE Event Stream: The `GET /v1/events` endpoint connects subscribers to
@@ -67,10 +67,6 @@
 //   - `GET  /v1/sessions/{id}/timeline`      – Chronological session timeline events.
 //   - `POST /v1/sessions/{id}/send`          – Send a user message / start turn.
 //   - `POST /v1/sessions/{id}/cancel`        – Cancel an active turn.
-//   - `GET  /v1/sessions/{id}/permissions`   – Pending permission requests.
-//   - `POST /v1/sessions/{id}/permissions`   – Respond to a permission request.
-//   - `GET  /v1/sessions/{id}/mode`          – Current permission mode.
-//   - `PUT  /v1/sessions/{id}/mode`          – Set permission mode.
 //   - `GET  /v1/sessions/{id}/changes`       – File-change tracker state.
 //   - `GET  /v1/sessions/{id}/diff`          – Unified diff for a change entry.
 //   - `POST /v1/sessions/{id}/revert`        – Revert file changes.
@@ -82,7 +78,7 @@
 //
 // # Error Handling
 //
-// Handlers return structured [github.com/masterkeysrd/tasksmith/api.ErrorResponse]
+// Handlers return structured [github.com/masterkeysrd/tasksmith/api.Error]
 // JSON bodies with standardized machine-readable codes (`bad_request`, `not_found`,
 // `conflict`, `internal_error`) and human-readable messages.
 package server

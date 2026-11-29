@@ -51,17 +51,14 @@ func IsNeedSync(err error) bool {
 	if errors.Is(err, ErrNeedSync) {
 		return true
 	}
-	var apiErr *api.APIError
-	if errors.As(err, &apiErr) && apiErr.Code == api.ErrCodeNeedSync {
-		return true
-	}
-	return false
+	var apiErr *api.Error
+	return errors.As(err, &apiErr) && apiErr != nil && apiErr.Code == api.ErrCodeNeedSync
 }
 
 // IsCapabilityMismatch reports whether err is a structured capability-mismatch
 // error returned when switching models drops active session modalities.
-func IsCapabilityMismatch(err error) (*api.APIError, bool) {
-	var apiErr *api.APIError
+func IsCapabilityMismatch(err error) (*api.Error, bool) {
+	var apiErr *api.Error
 	if errors.As(err, &apiErr) && apiErr != nil && apiErr.Code == api.ErrCodeCapabilityMismatch {
 		return apiErr, true
 	}
@@ -971,8 +968,8 @@ func (c *Client) LatestSession(ctx context.Context) (*api.Session, error) {
 	}
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/sessions/latest", nil, nil, &out); err != nil {
-		var apiErr *api.APIError
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Kind == api.ErrKindNotFound {
 			return nil, nil
 		}
 		return nil, err
@@ -1279,8 +1276,7 @@ func (c *Client) EventsWithReady(ctx context.Context, subscriberID, since string
 
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			errResp := decodeErrorResponse(resp)
-			var apiErr *api.APIError
-			if errors.As(errResp, &apiErr) && apiErr.Code == api.ErrCodeNeedSync {
+			if IsNeedSync(errResp) {
 				errResp = fmt.Errorf("%w: %w", ErrNeedSync, errResp)
 			}
 			yield(api.Event{}, errResp)
@@ -1461,24 +1457,41 @@ func (c *Client) doJSONWithHeaders(ctx context.Context, method, path string, que
 
 func decodeErrorResponse(resp *http.Response) error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	var errResp api.ErrorResponse
-	if len(raw) > 0 && json.Unmarshal(raw, &errResp) == nil && (errResp.Code != "" || errResp.Message != "") {
-		return &api.APIError{
-			StatusCode:        resp.StatusCode,
-			Code:              errResp.Code,
-			Message:           errResp.Message,
-			Model:             errResp.Model,
-			MissingModalities: errResp.MissingModalities,
+	var apiErr api.Error
+	if json.Unmarshal(raw, &apiErr) == nil && (apiErr.Code != "" || apiErr.Message != "" || apiErr.Kind != "") {
+		if apiErr.Kind == "" {
+			apiErr.Kind = kindFromHTTPStatus(resp.StatusCode)
 		}
+		return &apiErr
 	}
-
 	msg := strings.TrimSpace(string(raw))
 	if msg == "" {
 		msg = http.StatusText(resp.StatusCode)
 	}
-	return &api.APIError{
-		StatusCode: resp.StatusCode,
-		Message:    msg,
+	return &api.Error{
+		Kind:    kindFromHTTPStatus(resp.StatusCode),
+		Message: msg,
+	}
+}
+
+func kindFromHTTPStatus(status int) api.ErrorKind {
+	switch status {
+	case http.StatusBadRequest:
+		return api.ErrKindInvalid
+	case http.StatusNotFound:
+		return api.ErrKindNotFound
+	case http.StatusConflict:
+		return api.ErrKindConflict
+	case http.StatusForbidden:
+		return api.ErrKindPermission
+	case http.StatusUnauthorized:
+		return api.ErrKindUnauthorized
+	case http.StatusRequestEntityTooLarge:
+		return api.ErrKindTooLarge
+	case http.StatusServiceUnavailable, http.StatusBadGateway:
+		return api.ErrKindUnavailable
+	default:
+		return api.ErrKindInternal
 	}
 }
 

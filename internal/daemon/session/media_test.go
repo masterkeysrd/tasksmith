@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
@@ -148,9 +150,10 @@ spec:
 	if !errors.Is(err, ErrCapabilityMismatch) {
 		t.Fatalf("Update without Force = %v, want ErrCapabilityMismatch", err)
 	}
-	var capErr *CapabilityMismatchError
-	if !errors.As(err, &capErr) || len(capErr.MissingModalities) != 1 || capErr.MissingModalities[0] != "image" {
-		t.Fatalf("unexpected CapabilityMismatchError: %+v", capErr)
+	details := errs.DetailsOf(err)
+	missing, _ := details["missing_modalities"].([]string)
+	if errs.CodeOf(err) != api.ErrCodeCapabilityMismatch || details["model"] != "fake/text-model" || !slices.Equal(missing, []string{"image"}) {
+		t.Fatalf("unexpected mismatch: %v, %v", err, details)
 	}
 
 	// Retrying with Force: true succeeds.

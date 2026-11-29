@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/env"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
@@ -191,9 +191,9 @@ func providerAPIError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, workspace.ErrProviderNotFound):
-		return &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: err.Error()}
+		return errs.E(errs.NotFound, api.ErrCodeNotFound, err)
 	case errors.Is(err, workspace.ErrProviderReadOnly):
-		return &api.APIError{StatusCode: http.StatusConflict, Code: "manifest_read_only", Message: err.Error()}
+		return errs.E(errs.Conflict, api.ErrCodeManifestReadOnly, err)
 	default:
 		return err
 	}
@@ -207,7 +207,7 @@ func (d *Daemon) SetProviderEnabled(ctx context.Context, rawWS, name string, ena
 		return nil, err
 	}
 	if strings.TrimSpace(name) == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "provider name is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
 	if err := providerAPIError(rt.Workspace().SetProviderEnabled(name, enabled)); err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (d *Daemon) UpdateProviderModels(ctx context.Context, rawWS, name string, r
 		return nil, err
 	}
 	if strings.TrimSpace(name) == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "provider name is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
 	rec, ok := rt.Workspace().ProviderRecord(name)
 	if !ok {
@@ -348,7 +348,7 @@ func (d *Daemon) AssignModelAliases(ctx context.Context, rawWS string, req api.A
 		return nil, err
 	}
 	if strings.TrimSpace(req.Provider) == "" || strings.TrimSpace(req.Model) == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "provider and model are required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider and model are required")
 	}
 	if err := providerAPIError(rt.Workspace().AssignModelAliases(req.Provider, req.Model, req.Aliases, req.DefaultHere)); err != nil {
 		return nil, err
@@ -421,20 +421,23 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		scope = "workspace"
 	}
 	if scope != "user" && scope != "workspace" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: `scope must be "user" or "workspace"`}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, `scope must be "user" or "workspace"`)
 	}
 	if name == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "provider name is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
 	if !isValidProviderName(name) {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: fmt.Sprintf("provider name %q must be a lowercase slug (letters, digits, '-' or '_')", name)}
+		return nil, errs.E(
+			errs.Invalid, api.ErrCodeBadRequest,
+			fmt.Sprintf("provider name %q must be a lowercase slug (letters, digits, '-' or '_')", name),
+		)
 	}
 	preset := findPreset(name)
 	if provType == "" && preset != nil {
 		provType = preset.Spec.Type
 	}
 	if provType == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "provider type is required"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider type is required")
 	}
 	endpoint := strings.TrimSpace(req.Endpoint)
 	authEnv := strings.TrimSpace(req.AuthEnv)
@@ -446,11 +449,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		}
 		if name != kind || provType != kind || endpoint != "" || authEnv != "" || apiKey != "" ||
 			(authType != "" && authType != warp.AuthTypeOAuth2) {
-			return nil, &api.APIError{
-				StatusCode: http.StatusBadRequest,
-				Code:       "bad_request",
-				Message:    fmt.Sprintf("%s requires the provider name and type %q and browser OAuth without endpoint, auth env var, or API key overrides", kind, kind),
-			}
+			return nil, errs.E(
+				errs.Invalid, api.ErrCodeBadRequest,
+				fmt.Sprintf("%s requires the provider name and type %q and browser OAuth without endpoint, auth env var, or API key overrides", kind, kind),
+			)
 		}
 	}
 
@@ -460,7 +462,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	}
 	ws := rt.Workspace()
 	if _, exists := ws.ProviderRecord(name); exists {
-		return nil, &api.APIError{StatusCode: http.StatusConflict, Code: "already_exists", Message: fmt.Sprintf("provider %q is already configured for this workspace", name)}
+		return nil, errs.E(
+			errs.Conflict, api.ErrCodeAlreadyExists,
+			fmt.Sprintf("provider %q is already configured for this workspace", name),
+		)
 	}
 
 	spec := warp.ModelProviderSpec{Type: provType, Endpoint: endpoint}
@@ -478,10 +483,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		if endpoint != "" {
 			if !netutils.SameOrigin(spec.Endpoint, endpoint) {
 				if authType == warp.AuthTypeOAuth2 {
-					return nil, &api.APIError{
-						StatusCode: http.StatusBadRequest, Code: "bad_request",
-						Message: "oauth2 authentication cannot be used with a different endpoint origin",
-					}
+					return nil, errs.E(
+						errs.Invalid, api.ErrCodeBadRequest,
+						"oauth2 authentication cannot be used with a different endpoint origin",
+					)
 				}
 				hasCredentialedAuth := spec.Auth != nil && spec.Auth.Type != "" && spec.Auth.Type != warp.AuthTypeNone
 				if hasCredentialedAuth {
@@ -493,10 +498,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 						prefix := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 						authEnv = prefix + "_ENDPOINT_" + hash.SHA256String(endpoint)[:32] + "_API_KEY"
 					case apiKey == "" && authEnv == "" && authType != warp.AuthTypeNone:
-						return nil, &api.APIError{
-							StatusCode: http.StatusBadRequest, Code: "bad_request",
-							Message: "a new endpoint origin requires an explicit credential or auth type none",
-						}
+						return nil, errs.E(
+							errs.Invalid, api.ErrCodeBadRequest,
+							"a new endpoint origin requires an explicit credential or auth type none",
+						)
 					}
 				}
 			}
@@ -612,11 +617,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	}
 	path := filepath.Join(dir, name+".provider.yaml")
 	if _, err := os.Lstat(path); err == nil {
-		return nil, &api.APIError{
-			StatusCode: http.StatusConflict,
-			Code:       "already_exists",
-			Message:    "provider manifest already exists: " + fsutils.PortablePath(path, ws.RootDir(), os.Getenv("HOME")),
-		}
+		return nil, errs.E(
+			errs.Conflict, api.ErrCodeAlreadyExists,
+			"provider manifest already exists: "+fsutils.PortablePath(path, ws.RootDir(), os.Getenv("HOME")),
+		)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("daemon: inspect manifest destination: %w", err)
 	}
@@ -657,7 +661,10 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 			return &p, nil
 		}
 	}
-	return nil, &api.APIError{StatusCode: http.StatusInternalServerError, Code: "error", Message: fmt.Sprintf("provider %q was written but is not visible after reload", name)}
+	return nil, errs.E(
+		errs.Internal, api.ErrCodeError,
+		fmt.Sprintf("provider %q was written but is not visible after reload", name),
+	)
 }
 
 func publishWithSecret(path, key, value string, publish func() error) error {
@@ -741,7 +748,7 @@ func (d *Daemon) ListProviderCatalog(ctx context.Context, rawWS, name string) ([
 	name = strings.TrimSpace(name)
 	rec, ok := rt.Workspace().ProviderRecord(name)
 	if !ok {
-		return nil, &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: fmt.Sprintf("provider %q not found", name)}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("provider %q not found", name))
 	}
 
 	var profiles []profile.Profile

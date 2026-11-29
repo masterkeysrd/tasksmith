@@ -240,7 +240,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		}
 		if r.PathValue("name") == "missing" {
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "not_found", Message: "agent not found"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "agent not found"})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.Agent{Name: r.PathValue("name"), Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}})
@@ -270,7 +270,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		id := r.PathValue("id")
 		if id == "missing" {
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "not_found", Message: "model not found"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "model not found"})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.Model{ID: id, Name: id, Label: "Test Model"})
@@ -336,7 +336,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		}
 		if req.Scope != api.ScopeProject && req.Scope != api.ScopeGlobal {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "bad_request", Message: "unsupported scope"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "unsupported scope"})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.SandboxResponse{
@@ -368,7 +368,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		}
 		if r.PathValue("id") == "missing" {
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "not_found", Message: "missing session"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "missing session"})
 			return
 		}
 		if r.PathValue("id") == "plain-err" {
@@ -443,7 +443,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(api.HeaderCWD) == "bad" {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "bad_request", Message: "bad workspace"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "bad workspace"})
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -554,8 +554,8 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	}); err == nil {
 		t.Errorf("UpdateSandbox invalid scope expected error, got nil")
 	} else {
-		var sbxAPIErr *api.APIError
-		if !errors.As(err, &sbxAPIErr) || sbxAPIErr.StatusCode != http.StatusBadRequest {
+		var sbxAPIErr *api.Error
+		if !errors.As(err, &sbxAPIErr) || sbxAPIErr.Kind != api.ErrKindInvalid {
 			t.Errorf("UpdateSandbox invalid scope error = %v, want 400 APIError", err)
 		}
 	}
@@ -574,11 +574,11 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		t.Errorf("UpdateSession = (%+v, %v)", up, err)
 	}
 
-	var apiErr *api.APIError
-	if _, err := c.GetSession(ctx, "missing"); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 || apiErr.Code != "not_found" {
+	var apiErr *api.Error
+	if _, err := c.GetSession(ctx, "missing"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound || apiErr.Code != "not_found" {
 		t.Errorf("GetSession missing error = %v", err)
 	}
-	if _, err := c.GetSession(ctx, "plain-err"); !errors.As(err, &apiErr) || apiErr.StatusCode != 502 || apiErr.Message != "raw error text" {
+	if _, err := c.GetSession(ctx, "plain-err"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindUnavailable || apiErr.Message != "raw error text" {
 		t.Errorf("GetSession plain-err error = %v", err)
 	}
 
@@ -660,7 +660,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	for _, err := range badC.EventsWithReady(ctx, "", "", func(string) { t.Error("ready called for unsuccessful subscription") }, "sessions.s1.stream") {
 		subErr = err
 	}
-	if !errors.As(subErr, &apiErr) || apiErr.StatusCode != 400 {
+	if !errors.As(subErr, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("Events bad workspace error = %v, want 400 APIError", subErr)
 	}
 }
@@ -1049,7 +1049,7 @@ func TestNeedSyncAndCursorHelpers(t *testing.T) {
 	if !IsNeedSync(wrapped) {
 		t.Error("IsNeedSync(wrapped) = false, want true")
 	}
-	apiErr := &api.APIError{StatusCode: 409, Code: api.ErrCodeNeedSync}
+	apiErr := &api.Error{Kind: api.ErrKindConflict, Code: api.ErrCodeNeedSync}
 	if !IsNeedSync(apiErr) {
 		t.Error("IsNeedSync(apiErr) = false, want true")
 	}
@@ -1132,7 +1132,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 		callbackURL, _ := lastBody["callbackUrl"].(string)
 		if callbackURL == "" || r.PathValue("name") == "expired" {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{
+			_ = json.NewEncoder(w).Encode(api.Error{
 				Code:    "bad_request",
 				Message: "no authorization is in progress for " + r.PathValue("name"),
 			})
@@ -1150,7 +1150,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 			allowed, _ := lastBody["allowProhibited"].(bool)
 			if !allowed {
 				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(api.ErrorResponse{
+				_ = json.NewEncoder(w).Encode(api.Error{
 					Code:    "mcp_policy_prohibited",
 					Message: `MCP prompt "danger" is prohibited by spec.policies.prompts in .agents/github.mcp.yaml`,
 				})
@@ -1171,7 +1171,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 		uri, _ := lastBody["uri"].(string)
 		if strings.HasPrefix(uri, "file://.env") {
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{
+			_ = json.NewEncoder(w).Encode(api.Error{
 				Code:    "mcp_policy_prohibited",
 				Message: "MCP resource is prohibited by spec.policies.resources in .agents/github.mcp.yaml",
 			})
@@ -1189,7 +1189,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 		value, _ := lastBody["value"].(string)
 		if kind != api.MCPAllowPolicyKindResource {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Code: "bad_request", Message: "unsupported policy kind"})
+			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "unsupported policy kind"})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.MCPServer{
@@ -1257,8 +1257,8 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err := c.CompleteMCPAuth(ctx, "expired", api.MCPAuthCallbackRequest{CallbackURL: "code=abc"}); err == nil {
 		t.Error("expected CompleteMCPAuth with no flow in progress to fail")
 	} else {
-		var callbackErr *api.APIError
-		if !errors.As(err, &callbackErr) || callbackErr.StatusCode != http.StatusBadRequest {
+		var callbackErr *api.Error
+		if !errors.As(err, &callbackErr) || callbackErr.Kind != api.ErrKindInvalid {
 			t.Errorf("CompleteMCPAuth rejection = %v, want a 400 APIError", err)
 		}
 	}
@@ -1278,11 +1278,11 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 
 	// A prohibited prompt surfaces the daemon's structured 403.
 	_, err = c.GetMCPPrompt(ctx, "github", "danger", api.MCPPromptRequest{})
-	var apiErr *api.APIError
+	var apiErr *api.Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected APIError for prohibited prompt, got %v", err)
 	}
-	if apiErr.StatusCode != http.StatusForbidden || apiErr.Code != "mcp_policy_prohibited" {
+	if apiErr.Kind != api.ErrKindPermission || apiErr.Code != "mcp_policy_prohibited" {
 		t.Errorf("prohibited prompt error = %+v", apiErr)
 	}
 
@@ -1301,7 +1301,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 
 	if _, err := c.ReadMCPResource(ctx, "github", api.MCPResourceRequest{URI: "file://.env.local"}); err == nil {
 		t.Errorf("expected prohibited resource read to fail")
-	} else if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+	} else if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindPermission {
 		t.Errorf("prohibited resource error = %v", err)
 	}
 

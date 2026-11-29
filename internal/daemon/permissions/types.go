@@ -1,16 +1,15 @@
 package permissions
 
 import (
-	"errors"
-
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 )
 
 // Sentinel errors returned by the permissions package.
 var (
-	ErrInvalidConfig = errors.New("permissions: invalid configuration")
-	ErrInvalidRule   = errors.New("permissions: invalid rule")
-	ErrInvalidScope  = errors.New("permissions: invalid scope")
+	ErrInvalidConfig = errs.E(errs.Invalid, "permissions: invalid configuration")
+	ErrInvalidRule   = errs.E(errs.Invalid, "permissions: invalid rule")
+	ErrInvalidScope  = errs.E(errs.Invalid, "permissions: invalid scope")
 )
 
 // ValidatePermissions checks that every rule in Allow and Deny conforms to the "tool(pattern)" syntax.

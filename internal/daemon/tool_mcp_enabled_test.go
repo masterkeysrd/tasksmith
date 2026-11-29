@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,8 +114,8 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 	if _, err := cli.SetToolEnabled(ctx, "ghosttool", false); err == nil {
 		t.Fatal("expected error for unknown tool")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 			t.Fatalf("unknown tool error = %v, want 404 APIError", err)
 		}
 	}
@@ -238,8 +237,8 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 	if _, err := cli.RestartMCP(ctx, "notes"); err == nil {
 		t.Fatal("restart succeeded for a disabled server")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindPermission {
 			t.Fatalf("disabled server restart = %v, want 403 APIError", err)
 		}
 	}
@@ -247,8 +246,8 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 	if _, err := cli.SetMCPEnabled(ctx, "ghostserver", false); err == nil {
 		t.Fatal("expected error for unknown MCP server")
 	} else {
-		var apiErr *api.APIError
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+		var apiErr *api.Error
+		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound {
 			t.Fatalf("unknown server error = %v, want 404 APIError", err)
 		}
 	}

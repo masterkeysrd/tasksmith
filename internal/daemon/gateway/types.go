@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
@@ -16,9 +17,9 @@ import (
 
 // Common errors returned by the gateway package.
 var (
-	ErrProviderNotFound      = errors.New("gateway: provider not found")
-	ErrModelNotFound         = errors.New("gateway: model not found")
-	ErrUnsupportedCapability = errors.New("gateway: model does not support requested capability")
+	ErrProviderNotFound      = errs.E(errs.NotFound, "gateway: provider not found")
+	ErrModelNotFound         = errs.E(errs.NotFound, "gateway: model not found")
+	ErrUnsupportedCapability = errs.E(errs.Invalid, "gateway: model does not support requested capability")
 	ErrMissingCredential     = auth.ErrMissingCredential
 	ErrInvalidConfig         = providers.ErrInvalidConfig
 	ErrGatewayClosed         = errors.New("gateway: gateway is closed")

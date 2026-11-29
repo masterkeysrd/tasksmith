@@ -6,17 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
-
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 )
 
 // HandlerFunc defines the signature of a route handler.
@@ -82,111 +74,61 @@ func WriteJSON(w http.ResponseWriter, status int, data any) {
 	}
 }
 
-// WriteBadRequest writes a 400 Bad Request error response with a standardized
-// api.ErrorResponse envelope.
-func WriteBadRequest(w http.ResponseWriter, msg string) {
-	WriteJSON(w, http.StatusBadRequest, api.ErrorResponse{
-		Code:    "bad_request",
-		Message: msg,
-	})
+// WriteListJSON writes items as a JSON array, encoding nil slices as [] instead of null.
+func WriteListJSON[T any](w http.ResponseWriter, status int, items []T) {
+	if items == nil {
+		items = []T{}
+	}
+	WriteJSON(w, status, items)
 }
 
-// WriteError inspects err, unwraps any *api.APIError or known sentinel error,
-// and serializes a structured api.ErrorResponse JSON body with the appropriate
-// HTTP status code.
+// WriteBadRequest writes a 400 Bad Request error response with a standardized
+// api.Error envelope.
+func WriteBadRequest(w http.ResponseWriter, msg string) {
+	WriteError(w, errs.E(errs.Invalid, msg))
+}
+
 func WriteError(w http.ResponseWriter, err error) {
 	if err == nil {
 		return
 	}
-	var apiErr *api.APIError
-	if errors.As(err, &apiErr) && apiErr != nil {
-		code := apiErr.Code
-		if code == "" {
-			code = "error"
+	kind := errs.KindOf(err)
+	if kind == errs.Other {
+		kind = errs.Internal
+	}
+	status, code := statusForKind(kind)
+	if override := errs.CodeOf(err); override != "" {
+		code = override
+	}
+	msg := err.Error()
+	if e, ok := err.(*api.Error); ok {
+		if e == nil {
+			msg = ""
+		} else {
+			msg = e.Message
 		}
-		WriteJSON(w, apiErr.StatusCode, api.ErrorResponse{
-			Code:              code,
-			Message:           apiErr.Message,
-			Model:             apiErr.Model,
-			MissingModalities: apiErr.MissingModalities,
-		})
-		return
 	}
-
-	var capErr *session.CapabilityMismatchError
-	if errors.As(err, &capErr) && capErr != nil {
-		WriteJSON(w, http.StatusConflict, api.ErrorResponse{
-			Code:              api.ErrCodeCapabilityMismatch,
-			Message:           capErr.Error(),
-			Model:             capErr.Model,
-			MissingModalities: capErr.MissingModalities,
-		})
-		return
-	}
-
-	status, code := classifyError(err)
-	WriteJSON(w, status, api.ErrorResponse{
-		Code:    code,
-		Message: err.Error(),
-	})
+	WriteJSON(w, status, api.Error{Kind: kind, Code: code, Message: msg, Details: errs.DetailsOf(err)})
 }
 
-func classifyError(err error) (int, string) {
-	switch {
-	case errors.Is(err, broker.ErrNeedSync):
-		return http.StatusConflict, api.ErrCodeNeedSync
-
-	case errors.Is(err, session.ErrEmptySessionID),
-		errors.Is(err, session.ErrInvalidDecision),
-		errors.Is(err, session.ErrInvalidQuestion),
-		errors.Is(err, session.ErrNoPendingQuestions),
-		errors.Is(err, session.ErrInvalidPlanReview),
-		errors.Is(err, session.ErrNoPendingPlanReviews),
-		errors.Is(err, session.ErrInvalidConfig),
-		errors.Is(err, session.ErrInvalidSessionID),
-		errors.Is(err, session.ErrNoPendingPermissions),
-		errors.Is(err, session.ErrNilMessage),
-		errors.Is(err, permissions.ErrInvalidRule),
-		errors.Is(err, permissions.ErrInvalidScope),
-		errors.Is(err, sandboxcfg.ErrInvalidConfig),
-		errors.Is(err, sandboxcfg.ErrInvalidScope),
-		errors.Is(err, sandboxcfg.ErrInvalidValue),
-		errors.Is(err, broker.ErrInvalidTopic),
-		errors.Is(err, broker.ErrTooManyTopics),
-		errors.Is(err, broker.ErrNotRegistered),
-		errors.Is(err, broker.ErrInvalidCursor),
-		errors.Is(err, metrics.ErrInvalidQuery),
-		errors.Is(err, media.ErrTooLarge),
-		errors.Is(err, media.ErrUnsupportedType),
-		errors.Is(err, media.ErrInvalidPages),
-		strings.Contains(err.Error(), "workspace parameter is required"),
-		strings.Contains(err.Error(), "message content must not be empty"):
-		return http.StatusBadRequest, "bad_request"
-
-	case errors.Is(err, session.ErrSessionNotFound),
-		errors.Is(err, session.ErrPermissionNotFound),
-		errors.Is(err, session.ErrQuestionNotFound),
-		errors.Is(err, session.ErrPlanReviewNotFound),
-		errors.Is(err, session.ErrJournalNotFound),
-		errors.Is(err, session.ErrEntryNotFound),
-		errors.Is(err, session.ErrBlobNotFound),
-		errors.Is(err, tasks.ErrTaskNotFound),
-		strings.Contains(err.Error(), "subscriber not found"):
-		return http.StatusNotFound, "not_found"
-
-	case errors.Is(err, session.ErrUnknownCommand):
-		return http.StatusBadRequest, api.ErrCodeUnknownCommand
-
-	case errors.Is(err, session.ErrSessionConflict),
-		errors.Is(err, session.ErrRevertConflict),
-		errors.Is(err, session.ErrSessionRunning),
-		errors.Is(err, broker.ErrExists),
-		errors.Is(err, tasks.ErrNotRunning),
-		strings.Contains(err.Error(), "session already has an active turn"):
-		return http.StatusConflict, "conflict"
-
+func statusForKind(kind errs.Kind) (int, api.ErrorCode) {
+	switch kind {
+	case errs.Invalid:
+		return http.StatusBadRequest, api.ErrCodeBadRequest
+	case errs.NotFound:
+		return http.StatusNotFound, api.ErrCodeNotFound
+	case errs.Conflict:
+		return http.StatusConflict, api.ErrCodeConflict
+	case errs.Permission:
+		return http.StatusForbidden, api.ErrCodeForbidden
+	case errs.Unauthorized:
+		return http.StatusUnauthorized, api.ErrCodeUnauthorized
+	case errs.TooLarge:
+		return http.StatusRequestEntityTooLarge, api.ErrCodePayloadTooLarge
+	case errs.Unavailable:
+		return http.StatusServiceUnavailable, api.ErrCodeUnavailable
 	default:
-		return http.StatusInternalServerError, "internal_error"
+		return http.StatusInternalServerError, api.ErrCodeInternal
 	}
 }
 
@@ -206,7 +148,7 @@ func decodeBody[T any](r *http.Request, optional bool) (T, error) {
 		data, err = io.ReadAll(http.MaxBytesReader(nil, r.Body, api.MaxExecFrameBytes))
 	}
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return v, &api.APIError{StatusCode: http.StatusRequestEntityTooLarge, Code: "payload_too_large", Message: err.Error()}
+		return v, errs.E(errs.TooLarge, api.ErrCodePayloadTooLarge, err)
 	}
 	if err == nil {
 		if optional && len(bytes.TrimSpace(data)) == 0 {
@@ -215,16 +157,7 @@ func decodeBody[T any](r *http.Request, optional bool) (T, error) {
 		err = json.Unmarshal(data, &v)
 	}
 	if err != nil {
-		return v, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: err.Error()}
+		return v, errs.E(errs.Invalid, api.ErrCodeBadRequest, err)
 	}
 	return v, nil
-}
-
-// RequestWorkspace extracts the workspace directory from either the X-TaskSmith-CWD
-// header or the "workspace" query parameter.
-func RequestWorkspace(r *http.Request) string {
-	if cwd := strings.TrimSpace(r.Header.Get(api.HeaderCWD)); cwd != "" {
-		return cwd
-	}
-	return strings.TrimSpace(r.URL.Query().Get("workspace"))
 }

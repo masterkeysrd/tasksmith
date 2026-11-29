@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
@@ -169,14 +169,14 @@ func TestAttachmentResolverValidate(t *testing.T) {
 	// 2. Secret .env file rejected with 403
 	if _, err := resolver.Validate(ctx, []api.Attachment{{Kind: api.AttachmentFile, Target: ".env"}}); err == nil {
 		t.Fatal("expected .env attachment to be rejected")
-	} else if apiErr, ok := errors.AsType[*api.APIError](err); !ok || apiErr.StatusCode != http.StatusForbidden {
+	} else if apiErr, ok := errors.AsType[*errs.Error](err); !ok || apiErr.Kind != api.ErrKindPermission {
 		t.Fatalf("expected 403 APIError for .env, got %T %v", err, err)
 	}
 
 	// 3. Prohibited MCP resource rejected with 403 unless AllowProhibited is true
 	if _, err := resolver.Validate(ctx, []api.Attachment{{Kind: api.AttachmentMCP, Target: "notes:notes://secret"}}); err == nil {
 		t.Fatal("expected prohibited MCP resource to be rejected without AllowProhibited")
-	} else if apiErr, ok := errors.AsType[*api.APIError](err); !ok || apiErr.StatusCode != http.StatusForbidden || apiErr.Code != "mcp_policy_prohibited" {
+	} else if apiErr, ok := errors.AsType[*errs.Error](err); !ok || apiErr.Kind != api.ErrKindPermission || apiErr.Code != "mcp_policy_prohibited" {
 		t.Fatalf("expected 403 mcp_policy_prohibited, got %T %v", err, err)
 	}
 
@@ -187,7 +187,7 @@ func TestAttachmentResolverValidate(t *testing.T) {
 	// 4. Unknown MCP server rejected with 404
 	if _, err := resolver.Validate(ctx, []api.Attachment{{Kind: api.AttachmentMCP, Target: "ghost:notes://specs/spec-1"}}); err == nil {
 		t.Fatal("expected unknown MCP server to be rejected")
-	} else if apiErr, ok := errors.AsType[*api.APIError](err); !ok || apiErr.StatusCode != http.StatusNotFound {
+	} else if apiErr, ok := errors.AsType[*errs.Error](err); !ok || apiErr.Kind != api.ErrKindNotFound {
 		t.Fatalf("expected 404 APIError for unknown MCP server, got %T %v", err, err)
 	}
 }

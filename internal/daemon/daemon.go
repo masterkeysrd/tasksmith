@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
@@ -41,10 +42,10 @@ import (
 
 // Sentinel errors returned by the daemon package.
 var (
-	ErrInvalidConfig  = errors.New("daemon: invalid configuration")
-	ErrAlreadyRunning = errors.New("daemon: server is already running")
+	ErrInvalidConfig  = errs.E(errs.Invalid, "daemon: invalid configuration")
+	ErrAlreadyRunning = errs.E(errs.Conflict, "daemon: server is already running")
 	ErrSessionRunning = session.ErrSessionRunning
-	ErrEmptyWorkspace = errors.New("daemon: workspace parameter is required")
+	ErrEmptyWorkspace = errs.E(errs.Invalid, "daemon: workspace parameter is required")
 	ErrEmptyMessage   = session.ErrEmptyMessage
 )
 
@@ -462,11 +463,11 @@ func (d *Daemon) RemoveSubscriber(sub *broker.Subscriber) {
 func (d *Daemon) Subscribe(_ context.Context, subscriberID, since string, topics ...string) ([]string, error) {
 	subID := strings.TrimSpace(subscriberID)
 	if subID == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "subscriber ID must not be empty"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "subscriber ID must not be empty")
 	}
 	sub, ok := d.broker.Get(subID)
 	if !ok {
-		return nil, &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "subscriber not found"}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, "subscriber not found")
 	}
 	if _, err := sub.SubscribeSince(since, topics...); err != nil {
 		return nil, err
@@ -477,11 +478,11 @@ func (d *Daemon) Subscribe(_ context.Context, subscriberID, since string, topics
 func (d *Daemon) Unsubscribe(_ context.Context, subscriberID string, topics ...string) ([]string, error) {
 	subID := strings.TrimSpace(subscriberID)
 	if subID == "" {
-		return nil, &api.APIError{StatusCode: http.StatusBadRequest, Code: "bad_request", Message: "subscriber ID must not be empty"}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "subscriber ID must not be empty")
 	}
 	sub, ok := d.broker.Get(subID)
 	if !ok {
-		return nil, &api.APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "subscriber not found"}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, "subscriber not found")
 	}
 	sub.Unsubscribe(topics...)
 	return sub.Topics(), nil
@@ -626,11 +627,7 @@ func (d *Daemon) GetAgent(ctx context.Context, rawWS, name string) (*api.Agent, 
 	cat := rt.Workspace().Catalog()
 	ag, ok := cat.GetAgent(name)
 	if !ok {
-		return nil, &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("agent %q not found", name),
-		}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("agent %q not found", name))
 	}
 
 	res := ag.Agent
@@ -660,11 +657,7 @@ func (d *Daemon) GetCommand(ctx context.Context, rawWS, name string) (*api.Comma
 	name = strings.TrimSpace(name)
 	cmd, ok := rt.Workspace().Catalog().GetCommand(name)
 	if !ok {
-		return nil, &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("command %q not found", name),
-		}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("command %q not found", name))
 	}
 
 	res := cmd.Command
@@ -696,11 +689,7 @@ func (d *Daemon) GetSkill(ctx context.Context, rawWS, name string) (*api.Skill, 
 	cat := rt.Workspace().Catalog()
 	sk, ok := cat.GetSkill(name)
 	if !ok {
-		return nil, &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("skill %q not found", name),
-		}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("skill %q not found", name))
 	}
 
 	res := sk.Skill
@@ -753,11 +742,7 @@ func (d *Daemon) ListTools(ctx context.Context, rawWS, agent string) ([]api.Tool
 	}
 	resolved, err := cat.ResolveAgent(agent)
 	if err != nil {
-		return nil, &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("agent %q not found", agent),
-		}
+		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("agent %q not found", agent))
 	}
 	statuses := cat.ToolStatuses(resolved)
 	for i := range out {
@@ -862,11 +847,7 @@ func (d *Daemon) GetModel(ctx context.Context, rawWS, id string) (*api.Model, er
 
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "model ID must not be empty",
-		}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "model ID must not be empty")
 	}
 
 	var model models.Model
@@ -898,11 +879,7 @@ func (d *Daemon) GetModelQuota(ctx context.Context, rawWS, id string) (*api.Mode
 
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "model ID must not be empty",
-		}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "model ID must not be empty")
 	}
 
 	var model models.Model
@@ -999,11 +976,10 @@ func (d *Daemon) GetSandbox(ctx context.Context, rawWS string) (*api.SandboxResp
 
 	cfgMgr := rt.SandboxConfig()
 	if cfgMgr == nil {
-		return nil, &api.APIError{
-			StatusCode: http.StatusInternalServerError,
-			Code:       "internal_error",
-			Message:    "daemon: sandbox settings manager is unavailable for this workspace",
-		}
+		return nil, errs.E(
+			errs.Internal, api.ErrCodeInternal,
+			"daemon: sandbox settings manager is unavailable for this workspace",
+		)
 	}
 
 	project, err := cfgMgr.Get(api.ScopeProject)
@@ -1041,11 +1017,10 @@ func (d *Daemon) UpdateSandbox(ctx context.Context, rawWS string, req api.Update
 
 	cfgMgr := rt.SandboxConfig()
 	if cfgMgr == nil {
-		return nil, &api.APIError{
-			StatusCode: http.StatusInternalServerError,
-			Code:       "internal_error",
-			Message:    "daemon: sandbox settings manager is unavailable for this workspace",
-		}
+		return nil, errs.E(
+			errs.Internal, api.ErrCodeInternal,
+			"daemon: sandbox settings manager is unavailable for this workspace",
+		)
 	}
 
 	if err := cfgMgr.Set(req.Scope, req.Settings); err != nil {
@@ -1121,11 +1096,7 @@ func (d *Daemon) TrustWorkspace(ctx context.Context, req api.TrustFolderRequest)
 		scope = api.TrustScopeFolder
 	}
 	if !scope.Valid() {
-		return &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    fmt.Sprintf("invalid trust scope %q", scope),
-		}
+		return errs.E(errs.Invalid, api.ErrCodeBadRequest, fmt.Sprintf("invalid trust scope %q", scope))
 	}
 	prev, hadPrev, err := workspace.LookupTrustEntry(cleanDir)
 	if err != nil {
@@ -1447,17 +1418,7 @@ func (d *Daemon) Send(ctx context.Context, rawWS, id string, req api.SendRequest
 		return err
 	}
 
-	if err := sess.Send(ctx, req); err != nil {
-		if errors.Is(err, session.ErrInvalidConfig) || errors.Is(err, session.ErrNilMessage) || errors.Is(err, session.ErrEmptyMessage) || strings.Contains(err.Error(), "required argument") || strings.Contains(err.Error(), "failed to render") {
-			return &api.APIError{
-				StatusCode: http.StatusBadRequest,
-				Code:       "bad_request",
-				Message:    err.Error(),
-			}
-		}
-		return err
-	}
-	return nil
+	return sess.Send(ctx, req)
 }
 
 func (d *Daemon) UploadMedia(ctx context.Context, rawWS, id, mimeType, filename string, data []byte) (*api.Media, error) {
@@ -1511,11 +1472,7 @@ func (d *Daemon) Diff(ctx context.Context, rawWS, id, path, entryID string) (*ap
 	path = strings.TrimSpace(path)
 	entryID = strings.TrimSpace(entryID)
 	if path == "" {
-		return nil, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "path query parameter is required",
-		}
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "path query parameter is required")
 	}
 
 	sess, err := rt.GetSession(ctx, id)
@@ -1582,11 +1539,7 @@ func (d *Daemon) KillTask(ctx context.Context, rawWS, id, taskID string) error {
 
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		return &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "task ID must not be empty",
-		}
+		return errs.E(errs.Invalid, api.ErrCodeBadRequest, "task ID must not be empty")
 	}
 
 	sess, err := rt.GetSession(ctx, id)
@@ -1596,20 +1549,12 @@ func (d *Daemon) KillTask(ctx context.Context, rawWS, id, taskID string) error {
 
 	t, ok := sess.Tasks.Get(taskID)
 	if !ok {
-		return &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("task %q not found", taskID),
-		}
+		return errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("task %q not found", taskID))
 	}
 
 	if err := t.Kill(); err != nil {
 		if errors.Is(err, tasks.ErrNotRunning) {
-			return &api.APIError{
-				StatusCode: http.StatusConflict,
-				Code:       "conflict",
-				Message:    err.Error(),
-			}
+			return errs.E(errs.Conflict, api.ErrCodeConflict, err)
 		}
 		return err
 	}
@@ -1624,11 +1569,7 @@ func (d *Daemon) StreamTaskOutput(ctx context.Context, rawWS, id, taskID string)
 
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		return nil, "", nil, &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    "task ID must not be empty",
-		}
+		return nil, "", nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "task ID must not be empty")
 	}
 
 	sess, err := rt.GetSession(ctx, id)
@@ -1638,11 +1579,7 @@ func (d *Daemon) StreamTaskOutput(ctx context.Context, rawWS, id, taskID string)
 
 	t, ok := sess.Tasks.Get(taskID)
 	if !ok {
-		return nil, "", nil, &api.APIError{
-			StatusCode: http.StatusNotFound,
-			Code:       "not_found",
-			Message:    fmt.Sprintf("task %q not found", taskID),
-		}
+		return nil, "", nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("task %q not found", taskID))
 	}
 
 	ch, initial, cancel := t.SubscribeOutput()

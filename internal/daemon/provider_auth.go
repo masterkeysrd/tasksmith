@@ -14,6 +14,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/env"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -93,11 +94,7 @@ func providerAuthAPIError(err error) error {
 		errors.Is(err, providerauth.ErrNoFlowInProgress),
 		errors.Is(err, providerauth.ErrBrowserHostOnly),
 		errors.Is(err, providerauth.ErrInvalidProviderName):
-		return &api.APIError{
-			StatusCode: http.StatusBadRequest,
-			Code:       "bad_request",
-			Message:    err.Error(),
-		}
+		return errs.E(errs.Invalid, api.ErrCodeBadRequest, err)
 	default:
 		return err
 	}

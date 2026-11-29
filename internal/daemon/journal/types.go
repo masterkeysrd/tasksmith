@@ -2,19 +2,19 @@ package journal
 
 import (
 	"context"
-	"errors"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 )
 
 var (
-	ErrInvalidConfig  = errors.New("journal: invalid configuration")
-	ErrNotFound       = errors.New("journal: file change journal not found")
-	ErrEntryNotFound  = errors.New("journal: journal entry not found")
-	ErrBlobNotFound   = errors.New("journal: file snapshot blob not found")
-	ErrRevertConflict = errors.New("journal: revert conflict with external changes")
+	ErrInvalidConfig  = errs.E(errs.Invalid, "journal: invalid configuration")
+	ErrNotFound       = errs.E(errs.NotFound, "journal: file change journal not found")
+	ErrEntryNotFound  = errs.E(errs.NotFound, "journal: journal entry not found")
+	ErrBlobNotFound   = errs.E(errs.NotFound, "journal: file snapshot blob not found")
+	ErrRevertConflict = errs.E(errs.Conflict, "journal: revert conflict with external changes")
 )
 
 // Journal tracks per-session file reads (CAS) and persists file change metadata

@@ -2,7 +2,15 @@
 
 These endpoints serve CLI views over the daemon’s Unix socket. Workspace-scoped requests identify the workspace with `X-TaskSmith-CWD`.
 
+Empty top-level lists are `[]`, not `null`. The `topics` field in subscription responses, `tasks` in session task lists, and `providers` in quota snapshots follow the same convention.
+
 SSE event types are extensible. TUI, exec, and ACP advance their replay cursor past unrecognized events without applying a state change. Exec also preserves unknown session-stream payloads in JSONL output.
+
+Daemon error responses use a JSON `api.Error` envelope. `message` describes the failure; `kind` classifies it independently of HTTP status, and `code` identifies the specific failure. Optional `details` carry code-specific fields. For example, a model switch can return HTTP 409:
+
+```json
+{"kind":"conflict","code":"capability_mismatch","message":"The selected model does not support images.","details":{"model":"local/text","missing_modalities":["image"]}}
+```
 
 ## Usage HTTP Endpoints
 

@@ -572,13 +572,11 @@ func TestPermissionReviewSnapshotConcurrentMarshal(t *testing.T) {
 			Type:    api.EventUsageUpdated,
 			Payload: api.UsageUpdatedEvent{SessionID: sessionID, Usage: usage},
 		}
-		marshalWG.Add(1)
-		go func() {
-			defer marshalWG.Done()
+		marshalWG.Go(func() {
 			if _, err := json.Marshal(ev); err != nil {
 				t.Errorf("marshal usage event: %v", err)
 			}
-		}()
+		})
 	})
 
 	outcomes := []string{

@@ -35,6 +35,9 @@ func TestCleanMCPErrorStripsNestedTransportWrappers(t *testing.T) {
 			in:   `api: bad_gateway (502): connect MCP server "notes": sending "initialize": connection refused`,
 			want: "connection refused",
 		},
+		{name: "code and kind", in: "api: bad_request (invalid): failed", want: "failed"},
+		{name: "code only", in: "api: not_found: failed", want: "failed"},
+		{name: "no classification", in: "api: connection refused", want: "connection refused"},
 		{name: "already clean", in: "connection refused", want: "connection refused"},
 		{name: "empty", in: "   ", want: ""},
 		{

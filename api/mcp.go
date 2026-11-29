@@ -14,12 +14,6 @@ const (
 	MCPAuthEnterprise        = "enterprise"
 )
 
-// ErrCodeMCPAuthStatic is the API error code returned when an interactive
-// authorization is requested for an MCP server that authenticates with static
-// credentials or machine-to-machine client credentials. The message names the
-// credential the user must supply, because no browser flow can help.
-const ErrCodeMCPAuthStatic = "mcp_auth_static"
-
 // MCPSchemeUsesOAuth reports whether an authentication scheme obtains its token
 // from an authorization server rather than sending a credential the manifest
 // already holds. Enterprise is included because it delegates to an identity
@@ -91,25 +85,16 @@ func stripOneMCPErrorPrefix(text string) string {
 	return text
 }
 
-// stripAPIErrorPrefix drops a leading `api: <code> (<status>): ` or
-// `api: status <status>: ` envelope formatted by [APIError.Error].
 func stripAPIErrorPrefix(text string) (string, bool) {
-	if !strings.HasPrefix(text, "api: ") {
-		return "", false
-	}
-	rest := strings.TrimPrefix(text, "api: ")
-	if strings.HasPrefix(rest, "status ") {
-		_, after, ok := strings.Cut(rest, ": ")
-		if !ok {
-			return "", false
-		}
-		return strings.TrimSpace(after), true
-	}
-	_, after, ok := strings.Cut(rest, "): ")
+	rest, ok := strings.CutPrefix(text, "api: ")
 	if !ok {
 		return "", false
 	}
-	return strings.TrimSpace(after), true
+	prefix, after, found := strings.Cut(rest, ": ")
+	if found && (!strings.ContainsAny(prefix, " ") || strings.HasPrefix(prefix, "status ") || strings.HasSuffix(prefix, ")")) {
+		return strings.TrimSpace(after), true
+	}
+	return rest, true
 }
 
 // cutQuotedSuffix drops a leading quoted token and the colon that follows it,

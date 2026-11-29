@@ -19,11 +19,11 @@ import (
 
 // AuthErrorKind classifies structured authentication failures reported to
 // clients on [api.ErrorEvent.Code].
-type AuthErrorKind string
+type AuthErrorKind = api.ErrorCode
 
 const (
-	AuthErrorExpired AuthErrorKind = AuthErrorKind(api.ErrCodeProviderAuthExpired)
-	AuthErrorInvalid AuthErrorKind = AuthErrorKind(api.ErrCodeProviderAuthInvalid)
+	AuthErrorExpired = api.ErrCodeProviderAuthExpired
+	AuthErrorInvalid = api.ErrCodeProviderAuthInvalid
 )
 
 // ProviderAuthError wraps an authentication failure with the configured

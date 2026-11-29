@@ -28,6 +28,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
@@ -5002,6 +5003,9 @@ metadata:
   name: rich-cmd
   description: A rich command
 spec:
+  arguments:
+    - name: target
+      required: true
   tools:
     - view
     - write
@@ -5023,7 +5027,11 @@ Agent: {{.Agent.Name}}, Command: {{.Command.Name}}, Tools: {{len .Command.Tools}
 		t.Fatalf("mgr.Create: %v", err)
 	}
 
-	rendered, err := sess.resolveSlashCommand(message.NewUserText("/rich-cmd"))
+	if _, err := sess.resolveSlashCommand(message.NewUserText("/rich-cmd")); !errs.IsKind(err, errs.Invalid) {
+		t.Fatalf("missing required command argument: got %v, want Invalid", err)
+	}
+
+	rendered, err := sess.resolveSlashCommand(message.NewUserText("/rich-cmd repo"))
 	if err != nil {
 		t.Fatalf("resolveSlashCommand: %v", err)
 	}
@@ -6394,8 +6402,8 @@ func TestSessionSendFileMentionAccess(t *testing.T) {
 			{Kind: api.AttachmentFile, Ref: "@file:.env", Target: ".env"},
 		},
 	})
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+	var apiErr *errs.Error
+	if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindPermission {
 		t.Fatalf("expected 403 APIError for .env attachment, got: %v", err)
 	}
 
@@ -6406,7 +6414,7 @@ func TestSessionSendFileMentionAccess(t *testing.T) {
 			{Kind: api.AttachmentFile, Ref: "@../outside.txt", Target: "../outside.txt"},
 		},
 	})
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+	if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindPermission {
 		t.Fatalf("expected 403 APIError for ../outside.txt attachment, got: %v", err)
 	}
 
@@ -6417,7 +6425,7 @@ func TestSessionSendFileMentionAccess(t *testing.T) {
 			{Kind: api.AttachmentFile, Ref: "@.git/config", Target: ".git/config"},
 		},
 	})
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+	if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindPermission {
 		t.Fatalf("expected 403 APIError for .git/config attachment, got: %v", err)
 	}
 

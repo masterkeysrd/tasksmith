@@ -153,7 +153,7 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 				if !ok || pae.Provider != tc.prov.Name || pae.Kind != AuthErrorInvalid || pae.OAuth {
 					t.Fatalf("ProviderAuthError = %+v, ok=%v", pae, ok)
 				}
-				if string(pae.Kind) != api.ErrCodeProviderAuthInvalid {
+				if pae.Kind != AuthErrorInvalid {
 					t.Fatalf("Kind = %q, want %q", pae.Kind, api.ErrCodeProviderAuthInvalid)
 				}
 				if len(obs.failures) != 1 || obs.failures[0].state != auth.HealthInvalid || obs.failures[0].revision != inst.credRevision {
