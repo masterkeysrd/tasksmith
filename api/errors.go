@@ -1,6 +1,9 @@
 package api
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 type ErrorKind string
 
@@ -79,7 +82,7 @@ func (e *Error) DetailStrings(key string) []string {
 	}
 	switch v := e.Details[key].(type) {
 	case []string:
-		return v
+		return slices.Clone(v)
 	case []any:
 		out := make([]string, len(v))
 		for i, item := range v {
