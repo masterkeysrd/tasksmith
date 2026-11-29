@@ -48,6 +48,7 @@ spec:
         type: array
         description: Regular expression matches across searched files.
         items:
+          title: GrepMatch
           type: object
           properties:
             path:

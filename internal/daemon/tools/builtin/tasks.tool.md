@@ -41,6 +41,7 @@ spec:
         type: array
         description: List of background tasks in the session (returned for 'list').
         items:
+          title: TasksTask
           type: object
           properties:
             id:

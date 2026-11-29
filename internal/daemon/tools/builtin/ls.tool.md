@@ -45,6 +45,7 @@ spec:
         type: array
         description: Directory entries found.
         items:
+          title: LsEntry
           type: object
           properties:
             path:
