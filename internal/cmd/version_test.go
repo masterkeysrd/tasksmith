@@ -98,14 +98,14 @@ func TestDaemonVersionSkewed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &api.HealthResponse{Version: tt.vers}
-			if got := daemonVersionSkewed(h); got != tt.want {
-				t.Errorf("daemonVersionSkewed(%q) = %v, want %v", tt.vers, got, tt.want)
+			if got := client.DaemonVersionSkewed(h); got != tt.want {
+				t.Errorf("client.DaemonVersionSkewed(%q) = %v, want %v", tt.vers, got, tt.want)
 			}
 		})
 	}
 
-	if daemonVersionSkewed(nil) {
-		t.Error("daemonVersionSkewed(nil) = true, want false")
+	if client.DaemonVersionSkewed(nil) {
+		t.Error("client.DaemonVersionSkewed(nil) = true, want false")
 	}
 }
 
@@ -174,7 +174,7 @@ func TestConnectOrStartSkew(t *testing.T) {
 			defer func() { _ = srv.Close() }()
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
-			c, notices, err := ConnectOrStart(ctx, socket, "-test.run=^TestConnectOrStartSkew$")
+			c, notices, err := client.ConnectOrStart(ctx, socket, "-test.run=^TestConnectOrStartSkew$")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -203,22 +203,22 @@ func TestConnectOrStartSkew(t *testing.T) {
 }
 
 func TestHasActiveSessions(t *testing.T) {
-	if hasActiveSessions(nil) {
-		t.Error("hasActiveSessions(nil) = true, want false")
+	if client.HasActiveSessions(nil) {
+		t.Error("client.HasActiveSessions(nil) = true, want false")
 	}
 	idle := []api.Session{
 		{Status: api.StatusIdle},
 		{Status: api.StatusIdle},
 	}
-	if hasActiveSessions(idle) {
-		t.Error("hasActiveSessions(all idle) = true, want false")
+	if client.HasActiveSessions(idle) {
+		t.Error("client.HasActiveSessions(all idle) = true, want false")
 	}
 	mixed := []api.Session{
 		{Status: api.StatusIdle},
 		{Status: api.StatusExecuting},
 	}
-	if !hasActiveSessions(mixed) {
-		t.Error("hasActiveSessions(with executing session) = false, want true")
+	if !client.HasActiveSessions(mixed) {
+		t.Error("client.HasActiveSessions(with executing session) = false, want true")
 	}
 }
 
@@ -232,11 +232,11 @@ func TestRestartDaemonStopsHealthyDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	if err := restartDaemon(context.Background(), c); err != nil {
-		t.Fatalf("restartDaemon: %v", err)
+	if err := client.StopDaemon(context.Background(), c); err != nil {
+		t.Fatalf("client.StopDaemon: %v", err)
 	}
-	if isDaemonHealthy(context.Background(), c) {
-		t.Error("daemon still healthy after restartDaemon")
+	if client.IsDaemonHealthy(context.Background(), c) {
+		t.Error("daemon still healthy after client.StopDaemon")
 	}
 	select {
 	case err := <-serveDone:

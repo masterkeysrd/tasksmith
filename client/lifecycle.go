@@ -280,7 +280,7 @@ func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string)
 		notices = append(notices, fmt.Sprintf(
 			"Daemon version %s differs from TaskSmith %s; restarting the daemon to match.",
 			daemonVersionLabel(h), version.Get()))
-		if err := restartDaemon(ctx, c); err != nil {
+		if err := StopDaemon(ctx, c); err != nil {
 			return nil, notices, err
 		}
 	}
@@ -336,10 +336,10 @@ func healthDaemon(ctx context.Context, c *Client) (*api.HealthResponse, bool) {
 	return h, true
 }
 
-// restartDaemon asks a healthy daemon to shut down gracefully and waits for it
-// to stop answering health checks *and* release brain.lock so the caller can
-// spawn a replacement that acquires the lock on its first attempt.
-func restartDaemon(ctx context.Context, c *Client) error {
+// StopDaemon asks a healthy daemon to shut down gracefully and waits for it
+// to stop answering health checks *and* release brain.lock so a caller can
+// safely spawn a replacement that acquires the lock on its first attempt.
+func StopDaemon(ctx context.Context, c *Client) error {
 	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := c.Shutdown(shutdownCtx); err != nil {

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -136,7 +135,7 @@ func runDaemonStart(cmd *cobra.Command, rootOpts *rootOptions) error {
 	if err != nil {
 		return err
 	}
-	c, notices, err := connectOrStart(cmd.Context(), sockPath)
+	c, notices, err := client.ConnectOrStart(cmd.Context(), sockPath)
 	if err != nil {
 		return err
 	}
@@ -164,7 +163,7 @@ func runDaemonStop(cmd *cobra.Command, rootOpts *rootOptions) error {
 	if err := c.Shutdown(cmd.Context()); err != nil {
 		return fmt.Errorf("stop daemon: %w", err)
 	}
-	if err := waitForDaemonLockRelease(cmd.Context(), sockPath); err != nil {
+	if err := client.WaitForSocketLockRelease(cmd.Context(), sockPath); err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", err)
 	}
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Daemon stopped.")
@@ -200,80 +199,4 @@ func daemonVersionLabel(h *api.HealthResponse) string {
 		return "unknown"
 	}
 	return h.Version
-}
-
-// hasActiveSessions reports whether any session on the daemon is doing work
-// that a restart would interrupt.
-func hasActiveSessions(sessions []api.Session) bool {
-	return client.HasActiveSessions(sessions)
-}
-
-// waitForDaemonLockRelease blocks until the lock paired with socketPath is free
-// (the previous daemon finished teardown) or the bounded timeout elapses. A
-// timeout is non-fatal: the spawned daemon's own retry window may still recover
-// the handoff.
-func waitForDaemonLockRelease(ctx context.Context, socketPath string) error {
-	return client.WaitForSocketLockRelease(ctx, socketPath)
-}
-
-// restartDaemon asks a healthy daemon to shut down gracefully and waits for it to
-// stop answering health checks *and* release brain.lock so the caller can spawn a
-// replacement that acquires the lock on its first attempt.
-func restartDaemon(ctx context.Context, c *client.Client) error {
-	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := c.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("stop outdated daemon: %w", err)
-	}
-	waitCtx, waitCancel := context.WithTimeout(ctx, 10*time.Second)
-	defer waitCancel()
-	ticker := time.NewTicker(40 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-waitCtx.Done():
-			return fmt.Errorf("timed out waiting for outdated daemon to exit: %w", waitCtx.Err())
-		case <-ticker.C:
-			if !isDaemonHealthy(waitCtx, c) {
-				return waitForDaemonLockRelease(ctx, c.SocketPath())
-			}
-		}
-	}
-}
-
-// ConnectOrStart connects to an existing Brain Daemon at socketPath, or spawns
-// a detached background daemon process (`os.Executable() daemon serve --socket <socketPath>`)
-// and polls `/v1/health` until ready.
-//
-// When the running daemon was built from a different version than the client,
-// ConnectOrStart restarts it only once every session is confirmed idle. In any
-// other case — an active session or an unknown session state — the existing
-// daemon is kept and the skew is returned as a user-facing notice so callers
-// can surface it in their own UI; the user then restarts the daemon when it is
-// safe instead of having work interrupted.
-func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string) (*client.Client, []string, error) {
-	return client.ConnectOrStart(ctx, socketPath, spawnArgs...)
-}
-
-// waitForDaemonReady polls health checks for a freshly spawned daemon until it
-// answers, the spawned child process exits, or the bounded startup timeout
-// elapses. The shared wait reports failures with a pointer to the daemon logs.
-func waitForDaemonReady(ctx context.Context, c *client.Client, socketPath string, spawned *client.SpawnedDaemon) error {
-	_, err := client.WaitForSocketHealthy(ctx, socketPath, spawned, client.SpawnWaitTimeout, c.Health)
-	return err
-}
-
-// daemonVersionSkewed reports whether a healthy daemon's build version
-// differs from this client's. Daemons that predate version reporting are
-// treated as skewed so they get upgraded on the next client launch.
-func daemonVersionSkewed(h *api.HealthResponse) bool {
-	return client.DaemonVersionSkewed(h)
-}
-
-func connectOrStart(ctx context.Context, socketPath string, spawnArgs ...string) (*client.Client, []string, error) {
-	return client.ConnectOrStart(ctx, socketPath, spawnArgs...)
-}
-
-func isDaemonHealthy(ctx context.Context, c *client.Client) bool {
-	return client.IsDaemonHealthy(ctx, c)
 }

@@ -16,11 +16,11 @@ import (
 func TestWaitForDaemonLockReleaseSkipsMissingLock(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none.sock")
 	start := time.Now()
-	if err := waitForDaemonLockRelease(context.Background(), missing); err != nil {
-		t.Fatalf("waitForDaemonLockRelease (missing lock): %v", err)
+	if err := client.WaitForSocketLockRelease(context.Background(), missing); err != nil {
+		t.Fatalf("client.WaitForSocketLockRelease (missing lock): %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Errorf("waitForDaemonLockRelease took %v for a missing lock, want immediate return", elapsed)
+		t.Errorf("client.WaitForSocketLockRelease took %v for a missing lock, want immediate return", elapsed)
 	}
 }
 
@@ -38,8 +38,8 @@ func TestWaitForDaemonLockReleaseWaitsForHolder(t *testing.T) {
 		_ = sys.ReleaseLock(held)
 	}()
 
-	if err := waitForDaemonLockRelease(context.Background(), sock); err != nil {
-		t.Fatalf("waitForDaemonLockRelease: %v", err)
+	if err := client.WaitForSocketLockRelease(context.Background(), sock); err != nil {
+		t.Fatalf("client.WaitForSocketLockRelease: %v", err)
 	}
 }
 
@@ -58,9 +58,9 @@ func TestWaitForDaemonLockReleaseTimesOut(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	err = waitForDaemonLockRelease(ctx, sock)
+	err = client.WaitForSocketLockRelease(ctx, sock)
 	if err == nil || !strings.Contains(err.Error(), "release") {
-		t.Fatalf("waitForDaemonLockRelease error = %v, want lock release timeout", err)
+		t.Fatalf("client.WaitForSocketLockRelease error = %v, want lock release timeout", err)
 	}
 }
 
@@ -78,15 +78,15 @@ func TestWaitForDaemonReadyReportsEarlyChildExit(t *testing.T) {
 	spawned := &client.SpawnedDaemon{PID: 4242, Done: exited}
 
 	start := time.Now()
-	err = waitForDaemonReady(context.Background(), c, sock, spawned)
+	_, err = client.WaitForSocketHealthy(context.Background(), sock, spawned, client.SpawnWaitTimeout, c.Health)
 	if err == nil || !strings.Contains(err.Error(), "exited before becoming healthy") {
-		t.Fatalf("waitForDaemonReady error = %v, want early-exit message", err)
+		t.Fatalf("WaitForSocketHealthy error = %v, want early-exit message", err)
 	}
 	if !strings.Contains(err.Error(), "pid=4242") {
-		t.Errorf("waitForDaemonReady error = %q, want it to name the child pid", err)
+		t.Errorf("WaitForSocketHealthy error = %q, want it to name the child pid", err)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("waitForDaemonReady took %v after child exit, want immediate failure", elapsed)
+		t.Errorf("WaitForSocketHealthy took %v after child exit, want immediate failure", elapsed)
 	}
 }
 
@@ -106,15 +106,15 @@ func TestWaitForDaemonReadyIsBounded(t *testing.T) {
 	})
 
 	start := time.Now()
-	err = waitForDaemonReady(context.Background(), c, sock, nil)
+	_, err = client.WaitForSocketHealthy(context.Background(), sock, nil, client.SpawnWaitTimeout, c.Health)
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("waitForDaemonReady error = %v, want bounded deadline error", err)
+		t.Fatalf("WaitForSocketHealthy error = %v, want bounded deadline error", err)
 	}
 	if !strings.Contains(err.Error(), sock) {
-		t.Errorf("waitForDaemonReady error = %q, want it to name the socket", err)
+		t.Errorf("WaitForSocketHealthy error = %q, want it to name the socket", err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("waitForDaemonReady waited %v, want the bounded spawn timeout", elapsed)
+		t.Errorf("WaitForSocketHealthy waited %v, want the bounded spawn timeout", elapsed)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestConnectOrStartFailsWhenSpawnedDaemonDies(t *testing.T) {
 	// Running this test binary with a filter that matches no tests exits
 	// immediately without ever serving the socket; the wait must notice the
 	// child exit and fail fast instead of hanging until the spawn timeout.
-	_, _, err := ConnectOrStart(context.Background(), sock, "-test.run=TestZZZNoSuchSpawnTarget")
+	_, _, err := client.ConnectOrStart(context.Background(), sock, "-test.run=TestZZZNoSuchSpawnTarget")
 	if err == nil || !strings.Contains(err.Error(), "exited before becoming healthy") {
 		t.Fatalf("ConnectOrStart error = %v, want early-exit failure", err)
 	}

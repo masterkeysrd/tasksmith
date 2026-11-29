@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/acp"
 	"github.com/spf13/cobra"
 )
@@ -23,7 +24,7 @@ func newACPCmd(opts *rootOptions) *cobra.Command {
 				return err
 			}
 
-			c, notices, err := ConnectOrStart(cmd.Context(), socket)
+			c, notices, err := client.ConnectOrStart(cmd.Context(), socket)
 			for _, s := range notices {
 				if _, writeErr := fmt.Fprintln(cmd.ErrOrStderr(), s); writeErr != nil {
 					return writeErr

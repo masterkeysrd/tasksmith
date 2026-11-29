@@ -82,7 +82,7 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		return err
 	}
 
-	c, notices, err := connectOrStart(ctx, sockPath)
+	c, notices, err := client.ConnectOrStart(ctx, sockPath)
 	if err != nil {
 		return fmt.Errorf("connect to daemon: %w", err)
 	}

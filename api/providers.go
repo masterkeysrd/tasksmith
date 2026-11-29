@@ -135,3 +135,56 @@ type ProviderCatalogEntry struct {
 	Pricing      *ModelPricing     `json:"pricing,omitempty"`
 	Listed       bool              `json:"listed,omitempty"` // already declared in the provider manifest
 }
+
+// ProviderSummary summarizes an available or configured model provider.
+type ProviderSummary struct {
+	Name             string   `json:"name"`
+	DisplayName      string   `json:"display_name,omitempty"`
+	Status           string   `json:"status,omitempty"`
+	HasKey           bool     `json:"has_key"`
+	AuthType         string   `json:"auth_type,omitempty"` // "env", "bearer", "oauth2", etc.
+	AuthEnv          string   `json:"auth_env,omitempty"`
+	BrowserAuthLabel string   `json:"browser_auth_label,omitempty"` // Sign-in label when the daemon opens the browser and owns the callback.
+	Account          string   `json:"account,omitempty"`            // Authenticated account email if OAuth
+	DefaultModel     string   `json:"default_model,omitempty"`
+	Models           []string `json:"models,omitempty"`
+	Scope            string   `json:"scope,omitempty"` // "system", "user", "workspace", "project"
+}
+
+// ProviderAuthRequest initiates interactive OAuth for a provider.
+type ProviderAuthRequest struct {
+	Provider string `json:"provider"`
+}
+
+// ProviderAuthResponse returns the authorization URL and status for an interactive OAuth flow.
+type ProviderAuthResponse struct {
+	Provider string `json:"provider"`
+	AuthURL  string `json:"auth_url,omitempty"`
+	Status   string `json:"status"` // "idle", "authorizing", "authenticated", "error", "signed-out"
+	Account  string `json:"account,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// ProviderAuthCallbackRequest carries a redirect URL the user pasted by hand so
+// a waiting provider OAuth flow can complete when the browser cannot reach the
+// daemon's loopback listener (SSH or headless hosts).
+type ProviderAuthCallbackRequest struct {
+	CallbackURL string `json:"callbackUrl"`
+}
+
+// VerifyProviderRequest requests verification of a provider's credentials or endpoint.
+type VerifyProviderRequest struct {
+	Provider string `json:"provider"`
+	APIKey   string `json:"api_key,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	AuthType string `json:"auth_type,omitempty"`
+	AuthEnv  string `json:"auth_env,omitempty"`
+}
+
+// VerifyProviderResponse returns the verification outcome for a provider.
+type VerifyProviderResponse struct {
+	Valid        bool   `json:"valid"`
+	ModelsCount  int    `json:"models_count,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
+	Warning      string `json:"warning,omitempty"`
+}
