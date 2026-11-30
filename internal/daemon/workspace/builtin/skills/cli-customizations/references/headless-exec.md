@@ -11,6 +11,8 @@ those files before quoting any flag, frame field, or exit code.
 - Scripted bidirectional sessions: `tasksmith exec --input-format jsonl`.
 - Programmatic embedding: the public `client` package (Go SDK), which speaks the same
   daemon HTTP + SSE API.
+- Daemon profiling: `tasksmith daemon serve --pprof` exposes Go profiles, including
+  `/debug/pprof/goroutineleak`, only on the daemon Unix socket. Profiling is off by default.
 
 ## Flags
 

@@ -68,6 +68,7 @@ func LockPathForSocket(socketPath string) string {
 
 // Config holds the mandatory configuration parameters for starting a [Daemon].
 type Config struct {
+	EnablePprof bool
 	SocketPath  string
 	LockPath    string
 	GatewayPool gateway.Pool
@@ -200,18 +201,20 @@ func New(cfg Config) (*Daemon, error) {
 		IdleSessionTTL:        cfg.IdleSessionTTL,
 	})
 
-	mux := d.srv.CreateMux(
-		context.Background(),
+	routers := []server.Router{
 		server.NewSystemRouter(d),
 		server.NewEventRouter(d),
 		server.NewWorkspaceRouter(d),
 		server.NewMCPRouter(d),
 		server.NewSessionRouter(d),
 		server.NewMetricsRouter(d),
-	)
+	}
+	if cfg.EnablePprof {
+		routers = append(routers, server.NewPprofRouter())
+	}
 
 	d.httpServer = &http.Server{
-		Handler: mux,
+		Handler: d.srv.CreateMux(context.Background(), routers...),
 	}
 
 	return d, nil

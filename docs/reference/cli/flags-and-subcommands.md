@@ -80,6 +80,7 @@ Headless execution has its own reference page: [Headless Execution Reference](..
 | Flag | Subcommand | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--lock <path>` | `daemon serve` | `$XDG_RUNTIME_DIR/tasksmith/brain.lock` | Override path for the daemon process lockfile. With a custom `--socket` and no `--lock`, the lock defaults to the socket path with a `.lock` extension. |
+| `--pprof` | `daemon serve` | `false` | Register Go `net/http/pprof` endpoints, including `/debug/pprof/goroutineleak`, on the daemon’s existing Unix domain socket. No TCP port is opened. |
 
 ## Authentication flags
 

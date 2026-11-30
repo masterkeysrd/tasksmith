@@ -130,6 +130,8 @@ The clients share one local daemon. It connects to providers, runs tools, and ke
 the session journal. The CLI connects on `$XDG_RUNTIME_DIR/tasksmith/brain.sock`
 and starts a detached `tasksmith daemon serve` when needed. Closing the terminal UI
 doesn't discard your session or stop background tasks managed by the daemon.
+To profile a foreground daemon, start it with `tasksmith daemon serve --pprof`.
+Profiling is off by default and uses the existing Unix socket, not a TCP port.
 
 ## Try common workflows
 

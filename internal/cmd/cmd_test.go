@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -569,44 +572,108 @@ func TestDaemonServeCommandLifecycle(t *testing.T) {
 	t.Cleanup(func() {
 		_ = os.RemoveAll(shortTmp)
 	})
-	sockPath := filepath.Join(shortTmp, "s.sock")
-	lockPath := filepath.Join(shortTmp, "s.lock")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	for _, tc := range []struct {
+		name       string
+		pprof      bool
+		wantStatus int
+	}{
+		{name: "default", wantStatus: http.StatusNotFound},
+		{
+			name:       "pprof",
+			pprof:      true,
+			wantStatus: http.StatusOK,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sockPath := filepath.Join(shortTmp, tc.name+".sock")
+			lockPath := filepath.Join(shortTmp, tc.name+".lock")
 
-	serveDone := make(chan error, 1)
+			args := []string{"daemon", "serve", "--socket", sockPath, "--lock", lockPath}
+			if tc.pprof {
+				args = append(args, "--pprof")
+			}
 
-	go func() {
-		cmd := NewRootCmd()
-		cmd.SetArgs([]string{"daemon", "serve", "--socket", sockPath, "--lock", lockPath})
-		serveDone <- cmd.ExecuteContext(ctx)
-	}()
+			cmd := NewRootCmd()
+			cmd.SetArgs(args)
 
-	c, err := client.New(sockPath)
-	if err != nil {
-		t.Fatalf("client.New: %v", err)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, hErr := c.Health(ctx); hErr == nil {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
+			ctx, cancel := context.WithCancel(t.Context())
+			serveDone := make(chan error, 1)
 
-	if _, hErr := c.Health(ctx); hErr != nil {
-		t.Fatalf("daemon serve did not become healthy: %v", hErr)
-	}
+			go func() {
+				serveDone <- cmd.ExecuteContext(ctx)
+			}()
 
-	cancel()
+			t.Cleanup(func() {
+				cancel()
 
-	select {
-	case sErr := <-serveDone:
-		if sErr != nil {
-			t.Errorf("daemon serve returned error on cancel: %v", sErr)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for daemon serve to exit")
+				select {
+				case err := <-serveDone:
+					if err != nil {
+						t.Errorf("daemon serve returned error on cancel: %v", err)
+					}
+				case <-time.After(3 * time.Second):
+					t.Error("timed out waiting for daemon serve to exit")
+				}
+			})
+
+			hc := &http.Client{
+				Transport: &http.Transport{
+					DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+						return (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
+					},
+				},
+				Timeout: 3 * time.Second,
+			}
+			defer hc.CloseIdleConnections()
+
+			c, err := client.New(sockPath, client.WithHTTPClient(hc))
+			if err != nil {
+				t.Fatalf("client.New: %v", err)
+			}
+
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				_, err := c.Health(ctx)
+				if err == nil {
+					break
+				}
+
+				if time.Now().After(deadline) {
+					t.Fatalf("daemon serve did not become healthy: %v", err)
+				}
+
+				time.Sleep(15 * time.Millisecond)
+			}
+
+			const url = "http://unix/debug/pprof/goroutineleak?debug=1"
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resp, err := hc.Do(req)
+			if err != nil {
+				t.Fatalf("get goroutineleak profile: %v", err)
+			}
+
+			body, err := io.ReadAll(resp.Body)
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Errorf("close profile response: %v", closeErr)
+			}
+
+			if err != nil {
+				t.Fatalf("read profile response: %v", err)
+			}
+
+			if resp.StatusCode != tc.wantStatus {
+				t.Errorf("profile status = %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+
+			if tc.pprof && !bytes.Contains(body, []byte("goroutineleak profile:")) {
+				t.Errorf("missing goroutineleak profile header in %q", body)
+			}
+		})
 	}
 }

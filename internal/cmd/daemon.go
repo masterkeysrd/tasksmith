@@ -69,16 +69,18 @@ func newDaemonCmd(rootOpts *rootOptions) *cobra.Command {
 
 func newDaemonServeCmd(rootOpts *rootOptions) *cobra.Command {
 	var lockPath string
+	var enablePprof bool
 
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the Brain Daemon server in the foreground",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runDaemonServe(cmd, rootOpts, lockPath)
+			return runDaemonServe(cmd, rootOpts, lockPath, enablePprof)
 		},
 	}
 
+	cmd.Flags().BoolVar(&enablePprof, "pprof", false, "Serve Go profiling endpoints on the daemon Unix socket")
 	cmd.Flags().StringVar(&lockPath, "lock", "", "Daemon lockfile path override")
 
 	return cmd
@@ -117,7 +119,7 @@ func newDaemonStatusCmd(rootOpts *rootOptions) *cobra.Command {
 	}
 }
 
-func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride string) error {
+func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride string, enablePprof bool) error {
 	logsDir, err := xdg.LogsDir()
 	if err != nil {
 		return fmt.Errorf("resolve logs directory: %w", err)
@@ -158,6 +160,7 @@ func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride stri
 	}
 
 	srv, err := daemon.New(daemon.Config{
+		EnablePprof: enablePprof,
 		SocketPath:  sockPath,
 		LockPath:    lockPath,
 		GatewayPool: gateway.NewPool(),

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
@@ -255,6 +256,79 @@ func setupDaemonTest(t *testing.T, prov *fakeProvider) (*Daemon, *client.Client,
 	}
 
 	return srv, cli, wsDir
+}
+
+func TestDaemonPprofRoutes(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			testutils.SetupXDG(t, "daemon-pprof")
+
+			dir := t.TempDir()
+
+			d, err := New(Config{
+				SocketPath:  filepath.Join(dir, "b.sock"),
+				LockPath:    filepath.Join(dir, "b.lock"),
+				GatewayPool: newFakeGatewayPool(nil),
+				Logger:      log.Default(),
+				EnablePprof: enabled,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = d.Close(t.Context()) }()
+
+			for _, path := range []string{"/debug/pprof/", "/debug/pprof/goroutineleak?debug=1"} {
+				rec := httptest.NewRecorder()
+				d.httpServer.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+
+				if !enabled {
+					if rec.Code != http.StatusNotFound {
+						t.Errorf("GET %s = %d, want 404", path, rec.Code)
+					}
+
+					continue
+				}
+
+				if rec.Code != http.StatusOK {
+					t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+				}
+
+				if strings.Contains(path, "?debug=1") {
+					var total int
+
+					_, err := fmt.Sscanf(rec.Body.String(), "goroutineleak profile: total %d", &total)
+					if err != nil || total < 0 {
+						t.Fatalf("unexpected goroutineleak profile: %s", rec.Body)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDaemonShutdownGoroutineLeaks(t *testing.T) {
+	labels := pprof.Labels("daemon-cycle", t.Name())
+	t.Run("cycle", func(t *testing.T) {
+		pprof.Do(t.Context(), labels, func(ctx context.Context) {
+			d, cli, _ := setupDaemonTest(t, nil)
+			if _, err := cli.Health(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := d.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+
+	var leaks strings.Builder
+	if err := pprof.Lookup("goroutineleak").WriteTo(&leaks, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(leaks.String(), `"daemon-cycle":"`+t.Name()+`"`) {
+		t.Fatalf("goroutines leaked by daemon cycle:\n%s", leaks.String())
+	}
 }
 
 type closeTestOAuthDriver struct {

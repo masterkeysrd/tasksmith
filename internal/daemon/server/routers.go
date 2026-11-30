@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	httppprof "net/http/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,22 @@ func RequestWorkspace(r *http.Request) string {
 	}
 
 	return strings.TrimSpace(r.URL.Query().Get("workspace"))
+}
+
+type pprofRouter struct{}
+
+func NewPprofRouter() Router {
+	return pprofRouter{}
+}
+
+func (pprofRouter) Routes() []Route {
+	return []Route{
+		GetRoute("/debug/pprof/", httppprof.Index),
+		GetRoute("/debug/pprof/cmdline", httppprof.Cmdline),
+		GetRoute("/debug/pprof/profile", httppprof.Profile),
+		GetRoute("/debug/pprof/symbol", httppprof.Symbol),
+		GetRoute("/debug/pprof/trace", httppprof.Trace),
+	}
 }
 
 type systemRouter struct {
