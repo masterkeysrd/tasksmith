@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -14,7 +14,11 @@ import (
 )
 
 // Notice is a trail functional component rendering a dim informational notice line.
-var Notice = trail.FC("Notice", func(props store.NoticeData) trail.Node {
+func Notice(props store.NoticeData) kitex.Node {
+	return noticeFC.Props(props)
+}
+
+var noticeFC = kitex.FC("Notice", func(props store.NoticeData) kitex.Node {
 	scheme := theme.UseTheme()
 
 	s := style.S().FlexDirection(style.FlexRow).MarginBottom(1).Foreground(scheme.Color.Text.Secondary)
@@ -24,13 +28,17 @@ var Notice = trail.FC("Notice", func(props store.NoticeData) trail.Node {
 			Foreground(scheme.Color.Text.Warning)
 	}
 
-	return trail.Box(trail.BoxProps{Style: s},
-		trail.Span(trail.SpanProps{}, trail.Text(props.Text)),
+	return kitex.Box.Style(s,
+		kitex.Span(kitex.SpanProps{}, kitex.Text(props.Text)),
 	)
 })
 
 // ErrorBanner is a trail functional component rendering a styled error notification.
-var ErrorBanner = trail.FC("ErrorBanner", func(props store.ErrorData) trail.Node {
+func ErrorBanner(props store.ErrorData) kitex.Node {
+	return errorBannerFC.Props(props)
+}
+
+var errorBannerFC = kitex.FC("ErrorBanner", func(props store.ErrorData) kitex.Node {
 	scheme := theme.UseTheme()
 
 	title := props.Title
@@ -40,36 +48,42 @@ var ErrorBanner = trail.FC("ErrorBanner", func(props store.ErrorData) trail.Node
 	badgeStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Error)
 	msgStyle := style.S().Foreground(scheme.Color.Text.Error)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexRow).MarginBottom(1),
-	},
-		trail.Span(trail.SpanProps{Style: badgeStyle}, trail.Text(title+": ")),
-		trail.Span(trail.SpanProps{Style: msgStyle}, trail.Text(props.Message)),
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexRow).MarginBottom(1),
+		kitex.Span.Style(badgeStyle, kitex.Text(title+": ")),
+		kitex.Span.Style(msgStyle, kitex.Text(props.Message)),
 	)
 })
 
 // CommandOutput is a trail functional component rendering a slash command execution and output.
-var CommandOutput = trail.FC("CommandOutput", func(props store.CommandData) trail.Node {
+func CommandOutput(props store.CommandData) kitex.Node {
+	return commandOutputFC.Props(props)
+}
+
+var commandOutputFC = kitex.FC("CommandOutput", func(props store.CommandData) kitex.Node {
 	scheme := theme.UseTheme()
 	promptStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Primary)
 	outStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-	},
-		trail.Box(trail.BoxProps{Style: promptStyle},
-			trail.Span(trail.SpanProps{Style: style.S().Bold(true)}, trail.Text("> ")),
-			trail.Span(trail.SpanProps{}, trail.Text(props.Command)),
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		kitex.Box.Style(promptStyle,
+			kitex.Span.Style(style.S().Bold(true), kitex.Text("> ")),
+			kitex.Span(kitex.SpanProps{}, kitex.Text(props.Command)),
 		),
-		trail.Box(trail.BoxProps{Style: outStyle},
-			trail.Span(trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre)}, trail.Text("  ⎿  ")),
-			trail.Span(trail.SpanProps{}, trail.Text(props.Output)),
+		kitex.Box.Style(outStyle,
+			kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text("  ⎿  ")),
+			kitex.Span(kitex.SpanProps{}, kitex.Text(props.Output)),
 		),
 	)
 })
 
 // BashCommand renders a completed direct user shell command (!) from the timeline.
-var BashCommand = trail.FC("BashCommand", func(record api.CommandRecord) trail.Node {
+func BashCommand(record api.CommandRecord) kitex.Node {
+	return bashCommandFC.Props(record)
+}
+
+var bashCommandFC = kitex.FC("BashCommand", func(record api.CommandRecord) kitex.Node {
 	scheme := theme.UseTheme()
 
 	bashColor := scheme.Color.Mode.Bash
@@ -77,57 +91,55 @@ var BashCommand = trail.FC("BashCommand", func(record api.CommandRecord) trail.N
 	secondaryColor := scheme.Color.Text.Secondary
 	errorColor := scheme.Color.Text.Error
 
-	headerChildren := []trail.Node{
-		trail.Span(trail.SpanProps{
-			Style: style.S().Bold(true).Foreground(bashColor).WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0),
-		}, trail.Text("! ")),
-		trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
-		}, components.HighlightShellSpans(record.Command, scheme, primaryColor)...),
+	headerChildren := []kitex.Node{
+		kitex.Span.Style(
+			style.S().Bold(true).Foreground(bashColor).WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0), kitex.Text("! ")),
+		kitex.Span.Style(
+			style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
+			components.HighlightShellSpans(record.Command, scheme, primaryColor)...),
 	}
 	if record.ExitCode != 0 {
-		headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(errorColor).WhiteSpace(style.WhiteSpacePre),
-		}, trail.Text(fmt.Sprintf(" (exit %d)", record.ExitCode))))
+		headerChildren = append(headerChildren, kitex.Span.Style(
+			style.S().Foreground(errorColor).WhiteSpace(style.WhiteSpacePre),
+			kitex.Textf(" (exit %d)", record.ExitCode)))
 	}
 
-	row1 := trail.Box(trail.BoxProps{
-		Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)),
-	}, headerChildren...)
+	row1 := kitex.Box.Style(
+		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)), headerChildren...)
 
 	outText := record.Output
 	if strings.TrimSpace(outText) == "" {
 		outText = "(no output)"
 	}
-	row2 := trail.Box(trail.BoxProps{
-		Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)),
-	},
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(secondaryColor).WhiteSpace(style.WhiteSpacePre).Flex(0, 0),
-		}, trail.Text("  ⎿  ")),
-		trail.Span(trail.SpanProps{
-			Style: style.S().
+	row2 := kitex.Box.Style(
+		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)),
+		kitex.Span.Style(
+			style.S().Foreground(secondaryColor).WhiteSpace(style.WhiteSpacePre).Flex(0, 0), kitex.Text("  ⎿  ")),
+		kitex.Span.Style(
+			style.S().
 				Foreground(secondaryColor).
 				WhiteSpace(style.WhiteSpacePreWrap).
 				OverflowWrap(style.OverflowWrapAnywhere).
 				Flex(1, 1).
-				MinWidth(style.Cells(0)),
-		}, trail.Text(outText)),
+				MinWidth(style.Cells(0)), kitex.Text(outText)),
 	)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)).
 			MaxWidth(style.Percent(100)).
 			MinWidth(style.Cells(0)).
-			MarginBottom(1),
-	}, row1, row2)
+			MarginBottom(1), row1, row2)
 })
 
 // TimelineEvent renders a timeline state change (mode, model, effort) as a notice.
-var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trail.Node {
+func TimelineEvent(entry api.TimelineEntry) kitex.Node {
+	return timelineEventFC.Props(entry)
+}
+
+var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) kitex.Node {
 	var text string
 
 	switch entry.Kind {

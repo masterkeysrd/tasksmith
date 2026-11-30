@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -145,7 +144,7 @@ func sandboxJSONResponse(status int, v any) (*http.Response, error) {
 // provider, so the async query resolves and repaints on its own.
 func renderSandboxBrowser(t *testing.T, slotID string) *testutils.App {
 	t.Helper()
-	view := trail.SimpleFC("SandboxTestApp", func() kitex.Node {
+	view := kitex.FC("SandboxTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxBrowser(slotID)
 	})
 	app := testutils.StartApp(t,

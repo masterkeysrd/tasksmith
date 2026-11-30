@@ -54,23 +54,25 @@ var mascotRows = [...][3]string{
 	mascotRight: {mascotHelmet, "     █▛█▜    ", mascotBoots},
 }
 
-var mascotMark = trail.FC("MascotMark", func(pose mascotPose) trail.Node {
+func mascotMark(pose mascotPose) kitex.Node {
+	return mascotMarkFC.Props(pose)
+}
+
+var mascotMarkFC = kitex.FC("MascotMark", func(pose mascotPose) kitex.Node {
 	scheme := theme.UseTheme()
 	rows := mascotRows[pose]
-	row := func(text string, fg color.Color) trail.Node {
-		return trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(fg),
-		}, trail.Text(text))
+	row := func(text string, fg color.Color) kitex.Node {
+		return kitex.Span.Style(
+			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(fg), kitex.Text(text))
 	}
 
 	colors := scheme.Color.BrandMark
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
-			MarginRight(3),
-	}, row(rows[0], colors.Top), row(rows[1], colors.Center), row(rows[2], colors.Base))
+			MarginRight(3), row(rows[0], colors.Top), row(rows[1], colors.Center), row(rows[2], colors.Base))
 })
 
 var mascotAnimation = [...]struct {
@@ -91,7 +93,11 @@ type mascotAnimationState struct {
 	activity uint64
 }
 
-var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) trail.Node {
+func animatedMascot(idleWait time.Duration) kitex.Node {
+	return animatedMascotFC.Props(idleWait)
+}
+
+var animatedMascotFC = kitex.FC("AnimatedMascot", func(idleWait time.Duration) kitex.Node {
 	getState, setState := kitex.UseState(mascotAnimationState{})
 	state := getState()
 
@@ -113,7 +119,7 @@ var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) tra
 		}
 
 		return nil
-	}, []any{})
+	})
 
 	kitex.UseTimeout(func() {
 		if getState() != state {
@@ -125,7 +131,7 @@ var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) tra
 			next = mascotIdleStep
 		}
 		setState(mascotAnimationState{step: next, activity: state.activity})
-	}, frame.delay, []any{state})
+	}, frame.delay, state)
 
 	return mascotMark(frame.pose)
 })

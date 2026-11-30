@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderNode(t *testing.T, node trail.Node) string {
+func renderNode(t *testing.T, node kitex.Node) string {
 	t.Helper()
 	return testutils.Render(t, node, 100, 24)
 }
@@ -84,7 +84,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	})
 
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return TasksBrowser("slot-1")
 	})
 
@@ -151,8 +151,8 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	}
 
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
-		return taskOutputViewer(taskOutputProps{task: task})
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
+		return taskOutputViewer.Props(taskOutputProps{task: task})
 	})
 
 	inst, err := trail.New(app(), trail.WithBackend(b))

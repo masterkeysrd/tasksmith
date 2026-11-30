@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -11,7 +11,7 @@ import (
 )
 
 // Queue renders the list of queued user messages and commands pending execution.
-var Queue = trail.SimpleFC("Queue", func() trail.Node {
+var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
 	queuePtr := store.UseStream(func(s store.StreamState) *[]api.QueueItem {
 		return s.Queue
 	})
@@ -23,7 +23,7 @@ var Queue = trail.SimpleFC("Queue", func() trail.Node {
 	scheme := theme.UseTheme()
 	queuedColor := scheme.Color.Transcript.QueuedText
 
-	rows := make([]trail.Node, 0, len(items))
+	rows := make([]kitex.Node, 0, len(items))
 	for _, item := range items {
 		if item.Kind == api.QueueKindTask || item.Kind == api.QueueKindSubagent {
 			continue
@@ -54,12 +54,12 @@ var Queue = trail.SimpleFC("Queue", func() trail.Node {
 		textStyle := style.S().
 			Foreground(queuedColor)
 
-		rows = append(rows, trail.Box(trail.BoxProps{
+		rows = append(rows, kitex.Box(kitex.BoxProps{
 			Style: rowStyle,
 			Key:   item.ID,
 		},
-			trail.Span(trail.SpanProps{Style: prefixStyle}, trail.Text(prefix)),
-			trail.Span(trail.SpanProps{Style: textStyle}, trail.Text(txt)),
+			kitex.Span.Style(prefixStyle, kitex.Text(prefix)),
+			kitex.Span.Style(textStyle, kitex.Text(txt)),
 		))
 	}
 
@@ -67,13 +67,12 @@ var Queue = trail.SimpleFC("Queue", func() trail.Node {
 		return nil
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)).
-			MarginBottom(1),
-	}, rows...)
+			MarginBottom(1), rows...)
 })
 
 func queueItemText(item api.QueueItem) string {

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -32,13 +31,17 @@ type SpinnerProps struct {
 }
 
 // Spinner is a trail functional component rendering an animated braille spinner and status text.
-var Spinner = trail.FC("Spinner", func(props SpinnerProps) trail.Node {
+func Spinner(props SpinnerProps) kitex.Node {
+	return spinnerFC.Props(props)
+}
+
+var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 	scheme := theme.UseTheme()
 	frame, setFrame := kitex.UseState(0)
 
 	kitex.UseInterval(func() {
 		setFrame((frame() + 1) % len(SpinnerFrames))
-	}, 80*time.Millisecond, nil)
+	}, 80*time.Millisecond)
 
 	var (
 		fgColor  color.Color
@@ -73,21 +76,18 @@ var Spinner = trail.FC("Spinner", func(props SpinnerProps) trail.Node {
 	frameGlyph := SpinnerFrames[frame()%len(SpinnerFrames)]
 	text := cmp.Or(props.Text, defaultText)
 
-	children := []trail.Node{
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(fgColor).Bold(true),
-		}, trail.Text(frameGlyph+" ")),
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Secondary),
-		}, trail.Text(text)),
+	children := []kitex.Node{
+		kitex.Span.Style(
+			style.S().Foreground(fgColor).Bold(true), kitex.Text(frameGlyph+" ")),
+		kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(text)),
 	}
 	if stats := SpinnerStats(props.StartedAt, props.Input, props.Output, time.Now()); stats != "" {
-		children = append(children, trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Muted),
-		}, trail.Text("  "+stats)))
+		children = append(children, kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Muted), kitex.Text("  "+stats)))
 	}
 
-	return trail.Box(trail.BoxProps{}, children...)
+	return kitex.Box(kitex.BoxProps{}, children...)
 })
 
 // SpinnerStats renders the elapsed time and token counts shown next to the

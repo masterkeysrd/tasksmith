@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -65,8 +64,8 @@ func (r *Registry) handleUsage(args []string) error {
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return usageBrowser(usageBrowserProps{slotID: slotID, tab: tab})
+		Data: func(slotID string) kitex.Node {
+			return usageBrowser.Props(usageBrowserProps{slotID: slotID, tab: tab})
 		},
 	})
 
@@ -92,9 +91,9 @@ const usageViewRows = 22
 
 // usageBrowser renders the /usage slot: Session, Workspace, Global, and Quotas
 // tabs with group-by, range, and model-list hotkeys.
-var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.Node {
+var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.Node {
 	st := store.Use()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	tab, setTab := kitex.UseState(props.tab)
 	groupIdx, setGroup := kitex.UseState(0)
@@ -167,7 +166,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 		}()
 
 		return cancel
-	}, []any{st, currentKey})
+	}, st, currentKey)
 
 	var lines []usageLine
 	now := time.Now()
@@ -238,7 +237,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 		})
 	}
 
-	return reportPanel(reportPanelProps{
+	return reportPanel.Props(reportPanelProps{
 		Title:     "Usage",
 		Tabs:      usageTabs,
 		Active:    tab(),
@@ -299,7 +298,7 @@ func newReportPanelStyles(s *theme.Scheme) reportPanelStyles {
 	}
 }
 
-var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
+var reportPanel = kitex.FC("ReportPanel", func(p reportPanelProps) kitex.Node {
 	st := styles.Use(newReportPanelStyles)
 	maxOffset := max(0, len(p.Lines)-usageViewRows)
 	pos := min(p.Offset, maxOffset)
@@ -353,9 +352,9 @@ var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
 		uicomponents.TabBar(uicomponents.TabBarProps{
 			Tabs: p.Tabs, Active: int(p.Active), Meta: p.Meta, Numbered: true, MarginBottom: 1,
 		}),
-		trail.Box(trail.BoxProps{Style: st.Body},
-			kitex.Map(p.Lines[pos:end], func(l usageLine, _ int) trail.Node { return renderUsageLine(st, l) }),
-			kitex.If(maxOffset > 0, func() trail.Node {
+		kitex.Box.Style(st.Body,
+			kitex.Map(p.Lines[pos:end], func(l usageLine, _ int) kitex.Node { return renderUsageLine(st, l) }),
+			kitex.If(maxOffset > 0, func() kitex.Node {
 				return renderUsageLine(st, usageLine{
 					Text:  fmt.Sprintf("lines %d-%d of %d", pos+1, end, len(p.Lines)),
 					Style: lineMuted,
@@ -365,27 +364,27 @@ var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
 	)
 })
 
-func renderUsageLine(st reportPanelStyles, l usageLine) trail.Node {
-	span := func(text string, face style.Style) trail.Node {
-		return trail.Span(trail.SpanProps{Style: face.WhiteSpace(style.WhiteSpacePre)}, trail.Text(text))
+func renderUsageLine(st reportPanelStyles, l usageLine) kitex.Node {
+	span := func(text string, face style.Style) kitex.Node {
+		return kitex.Span.Style(face.WhiteSpace(style.WhiteSpacePre), kitex.Text(text))
 	}
 
 	if len(l.Spans) > 0 {
-		return trail.Box(trail.BoxProps{}, kitex.Map(l.Spans, func(sp usageSpan, _ int) trail.Node {
+		return kitex.Box(kitex.BoxProps{}, kitex.Map(l.Spans, func(sp usageSpan, _ int) kitex.Node {
 			return span(sp.Text, st.Lines[sp.Style].Bold(sp.Bold || sp.Style == lineHeading))
 		}))
 	}
 
 	text := cmp.Or(l.Text, " ")
 	if l.LabelLen > 0 && l.LabelLen <= len(text) {
-		return trail.Box(
-			trail.BoxProps{},
+		return kitex.Box(
+			kitex.BoxProps{},
 			span(text[:l.LabelLen], st.Label),
 			span(text[l.LabelLen:], st.Lines[l.Style]),
 		)
 	}
 
-	return trail.Box(trail.BoxProps{}, span(text, st.Lines[l.Style]))
+	return kitex.Box(kitex.BoxProps{}, span(text, st.Lines[l.Style]))
 }
 
 // quotaClient fetches workspace quota snapshots for the Quotas tab.

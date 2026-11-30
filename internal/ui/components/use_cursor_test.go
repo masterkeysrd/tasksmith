@@ -1,11 +1,11 @@
 package components
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -128,7 +128,7 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 		count   int
 		initial int
 	}
-	harness := trail.FC("CursorHarness", func(props harnessProps) trail.Node {
+	harness := kitex.FC("CursorHarness", func(props harnessProps) kitex.Node {
 		cursor := UseCursor(props.count, props.initial)
 		trail.UseInput(func(_ string, k event.KeyEvent) {
 			if cursor.HandleKey(k) {
@@ -143,12 +143,12 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 			}
 		})
 
-		return trail.Text(fmt.Sprintf("index=%d", cursor.Index))
+		return kitex.Textf("index=%d", cursor.Index)
 	})
 
 	env := testutils.NewEnv(t, 40, 8)
 
-	out := env.Render(harness(harnessProps{count: 4, initial: 1}))
+	out := env.Render(harness.Props(harnessProps{count: 4, initial: 1}))
 	if !strings.Contains(out, "index=1") {
 		t.Fatalf("expected initial index=1, got:\n%s", out)
 	}
@@ -169,7 +169,7 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 	}
 
 	// Shrinking count clamps rendered index without crashing.
-	out = env.Render(harness(harnessProps{count: 2, initial: 1}))
+	out = env.Render(harness.Props(harnessProps{count: 2, initial: 1}))
 	if !strings.Contains(out, "index=1") {
 		t.Fatalf("expected clamped index=1 when count shrinks to 2, got:\n%s", out)
 	}

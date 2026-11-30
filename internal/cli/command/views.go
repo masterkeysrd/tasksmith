@@ -1,7 +1,7 @@
 package command
 
 import (
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -11,7 +11,7 @@ import (
 // CompletionViews returns command-specific completion views for the active mode.
 func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.AutocompleteView {
 	return map[string]uicomponents.AutocompleteView{
-		"files": func(result autocomplete.Result, selected int) trail.Node {
+		"files": func(result autocomplete.Result, selected int) kitex.Node {
 			options := make([]uicomponents.Option, len(result.Candidates))
 			for i, candidate := range result.Candidates {
 				file, _ := candidate.Data.(api.WorkspaceFile)
@@ -29,7 +29,7 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 				MaxVisible: uicomponents.DefaultAutocompleteMaxVisible,
 			})
 		},
-		"commands:mode": func(result autocomplete.Result, selected int) trail.Node {
+		"commands:mode": func(result autocomplete.Result, selected int) kitex.Node {
 			options := make([]uicomponents.Option, len(result.Candidates))
 			for i, candidate := range result.Candidates {
 				mode, ok := candidate.Data.(api.PermissionMode)

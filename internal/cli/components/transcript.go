@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
-func renderTranscriptItem(item store.TranscriptItem, _ int) trail.Node {
+func renderTranscriptItem(item store.TranscriptItem, _ int) kitex.Node {
 	switch item.Kind {
 	case store.TranscriptKindHeader:
 		if d, ok := item.Data.(store.HeaderData); ok {
@@ -68,7 +68,7 @@ type transcriptResizeSnapshot struct {
 // Transcript is the host component that prints the header and finalized items.
 // In draft mode (!Frozen), Header and draft command outputs remain live children.
 // When Frozen, the snapshot Header and items are frozen into trail.Static and flushed into scrollback.
-var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
+var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 	app := trail.UseApp()
 	liveHeader := store.UseHeaderData()
 	epoch := store.UseTranscript(func(s store.TranscriptState) int {
@@ -85,7 +85,7 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 	if itemsPtr != nil {
 		items = *itemsPtr
 	}
-	width := trail.UseWindowSize().Width
+	width := kitex.UseViewportSize().Width
 	hasScrollback := frozen && len(items) > 0
 	lastWidth := kitex.UseRef(0)
 	latest := kitex.UseRef(transcriptResizeSnapshot{})
@@ -98,7 +98,7 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 	kitex.UseEffectCleanup(func() func() {
 		mounted.Current = true
 		return func() { mounted.Current = false }
-	}, []any{})
+	})
 
 	redrawGen, setRedrawGen := kitex.UseState(0)
 	generation := transcriptGeneration{epoch, redrawGen()}
@@ -116,7 +116,7 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 		} else {
 			setCleared(generation)
 		}
-	}, []any{generation})
+	}, generation)
 
 	kitex.UseEffectCleanup(func() func() {
 		if !hasScrollback || lastWidth.Current == 0 {
@@ -150,13 +150,13 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 			cancelled = true
 			stopTimer()
 		}
-	}, []any{width, hasScrollback, epoch})
+	}, width, hasScrollback, epoch)
 
-	var children []trail.Node
+	var children []kitex.Node
 
 	if generation == cleared() {
 		if !frozen {
-			children = make([]trail.Node, 0, len(items)+1)
+			children = make([]kitex.Node, 0, len(items)+1)
 			children = append(children, Header(HeaderProps{HeaderData: liveHeader, AnimateMascot: true}))
 
 			for i, item := range items {
@@ -166,12 +166,12 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 			}
 		} else {
 			if len(items) > 0 {
-				children = []trail.Node{trail.Static(items, renderTranscriptItem)}
+				children = []kitex.Node{trail.Static(items, renderTranscriptItem)}
 			}
 		}
 	}
 
-	return trail.Box(trail.BoxProps{
+	return kitex.Box(kitex.BoxProps{
 		Key: fmt.Sprintf("transcript-%d-%d", cleared().epoch, cleared().redraw),
 		Style: style.S().
 			FlexDirection(style.FlexColumn).

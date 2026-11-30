@@ -9,7 +9,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -198,7 +197,7 @@ type toolInspectorProps struct {
 	onClose func()
 }
 
-var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) trail.Node {
+var toolInspector = kitex.FC("ToolInspector", func(props toolInspectorProps) kitex.Node {
 	scheme := theme.UseTheme()
 	outerStyle := style.S().Border(
 		style.SingleBorder().Top(true).Bottom(false).Left(false).Right(false).Color(scheme.Color.Border.Default),
@@ -214,37 +213,35 @@ var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) tra
 
 	// Each logical line needs its own flex-row box; sibling spans inside a
 	// column box collapse onto a single row.
-	line := func(items ...trail.Node) trail.Node {
-		return trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, items...)
+	line := func(items ...kitex.Node) kitex.Node {
+		return kitex.Box.Style(style.S().FlexDirection(style.FlexRow), items...)
 	}
-	sectionLabel := func(text string) trail.Node {
-		return trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow).Margin(1, 0, 0, 0),
-		}, trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(text)))
+	sectionLabel := func(text string) kitex.Node {
+		return kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow).Margin(1, 0, 0, 0),
+			kitex.Span.Style(labelStyle, kitex.Text(text)),
+		)
 	}
 
-	headerItems := []trail.Node{
-		trail.Span(trail.SpanProps{Style: titleStyle}, trail.Text(fmt.Sprintf("Tool: %s  ", props.tool.Name))),
-		trail.Span(trail.SpanProps{Style: scopeBadgeStyle}, trail.Text(fmt.Sprintf("[%s]  ", ToolScope(props.tool)))),
-		trail.Span(trail.SpanProps{Style: statusBadgeStyle}, trail.Text(toolStatusBadge(props.tool)+"  ")),
-		trail.Span(
-			trail.SpanProps{Style: metaStyle},
-			trail.Text(fmt.Sprintf("(est. %s tok)", format.Tokens(props.tool.Tokens))),
+	headerItems := []kitex.Node{
+		kitex.Span.Style(titleStyle, kitex.Textf("Tool: %s  ", props.tool.Name)),
+		kitex.Span.Style(scopeBadgeStyle, kitex.Textf("[%s]  ", ToolScope(props.tool))),
+		kitex.Span.Style(statusBadgeStyle, kitex.Text(toolStatusBadge(props.tool)+"  ")),
+		kitex.Span.Style(metaStyle,
+			kitex.Textf("(est. %s tok)", format.Tokens(props.tool.Tokens)),
 		),
 	}
 
-	var meta []trail.Node
+	var meta []kitex.Node
 	if props.tool.DisplayName != "" && props.tool.DisplayName != props.tool.Name {
 		meta = append(
 			meta,
-			line(trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text("Display name: "+props.tool.DisplayName))),
+			line(kitex.Span.Style(metaStyle, kitex.Text("Display name: "+props.tool.DisplayName))),
 		)
 	}
 
 	if props.tool.Description != "" {
-		meta = append(meta, line(trail.Span(trail.SpanProps{Style: descStyle}, trail.Text(props.tool.Description))))
+		meta = append(meta, line(kitex.Span.Style(descStyle, kitex.Text(props.tool.Description))))
 	}
 
 	annotationText := toolAnnotationBadges(props.tool)
@@ -266,18 +263,25 @@ var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) tra
 		annotationText = "— (no safety annotations declared)"
 	}
 
-	meta = append(meta,
+	meta = append(
+		meta,
 		sectionLabel("Command"),
-		line(trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
-		}, trail.Text(toolCommandLine(props.tool)))),
+		line(
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
+				kitex.Text(toolCommandLine(props.tool)),
+			),
+		),
 		sectionLabel("Annotations"),
-		line(trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
-		}, trail.Text(annotationText))),
+		line(
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
+				kitex.Text(annotationText),
+			),
+		),
 	)
 
-	var schemaBlocks []trail.Node
+	var schemaBlocks []kitex.Node
 	for _, section := range []struct {
 		label  string
 		schema map[string]any
@@ -296,9 +300,15 @@ var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) tra
 				Style:      codeStyle,
 			}))
 		} else {
-			schemaBlocks = append(schemaBlocks, line(trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Muted),
-			}, trail.Text("— (no schema declared)"))))
+			schemaBlocks = append(
+				schemaBlocks,
+				line(
+					kitex.Span.Style(
+						style.S().Foreground(scheme.Color.Text.Muted),
+						kitex.Text("— (no schema declared)"),
+					),
+				),
+			)
 		}
 	}
 
@@ -322,7 +332,7 @@ type emptyToolsViewProps struct {
 	onReload func()
 }
 
-var emptyToolsView = trail.FC("EmptyToolsView", func(props emptyToolsViewProps) trail.Node {
+var emptyToolsView = kitex.FC("EmptyToolsView", func(props emptyToolsViewProps) kitex.Node {
 	st := store.Use()
 	common := styles.UseCommon()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
@@ -335,7 +345,7 @@ var emptyToolsView = trail.FC("EmptyToolsView", func(props emptyToolsViewProps) 
 
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title: "Tools (0 available)", Notice: props.notice, Bindings: bindings,
-	}, trail.Span(trail.SpanProps{Style: emptyStyle}, trail.Text("  No tools available in workspace.")))
+	}, kitex.Span.Style(emptyStyle, kitex.Text("  No tools available in workspace.")))
 })
 
 type toolsListRoute struct{}
@@ -348,20 +358,24 @@ type toolsScreenProps struct {
 }
 
 // ToolsBrowser renders an interactive tool table and schema inspector inside <Slot />.
-var ToolsBrowser = trail.FC("ToolsBrowser", func(slotID string) trail.Node {
+func ToolsBrowser(slotID string) kitex.Node {
+	return toolsBrowserFC.Props(slotID)
+}
+
+var toolsBrowserFC = kitex.FC("ToolsBrowser", func(slotID string) kitex.Node {
 	return flight.Stack(flight.StackProps{
 		InitialRoute: toolsListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
-			return toolsScreen(toolsScreenProps{slotID: slotID, route: route})
+		RenderRoute: func(route flight.Route) kitex.Node {
+			return toolsScreen.Props(toolsScreenProps{slotID: slotID, route: route})
 		},
 	})
 })
 
-var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Node {
+var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 	slotID := props.slotID
 	toolsPtr := store.UseApp(func(s store.AppState) *[]api.Tool { return s.Tools })
 	cachedAgent := store.UseApp(func(s store.AppState) string { return s.ToolsAgent })
@@ -401,7 +415,7 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 				st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
 			}
 		}()
-	}, []any{st, agent, cachedAgent, toolsFetched})
+	}, st, agent, cachedAgent, toolsFetched)
 
 	doReload := func() {
 		if isReloading() {
@@ -477,11 +491,11 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 	}
 
 	if route, ok := props.route.(toolDetailRoute); ok {
-		return toolDetailView(toolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
+		return toolDetailView.Props(toolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
 	}
 
 	if len(tools) == 0 {
-		return emptyToolsView(emptyToolsViewProps{
+		return emptyToolsView.Props(emptyToolsViewProps{
 			slotID:   slotID,
 			notice:   notice(),
 			onReload: doReload,
@@ -514,40 +528,32 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		annotations := toolAnnotationBadges(tl)
 		desc := format.CompactSingleLine(tl.Description, availDescWidth)
 
-		statusNode := trail.Box(trail.BoxProps{
-			Style: style.S().
-				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
-		}, trail.Span(trail.SpanProps{
-			Style: toolStatusColor(scheme, tl.Status).
-				WhiteSpace(style.WhiteSpacePre).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
-		}, trail.Text(statusBadge)))
+		statusNode := kitex.Box.Style(style.S().
+			FlexDirection(style.FlexRow).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden), kitex.Span.Style(toolStatusColor(scheme, tl.Status).
+			WhiteSpace(style.WhiteSpacePre).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden), kitex.Text(statusBadge)))
 
-		descNode := trail.Box(trail.BoxProps{
-			Style: style.S().
-				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
-		}, trail.Span(trail.SpanProps{
-			Style: style.S().
-				Flex(0, 1).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden).
-				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Muted),
-		}, trail.Text(desc)))
+		descNode := kitex.Box.Style(style.S().
+			FlexDirection(style.FlexRow).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden), kitex.Span.Style(style.S().
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden).
+			WhiteSpace(style.WhiteSpacePre).
+			Foreground(scheme.Color.Text.Muted), kitex.Text(desc)))
 
 		opts[i] = uicomponents.Option{
 			Value:       tl.Name,
 			Label:       tl.Name,
 			Description: desc,
 			Cells:       []string{tl.Name, statusBadge, scopeBadge, annotations, desc},
-			CellNodes:   []trail.Node{nil, statusNode, nil, nil, descNode},
+			CellNodes:   []kitex.Node{nil, statusNode, nil, nil, descNode},
 		}
 	}
 
@@ -592,17 +598,17 @@ type toolDetailViewProps struct {
 	OnClose func()
 }
 
-var toolDetailView = trail.FC("ToolDetailView", func(props toolDetailViewProps) trail.Node {
+var toolDetailView = kitex.FC("ToolDetailView", func(props toolDetailViewProps) kitex.Node {
 	for _, tool := range props.Tools {
 		if tool.Name == props.Name {
-			return toolInspector(toolInspectorProps{tool: tool, onClose: props.OnClose})
+			return toolInspector.Props(toolInspectorProps{tool: tool, onClose: props.OnClose})
 		}
 	}
 
-	return missingToolView(props.OnClose)
+	return missingToolView.Props(props.OnClose)
 })
 
-var missingToolView = trail.FC("MissingToolView", func(onClose func()) trail.Node {
+var missingToolView = kitex.FC("MissingToolView", func(onClose func()) kitex.Node {
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to tools", OnPress: onClose},
 	}, true)

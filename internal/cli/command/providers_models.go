@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -39,8 +38,8 @@ type modelsPaneStaged struct {
 // providersModelsPane lists a provider's declared models with per-row alias
 // editing (f2), removal marking (space), default selection (d), a custom model
 // id prompt (n), catalog browsing (c), and saving (s).
-var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersModelsPaneProps) trail.Node {
-	width := trail.UseWindowSize().Width
+var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersModelsPaneProps) kitex.Node {
+	width := kitex.UseViewportSize().Width
 	staged, setStaged := kitex.UseState(modelsPaneStaged{remove: map[string]bool{}})
 
 	provider := props.provider
@@ -59,7 +58,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 	modelSignature := strings.Join(sigParts, "|")
 	kitex.UseEffect(func() {
 		setStaged(modelsPaneStaged{remove: map[string]bool{}})
-	}, []any{modelSignature})
+	}, modelSignature)
 
 	cloneStaged := func() modelsPaneStaged {
 		next := modelsPaneStaged{remove: map[string]bool{}, defaultModel: staged().defaultModel}
@@ -166,7 +165,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 			cells := options[i].Cells
 			cells[1] = format.CompactSingleLine(cells[1], idWidth-2)
 			cells[2] = format.CompactSingleLine(cells[2], max(1, detailWidth-2))
-			options[i].CellNodes = []trail.Node{
+			options[i].CellNodes = []kitex.Node{
 				nil,
 				nil,
 				uicomponents.Badge(uicomponents.BadgeProps{Label: cells[2], Tone: uicomponents.ToneMuted}),

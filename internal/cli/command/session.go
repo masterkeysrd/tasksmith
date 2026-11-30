@@ -7,7 +7,6 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/style"
@@ -69,7 +68,11 @@ func (r *Registry) handleSessions(args []string) error {
 }
 
 // SessionBrowser renders an interactive session browser with rename (f2), fork (f3), and delete (f4).
-var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
+func SessionBrowser(slotID string) kitex.Node {
+	return sessionBrowserFC.Props(slotID)
+}
+
+var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 
@@ -79,7 +82,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		}
 
 		return c.ListSessions(ctx)
-	}), wind.Options{Enabled: c != nil})
+	}), wind.Options{Enabled: wind.Some(c != nil)})
 
 	type renamePayload struct {
 		id    string
@@ -147,14 +150,14 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 			st.RemoveSlot(slotID)
 			st.AppendCommandOutput("/sessions", "No sessions found.")
 		}
-	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
+	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
 
 	if c == nil {
 		return nil
 	}
 
 	if result.IsLoading {
-		return loadingHint("Loading sessions...")
+		return loadingHint.Props("Loading sessions...")
 	}
 
 	if result.IsError || len(result.Data) == 0 {

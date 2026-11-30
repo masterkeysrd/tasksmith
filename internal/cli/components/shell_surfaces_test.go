@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -17,7 +17,7 @@ func TestShellSurfaces(t *testing.T) {
 	const cmd = "rm -rf build"
 	c := theme.Get().Color
 
-	widget := func(cmd string) trail.Node {
+	widget := func(cmd string) kitex.Node {
 		return BashToolWidget(
 			BashToolWidgetProps{
 				Tool: store.ToolPart{
@@ -28,7 +28,7 @@ func TestShellSurfaces(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		node trail.Node
+		node kitex.Node
 		base color.Color
 	}{
 		{
@@ -66,8 +66,8 @@ func TestShellSurfaces(t *testing.T) {
 		}
 	})
 	t.Run("narrow container and tabs stay single line", func(t *testing.T) {
-		boxed := trail.Box(
-			trail.BoxProps{Style: style.S().Width(style.Cells(28))},
+		boxed := kitex.Box(
+			kitex.BoxProps{Style: style.S().Width(style.Cells(28))},
 			widget("git commit -m \"hello\t"+strings.Repeat("world ", 10)+"\""),
 		)
 		out := testutils.Render(t, boxed, 80, 8)

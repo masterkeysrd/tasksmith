@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -19,7 +19,11 @@ type ToolSearchToolWidgetProps struct {
 // loaded, so a productive search is distinguishable from an empty one. The
 // matched names ride along because a timeline row is immutable once it reaches
 // scrollback, so there is no later view in which to expand them.
-var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearchToolWidgetProps) trail.Node {
+func ToolSearchToolWidget(props ToolSearchToolWidgetProps) kitex.Node {
+	return toolSearchToolWidgetFC.Props(props)
+}
+
+var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSearchToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	input := parseToolInput[api.ToolSearchInput](tool.Call)
@@ -54,15 +58,14 @@ var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearc
 
 	headerNodes := toolHeaderLeading(status, verb, target != "", scheme)
 	if target != "" {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			style.S().
 				Flex(0, 1).
 				MinWidth(style.Cells(0)).
 				WhiteSpace(style.WhiteSpaceNoWrap).
 				Overflow(style.OverflowHidden).
 				TextOverflow(style.TextOverflowEllipsis).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(target)))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(target)))
 	}
 
 	var suffix string
@@ -90,6 +93,6 @@ var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearc
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
-func ToolSearchToolRenderer(tool store.ToolPart) trail.Node {
+func ToolSearchToolRenderer(tool store.ToolPart) kitex.Node {
 	return ToolSearchToolWidget(ToolSearchToolWidgetProps{Tool: tool})
 }

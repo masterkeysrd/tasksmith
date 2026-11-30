@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -22,7 +22,11 @@ type categoryItem struct {
 
 // ContextUsage is a trail functional component rendering a visual token usage grid
 // and category breakdown table for /context.
-var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) trail.Node {
+func ContextUsage(props store.ContextUsageData) kitex.Node {
+	return contextUsageFC.Props(props)
+}
+
+var contextUsageFC = kitex.FC("ContextUsage", func(props store.ContextUsageData) kitex.Node {
 	scheme := theme.UseTheme()
 	ctx := props.Context
 
@@ -88,12 +92,12 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		}
 	}
 
-	gridRowNodes := make([]trail.Node, gridRows)
+	gridRowNodes := make([]kitex.Node, gridRows)
 	for r := range gridRows {
 		start := r * gridCols
 		end := start + gridCols
 
-		var spans []trail.Node
+		var spans []kitex.Node
 		var currentRun strings.Builder
 		var currentColor color.Color
 
@@ -104,9 +108,9 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 			}
 
 			if c.col != currentColor {
-				spans = append(spans, trail.Span(trail.SpanProps{
-					Style: style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre),
-				}, trail.Text(currentRun.String())))
+				spans = append(spans, kitex.Span.Style(
+					style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre),
+					kitex.Text(currentRun.String())))
 				currentRun.Reset()
 				currentColor = c.col
 			}
@@ -118,22 +122,19 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		}
 
 		if currentRun.Len() > 0 {
-			spans = append(spans, trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text(currentRun.String())))
+			spans = append(spans, kitex.Span.Style(
+				style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre), kitex.Text(currentRun.String())))
 		}
 
-		gridRowNodes[r] = trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
-		}, spans...)
+		gridRowNodes[r] = kitex.Box.Style(
+			style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow), spans...)
 	}
 
-	gridBox := trail.Box(trail.BoxProps{
-		Style: style.S().
+	gridBox := kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
-			MarginRight(3),
-	}, gridRowNodes...)
+			MarginRight(3), gridRowNodes...)
 
 	// Right side: model name and token breakdown
 	modelName := cmp.Or(strings.TrimSpace(props.ModelName), "default")
@@ -217,19 +218,16 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		{"⛝", func(s *theme.Scheme) color.Color { return s.Color.Text.Warning }, "Autocompact buffer", reserveTokens},
 	}
 
-	infoNodes := make([]trail.Node, 0, len(items)+2)
+	infoNodes := make([]kitex.Node, 0, len(items)+2)
 	infoNodes = append(infoNodes,
-		trail.Box(trail.BoxProps{Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow)},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).Foreground(scheme.Color.Text.Primary),
-			}, trail.Text(modelHeader)),
+		kitex.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+			kitex.Span.Style(
+				style.S().Bold(true).Foreground(scheme.Color.Text.Primary), kitex.Text(modelHeader)),
 		),
-		trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).MarginTop(1),
-		},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).Foreground(scheme.Color.Text.Primary),
-			}, trail.Text(categoryHeader)),
+		kitex.Box.Style(
+			style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).MarginTop(1),
+			kitex.Span.Style(
+				style.S().Bold(true).Foreground(scheme.Color.Text.Primary), kitex.Text(categoryHeader)),
 		),
 	)
 
@@ -243,43 +241,37 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 			pct = float64(item.count) / float64(ctx.MaxTokens) * 100.0
 		}
 		rowText := fmt.Sprintf("%s: %s tokens (%.1f%%)", item.label, format.Tokens(item.count), pct)
-		infoNodes = append(infoNodes, trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
-		},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(item.color(scheme)).WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text(item.glyph+" ")),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(rowText)),
+		infoNodes = append(infoNodes, kitex.Box.Style(
+			style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+			kitex.Span.Style(
+				style.S().Foreground(item.color(scheme)).WhiteSpace(style.WhiteSpacePre), kitex.Text(item.glyph+" ")),
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(rowText)),
 		))
 	}
 
-	infoBox := trail.Box(trail.BoxProps{
-		Style: style.S().
+	infoBox := kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn),
-	}, infoNodes...)
+			FlexDirection(style.FlexColumn), infoNodes...)
 
 	promptStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Primary)
 	outStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-	},
-		trail.Box(trail.BoxProps{Style: promptStyle},
-			trail.Span(trail.SpanProps{Style: style.S().Bold(true)}, trail.Text("> ")),
-			trail.Span(trail.SpanProps{}, trail.Text("/context")),
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		kitex.Box.Style(promptStyle,
+			kitex.Span.Style(style.S().Bold(true), kitex.Text("> ")),
+			kitex.Span(kitex.SpanProps{}, kitex.Text("/context")),
 		),
-		trail.Box(trail.BoxProps{Style: outStyle},
-			trail.Span(trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre)}, trail.Text("  ⎿  ")),
-			trail.Span(trail.SpanProps{Style: style.S().Bold(true)}, trail.Text("Context Usage")),
+		kitex.Box.Style(outStyle,
+			kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text("  ⎿  ")),
+			kitex.Span.Style(style.S().Bold(true), kitex.Text("Context Usage")),
 		),
-		trail.Box(trail.BoxProps{
-			Style: style.S().
+		kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
-				MarginLeft(5),
-		}, gridBox, infoBox),
+				MarginLeft(5), gridBox, infoBox),
 	)
 })

@@ -3,7 +3,6 @@ package components
 import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -12,7 +11,7 @@ import (
 type KVItem struct {
 	Label     string
 	Value     string
-	ValueNode trail.Node
+	ValueNode kitex.Node
 	Tone      Tone
 	OmitEmpty bool
 }
@@ -49,9 +48,13 @@ func newKVListStyles(s *theme.Scheme) kvListStyles {
 	}
 }
 
-var KVList = trail.FC("KVList", func(props KVListProps) trail.Node {
+func KVList(props KVListProps) kitex.Node {
+	return kvListFC.Props(props)
+}
+
+var kvListFC = kitex.FC("KVList", func(props KVListProps) kitex.Node {
 	st := styles.Use(newKVListStyles)
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 	width := props.MinLabelWidth
 	hasLabels := props.MinLabelWidth > 0
 	var visible []KVItem
@@ -77,12 +80,12 @@ var KVList = trail.FC("KVList", func(props KVListProps) trail.Node {
 	}
 	labelStyle := st.Label.Width(style.Cells(labelWidth))
 
-	return trail.Box(trail.BoxProps{Style: st.List.PaddingLeft(props.Indent)},
-		kitex.Map(visible, func(item KVItem, _ int) trail.Node {
+	return kitex.Box.Style(st.List.PaddingLeft(props.Indent),
+		kitex.Map(visible, func(item KVItem, _ int) kitex.Node {
 			value := item.ValueNode
 			if value == nil {
 				face := item.Tone.textStyle(st.Common).WhiteSpace(style.WhiteSpacePreWrap)
-				value = trail.Span(trail.SpanProps{Style: face}, trail.Text(item.Value))
+				value = kitex.Span.Style(face, kitex.Text(item.Value))
 			}
 
 			labelText := ""
@@ -90,11 +93,11 @@ var KVList = trail.FC("KVList", func(props KVListProps) trail.Node {
 				labelText = item.Label + ":"
 			}
 
-			return trail.Box(trail.BoxProps{Style: st.Row},
-				kitex.If(hasLabels, func() trail.Node {
-					return trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(labelText))
+			return kitex.Box.Style(st.Row,
+				kitex.If(hasLabels, func() kitex.Node {
+					return kitex.Span.Style(labelStyle, kitex.Text(labelText))
 				}),
-				trail.Box(trail.BoxProps{Style: st.Value}, value),
+				kitex.Box.Style(st.Value, value),
 			)
 		}),
 	)

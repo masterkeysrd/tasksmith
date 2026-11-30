@@ -11,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -227,7 +228,7 @@ func mountModelPicker(t *testing.T, models []api.Model, defaultModel *api.Model)
 	}
 	store.InitSession(t.Context(), c, store.InitSessionOptions{})
 
-	app := trail.SimpleFC("ModelPickerTest", func() trail.Node { return ModelPicker("slot-model") })
+	app := kitex.FC("ModelPickerTest", func(_ kitex.NoProps) kitex.Node { return ModelPicker("slot-model") })
 	b := mock.New(100, 24)
 
 	inst, err := trail.New(wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app()), trail.WithBackend(b))

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
@@ -116,7 +115,11 @@ func newModelAliasEditorStyles(s *theme.Scheme) modelAliasEditorStyles {
 // ModelAliasEditor renders the inline alias checklist card shared by /model
 // and /providers. Space toggles a row, n adds a custom alias, Enter saves the
 // staged set to the owning manifest, Esc cancels.
-var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorProps) trail.Node {
+func ModelAliasEditor(props ModelAliasEditorProps) kitex.Node {
+	return modelAliasEditorFC.Props(props)
+}
+
+var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEditorProps) kitex.Node {
 	sheet := styles.Use(newModelAliasEditorStyles)
 	staged, setStaged := kitex.UseState(aliasEditorStaged{toggles: map[string]bool{}})
 	cursor, setCursor := kitex.UseState(0)
@@ -411,11 +414,11 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 	}
 
 	return uicomponents.Panel(uicomponents.PanelProps{
-		Header: trail.Box(
-			trail.BoxProps{Style: sheet.Row.Gap(0, 1)},
-			trail.Span(
-				trail.SpanProps{Style: sheet.Title},
-				trail.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
+		Header: kitex.Box(
+			kitex.BoxProps{Style: sheet.Row.Gap(0, 1)},
+			kitex.Span(
+				kitex.SpanProps{Style: sheet.Title},
+				kitex.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
 			),
 			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + props.Scope + "]", Tone: tone}),
 		),
@@ -426,10 +429,10 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		uicomponents.KVList(uicomponents.KVListProps{Items: []uicomponents.KVItem{
 			{Label: "Manifest", Value: props.ManifestPath, Tone: uicomponents.ToneMuted, OmitEmpty: true},
 		}}),
-		kitex.If(props.Loading, func() trail.Node {
-			return trail.Span(trail.SpanProps{Style: sheet.Muted}, trail.Text("Loading alias assignments…"))
+		kitex.If(props.Loading, func() kitex.Node {
+			return kitex.Span.Style(sheet.Muted, kitex.Text("Loading alias assignments…"))
 		}),
-		kitex.If(!props.Loading, func() trail.Node {
+		kitex.If(!props.Loading, func() kitex.Node {
 			return kitex.Fragment(
 				aliasChecklistSection(sheet, "Standard aliases", rows[:len(StandardModelAliases)], cur),
 				aliasChecklistSection(
@@ -438,39 +441,37 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 					rows[len(StandardModelAliases):],
 					cur-len(StandardModelAliases),
 				),
-				kitex.If(staged().inputOpen, func() trail.Node {
-					return trail.Box(
-						trail.BoxProps{Style: sheet.Row},
-						trail.Span(
-							trail.SpanProps{Style: sheet.Title.WhiteSpace(style.WhiteSpacePre)},
-							trail.Text("  @"),
+				kitex.If(staged().inputOpen, func() kitex.Node {
+					return kitex.Box(
+						kitex.BoxProps{Style: sheet.Row},
+						kitex.Span(
+							kitex.SpanProps{Style: sheet.Title.WhiteSpace(style.WhiteSpacePre)},
+							kitex.Text("  @"),
 						),
 						kitex.Input(kitex.InputProps{
 							Ref:   inputRef,
 							Value: staged().inputVal,
 							Style: style.S().Flex(1),
-							OnChange: func(e event.Event) {
-								if ie, ok := e.(*event.InputEvent); ok {
-									next := staged()
-									next.inputVal = ie.Value
-									setStaged(next)
-								}
+							OnValueChange: func(val string) {
+								next := staged()
+								next.inputVal = val
+								setStaged(next)
 							},
 						}),
 					)
 				}),
 			)
 		}),
-		kitex.If(props.Saving, func() trail.Node {
-			return trail.Span(trail.SpanProps{Style: sheet.Muted}, trail.Text("Saving…"))
+		kitex.If(props.Saving, func() kitex.Node {
+			return kitex.Span.Style(sheet.Muted, kitex.Text("Saving…"))
 		}),
 	)
 })
 
-func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasEditorRow, cursor int) trail.Node {
-	return trail.Box(trail.BoxProps{Style: s.Column.MarginTop(1)},
-		trail.Span(trail.SpanProps{Style: s.Subtitle}, trail.Text(title)),
-		kitex.Map(rows, func(row aliasEditorRow, i int) trail.Node {
+func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasEditorRow, cursor int) kitex.Node {
+	return kitex.Box.Style(s.Column.MarginTop(1),
+		kitex.Span.Style(s.Subtitle, kitex.Text(title)),
+		kitex.Map(rows, func(row aliasEditorRow, i int) kitex.Node {
 			mark := "[ ]"
 			if row.checked {
 				mark = "[x]"
@@ -491,15 +492,15 @@ func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasE
 				state = s.warning
 			}
 
-			return trail.Box(trail.BoxProps{Style: s.row},
-				trail.Span(trail.SpanProps{Style: s.gutter}, trail.Text(gutter)),
-				trail.Span(trail.SpanProps{Style: s.name.Bold(i == cursor)}, trail.Text(label)),
-				trail.Span(trail.SpanProps{Style: s.gutter}, trail.Text("  ")),
-				trail.Span(trail.SpanProps{Style: state}, trail.Text(row.state)),
+			return kitex.Box.Style(s.row,
+				kitex.Span.Style(s.gutter, kitex.Text(gutter)),
+				kitex.Span.Style(s.name.Bold(i == cursor), kitex.Text(label)),
+				kitex.Span.Style(s.gutter, kitex.Text("  ")),
+				kitex.Span.Style(state, kitex.Text(row.state)),
 			)
 		}),
-		kitex.If(len(rows) == 0, func() trail.Node {
-			return trail.Span(trail.SpanProps{Style: s.Muted}, trail.Text("  none"))
+		kitex.If(len(rows) == 0, func() kitex.Node {
+			return kitex.Span.Style(s.Muted, kitex.Text("  none"))
 		}),
 	)
 }

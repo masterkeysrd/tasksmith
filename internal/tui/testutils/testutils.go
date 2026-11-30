@@ -66,7 +66,7 @@ func NewEnv(t *testing.T, width, height int) *Env {
 // what the repo's tests have always asserted against: interior lines keep their
 // right padding, so column-aligned output still lines up. Use [TrimmedLinesText]
 // when trailing padding gets in the way instead.
-func (e *Env) Render(node trail.Node) string {
+func (e *Env) Render(node kitex.Node) string {
 	e.t.Helper()
 	kitex.Render(node, e.container)
 	e.Flush()
@@ -113,7 +113,7 @@ func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 
 // Render mounts node in a fresh headless terminal of the given size and returns
 // the visible text. Use [NewEnv] instead when a test renders more than once.
-func Render(t *testing.T, node trail.Node, width, height int) string {
+func Render(t *testing.T, node kitex.Node, width, height int) string {
 	t.Helper()
 	return NewEnv(t, width, height).Render(node)
 }
@@ -132,7 +132,7 @@ type App struct {
 
 // NewApp boots node in a trail instance of the given size, renders one frame, and
 // unmounts with the test.
-func NewApp(t *testing.T, node trail.Node, width, height int) *App {
+func NewApp(t *testing.T, node kitex.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
 
@@ -193,7 +193,7 @@ func (a *App) Type(text string) string {
 //
 // It returns immediately; the first frame may not be painted yet. Use [App.AwaitFrame]
 // or [App.WaitUntil] before asserting.
-func StartApp(t *testing.T, node trail.Node, width, height int) *App {
+func StartApp(t *testing.T, node kitex.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
 	ctx, cancel := context.WithCancel(t.Context())

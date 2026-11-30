@@ -8,7 +8,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 )
@@ -96,7 +95,7 @@ func Default() *Store { return defaultStore }
 
 var storeContext = kitex.CreateContext[*Store](defaultStore)
 
-func Provider(s *Store, children ...trail.Node) trail.Node {
+func Provider(s *Store, children ...kitex.Node) kitex.Node {
 	if s == nil {
 		s = defaultStore
 	}

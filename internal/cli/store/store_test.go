@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -84,20 +84,20 @@ func TestStoreProviderSelectors(t *testing.T) {
 	s.SeedQueue([]api.QueueItem{{ID: "instance-queue"}})
 	s.AppendNotice("instance-notice")
 
-	probe := trail.SimpleFC("StoreProbe", func() trail.Node {
+	probe := kitex.FC("StoreProbe", func(_ kitex.NoProps) kitex.Node {
 		hint := store.UseApp(func(state store.AppState) string { return state.Hint })
 		sess := store.UseSession(func(state store.SessionState) *api.Session { return state.Session })
 		queue := store.UseStream(func(state store.StreamState) *[]api.QueueItem { return state.Queue })
 		items := store.UseTranscript(func(state store.TranscriptState) *[]store.TranscriptItem { return state.Items })
 
 		if sess == nil || queue == nil || items == nil || len(*queue) == 0 || len(*items) == 0 {
-			return trail.Text("missing instance state")
+			return kitex.Text("missing instance state")
 		}
 
 		notice, _ := (*items)[0].Data.(store.NoticeData)
 		parts := []string{hint, sess.ID, (*queue)[0].ID, notice.Text}
 
-		return trail.Text(strings.Join(parts, " "))
+		return kitex.Text(strings.Join(parts, " "))
 	})
 
 	out := testutils.Render(t, store.Provider(store.New(), store.Provider(s, probe())), 100, 5)
@@ -105,12 +105,12 @@ func TestStoreProviderSelectors(t *testing.T) {
 		t.Fatalf("unexpected provider output: %q", out)
 	}
 
-	fallback := trail.SimpleFC("DefaultProbe", func() trail.Node {
+	fallback := kitex.FC("DefaultProbe", func(_ kitex.NoProps) kitex.Node {
 		if store.Use() == store.Default() {
-			return trail.Text("default")
+			return kitex.Text("default")
 		}
 
-		return trail.Text("unexpected instance")
+		return kitex.Text("unexpected instance")
 	})
 
 	if got := testutils.Render(t, store.Provider(s, store.Provider(nil, fallback())), 40, 5); got != "default" {

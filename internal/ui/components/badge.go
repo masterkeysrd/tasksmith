@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -42,10 +42,14 @@ type BadgeProps struct {
 	Tone  Tone
 }
 
-var Badge = trail.FC("Badge", func(props BadgeProps) trail.Node {
+func Badge(props BadgeProps) kitex.Node {
+	return badgeFC.Props(props)
+}
+
+var badgeFC = kitex.FC("Badge", func(props BadgeProps) kitex.Node {
 	s := styles.UseCommon()
 
-	return trail.Span(trail.SpanProps{Style: props.Tone.textStyle(s)},
-		trail.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
+	return kitex.Span.Style(props.Tone.textStyle(s),
+		kitex.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
 	)
 })

@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -46,7 +45,11 @@ type editRuleParams struct {
 }
 
 // PermissionBrowser renders an interactive permission configuration editor inside <Slot />.
-var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.Node {
+func PermissionBrowser(slotID string) kitex.Node {
+	return permissionBrowserFC.Props(slotID)
+}
+
+var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
@@ -69,7 +72,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 
 			return *resp, nil
 		}),
-		wind.Options{Enabled: c != nil},
+		wind.Options{Enabled: wind.Some(c != nil)},
 	)
 
 	addMutation := wind.UseMutation(func(ctx context.Context, req api.PermissionRuleRequest) *promise.Promise[any] {
@@ -162,14 +165,14 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", permsQuery.Error.Error())
 		}
-	}, []any{st, c == nil, permsQuery.IsLoading, permsQuery.IsError, permsQuery.Error})
+	}, st, c == nil, permsQuery.IsLoading, permsQuery.IsError, permsQuery.Error)
 
 	if c == nil {
 		return nil
 	}
 
 	if permsQuery.IsLoading {
-		return loadingHint("Loading permissions...")
+		return loadingHint.Props("Loading permissions...")
 	}
 
 	if permsQuery.IsError {

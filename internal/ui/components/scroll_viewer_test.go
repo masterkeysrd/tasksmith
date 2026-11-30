@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
-	harness := trail.FC("ScrollHarness", func(pageOnly bool) trail.Node {
+	harness := kitex.FC("ScrollHarness", func(pageOnly bool) kitex.Node {
 		scroll := UseScroll(ScrollOptions{
 			FollowTail: true,
 			PageOnly:   pageOnly,
@@ -22,20 +23,20 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 			scroll.HandleKey(input, k)
 		})
 
-		return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
-			trail.Text(fmt.Sprintf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll)),
-			trail.Box(trail.BoxProps{
+		return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
+			kitex.Textf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll),
+			kitex.Box(kitex.BoxProps{
 				Ref: scroll.Ref,
 				Style: style.S().
 					MaxHeight(style.Cells(5)).
 					OverflowY(style.OverflowAuto),
-			}, trail.Text("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8")),
+			}, kitex.Text("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8")),
 		)
 	})
 
 	env := testutils.NewEnv(t, 60, 12)
 
-	out := env.Render(harness(true))
+	out := env.Render(harness.Props(true))
 	if !strings.Contains(out, "pos=0 auto=true") {
 		t.Fatalf("expected initial FollowTail state, got:\n%s", out)
 	}
@@ -67,7 +68,7 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 	// Empty state renders EmptyText.
 	emptyOut := testutils.Render(t, ScrollViewer(ScrollViewerProps{
-		Header:    []trail.Node{trail.Text("Inspector")},
+		Header:    []kitex.Node{kitex.Text("Inspector")},
 		EmptyText: "(nothing to display)",
 	}), 80, 20)
 	if !strings.Contains(emptyOut, "Inspector") || !strings.Contains(emptyOut, "(nothing to display)") {
@@ -83,9 +84,9 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 	env := testutils.NewEnv(t, 80, 20)
 	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:             []trail.Node{trail.Text("Doc Viewer")},
+		Header:             []kitex.Node{kitex.Text("Doc Viewer")},
 		HeaderMarginBottom: 1,
-		Meta:               []trail.Node{trail.Text("Meta: v1")},
+		Meta:               []kitex.Node{kitex.Text("Meta: v1")},
 		Markdown:           strings.Join(lines, "\n\n"),
 		OnScroll: func(pos int) {
 			scrollPositions = append(scrollPositions, pos)
@@ -152,7 +153,7 @@ func TestScrollViewerDisabledIgnoresInput(t *testing.T) {
 	var closed, actionFired int
 	env := testutils.NewEnv(t, 80, 16)
 	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:   []trail.Node{trail.Text("Locked")},
+		Header:   []kitex.Node{kitex.Text("Locked")},
 		Markdown: "Line 1\n\nLine 2\n\nLine 3",
 		Disabled: true,
 		OnClose:  func() { closed++ },
@@ -173,10 +174,10 @@ func TestScrollViewerDisabledIgnoresInput(t *testing.T) {
 
 func TestScrollViewerCustomChildren(t *testing.T) {
 	out := testutils.Render(t, ScrollViewer(ScrollViewerProps{
-		Header: []trail.Node{trail.Text("Custom Body")},
+		Header: []kitex.Node{kitex.Text("Custom Body")},
 	},
-		trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow)}, trail.Text("Child row 1")),
-		trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow)}, trail.Text("Child row 2")),
+		kitex.Box.Style(style.S().FlexDirection(style.FlexRow), kitex.Text("Child row 1")),
+		kitex.Box.Style(style.S().FlexDirection(style.FlexRow), kitex.Text("Child row 2")),
 	), 80, 16)
 
 	for _, want := range []string{"Custom Body", "Child row 1", "Child row 2"} {

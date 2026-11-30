@@ -12,7 +12,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -39,15 +38,15 @@ func (r *Registry) handleProviders(args []string) error {
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return providersBrowser(providersBrowserProps{slotID: slotID})
+		Data: func(slotID string) kitex.Node {
+			return providersBrowser.Props(providersBrowserProps{slotID: slotID})
 		},
 	})
 
 	return nil
 }
 
-func providerStatusBadge(status string) trail.Node {
+func providerStatusBadge(status string) kitex.Node {
 	badge := uicomponents.BadgeProps{Icon: "○", Tone: uicomponents.ToneMuted}
 
 	switch status {
@@ -198,20 +197,20 @@ type providersScreenProps struct {
 	route  providerRoute
 }
 
-var providersBrowser = trail.FC("ProvidersBrowser", func(props providersBrowserProps) trail.Node {
+var providersBrowser = kitex.FC("ProvidersBrowser", func(props providersBrowserProps) kitex.Node {
 	common := styles.UseCommon()
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: providerRoute{pane: providersPaneBrowser},
-		RenderRoute: func(route flight.Route) trail.Node {
-			return trail.Box(trail.BoxProps{Style: common.Column}, providersScreen(providersScreenProps{
+		RenderRoute: func(route flight.Route) kitex.Node {
+			return kitex.Box.Style(common.Column, providersScreen.Props(providersScreenProps{
 				slotID: props.slotID, route: route.(providerRoute),
 			}))
 		},
 	})
 })
 
-var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProps) trail.Node {
+var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	c := st.Client()
@@ -242,7 +241,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			}
 			setLoading(false)
 		}()
-	}, []any{st, clientReady})
+	}, st, clientReady)
 
 	runBusy := func(key string, fn func(ctx context.Context, report func(string))) {
 		if busy() != "" || c == nil {
@@ -301,8 +300,8 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	}
 
 	route := props.route
-	leftRoute := kitex.UseMemo(func() *atomic.Bool { return new(atomic.Bool) }, []any{route})
-	kitex.UseLayoutEffectCleanup(func() func() { return func() { leftRoute.Store(true) } }, []any{route})
+	leftRoute := kitex.UseMemo(func() *atomic.Bool { return new(atomic.Bool) }, route)
+	kitex.UseLayoutEffectCleanup(func() func() { return func() { leftRoute.Store(true) } }, route)
 	popAfterSave := func() {
 		if !leftRoute.Load() {
 			nav.Pop()
@@ -320,7 +319,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		if missing {
 			nav.Pop()
 		}
-	}, []any{route, missing})
+	}, route, missing)
 
 	if missing {
 		return nil
@@ -358,7 +357,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 
 	switch route.pane {
 	case providersPaneModels:
-		return providersModelsPane(providersModelsPaneProps{
+		return providersModelsPane.Props(providersModelsPaneProps{
 			provider:  live,
 			busy:      busy(),
 			notice:    notice(),
@@ -372,14 +371,14 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			},
 		})
 	case providersPaneCatalog:
-		return providersCatalogPane(providersCatalogPaneProps{
+		return providersCatalogPane.Props(providersCatalogPaneProps{
 			client: c, provider: live, onBack: nav.Pop,
 			onAdd: func(entries []api.ProviderModelRequest, message string) {
 				updateModels(nil, entries, "", message)
 			},
 		})
 	case providersPaneAdd:
-		return providersAddPane(providersAddPaneProps{
+		return providersAddPane.Props(providersAddPaneProps{
 			client: c,
 			onBack: back,
 			onCreated: func(created api.WorkspaceProvider, verdict string) {
@@ -401,7 +400,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			}
 		}
 
-		return modelAliasEditorSlot(modelAliasEditorSlotProps{
+		return modelAliasEditorSlot.Props(modelAliasEditorSlotProps{
 			ProviderName: live.Name,
 			ModelID:      route.model,
 			ModelName:    name,
@@ -420,7 +419,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			onCancel: nav.Pop,
 		})
 	case providersPaneAuth:
-		return providerAuthView(providerAuthViewProps{
+		return providerAuthView.Props(providerAuthViewProps{
 			slotID:   props.slotID,
 			provider: route.provider,
 			onSettled: func(_ bool, message string) {
@@ -438,7 +437,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	}
 
 	if loading() {
-		return loadingHint("Loading providers…")
+		return loadingHint.Props("Loading providers…")
 	}
 
 	if c == nil {
@@ -452,7 +451,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 
 	addProvider := func() { open(providersPaneAdd, "") }
 	if len(providers()) == 0 {
-		return emptyProviderList(emptyProviderListProps{notice: notice(), add: addProvider, close: closeBrowser})
+		return emptyProviderList.Props(emptyProviderListProps{notice: notice(), add: addProvider, close: closeBrowser})
 	}
 
 	listed := providerGroupOrders(providers())
@@ -544,7 +543,7 @@ type emptyProviderListProps struct {
 	add, close func()
 }
 
-var emptyProviderList = trail.FC("EmptyProviderList", func(props emptyProviderListProps) trail.Node {
+var emptyProviderList = kitex.FC("EmptyProviderList", func(props emptyProviderListProps) kitex.Node {
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a", "n"}, Label: "Add provider", OnPress: props.add},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.close},

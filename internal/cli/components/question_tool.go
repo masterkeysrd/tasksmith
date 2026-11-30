@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -14,7 +14,11 @@ type questionToolProps struct {
 	Tool store.ToolPart
 }
 
-var questionToolWidget = trail.FC("QuestionToolWidget", func(props questionToolProps) trail.Node {
+func questionToolWidget(props questionToolProps) kitex.Node {
+	return questionToolWidgetFC.Props(props)
+}
+
+var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	input := parseToolInput[api.AskQuestionInput](tool.Call)
@@ -68,26 +72,26 @@ var questionToolWidget = trail.FC("QuestionToolWidget", func(props questionToolP
 		Foreground(scheme.Color.Text.Primary).
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
-	row := func(prefix, text string, textStyle style.Style) trail.Node {
-		return trail.Box(
-			trail.BoxProps{
+	row := func(prefix, text string, textStyle style.Style) kitex.Node {
+		return kitex.Box(
+			kitex.BoxProps{
 				Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
 			},
-			trail.Span(
-				trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre).Flex(0, 0)},
-				trail.Text(prefix),
+			kitex.Span(
+				kitex.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre).Flex(0, 0)},
+				kitex.Text(prefix),
 			),
-			trail.Span(trail.SpanProps{Style: textStyle.Flex(1, 1).MinWidth(style.Cells(0))}, trail.Text(text)),
+			kitex.Span.Style(textStyle.Flex(1, 1).MinWidth(style.Cells(0)), kitex.Text(text)),
 		)
 	}
-	headerRow := trail.Box(
-		trail.BoxProps{
+	headerRow := kitex.Box(
+		kitex.BoxProps{
 			Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
 		},
-		trail.Span(trail.SpanProps{Style: headerStyle.Flex(0, 1).MinWidth(style.Cells(0))}, trail.Text(heading)),
+		kitex.Span.Style(headerStyle.Flex(0, 1).MinWidth(style.Cells(0)), kitex.Text(heading)),
 		toolAutoApprovedBadge(tool, scheme),
 	)
-	children := []trail.Node{headerRow}
+	children := []kitex.Node{headerRow}
 
 	for i, q := range input.Questions {
 		if strings.TrimSpace(q.Question) == "" {
@@ -111,13 +115,13 @@ var questionToolWidget = trail.FC("QuestionToolWidget", func(props questionToolP
 		children = append(children, renderToolSubline(err, toolSublineLastPrefix))
 	}
 
-	return trail.Box(
-		trail.BoxProps{
+	return kitex.Box(
+		kitex.BoxProps{
 			Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)).MinWidth(style.Cells(0)),
 		},
 		children...)
 })
 
-func QuestionToolRenderer(tool store.ToolPart) trail.Node {
+func QuestionToolRenderer(tool store.ToolPart) kitex.Node {
 	return questionToolWidget(questionToolProps{Tool: tool})
 }

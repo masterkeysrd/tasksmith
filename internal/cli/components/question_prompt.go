@@ -89,7 +89,11 @@ func questionAnswerText(q api.Question, answer api.QuestionAnswer) string {
 	return strings.Join(parts, ", ")
 }
 
-var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) trail.Node {
+func QuestionPrompt(props QuestionPromptProps) kitex.Node {
+	return questionPromptFC.Props(props)
+}
+
+var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps) kitex.Node {
 	scheme := theme.UseTheme()
 	form, setForm := kitex.UseState(newQuestionForm(props.Request))
 	inputRef := kitex.UseRef[dom.Element](nil)
@@ -341,13 +345,13 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
 	activeTabStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePre)
 	inactiveTabStyle := style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePre)
-	line := func(text string, s style.Style) trail.Node {
-		return trail.Box(
-			trail.BoxProps{Style: style.S().Width(style.Percent(100))},
-			trail.Span(trail.SpanProps{Style: s}, trail.Text(text)),
+	line := func(text string, s style.Style) kitex.Node {
+		return kitex.Box(
+			kitex.BoxProps{Style: style.S().Width(style.Percent(100))},
+			kitex.Span.Style(s, kitex.Text(text)),
 		)
 	}
-	var children []trail.Node
+	var children []kitex.Node
 
 	title := req.Title
 	if title == "" {
@@ -360,11 +364,11 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 	}
 
 	if len(req.Questions) > 1 {
-		var tabs []trail.Node
+		var tabs []kitex.Node
 
 		for i, q := range req.Questions {
 			if i > 0 {
-				tabs = append(tabs, trail.Span(trail.SpanProps{Style: inactiveTabStyle}, trail.Text("  ")))
+				tabs = append(tabs, kitex.Span.Style(inactiveTabStyle, kitex.Text("  ")))
 			}
 			label := fmt.Sprintf("%d %s", i+1, questionLabel(q))
 			tabStyle := inactiveTabStyle
@@ -373,19 +377,19 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 				label = "[" + label + "]"
 				tabStyle = activeTabStyle
 			}
-			tabs = append(tabs, trail.Span(trail.SpanProps{Style: tabStyle}, trail.Text(label)))
+			tabs = append(tabs, kitex.Span.Style(tabStyle, kitex.Text(label)))
 		}
 
 		review, reviewStyle := "Review", inactiveTabStyle
 		if f.step == len(req.Questions) {
 			review, reviewStyle = "[Review]", activeTabStyle
 		}
-		tabs = append(tabs, trail.Span(trail.SpanProps{Style: inactiveTabStyle}, trail.Text("  ")),
-			trail.Span(trail.SpanProps{Style: reviewStyle}, trail.Text(review)))
+		tabs = append(tabs, kitex.Span.Style(inactiveTabStyle, kitex.Text("  ")),
+			kitex.Span.Style(reviewStyle, kitex.Text(review)))
 		children = append(
 			children,
-			trail.Box(
-				trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1)},
+			kitex.Box(
+				kitex.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1)},
 				tabs...),
 		)
 	}
@@ -396,9 +400,9 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 		for i, q := range req.Questions {
 			children = append(
 				children,
-				trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
-					trail.Span(trail.SpanProps{Style: secondary}, trail.Text(questionLabel(q)+": ")),
-					trail.Span(trail.SpanProps{Style: answerStyle}, trail.Text(questionAnswerText(q, f.answers[i]))),
+				kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
+					kitex.Span.Style(secondary, kitex.Text(questionLabel(q)+": ")),
+					kitex.Span.Style(answerStyle, kitex.Text(questionAnswerText(q, f.answers[i]))),
 				),
 			)
 		}
@@ -447,71 +451,67 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 		if f.editing && !f.canceling {
 			children = append(
 				children,
-				trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
-					trail.Span(trail.SpanProps{Style: primary}, trail.Text("Answer: ")),
+				kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
+					kitex.Span.Style(primary, kitex.Text("Answer: ")),
 					kitex.Input(kitex.InputProps{Ref: inputRef, Value: f.input, Style: answerStyle.Flex(1),
-						OnChange: func(e event.Event) {
-							if ie, ok := e.(*event.InputEvent); ok {
-								n := form()
-								n.input = ie.Value
-								setForm(n)
-							}
+						OnValueChange: func(val string) {
+							n := form()
+							n.input = val
+							setForm(n)
 						},
-						OnKeyDown: func(e event.Event) {
-							if ke, ok := e.(*event.KeyEvent); ok {
-								switch {
-								case ke.MatchString("enter"):
-									e.PreventDefault()
-									e.StopPropagation()
-									commitInput()
-								case ke.MatchString("tab") &&
-									!ke.MatchString("shift+tab") &&
-									q.Type == string(api.QuestionTypeText) &&
-									len(req.Questions) > 1:
-									e.PreventDefault()
-									e.StopPropagation()
+						OnKeyDown: func(ke *event.KeyEvent) {
+							switch {
+							case ke.MatchString("enter"):
+								ke.PreventDefault()
+								ke.StopPropagation()
+								commitInput()
+							case ke.MatchString("tab") &&
+								!ke.MatchString("shift+tab") &&
+								q.Type == string(api.QuestionTypeText) &&
+								len(req.Questions) > 1:
+								ke.PreventDefault()
+								ke.StopPropagation()
 
-									n := clone()
-									if strings.TrimSpace(n.input) == "" {
-										n.err = "Enter an answer."
-									} else {
-										n.answers[n.step].Text = strings.TrimSpace(n.input)
-										n.answered[n.step] = true
-										move(&n, n.step+1)
+								n := clone()
+								if strings.TrimSpace(n.input) == "" {
+									n.err = "Enter an answer."
+								} else {
+									n.answers[n.step].Text = strings.TrimSpace(n.input)
+									n.answered[n.step] = true
+									move(&n, n.step+1)
 
-										if n.step == len(req.Questions) {
-											for i, answered := range n.answered {
-												if !answered {
-													move(&n, i)
-													n.err = "Answer this question before continuing."
+									if n.step == len(req.Questions) {
+										for i, answered := range n.answered {
+											if !answered {
+												move(&n, i)
+												n.err = "Answer this question before continuing."
 
-													break
-												}
+												break
 											}
 										}
 									}
-									setForm(n)
-								case ke.MatchString("shift+tab") &&
-									q.Type == string(api.QuestionTypeText) &&
-									f.step > 0:
-									e.PreventDefault()
-									e.StopPropagation()
-									n := clone()
-									n.answers[n.step].Text = n.input
-									move(&n, n.step-1)
-									setForm(n)
-								case ke.MatchString("esc", "escape"):
-									e.PreventDefault()
-									e.StopPropagation()
-
-									n := form()
-									if q.Type == string(api.QuestionTypeText) {
-										n.canceling = true
-									} else {
-										n.editing = false
-									}
-									setForm(n)
 								}
+								setForm(n)
+							case ke.MatchString("shift+tab") &&
+								q.Type == string(api.QuestionTypeText) &&
+								f.step > 0:
+								ke.PreventDefault()
+								ke.StopPropagation()
+								n := clone()
+								n.answers[n.step].Text = n.input
+								move(&n, n.step-1)
+								setForm(n)
+							case ke.MatchString("esc", "escape"):
+								ke.PreventDefault()
+								ke.StopPropagation()
+
+								n := form()
+								if q.Type == string(api.QuestionTypeText) {
+									n.canceling = true
+								} else {
+									n.editing = false
+								}
+								setForm(n)
 							}
 						},
 					}),
@@ -552,8 +552,8 @@ var QuestionPrompt = trail.FC("QuestionPrompt", func(props QuestionPromptProps) 
 		children = append(children, components.KeyboardHint(components.KeyboardHintProps{Bindings: bindings}))
 	}
 
-	return trail.Box(
-		trail.BoxProps{
+	return kitex.Box(
+		kitex.BoxProps{
 			Style: style.S().
 				Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
 				Padding(0, 1).

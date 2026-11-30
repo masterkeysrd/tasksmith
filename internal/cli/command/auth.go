@@ -10,7 +10,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -96,8 +95,8 @@ func (r *Registry) completeOAuthProviders(
 func EnqueueProviderAuthFor(st *store.Store, provider string) {
 	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return providerAuthView(providerAuthViewProps{
+		Data: func(slotID string) kitex.Node {
+			return providerAuthView.Props(providerAuthViewProps{
 				slotID:   slotID,
 				provider: provider,
 			})
@@ -455,11 +454,11 @@ type providerAuthViewProps struct {
 // providerAuthView is the /login screen: the page to open, a way to copy it
 // when no browser appeared, and a field to paste the redirect back when the
 // browser could not reach the daemon's callback listener.
-var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewProps) trail.Node {
+var providerAuthView = kitex.FC("ProviderAuthView", func(props providerAuthViewProps) kitex.Node {
 	st := store.Use()
 	reported, setReported := kitex.UseState(false)
 
-	authStore := kitex.UseMemo(newProviderAuthStore, []any{})
+	authStore := kitex.UseMemo(newProviderAuthStore)
 	state := kites.Use(authStore, func(s providerAuthState) providerAuthState { return s })
 
 	provider := strings.TrimSpace(props.provider)
@@ -471,7 +470,7 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 	kitex.UseEffectCleanup(func() func() {
 		flowRef.Current = startProviderAuthFlow(st, provider, authStore)
 		return flowRef.Current.cancel
-	}, []any{st})
+	}, st)
 
 	// A sign-in that finishes while the screen is open reports itself once in
 	// the timeline (or hands off to the hosting pane) so the outcome is
@@ -508,7 +507,7 @@ var providerAuthView = trail.FC("ProviderAuthView", func(props providerAuthViewP
 			}
 		}
 		st.RemoveSlot(props.slotID)
-	}, []any{st, state.settled, state.report})
+	}, st, state.settled, state.report)
 
 	closeView := func() {
 		if flowRef.Current != nil {

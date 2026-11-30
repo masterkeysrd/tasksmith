@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -15,7 +16,7 @@ import (
 
 func TestQuestionToolWidget(t *testing.T) {
 	rawRender := renderComponent(t, 100)
-	render := func(node trail.Node) string {
+	render := func(node kitex.Node) string {
 		lines := strings.Split(rawRender(node), "\n")
 		for i := range lines {
 			lines[i] = strings.TrimRight(lines[i], " ")
@@ -96,7 +97,9 @@ func TestQuestionToolColors(t *testing.T) {
 		Request:  api.QuestionRequest{Questions: []api.Question{{Type: "text", Question: "Why?"}}},
 		Response: api.QuestionResponse{Answers: []api.QuestionAnswer{{Question: "Why?", Text: "Because"}}},
 	}}
-	app := trail.SimpleFC("QuestionToolTest", func() trail.Node { return MessageTool(MessageToolProps{Tool: tool}) })
+	app := kitex.FC("QuestionToolTest", func(_ kitex.NoProps) kitex.Node {
+		return MessageTool(MessageToolProps{Tool: tool})
+	})
 
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -252,7 +252,7 @@ func renderStatusRow(
 	row []store.StatusLineSegmentID,
 	fields map[store.StatusLineSegmentID]statusField,
 	canOpenWarnings bool,
-) trail.Node {
+) kitex.Node {
 	rightSeparator := ""
 	if index > 0 {
 		rightSeparator = " · "
@@ -274,42 +274,41 @@ func renderStatusRow(
 		rightStyle = rightStyle.Gap(0)
 	}
 
-	children := make([]trail.Node, 0, len(parts))
+	children := make([]kitex.Node, 0, len(parts))
 	for i, part := range parts {
 		if i > rightFrom && rightSeparator != "" {
-			children = append(children, trail.Span(trail.SpanProps{
-				Style: style.S().WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text(rightSeparator)))
+			children = append(children, kitex.Span.Style(
+				style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text(rightSeparator)))
 		}
 
-		props := trail.SpanProps{
+		props := kitex.SpanProps{
 			Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(part.color).Bold(part.bold),
 		}
 		if part.id == store.StatusLineWarnings && canOpenWarnings {
-			props.OnClick = func(event.Event) { OpenWarnings(st) }
+			props.OnClick = func(*event.MouseEvent) { OpenWarnings(st) }
 		}
-		children = append(children, trail.Span(props, trail.Text(part.text)))
+		children = append(children, kitex.Span(props, kitex.Text(part.text)))
 	}
 
 	fullWidth := rowStyle.Width(style.Percent(100)).JustifyContent(style.JustifyBetween)
 	if rightFrom == 0 {
-		return trail.Box(
-			trail.BoxProps{Style: rightStyle.Width(style.Percent(100)).JustifyContent(style.JustifyEnd)},
+		return kitex.Box(
+			kitex.BoxProps{Style: rightStyle.Width(style.Percent(100)).JustifyContent(style.JustifyEnd)},
 			children...)
 	}
 
 	if len(children) == 1 {
-		return trail.Box(trail.BoxProps{Style: fullWidth}, children[0])
+		return kitex.Box.Style(fullWidth, children[0])
 	}
-	right := trail.Box(trail.BoxProps{Style: rightStyle}, children[rightFrom:]...)
+	right := kitex.Box.Style(rightStyle, children[rightFrom:]...)
 
-	return trail.Box(trail.BoxProps{Style: fullWidth}, children[0], right)
+	return kitex.Box.Style(fullWidth, children[0], right)
 }
 
-var DefaultStatusLine = trail.SimpleFC("DefaultStatusLine", func() trail.Node {
+var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	scheme := theme.UseTheme()
-	width := trail.UseWindowSize().Width
+	width := kitex.UseViewportSize().Width
 	cfg := store.UseStatusLine()
 	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
 	hint := store.UseApp(func(s store.AppState) string { return s.Hint })
@@ -369,7 +368,7 @@ var DefaultStatusLine = trail.SimpleFC("DefaultStatusLine", func() trail.Node {
 		fields[store.StatusLineTokens] = statusField{full: "Tokens " + text, compact: text, color: secondary}
 	}
 
-	rows := make([]trail.Node, 0, len(cfg.Rows))
+	rows := make([]kitex.Node, 0, len(cfg.Rows))
 
 	restricted := store.UseApp(func(s store.AppState) bool { return s.IsRestricted })
 	for i, row := range cfg.Rows {
@@ -397,8 +396,8 @@ var DefaultStatusLine = trail.SimpleFC("DefaultStatusLine", func() trail.Node {
 		return nil
 	}
 
-	return trail.Box(
-		trail.BoxProps{
+	return kitex.Box(
+		kitex.BoxProps{
 			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn).Width(style.Percent(100)),
 		},
 		rows...)

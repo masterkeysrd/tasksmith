@@ -60,7 +60,7 @@ type pickerModalState struct {
 type PickerProps struct {
 	Title    string
 	Subtitle string // Optional muted line under the title (e.g. an item count)
-	Header   trail.Node
+	Header   kitex.Node
 	Options  []components.Option
 	// MaxVisible limits options before scrolling (defaults to components.DefaultPickerMaxVisible).
 	MaxVisible int
@@ -147,9 +147,13 @@ func filterOptions(opts []components.Option, query string) []components.Option {
 
 // Picker is a trail functional component managing interactive item selection,
 // filtering, custom actions, and keyboard navigation.
-var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
+func Picker(props PickerProps) kitex.Node {
+	return pickerFC.Props(props)
+}
+
+var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	filter, setFilter := kitex.UseState("")
 	modal, setModal := kitex.UseState(pickerModalState{mode: pickerModeBrowse})
@@ -158,13 +162,11 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 	filterInputRef := kitex.UseRef[dom.Element](nil)
 	actionInputRef := kitex.UseRef[dom.Element](nil)
 
-	// []any{} (not nil) so this fires once when the picker opens. A nil deps slice
-	// makes the effect re-run after every render, which re-fires OnOpen.
 	kitex.UseEffect(func() {
 		if props.OnOpen != nil {
 			props.OnOpen()
 		}
-	}, []any{})
+	})
 
 	st := modal()
 	trail.UseFocus(filterInputRef, trail.FocusOptions{
@@ -178,7 +180,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 
 	filtered := kitex.UseMemo(func() []components.Option {
 		return filterOptions(props.Options, filter())
-	}, []any{props.Options, filter()})
+	}, props.Options, filter())
 
 	cursor := components.UseCursor(len(filtered), initialCursor(props.Options))
 	cur := cursor.Index
@@ -297,16 +299,14 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 		}
 	})
 
-	var rows []trail.Node
+	var rows []kitex.Node
 
 	// Title
 	if props.Title != "" {
 		titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-		rows = append(rows, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(trail.SpanProps{
-			Style: titleStyle,
-		}, trail.Text(props.Title))))
+		rows = append(rows, kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow), kitex.Span.Style(
+				titleStyle, kitex.Text(props.Title))))
 	}
 
 	// Subtitle
@@ -317,11 +317,9 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 		if !props.Filterable {
 			subtitleMargin = subtitleMargin.Margin(0, 0, 1, 0)
 		}
-		rows = append(rows, trail.Box(trail.BoxProps{
-			Style: subtitleMargin,
-		}, trail.Span(trail.SpanProps{
-			Style: subtitleStyle,
-		}, trail.Text(props.Subtitle))))
+		rows = append(rows, kitex.Box.Style(
+			subtitleMargin, kitex.Span.Style(
+				subtitleStyle, kitex.Text(props.Subtitle))))
 	}
 
 	// Filter input row
@@ -332,32 +330,26 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 			Flex(0, 0).
 			WhiteSpace(style.WhiteSpacePre).
 			Foreground(scheme.Color.Text.Primary)
-		rows = append(rows, trail.Box(trail.BoxProps{
-			Style: style.S().
+		rows = append(rows, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				AlignItems(style.AlignCenter).
 				Width(style.Percent(100)),
-		},
-			trail.Span(trail.SpanProps{
-				Style: filterPromptStyle,
-			}, trail.Text("Filter:")),
+			kitex.Span.Style(
+				filterPromptStyle, kitex.Text("Filter:")),
 			kitex.Input(kitex.InputProps{
 				Ref:   filterInputRef,
 				Value: filter(),
 				Style: style.S().Flex(1),
-				OnChange: func(e event.Event) {
-					if ie, ok := e.(*event.InputEvent); ok {
-						setFilter(ie.Value)
-						cursor.Set(0)
-					}
+				OnValueChange: func(val string) {
+					setFilter(val)
+					cursor.Set(0)
 				},
-				OnKeyDown: func(e event.Event) {
-					if ke, ok := e.(*event.KeyEvent); ok {
-						if handleBrowseKey(*ke) {
-							e.PreventDefault()
-							e.StopPropagation()
-						}
+				OnKeyDown: func(ke *event.KeyEvent) {
+					if handleBrowseKey(*ke) {
+						ke.PreventDefault()
+						ke.StopPropagation()
 					}
 				},
 			}),
@@ -397,11 +389,9 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 				detail = format.CompactSingleLine(detail, winSize.Width-2)
 			}
 			footerStyle := style.S().Margin(1, 0, 0, 0).Foreground(scheme.Color.Text.Muted)
-			rows = append(rows, trail.Box(trail.BoxProps{
-				Style: style.S().FlexDirection(style.FlexRow),
-			}, trail.Span(trail.SpanProps{
-				Style: footerStyle.WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text("  "+detail))))
+			rows = append(rows, kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow), kitex.Span.Style(
+					footerStyle.WhiteSpace(style.WhiteSpacePre), kitex.Text("  "+detail))))
 		}
 	}
 
@@ -414,15 +404,12 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 		}
 		warnStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary)
 		hintStyle := style.S().Foreground(scheme.Color.Text.Secondary)
-		rows = append(rows, trail.Newline(1), trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		},
-			trail.Span(trail.SpanProps{
-				Style: warnStyle,
-			}, trail.Text("? "+promptText+" ")),
-			trail.Span(trail.SpanProps{
-				Style: hintStyle,
-			}, trail.Text("(y/N)")),
+		rows = append(rows, trail.Newline(1), kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow),
+			kitex.Span.Style(
+				warnStyle, kitex.Text("? "+promptText+" ")),
+			kitex.Span.Style(
+				hintStyle, kitex.Text("(y/N)")),
 		))
 
 	case pickerModeInput:
@@ -432,45 +419,39 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 			Flex(0, 0).
 			WhiteSpace(style.WhiteSpacePre).
 			Foreground(scheme.Color.Icon.Primary)
-		rows = append(rows, trail.Newline(1), trail.Box(trail.BoxProps{
-			Style: style.S().
+		rows = append(rows, trail.Newline(1), kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				AlignItems(style.AlignCenter).
 				Width(style.Percent(100)),
-		},
-			trail.Span(trail.SpanProps{
-				Style: infoStyle,
-			}, trail.Text(st.activeInput.Prompt)),
+			kitex.Span.Style(
+				infoStyle, kitex.Text(st.activeInput.Prompt)),
 			kitex.Input(kitex.InputProps{
 				Ref:   actionInputRef,
 				Value: st.inputVal,
 				Style: style.S().Flex(1),
-				OnChange: func(e event.Event) {
-					if ie, ok := e.(*event.InputEvent); ok {
-						current := modal()
-						current.inputVal = ie.Value
-						setModal(current)
-					}
+				OnValueChange: func(val string) {
+					current := modal()
+					current.inputVal = val
+					setModal(current)
 				},
-				OnKeyDown: func(e event.Event) {
-					if ke, ok := e.(*event.KeyEvent); ok {
-						switch {
-						case ke.MatchString("enter"):
-							e.PreventDefault()
-							e.StopPropagation()
+				OnKeyDown: func(ke *event.KeyEvent) {
+					switch {
+					case ke.MatchString("enter"):
+						ke.PreventDefault()
+						ke.StopPropagation()
 
-							current := modal()
-							if current.activeInput.OnSubmit != nil {
-								current.activeInput.OnSubmit(current.targetOpt, current.inputVal)
-							}
-							setModal(pickerModalState{mode: pickerModeBrowse})
-
-						case ke.MatchString("esc", "escape"):
-							e.PreventDefault()
-							e.StopPropagation()
-							setModal(pickerModalState{mode: pickerModeBrowse})
+						current := modal()
+						if current.activeInput.OnSubmit != nil {
+							current.activeInput.OnSubmit(current.targetOpt, current.inputVal)
 						}
+						setModal(pickerModalState{mode: pickerModeBrowse})
+
+					case ke.MatchString("esc", "escape"):
+						ke.PreventDefault()
+						ke.StopPropagation()
+						setModal(pickerModalState{mode: pickerModeBrowse})
 					}
 				},
 			}),
@@ -499,7 +480,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 
 	if n := notice(); n != "" {
 		noticeStyle := style.S().Margin(1, 0, 0, 0).Foreground(scheme.Color.Text.Secondary)
-		rows = append(rows, trail.Span(trail.SpanProps{Style: noticeStyle}, trail.Text("  "+n)))
+		rows = append(rows, kitex.Span.Style(noticeStyle, kitex.Text("  "+n)))
 	}
 
 	rows = append(rows, components.KeyboardHint(components.KeyboardHintProps{
@@ -508,10 +489,9 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 
 	border := style.SingleBorder().Top(true).Bottom(false).Left(false).Right(false).Color(scheme.Color.Border.Default)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Border(border).
 			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn),
-	}, rows...)
+			FlexDirection(style.FlexColumn), rows...)
 })

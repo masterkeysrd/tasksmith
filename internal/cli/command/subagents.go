@@ -28,7 +28,7 @@ func (r *Registry) registerSubagentCommands() {
 		r.store.EnqueueSlot(store.SlotItem{
 			ID:   "subagent-viewer-" + subagentID,
 			Kind: store.SlotKindPicker,
-			Data: func(slotID string) trail.Node {
+			Data: func(slotID string) kitex.Node {
 				return SubagentViewer(SubagentViewerProps{
 					SubagentID: subagentID,
 					OnClose: func() {
@@ -102,7 +102,11 @@ func newSubagentViewerStyles(s *theme.Scheme) subagentViewerStyles {
 }
 
 // SubagentViewer renders a live, non-static, navigable chat view of a subagent session.
-var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) trail.Node {
+func SubagentViewer(props SubagentViewerProps) kitex.Node {
+	return subagentViewerFC.Props(props)
+}
+
+var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps) kitex.Node {
 	st := store.Use()
 	sheet := styles.Use(newSubagentViewerStyles)
 	allSubs := store.UseSubagents()
@@ -122,12 +126,12 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 
 	conv := kitex.UseMemo(func() *store.SubagentConversation {
 		return st.NewSubagentConversation(props.SubagentID)
-	}, []any{st, props.SubagentID})
+	}, st, props.SubagentID)
 
 	rev, setRev := kitex.UseState(0)
 	revCounter := kitex.UseMemo(func() *atomic.Int64 {
 		return &atomic.Int64{}
-	}, []any{props.SubagentID})
+	}, props.SubagentID)
 	bumpRev := func() {
 		setRev(int(revCounter.Add(1)))
 	}
@@ -169,7 +173,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 		}()
 
 		return cancel
-	}, []any{st, props.SubagentID})
+	}, st, props.SubagentID)
 
 	var perms []api.PermissionRequest
 	var questions []api.QuestionRequest
@@ -244,35 +248,28 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 	}
 	agentColor := components.SubagentColor(sheet.scheme, agentName)
 
-	headerChildren := []trail.Node{
-		trail.Span(trail.SpanProps{
-			Style: sheet.Title.Foreground(agentColor),
-		}, trail.Text("@"+agentName)),
+	headerChildren := []kitex.Node{
+		kitex.Span.Style(sheet.Title.Foreground(agentColor), kitex.Text("@"+agentName)),
 	}
 	if sub != nil {
 		headerChildren = append(headerChildren, components.SubagentModelBadge(sheet.scheme, *sub))
 	}
 
-	headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
-		Style: sheet.Title,
-	}, trail.Text(" · "+title+" ("+formatSubagentStatus(status)+")")))
+	headerChildren = append(
+		headerChildren,
+		kitex.Span.Style(sheet.Title, kitex.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
+	)
 	if isWorktree {
-		headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
-			Style: sheet.Secondary,
-		}, trail.Text(" · worktree")))
+		headerChildren = append(headerChildren, kitex.Span.Style(sheet.Secondary, kitex.Text(" · worktree")))
 	}
 
 	if !scroll.AutoScroll && scroll.Pos > 0 {
-		headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
-			Style: sheet.Secondary,
-		}, trail.Text(" [scrolled up]")))
+		headerChildren = append(headerChildren, kitex.Span.Style(sheet.Secondary, kitex.Text(" [scrolled up]")))
 	}
 
-	headerNode := trail.Box(trail.BoxProps{
-		Style: sheet.header,
-	}, headerChildren...)
+	headerNode := kitex.Box.Style(sheet.header, headerChildren...)
 
-	chatChildren := make([]trail.Node, 0)
+	chatChildren := make([]kitex.Node, 0)
 	for _, msg := range conv.Messages() {
 		chatChildren = append(chatChildren, components.Message(components.MessageProps{Message: msg}))
 	}
@@ -300,12 +297,12 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 		chatChildren = append(chatChildren, components.Spinner(spinnerProps))
 	}
 
-	chatBox := trail.Box(trail.BoxProps{
+	chatBox := kitex.Box(kitex.BoxProps{
 		Ref:   scroll.Ref,
 		Style: sheet.chat,
 	}, chatChildren...)
 
-	var promptNode trail.Node
+	var promptNode kitex.Node
 	if len(perms) > 0 {
 		promptNode = components.PermissionPrompt(components.PermissionPromptProps{
 			Request: perms[0],
@@ -362,7 +359,7 @@ type emptySubagentsViewProps struct {
 	onToggle        func()
 }
 
-var emptySubagentsView = trail.FC("EmptySubagentsView", func(props emptySubagentsViewProps) trail.Node {
+var emptySubagentsView = kitex.FC("EmptySubagentsView", func(props emptySubagentsViewProps) kitex.Node {
 	st := store.Use()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a"}, Label: props.toggleLabel, Disabled: !props.hasAllSubagents, OnPress: props.onToggle},
@@ -383,29 +380,33 @@ type subagentsListProps struct {
 }
 
 // SubagentsBrowser renders an interactive subagents list and inline live viewer inside <Slot />.
-var SubagentsBrowser = trail.FC("SubagentsBrowser", func(slotID string) trail.Node {
+func SubagentsBrowser(slotID string) kitex.Node {
+	return subagentsBrowserFC.Props(slotID)
+}
+
+var subagentsBrowserFC = kitex.FC("SubagentsBrowser", func(slotID string) kitex.Node {
 	showAll, setShowAll := kitex.UseState(false)
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: subagentsListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
+		RenderRoute: func(route flight.Route) kitex.Node {
 			if detail, ok := route.(subagentDetailRoute); ok {
-				return subagentDetailView(detail.ID)
+				return subagentDetailView.Props(detail.ID)
 			}
 
-			return subagentsList(subagentsListProps{
+			return subagentsList.Props(subagentsListProps{
 				slotID: slotID, showAll: showAll(), onToggle: func() { setShowAll(!showAll()) },
 			})
 		},
 	})
 })
 
-var subagentDetailView = trail.FC("SubagentDetailView", func(id string) trail.Node {
+var subagentDetailView = kitex.FC("SubagentDetailView", func(id string) kitex.Node {
 	nav := flight.UseNavigation()
 	return SubagentViewer(SubagentViewerProps{SubagentID: id, OnClose: nav.Pop})
 })
 
-var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) trail.Node {
+var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
@@ -438,7 +439,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 			emptyMsg = "  No running subagents."
 		}
 
-		return emptySubagentsView(emptySubagentsViewProps{
+		return emptySubagentsView.Props(emptySubagentsViewProps{
 			slotID:          props.slotID,
 			title:           title,
 			emptyMsg:        emptyMsg,

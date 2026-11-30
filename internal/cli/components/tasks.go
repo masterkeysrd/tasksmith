@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -18,7 +17,11 @@ type tasksBarProps struct {
 	Tasks     []api.Task
 }
 
-var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
+func tasksBar(props tasksBarProps) kitex.Node {
+	return tasksBarFC.Props(props)
+}
+
+var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	tick, setTick := kitex.UseState(0)
@@ -26,7 +29,7 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 		if len(props.Subagents) > 0 {
 			setTick(tick() + 1)
 		}
-	}, time.Second, []any{len(props.Subagents)})
+	}, time.Second, len(props.Subagents))
 
 	dotStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpaceNoWrap).Foreground(scheme.Color.Icon.Primary)
 	timeStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpaceNoWrap).Foreground(scheme.Color.Text.Secondary)
@@ -45,7 +48,7 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 
 	border := style.SingleBorder().Top(false).Bottom(true).Left(false).Right(false).Color(scheme.Color.Border.Default)
 
-	rows := make([]trail.Node, 0, len(props.Subagents)+len(props.Tasks))
+	rows := make([]kitex.Node, 0, len(props.Subagents)+len(props.Tasks))
 
 	for _, sub := range props.Subagents {
 		agentColor := SubagentColor(scheme, sub.Config.Agent)
@@ -65,8 +68,8 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := trail.Box(
-			trail.BoxProps{
+		subagentRow := kitex.Box(
+			kitex.BoxProps{
 				Style: style.S().
 					Display(style.DisplayFlex).
 					FlexDirection(style.FlexRow).
@@ -74,42 +77,41 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 					MinWidth(style.Cells(0)).
 					Overflow(style.OverflowHidden),
 			},
-			trail.Span(
-				trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor)},
-				trail.Text("● "),
+			kitex.Span(
+				kitex.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor)},
+				kitex.Text("● "),
 			),
-			trail.Span(
-				trail.SpanProps{
+			kitex.Span(
+				kitex.SpanProps{
 					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
 				},
-				trail.Text("Agent("),
+				kitex.Text("Agent("),
 			),
-			trail.Span(
-				trail.SpanProps{
+			kitex.Span(
+				kitex.SpanProps{
 					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor),
 				},
-				trail.Text(sub.Config.Agent),
+				kitex.Text(sub.Config.Agent),
 			),
-			trail.Span(
-				trail.SpanProps{Style: summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre)},
-				trail.Text(": "+title+")"),
+			kitex.Span(
+				kitex.SpanProps{Style: summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre)},
+				kitex.Text(": "+title+")"),
 			),
 			SubagentModelBadge(scheme, sub),
-			trail.Span(trail.SpanProps{
-				Style: style.S().
+			kitex.Span.Style(
+				style.S().
 					Flex(1, 1).
 					MinWidth(style.Cells(0)).
 					Margin(0, 0, 0, 2).
 					WhiteSpace(style.WhiteSpaceNoWrap).
 					Overflow(style.OverflowHidden).
 					TextOverflow(style.TextOverflowEllipsis).
-					Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(activity)),
-			trail.Span(
-				trail.SpanProps{
+					Foreground(scheme.Color.Text.Secondary), kitex.Text(activity)),
+			kitex.Span(
+				kitex.SpanProps{
 					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary),
 				},
-				trail.Text(" · "+elapsed),
+				kitex.Text(" · "+elapsed),
 			),
 		)
 		rows = append(rows, subagentRow)
@@ -135,30 +137,28 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 			summaryText = t.ID
 		}
 
-		rowChildren := []trail.Node{
-			trail.Span(trail.SpanProps{Style: dotStyle}, trail.Text("● ")),
-			trail.Span(trail.SpanProps{Style: timeStyle}, trail.Text("["+timeStr+"] ")),
-			trail.Span(trail.SpanProps{Style: summaryStyle}, trail.Text(summaryText)),
-			trail.Span(trail.SpanProps{Style: statusStyle}, trail.Text(string(t.Status))),
+		rowChildren := []kitex.Node{
+			kitex.Span.Style(dotStyle, kitex.Text("● ")),
+			kitex.Span.Style(timeStyle, kitex.Text("["+timeStr+"] ")),
+			kitex.Span.Style(summaryStyle, kitex.Text(summaryText)),
+			kitex.Span.Style(statusStyle, kitex.Text(string(t.Status))),
 		}
 
-		rows = append(rows, trail.Box(trail.BoxProps{
-			Style: style.S().
+		rows = append(rows, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				Width(style.Percent(100)).
 				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
-		}, rowChildren...))
+				Overflow(style.OverflowHidden), rowChildren...))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Border(border).
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)),
-	}, rows...)
+			Width(style.Percent(100)), rows...)
 })
 
 // subagentActivityText describes what a running subagent is doing. The daemon
@@ -193,7 +193,7 @@ func subagentActivityText(sub api.Session) string {
 }
 
 // Tasks renders an indicator list of active background tasks and running subagents.
-var Tasks = trail.SimpleFC("Tasks", func() trail.Node {
+var Tasks = kitex.FC("Tasks", func(_ kitex.NoProps) kitex.Node {
 	hasActiveSlot := store.UseHasActiveSlot()
 	runningSubs := store.UseRunningSubagents()
 

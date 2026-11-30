@@ -28,7 +28,7 @@ func isCtrlC(k event.KeyEvent) bool {
 	return k.Code == key.CtrlC || k.MatchString("ctrl+c")
 }
 
-var appContent = trail.SimpleFC("AppContent", func() trail.Node {
+var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	app := trail.UseApp()
 	doc := kitex.UseDocument()
@@ -39,21 +39,20 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		if d := doc(); d != nil {
 			d.SetClipboardProvider(clipboard.New())
 		}
-	}, []any{})
+	})
 
 	kitex.UseLayoutEffect(func() {
 		if exitRequested && app != nil {
 			app.Exit(nil)
 		}
-	}, []any{exitRequested})
+	}, exitRequested)
 
 	onboardingActive := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
 	if onboardingActive {
-		return trail.Box(trail.BoxProps{
-			Style: style.S().
+		return kitex.Box.Style(
+			style.S().
 				FlexDirection(style.FlexColumn).
 				Width(style.Percent(100)),
-		},
 			components.OnboardingWizard(components.OnboardingWizardProps{
 				Client: st.Client(),
 				OnFinish: func() {
@@ -98,7 +97,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		r.RegisterWorkspace(cmds, sks)
 
 		return r
-	}, []any{st, commands, skills})
+	}, st, commands, skills)
 
 	engine := kitex.UseMemo(func() *autocomplete.Engine {
 		e := autocomplete.New()
@@ -107,11 +106,11 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		}
 
 		return e
-	}, []any{registry})
+	}, registry)
 
 	views := kitex.UseMemo(func() map[string]uicomponents.AutocompleteView {
 		return command.CompletionViews(mode)
-	}, []any{mode})
+	}, mode)
 
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if isCtrlC(k) {
@@ -125,17 +124,16 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		}
 	})
 
-	trail.UseTimeout(func() {
+	kitex.UseTimeout(func() {
 		if st.GetApp().CtrlCPending {
 			st.SetCtrlCPending(false)
 		}
-	}, CtrlCTimeout, []any{st, ctrlCPending})
+	}, CtrlCTimeout, st, ctrlCPending)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)),
-	},
 		components.Transcript(),
 		components.ActiveStream(),
 		components.Queue(),
@@ -190,10 +188,15 @@ type AppProps struct {
 }
 
 // App is the root REPL UI component, wrapped in a wind.Provider.
-var App = trail.FC("App", func(props AppProps) trail.Node {
+func App(props AppProps) kitex.Node {
+	return appFC.Props(props)
+}
+
+var appFC = kitex.FC("App", func(props AppProps) kitex.Node {
 	queryClient := kitex.UseMemo(func() *wind.Client {
 		return wind.NewClient()
-	}, []any{})
+	})
+	kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)
 
 	// TerminalStatus mounts beside the app rather than inside it because the
 	// onboarding wizard swaps the whole content subtree, and terminal status

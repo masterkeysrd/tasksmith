@@ -69,7 +69,7 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 	})
 
 	b := mock.New(80, 24)
-	app := trail.SimpleFC("TestSlotApp", func() kitex.Node {
+	app := kitex.FC("TestSlotApp", func(_ kitex.NoProps) kitex.Node {
 		return Slot()
 	})
 
@@ -156,7 +156,7 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 	})
 
 	b := mock.New(90, 30)
-	app := trail.SimpleFC("TestSlotPlanApp", func() kitex.Node {
+	app := kitex.FC("TestSlotPlanApp", func(_ kitex.NoProps) kitex.Node {
 		return Slot()
 	})
 

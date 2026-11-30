@@ -1,7 +1,7 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -20,7 +20,11 @@ type KeyboardHintProps struct {
 // KeyboardHint renders a "Keyboard: <key> <label>  ..." bar with keys
 // highlighted in the primary icon color, wrapping whole key/label pairs onto
 // continuation lines aligned after the "Keyboard: " gutter on narrow screens.
-var KeyboardHint = trail.FC("KeyboardHint", func(props KeyboardHintProps) trail.Node {
+func KeyboardHint(props KeyboardHintProps) kitex.Node {
+	return keyboardHintFC.Props(props)
+}
+
+var keyboardHintFC = kitex.FC("KeyboardHint", func(props KeyboardHintProps) kitex.Node {
 	if len(props.Bindings) == 0 {
 		return nil
 	}
@@ -32,33 +36,29 @@ var KeyboardHint = trail.FC("KeyboardHint", func(props KeyboardHintProps) trail.
 	labelStyle := style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)
 	pairStyle := style.S().Display(style.DisplayFlex).Flex(0, 0).FlexDirection(style.FlexRow)
 
-	items := make([]trail.Node, 0, len(props.Bindings))
+	items := make([]kitex.Node, 0, len(props.Bindings))
 	for _, b := range props.Bindings {
-		pair := []trail.Node{
-			trail.Span(trail.SpanProps{Style: keyStyle}, trail.Text(b.Key)),
+		pair := []kitex.Node{
+			kitex.Span.Style(keyStyle, kitex.Text(b.Key)),
 		}
 		if b.Label != "" {
-			pair = append(pair, trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(" "+b.Label)))
+			pair = append(pair, kitex.Span.Style(labelStyle, kitex.Text(" "+b.Label)))
 		}
-		items = append(items, trail.Box(trail.BoxProps{Style: pairStyle}, pair...))
+		items = append(items, kitex.Box.Style(pairStyle, pair...))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(style.S().
+		Display(style.DisplayFlex).
+		FlexDirection(style.FlexRow).
+		Width(style.Percent(100)).
+		MarginTop(1),
+		kitex.Span.Style(prefixStyle, kitex.Text("Keyboard: ")),
+		kitex.Box.Style(style.S().
 			Display(style.DisplayFlex).
+			Flex(1).
+			MinWidth(style.Cells(0)).
 			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MarginTop(1),
-	},
-		trail.Span(trail.SpanProps{Style: prefixStyle}, trail.Text("Keyboard: ")),
-		trail.Box(trail.BoxProps{
-			Style: style.S().
-				Display(style.DisplayFlex).
-				Flex(1).
-				MinWidth(style.Cells(0)).
-				FlexDirection(style.FlexRow).
-				FlexWrap(style.FlexWrapOn).
-				Gap(0, 2),
-		}, items...),
+			FlexWrap(style.FlexWrapOn).
+			Gap(0, 2), items...),
 	)
 })

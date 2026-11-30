@@ -483,12 +483,12 @@ func TestTranscriptResize(t *testing.T) {
 		store.FreezeTranscript()
 
 		var setShow func(bool)
-		host := trail.SimpleFC("ResizeHost", func() trail.Node {
+		host := kitex.FC("ResizeHost", func(_ kitex.NoProps) kitex.Node {
 			show, update := kitex.UseState(true)
 			setShow = update
 
 			if !show() {
-				return trail.Text("unmounted")
+				return kitex.Text("unmounted")
 			}
 
 			return Transcript()

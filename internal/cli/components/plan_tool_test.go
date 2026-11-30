@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func TestPlanToolWidgets(t *testing.T) {
 	rawRender := renderComponent(t, 100)
-	render := func(node trail.Node) string {
+	render := func(node kitex.Node) string {
 		lines := strings.Split(rawRender(node), "\n")
 		for i := range lines {
 			lines[i] = strings.TrimRight(lines[i], " ")

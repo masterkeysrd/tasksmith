@@ -11,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -26,7 +27,7 @@ func createComposerInstance(t *testing.T, props ComposerProps) (*trail.Instance,
 	t.Helper()
 	b := mock.New(80, 24)
 	qc := wind.NewClient()
-	app := trail.SimpleFC("TestApp", func() trail.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
 	})
 
@@ -880,7 +881,7 @@ func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
 		t.Fatal(err)
 	}
 	qc := wind.NewClient()
-	app := trail.SimpleFC("AutocompleteComposerTest", func() trail.Node {
+	app := kitex.FC("AutocompleteComposerTest", func(_ kitex.NoProps) kitex.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
 			Autocomplete: engine,
 		}))
@@ -1024,7 +1025,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 	var submittedAtts []api.Attachment
 
 	qc := wind.NewClient()
-	app := trail.SimpleFC("ComposerAttachmentTest", func() trail.Node {
+	app := kitex.FC("ComposerAttachmentTest", func(_ kitex.NoProps) kitex.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
 			Autocomplete: engine,
 			OnSubmit: func(text string, atts []api.Attachment) {
@@ -1116,7 +1117,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 	b := mock.New(80, 24)
 	var submittedText string
 	qc := wind.NewClient()
-	app := trail.SimpleFC("ComposerLoadingSubmitTest", func() trail.Node {
+	app := kitex.FC("ComposerLoadingSubmitTest", func(_ kitex.NoProps) kitex.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
 			Autocomplete: engine,
 			OnSubmit: func(text string, _ []api.Attachment) {

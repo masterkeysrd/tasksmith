@@ -1,7 +1,6 @@
 package components
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
@@ -45,7 +44,11 @@ type planReviewState struct {
 
 // PlanReviewPrompt renders a compact plan approval prompt for exit_plan_mode,
 // with a toggleable scrollable Markdown plan viewer.
-var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptProps) trail.Node {
+func PlanReviewPrompt(props PlanReviewPromptProps) kitex.Node {
+	return planReviewPromptFC.Props(props)
+}
+
+var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromptProps) kitex.Node {
 	scheme := theme.UseTheme()
 	state, setState := kitex.UseState(planReviewState{})
 	feedbackRef := kitex.UseRef[dom.Element](nil)
@@ -119,23 +122,23 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 	planContent := req.Content
 	hasContent := strings.TrimSpace(planContent) != ""
 
-	headerNodes := []trail.Node{
-		trail.Span(trail.SpanProps{Style: titleStyle}, trail.Text("Plan review")),
+	headerNodes := []kitex.Node{
+		kitex.Span.Style(titleStyle, kitex.Text("Plan review")),
 	}
 	if planPath != "" {
 		headerNodes = append(headerNodes,
-			trail.Span(trail.SpanProps{Style: pathStyle}, trail.Text(" · "+planPath)),
+			kitex.Span.Style(pathStyle, kitex.Text(" · "+planPath)),
 		)
 	}
 
 	if hasContent {
 		lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
 		headerNodes = append(headerNodes,
-			trail.Span(trail.SpanProps{Style: mutedStyle}, trail.Text(fmt.Sprintf("  (%d lines)", lineCount))),
+			kitex.Span.Style(mutedStyle, kitex.Textf("  (%d lines)", lineCount)),
 		)
 	}
 
-	var children []trail.Node
+	var children []kitex.Node
 
 	if s.viewing {
 		closeViewer := func() {
@@ -176,14 +179,13 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 	} else {
 		children = append(
 			children,
-			trail.Box(
-				trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
+			kitex.Box(
+				kitex.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
 				headerNodes...),
-			trail.Box(trail.BoxProps{
-				Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).Margin(1, 0),
-			},
-				trail.Span(trail.SpanProps{Style: optionStyle}, trail.Text("Approve implementation plan?")),
-				trail.Span(trail.SpanProps{Style: mutedStyle}, trail.Text("  (press p to view full plan)")),
+			kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).Margin(1, 0),
+				kitex.Span.Style(optionStyle, kitex.Text("Approve implementation plan?")),
+				kitex.Span.Style(mutedStyle, kitex.Text("  (press p to view full plan)")),
 			),
 		)
 
@@ -222,36 +224,31 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 		}))
 
 		if s.editing {
-			children = append(children, trail.Box(trail.BoxProps{
-				Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1),
-			},
-				trail.Span(trail.SpanProps{Style: selectedStyle}, trail.Text("Feedback (optional): ")),
+			children = append(children, kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1),
+				kitex.Span.Style(selectedStyle, kitex.Text("Feedback (optional): ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
 					Style: optionStyle.Flex(1),
-					OnChange: func(e event.Event) {
-						if ie, ok := e.(*event.InputEvent); ok {
-							cur := state()
-							cur.feedback = ie.Value
-							setState(cur)
-						}
+					OnValueChange: func(val string) {
+						cur := state()
+						cur.feedback = val
+						setState(cur)
 					},
-					OnKeyDown: func(e event.Event) {
-						if ke, ok := e.(*event.KeyEvent); ok {
-							switch {
-							case ke.MatchString("enter"):
-								e.PreventDefault()
-								e.StopPropagation()
-								cur := state()
-								submit("keep_planning", cur.feedback, false)
-							case ke.MatchString("esc", "escape"):
-								e.PreventDefault()
-								e.StopPropagation()
-								cur := state()
-								cur.editing = false
-								setState(cur)
-							}
+					OnKeyDown: func(ke *event.KeyEvent) {
+						switch {
+						case ke.MatchString("enter"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							cur := state()
+							submit("keep_planning", cur.feedback, false)
+						case ke.MatchString("esc", "escape"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							cur := state()
+							cur.editing = false
+							setState(cur)
 						}
 					},
 				}),
@@ -261,15 +258,15 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 		if s.submitting {
 			children = append(
 				children,
-				trail.Box(trail.BoxProps{Style: style.S().Width(style.Percent(100)).MarginTop(1)},
-					trail.Span(trail.SpanProps{Style: mutedStyle}, trail.Text("Submitting…")),
+				kitex.Box.Style(style.S().Width(style.Percent(100)).MarginTop(1),
+					kitex.Span.Style(mutedStyle, kitex.Text("Submitting…")),
 				),
 			)
 		}
 
 		if s.err != "" {
-			children = append(children, trail.Box(trail.BoxProps{Style: style.S().Width(style.Percent(100))},
-				trail.Span(trail.SpanProps{Style: style.S().Foreground(scheme.Color.Text.Error)}, trail.Text(s.err)),
+			children = append(children, kitex.Box.Style(style.S().Width(style.Percent(100)),
+				kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Error), kitex.Text(s.err)),
 			))
 		}
 
@@ -293,11 +290,10 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 		}
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
 			Padding(0, 1).
 			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn),
-	}, children...)
+			FlexDirection(style.FlexColumn), children...)
 })

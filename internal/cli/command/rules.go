@@ -9,7 +9,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -100,7 +99,7 @@ type ruleMarkdownProps struct {
 	onClose func()
 }
 
-var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) trail.Node {
+var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) kitex.Node {
 	st := store.Use()
 	rule := props.rule
 
@@ -109,7 +108,7 @@ var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 		priority = strconv.Itoa(rule.Priority)
 	}
 
-	return resourceInspector(resourceInspectorProps{
+	return resourceInspector.Props(resourceInspectorProps{
 		title:       "Rule: " + rule.Name,
 		scope:       RuleScope(rule),
 		tokens:      resourceTokens(rule.Tokens, rule.Instructions),
@@ -195,18 +194,18 @@ type rulesListRoute struct{}
 
 type ruleDetailRoute struct{ Name string }
 
-var ruleDetail = trail.FC("RuleDetail", func(p resourceDetailProps) trail.Node {
+var ruleDetail = kitex.FC("RuleDetail", func(p resourceDetailProps) kitex.Node {
 	nav := flight.UseNavigation()
 
 	if records := store.UseApp(selectRules); records != nil {
 		for _, rule := range *records {
 			if rule.Name == p.name {
-				return ruleMarkdownViewer(ruleMarkdownProps{slotID: p.slotID, rule: rule, onClose: nav.Pop})
+				return ruleMarkdownViewer.Props(ruleMarkdownProps{slotID: p.slotID, rule: rule, onClose: nav.Pop})
 			}
 		}
 	}
 
-	return missingResource("Rule")
+	return missingResource.Props("Rule")
 })
 
 func selectRules(s store.AppState) *[]api.Rule { return s.Rules }
@@ -230,7 +229,7 @@ func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicom
 		options = append(options, uicomponents.Option{
 			Value: rule.Name, Label: rule.Name, Description: desc,
 			Cells:     []string{rule.Name, status, "[" + RuleScope(rule) + "]", tokens, desc},
-			CellNodes: []trail.Node{nil, badge, nil, nil, resourceDescription(desc)},
+			CellNodes: []kitex.Node{nil, badge, nil, nil, resourceDescription.Props(desc)},
 		})
 	}
 
@@ -238,13 +237,17 @@ func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicom
 }
 
 // RulesBrowser renders an interactive rules list and markdown inspector inside <Slot />.
-var RulesBrowser = trail.FC("RulesBrowser", func(slotID string) trail.Node {
+func RulesBrowser(slotID string) kitex.Node {
+	return rulesBrowserFC.Props(slotID)
+}
+
+var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	records := store.UseApp(selectRules)
 	transcriptItems := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem { return s.Items })
 	streamMessages := store.UseStream(func(s store.StreamState) *[]store.Message { return s.Messages })
 	reload, onReload := useWorkspaceReload(st, "rules", selectRules)
-	width := resourceDescriptionWidth(trail.UseWindowSize().Width, 30+12+10+8+4)
+	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+12+10+8+4)
 	c := st.Client()
 	kitex.UseEffect(func() {
 		if records == nil && c != nil {
@@ -254,17 +257,17 @@ var RulesBrowser = trail.FC("RulesBrowser", func(slotID string) trail.Node {
 				}
 			}()
 		}
-	}, []any{st, records == nil, c == nil})
+	}, st, records == nil, c == nil)
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: rulesListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
+		RenderRoute: func(route flight.Route) kitex.Node {
 			if detail, ok := route.(ruleDetailRoute); ok {
-				return ruleDetail(resourceDetailProps{slotID: slotID, name: detail.Name})
+				return ruleDetail.Props(resourceDetailProps{slotID: slotID, name: detail.Name})
 			}
 			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
 
-			return resourceList(resourceListProps{
+			return resourceList.Props(resourceListProps{
 				slotID:       slotID,
 				title:        "Rules",
 				inspectLabel: "Inspect rule",

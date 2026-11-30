@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -50,7 +49,7 @@ func TestTabBar(t *testing.T) {
 }
 
 func TestTabKeyActions(t *testing.T) {
-	view := trail.SimpleFC("TabKeyHarness", func() trail.Node {
+	view := kitex.FC("TabKeyHarness", func(_ kitex.NoProps) kitex.Node {
 		active, setActive := kitex.UseState(0)
 		bindings := UseKeyMap(TabKeyActions(3, active(), setActive, false), true)
 

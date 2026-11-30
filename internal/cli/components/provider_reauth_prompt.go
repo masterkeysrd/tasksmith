@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -21,7 +21,11 @@ type ProviderReauthPromptProps struct {
 
 // ProviderReauthPrompt offers a one-step sign-in action or dismissal when an
 // OAuth provider reports an expired session during a turn.
-var ProviderReauthPrompt = trail.FC("ProviderReauthPrompt", func(props ProviderReauthPromptProps) trail.Node {
+func ProviderReauthPrompt(props ProviderReauthPromptProps) kitex.Node {
+	return providerReauthPromptFC.Props(props)
+}
+
+var providerReauthPromptFC = kitex.FC("ProviderReauthPrompt", func(props ProviderReauthPromptProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	display := ProviderDisplayName(props.Request.Provider, "")
@@ -34,12 +38,10 @@ var ProviderReauthPrompt = trail.FC("ProviderReauthPrompt", func(props ProviderR
 		message = fmt.Sprintf("Authentication for %s has expired.", display)
 	}
 
-	header := trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-	},
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap),
-		}, trail.Text(message)),
+	header := kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(message)),
 	)
 
 	options := []uicomponents.Option{

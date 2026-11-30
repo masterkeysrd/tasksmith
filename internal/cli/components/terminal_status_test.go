@@ -127,7 +127,7 @@ func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 		t.Errorf("expected idle record for app tasksmith, got %+v", ps)
 	}
 
-	if !strings.Contains(b.Output.String(), "\x1b]9;4;0;0\x07") {
+	if !strings.Contains(b.Output.String(), "\x1b]9;4;0\x07") {
 		t.Errorf("expected a hidden progress bar write, got output %q", b.Output.String())
 	}
 }
@@ -156,7 +156,7 @@ func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
 		t.Errorf("activity message should be sanitized onto one line, got %q", ps.Message)
 	}
 
-	if !strings.Contains(b.Output.String(), "\x1b]9;4;3;0\x07") {
+	if !strings.Contains(b.Output.String(), "\x1b]9;4;3\x07") {
 		t.Errorf("expected indeterminate progress bar write, got output %q", b.Output.String())
 	}
 }

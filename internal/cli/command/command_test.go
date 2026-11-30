@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -1015,7 +1014,7 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 		Data: SessionBrowser,
 	})
 
-	view := trail.SimpleFC("SessionBrowserTestApp", func() kitex.Node {
+	view := kitex.FC("SessionBrowserTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SessionBrowser("slot-sessions")
 	})
 	app := testutils.StartApp(t,

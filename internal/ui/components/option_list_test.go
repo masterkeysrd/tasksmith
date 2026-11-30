@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -12,7 +12,7 @@ import (
 
 // renderOptionList renders a node in a fixed-size terminal and returns its text so
 // assertions can read what a user would see.
-func renderOptionList(t *testing.T, node trail.Node) string {
+func renderOptionList(t *testing.T, node kitex.Node) string {
 	t.Helper()
 	return testutils.Render(t, node, 80, 24)
 }
@@ -31,10 +31,11 @@ func trimmedLines(out string) []string {
 
 func TestOptionListGroupsAndIcons(t *testing.T) {
 	scheme := theme.Get()
-	icon := func(text string) trail.Node {
-		return trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Success),
-		}, trail.Text(text))
+	icon := func(text string) kitex.Node {
+		return kitex.Span.Style(
+			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Success),
+			kitex.Text(text),
+		)
 	}
 	options := []Option{
 		{Value: "a", Label: "alpha", Cells: []string{"alpha", "2 tools"}, Icon: icon("✔")},
@@ -128,9 +129,15 @@ func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 
 	out := renderOptionList(t, OptionList(OptionListProps{
 		Options: []Option{
-			{Value: "a", Label: "alpha", Description: "ready", Icon: trail.Span(trail.SpanProps{
-				Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
-			}, trail.Text("⚠"))},
+			{
+				Value:       "a",
+				Label:       "alpha",
+				Description: "ready",
+				Icon: kitex.Span.Style(
+					style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+					kitex.Text("⚠"),
+				),
+			},
 		},
 	}))
 	if !strings.Contains(out, "⚠ alpha") {

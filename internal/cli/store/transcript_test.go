@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -333,9 +333,9 @@ func TestUseHeaderData(t *testing.T) {
 	SetWorkspaceWarnings(nil)
 
 	var lastHeader HeaderData
-	Comp := trail.SimpleFC("Comp", func() trail.Node {
+	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
 		lastHeader = UseHeaderData()
-		return trail.Text("ok")
+		return kitex.Text("ok")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)
@@ -487,12 +487,12 @@ func TestUseTranscript(t *testing.T) {
 	defer ClearTranscript()
 
 	var renderedEpoch int
-	Comp := trail.SimpleFC("Comp", func() trail.Node {
+	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
 		renderedEpoch = UseTranscript(func(s TranscriptState) int {
 			return s.Epoch
 		})
 
-		return trail.Text("ok")
+		return kitex.Text("ok")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)

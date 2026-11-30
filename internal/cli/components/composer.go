@@ -115,7 +115,7 @@ func usePromptHistory() PromptHistory {
 			setHistory(entries)
 			setHistoryIdx(len(entries))
 		}
-	}, []any{})
+	})
 
 	up := func(current HistoryEntry) (HistoryEntry, bool) {
 		hist := history()
@@ -319,14 +319,18 @@ func persistHistory(entries []HistoryEntry) error {
 
 // Composer is a trail functional component managing multi-line user prompt drafting,
 // autocomplete, prompt history navigation, and mode cycling.
-var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
+func Composer(props ComposerProps) kitex.Node {
+	return composerFC.Props(props)
+}
+
+var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 	st := store.Use()
 	hide := store.UseHideComposer()
 	ctrlCPending := store.UseApp(func(s store.AppState) bool {
 		return s.CtrlCPending
 	})
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	draft, setDraft := kitex.UseState(DraftEdit{})
 	attachments, setAttachments := kitex.UseState([]api.Attachment(nil))
@@ -356,7 +360,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if slices.ContainsFunc(current, missing) {
 			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
 		}
-	}, []any{st, visible, saved})
+	}, st, visible, saved)
 	kitex.UseEffectCleanup(func() func() {
 		return func() {
 			for ref, sha := range ownedMedia.Current {
@@ -364,7 +368,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				delete(ownedMedia.Current, ref)
 			}
 		}
-	}, []any{st})
+	}, st)
 	attachmentsRef.Current = attachments()
 
 	disabled := props.Disabled || hide
@@ -390,7 +394,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				inputRef.Current.Blur()
 			}
 		}
-	}, []any{disabled})
+	}, disabled)
 
 	recordCandidate := func(idx int) []api.Attachment {
 		currentAtts := attachments()
@@ -477,7 +481,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				history.Exit(HistoryEntry{})
 			}
 		}
-	}, []any{st, ctrlCPending})
+	}, st, ctrlCPending)
 
 	// Entering history browsing shows the history hint; leaving it restores
 	// the default hint unless another mode (bash) owns it. Bash mode keeps
@@ -496,7 +500,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		case prev:
 			st.SetHint(store.DefaultHint)
 		}
-	}, []any{st, browsing, bashMode()})
+	}, st, browsing, bashMode())
 
 	handleKeyDown := func(e event.Event) {
 		ke, ok := e.(*event.KeyEvent)
@@ -828,7 +832,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		}
 
 		return nil
-	}, []any{})
+	})
 
 	borderCol := scheme.Color.Border.Focus
 	if disabled {
@@ -870,15 +874,12 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		}
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: outerStyle,
-	},
-		trail.Box(trail.BoxProps{
-			Style: composerStyle,
-		},
-			trail.Span(trail.SpanProps{
-				Style: promptStyle,
-			}, trail.Text(promptIndicator)),
+	return kitex.Box.Style(
+		outerStyle,
+		kitex.Box.Style(
+			composerStyle,
+			kitex.Span.Style(
+				promptStyle, kitex.Text(promptIndicator)),
 			kitex.TextArea(kitex.TextAreaProps{
 				Ref:      inputRef,
 				Value:    draft().Value,
@@ -889,11 +890,11 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 					Height(style.Content).
 					MinHeight(style.Cells(1)).
 					Scrollbar(style.Scrollbar{Y: style.Some(false)}),
-				OnChange: func(event.Event) { syncDraft() },
+				OnValueChange: func(string) { syncDraft() },
 			}),
 		),
-		kitex.If(len(stagedMediaPills) > 0, func() trail.Node {
-			var pillNodes []trail.Node
+		kitex.If(len(stagedMediaPills) > 0, func() kitex.Node {
+			var pillNodes []kitex.Node
 
 			for _, att := range stagedMediaPills {
 				label := strings.Trim(att.Ref, "[]")
@@ -905,32 +906,29 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				if att.Media != nil && att.Media.DisplayName != "" {
 					name = att.Media.DisplayName
 				}
-				pillNodes = append(pillNodes, trail.Box(trail.BoxProps{
-					Style: style.S().
+				pillNodes = append(pillNodes, kitex.Box.Style(
+					style.S().
 						Display(style.DisplayFlex).
 						FlexDirection(style.FlexRow).
 						AlignItems(style.AlignCenter).
 						Background(scheme.Color.Surface.Elevated).
 						PaddingHorizontal(1).
 						Gap(1),
-				},
 					icon.FileIcon(icon.FileIconProps{Path: name}),
-					trail.Span(trail.SpanProps{
-						Style: style.S().Foreground(scheme.Color.Text.Primary).Bold(true),
-					}, trail.Text(label)),
+					kitex.Span.Style(
+						style.S().Foreground(scheme.Color.Text.Primary).Bold(true), kitex.Text(label)),
 				))
 			}
 
-			return trail.Box(trail.BoxProps{
-				Style: style.S().
+			return kitex.Box.Style(
+				style.S().
 					Display(style.DisplayFlex).
 					FlexDirection(style.FlexRow).
 					FlexWrap(style.FlexWrapOn).
 					Gap(1).
-					MarginTop(0),
-			}, pillNodes...)
+					MarginTop(0), pillNodes...)
 		}),
-		kitex.If(browsing, func() trail.Node {
+		kitex.If(browsing, func() kitex.Node {
 			label := fmt.Sprintf(" history (%d/%d) ", history.HistoryIdx+1, len(history.History))
 
 			width := winSize.Width
@@ -940,11 +938,9 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			side := max(1, (width-len(label))/2)
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
 
-			return trail.Box(trail.BoxProps{
-				Style: style.S().Width(style.Percent(100)),
-			}, trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(borderCol).WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text(rule)))
+			return kitex.Box.Style(
+				style.S().Width(style.Percent(100)), kitex.Span.Style(
+					style.S().Foreground(borderCol).WhiteSpace(style.WhiteSpacePre), kitex.Text(rule)))
 		}),
 		uicomponents.Autocomplete(uicomponents.AutocompleteProps{
 			State:    auto,

@@ -404,7 +404,7 @@ func TestProviderAuthScreenRendersTheFlow(t *testing.T) {
 	store.ClearSlot()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView(providerAuthViewProps{
+	env.Render(providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-render",
 		provider: "antigravity",
 	}))
@@ -442,7 +442,7 @@ func TestProviderAuthScreenWaitsForTheURL(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 30)
 
-	out := env.Render(providerAuthView(providerAuthViewProps{
+	out := env.Render(providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-wait",
 		provider: "antigravity",
 	}))
@@ -460,7 +460,7 @@ func TestProviderAuthScreenWaitsForChatGPTBrowser(t *testing.T) {
 	store.ClearSlot()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView(providerAuthViewProps{
+	env.Render(providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-chatgpt",
 		provider: "codex",
 	}))
@@ -495,7 +495,7 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 	store.ClearTranscript()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView(providerAuthViewProps{
+	env.Render(providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-submit",
 		provider: "antigravity",
 	}))

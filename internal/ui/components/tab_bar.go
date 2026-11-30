@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -22,7 +21,7 @@ type TabBarProps struct {
 	Active       int
 	Numbered     bool
 	Meta         string
-	MetaNode     trail.Node
+	MetaNode     kitex.Node
 	MarginBottom int
 }
 
@@ -58,7 +57,11 @@ func newTabBarStyles(s *theme.Scheme) tabBarStyles {
 
 // TabBar renders a wrapping horizontal tab strip with the active tab
 // highlighted in accent brackets and an optional muted metadata suffix.
-var TabBar = trail.FC("TabBar", func(props TabBarProps) trail.Node {
+func TabBar(props TabBarProps) kitex.Node {
+	return tabBarFC.Props(props)
+}
+
+var tabBarFC = kitex.FC("TabBar", func(props TabBarProps) kitex.Node {
 	st := styles.Use(newTabBarStyles)
 
 	if len(props.Tabs) == 0 {
@@ -72,25 +75,25 @@ var TabBar = trail.FC("TabBar", func(props TabBarProps) trail.Node {
 
 	meta := props.MetaNode
 	if meta == nil && props.Meta != "" {
-		meta = trail.Span(trail.SpanProps{Style: st.Meta}, trail.Text(props.Meta))
+		meta = kitex.Span.Style(st.Meta, kitex.Text(props.Meta))
 	}
 
-	return trail.Box(trail.BoxProps{Style: barStyle},
-		trail.Box(trail.BoxProps{Style: st.Group},
-			kitex.Map(props.Tabs, func(tab TabItem, i int) trail.Node {
+	return kitex.Box.Style(barStyle,
+		kitex.Box.Style(st.Group,
+			kitex.Map(props.Tabs, func(tab TabItem, i int) kitex.Node {
 				label := tab.Label
 				if props.Numbered {
 					label = fmt.Sprintf("%d %s", i+1, label)
 				}
 
 				if i == props.Active {
-					return trail.Span(trail.SpanProps{Style: st.Active}, trail.Text("["+label+"]"))
+					return kitex.Span.Style(st.Active, kitex.Text("["+label+"]"))
 				}
 
-				return trail.Span(trail.SpanProps{Style: st.Inactive}, trail.Text(label))
+				return kitex.Span.Style(st.Inactive, kitex.Text(label))
 			}),
 		),
-		kitex.If(meta != nil, func() trail.Node {
+		kitex.If(meta != nil, func() kitex.Node {
 			return meta
 		}),
 	)

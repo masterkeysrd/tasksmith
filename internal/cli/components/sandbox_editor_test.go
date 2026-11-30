@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -48,7 +47,7 @@ func healthySandboxResponse() api.SandboxResponse {
 // repaint on their own and app.WaitFor can observe state transitions.
 func renderSandboxEditor(t *testing.T, props SandboxConfigEditorProps) *testutils.App {
 	t.Helper()
-	editor := trail.SimpleFC("SandboxEditorTestApp", func() kitex.Node {
+	editor := kitex.FC("SandboxEditorTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxConfigEditor(props)
 	})
 	app := testutils.StartApp(t, editor(), 100, 30)
@@ -254,7 +253,7 @@ func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
 	store.ResetApp()
 	defer store.ResetApp()
 
-	editor := trail.SimpleFC("SandboxEditorNarrowApp", func() kitex.Node {
+	editor := kitex.FC("SandboxEditorNarrowApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxConfigEditor(SandboxConfigEditorProps{
 			Response:    healthySandboxResponse(),
 			SessionMode: api.SandboxNative,
@@ -414,7 +413,7 @@ func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
 	// view where a successful PUT re-renders with the stored mode. This
 	// harness applies each OnSetMode call back into the response.
 	resp := healthySandboxResponse()
-	harness := trail.SimpleFC("SandboxEditorModeCycleApp", func() kitex.Node {
+	harness := kitex.FC("SandboxEditorModeCycleApp", func(_ kitex.NoProps) kitex.Node {
 		mode, setMode := kitex.UseState(resp.Project.Mode)
 		current := resp
 		current.Project.Mode = mode()

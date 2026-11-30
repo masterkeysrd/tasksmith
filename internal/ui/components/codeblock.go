@@ -27,7 +27,11 @@ type CodeBlockProps struct {
 
 // CodeBlock renders a syntax-highlighted code block using chroma, fully styled
 // using the active TUI theme.
-var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
+func CodeBlock(props CodeBlockProps) kitex.Node {
+	return codeBlockFC.Props(props)
+}
+
+var codeBlockFC = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 	t := theme.UseTheme()
 
 	return kitex.UseMemo(func() kitex.Node {
@@ -123,8 +127,7 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 					MinWidth(style.Percent(0))
 			}
 			contentNodes = []kitex.Node{
-				kitex.Span(
-					kitex.SpanProps{Style: fallbackStyle},
+				kitex.Span.Style(fallbackStyle,
 					kitex.Text(codeStr),
 				),
 			}
@@ -143,8 +146,7 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 							MaxWidth(style.Percent(100)).
 							MinWidth(style.Percent(0))
 					}
-					contentNodes = append(contentNodes, kitex.Span(
-						kitex.SpanProps{Style: tokenStyle},
+					contentNodes = append(contentNodes, kitex.Span.Style(tokenStyle,
 						kitex.Text(currentText.String()),
 					))
 					currentText.Reset()
@@ -246,33 +248,33 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 
 		var codeContainer kitex.Node
 		if props.ShowLineNumbers {
-			codeContainer = kitex.Box(kitex.BoxProps{Style: rowStyle},
-				kitex.Box(kitex.BoxProps{Style: gutterStyle},
+			codeContainer = kitex.Box.Style(rowStyle,
+				kitex.Box.Style(gutterStyle,
 					kitex.Text(gutterText),
 				),
-				kitex.Box(kitex.BoxProps{Style: separatorStyle},
+				kitex.Box.Style(separatorStyle,
 					kitex.Text(separatorText),
 				),
-				kitex.Box(kitex.BoxProps{Style: codeBoxStyle},
+				kitex.Box.Style(codeBoxStyle,
 					contentNodes...,
 				),
 			)
 		} else {
-			codeContainer = kitex.Box(kitex.BoxProps{Style: codeStyle},
+			codeContainer = kitex.Box.Style(codeStyle,
 				contentNodes...,
 			)
 		}
 
-		return kitex.Box(kitex.BoxProps{Style: wrapperStyle},
+		return kitex.Box.Style(wrapperStyle,
 			kitex.If(!props.HideHeader, func() kitex.Node {
-				return kitex.Box(kitex.BoxProps{Style: titleStyle},
+				return kitex.Box.Style(titleStyle,
 					kitex.Span(kitex.SpanProps{}, kitex.Text(strings.ToUpper(lang))),
 					kitex.Span(kitex.SpanProps{}, kitex.Text("READONLY")),
 				)
 			}),
 			codeContainer,
 		)
-	}, []any{
+	},
 		t,
 		props.Code,
 		props.Lang,
@@ -283,7 +285,7 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 		props.Wrap,
 		props.GutterMinWidth,
 		props.Style,
-	})
+	)
 })
 
 // ResolveTokenStyle maps a chroma.TokenType to an editor color dynamically from the active theme.

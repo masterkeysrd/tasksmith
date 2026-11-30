@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -74,7 +73,11 @@ func sandboxLockedKnobs(resp api.SandboxResponse) map[api.PermissionScope]map[co
 }
 
 // SandboxBrowser renders an interactive sandbox configuration editor inside <Slot />.
-var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
+func SandboxBrowser(slotID string) kitex.Node {
+	return sandboxBrowserFC.Props(slotID)
+}
+
+var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
@@ -98,7 +101,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 
 			return *resp, nil
 		}),
-		wind.Options{Enabled: c != nil},
+		wind.Options{Enabled: wind.Some(c != nil)},
 	)
 
 	updateMutation := wind.UseMutation(func(ctx context.Context, p sandboxUpdateParams) *promise.Promise[any] {
@@ -138,7 +141,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", sandboxQuery.Error.Error())
 		}
-	}, []any{st, c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error})
+	}, st, c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error)
 
 	sessionMode := store.UseSession(func(s store.SessionState) api.SandboxMode { return s.SandboxMode })
 
@@ -147,7 +150,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 	}
 
 	if sandboxQuery.IsLoading {
-		return loadingHint("Loading sandbox settings...")
+		return loadingHint.Props("Loading sandbox settings...")
 	}
 
 	if sandboxQuery.IsError {

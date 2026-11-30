@@ -172,9 +172,13 @@ func windowIndex(cur, count, size int) (start, end int) {
 }
 
 // SandboxConfigEditor is a 3-tab interactive sandbox.json configuration manager.
-var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConfigEditorProps) trail.Node {
+func SandboxConfigEditor(props SandboxConfigEditorProps) kitex.Node {
+	return sandboxConfigEditorFC.Props(props)
+}
+
+var sandboxConfigEditorFC = kitex.FC("SandboxConfigEditor", func(props SandboxConfigEditorProps) kitex.Node {
 	sheet := styles.Use(newSandboxEditorStyles)
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	tab, setTab := kitex.UseState(sandboxTabPolicy)
 	scopeIndex, setScopeIndex := kitex.UseState(0) // 0: Project, 1: Global
@@ -363,15 +367,15 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 
 		return out
 	}
-	row := func(st style.Style, text string) trail.Node {
+	row := func(st style.Style, text string) kitex.Node {
 		if text == "" {
 			text = " "
 		}
 
-		return trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: st}, trail.Text(truncate(text))))
+		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(st, kitex.Text(truncate(text))))
 	}
 
-	var body trail.Node
+	var body kitex.Node
 
 	switch tab() {
 	case sandboxTabPolicy:
@@ -386,10 +390,9 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 			cursor:        cur,
 			styles:        sheet.editorStyles,
 			row:           row,
-			wrapColumn: func(text string, indent int) trail.Node {
-				return trail.Box(trail.BoxProps{
-					Style: sheet.column.PaddingLeft(indent),
-				}, trail.Span(trail.SpanProps{Style: sheet.wrap}, trail.Text(text)))
+			wrapColumn: func(text string, indent int) kitex.Node {
+				return kitex.Box.Style(
+					sheet.column.PaddingLeft(indent), kitex.Span.Style(sheet.wrap, kitex.Text(text)))
 			},
 		})
 
@@ -421,7 +424,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 		})
 	}
 
-	var prompt trail.Node
+	var prompt kitex.Node
 
 	if inInput() {
 		bindings = []uicomponents.KeyBinding{{Key: "enter", Label: "Save"}, {Key: "esc", Label: "Cancel"}}
@@ -431,84 +434,79 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 			inputTitle = fmt.Sprintf("Edit excluded command pattern (%s):", scopeTitle)
 		}
 		prompt = kitex.Fragment(
-			trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: sheet.primary}, trail.Text(inputTitle))),
-			trail.Box(trail.BoxProps{
-				Style: style.S().
+			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.primary, kitex.Text(inputTitle))),
+			kitex.Box.Style(
+				style.S().
 					Display(style.DisplayFlex).
 					FlexDirection(style.FlexRow).
 					AlignItems(style.AlignCenter).
 					Width(style.Percent(100)),
-			},
-				trail.Span(trail.SpanProps{Style: sheet.primary}, trail.Text("❯ ")),
+				kitex.Span.Style(sheet.primary, kitex.Text("❯ ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
 					Style: style.S().Flex(1),
-					OnChange: func(e event.Event) {
-						if ie, ok := e.(*event.InputEvent); ok {
-							setInputText(ie.Value)
+					OnValueChange: func(val string) {
+						setInputText(val)
 
-							if localError() != "" {
-								setLocalError("")
-							}
+						if localError() != "" {
+							setLocalError("")
 						}
 					},
-					OnKeyDown: func(e event.Event) {
-						if ke, ok := e.(*event.KeyEvent); ok {
-							switch {
-							case ke.MatchString("enter"):
-								e.PreventDefault()
-								e.StopPropagation()
+					OnKeyDown: func(ke *event.KeyEvent) {
+						switch {
+						case ke.MatchString("enter"):
+							ke.PreventDefault()
+							ke.StopPropagation()
 
-								pattern := strings.TrimSpace(inputText())
-								if pattern == "" {
-									setLocalError("Pattern must not be empty")
-									return
-								}
+							pattern := strings.TrimSpace(inputText())
+							if pattern == "" {
+								setLocalError("Pattern must not be empty")
+								return
+							}
 
-								if strings.ContainsAny(pattern, "\n\r") {
-									setLocalError("Pattern must be a single line")
-									return
-								}
+							if strings.ContainsAny(pattern, "\n\r") {
+								setLocalError("Pattern must be a single line")
+								return
+							}
 
-								if editing() != "" {
-									if pattern != editing() {
-										if containsPattern(excluded, pattern) {
-											setLocalError("Another exclusion already uses that pattern")
-											return
-										}
-
-										if props.OnEditExcluded != nil {
-											props.OnEditExcluded(activeScope, editing(), pattern)
-										}
-									}
-								} else {
+							if editing() != "" {
+								if pattern != editing() {
 									if containsPattern(excluded, pattern) {
-										setLocalError("That pattern is already excluded")
+										setLocalError("Another exclusion already uses that pattern")
 										return
 									}
 
-									if props.OnAddExcluded != nil {
-										props.OnAddExcluded(activeScope, pattern)
+									if props.OnEditExcluded != nil {
+										props.OnEditExcluded(activeScope, editing(), pattern)
 									}
 								}
-								setInInput(false)
-								setEditing("")
-								setInputText("")
-							case ke.MatchString("esc", "escape"):
-								e.PreventDefault()
-								e.StopPropagation()
-								clearError()
-								setInInput(false)
-								setEditing("")
-								setInputText("")
+							} else {
+								if containsPattern(excluded, pattern) {
+									setLocalError("That pattern is already excluded")
+									return
+								}
+
+								if props.OnAddExcluded != nil {
+									props.OnAddExcluded(activeScope, pattern)
+								}
 							}
+							setInInput(false)
+							setEditing("")
+							setInputText("")
+						case ke.MatchString("esc", "escape"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							clearError()
+							setInInput(false)
+							setEditing("")
+							setInputText("")
 						}
 					},
 				}),
 			),
-			trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: sheet.editorStyles.muted},
-				trail.Text("Examples: git commit *, docker build *, make release"))),
+			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.editorStyles.muted,
+				kitex.Text("Examples: git commit *, docker build *, make release"))),
 		)
 	}
 
@@ -573,8 +571,8 @@ type policyTabParams struct {
 	locked        map[SandboxPolicyKnob]string
 	cursor        int
 	styles        editorStyles
-	row           func(style.Style, string) trail.Node
-	wrapColumn    func(string, int) trail.Node
+	row           func(style.Style, string) kitex.Node
+	wrapColumn    func(string, int) kitex.Node
 }
 
 const policyLabelCol = 22
@@ -584,7 +582,7 @@ func policyRowText(label, effective, override string) string {
 	return fmt.Sprintf("%-*s%-14s%s", policyLabelCol, label, effective, override)
 }
 
-func policyTabNodes(p policyTabParams) trail.Node {
+func policyTabNodes(p policyTabParams) kitex.Node {
 	session := "none"
 	if p.sessionMode != "" {
 		session = fmt.Sprintf("%s sandbox (mode edits apply to new sessions)", p.sessionMode)
@@ -627,16 +625,16 @@ func policyTabNodes(p policyTabParams) trail.Node {
 		),
 		kitex.If(
 			!p.availability.Available && p.availability.Error != "",
-			func() trail.Node { return p.row(p.styles.muted, "  error: "+p.availability.Error) },
+			func() kitex.Node { return p.row(p.styles.muted, "  error: "+p.availability.Error) },
 		),
 		kitex.If(
 			!p.availability.Available && p.availability.Remediation != "",
-			func() trail.Node { return p.wrapColumn("Fix: "+p.availability.Remediation, 0) },
+			func() kitex.Node { return p.wrapColumn("Fix: "+p.availability.Remediation, 0) },
 		),
 		uicomponents.KVList(uicomponents.KVListProps{MinLabelWidth: 17, Items: []uicomponents.KVItem{trust}}),
 		p.row(p.styles.muted, ""),
 		p.row(p.styles.muted, policyRowText("Setting", "Effective", p.scopeTitle+" override")),
-		kitex.Map(rows, func(r sandboxPolicyRow, i int) trail.Node {
+		kitex.Map(rows, func(r sandboxPolicyRow, i int) kitex.Node {
 			selected := p.cursor == i
 
 			rowStyle := p.styles.secondary
@@ -698,35 +696,35 @@ type excludedTabParams struct {
 	end         int
 	warnOff     bool
 	styles      editorStyles
-	row         func(style.Style, string) trail.Node
+	row         func(style.Style, string) kitex.Node
 }
 
-func excludedTabNodes(p excludedTabParams) trail.Node {
+func excludedTabNodes(p excludedTabParams) kitex.Node {
 	return kitex.Fragment(
-		kitex.If(p.warnOff, func() trail.Node {
+		kitex.If(p.warnOff, func() kitex.Node {
 			return p.row(
 				p.styles.warn,
 				`⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`,
 			)
 		}),
 		p.row(p.styles.secondary, fmt.Sprintf("Excluded commands — %s (%d)", p.scopeTitle, len(p.excluded))),
-		kitex.If(len(p.excluded) == 0, func() trail.Node {
+		kitex.If(len(p.excluded) == 0, func() kitex.Node {
 			return p.row(p.styles.secondary, `No excluded commands. Press a to add one (e.g. "git commit *").`)
 		}),
-		kitex.If(p.start > 0, func() trail.Node {
+		kitex.If(p.start > 0, func() kitex.Node {
 			return p.row(p.styles.muted, fmt.Sprintf("  ↑ %d more", p.start))
 		}),
-		kitex.Map(p.excluded[p.start:p.end], func(pattern string, i int) trail.Node {
+		kitex.Map(p.excluded[p.start:p.end], func(pattern string, i int) kitex.Node {
 			if p.start+i == p.cursor {
 				return p.row(p.styles.primary, "❯ "+pattern)
 			}
 
 			return p.row(p.styles.secondary, "  "+pattern)
 		}),
-		kitex.If(p.end < len(p.excluded), func() trail.Node {
+		kitex.If(p.end < len(p.excluded), func() kitex.Node {
 			return p.row(p.styles.muted, fmt.Sprintf("  ↓ %d more", len(p.excluded)-p.end))
 		}),
-		kitex.If(p.showInherit, func() trail.Node {
+		kitex.If(p.showInherit, func() kitex.Node {
 			return kitex.Fragment(
 				p.row(p.styles.muted, ""),
 				p.row(
@@ -735,7 +733,7 @@ func excludedTabNodes(p excludedTabParams) trail.Node {
 				),
 				kitex.Map(
 					p.inherited,
-					func(pattern string, _ int) trail.Node { return p.row(p.styles.muted, "  "+pattern) },
+					func(pattern string, _ int) kitex.Node { return p.row(p.styles.muted, "  "+pattern) },
 				),
 			)
 		}),
@@ -966,24 +964,24 @@ type resolvedTabParams struct {
 	total        int
 	contentWidth int
 	styles       resolvedStyles
-	row          func(style.Style, string) trail.Node
+	row          func(style.Style, string) kitex.Node
 }
 
-func resolvedTabNodes(p resolvedTabParams) trail.Node {
+func resolvedTabNodes(p resolvedTabParams) kitex.Node {
 	return kitex.Fragment(
-		kitex.Map(p.lines[p.pos:p.end], func(line sandboxLine, _ int) trail.Node {
+		kitex.Map(p.lines[p.pos:p.end], func(line sandboxLine, _ int) kitex.Node {
 			if len(line.spans) == 0 {
 				return p.row(p.styles.muted, "")
 			}
 
-			return trail.Box(
-				trail.BoxProps{},
-				kitex.Map(truncateSandboxSpans(line.spans, p.contentWidth), func(span sandboxSpan, _ int) trail.Node {
-					return trail.Span(trail.SpanProps{Style: p.styles.styleFor(span.role)}, trail.Text(span.text))
+			return kitex.Box(
+				kitex.BoxProps{},
+				kitex.Map(truncateSandboxSpans(line.spans, p.contentWidth), func(span sandboxSpan, _ int) kitex.Node {
+					return kitex.Span.Style(p.styles.styleFor(span.role), kitex.Text(span.text))
 				}),
 			)
 		}),
-		kitex.If(p.total > p.end-p.pos, func() trail.Node {
+		kitex.If(p.total > p.end-p.pos, func() kitex.Node {
 			return p.row(p.styles.muted, fmt.Sprintf("lines %d-%d of %d", p.pos+1, p.end, p.total))
 		}),
 	)

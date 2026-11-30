@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -68,7 +68,11 @@ type HeaderProps struct {
 // 2. <model> with <thinking> effort
 // 3. <ShortenHomePath(workspace)>
 // Below (optional): workspace warnings
-var Header = trail.FC("Header", func(props HeaderProps) trail.Node {
+func Header(props HeaderProps) kitex.Node {
+	return headerFC.Props(props)
+}
+
+var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Agent.Brand)
@@ -90,112 +94,99 @@ var Header = trail.FC("Header", func(props HeaderProps) trail.Node {
 	workspace := ShortenHomePath(props.Workspace)
 	sandboxLabel, sandboxStyle := sandboxBannerSuffix(scheme, props.SandboxMode)
 
-	line3 := []trail.Node{
-		trail.Span(trail.SpanProps{Style: dimStyle}, trail.Text(workspace)),
+	line3 := []kitex.Node{
+		kitex.Span.Style(dimStyle, kitex.Text(workspace)),
 	}
 
 	if props.Branch != "" {
 		branch, _ := strutils.TruncateLine(props.Branch, 40, "…")
-		line3 = append(line3, trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text(" · "+branch)))
+		line3 = append(line3, kitex.Span.Style(metaStyle, kitex.Text(" · "+branch)))
 	}
 
 	if sandboxLabel != "" {
-		line3 = append(line3, trail.Span(trail.SpanProps{Style: sandboxStyle}, trail.Text(sandboxLabel)))
+		line3 = append(line3, kitex.Span.Style(sandboxStyle, kitex.Text(sandboxLabel)))
 	}
 
 	if props.IsRestricted {
-		line3 = append(line3, trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
-		}, trail.Text(" · restricted (read-only)")))
+		line3 = append(line3, kitex.Span.Style(
+			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+			kitex.Text(" · restricted (read-only)")))
 	}
 
 	mascot := mascotMark(mascotReady)
 	if props.AnimateMascot {
 		mascot = animatedMascot(mascotIdleWait)
 	}
-	bannerContent := []trail.Node{
+	bannerContent := []kitex.Node{
 		mascot,
-		trail.Box(trail.BoxProps{
-			Style: style.S().
+		kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexColumn),
-		},
 			// Line 1: TaskSmith (bold purple) + <version> (secondary)
-			trail.Box(trail.BoxProps{
-				Style: style.S().
+			kitex.Box.Style(
+				style.S().
 					Display(style.DisplayFlex).
 					FlexDirection(style.FlexRow),
-			},
-				trail.Span(trail.SpanProps{
-					Style: titleStyle,
-				}, trail.Text("TaskSmith")),
-				trail.Span(trail.SpanProps{
-					Style: metaStyle,
-				}, trail.Text(" "+version)),
+				kitex.Span.Style(
+					titleStyle, kitex.Text("TaskSmith")),
+				kitex.Span.Style(
+					metaStyle, kitex.Text(" "+version)),
 			),
 			// Line 2: <model> with <thinking> effort (secondary)
-			trail.Box(trail.BoxProps{
-				Style: style.S().
+			kitex.Box.Style(
+				style.S().
 					Display(style.DisplayFlex).
 					FlexDirection(style.FlexRow),
-			},
-				trail.Span(trail.SpanProps{
-					Style: metaStyle,
-				}, trail.Text(modelThinking)),
+				kitex.Span.Style(
+					metaStyle, kitex.Text(modelThinking)),
 			),
 			// Line 3: <shortened workspace path> (tertiary) + sandbox backend
-			trail.Box(trail.BoxProps{
-				Style: style.S().
+			kitex.Box.Style(
+				style.S().
 					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow),
-			}, line3...),
+					FlexDirection(style.FlexRow), line3...),
 		),
 	}
 
 	if len(props.Warnings) == 0 {
-		return trail.Box(trail.BoxProps{
-			Style: style.S().
+		return kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				MarginTop(1).
-				MarginBottom(1),
-		}, bannerContent...)
+				MarginBottom(1), bannerContent...)
 	}
 
 	warningStyle := style.S().
 		Foreground(scheme.Color.Text.Warning).
 		WhiteSpace(style.WhiteSpacePre)
 
-	warningNodes := make([]trail.Node, 0, len(props.Warnings))
+	warningNodes := make([]kitex.Node, 0, len(props.Warnings))
 	for _, w := range props.Warnings {
-		warningNodes = append(warningNodes, trail.Box(trail.BoxProps{
-			Style: style.S().
+		warningNodes = append(warningNodes, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow),
-		},
-			trail.Span(trail.SpanProps{
-				Style: warningStyle,
-			}, icon.Warning, trail.Text(" "+w)),
+			kitex.Span.Style(
+				warningStyle, icon.Warning, kitex.Text(" "+w)),
 		))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
 			MarginTop(1).
 			MarginBottom(1),
-	},
-		trail.Box(trail.BoxProps{
-			Style: style.S().
+		kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow),
-		}, bannerContent...),
-		trail.Box(trail.BoxProps{
-			Style: style.S().
+				FlexDirection(style.FlexRow), bannerContent...),
+		kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexColumn).
-				MarginTop(1),
-		}, warningNodes...),
+				MarginTop(1), warningNodes...),
 	)
 })

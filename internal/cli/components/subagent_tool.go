@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) trail.Node {
+func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) kitex.Node {
 	id := sub.Config.Model
 
 	var label string
@@ -27,7 +27,7 @@ func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) trail.Node {
 	return subagentModelBadge(scheme, label, id)
 }
 
-func subagentModelBadge(scheme *theme.Scheme, label, id string) trail.Node {
+func subagentModelBadge(scheme *theme.Scheme, label, id string) kitex.Node {
 	label = format.CompactSingleLine(label, 24)
 	if label == "" {
 		id = strings.TrimSpace(id)
@@ -75,7 +75,11 @@ type InvokeAgentToolWidgetProps struct {
 	Tool store.ToolPart
 }
 
-var InvokeAgentToolWidget = trail.FC("InvokeAgentToolWidget", func(props InvokeAgentToolWidgetProps) trail.Node {
+func InvokeAgentToolWidget(props InvokeAgentToolWidgetProps) kitex.Node {
+	return invokeAgentToolWidgetFC.Props(props)
+}
+
+var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props InvokeAgentToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	status := tool.Status
@@ -107,26 +111,24 @@ var InvokeAgentToolWidget = trail.FC("InvokeAgentToolWidget", func(props InvokeA
 	}
 
 	leading := toolHeaderLeading(status, verb, true, scheme)
-	headerNodes := append([]trail.Node{}, leading...)
+	headerNodes := append([]kitex.Node{}, leading...)
 
-	headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-		Style: style.S().
+	headerNodes = append(headerNodes, kitex.Span.Style(
+		style.S().
 			Flex(0, 0).
 			WhiteSpace(style.WhiteSpacePre).
 			Bold(true).
-			Foreground(agentColor),
-	}, trail.Text("@"+agentName)))
+			Foreground(agentColor), kitex.Text("@"+agentName)))
 	if badge := subagentModelBadge(scheme, output.ModelLabel, output.Model); badge != nil {
 		headerNodes = append(headerNodes, badge)
 	}
 
 	if title != "" {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			style.S().
 				Flex(0, 0).
 				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(" "+title)))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(" "+title)))
 	}
 
 	var suffix string
@@ -151,7 +153,7 @@ var InvokeAgentToolWidget = trail.FC("InvokeAgentToolWidget", func(props InvokeA
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
-func InvokeAgentToolRenderer(tool store.ToolPart) trail.Node {
+func InvokeAgentToolRenderer(tool store.ToolPart) kitex.Node {
 	return InvokeAgentToolWidget(InvokeAgentToolWidgetProps{Tool: tool})
 }
 
@@ -159,7 +161,11 @@ type ManageAgentsToolWidgetProps struct {
 	Tool store.ToolPart
 }
 
-var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props ManageAgentsToolWidgetProps) trail.Node {
+func ManageAgentsToolWidget(props ManageAgentsToolWidgetProps) kitex.Node {
+	return manageAgentsToolWidgetFC.Props(props)
+}
+
+var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props ManageAgentsToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	status := tool.Status
@@ -253,15 +259,14 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 
 	hasTarget := target != ""
 	leading := toolHeaderLeading(status, verb, hasTarget, scheme)
-	headerNodes := append([]trail.Node{}, leading...)
+	headerNodes := append([]kitex.Node{}, leading...)
 
 	if hasTarget {
-		targetSpan := trail.Span(trail.SpanProps{
-			Style: style.S().
+		targetSpan := kitex.Span.Style(
+			style.S().
 				Flex(0, 0).
 				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(target))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
@@ -276,6 +281,6 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
-func ManageAgentsToolRenderer(tool store.ToolPart) trail.Node {
+func ManageAgentsToolRenderer(tool store.ToolPart) kitex.Node {
 	return ManageAgentsToolWidget(ManageAgentsToolWidgetProps{Tool: tool})
 }

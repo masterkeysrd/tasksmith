@@ -84,7 +84,11 @@ func statusLineSegmentPosition(rows [][]store.StatusLineSegmentID, id store.Stat
 // StatusLineEditor renders an interactive status line configuration view
 // inside <Slot />. Edits apply live (the rendered status line below previews
 // them); s saves to statusline.json, esc discards and restores.
-var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.Node {
+func StatusLineEditor(slotID string) kitex.Node {
+	return statusLineEditorFC.Props(slotID)
+}
+
+var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.Node {
 	st := store.Use()
 	scheme := theme.UseTheme()
 
@@ -189,18 +193,19 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
 	compactStyle := style.S().Foreground(scheme.Color.Mode.Plan)
 
-	var diagnostics trail.Node
+	var diagnostics kitex.Node
 	if len(issues.Current) > 0 {
-		diagnostics = trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Warning).OverflowWrap(style.OverflowWrapAnywhere),
-		}, trail.Text("Ignored entries: "+strings.Join(issues.Current, ", "))))
+		diagnostics = kitex.Box(
+			kitex.BoxProps{},
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Warning).OverflowWrap(style.OverflowWrapAnywhere),
+				kitex.Text("Ignored entries: "+strings.Join(issues.Current, ", ")),
+			),
+		)
 	}
 
-	return trail.Box(
-		trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-		},
-		trail.Box(trail.BoxProps{Style: titleStyle}, trail.Text("Status line configuration")),
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
+		kitex.Box.Style(titleStyle, kitex.Text("Status line configuration")),
 		diagnostics,
 		uicomponents.OptionList(uicomponents.OptionListProps{
 			Options:  options,
@@ -215,9 +220,8 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		trail.Box(
-			trail.BoxProps{Style: compactStyle},
-			trail.Text(fmt.Sprintf("compact: %s (c to toggle)", onOff(draft().Compact))),
+		kitex.Box.Style(compactStyle,
+			kitex.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
 		),
 		uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{
 			Bindings: []uicomponents.KeyBinding{

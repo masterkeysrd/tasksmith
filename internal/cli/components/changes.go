@@ -8,7 +8,7 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/core/diff"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -158,7 +158,11 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 
 // DiffView is a trail functional component rendering unified diff lines with syntax highlighting
 // and theme-aware colors in a 3-column layout (gutter, separator, code).
-var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
+func DiffView(props DiffProps) kitex.Node {
+	return diffViewFC.Props(props)
+}
+
+var diffViewFC = kitex.FC("DiffView", func(props DiffProps) kitex.Node {
 	diffText := strings.TrimSpace(props.Text)
 	if diffText == "" {
 		return nil
@@ -194,9 +198,9 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 	greenBg := scheme.Color.Diff.AddedBg
 	cyanBg := scheme.Color.Diff.HunkBg
 
-	var gutterSpans []trail.Node
-	var sepSpans []trail.Node
-	var codeSpans []trail.Node
+	var gutterSpans []kitex.Node
+	var sepSpans []kitex.Node
+	var codeSpans []kitex.Node
 
 	for _, row := range rows {
 		var bg color.Color
@@ -238,9 +242,8 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 		if bg != nil {
 			gutterStyle = gutterStyle.Background(bg)
 		}
-		gutterSpans = append(gutterSpans, trail.Span(trail.SpanProps{
-			Style: gutterStyle,
-		}, trail.Text(gutterText)))
+		gutterSpans = append(gutterSpans, kitex.Span.Style(
+			gutterStyle, kitex.Text(gutterText)))
 
 		sepStyle := style.S().
 			WhiteSpace(style.WhiteSpacePre).
@@ -248,9 +251,8 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 		if bg != nil {
 			sepStyle = sepStyle.Background(bg)
 		}
-		sepSpans = append(sepSpans, trail.Span(trail.SpanProps{
-			Style: sepStyle,
-		}, trail.Text("│\n")))
+		sepSpans = append(sepSpans, kitex.Span.Style(
+			sepStyle, kitex.Text("│\n")))
 
 		if row.IsHeader {
 			headerStyle := style.S().
@@ -261,17 +263,15 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 				headerStyle = headerStyle.Background(bg)
 			}
 
-			codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-				Style: headerStyle,
-			}, trail.Text(row.HeaderText)))
+			codeSpans = append(codeSpans, kitex.Span.Style(
+				headerStyle, kitex.Text(row.HeaderText)))
 			if bg != nil {
 				if paddingLength := 500 - len(row.HeaderText); paddingLength > 0 {
-					codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-						Style: style.S().
+					codeSpans = append(codeSpans, kitex.Span.Style(
+						style.S().
 							Background(bg).
 							WhiteSpace(style.WhiteSpacePre),
-					},
-						trail.Text(strings.Repeat(" ", paddingLength)),
+						kitex.Text(strings.Repeat(" ", paddingLength)),
 					))
 				}
 			}
@@ -280,9 +280,8 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 			if bg != nil {
 				nlStyle = nlStyle.Background(bg)
 			}
-			codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-				Style: nlStyle,
-			}, trail.Text("\n")))
+			codeSpans = append(codeSpans, kitex.Span.Style(
+				nlStyle, kitex.Text("\n")))
 		} else {
 			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
 
@@ -294,29 +293,26 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 				if bg != nil {
 					fallbackStyle = fallbackStyle.Background(bg)
 				}
-				codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-					Style: fallbackStyle,
-				}, trail.Text(codeLine)))
+				codeSpans = append(codeSpans, kitex.Span.Style(
+					fallbackStyle, kitex.Text(codeLine)))
 			} else {
 				for tok := iterator(); tok != chroma.EOF; tok = iterator() {
 					tokStyle := uicomponents.ResolveTokenStyle(scheme, tok.Type)
 					if bg != nil {
 						tokStyle = tokStyle.Background(bg)
 					}
-					codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-						Style: tokStyle,
-					}, trail.Text(tok.Value)))
+					codeSpans = append(codeSpans, kitex.Span.Style(
+						tokStyle, kitex.Text(tok.Value)))
 				}
 			}
 
 			if bg != nil {
 				if paddingLength := 500 - len(codeLine); paddingLength > 0 {
-					codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-						Style: style.S().
+					codeSpans = append(codeSpans, kitex.Span.Style(
+						style.S().
 							Background(bg).
 							WhiteSpace(style.WhiteSpacePre),
-					},
-						trail.Text(strings.Repeat(" ", paddingLength)),
+						kitex.Text(strings.Repeat(" ", paddingLength)),
 					))
 				}
 			}
@@ -325,41 +321,36 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 			if bg != nil {
 				nlStyle = nlStyle.Background(bg)
 			}
-			codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
-				Style: nlStyle,
-			}, trail.Text("\n")))
+			codeSpans = append(codeSpans, kitex.Span.Style(
+				nlStyle, kitex.Text("\n")))
 		}
 	}
 
-	gutterBox := trail.Box(trail.BoxProps{
-		Style: style.S().
+	gutterBox := kitex.Box.Style(
+		style.S().
 			Width(style.Cells(12)).
 			MinWidth(style.Cells(12)).
 			MaxWidth(style.Cells(12)).
-			Flex(0, 0),
-	}, gutterSpans...)
+			Flex(0, 0), gutterSpans...)
 
-	sepBox := trail.Box(trail.BoxProps{
-		Style: style.S().
+	sepBox := kitex.Box.Style(
+		style.S().
 			Width(style.Cells(1)).
 			MinWidth(style.Cells(1)).
 			MaxWidth(style.Cells(1)).
-			Flex(0, 0),
-	}, sepSpans...)
+			Flex(0, 0), sepSpans...)
 
-	codeBox := trail.Box(trail.BoxProps{
-		Style: style.S().
+	codeBox := kitex.Box.Style(
+		style.S().
 			Flex(1, 1).
 			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-	}, codeSpans...)
+			Overflow(style.OverflowHidden), codeSpans...)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
 			Width(style.Percent(100)).
 			MinWidth(style.Cells(0)).
-			Merge(props.Style),
-	}, gutterBox, sepBox, codeBox)
+			Merge(props.Style), gutterBox, sepBox, codeBox)
 })

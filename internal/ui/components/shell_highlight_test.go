@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -81,8 +81,7 @@ func TestShellHighlight(t *testing.T) {
 		t.Run(tc.cmd, func(t *testing.T) {
 			env := testutils.NewEnv(t, 120, 8)
 			out := env.Render(
-				trail.Span(
-					trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)},
+				kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePreWrap),
 					HighlightShellSpans(tc.cmd, scheme, base)...),
 			)
 

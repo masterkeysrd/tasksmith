@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -137,12 +136,12 @@ func TestActionMenuNumberedShortcutsAndNavigation(t *testing.T) {
 
 func TestActionMenuControlledAndDisabled(t *testing.T) {
 	var selected []string
-	harness := trail.FC("ControlledMenuHarness", func(disabled bool) trail.Node {
+	harness := kitex.FC("ControlledMenuHarness", func(disabled bool) kitex.Node {
 		sel, setSel := kitex.UseState(0)
 		idx := sel()
 
-		return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
-			trail.Text(fmt.Sprintf("cursor=%d", idx)),
+		return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
+			kitex.Textf("cursor=%d", idx),
 			ActionMenu(ActionMenuProps{
 				Items: []ActionMenuItem{
 					{ID: "yes", Label: "Yes", Shortcut: "y"},
@@ -160,7 +159,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 
 	env := testutils.NewEnv(t, 60, 10)
 
-	out := env.Render(harness(false))
+	out := env.Render(harness.Props(false))
 	if !strings.Contains(out, "cursor=0") {
 		t.Fatalf("expected cursor=0, got:\n%s", out)
 	}
@@ -171,7 +170,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 	}
 
 	// While disabled, keys must be completely ignored.
-	out = env.Render(harness(true))
+	out = env.Render(harness.Props(true))
 	env.Press(key.Key{Code: 'y', Text: "y"})
 	env.Press(key.Key{Code: key.KeyUp})
 	env.Press(key.Key{Code: key.KeyEnter})

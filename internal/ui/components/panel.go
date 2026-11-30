@@ -2,7 +2,6 @@ package components
 
 import (
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -11,12 +10,11 @@ import (
 type PanelProps struct {
 	Title      string
 	Subtitle   string
-	Header     trail.Node
+	Header     kitex.Node
 	Notice     string
 	Error      string
 	Bindings   []KeyBinding
 	OuterStyle *style.Style
-	Children   []trail.Node
 }
 
 type panelStyles struct {
@@ -48,7 +46,11 @@ func newPanelStyles(s *theme.Scheme) panelStyles {
 	}
 }
 
-var Panel = trail.FCC("Panel", func(props PanelProps) trail.Node {
+func Panel(props PanelProps, children ...kitex.Node) kitex.Node {
+	return panelFC.Props(props, children...)
+}
+
+var panelFC = kitex.FCC("Panel", func(props PanelProps, children ...kitex.Node) kitex.Node {
 	st := styles.Use(newPanelStyles)
 
 	outer := st.Outer
@@ -58,32 +60,32 @@ var Panel = trail.FCC("Panel", func(props PanelProps) trail.Node {
 
 	header := props.Header
 	if header == nil {
-		header = kitex.If(props.Title != "" || props.Subtitle != "", func() trail.Node {
-			return trail.Box(trail.BoxProps{Style: st.Header},
-				kitex.If(props.Title != "", func() trail.Node {
-					return trail.Span(trail.SpanProps{Style: st.Title}, trail.Text(props.Title))
+		header = kitex.If(props.Title != "" || props.Subtitle != "", func() kitex.Node {
+			return kitex.Box.Style(st.Header,
+				kitex.If(props.Title != "", func() kitex.Node {
+					return kitex.Span.Style(st.Title, kitex.Text(props.Title))
 				}),
-				kitex.If(props.Subtitle != "", func() trail.Node {
-					return trail.Span(trail.SpanProps{Style: st.Subtitle}, trail.Text(props.Subtitle))
+				kitex.If(props.Subtitle != "", func() kitex.Node {
+					return kitex.Span.Style(st.Subtitle, kitex.Text(props.Subtitle))
 				}),
 			)
 		})
 	}
 
-	return trail.Box(trail.BoxProps{Style: outer},
+	return kitex.Box.Style(outer,
 		header,
-		kitex.Fragment(props.Children...),
-		kitex.If(props.Notice != "", func() trail.Node {
-			return trail.Box(trail.BoxProps{Style: st.Row},
-				trail.Span(trail.SpanProps{Style: st.Notice}, trail.Text(props.Notice)),
+		kitex.Fragment(children...),
+		kitex.If(props.Notice != "", func() kitex.Node {
+			return kitex.Box.Style(st.Row,
+				kitex.Span.Style(st.Notice, kitex.Text(props.Notice)),
 			)
 		}),
-		kitex.If(props.Error != "", func() trail.Node {
-			return trail.Box(trail.BoxProps{Style: st.Row},
-				trail.Span(trail.SpanProps{Style: st.Error}, trail.Text(props.Error)),
+		kitex.If(props.Error != "", func() kitex.Node {
+			return kitex.Box.Style(st.Row,
+				kitex.Span.Style(st.Error, kitex.Text(props.Error)),
 			)
 		}),
-		kitex.If(len(props.Bindings) > 0, func() trail.Node {
+		kitex.If(len(props.Bindings) > 0, func() kitex.Node {
 			return KeyboardHint(KeyboardHintProps{Bindings: props.Bindings})
 		}),
 	)

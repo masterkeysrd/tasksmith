@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -33,14 +32,18 @@ type TrustPromptProps struct {
 	OnCancel func()
 }
 
-var inlineTrustPrompt = trail.FC("InlineTrustPrompt", func(status api.WorkspaceStatus) trail.Node {
+func inlineTrustPrompt(status api.WorkspaceStatus) kitex.Node {
+	return inlineTrustPromptFC.Props(status)
+}
+
+var inlineTrustPromptFC = kitex.FC("InlineTrustPrompt", func(status api.WorkspaceStatus) kitex.Node {
 	st := store.Use()
 	sheet := styles.UseCommon()
 	failure, setFailure := kitex.UseState("")
 
 	return kitex.Fragment(
-		kitex.If(failure() != "", func() trail.Node {
-			return trail.Span(trail.SpanProps{Style: sheet.Error}, trail.Text(failure()))
+		kitex.If(failure() != "", func() kitex.Node {
+			return kitex.Span.Style(sheet.Error, kitex.Text(failure()))
 		}),
 		TrustPrompt(TrustPromptProps{
 			Status: toTrustStatus(status),
@@ -76,38 +79,38 @@ func newTrustPromptStyles(s *theme.Scheme) trustPromptStyles {
 }
 
 // TrustPrompt renders the interactive repository trust gate matching section 4.1.
-var TrustPrompt = trail.FC("TrustPrompt", func(props TrustPromptProps) trail.Node {
+func TrustPrompt(props TrustPromptProps) kitex.Node {
+	return trustPromptFC.Props(props)
+}
+
+var trustPromptFC = kitex.FC("TrustPrompt", func(props TrustPromptProps) kitex.Node {
 	sheet := styles.Use(newTrustPromptStyles)
 
 	folderPath := props.Status.Path
 	parentPath := filepath.Dir(folderPath)
 
-	headerNodes := []trail.Node{
-		trail.Box(trail.BoxProps{
-			Style: sheet.section,
-		},
-			trail.Box(trail.BoxProps{
-				Style: sheet.Row,
-			},
-				trail.Span(trail.SpanProps{
-					Style: sheet.Title,
-				}, trail.Text(folderPath)),
+	headerNodes := []kitex.Node{
+		kitex.Box.Style(
+			sheet.section,
+			kitex.Box.Style(
+				sheet.Row,
+				kitex.Span.Style(
+					sheet.Title, kitex.Text(folderPath)),
 			),
 		),
 	}
 
 	if props.Status.FingerprintChanged {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: sheet.Warning,
-		}, trail.Text("Executable configuration changed since approval. Review it before trusting again.")))
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			sheet.Warning,
+			kitex.Text("Executable configuration changed since approval. Review it before trusting again.")))
 	}
 
 	execs := props.Status.Executables
 	if len(execs.MCPServers) > 0 || len(execs.CustomTools) > 0 || len(execs.Decisions) > 0 || execs.HasEnv {
-		var execLines []trail.Node
-		execLines = append(execLines, trail.Span(trail.SpanProps{
-			Style: sheet.Secondary,
-		}, trail.Text("This project ships executable configuration:")))
+		var execLines []kitex.Node
+		execLines = append(execLines, kitex.Span.Style(
+			sheet.Secondary, kitex.Text("This project ships executable configuration:")))
 
 		if len(execs.MCPServers) > 0 {
 			label := fmt.Sprintf(
@@ -115,9 +118,8 @@ var TrustPrompt = trail.FC("TrustPrompt", func(props TrustPromptProps) trail.Nod
 				len(execs.MCPServers),
 				strings.Join(execs.MCPServers, ", "),
 			)
-			execLines = append(execLines, trail.Span(trail.SpanProps{
-				Style: sheet.Muted,
-			}, trail.Text(label)))
+			execLines = append(execLines, kitex.Span.Style(
+				sheet.Muted, kitex.Text(label)))
 		}
 
 		if len(execs.CustomTools) > 0 {
@@ -126,40 +128,33 @@ var TrustPrompt = trail.FC("TrustPrompt", func(props TrustPromptProps) trail.Nod
 				len(execs.CustomTools),
 				strings.Join(execs.CustomTools, ", "),
 			)
-			execLines = append(execLines, trail.Span(trail.SpanProps{
-				Style: sheet.Muted,
-			}, trail.Text(label)))
+			execLines = append(execLines, kitex.Span.Style(
+				sheet.Muted, kitex.Text(label)))
 		}
 
 		if len(execs.Decisions) > 0 {
 			label := fmt.Sprintf("  ▸ %d decision(s)   %s", len(execs.Decisions), strings.Join(execs.Decisions, ", "))
-			execLines = append(execLines, trail.Span(trail.SpanProps{
-				Style: sheet.Muted,
-			}, trail.Text(label)))
+			execLines = append(execLines, kitex.Span.Style(
+				sheet.Muted, kitex.Text(label)))
 		}
 
 		if execs.HasEnv {
-			execLines = append(execLines, trail.Span(trail.SpanProps{
-				Style: sheet.Muted,
-			}, trail.Text("  ▸ .env               loaded into tool environments")))
+			execLines = append(execLines, kitex.Span.Style(
+				sheet.Muted, kitex.Text("  ▸ .env               loaded into tool environments")))
 		}
 
-		headerNodes = append(headerNodes, trail.Box(trail.BoxProps{
-			Style: sheet.section,
-		}, execLines...))
+		headerNodes = append(headerNodes, kitex.Box.Style(
+			sheet.section, execLines...))
 	} else {
-		headerNodes = append(headerNodes, trail.Box(trail.BoxProps{
-			Style: sheet.section,
-		},
-			trail.Span(trail.SpanProps{
-				Style: sheet.Muted,
-			}, trail.Text("No project tools or MCP servers found.")),
+		headerNodes = append(headerNodes, kitex.Box.Style(
+			sheet.section,
+			kitex.Span.Style(
+				sheet.Muted, kitex.Text("No project tools or MCP servers found.")),
 		))
 	}
 
-	header := trail.Box(trail.BoxProps{
-		Style: sheet.Column,
-	}, headerNodes...)
+	header := kitex.Box.Style(
+		sheet.Column, headerNodes...)
 
 	options := []uicomponents.Option{
 		{

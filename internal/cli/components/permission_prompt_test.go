@@ -31,7 +31,7 @@ func TestPermissionPromptRendering(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := trail.SimpleFC("TestPromptApp", func() kitex.Node {
+	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})
@@ -96,7 +96,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := trail.SimpleFC("TestPromptApp", func() kitex.Node {
+	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})
@@ -157,7 +157,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 1. Press 'y' -> DecisionAllowOnce
 	var dec1 api.PermissionDecision
 	b := mock.New(80, 24)
-	app1 := trail.SimpleFC("App1", func() kitex.Node {
+	app1 := kitex.FC("App1", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
@@ -177,7 +177,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 2. Cycle to project scope, press 'a' -> DecisionAllowSession with scope project
 	var dec2 api.PermissionDecision
 	b2 := mock.New(80, 24)
-	app2 := trail.SimpleFC("App2", func() kitex.Node {
+	app2 := kitex.FC("App2", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
@@ -206,7 +206,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 3. Press 'n' -> DecisionReject
 	var dec3 api.PermissionDecision
 	b3 := mock.New(80, 24)
-	app3 := trail.SimpleFC("App3", func() kitex.Node {
+	app3 := kitex.FC("App3", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
@@ -292,7 +292,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	// 1. Navigate down to second pattern row and press Enter
 	var dec1 api.PermissionDecision
 	b := mock.New(80, 24)
-	app1 := trail.SimpleFC("App1", func() kitex.Node {
+	app1 := kitex.FC("App1", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
@@ -320,7 +320,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	// 2. Navigate down to Deny row and press Enter
 	var dec2 api.PermissionDecision
 	b2 := mock.New(80, 24)
-	app2 := trail.SimpleFC("App2", func() kitex.Node {
+	app2 := kitex.FC("App2", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
@@ -361,7 +361,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := trail.SimpleFC("App", func() kitex.Node {
+	app := kitex.FC("App", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})
@@ -416,7 +416,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	}
 
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestPromptApp", func() kitex.Node {
+	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})
@@ -437,7 +437,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	// A sandboxed request must not show the badge.
 	req.Unsandboxed = false
 	b2 := mock.New(100, 24)
-	app2 := trail.SimpleFC("TestPromptApp2", func() kitex.Node {
+	app2 := kitex.FC("TestPromptApp2", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})
@@ -507,7 +507,7 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 	}
 
 	b := mock.New(120, 24)
-	app := trail.SimpleFC("TestPromptApp", func() kitex.Node {
+	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionPrompt(PermissionPromptProps{
 			Request: req,
 		})

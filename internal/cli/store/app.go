@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
@@ -132,7 +132,7 @@ func (s *Store) SetHint(hint string) {
 // and restores the previous hint when the component unmounts.
 func UseHint(hint string) {
 	s := Use()
-	trail.UseLayoutEffectCleanup(func() func() {
+	kitex.UseLayoutEffectCleanup(func() func() {
 		prev := s.GetApp().Hint
 		s.SetHint(hint)
 
@@ -141,7 +141,7 @@ func UseHint(hint string) {
 				s.SetHint(prev)
 			}
 		}
-	}, []any{s, hint})
+	}, s, hint)
 }
 
 // SetWorkspaceWarnings updates the warning view and the sandbox-only header warnings.

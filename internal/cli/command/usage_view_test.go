@@ -168,7 +168,7 @@ func TestDayGroupMarksPeakDay(t *testing.T) {
 
 func TestUsageTabBar(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(usageBrowser(usageBrowserProps{tab: usageTabWorkspace}))
+	env.Render(usageBrowser.Props(usageBrowserProps{tab: usageTabWorkspace}))
 
 	if got := env.KeyPress("g"); !strings.Contains(got, "group: provider") {
 		t.Fatalf("g did not cycle the group:\n%s", got)
@@ -465,7 +465,7 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 30)
 
-	out := env.Render(usageBrowser(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas}))
+	out := env.Render(usageBrowser.Props(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas}))
 	if !strings.Contains(out, "[4 Quotas]") {
 		t.Fatalf("expected active Quotas tab:\n%s", out)
 	}
@@ -496,7 +496,7 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 		}},
 	}, nil, "antigravity/gemini-4-neon", now, quotaOptions{Width: 96})
 
-	rendered := testutils.Render(t, reportPanel(reportPanelProps{
+	rendered := testutils.Render(t, reportPanel.Props(reportPanelProps{
 		Title: "Usage", Tabs: usageTabs, Active: usageTabQuotas, Lines: lines,
 	}), 96, 20)
 	for _, want := range []string{

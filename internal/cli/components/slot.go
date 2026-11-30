@@ -1,7 +1,7 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -9,10 +9,10 @@ import (
 )
 
 // SlotComponent is a functional slot node generator parameterized by slotID.
-type SlotComponent func(slotID string) trail.Node
+type SlotComponent func(slotID string) kitex.Node
 
 // Slot is the host component that renders the currently active slot item.
-var Slot = trail.SimpleFC("Slot", func() trail.Node {
+var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	active := store.UseActiveSlot()
 	mode := store.UseMode()
@@ -21,7 +21,7 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 		return nil
 	}
 
-	var child trail.Node
+	var child kitex.Node
 
 	switch active.Kind {
 	case store.SlotKindTrust:
@@ -76,9 +76,9 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 			child = Picker(v)
 		case SlotComponent:
 			child = v(active.ID)
-		case func(slotID string) trail.Node:
+		case func(slotID string) kitex.Node:
 			child = v(active.ID)
-		case trail.Node:
+		case kitex.Node:
 			child = v
 		}
 	case store.SlotKindAutocomplete:
@@ -119,7 +119,7 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 		return nil
 	}
 
-	return trail.Box(trail.BoxProps{
+	return kitex.Box(kitex.BoxProps{
 		Key: active.ID,
 		Style: style.S().
 			FlexDirection(style.FlexColumn).

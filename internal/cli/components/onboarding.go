@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -25,7 +24,11 @@ type OnboardingWizardProps struct {
 }
 
 // OnboardingWizard renders the multi-step onboarding/setup wizard matching §4.
-var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardProps) trail.Node {
+func OnboardingWizard(props OnboardingWizardProps) kitex.Node {
+	return onboardingWizardFC.Props(props)
+}
+
+var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizardProps) kitex.Node {
 	st := store.Use()
 	_ = store.UseOnboarding(func(s store.OnboardingState) int { return s.Revision })
 	step := store.UseOnboarding(func(s store.OnboardingState) store.OnboardingStep { return s.Step })
@@ -40,15 +43,14 @@ var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardP
 
 	frame := renderWizardHeader(state.Workspace, step, scheme)
 
-	var content trail.Node
+	var content kitex.Node
 
 	switch step {
 	case store.StepTrust:
 		content = renderTrustStep(st, props, state, setTrustError)
 		if trustError() != "" {
-			content = kitex.Fragment(trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Error),
-			}, trail.Text(trustError())), content)
+			content = kitex.Fragment(kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Error), kitex.Text(trustError())), content)
 		}
 	case store.StepProviderSrc:
 		content = renderProviderSrcStep(st, props)
@@ -66,15 +68,14 @@ var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardP
 		content = nil
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-	},
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
 		frame,
 		content,
 	)
 })
 
-func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.Scheme) trail.Node {
+func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.Scheme) kitex.Node {
 	shortPath := ShortenHomePath(wsPath)
 
 	stepOrder := []struct {
@@ -103,13 +104,12 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 		stepIndex = 4
 	}
 
-	var breadcrumbs []trail.Node
+	var breadcrumbs []kitex.Node
 
 	for i, s := range stepOrder {
 		if i > 0 {
-			breadcrumbs = append(breadcrumbs, trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Muted),
-			}, trail.Text(" ─ ")))
+			breadcrumbs = append(breadcrumbs, kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(" ─ ")))
 		}
 		dot := "○ "
 		dotColor := scheme.Color.Text.Muted
@@ -119,44 +119,36 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 			dotColor = scheme.Color.Text.Accent
 		}
 		breadcrumbs = append(breadcrumbs,
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(dotColor),
-			}, trail.Text(dot)),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Primary),
-			}, trail.Text(s.label)),
+			kitex.Span.Style(
+				style.S().Foreground(dotColor), kitex.Text(dot)),
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Primary), kitex.Text(s.label)),
 		)
 	}
 
-	titleBar := trail.Box(trail.BoxProps{
-		Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).MarginBottom(1),
-	},
+	titleBar := kitex.Box.Style(
+		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).MarginBottom(1),
 		animatedMascot(mascotIdleWait),
-		trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn),
-		},
-			trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).Foreground(scheme.Color.Text.Primary),
-			}, trail.Text("TaskSmith setup"))),
-			trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Muted),
-			}, trail.Text(shortPath))),
+		kitex.Box.Style(
+			style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn),
+			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
+				style.S().Bold(true).Foreground(scheme.Color.Text.Primary), kitex.Text("TaskSmith setup"))),
+			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(shortPath))),
 		),
 	)
 
 	border := style.RoundedBorder().Color(scheme.Color.Border.Default)
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			FlexDirection(style.FlexColumn).
 			Border(border).
 			Padding(1).
 			MarginBottom(1),
-	},
 		titleBar,
-		trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, breadcrumbs...),
+		kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow), breadcrumbs...),
 	)
 }
 
@@ -165,7 +157,7 @@ func renderTrustStep(
 	props OnboardingWizardProps,
 	state store.OnboardingState,
 	setError func(string),
-) trail.Node {
+) kitex.Node {
 	return TrustPrompt(TrustPromptProps{
 		Status: toTrustStatus(state.Status),
 		OnSelect: func(decision TrustDecision) {
@@ -217,7 +209,7 @@ func nextStepAfterTrust(st *store.Store, state store.OnboardingState) {
 	}
 }
 
-func renderProviderSrcStep(st *store.Store, props OnboardingWizardProps) trail.Node {
+func renderProviderSrcStep(st *store.Store, props OnboardingWizardProps) kitex.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       "global",
@@ -266,7 +258,7 @@ func renderProviderSrcStep(st *store.Store, props OnboardingWizardProps) trail.N
 	})
 }
 
-func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) kitex.Node {
 	presetList := []struct {
 		name string
 		desc string
@@ -355,7 +347,7 @@ func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state 
 	})
 }
 
-func renderCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) kitex.Node {
 	prov := state.SelectedProvider
 	if prov == "" && len(state.Status.MissingCredentials) > 0 {
 		prov = state.Status.MissingCredentials[0]
@@ -420,7 +412,11 @@ type oauthWaiterProps struct {
 	OAuthAuthURL string
 }
 
-var oauthWaiter = trail.FC("OAuthWaiter", func(props oauthWaiterProps) trail.Node {
+func oauthWaiter(props oauthWaiterProps) kitex.Node {
+	return oauthWaiterFC.Props(props)
+}
+
+var oauthWaiterFC = kitex.FC("OAuthWaiter", func(props oauthWaiterProps) kitex.Node {
 	st := store.Use()
 	kitex.UseInterval(func() {
 		resp, err := props.Client.GetProviderAuthStatus(context.Background(), props.Provider)
@@ -433,7 +429,7 @@ var oauthWaiter = trail.FC("OAuthWaiter", func(props oauthWaiterProps) trail.Nod
 				st.SetOnboardingOAuth("error", "", "", resp.Error)
 			}
 		}
-	}, 500*time.Millisecond, []any{st, props.Client, props.Provider})
+	}, 500*time.Millisecond, st, props.Client, props.Provider)
 
 	options := []uicomponents.Option{
 		{
@@ -463,7 +459,7 @@ var oauthWaiter = trail.FC("OAuthWaiter", func(props oauthWaiterProps) trail.Nod
 	})
 })
 
-func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) kitex.Node {
 	prov := state.SelectedProvider
 	if prov == "" && len(state.Status.MissingCredentials) > 0 {
 		prov = state.Status.MissingCredentials[0]
@@ -627,7 +623,7 @@ func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, st
 	})
 }
 
-func renderModeStep(st *store.Store, props OnboardingWizardProps) trail.Node {
+func renderModeStep(st *store.Store, props OnboardingWizardProps) kitex.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       string(api.ModeDefault),
@@ -672,7 +668,7 @@ func renderModeStep(st *store.Store, props OnboardingWizardProps) trail.Node {
 	})
 }
 
-func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) trail.Node {
+func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState) kitex.Node {
 	availableTools := []struct {
 		name  string
 		group string
@@ -759,7 +755,7 @@ func renderReviewStep(
 	props OnboardingWizardProps,
 	state store.OnboardingState,
 	scheme *theme.Scheme,
-) trail.Node {
+) kitex.Node {
 	var changes []string
 	if state.Scope != "user" {
 		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+state.SelectedProvider+")")
@@ -800,16 +796,14 @@ func renderReviewStep(
 		},
 	}
 
-	var changeSpans []trail.Node
+	var changeSpans []kitex.Node
 	for _, c := range changes {
-		changeSpans = append(changeSpans, trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Primary),
-		}, trail.Text("  "+c)))
+		changeSpans = append(changeSpans, kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Primary), kitex.Text("  "+c)))
 	}
 
-	summaryNode := trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-	}, changeSpans...)
+	summaryNode := kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).MarginBottom(1), changeSpans...)
 
 	return Picker(PickerProps{
 		Title:    "Ready to write",

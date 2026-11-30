@@ -62,5 +62,5 @@ func LspKindIcon(kind string, t *theme.Scheme) (kitex.Node, color.Color) {
 		col = t.Color.Text.Muted
 	}
 
-	return kitex.Span(kitex.SpanProps{Style: style.S().Foreground(col)}, kitex.Text(glyph)), col
+	return kitex.Span.Style(style.S().Foreground(col), kitex.Text(glyph)), col
 }

@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -14,7 +14,11 @@ type planToolProps struct {
 	Tool store.ToolPart
 }
 
-var enterPlanToolWidget = trail.FC("EnterPlanToolWidget", func(props planToolProps) trail.Node {
+func enterPlanToolWidget(props planToolProps) kitex.Node {
+	return enterPlanToolWidgetFC.Props(props)
+}
+
+var enterPlanToolWidgetFC = kitex.FC("EnterPlanToolWidget", func(props planToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 
@@ -35,7 +39,11 @@ var enterPlanToolWidget = trail.FC("EnterPlanToolWidget", func(props planToolPro
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
-var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps) trail.Node {
+func exitPlanToolWidget(props planToolProps) kitex.Node {
+	return exitPlanToolWidgetFC.Props(props)
+}
+
+var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 
@@ -74,15 +82,14 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 
 	headerNodes := toolHeaderLeading(tool.Status, verb, targetPath != "", scheme)
 	if targetPath != "" {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			style.S().
 				Flex(0, 1).
 				MinWidth(style.Cells(0)).
 				Overflow(style.OverflowHidden).
 				TextOverflow(style.TextOverflowEllipsis).
 				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(targetPath)))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(targetPath)))
 	}
 
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
@@ -94,15 +101,14 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 		planSubline = &toolSubline{
 			prefixColor: scheme.Color.Text.Secondary,
 			wrap:        true,
-			nodes: []trail.Node{
-				trail.Span(trail.SpanProps{
-					Style: style.S().
+			nodes: []kitex.Node{
+				kitex.Span.Style(
+					style.S().
 						Flex(1, 1).
 						MinWidth(style.Cells(0)).
 						WhiteSpace(style.WhiteSpacePreWrap).
 						OverflowWrap(style.OverflowWrapAnywhere).
-						Foreground(scheme.Color.Text.Secondary),
-				}, trail.Text(subline)),
+						Foreground(scheme.Color.Text.Secondary), kitex.Text(subline)),
 			},
 		}
 	}
@@ -111,7 +117,7 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 })
 
 // PlanToolRenderer renders enter_plan_mode and exit_plan_mode tool invocations.
-func PlanToolRenderer(tool store.ToolPart) trail.Node {
+func PlanToolRenderer(tool store.ToolPart) kitex.Node {
 	var name string
 	if tool.Call != nil {
 		name = tool.Call.Name

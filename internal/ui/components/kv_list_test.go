@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -13,7 +13,7 @@ func TestKVList(t *testing.T) {
 		Indent: 2,
 		Items: []KVItem{
 			{Label: "ID", Value: "123"},
-			{Label: "名前", Value: "ignored", ValueNode: trail.Text("custom"), OmitEmpty: true},
+			{Label: "名前", Value: "ignored", ValueNode: kitex.Text("custom"), OmitEmpty: true},
 			{Label: "not visible", OmitEmpty: true},
 			{Label: "Flag"},
 		},

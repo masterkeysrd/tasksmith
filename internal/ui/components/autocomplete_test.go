@@ -33,7 +33,7 @@ func mountAutocomplete(
 	t.Helper()
 	var latest AutocompleteState
 	var update func(AutocompleteOptions)
-	component := trail.SimpleFC("CompletionTest", func() trail.Node {
+	component := kitex.FC("CompletionTest", func(_ kitex.NoProps) kitex.Node {
 		opts, setOpts := kitex.UseState(initial)
 		update = setOpts
 		latest = UseAutocomplete(opts())
@@ -309,11 +309,11 @@ func TestAutocompletePresentation(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			backend := mock.New(80, 24)
-			component := trail.SimpleFC("PresentationTest", func() trail.Node {
+			component := kitex.FC("PresentationTest", func(_ kitex.NoProps) kitex.Node {
 				return Autocomplete(AutocompleteProps{
 					State: test.state,
 					Views: map[string]AutocompleteView{
-						"files": func(result autocomplete.Result, selected int) trail.Node {
+						"files": func(result autocomplete.Result, selected int) kitex.Node {
 							data := result.Candidates[0].Data.(fileData)
 
 							return OptionList(OptionListProps{
@@ -398,7 +398,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	var latest AutocompleteState
 	var update func(AutocompleteOptions)
 	backend := mock.New(80, 24)
-	component := trail.SimpleFC("NoFlickerTest", func() trail.Node {
+	component := kitex.FC("NoFlickerTest", func(_ kitex.NoProps) kitex.Node {
 		renders.Add(1)
 		opts, setOpts := kitex.UseState(AutocompleteOptions{Engine: engine, Value: "h", Cursor: 1})
 		update = setOpts

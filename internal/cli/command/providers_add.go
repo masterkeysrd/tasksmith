@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -57,7 +56,7 @@ const (
 // providersAddPane first picks a preset (or a custom type) and then collects
 // the manifest fields. Secrets go to the scope's .env exclusively; the daemon
 // wires that plus the manifest write and hot reload.
-var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneProps) trail.Node {
+var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneProps) kitex.Node {
 	step, setStep := kitex.UseState(providerAddStepPreset)
 	draft, setDraft := kitex.UseState(providerAddDraft{scope: "workspace"})
 	presets, setPresets := kitex.UseState[[]api.ProviderSummary](nil)
@@ -82,7 +81,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			}
 			setLoading(false)
 		}()
-	}, []any{props.client != nil})
+	}, props.client != nil)
 
 	if loading() {
 		return uicomponents.Panel(uicomponents.PanelProps{Title: "Loading provider presets…"})

@@ -13,7 +13,7 @@ import (
 func TestKeyboardHint(t *testing.T) {
 	// Empty bindings should render nil
 	bEmpty := mock.New(80, 5)
-	appEmpty := trail.SimpleFC("TestEmpty", func() kitex.Node {
+	appEmpty := kitex.FC("TestEmpty", func(_ kitex.NoProps) kitex.Node {
 		return KeyboardHint(KeyboardHintProps{Bindings: nil})
 	})
 
@@ -36,7 +36,7 @@ func TestKeyboardHint(t *testing.T) {
 	}
 
 	b := mock.New(80, 5)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return KeyboardHint(KeyboardHintProps{Bindings: bindings})
 	})
 

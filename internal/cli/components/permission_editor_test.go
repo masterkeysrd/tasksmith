@@ -20,7 +20,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 
 	var closed bool
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionConfigEditor(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{Allow: []string{"bash(go *)"}},
@@ -102,7 +102,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	var removedEffect api.PermissionEffect
 
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionConfigEditor(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{
@@ -202,7 +202,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	var editedOldRule, editedNewRule string
 
 	b := mock.New(100, 24)
-	app := trail.SimpleFC("TestApp", func() kitex.Node {
+	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return PermissionConfigEditor(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{

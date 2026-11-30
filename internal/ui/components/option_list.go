@@ -1,12 +1,10 @@
 package components
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -34,11 +32,11 @@ type Option struct {
 	// being rendered, e.g. a grouping key that only appears as a section heading.
 	Search    string
 	Cells     []string
-	CellNodes []trail.Node
+	CellNodes []kitex.Node
 	Current   bool
 	// Icon renders in the cursor gutter between the selection marker and the first
 	// cell, so a row can carry a status glyph without spending a column on it.
-	Icon trail.Node
+	Icon kitex.Node
 }
 
 // OptionListProps defines the properties for the OptionList component.
@@ -91,7 +89,7 @@ func (p OptionListProps) groupOf(opt Option) string {
 // status glyph, and it gets a blank line above it so adjacent groups read as
 // separate blocks. The listing's very first row keeps that line for whatever the
 // caller already printed above the table, such as a title or count.
-func optionSectionRow(label string, numCols int, first bool, sty style.Style) trail.Node {
+func optionSectionRow(label string, numCols int, first bool, sty style.Style) kitex.Node {
 	top := 0
 	if !first {
 		top = 1
@@ -100,35 +98,31 @@ func optionSectionRow(label string, numCols int, first bool, sty style.Style) tr
 	return kitex.TR(kitex.TRProps{}, kitex.TD(kitex.TDProps{
 		Style:   style.S().Padding(top, 0, 0, 2),
 		ColSpan: numCols,
-	}, trail.Span(trail.SpanProps{
-		Style: sty.WhiteSpace(style.WhiteSpacePre),
-	}, trail.Text(label))))
+	}, kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre), kitex.Text(label))))
 }
 
 // optionIconRow renders the first cell of a row that carries a status glyph: the
 // cursor gutter, the glyph (already styled by the caller), then the cell's own
 // content, which keeps its row styling.
-func optionIconRow(prefix string, icon trail.Node, cell string, sty style.Style) trail.Node {
-	children := []trail.Node{trail.Span(trail.SpanProps{
-		Style: style.S().WhiteSpace(style.WhiteSpacePre),
-	}, trail.Text(prefix))}
+func optionIconRow(prefix string, icon kitex.Node, cell string, sty style.Style) kitex.Node {
+	children := []kitex.Node{kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text(prefix))}
 	if icon != nil {
 		children = append(children, icon)
 	}
 
 	if cell != "" {
-		children = append(children, trail.Span(trail.SpanProps{
-			Style: sty,
-		}, trail.Text(" "+cell)))
+		children = append(children, kitex.Span.Style(sty, kitex.Text(" "+cell)))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexRow).MinWidth(style.Cells(0)),
-	}, children...)
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexRow).MinWidth(style.Cells(0)), children...)
 }
 
-// OptionList is a trail functional component rendering a selectable or informational list of options as a table.
-var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
+// OptionList is a functional component rendering a selectable or informational list of options as a table.
+func OptionList(props OptionListProps) kitex.Node {
+	return optionListFC.Props(props)
+}
+
+var optionListFC = kitex.FC("OptionList", func(props OptionListProps) kitex.Node {
 	offset, setOffset := kitex.UseState(0)
 	scheme := theme.UseTheme()
 
@@ -174,18 +168,17 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		if targetOff != offset() {
 			setOffset(targetOff)
 		}
-	}, []any{targetOff})
+	}, targetOff)
 
 	if len(props.Options) == 0 {
 		if props.EmptyText == "" {
 			return nil
 		}
 
-		return trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(trail.SpanProps{
-			Style: styles.Option.WhiteSpace(style.WhiteSpacePre),
-		}, trail.Text(props.EmptyText)))
+		return kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow),
+			kitex.Span.Style(styles.Option.WhiteSpace(style.WhiteSpacePre), kitex.Text(props.EmptyText)),
+		)
 	}
 
 	above := start
@@ -193,7 +186,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 
 	visibleOpts := props.Options[start:end]
 	hasCells := len(visibleOpts[0].Cells) > 0
-	trs := make([]trail.Node, 0, len(visibleOpts))
+	trs := make([]kitex.Node, 0, len(visibleOpts))
 	numCols := max(len(props.Columns), 1)
 
 	previousGroup := ""
@@ -219,7 +212,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		}
 		previousGroup = group
 
-		var tds []trail.Node
+		var tds []kitex.Node
 
 		if hasCells && len(opt.Cells) > 0 {
 			cells := slices.Clone(opt.Cells)
@@ -276,27 +269,23 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 				} else {
 					tds = append(tds, kitex.TD(kitex.TDProps{
 						Style: tdStyle,
-					}, trail.Span(trail.SpanProps{Style: spanStyle}, trail.Text(text))))
+					}, kitex.Span.Style(spanStyle, kitex.Text(text))))
 				}
 			}
 		} else {
 			desc := format.CompactSingleLine(opt.Description, 60)
 
-			labelCell := trail.Span(trail.SpanProps{
-				Style: rowStyle.WhiteSpace(style.WhiteSpacePre),
-			}, trail.Text(prefix+opt.Label))
+			labelCell := kitex.Span.Style(rowStyle.WhiteSpace(style.WhiteSpacePre), kitex.Text(prefix+opt.Label))
 			if opt.Icon != nil {
 				labelCell = optionIconRow(prefix, opt.Icon, opt.Label, rowStyle.WhiteSpace(style.WhiteSpacePre))
 			}
-			tds = []trail.Node{
+			tds = []kitex.Node{
 				kitex.TD(kitex.TDProps{
 					Style: style.S().Padding(0, 2, 0, 0).WhiteSpace(style.WhiteSpacePre),
 				}, labelCell),
 				kitex.TD(kitex.TDProps{
 					Style: style.S(),
-				}, trail.Span(trail.SpanProps{
-					Style: styles.Description,
-				}, trail.Text(withCurrentSuffix(desc, opt.Current)))),
+				}, kitex.Span.Style(styles.Description, kitex.Text(withCurrentSuffix(desc, opt.Current)))),
 			}
 		}
 
@@ -315,26 +304,28 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		return tableNode
 	}
 
-	var nodes []trail.Node
+	var nodes []kitex.Node
 	if above > 0 {
-		nodes = append(nodes, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(trail.SpanProps{
-			Style: styles.Description.WhiteSpace(style.WhiteSpacePre),
-		}, trail.Text(fmt.Sprintf("  ↑ %d more", above)))))
+		nodes = append(
+			nodes,
+			kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow),
+				kitex.Span.Style(styles.Description.WhiteSpace(style.WhiteSpacePre), kitex.Textf("  ↑ %d more", above)),
+			),
+		)
 	}
 
 	nodes = append(nodes, tableNode)
 
 	if below > 0 {
-		nodes = append(nodes, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(trail.SpanProps{
-			Style: styles.Description.WhiteSpace(style.WhiteSpacePre),
-		}, trail.Text(fmt.Sprintf("  ↓ %d more", below)))))
+		nodes = append(
+			nodes,
+			kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow),
+				kitex.Span.Style(styles.Description.WhiteSpace(style.WhiteSpacePre), kitex.Textf("  ↓ %d more", below)),
+			),
+		)
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-	}, nodes...)
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)), nodes...)
 })

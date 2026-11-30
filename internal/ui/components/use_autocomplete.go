@@ -153,11 +153,11 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 			Context: ctx,
 			Cancel:  cancel,
 		}
-	}, []any{activeKey, enabled})
+	}, activeKey, enabled)
 
 	kitex.UseEffectCleanup(func() func() {
 		return scope.Cancel
-	}, []any{scope.ID})
+	}, scope.ID)
 
 	kitex.UseEffect(func() {
 		if selection().Index != 0 && selection().Key != key {
@@ -167,7 +167,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		if dismissal().Active && dismissal().Key != key {
 			setDismissal(completionDismissal{})
 		}
-	}, []any{key})
+	}, key)
 
 	query := wind.Use(queryKey, func(ctx context.Context, key completionQueryKey) *promise.Promise[completionResponse] {
 		return promise.Wrap(func(ctx context.Context) (completionResponse, error) {
@@ -180,7 +180,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 
 			return completionResponse{Key: key, Result: result}, err
 		})(ctx)
-	}, wind.Options{Enabled: enabled, StaleTime: autocompleteCacheStaleTime})
+	}, wind.Options{Enabled: wind.Some(enabled), StaleTime: autocompleteCacheStaleTime})
 
 	loading := enabled && (query.IsLoading || query.IsFetching || query.Data.Key != queryKey && query.Error == nil)
 	result := query.Data.Result

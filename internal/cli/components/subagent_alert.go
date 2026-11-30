@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -13,7 +13,7 @@ import (
 
 // SubagentAlert renders a non-blocking alert banner above the composer when a child subagent
 // requires user authorization or an answer to a question.
-var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
+var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 	if store.UseHasActiveSlot() {
 		return nil
 	}
@@ -52,7 +52,7 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 		Width(style.Percent(100)).
 		WhiteSpace(style.WhiteSpaceNoWrap)
 
-	var lines []trail.Node
+	var lines []kitex.Node
 
 	moreWaiting := ""
 	if len(waiting) > 1 {
@@ -62,16 +62,15 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 	if len(sub.PendingPermissions) > 0 {
 		req := sub.PendingPermissions[0]
 		// Line 1: ⚠ Subagent @<agent> (<title>) requires permission
-		lines = append(lines, trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
-			}, trail.Text("⚠ Subagent ")),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor),
-			}, trail.Text("@"+agentName)),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
-			}, trail.Text(fmt.Sprintf(" (%s) requires permission", title))),
+		lines = append(lines, kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+				kitex.Text("⚠ Subagent ")),
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor), kitex.Text("@"+agentName)),
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				kitex.Textf(" (%s) requires permission", title)),
 		))
 
 		// Line 2: <tool_name> · <target or summary>
@@ -88,18 +87,16 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 		if toolLabel == "" {
 			toolLabel = "tool"
 		}
-		lines = append(lines, trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(toolLabel+" · "+targetOrSummary)),
+		lines = append(lines, kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(toolLabel+" · "+targetOrSummary)),
 		))
 
 		// Line 3: ctrl+y allow once • ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+y allow once • ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(actionHint)),
+		lines = append(lines, kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(actionHint)),
 		))
 	} else if len(sub.PendingQuestions) > 0 ||
 		sub.Status == api.StatusWaitingQuestion ||
@@ -110,28 +107,25 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 			message = "needs a plan review"
 		}
 		// Line 1: ⚠ Subagent @<agent> (<title>) is waiting for an answer
-		lines = append(lines, trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
-			}, trail.Text("⚠ Subagent ")),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor),
-			}, trail.Text("@"+agentName)),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
-			}, trail.Text(fmt.Sprintf(" (%s) %s", title, message))),
+		lines = append(lines, kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+				kitex.Text("⚠ Subagent ")),
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor), kitex.Text("@"+agentName)),
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				kitex.Textf(" (%s) %s", title, message)),
 		))
 
 		// Line 2: ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(actionHint)),
+		lines = append(lines, kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(actionHint)),
 		))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: containerStyle,
-	}, lines...)
+	return kitex.Box.Style(
+		containerStyle, lines...)
 })

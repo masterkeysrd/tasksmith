@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -28,8 +27,8 @@ type providersCatalogPaneProps struct {
 // providersCatalogPane browses the provider type's model catalog (loom
 // models.dev metadata, or ollama's live endpoint) and adds the checked
 // entries to the manifest.
-var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providersCatalogPaneProps) trail.Node {
-	winSize := trail.UseWindowSize()
+var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providersCatalogPaneProps) kitex.Node {
+	winSize := kitex.UseViewportSize()
 	entries, setEntries := kitex.UseState[[]api.ProviderCatalogEntry](nil)
 	loading, setLoading := kitex.UseState(true)
 	loadErr, setLoadErr := kitex.UseState("")
@@ -53,7 +52,7 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 			}
 			setLoading(false)
 		}()
-	}, []any{provider.Name})
+	}, provider.Name)
 
 	toggle := func(id string) {
 		next := map[string]bool{}

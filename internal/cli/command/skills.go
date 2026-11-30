@@ -9,7 +9,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -93,20 +92,20 @@ type resourceInspectorProps struct {
 	onClose, onAction                 func()
 }
 
-var resourceInspector = trail.FC("ResourceInspector", func(p resourceInspectorProps) trail.Node {
+var resourceInspector = kitex.FC("ResourceInspector", func(p resourceInspectorProps) kitex.Node {
 	st := styles.UseCommon()
 
 	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
 		OuterStyle: &st.Panel,
-		Header: []trail.Node{
-			trail.Span(trail.SpanProps{Style: st.Title}, trail.Text(p.title+"  ")),
+		Header: []kitex.Node{
+			kitex.Span.Style(st.Title, kitex.Text(p.title+"  ")),
 			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + p.scope + "]", Tone: uicomponents.ToneAccent}),
-			trail.Span(trail.SpanProps{Style: st.Secondary}, trail.Text("  (est. "+p.tokens+" tok)")),
+			kitex.Span.Style(st.Secondary, kitex.Text("  (est. "+p.tokens+" tok)")),
 		},
 		HeaderMarginBottom: 1,
-		Meta: []trail.Node{
-			kitex.If(p.description != "", func() trail.Node {
-				return trail.Span(trail.SpanProps{Style: st.Secondary}, trail.Text(p.description))
+		Meta: []kitex.Node{
+			kitex.If(p.description != "", func() kitex.Node {
+				return kitex.Span.Style(st.Secondary, kitex.Text(p.description))
 			}),
 			uicomponents.KVList(uicomponents.KVListProps{Items: p.metadata}),
 		},
@@ -129,11 +128,11 @@ type skillMarkdownProps struct {
 	onClose func()
 }
 
-var skillMarkdownViewer = trail.FC("SkillMarkdownViewer", func(props skillMarkdownProps) trail.Node {
+var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdownProps) kitex.Node {
 	st := store.Use()
 	sk := props.skill
 
-	return resourceInspector(resourceInspectorProps{
+	return resourceInspector.Props(resourceInspectorProps{
 		title:       "Skill: " + sk.Name,
 		scope:       SkillScope(sk),
 		tokens:      resourceTokens(sk.Tokens, sk.Instructions),
@@ -204,7 +203,7 @@ type resourceListProps struct {
 	detail                      func(string) flight.Route
 }
 
-var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node {
+var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	sheet := styles.UseCommon()
@@ -219,7 +218,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 	if len(p.options) == 0 {
 		return uicomponents.Panel(uicomponents.PanelProps{
 			Title: title, Notice: p.reload.notice, Error: p.reload.failure, Bindings: bindings,
-		}, trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("  No "+kind+" configured in workspace.")))
+		}, kitex.Span.Style(sheet.Secondary, kitex.Text("  No "+kind+" configured in workspace.")))
 	}
 
 	if message := cmp.Or(p.reload.failure, p.reload.notice); message != "" {
@@ -265,9 +264,9 @@ func newResourceDescriptionStyles(s *theme.Scheme) resourceDescriptionStyles {
 	}
 }
 
-var resourceDescription = trail.FC("ResourceDescription", func(text string) trail.Node {
+var resourceDescription = kitex.FC("ResourceDescription", func(text string) kitex.Node {
 	st := styles.Use(newResourceDescriptionStyles)
-	return trail.Box(trail.BoxProps{Style: st.row}, trail.Span(trail.SpanProps{Style: st.text}, trail.Text(text)))
+	return kitex.Box.Style(st.row, kitex.Span.Style(st.text, kitex.Text(text)))
 })
 
 func resourceDescriptionWidth(width, reserved int) int {
@@ -278,7 +277,7 @@ func resourceDescriptionWidth(width, reserved int) int {
 	return max(20, width-reserved)
 }
 
-var missingResource = trail.FC("MissingResource", func(kind string) trail.Node {
+var missingResource = kitex.FC("MissingResource", func(kind string) kitex.Node {
 	nav := flight.UseNavigation()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to " + strings.ToLower(kind) + "s", OnPress: nav.Pop},
@@ -293,18 +292,18 @@ type skillDetailRoute struct{ Name string }
 
 type resourceDetailProps struct{ slotID, name string }
 
-var skillDetail = trail.FC("SkillDetail", func(p resourceDetailProps) trail.Node {
+var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node {
 	nav := flight.UseNavigation()
 
 	if records := store.UseApp(selectSkills); records != nil {
 		for _, sk := range *records {
 			if sk.Name == p.name {
-				return skillMarkdownViewer(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
+				return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
 			}
 		}
 	}
 
-	return missingResource("Skill")
+	return missingResource.Props("Skill")
 })
 
 func selectSkills(s store.AppState) *[]api.Skill { return s.Skills }
@@ -320,7 +319,7 @@ func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
 		options = append(options, uicomponents.Option{
 			Value: sk.Name, Label: sk.Name, Description: desc,
 			Cells:     []string{sk.Name, "[" + SkillScope(sk) + "]", resourceTokens(sk.Tokens, sk.Instructions), desc},
-			CellNodes: []trail.Node{nil, nil, nil, resourceDescription(desc)},
+			CellNodes: []kitex.Node{nil, nil, nil, resourceDescription.Props(desc)},
 		})
 	}
 
@@ -328,11 +327,15 @@ func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
 }
 
 // SkillsBrowser renders an interactive skills list and markdown inspector inside <Slot />.
-var SkillsBrowser = trail.FC("SkillsBrowser", func(slotID string) trail.Node {
+func SkillsBrowser(slotID string) kitex.Node {
+	return skillsBrowserFC.Props(slotID)
+}
+
+var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	records := store.UseApp(selectSkills)
 	reload, onReload := useWorkspaceReload(st, "skills", selectSkills)
-	width := resourceDescriptionWidth(trail.UseWindowSize().Width, 30+10+8+4)
+	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+10+8+4)
 	c := st.Client()
 	kitex.UseEffect(func() {
 		if records == nil && c != nil {
@@ -342,16 +345,16 @@ var SkillsBrowser = trail.FC("SkillsBrowser", func(slotID string) trail.Node {
 				}
 			}()
 		}
-	}, []any{st, records == nil, c == nil})
+	}, st, records == nil, c == nil)
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: skillsListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
+		RenderRoute: func(route flight.Route) kitex.Node {
 			if detail, ok := route.(skillDetailRoute); ok {
-				return skillDetail(resourceDetailProps{slotID: slotID, name: detail.Name})
+				return skillDetail.Props(resourceDetailProps{slotID: slotID, name: detail.Name})
 			}
 
-			return resourceList(resourceListProps{
+			return resourceList.Props(resourceListProps{
 				slotID:       slotID,
 				title:        "Skills",
 				inspectLabel: "Inspect runbook",

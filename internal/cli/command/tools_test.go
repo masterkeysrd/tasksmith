@@ -408,7 +408,7 @@ func TestToolInspectorRendering(t *testing.T) {
 		Status:       api.ToolStatusDeferred,
 	}
 
-	out := renderTestNode(t, toolInspector(toolInspectorProps{
+	out := renderTestNode(t, toolInspector.Props(toolInspectorProps{
 		tool:    tool,
 		onClose: func() {},
 	}))
@@ -451,7 +451,7 @@ func TestToolInspectorRendering(t *testing.T) {
 }
 
 func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
-	out := renderTestNode(t, toolInspector(toolInspectorProps{
+	out := renderTestNode(t, toolInspector.Props(toolInspectorProps{
 		tool: api.Tool{
 			Name:        "view",
 			Description: "Read a file",

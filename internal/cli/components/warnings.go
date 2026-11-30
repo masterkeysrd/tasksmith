@@ -1,7 +1,6 @@
 package components
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -81,12 +80,12 @@ func warningPreviewOption(warning store.Warning, width int, selected bool, schem
 	if selected {
 		titleStyle = titleStyle.Foreground(scheme.Color.Icon.Primary)
 	}
-	line := func(text string, sty style.Style) trail.Node {
-		return trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: sty.WhiteSpace(style.WhiteSpacePre)},
-			trail.Text(format.CompactSingleLine(text, width))))
+	line := func(text string, sty style.Style) kitex.Node {
+		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre),
+			kitex.Text(format.CompactSingleLine(text, width))))
 	}
 
-	lines := []trail.Node{line(title, titleStyle)}
+	lines := []kitex.Node{line(title, titleStyle)}
 	if body != "" {
 		lines = append(lines, line(body, style.S().Foreground(scheme.Color.Text.Secondary)))
 	}
@@ -97,17 +96,20 @@ func warningPreviewOption(warning store.Warning, width int, selected bool, schem
 
 	return uicomponents.Option{
 		Cells: []string{"", ""},
-		Icon:  trail.Span(trail.SpanProps{Style: style.S().Foreground(scheme.Color.Text.Warning)}, trail.Text("⚠")),
-		CellNodes: []trail.Node{nil, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-		}, lines...)},
+		Icon:  kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Warning), kitex.Text("⚠")),
+		CellNodes: []kitex.Node{nil, kitex.Box.Style(
+			style.S().FlexDirection(style.FlexColumn).MarginBottom(1), lines...)},
 	}
 }
 
-var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
+func warningsView(slotID string) kitex.Node {
+	return warningsViewFC.Props(slotID)
+}
+
+var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 	st := store.Use()
 	scheme := theme.UseTheme()
-	window := trail.UseWindowSize()
+	window := kitex.UseViewportSize()
 	warnings := store.UseWarnings()
 	cursor := uicomponents.UseCursor(len(warnings), 0)
 	selected, setSelected := kitex.UseState(store.Warning{})
@@ -118,7 +120,7 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 		if !inspecting {
 			setSelected(store.Warning{})
 		}
-	}, []any{inspecting})
+	}, inspecting)
 
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if cursor.HandleKey(k) {
@@ -134,24 +136,23 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 		}
 	}, trail.InputOptions{IsActive: !inspecting})
 
-	title := trail.Span(trail.SpanProps{
-		Style: style.S().Bold(true).Foreground(scheme.Color.Text.Warning),
-	}, trail.Text(fmt.Sprintf("Warnings · %d unresolved", len(warnings))))
+	title := kitex.Span.Style(
+		style.S().Bold(true).Foreground(scheme.Color.Text.Warning),
+		kitex.Textf("Warnings · %d unresolved", len(warnings)))
 	if inspecting {
 		return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
-			Header: []trail.Node{title},
-			Meta: []trail.Node{trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Muted),
-			}, trail.Text("Source: "+detail.Source))},
+			Header: []kitex.Node{title},
+			Meta: []kitex.Node{kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text("Source: "+detail.Source))},
 			MaxHeight: max(1, min(20, window.Height-6)),
 			Bindings: []uicomponents.KeyBinding{
 				{Key: warningNavigationKeys, Label: "Scroll"},
 				{Key: "esc", Label: "Back"},
 			},
 			OnClose: func() { setSelected(store.Warning{}) },
-		}, trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
-		}, trail.Text(detail.Message)))
+		}, kitex.Span.Style(
+			style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
+			kitex.Text(detail.Message)))
 	}
 
 	options := make([]uicomponents.Option, 0, len(warnings))
@@ -168,7 +169,7 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 		}
 	}
 
-	return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		title,
 		uicomponents.OptionList(uicomponents.OptionListProps{
 			Options:    options,

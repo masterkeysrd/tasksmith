@@ -3,7 +3,6 @@ package components
 import (
 	"image/color"
 
-	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -76,23 +75,12 @@ type ButtonProps struct {
 
 // Button is an interactive component that triggers an action.
 // It integrates with the theme system to react to theme changes.
-var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
-	isHovered, setIsHovered := kitex.UseState(false)
-	isFocused, setIsFocused := kitex.UseState(false)
-	t := theme.UseTheme()
+func Button(props ButtonProps, children ...kitex.Node) kitex.Node {
+	return buttonFC.Props(props, children...)
+}
 
-	if t == nil {
-		return kitex.Button(kitex.ButtonProps{
-			Key:      props.Key,
-			Disabled: props.Disabled,
-			Active:   props.Active,
-			OnClick: func(e event.Event) {
-				if props.OnClick != nil && !props.Disabled {
-					props.OnClick()
-				}
-			},
-		}, props.Children...)
-	}
+var buttonFC = kitex.FCC("Button", func(props ButtonProps, children ...kitex.Node) kitex.Node {
+	t := theme.UseTheme()
 
 	var textCol, bgCol, borderCol color.Color
 
@@ -127,45 +115,30 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 		borderCol = t.Color.Border.Accent
 	}
 
-	if props.Disabled {
-		textCol = t.Color.Text.Disabled
-		bgCol = t.Color.Surface.Disabled
-		borderCol = t.Color.Border.Subtle
-	} else if isHovered() || isFocused() {
-		borderCol = t.Color.Border.Focus
-	}
-
-	// Build style based on variant
-	s := ButtonBaseStyle
+	s := ButtonBaseStyle.Foreground(textCol)
+	hover := style.S()
+	disabled := style.S().Foreground(t.Color.Text.Disabled)
 
 	switch props.Variant {
-	case ButtonTonal:
-		s = s.Background(bgCol).Foreground(textCol)
-	case ButtonSolid:
-		s = s.Background(bgCol).Foreground(textCol)
 	case ButtonOutline:
-		s = s.Border(style.SingleBorder().Color(borderCol)).Foreground(textCol)
-		if isHovered() || isFocused() {
-			s = s.Background(t.Color.Surface.Hover)
-		}
+		s = s.Border(style.SingleBorder().Color(borderCol))
+		hover = hover.Background(t.Color.Surface.Hover).Border(style.SingleBorder().Color(t.Color.Border.Focus))
+		disabled = disabled.Border(style.SingleBorder().Color(t.Color.Border.Subtle))
 	case ButtonText:
-		s = s.Foreground(textCol)
-		if isHovered() || isFocused() {
-			s = s.Background(t.Color.Surface.Hover)
-		}
-	default: // Default to Solid
-		s = s.Background(bgCol).Foreground(textCol)
+		hover = hover.Background(t.Color.Surface.Hover)
+	default:
+		s = s.Background(bgCol)
+		disabled = disabled.Background(t.Color.Surface.Disabled)
 	}
 
-	// Merge with explicit style overrides
-	s = s.Merge(props.Style)
-	if isHovered() || isFocused() {
-		s = s.Merge(props.HoverStyle)
+	hover = hover.Merge(props.HoverStyle).When(props.Active, props.ActiveStyle)
+
+	s = s.Merge(props.Style).When(props.Active, props.ActiveStyle)
+	if !props.Disabled {
+		s = s.Hover(hover).Focus(hover)
 	}
 
-	if props.Active {
-		s = s.Merge(props.ActiveStyle)
-	}
+	s = s.Disabled(disabled)
 
 	var content []kitex.Node
 	if props.StartIcon != nil {
@@ -173,6 +146,8 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 	}
 
 	content = append(content, props.Children...)
+	content = append(content, children...)
+
 	if props.EndIcon != nil {
 		content = append(content, kitex.Box(kitex.BoxProps{}, props.EndIcon))
 	}
@@ -182,22 +157,10 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 		Style:    s,
 		Disabled: props.Disabled,
 		Active:   props.Active,
-		OnClick: func(e event.Event) {
-			if props.OnClick != nil && !props.Disabled {
+		OnPress: func() {
+			if !props.Disabled && props.OnClick != nil {
 				props.OnClick()
 			}
-		},
-		OnMouseEnter: func(e event.Event) {
-			setIsHovered(true)
-		},
-		OnMouseLeave: func(e event.Event) {
-			setIsHovered(false)
-		},
-		OnFocus: func(e event.Event) {
-			setIsFocused(true)
-		},
-		OnBlur: func(e event.Event) {
-			setIsFocused(false)
 		},
 	}, content...)
 })

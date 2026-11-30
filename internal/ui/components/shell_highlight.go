@@ -6,23 +6,23 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	"mvdan.cc/sh/v3/syntax"
 )
 
-func HighlightShellSpans(cmd string, scheme *theme.Scheme, base color.Color) []trail.Node {
-	span := func(text string, kind chroma.TokenType) trail.Node {
-		return trail.Span(trail.SpanProps{Style: resolveTokenStyle(scheme, kind, base)}, trail.Text(text))
+func HighlightShellSpans(cmd string, scheme *theme.Scheme, base color.Color) []kitex.Node {
+	span := func(text string, kind chroma.TokenType) kitex.Node {
+		return kitex.Span.Style(resolveTokenStyle(scheme, kind, base), kitex.Text(text))
 	}
 	parser := syntax.NewParser(syntax.KeepComments(true), syntax.Variant(syntax.LangBash))
 	file, err := parser.Parse(strings.NewReader(cmd), "")
-	var spans []trail.Node
+	var spans []kitex.Node
 
 	if err != nil {
 		iter, err := chroma.Coalesce(lexers.Get("bash")).Tokenise(&chroma.TokeniseOptions{State: "root"}, cmd)
 		if err != nil {
-			return []trail.Node{span(cmd, chroma.Text)}
+			return []kitex.Node{span(cmd, chroma.Text)}
 		}
 		for tok := iter(); tok != chroma.EOF; tok = iter() {
 			spans = append(spans, span(tok.Value, tok.Type))

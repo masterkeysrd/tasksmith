@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -175,8 +175,8 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		trail.Box(
-			trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
+		kitex.Box(
+			kitex.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
 			DefaultStatusLine(),
 			Transcript(),
 			Slot(),

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -29,7 +28,7 @@ func mcpToolName(tool api.MCPToolSummary) string {
 	return tool.Name
 }
 
-func mcpPolicyBadge(label string, allowed bool) trail.Node {
+func mcpPolicyBadge(label string, allowed bool) kitex.Node {
 	tone := uicomponents.ToneError
 	if allowed {
 		tone = uicomponents.ToneSuccess
@@ -48,7 +47,7 @@ type mcpToolListProps struct {
 
 // mcpToolList lists one server's discovered tools. It stays filterable because a
 // server can expose dozens of tools and their names are the only handle on them.
-var mcpToolList = trail.FC("MCPToolList", func(props mcpToolListProps) trail.Node {
+var mcpToolList = kitex.FC("MCPToolList", func(props mcpToolListProps) kitex.Node {
 	tools := props.server.Tools
 
 	pickerProps := components.NewPicker(
@@ -72,7 +71,7 @@ var mcpToolList = trail.FC("MCPToolList", func(props mcpToolListProps) trail.Nod
 			Description: format.CompactSingleLine(tool.Description, 60),
 			Cells:       []string{mcpToolName(tool), mcpToolBadge(tool)},
 			Icon:        mcpPolicyBadge(map[bool]string{true: "✔", false: "✘"}[tool.Allowed], tool.Allowed),
-			CellNodes: []trail.Node{
+			CellNodes: []kitex.Node{
 				nil,
 				mcpPolicyBadge(mcpToolBadge(tool), tool.Allowed),
 			},
@@ -145,9 +144,9 @@ type mcpToolDetailProps struct {
 
 // mcpToolDetailView shows everything known about one discovered tool, including
 // the input schema it expects and, for a prohibited tool, the way to permit it.
-var mcpToolDetailView = trail.FC("MCPToolDetail", func(props mcpToolDetailProps) trail.Node {
+var mcpToolDetailView = kitex.FC("MCPToolDetail", func(props mcpToolDetailProps) kitex.Node {
 	common := styles.UseCommon()
-	size := trail.UseWindowSize()
+	size := kitex.UseViewportSize()
 	width := size.Width - mcpCardIndent
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Hint: "↑/↓", Label: "Scroll"},
@@ -164,7 +163,7 @@ var mcpToolDetailView = trail.FC("MCPToolDetail", func(props mcpToolDetailProps)
 	},
 		sectionHeading(common.Title, mcpToolName(props.tool)),
 		sectionHeading(common.Muted, props.server.Name),
-		kitex.If(props.notice != "", func() trail.Node {
+		kitex.If(props.notice != "", func() kitex.Node {
 			return mcpWrappedLines(common.Warning, props.notice, width)
 		}),
 		blankRow(),
@@ -177,15 +176,15 @@ var mcpToolDetailView = trail.FC("MCPToolDetail", func(props mcpToolDetailProps)
 				{Label: "Policy", ValueNode: mcpPolicyBadge(mcpToolPolicyLine(props.tool), props.tool.Allowed)},
 			},
 		}),
-		kitex.If(description != "", func() trail.Node {
+		kitex.If(description != "", func() kitex.Node {
 			return kitex.Fragment(
 				blankRow(), sectionHeading(common.Title, "Description:"),
 				mcpWrappedLines(common.Secondary, description, width),
 			)
 		}),
-		kitex.If(len(params) > 0, func() trail.Node {
+		kitex.If(len(params) > 0, func() kitex.Node {
 			return kitex.Fragment(blankRow(), sectionHeading(common.Title, "Parameters:"),
-				kitex.Map(params, func(param string, _ int) trail.Node {
+				kitex.Map(params, func(param string, _ int) kitex.Node {
 					return sectionHeading(common.Secondary.WhiteSpace(style.WhiteSpacePre), param)
 				}))
 		}),

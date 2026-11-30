@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
@@ -41,8 +40,8 @@ func (r *Registry) handleStats(args []string) error {
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return statsBrowser(statsBrowserProps{slotID: slotID, tab: tab})
+		Data: func(slotID string) kitex.Node {
+			return statsBrowser.Props(statsBrowserProps{slotID: slotID, tab: tab})
 		},
 	})
 
@@ -69,7 +68,7 @@ const statsAutoRefresh = 15 * time.Second
 
 // statsBrowser renders the /stats slot: throughput headline numbers and a
 // per-model speed table over a selectable scope and range.
-var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.Node {
+var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.Node {
 	st := store.Use()
 	tab, setTab := kitex.UseState(props.tab)
 	rangeIdx, setRangeIdx := kitex.UseState(0)
@@ -154,7 +153,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		}()
 
 		return cancel
-	}, []any{st, currentKey})
+	}, st, currentKey)
 
 	// Only the Session tab refreshes on a timer: it reads the calls happening
 	// right now, while the wider scopes scan history and gain nothing from a
@@ -163,7 +162,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		if tab() == usageTabSession {
 			setTick(tick() + 1)
 		}
-	}, statsAutoRefresh, []any{tab})
+	}, statsAutoRefresh, tab)
 
 	var lines []usageLine
 
@@ -180,7 +179,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		lines = statsLines(*fetch().data, statsRanges[rangeIdx()].Label)
 	}
 
-	return reportPanel(reportPanelProps{
+	return reportPanel.Props(reportPanelProps{
 		Title:     "Stats",
 		Tabs:      statsTabs,
 		Active:    tab(),

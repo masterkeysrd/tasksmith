@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -14,7 +14,11 @@ type LoadSkillToolWidgetProps struct {
 	Tool store.ToolPart
 }
 
-var LoadSkillToolWidget = trail.FC("LoadSkillToolWidget", func(props LoadSkillToolWidgetProps) trail.Node {
+func LoadSkillToolWidget(props LoadSkillToolWidgetProps) kitex.Node {
+	return loadSkillToolWidgetFC.Props(props)
+}
+
+var loadSkillToolWidgetFC = kitex.FC("LoadSkillToolWidget", func(props LoadSkillToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	input := parseToolInput[api.LoadSkillInput](tool.Call)
@@ -38,15 +42,14 @@ var LoadSkillToolWidget = trail.FC("LoadSkillToolWidget", func(props LoadSkillTo
 
 	headerNodes := toolHeaderLeading(status, verb, name != "", scheme)
 	if name != "" {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			style.S().
 				Flex(0, 1).
 				MinWidth(style.Cells(0)).
 				WhiteSpace(style.WhiteSpaceNoWrap).
 				Overflow(style.OverflowHidden).
 				TextOverflow(style.TextOverflowEllipsis).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(name)))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(name)))
 	}
 
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
@@ -57,16 +60,16 @@ var LoadSkillToolWidget = trail.FC("LoadSkillToolWidget", func(props LoadSkillTo
 	if !failed && output.Truncated {
 		warnSubline = &toolSubline{
 			prefixColor: scheme.Color.Text.Warning,
-			nodes: []trail.Node{
-				trail.Span(trail.SpanProps{
-					Style: style.S().
+			nodes: []kitex.Node{
+				kitex.Span.Style(
+					style.S().
 						Flex(0, 1).
 						MinWidth(style.Cells(0)).
 						WhiteSpace(style.WhiteSpacePre).
 						Overflow(style.OverflowHidden).
 						TextOverflow(style.TextOverflowEllipsis).
 						Foreground(scheme.Color.Text.Warning),
-				}, trail.Text("⚠ Skill exceeds size limit (500 lines / 32 KB) and was truncated")),
+					kitex.Text("⚠ Skill exceeds size limit (500 lines / 32 KB) and was truncated")),
 			},
 		}
 	}

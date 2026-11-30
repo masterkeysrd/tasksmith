@@ -239,7 +239,7 @@ func TestRuleMarkdownViewerRendering(t *testing.T) {
 		Instructions: "# Go Errors\n\n- Wrap errors with fmt.Errorf",
 	}
 
-	out := renderTestNode(t, ruleMarkdownViewer(ruleMarkdownProps{
+	out := renderTestNode(t, ruleMarkdownViewer.Props(ruleMarkdownProps{
 		slotID:  "slot-3",
 		rule:    rl,
 		onClose: func() {},

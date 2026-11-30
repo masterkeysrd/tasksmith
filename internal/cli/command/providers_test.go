@@ -824,7 +824,7 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			}
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
-			app := testutils.NewApp(t, providersAddPane(providersAddPaneProps{
+			app := testutils.NewApp(t, providersAddPane.Props(providersAddPaneProps{
 				client:    store.Client(),
 				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 			}), 100, 30)
@@ -899,7 +899,7 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 
 func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	newProviderFixture(t, nil)
-	app := testutils.NewApp(t, providersAddPane(providersAddPaneProps{client: store.Client()}), 100, 30)
+	app := testutils.NewApp(t, providersAddPane.Props(providersAddPaneProps{client: store.Client()}), 100, 30)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "OpenAI") })
 	app.Press(key.Key{Code: key.KeyEnter})
 

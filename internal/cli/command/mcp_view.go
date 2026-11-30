@@ -32,7 +32,7 @@ type mcpAuthScreenProps struct {
 	onClose  func()
 }
 
-var mcpAuthScreen = trail.FC("MCPAuthScreen", func(props mcpAuthScreenProps) trail.Node {
+var mcpAuthScreen = kitex.FC("MCPAuthScreen", func(props mcpAuthScreenProps) kitex.Node {
 	state := kites.Use(props.state, func(s mcpAuthState) mcpAuthState { return s })
 
 	return uicomponents.OAuthPrompt(uicomponents.OAuthPromptProps{
@@ -55,8 +55,8 @@ func enqueueMCPBrowser(st *store.Store, notice string) {
 func enqueueMCPBrowserAuth(st *store.Store, name string) {
 	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return mcpBrowser(mcpBrowserProps{
+		Data: func(slotID string) kitex.Node {
+			return mcpBrowser.Props(mcpBrowserProps{
 				slotID:            slotID,
 				authStore:         newMCPAuthStore(),
 				initialAuthServer: name,
@@ -68,8 +68,8 @@ func enqueueMCPBrowserAuth(st *store.Store, name string) {
 func enqueueMCPBrowserWithStore(st *store.Store, notice string, noticeStore *kites.Store[string]) {
 	st.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node {
-			return mcpBrowser(mcpBrowserProps{
+		Data: func(slotID string) kitex.Node {
+			return mcpBrowser.Props(mcpBrowserProps{
 				slotID:        slotID,
 				initialNotice: notice,
 				noticeStore:   noticeStore,
@@ -390,34 +390,28 @@ func mcpItemCell(target mcpTarget) string {
 	return target.label()
 }
 
-func mcpWrappedLines(face style.Style, text string, width int) trail.Node {
-	return kitex.Map(mcpWrapText(text, width, 0), func(line string, _ int) trail.Node {
+func mcpWrappedLines(face style.Style, text string, width int) kitex.Node {
+	return kitex.Map(mcpWrapText(text, width, 0), func(line string, _ int) kitex.Node {
 		return sectionHeading(face.WhiteSpace(style.WhiteSpacePre), line)
 	})
 }
 
 // mcpBadgeNode wraps a badge in a clipping flex row so a narrow column cannot
 // push the rest of the row off screen.
-func mcpBadgeNode(text string, sty style.Style) trail.Node {
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
-			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-	}, trail.Span(trail.SpanProps{
-		Style: sty.WhiteSpace(style.WhiteSpacePre).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-	}, trail.Text(text)))
+func mcpBadgeNode(text string, sty style.Style) kitex.Node {
+	return kitex.Box.Style(style.S().
+		FlexDirection(style.FlexRow).
+		Width(style.Percent(100)).
+		MinWidth(style.Cells(0)).
+		Overflow(style.OverflowHidden), kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre).
+		MinWidth(style.Cells(0)).
+		Overflow(style.OverflowHidden), kitex.Text(text)))
 }
 
 // mcpIconNode renders a row's status glyph at its natural width, since it shares
 // the name column with the cursor gutter and the server name.
-func mcpIconNode(text string, sty style.Style) trail.Node {
-	return trail.Span(trail.SpanProps{
-		Style: sty.WhiteSpace(style.WhiteSpacePre),
-	}, trail.Text(text))
+func mcpIconNode(text string, sty style.Style) kitex.Node {
+	return kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre), kitex.Text(text))
 }
 
 // mcpListColumns sizes the browser's two list columns from the servers actually
@@ -455,20 +449,18 @@ const minStatusColumn = 18
 
 // mcpDetailLine renders one logical inspector line. Each line needs its own
 // flex-row box because sibling spans inside a column box collapse onto one row.
-func mcpDetailLine(items ...trail.Node) trail.Node {
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexRow),
-	}, items...)
+func mcpDetailLine(items ...kitex.Node) kitex.Node {
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexRow), items...)
 }
 
 // blankRow renders the empty line that separates two blocks of a card.
-func blankRow() trail.Node {
-	return mcpDetailLine(trail.Span(trail.SpanProps{}, trail.Text("")))
+func blankRow() kitex.Node {
+	return mcpDetailLine(kitex.Span(kitex.SpanProps{}, kitex.Text("")))
 }
 
 // sectionHeading renders the title of a card section, such as `Parameters:`.
-func sectionHeading(sty style.Style, text string) trail.Node {
-	return mcpDetailLine(trail.Span(trail.SpanProps{Style: sty}, trail.Text(text)))
+func sectionHeading(sty style.Style, text string) kitex.Node {
+	return mcpDetailLine(kitex.Span.Style(sty, kitex.Text(text)))
 }
 
 // The overview card lays its values out as an aligned table: a fixed indent,
@@ -482,7 +474,7 @@ func mcpCardTextField(label, text string, face style.Style) uicomponents.KVItem 
 	return uicomponents.KVItem{
 		Label:     label,
 		Value:     text,
-		ValueNode: trail.Span(trail.SpanProps{Style: face.WhiteSpace(style.WhiteSpacePreWrap)}, trail.Text(text)),
+		ValueNode: kitex.Span.Style(face.WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(text)),
 	}
 }
 
@@ -591,11 +583,10 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 				Label: "Config location",
 				Value: location + " " + mcpScope(server),
 				ValueNode: mcpDetailLine(
-					trail.Span(
-						trail.SpanProps{Style: metaStyle.WhiteSpace(style.WhiteSpacePreWrap)},
-						trail.Text(location),
+					kitex.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
+						kitex.Text(location),
 					),
-					trail.Span(trail.SpanProps{Style: scopeStyle}, trail.Text(" "+mcpScope(server))),
+					kitex.Span.Style(scopeStyle, kitex.Text(" "+mcpScope(server))),
 				),
 			},
 		)
@@ -706,14 +697,14 @@ func mcpCountSummary(total, allowed int, singular, plural string) string {
 
 // mcpCardRows renders the overview card: the server title, its description when
 // it declares one, and the aligned metadata rows.
-func mcpCardRows(scheme *theme.Scheme, server api.MCPServer) []trail.Node {
+func mcpCardRows(scheme *theme.Scheme, server api.MCPServer) []kitex.Node {
 	common := styles.NewCommon(scheme)
 
-	return []trail.Node{
-		trail.Box(trail.BoxProps{Style: common.Row.MarginBottom(1)},
-			trail.Span(trail.SpanProps{Style: common.Title}, trail.Text(mcpServerName(server)+" MCP Server")),
+	return []kitex.Node{
+		kitex.Box.Style(common.Row.MarginBottom(1),
+			kitex.Span.Style(common.Title, kitex.Text(mcpServerName(server)+" MCP Server")),
 		),
-		kitex.If(strings.TrimSpace(server.Description) != "", func() trail.Node {
+		kitex.If(strings.TrimSpace(server.Description) != "", func() kitex.Node {
 			return sectionHeading(common.Muted, "  "+server.Description)
 		}),
 		uicomponents.KVList(uicomponents.KVListProps{
@@ -894,10 +885,10 @@ func newMCPInspectorStyles(s *theme.Scheme) mcpInspectorStyles {
 }
 
 // mcpInspector renders one server's metadata and everything discovered on it.
-var mcpInspector = trail.FC("MCPServerInspector", func(props mcpInspectorProps) trail.Node {
+var mcpInspector = kitex.FC("MCPServerInspector", func(props mcpInspectorProps) kitex.Node {
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{PageOnly: true})
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	actions := mcpMenuActions{
 		onBack:      props.onBack,
@@ -931,8 +922,8 @@ var mcpInspector = trail.FC("MCPServerInspector", func(props mcpInspectorProps) 
 
 	return uicomponents.Panel(
 		uicomponents.PanelProps{},
-		trail.Box(
-			trail.BoxProps{
+		kitex.Box(
+			kitex.BoxProps{
 				Ref:   scroll.Ref,
 				Style: st.viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
 			},
@@ -1128,11 +1119,10 @@ func mcpOptionBPrompt(st *store.Store, target mcpTarget, suffix string) componen
 	}
 
 	scheme := theme.Get()
-	props.Header = trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexRow).Margin(0, 0, 1, 0),
-	}, trail.Span(trail.SpanProps{
-		Style: style.S().Bold(true).Foreground(scheme.Color.Text.Warning),
-	}, trail.Text(message)))
+	props.Header = kitex.Box.Style(
+		style.S().FlexDirection(style.FlexRow).Margin(0, 0, 1, 0),
+		kitex.Span.Style(style.S().Bold(true).Foreground(scheme.Color.Text.Warning), kitex.Text(message)),
+	)
 
 	return props
 }
@@ -1145,7 +1135,7 @@ type mcpArgsPromptProps struct {
 
 // mcpArgsPrompt collects a prompt's arguments as a JSON object. A
 // single-argument prompt accepts a bare value, which is the common case.
-var mcpArgsPrompt = trail.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) trail.Node {
+var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kitex.Node {
 	st := store.Use()
 	value, setValue := kitex.UseState(mcpPromptArgsTemplate(props.target))
 	inputRef := kitex.UseRef[dom.Element](nil)
@@ -1169,18 +1159,13 @@ var mcpArgsPrompt = trail.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) tra
 
 	return uicomponents.Panel(
 		uicomponents.PanelProps{Title: "Arguments for " + props.target.ref(), Bindings: bindings},
-		trail.Box(
-			trail.BoxProps{Style: common.Row},
-			trail.Span(trail.SpanProps{Style: common.Secondary}, trail.Text("> ")),
+		kitex.Box.Style(common.Row,
+			kitex.Span.Style(common.Secondary, kitex.Text("> ")),
 			kitex.Input(kitex.InputProps{
-				Ref:   inputRef,
-				Value: value(),
-				Style: style.S().Flex(1),
-				OnChange: func(e event.Event) {
-					if ie, ok := e.(*event.InputEvent); ok {
-						setValue(ie.Value)
-					}
-				},
+				Ref:           inputRef,
+				Value:         value(),
+				Style:         style.S().Flex(1),
+				OnValueChange: setValue,
 			}),
 		),
 		sectionHeading(common.Muted, "  "+mcpPromptArgsDescription(props.target)),
@@ -1201,7 +1186,7 @@ type mcpItemPickerProps struct {
 // mcpItemPicker lists one server's prompts or resources and uses the selected
 // one, routing prohibited items through the Option B confirmation. It is
 // searchable, which is what makes a server with dozens of items usable.
-var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) trail.Node {
+var mcpItemPicker = kitex.FC("mcpItemPicker", func(props mcpItemPickerProps) kitex.Node {
 	noun := "prompts"
 	if props.kind == mcpTargetResource {
 		noun = "resources"
@@ -1240,7 +1225,7 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 	}
 
 	if len(items) == 0 {
-		return mcpEmptyNotice(mcpEmptyNoticeProps{
+		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
 			title:   props.server.Name + " — " + noun,
 			message: "No " + noun + " discovered on this server yet.",
 			action:  props.onBack,
@@ -1261,7 +1246,7 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 			Label:       target.label(),
 			Description: descriptions[key],
 			Cells:       []string{mcpItemCell(target), badge},
-			CellNodes:   []trail.Node{nil, mcpPolicyBadge(badge, target.allowed)},
+			CellNodes:   []kitex.Node{nil, mcpPolicyBadge(badge, target.allowed)},
 		}
 	}
 
@@ -1318,7 +1303,7 @@ type mcpEmptyNoticeProps struct {
 }
 
 // mcpEmptyNotice reports an empty list with a way back.
-var mcpEmptyNotice = trail.FC("mcpEmptyNotice", func(props mcpEmptyNoticeProps) trail.Node {
+var mcpEmptyNotice = kitex.FC("mcpEmptyNotice", func(props mcpEmptyNoticeProps) kitex.Node {
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{
 			Keys:     []string{"R", "ctrl+r"},
@@ -1379,18 +1364,18 @@ type mcpScreenProps struct {
 var emptyMCPNoticeStore = kites.Create("")
 
 // mcpBrowser renders the interactive MCP server browser inside <Slot />.
-var mcpBrowser = trail.FC("MCPBrowser", func(props mcpBrowserProps) trail.Node {
+var mcpBrowser = kitex.FC("MCPBrowser", func(props mcpBrowserProps) kitex.Node {
 	common := styles.UseCommon()
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: mcpRoute{},
-		RenderRoute: func(r flight.Route) trail.Node {
-			return trail.Box(trail.BoxProps{Style: common.Column}, mcpScreen(mcpScreenProps{props, r.(mcpRoute)}))
+		RenderRoute: func(r flight.Route) kitex.Node {
+			return kitex.Box.Style(common.Column, mcpScreen.Props(mcpScreenProps{props, r.(mcpRoute)}))
 		},
 	})
 })
 
-var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
+var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	current := props.route
@@ -1417,7 +1402,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	// the timeline, so no re-render can write it a second time.
 	authReported, setAuthReported := kitex.UseState(false)
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	// One authorization flow per browser instance, surviving the pane that shows it
 	// so leaving and re-entering the screen does not restart the browser flow.
@@ -1441,7 +1426,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if _, err := refreshMCPServers(st, context.Background()); err != nil {
 			setNotice("Failed to load MCP servers: " + err.Error())
 		}
-	}, []any{st, clientReady})
+	}, st, clientReady)
 
 	var servers []api.MCPServer
 	if serversPtr != nil {
@@ -1457,7 +1442,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	}
 	kitex.UseTimeout(func() {
 		_, _ = refreshMCPServers(st, context.Background())
-	}, 2*time.Second, []any{st, connecting, notice()})
+	}, 2*time.Second, st, connecting, notice())
 
 	// runBusy performs one action at a time and reports progress in the title.
 	runBusy := func(key string, fn func(ctx context.Context, notice func(string))) {
@@ -1592,7 +1577,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		setAuthReported(true)
 		mcpAuthTimelineReport(st, authState)
 		st.RemoveSlot(props.slotID)
-	}, []any{st, authState.settled, authState.outcome})
+	}, st, authState.settled, authState.outcome)
 
 	// /mcp auth <name> names the server to authorize, so the browser opens on that
 	// flow rather than on a list the user has already decided they did not want.
@@ -1601,7 +1586,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			return
 		}
 		doAuth(props.initialAuthServer)
-	}, []any{st, props.initialAuthServer})
+	}, st, props.initialAuthServer)
 
 	// enableTool rewrites the server manifest to permit one prohibited tool, then
 	// refreshes the listing so the tool's detail view shows the new verdict without
@@ -1647,7 +1632,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			back = leaveAuth
 		}
 
-		return mcpEmptyNotice(mcpEmptyNoticeProps{
+		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
 			title:   current.server,
 			message: "This server is no longer configured.",
 			action:  back,
@@ -1660,7 +1645,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	}
 	switch current.pane {
 	case mcpPaneAuth:
-		return mcpAuthScreen(mcpAuthScreenProps{
+		return mcpAuthScreen.Props(mcpAuthScreenProps{
 			state: authStore,
 			onSubmit: func(callbackURL string) {
 				if flowRef.Current != nil {
@@ -1672,7 +1657,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	case mcpPaneArgs:
 		target, found := mcpTargetFor(servers, current.server, mcpTargetPrompt, current.item)
 		if !found {
-			return mcpEmptyNotice(
+			return mcpEmptyNotice.Props(
 				mcpEmptyNoticeProps{
 					title:   current.item,
 					message: "This prompt is no longer available.",
@@ -1681,7 +1666,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			)
 		}
 
-		return mcpArgsPrompt(mcpArgsPromptProps{
+		return mcpArgsPrompt.Props(mcpArgsPromptProps{
 			target: target,
 			onSubmit: func(args map[string]string) {
 				submission := target
@@ -1697,7 +1682,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			kind = mcpTargetResource
 		}
 
-		return mcpItemPicker(mcpItemPickerProps{
+		return mcpItemPicker.Props(mcpItemPickerProps{
 			server: server,
 			kind:   kind,
 			onBack: nav.Pop,
@@ -1706,7 +1691,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			onSelect: useTarget,
 		})
 	case mcpPaneTools:
-		return mcpToolList(mcpToolListProps{
+		return mcpToolList.Props(mcpToolListProps{
 			server: server,
 			onBack: nav.Pop,
 			onSelect: func(tool api.MCPToolSummary) {
@@ -1718,7 +1703,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	case mcpPaneToolDetail:
 		idx := slices.IndexFunc(server.Tools, func(tool api.MCPToolSummary) bool { return tool.Name == current.item })
 		if idx < 0 {
-			return mcpEmptyNotice(
+			return mcpEmptyNotice.Props(
 				mcpEmptyNoticeProps{title: current.item, message: "This tool is no longer available.", action: nav.Pop},
 			)
 		}
@@ -1730,7 +1715,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			onEnable = func() { enableTool(server, tool) }
 		}
 
-		return mcpToolDetailView(mcpToolDetailProps{
+		return mcpToolDetailView.Props(mcpToolDetailProps{
 			server:   server,
 			tool:     tool,
 			notice:   toolNotice(),
@@ -1741,7 +1726,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			},
 		})
 	case mcpPaneInspector:
-		return mcpInspector(mcpInspectorProps{
+		return mcpInspector.Props(mcpInspectorProps{
 			server: server,
 			onBack: func() {
 				setNotice("")
@@ -1762,7 +1747,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			message = note
 		}
 
-		return mcpEmptyNotice(mcpEmptyNoticeProps{
+		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
 			title:    "Manage MCP servers (0 configured)",
 			message:  message,
 			action:   func() { st.RemoveSlot(props.slotID) },
@@ -1790,7 +1775,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			Description: status,
 			Cells:       []string{mcpServerName(server), status},
 			Icon:        mcpIconNode(mcpStatusIcon(server.Status), mcpStatusIconColor(scheme, server.Status)),
-			CellNodes: []trail.Node{
+			CellNodes: []kitex.Node{
 				nil,
 				mcpBadgeNode(status, mcpRowStatusColor(scheme, server.Status)),
 			},

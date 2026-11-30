@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
@@ -90,7 +91,11 @@ func actionMenuDisplayLabel(index int, item ActionMenuItem, numbered bool) strin
 
 // ActionMenu is an embeddable interactive selection menu supporting arrow/vi
 // navigation, optional numbering, per-item letter shortcuts, and aligned badges.
-var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
+func ActionMenu(props ActionMenuProps) kitex.Node {
+	return actionMenuFC.Props(props)
+}
+
+var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node {
 	scheme := theme.UseTheme()
 	cursor := UseCursor(len(props.Items), props.InitialIndex)
 
@@ -183,7 +188,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 		indentStr = strings.Repeat(" ", props.Indent)
 	}
 
-	rows := make([]trail.Node, 0, len(props.Items))
+	rows := make([]kitex.Node, 0, len(props.Items))
 	for i, item := range props.Items {
 		displayLabel := actionMenuDisplayLabel(i, item, props.Numbered)
 		prefix := "  "
@@ -196,7 +201,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 			prefixStyle = selectedStyle.WhiteSpace(style.WhiteSpacePre)
 		}
 
-		var spans []trail.Node
+		var spans []kitex.Node
 
 		if item.Badge != "" {
 			padLen := max(maxLabelWidth-utf8.RuneCountInString(displayLabel)+3, 1)
@@ -208,26 +213,21 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 			}
 			spans = append(
 				spans,
-				trail.Span(trail.SpanProps{Style: prefixStyle}, trail.Text(indentStr+prefix)),
-				trail.Span(
-					trail.SpanProps{Style: rowStyle.WhiteSpace(style.WhiteSpacePre)},
-					trail.Text(displayLabel+padding),
+				kitex.Span.Style(prefixStyle, kitex.Text(indentStr+prefix)),
+				kitex.Span.Style(rowStyle.WhiteSpace(style.WhiteSpacePre),
+					kitex.Text(displayLabel+padding),
 				),
-				trail.Span(trail.SpanProps{Style: badgeSty}, trail.Text(item.Badge)),
+				kitex.Span.Style(badgeSty, kitex.Text(item.Badge)),
 			)
 		} else {
 			spans = append(spans,
-				trail.Span(trail.SpanProps{Style: prefixStyle}, trail.Text(indentStr+prefix)),
-				trail.Span(trail.SpanProps{Style: rowStyle}, trail.Text(displayLabel)),
+				kitex.Span.Style(prefixStyle, kitex.Text(indentStr+prefix)),
+				kitex.Span.Style(rowStyle, kitex.Text(displayLabel)),
 			)
 		}
 
-		rows = append(rows, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
-		}, spans...))
+		rows = append(rows, kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)), spans...))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-	}, rows...)
+	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)), rows...)
 })

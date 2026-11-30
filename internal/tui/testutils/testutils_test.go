@@ -16,17 +16,17 @@ import (
 
 type labelProps struct{ Text string }
 
-var label = trail.FC("Label", func(props labelProps) trail.Node {
-	return trail.Span(trail.SpanProps{
+var label = kitex.FC("Label", func(props labelProps) kitex.Node {
+	return kitex.Span(kitex.SpanProps{
 		Style: style.S().WhiteSpace(style.WhiteSpacePre),
-	}, trail.Text(props.Text))
+	}, kitex.Text(props.Text))
 })
 
 type keyProps struct {
 	onX func()
 }
 
-var keyEcho = trail.FC("KeyEcho", func(props keyProps) trail.Node {
+var keyEcho = kitex.FC("KeyEcho", func(props keyProps) kitex.Node {
 	text, setText := kitex.UseState("idle")
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if k.MatchString("x") {
@@ -37,11 +37,11 @@ var keyEcho = trail.FC("KeyEcho", func(props keyProps) trail.Node {
 		}
 	})
 
-	return label(labelProps{text()})
+	return label.Props(labelProps{text()})
 })
 
 func TestRenderShowsComponentText(t *testing.T) {
-	got := Render(t, label(labelProps{"hello"}), 40, 5)
+	got := Render(t, label.Props(labelProps{"hello"}), 40, 5)
 	if got != "hello" {
 		t.Fatalf("Render() = %q, want %q", got, "hello")
 	}
@@ -49,11 +49,11 @@ func TestRenderShowsComponentText(t *testing.T) {
 
 func TestEnvReRendersSameContainer(t *testing.T) {
 	env := NewEnv(t, 40, 5)
-	if got := env.Render(label(labelProps{"first"})); got != "first" {
+	if got := env.Render(label.Props(labelProps{"first"})); got != "first" {
 		t.Fatalf("first render = %q", got)
 	}
 
-	if got := env.Render(label(labelProps{"second"})); got != "second" {
+	if got := env.Render(label.Props(labelProps{"second"})); got != "second" {
 		t.Fatalf("second render = %q, want the container updated in place", got)
 	}
 }
@@ -62,7 +62,7 @@ func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 	var fired int
 
 	env := NewEnv(t, 40, 5)
-	if got := env.Render(keyEcho(keyProps{onX: func() { fired++ }})); got != "idle" {
+	if got := env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }})); got != "idle" {
 		t.Fatalf("initial render = %q, want %q", got, "idle")
 	}
 
@@ -78,7 +78,7 @@ func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 	var fired int
 	env := NewEnv(t, 40, 5)
-	env.Render(keyEcho(keyProps{onX: func() { fired++ }}))
+	env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }}))
 
 	if got := env.Press(key.Key{Code: 'z', Text: "z"}); got != "idle" {
 		t.Fatalf("after unbound key = %q, want %q", got, "idle")
@@ -92,7 +92,7 @@ func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 func TestAppRendersAndAcceptsKeys(t *testing.T) {
 	var fired int
 
-	app := NewApp(t, keyEcho(keyProps{onX: func() { fired++ }}), 40, 5)
+	app := NewApp(t, keyEcho.Props(keyProps{onX: func() { fired++ }}), 40, 5)
 	if got := app.Text(); got != "idle" {
 		t.Fatalf("App.Text() = %q, want %q", got, "idle")
 	}
@@ -107,7 +107,7 @@ func TestAppRendersAndAcceptsKeys(t *testing.T) {
 }
 
 func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
-	app := NewApp(t, label(labelProps{"eventually"}), 40, 5)
+	app := NewApp(t, label.Props(labelProps{"eventually"}), 40, 5)
 
 	got := app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "eventually")
@@ -118,16 +118,16 @@ func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
 }
 
 func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
-	asyncLabel := trail.SimpleFC("AsyncLabel", func() trail.Node {
+	asyncLabel := kitex.FC("AsyncLabel", func(_ kitex.NoProps) kitex.Node {
 		text, setText := kitex.UseState("pending")
 		kitex.UseEffect(func() {
 			go func() {
 				time.Sleep(15 * time.Millisecond)
 				setText("ready")
 			}()
-		}, []any{})
+		})
 
-		return label(labelProps{text()})
+		return label.Props(labelProps{text()})
 	})
 
 	app := NewApp(t, asyncLabel(), 40, 5)
@@ -215,7 +215,7 @@ func TestSurfaceTextVariantsDifferOnBlankLines(t *testing.T) {
 // would silently change what an existing assertion matches.
 func TestRenderKeepsInteriorPadding(t *testing.T) {
 	env := NewEnv(t, 40, 5)
-	got := env.Render(label(labelProps{"alpha\nbeta"}))
+	got := env.Render(label.Props(labelProps{"alpha\nbeta"}))
 
 	if want := "alpha                                   \nbeta"; got != want {
 		t.Fatalf("Render() = %q, want %q", got, want)
@@ -243,7 +243,7 @@ func TestLineHelpers(t *testing.T) {
 // TestRenderDoesNotMutateInput guards the helper's contract that text is returned,
 // not written anywhere shared.
 func TestRenderIsRepeatable(t *testing.T) {
-	node := label(labelProps{"same"})
+	node := label.Props(labelProps{"same"})
 	first := Render(t, node, 40, 5)
 
 	second := Render(t, node, 40, 5)

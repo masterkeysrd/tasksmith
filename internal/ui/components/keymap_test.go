@@ -3,7 +3,7 @@ package components
 import (
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -32,7 +32,7 @@ func TestUseKeyMap(t *testing.T) {
 				{Label: "no hint"},
 			}
 
-			probe := trail.SimpleFC("KeyMapProbe", func() trail.Node {
+			probe := kitex.FC("KeyMapProbe", func(_ kitex.NoProps) kitex.Node {
 				bindings := UseKeyMap(actions, tc.active)
 				if !tc.active && bindings != nil {
 					t.Errorf("inactive bindings = %#v, want nil", bindings)

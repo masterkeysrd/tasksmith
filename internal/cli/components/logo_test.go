@@ -8,7 +8,6 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -34,8 +33,8 @@ func TestMascotMark(t *testing.T) {
 		{mascotRight, [3]string{"▜████████▛", "█▛█▜", "▟▛▀▀▜▙"}},
 	} {
 		text := env.Render(
-			trail.Box(trail.BoxProps{Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow)},
-				mascotMark(tt.pose), trail.Span(trail.SpanProps{}, trail.Text("TaskSmith")),
+			kitex.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+				mascotMark(tt.pose), kitex.Span(kitex.SpanProps{}, kitex.Text("TaskSmith")),
 			),
 		)
 
@@ -58,7 +57,7 @@ func TestMascotMark(t *testing.T) {
 }
 
 func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
-	app := testutils.NewApp(t, trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
+	app := testutils.NewApp(t, kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		animatedMascot(100*time.Millisecond), kitex.Input(kitex.InputProps{ID: "prompt"}),
 	), 80, 24)
 	doc := app.Engine().Document()

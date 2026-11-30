@@ -50,22 +50,26 @@ func newPermissionEditorStyles(s *theme.Scheme) permissionEditorStyles {
 	}
 }
 
-func (s permissionEditorStyles) list(items []string, cursor int) trail.Node {
-	return kitex.Map(items, func(item string, i int) trail.Node {
+func (s permissionEditorStyles) list(items []string, cursor int) kitex.Node {
+	return kitex.Map(items, func(item string, i int) kitex.Node {
 		face, prefix := s.normal, "  "
 		if i == cursor {
 			face, prefix = s.selected, "❯ "
 		}
 
-		return trail.Box(
-			trail.BoxProps{Style: s.Row},
-			trail.Span(trail.SpanProps{Style: face}, trail.Text(prefix+item)),
+		return kitex.Box(
+			kitex.BoxProps{Style: s.Row},
+			kitex.Span.Style(face, kitex.Text(prefix+item)),
 		)
 	})
 }
 
 // PermissionConfigEditor is a 3-screen interactive permission rule configuration manager.
-var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props PermissionConfigEditorProps) trail.Node {
+func PermissionConfigEditor(props PermissionConfigEditorProps) kitex.Node {
+	return permissionConfigEditorFC.Props(props)
+}
+
+var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props PermissionConfigEditorProps) kitex.Node {
 	sheet := styles.Use(newPermissionEditorStyles)
 
 	step, setStep := kitex.UseState(stepScope)
@@ -191,7 +195,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 				Notice:   notice,
 				Bindings: bindings,
 			},
-			trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("Select a config scope to edit:")),
+			kitex.Span.Style(sheet.Secondary, kitex.Text("Select a config scope to edit:")),
 			sheet.list([]string{"Project", "Global"}, scopeIndex()),
 		)
 	case stepRules:
@@ -207,8 +211,8 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 				Numbered:     true,
 				MarginBottom: 1,
 			}),
-			kitex.If(len(rules) == 0, func() trail.Node {
-				return trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("No "+listName+" rules."))
+			kitex.If(len(rules) == 0, func() kitex.Node {
+				return kitex.Span.Style(sheet.Secondary, kitex.Text("No "+listName+" rules."))
 			}),
 			sheet.list(rules, cursor.Index),
 		)
@@ -228,62 +232,58 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 					{Key: "esc", Label: "Cancel"},
 				},
 			},
-			trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("Enter a permission rule:")),
-			trail.Box(trail.BoxProps{Style: sheet.Row},
-				trail.Span(trail.SpanProps{Style: sheet.selected}, trail.Text("❯ ")),
+			kitex.Span.Style(sheet.Secondary, kitex.Text("Enter a permission rule:")),
+			kitex.Box.Style(sheet.Row,
+				kitex.Span.Style(sheet.selected, kitex.Text("❯ ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
 					Style: style.S().Flex(1),
-					OnChange: func(e event.Event) {
-						if ie, ok := e.(*event.InputEvent); ok {
-							setInputText(ie.Value)
+					OnValueChange: func(val string) {
+						setInputText(val)
 
-							if localError() != "" {
-								setLocalError("")
-							}
+						if localError() != "" {
+							setLocalError("")
 						}
 					},
-					OnKeyDown: func(e event.Event) {
-						if ke, ok := e.(*event.KeyEvent); ok {
-							switch {
-							case ke.MatchString("enter"):
-								e.PreventDefault()
-								e.StopPropagation()
+					OnKeyDown: func(ke *event.KeyEvent) {
+						switch {
+						case ke.MatchString("enter"):
+							ke.PreventDefault()
+							ke.StopPropagation()
 
-								rule := strings.TrimSpace(inputText())
-								if rule == "" {
-									setLocalError("Rule must not be empty")
-									return
-								}
-
-								if !strings.Contains(rule, "(") || !strings.HasSuffix(rule, ")") {
-									setLocalError("Invalid rule format: expected tool(pattern)")
-									return
-								}
-								setLocalError("")
-
-								if isEdit() {
-									if props.OnEditRule != nil && rule != editTarget() {
-										props.OnEditRule(activeScope, effect, editTarget(), rule)
-									}
-								} else {
-									if props.OnAddRule != nil {
-										props.OnAddRule(activeScope, effect, rule)
-									}
-								}
-								setStep(stepRules)
-
-							case ke.MatchString("esc", "escape"):
-								e.PreventDefault()
-								e.StopPropagation()
-								setLocalError("")
-
-								if props.OnClearError != nil {
-									props.OnClearError()
-								}
-								setStep(stepRules)
+							rule := strings.TrimSpace(inputText())
+							if rule == "" {
+								setLocalError("Rule must not be empty")
+								return
 							}
+
+							if !strings.Contains(rule, "(") || !strings.HasSuffix(rule, ")") {
+								setLocalError("Invalid rule format: expected tool(pattern)")
+								return
+							}
+							setLocalError("")
+
+							if isEdit() {
+								if props.OnEditRule != nil && rule != editTarget() {
+									props.OnEditRule(activeScope, effect, editTarget(), rule)
+								}
+							} else {
+								if props.OnAddRule != nil {
+									props.OnAddRule(activeScope, effect, rule)
+								}
+							}
+							setStep(stepRules)
+
+						case ke.MatchString("esc", "escape"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							setLocalError("")
+
+							if props.OnClearError != nil {
+								props.OnClearError()
+							}
+							setStep(stepRules)
 						}
 					},
 				}),

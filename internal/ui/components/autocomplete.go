@@ -1,16 +1,14 @@
 package components
 
 import (
-	"fmt"
-
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 // AutocompleteView renders a source's candidates without changing their order.
-type AutocompleteView func(autocomplete.Result, int) trail.Node
+type AutocompleteView func(autocomplete.Result, int) kitex.Node
 
 // defaultAutocompleteBindings are shown when a consumer does not supply its own.
 var defaultAutocompleteBindings = []KeyBinding{
@@ -27,7 +25,11 @@ type AutocompleteProps struct {
 }
 
 // Autocomplete renders suggestions without resolving or executing them.
-var Autocomplete = trail.FC("Autocomplete", func(props AutocompleteProps) trail.Node {
+func Autocomplete(props AutocompleteProps) kitex.Node {
+	return autocompleteFC.Props(props)
+}
+
+var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	state := props.State
@@ -36,16 +38,17 @@ var Autocomplete = trail.FC("Autocomplete", func(props AutocompleteProps) trail.
 	}
 
 	if state.Error != nil {
-		return trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Error),
-		}, trail.Text(fmt.Sprintf("Autocomplete: %v", state.Error)))
+		return kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Error),
+			kitex.Textf("Autocomplete: %v", state.Error),
+		)
 	}
 
 	if state.IsLoading && len(state.Result.Candidates) == 0 {
-		return trail.Text("Completing...")
+		return kitex.Text("Completing...")
 	}
 
-	var content trail.Node
+	var content kitex.Node
 	if view := props.Views[state.Result.Source]; view != nil {
 		content = view(state.Result, state.Selected)
 	} else {
@@ -74,7 +77,9 @@ var Autocomplete = trail.FC("Autocomplete", func(props AutocompleteProps) trail.
 		bindings = defaultAutocompleteBindings
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-	}, content, KeyboardHint(KeyboardHintProps{Bindings: bindings}))
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
+		content,
+		KeyboardHint(KeyboardHintProps{Bindings: bindings}),
+	)
 })

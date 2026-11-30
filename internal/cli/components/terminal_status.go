@@ -7,7 +7,6 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
@@ -192,7 +191,7 @@ func statusMessageText(state terminalState, activity string) string {
 // and multiplexers show when TaskSmith is working, blocked on the user, done,
 // or errored. It renders nothing, and every write is gated by the engine's
 // terminal capability probe, so unsupported terminals see nothing at all.
-var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
+var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node {
 	workspace := store.UseApp(func(s store.AppState) string { return s.Workspace })
 	onboardingActive := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
 	sessionTitle := store.UseSession(func(s store.SessionState) string {
@@ -251,7 +250,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 			message: messageText,
 			kind:    kind,
 		}
-	}, []any{display, titleText, messageText, kind})
+	}, display, titleText, messageText, kind)
 
 	getTerm := kitex.UseTerminal()
 
@@ -260,7 +259,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 	_, setTitle := kitex.UseTitle(titleText)
 	kitex.UseEffect(func() {
 		setTitle(titleText)
-	}, []any{titleText})
+	}, titleText)
 
 	// Progress bar (OSC 9;4) and Program Status (OSC 7501) follow the
 	// displayed state. Neither is ever written before the terminal answers
@@ -280,11 +279,11 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 			Title:   cur.title,
 			Message: cur.message,
 		})
-	}, []any{display, titleText, messageText, kind})
+	}, display, titleText, messageText, kind)
 
 	kitex.UseEffect(func() {
 		reportStatus()
-	}, []any{display, titleText, messageText, kind, reportStatus})
+	}, display, titleText, messageText, kind, reportStatus)
 
 	// Terminals that answer the capability probe confirm Program Status
 	// support at runtime; re-report once so the first real record lands after
@@ -300,7 +299,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 		})
 
 		return sub.Cancel
-	}, []any{reportStatus})
+	}, reportStatus)
 
 	// A failed turn or a finished one settles back to idle immediately, so
 	// hold the transient state briefly before clearing it. A turn that ends
@@ -323,12 +322,12 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 		}
 		prevFailed.Current = failed
 		wasBusy.Current = live == stateWorking || live == stateBlocked || stream.Streaming
-	}, []any{live, stream.TurnFailed})
+	}, live, stream.TurnFailed)
 	kitex.UseTimeout(func() {
 		if isHeldState(held()) {
 			setHeld(stateIdle)
 		}
-	}, statusHold, []any{held()})
+	}, statusHold, held())
 
 	// Clear everything when the engine stops so the user's shell tab does not
 	// keep a stale TaskSmith status. OnClose also fires immediately if the
@@ -345,7 +344,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 		})
 
 		return nil
-	}, []any{})
+	})
 
 	return nil
 })

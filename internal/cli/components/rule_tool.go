@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -14,7 +14,11 @@ type LoadRuleToolWidgetProps struct {
 	Tool store.ToolPart
 }
 
-var LoadRuleToolWidget = trail.FC("LoadRuleToolWidget", func(props LoadRuleToolWidgetProps) trail.Node {
+func LoadRuleToolWidget(props LoadRuleToolWidgetProps) kitex.Node {
+	return loadRuleToolWidgetFC.Props(props)
+}
+
+var loadRuleToolWidgetFC = kitex.FC("LoadRuleToolWidget", func(props LoadRuleToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
 	input := parseToolInput[api.LoadRuleInput](tool.Call)
@@ -38,15 +42,14 @@ var LoadRuleToolWidget = trail.FC("LoadRuleToolWidget", func(props LoadRuleToolW
 
 	headerNodes := toolHeaderLeading(status, verb, name != "", scheme)
 	if name != "" {
-		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().
+		headerNodes = append(headerNodes, kitex.Span.Style(
+			style.S().
 				Flex(0, 1).
 				MinWidth(style.Cells(0)).
 				WhiteSpace(style.WhiteSpaceNoWrap).
 				Overflow(style.OverflowHidden).
 				TextOverflow(style.TextOverflowEllipsis).
-				Foreground(scheme.Color.Text.Primary),
-		}, trail.Text(name)))
+				Foreground(scheme.Color.Text.Primary), kitex.Text(name)))
 	}
 
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
@@ -57,16 +60,16 @@ var LoadRuleToolWidget = trail.FC("LoadRuleToolWidget", func(props LoadRuleToolW
 	if !failed && output.Truncated {
 		warnSubline = &toolSubline{
 			prefixColor: scheme.Color.Text.Warning,
-			nodes: []trail.Node{
-				trail.Span(trail.SpanProps{
-					Style: style.S().
+			nodes: []kitex.Node{
+				kitex.Span.Style(
+					style.S().
 						Flex(0, 1).
 						MinWidth(style.Cells(0)).
 						WhiteSpace(style.WhiteSpacePre).
 						Overflow(style.OverflowHidden).
 						TextOverflow(style.TextOverflowEllipsis).
 						Foreground(scheme.Color.Text.Warning),
-				}, trail.Text("⚠ Rule exceeds size limit (500 lines / 32 KB) and was truncated")),
+					kitex.Text("⚠ Rule exceeds size limit (500 lines / 32 KB) and was truncated")),
 			},
 		}
 	}

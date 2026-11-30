@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/masterkeysrd/kite/extras/kites"
+	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
@@ -222,9 +223,9 @@ type BrandMarkColor struct {
 
 func BrandMarkColors() BrandMarkColor {
 	return BrandMarkColor{
-		Top:    color.RGBA{R: 42, G: 195, B: 222, A: 255},
-		Center: color.RGBA{R: 26, G: 188, B: 156, A: 255},
-		Base:   color.RGBA{R: 255, G: 95, B: 95, A: 255},
+		Top:    style.RGB(42, 195, 222),
+		Center: style.RGB(26, 188, 156),
+		Base:   style.RGB(255, 95, 95),
 	}
 }
 
@@ -642,48 +643,26 @@ func (s *Scheme) resolveColor(val string) (color.Color, error) {
 	return parseColor(val)
 }
 
-func parseColor(hex string) (color.RGBA, error) {
-	hex = strings.TrimPrefix(hex, "#")
-	switch len(hex) {
-	case 3:
-		var r, g, b uint8
+func parseColor(hex string) (color.Color, error) {
+	parsed := hex
 
-		_, err := fmt.Sscanf(hex, "%1x%1x%1x", &r, &g, &b)
-		if err != nil {
-			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
+	digits := strings.TrimPrefix(hex, "#")
+	if len(digits) == 4 {
+		var expanded strings.Builder
+		for _, digit := range digits {
+			expanded.WriteRune(digit)
+			expanded.WriteRune(digit)
 		}
 
-		return color.RGBA{R: r * 17, G: g * 17, B: b * 17, A: 255}, nil
-	case 4:
-		var r, g, b, a uint8
-
-		_, err := fmt.Sscanf(hex, "%1x%1x%1x%1x", &r, &g, &b, &a)
-		if err != nil {
-			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
-		}
-
-		return color.RGBA{R: r * 17, G: g * 17, B: b * 17, A: a * 17}, nil
-	case 6:
-		var r, g, b uint8
-
-		_, err := fmt.Sscanf(hex, "%02x%02x%02x", &r, &g, &b)
-		if err != nil {
-			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
-		}
-
-		return color.RGBA{R: r, G: g, B: b, A: 255}, nil
-	case 8:
-		var r, g, b, a uint8
-
-		_, err := fmt.Sscanf(hex, "%02x%02x%02x%02x", &r, &g, &b, &a)
-		if err != nil {
-			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
-		}
-
-		return color.RGBA{R: r, G: g, B: b, A: a}, nil
-	default:
-		return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
+		parsed = expanded.String()
 	}
+
+	c, err := style.ParseHex(parsed)
+	if err != nil {
+		return nil, fmt.Errorf("invalid hex color: %q", hex)
+	}
+
+	return c, nil
 }
 
 type state struct {

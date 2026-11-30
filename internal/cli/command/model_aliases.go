@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -29,7 +28,7 @@ type modelAliasEditorSlotProps struct {
 // components.ModelAliasEditor card. It resolves the owning provider manifest,
 // loads the workspace-wide alias report, and performs the atomic-move save, so
 // /model and /providers drive one editor and one daemon endpoint.
-var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) trail.Node {
+var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 	providers, setProviders := kitex.UseState[[]api.WorkspaceProvider](nil)
@@ -59,7 +58,7 @@ var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAlia
 			}
 			setLoading(false)
 		}()
-	}, []any{c, props.ProviderName})
+	}, c, props.ProviderName)
 
 	provider := providerByName(providers(), props.ProviderName)
 

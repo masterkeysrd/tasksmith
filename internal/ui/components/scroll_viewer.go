@@ -1,7 +1,6 @@
 package components
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -41,7 +40,7 @@ type ScrollState struct {
 }
 
 // UseScroll manages vertical scroll state and layout-effect synchronization for a
-// scrollable [trail.Box].
+// scrollable [kitex.Box].
 func UseScroll(opts ScrollOptions) ScrollState {
 	pageStep := opts.PageStep
 	if pageStep <= 0 {
@@ -65,7 +64,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 				el.ScrollTo(0, pos())
 			}
 		}
-	}, deps)
+	}, deps...)
 
 	setPos := func(next int) {
 		if next < 0 {
@@ -160,9 +159,9 @@ type ScrollViewerAction struct {
 
 // ScrollViewerProps defines the properties for the [ScrollViewer] component.
 type ScrollViewerProps struct {
-	Header             []trail.Node
+	Header             []kitex.Node
 	HeaderMarginBottom int
-	Meta               []trail.Node
+	Meta               []kitex.Node
 	Markdown           string
 	EmptyText          string
 	InitialScroll      int
@@ -176,7 +175,6 @@ type ScrollViewerProps struct {
 	OnClose            func()
 	Actions            []ScrollViewerAction
 	Bindings           []KeyBinding
-	Children           []trail.Node
 }
 
 func matchScrollViewerKeys(input string, k event.KeyEvent, keys []string) bool {
@@ -204,9 +202,13 @@ func matchScrollViewerKeys(input string, k event.KeyEvent, keys []string) bool {
 // ScrollViewer renders a full scrollable Markdown or custom-node inspector with
 // an optional header (showing "  •  line +N" when scrolled), static metadata,
 // custom key actions, and a bottom [KeyboardHint] bar.
-var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail.Node {
+func ScrollViewer(props ScrollViewerProps, children ...kitex.Node) kitex.Node {
+	return scrollViewerFC.Props(props, children...)
+}
+
+var scrollViewerFC = kitex.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChildren ...kitex.Node) kitex.Node {
 	scheme := theme.UseTheme()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	scroll := UseScroll(ScrollOptions{
 		InitialPos: props.InitialScroll,
@@ -249,42 +251,36 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 		}
 	}
 
-	var children []trail.Node
+	var children []kitex.Node
 
 	if len(props.Header) > 0 {
 		headerItems := slices.Clone(props.Header)
 
 		if !scroll.AutoScroll && scroll.Pos > 0 {
 			mutedStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePreWrap)
-			headerItems = append(headerItems, trail.Span(trail.SpanProps{
-				Style: mutedStyle,
-			}, trail.Text(fmt.Sprintf("  •  line +%d", scroll.Pos))))
+			headerItems = append(headerItems, kitex.Span.Style(mutedStyle, kitex.Textf("  •  line +%d", scroll.Pos)))
 		}
 
 		headerStyle := style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))
 		if props.HeaderMarginBottom > 0 {
 			headerStyle = headerStyle.Margin(0, 0, props.HeaderMarginBottom, 0)
 		}
-		children = append(children, trail.Box(trail.BoxProps{Style: headerStyle}, headerItems...))
+		children = append(children, kitex.Box.Style(headerStyle, headerItems...))
 	}
 
 	if len(props.Meta) > 0 {
 		children = append(children, props.Meta...)
 	}
 
-	var viewportContent trail.Node
+	var viewportContent kitex.Node
 
 	switch {
-	case len(props.Children) > 0:
-		viewportContent = trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexColumn),
-		}, props.Children...)
+	case len(bodyChildren) > 0:
+		viewportContent = kitex.Box.Style(style.S().FlexDirection(style.FlexColumn), bodyChildren...)
 	case strings.TrimSpace(props.Markdown) != "":
 		viewportContent = Markdown(MarkdownProps{Source: props.Markdown})
 	case props.EmptyText != "":
-		viewportContent = trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Muted),
-		}, trail.Text(props.EmptyText))
+		viewportContent = kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(props.EmptyText))
 	}
 
 	viewportStyle := style.S().
@@ -296,7 +292,7 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 		viewportStyle = viewportStyle.Merge(*props.ViewportStyle)
 	}
 
-	children = append(children, trail.Box(trail.BoxProps{
+	children = append(children, kitex.Box(kitex.BoxProps{
 		Ref:   scroll.Ref,
 		Style: viewportStyle,
 	}, viewportContent))
@@ -314,5 +310,5 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 		outerStyle = outerStyle.Merge(*props.OuterStyle)
 	}
 
-	return trail.Box(trail.BoxProps{Style: outerStyle}, children...)
+	return kitex.Box.Style(outerStyle, children...)
 })

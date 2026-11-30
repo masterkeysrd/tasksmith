@@ -7,7 +7,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -156,7 +155,7 @@ type changeDiffProps struct {
 	kind      api.ChangeKind
 }
 
-var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) trail.Node {
+var changeDiffViewer = kitex.FC("ChangeDiffViewer", func(props changeDiffProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
@@ -187,7 +186,7 @@ var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) 
 		}()
 
 		return cancel
-	}, []any{st, props.sessionID, props.path})
+	}, st, props.sessionID, props.path)
 
 	panel := uicomponents.PanelProps{
 		Title:    fmt.Sprintf("Diff for %s (%s):", props.path, props.kind),
@@ -201,7 +200,7 @@ var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) 
 		panel.Error = data.err
 	}
 
-	return uicomponents.Panel(panel, kitex.If(data != nil && data.err == "", func() trail.Node {
+	return uicomponents.Panel(panel, kitex.If(data != nil && data.err == "", func() kitex.Node {
 		return components.DiffView(components.DiffProps{Text: data.text, Path: props.path})
 	}))
 })
@@ -211,7 +210,11 @@ type changesListRoute struct{}
 type changeDiffRoute struct{ Path string }
 
 // ChangesBrowser renders an interactive changes list and inline diff viewer inside <Slot />.
-var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
+func ChangesBrowser(slotID string) kitex.Node {
+	return changesBrowserFC.Props(slotID)
+}
+
+var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	sessID := store.UseSession(func(s store.SessionState) string {
 		if s.Session != nil {
@@ -257,7 +260,7 @@ var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
 		}()
 
 		return cancel
-	}, []any{st, sessID, c, generation()})
+	}, st, sessID, c, generation())
 
 	return changesStack(changesListProps{
 		slotID:    slotID,
@@ -283,14 +286,14 @@ type changesListProps struct {
 	revert            func(string)
 }
 
-func changesStack(props changesListProps) trail.Node {
+func changesStack(props changesListProps) kitex.Node {
 	return flight.Stack(flight.StackProps{
 		InitialRoute: changesListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
+		RenderRoute: func(route flight.Route) kitex.Node {
 			if detail, ok := route.(changeDiffRoute); ok {
 				for _, ch := range props.changes {
 					if ch.Path == detail.Path {
-						return changeDiffViewer(
+						return changeDiffViewer.Props(
 							changeDiffProps{sessionID: props.sessionID, path: ch.Path, kind: ch.Kind},
 						)
 					}
@@ -299,23 +302,23 @@ func changesStack(props changesListProps) trail.Node {
 				return missingChange()
 			}
 
-			var content trail.Node
+			var content kitex.Node
 			if props.loading {
-				content = loadingHint("Loading changes...")
+				content = loadingHint.Props("Loading changes...")
 			} else {
-				content = changesList(props)
+				content = changesList.Props(props)
 			}
 
-			return trail.Box(trail.BoxProps{}, content)
+			return kitex.Box(kitex.BoxProps{}, content)
 		},
 	})
 }
 
-var missingChange = trail.SimpleFC("MissingChange", func() trail.Node {
+var missingChange = kitex.FC("MissingChange", func(_ kitex.NoProps) kitex.Node {
 	nav := flight.UseNavigation()
-	kitex.UseEffect(nav.Pop, []any{})
+	kitex.UseEffect(nav.Pop)
 
-	return trail.Box(trail.BoxProps{})
+	return kitex.Box(kitex.BoxProps{})
 })
 
 type changesListStyles struct {
@@ -333,7 +336,7 @@ func newChangesListStyles(s *theme.Scheme) changesListStyles {
 	}
 }
 
-var changesList = trail.FC("ChangesList", func(props changesListProps) trail.Node {
+var changesList = kitex.FC("ChangesList", func(props changesListProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	sheet := styles.Use(newChangesListStyles)
@@ -351,15 +354,15 @@ var changesList = trail.FC("ChangesList", func(props changesListProps) trail.Nod
 	opts := make([]uicomponents.Option, len(props.changes))
 	for i, ch := range props.changes {
 		added, removed := "+"+format.Tokens(ch.Additions), "-"+format.Tokens(ch.Deletions)
-		stats := trail.Span(trail.SpanProps{Style: sheet.stats},
-			trail.Span(trail.SpanProps{Style: sheet.added}, trail.Text(added)),
-			trail.Span(trail.SpanProps{Style: sheet.separator}, trail.Text("/")),
-			trail.Span(trail.SpanProps{Style: sheet.removed}, trail.Text(removed)),
+		stats := kitex.Span.Style(sheet.stats,
+			kitex.Span.Style(sheet.added, kitex.Text(added)),
+			kitex.Span.Style(sheet.separator, kitex.Text("/")),
+			kitex.Span.Style(sheet.removed, kitex.Text(removed)),
 		)
 		opts[i] = uicomponents.Option{
 			Value: ch.Path, Label: ch.Path,
 			Cells:     []string{ch.Path, string(ch.Kind), added + "/" + removed},
-			CellNodes: []trail.Node{nil, nil, stats},
+			CellNodes: []kitex.Node{nil, nil, stats},
 		}
 	}
 	picker := components.NewPicker("Tracked Changes", opts, func(opt uicomponents.Option) {

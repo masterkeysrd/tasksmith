@@ -8,27 +8,29 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-var retryCountdown = trail.FC("DaemonRetryCountdown", func(conn store.DaemonConnectionState) trail.Node {
+func retryCountdown(conn store.DaemonConnectionState) kitex.Node {
+	return retryCountdownFC.Props(conn)
+}
+
+var retryCountdownFC = kitex.FC("DaemonRetryCountdown", func(conn store.DaemonConnectionState) kitex.Node {
 	now, setNow := kitex.UseState(time.Now())
 	kitex.UseInterval(func() {
 		setNow(time.Now())
-	}, 500*time.Millisecond, []any{})
+	}, 500*time.Millisecond)
 
 	seconds := max(0, int(math.Ceil(conn.NextRetry.Sub(now()).Seconds())))
 
-	return trail.Text(fmt.Sprintf("Retrying in %ds (attempt %d) · or run /daemon restart", seconds, conn.Attempt))
+	return kitex.Textf("Retrying in %ds (attempt %d) · or run /daemon restart", seconds, conn.Attempt)
 })
 
 // DaemonAlert renders a non-blocking alert banner above the composer when the background Brain Daemon
 // is disconnected or restarting.
-var DaemonAlert = trail.SimpleFC("DaemonAlert", func() trail.Node {
+var DaemonAlert = kitex.FC("DaemonAlert", func(_ kitex.NoProps) kitex.Node {
 	conn := store.UseDaemonConnection()
 	scheme := theme.UseTheme()
 
@@ -41,7 +43,7 @@ var DaemonAlert = trail.SimpleFC("DaemonAlert", func() trail.Node {
 	var line1Color color.Color
 	var line2Text string
 
-	var detail trail.Node
+	var detail kitex.Node
 
 	switch conn.Status {
 	case store.DaemonDisconnected:
@@ -81,18 +83,15 @@ var DaemonAlert = trail.SimpleFC("DaemonAlert", func() trail.Node {
 		Width(style.Percent(100)).
 		WhiteSpace(style.WhiteSpaceNoWrap)
 
-	return trail.Box(trail.BoxProps{
-		Style: containerStyle,
-	},
-		trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(line1Color),
-			}, trail.Text(line1Text)),
+	return kitex.Box.Style(
+		containerStyle,
+		kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(line1Color), kitex.Text(line1Text)),
 		),
-		trail.Box(trail.BoxProps{Style: headerStyle},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(scheme.Color.Text.Secondary),
-			}, trail.Text(line2Text), detail),
+		kitex.Box.Style(headerStyle,
+			kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(line2Text), detail),
 		),
 	)
 })

@@ -1,9 +1,11 @@
 package components
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestButton(t *testing.T) {
@@ -51,4 +53,17 @@ func TestButton(t *testing.T) {
 			t.Fatal("Disabled button returned nil node")
 		}
 	})
+}
+
+func TestButtonChildOrder(t *testing.T) {
+	node := Button(ButtonProps{
+		StartIcon: kitex.Text("start"),
+		Children:  []kitex.Node{kitex.Text("first")},
+		EndIcon:   kitex.Text("end"),
+	}, kitex.Text("second"))
+
+	out := testutils.Render(t, node, 80, 8)
+	if got := strings.Join(strings.Fields(out), ""); got != "startfirstsecondend" {
+		t.Fatalf("unexpected button content: %q", out)
+	}
 }

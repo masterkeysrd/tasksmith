@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
@@ -48,14 +47,18 @@ func newOAuthPromptStyles(s *theme.Scheme) oauthPromptStyles {
 	}
 }
 
-var OAuthPrompt = trail.FC("OAuthPrompt", func(props OAuthPromptProps) trail.Node {
+func OAuthPrompt(props OAuthPromptProps) kitex.Node {
+	return oauthPromptFC.Props(props)
+}
+
+var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.Node {
 	st := styles.Use(newOAuthPromptStyles)
 	doc := kitex.UseDocument()
 	input := kitex.UseRef[dom.Element](nil)
 	value, setValue := kitex.UseState("")
 	copied, setCopied := kitex.UseState(false)
 	trail.UseFocus(input, trail.FocusOptions{AutoFocus: true, IsActive: !props.BrowserOnly})
-	kitex.UseEffect(func() { setCopied(false) }, []any{props.Status, props.AuthURL})
+	kitex.UseEffect(func() { setCopied(false) }, props.Status, props.AuthURL)
 
 	bindings := UseKeyMap([]KeyAction{
 		{
@@ -92,40 +95,36 @@ var OAuthPrompt = trail.FC("OAuthPrompt", func(props OAuthPromptProps) trail.Nod
 		},
 	}, true)
 
-	line := func(face style.Style, text string) trail.Node {
-		return trail.Box(trail.BoxProps{Style: st.Row},
-			trail.Span(trail.SpanProps{Style: face}, trail.Text(text)),
+	line := func(face style.Style, text string) kitex.Node {
+		return kitex.Box.Style(st.Row,
+			kitex.Span.Style(face, kitex.Text(text)),
 		)
 	}
 
 	return Panel(PanelProps{Title: props.Title, Bindings: bindings},
-		trail.Box(trail.BoxProps{Style: st.Body},
+		kitex.Box.Style(st.Body,
 			line(st.Secondary, "✻ A browser window will open for authentication"),
-			kitex.If(props.Status != "", func() trail.Node {
+			kitex.If(props.Status != "", func() kitex.Node {
 				return line(st.Warning, props.Status)
 			}),
-			kitex.If(!props.BrowserOnly, func() trail.Node {
+			kitex.If(!props.BrowserOnly, func() kitex.Node {
 				return kitex.Fragment(
 					line(st.Secondary, "If your browser doesn't open automatically, copy this URL manually:"),
 					line(st.URL, cmp.Or(props.AuthURL, "Waiting for the authorization URL…")),
-					kitex.If(copied(), func() trail.Node {
+					kitex.If(copied(), func() kitex.Node {
 						return line(st.Secondary, "Copied authorization URL to clipboard.")
 					}),
 					line(
 						st.Secondary,
 						"If the redirect page shows a connection error, paste the URL from your browser's address bar:",
 					),
-					trail.Box(trail.BoxProps{Style: st.Row},
-						trail.Span(trail.SpanProps{Style: st.Secondary}, trail.Text("URL > ")),
+					kitex.Box.Style(st.Row,
+						kitex.Span.Style(st.Secondary, kitex.Text("URL > ")),
 						kitex.Input(kitex.InputProps{
-							Ref:   input,
-							Style: st.Input,
-							Value: value(),
-							OnChange: func(e event.Event) {
-								if input, ok := e.(*event.InputEvent); ok {
-									setValue(input.Value)
-								}
-							},
+							Ref:           input,
+							Style:         st.Input,
+							Value:         value(),
+							OnValueChange: setValue,
 						}),
 					),
 					line(st.Muted, "Return here after authenticating in your browser. Press Esc to go back."),

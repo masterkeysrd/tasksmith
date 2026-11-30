@@ -43,39 +43,43 @@ type tasksListRoute struct{}
 type taskOutputRoute struct{ ID string }
 
 // TasksBrowser renders an interactive tasks list and inline output viewer inside <Slot />.
-var TasksBrowser = trail.FC("TasksBrowser", func(slotID string) trail.Node {
+func TasksBrowser(slotID string) kitex.Node {
+	return tasksBrowserFC.Props(slotID)
+}
+
+var tasksBrowserFC = kitex.FC("TasksBrowser", func(slotID string) kitex.Node {
 	showAll, setShowAll := kitex.UseState(false)
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: tasksListRoute{},
-		RenderRoute: func(route flight.Route) trail.Node {
+		RenderRoute: func(route flight.Route) kitex.Node {
 			if output, ok := route.(taskOutputRoute); ok {
-				return taskDetail(output.ID)
+				return taskDetail.Props(output.ID)
 			}
 
-			return tasksList(tasksListProps{
+			return tasksList.Props(tasksListProps{
 				slotID: slotID, showAll: showAll(), toggle: func() { setShowAll(!showAll()) },
 			})
 		},
 	})
 })
 
-var taskDetail = trail.FC("TaskDetail", func(id string) trail.Node {
+var taskDetail = kitex.FC("TaskDetail", func(id string) kitex.Node {
 	nav := flight.UseNavigation()
 
 	tasks := store.UseTasks()
 	for _, task := range tasks {
 		if task.ID == id {
-			return taskOutputViewer(taskOutputProps{task: task, onClose: nav.Pop})
+			return taskOutputViewer.Props(taskOutputProps{task: task, onClose: nav.Pop})
 		}
 	}
 
-	return missingTask(nav.Pop)
+	return missingTask.Props(nav.Pop)
 })
 
-var missingTask = trail.FC("MissingTask", func(back func()) trail.Node {
-	kitex.UseEffect(back, []any{})
-	return trail.Box(trail.BoxProps{})
+var missingTask = kitex.FC("MissingTask", func(back func()) kitex.Node {
+	kitex.UseEffect(back)
+	return kitex.Box(kitex.BoxProps{})
 })
 
 type taskOutputProps struct {
@@ -93,7 +97,7 @@ func newTaskOutputStyles(s *theme.Scheme) taskOutputStyles {
 	return taskOutputStyles{command: command, output: command.WhiteSpace(style.WhiteSpacePre)}
 }
 
-var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) trail.Node {
+var taskOutputViewer = kitex.FC("TaskOutputViewer", func(props taskOutputProps) kitex.Node {
 	st := store.Use()
 	t := props.task
 	sheet := styles.Use(newTaskOutputStyles)
@@ -119,7 +123,7 @@ var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) 
 		}()
 
 		return cancel
-	}, []any{st, t.ID})
+	}, st, t.ID)
 
 	killLabel := "Kill task"
 	if !taskCanKill(t.Status) {
@@ -155,10 +159,10 @@ var taskOutputViewer = trail.FC("TaskOutputViewer", func(props taskOutputProps) 
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title: fmt.Sprintf("%s (%s):", title, t.Status), Notice: notice(), Bindings: bindings,
 	},
-		kitex.If(cmd != "", func() trail.Node {
-			return trail.Span(trail.SpanProps{Style: sheet.command}, trail.Text("$ "+cmd))
+		kitex.If(cmd != "", func() kitex.Node {
+			return kitex.Span.Style(sheet.command, kitex.Text("$ "+cmd))
 		}),
-		trail.Span(trail.SpanProps{Style: sheet.output}, trail.Text(text)),
+		kitex.Span.Style(sheet.output, kitex.Text(text)),
 	)
 })
 
@@ -197,7 +201,7 @@ func taskOption(t api.Task) uicomponents.Option {
 	return uicomponents.Option{
 		Value: t.ID, Label: label,
 		Cells:     []string{label, string(t.Status), format.DurationMilis(t.DurationMs)},
-		CellNodes: []trail.Node{nil, uicomponents.Badge(uicomponents.BadgeProps{Label: string(t.Status), Tone: tone})},
+		CellNodes: []kitex.Node{nil, uicomponents.Badge(uicomponents.BadgeProps{Label: string(t.Status), Tone: tone})},
 	}
 }
 
@@ -207,7 +211,7 @@ type tasksListProps struct {
 	toggle  func()
 }
 
-var tasksList = trail.FC("TasksList", func(props tasksListProps) trail.Node {
+var tasksList = kitex.FC("TasksList", func(props tasksListProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	tasks := store.UseTasks()

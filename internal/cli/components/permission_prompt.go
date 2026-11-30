@@ -28,7 +28,11 @@ func compactSingleLine(s string, maxRunes int) string {
 }
 
 // PermissionPrompt is a trail functional component rendering a tool authorization request.
-var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptProps) trail.Node {
+func PermissionPrompt(props PermissionPromptProps) kitex.Node {
+	return permissionPromptFC.Props(props)
+}
+
+var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromptProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	inspectionStyle := styles.Use(func(s *theme.Scheme) style.Style {
@@ -143,21 +147,19 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 
 	perm := props.Request
 
-	var boxChildren []trail.Node
+	var boxChildren []kitex.Node
 
 	// Row 1 (Title): "Permission required"
-	boxChildren = append(boxChildren, trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexRow),
-	}, trail.Span(trail.SpanProps{Style: titleStyle}, trail.Text("Permission required"))))
+	boxChildren = append(boxChildren, kitex.Box.Style(
+		style.S().FlexDirection(style.FlexRow), kitex.Span.Style(titleStyle, kitex.Text("Permission required"))))
 
 	if perm.Unsandboxed {
 		badgeStyle := style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Error)
-		boxChildren = append(boxChildren, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(
-			trail.SpanProps{Style: badgeStyle},
-			trail.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
-		)))
+		boxChildren = append(boxChildren, kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow), kitex.Span(
+				kitex.SpanProps{Style: badgeStyle},
+				kitex.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
+			)))
 	}
 
 	// Row 2 (Subtitle / Target)
@@ -167,34 +169,33 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 	}
 	targetText = compactSingleLine(targetText, 80)
 
-	var subtitleNodes []trail.Node
+	var subtitleNodes []kitex.Node
 
 	if perm.ToolName != "" && targetText != "" {
-		target := trail.Span(trail.SpanProps{Style: targetStyle}, trail.Text(targetText))
+		target := kitex.Span.Style(targetStyle, kitex.Text(targetText))
 		if perm.ToolName == "bash" {
-			target = trail.Span(
-				trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)},
+			target = kitex.Span(
+				kitex.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)},
 				components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
 		}
 		subtitleNodes = append(subtitleNodes,
-			trail.Span(trail.SpanProps{Style: toolStyle}, trail.Text(perm.ToolName)),
-			trail.Span(trail.SpanProps{Style: dotStyle}, trail.Text(" · ")),
+			kitex.Span.Style(toolStyle, kitex.Text(perm.ToolName)),
+			kitex.Span.Style(dotStyle, kitex.Text(" · ")),
 			target,
 		)
 	} else if targetText != "" {
 		subtitleNodes = append(subtitleNodes,
-			trail.Span(trail.SpanProps{Style: targetStyle}, trail.Text(targetText)),
+			kitex.Span.Style(targetStyle, kitex.Text(targetText)),
 		)
 	} else if perm.ToolName != "" {
 		subtitleNodes = append(subtitleNodes,
-			trail.Span(trail.SpanProps{Style: toolStyle}, trail.Text(perm.ToolName)),
+			kitex.Span.Style(toolStyle, kitex.Text(perm.ToolName)),
 		)
 	}
 
 	if len(subtitleNodes) > 0 {
-		boxChildren = append(boxChildren, trail.Box(trail.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow),
-		}, subtitleNodes...))
+		boxChildren = append(boxChildren, kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow), subtitleNodes...))
 	}
 
 	// Unified Diff
@@ -230,50 +231,44 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 		},
 	}))
 
-	boxChildren = append(boxChildren, kitex.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() trail.Node {
-		return trail.Span(trail.SpanProps{Style: inspectionStyle},
-			trail.Text("Rule "+scopeTag+": "+patterns[cursor.Index-1]))
+	boxChildren = append(boxChildren, kitex.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kitex.Node {
+		return kitex.Span.Style(inspectionStyle,
+			kitex.Text("Rule "+scopeTag+": "+patterns[cursor.Index-1]))
 	}))
 
 	// Inline feedback input
 	if feedbackMode() {
 		feedbackPromptStyle := style.S().Bold(true).Foreground(scheme.Color.Agent.Permission)
 
-		boxChildren = append(boxChildren, trail.Box(trail.BoxProps{
-			Style: style.S().
+		boxChildren = append(boxChildren, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				AlignItems(style.AlignCenter).
 				MarginTop(1).
 				Width(style.Percent(100)),
-		},
-			trail.Span(trail.SpanProps{
-				Style: feedbackPromptStyle,
-			}, trail.Text("Feedback: ")),
+			kitex.Span.Style(
+				feedbackPromptStyle, kitex.Text("Feedback: ")),
 			kitex.Input(kitex.InputProps{
 				Ref:   feedbackInputRef,
 				Value: feedbackText(),
 				Style: style.S().Flex(1),
-				OnChange: func(e event.Event) {
-					if ie, ok := e.(*event.InputEvent); ok {
-						setFeedbackText(ie.Value)
-					}
+				OnValueChange: func(val string) {
+					setFeedbackText(val)
 				},
-				OnKeyDown: func(e event.Event) {
-					if ke, ok := e.(*event.KeyEvent); ok {
-						switch {
-						case ke.MatchString("enter"):
-							e.PreventDefault()
-							e.StopPropagation()
-							submitDecision(api.PermissionDecision{
-								Kind:     api.DecisionReject,
-								Feedback: feedbackText(),
-							})
-						case ke.MatchString("esc", "escape"):
-							e.PreventDefault()
-							e.StopPropagation()
-							setFeedbackMode(false)
-						}
+				OnKeyDown: func(ke *event.KeyEvent) {
+					switch {
+					case ke.MatchString("enter"):
+						ke.PreventDefault()
+						ke.StopPropagation()
+						submitDecision(api.PermissionDecision{
+							Kind:     api.DecisionReject,
+							Feedback: feedbackText(),
+						})
+					case ke.MatchString("esc", "escape"):
+						ke.PreventDefault()
+						ke.StopPropagation()
+						setFeedbackMode(false)
 					}
 				},
 			}),
@@ -301,11 +296,10 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 		}))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Border(border).
 			Padding(0, 1).
 			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn),
-	}, boxChildren...)
+			FlexDirection(style.FlexColumn), boxChildren...)
 })

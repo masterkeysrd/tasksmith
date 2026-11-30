@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -14,7 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderTestNode(t *testing.T, node trail.Node) string {
+func renderTestNode(t *testing.T, node kitex.Node) string {
 	t.Helper()
 	return testutils.Render(t, node, 100, 24)
 }
@@ -172,7 +173,7 @@ func TestSkillMarkdownViewerRendering(t *testing.T) {
 		Instructions: "# Go Guidelines\n\n- Write unit tests\n- Wrap errors with fmt.Errorf",
 	}
 
-	out := renderTestNode(t, skillMarkdownViewer(skillMarkdownProps{
+	out := renderTestNode(t, skillMarkdownViewer.Props(skillMarkdownProps{
 		slotID:  "slot-3",
 		skill:   sk,
 		onClose: func() {},
@@ -229,7 +230,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 
 	b := mock.New(100, 24)
 
-	inst, err := trail.New(skillMarkdownViewer(skillMarkdownProps{
+	inst, err := trail.New(skillMarkdownViewer.Props(skillMarkdownProps{
 		slotID:  "slot-scroll",
 		skill:   sk,
 		onClose: func() {},

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -295,12 +295,12 @@ func TestUseHintMountUnmount(t *testing.T) {
 	ResetApp()
 	defer ResetApp()
 
-	Child := trail.SimpleFC("Child", func() trail.Node {
+	Child := kitex.FC("Child", func(_ kitex.NoProps) kitex.Node {
 		UseHint("child hint")
-		return trail.Text("child")
+		return kitex.Text("child")
 	})
 
-	Parent := trail.SimpleFC("Parent", func() trail.Node {
+	Parent := kitex.FC("Parent", func(_ kitex.NoProps) kitex.Node {
 		ctrlC := UseApp(func(s AppState) bool {
 			return s.CtrlCPending
 		})
@@ -308,7 +308,7 @@ func TestUseHintMountUnmount(t *testing.T) {
 			return Child()
 		}
 
-		return trail.Text("no child")
+		return kitex.Text("no child")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)

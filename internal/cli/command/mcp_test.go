@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
@@ -615,7 +614,7 @@ func TestMCPCommandArgs(t *testing.T) {
 		t.Fatal("Execute(\"/mcp auth notes\"): expected the browser slot")
 	}
 
-	if _, ok := active.Data.(func(string) trail.Node); !ok {
+	if _, ok := active.Data.(func(string) kitex.Node); !ok {
 		t.Errorf("Execute(\"/mcp auth notes\"): expected the browser slot, got %T", active.Data)
 	}
 
@@ -883,7 +882,7 @@ func TestMCPCardLabelAlignment(t *testing.T) {
 	scheme := theme.Get()
 	connected := mcpTestServers()[0]
 
-	out := testutils.Render(t, trail.Box(trail.BoxProps{}, mcpCardRows(scheme, connected)...), 100, 40)
+	out := testutils.Render(t, kitex.Box(kitex.BoxProps{}, mcpCardRows(scheme, connected)...), 100, 40)
 
 	// Every value must start in the same column: the card indent plus room for the
 	// longest label, so the card reads as a table.
@@ -1024,7 +1023,7 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-live-overview"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-live-overview"}), container)
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -1532,7 +1531,7 @@ func TestMCPPromptCompletionInsertsReference(t *testing.T) {
 func TestMCPBrowserRendersListAndInspector(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	out := testutils.Render(t, mcpBrowser(mcpBrowserProps{slotID: "slot-list"}), 100, 40)
+	out := testutils.Render(t, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-list"}), 100, 40)
 	for _, want := range []string{
 		"Manage MCP servers",
 		"2 servers",
@@ -1565,7 +1564,7 @@ func TestMCPBrowserRendersListAndInspector(t *testing.T) {
 func TestMCPBrowserServerListHasNoFilterInput(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	out := testutils.Render(t, mcpBrowser(mcpBrowserProps{slotID: "slot-no-filter"}), 100, 40)
+	out := testutils.Render(t, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-no-filter"}), 100, 40)
 	if strings.Contains(out, "Filter:") {
 		t.Errorf("server list must not offer a filter input, it steals the action keys:\n%s", out)
 	}
@@ -1584,7 +1583,7 @@ func TestMCPBrowserBindingsFitNarrowTerminal(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
 	const width = 72
-	out := testutils.Render(t, mcpBrowser(mcpBrowserProps{slotID: "slot-hint-width"}), width, 40)
+	out := testutils.Render(t, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-hint-width"}), width, 40)
 	var hint string
 
 	for line := range strings.SplitSeq(out, "\n") {
@@ -1621,7 +1620,7 @@ func TestMCPBrowserGroupsServersByScope(t *testing.T) {
 		},
 	})
 
-	out := testutils.Render(t, mcpBrowser(mcpBrowserProps{slotID: "slot-groups"}), 100, 40)
+	out := testutils.Render(t, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-groups"}), 100, 40)
 	order := []string{
 		"Project MCPs (packages/api/.agents/mcps)", "api-local",
 		"Workspace MCPs (.agents/mcps)", "notes",
@@ -1648,7 +1647,7 @@ func TestMCPBrowserGroupsServersByScope(t *testing.T) {
 func TestMCPBrowserNoticeReplacesSubtitleTitle(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	out := testutils.Render(t, mcpBrowser(mcpBrowserProps{
+	out := testutils.Render(t, mcpBrowser.Props(mcpBrowserProps{
 		slotID:        "slot-notice",
 		initialNotice: "Restarting notes…",
 	}), 100, 40)
@@ -1666,7 +1665,7 @@ func TestMCPBrowserNoticeReplacesSubtitleTitle(t *testing.T) {
 func TestMCPBrowserEmptyWorkspace(t *testing.T) {
 	newMCPFixture(t, nil)
 
-	out := renderTestNode(t, mcpBrowser(mcpBrowserProps{slotID: "slot-empty"}))
+	out := renderTestNode(t, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-empty"}))
 	if !strings.Contains(out, "No MCP servers configured") {
 		t.Fatalf("expected the empty notice, got:\n%s", out)
 	}
@@ -1678,7 +1677,7 @@ func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 
 	servers := mcpTestServers()
 
-	out := testutils.Render(t, mcpInspector(mcpInspectorProps{server: servers[0]}), 100, 40)
+	out := testutils.Render(t, mcpInspector.Props(mcpInspectorProps{server: servers[0]}), 100, 40)
 	for _, want := range []string{
 		"notes MCP Server",
 		"Status:           ✔ connected",
@@ -1709,7 +1708,7 @@ func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 		t.Errorf("connected server with no pending authorization should not show an authorize URL:\n%s", out)
 	}
 	// The sentry server is pending authorization with an OAuth type.
-	out = testutils.Render(t, mcpInspector(mcpInspectorProps{server: servers[1]}), 100, 40)
+	out = testutils.Render(t, mcpInspector.Props(mcpInspectorProps{server: servers[1]}), 100, 40)
 	for _, want := range []string{
 		"Auth:             ✘ not authenticated (oauth2)",
 		"URL:              https://mcp.example.test/sse",
@@ -1735,7 +1734,7 @@ func TestMCPInspectorShowsProhibitedItems(t *testing.T) {
 func TestMCPInspectorNotConnectedNotice(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	out := renderTestNode(t, mcpInspector(mcpInspectorProps{server: api.MCPServer{
+	out := renderTestNode(t, mcpInspector.Props(mcpInspectorProps{server: api.MCPServer{
 		Name:      "ghost",
 		Status:    api.MCPStatusError,
 		Transport: "stdio",
@@ -1774,7 +1773,7 @@ func TestMCPInspectorNavigation(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpInspector(mcpInspectorProps{
+	kitex.Render(mcpInspector.Props(mcpInspectorProps{
 		server:      servers[0],
 		onBack:      func() { back++ },
 		onTools:     func() { tools++ },
@@ -1827,7 +1826,7 @@ func TestMCPInspectorMenuSelectsByDigitAndEnter(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpInspector(mcpInspectorProps{
+	kitex.Render(mcpInspector.Props(mcpInspectorProps{
 		server:      servers[0],
 		onBack:      func() { back++ },
 		onTools:     func() { tools++ },
@@ -1971,7 +1970,7 @@ func TestMCPToolListViewAndDetail(t *testing.T) {
 
 	server := mcpToolDetailServer()
 
-	out := renderTestNode(t, mcpToolList(mcpToolListProps{server: server}))
+	out := renderTestNode(t, mcpToolList.Props(mcpToolListProps{server: server}))
 	for _, want := range []string{
 		"middleman — tools (2)",
 		"apply_rule_override",
@@ -1984,7 +1983,7 @@ func TestMCPToolListViewAndDetail(t *testing.T) {
 		}
 	}
 
-	detail := testutils.Render(t, mcpToolDetailView(mcpToolDetailProps{
+	detail := testutils.Render(t, mcpToolDetailView.Props(mcpToolDetailProps{
 		server: server,
 		tool:   server.Tools[0],
 	}), 100, 40)
@@ -2066,7 +2065,7 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-enable-tool"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-enable-tool"}), container)
 	env.Flush()
 
 	// Screen 1 -> 2 -> 3, then open the second tool, the prohibited one.
@@ -2126,7 +2125,7 @@ func TestMCPToolDetailWithholdsEnableWhenItCannotWork(t *testing.T) {
 
 	server := mcpToolDetailServer()
 
-	allowed := testutils.Render(t, mcpToolDetailView(mcpToolDetailProps{
+	allowed := testutils.Render(t, mcpToolDetailView.Props(mcpToolDetailProps{
 		server: server,
 		tool:   server.Tools[0],
 	}), 100, 40)
@@ -2139,7 +2138,7 @@ func TestMCPToolDetailWithholdsEnableWhenItCannotWork(t *testing.T) {
 	userScope := server
 	userScope.Scope = "User"
 
-	prohibited := testutils.Render(t, mcpToolDetailView(mcpToolDetailProps{
+	prohibited := testutils.Render(t, mcpToolDetailView.Props(mcpToolDetailProps{
 		server: userScope,
 		tool:   userScope.Tools[1],
 	}), 100, 40)
@@ -2166,7 +2165,7 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-enable-fails"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-enable-fails"}), container)
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -2249,7 +2248,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-tools-drill"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-tools-drill"}), container)
 	env.Flush()
 	// Keys arriving in the same tick as the mount effects can be dropped, so let
 	// the browser settle before driving it.
@@ -2331,7 +2330,7 @@ func TestMCPMenuDigit(t *testing.T) {
 // readable, because the hint row clips rather than wraps.
 func TestMCPInspectorHintRowFitsNarrowTerminal(t *testing.T) {
 	for _, width := range []int{100, 80, 72, 60} {
-		out := testutils.Render(t, mcpInspector(mcpInspectorProps{server: mcpTestServers()[0]}), width, 40)
+		out := testutils.Render(t, mcpInspector.Props(mcpInspectorProps{server: mcpTestServers()[0]}), width, 40)
 		var hint string
 
 		for line := range strings.SplitSeq(out, "\n") {
@@ -2363,21 +2362,21 @@ func TestMCPItemPickerListsPromptsAndResources(t *testing.T) {
 
 	servers := mcpTestServers()
 
-	out := renderTestNode(t, mcpItemPicker(mcpItemPickerProps{server: servers[0], kind: mcpTargetPrompt}))
+	out := renderTestNode(t, mcpItemPicker.Props(mcpItemPickerProps{server: servers[0], kind: mcpTargetPrompt}))
 	for _, want := range []string{"notes — prompts (2)", "summarize", "danger", "[Prohibited]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("prompt picker missing %q:\n%s", want, out)
 		}
 	}
 
-	out = renderTestNode(t, mcpItemPicker(mcpItemPickerProps{server: servers[0], kind: mcpTargetResource}))
+	out = renderTestNode(t, mcpItemPicker.Props(mcpItemPickerProps{server: servers[0], kind: mcpTargetResource}))
 	for _, want := range []string{"notes — resources (2)", "Spec", "notes://secret"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("resource picker missing %q:\n%s", want, out)
 		}
 	}
 
-	out = renderTestNode(t, mcpItemPicker(mcpItemPickerProps{
+	out = renderTestNode(t, mcpItemPicker.Props(mcpItemPickerProps{
 		server: servers[1],
 		kind:   mcpTargetResource,
 	}))
@@ -2391,7 +2390,7 @@ func TestMCPArgsPromptRendersTemplate(t *testing.T) {
 	servers := mcpTestServers()
 	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
 
-	out := renderTestNode(t, mcpArgsPrompt(mcpArgsPromptProps{target: target}))
+	out := renderTestNode(t, mcpArgsPrompt.Props(mcpArgsPromptProps{target: target}))
 	for _, want := range []string{"Arguments for /mcp:notes:danger", `{"target": ""}`, "target (required)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("args prompt missing %q:\n%s", want, out)
@@ -3311,7 +3310,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-switch"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-switch"}), container)
 	env.Flush()
 	mcpSettle(env)
 
@@ -3373,7 +3372,7 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-reload"}), container)
+			kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-reload"}), container)
 			env.Flush()
 
 			if got := len(fixture.pathCalls("/workspace/reload")); got != 0 {
@@ -3412,7 +3411,7 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-empty-reload"}), container)
+	kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-empty-reload"}), container)
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3462,7 +3461,7 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			kitex.Render(mcpBrowser(mcpBrowserProps{slotID: "slot-actions"}), container)
+			kitex.Render(mcpBrowser.Props(mcpBrowserProps{slotID: "slot-actions"}), container)
 			env.Flush()
 
 			env.SendKey(key.Key{Code: tc.key, Text: tc.char})
@@ -3576,7 +3575,7 @@ func TestMCPCapabilitySummary(t *testing.T) {
 func TestMCPServerSummaryDiagnosticsReachTheInspector(t *testing.T) {
 	newMCPFixture(t, mcpTestServers())
 
-	out := renderTestNode(t, mcpInspector(mcpInspectorProps{server: api.MCPServer{
+	out := renderTestNode(t, mcpInspector.Props(mcpInspectorProps{server: api.MCPServer{
 		Name:   "github",
 		Status: api.MCPStatusError,
 		Error:  `connect MCP server "github": calling "initialize": connection refused`,
@@ -3668,7 +3667,7 @@ func mcpMountBrowser(t *testing.T, props mcpBrowserProps) *testenv.Environment {
 	store.EnqueueSlot(store.SlotItem{
 		ID:   props.slotID,
 		Kind: store.SlotKindPicker,
-		Data: func(slotID string) trail.Node { return mcpBrowser(props) },
+		Data: func(slotID string) kitex.Node { return mcpBrowser.Props(props) },
 	})
 
 	return mcpMountActiveSlot(t)
@@ -3685,7 +3684,7 @@ func mcpMountActiveSlot(t *testing.T) *testenv.Environment {
 		t.Fatal("expected an active slot to mount")
 	}
 
-	render, ok := item.Data.(func(string) trail.Node)
+	render, ok := item.Data.(func(string) kitex.Node)
 	if !ok {
 		t.Fatalf("slot data = %T, want a renderer function", item.Data)
 	}
@@ -3781,7 +3780,7 @@ func TestMCPAuthScreenWaitsForTheURLBeforeItArrives(t *testing.T) {
 	defer store.ClearSlot()
 
 	store.ClearTranscript()
-	node := mcpAuthScreen(mcpAuthScreenProps{
+	node := mcpAuthScreen.Props(mcpAuthScreenProps{
 		state: kites.Create(mcpAuthState{server: "sentry"}),
 	})
 

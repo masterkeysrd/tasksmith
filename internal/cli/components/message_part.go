@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -14,7 +14,11 @@ type MessageToolProps struct {
 	Tool store.ToolPart
 }
 
-var MessageTool = trail.FC("MessageTool", func(props MessageToolProps) trail.Node {
+func MessageTool(props MessageToolProps) kitex.Node {
+	return messageToolFC.Props(props)
+}
+
+var messageToolFC = kitex.FC("MessageTool", func(props MessageToolProps) kitex.Node {
 	var name string
 	if props.Tool.Call != nil {
 		name = props.Tool.Call.Name
@@ -74,7 +78,11 @@ type MessageTextProps struct {
 	Text string
 }
 
-var MessageText = trail.FC("MessageText", func(props MessageTextProps) trail.Node {
+func MessageText(props MessageTextProps) kitex.Node {
+	return messageTextFC.Props(props)
+}
+
+var messageTextFC = kitex.FC("MessageText", func(props MessageTextProps) kitex.Node {
 	return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
 })
 
@@ -83,7 +91,11 @@ type MessageThoughtProps struct {
 	Streaming bool
 }
 
-var MessageThought = trail.FC("MessageThought", func(props MessageThoughtProps) trail.Node {
+func MessageThought(props MessageThoughtProps) kitex.Node {
+	return messageThoughtFC.Props(props)
+}
+
+var messageThoughtFC = kitex.FC("MessageThought", func(props MessageThoughtProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	text := strings.TrimSpace(props.Text)
@@ -118,9 +130,9 @@ var MessageThought = trail.FC("MessageThought", func(props MessageThoughtProps) 
 		TextOverflow(style.TextOverflowEllipsis).
 		Foreground(scheme.Color.Text.Secondary)
 
-	return trail.Box(trail.BoxProps{Style: rowStyle},
-		trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(prefix)),
-		trail.Span(trail.SpanProps{Style: detailsStyle}, trail.Text(line)),
-		trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(")")),
+	return kitex.Box.Style(rowStyle,
+		kitex.Span.Style(labelStyle, kitex.Text(prefix)),
+		kitex.Span.Style(detailsStyle, kitex.Text(line)),
+		kitex.Span.Style(labelStyle, kitex.Text(")")),
 	)
 })

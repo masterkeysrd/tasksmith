@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
@@ -45,7 +44,11 @@ var markdownEngine = goldmark.New(
 )
 
 // Markdown renders markdown content into Kite UI nodes using goldmark.
-var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
+func Markdown(props MarkdownProps) kitex.Node {
+	return markdownFC.Props(props)
+}
+
+var markdownFC = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
 	t := theme.UseTheme() // *theme.Scheme
 
 	// Only re-parse when Source changes.
@@ -76,7 +79,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 		// consecutive *ast.Text nodes into a single kitex.Text so that embedded
 		// \n characters produce visual line breaks (a single text node with \n
 		// works; separate nodes with \n at the boundary do not).
-		mathSpan := func(seg mathSegment) trail.Node {
+		mathSpan := func(seg mathSegment) kitex.Node {
 			s := style.S()
 			if seg.style&mathBold != 0 {
 				s = s.Bold(true)
@@ -86,7 +89,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 				s = s.Foreground(t.Color.Text.Accent).Background(t.Color.Surface.Code)
 			}
 
-			return trail.Span(trail.SpanProps{Style: s}, trail.Text(seg.text))
+			return kitex.Span.Style(s, kitex.Text(seg.text))
 		}
 		var renderInlineChildren = func(parent ast.Node) []kitex.Node {
 			var out []kitex.Node
@@ -172,7 +175,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					Background(t.Color.Surface.Code).
 					Foreground(t.Color.Text.Accent)
 
-				return kitex.Span(kitex.SpanProps{Style: spanStyle},
+				return kitex.Span.Style(spanStyle,
 					kitex.Text(spanText),
 				)
 
@@ -189,7 +192,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					empStyle = empStyle.Bold(true)
 				}
 
-				return kitex.Span(kitex.SpanProps{Style: empStyle}, children...)
+				return kitex.Span.Style(empStyle, children...)
 
 			case *ast.Link:
 				children := renderInlineChildren(node)
@@ -198,7 +201,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 				}
 				linkStyle := style.S().Underline(true).Foreground(t.Color.Text.Accent)
 
-				return kitex.Span(kitex.SpanProps{Style: linkStyle}, children...)
+				return kitex.Span.Style(linkStyle, children...)
 
 			case *ast.AutoLink:
 				return kitex.Text(string(node.Label(src)))
@@ -231,15 +234,15 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					Foreground(t.Color.Text.Primary).
 					Merge(props.Style)
 
-				return kitex.Box(kitex.BoxProps{Style: docStyle},
+				return kitex.Box.Style(docStyle,
 					renderBlockChildren(node)...)
 
 			case *MathBlockNode:
-				var children []trail.Node
+				var children []kitex.Node
 
 				for _, seg := range translateMath(node.Raw) {
 					if seg.style == 0 {
-						children = append(children, trail.Text(seg.text))
+						children = append(children, kitex.Text(seg.text))
 					} else {
 						children = append(children, mathSpan(seg))
 					}
@@ -250,7 +253,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					s = s.MarginBottom(1)
 				}
 
-				return trail.Box(trail.BoxProps{Style: s}, trail.Span(trail.SpanProps{}, children...))
+				return kitex.Box.Style(s, kitex.Span(kitex.SpanProps{}, children...))
 			case *ast.Paragraph:
 				children := renderInlineChildren(node)
 				if len(children) == 0 {
@@ -286,8 +289,8 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					WhiteSpace(style.WhiteSpacePreWrap).
 					OverflowWrap(style.OverflowWrapAnywhere)
 
-				return kitex.Box(kitex.BoxProps{Style: pStyle},
-					kitex.Span(kitex.SpanProps{Style: spanStyle}, children...),
+				return kitex.Box.Style(pStyle,
+					kitex.Span.Style(spanStyle, children...),
 				)
 
 			case *ast.TextBlock:
@@ -306,12 +309,10 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					WhiteSpace(style.WhiteSpacePreWrap).
 					OverflowWrap(style.OverflowWrapAnywhere)
 
-				return kitex.Box(kitex.BoxProps{
-					Style: style.S().
-						Width(style.Percent(100)).
-						MaxWidth(style.Percent(100)).
-						MinWidth(style.Percent(0)),
-				}, kitex.Span(kitex.SpanProps{Style: spanStyle}, children...),
+				return kitex.Box.Style(style.S().
+					Width(style.Percent(100)).
+					MaxWidth(style.Percent(100)).
+					MinWidth(style.Percent(0)), kitex.Span.Style(spanStyle, children...),
 				)
 
 			case *ast.Heading:
@@ -341,8 +342,8 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					OverflowWrap(style.OverflowWrapAnywhere).
 					Foreground(t.Color.Text.Primary)
 
-				return kitex.Box(kitex.BoxProps{Style: hStyle},
-					kitex.Span(kitex.SpanProps{Style: spanStyle}, children...),
+				return kitex.Box.Style(hStyle,
+					kitex.Span.Style(spanStyle, children...),
 				)
 
 			case *ast.CodeBlock:
@@ -414,15 +415,14 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 				}
 				qStyle := style.S().PaddingLeft(1).
 					BorderLeft(true, style.SingleBorder(), t.Color.Border.Default)
-				innerBox := kitex.Box(kitex.BoxProps{Style: qStyle}, children...)
+				innerBox := kitex.Box.Style(qStyle, children...)
 
 				marginBottom := 1
 				if node.NextSibling() == nil {
 					marginBottom = 0
 				}
 
-				return kitex.Box(
-					kitex.BoxProps{Style: style.S().MinWidth(style.Percent(0)).MarginBottom(marginBottom)},
+				return kitex.Box.Style(style.S().MinWidth(style.Percent(0)).MarginBottom(marginBottom),
 					innerBox,
 				)
 
@@ -435,7 +435,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 					Foreground(t.Color.Border.Default).
 					BorderBottom(true, style.SingleBorder(), t.Color.Border.Default)
 
-				return kitex.Box(kitex.BoxProps{Style: tbStyle}) // kitex.Text(strings.Repeat("─", 40)),
+				return kitex.Box.Style(tbStyle) // kitex.Text(strings.Repeat("─", 40)),
 
 			case *extast.Table:
 				return renderTable(node, t, renderInlineChildren)
@@ -460,7 +460,7 @@ var Markdown = trail.FC("Markdown", func(props MarkdownProps) trail.Node {
 		}
 
 		return renderBlock(doc)
-	}, []any{t, props.Source, props.Style, props.PlainCodeBlocks, props.Attachments})
+	}, t, props.Source, props.Style, props.PlainCodeBlocks, props.Attachments)
 
 	return node
 })
@@ -488,9 +488,7 @@ func renderAttachmentRefPill(
 		}
 
 		if isDir {
-			iconNode = kitex.Span(kitex.SpanProps{
-				Style: style.S().Foreground(iconColor),
-			}, icon.Directory)
+			iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Directory)
 		} else {
 			iconNode = icon.FileIcon(icon.FileIconProps{Path: cmp.Or(node.Target, node.Label)})
 		}
@@ -504,21 +502,15 @@ func renderAttachmentRefPill(
 		labelText = node.Label
 	case "skill":
 		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span(kitex.SpanProps{
-			Style: style.S().Foreground(iconColor),
-		}, icon.Plugin)
+		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Plugin)
 		labelText = node.Label
 	case "rule":
 		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span(kitex.SpanProps{
-			Style: style.S().Foreground(iconColor),
-		}, icon.Shield)
+		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Shield)
 		labelText = node.Label
 	case "mcp":
 		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span(kitex.SpanProps{
-			Style: style.S().Foreground(iconColor),
-		}, icon.Network)
+		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Network)
 		labelText = node.Label
 	case "media":
 		iconNode = icon.FileIcon(icon.FileIconProps{Path: cmp.Or(node.Target, "image.png")})
@@ -537,11 +529,9 @@ func renderAttachmentRefPill(
 		PaddingHorizontal(1).
 		Gap(1)
 
-	labelNode := kitex.Span(kitex.SpanProps{
-		Style: style.S().
-			Bold(true).
-			Foreground(t.Color.Text.Primary),
-	}, kitex.Text(labelText))
+	labelNode := kitex.Span.Style(style.S().
+		Bold(true).
+		Foreground(t.Color.Text.Primary), kitex.Text(labelText))
 
 	var contentNode kitex.Node
 
@@ -562,15 +552,13 @@ func renderAttachmentRefPill(
 			labelNode,
 		)
 	} else {
-		contentNode = kitex.Box(kitex.BoxProps{Style: pillBoxStyle},
+		contentNode = kitex.Box.Style(pillBoxStyle,
 			iconNode,
 			labelNode,
 		)
 	}
 
-	return kitex.Span(kitex.SpanProps{
-		Style: style.S().Display(style.DisplayInlineBlock),
-	}, contentNode)
+	return kitex.Span.Style(style.S().Display(style.DisplayInlineBlock), contentNode)
 }
 
 func renderList(
@@ -618,13 +606,11 @@ func renderList(
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Foreground(t.Color.Text.Accent)
 
-		items = append(items, kitex.Box(kitex.BoxProps{
-			Style: style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow),
-		},
-			kitex.Box(kitex.BoxProps{Style: bulletStyle}, kitex.Text(bullet)),
-			kitex.Box(kitex.BoxProps{Style: style.S().Flex(1)}, content...),
+		items = append(items, kitex.Box.Style(style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow),
+			kitex.Box.Style(bulletStyle, kitex.Text(bullet)),
+			kitex.Box.Style(style.S().Flex(1), content...),
 		))
 	}
 
@@ -637,14 +623,12 @@ func renderList(
 		marginBottom = 0
 	}
 
-	return kitex.Box(kitex.BoxProps{
-		Style: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			MarginBottom(marginBottom).
-			PaddingLeft(2).
-			MinWidth(style.Percent(0)),
-	}, items...)
+	return kitex.Box.Style(style.S().
+		Display(style.DisplayFlex).
+		FlexDirection(style.FlexColumn).
+		MarginBottom(marginBottom).
+		PaddingLeft(2).
+		MinWidth(style.Percent(0)), items...)
 }
 
 func renderTable(

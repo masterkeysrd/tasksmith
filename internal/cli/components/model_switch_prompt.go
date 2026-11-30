@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -21,23 +21,25 @@ type ModelSwitchPromptProps struct {
 
 // ModelSwitchPrompt asks the user whether to proceed with a model switch that
 // omits incompatible attachments on future turns or keep the current model.
-var ModelSwitchPrompt = trail.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) trail.Node {
+func ModelSwitchPrompt(props ModelSwitchPromptProps) kitex.Node {
+	return modelSwitchPromptFC.Props(props)
+}
+
+var modelSwitchPromptFC = kitex.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	missing := strings.Join(props.Request.MissingModalities, ", ")
 	if missing == "" {
 		missing = "media"
 	}
-	header := trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-	},
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap),
-		}, trail.Text(fmt.Sprintf(
-			"%s does not support %s used in this session; those attachments will be omitted on future turns.",
-			props.Request.Model,
-			missing,
-		))),
+	header := kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(fmt.Sprintf(
+				"%s does not support %s used in this session; those attachments will be omitted on future turns.",
+				props.Request.Model,
+				missing,
+			))),
 	)
 
 	options := []uicomponents.Option{

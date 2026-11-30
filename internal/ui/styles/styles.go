@@ -7,5 +7,5 @@ import (
 
 func Use[T any](build func(*theme.Scheme) T) T {
 	scheme := theme.UseTheme()
-	return kitex.UseMemo(func() T { return build(scheme) }, []any{scheme})
+	return kitex.UseMemo(func() T { return build(scheme) }, scheme)
 }

@@ -18,7 +18,7 @@ func useQuotaClock() time.Time {
 	now, setNow := kitex.UseState(time.Now())
 	kitex.UseInterval(func() {
 		setNow(time.Now())
-	}, quotaClockInterval, nil)
+	}, quotaClockInterval)
 
 	return now()
 }

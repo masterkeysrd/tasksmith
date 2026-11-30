@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -44,7 +44,7 @@ func TestStatsCommandArgs(t *testing.T) {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
 
-	if _, ok := active.Data.(func(string) trail.Node); !ok {
+	if _, ok := active.Data.(func(string) kitex.Node); !ok {
 		t.Errorf("expected a slot view constructor, got %T", active.Data)
 	}
 	store.ClearSlot()
@@ -70,7 +70,7 @@ func TestStatsCommandArgs(t *testing.T) {
 
 func TestStatsTabBar(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(statsBrowser(statsBrowserProps{tab: usageTabWorkspace}))
+	env.Render(statsBrowser.Props(statsBrowserProps{tab: usageTabWorkspace}))
 
 	bar := env.KeyPress("t")
 	if !strings.Contains(bar, "[2 Workspace]") {
@@ -104,7 +104,7 @@ func seedStatsSession(t *testing.T) {
 func TestStatsBrowserChromeAndUnavailableClient(t *testing.T) {
 	out := testutils.Render(
 		t,
-		statsBrowser(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}),
+		statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}),
 		100,
 		40,
 	)
@@ -136,7 +136,7 @@ func TestStatsBrowserNoSession(t *testing.T) {
 
 	out := testutils.Render(
 		t,
-		statsBrowser(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}),
+		statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}),
 		100,
 		30,
 	)
@@ -157,7 +157,7 @@ func TestStatsBrowserKeys(t *testing.T) {
 	t.Cleanup(store.ClearSlot)
 
 	env := testutils.NewEnv(t, 100, 40)
-	env.Render(statsBrowser(statsBrowserProps{slotID: "slot-stats-keys", tab: usageTabSession}))
+	env.Render(statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-keys", tab: usageTabSession}))
 
 	// t cycles the range, and the tab bar reports it.
 	out := env.Press(key.Key{Code: 't', Text: "t"})
@@ -215,7 +215,7 @@ func TestStatsBrowserScrollStaysInBounds(t *testing.T) {
 	t.Cleanup(store.ClearSlot)
 
 	env := testutils.NewEnv(t, 100, 20)
-	first := env.Render(statsBrowser(statsBrowserProps{slotID: "slot-stats-scroll", tab: usageTabSession}))
+	first := env.Render(statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-scroll", tab: usageTabSession}))
 
 	// Scrolling past the top of a short view is inert, not a crash or a wrap.
 	for range 5 {

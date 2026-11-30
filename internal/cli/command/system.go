@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/style"
@@ -265,7 +264,7 @@ func (r *Registry) handleModel(args []string) error {
 	return nil
 }
 
-var loadingHint = trail.FC("LoadingHint", func(text string) trail.Node {
+var loadingHint = kitex.FC("LoadingHint", func(text string) kitex.Node {
 	store.UseHint(text)
 	return nil
 })
@@ -446,10 +445,14 @@ func modelAliasRefs(aliases []string) []string {
 }
 
 // ModelPicker renders an interactive model picker querying daemon models via wind.
-var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
+func ModelPicker(slotID string) kitex.Node {
+	return modelPickerFC.Props(slotID)
+}
+
+var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
-	winSize := trail.UseWindowSize()
+	winSize := kitex.UseViewportSize()
 
 	currentModel := store.UseSession(store.SessionState.ActiveModelID)
 
@@ -459,7 +462,7 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		}
 
 		return c.ListModels(ctx)
-	}), wind.Options{Enabled: c != nil})
+	}), wind.Options{Enabled: wind.Some(c != nil)})
 	windClient := wind.UseClient()
 
 	// aliasState feeds the compact standard-alias status line under the title
@@ -477,7 +480,7 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 				setAliasState(list)
 			}
 		}()
-	}, []any{c})
+	}, c)
 
 	opts := modelPickerOptions(result.Data, currentModel)
 
@@ -504,14 +507,14 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("No chat-capable models available.")
 		}
-	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data), len(opts)})
+	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data), len(opts))
 
 	if c == nil {
 		return nil
 	}
 
 	if result.IsLoading {
-		return loadingHint("Loading models...")
+		return loadingHint.Props("Loading models...")
 	}
 
 	if result.IsError || len(result.Data) == 0 || len(opts) == 0 {
@@ -519,7 +522,7 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 	}
 
 	if showEditor() && editorTarget.Current.Provider != "" {
-		return modelAliasEditorSlot(modelAliasEditorSlotProps{
+		return modelAliasEditorSlot.Props(modelAliasEditorSlotProps{
 			ProviderName: editorTarget.Current.Provider,
 			ModelID:      modelIDPart(editorTarget.Current.ID),
 			ModelName:    firstNonEmpty(editorTarget.Current.Label, editorTarget.Current.Name),
@@ -695,7 +698,11 @@ func agentDescription(a api.Agent) string {
 }
 
 // AgentPicker renders an interactive agent picker querying daemon agents via wind.
-var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
+func AgentPicker(slotID string) kitex.Node {
+	return agentPickerFC.Props(slotID)
+}
+
+var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 
@@ -705,7 +712,7 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 		}
 
 		return c.ListAgents(ctx)
-	}), wind.Options{Enabled: c != nil})
+	}), wind.Options{Enabled: wind.Some(c != nil)})
 
 	kitex.UseEffect(func() {
 		if c == nil {
@@ -726,14 +733,14 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("No agents available.")
 		}
-	}, []any{st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data)})
+	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
 
 	if c == nil {
 		return nil
 	}
 
 	if result.IsLoading {
-		return loadingHint("Loading agents...")
+		return loadingHint.Props("Loading agents...")
 	}
 
 	if result.IsError || len(result.Data) == 0 {

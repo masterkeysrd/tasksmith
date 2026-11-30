@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -15,7 +15,11 @@ import (
 // StreamingHint registers the streaming cancellation hint in the store while
 // mounted. Delegated turns cancel a subagent rather than this session's own
 // work, so the hint says whose work esc interrupts.
-var StreamingHint = trail.FC("StreamingHint", func(props StreamingHintProps) trail.Node {
+func StreamingHint(props StreamingHintProps) kitex.Node {
+	return streamingHintFC.Props(props)
+}
+
+var streamingHintFC = kitex.FC("StreamingHint", func(props StreamingHintProps) kitex.Node {
 	hint := "streaming • esc to cancel"
 	if props.Delegated {
 		hint = "subagent running • esc to cancel"
@@ -32,7 +36,7 @@ type StreamingHintProps struct {
 
 // ActiveStream renders the in-flight conversation messages, animated spinner,
 // and pinned task checklist for the current active LLM turn.
-var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
+var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 	scheme := theme.UseTheme()
 
 	msgsPtr := store.UseStream(func(s store.StreamState) *[]store.Message {
@@ -83,7 +87,7 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 		return nil
 	}
 
-	var children []trail.Node
+	var children []kitex.Node
 	if streaming && !waitingPerm {
 		children = append(children, StreamingHint(StreamingHintProps{Delegated: delegated}))
 	}
@@ -95,19 +99,17 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 	if pendingCmd != "" {
 		bashColor := scheme.Color.Mode.Bash
 		primaryColor := scheme.Color.Text.Primary
-		children = append(children, trail.Box(trail.BoxProps{
-			Style: style.S().
+		children = append(children, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
 				Width(style.Percent(100)).
 				MarginBottom(1),
-		},
-			trail.Span(trail.SpanProps{
-				Style: style.S().Bold(true).Foreground(bashColor).WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0),
-			}, trail.Text("! ")),
-			trail.Span(trail.SpanProps{
-				Style: style.S().Foreground(primaryColor),
-			}, trail.Text(pendingCmd)),
+			kitex.Span.Style(
+				style.S().Bold(true).Foreground(bashColor).WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0),
+				kitex.Text("! ")),
+			kitex.Span.Style(
+				style.S().Foreground(primaryColor), kitex.Text(pendingCmd)),
 		))
 	}
 
@@ -118,7 +120,7 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 		if delegated {
 			spinnerText = delegatedSpinnerText(runningSubs, activeText)
 		}
-		spinnerBlock := []trail.Node{
+		spinnerBlock := []kitex.Node{
 			Spinner(
 				SpinnerProps{
 					Text:       spinnerText,
@@ -140,12 +142,11 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 				spinnerBlock = append(spinnerBlock, renderChecklistRow(item, prefix, scheme))
 			}
 		}
-		children = append(children, trail.Box(trail.BoxProps{
-			Style: style.S().
+		children = append(children, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexColumn).
-				MarginBottom(1),
-		}, spinnerBlock...))
+				MarginBottom(1), spinnerBlock...))
 	} else if hasIncomplete {
 		var done, inProgress, pending int
 
@@ -166,16 +167,14 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 			inProgress,
 			pending,
 		)
-		headerNode := trail.Box(trail.BoxProps{
-			Style: style.S().
+		headerNode := kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)),
-		}, trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Secondary),
-		}, trail.Text(headerText)))
+				Width(style.Percent(100)), kitex.Span.Style(
+				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(headerText)))
 
-		checklistBlock := []trail.Node{headerNode}
+		checklistBlock := []kitex.Node{headerNode}
 
 		for i, item := range todos {
 			prefix := "     "
@@ -184,21 +183,19 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 			}
 			checklistBlock = append(checklistBlock, renderChecklistRow(item, prefix, scheme))
 		}
-		children = append(children, trail.Box(trail.BoxProps{
-			Style: style.S().
+		children = append(children, kitex.Box.Style(
+			style.S().
 				Display(style.DisplayFlex).
 				FlexDirection(style.FlexColumn).
-				MarginBottom(1),
-		}, checklistBlock...))
+				MarginBottom(1), checklistBlock...))
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)),
-	}, children...)
+			MinWidth(style.Cells(0)), children...)
 })
 
 // delegatedSpinnerText labels the spinner while the session waits on its
@@ -270,7 +267,7 @@ func activeTodoText(todos []api.TodoItem) string {
 	return ""
 }
 
-func renderChecklistRow(item api.TodoItem, prefix string, scheme *theme.Scheme) trail.Node {
+func renderChecklistRow(item api.TodoItem, prefix string, scheme *theme.Scheme) kitex.Node {
 	var (
 		marker       string
 		markerStyle  style.Style
@@ -298,21 +295,18 @@ func renderChecklistRow(item api.TodoItem, prefix string, scheme *theme.Scheme) 
 		contentStyle = style.S().Foreground(scheme.Color.Text.Secondary)
 	}
 
-	return trail.Box(trail.BoxProps{
-		Style: style.S().
+	return kitex.Box.Style(
+		style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
 			Width(style.Percent(100)),
-	},
-		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(scheme.Color.Text.Secondary).Flex(0, 0).WhiteSpace(style.WhiteSpacePre),
-		}, trail.Text(prefix)),
-		trail.Span(trail.SpanProps{
-			Style: markerStyle,
-		}, trail.Text(marker)),
-		trail.Span(trail.SpanProps{
-			Style: contentStyle,
-		}, trail.Text(item.Content)),
+		kitex.Span.Style(
+			style.S().Foreground(scheme.Color.Text.Secondary).Flex(0, 0).WhiteSpace(style.WhiteSpacePre),
+			kitex.Text(prefix)),
+		kitex.Span.Style(
+			markerStyle, kitex.Text(marker)),
+		kitex.Span.Style(
+			contentStyle, kitex.Text(item.Content)),
 	)
 }
 

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -123,7 +122,11 @@ func completeDaemon(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 }
 
 // DaemonBrowser renders an interactive view of daemon health and controls in <Slot />.
-var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
+func DaemonBrowser(slotID string) kitex.Node {
+	return daemonBrowserFC.Props(slotID)
+}
+
+var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	status := store.UseDaemonStatus()
 	health, setHealth := kitex.UseState[*api.HealthResponse](nil)
@@ -165,7 +168,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		} else {
 			setHealth(nil)
 		}
-	}, []any{st, status})
+	}, st, status)
 
 	doStart := func() {
 		if inProgress() {
@@ -272,15 +275,13 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 	if running && !busy {
 		items = append(items, uicomponents.KVItem{
 			Label: "Workspaces",
-			ValueNode: trail.Box(
-				trail.BoxProps{Style: sheet.Column},
-				trail.Span(
-					trail.SpanProps{Style: sheet.Primary},
-					trail.Text(fmt.Sprintf("%d active", len(h.Workspaces))),
+			ValueNode: kitex.Box.Style(sheet.Column,
+				kitex.Span.Style(sheet.Primary,
+					kitex.Textf("%d active", len(h.Workspaces)),
 				),
-				kitex.Map(h.Workspaces, func(ws string, _ int) trail.Node {
-					return trail.Box(trail.BoxProps{Style: sheet.Row},
-						trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("• "+ws)),
+				kitex.Map(h.Workspaces, func(ws string, _ int) kitex.Node {
+					return kitex.Box.Style(sheet.Row,
+						kitex.Span.Style(sheet.Secondary, kitex.Text("• "+ws)),
 					)
 				}),
 			),
