@@ -64,23 +64,26 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 	notice, setNotice := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
 
-	kitex.UseEffect(func() {
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if props.client == nil {
 			return
 		}
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
+		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 
-			list, err := props.client.ListProviders(ctx)
-			if err != nil {
-				setNotice("Failed to load presets: " + err.Error())
-			} else {
-				setPresets(list)
-			}
-			setLoading(false)
-		}()
+		list, err := props.client.ListProviders(requestCtx)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			setNotice("Failed to load presets: " + err.Error())
+		} else {
+			setPresets(list)
+		}
+		setLoading(false)
 	}, props.client != nil)
 
 	if loading() {

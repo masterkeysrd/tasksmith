@@ -317,8 +317,8 @@ func renderDiffStatNodes(additions int, deletions int, replacements int, scheme 
 		if hasRepl {
 			nodes = append(
 				nodes,
-				kitex.Span(
-					kitex.SpanProps{Style: secStyle},
+				kitex.Span.Style(
+					secStyle,
 					kitex.Textf(", %d replacements", replacements),
 				),
 			)

@@ -115,57 +115,61 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 		viewWidth = max(48, winSize.Width-2)
 	}
 
-	currentKey := fmt.Sprintf("%d/%s/%d/%d", tab(), group, rangeIdx(), tick())
-	kitex.UseEffectCleanup(func() func() {
-		c := st.Client()
+	active := tab()
+	rng := usageRanges[rangeIdx()]
+	currentKey := fmt.Sprintf("%d/%s/%d/%d", active, group, rangeIdx(), tick())
+	c := st.Client()
+	kitex.UseEffect(func() {
 		if c == nil {
 			setFetch(usageFetch{key: currentKey, err: "Client unavailable."})
-			return nil
-		}
-
-		if tab() == usageTabQuotas {
+		} else if active != usageTabSession {
 			setFetch(usageFetch{key: currentKey, loading: true})
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			key := currentKey
-
-			go func() {
-				defer cancel()
-
-				quotas, err := fetchQuotaSnapshots(ctx, c)
-				if err != nil {
-					setFetch(usageFetch{key: key, err: err.Error()})
-					return
-				}
-				setFetch(usageFetch{key: key, quotas: quotas})
-			}()
-
-			return cancel
+		}
+	}, st, currentKey)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if c == nil || active == usageTabSession {
+			return
 		}
 
-		if tab() == usageTabSession {
-			return nil
+		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		if active == usageTabQuotas {
+			quotas, err := fetchQuotaSnapshots(requestCtx, c)
+
+			if ctx.Err() != nil {
+				return
+			}
+
+			if err != nil {
+				setFetch(usageFetch{key: currentKey, err: err.Error()})
+				return
+			}
+			setFetch(usageFetch{key: currentKey, quotas: quotas})
+
+			return
 		}
 
 		scope := api.UsageScopeWorkspace
-		if tab() == usageTabGlobal {
+		if active == usageTabGlobal {
 			scope = api.UsageScopeGlobal
 		}
-		setFetch(usageFetch{key: currentKey, loading: true})
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		key, by, rng := currentKey, group, usageRanges[rangeIdx()]
+		req := api.UsageRequest{
+			Scope:   scope,
+			GroupBy: group,
+			Since:   rng.since(time.Now()),
+		}
+		summary, err := c.Usage(requestCtx, req)
 
-		go func() {
-			defer cancel()
+		if ctx.Err() != nil {
+			return
+		}
 
-			summary, err := c.Usage(ctx, api.UsageRequest{Scope: scope, GroupBy: by, Since: rng.since(time.Now())})
-			if err != nil {
-				setFetch(usageFetch{key: key, err: err.Error()})
-				return
-			}
-			setFetch(usageFetch{key: key, summary: &summary})
-		}()
-
-		return cancel
+		if err != nil {
+			setFetch(usageFetch{key: currentKey, err: err.Error()})
+			return
+		}
+		setFetch(usageFetch{key: currentKey, summary: &summary})
 	}, st, currentKey)
 
 	var lines []usageLine
@@ -249,7 +253,7 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 		Actions:   actions,
 		ShowRange: summary,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(usageRanges)) },
-		Refresh:   func() { setTick(tick() + 1) },
+		Refresh:   func() { setTick.Update(func(n int) int { return n + 1 }) },
 		Close:     func() { st.RemoveSlot(props.slotID) },
 	})
 })

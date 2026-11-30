@@ -41,23 +41,29 @@ var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAlia
 		if c == nil {
 			setLoading(false)
 			setErrorMessage("Client unavailable.")
-
+		}
+	}, c, props.ProviderName)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if c == nil {
 			return
 		}
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
+		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
 
-			list, aliasList, err := loadAliasEditorContext(ctx, c)
-			if err != nil {
-				setErrorMessage(err.Error())
-			} else {
-				setProviders(list)
-				setAssignments(aliasList)
-			}
-			setLoading(false)
-		}()
+		list, aliasList, err := loadAliasEditorContext(requestCtx, c)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			setErrorMessage(err.Error())
+		} else {
+			setProviders(list)
+			setAssignments(aliasList)
+		}
+		setLoading(false)
 	}, c, props.ProviderName)
 
 	provider := providerByName(providers(), props.ProviderName)

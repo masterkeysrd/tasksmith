@@ -24,10 +24,10 @@ func tasksBar(props tasksBarProps) kitex.Node {
 var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 	scheme := theme.UseTheme()
 
-	tick, setTick := kitex.UseState(0)
+	_, setTick := kitex.UseState(0)
 	kitex.UseInterval(func() {
 		if len(props.Subagents) > 0 {
-			setTick(tick() + 1)
+			setTick.Update(func(tick int) int { return tick + 1 })
 		}
 	}, time.Second, len(props.Subagents))
 
@@ -68,33 +68,27 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := kitex.Box(
-			kitex.BoxProps{
-				Style: style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow).
-					Width(style.Percent(100)).
-					MinWidth(style.Cells(0)).
-					Overflow(style.OverflowHidden),
-			},
-			kitex.Span(
-				kitex.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor)},
+		subagentRow := kitex.Box.Style(
+			style.S().
+				Display(style.DisplayFlex).
+				FlexDirection(style.FlexRow).
+				Width(style.Percent(100)).
+				MinWidth(style.Cells(0)).
+				Overflow(style.OverflowHidden),
+			kitex.Span.Style(
+				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor),
 				kitex.Text("● "),
 			),
-			kitex.Span(
-				kitex.SpanProps{
-					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
-				},
+			kitex.Span.Style(
+				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
 				kitex.Text("Agent("),
 			),
-			kitex.Span(
-				kitex.SpanProps{
-					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor),
-				},
+			kitex.Span.Style(
+				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor),
 				kitex.Text(sub.Config.Agent),
 			),
-			kitex.Span(
-				kitex.SpanProps{Style: summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre)},
+			kitex.Span.Style(
+				summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre),
 				kitex.Text(": "+title+")"),
 			),
 			SubagentModelBadge(scheme, sub),
@@ -107,10 +101,8 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 					Overflow(style.OverflowHidden).
 					TextOverflow(style.TextOverflowEllipsis).
 					Foreground(scheme.Color.Text.Secondary), kitex.Text(activity)),
-			kitex.Span(
-				kitex.SpanProps{
-					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary),
-				},
+			kitex.Span.Style(
+				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary),
 				kitex.Text(" · "+elapsed),
 			),
 		)

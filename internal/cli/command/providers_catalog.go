@@ -35,23 +35,26 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 	picked, setPicked := kitex.UseState[map[string]bool](nil)
 
 	provider := props.provider
-	kitex.UseEffect(func() {
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if props.client == nil {
 			return
 		}
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
+		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 
-			list, err := props.client.ListProviderCatalog(ctx, provider.Name)
-			if err != nil {
-				setLoadErr(err.Error())
-			} else {
-				setEntries(list)
-			}
-			setLoading(false)
-		}()
+		list, err := props.client.ListProviderCatalog(requestCtx, provider.Name)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			setLoadErr(err.Error())
+		} else {
+			setEntries(list)
+		}
+		setLoading(false)
 	}, provider.Name)
 
 	toggle := func(id string) {

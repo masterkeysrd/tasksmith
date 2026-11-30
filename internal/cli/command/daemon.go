@@ -132,43 +132,31 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	health, setHealth := kitex.UseState[*api.HealthResponse](nil)
 	inProgress, setInProgress := kitex.UseState(false)
 
-	refreshHealth := func() {
+	generation, refresh := kitex.UseState(0)
+	refreshHealth := func() { refresh.Update(func(n int) int { return n + 1 }) }
+
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		c := st.Client()
 		if c == nil {
 			setHealth(nil)
 			return
 		}
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-			defer cancel()
-
-			h, err := c.Health(ctx)
-			if err == nil {
-				setHealth(h)
-			} else {
-				setHealth(nil)
-			}
-		}()
-	}
-
-	kitex.UseEffect(func() {
-		c := st.Client()
-		if c == nil {
-			setHealth(nil)
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+		requestCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 
-		h, err := c.Health(ctx)
+		h, err := c.Health(requestCtx)
+
+		if ctx.Err() != nil {
+			return
+		}
+
 		if err == nil {
 			setHealth(h)
 		} else {
 			setHealth(nil)
 		}
-	}, st, status)
+	}, st, status, generation())
 
 	doStart := func() {
 		if inProgress() {

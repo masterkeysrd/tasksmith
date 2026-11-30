@@ -225,22 +225,28 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		if c == nil {
 			st.RemoveSlot(props.slotID)
 			st.AppendNotice("Client unavailable.")
-
+		}
+	}, st, clientReady)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if c == nil {
 			return
 		}
 
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
+		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
 
-			list, err := c.ListWorkspaceProviders(ctx)
-			if err != nil {
-				setNotice("Failed to load providers: " + err.Error())
-			} else {
-				setProviders(list)
-			}
-			setLoading(false)
-		}()
+		list, err := c.ListWorkspaceProviders(requestCtx)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			setNotice("Failed to load providers: " + err.Error())
+		} else {
+			setProviders(list)
+		}
+		setLoading(false)
 	}, st, clientReady)
 
 	runBusy := func(key string, fn func(ctx context.Context, report func(string))) {
@@ -303,7 +309,7 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	leftRoute := kitex.UseMemo(func() *atomic.Bool { return new(atomic.Bool) }, route)
 	kitex.UseLayoutEffectCleanup(func() func() { return func() { leftRoute.Store(true) } }, route)
 	popAfterSave := func() {
-		if !leftRoute.Load() {
+		if !leftRoute.Load() && nav.CanPop() {
 			nav.Pop()
 		}
 	}

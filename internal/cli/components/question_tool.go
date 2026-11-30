@@ -73,21 +73,17 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
 	row := func(prefix, text string, textStyle style.Style) kitex.Node {
-		return kitex.Box(
-			kitex.BoxProps{
-				Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-			},
-			kitex.Span(
-				kitex.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePre).Flex(0, 0)},
+		return kitex.Box.Style(
+			style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
+			kitex.Span.Style(
+				style.S().WhiteSpace(style.WhiteSpacePre).Flex(0, 0),
 				kitex.Text(prefix),
 			),
 			kitex.Span.Style(textStyle.Flex(1, 1).MinWidth(style.Cells(0)), kitex.Text(text)),
 		)
 	}
-	headerRow := kitex.Box(
-		kitex.BoxProps{
-			Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-		},
+	headerRow := kitex.Box.Style(
+		style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
 		kitex.Span.Style(headerStyle.Flex(0, 1).MinWidth(style.Cells(0)), kitex.Text(heading)),
 		toolAutoApprovedBadge(tool, scheme),
 	)
@@ -115,10 +111,8 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 		children = append(children, renderToolSubline(err, toolSublineLastPrefix))
 	}
 
-	return kitex.Box(
-		kitex.BoxProps{
-			Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-		},
+	return kitex.Box.Style(
+		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)).MinWidth(style.Cells(0)),
 		children...)
 })
 

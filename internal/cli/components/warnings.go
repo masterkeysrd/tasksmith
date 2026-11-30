@@ -76,10 +76,9 @@ func warningPreview(warning store.Warning) (title, body, fix string) {
 func warningPreviewOption(warning store.Warning, width int, selected bool, scheme *theme.Scheme) uicomponents.Option {
 	title, body, fix := warningPreview(warning)
 
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-	if selected {
-		titleStyle = titleStyle.Foreground(scheme.Color.Icon.Primary)
-	}
+	titleStyle := style.S().Bold(true).
+		Foreground(scheme.Color.Text.Primary).
+		When(selected, style.S().Foreground(scheme.Color.Icon.Primary))
 	line := func(text string, sty style.Style) kitex.Node {
 		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre),
 			kitex.Text(format.CompactSingleLine(text, width))))

@@ -414,10 +414,10 @@ var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEdito
 	}
 
 	return uicomponents.Panel(uicomponents.PanelProps{
-		Header: kitex.Box(
-			kitex.BoxProps{Style: sheet.Row.Gap(0, 1)},
-			kitex.Span(
-				kitex.SpanProps{Style: sheet.Title},
+		Header: kitex.Box.Style(
+			sheet.Row.Gap(0, 1),
+			kitex.Span.Style(
+				sheet.Title,
 				kitex.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
 			),
 			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + props.Scope + "]", Tone: tone}),
@@ -442,10 +442,10 @@ var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEdito
 					cur-len(StandardModelAliases),
 				),
 				kitex.If(staged().inputOpen, func() kitex.Node {
-					return kitex.Box(
-						kitex.BoxProps{Style: sheet.Row},
-						kitex.Span(
-							kitex.SpanProps{Style: sheet.Title.WhiteSpace(style.WhiteSpacePre)},
+					return kitex.Box.Style(
+						sheet.Row,
+						kitex.Span.Style(
+							sheet.Title.WhiteSpace(style.WhiteSpacePre),
 							kitex.Text("  @"),
 						),
 						kitex.Input(kitex.InputProps{

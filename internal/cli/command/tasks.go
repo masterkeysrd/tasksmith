@@ -105,24 +105,21 @@ var taskOutputViewer = kitex.FC("TaskOutputViewer", func(props taskOutputProps) 
 	isStreaming, setIsStreaming := kitex.UseState(true)
 	notice, setNotice := kitex.UseState("")
 
-	kitex.UseEffectCleanup(func() func() {
-		ctx, cancel := context.WithCancel(context.Background())
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		var acc string
 
-		go func() {
-			defer setIsStreaming(false)
-			var acc string
-
-			for chunk, err := range st.StreamTaskOutput(ctx, t.ID) {
-				if err != nil {
-					break
-				}
-				lines := strings.Split(acc+chunk, "\n")
-				acc = strings.Join(lines[max(0, len(lines)-50):], "\n")
-				setOutput(acc)
+		for chunk, err := range st.StreamTaskOutput(ctx, t.ID) {
+			if err != nil || ctx.Err() != nil {
+				break
 			}
-		}()
+			lines := strings.Split(acc+chunk, "\n")
+			acc = strings.Join(lines[max(0, len(lines)-50):], "\n")
+			setOutput(acc)
+		}
 
-		return cancel
+		if ctx.Err() == nil {
+			setIsStreaming(false)
+		}
 	}, st, t.ID)
 
 	killLabel := "Kill task"

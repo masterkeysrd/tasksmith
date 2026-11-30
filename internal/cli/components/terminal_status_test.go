@@ -1,6 +1,7 @@
 package components
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,12 @@ import (
 // silently drops every one of those writes when the caps say otherwise.
 func statusBackend(t *testing.T) (*mock.Backend, *trail.Instance) {
 	t.Helper()
-	b := mock.NewWithCaps(80, 12, backend.Caps{Title: true, ProgressBar: true, ProgramStatus: true})
+	b := mock.NewWithCaps(80, 12, backend.Caps{
+		Title:         true,
+		ProgressBar:   true,
+		ProgramStatus: true,
+		ProgramResume: true,
+	})
 
 	inst, err := trail.New(TerminalStatus(), trail.WithBackend(b))
 	if err != nil {
@@ -130,6 +136,51 @@ func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 	if !strings.Contains(b.Output.String(), "\x1b]9;4;0\x07") {
 		t.Errorf("expected a hidden progress bar write, got output %q", b.Output.String())
 	}
+}
+
+func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
+	resetStatusStores(t)
+	workspace := t.TempDir()
+	store.SetHeaderMeta("", "  "+workspace+"/./  ")
+	b, inst := statusBackend(t)
+
+	assertResume := func(id, dir string) {
+		t.Helper()
+		inst.Frame()
+
+		got := b.CurrentProgramResume()
+		if id == "" {
+			if got != nil {
+				t.Fatalf("draft resume = %+v, want nil", got)
+			}
+
+			return
+		}
+
+		args := []string{"tasksmith", "--session", id}
+		if got == nil || !slices.Equal(got.Args, args) || got.Dir != dir {
+			t.Fatalf("resume = %+v, want args %q and dir %q", got, args, dir)
+		}
+	}
+
+	assertResume("", "")
+	store.SetSession(&api.Session{ID: "first"})
+	assertResume("first", workspace)
+
+	writes := strings.Count(b.Output.String(), "\x1b]7577;")
+	store.SetSession(&api.Session{ID: "first", Title: "Updated Title", Activity: "Editing files"})
+	inst.Frame()
+
+	if got := strings.Count(b.Output.String(), "\x1b]7577;"); got != writes {
+		t.Fatalf("unrelated session metadata update re-emitted OSC 7577: got %d writes, want %d", got, writes)
+	}
+
+	store.SetSession(&api.Session{ID: "second"})
+	assertResume("second", workspace)
+	store.SetHeaderMeta("", "relative/workspace")
+	assertResume("second", "")
+	store.ResetSession()
+	assertResume("", "")
 }
 
 func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {

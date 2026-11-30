@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/masterkeysrd/kite/event"
@@ -129,50 +128,51 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 	}, st, props.SubagentID)
 
 	rev, setRev := kitex.UseState(0)
-	revCounter := kitex.UseMemo(func() *atomic.Int64 {
-		return &atomic.Int64{}
-	}, props.SubagentID)
 	bumpRev := func() {
-		setRev(int(revCounter.Add(1)))
+		setRev.Update(func(n int) int { return n + 1 })
 	}
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{
 		FollowTail: true,
 		ExtraDeps:  []any{rev()},
 	})
 
-	kitex.UseEffectCleanup(func() func() {
-		ctx, cancel := context.WithCancel(context.Background())
-
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		c := st.Client()
-
 		if c == nil {
-			return cancel
+			return
 		}
-		go func() {
-			if loaded, err := c.GetSession(ctx, props.SubagentID); err == nil && loaded != nil {
-				setSubSession(loaded)
 
-				if tl, err := c.Timeline(ctx, props.SubagentID); err == nil {
-					conv.LoadTimelineSnapshot(loaded, tl, loaded.PendingQuestions)
-				}
+		loaded, err := c.GetSession(ctx, props.SubagentID)
+		if ctx.Err() != nil {
+			return
+		}
 
-				if len(loaded.PendingPermissions) > 0 {
-					conv.SeedPermissions(loaded.PendingPermissions)
-				}
-				conv.ReconcileStreamStatus(loaded)
-				bumpRev()
+		if err == nil && loaded != nil {
+			setSubSession(loaded)
+
+			tl, err := c.Timeline(ctx, props.SubagentID)
+			if ctx.Err() != nil {
+				return
 			}
 
-			for ev, err := range c.Watch(ctx, "", api.SessionStreamTopic(props.SubagentID)) {
-				if err != nil {
-					break
-				}
-				conv.ApplyEvent(ev)
-				bumpRev()
+			if err == nil {
+				conv.LoadTimelineSnapshot(loaded, tl, loaded.PendingQuestions)
 			}
-		}()
 
-		return cancel
+			if len(loaded.PendingPermissions) > 0 {
+				conv.SeedPermissions(loaded.PendingPermissions)
+			}
+			conv.ReconcileStreamStatus(loaded)
+			bumpRev()
+		}
+
+		for ev, err := range c.Watch(ctx, "", api.SessionStreamTopic(props.SubagentID)) {
+			if err != nil || ctx.Err() != nil {
+				break
+			}
+			conv.ApplyEvent(ev)
+			bumpRev()
+		}
 	}, st, props.SubagentID)
 
 	var perms []api.PermissionRequest

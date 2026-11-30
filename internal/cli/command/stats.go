@@ -81,25 +81,28 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 	// the refresh interval.
 	_ = store.UseUsageTotals()
 
-	currentKey := fmt.Sprintf("%d/%d/%d", tab(), rangeIdx(), tick())
-	kitex.UseEffectCleanup(func() func() {
-		c := st.Client()
+	active := tab()
+	rng := statsRanges[rangeIdx()]
+	c := st.Client()
+	currentKey := fmt.Sprintf("%d/%d/%d", active, rangeIdx(), tick())
+	kitex.UseEffect(func() {
+		setFetch(statsFetch{key: currentKey, loading: true})
+	}, st, currentKey)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if c == nil {
-			setFetch(statsFetch{key: currentKey, err: "Client unavailable."})
-			return nil
+			return
 		}
 		now := time.Now()
-		rng := statsRanges[rangeIdx()]
 		// Chat calls only: compaction re-reads a whole context and title
 		// generation is a tiny call, so both would distort prompt speed.
 		filter := api.MetricsFilter{Attrs: map[string]string{api.AttrPurpose: api.PurposeChat}}
 
-		if tab() == usageTabSession {
+		if active == usageTabSession {
 			session := st.GetSession()
 			if session.Session == nil {
 				// Rendered as "No active session." before the fetch state is read.
 				setFetch(statsFetch{key: currentKey})
-				return nil
+				return
 			}
 			filter.SessionID = session.Session.ID
 			filter.IncludeChildren = true
@@ -109,50 +112,48 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 			Filter: filter,
 			Since:  rng.since(now),
 		}
-		setFetch(statsFetch{key: currentKey, loading: true})
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		key := currentKey
-		scopeWorkspace := tab() == usageTabWorkspace
-
-		go func() {
-			defer cancel()
-			// The metrics query endpoint does not resolve a workspace from the
-			// request's working directory the way /v1/usage does, and records
-			// store the resolved workspace root rather than whatever directory
-			// the CLI happened to start in. Ask the daemon for the root.
-			if scopeWorkspace {
-				ws, err := c.GetWorkspace(ctx)
-				if err != nil {
-					setFetch(statsFetch{key: key, err: err.Error()})
-					return
-				}
-				base.Filter.WorkspaceRoot = ws.RootDir
+		publish := func(result statsFetch) {
+			if ctx.Err() == nil {
+				setFetch(result)
 			}
+		}
 
-			groupBy := []string{api.AttrPrefix + api.AttrModel}
-
-			summary, err := queryStats(ctx, c, base, metricsAgg(statsSummaryMetrics, api.AggSum), groupBy)
+		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		// The metrics query endpoint does not resolve a workspace from the
+		// request's working directory the way /v1/usage does, and records
+		// store the resolved workspace root rather than whatever directory
+		// the CLI happened to start in. Ask the daemon for the root.
+		if active == usageTabWorkspace {
+			ws, err := c.GetWorkspace(requestCtx)
 			if err != nil {
-				setFetch(statsFetch{key: key, err: err.Error()})
+				publish(statsFetch{key: currentKey, err: err.Error()})
 				return
 			}
+			base.Filter.WorkspaceRoot = ws.RootDir
+		}
 
-			counts, err := queryStats(ctx, c, base, metricsAgg(statsCountMetrics, api.AggCount), groupBy)
-			if err != nil {
-				setFetch(statsFetch{key: key, err: err.Error()})
-				return
-			}
+		groupBy := []string{api.AttrPrefix + api.AttrModel}
 
-			maxes, err := queryStats(ctx, c, base, metricsAgg(statsMaxMetrics, api.AggMax), groupBy)
-			if err != nil {
-				setFetch(statsFetch{key: key, err: err.Error()})
-				return
-			}
-			data := buildStats(summary, counts, maxes)
-			setFetch(statsFetch{key: key, data: &data})
-		}()
+		summary, err := queryStats(requestCtx, c, base, metricsAgg(statsSummaryMetrics, api.AggSum), groupBy)
+		if err != nil {
+			publish(statsFetch{key: currentKey, err: err.Error()})
+			return
+		}
 
-		return cancel
+		counts, err := queryStats(requestCtx, c, base, metricsAgg(statsCountMetrics, api.AggCount), groupBy)
+		if err != nil {
+			publish(statsFetch{key: currentKey, err: err.Error()})
+			return
+		}
+
+		maxes, err := queryStats(requestCtx, c, base, metricsAgg(statsMaxMetrics, api.AggMax), groupBy)
+		if err != nil {
+			publish(statsFetch{key: currentKey, err: err.Error()})
+			return
+		}
+		data := buildStats(summary, counts, maxes)
+		publish(statsFetch{key: currentKey, data: &data})
 	}, st, currentKey)
 
 	// Only the Session tab refreshes on a timer: it reads the calls happening
@@ -160,7 +161,7 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 	// background query every interval.
 	kitex.UseInterval(func() {
 		if tab() == usageTabSession {
-			setTick(tick() + 1)
+			setTick.Update(func(n int) int { return n + 1 })
 		}
 	}, statsAutoRefresh, tab)
 
@@ -169,6 +170,8 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 	switch {
 	case tab() == usageTabSession && st.GetSession().Session == nil:
 		lines = []usageLine{{Text: "No active session.", Style: lineDim}}
+	case c == nil:
+		lines = []usageLine{{Text: "Could not load stats: Client unavailable.", Style: lineWarn}}
 	case fetch().key != currentKey || fetch().loading:
 		lines = []usageLine{{Text: "Loading stats...", Style: lineDim}}
 	case fetch().err != "":
@@ -190,7 +193,7 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 		SetTab:    setTab,
 		ShowRange: true,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(statsRanges)) },
-		Refresh:   func() { setTick(tick() + 1) },
+		Refresh:   func() { setTick.Update(func(n int) int { return n + 1 }) },
 		Close:     func() { st.RemoveSlot(props.slotID) },
 	})
 })

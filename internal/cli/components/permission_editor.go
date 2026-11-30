@@ -57,8 +57,8 @@ func (s permissionEditorStyles) list(items []string, cursor int) kitex.Node {
 			face, prefix = s.selected, "❯ "
 		}
 
-		return kitex.Box(
-			kitex.BoxProps{Style: s.Row},
+		return kitex.Box.Style(
+			s.Row,
 			kitex.Span.Style(face, kitex.Text(prefix+item)),
 		)
 	})

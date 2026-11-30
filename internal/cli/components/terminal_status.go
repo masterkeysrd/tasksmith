@@ -194,6 +194,13 @@ func statusMessageText(state terminalState, activity string) string {
 var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node {
 	workspace := store.UseApp(func(s store.AppState) string { return s.Workspace })
 	onboardingActive := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
+	sessionID := store.UseSession(func(s store.SessionState) string {
+		if s.Session == nil {
+			return ""
+		}
+
+		return s.Session.ID
+	})
 	sessionTitle := store.UseSession(func(s store.SessionState) string {
 		if s.Session == nil {
 			return ""
@@ -253,6 +260,24 @@ var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node
 	}, display, titleText, messageText, kind)
 
 	getTerm := kitex.UseTerminal()
+	setProgressBar := kitex.UseProgressBar()
+	setProgramResume := kitex.UseProgramResume()
+	kitex.UseEffect(func() {
+		if sessionID == "" {
+			setProgramResume(nil)
+			return
+		}
+
+		resumeDir := filepath.Clean(strings.TrimSpace(workspace))
+		if !filepath.IsAbs(resumeDir) {
+			resumeDir = ""
+		}
+
+		setProgramResume(&terminal.ProgramResume{
+			Args: []string{terminalAppName, "--session", sessionID},
+			Dir:  resumeDir,
+		})
+	}, sessionID, workspace)
 
 	// Title (OSC 2). kitex.UseTitle re-applies the title whenever it changes;
 	// the engine drops the write when the terminal does not support titles.
@@ -271,7 +296,7 @@ var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node
 			return
 		}
 		cur := current.Current
-		term.SetProgressBar(progressBarState(cur.state), 0)
+		setProgressBar(progressBarState(cur.state), 0)
 		term.SetProgramStatus(&terminal.ProgramStatus{
 			State:   programState(cur.state),
 			App:     terminalAppName,

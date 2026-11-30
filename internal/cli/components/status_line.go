@@ -292,8 +292,8 @@ func renderStatusRow(
 
 	fullWidth := rowStyle.Width(style.Percent(100)).JustifyContent(style.JustifyBetween)
 	if rightFrom == 0 {
-		return kitex.Box(
-			kitex.BoxProps{Style: rightStyle.Width(style.Percent(100)).JustifyContent(style.JustifyEnd)},
+		return kitex.Box.Style(
+			rightStyle.Width(style.Percent(100)).JustifyContent(style.JustifyEnd),
 			children...)
 	}
 
@@ -396,9 +396,7 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 		return nil
 	}
 
-	return kitex.Box(
-		kitex.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-		},
+	return kitex.Box.Style(
+		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn).Width(style.Percent(100)),
 		rows...)
 })

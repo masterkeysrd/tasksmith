@@ -40,7 +40,7 @@ var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 	frame, setFrame := kitex.UseState(0)
 
 	kitex.UseInterval(func() {
-		setFrame((frame() + 1) % len(SpinnerFrames))
+		setFrame.Update(func(frame int) int { return (frame + 1) % len(SpinnerFrames) })
 	}, 80*time.Millisecond)
 
 	var (

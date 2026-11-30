@@ -66,8 +66,8 @@ func TestShellSurfaces(t *testing.T) {
 		}
 	})
 	t.Run("narrow container and tabs stay single line", func(t *testing.T) {
-		boxed := kitex.Box(
-			kitex.BoxProps{Style: style.S().Width(style.Cells(28))},
+		boxed := kitex.Box.Style(
+			style.S().Width(style.Cells(28)),
 			widget("git commit -m \"hello\t"+strings.Repeat("world ", 10)+"\""),
 		)
 		out := testutils.Render(t, boxed, 80, 8)

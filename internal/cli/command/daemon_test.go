@@ -252,7 +252,9 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 	store.InitSession(context.Background(), c, store.InitSessionOptions{})
 	store.SetDaemonStatus(store.DaemonConnected)
 
-	out := renderTestNode(t, DaemonBrowser("slot-3"))
+	app := testutils.NewApp(t, DaemonBrowser("slot-3"), 100, 40)
+
+	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "4242") })
 	if !strings.Contains(out, "Brain Daemon") {
 		t.Fatalf("expected Brain Daemon title, got:\n%s", out)
 	}

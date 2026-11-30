@@ -179,8 +179,8 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 	} else {
 		children = append(
 			children,
-			kitex.Box(
-				kitex.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
+			kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
 				headerNodes...),
 			kitex.Box.Style(
 				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).Margin(1, 0),

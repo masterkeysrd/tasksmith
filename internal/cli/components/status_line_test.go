@@ -175,8 +175,8 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		kitex.Box(
-			kitex.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
+		kitex.Box.Style(
+			style.S().FlexDirection(style.FlexColumn),
 			DefaultStatusLine(),
 			Transcript(),
 			Slot(),

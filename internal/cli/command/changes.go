@@ -163,29 +163,26 @@ var changeDiffViewer = kitex.FC("ChangeDiffViewer", func(props changeDiffProps) 
 	}, true)
 	type result struct{ text, err string }
 	diff, setDiff := kitex.UseState[*result](nil)
-	kitex.UseEffectCleanup(func() func() {
-		c := st.Client()
+	c := st.Client()
+	kitex.UseEffect(func() {
+		setDiff(nil)
+	}, st, props.sessionID, props.path)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if c == nil {
 			setDiff(&result{err: "Error loading diff: client unavailable"})
-			return nil
+			return
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		setDiff(nil)
 
-		go func() {
-			text, err := c.DiffChange(ctx, props.sessionID, props.path, "")
-			if ctx.Err() != nil {
-				return
-			}
+		text, err := c.DiffChange(ctx, props.sessionID, props.path, "")
+		if ctx.Err() != nil {
+			return
+		}
 
-			if err != nil {
-				setDiff(&result{err: "Error loading diff: " + err.Error()})
-			} else {
-				setDiff(&result{text: text})
-			}
-		}()
-
-		return cancel
+		if err != nil {
+			setDiff(&result{err: "Error loading diff: " + err.Error()})
+		} else {
+			setDiff(&result{text: text})
+		}
 	}, st, props.sessionID, props.path)
 
 	panel := uicomponents.PanelProps{
@@ -227,39 +224,39 @@ var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node
 	changes, setChanges := kitex.UseState[[]api.FileChange](nil)
 	loading, setLoading := kitex.UseState(true)
 	generation, refresh := kitex.UseState(0)
-	kitex.UseEffectCleanup(func() func() {
+	kitex.UseEffect(func() {
 		switch {
 		case sessID == "":
 			st.RemoveSlot(slotID)
 			st.AppendCommandOutput("/changes", "No active session.")
 
-			return nil
+			return
 		case c == nil:
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
 
-			return nil
+			return
 		}
-		ctx, cancel := context.WithCancel(context.Background())
 		setLoading(true)
+	}, st, sessID, c, generation())
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if sessID == "" || c == nil {
+			return
+		}
 
-		go func() {
-			entries, err := c.Changes(ctx, sessID)
-			if ctx.Err() != nil {
-				return
-			}
+		entries, err := c.Changes(ctx, sessID)
+		if ctx.Err() != nil {
+			return
+		}
 
-			if err != nil {
-				st.RemoveSlot(slotID)
-				st.AppendError("Error", err.Error())
+		if err != nil {
+			st.RemoveSlot(slotID)
+			st.AppendError("Error", err.Error())
 
-				return
-			}
-			setChanges(aggregateFileChanges(entries))
-			setLoading(false)
-		}()
-
-		return cancel
+			return
+		}
+		setChanges(aggregateFileChanges(entries))
+		setLoading(false)
 	}, st, sessID, c, generation())
 
 	return changesStack(changesListProps{
@@ -273,7 +270,7 @@ var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node
 					st.AppendError("Revert Error", err.Error())
 					return
 				}
-				refresh(generation() + 1)
+				refresh.Update(func(n int) int { return n + 1 })
 			}()
 		},
 	})

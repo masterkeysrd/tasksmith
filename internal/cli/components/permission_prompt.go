@@ -156,8 +156,8 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 	if perm.Unsandboxed {
 		badgeStyle := style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Error)
 		boxChildren = append(boxChildren, kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow), kitex.Span(
-				kitex.SpanProps{Style: badgeStyle},
+			style.S().FlexDirection(style.FlexRow), kitex.Span.Style(
+				badgeStyle,
 				kitex.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
 			)))
 	}
@@ -174,8 +174,8 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 	if perm.ToolName != "" && targetText != "" {
 		target := kitex.Span.Style(targetStyle, kitex.Text(targetText))
 		if perm.ToolName == "bash" {
-			target = kitex.Span(
-				kitex.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)},
+			target = kitex.Span.Style(
+				style.S().WhiteSpace(style.WhiteSpacePreWrap),
 				components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
 		}
 		subtitleNodes = append(subtitleNodes,

@@ -346,8 +346,8 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 	activeTabStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePre)
 	inactiveTabStyle := style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePre)
 	line := func(text string, s style.Style) kitex.Node {
-		return kitex.Box(
-			kitex.BoxProps{Style: style.S().Width(style.Percent(100))},
+		return kitex.Box.Style(
+			style.S().Width(style.Percent(100)),
 			kitex.Span.Style(s, kitex.Text(text)),
 		)
 	}
@@ -388,8 +388,8 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 			kitex.Span.Style(reviewStyle, kitex.Text(review)))
 		children = append(
 			children,
-			kitex.Box(
-				kitex.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1)},
+			kitex.Box.Style(
+				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1),
 				tabs...),
 		)
 	}
@@ -552,13 +552,11 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 		children = append(children, components.KeyboardHint(components.KeyboardHintProps{Bindings: bindings}))
 	}
 
-	return kitex.Box(
-		kitex.BoxProps{
-			Style: style.S().
-				Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
-				Padding(0, 1).
-				Width(style.Percent(100)).
-				FlexDirection(style.FlexColumn),
-		},
+	return kitex.Box.Style(
+		style.S().
+			Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
+			Padding(0, 1).
+			Width(style.Percent(100)).
+			FlexDirection(style.FlexColumn),
 		children...)
 })

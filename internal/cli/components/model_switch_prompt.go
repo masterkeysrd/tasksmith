@@ -1,7 +1,6 @@
 package components
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
@@ -35,11 +34,13 @@ var modelSwitchPromptFC = kitex.FC("ModelSwitchPrompt", func(props ModelSwitchPr
 	header := kitex.Box.Style(
 		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
 		kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(fmt.Sprintf(
+			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap),
+			kitex.Textf(
 				"%s does not support %s used in this session; those attachments will be omitted on future turns.",
 				props.Request.Model,
 				missing,
-			))),
+			),
+		),
 	)
 
 	options := []uicomponents.Option{
