@@ -660,12 +660,8 @@ func (m *Manager) AuthenticateMCP(ctx context.Context, name string) (api.MCPAuth
 	}
 
 	if authorizeURL == "" {
-		return api.MCPAuthResponse{
-			Status: status,
-		}, fmt.Errorf(
-			"MCP server %q did not report an authorization URL",
-			def.Metadata.Name,
-		)
+		err := fmt.Errorf("MCP server %q did not report an authorization URL", def.Metadata.Name)
+		return api.MCPAuthResponse{Status: status}, err
 	}
 
 	return api.MCPAuthResponse{AuthURL: authorizeURL, Status: api.MCPStatusAuthRequired}, nil
