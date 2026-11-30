@@ -327,7 +327,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Examples: git commit *") })
 	app.Type("docker *")
 	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(string) bool { return len(f.putRequests()) == 2 })
+	app.WaitFor(func(s string) bool { return len(f.putRequests()) == 2 && strings.Contains(s, "e Edit") })
 	puts = f.putRequests()
 
 	joined := strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
@@ -341,7 +341,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Edit excluded command pattern (Project):") })
 	app.Type("x")
 	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(string) bool { return len(f.putRequests()) == 3 })
+	app.WaitFor(func(s string) bool { return len(f.putRequests()) == 3 && strings.Contains(s, "esc Close") })
 	puts = f.putRequests()
 
 	joined = strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
