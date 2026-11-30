@@ -57,6 +57,28 @@ func useMutation[P, R any](
 	}), opts)
 }
 
+type action[P, R any] struct {
+	params P
+	done   func(R, error)
+}
+
+func useAction[P, R any](timeout time.Duration, run func(context.Context, P) (R, error)) func(P, func(R, error)) {
+	mutation := wind.UseMutation(promise.WrapWithProps(func(ctx context.Context, a action[P, R]) (R, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		return run(ctx, a.params)
+	}), wind.MutationOptions[action[P, R], R]{
+		OnSuccess: func(result R, a action[P, R], _ wind.MutationContext) { a.done(result, nil) },
+		OnError: func(err error, a action[P, R], _ wind.MutationContext) {
+			var zero R
+			a.done(zero, err)
+		},
+	})
+
+	return func(p P, done func(R, error)) { mutation.Mutate(action[P, R]{params: p, done: done}) }
+}
+
 func invalidateOnSuccess[P any](key any, done func(error)) wind.MutationOptions[P, struct{}] {
 	return wind.MutationOptions[P, struct{}]{
 		OnSuccess: func(_ struct{}, _ P, mc wind.MutationContext) {

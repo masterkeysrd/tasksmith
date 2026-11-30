@@ -102,21 +102,5 @@ func aliasSaveMessage(req api.AssignModelAliasesRequest) string {
 // session yet it refreshes the draft preview instead of skipping it. Callers
 // run it off the render thread (inside a background callback).
 func refreshProviderWorkspaceContext(st *store.Store, ctx context.Context) {
-	c := st.Client()
-	if c == nil {
-		return
-	}
-
-	if ws, err := c.GetWorkspace(ctx); err == nil {
-		st.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
-	}
-
-	if state := st.GetSession(); state.Session != nil {
-		if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
-			st.SetSession(updated)
-		}
-
-		return
-	}
-	st.RefreshDraftModelPreview(ctx)
+	queries.RefreshProviderWorkspaceContext(st, ctx)
 }

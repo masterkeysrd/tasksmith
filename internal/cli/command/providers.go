@@ -1,14 +1,12 @@
 package command
 
 import (
-	"context"
 	"fmt"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
@@ -216,7 +214,9 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	nav := flight.UseNavigation()
 	c := st.Client()
 
-	cache := queries.UseCache()
+	setEnabled := queries.UseSetProviderEnabled()
+	saveModels := queries.UseUpdateProviderModels()
+	refetchProviders := queries.UseRefetchProviders()
 	providersQuery := queries.UseProviders()
 	notice, setNotice := kitex.UseState("")
 	busy, setBusy := kitex.UseState("")
@@ -234,59 +234,29 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		}
 	}, providersQuery.IsFetching, providersQuery.Error)
 
-	setProviders := func(list []api.WorkspaceProvider) {
-		queries.SetProvidersData(cache, c, list)
-	}
-
-	runBusy := func(key string, fn func(ctx context.Context, report func(string))) {
-		if busy() != "" || c == nil {
-			return
-		}
-		setBusy(key)
-		goMCPBackground(func() {
-			defer setBusy("")
-
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			fn(ctx, setNotice)
-		})
-	}
-
 	toggleEnabled := func(p api.WorkspaceProvider) {
 		if !p.Writable && !p.Overridable {
 			setNotice("Provider " + p.Name + " is not writable from this workspace.")
 			return
 		}
-		target := p.Enabled
-		runBusy("enable:"+p.Name, func(ctx context.Context, report func(string)) {
-			list, err := c.SetProviderEnabled(ctx, p.Name, !target)
-			if err != nil {
-				report("Failed to update " + p.Name + ": " + err.Error())
-				return
-			}
-			setProviders(list)
-			refreshProviderWorkspaceContext(st, ctx)
 
-			state := "enabled"
-			if target {
-				state = "disabled"
-			}
-			report("Provider " + p.Name + " " + state + ".")
-		})
-	}
-
-	// refetchProviders refreshes the listing after a pane mutation that returns
-	// no body of its own.
-	refetchProviders := func() {
-		if c == nil {
+		if busy() != "" || c == nil {
 			return
 		}
-		queries.InvalidateProviders(cache, c)
-		goMCPBackground(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
+		setBusy("enable:" + p.Name)
+		setEnabled(queries.ProviderToggle{Name: p.Name, Enabled: !p.Enabled}, func(err error) {
+			defer setBusy("")
 
-			refreshProviderWorkspaceContext(st, ctx)
+			if err != nil {
+				setNotice("Failed to update " + p.Name + ": " + err.Error())
+				return
+			}
+
+			state := "enabled"
+			if p.Enabled {
+				state = "disabled"
+			}
+			setNotice("Provider " + p.Name + " " + state + ".")
 		})
 	}
 
@@ -317,29 +287,32 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		return nil
 	}
 	updateModels := func(remove []string, add []api.ProviderModelRequest, defaultModel, message string) {
-		runBusy("models:"+live.Name, func(ctx context.Context, report func(string)) {
-			req := api.UpdateProviderModelsRequest{DefaultModel: defaultModel, DefaultSet: defaultModel != ""}
+		if busy() != "" || c == nil {
+			return
+		}
+		setBusy("models:" + live.Name)
+		req := api.UpdateProviderModelsRequest{DefaultModel: defaultModel, DefaultSet: defaultModel != ""}
 
-			for _, m := range live.Models {
-				if !slices.Contains(remove, m.ID) {
-					req.Models = append(req.Models, api.ProviderModelRequest(m))
-				}
+		for _, m := range live.Models {
+			if !slices.Contains(remove, m.ID) {
+				req.Models = append(req.Models, api.ProviderModelRequest(m))
 			}
-			req.Models = append(req.Models, add...)
+		}
+		req.Models = append(req.Models, add...)
 
-			list, err := c.UpdateProviderModels(ctx, live.Name, req)
+		saveModels(queries.ProviderModels{Name: live.Name, Request: req}, func(err error) {
+			defer setBusy("")
+
 			if err != nil {
 				prefix := "Failed to update models: "
 				if route.pane == providersPaneCatalog {
 					prefix = "Failed to add models: "
 				}
-				report(prefix + err.Error())
+				setNotice(prefix + err.Error())
 
 				return
 			}
-			setProviders(list)
-			refreshProviderWorkspaceContext(st, ctx)
-			report(message)
+			setNotice(message)
 
 			if route.pane == providersPaneCatalog {
 				popAfterSave()
@@ -371,11 +344,11 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		})
 	case providersPaneAdd:
 		return providersAddPane.Props(providersAddPaneProps{
+			busy:   busy() != "",
 			client: c,
 			onBack: back,
 			onCreated: func(created api.WorkspaceProvider, verdict string) {
 				st.RemoveSlot(props.slotID)
-				refreshProviderWorkspaceContext(st, context.Background())
 				st.AppendCommandOutput(
 					"/providers",
 					"Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".",

@@ -866,7 +866,7 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			)
 			app.Press(key.Key{Code: key.KeyDown})
 			app.Press(key.Key{Code: key.KeyEnter})
-			mcpBackground.Wait()
+			app.WaitFor(func(string) bool { return len(verdicts) > 0 })
 
 			select {
 			case verdict := <-verdicts:

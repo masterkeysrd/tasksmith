@@ -1,0 +1,150 @@
+package queries
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/masterkeysrd/kite/extras/wind"
+	"github.com/masterkeysrd/kite/promise"
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+)
+
+var mcpPublishMu sync.Mutex
+
+func PublishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {
+	mcpPublishMu.Lock()
+	defer mcpPublishMu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	st.SetWorkspaceMCPServers(servers)
+
+	return nil
+}
+
+func RefreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
+	c := st.Client()
+	if c == nil {
+		return nil, nil
+	}
+
+	list, err := c.ListMCPs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return list, PublishMCPServers(st, ctx, list)
+}
+
+var ErrMCPListingRefresh = errors.New("MCP listing failed")
+
+func UseReloadMCPWorkspace() func(struct{}, func(int, error)) {
+	st := store.Use()
+
+	return useAction(2*time.Minute, func(ctx context.Context, _ struct{}) (int, error) {
+		if st.Client() == nil {
+			return 0, ErrClientUnavailable
+		}
+
+		if err := st.ReloadWorkspace(ctx); err != nil {
+			return 0, err
+		}
+
+		list, err := RefreshMCPServers(st, ctx)
+		if err != nil {
+			return 0, fmt.Errorf("%w: %w", ErrMCPListingRefresh, err)
+		}
+
+		return len(list), nil
+	})
+}
+
+type MCPToggle struct {
+	Name    string
+	Enabled bool
+}
+
+func UseSetMCPEnabled() func(MCPToggle, func(string, error)) {
+	st := store.Use()
+
+	return useAction(2*time.Minute, func(ctx context.Context, p MCPToggle) (string, error) {
+		c := st.Client()
+		if c == nil {
+			return "", ErrClientUnavailable
+		}
+
+		list, err := c.SetMCPEnabled(ctx, p.Name, p.Enabled)
+		if err != nil {
+			return "", err
+		}
+
+		if err := PublishMCPServers(st, ctx, list); err != nil {
+			return "", err
+		}
+
+		if p.Enabled {
+			return "Enabled " + p.Name + ".", nil
+		}
+
+		return "Disabled " + p.Name + ".", nil
+	})
+}
+
+type MCPTool struct {
+	Server string
+	Path   string
+	Name   string
+}
+
+func UseAllowMCPTool() func(MCPTool, func(string, error)) {
+	st := store.Use()
+
+	return useAction(2*time.Minute, func(ctx context.Context, p MCPTool) (string, error) {
+		c := st.Client()
+		if c == nil {
+			return "", ErrClientUnavailable
+		}
+
+		_, err := c.AllowMCPPolicy(
+			ctx,
+			p.Server,
+			api.MCPAllowPolicyRequest{Kind: api.MCPAllowPolicyKindTool, Value: p.Name},
+		)
+		if err != nil {
+			return "", err
+		}
+		_, _ = RefreshMCPServers(st, ctx)
+
+		return "Enabled " + p.Name + " in " + p.Path + ".", nil
+	})
+}
+
+func UseRestartMCPServer(report func(string, api.MCPServer, error)) func(string) {
+	st := store.Use()
+	run := promise.WrapWithProps(func(ctx context.Context, name string) (api.MCPServer, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+
+		c := st.Client()
+		if c == nil {
+			report(name, api.MCPServer{}, ErrClientUnavailable)
+			return api.MCPServer{}, ErrClientUnavailable
+		}
+
+		server, err := c.RestartMCP(ctx, name)
+		_, _ = RefreshMCPServers(st, ctx)
+		report(name, server, err)
+
+		return server, err
+	})
+	mutation := wind.UseMutation(func(viewCtx context.Context, name string) *promise.Promise[api.MCPServer] {
+		return run(context.WithoutCancel(viewCtx), name)
+	})
+
+	return mutation.Mutate
+}

@@ -3,6 +3,7 @@ package command
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -1412,35 +1414,216 @@ var mcpBrowser = kitex.FC("MCPBrowser", func(props mcpBrowserProps) kitex.Node {
 	})
 })
 
+type mcpUIState struct {
+	notice, toolNotice string
+	busy, authReported bool
+}
+
+type mcpUI struct {
+	read   func() mcpUIState
+	change func(func(mcpUIState) mcpUIState)
+}
+
+func (ui mcpUI) setNotice(text string) {
+	ui.change(func(s mcpUIState) mcpUIState { s.notice = text; return s })
+}
+
+func (ui mcpUI) setToolNotice(text string) {
+	ui.change(func(s mcpUIState) mcpUIState { s.toolNotice = text; return s })
+}
+
+func (ui mcpUI) begin(progress string) bool {
+	if ui.read().busy {
+		return false
+	}
+	ui.change(func(s mcpUIState) mcpUIState {
+		s.busy = true
+		if progress != "" {
+			s.notice = progress
+		}
+
+		return s
+	})
+
+	return true
+}
+
+func (ui mcpUI) finish(text string, tool bool) {
+	ui.change(func(s mcpUIState) mcpUIState {
+		s.busy = false
+		if tool {
+			s.toolNotice = text
+		} else {
+			s.notice = text
+		}
+
+		return s
+	})
+}
+
+type mcpActions struct {
+	reload          func()
+	restart, toggle func(string)
+	enableTool      func(api.MCPServer, api.MCPToolSummary)
+}
+
+func useMCPActions(st *store.Store, slotID string, servers []api.MCPServer, ui mcpUI) mcpActions {
+	reload := queries.UseReloadMCPWorkspace()
+	restart := queries.UseRestartMCPServer(func(name string, server api.MCPServer, err error) {
+		st.RemoveSlot(slotID)
+
+		if err != nil {
+			message := "Failed to restart " + name + ": " + api.CleanMCPError(err.Error())
+			if errors.Is(err, queries.ErrClientUnavailable) {
+				message = "No daemon connection; cannot restart " + name
+			}
+			st.AppendError("MCP", message)
+
+			return
+		}
+		st.AppendCommandOutput("/mcp", fmt.Sprintf("Restarted %s — %s.", name, mcpStatusLabel(server.Status)))
+	})
+	toggle := queries.UseSetMCPEnabled()
+	allow := queries.UseAllowMCPTool()
+
+	return mcpActions{
+		reload: func() {
+			if ui.begin("Reloading workspace…") {
+				reload(struct{}{}, func(n int, err error) {
+					text := fmt.Sprintf("Workspace reloaded (%d MCP servers).", n)
+					if errors.Is(err, queries.ErrMCPListingRefresh) {
+						text = "Workspace reloaded, but the " + err.Error()
+					} else if err != nil {
+						text = "Failed to reload workspace: " + err.Error()
+					}
+					ui.finish(text, false)
+				})
+			}
+		},
+		restart: func(name string) {
+			if server, ok := findMCPServer(servers, name); ok && !server.Enabled {
+				ui.setNotice(name + " is disabled — enable it first (space or the e key in its card).")
+				return
+			}
+
+			if !ui.begin("Restarting " + name + "…") {
+				return
+			}
+			restart(name)
+		},
+		toggle: func(name string) {
+			server, ok := findMCPServer(servers, name)
+			if ok && ui.begin("") {
+				toggle(queries.MCPToggle{Name: name, Enabled: !server.Enabled}, func(text string, err error) {
+					if errors.Is(err, queries.ErrClientUnavailable) {
+						text = "No daemon connection; cannot update " + name
+					} else if err != nil {
+						text = "Failed to update " + name + ": " + err.Error()
+					}
+					ui.finish(text, false)
+				})
+			}
+		},
+		enableTool: func(server api.MCPServer, tool api.MCPToolSummary) {
+			if ui.begin("") {
+				name := mcpToolName(tool)
+				p := queries.MCPTool{
+					Server: server.Name,
+					Path:   server.Path,
+					Name:   name,
+				}
+				allow(p, func(text string, err error) {
+					if errors.Is(err, queries.ErrClientUnavailable) {
+						text = "No daemon connection; cannot update " + server.Path
+					} else if err != nil {
+						text = "Failed to enable " + name + " in " + server.Path + ": " + err.Error()
+					}
+					ui.finish(text, true)
+				})
+			}
+		},
+	}
+}
+
+func useMCPListing(st *store.Store, servers []api.MCPServer, ui mcpUI) {
+	clientReady := st.Client() != nil
+	connecting := slices.ContainsFunc(
+		servers,
+		func(s api.MCPServer) bool { return s.Status == api.MCPStatusConnecting },
+	)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if _, err := queries.RefreshMCPServers(st, ctx); err != nil && ctx.Err() == nil {
+			ui.setNotice("Failed to load MCP servers: " + err.Error())
+		}
+	}, st, clientReady)
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if !clientReady || !connecting {
+			return
+		}
+
+		timer := time.NewTicker(2 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				_, _ = queries.RefreshMCPServers(st, ctx)
+			}
+		}
+	}, st, clientReady, connecting)
+}
+
 var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	sheet := styles.Use(newMCPViewStyles)
 	st := store.Use()
 	nav := flight.UseNavigation()
-	current := props.route
+	winSize := kitex.UseViewportSize()
 	serversPtr := store.UseApp(func(s store.AppState) *[]api.MCPServer { return s.MCPServers })
+	read, set := kitex.UseState(mcpUIState{notice: props.initialNotice})
+	ui := mcpUI{read: read, change: set.Update}
 
 	activeNoticeStore := props.noticeStore
 	if activeNoticeStore == nil {
 		activeNoticeStore = emptyMCPNoticeStore
 	}
 	sharedNotice := kites.Use(activeNoticeStore, func(s string) string { return s })
-	localNotice, setNotice := kitex.UseState(props.initialNotice)
-	notice := func() string {
-		if n := localNotice(); n != "" {
-			return n
-		}
 
-		return sharedNotice
+	var servers []api.MCPServer
+	if serversPtr != nil {
+		servers = *serversPtr
 	}
-	busy, setBusy := kitex.UseState("")
-	// toolNotice reports the outcome of an action taken inside the tool detail view,
-	// which has no title of its own to carry it.
-	toolNotice, setToolNotice := kitex.UseState("")
-	// authReported records that a finished authorization already wrote its outcome to
-	// the timeline, so no re-render can write it a second time.
-	authReported, setAuthReported := kitex.UseState(false)
-	winSize := kitex.UseViewportSize()
+	actions := useMCPActions(st, props.slotID, servers, ui)
+	auth := useMCPBrowserAuth(props, st, nav, servers, ui)
+	useMCPListing(st, servers, ui)
 
+	return renderMCPRoute(
+		props,
+		st,
+		nav,
+		sheet,
+		winSize.Width,
+		servers,
+		ui,
+		firstNonEmpty(read().notice, sharedNotice),
+		actions,
+		auth,
+	)
+})
+
+type mcpAuthActions struct {
+	state        *kites.Store[mcpAuthState]
+	open, submit func(string)
+	leave        func()
+}
+
+func useMCPBrowserAuth(
+	props mcpScreenProps,
+	st *store.Store,
+	nav flight.Navigator,
+	servers []api.MCPServer,
+	ui mcpUI,
+) mcpAuthActions {
 	// One authorization flow per browser instance, surviving the pane that shows it
 	// so leaving and re-entering the screen does not restart the browser flow.
 	authStoreRef := kitex.UseRef[*kites.Store[mcpAuthState]](nil)
@@ -1453,132 +1636,16 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	flowRef := kitex.UseRef[*mcpAuthFlow](nil)
 	authState := kites.Use(authStore, func(s mcpAuthState) mcpAuthState { return s })
 
-	// A server connects in the background, so the listing goes stale while the
-	// browser is open. Fetch on mount, then poll only while a connection is still
-	// in progress, which is when the view changes on its own. Client availability is
-	// a dependency so the initial fetch retries once a daemon connection exists; a nil
-	// deps slice would instead re-fetch on every render.
-	clientReady := st.Client() != nil
-	kitex.UseEffect(func() {
-		if _, err := refreshMCPServers(st, context.Background()); err != nil {
-			setNotice("Failed to load MCP servers: " + err.Error())
-		}
-	}, st, clientReady)
-
-	var servers []api.MCPServer
-	if serversPtr != nil {
-		servers = *serversPtr
-	}
-	connecting := false
-
-	for _, server := range servers {
-		if server.Status == api.MCPStatusConnecting {
-			connecting = true
-			break
-		}
-	}
-	kitex.UseTimeout(func() {
-		_, _ = refreshMCPServers(st, context.Background())
-	}, 2*time.Second, st, connecting, notice())
-
-	// runBusy performs one action at a time and reports progress in the title.
-	runBusy := func(key string, fn func(ctx context.Context, notice func(string))) {
-		if busy() != "" {
-			return
-		}
-		setBusy(key)
-		goMCPBackground(func() {
-			defer setBusy("")
-
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			fn(ctx, setNotice)
-		})
-	}
-
-	doReload := func() {
-		runBusy("workspace", func(ctx context.Context, report func(string)) {
-			report("Reloading workspace…")
-
-			if err := st.ReloadWorkspace(ctx); err != nil {
-				report("Failed to reload workspace: " + err.Error())
-				return
-			}
-
-			updated, err := refreshMCPServers(st, ctx)
-			if err != nil {
-				report("Workspace reloaded, but the MCP listing failed: " + err.Error())
-				return
-			}
-			report(fmt.Sprintf("Workspace reloaded (%d MCP servers).", len(updated)))
-		})
-	}
-
-	// doRestart reconnects a server from the browser, showing progress in the
-	// subtitle while it runs and then closing the browser and reporting the single
-	// outcome in the conversation timeline.
-	doRestart := func(name string) {
-		if server, ok := findMCPServer(servers, name); ok && !server.Enabled {
-			setNotice(name + " is disabled — enable it first (space or the e key in its card).")
-			return
-		}
-		runBusy(name, func(ctx context.Context, report func(string)) {
-			report("Restarting " + name + "…")
-			message, ok := restartMCPServer(st, ctx, name, nil)
-			report("")
-			st.RemoveSlot(props.slotID)
-
-			if ok {
-				st.AppendCommandOutput("/mcp", message)
-				return
-			}
-			st.AppendError("MCP", message)
-		})
-	}
-
-	// doToggle flips one server's availability through the daemon, which decides
-	// where the change lands: spec.enabled on a writable manifest, or a
-	// WORKSPACE.md MCPs policy exclusion. The PATCH response carries the fresh
-	// listing, so the store cache is replaced with it.
-	doToggle := func(name string) {
-		server, ok := findMCPServer(servers, name)
-		if !ok {
-			return
-		}
-		target := server.Enabled
-		runBusy("toggle:"+name, func(ctx context.Context, report func(string)) {
-			c := st.Client()
-			if c == nil {
-				report("No daemon connection; cannot update " + name)
-				return
-			}
-
-			list, err := c.SetMCPEnabled(ctx, name, !target)
-			if err != nil {
-				report("Failed to update " + name + ": " + err.Error())
-				return
-			}
-			st.SetWorkspaceMCPServers(list)
-
-			if target {
-				report("Disabled " + name + ".")
-			} else {
-				report("Enabled " + name + ".")
-			}
-		})
-	}
-
 	// doAuth opens the authorization screen and starts the browser flow behind it.
 	// Unlike a restart, authorization is interactive and can take minutes, so it runs
 	// on its own tracked goroutine instead of occupying the browser's single busy
 	// slot, which would freeze every other action while the user is at the login page.
 	doAuth := func(name string) {
 		if server, ok := findMCPServer(servers, name); ok && !server.Enabled {
-			setNotice(name + " is disabled — enable it first (space or the e key in its card).")
+			ui.setNotice(name + " is disabled — enable it first (space or the e key in its card).")
 			return
 		}
-		setNotice("")
-		setAuthReported(false)
+		ui.change(func(s mcpUIState) mcpUIState { s.notice = ""; s.authReported = false; return s })
 		nav.Push(mcpRoute{pane: mcpPaneAuth, server: name})
 
 		if flowRef.Current != nil {
@@ -1608,10 +1675,10 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	// the timeline and closes the browser slot so the outcome is immediately visible.
 	// authReported guards the write so a re-render cannot record the same outcome twice.
 	kitex.UseEffect(func() {
-		if !authState.settled || authReported() {
+		if !authState.settled || ui.read().authReported {
 			return
 		}
-		setAuthReported(true)
+		ui.change(func(s mcpUIState) mcpUIState { s.authReported = true; return s })
 		mcpAuthTimelineReport(st, authState)
 		st.RemoveSlot(props.slotID)
 	}, st, authState.settled, authState.outcome)
@@ -1625,31 +1692,26 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 		doAuth(props.initialAuthServer)
 	}, st, props.initialAuthServer)
 
-	// enableTool rewrites the server manifest to permit one prohibited tool, then
-	// refreshes the listing so the tool's detail view shows the new verdict without
-	// the user leaving it. The outcome is reported in that view rather than in the
-	// list title, because that is where the key was pressed.
-	enableTool := func(server api.MCPServer, tool api.MCPToolSummary) {
-		name := mcpToolName(tool)
-		runBusy("enable:"+server.Name+":"+name, func(ctx context.Context, _ func(string)) {
-			c := st.Client()
-			if c == nil {
-				setToolNotice("No daemon connection; cannot update " + server.Path)
-				return
-			}
+	return mcpAuthActions{state: authStore, open: doAuth, leave: leaveAuth, submit: func(url string) {
+		if flowRef.Current != nil {
+			flowRef.Current.submit(context.Background(), url)
+		}
+	}}
+}
 
-			if _, err := c.AllowMCPPolicy(ctx, server.Name, api.MCPAllowPolicyRequest{
-				Kind:  api.MCPAllowPolicyKindTool,
-				Value: name,
-			}); err != nil {
-				setToolNotice("Failed to enable " + name + " in " + server.Path + ": " + err.Error())
-				return
-			}
-			_, _ = refreshMCPServers(st, ctx)
-			setToolNotice("Enabled " + name + " in " + server.Path + ".")
-		})
-	}
-
+func renderMCPRoute(
+	props mcpScreenProps,
+	st *store.Store,
+	nav flight.Navigator,
+	sheet mcpViewStyles,
+	width int,
+	servers []api.MCPServer,
+	ui mcpUI,
+	notice string,
+	actions mcpActions,
+	auth mcpAuthActions,
+) kitex.Node {
+	current := props.route
 	// useTarget runs a chosen prompt or resource, collecting arguments first when
 	// the prompt declares any. The browser hides the composer while open, so it
 	// closes before the turn is submitted.
@@ -1666,7 +1728,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	if current.server != "" && !found && (current.pane != mcpPaneAuth || props.initialAuthServer == "") {
 		back := func() { nav.Reset(mcpRoute{}) }
 		if current.pane == mcpPaneAuth {
-			back = leaveAuth
+			back = auth.leave
 		}
 
 		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
@@ -1677,19 +1739,15 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	}
 
 	open := func(pane mcpPane) {
-		setNotice("")
+		ui.setNotice("")
 		nav.Push(mcpRoute{pane: pane, server: current.server})
 	}
 	switch current.pane {
 	case mcpPaneAuth:
 		return mcpAuthScreen.Props(mcpAuthScreenProps{
-			state: authStore,
-			onSubmit: func(callbackURL string) {
-				if flowRef.Current != nil {
-					flowRef.Current.submit(context.Background(), callbackURL)
-				}
-			},
-			onClose: leaveAuth,
+			state:    auth.state,
+			onSubmit: auth.submit,
+			onClose:  auth.leave,
 		})
 	case mcpPaneArgs:
 		target, found := mcpTargetFor(servers, current.server, mcpTargetPrompt, current.item)
@@ -1733,7 +1791,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 			onBack: nav.Pop,
 			onSelect: func(tool api.MCPToolSummary) {
 				// A notice left over from another tool must not follow the user in here.
-				setToolNotice("")
+				ui.setToolNotice("")
 				nav.Push(mcpRoute{pane: mcpPaneToolDetail, server: current.server, item: tool.Name})
 			},
 		})
@@ -1749,16 +1807,16 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 		// so the shortcut appears exactly when pressing it would do something.
 		var onEnable func()
 		if !tool.Allowed && mcpEnableManifestReason(server) == "" {
-			onEnable = func() { enableTool(server, tool) }
+			onEnable = func() { actions.enableTool(server, tool) }
 		}
 
 		return mcpToolDetailView.Props(mcpToolDetailProps{
 			server:   server,
 			tool:     tool,
-			notice:   toolNotice(),
+			notice:   ui.read().toolNotice,
 			onEnable: onEnable,
 			onBack: func() {
-				setToolNotice("")
+				ui.setToolNotice("")
 				nav.Pop()
 			},
 		})
@@ -1766,21 +1824,21 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 		return mcpInspector.Props(mcpInspectorProps{
 			server: server,
 			onBack: func() {
-				setNotice("")
+				ui.setNotice("")
 				nav.Reset(mcpRoute{})
 			},
 			onTools:     func() { open(mcpPaneTools) },
 			onPrompts:   func() { open(mcpPanePrompts) },
 			onResources: func() { open(mcpPaneResources) },
-			onAuth:      func() { doAuth(server.Name) },
-			onRestart:   func() { doRestart(server.Name) },
-			onToggle:    func() { doToggle(server.Name) },
+			onAuth:      func() { auth.open(server.Name) },
+			onRestart:   func() { actions.restart(server.Name) },
+			onToggle:    func() { actions.toggle(server.Name) },
 		})
 	}
 
 	if len(servers) == 0 {
 		message := "No MCP servers configured. Add one at .agents/mcps/<name>.mcp.yaml."
-		if note := notice(); note != "" {
+		if note := notice; note != "" {
 			message = note
 		}
 
@@ -1788,12 +1846,12 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 			title:    "Manage MCP servers (0 configured)",
 			message:  message,
 			action:   func() { st.RemoveSlot(props.slotID) },
-			onReload: doReload,
+			onReload: actions.reload,
 		})
 	}
 
 	listed := mcpGroupServers(servers)
-	nameCol, statusCol := mcpListColumns(listed, winSize.Width)
+	nameCol, statusCol := mcpListColumns(listed, width)
 
 	// Each scope group is named once, from the first server listed in it, because
 	// the manifest path that reveals where the group lives is per-server.
@@ -1824,7 +1882,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	}
 
 	inspect := func(opt uicomponents.Option) {
-		setNotice("")
+		ui.setNotice("")
 		nav.Push(mcpRoute{pane: mcpPaneInspector, server: opt.Value})
 	}
 
@@ -1835,7 +1893,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 		subtitle += fmt.Sprintf(" · %d disabled", disabled)
 	}
 
-	if note := strings.TrimSpace(notice()); note != "" {
+	if note := strings.TrimSpace(notice); note != "" {
 		subtitle = subtitle + " · " + note
 	}
 
@@ -1867,14 +1925,14 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	}
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"i":     inspect,
-		"space": func(opt uicomponents.Option) { doToggle(opt.Value) },
-		"e":     func(opt uicomponents.Option) { doToggle(opt.Value) },
-		"a":     func(opt uicomponents.Option) { doAuth(opt.Value) },
-		"r":     func(opt uicomponents.Option) { doRestart(opt.Value) },
+		"space": func(opt uicomponents.Option) { actions.toggle(opt.Value) },
+		"e":     func(opt uicomponents.Option) { actions.toggle(opt.Value) },
+		"a":     func(opt uicomponents.Option) { auth.open(opt.Value) },
+		"r":     func(opt uicomponents.Option) { actions.restart(opt.Value) },
 		// Reload keeps R and its chord: the hint row is exactly full at the
 		// narrowest supported width, so the toggle takes the advertised slot.
-		"R":      func(_ uicomponents.Option) { doReload() },
-		"ctrl+r": func(_ uicomponents.Option) { doReload() },
+		"R":      func(_ uicomponents.Option) { actions.reload() },
+		"ctrl+r": func(_ uicomponents.Option) { actions.reload() },
 	}
 	pickerProps.OnCancel = func() {
 		st.RemoveSlot(props.slotID)
@@ -1882,7 +1940,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	}
 
 	return components.Picker(pickerProps)
-})
+}
 
 // mcpServerCountSubtitle renders the line under the browser title, singular for
 // one server so the count reads as English rather than a debug counter.

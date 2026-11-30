@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -1019,54 +1020,17 @@ func fetchMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, err
 	}
 	// A cancelled publish only means the cache stays as it was; the listing is
 	// still the right answer for the caller that asked.
-	_ = publishMCPServers(st, ctx, servers)
+	_ = queries.PublishMCPServers(st, ctx, servers)
 
 	return servers, nil
 }
 
-// refreshMu serializes listing publishes. An action, the browser's poll, and a
-// reload can each refresh on its own goroutine, and kite's store notify is not
-// safe to enter twice at once; serializing also stops a slow fetch from
-// overwriting a newer listing that arrived while it was in flight.
-var refreshMu sync.Mutex
-
-// publishMCPServers stores a freshly fetched listing, skipping the write when
-// its request was cancelled while in flight so a stale listing cannot replace a
-// newer one.
-func publishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {
-	refreshMu.Lock()
-	defer refreshMu.Unlock()
-
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	st.SetWorkspaceMCPServers(servers)
-
-	return nil
-}
-
-// refreshMCPServers always re-reads the daemon, because a connection state or
-// discovery result may have changed since the last listing.
 func refreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
-	c := st.Client()
-	if c == nil {
-		return nil, nil
-	}
-
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	servers, err := c.ListMCPs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := publishMCPServers(st, ctx, servers); err != nil {
-		return nil, err
-	}
-
-	return servers, nil
+	return queries.RefreshMCPServers(st, ctx)
 }
 
 // completeMCPPrompts suggests "/mcp:<server>:<prompt>" bodies, including

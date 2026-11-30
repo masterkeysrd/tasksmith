@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
@@ -268,6 +269,140 @@ func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
 
 	if got := aliasReads.Load(); got != 1 {
 		t.Fatalf("alias reads = %d, want 1", got)
+	}
+}
+
+func TestProviderMutations(t *testing.T) {
+	for _, action := range []string{"enabled", "models", "create"} {
+		t.Run(action, func(t *testing.T) {
+			var reads atomic.Int32
+			st := testStore(t, func(req *http.Request) (string, error) {
+				switch req.URL.Path {
+				case "/v1/workspace":
+					return `{"default_agent":"reviewer"}`, nil
+				case "/v1/workspace/providers":
+					if req.Method == http.MethodPost {
+						return `{"name":"new"}`, nil
+					}
+
+					if reads.Add(1) == 1 {
+						return `[{"name":"old"}]`, nil
+					}
+
+					return `[{"name":"new"}]`, nil
+				case "/v1/workspace/providers/old/" + action:
+					return `[{"name":"new"}]`, nil
+				case "/v1/workspace/providers/new/catalog":
+					return `[{"id":"m"}]`, nil
+				default:
+					return "", fmt.Errorf("unexpected path %s", req.URL.Path)
+				}
+			})
+			view := kitex.FC("ProviderMutation", func(kitex.NoProps) kitex.Node {
+				list := UseProviders()
+				toggle := UseSetProviderEnabled()
+				update := UseUpdateProviderModels()
+				create := UseCreateProvider(st.Client())
+				note, setNote := kitex.UseState("")
+				ready := len(list.Data) == 1 && list.Data[0].Name == "old"
+				kitex.UseEffect(func() {
+					if !ready {
+						return
+					}
+					done := func(err error) {
+						if err != nil {
+							setNote(err.Error())
+							return
+						}
+						setNote("saved")
+					}
+
+					switch action {
+					case "enabled":
+						toggle(ProviderToggle{Name: "old", Enabled: true}, done)
+					case "models":
+						update(ProviderModels{Name: "old"}, done)
+					case "create":
+						create(
+							ProviderCreate{Request: api.CreateProviderRequest{Name: "new"}},
+							func(r CreatedProvider, err error) {
+								if err != nil {
+									setNote(err.Error())
+									return
+								}
+								setNote(r.Provider.Name + r.Verdict)
+							},
+						)
+					}
+				}, ready)
+
+				if len(list.Data) == 0 {
+					return kitex.Text("waiting")
+				}
+
+				return kitex.Textf("%s %s %s", list.Data[0].Name, st.GetApp().DefaultAgent, note())
+			})
+			app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+			want := "new reviewer saved"
+			wantReads := int32(1)
+
+			if action == "create" {
+				want = "new reviewer new · 1 catalog models visible"
+				wantReads = 2
+			}
+			app.WaitFor(func(s string) bool { return strings.Contains(s, want) })
+
+			if reads.Load() != wantReads {
+				t.Errorf("listing reads = %d, want %d", reads.Load(), wantReads)
+			}
+		})
+	}
+}
+
+func TestMCPRestartSurvivesViewDismissal(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	results := make(chan string, 1)
+	st := testStore(t, func(req *http.Request) (string, error) {
+		if strings.HasSuffix(req.URL.Path, "/restart") {
+			close(started)
+
+			select {
+			case <-req.Context().Done():
+				return "", req.Context().Err()
+			case <-release:
+				return `{"name":"notes"}`, nil
+			}
+		}
+
+		return `[{"name":"notes"}]`, nil
+	})
+	view := kitex.FC("Restart", func(kitex.NoProps) kitex.Node {
+		restart := UseRestartMCPServer(func(name string, server api.MCPServer, err error) {
+			results <- fmt.Sprintf("%s:%s:%v", name, server.Name, err)
+		})
+		kitex.UseEffect(func() { restart("notes") })
+
+		return kitex.Text("restarting")
+	})
+	env := testutils.NewEnv(t, 80, 4)
+	env.Render(store.Provider(st, view()))
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("restart not started")
+	}
+	env.Render(kitex.Text("closed"))
+	close(release)
+
+	select {
+	case got := <-results:
+		if got != "notes:notes:<nil>" {
+			t.Fatalf("restart outcome = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("restart did not report after dismissal")
 	}
 }
 

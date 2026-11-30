@@ -1,10 +1,8 @@
 package command
 
 import (
-	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
@@ -16,6 +14,7 @@ import (
 )
 
 type providersAddPaneProps struct {
+	busy   bool
 	client *client.Client
 	onBack func()
 	// onCreated closes the browser and reports the created provider together
@@ -62,6 +61,7 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 	draft, setDraft := kitex.UseState(providerAddDraft{scope: "workspace"})
 	notice, setNotice := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
+	create := queries.UseCreateProvider(props.client)
 	presets := queries.UseProviderPresets(props.client)
 
 	if presets.IsLoading {
@@ -161,7 +161,7 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 	)
 
 	submit := func() {
-		if props.client == nil || saving() {
+		if props.client == nil || props.busy || saving() {
 			return
 		}
 
@@ -177,42 +177,29 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 			return
 		}
 		setSaving(true)
-		goMCPBackground(func() {
-			defer setSaving(false)
 
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
+		req := api.CreateProviderRequest{Scope: d.scope, Name: name, Type: provType}
+		if !browserOnly {
+			req.Endpoint = strings.TrimSpace(d.endpoint)
+			req.APIKey = strings.TrimSpace(d.apiKey)
+			req.AuthEnv = strings.TrimSpace(d.authEnv)
+		}
 
-			req := api.CreateProviderRequest{Scope: d.scope, Name: name, Type: provType}
-			if !browserOnly {
-				req.Endpoint = strings.TrimSpace(d.endpoint)
-				req.APIKey = strings.TrimSpace(d.apiKey)
-				req.AuthEnv = strings.TrimSpace(d.authEnv)
-			}
+		create(
+			queries.ProviderCreate{Request: req, BrowserOnly: browserOnly},
+			func(result queries.CreatedProvider, err error) {
+				defer setSaving(false)
 
-			created, err := props.client.CreateProvider(ctx, req)
-			if err != nil {
-				setNotice("Failed to create provider: " + err.Error())
-				return
-			}
-			verdict := ""
-
-			if browserOnly {
-				if !created.HasKey {
-					verdict = " · sign in with /login " + created.Name
+				if err != nil {
+					setNotice("Failed to create provider: " + err.Error())
+					return
 				}
-			} else if list, catalogErr := props.client.ListProviderCatalog(ctx, created.Name); catalogErr != nil {
-				verdict = " · connectivity check failed: " + catalogErr.Error()
-			} else if len(list) == 0 {
-				verdict = " · no catalog models visible (OpenAI-compatible endpoints list models via Manage models)"
-			} else {
-				verdict = fmt.Sprintf(" · %d catalog models visible", len(list))
-			}
 
-			if props.onCreated != nil {
-				props.onCreated(created, verdict)
-			}
-		})
+				if props.onCreated != nil {
+					props.onCreated(result.Provider, result.Verdict)
+				}
+			},
+		)
 	}
 
 	titleName := firstNonEmpty(d.name, "custom")
