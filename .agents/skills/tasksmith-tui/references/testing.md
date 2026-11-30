@@ -51,9 +51,8 @@ instead of sleeping.
 
 ## Isolating `*store.Store`
 
-For new store-backed tests, prefer an isolated `st := store.New()` wrapped in `store.Provider(st, ...)`
-with `t.Cleanup(st.Close)` instead of mutating `store.Default()`. This allows `t.Parallel()` and
-catches any hidden `defaultStore` leak:
+Give each store-backed test its own `store.New()` instance. Mount the component inside
+`store.Provider(st, ...)` and register `t.Cleanup(st.Close)` before mounting:
 
 ```go
 st := store.New()

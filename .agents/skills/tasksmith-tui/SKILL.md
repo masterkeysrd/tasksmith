@@ -154,7 +154,7 @@ the root via `store.Provider(st, ...)` and read through `store.Use()` / selector
 `cli.Run` and parallel test tree is isolated:
 
 ```go
-// Subscribe reactively to a comparable slice from the nearest store.Provider:
+// Subscribe to the skills field from the nearest store.Provider:
 skillsPtr := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
 
 // Capture the active *store.Store during render for mutations in handlers/effects:
@@ -164,10 +164,7 @@ st.AppendNotice("Reloaded workspace")
 st.RemoveSlot(slotID)
 ```
 
-- Never call package-level `store.Set*` / `store.Append*` / `store.Get*` / `store.Client()`
-  mutators or getters from production UI components or command views (those package-level helpers
-  forward to `defaultStore` for legacy tests only). Always capture `st := store.Use()` (or use
-  `r.store` inside a `command.Registry` handler).
+- Capture `st := store.Use()` during render, or use `r.store` inside a `command.Registry` handler.
 - Mutations happen in `*store.Store` methods, never directly inside a component render body.
 - Inside a component render, use `store.Use*` selectors for reactive reads. `st.Get*` is for
   non-reactive reads inside event handlers, effects, and daemon callbacks.
