@@ -18,7 +18,7 @@ import (
 var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 	sheet := styles.Use(newActiveStreamStyles)
 
-	msgsPtr := store.UseStream(func(s store.StreamState) *[]store.Message {
+	msgs := store.UseStream(func(s store.StreamState) []store.Message {
 		return s.Messages
 	})
 	streaming := store.UseStream(func(s store.StreamState) bool {
@@ -36,7 +36,7 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 	pendingCmd := store.UseStream(func(s store.StreamState) string {
 		return s.PendingCommand
 	})
-	todosPtr := store.UseStream(func(s store.StreamState) *[]api.TodoItem {
+	todos := store.UseStream(func(s store.StreamState) []api.TodoItem {
 		return s.Todos
 	})
 	turn := store.UseStream(func(s store.StreamState) turnStats {
@@ -59,16 +59,6 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 		}
 	}
 	store.UseHint(streamingHint)
-
-	var msgs []store.Message
-	if msgsPtr != nil {
-		msgs = *msgsPtr
-	}
-
-	var todos []api.TodoItem
-	if todosPtr != nil {
-		todos = *todosPtr
-	}
 
 	hasIncomplete := hasIncompleteTodos(todos)
 	if !streaming && len(msgs) == 0 && pendingCmd == "" && !hasIncomplete {

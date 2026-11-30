@@ -2870,7 +2870,7 @@ func TestMCPBrowserRefreshesRosterWithoutTimelineNotices(t *testing.T) {
 		t.Fatal("expected the browser to fetch the roster")
 	}
 
-	if servers := st.GetApp().MCPServers; servers == nil || !reflect.DeepEqual(*servers, mcpTestServers()) {
+	if servers := st.GetApp().MCPServers; servers == nil || !reflect.DeepEqual(servers, mcpTestServers()) {
 		t.Fatalf("expected the fetched roster in the workspace cache: %+v", servers)
 	}
 
@@ -2894,7 +2894,7 @@ func TestMCPAuthCommandOpensTheAuthScreen(t *testing.T) {
 	}
 
 	slot := st.GetSlot()
-	if slot.Queue == nil || len(*slot.Queue) == 0 {
+	if len(slot.Queue) == 0 {
 		t.Fatal("expected /mcp auth to open the browser slot")
 	}
 	// The flow starts when its screen renders, so mounting the slot is part of
@@ -3303,7 +3303,7 @@ func transcriptText(st *store.Store) string {
 		return ""
 	}
 
-	for _, item := range *state.Items {
+	for _, item := range state.Items {
 		switch data := item.Data.(type) {
 		case store.ErrorData:
 			builder.WriteString(data.Title)
@@ -3961,7 +3961,7 @@ func TestMCPAuthScreenPasteCompletesTheAuthorization(t *testing.T) {
 
 	if !waitFor(t, func() bool {
 		slot := st.GetSlot()
-		return slot.Queue == nil || len(*slot.Queue) == 0
+		return len(slot.Queue) == 0
 	}) {
 		t.Fatal("expected the browser to close once authorization succeeded")
 	}
@@ -4007,7 +4007,7 @@ func TestMCPAuthScreenReportsARejectedCallback(t *testing.T) {
 	// timeline, and closes the browser slot so the error is immediately visible.
 	if !waitFor(t, func() bool {
 		slot := st.GetSlot()
-		return slot.Queue == nil || len(*slot.Queue) == 0
+		return len(slot.Queue) == 0
 	}) {
 		t.Fatal("expected the browser slot to close after a settled callback failure")
 	}
@@ -4078,7 +4078,7 @@ func TestMCPAuthScreenEscapeReturnsToTheServerList(t *testing.T) {
 	}
 
 	slot := st.GetSlot()
-	if slot.Queue == nil || len(*slot.Queue) == 0 {
+	if len(slot.Queue) == 0 {
 		t.Error("Esc from the server list must keep the browser open")
 	}
 }
@@ -4096,7 +4096,7 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 	}
 
 	slot := st.GetSlot()
-	if slot.Queue == nil || len(*slot.Queue) == 0 {
+	if len(slot.Queue) == 0 {
 		t.Fatal("expected /mcp auth to open the browser slot")
 	}
 	env := mcpMountActiveSlot(t, st)
@@ -4109,7 +4109,7 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 
 	if !waitFor(t, func() bool {
 		remaining := st.GetSlot()
-		return remaining.Queue == nil || len(*remaining.Queue) == 0
+		return len(remaining.Queue) == 0
 	}) {
 		t.Fatal("expected Esc to close the browser opened by /mcp auth")
 	}
@@ -4253,7 +4253,7 @@ func TestMCPBrowserRestartPreservesFailureReason(t *testing.T) {
 
 	if !waitFor(t, func() bool {
 		slot := st.GetSlot()
-		return slot.Queue == nil || len(*slot.Queue) == 0
+		return len(slot.Queue) == 0
 	}) {
 		t.Fatal("expected the browser slot to close after restart completes")
 	}

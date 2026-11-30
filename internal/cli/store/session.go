@@ -31,8 +31,8 @@ type SessionState struct {
 	ModelID   string
 	Model     *api.Model
 	Thinking  string
-	Tasks     *[]api.Task
-	Subagents *[]api.Session
+	Tasks     []api.Task
+	Subagents []api.Session
 	Ready     bool
 
 	// ModelQuotaBilled reports the active model is billed against a
@@ -629,21 +629,9 @@ func (s *Store) SetSession(sess *api.Session) {
 				snapshot.Session.Config.Mode = api.ModeDefault
 			}
 
-			if sess.Tasks != nil {
-				tasksCopy := make([]api.Task, len(sess.Tasks))
-				copy(tasksCopy, sess.Tasks)
-				snapshot.Tasks = &tasksCopy
-			} else {
-				snapshot.Tasks = nil
-			}
+			snapshot.Tasks = slices.Clone(sess.Tasks)
 
-			if sess.Subagents != nil {
-				subagentsCopy := make([]api.Session, len(sess.Subagents))
-				copy(subagentsCopy, sess.Subagents)
-				snapshot.Subagents = &subagentsCopy
-			} else {
-				snapshot.Subagents = nil
-			}
+			snapshot.Subagents = slices.Clone(sess.Subagents)
 		} else {
 			snapshot.Tasks = nil
 			snapshot.Subagents = nil
@@ -866,7 +854,5 @@ func (s *Store) ResetSession() {
 		prev.stopAndWait()
 	}
 
-	s.session.Set(func(SessionState) SessionState {
-		return SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}}
-	})
+	s.session.Reset()
 }

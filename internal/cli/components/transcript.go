@@ -77,14 +77,10 @@ var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 	frozen := store.UseTranscript(func(s store.TranscriptState) bool {
 		return s.Frozen
 	})
-	itemsPtr := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem {
+	items := store.UseTranscript(func(s store.TranscriptState) []store.TranscriptItem {
 		return s.Items
 	})
 
-	var items []store.TranscriptItem
-	if itemsPtr != nil {
-		items = *itemsPtr
-	}
 	width := kitex.UseViewportSize().Width
 	hasScrollback := frozen && len(items) > 0
 	lastWidth := kitex.UseRef(0)

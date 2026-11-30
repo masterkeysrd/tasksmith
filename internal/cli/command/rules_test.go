@@ -353,7 +353,7 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 		{ID: "stream-1", Parts: []store.MessagePart{loadRuleToolPart(t, "lr-fail", "broken-rule", false)}},
 	}
 
-	loaded := loadedRuleNamesFromSession(&items, &messages)
+	loaded := loadedRuleNamesFromSession(items, messages)
 
 	// Rule names are lower-cased for case-insensitive badge lookups.
 	if !loaded["go-globs"] {

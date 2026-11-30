@@ -174,7 +174,7 @@ func TestSubagentConversationIsolated(t *testing.T) {
 
 	// Verify global conversation was not touched
 	globalMsgs := st.GetStream().Messages
-	if globalMsgs != nil && len(*globalMsgs) > 0 {
+	if len(globalMsgs) > 0 {
 		t.Error("globalConversation should not have received subagent chunks")
 	}
 }

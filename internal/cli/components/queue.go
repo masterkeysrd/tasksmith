@@ -15,13 +15,12 @@ import (
 var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
 	sheet := styles.Use(newQueueStyles)
 
-	queuePtr := store.UseStream(func(s store.StreamState) *[]api.QueueItem {
+	items := store.UseStream(func(s store.StreamState) []api.QueueItem {
 		return s.Queue
 	})
-	if queuePtr == nil || len(*queuePtr) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
-	items := *queuePtr
 
 	rows := make([]kitex.Node, 0, len(items))
 	for _, item := range items {

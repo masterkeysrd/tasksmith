@@ -347,7 +347,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	app.WaitFor(func(string) bool { return st.GetSlot().Active == nil })
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatal("expected transcript output after exiting /sandbox")
 	}
 }

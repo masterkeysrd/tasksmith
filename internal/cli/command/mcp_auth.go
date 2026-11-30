@@ -120,12 +120,7 @@ func mcpAuthWait(ctx context.Context, interval time.Duration) bool {
 // update publishes one change. Every writer goes through here so a pasted callback
 // cannot clobber the progress a poll just reported.
 func (f *mcpAuthFlow) update(mutate func(*mcpAuthState)) {
-	f.state.Set(func(current mcpAuthState) mcpAuthState {
-		next := current
-		mutate(&next)
-
-		return next
-	})
+	f.state.Update(mutate)
 }
 
 // finish publishes the terminal state of a flow.

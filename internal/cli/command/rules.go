@@ -134,26 +134,22 @@ var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 // loadedRuleNamesFromSession collects the rules active in the current session:
 // rules surfaced by TimelineKindRule transcript entries and rules loaded on
 // demand via successful load_rule tool calls. Keys are lower-cased rule names.
-func loadedRuleNamesFromSession(items *[]store.TranscriptItem, messages *[]store.Message) map[string]bool {
+func loadedRuleNamesFromSession(items []store.TranscriptItem, messages []store.Message) map[string]bool {
 	loaded := make(map[string]bool)
 
-	if items != nil {
-		for _, item := range *items {
-			switch data := item.Data.(type) {
-			case api.TimelineEntry:
-				if data.Kind == api.TimelineKindRule && data.Rule != nil {
-					loaded[strings.ToLower(data.Rule.Rule)] = true
-				}
-			case store.Message:
-				addLoadRuleParts(loaded, data.Parts)
+	for _, item := range items {
+		switch data := item.Data.(type) {
+		case api.TimelineEntry:
+			if data.Kind == api.TimelineKindRule && data.Rule != nil {
+				loaded[strings.ToLower(data.Rule.Rule)] = true
 			}
+		case store.Message:
+			addLoadRuleParts(loaded, data.Parts)
 		}
 	}
 
-	if messages != nil {
-		for _, msg := range *messages {
-			addLoadRuleParts(loaded, msg.Parts)
-		}
+	for _, msg := range messages {
+		addLoadRuleParts(loaded, msg.Parts)
 	}
 
 	return loaded
@@ -231,8 +227,8 @@ var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	cache := queries.UseCache()
 	rulesQuery := queries.UseRules()
-	transcriptItems := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem { return s.Items })
-	streamMessages := store.UseStream(func(s store.StreamState) *[]store.Message { return s.Messages })
+	transcriptItems := store.UseTranscript(func(s store.TranscriptState) []store.TranscriptItem { return s.Items })
+	streamMessages := store.UseStream(func(s store.StreamState) []store.Message { return s.Messages })
 	reload, onReload := useWorkspaceReload("rules", func() {
 		if c := st.Client(); c != nil {
 			queries.InvalidateRules(cache, c)

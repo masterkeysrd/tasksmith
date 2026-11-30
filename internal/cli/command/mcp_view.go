@@ -1579,7 +1579,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	winSize := kitex.UseViewportSize()
-	serversPtr := store.UseApp(func(s store.AppState) *[]api.MCPServer { return s.MCPServers })
+	servers := store.UseApp(func(s store.AppState) []api.MCPServer { return s.MCPServers })
 	read, set := kitex.UseState(mcpUIState{notice: props.initialNotice})
 	ui := mcpUI{read: read, change: set.Update}
 
@@ -1589,10 +1589,6 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	}
 	sharedNotice := kites.Use(activeNoticeStore, func(s string) string { return s })
 
-	var servers []api.MCPServer
-	if serversPtr != nil {
-		servers = *serversPtr
-	}
 	actions := useMCPActions(st, props.slotID, servers, ui)
 	auth := useMCPBrowserAuth(props, st, nav, servers, ui)
 	useMCPListing(st, servers, ui)

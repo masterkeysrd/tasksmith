@@ -32,10 +32,9 @@ func OnboardingWizard(props OnboardingWizardProps) kitex.Node {
 var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizardProps) kitex.Node {
 	sheet := styles.Use(newOnboardingStyles)
 	st := store.Use()
-	_ = store.UseOnboarding(func(s store.OnboardingState) int { return s.Revision })
-	step := store.UseOnboarding(func(s store.OnboardingState) store.OnboardingStep { return s.Step })
-	active := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
-	state := st.GetOnboarding()
+	state := store.UseOnboarding(func(s store.OnboardingState) store.OnboardingState { return s })
+	step := state.Step
+	active := state.Active
 	trustError, setTrustError := kitex.UseState("")
 
 	if !active {

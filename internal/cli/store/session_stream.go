@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"iter"
 	"os"
 	"slices"
@@ -297,46 +298,27 @@ func (s *Store) applySessionUpdate(updated api.Session) bool {
 
 // UpsertTask updates an existing task in SessionState by ID, or appends it.
 func (s *Store) UpsertTask(task api.Task) {
-	s.session.Set(func(state SessionState) SessionState {
-		var current []api.Task
-		if state.Tasks != nil {
-			current = make([]api.Task, len(*state.Tasks))
-			copy(current, *state.Tasks)
-		}
-		found := false
+	s.session.Update(kites.Bind((*SessionState).UpsertTask, task))
+}
 
-		for i, t := range current {
-			if t.ID == task.ID {
-				current[i] = task
-				found = true
+func (state *SessionState) UpsertTask(task api.Task) {
+	idx := slices.IndexFunc(state.Tasks, func(t api.Task) bool { return t.ID == task.ID })
+	if idx < 0 {
+		state.Tasks = append(state.Tasks, task)
+	} else {
+		state.Tasks[idx] = task
+	}
 
-				break
-			}
-		}
-
-		if !found {
-			current = append(current, task)
-		}
-
-		state.Tasks = &current
-		if state.Session != nil {
-			state.Session.Tasks = current
-		}
-
-		return state
-	})
+	if state.Session != nil {
+		state.Session.Tasks = state.Tasks
+	}
 }
 
 // UseTasks subscribes a component to the active session's tasks.
 func UseTasks() []api.Task {
-	tasks := UseSession(func(s SessionState) *[]api.Task {
+	return UseSession(func(s SessionState) []api.Task {
 		return s.Tasks
 	})
-	if tasks == nil {
-		return nil
-	}
-
-	return *tasks
 }
 
 // UseRunningTasks subscribes a component to the active session's running and pending tasks.
@@ -355,12 +337,7 @@ func UseRunningTasks() []api.Task {
 
 // GetTasks returns a snapshot of background tasks for the active session.
 func (s *Store) GetTasks() []api.Task {
-	st := s.GetSession()
-	if st.Tasks == nil {
-		return nil
-	}
-
-	return *st.Tasks
+	return s.GetSession().Tasks
 }
 
 // GetRunningTasks returns a snapshot of active running and pending tasks for the active session.

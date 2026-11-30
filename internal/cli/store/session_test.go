@@ -119,8 +119,8 @@ func TestDiagnosticNotices(t *testing.T) {
 	st.showSessionDiagnostics(sess, false)
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) != 1 || (*items)[0].Kind != TranscriptKindNotice ||
-		(*items)[0].Data.(NoticeData) != (NoticeData{
+	if len(items) != 1 || items[0].Kind != TranscriptKindNotice ||
+		items[0].Data.(NoticeData) != (NoticeData{
 			Text:     "Warning: Temperature omitted",
 			Severity: NoticeSeverityWarning,
 		}) {
@@ -129,13 +129,13 @@ func TestDiagnosticNotices(t *testing.T) {
 	st.ClearScreen()
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; items != nil && len(*items) != 0 {
-		t.Fatalf("dismissed notice returned: %+v", *items)
+	if items := st.GetTranscript().Items; len(items) != 0 {
+		t.Fatalf("dismissed notice returned: %+v", items)
 	}
 	sess.Config.Model = "other"
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; items == nil || len(*items) != 1 {
+	if items := st.GetTranscript().Items; len(items) != 1 {
 		t.Fatalf("changed model notice missing: %+v", items)
 	}
 	sess.Diagnostics = nil
@@ -143,7 +143,7 @@ func TestDiagnosticNotices(t *testing.T) {
 	sess.Diagnostics = []api.SessionDiagnostic{{Code: "temperature_unsupported", Message: "Temperature omitted"}}
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; items == nil || len(*items) != 2 {
+	if items := st.GetTranscript().Items; len(items) != 2 {
 		t.Fatalf("reappearing notice missing: %+v", items)
 	}
 }
@@ -886,13 +886,13 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 
 			items := st.GetTranscript().Items
 			if tt.wantError == "" {
-				if items != nil && len(*items) != 0 {
-					t.Errorf("unexpected transcript output: %+v", *items)
+				if len(items) != 0 {
+					t.Errorf("unexpected transcript output: %+v", items)
 				}
-			} else if items == nil || len(*items) != 1 {
+			} else if len(items) != 1 {
 				t.Errorf("expected one error transcript item, got %+v", items)
-			} else if got, ok := (*items)[0].Data.(ErrorData); !ok || got.Title != tt.wantError {
-				t.Errorf("transcript error = %+v, want %q", (*items)[0].Data, tt.wantError)
+			} else if got, ok := items[0].Data.(ErrorData); !ok || got.Title != tt.wantError {
+				t.Errorf("transcript error = %+v, want %q", items[0].Data, tt.wantError)
 			}
 
 			if active := st.GetSlot().Active; active == nil || active.ID != permSlotID(selected.ID) {
@@ -1158,7 +1158,7 @@ func TestRejectedResumeConfigWarns(t *testing.T) {
 	}
 
 	if items := st.GetTranscript().Items; items != nil {
-		for _, item := range *items {
+		for _, item := range items {
 			if notice, ok := item.Data.(NoticeData); ok && strings.Contains(notice.Text, "not supported") {
 				return
 			}
@@ -1657,14 +1657,14 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		tr := st.GetTranscript()
-		if tr.Items != nil && len(*tr.Items) >= 3 { // Header + 2 messages
+		if len(tr.Items) >= 3 { // Header + 2 messages
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
 	tr := st.GetTranscript()
-	if tr.Items == nil || len(*tr.Items) < 3 {
+	if len(tr.Items) < 3 {
 		t.Fatalf("expected at least 3 transcript items after first switch, got %+v", tr.Items)
 	}
 
@@ -1684,7 +1684,7 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 		if tr.Items != nil {
 			var msgs []TranscriptItem
 
-			for _, it := range *tr.Items {
+			for _, it := range tr.Items {
 				if it.Kind == TranscriptKindMessage {
 					msgs = append(msgs, it)
 				}
@@ -1746,11 +1746,11 @@ func TestSessionContextStateAndHelpers(t *testing.T) {
 	st.SendCompact("")
 
 	tr := st.GetTranscript()
-	if tr.Items == nil || len(*tr.Items) == 0 {
+	if len(tr.Items) == 0 {
 		t.Fatalf("expected transcript item for SendCompact in draft mode")
 	}
 
-	lastItem := (*tr.Items)[len(*tr.Items)-1]
+	lastItem := tr.Items[len(tr.Items)-1]
 	if lastItem.Kind != TranscriptKindNotice {
 		t.Errorf("expected Notice transcript item, got %v", lastItem.Kind)
 	}
@@ -2452,7 +2452,7 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 	}
 	found := false
 
-	for _, it := range *st.Items {
+	for _, it := range st.Items {
 		if nd, ok := it.Data.(NoticeData); ok && nd.Severity == NoticeSeverityWarning &&
 			strings.Contains(nd.Text, "no active session to fork") {
 			found = true
@@ -2460,6 +2460,6 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 	}
 
 	if !found {
-		t.Errorf("expected warning about forking without an active session, got %+v", *st.Items)
+		t.Errorf("expected warning about forking without an active session, got %+v", st.Items)
 	}
 }

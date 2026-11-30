@@ -26,11 +26,11 @@ func TestTranscriptBasic(t *testing.T) {
 	st.AppendHeader(headerData)
 
 	state = st.GetTranscript()
-	if state.Items == nil || len(*state.Items) != 1 {
+	if len(state.Items) != 1 {
 		t.Fatalf("expected 1 item, got %v", state.Items)
 	}
 
-	item := (*state.Items)[0]
+	item := state.Items[0]
 	if item.ID != "header" || item.Kind != TranscriptKindHeader {
 		t.Fatalf("unexpected header item: %+v", item)
 	}
@@ -43,8 +43,8 @@ func TestTranscriptBasic(t *testing.T) {
 	st.AppendHeader(headerData)
 
 	state = st.GetTranscript()
-	if len(*state.Items) != 1 {
-		t.Fatalf("expected duplicate header to be skipped, got %d items", len(*state.Items))
+	if len(state.Items) != 1 {
+		t.Fatalf("expected duplicate header to be skipped, got %d items", len(state.Items))
 	}
 }
 
@@ -67,12 +67,12 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 	st.AppendTimelineEntry(entry1)
 
 	state := st.GetTranscript()
-	if state.Items == nil || len(*state.Items) != 2 {
-		t.Fatalf("expected 2 items in draft after deduplication, got %d", len(*state.Items))
+	if len(state.Items) != 2 {
+		t.Fatalf("expected 2 items in draft after deduplication, got %d", len(state.Items))
 	}
 
-	if (*state.Items)[0].ID != "tl-1" || (*state.Items)[1].ID != "tl-2" {
-		t.Fatalf("unexpected items: %+v", *state.Items)
+	if state.Items[0].ID != "tl-1" || state.Items[1].ID != "tl-2" {
+		t.Fatalf("unexpected items: %+v", state.Items)
 	}
 
 	// 2. In frozen mode, appending to an empty transcript auto-prepends header
@@ -82,16 +82,16 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 	st.AppendTimelineEntry(entry2)
 
 	state = st.GetTranscript()
-	if state.Items == nil || len(*state.Items) != 3 {
-		t.Fatalf("expected 3 items in frozen mode (header + 2 timeline), got %d", len(*state.Items))
+	if len(state.Items) != 3 {
+		t.Fatalf("expected 3 items in frozen mode (header + 2 timeline), got %d", len(state.Items))
 	}
 
-	if (*state.Items)[0].Kind != TranscriptKindHeader {
-		t.Fatalf("expected item 0 to be header, got %+v", (*state.Items)[0])
+	if state.Items[0].Kind != TranscriptKindHeader {
+		t.Fatalf("expected item 0 to be header, got %+v", state.Items[0])
 	}
 
-	if (*state.Items)[1].ID != "tl-1" || (*state.Items)[2].ID != "tl-2" {
-		t.Fatalf("unexpected items in frozen mode: %+v", *state.Items)
+	if state.Items[1].ID != "tl-1" || state.Items[2].ID != "tl-2" {
+		t.Fatalf("unexpected items in frozen mode: %+v", state.Items)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 	st.AppendCommandOutput("/cmd", "output line")
 
 	state := st.GetTranscript()
-	if state.Items == nil || len(*state.Items) != 4 {
+	if len(state.Items) != 4 {
 		t.Fatalf("expected 4 items in draft mode, got %v", state.Items)
 	}
 
@@ -113,7 +113,7 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 		t.Fatal("expected transcript to remain unfrozen (draft mode)")
 	}
 
-	items := *state.Items
+	items := state.Items
 	if items[0].Kind != TranscriptKindNotice || items[0].Data.(NoticeData).Text != "notice 1" {
 		t.Fatalf("unexpected notice 1: %+v", items[0])
 	}
@@ -138,12 +138,12 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 		t.Fatal("expected transcript to be Frozen after FreezeTranscript")
 	}
 
-	if state.Items == nil || len(*state.Items) != 5 {
-		t.Fatalf("expected 5 items after FreezeTranscript (header + 4 items), got %d", len(*state.Items))
+	if len(state.Items) != 5 {
+		t.Fatalf("expected 5 items after FreezeTranscript (header + 4 items), got %d", len(state.Items))
 	}
 
-	if (*state.Items)[0].Kind != TranscriptKindHeader {
-		t.Fatalf("expected item 0 to be header after FreezeTranscript, got %+v", (*state.Items)[0])
+	if state.Items[0].Kind != TranscriptKindHeader {
+		t.Fatalf("expected item 0 to be header after FreezeTranscript, got %+v", state.Items[0])
 	}
 }
 
@@ -156,12 +156,12 @@ func TestTranscriptPointerImmutability(t *testing.T) {
 	st.AppendNotice("item 2")
 	ptr2 := st.GetTranscript().Items
 
-	if ptr1 == ptr2 {
+	if &ptr1[0] == &ptr2[0] {
 		t.Fatal("expected Items pointer to change on append")
 	}
 
-	if len(*ptr1) != 1 || len(*ptr2) != 2 {
-		t.Fatalf("slice lengths mismatch: ptr1=%d, ptr2=%d", len(*ptr1), len(*ptr2))
+	if len(ptr1) != 1 || len(ptr2) != 2 {
+		t.Fatalf("slice lengths mismatch: ptr1=%d, ptr2=%d", len(ptr1), len(ptr2))
 	}
 }
 
@@ -171,7 +171,7 @@ func TestTranscriptResetAndClear(t *testing.T) {
 	st.AppendNotice("item 1")
 
 	initialState := st.GetTranscript()
-	if initialState.Epoch != 0 || len(*initialState.Items) != 1 {
+	if initialState.Epoch != 0 || len(initialState.Items) != 1 {
 		t.Fatalf("unexpected initial state: %+v", initialState)
 	}
 
@@ -187,12 +187,12 @@ func TestTranscriptResetAndClear(t *testing.T) {
 		t.Fatalf("expected Epoch=1, got %d", resetState.Epoch)
 	}
 
-	if resetState.Items == nil || len(*resetState.Items) != 1 {
+	if len(resetState.Items) != 1 {
 		t.Fatalf("expected 1 item after reset, got %v", resetState.Items)
 	}
 
-	if (*resetState.Items)[0].ID != "init-1" {
-		t.Fatalf("unexpected item after reset: %+v", (*resetState.Items)[0])
+	if resetState.Items[0].ID != "init-1" {
+		t.Fatalf("unexpected item after reset: %+v", resetState.Items[0])
 	}
 
 	// Reset with empty items
@@ -222,7 +222,7 @@ func TestResetToDraft(t *testing.T) {
 	// 1. ResetToDraft from draft preserves Epoch and clears Items
 	uiStore.AppendNotice("draft item")
 
-	if uiStore.GetTranscript().Epoch != 0 || len(*uiStore.GetTranscript().Items) != 1 {
+	if uiStore.GetTranscript().Epoch != 0 || len(uiStore.GetTranscript().Items) != 1 {
 		t.Fatalf("unexpected state before ResetToDraft")
 	}
 	uiStore.ResetToDraft()
@@ -257,11 +257,11 @@ func TestResetForSessionSwitch(t *testing.T) {
 	uiStore.ResetForSessionSwitch()
 
 	st := uiStore.GetTranscript()
-	if st.Epoch != 0 || !st.Frozen || st.Items == nil || len(*st.Items) != 1 {
+	if st.Epoch != 0 || !st.Frozen || len(st.Items) != 1 {
 		t.Fatalf("expected Epoch=0, Frozen=true, 1 Header item, got %+v", st)
 	}
 
-	if (*st.Items)[0].Kind != TranscriptKindHeader {
+	if st.Items[0].Kind != TranscriptKindHeader {
 		t.Fatalf("expected Header item at index 0")
 	}
 
@@ -269,7 +269,7 @@ func TestResetForSessionSwitch(t *testing.T) {
 	uiStore.ResetForSessionSwitch()
 
 	st = uiStore.GetTranscript()
-	if st.Epoch != 1 || !st.Frozen || st.Items == nil || len(*st.Items) != 1 {
+	if st.Epoch != 1 || !st.Frozen || len(st.Items) != 1 {
 		t.Fatalf("expected Epoch=1, Frozen=true, 1 Header item, got %+v", st)
 	}
 }
@@ -367,12 +367,12 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 	st.AppendNotice("hello world")
 
 	s := st.GetTranscript()
-	if s.Items == nil || len(*s.Items) != 1 {
+	if len(s.Items) != 1 {
 		t.Fatalf("expected 1 item in draft mode, got %v", s.Items)
 	}
 
-	if (*s.Items)[0].Kind != TranscriptKindNotice {
-		t.Fatalf("expected notice item, got %v", (*s.Items)[0].Kind)
+	if s.Items[0].Kind != TranscriptKindNotice {
+		t.Fatalf("expected notice item, got %v", s.Items[0].Kind)
 	}
 
 	// In frozen mode, appending to an empty transcript auto-prepends the snapshot header
@@ -381,11 +381,11 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 	st.AppendNotice("hello world")
 
 	s = st.GetTranscript()
-	if s.Items == nil || len(*s.Items) != 2 {
+	if len(s.Items) != 2 {
 		t.Fatalf("expected 2 items in frozen mode (header + notice), got %v", s.Items)
 	}
 
-	items := *s.Items
+	items := s.Items
 	if items[0].Kind != TranscriptKindHeader || items[0].ID != "header" {
 		t.Fatalf("expected items[0] to be header, got %+v", items[0])
 	}
@@ -408,8 +408,8 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 	st.AppendNotice("second line")
 
 	s = st.GetTranscript()
-	if len(*s.Items) != 3 {
-		t.Fatalf("expected 3 items after second append, got %d", len(*s.Items))
+	if len(s.Items) != 3 {
+		t.Fatalf("expected 3 items after second append, got %d", len(s.Items))
 	}
 }
 
@@ -430,7 +430,7 @@ func TestClearScreen(t *testing.T) {
 	st.AppendNotice("draft notice 1")
 	st.AppendNotice("draft notice 2")
 
-	if len(*st.GetTranscript().Items) != 2 {
+	if len(st.GetTranscript().Items) != 2 {
 		t.Fatalf("expected 2 draft notices before clear")
 	}
 	st.ClearScreen()
@@ -448,7 +448,7 @@ func TestClearScreen(t *testing.T) {
 	st.FreezeTranscript()
 	st.AppendNotice("frozen notice")
 
-	if len(*st.GetTranscript().Items) != 2 {
+	if len(st.GetTranscript().Items) != 2 {
 		t.Fatalf("expected 2 items (header + notice) before clear in frozen mode")
 	}
 	st.ClearScreen()
@@ -458,7 +458,7 @@ func TestClearScreen(t *testing.T) {
 		t.Fatalf("expected Epoch=1 after ClearScreen on dirty frozen transcript, got %d", s.Epoch)
 	}
 
-	if s.Items == nil || len(*s.Items) != 1 || (*s.Items)[0].Kind != TranscriptKindHeader {
+	if len(s.Items) != 1 || s.Items[0].Kind != TranscriptKindHeader {
 		t.Fatalf("expected &[Header] after ClearScreen in frozen mode, got %v", s.Items)
 	}
 

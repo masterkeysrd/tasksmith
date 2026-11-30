@@ -259,26 +259,24 @@ type resourceDetailProps struct{ slotID, name string }
 var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node {
 	nav := flight.UseNavigation()
 
-	if records := store.UseApp(selectSkills); records != nil {
-		for _, sk := range *records {
-			if sk.Name == p.name {
-				return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
-			}
+	for _, sk := range store.UseApp(selectSkills) {
+		if sk.Name == p.name {
+			return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
 		}
 	}
 
 	return missingResource.Props("Skill")
 })
 
-func selectSkills(s store.AppState) *[]api.Skill { return s.Skills }
+func selectSkills(s store.AppState) []api.Skill { return s.Skills }
 
-func skillOptions(records *[]api.Skill) []uicomponents.Option {
+func skillOptions(records []api.Skill) []uicomponents.Option {
 	if records == nil {
 		return nil
 	}
 
-	options := make([]uicomponents.Option, 0, len(*records))
-	for _, sk := range *records {
+	options := make([]uicomponents.Option, 0, len(records))
+	for _, sk := range records {
 		desc := format.CompactSingleLine(sk.Description, 0)
 		options = append(options, uicomponents.Option{
 			Value: sk.Name, Label: sk.Name, Description: desc,

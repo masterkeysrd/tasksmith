@@ -25,7 +25,7 @@ func TestSetupCommandRegistration(t *testing.T) {
 	}
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatal("expected transcript entry when client unavailable")
 	}
 }

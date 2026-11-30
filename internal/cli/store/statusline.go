@@ -102,9 +102,8 @@ func (s *Store) LoadStatusLine() {
 
 	var raw StatusLineConfig
 	if err := json.Unmarshal(data, &raw); err != nil {
-		s.statusLine.Set(func(state statusLineState) statusLineState {
+		s.statusLine.Update(func(state *statusLineState) {
 			state.dropped = []string{fmt.Sprintf("statusline.json: %v", err)}
-			return state
 		})
 
 		return
@@ -114,9 +113,7 @@ func (s *Store) LoadStatusLine() {
 
 func (s *Store) ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
 	cleaned, dropped := ValidateStatusLineConfig(cfg)
-	s.statusLine.Set(func(statusLineState) statusLineState {
-		return statusLineState{cfg: cleaned, dropped: dropped}
-	})
+	s.statusLine.Update(kites.Bind((*statusLineState).apply, statusLineState{cfg: cleaned, dropped: dropped}))
 
 	return dropped, nil
 }
@@ -141,9 +138,7 @@ func (s *Store) SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 		return dropped, err
 	}
-	s.statusLine.Set(func(statusLineState) statusLineState {
-		return statusLineState{cfg: cleaned, dropped: dropped}
-	})
+	s.statusLine.Update(kites.Bind((*statusLineState).apply, statusLineState{cfg: cleaned, dropped: dropped}))
 
 	return dropped, nil
 }
@@ -159,4 +154,8 @@ func (s *Store) GetStatusLineDropped() []string {
 func UseStatusLine() StatusLineConfig {
 	s := Use()
 	return kites.Use(s.statusLine, func(s statusLineState) StatusLineConfig { return s.cfg })
+}
+
+func (state *statusLineState) apply(next statusLineState) {
+	*state = next
 }

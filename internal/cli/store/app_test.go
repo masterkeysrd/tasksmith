@@ -120,7 +120,7 @@ func TestStoreAppWarnings(t *testing.T) {
 	assertWarnings := func() {
 		t.Helper()
 
-		if got := st.GetApp().Warnings; got == nil || !slices.Equal(*got, []string{routine, sandbox}) {
+		if got := st.GetApp().Warnings; got == nil || !slices.Equal(got, []string{routine, sandbox}) {
 			t.Fatalf("expected both workspace warnings once, got %v", got)
 		}
 
@@ -156,8 +156,8 @@ func TestStoreAppAgents(t *testing.T) {
 	st.SetWorkspaceAgents([]api.Agent{{Name: "main"}, {Name: "reviewer"}})
 
 	app := st.GetApp()
-	if app.Agents == nil || len(*app.Agents) != 2 || (*app.Agents)[0].Name != "main" ||
-		(*app.Agents)[1].Name != "reviewer" {
+	if len(app.Agents) != 2 || app.Agents[0].Name != "main" ||
+		app.Agents[1].Name != "reviewer" {
 		t.Fatalf("unexpected agents: %v", app.Agents)
 	}
 
@@ -241,7 +241,7 @@ func TestSetWorkspaceMCPServersReplacesCachedRoster(t *testing.T) {
 		cached := st.GetApp().MCPServers
 		if listing == nil {
 			if cached != nil {
-				t.Fatalf("empty roster did not clear the cache: %+v", *cached)
+				t.Fatalf("empty roster did not clear the cache: %+v", cached)
 			}
 
 			continue
@@ -251,8 +251,8 @@ func TestSetWorkspaceMCPServersReplacesCachedRoster(t *testing.T) {
 			t.Fatalf("missing cached roster for %+v", listing)
 		}
 
-		if !reflect.DeepEqual(*cached, listing) {
-			t.Fatalf("cached roster = %+v, want %+v", *cached, listing)
+		if !reflect.DeepEqual(cached, listing) {
+			t.Fatalf("cached roster = %+v, want %+v", cached, listing)
 		}
 	}
 }
@@ -266,7 +266,7 @@ func transcriptWarnings(t *testing.T, st *Store) []string {
 		return nil
 	}
 
-	for _, item := range *state.Items {
+	for _, item := range state.Items {
 		if item.Kind != TranscriptKindNotice {
 			continue
 		}
@@ -279,6 +279,19 @@ func transcriptWarnings(t *testing.T, st *Store) []string {
 	}
 
 	return warnings
+}
+
+func TestFetchedEmptyCaches(t *testing.T) {
+	st := testStore(t)
+	st.SetWorkspaceSkills([]api.Skill{})
+	st.SetWorkspaceWarnings([]string{})
+	st.SetWorkspaceMCPServers([]api.MCPServer{})
+	st.SetHint("updated")
+
+	app := st.GetApp()
+	if app.Skills == nil || app.Warnings == nil || app.MCPServers == nil {
+		t.Fatal("fetched-empty cache became unfetched")
+	}
 }
 
 func testStore(t testing.TB) *Store {

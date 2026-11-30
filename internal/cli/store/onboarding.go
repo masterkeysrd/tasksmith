@@ -26,7 +26,6 @@ const (
 
 // OnboardingState encapsulates the mutable draft state of the onboarding wizard.
 type OnboardingState struct {
-	Revision         int
 	Active           bool
 	IsSetupCmd       bool
 	Step             OnboardingStep
@@ -63,13 +62,6 @@ func (s *Store) GetOnboarding() OnboardingState {
 	return s.onboarding.Get()
 }
 
-func (s *Store) updateOnboarding(fn func(state *OnboardingState)) {
-	s.onboarding.Update(func(state *OnboardingState) {
-		state.Revision++
-		fn(state)
-	})
-}
-
 // StartOnboarding initializes the wizard with the workspace status.
 func (s *Store) StartOnboarding(wsPath string, status api.WorkspaceStatus, isSetupCmd bool) {
 	s.DismissWorkspaceTrust()
@@ -90,7 +82,6 @@ func (s *Store) StartOnboarding(wsPath string, status api.WorkspaceStatus, isSet
 
 	s.onboarding.Set(func(prev OnboardingState) OnboardingState {
 		return OnboardingState{
-			Revision:         prev.Revision + 1,
 			Active:           true,
 			IsSetupCmd:       isSetupCmd,
 			Step:             firstStep,
@@ -122,21 +113,25 @@ func defaultProviderFromStatus(status api.WorkspaceStatus) string {
 
 // SetOnboardingScope updates the draft provider scope ("user", "workspace", "project").
 func (s *Store) SetOnboardingScope(scope string) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		state.Scope = scope
-	})
+	s.onboarding.Update(kites.Bind((*OnboardingState).SetOnboardingScope, scope))
+}
+
+func (state *OnboardingState) SetOnboardingScope(scope string) {
+	state.Scope = scope
 }
 
 // SetOnboardingProvider selects a provider for the draft.
 func (s *Store) SetOnboardingProvider(provider string) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		state.SelectedProvider = provider
-	})
+	s.onboarding.Update(kites.Bind((*OnboardingState).SetOnboardingProvider, provider))
+}
+
+func (state *OnboardingState) SetOnboardingProvider(provider string) {
+	state.SelectedProvider = provider
 }
 
 // SetOnboardingCredentials updates the API key / endpoint for the draft.
 func (s *Store) SetOnboardingCredentials(apiKey, endpoint, authType, authEnv string) {
-	s.updateOnboarding(func(state *OnboardingState) {
+	s.onboarding.Update(func(state *OnboardingState) {
 		state.APIKey = apiKey
 		state.Endpoint = endpoint
 		state.AuthType = authType
@@ -147,7 +142,7 @@ func (s *Store) SetOnboardingCredentials(apiKey, endpoint, authType, authEnv str
 
 // SetOnboardingOAuth updates interactive OAuth progress in the store.
 func (s *Store) SetOnboardingOAuth(status, authURL, account, errMsg string) {
-	s.updateOnboarding(func(state *OnboardingState) {
+	s.onboarding.Update(func(state *OnboardingState) {
 		state.OAuthStatus = status
 		state.OAuthAuthURL = authURL
 		state.OAuthAccount = account
@@ -157,55 +152,63 @@ func (s *Store) SetOnboardingOAuth(status, authURL, account, errMsg string) {
 
 // SetOnboardingMode updates the default permission mode.
 func (s *Store) SetOnboardingMode(mode api.PermissionMode) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		state.DefaultMode = mode
-	})
+	s.onboarding.Update(kites.Bind((*OnboardingState).SetOnboardingMode, mode))
+}
+
+func (state *OnboardingState) SetOnboardingMode(mode api.PermissionMode) {
+	state.DefaultMode = mode
 }
 
 // ToggleOnboardingTool toggles a tool between enabled and disabled.
 func (s *Store) ToggleOnboardingTool(tool string) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		if state.DisabledTools == nil {
-			state.DisabledTools = make(map[string]bool)
-		}
+	s.onboarding.Update(kites.Bind((*OnboardingState).ToggleOnboardingTool, tool))
+}
 
-		if state.DisabledTools[tool] {
-			delete(state.DisabledTools, tool)
-		} else {
-			state.DisabledTools[tool] = true
-		}
-	})
+func (state *OnboardingState) ToggleOnboardingTool(tool string) {
+	if state.DisabledTools == nil {
+		state.DisabledTools = make(map[string]bool)
+	}
+
+	if state.DisabledTools[tool] {
+		delete(state.DisabledTools, tool)
+	} else {
+		state.DisabledTools[tool] = true
+	}
 }
 
 // ToggleOnboardingMCP toggles a global MCP server between enabled and disabled.
 func (s *Store) ToggleOnboardingMCP(mcp string) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		if state.DisabledMCPs == nil {
-			state.DisabledMCPs = make(map[string]bool)
-		}
+	s.onboarding.Update(kites.Bind((*OnboardingState).ToggleOnboardingMCP, mcp))
+}
 
-		if state.DisabledMCPs[mcp] {
-			delete(state.DisabledMCPs, mcp)
-		} else {
-			state.DisabledMCPs[mcp] = true
-		}
-	})
+func (state *OnboardingState) ToggleOnboardingMCP(mcp string) {
+	if state.DisabledMCPs == nil {
+		state.DisabledMCPs = make(map[string]bool)
+	}
+
+	if state.DisabledMCPs[mcp] {
+		delete(state.DisabledMCPs, mcp)
+	} else {
+		state.DisabledMCPs[mcp] = true
+	}
 }
 
 // GoToStep transitions directly to targetStep while recording current step in
 // history. The user scope has no repository, so nothing a tool-selection step
 // chooses could be written deterministically; it is skipped there.
 func (s *Store) GoToStep(targetStep OnboardingStep) {
-	s.updateOnboarding(func(state *OnboardingState) {
-		if targetStep == StepTools && state.Scope == "user" {
-			targetStep = StepReview
-		}
+	s.onboarding.Update(kites.Bind((*OnboardingState).GoToStep, targetStep))
+}
 
-		if state.Step != targetStep {
-			state.History = append(state.History, state.Step)
-			state.Step = targetStep
-		}
-	})
+func (state *OnboardingState) GoToStep(targetStep OnboardingStep) {
+	if targetStep == StepTools && state.Scope == "user" {
+		targetStep = StepReview
+	}
+
+	if state.Step != targetStep {
+		state.History = append(state.History, state.Step)
+		state.Step = targetStep
+	}
 }
 
 // GoBack pops the previous step from History, or cancels if history is empty.
@@ -215,7 +218,7 @@ func (s *Store) GoBack() bool {
 		return false
 	}
 	prev := state.History[len(state.History)-1]
-	s.updateOnboarding(func(snapshot *OnboardingState) {
+	s.onboarding.Update(func(snapshot *OnboardingState) {
 		snapshot.History = snapshot.History[:len(snapshot.History)-1]
 		snapshot.Step = prev
 	})
@@ -264,7 +267,7 @@ func (s *Store) FinishOnboarding(ctx context.Context, c *client.Client) error {
 	}
 	s.AppendSkippedPresetAliasNotices(result.SkippedPresetAliases)
 
-	s.updateOnboarding(func(snapshot *OnboardingState) {
+	s.onboarding.Update(func(snapshot *OnboardingState) {
 		snapshot.Step = StepDone
 		snapshot.Active = false
 		snapshot.Completed = true
@@ -276,10 +279,12 @@ func (s *Store) FinishOnboarding(ctx context.Context, c *client.Client) error {
 
 // CloseOnboarding closes the wizard without writing.
 func (s *Store) CloseOnboarding() {
-	s.updateOnboarding(func(state *OnboardingState) {
-		state.Active = false
-		state.Step = StepNone
-	})
+	s.onboarding.Update((*OnboardingState).CloseOnboarding)
+}
+
+func (state *OnboardingState) CloseOnboarding() {
+	state.Active = false
+	state.Step = StepNone
 }
 
 // IsProviderConfigured reports whether p has a detected key or is local ollama.

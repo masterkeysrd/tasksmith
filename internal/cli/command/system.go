@@ -636,7 +636,7 @@ func (r *Registry) handleAgent(args []string) error {
 		agentName := strings.TrimSpace(args[0])
 
 		if agents := r.store.GetApp().Agents; agents != nil {
-			for _, a := range *agents {
+			for _, a := range agents {
 				if a.Name == agentName {
 					if !a.CanHumanTrigger() {
 						return fmt.Errorf(

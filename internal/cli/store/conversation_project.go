@@ -108,21 +108,12 @@ func (acc *conversationAccumulator) publishLocked() {
 		}
 	}
 
-	var msgsPtr *[]Message
-
-	if len(streamMsgs) > 0 {
-		cp := make([]Message, len(streamMsgs))
-		copy(cp, streamMsgs)
-		msgsPtr = &cp
-	}
-
 	isStreaming := acc.status == StreamRunning || acc.status == StreamWaitingPermission ||
 		acc.status == StreamWaitingQuestion ||
 		acc.status == StreamWaitingPlanReview ||
 		acc.pendingUser != nil ||
 		acc.pendingCommand != "" ||
-		(msgsPtr != nil &&
-			len(*msgsPtr) > 0 &&
+		(len(streamMsgs) > 0 &&
 			acc.status != StreamIdle &&
 			acc.status != StreamCompleted &&
 			acc.status != StreamFailed)
@@ -145,20 +136,6 @@ func (acc *conversationAccumulator) publishLocked() {
 		}
 	} else if !isStreaming && !isWaiting && !isWaitingQuestion && !isWaitingPlanReview {
 		sessionStatus = api.StatusIdle
-	}
-
-	var queuePtr *[]api.QueueItem
-
-	if len(acc.queue) > 0 {
-		cp := slices.Clone(acc.queue)
-		queuePtr = &cp
-	}
-
-	var todosPtr *[]api.TodoItem
-
-	if len(acc.todos) > 0 {
-		cp := slices.Clone(acc.todos)
-		todosPtr = &cp
 	}
 
 	if isStreaming && !acc.wasStreaming {
@@ -188,15 +165,15 @@ func (acc *conversationAccumulator) publishLocked() {
 		BaseOutput:        baseOut,
 		CallInput:         callIn,
 		CallOutput:        callOut,
-		Messages:          msgsPtr,
+		Messages:          streamMsgs,
 		Streaming:         isStreaming,
 		WaitingPermission: isWaiting,
 		WaitingQuestion:   isWaitingQuestion,
 		WaitingPlanReview: isWaitingPlanReview,
 		Status:            sessionStatus,
 		PendingCommand:    acc.pendingCommand,
-		Queue:             queuePtr,
-		Todos:             todosPtr,
+		Queue:             append([]api.QueueItem(nil), acc.queue...),
+		Todos:             append([]api.TodoItem(nil), acc.todos...),
 		Delegated:         delegated,
 		TurnFailed:        acc.status == StreamFailed && acc.err != nil,
 	})

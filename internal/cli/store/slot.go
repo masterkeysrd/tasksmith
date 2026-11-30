@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,23 +62,16 @@ type SlotItem struct {
 // SlotState holds the FIFO queue of SlotItems and the currently active front item.
 type SlotState struct {
 	Active *SlotItem
-	Queue  *[]SlotItem
+	Queue  []SlotItem
 }
 
-func normalizeSlotState(items []SlotItem) SlotState {
+func (state *SlotState) setQueue(items []SlotItem) {
 	if len(items) == 0 {
-		return SlotState{
-			Active: nil,
-			Queue:  nil,
-		}
+		*state = SlotState{}
+		return
 	}
-	q := make([]SlotItem, len(items))
-	copy(q, items)
-
-	return SlotState{
-		Active: &q[0],
-		Queue:  &q,
-	}
+	state.Queue = items
+	state.Active = &items[0]
 }
 
 // UseSlot subscribes a component to a selection from SlotState.
@@ -119,22 +113,19 @@ func (s *Store) EnqueueSlot(item SlotItem) {
 	if strings.TrimSpace(item.ID) == "" {
 		item.ID = "slot-" + strconv.FormatUint(s.nextSlotID.Add(1), 10)
 	}
-	s.slot.Set(func(state SlotState) SlotState {
-		var current []SlotItem
-		if state.Queue != nil {
-			current = append(current, *state.Queue...)
-		}
+	s.slot.Update(kites.Bind((*SlotState).EnqueueSlot, item))
+}
 
-		for i, existing := range current {
-			if existing.ID == item.ID {
-				current[i] = item
-				return normalizeSlotState(current)
-			}
-		}
-		current = append(current, item)
+func (state *SlotState) EnqueueSlot(item SlotItem) {
+	for i, existing := range state.Queue {
+		if existing.ID == item.ID {
+			state.Queue[i] = item
+			state.setQueue(state.Queue)
 
-		return normalizeSlotState(current)
-	})
+			return
+		}
+	}
+	state.setQueue(append(state.Queue, item))
 }
 
 // RemoveSlot removes the item with matching ID from the slot queue.
@@ -142,45 +133,34 @@ func (s *Store) RemoveSlot(id string) {
 	if id == "" {
 		return
 	}
-	s.slot.Set(func(state SlotState) SlotState {
-		if state.Queue == nil || len(*state.Queue) == 0 {
-			return state
-		}
-		var current []SlotItem
+	s.slot.Update(kites.Bind((*SlotState).RemoveSlot, id))
+}
 
-		found := false
-		for _, item := range *state.Queue {
-			if !found && item.ID == id {
-				found = true
-				continue
-			}
-			current = append(current, item)
+func (state *SlotState) RemoveSlot(id string) {
+	for i, item := range state.Queue {
+		if item.ID == id {
+			state.setQueue(slices.Delete(state.Queue, i, i+1))
+			return
 		}
-
-		if !found {
-			return state
-		}
-
-		return normalizeSlotState(current)
-	})
+	}
 }
 
 // DequeueSlot removes the front item from the slot queue if non-empty.
 func (s *Store) DequeueSlot() {
-	s.slot.Set(func(state SlotState) SlotState {
-		if state.Queue == nil || len(*state.Queue) == 0 {
-			return state
-		}
+	s.slot.Update((*SlotState).DequeueSlot)
+}
 
-		return normalizeSlotState((*state.Queue)[1:])
-	})
+func (state *SlotState) DequeueSlot() {
+	if len(state.Queue) == 0 {
+		return
+	}
+
+	state.setQueue(state.Queue[1:])
 }
 
 // ClearSlot resets SlotState to empty.
 func (s *Store) ClearSlot() {
-	s.slot.Set(func(SlotState) SlotState {
-		return SlotState{}
-	})
+	s.slot.Reset()
 }
 
 // SetProviderAuthLauncher registers the callback invoked when the inline

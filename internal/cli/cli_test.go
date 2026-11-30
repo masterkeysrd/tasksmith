@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,7 @@ func TestAppStoreIsolation(t *testing.T) {
 	}
 
 	if st.GetApp().Version != initialVersion ||
-		st.GetTranscript() != initialTranscript ||
+		!reflect.DeepEqual(st.GetTranscript(), initialTranscript) ||
 		st.GetSlot().Active != initialSlot {
 		t.Fatal("first app interaction changed the unmounted store")
 	}
@@ -775,10 +776,10 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 
 	waitFor(t, func() bool {
 		items := ui.GetTranscript().Items
-		return items != nil && len(*items) >= 3
+		return len(items) >= 3
 	}, 2*time.Second, "transcript to load header and timeline entries")
 
-	items := *ui.GetTranscript().Items
+	items := ui.GetTranscript().Items
 	if items[0].Kind != store.TranscriptKindHeader {
 		t.Fatalf("expected items[0] to be header, got %s", items[0].Kind)
 	}

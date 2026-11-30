@@ -40,8 +40,8 @@ type Warning struct {
 }
 
 type warningSources struct {
-	workspace *[]string
-	mcp       *[]api.MCPServer
+	workspace []string
+	mcp       []api.MCPServer
 }
 
 func UseWarnings() []Warning {
@@ -55,17 +55,13 @@ func UseWarnings() []Warning {
 func (s warningSources) warnings() []Warning {
 	var warnings []Warning
 
-	if s.workspace != nil {
-		for _, message := range *s.workspace {
-			warnings = append(warnings, Warning{Source: "Workspace", Message: message})
-		}
+	for _, message := range s.workspace {
+		warnings = append(warnings, Warning{Source: "Workspace", Message: message})
 	}
 
-	if s.mcp != nil {
-		for _, server := range *s.mcp {
-			if message := MCPServerWarning(server); message != "" {
-				warnings = append(warnings, Warning{Source: "MCP", Message: message})
-			}
+	for _, server := range s.mcp {
+		if message := MCPServerWarning(server); message != "" {
+			warnings = append(warnings, Warning{Source: "MCP", Message: message})
 		}
 	}
 

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -43,8 +44,8 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 	}
 	if first.GetSlot().Active != nil ||
 		items == nil ||
-		len(*items) != 1 ||
-		(*items)[0].Data != want {
+		len(items) != 1 ||
+		items[0].Data != want {
 		t.Fatalf("dismissal did not close the first slot and record its command output: %v", items)
 	}
 
@@ -57,8 +58,8 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 		t.Fatal("dismissal changed the second store")
 	}
 
-	if unmounted.GetSlot() != initialSlot ||
-		unmounted.GetTranscript().Items != initialItems {
+	if !reflect.DeepEqual(unmounted.GetSlot(), initialSlot) ||
+		!reflect.DeepEqual(unmounted.GetTranscript().Items, initialItems) {
 		t.Fatal("warning actions changed the unmounted store")
 	}
 }
@@ -73,7 +74,7 @@ func TestWarningsView(t *testing.T) {
 	OpenWarnings(st)
 	OpenWarnings(st)
 
-	if q := st.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].Kind != store.SlotKindPicker {
+	if q := st.GetSlot().Queue; len(q) != 1 || q[0].Kind != store.SlotKindPicker {
 		t.Fatalf("expected one picker after two opens, got %v", q)
 	}
 

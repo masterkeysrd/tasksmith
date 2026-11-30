@@ -73,7 +73,7 @@ func (r *Registry) handleWorkspace(args []string) error {
 
 func workspaceHasHistory(st *store.Store) bool {
 	stream := st.GetStream()
-	if (stream.Messages != nil && len(*stream.Messages) > 0) || (stream.Streaming && stream.PendingCommand == "") {
+	if len(stream.Messages) > 0 || (stream.Streaming && stream.PendingCommand == "") {
 		return true
 	}
 
@@ -91,11 +91,9 @@ func workspaceHasHistory(st *store.Store) bool {
 		return true
 	}
 
-	if items := st.GetTranscript().Items; items != nil {
-		for _, item := range *items {
-			if item.Kind == store.TranscriptKindMessage {
-				return true
-			}
+	for _, item := range st.GetTranscript().Items {
+		if item.Kind == store.TranscriptKindMessage {
+			return true
 		}
 	}
 

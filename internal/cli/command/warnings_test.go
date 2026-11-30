@@ -29,8 +29,8 @@ func TestWarningsCommand(t *testing.T) {
 		}
 	}
 
-	if q := st.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].ID != "slot-warnings" ||
-		(*q)[0].Kind != store.SlotKindPicker {
+	if q := st.GetSlot().Queue; len(q) != 1 || q[0].ID != "slot-warnings" ||
+		q[0].Kind != store.SlotKindPicker {
 		t.Fatalf("expected one warnings picker, got %v", q)
 	}
 }

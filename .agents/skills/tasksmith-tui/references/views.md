@@ -71,11 +71,11 @@ func SkillsBrowser(slotID string) kitex.Node {
 
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	skillsPtr := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
+	skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
 	scrollPos, setScrollPos := kitex.UseState(0)
 
 	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if skillsPtr != nil {
+		if skills != nil {
 			return
 		}
 
@@ -88,7 +88,7 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 		if err == nil && ctx.Err() == nil {
 			st.SetWorkspaceSkills(sks)
 		}
-	}, st, skillsPtr == nil)
+	}, st, skills == nil)
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(slotID) }},

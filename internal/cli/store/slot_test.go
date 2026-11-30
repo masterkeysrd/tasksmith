@@ -44,7 +44,7 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 		t.Fatalf("expected Active to be item-1, got %+v", s.Active)
 	}
 
-	if s.Queue == nil || len(*s.Queue) != 1 {
+	if len(s.Queue) != 1 {
 		t.Fatalf("expected queue length 1, got %+v", s.Queue)
 	}
 
@@ -56,12 +56,12 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 		t.Fatalf("expected Active to still be item-1, got %+v", s.Active)
 	}
 
-	if s.Queue == nil || len(*s.Queue) != 3 {
+	if len(s.Queue) != 3 {
 		t.Fatalf("expected queue length 3, got %+v", s.Queue)
 	}
 
-	if (*s.Queue)[0].ID != "item-1" || (*s.Queue)[1].ID != "item-2" || (*s.Queue)[2].ID != "item-3" {
-		t.Fatalf("queue items not in FIFO order: %+v", *s.Queue)
+	if s.Queue[0].ID != "item-1" || s.Queue[1].ID != "item-2" || s.Queue[2].ID != "item-3" {
+		t.Fatalf("queue items not in FIFO order: %+v", s.Queue)
 	}
 
 	// Dequeue item-1 -> item-2 becomes active
@@ -72,7 +72,7 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 		t.Fatalf("expected Active to advance to item-2, got %+v", s.Active)
 	}
 
-	if s.Queue == nil || len(*s.Queue) != 2 {
+	if len(s.Queue) != 2 {
 		t.Fatalf("expected queue length 2, got %+v", s.Queue)
 	}
 
@@ -84,7 +84,7 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 		t.Fatalf("expected Active to advance to item-3, got %+v", s.Active)
 	}
 
-	if s.Queue == nil || len(*s.Queue) != 1 {
+	if len(s.Queue) != 1 {
 		t.Fatalf("expected queue length 1, got %+v", s.Queue)
 	}
 
@@ -146,8 +146,8 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 	st.EnqueueSlot(item1Updated)
 
 	s = st.GetSlot()
-	if s.Queue == nil || len(*s.Queue) != 1 {
-		t.Fatalf("expected queue length 1 after re-enqueueing duplicate ID, got %d", len(*s.Queue))
+	if len(s.Queue) != 1 {
+		t.Fatalf("expected queue length 1 after re-enqueueing duplicate ID, got %d", len(s.Queue))
 	}
 
 	if s.Active == nil || s.Active.Data != "updated-data" {
@@ -162,12 +162,12 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 	st.EnqueueSlot(item2Updated)
 
 	s = st.GetSlot()
-	if len(*s.Queue) != 2 {
-		t.Fatalf("expected queue length 2, got %d", len(*s.Queue))
+	if len(s.Queue) != 2 {
+		t.Fatalf("expected queue length 2, got %d", len(s.Queue))
 	}
 
-	if (*s.Queue)[1].Data != "perm-updated" {
-		t.Fatalf("expected queue[1] data to be perm-updated, got %+v", (*s.Queue)[1])
+	if s.Queue[1].Data != "perm-updated" {
+		t.Fatalf("expected queue[1] data to be perm-updated, got %+v", s.Queue[1])
 	}
 
 	// Empty ID should not deduplicate
@@ -175,8 +175,8 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 	st.EnqueueSlot(SlotItem{ID: "", Kind: SlotKindAutocomplete, Data: "auto-2"})
 
 	s = st.GetSlot()
-	if len(*s.Queue) != 4 {
-		t.Fatalf("expected queue length 4 when enqueuing empty IDs, got %d", len(*s.Queue))
+	if len(s.Queue) != 4 {
+		t.Fatalf("expected queue length 4 when enqueuing empty IDs, got %d", len(s.Queue))
 	}
 }
 
@@ -209,24 +209,24 @@ func TestSlotRemoveSlot(t *testing.T) {
 	st.RemoveSlot("B")
 
 	s := st.GetSlot()
-	if len(*s.Queue) != 2 {
-		t.Fatalf("expected queue length 2 after removing middle item, got %d", len(*s.Queue))
+	if len(s.Queue) != 2 {
+		t.Fatalf("expected queue length 2 after removing middle item, got %d", len(s.Queue))
 	}
 
 	if s.Active == nil || s.Active.ID != "A" {
 		t.Fatalf("expected Active to remain A, got %+v", s.Active)
 	}
 
-	if (*s.Queue)[0].ID != "A" || (*s.Queue)[1].ID != "C" {
-		t.Fatalf("expected queue [A, C], got %+v", *s.Queue)
+	if s.Queue[0].ID != "A" || s.Queue[1].ID != "C" {
+		t.Fatalf("expected queue [A, C], got %+v", s.Queue)
 	}
 
 	// Remove head item ("A") -> Active should advance to "C"
 	st.RemoveSlot("A")
 
 	s = st.GetSlot()
-	if len(*s.Queue) != 1 {
-		t.Fatalf("expected queue length 1 after removing head item, got %d", len(*s.Queue))
+	if len(s.Queue) != 1 {
+		t.Fatalf("expected queue length 1 after removing head item, got %d", len(s.Queue))
 	}
 
 	if s.Active == nil || s.Active.ID != "C" {
@@ -246,7 +246,7 @@ func TestSlotRemoveSlot(t *testing.T) {
 	st.RemoveSlot("does-not-exist")
 
 	s = st.GetSlot()
-	if len(*s.Queue) != 1 || s.Active.ID != "A" {
+	if len(s.Queue) != 1 || s.Active.ID != "A" {
 		t.Fatalf("expected queue to remain unchanged after removing non-existent ID")
 	}
 }

@@ -108,14 +108,14 @@ func TestDaemonSubcommands(t *testing.T) {
 	deadline := time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
 		items := st.GetTranscript().Items
-		if items != nil && len(*items) >= 2 {
+		if len(items) >= 2 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) < 2 {
+	if len(items) < 2 {
 		t.Fatal("expected transcript items after /daemon restart")
 	}
 
@@ -128,13 +128,13 @@ func TestDaemonSubcommands(t *testing.T) {
 	deadline = time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
 		items = st.GetTranscript().Items
-		if items != nil && len(*items) >= 2 {
+		if len(items) >= 2 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if items == nil || len(*items) < 2 {
+	if len(items) < 2 {
 		t.Fatal("expected transcript items after /daemon start")
 	}
 
@@ -147,13 +147,13 @@ func TestDaemonSubcommands(t *testing.T) {
 	deadline = time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
 		items = st.GetTranscript().Items
-		if items != nil && len(*items) > 0 {
+		if len(items) > 0 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatal("expected transcript item after /daemon stop")
 	}
 }

@@ -30,14 +30,9 @@ func (s *Store) OpenSubagent(subagentID string) {
 
 // UseSubagents subscribes a component to the active session's child subagents.
 func UseSubagents() []api.Session {
-	subs := UseSession(func(s SessionState) *[]api.Session {
+	return UseSession(func(s SessionState) []api.Session {
 		return s.Subagents
 	})
-	if subs == nil {
-		return nil
-	}
-
-	return *subs
 }
 
 // IsCommandDelegatedSubagent reports whether sub represents a user-invoked
@@ -95,12 +90,7 @@ func UseWaitingSubagents() []api.Session {
 
 // GetSubagents returns a snapshot of child subagents for the active session.
 func (s *Store) GetSubagents() []api.Session {
-	st := s.GetSession()
-	if st.Subagents == nil {
-		return nil
-	}
-
-	return *st.Subagents
+	return s.GetSession().Subagents
 }
 
 // GetRunningSubagents returns a snapshot of running subagents for the active session.
@@ -153,11 +143,7 @@ func (s *Store) GetWaitingSubagents() []api.Session {
 // UpsertSubagent updates an existing child subagent in SessionState by ID, or appends it.
 func (s *Store) UpsertSubagent(sub api.Session) {
 	s.session.Set(func(state SessionState) SessionState {
-		var current []api.Session
-		if state.Subagents != nil {
-			current = make([]api.Session, len(*state.Subagents))
-			copy(current, *state.Subagents)
-		}
+		current := state.Subagents
 		found := false
 
 		for i, existing := range current {
@@ -173,7 +159,7 @@ func (s *Store) UpsertSubagent(sub api.Session) {
 			current = append(current, sub)
 		}
 
-		state.Subagents = &current
+		state.Subagents = current
 		if state.Session != nil {
 			state.Session.Subagents = current
 		}
@@ -217,8 +203,8 @@ func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRe
 		if state.Subagents == nil {
 			return state
 		}
-		subs := make([]api.Session, len(*state.Subagents))
-		copy(subs, *state.Subagents)
+		subs := make([]api.Session, len(state.Subagents))
+		copy(subs, state.Subagents)
 
 		for i := range subs {
 			if subs[i].ID == subagentID {
@@ -237,7 +223,7 @@ func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRe
 			}
 		}
 
-		state.Subagents = &subs
+		state.Subagents = subs
 		if state.Session != nil {
 			state.Session.Subagents = subs
 		}
@@ -284,8 +270,8 @@ func (s *Store) SubmitSubagentQuestion(
 		if state.Subagents == nil {
 			return state
 		}
-		subs := make([]api.Session, len(*state.Subagents))
-		copy(subs, *state.Subagents)
+		subs := make([]api.Session, len(state.Subagents))
+		copy(subs, state.Subagents)
 
 		for i := range subs {
 			if subs[i].ID == subagentID {
@@ -304,7 +290,7 @@ func (s *Store) SubmitSubagentQuestion(
 			}
 		}
 
-		state.Subagents = &subs
+		state.Subagents = subs
 		if state.Session != nil {
 			state.Session.Subagents = subs
 		}
@@ -360,7 +346,7 @@ func (s *Store) SubmitSubagentPlanReview(
 					return state
 				}
 
-				subs := slices.Clone(*state.Subagents)
+				subs := slices.Clone(state.Subagents)
 				for i := range subs {
 					sub := &subs[i]
 					if sub.ID != id {
@@ -377,7 +363,7 @@ func (s *Store) SubmitSubagentPlanReview(
 						sub.Status = api.StatusExecuting
 					}
 
-					state.Subagents = &subs
+					state.Subagents = subs
 					if state.Session != nil {
 						parent := *state.Session
 						parent.Subagents = subs

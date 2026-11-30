@@ -155,7 +155,7 @@ func TestCommandExecute(t *testing.T) {
 		}
 
 		items := st.GetTranscript().Items
-		if items == nil || len(*items) == 0 {
+		if len(items) == 0 {
 			t.Fatalf("expected pending user prompt in transcript after /plan <prompt>")
 		}
 	})
@@ -477,11 +477,11 @@ func TestCompactAndContextCommands(t *testing.T) {
 		}
 
 		tr := st.GetTranscript()
-		if tr.Items == nil || len(*tr.Items) == 0 {
+		if len(tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /compact in draft mode")
 		}
 
-		last := (*tr.Items)[len(*tr.Items)-1]
+		last := tr.Items[len(tr.Items)-1]
 		if last.Kind != store.TranscriptKindNotice {
 			t.Errorf("expected Notice transcript item, got %v", last.Kind)
 		}
@@ -500,11 +500,11 @@ func TestCompactAndContextCommands(t *testing.T) {
 		}
 
 		tr := st.GetTranscript()
-		if tr.Items == nil || len(*tr.Items) == 0 {
+		if len(tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /context")
 		}
 
-		last := (*tr.Items)[len(*tr.Items)-1]
+		last := tr.Items[len(tr.Items)-1]
 		if last.Kind != store.TranscriptKindContextUsage {
 			t.Fatalf("expected TranscriptKindContextUsage, got %v", last.Kind)
 		}
@@ -827,7 +827,7 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 			app := testutils.NewApp(t, store.Provider(st, host()), 110, 30)
 			app.WaitFor(func(string) bool {
 				items := st.GetTranscript().Items
-				return items != nil && len(*items) == 1
+				return len(items) == 1
 			})
 
 			setOpen(false)
@@ -838,7 +838,7 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 			app.WaitFor(func(out string) bool { return strings.Contains(out, "recovered-item") })
 
 			items := st.GetTranscript().Items
-			if items == nil || len(*items) != 1 {
+			if len(items) != 1 {
 				t.Fatalf("expected 1 logged error after reopen recovery, got %v", items)
 			}
 		})

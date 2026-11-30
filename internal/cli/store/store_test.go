@@ -58,16 +58,16 @@ func TestStoreIsolation(t *testing.T) {
 		if slot.Active == nil ||
 			slot.Active.ID != "slot-1" ||
 			slot.Active.Data != name ||
-			len(*slot.Queue) != 1 {
+			len(slot.Queue) != 1 {
 			t.Errorf("%s: unexpected slot %+v", name, slot)
 		}
 
 		items := s.GetTranscript().Items
-		if items == nil || len(*items) != 1 || (*items)[0].Data != (store.NoticeData{Text: name}) {
+		if len(items) != 1 || items[0].Data != (store.NoticeData{Text: name}) {
 			t.Errorf("%s: transcript %v", name, items)
 		}
 
-		if q := s.GetStream().Queue; q == nil || len(*q) != 1 || (*q)[0].ID != name {
+		if q := s.GetStream().Queue; len(q) != 1 || q[0].ID != name {
 			t.Errorf("%s: stream queue %v", name, q)
 		}
 
@@ -91,19 +91,15 @@ func TestStoreProviderSelectors(t *testing.T) {
 		hint := store.UseApp(func(state store.AppState) string { return state.Hint })
 		sess := store.UseSession(func(state store.SessionState) *api.Session { return state.Session })
 		queue := store.UseStream(func(state store.StreamState) []api.QueueItem {
-			if state.Queue == nil {
-				return nil
-			}
-
-			return *state.Queue
+			return state.Queue
 		})
-		items := store.UseTranscript(func(state store.TranscriptState) *[]store.TranscriptItem { return state.Items })
+		items := store.UseTranscript(func(state store.TranscriptState) []store.TranscriptItem { return state.Items })
 
-		if sess == nil || items == nil || len(queue) == 0 || len(*items) == 0 {
+		if sess == nil || len(queue) == 0 || len(items) == 0 {
 			return kitex.Text("missing instance state")
 		}
 
-		notice, _ := (*items)[0].Data.(store.NoticeData)
+		notice, _ := items[0].Data.(store.NoticeData)
 		parts := []string{hint, sess.ID, queue[0].ID, notice.Text}
 
 		return kitex.Text(strings.Join(parts, " "))

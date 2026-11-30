@@ -152,7 +152,7 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 	items := st.GetTranscript().Items
 	var all []Message
 
-	for _, item := range *items {
+	for _, item := range items {
 		if item.ID == "m1" && item.Kind == TranscriptKindMessage {
 			all = append(all, item.Data.(Message))
 		}

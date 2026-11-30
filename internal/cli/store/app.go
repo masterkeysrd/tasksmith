@@ -36,19 +36,19 @@ type AppState struct {
 	Workspace     string
 	IsRestricted  bool
 	Branch        string
-	Warnings      *[]string
-	Agents        *[]api.Agent
-	Commands      *[]api.Command
-	Skills        *[]api.Skill
+	Warnings      []string
+	Agents        []api.Agent
+	Commands      []api.Command
+	Skills        []api.Skill
 	// MCPServers holds the last retrieved MCP server listing, including live
 	// connection status and everything discovered on each server.
-	MCPServers         *[]api.MCPServer
+	MCPServers         []api.MCPServer
 	DefaultAgent       string
 	DaemonStatus       DaemonStatus
 	DaemonStatusDetail string
 	DaemonRetryAttempt int
 	DaemonNextRetry    time.Time
-	SandboxWarnings    *[]string
+	SandboxWarnings    []string
 }
 
 // UseApp subscribes a component to a selection from AppState.
@@ -75,22 +75,18 @@ func (s *Store) SetHeaderMeta(version, workspace string) {
 		}
 	}
 
-	s.app.Set(func(state AppState) AppState {
+	s.app.Update(func(state *AppState) {
 		state.Version = version
 		state.Workspace = workspace
 		state.Branch = branch
-
-		return state
 	})
 }
 
 func (s *Store) SetWorkspaceRestricted(restricted bool) bool {
 	var changed bool
-	s.app.Set(func(state AppState) AppState {
+	s.app.Update(func(state *AppState) {
 		changed = state.IsRestricted != restricted
 		state.IsRestricted = restricted
-
-		return state
 	})
 
 	return changed
@@ -98,26 +94,29 @@ func (s *Store) SetWorkspaceRestricted(restricted bool) bool {
 
 // SetCtrlCPending updates the Ctrl+C exit confirmation state.
 func (s *Store) SetCtrlCPending(pending bool) {
-	s.app.Set(func(state AppState) AppState {
-		state.CtrlCPending = pending
-		return state
-	})
+	s.app.Update(kites.Bind((*AppState).SetCtrlCPending, pending))
+}
+
+func (state *AppState) SetCtrlCPending(pending bool) {
+	state.CtrlCPending = pending
 }
 
 // RequestExit requests the REPL application to terminate.
 func (s *Store) RequestExit() {
-	s.app.Set(func(state AppState) AppState {
-		state.ExitRequested = true
-		return state
-	})
+	s.app.Update((*AppState).RequestExit)
+}
+
+func (state *AppState) RequestExit() {
+	state.ExitRequested = true
 }
 
 // SetHint updates the status line hint.
 func (s *Store) SetHint(hint string) {
-	s.app.Set(func(state AppState) AppState {
-		state.Hint = hint
-		return state
-	})
+	s.app.Update(kites.Bind((*AppState).SetHint, hint))
+}
+
+func (state *AppState) SetHint(hint string) {
+	state.Hint = hint
 }
 
 // UseHint sets the status line hint while hint is non-empty and the calling
@@ -143,16 +142,14 @@ func UseHint(hint string) {
 
 // SetWorkspaceWarnings updates the warning view and the sandbox-only header warnings.
 func (s *Store) SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
-	s.app.Set(func(state AppState) AppState {
-		state.Warnings = warningSnapshot(state.Warnings, warnings)
-		state.SandboxWarnings = warningSnapshot(state.SandboxWarnings, sandboxWarnings)
-
-		return state
+	s.app.Update(func(state *AppState) {
+		state.Warnings = uniqueWarnings(warnings)
+		state.SandboxWarnings = uniqueWarnings(sandboxWarnings)
 	})
 }
 
-func warningSnapshot(previous *[]string, warnings []string) *[]string {
-	if len(warnings) == 0 {
+func uniqueWarnings(warnings []string) []string {
+	if warnings == nil {
 		return nil
 	}
 
@@ -163,96 +160,53 @@ func warningSnapshot(previous *[]string, warnings []string) *[]string {
 		}
 	}
 
-	if previous != nil && slices.Equal(*previous, unique) {
-		return previous
-	}
-
-	return &unique
+	return unique
 }
 
 // SetWorkspaceAgents updates the workspace agents in AppState.
 func (s *Store) SetWorkspaceAgents(agents []api.Agent) {
-	s.app.Set(func(state AppState) AppState {
-		if len(agents) == 0 {
-			if state.Agents == nil {
-				return state
-			}
-			state.Agents = nil
+	s.app.Update(kites.Bind((*AppState).SetWorkspaceAgents, agents))
+}
 
-			return state
-		}
-		a := slices.Clone(agents)
-		state.Agents = &a
-
-		return state
-	})
+func (state *AppState) SetWorkspaceAgents(agents []api.Agent) {
+	state.Agents = slices.Clone(agents)
 }
 
 // SetWorkspaceCommands updates the workspace commands in AppState.
 func (s *Store) SetWorkspaceCommands(commands []api.Command) {
-	s.app.Set(func(state AppState) AppState {
-		if len(commands) == 0 {
-			if state.Commands == nil {
-				return state
-			}
-			state.Commands = nil
+	s.app.Update(kites.Bind((*AppState).SetWorkspaceCommands, commands))
+}
 
-			return state
-		}
-		c := slices.Clone(commands)
-		state.Commands = &c
-
-		return state
-	})
+func (state *AppState) SetWorkspaceCommands(commands []api.Command) {
+	state.Commands = slices.Clone(commands)
 }
 
 // SetWorkspaceSkills updates the workspace skills in AppState.
 func (s *Store) SetWorkspaceSkills(skills []api.Skill) {
-	s.app.Set(func(state AppState) AppState {
-		if len(skills) == 0 {
-			if state.Skills == nil {
-				return state
-			}
-			state.Skills = nil
+	s.app.Update(kites.Bind((*AppState).SetWorkspaceSkills, skills))
+}
 
-			return state
-		}
-		sk := slices.Clone(skills)
-		state.Skills = &sk
-
-		return state
-	})
+func (state *AppState) SetWorkspaceSkills(skills []api.Skill) {
+	state.Skills = slices.Clone(skills)
 }
 
 // SetWorkspaceMCPServers replaces the cached listing used by the warnings view and MCP tools.
 func (s *Store) SetWorkspaceMCPServers(servers []api.MCPServer) {
-	s.app.Set(func(state AppState) AppState {
-		if len(servers) == 0 {
-			if state.MCPServers == nil {
-				return state
-			}
-			state.MCPServers = nil
+	s.app.Update(kites.Bind((*AppState).SetWorkspaceMCPServers, servers))
+}
 
-			return state
-		}
-		sm := slices.Clone(servers)
-		state.MCPServers = &sm
-
-		return state
-	})
+func (state *AppState) SetWorkspaceMCPServers(servers []api.MCPServer) {
+	state.MCPServers = slices.Clone(servers)
 }
 
 // SetDefaultAgent records the workspace's default agent name in AppState. It is
 // the agent used for tool status classification when the session has none.
 func (s *Store) SetDefaultAgent(agent string) {
-	s.app.Set(func(state AppState) AppState {
-		if state.DefaultAgent == agent {
-			return state
-		}
-		state.DefaultAgent = agent
+	s.app.Update(kites.Bind((*AppState).SetDefaultAgent, agent))
+}
 
-		return state
-	})
+func (state *AppState) SetDefaultAgent(agent string) {
+	state.DefaultAgent = agent
 }
 
 // SetDaemonStatus updates the daemon connection status in AppState.
@@ -261,13 +215,11 @@ func (s *Store) SetDaemonStatus(status DaemonStatus) {
 }
 
 func (s *Store) SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
-	s.app.Set(func(state AppState) AppState {
+	s.app.Update(func(state *AppState) {
 		state.DaemonStatus = status
 		state.DaemonStatusDetail = detail
 		state.DaemonRetryAttempt = attempt
 		state.DaemonNextRetry = nextRetry
-
-		return state
 	})
 }
 
@@ -298,15 +250,17 @@ func UseDaemonStatus() DaemonStatus {
 
 // ResetApp resets AppState to its default values while preserving version, workspace, and warnings.
 func (s *Store) ResetApp() {
-	s.app.Set(func(state AppState) AppState {
-		return AppState{
-			Hint:            DefaultHint,
-			Version:         state.Version,
-			Workspace:       state.Workspace,
-			Branch:          state.Branch,
-			Warnings:        state.Warnings,
-			SandboxWarnings: state.SandboxWarnings,
-			DaemonStatus:    DaemonConnected,
-		}
-	})
+	s.app.Update((*AppState).ResetApp)
+}
+
+func (state *AppState) ResetApp() {
+	*state = AppState{
+		Hint:            DefaultHint,
+		Version:         state.Version,
+		Workspace:       state.Workspace,
+		Branch:          state.Branch,
+		Warnings:        state.Warnings,
+		SandboxWarnings: state.SandboxWarnings,
+		DaemonStatus:    DaemonConnected,
+	}
 }

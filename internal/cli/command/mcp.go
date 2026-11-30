@@ -517,10 +517,7 @@ func resolveMCPSubmission(
 		return mcpTarget{}, "", false, nil
 	}
 
-	var servers []api.MCPServer
-	if cached := st.GetApp().MCPServers; cached != nil {
-		servers = *cached
-	}
+	servers := st.GetApp().MCPServers
 
 	if len(spans) > 1 {
 		// Multiple references are permitted only when every reference on a known
@@ -631,7 +628,7 @@ func (r *Registry) SubmitMCPReference(text string, attachments ...api.Attachment
 
 		server, kind, item, _, ok := parseMCPRef(ref)
 		if servers := r.store.GetApp().MCPServers; ok && servers != nil {
-			if target, found := mcpTargetFor(*servers, server, kind, item); found && !target.allowed {
+			if target, found := mcpTargetFor(servers, server, kind, item); found && !target.allowed {
 				target.attachments = attachments
 				target.rawText = text
 				confirmMCPSubmission(r.store, target, strings.TrimSpace(strings.TrimPrefix(text, ref)))
@@ -1001,8 +998,8 @@ func (r *Registry) mcpServerNameSources() []autocomplete.Source {
 // fetchMCPServers returns the cached listing when present and otherwise asks
 // the daemon, caching whatever comes back.
 func fetchMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
-	if cached := st.GetApp().MCPServers; cached != nil && len(*cached) > 0 {
-		return *cached, nil
+	if cached := st.GetApp().MCPServers; cached != nil {
+		return cached, nil
 	}
 
 	c := st.Client()

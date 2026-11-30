@@ -94,15 +94,15 @@ const (
 
 // StreamState holds the active stream of in-flight messages and execution status.
 type StreamState struct {
-	Messages          *[]Message
+	Messages          []Message
 	Streaming         bool
 	WaitingPermission bool
 	WaitingQuestion   bool
 	WaitingPlanReview bool
 	Status            api.SessionStatus
 	PendingCommand    string
-	Queue             *[]api.QueueItem
-	Todos             *[]api.TodoItem
+	Queue             []api.QueueItem
+	Todos             []api.TodoItem
 
 	// Delegated reports that this session is waiting on child subagents rather
 	// than running a turn of its own, so the work shown as in flight belongs to
@@ -151,9 +151,7 @@ func UseIsStreaming() bool {
 // ResetStream resets StreamState to its initial empty state.
 func (s *Store) ResetStream() {
 	s.conversation.reset()
-	s.stream.Set(func(StreamState) StreamState {
-		return StreamState{}
-	})
+	s.stream.Reset()
 }
 
 // ApplyEvent applies an API SSE event to the active conversation stream.

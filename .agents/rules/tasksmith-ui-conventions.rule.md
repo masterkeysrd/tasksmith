@@ -77,3 +77,5 @@ For examples, load the `tasksmith-tui` skill.
     struct keys instead of manual `loading`/`error`/`data`/`tick` `UseState` quartets or raw `wind`/
     `promise` plumbing inside views. Reserve raw goroutines for imperative non-component slash
     handlers, long-lived OAuth callback flows, and store-level SSE watchers.
+16. Select plain slices directly from the unified store provider. Pass pointer-receiver state methods
+    to `Update`, using `kites.Bind` for one argument; use `Reset` only to restore the exact initial state.

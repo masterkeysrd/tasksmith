@@ -99,11 +99,11 @@ func TestFailFastWhenOffline(t *testing.T) {
 	st.SendCompact("focus instructions")
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatal("expected transcript error item after SendCompact when offline")
 	}
 
-	last := (*items)[len(*items)-1]
+	last := items[len(items)-1]
 	if last.Kind != TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
 	}

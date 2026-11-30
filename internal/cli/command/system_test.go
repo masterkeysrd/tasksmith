@@ -434,7 +434,7 @@ func noticeTexts(st *store.Store) []string {
 		return nil
 	}
 
-	for _, item := range *state.Items {
+	for _, item := range state.Items {
 		if item.Kind != store.TranscriptKindNotice {
 			continue
 		}

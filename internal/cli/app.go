@@ -79,22 +79,13 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 		return s.Config.Mode
 	})
 
-	commands := store.UseApp(func(s store.AppState) *[]api.Command { return s.Commands })
-	skills := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
+	commands := store.UseApp(func(s store.AppState) []api.Command { return s.Commands })
+	skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
 
 	registry := kitex.UseMemo(func() *command.Registry {
 		r := command.NewRegistry(st)
 
-		var cmds []api.Command
-		if commands != nil {
-			cmds = *commands
-		}
-
-		var sks []api.Skill
-		if skills != nil {
-			sks = *skills
-		}
-		r.RegisterWorkspace(cmds, sks)
+		r.RegisterWorkspace(commands, skills)
 
 		return r
 	}, st, commands, skills)

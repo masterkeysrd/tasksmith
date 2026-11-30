@@ -33,11 +33,11 @@ func TestPermissionResyncReconcilesSlots(t *testing.T) {
 		t.Fatalf("permission resync failed: %+v", acc.permissions)
 	}
 
-	if st.GetSlot().Queue == nil || len(*st.GetSlot().Queue) != 2 {
+	if len(st.GetSlot().Queue) != 2 {
 		t.Fatalf("unexpected queue: %+v", st.GetSlot())
 	}
 
-	for _, item := range *st.GetSlot().Queue {
+	for _, item := range st.GetSlot().Queue {
 		if item.ID == permSlotID(old.ID) {
 			t.Fatal("stale permission still queued")
 		}
@@ -84,7 +84,7 @@ func TestQuestionEventsAndSessionReconciliation(t *testing.T) {
 		},
 	)
 
-	if len(acc.questions) != 1 || st.GetSlot().Queue == nil || len(*st.GetSlot().Queue) != 2 {
+	if len(acc.questions) != 1 || len(st.GetSlot().Queue) != 2 {
 		t.Fatalf("unexpected queue: %+v", st.GetSlot())
 	}
 	acc.removePermission(p.ID)
@@ -157,11 +157,11 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 	acc.setSessionID("session")
 	acc.loadTimeline(entries, []api.QuestionRequest{q2})
 
-	if st.GetStream().Messages == nil || len(*st.GetStream().Messages) != 1 {
+	if len(st.GetStream().Messages) != 1 {
 		t.Fatalf("pending tools not in stream: %+v", st.GetStream())
 	}
 
-	parts := (*st.GetStream().Messages)[0].Parts
+	parts := st.GetStream().Messages[0].Parts
 	if len(parts) != 2 || parts[0].Tool.Question == nil ||
 		parts[0].Tool.Question.Response.Answers[0].Text != "Because" ||
 		parts[1].Tool.Question != nil {
@@ -169,7 +169,7 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 	}
 
 	if st.GetTranscript().Items != nil {
-		t.Fatalf("question record duplicated in transcript: %+v", *st.GetTranscript().Items)
+		t.Fatalf("question record duplicated in transcript: %+v", st.GetTranscript().Items)
 	}
 	acc.applyEvent(
 		api.Event{
@@ -190,7 +190,7 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 		},
 	)
 
-	if st.GetStream().Messages == nil || (*st.GetStream().Messages)[0].Parts[1].Tool.Question == nil {
+	if st.GetStream().Messages == nil || st.GetStream().Messages[0].Parts[1].Tool.Question == nil {
 		t.Fatal("live answer was not paired with its tool")
 	}
 }
@@ -310,7 +310,7 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 	}
 
 	if st.GetTranscript().Items != nil {
-		t.Fatalf("TimelineKindPlanReview should not append to transcript: %+v", *st.GetTranscript().Items)
+		t.Fatalf("TimelineKindPlanReview should not append to transcript: %+v", st.GetTranscript().Items)
 	}
 
 	// Verify SubmitPlanReview sends SendRequest{PlanReview: ...}

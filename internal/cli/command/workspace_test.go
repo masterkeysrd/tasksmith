@@ -61,11 +61,11 @@ func TestWorkspaceReloadWithoutClient(t *testing.T) {
 	}
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatalf("expected an error transcript item after /workspace reload without a client")
 	}
 
-	last := (*items)[len(*items)-1]
+	last := items[len(items)-1]
 	if last.Kind != store.TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
 	}
@@ -87,11 +87,11 @@ func TestWorkspaceNoArgReloads(t *testing.T) {
 	}
 
 	items := st.GetTranscript().Items
-	if items == nil || len(*items) == 0 {
+	if len(items) == 0 {
 		t.Fatalf("expected an error transcript item after /workspace without a client")
 	}
 
-	last := (*items)[len(*items)-1]
+	last := items[len(items)-1]
 	if last.Kind != store.TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
 	}

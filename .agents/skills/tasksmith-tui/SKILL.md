@@ -155,7 +155,7 @@ the root via `store.Provider(st, ...)` and read through `store.Use()` / selector
 
 ```go
 // Subscribe to the skills field from the nearest store.Provider:
-skillsPtr := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
+skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
 
 // Capture the active *store.Store during render for mutations in handlers/effects:
 st := store.Use()
@@ -165,7 +165,9 @@ st.RemoveSlot(slotID)
 ```
 
 - Capture `st := store.Use()` during render, or use `r.store` inside a `command.Registry` handler.
-- Mutations happen in `*store.Store` methods, never directly inside a component render body.
+- Select plain slices directly. Keep nil for unfetched data and non-nil empty slices for fetched-empty data.
+- Delegate `*store.Store` mutations to pointer-receiver state methods with `Update` and `kites.Bind`.
+  Use `Reset` when restoring the exact initial state. Never mutate state inside a component render body.
 - Inside a component render, use `store.Use*` selectors for reactive reads. `st.Get*` is for
   non-reactive reads inside event handlers, effects, and daemon callbacks.
 
