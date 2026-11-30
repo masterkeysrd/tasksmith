@@ -64,12 +64,12 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 	sheet := styles.Use(newQuestionToolStyles)
 	tools := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.AskQuestionInput](tool.Call)
+	input := tool.Input[api.AskQuestionInput]()
 	var output api.AskQuestionOutput
 
 	answered := tool.Response != nil && !tool.Response.IsError
 	if answered {
-		output = parseToolOutput[api.AskQuestionOutput](tool.Response)
+		output = tool.Output[api.AskQuestionOutput]()
 	}
 
 	if tool.Question != nil {

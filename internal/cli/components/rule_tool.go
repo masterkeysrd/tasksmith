@@ -12,8 +12,8 @@ type LoadRuleToolWidgetProps struct {
 
 func LoadRuleToolWidget(props LoadRuleToolWidgetProps) kitex.Node {
 	tool := props.Tool
-	input := parseToolInput[api.LoadRuleInput](tool.Call)
-	output := parseToolOutput[api.LoadRuleOutput](tool.Response)
+	input := tool.Input[api.LoadRuleInput]()
+	output := tool.Output[api.LoadRuleOutput]()
 
 	return loadResourceToolWidget.Props(loadResourceProps{
 		tool:       tool,

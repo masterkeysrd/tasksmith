@@ -92,8 +92,8 @@ var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props Invok
 	tool := props.Tool
 	status := tool.Status
 
-	input := parseToolInput[api.InvokeAgentInput](tool.Call)
-	output := parseToolOutput[api.InvokeAgentOutput](tool.Response)
+	input := tool.Input[api.InvokeAgentInput]()
+	output := tool.Output[api.InvokeAgentOutput]()
 
 	isFailed := status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.Status == "failed"
@@ -167,8 +167,8 @@ var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props Man
 	tool := props.Tool
 	status := tool.Status
 
-	input := parseToolInput[api.ManageAgentsInput](tool.Call)
-	output := parseToolOutput[api.ManageAgentsOutput](tool.Response)
+	input := tool.Input[api.ManageAgentsInput]()
+	output := tool.Output[api.ManageAgentsOutput]()
 
 	if status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) {
 		status = state.ToolFailed

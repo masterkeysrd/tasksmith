@@ -48,11 +48,11 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 
-	input := parseToolInput[api.ExitPlanModeInput](tool.Call)
+	input := tool.Input[api.ExitPlanModeInput]()
 
 	var output api.ExitPlanModeOutput
 	if tool.Response != nil && !tool.Response.IsError {
-		output = parseToolOutput[api.ExitPlanModeOutput](tool.Response)
+		output = tool.Output[api.ExitPlanModeOutput]()
 	}
 
 	targetPath := strings.TrimSpace(output.PlanPath)

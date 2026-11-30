@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
@@ -80,6 +81,29 @@ type ToolPart struct {
 	Permissions      []api.PermissionRequest
 	Question         *api.QuestionRecord
 	PermissionReview *api.PermissionReview
+}
+
+// Input decodes the tool call's arguments into T.
+func (t ToolPart) Input[T any]() T {
+	var input T
+
+	if t.Call != nil && len(t.Call.Args) > 0 {
+		if data, err := json.Marshal(t.Call.Args); err == nil {
+			_ = json.Unmarshal(data, &input)
+		}
+	}
+
+	return input
+}
+
+// Output decodes the tool response's structured content into T.
+func (t ToolPart) Output[T any]() T {
+	var output T
+	if t.Response != nil && len(t.Response.StructuredContent) > 0 {
+		_ = json.Unmarshal(t.Response.StructuredContent, &output)
+	}
+
+	return output
 }
 
 type StreamStatus string

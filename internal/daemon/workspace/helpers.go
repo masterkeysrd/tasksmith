@@ -55,13 +55,3 @@ func BuildPositionalArgs(argsDef []warp.Argument, args map[string]string) []stri
 
 	return out
 }
-
-func cloneSlice[T any](s []T) []T {
-	if s == nil {
-		return nil
-	}
-	out := make([]T, len(s))
-	copy(out, s)
-
-	return out
-}

@@ -1,7 +1,6 @@
 package components
 
 import (
-	"encoding/json"
 	"fmt"
 	"image/color"
 	"path/filepath"
@@ -85,28 +84,6 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 }
 
 type ToolRenderer func(tool state.ToolPart) kitex.Node
-
-func parseToolInput[T any](call *api.ToolCall) T {
-	var input T
-
-	if call != nil && len(call.Args) > 0 {
-		data, err := json.Marshal(call.Args)
-		if err == nil {
-			_ = json.Unmarshal(data, &input)
-		}
-	}
-
-	return input
-}
-
-func parseToolOutput[T any](resp *api.Message) T {
-	var output T
-	if resp != nil && len(resp.StructuredContent) > 0 {
-		_ = json.Unmarshal(resp.StructuredContent, &output)
-	}
-
-	return output
-}
 
 func toolHeaderNodes(
 	sheet *messageToolStyles,
@@ -396,8 +373,8 @@ var viewToolWidgetFC = kitex.FC("ViewToolWidget", func(props ViewToolWidgetProps
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.ViewInput](tool.Call)
-	output := parseToolOutput[api.ViewOutput](tool.Response)
+	input := tool.Input[api.ViewInput]()
+	output := tool.Output[api.ViewOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -487,8 +464,8 @@ func LsToolWidget(props LsToolWidgetProps) kitex.Node {
 var lsToolWidgetFC = kitex.FC("LsToolWidget", func(props LsToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.LsInput](tool.Call)
-	output := parseToolOutput[api.LsOutput](tool.Response)
+	input := tool.Input[api.LsInput]()
+	output := tool.Output[api.LsOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -563,8 +540,8 @@ func GlobToolWidget(props GlobToolWidgetProps) kitex.Node {
 var globToolWidgetFC = kitex.FC("GlobToolWidget", func(props GlobToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.GlobInput](tool.Call)
-	output := parseToolOutput[api.GlobOutput](tool.Response)
+	input := tool.Input[api.GlobInput]()
+	output := tool.Output[api.GlobOutput]()
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
@@ -630,8 +607,8 @@ func GrepToolWidget(props GrepToolWidgetProps) kitex.Node {
 var grepToolWidgetFC = kitex.FC("GrepToolWidget", func(props GrepToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.GrepInput](tool.Call)
-	output := parseToolOutput[api.GrepOutput](tool.Response)
+	input := tool.Input[api.GrepInput]()
+	output := tool.Output[api.GrepOutput]()
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
@@ -769,8 +746,8 @@ func WriteToolWidget(props WriteToolWidgetProps) kitex.Node {
 var writeToolWidgetFC = kitex.FC("WriteToolWidget", func(props WriteToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.WriteInput](tool.Call)
-	output := parseToolOutput[api.WriteOutput](tool.Response)
+	input := tool.Input[api.WriteInput]()
+	output := tool.Output[api.WriteOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -823,8 +800,8 @@ func EditToolWidget(props EditToolWidgetProps) kitex.Node {
 var editToolWidgetFC = kitex.FC("EditToolWidget", func(props EditToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.EditInput](tool.Call)
-	output := parseToolOutput[api.EditOutput](tool.Response)
+	input := tool.Input[api.EditInput]()
+	output := tool.Output[api.EditOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -878,8 +855,8 @@ func RemoveToolWidget(props RemoveToolWidgetProps) kitex.Node {
 var removeToolWidgetFC = kitex.FC("RemoveToolWidget", func(props RemoveToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.RemoveInput](tool.Call)
-	output := parseToolOutput[api.RemoveOutput](tool.Response)
+	input := tool.Input[api.RemoveInput]()
+	output := tool.Output[api.RemoveOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -932,8 +909,8 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.BashInput](tool.Call)
-	output := parseToolOutput[api.BashOutput](tool.Response)
+	input := tool.Input[api.BashInput]()
+	output := tool.Output[api.BashOutput]()
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.ExitCode != 0 ||
@@ -1028,8 +1005,8 @@ func WebFetchToolWidget(props WebFetchToolWidgetProps) kitex.Node {
 var webFetchToolWidgetFC = kitex.FC("WebFetchToolWidget", func(props WebFetchToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.WebFetchInput](tool.Call)
-	output := parseToolOutput[api.WebFetchOutput](tool.Response)
+	input := tool.Input[api.WebFetchInput]()
+	output := tool.Output[api.WebFetchOutput]()
 
 	rawURL := input.URL
 	if output.URL != "" {
@@ -1096,8 +1073,8 @@ func WebSearchToolWidget(props WebSearchToolWidgetProps) kitex.Node {
 var webSearchToolWidgetFC = kitex.FC("WebSearchToolWidget", func(props WebSearchToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.WebSearchInput](tool.Call)
-	output := parseToolOutput[api.WebSearchOutput](tool.Response)
+	input := tool.Input[api.WebSearchInput]()
+	output := tool.Output[api.WebSearchOutput]()
 
 	query := strings.TrimSpace(input.Query)
 	if output.Query != "" {
@@ -1154,8 +1131,8 @@ func DownloadToolWidget(props DownloadToolWidgetProps) kitex.Node {
 var downloadToolWidgetFC = kitex.FC("DownloadToolWidget", func(props DownloadToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.DownloadInput](tool.Call)
-	output := parseToolOutput[api.DownloadOutput](tool.Response)
+	input := tool.Input[api.DownloadInput]()
+	output := tool.Output[api.DownloadOutput]()
 
 	path := input.Path
 	if output.Path != "" {
@@ -1209,8 +1186,8 @@ func TasksToolWidget(props TasksToolWidgetProps) kitex.Node {
 var tasksToolWidgetFC = kitex.FC("TasksToolWidget", func(props TasksToolWidgetProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.TasksInput](tool.Call)
-	output := parseToolOutput[api.TasksOutput](tool.Response)
+	input := tool.Input[api.TasksInput]()
+	output := tool.Output[api.TasksOutput]()
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	isDone := tool.Status == state.ToolSucceeded || failed
@@ -1309,8 +1286,8 @@ var todosToolWidgetFC = kitex.FC("TodosToolWidget", func(props TodosToolWidgetPr
 	status := tool.Status
 	isDone := status == state.ToolSucceeded || status == state.ToolFailed
 
-	input := parseToolInput[api.TodosInput](tool.Call)
-	output := parseToolOutput[api.TodosOutput](tool.Response)
+	input := tool.Input[api.TodosInput]()
+	output := tool.Output[api.TodosOutput]()
 
 	verb := "Updating todos"
 	if isDone {

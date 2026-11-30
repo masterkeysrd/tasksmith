@@ -12,8 +12,8 @@ type LoadSkillToolWidgetProps struct {
 
 func LoadSkillToolWidget(props LoadSkillToolWidgetProps) kitex.Node {
 	tool := props.Tool
-	input := parseToolInput[api.LoadSkillInput](tool.Call)
-	output := parseToolOutput[api.LoadSkillOutput](tool.Response)
+	input := tool.Input[api.LoadSkillInput]()
+	output := tool.Output[api.LoadSkillOutput]()
 
 	return loadResourceToolWidget.Props(loadResourceProps{
 		tool:       tool,

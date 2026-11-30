@@ -76,7 +76,7 @@ func openStatusLineEditor(
 func assertStatusLineRows(t *testing.T, got, want [][]state.StatusLineSegmentID) {
 	t.Helper()
 
-	if !slices.EqualFunc(got, want, slices.Equal[[]state.StatusLineSegmentID]) {
+	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("statusline rows = %v, want %v", got, want)
 	}
 }

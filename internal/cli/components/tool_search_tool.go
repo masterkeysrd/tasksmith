@@ -27,8 +27,8 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
-	input := parseToolInput[api.ToolSearchInput](tool.Call)
-	output := parseToolOutput[api.ToolSearchOutput](tool.Response)
+	input := tool.Input[api.ToolSearchInput]()
+	output := tool.Output[api.ToolSearchOutput]()
 
 	query := strings.TrimSpace(input.Query)
 	completed := tool.Response != nil

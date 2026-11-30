@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -327,7 +328,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	var policies *warp.Policies
 
 	if len(opts.DisabledTools) > 0 {
-		excluded := cloneSlice(opts.DisabledTools)
+		excluded := slices.Clone(opts.DisabledTools)
 		sort.Strings(excluded)
 		policies = &warp.Policies{
 			Tools: &warp.ToolPolicies{
@@ -335,7 +336,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			},
 		}
 	} else if len(opts.AuthorizedTools) > 0 {
-		allowed := cloneSlice(opts.AuthorizedTools)
+		allowed := slices.Clone(opts.AuthorizedTools)
 		sort.Strings(allowed)
 		policies = &warp.Policies{
 			Tools: &warp.ToolPolicies{
@@ -345,7 +346,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	}
 
 	if len(opts.DisabledMCPs) > 0 {
-		excluded := cloneSlice(opts.DisabledMCPs)
+		excluded := slices.Clone(opts.DisabledMCPs)
 		sort.Strings(excluded)
 
 		if policies == nil {
