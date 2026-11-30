@@ -47,6 +47,32 @@ second := env.Render(MyComponent(otherProps))
 Live-runtime tests can wait on asynchronous work with `app.WaitFor(func(text string) bool {...})`
 instead of sleeping.
 
+## Isolating `*store.Store`
+
+For new store-backed tests, prefer an isolated `st := store.New()` wrapped in `store.Provider(st, ...)`
+with `t.Cleanup(st.Close)` instead of mutating `store.Default()`. This allows `t.Parallel()` and
+catches any hidden `defaultStore` leak:
+
+```go
+st := store.New()
+t.Cleanup(st.Close)
+
+st.EnqueueSlot(store.SlotItem{
+	Kind: store.SlotKindPicker,
+	Data: components.PickerProps{Title: "Choose"},
+})
+
+app := testutils.NewApp(t, store.Provider(st, components.Slot()), 80, 24)
+if out := app.Text(); !strings.Contains(out, "Choose") {
+	t.Fatalf("picker did not render:\n%s", out)
+}
+
+app.Press(key.Key{Code: key.KeyEscape})
+if st.GetSlot().Active != nil {
+	t.Fatalf("picker still active after Escape")
+}
+```
+
 ## Text assertions
 
 ```go
@@ -93,9 +119,9 @@ env.Press(key.Key{Code: key.KeyEnter})
 - `env.KeyPress("esc")`, `env.Type("hello")`, and `env.Press` all return the resulting text.
 - `Env` embeds `*testenv.Environment`, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
   `env.Flush()`, `env.DumpText()`, and `env.DumpANSI()` are all available directly.
-- `env.QuerySelector(sel)` and `env.GetNodeByID(id)` pierce UA shadow subtrees, which is how you
-  assert on the internals of a control you don't own. `env.HasFocus(el)` / `env.CurrentFocus()`
-  verify focus behavior.
+- `env.QuerySelector(sel)`, `env.GetNodeByID(id)`, and `testenv.ByID[*element.BoxElement](t, env.Environment, id)`
+  look up mounted DOM nodes (piercing UA shadow subtrees for controls you don't own).
+  `env.HasFocus(el)` / `env.CurrentFocus()` verify focus behavior.
 - For a live runtime, `app.Press(key)` delivers the key and returns the new frame's text.
 
 ## Prefer behavior over pixels
@@ -128,6 +154,7 @@ func TestBrowserKeys(t *testing.T) {
 		{"t opens tools", key.Key{Code: 't', Text: "t"}, func() bool { return tools == 1 }},
 		{"esc closes", key.Key{Code: key.KeyEscape}, func() bool { return back == 1 }},
 	}
+
 	for _, tc := range tests {
 		out := env.Press(tc.press)
 		if !tc.want() {
@@ -155,9 +182,10 @@ test about the contract the view exposes.
 ## Reading a mock backend that a live loop is writing
 
 When a test asserts against a backend an engine goroutine is still writing, read it only through the
-mock's accessors — `LastFrame()`, `AllInsertedAbove()`, `InsertedAboveCount()`, `Counts()` — never its
-exported fields. `testutils.ScrollbackText` / `testutils.AllText` already do this, so prefer them over
-hand-rolling a buffer-to-text loop.
+mock's accessors — `LastFrame()`, `AllInsertedAbove()`, `InsertedAboveCount()`, `Counts()`,
+`CurrentProgramStatus()`, `CurrentProgramResume()` — never its exported fields.
+`testutils.ScrollbackText` / `testutils.AllText` already do this, so prefer them over hand-rolling
+a buffer-to-text loop.
 
 For an app that clears the screen and redraws, wrap the backend in `testutils.NewClearingBackend`
 instead of writing your own fake. `Clear` only wipes the live viewport, so scrollback committed before

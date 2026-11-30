@@ -33,31 +33,32 @@ Three layers sit under `github.com/masterkeysrd/kite`. Use the one that matches 
 
 | Layer | Package | Owns | Reach for it when |
 | --- | --- | --- | --- |
-| App runtime | `kite/extras/trail` | Inline lifecycle, input, focus, window size, `Static` scrollback | Declaring a component, handling keys, exiting |
-| Reactive primitives | `kite/extras/kitex` | Hooks (`UseState`, `UseRef`, `UseEffect`, `UseMemo`, `UseInterval`), `Box`/`Span`/`Table` | Component state and effects |
+| App runtime | `kite/extras/trail` | Inline lifecycle (`Run`, `New`), `UseApp`, `UseInput`, `UseFocus`, `UseFocusManager`, `UseStdout`, `Static` scrollback, `Spacer`, `Newline` | Handling keys, focus, scrollback, exiting |
+| Reactive primitives | `kite/extras/kitex` | `Node`, `FC`/`FCC`/`NoProps`, hooks (`UseState`, `UseRef`, `UseEffect`, `UseAsyncEffect`, `UseMemo`, `UseCallback`, `UseInterval`, `UseTimeout`, `UseViewportSize`, `UseProgressBar`, `UseProgramResume`), elements (`Box`, `Span`, `Text`, `Textf`, `Button`, `Input`, `TextArea`, `Table`) | Declaring components, rendering elements, local state and effects |
 | External state | `kite/extras/kites` | `Store[T]` + selector subscriptions | App-wide state outside one component |
-
-`trail.Node` is a **type alias** for `kitex.Node`
-(`kite/extras/trail/components.go`), so the two are interchangeable in signatures. This repo's
-convention is to write `trail.Node` as the component return type.
 
 ## The layer rules
 
-- **Components are `trail.FC` / `trail.FCC` / `trail.SimpleFC`.** Return `trail.Node`.
-- **State hooks come from `kitex`.** Every `UseState` in this repo is `kitex.UseState`
-  (`trail` re-exports these; do not use those aliases). Same for `UseRef`, `UseMemo`,
-  `UseEffect`, `UseEffectCleanup`, `UseLayoutEffect`, `UseInterval`, `UseTimeout`.
-- **Input and lifecycle hooks come from `trail`.** `trail.UseInput`, `trail.UseApp`,
-  `trail.UseFocus`, `trail.UseFocusManager`, `trail.UseWindowSize`, `trail.UseStdout`.
-- **Elements are `trail.Box` / `trail.Span` / `trail.Text` / `trail.Static` / `trail.Spacer` /
-  `trail.Newline`.** `kitex.Button`, `kitex.Input`, `kitex.Table`/`TR`/`TD` are also used where
-  a table or control is needed.
+- **Components are `kitex.FC` / `kitex.FCC` returning `kitex.Node`.**
+  - Zero-prop components take `kitex.NoProps` (`var Foo = kitex.FC("Foo", func(_ kitex.NoProps) kitex.Node { ... })`) and are invoked as `Foo()`.
+  - Exported props-taking components expose a thin wrapper function delegating to `.Props(...)` (same idiom Kite's `flight.Stack` and `wind.Provider` use) so cross-package callers stay concise (`uicomponents.Panel(props, children...)`, `components.Spinner(props)`).
+  - `kitex.FCC` passes variadic `children ...kitex.Node` directly as the second parameter — do not put `Children` in props structs on new components.
+- **State, effect, element, and viewport hooks come from `kitex`.** `UseState`, `UseRef`,
+  `UseMemo`, `UseCallback`, `UseEffect`, `UseEffectCleanup`, `UseEffectEveryRender`,
+  `UseAsyncEffect`, `UseLayoutEffect`, `UseLayoutEffectCleanup`, `UseInterval`, `UseTimeout`,
+  `UseViewportSize`, `UseTitle`, `UseProgressBar`, `UseProgramResume`, `UseDocument`, `UseTerminal`.
+- **Inline runtime, input, focus, and scrollback come from `trail`.** `trail.Run`, `trail.New`,
+  `trail.UseApp`, `trail.UseInput`, `trail.UseFocus`, `trail.UseFocusManager`, `trail.UseStdout`,
+  `trail.Static`, `trail.Spacer`, `trail.Newline`.
+- **Elements come from `kitex`.** `kitex.Box`, `kitex.Span`, `kitex.Text`, `kitex.Textf`,
+  `kitex.Button`, `kitex.Input`, `kitex.TextArea`, `kitex.Table`/`TR`/`TD`. Prefer
+  `kitex.Box.Style(s, children...)` and `kitex.Span.Style(s, children...)` when only `Style` is set.
 - **Never call `kitex.Render` in application code.** The app mounts once via `trail.Run`
   (`internal/cli/cli.go`). The only allowed call site is `internal/tui/testutils`; everything else
   renders through it.
 - **Never import `kite/internal/**`.** It is not a public API.
 
-Use `Panel` for view chrome, `KVList` for aligned metadata and `Badge` for status text
+Use `Panel` for view chrome, `KVList` for aligned metadata, and `Badge` for status text
 (see [components](references/components.md)). For list/detail views, use `flight.Stack`
 with comparable ID-only routes (see [views](references/views.md)).
 
@@ -70,25 +71,34 @@ type SpinnerProps struct {
 	Status api.SessionStatus
 }
 
-// Spinner is a trail functional component rendering an animated braille spinner.
-var Spinner = trail.FC("Spinner", func(props SpinnerProps) trail.Node {
-	scheme := theme.UseTheme()
+// Spinner renders an animated braille spinner.
+func Spinner(props SpinnerProps) kitex.Node {
+	return spinnerFC.Props(props)
+}
+
+var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
+	common := styles.UseCommon()
 	frame, setFrame := kitex.UseState(0)
 
 	kitex.UseInterval(func() {
-		setFrame((frame() + 1) % len(SpinnerFrames))
-	}, 80*time.Millisecond, nil)
+		setFrame.Update(func(i int) int {
+			return (i + 1) % len(SpinnerFrames)
+		})
+	}, 80*time.Millisecond)
 
-	return trail.Span(trail.SpanProps{
-		Style: style.S().Foreground(scheme.Color.Text.Accent),
-	}, trail.Text(SpinnerFrames[frame()]+" "+props.Text))
+	return kitex.Span.Style(
+		common.Accent,
+		kitex.Textf("%s %s", SpinnerFrames[frame()], props.Text),
+	)
 })
 ```
 
 Conventions encoded above, all of them load-bearing:
 
-1. Exported component is a `var` named `PascalCase`; its props are a `<Name>Props` struct
-   declared directly above it with a doc comment on both.
+1. Exported props-taking component exposes `func Name(props NameProps) kitex.Node` wrapping
+   `var nameFC = kitex.FC("Name", ...)` (or `kitex.FCC` for containers); its props are a
+   `<Name>Props` struct declared directly above it with doc comments. Zero-prop components export
+   `var Name = kitex.FC("Name", func(_ kitex.NoProps) kitex.Node { ... })`.
 2. Use `styles.UseCommon()` for shared primitives (for example `common.Accent`), or
    `sheet := styles.Use(newInspectorStyles)` for a colocated stylesheet. Build it from
    `styles.NewCommon(s)` inside `func newInspectorStyles(s *theme.Scheme) inspectorStyles`.
@@ -97,11 +107,11 @@ Conventions encoded above, all of them load-bearing:
    **Colors and borders come from the scheme, never literals.** Grep for a scheme field before
    inventing one.
 3. State is read through the **getter at render time** (`frame()`), never through a value
-   captured before the render. `setFrame` replaces the whole value.
-4. `style.S()` builds a style; `style.S().Foreground(...)`, `.Padding(...)`,
-   `.FlexDirection(style.FlexRow)`, `.WhiteSpace(style.WhiteSpacePre)`.
-5. Use `trail.SimpleFC` when there are no props, `trail.FCC` when the component takes children —
-   and for `FCC` the props struct must have a field literally named `Children []trail.Node`.
+   captured before the render. Use `setFrame(v)` for replacement and `setFrame.Update(func(T) T)`
+   for atomic read-modify-write transitions (especially from timers or async callbacks).
+4. `style.S()` builds a style; chain `.Foreground(...)`, `.Padding(...)`,
+   `.FlexDirection(style.FlexRow)`, `.WhiteSpace(style.WhiteSpacePre)`, `.When(cond, other)`,
+   and declarative interactive pseudo-states `.Hover(...)`, `.Focus(...)`, `.Disabled(...)`.
 
 ### Custom view shortcuts
 
@@ -119,62 +129,64 @@ return uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindin
 - Hooks run **unconditionally**, in the **same order**, every render. No hook inside `if`, a
   loop, or a closure that may be skipped. Put the condition *inside* the hook body instead.
 - Hooks are legal only directly inside a component render body.
-- `UseEffect` / `UseMemo` / `UseCallback` / `UseInterval` take an explicit `deps []any` slice,
-  compared with `reflect.DeepEqual` (length and order matter). **`nil` is not "no dependencies",
-  and it does not mean the same thing across hooks:**
+- `UseEffect` / `UseEffectCleanup` / `UseAsyncEffect` / `UseLayoutEffect` / `UseLayoutEffectCleanup`
+  / `UseMemo` / `UseCallback` / `UseInterval` / `UseTimeout` / `UseKeyboard` take **variadic
+  `deps ...any`**, compared with `reflect.DeepEqual` (length and order matter):
 
-  | Hook | `deps = nil` | `deps = []any{}` |
-  | --- | --- | --- |
-  | `UseEffect`, `UseEffectCleanup`, `UseLayoutEffect`, `UseLayoutEffectCleanup` | `deps == nil` forces `changed` true → **re-runs (after cleaning up) on every render** | `depsEqual` on two empty slices → **runs once on mount** |
-  | `UseInterval`, `UseTimeout` | safe: they forward `append([]any{interval}, deps...)`, so the slice is never nil → **runs once**, restarting only if the delay changes | same |
-  | `UseMemo` | `depsEqual(nil, nil)` is equal → **computes once, never again** | same |
-  | `UseCallback` | substitutes a fresh sequence number per render → **no memoization at all**; callback identity changes every render | memoized properly |
+  | Call form | Behavior |
+  | --- | --- |
+  | `kitex.UseEffect(fn)` *(0 deps)* | **Runs once on mount** (safe; no `[]any{}` needed). |
+  | `kitex.UseEffect(fn, a, b)` | Re-runs whenever `a` or `b` changes. **Never pass a `[]any{...}` slice literal** (that passes 1 slice arg) and **never pass a function value** as a dep (`reflect.DeepEqual` is always `false` for two non-nil funcs in Go, forcing re-runs on every render!). |
+  | `kitex.UseEffectEveryRender(fn)` | Explicit every-render post-commit effect (use sparingly). |
+  | `kitex.UseEffectCleanup(fn, deps...)` | Returns a cleanup function invoked before re-run and on unmount. |
+  | `kitex.UseAsyncEffect(func(ctx context.Context), deps...)` | Runs cancellable async work on Kite's scheduler; `ctx` cancels automatically when deps change or on unmount. Always guard state writes with `ctx.Err() == nil`. |
 
-  So: for effect hooks, write "once on mount" as `[]any{}`, never `nil` — a `nil`-deps effect that
-  subscribes or allocates tears it down and rebuilds it every render. For `UseMemo`, `nil` is a
-  legitimate "constant". Never pass `nil` to `UseCallback`.
 - `kitex.UseRef[T](nil)` holds a mutable value (typically a `dom.Element`) without triggering a
   re-render. Reading `.Current` does not make the UI reactive.
-- Subscriptions, timers, and listeners must be released: prefer `kitex.UseEffectCleanup`, whose
-  body returns the cleanup func.
+- Terminal integration hooks (`kitex.UseTitle`, `kitex.UseProgressBar`, `kitex.UseProgramResume`,
+  `kitex.UseBell`, `kitex.UseWindowFocus`) are capability-gated by Kite's engine; see
+  `internal/cli/components/terminal_status.go` for OSC 2 / 9;4 / 7501 / 7577 usage.
 
-## App-wide state (`kites`)
+## App-wide state (`kites` & instance-scoped `*store.Store`)
 
-One `Store[T]` per concern, created as a package-level `var`, read through a selector hook so
-only subscribing components re-render:
+REPL state lives on an instance-scoped `*store.Store` (`internal/cli/store/store.go`), injected at
+the root via `store.Provider(st, ...)` and read through `store.Use()` / selector hooks so each
+`cli.Run` and parallel test tree is isolated:
 
 ```go
-var transcript = kites.Create(TranscriptState{})
+// Subscribe reactively to a comparable slice from the nearest store.Provider:
+skillsPtr := store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })
 
-// UseTranscript subscribes the calling component to a slice of transcript state.
-func UseTranscript[U comparable](selector func(TranscriptState) U) U {
-	return kites.Use(transcript, selector)
-}
-
-// GetTranscript reads current state without subscribing.
-func GetTranscript() TranscriptState { return transcript.Get() }
+// Capture the active *store.Store during render for mutations in handlers/effects:
+st := store.Use()
+// Inside a callback or effect:
+st.AppendNotice("Reloaded workspace")
+st.RemoveSlot(slotID)
 ```
 
-- Mutations happen in store package functions, never from a component body during render.
-- Inside a component use the `Use*` selector form. `Get*` is for non-reactive reads
-  (event handlers, daemon callbacks).
-- `store.UseApp(func(s store.AppState) *[]api.Skill { return s.Skills })` is how a view reads
-  daemon-backed app data.
+- Never call package-level `store.Set*` / `store.Append*` / `store.Get*` / `store.Client()`
+  mutators or getters from production UI components or command views (those package-level helpers
+  forward to `defaultStore` for legacy tests only). Always capture `st := store.Use()` (or use
+  `r.store` inside a `command.Registry` handler).
+- Mutations happen in `*store.Store` methods, never directly inside a component render body.
+- Inside a component render, use `store.Use*` selectors for reactive reads. `st.Get*` is for
+  non-reactive reads inside event handlers, effects, and daemon callbacks.
 
 ## Rendering rules
 
 - **Text width is a real constraint.** Truncate or ellipsize anything derived from user or
-  daemon data before it reaches `trail.Text`. Never pad by assuming a fixed terminal width;
-  read `trail.UseWindowSize()` when layout depends on it.
+  daemon data before it reaches `kitex.Text` / `kitex.Textf`. Never pad by assuming a fixed
+  terminal width; read `kitex.UseViewportSize()` when layout depends on it.
 - `trail.Static` writes finished rows into native scrollback **once** and never re-renders them.
   Anything in `Static` must be immutable; changing it produces duplicated output, not an update.
 - Layout is flexbox: `style.FlexRow`/`FlexColumn`, `FlexGrow`, `MinWidth(style.Cells(0))`.
   `MinWidth(style.Cells(0))` is what lets a row shrink below its content.
-- `trail.Box`/`Span` accept `trail.SpanProps{Style: ...}` / `trail.BoxProps{Style: ...}`.
-- Prefer `kitex.Fragment`, `kitex.If`, `kitex.Map` over building `[]trail.Node` by hand.
+- Use `kitex.Box.Style(s, ...)` / `kitex.Span.Style(s, ...)` when only setting `Style`, and
+  `kitex.Box(kitex.BoxProps{...}, ...)` when setting `Key`, `ID`, `Ref`, or event handlers.
+- Prefer `kitex.Fragment`, `kitex.If`, `kitex.Map` over building `[]kitex.Node` by hand.
   `nil` children are ignored, so a conditional branch can return `nil`.
-- **`kitex.IfElse` evaluates both branches eagerly.** Use `kitex.If` with a closure whenever the
-  skipped branch is expensive or has side effects.
+- **`kitex.IfElse` evaluates both branches eagerly.** Use `kitex.If` with a closure (or
+  `kitex.IfElseFn`) whenever the skipped branch is expensive or has side effects.
 - Keys: any list rendered with `kitex.Map` into components that hold state needs stable identity,
   otherwise state follows the index instead of the item.
 
@@ -182,14 +194,15 @@ func GetTranscript() TranscriptState { return transcript.Get() }
 
 | Doing this | Read |
 | --- | --- |
-| Picking an existing component instead of writing a new one; what `Option`/`Column`/`KeyBinding` accept | `references/components.md` |
-| Adding or changing an interactive `/command` (picker, browser, inspector, slot lifecycle) | `references/views.md` |
-| Writing a test that renders a component | `references/testing.md` |
+| Picking an existing component instead of writing a new one; what `Option`/`Column`/`KeyBinding` accept; theming & typed callbacks | `references/components.md` |
+| Adding or changing an interactive `/command` (picker, browser, inspector, slot lifecycle, `flight.Stack`, `wind`) | `references/views.md` |
+| Writing a test that renders a component or drives keys against an isolated store | `references/testing.md` |
 
 Reuse before authoring. `internal/ui/components` and `internal/cli/components` already cover
-lists, pickers, markdown, code blocks, keyboard hints, autocomplete, tool widgets, permission and
-question prompts. Extending an existing component's props (a new optional field) is strongly
-preferred over a parallel component that re-implements its styling.
+lists, pickers, panels, key-value lists, badges, tabs, markdown, code blocks, keyboard hints,
+autocomplete, tool widgets, permission and question prompts. Extending an existing component's
+props (a new optional field) is strongly preferred over a parallel component that re-implements
+its styling.
 
 ## Verification
 

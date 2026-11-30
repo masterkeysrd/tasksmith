@@ -16,15 +16,19 @@ transcripts, or the daemon belongs in `cli/components`.
 
 | Component | Kind | Props that matter |
 | --- | --- | --- |
-| `OptionList` | `trail.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
-| `ActionMenu` | `trail.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
-| `ScrollViewer` | `trail.FCC` | `Header []trail.Node`, `HeaderMarginBottom`, `Meta []trail.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `Children` |
-| `Autocomplete` | `trail.FC` | `State AutocompleteState`, `Views map[string]AutocompleteView`, `Bindings []KeyBinding` |
-| `OAuthPrompt` | `trail.FC` | `Title`, `AuthURL`, `Status`, `BrowserOnly`, `EscLabel`, `OnCopy`, `OnSubmit`, `OnClose`; handles clipboard and callback input without owning the flow |
-| `KeyboardHint` | `trail.FC` | `Bindings []KeyBinding`; renders `nil` when empty |
+| `Panel` | `kitex.FCC` | `Title`, `Subtitle`, `Header`, `Notice`, `Error`, `Bindings`, variadic `children` |
+| `KVList` | `kitex.FC` | `Indent`, `Items []KVItem` (`Label`, `Value`, `ValueNode`, `Tone`, `OmitEmpty`) |
+| `Badge` | `kitex.FC` | `Icon`, `Label`, `Tone` (`ToneMuted`, `ToneAccent`, `ToneSuccess`, `ToneWarning`, `ToneError`, `ToneInfo`) |
+| `TabBar` | `kitex.FC` | `Tabs []Tab`, `Active int`; pair with `TabKeyActions` for consistent tab switching + hints |
+| `OptionList` | `kitex.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
+| `ActionMenu` | `kitex.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
+| `ScrollViewer` | `kitex.FCC` | `Header []kitex.Node`, `HeaderMarginBottom`, `Meta []kitex.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `children` |
+| `Autocomplete` | `kitex.FC` | `State AutocompleteState`, `Views map[string]AutocompleteView`, `Bindings []KeyBinding` |
+| `OAuthPrompt` | `kitex.FC` | `Title`, `AuthURL`, `Status`, `BrowserOnly`, `EscLabel`, `OnCopy`, `OnSubmit`, `OnClose`; handles clipboard and callback input without owning the flow |
+| `KeyboardHint` | `kitex.FC` | `Bindings []KeyBinding`; renders `nil` when empty |
 | `Markdown` | `kitex.FC` | `Source`, `Style`, `PlainCodeBlocks`, `OnAttachmentClick func(refType, rawValue string)`, `IsDirectory func(path string) bool` |
 | `CodeBlock` | `kitex.FC` | `Code`, `Lang`, `Style`, `HideHeader`, `ShowLineNumbers`, `StartLine`, `Compact`, `Wrap`, `GutterMinWidth` |
-| `Button` | `kitex.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick` |
+| `Button` | `kitex.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick`, `Style`, `HoverStyle`, `ActiveStyle`, `StartIcon`, `EndIcon`, variadic `children` (uses declarative `style.Hover`/`Focus`/`Disabled` + `OnPress`) |
 
 Compose a top-bordered status panel without padding labels or duplicating shortcuts:
 
@@ -47,6 +51,7 @@ Hooks and navigation helpers in `internal/ui/components`:
 | Helper | Signature / Purpose |
 | --- | --- |
 | `UseKeyMap` | `UseKeyMap([]KeyAction, isActive) []KeyBinding` — handles shortcuts and supplies `KeyboardHint`; inactive maps return nil |
+| `TabKeyActions` | Generates consistent `tab`/`shift+tab` (or `left`/`right`) `KeyAction` entries for `TabBar` views |
 | `UseCursor` | `UseCursor(count, initial int) Cursor` — bounded list cursor (`Index`, `Set`, `Move`, `HandleKey` for `up`/`k`/`ctrl+p`, `down`/`j`/`ctrl+n`) |
 | `StepCursor` / `ClampCursor` | Stateless cursor bounds and key-step helpers for state structs (e.g. multi-step forms) |
 | `UseScroll` | `UseScroll(ScrollOptions) ScrollState` — vertical scroll state, `ScrollTo` layout sync, `FollowTail`, `PageOnly`, `ExtraDeps`, and `HandleKey` |
@@ -64,10 +69,10 @@ type Option struct {
 	Value       string
 	Label       string
 	Description string
-	Cells       []string      // one entry per Column
-	CellNodes   []trail.Node  // per-cell node override; nil entry falls back to Cells[i]
-	Current     bool          // marks the active item (" • current")
-	Icon        trail.Node    // status glyph in the cursor gutter, costs no column
+	Cells       []string     // one entry per Column
+	CellNodes   []kitex.Node // per-cell node override; nil entry falls back to Cells[i]
+	Current     bool         // marks the active item (" • current")
+	Icon        kitex.Node   // status glyph in the cursor gutter, costs no column
 }
 
 type KeyBinding struct {
@@ -93,28 +98,33 @@ Notes that save time:
   `OnAttachmentClick` is set.
 - Reach for `ActionMenu` for embedded numbered/shortcut menus with aligned badges (instead of
   looping rows + `UseInput` manually), and `ScrollViewer` (passing custom body nodes as variadic
-  children since it is `trail.FCC`) for scrollable Markdown/inspector views. For custom composite
+  children since it is `kitex.FCC`) for scrollable Markdown/inspector views. For custom composite
   scroll panes that also host prompts or menus, use `UseScroll` (`PageOnly: true` or `FollowTail: true`)
   and `UseCursor`.
 
 ## `internal/cli/components`
 
-Composed screen regions, mostly driven by store state:
+Composed screen regions, mostly driven by store state (`store.Use()` / `store.Use*`):
 
 - **Chat surface**: `Message`, `MessageText`, `MessageThought`, `MessageTool`, `Transcript`,
   `ActiveStream`, `StreamingHint`, `Spinner`, `Header`, `Logo`, `ContextUsage`, `DaemonAlert`,
-  `StatusLine`. Compaction is not its own component — it surfaces as a transcript timeline event
-  and as `Spinner`'s `StatusCompacting` state.
-- **Input**: `Composer` (`Disabled`, `OnSubmit`, `OnCycleMode`, `OnCancel`, `Autocomplete`,
-  `CompletionViews`), `Picker`, `Slot`.
-- **Prompts**: `PermissionPrompt`, `QuestionPrompt`, `PermissionEditor`.
+  `SubagentAlert`, `StatusLine`, `DefaultStatusLine`, `TerminalStatus` (headless OSC 2 / 9;4 /
+  7501 / 7577 reporter). Compaction is not its own component — it surfaces as a transcript
+  timeline event and as `Spinner`'s `StatusCompacting` state.
+- **Input & overlays**: `Composer` (`Disabled`, `OnSubmit`, `OnCycleMode`, `OnCancel`,
+  `Autocomplete`, `CompletionViews`), `Picker`, `Slot`, `Queue`, `Tasks`, `Warnings`,
+  `OnboardingWizard`.
+- **Prompts & editors**: `PermissionPrompt`, `QuestionPrompt`, `PlanReviewPrompt`,
+  `TrustPrompt`, `ModelSwitchPrompt`, `ProviderReauthPrompt`, `PermissionEditor`,
+  `SandboxEditor`, `ModelAliasEditor`.
 - **Per-tool widgets**: `ViewToolWidget`, `LsToolWidget`, `GlobToolWidget`, `GrepToolWidget`,
   `WriteToolWidget`, `EditToolWidget`, `RemoveToolWidget`, `BashToolWidget`, `WebFetchToolWidget`,
-  `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `ToolDefaultWidget`, plus matching
-  `<Tool>Renderer(tool store.ToolPart) trail.Node` functions.
+  `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `SubagentToolWidget`,
+  `QuestionToolWidget`, `PlanToolWidget`, `SkillToolWidget`, `RuleToolWidget`,
+  `ToolSearchToolWidget`, `ToolDefaultWidget`, plus matching `<Tool>Renderer(tool store.ToolPart) kitex.Node` functions.
 - **Diff**: `DiffView`.
 
-Adding a tool widget means adding both the `trail.FC` and its `Renderer`, and wiring it into the
+Adding a tool widget means adding both the `kitex.FC` and its `Renderer`, and wiring it into the
 renderer dispatch — the default widget exists so an unmapped tool still renders sanely.
 
 ## `Picker` — the interactive-list default
@@ -148,7 +158,7 @@ pickerProps.GroupLabel = func(opt uicomponents.Option) string { return scopeOf(o
 
 Declare `Bindings` for every entry of `Keys` — the hint bar is generated from `Bindings`, so a
 key without a binding is invisible and undiscoverable. It must also match
-`docs/reference/cli.md`.
+`docs/reference/cli/keybindings.md` and `docs/reference/cli/slash-commands.md`.
 
 ## Theming
 
@@ -160,8 +170,8 @@ scheme := theme.UseTheme()
 style.S().Foreground(scheme.Color.Text.Accent)     // emphasis
 style.S().Foreground(scheme.Color.Text.Muted)      // secondary, counts, metadata
 style.S().Foreground(scheme.Color.Text.Success)    // ok / connected
-style.S().Foreground(scheme.Color.Text.Warning)
-style.S().Foreground(scheme.Color.Text.Error)
+style.S().Foreground(scheme.Color.Text.Warning)    // warning
+style.S().Foreground(scheme.Color.Text.Error)      // error
 style.S().Foreground(scheme.Color.Agent.Thinking)  // agent activity
 ```
 
@@ -170,8 +180,10 @@ Groups under `scheme.Color`: `Text`, `Surface`, `Tint`, `Border`, `Icon`, `Agent
 before adding a color; if a genuinely new semantic role is needed, add it to the scheme and all
 built-in themes rather than inlining a hex value.
 
-- Inside a component: `theme.UseTheme()`. Outside a render (a plain helper, a daemon callback):
-  `theme.Get()`.
+- Inside a component: `styles.Use(new<Component>Styles)`, `styles.UseCommon()`, or
+  `theme.UseTheme()`. Outside a render (a plain helper, a daemon callback): `theme.Get()`.
+- Inside the theme package itself, `style.ParseHex` parses hex strings and `style.RGB` builds RGB
+  colors (never use those in widgets to bypass `theme.UseTheme()`).
 - Prefer passing `*theme.Scheme` into helper funcs over calling `theme.Get()` inside them, which
   keeps helpers pure and testable.
 - `internal/ui/format` owns human-readable values — `format.Tokens`, `format.Duration`,
@@ -184,10 +196,37 @@ built-in themes rather than inlining a hex value.
 
 ## Style notes
 
-- `style.S()` starts an empty style; chain setters (`.Foreground()`, `.Bold()`, `.Padding()`,
-  `.FlexDirection()`, `.Flex(0, 0)`, `.MinWidth(style.Cells(0))`, `.WhiteSpace(style.WhiteSpacePre)`).
+- `style.S()` starts an empty style; chain setters vertically (`.Foreground()`, `.Bold()`,
+  `.Padding()`, `.FlexDirection()`, `.Flex(0, 0)`, `.MinWidth(style.Cells(0))`,
+  `.WhiteSpace(style.WhiteSpacePre)`).
+- Use declarative pseudo-states and conditional merges on `style.Style` instead of hover/focus
+  `UseState` hooks or imperative `if` style mutations:
+  ```go
+  s := base.
+      When(props.Active, activeStyle).
+      Hover(hoverStyle).
+      Focus(focusStyle).
+      Disabled(disabledStyle)
+  ```
+  Note: Kite evaluates `Hover`/`Focus`/`Disabled` pseudo-rules **on top of** the base style
+  (including anything merged with `When`), so if an active style must win over hover/focus, merge
+  it onto the hover/focus style too, and omit `.Hover`/`.Focus` when `props.Disabled` is true.
+- Use `kitex.Box.Style(s, children...)` / `kitex.Span.Style(s, children...)` for style-only
+  wrappers, and `kitex.Textf("%d items", n)` instead of `kitex.Text(fmt.Sprintf(...))`.
 - `style.WhiteSpace(style.WhiteSpacePre)` is required for any string with meaningful leading
   spaces or alignment padding, otherwise the layout collapses it.
 - `style.Cells(n)` is the cell unit for widths and min/max constraints.
 - `Flex(0, 0)` pins a gutter or glyph so it is never shrunk; `MinWidth(style.Cells(0))` on the
   flexible sibling is what allows it to shrink below content width.
+
+## Typed control callbacks
+
+Kite controls expose typed callbacks — never type-assert `event.Event` on intrinsic props:
+
+- **`kitex.Input` / `kitex.TextArea`**: use `OnValueChange func(string)` for user text edits
+  (fires only on user edits, never on programmatic `Value` updates) and `OnKeyDown func(*event.KeyEvent)`.
+- **`kitex.Checkbox`**: use `OnCheckedChange func(bool)`.
+- **`kitex.Button`**: use `OnPress func()` for zero-arg activation (mouse click + Enter/Space) or
+  `OnClick func(*event.MouseEvent)`.
+- **`kitex.Box` / `kitex.Span`**: `OnClick func(*event.MouseEvent)`, `OnKeyDown func(*event.KeyEvent)`,
+  `OnFocus`/`OnBlur func(*event.FocusEvent)`.
