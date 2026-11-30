@@ -237,12 +237,10 @@ var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 		}
 	})
 	kitex.UseEffect(func() {
-		if err := rulesQuery.Error; !rulesQuery.IsFetching &&
-			err != nil &&
-			!errors.Is(err, queries.ErrClientUnavailable) {
+		if err := rulesQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
 			st.AppendCommandOutput("/rules", "Failed to load workspace rules: "+err.Error())
 		}
-	}, rulesQuery.IsFetching, rulesQuery.Error)
+	}, rulesQuery.Error)
 
 	if rulesQuery.IsLoading {
 		return loadingHint.Props("Loading rules...")

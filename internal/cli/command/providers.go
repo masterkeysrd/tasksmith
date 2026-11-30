@@ -231,10 +231,10 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		}
 	}, st, clientReady)
 	kitex.UseEffect(func() {
-		if !providersQuery.IsFetching && providersQuery.Error != nil {
+		if providersQuery.Error != nil {
 			setNotice("Failed to load providers: " + providersQuery.Error.Error())
 		}
-	}, providersQuery.IsFetching, providersQuery.Error)
+	}, providersQuery.Error)
 
 	toggleEnabled := func(p api.WorkspaceProvider) {
 		if !p.Writable && !p.Overridable {

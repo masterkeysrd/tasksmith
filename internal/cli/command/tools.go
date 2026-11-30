@@ -377,12 +377,10 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	toolsQuery := queries.UseTools(agent)
 	tools := toolsQuery.Data
 	kitex.UseEffect(func() {
-		if err := toolsQuery.Error; !toolsQuery.IsFetching &&
-			err != nil &&
-			!errors.Is(err, queries.ErrClientUnavailable) {
+		if err := toolsQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
 			st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
 		}
-	}, toolsQuery.IsFetching, toolsQuery.Error)
+	}, toolsQuery.Error)
 
 	c := st.Client()
 	reload := queries.UseReloadWorkspace(func() {
