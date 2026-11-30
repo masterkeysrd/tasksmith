@@ -16,9 +16,11 @@ import (
 
 var (
 	reProjectContext = regexp.MustCompile(`(?s)<project_context\b[^>]*>.*?</project_context>`)
-	reSkillsSection  = regexp.MustCompile(`(?s)<skills_and_specialized_knowledge\b[^>]*>.*?</skills_and_specialized_knowledge>`)
-	reRulesSection   = regexp.MustCompile(`(?s)<rules_and_guidelines\b[^>]*>.*?</rules_and_guidelines>`)
-	reSubagentsSec   = regexp.MustCompile(`(?s)<subagents_and_delegation\b[^>]*>.*?</subagents_and_delegation>`)
+	reSkillsSection  = regexp.MustCompile(
+		`(?s)<skills_and_specialized_knowledge\b[^>]*>.*?</skills_and_specialized_knowledge>`,
+	)
+	reRulesSection = regexp.MustCompile(`(?s)<rules_and_guidelines\b[^>]*>.*?</rules_and_guidelines>`)
+	reSubagentsSec = regexp.MustCompile(`(?s)<subagents_and_delegation\b[^>]*>.*?</subagents_and_delegation>`)
 )
 
 // Refresh re-materializes every snapshot store from the current registry state.
@@ -32,6 +34,7 @@ func (c *Catalog) Refresh() error {
 		return errors.New("workspace: catalog is nil")
 	}
 	c.populate()
+
 	return nil
 }
 
@@ -42,6 +45,7 @@ func (c *Catalog) populate() {
 	if c.registry == nil {
 		return
 	}
+
 	resolver := c.resolver()
 	if resolver == nil {
 		return
@@ -62,6 +66,7 @@ func (c *Catalog) populate() {
 	// re-enabling; availability itself is decided by the per-rebuild index
 	// below, which Tools()/ToolNames()/MCPs()/the partition all consult.
 	var toolsList []*warp.Tool
+
 	rawTools := resolver.ListResources(warp.QueryOptions{
 		Kinds:           []warp.Kind{warp.KindTool},
 		Effective:       true,
@@ -73,6 +78,7 @@ func (c *Catalog) populate() {
 		}
 	}
 	var mcpDefs []*warp.MCP
+
 	rawMCPs := resolver.ListResources(warp.QueryOptions{
 		Kinds:           []warp.Kind{warp.KindMCP},
 		Effective:       true,
@@ -89,6 +95,7 @@ func (c *Catalog) populate() {
 	for _, t := range toolsList {
 		snapshot := c.newToolSnapshot(t)
 		snapshot.Enabled = st.availability.toolAvailable(snapshot.Name)
+
 		snapshot.DisabledBy = st.availability.toolDisabledBy(snapshot.Name)
 		if !snapshot.Enabled {
 			snapshot.Status = api.ToolStatusDisabled
@@ -100,6 +107,7 @@ func (c *Catalog) populate() {
 
 	// 2. Providers
 	var provList []*warp.ModelProvider
+
 	rawProviders := resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindModelProvider},
 		Effective: true,
@@ -113,6 +121,7 @@ func (c *Catalog) populate() {
 
 	// 3. Commands
 	var cmdList []CommandSnapshot
+
 	rawCommands := resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindCommand},
 		Effective: true,
@@ -142,6 +151,7 @@ func (c *Catalog) populate() {
 
 	// 4. Skills
 	var skillList []SkillSnapshot
+
 	rawSkills := resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindSkill},
 		Effective: true,
@@ -172,6 +182,7 @@ func (c *Catalog) populate() {
 
 	// 5. Rules
 	var ruleList []RuleSnapshot
+
 	rawRules := resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindRule},
 		Effective: true,
@@ -182,7 +193,14 @@ func (c *Catalog) populate() {
 			// triggers.decision is not yet supported; surface a non-fatal
 			// diagnostic so the user knows the condition is ignored.
 			if strings.TrimSpace(rl.Spec.Triggers.Decision) != "" {
-				st.validationWarnings = append(st.validationWarnings, fmt.Sprintf("Rule %q specifies unsupported triggers.decision %q; decision triggers are ignored", rl.Metadata.Name, rl.Spec.Triggers.Decision))
+				st.validationWarnings = append(
+					st.validationWarnings,
+					fmt.Sprintf(
+						"Rule %q specifies unsupported triggers.decision %q; decision triggers are ignored",
+						rl.Metadata.Name,
+						rl.Spec.Triggers.Decision,
+					),
+				)
 			}
 			ruleList = append(ruleList, RuleSnapshot{
 				Rule: api.Rule{
@@ -227,6 +245,7 @@ func (c *Catalog) populate() {
 
 	// 6. Agents
 	var agentList []AgentSnapshot
+
 	rawAgents := resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindAgent},
 		Effective: true,
@@ -241,7 +260,16 @@ func (c *Catalog) populate() {
 			// Emit a diagnostic when the agent loads more than the recommended
 			// number of eager tools on the first request.
 			if partition := view.PartitionAgentTools(resolved); len(partition.Eager) > MaxRecommendedEagerTools {
-				st.validationWarnings = append(st.validationWarnings, fmt.Sprintf("Agent %q loads %d tools on the first request (recommended maximum is %d); consider reducing spec.tools to use deferred loading", baseAgent.Metadata.Name, len(partition.Eager), MaxRecommendedEagerTools))
+				st.validationWarnings = append(
+					st.validationWarnings,
+					fmt.Sprintf(
+						"Agent %q loads %d tools on the first request (recommended maximum is %d); consider "+
+							"reducing spec.tools to use deferred loading",
+						baseAgent.Metadata.Name,
+						len(partition.Eager),
+						MaxRecommendedEagerTools,
+					),
+				)
 			}
 			agentList = append(agentList, AgentSnapshot{
 				Agent: api.Agent{
@@ -284,6 +312,7 @@ func (c *Catalog) populate() {
 				if isToleratedSystemTierIssue(issue) {
 					continue
 				}
+
 				if msg := strings.TrimSpace(issue.Error()); msg != "" {
 					st.validationWarnings = append(st.validationWarnings, msg)
 				}
@@ -310,11 +339,14 @@ func isToleratedSystemTierIssue(issue warp.ValidationIssue) bool {
 	if issue.Namespace != warp.NamespaceSystem || issue.Field != "spec.models" {
 		return false
 	}
+
 	switch issue.Kind {
 	case warp.KindAgent:
-		if issue.QualifiedName == "system/Agent/code-reviewer" && strings.HasSuffix(issue.Message, `unknown model alias "@code-reviewer"`) {
+		if issue.QualifiedName == "system/Agent/code-reviewer" &&
+			strings.HasSuffix(issue.Message, `unknown model alias "@code-reviewer"`) {
 			return true
 		}
+
 		for _, tier := range TierAliases {
 			if strings.HasSuffix(issue.Message, fmt.Sprintf("unknown model alias %q", tier)) {
 				return true
@@ -324,10 +356,12 @@ func isToleratedSystemTierIssue(issue warp.ValidationIssue) bool {
 		if !strings.HasSuffix(issue.QualifiedName, "/"+PermissionReviewerDecisionName) {
 			return false
 		}
+
 		return strings.Contains(issue.Message, "unknown model alias") ||
 			strings.Contains(issue.Message, "cannot resolve @default") ||
 			strings.Contains(issue.Message, "has no default or decision model for @default")
 	}
+
 	return false
 }
 
@@ -340,6 +374,7 @@ func (c *Catalog) SetDeniedMCPTools(def *warp.MCP, raw []*warp.Tool) {
 		return
 	}
 	serverName := def.Metadata.Name
+
 	snaps := make([]ToolSnapshot, 0, len(raw))
 	for _, t := range raw {
 		if t == nil {
@@ -357,16 +392,20 @@ func (c *Catalog) SetDeniedMCPTools(def *warp.MCP, raw []*warp.Tool) {
 
 	c.deniedMu.Lock()
 	defer c.deniedMu.Unlock()
+
 	if c.deniedKeys == nil {
 		c.deniedKeys = make(map[string][]string)
 	}
+
 	for _, name := range c.deniedKeys[serverName] {
 		c.denied.Delete(name)
 	}
+
 	if len(snaps) == 0 {
 		delete(c.deniedKeys, serverName)
 		return
 	}
+
 	keys := make([]string, 0, len(snaps))
 	for _, snap := range snaps {
 		keys = append(keys, snap.Name)
@@ -385,6 +424,7 @@ func (c *Catalog) DeniedMCPToolSnapshots() []ToolSnapshot {
 		return ok && !c.IsMCPServerAvailable(server)
 	})
 	slices.SortFunc(snaps, func(a, b ToolSnapshot) int { return strings.Compare(a.Name, b.Name) })
+
 	return snaps
 }
 
@@ -408,6 +448,7 @@ func (c *Catalog) HasAllowedMCPResources() bool {
 	if probe == nil || *probe == nil {
 		return false
 	}
+
 	return (*probe)()
 }
 
@@ -459,6 +500,7 @@ func (c *Catalog) calculateAgentContext(ag *warp.Agent, resolved *warp.ResolvedA
 	// Only eager tools are sent in the initial prompt; deferred tools are
 	// discovered via tool_search and excluded from the static breakdown.
 	partition := c.PartitionAgentTools(resolved)
+
 	eagerSet := make(map[string]bool, len(partition.Eager)+1)
 	for _, name := range partition.Eager {
 		eagerSet[name] = true
@@ -468,6 +510,7 @@ func (c *Catalog) calculateAgentContext(ag *warp.Agent, resolved *warp.ResolvedA
 	if len(partition.Deferred) > 0 {
 		eagerSet["tool_search"] = true
 	}
+
 	toolsList := c.Tools()
 	for _, t := range toolsList {
 		if resolved != nil && !eagerSet[t.Metadata.Name] {
@@ -492,6 +535,7 @@ func (c *Catalog) calculateAgentContext(ag *warp.Agent, resolved *warp.ResolvedA
 			mcpTools += toolTokens
 			continue
 		}
+
 		ns := strings.ToLower(t.Namespace)
 		if ns == warp.NamespaceSystem || ns == "system" || ns == "" {
 			systemTools += toolTokens
@@ -556,6 +600,7 @@ func (c *Catalog) newToolSnapshot(t *warp.Tool) ToolSnapshot {
 			UserHint:     t.Spec.Annotations.UserHint,
 		}
 	}
+
 	return ToolSnapshot{Tool: tool, Def: t}
 }
 
@@ -568,10 +613,12 @@ func (c *Catalog) newMCPSnapshot(m *warp.MCP) MCPSnapshot {
 		return MCPSnapshot{}
 	}
 	scopeNamespace := c.ScopeNamespace(m.BaseResource)
+
 	transport := strings.TrimSpace(string(m.Spec.Type))
 	if transport == "" {
 		transport = string(warp.MCPTransportStdio)
 	}
+
 	server := api.MCPServer{
 		Name:        m.Metadata.Name,
 		DisplayName: m.Metadata.DisplayName,
@@ -591,5 +638,6 @@ func (c *Catalog) newMCPSnapshot(m *warp.MCP) MCPSnapshot {
 	if m.Spec.Auth != nil {
 		server.AuthType = strings.TrimSpace(m.Spec.Auth.Type)
 	}
+
 	return MCPSnapshot{MCPServer: server, Def: m}
 }

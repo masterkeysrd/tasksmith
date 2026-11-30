@@ -14,17 +14,21 @@ func TestBasicCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if len(chain.Pipelines) != 1 {
 		t.Fatalf("expected 1 pipeline, got %d", len(chain.Pipelines))
 	}
+
 	pipeline := chain.Pipelines[0]
 	if len(pipeline.Commands) != 1 {
 		t.Fatalf("expected 1 command, got %d", len(pipeline.Commands))
 	}
+
 	cmd := pipeline.Commands[0]
 	if cmd.Executable != "go" {
 		t.Errorf("expected executable 'go', got '%s'", cmd.Executable)
 	}
+
 	expectedArgs := []string{"test", "-v"}
 	if !reflect.DeepEqual(cmd.Args, expectedArgs) {
 		t.Errorf("expected args %v, got %v", expectedArgs, cmd.Args)
@@ -36,19 +40,24 @@ func TestEnvVarsPrefixingCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if len(chain.Pipelines) != 1 {
 		t.Fatalf("expected 1 pipeline, got %d", len(chain.Pipelines))
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "node" {
 		t.Errorf("expected executable 'node', got '%s'", cmd.Executable)
 	}
+
 	if len(cmd.Env) != 1 {
 		t.Fatalf("expected 1 env var, got %d", len(cmd.Env))
 	}
+
 	if cmd.Env[0].Name != "DEBUG" || cmd.Env[0].Value != "1" {
 		t.Errorf("expected ENV {Name:DEBUG, Value:1}, got %+v", cmd.Env[0])
 	}
+
 	expectedArgs := []string{"app.js"}
 	if !reflect.DeepEqual(cmd.Args, expectedArgs) {
 		t.Errorf("expected args %v, got %v", expectedArgs, cmd.Args)
@@ -60,19 +69,24 @@ func TestLogicalChaining(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if len(chain.Pipelines) != 1 {
 		t.Fatalf("expected 1 pipeline, got %d", len(chain.Pipelines))
 	}
+
 	pipeline := chain.Pipelines[0]
 	if pipeline.Operator != "&&" {
 		t.Errorf("expected operator '&&', got '%s'", pipeline.Operator)
 	}
+
 	if len(pipeline.Commands) != 2 {
 		t.Fatalf("expected 2 commands, got %d", len(pipeline.Commands))
 	}
+
 	if pipeline.Commands[0].Executable != "go" {
 		t.Errorf("expected first command 'go', got '%s'", pipeline.Commands[0].Executable)
 	}
+
 	if pipeline.Commands[1].Executable != "./main" {
 		t.Errorf("expected second command './main', got '%s'", pipeline.Commands[1].Executable)
 	}
@@ -83,19 +97,24 @@ func TestPiping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if len(chain.Pipelines) != 1 {
 		t.Fatalf("expected 1 pipeline, got %d", len(chain.Pipelines))
 	}
+
 	pipeline := chain.Pipelines[0]
 	if pipeline.Operator != "|" {
 		t.Errorf("expected operator '|', got '%s'", pipeline.Operator)
 	}
+
 	if len(pipeline.Commands) != 2 {
 		t.Fatalf("expected 2 commands, got %d", len(pipeline.Commands))
 	}
+
 	if pipeline.Commands[0].Executable != "./main" {
 		t.Errorf("expected first command './main', got '%s'", pipeline.Commands[0].Executable)
 	}
+
 	if pipeline.Commands[1].Executable != "grep" {
 		t.Errorf("expected second command 'grep', got '%s'", pipeline.Commands[1].Executable)
 	}
@@ -106,13 +125,16 @@ func TestCombinedChainingAndPiping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if len(chain.Pipelines) != 1 {
 		t.Fatalf("expected 1 pipeline, got %d", len(chain.Pipelines))
 	}
+
 	pipeline := chain.Pipelines[0]
 	if pipeline.Operator != "|" {
 		t.Errorf("expected operator '|', got '%s'", pipeline.Operator)
 	}
+
 	if len(pipeline.Commands) != 3 {
 		t.Fatalf("expected 3 commands, got %d", len(pipeline.Commands))
 	}
@@ -123,17 +145,21 @@ func TestOutputRedirection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "echo" {
 		t.Errorf("expected executable 'echo', got '%s'", cmd.Executable)
 	}
+
 	if len(cmd.Redirects) != 1 {
 		t.Fatalf("expected 1 redirect, got %d", len(cmd.Redirects))
 	}
+
 	redir := cmd.Redirects[0]
 	if redir.Op != ">" {
 		t.Errorf("expected redirect op '>', got '%s'", redir.Op)
 	}
+
 	if redir.Target != "test.txt" {
 		t.Errorf("expected target 'test.txt', got '%s'", redir.Target)
 	}
@@ -144,17 +170,21 @@ func TestInputRedirection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "cat" {
 		t.Errorf("expected executable 'cat', got '%s'", cmd.Executable)
 	}
+
 	if len(cmd.Redirects) != 1 {
 		t.Fatalf("expected 1 redirect, got %d", len(cmd.Redirects))
 	}
+
 	redir := cmd.Redirects[0]
 	if redir.Op != "<" {
 		t.Errorf("expected redirect op '<', got '%s'", redir.Op)
 	}
+
 	if redir.Target != "input.json" {
 		t.Errorf("expected target 'input.json', got '%s'", redir.Target)
 	}
@@ -165,16 +195,20 @@ func TestSudoWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "sudo" {
 		t.Errorf("expected executable 'sudo', got '%s'", cmd.Executable)
 	}
+
 	if cmd.SubCommand == nil {
 		t.Fatal("expected SubCommand for sudo, got nil")
 	}
+
 	if cmd.SubCommand.Executable != "rm" {
 		t.Errorf("expected sub-command executable 'rm', got '%s'", cmd.SubCommand.Executable)
 	}
+
 	expectedArgs := []string{"-rf", "tmp"}
 	if !reflect.DeepEqual(cmd.SubCommand.Args, expectedArgs) {
 		t.Errorf("expected sub-command args %v, got %v", expectedArgs, cmd.SubCommand.Args)
@@ -186,16 +220,20 @@ func TestNpxWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "npx" {
 		t.Errorf("expected executable 'npx', got '%s'", cmd.Executable)
 	}
+
 	if cmd.SubCommand == nil {
 		t.Fatal("expected SubCommand for npx, got nil")
 	}
+
 	if cmd.SubCommand.Executable != "eslint" {
 		t.Errorf("expected sub-command executable 'eslint', got '%s'", cmd.SubCommand.Executable)
 	}
+
 	expectedArgs := []string{"--fix"}
 	if !reflect.DeepEqual(cmd.SubCommand.Args, expectedArgs) {
 		t.Errorf("expected sub-command args %v, got %v", expectedArgs, cmd.SubCommand.Args)
@@ -207,13 +245,16 @@ func TestBashCWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	cmd := chain.Pipelines[0].Commands[0]
 	if cmd.Executable != "bash" {
 		t.Errorf("expected executable 'bash', got '%s'", cmd.Executable)
 	}
+
 	if cmd.SubCommand == nil {
 		t.Fatal("expected SubCommand for bash -c, got nil")
 	}
+
 	if cmd.SubCommand.Executable != "go" {
 		t.Errorf("expected sub-command executable 'go', got '%s'", cmd.SubCommand.Executable)
 	}
@@ -273,13 +314,16 @@ func TestStaticClassifications(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze failed: %v", err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("expected 1 operation, got %d", len(ops))
 			}
+
 			op := ops[0]
 			if op.Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) got action %q, want %q", tt.command, op.Action, tt.expectedAction)
 			}
+
 			if op.Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) got safety %q, want %q", tt.command, op.Safety, tt.expectedSafety)
 			}
@@ -329,13 +373,16 @@ func TestGitConditionals(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze failed: %v", err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("expected 1 operation, got %d", len(ops))
 			}
+
 			op := ops[0]
 			if op.Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) got action %q, want %q", tt.command, op.Action, tt.expectedAction)
 			}
+
 			if op.Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) got safety %q, want %q", tt.command, op.Safety, tt.expectedSafety)
 			}
@@ -348,17 +395,21 @@ func TestOutputRedirections(t *testing.T) {
 
 	t.Run("redirect inside workspace", func(t *testing.T) {
 		cmd := "echo 'hi' > inside.txt"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if op.Action != api.ActionWrite {
 			t.Errorf("expected api.ActionWrite, got %s", op.Action)
 		}
+
 		if op.Safety != api.SafetySafe {
 			t.Errorf("expected api.SafetySafe, got %s", op.Safety)
 		}
@@ -366,17 +417,21 @@ func TestOutputRedirections(t *testing.T) {
 
 	t.Run("redirect outside workspace", func(t *testing.T) {
 		cmd := "echo 'hi' > /etc/hosts"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if op.Action != api.ActionWrite {
 			t.Errorf("expected api.ActionWrite, got %s", op.Action)
 		}
+
 		if op.Safety != api.SafetyUnsafe {
 			t.Errorf("expected api.SafetyUnsafe, got %s", op.Safety)
 		}
@@ -401,13 +456,16 @@ func TestNestedWrapperResolution(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze failed: %v", err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("expected 1 operation, got %d", len(ops))
 			}
+
 			op := ops[0]
 			if op.Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) got action %q, want %q", tt.command, op.Action, tt.expectedAction)
 			}
+
 			if op.Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) got safety %q, want %q", tt.command, op.Safety, tt.expectedSafety)
 			}
@@ -475,9 +533,17 @@ func TestMatchParsedCommand(t *testing.T) {
 				t.Fatalf("Parse error: %v", err)
 			}
 			cmd := chain.Pipelines[0].Commands[0]
+
 			got := guard.Match(tt.grantTarget, tt.matchMethod, cmd)
 			if got != tt.expected {
-				t.Errorf("guard.Match(%q, %q, %q) = %t, want %t", tt.grantTarget, tt.matchMethod, tt.commandStr, got, tt.expected)
+				t.Errorf(
+					"guard.Match(%q, %q, %q) = %t, want %t",
+					tt.grantTarget,
+					tt.matchMethod,
+					tt.commandStr,
+					got,
+					tt.expected,
+				)
 			}
 		})
 	}
@@ -490,11 +556,17 @@ func TestAnalyzeBubbling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze failed: %v", err)
 	}
+
 	if len(ops) != 2 {
 		t.Fatalf("expected 2 operations, got %d", len(ops))
 	}
+
 	if ops[1].Action != api.ActionDelete || ops[1].Safety != api.SafetyUnsafe {
-		t.Errorf("expected second operation to be api.ActionDelete api.SafetyUnsafe, got action %s safety %s", ops[1].Action, ops[1].Safety)
+		t.Errorf(
+			"expected second operation to be api.ActionDelete api.SafetyUnsafe, got action %s safety %s",
+			ops[1].Action,
+			ops[1].Safety,
+		)
 	}
 }
 
@@ -503,46 +575,67 @@ func TestDynamicStatePreEvaluation(t *testing.T) {
 
 	t.Run("variable in output target", func(t *testing.T) {
 		cmd := "echo hello > $FILE"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if op.Action != api.ActionWrite || op.Safety != api.SafetyUnknown {
-			t.Errorf("expected api.ActionWrite api.SafetyUnknown for variable in output target, got action %s safety %s", op.Action, op.Safety)
+			t.Errorf(
+				"expected api.ActionWrite api.SafetyUnknown for variable in output target, got action %s safety %s",
+				op.Action,
+				op.Safety,
+			)
 		}
 	})
 
 	t.Run("uses eval", func(t *testing.T) {
 		cmd := "eval './script.sh'"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if op.Action != api.ActionExec || op.Safety != api.SafetyUnknown {
-			t.Errorf("expected api.ActionExec api.SafetyUnknown for eval command, got action %s safety %s", op.Action, op.Safety)
+			t.Errorf(
+				"expected api.ActionExec api.SafetyUnknown for eval command, got action %s safety %s",
+				op.Action,
+				op.Safety,
+			)
 		}
 	})
 
 	t.Run("command substitution in args", func(t *testing.T) {
 		cmd := "echo $(whoami)"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if op.Action != api.ActionExec || op.Safety != api.SafetyUnknown {
-			t.Errorf("expected api.ActionExec api.SafetyUnknown for command substitution, got action %s safety %s", op.Action, op.Safety)
+			t.Errorf(
+				"expected api.ActionExec api.SafetyUnknown for command substitution, got action %s safety %s",
+				op.Action,
+				op.Safety,
+			)
 		}
 	})
 }
@@ -672,12 +765,15 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) failed: %v", tt.command, err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("Analyze(%q) expected 1 operation, got %d", tt.command, len(ops))
 			}
+
 			if ops[0].Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) action = %q, want %q", tt.command, ops[0].Action, tt.expectedAction)
 			}
+
 			if ops[0].Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) safety = %q, want %q", tt.command, ops[0].Safety, tt.expectedSafety)
 			}
@@ -738,12 +834,15 @@ func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) failed: %v", tt.command, err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("Analyze(%q) expected 1 operation, got %d", tt.command, len(ops))
 			}
+
 			if ops[0].Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) action = %q, want %q", tt.command, ops[0].Action, tt.expectedAction)
 			}
+
 			if ops[0].Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) safety = %q, want %q", tt.command, ops[0].Safety, tt.expectedSafety)
 			}
@@ -759,6 +858,7 @@ func TestSubshellCWDIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze failed: %v", err)
 	}
+
 	if len(ops) != 2 {
 		t.Fatalf("expected 2 operations, got %d", len(ops))
 	}
@@ -767,6 +867,7 @@ func TestSubshellCWDIsolation(t *testing.T) {
 	if ops[0].CWD != "/tmp" {
 		t.Errorf("expected first op CWD '/tmp', got %q", ops[0].CWD)
 	}
+
 	if ops[0].Safety != api.SafetyOutside {
 		t.Errorf("expected first op api.SafetyOutside (in /tmp), got %q", ops[0].Safety)
 	}
@@ -775,9 +876,11 @@ func TestSubshellCWDIsolation(t *testing.T) {
 	if ops[1].CWD != workspaceDir {
 		t.Errorf("expected second op CWD %q, got %q", workspaceDir, ops[1].CWD)
 	}
+
 	if ops[1].Path != workspaceDir {
 		t.Errorf("expected second op Path %q, got %q", workspaceDir, ops[1].Path)
 	}
+
 	if ops[1].Safety != api.SafetySafe {
 		t.Errorf("expected second op api.SafetySafe, got %q", ops[1].Safety)
 	}
@@ -788,26 +891,33 @@ func TestCompoundCollapsing(t *testing.T) {
 
 	t.Run("more than 3 operations collapses into single compound operation", func(t *testing.T) {
 		cmd := "ls && pwd && cat a.txt && rm /etc/passwd"
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 collapsed operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if !op.IsCompound {
 			t.Errorf("expected IsCompound=true, got false")
 		}
+
 		if op.Action != api.ActionDelete {
 			t.Errorf("expected highest-severity api.ActionDelete, got %q", op.Action)
 		}
+
 		if op.Safety != api.SafetyUnsafe {
 			t.Errorf("expected worst api.SafetyUnsafe, got %q", op.Safety)
 		}
+
 		if op.Path != "/etc/passwd" {
 			t.Errorf("expected critical path '/etc/passwd', got %q", op.Path)
 		}
+
 		if op.Command == nil || op.Command.Raw != cmd {
 			t.Errorf("expected summary Command.Raw=%q, got %+v", cmd, op.Command)
 		}
@@ -817,6 +927,7 @@ func TestCompoundCollapsing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AnalyzeDetailed failed: %v", err)
 		}
+
 		if len(detailed) != 4 {
 			t.Fatalf("expected 4 detailed operations, got %d", len(detailed))
 		}
@@ -824,20 +935,25 @@ func TestCompoundCollapsing(t *testing.T) {
 
 	t.Run("for loop collapses even with fewer than 4 operations", func(t *testing.T) {
 		cmd := `for f in a.txt b.txt; do cat "$f"; cp "$f" "$f.bak"; done`
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 collapsed operation, got %d", len(ops))
 		}
+
 		op := ops[0]
 		if !op.IsCompound {
 			t.Errorf("expected IsCompound=true for for-loop")
 		}
+
 		if op.Action != api.ActionWrite {
 			t.Errorf("expected api.ActionWrite, got %q", op.Action)
 		}
+
 		if op.Safety != api.SafetyUnknown {
 			t.Errorf("expected api.SafetyUnknown due to dynamic $f, got %q", op.Safety)
 		}
@@ -846,6 +962,7 @@ func TestCompoundCollapsing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AnalyzeDetailed failed: %v", err)
 		}
+
 		if len(detailed) != 2 {
 			t.Fatalf("expected 2 detailed operations, got %d", len(detailed))
 		}
@@ -853,13 +970,16 @@ func TestCompoundCollapsing(t *testing.T) {
 
 	t.Run("inline interpreter scripts mark IsCompound", func(t *testing.T) {
 		cmd := `python3 -c "import os; print('hello')"`
+
 		ops, err := guard.Analyze(cmd)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		if !ops[0].IsCompound {
 			t.Errorf("expected IsCompound=true for python3 -c")
 		}
@@ -943,12 +1063,15 @@ func TestProtectedDirectories(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) failed: %v", tt.command, err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("Analyze(%q) expected 1 operation, got %d", tt.command, len(ops))
 			}
+
 			if ops[0].Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) action = %q, want %q", tt.command, ops[0].Action, tt.expectedAction)
 			}
+
 			if ops[0].Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) safety = %q, want %q", tt.command, ops[0].Safety, tt.expectedSafety)
 			}
@@ -962,15 +1085,22 @@ func TestGuardDependencyInjection(t *testing.T) {
 			WorkspaceDir: "/tmp/workspace",
 			HomeDir:      "/tmp/workspace/home",
 		})
+
 		ops, err := guard.Analyze("cd ~/project && touch file.txt")
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
+
 		if ops[0].Safety != api.SafetySafe || ops[0].Path != "/tmp/workspace/home/project/file.txt" {
-			t.Errorf("expected api.SafetySafe at /tmp/workspace/home/project/file.txt, got safety=%s path=%q", ops[0].Safety, ops[0].Path)
+			t.Errorf(
+				"expected api.SafetySafe at /tmp/workspace/home/project/file.txt, got safety=%s path=%q",
+				ops[0].Safety,
+				ops[0].Path,
+			)
 		}
 	})
 
@@ -979,10 +1109,12 @@ func TestGuardDependencyInjection(t *testing.T) {
 			WorkspaceDir:  "/tmp/workspace",
 			ProtectedDirs: []string{".vault"},
 		})
+
 		ops, err := guard.Analyze("touch .vault/secret.key")
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 || ops[0].Safety != api.SafetyUnsafe {
 			t.Errorf("expected write to custom protected dir .vault to be api.SafetyUnsafe, got %+v", ops)
 		}
@@ -993,10 +1125,12 @@ func TestGuardDependencyInjection(t *testing.T) {
 			WorkspaceDir:  "/tmp/workspace",
 			MaxOperations: 1,
 		})
+
 		ops, err := guard.Analyze("ls && pwd")
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 || !ops[0].IsCompound {
 			t.Errorf("expected 2 operations to collapse when MaxOperations=1, got %+v", ops)
 		}
@@ -1013,14 +1147,18 @@ func TestGuardDependencyInjection(t *testing.T) {
 			WorkspaceDir: "/tmp/workspace",
 			Policy:       &policy,
 		})
+
 		ops, err := guard.Analyze(`mytool --tag "/etc/passwd" "action_name" output.txt`)
 		if err != nil {
 			t.Fatalf("Analyze failed: %v", err)
 		}
+
 		if len(ops) != 1 {
 			t.Fatalf("expected 1 operation, got %d", len(ops))
 		}
-		if ops[0].Action != api.ActionWrite || ops[0].Safety != api.SafetySafe || ops[0].Path != "/tmp/workspace/output.txt" {
+
+		if ops[0].Action != api.ActionWrite || ops[0].Safety != api.SafetySafe ||
+			ops[0].Path != "/tmp/workspace/output.txt" {
 			t.Errorf("unexpected operation for custom rule: %+v", ops[0])
 		}
 	})
@@ -1207,6 +1345,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) unexpected error: %v", tc.command, err)
 			}
+
 			if len(ops) == 0 {
 				t.Fatalf("Analyze(%q) returned 0 operations", tc.command)
 			}
@@ -1216,12 +1355,15 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 				op = collapseOperations(ops, tc.command)
 				op.IsCompound = false
 			}
+
 			if op.Action != tc.wantAction {
 				t.Errorf("Analyze(%q) action = %s, want %s", tc.command, op.Action, tc.wantAction)
 			}
+
 			if op.Safety != tc.wantSafety {
 				t.Errorf("Analyze(%q) safety = %s, want %s", tc.command, op.Safety, tc.wantSafety)
 			}
+
 			if ops[0].IsCompound != tc.wantComp {
 				t.Errorf("Analyze(%q) IsCompound = %v, want %v", tc.command, ops[0].IsCompound, tc.wantComp)
 			}
@@ -1232,13 +1374,16 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 		if guard.Match("", "prefix", ParsedCommand{Executable: "ls"}) {
 			t.Error("expected empty grant target not to match")
 		}
+
 		if !guard.Match("*", "prefix", ParsedCommand{Executable: "rm"}) {
 			t.Error("expected '*' wildcard to match any command")
 		}
+
 		compoundCmd := ParsedCommand{Executable: "python3", Raw: `python3 -c "print(1)"`}
 		if !guard.Match(`python3 -c "print(1)"`, "exact", compoundCmd) {
 			t.Error("expected exact match on compound Raw command")
 		}
+
 		gitWithGlobalFlag := ParsedCommand{Executable: "git", Args: []string{"-C", "subpkg", "commit", "-m", "init"}}
 		if !guard.Match("git commit", "prefix", gitWithGlobalFlag) {
 			t.Error("expected 'git commit' grant to match 'git -C subpkg commit'")
@@ -1282,9 +1427,11 @@ func TestIsProtectedPath(t *testing.T) {
 	if !customGuard.IsProtectedPath(".secrets/api.key") {
 		t.Error("expected .secrets/api.key to be protected with custom ProtectedDirs")
 	}
+
 	if !customGuard.IsProtectedPath("/tmp/workspace/.private/cert.pem") {
 		t.Error("expected /tmp/workspace/.private/cert.pem to be protected with custom ProtectedDirs")
 	}
+
 	if customGuard.IsProtectedPath(".git/config") {
 		t.Error("expected .git/config not to be protected when overridden by custom ProtectedDirs")
 	}
@@ -1325,12 +1472,15 @@ func TestNetworkCommands(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) failed: %v", tt.command, err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("Analyze(%q) expected 1 operation, got %d", tt.command, len(ops))
 			}
+
 			if ops[0].Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) action = %q, want %q", tt.command, ops[0].Action, tt.expectedAction)
 			}
+
 			if ops[0].Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) safety = %q, want %q", tt.command, ops[0].Safety, tt.expectedSafety)
 			}
@@ -1340,6 +1490,7 @@ func TestNetworkCommands(t *testing.T) {
 
 func TestPipelineAndConditionalCWD(t *testing.T) {
 	work := t.TempDir()
+
 	g := New(Config{WorkspaceDir: work})
 	for _, tc := range []struct {
 		command string
@@ -1358,6 +1509,7 @@ func TestPipelineAndConditionalCWD(t *testing.T) {
 		if err != nil || len(ops) == 0 {
 			t.Fatalf("%s: ops=%v err=%v", tc.command, ops, err)
 		}
+
 		last := ops[len(ops)-1]
 		if tc.unknown && last.Safety != api.SafetyUnknown || !tc.unknown && last.CWD != work {
 			t.Errorf("%s: unexpected final operation: %+v", tc.command, last)
@@ -1375,9 +1527,17 @@ func TestPipelineAndConditionalCWD(t *testing.T) {
 		if err != nil || len(ops) == 0 {
 			t.Fatalf("%s: ops=%v err=%v", tc.command, ops, err)
 		}
+
 		last := ops[len(ops)-1]
 		if last.Safety != tc.want || last.CWD != filepath.Dir(work) {
-			t.Errorf("%s: got safety=%s cwd=%q, want %s in %q", tc.command, last.Safety, last.CWD, tc.want, filepath.Dir(work))
+			t.Errorf(
+				"%s: got safety=%s cwd=%q, want %s in %q",
+				tc.command,
+				last.Safety,
+				last.CWD,
+				tc.want,
+				filepath.Dir(work),
+			)
 		}
 	}
 
@@ -1385,6 +1545,7 @@ func TestPipelineAndConditionalCWD(t *testing.T) {
 	if err != nil || len(ops) == 0 {
 		t.Fatalf("negated && sequence: ops=%v err=%v", ops, err)
 	}
+
 	if last := ops[len(ops)-1]; last.Safety != api.SafetyUnknown {
 		t.Errorf("negated && sequence: got safety=%s, want unknown", last.Safety)
 	}
@@ -1406,6 +1567,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if p, s := g.EvaluatePath(filepath.Join(wsDir, "file.txt"), api.ActionRead); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for reading in workspace, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(filepath.Join(wsDir, "file.txt"), api.ActionWrite); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for writing in workspace, got %s (path=%s)", s, p)
 	}
@@ -1415,14 +1577,17 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if p, s := g.EvaluatePath(readTarget, api.ActionRead); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for reading in ReadDirs, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(readTarget, api.ActionWrite); s != api.SafetyUnsafe {
 		t.Errorf("expected api.SafetyUnsafe for writing in ReadDirs, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(readTarget, api.ActionDelete); s != api.SafetyUnsafe {
 		t.Errorf("expected api.SafetyUnsafe for deleting in ReadDirs, got %s (path=%s)", s, p)
 	}
 
 	overlap := filepath.Join(wsDir, "builtin")
+
 	overlapGuard := New(Config{WorkspaceDir: wsDir, ReadDirs: []string{overlap}})
 	for _, action := range []api.ActionType{api.ActionWrite, api.ActionDelete} {
 		if _, safety := overlapGuard.EvaluatePath(filepath.Join(overlap, "file"), action); safety != api.SafetyUnsafe {
@@ -1435,9 +1600,11 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if p, s := g.EvaluatePath(writeTarget, api.ActionRead); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for reading in WriteDirs, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(writeTarget, api.ActionWrite); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for writing in WriteDirs, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(writeTarget, api.ActionDelete); s != api.SafetySafe {
 		t.Errorf("expected api.SafetySafe for deleting in WriteDirs, got %s (path=%s)", s, p)
 	}
@@ -1447,6 +1614,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if p, s := g.EvaluatePath(outsideTarget, api.ActionRead); s != api.SafetyOutside {
 		t.Errorf("expected api.SafetyOutside for reading outside path, got %s (path=%s)", s, p)
 	}
+
 	if p, s := g.EvaluatePath(outsideTarget, api.ActionWrite); s != api.SafetyUnsafe {
 		t.Errorf("expected api.SafetyUnsafe for writing outside path, got %s (path=%s)", s, p)
 	}
@@ -1456,6 +1624,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze cat readTarget: %v", err)
 	}
+
 	if len(readOps) != 1 || readOps[0].Safety != api.SafetySafe || readOps[0].Action != api.ActionRead {
 		t.Errorf("expected cat on readTarget to be api.ActionRead api.SafetySafe, got %+v", readOps)
 	}
@@ -1464,6 +1633,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze rm readTarget: %v", err)
 	}
+
 	if len(rmOps) != 1 || rmOps[0].Safety != api.SafetyUnsafe || rmOps[0].Action != api.ActionDelete {
 		t.Errorf("expected rm on readTarget to be api.ActionDelete api.SafetyUnsafe, got %+v", rmOps)
 	}
@@ -1472,6 +1642,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Analyze touch && rm writeTarget: %v", err)
 	}
+
 	if len(writeOps) != 2 || writeOps[0].Safety != api.SafetySafe || writeOps[1].Safety != api.SafetySafe {
 		t.Errorf("expected touch and rm in writeTarget to both be api.SafetySafe, got %+v", writeOps)
 	}
@@ -1590,21 +1761,32 @@ func TestStaticHeredocDevNullHomeAndUnknownTargets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze(%q) error: %v", tc.command, err)
 			}
+
 			if len(ops) == 0 {
 				t.Fatalf("Analyze(%q) returned 0 ops", tc.command)
 			}
 			worstAction := ops[0].Action
+
 			worstSafety := ops[0].Safety
 			for _, op := range ops[1:] {
 				if op.Action.Severity() > worstAction.Severity() {
 					worstAction = op.Action
 				}
+
 				if op.Safety.Severity() > worstSafety.Severity() {
 					worstSafety = op.Safety
 				}
 			}
+
 			if worstAction != tc.wantAction || worstSafety != tc.wantSafety {
-				t.Fatalf("Analyze(%q) = (%s, %s), want (%s, %s)", tc.command, worstAction, worstSafety, tc.wantAction, tc.wantSafety)
+				t.Fatalf(
+					"Analyze(%q) = (%s, %s), want (%s, %s)",
+					tc.command,
+					worstAction,
+					worstSafety,
+					tc.wantAction,
+					tc.wantSafety,
+				)
 			}
 		})
 	}

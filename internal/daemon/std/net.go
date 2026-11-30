@@ -28,11 +28,13 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 	if rawURL == "" {
 		return nil, fmt.Errorf("%w: url is required", ErrInvalidArgument)
 	}
+
 	parsedURL, err := s.sandbox.Net().ValidateURL(rawURL)
 	if err != nil {
 		if errors.Is(err, sandbox.ErrInvalidURL) {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 		}
+
 		return nil, err
 	}
 
@@ -54,6 +56,7 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 	}
 
 	reqCtx := ctx
+
 	var cancel context.CancelFunc
 	if req.Timeout > 0 {
 		reqCtx, cancel = context.WithTimeout(ctx, req.Timeout)
@@ -69,6 +72,7 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidArgument, err)
 	}
+
 	for k, v := range req.Headers {
 		httpReq.Header.Set(k, v)
 	}
@@ -80,6 +84,7 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 
 	start := time.Now()
 	client := s.sandbox.Net().HTTPClient()
+
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, err
@@ -89,12 +94,14 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 	if closeErr := resp.Body.Close(); err == nil {
 		err = closeErr
 	}
+
 	if err != nil {
 		return nil, err
 	}
 	duration := time.Since(start)
 
 	truncated := false
+
 	if int64(len(data)) > maxBytes {
 		data = data[:maxBytes]
 		truncated = true
@@ -106,6 +113,7 @@ func (s *Std) Fetch(ctx context.Context, req FetchRequest) (*FetchResult, error)
 	}
 
 	contentType := resp.Header.Get("Content-Type")
+
 	var text string
 	if !isBinaryContent(data) {
 		text = web.FormatContent(parsedURL.String(), contentType, data, format)
@@ -133,16 +141,20 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	if rawURL == "" {
 		return nil, fmt.Errorf("%w: url is required", ErrInvalidArgument)
 	}
+
 	parsedURL, err := s.sandbox.Net().ValidateURL(rawURL)
 	if err != nil {
 		if errors.Is(err, sandbox.ErrInvalidURL) {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 		}
+
 		return nil, err
 	}
+
 	if strings.TrimSpace(req.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", ErrInvalidArgument)
 	}
+
 	normPath := s.normalizePath(req.Path)
 	if normPath == "." {
 		return nil, fmt.Errorf("%w: path must refer to a file", ErrInvalidArgument)
@@ -159,6 +171,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 		if info.IsDir() {
 			return nil, fmt.Errorf("%w: %s is a directory", ErrInvalidArgument, normPath)
 		}
+
 		if perm := info.Mode().Perm(); perm != 0 {
 			fileMode = perm
 		}
@@ -169,6 +182,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	case err == nil:
 		exists = true
 		diskBytes = readBytes
+
 		diskHash = hash.SHA256Hex(diskBytes)
 		if !req.Force {
 			if err := s.verifyCAS(normPath, diskHash, req.ExpectedHash); err != nil {
@@ -177,8 +191,14 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 		}
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, fs.ErrNotExist):
 		exists = false
+
 		if !req.Force && req.ExpectedHash != "" {
-			return nil, fmt.Errorf("%w: %s (expected %s, file does not exist)", ErrFileModified, normPath, req.ExpectedHash)
+			return nil, fmt.Errorf(
+				"%w: %s (expected %s, file does not exist)",
+				ErrFileModified,
+				normPath,
+				req.ExpectedHash,
+			)
 		}
 	default:
 		return nil, err
@@ -199,6 +219,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	}
 
 	reqCtx := ctx
+
 	var cancel context.CancelFunc
 	if req.Timeout > 0 {
 		reqCtx, cancel = context.WithTimeout(ctx, req.Timeout)
@@ -209,6 +230,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidArgument, err)
 	}
+
 	for k, v := range req.Headers {
 		httpReq.Header.Set(k, v)
 	}
@@ -220,6 +242,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 
 	start := time.Now()
 	client := s.sandbox.Net().HTTPClient()
+
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, err
@@ -234,9 +257,11 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	if closeErr := resp.Body.Close(); err == nil {
 		err = closeErr
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	if int64(len(bodyBytes)) > maxBytes {
 		return nil, fmt.Errorf("std: download %s exceeded max size of %d bytes", parsedURL.String(), maxBytes)
 	}
@@ -251,6 +276,7 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 			return nil, err
 		}
 	}
+
 	diskBytes, diskHash, err = s.commitDownload(ctx, normPath, diskHash, bodyBytes, fileMode, req.Force)
 	if err != nil {
 		return nil, err
@@ -314,12 +340,14 @@ func (s *Std) commitDownload(
 	ctx context.Context, name, observedHash string, body []byte, mode fs.FileMode, force bool,
 ) (before []byte, beforeHash string, err error) {
 	fsys := s.sandbox.FS()
+
 	var file sandbox.File
 	if observedHash != "" || force {
 		file, err = fsys.OpenFile(ctx, name, os.O_RDWR, 0)
 		if errors.Is(err, fs.ErrNotExist) && !force {
 			return nil, "", fmt.Errorf("%w: %s disappeared during download", ErrFileModified, name)
 		}
+
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, "", err
 		}
@@ -331,6 +359,7 @@ func (s *Std) commitDownload(
 		if errors.Is(err, fs.ErrExist) {
 			return nil, "", fmt.Errorf("%w: %s appeared during download", ErrFileModified, name)
 		}
+
 		if err != nil {
 			return nil, "", err
 		}
@@ -342,19 +371,24 @@ func (s *Std) commitDownload(
 		if err != nil {
 			return nil, "", err
 		}
+
 		beforeHash = hash.SHA256Hex(before)
 		if !force && beforeHash != observedHash {
 			return nil, "", fmt.Errorf("%w: %s changed during download", ErrFileModified, name)
 		}
+
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
 			return nil, "", err
 		}
 	}
+
 	if _, err := file.Write(body); err != nil {
 		return nil, "", err
 	}
+
 	if len(before) > len(body) {
 		err = file.Truncate(int64(len(body)))
 	}
+
 	return before, beforeHash, err
 }

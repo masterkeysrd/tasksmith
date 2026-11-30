@@ -44,6 +44,7 @@ var Spinner = trail.FC("Spinner", func(props SpinnerProps) trail.Node {
 		fgColor  color.Color
 		baseVerb string
 	)
+
 	switch props.Status {
 	case api.StatusCompacting:
 		fgColor = scheme.Color.Agent.Thinking
@@ -85,6 +86,7 @@ var Spinner = trail.FC("Spinner", func(props SpinnerProps) trail.Node {
 			Style: style.S().Foreground(scheme.Color.Text.Muted),
 		}, trail.Text("  "+stats)))
 	}
+
 	return trail.Box(trail.BoxProps{}, children...)
 })
 
@@ -102,8 +104,10 @@ func SpinnerStats(startedAt time.Time, input, output int64, now time.Time) strin
 	if !startedAt.IsZero() || input > 0 || output > 0 {
 		parts = append(parts, fmt.Sprintf("↑%s ↓%s", format.Tokens(int(input)), format.Tokens(int(output))))
 	}
+
 	if len(parts) == 0 {
 		return ""
 	}
+
 	return "(" + strings.Join(parts, " · ") + ")"
 }

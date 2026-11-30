@@ -40,10 +40,12 @@ func TestIndexRefreshEventsAndSubsequenceScoring(t *testing.T) {
 			t.Errorf("needsRefresh(%v) = %t", tc.event, got)
 		}
 	}
+
 	for _, path := range []string{"Long/path-toSome_file.go", "läñg/path-toSome_file.go"} {
 		normal := strings.ToLower(path)
 		for _, query := range []string{"ptsf", "pä", "no-match"} {
 			got, ok := matchSubsequence(path, normal, query)
+
 			want, found := scoreSubsequence([]rune(path), []rune(normal), []rune(query))
 			if got != want || ok != found {
 				t.Fatalf("score(%q, %q) = (%d,%t); want (%d,%t)", path, query, got, ok, want, found)
@@ -51,6 +53,7 @@ func TestIndexRefreshEventsAndSubsequenceScoring(t *testing.T) {
 		}
 	}
 	path := strings.Repeat("long/", 40)
+
 	if allocs := testing.AllocsPerRun(100, func() { matchSubsequence(path, path, "lll") }); allocs != 0 {
 		t.Fatalf("ASCII scoring allocated %v times", allocs)
 	}
@@ -129,6 +132,7 @@ func TestConfigValidate(t *testing.T) {
 	if s.Sandbox() == nil {
 		t.Fatal("expected non-nil Sandbox()")
 	}
+
 	if s.Tracker() != tracker {
 		t.Fatal("expected Tracker() to match injected tracker")
 	}
@@ -141,17 +145,21 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 	if err := tracker.RecordRead(ctx, "./dir/read_only.txt", "hash-read"); err != nil {
 		t.Fatalf("RecordRead: %v", err)
 	}
+
 	if h, ok := tracker.LastHash("dir/read_only.txt"); !ok || h != "hash-read" {
 		t.Fatalf("expected LastHash 'hash-read', got %q (ok=%v)", h, ok)
 	}
+
 	if _, ok := tracker.LastContent("dir/read_only.txt"); ok {
 		t.Fatal("expected LastContent to be false for file that was only read")
 	}
+
 	if len(tracker.TrackedPaths()) != 0 {
 		t.Fatalf("expected TrackedPaths to be empty before RecordChange, got %v", tracker.TrackedPaths())
 	}
 
 	orig := []byte("hello")
+
 	seedChange := FileChange{
 		FileChange: api.FileChange{
 			Path:      "./dir/file.txt",
@@ -165,6 +173,7 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 	if err := tracker.RecordChange(ctx, &seedChange); err != nil {
 		t.Fatalf("RecordChange: %v", err)
 	}
+
 	if seedChange.ID == "" {
 		t.Fatal("expected RecordChange to populate seedChange.ID")
 	}
@@ -175,6 +184,7 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 		t.Fatalf("expected defensive copy 'hello', got %q (ok=%v)", string(gotContent), ok)
 	}
 	gotContent[0] = 'Z'
+
 	gotAgain, _ := tracker.LastContent("dir/file.txt")
 	if string(gotAgain) != "hello" {
 		t.Fatalf("expected internal state to remain 'hello', got %q", string(gotAgain))
@@ -210,18 +220,22 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 	if len(tracker.Changes()) != 17 {
 		t.Fatalf("expected 17 changes, got %d", len(tracker.Changes()))
 	}
+
 	if len(tracker.ChangesForPath("dir/file.txt")) != 17 {
 		t.Fatalf("expected 17 changes for dir/file.txt, got %d", len(tracker.ChangesForPath("dir/file.txt")))
 	}
 
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
+
 	if err := tracker.RecordRead(cancelCtx, "a.txt", "h"); err == nil {
 		t.Fatal("expected error for canceled context in RecordRead")
 	}
+
 	if err := tracker.RecordChange(cancelCtx, &FileChange{FileChange: api.FileChange{Path: "a.txt"}}); err == nil {
 		t.Fatal("expected error for canceled context in RecordChange")
 	}
+
 	if err := tracker.RecordChange(ctx, nil); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for nil change, got %v", err)
 	}
@@ -248,15 +262,19 @@ func TestMemoryTrackerScopePropagation(t *testing.T) {
 	if err := tracker.RecordChange(ctx, &ch); err != nil {
 		t.Fatalf("RecordChange: %v", err)
 	}
+
 	if ch.TurnID != "turn-01" {
 		t.Errorf("ch.TurnID = %q, want turn-01", ch.TurnID)
 	}
+
 	if ch.MessageID != "msg-02" {
 		t.Errorf("ch.MessageID = %q, want msg-02", ch.MessageID)
 	}
+
 	if ch.ToolCallID != "tc-03" {
 		t.Errorf("ch.ToolCallID = %q, want tc-03", ch.ToolCallID)
 	}
+
 	if ch.Tool != "write" {
 		t.Errorf("ch.Tool = %q, want write", ch.Tool)
 	}
@@ -273,6 +291,7 @@ func TestMemoryTrackerScopePropagation(t *testing.T) {
 	if err := tracker.RecordChange(ctx, &extCh); err != nil {
 		t.Fatalf("RecordChange ext: %v", err)
 	}
+
 	if extCh.TurnID != "" || extCh.MessageID != "" || extCh.ToolCallID != "" || extCh.Tool != "" {
 		t.Errorf("expected empty scope fields for SourceExternal, got %+v", extCh)
 	}
@@ -296,12 +315,15 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View failed: %v", err)
 	}
+
 	if res.StartLine != 2 || res.EndLine != 3 || res.TotalLines != 5 || !res.Truncated {
 		t.Fatalf("unexpected line metadata: %+v", res)
 	}
+
 	if res.Content != "line2\nline3" {
 		t.Fatalf("unexpected content: %q", res.Content)
 	}
+
 	if res.Numbered != "2\tline2\n3\tline3" {
 		t.Fatalf("unexpected numbered output: %q", res.Numbered)
 	}
@@ -310,6 +332,7 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if len(tracker.Changes()) != 0 {
 		t.Fatalf("expected 0 changes on initial read, got %d", len(tracker.Changes()))
 	}
+
 	firstHash, ok := tracker.LastHash("notes.txt")
 	if !ok || firstHash != res.Hash {
 		t.Fatalf("expected tracked hash %q, got %q", res.Hash, firstHash)
@@ -320,13 +343,19 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err := os.WriteFile(filePath, []byte("line1\nline2-external\nline3\nline4\nline5\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
+
 	resAfterReadOnlyMod, err := s.View(ctx, ViewRequest{Path: "notes.txt"})
 	if err != nil {
 		t.Fatalf("View after read-only mod failed: %v", err)
 	}
+
 	if len(tracker.Changes()) != 0 {
-		t.Fatalf("expected 0 changes when re-reading file with no prior session changes, got %d", len(tracker.Changes()))
+		t.Fatalf(
+			"expected 0 changes when re-reading file with no prior session changes, got %d",
+			len(tracker.Changes()),
+		)
 	}
+
 	if h, _ := tracker.LastHash("notes.txt"); h != resAfterReadOnlyMod.Hash {
 		t.Fatalf("expected updated read hash %q, got %q", resAfterReadOnlyMod.Hash, h)
 	}
@@ -350,6 +379,7 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second View failed: %v", err)
 	}
+
 	if res2.TotalLines != 6 || res2.Truncated {
 		t.Fatalf("unexpected second View result: %+v", res2)
 	}
@@ -358,13 +388,16 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if len(changes) != 2 {
 		t.Fatalf("expected 2 changes (1 agent edit + 1 external change), got %d", len(changes))
 	}
+
 	ch := changes[1]
 	if ch.Source != api.SourceExternal || ch.Tool != "external" || ch.Kind != api.KindModified {
 		t.Fatalf("unexpected external change attributes: %+v", ch)
 	}
+
 	if ch.BeforeHash != editRes.AfterHash || ch.AfterHash != res2.Hash {
 		t.Fatalf("unexpected hashes in external change: %+v", ch)
 	}
+
 	if ch.Additions != 2 || ch.Deletions != 1 {
 		t.Fatalf("expected +2/-1 stats, got +%d/-%d", ch.Additions, ch.Deletions)
 	}
@@ -374,10 +407,12 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
 		t.Fatalf("WriteFile empty: %v", err)
 	}
+
 	emptyRes, err := s.View(ctx, ViewRequest{Path: "empty.txt"})
 	if err != nil {
 		t.Fatalf("View empty: %v", err)
 	}
+
 	if emptyRes.TotalLines != 0 || emptyRes.Content != "" {
 		t.Fatalf("expected 0 lines for empty file, got %+v", emptyRes)
 	}
@@ -386,6 +421,7 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View past end: %v", err)
 	}
+
 	if pastEndRes.Content != "" || pastEndRes.StartLine != 0 {
 		t.Fatalf("expected empty slice past end, got %+v", pastEndRes)
 	}
@@ -395,6 +431,7 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if err := os.WriteFile(binPath, []byte{'E', 'L', 'F', 0x00, 0x01, 0x02}, 0o644); err != nil {
 		t.Fatalf("WriteFile bin: %v", err)
 	}
+
 	if _, err := s.View(ctx, ViewRequest{Path: "app.bin"}); !errors.Is(err, ErrBinaryFile) {
 		t.Fatalf("expected ErrBinaryFile, got %v", err)
 	}
@@ -403,18 +440,22 @@ func TestViewAndExternalChangeDetection(t *testing.T) {
 	if _, err := s.View(ctx, ViewRequest{Path: ""}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty path, got %v", err)
 	}
+
 	if _, err := s.View(ctx, ViewRequest{Path: "."}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for dot path, got %v", err)
 	}
 	outsideDir := t.TempDir()
+
 	outsideFile := filepath.Join(outsideDir, "outside.txt")
 	if err := os.WriteFile(outsideFile, []byte("outside content\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile outside: %v", err)
 	}
+
 	viewOutside, err := s.View(ctx, ViewRequest{Path: outsideFile})
 	if err != nil {
 		t.Fatalf("expected View on outside path to succeed, got %v", err)
 	}
+
 	if viewOutside.Content != "outside content" {
 		t.Fatalf("expected 'outside content', got %q", viewOutside.Content)
 	}
@@ -441,6 +482,7 @@ func TestListGlobAndGrep(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatalf("MkdirAll: %v", err)
 		}
+
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			t.Fatalf("WriteFile %s: %v", rel, err)
 		}
@@ -451,10 +493,12 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List top-level failed: %v", err)
 	}
+
 	var names []string
 	for _, e := range listRes.Entries {
 		names = append(names, e.Name)
 	}
+
 	if strings.Join(names, ",") != "README.md,assets,pkg,vendor" {
 		t.Fatalf("unexpected top-level entries: %v", names)
 	}
@@ -469,6 +513,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List recursive failed: %v", err)
 	}
+
 	if !recList.Truncated || len(recList.Entries) != 3 {
 		t.Fatalf("expected truncated list of 3 entries, got %+v", recList)
 	}
@@ -481,6 +526,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Glob **/*.go failed: %v", err)
 	}
+
 	expectedGo := "pkg/alpha/alpha.go,pkg/alpha/alpha_test.go,pkg/beta/deep/beta.go"
 	if strings.Join(globRes.Matches, ",") != expectedGo {
 		t.Fatalf("expected glob matches %q, got %q", expectedGo, strings.Join(globRes.Matches, ","))
@@ -493,6 +539,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bareGlob failed: %v", err)
 	}
+
 	if len(bareGlob.Matches) != 1 || bareGlob.Matches[0] != "pkg/alpha/alpha.go" {
 		t.Fatalf("expected [pkg/alpha/alpha.go], got %v", bareGlob.Matches)
 	}
@@ -504,6 +551,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dirPrefixGlob failed: %v", err)
 	}
+
 	if len(dirPrefixGlob.Matches) != 1 || dirPrefixGlob.Matches[0] != "pkg/beta/deep/beta.go" {
 		t.Fatalf("expected [pkg/beta/deep/beta.go], got %v", dirPrefixGlob.Matches)
 	}
@@ -517,6 +565,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("subGlob failed: %v", err)
 	}
+
 	if len(subGlob.Matches) != 1 || subGlob.Matches[0] != "pkg/alpha/alpha_test.go" {
 		t.Fatalf("unexpected subGlob matches: %+v", subGlob)
 	}
@@ -528,6 +577,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hiddenGlob failed: %v", err)
 	}
+
 	if len(hiddenGlob.Matches) != 1 || hiddenGlob.Matches[0] != ".hidden" {
 		t.Fatalf("expected [.hidden], got %v", hiddenGlob.Matches)
 	}
@@ -542,12 +592,15 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Grep failed: %v", err)
 	}
+
 	if len(grepRes.Matches) != 2 {
 		t.Fatalf("expected 2 grep matches, got %+v", grepRes.Matches)
 	}
+
 	if grepRes.Matches[0].Path != "pkg/alpha/alpha.go" || grepRes.Matches[0].Line != 3 {
 		t.Fatalf("unexpected first grep match: %+v", grepRes.Matches[0])
 	}
+
 	if len(grepRes.Matches[0].After) != 1 || !strings.Contains(grepRes.Matches[0].After[0], "return \"alpha\"") {
 		t.Fatalf("expected 1 after context line, got %+v", grepRes.Matches[0].After)
 	}
@@ -560,6 +613,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("single file Grep failed: %v", err)
 	}
+
 	if len(singleGrep.Matches) != 1 || singleGrep.Matches[0].Line != 2 {
 		t.Fatalf("unexpected single file grep result: %+v", singleGrep)
 	}
@@ -568,6 +622,7 @@ func TestListGlobAndGrep(t *testing.T) {
 	if _, err := s.Glob(ctx, GlobRequest{Pattern: "[invalid"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for invalid glob, got %v", err)
 	}
+
 	if _, err := s.Grep(ctx, GrepRequest{Pattern: "(unclosed"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for invalid regex, got %v", err)
 	}
@@ -585,6 +640,7 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write new file failed: %v", err)
 	}
+
 	if !wRes.Created || wRes.Additions != 5 || wRes.Deletions != 0 {
 		t.Fatalf("unexpected WriteResult for new file: %+v", wRes)
 	}
@@ -595,12 +651,26 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 		t.Fatalf("os.WriteFile: %v", err)
 	}
 
-	if _, err := s.Write(ctx, WriteRequest{Path: "untracked.txt", Content: "overwrite\n"}); !errors.Is(err, ErrFileNotRead) {
+	if _, err := s.Write(
+		ctx,
+		WriteRequest{Path: "untracked.txt", Content: "overwrite\n"},
+	); !errors.Is(
+		err,
+		ErrFileNotRead,
+	) {
 		t.Fatalf("expected ErrFileNotRead on Write to unread file, got %v", err)
 	}
-	if _, err := s.Edit(ctx, EditRequest{Path: "untracked.txt", OldText: "initial", NewText: "changed"}); !errors.Is(err, ErrFileNotRead) {
+
+	if _, err := s.Edit(
+		ctx,
+		EditRequest{Path: "untracked.txt", OldText: "initial", NewText: "changed"},
+	); !errors.Is(
+		err,
+		ErrFileNotRead,
+	) {
 		t.Fatalf("expected ErrFileNotRead on Edit to unread file, got %v", err)
 	}
+
 	if _, err := s.Remove(ctx, RemoveRequest{Path: "untracked.txt"}); !errors.Is(err, ErrFileNotRead) {
 		t.Fatalf("expected ErrFileNotRead on Remove to unread file, got %v", err)
 	}
@@ -609,16 +679,31 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if _, err := s.View(ctx, ViewRequest{Path: "untracked.txt"}); err != nil {
 		t.Fatalf("View untracked.txt: %v", err)
 	}
+
 	if err := os.WriteFile(untrackedDiskPath, []byte("concurrent external edit\n"), 0o644); err != nil {
 		t.Fatalf("os.WriteFile: %v", err)
 	}
 
-	if _, err := s.Write(ctx, WriteRequest{Path: "untracked.txt", Content: "agent overwrite\n"}); !errors.Is(err, ErrFileModified) {
+	if _, err := s.Write(
+		ctx,
+		WriteRequest{Path: "untracked.txt", Content: "agent overwrite\n"},
+	); !errors.Is(
+		err,
+		ErrFileModified,
+	) {
 		t.Fatalf("expected ErrFileModified on Write after external edit, got %v", err)
 	}
-	if _, err := s.Edit(ctx, EditRequest{Path: "untracked.txt", OldText: "concurrent", NewText: "agent"}); !errors.Is(err, ErrFileModified) {
+
+	if _, err := s.Edit(
+		ctx,
+		EditRequest{Path: "untracked.txt", OldText: "concurrent", NewText: "agent"},
+	); !errors.Is(
+		err,
+		ErrFileModified,
+	) {
 		t.Fatalf("expected ErrFileModified on Edit after external edit, got %v", err)
 	}
+
 	if _, err := s.Remove(ctx, RemoveRequest{Path: "untracked.txt"}); !errors.Is(err, ErrFileModified) {
 		t.Fatalf("expected ErrFileModified on Remove after external edit, got %v", err)
 	}
@@ -650,6 +735,7 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DryRun Edit failed: %v", err)
 	}
+
 	if !dryEdit.DryRun || dryEdit.Replacements != 1 {
 		t.Fatalf("unexpected DryRun EditResult: %+v", dryEdit)
 	}
@@ -663,6 +749,7 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Edit failed: %v", err)
 	}
+
 	if editRes.Replacements != 1 || editRes.Additions != 1 || editRes.Deletions != 1 {
 		t.Fatalf("unexpected EditResult: %+v", editRes)
 	}
@@ -677,6 +764,7 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReplaceAll Edit failed: %v", err)
 	}
+
 	if editAllRes.Replacements != 2 {
 		t.Fatalf("expected 2 replacements, got %d", editAllRes.Replacements)
 	}
@@ -686,9 +774,11 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Remove failed: %v", err)
 	}
+
 	if rmRes.Deletions != 5 {
 		t.Fatalf("expected 5 deleted lines, got %d", rmRes.Deletions)
 	}
+
 	if _, ok := tracker.LastHash("src/hello.go"); ok {
 		t.Fatal("expected LastHash to be false after file deletion")
 	}
@@ -700,12 +790,21 @@ func TestWriteEditRemoveCASLifecycle(t *testing.T) {
 	}
 	expectedKinds := []api.ChangeKind{api.KindCreated, api.KindModified, api.KindModified, api.KindDeleted}
 	expectedTools := []string{"write", "edit", "edit", "remove"}
+
 	for i := range history {
 		if history[i].Source != api.SourceAgent {
 			t.Fatalf("change %d expected SourceAgent, got %s", i, history[i].Source)
 		}
+
 		if history[i].Kind != expectedKinds[i] || history[i].Tool != expectedTools[i] {
-			t.Fatalf("change %d expected (%s, %s), got (%s, %s)", i, expectedKinds[i], expectedTools[i], history[i].Kind, history[i].Tool)
+			t.Fatalf(
+				"change %d expected (%s, %s), got (%s, %s)",
+				i,
+				expectedKinds[i],
+				expectedTools[i],
+				history[i].Kind,
+				history[i].Tool,
+			)
 		}
 	}
 }
@@ -718,6 +817,7 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	if _, err := s.Write(ctx, WriteRequest{Path: "tracked_mod.txt", Content: "before\n"}); err != nil {
 		t.Fatalf("Write tracked_mod.txt: %v", err)
 	}
+
 	if _, err := s.Write(ctx, WriteRequest{Path: "tracked_del.txt", Content: "to be deleted\n"}); err != nil {
 		t.Fatalf("Write tracked_del.txt: %v", err)
 	}
@@ -729,21 +829,26 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Bash failed: %v", err)
 	}
+
 	if bashRes.ExitCode != 0 || bashRes.Stdout != "done\n" {
 		t.Fatalf("unexpected BashResult: %+v", bashRes)
 	}
+
 	if len(bashRes.ExternalChanges) != 2 {
 		t.Fatalf("expected 2 ExternalChanges from Bash, got %+v", bashRes.ExternalChanges)
 	}
 
 	var sawMod, sawDel bool
+
 	for _, ch := range bashRes.ExternalChanges {
 		if len(ch.ID) != 36 || ch.ID[14] != '7' {
 			t.Fatalf("expected SyncExternalChanges to return FileChange with populated UUIDv7 ID, got %q", ch.ID)
 		}
+
 		if ch.Source != api.SourceExternal || ch.Tool != "external" {
 			t.Fatalf("expected SourceExternal and tool 'external', got %+v", ch)
 		}
+
 		switch ch.Path {
 		case "tracked_mod.txt":
 			sawMod = ch.Kind == api.KindModified && ch.Additions == 2 && ch.Deletions == 1
@@ -751,8 +856,14 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 			sawDel = ch.Kind == api.KindDeleted && ch.AfterHash == "" && ch.Deletions == 1
 		}
 	}
+
 	if !sawMod || !sawDel {
-		t.Fatalf("missing expected external changes (sawMod=%v, sawDel=%v): %+v", sawMod, sawDel, bashRes.ExternalChanges)
+		t.Fatalf(
+			"missing expected external changes (sawMod=%v, sawDel=%v): %+v",
+			sawMod,
+			sawDel,
+			bashRes.ExternalChanges,
+		)
 	}
 
 	// Calling SyncExternalChanges again without further disk edits should return 0 changes
@@ -760,6 +871,7 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncExternalChanges: %v", err)
 	}
+
 	if len(again) != 0 {
 		t.Fatalf("expected 0 changes on idempotent SyncExternalChanges, got %+v", again)
 	}
@@ -768,12 +880,14 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	if _, ok := tracker.LastHash("tracked_del.txt"); ok {
 		t.Fatal("expected deleted file to have no active hash in tracker")
 	}
+
 	if _, ok := tracker.LastHash("tracked_mod.txt"); !ok {
 		t.Fatal("expected modified file to have updated hash in tracker")
 	}
 
 	// Test streaming Output writer capturing combined stdout and stderr
 	var streamBuf bytes.Buffer
+
 	streamRes, err := s.Bash(ctx, BashRequest{
 		Command: "printf 'stdout text\\n' && printf 'stderr text\\n' >&2",
 		Output:  &streamBuf,
@@ -781,10 +895,13 @@ func TestBashAndSyncExternalChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Bash with Output failed: %v", err)
 	}
+
 	if streamRes.ExitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d", streamRes.ExitCode)
 	}
-	if !strings.Contains(streamBuf.String(), "stdout text\n") || !strings.Contains(streamBuf.String(), "stderr text\n") {
+
+	if !strings.Contains(streamBuf.String(), "stdout text\n") ||
+		!strings.Contains(streamBuf.String(), "stderr text\n") {
 		t.Fatalf("expected streamBuf to contain both stdout and stderr, got: %q", streamBuf.String())
 	}
 }
@@ -800,15 +917,18 @@ func TestDownloadConcurrentDestinationChange(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, tracker, dir := newTestStd(t, true)
+
 			name := filepath.Join(dir, "artifact")
 			if tc.exists {
 				if err := os.WriteFile(name, []byte("before"), 0o644); err != nil {
 					t.Fatal(err)
 				}
+
 				if _, err := s.View(t.Context(), ViewRequest{Path: "artifact"}); err != nil {
 					t.Fatal(err)
 				}
 			}
+
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if err := os.WriteFile(name, []byte("local"), 0o644); err != nil {
 					t.Error(err)
@@ -818,10 +938,12 @@ func TestDownloadConcurrentDestinationChange(t *testing.T) {
 			defer srv.Close()
 			_, err := s.Download(t.Context(), DownloadRequest{Path: "artifact", URL: srv.URL, Force: tc.force})
 			want := "local"
+
 			if tc.force {
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				changes := tracker.ChangesForPath("artifact")
 				if len(changes) != 1 || string(changes[0].BeforeContent) != "local" {
 					t.Fatalf("incorrect history: %+v", changes)
@@ -830,6 +952,7 @@ func TestDownloadConcurrentDestinationChange(t *testing.T) {
 			} else if !errors.Is(err, ErrFileModified) {
 				t.Fatalf("expected conflict, got %v", err)
 			}
+
 			if data, err := os.ReadFile(name); err != nil || string(data) != want {
 				t.Fatalf("file=%q err=%v", data, err)
 			}
@@ -858,7 +981,13 @@ func TestFetchAndDownload(t *testing.T) {
 
 	// 1. Verify sandbox network policy blocks loopback when AllowLoopback is false
 	sBlocked, _, _ := newTestStd(t, false)
-	if _, err := sBlocked.Fetch(context.Background(), FetchRequest{URL: srv.URL + "/json"}); !errors.Is(err, sandbox.ErrLoopbackBlocked) {
+	if _, err := sBlocked.Fetch(
+		context.Background(),
+		FetchRequest{URL: srv.URL + "/json"},
+	); !errors.Is(
+		err,
+		sandbox.ErrLoopbackBlocked,
+	) {
 		t.Fatalf("expected sandbox.ErrLoopbackBlocked when AllowLoopback=false, got %v", err)
 	}
 
@@ -875,9 +1004,12 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch failed: %v", err)
 	}
-	if fetchRes.StatusCode != http.StatusOK || fetchRes.Headers["x-custom"] != "tasksmith" || fetchRes.Headers["x-echo-method"] != "POST" {
+
+	if fetchRes.StatusCode != http.StatusOK || fetchRes.Headers["x-custom"] != "tasksmith" ||
+		fetchRes.Headers["x-echo-method"] != "POST" {
 		t.Fatalf("unexpected FetchResult: %+v", fetchRes)
 	}
+
 	if !strings.Contains(fetchRes.Text, `"ok": true`) || fetchRes.Truncated {
 		t.Fatalf("unexpected FetchResult text: %+v", fetchRes)
 	}
@@ -890,6 +1022,7 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch with MaxBytes failed: %v", err)
 	}
+
 	if !truncRes.Truncated || len(truncRes.Body) != 5 {
 		t.Fatalf("expected truncated 5-byte response, got %+v", truncRes)
 	}
@@ -902,6 +1035,7 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch DryRun failed: %v", err)
 	}
+
 	if !dryFetch.DryRun || dryFetch.StatusCode != 0 {
 		t.Fatalf("unexpected dryFetch: %+v", dryFetch)
 	}
@@ -915,6 +1049,7 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Download DryRun failed: %v", err)
 	}
+
 	if !dryDl.DryRun || !dryDl.Created {
 		t.Fatalf("unexpected dryDl: %+v", dryDl)
 	}
@@ -927,13 +1062,15 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Download failed: %v", err)
 	}
+
 	if !dlRes.Created || dlRes.BytesWritten == 0 {
 		t.Fatalf("unexpected DownloadResult: %+v", dlRes)
 	}
 
 	// Verify Download recorded SourceAgent + tool "download"
 	dlChanges := tracker.ChangesForPath("downloads/artifact.txt")
-	if len(dlChanges) != 1 || dlChanges[0].Source != api.SourceAgent || dlChanges[0].Tool != "download" || dlChanges[0].Kind != api.KindCreated {
+	if len(dlChanges) != 1 || dlChanges[0].Source != api.SourceAgent || dlChanges[0].Tool != "download" ||
+		dlChanges[0].Kind != api.KindCreated {
 		t.Fatalf("unexpected download tracker entry: %+v", dlChanges)
 	}
 
@@ -942,6 +1079,7 @@ func TestFetchAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View downloaded file failed: %v", err)
 	}
+
 	if viewRes.TotalLines != 2 || viewRes.Hash != dlRes.AfterHash {
 		t.Fatalf("unexpected ViewResult after download: %+v", viewRes)
 	}
@@ -950,9 +1088,14 @@ func TestFetchAndDownload(t *testing.T) {
 	if _, err := s.Download(ctx, DownloadRequest{URL: srv.URL + "/error", Path: "downloads/err.txt"}); err == nil {
 		t.Fatal("expected error for HTTP 404 on Download")
 	}
-	if _, err := s.Download(ctx, DownloadRequest{URL: srv.URL + "/artifact.txt", Path: "downloads/small.txt", MaxBytes: 4}); err == nil {
+
+	if _, err := s.Download(
+		ctx,
+		DownloadRequest{URL: srv.URL + "/artifact.txt", Path: "downloads/small.txt", MaxBytes: 4},
+	); err == nil {
 		t.Fatal("expected error when Download exceeds MaxBytes")
 	}
+
 	if _, err := s.Fetch(ctx, FetchRequest{URL: "ftp://example.com/file"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for ftp scheme, got %v", err)
 	}
@@ -963,7 +1106,11 @@ func TestFetchFormats(t *testing.T) {
 		switch r.URL.Path {
 		case "/page":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(`<html><head><title>Doc</title></head><body><p>Hello <a href="/next">next</a></p></body></html>`))
+			_, _ = w.Write(
+				[]byte(
+					`<html><head><title>Doc</title></head><body><p>Hello <a href="/next">next</a></p></body></html>`,
+				),
+			)
 		case "/data.json":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"a":1,"b":2}`))
@@ -1044,6 +1191,7 @@ func TestFetchFormats(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Fetch failed: %v", err)
 			}
+
 			if res.Text != tt.want {
 				t.Errorf("Text = %q, want %q", res.Text, tt.want)
 			}
@@ -1071,6 +1219,7 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	if err := os.WriteFile(target, []byte("line1\nline2\n"), 0o640); err != nil {
 		t.Fatalf("os.WriteFile: %v", err)
 	}
+
 	dryWrite, err := s.Write(ctx, WriteRequest{
 		Path:    "force_target.txt",
 		Content: "line1\nline2-dry\n",
@@ -1104,6 +1253,7 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	if err := os.WriteFile(target, []byte("externally touched\n"), 0o600); err != nil {
 		t.Fatalf("os.WriteFile: %v", err)
 	}
+
 	if _, err := s.Remove(ctx, RemoveRequest{Path: "force_target.txt", Force: true}); err != nil {
 		t.Fatalf("expected Force Remove to succeed, got %v", err)
 	}
@@ -1112,46 +1262,72 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	if _, err := s.List(ctx, ListRequest{Path: "nonexistent"}); err == nil {
 		t.Fatal("expected error listing nonexistent directory")
 	}
+
 	if _, err := s.List(ctx, ListRequest{Ignore: []string{"[bad"}}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for bad ignore pattern, got %v", err)
 	}
+
 	if _, err := s.Glob(ctx, GlobRequest{Pattern: ""}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty glob pattern, got %v", err)
 	}
+
 	if _, err := s.Grep(ctx, GrepRequest{Pattern: ""}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty grep pattern, got %v", err)
 	}
+
 	if _, err := s.Grep(ctx, GrepRequest{Pattern: "foo", Include: "[bad"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for bad grep include, got %v", err)
 	}
+
 	if _, err := s.Write(ctx, WriteRequest{Path: "", Content: "x"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty write path, got %v", err)
 	}
+
 	if _, err := s.Write(ctx, WriteRequest{Path: ".", Content: "x"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for dot write path, got %v", err)
 	}
+
 	if _, err := s.Edit(ctx, EditRequest{Path: "", OldText: "a", NewText: "b"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty edit path, got %v", err)
 	}
-	if _, err := s.Edit(ctx, EditRequest{Path: "a.txt", OldText: "", NewText: "b"}); !errors.Is(err, ErrInvalidArgument) {
+
+	if _, err := s.Edit(
+		ctx,
+		EditRequest{Path: "a.txt", OldText: "", NewText: "b"},
+	); !errors.Is(
+		err,
+		ErrInvalidArgument,
+	) {
 		t.Fatalf("expected ErrInvalidArgument for empty OldText, got %v", err)
 	}
+
 	if _, err := s.Remove(ctx, RemoveRequest{Path: ""}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty remove path, got %v", err)
 	}
+
 	if _, err := s.Bash(ctx, BashRequest{Command: "   "}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for blank bash command, got %v", err)
 	}
+
 	if _, err := s.Fetch(ctx, FetchRequest{URL: ""}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty fetch URL, got %v", err)
 	}
+
 	if _, err := s.Fetch(ctx, FetchRequest{URL: "http://"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for hostless URL, got %v", err)
 	}
+
 	if _, err := s.Download(ctx, DownloadRequest{URL: "", Path: "a.txt"}); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty download URL, got %v", err)
 	}
-	if _, err := s.Download(ctx, DownloadRequest{URL: "https://example.com/a", Path: ""}); !errors.Is(err, ErrInvalidArgument) {
+
+	if _, err := s.Download(
+		ctx,
+		DownloadRequest{URL: "https://example.com/a", Path: ""},
+	); !errors.Is(
+		err,
+		ErrInvalidArgument,
+	) {
 		t.Fatalf("expected ErrInvalidArgument for empty download path, got %v", err)
 	}
 
@@ -1165,6 +1341,7 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Bash with stdin/env failed: %v", err)
 	}
+
 	if bashStdinRes.Stdout != "from-stdin:val" {
 		t.Fatalf("expected 'from-stdin:val', got %q", bashStdinRes.Stdout)
 	}
@@ -1176,6 +1353,7 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Write ctx.txt: %v", err)
 	}
+
 	ctxGrep, err := s.Grep(ctx, GrepRequest{
 		Path:         "ctx.txt",
 		Pattern:      "match",
@@ -1185,7 +1363,9 @@ func TestEdgeCasesAndValidationBranches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Grep ctx.txt: %v", err)
 	}
-	if !ctxGrep.Truncated || len(ctxGrep.Matches) != 1 || len(ctxGrep.Matches[0].Before) != 1 || len(ctxGrep.Matches[0].After) != 1 {
+
+	if !ctxGrep.Truncated || len(ctxGrep.Matches) != 1 || len(ctxGrep.Matches[0].Before) != 1 ||
+		len(ctxGrep.Matches[0].After) != 1 {
 		t.Fatalf("unexpected ctxGrep: %+v", ctxGrep)
 	}
 }
@@ -1213,6 +1393,7 @@ func TestExpectedHashCASAndUUIDv7(t *testing.T) {
 
 	// 2. Create a file directly on disk (untracked in tracker) and mutate it using explicit ExpectedHash
 	diskFile := filepath.Join(workDir, "explicit.txt")
+
 	initialBytes := []byte("alpha\nbeta\n")
 	if err := os.WriteFile(diskFile, initialBytes, 0o644); err != nil {
 		t.Fatalf("os.WriteFile: %v", err)
@@ -1227,6 +1408,7 @@ func TestExpectedHashCASAndUUIDv7(t *testing.T) {
 	}); !errors.Is(err, ErrFileModified) {
 		t.Fatalf("expected ErrFileModified for wrong ExpectedHash on Write, got %v", err)
 	}
+
 	if _, err := s.Edit(ctx, EditRequest{
 		Path:         "explicit.txt",
 		OldText:      "alpha",
@@ -1235,6 +1417,7 @@ func TestExpectedHashCASAndUUIDv7(t *testing.T) {
 	}); !errors.Is(err, ErrFileModified) {
 		t.Fatalf("expected ErrFileModified for wrong ExpectedHash on Edit, got %v", err)
 	}
+
 	if _, err := s.Remove(ctx, RemoveRequest{
 		Path:         "explicit.txt",
 		ExpectedHash: "wrong-hash",
@@ -1274,6 +1457,7 @@ func TestExpectedHashCASAndUUIDv7(t *testing.T) {
 	if len(changes) != 3 {
 		t.Fatalf("expected 3 changes, got %d", len(changes))
 	}
+
 	for i, ch := range changes {
 		if len(ch.ID) != 36 || ch.ID[14] != '7' {
 			t.Fatalf("change %d expected UUIDv7 ID, got %q", i, ch.ID)
@@ -1290,33 +1474,47 @@ func TestViewGrepAndListLimitsAndDynamicGutter(t *testing.T) {
 	for i := 1; i <= 12; i++ {
 		fmt.Fprintf(&twelveLines, "line-%d\n", i)
 	}
+
 	if err := os.WriteFile(filepath.Join(workDir, "twelve.txt"), []byte(twelveLines.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	res12, err := s.View(ctx, ViewRequest{Path: "twelve.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !strings.HasPrefix(res12.Numbered, " 1\tline-1\n") || !strings.Contains(res12.Numbered, "\n12\tline-12") {
 		t.Fatalf("expected 2-char dynamic gutter, got:\n%s", res12.Numbered)
 	}
 
 	// 2. Long line truncation (> MaxViewLineBytes) and byte budget cap (> MaxViewBytes)
 	longLine := strings.Repeat("x", MaxViewLineBytes+500)
+
 	var bigFile strings.Builder
 	for range 30 {
 		bigFile.WriteString(longLine)
 		bigFile.WriteByte('\n')
 	}
+
 	if err := os.WriteFile(filepath.Join(workDir, "big.txt"), []byte(bigFile.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	resBig, err := s.View(ctx, ViewRequest{Path: "big.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !resBig.Truncated || len(resBig.Content) > MaxViewBytes || !strings.Contains(resBig.Content, "[line truncated]") || resBig.EndLine >= 30 {
-		t.Fatalf("expected byte-capped and line-truncated view result: len=%d, EndLine=%d, Truncated=%v", len(resBig.Content), resBig.EndLine, resBig.Truncated)
+
+	if !resBig.Truncated || len(resBig.Content) > MaxViewBytes ||
+		!strings.Contains(resBig.Content, "[line truncated]") ||
+		resBig.EndLine >= 30 {
+		t.Fatalf(
+			"expected byte-capped and line-truncated view result: len=%d, EndLine=%d, Truncated=%v",
+			len(resBig.Content),
+			resBig.EndLine,
+			resBig.Truncated,
+		)
 	}
 
 	// 3. Grep long line truncation (> MaxGrepLineBytes)
@@ -1324,7 +1522,9 @@ func TestViewGrepAndListLimitsAndDynamicGutter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(grepRes.Matches) == 0 || len(grepRes.Matches[0].Text) > MaxGrepLineBytes+3 || !strings.HasSuffix(grepRes.Matches[0].Text, "...") {
+
+	if len(grepRes.Matches) == 0 || len(grepRes.Matches[0].Text) > MaxGrepLineBytes+3 ||
+		!strings.HasSuffix(grepRes.Matches[0].Text, "...") {
 		t.Fatalf("expected truncated grep match line, got len=%d", len(grepRes.Matches[0].Text))
 	}
 }
@@ -1332,6 +1532,7 @@ func TestViewGrepAndListLimitsAndDynamicGutter(t *testing.T) {
 func TestTrackerMRUCap(t *testing.T) {
 	for _, n := range []int{0, maxRecentPaths - 1, maxRecentPaths, maxRecentPaths + 1} {
 		got := updateMRU(make([]string, n), "latest")
+
 		want := min(n+1, maxRecentPaths)
 		if len(got) != want || cap(got) != want || got[0] != "latest" {
 			t.Errorf("input length %d: length %d, capacity %d", n, len(got), cap(got))
@@ -1344,6 +1545,7 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	s.rg = nil
 
 	text := strings.Repeat("x", 1<<20) + "needle\r\nmatch\r\nlast"
+
 	file := filepath.Join(dir, "page.txt")
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
@@ -1353,10 +1555,12 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if page.Content != "match" || page.StartLine != 2 || page.EndLine != 2 ||
 		page.TotalLines != 3 || !page.Truncated || page.Hash != hash.SHA256Hex([]byte(text)) {
 		t.Fatalf("unexpected page: %+v", page)
 	}
+
 	if h, _ := tracker.LastHash("page.txt"); h != page.Hash {
 		t.Fatalf("tracker hash = %s", h)
 	}
@@ -1365,6 +1569,7 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err := os.WriteFile(large, []byte("needle\n"+strings.Repeat("a", binarySniffLen)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Truncate(large, ripgrep.MaxFileBytes+1); err != nil {
 		t.Fatal(err)
 	}
@@ -1379,6 +1584,7 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err != nil || !result.Truncated || len(result.Matches) != 1 {
 		t.Fatalf("fallback: %+v, %v", result, err)
 	}
+
 	m := result.Matches[0]
 	if m.Path != "page.txt" || m.Column != (1<<20)+1 || len(m.After) != 1 || m.After[0] != "match" {
 		t.Fatalf("unexpected match: %+v", m)
@@ -1389,6 +1595,7 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hit\nhit\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	unreadable := filepath.Join(dir, "z_blocked.txt")
 	if err := os.WriteFile(unreadable, []byte("hit\n"), 0o000); err != nil {
 		t.Fatal(err)
@@ -1409,6 +1616,7 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err := os.WriteFile(file, []byte(text+"\x00"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.View(t.Context(), ViewRequest{Path: "page.txt", Limit: 1}); !errors.Is(err, ErrBinaryFile) {
 		t.Fatalf("late binary byte: %v", err)
 	}
@@ -1417,9 +1625,11 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 	if err := os.WriteFile(pdf, []byte("%PDF-1.7"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Truncate(pdf, 500<<20); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.View(t.Context(), ViewRequest{Path: "big.pdf"}); !errors.Is(err, media.ErrTooLarge) {
 		t.Fatalf("oversize pdf: %v", err)
 	}
@@ -1427,20 +1637,24 @@ func TestStreamingViewAndFallbackSearch(t *testing.T) {
 
 func TestPreparedEditRequiresMatchingAfterHash(t *testing.T) {
 	s, tracker, _ := newTestStd(t, false)
+
 	ctx := t.Context()
 	if _, err := s.Write(ctx, WriteRequest{Path: "f", Content: "before"}); err != nil {
 		t.Fatal(err)
 	}
 	req := EditRequest{Path: "f", OldText: "before", NewText: "preview", DryRun: true}
+
 	preview, err := s.Edit(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Prepared, req.DryRun, req.NewText = preview, false, "one\ntwo"
+
 	res, err := s.Edit(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	changes := tracker.ChangesForPath("f")
 	if res.Diff == preview.Diff || res.Additions != 2 || len(changes) != 2 || changes[1].Additions != 2 {
 		t.Fatalf("stale edit stats: %+v", res)
@@ -1450,6 +1664,7 @@ func TestPreparedEditRequiresMatchingAfterHash(t *testing.T) {
 func TestReadMediaRejectsSizeBeforePayload(t *testing.T) {
 	for _, modality := range []media.Modality{media.ModalityPDF, media.ModalityImage} {
 		size := media.MaxBytesForModality(modality) + 1
+
 		reader := iotest.ErrReader(errors.New("unexpected payload read"))
 		if _, err := readMedia(reader, modality, size); !errors.Is(err, media.ErrTooLarge) {
 			t.Fatalf("%s: %v", modality, err)

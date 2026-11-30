@@ -78,6 +78,7 @@ func providerTierPriority(cat *Catalog, ns string) int {
 	if proj := cat.Project(); proj != nil && ns == proj.Name {
 		return 200
 	}
+
 	return warp.NamespacePriority(ns)
 }
 
@@ -89,12 +90,14 @@ func providerTierPriority(cat *Catalog, ns string) int {
 // from "shadowed".
 func (w *Workspace) providerRecords() []ProviderRecord {
 	cat := w.Catalog()
+
 	resolver := cat.Resolver()
 	if resolver == nil {
 		return nil
 	}
 
 	byName := make(map[string][]*warp.ModelProvider)
+
 	for _, res := range resolver.ListResources(warp.QueryOptions{
 		Kinds:           []warp.Kind{warp.KindModelProvider},
 		IncludeDisabled: true,
@@ -103,6 +106,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 		if !ok {
 			continue
 		}
+
 		name := strings.TrimSpace(mp.Metadata.Name)
 		if validManifestName(name) {
 			byName[name] = append(byName[name], mp)
@@ -116,6 +120,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 	slices.Sort(names)
 
 	userDirs := xdg.UserResourceDirs()
+
 	records := make([]ProviderRecord, 0, len(names))
 	for _, name := range names {
 		tiers := byName[name]
@@ -129,6 +134,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 		var inherited []string
 		inheritedEnabled := false
 		inheritedPath := ""
+
 		if len(tiers) > 1 {
 			for _, t := range tiers[1:] {
 				inherited = append(inherited, cat.ScopeNamespace(t.BaseResource))
@@ -140,6 +146,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 		writable := writableProviderNamespace(ns) && path != ""
 		if ns == warp.NamespaceUser {
 			writable = false
+
 			for _, dir := range userDirs {
 				if fsutils.IsConfinedInsideDir(path, dir) {
 					writable = true
@@ -149,6 +156,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 		} else if writable {
 			writable = fsutils.IsConfinedInsideDir(path, w.RootDir())
 		}
+
 		if writable {
 			if info, err := os.Stat(path); err != nil || info.IsDir() {
 				writable = false
@@ -169,6 +177,7 @@ func (w *Workspace) providerRecords() []ProviderRecord {
 			Inherited:        inherited,
 		})
 	}
+
 	return records
 }
 
@@ -186,6 +195,7 @@ func (w *Workspace) ProviderRecord(name string) (ProviderRecord, bool) {
 			return rec, true
 		}
 	}
+
 	return ProviderRecord{}, false
 }
 
@@ -196,14 +206,17 @@ func loadProviderManifest(rec ProviderRecord) (*warp.ModelProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("workspace: read provider manifest %s: %w", rec.Path, err)
 	}
+
 	res, err := warp.Parse(rec.Path, string(data))
 	if err != nil {
 		return nil, fmt.Errorf("workspace: parse provider manifest %s: %w", rec.Path, err)
 	}
+
 	mp, ok := res.Resource.(*warp.ModelProvider)
 	if !ok {
 		return nil, fmt.Errorf("workspace: %s is not a ModelProvider manifest", rec.Path)
 	}
+
 	return mp, nil
 }
 
@@ -216,13 +229,16 @@ func writeProviderManifest(path string, mp *warp.ModelProvider) error {
 	if err != nil {
 		return err
 	}
+
 	mode := os.FileMode(0o644)
 	if info, statErr := os.Stat(path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
+
 	if err := fsutils.WriteFileAtomic(path, data, mode); err != nil {
 		return fmt.Errorf("workspace: write provider manifest %s: %w", path, err)
 	}
+
 	return nil
 }
 
@@ -231,12 +247,15 @@ func formatProviderManifest(path string, mp *warp.ModelProvider) ([]byte, error)
 	if err != nil {
 		return nil, fmt.Errorf("workspace: format provider manifest: %w", err)
 	}
+
 	if _, err := warp.Parse(path, string(data)); err != nil {
 		return nil, fmt.Errorf("workspace: edited provider manifest %s no longer parses: %w", path, err)
 	}
+
 	if err := validateProviderSpec(mp); err != nil {
 		return nil, err
 	}
+
 	return data, nil
 }
 
@@ -246,6 +265,7 @@ func formatProviderManifest(path string, mp *warp.ModelProvider) ([]byte, error)
 func validateProviderSpec(mp *warp.ModelProvider) error {
 	seenAliases := make(map[string]string)
 	idsAndNames := make(map[string]string)
+
 	for _, m := range mp.Spec.Models {
 		if m.ID != "" {
 			idsAndNames[m.ID] = m.ID
@@ -254,27 +274,50 @@ func validateProviderSpec(mp *warp.ModelProvider) error {
 			}
 		}
 	}
+
 	for _, m := range mp.Spec.Models {
 		if strings.TrimSpace(m.ID) == "" {
 			return fmt.Errorf("workspace: provider %s declares a model without an id", mp.Metadata.Name)
 		}
+
 		for _, a := range m.Aliases {
 			norm := strings.TrimSpace(strings.TrimPrefix(a, "@"))
 			if norm == "" {
 				return fmt.Errorf("workspace: provider %s model %q declares an empty alias", mp.Metadata.Name, m.ID)
 			}
+
 			if strings.EqualFold(norm, "inherit") {
-				return fmt.Errorf("workspace: provider %s model %q declares reserved alias %q", mp.Metadata.Name, m.ID, a)
+				return fmt.Errorf(
+					"workspace: provider %s model %q declares reserved alias %q",
+					mp.Metadata.Name,
+					m.ID,
+					a,
+				)
 			}
+
 			if existing, dup := seenAliases[norm]; dup {
-				return fmt.Errorf("workspace: provider %s declares duplicate alias %q on models %q and %q", mp.Metadata.Name, a, existing, m.ID)
+				return fmt.Errorf(
+					"workspace: provider %s declares duplicate alias %q on models %q and %q",
+					mp.Metadata.Name,
+					a,
+					existing,
+					m.ID,
+				)
 			}
+
 			seenAliases[norm] = m.ID
 			if colliding, clash := idsAndNames[norm]; clash && colliding != m.ID {
-				return fmt.Errorf("workspace: provider %s alias %q on model %q collides with model %q", mp.Metadata.Name, a, m.ID, colliding)
+				return fmt.Errorf(
+					"workspace: provider %s alias %q on model %q collides with model %q",
+					mp.Metadata.Name,
+					a,
+					m.ID,
+					colliding,
+				)
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -288,6 +331,7 @@ func isMuteOnlyShadow(mp *warp.ModelProvider) bool {
 		return false
 	}
 	spec := mp.Spec
+
 	return strings.TrimSpace(spec.Endpoint) == "" && spec.Auth == nil &&
 		len(spec.Headers) == 0 && len(spec.Config) == 0 &&
 		spec.DefaultModels == nil && len(spec.Models) == 0
@@ -308,6 +352,7 @@ func (w *Workspace) SetProviderEnabled(name string, enabled bool) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrProviderNotFound, name)
 	}
+
 	if rec.Enabled == enabled {
 		return nil
 	}
@@ -317,15 +362,18 @@ func (w *Workspace) SetProviderEnabled(name string, enabled bool) error {
 		if err != nil {
 			return err
 		}
+
 		if !isMuteOnlyShadow(shadow) {
 			// A real workspace override: clear the flag where it stands.
 			shadow.Spec.Enabled = nil
 			return writeProviderManifest(rec.Path, shadow)
 		}
+
 		if rec.InheritedEnabled {
 			if err := os.Remove(rec.Path); err != nil {
 				return fmt.Errorf("workspace: remove provider shadow %s: %w", rec.Path, err)
 			}
+
 			return nil
 		}
 		// The inherited manifest is itself disabled, and a shadow can only
@@ -340,6 +388,7 @@ func (w *Workspace) SetProviderEnabled(name string, enabled bool) error {
 			return err
 		}
 		mp.Spec.Enabled = enabledPtr(enabled)
+
 		return writeProviderManifest(rec.Path, mp)
 	}
 
@@ -352,16 +401,23 @@ func (w *Workspace) SetProviderEnabled(name string, enabled bool) error {
 				return err
 			}
 			mp.Spec.Enabled = nil
+
 			return writeProviderManifest(rec.Path, mp)
 		}
+
 		return fmt.Errorf("%w: provider %s has no manifest file to enable", ErrProviderReadOnly, name)
 	}
 
 	if rec.Def == nil {
 		return fmt.Errorf("%w: provider %s has no definition to disable", ErrProviderNotFound, name)
 	}
+
 	if !writableProviderNamespace(rec.Namespace) {
-		return fmt.Errorf("%w: provider %s is built-in and cannot be disabled from the workspace", ErrProviderReadOnly, name)
+		return fmt.Errorf(
+			"%w: provider %s is built-in and cannot be disabled from the workspace",
+			ErrProviderReadOnly,
+			name,
+		)
 	}
 	// Muting a global provider locally: author the workspace shadow rather than
 	// editing the user manifest, which every other repository inherits.
@@ -373,6 +429,7 @@ func enabledPtr(enabled bool) *bool {
 		return nil
 	}
 	off := false
+
 	return &off
 }
 
@@ -382,21 +439,25 @@ func (w *Workspace) writeProviderShadow(name string, enabled bool) error {
 	if !validManifestName(name) {
 		return fmt.Errorf("workspace: invalid provider name %q", name)
 	}
+
 	dir := providerManifestDir(w.RootDir())
 	if !fsutils.IsConfinedInsideDir(dir, w.RootDir()) {
 		return errors.New("workspace: providers directory escapes workspace")
 	}
+
 	path := filepath.Join(dir, name+".provider.yaml")
 	if !fsutils.IsConfinedInsideDir(path, w.RootDir()) {
 		return errors.New("workspace: provider shadow escapes workspace")
 	}
 
 	var mp *warp.ModelProvider
+
 	if data, err := os.ReadFile(path); err == nil {
 		res, parseErr := warp.Parse(path, string(data))
 		if parseErr != nil {
 			return fmt.Errorf("workspace: parse provider shadow %s: %w", path, parseErr)
 		}
+
 		var ok bool
 		if mp, ok = res.Resource.(*warp.ModelProvider); !ok {
 			return fmt.Errorf("workspace: %s is not a ModelProvider manifest", path)
@@ -424,6 +485,7 @@ func (w *Workspace) writeProviderShadow(name string, enabled bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("workspace: create providers directory: %w", err)
 	}
+
 	return writeProviderManifest(path, mp)
 }
 
@@ -435,14 +497,17 @@ func (w *Workspace) promoteInheritedProvider(rec ProviderRecord) error {
 	if rec.InheritedPath == "" {
 		return fmt.Errorf("%w: provider %s has no writable inherited manifest to enable", ErrProviderReadOnly, rec.Name)
 	}
+
 	data, err := os.ReadFile(rec.InheritedPath)
 	if err != nil {
 		return fmt.Errorf("workspace: read inherited provider manifest %s: %w", rec.InheritedPath, err)
 	}
+
 	res, err := warp.Parse(rec.InheritedPath, string(data))
 	if err != nil {
 		return fmt.Errorf("workspace: parse inherited provider manifest %s: %w", rec.InheritedPath, err)
 	}
+
 	inherited, ok := res.Resource.(*warp.ModelProvider)
 	if !ok {
 		return fmt.Errorf("workspace: %s is not a ModelProvider manifest", rec.InheritedPath)
@@ -460,9 +525,11 @@ func (w *Workspace) promoteInheritedProvider(rec ProviderRecord) error {
 	if !fsutils.IsConfinedInsideDir(dir, w.RootDir()) {
 		return errors.New("workspace: providers directory escapes workspace")
 	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("workspace: create providers directory: %w", err)
 	}
+
 	return writeProviderManifest(filepath.Join(dir, rec.Name+".provider.yaml"), promoted)
 }
 
@@ -473,11 +540,17 @@ func (w *Workspace) promoteInheritedProvider(rec ProviderRecord) error {
 // survive a model add/remove or default change. Only the completion default is
 // touched by defaultSet, and a completion pointing at a removed model is
 // cleared instead of left dangling.
-func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit, defaultModel string, defaultSet bool) error {
+func (w *Workspace) UpdateProviderModels(
+	name string,
+	models []ProviderModelEdit,
+	defaultModel string,
+	defaultSet bool,
+) error {
 	rec, ok := w.ProviderRecord(name)
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrProviderNotFound, name)
 	}
+
 	if !rec.Writable {
 		return fmt.Errorf("%w: provider %s manifest is not writable", ErrProviderReadOnly, name)
 	}
@@ -492,13 +565,16 @@ func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit
 	prevCompletion, prevCompletionFound := "", false
 	prevDecision, prevDecisionFound := "", false
 	prevEmbedding, prevEmbeddingFound := "", false
+
 	if dm := mp.Spec.DefaultModels; dm != nil {
 		if ref := dm.ForRole(warp.ModelRoleCompletion); ref != "" {
 			prevCompletion, prevCompletionFound = resolveProviderModelRef(mp, ref)
 		}
+
 		if ref := dm.ForRole(warp.ModelRoleDecision); ref != "" {
 			prevDecision, prevDecisionFound = resolveProviderModelRef(mp, ref)
 		}
+
 		if ref := dm.ForRole(warp.ModelRoleEmbedding); ref != "" {
 			prevEmbedding, prevEmbeddingFound = resolveProviderModelRef(mp, ref)
 		}
@@ -512,16 +588,19 @@ func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit
 	}
 
 	seen := make(map[string]bool, len(models))
+
 	edited := make([]warp.ProviderModel, 0, len(models))
 	for _, m := range models {
 		id := strings.TrimSpace(m.ID)
 		if id == "" {
 			return errors.New("workspace: model id must not be empty")
 		}
+
 		if seen[id] {
 			return fmt.Errorf("workspace: duplicate model id %q for provider %s", id, name)
 		}
 		seen[id] = true
+
 		pm := warp.ProviderModel{}
 		if cur, declared := existing[id]; declared {
 			pm = *cur.DeepCopy()
@@ -529,6 +608,7 @@ func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit
 			pm = *m.Catalog.DeepCopy()
 		}
 		pm.ID = id
+
 		pm.Name = cmp.Or(strings.TrimSpace(m.Name), id)
 		if m.Catalog != nil && existing[id] == nil {
 			if pm.Name == id {
@@ -538,11 +618,13 @@ func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit
 		} else {
 			pm.Label = strings.TrimSpace(m.Label)
 		}
+
 		pm.Aliases = normalizeAliasList(m.Aliases)
 		if m.Context > 0 || m.Output > 0 {
 			if m.Context > 0 {
 				pm.Limits.Context = m.Context
 			}
+
 			if m.Output > 0 {
 				pm.Limits.Output = m.Output
 			}
@@ -571,9 +653,11 @@ func (w *Workspace) UpdateProviderModels(name string, models []ProviderModelEdit
 		if prevDecisionFound && !seen[prevDecision] {
 			mp.Spec.DefaultModels.Decision = ""
 		}
+
 		if prevEmbeddingFound && !seen[prevEmbedding] {
 			mp.Spec.DefaultModels.Embedding = ""
 		}
+
 		if *mp.Spec.DefaultModels == (warp.ModelDefaults{}) {
 			mp.Spec.DefaultModels = nil
 		}
@@ -588,6 +672,7 @@ func clearCompletionDefault(mp *warp.ModelProvider) {
 	if mp.Spec.DefaultModels == nil {
 		return
 	}
+
 	mp.Spec.DefaultModels.Completion = ""
 	if *mp.Spec.DefaultModels == (warp.ModelDefaults{}) {
 		mp.Spec.DefaultModels = nil
@@ -607,13 +692,20 @@ func (w *Workspace) AssignModelAliases(providerName, modelID string, aliases []s
 
 type manifestWriter func(string, []byte, os.FileMode) error
 
-func (w *Workspace) assignModelAliases(providerName, modelID string, aliases []string, defaultHere bool, write manifestWriter) error {
+func (w *Workspace) assignModelAliases(
+	providerName, modelID string,
+	aliases []string,
+	defaultHere bool,
+	write manifestWriter,
+) error {
 	providerName = strings.TrimSpace(providerName)
 	modelID = strings.TrimSpace(modelID)
+
 	rec, ok := w.ProviderRecord(providerName)
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrProviderNotFound, providerName)
 	}
+
 	if !rec.Writable {
 		return fmt.Errorf("%w: provider %s manifest is not writable", ErrProviderReadOnly, providerName)
 	}
@@ -630,12 +722,14 @@ func (w *Workspace) assignModelAliases(providerName, modelID string, aliases []s
 		return err
 	}
 	targetIdx := -1
+
 	for i := range target.Spec.Models {
 		if target.Spec.Models[i].ID == modelID {
 			targetIdx = i
 			break
 		}
 	}
+
 	if targetIdx < 0 {
 		return fmt.Errorf("workspace: provider %s has no model %q", providerName, modelID)
 	}
@@ -646,16 +740,19 @@ func (w *Workspace) assignModelAliases(providerName, modelID string, aliases []s
 		if !other.Writable || other.Name == providerName {
 			continue
 		}
+
 		otherMP, loadErr := loadProviderManifest(other)
 		if loadErr != nil {
 			return loadErr
 		}
 		changed := false
+
 		for i := range otherMP.Spec.Models {
 			before := len(otherMP.Spec.Models[i].Aliases)
 			otherMP.Spec.Models[i].Aliases = removeAliases(otherMP.Spec.Models[i].Aliases, wanted)
 			changed = changed || len(otherMP.Spec.Models[i].Aliases) != before
 		}
+
 		if changed {
 			writes = append(writes, manifestReplacement{path: other.Path, mp: otherMP})
 		}
@@ -679,6 +776,7 @@ func (w *Workspace) assignModelAliases(providerName, modelID string, aliases []s
 	}
 
 	writes = append(writes, manifestReplacement{path: rec.Path, mp: target})
+
 	return commitManifestReplacements(writes, write)
 }
 
@@ -694,28 +792,34 @@ func commitManifestReplacements(writes []manifestReplacement, write manifestWrit
 	for i := range writes {
 		w := &writes[i]
 		var err error
+
 		w.data, err = formatProviderManifest(w.path, w.mp)
 		if err != nil {
 			return err
 		}
+
 		info, err := os.Stat(w.path)
 		if errors.Is(err, os.ErrNotExist) {
 			w.mode = 0o644
 			continue
 		}
+
 		if err != nil {
 			return err
 		}
 		w.mode = info.Mode().Perm()
 		w.existed = true
+
 		w.original, err = os.ReadFile(w.path)
 		if err != nil {
 			return err
 		}
 	}
+
 	for i, w := range writes {
 		if err := write(w.path, w.data, w.mode); err != nil {
 			failure := fmt.Errorf("workspace: write provider manifest %s: %w", w.path, err)
+
 			for _, prev := range slices.Backward(writes[:i]) {
 				var restoreErr error
 				if prev.existed {
@@ -723,13 +827,19 @@ func commitManifestReplacements(writes []manifestReplacement, write manifestWrit
 				} else {
 					restoreErr = os.Remove(prev.path)
 				}
+
 				if restoreErr != nil {
-					failure = errors.Join(failure, fmt.Errorf("restore provider manifest %s: %w", prev.path, restoreErr))
+					failure = errors.Join(
+						failure,
+						fmt.Errorf("restore provider manifest %s: %w", prev.path, restoreErr),
+					)
 				}
 			}
+
 			return failure
 		}
 	}
+
 	return nil
 }
 
@@ -755,6 +865,7 @@ type AliasAssignment struct {
 // assignment state.
 func (w *Workspace) AliasAssignments() []AliasAssignment {
 	cat := w.Catalog()
+
 	resolver := cat.Resolver()
 	if resolver == nil {
 		return nil
@@ -762,12 +873,14 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 
 	wsAliases := map[string]string{}
 	var defaultProv, wsCompletion string
+
 	if spec := cat.WorkspaceSpec(); spec != nil && spec.Def != nil {
 		for name, target := range spec.Def.Spec.ModelAliases {
 			key := strings.TrimPrefix(strings.TrimSpace(name), "@")
 			if key == "" {
 				continue
 			}
+
 			if target = strings.TrimSpace(target); target != "" {
 				wsAliases[key] = target
 			} else {
@@ -781,6 +894,7 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 	owners := make(map[string][]AliasOwner)
 	seen := make(map[string]map[string]bool)
 	providers := make([]*warp.ModelProvider, 0)
+
 	for _, res := range resolver.ListResources(warp.QueryOptions{
 		Kinds:     []warp.Kind{warp.KindModelProvider},
 		Effective: true,
@@ -800,8 +914,10 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 			providerTierPriority(cat, cat.ScopeNamespace(a.BaseResource))); d != 0 {
 			return d
 		}
+
 		return strings.Compare(a.Metadata.Name, b.Metadata.Name)
 	})
+
 	if defaultProv != "" {
 		slices.SortStableFunc(providers, func(a, b *warp.ModelProvider) int {
 			return cmp.Compare(providerDefaultRank(a, defaultProv), providerDefaultRank(b, defaultProv))
@@ -813,6 +929,7 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 		if seen[prov] == nil {
 			seen[prov] = map[string]bool{}
 		}
+
 		for _, m := range mp.Spec.Models {
 			for _, a := range m.Aliases {
 				norm := strings.TrimSpace(strings.TrimPrefix(a, "@"))
@@ -838,19 +955,23 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 			owners["default"] = []AliasOwner{owner}
 		}
 	}
+
 	if owners["default"] == nil {
 		for _, mp := range providers {
 			dm := mp.Spec.DefaultModels.ForRole(warp.ModelRoleCompletion)
 			if dm == "" {
 				continue
 			}
+
 			if ref, ok := wsAliasRef(wsAliases, strings.TrimPrefix(dm, "@")); ok {
 				dm = ref
 			}
+
 			if modelID, found := resolveProviderModelRef(mp, dm); found {
 				owners["default"] = []AliasOwner{{Provider: strings.TrimSpace(mp.Metadata.Name), Model: modelID}}
 				break
 			}
+
 			if owner, found := qualifyModelRef(providers, owners, dm); found {
 				owners["default"] = []AliasOwner{owner}
 				break
@@ -867,10 +988,12 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 		if name == "default" || target == "" {
 			continue
 		}
+
 		if owner, found := qualifyModelRef(providers, owners, target); found {
 			wsResolved[name] = owner
 		}
 	}
+
 	for name, owner := range wsResolved {
 		owners[name] = []AliasOwner{owner}
 	}
@@ -891,12 +1014,14 @@ func (w *Workspace) AliasAssignments() []AliasAssignment {
 		if name == "default" && wsCompletion != "" {
 			wsOverridden = true
 		}
+
 		aa := AliasAssignment{Alias: name, Owners: all, Workspace: wsOverridden}
 		if len(all) > 1 {
 			aa.Duplicates = all[1:]
 		}
 		out = append(out, aa)
 	}
+
 	return out
 }
 
@@ -906,6 +1031,7 @@ func providerDefaultRank(mp *warp.ModelProvider, defaultProv string) int {
 	if mp.Metadata.Name == defaultProv || mp.QualifiedName() == defaultProv {
 		return 0
 	}
+
 	return 1
 }
 
@@ -915,9 +1041,11 @@ func wsAliasRef(wsAliases map[string]string, name string) (string, bool) {
 	if target, ok := wsAliases[name]; ok && target != "" {
 		return target, true
 	}
+
 	if target, ok := wsAliases["@"+name]; ok && target != "" {
 		return target, true
 	}
+
 	return "", false
 }
 
@@ -928,25 +1056,31 @@ func qualifyModelRef(providers []*warp.ModelProvider, owners map[string][]AliasO
 	if ref == "" {
 		return AliasOwner{}, false
 	}
+
 	if alias, isAlias := strings.CutPrefix(ref, "@"); isAlias {
 		if list := owners[strings.TrimSpace(alias)]; len(list) > 0 {
 			return list[0], true
 		}
+
 		return AliasOwner{}, false
 	}
+
 	if provName, modelID, ok := strings.Cut(ref, "/"); ok {
 		for _, mp := range providers {
 			if mp.Metadata.Name == provName || mp.QualifiedName() == provName {
 				return AliasOwner{Provider: strings.TrimSpace(mp.Metadata.Name), Model: modelID}, true
 			}
 		}
+
 		return AliasOwner{}, false
 	}
+
 	for _, mp := range providers {
 		if modelID, found := resolveProviderModelRef(mp, ref); found {
 			return AliasOwner{Provider: strings.TrimSpace(mp.Metadata.Name), Model: modelID}, true
 		}
 	}
+
 	return AliasOwner{}, false
 }
 
@@ -957,6 +1091,7 @@ func resolveProviderModelRef(mp *warp.ModelProvider, ref string) (string, bool) 
 	if ref == "" {
 		return "", false
 	}
+
 	if alias, ok := strings.CutPrefix(ref, "@"); ok {
 		for _, m := range mp.Spec.Models {
 			for _, a := range m.Aliases {
@@ -965,18 +1100,22 @@ func resolveProviderModelRef(mp *warp.ModelProvider, ref string) (string, bool) 
 				}
 			}
 		}
+
 		return "", false
 	}
+
 	for _, m := range mp.Spec.Models {
 		if m.ID == ref || m.Name == ref {
 			return m.ID, m.ID != ""
 		}
 	}
+
 	return "", false
 }
 
 func normalizeAliasList(aliases []string) []string {
 	out := make([]string, 0, len(aliases))
+
 	seen := make(map[string]bool, len(aliases))
 	for _, a := range aliases {
 		norm := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a), "@"))
@@ -986,6 +1125,7 @@ func normalizeAliasList(aliases []string) []string {
 		seen[norm] = true
 		out = append(out, norm)
 	}
+
 	return out
 }
 
@@ -993,10 +1133,12 @@ func removeAliases(aliases, drop []string) []string {
 	if len(aliases) == 0 || len(drop) == 0 {
 		return aliases
 	}
+
 	dropSet := make(map[string]bool, len(drop))
 	for _, d := range drop {
 		dropSet[d] = true
 	}
+
 	out := make([]string, 0, len(aliases))
 	for _, a := range aliases {
 		norm := strings.TrimSpace(strings.TrimPrefix(a, "@"))
@@ -1005,5 +1147,6 @@ func removeAliases(aliases, drop []string) []string {
 		}
 		out = append(out, a)
 	}
+
 	return out
 }

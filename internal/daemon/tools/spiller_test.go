@@ -20,10 +20,12 @@ func TestNewSpillerValidation(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{BaseDir: tmp})
 	if err != nil {
 		t.Fatalf("unexpected error with BaseDir: %v", err)
 	}
+
 	if s == nil {
 		t.Fatal("expected non-nil Spiller")
 	}
@@ -31,6 +33,7 @@ func TestNewSpillerValidation(t *testing.T) {
 
 func TestSpillerShortOutputNoSpill(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  1000,
@@ -48,6 +51,7 @@ func TestSpillerShortOutputNoSpill(t *testing.T) {
 	})
 
 	shortText := "line 1\nline 2\nline 3\n"
+
 	res := s.Spill(ctx, shortText)
 	if res != shortText {
 		t.Fatalf("expected short text unchanged, got: %q", res)
@@ -58,6 +62,7 @@ func TestSpillerShortOutputNoSpill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
 	}
+
 	if len(entries) != 0 {
 		t.Fatalf("expected 0 files written for short output, found %d", len(entries))
 	}
@@ -65,6 +70,7 @@ func TestSpillerShortOutputNoSpill(t *testing.T) {
 
 func TestSpillerExceedingLines(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  10000,
@@ -91,10 +97,12 @@ func TestSpillerExceedingLines(t *testing.T) {
 
 	// Check file on disk
 	expectedFile := filepath.Join(tmp, "sessions", "sess-1", "outputs", "call-lines.txt")
+
 	content, err := os.ReadFile(expectedFile)
 	if err != nil {
 		t.Fatalf("ReadFile %s: %v", expectedFile, err)
 	}
+
 	if string(content) != fullText {
 		t.Fatalf("file content does not match full text")
 	}
@@ -103,9 +111,11 @@ func TestSpillerExceedingLines(t *testing.T) {
 	if !strings.HasPrefix(res, "line 01\nline 02\n") {
 		t.Errorf("expected head lines in result, got:\n%s", res)
 	}
+
 	if !strings.HasSuffix(res, "line 09\nline 10\n") {
 		t.Errorf("expected tail lines in result, got:\n%s", res)
 	}
+
 	expectedNotice := "... [6 lines (48 bytes) truncated — full output saved to " + expectedFile
 	if !strings.Contains(res, expectedNotice) {
 		t.Errorf("expected notice %q in result, got:\n%s", expectedNotice, res)
@@ -115,6 +125,7 @@ func TestSpillerExceedingLines(t *testing.T) {
 func TestSpillerHugeSingleLineExceedingBytes(t *testing.T) {
 	tmp := t.TempDir()
 	maxBytes := 200
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  maxBytes,
@@ -136,10 +147,12 @@ func TestSpillerHugeSingleLineExceedingBytes(t *testing.T) {
 	res := s.Spill(ctx, hugeText)
 
 	expectedFile := filepath.Join(tmp, "sessions", "sess-2", "outputs", "call-bytes.txt")
+
 	content, err := os.ReadFile(expectedFile)
 	if err != nil {
 		t.Fatalf("ReadFile %s: %v", expectedFile, err)
 	}
+
 	if string(content) != hugeText {
 		t.Fatalf("spilled file does not contain full huge text")
 	}
@@ -147,6 +160,7 @@ func TestSpillerHugeSingleLineExceedingBytes(t *testing.T) {
 	if !strings.Contains(res, "truncated — full output saved to "+expectedFile) {
 		t.Fatalf("expected truncation notice in result, got:\n%s", res)
 	}
+
 	if !strings.Contains(res, "bytes (1 lines) truncated") {
 		t.Fatalf("expected byte truncation format notice, got:\n%s", res)
 	}
@@ -154,6 +168,7 @@ func TestSpillerHugeSingleLineExceedingBytes(t *testing.T) {
 
 func TestSpillerDuplicateToolCallID(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  50,
@@ -183,6 +198,7 @@ func TestSpillerDuplicateToolCallID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile file1: %v", err)
 	}
+
 	if string(data1) != text1 {
 		t.Fatalf("file1 content mismatch")
 	}
@@ -191,6 +207,7 @@ func TestSpillerDuplicateToolCallID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile file2: %v", err)
 	}
+
 	if string(data2) != text2 {
 		t.Fatalf("file2 content mismatch")
 	}
@@ -198,6 +215,7 @@ func TestSpillerDuplicateToolCallID(t *testing.T) {
 	if !strings.Contains(res1, file1) {
 		t.Errorf("res1 does not contain file1 path: %s", res1)
 	}
+
 	if !strings.Contains(res2, file2) {
 		t.Errorf("res2 does not contain file2 path: %s", res2)
 	}
@@ -205,6 +223,7 @@ func TestSpillerDuplicateToolCallID(t *testing.T) {
 
 func TestContextSpillerHelpers(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  50,
@@ -224,6 +243,7 @@ func TestContextSpillerHelpers(t *testing.T) {
 
 	// With spiller in context
 	ctx := tools.WithSpiller(context.Background(), s)
+
 	from, ok := tools.SpillerFrom(ctx)
 	if !ok || from != s {
 		t.Fatalf("expected SpillerFrom to return registered spiller")
@@ -233,6 +253,7 @@ func TestContextSpillerHelpers(t *testing.T) {
 	if res == plainText {
 		t.Errorf("expected Spill to truncate when Spiller is present in context")
 	}
+
 	if !strings.Contains(res, "truncated — full output saved to") {
 		t.Errorf("expected truncation notice in result: %s", res)
 	}
@@ -240,6 +261,7 @@ func TestContextSpillerHelpers(t *testing.T) {
 
 func TestSpillWriterStreamingBelowThreshold(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  1000,
@@ -257,12 +279,14 @@ func TestSpillWriterStreamingBelowThreshold(t *testing.T) {
 	})
 
 	w := s.NewWriter(ctx)
+
 	chunks := []string{"chunk 1\n", "chunk 2\n", "chunk 3\n", "chunk 4\n"}
 	for _, c := range chunks {
 		n, writeErr := w.Write([]byte(c))
 		if writeErr != nil {
 			t.Fatalf("Write(%q) unexpected error: %v", c, writeErr)
 		}
+
 		if n != len(c) {
 			t.Fatalf("Write(%q) wrote %d bytes, expected %d", c, n, len(c))
 		}
@@ -271,6 +295,7 @@ func TestSpillWriterStreamingBelowThreshold(t *testing.T) {
 	if w.Spilled() {
 		t.Fatalf("expected Spilled() == false for short stream")
 	}
+
 	if w.Path() != "" {
 		t.Fatalf("expected Path() == \"\" for short stream, got: %s", w.Path())
 	}
@@ -289,6 +314,7 @@ func TestSpillWriterStreamingBelowThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
 	}
+
 	if len(entries) != 0 {
 		t.Fatalf("expected 0 entries on disk, found %d", len(entries))
 	}
@@ -296,6 +322,7 @@ func TestSpillWriterStreamingBelowThreshold(t *testing.T) {
 
 func TestSpillWriterStreamingCrossingLines(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  10000,
@@ -317,10 +344,12 @@ func TestSpillWriterStreamingCrossingLines(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		line := fmt.Sprintf("line %02d\n", i)
 		fullBuilder.WriteString(line)
+
 		n, writeErr := w.Write([]byte(line))
 		if writeErr != nil {
 			t.Fatalf("Write line %d error: %v", i, writeErr)
 		}
+
 		if n != len(line) {
 			t.Fatalf("Write line %d wrote %d bytes, expected %d", i, n, len(line))
 		}
@@ -339,9 +368,11 @@ func TestSpillWriterStreamingCrossingLines(t *testing.T) {
 	if !strings.HasPrefix(res, "line 01\nline 02\n") {
 		t.Errorf("expected head lines in result, got:\n%s", res)
 	}
+
 	if !strings.HasSuffix(res, "line 09\nline 10\n") {
 		t.Errorf("expected tail lines in result, got:\n%s", res)
 	}
+
 	expectedNotice := "... [6 lines (48 bytes) truncated — full output saved to " + expectedFile
 	if !strings.Contains(res, expectedNotice) {
 		t.Errorf("expected notice %q in result, got:\n%s", expectedNotice, res)
@@ -352,6 +383,7 @@ func TestSpillWriterStreamingCrossingLines(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("ReadFile %s: %v", expectedFile, readErr)
 	}
+
 	if string(diskContent) != fullBuilder.String() {
 		t.Fatalf("disk content does not match full streamed input")
 	}
@@ -365,6 +397,7 @@ func TestSpillWriterStreamingCrossingLines(t *testing.T) {
 
 func TestSpillWriterStreamingCrossingBytes(t *testing.T) {
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  120,
@@ -388,10 +421,12 @@ func TestSpillWriterStreamingCrossingBytes(t *testing.T) {
 	for offset := 0; offset < len(fullText); offset += chunkSize {
 		end := min(offset+chunkSize, len(fullText))
 		chunk := fullText[offset:end]
+
 		n, writeErr := w.Write([]byte(chunk))
 		if writeErr != nil {
 			t.Fatalf("Write chunk error: %v", writeErr)
 		}
+
 		if n != len(chunk) {
 			t.Fatalf("Write chunk wrote %d bytes, expected %d", n, len(chunk))
 		}
@@ -402,6 +437,7 @@ func TestSpillWriterStreamingCrossingBytes(t *testing.T) {
 	}
 
 	expectedFile := filepath.Join(tmp, "sessions", "sess-stream-bytes", "outputs", "call-stream-bytes.txt")
+
 	res := w.String()
 	if !strings.Contains(res, "truncated — full output saved to "+expectedFile) {
 		t.Fatalf("expected truncation notice in result, got:\n%s", res)
@@ -411,6 +447,7 @@ func TestSpillWriterStreamingCrossingBytes(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("ReadFile %s: %v", expectedFile, readErr)
 	}
+
 	if string(diskContent) != fullText {
 		t.Fatalf("disk content mismatch for byte stream")
 	}
@@ -419,6 +456,7 @@ func TestSpillWriterStreamingCrossingBytes(t *testing.T) {
 func TestSpillWriterMaxDiskBytesCap(t *testing.T) {
 	tmp := t.TempDir()
 	maxDisk := 512
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:      tmp,
 		MaxBytes:     100,
@@ -442,6 +480,7 @@ func TestSpillWriterMaxDiskBytesCap(t *testing.T) {
 		if writeErr != nil {
 			t.Fatalf("Write chunk %d error: %v", i, writeErr)
 		}
+
 		if n != len(chunk) {
 			t.Fatalf("Write chunk %d wrote %d bytes, expected %d", i, n, len(chunk))
 		}
@@ -453,16 +492,19 @@ func TestSpillWriterMaxDiskBytesCap(t *testing.T) {
 	}
 
 	expectedFile := filepath.Join(tmp, "sessions", "sess-disk-cap", "outputs", "call-disk-cap.txt")
+
 	fi, statErr := os.Stat(expectedFile)
 	if statErr != nil {
 		t.Fatalf("Stat %s: %v", expectedFile, statErr)
 	}
+
 	if fi.Size() != int64(maxDisk) {
 		t.Fatalf("expected file size to be capped at %d bytes, got %d", maxDisk, fi.Size())
 	}
 
 	// Result notice should still report total omission stats accurately based on totalBytes (1024)
 	expectedOmitted := 1024 - 100 // half=50 head, half=50 tail -> 100 retained
+
 	expectedStat := fmt.Sprintf("%d bytes (1 lines) truncated", expectedOmitted)
 	if !strings.Contains(res, expectedStat) {
 		t.Fatalf("expected notice to mention %q, got:\n%s", expectedStat, res)
@@ -475,27 +517,33 @@ func TestNewSpillWriterFallback(t *testing.T) {
 	if plainWriter == nil {
 		t.Fatal("expected non-nil SpillWriter")
 	}
+
 	if plainWriter.Spilled() {
 		t.Error("expected Spilled() == false for fallback writer")
 	}
+
 	if plainWriter.Path() != "" {
 		t.Errorf("expected empty Path() for fallback writer, got %q", plainWriter.Path())
 	}
 
 	input := "fallback line 1\nfallback line 2\n"
+
 	n, writeErr := plainWriter.Write([]byte(input))
 	if writeErr != nil || n != len(input) {
 		t.Fatalf("Write failed: err=%v, n=%d", writeErr, n)
 	}
+
 	if plainWriter.String() != input {
 		t.Fatalf("String() mismatch: got %q, want %q", plainWriter.String(), input)
 	}
+
 	if err := plainWriter.Close(); err != nil {
 		t.Fatalf("Close failed: %v", err)
 	}
 
 	// 2. With spiller in context
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:  tmp,
 		MaxBytes: 50,
@@ -513,16 +561,20 @@ func TestNewSpillWriterFallback(t *testing.T) {
 
 	activeWriter := tools.NewSpillWriter(ctx)
 	largeInput := strings.Repeat("line\n", 10)
+
 	_, writeErr = activeWriter.Write([]byte(largeInput))
 	if writeErr != nil {
 		t.Fatalf("activeWriter Write: %v", writeErr)
 	}
+
 	if !activeWriter.Spilled() {
 		t.Fatalf("expected activeWriter.Spilled() == true")
 	}
+
 	if activeWriter.Path() == "" {
 		t.Fatalf("expected activeWriter.Path() != \"\"")
 	}
+
 	if !strings.Contains(activeWriter.String(), activeWriter.Path()) {
 		t.Fatalf("expected String() to contain spilled path: %s", activeWriter.String())
 	}
@@ -534,12 +586,14 @@ func TestSpillWriterEdgeCases(t *testing.T) {
 	if err := nopWriter.Close(); err != nil {
 		t.Fatalf("nopWriter.Close: %v", err)
 	}
+
 	if _, err := nopWriter.Write([]byte("test")); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected os.ErrClosed writing to closed nopSpillWriter, got %v", err)
 	}
 
 	// 2. Unspilled spillWriter returns os.ErrClosed after Close
 	tmp := t.TempDir()
+
 	s, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:  tmp,
 		MaxBytes: 1000,
@@ -548,13 +602,16 @@ func TestSpillWriterEdgeCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSpiller: %v", err)
 	}
+
 	w := s.NewWriter(context.Background())
 	if _, err := w.Write([]byte("short")); err != nil {
 		t.Fatalf("initial write failed: %v", err)
 	}
+
 	if err := w.Close(); err != nil {
 		t.Fatalf("unspilled Close: %v", err)
 	}
+
 	if _, err := w.Write([]byte("more")); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected os.ErrClosed writing to closed unspilled writer, got %v", err)
 	}
@@ -565,6 +622,7 @@ func TestSpillWriterEdgeCases(t *testing.T) {
 	if err := os.WriteFile(blockingFile, []byte("blocker"), 0o644); err != nil {
 		t.Fatalf("create blocking file: %v", err)
 	}
+
 	blockedSpiller, err := tools.NewSpiller(tools.SpillerConfig{
 		BaseDir:   tmp,
 		MaxBytes:  20,
@@ -580,10 +638,12 @@ func TestSpillWriterEdgeCases(t *testing.T) {
 		ToolCallID: "blocked-call",
 	}))
 	_, _ = bw.Write([]byte("line 1\nline 2\nline 3\nline 4\nline 5\n"))
+
 	out := bw.String()
 	if strings.Contains(out, "full output saved to") {
 		t.Fatalf("expected truncation notice without 'full output saved to' when path is empty, got: %s", out)
 	}
+
 	if !strings.Contains(out, "truncated") {
 		t.Fatalf("expected truncation notice in output, got: %s", out)
 	}

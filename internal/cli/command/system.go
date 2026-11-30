@@ -99,6 +99,7 @@ func (r *Registry) registerSystemCommands() {
 
 func (r *Registry) handleHelp(_ []string) error {
 	cmds := r.List()
+
 	opts := make([]uicomponents.Option, len(cmds))
 	for i, cmd := range cmds {
 		usage := cmd.Usage
@@ -126,6 +127,7 @@ func (r *Registry) handleHelp(_ []string) error {
 		Kind: store.SlotKindPicker,
 		Data: picker,
 	})
+
 	return nil
 }
 
@@ -150,6 +152,7 @@ func modeOptionsWithActive(active api.PermissionMode) []uicomponents.Option {
 			Current:     m.mode == active,
 		}
 	}
+
 	return opts
 }
 
@@ -168,16 +171,22 @@ func (r *Registry) handleMode(args []string) error {
 		if r.store.GetSession().Session != nil {
 			activeMode = r.store.GetSession().Session.Config.Mode
 		}
+
 		if activeMode == "" {
 			activeMode = api.ModeDefault
 		}
 
-		picker := components.NewPicker("Select permission mode:", modeOptionsWithActive(activeMode), func(opt uicomponents.Option) {
-			r.store.SetMode(api.PermissionMode(opt.Value))
-			if r.store.GetSession().Session == nil {
-				r.store.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
-			}
-		})
+		picker := components.NewPicker(
+			"Select permission mode:",
+			modeOptionsWithActive(activeMode),
+			func(opt uicomponents.Option) {
+				r.store.SetMode(api.PermissionMode(opt.Value))
+
+				if r.store.GetSession().Session == nil {
+					r.store.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
+				}
+			},
+		)
 		picker.OnCancel = func() {
 			r.store.AppendCommandOutput("/mode", "Exited /mode command")
 		}
@@ -185,6 +194,7 @@ func (r *Registry) handleMode(args []string) error {
 			Kind: store.SlotKindPicker,
 			Data: picker,
 		})
+
 		return nil
 	}
 
@@ -193,9 +203,11 @@ func (r *Registry) handleMode(args []string) error {
 		return fmt.Errorf("invalid permission mode %q (valid: default, accept_edits, plan, ask, auto)", nextMode)
 	}
 	r.store.SetMode(nextMode)
+
 	if r.store.GetSession().Session == nil {
 		r.store.AppendCommandOutput("/mode "+string(nextMode), fmt.Sprintf("Switched to %s mode.", nextMode))
 	}
+
 	return nil
 }
 
@@ -203,37 +215,45 @@ func (r *Registry) handlePlan(args []string) error {
 	prompt := strings.TrimSpace(strings.Join(args, " "))
 	if prompt == "" {
 		r.store.SetMode(api.ModePlan)
+
 		if r.store.GetSession().Session == nil {
 			r.store.AppendCommandOutput("/plan", "Switched to plan mode.")
 		}
+
 		return nil
 	}
 	r.store.SetModeAndSend(api.ModePlan, prompt)
+
 	return nil
 }
 
 func (r *Registry) handleModel(args []string) error {
 	var force bool
 	var modelID string
+
 	for _, a := range args {
 		a = strings.TrimSpace(a)
 		if a == "" {
 			continue
 		}
+
 		if a == "--force" || a == "-f" {
 			force = true
 			continue
 		}
+
 		if modelID == "" {
 			modelID = a
 		}
 	}
+
 	if modelID != "" {
 		if force {
 			r.store.ForceSetModel(modelID)
 		} else {
 			r.store.SetModel(modelID)
 		}
+
 		return nil
 	}
 
@@ -241,6 +261,7 @@ func (r *Registry) handleModel(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: ModelPicker,
 	})
+
 	return nil
 }
 
@@ -265,6 +286,7 @@ func modelPickerOptions(models []api.Model, currentID string) []uicomponents.Opt
 		if c := strings.Compare(a.Provider, b.Provider); c != 0 {
 			return c
 		}
+
 		return strings.Compare(cmp.Or(a.Label, a.Name, a.ID), cmp.Or(b.Label, b.Name, b.ID))
 	})
 
@@ -281,6 +303,7 @@ func modelPickerOptions(models []api.Model, currentID string) []uicomponents.Opt
 			Current:     m.ID == currentID,
 		})
 	}
+
 	return opts
 }
 
@@ -291,9 +314,11 @@ func modelCapacityCell(m api.Model) string {
 	if m.ContextLimit > 0 {
 		parts = append(parts, format.Tokens(m.ContextLimit)+" ctx")
 	}
+
 	if aliases := modelAliasRefs(m.Aliases); len(aliases) > 0 {
 		parts = append(parts, strings.Join(aliases, ", "))
 	}
+
 	return strings.Join(parts, " · ")
 }
 
@@ -304,9 +329,11 @@ func modelBillingCell(m api.Model) string {
 	if m.QuotaBilled {
 		return "quota"
 	}
+
 	if m.Pricing == nil {
 		return ""
 	}
+
 	return fmt.Sprintf("$%s/$%s /M", trimPrice(m.Pricing.Input), trimPrice(m.Pricing.Output))
 }
 
@@ -331,10 +358,12 @@ func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponent
 		minLabel      = 18
 	)
 	longestCap, longestBill := 0, 0
+
 	for _, opt := range opts {
 		if len(opt.Cells) > 1 {
 			longestCap = max(longestCap, utf8.RuneCountInString(opt.Cells[1]))
 		}
+
 		if len(opt.Cells) > 2 {
 			bill := utf8.RuneCountInString(opt.Cells[2])
 			if opt.Current {
@@ -350,6 +379,7 @@ func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponent
 		}
 	}
 	capacity := min(max(longestCap+cellPadding, minCapacity), maxCapacity)
+
 	billing := longestBill
 	if billing > 0 && termWidth > 0 {
 		if budget := termWidth - minLabel - cellPadding; capacity+billing > budget {
@@ -359,6 +389,7 @@ func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponent
 			}
 		}
 	}
+
 	return []uicomponents.Column{
 		{Width: 0, Align: style.TextAlignLeft},
 		{Width: capacity, Align: style.TextAlignLeft},
@@ -372,11 +403,13 @@ func modelPickerGroupLabel(models []api.Model) func(opt uicomponents.Option) str
 	for _, m := range models {
 		byID[m.ID] = m
 	}
+
 	return func(opt uicomponents.Option) string {
 		m, ok := byID[opt.Value]
 		if !ok {
 			return ""
 		}
+
 		return m.Provider
 	}
 }
@@ -388,11 +421,13 @@ func modelPickerFooter(models []api.Model) func(opt uicomponents.Option) string 
 	for _, m := range models {
 		byID[m.ID] = m
 	}
+
 	return func(opt uicomponents.Option) string {
 		m, ok := byID[opt.Value]
 		if !ok {
 			return ""
 		}
+
 		return format.CompactSingleLine(strings.TrimSpace(m.Description), 100)
 	}
 }
@@ -406,6 +441,7 @@ func modelAliasRefs(aliases []string) []string {
 			refs = append(refs, "@"+strings.TrimPrefix(alias, "@"))
 		}
 	}
+
 	return refs
 }
 
@@ -421,6 +457,7 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		if c == nil {
 			return nil, nil
 		}
+
 		return c.ListModels(ctx)
 	}), wind.Options{Enabled: c != nil})
 	windClient := wind.UseClient()
@@ -448,11 +485,14 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		if c == nil {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		if result.IsLoading {
 			return
 		}
+
 		switch {
 		case result.IsError:
 			st.RemoveSlot(slotID)
@@ -469,9 +509,11 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 	if c == nil {
 		return nil
 	}
+
 	if result.IsLoading {
 		return loadingHint("Loading models...")
 	}
+
 	if result.IsError || len(result.Data) == 0 || len(opts) == 0 {
 		return nil
 	}
@@ -483,6 +525,7 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 			ModelName:    firstNonEmpty(editorTarget.Current.Label, editorTarget.Current.Name),
 			onDone: func(message string, err error) {
 				setShowEditor(false)
+
 				if err != nil {
 					st.AppendError("Alias editor", err.Error())
 					return
@@ -518,12 +561,14 @@ var ModelPicker = trail.FC("ModelPicker", func(slotID string) trail.Node {
 		// stays a strictly ephemeral session model switch.
 		"f2": func(opt uicomponents.Option) {
 			editorTarget.Current = api.Model{}
+
 			for _, m := range result.Data {
 				if m.ID == opt.Value {
 					editorTarget.Current = m
 					break
 				}
 			}
+
 			if editorTarget.Current.Provider != "" {
 				setShowEditor(true)
 			}
@@ -542,6 +587,7 @@ func modelIDPart(id string) string {
 	if _, after, ok := strings.Cut(id, "/"); ok {
 		return after
 	}
+
 	return id
 }
 
@@ -568,6 +614,7 @@ func modelAliasStatusLine(assignments []api.AliasAssignment, width int) string {
 		byAlias[a.Alias] = a
 	}
 	var parts []string
+
 	for _, std := range components.StandardModelAliases {
 		a, ok := byAlias[std.Name]
 		switch {
@@ -585,27 +632,36 @@ func modelAliasStatusLine(assignments []api.AliasAssignment, width int) string {
 			parts = append(parts, "@"+std.Name+" → "+a.Provider+"/"+a.Model)
 		}
 	}
+
 	line := strings.Join(parts, "  ·  ")
 	if width > 0 {
 		line = format.CompactSingleLine(line, max(20, width-2))
 	}
+
 	return line
 }
 
 func (r *Registry) handleAgent(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 		agentName := strings.TrimSpace(args[0])
+
 		if agents := r.store.GetApp().Agents; agents != nil {
 			for _, a := range *agents {
 				if a.Name == agentName {
 					if !a.CanHumanTrigger() {
-						return fmt.Errorf("agent %q cannot be triggered by human (triggers: %s)", a.Name, strings.Join(a.Triggers, ", "))
+						return fmt.Errorf(
+							"agent %q cannot be triggered by human (triggers: %s)",
+							a.Name,
+							strings.Join(a.Triggers, ", "),
+						)
 					}
+
 					break
 				}
 			}
 		}
 		r.store.SetAgent(agentName)
+
 		return nil
 	}
 
@@ -613,6 +669,7 @@ func (r *Registry) handleAgent(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: AgentPicker,
 	})
+
 	return nil
 }
 
@@ -623,6 +680,7 @@ func triggerBadge(triggers []string) string {
 	if len(triggers) == 0 {
 		return "triggers: all"
 	}
+
 	return "triggers: " + strings.Join(triggers, ", ")
 }
 
@@ -632,6 +690,7 @@ func agentDescription(a api.Agent) string {
 	if a.Description != "" {
 		return fmt.Sprintf("%s [%s]", a.Description, badge)
 	}
+
 	return "[" + badge + "]"
 }
 
@@ -644,6 +703,7 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 		if c == nil {
 			return nil, nil
 		}
+
 		return c.ListAgents(ctx)
 	}), wind.Options{Enabled: c != nil})
 
@@ -651,11 +711,14 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 		if c == nil {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		if result.IsLoading {
 			return
 		}
+
 		if result.IsError {
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", result.Error.Error())
@@ -668,9 +731,11 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 	if c == nil {
 		return nil
 	}
+
 	if result.IsLoading {
 		return loadingHint("Loading agents...")
 	}
+
 	if result.IsError || len(result.Data) == 0 {
 		return nil
 	}
@@ -692,12 +757,22 @@ var AgentPicker = trail.FC("AgentPicker", func(slotID string) trail.Node {
 
 	picker := components.NewPicker("Select agent:", opts, func(opt uicomponents.Option) {
 		st.RemoveSlot(slotID)
+
 		for _, a := range result.Data {
 			if a.Name == opt.Value {
 				if !a.CanHumanTrigger() {
-					st.AppendError("Error", fmt.Sprintf("Agent %q cannot be triggered by human (triggers: %s)", a.Name, strings.Join(a.Triggers, ", ")))
+					st.AppendError(
+						"Error",
+						fmt.Sprintf(
+							"Agent %q cannot be triggered by human (triggers: %s)",
+							a.Name,
+							strings.Join(a.Triggers, ", "),
+						),
+					)
+
 					return
 				}
+
 				break
 			}
 		}
@@ -717,32 +792,51 @@ func (r *Registry) handleEffort(args []string) error {
 	if err != nil {
 		return err
 	}
+
 	capability, err := model.requireCapability("effort")
 	if err != nil {
 		return err
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /effort [level|default]")
 	}
+
 	if len(args) == 1 {
 		value := strings.ToLower(args[0])
 		if value == "default" {
 			r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
 			return nil
 		}
+
 		values := make([]string, 0, len(capability.Values))
 		for _, option := range capability.Values {
 			values = append(values, option.Value)
 		}
+
 		if !slices.Contains(values, value) {
 			return fmt.Errorf("unsupported effort %q (available: %s)", value, strings.Join(values, ", "))
 		}
-		r.store.SetThinking(api.ThinkingSetting{Type: "effort", Effort: value}, "/effort "+value, "Thinking effort set to "+value)
+		r.store.SetThinking(
+			api.ThinkingSetting{Type: "effort", Effort: value},
+			"/effort "+value,
+			"Thinking effort set to "+value,
+		)
+
 		return nil
 	}
+
 	opts := make([]uicomponents.Option, 0, len(capability.Values)+1)
 	for _, value := range capability.Values {
-		opts = append(opts, uicomponents.Option{Value: value.Value, Label: value.Value, Description: value.Description, Current: strings.EqualFold(value.Value, r.store.GetSession().Thinking)})
+		opts = append(
+			opts,
+			uicomponents.Option{
+				Value:       value.Value,
+				Label:       value.Value,
+				Description: value.Description,
+				Current:     strings.EqualFold(value.Value, r.store.GetSession().Thinking),
+			},
+		)
 	}
 	opts = append(opts, uicomponents.Option{Value: "default", Label: "default"})
 	picker := components.NewPicker("Select thinking effort:", opts, func(opt uicomponents.Option) {
@@ -752,6 +846,7 @@ func (r *Registry) handleEffort(args []string) error {
 	})
 	picker.OnCancel = func() { r.store.AppendCommandOutput("/effort", "Exited /effort command") }
 	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+
 	return nil
 }
 
@@ -762,11 +857,13 @@ func (r *Registry) handleTheme(args []string) error {
 			return err
 		}
 		r.store.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
+
 		return nil
 	}
 
 	themes := theme.List()
 	current := theme.GetName()
+
 	opts := make([]uicomponents.Option, len(themes))
 	for i, name := range themes {
 		opts[i] = uicomponents.Option{
@@ -789,5 +886,6 @@ func (r *Registry) handleTheme(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: picker,
 	})
+
 	return nil
 }

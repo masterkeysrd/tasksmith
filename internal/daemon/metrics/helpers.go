@@ -76,10 +76,14 @@ func RecordLLMCall(ctx context.Context, r Recorder, c LLMCall) error {
 	add(api.CostCacheWrite, c.Cost.CacheWrite)
 	add(api.CostReasoning, c.Cost.Reasoning)
 	add(api.CostTotal, c.Cost.Total)
-	rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LatencyDuration, Value: c.Duration.Milliseconds()})
+	rec.Measurements = append(
+		rec.Measurements,
+		Measurement{Metric: api.LatencyDuration, Value: c.Duration.Milliseconds()},
+	)
 	add(api.LatencyTTFT, c.TTFT.Milliseconds())
 	add(api.LatencyProcessing, c.Processing.Milliseconds())
 	add(api.LatencyGeneration, c.Generation.Milliseconds())
+
 	return r.Record(ctx, rec)
 }
 
@@ -88,6 +92,7 @@ func RecordToolCall(ctx context.Context, r Recorder, c ToolCall) error {
 	if r == nil {
 		return nil
 	}
+
 	return r.Record(ctx, Record{
 		Kind:   api.KindToolCall,
 		Status: c.Status,
@@ -108,6 +113,7 @@ func attrs(kv ...string) []Attr {
 			out = append(out, Attr{Key: kv[i], Value: kv[i+1]})
 		}
 	}
+
 	return out
 }
 
@@ -116,10 +122,12 @@ func RecordFileChange(ctx context.Context, r Recorder, c api.FileChange) error {
 	if r == nil {
 		return nil
 	}
+
 	revert := ""
 	if c.Tool == "revert" {
 		revert = "true"
 	}
+
 	rec := Record{
 		Kind:   api.KindFileChange,
 		Status: StatusOK,
@@ -136,8 +144,10 @@ func RecordFileChange(ctx context.Context, r Recorder, c api.FileChange) error {
 	if c.Additions != 0 {
 		rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LinesAdded, Value: int64(c.Additions)})
 	}
+
 	if c.Deletions != 0 {
 		rec.Measurements = append(rec.Measurements, Measurement{Metric: api.LinesRemoved, Value: int64(c.Deletions)})
 	}
+
 	return r.Record(ctx, rec)
 }

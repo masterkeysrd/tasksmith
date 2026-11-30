@@ -62,13 +62,16 @@ func TestModelAliasEditorToggleAndSave(t *testing.T) {
 		t.Fatalf("space did not check @default:\n%s", out)
 	}
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if len(saved) != 1 {
 		t.Fatalf("OnSave calls = %d, want 1", len(saved))
 	}
+
 	req := saved[0]
 	if !req.DefaultHere || req.Provider != "provapi" || req.Model != "fast-model" {
 		t.Fatalf("save request = %+v, want provapi/fast-model with DefaultHere", req)
 	}
+
 	if strings.Join(req.Aliases, ",") != "fast,mytier" {
 		t.Fatalf("save aliases = %v, want [fast mytier]", req.Aliases)
 	}
@@ -78,6 +81,7 @@ func TestModelAliasEditorToggleAndSave(t *testing.T) {
 	env.Press(key.Key{Code: 'j', Text: "j"}) // cursor -> @fast
 	env.Press(key.Key{Code: ' ', Text: " "})
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if len(saved) != 1 || strings.Join(saved[0].Aliases, ",") != "mytier" {
 		t.Fatalf("after un-toggle save = %+v, want aliases [mytier]", saved)
 	}
@@ -90,6 +94,7 @@ func TestModelAliasEditorCustomAliasInput(t *testing.T) {
 	env.Render(ModelAliasEditor(props))
 
 	env.Press(key.Key{Code: 'n', Text: "n"})
+
 	out := env.Text()
 	if strings.Contains(out, "Add custom alias…") {
 		t.Fatalf("n did not open the inline alias input:\n%s", out)
@@ -98,6 +103,7 @@ func TestModelAliasEditorCustomAliasInput(t *testing.T) {
 	// A standard alias name is refused with a notice instead of added.
 	env.Type("smart")
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	out = env.Text()
 	if !strings.Contains(out, "standard alias") {
 		t.Fatalf("missing standard-alias notice:\n%s", out)
@@ -107,6 +113,7 @@ func TestModelAliasEditorCustomAliasInput(t *testing.T) {
 	env.Press(key.Key{Code: 'n', Text: "n"})
 	env.Type("worktier")
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	out = env.Text()
 	if !strings.Contains(out, "[x] @worktier") || !strings.Contains(out, "new alias") {
 		t.Fatalf("custom alias row missing:\n%s", out)
@@ -130,10 +137,12 @@ func TestModelAliasEditorDuplicateSemantics(t *testing.T) {
 		},
 		OnSave: func(req api.AssignModelAliasesRequest) { saved = append(saved, req) },
 	}
+
 	out := env.Render(ModelAliasEditor(props))
 	if !strings.Contains(out, "[x] @dup") {
 		t.Fatalf("duplicate loser not shown as owned here:\\n%s", out)
 	}
+
 	if !strings.Contains(out, "⚠ duplicate on prova/a1 — saving assigns only here") {
 		t.Fatalf("missing checked-duplicate warning:\\n%s", out)
 	}
@@ -145,17 +154,21 @@ func TestModelAliasEditorDuplicateSemantics(t *testing.T) {
 		env.Press(key.Key{Code: 'j', Text: "j"})
 	}
 	env.Press(key.Key{Code: ' ', Text: " "})
+
 	out = env.Text()
 	if !strings.Contains(out, "[ ] @dup") {
 		t.Fatalf("space did not uncheck the duplicate row:\\n%s", out)
 	}
+
 	if strings.Contains(out, "saving assigns only here") {
 		t.Fatalf("suffix must not render while unchecked:\\n%s", out)
 	}
+
 	if !strings.Contains(out, "⚠ duplicate on prova/a1") {
 		t.Fatalf("unchecked duplicate must still warn:\\n%s", out)
 	}
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if len(saved) != 1 || len(saved[0].Aliases) != 0 {
 		t.Fatalf("save after unchecking duplicate = %+v, want empty alias set", saved)
 	}
@@ -179,6 +192,7 @@ func TestModelAliasEditorWorkspaceOverrideBeatsDuplicate(t *testing.T) {
 	if !strings.Contains(out, "⚠ WORKSPACE.md overrides @default") {
 		t.Fatalf("missing workspace override warning on @default:\n%s", out)
 	}
+
 	if strings.Contains(out, "saving assigns only here") {
 		t.Fatalf("duplicate reassurance must not render under a workspace override:\n%s", out)
 	}
@@ -188,10 +202,12 @@ func TestModelAliasEditorWorkspaceOverrideBeatsDuplicate(t *testing.T) {
 	env.Press(key.Key{Code: 'n', Text: "n"})
 	env.Type("teamlead")
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	out = env.Text()
 	if !strings.Contains(out, "[x] @teamlead") || !strings.Contains(out, "⚠ WORKSPACE.md overrides @teamlead") {
 		t.Fatalf("typed workspace-overridden alias missing override warning:\n%s", out)
 	}
+
 	if strings.Contains(out, "moves from other/o1") {
 		t.Fatalf("typed workspace-overridden alias promised a move:\n%s", out)
 	}
@@ -211,18 +227,22 @@ func TestModelAliasEditorTypedForeignAliasStagesMove(t *testing.T) {
 
 	env.Press(key.Key{Code: 'n', Text: "n"})
 	env.Type("teamlead")
+
 	out := env.Press(key.Key{Code: key.KeyEnter})
 	if strings.Contains(out, "already belongs to") {
 		t.Fatalf("foreign custom alias was rejected instead of staged:\\n%s", out)
 	}
+
 	if !strings.Contains(out, "[x] @teamlead") || !strings.Contains(out, "moves from other/o1") {
 		t.Fatalf("typed foreign alias missing staged-move row:\\n%s", out)
 	}
 
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if len(saved) != 1 {
 		t.Fatalf("OnSave calls = %d, want 1", len(saved))
 	}
+
 	if !slices.Contains(saved[0].Aliases, "teamlead") {
 		t.Fatalf("save aliases = %v, want teamlead included", saved[0].Aliases)
 	}
@@ -237,18 +257,22 @@ func TestModelAliasEditorCustomInputOwnsShortcuts(t *testing.T) {
 	env.Render(ModelAliasEditor(props))
 	env.KeyPress("n")
 	env.Type("njk12")
+
 	out := env.KeyPress("enter")
 	if saves != 0 || !strings.Contains(out, "[x] @njk12") {
 		t.Fatalf("prompt submitted to checklist: saves=%d\n%s", saves, out)
 	}
 	env.KeyPress("n")
+
 	out = env.KeyPress("esc")
 	if cancels != 0 || !strings.Contains(out, "Add custom alias") {
 		t.Fatalf("prompt escape dismissed checklist: cancels=%d\n%s", cancels, out)
 	}
+
 	for range len(StandardModelAliases) + 1 {
 		env.KeyPress("down")
 	}
+
 	out = env.KeyPress("space")
 	if !strings.Contains(out, "[ ] @njk12") {
 		t.Fatalf("new alias did not uncheck:\n%s", out)
@@ -263,6 +287,7 @@ func TestModelAliasEditorEscapeCancels(t *testing.T) {
 	env.Render(ModelAliasEditor(props))
 
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if !canceled {
 		t.Fatal("esc did not invoke OnCancel")
 	}
@@ -273,10 +298,12 @@ func TestModelAliasEditorLoadingAndError(t *testing.T) {
 	props := aliasEditorTestProps()
 	props.Loading = true
 	props.ErrorMessage = "daemon: connection refused"
+
 	out := env.Render(ModelAliasEditor(props))
 	if !strings.Contains(out, "Loading alias assignments") {
 		t.Errorf("missing loading placeholder:\n%s", out)
 	}
+
 	if !strings.Contains(out, "daemon: connection refused") {
 		t.Errorf("missing error message:\n%s", out)
 	}

@@ -48,6 +48,7 @@ func policyLock(path string) *sync.Mutex {
 	}
 	key := fsutils.ResolveDeepestExisting(filepath.Dir(abs))
 	lock, _ := policyLocks.LoadOrStore(filepath.Join(key, filepath.Base(abs)), new(sync.Mutex))
+
 	return lock.(*sync.Mutex)
 }
 
@@ -103,6 +104,7 @@ func readFromFile(path string) (api.Permissions, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return api.Permissions{}, nil
 		}
+
 		return api.Permissions{}, fmt.Errorf("permissions: read %q: %w", path, err)
 	}
 
@@ -110,6 +112,7 @@ func readFromFile(path string) (api.Permissions, error) {
 	if err := json.Unmarshal(data, &perms); err != nil {
 		return api.Permissions{}, fmt.Errorf("permissions: parse %q: %w", path, err)
 	}
+
 	return perms, nil
 }
 
@@ -119,16 +122,19 @@ func deduplicateRules(rules []string) []string {
 	}
 	seen := make(map[string]struct{}, len(rules))
 	var result []string
+
 	for _, r := range rules {
 		r = strings.TrimSpace(r)
 		if r == "" {
 			continue
 		}
+
 		if _, ok := seen[r]; !ok {
 			seen[r] = struct{}{}
 			result = append(result, r)
 		}
 	}
+
 	return result
 }
 
@@ -136,6 +142,7 @@ func writeToFile(path string, perms api.Permissions) error {
 	if err := ValidatePermissions(perms); err != nil {
 		return err
 	}
+
 	if perms.Schema == 0 {
 		perms.Schema = 1
 	}
@@ -145,6 +152,7 @@ func writeToFile(path string, perms api.Permissions) error {
 	if err := fsutils.WriteJSONAtomic(path, perms, 0o600); err != nil {
 		return fmt.Errorf("permissions: write %q: %w", path, err)
 	}
+
 	return nil
 }
 
@@ -154,6 +162,7 @@ func (m *manager) Effective() (api.Permissions, error) {
 	if err != nil {
 		return api.Permissions{}, err
 	}
+
 	project, err := m.Get(api.ScopeProject)
 	if err != nil {
 		return api.Permissions{}, err
@@ -183,6 +192,7 @@ func (m *manager) Get(scope api.PermissionScope) (api.Permissions, error) {
 	if err != nil {
 		return api.Permissions{}, err
 	}
+
 	return p.Clone(), nil
 }
 
@@ -266,10 +276,15 @@ func (m *manager) RemoveRule(scope api.PermissionScope, effect api.PermissionEff
 
 // Attach binds a new [SessionManager] initialized with the given permission mode,
 // initial session permissions, and update callback.
-func (m *manager) Attach(mode api.PermissionMode, initial api.Permissions, onUpdate func(api.Permissions) error) SessionManager {
+func (m *manager) Attach(
+	mode api.PermissionMode,
+	initial api.Permissions,
+	onUpdate func(api.Permissions) error,
+) SessionManager {
 	if mode == "" {
 		mode = api.ModeDefault
 	}
+
 	return &sessionManager{
 		sessionState: &sessionState{
 			manager:     m,
@@ -295,9 +310,11 @@ func UpdateGlobal(defaultMode api.PermissionMode) error {
 	if err != nil {
 		return err
 	}
+
 	if defaultMode != "" {
 		perms.DefaultMode = defaultMode
 	}
+
 	if perms.DefaultMode != "" && !perms.DefaultMode.IsValid() {
 		return fmt.Errorf("%w: invalid default mode %q", ErrInvalidConfig, perms.DefaultMode)
 	}

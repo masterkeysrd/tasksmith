@@ -12,12 +12,14 @@ func Bytes(n int64) string {
 		if kb >= 10 || n%1024 == 0 {
 			return fmt.Sprintf("%.0f KB", kb)
 		}
+
 		return fmt.Sprintf("%.1f KB", kb)
 	default:
 		mb := float64(n) / (1024 * 1024)
 		if mb >= 10 || n%(1024*1024) == 0 {
 			return fmt.Sprintf("%.0f MB", mb)
 		}
+
 		return fmt.Sprintf("%.1f MB", mb)
 	}
 }

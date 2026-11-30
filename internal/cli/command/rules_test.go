@@ -20,6 +20,7 @@ func TestRulesCommandArgsValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when running /rules with args, got nil")
 	}
+
 	if !strings.Contains(err.Error(), "does not accept arguments") {
 		t.Fatalf("unexpected error message: %v", err)
 	}
@@ -33,10 +34,12 @@ func TestRulesCommandArgsValidation(t *testing.T) {
 	// 3. Without arguments: must succeed and enqueue slot
 	store.ClearSlot()
 	defer store.ClearSlot()
+
 	err = reg.Execute("/rules")
 	if err != nil {
 		t.Fatalf("unexpected error running /rules: %v", err)
 	}
+
 	st := store.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
@@ -77,8 +80,16 @@ func TestRuleStatusBadge(t *testing.T) {
 	}{
 		{name: "always", rule: api.Rule{Name: "security", Triggers: api.RuleTriggers{Always: true}}, want: "[Always]"},
 		{name: "loaded conditional", rule: api.Rule{Name: "go-error-handling"}, want: "[Loaded]"},
-		{name: "standby conditional", rule: api.Rule{Name: "bash-guard", Triggers: api.RuleTriggers{Tools: []string{"bash"}}}, want: "[Standby]"},
-		{name: "always beats loaded", rule: api.Rule{Name: "go-error-handling", Triggers: api.RuleTriggers{Always: true}}, want: "[Always]"},
+		{
+			name: "standby conditional",
+			rule: api.Rule{Name: "bash-guard", Triggers: api.RuleTriggers{Tools: []string{"bash"}}},
+			want: "[Standby]",
+		},
+		{
+			name: "always beats loaded",
+			rule: api.Rule{Name: "go-error-handling", Triggers: api.RuleTriggers{Always: true}},
+			want: "[Always]",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,7 +111,18 @@ func TestRuleTriggersSummary(t *testing.T) {
 		{name: "globs", rule: api.Rule{Triggers: api.RuleTriggers{Globs: []string{"**/*.go"}}}, want: "globs"},
 		{name: "tools", rule: api.Rule{Triggers: api.RuleTriggers{Tools: []string{"bash"}}}, want: "tools"},
 		{name: "keywords", rule: api.Rule{Triggers: api.RuleTriggers{Keywords: []string{"error"}}}, want: "keywords"},
-		{name: "combined", rule: api.Rule{Triggers: api.RuleTriggers{Always: true, Globs: []string{"**/*.go"}, Tools: []string{"bash"}, Keywords: []string{"error"}}}, want: "always, globs, tools, keywords"},
+		{
+			name: "combined",
+			rule: api.Rule{
+				Triggers: api.RuleTriggers{
+					Always:   true,
+					Globs:    []string{"**/*.go"},
+					Tools:    []string{"bash"},
+					Keywords: []string{"error"},
+				},
+			},
+			want: "always, globs, tools, keywords",
+		},
 		{name: "none", rule: api.Rule{}, want: "—"},
 	}
 	for _, tt := range tests {
@@ -119,6 +141,7 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 
 	// 1. Empty state
 	store.SetWorkspaceRules([]api.Rule{})
+
 	out := renderTestNode(t, RulesBrowser("slot-1"))
 	if !strings.Contains(out, "Rules (0 available)") || !strings.Contains(out, "No rules configured") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
@@ -157,15 +180,21 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	if !strings.Contains(out, "Rules (3 available)") {
 		t.Fatalf("expected title to show 3 available, got:\n%s", out)
 	}
-	if !strings.Contains(out, "go-error-handling") || !strings.Contains(out, "security-baseline") || !strings.Contains(out, "bash-guard") {
+
+	if !strings.Contains(out, "go-error-handling") || !strings.Contains(out, "security-baseline") ||
+		!strings.Contains(out, "bash-guard") {
 		t.Fatalf("expected all rule names in output, got:\n%s", out)
 	}
-	if !strings.Contains(out, "[Workspace]") || !strings.Contains(out, "[Project]") || !strings.Contains(out, "[Builtin]") {
+
+	if !strings.Contains(out, "[Workspace]") || !strings.Contains(out, "[Project]") ||
+		!strings.Contains(out, "[Builtin]") {
 		t.Fatalf("expected scope badges in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Always]") || !strings.Contains(out, "[Standby]") {
 		t.Fatalf("expected status badges in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Go error handling") {
 		t.Fatalf("expected description column in output, got:\n%s", out)
 	}
@@ -175,6 +204,7 @@ func TestRulesBrowserNavigation(t *testing.T) {
 	t.Cleanup(func() { store.SetWorkspaceRules(nil) })
 	rule := api.Rule{Name: "go-style", Triggers: api.RuleTriggers{Globs: []string{"*.go"}}}
 	store.SetWorkspaceRules([]api.Rule{rule})
+
 	app := testutils.NewApp(t, RulesBrowser("rules"), 100, 30)
 	if out := app.Type("i"); !strings.Contains(out, "Rule: go-style") {
 		t.Fatal(out)
@@ -182,12 +212,14 @@ func TestRulesBrowserNavigation(t *testing.T) {
 	rule.Description = "Updated rule"
 	store.SetWorkspaceRules([]api.Rule{rule})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, rule.Description) })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Rules (1 available)") {
 		t.Fatal(out)
 	}
 	app.Press(key.Key{Code: key.KeyEnter})
 	store.SetWorkspaceRules(nil)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Rule no longer available.") })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Rules (0 available)") {
 		t.Fatal(out)
 	}
@@ -195,11 +227,15 @@ func TestRulesBrowserNavigation(t *testing.T) {
 
 func TestRuleMarkdownViewerRendering(t *testing.T) {
 	rl := api.Rule{
-		Name:         "go-error-handling",
-		Description:  "Go error handling",
-		Namespace:    "workspace",
-		Priority:     50,
-		Triggers:     api.RuleTriggers{Globs: []string{"**/*.go"}, Keywords: []string{"error"}, UseWhen: "writing or reviewing Go code"},
+		Name:        "go-error-handling",
+		Description: "Go error handling",
+		Namespace:   "workspace",
+		Priority:    50,
+		Triggers: api.RuleTriggers{
+			Globs:    []string{"**/*.go"},
+			Keywords: []string{"error"},
+			UseWhen:  "writing or reviewing Go code",
+		},
 		Instructions: "# Go Errors\n\n- Wrap errors with fmt.Errorf",
 	}
 
@@ -212,15 +248,19 @@ func TestRuleMarkdownViewerRendering(t *testing.T) {
 	if !strings.Contains(out, "Rule: go-error-handling") {
 		t.Fatalf("expected header to contain rule name, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Workspace]") {
 		t.Fatalf("expected header to contain scope badge, got:\n%s", out)
 	}
+
 	if !regexp.MustCompile(`(?m)^Priority: +50 *$`).MatchString(out) {
 		t.Fatalf("expected header to contain priority, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "When to use: writing or reviewing Go code") {
 		t.Fatalf("expected header to contain UseWhen, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Go Errors") || !strings.Contains(out, "Wrap errors with fmt.Errorf") {
 		t.Fatalf("expected markdown body to be rendered, got:\n%s", out)
 	}
@@ -234,6 +274,7 @@ func TestRegisterRuleResourceDoesNotOverwriteBuiltinRules(t *testing.T) {
 	if !ok || cmd.Name != "rules" {
 		t.Fatal("expected built-in /rules command to exist")
 	}
+
 	if cmd.Description != "List, inspect, and reload workspace rules" {
 		t.Fatalf("unexpected /rules description: %q", cmd.Description)
 	}
@@ -242,12 +283,14 @@ func TestRegisterRuleResourceDoesNotOverwriteBuiltinRules(t *testing.T) {
 // loadRuleToolPart builds a finalized load_rule tool part for session tests.
 func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) store.MessagePart {
 	t.Helper()
+
 	tool := store.ToolPart{
 		ID:   id,
 		Call: &api.ToolCall{ID: id + "-call", Name: "load_rule", Args: map[string]any{"rule": ruleName}},
 	}
 	if succeeded {
 		tool.Status = store.ToolSucceeded
+
 		out, err := json.Marshal(api.LoadRuleOutput{Rule: ruleName, Instructions: "do the thing"})
 		if err != nil {
 			t.Fatalf("marshal LoadRuleOutput: %v", err)
@@ -257,6 +300,7 @@ func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) store.M
 		tool.Status = store.ToolFailed
 		tool.Response = &api.Message{ID: id + "-res", IsError: true}
 	}
+
 	return store.MessagePart{ID: id, Type: store.PartTool, Tool: &tool}
 }
 
@@ -278,7 +322,10 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 		{
 			ID:   "msg-1",
 			Kind: store.TranscriptKindMessage,
-			Data: store.Message{ID: "m1", Parts: []store.MessagePart{loadRuleToolPart(t, "lr-ok", "security-audit", true)}},
+			Data: store.Message{
+				ID:    "m1",
+				Parts: []store.MessagePart{loadRuleToolPart(t, "lr-ok", "security-audit", true)},
+			},
 		},
 		{
 			ID:   "msg-2",
@@ -301,6 +348,7 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 	if !loaded["go-globs"] {
 		t.Errorf("expected transcript rule entry 'Go-Globs' to be recorded case-insensitively, got %v", loaded)
 	}
+
 	if !loaded["security-audit"] {
 		t.Errorf("expected successful load_rule tool part to be recorded, got %v", loaded)
 	}
@@ -312,6 +360,7 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 	if _, ok := loaded[""]; ok {
 		t.Errorf("nil rule record should not add an empty key, got %v", loaded)
 	}
+
 	if len(loaded) != 2 {
 		t.Errorf("expected exactly 2 loaded rules, got %v", loaded)
 	}
@@ -328,13 +377,26 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 	})
 
 	store.SetWorkspaceRules([]api.Rule{
-		{Name: "go-globs", Description: "Go conventions", Namespace: "workspace", Triggers: api.RuleTriggers{Globs: []string{"**/*.go"}}},
-		{Name: "idle-rule", Description: "Not active", Namespace: "workspace", Triggers: api.RuleTriggers{Keywords: []string{"nothing"}}},
+		{
+			Name:        "go-globs",
+			Description: "Go conventions",
+			Namespace:   "workspace",
+			Triggers:    api.RuleTriggers{Globs: []string{"**/*.go"}},
+		},
+		{
+			Name:        "idle-rule",
+			Description: "Not active",
+			Namespace:   "workspace",
+			Triggers:    api.RuleTriggers{Keywords: []string{"nothing"}},
+		},
 	})
 	store.ResetTranscript(store.TranscriptItem{
 		ID:   "rule-entry",
 		Kind: store.TranscriptKindTimeline,
-		Data: api.TimelineEntry{Kind: api.TimelineKindRule, Rule: &api.RuleRecord{Rule: "go-globs", Trigger: "glob", Matched: "main.go"}},
+		Data: api.TimelineEntry{
+			Kind: api.TimelineKindRule,
+			Rule: &api.RuleRecord{Rule: "go-globs", Trigger: "glob", Matched: "main.go"},
+		},
 	})
 
 	out := renderTestNode(t, RulesBrowser("slot-loaded"))
@@ -342,6 +404,7 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 	if !strings.Contains(out, "[Loaded]") {
 		t.Fatalf("expected [Loaded] badge for session-active rule, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Standby]") {
 		t.Fatalf("expected [Standby] badge for inactive rule, got:\n%s", out)
 	}

@@ -28,10 +28,12 @@ var Queue = trail.SimpleFC("Queue", func() trail.Node {
 		if item.Kind == api.QueueKindTask || item.Kind == api.QueueKindSubagent {
 			continue
 		}
+
 		txt := queueItemText(item)
 		if txt == "" {
 			continue
 		}
+
 		prefix := "> "
 		if item.Kind == api.QueueKindCommand {
 			prefix = "! "
@@ -81,11 +83,13 @@ func queueItemText(item api.QueueItem) string {
 			return ""
 		}
 		var sb strings.Builder
+
 		for _, b := range item.Message.Content {
 			if b.Text != "" {
 				sb.WriteString(b.Text)
 			}
 		}
+
 		return sb.String()
 	case api.QueueKindCommand:
 		return item.Command
@@ -93,6 +97,7 @@ func queueItemText(item api.QueueItem) string {
 		if item.Compact != nil {
 			return item.Compact.Focus
 		}
+
 		return ""
 	default:
 		return ""

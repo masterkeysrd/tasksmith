@@ -24,14 +24,17 @@ func (s *stubCatalog) ResolveModels(role warp.ModelRole, explicit ...string) []w
 	if len(explicit) > 0 && explicit[0] != "" {
 		return []warp.ResolvedModel{{QualifiedID: explicit[0]}}
 	}
+
 	for _, p := range s.providers {
 		if def := p.Spec.DefaultModels.ForRole(role); def != "" {
 			return []warp.ResolvedModel{{QualifiedID: Normalize(p.Metadata.Name, def).String()}}
 		}
+
 		if len(p.Spec.Models) > 0 {
 			return []warp.ResolvedModel{{QualifiedID: Normalize(p.Metadata.Name, p.Spec.Models[0].ID).String()}}
 		}
 	}
+
 	return nil
 }
 
@@ -47,6 +50,7 @@ type fakeBase struct {
 func (b *fakeBase) GetProfile(id string) (profile.Profile, bool) {
 	b.calls++
 	p, ok := b.profiles[ID(id)]
+
 	return p, ok
 }
 
@@ -75,16 +79,20 @@ func TestCatalogLookupCancellation(t *testing.T) {
 		BaseResource: warp.BaseResource{Metadata: warp.Metadata{Name: "test"}},
 		Spec:         warp.ModelProviderSpec{Models: []warp.ProviderModel{{ID: "listed"}}},
 	})
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	p := contextProfileLookup(func(ctx context.Context, id string) (profile.Profile, bool) {
 		if id != "test/listed" {
 			t.Errorf("lookup id = %q", id)
 		}
 		cancel()
+
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			t.Errorf("lookup context error = %v", ctx.Err())
 		}
+
 		return profile.Profile{}, false
 	})
 	if c, err := BuildContext(ctx, cat, p); c != nil || !errors.Is(err, context.Canceled) {
@@ -94,23 +102,33 @@ func TestCatalogLookupCancellation(t *testing.T) {
 	ctx, cancelLookup := context.WithCancel(t.Context())
 	defer cancelLookup()
 	calls := 0
-	c, err := BuildContext(t.Context(), testCatalogFromProviders(), contextProfileLookup(func(ctx context.Context, _ string) (profile.Profile, bool) {
-		calls++
-		if calls == 1 {
-			cancelLookup()
-			if !errors.Is(ctx.Err(), context.Canceled) {
-				t.Errorf("lookup context error = %v", ctx.Err())
+
+	c, err := BuildContext(
+		t.Context(),
+		testCatalogFromProviders(),
+		contextProfileLookup(func(ctx context.Context, _ string) (profile.Profile, bool) {
+			calls++
+			if calls == 1 {
+				cancelLookup()
+
+				if !errors.Is(ctx.Err(), context.Canceled) {
+					t.Errorf("lookup context error = %v", ctx.Err())
+				}
+
+				return profile.Profile{}, false
 			}
-			return profile.Profile{}, false
-		}
-		return profile.Profile{Name: "Recovered"}, true
-	}))
+
+			return profile.Profile{Name: "Recovered"}, true
+		}),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, ok := c.ResolveContext(ctx, RoleCompletion, "test/unlisted"); ok {
 		t.Fatal("canceled lookup resolved a model")
 	}
+
 	if m, ok := c.GetContext(t.Context(), "test/unlisted"); !ok || m.Name != "Recovered" || calls != 2 {
 		t.Fatalf("uncanceled lookup = %+v, %v; calls = %d", m, ok, calls)
 	}
@@ -119,13 +137,16 @@ func TestCatalogLookupCancellation(t *testing.T) {
 func TestCatalogUnlistedMissCanRecover(t *testing.T) {
 	id := ID("provider/model")
 	p := &fakeBase{profiles: make(map[ID]profile.Profile)}
+
 	c, err := Build(nil, p)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if m, ok := c.Get(id); !ok || m.Name != id.Name() {
 		t.Fatalf("fallback = %+v, %v", m, ok)
 	}
+
 	p.profiles[id] = profile.Profile{Name: "Discovered"}
 	for range 2 {
 		if m, ok := c.Get(id); !ok || m.Name != "Discovered" || p.calls != 2 {
@@ -137,17 +158,26 @@ func TestCatalogUnlistedMissCanRecover(t *testing.T) {
 func TestCatalogStampsQuotaBilled(t *testing.T) {
 	cat := testCatalogFromProviders(
 		&warp.ModelProvider{
-			BaseResource: warp.BaseResource{APIVersion: warp.APIVersion, Kind: warp.KindModelProvider, Metadata: warp.Metadata{Name: "pool"}},
+			BaseResource: warp.BaseResource{
+				APIVersion: warp.APIVersion,
+				Kind:       warp.KindModelProvider,
+				Metadata:   warp.Metadata{Name: "pool"},
+			},
 			Spec: warp.ModelProviderSpec{
 				Type:   "antigravity",
 				Models: []warp.ProviderModel{{ID: "free"}, {ID: "paid"}},
 			},
 		},
 		&warp.ModelProvider{
-			BaseResource: warp.BaseResource{APIVersion: warp.APIVersion, Kind: warp.KindModelProvider, Metadata: warp.Metadata{Name: "openai"}},
-			Spec:         warp.ModelProviderSpec{Type: "openai", Models: []warp.ProviderModel{{ID: "gpt"}}},
+			BaseResource: warp.BaseResource{
+				APIVersion: warp.APIVersion,
+				Kind:       warp.KindModelProvider,
+				Metadata:   warp.Metadata{Name: "openai"},
+			},
+			Spec: warp.ModelProviderSpec{Type: "openai", Models: []warp.ProviderModel{{ID: "gpt"}}},
 		},
 	)
+
 	c, err := Build(cat, &quotaFakeBase{fakeBase: fakeBase{profiles: map[ID]profile.Profile{
 		"pool/paid": {Pricing: profile.Pricing{Input: 1}},
 	}}})
@@ -159,10 +189,12 @@ func TestCatalogStampsQuotaBilled(t *testing.T) {
 	if !free.QuotaBilled {
 		t.Fatal("nil-priced model on a quota provider must be quota-billed")
 	}
+
 	paid, _ := c.Get("pool/paid")
 	if paid.QuotaBilled {
 		t.Fatal("a priced model stays per-token billed even on a quota provider")
 	}
+
 	gpt, _ := c.Get("openai/gpt")
 	if gpt.QuotaBilled {
 		t.Fatal("model on a non-quota provider must not be quota-billed")
@@ -174,9 +206,11 @@ func TestCatalogStampsQuotaBilled(t *testing.T) {
 	if !ok {
 		t.Fatal("unlisted model on a known provider should resolve lazily")
 	}
+
 	if !unlisted.QuotaBilled {
 		t.Fatal("unlisted nil-priced model on a quota provider must be quota-billed")
 	}
+
 	openaiUnlisted, ok := c.Get("openai/held-back")
 	if !ok || openaiUnlisted.QuotaBilled {
 		t.Fatalf("unlisted model on a non-quota provider must stay per-token: %+v", openaiUnlisted)
@@ -196,6 +230,7 @@ func TestCatalogLazyAndListedOnly(t *testing.T) {
 		},
 	})
 	base := &fakeBase{}
+
 	c, err := Build(cat, base)
 	if err != nil {
 		t.Fatal(err)
@@ -204,9 +239,11 @@ func TestCatalogLazyAndListedOnly(t *testing.T) {
 	if base.calls != 1 {
 		t.Fatalf("build queried profiles %d times, want 1", base.calls)
 	}
+
 	if _, ok := c.Get("invalid"); ok {
 		t.Fatal("invalid id accepted")
 	}
+
 	for range 2 {
 		m, ok := c.Get("local/listed")
 		if !ok || m.ProviderType != "ollama" {
@@ -218,6 +255,7 @@ func TestCatalogLazyAndListedOnly(t *testing.T) {
 		t.Fatalf("listed model queried %d times, want 1", base.calls)
 	}
 	c.Get("local/unlisted")
+
 	list := c.List()
 	if len(list) != 1 || list[0].ID != "local/listed" {
 		t.Fatalf("unexpected list: %+v", list)
@@ -240,7 +278,18 @@ func TestCatalogReturnsIndependentModels(t *testing.T) {
 			Models: []warp.ProviderModel{{ID: "listed"}},
 		},
 	})
-	base := &fakeBase{profiles: map[ID]profile.Profile{"local/listed": {Capabilities: profile.Capabilities{Temperature: true, ReasoningOptions: []profile.ReasoningOption{{Type: "effort", Values: []string{"high"}}}}, Pricing: profile.Pricing{Input: 1}}}}
+	base := &fakeBase{
+		profiles: map[ID]profile.Profile{
+			"local/listed": {
+				Capabilities: profile.Capabilities{
+					Temperature:      true,
+					ReasoningOptions: []profile.ReasoningOption{{Type: "effort", Values: []string{"high"}}},
+				},
+				Pricing: profile.Pricing{Input: 1},
+			},
+		},
+	}
+
 	c, err := Build(cat, base)
 	if err != nil {
 		t.Fatal(err)
@@ -249,6 +298,7 @@ func TestCatalogReturnsIndependentModels(t *testing.T) {
 	*m.Capabilities.Temperature = false
 	m.Capabilities.Thinking[0].Values[0] = "low"
 	m.Pricing.Input = 5
+
 	next, _ := c.Get("local/listed")
 	if !*next.Capabilities.Temperature || next.Capabilities.Thinking[0].Values[0] != "high" || next.Pricing.Input != 1 {
 		t.Fatalf("cached model was mutated: %+v", next)
@@ -271,7 +321,11 @@ func TestCatalogBuildListed(t *testing.T) {
 	})
 	base := &fakeBase{
 		profiles: map[ID]profile.Profile{
-			ID("anthropic/claude-3"): {Name: "Claude 3", Limits: profile.Limits{Context: 200000, Output: 4096}, Capabilities: profile.Capabilities{Temperature: true}},
+			ID("anthropic/claude-3"): {
+				Name:         "Claude 3",
+				Limits:       profile.Limits{Context: 200000, Output: 4096},
+				Capabilities: profile.Capabilities{Temperature: true},
+			},
 		},
 	}
 
@@ -292,9 +346,11 @@ func TestCatalogBuildListed(t *testing.T) {
 	if m.Capabilities.Temperature == nil || !*m.Capabilities.Temperature {
 		t.Fatalf("base temperature should fill: %+v", m.Capabilities.Temperature)
 	}
+
 	if m.ProviderType != "anthropic" {
 		t.Fatalf("provider type: %q", m.ProviderType)
 	}
+
 	if !m.Source.Manifest || !m.Source.BuiltIn {
 		t.Fatalf("source: %+v", m.Source)
 	}
@@ -319,6 +375,7 @@ func TestCatalogUnlistedFromBase(t *testing.T) {
 			ID("ollama/llama3.2"): {Name: "Llama 3.2", Limits: profile.Limits{Context: 8000, Output: 1000}},
 		},
 	}
+
 	c, err := Build(cat, base)
 	if err != nil {
 		t.Fatal(err)
@@ -328,9 +385,11 @@ func TestCatalogUnlistedFromBase(t *testing.T) {
 	if !ok {
 		t.Fatal("unlisted model not found")
 	}
+
 	if m.Limits.Context != 8000 || m.Limits.Output != 1000 {
 		t.Fatalf("unlisted from base: %+v", m.Limits)
 	}
+
 	if !m.Source.BuiltIn || m.Source.Manifest {
 		t.Fatalf("source: %+v", m.Source)
 	}
@@ -350,23 +409,29 @@ func TestCatalogUnknown(t *testing.T) {
 		Spec: warp.ModelProviderSpec{Type: "anthropic"},
 	})
 	base := &fakeBase{}
+
 	c, err := Build(cat, base)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	m, ok := c.Get(ID("anthropic/does-not-exist"))
 	if !ok {
 		t.Fatal("unknown model should still return")
 	}
+
 	if m.Limits.Context != 128000 || m.Limits.Output != 16384 {
 		t.Fatalf("unknown fallback limits: %+v", m.Limits)
 	}
+
 	if m.Pricing != nil {
 		t.Fatalf("unknown pricing should be nil")
 	}
+
 	if m.Capabilities.Completion != nil {
 		t.Fatalf("unknown capabilities should be nil")
 	}
+
 	if m.ProviderType != "anthropic" {
 		t.Fatalf("provider type: %q", m.ProviderType)
 	}
@@ -386,24 +451,29 @@ func TestCatalogResolve(t *testing.T) {
 		},
 	})
 	base := &fakeBase{}
+
 	c, err := Build(cat, base)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	m, ok := c.Resolve(RoleCompletion)
 	if !ok {
 		t.Fatal("resolve failed")
 	}
+
 	if m.ID != ID("anthropic/claude-3") {
 		t.Fatalf("resolved id: %s", m.ID)
 	}
 
 	// Empty catalog: Resolve returns false.
 	emptyCat := &stubCatalog{}
+
 	cEmpty, err := Build(emptyCat, base)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, ok := cEmpty.Resolve(RoleCompletion); ok {
 		t.Fatal("resolve should fail when resolver returns nothing")
 	}
@@ -421,10 +491,12 @@ func TestCatalogNilBase(t *testing.T) {
 			Models: []warp.ProviderModel{{ID: "llama3.2", Limits: warp.ProviderModelLimits{Context: 8000}}},
 		},
 	})
+
 	c, err := Build(cat, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	m, ok := c.Get(ID("ollama/llama3.2"))
 	if !ok || m.Limits.Context != 8000 {
 		t.Fatalf("manifest-only build: %+v ok=%v", m, ok)
@@ -455,16 +527,20 @@ func (s *aliasStub) ResolveModels(role warp.ModelRole, explicit ...string) []war
 		if target, ok := s.aliases[ref]; ok {
 			return []warp.ResolvedModel{{QualifiedID: target}}
 		}
+
 		return []warp.ResolvedModel{{QualifiedID: ref}}
 	}
+
 	for _, p := range s.providers {
 		if def := p.Spec.DefaultModels.ForRole(role); def != "" {
 			return []warp.ResolvedModel{{QualifiedID: Normalize(p.Metadata.Name, def).String()}}
 		}
+
 		if len(p.Spec.Models) > 0 {
 			return []warp.ResolvedModel{{QualifiedID: Normalize(p.Metadata.Name, p.Spec.Models[0].ID).String()}}
 		}
 	}
+
 	return nil
 }
 
@@ -481,7 +557,12 @@ func TestCatalogAliasResolution(t *testing.T) {
 		Spec: warp.ModelProviderSpec{
 			Type: "openai",
 			Models: []warp.ProviderModel{
-				{ID: "gpt-5.5", Name: "GPT 5.5", Aliases: []string{"fast"}, Limits: warp.ProviderModelLimits{Context: 128000}},
+				{
+					ID:      "gpt-5.5",
+					Name:    "GPT 5.5",
+					Aliases: []string{"fast"},
+					Limits:  warp.ProviderModelLimits{Context: 128000},
+				},
 			},
 		},
 	}
@@ -493,6 +574,7 @@ func TestCatalogAliasResolution(t *testing.T) {
 			"openai/@fast": "openai/gpt-5.5",
 		},
 	}
+
 	c, err := Build(cat, &fakeBase{})
 	if err != nil {
 		t.Fatal(err)
@@ -505,6 +587,7 @@ func TestCatalogAliasResolution(t *testing.T) {
 			t.Errorf("Get(%q) not found", ref)
 			continue
 		}
+
 		if m.ID != ID("openai/gpt-5.5") {
 			t.Errorf("Get(%q) = %s, want openai/gpt-5.5", ref, m.ID)
 		}
@@ -543,10 +626,12 @@ func TestCatalogCaseInsensitiveResolution(t *testing.T) {
 			},
 		},
 	}
+
 	c, err := Build(testCatalogFromProviders(prov), &fakeBase{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, ref := range []string{
 		"anthropic/claude-sonnet-4-6",
 		"Anthropic/Claude-Sonnet-4-6",
@@ -557,9 +642,11 @@ func TestCatalogCaseInsensitiveResolution(t *testing.T) {
 			t.Errorf("Get(%q) not found", ref)
 			continue
 		}
+
 		if m.ID != ID("anthropic/claude-sonnet-4-6") {
 			t.Errorf("Get(%q) = %s, want canonical anthropic/claude-sonnet-4-6", ref, m.ID)
 		}
+
 		if m.Limits.Context != 200000 || m.Pricing == nil {
 			t.Errorf("Get(%q) lost declared metadata: ctx=%d pricing=%v", ref, m.Limits.Context, m.Pricing)
 		}
@@ -587,10 +674,12 @@ func TestCatalogShortNameResolution(t *testing.T) {
 			},
 		},
 	}
+
 	c, err := Build(testCatalogFromProviders(prov), &fakeBase{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, ref := range []string{
 		"anthropic/claude-3-7-sonnet",
 		"anthropic/claude-3-7-sonnet-20250219",
@@ -601,9 +690,11 @@ func TestCatalogShortNameResolution(t *testing.T) {
 			t.Errorf("Get(%q) not found", ref)
 			continue
 		}
+
 		if m.ID != ID("anthropic/claude-3-7-sonnet-20250219") {
 			t.Errorf("Get(%q) = %s, want canonical wire ID", ref, m.ID)
 		}
+
 		if m.Limits.Context != 200000 {
 			t.Errorf("Get(%q) lost declared limits: %+v", ref, m.Limits)
 		}
@@ -613,10 +704,12 @@ func TestCatalogShortNameResolution(t *testing.T) {
 	if !ok {
 		t.Fatal("canonical model unavailable")
 	}
+
 	want := []string{"sonnet", "alias-form"}
 	if !slices.Equal(m.Aliases, want) {
 		t.Errorf("manifest aliases = %v, want %v", m.Aliases, want)
 	}
+
 	if got := m.ToAPI(); !slices.Equal(got.Aliases, want) {
 		t.Errorf("api aliases = %v, want %v", got.Aliases, want)
 	}
@@ -658,14 +751,17 @@ func TestCatalogWorkspaceAliases(t *testing.T) {
 			"@dangling": "missing/model",
 		},
 	}
+
 	c, err := Build(cat, &fakeBase{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	m, ok := c.Get(ID("openai/gpt-5.5"))
 	if !ok {
 		t.Fatal("model unavailable")
 	}
+
 	if want := []string{"fast", "named", "quick"}; !slices.Equal(m.Aliases, want) {
 		t.Errorf("merged aliases = %v, want %v", m.Aliases, want)
 	}
@@ -679,11 +775,16 @@ type warpRegistryCatalog struct {
 
 func (w *warpRegistryCatalog) Providers() []*warp.ModelProvider {
 	var out []*warp.ModelProvider
-	for _, r := range w.reg.ListResources(warp.QueryOptions{Kinds: []warp.Kind{warp.KindModelProvider}, Effective: true}) {
+
+	for _, r := range w.reg.ListResources(warp.QueryOptions{
+		Kinds:     []warp.Kind{warp.KindModelProvider},
+		Effective: true,
+	}) {
 		if mp, ok := r.(*warp.ModelProvider); ok {
 			out = append(out, mp)
 		}
 	}
+
 	return out
 }
 
@@ -727,15 +828,19 @@ func TestCatalogRejectsUnresolvedProviderScopedAlias(t *testing.T) {
 	if _, ok := c.Get(ID("fake/@missing")); ok {
 		t.Errorf("Get(fake/@missing) should not resolve")
 	}
+
 	if _, ok := c.Resolve(RoleCompletion, "fake/@missing"); ok {
 		t.Errorf("Resolve(fake/@missing) should not resolve")
 	}
+
 	if _, ok := c.Get(ID("@missing")); ok {
 		t.Errorf("Get(@missing) should not resolve")
 	}
+
 	if _, ok := c.Resolve(RoleCompletion, "@missing"); ok {
 		t.Errorf("Resolve(@missing) should not resolve")
 	}
+
 	if m, ok := c.Get(ID("fake/@known")); !ok || m.ID != ID("fake/fake-model") {
 		t.Errorf("Get(fake/@known) = %+v, ok=%v; want fake/fake-model", m, ok)
 	}

@@ -85,15 +85,19 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.SocketPath) == "" {
 		return fmt.Errorf("%w: socket path is required", ErrInvalidConfig)
 	}
+
 	if strings.TrimSpace(c.LockPath) == "" {
 		return fmt.Errorf("%w: lock path is required", ErrInvalidConfig)
 	}
+
 	if c.GatewayPool == nil {
 		return fmt.Errorf("%w: gateway pool is required", ErrInvalidConfig)
 	}
+
 	if c.Logger == nil {
 		return fmt.Errorf("%w: logger is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -144,9 +148,11 @@ func New(cfg Config) (*Daemon, error) {
 		if topic == api.TopicSessions {
 			return 128
 		}
+
 		if strings.HasSuffix(topic, ".stream") {
 			return 1024
 		}
+
 		return 128
 	}))
 
@@ -154,10 +160,12 @@ func New(cfg Config) (*Daemon, error) {
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve database path: %w", err)
 	}
+
 	db, err := sqlite.Open(context.Background(), dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: open database: %w", err)
 	}
+
 	store, err := metrics.NewStore(context.Background(), db, daemonLogger)
 	if err != nil {
 		_ = db.Close()
@@ -233,6 +241,7 @@ func (d *Daemon) socketAlive() bool {
 		return false
 	}
 	_ = conn.Close()
+
 	return true
 }
 
@@ -245,9 +254,11 @@ func (d *Daemon) acquireLock(ctx context.Context) (*os.File, error) {
 	if err == nil {
 		return lockFile, nil
 	}
+
 	if !errors.Is(err, sys.ErrLocked) {
 		return nil, fmt.Errorf("%w: %v", ErrAlreadyRunning, err)
 	}
+
 	if d.socketAlive() {
 		return nil, alreadyRunningErr(d.cfg.LockPath)
 	}
@@ -261,8 +272,10 @@ func (d *Daemon) acquireLock(ctx context.Context) (*os.File, error) {
 		if errors.Is(err, sys.ErrLocked) {
 			return nil, alreadyRunningErr(d.cfg.LockPath)
 		}
+
 		return nil, err
 	}
+
 	return lockFile, nil
 }
 
@@ -271,6 +284,7 @@ func alreadyRunningErr(lockPath string) error {
 	if pid, ok := sys.LockHolderPID(lockPath); ok {
 		return fmt.Errorf("%w (held by pid=%d)", ErrAlreadyRunning, pid)
 	}
+
 	return ErrAlreadyRunning
 }
 
@@ -284,9 +298,11 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if d.closed.Load() {
 		return errors.New("daemon: server is closed")
 	}
+
 	if d.started {
 		return nil
 	}
@@ -360,6 +376,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		d.mu.Unlock()
 
 		var errs []error
+
 		if ln != nil {
 			shutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			if err := d.httpServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -376,6 +393,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		if err := d.cfg.GatewayPool.Close(); err != nil {
 			errs = append(errs, err)
 		}
+
 		if err := d.auth.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -384,6 +402,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		if err := d.metricsStore.Close(); err != nil {
 			errs = append(errs, err)
 		}
+
 		if err := d.db.Close(); err != nil {
 			errs = append(errs, err)
 		}
@@ -396,6 +415,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 
 		d.closeErr = errors.Join(errs...)
 	})
+
 	return d.closeErr
 }
 
@@ -417,13 +437,18 @@ func (d *Daemon) Shutdown(_ context.Context) error {
 
 // EventBackend implementation
 
-func (d *Daemon) AddSubscriber(_ context.Context, subscriberID, since string, topics ...string) (*broker.Subscriber, []string, error) {
+func (d *Daemon) AddSubscriber(
+	_ context.Context,
+	subscriberID, since string,
+	topics ...string,
+) (*broker.Subscriber, []string, error) {
 	subID := strings.TrimSpace(subscriberID)
 	if subID == "" {
 		subID = uuid.NewString()
 	}
 
 	var cleanTopics []string
+
 	for _, t := range topics {
 		t = strings.TrimSpace(t)
 		if t != "" {
@@ -457,13 +482,16 @@ func (d *Daemon) Subscribe(_ context.Context, subscriberID, since string, topics
 	if subID == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "subscriber ID must not be empty")
 	}
+
 	sub, ok := d.broker.Get(subID)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, "subscriber not found")
 	}
+
 	if _, err := sub.SubscribeSince(since, topics...); err != nil {
 		return nil, err
 	}
+
 	return sub.Topics(), nil
 }
 
@@ -472,11 +500,13 @@ func (d *Daemon) Unsubscribe(_ context.Context, subscriberID string, topics ...s
 	if subID == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "subscriber ID must not be empty")
 	}
+
 	sub, ok := d.broker.Get(subID)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, "subscriber not found")
 	}
 	sub.Unsubscribe(topics...)
+
 	return sub.Topics(), nil
 }
 
@@ -495,12 +525,18 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 	var resolvedDefault *api.Model
 	cat := rt.Workspace().Catalog()
 	defaultAgent := cat.DefaultAgentName()
+
 	var candidates []string
-	if resolvedAgent, err := cat.ResolveAgent(defaultAgent); err == nil && resolvedAgent != nil && resolvedAgent.Agent != nil {
+	if resolvedAgent, err := cat.ResolveAgent(
+		defaultAgent,
+	); err == nil && resolvedAgent != nil &&
+		resolvedAgent.Agent != nil {
 		candidates = resolvedAgent.Agent.Spec.Models
 	}
+
 	if model, ok := rt.Catalog().ResolveContext(ctx, models.RoleCompletion, candidates...); ok {
 		converted := model.ToAPI()
+
 		var agentThinking *api.ThinkingSetting
 		if ag, ok := cat.GetAgent(defaultAgent); ok {
 			agentThinking = ag.Thinking
@@ -508,6 +544,7 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 		converted.ThinkingDefault = model.EffectiveThinking(nil, agentThinking)
 		resolvedDefault = &converted
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -524,52 +561,82 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 	// failing the whole workspace read, but the read failure itself is surfaced
 	// as a warning so a malformed file is never silent.
 	sandboxMode := sandbox.DefaultMode()
+
 	if cfgMgr := rt.SandboxConfig(); cfgMgr != nil {
 		if eff, err := cfgMgr.Effective(); err == nil {
 			if resolved, err := eff.ResolveMode(""); err == nil {
 				sandboxMode = resolved
 			}
+
 			if availErr := sandbox.NativeAvailable(); availErr != nil {
 				// Without an explicit mode the user has not opted into local
 				// isolation, so tell them kernel sandboxing is off by default
 				// here; an explicit native request on such a host always
 				// deserves the warning too.
 				if eff.Mode == "" || eff.Mode == api.SandboxNative {
-					sandboxWarnings = append(sandboxWarnings, "Kernel sandboxing is unavailable on this host ("+availErr.Error()+"); sessions fall back to in-process (local) isolation, or fail when failIfUnavailable is enabled.")
+					sandboxWarnings = append(
+						sandboxWarnings,
+						"Kernel sandboxing is unavailable on this host ("+availErr.Error()+
+							"); sessions fall back to in-process (local) isolation,"+
+							" or fail when failIfUnavailable is enabled.",
+					)
 				}
 			}
 		} else {
-			sandboxWarnings = append(sandboxWarnings, "sandbox.json could not be read ("+err.Error()+"); falling back to the default sandbox posture — check the global and project sandbox.json files for syntax errors.")
+			sandboxWarnings = append(
+				sandboxWarnings,
+				"sandbox.json could not be read ("+err.Error()+
+					"); falling back to the default sandbox posture — check the global and project "+
+					"sandbox.json files for syntax errors.",
+			)
 		}
 	}
+
 	warnings := append([]string(nil), sandboxWarnings...)
 	if wsWarnings := rt.Workspace().Catalog().Warnings(); len(wsWarnings) > 0 {
 		warnings = append(warnings, wsWarnings...)
 	}
 	warnedProviders := make(map[string]bool)
 	invalidByName := make(map[string]bool)
+
 	if gw := rt.Gateway(); gw != nil {
 		for _, p := range gw.ListProviders() {
 			if p.InvalidConfig {
 				invalidByName[p.Name] = true
 			}
+
 			if p.Warning != "" {
 				warnings = append(warnings, p.Warning)
 				warnedProviders[p.Name] = true
 			}
 		}
 	}
+
 	wsEnv := rt.Workspace().Env()
 	for _, rec := range rt.Workspace().ProviderRecords() {
 		if !rec.Enabled || rec.Shadowed || warnedProviders[rec.Name] {
 			continue
 		}
+
 		status, _, _ := providerStatusFor(rec, wsEnv, invalidByName[rec.Name], d.auth)
 		switch status {
 		case string(auth.HealthExpired):
-			warnings = append(warnings, fmt.Sprintf("provider %q: authentication session expired — run /login %s to re-authenticate", rec.Name, rec.Name))
+			warnings = append(
+				warnings,
+				fmt.Sprintf(
+					"provider %q: authentication session expired — run /login %s to re-authenticate",
+					rec.Name,
+					rec.Name,
+				),
+			)
 		case string(auth.HealthInvalid):
-			warnings = append(warnings, fmt.Sprintf("provider %q: API credential rejected (401 Unauthorized) — update your key or check /providers", rec.Name))
+			warnings = append(
+				warnings,
+				fmt.Sprintf(
+					"provider %q: API credential rejected (401 Unauthorized) — update your key or check /providers",
+					rec.Name,
+				),
+			)
 		}
 	}
 
@@ -591,6 +658,7 @@ func (d *Daemon) ReloadWorkspace(ctx context.Context, rawWS string) error {
 	if err != nil {
 		return err
 	}
+
 	return rt.Reload(ctx)
 }
 
@@ -602,10 +670,12 @@ func (d *Daemon) ListAgents(ctx context.Context, rawWS string) ([]api.Agent, err
 
 	cat := rt.Workspace().Catalog()
 	agents := cat.Agents()
+
 	out := make([]api.Agent, len(agents))
 	for i, ag := range agents {
 		out[i] = ag.Agent
 	}
+
 	return out, nil
 }
 
@@ -617,12 +687,14 @@ func (d *Daemon) GetAgent(ctx context.Context, rawWS, name string) (*api.Agent, 
 
 	name = strings.TrimSpace(name)
 	cat := rt.Workspace().Catalog()
+
 	ag, ok := cat.GetAgent(name)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("agent %q not found", name))
 	}
 
 	res := ag.Agent
+
 	return &res, nil
 }
 
@@ -633,10 +705,12 @@ func (d *Daemon) ListCommands(ctx context.Context, rawWS string) ([]api.Command,
 	}
 
 	commands := rt.Workspace().Catalog().Commands()
+
 	out := make([]api.Command, len(commands))
 	for i, cmd := range commands {
 		out[i] = cmd.Command
 	}
+
 	return out, nil
 }
 
@@ -647,12 +721,14 @@ func (d *Daemon) GetCommand(ctx context.Context, rawWS, name string) (*api.Comma
 	}
 
 	name = strings.TrimSpace(name)
+
 	cmd, ok := rt.Workspace().Catalog().GetCommand(name)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("command %q not found", name))
 	}
 
 	res := cmd.Command
+
 	return &res, nil
 }
 
@@ -664,10 +740,12 @@ func (d *Daemon) ListSkills(ctx context.Context, rawWS string) ([]api.Skill, err
 
 	cat := rt.Workspace().Catalog()
 	skills := cat.Skills()
+
 	out := make([]api.Skill, len(skills))
 	for i, sk := range skills {
 		out[i] = sk.Skill
 	}
+
 	return out, nil
 }
 
@@ -679,12 +757,14 @@ func (d *Daemon) GetSkill(ctx context.Context, rawWS, name string) (*api.Skill, 
 
 	name = strings.TrimSpace(name)
 	cat := rt.Workspace().Catalog()
+
 	sk, ok := cat.GetSkill(name)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("skill %q not found", name))
 	}
 
 	res := sk.Skill
+
 	return &res, nil
 }
 
@@ -696,12 +776,14 @@ func (d *Daemon) ListRules(ctx context.Context, rawWS string) ([]api.Rule, error
 
 	ws := rt.Workspace()
 	rules := ws.Catalog().Rules()
+
 	out := make([]api.Rule, len(rules))
 	for i, rl := range rules {
 		r := rl.Rule
 		r.Path = ws.PortablePath(rl.Path)
 		out[i] = r
 	}
+
 	return out, nil
 }
 
@@ -719,10 +801,12 @@ func (d *Daemon) ListTools(ctx context.Context, rawWS, agent string) ([]api.Tool
 	// Tools discovered on an MCP server but prohibited by its policy are never
 	// registered as callable, so they are listed separately with a denied status.
 	denied := cat.DeniedMCPToolSnapshots()
+
 	out := make([]api.Tool, 0, len(snapshots)+len(denied))
 	for _, snap := range snapshots {
 		out = append(out, snap.Tool)
 	}
+
 	for _, snap := range denied {
 		out = append(out, snap.Tool)
 	}
@@ -732,21 +816,28 @@ func (d *Daemon) ListTools(ctx context.Context, rawWS, agent string) ([]api.Tool
 	if agent == "" {
 		return out, nil
 	}
+
 	resolved, err := cat.ResolveAgent(agent)
 	if err != nil {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("agent %q not found", agent))
 	}
+
 	statuses := cat.ToolStatuses(resolved)
 	for i := range out {
 		if status, ok := statuses[out[i].Name]; ok {
 			out[i].Status = status
 		}
 	}
+
 	return out, nil
 }
 
 // ListWorkspaceFiles searches and ranks workspace files and directories for context mentions.
-func (d *Daemon) ListWorkspaceFiles(ctx context.Context, rawWS string, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {
+func (d *Daemon) ListWorkspaceFiles(
+	ctx context.Context,
+	rawWS string,
+	req api.ListFilesRequest,
+) ([]api.WorkspaceFile, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -762,10 +853,12 @@ func (d *Daemon) ListModels(ctx context.Context, rawWS string) ([]api.Model, err
 	}
 
 	listed := rt.Catalog().List()
+
 	out := make([]api.Model, 0, len(listed))
 	for _, m := range listed {
 		out = append(out, m.ToAPI())
 	}
+
 	return out, nil
 }
 
@@ -781,19 +874,23 @@ func (d *Daemon) GetModel(ctx context.Context, rawWS, id string) (*api.Model, er
 	}
 
 	var model models.Model
+
 	var ok bool
 	if models.ID(id).Valid() {
 		model, ok = rt.Catalog().GetContext(ctx, models.ID(id))
 	} else {
 		model, ok = rt.Catalog().ResolveContext(ctx, models.RoleCompletion, id)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if !ok {
 		return &api.Model{ID: id, Name: id, Label: id}, nil
 	}
 	m := model.ToAPI()
+
 	return &m, nil
 }
 
@@ -813,15 +910,18 @@ func (d *Daemon) GetModelQuota(ctx context.Context, rawWS, id string) (*api.Mode
 	}
 
 	var model models.Model
+
 	var ok bool
 	if models.ID(id).Valid() {
 		model, ok = rt.Catalog().GetContext(ctx, models.ID(id))
 	} else {
 		model, ok = rt.Catalog().ResolveContext(ctx, models.RoleCompletion, id)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if !ok {
 		return nil, nil
 	}
@@ -830,6 +930,7 @@ func (d *Daemon) GetModelQuota(ctx context.Context, rawWS, id string) (*api.Mode
 	if gw == nil {
 		return nil, nil
 	}
+
 	return gw.Quota(ctx, model)
 }
 
@@ -840,10 +941,12 @@ func (d *Daemon) GetQuotaSnapshots(ctx context.Context, rawWS string) (*api.Quot
 	if err != nil {
 		return nil, err
 	}
+
 	gw := rt.Gateway()
 	if gw == nil {
 		return &api.QuotaSnapshotResponse{}, nil
 	}
+
 	return gw.QuotaSnapshots(ctx)
 }
 
@@ -857,6 +960,7 @@ func (d *Daemon) GetPermissions(ctx context.Context, rawWS string) (*api.Permiss
 	if err != nil {
 		return nil, err
 	}
+
 	glob, err := rt.Permissions().Get(api.ScopeGlobal)
 	if err != nil {
 		return nil, err
@@ -868,7 +972,11 @@ func (d *Daemon) GetPermissions(ctx context.Context, rawWS string) (*api.Permiss
 	}, nil
 }
 
-func (d *Daemon) AddPermissionRule(ctx context.Context, rawWS string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (d *Daemon) AddPermissionRule(
+	ctx context.Context,
+	rawWS string,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -881,7 +989,11 @@ func (d *Daemon) AddPermissionRule(ctx context.Context, rawWS string, req api.Pe
 	return d.GetPermissions(ctx, rawWS)
 }
 
-func (d *Daemon) RemovePermissionRule(ctx context.Context, rawWS string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (d *Daemon) RemovePermissionRule(
+	ctx context.Context,
+	rawWS string,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -916,10 +1028,12 @@ func (d *Daemon) GetSandbox(ctx context.Context, rawWS string) (*api.SandboxResp
 	if err != nil {
 		return nil, err
 	}
+
 	global, err := cfgMgr.Get(api.ScopeGlobal)
 	if err != nil {
 		return nil, err
 	}
+
 	eff, err := cfgMgr.Effective()
 	if err != nil {
 		return nil, err
@@ -939,7 +1053,11 @@ func (d *Daemon) GetSandbox(ctx context.Context, rawWS string) (*api.SandboxResp
 // settings, then refreshes the kernel path policy of every open session in the
 // workspace so edits take effect on the next command without restarting them.
 // It returns the updated [api.SandboxResponse].
-func (d *Daemon) UpdateSandbox(ctx context.Context, rawWS string, req api.UpdateSandboxRequest) (*api.SandboxResponse, error) {
+func (d *Daemon) UpdateSandbox(
+	ctx context.Context,
+	rawWS string,
+	req api.UpdateSandboxRequest,
+) (*api.SandboxResponse, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -996,29 +1114,37 @@ func (d *Daemon) TrustWorkspace(ctx context.Context, req api.TrustFolderRequest)
 	if err != nil {
 		return err
 	}
+
 	scope := req.Scope
 	if scope == "" {
 		scope = api.TrustScopeFolder
 	}
+
 	if !scope.Valid() {
 		return errs.E(errs.Invalid, api.ErrCodeBadRequest, fmt.Sprintf("invalid trust scope %q", scope))
 	}
+
 	prev, hadPrev, err := workspace.LookupTrustEntry(cleanDir)
 	if err != nil {
 		return err
 	}
+
 	if err := workspace.TrustFolder(cleanDir, scope); err != nil {
 		return err
 	}
+
 	if err := d.reloadWorkspacesUnder(context.WithoutCancel(ctx), cleanDir); err != nil {
 		if restoreErr := workspace.RestoreTrustEntry(cleanDir, prev, hadPrev); restoreErr != nil {
 			return fmt.Errorf("%w (rollback trust: %v)", err, restoreErr)
 		}
+
 		if rollbackErr := d.reloadWorkspacesUnder(context.WithoutCancel(ctx), cleanDir); rollbackErr != nil {
 			return errors.Join(err, fmt.Errorf("reload after trust rollback: %w", rollbackErr))
 		}
+
 		return err
 	}
+
 	return nil
 }
 
@@ -1027,9 +1153,11 @@ func (d *Daemon) RevokeTrust(ctx context.Context, rawWS string) error {
 	if err != nil {
 		return err
 	}
+
 	if err := workspace.RevokeTrust(cleanDir); err != nil {
 		return err
 	}
+
 	return d.reloadWorkspacesUnder(context.WithoutCancel(ctx), cleanDir)
 }
 
@@ -1085,19 +1213,23 @@ func (d *Daemon) GetWorkspaceStatus(ctx context.Context, rawWS string) (*api.Wor
 func (d *Daemon) scanGlobalMCPs() []string {
 	var mcps []string
 	seen := make(map[string]struct{})
+
 	for _, userDir := range xdg.UserResourceDirs() {
 		entries, err := os.ReadDir(filepath.Join(userDir, "mcps"))
 		if err != nil {
 			continue
 		}
+
 		for _, entry := range entries {
 			if entry.IsDir() {
 				continue
 			}
+
 			name := entry.Name()
 			if !strings.HasSuffix(name, ".mcp.yaml") && !strings.HasSuffix(name, ".yaml") {
 				continue
 			}
+
 			cleanName := strings.TrimSuffix(strings.TrimSuffix(name, ".mcp.yaml"), ".yaml")
 			if _, ok := seen[cleanName]; ok {
 				continue
@@ -1107,6 +1239,7 @@ func (d *Daemon) scanGlobalMCPs() []string {
 		}
 	}
 	sort.Strings(mcps)
+
 	return mcps
 }
 
@@ -1152,12 +1285,17 @@ func (d *Daemon) InitWorkspace(ctx context.Context, req api.InitWorkspaceRequest
 	}
 
 	d.reloadAllWorkspaces(ctx)
+
 	return &api.InitWorkspaceResponse{Status: "ok", SkippedPresetAliases: skipped}, nil
 }
 
 // SessionBackend implementation
 
-func (d *Daemon) CreateSession(ctx context.Context, rawWS string, req api.CreateSessionRequest) (*api.Session, bool, error) {
+func (d *Daemon) CreateSession(
+	ctx context.Context,
+	rawWS string,
+	req api.CreateSessionRequest,
+) (*api.Session, bool, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, false, err
@@ -1169,10 +1307,15 @@ func (d *Daemon) CreateSession(ctx context.Context, rawWS string, req api.Create
 	}
 
 	out := session.ToAPISession(sess)
+
 	return &out, created, nil
 }
 
-func (d *Daemon) PreviewSession(ctx context.Context, rawWS string, req api.PreviewSessionRequest) (*api.SessionPreview, error) {
+func (d *Daemon) PreviewSession(
+	ctx context.Context,
+	rawWS string,
+	req api.PreviewSessionRequest,
+) (*api.SessionPreview, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -1184,8 +1327,10 @@ func (d *Daemon) PreviewSession(ctx context.Context, rawWS string, req api.Previ
 	}
 
 	var resolvedModel *api.Model
+
 	if hasModel {
 		converted := model.ToAPI()
+
 		var agentThinking *api.ThinkingSetting
 		if ag, ok := rt.Workspace().Catalog().GetAgent(cfg.Agent); ok {
 			agentThinking = ag.Thinking
@@ -1223,9 +1368,11 @@ func (d *Daemon) LatestSession(ctx context.Context, rawWS string) (*api.Session,
 	if errors.Is(err, session.ErrSessionNotFound) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	return &meta, nil
 }
 
@@ -1241,10 +1388,15 @@ func (d *Daemon) GetSession(ctx context.Context, rawWS, id string) (*api.Session
 	}
 
 	out := session.ToAPISession(sess)
+
 	return &out, nil
 }
 
-func (d *Daemon) UpdateSession(ctx context.Context, rawWS, id string, req api.UpdateSessionRequest) (*api.Session, error) {
+func (d *Daemon) UpdateSession(
+	ctx context.Context,
+	rawWS, id string,
+	req api.UpdateSessionRequest,
+) (*api.Session, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -1256,6 +1408,7 @@ func (d *Daemon) UpdateSession(ctx context.Context, rawWS, id string, req api.Up
 	}
 
 	out := session.ToAPISession(sess)
+
 	return &out, nil
 }
 
@@ -1273,6 +1426,7 @@ func (d *Daemon) ForkSession(ctx context.Context, rawWS, id string, req api.Fork
 	}
 
 	out := session.ToAPISession(sess)
+
 	return &out, nil
 }
 
@@ -1309,6 +1463,7 @@ func (d *Daemon) Timeline(ctx context.Context, rawWS, id string) ([]api.Timeline
 		}
 		out[i] = apiEntry
 	}
+
 	return out, nil
 }
 
@@ -1326,7 +1481,11 @@ func (d *Daemon) Send(ctx context.Context, rawWS, id string, req api.SendRequest
 	return sess.Send(ctx, req)
 }
 
-func (d *Daemon) UploadMedia(ctx context.Context, rawWS, id, mimeType, filename string, data []byte) (*api.Media, error) {
+func (d *Daemon) UploadMedia(
+	ctx context.Context,
+	rawWS, id, mimeType, filename string,
+	data []byte,
+) (*api.Media, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -1376,6 +1535,7 @@ func (d *Daemon) Diff(ctx context.Context, rawWS, id, path, entryID string) (*ap
 
 	path = strings.TrimSpace(path)
 	entryID = strings.TrimSpace(entryID)
+
 	if path == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "path query parameter is required")
 	}
@@ -1461,12 +1621,17 @@ func (d *Daemon) KillTask(ctx context.Context, rawWS, id, taskID string) error {
 		if errors.Is(err, tasks.ErrNotRunning) {
 			return errs.E(errs.Conflict, api.ErrCodeConflict, err)
 		}
+
 		return err
 	}
+
 	return nil
 }
 
-func (d *Daemon) StreamTaskOutput(ctx context.Context, rawWS, id, taskID string) (<-chan string, string, func(), error) {
+func (d *Daemon) StreamTaskOutput(
+	ctx context.Context,
+	rawWS, id, taskID string,
+) (<-chan string, string, func(), error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, "", nil, err
@@ -1488,6 +1653,7 @@ func (d *Daemon) StreamTaskOutput(ctx context.Context, rawWS, id, taskID string)
 	}
 
 	ch, initial, cancel := t.SubscribeOutput()
+
 	return ch, initial, cancel, nil
 }
 
@@ -1524,10 +1690,12 @@ func (d *Daemon) reloadAllWorkspaces(ctx context.Context) {
 func (d *Daemon) reloadWorkspacesUnder(ctx context.Context, dir string) error {
 	owners := d.runtimes.ForRoot(dir)
 	var errs []error
+
 	for _, owner := range owners {
 		if err := owner.Reload(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("reload %q: %w", owner.Dir(), err))
 		}
 	}
+
 	return errors.Join(errs...)
 }

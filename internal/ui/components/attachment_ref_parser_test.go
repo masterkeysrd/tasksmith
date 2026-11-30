@@ -15,6 +15,7 @@ func TestLabelFromValueRule(t *testing.T) {
 	if label != "go-error-handling" {
 		t.Errorf("label = %q, want %q", label, "go-error-handling")
 	}
+
 	if symKind != "" {
 		t.Errorf("symKind = %q, want empty for rule refs", symKind)
 	}
@@ -41,6 +42,7 @@ func TestMarkdownRender_RulePill(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("expected rule pill label %q in rendered line %q", ruleName, lines[0])
 	}
+
 	if strings.Contains(lines[0], "@rule:") {
 		t.Errorf("raw @rule: prefix should be replaced by a pill, got %q", lines[0])
 	}
@@ -49,6 +51,7 @@ func TestMarkdownRender_RulePill(t *testing.T) {
 	if frame.Surface == nil {
 		t.Fatal("expected a rendered framebuffer")
 	}
+
 	for offset := range len(ruleName) {
 		cell := frame.Surface.CellAt(idx+offset, 0)
 		if cell.Bg == nil {
@@ -107,7 +110,8 @@ func TestMarkdownRender_StructuredAttachments(t *testing.T) {
 	}
 
 	// Should not contain raw '@composer.go', '@skill:', or '@mcp:' because they are rendered as pills
-	if strings.Contains(joined, "@composer.go") || strings.Contains(joined, "@skill:") || strings.Contains(joined, "@mcp:") {
+	if strings.Contains(joined, "@composer.go") || strings.Contains(joined, "@skill:") ||
+		strings.Contains(joined, "@mcp:") {
 		t.Errorf("raw @ tokens should be rendered as pills, got %q", joined)
 	}
 }

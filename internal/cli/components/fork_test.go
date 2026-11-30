@@ -18,6 +18,7 @@ func TestTimelineEventForked(t *testing.T) {
 			Title:     "Refactor parser",
 		},
 	}
+
 	text := testutils.Render(t, TimelineEvent(fromEntry), 80, 24)
 	if !strings.Contains(text, `Forked from "Refactor parser"`) {
 		t.Fatalf("expected forked_from notice text, got:\n%s", text)
@@ -32,6 +33,7 @@ func TestTimelineEventForked(t *testing.T) {
 			Title:     "Refactor parser (fork)",
 		},
 	}
+
 	text = testutils.Render(t, TimelineEvent(intoEntry), 80, 24)
 	if !strings.Contains(text, `Forked into "Refactor parser (fork)"`) {
 		t.Fatalf("expected forked_into notice text, got:\n%s", text)
@@ -45,6 +47,7 @@ func TestTimelineEventForked(t *testing.T) {
 			SessionID: "sess-fork",
 		},
 	}
+
 	text = testutils.Render(t, TimelineEvent(untitled), 80, 24)
 	if !strings.Contains(text, "Forked into a new session") {
 		t.Fatalf("expected untitled fork fallback text, got:\n%s", text)

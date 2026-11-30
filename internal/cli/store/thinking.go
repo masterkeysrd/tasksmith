@@ -9,20 +9,25 @@ import (
 
 func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
 	c := s.Client()
+
 	state := s.GetSession()
 	if state.Session != nil {
 		if state.Session.Model != nil {
 			return state.Session.Model, nil
 		}
+
 		return nil, fmt.Errorf("model capabilities are unavailable")
 	}
+
 	preview, err := c.PreviewSession(ctx, api.PreviewSessionRequest{Config: state.Config})
 	if err != nil {
 		return nil, err
 	}
+
 	if preview == nil || preview.Model == nil {
 		return nil, fmt.Errorf("model capabilities are unavailable")
 	}
+
 	return preview.Model, nil
 }
 
@@ -32,6 +37,7 @@ func thinkingDisplay(setting *api.ThinkingSetting) string {
 	if setting == nil {
 		return ThinkingProviderDefault
 	}
+
 	switch setting.Type {
 	case "effort":
 		return setting.Effort
@@ -41,10 +47,12 @@ func thinkingDisplay(setting *api.ThinkingSetting) string {
 		if setting.Enabled {
 			return "thinking on"
 		}
+
 		return "thinking off"
 	case "adaptive":
 		return "adaptive"
 	}
+
 	return ThinkingProviderDefault
 }
 
@@ -57,8 +65,10 @@ func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
 			snapshot.Session = &updated
 		}
 		snapshot.Thinking = thinkingDisplay(setting)
+
 		return snapshot
 	})
+
 	if setting == nil {
 		state := s.GetSession()
 		if state.Session != nil {
@@ -76,23 +86,31 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 		c := s.activeClient
 		lc := s.ensureLifecycleLocked()
 		s.sessMu.Unlock()
+
 		if c == nil {
 			return
 		}
 		lc.goRun(func(ctx context.Context) {
-			updated, err := c.UpdateSession(ctx, state.Session.ID, api.UpdateSessionRequest{Config: api.SessionConfig{Thinking: &setting}})
+			updated, err := c.UpdateSession(
+				ctx,
+				state.Session.ID,
+				api.UpdateSessionRequest{Config: api.SessionConfig{Thinking: &setting}},
+			)
 			if err != nil {
 				if ctx.Err() == nil {
 					s.AppendError("Error", err.Error())
 				}
+
 				return
 			}
+
 			if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 				return
 			}
 			s.SetSession(updated)
 			s.showSessionDiagnostics(updated, false)
 		})
+
 		return
 	}
 	s.session.Set(func(snapshot SessionState) SessionState {
@@ -102,6 +120,7 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 			value := setting
 			snapshot.Config.Thinking = &value
 		}
+
 		return snapshot
 	})
 	s.updateDraftModel(context.Background(), s.Client(), s.GetSession().Config)

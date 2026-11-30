@@ -19,13 +19,16 @@ func (r *Registry) registerContextCommand() {
 func (r *Registry) handleContext(_ []string) error {
 	ctx := r.store.GetContext()
 	sess := r.store.GetSession()
+
 	modelName := sess.ModelLabel
 	if modelName == "" {
 		modelName = "default"
 	}
+
 	if sess.Thinking != "" {
 		modelName = fmt.Sprintf("%s (%s)", modelName, sess.Thinking)
 	}
+
 	cfgModel := strings.TrimSpace(sess.Config.Model)
 	if cfgModel != "" && cfgModel != sess.ModelLabel {
 		modelName = fmt.Sprintf("%s · %s", modelName, cfgModel)
@@ -35,5 +38,6 @@ func (r *Registry) handleContext(_ []string) error {
 		ModelName: modelName,
 		Context:   ctx,
 	})
+
 	return nil
 }

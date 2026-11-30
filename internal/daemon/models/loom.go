@@ -34,6 +34,7 @@ func (m Model) Profile() profile.Profile {
 	if m.Pricing != nil {
 		p.Pricing = m.toLoomPricing()
 	}
+
 	return p
 }
 
@@ -55,10 +56,14 @@ func (m Model) toLoomPricing() profile.Pricing {
 				CacheWrite: t.CacheWrite,
 				Reasoning:  t.Reasoning,
 				Label:      t.Label,
-				Condition:  profile.TierCondition{Type: profile.TierConditionType(t.ConditionType), Size: t.ConditionSize},
+				Condition: profile.TierCondition{
+					Type: profile.TierConditionType(t.ConditionType),
+					Size: t.ConditionSize,
+				},
 			})
 		}
 	}
+
 	return out
 }
 
@@ -68,6 +73,7 @@ func (m Model) toLoomPricing() profile.Pricing {
 func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 	var m Model
 	m.ID = id
+
 	m.ProviderType = providerType
 	if base == nil {
 		return m
@@ -81,6 +87,7 @@ func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 		Dimensions: base.Limits.Dimensions,
 	}
 	c := base.Capabilities
+
 	m.Capabilities = Capabilities{
 		Completion:  new(c.Completion),
 		Decision:    new(c.Decision),
@@ -93,9 +100,11 @@ func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 	if base.Modalities.Inputs != nil {
 		m.Modalities.Input = modalitySlice(base.Modalities.Inputs)
 	}
+
 	if base.Modalities.Outputs != nil {
 		m.Modalities.Output = modalitySlice(base.Modalities.Outputs)
 	}
+
 	if hasPricing(base.Pricing) {
 		m.Pricing = &api.ModelPricing{
 			Input:      base.Pricing.Input,
@@ -117,6 +126,7 @@ func fromProfile(base *profile.Profile, id ID, providerType string) Model {
 			})
 		}
 	}
+
 	return m
 }
 
@@ -124,6 +134,7 @@ func capBool(b *bool, def bool) bool {
 	if b == nil {
 		return def
 	}
+
 	return *b
 }
 
@@ -131,10 +142,12 @@ func stringsToModalities(in []string) []profile.Modality {
 	if in == nil {
 		return nil
 	}
+
 	out := make([]profile.Modality, len(in))
 	for i, m := range in {
 		out[i] = profile.Modality(m)
 	}
+
 	return out
 }
 
@@ -142,10 +155,12 @@ func modalitySlice(in []profile.Modality) []string {
 	if in == nil {
 		return nil
 	}
+
 	out := make([]string, len(in))
 	for i, m := range in {
 		out[i] = string(m)
 	}
+
 	return out
 }
 
@@ -155,6 +170,7 @@ func thinkingToReasoning(in []ThinkingOption) []profile.ReasoningOption {
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]profile.ReasoningOption, len(in))
 	for i, o := range in {
 		out[i] = profile.ReasoningOption{
@@ -165,6 +181,7 @@ func thinkingToReasoning(in []ThinkingOption) []profile.ReasoningOption {
 			Max:     o.Max,
 		}
 	}
+
 	return out
 }
 
@@ -174,6 +191,7 @@ func reasoningToThinking(in []profile.ReasoningOption) []ThinkingOption {
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]ThinkingOption, len(in))
 	for i, o := range in {
 		out[i] = ThinkingOption{
@@ -184,6 +202,7 @@ func reasoningToThinking(in []profile.ReasoningOption) []ThinkingOption {
 			Max:     o.Max,
 		}
 	}
+
 	return out
 }
 

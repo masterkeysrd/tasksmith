@@ -27,6 +27,7 @@ func TestReadWriteMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadMetadata failed: %v", err)
 	}
+
 	if read.Schema != 1 || read.Version != "v1.2.3" {
 		t.Fatalf("read metadata mismatch: %+v", read)
 	}
@@ -34,14 +35,17 @@ func TestReadWriteMetadata(t *testing.T) {
 
 func TestReadMetadataLegacyFallback(t *testing.T) {
 	wsDir := t.TempDir()
+
 	cleanDir, err := fsutils.CleanPath(wsDir)
 	if err != nil {
 		t.Fatalf("CleanPath failed: %v", err)
 	}
+
 	wsDataDir, err := xdg.WorkspaceDir(cleanDir)
 	if err != nil {
 		t.Fatalf("WorkspaceDir failed: %v", err)
 	}
+
 	if err := os.MkdirAll(wsDataDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll failed: %v", err)
 	}
@@ -57,6 +61,7 @@ func TestReadMetadataLegacyFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected ReadMetadata to fall back to setup.json, got error: %v", err)
 	}
+
 	if read.Version != "v1.0.5" {
 		t.Fatalf("expected version v1.0.5, got %s", read.Version)
 	}
@@ -78,6 +83,7 @@ func TestEnsureMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureMetadata failed: %v", err)
 	}
+
 	if meta.Version != "v1.0.0" {
 		t.Fatalf("expected v1.0.0, got %s", meta.Version)
 	}
@@ -132,6 +138,7 @@ func TestRunMigrationsAscendingAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadMetadata failed: %v", err)
 	}
+
 	if meta.Version != "v1.2.0" {
 		t.Fatalf("expected stored version v1.2.0, got %s", meta.Version)
 	}
@@ -140,6 +147,7 @@ func TestRunMigrationsAscendingAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PendingUpgrades failed: %v", err)
 	}
+
 	if len(pending) != 1 || pending[0].TargetVersion != "v1.1.5" {
 		t.Fatalf("expected pending review for v1.1.5, got %+v", pending)
 	}
@@ -154,6 +162,7 @@ func TestRunMigrationsDowngradeAndDev(t *testing.T) {
 	if err := RunMigrations(ctx, wsDir, "v1.0.0"); err != nil {
 		t.Fatalf("expected downgrade to succeed without error, got: %v", err)
 	}
+
 	meta, _ := ReadMetadata(wsDir)
 	if meta.Version != "v2.0.0" {
 		t.Fatalf("expected version to remain v2.0.0, got %s", meta.Version)
@@ -168,10 +177,12 @@ func TestRunMigrationsDowngradeAndDev(t *testing.T) {
 			if err := RunMigrations(ctx, wsDir, v); err != nil {
 				t.Fatalf("expected dev build to skip migrations, got: %v", err)
 			}
+
 			meta, err := ReadMetadata(wsDir)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if meta.Version != "v2.0.0" {
 				t.Fatalf("expected version to remain v2.0.0, got %s", meta.Version)
 			}
@@ -200,6 +211,7 @@ func TestRunMigrationsFailureStopsAtLastApplied(t *testing.T) {
 	})
 
 	ctx := context.Background()
+
 	err := RunMigrations(ctx, wsDir, "v1.0.3")
 	if err == nil || !errors.Is(err, failErr) {
 		t.Fatalf("expected error containing %v, got %v", failErr, err)
@@ -214,22 +226,27 @@ func TestRunMigrationsFailureStopsAtLastApplied(t *testing.T) {
 func TestMetadataWritesDoNotShareTemporaryPath(t *testing.T) {
 	setupTestXDG(t)
 	dir := t.TempDir()
+
 	path, err := MetadataPath(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(path+".tmp", 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	results := make(chan error, 16)
 	for range cap(results) {
 		go func() { results <- WriteMetadata(dir, Metadata{Version: "v1.0.1"}) }()
 	}
+
 	for range cap(results) {
 		if err := <-results; err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	got, err := ReadMetadata(dir)
 	if err != nil || got.Version != "v1.0.1" {
 		t.Fatalf("read back: %+v, %v", got, err)

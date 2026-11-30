@@ -21,27 +21,34 @@ func (c *CredentialSource) resolve(env map[string]string) (string, error) {
 	if c == nil {
 		return "", nil
 	}
+
 	if key := strings.TrimSpace(c.Env); key != "" {
 		val, ok := env[key]
 		if !ok || strings.TrimSpace(val) == "" {
 			val = os.Getenv(key)
 		}
+
 		if strings.TrimSpace(val) == "" {
 			return "", fmt.Errorf("%w: missing required environment key %q", ErrMissingCredential, key)
 		}
+
 		return strings.TrimSpace(val), nil
 	}
+
 	if path := strings.TrimSpace(c.File); path != "" {
 		data, err := os.ReadFile(fsutils.ResolveConfigPath(path, ""))
 		if err != nil {
 			return "", fmt.Errorf("%w: failed to read credential file %q: %w", ErrMissingCredential, path, err)
 		}
+
 		secret := strings.TrimSpace(string(data))
 		if secret == "" {
 			return "", fmt.Errorf("%w: credential file %q is empty", ErrMissingCredential, path)
 		}
+
 		return secret, nil
 	}
+
 	return "", nil
 }
 
@@ -65,6 +72,7 @@ func ResolveCredential(auth *Config, env map[string]string) (string, error) {
 				return token, nil
 			}
 		}
+
 		return "", nil
 	}
 
@@ -72,16 +80,23 @@ func ResolveCredential(auth *Config, env map[string]string) (string, error) {
 		if auth.Password.IsZero() {
 			return "", fmt.Errorf("%w: auth type %q requires a password or token source", ErrMissingCredential, scheme)
 		}
+
 		pass, err := auth.Password.resolve(env)
 		if err != nil {
 			return "", err
 		}
+
 		return auth.Username + ":" + pass, nil
 	}
 
 	if auth.Token.IsZero() {
-		return "", fmt.Errorf("%w: auth type %q requires an environment variable or credential file", ErrMissingCredential, scheme)
+		return "", fmt.Errorf(
+			"%w: auth type %q requires an environment variable or credential file",
+			ErrMissingCredential,
+			scheme,
+		)
 	}
+
 	return auth.Token.resolve(env)
 }
 
@@ -92,11 +107,13 @@ func ResolveCredential(auth *Config, env map[string]string) (string, error) {
 // any cached configuration.
 func CredentialDigest(path string) string {
 	path = fsutils.ResolveConfigPath(path, "")
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "unreadable:" + err.Error()
 	}
 	sum := sha256.Sum256(data)
+
 	return hex.EncodeToString(sum[:])
 }
 
@@ -106,6 +123,7 @@ func authHeaderName(auth *Config) string {
 	if auth != nil && strings.TrimSpace(auth.Header) != "" {
 		return strings.TrimSpace(auth.Header)
 	}
+
 	return "Authorization"
 }
 
@@ -115,6 +133,7 @@ func (a *Config) Scheme() Type {
 	if a == nil {
 		return TypeBearer
 	}
+
 	return a.Type.normalized()
 }
 
@@ -149,30 +168,40 @@ func redundantSDKAuthHeaders(auth *Config, providerType string, configured map[s
 	}
 
 	norm := auth.Type.normalized()
+
 	customHeader := strings.TrimSpace(auth.Header) != ""
 	if norm == TypeOAuth2 && !customHeader {
 		return nil
 	}
 
 	var drop []string
+
 	for _, name := range sdkAuthHeaders(providerType) {
 		if _, ok := configured[http.CanonicalHeaderKey(name)]; ok {
 			continue
 		}
 		drop = append(drop, name)
 	}
+
 	return drop
 }
 
 // BuildHTTPTransport creates an http.RoundTripper that attaches configured headers
 // and authentication tokens to all outgoing requests. Configured headers win over
 // any the provider SDK sets, since the transport is the last layer before the wire.
-func BuildHTTPTransport(base http.RoundTripper, auth *Config, token string, customHeaders map[string]string, providerType string) http.RoundTripper {
+func BuildHTTPTransport(
+	base http.RoundTripper,
+	auth *Config,
+	token string,
+	customHeaders map[string]string,
+	providerType string,
+) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
 
 	headers := make(map[string]string)
+
 	for k, v := range customHeaders {
 		if key := http.CanonicalHeaderKey(strings.TrimSpace(k)); key != "" {
 			headers[key] = v
@@ -215,8 +244,10 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for _, k := range t.drop {
 		reqCopy.Header.Del(k)
 	}
+
 	for k, v := range t.headers {
 		reqCopy.Header.Set(k, v)
 	}
+
 	return t.base.RoundTrip(reqCopy)
 }

@@ -28,11 +28,25 @@ type PlanController interface {
 // parameterized by the session's safe plans directory.
 func PlanModeInstructions(plansDir string) string {
 	var sb strings.Builder
-	sb.WriteString("Plan mode is active. Investigate the codebase using read-only tools and clarify ambiguities with `ask_question` without modifying project code or running mutating commands.")
+	sb.WriteString(
+		"Plan mode is active. Investigate the codebase using read-only tools and clarify ambiguities with " +
+			"`ask_question` without modifying project code or running mutating commands.",
+	)
+
 	if strings.TrimSpace(plansDir) != "" {
-		fmt.Fprintf(&sb, " Ask the user via `ask_question` whether to save the plan document in the session's safe plans directory (%s, where writes, edits, and removals are auto-allowed) or in the current workspace directory (which uses normal permission prompts).", plansDir)
+		fmt.Fprintf(
+			&sb,
+			" Ask the user via `ask_question` whether to save the plan document in the session's safe "+
+				"plans directory (%s, where writes, edits,"+
+				" and removals are auto-allowed) or in the current workspace directory (which uses "+
+				"normal permission prompts).",
+			plansDir,
+		)
 	}
-	sb.WriteString(" Once the plan document is written, call `exit_plan_mode` with its `path` for user review and approval.")
+	sb.WriteString(
+		" Once the plan document is written, call `exit_plan_mode` with its `path` for user review and approval.",
+	)
+
 	return sb.String()
 }
 
@@ -58,6 +72,7 @@ func (t *enterPlanModeTool) Execute(ctx context.Context, _ api.EnterPlanModeInpu
 	if err != nil {
 		return api.EnterPlanModeOutput{}, err
 	}
+
 	return api.EnterPlanModeOutput{
 		Mode:          string(api.ModePlan),
 		AlreadyActive: alreadyActive,
@@ -78,31 +93,43 @@ func (t *exitPlanModeTool) Prepare(ctx context.Context, in api.ExitPlanModeInput
 	if strings.TrimSpace(in.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", std.ErrInvalidArgument)
 	}
+
 	target, safety, err := resolveReadTarget(t.sandbox, t.guard, in.Path)
 	if err != nil {
 		return nil, err
 	}
+
 	if safety != api.SafetySafe {
-		return nil, fmt.Errorf("%w: plan path %q must resolve inside the workspace or session plans directory", std.ErrInvalidArgument, in.Path)
+		return nil, fmt.Errorf(
+			"%w: plan path %q must resolve inside the workspace or session plans directory",
+			std.ErrInvalidArgument,
+			in.Path,
+		)
 	}
+
 	info, err := t.sandbox.FS().Stat(ctx, target)
 	if err != nil {
 		return nil, fmt.Errorf("%w: plan file %q does not exist: %v", std.ErrInvalidArgument, target, err)
 	}
+
 	if info.IsDir() {
 		return nil, fmt.Errorf("%w: plan path %q must be a file, not a directory", std.ErrInvalidArgument, target)
 	}
+
 	data, err := t.sandbox.FS().ReadFile(ctx, target)
 	if err != nil {
 		return nil, fmt.Errorf("read plan file %q: %w", target, err)
 	}
+
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("%w: plan file %q must be UTF-8 text", std.ErrInvalidArgument, target)
 	}
+
 	content := string(data)
 	if len(content) > maxPlanPreviewBytes {
 		content = content[:maxPlanPreviewBytes] + "\n\n... [plan preview truncated]"
 	}
+
 	return &tools.Plan{
 		ToolName: ToolExitPlanMode,
 		Action:   api.ActionRead,
@@ -123,6 +150,7 @@ func (t *exitPlanModeTool) Execute(ctx context.Context, in api.ExitPlanModeInput
 	if err != nil || target == "" {
 		target = strings.TrimSpace(in.Path)
 	}
+
 	outcome, ok := tools.PlanReviewOutcomeFromContext(ctx)
 	if !ok {
 		return api.ExitPlanModeOutput{
@@ -132,6 +160,7 @@ func (t *exitPlanModeTool) Execute(ctx context.Context, in api.ExitPlanModeInput
 			Feedback: "plan review requires user approval",
 		}, nil
 	}
+
 	if !outcome.Approved {
 		return api.ExitPlanModeOutput{
 			Approved: false,
@@ -140,10 +169,12 @@ func (t *exitPlanModeTool) Execute(ctx context.Context, in api.ExitPlanModeInput
 			Feedback: outcome.Feedback,
 		}, nil
 	}
+
 	nextMode, err := t.plans.ExitPlanMode(ctx, target, outcome.Mode)
 	if err != nil {
 		return api.ExitPlanModeOutput{}, err
 	}
+
 	return api.ExitPlanModeOutput{
 		Approved: true,
 		Mode:     string(nextMode),

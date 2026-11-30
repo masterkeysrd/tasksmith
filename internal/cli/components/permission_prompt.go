@@ -117,6 +117,7 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 		Label:    "Yes, allow once",
 		Shortcut: "y",
 	})
+
 	scopeTag := fmt.Sprintf("[%s]", scope())
 	for _, pat := range patterns {
 		menuItems = append(menuItems, components.ActionMenuItem{
@@ -126,6 +127,7 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 			BadgeStyle: &scopeStyle,
 		})
 	}
+
 	if props.OnAcceptEdits != nil {
 		menuItems = append(menuItems, components.ActionMenuItem{
 			ID:       "accept_edits",
@@ -152,7 +154,10 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 		badgeStyle := style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Error)
 		boxChildren = append(boxChildren, trail.Box(trail.BoxProps{
 			Style: style.S().FlexDirection(style.FlexRow),
-		}, trail.Span(trail.SpanProps{Style: badgeStyle}, trail.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"))))
+		}, trail.Span(
+			trail.SpanProps{Style: badgeStyle},
+			trail.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
+		)))
 	}
 
 	// Row 2 (Subtitle / Target)
@@ -163,10 +168,13 @@ var PermissionPrompt = trail.FC("PermissionPrompt", func(props PermissionPromptP
 	targetText = compactSingleLine(targetText, 80)
 
 	var subtitleNodes []trail.Node
+
 	if perm.ToolName != "" && targetText != "" {
 		target := trail.Span(trail.SpanProps{Style: targetStyle}, trail.Text(targetText))
 		if perm.ToolName == "bash" {
-			target = trail.Span(trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)}, components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
+			target = trail.Span(
+				trail.SpanProps{Style: style.S().WhiteSpace(style.WhiteSpacePreWrap)},
+				components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
 		}
 		subtitleNodes = append(subtitleNodes,
 			trail.Span(trail.SpanProps{Style: toolStyle}, trail.Text(perm.ToolName)),

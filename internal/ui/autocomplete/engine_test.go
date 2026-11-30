@@ -14,6 +14,7 @@ import (
 
 func testEngine(t testing.TB) *Engine {
 	t.Helper()
+
 	engine := New()
 	for _, source := range []Source{
 		{
@@ -58,6 +59,7 @@ func testEngine(t testing.TB) *Engine {
 			t.Fatal(err)
 		}
 	}
+
 	return engine
 }
 
@@ -66,6 +68,7 @@ func candidateValues(items []Candidate) []string {
 	for i, item := range items {
 		values[i] = item.Value
 	}
+
 	return values
 }
 
@@ -136,6 +139,7 @@ func TestComplete(t *testing.T) {
 		{input: "/mode auto "},
 		{input: "inspect @src/main.go ordinary"},
 	}
+
 	engine := testEngine(t)
 	for _, test := range tests {
 		t.Run(test.input, func(t *testing.T) {
@@ -143,6 +147,7 @@ func TestComplete(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if result.Source != test.source || result.Query != test.query ||
 				!slices.Equal(candidateValues(result.Candidates), test.want) {
 				t.Errorf("Complete = source=%q query=%q candidates=%v; want source=%q query=%q candidates=%v",
@@ -166,12 +171,25 @@ func TestCursorAndReplacement(t *testing.T) {
 		{"/mode ask", len("/mode "), "auto", "/mode auto", len("/mode auto")},
 		{"/mode  ask", len("/mode "), "auto", "/mode auto ask", len("/mode auto")},
 		{"/mode   ", len("/mode   "), "ask", "/mode   ask", len("/mode   ask")},
-		{`@"src/file n" later`, len(`@"src/file n`), "src/file name.go", `@"src/file name.go" later`, len(`@"src/file name.go"`)},
+		{
+			`@"src/file n" later`,
+			len(`@"src/file n`),
+			"src/file name.go",
+			`@"src/file name.go" later`,
+			len(`@"src/file name.go"`),
+		},
 		{`@"src/file n`, len(`@"src/file n`), "src/file name.go", `@"src/file name.go"`, len(`@"src/file name.go"`)},
 		{`@src/file\ n`, len(`@src/file\ n`), "src/file name.go", `@"src/file name.go"`, len(`@"src/file name.go"`)},
 		{"/mcp 're' later", len("/mcp 're"), "restart", "/mcp restart later", len("/mcp restart")},
-		{"@\u6587", len("@\u6587"), "\u6587\u6863/\u8bf4\u660e.md", "@\u6587\u6863/\u8bf4\u660e.md", len("@\u6587\u6863/\u8bf4\u660e.md")},
+		{
+			"@\u6587",
+			len("@\u6587"),
+			"\u6587\u6863/\u8bf4\u660e.md",
+			"@\u6587\u6863/\u8bf4\u660e.md",
+			len("@\u6587\u6863/\u8bf4\u660e.md"),
+		},
 	}
+
 	engine := testEngine(t)
 	for _, test := range tests {
 		t.Run(test.input, func(t *testing.T) {
@@ -179,21 +197,26 @@ func TestCursorAndReplacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			index := slices.Index(candidateValues(result.Candidates), test.value)
 			if index < 0 {
 				t.Fatalf("missing candidate %q in %v", test.value, candidateValues(result.Candidates))
 			}
+
 			got, pos, err := result.Apply(index)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if got != test.want || pos != test.pos {
 				t.Errorf("Apply = (%q, %d), want (%q, %d)", got, pos, test.want, test.pos)
 			}
 		})
 	}
+
 	for _, cursor := range []int{0, 1, 2} {
 		input := "  /mode"
+
 		result, err := engine.Complete(t.Context(), input, cursor)
 		if err != nil || result.Source != "" {
 			t.Errorf("completion before trigger at %d = %+v, %v", cursor, result, err)
@@ -206,16 +229,22 @@ func TestSourcePrecedence(t *testing.T) {
 	for _, source := range []Source{
 		{Name: "at", Trigger: "@", Complete: Static(Candidate{Value: "base"})},
 		{Name: "double", Trigger: "@@", Complete: Static(Candidate{Value: "better"})},
-		{Name: "commands", Trigger: "/", StartOnly: true, Complete: func(context.Context, Request) ([]Candidate, error) {
-			t.Error("an earlier trigger must not run when a nearer source matches")
-			return nil, nil
-		}},
+		{
+			Name:      "commands",
+			Trigger:   "/",
+			StartOnly: true,
+			Complete: func(context.Context, Request) ([]Candidate, error) {
+				t.Error("an earlier trigger must not run when a nearer source matches")
+				return nil, nil
+			},
+		},
 		{Name: "unicode", Trigger: "\u03bb", Complete: Static(Candidate{Value: "value"})},
 	} {
 		if err := engine.Register(source); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	for input, source := range map[string]string{
 		"/anything @@b": "double",
 		"/anything @b":  "at",
@@ -234,24 +263,32 @@ func TestDynamicSourceReceivesContext(t *testing.T) {
 	input := "/mode a"
 	calls := 0
 	engine := New()
-	err := engine.Register(Source{Name: "modes", Trigger: "/mode ", Complete: func(ctx context.Context, req Request) ([]Candidate, error) {
-		calls++
-		if req.Input != input || req.Cursor != len(input) || req.Source != "modes" || req.Trigger != "/mode " ||
-			req.Query != "a" || req.Range != (Range{Start: len("/mode "), End: len(input)}) {
-			t.Errorf("incorrect request context: %+v", req)
-		}
-		if ctx.Value(contextKey{}) != "request-value" {
-			t.Error("completer did not receive caller context")
-		}
-		return []Candidate{{Value: "auto"}, {Value: "other"}}, nil
-	}})
+
+	err := engine.Register(
+		Source{Name: "modes", Trigger: "/mode ", Complete: func(ctx context.Context, req Request) ([]Candidate, error) {
+			calls++
+
+			if req.Input != input || req.Cursor != len(input) || req.Source != "modes" || req.Trigger != "/mode " ||
+				req.Query != "a" || req.Range != (Range{Start: len("/mode "), End: len(input)}) {
+				t.Errorf("incorrect request context: %+v", req)
+			}
+
+			if ctx.Value(contextKey{}) != "request-value" {
+				t.Error("completer did not receive caller context")
+			}
+
+			return []Candidate{{Value: "auto"}, {Value: "other"}}, nil
+		}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	result, err := engine.Complete(ctx, input, len(input))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if calls != 1 || !slices.Equal(candidateValues(result.Candidates), []string{"auto"}) {
 		t.Errorf("unexpected dynamic completion: %+v", result)
 	}
@@ -274,15 +311,18 @@ func TestRegistrationErrors(t *testing.T) {
 			if err := engine.Register(source); !errors.Is(err, ErrInvalidSource) {
 				t.Errorf("Register = %v, want ErrInvalidSource", err)
 			}
+
 			if err := engine.Register(valid); err != nil {
 				t.Errorf("failed registration changed engine: %v", err)
 			}
 		})
 	}
+
 	var engine Engine
 	if err := engine.Register(valid); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, duplicate := range []Source{
 		{Name: "valid", Trigger: "@", Complete: Static()},
 		{Name: "other", Trigger: "/", Complete: Static()},
@@ -291,10 +331,17 @@ func TestRegistrationErrors(t *testing.T) {
 			t.Errorf("Register duplicate = %v, want ErrDuplicateSource", err)
 		}
 	}
+
 	if err := engine.Register(Source{Name: "modes", Trigger: "/mode ", Complete: Static()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Register(Source{Name: "same-context", Trigger: "/mode\t", Complete: Static()}); !errors.Is(err, ErrDuplicateSource) {
+
+	if err := engine.Register(
+		Source{Name: "same-context", Trigger: "/mode\t", Complete: Static()},
+	); !errors.Is(
+		err,
+		ErrDuplicateSource,
+	) {
 		t.Errorf("equivalent whitespace trigger = %v", err)
 	}
 }
@@ -305,15 +352,19 @@ func TestUnicodeTriggerByteOffsets(t *testing.T) {
 		{"\u212A", "kval"},
 	} {
 		engine := New()
-		if err := engine.Register(Source{Name: "unicode", Trigger: test.trigger, Complete: Static(Candidate{Value: "value"})}); err != nil {
+		if err := engine.Register(
+			Source{Name: "unicode", Trigger: test.trigger, Complete: Static(Candidate{Value: "value"})},
+		); err != nil {
 			t.Fatal(err)
 		}
+
 		result, err := engine.Complete(t.Context(), test.input, len(test.input))
 		if err != nil || result.Query != "val" || len(result.Candidates) != 1 {
 			t.Fatalf("case-insensitive trigger = %+v, %v", result, err)
 		}
 		input, cursor, err := result.Apply(0)
 		start := len(test.input) - len("val")
+
 		want := test.input[:start] + "value"
 		if err != nil || input != want || cursor != len(want) {
 			t.Errorf("Apply = %q at %d, %v; want %q", input, cursor, err, want)
@@ -337,25 +388,30 @@ func TestInputAndSelectionErrors(t *testing.T) {
 			t.Errorf("Complete(%q, %d) = %v, want %v", test.input, test.cursor, err, test.want)
 		}
 	}
+
 	var nilContext context.Context
 	if _, err := engine.Complete(nilContext, "/", 1); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("nil context = %v", err)
 	}
+
 	result, err := engine.Complete(t.Context(), "/mode a", len("/mode a"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, index := range []int{-1, len(result.Candidates)} {
 		if _, _, err := result.Apply(index); !errors.Is(err, ErrInvalidSelection) {
 			t.Errorf("Apply(%d) = %v", index, err)
 		}
 	}
+
 	for _, replacement := range []Range{{-1, 7}, {7, 6}, {0, 99}, {99, 99}} {
 		result.Range = replacement
 		if _, _, err := result.Apply(0); !errors.Is(err, ErrInvalidRange) {
 			t.Errorf("Apply range %+v = %v", replacement, err)
 		}
 	}
+
 	result.Input, result.Cursor, result.Range = "@\u6587", len("@\u6587"), Range{2, len("@\u6587")}
 	if _, _, err := result.Apply(0); !errors.Is(err, ErrInvalidRange) {
 		t.Errorf("split-rune replacement = %v", err)
@@ -364,32 +420,46 @@ func TestInputAndSelectionErrors(t *testing.T) {
 
 func TestSourceErrorsAndCancellation(t *testing.T) {
 	failure := errors.New("source failed")
+
 	for _, trigger := range []string{"/", "/mode "} {
 		t.Run(trigger, func(t *testing.T) {
 			fail := func(context.Context, Request) ([]Candidate, error) { return nil, failure }
+
 			engine := New()
 			if err := engine.Register(Source{Name: "test", Trigger: trigger, Complete: fail}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := engine.Complete(t.Context(), trigger, len(trigger)); !errors.Is(err, failure) || !strings.Contains(err.Error(), `"test"`) {
+
+			if _, err := engine.Complete(
+				t.Context(),
+				trigger,
+				len(trigger),
+			); !errors.Is(err, failure) ||
+				!strings.Contains(err.Error(), `"test"`) {
 				t.Errorf("source error = %v", err)
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+
 	if _, err := testEngine(t).Complete(ctx, "/", 1); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled request = %v", err)
 	}
 	engine := New()
+
 	ctx, cancel = context.WithCancel(t.Context())
 	defer cancel()
-	if err := engine.Register(Source{Name: "cancel", Trigger: "/", Complete: func(context.Context, Request) ([]Candidate, error) {
-		cancel()
-		return []Candidate{{Value: "ignored"}}, nil
-	}}); err != nil {
+
+	if err := engine.Register(
+		Source{Name: "cancel", Trigger: "/", Complete: func(context.Context, Request) ([]Candidate, error) {
+			cancel()
+			return []Candidate{{Value: "ignored"}}, nil
+		}},
+	); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := engine.Complete(ctx, "/", 1); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancellation during completion = %v", err)
 	}
@@ -410,6 +480,7 @@ func TestInvalidCandidates(t *testing.T) {
 			if err := engine.Register(Source{Name: "test", Trigger: "/", Complete: Static(candidates...)}); err != nil {
 				t.Fatal(err)
 			}
+
 			if _, err := engine.Complete(t.Context(), "/", 1); !errors.Is(err, ErrInvalidCandidates) {
 				t.Errorf("invalid candidates = %v", err)
 			}
@@ -421,18 +492,22 @@ func TestStaticCopiesDeclarationsAndResults(t *testing.T) {
 	items := []Candidate{{Value: "first", Aliases: []string{"alias"}}}
 	complete := Static(items...)
 	items[0].Value, items[0].Aliases[0] = "changed", "changed"
+
 	first, err := complete(t.Context(), Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if first[0].Value != "first" || first[0].Aliases[0] != "alias" {
 		t.Fatalf("declaration was not copied: %+v", first)
 	}
 	first[0].Value, first[0].Aliases[0] = "mutated", "mutated"
+
 	second, err := complete(t.Context(), Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if second[0].Value != "first" || second[0].Aliases[0] != "alias" {
 		t.Errorf("result was not copied: %+v", second)
 	}
@@ -444,6 +519,7 @@ func TestCandidateDataPreserved(t *testing.T) {
 		Kind   string
 		Path   string
 	}
+
 	file := fileData{Prefix: "@", Kind: "file", Path: "src/main.go"}
 	for name, data := range map[string]any{
 		"value":   file,
@@ -457,32 +533,39 @@ func TestCandidateDataPreserved(t *testing.T) {
 					{Value: "src/main.go", Data: data},
 					{Value: "other.go", Data: file},
 				}
+
 				complete := Completer(func(context.Context, Request) ([]Candidate, error) {
 					return items, nil
 				})
 				if static {
 					complete = Static(items...)
 				}
+
 				engine := New()
 				if err := engine.Register(Source{Name: "files", Trigger: "@", Complete: complete}); err != nil {
 					t.Fatal(err)
 				}
 				input := "inspect @src/m"
+
 				result, err := engine.Complete(t.Context(), input, len(input))
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if len(result.Candidates) != 1 {
 					t.Fatalf("metadata affected filtering: %+v", result.Candidates)
 				}
+
 				got := result.Candidates[0].Data
 				if !reflect.DeepEqual(got, data) {
 					t.Errorf("Data = %#v, want %#v", got, data)
 				}
+
 				if name == "pointer" && got != &file {
 					t.Error("Data pointer identity was not preserved")
 				}
 				completed, cursor, err := result.Apply(0)
+
 				want := "inspect @src/main.go"
 				if err != nil || completed != want || cursor != len(want) {
 					t.Errorf("metadata affected insertion: %q at %d, %v", completed, cursor, err)
@@ -505,20 +588,25 @@ func TestInsertionTextAndQuoting(t *testing.T) {
 			if err := engine.Register(Source{Name: "test", Trigger: "@", Complete: Static(candidate)}); err != nil {
 				t.Fatal(err)
 			}
+
 			result, err := engine.Complete(t.Context(), "@", 1)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			input, cursor, err := result.Apply(0)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if candidate.InsertText != "" && input != "@"+candidate.InsertText {
 				t.Errorf("InsertText not preserved: %q", input)
 			}
+
 			if candidate.InsertText == "mode " {
 				return
 			}
+
 			resolved, err := engine.Complete(t.Context(), input, cursor)
 			if err != nil || resolved.Query != candidate.Value || len(resolved.Candidates) != 1 {
 				t.Errorf("insertion did not round trip: %q -> %+v, %v", input, resolved, err)
@@ -529,13 +617,17 @@ func TestInsertionTextAndQuoting(t *testing.T) {
 
 func TestConcurrentRegistrationAndCompletion(t *testing.T) {
 	engine := testEngine(t)
+
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
 			name := fmt.Sprintf("source-%d", i)
-			if err := engine.Register(Source{Name: name, Trigger: name, Complete: Static(Candidate{Value: "value"})}); err != nil {
+			if err := engine.Register(
+				Source{Name: name, Trigger: name, Complete: Static(Candidate{Value: "value"})},
+			); err != nil {
 				t.Errorf("Register: %v", err)
 			}
+
 			for range 20 {
 				result, err := engine.Complete(t.Context(), "/mode ", len("/mode "))
 				if err != nil || len(result.Candidates) != 4 {
@@ -548,7 +640,9 @@ func TestConcurrentRegistrationAndCompletion(t *testing.T) {
 }
 
 func FuzzComplete(f *testing.F) {
-	for _, input := range []string{"/mode", "/mode ", "/mcp restart s", "inspect @src/", `@"src/file n`, "@\u6587", "\xff"} {
+	for _, input := range []string{
+		"/mode", "/mode ", "/mcp restart s", "inspect @src/", `@"src/file n`, "@\u6587", "\xff",
+	} {
 		f.Add(input, len(input))
 	}
 	engine := testEngine(f)
@@ -557,15 +651,19 @@ func FuzzComplete(f *testing.F) {
 		if err != nil {
 			return
 		}
+
 		for i := range result.Candidates {
 			completed, pos, err := result.Apply(i)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if !utf8.ValidString(completed) || pos < 0 || pos > len(completed) {
 				t.Fatalf("invalid insertion %q at %d", completed, pos)
 			}
-			if completed[:result.Range.Start] != input[:result.Range.Start] || completed[pos:] != input[result.Range.End:] {
+
+			if completed[:result.Range.Start] != input[:result.Range.Start] ||
+				completed[pos:] != input[result.Range.End:] {
 				t.Fatalf("insertion changed text outside replacement range: %q -> %q", input, completed)
 			}
 		}
@@ -574,6 +672,7 @@ func FuzzComplete(f *testing.F) {
 
 func TestEnginePassthrough(t *testing.T) {
 	engine := New()
+
 	err := engine.Register(Source{
 		Name:        "passthrough-files",
 		Trigger:     "@",
@@ -599,6 +698,7 @@ func TestEnginePassthrough(t *testing.T) {
 	if len(res.Candidates) != 2 {
 		t.Fatalf("got %d candidates, want 2", len(res.Candidates))
 	}
+
 	if res.Candidates[0].Value != "internal/cli/app.go" || res.Candidates[1].Value != "pkg/other.go" {
 		t.Errorf("candidates = %+v", res.Candidates)
 	}
@@ -618,6 +718,7 @@ func ExampleEngine_Complete() {
 			panic(err)
 		}
 	}
+
 	for _, input := range []string{"/mode", "/mode ", "/mcp r"} {
 		result, err := engine.Complete(context.Background(), input, len(input))
 		if err != nil {

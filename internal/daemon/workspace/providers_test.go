@@ -20,6 +20,7 @@ import (
 // temporary directory as a configured workspace and walks .agents/.
 func initWorkspaceTier(t *testing.T, root string) {
 	t.Helper()
+
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test-ws\n---\n"
 	if err := os.WriteFile(filepath.Join(root, "WORKSPACE.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -28,14 +29,17 @@ func initWorkspaceTier(t *testing.T, root string) {
 
 func writeProviderFile(t *testing.T, dir, name, spec string) string {
 	t.Helper()
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, name+".provider.yaml")
+
 	body := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: " + name + "\nspec:\n" + spec
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	return path
 }
 
@@ -66,16 +70,20 @@ func openProviderTestWorkspace(t *testing.T) (*Workspace, string, string) {
 
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return w, filepath.Join(root, ".agents", "providers"), userPath
 }
 
 func TestFilterPresetAliasesNormalizesWhitespace(t *testing.T) {
 	w, _, _ := openProviderTestWorkspace(t)
-	wantSkipped := []api.SkippedPresetAlias{{Alias: "@smart", ModelID: "newprov/new-model", Owner: "testprov/mid-model"}}
+	wantSkipped := []api.SkippedPresetAlias{
+		{Alias: "@smart", ModelID: "newprov/new-model", Owner: "testprov/mid-model"},
+	}
 	wantAliases := []string{"unique"}
 
 	for _, tt := range []struct {
@@ -92,10 +100,12 @@ func TestFilterPresetAliasesNormalizesWhitespace(t *testing.T) {
 				ID:      "new-model",
 				Aliases: []string{tt.alias, "unique"},
 			}}}
+
 			skipped := w.FilterPresetAliases("newprov", "workspace", &spec, nil)
 			if !slices.Equal(skipped, wantSkipped) {
 				t.Errorf("skipped aliases for %q = %+v, want %+v", tt.alias, skipped, wantSkipped)
 			}
+
 			if got := spec.Models[0].Aliases; !slices.Equal(got, wantAliases) {
 				t.Errorf("retained aliases = %q, want %q", got, wantAliases)
 			}
@@ -109,16 +119,20 @@ func TestHomeProviderEditConfinement(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".agents", "providers")
 	manifest := writeProviderFile(t, dir, "personal", "  enabled: false\n"+testProviderSpec)
+
 	ws, err := Open(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.SetProviderEnabled("personal", true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+
 	rec, ok := ws.ProviderRecord("personal")
 	if !ok || !rec.Enabled || !rec.Writable || rec.Namespace != NamespaceUser {
 		t.Fatalf("expected enabled, writable user provider, got %+v", rec)
@@ -128,9 +142,11 @@ func TestHomeProviderEditConfinement(t *testing.T) {
 	if err := os.Rename(manifest, outside); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(outside, manifest); err != nil {
 		t.Fatal(err)
 	}
+
 	if rec, ok := ws.ProviderRecord("personal"); !ok || rec.Writable {
 		t.Fatalf("provider pointing outside user roots must be read-only, got %+v", rec)
 	}
@@ -143,18 +159,23 @@ func TestProviderRecordsListsUserTier(t *testing.T) {
 	if !ok {
 		t.Fatal("testprov not found in provider records")
 	}
+
 	if !rec.Enabled {
 		t.Error("enabled = false, want true (spec.enabled omitted defaults true)")
 	}
+
 	if rec.Path != userPath {
 		t.Errorf("path = %q, want %q", rec.Path, userPath)
 	}
+
 	if !rec.Writable {
 		t.Error("writable = false, want true for a user-tier file manifest")
 	}
+
 	if !rec.Overridable {
 		t.Error("overridable = false, want true for a user-tier provider")
 	}
+
 	if rec.Shadowed {
 		t.Error("shadowed = true, want false with a single tier")
 	}
@@ -171,9 +192,11 @@ func TestSetProviderEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.SetProviderEnabled("testprov", false); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -182,9 +205,11 @@ func TestSetProviderEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !strings.Contains(string(data), "enabled: false") {
 		t.Fatalf("workspace manifest lacks enabled: false:\n%s", data)
 	}
+
 	rec, _ := w.ProviderRecord("testprov")
 	if rec.Enabled {
 		t.Error("record still reports enabled after disable")
@@ -193,9 +218,11 @@ func TestSetProviderEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
 	if err := w.SetProviderEnabled("testprov", true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	data, _ = os.ReadFile(wsPath)
 	if strings.Contains(string(data), "enabled: false") {
 		t.Fatalf("enabled: false survived re-enable:\n%s", data)
@@ -208,15 +235,18 @@ func TestSetProviderEnabledMutesUserTierViaShadow(t *testing.T) {
 	if err := w.SetProviderEnabled("testprov", false); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
 	shadowPath := filepath.Join(wsDir, "testprov.provider.yaml")
+
 	shadow, err := os.ReadFile(shadowPath)
 	if err != nil {
 		t.Fatalf("expected workspace shadow override: %v", err)
 	}
+
 	if !strings.Contains(string(shadow), "enabled: false") {
 		t.Fatalf("shadow lacks enabled: false:\n%s", shadow)
 	}
@@ -225,6 +255,7 @@ func TestSetProviderEnabledMutesUserTierViaShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if strings.Contains(string(user), "enabled:") {
 		t.Errorf("user manifest was edited when it should stay untouched:\n%s", user)
 	}
@@ -233,12 +264,15 @@ func TestSetProviderEnabledMutesUserTierViaShadow(t *testing.T) {
 	if !ok {
 		t.Fatal("provider vanished after shadow write")
 	}
+
 	if rec.Enabled {
 		t.Error("record still enabled after shadow")
 	}
+
 	if !rec.Shadowed {
 		t.Error("record not flagged shadowed")
 	}
+
 	if !rec.InheritedEnabled {
 		t.Error("InheritedEnabled = false, want true (user manifest is enabled)")
 	}
@@ -248,12 +282,15 @@ func TestSetProviderEnabledMutesUserTierViaShadow(t *testing.T) {
 	if err := w.SetProviderEnabled("testprov", true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := os.Stat(shadowPath); !os.IsNotExist(err) {
 		t.Fatalf("shadow override still present after re-enable: err=%v", err)
 	}
+
 	rec, _ = w.ProviderRecord("testprov")
 	if !rec.Enabled || rec.Shadowed {
 		t.Errorf("record = enabled:%v shadowed:%v, want enabled:true shadowed:false", rec.Enabled, rec.Shadowed)
@@ -278,10 +315,12 @@ func TestSetProviderEnabledFullOverrideNeverDeleted(t *testing.T) {
     - id: local-model
       name: local-model
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	rec, ok := w.ProviderRecord("testprov")
 	if !ok || !rec.Shadowed {
 		t.Fatalf("record = %+v, want a shadowed workspace override", rec)
@@ -290,13 +329,16 @@ func TestSetProviderEnabledFullOverrideNeverDeleted(t *testing.T) {
 	if err := w.SetProviderEnabled("testprov", false); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	data, err := os.ReadFile(wsPath)
 	if err != nil {
 		t.Fatalf("full override deleted on disable: %v", err)
 	}
+
 	if !strings.Contains(string(data), "enabled: false") || !strings.Contains(string(data), "custom.example.test") {
 		t.Fatalf("disable did not patch the override in place:\\n%s", data)
 	}
@@ -304,22 +346,27 @@ func TestSetProviderEnabledFullOverrideNeverDeleted(t *testing.T) {
 	if err := w.SetProviderEnabled("testprov", true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	data, err = os.ReadFile(wsPath)
 	if err != nil {
 		t.Fatalf("full override deleted on re-enable: %v", err)
 	}
+
 	got := string(data)
 	if strings.Contains(got, "enabled:") {
 		t.Errorf("enabled flag survived re-enable:\\n%s", got)
 	}
+
 	for _, keep := range []string{"custom.example.test", "local-model"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("re-enable lost override content %q:\\n%s", keep, got)
 		}
 	}
+
 	rec, _ = w.ProviderRecord("testprov")
 	if !rec.Enabled {
 		t.Error("record disabled after re-enabling the override")
@@ -347,35 +394,47 @@ func TestSetProviderEnabledPromotesDisabledInheritedTier(t *testing.T) {
 	writeProviderFile(t, wsDir, "testprov", `  type: openai
   enabled: false
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	pre, ok := w.ProviderRecord("testprov")
 	if !ok || !pre.Shadowed || pre.InheritedEnabled {
-		t.Fatalf("record = shadowed:%v inheritedEnabled:%v, want shadowed over a disabled tier", pre.Shadowed, pre.InheritedEnabled)
+		t.Fatalf(
+			"record = shadowed:%v inheritedEnabled:%v, want shadowed over a disabled tier",
+			pre.Shadowed,
+			pre.InheritedEnabled,
+		)
 	}
+
 	if err := w.SetProviderEnabled("testprov", true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
 	promotedPath := filepath.Join(wsDir, "testprov.provider.yaml")
+
 	data, err := os.ReadFile(promotedPath)
 	if err != nil {
 		t.Fatalf("promoted workspace manifest missing: %v", err)
 	}
+
 	got := string(data)
 	for _, keep := range []string{"endpoint: https://api.example.test/v1", "fast-model"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("promoted manifest lost inherited content %q:\\n%s", keep, got)
 		}
 	}
+
 	if strings.Contains(got, "enabled: false") {
 		t.Errorf("promoted manifest still disabled:\\n%s", got)
 	}
+
 	rec, ok := w.ProviderRecord("testprov")
 	if !ok || !rec.Enabled {
 		t.Fatalf("record = %+v ok:%v, want an enabled promoted provider", rec, ok)
@@ -386,6 +445,7 @@ func TestUpdateProviderModelsRewritesManifest(t *testing.T) {
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	wsPath := writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", testProviderSpec)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -400,12 +460,14 @@ func TestUpdateProviderModelsRewritesManifest(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(wsPath)
+
 	got := string(data)
 	for _, want := range []string{"new-model", "other", "completion: new-model", "context: 1000"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("manifest lacks %q:\n%s", want, got)
 		}
 	}
+
 	if strings.Contains(got, "mid-model") {
 		t.Errorf("old model survived replacement:\n%s", got)
 	}
@@ -447,6 +509,7 @@ func TestUpdateProviderModelsPreservesUneditedFields(t *testing.T) {
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	wsPath := writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", richProviderSpec)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -465,6 +528,7 @@ func TestUpdateProviderModelsPreservesUneditedFields(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(wsPath)
+
 	got := string(data)
 	for _, keep := range []string{
 		"dimensions: 1536", "input: 3", "output: 15", "tools: true", "thinking:",
@@ -479,9 +543,11 @@ func TestUpdateProviderModelsPreservesUneditedFields(t *testing.T) {
 	if !strings.Contains(got, "completion: fast-model") {
 		t.Errorf("surviving model's completion default vanished in\n%s", got)
 	}
+
 	if !strings.Contains(got, "context: 200000") {
 		t.Errorf("existing context limit overwritten by a zero-value edit in\n%s", got)
 	}
+
 	if !strings.Contains(got, "context: 4096") {
 		t.Errorf("new model context missing in\n%s", got)
 	}
@@ -495,6 +561,7 @@ func TestUpdateProviderModelsRemovalClearsDanglingCompletion(t *testing.T) {
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	wsPath := writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", richProviderSpec)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -509,10 +576,12 @@ func TestUpdateProviderModelsRemovalClearsDanglingCompletion(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(wsPath)
+
 	got := string(data)
 	if strings.Contains(got, "completion:") {
 		t.Errorf("dangling completion default survived removing its model in\n%s", got)
 	}
+
 	if !strings.Contains(got, "decision: mid-model") || !strings.Contains(got, "embedding: embed-model") {
 		t.Errorf("other default roles wiped with the completion default in\n%s", got)
 	}
@@ -525,6 +594,7 @@ func TestUpdateProviderModelsRemovalClearsDanglingCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	data, _ = os.ReadFile(wsPath)
 	if strings.Contains(string(data), "defaultModels:") {
 		t.Errorf("empty defaultModels block left behind in\n%s", data)
@@ -547,6 +617,7 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
       name: b-fast
       aliases: [fast, smart]
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -557,15 +628,24 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	fail := errors.New("destination write failed")
-	err = w.assignModelAliases("prova", "a-fast", []string{"fast"}, false, func(path string, data []byte, mode os.FileMode) error {
-		if filepath.Base(path) == filepath.Base(pathA) {
-			return fail
-		}
-		return fsutils.WriteFileAtomic(path, data, mode)
-	})
+
+	err = w.assignModelAliases(
+		"prova",
+		"a-fast",
+		[]string{"fast"},
+		false,
+		func(path string, data []byte, mode os.FileMode) error {
+			if filepath.Base(path) == filepath.Base(pathA) {
+				return fail
+			}
+
+			return fsutils.WriteFileAtomic(path, data, mode)
+		},
+	)
 	if !errors.Is(err, fail) {
 		t.Fatalf("expected destination failure, got %v", err)
 	}
+
 	restored, err := os.ReadFile(pathB)
 	if err != nil || !bytes.Equal(original, restored) {
 		t.Fatalf("source manifest not restored: %q, %v", restored, err)
@@ -576,6 +656,7 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
 	if err := w.AssignModelAliases("prova", "a-fast", []string{"fast"}, false); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -584,6 +665,7 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
 	if !strings.Contains(string(aData), "fast") {
 		t.Fatalf("target manifest lost @fast:\n%s", aData)
 	}
+
 	bData, _ := os.ReadFile(pathB)
 	if !strings.Contains(string(bData), "smart") {
 		t.Fatalf("source manifest lost @smart too (whole alias list replaced?):\n%s", bData)
@@ -598,11 +680,13 @@ func TestAssignModelAliasesMovesAtomicallyAcrossManifests(t *testing.T) {
 
 	assignments := w.AliasAssignments()
 	var fast *AliasAssignment
+
 	for i := range assignments {
 		if assignments[i].Alias == "fast" {
 			fast = &assignments[i]
 		}
 	}
+
 	if fast == nil || len(fast.Owners) != 1 || fast.Owners[0].Provider != "prova" {
 		t.Fatalf("fast owners = %+v, want exactly prova/a-fast", fast)
 	}
@@ -612,6 +696,7 @@ func TestAssignModelAliasesDefaultRoutesToCompletion(t *testing.T) {
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	path := writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", testProviderSpec)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -620,9 +705,11 @@ func TestAssignModelAliasesDefaultRoutesToCompletion(t *testing.T) {
 	if err := w.AssignModelAliases("testprov", "fast-model", []string{"fast"}, true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	data, _ := os.ReadFile(path)
 	if !strings.Contains(string(data), "completion: fast-model") {
 		t.Fatalf("defaultModels.completion not moved to fast-model:\n%s", data)
@@ -631,12 +718,14 @@ func TestAssignModelAliasesDefaultRoutesToCompletion(t *testing.T) {
 	// The alias report must show @default owned by the new winner so the
 	// editor can render "assigned to this model".
 	var def *AliasAssignment
+
 	assignments := w.AliasAssignments()
 	for i := range assignments {
 		if assignments[i].Alias == "default" {
 			def = &assignments[i]
 		}
 	}
+
 	if def == nil || len(def.Owners) != 1 || def.Owners[0].Model != "fast-model" {
 		t.Fatalf("default owners = %+v, want testprov/fast-model", def)
 	}
@@ -645,10 +734,12 @@ func TestAssignModelAliasesDefaultRoutesToCompletion(t *testing.T) {
 func TestAssignModelAliasesRejectsReservedInherit(t *testing.T) {
 	root := t.TempDir()
 	writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", testProviderSpec)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.AssignModelAliases("testprov", "fast-model", []string{"inherit"}, false); err == nil {
 		t.Fatal("assigning reserved alias @inherit should fail")
 	}
@@ -687,6 +778,7 @@ func TestAliasAssignmentsHonorsEffectiveListing(t *testing.T) {
     - id: l1
       name: l1
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -696,12 +788,15 @@ func TestAliasAssignmentsHonorsEffectiveListing(t *testing.T) {
 	for _, a := range w.AliasAssignments() {
 		got[a.Alias] = a
 	}
+
 	if _, ok := got["ghosttier"]; ok {
 		t.Errorf("alias from a disabled manifest leaked into the report: %+v", got["ghosttier"])
 	}
+
 	if _, ok := got["stolen"]; ok {
 		t.Errorf("alias from a shadow-muted manifest leaked into the report: %+v", got["stolen"])
 	}
+
 	if def, ok := got["default"]; ok {
 		t.Errorf("@default resolved to %+v, want unassigned (only muted manifests declare defaults)", def)
 	}
@@ -714,6 +809,7 @@ func TestAliasAssignmentsHonorsEffectiveListing(t *testing.T) {
 func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
 	setupTestXDG(t)
 	root := t.TempDir()
+
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test-ws\n" +
 		"spec:\n  defaultModels:\n    completion: b1\n  modelAliases:\n    teamlead: prova/a1\n---\n"
 	if err := os.WriteFile(filepath.Join(root, "WORKSPACE.md"), []byte(body), 0o644); err != nil {
@@ -732,6 +828,7 @@ func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
     - id: b1
       name: b1
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -741,13 +838,16 @@ func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
 	for _, a := range w.AliasAssignments() {
 		got[a.Alias] = a
 	}
+
 	lead, ok := got["teamlead"]
 	if !ok {
 		t.Fatalf("WORKSPACE.md-only alias missing from report: %+v", got)
 	}
+
 	if !lead.Workspace || len(lead.Owners) != 1 || lead.Owners[0].Provider != "prova" || lead.Owners[0].Model != "a1" {
 		t.Errorf("teamlead = %+v, want workspace-owned prova/a1", lead)
 	}
+
 	def, ok := got["default"]
 	if !ok || len(def.Owners) != 1 || def.Owners[0].Provider != "provb" || def.Owners[0].Model != "b1" {
 		t.Errorf("@default = %+v, want provb/b1 (WORKSPACE.md completion default wins)", got["default"])
@@ -767,6 +867,7 @@ func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
 func TestAliasAssignmentsWorkspaceShadowsManifestAlias(t *testing.T) {
 	setupTestXDG(t)
 	root := t.TempDir()
+
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test-ws\n" +
 		"spec:\n  modelAliases:\n    teamlead: provb/b1\n---\n"
 	if err := os.WriteFile(filepath.Join(root, "WORKSPACE.md"), []byte(body), 0o644); err != nil {
@@ -784,6 +885,7 @@ func TestAliasAssignmentsWorkspaceShadowsManifestAlias(t *testing.T) {
     - id: b1
       name: b1
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -793,13 +895,16 @@ func TestAliasAssignmentsWorkspaceShadowsManifestAlias(t *testing.T) {
 	for _, a := range w.AliasAssignments() {
 		got[a.Alias] = a
 	}
+
 	lead, ok := got["teamlead"]
 	if !ok {
 		t.Fatalf("teamlead missing from report: %+v", got)
 	}
+
 	if !lead.Workspace || len(lead.Owners) != 1 || lead.Owners[0].Provider != "provb" || lead.Owners[0].Model != "b1" {
 		t.Errorf("teamlead = %+v, want workspace-owned provb/b1 (WORKSPACE.md shadows the manifest)", lead)
 	}
+
 	if len(lead.Duplicates) > 0 {
 		t.Errorf("workspace-shadowed alias flagged as duplicate: %+v", lead)
 	}
@@ -821,21 +926,25 @@ func TestAliasAssignmentsReportsDuplicates(t *testing.T) {
       name: b1
       aliases: [dup]
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var dup *AliasAssignment
+
 	assignments := w.AliasAssignments()
 	for i := range assignments {
 		if assignments[i].Alias == "dup" {
 			dup = &assignments[i]
 		}
 	}
+
 	if dup == nil {
 		t.Fatal("dup alias missing from report")
 	}
+
 	if len(dup.Owners) != 2 || len(dup.Duplicates) != 1 {
 		t.Fatalf("dup owners=%d duplicates=%d, want 2/1", len(dup.Owners), len(dup.Duplicates))
 	}
@@ -874,6 +983,7 @@ func TestProviderAuthEnvScrubsDisabledProviders(t *testing.T) {
 	writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "muted", `  type: openai
   enabled: false
 `)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -890,10 +1000,12 @@ func TestProviderAuthEnvScrubsDisabledProviders(t *testing.T) {
 func TestSetProviderEnabledUnknown(t *testing.T) {
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
+
 	w, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := w.SetProviderEnabled("ghost", false); err == nil {
 		t.Fatal("expected ErrProviderNotFound for unknown provider")
 	}
@@ -901,6 +1013,7 @@ func TestSetProviderEnabledUnknown(t *testing.T) {
 
 func TestProviderAuthEnvNames(t *testing.T) {
 	auth := &warp.ProviderAuth{Type: warp.AuthTypeBearer, Token: "${env:MY_KEY}"}
+
 	names := ProviderAuthEnvNames(auth)
 	if len(names) != 1 || names[0] != "MY_KEY" {
 		t.Fatalf("ProviderAuthEnvNames = %v, want [MY_KEY]", names)

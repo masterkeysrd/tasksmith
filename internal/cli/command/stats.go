@@ -23,9 +23,11 @@ func (r *Registry) registerStatsCommand() {
 
 func (r *Registry) handleStats(args []string) error {
 	tab := usageTabSession
+
 	if len(args) > 1 {
 		return fmt.Errorf("stats: /stats [session|workspace|global]")
 	}
+
 	if len(args) == 1 {
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "session":
@@ -43,6 +45,7 @@ func (r *Registry) handleStats(args []string) error {
 			return statsBrowser(statsBrowserProps{slotID: slotID, tab: tab})
 		},
 	})
+
 	return nil
 }
 
@@ -91,6 +94,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		// Chat calls only: compaction re-reads a whole context and title
 		// generation is a tiny call, so both would distort prompt speed.
 		filter := api.MetricsFilter{Attrs: map[string]string{api.AttrPurpose: api.PurposeChat}}
+
 		if tab() == usageTabSession {
 			session := st.GetSession()
 			if session.Session == nil {
@@ -110,6 +114,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		key := currentKey
 		scopeWorkspace := tab() == usageTabWorkspace
+
 		go func() {
 			defer cancel()
 			// The metrics query endpoint does not resolve a workspace from the
@@ -126,16 +131,19 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 			}
 
 			groupBy := []string{api.AttrPrefix + api.AttrModel}
+
 			summary, err := queryStats(ctx, c, base, metricsAgg(statsSummaryMetrics, api.AggSum), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
 				return
 			}
+
 			counts, err := queryStats(ctx, c, base, metricsAgg(statsCountMetrics, api.AggCount), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
 				return
 			}
+
 			maxes, err := queryStats(ctx, c, base, metricsAgg(statsMaxMetrics, api.AggMax), groupBy)
 			if err != nil {
 				setFetch(statsFetch{key: key, err: err.Error()})
@@ -144,6 +152,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 			data := buildStats(summary, counts, maxes)
 			setFetch(statsFetch{key: key, data: &data})
 		}()
+
 		return cancel
 	}, []any{st, currentKey})
 
@@ -157,6 +166,7 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 	}, statsAutoRefresh, []any{tab})
 
 	var lines []usageLine
+
 	switch {
 	case tab() == usageTabSession && st.GetSession().Session == nil:
 		lines = []usageLine{{Text: "No active session.", Style: lineDim}}
@@ -187,10 +197,17 @@ var statsBrowser = trail.FC("StatsBrowser", func(props statsBrowserProps) trail.
 })
 
 // queryStats runs one aggregate pass over the metrics store.
-func queryStats(ctx context.Context, c statsQuerier, base api.MetricsQuery, aggs []api.MetricsAggregate, groupBy []string) (api.MetricsResult, error) {
+func queryStats(
+	ctx context.Context,
+	c statsQuerier,
+	base api.MetricsQuery,
+	aggs []api.MetricsAggregate,
+	groupBy []string,
+) (api.MetricsResult, error) {
 	q := base
 	q.Aggregates = aggs
 	q.GroupBy = groupBy
+
 	return c.QueryMetrics(ctx, q)
 }
 
@@ -205,5 +222,6 @@ func metricsAgg(ms []string, fn api.AggFunc) []api.MetricsAggregate {
 	for i, m := range ms {
 		out[i] = api.MetricsAggregate{Metric: m, Func: fn}
 	}
+
 	return out
 }

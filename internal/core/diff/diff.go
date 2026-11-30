@@ -54,6 +54,7 @@ func FormatUnified(nameA, nameB, contentA, contentB string) string {
 func UnifiedWithStats(nameA, nameB, contentA, contentB string) (string, int, int) {
 	edits := MyersDiff(splitLines(contentA), splitLines(contentB))
 	added, removed := editStats(edits)
+
 	return formatUnified(nameA, nameB, edits), added, removed
 }
 
@@ -74,6 +75,7 @@ func formatUnified(nameA, nameB string, edits []Edit) string {
 		} else {
 			aLenStr = fmt.Sprintf("%d,%d", h.aStart, h.aLen)
 		}
+
 		if h.bLen == 1 {
 			bLenStr = fmt.Sprintf("%d", h.bStart)
 		} else {
@@ -81,6 +83,7 @@ func formatUnified(nameA, nameB string, edits []Edit) string {
 		}
 
 		fmt.Fprintf(&sb, "@@ -%s +%s @@\n", aLenStr, bLenStr)
+
 		for _, e := range h.edits {
 			switch e.Op {
 			case OpEqual:
@@ -115,6 +118,7 @@ func editStats(edits []Edit) (added, removed int) {
 			removed++
 		}
 	}
+
 	return added, removed
 }
 
@@ -125,6 +129,7 @@ func MyersDiff(a, b []string) []Edit {
 	bufLen := 2*maxHalf + 3
 	vf := make([]int, bufLen)
 	vb := make([]int, bufLen)
+
 	return myersDiffRec(a, b, vf, vb, maxHalf, edits)
 }
 
@@ -132,6 +137,7 @@ func appendEditLines(edits []Edit, lines []string, op Op) []Edit {
 	for _, line := range lines {
 		edits = append(edits, Edit{Op: op, Line: line})
 	}
+
 	return edits
 }
 
@@ -177,6 +183,7 @@ type snake struct {
 // Callers must pass non-empty slices whose first and last elements already differ.
 func findMiddleSnake(a, b []string, vf, vb []int, maxHalf int) (snake, bool) {
 	n, m := len(a), len(b)
+
 	delta := n - m
 	if delta > 2*maxHalf || delta < -2*maxHalf {
 		return snake{}, false
@@ -211,6 +218,7 @@ func findMiddleSnake(a, b []string, vf, vb []int, maxHalf int) (snake, bool) {
 					if (x0 == n && y0 == m) || (x == 0 && y == 0) {
 						return snake{}, false
 					}
+
 					return snake{x0: x0, y0: y0, x1: x, y1: y}, true
 				}
 			}
@@ -235,10 +243,12 @@ func findMiddleSnake(a, b []string, vf, vb []int, maxHalf int) (snake, bool) {
 				k := delta - c
 				if k >= -d && k <= d && u0 <= n && w0 <= m && vf[offset+k]+u >= n {
 					sx, sy := n-u, m-w
+
 					tx, ty := n-u0, m-w0
 					if sx < 0 || sy < 0 || (sx == n && sy == m) || (tx == 0 && ty == 0) {
 						return snake{}, false
 					}
+
 					return snake{x0: sx, y0: sy, x1: tx, y1: ty}, true
 				}
 			}
@@ -251,6 +261,7 @@ func findMiddleSnake(a, b []string, vf, vb []int, maxHalf int) (snake, bool) {
 // groupEdits clusters edits into hunks with up to context unchanged lines.
 func groupEdits(edits []Edit, context int) []hunk {
 	var hunks []hunk
+
 	n := len(edits)
 	if n == 0 {
 		return nil
@@ -265,6 +276,7 @@ func groupEdits(edits []Edit, context int) []hunk {
 			lineB++
 			i++
 		}
+
 		if i == n {
 			break
 		}
@@ -279,6 +291,7 @@ func groupEdits(edits []Edit, context int) []hunk {
 			if edits[i].Op != OpEqual {
 				lastEditIdx = i
 			}
+
 			if i-lastEditIdx > 2*context {
 				break
 			}
@@ -290,6 +303,7 @@ func groupEdits(edits []Edit, context int) []hunk {
 		hunkEdits := edits[preContextStart:hunkEnd]
 
 		var hunkALen, hunkBLen int
+
 		for _, e := range hunkEdits {
 			switch e.Op {
 			case OpEqual:
@@ -332,10 +346,12 @@ func splitLines(s string) []string {
 		return nil
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+
 	lines := strings.Split(s, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
+
 	return lines
 }
 
@@ -391,6 +407,7 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 			if end < n && matchA[end] != -1 {
 				nextA = matchA[end]
 			}
+
 			nextC := len(right)
 			if end < n && matchC[end] != -1 {
 				nextC = matchC[end]
@@ -423,6 +440,7 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 	}
 
 	insA := left[prevA+1:]
+
 	insC := right[prevC+1:]
 	if len(insA) > 0 && len(insC) > 0 {
 		if equalSlices(insA, insC) {
@@ -441,6 +459,7 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 
 func buildMatches(src, dst []string) []int {
 	edits := MyersDiff(src, dst)
+
 	matches := make([]int, len(src))
 	for i := range matches {
 		matches[i] = -1
@@ -448,6 +467,7 @@ func buildMatches(src, dst []string) []int {
 
 	srcIdx := 0
 	dstIdx := 0
+
 	for _, e := range edits {
 		switch e.Op {
 		case OpEqual:
@@ -460,6 +480,7 @@ func buildMatches(src, dst []string) []int {
 			dstIdx++
 		}
 	}
+
 	return matches
 }
 
@@ -467,10 +488,12 @@ func equalSlices(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
+
 	for i := range a {
 		if a[i] != b[i] {
 			return false
 		}
 	}
+
 	return true
 }

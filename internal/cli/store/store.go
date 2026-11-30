@@ -77,6 +77,7 @@ func New() *Store {
 	}
 	s.conversation = s.newConversationAccumulator()
 	s.conversation.frame = 25 * time.Millisecond
+
 	return s
 }
 
@@ -98,6 +99,7 @@ func Provider(s *Store, children ...trail.Node) trail.Node {
 	if s == nil {
 		s = defaultStore
 	}
+
 	return storeContext.Provider(s, children...)
 }
 
@@ -105,5 +107,6 @@ func Use() *Store {
 	if s := kitex.UseContext(storeContext); s != nil {
 		return s
 	}
+
 	return defaultStore
 }

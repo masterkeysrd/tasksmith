@@ -75,6 +75,7 @@ func TestParseNilAndEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse(nil) unexpected error: %v", err)
 	}
+
 	if gotNil == nil || len(gotNil) != 0 {
 		t.Errorf("Parse(nil) = %#v, want empty non-nil map", gotNil)
 	}
@@ -83,6 +84,7 @@ func TestParseNilAndEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse(empty) unexpected error: %v", err)
 	}
+
 	if gotEmpty == nil || len(gotEmpty) != 0 {
 		t.Errorf("Parse(empty) = %#v, want empty non-nil map", gotEmpty)
 	}
@@ -128,6 +130,7 @@ func TestParseErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
 			if _, err := env.Parse(strings.NewReader(tc.input)); err == nil {
 				t.Errorf("Parse(%q) expected error, got nil", tc.input)
 			}
@@ -141,10 +144,12 @@ func TestLoadFile(t *testing.T) {
 	t.Run("nonexistent file returns empty non-nil map", func(t *testing.T) {
 		t.Parallel()
 		nonexistent := filepath.Join(t.TempDir(), "does-not-exist", ".env")
+
 		got, err := env.LoadFile(nonexistent)
 		if err != nil {
 			t.Fatalf("LoadFile() unexpected error for nonexistent file: %v", err)
 		}
+
 		if got == nil || len(got) != 0 {
 			t.Errorf("LoadFile() = %#v, want empty non-nil map", got)
 		}
@@ -153,6 +158,7 @@ func TestLoadFile(t *testing.T) {
 	t.Run("valid file is parsed", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".env")
+
 		content := "# comment\nexport OPENAI_API_KEY=\"sk-12345\"\nANTHROPIC_API_KEY=sk-ant-999 # inline\n"
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatalf("WriteFile() failed: %v", err)
@@ -162,6 +168,7 @@ func TestLoadFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadFile() unexpected error: %v", err)
 		}
+
 		want := map[string]string{
 			"OPENAI_API_KEY":    "sk-12345",
 			"ANTHROPIC_API_KEY": "sk-ant-999",
@@ -177,6 +184,7 @@ func TestMerge(t *testing.T) {
 
 	t.Run("empty arguments returns non-nil map", func(t *testing.T) {
 		t.Parallel()
+
 		got := env.Merge()
 		if got == nil || len(got) != 0 {
 			t.Errorf("Merge() = %#v, want empty non-nil map", got)
@@ -195,6 +203,7 @@ func TestMerge(t *testing.T) {
 		}
 
 		merged := env.Merge(nil, global, workspace)
+
 		want := map[string]string{
 			"SHARED":        "from_workspace",
 			"GLOBAL_KEY":    "global_only",
@@ -211,6 +220,7 @@ func TestMerge(t *testing.T) {
 		if merged["GLOBAL_KEY"] != "global_only" {
 			t.Errorf("Merge() did not defensively copy global map")
 		}
+
 		if workspace["WORKSPACE_KEY"] != "workspace_only" {
 			t.Errorf("Merge() mutated source workspace map")
 		}
@@ -232,6 +242,7 @@ func TestSetInFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Stat() failed: %v", err)
 		}
+
 		if gotPerm := info.Mode().Perm(); gotPerm != 0o600 {
 			t.Errorf("file permissions = %o, want 0600", gotPerm)
 		}
@@ -240,6 +251,7 @@ func TestSetInFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadFile() unexpected error: %v", err)
 		}
+
 		if loaded["API_KEY"] != "secret-123" {
 			t.Errorf("loaded[API_KEY] = %q, want %q", loaded["API_KEY"], "secret-123")
 		}
@@ -274,6 +286,7 @@ func TestSetInFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Stat() failed: %v", err)
 		}
+
 		if gotPerm := info.Mode().Perm(); gotPerm != 0o640 {
 			t.Errorf("file permissions = %o, want preserved 0640", gotPerm)
 		}
@@ -320,6 +333,7 @@ func TestSetInFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadFile() failed: %v", err)
 		}
+
 		if !reflect.DeepEqual(loaded, cases) {
 			t.Errorf("round-trip mismatch:\ngot:  %#v\nwant: %#v", loaded, cases)
 		}
@@ -332,9 +346,11 @@ func TestSetInFile(t *testing.T) {
 		if err := env.SetInFile(path, "", "val"); err == nil {
 			t.Error("SetInFile with empty key expected error, got nil")
 		}
+
 		if err := env.SetInFile(path, "BAD=KEY", "val"); err == nil {
 			t.Error("SetInFile with '=' in key expected error, got nil")
 		}
+
 		if err := env.SetInFile(path, "BAD\nKEY", "val"); err == nil {
 			t.Error("SetInFile with newline in key expected error, got nil")
 		}

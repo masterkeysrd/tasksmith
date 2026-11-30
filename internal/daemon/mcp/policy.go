@@ -60,7 +60,12 @@ func (c PolicyChange) String() string {
 	case c.Unchanged:
 		return fmt.Sprintf("%q is already allowed by spec.policies.%s", c.Value, c.Section)
 	case c.RemovedExclude != "" && c.Included:
-		return fmt.Sprintf("removed exclude %q and added %q to spec.policies.%s include", c.RemovedExclude, c.Value, c.Section)
+		return fmt.Sprintf(
+			"removed exclude %q and added %q to spec.policies.%s include",
+			c.RemovedExclude,
+			c.Value,
+			c.Section,
+		)
 	case c.RemovedExclude != "":
 		return fmt.Sprintf("removed exclude %q from spec.policies.%s", c.RemovedExclude, c.Section)
 	default:
@@ -90,10 +95,12 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 	if def == nil {
 		return PolicyChange{}, errors.New("mcp definition is nil")
 	}
+
 	section, err := policySection(kind)
 	if err != nil {
 		return PolicyChange{}, err
 	}
+
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return PolicyChange{}, errors.New("MCP policy value must not be empty")
@@ -108,10 +115,12 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 	if err != nil {
 		return PolicyChange{}, fmt.Errorf("read MCP manifest %s: %w", path, err)
 	}
+
 	current, err := parseManifest(path, string(original))
 	if err != nil {
 		return PolicyChange{}, err
 	}
+
 	if manifestAllows(current, kind, value) {
 		return PolicyChange{Section: section, Value: value, Unchanged: true}, nil
 	}
@@ -120,6 +129,7 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 	if err != nil {
 		return PolicyChange{}, err
 	}
+
 	if change.Unchanged {
 		// The value is blocked but no safe edit exists: nothing names it exactly in
 		// exclude, and it is not restricted by an include list. Reporting success
@@ -131,6 +141,7 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 	if err != nil {
 		return PolicyChange{}, fmt.Errorf("edited MCP manifest %s no longer parses: %w", path, err)
 	}
+
 	if !manifestAllows(updated, kind, value) {
 		return PolicyChange{}, cannotPermitError(path, section, value, updated)
 	}
@@ -139,10 +150,12 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 	if info, statErr := os.Stat(path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
+
 	if err := os.WriteFile(path, []byte(edited), mode); err != nil {
 		return PolicyChange{}, fmt.Errorf("write MCP manifest %s: %w", path, err)
 	}
 	change.Value = value
+
 	return change, nil
 }
 
@@ -150,31 +163,39 @@ func AllowPolicyItem(def *warp.MCP, kind, value string) (PolicyChange, error) {
 // declarations, embedded resources without a real path, and non-manifest files.
 func writableManifestPath(def *warp.MCP) (string, error) {
 	name := strings.TrimSpace(def.Metadata.Name)
+
 	path := strings.TrimSpace(def.GetPath())
 	if strings.EqualFold(strings.TrimSpace(def.Namespace), warp.NamespaceSystem) ||
 		strings.EqualFold(strings.TrimSpace(def.Namespace), "builtin") {
 		return "", fmt.Errorf("%w: MCP server %q is a built-in resource", ErrManifestReadOnly, name)
 	}
+
 	if path == "" {
 		return "", fmt.Errorf("%w: MCP server %q has no manifest file on disk", ErrManifestReadOnly, name)
 	}
+
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%w: MCP manifest %q for server %q is not a local file", ErrManifestReadOnly, path, name)
 	}
+
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".yaml" && ext != ".yml" && ext != ".md" {
 		return "", fmt.Errorf("%w: MCP manifest %s has unsupported extension %q", ErrManifestReadOnly, path, ext)
 	}
+
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %v", ErrManifestReadOnly, path, err)
 	}
+
 	if info.IsDir() {
 		return "", fmt.Errorf("%w: %s is a directory", ErrManifestReadOnly, path)
 	}
+
 	if info.Mode().Perm()&0o200 == 0 {
 		return "", fmt.Errorf("%w: %s is not writable", ErrManifestReadOnly, path)
 	}
+
 	return path, nil
 }
 
@@ -185,10 +206,12 @@ func parseManifest(path, content string) (*warp.MCP, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse MCP manifest %s: %w", path, err)
 	}
+
 	m, ok := res.Resource.(*warp.MCP)
 	if !ok {
 		return nil, fmt.Errorf("MCP manifest %s does not declare an MCP resource", path)
 	}
+
 	return m, nil
 }
 
@@ -213,10 +236,12 @@ func splitManifestFrontMatter(path, content string) (frontMatter, body string, w
 	if ext := strings.ToLower(filepath.Ext(path)); ext != ".md" {
 		return content, "", false, nil
 	}
+
 	parts := strings.SplitN(content, "---", 3)
 	if len(parts) < 3 || strings.TrimSpace(parts[0]) != "" {
 		return "", "", false, fmt.Errorf("MCP manifest %s has no YAML front matter to edit", path)
 	}
+
 	return parts[1], strings.TrimPrefix(parts[2], "\n"), true, nil
 }
 
@@ -231,9 +256,11 @@ func joinManifestFrontMatter(frontMatter, body string, wrapped bool) string {
 	out.WriteString("---\n")
 	out.WriteString(trimmed)
 	out.WriteString("\n---\n")
+
 	if body != "" {
 		out.WriteString(strings.TrimPrefix(body, "\n"))
 	}
+
 	return out.String()
 }
 
@@ -251,12 +278,14 @@ func editPolicyYAML(content, path, section, value string) (string, PolicyChange,
 	if err := yaml.Unmarshal([]byte(frontMatter), &doc); err != nil {
 		return "", PolicyChange{}, fmt.Errorf("parse YAML in %s: %w", path, err)
 	}
+
 	if len(doc.Content) == 0 {
 		return "", PolicyChange{}, fmt.Errorf("YAML document in %s is empty", path)
 	}
 
 	change := PolicyChange{Section: section}
 	sectionNode := mappingValue(mappingValue(doc.Content[0], "spec"), "policies")
+
 	filter := mappingValue(sectionNode, section)
 	if filter == nil {
 		// The manifest declares no filter for this section, so every item is
@@ -269,6 +298,7 @@ func editPolicyYAML(content, path, section, value string) (string, PolicyChange,
 			if strings.TrimSpace(item.Value) == value {
 				seq.Content = slices.Delete(seq.Content, i, i+1)
 				change.RemovedExclude = value
+
 				break
 			}
 		}
@@ -277,7 +307,11 @@ func editPolicyYAML(content, path, section, value string) (string, PolicyChange,
 	// When an include allowlist is active and does not already match value, the
 	// value must also be appended to include — even if an exact exclude entry was
 	// just removed — so the resulting policy permits it.
-	if include := mappingValue(filter, "include"); include != nil && include.Kind == yaml.SequenceNode && len(include.Content) > 0 && !includeAllows(include, value) {
+	if include := mappingValue(
+		filter,
+		"include",
+	); include != nil && include.Kind == yaml.SequenceNode && len(include.Content) > 0 &&
+		!includeAllows(include, value) {
 		include.Content = append(include.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
 		change.Included = true
 	}
@@ -290,12 +324,15 @@ func editPolicyYAML(content, path, section, value string) (string, PolicyChange,
 	var out strings.Builder
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
+
 	if err := enc.Encode(&doc); err != nil {
 		return "", PolicyChange{}, fmt.Errorf("encode updated manifest %s: %w", path, err)
 	}
+
 	if err := enc.Close(); err != nil {
 		return "", PolicyChange{}, fmt.Errorf("encode updated manifest %s: %w", path, err)
 	}
+
 	return joinManifestFrontMatter(out.String(), body, wrapped), change, nil
 }
 
@@ -307,6 +344,7 @@ var ErrNoSafePolicyEdit = errors.New("no safe policy edit")
 // patterns that still match it so the user knows what to narrow by hand.
 func cannotPermitError(path, section, value string, def *warp.MCP) error {
 	var patterns []string
+
 	if filter := policyFilter(def, section); filter != nil {
 		for _, pattern := range filter.Exclude {
 			if pattern = strings.TrimSpace(pattern); pattern != "" {
@@ -314,12 +352,26 @@ func cannotPermitError(path, section, value string, def *warp.MCP) error {
 			}
 		}
 	}
+
 	if len(patterns) == 0 {
-		return fmt.Errorf("%w: cannot permit %q in %s: spec.policies.%s blocks it in a way that has no safe automatic edit",
-			ErrNoSafePolicyEdit, value, path, section)
+		return fmt.Errorf(
+			"%w: cannot permit %q in %s: spec.policies.%s blocks it in a way that has no safe automatic edit",
+			ErrNoSafePolicyEdit,
+			value,
+			path,
+			section,
+		)
 	}
-	return fmt.Errorf("%w: cannot permit %q in %s: spec.policies.%s.exclude still matches it through %s; narrow that pattern in the manifest",
-		ErrNoSafePolicyEdit, value, path, section, strings.Join(patterns, ", "))
+
+	return fmt.Errorf(
+		"%w: cannot permit %q in %s: spec.policies.%s.exclude still matches it through %s; narrow that "+
+			"pattern in the manifest",
+		ErrNoSafePolicyEdit,
+		value,
+		path,
+		section,
+		strings.Join(patterns, ", "),
+	)
 }
 
 // policyFilter returns the filter a manifest declares for one policy section.
@@ -327,6 +379,7 @@ func policyFilter(def *warp.MCP, section string) *warp.ResourceFilter {
 	if def == nil || def.Spec.Policies == nil {
 		return nil
 	}
+
 	switch section {
 	case policyKeyTools:
 		return def.Spec.Policies.Tools
@@ -349,6 +402,7 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 			return node.Content[i+1]
 		}
 	}
+
 	return nil
 }
 
@@ -357,12 +411,14 @@ func includeAllows(seq *yaml.Node, value string) bool {
 	if seq == nil || len(seq.Content) == 0 {
 		return true
 	}
+
 	patterns := make([]string, 0, len(seq.Content))
 	for _, item := range seq.Content {
 		if v := strings.TrimSpace(item.Value); v != "" {
 			patterns = append(patterns, v)
 		}
 	}
+
 	if len(patterns) == 0 {
 		return true
 	}
@@ -373,5 +429,6 @@ func includeAllows(seq *yaml.Node, value string) bool {
 			},
 		},
 	}
+
 	return probe.AllowsTool(value)
 }

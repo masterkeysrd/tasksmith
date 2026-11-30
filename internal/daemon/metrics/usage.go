@@ -56,17 +56,20 @@ func group(m map[string]*api.UsageGroup, key string) *api.UsageGroup {
 		g = &api.UsageGroup{Key: key}
 		m[key] = g
 	}
+
 	return g
 }
 
 func addLLM(g *api.UsageGroup, r Record) {
 	g.Calls++
+
 	switch {
 	case r.Attr(api.AttrBilling) == BillingQuota:
 		g.QuotaCalls++
 	case r.Attr(api.AttrPriced) != "true":
 		g.UnpricedCalls++
 	}
+
 	if r.Status != StatusOK {
 		g.Errors++
 	}
@@ -78,6 +81,7 @@ func addLLM(g *api.UsageGroup, r Record) {
 	g.CostNano += r.Value(api.CostTotal)
 	g.CostCacheReadNano += r.Value(api.CostCacheRead)
 	g.CostCacheWriteNano += r.Value(api.CostCacheWrite)
+
 	g.DurationMS += r.Value(api.LatencyDuration)
 	if r.Value(api.TokensInput) > api.LargeContextTokens {
 		g.LargeContextCostNano += r.Value(api.CostTotal)
@@ -90,6 +94,7 @@ func (u *Usage) tool(name string) *api.ToolUsage {
 		t = &api.ToolUsage{Tool: name}
 		u.tools[name] = t
 	}
+
 	return t
 }
 
@@ -100,14 +105,17 @@ func (u *Usage) Apply(e Entry) {
 		if u.firstAt.IsZero() || e.CreatedAt.Before(u.firstAt) {
 			u.firstAt = e.CreatedAt
 		}
+
 		if e.CreatedAt.After(u.lastAt) {
 			u.lastAt = e.CreatedAt
 		}
 	}
+
 	switch e.Kind {
 	case api.KindLLMCall:
 		addLLM(&u.totals, e.Record)
 		addLLM(group(u.models, e.Attr(api.AttrProvider)+"/"+e.Attr(api.AttrModel)), e.Record)
+
 		tier := e.Attr(api.AttrCostTier)
 		if tier == "" {
 			tier = BaseTierKey
@@ -120,10 +128,12 @@ func (u *Usage) Apply(e Entry) {
 			u.review = &api.UsagePermissionReview{Outcomes: map[string]int64{}}
 		}
 		u.review.Reviews++
+
 		outcome := e.Attr(api.AttrOutcome)
 		if outcome == "" {
 			outcome = "error"
 		}
+
 		u.review.Outcomes[outcome]++
 		if outcome == ReviewOutcomeApproved {
 			u.review.Approved++
@@ -134,6 +144,7 @@ func (u *Usage) Apply(e Entry) {
 	case api.KindToolCall:
 		t := u.tool(e.Attr(api.AttrTool))
 		t.Calls++
+
 		switch e.Status {
 		case StatusError:
 			t.Errors++
@@ -151,6 +162,7 @@ func (u *Usage) Apply(e Entry) {
 		}
 		u.changes.LinesAdded += e.Value(api.LinesAdded)
 		u.changes.LinesRemoved += e.Value(api.LinesRemoved)
+
 		u.changes.Files += e.Value(api.FilesChanged)
 		if tool := e.Attr(api.AttrTool); tool != "" {
 			t := u.tool(tool)
@@ -169,6 +181,7 @@ func (u *Usage) applyCache(e Entry) {
 		h = &cacheHistory{}
 		u.cacheHistory[e.SessionID] = h
 	}
+
 	switch Purpose(e.Attr(api.AttrPurpose)) {
 	case api.PurposeCompaction:
 		h.compactedSince = true
@@ -176,6 +189,7 @@ func (u *Usage) applyCache(e Entry) {
 		read := e.Value(api.TokensCacheRead)
 		u.cache.Requests++
 		u.cache.InputTokens += e.Value(api.TokensInput)
+
 		u.cache.CacheReadTokens += read
 		if h.havePrev && read < h.prevCacheRead {
 			if h.compactedSince {
@@ -217,6 +231,7 @@ func clonePermissionReview(r *api.UsagePermissionReview) *api.UsagePermissionRev
 	}
 	cp := *r
 	cp.Outcomes = maps.Clone(r.Outcomes)
+
 	return &cp
 }
 
@@ -226,6 +241,7 @@ func sortedGroups(m map[string]*api.UsageGroup) []api.UsageGroup {
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+
 	return out
 }
 
@@ -238,8 +254,10 @@ func sortedTools(m map[string]*api.ToolUsage) []api.ToolUsage {
 		if out[i].Calls != out[j].Calls {
 			return out[i].Calls > out[j].Calls
 		}
+
 		return out[i].Tool < out[j].Tool
 	})
+
 	return out
 }
 
@@ -273,9 +291,11 @@ ORDER BY r.created_at, r.id`, sessionID, sessionID)
 			&e.TurnID, &e.MessageID, &e.Agent, &attrsJSON, &metric, &value); err != nil {
 			return nil, fmt.Errorf("metrics: scan entry: %w", err)
 		}
+
 		if cur == nil || cur.ID != e.ID {
 			e.Kind, e.Status = Kind(kind), Status(st)
 			e.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+
 			attrs, err := decodeAttrs(attrsJSON)
 			if err != nil {
 				return nil, err
@@ -284,10 +304,12 @@ ORDER BY r.created_at, r.id`, sessionID, sessionID)
 			out = append(out, e)
 			cur = &out[len(out)-1]
 		}
+
 		if metric != nil && value != nil {
 			cur.Measurements = append(cur.Measurements, Measurement{Metric: Metric(*metric), Value: *value})
 		}
 	}
+
 	return out, rows.Err()
 }
 
@@ -296,10 +318,12 @@ func (s *Store) SessionUsage(ctx context.Context, sessionID string) (api.Session
 	if err := s.Flush(ctx); err != nil {
 		return api.SessionUsage{}, err
 	}
+
 	u, err := s.loadUsage(ctx, sessionID)
 	if err != nil {
 		return api.SessionUsage{}, err
 	}
+
 	return u.Snapshot(), nil
 }
 
@@ -308,10 +332,12 @@ func (s *Store) loadUsage(ctx context.Context, sessionID string) (*Usage, error)
 	if err != nil {
 		return nil, err
 	}
+
 	u := NewUsage(sessionID)
 	for _, e := range entries {
 		u.Apply(e)
 	}
+
 	return u, nil
 }
 
@@ -330,15 +356,22 @@ func sumAggregates(ms ...Metric) []api.MetricsAggregate {
 			Func:   api.AggSum,
 		}
 	}
+
 	return out
 }
 
 // llmGroups runs an llm_call query grouped by dim (and bucket) and returns the
 // groups in key order plus their combined totals.
-func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string, groupKey func(api.MetricsRow) string) ([]api.UsageGroup, api.UsageGroup, error) {
+func (s *Store) llmGroups(
+	ctx context.Context,
+	base api.MetricsQuery,
+	dim string,
+	groupKey func(api.MetricsRow) string,
+) ([]api.UsageGroup, api.UsageGroup, error) {
 	q := base
 	q.Kind = string(api.KindLLMCall)
 	q.Aggregates = sumAggregates(llmMetrics...)
+
 	q.GroupBy = []string{
 		api.AttrPrefix + api.AttrPriced,
 		api.AttrPrefix + api.AttrBilling,
@@ -347,6 +380,7 @@ func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string
 	if dim != "" {
 		q.GroupBy = append([]string{dim}, q.GroupBy...)
 	}
+
 	res, err := RunQuery(ctx, s.db, q)
 	if err != nil {
 		return nil, api.UsageGroup{}, err
@@ -354,14 +388,17 @@ func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string
 	index := map[string]*api.UsageGroup{}
 	var order []string
 	var total api.UsageGroup
+
 	for _, row := range res.Rows {
 		key := groupKey(row)
+
 		g, ok := index[key]
 		if !ok {
 			g = &api.UsageGroup{Key: key}
 			index[key] = g
 			order = append(order, key)
 		}
+
 		for _, t := range []*api.UsageGroup{g, &total} {
 			t.Calls += row.Count
 			if row.Group[api.AttrPrefix+api.AttrBilling] == BillingQuota {
@@ -369,6 +406,7 @@ func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string
 			} else if row.Group[api.AttrPrefix+api.AttrPriced] != "true" {
 				t.UnpricedCalls += row.Count
 			}
+
 			if row.Group["status"] != string(StatusOK) {
 				t.Errors += row.Count
 			}
@@ -384,10 +422,12 @@ func (s *Store) llmGroups(ctx context.Context, base api.MetricsQuery, dim string
 		}
 	}
 	sort.Strings(order)
+
 	groups := make([]api.UsageGroup, len(order))
 	for i, k := range order {
 		groups[i] = *index[k]
 	}
+
 	return groups, total, nil
 }
 
@@ -397,6 +437,7 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 		return api.UsageSummary{}, err
 	}
 	filter := api.MetricsFilter{}
+
 	switch req.Scope {
 	case api.UsageScopeWorkspace:
 		filter.WorkspaceRoot = workspaceRoot
@@ -409,6 +450,7 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 		dim    string
 		bucket api.Bucket
 	)
+
 	switch req.GroupBy {
 	case api.UsageGroupByModel:
 		dim = api.AttrPrefix + api.AttrModel
@@ -435,6 +477,7 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 	out := api.UsageSummary{Scope: req.Scope, GroupBy: req.GroupBy, Since: req.Since, Until: req.Until}
 
 	var err error
+
 	out.Groups, out.Totals, err = s.llmGroups(ctx, base, dim, func(row api.MetricsRow) string {
 		switch {
 		case dim != "":
@@ -442,10 +485,12 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 			if key == "" && req.GroupBy == api.UsageGroupByTier {
 				return BaseTierKey
 			}
+
 			return key
 		case bucket != "" && bucket != api.BucketNone:
 			return row.Bucket.Format("2006-01-02")
 		}
+
 		return ""
 	})
 	if err != nil {
@@ -453,8 +498,12 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 	}
 
 	if req.Scope == api.UsageScopeGlobal {
-		out.Workspaces, _, err = s.llmGroups(ctx, api.MetricsQuery{Filter: filter, Since: req.Since, Until: req.Until}, "workspace_root",
-			func(row api.MetricsRow) string { return row.Group["workspace_root"] })
+		out.Workspaces, _, err = s.llmGroups(
+			ctx,
+			api.MetricsQuery{Filter: filter, Since: req.Since, Until: req.Until},
+			"workspace_root",
+			func(row api.MetricsRow) string { return row.Group["workspace_root"] },
+		)
 		if err != nil {
 			return api.UsageSummary{}, err
 		}
@@ -466,8 +515,13 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 			until = time.Now().UTC()
 		}
 		span := until.Sub(req.Since)
-		_, prev, err := s.llmGroups(ctx, api.MetricsQuery{Filter: filter, Since: req.Since.Add(-span), Until: req.Since}, "",
-			func(api.MetricsRow) string { return "" })
+
+		_, prev, err := s.llmGroups(
+			ctx,
+			api.MetricsQuery{Filter: filter, Since: req.Since.Add(-span), Until: req.Since},
+			"",
+			func(api.MetricsRow) string { return "" },
+		)
 		if err != nil {
 			return api.UsageSummary{}, err
 		}
@@ -477,9 +531,11 @@ func (s *Store) Summary(ctx context.Context, workspaceRoot string, req api.Usage
 	if err := s.summarizeSessions(ctx, base, &out); err != nil {
 		return api.UsageSummary{}, err
 	}
+
 	if err := s.summarizeTools(ctx, base, &out); err != nil {
 		return api.UsageSummary{}, err
 	}
+
 	return out, nil
 }
 
@@ -489,11 +545,13 @@ func (s *Store) summarizeSessions(ctx context.Context, base api.MetricsQuery, ou
 	q.Kind = string(api.KindLLMCall)
 	q.Aggregates = sumAggregates(api.CostTotal)
 	q.GroupBy = []string{"session_id", "workspace_root"}
+
 	res, err := RunQuery(ctx, s.db, q)
 	if err != nil {
 		return err
 	}
 	var sessions []api.UsageSession
+
 	for _, row := range res.Rows {
 		id := row.Group["session_id"]
 		if id == "" {
@@ -506,10 +564,12 @@ func (s *Store) summarizeSessions(ctx context.Context, base api.MetricsQuery, ou
 	}
 	out.Sessions = int64(len(sessions))
 	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].CostNano > sessions[j].CostNano })
+
 	if len(sessions) > topSessionsLimit {
 		sessions = sessions[:topSessionsLimit]
 	}
 	out.TopSessions = sessions
+
 	return nil
 }
 
@@ -521,21 +581,25 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		{Metric: string(api.LatencyDuration), Func: api.AggSum},
 	}
 	q.GroupBy = []string{api.AttrPrefix + api.AttrTool, "status"}
+
 	res, err := RunQuery(ctx, s.db, q)
 	if err != nil {
 		return err
 	}
 	byTool := map[string]*api.ToolUsage{}
+
 	get := func(name string) *api.ToolUsage {
 		t, ok := byTool[name]
 		if !ok {
 			t = &api.ToolUsage{Tool: name}
 			byTool[name] = t
 		}
+
 		return t
 	}
 	for _, row := range res.Rows {
 		t := get(row.Group[api.AttrPrefix+api.AttrTool])
+
 		t.Calls += row.Count
 		switch Status(row.Group["status"]) {
 		case StatusError:
@@ -553,10 +617,12 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		{Metric: string(api.LatencyDuration), Func: api.AggMax},
 	}
 	maxQ.GroupBy = []string{api.AttrPrefix + api.AttrTool}
+
 	maxRes, err := RunQuery(ctx, s.db, maxQ)
 	if err != nil {
 		return err
 	}
+
 	for _, row := range maxRes.Rows {
 		get(row.Group[api.AttrPrefix+api.AttrTool]).MaxDurationMS = row.Values[string(api.LatencyDuration)]
 	}
@@ -569,16 +635,19 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		api.AttrPrefix + api.AttrTool,
 		api.AttrPrefix + api.AttrRevert,
 	}
+
 	cres, err := RunQuery(ctx, s.db, cq)
 	if err != nil {
 		return err
 	}
+
 	for _, row := range cres.Rows {
 		if row.Group[api.AttrPrefix+api.AttrRevert] == "true" {
 			continue
 		}
 		out.Changes.LinesAdded += row.Values[string(api.LinesAdded)]
 		out.Changes.LinesRemoved += row.Values[string(api.LinesRemoved)]
+
 		out.Changes.Files += row.Values[string(api.FilesChanged)]
 		if name := row.Group[api.AttrPrefix+api.AttrTool]; name != "" {
 			t := get(name)
@@ -587,6 +656,7 @@ func (s *Store) summarizeTools(ctx context.Context, base api.MetricsQuery, out *
 		}
 	}
 	out.Tools = sortedTools(byTool)
+
 	return nil
 }
 
@@ -603,7 +673,13 @@ func (s *Store) TurnUsage(ctx context.Context, turnIDs ...string) (api.UsageGrou
 	if err := s.Flush(ctx); err != nil {
 		return api.UsageGroup{}, err
 	}
-	_, total, err := s.llmGroups(ctx, api.MetricsQuery{Filter: api.MetricsFilter{TurnIDs: turnIDs}}, "", func(api.MetricsRow) string { return "" })
+	_, total, err := s.llmGroups(
+		ctx,
+		api.MetricsQuery{Filter: api.MetricsFilter{TurnIDs: turnIDs}},
+		"",
+		func(api.MetricsRow) string { return "" },
+	)
+
 	return total, err
 }
 
@@ -630,10 +706,12 @@ func (l *Live) Store() *Store { return l.store }
 // Record attributes and stores r, then updates and publishes live totals.
 func (l *Live) Record(ctx context.Context, r Record) error {
 	e := NewEntry(ctx, r)
+
 	ids := []string{}
 	if e.SessionID != "" {
 		ids = append(ids, e.SessionID)
 	}
+
 	if e.ParentSessionID != "" {
 		ids = append(ids, e.ParentSessionID)
 	}
@@ -642,11 +720,13 @@ func (l *Live) Record(ctx context.Context, r Record) error {
 	if err != nil {
 		return err
 	}
+
 	if l.publish != nil {
 		for id, usage := range updates {
 			l.publish(id, usage)
 		}
 	}
+
 	return nil
 }
 
@@ -659,6 +739,7 @@ func (l *Live) record(ctx context.Context, e Entry, ids []string) (map[string]ap
 			return nil, err
 		}
 	}
+
 	if err := l.store.Write(e); err != nil {
 		return nil, err
 	}
@@ -669,6 +750,7 @@ func (l *Live) record(ctx context.Context, e Entry, ids []string) (map[string]ap
 		u.Apply(e)
 		updates[id] = u.Snapshot()
 	}
+
 	return updates, nil
 }
 
@@ -682,14 +764,17 @@ func (l *Live) ensureLocked(ctx context.Context, sessionID string) error {
 	if _, ok := l.sessions[sessionID]; ok {
 		return nil
 	}
+
 	if err := l.store.Flush(ctx); err != nil {
 		return err
 	}
+
 	u, err := l.store.loadUsage(ctx, sessionID)
 	if err != nil {
 		return err
 	}
 	l.sessions[sessionID] = u
+
 	return nil
 }
 
@@ -697,9 +782,11 @@ func (l *Live) ensureLocked(ctx context.Context, sessionID string) error {
 func (l *Live) SessionUsage(ctx context.Context, sessionID string) (api.SessionUsage, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	if err := l.ensureLocked(ctx, sessionID); err != nil {
 		return api.SessionUsage{}, err
 	}
+
 	return l.sessions[sessionID].Snapshot(), nil
 }
 

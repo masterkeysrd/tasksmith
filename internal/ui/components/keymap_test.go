@@ -31,11 +31,13 @@ func TestUseKeyMap(t *testing.T) {
 				{Hint: "mouse", Label: "Click", OnPress: record("no keys")},
 				{Label: "no hint"},
 			}
+
 			probe := trail.SimpleFC("KeyMapProbe", func() trail.Node {
 				bindings := UseKeyMap(actions, tc.active)
 				if !tc.active && bindings != nil {
 					t.Errorf("inactive bindings = %#v, want nil", bindings)
 				}
+
 				return KeyboardHint(KeyboardHintProps{Bindings: bindings})
 			})
 			if got := testutils.Render(t, probe(), 100, 10); got != tc.wantHints {
@@ -44,6 +46,7 @@ func TestUseKeyMap(t *testing.T) {
 			app := testutils.NewApp(t, probe(), 100, 10)
 			app.Press(key.Key{Code: key.KeyEscape})
 			app.Type("adh?z")
+
 			if calls != tc.wantCalls {
 				t.Fatalf("got handlers %q, want %q", calls, tc.wantCalls)
 			}

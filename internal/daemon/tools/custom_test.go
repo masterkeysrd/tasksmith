@@ -52,11 +52,13 @@ func customToolFixture(t *testing.T, manifests map[string]string, agent *warp.Ag
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	for name, content := range manifests {
 		if err := os.WriteFile(filepath.Join(toolsDir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	if err := os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(probeScript), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +67,7 @@ func customToolFixture(t *testing.T, manifests map[string]string, agent *warp.Ag
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -95,12 +98,14 @@ func customToolFixture(t *testing.T, manifests map[string]string, agent *warp.Ag
 	if err != nil {
 		t.Fatalf("tools.NewContainer: %v", err)
 	}
+
 	return dir, c
 }
 
 // probeResult parses the probe script output into argv and stdin byte count.
 func probeResult(t *testing.T, out string) (args []string, stdinBytes int) {
 	t.Helper()
+
 	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		switch {
 		case strings.HasPrefix(line, "argc="):
@@ -117,18 +122,22 @@ func probeResult(t *testing.T, out string) (args []string, stdinBytes int) {
 			t.Fatalf("unexpected probe output line %q in:\n%s", line, out)
 		}
 	}
+
 	return args, stdinBytes
 }
 
 func mustExec(t *testing.T, c tools.Container, name string, args map[string]any) string {
 	t.Helper()
+
 	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "call-" + name, Name: name, Args: args})
 	if err != nil {
 		t.Fatalf("Execute(%s): %v", name, err)
 	}
+
 	if res.IsError {
 		t.Fatalf("Execute(%s) returned error: %s", name, res.Content.Text())
 	}
+
 	return res.Content.Text()
 }
 
@@ -185,6 +194,7 @@ spec:
 	if len(inArgs) != 1 || inArgs[0] != "hello custom" {
 		t.Errorf("probe_input argv = %v, want [hello custom]", inArgs)
 	}
+
 	if inStdin != 0 {
 		t.Errorf("probe_input stdin_bytes = %d, want 0 (arguments went to argv)", inStdin)
 	}
@@ -194,6 +204,7 @@ spec:
 	if len(shortArgs) != 1 || shortArgs[0] != "hello custom" {
 		t.Errorf("probe_shorthand argv = %v, want [hello custom]", shortArgs)
 	}
+
 	if shortStdin != 0 {
 		t.Errorf("probe_shorthand stdin_bytes = %d, want 0", shortStdin)
 	}
@@ -203,10 +214,12 @@ spec:
 	if len(stdinArgs) != 0 {
 		t.Errorf("probe_stdin argv = %v, want no arguments", stdinArgs)
 	}
+
 	raw, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if stdinBytes != len(raw) {
 		t.Errorf("probe_stdin stdin_bytes = %d, want %d (JSON payload)", stdinBytes, len(raw))
 	}
@@ -319,15 +332,19 @@ spec:
 	if err != nil {
 		t.Fatalf("Prepare(probe_input): %v", err)
 	}
+
 	if plan.Action != api.ActionRead || plan.Safety != api.SafetySafe || !plan.ReadOnly {
 		t.Errorf("probe_input plan posture = %+v, want read/safe/readonly", plan)
 	}
+
 	if plan.Target != "sh probe.sh hello" {
 		t.Errorf("probe_input Target = %q, want \"sh probe.sh hello\"", plan.Target)
 	}
+
 	if strings.Contains(plan.Target, "/etc/passwd") {
 		t.Errorf("probe_input Target leaked an argument path: %q", plan.Target)
 	}
+
 	if plan.Summary != "Probe sh probe.sh hello" {
 		t.Errorf("probe_input Summary = %q, want userHint rendered with the command", plan.Summary)
 	}
@@ -336,9 +353,11 @@ spec:
 	if err != nil {
 		t.Fatalf("Prepare(dangerous_tool): %v", err)
 	}
+
 	if dangerousPlan.Action != api.ActionExec || dangerousPlan.Safety != api.SafetyUnsafe || dangerousPlan.ReadOnly {
 		t.Errorf("dangerous_tool plan = %+v, want exec/unsafe/not-readonly", dangerousPlan)
 	}
+
 	if dangerousPlan.Summary != "Run dangerous tool" {
 		t.Errorf("dangerous_tool Summary = %q, want the literal userHint", dangerousPlan.Summary)
 	}
@@ -347,6 +366,7 @@ spec:
 	if err != nil {
 		t.Fatalf("Prepare(net_tool): %v", err)
 	}
+
 	if netPlan.Action != api.ActionRead || netPlan.Safety == api.SafetySafe || !netPlan.ReadOnly {
 		t.Errorf("net_tool plan = %+v, want read/unsafe-or-unknown/readonly", netPlan)
 	}
@@ -410,13 +430,16 @@ Needs {{.UndefinedThing}} to work.
 	if !ok {
 		t.Fatal("context_tool not registered")
 	}
+
 	desc := def.Definition().Description
 	if !strings.Contains(desc, "linter-agent") {
 		t.Errorf("description = %q, want it to render {{.Agent.Name}}", desc)
 	}
+
 	if !strings.Contains(desc, filepath.Base(dir)) {
 		t.Errorf("description = %q, want it to render {{.WorkspaceDir}} (%s)", desc, dir)
 	}
+
 	if strings.Contains(desc, "{{") {
 		t.Errorf("description = %q, want all templates resolved", desc)
 	}
@@ -426,6 +449,7 @@ Needs {{.UndefinedThing}} to work.
 	if !ok {
 		t.Fatal("opaque_body not registered")
 	}
+
 	if got := opaque.Definition().Description; got != "Plain instructions with no templates at all." {
 		t.Errorf("opaque_body description = %q, want the raw body", got)
 	}
@@ -436,6 +460,7 @@ Needs {{.UndefinedThing}} to work.
 	if !ok {
 		t.Fatal("unknown_var not registered")
 	}
+
 	if got := unknown.Definition().Description; got != "Needs {{.UndefinedThing}} to work." {
 		t.Errorf("unknown_var description = %q, want the raw body instead of an unresolved render", got)
 	}
@@ -479,13 +504,21 @@ spec:
 	_, c := customToolFixture(t, manifests, nil)
 
 	// Missing a required inputSchema property fails validation in both phases.
-	if _, err := c.Prepare(context.Background(), &message.ToolCall{ID: "v1", Name: "strict_tool", Args: map[string]any{}}); err == nil {
+	if _, err := c.Prepare(
+		context.Background(),
+		&message.ToolCall{ID: "v1", Name: "strict_tool", Args: map[string]any{}},
+	); err == nil {
 		t.Error("Prepare(strict_tool) with missing required argument = nil error, want validation error")
 	}
-	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "v2", Name: "strict_tool", Args: map[string]any{}})
+
+	res, err := c.Execute(
+		context.Background(),
+		&message.ToolCall{ID: "v2", Name: "strict_tool", Args: map[string]any{}},
+	)
 	if err != nil {
 		t.Fatalf("Execute(strict_tool): %v", err)
 	}
+
 	if !res.IsError {
 		t.Errorf("Execute(strict_tool) with missing required argument: IsError = false, want true")
 	}
@@ -500,6 +533,7 @@ spec:
 	if err != nil {
 		t.Fatalf("Execute(exit_tool): %v", err)
 	}
+
 	if !failRes.IsError || !strings.Contains(failRes.Content.Text(), "kaboom") {
 		t.Errorf("exit_tool result = %+v, want IsError with stderr 'kaboom'", failRes)
 	}
@@ -532,19 +566,32 @@ spec:
 
 	// The argument is optional per inputSchema, so validation passes but the
 	// rendered command would contain an unresolved placeholder.
-	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "m1", Name: "optional_arg", Args: map[string]any{}})
+	res, err := c.Execute(
+		context.Background(),
+		&message.ToolCall{ID: "m1", Name: "optional_arg", Args: map[string]any{}},
+	)
 	if err != nil {
 		t.Fatalf("Execute(optional_arg): %v", err)
 	}
+
 	if !res.IsError {
 		t.Fatalf("Execute(optional_arg) = %q, want an error for the unresolved template argument", res.Content.Text())
 	}
+
 	if strings.Contains(res.Content.Text(), "<no value>") {
 		t.Errorf("Execute(optional_arg) leaked the placeholder to the model: %q", res.Content.Text())
 	}
 
 	// Supplying the argument makes the same tool succeed.
-	if out := mustExec(t, c, "optional_arg", map[string]any{"extra": "provided"}); !strings.Contains(out, "arg=provided") {
+	if out := mustExec(
+		t,
+		c,
+		"optional_arg",
+		map[string]any{"extra": "provided"},
+	); !strings.Contains(
+		out,
+		"arg=provided",
+	) {
 		t.Errorf("optional_arg output = %q, want the provided argument on the command line", out)
 	}
 }
@@ -568,10 +615,14 @@ spec:
 	}
 	_, c := customToolFixture(t, manifests, nil)
 
-	_, err := c.Prepare(context.Background(), &message.ToolCall{ID: "b1", Name: "broken_tool", Args: map[string]any{"message": "x"}})
+	_, err := c.Prepare(
+		context.Background(),
+		&message.ToolCall{ID: "b1", Name: "broken_tool", Args: map[string]any{"message": "x"}},
+	)
 	if err == nil {
 		t.Fatal("Prepare(broken_tool) = nil error, want a command render error")
 	}
+
 	if !strings.Contains(err.Error(), "broken_tool") {
 		t.Errorf("Prepare(broken_tool) error = %v, want it to name the tool", err)
 	}
@@ -608,10 +659,12 @@ spec:
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
 	}
+
 	toolsDir := filepath.Join(dir, ".agents", "tools")
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	for name, content := range manifests {
 		if err := os.WriteFile(filepath.Join(toolsDir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -622,6 +675,7 @@ spec:
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -629,6 +683,7 @@ spec:
 	t.Cleanup(func() { _ = sb.Close() })
 
 	tracker := std.NewMemoryTracker()
+
 	stdLib, err := std.New(std.Config{Sandbox: sb, Tracker: tracker, Logger: log.Default()})
 	if err != nil {
 		t.Fatalf("std.New: %v", err)
@@ -638,7 +693,10 @@ spec:
 
 	// Writing through Std puts the file under tracking, as it does in a real
 	// session where the agent authored a file before a tool rewrites it.
-	if _, err := stdLib.Write(context.Background(), std.WriteRequest{Path: "notes.txt", Content: "original\n", Force: true}); err != nil {
+	if _, err := stdLib.Write(
+		context.Background(),
+		std.WriteRequest{Path: "notes.txt", Content: "original\n", Force: true},
+	); err != nil {
 		t.Fatalf("Std.Write: %v", err)
 	}
 
@@ -659,19 +717,25 @@ spec:
 	}
 
 	var sawExternal bool
+
 	for _, ch := range tracker.Changes() {
 		if ch.Path == "notes.txt" && ch.Source == api.SourceExternal && ch.Kind == api.KindModified {
 			sawExternal = true
 		}
 	}
+
 	if !sawExternal {
-		t.Fatalf("expected an external modification of notes.txt recorded after custom tool execution, got %+v", tracker.Changes())
+		t.Fatalf(
+			"expected an external modification of notes.txt recorded after custom tool execution, got %+v",
+			tracker.Changes(),
+		)
 	}
 
 	hash, ok := tracker.LastHash("notes.txt")
 	if !ok {
 		t.Fatal("expected notes.txt to remain tracked after custom tool execution")
 	}
+
 	want := sha256Hex("rewritten\n")
 	if hash != want {
 		t.Fatalf("tracker hash = %q, want post-write hash %q (external change was not synced)", hash, want)

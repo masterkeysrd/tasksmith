@@ -41,9 +41,11 @@ func TestShortenHomePath(t *testing.T) {
 	if shortened := ShortenHomePath(filepath.Join(home, "projects", "tasksmith")); !strings.HasPrefix(shortened, "~") {
 		t.Errorf("expected ~ prefix for home path, got %q", shortened)
 	}
+
 	if got := ShortenHomePath(home); got != "~" {
 		t.Errorf("expected ~ for exact home, got %q", got)
 	}
+
 	if got := ShortenHomePath("/other/path"); got != "/other/path" {
 		t.Errorf("expected unchanged non-home path, got %q", got)
 	}
@@ -92,6 +94,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 				Branch:      tt.branch,
 				SandboxMode: tt.mode,
 			}
+
 			out := testutils.Render(t, Header(HeaderProps{HeaderData: data}), 80, 12)
 			if !strings.HasSuffix(strings.TrimSpace(out), tt.want) {
 				t.Errorf("expected workspace line ending in %q, got:\n%s", tt.want, out)
@@ -102,6 +105,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 
 func TestHeaderRestricted(t *testing.T) {
 	data := store.HeaderData{Workspace: "repo", SandboxMode: api.SandboxNative, IsRestricted: true}
+
 	out := testutils.Render(t, Header(HeaderProps{HeaderData: data}), 80, 12)
 	if !strings.Contains(out, "native sandbox · restricted (read-only)") {
 		t.Fatal(out)
@@ -112,6 +116,7 @@ func TestHeaderResolvedProvider(t *testing.T) {
 	store.ResetSession()
 	t.Cleanup(store.ResetSession)
 	store.SetSession(&api.Session{Model: &api.Model{Provider: "antigravity", Label: "Gemini 4 Neon"}})
+
 	out := testutils.Render(t, Header(HeaderProps{HeaderData: store.CurrentHeaderData()}), 80, 12)
 	if !strings.Contains(out, "Gemini 4 Neon (antigravity) with default effort") {
 		t.Fatalf("unexpected banner:\n%s", out)
@@ -170,6 +175,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 	if warn1Idx <= bannerIdx {
 		t.Errorf("expected warning 1 to appear after banner (banner=%d, warn1=%d)", bannerIdx, warn1Idx)
 	}
+
 	if warn2Idx <= warn1Idx {
 		t.Errorf("expected warning 2 to appear after warning 1 (warn1=%d, warn2=%d)", warn1Idx, warn2Idx)
 	}
@@ -186,16 +192,20 @@ func TestHeaderWithWarnings(t *testing.T) {
 			c := frame.CellAt(x, y)
 			if c.Content == "⚠" {
 				foundIcon = true
+
 				if c.Fg != expectedFg {
 					t.Errorf("expected warning icon color %v, got %v", expectedFg, c.Fg)
 				}
+
 				break
 			}
 		}
+
 		if foundIcon {
 			break
 		}
 	}
+
 	if !foundIcon {
 		t.Errorf("warning icon '⚠' not found in surface")
 	}
@@ -226,6 +236,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		Workspace:   "/workspace/project",
 		SandboxMode: "local",
 	}}))
+
 	text = env.Text()
 	if !strings.Contains(text, "/workspace/project · local sandbox") {
 		t.Errorf("expected workspace line with local sandbox suffix, got:\n%s", text)
@@ -237,6 +248,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		Thinking:  "high",
 		Workspace: "/workspace/project",
 	}}))
+
 	text = env.Text()
 	if strings.Contains(text, "sandbox") {
 		t.Errorf("expected no sandbox suffix before a session exists, got:\n%s", text)
@@ -282,13 +294,16 @@ func testHeaderThemeSwitching(t *testing.T) {
 			if c.Content == "T" {
 				textX, textY = x, y
 				initialFg = c.Fg
+
 				break
 			}
 		}
+
 		if textX != -1 {
 			break
 		}
 	}
+
 	if textX == -1 {
 		t.Fatalf("expected 'T' in rendered surface, got surface:\n%s", env.Text())
 	}
@@ -323,9 +338,11 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to get themes dir: %v", err)
 	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("failed to create themes dir: %v", err)
 	}
+
 	customJSON := `{
 		"name": "custom-header-test",
 		"extends": "dark",

@@ -28,6 +28,7 @@ var LoadSkillToolWidget = trail.FC("LoadSkillToolWidget", func(props LoadSkillTo
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	status := tool.Status
 	verb := "Loading Skill"
+
 	if failed {
 		status = store.ToolFailed
 		verb = "Failed to load Skill"
@@ -47,6 +48,7 @@ var LoadSkillToolWidget = trail.FC("LoadSkillToolWidget", func(props LoadSkillTo
 				Foreground(scheme.Color.Text.Primary),
 		}, trail.Text(name)))
 	}
+
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
 		headerNodes = append(headerNodes, stateSuffix)
 	}

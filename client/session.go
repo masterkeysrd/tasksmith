@@ -21,10 +21,12 @@ func (c *Client) PreviewSession(ctx context.Context, req api.PreviewSessionReque
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.SessionPreview
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/sessions/preview", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -33,10 +35,12 @@ func (c *Client) CreateSession(ctx context.Context, req api.CreateSessionRequest
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/sessions", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -45,10 +49,12 @@ func (c *Client) ListSessions(ctx context.Context) ([]api.Session, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Session
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/sessions", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -58,23 +64,31 @@ func (c *Client) GetSession(ctx context.Context, sessionID string) (*api.Session
 	if err != nil {
 		return nil, err
 	}
+
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // UpdateSession modifies session metadata (title, agent, model) on an existing session.
-func (c *Client) UpdateSession(ctx context.Context, sessionID string, req api.UpdateSessionRequest) (*api.Session, error) {
+func (c *Client) UpdateSession(
+	ctx context.Context,
+	sessionID string,
+	req api.UpdateSessionRequest,
+) (*api.Session, error) {
 	path, err := c.sessionEndpoint(sessionID, "")
 	if err != nil {
 		return nil, err
 	}
+
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodPatch, path, nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -84,6 +98,7 @@ func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodDelete, path, nil, nil, nil)
 }
 
@@ -95,10 +110,12 @@ func (c *Client) ForkSession(ctx context.Context, sessionID string, req api.Fork
 	if err != nil {
 		return nil, err
 	}
+
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodPost, path, nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -110,17 +127,21 @@ func (c *Client) LatestSession(ctx context.Context) (*api.Session, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.Session
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/sessions/latest", nil, nil, &out); err != nil {
 		var apiErr *api.Error
 		if errors.As(err, &apiErr) && apiErr.Kind == api.ErrKindNotFound {
 			return nil, nil
 		}
+
 		return nil, err
 	}
+
 	if strings.TrimSpace(out.ID) == "" {
 		return nil, nil
 	}
+
 	return &out, nil
 }
 
@@ -130,10 +151,12 @@ func (c *Client) Timeline(ctx context.Context, sessionID string) ([]api.Timeline
 	if err != nil {
 		return nil, err
 	}
+
 	var out []api.TimelineEntry
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -144,21 +167,29 @@ func (c *Client) Send(ctx context.Context, sessionID string, req api.SendRequest
 	if err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodPost, path, nil, req, nil)
 }
 
 // UploadMedia stores raw media bytes in the session's content-addressed
 // <session-dir>/media/<sha256> store and returns a lightweight descriptor.
-func (c *Client) UploadMedia(ctx context.Context, sessionID string, data []byte, mimeType, filename string) (*api.Media, error) {
+func (c *Client) UploadMedia(
+	ctx context.Context,
+	sessionID string,
+	data []byte,
+	mimeType, filename string,
+) (*api.Media, error) {
 	path, err := c.sessionEndpoint(sessionID, "/media")
 	if err != nil {
 		return nil, err
 	}
 	u := baseURL + path
+
 	q := url.Values{}
 	if strings.TrimSpace(filename) != "" {
 		q.Set("filename", strings.TrimSpace(filename))
 	}
+
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -168,9 +199,11 @@ func (c *Client) UploadMedia(ctx context.Context, sessionID string, data []byte,
 		return nil, fmt.Errorf("client: build request POST %s: %w", path, err)
 	}
 	req.Header.Set("Accept", "application/json")
+
 	if c.cwd != "" {
 		req.Header.Set(api.HeaderCWD, c.cwd)
 	}
+
 	if strings.TrimSpace(mimeType) == "" {
 		mimeType = "application/octet-stream"
 	}
@@ -192,6 +225,7 @@ func (c *Client) UploadMedia(ctx context.Context, sessionID string, data []byte,
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, fmt.Errorf("client: decode response POST %s: %w", path, err)
 	}
+
 	return &out, nil
 }
 
@@ -201,6 +235,7 @@ func (c *Client) Cancel(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodPost, path, nil, nil, nil)
 }
 
@@ -210,10 +245,12 @@ func (c *Client) Changes(ctx context.Context, sessionID string) ([]api.FileChang
 	if err != nil {
 		return nil, err
 	}
+
 	var out []api.FileChange
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -226,10 +263,12 @@ func (c *Client) DiffChange(ctx context.Context, sessionID, filePath, entryID st
 	q := url.Values{}
 	q.Set("path", filePath)
 	q.Set("entry_id", entryID)
+
 	var out api.DiffResponse
 	if err := c.doJSON(ctx, http.MethodGet, path, q, nil, &out); err != nil {
 		return "", err
 	}
+
 	return out.Diff, nil
 }
 
@@ -240,6 +279,7 @@ func (c *Client) Revert(ctx context.Context, sessionID string, req api.RevertReq
 	if err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodPost, path, nil, req, nil)
 }
 
@@ -249,10 +289,12 @@ func (c *Client) Tasks(ctx context.Context, sessionID string) ([]api.Task, error
 	if err != nil {
 		return nil, err
 	}
+
 	var out api.TasksResponse
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out.Tasks, nil
 }
 
@@ -262,10 +304,12 @@ func (c *Client) KillTask(ctx context.Context, sessionID, taskID string) error {
 	if taskID == "" {
 		return errors.New("client: task ID must not be empty")
 	}
+
 	path, err := c.sessionEndpoint(sessionID, "/tasks/"+url.PathEscape(taskID)+"/kill")
 	if err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodPost, path, nil, nil, nil)
 }
 
@@ -277,6 +321,7 @@ func (c *Client) StreamTaskOutput(ctx context.Context, sessionID, taskID string)
 			yield("", errors.New("client: task ID must not be empty"))
 			return
 		}
+
 		path, err := c.sessionEndpoint(sessionID, "/tasks/"+url.PathEscape(taskID)+"/output")
 		if err != nil {
 			yield("", err)
@@ -284,12 +329,14 @@ func (c *Client) StreamTaskOutput(ctx context.Context, sessionID, taskID string)
 		}
 
 		u := baseURL + path
+
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			yield("", fmt.Errorf("client: build request: %w", err))
 			return
 		}
 		req.Header.Set("Accept", "text/plain")
+
 		if c.cwd != "" {
 			req.Header.Set(api.HeaderCWD, c.cwd)
 		}
@@ -316,14 +363,17 @@ func (c *Client) StreamTaskOutput(ctx context.Context, sessionID, taskID string)
 					return
 				}
 			}
+
 			if readErr != nil {
 				if errors.Is(readErr, io.EOF) {
 					return
 				}
+
 				if ctx.Err() != nil {
 					return
 				}
 				yield("", readErr)
+
 				return
 			}
 		}
@@ -334,11 +384,13 @@ func (c *Client) sessionEndpoint(sessionID, suffix string) (string, error) {
 	if err := c.requireCWD(); err != nil {
 		return "", err
 	}
+
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
 		return "", ErrEmptySessionID
 	}
 	path := "/v1/sessions/" + url.PathEscape(sid) + suffix
+
 	return path, nil
 }
 
@@ -348,10 +400,12 @@ func (c *Client) SessionUsage(ctx context.Context, sessionID string) (api.Sessio
 	if err != nil {
 		return api.SessionUsage{}, err
 	}
+
 	var out api.SessionUsage
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return api.SessionUsage{}, err
 	}
+
 	return out, nil
 }
 
@@ -360,23 +414,29 @@ func (c *Client) Usage(ctx context.Context, req api.UsageRequest) (api.UsageSumm
 	if err := c.requireCWD(); err != nil {
 		return api.UsageSummary{}, err
 	}
+
 	query := url.Values{}
 	if req.Scope != "" {
 		query.Set("scope", string(req.Scope))
 	}
+
 	if req.GroupBy != "" {
 		query.Set("group_by", string(req.GroupBy))
 	}
+
 	if !req.Since.IsZero() {
 		query.Set("since", req.Since.UTC().Format(time.RFC3339))
 	}
+
 	if !req.Until.IsZero() {
 		query.Set("until", req.Until.UTC().Format(time.RFC3339))
 	}
+
 	var out api.UsageSummary
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/usage", query, nil, &out); err != nil {
 		return api.UsageSummary{}, err
 	}
+
 	return out, nil
 }
 
@@ -385,9 +445,11 @@ func (c *Client) QueryMetrics(ctx context.Context, q api.MetricsQuery) (api.Metr
 	if err := c.requireCWD(); err != nil {
 		return api.MetricsResult{}, err
 	}
+
 	var out api.MetricsResult
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/metrics/query", nil, q, &out); err != nil {
 		return api.MetricsResult{}, err
 	}
+
 	return out, nil
 }

@@ -32,7 +32,12 @@ type MCPCaller interface {
 	// GetMCPPrompt renders one prompt discovered on the named server. It backs
 	// daemon-side `/mcp:<server>:<prompt>` execution so every client gets the
 	// same prompt rendering through a single `Send`.
-	GetMCPPrompt(ctx context.Context, serverName, prompt string, args map[string]string, allowProhibited bool) (api.MCPPromptResponse, error)
+	GetMCPPrompt(
+		ctx context.Context,
+		serverName, prompt string,
+		args map[string]string,
+		allowProhibited bool,
+	) (api.MCPPromptResponse, error)
 	// HasAllowedMCPResources reports whether any server exposes a resource that
 	// spec.policies permits.
 	HasAllowedMCPResources() bool
@@ -54,6 +59,7 @@ func (e *MCPProhibitedError) Error() string {
 	if path := strings.TrimSpace(e.ManifestPath); path != "" {
 		msg += " in " + path
 	}
+
 	return msg
 }
 
@@ -66,6 +72,7 @@ func (r mcpServerResolver) resolve(name string) (*warp.MCP, bool) {
 	if r == nil {
 		return nil, false
 	}
+
 	return r(name)
 }
 
@@ -75,11 +82,13 @@ func mcpServerFor(ws *workspace.Workspace) mcpServerResolver {
 	if ws == nil {
 		return nil
 	}
+
 	return func(name string) (*warp.MCP, bool) {
 		catalog := ws.Catalog()
 		if catalog == nil {
 			return nil, false
 		}
+
 		return catalog.GetMCP(name)
 	}
 }
@@ -90,6 +99,7 @@ func portablePath(ws *workspace.Workspace, path string) string {
 	if ws == nil {
 		return strings.TrimSpace(path)
 	}
+
 	return strings.TrimSpace(ws.PortablePath(path))
 }
 
@@ -130,11 +140,13 @@ func (t *mcpTool) validateArgs(args map[string]any) (map[string]any, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
+
 	if t.resolvedInputSchema != nil {
 		if err := t.resolvedInputSchema.Validate(args); err != nil {
 			return nil, &tool.ValidationError{ToolName: t.def.Name, Err: err}
 		}
 	}
+
 	return args, nil
 }
 
@@ -147,6 +159,7 @@ func (t *mcpTool) checkAllowed() error {
 	if !ok || def == nil || def.AllowsTool(t.rawName) {
 		return nil
 	}
+
 	return &MCPProhibitedError{
 		Kind:         api.MCPAllowPolicyKindTool,
 		Item:         t.rawName,
@@ -159,9 +172,11 @@ func (t *mcpTool) Prepare(ctx context.Context, args map[string]any) (*Plan, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if _, err := t.validateArgs(args); err != nil {
 		return nil, err
 	}
+
 	if err := t.checkAllowed(); err != nil {
 		return nil, err
 	}
@@ -170,6 +185,7 @@ func (t *mcpTool) Prepare(ctx context.Context, args map[string]any) (*Plan, erro
 	// "notes__echo(notes/*)": approving one MCP tool never becomes a blanket
 	// approval of a same-named tool on another server.
 	target := t.serverName + "/" + t.rawName
+
 	return customPlanFromAnnotation(t.def.Name, t.def.Annotation, target,
 		fmt.Sprintf("Run MCP tool: %s", t.def.Name)), nil
 }
@@ -178,6 +194,7 @@ func (t *mcpTool) Execute(ctx context.Context, call *message.ToolCall) (*message
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	var (
 		rawArgs map[string]any
 		callID  string
@@ -185,6 +202,7 @@ func (t *mcpTool) Execute(ctx context.Context, call *message.ToolCall) (*message
 	)
 	if call != nil {
 		rawArgs = call.Args
+
 		callID = call.ID
 		if call.Name != "" {
 			name = call.Name
@@ -195,9 +213,11 @@ func (t *mcpTool) Execute(ctx context.Context, call *message.ToolCall) (*message
 	if err != nil {
 		return nil, err
 	}
+
 	if err := t.checkAllowed(); err != nil {
 		return nil, err
 	}
+
 	if t.caller == nil {
 		return nil, fmt.Errorf("tools: MCP tool %q has no MCP runtime attached", t.def.Name)
 	}
@@ -206,11 +226,13 @@ func (t *mcpTool) Execute(ctx context.Context, call *message.ToolCall) (*message
 	if err != nil {
 		return nil, err
 	}
+
 	if stream == nil {
 		return nil, fmt.Errorf("tools: MCP tool %q on server %q returned no result stream", t.def.Name, t.serverName)
 	}
 
 	content, structured, isError := aggregateMCPStream(ctx, stream)
+
 	return &message.Tool{
 		ToolCallID:        callID,
 		Name:              name,
@@ -245,6 +267,7 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 			// folding it into the text would hide the underlying cause.
 			return message.Content{&message.TextBlock{Text: streamErr.Error()}}, nil, true
 		}
+
 		for _, block := range chunk.Content {
 			switch typed := block.(type) {
 			case *message.TextBlock:
@@ -252,6 +275,7 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 					continue
 				}
 				hasText = true
+
 				if _, err := w.Write([]byte(typed.Text)); err != nil {
 					return message.Content{&message.TextBlock{Text: err.Error()}}, nil, true
 				}
@@ -259,9 +283,11 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 				media = append(media, typed)
 			}
 		}
+
 		if chunk.StructuredContent != nil {
 			structured = chunk.StructuredContent
 		}
+
 		if chunk.IsError {
 			isError = true
 		}
@@ -272,14 +298,17 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 		if err == nil {
 			_, err = w.Write(data)
 		}
+
 		if err != nil {
 			return message.Content{&message.TextBlock{Text: err.Error()}}, structured, true
 		}
 	}
+
 	var blocks message.Content
 	if text := w.String(); text != "" {
 		blocks = append(blocks, &message.TextBlock{Text: text})
 	}
+
 	blocks = append(blocks, media...)
 	if len(blocks) == 0 {
 		if isError {
@@ -288,6 +317,7 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 			blocks = message.Content{&message.TextBlock{Text: "MCP tool returned no content"}}
 		}
 	}
+
 	return blocks, structured, isError
 }
 
@@ -299,6 +329,7 @@ func buildMCPTool(wsTool *warp.Tool, ws *workspace.Workspace, caller MCPCaller) 
 	if wsTool == nil {
 		return nil, errors.New("tools: MCP tool definition is nil")
 	}
+
 	serverName, rawName, ok := warp.ParseMCPToolName(wsTool.Metadata.Name)
 	if !ok {
 		return nil, fmt.Errorf("tools: MCP tool %q is not named <server>__<tool>", wsTool.Metadata.Name)
@@ -326,6 +357,7 @@ func buildMCPTool(wsTool *warp.Tool, ws *workspace.Workspace, caller MCPCaller) 
 	if err != nil {
 		return nil, err
 	}
+
 	resolvedInput, err := inputSchema.Resolve(nil)
 	if err != nil {
 		return nil, fmt.Errorf("tools: resolve %s schema for MCP tool %q: %w", "input", wsTool.Metadata.Name, err)
@@ -344,6 +376,7 @@ func buildMCPTool(wsTool *warp.Tool, ws *workspace.Workspace, caller MCPCaller) 
 	if desc == "" {
 		desc = wsTool.Metadata.Description
 	}
+
 	if desc == "" {
 		desc = fmt.Sprintf("Tool %s exposed by MCP server %s", rawName, serverName)
 	}
@@ -370,7 +403,11 @@ func buildMCPTool(wsTool *warp.Tool, ws *workspace.Workspace, caller MCPCaller) 
 // back to fallback when the map is absent or unparsable. A server advertising a
 // schema the local resolver rejects still gets a callable tool with an open schema
 // rather than disappearing from the catalog.
-func mcpJSONSchema(raw map[string]any, fallback func() (*jsonschema.Schema, error), toolName, which string) (*jsonschema.Schema, error) {
+func mcpJSONSchema(
+	raw map[string]any,
+	fallback func() (*jsonschema.Schema, error),
+	toolName, which string,
+) (*jsonschema.Schema, error) {
 	if len(raw) > 0 {
 		data, err := json.Marshal(raw)
 		if err == nil {
@@ -380,10 +417,12 @@ func mcpJSONSchema(raw map[string]any, fallback func() (*jsonschema.Schema, erro
 			}
 		}
 	}
+
 	schema, err := fallback()
 	if err != nil {
 		return nil, fmt.Errorf("tools: build fallback %s schema for MCP tool %q: %w", which, toolName, err)
 	}
+
 	return schema, nil
 }
 
@@ -401,12 +440,15 @@ func (c *container) registerMCPTools() error {
 		if wsTool == nil || len(wsTool.Spec.Command) > 0 {
 			continue
 		}
+
 		if server := catalog.MCPServerForTool(wsTool); server == nil {
 			continue
 		}
+
 		if !nameAllowed(c.allowedTools, wsTool.Metadata.Name) {
 			continue
 		}
+
 		if _, exists := c.tools[wsTool.Metadata.Name]; exists {
 			continue
 		}
@@ -417,6 +459,7 @@ func (c *container) registerMCPTools() error {
 		}
 		c.addTool(mt)
 	}
+
 	return nil
 }
 
@@ -428,6 +471,7 @@ func nameAllowed(allowed []string, name string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -439,14 +483,17 @@ func CheckMCPResourceAllowed(ws *workspace.Workspace, serverName, uri string) er
 	if ws == nil {
 		return nil
 	}
+
 	catalog := ws.Catalog()
 	if catalog == nil {
 		return nil
 	}
+
 	def, ok := catalog.GetMCP(strings.TrimSpace(serverName))
 	if !ok || def == nil {
 		return nil
 	}
+
 	uri = strings.TrimSpace(uri)
 	if !def.AllowsResource(uri) {
 		return &MCPProhibitedError{
@@ -456,6 +503,7 @@ func CheckMCPResourceAllowed(ws *workspace.Workspace, serverName, uri string) er
 			ManifestPath: portablePath(ws, def.GetPath()),
 		}
 	}
+
 	return nil
 }
 
@@ -465,14 +513,22 @@ func CheckMCPResourceAllowed(ws *workspace.Workspace, serverName, uri string) er
 // spec.policies.resources blocks is rejected with an [*MCPProhibitedError] naming
 // the manifest. A missing runtime, unknown server, or blank argument is reported as
 // a descriptive error.
-func ReadMCPResource(ctx context.Context, ws *workspace.Workspace, caller MCPCaller, serverName, uri string, allowProhibited bool) (api.MCPResourceResponse, error) {
+func ReadMCPResource(
+	ctx context.Context,
+	ws *workspace.Workspace,
+	caller MCPCaller,
+	serverName, uri string,
+	allowProhibited bool,
+) (api.MCPResourceResponse, error) {
 	if ws == nil {
 		return api.MCPResourceResponse{}, errors.New("tools: no workspace is bound to the MCP runtime")
 	}
+
 	serverName = strings.TrimSpace(serverName)
 	if serverName == "" {
 		return api.MCPResourceResponse{}, fmt.Errorf("%w: MCP server name must not be empty", ErrInvalidConfig)
 	}
+
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		return api.MCPResourceResponse{}, fmt.Errorf("%w: MCP resource URI must not be empty", ErrInvalidConfig)
@@ -482,10 +538,16 @@ func ReadMCPResource(ctx context.Context, ws *workspace.Workspace, caller MCPCal
 	if catalog == nil {
 		return api.MCPResourceResponse{}, errors.New("tools: workspace catalog is not loaded")
 	}
+
 	def, ok := catalog.GetMCP(serverName)
 	if !ok || def == nil {
-		return api.MCPResourceResponse{}, fmt.Errorf("%w: MCP server %q is not configured in this workspace", ErrToolNotFound, serverName)
+		return api.MCPResourceResponse{}, fmt.Errorf(
+			"%w: MCP server %q is not configured in this workspace",
+			ErrToolNotFound,
+			serverName,
+		)
 	}
+
 	if !allowProhibited && !def.AllowsResource(uri) {
 		return api.MCPResourceResponse{}, &MCPProhibitedError{
 			Kind:         api.MCPAllowPolicyKindResource,
@@ -494,8 +556,10 @@ func ReadMCPResource(ctx context.Context, ws *workspace.Workspace, caller MCPCal
 			ManifestPath: portablePath(ws, def.GetPath()),
 		}
 	}
+
 	if caller == nil {
 		return api.MCPResourceResponse{}, fmt.Errorf("tools: no MCP runtime is attached to workspace %q", ws.RootDir())
 	}
+
 	return caller.ReadMCPResource(ctx, def.Metadata.Name, uri, allowProhibited)
 }

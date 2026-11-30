@@ -384,6 +384,7 @@ func Find(name string) (*Theme, error) {
 
 func getBuiltin(name string) (*Theme, error) {
 	path := filepath.Join("builtin", name+".json")
+
 	data, err := builtinFS.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("builtin theme %q not found: %w", name, err)
@@ -403,6 +404,7 @@ func Resolve(t *Theme) (*Scheme, error) {
 	if c == "" {
 		c = ClientCLI
 	}
+
 	return ResolveFor(t, c)
 }
 
@@ -430,6 +432,7 @@ func ResolveFor(t *Theme, client Client) (*Scheme, error) {
 				b := *ov.Transparent
 				merged.Transparent = &b
 			}
+
 			if ov.Palette != nil {
 				if merged.Palette == nil {
 					merged.Palette = make(map[string]string)
@@ -483,6 +486,7 @@ func resolveThemeChain(t *Theme) ([]*Theme, error) {
 			return nil, fmt.Errorf("theme: cycle detected in extends chain: %s", parentName)
 		}
 		visited[parentName] = true
+
 		parent, err := Find(parentName)
 		if err != nil {
 			return nil, fmt.Errorf("theme: parent theme %q not found: %w", parentName, err)
@@ -491,6 +495,7 @@ func resolveThemeChain(t *Theme) ([]*Theme, error) {
 		curr = parent
 	}
 	slices.Reverse(ancestors)
+
 	return append(ancestors, t), nil
 }
 
@@ -498,10 +503,12 @@ func mergeTheme(dst *Theme, src *Theme) {
 	if src.Type != "" {
 		dst.Type = src.Type
 	}
+
 	if src.Transparent != nil {
 		b := *src.Transparent
 		dst.Transparent = &b
 	}
+
 	if src.Palette != nil {
 		if dst.Palette == nil {
 			dst.Palette = make(map[string]string)
@@ -509,16 +516,20 @@ func mergeTheme(dst *Theme, src *Theme) {
 		maps.Copy(dst.Palette, src.Palette)
 	}
 	mergeThemeColors(&dst.Colors, &src.Colors)
+
 	if src.Clients != nil {
 		if dst.Clients == nil {
 			dst.Clients = make(map[Client]ClientOverride)
 		}
+
 		for c, srcOv := range src.Clients {
 			dstOv := dst.Clients[c]
+
 			if srcOv.Transparent != nil {
 				b := *srcOv.Transparent
 				dstOv.Transparent = &b
 			}
+
 			if srcOv.Palette != nil {
 				if dstOv.Palette == nil {
 					dstOv.Palette = make(map[string]string)
@@ -539,6 +550,7 @@ func mergeStruct(dst, src reflect.Value) {
 	for i := 0; i < src.NumField(); i++ {
 		srcF := src.Field(i)
 		dstF := dst.Field(i)
+
 		if srcF.Kind() == reflect.String {
 			if str := srcF.String(); str != "" {
 				dstF.SetString(str)
@@ -557,10 +569,12 @@ func (s *Scheme) resolveTokenStruct(rawVal reflect.Value, resolvedVal reflect.Va
 		resF := resolvedVal.Field(i)
 
 		jsonTag := field.Tag.Get("json")
+
 		name, _, _ := strings.Cut(jsonTag, ",")
 		if name == "" {
 			name = strings.ToLower(field.Name)
 		}
+
 		tokenPath := name
 		if prefix != "" {
 			tokenPath = prefix + "." + name
@@ -571,10 +585,12 @@ func (s *Scheme) resolveTokenStruct(rawVal reflect.Value, resolvedVal reflect.Va
 			if val == "" {
 				return fmt.Errorf("theme: missing required color token %q", tokenPath)
 			}
+
 			c, err := s.resolveColor(val)
 			if err != nil {
 				return fmt.Errorf("theme: invalid color for token %q (%q): %w", tokenPath, val, err)
 			}
+
 			if c != nil {
 				resF.Set(reflect.ValueOf(c))
 			}
@@ -584,6 +600,7 @@ func (s *Scheme) resolveTokenStruct(rawVal reflect.Value, resolvedVal reflect.Va
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -595,6 +612,7 @@ func (s *Scheme) WithTransparent(transparent bool) *Scheme {
 		return nil
 	}
 	clone := *s
+
 	clone.Transparent = transparent
 	if transparent {
 		clone.Color.Surface.Canvas = nil
@@ -603,6 +621,7 @@ func (s *Scheme) WithTransparent(transparent bool) *Scheme {
 		clone.Color.Surface.Active = nil
 		clone.Color.Surface.Disabled = nil
 	}
+
 	return &clone
 }
 
@@ -611,12 +630,15 @@ func (s *Scheme) resolveColor(val string) (color.Color, error) {
 	if val == "" {
 		return nil, errors.New("empty color value")
 	}
+
 	if strings.EqualFold(val, "none") || strings.EqualFold(val, "transparent") {
 		return nil, nil
 	}
+
 	if c, ok := s.Palette[val]; ok {
 		return c, nil
 	}
+
 	return parseColor(val)
 }
 
@@ -625,31 +647,39 @@ func parseColor(hex string) (color.RGBA, error) {
 	switch len(hex) {
 	case 3:
 		var r, g, b uint8
+
 		_, err := fmt.Sscanf(hex, "%1x%1x%1x", &r, &g, &b)
 		if err != nil {
 			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
 		}
+
 		return color.RGBA{R: r * 17, G: g * 17, B: b * 17, A: 255}, nil
 	case 4:
 		var r, g, b, a uint8
+
 		_, err := fmt.Sscanf(hex, "%1x%1x%1x%1x", &r, &g, &b, &a)
 		if err != nil {
 			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
 		}
+
 		return color.RGBA{R: r * 17, G: g * 17, B: b * 17, A: a * 17}, nil
 	case 6:
 		var r, g, b uint8
+
 		_, err := fmt.Sscanf(hex, "%02x%02x%02x", &r, &g, &b)
 		if err != nil {
 			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
 		}
+
 		return color.RGBA{R: r, G: g, B: b, A: 255}, nil
 	case 8:
 		var r, g, b, a uint8
+
 		_, err := fmt.Sscanf(hex, "%02x%02x%02x%02x", &r, &g, &b, &a)
 		if err != nil {
 			return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
 		}
+
 		return color.RGBA{R: r, G: g, B: b, A: a}, nil
 	default:
 		return color.RGBA{}, fmt.Errorf("invalid hex color: %q", hex)
@@ -668,6 +698,7 @@ var themeStore = sync.OnceValue(loadThemeStore)
 func loadThemeStore() *kites.Store[state] {
 	themeName := Default
 	transparent := false
+
 	if dir, err := xdg.SubConfigDir(); err == nil {
 		cfgPath := filepath.Join(dir, "theme.json")
 		if data, err := os.ReadFile(cfgPath); err == nil {
@@ -685,18 +716,22 @@ func loadThemeStore() *kites.Store[state] {
 	}
 
 	st := state{themeName: themeName, client: ClientCLI, transparent: transparent}
+
 	t, err := Find(themeName)
 	if err == nil {
 		st.scheme, err = ResolveFor(t, ClientCLI)
 	}
+
 	if err != nil {
 		st.themeName = Default
 		t, _ = getBuiltin(Default)
 		st.scheme, _ = ResolveFor(t, ClientCLI)
 	}
+
 	if transparent && st.scheme != nil {
 		st.scheme = st.scheme.WithTransparent(true)
 	}
+
 	return kites.Create(st)
 }
 
@@ -704,19 +739,23 @@ func loadThemeStore() *kites.Store[state] {
 func SetClient(client Client) {
 	themeStore().Set(func(st state) state {
 		st.client = client
+
 		t, err := Find(st.themeName)
 		if err != nil {
 			t, err = getBuiltin(Default)
 		}
+
 		if err == nil {
 			if s, err := ResolveFor(t, client); err == nil {
 				if st.transparent {
 					s = s.WithTransparent(true)
 				}
 				st.scheme = s
+
 				return st
 			}
 		}
+
 		return st
 	})
 }
@@ -732,10 +771,12 @@ func Set(name string) error {
 	if err != nil {
 		return fmt.Errorf("theme %q not found: %w", name, err)
 	}
+
 	client := themeStore().Get().client
 	if client == "" {
 		client = ClientCLI
 	}
+
 	s, err := ResolveFor(t, client)
 	if err != nil {
 		return fmt.Errorf("invalid theme %q: %w", name, err)
@@ -746,8 +787,10 @@ func Set(name string) error {
 			s = s.WithTransparent(true)
 		}
 		st.scheme = s
+
 		return st
 	})
+
 	return nil
 }
 
@@ -755,22 +798,27 @@ func Set(name string) error {
 func SetTransparent(transparent bool) {
 	themeStore().Set(func(st state) state {
 		st.transparent = transparent
+
 		t, err := Find(st.themeName)
 		if err != nil {
 			t, err = getBuiltin(Default)
 		}
+
 		if err == nil {
 			if s, err := ResolveFor(t, st.client); err == nil {
 				if transparent {
 					s = s.WithTransparent(true)
 				}
 				st.scheme = s
+
 				return st
 			}
 		}
+
 		if st.scheme != nil {
 			st.scheme = st.scheme.WithTransparent(transparent)
 		}
+
 		return st
 	})
 }
@@ -801,6 +849,7 @@ func Get() *Scheme {
 			s, _ = ResolveFor(t, ClientCLI)
 		}
 	}
+
 	return s
 }
 

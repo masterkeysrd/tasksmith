@@ -35,6 +35,7 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 			}
 			gotAuths = append(gotAuths, req.Header.Get("Authorization"))
 			gotBodies = append(gotBodies, string(body))
+
 			if attempts.Add(1) == 1 {
 				return &http.Response{
 					StatusCode: http.StatusUnauthorized,
@@ -42,6 +43,7 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 					Header:     make(http.Header),
 				}, nil
 			}
+
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
@@ -51,14 +53,20 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 
 		rt := NewRefreshOnUnauthorizedTransport(base, func(_ context.Context, failed string) (*oauth2.Token, error) {
 			refreshCalls.Add(1)
+
 			if failed != "stale-token" {
 				t.Errorf("failedAccessToken = %q, want stale-token", failed)
 			}
+
 			return &oauth2.Token{AccessToken: "fresh-token"}, nil
 		})
 
 		// Pass an io.ReadCloser with nil GetBody to exercise buffering.
-		req, err := http.NewRequest(http.MethodPost, "https://api.example.test/v1/responses", io.NopCloser(strings.NewReader(`{"prompt":"hello"}`)))
+		req, err := http.NewRequest(
+			http.MethodPost,
+			"https://api.example.test/v1/responses",
+			io.NopCloser(strings.NewReader(`{"prompt":"hello"}`)),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,15 +82,19 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200", resp.StatusCode)
 		}
+
 		if refreshCalls.Load() != 1 {
 			t.Fatalf("refresh calls = %d, want 1", refreshCalls.Load())
 		}
+
 		if attempts.Load() != 2 {
 			t.Fatalf("attempts = %d, want 2", attempts.Load())
 		}
+
 		if len(gotAuths) != 2 || gotAuths[0] != "Bearer stale-token" || gotAuths[1] != "Bearer fresh-token" {
 			t.Fatalf("Authorization headers = %v", gotAuths)
 		}
+
 		if len(gotBodies) != 2 || gotBodies[0] != `{"prompt":"hello"}` || gotBodies[1] != `{"prompt":"hello"}` {
 			t.Fatalf("replayed bodies = %v", gotBodies)
 		}
@@ -92,6 +104,7 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 		var attempts atomic.Int32
 		base := roundTripFunc(func(*http.Request) (*http.Response, error) {
 			attempts.Add(1)
+
 			return &http.Response{
 				StatusCode: http.StatusUnauthorized,
 				Body:       io.NopCloser(strings.NewReader(`unauthorized`)),
@@ -103,16 +116,22 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 			return nil, loomauth.ErrAuthRequired
 		})
 
-		req, _ := http.NewRequest(http.MethodPost, "https://api.example.test/v1/responses", strings.NewReader("payload"))
+		req, _ := http.NewRequest(
+			http.MethodPost,
+			"https://api.example.test/v1/responses",
+			strings.NewReader("payload"),
+		)
 		req.Header.Set("Authorization", "Bearer dead-token")
 
 		resp, err := rt.RoundTrip(req)
 		if !errors.Is(err, loomauth.ErrAuthRequired) {
 			t.Fatalf("RoundTrip error = %v, want ErrAuthRequired", err)
 		}
+
 		if resp != nil {
 			t.Fatalf("expected nil response on ErrAuthRequired, got %+v", resp)
 		}
+
 		if attempts.Load() != 1 {
 			t.Fatalf("attempts = %d, want 1 (must not replay)", attempts.Load())
 		}
@@ -123,6 +142,7 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 		var refreshCalls atomic.Int32
 		base := roundTripFunc(func(*http.Request) (*http.Response, error) {
 			attempts.Add(1)
+
 			return &http.Response{
 				StatusCode: http.StatusUnauthorized,
 				Body:       io.NopCloser(strings.NewReader(`still unauthorized`)),
@@ -147,6 +167,7 @@ func TestRefreshOnUnauthorizedTransport(t *testing.T) {
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("status = %d, want 401", resp.StatusCode)
 		}
+
 		if refreshCalls.Load() != 1 || attempts.Load() != 2 {
 			t.Fatalf("refreshCalls=%d attempts=%d, want 1 and 2", refreshCalls.Load(), attempts.Load())
 		}
@@ -169,6 +190,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 		func(c testBrowserCreds) string { return c.Email },
 		func(_ context.Context, c *testBrowserCreds, save func(testBrowserCreds) error) (oauth2.TokenSource, error) {
 			current := *c
+
 			return browserTestTokenSource(func() (*oauth2.Token, error) {
 				if time.Until(current.Expiry) <= 30*time.Second {
 					if current.RefreshToken == "" {
@@ -177,11 +199,13 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 					n := exchanges.Add(1)
 					time.Sleep(20 * time.Millisecond)
 					current.AccessToken = "rotated-access-" + string('0'+n)
+
 					current.Expiry = time.Now().Add(time.Hour)
 					if err := save(current); err != nil {
 						return nil, err
 					}
 				}
+
 				return &oauth2.Token{
 					AccessToken:  current.AccessToken,
 					RefreshToken: current.RefreshToken,
@@ -205,6 +229,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if store.IsExpired() {
 		t.Fatal("fresh refreshable credentials reported IsExpired=true")
 	}
@@ -213,6 +238,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	tok, err := first.Token()
 	if err != nil || tok.AccessToken != "stale-access" {
 		t.Fatalf("initial Token() = %+v, %v", tok, err)
@@ -223,10 +249,12 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	errs := make([]error, workers)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
+
 	for i := range workers {
 		wg.Go(func() {
 			<-start
 			tkn, rErr := first.ForceRefresh(context.Background(), "stale-access")
+
 			errs[i] = rErr
 			if tkn != nil {
 				results[i] = tkn.AccessToken
@@ -239,10 +267,12 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	if got := exchanges.Load(); got != 1 {
 		t.Fatalf("concurrent ForceRefresh triggered %d exchanges, want 1", got)
 	}
+
 	for i := range workers {
 		if errs[i] != nil {
 			t.Fatalf("worker %d failed: %v", i, errs[i])
 		}
+
 		if results[i] != "rotated-access-1" {
 			t.Fatalf("worker %d token = %q, want rotated-access-1", i, results[i])
 		}
@@ -252,6 +282,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	if err != nil || second != first {
 		t.Fatalf("TokenSource pointer identity changed after ForceRefresh: err=%v same=%v", err, second == first)
 	}
+
 	after, err := first.Token()
 	if err != nil || after.AccessToken != "rotated-access-1" {
 		t.Fatalf("existing source Token() after ForceRefresh = %+v, %v", after, err)
@@ -266,6 +297,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if !store.IsExpired() {
 		t.Fatal("expired credentials without refresh token should report IsExpired=true")
 	}
@@ -276,16 +308,26 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	}), first.ForceRefresh)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("Authorization", "Bearer stale-access")
+
 	if _, err := transport.RoundTrip(req); !errors.Is(err, ErrMissingCredential) || attempts != 1 {
 		t.Fatalf("stale registration replay: attempts=%d err=%v", attempts, err)
 	}
+
 	replacement, err := store.TokenSource()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replacement.ForceRefresh(context.Background(), "dead-access"); !errors.Is(err, loomauth.ErrAuthRequired) {
+
+	if _, err := replacement.ForceRefresh(
+		context.Background(),
+		"dead-access",
+	); !errors.Is(
+		err,
+		loomauth.ErrAuthRequired,
+	) {
 		t.Fatalf("ForceRefresh without refresh token = %v, want ErrAuthRequired", err)
 	}
+
 	if email, ok := store.Account(); !ok || email != "user@example.test" {
 		t.Fatalf("Account() after failed ForceRefresh = %q, %v", email, ok)
 	}
@@ -296,7 +338,9 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"tok-1","refresh_token":"ref-1","token_type":"Bearer","expires_in":3600}`))
+		_, _ = w.Write(
+			[]byte(`{"access_token":"tok-1","refresh_token":"ref-1","token_type":"Bearer","expires_in":3600}`),
+		)
 	}))
 	defer tokenSrv.Close()
 
@@ -309,18 +353,22 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 			return func() (string, error) {
 				browserDriver.signedIn = true
 				browserDriver.revision = "rev-2"
+
 				return "dev@example.test", nil
 			}, nil
 		},
 		logout: func() (bool, error) {
 			browserDriver.signedIn = false
 			browserDriver.revision = ""
+
 			return true, nil
 		},
 	}
 
 	m := NewManager(ManagerConfig{
-		OAuthDrivers:   map[string]OAuthDriver{"pkce": managerFakeOAuthDriver{tokenURL: tokenSrv.URL, account: "pkce@example.test"}},
+		OAuthDrivers: map[string]OAuthDriver{
+			"pkce": managerFakeOAuthDriver{tokenURL: tokenSrv.URL, account: "pkce@example.test"},
+		},
 		BrowserDrivers: map[string]BrowserOAuthDriver{"codex": browserDriver},
 	})
 	defer func() { _ = m.Close() }()
@@ -339,20 +387,24 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	}
 
 	m.RecordFailure("codex", HealthExpired, browserDriver.revision, "session expired on 401")
+
 	st, err := m.Status("codex")
 	if err != nil {
 		t.Fatalf("Status(codex): %v", err)
 	}
+
 	if st.Status != string(HealthExpired) || st.Account != "dev@example.test" || st.Error != "session expired on 401" {
 		t.Fatalf("Status(codex) after RecordFailure = %+v, want expired_auth with account preserved", st)
 	}
 
 	// Rotating the credential revision automatically clears the stale failure.
 	browserDriver.revision = "rev-3"
+
 	st, err = m.Status("codex")
 	if err != nil {
 		t.Fatalf("Status(codex) after revision bump: %v", err)
 	}
+
 	if st.Status != "authenticated" {
 		t.Fatalf("Status(codex) after revision bump = %+v, want authenticated", st)
 	}
@@ -361,9 +413,11 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	rev1 := SecretRevision("sk-old")
 	rev2 := SecretRevision("sk-new")
 	m.RecordFailure("openai", HealthInvalid, rev1, "401 Unauthorized")
+
 	if h, ok := m.Health("openai", rev1); !ok || h.State != HealthInvalid {
 		t.Fatalf("Health(openai, rev1) = %+v, %v, want invalid_auth", h, ok)
 	}
+
 	if _, ok := m.Health("openai", rev2); ok {
 		t.Fatal("Health(openai, rev2) should auto-clear on key rotation")
 	}
@@ -375,19 +429,23 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	}, "pkce@example.test"); err != nil {
 		t.Fatal(err)
 	}
+
 	pkceStatus, err := m.Status("pkce")
 	if err != nil {
 		t.Fatalf("Status(pkce): %v", err)
 	}
+
 	if pkceStatus.Status != string(HealthExpired) || pkceStatus.Account != "pkce@example.test" {
 		t.Fatalf("Status(pkce) = %+v, want expired_auth", pkceStatus)
 	}
 
 	// Logout clears health.
 	m.RecordFailure("codex", HealthExpired, browserDriver.revision, "expired")
+
 	if _, err := m.Logout("codex", "codex"); err != nil {
 		t.Fatalf("Logout(codex): %v", err)
 	}
+
 	if _, ok := m.Health("codex", browserDriver.revision); ok {
 		t.Fatal("Logout should clear health entry")
 	}

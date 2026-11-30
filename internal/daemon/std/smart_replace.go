@@ -30,6 +30,7 @@ func normalizeEditFile(raw string) editFile {
 		if raw[i] != '\n' {
 			continue
 		}
+
 		if i > 0 && raw[i-1] == '\r' {
 			b.WriteString(raw[start : i-1])
 			f.crlf = append(f.crlf, b.Len())
@@ -43,6 +44,7 @@ func normalizeEditFile(raw string) editFile {
 	}
 	b.WriteString(raw[start:])
 	f.text = b.String()
+
 	return f
 }
 
@@ -54,10 +56,12 @@ func (f editFile) replacement(start, end int, text string) string {
 	if len(f.crlf) == 0 || !strings.Contains(text, "\n") {
 		return text
 	}
+
 	if len(f.lf) == 0 {
 		return strings.ReplaceAll(text, "\n", "\r\n")
 	}
 	c, l := sort.SearchInts(f.crlf, start), sort.SearchInts(f.lf, start)
+
 	crlf := c > 0 && (l == 0 || f.crlf[c-1] > f.lf[l-1])
 	if c < len(f.crlf) || l < len(f.lf) {
 		crlf = c < len(f.crlf) && (l == len(f.lf) || f.crlf[c] < f.lf[l])
@@ -66,9 +70,11 @@ func (f editFile) replacement(start, end int, text string) string {
 	for {
 		line, rest, hasNewline := strings.Cut(text, "\n")
 		b.WriteString(line)
+
 		if !hasNewline {
 			return b.String()
 		}
+
 		if c < len(f.crlf) && f.crlf[c] < end && (l == len(f.lf) || f.crlf[c] < f.lf[l]) {
 			crlf = true
 			c++
@@ -76,6 +82,7 @@ func (f editFile) replacement(start, end int, text string) string {
 			crlf = false
 			l++
 		}
+
 		if crlf {
 			b.WriteByte('\r')
 		}
@@ -91,6 +98,7 @@ type editSpan struct {
 
 func (f editFile) splice(spans []editSpan) string {
 	size := len(f.raw)
+
 	for i := range spans {
 		s := &spans[i]
 		s.text = f.replacement(s.start, s.end, s.text)
@@ -98,6 +106,7 @@ func (f editFile) splice(spans []editSpan) string {
 		size += len(s.text) - (s.end - s.start)
 	}
 	out := make([]byte, size)
+
 	end := len(f.raw)
 	for _, s := range slices.Backward(spans) {
 		size -= end - s.end
@@ -107,6 +116,7 @@ func (f editFile) splice(spans []editSpan) string {
 		end = s.start
 	}
 	copy(out, f.raw[:end])
+
 	return string(out)
 }
 
@@ -114,11 +124,13 @@ func smartReplace(raw, oldText, newText string, replaceAll bool) (string, int, e
 	f := normalizeEditFile(raw)
 	oldText = strings.ReplaceAll(oldText, "\r\n", "\n")
 	newText = strings.ReplaceAll(newText, "\r\n", "\n")
+
 	count := strings.Count(f.text, oldText)
 	if count > 0 {
 		if count > 1 && !replaceAll {
 			return raw, count, ErrAmbiguousEdit
 		}
+
 		if len(f.crlf) == 0 {
 			return strings.Replace(f.text, oldText, newText, count), count, nil
 		}
@@ -128,20 +140,24 @@ func smartReplace(raw, oldText, newText string, replaceAll bool) (string, int, e
 			spans = append(spans, editSpan{start, start + len(oldText), newText})
 			start += len(oldText)
 		}
+
 		return f.splice(spans), count, nil
 	}
 
 	target := splitEditLines(oldText)
+
 	first := slices.IndexFunc(target, func(l editLine) bool { return l.body != "" })
 	if first < 0 {
 		return raw, 0, ErrTargetNotFound
 	}
+
 	lines := splitEditLines(f.text)
 	if len(lines) < len(target) {
 		return raw, 0, ErrTargetNotFound
 	}
 	_, targetTabs := blockIndent(target)
 	trailingLF := strings.HasSuffix(oldText, "\n")
+
 	for _, stage := range []editStage{editTrailing, editIndent, editFuzzy} {
 		if stage == editFuzzy && (len(target) < 3 || len(target) > 256 || strings.TrimSpace(newText) == "") {
 			break
@@ -150,6 +166,7 @@ func smartReplace(raw, oldText, newText string, replaceAll bool) (string, int, e
 		var invalidIndent bool
 		for i := 0; i <= len(lines)-len(target); i++ {
 			last := i + len(target) - 1
+
 			start, end := lines[i].start, lines[last].end
 			if trailingLF {
 				if end == len(f.text) {
@@ -157,15 +174,18 @@ func smartReplace(raw, oldText, newText string, replaceAll bool) (string, int, e
 				}
 				end++
 			}
+
 			if replaceAll && len(spans) != 0 && start < spans[len(spans)-1].end {
 				continue
 			}
 			window := lines[i : last+1]
+
 			shift := window[first].width - target[first].width
 			if !matchEditLines(stage, target, window, shift) {
 				continue
 			}
 			replacement := newText
+
 			if stage != editTrailing {
 				base, tabs := blockIndent(window)
 				if shift != 0 || tabs != targetTabs {
@@ -176,16 +196,23 @@ func smartReplace(raw, oldText, newText string, replaceAll bool) (string, int, e
 			}
 			spans = append(spans, editSpan{start, end, replacement})
 		}
+
 		if len(spans) > 1 && !replaceAll {
 			return raw, len(spans), ErrAmbiguousEdit
 		}
+
 		if invalidIndent {
-			return raw, 0, fmt.Errorf("%w: replacement indentation cannot be shifted to the matched block", ErrTargetNotFound)
+			return raw, 0, fmt.Errorf(
+				"%w: replacement indentation cannot be shifted to the matched block",
+				ErrTargetNotFound,
+			)
 		}
+
 		if len(spans) > 0 {
 			return f.splice(spans), len(spans), nil
 		}
 	}
+
 	return raw, 0, ErrTargetNotFound
 }
 
@@ -204,6 +231,7 @@ type editLine struct {
 
 func splitEditLines(text string) []editLine {
 	lines := make([]editLine, 0, strings.Count(text, "\n")+1)
+
 	start := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		if start == len(text) {
@@ -216,6 +244,7 @@ func splitEditLines(text string) []editLine {
 		lines = append(lines, editLine{start, end, indentWidth(lead), trimmed, lead, body})
 		start = end + 1
 	}
+
 	return lines
 }
 
@@ -225,41 +254,49 @@ func indentWidth(lead string) int {
 
 func blockIndent(lines []editLine) (base string, tabs bool) {
 	width := -1
+
 	for _, l := range lines {
 		if l.body == "" {
 			continue
 		}
+
 		if width < 0 || l.width < width {
 			base, width = l.lead, l.width
 		}
 		tabs = tabs || strings.Contains(l.lead, "\t")
 	}
+
 	return base, tabs
 }
 
 func rebaseEditIndent(text string, shift int, base string, tabs bool) (string, bool) {
 	lines := strings.Split(text, "\n")
 	baseWidth := indentWidth(base)
+
 	for i, line := range lines {
 		body := strings.TrimLeft(line, " \t")
 		if body == "" {
 			continue
 		}
+
 		width := indentWidth(line[:len(line)-len(body)]) + shift
 		if width < 0 {
 			return "", false
 		}
+
 		prefix := ""
 		if width >= baseWidth {
 			prefix = base
 			width -= baseWidth
 		}
+
 		if tabs {
 			prefix += strings.Repeat("\t", width/editTabWidth)
 			width %= editTabWidth
 		}
 		lines[i] = prefix + strings.Repeat(" ", width) + body
 	}
+
 	return strings.Join(lines, "\n"), true
 }
 
@@ -272,20 +309,25 @@ func matchEditLines(stage editStage, target, window []editLine, shift int) bool 
 		}
 	}
 	changed := 0
+
 	for i, want := range target {
 		got := window[i]
 		if stage == editTrailing {
 			if got.trimmed != want.trimmed {
 				return false
 			}
+
 			continue
 		}
+
 		if want.body == "" && got.body == "" {
 			continue
 		}
+
 		if got.width-want.width != shift {
 			return false
 		}
+
 		if got.body != want.body {
 			changed++
 			if stage != editFuzzy || changed > max(1, len(target)/10) || !similarEditLine(want.body, got.body) {
@@ -293,6 +335,7 @@ func matchEditLines(stage editStage, target, window []editLine, shift int) bool 
 			}
 		}
 	}
+
 	return stage != editFuzzy || (changed != 0 && alignedEditLines(target, window))
 }
 
@@ -305,6 +348,7 @@ func similarEditLine(want, got string) bool {
 		return false
 	}
 	a, b := []rune(want), []rune(got)
+
 	limit := min(2, max(len(a), len(b))/10)
 	if limit == 0 || max(len(a), len(b))-min(len(a), len(b)) > limit {
 		return false
@@ -315,6 +359,7 @@ func similarEditLine(want, got string) bool {
 	for len(a) != 0 && len(b) != 0 && a[len(a)-1] == b[len(b)-1] {
 		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
+
 	for _, text := range [][]rune{a, b} {
 		for _, r := range text {
 			if !unicode.IsLetter(r) {
@@ -322,6 +367,7 @@ func similarEditLine(want, got string) bool {
 			}
 		}
 	}
+
 	return strutils.Levenshtein(string(a), string(b)) <= limit
 }
 
@@ -331,6 +377,7 @@ func alignedEditLines(target, window []editLine) bool {
 		a[i], b[i] = target[i].body, window[i].body
 	}
 	i, j := 0, 0
+
 	for _, op := range diff.MyersDiff(a, b) {
 		switch op.Op {
 		case diff.OpEqual:
@@ -345,5 +392,6 @@ func alignedEditLines(target, window []editLine) bool {
 			j++
 		}
 	}
+
 	return i == len(a) && j == len(b)
 }

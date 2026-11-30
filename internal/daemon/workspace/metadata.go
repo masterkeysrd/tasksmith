@@ -61,6 +61,7 @@ func RegisteredMigrations() []MigrationAction {
 	defer migrationsMu.RUnlock()
 	out := make([]MigrationAction, len(migrations))
 	copy(out, migrations)
+
 	return out
 }
 
@@ -70,10 +71,12 @@ func MetadataPath(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	wsDataDir, err := xdg.WorkspaceDir(cleanDir)
 	if err != nil {
 		return "", fmt.Errorf("workspace: resolve workspace data dir: %w", err)
 	}
+
 	return filepath.Join(wsDataDir, WorkspaceMetadataFile), nil
 }
 
@@ -92,20 +95,24 @@ func ReadMetadata(dir string) (*Metadata, error) {
 	}
 
 	metaPath := filepath.Join(wsDataDir, WorkspaceMetadataFile)
+
 	data, err := os.ReadFile(metaPath)
 	if err == nil {
 		var meta Metadata
 		if err := json.Unmarshal(data, &meta); err != nil {
 			return nil, fmt.Errorf("workspace: parse %s: %w", metaPath, err)
 		}
+
 		return &meta, nil
 	}
+
 	if !os.IsNotExist(err) {
 		return nil, err
 	}
 
 	// Fallback to legacy setup.json if present
 	legacyPath := filepath.Join(wsDataDir, legacySetupFile)
+
 	legacyData, lerr := os.ReadFile(legacyPath)
 	if lerr == nil {
 		var legacy struct {
@@ -117,6 +124,7 @@ func ReadMetadata(dir string) (*Metadata, error) {
 				Version: version.Normalize(legacy.Version),
 			}, nil
 		}
+
 		return &Metadata{
 			Schema:  WorkspaceMetadataSchema,
 			Version: "v1.0.0",
@@ -152,6 +160,7 @@ func EnsureMetadata(dir string, runningVersion string) (*Metadata, error) {
 	if err == nil {
 		return meta, nil
 	}
+
 	if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -159,6 +168,7 @@ func EnsureMetadata(dir string, runningVersion string) (*Metadata, error) {
 	// If workspace is configured, create default workspace.json
 	if IsConfigured(dir) {
 		v := version.Normalize(runningVersion)
+
 		newMeta := Metadata{
 			Schema:  WorkspaceMetadataSchema,
 			Version: v,
@@ -166,6 +176,7 @@ func EnsureMetadata(dir string, runningVersion string) (*Metadata, error) {
 		if err := WriteMetadata(dir, newMeta); err != nil {
 			return nil, err
 		}
+
 		return &newMeta, nil
 	}
 
@@ -179,6 +190,7 @@ func isDevVersion(v string) bool {
 		return true
 	}
 	norm := version.Normalize(v)
+
 	return !semver.IsValid(norm) || strings.HasSuffix(norm, "+dirty") || module.IsPseudoVersion(norm)
 }
 
@@ -207,6 +219,7 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 	}
 
 	running := version.Normalize(runningVersion)
+
 	meta, err := ReadMetadata(cleanDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -216,8 +229,10 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 					Version: running,
 				})
 			}
+
 			return nil
 		}
+
 		return err
 	}
 
@@ -240,12 +255,14 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 			"stored", stored,
 			"running", running,
 		)
+
 		return nil
 	}
 
 	// cmp < 0: stored is older than running -> migrations needed
 	migrationsMu.RLock()
 	var applicable []MigrationAction
+
 	for _, action := range migrations {
 		target := version.Normalize(action.TargetVersion)
 		if semver.Compare(target, stored) > 0 && semver.Compare(target, running) <= 0 {
@@ -258,10 +275,12 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 	sort.SliceStable(applicable, func(i, j int) bool {
 		vI := version.Normalize(applicable[i].TargetVersion)
 		vJ := version.Normalize(applicable[j].TargetVersion)
+
 		return semver.Compare(vI, vJ) < 0
 	})
 
 	lastAppliedVersion := stored
+
 	for _, action := range applicable {
 		if action.TouchesCommitted {
 			// Rule 6: Actions touching committed files are not applied silently.
@@ -270,6 +289,7 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 			if !slices.Contains(meta.PendingReview, target) {
 				meta.PendingReview = append(meta.PendingReview, target)
 			}
+
 			continue
 		}
 
@@ -280,7 +300,13 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 				if writeErr := WriteMetadata(cleanDir, *meta); writeErr != nil {
 					return errors.Join(err, writeErr)
 				}
-				return fmt.Errorf("workspace migration %s (%s) failed: %w", action.TargetVersion, action.Description, err)
+
+				return fmt.Errorf(
+					"workspace migration %s (%s) failed: %w",
+					action.TargetVersion,
+					action.Description,
+					err,
+				)
 			}
 		}
 		lastAppliedVersion = version.Normalize(action.TargetVersion)
@@ -288,6 +314,7 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 
 	// Update to running version
 	meta.Version = running
+
 	return WriteMetadata(cleanDir, *meta)
 }
 
@@ -304,11 +331,13 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 	}
 
 	running := version.Normalize(runningVersion)
+
 	meta, err := ReadMetadata(cleanDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
+
 		return nil, err
 	}
 
@@ -321,12 +350,15 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 	defer migrationsMu.RUnlock()
 
 	var pending []MigrationAction
+
 	for _, action := range migrations {
 		if !action.TouchesCommitted {
 			continue
 		}
+
 		target := version.Normalize(action.TargetVersion)
-		if (semver.Compare(target, stored) > 0 || slices.Contains(meta.PendingReview, target)) && semver.Compare(target, running) <= 0 {
+		if (semver.Compare(target, stored) > 0 || slices.Contains(meta.PendingReview, target)) &&
+			semver.Compare(target, running) <= 0 {
 			pending = append(pending, action)
 		}
 	}
@@ -334,6 +366,7 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 	sort.SliceStable(pending, func(i, j int) bool {
 		vI := version.Normalize(pending[i].TargetVersion)
 		vJ := version.Normalize(pending[j].TargetVersion)
+
 		return semver.Compare(vI, vJ) < 0
 	})
 

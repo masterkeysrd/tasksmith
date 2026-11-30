@@ -16,25 +16,39 @@ func TestReadDirSymlinkBoundaries(t *testing.T) {
 	workspace := t.TempDir()
 	readDir := t.TempDir()
 	outside := t.TempDir()
+
 	secret := filepath.Join(outside, "secret")
 	if err := os.WriteFile(secret, []byte("secret"), 0600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(secret, filepath.Join(readDir, "escape")); err != nil {
 		t.Skip(err)
 	}
+
 	if err := os.Symlink(readDir, filepath.Join(workspace, "alias")); err != nil {
 		t.Skip(err)
 	}
+
 	file := filepath.Join(readDir, "resource")
 	if err := os.WriteFile(file, []byte("resource"), 0644); err != nil {
 		t.Fatal(err)
 	}
+
 	cfg := PathConfig{WorkspaceDir: workspace, ReadDirs: []string{readDir}}
-	if _, safety := EvaluatePathWithConfig(filepath.Join(readDir, "escape"), api.ActionRead, cfg); safety != api.SafetyUnsafe {
+	if _, safety := EvaluatePathWithConfig(
+		filepath.Join(readDir, "escape"),
+		api.ActionRead,
+		cfg,
+	); safety != api.SafetyUnsafe {
 		t.Fatalf("symlink escape classified %s", safety)
 	}
-	if _, safety := EvaluatePathWithConfig(filepath.Join(workspace, "alias", "resource"), api.ActionWrite, cfg); safety != api.SafetyUnsafe {
+
+	if _, safety := EvaluatePathWithConfig(
+		filepath.Join(workspace, "alias", "resource"),
+		api.ActionWrite,
+		cfg,
+	); safety != api.SafetyUnsafe {
 		t.Fatalf("symlink write classified %s", safety)
 	}
 }
@@ -58,6 +72,7 @@ func TestActionTypeAndSafetyLevel(t *testing.T) {
 		if got := tc.action.String(); got != tc.str {
 			t.Errorf("ActionType(%q).String() = %q, want %q", tc.action, got, tc.str)
 		}
+
 		if got := tc.action.Severity(); got != tc.sev {
 			t.Errorf("ActionType(%q).Severity() = %d, want %d", tc.action, got, tc.sev)
 		}
@@ -79,6 +94,7 @@ func TestActionTypeAndSafetyLevel(t *testing.T) {
 		if got := tc.safety.String(); got != tc.str {
 			t.Errorf("SafetyLevel(%q).String() = %q, want %q", tc.safety, got, tc.str)
 		}
+
 		if got := tc.safety.Severity(); got != tc.sev {
 			t.Errorf("SafetyLevel(%q).Severity() = %d, want %d", tc.safety, got, tc.sev)
 		}
@@ -115,6 +131,7 @@ func TestIsProtectedPath(t *testing.T) {
 	if !IsProtectedPath(".vault/key", ws, ".vault") {
 		t.Error("expected .vault/key to be protected with custom protectedDirs")
 	}
+
 	if IsProtectedPath(".git/config", ws, ".vault") {
 		t.Error("expected .git/config not to be protected when overridden by custom protectedDirs")
 	}
@@ -127,6 +144,7 @@ func TestIsSensitivePathAndEvaluatePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dataDir, err := xdg.Home(xdg.VarTypeData)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +198,12 @@ func TestIsSensitivePathAndEvaluatePath(t *testing.T) {
 		{"/etc/hosts", api.ActionRead, "/etc/hosts", api.SafetyUnsafe},
 		{"~/.ssh/id_rsa", api.ActionRead, filepath.Join(home, ".ssh", "id_rsa"), api.SafetyUnsafe},
 		{filepath.Join(configDir, ".env"), api.ActionRead, filepath.Join(configDir, ".env"), api.SafetyUnsafe},
-		{filepath.Join(dataDir, "credentials", "token.json"), api.ActionRead, filepath.Join(dataDir, "credentials", "token.json"), api.SafetyUnsafe},
+		{
+			filepath.Join(dataDir, "credentials", "token.json"),
+			api.ActionRead,
+			filepath.Join(dataDir, "credentials", "token.json"),
+			api.SafetyUnsafe,
+		},
 		{"~", api.ActionRead, home, api.SafetyOutside},
 		{"/dev/null", api.ActionRead, "/dev/null", api.SafetySafe},
 		{"/dev/null", api.ActionWrite, "/dev/null", api.SafetySafe},
@@ -205,16 +228,20 @@ func TestHostCredentialPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dataDir, err := xdg.Home(xdg.VarTypeData)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Join(fakeHome, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(configDir, ".env"), []byte("GLOBAL=1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +253,7 @@ func TestHostCredentialPaths(t *testing.T) {
 	for _, name := range DefaultSensitiveHomeDirs {
 		want = append(want, filepath.Join(fakeHome, name))
 	}
+
 	want = append(want,
 		filepath.Join(configDir, ".env"),
 		filepath.Join(dataDir, "credentials"),
@@ -236,6 +264,7 @@ func TestHostCredentialPaths(t *testing.T) {
 			t.Errorf("HostCredentialPaths missing %q, got %v", w, got)
 		}
 	}
+
 	for _, p := range got {
 		if !filepath.IsAbs(p) {
 			t.Errorf("denied path must be absolute: %q", p)
@@ -256,6 +285,7 @@ func TestHostCredentialPathsSkipsWorkspaceOverlaps(t *testing.T) {
 	if got := HostCredentialPaths(sshDir); containsPath(got, sshDir) {
 		t.Errorf("workspace inside denied dir must be exempt: %v", got)
 	}
+
 	if got := HostCredentialPaths(fakeHome); containsPath(got, sshDir) {
 		t.Errorf("credential dir inside workspace must be exempt: %v", got)
 	}
@@ -267,10 +297,12 @@ func TestHostCredentialPathsSkipsSymlinkedCredentialIntoWorkspace(t *testing.T) 
 	t.Setenv("HOME", fakeHome)
 
 	workDir := t.TempDir()
+
 	realKeys := filepath.Join(workDir, "ssh-keys")
 	if err := os.MkdirAll(realKeys, 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	sshLink := filepath.Join(fakeHome, ".ssh")
 	if err := os.Symlink(realKeys, sshLink); err != nil {
 		t.Skipf("symlinks unsupported: %v", err)
@@ -279,6 +311,7 @@ func TestHostCredentialPathsSkipsSymlinkedCredentialIntoWorkspace(t *testing.T) 
 	if got := HostCredentialPaths(workDir); containsPath(got, sshLink) {
 		t.Errorf("~/.ssh symlinked into the workspace must stay readable: %v", got)
 	}
+
 	other := t.TempDir()
 	if got := HostCredentialPaths(other); !containsPath(got, sshLink) {
 		t.Errorf("~/.ssh symlink must be masked for unrelated workspaces: %v", got)
@@ -292,6 +325,7 @@ func TestProtectedWorkspaceWritePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dataDir, err := xdg.Home(xdg.VarTypeData)
 	if err != nil {
 		t.Fatal(err)
@@ -311,11 +345,13 @@ func TestProtectedWorkspaceWritePaths(t *testing.T) {
 	for _, name := range ProtectedWorkspaceWriteFiles {
 		want = append(want, filepath.Join(workDir, name))
 	}
+
 	for _, w := range want {
 		if !containsPath(got, w) {
 			t.Errorf("ProtectedWorkspaceWritePaths missing %q, got %v", w, got)
 		}
 	}
+
 	for _, p := range got {
 		if !filepath.IsAbs(p) {
 			t.Errorf("protected write path must be absolute: %q", p)
@@ -330,6 +366,7 @@ func containsPath(paths []string, want string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -340,6 +377,7 @@ func TestTasksmithConfigPathsSensitiveForWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dataDir, err := xdg.Home(xdg.VarTypeData)
 	if err != nil {
 		t.Fatal(err)
@@ -350,14 +388,17 @@ func TestTasksmithConfigPathsSensitiveForWrites(t *testing.T) {
 	nested := filepath.Join(dataDir, "workspaces", "abc123", "permissions.json")
 
 	cfgPaths := TasksmithConfigPaths()
+
 	for _, want := range []string{sandboxJSON, workspaces} {
 		found := false
+
 		for _, p := range cfgPaths {
 			if filepath.Clean(p) == filepath.Clean(want) {
 				found = true
 				break
 			}
 		}
+
 		if !found {
 			t.Fatalf("TasksmithConfigPaths = %v, want %q present", cfgPaths, want)
 		}
@@ -367,6 +408,7 @@ func TestTasksmithConfigPathsSensitiveForWrites(t *testing.T) {
 		if !IsSensitiveWritePath(p, "") {
 			t.Errorf("IsSensitiveWritePath(%q) = false, want true", p)
 		}
+
 		if IsSensitivePath(p, "") {
 			t.Errorf("IsSensitivePath(%q) = true, want false (reads must stay permitted)", p)
 		}
@@ -381,30 +423,40 @@ func TestTasksmithConfigPathsSensitiveForWrites(t *testing.T) {
 		if _, safety := EvaluatePathWithConfig(sandboxJSON, action, PathConfig{}); safety != api.SafetyUnsafe {
 			t.Errorf("EvaluatePathWithConfig(sandbox.json, %v) = %v, want SafetyUnsafe", action, safety)
 		}
+
 		if _, safety := EvaluatePathWithConfig(nested, action, PathConfig{}); safety != api.SafetyUnsafe {
 			t.Errorf("EvaluatePathWithConfig(workspaces nested, %v) = %v, want SafetyUnsafe", action, safety)
 		}
 	}
+
 	if _, safety := EvaluatePathWithConfig(sandboxJSON, api.ActionRead, PathConfig{}); safety == api.SafetyUnsafe {
 		t.Errorf("EvaluatePathWithConfig(sandbox.json, read) = SafetyUnsafe, want reads permitted")
 	}
 
 	plansDir := filepath.Join(dataDir, "workspaces", "abc123", "sessions", "sess-1", "plans")
 	planFile := filepath.Join(plansDir, "implementation.md")
+
 	cfg := PathConfig{WriteDirs: []string{plansDir}}
 	for _, action := range []api.ActionType{api.ActionRead, api.ActionWrite, api.ActionDelete} {
 		if _, safety := EvaluatePathWithConfig(planFile, action, cfg); safety != api.SafetySafe {
 			t.Errorf("EvaluatePathWithConfig(planFile, %v) = %v, want SafetySafe", action, safety)
 		}
 	}
+
 	if _, safety := EvaluatePathWithConfig(nested, api.ActionWrite, cfg); safety != api.SafetyUnsafe {
 		t.Errorf("EvaluatePathWithConfig(permissions.json with plans WriteDir) = %v, want SafetyUnsafe", safety)
 	}
+
 	if err := os.MkdirAll(plansDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(nested, filepath.Join(plansDir, "escape.json")); err == nil {
-		if _, safety := EvaluatePathWithConfig(filepath.Join(plansDir, "escape.json"), api.ActionWrite, cfg); safety != api.SafetyUnsafe {
+		if _, safety := EvaluatePathWithConfig(
+			filepath.Join(plansDir, "escape.json"),
+			api.ActionWrite,
+			cfg,
+		); safety != api.SafetyUnsafe {
 			t.Errorf("EvaluatePathWithConfig(symlink escape from plansDir) = %v, want SafetyUnsafe", safety)
 		}
 	}

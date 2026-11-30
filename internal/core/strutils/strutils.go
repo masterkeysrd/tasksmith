@@ -16,6 +16,7 @@ func TruncateBytes(s string, maxBytes int) (string, bool) {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
+
 	return s[:cut], true
 }
 
@@ -26,6 +27,7 @@ func TruncateLine(s string, maxBytes int, suffix string) (string, bool) {
 	if !truncated {
 		return s, false
 	}
+
 	return prefix + suffix, true
 }
 
@@ -55,6 +57,7 @@ func TruncateHead(s string, maxLines, maxBytes int) (string, bool) {
 						cutIdx = i
 						truncated = true
 					}
+
 					break
 				}
 			}
@@ -64,6 +67,7 @@ func TruncateHead(s string, maxLines, maxBytes int) (string, bool) {
 	if !truncated {
 		return s, false
 	}
+
 	return strings.TrimRight(s[:cutIdx], "\r\n"), true
 }
 
@@ -73,9 +77,11 @@ func CountLines(s string) int {
 	if s == "" {
 		return 0
 	}
+
 	n := strings.Count(s, "\n")
 	if !strings.HasSuffix(s, "\n") {
 		n++
 	}
+
 	return n
 }

@@ -29,17 +29,21 @@ func UseKeyMap(actions []KeyAction, isActive bool) []KeyBinding {
 		return nil
 	}
 	var bindings []KeyBinding
+
 	for _, a := range actions {
 		if a.Disabled || a.Label == "" {
 			continue
 		}
+
 		var firstKey string
 		if len(a.Keys) > 0 {
 			firstKey = a.Keys[0]
 		}
+
 		if key := cmp.Or(a.Hint, firstKey); key != "" {
 			bindings = append(bindings, KeyBinding{Key: key, Label: a.Label})
 		}
 	}
+
 	return bindings
 }

@@ -25,7 +25,11 @@ type ScannedToken struct {
 // tracked inline media pills such as "[Image #1]"), resolves explicit @mcp:,
 // @file:, @rule:, and @skill: prefixes, and—when lookupFile is non-nil—resolves
 // any remaining unbound @<candidate> tokens against the workspace file index.
-func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate string) (target string, ok bool)) []api.Attachment {
+func Resolve(
+	text string,
+	tracked []api.Attachment,
+	lookupFile func(candidate string) (target string, ok bool),
+) []api.Attachment {
 	var attachments []api.Attachment
 	seen := make(map[string]struct{})
 	add := func(att api.Attachment) {
@@ -33,6 +37,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 		if att.Kind == api.AttachmentMedia && att.Ref != "" {
 			key = fmt.Sprintf("%s:%s", att.Kind, att.Ref)
 		}
+
 		if _, dup := seen[key]; dup {
 			return
 		}
@@ -54,11 +59,13 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 	byFullRef := make(map[string]api.Attachment, len(tracked))
 	byBaseRef := make(map[string]api.Attachment, len(tracked))
 	byMCPTarget := make(map[string]api.Attachment)
+
 	for _, att := range tracked {
 		if att.Ref != "" {
 			byFullRef[att.Ref] = att
 			byBaseRef[stripLineRangeSuffix(att.Ref)] = att
 		}
+
 		if att.Kind == api.AttachmentMCP && att.Target != "" {
 			byMCPTarget[strings.ToLower(att.Target)] = att
 		}
@@ -70,10 +77,12 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 		if after, ok := strings.CutPrefix(tok.FullToken, "@mcp:"); ok {
 			serverName, uri, found := strings.Cut(unquote(after), ":")
 			serverName = strings.TrimSpace(serverName)
+
 			uri = strings.TrimSpace(uri)
 			if found && serverName != "" && uri != "" {
 				target := serverName + ":" + uri
 				var allowProhibited bool
+
 				if trk, exists := byFullRef[tok.FullToken]; exists && trk.Kind == api.AttachmentMCP {
 					target = trk.Target
 					allowProhibited = trk.AllowProhibited
@@ -88,6 +97,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 					AllowProhibited: allowProhibited,
 				})
 			}
+
 			continue
 		}
 
@@ -99,6 +109,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 				StartLine: tok.StartLine,
 				EndLine:   tok.EndLine,
 			})
+
 			continue
 		}
 
@@ -112,6 +123,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 					EndLine:   tok.EndLine,
 				})
 			}
+
 			continue
 		}
 
@@ -123,6 +135,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 					Target: ruleName,
 				})
 			}
+
 			continue
 		}
 
@@ -134,6 +147,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 					Target: skillName,
 				})
 			}
+
 			continue
 		}
 
@@ -145,9 +159,11 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 		if cand == "" {
 			continue
 		}
+
 		if lookupCache == nil {
 			lookupCache = make(map[string]string)
 		}
+
 		target, cached := lookupCache[cand]
 		if !cached {
 			if resolved, ok := lookupFile(cand); ok {
@@ -155,6 +171,7 @@ func Resolve(text string, tracked []api.Attachment, lookupFile func(candidate st
 			}
 			lookupCache[cand] = target
 		}
+
 		if target != "" {
 			add(api.Attachment{
 				Kind:      api.AttachmentFile,
@@ -177,9 +194,14 @@ func ScanTokens(text string) []ScannedToken {
 	for line := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		if fence != "" {
-			if rest, ok := strings.CutPrefix(trimmed, fence); ok && strings.TrimSpace(strings.TrimLeft(rest, fence[:1])) == "" {
+			if rest, ok := strings.CutPrefix(
+				trimmed,
+				fence,
+			); ok &&
+				strings.TrimSpace(strings.TrimLeft(rest, fence[:1])) == "" {
 				fence = ""
 			}
+
 			continue
 		}
 
@@ -196,6 +218,7 @@ func ScanTokens(text string) []ScannedToken {
 				i++
 				continue
 			}
+
 			tok, next := parseAtToken(line, i)
 			if tok.FullToken != "" {
 				tokens = append(tokens, tok)
@@ -209,24 +232,29 @@ func ScanTokens(text string) []ScannedToken {
 
 func parseAtToken(line string, start int) (ScannedToken, int) {
 	n := len(line)
+
 	curr := start + 1
 	if curr >= n {
 		return ScannedToken{}, curr
 	}
 
 	prefix := ""
+
 	for _, p := range []string{"file:", "rule:", "skill:", "mcp:"} {
 		if strings.HasPrefix(line[curr:], p) {
 			prefix = p
 			curr += len(p)
+
 			break
 		}
 	}
+
 	if curr >= n {
 		return ScannedToken{}, curr
 	}
 
 	var body string
+
 	quoted := line[curr] == '"' || line[curr] == '\''
 	if quoted {
 		q := line[curr]
@@ -238,6 +266,7 @@ func parseAtToken(line string, start int) (ScannedToken, int) {
 			}
 			j++
 		}
+
 		if j >= n {
 			return ScannedToken{}, curr + 1
 		}
@@ -253,20 +282,24 @@ func parseAtToken(line string, start int) (ScannedToken, int) {
 
 	var lineSuffix string
 	var startLine, endLine int
+
 	if curr < n && line[curr] == '#' {
 		hashStart := curr
 		for curr < n && !isUnquotedStop(line[curr]) {
 			curr++
 		}
 		rawHash := line[hashStart:curr]
+
 		trimmedHash := strings.TrimRight(rawHash, ".,;:!?)]}")
 		if m := lineRangeRe.FindStringSubmatch(trimmedHash); len(m) > 1 {
 			curr = hashStart + len(trimmedHash)
 			lineSuffix = trimmedHash
+
 			startLine, _ = strconv.Atoi(m[1])
 			if len(m) > 2 && m[2] != "" {
 				endLine, _ = strconv.Atoi(m[2])
 			}
+
 			if startLine > 0 && endLine > 0 && endLine < startLine {
 				startLine, endLine = endLine, startLine
 			}
@@ -278,6 +311,7 @@ func parseAtToken(line string, start int) (ScannedToken, int) {
 	if !quoted && lineSuffix == "" && !strings.HasSuffix(body, "/") {
 		body = strings.TrimRight(body, ".,;:!?)]}")
 	}
+
 	if body == "" {
 		return ScannedToken{}, curr
 	}
@@ -292,10 +326,12 @@ func parseAtToken(line string, start int) (ScannedToken, int) {
 
 func cleanFileTarget(rawPath string) string {
 	isDir := strings.HasSuffix(rawPath, "/") || rawPath == "."
+
 	clean := filepath.ToSlash(filepath.Clean(rawPath))
 	if isDir && !strings.HasSuffix(clean, "/") && clean != "." {
 		clean += "/"
 	}
+
 	return clean
 }
 
@@ -303,6 +339,7 @@ func stripLineRangeSuffix(ref string) string {
 	if loc := lineRangeRe.FindStringIndex(ref); loc != nil {
 		return ref[:loc[0]]
 	}
+
 	return ref
 }
 
@@ -330,5 +367,6 @@ func unquote(s string) string {
 		inner := strings.ReplaceAll(s[1:len(s)-1], `\"`, `"`)
 		return strings.ReplaceAll(inner, `\'`, `'`)
 	}
+
 	return s
 }

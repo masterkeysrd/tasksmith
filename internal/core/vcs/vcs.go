@@ -33,10 +33,12 @@ type RepoInfo struct {
 	Type      RepoType `json:"type"`
 	RootDir   string   `json:"root_dir"`   // Working tree root (or directory path for RepoTypeNone / RepoTypeBare)
 	CommonDir string   `json:"common_dir"` // Shared Git directory (e.g. /path/to/repo/.git or /path/to/hub/.bare)
-	OriginDir string   `json:"origin_dir"` // Canonical repository root (parent of CommonDir when CommonDir is .git or .bare; equals RootDir for RepoTypeNone)
-	Branch    string   `json:"branch,omitempty"`
-	Commit    string   `json:"commit,omitempty"`
-	Detached  bool     `json:"detached,omitempty"`
+	// Canonical repository root (parent of CommonDir when CommonDir is .git or .bare; equals RootDir for
+	// RepoTypeNone)
+	OriginDir string `json:"origin_dir"`
+	Branch    string `json:"branch,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	Detached  bool   `json:"detached,omitempty"`
 }
 
 // Worktree represents an entry from `git worktree list --porcelain`.
@@ -77,6 +79,7 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 		if isBareGitDir(ctx, dotBare) {
 			commonDir := resolvePath(absDir, dotBare)
 			branch, commit, detached := inspectHead(ctx, commonDir)
+
 			return &RepoInfo{
 				Type:      RepoTypeBare,
 				RootDir:   absDir,
@@ -89,7 +92,15 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 		}
 	}
 
-	out, err := runGit(ctx, absDir, "rev-parse", "--is-inside-work-tree", "--is-bare-repository", "--git-dir", "--git-common-dir")
+	out, err := runGit(
+		ctx,
+		absDir,
+		"rev-parse",
+		"--is-inside-work-tree",
+		"--is-bare-repository",
+		"--git-dir",
+		"--git-common-dir",
+	)
 	if err != nil {
 		return &RepoInfo{
 			Type:      RepoTypeNone,
@@ -115,6 +126,7 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 	if isBare == "true" {
 		originDir := originFromCommonDir(commonDir)
 		branch, commit, detached := inspectHead(ctx, commonDir)
+
 		return &RepoInfo{
 			Type:      RepoTypeBare,
 			RootDir:   absDir,
@@ -128,6 +140,7 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 
 	if insideWorkTree == "true" {
 		topOut, topErr := runGit(ctx, absDir, "rev-parse", "--show-toplevel")
+
 		rootDir := absDir
 		if topErr == nil && strings.TrimSpace(topOut) != "" {
 			rootDir = resolvePath(absDir, strings.TrimSpace(topOut))
@@ -192,6 +205,7 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 	}
 
 	rawLines := strings.Split(trimmed, "\n")
+
 	branches := make([]string, 0, len(rawLines))
 	for _, line := range rawLines {
 		b := strings.TrimSpace(line)
@@ -199,6 +213,7 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 			branches = append(branches, b)
 		}
 	}
+
 	return branches, nil
 }
 
@@ -209,9 +224,11 @@ func AddWorktree(ctx context.Context, dir, worktreePath, branch string, createBr
 	if strings.TrimSpace(worktreePath) == "" {
 		return errors.New("vcs: worktree path must not be empty")
 	}
+
 	if strings.TrimSpace(branch) == "" {
 		return errors.New("vcs: branch name must not be empty")
 	}
+
 	if strings.HasPrefix(branch, "-") {
 		return errors.New("vcs: branch name must not start with a dash")
 	}
@@ -227,6 +244,7 @@ func AddWorktree(ctx context.Context, dir, worktreePath, branch string, createBr
 	}
 
 	args := []string{"worktree", "add"}
+
 	switch {
 	case !createBranch:
 		args = append(args, "--", absWorktreePath, branch)
@@ -241,6 +259,7 @@ func AddWorktree(ctx context.Context, dir, worktreePath, branch string, createBr
 	}
 
 	_, err = runGit(ctx, execDir, args...)
+
 	return err
 }
 
@@ -259,6 +278,7 @@ func RemoveWorktree(ctx context.Context, dir, worktreePath string, force bool) e
 	if err != nil {
 		return fmt.Errorf("vcs: resolve worktree path: %w", err)
 	}
+
 	if eval, evalErr := filepath.EvalSymlinks(absWorktreePath); evalErr == nil {
 		absWorktreePath = eval
 	}
@@ -270,6 +290,7 @@ func RemoveWorktree(ctx context.Context, dir, worktreePath string, force bool) e
 	args = append(args, "--", absWorktreePath)
 
 	_, err = runGit(ctx, execDir, args...)
+
 	return err
 }
 
@@ -278,6 +299,7 @@ func SwitchBranch(ctx context.Context, dir, branch string, create bool) error {
 	if strings.TrimSpace(branch) == "" {
 		return errors.New("vcs: branch name must not be empty")
 	}
+
 	if strings.HasPrefix(branch, "-") {
 		return errors.New("vcs: branch name must not start with a dash")
 	}
@@ -286,9 +308,11 @@ func SwitchBranch(ctx context.Context, dir, branch string, create bool) error {
 	if err != nil {
 		return err
 	}
+
 	if info.Type == RepoTypeNone {
 		return fmt.Errorf("%w: %s", ErrNotGitRepo, dir)
 	}
+
 	if info.Type == RepoTypeBare {
 		return fmt.Errorf("vcs: cannot switch branch in bare repository %s", dir)
 	}
@@ -301,6 +325,7 @@ func SwitchBranch(ctx context.Context, dir, branch string, create bool) error {
 	}
 
 	_, err = runGit(ctx, info.RootDir, args...)
+
 	return err
 }
 
@@ -311,6 +336,7 @@ func Diff(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	if info.Type == RepoTypeNone || info.Type == RepoTypeBare {
 		return "", nil
 	}
@@ -328,6 +354,7 @@ func Diff(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return out, nil
 }
 
@@ -338,6 +365,7 @@ func Status(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	if info.Type == RepoTypeNone || info.Type == RepoTypeBare {
 		return "", nil
 	}
@@ -346,6 +374,7 @@ func Status(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return out, nil
 }
 
@@ -353,20 +382,25 @@ func resolveDir(dir string) (string, error) {
 	if strings.TrimSpace(dir) == "" {
 		return "", errors.New("vcs: directory path must not be empty")
 	}
+
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("vcs: resolve path %q: %w", dir, err)
 	}
+
 	fi, err := os.Stat(absDir)
 	if err != nil {
 		return "", fmt.Errorf("vcs: stat %q: %w", dir, err)
 	}
+
 	if !fi.IsDir() {
 		return "", fmt.Errorf("vcs: %q is not a directory", dir)
 	}
+
 	if eval, evalErr := filepath.EvalSymlinks(absDir); evalErr == nil {
 		absDir = eval
 	}
+
 	return filepath.Clean(absDir), nil
 }
 
@@ -374,10 +408,12 @@ func resolvePath(baseDir, p string) string {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(baseDir, p)
 	}
+
 	p = filepath.Clean(p)
 	if eval, err := filepath.EvalSymlinks(p); err == nil {
 		return filepath.Clean(eval)
 	}
+
 	return p
 }
 
@@ -386,6 +422,7 @@ func originFromCommonDir(commonDir string) string {
 	if base == ".git" || base == ".bare" {
 		return filepath.Dir(commonDir)
 	}
+
 	return commonDir
 }
 
@@ -394,6 +431,7 @@ func isBareGitDir(ctx context.Context, gitDir string) bool {
 	if err != nil {
 		return false
 	}
+
 	return strings.TrimSpace(out) == "true"
 }
 
@@ -411,6 +449,7 @@ func inspectHead(ctx context.Context, execDir string) (branch, commit string, de
 	if symErr != nil && commit != "" {
 		detached = true
 	}
+
 	return branch, commit, detached
 }
 
@@ -419,6 +458,7 @@ func gitExecDir(ctx context.Context, dir string) (string, *RepoInfo, error) {
 	if err != nil {
 		return "", nil, err
 	}
+
 	switch info.Type {
 	case RepoTypeNone:
 		return "", nil, fmt.Errorf("%w: %s", ErrNotGitRepo, dir)
@@ -431,6 +471,7 @@ func gitExecDir(ctx context.Context, dir string) (string, *RepoInfo, error) {
 
 func parseWorktreePorcelain(out string) []Worktree {
 	var worktrees []Worktree
+
 	blocks := strings.SplitSeq(strings.TrimSpace(out), "\n\n")
 	for block := range blocks {
 		block = strings.TrimSpace(block)
@@ -438,6 +479,7 @@ func parseWorktreePorcelain(out string) []Worktree {
 			continue
 		}
 		var wt Worktree
+
 		for line := range strings.SplitSeq(block, "\n") {
 			line = strings.TrimSpace(line)
 			switch {
@@ -462,10 +504,12 @@ func parseWorktreePorcelain(out string) []Worktree {
 				wt.Prunable = true
 			}
 		}
+
 		if wt.Path != "" {
 			worktrees = append(worktrees, wt)
 		}
 	}
+
 	return worktrees
 }
 
@@ -491,10 +535,13 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 		if errMsg == "" {
 			errMsg = strings.TrimSpace(stdout.String())
 		}
+
 		if errMsg != "" {
 			return "", fmt.Errorf("vcs: git %s: %w: %s", strings.Join(args, " "), err, errMsg)
 		}
+
 		return "", fmt.Errorf("vcs: git %s: %w", strings.Join(args, " "), err)
 	}
+
 	return stdout.String(), nil
 }

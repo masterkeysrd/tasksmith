@@ -54,6 +54,7 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 			t.Fatalf("missing %q in rendered auto-approved card:\n%s", want, out)
 		}
 	}
+
 	if strings.Contains(out, "Reviewer:") || strings.Contains(out, "  ├  ") {
 		t.Fatalf("succeeded bash card must render single ⎿ subline without Reviewer row:\n%s", out)
 	}
@@ -104,6 +105,7 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 			t.Fatalf("missing %q in failed auto-approved card:\n%s", want, out)
 		}
 	}
+
 	if strings.Contains(out, "Reviewer:") {
 		t.Fatalf("failed card must not render separate Reviewer subline:\n%s", out)
 	}
@@ -125,6 +127,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 			Name:       "write",
 		},
 	}
+
 	outHuman := testutils.Render(t, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved}), 100, 24)
 	if strings.Contains(outHuman, "[Auto-approved]") || strings.Contains(outHuman, "Reviewer:") {
 		t.Fatalf("human-approved card must not show auto-approved badge:\n%s", outHuman)
@@ -139,6 +142,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 			Args: map[string]any{"path": "foo.txt"},
 		},
 	}
+
 	outLegacy := testutils.Render(t, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight}), 100, 24)
 	if strings.Contains(outLegacy, "[Auto-approved]") || strings.Contains(outLegacy, "Reviewer:") {
 		t.Fatalf("in-flight/legacy card without response must not show auto-approved badge:\n%s", outLegacy)
@@ -177,6 +181,7 @@ func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 	if strings.Contains(out, "\n") || strings.Contains(out, "⎿") || strings.Contains(out, "├") {
 		t.Fatalf("auto-approved file tool should stay on a single line:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Auto-approved]") {
 		t.Fatalf("missing [Auto-approved] badge:\n%s", out)
 	}
@@ -220,6 +225,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 			Decision: api.PermissionDecision{RequestID: "p-h", Kind: api.DecisionAllowOnce},
 		},
 	}
+
 	outHuman := testutils.Render(t, TimelineEvent(humanEntry), 100, 10)
 	if strings.TrimSpace(outHuman) != "" {
 		t.Fatalf("human permission entry should render empty, got:\n%s", outHuman)
@@ -264,6 +270,7 @@ func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 			t.Fatalf("missing %q in PlanToolRenderer output:\n%s", want, out)
 		}
 	}
+
 	if strings.Contains(out, "Reviewer:") {
 		t.Fatalf("PlanToolRenderer must not render separate Reviewer subline:\n%s", out)
 	}

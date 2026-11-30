@@ -38,15 +38,18 @@ func streamOf(chunks ...message.AssistantChunk) llm.Streamer {
 
 func drain(t *testing.T, s llm.Streamer, ctx context.Context) error {
 	t.Helper()
+
 	resp, err := s(ctx, &llm.Request{})
 	if err != nil {
 		return err
 	}
+
 	for _, e := range resp {
 		if e != nil {
 			return e
 		}
 	}
+
 	return nil
 }
 
@@ -54,8 +57,12 @@ func TestMetricsMiddlewareTieredCost(t *testing.T) {
 	m := models.Model{
 		ID: "p/m",
 		Pricing: &api.ModelPricing{
-			Input: 1, Output: 2, CacheRead: 0.5,
-			Tiers: []api.ModelPricingTier{{Label: "long", ConditionType: "context", ConditionSize: 1000, Input: 2, Output: 4, CacheRead: 1}},
+			Input:     1,
+			Output:    2,
+			CacheRead: 0.5,
+			Tiers: []api.ModelPricingTier{
+				{Label: "long", ConditionType: "context", ConditionSize: 1000, Input: 2, Output: 4, CacheRead: 1},
+			},
 		},
 	}
 	rec := &captureRecorder{}
@@ -67,17 +74,21 @@ func TestMetricsMiddlewareTieredCost(t *testing.T) {
 			Timing: message.TimingMetrics{Processing: time.Second},
 		}},
 	)
+
 	ctx := scope.With(context.Background(), scope.Scope{Purpose: "chat"})
 	if err := drain(t, mw(next), ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	if len(rec.records) != 1 {
 		t.Fatalf("records = %d", len(rec.records))
 	}
+
 	r := rec.records[0]
 	if r.Kind != api.KindLLMCall || r.Status != metrics.StatusOK {
 		t.Fatalf("record = %+v", r)
 	}
+
 	if r.Attr(api.AttrCostTier) != "long" || r.Attr(api.AttrPriced) != "true" || r.Attr(api.AttrPurpose) != "chat" ||
 		r.Attr(api.AttrProvider) != "p" || r.Attr(api.AttrModel) != "m" {
 		t.Fatalf("attrs = %+v", r.Attrs)
@@ -86,6 +97,7 @@ func TestMetricsMiddlewareTieredCost(t *testing.T) {
 	if got := r.Value(api.CostTotal); got != 3_400_000 {
 		t.Fatalf("cost.total = %d", got)
 	}
+
 	if r.Value(api.TokensInput) != 2000 || r.Value(api.LatencyProcessing) != 1000 {
 		t.Fatalf("measurements = %+v", r.Measurements)
 	}
@@ -95,28 +107,36 @@ func TestMetricsMiddlewareUnpricedAndErrors(t *testing.T) {
 	rec := &captureRecorder{}
 	mw := metricsLLMMiddleware(models.Model{ID: "p/m"}, rec, false)
 
-	ok := streamOf(message.AssistantChunk{Metrics: &message.TokenMetrics{Tokens: message.TokenDetails{Input: 10, Output: 5}}})
+	ok := streamOf(
+		message.AssistantChunk{Metrics: &message.TokenMetrics{Tokens: message.TokenDetails{Input: 10, Output: 5}}},
+	)
 	if err := drain(t, mw(ok), context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if r := rec.records[0]; r.Attr(api.AttrPriced) != "false" || r.Value(api.CostTotal) != 0 || r.Value(api.TokensOutput) != 5 {
+
+	if r := rec.records[0]; r.Attr(api.AttrPriced) != "false" || r.Value(api.CostTotal) != 0 ||
+		r.Value(api.TokensOutput) != 5 {
 		t.Fatalf("unpriced record = %+v", r)
 	}
 
 	boom := errors.New("boom")
+
 	failing := func(context.Context, *llm.Request) (llm.StreamResponse, error) { return nil, boom }
 	if err := drain(t, mw(failing), context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
+
 	if r := rec.records[1]; r.Status != metrics.StatusError || r.Attr(api.AttrErrorKind) == "" {
 		t.Fatalf("error record = %+v", r)
 	}
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+
 	if err := drain(t, mw(failing), canceled); err == nil {
 		t.Fatal("expected error")
 	}
+
 	if r := rec.records[2]; r.Status != metrics.StatusCanceled {
 		t.Fatalf("canceled record = %+v", r)
 	}
@@ -127,6 +147,7 @@ func TestMetricsMiddlewareUnpricedAndErrors(t *testing.T) {
 	if err := drain(t, mw(upstreamCanceled), context.Background()); err == nil {
 		t.Fatal("expected error")
 	}
+
 	if r := rec.records[3]; r.Status != metrics.StatusError {
 		t.Fatalf("upstream context.Canceled with active ctx should record StatusError, got %+v", r)
 	}
@@ -135,16 +156,20 @@ func TestMetricsMiddlewareUnpricedAndErrors(t *testing.T) {
 func TestMetricsMiddlewareConsumerStopsEarly(t *testing.T) {
 	rec := &captureRecorder{}
 	mw := metricsLLMMiddleware(models.Model{ID: "p/m"}, rec, false)
+
 	resp, err := mw(streamOf(message.AssistantChunk{}, message.AssistantChunk{}))(context.Background(), &llm.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, err := range resp {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		break
 	}
+
 	if len(rec.records) != 1 || rec.records[0].Status != metrics.StatusOK {
 		t.Fatalf("records = %+v", rec.records)
 	}
@@ -162,20 +187,25 @@ func TestMetricsDecisionMiddlewareNativeSingleRecord(t *testing.T) {
 		}, nil
 	})
 	ctx := scope.With(context.Background(), scope.Scope{Purpose: "permission_review"})
+
 	resp, err := eval(ctx, &decision.Request{Model: "dec"})
 	if err != nil || resp == nil {
 		t.Fatalf("eval: resp=%v err=%v", resp, err)
 	}
+
 	if len(rec.records) != 1 {
 		t.Fatalf("records = %d, want exactly 1 llm_call", len(rec.records))
 	}
+
 	r := rec.records[0]
 	if r.Kind != api.KindLLMCall || r.Status != metrics.StatusOK {
 		t.Fatalf("record = %+v", r)
 	}
+
 	if r.Attr(api.AttrPurpose) != "permission_review" {
 		t.Fatalf("purpose = %q", r.Attr(api.AttrPurpose))
 	}
+
 	if r.Attr(api.AttrProvider) != "p" || r.Attr(api.AttrModel) != "dec" {
 		t.Fatalf("attrs = %+v", r.Attrs)
 	}
@@ -186,15 +216,18 @@ func TestMetricsDecisionMiddlewareErrorAndCancel(t *testing.T) {
 	rec := &captureRecorder{}
 	mw := metricsDecisionMiddleware(m, rec, true)
 	boom := errors.New("boom")
+
 	eval := mw(func(ctx context.Context, req *decision.Request) (*decision.Response, error) {
 		return nil, boom
 	})
 	if _, err := eval(context.Background(), &decision.Request{}); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
+
 	if len(rec.records) != 1 || rec.records[0].Status != metrics.StatusError {
 		t.Fatalf("records = %+v", rec.records)
 	}
+
 	if rec.records[0].Attr(api.AttrBilling) != metrics.BillingQuota {
 		t.Fatalf("billing = %q", rec.records[0].Attr(api.AttrBilling))
 	}
@@ -202,14 +235,17 @@ func TestMetricsDecisionMiddlewareErrorAndCancel(t *testing.T) {
 	rec2 := &captureRecorder{}
 	mw2 := metricsDecisionMiddleware(m, rec2, false)
 	ctx, cancel := context.WithCancel(context.Background())
+
 	eval2 := mw2(func(ctx context.Context, req *decision.Request) (*decision.Response, error) {
 		cancel()
 		<-ctx.Done()
+
 		return nil, ctx.Err()
 	})
 	if _, err := eval2(ctx, &decision.Request{}); err == nil {
 		t.Fatal("expected canceled error")
 	}
+
 	if len(rec2.records) != 1 || rec2.records[0].Status != metrics.StatusCanceled {
 		t.Fatalf("records = %+v", rec2.records)
 	}
@@ -221,6 +257,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 		Properties           map[string]schemaNode `json:"properties"`
 		AdditionalProperties json.RawMessage       `json:"additionalProperties"`
 	}
+
 	for providerType, wantAdditional := range map[string]string{
 		"openai": "false",
 		"codex":  "false",
@@ -240,6 +277,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 				},
 			}
 			ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposePermissionReview})
+
 			model, err := gw.Decision(ctx, models.Model{
 				ID:           providerName + "/test-model",
 				Capabilities: models.Capabilities{Completion: new(true)},
@@ -249,32 +287,46 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 			}
 			question := decision.Choice("verdict", "Choose a verdict",
 				decision.Opt("approve_once", "Approve once"), decision.Opt("defer_to_user", "Ask the user"))
+
 			resp, err := model.Evaluate(ctx, decision.State("test input"), question)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if got := resp.Answers["verdict"].Choice; got != "approve_once" {
 				t.Errorf("verdict = %q, want approve_once", got)
 			}
+
 			if req := provider.lastRequest; req == nil || req.ResponseSchema == nil {
 				t.Fatal("provider did not receive a response schema")
 			}
+
 			raw, err := json.Marshal(provider.lastRequest.ResponseSchema)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			var node schemaNode
 			if err := json.Unmarshal(raw, &node); err != nil {
 				t.Fatal(err)
 			}
+
 			for _, name := range []string{"root", "answers", "verdict", "probabilities"} {
 				if name != "root" {
 					node = node.Properties[name]
 				}
+
 				if node.Type != "object" || string(node.AdditionalProperties) != wantAdditional {
-					t.Errorf("%s: type = %q, additionalProperties = %q; want object, %q", name, node.Type, node.AdditionalProperties, wantAdditional)
+					t.Errorf(
+						"%s: type = %q, additionalProperties = %q; want object, %q",
+						name,
+						node.Type,
+						node.AdditionalProperties,
+						wantAdditional,
+					)
 				}
 			}
+
 			if len(recorder.records) != 1 || recorder.records[0].Status != metrics.StatusOK ||
 				recorder.records[0].Attr(api.AttrPurpose) != api.PurposePermissionReview {
 				t.Errorf("records = %+v, want one successful permission review call", recorder.records)
@@ -292,8 +344,14 @@ func (p *schemaRecordingProvider) Name() string { return p.name }
 
 func (p *schemaRecordingProvider) Stream(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 	p.lastRequest = req
+
 	return streamOf(message.AssistantChunk{
-		Content: []message.Block{&message.TextBlock{Text: `{"answers":{"verdict":{"refused":false,"choice":"approve_once","probabilities":{"approve_once":0.98,"defer_to_user":0.02}}}}`}},
-		Done:    true,
+		Content: []message.Block{
+			&message.TextBlock{
+				Text: `{"answers":{"verdict":{"refused":false,"choice":"approve_once",` +
+					`"probabilities":{"approve_once":0.98,"defer_to_user":0.02}}}}`,
+			},
+		},
+		Done: true,
 	})(ctx, req)
 }

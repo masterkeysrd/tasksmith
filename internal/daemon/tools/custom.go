@@ -61,15 +61,18 @@ func (c *container) registerCustomTools() error {
 			continue
 		}
 		var allowed bool
+
 		for _, a := range c.allowedTools {
 			if strings.EqualFold(a, wsTool.Metadata.Name) {
 				allowed = true
 				break
 			}
 		}
+
 		if !allowed {
 			continue
 		}
+
 		if _, exists := c.tools[wsTool.Metadata.Name]; exists {
 			continue
 		}
@@ -80,6 +83,7 @@ func (c *container) registerCustomTools() error {
 		}
 		c.addTool(ct)
 	}
+
 	return nil
 }
 
@@ -101,6 +105,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 	}
 
 	var inputSchema *jsonschema.Schema
+
 	if len(wsTool.Spec.InputSchema) > 0 {
 		if data, err := json.Marshal(wsTool.Spec.InputSchema); err == nil {
 			var parsed jsonschema.Schema
@@ -109,6 +114,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 			}
 		}
 	}
+
 	if inputSchema == nil {
 		inferred, err := jsonschema.For[map[string]any](nil)
 		if err != nil {
@@ -123,6 +129,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 		if fErr != nil {
 			return nil, fErr
 		}
+
 		resolvedInput, err = fallback.Resolve(nil)
 		if err != nil {
 			return nil, err
@@ -130,6 +137,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 	}
 
 	var outputSchema *jsonschema.Schema
+
 	if len(wsTool.Spec.OutputSchema) > 0 {
 		if data, err := json.Marshal(wsTool.Spec.OutputSchema); err == nil {
 			var parsed jsonschema.Schema
@@ -138,6 +146,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 			}
 		}
 	}
+
 	if outputSchema == nil {
 		outputSchema, _ = jsonschema.For[string](nil)
 	}
@@ -165,6 +174,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 	if desc == "" {
 		desc = wsTool.Metadata.Description
 	}
+
 	if desc == "" {
 		desc = fmt.Sprintf("Custom workspace tool %s", wsTool.Metadata.Name)
 	}
@@ -177,6 +187,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 		InputSchema:  inputSchema,
 		OutputSchema: outputSchema,
 	}
+
 	return ct, nil
 }
 
@@ -202,6 +213,7 @@ func (ct *customTool) renderOptions(args map[string]any) *warp.ToolRenderOptions
 			opts.Project = cat.Project()
 		}
 	}
+
 	return opts
 }
 
@@ -214,14 +226,17 @@ func (ct *customTool) renderInstructions() string {
 	if ct.wsTool == nil {
 		return ""
 	}
+
 	raw := strings.TrimSpace(ct.wsTool.Spec.Instructions)
 	if raw == "" || !commandUsesTemplates([]string{raw}) {
 		return raw
 	}
+
 	rendered, err := ct.wsTool.Render(ct.renderOptions(nil))
 	if err != nil || strings.Contains(rendered, "<no value>") {
 		return raw
 	}
+
 	return strings.TrimSpace(rendered)
 }
 
@@ -244,6 +259,7 @@ func commandConsumesArgs(command []string, args map[string]any) bool {
 			if strings.Contains(action, ".Input") {
 				return true
 			}
+
 			for key := range args {
 				if key != "" && strings.Contains(action, "."+key) {
 					return true
@@ -251,6 +267,7 @@ func commandConsumesArgs(command []string, args map[string]any) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -271,6 +288,7 @@ func (ct *customTool) renderCommand(args map[string]any) ([]string, bool, error)
 	if err != nil {
 		return nil, false, fmt.Errorf("tools: render custom tool %q command: %w", ct.def.Name, err)
 	}
+
 	if len(rendered) == 0 || strings.TrimSpace(rendered[0]) == "" {
 		return nil, false, fmt.Errorf("tools: custom tool %q rendered an empty executable", ct.def.Name)
 	}
@@ -285,6 +303,7 @@ func (ct *customTool) renderCommand(args map[string]any) ([]string, bool, error)
 			}
 		}
 	}
+
 	return rendered, consumesArgs, nil
 }
 
@@ -292,11 +311,13 @@ func (ct *customTool) validateArgs(args map[string]any) (map[string]any, error) 
 	if args == nil {
 		args = map[string]any{}
 	}
+
 	if ct.resolvedInputSchema != nil {
 		if err := ct.resolvedInputSchema.Validate(args); err != nil {
 			return nil, &tool.ValidationError{ToolName: ct.def.Name, Err: err}
 		}
 	}
+
 	return args, nil
 }
 
@@ -304,6 +325,7 @@ func (ct *customTool) Prepare(ctx context.Context, args map[string]any) (*Plan, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	validated, err := ct.validateArgs(args)
 	if err != nil {
 		return nil, err
@@ -346,6 +368,7 @@ func customPlanFromAnnotation(name string, ann tool.Annotation, target, defaultS
 	case ann.IsReadOnly:
 		action = api.ActionRead
 		readOnly = true
+
 		if !ann.IsOpenWorld {
 			safety = api.SafetySafe
 		}
@@ -354,6 +377,7 @@ func customPlanFromAnnotation(name string, ann tool.Annotation, target, defaultS
 	}
 
 	summary := defaultSummary
+
 	if ann.UserHint != "" {
 		if strings.Contains(ann.UserHint, "%s") {
 			summary = fmt.Sprintf(ann.UserHint, target)
@@ -376,6 +400,7 @@ func (ct *customTool) Execute(ctx context.Context, call *message.ToolCall) (*mes
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	var (
 		rawArgs map[string]any
 		callID  string
@@ -383,6 +408,7 @@ func (ct *customTool) Execute(ctx context.Context, call *message.ToolCall) (*mes
 	)
 	if call != nil {
 		rawArgs = call.Args
+
 		callID = call.ID
 		if call.Name != "" {
 			name = call.Name
@@ -403,6 +429,7 @@ func (ct *customTool) Execute(ctx context.Context, call *message.ToolCall) (*mes
 	// arguments when the author embedded them in spec.command, or as the complete
 	// JSON payload on stdin for plain CLI scripts.
 	var stdin io.Reader
+
 	if !consumesArgs {
 		inputBytes, err := json.Marshal(args)
 		if err != nil {
@@ -425,7 +452,13 @@ func (ct *customTool) Execute(ctx context.Context, call *message.ToolCall) (*mes
 // turn, remaining killable via the tasks tool and waking the agent with a
 // completion notification. Execution goes through [CommandRunner.Exec], which
 // synchronizes tracked-file mutations into the change journal afterwards.
-func (ct *customTool) executeAsTask(ctx context.Context, callID, name string, argv []string, payload io.Reader, readOnly bool) (*message.Tool, error) {
+func (ct *customTool) executeAsTask(
+	ctx context.Context,
+	callID, name string,
+	argv []string,
+	payload io.Reader,
+	readOnly bool,
+) (*message.Tool, error) {
 	w := NewSpillWriter(ctx)
 	defer func() { _ = w.Close() }()
 
@@ -449,6 +482,7 @@ func (ct *customTool) executeAsTask(ctx context.Context, callID, name string, ar
 			if err != nil {
 				return -1, err
 			}
+
 			return res.ExitCode, nil
 		},
 	}
@@ -460,21 +494,36 @@ func (ct *customTool) executeAsTask(ctx context.Context, callID, name string, ar
 	sw.Close()
 
 	if task.Backgrounded() {
-		bgNotice := fmt.Sprintf("<background_task task_id=%q status=%q log_path=%q>\nCustom tool %q is still running and has been moved to the background. You do not need to poll this task's status — the system will automatically notify and wake you up when it finishes execution. Use the `tasks` tool to check intermediate logs or kill the task; unlike background bash commands, custom tools do not accept interactive input.\n</background_task>", task.ID, task.Status(), task.LogPath(), ct.def.Name)
+		bgNotice := fmt.Sprintf(
+			"<background_task task_id=%q status=%q log_path=%q>\n"+
+				"Custom tool %q is still running and has been moved to the background. You do not need to "+
+				"poll this task's status — the system will automatically notify and wake you up when "+
+				"it finishes execution. Use the `tasks` tool to check intermediate logs or kill "+
+				"the task; unlike background bash commands,"+
+				" custom tools do not accept interactive input.\n</background_task>",
+			task.ID,
+			task.Status(),
+			task.LogPath(),
+			ct.def.Name,
+		)
 		initial := strings.TrimSpace(w.String())
+
 		outStr := bgNotice
 		if initial != "" {
 			outStr = initial + "\n\n" + bgNotice
 		}
+
 		return ct.toolResult(callID, name, outStr), nil
 	}
 
 	if runErr != nil {
 		return nil, ct.runError(runErr, w)
 	}
+
 	if task.ExitCode() != 0 {
 		return nil, ct.exitError(task.ExitCode(), w)
 	}
+
 	return ct.toolResult(callID, name, w.String()), nil
 }
 
@@ -491,6 +540,7 @@ func (ct *customTool) runError(runErr error, w SpillWriter) error {
 	if msg := strings.TrimSpace(w.String()); msg != "" {
 		return fmt.Errorf("custom tool %q: %w: %s", ct.def.Name, runErr, msg)
 	}
+
 	return fmt.Errorf("custom tool %q: %w", ct.def.Name, runErr)
 }
 
@@ -499,5 +549,6 @@ func (ct *customTool) exitError(exitCode int, w SpillWriter) error {
 	if errMsg == "" {
 		return fmt.Errorf("custom tool %q exited with code %d", ct.def.Name, exitCode)
 	}
+
 	return errors.New(errMsg)
 }

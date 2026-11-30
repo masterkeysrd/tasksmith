@@ -79,9 +79,11 @@ func expandPlaceholders(s string, env map[string]string) string {
 		if s[index] != '$' || index+1 >= len(s) {
 			builder.WriteByte(s[index])
 			index++
+
 			continue
 		}
 		brace := s[index+1] == '{'
+
 		start := index + 1
 		if brace {
 			start++
@@ -90,16 +92,20 @@ func expandPlaceholders(s string, env map[string]string) string {
 		for end < len(s) && isNameByte(s[end], brace) {
 			end++
 		}
+
 		name := s[start:end]
 		if name == "" {
 			builder.WriteByte(s[index])
 			index++
+
 			continue
 		}
+
 		spanEnd := end
 		if brace && end < len(s) {
 			spanEnd = end + 1
 		}
+
 		if value, ok := env[name]; ok {
 			builder.WriteString(value)
 		} else if value, ok := os.LookupEnv(name); ok {
@@ -109,6 +115,7 @@ func expandPlaceholders(s string, env map[string]string) string {
 		}
 		index = spanEnd
 	}
+
 	return builder.String()
 }
 
@@ -119,6 +126,7 @@ func isNameByte(b byte, brace bool) bool {
 	if brace {
 		return b != '}'
 	}
+
 	return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
 }
 
@@ -127,10 +135,12 @@ func expandEnvMap(m map[string]string, env map[string]string) map[string]string 
 	if len(m) == 0 {
 		return nil
 	}
+
 	out := make(map[string]string, len(m))
 	for k, v := range m {
 		out[expandPlaceholders(k, env)] = expandPlaceholders(v, env)
 	}
+
 	return out
 }
 
@@ -141,23 +151,28 @@ func resolveCredential(a *warp.ProviderAuth, env map[string]string) (string, err
 	if a == nil {
 		return "", nil
 	}
+
 	if tokenExpr := strings.TrimSpace(a.Token); tokenExpr != "" {
 		return resolveSecretExpression("spec.auth.token", tokenExpr, env)
 	}
+
 	scheme := strings.ToLower(strings.TrimSpace(a.Type))
 	if scheme == authTypeBasic && (strings.TrimSpace(a.Username) != "" || strings.TrimSpace(a.Password) != "") {
 		user, err := resolveOptionalExpressionValue("spec.auth.username", a.Username, env)
 		if err != nil {
 			return "", err
 		}
+
 		pass, err := resolveOptionalExpressionValue("spec.auth.password", a.Password, env)
 		if err != nil {
 			return "", err
 		}
+
 		if user != "" || pass != "" {
 			return user + ":" + pass, nil
 		}
 	}
+
 	return "", nil
 }
 
@@ -166,32 +181,40 @@ func resolveSecretExpression(field, raw string, env map[string]string) (string, 
 	if raw == "" {
 		return "", nil
 	}
+
 	expr, ok := warp.ParseExpression(raw)
 	if !ok {
 		return "", requireAuth(fmt.Errorf("%s must be a ${<scheme>:<ref>} expression", field))
 	}
+
 	switch expr.Scheme {
 	case "env":
 		name := strings.TrimSpace(expr.Target)
+
 		val := env[name]
 		if strings.TrimSpace(val) == "" {
 			val = os.Getenv(name)
 		}
+
 		if strings.TrimSpace(val) == "" {
 			return "", requireAuth(fmt.Errorf("missing credential environment variable %q", name))
 		}
+
 		return strings.TrimSpace(val), nil
 	case "file":
 		file := strings.TrimSpace(expr.Target)
 		resolved := fsutils.ResolveConfigPath(expandPlaceholders(file, env), "")
+
 		data, err := os.ReadFile(resolved)
 		if err != nil {
 			return "", requireAuth(fmt.Errorf("read credential file %q: %w", file, err))
 		}
+
 		token := strings.TrimSpace(string(data))
 		if token == "" {
 			return "", requireAuth(fmt.Errorf("credential file %q is empty", file))
 		}
+
 		return token, nil
 	default:
 		return "", requireAuth(fmt.Errorf("unsupported credential expression scheme %q in %s", expr.Scheme, field))
@@ -203,9 +226,11 @@ func resolveOptionalExpressionValue(field, raw string, env map[string]string) (s
 	if raw == "" {
 		return "", nil
 	}
+
 	if warp.IsExpression(raw) {
 		return resolveSecretExpression(field, raw, env)
 	}
+
 	return strings.TrimSpace(expandPlaceholders(raw, env)), nil
 }
 
@@ -215,6 +240,7 @@ func requireAuth(err error) error {
 	if err == nil {
 		return nil
 	}
+
 	return fmt.Errorf("%w: %w", ErrAuthRequired, err)
 }
 
@@ -262,16 +288,20 @@ func isAuthError(def *warp.MCP, err error) bool {
 	if err == nil {
 		return false
 	}
+
 	if errors.Is(err, ErrAuthRequired) {
 		return true
 	}
+
 	text := strings.ToLower(err.Error())
 	if containsMarker(text, authStatusMarkers) {
 		return true
 	}
+
 	if def == nil || def.Spec.Auth == nil {
 		return false
 	}
+
 	return containsMarker(text, authHandshakeMarkers)
 }
 
@@ -287,20 +317,25 @@ func credentialSource(a *warp.ProviderAuth) string {
 	if a == nil {
 		return ""
 	}
+
 	if src := formatExpressionSource(a.Token); src != "" {
 		return src
 	}
+
 	if src := formatExpressionSource(a.Password); src != "" {
 		return src
 	}
+
 	if a.OAuth != nil {
 		if src := formatExpressionSource(a.OAuth.ClientID); src != "" {
 			return src
 		}
+
 		if src := formatExpressionSource(a.OAuth.ClientSecret); src != "" {
 			return src
 		}
 	}
+
 	return ""
 }
 
@@ -309,6 +344,7 @@ func formatExpressionSource(raw string) string {
 	if raw == "" {
 		return ""
 	}
+
 	if expr, ok := warp.ParseExpression(raw); ok {
 		switch expr.Scheme {
 		case "env":
@@ -319,6 +355,7 @@ func formatExpressionSource(raw string) string {
 			return expr.Raw
 		}
 	}
+
 	return raw
 }
 
@@ -330,19 +367,29 @@ func staticAuthInstruction(def *warp.MCP, env ...map[string]string) (string, boo
 	if def == nil {
 		return "", false
 	}
+
 	name := def.Metadata.Name
 	if def.Spec.Auth == nil {
 		var runtimeEnv map[string]string
 		if len(env) > 0 {
 			runtimeEnv = env[0]
 		}
+
 		if missing := unexpandedCredentialPlaceholders(def, runtimeEnv); len(missing) > 0 {
 			varName := placeholderVarName(missing[0])
-			return fmt.Sprintf("MCP server %q requires environment variable %s; set it and run /mcp restart %s", name, varName, name), true
+
+			return fmt.Sprintf(
+				"MCP server %q requires environment variable %s; set it and run /mcp restart %s",
+				name,
+				varName,
+				name,
+			), true
 		}
+
 		return "", false
 	}
 	a := def.Spec.Auth
+
 	scheme := strings.ToLower(strings.TrimSpace(a.Type))
 	if scheme == "" {
 		scheme = authTypeBearer
@@ -350,18 +397,52 @@ func staticAuthInstruction(def *warp.MCP, env ...map[string]string) (string, boo
 	source := credentialSource(a)
 
 	if scheme == authTypeEnterprise {
-		return fmt.Sprintf("MCP server %q uses enterprise authorization, which TaskSmith cannot complete yet; switch spec.auth to oauth2 or client-credentials and run /mcp restart %s", name, name), true
+		return fmt.Sprintf(
+			"MCP server %q uses enterprise authorization,"+
+				" which TaskSmith cannot complete yet; switch spec.auth to oauth2 or client-credentials "+
+				"and run /mcp restart %s",
+			name,
+			name,
+		), true
 	}
+
 	if source == "" {
 		if scheme == authTypeClientCredential {
-			return fmt.Sprintf("MCP server %q authenticates with client credentials, but its manifest sets neither spec.auth.oauth.clientId nor spec.auth.oauth.clientSecret; configure them and run /mcp restart %s", name, name), true
+			return fmt.Sprintf(
+				"MCP server %q authenticates with client credentials,"+
+					" but its manifest sets neither spec.auth.oauth.clientId nor "+
+					"spec.auth.oauth.clientSecret; configure them and run /mcp restart %s",
+				name,
+				name,
+			), true
 		}
-		return fmt.Sprintf("MCP server %q authenticates via %s, but its manifest sets no credential expression (such as spec.auth.token: ${env:...}); configure a credential and run /mcp restart %s", name, scheme, name), true
+
+		return fmt.Sprintf(
+			"MCP server %q authenticates via %s,"+
+				" but its manifest sets no credential expression (such as spec.auth.token: ${env:...}); "+
+				"configure a credential and run /mcp restart %s",
+			name,
+			scheme,
+			name,
+		), true
 	}
+
 	if scheme == authTypeClientCredential {
-		return fmt.Sprintf("MCP server %q authenticates with client credentials from the %s; provide it and run /mcp restart %s", name, source, name), true
+		return fmt.Sprintf(
+			"MCP server %q authenticates with client credentials from the %s; provide it and run /mcp restart %s",
+			name,
+			source,
+			name,
+		), true
 	}
-	return fmt.Sprintf("MCP server %q authenticates via %s (%s); set it and run /mcp restart %s", name, source, scheme, name), true
+
+	return fmt.Sprintf(
+		"MCP server %q authenticates via %s (%s); set it and run /mcp restart %s",
+		name,
+		source,
+		scheme,
+		name,
+	), true
 }
 
 // unexpandedPlaceholderPattern matches a placeholder that survived expansion,
@@ -373,10 +454,12 @@ var unexpandedPlaceholderPattern = regexp.MustCompile(`\$\{[^}]+\}|\$[A-Za-z_][A
 func placeholderVarName(placeholder string) string {
 	trimmed := strings.TrimPrefix(placeholder, "$")
 	trimmed = strings.TrimPrefix(trimmed, "{")
+
 	trimmed = strings.TrimSuffix(trimmed, "}")
 	if name, _, ok := strings.Cut(trimmed, ":-"); ok {
 		return strings.TrimSpace(name)
 	}
+
 	return strings.TrimSpace(trimmed)
 }
 
@@ -385,6 +468,7 @@ func placeholderVarName(placeholder string) string {
 func unexpandedPlaceholders(values ...string) []string {
 	var found []string
 	seen := make(map[string]struct{})
+
 	for _, value := range values {
 		for _, match := range unexpandedPlaceholderPattern.FindAllString(value, -1) {
 			if _, ok := seen[match]; ok {
@@ -394,6 +478,7 @@ func unexpandedPlaceholders(values ...string) []string {
 			found = append(found, match)
 		}
 	}
+
 	return found
 }
 
@@ -403,20 +488,25 @@ func unexpandedCredentialPlaceholders(def *warp.MCP, env map[string]string) []st
 	if def == nil {
 		return nil
 	}
+
 	values := make([]string, 0, 2*(len(def.Spec.Headers)+len(def.Spec.Env)))
 	for _, name := range slices.Sorted(maps.Keys(def.Spec.Headers)) {
 		values = append(values, name, def.Spec.Headers[name])
 	}
+
 	for _, name := range slices.Sorted(maps.Keys(def.Spec.Env)) {
 		values = append(values, name, def.Spec.Env[name])
 	}
+
 	if len(values) == 0 {
 		return nil
 	}
+
 	rendered := make([]string, 0, len(values))
 	for _, value := range values {
 		rendered = append(rendered, expandPlaceholders(value, env))
 	}
+
 	return unexpandedPlaceholders(rendered...)
 }
 
@@ -434,24 +524,30 @@ func unexpandedCredentialFailure(def *warp.MCP, env map[string]string) bool {
 // silently overwrite an explicitly configured header.
 func staticAuthHeaders(def *warp.MCP, env map[string]string) (map[string]string, error) {
 	headers := expandEnvMap(def.Spec.Headers, env)
+
 	a := def.Spec.Auth
 	if a == nil || isOAuthScheme(a.Type) {
 		return headers, nil
 	}
+
 	token, err := resolveCredential(a, env)
 	if err != nil {
 		return nil, fmt.Errorf("MCP server %q: %w", def.Metadata.Name, err)
 	}
+
 	if strings.TrimSpace(token) == "" {
 		return headers, nil
 	}
+
 	if headers == nil {
 		headers = make(map[string]string, 1)
 	}
+
 	name := strings.TrimSpace(a.Header)
 	if name == "" {
 		name = "Authorization"
 	}
+
 	switch strings.ToLower(strings.TrimSpace(a.Type)) {
 	case authTypeBearer, "":
 		headers[name] = "Bearer " + token
@@ -464,6 +560,7 @@ func staticAuthHeaders(def *warp.MCP, env map[string]string) (map[string]string,
 	default:
 		return nil, fmt.Errorf("MCP server %q: unsupported auth type %q", def.Metadata.Name, a.Type)
 	}
+
 	return headers, nil
 }
 
@@ -494,6 +591,7 @@ func NewCredentialStore() (*CredentialStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve MCP credential directory: %w", err)
 	}
+
 	return &CredentialStore{path: filepath.Join(dir, credentialsFileName)}, nil
 }
 
@@ -520,15 +618,18 @@ func (s *CredentialStore) loadLocked() map[string]storedServer {
 		return s.cache
 	}
 	s.cache = make(map[string]storedServer)
+
 	data, err := os.ReadFile(s.path)
 	if err != nil {
 		return s.cache
 	}
+
 	var onDisk map[string]storedServer
 	if err := json.Unmarshal(data, &onDisk); err != nil {
 		return s.cache
 	}
 	maps.Copy(s.cache, onDisk)
+
 	return s.cache
 }
 
@@ -539,10 +640,12 @@ func (s *CredentialStore) Get(key string) (storedServer, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	entry, ok := s.loadLocked()[key]
 	if !ok {
 		return storedServer{}, false
 	}
+
 	return entry, true
 }
 
@@ -563,30 +666,38 @@ func (s *CredentialStore) Put(key string, entry storedServer) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create MCP credential directory: %w", err)
 	}
+
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode MCP credentials: %w", err)
 	}
+
 	tmp, err := os.CreateTemp(dir, credentialsFileName+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("create MCP credential temp file: %w", err)
 	}
+
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }()
+
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("restrict MCP credential file: %w", err)
 	}
+
 	if _, err := tmp.Write(append(data, '\n')); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write MCP credentials: %w", err)
 	}
+
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write MCP credentials: %w", err)
 	}
+
 	if err := os.Rename(tmpName, s.path); err != nil {
 		return fmt.Errorf("replace MCP credentials: %w", err)
 	}
+
 	return nil
 }
 
@@ -597,18 +708,22 @@ func (s *CredentialStore) Forget(key string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	entries := s.loadLocked()
 	if _, ok := entries[key]; !ok {
 		return nil
 	}
 	delete(entries, key)
+
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode MCP credentials: %w", err)
 	}
+
 	if err := os.WriteFile(s.path, append(data, '\n'), 0o600); err != nil {
 		return fmt.Errorf("write MCP credentials: %w", err)
 	}
+
 	return nil
 }
 
@@ -665,14 +780,21 @@ func (p *oauthProvider) GetHandler(ctx context.Context) (auth.OAuthHandler, erro
 	case authTypeClientCredential:
 		return p.clientCredentialsHandler()
 	case authTypeEnterprise:
-		return nil, requireAuth(errors.New("MCP enterprise authorization requires an identity provider issuer, which spec.auth cannot express yet; use oauth2 or client-credentials"))
+		return nil, requireAuth(
+			errors.New(
+				"MCP enterprise authorization requires an identity provider issuer," +
+					" which spec.auth cannot express yet; use oauth2 or client-credentials",
+			),
+		)
 	default:
 		if !p.interactive {
 			if _, _, err := p.preregisteredCredentials(); err != nil {
 				return nil, err
 			}
+
 			return &nonInteractiveOAuthHandler{name: p.name}, nil
 		}
+
 		return p.authorizationCodeHandler(ctx)
 	}
 }
@@ -683,6 +805,7 @@ func storedToken(tok *oauth2.Token) *oauth2.Token {
 	if tok == nil || strings.TrimSpace(tok.AccessToken) == "" {
 		return nil
 	}
+
 	return tok
 }
 
@@ -693,9 +816,16 @@ func (p *oauthProvider) clientCredentialsHandler() (auth.OAuthHandler, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if clientID == "" || clientSecret == "" {
-		return nil, requireAuth(errors.New("MCP client-credentials authorization needs a client ID and secret (spec.auth.oauth.clientId and spec.auth.oauth.clientSecret)"))
+		return nil, requireAuth(
+			errors.New(
+				"MCP client-credentials authorization needs a client ID and secret " +
+					"(spec.auth.oauth.clientId and spec.auth.oauth.clientSecret)",
+			),
+		)
 	}
+
 	return extauth.NewClientCredentialsHandler(&extauth.ClientCredentialsHandlerConfig{
 		Credentials: &oauthex.ClientCredentials{
 			ClientID:         clientID,
@@ -710,14 +840,17 @@ func (p *oauthProvider) preregisteredCredentials() (clientID, clientSecret strin
 	if p.auth == nil || p.auth.OAuth == nil {
 		return "", "", nil
 	}
+
 	clientID, err = resolveOptionalExpressionValue("spec.auth.oauth.clientId", p.auth.OAuth.ClientID, p.env)
 	if err != nil {
 		return "", "", err
 	}
+
 	clientSecret, err = resolveSecretExpression("spec.auth.oauth.clientSecret", p.auth.OAuth.ClientSecret, p.env)
 	if err != nil {
 		return "", "", err
 	}
+
 	return clientID, clientSecret, nil
 }
 
@@ -738,9 +871,11 @@ func (p *oauthProvider) authorizationCodeHandler(_ context.Context) (auth.OAuthH
 		Client:                   &http.Client{Transport: &registrationRecorder{store: p.store, key: p.key}},
 		NewTokenSource: func(ctx context.Context, oc *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
 			p.persistToken(tok)
+
 			if p.events.onToken != nil {
 				p.events.onToken(tok)
 			}
+
 			return oc.TokenSource(ctx, tok), nil
 		},
 	}
@@ -760,6 +895,7 @@ func (p *oauthProvider) authorizationCodeHandler(_ context.Context) (auth.OAuthH
 			cfg.PreregisteredClient = prereg
 		}
 	}
+
 	if cfg.PreregisteredClient == nil {
 		cfg.DynamicClientRegistrationConfig = &auth.DynamicClientRegistrationConfig{
 			Metadata: &oauthex.ClientRegistrationMetadata{
@@ -774,8 +910,10 @@ func (p *oauthProvider) authorizationCodeHandler(_ context.Context) (auth.OAuthH
 	if err != nil {
 		receiver.close()
 		p.clearReceiver(receiver)
+
 		return nil, requireAuth(fmt.Errorf("prepare MCP authorization flow: %w", err))
 	}
+
 	return &trackingHandler{
 		inner:    handler,
 		receiver: receiver,
@@ -796,6 +934,7 @@ func (p *oauthProvider) setReceiver(receiver *callbackReceiver) {
 func (p *oauthProvider) clearReceiver(receiver *callbackReceiver) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	if p.receiver == receiver {
 		p.receiver = nil
 	}
@@ -807,9 +946,11 @@ func (p *oauthProvider) submitCallbackURL(raw string) error {
 	receiver := p.receiver
 	name := p.name
 	p.mu.Unlock()
+
 	if receiver == nil {
 		return fmt.Errorf("no authorization is in progress for %s; start one with /mcp auth %s", name, name)
 	}
+
 	return receiver.SubmitCallbackURL(raw)
 }
 
@@ -818,6 +959,7 @@ func (p *oauthProvider) recordAuthorize(authorizeURL string) {
 	p.mu.Lock()
 	p.lastAuth = authorizeURL
 	p.mu.Unlock()
+
 	if p.events.onAuthorize != nil {
 		p.events.onAuthorize(authorizeURL)
 	}
@@ -828,6 +970,7 @@ func (p *oauthProvider) recordAuthorize(authorizeURL string) {
 func (p *oauthProvider) pendingAuthURL() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.lastAuth
 }
 
@@ -836,12 +979,14 @@ func (p *oauthProvider) persistToken(tok *oauth2.Token) {
 	if p.store == nil || tok == nil {
 		return
 	}
+
 	entry := storedServer{Token: tok}
 	if existing, ok := p.store.Get(p.key); ok {
 		entry.ClientID = existing.ClientID
 		entry.ClientSecret = existing.ClientSecret
 		entry.Issuer = existing.Issuer
 	}
+
 	if err := p.store.Put(p.key, entry); err != nil {
 		return
 	}
@@ -863,6 +1008,7 @@ func (p *oauthProvider) fetchCode(receiver *callbackReceiver) auth.Authorization
 		if err != nil {
 			return nil, err
 		}
+
 		return &auth.AuthorizationResult{Code: code, State: state, Iss: iss}, nil
 	}
 }
@@ -896,9 +1042,11 @@ func newCallbackReceiver(serverName string) *callbackReceiver {
 func (r *callbackReceiver) start() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.started {
 		return nil
 	}
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("listen for MCP OAuth callback: %w", err)
@@ -915,9 +1063,15 @@ func (r *callbackReceiver) start() error {
 			case r.codes <- callbackResult{err: requireAuth(fmt.Errorf("authorization was rejected: %s", failure))}:
 			default:
 			}
-			writeCallbackPage(w, http.StatusBadRequest, callbackErrorHTML(r.name(), failure, query.Get("error_description")))
+			writeCallbackPage(
+				w,
+				http.StatusBadRequest,
+				callbackErrorHTML(r.name(), failure, query.Get("error_description")),
+			)
+
 			return
 		}
+
 		select {
 		case r.codes <- callbackResult{code: query.Get("code"), state: query.Get("state"), iss: query.Get("iss")}:
 		default:
@@ -926,6 +1080,7 @@ func (r *callbackReceiver) start() error {
 	})
 
 	r.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+
 	r.started = true
 	go func() {
 		if serveErr := r.server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
@@ -935,6 +1090,7 @@ func (r *callbackReceiver) start() error {
 			}
 		}
 	}()
+
 	return nil
 }
 
@@ -942,6 +1098,7 @@ func (r *callbackReceiver) start() error {
 func (r *callbackReceiver) name() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	return r.serverName
 }
 
@@ -952,6 +1109,7 @@ func (r *callbackReceiver) redirectURL() string {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	return r.url
 }
 
@@ -959,15 +1117,19 @@ func (r *callbackReceiver) redirectURL() string {
 func (r *callbackReceiver) wait(ctx context.Context, timeout time.Duration) (code, state, iss string, err error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+
 	select {
 	case res := <-r.codes:
 		r.close()
+
 		if res.err != nil {
 			return "", "", "", res.err
 		}
+
 		if strings.TrimSpace(res.code) == "" {
 			return "", "", "", requireAuth(errors.New("MCP OAuth callback did not include an authorization code"))
 		}
+
 		return res.code, res.state, res.iss, nil
 	case <-ctx.Done():
 		r.close()
@@ -990,9 +1152,11 @@ func (r *callbackReceiver) SubmitCallbackURL(raw string) error {
 	r.mu.Lock()
 	closed := r.closed
 	r.mu.Unlock()
+
 	if closed {
 		return fmt.Errorf("MCP authorization for %s is no longer waiting for a callback", r.name())
 	}
+
 	select {
 	case r.codes <- result:
 		return nil
@@ -1005,10 +1169,13 @@ func (r *callbackReceiver) SubmitCallbackURL(raw string) error {
 func parseCallbackSubmission(raw string) (callbackResult, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return callbackResult{}, errors.New("paste the redirect URL shown by your browser, or the authorization code alone")
+		return callbackResult{}, errors.New(
+			"paste the redirect URL shown by your browser, or the authorization code alone",
+		)
 	}
 
 	query := ""
+
 	switch idx, hash := strings.Index(value, "?"), strings.Index(value, "#"); {
 	case idx >= 0:
 		query = value[idx+1:]
@@ -1024,8 +1191,12 @@ func parseCallbackSubmission(raw string) (callbackResult, error) {
 		// A value that still looks like a URL is not a code, so say what went wrong
 		// instead of handing the identity provider a nonsense credential.
 		if strings.Contains(value, "://") {
-			return callbackResult{}, errors.New("the pasted URL carries no authorization code; copy the full address from your browser's address bar after authorizing")
+			return callbackResult{}, errors.New(
+				"the pasted URL carries no authorization code; copy the full address from your browser's " +
+					"address bar after authorizing",
+			)
 		}
+
 		return callbackResult{code: value}, nil
 	}
 
@@ -1033,13 +1204,18 @@ func parseCallbackSubmission(raw string) (callbackResult, error) {
 	if err != nil {
 		return callbackResult{}, fmt.Errorf("could not read the pasted callback: %w", err)
 	}
+
 	if failure := params.Get("error"); failure != "" {
 		return callbackResult{err: requireAuth(fmt.Errorf("authorization was rejected: %s", failure))}, nil
 	}
+
 	code := params.Get("code")
 	if strings.TrimSpace(code) == "" {
-		return callbackResult{}, errors.New("the pasted value carries no authorization code; copy the full URL from your browser's address bar")
+		return callbackResult{}, errors.New(
+			"the pasted value carries no authorization code; copy the full URL from your browser's address bar",
+		)
 	}
+
 	return callbackResult{code: code, state: params.Get("state"), iss: params.Get("iss")}, nil
 }
 
@@ -1047,9 +1223,11 @@ func parseCallbackSubmission(raw string) (callbackResult, error) {
 func (r *callbackReceiver) close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.closed {
 		return
 	}
+
 	r.closed = true
 	if r.server != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1057,6 +1235,7 @@ func (r *callbackReceiver) close() {
 		_ = r.server.Shutdown(shutdownCtx)
 		_ = r.server.Close()
 	}
+
 	if r.listener != nil {
 		_ = r.listener.Close()
 	}
@@ -1080,12 +1259,20 @@ func (t *trackingHandler) Authorize(ctx context.Context, req *http.Request, resp
 	if t.receiver != nil {
 		t.receiver.close()
 	}
+
 	if t.onDone != nil {
 		t.onDone()
 	}
+
 	if err != nil && strings.Contains(err.Error(), "no configured client registration methods are supported") {
-		return requireAuth(errors.New("server does not support OAuth dynamic client registration; set spec.auth.oauth.clientId to a pre-registered OAuth client ID or use spec.auth.type: bearer"))
+		return requireAuth(
+			errors.New(
+				"server does not support OAuth dynamic client registration; set spec.auth.oauth.clientId " +
+					"to a pre-registered OAuth client ID or use spec.auth.type: bearer",
+			),
+		)
 	}
+
 	return err
 }
 
@@ -1106,6 +1293,7 @@ func (h *nonInteractiveOAuthHandler) Authorize(_ context.Context, _ *http.Reques
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 		_ = resp.Body.Close()
 	}
+
 	return requireAuth(fmt.Errorf("interactive OAuth authorization required (run /mcp auth %s)", h.name))
 }
 
@@ -1123,13 +1311,18 @@ func (h *staticTokenHandler) Authorize(_ context.Context, req *http.Request, res
 	if h.clearToken != nil {
 		h.clearToken()
 	}
+
 	if resp != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 		_ = resp.Body.Close()
 	}
+
 	if req != nil && req.URL != nil {
-		return requireAuth(fmt.Errorf("MCP server %s rejected a stored credential; run authentication again", req.URL.Host))
+		return requireAuth(
+			fmt.Errorf("MCP server %s rejected a stored credential; run authentication again", req.URL.Host),
+		)
 	}
+
 	return requireAuth(errors.New("MCP server rejected a stored credential; run authentication again"))
 }
 
@@ -1146,13 +1339,16 @@ func (t *registrationRecorder) RoundTrip(req *http.Request) (*http.Response, err
 	if base == nil {
 		base = http.DefaultTransport
 	}
+
 	resp, err := base.RoundTrip(req)
 	if err != nil || t.store == nil || resp == nil || resp.Body == nil {
 		return resp, err
 	}
+
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && strings.Contains(req.URL.Path, "register") {
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
+
 		if readErr == nil {
 			var registration struct {
 				ClientID     string `json:"client_id"`
@@ -1160,19 +1356,23 @@ func (t *registrationRecorder) RoundTrip(req *http.Request) (*http.Response, err
 			}
 			if json.Unmarshal(body, &registration) == nil && registration.ClientID != "" {
 				entry, _ := t.store.Get(t.key)
+
 				entry.ClientID = registration.ClientID
 				if registration.ClientSecret != "" {
 					entry.ClientSecret = registration.ClientSecret
 				}
+
 				if issuer := registrationIssuer(req); issuer != "" {
 					entry.Issuer = issuer
 				}
 				_ = t.store.Put(t.key, entry)
 			}
 			resp.Body = io.NopCloser(strings.NewReader(string(body)))
+
 			return resp, nil
 		}
 	}
+
 	return resp, nil
 }
 
@@ -1186,5 +1386,6 @@ func registrationIssuer(req *http.Request) string {
 	u.Path = strings.TrimSuffix(u.Path, "/register")
 	u.RawQuery = ""
 	u.Fragment = ""
+
 	return strings.TrimSuffix(u.String(), "/")
 }

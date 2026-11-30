@@ -14,7 +14,13 @@ import (
 
 // captureTransport runs one request through the gateway transport on top of a
 // server that records the headers it actually received.
-func captureTransport(t *testing.T, auth *Config, token string, custom map[string]string, providerType string) http.Header {
+func captureTransport(
+	t *testing.T,
+	auth *Config,
+	token string,
+	custom map[string]string,
+	providerType string,
+) http.Header {
 	t.Helper()
 
 	var got http.Header
@@ -26,22 +32,28 @@ func captureTransport(t *testing.T, auth *Config, token string, custom map[strin
 	t.Cleanup(srv.Close)
 
 	transport := BuildHTTPTransport(nil, auth, token, custom, providerType)
+
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
+
 	resp, err := (&http.Client{Transport: transport}).Do(req)
 	if err != nil {
 		t.Fatalf("round trip: %v", err)
 	}
+
 	defer func() { _ = resp.Body.Close() }()
 
 	return got
 }
 
 func TestProviderRedirectOrigins(t *testing.T) {
-	foreign := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("foreign origin contacted") }))
+	foreign := httptest.NewServer(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("foreign origin contacted") }),
+	)
 	defer foreign.Close()
+
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/same":
@@ -59,15 +71,18 @@ func TestProviderRedirectOrigins(t *testing.T) {
 		Transport:     BuildHTTPTransport(nil, &Config{Type: TypeBearer}, "test", nil, "openai"),
 		CheckRedirect: netutils.CheckSameOriginRedirect,
 	}
+
 	for _, path := range []string{"/same", "/cross"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin.URL+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		resp, err := client.Do(req)
 		if resp != nil {
 			_ = resp.Body.Close()
 		}
+
 		if (err != nil) != (path == "/cross") {
 			t.Fatalf("%s: %v", path, err)
 		}
@@ -78,16 +93,19 @@ func TestResolveCredentialNoneSkipsSources(t *testing.T) {
 	t.Setenv("GATEWAY_NONE_KEY", "secret-from-env")
 
 	dir := t.TempDir()
+
 	file := filepath.Join(dir, "token")
 	if err := os.WriteFile(file, []byte("secret-from-file\n"), 0o600); err != nil {
 		t.Fatalf("write token file: %v", err)
 	}
 
 	auth := &Config{Type: TypeNone, Token: &CredentialSource{Env: "GATEWAY_NONE_KEY", File: file}}
+
 	token, err := ResolveCredential(auth, nil)
 	if err != nil {
 		t.Fatalf("ResolveCredential: %v", err)
 	}
+
 	if token != "" {
 		t.Fatalf("expected no credential for scheme none, got %q", token)
 	}
@@ -100,24 +118,37 @@ func TestResolveCredentialExpandsHomePath(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".config", "tasksmith"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".config", "tasksmith", "token"), []byte(" tilde-token \n"), 0o600); err != nil {
+
+	if err := os.WriteFile(
+		filepath.Join(home, ".config", "tasksmith", "token"),
+		[]byte(" tilde-token \n"),
+		0o600,
+	); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
 
-	token, err := ResolveCredential(&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/.config/tasksmith/token"}}, nil)
+	token, err := ResolveCredential(
+		&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/.config/tasksmith/token"}},
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("ResolveCredential: %v", err)
 	}
+
 	if token != "tilde-token" {
 		t.Fatalf("token = %q, want %q", token, "tilde-token")
 	}
 }
 
 func TestResolveCredentialMissingFile(t *testing.T) {
-	_, err := ResolveCredential(&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/definitely-not-here/token"}}, nil)
+	_, err := ResolveCredential(
+		&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/definitely-not-here/token"}},
+		nil,
+	)
 	if err == nil {
 		t.Fatal("expected error for missing credential file")
 	}
+
 	if !strings.Contains(err.Error(), "definitely-not-here") {
 		t.Fatalf("error should name the configured path, got: %v", err)
 	}
@@ -125,6 +156,7 @@ func TestResolveCredentialMissingFile(t *testing.T) {
 
 func TestResolveCredentialBasicPasswordSource(t *testing.T) {
 	dir := t.TempDir()
+
 	pwFile := filepath.Join(dir, "pw")
 	if err := os.WriteFile(pwFile, []byte("secret-from-file\n"), 0o600); err != nil {
 		t.Fatalf("write pw: %v", err)
@@ -138,6 +170,7 @@ func TestResolveCredentialBasicPasswordSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCredential(basic file): %v", err)
 	}
+
 	if gotFile != "alice:secret-from-file" {
 		t.Fatalf("got %q, want %q", gotFile, "alice:secret-from-file")
 	}
@@ -150,6 +183,7 @@ func TestResolveCredentialBasicPasswordSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCredential(basic env): %v", err)
 	}
+
 	if gotEnv != "alice:env-pass" {
 		t.Fatalf("got %q, want %q", gotEnv, "alice:env-pass")
 	}
@@ -251,6 +285,7 @@ func TestTransportOverridesSDKAuthHeader(t *testing.T) {
 	defer srv.Close()
 
 	transport := BuildHTTPTransport(nil, &Config{Type: TypeBasic}, "user:pass", nil, "openai")
+
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
@@ -313,6 +348,7 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var got http.Header
+
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got = r.Header.Clone()
 				w.Header().Set("Content-Type", "application/json")
@@ -325,10 +361,12 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 				token = ""
 			}
 			transport := BuildHTTPTransport(nil, tc.auth, token, nil, tc.providerType)
+
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 			if err != nil {
 				t.Fatalf("build request: %v", err)
 			}
+
 			for k, v := range tc.sdkHeaders {
 				req.Header.Set(k, v)
 			}
@@ -344,6 +382,7 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 					t.Errorf("expected header %s to survive", name)
 				}
 			}
+
 			for _, name := range tc.wantDropped {
 				if got.Get(name) != "" {
 					t.Errorf("expected header %s to be stripped, got %q", name, got.Get(name))

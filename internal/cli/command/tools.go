@@ -37,6 +37,7 @@ func (r *Registry) handleTools(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: ToolsBrowser,
 	})
+
 	return nil
 }
 
@@ -46,6 +47,7 @@ func ToolScope(t api.Tool) string {
 	if t.Scope != "" {
 		return t.Scope
 	}
+
 	switch strings.ToLower(strings.TrimSpace(t.Namespace)) {
 	case "workspace":
 		return "Workspace"
@@ -60,6 +62,7 @@ func ToolScope(t api.Tool) string {
 		if len(s) > 0 {
 			return strings.ToUpper(s[:1]) + s[1:]
 		}
+
 		return "Builtin"
 	}
 }
@@ -95,12 +98,15 @@ func toolAnnotationBadges(t api.Tool) string {
 	if t.Annotations.IsReadOnly {
 		badges = append(badges, "[ReadOnly]")
 	}
+
 	if t.Annotations.IsDangerous {
 		badges = append(badges, "[Dangerous]")
 	}
+
 	if t.Annotations.IsOpenWorld {
 		badges = append(badges, "[OpenWorld]")
 	}
+
 	return strings.Join(badges, " ")
 }
 
@@ -110,6 +116,7 @@ func toolCommandLine(t api.Tool) string {
 	if len(t.Command) == 0 {
 		return "—"
 	}
+
 	return strings.Join(t.Command, " ")
 }
 
@@ -119,16 +126,19 @@ func toolSchemaJSON(schema map[string]any) string {
 	if len(schema) == 0 {
 		return ""
 	}
+
 	out, err := json.MarshalIndent(schema, "", "  ")
 	if err != nil {
 		return ""
 	}
+
 	return string(out)
 }
 
 // toolStatusColor maps a tool's status to a theme color for the badge column.
 func toolStatusColor(scheme *theme.Scheme, status api.ToolStatus) style.Style {
 	base := style.S().Bold(true)
+
 	switch status {
 	case api.ToolStatusEager:
 		return base.Foreground(scheme.Color.Icon.Primary)
@@ -157,12 +167,15 @@ func toolColumnWidths(tools []api.Tool, termWidth int) (name, status, scope, ann
 		if n := len(t.Name); n > longestName {
 			longestName = n
 		}
+
 		if n := len(toolStatusBadge(t)); n > longestStatus {
 			longestStatus = n
 		}
+
 		if n := len(ToolScope(t)) + 2; n > longestScope {
 			longestScope = n
 		}
+
 		if n := len(toolAnnotationBadges(t)); n > widestAnnotations {
 			widestAnnotations = n
 		}
@@ -171,10 +184,12 @@ func toolColumnWidths(tools []api.Tool, termWidth int) (name, status, scope, ann
 	name = min(max(longestName+2+columnPadding, 16), 30)
 	status = max(longestStatus, len("[Deferred]")) + columnPadding + 1
 	scope = max(longestScope, len("[Workspace]")) + columnPadding + 1
+
 	annotations = min(max(widestAnnotations+columnPadding+1, 12), 36)
 	if termWidth > 0 {
 		description = max(20, termWidth-name-status-scope-annotations)
 	}
+
 	return name, status, scope, annotations, description
 }
 
@@ -214,13 +229,20 @@ var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) tra
 		trail.Span(trail.SpanProps{Style: titleStyle}, trail.Text(fmt.Sprintf("Tool: %s  ", props.tool.Name))),
 		trail.Span(trail.SpanProps{Style: scopeBadgeStyle}, trail.Text(fmt.Sprintf("[%s]  ", ToolScope(props.tool)))),
 		trail.Span(trail.SpanProps{Style: statusBadgeStyle}, trail.Text(toolStatusBadge(props.tool)+"  ")),
-		trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text(fmt.Sprintf("(est. %s tok)", format.Tokens(props.tool.Tokens)))),
+		trail.Span(
+			trail.SpanProps{Style: metaStyle},
+			trail.Text(fmt.Sprintf("(est. %s tok)", format.Tokens(props.tool.Tokens))),
+		),
 	}
 
 	var meta []trail.Node
 	if props.tool.DisplayName != "" && props.tool.DisplayName != props.tool.Name {
-		meta = append(meta, line(trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text("Display name: "+props.tool.DisplayName))))
+		meta = append(
+			meta,
+			line(trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text("Display name: "+props.tool.DisplayName))),
+		)
 	}
+
 	if props.tool.Description != "" {
 		meta = append(meta, line(trail.Span(trail.SpanProps{Style: descStyle}, trail.Text(props.tool.Description))))
 	}
@@ -232,12 +254,14 @@ var toolInspector = trail.FC("ToolInspector", func(props toolInspectorProps) tra
 		}
 		annotationText += "[Idempotent]"
 	}
+
 	if props.tool.Annotations.UserHint != "" {
 		if annotationText != "" {
 			annotationText += "  "
 		}
 		annotationText += "hint: " + props.tool.Annotations.UserHint
 	}
+
 	if annotationText == "" {
 		annotationText = "— (no safety annotations declared)"
 	}
@@ -308,6 +332,7 @@ var emptyToolsView = trail.FC("EmptyToolsView", func(props emptyToolsViewProps) 
 	emptyStyle := common.Secondary.
 		WhiteSpace(style.WhiteSpacePreWrap).
 		MarginBottom(1)
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title: "Tools (0 available)", Notice: props.notice, Bindings: bindings,
 	}, trail.Span(trail.SpanProps{Style: emptyStyle}, trail.Text("  No tools available in workspace.")))
@@ -367,6 +392,7 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		if toolsFetched && cachedAgent == agent {
 			return
 		}
+
 		if st.Client() == nil {
 			return
 		}
@@ -383,15 +409,19 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		}
 		setIsReloading(true)
 		setNotice("Reloading workspace tools via registry.Reload...")
+
 		go func() {
 			defer setIsReloading(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+
 			if err := st.ReloadWorkspace(ctx); err != nil {
 				setNotice("Failed to reload workspace: " + err.Error())
 				return
 			}
 			count := 0
+
 			if s := st.GetApp().Tools; s != nil {
 				for _, t := range *s {
 					if t.Enabled {
@@ -414,6 +444,7 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 			return
 		}
 		target := false
+
 		for i := range tools {
 			if tools[i].Name == opt.Value {
 				target = tools[i].Enabled
@@ -423,16 +454,20 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 		setToggling(opt.Value)
 		goMCPBackground(func() {
 			defer setToggling("")
+
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+
 			if _, err := c.SetToolEnabled(ctx, opt.Value, !target); err != nil {
 				setNotice("Failed to update " + opt.Value + ": " + err.Error())
 				return
 			}
+
 			if _, err := st.ForceRefreshWorkspaceTools(ctx); err != nil {
 				setNotice("Updated " + opt.Value + ", but refreshing the tool listing failed: " + err.Error())
 				return
 			}
+
 			if target {
 				setNotice("Disabled " + opt.Value + ".")
 			} else {
@@ -454,15 +489,18 @@ var toolsScreen = trail.FC("ToolsScreen", func(props toolsScreenProps) trail.Nod
 	}
 
 	enabledCount := 0
+
 	for i := range tools {
 		if tools[i].Enabled {
 			enabledCount++
 		}
 	}
+
 	title := fmt.Sprintf("Tools (%d available)", enabledCount)
 	if enabledCount < len(tools) {
 		title = fmt.Sprintf("Tools (%d of %d available)", enabledCount, len(tools))
 	}
+
 	if n := notice(); n != "" {
 		title = fmt.Sprintf("%s — %s", title, n)
 	}
@@ -560,6 +598,7 @@ var toolDetailView = trail.FC("ToolDetailView", func(props toolDetailViewProps) 
 			return toolInspector(toolInspectorProps{tool: tool, onClose: props.OnClose})
 		}
 	}
+
 	return missingToolView(props.OnClose)
 })
 
@@ -567,5 +606,6 @@ var missingToolView = trail.FC("MissingToolView", func(onClose func()) trail.Nod
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to tools", OnPress: onClose},
 	}, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{Notice: "Tool no longer available.", Bindings: bindings})
 })

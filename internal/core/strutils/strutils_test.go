@@ -16,6 +16,7 @@ func TestTruncateBytesAndLine(t *testing.T) {
 	if !truncated {
 		t.Fatal("expected truncated=true")
 	}
+
 	if !utf8.ValidString(got) || got != "hello " {
 		t.Fatalf("unexpected TruncateBytes result: %q", got)
 	}
@@ -63,9 +64,11 @@ func TestCountLines(t *testing.T) {
 	if n := strutils.CountLines(""); n != 0 {
 		t.Fatalf("expected 0 lines for empty string, got %d", n)
 	}
+
 	if n := strutils.CountLines("a\nb\n"); n != 2 {
 		t.Fatalf("expected 2 lines for 'a\\nb\\n', got %d", n)
 	}
+
 	if n := strutils.CountLines("a\nb"); n != 2 {
 		t.Fatalf("expected 2 lines for 'a\\nb', got %d", n)
 	}

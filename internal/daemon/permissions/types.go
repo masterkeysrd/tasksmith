@@ -19,10 +19,12 @@ func ValidatePermissions(p api.Permissions) error {
 			return err
 		}
 	}
+
 	for _, r := range p.Deny {
 		if _, _, err := ParseRule(r); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }

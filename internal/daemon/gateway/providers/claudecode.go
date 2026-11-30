@@ -36,6 +36,7 @@ func NewClaudeCode(name string, credentials *auth.Config, hasOverrides bool) (*l
 	if err := requireBrowserOAuth(ClaudeCodeName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
+
 	return claudeCodeOAuth.SharedRuntime()
 }
 
@@ -71,6 +72,7 @@ func claudeLogin(ctx context.Context, cli auth.VendorCLI) error {
 	if err := cli.Command(ctx, "auth", "login", "--claudeai").Run(); err != nil {
 		return auth.VendorAuthError(ctx, "Claude Code", "login")
 	}
+
 	return nil
 }
 
@@ -79,11 +81,13 @@ func claudeAccount(ctx context.Context, cli auth.VendorCLI) (string, bool, error
 	if err != nil || !status.subscription() {
 		return "", false, err
 	}
+
 	address, err := mail.ParseAddress(status.Email)
 	if err != nil || len(status.Email) > 254 || address.Name != "" || address.Address != status.Email ||
 		strings.ContainsFunc(status.Email, func(r rune) bool { return r <= ' ' || r >= 0x7f }) {
 		return "", false, errors.New("invalid account email returned by Claude Code")
 	}
+
 	return status.Email, true, nil
 }
 
@@ -92,9 +96,11 @@ func claudeLogout(ctx context.Context, cli auth.VendorCLI) (bool, error) {
 	if err != nil || !status.subscription() {
 		return false, err
 	}
+
 	if err := cli.Command(ctx, "auth", "logout").Run(); err != nil {
 		return false, auth.VendorAuthError(ctx, "Claude Code", "logout")
 	}
+
 	return true, nil
 }
 
@@ -106,6 +112,7 @@ func readClaudeAuthStatus(ctx context.Context, cli auth.VendorCLI) (claudeAuthSt
 			return claudeAuthStatus{}, auth.VendorAuthError(ctx, "Claude Code", "auth status")
 		}
 	}
+
 	return parseClaudeAuthStatus(output, err != nil)
 }
 
@@ -115,5 +122,6 @@ func parseClaudeAuthStatus(output []byte, signedOutExit bool) (claudeAuthStatus,
 		status.AuthMethod == "" || status.APIProvider == "" || *status.LoggedIn == signedOutExit {
 		return claudeAuthStatus{}, errors.New("invalid auth status returned by Claude Code")
 	}
+
 	return status, nil
 }

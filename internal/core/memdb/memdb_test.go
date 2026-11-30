@@ -23,6 +23,7 @@ func TestSaveAndGet(t *testing.T) {
 	if snap0.Len() != 0 {
 		t.Fatalf("expected empty snapshot, got len=%d", snap0.Len())
 	}
+
 	if _, ok := snap0.Get("a"); ok {
 		t.Fatal("expected 'a' not found in empty snapshot")
 	}
@@ -38,6 +39,7 @@ func TestSaveAndGet(t *testing.T) {
 	if snap1.Len() != 2 {
 		t.Fatalf("snap1 len=%d, want 2", snap1.Len())
 	}
+
 	itemA, ok := snap1.Get("a")
 	if !ok || itemA.Value != "val-a" {
 		t.Fatalf("snap1 get 'a': got %+v, ok=%v", itemA, ok)
@@ -45,10 +47,12 @@ func TestSaveAndGet(t *testing.T) {
 
 	// Update existing
 	db.Save(testItem{ID: "a", Value: "val-a-updated"})
+
 	snap2 := db.Snapshot()
 	if snap2.Len() != 2 {
 		t.Fatalf("snap2 len=%d, want 2", snap2.Len())
 	}
+
 	itemAUpdated, ok := snap2.Get("a")
 	if !ok || itemAUpdated.Value != "val-a-updated" {
 		t.Fatalf("snap2 get 'a': got %+v, ok=%v", itemAUpdated, ok)
@@ -68,22 +72,27 @@ func TestDelete(t *testing.T) {
 	)
 
 	db.Delete("2", "nonexistent")
+
 	snap := db.Snapshot()
 	if snap.Len() != 2 {
 		t.Fatalf("len=%d, want 2", snap.Len())
 	}
+
 	if _, ok := snap.Get("2"); ok {
 		t.Fatal("expected '2' to be deleted")
 	}
+
 	if _, ok := snap.Get("1"); !ok {
 		t.Fatal("expected '1' to remain")
 	}
+
 	if _, ok := snap.Get("3"); !ok {
 		t.Fatal("expected '3' to remain")
 	}
 
 	// Delete with empty arguments does nothing
 	db.Delete()
+
 	if db.Snapshot().Len() != 2 {
 		t.Fatalf("len=%d after empty delete, want 2", db.Snapshot().Len())
 	}
@@ -94,19 +103,23 @@ func TestReplace(t *testing.T) {
 	db.Save(testItem{ID: "old1"}, testItem{ID: "old2"})
 
 	db.Replace(testItem{ID: "new1", Value: "v1"}, testItem{ID: "new2", Value: "v2"})
+
 	snap := db.Snapshot()
 	if snap.Len() != 2 {
 		t.Fatalf("len=%d, want 2", snap.Len())
 	}
+
 	if _, ok := snap.Get("old1"); ok {
 		t.Fatal("expected old1 to be gone")
 	}
+
 	if _, ok := snap.Get("new1"); !ok {
 		t.Fatal("expected new1 to be present")
 	}
 
 	// Replace with empty clears db
 	db.Replace()
+
 	if db.Snapshot().Len() != 0 {
 		t.Fatalf("len=%d after empty replace, want 0", db.Snapshot().Len())
 	}
@@ -118,9 +131,11 @@ func TestWithTxn(t *testing.T) {
 
 	// Aborted transaction
 	errAbort := errors.New("abort transaction")
+
 	err := db.WithTxn(func(tx *Txn[testItem]) error {
 		tx.Save(testItem{ID: "b", Value: "2"})
 		tx.Delete("a")
+
 		return errAbort
 	})
 	if !errors.Is(err, errAbort) {
@@ -131,6 +146,7 @@ func TestWithTxn(t *testing.T) {
 	if snap.Len() != 1 {
 		t.Fatalf("after aborted txn, len=%d, want 1", snap.Len())
 	}
+
 	if item, ok := snap.Get("a"); !ok || item.Value != "1" {
 		t.Fatalf("after aborted txn, item 'a' changed: %+v, ok=%v", item, ok)
 	}
@@ -139,6 +155,7 @@ func TestWithTxn(t *testing.T) {
 	err = db.WithTxn(func(tx *Txn[testItem]) error {
 		tx.Save(testItem{ID: "b", Value: "2"}, testItem{ID: "c", Value: "3"})
 		tx.Delete("a")
+
 		return nil
 	})
 	if err != nil {
@@ -149,12 +166,15 @@ func TestWithTxn(t *testing.T) {
 	if snap2.Len() != 2 {
 		t.Fatalf("after committed txn, len=%d, want 2", snap2.Len())
 	}
+
 	if _, ok := snap2.Get("a"); ok {
 		t.Fatal("expected 'a' deleted in committed txn")
 	}
+
 	if item, ok := snap2.Get("b"); !ok || item.Value != "2" {
 		t.Fatalf("expected 'b' saved in committed txn: %+v, ok=%v", item, ok)
 	}
+
 	if item, ok := snap2.Get("c"); !ok || item.Value != "3" {
 		t.Fatalf("expected 'c' saved in committed txn: %+v, ok=%v", item, ok)
 	}
@@ -170,10 +190,12 @@ func TestAllSorted(t *testing.T) {
 	)
 
 	snap := db.Snapshot()
+
 	all := snap.All()
 	if len(all) != 4 {
 		t.Fatalf("All() len=%d, want 4", len(all))
 	}
+
 	wantOrder := []string{"alpha", "bravo", "charlie", "delta"}
 	for i, want := range wantOrder {
 		if all[i].ID != want {
@@ -183,6 +205,7 @@ func TestAllSorted(t *testing.T) {
 
 	// Mutating the returned slice should not affect subsequent All() calls
 	all[0] = testItem{ID: "mutated"}
+
 	allAgain := snap.All()
 	if allAgain[0].ID != "alpha" {
 		t.Fatalf("All() returned mutable internal slice; allAgain[0].ID = %q", allAgain[0].ID)
@@ -218,6 +241,7 @@ func TestGetByPrefix(t *testing.T) {
 	if err != nil || item.Value != "db" {
 		t.Fatalf("GetByPrefix(\"data\") = %+v, err=%v", item, err)
 	}
+
 	item, err = view.GetByPrefix("app-w")
 	if err != nil || item.Value != "wrk" {
 		t.Fatalf("GetByPrefix(\"app-w\") = %+v, err=%v", item, err)
@@ -228,6 +252,7 @@ func TestGetByPrefix(t *testing.T) {
 	if !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("GetByPrefix(\"app-server\") error = %v, want ErrAmbiguous", err)
 	}
+
 	_, err = view.GetByPrefix("app-")
 	if !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("GetByPrefix(\"app-\") error = %v, want ErrAmbiguous", err)
@@ -238,6 +263,7 @@ func TestGetByPrefix(t *testing.T) {
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("GetByPrefix(\"redis\") error = %v, want ErrNotFound", err)
 	}
+
 	_, err = view.GetByPrefix("z")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("GetByPrefix(\"z\") error = %v, want ErrNotFound", err)
@@ -259,6 +285,7 @@ func TestConcurrentSnapshotReadsDuringWrites(t *testing.T) {
 		go func(workerID int) {
 			defer wg.Done()
 			<-start
+
 			for i := range itemsPerWriter {
 				id := fmt.Sprintf("item-%d-%d", workerID, i)
 				db.Save(testItem{ID: id, Value: fmt.Sprintf("val-%d", i)})
@@ -270,6 +297,7 @@ func TestConcurrentSnapshotReadsDuringWrites(t *testing.T) {
 	for range numReaders {
 		wg.Go(func() {
 			<-start
+
 			for range 500 {
 				snap := db.Snapshot()
 				all := snap.All()
@@ -291,6 +319,7 @@ func TestConcurrentSnapshotReadsDuringWrites(t *testing.T) {
 	wg.Wait()
 
 	finalSnap := db.Snapshot()
+
 	expectedTotal := numWriters * itemsPerWriter
 	if finalSnap.Len() != expectedTotal {
 		t.Fatalf("final snap Len() = %d, want %d", finalSnap.Len(), expectedTotal)

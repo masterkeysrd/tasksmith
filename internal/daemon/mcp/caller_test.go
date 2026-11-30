@@ -19,9 +19,11 @@ func TestNewToolRuntimeNilManager(t *testing.T) {
 	if runtime.HasAllowedMCPResources() {
 		t.Error("a nil runtime must not report resources")
 	}
+
 	if _, err := runtime.CallMCPTool(context.Background(), "notes", "echo", nil); err == nil {
 		t.Error("CallMCPTool on a nil runtime = nil error, want a rejection")
 	}
+
 	if _, err := runtime.ReadMCPResource(context.Background(), "notes", "file:///x", false); err == nil {
 		t.Error("ReadMCPResource on a nil runtime = nil error, want a rejection")
 	}

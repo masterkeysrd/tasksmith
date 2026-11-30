@@ -38,13 +38,16 @@ func subagentRosterIndex(subagents []*warp.Agent) map[string]*warp.Agent {
 		if ag == nil {
 			continue
 		}
+
 		if ag.Metadata.Name != "" {
 			allowed[strings.ToLower(ag.Metadata.Name)] = ag
 		}
+
 		if qn := ag.QualifiedName(); qn != "" {
 			allowed[strings.ToLower(qn)] = ag
 		}
 	}
+
 	return allowed
 }
 
@@ -52,19 +55,26 @@ func (t *invokeAgentTool) Prepare(_ context.Context, in api.InvokeAgentInput) (*
 	agent := strings.TrimSpace(in.Agent)
 	title := strings.TrimSpace(in.Title)
 	prompt := strings.TrimSpace(in.Prompt)
+
 	if agent == "" {
 		return nil, fmt.Errorf("%w: agent is required", std.ErrInvalidArgument)
 	}
+
 	if title == "" {
 		return nil, fmt.Errorf("%w: title is required", std.ErrInvalidArgument)
 	}
+
 	if prompt == "" {
 		return nil, fmt.Errorf("%w: prompt is required", std.ErrInvalidArgument)
 	}
 
 	wsMode := strings.TrimSpace(in.Workspace)
 	if wsMode != "" && wsMode != "inherit" && wsMode != "worktree" {
-		return nil, fmt.Errorf("%w: invalid workspace mode %q, must be 'inherit' or 'worktree'", std.ErrInvalidArgument, in.Workspace)
+		return nil, fmt.Errorf(
+			"%w: invalid workspace mode %q, must be 'inherit' or 'worktree'",
+			std.ErrInvalidArgument,
+			in.Workspace,
+		)
 	}
 
 	return &tools.Plan{
@@ -80,19 +90,26 @@ func (t *invokeAgentTool) Execute(ctx context.Context, in api.InvokeAgentInput) 
 	agent := strings.TrimSpace(in.Agent)
 	title := strings.TrimSpace(in.Title)
 	prompt := strings.TrimSpace(in.Prompt)
+
 	if agent == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: agent is required", std.ErrInvalidArgument)
 	}
+
 	if title == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: title is required", std.ErrInvalidArgument)
 	}
+
 	if prompt == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: prompt is required", std.ErrInvalidArgument)
 	}
 
 	wsMode := strings.TrimSpace(in.Workspace)
 	if wsMode != "" && wsMode != "inherit" && wsMode != "worktree" {
-		return api.InvokeAgentOutput{}, fmt.Errorf("%w: invalid workspace mode %q", std.ErrInvalidArgument, in.Workspace)
+		return api.InvokeAgentOutput{}, fmt.Errorf(
+			"%w: invalid workspace mode %q",
+			std.ErrInvalidArgument,
+			in.Workspace,
+		)
 	}
 
 	resolvedAgent, ok := t.subagents[strings.ToLower(agent)]
@@ -128,6 +145,7 @@ func (t *manageAgentsTool) resolveRosterAgent(agent string) (*warp.Agent, error)
 	if !ok || resolved == nil {
 		return nil, fmt.Errorf("%w: subagent %q is not in the allowed subagents roster", std.ErrInvalidArgument, agent)
 	}
+
 	return resolved, nil
 }
 
@@ -148,11 +166,13 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 		}, nil
 	case "models":
 		q := strings.TrimSpace(in.Query)
+
 		if agent != "" {
 			if _, err := t.resolveRosterAgent(agent); err != nil {
 				return nil, err
 			}
 		}
+
 		if q != "" {
 			return &tools.Plan{
 				ToolName: ToolManageAgents,
@@ -162,6 +182,7 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 				ReadOnly: true,
 			}, nil
 		}
+
 		return &tools.Plan{
 			ToolName: ToolManageAgents,
 			Action:   api.ActionRead,
@@ -173,6 +194,7 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 		if sessionID == "" {
 			return nil, fmt.Errorf("%w: session_id is required for status action", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolManageAgents,
 			Action:   api.ActionRead,
@@ -184,9 +206,11 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 		if sessionID == "" {
 			return nil, fmt.Errorf("%w: session_id is required for send action", std.ErrInvalidArgument)
 		}
+
 		if msg == "" {
 			return nil, fmt.Errorf("%w: message is required for send action", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolManageAgents,
 			Action:   api.ActionExec,
@@ -198,6 +222,7 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 		if sessionID == "" {
 			return nil, fmt.Errorf("%w: session_id is required for kill action", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolManageAgents,
 			Action:   api.ActionExec,
@@ -206,7 +231,11 @@ func (t *manageAgentsTool) Prepare(_ context.Context, in api.ManageAgentsInput) 
 			ReadOnly: false,
 		}, nil
 	default:
-		return nil, fmt.Errorf("%w: unsupported action %q, must be 'list', 'status', 'send', 'kill', or 'models'", std.ErrInvalidArgument, in.Action)
+		return nil, fmt.Errorf(
+			"%w: unsupported action %q, must be 'list', 'status', 'send', 'kill', or 'models'",
+			std.ErrInvalidArgument,
+			in.Action,
+		)
 	}
 }
 
@@ -228,18 +257,31 @@ func (t *manageAgentsTool) Execute(ctx context.Context, in api.ManageAgentsInput
 		}
 	case "status":
 		if sessionID == "" {
-			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required for status action", std.ErrInvalidArgument)
+			return api.ManageAgentsOutput{}, fmt.Errorf(
+				"%w: session_id is required for status action",
+				std.ErrInvalidArgument,
+			)
 		}
 	case "send":
 		if sessionID == "" {
-			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required for send action", std.ErrInvalidArgument)
+			return api.ManageAgentsOutput{}, fmt.Errorf(
+				"%w: session_id is required for send action",
+				std.ErrInvalidArgument,
+			)
 		}
+
 		if msg == "" {
-			return api.ManageAgentsOutput{}, fmt.Errorf("%w: message is required for send action", std.ErrInvalidArgument)
+			return api.ManageAgentsOutput{}, fmt.Errorf(
+				"%w: message is required for send action",
+				std.ErrInvalidArgument,
+			)
 		}
 	case "kill":
 		if sessionID == "" {
-			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required for kill action", std.ErrInvalidArgument)
+			return api.ManageAgentsOutput{}, fmt.Errorf(
+				"%w: session_id is required for kill action",
+				std.ErrInvalidArgument,
+			)
 		}
 	default:
 		return api.ManageAgentsOutput{}, fmt.Errorf("%w: unsupported action %q", std.ErrInvalidArgument, in.Action)

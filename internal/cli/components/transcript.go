@@ -44,6 +44,7 @@ func renderTranscriptItem(item store.TranscriptItem, _ int) trail.Node {
 	default:
 		return nil
 	}
+
 	return nil
 }
 
@@ -108,6 +109,7 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 			return
 		}
 		lastWidth.Current = width
+
 		if app != nil {
 			app.Clear()
 			app.Engine().Post(func() { setCleared(generation) })
@@ -121,6 +123,7 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 			lastWidth.Current = width
 			return nil
 		}
+
 		if width <= 0 || width == lastWidth.Current || app == nil {
 			return nil
 		}
@@ -133,13 +136,16 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 				if cancelled || !mounted.Current {
 					return
 				}
+
 				cur := latest.Current
-				if !cur.hasScrollback || cur.width != targetWidth || cur.epoch != targetEpoch || lastWidth.Current == targetWidth {
+				if !cur.hasScrollback || cur.width != targetWidth || cur.epoch != targetEpoch ||
+					lastWidth.Current == targetWidth {
 					return
 				}
 				setRedrawGen(redrawGen() + 1)
 			})
 		})
+
 		return func() {
 			cancelled = true
 			stopTimer()
@@ -147,10 +153,12 @@ var Transcript = trail.SimpleFC("Transcript", func() trail.Node {
 	}, []any{width, hasScrollback, epoch})
 
 	var children []trail.Node
+
 	if generation == cleared() {
 		if !frozen {
 			children = make([]trail.Node, 0, len(items)+1)
 			children = append(children, Header(HeaderProps{HeaderData: liveHeader, AnimateMascot: true}))
+
 			for i, item := range items {
 				if n := renderTranscriptItem(item, i); n != nil {
 					children = append(children, n)

@@ -19,6 +19,7 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 	if HasProviderToken(prov) {
 		t.Fatal("expected HasProviderToken to be false initially")
 	}
+
 	tok, email, err := LoadProviderToken(prov)
 	if err == nil || tok != nil {
 		t.Fatalf("expected error on load non-existent token, got tok=%v, email=%q, err=%v", tok, email, err)
@@ -43,6 +44,7 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProviderToken failed: %v", err)
 	}
+
 	if loadedTok.AccessToken != "access_token_1" || activeEmail != "alice@example.com" {
 		t.Fatalf("unexpected loaded token: %+v, email: %s", loadedTok, activeEmail)
 	}
@@ -62,9 +64,11 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProviderAccounts failed: %v", err)
 	}
+
 	if len(accounts) != 2 {
 		t.Fatalf("expected 2 accounts, got %d", len(accounts))
 	}
+
 	if active != "bob@example.com" {
 		t.Fatalf("expected active account to be bob@example.com, got %s", active)
 	}
@@ -78,6 +82,7 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProviderToken after switch failed: %v", err)
 	}
+
 	if activeEmail != "alice@example.com" || loadedTok.AccessToken != "access_token_1" {
 		t.Fatalf("expected alice active with access_token_1, got %s and %s", activeEmail, loadedTok.AccessToken)
 	}
@@ -85,17 +90,21 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 
 func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 	testutils.SetupXDG(t, "registry")
+
 	tok := &oauth2.Token{AccessToken: "first"}
 	if err := SaveProviderToken("registry", tok, "first"); err != nil {
 		t.Fatal(err)
 	}
+
 	path, err := ProviderTokenPath("registry")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	prior, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -104,10 +113,12 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 	if err := SaveProviderToken("registry", tok, "second"); err != nil {
 		t.Fatal(err)
 	}
+
 	after, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if os.SameFile(prior, after) || after.Mode().Perm() != 0o600 {
 		t.Fatal("expected private atomic replacement")
 	}
@@ -115,9 +126,11 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 	if err := os.WriteFile(path, []byte("broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := SaveProviderToken("registry", tok, "third"); err == nil {
 		t.Fatal("accepted corrupt registry")
 	}
+
 	if data, err := os.ReadFile(path); err != nil || string(data) != "broken" {
 		t.Fatal("corruption was overwritten", err)
 	}
@@ -125,12 +138,19 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 
 func TestProviderTokenDoesNotCrossAccounts(t *testing.T) {
 	testutils.SetupXDG(t, "account-test")
-	if err := SaveProviderToken("test", &oauth2.Token{AccessToken: "a", RefreshToken: "refresh-a"}, "alice"); err != nil {
+
+	if err := SaveProviderToken(
+		"test",
+		&oauth2.Token{AccessToken: "a", RefreshToken: "refresh-a"},
+		"alice",
+	); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := SaveProviderToken("test", &oauth2.Token{AccessToken: "b"}, "bob"); err != nil {
 		t.Fatal(err)
 	}
+
 	tok, account, err := LoadProviderToken("test")
 	if err != nil || account != "bob" || tok.RefreshToken != "" {
 		t.Fatal("new account inherited old credentials", err)
@@ -186,10 +206,12 @@ func TestOAuthDriverRegistry(t *testing.T) {
 func TestDeleteProviderToken(t *testing.T) {
 	t.Run("MissingFileReportsNothingDeleted", func(t *testing.T) {
 		testutils.SetupXDG(t, "tasksmith-test")
+
 		deleted, err := DeleteProviderToken("ghost", "")
 		if err != nil {
 			t.Fatalf("DeleteProviderToken on a missing file: %v", err)
 		}
+
 		if deleted {
 			t.Error("deleted = true for a provider with no credentials")
 		}
@@ -197,6 +219,7 @@ func TestDeleteProviderToken(t *testing.T) {
 
 	t.Run("FullLogoutRemovesCredentials", func(t *testing.T) {
 		testutils.SetupXDG(t, "tasksmith-test")
+
 		tok := &oauth2.Token{AccessToken: "a1", RefreshToken: "r1", Expiry: time.Now().Add(time.Hour).UTC()}
 		if err := SaveProviderToken("twoprov", tok, "alice@example.com"); err != nil {
 			t.Fatalf("SaveProviderToken: %v", err)
@@ -206,12 +229,15 @@ func TestDeleteProviderToken(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeleteProviderToken: %v", err)
 		}
+
 		if !deleted {
 			t.Error("deleted = false after removing stored credentials")
 		}
+
 		if HasProviderToken("twoprov") {
 			t.Error("HasProviderToken still true after logout")
 		}
+
 		if path, err := ProviderTokenPath("twoprov"); err == nil {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Errorf("credential file %s survived a full logout", path)
@@ -227,12 +253,15 @@ func TestDeleteProviderToken(t *testing.T) {
 		testutils.SetupXDG(t, "tasksmith-test")
 		alice := &oauth2.Token{AccessToken: "a1", RefreshToken: "r1", Expiry: time.Now().Add(time.Hour).UTC()}
 		bob := &oauth2.Token{AccessToken: "b1", RefreshToken: "r2", Expiry: time.Now().Add(2 * time.Hour).UTC()}
+
 		if err := SaveProviderToken("multiprov", alice, "alice@example.com"); err != nil {
 			t.Fatalf("SaveProviderToken(alice): %v", err)
 		}
+
 		if err := SaveProviderToken("multiprov", bob, "bob@example.com"); err != nil {
 			t.Fatalf("SaveProviderToken(bob): %v", err)
 		}
+
 		if err := SwitchProviderAccount("multiprov", "alice@example.com"); err != nil {
 			t.Fatalf("SwitchProviderAccount(alice): %v", err)
 		}
@@ -241,6 +270,7 @@ func TestDeleteProviderToken(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeleteProviderToken(account): %v", err)
 		}
+
 		if !deleted {
 			t.Error("deleted = false for a known account")
 		}
@@ -249,6 +279,7 @@ func TestDeleteProviderToken(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadProviderToken after account logout: %v", err)
 		}
+
 		if email != "bob@example.com" || tok.AccessToken != "b1" {
 			t.Errorf("active account after logout = %s/%s, want bob@example.com/b1", email, tok.AccessToken)
 		}
@@ -260,13 +291,16 @@ func TestDeleteProviderToken(t *testing.T) {
 
 	t.Run("LastAccountLogoutRemovesFile", func(t *testing.T) {
 		testutils.SetupXDG(t, "tasksmith-test")
+
 		tok := &oauth2.Token{AccessToken: "a1", RefreshToken: "r1", Expiry: time.Now().Add(time.Hour).UTC()}
 		if err := SaveProviderToken("lastprov", tok, "alice@example.com"); err != nil {
 			t.Fatalf("SaveProviderToken: %v", err)
 		}
+
 		if _, err := DeleteProviderToken("lastprov", "alice@example.com"); err != nil {
 			t.Fatalf("DeleteProviderToken(last account): %v", err)
 		}
+
 		if HasProviderToken("lastprov") {
 			t.Error("HasProviderToken still true after the last account was forgotten")
 		}

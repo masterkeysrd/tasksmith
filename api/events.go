@@ -235,6 +235,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 		Topic   string          `json:"topic,omitempty"`
 		Payload json.RawMessage `json:"payload,omitempty"`
 	}
+
 	var w wire
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
@@ -374,6 +375,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 		e.Payload = UnknownEvent{Type: w.Type, Raw: raw}
 		return nil
 	}
+
 	if bytes.Equal(raw, []byte("null")) {
 		e.Payload = nil
 	}

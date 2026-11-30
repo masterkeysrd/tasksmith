@@ -41,11 +41,13 @@ type FileAccessChecker struct {
 // pre-resolving canonical WorkDir symlinks and effective deny rules once.
 func NewFileAccessChecker(cfg FileAccessConfig) *FileAccessChecker {
 	ws := cfg.Workspace
+
 	mgr := cfg.Manager
 	if sm, ok := cfg.Session.(*sessionManager); ok && sm != nil {
 		if ws == nil {
 			ws = sm.workspace()
 		}
+
 		if mgr == nil {
 			mgr = sm.manager
 		}
@@ -60,6 +62,7 @@ func NewFileAccessChecker(cfg FileAccessConfig) *FileAccessChecker {
 	}
 
 	var denyRules []string
+
 	if mgr != nil {
 		eff, err := mgr.Effective()
 		if err != nil {
@@ -67,6 +70,7 @@ func NewFileAccessChecker(cfg FileAccessConfig) *FileAccessChecker {
 		}
 		denyRules = append(denyRules, eff.Deny...)
 	}
+
 	if cfg.Session != nil {
 		denyRules = deduplicateRules(append(denyRules, cfg.Session.Permissions().Deny...))
 	}
@@ -89,10 +93,12 @@ func (c *FileAccessChecker) Check(path, displayPath string, isDir bool) error {
 	if c == nil {
 		return nil
 	}
+
 	if c.policyErr != nil {
 		return c.policyErr
 	}
 	label := cmp.Or(displayPath, path)
+
 	clean := filepath.ToSlash(filepath.Clean(path))
 	if filepath.IsAbs(path) || clean == ".." || strings.HasPrefix(clean, "../") {
 		return fmt.Errorf("file mention %q escapes workspace root", label)
@@ -104,20 +110,29 @@ func (c *FileAccessChecker) Check(path, displayPath string, isDir bool) error {
 
 	if c.realWorkDir != "" {
 		targetAbs := filepath.Join(c.workDir, filepath.FromSlash(clean))
+
 		realTarget, err := filepath.EvalSymlinks(targetAbs)
 		if err != nil {
 			if !fsutils.IsConfinedInsideDir(targetAbs, c.workDir) {
-				return fmt.Errorf("file mention %q escapes workspace root or points to an inaccessible symlink target: %w", label, err)
+				return fmt.Errorf(
+					"file mention %q escapes workspace root or points to an inaccessible symlink target: %w",
+					label,
+					err,
+				)
 			}
+
 			return nil
 		}
+
 		if !fsutils.IsInsideDir(realTarget, c.realWorkDir) {
 			return fmt.Errorf("file mention %q escapes workspace root", label)
 		}
+
 		relReal, relErr := filepath.Rel(c.realWorkDir, realTarget)
 		if relErr != nil {
 			return fmt.Errorf("file mention %q escapes workspace root", label)
 		}
+
 		relRealSlash := filepath.ToSlash(relReal)
 		if relRealSlash != clean {
 			if err := c.checkSingle(relRealSlash, label, isDir, c.realWorkDir); err != nil {
@@ -133,6 +148,7 @@ func (c *FileAccessChecker) checkSingle(rel, label string, isDir bool, workDir s
 	if guard.IsProtectedPath(rel, "", ".git", ".bare") {
 		return fmt.Errorf("access to internal repository path %q is prohibited", label)
 	}
+
 	for part := range strings.SplitSeq(rel, "/") {
 		if guard.IsSecretEnvFile(part) {
 			return fmt.Errorf("access to secret environment file %q is prohibited", label)

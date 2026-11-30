@@ -27,6 +27,7 @@ func Monotonic(base time.Time, seq int) string {
 	id[8] = 0x80
 	rnd := uuid.Must(uuid.NewRandom())
 	copy(id[9:], rnd[9:])
+
 	return id.String()
 }
 
@@ -35,6 +36,7 @@ func Validate(val string) bool {
 	if err != nil {
 		return false
 	}
+
 	return id.Version() == 7 && id.String() == val
 }
 
@@ -43,10 +45,12 @@ func ExtractTime(val string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	if id.Version() != 7 {
 		return time.Time{}, fmt.Errorf("invalid UUID version: %d", id.Version())
 	}
 
 	sec, nsec := id.Time().UnixTime()
+
 	return time.Unix(sec, nsec).UTC(), nil
 }

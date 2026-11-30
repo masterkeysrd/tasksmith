@@ -81,26 +81,34 @@ func TestParseCallbackSubmissionReadsWhatABrowserShows(t *testing.T) {
 				if err == nil {
 					t.Fatalf("parseCallbackSubmission(%q) = %+v, want error", tc.raw, got)
 				}
+
 				if !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("parseCallbackSubmission(%q) error = %q, want it to contain %q", tc.raw, err, tc.wantErr)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatalf("parseCallbackSubmission(%q) returned %v", tc.raw, err)
 			}
+
 			if tc.rejected {
 				if got.err == nil {
 					t.Fatalf("parseCallbackSubmission(%q) = %+v, want a rejection error", tc.raw, got)
 				}
+
 				if !strings.Contains(got.err.Error(), "access_denied") {
 					t.Fatalf("rejection error = %q, want it to name the OAuth error", got.err)
 				}
+
 				if !errors.Is(got.err, ErrAuthRequired) {
 					t.Fatalf("rejection error = %v, want it to stay an auth-required error", got.err)
 				}
+
 				return
 			}
+
 			if got.code != tc.wantCode || got.state != tc.wantState || got.iss != tc.wantIss {
 				t.Fatalf("parseCallbackSubmission(%q) = %+v, want code=%q state=%q iss=%q",
 					tc.raw, got, tc.wantCode, tc.wantState, tc.wantIss)
@@ -119,10 +127,12 @@ func TestSubmitCallbackURLResolvesAWaitingFlow(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+
 	code, state, _, err := receiver.wait(ctx, 2*time.Second)
 	if err != nil {
 		t.Fatalf("wait returned %v", err)
 	}
+
 	if code != "pasted-code" || state != "st1" {
 		t.Fatalf("wait returned code=%q state=%q, want pasted-code/st1", code, state)
 	}
@@ -132,10 +142,12 @@ func TestSubmitCallbackURLRejectsWhenNothingIsWaiting(t *testing.T) {
 	t.Run("closed receiver", func(t *testing.T) {
 		receiver := newCallbackReceiver("github")
 		receiver.close()
+
 		err := receiver.SubmitCallbackURL("code=abc")
 		if err == nil || !strings.Contains(err.Error(), "no longer waiting") {
 			t.Fatalf("SubmitCallbackURL on a closed receiver = %v, want a no-longer-waiting error", err)
 		}
+
 		if !strings.Contains(err.Error(), "github") {
 			t.Fatalf("error = %q, want it to name the server", err)
 		}
@@ -144,9 +156,11 @@ func TestSubmitCallbackURLRejectsWhenNothingIsWaiting(t *testing.T) {
 	t.Run("callback already delivered", func(t *testing.T) {
 		receiver := newCallbackReceiver("github")
 		t.Cleanup(receiver.close)
+
 		if err := receiver.SubmitCallbackURL("code=first"); err != nil {
 			t.Fatalf("first SubmitCallbackURL returned %v", err)
 		}
+
 		err := receiver.SubmitCallbackURL("code=second")
 		if err == nil || !strings.Contains(err.Error(), "already received a callback") {
 			t.Fatalf("second SubmitCallbackURL = %v, want an already-received error", err)
@@ -156,6 +170,7 @@ func TestSubmitCallbackURLRejectsWhenNothingIsWaiting(t *testing.T) {
 	t.Run("unreadable paste", func(t *testing.T) {
 		receiver := newCallbackReceiver("github")
 		t.Cleanup(receiver.close)
+
 		if err := receiver.SubmitCallbackURL(""); err == nil {
 			t.Fatal("SubmitCallbackURL with an empty value returned nil")
 		}
@@ -164,10 +179,12 @@ func TestSubmitCallbackURLRejectsWhenNothingIsWaiting(t *testing.T) {
 
 func TestOAuthProviderSubmitCallbackURLNamesTheServer(t *testing.T) {
 	provider := &oauthProvider{name: "sentry"}
+
 	err := provider.submitCallbackURL("code=abc")
 	if err == nil {
 		t.Fatal("submitCallbackURL without a receiver returned nil")
 	}
+
 	for _, want := range []string{"sentry", "/mcp auth sentry"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %q, want it to mention %q", err, want)
@@ -185,6 +202,7 @@ func TestOAuthProviderTracksTheActiveReceiver(t *testing.T) {
 	}
 
 	provider.setReceiver(receiver)
+
 	if err := provider.submitCallbackURL("code=abc"); err != nil {
 		t.Fatalf("submitCallbackURL while a flow was in flight returned %v", err)
 	}
@@ -195,11 +213,13 @@ func TestOAuthProviderTracksTheActiveReceiver(t *testing.T) {
 	provider.mu.Lock()
 	current := provider.receiver
 	provider.mu.Unlock()
+
 	if current != receiver {
 		t.Fatal("clearReceiver dropped a receiver other than the one it was given")
 	}
 
 	provider.clearReceiver(receiver)
+
 	if err := provider.submitCallbackURL("code=def"); err == nil {
 		t.Fatal("submitCallbackURL after the flow finished returned nil")
 	}
@@ -217,6 +237,7 @@ func TestCallbackPageSuccessStates(t *testing.T) {
 		t.Fatalf("GET callback returned %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read body returned %v", err)
@@ -226,6 +247,7 @@ func TestCallbackPageSuccessStates(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
+
 	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type = %q, want text/html; charset=utf-8", got)
 	}
@@ -247,6 +269,7 @@ func TestCallbackPageSuccessStates(t *testing.T) {
 			t.Fatalf("success page does not contain %q\n%s", want, page)
 		}
 	}
+
 	if strings.Contains(page, "Authentication Failed") {
 		t.Fatalf("success page rendered the failure heading:\n%s", page)
 	}
@@ -273,6 +296,7 @@ func TestCallbackPageErrorState(t *testing.T) {
 		t.Fatalf("GET callback returned %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read body returned %v", err)
@@ -282,9 +306,11 @@ func TestCallbackPageErrorState(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
 	}
+
 	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type = %q, want text/html; charset=utf-8", got)
 	}
+
 	for _, want := range []string{
 		"Authentication Failed",
 		"<code>access_denied</code>",
@@ -311,6 +337,7 @@ func TestCallbackPageEscapesValuesFromTheRedirect(t *testing.T) {
 	if strings.Contains(page, "<script>") {
 		t.Fatalf("callback page echoed unescaped markup:\n%s", page)
 	}
+
 	for _, want := range []string{"&lt;script&gt;", "&lt;b&gt;"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("callback page does not contain escaped %q", want)
@@ -334,7 +361,14 @@ func TestCallbackFailureDetailsOmitsAnEmptyBlock(t *testing.T) {
 	if details := callbackFailureDetails("", ""); details != "" {
 		t.Fatalf("callbackFailureDetails with nothing to show = %q, want an empty string", details)
 	}
-	if details := callbackFailureDetails("invalid_grant", ""); !strings.Contains(details, "<code>invalid_grant</code>") {
+
+	if details := callbackFailureDetails(
+		"invalid_grant",
+		"",
+	); !strings.Contains(
+		details,
+		"<code>invalid_grant</code>",
+	) {
 		t.Fatalf("details = %q, want the error code alone", details)
 	}
 }
@@ -346,6 +380,7 @@ func TestDataURISVGEscapesAttributeBreakingCharacters(t *testing.T) {
 			t.Fatalf("data URIs kept %q: %s", forbidden, got)
 		}
 	}
+
 	for _, want := range []string{"%3C", "%3E", "%23", "'"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("data URIs missing %q: %s", want, got)
@@ -357,6 +392,7 @@ func TestCallbackLogoIsTheTaskSmithMark(t *testing.T) {
 	if !strings.Contains(callbackLogoSVG, `viewBox="0 0 240 160"`) {
 		t.Fatalf("embedded logo = %.120s, want the TaskSmith mark", callbackLogoSVG)
 	}
+
 	for _, want := range []string{callbackCyan, callbackSuccessDeep, callbackFailure} {
 		if !strings.Contains(callbackLogoSVG, want) {
 			t.Fatalf("embedded logo missing colour %s", want)
@@ -389,12 +425,15 @@ func TestSubmitMCPAuthCallbackHandsThePasteToTheWaitingFlow(t *testing.T) {
 	if err := mgr.SubmitMCPAuthCallback(context.Background(), "secure", "code=pasted"); err != nil {
 		t.Fatalf("SubmitMCPAuthCallback returned %v", err)
 	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+
 	code, _, _, err := receiver.wait(ctx, 2*time.Second)
 	if err != nil {
 		t.Fatalf("wait returned %v", err)
 	}
+
 	if code != "pasted" {
 		t.Fatalf("received code = %q, want pasted", code)
 	}

@@ -84,6 +84,7 @@ func (s *Store) SetHeaderMeta(version, workspace string) {
 		state.Version = version
 		state.Workspace = workspace
 		state.Branch = branch
+
 		return state
 	})
 }
@@ -93,8 +94,10 @@ func (s *Store) SetWorkspaceRestricted(restricted bool) bool {
 	s.app.Set(func(state AppState) AppState {
 		changed = state.IsRestricted != restricted
 		state.IsRestricted = restricted
+
 		return state
 	})
+
 	return changed
 }
 
@@ -129,6 +132,7 @@ func UseHint(hint string) {
 	trail.UseLayoutEffectCleanup(func() func() {
 		prev := s.GetApp().Hint
 		s.SetHint(hint)
+
 		return func() {
 			if s.GetApp().Hint == hint {
 				s.SetHint(prev)
@@ -142,6 +146,7 @@ func (s *Store) SetWorkspaceWarnings(warnings []string, sandboxWarnings ...strin
 	s.app.Set(func(state AppState) AppState {
 		state.Warnings = warningSnapshot(state.Warnings, warnings)
 		state.SandboxWarnings = warningSnapshot(state.SandboxWarnings, sandboxWarnings)
+
 		return state
 	})
 }
@@ -150,15 +155,18 @@ func warningSnapshot(previous *[]string, warnings []string) *[]string {
 	if len(warnings) == 0 {
 		return nil
 	}
+
 	unique := make([]string, 0, len(warnings))
 	for _, warning := range warnings {
 		if !slices.Contains(unique, warning) {
 			unique = append(unique, warning)
 		}
 	}
+
 	if previous != nil && slices.Equal(*previous, unique) {
 		return previous
 	}
+
 	return &unique
 }
 
@@ -170,10 +178,12 @@ func (s *Store) SetWorkspaceAgents(agents []api.Agent) {
 				return state
 			}
 			state.Agents = nil
+
 			return state
 		}
 		a := slices.Clone(agents)
 		state.Agents = &a
+
 		return state
 	})
 }
@@ -186,10 +196,12 @@ func (s *Store) SetWorkspaceCommands(commands []api.Command) {
 				return state
 			}
 			state.Commands = nil
+
 			return state
 		}
 		c := slices.Clone(commands)
 		state.Commands = &c
+
 		return state
 	})
 }
@@ -202,10 +214,12 @@ func (s *Store) SetWorkspaceSkills(skills []api.Skill) {
 				return state
 			}
 			state.Skills = nil
+
 			return state
 		}
 		sk := slices.Clone(skills)
 		state.Skills = &sk
+
 		return state
 	})
 }
@@ -218,10 +232,12 @@ func (s *Store) SetWorkspaceRules(rules []api.Rule) {
 				return state
 			}
 			state.Rules = nil
+
 			return state
 		}
 		rl := slices.Clone(rules)
 		state.Rules = &rl
+
 		return state
 	})
 }
@@ -234,10 +250,12 @@ func (s *Store) SetWorkspaceMCPServers(servers []api.MCPServer) {
 				return state
 			}
 			state.MCPServers = nil
+
 			return state
 		}
 		sm := slices.Clone(servers)
 		state.MCPServers = &sm
+
 		return state
 	})
 }
@@ -250,6 +268,7 @@ func (s *Store) SetDefaultAgent(agent string) {
 			return state
 		}
 		state.DefaultAgent = agent
+
 		return state
 	})
 }
@@ -265,11 +284,13 @@ func (s *Store) SetWorkspaceTools(tools []api.Tool, agent string) {
 			}
 			state.Tools = nil
 			state.ToolsAgent = agent
+
 			return state
 		}
 		tl := slices.Clone(tools)
 		state.Tools = &tl
 		state.ToolsAgent = agent
+
 		return state
 	})
 }

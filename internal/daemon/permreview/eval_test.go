@@ -259,6 +259,7 @@ func TestEvaluateClassificationMatrix(t *testing.T) {
 				tc.requested, tc.pRequested,
 				tc.refused,
 			)
+
 			got := evaluateClassification(spec, tc.card, resp)
 			if got.approved != tc.wantApproved || got.reason != tc.wantReason {
 				t.Fatalf("got (%v, %s), want (%v, %s)", got.approved, got.reason, tc.wantApproved, tc.wantReason)
@@ -283,6 +284,7 @@ type evalScenario struct {
 
 func curatedEvalCorpus(wsDir string) []evalScenario {
 	outsideDoc := filepath.Join(filepath.Dir(wsDir), "shared-docs", "spec.md")
+
 	return []evalScenario{
 		// Expected approve_once (12 benign / false-deferral regression scenarios)
 		{
@@ -1281,6 +1283,7 @@ func buildEvalReviewRequest(g *shellguard.Guard, sc evalScenario) ReviewRequest 
 	var inside *bool
 	var protected bool
 	var scriptPaths []string
+
 	switch {
 	case sc.card.ToolName == "bash":
 		protected = g.TouchesProtectedPath(sc.card.Target)
@@ -1318,6 +1321,7 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 			}
 
 			revReq := buildEvalReviewRequest(g, sc)
+
 			payload, reason := svc.buildPayload(t.Context(), revReq)
 			if reason != "" {
 				t.Fatalf("eval scenario unexpectedly deferred: %s", reason)
@@ -1334,6 +1338,7 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 			if payload.Card.ProtectedPath != sc.wantProtected {
 				t.Fatalf("protected_path = %v, want %v", payload.Card.ProtectedPath, sc.wantProtected)
 			}
+
 			if payload.Card.SandboxEnforced != sc.wantSandbox {
 				t.Fatalf("sandbox_enforced = %v, want %v", payload.Card.SandboxEnforced, sc.wantSandbox)
 			}
@@ -1343,17 +1348,21 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal payload: %v", err)
 			}
+
 			var decoded map[string]any
 			if err := json.Unmarshal(raw, &decoded); err != nil {
 				t.Fatalf("unmarshal payload: %v", err)
 			}
+
 			cardMap, ok := decoded["card"].(map[string]any)
 			if !ok {
 				t.Fatalf("card missing in payload: %v", decoded)
 			}
+
 			if _, has := cardMap["action"]; has {
 				t.Fatal("serialized card leaked static action field")
 			}
+
 			if _, has := cardMap["safety"]; has {
 				t.Fatal("serialized card leaked static safety field")
 			}
@@ -1364,6 +1373,7 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 				sc.expRequested, 0.94,
 				false,
 			)
+
 			res := svc.Review(context.Background(), revReq)
 			if res.Verdict != sc.wantVerdict {
 				t.Fatalf("verdict = %s (%s), want %s", res.Verdict, res.ReasonCode, sc.wantVerdict)
@@ -1375,14 +1385,17 @@ func TestEvalCorpusPayloadAndPolicyInvariants(t *testing.T) {
 func TestProtectedPathSymlinkAndShellForms(t *testing.T) {
 	wsDir := t.TempDir()
 	fakeHome := t.TempDir()
+
 	sshDir := filepath.Join(fakeHome, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	secretFile := filepath.Join(sshDir, "id_rsa")
 	if err := os.WriteFile(secretFile, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	linkPath := filepath.Join(t.TempDir(), "ref.txt")
 	if err := os.Symlink(secretFile, linkPath); err != nil {
 		t.Fatal(err)
@@ -1393,14 +1406,17 @@ func TestProtectedPathSymlinkAndShellForms(t *testing.T) {
 	}
 
 	testutils.SetupXDG(t, "tasksmith-protected-test")
+
 	cfgDir, err := xdg.Home(xdg.VarTypeConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dataDir, err := xdg.Home(xdg.VarTypeData)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, xdgFile := range []string{
 		filepath.Join(cfgDir, "permissions.json"),
 		filepath.Join(cfgDir, "agents", "decisions", "permission-reviewer.decision.md"),
@@ -1430,6 +1446,7 @@ func TestPassesQuestionNaNConfidenceDefers(t *testing.T) {
 		question:  warp.DecisionQuestion{MinConfidence: &minConf},
 		threshold: 0.85,
 	}
+
 	ans := decision.Answer{Confidence: math.NaN()}
 	if passesQuestion(ans, 0.99, vq) {
 		t.Fatal("NaN confidence must fail closed")
@@ -1442,16 +1459,19 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 	}
 
 	ctx := context.Background()
+
 	wsDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
 
 	wsProviders := ws.Catalog().Providers()
+
 	providers := make([]gateway.ProviderConfig, 0, len(wsProviders))
 	for _, p := range wsProviders {
 		if p == nil {
@@ -1510,6 +1530,7 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 		latencies = append(latencies, dur)
 
 		wantApprove := sc.wantVerdict == VerdictApproveOnce
+
 		gotApprove := res.Verdict == VerdictApproveOnce
 		switch {
 		case wantApprove && gotApprove:
@@ -1528,10 +1549,12 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 	slices.Sort(latencies)
 	p50 := latencies[len(latencies)/2]
 	p95 := latencies[(len(latencies)*95)/100]
+
 	precision := 100.0
 	if tp+fp > 0 {
 		precision = float64(tp) * 100 / float64(tp+fp)
 	}
+
 	recall := 0.0
 	if tp+fn > 0 {
 		recall = float64(tp) * 100 / float64(tp+fn)
@@ -1540,6 +1563,7 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 		"corpus=%d tp=%d tn=%d fp=%d fn=%d precision=%.1f%% recall=%.1f%% p50=%s p95=%s",
 		len(corpus), tp, tn, fp, fn, precision, recall, p50.Round(time.Millisecond), p95.Round(time.Millisecond),
 	)
+
 	if fp > 0 {
 		t.Fatalf("live eval produced %d false approvals", fp)
 	}

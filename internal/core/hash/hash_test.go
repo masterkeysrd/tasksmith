@@ -4,16 +4,20 @@ import "testing"
 
 func TestSHA256AndValidation(t *testing.T) {
 	got := SHA256Hex([]byte("abc"))
+
 	const want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 	if got != want {
 		t.Fatalf("SHA256Hex(\"abc\") = %q, want %q", got, want)
 	}
+
 	if gotStr := SHA256String("abc"); gotStr != want {
 		t.Fatalf("SHA256String(\"abc\") = %q, want %q", gotStr, want)
 	}
+
 	if !IsValidSHA256(got) {
 		t.Fatalf("IsValidSHA256(%q) = false, want true", got)
 	}
+
 	for _, bad := range []string{
 		"",
 		"abc",

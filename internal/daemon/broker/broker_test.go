@@ -18,15 +18,18 @@ func (e testEvent) EventType() string { return e.name }
 
 func registered(t *testing.T, b *Broker, id string) *Subscriber {
 	t.Helper()
+
 	sub := NewSubscriber(id)
 	if err := b.Add(sub); err != nil {
 		t.Fatalf("Add(%q): %v", id, err)
 	}
+
 	return sub
 }
 
 func receive(t *testing.T, sub *Subscriber) Message {
 	t.Helper()
+
 	select {
 	case message := <-sub.Ch():
 		return message
@@ -38,6 +41,7 @@ func receive(t *testing.T, sub *Subscriber) Message {
 
 func assertNothing(t *testing.T, sub *Subscriber) {
 	t.Helper()
+
 	select {
 	case message := <-sub.Ch():
 		t.Fatalf("unexpected message: %+v", message)
@@ -47,12 +51,14 @@ func assertNothing(t *testing.T, sub *Subscriber) {
 
 func TestPublishDeliversOnlyToExactTopic(t *testing.T) {
 	b := New()
+
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("sessions.updates"); err != nil {
 		t.Fatal(err)
 	}
 
 	b.Publish("sessions.updates", testEvent{"created"})
+
 	got := receive(t, sub)
 	if got.Topic != "sessions.updates" || got.Event.EventType() != "created" {
 		t.Errorf("message = %+v", got)
@@ -76,9 +82,11 @@ func TestSubscribeAndUnsubscribeIncrementally(t *testing.T) {
 			t.Fatalf("Subscribe(%q) = %v, %v", topic, added, err)
 		}
 	}
+
 	if removed := sub.Unsubscribe("sessions.x"); !slices.Equal(removed, []string{"sessions.x"}) {
 		t.Fatalf("Unsubscribe removed %v", removed)
 	}
+
 	if _, err := other.Subscribe("sessions.x"); err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +100,16 @@ func TestSubscribeAndUnsubscribeIncrementally(t *testing.T) {
 	for range 3 {
 		got = append(got, receive(t, sub).Event.EventType())
 	}
+
 	if want := []string{"y", "z", "u"}; !slices.Equal(got, want) {
 		t.Errorf("subscriber received %v, want %v (nothing from x)", got, want)
 	}
 	assertNothing(t, sub)
+
 	if message := receive(t, other); message.Event.EventType() != "x" {
 		t.Errorf("the other subscriber got %+v, want x", message)
 	}
+
 	if want := []string{"sessions.updates", "sessions.y", "sessions.z"}; !slices.Equal(sub.Topics(), want) {
 		t.Errorf("Topics = %v, want %v", sub.Topics(), want)
 	}
@@ -112,9 +123,11 @@ func TestSubscribeIsIdempotentAndReportsWhatWasAdded(t *testing.T) {
 	if err != nil || !slices.Equal(added, []string{"a.b", "a.c"}) {
 		t.Fatalf("Subscribe = %v, %v", added, err)
 	}
+
 	if added, _ := sub.Subscribe("a.b"); len(added) != 0 {
 		t.Errorf("resubscribing added %v", added)
 	}
+
 	if removed := sub.Unsubscribe("never.subscribed"); len(removed) != 0 {
 		t.Errorf("Unsubscribe removed %v", removed)
 	}
@@ -134,6 +147,7 @@ func TestSubscribeRejectsInvalidTopicsWithoutAddingAny(t *testing.T) {
 			t.Errorf("Subscribe(%q) error = %v, want ErrInvalidTopic", topic, err)
 		}
 	}
+
 	if topics := sub.Topics(); len(topics) != 0 {
 		t.Errorf("a rejected subscribe added %v", topics)
 	}
@@ -147,9 +161,11 @@ func TestSubscribeEnforcesTheTopicLimit(t *testing.T) {
 	for i := range all {
 		all[i] = fmt.Sprintf("t.%d", i)
 	}
+
 	if _, err := sub.Subscribe(all...); err != nil {
 		t.Fatalf("subscribing up to the limit: %v", err)
 	}
+
 	if _, err := sub.Subscribe("t.one.more"); !errors.Is(err, ErrTooManyTopics) {
 		t.Errorf("error = %v, want ErrTooManyTopics", err)
 	}
@@ -167,10 +183,12 @@ func TestSubscriberMustBeRegisteredToSubscribe(t *testing.T) {
 
 	b := New()
 	registered(t, b, "dup")
+
 	if err := b.Add(NewSubscriber("dup")); !errors.Is(err, ErrExists) {
 		t.Errorf("duplicate ID error = %v, want ErrExists", err)
 	}
 	other := New()
+
 	member := registered(t, b, "member")
 	if err := other.Add(member); err == nil {
 		t.Error("a subscriber was added to two brokers")
@@ -180,6 +198,7 @@ func TestSubscriberMustBeRegisteredToSubscribe(t *testing.T) {
 func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
 	b := New()
 	slow := registered(t, b, "slow")
+
 	healthy := registered(t, b, "healthy")
 	for _, c := range []*Subscriber{slow, healthy} {
 		if _, err := c.Subscribe("stream"); err != nil {
@@ -192,30 +211,37 @@ func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
 		// The healthy subscriber keeps up.
 		receive(t, healthy)
 	}
+
 	if slow.Err() != nil {
 		t.Fatalf("the subscriber closed with a full buffer but no overflow: %v", slow.Err())
 	}
 
 	b.Publish("stream", testEvent{"one too many"})
+
 	select {
 	case <-slow.Done():
 	default:
 		t.Fatal("the slow subscriber was not closed")
 	}
+
 	if !errors.Is(slow.Err(), ErrOverflow) {
 		t.Errorf("slow subscriber error = %v, want ErrOverflow", slow.Err())
 	}
+
 	if _, ok := b.Get("slow"); ok {
 		t.Error("the slow subscriber is still registered")
 	}
+
 	if receive(t, healthy).Event.EventType() != "one too many" {
 		t.Error("the healthy subscriber missed the message")
 	}
+
 	if b.Len() != 1 {
 		t.Errorf("Len = %d, want 1", b.Len())
 	}
 	// Later publishes no longer reach it.
 	b.Publish("stream", testEvent{"after"})
+
 	if receive(t, healthy).Event.EventType() != "after" {
 		t.Error("healthy subscriber missed message after slow subscriber overflowed")
 	}
@@ -223,6 +249,7 @@ func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
 
 func TestCloseReleasesSubscriptionsAndIsIdempotent(t *testing.T) {
 	b := New()
+
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("a.b"); err != nil {
 		t.Fatal(err)
@@ -237,14 +264,17 @@ func TestCloseReleasesSubscriptionsAndIsIdempotent(t *testing.T) {
 	default:
 		t.Fatal("Done is not closed after Close")
 	}
+
 	if !errors.Is(sub.Err(), ErrClosed) {
 		t.Errorf("Err = %v, want ErrClosed", sub.Err())
 	}
 	b.Publish("a.b", testEvent{"x"})
 	assertNothing(t, sub)
+
 	if _, err := sub.Subscribe("c.d"); !errors.Is(err, ErrClosed) {
 		t.Errorf("Subscribe after Close = %v, want ErrClosed", err)
 	}
+
 	if b.Len() != 0 || len(b.topics) != 0 {
 		t.Errorf("broker kept state: %d subscribers, %d topics", b.Len(), len(b.topics))
 	}
@@ -267,6 +297,7 @@ func TestConcurrentPublishSubscribeAndClose(t *testing.T) {
 			}
 		})
 	}
+
 	for i := range 20 {
 		wg.Go(func() {
 			sub := NewSubscriber(fmt.Sprintf("c%d", i))
@@ -274,9 +305,11 @@ func TestConcurrentPublishSubscribeAndClose(t *testing.T) {
 				t.Errorf("Add: %v", err)
 				return
 			}
+
 			for n := range 50 {
 				_, _ = sub.Subscribe(fmt.Sprintf("topic.%d", n%3))
 				sub.Unsubscribe(fmt.Sprintf("topic.%d", (n+1)%3))
+
 				select {
 				case <-sub.Ch():
 				default:
@@ -304,12 +337,14 @@ func TestValidateTopic(t *testing.T) {
 
 func TestMonotonicUUIDv7Publish(t *testing.T) {
 	b := New()
+
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("test.mono"); err != nil {
 		t.Fatal(err)
 	}
 
 	const count = 500
+
 	var publishers sync.WaitGroup
 	for i := range count {
 		publishers.Go(func() {
@@ -319,21 +354,26 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 	publishers.Wait()
 
 	var lastID string
+
 	for i := range count {
 		msg := receive(t, sub)
 		if msg.ID == "" {
 			t.Fatalf("msg[%d] has empty ID", i)
 		}
+
 		parsed, err := uuid.Parse(msg.ID)
 		if err != nil {
 			t.Fatalf("msg[%d] invalid UUID %q: %v", i, msg.ID, err)
 		}
+
 		if parsed.Version() != 7 {
 			t.Errorf("msg[%d] version = %d, want 7", i, parsed.Version())
 		}
+
 		if msg.ID != strings.ToLower(msg.ID) {
 			t.Errorf("msg[%d] not lowercase: %q", i, msg.ID)
 		}
+
 		if lastID != "" && msg.ID <= lastID {
 			t.Fatalf("msg[%d] ID %q not strictly greater than previous %q", i, msg.ID, lastID)
 		}
@@ -343,6 +383,7 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 
 func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
 	b := New(WithIdleTTL(time.Minute))
+
 	sub := registered(t, b, "active")
 	if _, err := sub.Subscribe("kept", "dropped"); err != nil {
 		t.Fatal(err)
@@ -352,16 +393,20 @@ func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
 	b.Publish("dropped", testEvent{"inactive"})
 	sub.Unsubscribe("dropped")
 	b.sweepLocked(time.Now().Add(2 * time.Minute))
+
 	if b.rings["dropped"] != nil || b.rings["kept"] == nil {
 		t.Fatal("sweep did not reclaim only the idle ring")
 	}
+
 	replay := registered(t, b, "replay")
 	if _, err := replay.SubscribeSince(cursor, "dropped"); !errors.Is(err, ErrNeedSync) {
 		t.Fatalf("lost replay did not request a fresh snapshot: %v", err)
 	}
+
 	if _, err := replay.SubscribeSince(cursor, "kept"); err != nil {
 		t.Fatal(err)
 	}
+
 	if msg := receive(t, replay); msg.Event.EventType() != "active" || msg.ID <= cursor {
 		t.Fatalf("unexpected replay: %+v", msg)
 	}
@@ -369,6 +414,7 @@ func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
 
 func TestSubscribeSinceReplay(t *testing.T) {
 	b := New()
+
 	sub1 := registered(t, b, "c1")
 	if _, err := sub1.Subscribe("test.replay"); err != nil {
 		t.Fatal(err)
@@ -376,6 +422,7 @@ func TestSubscribeSinceReplay(t *testing.T) {
 
 	const total = 5
 	var ids []string
+
 	for i := range total {
 		b.Publish("test.replay", testEvent{fmt.Sprintf("e-%d", i)})
 		msg := receive(t, sub1)
@@ -384,10 +431,12 @@ func TestSubscribeSinceReplay(t *testing.T) {
 
 	// sub2 subscribes since ids[1] (message 1), expecting messages 2, 3, 4
 	sub2 := registered(t, b, "c2")
+
 	added, err := sub2.SubscribeSince(ids[1], "test.replay")
 	if err != nil {
 		t.Fatalf("SubscribeSince: %v", err)
 	}
+
 	if !slices.Equal(added, []string{"test.replay"}) {
 		t.Errorf("added = %v, want [test.replay]", added)
 	}
@@ -397,6 +446,7 @@ func TestSubscribeSinceReplay(t *testing.T) {
 		if msg.ID != ids[i] {
 			t.Errorf("expected msg.ID = %q, got %q", ids[i], msg.ID)
 		}
+
 		if msg.Event.EventType() != fmt.Sprintf("e-%d", i) {
 			t.Errorf("expected event e-%d, got %s", i, msg.Event.EventType())
 		}
@@ -408,12 +458,14 @@ func TestSubscribeSinceNeedSync(t *testing.T) {
 	b := New(WithTopicBufferSize(func(topic string) int {
 		return 3
 	}))
+
 	sub1 := registered(t, b, "c1")
 	if _, err := sub1.Subscribe("test.needsync"); err != nil {
 		t.Fatal(err)
 	}
 
 	var ids []string
+
 	for i := range 5 {
 		b.Publish("test.needsync", testEvent{fmt.Sprintf("e-%d", i)})
 		msg := receive(t, sub1)
@@ -424,6 +476,7 @@ func TestSubscribeSinceNeedSync(t *testing.T) {
 	// ids[0] and ids[1] were evicted.
 	// Subscribing since ids[0] (which is < ids[2]) must fail with ErrNeedSync.
 	sub2 := registered(t, b, "c2")
+
 	_, err := sub2.SubscribeSince(ids[0], "test.needsync")
 	if !errors.Is(err, ErrNeedSync) {
 		t.Fatalf("SubscribeSince(ids[0]) err = %v, want ErrNeedSync", err)
@@ -431,14 +484,17 @@ func TestSubscribeSinceNeedSync(t *testing.T) {
 
 	// Subscribing since ids[2] (oldest retained) should succeed and replay ids[3] and ids[4].
 	sub3 := registered(t, b, "c3")
+
 	_, err = sub3.SubscribeSince(ids[2], "test.needsync")
 	if err != nil {
 		t.Fatalf("SubscribeSince(ids[2]) err = %v, want nil", err)
 	}
+
 	msg3 := receive(t, sub3)
 	if msg3.ID != ids[3] {
 		t.Errorf("got %q, want ids[3] (%q)", msg3.ID, ids[3])
 	}
+
 	msg4 := receive(t, sub3)
 	if msg4.ID != ids[4] {
 		t.Errorf("got %q, want ids[4] (%q)", msg4.ID, ids[4])
@@ -468,6 +524,7 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 		if topic == "special" {
 			return 2
 		}
+
 		return -1 // fallback to DefaultRingSize
 	}))
 
@@ -477,6 +534,7 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 	}
 
 	var ids []string
+
 	for i := range 3 {
 		b.Publish("special", testEvent{fmt.Sprintf("e-%d", i)})
 		msg := receive(t, sub)
@@ -485,6 +543,7 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 
 	// ids[0] was evicted because cap=2
 	sub2 := registered(t, b, "c2")
+
 	_, err := sub2.SubscribeSince(ids[0], "special")
 	if !errors.Is(err, ErrNeedSync) {
 		t.Fatalf("expected ErrNeedSync for evicted cursor, got %v", err)
@@ -503,6 +562,7 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 func TestResumeMultiTopicReplay(t *testing.T) {
 	b := New()
 	b.Publish("a", testEvent{"cursor"})
+
 	cursor := b.lastID
 	for i, topic := range []string{"a", "b", "a", "b"} {
 		b.Publish(topic, testEvent{fmt.Sprint(i)})
@@ -512,6 +572,7 @@ func TestResumeMultiTopicReplay(t *testing.T) {
 		if _, err := sub.SubscribeSince(cursor, "a", "b"); err != nil {
 			t.Fatal(err)
 		}
+
 		for j := range 2 {
 			msg := receive(t, sub)
 			if msg.Event.EventType() != fmt.Sprint(i+j) {

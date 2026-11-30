@@ -40,6 +40,7 @@ func (e *Error) Error() string {
 	if e == nil {
 		return ""
 	}
+
 	switch {
 	case e.Err != nil && e.Msg != "":
 		return e.Msg + ": " + e.Err.Error()
@@ -56,6 +57,7 @@ func (e *Error) Unwrap() error {
 	if e == nil {
 		return nil
 	}
+
 	return e.Err
 }
 
@@ -66,6 +68,7 @@ func E(args ...any) error {
 
 	e := new(Error)
 	var messages []string
+
 	for _, arg := range args {
 		switch v := arg.(type) {
 		case nil:
@@ -93,6 +96,7 @@ func E(args ...any) error {
 		}
 	}
 	e.Msg = strings.Join(messages, ": ")
+
 	return e
 }
 
@@ -126,6 +130,7 @@ func fields(root error) iter.Seq[Error] {
 					return
 				}
 			}
+
 			if joined, ok := err.(interface{ Unwrap() []error }); ok {
 				for _, child := range joined.Unwrap() {
 					for e := range fields(child) {
@@ -134,6 +139,7 @@ func fields(root error) iter.Seq[Error] {
 						}
 					}
 				}
+
 				return
 			}
 		}
@@ -146,6 +152,7 @@ func KindOf(err error) Kind {
 			return e.Kind
 		}
 	}
+
 	return Other
 }
 
@@ -155,21 +162,25 @@ func CodeOf(err error) Code {
 			return e.Code
 		}
 	}
+
 	return ""
 }
 
 func DetailsOf(err error) map[string]any {
 	var out map[string]any
+
 	for e := range fields(err) {
 		for k, v := range e.Details {
 			if out == nil {
 				out = make(map[string]any)
 			}
+
 			if _, exists := out[k]; !exists {
 				out[k] = v
 			}
 		}
 	}
+
 	return out
 }
 

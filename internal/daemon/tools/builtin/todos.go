@@ -17,6 +17,7 @@ func (t *todosTool) Prepare(_ context.Context, in api.TodosInput) (*tools.Plan, 
 		if strings.TrimSpace(item.Content) == "" {
 			return nil, fmt.Errorf("%w: todo item %d content is required", std.ErrInvalidArgument, i)
 		}
+
 		status := api.TodoStatus(strings.TrimSpace(item.Status))
 		if !status.IsValid() {
 			return nil, fmt.Errorf("%w: todo item %d has invalid status %q", std.ErrInvalidArgument, i, item.Status)
@@ -24,6 +25,7 @@ func (t *todosTool) Prepare(_ context.Context, in api.TodosInput) (*tools.Plan, 
 	}
 
 	summary := fmt.Sprintf("Update task checklist (%d items)", len(in.Todos))
+
 	return &tools.Plan{
 		ToolName: ToolTodos,
 		Action:   api.ActionRead,
@@ -43,9 +45,15 @@ func (t *todosTool) Execute(_ context.Context, in api.TodosInput) (api.TodosOutp
 			return api.TodosOutput{}, fmt.Errorf("%w: todo item %d content is required", std.ErrInvalidArgument, i)
 		}
 		statusStr := strings.TrimSpace(item.Status)
+
 		status := api.TodoStatus(statusStr)
 		if !status.IsValid() {
-			return api.TodosOutput{}, fmt.Errorf("%w: todo item %d has invalid status %q", std.ErrInvalidArgument, i, item.Status)
+			return api.TodosOutput{}, fmt.Errorf(
+				"%w: todo item %d has invalid status %q",
+				std.ErrInvalidArgument,
+				i,
+				item.Status,
+			)
 		}
 
 		switch status {
@@ -64,7 +72,13 @@ func (t *todosTool) Execute(_ context.Context, in api.TodosInput) (api.TodosOutp
 		}
 	}
 
-	msg := fmt.Sprintf("Checklist updated: %d total (%d completed, %d in progress, %d pending).", len(normalized), completed, inProgress, pending)
+	msg := fmt.Sprintf(
+		"Checklist updated: %d total (%d completed, %d in progress, %d pending).",
+		len(normalized),
+		completed,
+		inProgress,
+		pending,
+	)
 
 	return api.TodosOutput{
 		Todos:      normalized,

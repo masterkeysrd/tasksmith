@@ -46,6 +46,7 @@ func (r *Registry) Sources() []autocomplete.Source {
 
 	for _, cmd := range commands {
 		keys := []string{cmd.Name}
+
 		seen := map[string]bool{cmd.Name: true}
 		for _, alias := range cmd.Aliases {
 			key := normalizeCommandKey(alias)
@@ -65,18 +66,22 @@ func (r *Registry) Sources() []autocomplete.Source {
 		if cmd.Complete != nil {
 			candidate.InsertText = cmd.Name + " "
 		}
+
 		if cmd.skill {
 			skillCandidates = append(skillCandidates, candidate)
 		} else {
 			commandCandidates = append(commandCandidates, candidate)
 		}
+
 		if cmd.Complete == nil {
 			continue
 		}
+
 		priority := 0
 		if cmd.Name == "model" {
 			priority = 1
 		}
+
 		for _, key := range keys {
 			sources = append(sources, autocomplete.Source{
 				Name:      "commands:" + key,
@@ -91,6 +96,7 @@ func (r *Registry) Sources() []autocomplete.Source {
 	// The /mcp subcommands take a server name as their second argument, which the
 	// command's own "/mcp " trigger cannot reach, so they register their own.
 	sources = append(sources, r.mcpServerNameSources()...)
+
 	for _, name := range []string{"workspace", "ws"} {
 		for _, sub := range []string{"reload", "refresh"} {
 			sources = append(sources, autocomplete.Source{
@@ -105,11 +111,13 @@ func (r *Registry) Sources() []autocomplete.Source {
 		if i < len(commandCandidates) {
 			candidates = append(candidates, commandCandidates[i])
 		}
+
 		if i < len(skillCandidates) {
 			candidates = append(candidates, skillCandidates[i])
 		}
 	}
 	sources[0].Complete = autocomplete.Static(candidates...)
+
 	return sources
 }
 
@@ -119,6 +127,7 @@ func completeModes(ctx context.Context, _ autocomplete.Request) ([]autocomplete.
 	}
 
 	options := modeOptionsWithActive("")
+
 	candidates := make([]autocomplete.Candidate, len(options))
 	for i, opt := range options {
 		candidates[i] = autocomplete.Candidate{
@@ -128,6 +137,7 @@ func completeModes(ctx context.Context, _ autocomplete.Request) ([]autocomplete.
 			Data:        api.PermissionMode(opt.Value),
 		}
 	}
+
 	return candidates, nil
 }
 
@@ -148,16 +158,19 @@ func (r *Registry) completeModels(ctx context.Context, _ autocomplete.Request) (
 
 	candidates := make([]autocomplete.Candidate, 0, len(models))
 	aliasOwners := make(map[string]int)
+
 	for _, m := range models {
 		if !m.Capabilities.SupportsCompletion() {
 			continue
 		}
+
 		label := m.ID
 		if m.Label != "" {
 			label = m.Label
 		} else if m.Name != "" {
 			label = m.Name
 		}
+
 		aliases := modelAliasRefs(m.Aliases)
 		for _, alias := range aliases {
 			key := strings.ToLower(alias)
@@ -174,11 +187,13 @@ func (r *Registry) completeModels(ctx context.Context, _ autocomplete.Request) (
 			Aliases:     aliases,
 		})
 	}
+
 	for i := range candidates {
 		candidates[i].Aliases = slices.DeleteFunc(candidates[i].Aliases, func(alias string) bool {
 			return aliasOwners[strings.ToLower(alias)] != i
 		})
 	}
+
 	return candidates, nil
 }
 
@@ -205,6 +220,7 @@ func (r *Registry) completeAgents(ctx context.Context, _ autocomplete.Request) (
 			Description: agentDescription(a),
 		}
 	}
+
 	return candidates, nil
 }
 
@@ -235,6 +251,7 @@ func (r *Registry) completeRules(ctx context.Context, _ autocomplete.Request) ([
 			Data:        r,
 		})
 	}
+
 	return candidates, nil
 }
 
@@ -265,6 +282,7 @@ func (r *Registry) completeSkills(ctx context.Context, _ autocomplete.Request) (
 			Data:        sk,
 		})
 	}
+
 	return candidates, nil
 }
 
@@ -302,6 +320,7 @@ func (r *Registry) completeFiles(ctx context.Context, req autocomplete.Request) 
 		if f.IsDir {
 			label = strings.TrimSuffix(label, "/") + "/"
 		}
+
 		if !f.Allowed {
 			label += " [Prohibited]"
 		}
@@ -331,6 +350,7 @@ func (r *Registry) completeFiles(ctx context.Context, req autocomplete.Request) 
 			Data:        f,
 		})
 	}
+
 	return candidates, nil
 }
 
@@ -344,14 +364,19 @@ func (r *Registry) completeEffort(ctx context.Context, _ autocomplete.Request) (
 		return nil, nil
 	}
 	var candidates []autocomplete.Candidate
+
 	for _, capability := range model.Thinking {
 		if capability.Type == "effort" {
 			for _, value := range capability.Values {
-				candidates = append(candidates, autocomplete.Candidate{Value: value.Value, Label: value.Value, Description: value.Description})
+				candidates = append(
+					candidates,
+					autocomplete.Candidate{Value: value.Value, Label: value.Value, Description: value.Description},
+				)
 			}
 			candidates = append(candidates, autocomplete.Candidate{Value: "default", Label: "default"})
 		}
 	}
+
 	return candidates, nil
 }
 
@@ -366,6 +391,7 @@ func (r *Registry) completeThinking(ctx context.Context, _ autocomplete.Request)
 	if err != nil {
 		return nil, nil
 	}
+
 	var candidates []autocomplete.Candidate
 	if _, ok := model.capability("toggle"); ok {
 		candidates = append(candidates,
@@ -373,9 +399,14 @@ func (r *Registry) completeThinking(ctx context.Context, _ autocomplete.Request)
 			autocomplete.Candidate{Value: "off", Label: "off", Description: "Disable thinking"},
 		)
 	}
+
 	if _, ok := model.capability("adaptive"); ok {
-		candidates = append(candidates, autocomplete.Candidate{Value: "adaptive", Label: "adaptive", Description: "Let the model decide"})
+		candidates = append(
+			candidates,
+			autocomplete.Candidate{Value: "adaptive", Label: "adaptive", Description: "Let the model decide"},
+		)
 	}
+
 	return append(candidates, autocomplete.Candidate{Value: "default", Label: "default"}), nil
 }
 
@@ -385,6 +416,7 @@ func completeThemes(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 	}
 
 	themes := theme.List()
+
 	candidates := make([]autocomplete.Candidate, len(themes))
 	for i, name := range themes {
 		candidates[i] = autocomplete.Candidate{
@@ -392,5 +424,6 @@ func completeThemes(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 			Label: name,
 		}
 	}
+
 	return candidates, nil
 }

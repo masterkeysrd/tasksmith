@@ -63,11 +63,13 @@ func TestGlobCompileAndMatch(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Compile(%q) error: %v", tc.pattern, err)
 			}
+
 			for _, m := range tc.match {
 				if !g.Match(m) {
 					t.Errorf("expected pattern %q to match %q", tc.pattern, m)
 				}
 			}
+
 			for _, mm := range tc.mismatch {
 				if g.Match(mm) {
 					t.Errorf("expected pattern %q to NOT match %q", tc.pattern, mm)

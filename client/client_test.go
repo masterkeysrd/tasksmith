@@ -27,16 +27,20 @@ func TestQualifiedResourcePaths(t *testing.T) {
 		paths = append(paths, r.URL.EscapedPath())
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}
+
 	c, err := New("daemon.sock", WithCWD(t.TempDir()), WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err = c.GetSkill(t.Context(), "ns/a b"); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err = c.GetCommand(t.Context(), "ns/cmd"); err != nil {
 		t.Fatal(err)
 	}
+
 	if !slices.Equal(paths, []string{"/v1/skills/ns/a%20b", "/v1/commands/ns/cmd"}) {
 		t.Fatal(paths)
 	}
@@ -48,16 +52,20 @@ func TestNewAndValidation(t *testing.T) {
 	}
 
 	customHC := &http.Client{}
+
 	c, err := New("/tmp/brain.sock", WithHTTPClient(customHC), WithCWD("/tmp/init-ws"))
 	if err != nil {
 		t.Fatalf("New error: %v", err)
 	}
+
 	if c.SocketPath() != "/tmp/brain.sock" {
 		t.Errorf("SocketPath() = %q, want \"/tmp/brain.sock\"", c.SocketPath())
 	}
+
 	if c.CWD() != "/tmp/init-ws" {
 		t.Errorf("CWD() = %q, want \"/tmp/init-ws\"", c.CWD())
 	}
+
 	if c.httpClient != customHC {
 		t.Errorf("expected custom HTTP client to be set")
 	}
@@ -66,6 +74,7 @@ func TestNewAndValidation(t *testing.T) {
 	if switched.CWD() != "/tmp/switched-ws" {
 		t.Errorf("switched.CWD() = %q, want \"/tmp/switched-ws\"", switched.CWD())
 	}
+
 	if c.CWD() != "/tmp/init-ws" {
 		t.Errorf("c.CWD() should remain \"/tmp/init-ws\", got %q", c.CWD())
 	}
@@ -80,54 +89,104 @@ func TestNewAndValidation(t *testing.T) {
 	if _, err := emptyCWDClient.GetWorkspace(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("GetWorkspace empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.ListAgents(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("ListAgents empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.GetAgent(ctx, "dev"); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("GetAgent empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.ListModels(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("ListModels empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.ListMCPs(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("ListMCPs empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.RestartMCP(ctx, "github"); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("RestartMCP empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.AuthenticateMCP(ctx, "github"); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("AuthenticateMCP empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
-	if err := emptyCWDClient.CompleteMCPAuth(ctx, "github", api.MCPAuthCallbackRequest{CallbackURL: "code=abc"}); !errors.Is(err, ErrEmptyWorkspace) {
+
+	if err := emptyCWDClient.CompleteMCPAuth(
+		ctx,
+		"github",
+		api.MCPAuthCallbackRequest{CallbackURL: "code=abc"},
+	); !errors.Is(
+		err,
+		ErrEmptyWorkspace,
+	) {
 		t.Errorf("CompleteMCPAuth empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
-	if _, err := emptyCWDClient.ReadMCPResource(ctx, "github", api.MCPResourceRequest{URI: "file://a"}); !errors.Is(err, ErrEmptyWorkspace) {
+
+	if _, err := emptyCWDClient.ReadMCPResource(
+		ctx,
+		"github",
+		api.MCPResourceRequest{URI: "file://a"},
+	); !errors.Is(
+		err,
+		ErrEmptyWorkspace,
+	) {
 		t.Errorf("ReadMCPResource empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
-	if _, err := emptyCWDClient.AllowMCPPolicy(ctx, "github", api.MCPAllowPolicyRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
+
+	if _, err := emptyCWDClient.AllowMCPPolicy(
+		ctx,
+		"github",
+		api.MCPAllowPolicyRequest{},
+	); !errors.Is(
+		err,
+		ErrEmptyWorkspace,
+	) {
 		t.Errorf("AllowMCPPolicy empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.GetModel(ctx, "m1"); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("GetModel empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.Permissions(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("Permissions empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
-	if _, err := emptyCWDClient.AddPermissionRule(ctx, api.PermissionRuleRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
+
+	if _, err := emptyCWDClient.AddPermissionRule(
+		ctx,
+		api.PermissionRuleRequest{},
+	); !errors.Is(
+		err,
+		ErrEmptyWorkspace,
+	) {
 		t.Errorf("AddPermissionRule empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
-	if _, err := emptyCWDClient.RemovePermissionRule(ctx, api.PermissionRuleRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
+
+	if _, err := emptyCWDClient.RemovePermissionRule(
+		ctx,
+		api.PermissionRuleRequest{},
+	); !errors.Is(
+		err,
+		ErrEmptyWorkspace,
+	) {
 		t.Errorf("RemovePermissionRule empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.GetSandbox(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("GetSandbox empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.UpdateSandbox(ctx, api.UpdateSandboxRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("UpdateSandbox empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.CreateSession(ctx, api.CreateSessionRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("CreateSession empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
+
 	if _, err := emptyCWDClient.ListSessions(ctx); !errors.Is(err, ErrEmptyWorkspace) {
 		t.Errorf("ListSessions empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
 	}
@@ -137,42 +196,55 @@ func TestNewAndValidation(t *testing.T) {
 	if _, err := withCWD.GetAgent(ctx, ""); err == nil {
 		t.Errorf("GetAgent empty name expected error, got nil")
 	}
+
 	if _, err := withCWD.GetModel(ctx, ""); err == nil {
 		t.Errorf("GetModel empty ID expected error, got nil")
 	}
+
 	if _, err := withCWD.RestartMCP(ctx, "  "); err == nil {
 		t.Errorf("RestartMCP empty server name expected error, got nil")
 	}
+
 	if _, err := withCWD.GetMCPPrompt(ctx, "github", "", api.MCPPromptRequest{}); err == nil {
 		t.Errorf("GetMCPPrompt empty prompt name expected error, got nil")
 	}
+
 	if _, err := withCWD.GetSession(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("GetSession empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if err := withCWD.DeleteSession(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("DeleteSession empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if _, err := withCWD.Timeline(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("Timeline empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if _, err := withCWD.Subscribe(ctx, "", ""); !errors.Is(err, ErrEmptySubscriberID) {
 		t.Errorf("Subscribe empty subscriberID error = %v, want %v", err, ErrEmptySubscriberID)
 	}
+
 	if _, err := withCWD.Unsubscribe(ctx, ""); !errors.Is(err, ErrEmptySubscriberID) {
 		t.Errorf("Unsubscribe empty subscriberID error = %v, want %v", err, ErrEmptySubscriberID)
 	}
+
 	if err := withCWD.Send(ctx, "", api.SendRequest{}); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("Send empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if err := withCWD.Cancel(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("Cancel empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if _, err := withCWD.Changes(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("Changes empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if _, err := withCWD.DiffChange(ctx, "", "a.go", "e1"); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("DiffChange empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
+
 	if err := withCWD.Revert(ctx, "", api.RevertRequest{}); !errors.Is(err, ErrEmptySessionID) {
 		t.Errorf("Revert empty sessionID error = %v, want %v", err, ErrEmptySessionID)
 	}
@@ -231,19 +303,23 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
-		_ = json.NewEncoder(w).Encode([]api.Agent{{Name: "developer", Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}}})
+		_ = json.NewEncoder(w).
+			Encode([]api.Agent{{Name: "developer", Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}}})
 	})
 	mux.HandleFunc("GET /v1/agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(api.HeaderCWD) != "/ws" {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
+
 		if r.PathValue("name") == "missing" {
 			w.WriteHeader(http.StatusNotFound)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "agent not found"})
+
 			return
 		}
-		_ = json.NewEncoder(w).Encode(api.Agent{Name: r.PathValue("name"), Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}})
+		_ = json.NewEncoder(w).
+			Encode(api.Agent{Name: r.PathValue("name"), Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}})
 	})
 	mux.HandleFunc("GET /v1/workspace/files", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(api.HeaderCWD) != "/ws" {
@@ -267,10 +343,12 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
+
 		id := r.PathValue("id")
 		if id == "missing" {
 			w.WriteHeader(http.StatusNotFound)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "model not found"})
+
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.Model{ID: id, Name: id, Label: "Test Model"})
@@ -329,14 +407,17 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
+
 		var req api.UpdateSandboxRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
+
 		if req.Scope != api.ScopeProject && req.Scope != api.ScopeGlobal {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "unsupported scope"})
+
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.SandboxResponse{
@@ -366,11 +447,14 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
+
 		if r.PathValue("id") == "missing" {
 			w.WriteHeader(http.StatusNotFound)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "not_found", Message: "missing session"})
+
 			return
 		}
+
 		if r.PathValue("id") == "plain-err" {
 			http.Error(w, "raw error text", http.StatusBadGateway)
 			return
@@ -444,11 +528,16 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 		if r.Header.Get(api.HeaderCWD) == "bad" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "bad workspace"})
+
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set(api.HeaderSubscriberID, "sub-1")
-		_, _ = fmt.Fprint(w, ": connected\n\ndata: {\"type\":\"completed\",\"topic\":\"sessions.s1.stream\",\"payload\":{\"session_id\":\"s1\"}}\n\n")
+		_, _ = fmt.Fprint(
+			w,
+			": connected\n\ndata: {\"type\":\"completed\",\"topic\":\"sessions.s1.stream\","+
+				"\"payload\":{\"session_id\":\"s1\"}}\n\n",
+		)
 	})
 
 	srv := &http.Server{Handler: mux}
@@ -468,6 +557,7 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	if h, err := c.Health(ctx); err != nil || h.PID != 42 {
 		t.Errorf("Health = (%+v, %v)", h, err)
 	}
+
 	if err := c.Shutdown(ctx); err != nil {
 		t.Errorf("Shutdown: %v", err)
 	}
@@ -537,7 +627,8 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	}
 
 	sbx, err := c.GetSandbox(ctx)
-	if err != nil || sbx.Effective.Mode != api.SandboxNative || !sbx.Availability.Available || sbx.Availability.Backend != "seatbelt" {
+	if err != nil || sbx.Effective.Mode != api.SandboxNative || !sbx.Availability.Available ||
+		sbx.Availability.Backend != "seatbelt" {
 		t.Errorf("GetSandbox = (%+v, %v)", sbx, err)
 	}
 
@@ -563,43 +654,65 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	if s, err := c.CreateSession(ctx, api.CreateSessionRequest{Title: "Test"}); err != nil || s.ID != "s1" {
 		t.Errorf("CreateSession = (%+v, %v)", s, err)
 	}
+
 	if list, err := c.ListSessions(ctx); err != nil || len(list) != 1 {
 		t.Errorf("ListSessions = (%+v, %v)", list, err)
 	}
+
 	if s, err := c.GetSession(ctx, "s1"); err != nil || s.ID != "s1" {
 		t.Errorf("GetSession = (%+v, %v)", s, err)
 	}
 
-	if up, err := c.UpdateSession(ctx, "s1", api.UpdateSessionRequest{Title: "Updated", Config: api.SessionConfig{Model: "gpt-5"}}); err != nil || up.Title != "Updated" || up.Config.Model != "gpt-5" {
+	if up, err := c.UpdateSession(
+		ctx,
+		"s1",
+		api.UpdateSessionRequest{Title: "Updated", Config: api.SessionConfig{Model: "gpt-5"}},
+	); err != nil || up.Title != "Updated" ||
+		up.Config.Model != "gpt-5" {
 		t.Errorf("UpdateSession = (%+v, %v)", up, err)
 	}
 
 	var apiErr *api.Error
-	if _, err := c.GetSession(ctx, "missing"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound || apiErr.Code != "not_found" {
+	if _, err := c.GetSession(
+		ctx,
+		"missing",
+	); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindNotFound ||
+		apiErr.Code != "not_found" {
 		t.Errorf("GetSession missing error = %v", err)
 	}
-	if _, err := c.GetSession(ctx, "plain-err"); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindUnavailable || apiErr.Message != "raw error text" {
+
+	if _, err := c.GetSession(
+		ctx,
+		"plain-err",
+	); !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindUnavailable ||
+		apiErr.Message != "raw error text" {
 		t.Errorf("GetSession plain-err error = %v", err)
 	}
 
 	if err := c.DeleteSession(ctx, "s1"); err != nil {
 		t.Errorf("DeleteSession: %v", err)
 	}
+
 	if entries, err := c.Timeline(ctx, "s1"); err != nil || len(entries) != 1 {
 		t.Errorf("Timeline = (%+v, %v)", entries, err)
 	}
+
 	if err := c.Send(ctx, "s1", api.SendRequest{Content: "hi"}); err != nil {
 		t.Errorf("Send: %v", err)
 	}
+
 	if err := c.Cancel(ctx, "s1"); err != nil {
 		t.Errorf("Cancel: %v", err)
 	}
+
 	if ch, err := c.Changes(ctx, "s1"); err != nil || len(ch) != 1 {
 		t.Errorf("Changes = (%+v, %v)", ch, err)
 	}
+
 	if diff, err := c.DiffChange(ctx, "s1", "a.go", "c1"); err != nil || !strings.Contains(diff, "+++ b/a.go") {
 		t.Errorf("DiffChange = (%q, %v)", diff, err)
 	}
+
 	if err := c.Revert(ctx, "s1", api.RevertRequest{Path: "a.go"}); err != nil {
 		t.Errorf("Revert: %v", err)
 	}
@@ -607,16 +720,19 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	if tasks, err := c.Tasks(ctx, "s1"); err != nil || len(tasks) != 1 || tasks[0].ID != "t-1" {
 		t.Errorf("Tasks = (%+v, %v)", tasks, err)
 	}
+
 	if err := c.KillTask(ctx, "s1", "t-1"); err != nil {
 		t.Errorf("KillTask: %v", err)
 	}
 	var outputChunks []string
+
 	for chunk, err := range c.StreamTaskOutput(ctx, "s1", "t-1") {
 		if err != nil {
 			t.Fatalf("StreamTaskOutput err: %v", err)
 		}
 		outputChunks = append(outputChunks, chunk)
 	}
+
 	if strings.Join(outputChunks, "") != "chunk1\nchunk2\n" {
 		t.Errorf("StreamTaskOutput got %q, want 'chunk1\nchunk2\n'", strings.Join(outputChunks, ""))
 	}
@@ -624,25 +740,30 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 	if subResp, err := c.Subscribe(ctx, "sub-1", "", "topic1", "topic2"); err != nil || len(subResp.Topics) != 2 {
 		t.Errorf("Subscribe = (%+v, %v)", subResp, err)
 	}
+
 	if unsubResp, err := c.Unsubscribe(ctx, "sub-1", "topic1"); err != nil || len(unsubResp.Topics) != 1 {
 		t.Errorf("Unsubscribe = (%+v, %v)", unsubResp, err)
 	}
 
 	var count int
+
 	for ev, err := range c.Events(ctx, "", "", "sessions.s1.stream") {
 		if err != nil {
 			t.Fatalf("Events error: %v", err)
 		}
+
 		if ev.Type == api.EventCompleted {
 			count++
 		}
 	}
+
 	if count != 1 {
 		t.Errorf("Events received %d events, want 1", count)
 	}
 
 	readyCalls := 0
 	var receivedSubID string
+
 	for _, err := range c.EventsWithReady(ctx, "", "", func(subID string) {
 		readyCalls++
 		receivedSubID = subID
@@ -651,15 +772,20 @@ func TestClientAllMethodsOverUnixSocket(t *testing.T) {
 			t.Fatalf("EventsWithReady: err=%v, ready calls=%d; want nil, 1", err, readyCalls)
 		}
 	}
+
 	if readyCalls != 1 || receivedSubID != "sub-1" {
 		t.Errorf("ready calls = %d, receivedSubID = %q, want 1, sub-1", readyCalls, receivedSubID)
 	}
 
 	badC := c.WithCWD("bad")
+
 	var subErr error
-	for _, err := range badC.EventsWithReady(ctx, "", "", func(string) { t.Error("ready called for unsuccessful subscription") }, "sessions.s1.stream") {
+	for _, err := range badC.EventsWithReady(ctx, "", "", func(string) {
+		t.Error("ready called for unsuccessful subscription")
+	}, "sessions.s1.stream") {
 		subErr = err
 	}
+
 	if !errors.As(subErr, &apiErr) || apiErr.Kind != api.ErrKindInvalid {
 		t.Errorf("Events bad workspace error = %v, want 400 APIError", subErr)
 	}
@@ -670,7 +796,8 @@ func TestStreamSSEParsing(t *testing.T) {
 		": connected",
 		"",
 		": ping",
-		`data: {"type":"chunk","topic":"sessions.s1.stream","payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"hi"}]}}}`,
+		`data: {"type":"chunk","topic":"sessions.s1.stream",` +
+			`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"hi"}]}}}`,
 		"",
 		`data: {"type":"completed","topic":"sessions.s1.stream","payload":{"session_id":"s1"}}`,
 		"",
@@ -683,16 +810,19 @@ func TestStreamSSEParsing(t *testing.T) {
 			t.Fatalf("unexpected streamSSE error: %v", err)
 		}
 		events = append(events, ev)
+
 		return true
 	})
 
 	if len(events) != 2 {
 		t.Fatalf("expected 2 SSE events, got %d: %+v", len(events), events)
 	}
+
 	cp, ok := events[0].Payload.(api.ChunkEvent)
 	if !ok || events[0].Type != api.EventChunk || len(cp.Chunk.Content) != 1 || cp.Chunk.Content[0].Text != "hi" {
 		t.Errorf("unexpected events[0]: %+v", events[0])
 	}
+
 	comp, ok := events[1].Payload.(api.CompletedEvent)
 	if !ok || events[1].Type != api.EventCompleted || comp.SessionID != "s1" {
 		t.Errorf("unexpected events[1]: %+v", events[1])
@@ -708,15 +838,22 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		gate := make(chan struct{})
+
 		live, feed := io.Pipe()
 		defer func() { _ = feed.Close() }()
 		connections, subscriptions := 0, 0
 		rt := streamTransport(func(req *http.Request) (*http.Response, error) {
-			resp := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}
+			resp := &http.Response{
+				StatusCode: 200,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}
+
 			switch req.URL.Path {
 			case "/v1/events":
 				connections++
 				resp.Header.Set(api.HeaderSubscriberID, fmt.Sprint(connections))
+
 				switch connections {
 				case 1:
 					<-req.Context().Done()
@@ -727,15 +864,21 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 					if req.URL.Query().Get("since") != "earlier" {
 						t.Errorf("unexpected replay query: %v", req.URL.Query())
 					}
-					resp.Body = io.NopCloser(strings.NewReader(`data: {"id":"past","topic":"shared","type":"future","payload":{"ok":true}}` + "\n\n"))
+					resp.Body = io.NopCloser(
+						strings.NewReader(
+							`data: {"id":"past","topic":"shared","type":"future","payload":{"ok":true}}` + "\n\n",
+						),
+					)
 				}
 			case "/v1/events/subscribe":
 				subscriptions++
 			case "/v1/events/unsubscribe":
 				<-gate
 			}
+
 			return resp, nil
 		})
+
 		c, err := New("dummy.sock", WithHTTPClient(&http.Client{Transport: rt}))
 		if err != nil {
 			t.Fatal(err)
@@ -744,6 +887,7 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 			out := make(chan api.Event, 4)
 			go func() {
 				defer close(out)
+
 				for ev, err := range c.Watch(wctx, since, topic) {
 					if err != nil {
 						return
@@ -751,6 +895,7 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 					out <- ev
 				}
 			}()
+
 			return out
 		}
 		first, stopFirst := context.WithCancel(ctx)
@@ -760,17 +905,21 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 		synctest.Wait()
 		stopFirst()
 		synctest.Wait()
+
 		if connections != 2 {
 			t.Fatalf("waiting watcher did not reconnect: %d streams", connections)
 		}
+
 		replay := watch(ctx, "earlier", "shared")
 		if ev := <-replay; ev.ID != "past" {
 			t.Fatal(ev)
 		}
+
 		_, err = fmt.Fprint(feed, `data: {"id":"next","topic":"shared","type":"completed"}`+"\n\n")
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if ev := <-active; ev.ID != "next" {
 			t.Fatalf("duplicate replay: %+v", ev)
 		}
@@ -782,18 +931,27 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 		replacement := watch(ctx, "", "other")
 		close(gate)
 		synctest.Wait()
+
 		if subscriptions != 2 {
 			t.Fatalf("subscription not restored: %d", subscriptions)
 		}
+
 		for _, id := range []string{"future", "known"} {
 			kind := id
 			if id == "known" {
 				kind = "completed"
 			}
-			_, err := fmt.Fprintf(feed, "data: {\"id\":%q,\"topic\":\"other\",\"type\":%q,\"payload\":{}}\n\n", id, kind)
+
+			_, err := fmt.Fprintf(
+				feed,
+				"data: {\"id\":%q,\"topic\":\"other\",\"type\":%q,\"payload\":{}}\n\n",
+				id,
+				kind,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if ev := <-replacement; ev.ID != id {
 				t.Fatalf("lost cursor %q: %+v", id, ev)
 			}
@@ -855,12 +1013,15 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 				Topics:       r.URL.Query()["topic"],
 			},
 		}
+
 		defer close(streamClosed)
+
 		data, err := json.Marshal(connEv)
 		if err != nil {
 			t.Errorf("marshal connected event: %v", err)
 			return
 		}
+
 		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", connEv.Type, data); err != nil {
 			t.Errorf("write connected event: %v", err)
 			return
@@ -916,6 +1077,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 	defer w1Cancel()
 
 	w1Events := make(chan api.Event, 10)
+
 	go func() {
 		for ev, err := range cli.Watch(w1Ctx, "", "topic.one") {
 			if err != nil {
@@ -929,6 +1091,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 		mu.Lock()
 		conns := eventsConns
 		mu.Unlock()
+
 		if conns == 1 {
 			break
 		}
@@ -946,6 +1109,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 	w2Ctx, w2Cancel := context.WithCancel(ctx)
 
 	w2Events := make(chan api.Event, 10)
+
 	go func() {
 		for ev, err := range derivedCli.Watch(w2Ctx, "", "topic.two") {
 			if err != nil {
@@ -959,6 +1123,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 		mu.Lock()
 		hasTopic2 := slices.Contains(subCalls, "topic.two")
 		mu.Unlock()
+
 		if hasTopic2 {
 			break
 		}
@@ -970,17 +1135,20 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 	if eventsConns != 1 {
 		t.Errorf("eventsConns after w2 = %d, want 1", eventsConns)
 	}
+
 	if !slices.Contains(subCalls, "topic.two") {
 		t.Errorf("subCalls = %v, want to contain topic.two", subCalls)
 	}
 	mu.Unlock()
 
 	// Emit an event for topic.one
-	ev1Data := `data: {"type":"chunk","topic":"topic.one","payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"msg1"}]}}}` + "\n\n"
+	ev1Data := `data: {"type":"chunk","topic":"topic.one",` +
+		`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"msg1"}]}}}` + "\n\n"
 	eventCh <- ev1Data
 
 	// Emit an event for topic.two
-	ev2Data := `data: {"type":"chunk","topic":"topic.two","payload":{"session_id":"s2","chunk":{"id":"c2","content":[{"type":"text","text":"msg2"}]}}}` + "\n\n"
+	ev2Data := `data: {"type":"chunk","topic":"topic.two",` +
+		`"payload":{"session_id":"s2","chunk":{"id":"c2","content":[{"type":"text","text":"msg2"}]}}}` + "\n\n"
 	eventCh <- ev2Data
 
 	select {
@@ -1008,6 +1176,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 		mu.Lock()
 		hasUnsub := slices.Contains(unsubCalls, "topic.two")
 		mu.Unlock()
+
 		if hasUnsub {
 			break
 		}
@@ -1022,6 +1191,7 @@ func TestSharedSSEMultiplexer(t *testing.T) {
 
 	// Cancel w1 -> last watcher, should close stream
 	w1Cancel()
+
 	select {
 	case <-streamClosed:
 	case <-time.After(2 * time.Second):
@@ -1034,6 +1204,7 @@ func TestNeedSyncAndCursorHelpers(t *testing.T) {
 	if cur == "" {
 		t.Fatal("NewCursor returned empty")
 	}
+
 	parsed, err := uuid.Parse(cur)
 	if err != nil || parsed.Version() != 7 {
 		t.Fatalf("NewCursor invalid UUIDv7: %q, err=%v", cur, err)
@@ -1042,13 +1213,16 @@ func TestNeedSyncAndCursorHelpers(t *testing.T) {
 	if IsNeedSync(nil) {
 		t.Error("IsNeedSync(nil) = true, want false")
 	}
+
 	if !IsNeedSync(ErrNeedSync) {
 		t.Error("IsNeedSync(ErrNeedSync) = false, want true")
 	}
+
 	wrapped := fmt.Errorf("outer: %w", ErrNeedSync)
 	if !IsNeedSync(wrapped) {
 		t.Error("IsNeedSync(wrapped) = false, want true")
 	}
+
 	apiErr := &api.Error{Kind: api.ErrKindConflict, Code: api.ErrCodeNeedSync}
 	if !IsNeedSync(apiErr) {
 		t.Error("IsNeedSync(apiErr) = false, want true")
@@ -1114,6 +1288,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 			http.Error(w, "bad header", http.StatusBadRequest)
 			return
 		}
+
 		if r.PathValue("name") == "local" {
 			_ = json.NewEncoder(w).Encode(api.MCPAuthResponse{Status: api.MCPStatusConnected})
 			return
@@ -1129,6 +1304,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 			return
 		}
 		decode(r)
+
 		callbackURL, _ := lastBody["callbackUrl"].(string)
 		if callbackURL == "" || r.PathValue("name") == "expired" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -1136,6 +1312,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 				Code:    "bad_request",
 				Message: "no authorization is in progress for " + r.PathValue("name"),
 			})
+
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -1146,6 +1323,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 			return
 		}
 		decode(r)
+
 		if r.PathValue("prompt") == "danger" {
 			allowed, _ := lastBody["allowProhibited"].(bool)
 			if !allowed {
@@ -1154,12 +1332,15 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 					Code:    "mcp_policy_prohibited",
 					Message: `MCP prompt "danger" is prohibited by spec.policies.prompts in .agents/github.mcp.yaml`,
 				})
+
 				return
 			}
 		}
 		_ = json.NewEncoder(w).Encode(api.MCPPromptResponse{
 			Description: "Review a pull request",
-			Messages:    []api.MCPPromptMessage{{Role: api.RoleUser, Text: "Review PR " + fmt.Sprint(argValue(lastBody, "pr"))}},
+			Messages: []api.MCPPromptMessage{
+				{Role: api.RoleUser, Text: "Review PR " + fmt.Sprint(argValue(lastBody, "pr"))},
+			},
 		})
 	})
 	mux.HandleFunc("POST /v1/workspace/mcps/{name}/resources", func(w http.ResponseWriter, r *http.Request) {
@@ -1168,6 +1349,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 			return
 		}
 		decode(r)
+
 		uri, _ := lastBody["uri"].(string)
 		if strings.HasPrefix(uri, "file://.env") {
 			w.WriteHeader(http.StatusForbidden)
@@ -1175,9 +1357,11 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 				Code:    "mcp_policy_prohibited",
 				Message: "MCP resource is prohibited by spec.policies.resources in .agents/github.mcp.yaml",
 			})
+
 			return
 		}
-		_ = json.NewEncoder(w).Encode(api.MCPResourceResponse{URI: uri, MIMEType: "text/markdown", Text: "# Contributing"})
+		_ = json.NewEncoder(w).
+			Encode(api.MCPResourceResponse{URI: uri, MIMEType: "text/markdown", Text: "# Contributing"})
 	})
 	mux.HandleFunc("POST /v1/workspace/mcps/{name}/policies/allow", func(w http.ResponseWriter, r *http.Request) {
 		if !requireWS(r) {
@@ -1187,9 +1371,11 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 		decode(r)
 		kind, _ := lastBody["kind"].(string)
 		value, _ := lastBody["value"].(string)
+
 		if kind != api.MCPAllowPolicyKindResource {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(api.Error{Code: "bad_request", Message: "unsupported policy kind"})
+
 			return
 		}
 		_ = json.NewEncoder(w).Encode(api.MCPServer{
@@ -1214,9 +1400,11 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMCPs: %v", err)
 	}
+
 	if len(mcps) != 1 || mcps[0].Name != "github" || mcps[0].Status != api.MCPStatusAuthRequired {
 		t.Fatalf("ListMCPs = %+v", mcps)
 	}
+
 	if len(mcps[0].Tools) != 2 || !mcps[0].Tools[0].Allowed || mcps[0].Tools[1].Allowed {
 		t.Errorf("ListMCPs tools = %+v", mcps[0].Tools)
 	}
@@ -1225,6 +1413,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestartMCP: %v", err)
 	}
+
 	if restarted.Name != "github" || restarted.Status != api.MCPStatusConnected {
 		t.Errorf("RestartMCP = %+v", restarted)
 	}
@@ -1233,13 +1422,16 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuthenticateMCP: %v", err)
 	}
+
 	if auth.AuthURL != "https://example.com/authorize" || auth.Status != api.MCPStatusAuthRequired {
 		t.Errorf("AuthenticateMCP = %+v", auth)
 	}
+
 	localAuth, err := c.AuthenticateMCP(ctx, "local")
 	if err != nil {
 		t.Fatalf("AuthenticateMCP(local): %v", err)
 	}
+
 	if localAuth.AuthURL != "" || localAuth.Status != api.MCPStatusConnected {
 		t.Errorf("AuthenticateMCP(local) = %+v", localAuth)
 	}
@@ -1249,6 +1441,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err := c.CompleteMCPAuth(ctx, "github", api.MCPAuthCallbackRequest{CallbackURL: pasted}); err != nil {
 		t.Fatalf("CompleteMCPAuth: %v", err)
 	}
+
 	if got, _ := lastBody["callbackUrl"].(string); got != pasted {
 		t.Errorf("CompleteMCPAuth body callbackUrl = %q, want %q", got, pasted)
 	}
@@ -1272,16 +1465,19 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMCPPrompt: %v", err)
 	}
+
 	if len(prompt.Messages) != 1 || prompt.Messages[0].Text != "Review PR 42" {
 		t.Errorf("GetMCPPrompt = %+v", prompt)
 	}
 
 	// A prohibited prompt surfaces the daemon's structured 403.
 	_, err = c.GetMCPPrompt(ctx, "github", "danger", api.MCPPromptRequest{})
+
 	var apiErr *api.Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected APIError for prohibited prompt, got %v", err)
 	}
+
 	if apiErr.Kind != api.ErrKindPermission || apiErr.Code != "mcp_policy_prohibited" {
 		t.Errorf("prohibited prompt error = %+v", apiErr)
 	}
@@ -1295,6 +1491,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadMCPResource: %v", err)
 	}
+
 	if resource.Text != "# Contributing" || resource.MIMEType != "text/markdown" {
 		t.Errorf("ReadMCPResource = %+v", resource)
 	}
@@ -1312,6 +1509,7 @@ func TestClientMCPOperationsOverUnixSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllowMCPPolicy: %v", err)
 	}
+
 	if len(allowed.Resources) != 1 || !allowed.Resources[0].Allowed {
 		t.Errorf("AllowMCPPolicy = %+v", allowed)
 	}
@@ -1327,6 +1525,7 @@ func argValue(body map[string]any, key string) any {
 	if !ok {
 		return nil
 	}
+
 	return args[key]
 }
 
@@ -1335,6 +1534,7 @@ func argValue(body map[string]any, key string) any {
 // consumer catches up, so the status event behind a chunk burst still arrives.
 func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 	orig := watcherBufferSize
+
 	watcherBufferSize = 4
 	defer func() { watcherBufferSize = orig }()
 
@@ -1380,6 +1580,7 @@ func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 		}
 	})}
 	go func() { _ = srv.Serve(ln) }()
+
 	defer func() { _ = srv.Close() }()
 
 	c, err := New(sockPath, WithCWD("/test"))
@@ -1391,19 +1592,23 @@ func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 	defer wCancel()
 
 	got := make(chan struct{})
+
 	go func() {
 		// Consumer reads one event, stalls so the small watcher buffer fills
 		// while the burst is published, then drains until it sees the status
 		// event queued behind the burst.
 		first := true
+
 		for ev, err := range c.Watch(wCtx, "", "topic.bp") {
 			if err != nil {
 				return
 			}
+
 			if first {
 				first = false
 				time.Sleep(300 * time.Millisecond)
 			}
+
 			if ev.Type == api.EventStatusChanged {
 				close(got)
 				return
@@ -1412,9 +1617,11 @@ func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 	}()
 
 	for i := range 40 {
-		eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.bp","payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
+		eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.bp",`+
+			`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
 	}
-	eventCh <- `data: {"id":"99999999-9999-7000-8000-000000000000","type":"status_changed","topic":"topic.bp","payload":{"session_id":"s1","status":"executing"}}` + "\n\n"
+	eventCh <- `data: {"id":"99999999-9999-7000-8000-000000000000","type":"status_changed","topic":"topic.bp",` +
+		`"payload":{"session_id":"s1","status":"executing"}}` + "\n\n"
 
 	select {
 	case <-got:
@@ -1460,6 +1667,7 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 		<-r.Context().Done()
 	})}
 	go func() { _ = srv.Serve(ln) }()
+
 	defer func() { _ = srv.Close() }()
 
 	c, err := New(sockPath, WithCWD("/test"), WithSSEIdleTimeout(200*time.Millisecond))
@@ -1468,8 +1676,10 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 	}
 
 	var streamErr error
+
 	watchCtx, wCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer wCancel()
+
 	for ev, err := range c.Watch(watchCtx, "", "topic.idle") {
 		if err != nil {
 			streamErr = err
@@ -1477,9 +1687,11 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 		}
 		_ = ev
 	}
+
 	if streamErr == nil {
 		t.Fatal("expected idle stream to fail with ErrSSEIdle, got clean exit")
 	}
+
 	if !errors.Is(streamErr, ErrSSEIdle) {
 		t.Fatalf("idle stream error = %v, want ErrSSEIdle", streamErr)
 	}
@@ -1493,6 +1705,7 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 	origBuf, origStall := watcherBufferSize, watcherStallTimeout
 	watcherBufferSize = 2
+
 	watcherStallTimeout = 50 * time.Millisecond
 	defer func() { watcherBufferSize, watcherStallTimeout = origBuf, origStall }()
 
@@ -1538,6 +1751,7 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 		}
 	})}
 	go func() { _ = srv.Serve(ln) }()
+
 	defer func() { _ = srv.Close() }()
 
 	c, err := New(sockPath, WithCWD("/test"))
@@ -1553,6 +1767,7 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 		events int
 	}
 	outcome := make(chan watchOutcome, 1)
+
 	go func() {
 		// The consumer attaches, takes the first event, then parks inside the
 		// loop body past the stall timeout so the small buffer fills and the
@@ -1561,12 +1776,14 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 		// end of stream.
 		var n int
 		var lastErr error
+
 		first := true
 		for _, err := range c.Watch(wCtx, "", "topic.wedge") {
 			if first {
 				first = false
 				time.Sleep(600 * time.Millisecond)
 			}
+
 			if err != nil {
 				lastErr = err
 				break
@@ -1577,15 +1794,21 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 	}()
 
 	time.Sleep(200 * time.Millisecond)
+
 	for i := range 8 {
-		eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.wedge","payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
+		eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.wedge",`+
+			`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
 	}
 
 	select {
 	case res := <-outcome:
 		if res.err == nil {
-			t.Fatalf("wedged watcher drained to a clean end of stream; ErrNeedSync was dropped on reap (drained %d events)", res.events)
+			t.Fatalf(
+				"wedged watcher drained to a clean end of stream; ErrNeedSync was dropped on reap (drained %d events)",
+				res.events,
+			)
 		}
+
 		if !errors.Is(res.err, ErrNeedSync) {
 			t.Fatalf("wedged watcher error = %v, want ErrNeedSync", res.err)
 		}

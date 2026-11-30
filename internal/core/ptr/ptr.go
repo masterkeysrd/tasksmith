@@ -5,5 +5,6 @@ func Clone[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
+
 	return new(*p)
 }

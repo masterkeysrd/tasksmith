@@ -35,27 +35,46 @@ func checkNativeAvailable() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
 	probe := exec.CommandContext(ctx, darwinSandboxExecBin, "-p", "(version 1)\n(allow default)\n", "/usr/bin/true")
 	if out, err := probe.CombinedOutput(); err != nil {
 		detail := strings.TrimSpace(string(out))
 		if detail == "" {
 			detail = err.Error()
 		}
-		return fmt.Errorf("%w: %s cannot apply a sandbox profile: %s", ErrNativeUnavailable, darwinSandboxExecBin, detail)
+
+		return fmt.Errorf(
+			"%w: %s cannot apply a sandbox profile: %s",
+			ErrNativeUnavailable,
+			darwinSandboxExecBin,
+			detail,
+		)
 	}
+
 	return nil
 }
 
 // wrapNativeCommand wraps a resolved command invocation in macOS Seatbelt (sandbox-exec).
-func wrapNativeCommand(s *session, _ string, resolvedBin string, args []string, cmdReadOnly bool) (string, []string, error) {
+func wrapNativeCommand(
+	s *session,
+	_ string,
+	resolvedBin string,
+	args []string,
+	cmdReadOnly bool,
+) (string, []string, error) {
 	p := s.fsPolicy.Load()
+
 	policy := FilesystemPolicy{}
 	if p != nil {
 		policy = *p
 	}
+
 	network, proxyPort := s.networkPosture()
 	if network.Allowlist && !network.Disabled && proxyPort == 0 {
-		return "", nil, fmt.Errorf("%w: network allowlist is active but the sandbox network proxy is not running", ErrProxyUnavailable)
+		return "", nil, fmt.Errorf(
+			"%w: network allowlist is active but the sandbox network proxy is not running",
+			ErrProxyUnavailable,
+		)
 	}
 	profile := buildSeatbeltProfile(seatbeltParams{
 		WorkDir:          s.workDir,
@@ -71,6 +90,7 @@ func wrapNativeCommand(s *session, _ string, resolvedBin string, args []string, 
 	wrappedArgs := make([]string, 0, 4+len(args))
 	wrappedArgs = append(wrappedArgs, "-p", profile, "--", resolvedBin)
 	wrappedArgs = append(wrappedArgs, args...)
+
 	return darwinSandboxExecBin, wrappedArgs, nil
 }
 
@@ -120,7 +140,10 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 	b.WriteString("(allow ipc*)\n")
 	b.WriteString("(allow signal)\n")
 	b.WriteString("(allow file-read*)\n")
-	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/zero\") (literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n")
+	b.WriteString(
+		"(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/zero\") " +
+			"(literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n",
+	)
 
 	escapedWork := escapeSeatbeltString(params.WorkDir)
 	escapedReal := escapeSeatbeltString(params.RealWorkDir)
@@ -141,6 +164,7 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 
 	if params.TempDir != "" {
 		escapedTemp := escapeSeatbeltString(params.TempDir)
+
 		escapedRealTemp := escapeSeatbeltString(params.RealTempDir)
 		if params.RealTempDir != "" && params.RealTempDir != params.TempDir {
 			fmt.Fprintf(&b, "(allow file-write* (subpath \"%s\") (subpath \"%s\"))\n", escapedTemp, escapedRealTemp)
@@ -176,8 +200,17 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 	// sandbox's own operational roots: without read access to the work or temp
 	// directory no command can run. Roots are re-opened at their own breadth, so
 	// a narrower denyRead (e.g. <workDir>/secrets) still wins inside them.
-	readRules := mergeReadRules(params.Filesystem.DeniedReadPaths, params.Filesystem.AllowReadPaths,
-		operationalPolicyRoots(params.WorkDir, params.RealWorkDir, params.TempDir, params.RealTempDir, params.Filesystem.ExtraWritePaths))
+	readRules := mergeReadRules(
+		params.Filesystem.DeniedReadPaths,
+		params.Filesystem.AllowReadPaths,
+		operationalPolicyRoots(
+			params.WorkDir,
+			params.RealWorkDir,
+			params.TempDir,
+			params.RealTempDir,
+			params.Filesystem.ExtraWritePaths,
+		),
+	)
 	for _, rule := range readRules {
 		fmt.Fprintf(&b, "(%s file-read* (subpath \"%s\"))\n", rule.Op, escapeSeatbeltString(rule.Path))
 	}
@@ -192,5 +225,6 @@ func buildSeatbeltProfile(params seatbeltParams) string {
 func escapeSeatbeltString(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
+
 	return s
 }

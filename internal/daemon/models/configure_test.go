@@ -30,17 +30,22 @@ func TestConfigureTemperature(t *testing.T) {
 				m.Capabilities.Temperature = tc.temp
 			}
 			zero := float32(0)
+
 			cfg, diags, err := m.Configure(Settings{Temperature: &zero})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if (cfg.Temperature != nil) != tc.wantTemp {
 				t.Fatalf("temperature: %+v", cfg.Temperature)
 			}
+
 			if cfg.MaxTokens != 1000 || cfg.ContextWindow != 4000 {
 				t.Fatalf("limits not applied: %+v", cfg)
 			}
-			if tc.warning == "" && len(diags) != 0 || tc.warning != "" && (len(diags) != 1 || diags[0].Code != tc.warning) {
+
+			if tc.warning == "" && len(diags) != 0 ||
+				tc.warning != "" && (len(diags) != 1 || diags[0].Code != tc.warning) {
 				t.Fatalf("diagnostics: %+v", diags)
 			}
 		})
@@ -65,19 +70,25 @@ func TestConfigureThinking(t *testing.T) {
 	}
 
 	// Unsupported thinking with StrictThinking=false becomes a diagnostic, not an error.
-	cfg, diags, err := m.Configure(Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}, StrictThinking: false})
+	cfg, diags, err := m.Configure(
+		Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}, StrictThinking: false},
+	)
 	if err != nil || cfg.Thinking != nil || len(diags) != 1 || diags[0].Code != "thinking_unsupported" {
 		t.Fatalf("agent thinking diagnostic: %+v diags=%+v err=%v", cfg, diags, err)
 	}
 
 	// Unsupported thinking with StrictThinking=true is an error.
-	_, _, err = m.Configure(Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}, StrictThinking: true})
+	_, _, err = m.Configure(
+		Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}, StrictThinking: true},
+	)
 	if !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("session thinking should error: %v", err)
 	}
 
 	// Valid strict thinking is applied.
-	cfg, _, err = m.Configure(Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "low"}, StrictThinking: true})
+	cfg, _, err = m.Configure(
+		Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "low"}, StrictThinking: true},
+	)
 	if err != nil || cfg.Thinking == nil || cfg.Thinking.Effort != "low" {
 		t.Fatalf("session override: %+v err=%v", cfg, err)
 	}
@@ -93,18 +104,46 @@ func TestDefaultThinking(t *testing.T) {
 		want  *api.ThinkingSetting
 	}{
 		{"none", think(), nil},
-		{"effort default", think(ThinkingOption{Type: "effort", Values: []string{"low", "high"}, Default: "high"}), &api.ThinkingSetting{Type: "effort", Effort: "high"}},
+		{
+			"effort default",
+			think(ThinkingOption{Type: "effort", Values: []string{"low", "high"}, Default: "high"}),
+			&api.ThinkingSetting{Type: "effort", Effort: "high"},
+		},
 		{"isDefault wins over earlier option", think(
 			ThinkingOption{Type: "effort", Default: "low"},
 			ThinkingOption{Type: "budget_tokens", Default: "4096", IsDefault: true},
 		), &api.ThinkingSetting{Type: "budget", Budget: 4096}},
-		{"isDefault effort without default falls back to first value", think(ThinkingOption{Type: "effort", Values: []string{"minimal", "low"}, IsDefault: true}), &api.ThinkingSetting{Type: "effort", Effort: "minimal"}},
-		{"isDefault budget without default falls back to min", think(ThinkingOption{Type: "budget_tokens", Min: 1024, Max: 16000, IsDefault: true}), &api.ThinkingSetting{Type: "budget", Budget: 1024}},
-		{"budget without usable default", think(ThinkingOption{Type: "budget_tokens", Max: 16000, IsDefault: true}), nil},
-		{"toggle true", think(ThinkingOption{Type: "toggle", Default: "true"}), &api.ThinkingSetting{Type: "toggle", Enabled: true}},
-		{"toggle isDefault without default", think(ThinkingOption{Type: "toggle", IsDefault: true}), &api.ThinkingSetting{Type: "toggle", Enabled: true}},
+		{
+			"isDefault effort without default falls back to first value",
+			think(ThinkingOption{Type: "effort", Values: []string{"minimal", "low"}, IsDefault: true}),
+			&api.ThinkingSetting{Type: "effort", Effort: "minimal"},
+		},
+		{
+			"isDefault budget without default falls back to min",
+			think(ThinkingOption{Type: "budget_tokens", Min: 1024, Max: 16000, IsDefault: true}),
+			&api.ThinkingSetting{Type: "budget", Budget: 1024},
+		},
+		{
+			"budget without usable default",
+			think(ThinkingOption{Type: "budget_tokens", Max: 16000, IsDefault: true}),
+			nil,
+		},
+		{
+			"toggle true",
+			think(ThinkingOption{Type: "toggle", Default: "true"}),
+			&api.ThinkingSetting{Type: "toggle", Enabled: true},
+		},
+		{
+			"toggle isDefault without default",
+			think(ThinkingOption{Type: "toggle", IsDefault: true}),
+			&api.ThinkingSetting{Type: "toggle", Enabled: true},
+		},
 		{"toggle false stays unset", think(ThinkingOption{Type: "toggle", Default: "false"}), nil},
-		{"adaptive isDefault", think(ThinkingOption{Type: "adaptive", IsDefault: true}), &api.ThinkingSetting{Type: "adaptive"}},
+		{
+			"adaptive isDefault",
+			think(ThinkingOption{Type: "adaptive", IsDefault: true}),
+			&api.ThinkingSetting{Type: "adaptive"},
+		},
 		{"adaptive without isDefault", think(ThinkingOption{Type: "adaptive"}), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,12 +173,15 @@ func TestConfigureAppliesModelDefaultThinking(t *testing.T) {
 	if err != nil || len(diags) != 0 {
 		t.Fatalf("model default: diags=%+v err=%v", diags, err)
 	}
+
 	if cfg.Thinking == nil || cfg.Thinking.Effort != "medium" {
 		t.Fatalf("model default thinking: %+v", cfg.Thinking)
 	}
 
 	// A session override wins over the model default.
-	cfg, _, err = m.Configure(Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "low"}, StrictThinking: true})
+	cfg, _, err = m.Configure(
+		Settings{Thinking: &api.ThinkingSetting{Type: "effort", Effort: "low"}, StrictThinking: true},
+	)
 	if err != nil || cfg.Thinking == nil || cfg.Thinking.Effort != "low" {
 		t.Fatalf("session override over model default: %+v err=%v", cfg, err)
 	}
@@ -147,7 +189,10 @@ func TestConfigureAppliesModelDefaultThinking(t *testing.T) {
 	// A default the model cannot honor is ignored silently instead of failing
 	// the turn or warning about an override the user never set.
 	broken := m
-	broken.Capabilities.Thinking = []ThinkingOption{{Type: "effort", Values: []string{"low"}, Default: "unheard-of", IsDefault: true}}
+	broken.Capabilities.Thinking = []ThinkingOption{
+		{Type: "effort", Values: []string{"low"}, Default: "unheard-of", IsDefault: true},
+	}
+
 	cfg, diags, err = broken.Configure(Settings{})
 	if err != nil || len(diags) != 0 || cfg.Thinking != nil {
 		t.Fatalf("unusable model default: cfg=%+v diags=%+v err=%v", cfg, diags, err)
@@ -164,11 +209,14 @@ func TestConfigureAppliesModelDefaultThinking(t *testing.T) {
 		},
 	}
 	v := float32(0.5)
+
 	cfg, diags, err = anth.Configure(Settings{Temperature: &v})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Thinking == nil || cfg.Temperature != nil || len(diags) != 1 || diags[0].Code != "temperature_thinking_conflict" {
+
+	if cfg.Thinking == nil || cfg.Temperature != nil || len(diags) != 1 ||
+		diags[0].Code != "temperature_thinking_conflict" {
 		t.Fatalf("model default vs temperature: %+v diags=%+v", cfg, diags)
 	}
 }
@@ -178,7 +226,9 @@ func TestEffectiveThinkingPrecedence(t *testing.T) {
 		ID:           ID("provider/model"),
 		ProviderType: "ollama",
 		Capabilities: Capabilities{
-			Thinking: []ThinkingOption{{Type: "effort", Values: []string{"low", "high"}, Default: "high", IsDefault: true}},
+			Thinking: []ThinkingOption{
+				{Type: "effort", Values: []string{"low", "high"}, Default: "high", IsDefault: true},
+			},
 		},
 	}
 	modelDefault := &api.ThinkingSetting{Type: "effort", Effort: "high"}
@@ -188,9 +238,11 @@ func TestEffectiveThinkingPrecedence(t *testing.T) {
 	if got := m.EffectiveThinking(nil, nil); !reflect.DeepEqual(got, modelDefault) {
 		t.Fatalf("model default: %+v", got)
 	}
+
 	if got := m.EffectiveThinking(nil, agent); !reflect.DeepEqual(got, agent) {
 		t.Fatalf("agent default: %+v", got)
 	}
+
 	if got := m.EffectiveThinking(session, agent); !reflect.DeepEqual(got, session) {
 		t.Fatalf("session override: %+v", got)
 	}
@@ -227,6 +279,7 @@ func TestConfigureAnthropicThinkingTemperatureConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if cfg.Temperature != nil || len(diags) != 1 || diags[0].Code != "temperature_thinking_conflict" {
 		t.Fatalf("conflict: %+v diags=%+v", cfg, diags)
 	}
@@ -249,6 +302,7 @@ func TestConfigureAdaptiveThinking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("adaptive thinking err: %v", err)
 	}
+
 	if cfg.Thinking == nil || !cfg.Thinking.Adaptive || !cfg.Thinking.Enabled {
 		t.Fatalf("expected adaptive thinking enabled, got %+v", cfg.Thinking)
 	}
@@ -258,6 +312,7 @@ func TestConfigureAdaptiveThinking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("strict adaptive thinking err: %v", err)
 	}
+
 	if cfg.Thinking == nil || !cfg.Thinking.Adaptive {
 		t.Fatalf("expected strict adaptive thinking enabled, got %+v", cfg.Thinking)
 	}
@@ -272,6 +327,7 @@ func TestConfigureAdaptiveThinking(t *testing.T) {
 			Thinking:    []ThinkingOption{{Type: "effort", Values: []string{"low"}}},
 		},
 	}
+
 	_, _, err = unsupported.Configure(Settings{Thinking: &api.ThinkingSetting{Type: "adaptive"}, StrictThinking: true})
 	if !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("expected unsupported adaptive thinking to error, got %v", err)
@@ -289,6 +345,7 @@ func TestConfigureAdaptiveThinking(t *testing.T) {
 		},
 	}
 	v := float32(0.5)
+
 	cfg, diags, err := anth.Configure(Settings{
 		Temperature:    &v,
 		Thinking:       &api.ThinkingSetting{Type: "adaptive"},
@@ -297,9 +354,11 @@ func TestConfigureAdaptiveThinking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if cfg.Thinking == nil || !cfg.Thinking.Adaptive {
 		t.Fatalf("expected adaptive thinking enabled, got %+v", cfg.Thinking)
 	}
+
 	if cfg.Temperature != nil || len(diags) != 1 || diags[0].Code != "temperature_thinking_conflict" {
 		t.Fatalf("conflict: %+v diags=%+v", cfg, diags)
 	}

@@ -56,9 +56,11 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return ErrInvalidConfig
 	}
+
 	if err := sqlite.Migrate(ctx, db, "journal", migrations); err != nil {
 		return fmt.Errorf("journal: migrate schema: %w", err)
 	}
+
 	return nil
 }
 
@@ -69,6 +71,7 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 		return nil, ErrInvalidConfig
 	}
 	sessionID = strings.TrimSpace(sessionID)
+
 	blobsDir = strings.TrimSpace(blobsDir)
 	if sessionID == "" || blobsDir == "" {
 		return nil, fmt.Errorf("%w: session ID and blobs dir must not be empty", ErrInvalidConfig)
@@ -81,7 +84,11 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 	files := make(map[string]fileState)
 
 	// Load files tracked in journal_files
-	fileRows, err := db.QueryContext(ctx, "SELECT path, baseline FROM journal_files WHERE session_id = ? ORDER BY path ASC", sessionID)
+	fileRows, err := db.QueryContext(
+		ctx,
+		"SELECT path, baseline FROM journal_files WHERE session_id = ? ORDER BY path ASC",
+		sessionID,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("journal: load files for session %q: %w", sessionID, err)
 	}
@@ -98,12 +105,17 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 			changed: true,
 		}
 	}
+
 	if err := fileRows.Err(); err != nil {
 		return nil, fmt.Errorf("journal: iterate files: %w", err)
 	}
 
 	// Replay journal_entries to determine latest CAS hash
-	entryRows, err := db.QueryContext(ctx, "SELECT path, kind, after_hash FROM journal_entries WHERE session_id = ? ORDER BY id ASC", sessionID)
+	entryRows, err := db.QueryContext(
+		ctx,
+		"SELECT path, kind, after_hash FROM journal_entries WHERE session_id = ? ORDER BY id ASC",
+		sessionID,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("journal: load entries for session %q: %w", sessionID, err)
 	}
@@ -116,6 +128,7 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 			return nil, fmt.Errorf("journal: scan entry row: %w", err)
 		}
 		normP := normalizeTrackPath(p)
+
 		var h string
 		if kind != string(api.KindDeleted) && afterHash != "" {
 			h = afterHash
@@ -126,6 +139,7 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 		}
 		recent = updateJournalMRU(recent, normP)
 	}
+
 	if err := entryRows.Err(); err != nil {
 		return nil, fmt.Errorf("journal: iterate entries: %w", err)
 	}
@@ -140,6 +154,7 @@ func New(ctx context.Context, db *sql.DB, sessionID, blobsDir string, opts ...Op
 	for _, opt := range opts {
 		opt(j)
 	}
+
 	return j, nil
 }
 
@@ -156,9 +171,11 @@ func (j *sqliteJournal) Delete(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM journal_entries WHERE session_id = ?", j.sessionID); err != nil {
 		return fmt.Errorf("journal: delete entries for %q: %w", j.sessionID, err)
 	}
+
 	if _, err := tx.ExecContext(ctx, "DELETE FROM journal_files WHERE session_id = ?", j.sessionID); err != nil {
 		return fmt.Errorf("journal: delete files for %q: %w", j.sessionID, err)
 	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("journal: commit delete session: %w", err)
 	}
@@ -166,6 +183,7 @@ func (j *sqliteJournal) Delete(ctx context.Context) error {
 	clear(j.files)
 	j.recent = nil
 	j.mu.Unlock()
+
 	return nil
 }
 
@@ -180,6 +198,7 @@ func (j *sqliteJournal) LastHash(path string) (string, bool) {
 	if !ok || st.hash == "" {
 		return "", false
 	}
+
 	return st.hash, true
 }
 
@@ -194,10 +213,12 @@ func (j *sqliteJournal) LastContent(path string) ([]byte, bool) {
 	if !ok || !st.changed || st.hash == "" {
 		return nil, false
 	}
+
 	data, err := j.readBlob(st.hash)
 	if err != nil {
 		return nil, false
 	}
+
 	return data, true
 }
 
@@ -205,6 +226,7 @@ func (j *sqliteJournal) LastContent(path string) ([]byte, bool) {
 // that have recorded changes in this session.
 func (j *sqliteJournal) TrackedPaths() []string {
 	j.mu.RLock()
+
 	paths := make([]string, 0, len(j.files))
 	for p, st := range j.files {
 		if st.changed {
@@ -214,6 +236,7 @@ func (j *sqliteJournal) TrackedPaths() []string {
 	j.mu.RUnlock()
 
 	sort.Strings(paths)
+
 	return paths
 }
 
@@ -223,6 +246,7 @@ func (j *sqliteJournal) RecentPaths() []string {
 	defer j.mu.RUnlock()
 	out := make([]string, len(j.recent))
 	copy(out, j.recent)
+
 	return out
 }
 
@@ -232,12 +256,14 @@ func updateJournalMRU(recent []string, path string) []string {
 	if path == "" || path == "." {
 		return recent
 	}
+
 	capHint := maxRecentPaths
 	if len(recent) < maxRecentPaths {
 		capHint = len(recent) + 1
 	}
 
 	out := make([]string, 0, capHint)
+
 	out = append(out, path)
 	for _, p := range recent {
 		if p != path {
@@ -247,6 +273,7 @@ func updateJournalMRU(recent []string, path string) []string {
 			}
 		}
 	}
+
 	return out
 }
 
@@ -265,6 +292,7 @@ func (j *sqliteJournal) RecordRead(ctx context.Context, path, hash string) error
 	j.files[normPath] = st
 	j.recent = updateJournalMRU(j.recent, normPath)
 	j.mu.Unlock()
+
 	return nil
 }
 
@@ -278,6 +306,7 @@ func (j *sqliteJournal) recordChange(ctx context.Context, change *std.FileChange
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if change == nil {
 		return errors.New("journal: file change must not be nil")
 	}
@@ -289,12 +318,15 @@ func (j *sqliteJournal) recordChange(ctx context.Context, change *std.FileChange
 		if change.TurnID == "" {
 			change.TurnID = sc.TurnID
 		}
+
 		if change.MessageID == "" {
 			change.MessageID = sc.MessageID
 		}
+
 		if change.ToolCallID == "" {
 			change.ToolCallID = sc.ToolCallID
 		}
+
 		if change.Tool == "" {
 			change.Tool = sc.ToolName
 		}
@@ -317,6 +349,7 @@ func (j *sqliteJournal) recordChange(ctx context.Context, change *std.FileChange
 	if change.BeforeContent != nil && change.BeforeHash == "" {
 		change.BeforeHash = hash.SHA256Hex(change.BeforeContent)
 	}
+
 	if change.AfterContent != nil && change.AfterHash == "" {
 		change.AfterHash = hash.SHA256Hex(change.AfterContent)
 	}
@@ -326,6 +359,7 @@ func (j *sqliteJournal) recordChange(ctx context.Context, change *std.FileChange
 			return err
 		}
 	}
+
 	if change.AfterHash != "" && change.AfterContent != nil {
 		if err := j.writeBlob(change.AfterHash, change.AfterContent); err != nil {
 			return err
@@ -359,11 +393,22 @@ VALUES (?, ?, ?, ?);
 	}
 
 	if reverted {
-		if _, err := tx.ExecContext(ctx, "UPDATE journal_files SET agent_base = NULL WHERE session_id = ? AND path = ?", j.sessionID, normPath); err != nil {
+		if _, err := tx.ExecContext(
+			ctx,
+			"UPDATE journal_files SET agent_base = NULL WHERE session_id = ? AND path = ?",
+			j.sessionID,
+			normPath,
+		); err != nil {
 			return fmt.Errorf("journal: clear pending edits: %w", err)
 		}
 	} else if change.Source == api.SourceAgent {
-		if _, err := tx.ExecContext(ctx, "UPDATE journal_files SET agent_base = COALESCE(agent_base, ?) WHERE session_id = ? AND path = ?", change.BeforeHash, j.sessionID, normPath); err != nil {
+		if _, err := tx.ExecContext(
+			ctx,
+			"UPDATE journal_files SET agent_base = COALESCE(agent_base, ?) WHERE session_id = ? AND path = ?",
+			change.BeforeHash,
+			j.sessionID,
+			normPath,
+		); err != nil {
 			return fmt.Errorf("journal: track pending edits: %w", err)
 		}
 	}
@@ -375,6 +420,7 @@ INSERT INTO journal_entries (
     additions, deletions
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 `
+
 	createdAt := change.Timestamp.Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, insertEntryQuery,
 		change.ID, j.sessionID, normPath, change.TurnID, change.MessageID, change.ToolCallID,
@@ -389,6 +435,7 @@ INSERT INTO journal_entries (
 	}
 
 	j.mu.Lock()
+
 	afterHash := change.AfterHash
 	if change.Kind == api.KindDeleted {
 		afterHash = ""
@@ -401,7 +448,11 @@ INSERT INTO journal_entries (
 	j.mu.Unlock()
 
 	{
-		mErr := metrics.RecordFileChange(scope.With(ctx, scope.Scope{SessionID: j.sessionID}), j.metrics, change.FileChange)
+		mErr := metrics.RecordFileChange(
+			scope.With(ctx, scope.Scope{SessionID: j.sessionID}),
+			j.metrics,
+			change.FileChange,
+		)
 		if mErr != nil {
 			log.Warn("failed to record file change metrics", log.String("error", mErr.Error()))
 		}
@@ -423,10 +474,12 @@ WHERE e.session_id = ?` + extraWhere + `
 ORDER BY e.id ASC;
 `
 	allArgs := append([]any{j.sessionID}, args...)
+
 	rows, err := j.db.QueryContext(ctx, query, allArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("journal: query changes: %w", err)
 	}
+
 	defer func() { _ = rows.Close() }()
 
 	out := make([]api.FileChange, 0)
@@ -452,6 +505,7 @@ ORDER BY e.id ASC;
 
 		out = append(out, fc)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("journal: iterate changes: %w", err)
 	}
@@ -473,29 +527,44 @@ func (j *sqliteJournal) ChangesForPath(ctx context.Context, path string) ([]api.
 func (j *sqliteJournal) fileMeta(ctx context.Context, normPath string) (baselineHash string, isBinary bool, err error) {
 	var baseline string
 	var binaryInt int
-	err = j.db.QueryRowContext(ctx, "SELECT baseline, binary FROM journal_files WHERE session_id = ? AND path = ?", j.sessionID, normPath).Scan(&baseline, &binaryInt)
+
+	err = j.db.QueryRowContext(
+		ctx,
+		"SELECT baseline, binary FROM journal_files WHERE session_id = ? AND path = ?",
+		j.sessionID,
+		normPath,
+	).
+		Scan(&baseline, &binaryInt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", false, fmt.Errorf("%w: %s", ErrNotFound, normPath)
 		}
+
 		return "", false, fmt.Errorf("journal: query file baseline: %w", err)
 	}
+
 	return baseline, binaryInt != 0, nil
 }
 
-func (j *sqliteJournal) entryHashes(ctx context.Context, normPath, entryID string) (beforeHash, afterHash string, err error) {
+func (j *sqliteJournal) entryHashes(
+	ctx context.Context,
+	normPath, entryID string,
+) (beforeHash, afterHash string, err error) {
 	const query = `
 SELECT before_hash, after_hash
 FROM journal_entries
 WHERE session_id = ? AND path = ? AND id = ?;
 `
+
 	err = j.db.QueryRowContext(ctx, query, j.sessionID, normPath, entryID).Scan(&beforeHash, &afterHash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", fmt.Errorf("%w: %s", ErrEntryNotFound, entryID)
 		}
+
 		return "", "", fmt.Errorf("journal: query entry %q: %w", entryID, err)
 	}
+
 	return beforeHash, afterHash, nil
 }
 
@@ -516,11 +585,19 @@ func (j *sqliteJournal) DiffEntry(ctx context.Context, path, entryID string) (st
 		}
 
 		var afterHash, kind string
-		err = j.db.QueryRowContext(ctx, "SELECT after_hash, kind FROM journal_entries WHERE session_id = ? AND path = ? ORDER BY id DESC LIMIT 1", j.sessionID, normPath).Scan(&afterHash, &kind)
+
+		err = j.db.QueryRowContext(
+			ctx,
+			"SELECT after_hash, kind FROM journal_entries WHERE session_id = ? AND path = ? ORDER BY id DESC LIMIT 1",
+			j.sessionID,
+			normPath,
+		).
+			Scan(&afterHash, &kind)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", fmt.Errorf("%w: %s", ErrNotFound, normPath)
 			}
+
 			return "", fmt.Errorf("journal: query latest entry for %q: %w", normPath, err)
 		}
 
@@ -532,6 +609,7 @@ func (j *sqliteJournal) DiffEntry(ctx context.Context, path, entryID string) (st
 		if err != nil {
 			return "", err
 		}
+
 		afterBytes, err := j.readBlob(afterHash)
 		if err != nil {
 			return "", err
@@ -549,6 +627,7 @@ func (j *sqliteJournal) DiffEntry(ctx context.Context, path, entryID string) (st
 	if err != nil {
 		return "", err
 	}
+
 	afterBytes, err := j.readBlob(afterHash)
 	if err != nil {
 		return "", err
@@ -602,9 +681,16 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	}
 
 	var pending sql.NullString
-	if err := j.db.QueryRowContext(ctx, "SELECT agent_base FROM journal_files WHERE session_id = ? AND path = ?", j.sessionID, normPath).Scan(&pending); err != nil {
+	if err := j.db.QueryRowContext(
+		ctx,
+		"SELECT agent_base FROM journal_files WHERE session_id = ? AND path = ?",
+		j.sessionID,
+		normPath,
+	).
+		Scan(&pending); err != nil {
 		return fmt.Errorf("journal: read pending baseline: %w", err)
 	}
+
 	if !pending.Valid {
 		return nil
 	}
@@ -614,6 +700,7 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	if err != nil {
 		return err
 	}
+
 	var currentHash string
 	if currentExists {
 		currentHash = hash.SHA256Hex(currentBytes)
@@ -621,8 +708,11 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 
 	// Determine the last state produced by the agent
 	var lastAgentHash string
-	const latestAgent = `SELECT after_hash FROM journal_entries WHERE session_id = ? AND path = ? AND source = ? ORDER BY id DESC LIMIT 1`
-	if err := j.db.QueryRowContext(ctx, latestAgent, j.sessionID, normPath, api.SourceAgent).Scan(&lastAgentHash); err != nil {
+
+	const latestAgent = `SELECT after_hash FROM journal_entries WHERE session_id = ? AND path = ? AND ` +
+		`source = ? ORDER BY id DESC LIMIT 1`
+	if err := j.db.QueryRowContext(ctx, latestAgent, j.sessionID, normPath, api.SourceAgent).
+		Scan(&lastAgentHash); err != nil {
 		return fmt.Errorf("journal: query last agent entry: %w", err)
 	}
 
@@ -635,6 +725,7 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	if !currentExists && baseline == "" {
 		return j.clearPending(ctx, normPath)
 	}
+
 	if !currentExists {
 		return ErrRevertConflict
 	}
@@ -643,6 +734,7 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	if err != nil {
 		return err
 	}
+
 	baselineBytes, err := j.readBlob(baseline)
 	if err != nil {
 		return err
@@ -662,7 +754,8 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	}
 
 	mergedText := strings.Join(mergedLines, "\n")
-	if len(mergedLines) > 0 && (strings.HasSuffix(string(baselineBytes), "\n") || strings.HasSuffix(string(currentBytes), "\n")) {
+	if len(mergedLines) > 0 &&
+		(strings.HasSuffix(string(baselineBytes), "\n") || strings.HasSuffix(string(currentBytes), "\n")) {
 		mergedText += "\n"
 	}
 	mergedBytes := []byte(mergedText)
@@ -673,6 +766,7 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	}
 
 	add, del := diff.Stats(string(currentBytes), mergedText)
+
 	return j.recordChange(ctx, &std.FileChange{
 		FileChange: api.FileChange{
 			Path:       normPath,
@@ -696,24 +790,38 @@ func (j *sqliteJournal) RevertSession(ctx context.Context, fsys sandbox.FS, forc
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	for _, p := range j.TrackedPaths() {
 		if err := j.RevertToBaseline(ctx, fsys, p, force); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
 func (j *sqliteJournal) clearPending(ctx context.Context, path string) error {
-	_, err := j.db.ExecContext(ctx, "UPDATE journal_files SET agent_base = NULL WHERE session_id = ? AND path = ?", j.sessionID, path)
+	_, err := j.db.ExecContext(
+		ctx,
+		"UPDATE journal_files SET agent_base = NULL WHERE session_id = ? AND path = ?",
+		j.sessionID,
+		path,
+	)
+
 	return err
 }
 
-func (j *sqliteJournal) applyTargetHash(ctx context.Context, fsys sandbox.FS, normPath, targetHash string, isBinary, reverted bool) error {
+func (j *sqliteJournal) applyTargetHash(
+	ctx context.Context,
+	fsys sandbox.FS,
+	normPath, targetHash string,
+	isBinary, reverted bool,
+) error {
 	currentBytes, currentExists, err := readSandboxFile(ctx, fsys, normPath)
 	if err != nil {
 		return err
 	}
+
 	var currentHash string
 	if currentExists {
 		currentHash = hash.SHA256Hex(currentBytes)
@@ -724,12 +832,15 @@ func (j *sqliteJournal) applyTargetHash(ctx context.Context, fsys sandbox.FS, no
 			if reverted {
 				return j.clearPending(ctx, normPath)
 			}
+
 			return nil
 		}
+
 		if err := fsys.Remove(ctx, normPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("journal: remove file %q during revert: %w", normPath, err)
 		}
 		_, del := diff.Stats(string(currentBytes), "")
+
 		return j.recordChange(ctx, &std.FileChange{
 			FileChange: api.FileChange{
 				Path:       normPath,
@@ -755,6 +866,7 @@ func (j *sqliteJournal) applyTargetHash(ctx context.Context, fsys sandbox.FS, no
 		if reverted {
 			return j.clearPending(ctx, normPath)
 		}
+
 		return nil
 	}
 
@@ -793,16 +905,20 @@ func (j *sqliteJournal) readBlob(digest string) ([]byte, error) {
 	}
 
 	blobPath := filepath.Join(j.blobsDir, filepath.Base(digest))
+
 	data, err := os.ReadFile(blobPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w: %s", ErrBlobNotFound, digest)
 		}
+
 		return nil, fmt.Errorf("journal: read blob %q: %w", digest, err)
 	}
+
 	if got := hash.SHA256Hex(data); got != digest {
 		return nil, fmt.Errorf("journal: corrupt blob %q: SHA-256 mismatch (got %s)", digest, got)
 	}
+
 	return data, nil
 }
 
@@ -815,12 +931,15 @@ func (j *sqliteJournal) writeBlob(hash string, content []byte) error {
 	if _, err := os.Stat(blobPath); err == nil {
 		return nil
 	}
+
 	if err := os.MkdirAll(j.blobsDir, 0o700); err != nil {
 		return fmt.Errorf("journal: create blobs directory %q: %w", j.blobsDir, err)
 	}
+
 	if err := fsutils.WriteFileAtomic(blobPath, content, 0o600); err != nil {
 		return fmt.Errorf("journal: write blob %q: %w", hash, err)
 	}
+
 	return nil
 }
 
@@ -830,8 +949,10 @@ func readSandboxFile(ctx context.Context, fsys sandbox.FS, path string) ([]byte,
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, nil
 		}
+
 		return nil, false, err
 	}
+
 	return data, true, nil
 }
 
@@ -842,6 +963,7 @@ func writeSandboxFile(ctx context.Context, fsys sandbox.FS, path string, data []
 			return err
 		}
 	}
+
 	return fsys.WriteFile(ctx, path, data, 0o644)
 }
 
@@ -851,10 +973,12 @@ func normalizeTrackPath(path string) string {
 		return "."
 	}
 	clean := filepath.ToSlash(filepath.Clean(trimmed))
+
 	clean = strings.TrimPrefix(clean, "./")
 	if clean == "" {
 		return "."
 	}
+
 	return clean
 }
 
@@ -863,9 +987,11 @@ func splitTrackerLines(s string) []string {
 		return nil
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+
 	lines := strings.Split(s, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
+
 	return lines
 }

@@ -21,6 +21,7 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 		trail.UseInput(func(input string, k event.KeyEvent) {
 			scroll.HandleKey(input, k)
 		})
+
 		return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
 			trail.Text(fmt.Sprintf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll)),
 			trail.Box(trail.BoxProps{
@@ -33,6 +34,7 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 	})
 
 	env := testutils.NewEnv(t, 60, 12)
+
 	out := env.Render(harness(true))
 	if !strings.Contains(out, "pos=0 auto=true") {
 		t.Fatalf("expected initial FollowTail state, got:\n%s", out)
@@ -49,6 +51,7 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 	if !strings.Contains(out, "pos=0 auto=false") {
 		t.Fatalf("expected 'g' to set auto=false, got:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: 'g', Text: "G", Mod: key.ModShift})
 	if !strings.Contains(out, "pos=9999 auto=true") {
 		t.Fatalf("expected 'G' to jump to bottom and re-attach auto=true, got:\n%s", out)
@@ -109,6 +112,7 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 	if !strings.Contains(out, "line +1") {
 		t.Fatalf("expected 'line +1' after j, got:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: key.KeyPgDown})
 	if !strings.Contains(out, "line +9") {
 		t.Fatalf("expected 'line +9' after pgdn, got:\n%s", out)
@@ -119,6 +123,7 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 	if !strings.Contains(out, "line +9999") {
 		t.Fatalf("expected bottom scroll on G, got:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: 'g', Text: "g"})
 	if strings.Contains(out, "line +") {
 		t.Fatalf("expected line indicator cleared at top on g, got:\n%s", out)
@@ -126,15 +131,18 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 	// Custom action fires before OnClose/scroll.
 	env.Press(key.Key{Code: 'e', Text: "e"})
+
 	if actionFired != 1 {
 		t.Fatalf("expected actionFired=1, got %d", actionFired)
 	}
 
 	// Escape fires OnClose.
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if closed != 1 {
 		t.Fatalf("expected closed=1, got %d", closed)
 	}
+
 	if len(scrollPositions) == 0 {
 		t.Fatalf("expected OnScroll callbacks to fire")
 	}
@@ -156,6 +164,7 @@ func TestScrollViewerDisabledIgnoresInput(t *testing.T) {
 	out := env.Press(key.Key{Code: 'j', Text: "j"})
 	env.Press(key.Key{Code: 'p', Text: "p"})
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if closed != 0 || actionFired != 0 || strings.Contains(out, "line +") {
 		t.Fatalf("expected disabled ScrollViewer to ignore all input, closed=%d action=%d\n%s",
 			closed, actionFired, out)

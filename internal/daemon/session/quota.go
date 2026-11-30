@@ -26,16 +26,19 @@ func (s *Session) publishQuota() {
 	if !ok || s.publisher == nil || s.bgCtx == nil {
 		return
 	}
+
 	gw := s.gateway()
 	if gw == nil {
 		return
 	}
+
 	if !s.quotaInFlight.CompareAndSwap(false, true) {
 		return
 	}
 
 	go func() {
 		defer s.quotaInFlight.Store(false)
+
 		ctx, cancel := context.WithTimeout(s.bgCtx, quotaPublishTimeout)
 		defer cancel()
 
@@ -57,5 +60,6 @@ func (s *Session) quotaBilledModel() (models.Model, bool) {
 	if !ok || !m.QuotaBilled || s.gateway() == nil {
 		return models.Model{}, false
 	}
+
 	return m, true
 }

@@ -27,17 +27,30 @@ type RuleMatcher struct {
 // NewRuleMatcher constructs a RuleMatcher for the resolved agent. It returns nil
 // when the agent resolves no rules, so callers can treat a nil matcher as a
 // no-op without a separate guard.
-func NewRuleMatcher(resolved *warp.ResolvedAgent, workspace *warp.Workspace, project *warp.Project, globals map[string]any) *RuleMatcher {
+func NewRuleMatcher(
+	resolved *warp.ResolvedAgent,
+	workspace *warp.Workspace,
+	project *warp.Project,
+	globals map[string]any,
+) *RuleMatcher {
 	if resolved == nil || len(resolved.Rules) == 0 {
 		return nil
 	}
+
 	return &RuleMatcher{resolved: resolved, workspace: workspace, project: project, globals: globals}
 }
 
-func renderWarpRule(rl *warp.Rule, ws *warp.Workspace, project *warp.Project, agent *warp.Agent, globals map[string]any) string {
+func renderWarpRule(
+	rl *warp.Rule,
+	ws *warp.Workspace,
+	project *warp.Project,
+	agent *warp.Agent,
+	globals map[string]any,
+) string {
 	if rl == nil {
 		return ""
 	}
+
 	rendered, err := rl.Render(&warp.RuleRenderOptions{
 		Workspace: ws,
 		Project:   project,
@@ -47,6 +60,7 @@ func renderWarpRule(rl *warp.Rule, ws *warp.Workspace, project *warp.Project, ag
 	if err != nil {
 		return strings.TrimSpace(rl.Spec.Instructions)
 	}
+
 	return strings.TrimSpace(rendered)
 }
 
@@ -54,19 +68,24 @@ func matchWarpResourceKey(res warp.Resource, namespace, lowerKey string) bool {
 	if res == nil || lowerKey == "" {
 		return false
 	}
+
 	name := res.GetName()
 	if strings.EqualFold(name, lowerKey) {
 		return true
 	}
+
 	if namespace != "" && strings.EqualFold(namespace+"/"+name, lowerKey) {
 		return true
 	}
+
 	if ns := res.GetNamespace(); ns != "" && strings.EqualFold(ns+"/"+name, lowerKey) {
 		return true
 	}
+
 	if q := res.QualifiedName(); q != "" && strings.EqualFold(q, lowerKey) {
 		return true
 	}
+
 	return false
 }
 
@@ -76,6 +95,7 @@ func (m *RuleMatcher) render(rl *warp.Rule) string {
 	if m == nil {
 		return renderWarpRule(rl, nil, nil, nil, nil)
 	}
+
 	return renderWarpRule(rl, m.workspace, m.project, m.resolved.Agent, m.globals)
 }
 
@@ -84,16 +104,19 @@ func (m *RuleMatcher) lookupRule(name string) (*warp.Rule, bool) {
 	if m == nil || m.resolved == nil {
 		return nil, false
 	}
+
 	key := strings.ToLower(strings.TrimSpace(name))
 	if key == "" {
 		return nil, false
 	}
+
 	for i := range m.resolved.Rules {
 		rl := &m.resolved.Rules[i]
 		if matchWarpResourceKey(rl, rl.Namespace, key) {
 			return rl, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -104,10 +127,12 @@ func (m *RuleMatcher) SuggestUserRules(msg message.Message, state State) (RuleSu
 	if m == nil {
 		return RuleSuggestionsReminder{}, nil
 	}
+
 	user, ok := msg.(*message.User)
 	if !ok || user == nil || SystemKindOf(user) != "" {
 		return RuleSuggestionsReminder{}, nil
 	}
+
 	text := user.GetContent().Text()
 	if strings.TrimSpace(text) == "" {
 		return RuleSuggestionsReminder{}, nil
@@ -124,13 +149,16 @@ func (m *RuleMatcher) SuggestUserRules(msg message.Message, state State) (RuleSu
 			continue
 		}
 		name := rl.Metadata.Name
+
 		key := strings.ToLower(name)
 		if state.HasLoadedRule(name) || state.HasSuggestedRule(name) {
 			continue
 		}
+
 		if _, dup := seenSuggested[key]; dup {
 			continue
 		}
+
 		if !matchesKeywords(rl.Spec.Triggers.Keywords, lower) {
 			continue
 		}
@@ -146,13 +174,19 @@ func (m *RuleMatcher) SuggestUserRules(msg message.Message, state State) (RuleSu
 	if len(suggestions) == 0 {
 		return RuleSuggestionsReminder{}, nil
 	}
+
 	return RuleSuggestionsReminder{Rules: suggestions}, suggested
 }
 
 // MatchToolBatch inspects a batch of executed tool calls and their results for
 // tool-name and path triggers, returning a <system_reminders> message (when
 // anything auto-loaded) and the rules that were loaded.
-func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string]*tools.Plan, results []*message.Tool, state State) (*message.User, []RuleLoaded) {
+func (m *RuleMatcher) MatchToolBatch(
+	calls []*message.ToolCall,
+	plans map[string]*tools.Plan,
+	results []*message.Tool,
+	state State,
+) (*message.User, []RuleLoaded) {
 	if m == nil || len(results) == 0 {
 		return nil, nil
 	}
@@ -169,10 +203,12 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 		if rl == nil {
 			return
 		}
+
 		key := strings.ToLower(rl.Metadata.Name)
 		if _, dup := seen[key]; dup {
 			return
 		}
+
 		if state.HasLoadedRule(rl.Metadata.Name) {
 			return
 		}
@@ -184,6 +220,7 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 			Matched: matched,
 			Path:    path,
 		}
+
 		loaded = append(loaded, ev)
 		if emit {
 			rendered = append(rendered, ev)
@@ -196,6 +233,7 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 		if res == nil || res.IsError || res.Name != "load_rule" {
 			continue
 		}
+
 		if out, ok := res.StructuredContent.(api.LoadRuleOutput); ok && strings.TrimSpace(out.Rule) != "" {
 			if rl, ok := m.lookupRule(out.Rule); ok {
 				addLoaded(rl, "manual", out.Rule, out.Path, false)
@@ -220,6 +258,7 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 		if rel == "" {
 			continue
 		}
+
 		for _, rl := range m.resolved.RulesForPath(rel) {
 			if rl.Spec.Triggers.Always {
 				continue
@@ -235,22 +274,28 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 	slices.SortFunc(rendered, func(a, b RuleLoaded) int {
 		ra, _ := m.lookupRule(a.Rule)
 		rb, _ := m.lookupRule(b.Rule)
+
 		pa, pb := 0, 0
 		if ra != nil {
 			pa = ra.Spec.Priority
 		}
+
 		if rb != nil {
 			pb = rb.Spec.Priority
 		}
+
 		if pa != pb {
 			return pb - pa
 		}
+
 		if a.Rule < b.Rule {
 			return -1
 		}
+
 		if a.Rule > b.Rule {
 			return 1
 		}
+
 		return 0
 	})
 
@@ -272,12 +317,17 @@ func (m *RuleMatcher) MatchToolBatch(calls []*message.ToolCall, plans map[string
 		Items:     items,
 		RuleNames: ruleLoadedNames(loaded),
 	}).Message()
+
 	return reminder, loaded
 }
 
 // collectPaths gathers candidate workspace-relative paths from the tool call
 // plans and the structured outputs of the executed results.
-func (m *RuleMatcher) collectPaths(calls []*message.ToolCall, plans map[string]*tools.Plan, results []*message.Tool) []string {
+func (m *RuleMatcher) collectPaths(
+	calls []*message.ToolCall,
+	plans map[string]*tools.Plan,
+	results []*message.Tool,
+) []string {
 	var paths []string
 	seen := make(map[string]struct{})
 	add := func(p string) {
@@ -285,6 +335,7 @@ func (m *RuleMatcher) collectPaths(calls []*message.ToolCall, plans map[string]*
 		if p == "" {
 			return
 		}
+
 		if _, ok := seen[p]; ok {
 			return
 		}
@@ -297,11 +348,13 @@ func (m *RuleMatcher) collectPaths(calls []*message.ToolCall, plans map[string]*
 			if plan.Target != "" {
 				add(plan.Target)
 			}
+
 			for _, p := range plan.Paths {
 				add(p)
 			}
 		}
 	}
+
 	for _, res := range results {
 		if res == nil {
 			continue
@@ -321,6 +374,7 @@ func (m *RuleMatcher) collectPaths(calls []*message.ToolCall, plans map[string]*
 			}
 		}
 	}
+
 	return paths
 }
 
@@ -332,11 +386,13 @@ func matchesKeywords(keywords []string, lowerText string) bool {
 		if kw == "" {
 			continue
 		}
+
 		re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(kw) + `\b`)
 		if re.MatchString(lowerText) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -346,6 +402,7 @@ func normalizePathForRules(p string) string {
 	if p == "" {
 		return ""
 	}
+
 	return strings.ReplaceAll(p, "\\", "/")
 }
 
@@ -354,9 +411,11 @@ func ruleLoadedNames(loaded []RuleLoaded) []string {
 	if len(loaded) == 0 {
 		return nil
 	}
+
 	names := make([]string, 0, len(loaded))
 	for _, ev := range loaded {
 		names = append(names, ev.Rule)
 	}
+
 	return names
 }

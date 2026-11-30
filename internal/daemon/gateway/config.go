@@ -46,12 +46,14 @@ func (c *Config) Fingerprint() string {
 	relevantEnv := make(map[string]string)
 	relevantFiles := make(map[string]string)
 	relevantOAuth := make(map[string]string)
+
 	for _, p := range c.Providers {
 		if p.Auth == nil {
 			continue
 		}
 		collectSourceFingerprint(p.Name, p.Auth.Token, c.Env, relevantEnv, relevantFiles)
 		collectSourceFingerprint(p.Name+":password", p.Auth.Password, c.Env, relevantEnv, relevantFiles)
+
 		if p.Auth.Scheme() == auth.TypeOAuth2 {
 			relevantOAuth[p.Name] = auth.CredentialRevision(p.Type, p.Name)
 		}
@@ -87,6 +89,7 @@ func (c *Config) Fingerprint() string {
 	}
 
 	sum := sha256.Sum256(data)
+
 	return hex.EncodeToString(sum[:])
 }
 
@@ -106,6 +109,7 @@ func (c *Config) Validate() error {
 		if name == "" {
 			return fmt.Errorf("%w: provider at index %d is missing a name", ErrInvalidConfig, i)
 		}
+
 		if _, exists := providerNames[name]; exists {
 			return fmt.Errorf("%w: duplicate provider name %q", ErrInvalidConfig, name)
 		}
@@ -115,10 +119,15 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-func collectSourceFingerprint(fileKey string, src *auth.CredentialSource, cfgEnv, relevantEnv, relevantFiles map[string]string) {
+func collectSourceFingerprint(
+	fileKey string,
+	src *auth.CredentialSource,
+	cfgEnv, relevantEnv, relevantFiles map[string]string,
+) {
 	if src == nil {
 		return
 	}
+
 	if key := strings.TrimSpace(src.Env); key != "" {
 		if val := strings.TrimSpace(cfgEnv[key]); val != "" {
 			relevantEnv[key] = cfgEnv[key]
@@ -126,6 +135,7 @@ func collectSourceFingerprint(fileKey string, src *auth.CredentialSource, cfgEnv
 			relevantEnv[key] = os.Getenv(key)
 		}
 	}
+
 	if file := strings.TrimSpace(src.File); file != "" {
 		relevantFiles[fileKey] = auth.CredentialDigest(file)
 	}

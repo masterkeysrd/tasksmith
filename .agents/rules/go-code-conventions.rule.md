@@ -27,8 +27,8 @@ Validate invariants once at construction boundaries (`New`, `Open`, `Validate`, 
 3. **Guard only genuinely optional state — and match comments to reality**:
    - Check for `nil` or zero only when absence is a valid, reachable runtime state (e.g., an optional callback hook, `Option` variadic slice entries, or nullable wire fields).
    - Never document a field as `"zero disables X"` or `"nil means Y"` unless callers can actually configure that state through the public API.
-4. **Readable vertical formatting (beyond `gofmt`, enforced on changed lines by `lll` + `wsl_v5`)**:
-   - **Hard 120-character line limit**: never write code lines longer than 120 characters (verified mechanically via `golangci-lint run --new --enable=lll,wsl_v5 ./...` against `.golangci.yaml`).
+4. **Readable vertical formatting (beyond `gofmt`, enforced repo-wide by `lll` + `wsl_v5` in `.golangci.yaml`)**:
+   - **Hard 120-character line limit**: never write code lines longer than 120 characters (enforced mechanically by `golangci-lint run ./...`).
    - **Multi-line composite literals**: any struct literal with **3+ fields** (or any nested struct/slice/map literal) must place each field on its own line. Never pack multi-field returns like `return RunResult{Session: a, Usage: b, Quota: c}, nil` onto one line.
    - **Logical blank lines inside functions and tests**: separate top-level declarations with blank lines, and separate distinct phases inside functions and tests (arrange/setup, act/mutations, assertions, and control-flow blocks `if`/`for`/`switch`/`select`/`defer`/`go`/`return`) with blank lines. Never write a wall of 10+ consecutive unspaced statements.
    - **Multi-clause boolean conditions**: split 3+ `&&`/`||` clauses across lines (one clause per line) instead of stretching an `if` condition across the screen.

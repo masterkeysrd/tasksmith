@@ -24,12 +24,15 @@ func (s *Store) draftSandboxMode() api.SandboxMode {
 	requested := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(s.activeOpts.Sandbox))))
 	wsMode := s.workspaceSandboxMode
 	s.sessMu.Unlock()
+
 	if requested == api.SandboxLocal {
 		return api.SandboxLocal
 	}
+
 	if wsMode != "" {
 		return wsMode
 	}
+
 	return api.SandboxNative
 }
 
@@ -38,6 +41,7 @@ func (s *Store) draftSandboxMode() api.SandboxMode {
 func (s *Store) loadSessionUsage(parent context.Context, c *client.Client, sessionID string) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+
 	usage, err := c.SessionUsage(ctx, sessionID)
 	if err != nil || parent.Err() != nil {
 		return
@@ -77,6 +81,7 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 		if parent.Err() != nil {
 			return
 		}
+
 		state := s.GetSession()
 		if !state.ModelQuotaBilled || state.Quota != nil || state.ActiveModelID() == "" {
 			return
@@ -87,6 +92,7 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 			claimed = true
 		}
 		s.quotaPrefetchMu.Unlock()
+
 		if !claimed {
 			select {
 			case <-parent.Done():
@@ -95,9 +101,11 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 			}
 		}
 	}
+
 	if !claimed {
 		return
 	}
+
 	defer func() {
 		s.quotaPrefetchMu.Lock()
 		s.quotaPrefetchInFlight = false
@@ -107,10 +115,12 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 	if parent.Err() != nil {
 		return
 	}
+
 	state := s.GetSession()
 	if !state.ModelQuotaBilled || state.Quota != nil {
 		return
 	}
+
 	id := state.ActiveModelID()
 	if id == "" {
 		return
@@ -118,6 +128,7 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+
 	quota, err := c.GetModelQuota(ctx, id)
 	if err != nil || quota == nil || parent.Err() != nil {
 		return
@@ -131,6 +142,7 @@ func (s *Store) SetUsage(usage api.SessionUsage) {
 		if state.Session != nil && state.Session.ID == usage.SessionID {
 			state.Usage = usage
 		}
+
 		return state
 	})
 }
@@ -149,7 +161,15 @@ type UsageTotals struct {
 func UseUsageTotals() UsageTotals {
 	return UseSession(func(s SessionState) UsageTotals {
 		t := s.Usage.Totals
-		return UsageTotals{Calls: t.Calls, UnpricedCalls: t.UnpricedCalls, QuotaCalls: t.QuotaCalls, CostNano: t.CostNano, InputTokens: t.Tokens.Input, OutputTokens: t.Tokens.Output}
+
+		return UsageTotals{
+			Calls:         t.Calls,
+			UnpricedCalls: t.UnpricedCalls,
+			QuotaCalls:    t.QuotaCalls,
+			CostNano:      t.CostNano,
+			InputTokens:   t.Tokens.Input,
+			OutputTokens:  t.Tokens.Output,
+		}
 	})
 }
 
@@ -163,6 +183,7 @@ func (s *Store) SetQuota(quota api.ModelQuota) {
 		}
 		reading := quota
 		state.Quota = &reading
+
 		return state
 	})
 }
@@ -187,18 +208,22 @@ func UseQuota() QuotaState {
 		if !s.ModelQuotaBilled || s.Quota == nil {
 			return QuotaState{}
 		}
+
 		bucket, ok := s.Quota.Bottleneck()
 		if !ok {
 			return QuotaState{}
 		}
+
 		pct := quotaPercent(bucket.RemainingFraction)
 		if bucket.Unlimited {
 			pct = 100
 		}
+
 		var resetAt time.Time
 		if bucket.ResetAt != nil {
 			resetAt = *bucket.ResetAt
 		}
+
 		return QuotaState{
 			Known:        true,
 			BucketID:     bucket.ID,
@@ -247,6 +272,7 @@ func NextPermissionMode(current api.PermissionMode) api.PermissionMode {
 func (s *Store) CycleMode() api.PermissionMode {
 	next := NextPermissionMode(s.GetSession().Config.Mode)
 	s.SetMode(next)
+
 	return next
 }
 
@@ -260,6 +286,7 @@ func (s *Store) SetSessionMode(mode api.PermissionMode) {
 		if state.Session != nil {
 			state.Session.Config.Mode = mode
 		}
+
 		return state
 	})
 }
@@ -275,12 +302,15 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 		if state.Session != nil {
 			sessID = state.Session.ID
 		}
+
 		return state
 	})
+
 	if sessID != "" {
 		s.sessMu.Lock()
 		defer s.sessMu.Unlock()
 		s.cancelModeDebounceLocked()
+
 		c := s.activeClient
 		if c == nil {
 			return
@@ -293,18 +323,22 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 				cl := s.activeClient
 				sameLifecycle := s.activeLifecycle == lc
 				s.sessMu.Unlock()
+
 				if cl == nil || !sameLifecycle {
 					return
 				}
+
 				current := s.GetSession()
 				if current.Session == nil || current.Session.ID != targetSessID {
 					return
 				}
 				currentMode := cmp.Or(current.Config.Mode, api.ModeDefault)
+
 				persistedMode := cmp.Or(current.Session.Config.Mode, api.ModeDefault)
 				if currentMode == persistedMode {
 					return
 				}
+
 				updated, err := cl.UpdateSession(ctx, targetSessID, api.UpdateSessionRequest{
 					Config: api.SessionConfig{Mode: currentMode},
 				})
@@ -313,6 +347,7 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 						if state.Session != nil && state.Session.ID == targetSessID {
 							state.Session.Config.Mode = currentMode
 						}
+
 						return state
 					})
 				}
@@ -327,6 +362,7 @@ func (s *Store) SetModelInfo(label, thinking string) {
 		state.ModelLabel = label
 		state.Thinking = thinking
 		state.Ready = true
+
 		return state
 	})
 }
@@ -347,8 +383,10 @@ func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetti
 		snapshot.ModelLabel = label
 		snapshot.Thinking = thinking
 		snapshot.Ready = true
+
 		return snapshot
 	})
+
 	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
 		s.sessMu.Lock()
 		c := s.activeClient
@@ -365,6 +403,7 @@ func (s *Store) SetActiveModelID(id string) {
 		if modelIdentifier(state.Model) != state.ModelID {
 			state.Model = nil
 		}
+
 		return state
 	})
 }
@@ -373,6 +412,7 @@ func modelIdentifier(model *api.Model) string {
 	if model == nil {
 		return ""
 	}
+
 	return strings.TrimSpace(model.ID)
 }
 
@@ -383,6 +423,7 @@ func (s *Store) SetSessionAgent(agent string) {
 		if state.Session != nil {
 			state.Session.Config.Agent = agent
 		}
+
 		return state
 	})
 }
@@ -395,6 +436,7 @@ func (s *Store) effectiveToolAgent() string {
 	if agent := strings.TrimSpace(st.Config.Agent); agent != "" {
 		return agent
 	}
+
 	return strings.TrimSpace(s.GetApp().DefaultAgent)
 }
 
@@ -421,7 +463,12 @@ func (s *Store) refreshWorkspaceTools(ctx context.Context, c *client.Client, age
 	_, _ = s.refreshWorkspaceToolsForce(ctx, c, agent, false)
 }
 
-func (s *Store) refreshWorkspaceToolsForce(ctx context.Context, c *client.Client, agent string, force bool) (int, error) {
+func (s *Store) refreshWorkspaceToolsForce(
+	ctx context.Context,
+	c *client.Client,
+	agent string,
+	force bool,
+) (int, error) {
 	if c == nil {
 		return 0, errors.New("no daemon connection")
 	}
@@ -430,6 +477,7 @@ func (s *Store) refreshWorkspaceToolsForce(ctx context.Context, c *client.Client
 	if appState := s.GetApp(); !force && appState.ToolsFetched && appState.ToolsAgent == agent {
 		return 0, nil
 	}
+
 	tools, err := c.ListTools(ctx, agent)
 	if err != nil {
 		if agent == "" {
@@ -445,6 +493,7 @@ func (s *Store) refreshWorkspaceToolsForce(ctx context.Context, c *client.Client
 		tools = unscoped
 	}
 	s.SetWorkspaceTools(tools, agent)
+
 	return len(tools), nil
 }
 
@@ -452,6 +501,7 @@ func (s *Store) refreshWorkspaceToolsForce(ctx context.Context, c *client.Client
 func (s *Store) DefaultAgent() string {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+
 	return s.activeOpts.Agent
 }
 
@@ -459,6 +509,7 @@ func (s *Store) DefaultAgent() string {
 func (s *Store) DefaultModel() string {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+
 	return s.activeOpts.Model
 }
 
@@ -468,16 +519,20 @@ func (s *Store) DefaultModel() string {
 // modalities (nil InputModalities) report supported=true.
 func (s *Store) ActiveModelSupports(mod string) (modelID string, supported bool) {
 	st := s.GetSession()
+
 	m := st.Model
 	if st.Session != nil && st.Session.Model != nil {
 		m = st.Session.Model
 	}
+
 	if m == nil {
 		return st.ActiveModelID(), true
 	}
+
 	if m.Capabilities.InputModalities != nil && !slices.Contains(m.Capabilities.InputModalities, mod) {
 		return m.ID, false
 	}
+
 	return m.ID, true
 }
 
@@ -513,6 +568,7 @@ func (s *Store) setModel(modelID string, force bool) {
 				if ctx.Err() != nil {
 					return
 				}
+
 				if apiErr, ok := client.IsCapabilityMismatch(err); ok {
 					model, missing, _ := apiErr.CapabilityMismatch()
 					s.EnqueueSlot(SlotItem{
@@ -522,17 +578,21 @@ func (s *Store) setModel(modelID string, force bool) {
 							MissingModalities: slices.Clone(missing),
 						},
 					})
+
 					return
 				}
 				s.AppendError("Error", err.Error())
+
 				return
 			}
+
 			if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 				return
 			}
 			s.SetSession(updated)
 			s.showSessionDiagnostics(updated, false)
 		})
+
 		return
 	}
 
@@ -544,8 +604,10 @@ func (s *Store) setModel(modelID string, force bool) {
 			state.Config.Thinking = nil
 		}
 		state.Config.Model = modelID
+
 		return state
 	})
+
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
@@ -575,14 +637,17 @@ func (s *Store) SetAgent(agentName string) {
 				if ctx.Err() == nil {
 					s.AppendError("Error", err.Error())
 				}
+
 				return
 			}
+
 			if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 				return
 			}
 			s.SetSession(updated)
 			s.showSessionDiagnostics(updated, false)
 		})
+
 		return
 	}
 
@@ -590,6 +655,7 @@ func (s *Store) SetAgent(agentName string) {
 		state.Config.Agent = agentName
 		return state
 	})
+
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
@@ -601,14 +667,21 @@ func (s *Store) SetAgent(agentName string) {
 func modelDisplay(model *api.Model, setting *api.ThinkingSetting) (string, string) {
 	label, thinking := "default", ThinkingProviderDefault
 	if model != nil {
-		label = cmp.Or(strings.TrimSpace(model.Label), strings.TrimSpace(model.Name), strings.TrimSpace(model.ID), label)
+		label = cmp.Or(
+			strings.TrimSpace(model.Label),
+			strings.TrimSpace(model.Name),
+			strings.TrimSpace(model.ID),
+			label,
+		)
 		if resolved := ModelThinkingDefault(model); resolved != nil {
 			thinking = thinkingDisplay(resolved)
 		}
 	}
+
 	if setting != nil {
 		thinking = thinkingDisplay(setting)
 	}
+
 	return label, thinking
 }
 
@@ -619,16 +692,19 @@ func ModelThinkingDefault(model *api.Model) *api.ThinkingSetting {
 	if model.ThinkingDefault != nil {
 		return model.ThinkingDefault
 	}
+
 	for _, option := range model.Thinking {
 		if option.IsDefault {
 			return thinkingCapabilityDefault(option)
 		}
 	}
+
 	for _, option := range model.Thinking {
 		if option.Type == "effort" && option.Default != "" {
 			return &api.ThinkingSetting{Type: "effort", Effort: option.Default}
 		}
 	}
+
 	return nil
 }
 
@@ -638,24 +714,29 @@ func thinkingCapabilityDefault(option api.ThinkingCapability) *api.ThinkingSetti
 		if option.Default == "" {
 			return nil
 		}
+
 		return &api.ThinkingSetting{Type: "effort", Effort: option.Default}
 	case "budget", "budget_tokens":
 		budget, err := strconv.Atoi(option.Default)
 		if err != nil || budget <= 0 {
 			budget = option.Min
 		}
+
 		if budget <= 0 {
 			return nil
 		}
+
 		return &api.ThinkingSetting{Type: "budget", Budget: budget}
 	case "toggle":
 		if option.Default == "false" {
 			return nil
 		}
+
 		return &api.ThinkingSetting{Type: "toggle", Enabled: true}
 	case "adaptive":
 		return &api.ThinkingSetting{Type: "adaptive"}
 	}
+
 	return nil
 }
 
@@ -673,6 +754,7 @@ func (s *Store) RefreshDraftModelPreview(ctx context.Context) {
 
 func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.SessionConfig) {
 	var model *api.Model
+
 	if c != nil {
 		if preview, _ := c.PreviewSession(ctx, api.PreviewSessionRequest{Config: cfg}); preview != nil {
 			model = preview.Model
@@ -681,7 +763,8 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 	label, thinking := modelDisplay(model, cfg.Thinking)
 	quotaBilled := model != nil && model.QuotaBilled
 	s.session.Set(func(snapshot SessionState) SessionState {
-		if snapshot.Session == nil && snapshot.Config.Agent == cfg.Agent && snapshot.Config.Model == cfg.Model && reflect.DeepEqual(snapshot.Config.Thinking, cfg.Thinking) {
+		if snapshot.Session == nil && snapshot.Config.Agent == cfg.Agent && snapshot.Config.Model == cfg.Model &&
+			reflect.DeepEqual(snapshot.Config.Thinking, cfg.Thinking) {
 			if quotaBilled != snapshot.ModelQuotaBilled || (quotaBilled && modelIdentifier(model) != snapshot.ModelID) {
 				snapshot.Quota = nil
 			}
@@ -691,8 +774,10 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 			snapshot.ModelLabel, snapshot.Thinking = label, thinking
 			snapshot.Context = api.ContextState{}
 		}
+
 		return snapshot
 	})
+
 	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
 		s.refreshQuotaSoon(c)
 	}
@@ -700,24 +785,35 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 
 const workspaceTrustSlot = "workspace-trust"
 
-func (s *Store) updateRestriction(ctx context.Context, c *client.Client, lc *sessionLifecycle, restricted, prompt bool, status *api.WorkspaceStatus) {
+func (s *Store) updateRestriction(
+	ctx context.Context,
+	c *client.Client,
+	lc *sessionLifecycle,
+	restricted, prompt bool,
+	status *api.WorkspaceStatus,
+) {
 	if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 		return
 	}
+
 	if !restricted {
 		s.RemoveSlot(workspaceTrustSlot)
 	}
+
 	if !s.SetWorkspaceRestricted(restricted) || !restricted || !prompt || s.GetOnboarding().Active {
 		return
 	}
+
 	if status == nil {
 		var err error
+
 		status, err = c.GetWorkspaceStatus(ctx)
 		if err != nil {
 			s.AppendWarning("Could not load workspace trust details: " + err.Error())
 			return
 		}
 	}
+
 	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.GetApp().IsRestricted && !s.GetOnboarding().Active {
 		s.EnqueueSlot(SlotItem{ID: workspaceTrustSlot, Kind: SlotKindTrust, Data: *status})
 	}
@@ -727,8 +823,14 @@ func (s *Store) DismissWorkspaceTrust() {
 	s.RemoveSlot(workspaceTrustSlot)
 }
 
-func (s *Store) TrustWorkspace(ctx context.Context, c *client.Client, scope api.TrustScope, reviewed api.WorkspaceStatus) error {
+func (s *Store) TrustWorkspace(
+	ctx context.Context,
+	c *client.Client,
+	scope api.TrustScope,
+	reviewed api.WorkspaceStatus,
+) error {
 	target := c
+
 	if scope == api.TrustScopeParent {
 		base := strings.TrimSpace(reviewed.Path)
 		if base == "" {
@@ -736,14 +838,17 @@ func (s *Store) TrustWorkspace(ctx context.Context, c *client.Client, scope api.
 		}
 		target = c.WithCWD(filepath.Dir(base))
 	}
+
 	if err := target.TrustWorkspace(ctx, scope); err != nil {
 		return err
 	}
+
 	if scope == api.TrustScopeParent && reviewed.FingerprintChanged {
 		current, err := c.GetWorkspaceStatus(ctx)
 		if err != nil {
 			return err
 		}
+
 		if current.IsTrusted && current.FingerprintChanged && current.Path == reviewed.Path &&
 			reflect.DeepEqual(current.Executables, reviewed.Executables) {
 			if err := c.TrustWorkspace(ctx, api.TrustScopeFolder); err != nil {
@@ -751,12 +856,17 @@ func (s *Store) TrustWorkspace(ctx context.Context, c *client.Client, scope api.
 			}
 		}
 	}
+
 	if err := s.refreshWorkspace(ctx, c); err != nil {
 		return err
 	}
+
 	if s.GetApp().IsRestricted {
-		return errors.New("workspace is still restricted; review the folder's executable configuration before trusting this folder")
+		return errors.New(
+			"workspace is still restricted; review the folder's executable configuration before trusting this folder",
+		)
 	}
+
 	return nil
 }
 
@@ -765,6 +875,7 @@ func (s *Store) RevokeTrust(ctx context.Context) error {
 	if err := c.RevokeTrust(ctx); err != nil {
 		return err
 	}
+
 	return s.refreshWorkspace(ctx, c)
 }
 
@@ -775,6 +886,7 @@ func (s *Store) ReloadWorkspace(ctx context.Context) error {
 	if err := c.ReloadWorkspace(ctx); err != nil {
 		return err
 	}
+
 	return s.refreshWorkspace(ctx, c)
 }
 
@@ -782,18 +894,23 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 	s.sessMu.Lock()
 	lc := s.ensureLifecycleLocked()
 	s.sessMu.Unlock()
+
 	if sks, err := c.ListSkills(ctx); err == nil {
 		s.SetWorkspaceSkills(sks)
 	}
+
 	if rules, err := c.ListRules(ctx); err == nil {
 		s.SetWorkspaceRules(rules)
 	}
+
 	if ags, err := c.ListAgents(ctx); err == nil {
 		s.SetWorkspaceAgents(ags)
 	}
+
 	if cmds, err := c.ListCommands(ctx); err == nil {
 		s.SetWorkspaceCommands(cmds)
 	}
+
 	ws, err := c.GetWorkspace(ctx)
 	if err != nil {
 		return fmt.Errorf("refresh workspace: %w", err)
@@ -809,6 +926,7 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 		s.SetWorkspaceMCPServers(servers)
 		s.watchMCPSettlement(ctx, c, servers, lc)
 	}
+
 	state := s.GetSession()
 	if state.Session == nil {
 		s.updateDraftModel(ctx, c, state.Config)
@@ -816,6 +934,7 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 		s.SetSession(updated)
 	}
 	_, _ = s.refreshWorkspaceToolsForce(ctx, c, s.effectiveToolAgent(), true)
+
 	return nil
 }
 

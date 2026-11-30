@@ -23,10 +23,12 @@ func (o *rootOptions) resolveWorkspace() (string, error) {
 	if ws := strings.TrimSpace(o.workspace); ws != "" {
 		return filepath.Abs(ws)
 	}
+
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("resolve working directory: %w", err)
 	}
+
 	return cwd, nil
 }
 
@@ -34,10 +36,12 @@ func (o *rootOptions) resolveSocket() (string, error) {
 	if sock := strings.TrimSpace(o.socket); sock != "" {
 		return sock, nil
 	}
+
 	sock, err := daemon.DefaultSocketPath()
 	if err != nil {
 		return "", fmt.Errorf("resolve socket path: %w", err)
 	}
+
 	return sock, nil
 }
 
@@ -64,14 +68,23 @@ func NewRootCmd() *cobra.Command {
 			if printMode.active {
 				return printMode.runExec(cmd, rootOpts, replOpts, args)
 			}
+
 			if len(args) > 0 {
-				return fmt.Errorf("unknown command %q for %q\nRun `tasksmith --help` for usage", args[0], cmd.CommandPath())
+				return fmt.Errorf(
+					"unknown command %q for %q\nRun `tasksmith --help` for usage",
+					args[0],
+					cmd.CommandPath(),
+				)
 			}
+
 			return runREPL(cmd, rootOpts, replOpts)
 		},
 	}
 
-	cmd.PersistentFlags().StringVarP(&rootOpts.workspace, "workspace", "w", "", "Target workspace directory (defaults to current working directory)")
+	cmd.PersistentFlags().StringVarP(
+		&rootOpts.workspace, "workspace", "w", "",
+		"Target workspace directory (defaults to current working directory)",
+	)
 	cmd.PersistentFlags().StringVar(&rootOpts.socket, "socket", "", "Daemon Unix domain socket path")
 
 	bindREPLFlags(cmd, replOpts)
@@ -104,22 +117,27 @@ func newVersionCmd(rootOpts *rootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			c, err := client.New(sockPath)
 			if err != nil {
 				return err
 			}
+
 			ctx, cancel := context.WithTimeout(cmd.Context(), 500*time.Millisecond)
 			defer cancel()
+
 			h, err := c.Health(ctx)
 			if err != nil {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon not running\n")
 				return nil
 			}
+
 			daemonVersion := h.Version
 			if daemonVersion == "" {
 				daemonVersion = "unknown (predates version reporting)"
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon  %s (pid=%d)\n", daemonVersion, h.PID)
+
 			return nil
 		},
 	}

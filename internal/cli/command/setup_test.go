@@ -8,10 +8,12 @@ import (
 
 func TestSetupCommandRegistration(t *testing.T) {
 	reg := NewRegistry()
+
 	cmd, ok := reg.Lookup("setup")
 	if !ok {
 		t.Fatal("expected /setup command to be registered")
 	}
+
 	if cmd.Name != "setup" {
 		t.Fatalf("expected command name setup, got %s", cmd.Name)
 	}

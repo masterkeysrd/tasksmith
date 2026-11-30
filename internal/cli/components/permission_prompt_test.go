@@ -50,6 +50,7 @@ func TestPermissionPromptRendering(t *testing.T) {
 	if !strings.Contains(out, "Permission required") {
 		t.Errorf("expected 'Permission required' in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "bash · git status") {
 		t.Errorf("expected 'bash · git status' subtitle in output, got:\n%s", out)
 	}
@@ -63,18 +64,22 @@ func TestPermissionPromptRendering(t *testing.T) {
 	if !strings.Contains(out, "Yes, allow once") {
 		t.Errorf("expected 'Yes, allow once' in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Always allow bash(git status *)") || !strings.Contains(out, "[session]") {
 		t.Errorf("expected 'Always allow bash(git status *)' with [session] in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Always allow bash(git *)") {
 		t.Errorf("expected 'Always allow bash(git *)' in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "No, deny") {
 		t.Errorf("expected 'No, deny' in output, got:\n%s", out)
 	}
 
 	// Check KeyboardHint
-	if !strings.Contains(out, "Keyboard:") || !strings.Contains(out, "↑/↓ Navigate") || !strings.Contains(out, "tab Scope") {
+	if !strings.Contains(out, "Keyboard:") || !strings.Contains(out, "↑/↓ Navigate") ||
+		!strings.Contains(out, "tab Scope") {
 		t.Errorf("expected KeyboardHint in output, got:\n%s", out)
 	}
 }
@@ -113,6 +118,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	// Press Tab -> project
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
 	inst.Frame()
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, "[project]") {
 		t.Errorf("expected [project] after first Tab, got:\n%s", out)
@@ -121,6 +127,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	// Press Tab -> global
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
 	inst.Frame()
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, "[global]") {
 		t.Errorf("expected [global] after second Tab, got:\n%s", out)
@@ -129,6 +136,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	// Press Tab -> session
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
 	inst.Frame()
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, "[session]") {
 		t.Errorf("expected [session] after third Tab, got:\n%s", out)
@@ -160,6 +168,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst1, _ := trail.New(app1(), trail.WithBackend(b))
 	inst1.Frame()
 	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'y', Text: "y"}})
+
 	if dec1.Kind != api.DecisionAllowOnce {
 		t.Errorf("expected DecisionAllowOnce on 'y', got %v", dec1)
 	}
@@ -183,10 +192,12 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst2.Frame()
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'a', Text: "a"}})
 	inst2.Frame()
+
 	if dec2.Kind != "" {
 		t.Fatal("shortcut granted a rule before inspection")
 	}
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+
 	if dec2.Kind != api.DecisionAllowSession || dec2.GrantPattern != "bash(go *)" || dec2.Scope != api.ScopeProject {
 		t.Errorf("expected DecisionAllowSession with scope project on 'a', got %+v", dec2)
 	}
@@ -206,6 +217,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst3, _ := trail.New(app3(), trail.WithBackend(b3))
 	inst3.Frame()
 	inst3.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'n', Text: "n"}})
+
 	if dec3.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on 'n', got %v", dec3)
 	}
@@ -216,6 +228,7 @@ func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 	req := api.PermissionRequest{ID: "write", ToolName: "write", Action: api.ActionWrite, Safety: api.SafetySafe}
 	e := key.Key{Code: 'e', Text: "e"}
 	down := key.Key{Code: key.KeyDown}
+
 	enter := key.Key{Code: key.KeyEnter}
 	for _, tt := range []struct {
 		name    string
@@ -230,6 +243,7 @@ func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var accepted, decisions int
+
 			props := PermissionPromptProps{
 				Request:    req,
 				OnDecision: func(api.PermissionRequest, api.PermissionDecision) { decisions++ },
@@ -242,15 +256,23 @@ func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 					accepted++
 				}
 			}
+
 			app := testutils.NewApp(t, PermissionPrompt(props), 100, 24)
 			if out := app.Text(); strings.Contains(out, "Yes, and switch to accept_edits") != tt.enabled {
 				t.Errorf("want accept edits option present=%t, got:\n%s", tt.enabled, out)
 			}
+
 			for _, k := range tt.keys {
 				app.Press(k)
 			}
+
 			if accepted != tt.want || decisions != 0 {
-				t.Errorf("accept edits called %d times (want %d), regular decision called %d times", accepted, tt.want, decisions)
+				t.Errorf(
+					"accept edits called %d times (want %d), regular decision called %d times",
+					accepted,
+					tt.want,
+					decisions,
+				)
 			}
 		})
 	}
@@ -289,6 +311,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	inst1.Frame()
 	// Press Enter
 	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+
 	if dec1.Kind != api.DecisionAllowSession || dec1.GrantPattern != "bash(git *)" || dec1.Scope != api.ScopeSession {
 		t.Errorf("expected pattern 2 selected via Enter, got %+v", dec1)
 	}
@@ -319,6 +342,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
 	inst2.Frame()
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+
 	if dec2.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on Deny row Enter, got %+v", dec2)
 	}
@@ -358,6 +382,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	if !strings.Contains(txt, "Feedback:") {
 		t.Errorf("expected Feedback: input on surface after 'r', got:\n%s", txt)
 	}
+
 	if !strings.Contains(txt, "enter Submit") || !strings.Contains(txt, "esc Cancel") {
 		t.Errorf("expected feedback KeyboardHint on surface, got:\n%s", txt)
 	}
@@ -370,6 +395,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	if strings.Contains(txt, "Feedback:") {
 		t.Errorf("expected Feedback: input to be dismissed after Escape, got:\n%s", txt)
 	}
+
 	if !strings.Contains(txt, "↑/↓ Navigate") {
 		t.Errorf("expected standard KeyboardHint restored after Escape, got:\n%s", txt)
 	}
@@ -416,6 +442,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 			Request: req,
 		})
 	})
+
 	inst2, err := trail.New(app2(), trail.WithBackend(b2))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -434,6 +461,7 @@ func TestPermissionPromptShowsExactGrant(t *testing.T) {
 		Request: api.PermissionRequest{GrantPatterns: []string{pattern}},
 	}), 170, 24)
 	app.Press(key.Key{Code: key.KeyDown})
+
 	out := app.Press(key.Key{Code: key.KeyTab})
 	if !strings.Contains(out, "Rule [project]") || !strings.Contains(out, pattern) {
 		t.Fatalf("missing exact grant details:\n%s", out)
@@ -464,8 +492,10 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 	store.ResetApp()
 	defer store.ResetApp()
 
-	longPattern := "bash(git commit --amend -m \"very very long commit message that exceeds sixty characters easily\" *)"
-	multiLineTarget := "git commit --amend -m \"feat(daemon): add fsutils\n\nDetailed multiline body\nwith additional instructions\nand notes\""
+	longPattern := "bash(git commit --amend -m \"very very long commit message that exceeds sixty " +
+		"characters easily\" *)"
+	multiLineTarget := "git commit --amend -m \"feat(daemon): add fsutils\n\nDetailed multiline body\n" +
+		"with additional instructions\nand notes\""
 
 	req := api.PermissionRequest{
 		ID:            "req-multiline",
@@ -497,6 +527,7 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 	if !strings.Contains(out, expectedTargetSub) {
 		t.Errorf("expected compacted target %q in surface output, got:\n%s", expectedTargetSub, out)
 	}
+
 	if strings.Contains(out, "Detailed multiline body\n") {
 		t.Errorf("expected no raw newlines in subtitle output, got:\n%s", out)
 	}

@@ -52,25 +52,30 @@ func (attachmentRefParser) Trigger() []byte { return []byte{'@', '['} }
 
 func (attachmentRefParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	refs := pc.Get(attachmentsContextKey).(attachmentRefs)
+
 	line, _ := block.PeekLine()
 	if len(line) > 0 && line[0] == '[' {
 		end := scanBracketRefEnd(line)
 		if end <= 0 {
 			return nil
 		}
+
 		rawToken := string(line[:end])
 		if att, ok := refs[rawToken]; ok && att.Kind == api.AttachmentMedia {
 			block.Advance(end)
+
 			target := "image.png"
 			if att.Media != nil && att.Media.DisplayName != "" {
 				target = att.Media.DisplayName
 			}
+
 			return &AttachmentRefNode{
 				RefType: "media",
 				Label:   strings.Trim(rawToken, "[]"),
 				Target:  target,
 			}
 		}
+
 		return nil
 	}
 	end := scanInlineRefEnd(line)
@@ -88,6 +93,7 @@ func (attachmentRefParser) Parse(_ ast.Node, block text.Reader, pc parser.Contex
 		}
 		label, symKind := labelFromValue(refType, value)
 		block.Advance(end)
+
 		return &AttachmentRefNode{
 			RefType: refType,
 			Label:   label,
@@ -96,6 +102,7 @@ func (attachmentRefParser) Parse(_ ast.Node, block text.Reader, pc parser.Contex
 			IsDir:   refType == "file" && strings.HasSuffix(value, "/"),
 		}
 	}
+
 	return nil
 }
 
@@ -104,6 +111,7 @@ func (refs attachmentRefs) matchAttachment(rawToken string) (*AttachmentRefNode,
 		return nil, 0
 	}
 	trimmed := strings.TrimRight(rawToken, ".,;:!?)]}")
+
 	att, advance, ok := refs.lookup(rawToken, trimmed)
 	if !ok {
 		return nil, 0
@@ -111,6 +119,7 @@ func (refs attachmentRefs) matchAttachment(rawToken string) (*AttachmentRefNode,
 	refType := cmp.Or(string(att.Kind), "file")
 	tokenText := rawToken[:advance]
 	var label string
+
 	switch att.Kind {
 	case api.AttachmentFile:
 		label = strings.TrimPrefix(tokenText, "@file:")
@@ -120,6 +129,7 @@ func (refs attachmentRefs) matchAttachment(rawToken string) (*AttachmentRefNode,
 	default:
 		label = strings.TrimPrefix(strings.TrimPrefix(tokenText, "@"+refType+":"), "@")
 	}
+
 	return &AttachmentRefNode{
 		RefType: refType,
 		Label:   label,
@@ -132,16 +142,19 @@ func (refs attachmentRefs) lookup(rawToken, trimmed string) (api.Attachment, int
 	if att, ok := refs[rawToken]; ok {
 		return att, len(rawToken), true
 	}
+
 	if trimmed != rawToken {
 		if att, ok := refs[trimmed]; ok {
 			return att, len(trimmed), true
 		}
 	}
+
 	if base, _, hasHash := strings.Cut(trimmed, "#"); hasHash {
 		if att, ok := refs[base]; ok {
 			return att, len(trimmed), true
 		}
 	}
+
 	return api.Attachment{}, 0, false
 }
 
@@ -153,10 +166,12 @@ func scanBracketRefEnd(line []byte) int {
 		if line[i] == '\n' || line[i] == '\r' {
 			return 0
 		}
+
 		if line[i] == ']' {
 			return i + 1
 		}
 	}
+
 	return 0
 }
 
@@ -171,11 +186,13 @@ func scanInlineRefEnd(line []byte) int {
 			}
 			end++
 		}
+
 		if end < len(line) && line[end] == q {
 			end++
 			for end < len(line) && !isInlineSpace(line[end]) {
 				end++
 			}
+
 			return end
 		}
 	}
@@ -183,6 +200,7 @@ func scanInlineRefEnd(line []byte) int {
 	for end < len(line) && !isInlineSpace(line[end]) {
 		end++
 	}
+
 	return end
 }
 
@@ -196,11 +214,13 @@ func labelFromValue(refType, value string) (label, symKind string) {
 		if before, _, ok := strings.Cut(value, "#"); ok {
 			value = before
 		}
+
 		return filepath.Base(value), ""
 	case "sym":
 		if idx := strings.LastIndex(value, ":"); idx != -1 {
 			return value[:idx], value[idx+1:]
 		}
+
 		return value, ""
 	default:
 		return value, ""

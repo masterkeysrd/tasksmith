@@ -33,11 +33,14 @@ func (s *stubImageClipboard) ListFormats() *promise.Promise[[]string] {
 		if s.text != "" {
 			return promise.Resolved([]string{"image/png", "text/plain"})
 		}
+
 		return promise.Resolved([]string{"image/png"})
 	}
+
 	if s.text != "" {
 		return promise.Resolved([]string{"text/plain"})
 	}
+
 	return promise.Resolved([]string(nil))
 }
 
@@ -57,13 +60,16 @@ func (s *stubImageClipboard) Read(mime string) *promise.Promise[[]byte] {
 	if mime == "text/plain" {
 		return promise.Resolved([]byte(s.text))
 	}
+
 	if !strings.HasPrefix(mime, "image/") {
 		return promise.Resolved([]byte(nil))
 	}
+
 	cur := int(s.idx.Load()) - 1
 	if cur < 0 || cur >= len(s.images) {
 		return promise.Resolved([]byte(nil))
 	}
+
 	return promise.Resolved(s.images[cur])
 }
 
@@ -75,6 +81,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
 	store.ResetSession()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 	defer store.ResetSession()
@@ -102,6 +109,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			inst.Frame()
+
 			surf := testutils.SurfaceText(b)
 			if strings.Contains(surf, substr) {
 				return surf
@@ -109,12 +117,15 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, testutils.SurfaceText(b))
+
 		return ""
 	}
+
 	surf := waitForSurface("[Image #1]")
 	if !strings.Contains(surf, "Image #1 · 12 B") {
 		t.Fatalf("expected inline staged pill in composer, got:\n%s", surf)
 	}
+
 	if strings.Contains(surf, "tail-text") {
 		t.Fatalf("expected text/plain not to be pasted alongside image, got:\n%s", surf)
 	}
@@ -122,6 +133,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	// Alt+V pastes a second image as [Image #2] pill, still suppressing text/plain.
 	typeText(inst, "and ")
 	pressKey(inst, 'v', key.ModAlt)
+
 	surf = waitForSurface("[Image #2]")
 	if strings.Contains(surf, "tail-text") {
 		t.Fatalf("expected text/plain not to be pasted alongside second image, got:\n%s", surf)
@@ -132,12 +144,16 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	waitForSurface("tail-text")
 
 	pressKey(inst, key.KeyEnter, 0)
-	if !strings.Contains(submittedText, "[Image #1]") || !strings.Contains(submittedText, "[Image #2]") || !strings.Contains(submittedText, "tail-text") {
+
+	if !strings.Contains(submittedText, "[Image #1]") || !strings.Contains(submittedText, "[Image #2]") ||
+		!strings.Contains(submittedText, "tail-text") {
 		t.Fatalf("submittedText = %q", submittedText)
 	}
+
 	if len(submittedAtts) != 2 {
 		t.Fatalf("expected 2 media attachments, got %+v", submittedAtts)
 	}
+
 	for i, att := range submittedAtts {
 		if att.Kind != api.AttachmentMedia || att.Media == nil || att.Media.MIMEType != "image/png" {
 			t.Fatalf("attachment %d = %+v, want AttachmentMedia image/png", i, att)
@@ -154,6 +170,7 @@ func (s *staticMapClipboard) ListFormats() *promise.Promise[[]string] {
 	for k := range s.items {
 		out = append(out, k)
 	}
+
 	return promise.Resolved(out)
 }
 
@@ -179,21 +196,25 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
 	store.ResetSession()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 	defer store.ResetSession()
 
 	dir := t.TempDir()
+
 	notesPath := filepath.Join(dir, "notes.txt")
 	if err := os.WriteFile(notesPath, []byte("plain notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	photoPath := filepath.Join(dir, "photo.png")
+
 	photoBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 9, 9, 9, 9}
 	if err := os.WriteFile(photoPath, photoBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	dropPath := filepath.Join(dir, "my drop.png")
+
 	dropBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 7, 7, 7, 7, 7}
 	if err := os.WriteFile(dropPath, dropBytes, 0o644); err != nil {
 		t.Fatal(err)
@@ -214,6 +235,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 		for time.Now().Before(deadline) {
 			inst.Frame()
 			surf := testutils.SurfaceText(b)
+
 			flat := strings.ReplaceAll(surf, "\n  ", "")
 			if strings.Contains(surf, substr) || strings.Contains(flat, substr) {
 				return surf
@@ -221,6 +243,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, testutils.SurfaceText(b))
+
 		return ""
 	}
 
@@ -235,6 +258,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	}
 	inst.Engine().Document().SetClipboardProvider(cb)
 	pressKey(inst, 'v', key.ModCtrl)
+
 	surf := waitForSurface("notes.txt")
 	if strings.Contains(surf, "[Image #1]") {
 		t.Fatalf("must not attach Finder icon for non-image file:\n%s", surf)
@@ -248,6 +272,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	}
 	typeText(inst, " ")
 	pressKey(inst, 'v', key.ModCtrl)
+
 	surf = waitForSurface("[Image #1]")
 	if strings.Contains(surf, "photo.png") {
 		t.Fatalf("must not paste filename text alongside image:\n%s", surf)
@@ -256,6 +281,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	// 3. Drag-and-drop (RawBracketedPaste) of a shell-escaped image path on disk.
 	escapedDrop := strings.ReplaceAll(dropPath, " ", `\ `) + " "
 	inst.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: escapedDrop})
+
 	surf = waitForSurface("[Image #2]")
 	if strings.Contains(surf, "my drop.png") {
 		t.Fatalf("must not paste raw dropped path for image:\n%s", surf)
@@ -267,23 +293,42 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 		"image/png": finderIconBytes,
 	}
 	inst.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: notesPath})
+
 	surf = waitForSurface(notesPath)
 	if strings.Contains(surf, "[Image #3]") {
 		t.Fatalf("must not hijack non-image drop with stale clipboard image:\n%s", surf)
 	}
 
 	pressKey(inst, key.KeyEnter, 0)
-	if !strings.Contains(submittedText, "notes.txt") || !strings.Contains(submittedText, "[Image #1]") || !strings.Contains(submittedText, "[Image #2]") || !strings.Contains(submittedText, notesPath) {
+
+	if !strings.Contains(submittedText, "notes.txt") || !strings.Contains(submittedText, "[Image #1]") ||
+		!strings.Contains(submittedText, "[Image #2]") ||
+		!strings.Contains(submittedText, notesPath) {
 		t.Fatalf("submittedText = %q", submittedText)
 	}
+
 	if len(submittedAtts) != 2 {
 		t.Fatalf("expected 2 media attachments, got %+v", submittedAtts)
 	}
-	if submittedAtts[0].Media.DisplayName != "photo.png" || submittedAtts[0].Media.SHA256 != hash.SHA256Hex(photoBytes) || submittedAtts[0].Media.ByteSize != int64(len(photoBytes)) {
-		t.Fatalf("att[0] = %+v, want DisplayName=photo.png SHA256=%s", submittedAtts[0].Media, hash.SHA256Hex(photoBytes))
+
+	if submittedAtts[0].Media.DisplayName != "photo.png" ||
+		submittedAtts[0].Media.SHA256 != hash.SHA256Hex(photoBytes) ||
+		submittedAtts[0].Media.ByteSize != int64(len(photoBytes)) {
+		t.Fatalf(
+			"att[0] = %+v, want DisplayName=photo.png SHA256=%s",
+			submittedAtts[0].Media,
+			hash.SHA256Hex(photoBytes),
+		)
 	}
-	if submittedAtts[1].Media.DisplayName != "my drop.png" || submittedAtts[1].Media.SHA256 != hash.SHA256Hex(dropBytes) || submittedAtts[1].Media.ByteSize != int64(len(dropBytes)) {
-		t.Fatalf("att[1] = %+v, want DisplayName=my drop.png SHA256=%s", submittedAtts[1].Media, hash.SHA256Hex(dropBytes))
+
+	if submittedAtts[1].Media.DisplayName != "my drop.png" ||
+		submittedAtts[1].Media.SHA256 != hash.SHA256Hex(dropBytes) ||
+		submittedAtts[1].Media.ByteSize != int64(len(dropBytes)) {
+		t.Fatalf(
+			"att[1] = %+v, want DisplayName=my drop.png SHA256=%s",
+			submittedAtts[1].Media,
+			hash.SHA256Hex(dropBytes),
+		)
 	}
 }
 
@@ -298,6 +343,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Modality: "pdf",
 			Pages:    "1-10",
 		})
+
 		rendered := testutils.Render(t, ViewToolWidget(ViewToolWidgetProps{
 			Tool: store.ToolPart{
 				ID:     "call-1",
@@ -319,6 +365,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 		if strings.Contains(rendered, "0 lines") {
 			t.Fatalf("ViewToolWidget must not show 0 lines for media:\n%s", rendered)
 		}
+
 		if !strings.Contains(rendered, "application/pdf, 142 KB, pages 1-10") {
 			t.Fatalf("ViewToolWidget missing media metadata:\n%s", rendered)
 		}
@@ -334,6 +381,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Modality: "image",
 			Omitted:  true,
 		})
+
 		rendered := testutils.Render(t, ViewToolWidget(ViewToolWidgetProps{
 			Tool: store.ToolPart{
 				ID:     "call-2",
@@ -351,6 +399,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 		if !strings.Contains(rendered, "image/png, 12 B, omitted") {
 			t.Fatalf("ViewToolWidget missing omitted suffix:\n%s", rendered)
 		}
+
 		if !strings.Contains(rendered, "does not support image input") {
 			t.Fatalf("ViewToolWidget missing omitted warning subline:\n%s", rendered)
 		}
@@ -360,6 +409,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	var forced, canceled bool
 	env := testutils.NewEnv(t, 100, 20)
+
 	out := env.Render(ModelSwitchPrompt(ModelSwitchPromptProps{
 		Request: store.ModelSwitchRequest{
 			Model:             "local/llama",
@@ -371,12 +421,14 @@ func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	if !strings.Contains(out, "local/llama does not support image, pdf used in this session") {
 		t.Fatalf("missing capability warning in ModelSwitchPrompt:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Switch anyway") || !strings.Contains(out, "Cancel") {
 		t.Fatalf("missing confirmation options in ModelSwitchPrompt:\n%s", out)
 	}
 
 	// Default first option is "Switch anyway" -> Enter triggers OnForce.
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if !forced || canceled {
 		t.Fatalf("after Enter: forced=%v canceled=%v, want forced=true", forced, canceled)
 	}
@@ -384,6 +436,7 @@ func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	// Esc triggers OnCancel.
 	forced = false
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if !canceled || forced {
 		t.Fatalf("after Esc: forced=%v canceled=%v, want canceled=true", forced, canceled)
 	}

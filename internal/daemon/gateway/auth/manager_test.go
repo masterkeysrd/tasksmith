@@ -50,6 +50,7 @@ func (d *managerFakeBrowserDriver) LoginLabel() string {
 	if d.label != "" {
 		return d.label
 	}
+
 	return "Fake browser sign-in"
 }
 
@@ -63,6 +64,7 @@ func (d *managerFakeBrowserDriver) Logout() (bool, error) {
 	if d.logout != nil {
 		return d.logout()
 	}
+
 	return false, nil
 }
 
@@ -73,18 +75,21 @@ func (d *managerFakeBrowserDriver) Close() error {
 
 func awaitChannel[T any](t *testing.T, ch <-chan T, operation string) T {
 	t.Helper()
+
 	select {
 	case value := <-ch:
 		return value
 	case <-time.After(5 * time.Second):
 		t.Fatalf("timed out waiting for %s", operation)
 		var zero T
+
 		return zero
 	}
 }
 
 func assertBrowserWriteLocked(t *testing.T, m *Manager, provider string) {
 	t.Helper()
+
 	mu := m.browserWriteLock(provider)
 	if mu.TryLock() {
 		mu.Unlock()
@@ -97,7 +102,12 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"Bearer","expires_in":3600}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"Bearer",` +
+					`"expires_in":3600}`,
+			),
+		)
 	}))
 	defer tokenSrv.Close()
 
@@ -122,15 +132,19 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 	if !mgr.HasOAuth("pkce") || !mgr.HasOAuth("browser") || mgr.HasOAuth("unknown") {
 		t.Fatal("unexpected HasOAuth results")
 	}
+
 	if mgr.IsCanonicalBrowserOnly("pkce") || !mgr.IsCanonicalBrowserOnly("browser") {
 		t.Fatal("unexpected IsCanonicalBrowserOnly results")
 	}
+
 	if mgr.LoginLabel("browser") != "Continue with Fake" || mgr.LoginLabel("pkce") != "" {
 		t.Fatal("unexpected LoginLabel results")
 	}
+
 	if acct, ok := mgr.Account("browser", "browser"); !ok || acct != "browser@example.test" {
 		t.Fatalf("browser Account = (%q, %t)", acct, ok)
 	}
+
 	if rev := mgr.CredentialRevision("browser", "browser"); rev != "rev-1" {
 		t.Fatalf("browser CredentialRevision = %q", rev)
 	}
@@ -139,28 +153,35 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 	if _, err := mgr.Complete(ctx, "pkce", "code=early"); !errors.Is(err, ErrNoFlowInProgress) {
 		t.Fatalf("Complete before Start = %v, want ErrNoFlowInProgress", err)
 	}
+
 	if _, err := mgr.Complete(ctx, "browser", "code=x"); !errors.Is(err, ErrBrowserHostOnly) {
 		t.Fatalf("Complete browser driver = %v, want ErrBrowserHostOnly", err)
 	}
+
 	if _, err := mgr.Start(ctx, "unknown"); !errors.Is(err, ErrUnsupportedProvider) {
 		t.Fatalf("Start unknown = %v, want ErrUnsupportedProvider", err)
 	}
 
 	started, err := mgr.Start(ctx, "pkce")
-	if err != nil || started.Status != "authorizing" || !strings.HasPrefix(started.AuthURL, "https://authorize.invalid/authorize?") {
+	if err != nil || started.Status != "authorizing" ||
+		!strings.HasPrefix(started.AuthURL, "https://authorize.invalid/authorize?") {
 		t.Fatalf("Start(pkce) = %+v, %v", started, err)
 	}
 	state, _, _ := strings.Cut(strings.SplitN(started.AuthURL, "state=", 2)[1], "&")
+
 	done, err := mgr.Complete(ctx, "pkce", "http://localhost:0/callback?code=the-code&state="+state)
 	if err != nil || done.Status != "authenticated" || done.Account != "pkce@example.test" {
 		t.Fatalf("Complete(pkce) = %+v, %v", done, err)
 	}
+
 	if authHooks.Load() != 1 {
 		t.Fatalf("OnAuthenticated calls = %d, want 1", authHooks.Load())
 	}
+
 	if acct, ok := mgr.Account("pkce", "pkce"); !ok || acct != "pkce@example.test" {
 		t.Fatalf("pkce Account after Complete = (%q, %t)", acct, ok)
 	}
+
 	if rev := mgr.CredentialRevision("pkce", "pkce"); rev == "" || rev == "missing" {
 		t.Fatalf("pkce CredentialRevision after Complete = %q", rev)
 	}
@@ -169,6 +190,7 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 	if err != nil || !deleted {
 		t.Fatalf("Logout(pkce) = (%t, %v), want (true, nil)", deleted, err)
 	}
+
 	if _, ok := mgr.Account("pkce", "pkce"); ok {
 		t.Fatal("pkce account still present after Logout")
 	}
@@ -195,6 +217,7 @@ func TestManagerFlowCancellationKeepsOutcome(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Close() })
 
 	ctx := t.Context()
+
 	snap, err := mgr.beginPKCEFlow("keepoutcome", driver)
 	if err != nil {
 		t.Fatalf("beginPKCEFlow: %v", err)
@@ -208,6 +231,7 @@ func TestManagerFlowCancellationKeepsOutcome(t *testing.T) {
 	if !flow.claim() {
 		t.Fatal("first completion should claim the flow")
 	}
+
 	if flow.claim() {
 		t.Fatal("a claimed flow must not be claimable again")
 	}
@@ -230,6 +254,7 @@ func TestLogoutDuringManualExchange(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(entered)
 		<-release
@@ -241,22 +266,26 @@ func TestLogoutDuringManualExchange(t *testing.T) {
 
 	driver := managerFakeOAuthDriver{tokenURL: server.URL, account: "old"}
 	mgr := NewManager(ManagerConfig{OAuthDrivers: map[string]OAuthDriver{"pkce": driver}})
+
 	started, err := mgr.Start(t.Context(), "pkce")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state, _, _ := strings.Cut(strings.SplitN(started.AuthURL, "state=", 2)[1], "&")
 	done := make(chan error, 1)
+
 	go func() {
 		_, err := mgr.Complete(t.Context(), "pkce", "http://localhost/callback?code=test&state="+state)
 		done <- err
 	}()
 
 	awaitChannel(t, entered, "manual exchange")
+
 	if _, err := mgr.Logout("pkce", "pkce"); err != nil {
 		t.Fatal(err)
 	}
 	unblock()
+
 	if err := awaitChannel(t, done, "manual completion"); err == nil || HasProviderToken("pkce") {
 		t.Fatal("stale manual exchange survived logout", err)
 	}
@@ -280,13 +309,16 @@ func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 				authorize: func(ctx context.Context) (func() (string, error), error) {
 					if callCount.Add(1) == 1 {
 						firstCtx <- ctx
+
 						return func() (string, error) {
 							defer close(commitFinished)
 							close(commitEntered)
 							<-release
+
 							return "old@example.test", nil
 						}, nil
 					}
+
 					return func() (string, error) {
 						select {
 						case <-commitFinished:
@@ -311,6 +343,7 @@ func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 		t.Fatalf("Start(provider) = %+v, %v", snap, err)
 	}
 	awaitChannel(t, commitEntered, "first commit entry")
+
 	if snap, err := mgr.Status(provider); err != nil || snap.Status != "authorizing" {
 		t.Fatalf("Status(provider) = %+v, %v", snap, err)
 	}
@@ -327,9 +360,11 @@ func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 	otherFlow := mgr.flows[other]
 	mgr.mu.Unlock()
 	awaitChannel(t, otherFlow.settled, "other provider commit")
+
 	if snap, err := mgr.Status(other); err != nil || snap.Status != "authenticated" {
 		t.Fatalf("Status(other) = %+v, %v", snap, err)
 	}
+
 	if deleted, err := mgr.Logout(other, other); err != nil || !deleted {
 		t.Fatalf("Logout(other) = %t, %v", deleted, err)
 	}
@@ -345,9 +380,11 @@ func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 	unblock()
 	awaitChannel(t, first.settled, "replaced flow settlement")
 	awaitChannel(t, second.settled, "replacement flow settlement")
+
 	if out := first.snapshot(); out.Status != "error" || out.Error != context.Canceled.Error() {
 		t.Fatalf("replaced flow = %+v; want canceled", out)
 	}
+
 	if out := second.snapshot(); out.Status != "authenticated" || out.Account != "new@example.test" {
 		t.Fatalf("replacement flow = %+v; want authenticated as new@example.test", out)
 	}
@@ -380,6 +417,7 @@ func TestManagerBrowserAuthStartDuringLogout(t *testing.T) {
 					defer close(logoutFinished)
 					close(logoutEntered)
 					<-release
+
 					return true, nil
 				},
 			},
@@ -388,29 +426,35 @@ func TestManagerBrowserAuthStartDuringLogout(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Close() })
 
 	logoutDone := make(chan error, 1)
+
 	go func() {
 		_, err := mgr.Logout(provider, provider)
 		logoutDone <- err
 	}()
 	awaitChannel(t, logoutEntered, "logout entry")
+
 	if snap, err := mgr.Status(provider); err != nil || snap.Status != "idle" {
 		t.Fatalf("Status during logout = %+v, %v", snap, err)
 	}
 	assertBrowserWriteLocked(t, mgr, provider)
+
 	if snap, err := mgr.Start(ctx, provider); err != nil || snap.Status != "authorizing" {
 		t.Fatalf("Start during logout = %+v, %v", snap, err)
 	}
 	mgr.mu.Lock()
 	flow := mgr.flows[provider]
 	mgr.mu.Unlock()
+
 	if snap, err := mgr.Status(provider); err != nil || snap.Status != "authorizing" {
 		t.Fatalf("Status after Start = %+v, %v", snap, err)
 	}
 	unblock()
+
 	if err := awaitChannel(t, logoutDone, "logout completion"); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
 	awaitChannel(t, flow.settled, "new flow settlement")
+
 	if out := flow.snapshot(); out.Status != "authenticated" || out.Account != "new@example.test" {
 		t.Fatalf("flow started during logout = %+v; want authenticated as new@example.test", out)
 	}
@@ -426,6 +470,7 @@ func TestManagerBrowserAuthDiscardsResultAfterLogout(t *testing.T) {
 			provider: &managerFakeBrowserDriver{
 				authorize: func(context.Context) (func() (string, error), error) {
 					<-release
+
 					return func() (string, error) {
 						committed = true
 						return "signed-in@example.test", nil
@@ -448,9 +493,11 @@ func TestManagerBrowserAuthDiscardsResultAfterLogout(t *testing.T) {
 	deleted, err := mgr.Logout(provider, provider)
 	close(release)
 	awaitChannel(t, flow.settled, "canceled flow settlement")
+
 	if err != nil || deleted {
 		t.Fatalf("Logout = %t, %v; want false, nil", deleted, err)
 	}
+
 	if committed {
 		t.Fatal("a canceled browser flow committed the registration")
 	}

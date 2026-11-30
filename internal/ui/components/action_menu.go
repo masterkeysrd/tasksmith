@@ -40,17 +40,21 @@ func MenuDigit(k key.Key) int {
 	if k.Mod != 0 {
 		return 0
 	}
+
 	text := k.Text
 	if text == "" && k.Code >= '1' && k.Code <= '9' {
 		text = string(k.Code)
 	}
+
 	if utf8.RuneCountInString(text) != 1 {
 		return 0
 	}
+
 	digit, _ := utf8.DecodeRuneInString(text)
 	if digit < '1' || digit > '9' {
 		return 0
 	}
+
 	return int(digit - '0')
 }
 
@@ -58,17 +62,21 @@ func matchMenuShortcut(input string, k event.KeyEvent, shortcut string) bool {
 	if shortcut == "" {
 		return false
 	}
+
 	if utf8.RuneCountInString(shortcut) == 1 {
 		if k.Mod&^(key.ModShift|key.ModCapsLock) != 0 {
 			return false
 		}
+
 		r, _ := utf8.DecodeRuneInString(shortcut)
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
 			return strings.EqualFold(input, shortcut) ||
 				k.MatchString(strings.ToLower(shortcut), strings.ToUpper(shortcut))
 		}
+
 		return input == shortcut || k.MatchString(shortcut)
 	}
+
 	return k.MatchString(shortcut)
 }
 
@@ -76,6 +84,7 @@ func actionMenuDisplayLabel(index int, item ActionMenuItem, numbered bool) strin
 	if numbered {
 		return fmt.Sprintf("%d. %s", index+1, item.Label)
 	}
+
 	return item.Label
 }
 
@@ -95,6 +104,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 		if props.Selected == nil {
 			cursor.Set(next)
 		}
+
 		if next != cur && props.OnChange != nil {
 			props.OnChange(next)
 		}
@@ -108,9 +118,11 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 		for i, item := range props.Items {
 			if matchMenuShortcut(input, k, item.Shortcut) {
 				setIndex(i)
+
 				if props.OnSelect != nil {
 					props.OnSelect(i, item)
 				}
+
 				return
 			}
 		}
@@ -119,9 +131,11 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 			if d := MenuDigit(k.Key); d >= 1 && d <= len(props.Items) {
 				idx := d - 1
 				setIndex(idx)
+
 				if props.OnSelect != nil {
 					props.OnSelect(idx, props.Items[idx])
 				}
+
 				return
 			}
 		}
@@ -130,6 +144,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 			if next != cur {
 				setIndex(next)
 			}
+
 			return
 		}
 
@@ -143,6 +158,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 	}
 
 	selectedStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
+
 	unselectedStyle := style.S().Foreground(scheme.Color.Text.Primary).WhiteSpace(style.WhiteSpacePreWrap)
 	if props.UnselectedStyle != nil {
 		unselectedStyle = *props.UnselectedStyle
@@ -150,10 +166,12 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 	defaultBadgeStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePre)
 
 	maxLabelWidth := 0
+
 	for i, item := range props.Items {
 		if item.Badge == "" {
 			continue
 		}
+
 		w := utf8.RuneCountInString(actionMenuDisplayLabel(i, item, props.Numbered))
 		if w > maxLabelWidth {
 			maxLabelWidth = w
@@ -171,6 +189,7 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 		prefix := "  "
 		rowStyle := unselectedStyle
 		prefixStyle := unselectedStyle.WhiteSpace(style.WhiteSpacePre)
+
 		if i == cur {
 			prefix = "❯ "
 			rowStyle = selectedStyle
@@ -178,16 +197,22 @@ var ActionMenu = trail.FC("ActionMenu", func(props ActionMenuProps) trail.Node {
 		}
 
 		var spans []trail.Node
+
 		if item.Badge != "" {
 			padLen := max(maxLabelWidth-utf8.RuneCountInString(displayLabel)+3, 1)
 			padding := strings.Repeat(" ", padLen)
+
 			badgeSty := defaultBadgeStyle
 			if item.BadgeStyle != nil {
 				badgeSty = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
 			}
-			spans = append(spans,
+			spans = append(
+				spans,
 				trail.Span(trail.SpanProps{Style: prefixStyle}, trail.Text(indentStr+prefix)),
-				trail.Span(trail.SpanProps{Style: rowStyle.WhiteSpace(style.WhiteSpacePre)}, trail.Text(displayLabel+padding)),
+				trail.Span(
+					trail.SpanProps{Style: rowStyle.WhiteSpace(style.WhiteSpacePre)},
+					trail.Text(displayLabel+padding),
+				),
 				trail.Span(trail.SpanProps{Style: badgeSty}, trail.Text(item.Badge)),
 			)
 		} else {

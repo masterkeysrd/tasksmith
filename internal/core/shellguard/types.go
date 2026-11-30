@@ -19,17 +19,18 @@ type ParsedCommand struct {
 	precedingOperator string
 	negated           bool
 	group             *CommandChain
-	Env               []EnvVar        // Environment variable assignments, e.g. PORT=8080
-	Executable        string          // Command executable, e.g. "git", "npm", "sudo"
-	Args              []string        // Arguments, e.g. ["commit", "-m", "hello"]
-	ArgsIsDynamic     []bool          // Indicates if the corresponding argument contains variables/subshells
-	Redirects         []Redirect      // Parsed redirects, e.g. > out.log
-	SubCommand        *ParsedCommand  // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
-	SubChain          *CommandChain   // Full parsed sub-chain for multi-command wrapper invocations (e.g., bash -c "a && b")
-	Subshell          *CommandChain   // Isolated subshell command chain for (...) nodes
-	SubstCommands     []ParsedCommand // Commands extracted from command substitutions $(...) or `...`
-	HasCmdSubst       bool            // True if the command uses $(...) or `...`
-	Raw               string          // Raw command string (populated for collapsed compound summary commands)
+	Env               []EnvVar       // Environment variable assignments, e.g. PORT=8080
+	Executable        string         // Command executable, e.g. "git", "npm", "sudo"
+	Args              []string       // Arguments, e.g. ["commit", "-m", "hello"]
+	ArgsIsDynamic     []bool         // Indicates if the corresponding argument contains variables/subshells
+	Redirects         []Redirect     // Parsed redirects, e.g. > out.log
+	SubCommand        *ParsedCommand // Recursive sub-command (if executable is a wrapper like sudo, npx, bash -c)
+	// Full parsed sub-chain for multi-command wrapper invocations (e.g., bash -c "a && b")
+	SubChain      *CommandChain
+	Subshell      *CommandChain   // Isolated subshell command chain for (...) nodes
+	SubstCommands []ParsedCommand // Commands extracted from command substitutions $(...) or `...`
+	HasCmdSubst   bool            // True if the command uses $(...) or `...`
+	Raw           string          // Raw command string (populated for collapsed compound summary commands)
 }
 
 // EnvVar represents a shell variable assignment prefixing a command.
@@ -51,12 +52,13 @@ type Redirect struct {
 type TargetMode uint8
 
 const (
-	TargetsAll           TargetMode = iota // All positional args are paths (default)
-	TargetsNone                            // Positional args are never paths (echo, printf, sleep, etc.)
-	TargetsSkipFirst                       // First positional arg is pattern/script/mode; rest are paths (grep, rg, sed, chmod, chown, jq, yq)
-	TargetsLast                            // Only the last positional arg is the destination path (cp)
-	TargetsAfterDashDash                   // Only positional args after "--" are paths (git ref commands)
-	TargetsPredicateStop                   // Positional args before the first "-" predicate/operator are paths (find)
+	TargetsAll  TargetMode = iota // All positional args are paths (default)
+	TargetsNone                   // Positional args are never paths (echo, printf, sleep, etc.)
+	// First positional arg is pattern/script/mode; rest are paths (grep, rg, sed, chmod, chown, jq, yq)
+	TargetsSkipFirst
+	TargetsLast          // Only the last positional arg is the destination path (cp)
+	TargetsAfterDashDash // Only positional args after "--" are paths (git ref commands)
+	TargetsPredicateStop // Positional args before the first "-" predicate/operator are paths (find)
 )
 
 // Policy defines the declarative ruleset for command classification and argument
@@ -70,8 +72,9 @@ type Policy struct {
 type CommandRule struct {
 	DefaultCategory api.ActionType
 	TargetMode      TargetMode
-	ValueFlags      []string              // Flags that consume the next arg as a non-path value (e.g. "-m", "-e", "-n")
-	PathFlags       []string              // Flags that consume the next arg as a path target (e.g. "-C", "-f", "--file")
+	ValueFlags      []string // Flags that consume the next arg as a non-path value (e.g. "-m", "-e", "-n")
+	// Flags that consume the next arg as a path target (e.g. "-C", "-f", "--file")
+	PathFlags       []string
 	SubcommandModes map[string]TargetMode // Optional per-subcommand TargetMode override (e.g. for git subcommands)
 	ArgRules        []ArgRule
 }

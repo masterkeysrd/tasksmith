@@ -27,6 +27,7 @@ func (r *Registry) handleSandbox(args []string) error {
 	if len(args) > 0 {
 		return errors.New("/sandbox does not accept arguments")
 	}
+
 	c := r.store.Client()
 	if c == nil {
 		r.store.AppendNotice("Client unavailable.")
@@ -37,6 +38,7 @@ func (r *Registry) handleSandbox(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: SandboxBrowser,
 	})
+
 	return nil
 }
 
@@ -78,19 +80,26 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 	errMsg, setErrMsg := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
 
-	sandboxQuery := wind.Use("sandbox", promise.WrapWithProps(func(ctx context.Context, _ string) (api.SandboxResponse, error) {
-		if c == nil {
-			return api.SandboxResponse{}, errors.New("client unavailable")
-		}
-		resp, err := c.GetSandbox(ctx)
-		if err != nil {
-			return api.SandboxResponse{}, err
-		}
-		if resp == nil {
-			return api.SandboxResponse{}, nil
-		}
-		return *resp, nil
-	}), wind.Options{Enabled: c != nil})
+	sandboxQuery := wind.Use(
+		"sandbox",
+		promise.WrapWithProps(func(ctx context.Context, _ string) (api.SandboxResponse, error) {
+			if c == nil {
+				return api.SandboxResponse{}, errors.New("client unavailable")
+			}
+
+			resp, err := c.GetSandbox(ctx)
+			if err != nil {
+				return api.SandboxResponse{}, err
+			}
+
+			if resp == nil {
+				return api.SandboxResponse{}, nil
+			}
+
+			return *resp, nil
+		}),
+		wind.Options{Enabled: c != nil},
+	)
 
 	updateMutation := wind.UseMutation(func(ctx context.Context, p sandboxUpdateParams) *promise.Promise[any] {
 		return promise.Wrap(func(ctx context.Context) (any, error) {
@@ -98,6 +107,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 				return nil, errors.New("client unavailable")
 			}
 			_, err := c.UpdateSandbox(ctx, api.UpdateSandboxRequest{Scope: p.scope, Settings: p.settings})
+
 			return nil, err
 		})(ctx)
 	}, wind.MutationOptions[sandboxUpdateParams, any]{
@@ -116,11 +126,14 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 		if c == nil {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		if sandboxQuery.IsLoading {
 			return
 		}
+
 		if sandboxQuery.IsError {
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", sandboxQuery.Error.Error())
@@ -136,6 +149,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 	if sandboxQuery.IsLoading {
 		return loadingHint("Loading sandbox settings...")
 	}
+
 	if sandboxQuery.IsError {
 		return nil
 	}
@@ -148,6 +162,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 		if scope == api.ScopeGlobal {
 			return resp.Global.Clone()
 		}
+
 		return resp.Project.Clone()
 	}
 
@@ -165,6 +180,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 		},
 		OnToggleKnob: func(scope api.PermissionScope, knob components.SandboxPolicyKnob, value *bool) {
 			settings := scopeSettings(scope)
+
 			switch knob {
 			case components.KnobFailIfUnavailable:
 				settings.FailIfUnavailable = value
@@ -175,6 +191,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 			default:
 				setSaving(false)
 				setErrMsg(fmt.Sprintf("unknown sandbox setting %q", knob))
+
 				return
 			}
 			setSaving(true)
@@ -189,13 +206,16 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 		OnEditExcluded: func(scope api.PermissionScope, oldPattern, newPattern string) {
 			settings := scopeSettings(scope)
 			edited := make([]string, 0, len(settings.ExcludedCommands))
+
 			replaced := false
 			for _, p := range settings.ExcludedCommands {
 				if p == oldPattern && !replaced {
 					edited = append(edited, newPattern)
 					replaced = true
+
 					continue
 				}
+
 				if p == newPattern {
 					continue
 				}
@@ -207,6 +227,7 @@ var SandboxBrowser = trail.FC("SandboxBrowser", func(slotID string) trail.Node {
 		},
 		OnRemoveExcluded: func(scope api.PermissionScope, pattern string) {
 			settings := scopeSettings(scope)
+
 			kept := make([]string, 0, len(settings.ExcludedCommands))
 			for _, p := range settings.ExcludedCommands {
 				if p != pattern {

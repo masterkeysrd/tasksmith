@@ -75,10 +75,12 @@ const (
 // unwraps bracketed IPv6 literals ("[::1]" -> "::1").
 func normalizeProxyHost(raw string) string {
 	h := strings.ToLower(strings.TrimSpace(raw))
+
 	h = strings.TrimSuffix(h, ".")
 	if len(h) >= 2 && strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
 		h = h[1 : len(h)-1]
 	}
+
 	return h
 }
 
@@ -89,6 +91,7 @@ func splitProxyAddr(addr string) (host, port string, err error) {
 	if splitErr != nil {
 		return "", "", fmt.Errorf("sandbox: invalid proxy target %q: %w", addr, splitErr)
 	}
+
 	return normalizeProxyHost(h), p, nil
 }
 
@@ -103,12 +106,15 @@ func isBlockedProxyIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
+
 	if v4 := ip.To4(); v4 != nil && v4[0] == 0 {
 		return true
 	}
+
 	if ip.String() == awsIPv6Metadata {
 		return true
 	}
+
 	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
 		ip.IsLinkLocalMulticast() || ip.IsMulticast()
 }
@@ -132,11 +138,13 @@ func classifyProxyHost(policy ProxyPolicy, normalizedHost string) proxyDecision 
 			return proxyDecisionDeny
 		}
 	}
+
 	for _, pattern := range policy.AllowedDomains {
 		if matchHostPattern(normalizedHost, pattern) {
 			return proxyDecisionAllow
 		}
 	}
+
 	return proxyDecisionAsk
 }
 
@@ -151,11 +159,13 @@ func reservedIPWaived(policy ProxyPolicy, literalIP string) bool {
 	if want == "" {
 		return false
 	}
+
 	for _, pattern := range policy.AllowedDomains {
 		if canonicalProxyIP(pattern) == want {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -166,10 +176,12 @@ func canonicalProxyIP(raw string) string {
 	if h == "" {
 		return ""
 	}
+
 	ip := net.ParseIP(h)
 	if ip == nil {
 		return ""
 	}
+
 	return ip.String()
 }
 
@@ -183,6 +195,7 @@ type proxyState struct {
 func (st *proxyState) currentPolicy() ProxyPolicy {
 	st.policyMu.RLock()
 	defer st.policyMu.RUnlock()
+
 	return st.policy
 }
 
@@ -207,6 +220,7 @@ func newProxyDialer(st *proxyState, resolve LookupIP) *proxyDialer {
 	if resolve == nil {
 		resolve = net.DefaultResolver.LookupIPAddr
 	}
+
 	return &proxyDialer{
 		st: st,
 		dialer: &net.Dialer{
@@ -229,14 +243,17 @@ func (d *proxyDialer) dial(ctx context.Context, network, host, port string) (net
 		if approver == nil || *approver == nil {
 			return nil, fmt.Errorf("%w: %q is not in the sandbox network allowlist", ErrHostBlocked, host)
 		}
+
 		portNum, err := parseProxyPort(port)
 		if err != nil {
 			return nil, err
 		}
+
 		ok, err := (*approver).ApproveHost(ctx, host, portNum)
 		if err != nil {
 			return nil, err
 		}
+
 		if !ok {
 			return nil, fmt.Errorf("%w: host approval denied for %q", ErrHostBlocked, host)
 		}
@@ -250,6 +267,7 @@ func (d *proxyDialer) dial(ctx context.Context, network, host, port string) (net
 		if isBlockedProxyIP(ip) && !reservedIPWaived(policy, host) {
 			return nil, fmt.Errorf("%w: %s", ErrLoopbackBlocked, ip.String())
 		}
+
 		return d.dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 	}
 
@@ -257,6 +275,7 @@ func (d *proxyDialer) dial(ctx context.Context, network, host, port string) (net
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: resolve %q: %w", host, err)
 	}
+
 	if len(addrs) == 0 {
 		return nil, fmt.Errorf("sandbox: no addresses resolved for %q", host)
 	}
@@ -274,6 +293,7 @@ func (d *proxyDialer) dial(ctx context.Context, network, host, port string) (net
 	}
 
 	var lastErr error
+
 	for _, a := range addrs {
 		conn, dialErr := d.dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
 		if dialErr == nil {
@@ -281,6 +301,7 @@ func (d *proxyDialer) dial(ctx context.Context, network, host, port string) (net
 		}
 		lastErr = dialErr
 	}
+
 	return nil, fmt.Errorf("sandbox: dial %q: %w", host, lastErr)
 }
 
@@ -291,9 +312,11 @@ func (d *proxyDialer) dialContext(ctx context.Context, network, addr string) (ne
 	if err != nil {
 		return nil, err
 	}
+
 	if host == "" {
 		return nil, fmt.Errorf("sandbox: empty host in address %q", addr)
 	}
+
 	return d.dial(ctx, network, host, port)
 }
 
@@ -302,6 +325,7 @@ func parseProxyPort(port string) (int, error) {
 	if err != nil || n <= 0 || n > 65535 {
 		return 0, fmt.Errorf("sandbox: invalid port %q", port)
 	}
+
 	return n, nil
 }
 
@@ -384,13 +408,20 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		// explicitly instead.
 		if len(path) > maxUnixSocketPathLen {
 			_ = ln.Close()
-			return nil, fmt.Errorf("sandbox: proxy unix socket path %q is %d bytes, over the %d-byte socket path limit", path, len(path), maxUnixSocketPathLen)
+
+			return nil, fmt.Errorf(
+				"sandbox: proxy unix socket path %q is %d bytes, over the %d-byte socket path limit",
+				path,
+				len(path),
+				maxUnixSocketPathLen,
+			)
 		}
 		// A leftover socket file (e.g. from a crashed previous run sharing the
 		// temp dir) would make bind() fail with EADDRINUSE.
 		if info, err := os.Stat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
 			_ = os.Remove(path)
 		}
+
 		ul, err := net.Listen("unix", path)
 		if err != nil {
 			_ = ln.Close()
@@ -406,9 +437,11 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 	p.server.BaseContext = func(net.Listener) context.Context { return ctx }
 
 	go func() { _ = p.server.Serve(ln) }()
+
 	if p.unix != nil {
 		go func() { _ = p.server.Serve(p.unix) }()
 	}
+
 	return p, nil
 }
 
@@ -421,10 +454,12 @@ func (p *Proxy) Port() int {
 	if err != nil {
 		return 0
 	}
+
 	n, err := parseProxyPort(port)
 	if err != nil {
 		return 0
 	}
+
 	return n
 }
 
@@ -455,18 +490,22 @@ func (p *Proxy) DialContext(ctx context.Context, network, addr string) (net.Conn
 func (p *Proxy) Close() error {
 	p.closeMu.Lock()
 	defer p.closeMu.Unlock()
+
 	if !p.closed.CompareAndSwap(false, true) {
 		return nil
 	}
 	p.cancel()
+
 	err := p.server.Close()
 	if p.transport != nil {
 		p.transport.CloseIdleConnections()
 	}
+
 	if p.unix != nil {
 		_ = p.unix.Close()
 		_ = os.Remove(p.unixPath)
 	}
+
 	return err
 }
 
@@ -476,6 +515,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy closed", http.StatusServiceUnavailable)
 		return
 	}
+
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -502,18 +542,22 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy cannot hijack", http.StatusInternalServerError)
 		return
 	}
+
 	client, brw, err := hj.Hijack()
 	if err != nil {
 		return
 	}
+
 	defer func() { _ = client.Close() }()
 
 	closeBoth := func() {
 		_ = client.Close()
 		_ = conn.Close()
 	}
+
 	stop := context.AfterFunc(p.ctx, closeBoth)
 	defer stop()
+
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
@@ -531,6 +575,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		}
 		closeBoth()
 	}
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -556,10 +601,12 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported proxy scheme", http.StatusBadGateway)
 		return
 	}
+
 	if normalizeProxyHost(r.URL.Hostname()) == "" {
 		http.Error(w, "invalid target", http.StatusBadRequest)
 		return
 	}
+
 	if r.URL.Port() == "" {
 		r.URL.Host = r.URL.Host + ":80"
 	}
@@ -570,6 +617,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// through Host (domain fronting).
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
+
 	outReq.Host = outReq.URL.Host
 	for _, h := range proxyHopHeaders {
 		outReq.Header.Del(h)
@@ -582,6 +630,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			http.Error(w, fmt.Sprintf("proxy upstream: %v", err), http.StatusBadGateway)
 		}
+
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()

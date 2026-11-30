@@ -37,7 +37,11 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 		Overflow(style.OverflowHidden).
 		TextOverflow(style.TextOverflowEllipsis).
 		Foreground(scheme.Color.Text.Primary)
-	statusStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpaceNoWrap).Margin(0, 0, 0, 2).Foreground(scheme.Color.Icon.Primary)
+	statusStyle := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpaceNoWrap).
+		Margin(0, 0, 0, 2).
+		Foreground(scheme.Color.Icon.Primary)
 
 	border := style.SingleBorder().Top(false).Bottom(true).Left(false).Right(false).Color(scheme.Color.Border.Default)
 
@@ -45,31 +49,51 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 
 	for _, sub := range props.Subagents {
 		agentColor := SubagentColor(scheme, sub.Config.Agent)
+
 		title := strings.TrimSpace(strings.ReplaceAll(sub.Title, "\n", " "))
 		if title == "" {
 			title = sub.ID
 		}
+
 		activity := subagentActivityText(sub)
 		if runes := []rune(activity); len(runes) > 60 {
 			activity = string(runes[:60]) + "..."
 		}
+
 		elapsed := "--"
 		if !sub.CreatedAt.IsZero() {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := trail.Box(trail.BoxProps{
-			Style: style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
-		},
-			trail.Span(trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor)}, trail.Text("● ")),
-			trail.Span(trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary)}, trail.Text("Agent(")),
-			trail.Span(trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor)}, trail.Text(sub.Config.Agent)),
-			trail.Span(trail.SpanProps{Style: summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre)}, trail.Text(": "+title+")")),
+		subagentRow := trail.Box(
+			trail.BoxProps{
+				Style: style.S().
+					Display(style.DisplayFlex).
+					FlexDirection(style.FlexRow).
+					Width(style.Percent(100)).
+					MinWidth(style.Cells(0)).
+					Overflow(style.OverflowHidden),
+			},
+			trail.Span(
+				trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor)},
+				trail.Text("● "),
+			),
+			trail.Span(
+				trail.SpanProps{
+					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				},
+				trail.Text("Agent("),
+			),
+			trail.Span(
+				trail.SpanProps{
+					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor),
+				},
+				trail.Text(sub.Config.Agent),
+			),
+			trail.Span(
+				trail.SpanProps{Style: summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre)},
+				trail.Text(": "+title+")"),
+			),
 			SubagentModelBadge(scheme, sub),
 			trail.Span(trail.SpanProps{
 				Style: style.S().
@@ -81,7 +105,12 @@ var tasksBar = trail.FC("TasksBar", func(props tasksBarProps) trail.Node {
 					TextOverflow(style.TextOverflowEllipsis).
 					Foreground(scheme.Color.Text.Secondary),
 			}, trail.Text(activity)),
-			trail.Span(trail.SpanProps{Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)}, trail.Text(" · "+elapsed)),
+			trail.Span(
+				trail.SpanProps{
+					Style: style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary),
+				},
+				trail.Text(" · "+elapsed),
+			),
 		)
 		rows = append(rows, subagentRow)
 	}
@@ -140,6 +169,7 @@ func subagentActivityText(sub api.Session) string {
 	if activity != "" {
 		return activity
 	}
+
 	switch sub.Status {
 	case api.StatusWaitingPermission:
 		return "Waiting for permission"
@@ -166,9 +196,11 @@ func subagentActivityText(sub api.Session) string {
 var Tasks = trail.SimpleFC("Tasks", func() trail.Node {
 	hasActiveSlot := store.UseHasActiveSlot()
 	runningSubs := store.UseRunningSubagents()
+
 	runningTasks := store.UseRunningTasks()
 	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
 		return nil
 	}
+
 	return tasksBar(tasksBarProps{Subagents: runningSubs, Tasks: runningTasks})
 })

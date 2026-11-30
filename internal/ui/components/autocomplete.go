@@ -29,15 +29,18 @@ type AutocompleteProps struct {
 // Autocomplete renders suggestions without resolving or executing them.
 var Autocomplete = trail.FC("Autocomplete", func(props AutocompleteProps) trail.Node {
 	scheme := theme.UseTheme()
+
 	state := props.State
 	if !state.IsOpen {
 		return nil
 	}
+
 	if state.Error != nil {
 		return trail.Span(trail.SpanProps{
 			Style: style.S().Foreground(scheme.Color.Text.Error),
 		}, trail.Text(fmt.Sprintf("Autocomplete: %v", state.Error)))
 	}
+
 	if state.IsLoading && len(state.Result.Candidates) == 0 {
 		return trail.Text("Completing...")
 	}
@@ -70,6 +73,7 @@ var Autocomplete = trail.FC("Autocomplete", func(props AutocompleteProps) trail.
 	if len(bindings) == 0 {
 		bindings = defaultAutocompleteBindings
 	}
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
 	}, content, KeyboardHint(KeyboardHintProps{Bindings: bindings}))

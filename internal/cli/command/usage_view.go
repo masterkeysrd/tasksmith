@@ -52,6 +52,7 @@ func styledLine(style lineStyle, spans ...usageSpan) usageLine {
 	for _, sp := range spans {
 		b.WriteString(sp.Text)
 	}
+
 	return usageLine{
 		Text:  b.String(),
 		Style: style,
@@ -91,6 +92,7 @@ func pct(part, whole int64) int {
 	if whole <= 0 {
 		return 0
 	}
+
 	return int(float64(part) / float64(whole) * 100)
 }
 
@@ -98,6 +100,7 @@ func fraction(part, whole int64) float64 {
 	if whole <= 0 {
 		return 0
 	}
+
 	return float64(part) / float64(whole)
 }
 
@@ -109,6 +112,7 @@ func plural(n int64, one, many string) string {
 	if n == 1 {
 		return fmt.Sprintf("%d %s", n, one)
 	}
+
 	return fmt.Sprintf("%d %s", n, many)
 }
 
@@ -122,6 +126,7 @@ func wrapLineWidth(text string, indent, width int, style lineStyle) []usageLine 
 	if width <= 0 {
 		width = wrapWidth
 	}
+
 	if len([]rune(text)) <= width {
 		return []usageLine{{Text: text, Style: style}}
 	}
@@ -129,13 +134,16 @@ func wrapLineWidth(text string, indent, width int, style lineStyle) []usageLine 
 	var out []usageLine
 	pad := strings.Repeat(" ", indent)
 	cur := strings.Repeat(" ", lead)
+
 	empty := true
 	for word := range strings.FieldsSeq(text) {
 		if !empty && len([]rune(cur))+1+len([]rune(word)) > width {
 			out = append(out, usageLine{Text: cur, Style: style})
 			cur = pad + word
+
 			continue
 		}
+
 		if empty {
 			cur += word
 			empty = false
@@ -143,9 +151,11 @@ func wrapLineWidth(text string, indent, width int, style lineStyle) []usageLine 
 			cur += " " + word
 		}
 	}
+
 	if !empty {
 		out = append(out, usageLine{Text: cur, Style: style})
 	}
+
 	return out
 }
 
@@ -167,12 +177,15 @@ func toolLine(t api.ToolUsage, width int) string {
 	if t.Errors > 0 {
 		parts = append(parts, plural(t.Errors, "error", "errors"))
 	}
+
 	if t.Denied > 0 {
 		parts = append(parts, fmt.Sprintf("%d denied", t.Denied))
 	}
+
 	if t.Canceled > 0 {
 		parts = append(parts, fmt.Sprintf("%d canceled", t.Canceled))
 	}
+
 	text := fmt.Sprintf("%*s:  %s", width, t.Tool, strings.Join(parts, ", "))
 	if t.DurationMS > 0 {
 		text += fmt.Sprintf(" · %s total", format.DurationMilis(t.DurationMS))
@@ -180,9 +193,11 @@ func toolLine(t api.ToolUsage, width int) string {
 			text += fmt.Sprintf(" (slowest %s)", format.DurationMilis(t.MaxDurationMS))
 		}
 	}
+
 	if t.LinesAdded > 0 || t.LinesRemoved > 0 {
 		text += fmt.Sprintf(" · +%d/−%d lines", t.LinesAdded, t.LinesRemoved)
 	}
+
 	return "    " + text
 }
 
@@ -192,6 +207,7 @@ func toolLines(tools []api.ToolUsage) []usageLine {
 	}
 	var calls, errs, denied, canceled, durMS int64
 	width := 0
+
 	for _, t := range tools {
 		calls += t.Calls
 		errs += t.Errors
@@ -201,44 +217,71 @@ func toolLines(tools []api.ToolUsage) []usageLine {
 		width = max(width, len(t.Tool))
 	}
 	ok := calls - errs - denied - canceled
-	summary := fmt.Sprintf("%d total · %d ok · %s · %d denied · %d canceled", calls, ok, plural(errs, "error", "errors"), denied, canceled)
+	summary := fmt.Sprintf(
+		"%d total · %d ok · %s · %d denied · %d canceled",
+		calls,
+		ok,
+		plural(errs, "error", "errors"),
+		denied,
+		canceled,
+	)
+
 	out := []usageLine{kv("Tool calls", summary)}
 	if durMS > 0 {
-		out = append(out, kv("Tool time", fmt.Sprintf("%s total · avg %s", format.DurationMilis(durMS), format.DurationMilis(durMS/max(calls, 1)))))
+		out = append(
+			out,
+			kv(
+				"Tool time",
+				fmt.Sprintf(
+					"%s total · avg %s",
+					format.DurationMilis(durMS),
+					format.DurationMilis(durMS/max(calls, 1)),
+				),
+			),
+		)
 	}
+
 	out = append(out, usageLine{Text: "Tools:", Style: lineHeading})
 	for _, t := range tools {
 		out = append(out, wrapLine(toolLine(t, width), 8, lineNormal)...)
 	}
+
 	return out
 }
 
 func toolInsights(tools []api.ToolUsage) []insight {
 	var out []insight
+
 	var totalMS int64
 	for _, t := range tools {
 		totalMS += t.DurationMS
 	}
+
 	for _, t := range tools {
 		if t.Calls >= insightMinToolCalls && fraction(t.Errors, t.Calls) >= insightToolErrorRate {
 			out = append(out, insight{
 				Headline: fmt.Sprintf("%s failed %d%% of its %d calls", t.Tool, pct(t.Errors, t.Calls), t.Calls),
-				Hint:     "Check the arguments or commands the agent is passing, or add guidance to the agent's instructions.",
+				Hint: "Check the arguments or commands the agent is passing, " +
+					"or add guidance to the agent's instructions.",
 			})
 		}
+
 		if t.Denied >= insightDenials {
 			out = append(out, insight{
 				Headline: fmt.Sprintf("%s was denied %d times", t.Tool, t.Denied),
 				Hint:     "Add an allow rule with /permissions or change the permission mode if this is expected.",
 			})
 		}
-		if time.Duration(totalMS)*time.Millisecond >= insightSlowToolMin && fraction(t.DurationMS, totalMS) >= insightSlowToolShare {
+
+		if time.Duration(totalMS)*time.Millisecond >= insightSlowToolMin &&
+			fraction(t.DurationMS, totalMS) >= insightSlowToolShare {
 			out = append(out, insight{
 				Headline: fmt.Sprintf("%s accounts for %d%% of tool time", t.Tool, pct(t.DurationMS, totalMS)),
 				Hint:     "Slow commands delay every turn; consider running them in the background.",
 			})
 		}
 	}
+
 	return out
 }
 
@@ -246,6 +289,7 @@ func insightLines(items []insight) []usageLine {
 	if len(items) == 0 {
 		return nil
 	}
+
 	out := []usageLine{{}, {Text: "What's driving your usage?", Style: lineHeading},
 		{Text: "Independent characteristics of this usage, not a breakdown.", Style: lineDim}}
 	for _, it := range items {
@@ -254,64 +298,84 @@ func insightLines(items []insight) []usageLine {
 			out = append(out, wrapLine("    "+it.Hint, 4, lineDim)...)
 		}
 	}
+
 	return out
 }
 
 func sessionInsights(u api.SessionUsage) []insight {
 	var out []insight
+
 	t := u.Totals
 	if t.CostNano > 0 {
 		if f := fraction(t.LargeContextCostNano, t.CostNano); f >= insightLargeContextShare {
 			out = append(out, insight{
-				Headline: fmt.Sprintf("%d%% of cost came from calls above %s context", int(f*100), tok(api.LargeContextTokens)),
-				Hint:     "Longer contexts cost more even when cached. Use /compact mid-task and /clear when switching tasks.",
+				Headline: fmt.Sprintf(
+					"%d%% of cost came from calls above %s context",
+					int(f*100),
+					tok(api.LargeContextTokens),
+				),
+				Hint: "Longer contexts cost more even when cached. " +
+					"Use /compact mid-task and /clear when switching tasks.",
 			})
 		}
+
 		if f := fraction(t.CostCacheWriteNano, t.CostNano); f >= insightCacheWriteShare {
 			out = append(out, insight{
 				Headline: fmt.Sprintf("%d%% of cost came from cache writes", int(f*100)),
-				Hint:     "The prompt cache is being rebuilt often. Avoid changing early context such as instructions or tool sets mid-session.",
+				Hint: "The prompt cache is being rebuilt often. " +
+					"Avoid changing early context such as instructions or tool sets mid-session.",
 			})
 		}
+
 		for _, p := range u.Purposes {
 			if p.Key == "compaction" {
 				if f := fraction(p.CostNano, t.CostNano); f >= insightCompactionShare {
 					out = append(out, insight{
 						Headline: fmt.Sprintf("%d%% of cost came from compaction", int(f*100)),
-						Hint:     "Frequent compaction means the context fills quickly. Start a fresh session between unrelated tasks.",
+						Hint: "Frequent compaction means the context fills quickly. " +
+							"Start a fresh session between unrelated tasks.",
 					})
 				}
 			}
 		}
 	}
+
 	if u.Cache.Misses >= insightCacheMisses {
 		out = append(out, insight{
 			Headline: fmt.Sprintf("%d prompt cache misses", u.Cache.Misses),
-			Hint:     "Cache reads dropped between consecutive calls. Long pauses between turns or edits to early context are common causes.",
+			Hint: "Cache reads dropped between consecutive calls. " +
+				"Long pauses between turns or edits to early context are common causes.",
 		})
 	}
+
 	if !u.FirstAt.IsZero() {
 		wall := u.LastAt.Sub(u.FirstAt)
+
 		modelTime := time.Duration(t.DurationMS) * time.Millisecond
 		if wall >= insightIdleMin && modelTime > 0 && wall >= insightIdleRatio*modelTime {
 			out = append(out, insight{
 				Headline: "this session was mostly idle",
-				Hint:     "Wall-clock time is far larger than model time, so the prompt cache has probably gone cold; the next turn may re-cache a large prompt.",
+				Hint: "Wall-clock time is far larger than model time, " +
+					"so the prompt cache has probably gone cold; the next turn may re-cache a large prompt.",
 			})
 		}
 	}
+
 	if t.UnpricedCalls > 0 {
 		out = append(out, insight{
 			Headline: plural(t.UnpricedCalls, "call had", "calls had") + " no pricing",
 			Hint:     "Add a cost entry for the model in the workspace manifest so costs are exact.",
 		})
 	}
+
 	if t.QuotaCalls > 0 {
 		out = append(out, insight{
 			Headline: plural(t.QuotaCalls, "call was", "calls were") + " subscription-billed",
-			Hint:     "Those calls draw on the provider's quota window instead of per-token billing; check /usage quotas for remaining capacity.",
+			Hint: "Those calls draw on the provider's quota window instead of per-token billing; " +
+				"check /usage quotas for remaining capacity.",
 		})
 	}
+
 	return append(out, toolInsights(u.Tools)...)
 }
 
@@ -320,32 +384,47 @@ func cacheLines(u api.SessionUsage, now time.Time) []usageLine {
 	if c.Requests == 0 {
 		return nil
 	}
+
 	text := fmt.Sprintf("%s · %d%% of input tokens from cache · %s",
 		plural(c.Requests, "request", "requests"), int(c.HitRate()*100), plural(c.Misses, "miss", "misses"))
 	if c.Misses > 0 && !c.LastMissAt.IsZero() {
-		text += fmt.Sprintf(" (last %s ago; %s since the previous call", format.Duration(now.Sub(c.LastMissAt)), format.DurationMilis(c.LastMissGapMS))
+		text += fmt.Sprintf(
+			" (last %s ago; %s since the previous call",
+			format.Duration(now.Sub(c.LastMissAt)),
+			format.DurationMilis(c.LastMissGapMS),
+		)
 		if c.LastMissRecachedTokens > 0 {
 			text += fmt.Sprintf("; %s tokens re-cached", tok(c.LastMissRecachedTokens))
 		}
 		text += ")"
 	}
+
 	if c.Rebuilds > 0 {
 		text += fmt.Sprintf(" · %s after compaction", plural(c.Rebuilds, "expected rebuild", "expected rebuilds"))
 	}
+
 	if !u.LastAt.IsZero() {
 		text += fmt.Sprintf(" · last used %s ago", format.Duration(now.Sub(u.LastAt)))
 	}
 	t := u.Totals
 	out := wrapLine("Prompt cache:          "+text, 23, lineNormal)
 	out[0].LabelLen = len("Prompt cache:")
-	return append(out, kv("Cache cost", fmt.Sprintf("read %s · write %s",
-		format.FormatCostNano(t.CostCacheReadNano, t.UnpricedCalls > 0), format.FormatCostNano(t.CostCacheWriteNano, t.UnpricedCalls > 0))))
+
+	return append(out, kv("Cache cost", fmt.Sprintf(
+		"read %s · write %s",
+		format.FormatCostNano(
+			t.CostCacheReadNano,
+			t.UnpricedCalls > 0,
+		),
+		format.FormatCostNano(t.CostCacheWriteNano, t.UnpricedCalls > 0),
+	)))
 }
 
 func groupLabel(g api.UsageGroup) string {
 	if g.Key == "" || g.Key == "/" {
 		return "(unknown)"
 	}
+
 	return g.Key
 }
 
@@ -356,10 +435,12 @@ func modelLines(groups []api.UsageGroup) []usageLine {
 		width = max(width, len(groupLabel(g)))
 	}
 	var out []usageLine
+
 	for _, g := range groups {
 		line := fmt.Sprintf("    %*s:  %s (%s)", width, groupLabel(g), tokenBreakdown(g), costOf(g))
 		out = append(out, wrapLine(line, width+8, lineNormal)...)
 	}
+
 	return out
 }
 
@@ -369,6 +450,7 @@ func sessionLines(u api.SessionUsage, now time.Time) []usageLine {
 	if t.Calls == 0 && len(u.Tools) == 0 && u.Changes.Files == 0 && (u.Review == nil || u.Review.Reviews == 0) {
 		return []usageLine{{Text: "No usage recorded for this session yet.", Style: lineDim}}
 	}
+
 	out := []usageLine{
 		kv("Total cost", costOf(t)),
 		kv("Total duration (API)", format.DurationMilis(t.DurationMS)),
@@ -376,6 +458,7 @@ func sessionLines(u api.SessionUsage, now time.Time) []usageLine {
 	if !u.FirstAt.IsZero() {
 		out = append(out, kv("Total duration (wall)", format.Duration(u.LastAt.Sub(u.FirstAt))))
 	}
+
 	out = append(out, kv("Total code changes", changesText(u.Changes)))
 	if len(u.Models) > 0 {
 		out = append(out, usageLine{Text: "Usage by model:", Style: lineHeading})
@@ -385,6 +468,7 @@ func sessionLines(u api.SessionUsage, now time.Time) []usageLine {
 	out = append(out, billingNotes(t, false)...)
 	out = append(out, toolLines(u.Tools)...)
 	out = append(out, reviewLines(u)...)
+
 	return append(out, insightLines(sessionInsights(u))...)
 }
 
@@ -393,18 +477,31 @@ func reviewLines(u api.SessionUsage) []usageLine {
 		return nil
 	}
 	r := u.Review
-	summary := fmt.Sprintf("%s · %d approved · %d deferred", plural(r.Reviews, "review", "reviews"), r.Approved, r.Deferred)
+
+	summary := fmt.Sprintf(
+		"%s · %d approved · %d deferred",
+		plural(r.Reviews, "review", "reviews"),
+		r.Approved,
+		r.Deferred,
+	)
 	if r.DurationMS > 0 {
-		summary += fmt.Sprintf(" · %s total (avg %s)", format.DurationMilis(r.DurationMS), format.DurationMilis(r.DurationMS/max(r.Reviews, 1)))
+		summary += fmt.Sprintf(
+			" · %s total (avg %s)",
+			format.DurationMilis(r.DurationMS),
+			format.DurationMilis(r.DurationMS/max(r.Reviews, 1)),
+		)
 	}
 	out := []usageLine{kv("Permission reviews", summary)}
+
 	for _, p := range u.Purposes {
 		if p.Key == "permission_review" && p.Calls > 0 {
 			out = append(out, kv("Review inference", fmt.Sprintf("%s · %s tokens · %s",
 				plural(p.Calls, "call", "calls"), tok(p.Tokens.Total()), costOf(p))))
+
 			break
 		}
 	}
+
 	if len(r.Outcomes) > 0 {
 		keys := make([]string, 0, len(r.Outcomes))
 		for k, v := range r.Outcomes {
@@ -413,6 +510,7 @@ func reviewLines(u api.SessionUsage) []usageLine {
 			}
 		}
 		slices.Sort(keys)
+
 		if len(keys) > 0 {
 			parts := make([]string, 0, len(keys))
 			for _, k := range keys {
@@ -421,6 +519,7 @@ func reviewLines(u api.SessionUsage) []usageLine {
 			out = append(out, wrapLine("    Outcomes:  "+strings.Join(parts, ", "), 15, lineDim)...)
 		}
 	}
+
 	return out
 }
 
@@ -429,11 +528,13 @@ func trendText(cur, prev api.UsageGroup) string {
 		return ""
 	}
 	delta := float64(cur.CostNano-prev.CostNano) / float64(prev.CostNano) * 100
+
 	sign := "+"
 	if delta < 0 {
 		sign = "−"
 		delta = -delta
 	}
+
 	return fmt.Sprintf("%s%.0f%% vs the previous period (%s → %s)", sign, delta,
 		format.FormatCostNano(prev.CostNano, false), format.FormatCostNano(cur.CostNano, false))
 }
@@ -442,6 +543,7 @@ func groupTitle(by api.UsageGroupBy) string {
 	if by == api.UsageGroupByDay {
 		return "Usage by day"
 	}
+
 	return "Usage by " + string(by)
 }
 
@@ -452,6 +554,7 @@ func shareLines(title string, groups []api.UsageGroup, totals api.UsageGroup, ma
 		return nil
 	}
 	byCost := totals.CostNano > 0
+
 	width := 0
 	for _, g := range groups {
 		width = max(width, len(groupLabel(g)))
@@ -459,6 +562,7 @@ func shareLines(title string, groups []api.UsageGroup, totals api.UsageGroup, ma
 	out := []usageLine{{Text: title + ":"}}
 	var top int64 = -1
 	topIdx := -1
+
 	if mark {
 		for i, g := range groups {
 			if g.CostNano > top {
@@ -466,11 +570,13 @@ func shareLines(title string, groups []api.UsageGroup, totals api.UsageGroup, ma
 			}
 		}
 	}
+
 	for i, g := range groups {
 		share := pct(g.CostNano, totals.CostNano)
 		if !byCost {
 			share = pct(g.Tokens.Total(), totals.Tokens.Total())
 		}
+
 		star := " "
 		if i == topIdx && top > 0 {
 			star = "*"
@@ -478,11 +584,13 @@ func shareLines(title string, groups []api.UsageGroup, totals api.UsageGroup, ma
 		out = append(out, usageLine{Text: fmt.Sprintf("  %s%*s  %5d calls  %8s tokens  %9s  %3d%%",
 			star, width, groupLabel(g), g.Calls, tok(g.Tokens.Total()), costOf(g), share)})
 	}
+
 	return out
 }
 
 func summaryInsights(s api.UsageSummary) []insight {
 	var out []insight
+
 	if s.Previous != nil && s.Previous.CostNano > 0 && s.Totals.CostNano > 0 {
 		delta := fraction(s.Totals.CostNano-s.Previous.CostNano, s.Previous.CostNano)
 		if delta >= 0.5 {
@@ -492,13 +600,16 @@ func summaryInsights(s api.UsageSummary) []insight {
 			})
 		}
 	}
+
 	if s.GroupBy == api.UsageGroupByModel {
 		var names []string
+
 		for _, g := range s.Groups {
 			if g.UnpricedCalls > 0 {
 				names = append(names, groupLabel(g))
 			}
 		}
+
 		if len(names) > 0 {
 			out = append(out, insight{
 				Headline: "models without pricing: " + strings.Join(names, ", "),
@@ -506,26 +617,35 @@ func summaryInsights(s api.UsageSummary) []insight {
 			})
 		}
 	}
+
 	if s.GroupBy == api.UsageGroupByProvider {
 		for _, g := range s.Groups {
 			if g.Calls >= insightProviderMinCalls && fraction(g.Errors, g.Calls) >= insightProviderErrorRate {
 				out = append(out, insight{
-					Headline: fmt.Sprintf("%s failed or was canceled on %d%% of %d calls", groupLabel(g), pct(g.Errors, g.Calls), g.Calls),
-					Hint:     "Check the provider's status and your credentials or rate limits.",
+					Headline: fmt.Sprintf(
+						"%s failed or was canceled on %d%% of %d calls",
+						groupLabel(g),
+						pct(g.Errors, g.Calls),
+						g.Calls,
+					),
+					Hint: "Check the provider's status and your credentials or rate limits.",
 				})
 			}
 		}
 	}
+
 	if s.GroupBy == api.UsageGroupByPurpose {
 		for _, g := range s.Groups {
 			if g.Key == "compaction" && fraction(g.CostNano, s.Totals.CostNano) >= insightCompactionShare {
 				out = append(out, insight{
 					Headline: fmt.Sprintf("%d%% of cost came from compaction", pct(g.CostNano, s.Totals.CostNano)),
-					Hint:     "Frequent compaction means contexts fill quickly. Start fresh sessions between unrelated tasks.",
+					Hint: "Frequent compaction means contexts fill quickly. " +
+						"Start fresh sessions between unrelated tasks.",
 				})
 			}
 		}
 	}
+
 	return append(out, toolInsights(s.Tools)...)
 }
 
@@ -536,44 +656,61 @@ func summaryLines(s api.UsageSummary, rangeLabel string) []usageLine {
 	if t.Calls == 0 && len(s.Tools) == 0 && s.Changes.Files == 0 {
 		return []usageLine{{Text: rangeLabel + ": no usage recorded.", Style: lineDim}}
 	}
+
 	head := rangeLabel
 	if !s.Since.IsZero() && s.Since.Year() > 1970 {
 		head += " (since " + s.Since.Local().Format("2006-01-02") + ")"
 	}
 	out := []usageLine{{Text: head, Style: lineHeading}}
+
 	out = append(out, kv("Total cost", costOf(t)))
 	if trend := trendText(t, derefGroup(s.Previous)); trend != "" {
 		out = append(out, kv("Trend", trend))
 	}
+
 	sessions := fmt.Sprintf("%d · %s", s.Sessions, plural(t.Calls, "LLM call", "LLM calls"))
 	if s.Sessions > 0 && t.CostNano > 0 {
 		sessions += " · avg " + format.FormatCostNano(t.CostNano/s.Sessions, t.UnpricedCalls > 0) + " per session"
 	}
 	out = append(out, kv("Sessions", sessions))
 	out = append(out, kv("Total duration (API)", format.DurationMilis(t.DurationMS)))
+
 	changes := changesText(s.Changes)
 	if lines := s.Changes.LinesAdded + s.Changes.LinesRemoved; lines > 0 && t.CostNano > 0 {
-		changes += fmt.Sprintf(" · %s per 100 changed lines", format.FormatCostNano(t.CostNano*100/lines, t.UnpricedCalls > 0))
+		changes += fmt.Sprintf(
+			" · %s per 100 changed lines",
+			format.FormatCostNano(t.CostNano*100/lines, t.UnpricedCalls > 0),
+		)
 	}
 	out = append(out, kv("Total code changes", changes))
 	out = append(out, kv("Tokens", tokenBreakdown(t)))
-	out = append(out, kv("Prompt cache", fmt.Sprintf("%d%% of input tokens from cache · read %s · write %s",
+	out = append(out, kv("Prompt cache", fmt.Sprintf(
+		"%d%% of input tokens from cache · read %s · write %s",
 		pct(t.Tokens.CacheRead, t.Tokens.Input),
-		format.FormatCostNano(t.CostCacheReadNano, t.UnpricedCalls > 0), format.FormatCostNano(t.CostCacheWriteNano, t.UnpricedCalls > 0))))
+		format.FormatCostNano(
+			t.CostCacheReadNano,
+			t.UnpricedCalls > 0,
+		),
+		format.FormatCostNano(t.CostCacheWriteNano, t.UnpricedCalls > 0),
+	)))
 
 	out = append(out, usageLine{})
+
 	out = append(out, shareLines(groupTitle(s.GroupBy), s.Groups, t, s.GroupBy == api.UsageGroupByDay)...)
 	if len(s.Workspaces) > 0 {
 		out = append(out, usageLine{})
 		out = append(out, shareLines("Usage by workspace", s.Workspaces, t, false)...)
 	}
+
 	if len(s.TopSessions) > 0 {
 		out = append(out, usageLine{}, usageLine{Text: "Top sessions by cost:", Style: lineHeading})
+
 		for _, ts := range s.TopSessions {
 			label := ts.Title
 			if label == "" {
 				label = shortID(ts.SessionID)
 			}
+
 			line := fmt.Sprintf("  %9s  %4d calls  %s", format.FormatCostNano(ts.CostNano, false), ts.Calls, label)
 			if ts.Workspace != "" && s.Scope == api.UsageScopeGlobal {
 				line += "  (" + ts.Workspace + ")"
@@ -581,11 +718,13 @@ func summaryLines(s api.UsageSummary, rangeLabel string) []usageLine {
 			out = append(out, wrapLine(line, 29, lineNormal)...)
 		}
 	}
+
 	if tl := toolLines(s.Tools); len(tl) > 0 {
 		out = append(out, usageLine{})
 		out = append(out, tl...)
 	}
 	out = append(out, billingNotes(t, true)...)
+
 	return append(out, insightLines(summaryInsights(s))...)
 }
 
@@ -594,6 +733,7 @@ func summaryLines(s api.UsageSummary, rangeLabel string) []usageLine {
 // when some calls drew on a subscription quota window instead of tokens.
 func billingNotes(t api.UsageGroup, blank bool) []usageLine {
 	var out []usageLine
+
 	note := func(text string) {
 		if blank {
 			out = append(out, usageLine{})
@@ -603,9 +743,11 @@ func billingNotes(t api.UsageGroup, blank bool) []usageLine {
 	if t.UnpricedCalls > 0 {
 		note(fmt.Sprintf("≥ %d of %d calls had no pricing data, so costs are a lower bound.", t.UnpricedCalls, t.Calls))
 	}
+
 	if t.QuotaCalls > 0 {
 		note(fmt.Sprintf("%d of %d calls were subscription-billed and cost no tokens.", t.QuotaCalls, t.Calls))
 	}
+
 	return out
 }
 
@@ -665,6 +807,7 @@ func quotaLines(
 	if width <= 0 {
 		width = wrapWidth
 	}
+
 	barWidth := quotaBarWidth
 	if width < 76 {
 		barWidth = quotaCompactBarWidth
@@ -675,10 +818,12 @@ func quotaLines(
 		if c := strings.Compare(a.Provider, b.Provider); c != 0 {
 			return c
 		}
+
 		return strings.Compare(a.Account, b.Account)
 	})
 
 	labelWidth := 0
+
 	for _, p := range providers {
 		for _, b := range p.Buckets {
 			labelWidth = max(labelWidth, len([]rune(b.ID)))
@@ -694,16 +839,19 @@ func quotaLines(
 
 	var out []usageLine
 	renderedProviders := 0
+
 	for _, p := range providers {
 		if len(p.Buckets) == 0 {
 			continue
 		}
+
 		if renderedProviders > 0 {
 			out = append(out, usageLine{})
 		}
 		renderedProviders++
 
 		providerName := cmp.Or(strings.TrimSpace(p.Provider), "provider")
+
 		headSpans := []usageSpan{{Text: providerName, Style: lineHeading}}
 		if p.Account != "" {
 			headSpans = append(headSpans,
@@ -719,20 +867,25 @@ func quotaLines(
 				ids = append(ids, id)
 			}
 			slices.Sort(ids)
+
 			for _, id := range ids {
 				out = append(out, renderQuotaBucketLine(p.Buckets[id], labelWidth, barWidth, now))
 			}
+
 			continue
 		}
 
 		groupMap := make(map[string]*bucketGroup)
+
 		for modelID, bucketIDs := range p.Models {
 			key := strings.Join(bucketIDs, "\x00")
+
 			grp, ok := groupMap[key]
 			if !ok {
 				grp = &bucketGroup{bucketIDs: slices.Clone(bucketIDs)}
 				groupMap[key] = grp
 			}
+
 			grp.models = append(grp.models, modelID)
 			if activeModelID != "" && modelID == activeModelID {
 				grp.hasActive = true
@@ -742,6 +895,7 @@ func quotaLines(
 		groups := make([]*bucketGroup, 0, len(groupMap))
 		for _, grp := range groupMap {
 			slices.Sort(grp.models)
+
 			if grp.hasActive {
 				moveActiveModelFirst(grp.models, activeModelID)
 			}
@@ -752,8 +906,10 @@ func quotaLines(
 				if a.hasActive {
 					return -1
 				}
+
 				return 1
 			}
+
 			return strings.Compare(a.models[0], b.models[0])
 		})
 
@@ -799,6 +955,7 @@ func quotaLines(
 					for _, sp := range headerSpans {
 						prefixLen += len([]rune(sp.Text))
 					}
+
 					if preview := summarizePoolModels(displayNames, width-prefixLen-3); preview != "" {
 						headerSpans = append(headerSpans,
 							usageSpan{Text: " · ", Style: lineMuted},
@@ -808,6 +965,7 @@ func quotaLines(
 					out = append(out, styledLine(lineNormal, headerSpans...))
 				} else {
 					out = append(out, styledLine(lineNormal, headerSpans...))
+
 					expanded := make([]string, len(displayNames))
 					for i, name := range displayNames {
 						if grp.hasActive && grp.models[i] == activeModelID {
@@ -833,6 +991,7 @@ func quotaLines(
 	if renderedProviders == 0 {
 		return []usageLine{{Text: "No quota-billed models in this workspace.", Style: lineDim}}
 	}
+
 	return out
 }
 
@@ -852,6 +1011,7 @@ func shortQuotaModelName(provider, modelID string) string {
 			return short
 		}
 	}
+
 	return modelID
 }
 
@@ -869,30 +1029,38 @@ func summarizePoolModels(models []string, avail int) string {
 	for i := range limit {
 		name := models[i]
 		remaining := len(models) - (i + 1)
+
 		sep := 0
 		if len(chosen) > 0 {
 			sep = 2
 		}
+
 		tail := ""
 		if remaining > 0 {
 			tail = fmt.Sprintf(", +%d more", remaining)
 		}
+
 		needed := used + sep + len([]rune(name)) + len([]rune(tail))
 		if needed <= avail {
 			chosen = append(chosen, name)
 			used += sep + len([]rune(name))
+
 			continue
 		}
+
 		if len(chosen) == 0 {
 			if remaining > 0 {
 				budget := avail - len([]rune(tail))
 				if budget >= 4 {
 					return format.CompactSingleLine(name, budget) + tail
 				}
+
 				return fmt.Sprintf("+%d models", len(models))
 			}
+
 			return format.CompactSingleLine(name, avail)
 		}
+
 		break
 	}
 
@@ -900,11 +1068,13 @@ func summarizePoolModels(models []string, avail int) string {
 	if hidden := len(models) - len(chosen); hidden > 0 {
 		out += fmt.Sprintf(", +%d more", hidden)
 	}
+
 	return out
 }
 
 func renderQuotaBucketLine(b api.QuotaBucket, labelWidth, barWidth int, now time.Time) usageLine {
 	spans := []usageSpan{{Text: "    ", Style: lineNormal}}
+
 	if labelWidth > 0 {
 		label := format.CompactSingleLine(b.ID, labelWidth)
 		pad := max(0, labelWidth-len([]rune(label)))
@@ -915,11 +1085,13 @@ func renderQuotaBucketLine(b api.QuotaBucket, labelWidth, barWidth int, now time
 	}
 
 	var details []string
+
 	if b.Unlimited {
 		spans = append(spans,
 			usageSpan{Text: strings.Repeat("█", barWidth), Style: lineGood},
 			usageSpan{Text: "    ∞", Style: lineGood, Bold: true},
 		)
+
 		details = append(details, "unlimited")
 		if reset := quotaResetText(b.ResetAt, now); reset != "" {
 			details = append(details, reset)
@@ -928,15 +1100,18 @@ func renderQuotaBucketLine(b api.QuotaBucket, labelWidth, barWidth int, now time
 			Text:  "  " + strings.Join(details, " · "),
 			Style: lineDim,
 		})
+
 		return styledLine(lineGood, spans...)
 	}
 
 	pct := min(max(int(b.RemainingFraction*100), 0), 100)
 	filled := pct * barWidth / 100
+
 	gs := quotaGaugeStyle(pct)
 	if filled > 0 {
 		spans = append(spans, usageSpan{Text: strings.Repeat("█", filled), Style: gs})
 	}
+
 	if filled < barWidth {
 		spans = append(spans, usageSpan{Text: strings.Repeat("░", barWidth-filled), Style: lineTrack})
 	}
@@ -949,15 +1124,18 @@ func renderQuotaBucketLine(b api.QuotaBucket, labelWidth, barWidth int, now time
 	if b.Limit > 0 && b.Unit != "" && b.Unit != api.QuotaUnitPercent {
 		details = append(details, fmt.Sprintf("%g/%g %s", b.Used, b.Limit, b.Unit))
 	}
+
 	if reset := quotaResetText(b.ResetAt, now); reset != "" {
 		details = append(details, reset)
 	}
+
 	if len(details) > 0 {
 		spans = append(spans, usageSpan{
 			Text:  "  " + strings.Join(details, " · "),
 			Style: lineDim,
 		})
 	}
+
 	return styledLine(gs, spans...)
 }
 
@@ -969,6 +1147,7 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 	if snap == nil {
 		return nil
 	}
+
 	out := &api.QuotaSnapshotResponse{
 		Providers: make([]api.ProviderQuotaSnapshot, len(snap.Providers)),
 	}
@@ -981,6 +1160,7 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 			Models:      make(map[string][]string, len(p.Models)),
 		}
 		maps.Copy(copied.Buckets, p.Buckets)
+
 		for m, ids := range p.Models {
 			copied.Models[m] = slices.Clone(ids)
 		}
@@ -990,20 +1170,24 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 	if live == nil || len(live.Buckets) == 0 {
 		return out
 	}
+
 	liveProvider := strings.TrimSpace(live.Provider)
 	if liveProvider == "" {
 		if prov, _, ok := strings.Cut(live.Model, "/"); ok {
 			liveProvider = prov
 		}
 	}
+
 	for i := range out.Providers {
 		p := &out.Providers[i]
 		if liveProvider != "" && p.Provider != liveProvider {
 			continue
 		}
+
 		if live.Account != "" && p.Account != "" && p.Account != live.Account {
 			continue
 		}
+
 		ids := make([]string, 0, len(live.Buckets))
 		for _, b := range live.Buckets {
 			if b.ID == "" {
@@ -1012,10 +1196,12 @@ func overlayQuotaSnapshot(snap *api.QuotaSnapshotResponse, live *api.ModelQuota)
 			p.Buckets[b.ID] = b
 			ids = append(ids, b.ID)
 		}
+
 		if live.Model != "" && len(ids) > 0 && len(p.Models[live.Model]) == 0 {
 			p.Models[live.Model] = ids
 		}
 	}
+
 	return out
 }
 
@@ -1027,12 +1213,14 @@ func quotaResetText(resetAt *time.Time, now time.Time) string {
 	}
 	reset := resetAt.Local()
 	localNow := now.Local()
+
 	until := reset.Sub(localNow)
 	if until <= 0 {
 		return "resets now"
 	}
 
 	var at string
+
 	switch {
 	case until >= 7*24*time.Hour:
 		at = reset.Format("Jan 2 15:04")
@@ -1041,6 +1229,7 @@ func quotaResetText(resetAt *time.Time, now time.Time) string {
 	default:
 		at = reset.Format("15:04")
 	}
+
 	return fmt.Sprintf("resets in %s (%s)", format.Duration(until, format.Compact()), at)
 }
 
@@ -1048,6 +1237,7 @@ func derefGroup(g *api.UsageGroup) api.UsageGroup {
 	if g == nil {
 		return api.UsageGroup{}
 	}
+
 	return *g
 }
 
@@ -1055,6 +1245,7 @@ func shortID(id string) string {
 	if len(id) > 8 {
 		return id[:8]
 	}
+
 	return id
 }
 
@@ -1072,9 +1263,11 @@ func (r usageRange) since(now time.Time) time.Time {
 	if r.Since != nil {
 		return r.Since(now)
 	}
+
 	if r.Span == 0 {
 		return time.Unix(0, 0).UTC()
 	}
+
 	return now.Add(-r.Span)
 }
 

@@ -61,6 +61,7 @@ func (e Effective) Clone() Effective {
 	e.DeniedWritePaths = slices.Clone(e.DeniedWritePaths)
 	e.ExcludedCommands = slices.Clone(e.ExcludedCommands)
 	e.Network = e.Network.Clone()
+
 	return e
 }
 
@@ -88,6 +89,7 @@ func (e Effective) Overlay(base sandbox.FilesystemPolicy) sandbox.FilesystemPoli
 	p.AllowReadPaths = deduplicate(append(p.AllowReadPaths, e.AllowReadPaths...))
 	p.ExtraWritePaths = deduplicate(append(p.ExtraWritePaths, e.ExtraWritePaths...))
 	p.DeniedWritePaths = deduplicate(append(p.DeniedWritePaths, e.DeniedWritePaths...))
+
 	return p
 }
 
@@ -108,10 +110,12 @@ func (e Effective) ResolvedPaths() api.SandboxResolvedPaths {
 // sandboxing returns [sandbox.ErrNativeUnavailable] instead of degrading.
 func (e Effective) ResolveMode(requested api.SandboxMode) (api.SandboxMode, error) {
 	req := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(requested))))
+
 	effective := e.Mode
 	if req != "" {
 		effective = req
 	}
+
 	if effective == "" {
 		if e.FailIfUnavailable {
 			// The strict posture means "I require kernel isolation": an
@@ -123,15 +127,22 @@ func (e Effective) ResolveMode(requested api.SandboxMode) (api.SandboxMode, erro
 			effective = sandbox.DefaultMode()
 		}
 	}
+
 	if effective == api.SandboxNative && sandbox.NativeAvailable() != nil {
 		if e.FailIfUnavailable {
-			return "", fmt.Errorf("%w: failIfUnavailable is enabled and kernel sandboxing is unavailable on this host", sandbox.ErrNativeUnavailable)
+			return "", fmt.Errorf(
+				"%w: failIfUnavailable is enabled and kernel sandboxing is unavailable on this host",
+				sandbox.ErrNativeUnavailable,
+			)
 		}
+
 		return api.SandboxLocal, nil
 	}
+
 	if effective == api.SandboxLocal {
 		return api.SandboxLocal, nil
 	}
+
 	return api.SandboxNative, nil
 }
 
@@ -141,9 +152,11 @@ func boolOverride(project, global *bool, fallback bool) bool {
 	if project != nil {
 		return *project
 	}
+
 	if global != nil {
 		return *global
 	}
+
 	return fallback
 }
 
@@ -154,12 +167,15 @@ func monotonicOr(project, global *bool, fallback bool) bool {
 	if (global != nil && *global) || (project != nil && *project) {
 		return true
 	}
+
 	if global != nil {
 		return *global
 	}
+
 	if project != nil {
 		return *project
 	}
+
 	return fallback
 }
 
@@ -170,12 +186,15 @@ func monotonicAnd(project, global *bool, fallback bool) bool {
 	if (global != nil && !*global) || (project != nil && !*project) {
 		return false
 	}
+
 	if global != nil {
 		return *global
 	}
+
 	if project != nil {
 		return *project
 	}
+
 	return fallback
 }
 
@@ -195,6 +214,7 @@ func (m *manager) EffectiveFor(workDir string) (Effective, error) {
 	m.restMu.RLock()
 	restricted := m.restricted
 	m.restMu.RUnlock()
+
 	root := m.workDir
 	if wd := strings.TrimSpace(workDir); wd != "" {
 		root = wd
@@ -204,10 +224,12 @@ func (m *manager) EffectiveFor(workDir string) (Effective, error) {
 	if err != nil {
 		return Effective{}, err
 	}
+
 	project, err := m.Get(api.ScopeProject)
 	if err != nil {
 		return Effective{}, err
 	}
+
 	return m.effective(global, project, restricted, root)
 }
 
@@ -239,19 +261,46 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 		excluded = nil
 	}
 
-	allowWrite, err := m.expandUnion(api.ScopeGlobal, api.ScopeProject, global.Filesystem.AllowWrite, project.Filesystem.AllowWrite, workDir)
+	allowWrite, err := m.expandUnion(
+		api.ScopeGlobal,
+		api.ScopeProject,
+		global.Filesystem.AllowWrite,
+		project.Filesystem.AllowWrite,
+		workDir,
+	)
 	if err != nil {
 		return Effective{}, err
 	}
-	userDenyWrite, err := m.expandUnion(api.ScopeGlobal, api.ScopeProject, global.Filesystem.DenyWrite, project.Filesystem.DenyWrite, workDir)
+
+	userDenyWrite, err := m.expandUnion(
+		api.ScopeGlobal,
+		api.ScopeProject,
+		global.Filesystem.DenyWrite,
+		project.Filesystem.DenyWrite,
+		workDir,
+	)
 	if err != nil {
 		return Effective{}, err
 	}
-	userDenyRead, err := m.expandUnion(api.ScopeGlobal, api.ScopeProject, global.Filesystem.DenyRead, project.Filesystem.DenyRead, workDir)
+
+	userDenyRead, err := m.expandUnion(
+		api.ScopeGlobal,
+		api.ScopeProject,
+		global.Filesystem.DenyRead,
+		project.Filesystem.DenyRead,
+		workDir,
+	)
 	if err != nil {
 		return Effective{}, err
 	}
-	userAllowRead, err := m.expandUnion(api.ScopeGlobal, api.ScopeProject, global.Filesystem.AllowRead, project.Filesystem.AllowRead, workDir)
+
+	userAllowRead, err := m.expandUnion(
+		api.ScopeGlobal,
+		api.ScopeProject,
+		global.Filesystem.AllowRead,
+		project.Filesystem.AllowRead,
+		workDir,
+	)
 	if err != nil {
 		return Effective{}, err
 	}
@@ -319,8 +368,13 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 // project entry against project scope rules (anchored on workDir), then unions
 // the canonical paths. Global entries are absolute or ~/... so the anchor is
 // irrelevant to them.
-func (m *manager) expandUnion(globalScope, projectScope api.PermissionScope, globalPaths, projectPaths []string, workDir string) ([]string, error) {
+func (m *manager) expandUnion(
+	globalScope, projectScope api.PermissionScope,
+	globalPaths, projectPaths []string,
+	workDir string,
+) ([]string, error) {
 	var out []string
+
 	for _, p := range globalPaths {
 		resolved, err := ResolveUserPath(globalScope, p, workDir)
 		if err != nil {
@@ -328,6 +382,7 @@ func (m *manager) expandUnion(globalScope, projectScope api.PermissionScope, glo
 		}
 		out = append(out, resolved)
 	}
+
 	for _, p := range projectPaths {
 		resolved, err := ResolveUserPath(projectScope, p, workDir)
 		if err != nil {
@@ -335,6 +390,7 @@ func (m *manager) expandUnion(globalScope, projectScope api.PermissionScope, glo
 		}
 		out = append(out, resolved)
 	}
+
 	return deduplicate(out), nil
 }
 
@@ -344,12 +400,14 @@ func removeCoveredWrites(allow, deny []string) []string {
 	if len(allow) == 0 || len(deny) == 0 {
 		return allow
 	}
+
 	return slices.DeleteFunc(allow, func(a string) bool {
 		for _, d := range deny {
 			if fsutils.IsInsideDir(a, d) {
 				return true
 			}
 		}
+
 		return false
 	})
 }
@@ -363,12 +421,14 @@ func removeCoveredAllows(allow, deny []string) []string {
 	if len(allow) == 0 || len(deny) == 0 {
 		return allow
 	}
+
 	return slices.DeleteFunc(allow, func(a string) bool {
 		for _, d := range deny {
 			if fsutils.IsInsideDir(d, a) {
 				return true
 			}
 		}
+
 		return false
 	})
 }
@@ -386,10 +446,12 @@ func removeSecretReopens(allow []string) []string {
 	if len(allow) == 0 {
 		return allow
 	}
+
 	secrets := make([]string, 0, len(guard.TasksmithSecretPaths()))
 	for _, secret := range guard.TasksmithSecretPaths() {
 		secrets = append(secrets, fsutils.ResolveDeepestExisting(secret))
 	}
+
 	return slices.DeleteFunc(allow, func(a string) bool {
 		aResolved := fsutils.ResolveDeepestExisting(a)
 		for _, secret := range secrets {
@@ -397,6 +459,7 @@ func removeSecretReopens(allow []string) []string {
 				return true
 			}
 		}
+
 		return false
 	})
 }

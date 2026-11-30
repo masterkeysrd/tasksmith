@@ -25,9 +25,11 @@ func newSandboxRelayCmd() *cobra.Command {
 			if serve {
 				return sandbox.RelayServe(cmd.Context(), socket, port, readyFD)
 			}
+
 			if len(args) == 0 {
 				return cmd.Usage()
 			}
+
 			return sandbox.RunSandboxRelay(socket, port, args[0], args[1:])
 		},
 	}
@@ -35,5 +37,6 @@ func newSandboxRelayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&socket, "socket", "", "Proxy Unix socket path")
 	cmd.Flags().IntVar(&readyFD, "ready-fd", -1, "Inherited relay readiness pipe")
 	cmd.Flags().IntVar(&port, "port", 0, "Loopback port to bridge")
+
 	return cmd
 }

@@ -25,16 +25,19 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 		stepHandler: func(_ context.Context, req *llm.Request, _ int) ([]message.AssistantChunk, error) {
 			var sys string
 			var users []string
+
 			for _, m := range req.Messages {
 				if s, ok := m.(*message.System); ok {
 					sys = s.Content.Text()
 				}
+
 				if u, ok := m.(*message.User); ok {
 					users = append(users, u.Content.Text())
 				}
 			}
 			capturedPrompts = append(capturedPrompts, sys)
 			capturedUserMsgs = append(capturedUserMsgs, users)
+
 			return []message.AssistantChunk{{
 				BaseChunk: message.BaseChunk{ID: "asst"},
 				Content:   []message.Block{&message.TextBlock{Text: "ok"}},
@@ -55,6 +58,7 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := h.Configure(NodeOptions{
 		Model:        newTestModel(t, prov),
 		Tools:        reg,
@@ -86,9 +90,11 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if st.Mode != api.ModeAuto {
 		t.Fatalf("state.Mode = %q, want %q", st.Mode, api.ModeAuto)
 	}
+
 	for _, m := range st.Messages {
 		if SystemKindOf(m) == SystemKindReminder {
 			t.Fatalf("unexpected reminder during act-mode transitions: %q", msgText(m))
@@ -98,11 +104,13 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	// 3. Enter ModePlan: reminder injected with plansDir
 	perm.SetMode(api.ModePlan)
 	runTurn("plan this feature")
+
 	st, _ = h.LoadState(ctx)
 	if st.Mode != api.ModePlan {
 		t.Fatalf("state.Mode = %q, want %q", st.Mode, api.ModePlan)
 	}
 	lastUsers := capturedUserMsgs[len(capturedUserMsgs)-1]
+
 	lastReminder := lastUsers[len(lastUsers)-1]
 	if !strings.Contains(lastReminder, "<system_reminders>") || !strings.Contains(lastReminder, plansDir) {
 		t.Fatalf("expected plan reminder with plansDir, got %q", lastReminder)
@@ -112,6 +120,7 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	perm.SetMode(api.ModeAsk)
 	runTurn("why does this work?")
 	lastUsers = capturedUserMsgs[len(capturedUserMsgs)-1]
+
 	lastReminder = lastUsers[len(lastUsers)-1]
 	if !strings.Contains(lastReminder, "**ask** mode") {
 		t.Fatalf("expected ask reminder, got %q", lastReminder)
@@ -121,6 +130,7 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	perm.SetMode(api.ModeDefault)
 	runTurn("now implement it")
 	lastUsers = capturedUserMsgs[len(capturedUserMsgs)-1]
+
 	lastReminder = lastUsers[len(lastUsers)-1]
 	if !strings.Contains(lastReminder, "exited **ask** mode") || !strings.Contains(lastReminder, "**default** mode") {
 		t.Fatalf("expected exit reminder, got %q", lastReminder)
@@ -136,6 +146,7 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 	// ApplyCompaction resets Mode (so plan/ask re-reminds after compaction) while keeping PlanPath.
 	st.Mode = api.ModePlan
 	st.PlanPath = "PLAN.md"
+
 	compacted := st.ApplyCompaction(StaticContext{}, models.Limits{Context: 100000})
 	if compacted.Mode != "" || compacted.PlanPath != "PLAN.md" {
 		t.Fatalf("ApplyCompaction Mode=%q PlanPath=%q", compacted.Mode, compacted.PlanPath)
@@ -150,6 +161,7 @@ func TestExitPlanModeInterruptAndResume(t *testing.T) {
 	if !approved.Approved || approved.Mode != api.ModeAcceptEdits {
 		t.Fatalf("planReviewOutcome(accept_edits) = %+v", approved)
 	}
+
 	keep := planReviewOutcome(api.PlanReviewDecision{
 		Approved: false,
 		Feedback: "  Needs tests  ",
@@ -157,6 +169,7 @@ func TestExitPlanModeInterruptAndResume(t *testing.T) {
 	if keep.Approved || keep.Feedback != "Needs tests" {
 		t.Fatalf("planReviewOutcome(keep_planning) = %+v", keep)
 	}
+
 	canceled := planReviewOutcome(api.PlanReviewDecision{Approved: true, Canceled: true})
 	if canceled.Approved {
 		t.Fatalf("planReviewOutcome(canceled) = %+v", canceled)
@@ -171,6 +184,7 @@ func TestExitPlanModeInterruptAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newPlanReviewRequest: %v", err)
 	}
+
 	if req.ID == "" || req.ToolCallID != "tc-exit-1" || req.Path != "plans/feature.md" || req.Content != "# Plan\n" {
 		t.Fatalf("unexpected PlanReviewRequest: %+v", req)
 	}

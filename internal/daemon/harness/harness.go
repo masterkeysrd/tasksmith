@@ -112,9 +112,11 @@ func (input Input) Validate() error {
 	if input.Compact != nil && input.HasInteractiveContent() {
 		return fmt.Errorf("%w: cannot specify both compact and message/responses", ErrInvalidConfig)
 	}
+
 	if input.Message != nil && input.HasResponses() {
 		return fmt.Errorf("%w: cannot specify both message and responses", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -139,24 +141,31 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.ID) == "" {
 		return fmt.Errorf("%w: id is required", ErrInvalidConfig)
 	}
+
 	if c.DB == nil {
 		return fmt.Errorf("%w: database is required", ErrInvalidConfig)
 	}
+
 	if c.Bash == nil {
 		return fmt.Errorf("%w: bash runner is required", ErrInvalidConfig)
 	}
+
 	if c.Spiller == nil {
 		return fmt.Errorf("%w: spiller is required", ErrInvalidConfig)
 	}
+
 	if c.Permissions == nil {
 		return fmt.Errorf("%w: permissions manager is required", ErrInvalidConfig)
 	}
+
 	if c.Queue == nil {
 		return fmt.Errorf("%w: queue is required", ErrInvalidConfig)
 	}
+
 	if c.Logger == nil {
 		return fmt.Errorf("%w: logger is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -198,6 +207,7 @@ func New(cfg Config) (Harness, error) {
 
 	options := new(atomic.Pointer[NodeOptions])
 	options.Store(&NodeOptions{})
+
 	g, err := buildGraph(options, GraphConfig{
 		Checkpointer: cp,
 		Permissions:  cfg.Permissions,
@@ -230,6 +240,7 @@ func (h *harness) Configure(opts NodeOptions) error {
 	}
 	opts.ModelInfo = opts.ModelInfo.Clone()
 	h.options.Store(&opts)
+
 	return nil
 }
 
@@ -242,10 +253,12 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 			yield(nil, err)
 			return
 		}
+
 		if err := input.Validate(); err != nil {
 			yield(nil, err)
 			return
 		}
+
 		state, err := h.LoadState(ctx)
 		if err != nil {
 			yield(nil, err)
@@ -257,9 +270,11 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 			yield(nil, err)
 			return
 		}
+
 		if inputMsg != nil && !yield(inputMsg, nil) {
 			return
 		}
+
 		for _, ev := range loadedRules {
 			if !yield(ev, nil) {
 				return
@@ -267,6 +282,7 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 		}
 
 		runCtx := scope.With(ctx, scope.Scope{SessionID: h.id})
+
 		stream, err := h.graph.Stream(runCtx, update, &graph.Location{ThreadID: h.id})
 		if err != nil {
 			yield(nil, err)
@@ -279,7 +295,9 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 
 func DeleteCheckpoints(ctx context.Context, tx *sql.Tx, threadID string) error {
 	var exists bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'checkpoints')`).Scan(&exists)
+
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'checkpoints')`).
+		Scan(&exists)
 	if err != nil || !exists {
 		return err
 	}
@@ -289,32 +307,44 @@ func DeleteCheckpoints(ctx context.Context, tx *sql.Tx, threadID string) error {
 			return fmt.Errorf("delete %s for %q: %w", table, threadID, err)
 		}
 	}
+
 	return nil
 }
 
-func (h *harness) prepareInput(ctx context.Context, input Input, state State) (graph.Update[State], message.Message, []RuleLoaded, error) {
+func (h *harness) prepareInput(
+	ctx context.Context,
+	input Input,
+	state State,
+) (graph.Update[State], message.Message, []RuleLoaded, error) {
 	if !input.HasInteractiveContent() {
 		if len(state.PendingPermissions) > 0 {
 			return nil, nil, nil, ErrPendingPermissionsUnresolved
 		}
+
 		if len(state.PendingQuestions) > 0 {
 			return nil, nil, nil, ErrPendingQuestionsUnresolved
 		}
+
 		if len(state.PendingPlanReviews) > 0 {
 			return nil, nil, nil, ErrPendingPlanReviewsUnresolved
 		}
+
 		if input.Compact != nil {
 			return prepareCompaction(input.Compact), nil, nil, nil
 		}
+
 		if !h.queue.HasItems() {
 			return nil, nil, nil, ErrNilMessage
 		}
+
 		return graph.Update[State](func(s State) State { return s }), nil, nil, nil
 	}
+
 	if input.HasResponses() {
 		update, err := prepareResponses(input, state)
 		return update, nil, nil, err
 	}
+
 	return h.prepareMessage(ctx, input.Message, state)
 }
 
@@ -330,9 +360,11 @@ func prepareResponses(input Input, state State) (graph.Update[State], error) {
 		if input.Answers != nil {
 			return nil, ErrNoPendingQuestions
 		}
+
 		if input.PlanReviews != nil {
 			return nil, ErrNoPendingPlanReviews
 		}
+
 		return nil, ErrNoPendingPermissions
 	}
 
@@ -347,6 +379,7 @@ func prepareResponses(input Input, state State) (graph.Update[State], error) {
 		normalized[req.ID] = dec
 		normalized[req.ToolCallID] = dec
 	}
+
 	answers := make(map[string]api.QuestionResponse, len(state.PendingQuestions)*2)
 	for _, req := range state.PendingQuestions {
 		response, ok := lookupQuestionResponse(input.Answers, req)
@@ -358,6 +391,7 @@ func prepareResponses(input Input, state State) (graph.Update[State], error) {
 		answers[req.ID] = response
 		answers[req.ToolCallID] = response
 	}
+
 	planReviews := make(map[string]api.PlanReviewDecision, len(state.PendingPlanReviews)*2)
 	for _, req := range state.PendingPlanReviews {
 		dec, ok := lookupPlanReviewDecision(input.PlanReviews, req)
@@ -369,15 +403,21 @@ func prepareResponses(input Input, state State) (graph.Update[State], error) {
 		planReviews[req.ID] = dec
 		planReviews[req.ToolCallID] = dec
 	}
+
 	return graph.Update[State](func(s State) State {
 		s.PermissionDecisions = normalized
 		s.QuestionResponses = answers
 		s.PlanReviewDecisions = planReviews
+
 		return s
 	}), nil
 }
 
-func (h *harness) prepareMessage(ctx context.Context, msg message.Message, state State) (graph.Update[State], message.Message, []RuleLoaded, error) {
+func (h *harness) prepareMessage(
+	ctx context.Context,
+	msg message.Message,
+	state State,
+) (graph.Update[State], message.Message, []RuleLoaded, error) {
 	in := message.CloneMessage(msg)
 	in, newTools := state.DeduplicateToolBlocks(in)
 	_, _, unfulfilled, _ := state.ActiveToolCalls()
@@ -385,12 +425,14 @@ func (h *harness) prepareMessage(ctx context.Context, msg message.Message, state
 	nextState := state.RecordLoadedTools(newTools...)
 	var reminder *message.User
 	var loadedRules []RuleLoaded
+
 	opts := h.options.Load()
 	if opts.Attachments != nil {
 		nextState, reminder, loadedRules = opts.Attachments.ResolveUserMessage(ctx, in, nextState)
 	}
 
 	var inputMsg message.Message
+
 	if len(unfulfilled) == 0 {
 		if strings.TrimSpace(in.GetID()) == "" {
 			in.SetID(uuid.NewString())
@@ -400,13 +442,29 @@ func (h *harness) prepareMessage(ctx context.Context, msg message.Message, state
 
 	return graph.Update[State](func(s State) State {
 		s = s.RecordLoadedTools(nextState.LoadedTools...)
-		s = s.AppendMessage(in, MessageUpdateOptions{Static: opts.Static, Limits: opts.Limits, SkipContextRecalculation: len(unfulfilled) > 0})
+		s = s.AppendMessage(
+			in,
+			MessageUpdateOptions{
+				Static:                   opts.Static,
+				Limits:                   opts.Limits,
+				SkipContextRecalculation: len(unfulfilled) > 0,
+			},
+		)
 		s = s.RecordLoadedRules(nextState.LoadedRules...)
 		s = s.RecordLoadedSkills(nextState.LoadedSkills...)
+
 		s = s.RecordSuggestedRules(nextState.SuggestedRules...)
 		if reminder != nil {
-			s = s.AppendMessage(reminder, MessageUpdateOptions{Static: opts.Static, Limits: opts.Limits, SkipContextRecalculation: len(unfulfilled) > 0})
+			s = s.AppendMessage(
+				reminder,
+				MessageUpdateOptions{
+					Static:                   opts.Static,
+					Limits:                   opts.Limits,
+					SkipContextRecalculation: len(unfulfilled) > 0,
+				},
+			)
 		}
+
 		return s
 	}), inputMsg, loadedRules, nil
 }
@@ -417,9 +475,11 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 		if stopped {
 			return false
 		}
+
 		if err != nil {
 			stopped = true
 			yield(nil, err)
+
 			return false
 		}
 
@@ -427,15 +487,18 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 			if ev.Node != "agent" {
 				return true
 			}
+
 			chunk, ok := ev.Data.(message.AssistantChunk)
 			if !ok {
 				return true
 			}
+
 			chunkCopy := message.CloneAssistantChunk(chunk)
 			if !yield(&chunkCopy, nil) {
 				stopped = true
 				return false
 			}
+
 			return true
 		}
 
@@ -454,6 +517,7 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 				stopped = true
 				return false
 			}
+
 			return true
 		}
 
@@ -463,6 +527,7 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 			if !ok {
 				return true
 			}
+
 			if !yield(Interrupted{
 				Permissions: clonePermissionRequests(snap.State.PendingPermissions),
 				Questions:   cloneQuestionRequests(snap.State.PendingQuestions),
@@ -479,16 +544,20 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 					stopped = true
 					return false
 				}
+
 				return true
 			}
+
 			lastMsg := snap.State.Messages[len(snap.State.Messages)-1]
 			if SystemKindOf(lastMsg) == SystemKindCommand || SystemKindOf(lastMsg) == SystemKindCompaction {
 				if !yield(Completed{}, nil) {
 					stopped = true
 					return false
 				}
+
 				return true
 			}
+
 			if asst, ok := lastMsg.(*message.Assistant); ok && asst != nil {
 				if !yield(Completed{
 					Message: message.CloneMessage(asst),
@@ -496,13 +565,16 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 					stopped = true
 					return false
 				}
+
 				return true
 			}
+
 			if !yield(Completed{}, nil) {
 				stopped = true
 				return false
 			}
 		}
+
 		return true
 	})
 }
@@ -519,11 +591,14 @@ func (h *harness) LoadState(ctx context.Context) (State, error) {
 		if errors.Is(err, graph.ErrCheckpointNotFound) {
 			return State{}, nil
 		}
+
 		return State{}, err
 	}
+
 	if snap == nil {
 		return State{}, nil
 	}
+
 	return snap.State.Copy(), nil
 }
 
@@ -536,6 +611,7 @@ func (h *harness) ForkFrom(ctx context.Context, parentThreadID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if h.checkpointer == nil {
 		return nil
 	}
@@ -550,8 +626,10 @@ func (h *harness) ForkFrom(ctx context.Context, parentThreadID string) error {
 		if errors.Is(err, graph.ErrCheckpointNotFound) {
 			return nil
 		}
+
 		return fmt.Errorf("harness: load parent checkpoint %q: %w", parentThreadID, err)
 	}
+
 	if parentCP == nil || len(parentCP.State) == 0 {
 		return nil
 	}

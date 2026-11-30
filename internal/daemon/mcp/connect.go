@@ -19,6 +19,7 @@ import (
 func (s *serverState) definition() *warp.MCP {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return s.def
 }
 
@@ -26,14 +27,17 @@ func (s *serverState) definition() *warp.MCP {
 // re-evaluates policy filters against any already-discovered items.
 func (s *serverState) setDefinition(def *warp.MCP) {
 	s.mu.Lock()
+
 	s.def = def
 	if def != nil {
 		for i := range s.tools {
 			s.tools[i].Allowed = def.AllowsTool(s.tools[i].RawName)
 		}
+
 		for i := range s.prompts {
 			s.prompts[i].Allowed = def.AllowsPrompt(s.prompts[i].Name)
 		}
+
 		for i := range s.resources {
 			s.resources[i].Allowed = def.AllowsResource(s.resources[i].URI)
 		}
@@ -45,9 +49,11 @@ func (s *serverState) setDefinition(def *warp.MCP) {
 func (s *serverState) currentClient() *loommcp.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.closed {
 		return nil
 	}
+
 	return s.client
 }
 
@@ -55,6 +61,7 @@ func (s *serverState) currentClient() *loommcp.Client {
 func (s *serverState) view() (api.MCPStatus, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return s.status, s.authURL
 }
 
@@ -63,6 +70,7 @@ func (s *serverState) view() (api.MCPStatus, string) {
 func (s *serverState) viewError() (api.MCPStatus, string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return s.status, s.authURL, s.lastErr
 }
 
@@ -71,6 +79,7 @@ func (s *serverState) viewError() (api.MCPStatus, string, string) {
 func (s *serverState) snapshot(def *warp.MCP) api.MCPServer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	server := api.MCPServer{
 		Name:        def.Metadata.Name,
 		DisplayName: def.Metadata.DisplayName,
@@ -87,20 +96,28 @@ func (s *serverState) snapshot(def *warp.MCP) api.MCPServer {
 	if def.Spec.Auth != nil {
 		server.AuthType = strings.TrimSpace(def.Spec.Auth.Type)
 	}
+
 	return server
 }
 
 // connectAndDiscover establishes a connection for def and records everything the
 // server exposes, then publishes discovered tools to the workspace.
-func (m *Manager) connectAndDiscover(ctx context.Context, state *serverState, def *warp.MCP, interactive ...bool) error {
+func (m *Manager) connectAndDiscover(
+	ctx context.Context,
+	state *serverState,
+	def *warp.MCP,
+	interactive ...bool,
+) error {
 	if def == nil {
 		return fmt.Errorf("MCP definition is nil")
 	}
 	env, render := m.runtimeContext()
+
 	cfg, provider, err := m.buildConfig(def, env, render)
 	if err != nil {
 		return err
 	}
+
 	if provider != nil && len(interactive) > 0 && interactive[0] {
 		provider.interactive = true
 	}
@@ -126,6 +143,7 @@ func (m *Manager) connectAndDiscover(ctx context.Context, state *serverState, de
 	if provider != nil && provider.interactive && authorizationTimeout > timeout {
 		timeout = authorizationTimeout
 	}
+
 	connectCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -141,6 +159,7 @@ func (m *Manager) connectAndDiscover(ctx context.Context, state *serverState, de
 	if state.closed {
 		state.mu.Unlock()
 		_ = client.Close()
+
 		return ErrManagerClosed
 	}
 	previous := state.client
@@ -151,6 +170,7 @@ func (m *Manager) connectAndDiscover(ctx context.Context, state *serverState, de
 	state.resources = resources
 	state.discovered = true
 	state.status = api.MCPStatusConnected
+
 	state.lastErr = ""
 	if provider == nil || provider.pendingAuthURL() == "" {
 		state.authURL = ""
@@ -165,6 +185,7 @@ func (m *Manager) connectAndDiscover(ctx context.Context, state *serverState, de
 	if err := m.publish(def, raw); err != nil {
 		return fmt.Errorf("publish tools for MCP server %q: %w", def.Metadata.Name, err)
 	}
+
 	return nil
 }
 
@@ -174,6 +195,7 @@ func (m *Manager) publish(def *warp.MCP, raw []*warp.Tool) error {
 	if m.opts.Syncer == nil {
 		return nil
 	}
+
 	return m.opts.Syncer.SyncMCPTools(def, raw)
 }
 
@@ -193,9 +215,11 @@ func (m *Manager) resync(ctx context.Context, state *serverState) {
 		state.mu.Unlock()
 		return
 	}
+
 	if state.resyncing {
 		state.resyncPending = true
 		state.mu.Unlock()
+
 		return
 	}
 	state.resyncing = true
@@ -208,18 +232,21 @@ func (m *Manager) resync(ctx context.Context, state *serverState) {
 func (m *Manager) resyncLoop(ctx context.Context, state *serverState) {
 	for {
 		def := m.currentDefinition(state)
+
 		client := state.currentClient()
 		if def == nil || client == nil {
 			state.mu.Lock()
 			state.resyncing = false
 			state.resyncPending = false
 			state.mu.Unlock()
+
 			return
 		}
 
 		listCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.opts.ConnectTimeout)
 		changed, err := m.relist(listCtx, state, def, client)
 		cancel()
+
 		if err != nil {
 			slog.Warn("mcp: re-discover after list change", "server", def.Metadata.Name, "error", err)
 		} else if changed {
@@ -233,6 +260,7 @@ func (m *Manager) resyncLoop(ctx context.Context, state *serverState) {
 		if !state.resyncPending {
 			state.resyncing = false
 			state.mu.Unlock()
+
 			return
 		}
 		state.resyncPending = false
@@ -247,9 +275,11 @@ func (m *Manager) currentDefinition(state *serverState) *warp.MCP {
 	if tracked == nil || m.opts.Definer == nil {
 		return tracked
 	}
+
 	if current, ok := m.opts.Definer.MCPDef(tracked.Metadata.Name); ok && current != nil {
 		return current
 	}
+
 	return tracked
 }
 
@@ -265,12 +295,15 @@ func (m *Manager) relist(ctx context.Context, state *serverState, def *warp.MCP,
 		state.mu.Unlock()
 		return false, ErrManagerClosed
 	}
+
 	if toolsErr == nil {
 		state.tools = tools
 	}
+
 	if promptsErr == nil {
 		state.prompts = prompts
 	}
+
 	if resourcesErr == nil {
 		state.resources = resources
 	}
@@ -280,24 +313,32 @@ func (m *Manager) relist(ctx context.Context, state *serverState, def *warp.MCP,
 	if toolsErr != nil {
 		return false, toolsErr
 	}
+
 	return true, m.publish(def, rawTools(published))
 }
 
 // buildConfig renders the connection configuration for one server: transport,
 // rendered command or endpoint, expanded environment and headers, static
 // credentials, and the OAuth provider when the manifest asks for one.
-func (m *Manager) buildConfig(def *warp.MCP, env map[string]string, render warp.MCPRenderOptions) (loommcp.Config, *oauthProvider, error) {
+func (m *Manager) buildConfig(
+	def *warp.MCP,
+	env map[string]string,
+	render warp.MCPRenderOptions,
+) (loommcp.Config, *oauthProvider, error) {
 	var cfg loommcp.Config
+
 	switch transportName(def) {
 	case string(warp.MCPTransportStdio):
 		command, err := renderCommand(def, render, env)
 		if err != nil {
 			return cfg, nil, fmt.Errorf("MCP server %q: render command: %w", def.Metadata.Name, err)
 		}
+
 		if len(command) == 0 {
 			return cfg, nil, fmt.Errorf("MCP server %q declares no command for the stdio transport", def.Metadata.Name)
 		}
 		cfg.Transport = "stdio"
+
 		cfg.Command = command[0]
 		if len(command) > 1 {
 			cfg.Args = command[1:]
@@ -308,8 +349,13 @@ func (m *Manager) buildConfig(def *warp.MCP, env map[string]string, render warp.
 		if err != nil {
 			return cfg, nil, fmt.Errorf("MCP server %q: render endpoint: %w", def.Metadata.Name, err)
 		}
+
 		if strings.TrimSpace(endpoint) == "" {
-			return cfg, nil, fmt.Errorf("MCP server %q declares no endpoint for the %s transport", def.Metadata.Name, def.Spec.Type)
+			return cfg, nil, fmt.Errorf(
+				"MCP server %q declares no endpoint for the %s transport",
+				def.Metadata.Name,
+				def.Spec.Type,
+			)
 		}
 		cfg.Transport = "http"
 		cfg.URL = endpoint
@@ -343,10 +389,16 @@ func (m *Manager) buildConfig(def *warp.MCP, env map[string]string, render warp.
 			}
 			cfg.Auth = provider
 		}
+
 		return cfg, provider, nil
 	default:
-		return cfg, nil, fmt.Errorf("MCP server %q declares unsupported transport %q", def.Metadata.Name, transportName(def))
+		return cfg, nil, fmt.Errorf(
+			"MCP server %q declares unsupported transport %q",
+			def.Metadata.Name,
+			transportName(def),
+		)
 	}
+
 	return cfg, nil, nil
 }
 
@@ -354,10 +406,15 @@ func (m *Manager) buildConfig(def *warp.MCP, env map[string]string, render warp.
 // with whether the manifest's policies permit it. Discovery failures for one
 // category are recorded as empty rather than failing the whole connection, since
 // servers legitimately support only some categories.
-func discover(ctx context.Context, client *loommcp.Client, def *warp.MCP) ([]api.MCPToolSummary, []api.MCPPromptSummary, []api.MCPResourceSummary) {
+func discover(
+	ctx context.Context,
+	client *loommcp.Client,
+	def *warp.MCP,
+) ([]api.MCPToolSummary, []api.MCPPromptSummary, []api.MCPResourceSummary) {
 	tools, _ := discoverTools(ctx, client, def)
 	prompts, _ := discoverPrompts(ctx, client, def)
 	resources, _ := discoverResources(ctx, client, def)
+
 	return tools, prompts, resources
 }
 
@@ -368,6 +425,7 @@ func discoverTools(ctx context.Context, client *loommcp.Client, def *warp.MCP) (
 		return nil, err
 	}
 	var tools []api.MCPToolSummary
+
 	for _, t := range discovered {
 		if t == nil {
 			continue
@@ -384,6 +442,7 @@ func discoverTools(ctx context.Context, client *loommcp.Client, def *warp.MCP) (
 		})
 	}
 	slices.SortFunc(tools, func(a, b api.MCPToolSummary) int { return strings.Compare(a.Name, b.Name) })
+
 	return tools, nil
 }
 
@@ -393,6 +452,7 @@ func discoverPrompts(ctx context.Context, client *loommcp.Client, def *warp.MCP)
 	if err != nil {
 		return nil, err
 	}
+
 	var prompts []api.MCPPromptSummary
 	for _, p := range discovered {
 		prompts = append(prompts, api.MCPPromptSummary{
@@ -404,6 +464,7 @@ func discoverPrompts(ctx context.Context, client *loommcp.Client, def *warp.MCP)
 		})
 	}
 	slices.SortFunc(prompts, func(a, b api.MCPPromptSummary) int { return strings.Compare(a.Name, b.Name) })
+
 	return prompts, nil
 }
 
@@ -413,6 +474,7 @@ func discoverResources(ctx context.Context, client *loommcp.Client, def *warp.MC
 	if err != nil {
 		return nil, err
 	}
+
 	resources := make([]api.MCPResourceSummary, 0, len(discovered))
 	for _, r := range discovered {
 		resources = append(resources, api.MCPResourceSummary{
@@ -426,6 +488,7 @@ func discoverResources(ctx context.Context, client *loommcp.Client, def *warp.MC
 		})
 	}
 	slices.SortFunc(resources, func(a, b api.MCPResourceSummary) int { return strings.Compare(a.URI, b.URI) })
+
 	return resources, nil
 }
 
@@ -434,6 +497,7 @@ func promptArguments(args []loommcp.PromptArgument) []api.MCPPromptArgument {
 	if len(args) == 0 {
 		return nil
 	}
+
 	out := make([]api.MCPPromptArgument, 0, len(args))
 	for _, a := range args {
 		out = append(out, api.MCPPromptArgument{
@@ -443,6 +507,7 @@ func promptArguments(args []loommcp.PromptArgument) []api.MCPPromptArgument {
 			Required:    a.Required,
 		})
 	}
+
 	return out
 }
 
@@ -452,9 +517,11 @@ func rawToolName(serverName, discoveredName string) string {
 	if mcpName, raw, ok := warp.ParseMCPToolName(name); ok && mcpName == serverName {
 		return raw
 	}
+
 	if after, ok := strings.CutPrefix(name, serverName+"__"); ok {
 		return after
 	}
+
 	return name
 }
 
@@ -466,6 +533,7 @@ func rawTools(tools []api.MCPToolSummary) []*warp.Tool {
 	if len(tools) == 0 {
 		return nil
 	}
+
 	out := make([]*warp.Tool, 0, len(tools))
 	for _, t := range tools {
 		out = append(out, &warp.Tool{
@@ -483,6 +551,7 @@ func rawTools(tools []api.MCPToolSummary) []*warp.Tool {
 			},
 		})
 	}
+
 	return out
 }
 
@@ -493,6 +562,7 @@ func loomAnnotation(a tool.Annotation) *warp.ToolAnnotation {
 	if a == (tool.Annotation{}) {
 		return nil
 	}
+
 	return &warp.ToolAnnotation{
 		IsOpenWorld:  a.IsOpenWorld,
 		IsDangerous:  a.IsDangerous,
@@ -518,6 +588,7 @@ func toolAnnotation(a *warp.ToolAnnotation) api.ToolAnnotation {
 	if a == nil {
 		return api.ToolAnnotation{}
 	}
+
 	return api.ToolAnnotation{
 		IsOpenWorld:  a.IsOpenWorld,
 		IsDangerous:  a.IsDangerous,
@@ -533,13 +604,16 @@ func schemaMap(schema *jsonschema.Schema) map[string]any {
 	if schema == nil {
 		return nil
 	}
+
 	data, err := json.Marshal(schema)
 	if err != nil {
 		return nil
 	}
+
 	var out map[string]any
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil
 	}
+
 	return out
 }

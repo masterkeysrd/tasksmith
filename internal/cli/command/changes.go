@@ -44,6 +44,7 @@ func (r *Registry) handleChanges(_ []string) error {
 		Kind: store.SlotKindPicker,
 		Data: ChangesBrowser,
 	})
+
 	return nil
 }
 
@@ -64,6 +65,7 @@ func (r *Registry) handleRevert(args []string) error {
 	if len(args) > 0 {
 		path = strings.TrimSpace(args[0])
 	}
+
 	if len(args) > 1 {
 		entryID = strings.TrimSpace(args[1])
 	}
@@ -77,15 +79,18 @@ func (r *Registry) handleRevert(args []string) error {
 			r.store.AppendError("Revert Error", err.Error())
 			return
 		}
+
 		cmdName := "/revert"
 		if path != "" {
 			cmdName += " " + path
 		}
+
 		if entryID != "" {
 			cmdName += " " + entryID
 		}
 		r.store.AppendCommandOutput(cmdName, "Changes reverted.")
 	}()
+
 	return nil
 }
 
@@ -95,6 +100,7 @@ func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 		added, removed int
 	}
 	var paths []string
+
 	groups := make(map[string]*group)
 	for _, ch := range entries {
 		g := groups[ch.Path]
@@ -103,6 +109,7 @@ func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 			g = &group{first: ch}
 			groups[ch.Path] = g
 		}
+
 		g.last = ch
 		if ch.Tool == "revert" {
 			g.added, g.removed = 0, 0
@@ -113,17 +120,21 @@ func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 	}
 
 	var result []api.FileChange
+
 	for _, path := range paths {
 		g := groups[path]
 		first, last := g.first, g.last
+
 		currentHash := last.AfterHash
 		if last.Kind == api.KindDeleted {
 			currentHash = ""
 		}
+
 		if first.BeforeHash == currentHash && (first.Kind != api.KindCreated || last.Kind == api.KindDeleted) {
 			continue
 		}
 		kind := api.KindModified
+
 		switch {
 		case last.Kind == api.KindDeleted:
 			kind = api.KindDeleted
@@ -135,6 +146,7 @@ func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 			Additions: g.added, Deletions: g.removed, Timestamp: last.Timestamp,
 		})
 	}
+
 	return result
 }
 
@@ -160,27 +172,35 @@ var changeDiffViewer = trail.FC("ChangeDiffViewer", func(props changeDiffProps) 
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		setDiff(nil)
+
 		go func() {
 			text, err := c.DiffChange(ctx, props.sessionID, props.path, "")
 			if ctx.Err() != nil {
 				return
 			}
+
 			if err != nil {
 				setDiff(&result{err: "Error loading diff: " + err.Error()})
 			} else {
 				setDiff(&result{text: text})
 			}
 		}()
+
 		return cancel
 	}, []any{st, props.sessionID, props.path})
 
-	panel := uicomponents.PanelProps{Title: fmt.Sprintf("Diff for %s (%s):", props.path, props.kind), Bindings: bindings}
+	panel := uicomponents.PanelProps{
+		Title:    fmt.Sprintf("Diff for %s (%s):", props.path, props.kind),
+		Bindings: bindings,
+	}
+
 	data := diff()
 	if data == nil {
 		panel.Notice = "Loading diff..."
 	} else {
 		panel.Error = data.err
 	}
+
 	return uicomponents.Panel(panel, kitex.If(data != nil && data.err == "", func() trail.Node {
 		return components.DiffView(components.DiffProps{Text: data.text, Path: props.path})
 	}))
@@ -197,6 +217,7 @@ var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
 		if s.Session != nil {
 			return s.Session.ID
 		}
+
 		return ""
 	})
 	c := st.Client()
@@ -208,27 +229,33 @@ var ChangesBrowser = trail.FC("ChangesBrowser", func(slotID string) trail.Node {
 		case sessID == "":
 			st.RemoveSlot(slotID)
 			st.AppendCommandOutput("/changes", "No active session.")
+
 			return nil
 		case c == nil:
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return nil
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		setLoading(true)
+
 		go func() {
 			entries, err := c.Changes(ctx, sessID)
 			if ctx.Err() != nil {
 				return
 			}
+
 			if err != nil {
 				st.RemoveSlot(slotID)
 				st.AppendError("Error", err.Error())
+
 				return
 			}
 			setChanges(aggregateFileChanges(entries))
 			setLoading(false)
 		}()
+
 		return cancel
 	}, []any{st, sessID, c, generation()})
 
@@ -263,17 +290,22 @@ func changesStack(props changesListProps) trail.Node {
 			if detail, ok := route.(changeDiffRoute); ok {
 				for _, ch := range props.changes {
 					if ch.Path == detail.Path {
-						return changeDiffViewer(changeDiffProps{sessionID: props.sessionID, path: ch.Path, kind: ch.Kind})
+						return changeDiffViewer(
+							changeDiffProps{sessionID: props.sessionID, path: ch.Path, kind: ch.Kind},
+						)
 					}
 				}
+
 				return missingChange()
 			}
+
 			var content trail.Node
 			if props.loading {
 				content = loadingHint("Loading changes...")
 			} else {
 				content = changesList(props)
 			}
+
 			return trail.Box(trail.BoxProps{}, content)
 		},
 	})
@@ -282,6 +314,7 @@ func changesStack(props changesListProps) trail.Node {
 var missingChange = trail.SimpleFC("MissingChange", func() trail.Node {
 	nav := flight.UseNavigation()
 	kitex.UseEffect(nav.Pop, []any{})
+
 	return trail.Box(trail.BoxProps{})
 })
 
@@ -291,6 +324,7 @@ type changesListStyles struct {
 
 func newChangesListStyles(s *theme.Scheme) changesListStyles {
 	common := styles.NewCommon(s)
+
 	return changesListStyles{
 		stats:     style.S().WhiteSpace(style.WhiteSpacePre),
 		added:     style.S().Foreground(s.Color.Diff.AddedText),
@@ -304,6 +338,7 @@ var changesList = trail.FC("ChangesList", func(props changesListProps) trail.Nod
 	nav := flight.UseNavigation()
 	sheet := styles.Use(newChangesListStyles)
 	closeList := func() { st.RemoveSlot(props.slotID) }
+
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},
 	}, len(props.changes) == 0)
@@ -345,5 +380,6 @@ var changesList = trail.FC("ChangesList", func(props changesListProps) trail.Nod
 			OnConfirm: func(opt uicomponents.Option) { props.revert(opt.Value) },
 		},
 	}
+
 	return components.Picker(picker)
 })

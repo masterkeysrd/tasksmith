@@ -40,9 +40,11 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 		if props.client == nil {
 			return
 		}
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			list, err := props.client.ListProviderCatalog(ctx, provider.Name)
 			if err != nil {
 				setLoadErr(err.Error())
@@ -62,6 +64,7 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 
 	commit := func() {
 		var reqs []api.ProviderModelRequest
+
 		for _, e := range entries() {
 			if picked()[e.ID] && !e.Listed {
 				reqs = append(reqs, api.ProviderModelRequest{
@@ -70,6 +73,7 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 				})
 			}
 		}
+
 		if len(reqs) == 0 {
 			return
 		}
@@ -86,16 +90,19 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 	}
 
 	title := "Catalog · " + provider.Name
+
 	subtitle := provider.Type
 	if errText := loadErr(); errText != "" {
 		subtitle += " · catalog unavailable: " + errText
 	}
 	pickCount := 0
+
 	for _, e := range entries() {
 		if picked()[e.ID] && !e.Listed {
 			pickCount++
 		}
 	}
+
 	if pickCount > 0 {
 		subtitle += fmt.Sprintf(" · %d selected (ctrl+s adds)", pickCount)
 	}
@@ -106,18 +113,22 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 		if label == "" {
 			label = e.ID
 		}
+
 		var parts []string
 		if e.ContextLimit > 0 {
 			parts = append(parts, format.Tokens(e.ContextLimit)+" ctx")
 		}
+
 		if e.Pricing != nil && (e.Pricing.Input > 0 || e.Pricing.Output > 0) {
 			parts = append(parts, fmt.Sprintf("$%s/$%s /M", trimPrice(e.Pricing.Input), trimPrice(e.Pricing.Output)))
 		}
+
 		if e.Listed {
 			parts = append(parts, "declared")
 		} else if picked()[e.ID] {
 			parts = append(parts, "selected")
 		}
+
 		badge := uicomponents.BadgeProps{Tone: uicomponents.ToneMuted}
 		if e.Listed {
 			badge.Icon = "✔"
@@ -135,9 +146,14 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 			Current:     false,
 		})
 	}
+
 	if len(options) == 0 {
 		return uicomponents.Panel(uicomponents.PanelProps{
-			Title: title, Subtitle: provider.Type, Error: loadErr(), Notice: "(no catalog entries — press n in the model list to enter a custom id)", Bindings: bindings,
+			Title:    title,
+			Subtitle: provider.Type,
+			Error:    loadErr(),
+			Notice:   "(no catalog entries — press n in the model list to enter a custom id)",
+			Bindings: bindings,
 		})
 	}
 
@@ -164,6 +180,7 @@ var providersCatalogPane = trail.FC("ProvidersCatalogPane", func(props providers
 				return format.CompactSingleLine(strings.TrimSpace(e.Description), 100)
 			}
 		}
+
 		return ""
 	}
 	pickerProps.Bindings = []uicomponents.KeyBinding{

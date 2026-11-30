@@ -22,7 +22,12 @@ func (acc *conversationAccumulator) loadTimeline(entries []api.TimelineEntry, pe
 // mutable stream as running or waiting-permission instead of being marked
 // interrupted and flushed to immutable scrollback, where a later status
 // reconcile would duplicate it under the live spinner.
-func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entries []api.TimelineEntry, pendingQuestions []api.QuestionRequest, pendingPlanReviews ...[]api.PlanReviewRequest) {
+func (acc *conversationAccumulator) loadTimelineSnapshot(
+	sess *api.Session,
+	entries []api.TimelineEntry,
+	pendingQuestions []api.QuestionRequest,
+	pendingPlanReviews ...[]api.PlanReviewRequest,
+) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
 
@@ -66,7 +71,11 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 				})
 				acc.removeSlot(permSlotID(reqID))
 			}
-		case api.TimelineKindMode, api.TimelineKindModel, api.TimelineKindAgent, api.TimelineKindEffort, api.TimelineKindThinking:
+		case api.TimelineKindMode,
+			api.TimelineKindModel,
+			api.TimelineKindAgent,
+			api.TimelineKindEffort,
+			api.TimelineKindThinking:
 			acc.applyTimelineMetadata(entry)
 		case api.TimelineKindMessage:
 			if entry.Message != nil {
@@ -83,12 +92,15 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 
 	if len(pendingQuestions) > 0 {
 		acc.addQuestionsLocked(pendingQuestions)
+
 		if len(acc.questions) > 0 && len(acc.permissions) == 0 {
 			acc.status, acc.sessionStatus = StreamWaitingQuestion, api.StatusWaitingQuestion
 		}
 	}
+
 	if len(planReviews) > 0 {
 		acc.addPlanReviewsLocked(planReviews)
+
 		if len(acc.planReviews) > 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 {
 			acc.status, acc.sessionStatus = StreamWaitingPlanReview, api.StatusWaitingPlanReview
 		}
@@ -99,13 +111,16 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 	// sessions waiting solely on delegated subagents (e.g. a slash command
 	// running in clean/fork context while the parent sits idle) surface their
 	// delegated spinner immediately.
-	if sess != nil && (sess.ID == "" || acc.sessionID == "" || sess.ID == acc.sessionID) && acc.pendingUser == nil && acc.pendingCommand == "" {
+	if sess != nil && (sess.ID == "" || acc.sessionID == "" || sess.ID == acc.sessionID) && acc.pendingUser == nil &&
+		acc.pendingCommand == "" {
 		if len(sess.PendingPermissions) > 0 {
 			_ = acc.addPermissionsLocked(sess.PendingPermissions)
 		}
+
 		if len(sess.PendingPlanReviews) > 0 {
 			acc.addPlanReviewsLocked(sess.PendingPlanReviews)
 		}
+
 		switch sess.Status {
 		case api.StatusThinking, api.StatusGenerating, api.StatusExecuting, api.StatusCompacting:
 			acc.status, acc.sessionStatus, acc.err = StreamRunning, sess.Status, nil
@@ -126,8 +141,12 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 			}
 		}
 	}
+
 	if acc.pendingUser == nil && acc.pendingCommand == "" &&
-		(acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion || acc.status == StreamWaitingPlanReview) {
+		(acc.status == StreamRunning ||
+			acc.status == StreamWaitingPermission ||
+			acc.status == StreamWaitingQuestion ||
+			acc.status == StreamWaitingPlanReview) {
 		if start := inFlightTurnStart(sess, entries); !start.IsZero() {
 			acc.turnStart = start
 		}
@@ -135,6 +154,7 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 
 	// Project history after all messages are accumulated so tool calls & responses are properly paired
 	history, _ := acc.projectLocked()
+
 	historyBySourceID := make(map[string]Message, len(history))
 	for _, h := range history {
 		if h.SourceID != "" {
@@ -155,7 +175,11 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(sess *api.Session, entr
 		} else if entry.Kind == api.TimelineKindPermission && entry.Permission != nil &&
 			entry.Permission.Request.ToolName == "net" && entry.Permission.Review != nil {
 			items = append(items, TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
-		} else if entry.Kind == api.TimelineKindCompacted || entry.Kind == api.TimelineKindCacheBroken || (entry.Kind != api.TimelineKindPermission && entry.Kind != api.TimelineKindQuestion && entry.Kind != api.TimelineKindPlanReview) {
+		} else if entry.Kind == api.TimelineKindCompacted ||
+			entry.Kind == api.TimelineKindCacheBroken ||
+			(entry.Kind != api.TimelineKindPermission &&
+				entry.Kind != api.TimelineKindQuestion &&
+				entry.Kind != api.TimelineKindPlanReview) {
 			items = append(items, TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
 		}
 	}
@@ -181,12 +205,15 @@ func (acc *conversationAccumulator) ReconcileStreamStatus(sess *api.Session) {
 	}
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	if sess.ID != "" && acc.sessionID != "" && sess.ID != acc.sessionID {
 		return
 	}
+
 	if acc.pendingUser != nil || acc.pendingCommand != "" {
 		return
 	}
+
 	switch acc.status {
 	case StreamIdle:
 		switch sess.Status {
@@ -246,6 +273,7 @@ func hasRunningDelegatedSubagents(subs []api.Session) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -254,11 +282,18 @@ func hasRunningDelegatedSubagents(subs []api.Session) bool {
 // preserves elapsed time instead of restarting the spinner at zero.
 func inFlightTurnStart(sess *api.Session, entries []api.TimelineEntry) time.Time {
 	var start time.Time
+
 	for _, entry := range entries {
 		switch entry.Kind {
 		case api.TimelineKindTurnCompleted, api.TimelineKindInterrupted, api.TimelineKindCommand:
 			start = time.Time{}
-		case api.TimelineKindModel, api.TimelineKindEffort, api.TimelineKindThinking, api.TimelineKindAgent, api.TimelineKindMode, api.TimelineKindCompacted, api.TimelineKindForked:
+		case api.TimelineKindModel,
+			api.TimelineKindEffort,
+			api.TimelineKindThinking,
+			api.TimelineKindAgent,
+			api.TimelineKindMode,
+			api.TimelineKindCompacted,
+			api.TimelineKindForked:
 			// Idle configuration changes, finished compactions, and fork
 			// markers sit between turns.
 		default:
@@ -267,21 +302,26 @@ func inFlightTurnStart(sess *api.Session, entries []api.TimelineEntry) time.Time
 			}
 		}
 	}
+
 	if start.IsZero() && sess != nil {
 		for _, sub := range sess.Subagents {
-			if sub.Status != "" && sub.Status != api.StatusIdle && IsCommandDelegatedSubagent(sub) && !sub.CreatedAt.IsZero() {
+			if sub.Status != "" && sub.Status != api.StatusIdle && IsCommandDelegatedSubagent(sub) &&
+				!sub.CreatedAt.IsZero() {
 				if start.IsZero() || sub.CreatedAt.Before(start) {
 					start = sub.CreatedAt
 				}
 			}
 		}
 	}
+
 	if start.IsZero() && sess != nil {
 		if !sess.UpdatedAt.IsZero() {
 			return sess.UpdatedAt
 		}
+
 		return sess.CreatedAt
 	}
+
 	return start
 }
 
@@ -289,9 +329,11 @@ func timelineEntryTime(entry api.TimelineEntry) time.Time {
 	if !entry.CreatedAt.IsZero() {
 		return entry.CreatedAt
 	}
+
 	if entry.Message != nil {
 		return entry.Message.CreatedAt
 	}
+
 	return time.Time{}
 }
 
@@ -299,6 +341,7 @@ func timelineEntryTime(entry api.TimelineEntry) time.Time {
 func (acc *conversationAccumulator) SeedPermissions(requests []api.PermissionRequest) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	_ = acc.addPermissionsLocked(requests)
 	if len(acc.permissions) > 0 {
 		acc.status, acc.err = StreamWaitingPermission, nil
@@ -309,6 +352,7 @@ func (acc *conversationAccumulator) SeedPermissions(requests []api.PermissionReq
 func (acc *conversationAccumulator) reconcilePermissions(requests []api.PermissionRequest) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	for _, existing := range acc.permissions {
 		if !slices.ContainsFunc(requests, func(req api.PermissionRequest) bool { return req.ID == existing.ID }) {
 			acc.store.RemoveSlot(permSlotID(existing.ID))
@@ -317,6 +361,7 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 	acc.permissions = slices.DeleteFunc(acc.permissions, func(existing api.PermissionRequest) bool {
 		return !slices.ContainsFunc(requests, func(req api.PermissionRequest) bool { return req.ID == existing.ID })
 	})
+
 	_ = acc.addPermissionsLocked(requests)
 	if len(acc.permissions) > 0 {
 		acc.status, acc.sessionStatus, acc.err = StreamWaitingPermission, api.StatusWaitingPermission, nil
@@ -359,11 +404,13 @@ func (acc *conversationAccumulator) SeedTodos(items []api.TodoItem) {
 func (acc *conversationAccumulator) SeedQuestions(requests []api.QuestionRequest) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	for _, existing := range acc.questions {
 		if !slices.ContainsFunc(requests, func(r api.QuestionRequest) bool { return r.ID == existing.ID }) {
 			acc.store.RemoveSlot(questionSlotID(existing.ID))
 		}
 	}
+
 	acc.questions = slices.DeleteFunc(acc.questions, func(r api.QuestionRequest) bool {
 		return !slices.ContainsFunc(requests, func(req api.QuestionRequest) bool { return req.ID == r.ID })
 	})
@@ -371,6 +418,7 @@ func (acc *conversationAccumulator) SeedQuestions(requests []api.QuestionRequest
 		delete(acc.resolvedQuestions, req.ID)
 	}
 	acc.addQuestionsLocked(requests)
+
 	if len(acc.questions) > 0 && len(acc.permissions) == 0 {
 		acc.status, acc.sessionStatus = StreamWaitingQuestion, api.StatusWaitingQuestion
 	} else if len(acc.questions) == 0 && acc.status == StreamWaitingQuestion {
@@ -386,11 +434,13 @@ func (acc *conversationAccumulator) SeedQuestions(requests []api.QuestionRequest
 func (acc *conversationAccumulator) SeedPlanReviews(requests []api.PlanReviewRequest) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	for _, existing := range acc.planReviews {
 		if !slices.ContainsFunc(requests, func(r api.PlanReviewRequest) bool { return r.ID == existing.ID }) {
 			acc.store.RemoveSlot(planReviewSlotID(existing.ID))
 		}
 	}
+
 	acc.planReviews = slices.DeleteFunc(acc.planReviews, func(r api.PlanReviewRequest) bool {
 		return !slices.ContainsFunc(requests, func(req api.PlanReviewRequest) bool { return req.ID == r.ID })
 	})
@@ -398,6 +448,7 @@ func (acc *conversationAccumulator) SeedPlanReviews(requests []api.PlanReviewReq
 		delete(acc.resolvedPlanReviews, req.ID)
 	}
 	acc.addPlanReviewsLocked(requests)
+
 	if len(acc.planReviews) > 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 {
 		acc.status, acc.sessionStatus = StreamWaitingPlanReview, api.StatusWaitingPlanReview
 	} else if len(acc.planReviews) == 0 && acc.status == StreamWaitingPlanReview {
@@ -411,9 +462,11 @@ func (acc *conversationAccumulator) addPlanReviewsLocked(requests []api.PlanRevi
 		if req.ID == "" || req.ToolCallID == "" || req.Path == "" || acc.resolvedPlanReviews[req.ID] {
 			continue
 		}
+
 		if acc.resolvedTools[req.ToolCallID] {
 			continue
 		}
+
 		if slices.ContainsFunc(acc.planReviews, func(r api.PlanReviewRequest) bool { return r.ID == req.ID }) {
 			continue
 		}
@@ -426,13 +479,16 @@ func (acc *conversationAccumulator) removePlanReviewLocked(id string) {
 	if id == "" {
 		return
 	}
+
 	if acc.resolvedPlanReviews == nil {
 		acc.resolvedPlanReviews = make(map[string]bool)
 	}
 	acc.resolvedPlanReviews[id] = true
 	acc.removeSlot(planReviewSlotID(id))
+
 	acc.planReviews = slices.DeleteFunc(acc.planReviews, func(r api.PlanReviewRequest) bool { return r.ID == id })
-	if len(acc.planReviews) == 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 && acc.status == StreamWaitingPlanReview {
+	if len(acc.planReviews) == 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 &&
+		acc.status == StreamWaitingPlanReview {
 		acc.status, acc.sessionStatus = StreamRunning, api.StatusThinking
 	}
 }
@@ -442,9 +498,11 @@ func (acc *conversationAccumulator) addQuestionsLocked(requests []api.QuestionRe
 		if req.ID == "" || req.ToolCallID == "" || len(req.Questions) == 0 || acc.resolvedQuestions[req.ID] {
 			continue
 		}
+
 		if acc.resolvedTools[req.ToolCallID] {
 			continue
 		}
+
 		if slices.ContainsFunc(acc.questions, func(r api.QuestionRequest) bool { return r.ID == req.ID }) {
 			continue
 		}
@@ -457,6 +515,7 @@ func (acc *conversationAccumulator) recordQuestionLocked(record api.QuestionReco
 	if record.Request.ToolCallID == "" {
 		return
 	}
+
 	if acc.questionRecords == nil {
 		acc.questionRecords = make(map[string]api.QuestionRecord)
 	}
@@ -467,11 +526,13 @@ func (acc *conversationAccumulator) removeQuestionLocked(id string) {
 	if id == "" {
 		return
 	}
+
 	if acc.resolvedQuestions == nil {
 		acc.resolvedQuestions = make(map[string]bool)
 	}
 	acc.resolvedQuestions[id] = true
 	acc.removeSlot(questionSlotID(id))
+
 	acc.questions = slices.DeleteFunc(acc.questions, func(r api.QuestionRequest) bool { return r.ID == id })
 	if len(acc.questions) == 0 && len(acc.permissions) == 0 && acc.status == StreamWaitingQuestion {
 		if len(acc.planReviews) > 0 {
@@ -489,6 +550,7 @@ func (acc *conversationAccumulator) removePermission(reqID string) {
 		return r.ID == reqID
 	})
 	acc.removeSlot(permSlotID(reqID))
+
 	if len(acc.permissions) == 0 && acc.status == StreamWaitingPermission {
 		if len(acc.questions) > 0 {
 			acc.status, acc.sessionStatus = StreamWaitingQuestion, api.StatusWaitingQuestion
@@ -506,12 +568,14 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 		if request.ID == "" || request.ToolCallID == "" {
 			continue
 		}
+
 		if acc.resolvedTools[request.ToolCallID] {
 			continue
 		}
 		index := slices.IndexFunc(acc.permissions, func(existing api.PermissionRequest) bool {
 			return existing.ID == request.ID
 		})
+
 		request.GrantPatterns = slices.Clone(request.GrantPatterns)
 		if index >= 0 {
 			acc.permissions[index] = request
@@ -524,6 +588,7 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 			Data: request,
 		})
 	}
+
 	return nil
 }
 

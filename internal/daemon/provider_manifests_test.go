@@ -21,15 +21,18 @@ import (
 // API call so the lazily-resolved workspace runtime loads it on first use.
 func seedWorkspaceProvider(t *testing.T, wsDir, name, spec string) string {
 	t.Helper()
+
 	dir := filepath.Join(wsDir, ".agents", "providers")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, name+".provider.yaml")
+
 	body := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: " + name + "\nspec:\n" + spec
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	return path
 }
 
@@ -52,6 +55,7 @@ func findWorkspaceProvider(list []api.WorkspaceProvider, name string) (api.Works
 			return p, true
 		}
 	}
+
 	return api.WorkspaceProvider{}, false
 }
 
@@ -64,13 +68,21 @@ func TestWorkspaceProvidersAPIListsAndToggles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListWorkspaceProviders: %v", err)
 	}
+
 	prov, ok := findWorkspaceProvider(list, "provapi")
 	if !ok {
 		t.Fatalf("provapi missing from listing: %+v", list)
 	}
+
 	if prov.Status != "active" || !prov.Enabled || !prov.Writable {
-		t.Errorf("provapi = status:%q enabled:%v writable:%v, want active/true/true", prov.Status, prov.Enabled, prov.Writable)
+		t.Errorf(
+			"provapi = status:%q enabled:%v writable:%v, want active/true/true",
+			prov.Status,
+			prov.Enabled,
+			prov.Writable,
+		)
 	}
+
 	if len(prov.Models) != 2 || prov.DefaultModel != "mid-model" {
 		t.Errorf("provapi models=%d default=%q, want 2 models and mid-model", len(prov.Models), prov.DefaultModel)
 	}
@@ -79,10 +91,12 @@ func TestWorkspaceProvidersAPIListsAndToggles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetProviderEnabled(false): %v", err)
 	}
+
 	prov, _ = findWorkspaceProvider(list, "provapi")
 	if prov.Enabled || prov.Status != "disabled" {
 		t.Errorf("after disable: enabled:%v status:%q, want false/disabled", prov.Enabled, prov.Status)
 	}
+
 	data, _ := os.ReadFile(path)
 	if !strings.Contains(string(data), "enabled: false") {
 		t.Fatalf("manifest not patched:\n%s", data)
@@ -113,10 +127,12 @@ func TestUpdateProviderModelsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateProviderModels: %v", err)
 	}
+
 	prov, _ := findWorkspaceProvider(list, "provapi")
 	if len(prov.Models) != 1 || prov.Models[0].ID != "only-model" || prov.Models[0].Context != 4096 {
 		t.Fatalf("models after update = %+v, want single only-model with 4096 ctx", prov.Models)
 	}
+
 	if prov.DefaultModel != "only-model" {
 		t.Errorf("default model = %q, want only-model", prov.DefaultModel)
 	}
@@ -146,26 +162,33 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	parsed, err := warp.Parse(path, string(data))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	models := parsed.Resource.(*warp.ModelProvider).Spec.Models
 	if len(models) != 2 {
 		t.Fatalf("expected two models, got %+v", models)
 	}
+
 	known, unknown := models[0], models[1]
 	if known.ID != "gpt-4o-mini" || known.Label == "" || known.Limits.Context <= 0 || known.Limits.Output != 512 {
 		t.Fatalf("expected catalog label, context, and explicit output limit, got %+v", known)
 	}
+
 	if caps := known.Capabilities; caps == nil || caps.Tools == nil || !*caps.Tools ||
 		caps.Modalities == nil || len(caps.Modalities.Input) == 0 {
 		t.Fatalf("expected catalog tools and input modalities, got %+v", caps)
 	}
+
 	if known.Cost == nil || known.Cost.Input <= 0 {
 		t.Fatalf("expected catalog pricing, got %+v", known.Cost)
 	}
-	if unknown.ID != "unlisted-local-model" || unknown.Capabilities != nil || unknown.Cost != nil || unknown.Limits.Context != 0 {
+
+	if unknown.ID != "unlisted-local-model" || unknown.Capabilities != nil || unknown.Cost != nil ||
+		unknown.Limits.Context != 0 {
 		t.Fatalf("unexpected metadata on unknown model: %+v", unknown)
 	}
 }
@@ -174,21 +197,31 @@ func TestProviderCredentialFiles(t *testing.T) {
 	_, cli, root := setupDaemonTest(t, nil)
 	spec := "  type: openai\n  auth:\n"
 	file := seedWorkspaceProvider(t, root, "empty-key", spec+"    type: bearer\n    token: '${file:empty}'\n")
-	seedWorkspaceProvider(t, root, "basic-key", spec+"    type: basic\n    username: user\n    password: '${file:password}'\n")
+	seedWorkspaceProvider(
+		t,
+		root,
+		"basic-key",
+		spec+"    type: basic\n    username: user\n    password: '${file:password}'\n",
+	)
+
 	if err := os.WriteFile(filepath.Join(filepath.Dir(file), "empty"), []byte(" \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(filepath.Dir(file), "password"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	list, err := cli.ListWorkspaceProviders(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	empty, ok := findWorkspaceProvider(list, "empty-key")
 	if !ok || empty.Status != "missing_auth" || empty.HasKey {
 		t.Fatal("empty credential file accepted", empty)
 	}
+
 	basic, ok := findWorkspaceProvider(list, "basic-key")
 	if !ok || basic.Status != "active" || !basic.HasKey {
 		t.Fatal("relative password file unavailable", basic)
@@ -198,6 +231,7 @@ func TestProviderCredentialFiles(t *testing.T) {
 func TestPublicationFailureRestoresEnv(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		path := filepath.Join(t.TempDir(), ".env")
+
 		const prior = "# preserve formatting\nSHARED=original\n"
 		if existing {
 			if err := os.WriteFile(path, []byte(prior), 0o600); err != nil {
@@ -205,20 +239,24 @@ func TestPublicationFailureRestoresEnv(t *testing.T) {
 			}
 		}
 		failed := errors.New("manifest publication failed")
+
 		err := publishWithSecret(path, "SHARED", "new", func() error {
 			data, err := os.ReadFile(path)
 			if err != nil || !strings.Contains(string(data), "SHARED=new") {
 				t.Fatal("secret not staged", err)
 			}
+
 			return failed
 		})
 		if !errors.Is(err, failed) {
 			t.Fatal(err)
 		}
+
 		data, err := os.ReadFile(path)
 		if existing && (err != nil || string(data) != prior) {
 			t.Fatal("shared variable not restored", err)
 		}
+
 		if !existing && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("new env file survived failure", err)
 		}
@@ -230,14 +268,17 @@ func TestManifestConflictLeavesSharedEnvUntouched(t *testing.T) {
 	if _, err := cli.ListWorkspaceProviders(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+
 	dest := filepath.Join(root, ".agents", "providers", "conflict.provider.yaml")
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	path := filepath.Join(root, ".env")
 	if err := os.WriteFile(path, []byte("SHARED=original\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	_, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
 		Name:    "conflict",
 		Type:    "openai",
@@ -247,6 +288,7 @@ func TestManifestConflictLeavesSharedEnvUntouched(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted occupied destination")
 	}
+
 	if data, err := os.ReadFile(path); err != nil || string(data) != "SHARED=original\n" {
 		t.Fatal("env changed", err)
 	}
@@ -267,14 +309,17 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProvider: %v", err)
 	}
+
 	if created.HasKey || created.Status != "missing_auth" {
 		t.Fatal("new .env was loaded before reapproval")
 	}
 	approveTestWorkspace(t, cli)
+
 	providers, err := cli.ListWorkspaceProviders(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	created, _ = findWorkspaceProvider(providers, "newprov")
 	if created.Name != "newprov" || created.Status != "active" || !created.HasKey {
 		t.Fatalf("created = %+v, want active newprov with key", created)
@@ -284,19 +329,24 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if strings.Contains(string(manifest), "sk-test-secret") {
 		t.Fatalf("secret leaked into manifest:\n%s", manifest)
 	}
+
 	if !strings.Contains(string(manifest), "${env:NEWPROV_API_KEY}") {
 		t.Fatalf("manifest lacks env reference:\n%s", manifest)
 	}
+
 	envFile, err := os.ReadFile(filepath.Join(wsDir, ".env"))
 	if err != nil {
 		t.Fatalf("workspace .env not written: %v", err)
 	}
+
 	if !strings.Contains(string(envFile), "NEWPROV_API_KEY=sk-test-secret") {
 		t.Fatalf(".env lacks secret:\n%s", envFile)
 	}
+
 	gitignore, err := os.ReadFile(filepath.Join(wsDir, ".gitignore"))
 	if err != nil || !strings.Contains(string(gitignore), ".env") {
 		t.Fatalf(".gitignore should keep .env out of git: err=%v content=%q", err, gitignore)
@@ -312,6 +362,7 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 			t.Fatalf("duplicate create error = %v, want 409 already_exists", err)
 		}
 	}
+
 	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
 		Scope: "workspace", Name: "Bad Name!", Type: "openai",
 	}); err == nil {
@@ -341,13 +392,16 @@ func TestAssignModelAliasesAPIMovesAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AssignModelAliases: %v", err)
 	}
+
 	target, ok := findWorkspaceProvider(resp.Providers, "prova")
 	if !ok {
 		t.Fatalf("prova missing from response providers")
 	}
+
 	if len(target.Models) != 1 || len(target.Models[0].Aliases) != 1 || target.Models[0].Aliases[0] != "fast" {
 		t.Fatalf("target aliases = %+v, want [fast]", target.Models[0].Aliases)
 	}
+
 	source, _ := findWorkspaceProvider(resp.Providers, "provb")
 	if len(source.Models) != 1 || len(source.Models[0].Aliases) != 1 || source.Models[0].Aliases[0] != "smart" {
 		t.Fatalf("source aliases = %+v, want [smart] (fast moved away)", source.Models[0].Aliases)
@@ -358,11 +412,13 @@ func TestAssignModelAliasesAPIMovesAtomically(t *testing.T) {
 		t.Fatalf("ListAliasAssignments: %v", err)
 	}
 	var fast *api.AliasAssignment
+
 	for i := range aliases {
 		if aliases[i].Alias == "fast" {
 			fast = &aliases[i]
 		}
 	}
+
 	if fast == nil || fast.Provider != "prova" || fast.Model != "a-fast" || fast.Duplicate {
 		t.Fatalf("fast assignment = %+v, want sole owner prova/a-fast", fast)
 	}
@@ -378,11 +434,13 @@ func TestAliasAssignmentsAPIReportsDefault(t *testing.T) {
 		t.Fatalf("ListAliasAssignments: %v", err)
 	}
 	var def *api.AliasAssignment
+
 	for i := range aliases {
 		if aliases[i].Alias == "default" {
 			def = &aliases[i]
 		}
 	}
+
 	if def == nil || def.Provider != "provapi" || def.Model != "mid-model" {
 		t.Fatalf("default assignment = %+v, want provapi/mid-model", def)
 	}
@@ -401,15 +459,18 @@ func TestProviderCatalogAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProviderCatalog: %v", err)
 	}
+
 	if len(entries) == 0 {
 		t.Fatal("anthropic catalog returned no entries")
 	}
 	var listed int
+
 	for _, e := range entries {
 		if e.Listed {
 			listed++
 		}
 	}
+
 	if listed != 1 {
 		t.Errorf("listed entries = %d, want exactly the one declared model", listed)
 	}
@@ -425,6 +486,7 @@ func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
 		"live-provider":  {{ID: "endpoint-model", Name: "Endpoint Model", Limits: profile.Limits{Context: 256000}}},
 		"empty-provider": {},
 	}
+
 	for _, name := range []string{"live-provider", "empty-provider"} {
 		seedWorkspaceProvider(t, wsDir, name, daemonTestProviderSpec)
 	}
@@ -433,6 +495,7 @@ func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].ID != "endpoint-model" || entries[0].ContextLimit != 256000 {
 		t.Fatalf("catalog = %+v, %v, want only the configured provider's model", entries, err)
 	}
+
 	entries, err = cli.ListProviderCatalog(t.Context(), "empty-provider")
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("empty catalog = %+v, %v", entries, err)
@@ -442,6 +505,7 @@ func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
 func TestCreateProviderRejectsBrowserOAuthOverridesBeforeWriting(t *testing.T) {
 	_, cli, wsDir := setupDaemonTest(t, nil)
 	seedWorkspaceProvider(t, wsDir, "existing", daemonTestProviderSpec)
+
 	if _, err := cli.ListWorkspaceProviders(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -450,6 +514,7 @@ func TestCreateProviderRejectsBrowserOAuthOverridesBeforeWriting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, scope := range []struct{ name, dir string }{{"workspace", wsDir}, {"user", userDir}} {
 		for _, name := range []string{"codex", "claudecode", "github-copilot"} {
 			for _, tc := range []struct {
@@ -467,10 +532,12 @@ func TestCreateProviderRejectsBrowserOAuthOverridesBeforeWriting(t *testing.T) {
 					req := api.CreateProviderRequest{Scope: scope.name, Name: name, Type: name}
 					tc.edit(&req)
 					_, err := cli.CreateProvider(t.Context(), req)
+
 					var apiErr *api.Error
 					if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid || apiErr.Code != "bad_request" {
 						t.Errorf("CreateProvider error = %v, want 400 bad_request", err)
 					}
+
 					for _, path := range []string{
 						filepath.Join(scope.dir, ".env"),
 						filepath.Join(scope.dir, ".agents", "providers", req.Name+".provider.yaml"),
@@ -491,14 +558,18 @@ func TestCreateProviderCopiesOAuthPresetModels(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, cli, _ := setupDaemonTest(t, nil)
 			ctx := t.Context()
+
 			provider, err := cli.CreateProvider(ctx, api.CreateProviderRequest{Name: name})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			preset := findPreset(name)
-			if provider.DefaultModel != preset.Spec.DefaultModels.Completion || len(provider.Models) != len(preset.Spec.Models) {
+			if provider.DefaultModel != preset.Spec.DefaultModels.Completion ||
+				len(provider.Models) != len(preset.Spec.Models) {
 				t.Fatalf("created provider = %+v, want default and models from the preset", provider)
 			}
+
 			catalog, err := cli.ListProviderCatalog(ctx, name)
 			if err != nil || len(catalog) != len(preset.Spec.Models) {
 				t.Fatalf("catalog before sign-in = %+v, %v", catalog, err)
@@ -509,6 +580,7 @@ func TestCreateProviderCopiesOAuthPresetModels(t *testing.T) {
 
 func TestCreatePresetRejectsImplicitAuthAtDifferentOrigin(t *testing.T) {
 	_, cli, _ := setupDaemonTest(t, nil)
+
 	_, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
 		Scope: "workspace", Name: "openai", Type: "openai", Endpoint: "https://api.example.test/v1",
 	})
@@ -516,6 +588,7 @@ func TestCreatePresetRejectsImplicitAuthAtDifferentOrigin(t *testing.T) {
 		t.Fatalf("expected credential requirement, got %v", err)
 	}
 	t.Setenv("OPENAI_API_KEY", "vendor-only")
+
 	created, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
 		Scope: "workspace", Name: "openai", Type: "openai", Endpoint: "https://api.example.test/v1",
 		APIKey: "endpoint-only",
@@ -523,6 +596,7 @@ func TestCreatePresetRejectsImplicitAuthAtDifferentOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if created.AuthEnv == "OPENAI_API_KEY" || created.AuthEnv == "" || created.HasKey {
 		t.Fatalf("custom endpoint did not isolate its credential: %+v", created)
 	}
@@ -546,6 +620,7 @@ func TestCreateProviderCustomTypeDoesNotInheritPreset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProvider: %v", err)
 	}
+
 	if created.Name != "vllm" {
 		t.Fatalf("created = %+v, want vllm", created)
 	}
@@ -554,15 +629,18 @@ func TestCreateProviderCustomTypeDoesNotInheritPreset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(manifest)
 	if !strings.Contains(got, "endpoint: http://localhost:8000/v1") {
 		t.Errorf("custom manifest lost the requested endpoint:\n%s", got)
 	}
+
 	for _, forbidden := range []string{"OPENAI_API_KEY", "defaultModels", "gpt-6", "store: false"} {
 		if strings.Contains(got, forbidden) {
 			t.Errorf("custom manifest inherited preset %q:\n%s", forbidden, got)
 		}
 	}
+
 	if strings.Contains(got, "auth:") {
 		t.Errorf("keyless custom manifest declares auth:\n%s", got)
 	}
@@ -580,14 +658,17 @@ func TestCreateProviderHonorsNoneAuthType(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateProvider: %v", err)
 	}
+
 	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "local.provider.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(manifest)
 	if !strings.Contains(got, "type: none") {
 		t.Errorf("manifest lacks auth type none:\n%s", got)
 	}
+
 	if strings.Contains(got, "OLLAMA_API_KEY") {
 		t.Errorf("none-auth manifest still references a preset secret:\n%s", got)
 	}
@@ -606,24 +687,30 @@ func TestCreateProviderPresetKeepsAuthScheme(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateProvider: %v", err)
 	}
+
 	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "anthropic.provider.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(manifest)
 	if !strings.Contains(got, "type: api-key") || !strings.Contains(got, "header: X-Api-Key") {
 		t.Errorf("preset auth scheme was clobbered:\n%s", got)
 	}
+
 	if strings.Contains(got, "type: bearer") {
 		t.Errorf("preset auth rewritten to bearer:\n%s", got)
 	}
+
 	if !strings.Contains(got, "${env:ANTHROPIC_API_KEY}") {
 		t.Errorf("preset env var not kept:\n%s", got)
 	}
+
 	envFile, err := os.ReadFile(filepath.Join(wsDir, ".env"))
 	if err != nil {
 		t.Fatalf("workspace .env not written: %v", err)
 	}
+
 	if !strings.Contains(string(envFile), "ANTHROPIC_API_KEY=sk-ant-test") {
 		t.Errorf("secret not stored under the preset env var:\n%s", envFile)
 	}
@@ -644,14 +731,17 @@ func TestCreateProviderCustomModelsDropPresetDefaults(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateProvider: %v", err)
 	}
+
 	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "openai.provider.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(manifest)
 	if strings.Contains(got, "defaultModels") {
 		t.Errorf("dangling preset defaults survived the model replacement:\n%s", got)
 	}
+
 	if !strings.Contains(got, "my-model") || strings.Contains(got, "gpt-6") {
 		t.Errorf("model list not replaced as requested:\n%s", got)
 	}
@@ -680,7 +770,8 @@ func TestCreateProviderForeignOriginOAuthAndCredentialLessPresets(t *testing.T) 
 			Endpoint: "https://foreign.example/v1",
 			AuthType: authType,
 		})
-		if err == nil || !strings.Contains(err.Error(), "oauth2 authentication cannot be used with a different endpoint origin") {
+		if err == nil ||
+			!strings.Contains(err.Error(), "oauth2 authentication cannot be used with a different endpoint origin") {
 			t.Fatalf("foreign-origin antigravity with %q: expected OAuth2 origin error, got %v", authType, err)
 		}
 	}
@@ -695,14 +786,17 @@ func TestCreateProviderForeignOriginOAuthAndCredentialLessPresets(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("CreateProvider(antigravity foreign origin with APIKey): %v", err)
 	}
+
 	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "antigravity.provider.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(manifest)
 	if strings.Contains(got, "type: oauth2") {
 		t.Errorf("foreign-origin antigravity inherited oauth2 auth:\n%s", got)
 	}
+
 	if !strings.Contains(got, "type: bearer") || !strings.Contains(got, "ANTIGRAVITY_ENDPOINT_") {
 		t.Errorf("expected bearer auth with endpoint-scoped env var:\n%s", got)
 	}
@@ -718,6 +812,7 @@ func TestPresetInstallationPreservesAliasOwners(t *testing.T) {
 				var ownerPath string
 				var before []byte
 				wantSkipped := map[string]api.SkippedPresetAlias{}
+
 				if scenario != "fresh" {
 					const ownerManifest = `apiVersion: warp/v1alpha1
 kind: ModelProvider
@@ -733,19 +828,27 @@ spec:
       aliases: [smart]
 `
 					var err error
+
 					ownerPath, err = xdg.SubConfigDir("agents", "providers", "existing.provider.yaml")
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					if err := os.MkdirAll(filepath.Dir(ownerPath), 0o755); err != nil {
 						t.Fatal(err)
 					}
+
 					before = []byte(ownerManifest)
 					if err := os.WriteFile(ownerPath, before, 0o644); err != nil {
 						t.Fatal(err)
 					}
-					wantSkipped["@smart"] = api.SkippedPresetAlias{Alias: "@smart", ModelID: "openai/gpt-6.2-sol", Owner: "existing/existing-model"}
+					wantSkipped["@smart"] = api.SkippedPresetAlias{
+						Alias:   "@smart",
+						ModelID: "openai/gpt-6.2-sol",
+						Owner:   "existing/existing-model",
+					}
 				}
+
 				if scenario == "workspace" {
 					const ws = `---
 apiVersion: warp/v1alpha1
@@ -761,16 +864,26 @@ spec:
 					if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(ws), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					wantSkipped["@fast"] = api.SkippedPresetAlias{Alias: "@fast", ModelID: "openai/gpt-6-luna", Owner: "existing/existing-model", WorkspaceOverride: true}
+					wantSkipped["@fast"] = api.SkippedPresetAlias{
+						Alias:             "@fast",
+						ModelID:           "openai/gpt-6-luna",
+						Owner:             "existing/existing-model",
+						WorkspaceOverride: true,
+					}
 				}
+
 				if scenario == "user" {
 					scope = "user"
 					seedWorkspaceProvider(t, dir, "existing", "  type: openai\n  enabled: false\n")
 				}
 
 				var skipped []api.SkippedPresetAlias
+
 				if installer == "setup" {
-					result, err := cli.InitWorkspaceWithResult(ctx, api.InitWorkspaceRequest{CWD: dir, Scope: scope, Provider: "openai"})
+					result, err := cli.InitWorkspaceWithResult(
+						ctx,
+						api.InitWorkspaceRequest{CWD: dir, Scope: scope, Provider: "openai"},
+					)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -782,25 +895,31 @@ spec:
 					}
 					skipped = result.SkippedPresetAliases
 				}
+
 				if len(skipped) != len(wantSkipped) {
 					t.Fatalf("skipped = %+v, want %+v", skipped, wantSkipped)
 				}
+
 				for _, warning := range skipped {
 					if warning != wantSkipped[warning.Alias] {
 						t.Errorf("unexpected warning: %+v", warning)
 					}
 				}
+
 				providers, err := cli.ListWorkspaceProviders(ctx)
 				if err != nil {
 					t.Fatal(err)
 				}
 				installed, ok := findWorkspaceProvider(providers, "openai")
+
 				preset := findPreset("openai")
 				if !ok || len(installed.Models) != len(preset.Spec.Models) {
 					t.Fatalf("installed provider = %+v; want all preset models", installed)
 				}
+
 				for i, model := range installed.Models {
 					original := preset.Spec.Models[i]
+
 					want := slices.DeleteFunc(slices.Clone(original.Aliases), func(alias string) bool {
 						_, skip := wantSkipped["@"+alias]
 						return skip
@@ -809,30 +928,40 @@ spec:
 						t.Errorf("installed model = %+v; want ID %q with aliases %v", model, original.ID, want)
 					}
 				}
+
 				if ownerPath != "" {
 					after, err := os.ReadFile(ownerPath)
 					if err != nil || !bytes.Equal(after, before) {
 						t.Fatalf("existing provider manifest changed: %v", err)
 					}
 				}
+
 				if scenario == "workspace" {
 					assignments, err := cli.ListAliasAssignments(ctx)
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					for _, alias := range []string{"smart", "fast"} {
 						if !slices.ContainsFunc(assignments, func(a api.AliasAssignment) bool {
-							return a.Alias == alias && a.Provider == "existing" && a.Model == "existing-model" && !a.Duplicate && a.WorkspaceDefault == (alias == "fast")
+							return a.Alias == alias && a.Provider == "existing" && a.Model == "existing-model" &&
+								!a.Duplicate &&
+								a.WorkspaceDefault == (alias == "fast")
 						}) {
 							t.Errorf("alias %q lost its owner: %+v", alias, assignments)
 						}
 					}
+
 					models, err := cli.ListModels(ctx)
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					for _, id := range []string{"existing/existing-model", "openai/gpt-6.2-sol"} {
-						if !slices.ContainsFunc(models, func(m api.Model) bool { return m.ID == id && m.Capabilities.SupportsCompletion() }) {
+						if !slices.ContainsFunc(
+							models,
+							func(m api.Model) bool { return m.ID == id && m.Capabilities.SupportsCompletion() },
+						) {
 							t.Errorf("model %q is not selectable by ID", id)
 						}
 					}

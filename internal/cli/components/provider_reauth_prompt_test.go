@@ -32,6 +32,7 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 	})
 
 	app := testutils.NewApp(t, Slot(), 100, 24)
+
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Codex sign-in required") &&
 			strings.Contains(s, "Sign in to Codex now") &&
@@ -42,9 +43,11 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 	}
 
 	app.Press(key.Key{Code: key.KeyEnter})
+
 	if launched != "codex" {
 		t.Fatalf("LaunchProviderAuth called with %q, want codex", launched)
 	}
+
 	if store.GetSlot().Active != nil {
 		t.Fatalf("expected slot removed after Enter, got %+v", store.GetSlot().Active)
 	}
@@ -58,9 +61,11 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 	})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Sign in to Codex now") })
 	app.Press(key.Key{Code: key.KeyEscape})
+
 	if launched != "" {
 		t.Fatalf("Esc should not launch sign-in, got %q", launched)
 	}
+
 	if store.GetSlot().Active != nil {
 		t.Fatalf("expected slot removed after Esc, got %+v", store.GetSlot().Active)
 	}
@@ -71,7 +76,8 @@ func TestWarningPreviewProviderRuntimeAuth(t *testing.T) {
 		Source:  "Workspace",
 		Message: `provider "codex": authentication session expired — run /login codex to re-authenticate`,
 	})
-	if title != `provider "codex"` || body != "authentication session expired" || fix != "/login codex to re-authenticate" {
+	if title != `provider "codex"` || body != "authentication session expired" ||
+		fix != "/login codex to re-authenticate" {
 		t.Fatalf("warningPreview(expired) = (%q, %q, %q)", title, body, fix)
 	}
 
@@ -79,7 +85,8 @@ func TestWarningPreviewProviderRuntimeAuth(t *testing.T) {
 		Source:  "Workspace",
 		Message: `provider "openai": API credential rejected (401 Unauthorized) — update your key or check /providers`,
 	})
-	if title != `provider "openai"` || body != "API credential rejected (401 Unauthorized)" || fix != "update your key or check /providers" {
+	if title != `provider "openai"` || body != "API credential rejected (401 Unauthorized)" ||
+		fix != "update your key or check /providers" {
 		t.Fatalf("warningPreview(invalid) = (%q, %q, %q)", title, body, fix)
 	}
 }

@@ -15,6 +15,7 @@ import (
 // constituent tool name and pattern components.
 func ParseRule(raw string) (toolName, pattern string, err error) {
 	raw = strings.TrimSpace(raw)
+
 	openIdx := strings.Index(raw, "(")
 	if openIdx < 0 || !strings.HasSuffix(raw, ")") {
 		return "", "", fmt.Errorf("%w: rule %q must be in tool(pattern) format", ErrInvalidRule, raw)
@@ -24,9 +25,11 @@ func ParseRule(raw string) (toolName, pattern string, err error) {
 	if toolName == "" || strings.ContainsAny(toolName, " \t\n\r()") {
 		return "", "", fmt.Errorf("%w: invalid tool name in %q", ErrInvalidRule, raw)
 	}
+
 	if strings.Index(raw, ")") != len(raw)-1 || strings.Count(raw, "(") != 1 {
 		return "", "", fmt.Errorf("%w: invalid rule format %q", ErrInvalidRule, raw)
 	}
+
 	pattern = strings.TrimSpace(raw[openIdx+1 : len(raw)-1])
 	if pattern == "" || strings.ContainsAny(pattern, "()") {
 		return "", "", fmt.Errorf("%w: invalid pattern in %q", ErrInvalidRule, raw)
@@ -39,10 +42,12 @@ func ParseRule(raw string) (toolName, pattern string, err error) {
 // pattern to "*".
 func FormatRule(toolName, pattern string) string {
 	toolName = strings.TrimSpace(toolName)
+
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {
 		pattern = "*"
 	}
+
 	return fmt.Sprintf("%s(%s)", toolName, pattern)
 }
 
@@ -66,6 +71,7 @@ func MatchRule(rule string, plan *tools.Plan) bool {
 	if plan == nil {
 		return false
 	}
+
 	toolName, pattern, err := ParseRule(rule)
 	if err != nil {
 		return false
@@ -77,6 +83,7 @@ func MatchRule(rule string, plan *tools.Plan) bool {
 		if toolName != "*" && toolName != UnsandboxedToolName(plan.ToolName) {
 			return false
 		}
+
 		return matchTarget(pattern, plan.Target)
 	}
 
@@ -98,13 +105,15 @@ func matchTarget(pattern, target string) bool {
 	if pattern == "" || pattern == "*" {
 		return true
 	}
+
 	if pattern == target {
 		return true
 	}
 
 	// URL host matching when url.Parse(target) has a non-empty u.Host.
 	if u, err := url.Parse(target); err == nil && u.Host != "" {
-		if pattern == u.Host || pattern == u.Hostname() || matchPattern(pattern, u.Host) || matchPattern(pattern, u.Hostname()) {
+		if pattern == u.Host || pattern == u.Hostname() || matchPattern(pattern, u.Host) ||
+			matchPattern(pattern, u.Hostname()) {
 			return true
 		}
 	}
@@ -115,6 +124,7 @@ func matchTarget(pattern, target string) bool {
 		if prefix == "" || prefix == "." {
 			return true
 		}
+
 		if target == prefix || strings.HasPrefix(target, prefix+"/") {
 			return true
 		}
@@ -136,16 +146,20 @@ func matchPattern(pattern, target string) bool {
 	if pattern == "*" {
 		return true
 	}
+
 	if pattern == target {
 		return true
 	}
+
 	if ok, err := path.Match(pattern, target); err == nil && ok {
 		return true
 	}
+
 	reStr := globToRegex(pattern)
 	if re, err := regexp.Compile(reStr); err == nil {
 		return re.MatchString(target)
 	}
+
 	return false
 }
 
@@ -158,6 +172,7 @@ func globToRegex(glob string) string {
 		case '*':
 			if i+1 < len(glob) && glob[i+1] == '*' {
 				sb.WriteString(".*")
+
 				i++
 				if i+1 < len(glob) && glob[i+1] == '/' {
 					i++
@@ -175,6 +190,7 @@ func globToRegex(glob string) string {
 		}
 	}
 	sb.WriteString("$")
+
 	return sb.String()
 }
 
@@ -196,13 +212,16 @@ func deriveCommandGrantRules(toolName, target string) []string {
 	for len(fields) > 0 && isEnvAssignment(fields[0]) {
 		fields = fields[1:]
 	}
+
 	if len(fields) == 0 {
 		return []string{FormatRule(toolName, "*")}
 	}
+
 	cmd := strings.TrimRight(fields[0], ";&|")
 	if cmd == "" || strings.ContainsAny(cmd, "()\"'\n\r") || len(cmd) > 40 {
 		return []string{FormatRule(toolName, "*")}
 	}
+
 	if len(fields) >= 2 {
 		sub := fields[1]
 		if !strings.HasPrefix(sub, "-") &&
@@ -215,6 +234,7 @@ func deriveCommandGrantRules(toolName, target string) []string {
 			})
 		}
 	}
+
 	return []string{FormatRule(toolName, cmd+" *")}
 }
 
@@ -233,10 +253,12 @@ func DeriveGrantRules(toolName string, action api.ActionType, target string) []s
 	switch action {
 	case api.ActionRead, api.ActionWrite, api.ActionDelete:
 		rules := []string{FormatRule(toolName, target)}
+
 		dir := path.Dir(target)
 		if dir != "." && dir != "" && dir != "/" {
 			rules = append(rules, FormatRule(toolName, dir+"/**"))
 		}
+
 		return deduplicateRules(rules)
 	case api.ActionNet:
 		if u, err := url.Parse(target); err == nil && u.Host != "" {
@@ -251,6 +273,7 @@ func DeriveGrantRules(toolName string, action api.ActionType, target string) []s
 		if strings.ContainsAny(target, "()") {
 			return []string{FormatRule(toolName, "*")}
 		}
+
 		return deduplicateRules([]string{
 			FormatRule(toolName, target),
 			FormatRule(toolName, "*"),

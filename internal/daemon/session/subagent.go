@@ -31,6 +31,7 @@ func (s *Session) AddChild(child *Session) {
 	}
 	s.Lock()
 	defer s.Unlock()
+
 	for i, c := range s.children {
 		if c.ID == child.ID {
 			s.children[i] = child
@@ -44,6 +45,7 @@ func (s *Session) AddChild(child *Session) {
 func (s *Session) RemoveChild(id string) {
 	s.Lock()
 	defer s.Unlock()
+
 	for i, c := range s.children {
 		if c.ID == id {
 			s.children = append(s.children[:i], s.children[i+1:]...)
@@ -56,11 +58,13 @@ func (s *Session) RemoveChild(id string) {
 func (s *Session) Child(id string) (*Session, bool) {
 	s.Lock()
 	defer s.Unlock()
+
 	for _, c := range s.children {
 		if c.ID == id {
 			return c, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -68,6 +72,7 @@ func (s *Session) Child(id string) (*Session, bool) {
 func (s *Session) Children() []*Session {
 	s.Lock()
 	defer s.Unlock()
+
 	return slices.Clone(s.children)
 }
 
@@ -75,6 +80,7 @@ func (s *Session) Children() []*Session {
 func (s *Session) SetParent(parent *Session) {
 	s.Lock()
 	defer s.Unlock()
+
 	s.parent = parent
 	if parent != nil {
 		s.ParentID = parent.ID
@@ -85,6 +91,7 @@ func (s *Session) SetParent(parent *Session) {
 func (s *Session) Parent() *Session {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.parent
 }
 
@@ -93,12 +100,15 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 	agent := strings.TrimSpace(in.Agent)
 	title := strings.TrimSpace(in.Title)
 	prompt := strings.TrimSpace(in.Prompt)
+
 	if agent == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: agent is required", std.ErrInvalidArgument)
 	}
+
 	if title == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: title is required", std.ErrInvalidArgument)
 	}
+
 	if prompt == "" {
 		return api.InvokeAgentOutput{}, fmt.Errorf("%w: prompt is required", std.ErrInvalidArgument)
 	}
@@ -109,25 +119,38 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 	}
 
 	childID := uuid.NewString()
+
 	workDir := s.WorkDir
 	if in.Workspace == "worktree" {
 		wsDataDir, err := xdg.WorkspaceDir(s.workspace.RootDir())
 		if err != nil {
 			return api.InvokeAgentOutput{}, fmt.Errorf("resolve workspace data dir: %w", err)
 		}
+
 		treeDir := filepath.Join(wsDataDir, "trees", childID)
 		if err := os.MkdirAll(filepath.Dir(treeDir), 0755); err != nil {
 			return api.InvokeAgentOutput{}, fmt.Errorf("create worktree dir: %w", err)
 		}
+
 		cmd := exec.CommandContext(ctx, "git", "-C", s.WorkDir, "worktree", "add", "--detach", treeDir, "HEAD")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return api.InvokeAgentOutput{}, fmt.Errorf("git worktree add: %w: %s", err, string(out))
 		}
+
 		defer func() {
 			if retErr == nil {
 				return
 			}
-			cleanup := exec.CommandContext(context.WithoutCancel(ctx), "git", "-C", s.WorkDir, "worktree", "remove", "--force", treeDir)
+			cleanup := exec.CommandContext(
+				context.WithoutCancel(ctx),
+				"git",
+				"-C",
+				s.WorkDir,
+				"worktree",
+				"remove",
+				"--force",
+				treeDir,
+			)
 			retErr = errors.Join(retErr, cleanup.Run(), os.RemoveAll(treeDir))
 		}()
 		workDir = treeDir
@@ -138,12 +161,17 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 		return api.InvokeAgentOutput{}, err
 	}
 	cfg := Config{
-		ID:              childID,
-		Title:           title,
-		ParentID:        s.ID,
-		WorkDir:         workDir,
-		Parent:          s,
-		Session:         api.SessionConfig{Agent: agent, Model: model, Mode: parentCfg.Mode, Sandbox: parentCfg.Sandbox},
+		ID:       childID,
+		Title:    title,
+		ParentID: s.ID,
+		WorkDir:  workDir,
+		Parent:   s,
+		Session: api.SessionConfig{
+			Agent:   agent,
+			Model:   model,
+			Mode:    parentCfg.Mode,
+			Sandbox: parentCfg.Sandbox,
+		},
 		DB:              s.db,
 		Workspace:       s.workspace,
 		Gateway:         s.gateway,
@@ -170,29 +198,37 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 			retErr = errors.Join(retErr, os.RemoveAll(childRoot))
 		}
 	}()
+
 	child, err := New(ctx, cfg)
 	if err != nil {
 		return api.InvokeAgentOutput{}, err
 	}
 
 	published := false
+
 	defer func() {
 		if retErr == nil {
 			return
 		}
 		cleanupCtx := context.WithoutCancel(ctx)
 		s.RemoveChild(childID)
+
 		retErr = errors.Join(retErr, child.Close(), child.Timeline.Delete(cleanupCtx), child.Journal.Delete(cleanupCtx))
 		if s.onUpdate != nil {
 			if err := s.onDiscard(cleanupCtx, childID); err != nil && !errors.Is(err, ErrSessionNotFound) {
 				retErr = errors.Join(retErr, err)
 			}
 		}
+
 		if published {
-			s.publisher.Publish(api.TopicSessions, api.SessionDeletedEvent{Workspace: s.workspace.RootDir(), SessionID: childID})
+			s.publisher.Publish(
+				api.TopicSessions,
+				api.SessionDeletedEvent{Workspace: s.workspace.RootDir(), SessionID: childID},
+			)
 			s.publisher.DeleteTopic(api.SessionStreamTopic(childID))
 		}
 	}()
+
 	if s.onUpdate != nil {
 		if err := s.onUpdate(ctx, child); err != nil {
 			return api.InvokeAgentOutput{}, err
@@ -209,6 +245,7 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 	child.notifyParentUpdate()
 
 	published = true
+
 	if err := child.sendWithUserIntent(ctx, api.SendRequest{Content: prompt}, s.lastTurnUserIntent()); err != nil {
 		return api.InvokeAgentOutput{}, err
 	}
@@ -219,12 +256,18 @@ func (s *Session) InvokeSubagent(ctx context.Context, in api.InvokeAgentInput) (
 		Title:     snapshot.Title,
 		WorkDir:   snapshot.WorkDir,
 		Status:    "running",
-		Message:   fmt.Sprintf("Subagent %s (%s) spawned asynchronously in %s", snapshot.Config.Agent, snapshot.ID, snapshot.WorkDir),
+		Message: fmt.Sprintf(
+			"Subagent %s (%s) spawned asynchronously in %s",
+			snapshot.Config.Agent,
+			snapshot.ID,
+			snapshot.WorkDir,
+		),
 	}
 	if snapshot.Model != nil {
 		out.Model = snapshot.Model.ID
 		out.ModelLabel = snapshot.Model.Label
 	}
+
 	return out, nil
 }
 
@@ -236,6 +279,7 @@ func (s *Session) configSnapshot() api.SessionConfig {
 		s.Lock()
 		defer s.Unlock()
 	}
+
 	return s.Config
 }
 
@@ -246,17 +290,20 @@ func (s *Session) effectiveConfig() api.SessionConfig {
 	}
 	cfg := s.Config
 	cfg.Model = cmp.Or(s.turnOverride, cfg.Model)
+
 	return cfg
 }
 
 func (s *Session) childConfig() (api.SessionConfig, error) {
 	s.Lock()
 	defer s.Unlock()
+
 	if s.closing {
 		return api.SessionConfig{}, context.Canceled
 	}
 	cfg := s.Config
 	cfg.Sandbox = s.Sandbox.Mode()
+
 	return cfg, nil
 }
 
@@ -275,6 +322,7 @@ func (s *Session) resolveSubagentModel(agentName, requested string) (string, err
 	parentProvider := models.ID(parentModel).Provider()
 
 	cat := s.workspace.Catalog()
+
 	resolved, err := cat.ResolveAgent(agentName)
 	if err != nil || resolved == nil || resolved.Agent == nil {
 		// Unknown agents fail later with a clearer error when the child
@@ -287,24 +335,31 @@ func (s *Session) resolveSubagentModel(agentName, requested string) (string, err
 		if modelsCat == nil || id == "" {
 			return id
 		}
+
 		if m, ok := modelsCat.Get(models.ID(id)); ok && m.ID.Valid() {
 			return string(m.ID)
 		}
+
 		return id
 	}
 
 	if requested == "" {
 		resolver := parentProviderResolver{Resolver: cat.Resolver(), provider: parentProvider}
+
 		candidates, err := resolved.ResolveModelsWithParent(resolver, parentModel)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 		}
+
 		if id, ok := preferredModelCandidate(candidates, ""); ok {
 			return normalize(id), nil
 		}
-		if len(resolved.Agent.Spec.Models) > 0 && isRequestedInherit(resolved.Agent.Spec.Models[0]) && parentModel != "" {
+
+		if len(resolved.Agent.Spec.Models) > 0 && isRequestedInherit(resolved.Agent.Spec.Models[0]) &&
+			parentModel != "" {
 			return normalize(parentModel), nil
 		}
+
 		return "", nil
 	}
 
@@ -314,15 +369,18 @@ func (s *Session) resolveSubagentModel(agentName, requested string) (string, err
 	}
 
 	lookupRef := canonicalizeListedRequest(listed, requested)
+
 	effectiveParent := ""
 	if isRequestedInherit(lookupRef) || (parentModel != "" && strings.EqualFold(lookupRef, parentModel)) {
 		effectiveParent = parentModel
 	}
+
 	candidates, err := resolved.ResolveModelsWithParent(cat.Resolver(), effectiveParent, lookupRef)
 	if err != nil {
 		if hint := unresolvedModelHint(cat, listed, requested, lookupRef); hint != "" {
 			return "", fmt.Errorf("%w: %w%s", ErrInvalidConfig, err, hint)
 		}
+
 		return "", fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 
@@ -331,6 +389,7 @@ func (s *Session) resolveSubagentModel(agentName, requested string) (string, err
 		if isRequestedInherit(requested) && parentModel != "" {
 			return normalize(parentModel), nil
 		}
+
 		return "", fmt.Errorf("%w: model %q does not resolve to a registered model provider%s",
 			ErrInvalidConfig, requested, suggestClosestModels(listed, requested))
 	}
@@ -361,10 +420,12 @@ func (r parentProviderResolver) ResolveModels(role warp.ModelRole, refs ...strin
 		if c.Provider != nil && c.Provider.Metadata.Name == r.provider {
 			return 0
 		}
+
 		return 1
 	}
 	ordered := slices.Clone(candidates)
 	slices.SortStableFunc(ordered, func(a, b warp.ResolvedModel) int { return cmp.Compare(priority(a), priority(b)) })
+
 	return ordered
 }
 
@@ -372,6 +433,7 @@ func (s *Session) modelCatalog() *models.Catalog {
 	if s.catalog == nil {
 		return nil
 	}
+
 	return s.catalog()
 }
 
@@ -379,11 +441,13 @@ func canonicalizeListedRequest(listed []models.Model, requested string) string {
 	if requested == "" || isRequestedInherit(requested) || isAliasRequest(requested) {
 		return requested
 	}
+
 	for _, m := range listed {
 		if strings.EqualFold(string(m.ID), requested) {
 			return string(m.ID)
 		}
 	}
+
 	return requested
 }
 
@@ -393,6 +457,7 @@ func hasDeclaredModelCandidate(candidates []warp.ResolvedModel) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -403,9 +468,11 @@ func unresolvedModelHint(cat *workspace.Catalog, listed []models.Model, requeste
 	if isRequestedInherit(lookupRef) {
 		return ""
 	}
+
 	if id, ok := preferredModelCandidate(cat.ResolveModels(warp.ModelRoleCompletion, lookupRef), ""); ok && id != "" {
 		return ""
 	}
+
 	return suggestClosestModels(listed, requested)
 }
 
@@ -431,17 +498,21 @@ func preferredModelCandidate(candidates []warp.ResolvedModel, parentProvider str
 			if c.Provider == nil || !models.ID(c.QualifiedID).Valid() {
 				continue
 			}
+
 			if c.Provider.Metadata.Name == parentProvider {
 				return c.QualifiedID, true
 			}
 		}
 	}
+
 	for _, c := range candidates {
 		if c.Provider == nil || !models.ID(c.QualifiedID).Valid() {
 			continue
 		}
+
 		return c.QualifiedID, true
 	}
+
 	return "", false
 }
 
@@ -460,14 +531,17 @@ func (s *Session) dispatchCommandSubagent(ctx context.Context, exec *commandExec
 	}
 
 	childID := uuid.NewString()
+
 	parentCfg, err := s.childConfig()
 	if err != nil {
 		return err
 	}
+
 	targetAgent := exec.TargetAgent
 	if targetAgent == "" {
 		targetAgent = parentCfg.Agent
 	}
+
 	targetModel := exec.TargetModel
 	if isRequestedInherit(targetModel) {
 		// A command may explicitly ask to run on the invoking session's model.
@@ -489,22 +563,27 @@ func (s *Session) dispatchCommandSubagent(ctx context.Context, exec *commandExec
 		WorkDir:          s.WorkDir,
 		Parent:           s,
 		CommandDelegated: true,
-		Session:          api.SessionConfig{Agent: targetAgent, Model: targetModel, Mode: parentCfg.Mode, Sandbox: parentCfg.Sandbox},
-		DB:               s.db,
-		Workspace:        s.workspace,
-		Gateway:          s.gateway,
-		Catalog:          s.catalog,
-		SandboxSettings:  s.sandboxCfg,
-		Permissions:      s.permRoot,
-		Publisher:        s.publisher,
-		Logger:           s.logger,
-		Metrics:          s.metrics,
-		ReloadLock:       s.reloadLock,
-		Context:          s.bgCtx,
-		WaitGroup:        s.wg,
-		OnUpdate:         s.onUpdate,
-		OnDiscard:        s.onDiscard,
-		MCPCaller:        s.mcpCaller,
+		Session: api.SessionConfig{
+			Agent:   targetAgent,
+			Model:   targetModel,
+			Mode:    parentCfg.Mode,
+			Sandbox: parentCfg.Sandbox,
+		},
+		DB:              s.db,
+		Workspace:       s.workspace,
+		Gateway:         s.gateway,
+		Catalog:         s.catalog,
+		SandboxSettings: s.sandboxCfg,
+		Permissions:     s.permRoot,
+		Publisher:       s.publisher,
+		Logger:          s.logger,
+		Metrics:         s.metrics,
+		ReloadLock:      s.reloadLock,
+		Context:         s.bgCtx,
+		WaitGroup:       s.wg,
+		OnUpdate:        s.onUpdate,
+		OnDiscard:       s.onDiscard,
+		MCPCaller:       s.mcpCaller,
 	}
 
 	child, err := New(ctx, cfg)
@@ -533,6 +612,7 @@ func (s *Session) dispatchCommandSubagent(ctx context.Context, exec *commandExec
 			_ = child.Close()
 			return err
 		}
+
 		if err := child.mediaStore.LinkAllFrom(s.mediaDir()); err != nil {
 			_ = child.Close()
 			return err
@@ -546,12 +626,14 @@ func (s *Session) dispatchCommandSubagent(ctx context.Context, exec *commandExec
 	// and timeline IDs are unique across sessions.
 	cmdMsg := message.CloneMessage(exec.Message)
 	cmdMsg.SetID(uuid.NewString())
+
 	if exec.Resolved != nil && len(exec.Resolved.Tools) > 0 {
 		content := make(message.Content, 0, len(exec.Resolved.Tools)+1)
 		content = append(content, &message.TextBlock{Text: exec.Message.GetContent().Text()})
 		content = append(content, tools.ActivationBlocks(child.Tools, s.workspace.Catalog(), exec.Resolved.Tools)...)
 		rebuilt := message.NewUser(content...)
 		rebuilt.SetID(uuid.NewString())
+
 		if intent := harness.UserIntentOf(exec.Message); intent != "" {
 			harness.SetUserIntent(rebuilt, intent)
 		}
@@ -561,6 +643,7 @@ func (s *Session) dispatchCommandSubagent(ctx context.Context, exec *commandExec
 	// Apply a per-turn model override when the command declares a model that
 	// differs from the child's configured model.
 	var hInput harness.Input
+
 	hInput.Message = cmdMsg
 	if targetModel != "" && !strings.EqualFold(targetModel, child.configSnapshot().Model) {
 		hInput.ModelOverride = targetModel
@@ -578,6 +661,7 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 
 	case "list":
 		children := s.Children()
+
 		agents := make([]api.ManageAgentsAgent, 0, len(children))
 		for _, ch := range children {
 			ch.Lock()
@@ -593,6 +677,7 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 				Error:     errMsg,
 			})
 		}
+
 		return api.ManageAgentsOutput{
 			Agents:  agents,
 			Message: fmt.Sprintf("Found %d subagents", len(agents)),
@@ -603,16 +688,19 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		if sessionID == "" {
 			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required", std.ErrInvalidArgument)
 		}
+
 		child, ok := s.Child(sessionID)
 		if !ok {
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
 		}
 
 		var output string
+
 		asst, err := child.Timeline.LastAssistantMessage(ctx)
 		if err != nil {
 			return api.ManageAgentsOutput{}, err
 		}
+
 		if asst != nil {
 			output = strings.TrimSpace(asst.GetContent().Text())
 		}
@@ -636,16 +724,23 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		if sessionID == "" {
 			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required", std.ErrInvalidArgument)
 		}
+
 		child, ok := s.Child(sessionID)
 		if !ok {
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
 		}
-		if err := child.sendWithUserIntent(ctx, api.SendRequest{Content: in.Message}, s.lastTurnUserIntent()); err != nil {
+
+		if err := child.sendWithUserIntent(
+			ctx,
+			api.SendRequest{Content: in.Message},
+			s.lastTurnUserIntent(),
+		); err != nil {
 			return api.ManageAgentsOutput{}, err
 		}
 		child.Lock()
 		st := string(child.Status)
 		child.Unlock()
+
 		return api.ManageAgentsOutput{
 			SessionID: child.ID,
 			Agent:     child.Config.Agent,
@@ -660,16 +755,19 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		if sessionID == "" {
 			return api.ManageAgentsOutput{}, fmt.Errorf("%w: session_id is required", std.ErrInvalidArgument)
 		}
+
 		child, ok := s.Child(sessionID)
 		if !ok {
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
 		}
+
 		if err := child.Cancel(ctx); err != nil {
 			return api.ManageAgentsOutput{}, err
 		}
 		child.Lock()
 		st := string(child.Status)
 		child.Unlock()
+
 		return api.ManageAgentsOutput{
 			SessionID: child.ID,
 			Agent:     child.Config.Agent,
@@ -713,23 +811,28 @@ func (s *Session) listSubagentModels(in api.ManageAgentsInput) (api.ManageAgents
 	// semantics invoke_agent applies, per candidate; agents with an empty
 	// spec.models accept any model and stay unrestricted.
 	var isAllowed func(id string) bool
+
 	if agent := strings.TrimSpace(in.Agent); agent != "" {
 		cat := s.workspace.Catalog()
+
 		resolved, err := cat.ResolveAgent(agent)
 		if err != nil || resolved == nil || resolved.Agent == nil {
 			return api.ManageAgentsOutput{}, fmt.Errorf("%w: unknown subagent %q", std.ErrInvalidArgument, agent)
 		}
 		parentModel := strings.TrimSpace(s.effectiveConfig().Model)
+
 		if len(resolved.Agent.Spec.Models) > 0 {
 			isAllowed = func(id string) bool {
 				effectiveParent := ""
 				if parentModel != "" && strings.EqualFold(id, parentModel) {
 					effectiveParent = parentModel
 				}
+
 				candidates, err := resolved.ResolveModelsWithParent(cat.Resolver(), effectiveParent, id)
 				if err != nil {
 					return false
 				}
+
 				return hasDeclaredModelCandidate(candidates)
 			}
 		}
@@ -741,13 +844,16 @@ func (s *Session) listSubagentModels(in api.ManageAgentsInput) (api.ManageAgents
 	}
 
 	var candidates []models.Model
+
 	for _, m := range listed {
 		if !m.SupportsCompletion() {
 			continue
 		}
+
 		if provider != "" && !strings.EqualFold(m.ID.Provider(), provider) {
 			continue
 		}
+
 		if isAllowed != nil && !isAllowed(string(m.ID)) {
 			continue
 		}
@@ -760,6 +866,7 @@ func (s *Session) listSubagentModels(in api.ManageAgentsInput) (api.ManageAgents
 			if query == "" {
 				return 0, 0, true
 			}
+
 			return models.RankMatch(query, m)
 		},
 	)
@@ -774,9 +881,11 @@ func (s *Session) listSubagentModels(in api.ManageAgentsInput) (api.ManageAgents
 	if query != "" {
 		message = fmt.Sprintf("Found %d models matching %q", len(summaries), strings.TrimSpace(in.Query))
 	}
+
 	if truncated {
 		message += fmt.Sprintf(" (showing first %d)", limit)
 	}
+
 	return api.ManageAgentsOutput{Models: summaries, Message: message}, nil
 }
 
@@ -794,6 +903,7 @@ func subagentModelSummary(m models.Model) api.ManageAgentsModel {
 	out.Tools = m.Capabilities.Tools != nil && *m.Capabilities.Tools
 	out.Attachment = m.Capabilities.Attachment != nil && *m.Capabilities.Attachment
 	out.StructuredOutput = m.Capabilities.StructuredOutput != nil && *m.Capabilities.StructuredOutput
+
 	return out
 }
 
@@ -801,12 +911,14 @@ func (s *Session) updateActivityFromThought(thought string) {
 	if s.ParentID == "" {
 		return
 	}
+
 	thought = strings.TrimSpace(thought)
 	if thought == "" {
 		return
 	}
 	line, _, multiline := strings.Cut(thought, "\n")
 	line = strings.TrimSpace(line)
+
 	runes := []rune(line)
 	if len(runes) > 60 {
 		line = string(runes[:60]) + "..."
@@ -835,6 +947,7 @@ func toolActivityLabel(tc message.ToolCall) string {
 		if desc, ok := tc.Args["description"].(string); ok && strings.TrimSpace(desc) != "" {
 			return strings.TrimSpace(desc)
 		}
+
 		return "Running command"
 	case "web_fetch", "download":
 		return "Fetching web content"
@@ -853,6 +966,7 @@ func (s *Session) notifyParentUpdate() {
 		Workspace: s.workspace.RootDir(),
 		Session:   ToAPISession(s),
 	})
+
 	if s.parent != nil {
 		s.publisher.Publish(api.SessionStreamTopic(s.ParentID), api.SessionUpdatedEvent{
 			Workspace: s.workspace.RootDir(),

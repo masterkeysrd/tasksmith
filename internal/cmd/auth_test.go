@@ -41,6 +41,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth status: %v (out=%q)", err, out)
 	}
+
 	header, _, _ := strings.Cut(out, "\n")
 	if strings.Join(strings.Fields(header), " ") != "PROVIDER AUTH STATUS ACCOUNT SCOPE" ||
 		!strings.Contains(strings.Join(strings.Fields(out), " "), "antigravity oauth2 needs credentials - system") {
@@ -51,6 +52,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 	if err != nil || stderr != "" || !strings.HasPrefix(out, "Provider:") || strings.Contains(out, "\n\n") {
 		t.Fatalf("auth status antigravity: stdout=%q stderr=%q err=%v", out, stderr, err)
 	}
+
 	fields := strings.Join(strings.Fields(out), " ")
 	for _, want := range []string{
 		"Provider: antigravity", "Auth: oauth2", "Status: idle",
@@ -74,6 +76,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth status after sign-in: %v", err)
 	}
+
 	fields = strings.Join(strings.Fields(out), " ")
 	if !strings.Contains(fields, "Status: authenticated") || !strings.Contains(fields, "Account: dev@example.com") {
 		t.Fatalf("signed-in status = %q, want authenticated with the account", out)
@@ -83,9 +86,11 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth logout: %v", err)
 	}
+
 	if !strings.Contains(out, "Signed out of antigravity") {
 		t.Fatalf("logout output = %q", out)
 	}
+
 	if auth.HasProviderToken("antigravity") {
 		t.Error("credentials survived `auth logout`")
 	}
@@ -94,6 +99,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second auth logout: %v", err)
 	}
+
 	if !strings.Contains(out, "was not signed in") {
 		t.Fatalf("repeat logout output = %q, want the not-signed-in notice", out)
 	}
@@ -104,6 +110,7 @@ func TestAuthStatusJSON(t *testing.T) {
 	base := []string{"--socket", sockPath, "auth", "status", "--json"}
 
 	out, stderr, err := execCLI(t, "", base...)
+
 	var providers []struct {
 		Name string `json:"name"`
 	}
@@ -117,10 +124,13 @@ func TestAuthStatusJSON(t *testing.T) {
 		{"ollama", "local"},
 	} {
 		out, stderr, err := execCLI(t, "", append(base, tc.provider)...)
+
 		var details authStatusDetails
-		if err != nil || stderr != "" || !strings.HasPrefix(out, "{\n  ") || json.Unmarshal([]byte(out), &details) != nil {
+		if err != nil || stderr != "" || !strings.HasPrefix(out, "{\n  ") ||
+			json.Unmarshal([]byte(out), &details) != nil {
 			t.Fatalf("provider details: stdout=%q stderr=%q err=%v", out, stderr, err)
 		}
+
 		if details.Provider != tc.provider || details.Status != tc.status || details.Scope != "system" {
 			t.Errorf("unexpected details for %s: %s", tc.provider, out)
 		}
@@ -145,6 +155,7 @@ func TestAuthLogoutRequiresNameWithMultiplePresets(t *testing.T) {
 		!strings.Contains(err.Error(), "codex") || !strings.Contains(err.Error(), "antigravity") {
 		t.Fatalf("unnamed auth logout should list both candidates, got %v", err)
 	}
+
 	if !auth.HasProviderToken("antigravity") {
 		t.Fatal("ambiguous logout deleted a provider credential")
 	}
@@ -170,6 +181,7 @@ func TestAuthLoginPasteSurfacesDaemonRejections(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "state mismatch") {
 		t.Fatalf("a wrong-state paste = (err=%v, out=%q), want a state-mismatch failure", err, out)
 	}
+
 	if !strings.Contains(out, "Open this URL in your browser") || !strings.Contains(out, "authorize.invalid") {
 		t.Fatalf("login output = %q, want the printed authorization URL", out)
 	}
@@ -179,6 +191,7 @@ func TestAuthLoginPasteSurfacesDaemonRejections(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "state mismatch") {
 		t.Fatalf("antigravity login = (err=%v), want the flow to reject the paste", err)
 	}
+
 	if !strings.Contains(out, "sign in to antigravity") {
 		t.Fatalf("output = %q, want the antigravity sign-in", out)
 	}
@@ -202,9 +215,11 @@ func TestReadAuthLine(t *testing.T) {
 	if err != nil || line != "https://cb.example?code=1" {
 		t.Fatalf("readAuthLine = (%q, %v)", line, err)
 	}
+
 	if _, err := readAuthLine(strings.NewReader("   \n")); err == nil {
 		t.Error("expected a blank line to be rejected")
 	}
+
 	if _, err := readAuthLine(strings.NewReader("")); err == nil {
 		t.Error("expected EOF with no content to be rejected")
 	}

@@ -26,8 +26,9 @@ func TestReminderItemsFormat(t *testing.T) {
 					StartLine: 1,
 					EndLine:   2,
 				},
-				Path:    "main.go",
-				Content: "func Map[T comparable](xs []T) bool { return len(xs) > 0 && xs[0] != *new(T) } // <a> & \"b\"",
+				Path: "main.go",
+				Content: "func Map[T comparable](xs []T) bool { return len(xs) > 0 && xs[0] != *new(T) } // " +
+					"<a> & \"b\"",
 			},
 			want: `<context_file ref="@main.go#L1-L2" path="main.go" lines="1-2">` + "\n" +
 				`func Map[T comparable](xs []T) bool { return len(xs) > 0 && xs[0] != *new(T) } // <a> & "b"` + "\n" +
@@ -89,7 +90,9 @@ func TestReminderItemsFormat(t *testing.T) {
 				Status: "omitted",
 				Reason: UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "google/gemini-2.5"),
 			},
-			want: `<context_media ref="@clip.wav" path="clip.wav" mime_type="audio/wav" status="omitted">Cannot attach audio "clip.wav": active model "google/gemini-2.5" does not support audio input.</context_media>`,
+			want: `<context_media ref="@clip.wav" path="clip.wav" mime_type="audio/wav" ` +
+				`status="omitted">Cannot attach audio "clip.wav": active model "google/gemini-2.5" does ` +
+				`not support audio input.</context_media>`,
 		},
 		{
 			name: "MediaReminder path omitted too large without mime_type",
@@ -99,7 +102,8 @@ func TestReminderItemsFormat(t *testing.T) {
 				Status: "omitted",
 				Reason: "file exceeds media limit",
 			},
-			want: `<context_media ref="@big.png" path="big.png" status="omitted">file exceeds media limit</context_media>`,
+			want: `<context_media ref="@big.png" path="big.png" status="omitted">file exceeds media ` +
+				`limit</context_media>`,
 		},
 		{
 			name: "MediaReminder display name attached self-closing",
@@ -115,7 +119,8 @@ func TestReminderItemsFormat(t *testing.T) {
 				Status: "omitted",
 				Reason: UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "text-only"),
 			},
-			want: `<context_media name="clip.wav" mime_type="audio/wav" status="omitted">Cannot attach audio "clip.wav": active model "text-only" does not support audio input.</context_media>`,
+			want: `<context_media name="clip.wav" mime_type="audio/wav" status="omitted">Cannot attach ` +
+				`audio "clip.wav": active model "text-only" does not support audio input.</context_media>`,
 		},
 		{
 			name: "MCPResourceReminder with unescaped markdown/HTML",
@@ -126,7 +131,8 @@ func TestReminderItemsFormat(t *testing.T) {
 				MIMEType:   "text/markdown",
 				Content:    "# Spec\nUse `map[string]any` & `a < b > c`.",
 			},
-			want: "<context_resource ref=\"@mcp:notes:notes://spec\" server=\"notes\" uri=\"notes://spec\" mime_type=\"text/markdown\">\n" +
+			want: "<context_resource ref=\"@mcp:notes:notes://spec\" server=\"notes\" uri=\"notes://spec\" " +
+				"mime_type=\"text/markdown\">\n" +
 				"# Spec\nUse `map[string]any` & `a < b > c`.\n" +
 				"</context_resource>",
 		},
@@ -182,7 +188,8 @@ func TestReminderItemsFormat(t *testing.T) {
 					{Name: "rule-b", Description: "Desc B"},
 				},
 			},
-			want: "The following workspace rules may be relevant to your current task. Call load_rule to apply any that match:\n" +
+			want: "The following workspace rules may be relevant to your current task. Call load_rule to " +
+				"apply any that match:\n" +
 				"- **rule-a**: Desc A (Use when: editing Go files)\n" +
 				"- **rule-b**: Desc B",
 		},
@@ -199,7 +206,11 @@ func TestReminderItemsFormat(t *testing.T) {
 		{
 			name: "ModeTransitionReminder plan entry includes plansDir",
 			item: ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModePlan, PlansDir: "tmp/plans"},
-			want: ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModePlan, PlansDir: "tmp/plans"}.FormatReminder(),
+			want: ModeTransitionReminder{
+				Prev:     api.ModeDefault,
+				Next:     api.ModePlan,
+				PlansDir: "tmp/plans",
+			}.FormatReminder(),
 		},
 	}
 
@@ -212,10 +223,15 @@ func TestReminderItemsFormat(t *testing.T) {
 		})
 	}
 
-	planText := (ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModePlan, PlansDir: "tmp/plans"}).FormatReminder()
+	planText := (ModeTransitionReminder{
+		Prev:     api.ModeDefault,
+		Next:     api.ModePlan,
+		PlansDir: "tmp/plans",
+	}).FormatReminder()
 	if !strings.Contains(planText, "**plan** mode") || !strings.Contains(planText, "tmp/plans") {
 		t.Fatalf("unexpected plan reminder text: %q", planText)
 	}
+
 	askExit := (ModeTransitionReminder{Prev: api.ModeAsk, Next: api.ModeDefault}).FormatReminder()
 	if !strings.Contains(askExit, "exited **ask** mode") || !strings.Contains(askExit, "**default** mode") {
 		t.Fatalf("unexpected ask exit reminder text: %q", askExit)
@@ -236,9 +252,11 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 		if got := rem.Format(); got != "" {
 			t.Fatalf("Format() = %q, want empty", got)
 		}
+
 		if msg := rem.Message(); msg != nil {
 			t.Fatalf("Message() = %+v, want nil", msg)
 		}
+
 		if msg := NewSystemReminder(); msg != nil {
 			t.Fatalf("NewSystemReminder() = %+v, want nil", msg)
 		}
@@ -269,18 +287,24 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 		if msg == nil {
 			t.Fatal("Message() = nil, want *message.User")
 		}
+
 		if SystemKindOf(msg) != SystemKindReminder {
 			t.Fatalf("SystemKindOf = %q, want %q", SystemKindOf(msg), SystemKindReminder)
 		}
-		if gotRules, ok := msg.GetMetadata()[MetaRuleNames].([]string); !ok || !reflect.DeepEqual(gotRules, []string{"r1"}) {
+
+		if gotRules, ok := msg.GetMetadata()[MetaRuleNames].([]string); !ok ||
+			!reflect.DeepEqual(gotRules, []string{"r1"}) {
 			t.Fatalf("MetaRuleNames = %#v, want []string{\"r1\"}", msg.GetMetadata()[MetaRuleNames])
 		}
+
 		if len(msg.Content) != 2 {
 			t.Fatalf("len(Content) = %d, want 2", len(msg.Content))
 		}
+
 		if tb, ok := msg.Content[0].(*message.TextBlock); !ok || tb.Text != wantText {
 			t.Fatalf("Content[0] = %#v, want TextBlock(%q)", msg.Content[0], wantText)
 		}
+
 		if msg.Content[1] != extra {
 			t.Fatalf("Content[1] = %#v, want %#v", msg.Content[1], extra)
 		}
@@ -291,6 +315,7 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 		if msg == nil {
 			t.Fatal("NewSystemReminder returned nil")
 		}
+
 		if _, exists := msg.GetMetadata()[MetaRuleNames]; exists {
 			t.Fatalf("unexpected MetaRuleNames in metadata: %#v", msg.GetMetadata())
 		}

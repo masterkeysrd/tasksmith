@@ -69,11 +69,13 @@ func NewBrowserSessionStore[C any](
 		accountName: accountName,
 		newSource:   newSource,
 	}
+
 	for _, opt := range opts {
 		if opt != nil {
 			opt(s)
 		}
 	}
+
 	return s
 }
 
@@ -83,20 +85,25 @@ func (s *BrowserSessionStore[C]) path() (string, error) {
 
 func (s *BrowserSessionStore[C]) load() (string, browserRegistration[C], error) {
 	var record browserRegistration[C]
+
 	path, err := s.path()
 	if err != nil {
 		return "", record, err
 	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return path, record, err
 	}
+
 	if err := json.Unmarshal(data, &record); err != nil {
 		return path, record, fmt.Errorf("decode browser registration for %s: %w", s.provider, err)
 	}
+
 	if record.Revision == "" {
 		return path, record, fmt.Errorf("browser registration for %s has no revision", s.provider)
 	}
+
 	return path, record, nil
 }
 
@@ -110,18 +117,22 @@ func (s *BrowserSessionStore[C]) LoadAccount() (C, error) {
 func (s *BrowserSessionStore[C]) Save(account C) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	path, err := s.path()
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create browser credential directory: %w", err)
 	}
+
 	record := browserRegistration[C]{Revision: uuid.NewString(), Account: account}
 	if err := writeBrowserRegistration(path, record); err != nil {
 		return err
 	}
 	s.active = nil
+
 	return nil
 }
 
@@ -130,9 +141,11 @@ func writeBrowserRegistration[C any](path string, record browserRegistration[C])
 	if err != nil {
 		return fmt.Errorf("encode browser registration: %w", err)
 	}
+
 	if err := fsutils.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("save browser registration: %w", err)
 	}
+
 	return nil
 }
 
@@ -142,6 +155,7 @@ func (s *BrowserSessionStore[C]) Account() (string, bool) {
 	if err != nil {
 		return "", false
 	}
+
 	return s.accountName(record.Account), true
 }
 
@@ -151,6 +165,7 @@ func (s *BrowserSessionStore[C]) CredentialRevision() string {
 	if err != nil {
 		return ""
 	}
+
 	return record.Revision
 }
 
@@ -158,15 +173,18 @@ func (s *BrowserSessionStore[C]) CredentialRevision() string {
 func (s *BrowserSessionStore[C]) Logout() (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	path, err := s.path()
 	if err != nil {
 		return false, err
 	}
+
 	err = os.Remove(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("remove browser registration for %s: %w", s.provider, err)
 	}
 	s.active = nil
+
 	return err == nil, nil
 }
 
@@ -174,13 +192,16 @@ func (s *BrowserSessionStore[C]) Logout() (bool, error) {
 func (s *BrowserSessionStore[C]) TokenSource() (RefreshableTokenSource, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	path, record, err := s.load()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, s.signInRequired()
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	if active := s.active; active != nil && active.path == path && active.revision == record.Revision {
 		return active, nil
 	}
@@ -188,6 +209,7 @@ func (s *BrowserSessionStore[C]) TokenSource() (RefreshableTokenSource, error) {
 	// Refresh is shared, so its HTTP deadline is independent of any inference
 	// request or gateway lifetime.
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, browserRefreshHTTPClient())
+
 	source, err := s.newSource(ctx, &record.Account, func(account C) error {
 		record.Account = account
 		return writeBrowserRegistration(path, record)
@@ -196,6 +218,7 @@ func (s *BrowserSessionStore[C]) TokenSource() (RefreshableTokenSource, error) {
 		return nil, fmt.Errorf("load browser registration for %s: %w", s.provider, err)
 	}
 	s.active = &browserSession[C]{store: s, path: path, revision: record.Revision, source: source}
+
 	return s.active, nil
 }
 
@@ -205,15 +228,18 @@ func (s *BrowserSessionStore[C]) IsExpired() bool {
 	if s.isStaticExpired == nil {
 		return false
 	}
+
 	_, record, err := s.load()
 	if err != nil {
 		return false
 	}
+
 	return s.isStaticExpired(record.Account)
 }
 
 func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccessToken string) (*oauth2.Token, error) {
 	s := session.store
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -225,6 +251,7 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, s.signInRequired()
 	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +259,7 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 	if session != s.active || session.path != path || session.revision != record.Revision {
 		return nil, s.signInRequired()
 	}
+
 	if failedAccessToken != "" && session.lastAccessToken != "" && session.lastAccessToken != failedAccessToken {
 		return session.tokenLocked()
 	}
@@ -244,6 +272,7 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 	s.expire(&expired)
 
 	refreshCtx := context.WithValue(context.Background(), oauth2.HTTPClient, browserRefreshHTTPClient())
+
 	source, err := s.newSource(refreshCtx, &expired, func(account C) error {
 		record.Account = account
 		return writeBrowserRegistration(path, record)
@@ -261,6 +290,7 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 	if tok != nil {
 		session.lastAccessToken = tok.AccessToken
 	}
+
 	return tok, nil
 }
 
@@ -273,6 +303,7 @@ func browserRefreshHTTPClient() *http.Client {
 	if http.DefaultClient != nil && http.DefaultClient.Transport != nil {
 		client.Transport = http.DefaultClient.Transport
 	}
+
 	return client
 }
 
@@ -287,9 +318,11 @@ type browserSession[C any] struct {
 func (s *browserSession[C]) Token() (*oauth2.Token, error) {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
+
 	if s.store.active != s {
 		return nil, s.store.signInRequired()
 	}
+
 	return s.tokenLocked()
 }
 
@@ -298,5 +331,6 @@ func (s *browserSession[C]) tokenLocked() (*oauth2.Token, error) {
 	if err == nil && tok != nil {
 		s.lastAccessToken = tok.AccessToken
 	}
+
 	return tok, err
 }

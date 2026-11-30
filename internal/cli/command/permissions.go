@@ -34,6 +34,7 @@ func (r *Registry) handlePermissions(_ []string) error {
 		Kind: store.SlotKindPicker,
 		Data: PermissionBrowser,
 	})
+
 	return nil
 }
 
@@ -50,19 +51,26 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
 
-	permsQuery := wind.Use("permissions", promise.WrapWithProps(func(ctx context.Context, _ string) (api.PermissionsResponse, error) {
-		if c == nil {
-			return api.PermissionsResponse{}, errors.New("client unavailable")
-		}
-		resp, err := c.Permissions(ctx)
-		if err != nil {
-			return api.PermissionsResponse{}, err
-		}
-		if resp == nil {
-			return api.PermissionsResponse{}, nil
-		}
-		return *resp, nil
-	}), wind.Options{Enabled: c != nil})
+	permsQuery := wind.Use(
+		"permissions",
+		promise.WrapWithProps(func(ctx context.Context, _ string) (api.PermissionsResponse, error) {
+			if c == nil {
+				return api.PermissionsResponse{}, errors.New("client unavailable")
+			}
+
+			resp, err := c.Permissions(ctx)
+			if err != nil {
+				return api.PermissionsResponse{}, err
+			}
+
+			if resp == nil {
+				return api.PermissionsResponse{}, nil
+			}
+
+			return *resp, nil
+		}),
+		wind.Options{Enabled: c != nil},
+	)
 
 	addMutation := wind.UseMutation(func(ctx context.Context, req api.PermissionRuleRequest) *promise.Promise[any] {
 		return promise.Wrap(func(ctx context.Context) (any, error) {
@@ -70,6 +78,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 				return nil, errors.New("client unavailable")
 			}
 			_, err := c.AddPermissionRule(ctx, req)
+
 			return nil, err
 		})(ctx)
 	}, wind.MutationOptions[api.PermissionRuleRequest, any]{
@@ -88,6 +97,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 				return nil, errors.New("client unavailable")
 			}
 			_, err := c.RemovePermissionRule(ctx, req)
+
 			return nil, err
 		})(ctx)
 	}, wind.MutationOptions[api.PermissionRuleRequest, any]{
@@ -105,6 +115,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 			if c == nil {
 				return nil, errors.New("client unavailable")
 			}
+
 			addReq := api.PermissionRuleRequest{
 				Scope:  p.scope,
 				Effect: p.effect,
@@ -113,6 +124,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 			if _, err := c.AddPermissionRule(ctx, addReq); err != nil {
 				return nil, err
 			}
+
 			removeOldReq := api.PermissionRuleRequest{
 				Scope:  p.scope,
 				Effect: p.effect,
@@ -121,6 +133,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 			if _, err := c.RemovePermissionRule(ctx, removeOldReq); err != nil {
 				return nil, err
 			}
+
 			return nil, nil
 		})(ctx)
 	}, wind.MutationOptions[editRuleParams, any]{
@@ -137,11 +150,14 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 		if c == nil {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		if permsQuery.IsLoading {
 			return
 		}
+
 		if permsQuery.IsError {
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", permsQuery.Error.Error())
@@ -155,6 +171,7 @@ var PermissionBrowser = trail.FC("PermissionBrowser", func(slotID string) trail.
 	if permsQuery.IsLoading {
 		return loadingHint("Loading permissions...")
 	}
+
 	if permsQuery.IsError {
 		return nil
 	}

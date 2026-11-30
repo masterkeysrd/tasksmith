@@ -89,15 +89,19 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return fmt.Errorf("%w: config cannot be nil", ErrInvalidConfig)
 	}
+
 	if c.Sandbox == nil {
 		return fmt.Errorf("%w: sandbox is required", ErrInvalidConfig)
 	}
+
 	if c.Tracker == nil {
 		return fmt.Errorf("%w: tracker is required", ErrInvalidConfig)
 	}
+
 	if c.Logger == nil {
 		return fmt.Errorf("%w: logger is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -122,23 +126,27 @@ func New(cfg Config) (*Std, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+
 	return &Std{
 		sandbox: cfg.Sandbox,
 		tracker: cfg.Tracker,
 		logger:  cfg.Logger.ForComponent("std"),
-		rg: ripgrep.New(func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
-			res, err := cfg.Sandbox.Proc().Exec(ctx, sandbox.Command{
-				Name:   name,
-				Args:   args,
-				Dir:    dir,
-				Stdout: stdout,
-				Stderr: io.Discard,
-			})
-			if err != nil {
-				return -1, err
-			}
-			return res.ExitCode, nil
-		}),
+		rg: ripgrep.New(
+			func(ctx context.Context, name string, args []string, dir string, stdout io.Writer) (int, error) {
+				res, err := cfg.Sandbox.Proc().Exec(ctx, sandbox.Command{
+					Name:   name,
+					Args:   args,
+					Dir:    dir,
+					Stdout: stdout,
+					Stderr: io.Discard,
+				})
+				if err != nil {
+					return -1, err
+				}
+
+				return res.ExitCode, nil
+			},
+		),
 		searchClient:   &http.Client{Timeout: DefaultSearchTimeout},
 		searchEndpoint: resolveSearchEndpoint(cfg.SearchEndpoint),
 	}, nil
@@ -172,11 +180,13 @@ func (s *Std) Watch(ctx context.Context, req WatchRequest) (sandbox.Watcher, err
 
 	ignoreSet := make(map[string]struct{}, len(DefaultWatchIgnoreDirs)+len(req.Ignore))
 	var mergedIgnore []string
+
 	for _, ign := range slices.Concat(DefaultWatchIgnoreDirs, req.Ignore) {
 		ign = strings.TrimSpace(ign)
 		if ign == "" {
 			continue
 		}
+
 		if _, seen := ignoreSet[ign]; !seen {
 			ignoreSet[ign] = struct{}{}
 			mergedIgnore = append(mergedIgnore, ign)
@@ -198,19 +208,23 @@ func (s *Std) normalizePath(rawPath string) string {
 	if trimmed == "" {
 		return ""
 	}
+
 	expanded := trimmed
 	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") {
 		var home string
+
 		if s.sandbox != nil {
 			if env := s.sandbox.Env(); env != nil {
 				home = env["HOME"]
 			}
 		}
+
 		if home == "" {
 			if uHome, err := os.UserHomeDir(); err == nil {
 				home = uHome
 			}
 		}
+
 		if home != "" {
 			expanded = fsutils.ExpandAndCleanPath(trimmed, "", home)
 		}
@@ -219,9 +233,11 @@ func (s *Std) normalizePath(rawPath string) string {
 	if rel, err := s.sandbox.FS().ResolvePath(expanded); err == nil {
 		return rel
 	}
+
 	if filepath.IsAbs(expanded) {
 		return filepath.ToSlash(filepath.Clean(expanded))
 	}
+
 	return filepath.ToSlash(filepath.Clean(filepath.Join(s.sandbox.Platform().WorkDir, expanded)))
 }
 
@@ -230,5 +246,6 @@ func isBinaryContent(data []byte) bool {
 	if len(sniff) > binarySniffLen {
 		sniff = sniff[:binarySniffLen]
 	}
+
 	return bytes.IndexByte(sniff, 0) >= 0
 }

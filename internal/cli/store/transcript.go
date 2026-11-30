@@ -77,11 +77,13 @@ type TranscriptState struct {
 func (s *Store) CurrentHeaderData() HeaderData {
 	appState := s.GetApp()
 	sess := s.GetSession()
+
 	var warnings []string
 	if appState.SandboxWarnings != nil {
 		warnings = make([]string, len(*appState.SandboxWarnings))
 		copy(warnings, *appState.SandboxWarnings)
 	}
+
 	return HeaderData{
 		Version:      appState.Version,
 		Workspace:    appState.Workspace,
@@ -196,10 +198,12 @@ func (s *Store) AppendTranscript(items ...TranscriptItem) {
 			}
 			current = append(current, item)
 		}
+
 		var itemsPtr *[]TranscriptItem
 		if len(current) > 0 {
 			itemsPtr = &current
 		}
+
 		return TranscriptState{
 			Epoch:  state.Epoch,
 			Frozen: state.Frozen,
@@ -215,11 +219,13 @@ func (s *Store) FreezeTranscript() {
 		if state.Frozen {
 			return state
 		}
+
 		var current []TranscriptItem
 		if state.Items != nil {
 			current = make([]TranscriptItem, len(*state.Items))
 			copy(current, *state.Items)
 		}
+
 		hasHeader := len(current) > 0 && current[0].Kind == TranscriptKindHeader
 		if !hasHeader {
 			hdr := TranscriptItem{
@@ -229,10 +235,12 @@ func (s *Store) FreezeTranscript() {
 			}
 			current = append([]TranscriptItem{hdr}, current...)
 		}
+
 		var itemsPtr *[]TranscriptItem
 		if len(current) > 0 {
 			itemsPtr = &current
 		}
+
 		return TranscriptState{
 			Epoch:  state.Epoch,
 			Frozen: true,
@@ -250,6 +258,7 @@ func (s *Store) ResetToDraft() {
 		if state.Frozen {
 			epoch++
 		}
+
 		return TranscriptState{
 			Epoch:  epoch,
 			Frozen: false,
@@ -272,6 +281,7 @@ func (s *Store) ResetForSessionSwitch() {
 		if state.Frozen {
 			epoch++
 		}
+
 		return TranscriptState{
 			Epoch:  epoch,
 			Frozen: true,
@@ -358,11 +368,13 @@ func (s *Store) AppendContextUsage(d ContextUsageData) {
 func (s *Store) ResetTranscript(initial ...TranscriptItem) {
 	s.transcript.Set(func(state TranscriptState) TranscriptState {
 		var itemsPtr *[]TranscriptItem
+
 		if len(initial) > 0 {
 			cp := make([]TranscriptItem, len(initial))
 			copy(cp, initial)
 			itemsPtr = &cp
 		}
+
 		return TranscriptState{
 			Epoch:  state.Epoch + 1,
 			Frozen: state.Frozen,
@@ -394,6 +406,7 @@ func (s *Store) ClearScreen() {
 			Data: s.CurrentHeaderData(),
 		}
 		items := []TranscriptItem{hdr}
+
 		return TranscriptState{
 			Epoch:  state.Epoch + 1,
 			Frozen: true,

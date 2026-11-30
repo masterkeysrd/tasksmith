@@ -39,6 +39,7 @@ func NewVendorCLI(binary, configKey, dir string, extraEnv ...string) (VendorCLI,
 	}
 	work := filepath.Join(dir, "work")
 	home := filepath.Join(dir, "home")
+
 	tmp := filepath.Join(dir, "tmp")
 	for _, path := range []string{work, home, tmp} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
@@ -46,6 +47,7 @@ func NewVendorCLI(binary, configKey, dir string, extraEnv ...string) (VendorCLI,
 		}
 	}
 	var pathDirs []string
+
 	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
 		if filepath.IsAbs(entry) {
 			pathDirs = append(pathDirs, entry)
@@ -61,15 +63,18 @@ func NewVendorCLI(binary, configKey, dir string, extraEnv ...string) (VendorCLI,
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
 		configKey + "=" + dir,
 	}
+
 	for _, name := range []string{
 		"LANG", "LC_ALL", "LC_CTYPE", "TERM",
-		"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP",
+		"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+		"XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP",
 		"SSL_CERT_FILE", "SSL_CERT_DIR",
 	} {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
 		}
 	}
+
 	return VendorCLI{
 		Executable: executable,
 		ProfileDir: dir,
@@ -85,6 +90,7 @@ func (c VendorCLI) Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Dir = c.WorkDir
 	cmd.Env = c.Env
 	cmd.WaitDelay = time.Second
+
 	return cmd
 }
 
@@ -94,6 +100,7 @@ func VendorAuthError(ctx context.Context, vendor, action string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	return fmt.Errorf("%s %s failed", vendor, action)
 }
 
@@ -138,6 +145,7 @@ func (r *cliSessionRuntime[R]) close() error {
 	if r == nil {
 		return nil
 	}
+
 	return r.runtime.Close()
 }
 
@@ -150,16 +158,20 @@ func (s *CLISessionStore[R]) registrationPath() (string, error) {
 
 func readCLIRegistration(path string) (cliRegistration, error) {
 	var account cliRegistration
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return account, err
 	}
+
 	if err := json.Unmarshal(data, &account); err != nil {
 		return account, fmt.Errorf("read provider registration: %w", err)
 	}
+
 	if !strings.HasPrefix(account.Profile, cliProfilePrefix) || filepath.Base(account.Profile) != account.Profile {
 		return account, errors.New("invalid provider profile in registration")
 	}
+
 	return account, nil
 }
 
@@ -170,6 +182,7 @@ func (s *CLISessionStore[R]) Account() (string, bool) {
 		return "", false
 	}
 	account, err := readCLIRegistration(path)
+
 	return account.Account, err == nil
 }
 
@@ -179,10 +192,12 @@ func (s *CLISessionStore[R]) CredentialRevision() string {
 	if err != nil {
 		return ""
 	}
+
 	account, err := readCLIRegistration(path)
 	if err != nil {
 		return ""
 	}
+
 	return account.Profile
 }
 
@@ -194,68 +209,88 @@ func (s *CLISessionStore[R]) Authorize(ctx context.Context) (func() (string, err
 	if err != nil {
 		return nil, err
 	}
+
 	parent := filepath.Dir(path)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, err
 	}
+
 	dir, err := os.MkdirTemp(parent, cliProfilePrefix)
 	if err != nil {
 		return nil, err
 	}
+
 	cli, err := s.cfg.NewCLI(dir)
 	if err != nil {
 		discardCLIProfile(dir)
 		return nil, err
 	}
+
 	if err := s.cfg.Login(ctx, cli); err != nil {
 		discardCLIProfile(dir)
 		return nil, err
 	}
+
 	account, ok, err := s.cfg.Account(ctx, cli)
 	if err != nil || !ok {
 		s.retire(nil, dir)
+
 		if err != nil {
 			return nil, err
 		}
+
 		return nil, fmt.Errorf("%s did not report a signed-in subscription account", s.cfg.Provider)
 	}
+
 	data, err := json.Marshal(cliRegistration{Profile: filepath.Base(dir), Account: account})
 	if err != nil {
 		s.retire(nil, dir)
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { s.retire(nil, dir) })
+
 	return func() (string, error) {
 		if !stop() {
 			return "", context.Canceled
 		}
+
 		previous, retired, err := s.activate(ctx, path, data)
 		if err != nil {
 			s.retire(nil, dir)
 			return "", err
 		}
 		s.retire(retired, previous)
+
 		return account, nil
 	}, nil
 }
 
-func (s *CLISessionStore[R]) activate(ctx context.Context, path string, data []byte) (string, *cliSessionRuntime[R], error) {
+func (s *CLISessionStore[R]) activate(
+	ctx context.Context,
+	path string,
+	data []byte,
+) (string, *cliSessionRuntime[R], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
+
 	previous, err := readCLIRegistration(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", nil, err
 	}
+
 	if err := fsutils.WriteFileAtomic(path, data, 0o600); err != nil {
 		return "", nil, err
 	}
+
 	var dir string
 	if previous.Profile != "" {
 		dir = filepath.Join(filepath.Dir(path), previous.Profile)
 	}
+
 	return dir, s.detachRuntimeLocked(), nil
 }
 
@@ -267,32 +302,39 @@ func (s *CLISessionStore[R]) Logout() (bool, error) {
 		return false, err
 	}
 	s.retire(retired, dir)
+
 	return deleted, nil
 }
 
 func (s *CLISessionStore[R]) clearRegistration() (string, *cliSessionRuntime[R], bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	path, err := s.registrationPath()
 	if err != nil {
 		return "", nil, false, err
 	}
+
 	account, readErr := readCLIRegistration(path)
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", s.detachRuntimeLocked(), false, nil
 		}
+
 		return "", nil, false, err
 	}
+
 	var dir string
 	if readErr == nil {
 		dir = filepath.Join(filepath.Dir(path), account.Profile)
 	} else {
 		slog.Warn("removed unreadable provider registration", "provider", s.cfg.Provider, "error", readErr)
+
 		if s.runtime != nil {
 			dir = s.runtime.dir
 		}
 	}
+
 	return dir, s.detachRuntimeLocked(), true, nil
 }
 
@@ -300,16 +342,19 @@ func (s *CLISessionStore[R]) retire(runtime *cliSessionRuntime[R], dir string) {
 	if err := runtime.close(); err != nil {
 		slog.Warn("close subscription runtime", "provider", s.cfg.Provider, "error", err)
 	}
+
 	if dir == "" {
 		return
 	}
 	defer discardCLIProfile(dir)
+
 	cli, err := s.cfg.NewCLI(dir)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		_, err = s.cfg.Logout(ctx, cli)
 	}
+
 	if err != nil {
 		slog.Warn("vendor sign-out did not complete", "provider", s.cfg.Provider, "error", err)
 	}
@@ -324,6 +369,7 @@ func discardCLIProfile(dir string) {
 func (s *CLISessionStore[R]) detachRuntimeLocked() *cliSessionRuntime[R] {
 	runtime := s.runtime
 	s.runtime = nil
+
 	return runtime
 }
 
@@ -332,6 +378,7 @@ func (s *CLISessionStore[R]) Close() error {
 	s.mu.Lock()
 	runtime := s.detachRuntimeLocked()
 	s.mu.Unlock()
+
 	return runtime.close()
 }
 
@@ -342,6 +389,7 @@ func (s *CLISessionStore[R]) SharedRuntime() (R, error) {
 		s.mu.Lock()
 		runtime, stale, err := s.sharedRuntimeLocked()
 		s.mu.Unlock()
+
 		if stale == nil {
 			return runtime, err
 		}
@@ -351,32 +399,40 @@ func (s *CLISessionStore[R]) SharedRuntime() (R, error) {
 
 func (s *CLISessionStore[R]) sharedRuntimeLocked() (R, *cliSessionRuntime[R], error) {
 	var zero R
+
 	path, err := s.registrationPath()
 	if err != nil {
 		return zero, nil, err
 	}
+
 	account, err := readCLIRegistration(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return zero, nil, fmt.Errorf("%w: sign in with `tasksmith auth login %s`", ErrMissingCredential, s.cfg.Provider)
 	}
+
 	if err != nil {
 		return zero, nil, err
 	}
+
 	dir := filepath.Join(filepath.Dir(path), account.Profile)
 	if s.runtime != nil {
 		if s.runtime.dir != dir {
 			return zero, s.detachRuntimeLocked(), nil
 		}
+
 		return s.runtime.runtime, nil, nil
 	}
+
 	cli, err := s.cfg.NewCLI(dir)
 	if err != nil {
 		return zero, nil, err
 	}
+
 	runtime, err := s.cfg.Build(cli)
 	if err != nil {
 		return zero, nil, fmt.Errorf("initialize %s: %w", s.cfg.Provider, err)
 	}
 	s.runtime = &cliSessionRuntime[R]{runtime: runtime, dir: dir}
+
 	return runtime, nil, nil
 }

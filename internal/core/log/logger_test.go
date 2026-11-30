@@ -22,16 +22,19 @@ func parseJSONLines(t *testing.T, data string) []map[string]any {
 	t.Helper()
 	rawLines := strings.Split(strings.TrimSpace(data), "\n")
 	var records []map[string]any
+
 	for _, line := range rawLines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			t.Fatalf("failed to unmarshal JSONL line %q: %v", line, err)
 		}
 		records = append(records, rec)
 	}
+
 	return records
 }
 
@@ -43,6 +46,7 @@ func TestDefaultSilentLogger(t *testing.T) {
 	defer SetDefault(orig)
 
 	SetDefault(nil)
+
 	if Default() == nil {
 		t.Fatal("expected Default() to never be nil")
 	}
@@ -72,12 +76,15 @@ func TestDefaultSilentLogger(t *testing.T) {
 	if len(records) != 6 {
 		t.Fatalf("expected 6 log records, got %d", len(records))
 	}
+
 	if records[0]["level"] != "DEBUG" || records[0]["msg"] != "d-msg" {
 		t.Errorf("unexpected first record: %+v", records[0])
 	}
+
 	if records[4]["component"] != "ipc" || records[4]["msg"] != "comp-msg" {
 		t.Errorf("unexpected component record: %+v", records[4])
 	}
+
 	if records[5]["session"] != "abc" || records[5]["msg"] != "with-msg" {
 		t.Errorf("unexpected with record: %+v", records[5])
 	}
@@ -108,6 +115,7 @@ func TestParseLevelAndFiltering(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("ParseLevel(%q) = %v, want %v", tc.input, got, tc.want)
 		}
+
 		if got.String() != tc.str {
 			t.Errorf("Level(%v).String() = %q, want %q", got, got.String(), tc.str)
 		}
@@ -125,6 +133,7 @@ func TestParseLevelAndFiltering(t *testing.T) {
 	if len(records) != 2 {
 		t.Fatalf("expected 2 records at LevelWarn, got %d", len(records))
 	}
+
 	if records[0]["level"] != "WARN" || records[1]["level"] != "ERROR" {
 		t.Errorf("unexpected filtered levels: %+v", records)
 	}
@@ -170,36 +179,47 @@ func TestAllAttrConstructorsAndScoping(t *testing.T) {
 	if r["component"] != "daemon" {
 		t.Errorf("expected component=daemon, got %v", r["component"])
 	}
+
 	if r["str_k"] != "hello" {
 		t.Errorf("expected str_k=hello, got %v", r["str_k"])
 	}
+
 	if r["int_k"] != float64(-42) {
 		t.Errorf("expected int_k=-42, got %v", r["int_k"])
 	}
+
 	if r["int64_k"] != float64(9000000000) {
 		t.Errorf("expected int64_k=9000000000, got %v", r["int64_k"])
 	}
+
 	if r["uint64_k"] != float64(18000000000) {
 		t.Errorf("expected uint64_k=18000000000, got %v", r["uint64_k"])
 	}
+
 	if r["float64_k"] != 3.1415 {
 		t.Errorf("expected float64_k=3.1415, got %v", r["float64_k"])
 	}
+
 	if r["bool_k"] != true {
 		t.Errorf("expected bool_k=true, got %v", r["bool_k"])
 	}
+
 	if r["dur_k"] != float64(dur.Nanoseconds()) {
 		t.Errorf("expected dur_k=%v, got %v", dur.Nanoseconds(), r["dur_k"])
 	}
+
 	if r["time_k"] != ts.Format(time.RFC3339Nano) {
 		t.Errorf("expected time_k=%v, got %v", ts.Format(time.RFC3339Nano), r["time_k"])
 	}
+
 	if r["error"] != "connection refused" {
 		t.Errorf("expected error='connection refused', got %v", r["error"])
 	}
+
 	if r["raw_attr"] != "direct_literal" {
 		t.Errorf("expected raw_attr='direct_literal', got %v", r["raw_attr"])
 	}
+
 	nested, ok := r["map_k"].(map[string]any)
 	if !ok || nested["nested"] != "val" {
 		t.Errorf("expected nested map_k, got %v", r["map_k"])
@@ -233,6 +253,7 @@ func TestRotatingWriterRotationAndMaxBackups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("xdg.LogsDir failed: %v", err)
 	}
+
 	expectedActive := filepath.Join(logsDir, "daemon.jsonl")
 	if rw.Path() != expectedActive {
 		t.Fatalf("rw.Path() = %q, want %q", rw.Path(), expectedActive)
@@ -262,6 +283,7 @@ func TestRotatingWriterRotationAndMaxBackups(t *testing.T) {
 			hasActive = true
 			continue
 		}
+
 		if backupPattern.MatchString(name) {
 			backups = append(backups, name)
 		} else {
@@ -272,6 +294,7 @@ func TestRotatingWriterRotationAndMaxBackups(t *testing.T) {
 	if !hasActive {
 		t.Fatal("expected active file daemon.jsonl to exist")
 	}
+
 	if len(backups) != 3 {
 		t.Fatalf("expected exactly MaxBackups=3 rotated backup files, got %d (%v)", len(backups), backups)
 	}
@@ -324,6 +347,7 @@ func TestRotatingWriterMaxAgePruning(t *testing.T) {
 	if _, err := rw.Write(payload); err != nil {
 		t.Fatalf("first write failed: %v", err)
 	}
+
 	if _, err := rw.Write(payload); err != nil {
 		t.Fatalf("second write failed: %v", err)
 	}
@@ -331,9 +355,11 @@ func TestRotatingWriterMaxAgePruning(t *testing.T) {
 	if _, err := os.Stat(oldBackup); !os.IsNotExist(err) {
 		t.Errorf("expected expired backup %q to be pruned, stat err = %v", oldBackup, err)
 	}
+
 	if _, err := os.Stat(recentBackup); err != nil {
 		t.Errorf("expected recent backup %q to be retained, stat err = %v", recentBackup, err)
 	}
+
 	if _, err := os.Stat(otherStream); err != nil {
 		t.Errorf("expected unrelated stream backup %q to be untouched, stat err = %v", otherStream, err)
 	}
@@ -356,9 +382,11 @@ func TestRotatingWriterConcurrentWrites(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Add(goroutines)
+
 	for g := range goroutines {
 		go func(id int) {
 			defer wg.Done()
+
 			compLogger := logger.ForComponent(fmt.Sprintf("worker-%d", id))
 			for i := range writesPerGoroutine {
 				compLogger.Info("concurrent log message", Int("worker", id), Int("seq", i))
@@ -370,6 +398,7 @@ func TestRotatingWriterConcurrentWrites(t *testing.T) {
 	if err := rw.Sync(); err != nil {
 		t.Fatalf("Sync failed: %v", err)
 	}
+
 	if err := rw.Close(); err != nil {
 		t.Fatalf("Close failed: %v", err)
 	}

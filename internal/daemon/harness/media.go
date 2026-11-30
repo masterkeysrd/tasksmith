@@ -27,6 +27,7 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 		if data, ok := blobs[digest]; ok {
 			return data
 		}
+
 		if store == nil || digest == "" {
 			return nil
 		}
@@ -36,6 +37,7 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 			return nil
 		}
 		blobs[digest] = data
+
 		return data
 	}
 
@@ -57,11 +59,13 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 		if msg == nil {
 			continue
 		}
+
 		if msg.Role() != message.RoleTool {
 			flushToolMedia()
 		}
 
 		cloned := message.CloneMessage(msg)
+
 		content := cloned.GetContent()
 		if len(content) == 0 {
 			out = append(out, cloned)
@@ -70,6 +74,7 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 
 		nextContent := make(message.Content, 0, len(content))
 		changed := false
+
 		for _, blk := range content {
 			desc, mod, isMedia := media.DescriptorFromBlock(blk)
 			if !isMedia {
@@ -96,13 +101,16 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 				}
 			}
 
-			if msg.Role() == message.RoleTool && !providerPreservesToolMedia(model.ProviderType, hydratedBlk, desc.MIMEType) {
+			if msg.Role() == message.RoleTool &&
+				!providerPreservesToolMedia(model.ProviderType, hydratedBlk, desc.MIMEType) {
 				if pageNote != nil {
 					pendingToolMedia = append(pendingToolMedia, pageNote)
 				}
 				pendingToolMedia = append(pendingToolMedia, hydratedBlk)
+
 				continue
 			}
+
 			if pageNote != nil {
 				nextContent = append(nextContent, pageNote)
 			}
@@ -118,6 +126,7 @@ func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []messag
 		out = append(out, cloned)
 	}
 	flushToolMedia()
+
 	return out
 }
 
@@ -126,12 +135,14 @@ func messagesHaveMediaBlocks(msgs []message.Message) bool {
 		if msg == nil {
 			continue
 		}
+
 		for _, blk := range msg.GetContent() {
 			if _, _, ok := media.DescriptorFromBlock(blk); ok {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -141,36 +152,42 @@ func hydrateSingleBlock(blk message.Block, desc api.Media, read func(string) []b
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
+
 		data := read(desc.SHA256)
 		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b
 		cp.Data = data
+
 		return &cp, true
 
 	case *message.DocumentBlock:
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
+
 		data := read(desc.SHA256)
 		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b
 		cp.Data = data
+
 		return &cp, true
 
 	case *message.AudioBlock:
 		if len(b.Data) > 0 || b.URL != "" {
 			return b, true
 		}
+
 		data := read(desc.SHA256)
 		if len(data) == 0 {
 			return nil, false
 		}
 		cp := *b
 		cp.Data = data
+
 		return &cp, true
 
 	default:
@@ -189,6 +206,7 @@ func providerPreservesToolMedia(provider string, block message.Block, mime strin
 		case *message.DocumentBlock:
 			return mime == "application/pdf"
 		}
+
 		return false
 	default:
 		return false

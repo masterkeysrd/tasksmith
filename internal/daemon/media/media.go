@@ -61,6 +61,7 @@ func Detect(filename string, data []byte) (Info, bool) {
 	if !ok {
 		return Info{}, false
 	}
+
 	return Info{Modality: modalityFromKind(kind), MIMEType: mimeType}, true
 }
 
@@ -84,6 +85,7 @@ func ModalityForMIME(mime string) (Modality, bool) {
 		return "", false
 	}
 	mod := modalityFromKind(kind)
+
 	return mod, mod != ""
 }
 
@@ -112,13 +114,16 @@ func CheckSize(mod Modality, size int64) error {
 	if limit <= 0 {
 		return fmt.Errorf("%w: %q", ErrUnsupportedType, mod)
 	}
+
 	if size <= 0 {
 		return fmt.Errorf("%w: empty payload", ErrUnsupportedType)
 	}
+
 	if size > limit {
 		return fmt.Errorf("%w: %s payload (%s) exceeds maximum %s limit (%s)",
 			ErrTooLarge, mod, format.Bytes(size), mod, format.Bytes(limit))
 	}
+
 	return nil
 }
 
@@ -130,18 +135,22 @@ func ParsePages(raw string) (string, error) {
 		return "", nil
 	}
 	parts := strings.Split(trimmed, ",")
+
 	norm := make([]string, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			return "", fmt.Errorf("%w: %q", ErrInvalidPages, raw)
 		}
+
 		if startStr, endStr, ok := strings.Cut(part, "-"); ok {
 			start, err1 := strconv.Atoi(strings.TrimSpace(startStr))
+
 			end, err2 := strconv.Atoi(strings.TrimSpace(endStr))
 			if err1 != nil || err2 != nil || start <= 0 || end < start {
 				return "", fmt.Errorf("%w: %q", ErrInvalidPages, raw)
 			}
+
 			if start == end {
 				norm = append(norm, strconv.Itoa(start))
 			} else {
@@ -155,6 +164,7 @@ func ParsePages(raw string) (string, error) {
 			norm = append(norm, strconv.Itoa(page))
 		}
 	}
+
 	return strings.Join(norm, ","), nil
 }
 
@@ -163,6 +173,7 @@ func FormatViewSummary(path, mime string, size int64, pages string) string {
 	if pages != "" {
 		return fmt.Sprintf("Viewed %s (%s, %s, pages %s)", path, mime, format.Bytes(size), pages)
 	}
+
 	return fmt.Sprintf("Viewed %s (%s, %s)", path, mime, format.Bytes(size))
 }
 
@@ -173,13 +184,16 @@ func BlockFromDescriptor(desc api.Media) (message.Block, error) {
 		return nil, fmt.Errorf("media: invalid sha256 %q", desc.SHA256)
 	}
 	mime := CanonicalMIME(desc.MIMEType)
+
 	mod, ok := ModalityForMIME(mime)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, desc.MIMEType)
 	}
+
 	if desc.ByteSize <= 0 {
 		return nil, fmt.Errorf("media: byte_size must be positive")
 	}
+
 	extras := map[string]any{
 		ExtraSHA256:   desc.SHA256,
 		ExtraByteSize: desc.ByteSize,
@@ -187,9 +201,11 @@ func BlockFromDescriptor(desc api.Media) (message.Block, error) {
 	if desc.DisplayName != "" {
 		extras[ExtraDisplayName] = desc.DisplayName
 	}
+
 	if desc.Pages != "" {
 		extras[ExtraPages] = desc.Pages
 	}
+
 	switch mod {
 	case ModalityImage:
 		return &message.ImageBlock{MIMEType: mime, Extras: extras}, nil
@@ -223,6 +239,7 @@ func DescriptorFromBlock(b message.Block) (api.Media, Modality, bool) {
 		if v == nil {
 			return api.Media{}, "", false
 		}
+
 		mime = CanonicalMIME(v.MIMEType)
 		if mime == "application/pdf" {
 			mod = ModalityPDF
@@ -245,20 +262,25 @@ func DescriptorFromBlock(b message.Block) (api.Media, Modality, bool) {
 		MIMEType: mime,
 		ByteSize: byteSize,
 	}
+
 	if extras != nil {
 		if sha, ok := extras[ExtraSHA256].(string); ok {
 			desc.SHA256 = sha
 		}
+
 		if sz := extraInt64(extras[ExtraByteSize]); sz > 0 {
 			desc.ByteSize = sz
 		}
+
 		if name, ok := extras[ExtraDisplayName].(string); ok {
 			desc.DisplayName = name
 		}
+
 		if pages, ok := extras[ExtraPages].(string); ok {
 			desc.Pages = pages
 		}
 	}
+
 	return desc, mod, true
 }
 
@@ -275,10 +297,12 @@ func OmittedPlaceholder(mod Modality, desc api.Media) string {
 	if name == "" {
 		name = string(mod)
 	}
+
 	label := string(mod)
 	if label == "" {
 		label = "media"
 	}
+
 	return fmt.Sprintf("[%s %s omitted: unsupported by current model]", label, name)
 }
 
@@ -289,10 +313,12 @@ func UnavailablePlaceholder(mod Modality, desc api.Media) string {
 	if name == "" {
 		name = string(mod)
 	}
+
 	label := string(mod)
 	if label == "" {
 		label = "media"
 	}
+
 	return fmt.Sprintf("[%s %s omitted: media unavailable on disk]", label, name)
 }
 

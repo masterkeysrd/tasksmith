@@ -73,14 +73,17 @@ func NewRotatingWriter(cfg RotatingWriterConfig) (*RotatingWriter, error) {
 	}
 
 	stream := sanitizeStream(cfg.Stream)
+
 	maxSize := cfg.MaxSizeBytes
 	if maxSize <= 0 {
 		maxSize = DefaultMaxSizeBytes
 	}
+
 	maxBackups := cfg.MaxBackups
 	if maxBackups <= 0 {
 		maxBackups = DefaultMaxBackups
 	}
+
 	maxAge := cfg.MaxAge
 	if maxAge <= 0 {
 		maxAge = DefaultMaxAge
@@ -109,14 +112,17 @@ func NewRotatingWriter(cfg RotatingWriterConfig) (*RotatingWriter, error) {
 
 func sanitizeStream(stream string) string {
 	s := strings.TrimSpace(stream)
+
 	s = strings.TrimSuffix(s, ".jsonl")
 	if s == "" {
 		return DefaultStream
 	}
+
 	base := filepath.Base(s)
 	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) {
 		return DefaultStream
 	}
+
 	return base
 }
 
@@ -138,6 +144,7 @@ func (w *RotatingWriter) openLocked() error {
 
 	w.file = f
 	w.currentSize = info.Size()
+
 	return nil
 }
 
@@ -170,6 +177,7 @@ func (w *RotatingWriter) Write(p []byte) (int, error) {
 
 	n, err := w.file.Write(p)
 	w.currentSize += int64(n)
+
 	return n, err
 }
 
@@ -181,9 +189,11 @@ func (w *RotatingWriter) Sync() error {
 	if w.closed {
 		return os.ErrClosed
 	}
+
 	if w.file == nil {
 		return nil
 	}
+
 	return w.file.Sync()
 }
 
@@ -195,6 +205,7 @@ func (w *RotatingWriter) Close() error {
 	if w.closed {
 		return nil
 	}
+
 	w.closed = true
 	if w.file == nil {
 		return nil
@@ -202,6 +213,7 @@ func (w *RotatingWriter) Close() error {
 	err := w.file.Close()
 	w.file = nil
 	w.currentSize = 0
+
 	return err
 }
 
@@ -225,6 +237,7 @@ func (w *RotatingWriter) rotateLocked() error {
 	}
 
 	w.pruneLocked(time.Now().UTC())
+
 	return nil
 }
 
@@ -232,6 +245,7 @@ func (w *RotatingWriter) nextBackupPathLocked(now time.Time) string {
 	ts := now
 	for {
 		name := fmt.Sprintf("%s-%s.jsonl", w.stream, ts.Format(backupTimeFormat))
+
 		candidate := filepath.Join(w.dir, name)
 		if _, err := os.Stat(candidate); os.IsNotExist(err) {
 			return candidate
@@ -258,10 +272,12 @@ func (w *RotatingWriter) pruneLocked(now time.Time) {
 	activeName := w.stream + ".jsonl"
 
 	var backups []backupEntry
+
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
+
 		name := entry.Name()
 		if name == activeName || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
 			continue
@@ -285,9 +301,11 @@ func (w *RotatingWriter) pruneLocked(now time.Time) {
 
 	// Prune backups older than MaxAge first.
 	var retained []backupEntry
+
 	for _, b := range backups {
 		if w.maxAge > 0 {
 			expiredByModTime := now.Sub(b.modTime) > w.maxAge
+
 			expiredByName := !b.parsedTime.IsZero() && now.Sub(b.parsedTime) > w.maxAge
 			if expiredByModTime || expiredByName {
 				_ = os.Remove(b.path)
@@ -307,8 +325,10 @@ func (w *RotatingWriter) pruneLocked(now time.Time) {
 			if a.modTime.Before(b.modTime) {
 				return -1
 			}
+
 			return 1
 		}
+
 		return strings.Compare(a.name, b.name)
 	})
 

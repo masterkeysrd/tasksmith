@@ -33,10 +33,12 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 			"s": func(opt uicomponents.Option) { selected = append(selected, "action:"+opt.Value) },
 		},
 	}))
+
 	out := unsafe.Press(key.Key{Code: 's', Text: "s"})
 	if strings.Contains(out, "Filter:s") {
 		t.Fatalf("plain picker should intercept 's', not type it:\\n%s", out)
 	}
+
 	if len(selected) != 1 || selected[0] != "action:sonnet" {
 		t.Fatalf("unsafe picker 's' handling = %v, want the bound action", selected)
 	}
@@ -56,22 +58,27 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 		OnSelect:       func(opt uicomponents.Option) { selected = append(selected, opt.Value) },
 		Keys:           map[string]func(uicomponents.Option){"ctrl+s": func(uicomponents.Option) { committed++ }},
 	}))
+
 	out = env.Type("son")
 	if !strings.Contains(out, "son") {
 		t.Fatalf("filter-safe picker must type 'son' into the filter:\\n%s", out)
 	}
+
 	if strings.Contains(out, "Claude Opus") {
 		t.Fatalf("filter did not narrow the listing:\\n%s", out)
 	}
+
 	if len(selected) != 0 || committed != 0 {
 		t.Fatalf("printable keys must not fire actions (selected=%v committed=%d)", selected, committed)
 	}
 
 	press(key.KeyEnter, "", 0)
+
 	if len(selected) != 1 || selected[0] != "sonnet" {
 		t.Fatalf("enter select = %v, want [sonnet]", selected)
 	}
 	press('s', "", key.ModCtrl)
+
 	if committed != 1 {
 		t.Fatalf("ctrl+s commits = %d, want 1", committed)
 	}
@@ -89,8 +96,10 @@ func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
 		},
 		InputActions: map[string]InputAction{
 			"e": {
-				Prompt:         "New value:",
-				DisabledReason: func(opt uicomponents.Option) string { return "The " + opt.Label + " row has no free-text value." },
+				Prompt: "New value:",
+				DisabledReason: func(opt uicomponents.Option) string {
+					return "The " + opt.Label + " row has no free-text value."
+				},
 			},
 		},
 	}))
@@ -100,6 +109,7 @@ func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
 	if !strings.Contains(out, "Name row has no free-text value") {
 		t.Fatalf("disabled input action did not surface its reason:\\n%s", out)
 	}
+
 	if strings.Contains(out, "New value:") {
 		t.Fatalf("disabled input action opened a prompt:\\n%s", out)
 	}

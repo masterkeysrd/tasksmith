@@ -58,9 +58,11 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 				Client: st.Client(),
 				OnFinish: func() {
 					st.CloseOnboarding()
+
 					if st.GetOnboarding().OfferInit {
 						st.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
 					}
+
 					if st.GetSession().Session == nil && st.Client() != nil {
 						st.InitSession(context.Background(), st.Client(), store.InitSessionOptions{})
 					}
@@ -83,15 +85,18 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 
 	registry := kitex.UseMemo(func() *command.Registry {
 		r := command.NewRegistry(st)
+
 		var cmds []api.Command
 		if commands != nil {
 			cmds = *commands
 		}
+
 		var sks []api.Skill
 		if skills != nil {
 			sks = *skills
 		}
 		r.RegisterWorkspace(cmds, sks)
+
 		return r
 	}, []any{st, commands, skills})
 
@@ -100,6 +105,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 		for _, s := range registry.Sources() {
 			_ = e.Register(s)
 		}
+
 		return e
 	}, []any{registry})
 
@@ -143,6 +149,7 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 					registry.SubmitMCPReference(text, attachments...)
 					return
 				}
+
 				if strings.HasPrefix(text, "/") {
 					if err := registry.Execute(text); err != nil {
 						// A line no local handler owns may still be a workspace
@@ -154,8 +161,10 @@ var appContent = trail.SimpleFC("AppContent", func() trail.Node {
 						}
 						st.AppendError("Error", err.Error())
 					}
+
 					return
 				}
+
 				if strings.HasPrefix(text, "!") {
 					st.SendCommand(strings.TrimSpace(text[1:]))
 					return

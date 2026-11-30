@@ -35,6 +35,7 @@ func TestFormatExitSummary(t *testing.T) {
 	if strings.Contains(out, "\x1b[") {
 		t.Errorf("expected plain text without ANSI codes, got:\n%s", out)
 	}
+
 	for _, want := range []string{
 		"Changes", "+42", "-11", "(5 files)",
 		"Cost", "$0.18", "1m 02s",
@@ -50,7 +51,13 @@ func TestFormatExitSummary(t *testing.T) {
 	if len(lines) != 4 {
 		t.Fatalf("expected 4 rows (3 logo + 1 blank gutter), got %d:\n%s", len(lines), out)
 	}
-	for i, want := range []string{"  ▜████████▛    Changes", "     █▜▛█       Cost", "    ▟▛▀▀▜▙      Tokens", "                Resume"} {
+
+	for i, want := range []string{
+		"  ▜████████▛    Changes",
+		"     █▜▛█       Cost",
+		"    ▟▛▀▀▜▙      Tokens",
+		"                Resume",
+	} {
 		if !strings.HasPrefix(lines[i], want) {
 			t.Errorf("row %d = %q, want prefix %q", i, lines[i], want)
 		}
@@ -72,12 +79,15 @@ func TestFormatExitSummaryQuotaRow(t *testing.T) {
 	if !strings.Contains(out, "Quota") {
 		t.Errorf("expected Quota label, got:\n%s", out)
 	}
+
 	if strings.Contains(out, "Cost ") {
 		t.Errorf("expected Cost label replaced by Quota, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "94%") || !strings.Contains(out, "↻") {
 		t.Errorf("expected quota percentage and reset countdown, got:\n%s", out)
 	}
+
 	if strings.Contains(out, "$0.18") {
 		t.Errorf("quota mode must not render dollar cost, got:\n%s", out)
 	}
@@ -86,6 +96,7 @@ func TestFormatExitSummaryQuotaRow(t *testing.T) {
 func TestFormatExitSummaryQuotaRowEdgeCases(t *testing.T) {
 	// A reset moment already past must not render a "(↻ 0ms)" countdown.
 	expired := time.Now().Add(-90 * time.Second)
+
 	out := FormatExitSummary(ExitSummaryInput{
 		SessionID: "sess-123",
 		Usage:     sampleUsage(),
@@ -97,6 +108,7 @@ func TestFormatExitSummaryQuotaRowEdgeCases(t *testing.T) {
 	if strings.Contains(out, "0ms") || strings.Contains(out, "↻") {
 		t.Errorf("expired reset rendered a countdown:\n%s", out)
 	}
+
 	if !strings.Contains(out, "50%") {
 		t.Errorf("percentage missing:\n%s", out)
 	}
@@ -105,7 +117,10 @@ func TestFormatExitSummaryQuotaRowEdgeCases(t *testing.T) {
 	out = FormatExitSummary(ExitSummaryInput{
 		SessionID: "sess-123",
 		Usage:     sampleUsage(),
-		Quota:     &api.ModelQuota{Model: "antigravity/gemini", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 1.4}}},
+		Quota: &api.ModelQuota{
+			Model:   "antigravity/gemini",
+			Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 1.4}},
+		},
 	})
 	if !strings.Contains(out, "100%") {
 		t.Errorf("fraction above 1.0 not clamped to 100%%:\n%s", out)
@@ -116,6 +131,7 @@ func TestFormatExitSummaryUnpricedAndEmpty(t *testing.T) {
 	u := sampleUsage()
 	u.Totals.CostNano = 0
 	u.Totals.UnpricedCalls = u.Totals.Calls
+
 	out := FormatExitSummary(ExitSummaryInput{SessionID: "s", Usage: u})
 	if !strings.Contains(out, "— (") {
 		t.Errorf("expected em-dash degradation for zero-call session, got:\n%s", out)

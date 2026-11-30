@@ -34,8 +34,10 @@ func TestListModelsUsesConfiguredProvider(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
 			t.Errorf("request = %s %s, want GET /v1/models", r.Method, r.URL.Path)
 			http.NotFound(w, r)
+
 			return
 		}
+
 		if r.Header.Get("Authorization") != "Bearer catalog-test" {
 			t.Error("configured authorization was not sent")
 		}
@@ -44,6 +46,7 @@ func TestListModelsUsesConfiguredProvider(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	ctx := t.Context()
+
 	gw, err := New(ctx, Config{
 		Providers: []ProviderConfig{{
 			Name:     "custom",
@@ -61,6 +64,7 @@ func TestListModelsUsesConfiguredProvider(t *testing.T) {
 			t.Error(err)
 		}
 	})
+
 	profiles, available, err := gw.ListModels(ctx, "custom")
 	if err != nil || !available || len(profiles) != 1 || profiles[0].ID != "endpoint-model" {
 		t.Fatalf("ListModels() = %+v, %v, %v", profiles, available, err)
@@ -79,6 +83,7 @@ func TestListModelsUsesProfilesWhenProviderHasNoLiveListing(t *testing.T) {
 	gw := &gatewayImpl{providers: map[string]*providerInstance{
 		"profiles": {llmProv: &profileCatalogProvider{}},
 	}}
+
 	profiles, available, err := gw.ListModels(t.Context(), "profiles")
 	if err != nil || !available || len(profiles) != 1 || profiles[0].ID != "known-model" {
 		t.Fatalf("ListModels() = %+v, %v, %v", profiles, available, err)
@@ -99,18 +104,22 @@ func TestProfileDiscoveryCachesCatalog(t *testing.T) {
 			if calls == 1 {
 				return []profile.Profile{{ID: "first"}}, nil
 			}
+
 			return nil, nil
 		})}
+
 		ctx := t.Context()
 		for _, id := range []string{"missing-a", "missing-b"} {
 			if _, ok := d.find(ctx, id); ok {
 				t.Fatalf("unexpected profile for %s", id)
 			}
 		}
+
 		if p, ok := d.find(ctx, "first"); !ok || p.ID != "first" || calls != 1 {
 			t.Fatalf("cached profile = %v, found = %v, calls = %d", p.ID, ok, calls)
 		}
 		time.Sleep(modelDiscoveryTTL)
+
 		for range 2 {
 			if _, ok := d.find(ctx, "first"); ok || calls != 2 {
 				t.Fatalf("empty refreshed catalog found profile = %v, calls = %d", ok, calls)
@@ -128,8 +137,10 @@ func TestProfileDiscoveryBacksOffAfterError(t *testing.T) {
 			if calls == 1 {
 				return nil, errProbe
 			}
+
 			return []profile.Profile{{ID: "recovered"}}, nil
 		})}
+
 		ctx := t.Context()
 		for range 2 {
 			if _, err := d.load(ctx); !errors.Is(err, errProbe) || calls != 1 {
@@ -137,6 +148,7 @@ func TestProfileDiscoveryBacksOffAfterError(t *testing.T) {
 			}
 		}
 		time.Sleep(modelDiscoveryTimeout)
+
 		if _, ok := d.find(ctx, "recovered"); !ok || calls != 2 {
 			t.Fatalf("discovery retry found profile = %v, calls = %d", ok, calls)
 		}
@@ -152,25 +164,32 @@ func TestProfileDiscoveryCancellationDoesNotPoisonCache(t *testing.T) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
+
 			return []profile.Profile{{ID: "next"}}, nil
 		})}
+
 		leader, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)
+
 		go func() {
 			_, err := d.load(leader)
 			done <- err
 		}()
 		synctest.Wait()
+
 		waiter, stopWaiting := context.WithTimeout(t.Context(), time.Second)
 		defer stopWaiting()
+
 		if _, err := d.load(waiter); !errors.Is(err, context.DeadlineExceeded) || calls != 1 {
 			t.Fatalf("waiting caller error = %v, calls = %d", err, calls)
 		}
 		cancel()
+
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("discovery caller error = %v", err)
 		}
+
 		if _, ok := d.find(t.Context(), "next"); !ok || calls != 2 {
 			t.Fatalf("discovery after cancellation found profile = %v, calls = %d", ok, calls)
 		}
@@ -193,6 +212,7 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 	modelID := models.Normalize(providers.CodexName, "gpt-6.2-sol")
 	connect := func() Gateway {
 		t.Helper()
+
 		gw, err := New(ctx, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -202,15 +222,26 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 				t.Error(err)
 			}
 		})
+
 		return gw
 	}
+
 	unsignedGateway := connect()
-	if _, err := unsignedGateway.LLM(ctx, models.Model{ID: modelID}, llm.ModelConfig{}); !errors.Is(err, ErrMissingCredential) {
+	if _, err := unsignedGateway.LLM(
+		ctx,
+		models.Model{ID: modelID},
+		llm.ModelConfig{},
+	); !errors.Is(
+		err,
+		ErrMissingCredential,
+	) {
 		t.Fatalf("unsigned gateway: %v", err)
 	}
+
 	if _, ok := unsignedGateway.GetProfile(string(modelID)); ok {
 		t.Fatal("unsigned gateway returned a profile before account discovery")
 	}
+
 	if _, available, err := unsignedGateway.ListModels(ctx, providers.CodexName); available || err != nil {
 		t.Fatalf("catalog before sign-in: available = %v, error = %v", available, err)
 	}
@@ -220,6 +251,7 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 		Scopes: []string{"chatgpt.tokens.use.direct"},
 		Token:  oauth2.Token{AccessToken: "fixture-access", Expiry: time.Now().Add(time.Hour)},
 	})
+
 	if cfg.Fingerprint() == unsigned {
 		t.Error("gateway fingerprint did not change on login")
 	}
@@ -231,12 +263,16 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 			t.Errorf("unexpected Codex request to %s", req.URL.Host)
 		}
 		var body, contentType string
+
 		switch req.URL.Path {
 		case "/v1/models":
 			contentType = "application/json"
-			body = `{"models":[{"slug":"test-model","display_name":"Test model","visibility":"list"},{"slug":"gpt-6.2-sol","display_name":"Account Sol","visibility":"list","context_window":333333},{"slug":"hidden","visibility":"hide"}]}`
+			body = `{"models":[{"slug":"test-model","display_name":"Test model","visibility":"list"},` +
+				`{"slug":"gpt-6.2-sol","display_name":"Account Sol","visibility":"list",` +
+				`"context_window":333333},{"slug":"hidden","visibility":"hide"}]}`
 		case "/v1/responses":
 			defer func() { _ = req.Body.Close() }()
+
 			var payload struct {
 				Model string `json:"model"`
 				Store *bool  `json:"store"`
@@ -250,6 +286,7 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 				return nil, err
 			}
+
 			if payload.Model != modelID.Name() || payload.Store == nil || *payload.Store ||
 				len(payload.Input) == 0 || payload.Input[0].Type != "additional_tools" ||
 				len(payload.Input[0].Tools) != 1 || payload.Input[0].Tools[0].Name != "lookup" {
@@ -262,17 +299,24 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 			t.Errorf("unexpected Codex endpoint %s", req.URL.Path)
 			return nil, errors.New("unexpected Codex endpoint")
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {contentType}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
 	})}
 
 	gw := connect()
 	secondGateway := connect()
+
 	prof, ok := secondGateway.GetProfile(string(modelID))
 	if !ok || prof.Name != "Account Sol" || prof.Limits.Context != 333333 ||
 		!prof.Capabilities.ToolCall || !prof.Capabilities.Attachment || prof.Capabilities.Temperature ||
 		len(prof.Capabilities.ReasoningOptions) == 0 || !prof.Pricing.IsZero() {
 		t.Fatalf("unexpected profile before catalog browsing: %+v", prof)
 	}
+
 	list, available, err := gw.ListModels(ctx, providers.CodexName)
 	if err != nil || !available || len(list) != 2 || list[0].ID != "test-model" || list[0].Capabilities.ToolCall ||
 		list[1].ID != "gpt-6.2-sol" || list[1].Name != "Account Sol" || list[1].Limits.Context != prof.Limits.Context ||
@@ -280,29 +324,36 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 		t.Fatalf("ListModels() = %+v, %v, %v", list, available, err)
 	}
 	m := models.Merge(modelID, providers.CodexName, nil, &prof)
+
 	model, err := secondGateway.LLM(ctx, m, llm.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	model = model.BindToolDefs(tool.Definition{Name: "lookup", Description: "Look up a value"})
 	history := message.MessageList{message.NewUserText("Hello")}
+
 	response, err := model.Invoke(ctx, history)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := response.Content.Text(); got != "Hello" {
 		t.Fatalf("response = %q, want Hello", got)
 	}
+
 	driver, ok := auth.GetBrowserOAuthDriver(providers.CodexName)
 	if !ok {
 		t.Fatal("Codex browser OAuth driver is missing")
 	}
+
 	if deleted, err := driver.Logout(); err != nil || !deleted {
 		t.Fatalf("Logout() = %v, %v", deleted, err)
 	}
+
 	if cfg.Fingerprint() != unsigned {
 		t.Error("gateway fingerprint did not return to unsigned value on logout")
 	}
+
 	if _, err := model.Invoke(ctx, history); !errors.Is(err, ErrMissingCredential) {
 		t.Fatalf("existing model continued to use signed-out credentials: %v", err)
 	}
@@ -310,13 +361,16 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 
 func saveCodexRegistration(t *testing.T, account loomcodex.Credentials) {
 	t.Helper()
+
 	path, err := xdg.SubDataDir("credentials", providers.CodexName, "registration.json")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	data, err := json.Marshal(struct {
 		Revision string                `json:"revision"`
 		Account  loomcodex.Credentials `json:"account"`
@@ -324,6 +378,7 @@ func saveCodexRegistration(t *testing.T, account loomcodex.Credentials) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := fsutils.WriteFileAtomic(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

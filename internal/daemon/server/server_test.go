@@ -42,10 +42,12 @@ func TestWriteErrorClassification(t *testing.T) {
 		rec := httptest.NewRecorder()
 		err := fmt.Errorf("context: %w", tc.err)
 		server.WriteError(rec, err)
+
 		var body api.Error
 		if decodeErr := json.Unmarshal(rec.Body.Bytes(), &body); decodeErr != nil {
 			t.Fatal(decodeErr)
 		}
+
 		if rec.Code != tc.status || body.Code != tc.code || body.Kind != tc.kind || body.Message != err.Error() {
 			t.Errorf("%v: got %d %+v", err, rec.Code, body)
 		}
@@ -65,6 +67,7 @@ func TestWriteJSON(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		server.WriteJSON(rec, 200, tc.value)
+
 		if got := rec.Body.String(); got != tc.want {
 			t.Errorf("%T: got %q, want %q", tc.value, got, tc.want)
 		}
@@ -72,12 +75,14 @@ func TestWriteJSON(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	server.WriteListJSON[int](rec, 200, nil)
+
 	if got := rec.Body.String(); got != "[]\n" {
 		t.Errorf("WriteListJSON(nil) = %q, want %q", got, "[]\n")
 	}
 
 	rec = httptest.NewRecorder()
 	server.WriteListJSON(rec, 200, []int{1, 2})
+
 	if got := rec.Body.String(); got != "[1,2]\n" {
 		t.Errorf("WriteListJSON([1,2]) = %q, want %q", got, "[1,2]\n")
 	}
@@ -108,14 +113,17 @@ func TestTaskOutputStops(t *testing.T) {
 			if tc.chunk != "" {
 				mock.chunks <- tc.chunk
 			}
+
 			if tc.writes == 0 {
 				close(mock.doneCh)
 			}
+
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			req := httptest.NewRequestWithContext(ctx, "GET", "/v1/sessions/s/tasks/id/output", nil)
 			w := &failedStreamWriter{ResponseRecorder: httptest.NewRecorder()}
 			setupTestServer(mock).ServeHTTP(w, req)
+
 			if ctx.Err() != nil || !mock.streamCanceled || w.writes != tc.writes || w.Flushed {
 				t.Fatalf("ctx=%v canceled=%v writes=%d flushed=%v", ctx.Err(), mock.streamCanceled, w.writes, w.Flushed)
 			}
@@ -125,6 +133,7 @@ func TestTaskOutputStops(t *testing.T) {
 
 func TestEmptyWrappedLists(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
+
 	for _, tc := range []struct{ method, path, want string }{
 		{"POST", "/v1/events/subscribe", `{"topics":[]}`},
 		{"POST", "/v1/events/unsubscribe", `{"topics":[]}`},
@@ -133,6 +142,7 @@ func TestEmptyWrappedLists(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}")))
+
 		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != tc.want {
 			t.Errorf("%s: got %d %s", tc.path, rec.Code, rec.Body.String())
 		}
@@ -141,6 +151,7 @@ func TestEmptyWrappedLists(t *testing.T) {
 
 func TestWorkspaceRoutesRejectMalformedJSON(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
+
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/workspace/init"},
 		{http.MethodPost, "/v1/providers/verify"},
@@ -151,8 +162,13 @@ func TestWorkspaceRoutesRejectMalformedJSON(t *testing.T) {
 		for _, body := range []string{"{", ""} {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(route.method, route.path, strings.NewReader(body)))
+
 			var res api.Error
-			if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 400 || res.Code != "bad_request" {
+			if err := json.Unmarshal(
+				rec.Body.Bytes(),
+				&res,
+			); err != nil || rec.Code != 400 ||
+				res.Code != "bad_request" {
 				t.Fatalf("%s %s: %d %s", route.method, route.path, rec.Code, rec.Body)
 			}
 		}
@@ -173,6 +189,7 @@ func TestDecodeErrors(t *testing.T) {
 		_, err := server.DecodeJSON[api.InitWorkspaceRequest](r)
 		w := httptest.NewRecorder()
 		server.WriteError(w, err)
+
 		var body api.Error
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Code != tc.code {
 			t.Fatalf("got %d %+v: %v", w.Code, body, err)
@@ -187,6 +204,7 @@ func TestWriteCapabilityError(t *testing.T) {
 		Code:    api.ErrCodeCapabilityMismatch,
 		Details: map[string]any{"model": "text", "missing_modalities": []string{"image"}},
 	})
+
 	var body api.Error
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil ||
 		body.Message != "" ||
@@ -312,7 +330,11 @@ func (m *mockBackend) Shutdown(ctx context.Context) error {
 	return m.shutdownErr
 }
 
-func (m *mockBackend) AddSubscriber(ctx context.Context, subscriberID, since string, topics ...string) (*broker.Subscriber, []string, error) {
+func (m *mockBackend) AddSubscriber(
+	ctx context.Context,
+	subscriberID, since string,
+	topics ...string,
+) (*broker.Subscriber, []string, error) {
 	return m.connectSub, m.connectTopics, m.connectErr
 }
 
@@ -327,6 +349,7 @@ func (m *mockBackend) FormatEvent(msg broker.Message) (api.Event, error) {
 			Payload: payload,
 		}, nil
 	}
+
 	return api.Event{ID: msg.ID}, nil
 }
 
@@ -351,6 +374,7 @@ func (m *mockBackend) Done() <-chan struct{} {
 		ch := make(chan struct{})
 		return ch
 	}
+
 	return m.doneCh
 }
 
@@ -358,7 +382,11 @@ func (m *mockBackend) GetWorkspace(ctx context.Context, workspace string) (*api.
 	return m.wsResp, m.wsErr
 }
 
-func (m *mockBackend) PreviewSession(ctx context.Context, workspace string, req api.PreviewSessionRequest) (*api.SessionPreview, error) {
+func (m *mockBackend) PreviewSession(
+	ctx context.Context,
+	workspace string,
+	req api.PreviewSessionRequest,
+) (*api.SessionPreview, error) {
 	return m.previewSessResp, m.previewSessErr
 }
 
@@ -414,28 +442,48 @@ func (m *mockBackend) AuthenticateMCP(ctx context.Context, workspace, name strin
 	return m.authMCPResp, m.authMCPErr
 }
 
-func (m *mockBackend) CompleteMCPAuth(ctx context.Context, workspace, name string, req api.MCPAuthCallbackRequest) error {
+func (m *mockBackend) CompleteMCPAuth(
+	ctx context.Context,
+	workspace, name string,
+	req api.MCPAuthCallbackRequest,
+) error {
 	m.authCallbackName = name
 	m.authCallbackReq = req
+
 	return m.authCallbackErr
 }
 
-func (m *mockBackend) GetMCPPrompt(ctx context.Context, workspace, name, prompt string, req api.MCPPromptRequest) (api.MCPPromptResponse, error) {
+func (m *mockBackend) GetMCPPrompt(
+	ctx context.Context,
+	workspace, name, prompt string,
+	req api.MCPPromptRequest,
+) (api.MCPPromptResponse, error) {
 	m.mcpPromptServer = name
 	m.mcpPromptName = prompt
 	m.mcpPromptReq = req
+
 	return m.mcpPromptResp, m.mcpPromptErr
 }
 
-func (m *mockBackend) ReadMCPResource(ctx context.Context, workspace, name string, req api.MCPResourceRequest) (api.MCPResourceResponse, error) {
+func (m *mockBackend) ReadMCPResource(
+	ctx context.Context,
+	workspace, name string,
+	req api.MCPResourceRequest,
+) (api.MCPResourceResponse, error) {
 	m.mcpResourceServer = name
 	m.mcpResourceReq = req
+
 	return m.mcpResourceResp, m.mcpResourceErr
 }
 
-func (m *mockBackend) AllowMCPPolicy(ctx context.Context, workspace, name string, req api.MCPAllowPolicyRequest) (api.MCPServer, error) {
+func (m *mockBackend) AllowMCPPolicy(
+	ctx context.Context,
+	workspace, name string,
+	req api.MCPAllowPolicyRequest,
+) (api.MCPServer, error) {
 	m.allowPolicyName = name
 	m.allowPolicyReq = req
+
 	return m.allowPolicyServer, m.allowPolicyErr
 }
 
@@ -459,11 +507,19 @@ func (m *mockBackend) GetPermissions(ctx context.Context, workspace string) (*ap
 	return m.permsResp, m.permsErr
 }
 
-func (m *mockBackend) AddPermissionRule(ctx context.Context, workspace string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (m *mockBackend) AddPermissionRule(
+	ctx context.Context,
+	workspace string,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	return m.permsResp, m.permsErr
 }
 
-func (m *mockBackend) RemovePermissionRule(ctx context.Context, workspace string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (m *mockBackend) RemovePermissionRule(
+	ctx context.Context,
+	workspace string,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	return m.permsResp, m.permsErr
 }
 
@@ -472,16 +528,26 @@ func (m *mockBackend) GetSandbox(ctx context.Context, workspace string) (*api.Sa
 	return m.sandboxResp, m.sandboxErr
 }
 
-func (m *mockBackend) UpdateSandbox(ctx context.Context, workspace string, req api.UpdateSandboxRequest) (*api.SandboxResponse, error) {
+func (m *mockBackend) UpdateSandbox(
+	ctx context.Context,
+	workspace string,
+	req api.UpdateSandboxRequest,
+) (*api.SandboxResponse, error) {
 	m.updateSandboxReq = req
+
 	m.updateSandboxWS = workspace
 	if m.updateSandboxErr != nil {
 		return nil, m.updateSandboxErr
 	}
+
 	return m.sandboxResp, m.sandboxErr
 }
 
-func (m *mockBackend) CreateSession(ctx context.Context, workspace string, req api.CreateSessionRequest) (*api.Session, bool, error) {
+func (m *mockBackend) CreateSession(
+	ctx context.Context,
+	workspace string,
+	req api.CreateSessionRequest,
+) (*api.Session, bool, error) {
 	return m.createSessResp, m.createSessCreated, m.createSessErr
 }
 
@@ -493,7 +559,11 @@ func (m *mockBackend) GetSession(ctx context.Context, workspace, id string) (*ap
 	return m.getSessResp, m.getSessErr
 }
 
-func (m *mockBackend) UpdateSession(ctx context.Context, workspace, id string, req api.UpdateSessionRequest) (*api.Session, error) {
+func (m *mockBackend) UpdateSession(
+	ctx context.Context,
+	workspace, id string,
+	req api.UpdateSessionRequest,
+) (*api.Session, error) {
 	return m.updateSessResp, m.updateSessErr
 }
 
@@ -501,7 +571,11 @@ func (m *mockBackend) LatestSession(ctx context.Context, workspace string) (*api
 	return m.latestSessResp, m.latestSessErr
 }
 
-func (m *mockBackend) ForkSession(ctx context.Context, workspace, id string, req api.ForkSessionRequest) (*api.Session, error) {
+func (m *mockBackend) ForkSession(
+	ctx context.Context,
+	workspace, id string,
+	req api.ForkSessionRequest,
+) (*api.Session, error) {
 	return m.forkSessResp, m.forkSessErr
 }
 
@@ -517,7 +591,11 @@ func (m *mockBackend) Send(ctx context.Context, workspace, id string, req api.Se
 	return m.sendErr
 }
 
-func (m *mockBackend) UploadMedia(ctx context.Context, workspace, id, mimeType, filename string, data []byte) (*api.Media, error) {
+func (m *mockBackend) UploadMedia(
+	ctx context.Context,
+	workspace, id, mimeType, filename string,
+	data []byte,
+) (*api.Media, error) {
 	return &api.Media{}, nil
 }
 
@@ -537,13 +615,18 @@ func (m *mockBackend) Revert(ctx context.Context, workspace, id string, req api.
 	return m.revertErr
 }
 
-func (m *mockBackend) ListWorkspaceFiles(ctx context.Context, workspace string, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {
+func (m *mockBackend) ListWorkspaceFiles(
+	ctx context.Context,
+	workspace string,
+	req api.ListFilesRequest,
+) ([]api.WorkspaceFile, error) {
 	m.filesReq = req
 	return m.filesResp, m.filesErr
 }
 
 func setupTestServer(mock *mockBackend) http.Handler {
 	srv := server.NewServer(log.Default())
+
 	return srv.CreateMux(
 		context.Background(),
 		server.NewSystemRouter(mock),
@@ -573,10 +656,12 @@ func TestQuotaRoute(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("quota status = %d, want 200", rec.Code)
 		}
+
 		var quota api.ModelQuota
 		if err := json.Unmarshal(rec.Body.Bytes(), &quota); err != nil {
 			t.Fatalf("unmarshal quota: %v", err)
 		}
+
 		if len(quota.Buckets) != 1 || quota.Buckets[0].RemainingFraction != 0.75 {
 			t.Errorf("Buckets = %+v, want RemainingFraction=0.75", quota.Buckets)
 		}
@@ -599,10 +684,12 @@ func TestQuotaRoute(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("snapshot status = %d, want 200", rec.Code)
 		}
+
 		var snap api.QuotaSnapshotResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 			t.Fatalf("unmarshal snapshot: %v", err)
 		}
+
 		if len(snap.Providers) != 1 || snap.Providers[0].Provider != "antigravity" {
 			t.Fatalf("unexpected snapshot: %+v", snap)
 		}
@@ -644,10 +731,12 @@ func TestMuxFallbackRouteNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
+
 	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
+
 	if errResp.Code != "route_not_found" {
 		t.Errorf("code = %q, want route_not_found", errResp.Code)
 	}
@@ -671,10 +760,12 @@ func TestSystemRouterHealthAndShutdown(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("health status = %d, want 200", rec.Code)
 	}
+
 	var health api.HealthResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatalf("unmarshal health: %v", err)
 	}
+
 	if health.PID != 1234 || len(health.Workspaces) != 1 {
 		t.Errorf("health = %+v", health)
 	}
@@ -715,6 +806,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/workspace", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get workspace status = %d", rec.Code)
 	}
@@ -723,6 +815,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/workspace/reload", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK || !mock.reloadWsCalled {
 		t.Fatalf("reload workspace status = %d, called = %v", rec.Code, mock.reloadWsCalled)
 	}
@@ -731,6 +824,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/agents", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list agents status = %d", rec.Code)
 	}
@@ -739,6 +833,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/agents/main", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get agent status = %d", rec.Code)
 	}
@@ -747,6 +842,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/commands", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list commands status = %d", rec.Code)
 	}
@@ -755,6 +851,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/commands/refactor", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get command status = %d", rec.Code)
 	}
@@ -763,6 +860,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/skills", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list skills status = %d", rec.Code)
 	}
@@ -771,6 +869,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/skills/git-release", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get skill status = %d", rec.Code)
 	}
@@ -779,6 +878,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list models status = %d", rec.Code)
 	}
@@ -787,6 +887,7 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/models/anthropic/claude-3-5-sonnet", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get model status = %d", rec.Code)
 	}
@@ -799,22 +900,33 @@ func TestWorkspaceRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/permissions", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get permissions status = %d", rec.Code)
 	}
 
 	// Add Permission Rule
-	req = httptest.NewRequest(http.MethodPost, "/v1/permissions", strings.NewReader(`{"scope":"project","effect":"allow","rule":"bash(ls *)"}`))
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/v1/permissions",
+		strings.NewReader(`{"scope":"project","effect":"allow","rule":"bash(ls *)"}`),
+	)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("post permission rule status = %d", rec.Code)
 	}
 
 	// Remove Permission Rule
-	req = httptest.NewRequest(http.MethodDelete, "/v1/permissions", strings.NewReader(`{"scope":"project","effect":"allow","rule":"bash(ls *)"}`))
+	req = httptest.NewRequest(
+		http.MethodDelete,
+		"/v1/permissions",
+		strings.NewReader(`{"scope":"project","effect":"allow","rule":"bash(ls *)"}`),
+	)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete permission rule status = %d", rec.Code)
 	}
@@ -844,19 +956,25 @@ func TestSandboxRoutes(t *testing.T) {
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get sandbox status = %d", rec.Code)
 	}
+
 	var getResp api.SandboxResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
 		t.Fatalf("decode get sandbox body: %v", err)
 	}
-	if getResp.Effective.Mode != api.SandboxNative || getResp.Effective.AllowUnsandboxed == nil || !*getResp.Effective.AllowUnsandboxed {
+
+	if getResp.Effective.Mode != api.SandboxNative || getResp.Effective.AllowUnsandboxed == nil ||
+		!*getResp.Effective.AllowUnsandboxed {
 		t.Errorf("effective settings = %+v, want native with allowUnsandboxed true", getResp.Effective)
 	}
+
 	if !getResp.Availability.Available || getResp.Availability.Backend != "seatbelt" {
 		t.Errorf("availability = %+v, want available seatbelt", getResp.Availability)
 	}
+
 	if len(getResp.ResolvedPaths.DenyWrite) != 1 || getResp.ResolvedPaths.DenyWrite[0] != "/ws/.agents" {
 		t.Errorf("resolved denyWrite = %v", getResp.ResolvedPaths.DenyWrite)
 	}
@@ -868,16 +986,21 @@ func TestSandboxRoutes(t *testing.T) {
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put sandbox status = %d body=%s", rec.Code, rec.Body.String())
 	}
+
 	if mock.updateSandboxWS != "/ws" {
 		t.Errorf("update workspace = %q, want /ws", mock.updateSandboxWS)
 	}
+
 	if mock.updateSandboxReq.Scope != api.ScopeProject || mock.updateSandboxReq.Settings.Mode != api.SandboxLocal {
 		t.Errorf("update request = %+v", mock.updateSandboxReq)
 	}
-	if len(mock.updateSandboxReq.Settings.ExcludedCommands) != 1 || mock.updateSandboxReq.Settings.ExcludedCommands[0] != "git commit *" {
+
+	if len(mock.updateSandboxReq.Settings.ExcludedCommands) != 1 ||
+		mock.updateSandboxReq.Settings.ExcludedCommands[0] != "git commit *" {
 		t.Errorf("excludedCommands = %v", mock.updateSandboxReq.Settings.ExcludedCommands)
 	}
 
@@ -886,6 +1009,7 @@ func TestSandboxRoutes(t *testing.T) {
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("put sandbox invalid body status = %d, want 400", rec.Code)
 	}
@@ -896,32 +1020,45 @@ func TestSandboxRoutes(t *testing.T) {
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("put sandbox invalid scope status = %d, want 400", rec.Code)
 	}
+
 	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("decode error body: %v", err)
 	}
+
 	if errResp.Code != "bad_request" {
 		t.Errorf("error code = %q, want bad_request", errResp.Code)
 	}
 
 	mock.updateSandboxErr = fmt.Errorf("%w: unsupported sandbox mode %q", sandboxcfg.ErrInvalidValue, "docker")
-	req = httptest.NewRequest(http.MethodPut, "/v1/sandbox", strings.NewReader(`{"scope":"project","settings":{"mode":"docker"}}`))
+	req = httptest.NewRequest(
+		http.MethodPut,
+		"/v1/sandbox",
+		strings.NewReader(`{"scope":"project","settings":{"mode":"docker"}}`),
+	)
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("put sandbox invalid mode status = %d, want 400", rec.Code)
 	}
 
 	// GET backend errors keep their envelope status.
-	mock.sandboxErr = &api.Error{Kind: api.ErrKindInternal, Code: "internal_error", Message: "sandbox manager unavailable"}
+	mock.sandboxErr = &api.Error{
+		Kind:    api.ErrKindInternal,
+		Code:    "internal_error",
+		Message: "sandbox manager unavailable",
+	}
 	req = httptest.NewRequest(http.MethodGet, "/v1/sandbox", nil)
 	req.Header.Set(api.HeaderCWD, "/ws")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("get sandbox error status = %d, want 500", rec.Code)
 	}
@@ -954,25 +1091,32 @@ func TestWorkspaceRouterToolsEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/workspace/tools?agent=main", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list tools status = %d, want 200", rec.Code)
 	}
+
 	if mock.toolsAgent != "main" {
 		t.Errorf("agent query param = %q, want main", mock.toolsAgent)
 	}
+
 	var tools []api.Tool
 	if err := json.Unmarshal(rec.Body.Bytes(), &tools); err != nil {
 		t.Fatalf("unmarshal tools: %v", err)
 	}
+
 	if len(tools) != 2 || tools[0].Name != "view" || tools[1].Name != "linter" {
 		t.Fatalf("tools = %+v", tools)
 	}
+
 	if tools[0].Scope != "Builtin" || !tools[0].Annotations.IsReadOnly || tools[0].Tokens != 180 {
 		t.Errorf("tools[0] = %+v", tools[0])
 	}
+
 	if !slices.Equal(tools[1].Command, []string{"golangci-lint", "run"}) || !tools[1].Annotations.IsDangerous {
 		t.Errorf("tools[1] = %+v", tools[1])
 	}
+
 	if tools[1].Status != api.ToolStatusDeferred {
 		t.Errorf("tools[1].Status = %q, want %q", tools[1].Status, api.ToolStatusDeferred)
 	}
@@ -981,13 +1125,16 @@ func TestWorkspaceRouterToolsEndpoint(t *testing.T) {
 	mock.toolsErr = &api.Error{Kind: api.ErrKindInternal, Code: "internal", Message: "workspace unavailable"}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/workspace/tools", nil))
+
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("list tools error status = %d, want 500", rec.Code)
 	}
+
 	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
+
 	if errResp.Code != "internal" {
 		t.Errorf("error code = %q, want internal", errResp.Code)
 	}
@@ -1008,6 +1155,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", strings.NewReader(`{"title":"Test"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create session status = %d, want 201", rec.Code)
 	}
@@ -1016,6 +1164,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/preview", strings.NewReader(`{"config":{"agent":"main"}}`))
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview session status = %d, want 200", rec.Code)
 	}
@@ -1024,6 +1173,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get session status = %d", rec.Code)
 	}
@@ -1032,6 +1182,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-1/timeline", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("timeline status = %d", rec.Code)
 	}
@@ -1040,6 +1191,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/send", strings.NewReader(`{"content":"hello"}`))
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("send status = %d, want 202", rec.Code)
 	}
@@ -1049,6 +1201,7 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/latest", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("latest session status = %d, want 200", rec.Code)
 	}
@@ -1058,13 +1211,16 @@ func TestSessionRouterEndpoints(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/fork", strings.NewReader(`{"title":"My fork"}`))
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("fork session status = %d, want 201", rec.Code)
 	}
+
 	var forked api.Session
 	if err := json.Unmarshal(rec.Body.Bytes(), &forked); err != nil {
 		t.Fatalf("unmarshal forked session: %v", err)
 	}
+
 	if forked.ID != "sess-2" || forked.ForkedFrom != "sess-1" {
 		t.Errorf("forked session = %+v, want id sess-2 forked_from sess-1", forked)
 	}
@@ -1077,13 +1233,16 @@ func TestLatestSessionEndpointNotFoundWhenEmpty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/latest", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("latest session status = %d, want 404", rec.Code)
 	}
+
 	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal error response: %v", err)
 	}
+
 	if errResp.Code != "not_found" {
 		t.Errorf("error code = %q, want not_found", errResp.Code)
 	}
@@ -1096,13 +1255,16 @@ func TestWriteErrorFormatting(t *testing.T) {
 		Code:    "session_not_found",
 		Message: "Session was not found",
 	})
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
+
 	var errResp api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if errResp.Code != "session_not_found" || errResp.Message != "Session was not found" {
 		t.Errorf("errResp = %+v", errResp)
 	}
@@ -1126,23 +1288,30 @@ func TestMCPRouterListAndMutations(t *testing.T) {
 			},
 		},
 		restartMCPServer: api.MCPServer{Name: "github", Transport: "stdio", Status: api.MCPStatusConnected},
-		authMCPResp:      api.MCPAuthResponse{AuthURL: "https://example.com/authorize", Status: api.MCPStatusAuthRequired},
+		authMCPResp: api.MCPAuthResponse{
+			AuthURL: "https://example.com/authorize",
+			Status:  api.MCPStatusAuthRequired,
+		},
 	}
 	handler := setupTestServer(mock)
 
 	// List
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/workspace/mcps", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list mcps status = %d, want 200", rec.Code)
 	}
+
 	var listed []api.MCPServer
 	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
 		t.Fatalf("unmarshal mcps: %v", err)
 	}
+
 	if len(listed) != 1 || listed[0].Name != "github" || listed[0].Status != api.MCPStatusConnected {
 		t.Fatalf("listed mcps = %+v", listed)
 	}
+
 	if len(listed[0].Tools) != 2 || listed[0].Tools[1].Allowed {
 		t.Errorf("prohibited tool should be listed with allowed=false: %+v", listed[0].Tools)
 	}
@@ -1151,16 +1320,20 @@ func TestMCPRouterListAndMutations(t *testing.T) {
 	mock.restartMCPServer.Status = api.MCPStatusError
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/restart", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("restart status = %d, want 200", rec.Code)
 	}
+
 	if mock.restartMCPName != "github" {
 		t.Errorf("restart name = %q, want github", mock.restartMCPName)
 	}
+
 	var restarted api.MCPServer
 	if err := json.Unmarshal(rec.Body.Bytes(), &restarted); err != nil {
 		t.Fatalf("unmarshal restarted server: %v", err)
 	}
+
 	if restarted.Status != api.MCPStatusError {
 		t.Errorf("restarted status = %q, want %q", restarted.Status, api.MCPStatusError)
 	}
@@ -1168,24 +1341,33 @@ func TestMCPRouterListAndMutations(t *testing.T) {
 	// Auth
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/auth", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("auth status = %d, want 200", rec.Code)
 	}
+
 	if mock.authMCPName != "github" {
 		t.Errorf("auth name = %q, want github", mock.authMCPName)
 	}
+
 	var auth api.MCPAuthResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &auth); err != nil {
 		t.Fatalf("unmarshal auth response: %v", err)
 	}
+
 	if auth.AuthURL != "https://example.com/authorize" || auth.Status != api.MCPStatusAuthRequired {
 		t.Errorf("auth response = %+v", auth)
 	}
 
 	// Unknown server surfaces the backend's 404.
-	mock.restartMCPErr = &api.Error{Kind: api.ErrKindNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
+	mock.restartMCPErr = &api.Error{
+		Kind:    api.ErrKindNotFound,
+		Code:    "not_found",
+		Message: `MCP server "nope" not found in workspace`,
+	}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/nope/restart", nil))
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("restart unknown server status = %d, want 404", rec.Code)
 	}
@@ -1204,31 +1386,42 @@ func TestMCPRouterAuthCallbackEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/auth/callback",
 		strings.NewReader(`{"callbackUrl":"`+pasted+`"}`))
 	handler.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("callback status = %d, want 204", rec.Code)
 	}
+
 	if rec.Body.Len() != 0 {
 		t.Errorf("callback body = %q, want an empty body", rec.Body.String())
 	}
+
 	if mock.authCallbackName != "github" {
 		t.Errorf("callback name = %q, want github", mock.authCallbackName)
 	}
+
 	if mock.authCallbackReq.CallbackURL != pasted {
 		t.Errorf("callback URL = %q, want %q", mock.authCallbackReq.CallbackURL, pasted)
 	}
 
 	// A backend rejection keeps its status and message.
-	mock.authCallbackErr = &api.Error{Kind: api.ErrKindNotFound, Code: "not_found", Message: `MCP server "nope" not found in workspace`}
+	mock.authCallbackErr = &api.Error{
+		Kind:    api.ErrKindNotFound,
+		Code:    "not_found",
+		Message: `MCP server "nope" not found in workspace`,
+	}
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/nope/auth/callback",
 		strings.NewReader(`{"callbackUrl":"code=abc"}`)))
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("callback status for an unknown server = %d, want 404", rec.Code)
 	}
+
 	var failed api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &failed); err != nil {
 		t.Fatalf("unmarshal callback error: %v", err)
 	}
+
 	if failed.Code != "not_found" || !strings.Contains(failed.Message, "nope") {
 		t.Errorf("callback error = %+v, want the backend's not-found response", failed)
 	}
@@ -1237,10 +1430,15 @@ func TestMCPRouterAuthCallbackEndpoint(t *testing.T) {
 	mock.authCallbackErr = nil
 	mock.authCallbackName = ""
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/auth/callback", strings.NewReader("{")))
+	handler.ServeHTTP(
+		rec,
+		httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/auth/callback", strings.NewReader("{")),
+	)
+
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("callback status for a malformed body = %d, want 400", rec.Code)
 	}
+
 	if mock.authCallbackName != "" {
 		t.Errorf("callback name = %q, want the backend untouched for a malformed body", mock.authCallbackName)
 	}
@@ -1252,7 +1450,11 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 			Description: "Review a pull request",
 			Messages:    []api.MCPPromptMessage{{Role: api.RoleUser, Text: "Review PR 42"}},
 		},
-		mcpResourceResp: api.MCPResourceResponse{URI: "file://CONTRIBUTING.md", MIMEType: "text/markdown", Text: "# Contributing"},
+		mcpResourceResp: api.MCPResourceResponse{
+			URI:      "file://CONTRIBUTING.md",
+			MIMEType: "text/markdown",
+			Text:     "# Contributing",
+		},
 		allowPolicyServer: api.MCPServer{
 			Name:      "github",
 			Transport: "stdio",
@@ -1269,19 +1471,24 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 		"/v1/workspace/mcps/github/prompts/review-pr",
 		strings.NewReader(`{"args":{"pr":"42"}}`),
 	))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("prompt status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
+
 	if mock.mcpPromptServer != "github" || mock.mcpPromptName != "review-pr" {
 		t.Errorf("prompt target = %q/%q", mock.mcpPromptServer, mock.mcpPromptName)
 	}
+
 	if mock.mcpPromptReq.Args["pr"] != "42" || mock.mcpPromptReq.AllowProhibited {
 		t.Errorf("prompt request = %+v", mock.mcpPromptReq)
 	}
+
 	var promptResp api.MCPPromptResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &promptResp); err != nil {
 		t.Fatalf("unmarshal prompt response: %v", err)
 	}
+
 	if len(promptResp.Messages) != 1 || promptResp.Messages[0].Text != "Review PR 42" {
 		t.Errorf("prompt response = %+v", promptResp)
 	}
@@ -1294,14 +1501,20 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 		Message: `MCP prompt "danger" is prohibited by spec.policies.prompts in .agents/github.mcp.yaml`,
 	}
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/prompts/danger", strings.NewReader(`{}`)))
+	handler.ServeHTTP(
+		rec,
+		httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/prompts/danger", strings.NewReader(`{}`)),
+	)
+
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("prohibited prompt status = %d, want 403", rec.Code)
 	}
+
 	var policyErr api.Error
 	if err := json.Unmarshal(rec.Body.Bytes(), &policyErr); err != nil {
 		t.Fatalf("unmarshal policy error: %v", err)
 	}
+
 	if policyErr.Code != "mcp_policy_prohibited" || !strings.Contains(policyErr.Message, "spec.policies.prompts") {
 		t.Errorf("policy error = %+v", policyErr)
 	}
@@ -1313,9 +1526,11 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 		"/v1/workspace/mcps/github/prompts/danger",
 		strings.NewReader(`{"allowProhibited":true}`),
 	))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorized one-off prompt status = %d, want 200", rec.Code)
 	}
+
 	if !mock.mcpPromptReq.AllowProhibited {
 		t.Errorf("expected allowProhibited to reach the backend")
 	}
@@ -1327,16 +1542,20 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 		"/v1/workspace/mcps/github/resources",
 		strings.NewReader(`{"uri":"file://CONTRIBUTING.md"}`),
 	))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("resource status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
+
 	if mock.mcpResourceServer != "github" || mock.mcpResourceReq.URI != "file://CONTRIBUTING.md" {
 		t.Errorf("resource target = %q %+v", mock.mcpResourceServer, mock.mcpResourceReq)
 	}
+
 	var resourceResp api.MCPResourceResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resourceResp); err != nil {
 		t.Fatalf("unmarshal resource response: %v", err)
 	}
+
 	if resourceResp.Text != "# Contributing" || resourceResp.MIMEType != "text/markdown" {
 		t.Errorf("resource response = %+v", resourceResp)
 	}
@@ -1344,6 +1563,7 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 	// A missing body on the resource endpoint is a client error.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/workspace/mcps/github/resources", nil))
+
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("resource without body status = %d, want 400", rec.Code)
 	}
@@ -1355,18 +1575,22 @@ func TestMCPRouterPromptResourceAndPolicyEndpoints(t *testing.T) {
 		"/v1/workspace/mcps/github/policies/allow",
 		strings.NewReader(`{"kind":"resource","value":"file://CONTRIBUTING.md"}`),
 	))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("policies/allow status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
+
 	if mock.allowPolicyName != "github" ||
 		mock.allowPolicyReq.Kind != api.MCPAllowPolicyKindResource ||
 		mock.allowPolicyReq.Value != "file://CONTRIBUTING.md" {
 		t.Errorf("allow policy request = %q %+v", mock.allowPolicyName, mock.allowPolicyReq)
 	}
+
 	var updated api.MCPServer
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatalf("unmarshal updated server: %v", err)
 	}
+
 	if len(updated.Resources) != 1 || !updated.Resources[0].Allowed {
 		t.Errorf("updated server = %+v", updated)
 	}
@@ -1377,9 +1601,11 @@ func TestMCPRouterEmptyListSerializesAsArray(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/workspace/mcps", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list mcps status = %d, want 200", rec.Code)
 	}
+
 	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
 		t.Errorf("empty MCP list body = %q, want []", body)
 	}
@@ -1394,7 +1620,11 @@ func TestWorkspaceFilesEndpoint(t *testing.T) {
 	handler := setupTestServer(mock)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/workspace/files?q=app&session_id=sess-123&limit=10&hidden=false", nil)
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/v1/workspace/files?q=app&session_id=sess-123&limit=10&hidden=false",
+		nil,
+	)
 	req.Header.Set("X-TaskSmith-CWD", "/test/workspace")
 	handler.ServeHTTP(rec, req)
 
@@ -1405,12 +1635,15 @@ func TestWorkspaceFilesEndpoint(t *testing.T) {
 	if mock.filesReq.Query != "app" {
 		t.Errorf("filesReq.Query = %q, want 'app'", mock.filesReq.Query)
 	}
+
 	if mock.filesReq.SessionID != "sess-123" {
 		t.Errorf("filesReq.SessionID = %q, want 'sess-123'", mock.filesReq.SessionID)
 	}
+
 	if mock.filesReq.Limit != 10 {
 		t.Errorf("filesReq.Limit = %d, want 10", mock.filesReq.Limit)
 	}
+
 	if mock.filesReq.IncludeHidden == nil || *mock.filesReq.IncludeHidden != false {
 		t.Errorf("filesReq.IncludeHidden = %v, want false", mock.filesReq.IncludeHidden)
 	}
@@ -1419,6 +1652,7 @@ func TestWorkspaceFilesEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &files); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
 	}
+
 	if len(files) != 1 || files[0].Path != "app.go" {
 		t.Errorf("files = %+v", files)
 	}
@@ -1426,6 +1660,7 @@ func TestWorkspaceFilesEndpoint(t *testing.T) {
 
 func TestBodyWorkspaceMustBeAbsolute(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
+
 	for _, tc := range []struct {
 		body string
 		path string
@@ -1435,6 +1670,7 @@ func TestBodyWorkspaceMustBeAbsolute(t *testing.T) {
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body)))
+
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("body %s: status %d", tc.body, w.Code)
 		}
@@ -1443,6 +1679,7 @@ func TestBodyWorkspaceMustBeAbsolute(t *testing.T) {
 
 func TestWorkspaceBoundary(t *testing.T) {
 	handler := setupTestServer(&mockBackend{})
+
 	for _, header := range []bool{false, true} {
 		for cwd, status := range map[string]int{"/a/../b": 200, "rel/path": 400, "/a\x00b": 400} {
 			r := httptest.NewRequest(http.MethodGet, "/v1/workspace", nil)
@@ -1453,9 +1690,11 @@ func TestWorkspaceBoundary(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
+
 			if w.Code == http.StatusOK && server.RequestWorkspace(r) != "/b" {
 				t.Errorf("workspace not cleaned: %q", server.RequestWorkspace(r))
 			}
+
 			if w.Code != status {
 				t.Errorf("workspace %q: status %d, want %d", cwd, w.Code, status)
 			}

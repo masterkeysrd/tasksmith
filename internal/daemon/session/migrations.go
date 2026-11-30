@@ -40,8 +40,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return ErrInvalidConfig
 	}
+
 	if err := sqlite.Migrate(ctx, db, "session", migrations); err != nil {
 		return fmt.Errorf("session: migrate schema: %w", err)
 	}
+
 	return nil
 }

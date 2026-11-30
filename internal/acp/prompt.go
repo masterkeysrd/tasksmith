@@ -22,6 +22,7 @@ func (a *agent) Cancel(ctx context.Context, r sdk.CancelNotification) error {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
 	if turn := a.turns[r.SessionId]; turn != nil {
 		turn.cancel()
 	}
@@ -31,6 +32,7 @@ func (a *agent) Cancel(ctx context.Context, r sdk.CancelNotification) error {
 
 func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (out api.SendRequest, err error) {
 	var parts, userParts []string
+
 	for _, b := range r.Prompt {
 		switch {
 		case b.Text != nil:
@@ -81,17 +83,20 @@ func promptInput(ctx context.Context, c *client.Client, r sdk.PromptRequest) (ou
 		if command, ok := strings.CutPrefix(strings.TrimSpace(out.Content), "!"); ok {
 			return api.SendRequest{Command: strings.TrimSpace(command)}, nil
 		}
+
 		fields := strings.Fields(out.Content)
 		if len(fields) > 0 && fields[0] == "/compact" {
 			out.Compact = &api.CompactRequest{
 				Focus: strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out.Content), "/compact")),
 			}
 			out.Content = ""
+
 			return out, nil
 		}
 	}
 
 	out.Attachments = c.ResolveMentions(ctx, string(r.SessionId), strings.Join(userParts, "\n"), out.Attachments)
+
 	return
 }
 
@@ -99,21 +104,26 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 	id := r.SessionId
 	ctx, cancel := context.WithCancel(ctx)
 	a.mu.Lock()
+
 	loaded := a.sessions[id]
 	if loaded == nil {
 		a.mu.Unlock()
 		cancel()
+
 		return out, notFound(id)
 	}
 
 	if a.closing || ctx.Err() != nil {
 		a.mu.Unlock()
 		cancel()
+
 		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
 	}
+
 	if a.turns[id] != nil {
 		a.mu.Unlock()
 		cancel()
+
 		return out, sdk.NewInvalidRequest("session already has an active prompt")
 	}
 
@@ -136,18 +146,21 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 	abort := sync.OnceValue(func() error {
 		cleanup, stop := context.WithTimeout(context.Background(), cleanupTimeout)
 		defer stop()
+
 		return sessionError(id, c.Cancel(cleanup, string(id)))
 	})
 
 	var stopAbort func() bool
 	defer func() {
 		aborting := stopAbort != nil && !stopAbort()
+
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			out.StopReason = sdk.StopReasonCancelled
 			err = nil
 		}
 
 		cancel()
+
 		if aborting || (state.sent && !settled) {
 			err = errors.Join(err, abort())
 		}
@@ -172,6 +185,7 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 		if e != nil {
 			return out, e
 		}
+
 		if state.sent && stopAbort == nil {
 			stopAbort = context.AfterFunc(ctx, func() {
 				_ = abort()
@@ -185,6 +199,7 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 					return out, err
 				}
 			}
+
 			continue
 		}
 
@@ -194,10 +209,12 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 			target: id,
 		}
 		tr := t
+
 		child := state.children[ev.Topic]
 		if child != nil {
 			tr = child
 			tr.caps = t.caps
+
 			route.target = sdk.SessionId(child.childID)
 			if t.caps.Subagents != nil {
 				route.editor = route.target
@@ -208,20 +225,24 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 		if interactionErr != nil {
 			return out, interactionErr
 		}
+
 		if handled || (child != nil && t.caps.Subagents == nil) {
 			continue
 		}
 
 		t.journalOnly = state.journalOnly
+
 		if err := a.display(ctx, c, route.target, tr, ev.Payload); err != nil {
 			return out, err
 		}
+
 		if child != nil {
 			if u := child.finish(ev.Payload); u != nil {
 				if err := a.notify(ctx, id, *u); err != nil {
 					return out, err
 				}
 			}
+
 			continue
 		}
 
@@ -231,13 +252,16 @@ func (a *agent) Prompt(ctx context.Context, r sdk.PromptRequest) (out sdk.Prompt
 				(rec != nil && rec.Status == api.TurnStatusCanceled) {
 				settled = true
 				out.StopReason = sdk.StopReasonCancelled
+
 				return
 			}
 		case api.ErrorEvent:
 			settled = true
+
 			if p.Code == "max_tokens" {
 				return sdk.PromptResponse{StopReason: sdk.StopReasonMaxTokens}, nil
 			}
+
 			return out, errors.New(p.Error)
 		case api.CompletedEvent:
 			settled = true
@@ -269,6 +293,7 @@ func (a *agent) interact(
 		if id != "" && answered[id] {
 			return nil
 		}
+
 		if visibleChild {
 			waiting := sdk.StateUpdate{
 				RequiresAction: &sdk.StateUpdateRequiresAction{},
@@ -282,12 +307,15 @@ func (a *agent) interact(
 			return err
 		}
 		answered[id] = true
+
 		if visibleChild {
 			running := sdk.StateUpdate{
 				Running: &sdk.StateUpdateRunning{},
 			}
+
 			return a.notify(ctx, route.parent, childState(route.target, running))
 		}
+
 		return nil
 	}
 
@@ -299,19 +327,24 @@ func (a *agent) interact(
 		message := "This turn requires a TaskSmith question or plan review. Turn cancelled; retry in the terminal UI."
 		if route.target != route.parent {
 			message = "Child turn cancelled: this editor cannot show the requested form; retry in the terminal UI."
+
 			if err := c.Cancel(ctx, string(route.target)); err != nil {
 				return err
 			}
 		}
+
 		if err := a.notify(ctx, route.editor, sdk.UpdateAgentMessageText(message)); err != nil {
 			return err
 		}
+
 		for _, id := range ids {
 			answered[id] = true
 		}
+
 		if route.target == route.parent {
 			return context.Canceled
 		}
+
 		return nil
 	}
 
@@ -328,8 +361,10 @@ func (a *agent) interact(
 			for _, q := range p.Questions {
 				ids = append(ids, q.ID)
 			}
+
 			return true, unsupported(ids)
 		}
+
 		for _, q := range p.Questions {
 			if err := once(q.ID, func() error { return a.question(ctx, c, route, q) }); err != nil {
 				return true, err
@@ -340,6 +375,7 @@ func (a *agent) interact(
 			if q.ID != "" && answered[q.ID] {
 				continue
 			}
+
 			if caps.Plan != nil {
 				plan := sdk.NewPlanUpdateContentMarkdown(sdk.PlanId(q.Path), q.Content)
 				if err := a.notify(ctx, route.editor, sdk.SessionUpdate{
@@ -348,22 +384,26 @@ func (a *agent) interact(
 					return true, err
 				}
 			}
+
 			if forms {
 				if err := once(q.ID, func() error { return a.review(ctx, c, route, q) }); err != nil {
 					return true, err
 				}
 			}
 		}
+
 		if !forms {
 			var ids []string
 			for _, q := range p.PlanReviews {
 				ids = append(ids, q.ID)
 			}
+
 			return true, unsupported(ids)
 		}
 	default:
 		return false, nil
 	}
+
 	return true, nil
 }
 
@@ -378,15 +418,18 @@ func (a *agent) display(
 		if err := a.notify(ctx, id, update); err != nil {
 			return err
 		}
+
 		if update.CurrentModeUpdate != nil {
 			sess, err := c.GetSession(ctx, string(id))
 			if err != nil {
 				return err
 			}
+
 			opts, err := configuration(ctx, c, sess)
 			if err != nil {
 				return err
 			}
+
 			if err := a.notify(ctx, id, sdk.SessionUpdate{
 				ConfigOptionUpdate: &sdk.SessionConfigOptionUpdate{ConfigOptions: opts},
 			}); err != nil {
@@ -394,6 +437,7 @@ func (a *agent) display(
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -464,6 +508,7 @@ func (a *agent) permission(
 	if q.Target != "" {
 		title += " — " + q.Target
 	}
+
 	if q.Unsandboxed || q.BypassSandbox {
 		title = "Outside sandbox: " + title
 	}
@@ -485,19 +530,23 @@ func (a *agent) permission(
 	if err != nil {
 		return err
 	}
+
 	if res.Outcome.Cancelled != nil {
 		if route.target != route.parent && ctx.Err() == nil {
 			return c.Send(ctx, string(route.target), api.SendRequest{Decision: &reject})
 		}
+
 		return context.Canceled
 	}
 
 	decision := reject
+
 	if v := res.Outcome.Selected; v != nil {
 		d, ok := choices[v.OptionId]
 		if !ok {
 			return sdk.NewInvalidParams("unknown permission option")
 		}
+
 		if pattern, persistent := denials[v.OptionId]; persistent {
 			if _, err := c.AddPermissionRule(ctx, api.PermissionRuleRequest{
 				Scope:  api.ScopeProject,

@@ -95,10 +95,12 @@ func WithBuiltinFS(fsys ...fs.FS) Option {
 // Presets returns all embedded model provider presets sorted by metadata name.
 func Presets() []*warp.ModelProvider {
 	cached := loadWarpPresets()
+
 	providers := make([]*warp.ModelProvider, len(cached))
 	for i, provider := range cached {
 		providers[i] = provider.DeepCopy()
 	}
+
 	return providers
 }
 
@@ -108,26 +110,32 @@ var loadWarpPresets = sync.OnceValue(func() []*warp.ModelProvider {
 		if err != nil || d.IsDir() {
 			return err
 		}
+
 		if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
 			return nil
 		}
+
 		data, err := presetFS.ReadFile(path)
 		if err != nil {
 			return nil
 		}
+
 		res, err := warp.Parse(path, string(data))
 		if err != nil {
 			return nil
 		}
+
 		if mp, ok := res.Resource.(*warp.ModelProvider); ok {
 			mp.Namespace = NamespaceSystem
 			providers = append(providers, mp)
 		}
+
 		return nil
 	})
 	sort.Slice(providers, func(i, j int) bool {
 		return providers[i].Metadata.Name < providers[j].Metadata.Name
 	})
+
 	return providers
 })
 
@@ -135,11 +143,13 @@ func findWarpPreset(name string) *warp.ModelProvider {
 	if name == "" {
 		return nil
 	}
+
 	for _, p := range loadWarpPresets() {
 		if p.Metadata.Name == name {
 			return p.DeepCopy()
 		}
 	}
+
 	return nil
 }
 
@@ -163,15 +173,18 @@ func Open(ctx context.Context, dir string, opts ...Option) (*Workspace, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	absDir, err := fsutils.CleanPath(dir)
 	if err != nil {
 		if errors.Is(err, fsutils.ErrEmptyPath) {
 			return nil, errors.New("workspace: directory path must not be empty")
 		}
+
 		return nil, fmt.Errorf("workspace: resolve directory %q: %w", dir, err)
 	}
 
 	var o openOptions
+
 	for _, fn := range opts {
 		if fn != nil {
 			fn(&o)
@@ -205,6 +218,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 	w.mu.RLock()
 	next := &Workspace{cwd: w.cwd, rootDir: w.rootDir, opts: w.opts, mcp: w.mcp}
 	w.mu.RUnlock()
+
 	next.opts.trackTrust = true
 	if err := next.Reload(ctx); err != nil {
 		return nil, nil, err
@@ -220,6 +234,7 @@ func (w *Workspace) PrepareReload(ctx context.Context) (*Workspace, func(), erro
 		w.catalog = next.catalog
 		w.mcp = next.mcp
 	}
+
 	return next, commit, nil
 }
 
@@ -241,10 +256,12 @@ func (w *Workspace) Reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workspace: load embedded resources: %w", err)
 	}
+
 	builtinDir, err := EnsureBuiltinDir()
 	if err != nil {
 		slog.Warn("workspace: unable to materialize built-in resources; using embedded resources", "error", err)
 	}
+
 	sysProviders := []warp.ResourceProvider{warp.NewFSResourceProvider(subBuiltin, builtinDir)}
 	for _, fsys := range w.opts.builtinFS {
 		sysProviders = append(sysProviders, warp.NewFSResourceProvider(fsys, ""))
@@ -275,7 +292,8 @@ func (w *Workspace) Reload(ctx context.Context) error {
 		for _, res := range reg.Resources() {
 			if res.GetKind() == warp.KindTool || res.GetKind() == warp.KindMCP || res.GetKind() == warp.KindDecision {
 				ns := strings.ToLower(res.GetNamespace())
-				if ns == warp.NamespaceWorkspace || ns == "workspace" || (ns != warp.NamespaceSystem && ns != warp.NamespaceUser && ns != "system" && ns != "user") {
+				if ns == warp.NamespaceWorkspace || ns == "workspace" ||
+					(ns != warp.NamespaceSystem && ns != warp.NamespaceUser && ns != "system" && ns != "user") {
 					reg.Delete(res.QualifiedName())
 				}
 			}
@@ -296,11 +314,13 @@ func (w *Workspace) Reload(ctx context.Context) error {
 	// against the runtime this workspace already has attached. The caller holds the
 	// workspace write lock, so w.mcp is read directly rather than through MCP().
 	w.setMCPResourceProbe(w.catalog, w.mcp)
+
 	return nil
 }
 
 func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subprocessEnv map[string]string, err error) {
 	hostEnv := make(map[string]string)
+
 	for _, entry := range os.Environ() {
 		if k, v, ok := strings.Cut(entry, "="); ok && k != "" {
 			hostEnv[k] = v
@@ -339,6 +359,7 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 				addEnvPath(curr)
 			}
 		}
+
 		if curr == rootDir {
 			parent := filepath.Dir(curr)
 			if parent != curr {
@@ -348,11 +369,14 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 					}
 				}
 			}
+
 			break
 		}
+
 		if _, err := os.Stat(filepath.Join(curr, warp.WorkspaceFileName)); err == nil {
 			break
 		}
+
 		parent := filepath.Dir(curr)
 		if parent == curr {
 			break
@@ -361,6 +385,7 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 	}
 
 	var projectLayers []map[string]string
+
 	for _, climbPath := range slices.Backward(climbPaths) {
 		m, err := env.LoadFile(climbPath)
 		if err != nil {
@@ -372,6 +397,7 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 	rootEnvPath := filepath.Clean(filepath.Join(rootDir, ".env"))
 	if !seenPaths[rootEnvPath] {
 		seenPaths[rootEnvPath] = true
+
 		m, err := env.LoadFile(rootEnvPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("workspace: load root .env: %w", err)
@@ -382,6 +408,7 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 	cwdEnvPath := filepath.Clean(filepath.Join(cwd, ".env"))
 	if !seenPaths[cwdEnvPath] {
 		seenPaths[cwdEnvPath] = true
+
 		m, err := env.LoadFile(cwdEnvPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("workspace: load cwd .env: %w", err)
@@ -391,6 +418,7 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 
 	daemonLayers = append(daemonLayers, projectLayers...)
 	subLayers = append(subLayers, projectLayers...)
+
 	return env.Merge(daemonLayers...), env.Merge(subLayers...), nil
 }
 
@@ -398,11 +426,13 @@ func loadIsolatedEnv(cwd, rootDir string, restricted bool) (daemonEnv, subproces
 func (w *Workspace) IsRestricted() bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	return w.opts.restricted
 }
 func (w *Workspace) RootDir() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	return w.rootDir
 }
 
@@ -410,6 +440,7 @@ func (w *Workspace) RootDir() string {
 func (w *Workspace) CWD() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	return w.cwd
 }
 
@@ -418,11 +449,13 @@ func (w *Workspace) CWD() string {
 func (w *Workspace) Name() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	if w.registry != nil {
 		if ws := w.registry.WorkspaceSpec(); ws != nil && ws.Def != nil && ws.Def.Metadata.Name != "" {
 			return ws.Def.Metadata.Name
 		}
 	}
+
 	return filepath.Base(w.rootDir)
 }
 
@@ -430,10 +463,12 @@ func (w *Workspace) Name() string {
 func (w *Workspace) IsSynthetic() bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	if w.registry == nil {
 		return true
 	}
 	ws := w.registry.WorkspaceSpec()
+
 	return ws == nil || ws.Synthetic
 }
 
@@ -443,9 +478,11 @@ func (w *Workspace) IsSynthetic() bool {
 func (w *Workspace) Env() map[string]string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	if w.env == nil {
 		return map[string]string{}
 	}
+
 	return maps.Clone(w.env)
 }
 
@@ -457,24 +494,29 @@ func (w *Workspace) Env() map[string]string {
 func (w *Workspace) SubprocessEnv() map[string]string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	if len(w.subprocessEnv) == 0 {
 		return map[string]string{}
 	}
 	deny := w.providerAuthEnvLocked()
+
 	out := make(map[string]string, len(w.subprocessEnv))
 	for k, v := range w.subprocessEnv {
 		trimmed := strings.TrimSpace(k)
 		if trimmed == "" {
 			continue
 		}
+
 		if strings.HasPrefix(strings.ToUpper(trimmed), "TASKSMITH_") {
 			continue
 		}
+
 		if _, blocked := deny[trimmed]; blocked {
 			continue
 		}
 		out[k] = v
 	}
+
 	return out
 }
 
@@ -487,11 +529,13 @@ func (w *Workspace) providerAuthEnvLocked() map[string]struct{} {
 	if w.catalog == nil {
 		return nil
 	}
+
 	resolver := w.catalog.Resolver()
 	if resolver == nil {
 		return nil
 	}
 	var out map[string]struct{}
+
 	for _, res := range resolver.ListResources(warp.QueryOptions{
 		Kinds:           []warp.Kind{warp.KindModelProvider},
 		IncludeDisabled: true,
@@ -500,6 +544,7 @@ func (w *Workspace) providerAuthEnvLocked() map[string]struct{} {
 		if !ok || mp.Spec.Auth == nil {
 			continue
 		}
+
 		for _, name := range ProviderAuthEnvNames(mp.Spec.Auth) {
 			if out == nil {
 				out = make(map[string]struct{})
@@ -507,6 +552,7 @@ func (w *Workspace) providerAuthEnvLocked() map[string]struct{} {
 			out[name] = struct{}{}
 		}
 	}
+
 	return out
 }
 
@@ -516,6 +562,7 @@ func ProviderAuthEnvNames(auth *warp.ProviderAuth) []string {
 	if auth == nil {
 		return nil
 	}
+
 	fields := []string{auth.Token, auth.Header, auth.Username, auth.Password}
 	if auth.OAuth != nil {
 		fields = append(fields,
@@ -530,19 +577,23 @@ func ProviderAuthEnvNames(auth *warp.ProviderAuth) []string {
 	}
 	var names []string
 	seen := make(map[string]struct{})
+
 	for _, field := range fields {
 		exprs, err := warp.ExtractExpressions(field)
 		if err != nil {
 			continue
 		}
+
 		for _, expr := range exprs {
 			if expr.Scheme != "env" {
 				continue
 			}
+
 			name := strings.TrimSpace(expr.Target)
 			if name == "" {
 				continue
 			}
+
 			if _, ok := seen[name]; ok {
 				continue
 			}
@@ -550,6 +601,7 @@ func ProviderAuthEnvNames(auth *warp.ProviderAuth) []string {
 			names = append(names, name)
 		}
 	}
+
 	return names
 }
 
@@ -559,12 +611,15 @@ func ProviderAuthPrimaryEnv(auth *warp.ProviderAuth) string {
 	if auth == nil {
 		return ""
 	}
+
 	if expr, ok := warp.ParseExpression(strings.TrimSpace(auth.Token)); ok && expr.Scheme == "env" {
 		return strings.TrimSpace(expr.Target)
 	}
+
 	if names := ProviderAuthEnvNames(auth); len(names) > 0 {
 		return names[0]
 	}
+
 	return ""
 }
 
@@ -573,10 +628,12 @@ func ProviderAuthPrimaryEnv(auth *warp.ProviderAuth) string {
 func (w *Workspace) PortablePath(targetPath string) string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	var home string
 	if w.env != nil {
 		home = w.env["HOME"]
 	}
+
 	return fsutils.PortablePath(targetPath, w.rootDir, home)
 }
 
@@ -584,5 +641,6 @@ func (w *Workspace) PortablePath(targetPath string) string {
 func (w *Workspace) Catalog() *Catalog {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	return w.catalog
 }

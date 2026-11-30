@@ -43,15 +43,19 @@ func (c AttachmentResolverConfig) Validate() error {
 	if c.Workspace == nil {
 		return fmt.Errorf("%w: workspace is required", ErrInvalidConfig)
 	}
+
 	if c.Std == nil {
 		return fmt.Errorf("%w: std is required", ErrInvalidConfig)
 	}
+
 	if c.Sandbox == nil {
 		return fmt.Errorf("%w: sandbox is required", ErrInvalidConfig)
 	}
+
 	if c.Permissions == nil {
 		return fmt.Errorf("%w: permissions manager is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -78,6 +82,7 @@ func NewAttachmentResolver(cfg AttachmentResolverConfig) (*AttachmentResolver, e
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+
 	return &AttachmentResolver{
 		agentName:        cfg.AgentName,
 		workspace:        cfg.Workspace,
@@ -98,16 +103,19 @@ func normalizeLineRange(start, end int) (int, int) {
 	if start > 0 && end > 0 && end < start {
 		return end, start
 	}
+
 	return start, end
 }
 
 func parseMCPTarget(target string) (serverName, uri string, ok bool) {
 	serverName, uri, found := strings.Cut(strings.TrimSpace(target), ":")
 	serverName = strings.TrimSpace(serverName)
+
 	uri = strings.TrimSpace(uri)
 	if !found || serverName == "" || uri == "" {
 		return "", "", false
 	}
+
 	return serverName, uri, true
 }
 
@@ -118,6 +126,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 		return nil, nil
 	}
 	cat := r.workspace.Catalog()
+
 	out := make([]api.Attachment, len(atts))
 	for i, att := range atts {
 		target := strings.TrimSpace(att.Target)
@@ -134,6 +143,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 		switch att.Kind {
 		case api.AttachmentFile:
 			norm.StartLine, norm.EndLine = normalizeLineRange(att.StartLine, att.EndLine)
+
 			m, _ := fileMentionFromAttachment(norm)
 			if err := r.CheckFileAccess(ctx, m); err != nil {
 				return nil, errs.E(errs.Permission, api.ErrCodeForbidden, err)
@@ -146,6 +156,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 			}
 			norm.Target = serverName + ":" + uri
 			norm.AllowProhibited = att.AllowProhibited
+
 			def, found := cat.GetMCP(serverName)
 			if !found {
 				return nil, errs.E(
@@ -153,6 +164,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 					fmt.Sprintf("MCP server %q is not configured in this workspace", serverName),
 				)
 			}
+
 			if !norm.AllowProhibited && !def.AllowsResource(uri) {
 				return nil, errs.E(
 					errs.Permission, api.ErrCodeMCPPolicyProhibited,
@@ -167,22 +179,45 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 
 		case api.AttachmentMedia:
 			if att.Media == nil {
-				return nil, fmt.Errorf("%w: invalid media attachment %d: media descriptor is required", ErrInvalidConfig, i)
+				return nil, fmt.Errorf(
+					"%w: invalid media attachment %d: media descriptor is required",
+					ErrInvalidConfig,
+					i,
+				)
 			}
+
 			sha := strings.TrimSpace(att.Media.SHA256)
 			if !hash.IsValidSHA256(sha) {
-				return nil, fmt.Errorf("%w: invalid media attachment %d: invalid sha256 %q", ErrInvalidConfig, i, att.Media.SHA256)
+				return nil, fmt.Errorf(
+					"%w: invalid media attachment %d: invalid sha256 %q",
+					ErrInvalidConfig,
+					i,
+					att.Media.SHA256,
+				)
 			}
 			mime := media.CanonicalMIME(att.Media.MIMEType)
+
 			mod, ok := media.ModalityForMIME(mime)
 			if !ok {
-				return nil, fmt.Errorf("%w: invalid media attachment %d: unsupported mime type %q", ErrInvalidConfig, i, att.Media.MIMEType)
+				return nil, fmt.Errorf(
+					"%w: invalid media attachment %d: unsupported mime type %q",
+					ErrInvalidConfig,
+					i,
+					att.Media.MIMEType,
+				)
 			}
+
 			if err := media.CheckSize(mod, att.Media.ByteSize); err != nil {
 				return nil, fmt.Errorf("%w: invalid media attachment %d: %v", ErrInvalidConfig, i, err)
 			}
+
 			if r.mediaStore != nil && !r.mediaStore.Exists(sha) {
-				return nil, fmt.Errorf("%w: invalid media attachment %d: media blob %s not found in session store", ErrInvalidConfig, i, sha)
+				return nil, fmt.Errorf(
+					"%w: invalid media attachment %d: media blob %s not found in session store",
+					ErrInvalidConfig,
+					i,
+					sha,
+				)
 			}
 			norm.Target = sha
 			norm.Media = &api.Media{
@@ -199,6 +234,7 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 
 		out[i] = norm
 	}
+
 	return out, nil
 }
 
@@ -206,7 +242,11 @@ func (r *AttachmentResolver) Validate(ctx context.Context, atts []api.Attachment
 // genuine user message into a single <system_reminders> message, returning the
 // updated state, the synthesized reminder (or nil when nothing matched), and any
 // newly loaded rules.
-func (r *AttachmentResolver) ResolveUserMessage(ctx context.Context, msg message.Message, state State) (State, *message.User, []RuleLoaded) {
+func (r *AttachmentResolver) ResolveUserMessage(
+	ctx context.Context,
+	msg message.Message,
+	state State,
+) (State, *message.User, []RuleLoaded) {
 	user, ok := msg.(*message.User)
 	if !ok || user == nil || SystemKindOf(user) != "" {
 		return state, nil, nil
@@ -233,6 +273,7 @@ func (r *AttachmentResolver) ResolveUserMessage(ctx context.Context, msg message
 		state = state.RecordSuggestedRules(suggested...)
 		ruleNames = append(ruleNames, suggested...)
 	}
+
 	if len(suggestion.Rules) > 0 {
 		items = append(items, suggestion)
 	}
@@ -245,6 +286,7 @@ func (r *AttachmentResolver) ResolveUserMessage(ctx context.Context, msg message
 
 	if len(atts) > 0 {
 		fileItems, fileMediaBlocks := r.resolveFileAndMediaBlocks(ctx, atts)
+
 		items = append(items, fileItems...)
 		if len(fileMediaBlocks) > 0 {
 			user.Content = append(user.Content, fileMediaBlocks...)
@@ -280,10 +322,12 @@ func (r *AttachmentResolver) renderContext() (*warp.Workspace, *warp.Project, *w
 	cat := r.workspace.Catalog()
 	var activeAgent *warp.Agent
 	var globals map[string]any
+
 	if resolved, err := cat.ResolveAgent(r.agentName); err == nil {
 		activeAgent = resolved.Agent
 		globals = cat.AgentRenderGlobals(resolved)
 	}
+
 	return cat.WorkspaceSpec(), cat.Project(), activeAgent, globals
 }
 
@@ -292,15 +336,18 @@ func (r *AttachmentResolver) lookupRule(name string) (*warp.Rule, bool) {
 	if key == "" {
 		return nil, false
 	}
+
 	cat := r.workspace.Catalog()
 	if snap, ok := cat.GetRule(strings.TrimSpace(name)); ok {
 		return snap.Def, true
 	}
+
 	for _, snap := range cat.Rules() {
 		if matchWarpResourceKey(snap.Def, snap.Namespace, key) {
 			return snap.Def, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -309,15 +356,18 @@ func (r *AttachmentResolver) lookupSkill(name string) (*warp.Skill, bool) {
 	if key == "" {
 		return nil, false
 	}
+
 	cat := r.workspace.Catalog()
 	if snap, ok := cat.GetSkill(strings.TrimSpace(name)); ok {
 		return snap.Def, true
 	}
+
 	for _, snap := range cat.Skills() {
 		if matchWarpResourceKey(snap.Def, snap.Namespace, key) {
 			return snap.Def, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -339,10 +389,12 @@ func (r *AttachmentResolver) resolveRuleBlocks(atts []api.Attachment, state Stat
 		if att.Kind != api.AttachmentRule {
 			continue
 		}
+
 		rl, ok := r.lookupRule(att.Target)
 		if !ok || state.HasLoadedRule(rl.Metadata.Name) {
 			continue
 		}
+
 		key := strings.ToLower(rl.Metadata.Name)
 		if _, dup := seen[key]; dup {
 			continue
@@ -368,7 +420,10 @@ func (r *AttachmentResolver) resolveRuleBlocks(atts []api.Attachment, state Stat
 	return items, loaded
 }
 
-func (r *AttachmentResolver) resolveSkillBlocks(atts []api.Attachment, state State) ([]ReminderItem, []string, []message.Block) {
+func (r *AttachmentResolver) resolveSkillBlocks(
+	atts []api.Attachment,
+	state State,
+) ([]ReminderItem, []string, []message.Block) {
 	if len(atts) == 0 {
 		return nil, nil, nil
 	}
@@ -383,10 +438,12 @@ func (r *AttachmentResolver) resolveSkillBlocks(atts []api.Attachment, state Sta
 		if att.Kind != api.AttachmentSkill {
 			continue
 		}
+
 		sk, ok := r.lookupSkill(att.Target)
 		if !ok || state.HasLoadedSkill(sk.Metadata.Name) {
 			continue
 		}
+
 		key := strings.ToLower(sk.Metadata.Name)
 		if _, dup := seen[key]; dup {
 			continue
@@ -428,10 +485,12 @@ func (r *AttachmentResolver) resolveSkillBlocks(atts []api.Attachment, state Sta
 
 func (r *AttachmentResolver) skillToolBlocks(sk *warp.Skill) []message.Block {
 	cat := r.workspace.Catalog()
+
 	skillTools, err := cat.ToolsForSkill(r.agentName, cmp.Or(sk.QualifiedName(), sk.Metadata.Name))
 	if err != nil {
 		return nil
 	}
+
 	return tools.ActivationBlocks(r.tools, cat, skillTools)
 }
 
@@ -443,14 +502,17 @@ func (r *AttachmentResolver) resolveMCPBlocks(ctx context.Context, atts []api.At
 
 	var items []ReminderItem
 	seen := make(map[string]struct{})
+
 	for _, att := range atts {
 		if att.Kind != api.AttachmentMCP {
 			continue
 		}
+
 		serverName, uri, ok := parseMCPTarget(att.Target)
 		if !ok {
 			continue
 		}
+
 		dedupKey := strings.ToLower(serverName) + ":" + uri
 		if _, exists := seen[dedupKey]; exists {
 			continue
@@ -460,8 +522,14 @@ func (r *AttachmentResolver) resolveMCPBlocks(ctx context.Context, atts []api.At
 		resp, err := tools.ReadMCPResource(ctx, r.workspace, caller, serverName, uri, att.AllowProhibited)
 		if err != nil {
 			if _, prohibited := errors.AsType[*tools.MCPProhibitedError](err); !prohibited {
-				r.logger.Warn("mcp resource attachment failed", log.String("server", serverName), log.String("uri", uri), log.Any("err", err))
+				r.logger.Warn(
+					"mcp resource attachment failed",
+					log.String("server", serverName),
+					log.String("uri", uri),
+					log.Any("err", err),
+				)
 			}
+
 			continue
 		}
 
@@ -473,5 +541,6 @@ func (r *AttachmentResolver) resolveMCPBlocks(ctx context.Context, atts []api.At
 			Content:    resp.Text,
 		})
 	}
+
 	return items
 }

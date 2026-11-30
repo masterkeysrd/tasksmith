@@ -37,14 +37,17 @@ func TestCloseBrowserOAuthDrivers(t *testing.T) {
 	newCloser := func(err error) *browserOAuthTestCloser {
 		return &browserOAuthTestCloser{closeFunc: func() error {
 			calls[err]++
+
 			if oauthDriversMu.TryLock() {
 				oauthDriversMu.Unlock()
 			} else {
 				t.Error("driver Close called while the registry was locked")
 			}
+
 			return err
 		}}
 	}
+
 	drivers := map[string]BrowserOAuthDriver{
 		"first":  newCloser(firstErr),
 		"second": newCloser(secondErr),
@@ -60,6 +63,7 @@ func TestCloseBrowserOAuthDrivers(t *testing.T) {
 			t.Errorf("driver error %v: got %d closes and joined error %v", want, calls[want], err)
 		}
 	}
+
 	for name, want := range drivers {
 		if got, ok := GetBrowserOAuthDriver(name); !ok || got != want {
 			t.Errorf("registration %q changed after shutdown", name)
@@ -91,6 +95,7 @@ func TestForcedRefreshAfterReplacement(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(entered)
+
 		select {
 		case <-release:
 		case <-t.Context().Done():
@@ -107,23 +112,28 @@ func TestForcedRefreshAfterReplacement(t *testing.T) {
 	}
 	source := newRefreshableOAuthTokenSource(t.Context(), provider, refreshOAuthTestDriver{tokenURL: srv.URL})
 	done := make(chan error, 1)
+
 	go func() {
 		_, err := source.ForceRefresh(t.Context(), "old")
 		done <- err
 	}()
 
 	awaitChannel(t, entered, "forced refresh")
+
 	mgr := NewManager(ManagerConfig{})
 	if _, err := mgr.Logout(provider, provider); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := SaveProviderToken(provider, &oauth2.Token{AccessToken: "new"}, "replacement"); err != nil {
 		t.Fatal(err)
 	}
 	close(release)
+
 	if err := awaitChannel(t, done, "forced refresh completion"); err == nil {
 		t.Fatal("stale refresh succeeded")
 	}
+
 	tok, account, err := LoadProviderToken(provider)
 	if err != nil || account != "replacement" || tok.AccessToken != "new" {
 		t.Fatal("replacement lost", err)
@@ -138,13 +148,19 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(entered)
+
 		select {
 		case <-release:
 		case <-t.Context().Done():
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer",` +
+					`"expires_in":3600}`,
+			),
+		)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -165,6 +181,7 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 		err error
 	}
 	done := make(chan result, 1)
+
 	go func() {
 		tok, err := source.Token()
 		done <- result{tok: tok, err: err}
@@ -176,15 +193,18 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 	// abort an active refresh for the current registration.
 	mgr := NewManager(ManagerConfig{})
 	t.Cleanup(func() { _ = mgr.Close() })
+
 	if _, err := mgr.beginPKCEFlow(provider, driver); err != nil {
 		t.Fatalf("beginPKCEFlow: %v", err)
 	}
 
 	close(release)
+
 	res := awaitChannel(t, done, "refresh completion")
 	if res.err != nil {
 		t.Fatalf("Token() failed during concurrent PKCE start: %v", res.err)
 	}
+
 	if res.tok.AccessToken != "rotated-access" {
 		t.Fatalf("AccessToken = %q, want rotated-access", res.tok.AccessToken)
 	}
@@ -193,6 +213,7 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProviderToken: %v", err)
 	}
+
 	if account != "user@example.test" || stored.RefreshToken != "rotated-refresh" {
 		t.Fatalf("stored = (%q, %q), want (user@example.test, rotated-refresh)", account, stored.RefreshToken)
 	}
@@ -212,6 +233,7 @@ func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testin
 	defer srv.Close()
 
 	const provider = "refresh-acct-test"
+
 	expired := &oauth2.Token{
 		AccessToken:  "stale-access-token",
 		RefreshToken: "keep-refresh-token",
@@ -223,10 +245,12 @@ func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testin
 	}
 
 	ts := newRefreshableOAuthTokenSource(context.Background(), provider, refreshOAuthTestDriver{tokenURL: srv.URL})
+
 	gotTok, err := ts.Token()
 	if err != nil {
 		t.Fatalf("Token: %v", err)
 	}
+
 	if gotTok.AccessToken != "fresh-access-token" {
 		t.Fatalf("AccessToken = %q, want fresh-access-token", gotTok.AccessToken)
 	}
@@ -235,9 +259,11 @@ func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testin
 	if err != nil {
 		t.Fatalf("LoadProviderToken: %v", err)
 	}
+
 	if account != "alice@example.com" {
 		t.Fatalf("stored account = %q, want alice@example.com", account)
 	}
+
 	if reloaded.AccessToken != "fresh-access-token" || reloaded.RefreshToken != "keep-refresh-token" {
 		t.Fatalf("unexpected reloaded token: %+v", reloaded)
 	}

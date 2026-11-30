@@ -32,38 +32,51 @@ func warningPreview(warning store.Warning) (title, body, fix string) {
 			fix = message[i+len(" — run "):]
 			message = message[:i]
 		}
+
 		if heading, reason, ok := strings.Cut(message, " ("); ok {
 			return heading, strings.TrimSuffix(reason, ")"), fix
 		}
+
 		if strings.HasSuffix(message, "requires authentication") {
 			body = "Authorization is required before the server can connect."
 		}
+
 		return message, body, fix
 	}
+
 	if first, rest, ok := strings.Cut(message, "\n"); ok {
 		return first, rest, ""
 	}
+
 	if subject, reason, ok := strings.Cut(message, ": "); ok {
 		switch {
-		case strings.HasPrefix(subject, `provider "`) && strings.HasPrefix(reason, "missing required environment variable "):
-			return "Provider " + strings.TrimPrefix(subject, "provider ") + " is missing configuration", reason, "Set the required variable. See /providers for provider configuration."
+		case strings.HasPrefix(subject, `provider "`) &&
+			strings.HasPrefix(reason, "missing required environment variable "):
+			return "Provider " + strings.TrimPrefix(
+					subject,
+					"provider ",
+				) + " is missing configuration", reason,
+				"Set the required variable. See /providers for provider configuration."
 		case strings.HasPrefix(subject, `provider "`) && strings.Contains(reason, " — run "):
 			body, fix, _ = strings.Cut(reason, " — run ")
 			return subject, body, fix
 		case strings.HasPrefix(subject, `provider "`) && strings.Contains(reason, " — "):
 			body, fix, _ = strings.Cut(reason, " — ")
 			return subject, body, fix
-		case strings.HasPrefix(strings.ToLower(subject), "skill ") && strings.Contains(strings.ToLower(reason), "front matter"):
+		case strings.HasPrefix(strings.ToLower(subject), "skill ") &&
+			strings.Contains(strings.ToLower(reason), "front matter"):
 			return subject + " could not load", reason, "Correct the front matter and reload the workspace."
 		default:
 			return subject, reason, ""
 		}
 	}
+
 	return message, "", ""
 }
 
 func warningPreviewOption(warning store.Warning, width int, selected bool, scheme *theme.Scheme) uicomponents.Option {
 	title, body, fix := warningPreview(warning)
+
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
 	if selected {
 		titleStyle = titleStyle.Foreground(scheme.Color.Icon.Primary)
@@ -72,13 +85,16 @@ func warningPreviewOption(warning store.Warning, width int, selected bool, schem
 		return trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: sty.WhiteSpace(style.WhiteSpacePre)},
 			trail.Text(format.CompactSingleLine(text, width))))
 	}
+
 	lines := []trail.Node{line(title, titleStyle)}
 	if body != "" {
 		lines = append(lines, line(body, style.S().Foreground(scheme.Color.Text.Secondary)))
 	}
+
 	if fix != "" {
 		lines = append(lines, line("Fix: "+fix, style.S().Foreground(scheme.Color.Text.Accent)))
 	}
+
 	return uicomponents.Option{
 		Cells: []string{"", ""},
 		Icon:  trail.Span(trail.SpanProps{Style: style.S().Foreground(scheme.Color.Text.Warning)}, trail.Text("⚠")),
@@ -108,6 +124,7 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 		if cursor.HandleKey(k) {
 			return
 		}
+
 		switch {
 		case k.MatchString("enter") && len(warnings) > 0:
 			setSelected(warnings[cursor.Index])
@@ -141,6 +158,7 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 	for i, warning := range warnings {
 		options = append(options, warningPreviewOption(warning, max(1, window.Width-6), i == cursor.Index, scheme))
 	}
+
 	bindings := []uicomponents.KeyBinding{{Key: "esc", Label: "Close"}}
 	if len(options) > 0 {
 		bindings = []uicomponents.KeyBinding{
@@ -149,6 +167,7 @@ var warningsView = trail.FC("Warnings", func(slotID string) trail.Node {
 			{Key: "esc", Label: "Close"},
 		}
 	}
+
 	return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
 		title,
 		uicomponents.OptionList(uicomponents.OptionListProps{

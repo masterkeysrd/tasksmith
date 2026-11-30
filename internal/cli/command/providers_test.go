@@ -52,6 +52,7 @@ func newProviderFixture(t *testing.T, providers []api.WorkspaceProvider) *provid
 			{ID: "gpt-5.5-mini", Name: "GPT-5.5 Mini", ContextLimit: 400000},
 		},
 	}
+
 	c, err := client.New("test.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: f}))
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
@@ -69,6 +70,7 @@ func newProviderFixture(t *testing.T, providers []api.WorkspaceProvider) *provid
 	})
 	store.InitSession(context.Background(), c, store.InitSessionOptions{})
 	store.SetDaemonStatus(store.DaemonConnected)
+
 	return f
 }
 
@@ -110,14 +112,17 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/enabled"):
 		name := providerNameInPath(r.URL.Path)
+
 		var req api.SetProviderEnabledRequest
 		if err := decodeJSONBody(r, &req); err != nil {
 			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		found := false
+
 		for i := range f.providers {
 			if f.providers[i].Name == name {
 				f.providers[i].Enabled = req.Enabled
+
 				f.providers[i].Status = "active"
 				if !req.Enabled {
 					f.providers[i].Status = "disabled"
@@ -125,30 +130,40 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 				found = true
 			}
 		}
+
 		if !found {
-			return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown provider " + name})
+			return mcpJSONResponse(
+				http.StatusNotFound,
+				api.Error{Code: "not_found", Message: "unknown provider " + name},
+			)
 		}
+
 		return mcpJSONResponse(http.StatusOK, f.providers)
 
 	case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/models"):
 		name := providerNameInPath(r.URL.Path)
+
 		var req api.UpdateProviderModelsRequest
 		if err := decodeJSONBody(r, &req); err != nil {
 			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
+
 		for i := range f.providers {
 			if f.providers[i].Name != name {
 				continue
 			}
+
 			models := make([]api.ProviderModelInfo, 0, len(req.Models))
 			for _, m := range req.Models {
 				models = append(models, api.ProviderModelInfo(m))
 			}
+
 			f.providers[i].Models = models
 			if req.DefaultSet {
 				f.providers[i].DefaultModel = req.DefaultModel
 			}
 		}
+
 		return mcpJSONResponse(http.StatusOK, f.providers)
 
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/catalog"):
@@ -160,6 +175,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		f.created = append(f.created, req)
+
 		return mcpJSONResponse(http.StatusOK, api.WorkspaceProvider{
 			Name: req.Name, Type: req.Type, Scope: req.Scope, Enabled: true, Status: "active", Writable: true,
 		})
@@ -173,6 +189,7 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
 		}
 		f.assigned = append(f.assigned, req)
+
 		return mcpJSONResponse(http.StatusOK, api.AssignModelAliasesResponse{
 			Providers: f.providers,
 			Aliases:   f.aliases,
@@ -190,18 +207,25 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		f.callback <- req.CallbackURL
+
 		return mcpJSONResponse(http.StatusOK, api.ProviderAuthResponse{Provider: "prova", Status: "authenticated"})
 
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/providers/") && strings.HasSuffix(r.URL.Path, "/auth"):
+	case r.Method == http.MethodPost &&
+		strings.HasPrefix(r.URL.Path, "/v1/providers/") &&
+		strings.HasSuffix(r.URL.Path, "/auth"):
 		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/providers/"), "/auth")
+
 		return mcpJSONResponse(http.StatusOK, api.ProviderAuthResponse{
 			AuthURL:  f.authURL,
 			Provider: name,
 			Status:   "authorizing",
 		})
 
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/providers/") && strings.HasSuffix(r.URL.Path, "/auth"):
+	case r.Method == http.MethodGet &&
+		strings.HasPrefix(r.URL.Path, "/v1/providers/") &&
+		strings.HasSuffix(r.URL.Path, "/auth"):
 		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/providers/"), "/auth")
+
 		return mcpJSONResponse(http.StatusOK, api.ProviderAuthResponse{
 			Provider: name,
 			Status:   "authorizing",
@@ -214,11 +238,13 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 func (f *providerFixture) enabledState(name string) (bool, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	for _, p := range f.providers {
 		if p.Name == name {
 			return p.Enabled, p.Status
 		}
 	}
+
 	return false, ""
 }
 
@@ -227,6 +253,7 @@ func (f *providerFixture) assignCalls() []api.AssignModelAliasesRequest {
 	defer f.mu.Unlock()
 	out := make([]api.AssignModelAliasesRequest, len(f.assigned))
 	copy(out, f.assigned)
+
 	return out
 }
 
@@ -235,12 +262,14 @@ func providerNameInPath(p string) string {
 	if before, _, ok := strings.Cut(trimmed, "/"); ok {
 		return before
 	}
+
 	return trimmed
 }
 
 func decodeJSONBody(r *http.Request, target any) error {
 	defer func() { _ = r.Body.Close() }()
 	dec := json.NewDecoder(r.Body)
+
 	return dec.Decode(target)
 }
 
@@ -249,10 +278,12 @@ func decodeJSONBody(r *http.Request, target any) error {
 func mountProvidersCommand(t *testing.T) *providerFixture {
 	t.Helper()
 	f := newProviderFixture(t, testWorkspaceProviders())
+
 	reg := NewRegistry()
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
+
 	return f
 }
 
@@ -265,6 +296,7 @@ func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if active := store.GetSlot().Active; active == nil || active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
@@ -273,6 +305,7 @@ func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
 	if err := reg.Execute("/provider"); err != nil {
 		t.Fatalf("alias should work: %v", err)
 	}
+
 	if active := store.GetSlot().Active; active == nil {
 		t.Fatal("expected the alias to enqueue the browser slot")
 	}
@@ -283,21 +316,26 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	env := mcpMountActiveSlot(t)
 
 	frame := env.DumpText()
-	if !strings.Contains(frame, "Workspace · ~/proj/.agents/providers") || !strings.Contains(frame, "User · ~/.config/tasksmith/agents/providers") {
+	if !strings.Contains(frame, "Workspace · ~/proj/.agents/providers") ||
+		!strings.Contains(frame, "User · ~/.config/tasksmith/agents/providers") {
 		t.Fatalf("scope group headings missing:\n%s", frame)
 	}
+
 	for _, want := range []string{"❯ ✔ prova Ready 2 models", "⚠ provb Needs sign-in 1 model"} {
 		found := false
+
 		for line := range strings.Lines(frame) {
 			if strings.Join(strings.Fields(line), " ") == want {
 				found = true
 				break
 			}
 		}
+
 		if !found {
 			t.Fatalf("missing row %q in frame:\n%s", want, frame)
 		}
 	}
+
 	if strings.Contains(frame, "2 providers") {
 		t.Fatalf("unexpected provider row decoration:\n%s", frame)
 	}
@@ -305,12 +343,14 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	// Space on the highlighted row (prova sorts first) disables it through the
 	// daemon endpoint, and the subtitle confirms the outcome.
 	env.SendKey(key.Key{Code: ' ', Text: " "})
+
 	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "Provider prova disabled")
 	}); !ok {
 		t.Logf("toggle confirmation notice not visible in frame")
 	}
 	mcpSettle(env)
+
 	if enabled, status := f.enabledState("prova"); enabled || status != "disabled" {
 		t.Fatalf("fixture state after space = enabled:%v status:%q, want disabled", enabled, status)
 	}
@@ -318,9 +358,11 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	// Esc closes the browser and reports the exit in the timeline.
 	env.SendKey(key.Key{Code: key.KeyEscape})
 	env.Flush()
+
 	if active := store.GetSlot().Active; active != nil {
 		t.Fatalf("slot still active after esc: %+v", active)
 	}
+
 	if !strings.Contains(transcriptText(), "Exited /providers command") {
 		t.Fatalf("exit notice missing from transcript: %q", transcriptText())
 	}
@@ -334,11 +376,13 @@ func waitForText(env interface {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		env.Flush()
+
 		if text := env.DumpText(); cond(text) {
 			return text, true
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
 	return env.DumpText(), false
 }
 
@@ -347,10 +391,12 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 	env := mcpMountActiveSlot(t)
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
+
 	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Models · prova") })
 	if !ok {
 		t.Fatalf("enter did not open the models pane:\n%s", text)
 	}
+
 	if !strings.Contains(text, "a-fast") || !strings.Contains(text, "a-mid") {
 		t.Fatalf("models pane missing declared models:\n%s", text)
 	}
@@ -361,10 +407,16 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 		t.Fatalf("unexpected model columns:\n%s", text)
 	}
 	env.SendKey(key.Key{Code: key.KeyDown})
-	if frame, moved := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, "❯ a-mid") }); !moved {
+
+	if frame, moved := waitForText(
+		env,
+		time.Second,
+		func(s string) bool { return strings.Contains(s, "❯ a-mid") },
+	); !moved {
 		t.Fatalf("cursor did not move to the second model:\n%s", frame)
 	}
 	env.SendKey(key.Key{Code: 'd', Text: "d"})
+
 	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "a-mid (default)") && !strings.Contains(s, "Fast model (default)")
 	})
@@ -374,10 +426,16 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 
 	// Esc returns to the browser rather than closing the whole command.
 	env.SendKey(key.Key{Code: key.KeyEscape})
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Manage model providers") })
+
+	text, ok = waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Manage model providers") },
+	)
 	if !ok {
 		t.Fatalf("esc did not return to the browser:\n%s", text)
 	}
+
 	if store.GetSlot().Active == nil {
 		t.Fatal("esc from the models pane must keep the command open")
 	}
@@ -387,12 +445,18 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 	f := mountProvidersCommand(t)
 	env := mcpMountActiveSlot(t)
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
-	if _, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Models · prova") }); !ok {
+
+	if _, ok := waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Models · prova") },
+	); !ok {
 		t.Fatal("models pane did not open")
 	}
 
 	// space marks the highlighted model (a-fast) for removal; s commits.
 	env.SendKey(key.Key{Code: ' ', Text: " "})
+
 	text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, "will remove") })
 	if !ok {
 		t.Fatalf("space did not mark the model:\n%s", text)
@@ -401,6 +465,7 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		mcpSettle(env)
+
 		_, models := fixtureModels(f, "prova")
 		if len(models) == 1 && models[0].ID == "a-mid" {
 			return
@@ -413,11 +478,13 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 func fixtureModels(f *providerFixture, name string) (bool, []api.ProviderModelInfo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	for _, p := range f.providers {
 		if p.Name == name {
 			return true, append([]api.ProviderModelInfo(nil), p.Models...)
 		}
 	}
+
 	return false, nil
 }
 
@@ -426,10 +493,12 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	env := mcpMountActiveSlot(t)
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
+
 	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Custom provider") })
 	if !ok {
 		t.Fatalf("add pane preset list missing:\n%s", text)
 	}
+
 	if !strings.Contains(text, "OpenAI") {
 		t.Fatalf("presets missing from the add pane:\n%s", text)
 	}
@@ -439,11 +508,22 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	// preset's name and auth env pre-filled.
 	env.SendKey(key.Key{Code: key.KeyEnter})
 	env.Flush()
+
 	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Create provider") })
 	if !ok {
 		t.Fatalf("enter on a preset did not open the field form:\\n%s", text)
 	}
-	for _, want := range []string{"Scope", "Name", "openai", "Endpoint", "Auth env var", "OPENAI_API_KEY", "API key", "e Edit field"} {
+
+	for _, want := range []string{
+		"Scope",
+		"Name",
+		"openai",
+		"Endpoint",
+		"Auth env var",
+		"OPENAI_API_KEY",
+		"API key",
+		"e Edit field",
+	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("form missing %q:\\n%s", want, text)
 		}
@@ -455,10 +535,16 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	env.Flush()
 	env.SendKey(key.Key{Code: key.KeyEscape})
 	env.Flush()
-	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, "Manage model providers") }); !ok {
+
+	if text, ok := waitForText(
+		env,
+		time.Second,
+		func(s string) bool { return strings.Contains(s, "Manage model providers") },
+	); !ok {
 		t.Fatalf("Esc did not return from the preset picker:\n%s", text)
 	}
 	mcpSettle(env)
+
 	if len(f.created) != 0 {
 		t.Fatalf("no provider should have been created yet: %+v", f.created)
 	}
@@ -476,16 +562,23 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		{ID: "claude-opus-5", Name: "Claude Opus 5", ContextLimit: 200000},
 	}
 	f.mu.Unlock()
+
 	reg := NewRegistry()
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
 	env := mcpMountActiveSlot(t)
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
-	if _, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Models · prova") }); !ok {
+
+	if _, ok := waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Models · prova") },
+	); !ok {
 		t.Fatal("models pane did not open")
 	}
 	env.SendKey(key.Key{Code: 'c', Text: "c"})
+
 	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Catalog · prova") })
 	if !ok {
 		t.Fatalf("catalog pane did not open:\\n%s", text)
@@ -497,19 +590,26 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		env.SendKey(key.Key{Code: ch, Text: string(ch)})
 		env.Flush()
 	}
+
 	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "Claude Sonnet 5") && !strings.Contains(s, "Claude Opus 5")
 	})
 	if !ok {
 		t.Fatalf("'sonnet' query did not reach the filter:\\n%s", text)
 	}
+
 	if !strings.Contains(text, "Catalog · prova") {
 		t.Fatalf("typing 's' must not leave the catalog:\\n%s", text)
 	}
 
 	// enter toggles the highlighted entry, ctrl+s adds it to the manifest.
 	env.SendKey(key.Key{Code: key.KeyEnter})
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "1 selected (ctrl+s adds)") })
+
+	text, ok = waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "1 selected (ctrl+s adds)") },
+	)
 	if !ok {
 		t.Fatalf("enter did not toggle the catalog entry:\\n%s", text)
 	}
@@ -517,6 +617,7 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		mcpSettle(env)
+
 		_, models := fixtureModels(f, "prova")
 		for _, m := range models {
 			if m.ID == "claude-sonnet-5" {
@@ -525,6 +626,7 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 				}); !ok {
 					t.Fatal("catalog add never landed back on the models pane with its notice")
 				}
+
 				return
 			}
 		}
@@ -539,15 +641,30 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 
 	// prova -> models pane -> f2 on the highlighted model opens the editor.
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
-	if _, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Models · prova") }); !ok {
+
+	if _, ok := waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Models · prova") },
+	); !ok {
 		t.Fatal("models pane did not open")
 	}
 	env.SendKey(key.Key{Code: key.KeyF2})
-	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Model aliases · prova/Fast model") })
+
+	text, ok := waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Model aliases · prova/Fast model") },
+	)
 	if !ok {
 		t.Fatalf("alias editor did not open:\n%s", text)
 	}
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "currently provb/b-fast") })
+
+	text, ok = waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "currently provb/b-fast") },
+	)
 	if !ok {
 		t.Fatalf("live alias state missing from editor:\n%s", text)
 	}
@@ -568,9 +685,11 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 			if call.Provider != "prova" || call.Model != "a-fast" {
 				t.Fatalf("assign request = %+v, want prova/a-fast", call)
 			}
+
 			if !call.DefaultHere {
 				t.Fatalf("assign request = %+v, want DefaultHere", call)
 			}
+
 			if strings.Join(call.Aliases, ",") != "fast" {
 				t.Fatalf("assign aliases = %v, want [fast]", call.Aliases)
 			}
@@ -582,9 +701,11 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 			if !ok {
 				t.Fatalf("editor stayed open after save:\\n%s", text)
 			}
+
 			if strings.Contains(text, "Model aliases ·") {
 				t.Fatalf("alias editor still rendered after save:\\n%s", text)
 			}
+
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -597,17 +718,24 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 // instead of being swallowed.
 func TestProvidersEmptyStateOpensAddPane(t *testing.T) {
 	newProviderFixture(t, nil)
+
 	reg := NewRegistry()
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
 	env := mcpMountActiveSlot(t)
-	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Press a to add one") })
+
+	text, ok := waitForText(
+		env,
+		2*time.Second,
+		func(s string) bool { return strings.Contains(s, "Press a to add one") },
+	)
 	if !ok {
 		t.Fatalf("empty-state notice missing:\\n%s", text)
 	}
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
+
 	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Custom provider") })
 	if !ok {
 		t.Fatalf("a did not open the add pane from the empty state:\\n%s", text)
@@ -658,6 +786,7 @@ func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
 	picker.inst.Frame()
 	time.Sleep(20 * time.Millisecond)
 	picker.inst.Frame()
+
 	if strings.Contains(testutils.SurfaceText(picker.b), "Model aliases ·") {
 		t.Fatal("editor opened for a model with no owning provider")
 	}
@@ -667,12 +796,14 @@ func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
 	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
 	picker.inst.Frame()
 	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyF2}})
+
 	text := picker.awaitText(func(s string) bool { return strings.Contains(s, "Model aliases · openai/GPT-5.5") })
 	if !strings.Contains(text, "Model aliases · openai/GPT-5.5") {
 		t.Fatalf("f2 did not open the shared alias editor:\n%s", text)
 	}
 
 	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+
 	text = picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 	if !strings.Contains(text, "GPT-5.5") {
 		t.Fatalf("esc did not return to the model picker:\n%s", text)
@@ -688,22 +819,39 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProviderFixture(t, nil)
 			f.mu.Lock()
-			f.presets = []api.ProviderSummary{{Name: tc.name, DisplayName: tc.name, AuthType: "oauth2", BrowserAuthLabel: "Continue in browser"}}
+			f.presets = []api.ProviderSummary{
+				{Name: tc.name, DisplayName: tc.name, AuthType: "oauth2", BrowserAuthLabel: "Continue in browser"},
+			}
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
 			app := testutils.NewApp(t, providersAddPane(providersAddPaneProps{
-				client: store.Client(), onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
+				client:    store.Client(),
+				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 			}), 100, 30)
 			app.WaitFor(func(out string) bool { return strings.Contains(out, tc.label) })
 			app.Press(key.Key{Code: key.KeyEnter})
+
 			frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Fixed browser OAuth preset") })
-			for _, want := range []string{"Add provider · " + tc.label, "/login " + tc.name, "Workspace (.agents/providers)", "Create provider"} {
+			for _, want := range []string{
+				"Add provider · " + tc.label,
+				"/login " + tc.name,
+				"Workspace (.agents/providers)",
+				"Create provider",
+			} {
 				if !strings.Contains(frame, want) {
 					t.Errorf("missing %q in form:\n%s", want, frame)
 				}
 			}
+
 			frame = app.Press(key.Key{Code: 'e', Text: "e"})
-			for _, forbidden := range []string{"Name", "Endpoint", "Auth env var", "API key", "Edit field", "New value:"} {
+			for _, forbidden := range []string{
+				"Name",
+				"Endpoint",
+				"Auth env var",
+				"API key",
+				"Edit field",
+				"New value:",
+			} {
 				if strings.Contains(frame, forbidden) {
 					t.Errorf("unexpected %q in fixed form:\n%s", forbidden, frame)
 				}
@@ -713,10 +861,13 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			app.Press(key.Key{Code: key.KeyEnter})
 			app.WaitFor(func(out string) bool { return strings.Contains(out, "Fixed browser OAuth preset") })
 			app.Press(key.Key{Code: key.KeyEnter})
-			app.WaitFor(func(out string) bool { return strings.Contains(out, "User (~/.config/tasksmith/agents/providers)") })
+			app.WaitFor(
+				func(out string) bool { return strings.Contains(out, "User (~/.config/tasksmith/agents/providers)") },
+			)
 			app.Press(key.Key{Code: key.KeyDown})
 			app.Press(key.Key{Code: key.KeyEnter})
 			mcpBackground.Wait()
+
 			select {
 			case verdict := <-verdicts:
 				if verdict != " · sign in with /login "+tc.name {
@@ -728,12 +879,18 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			want := api.CreateProviderRequest{Name: tc.name, Type: tc.name, Scope: "user"}
+
 			if len(f.created) != 1 {
 				t.Fatalf("create requests = %+v, want one", f.created)
 			}
+
 			got := f.created[0]
 			if got.Name != want.Name || got.Type != want.Type || got.Scope != want.Scope || got.Endpoint != "" ||
-				got.AuthEnv != "" || got.APIKey != "" || got.AuthType != "" || got.DefaultModel != "" || len(got.Models) != 0 {
+				got.AuthEnv != "" ||
+				got.APIKey != "" ||
+				got.AuthType != "" ||
+				got.DefaultModel != "" ||
+				len(got.Models) != 0 {
 				t.Errorf("create request = %+v, want fixed request %+v", got, want)
 			}
 		})
@@ -745,6 +902,7 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	app := testutils.NewApp(t, providersAddPane(providersAddPaneProps{client: store.Client()}), 100, 30)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "OpenAI") })
 	app.Press(key.Key{Code: key.KeyEnter})
+
 	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Edit field") })
 	for _, want := range []string{"Name", "Endpoint", "Auth env var", "API key"} {
 		if !strings.Contains(frame, want) {
@@ -764,7 +922,10 @@ func TestProviderRowStatusShadowSuffix(t *testing.T) {
 	if !strings.HasPrefix(mute, "Disabled (shadow)") {
 		t.Errorf("muted shadow row = %q, want Disabled (shadow) prefix", mute)
 	}
-	override := providerRowStatus(api.WorkspaceProvider{Name: "prov", Type: "openai", Status: "active", Shadowed: true, Enabled: true})
+
+	override := providerRowStatus(
+		api.WorkspaceProvider{Name: "prov", Type: "openai", Status: "active", Shadowed: true, Enabled: true},
+	)
 	if override != "Ready" {
 		t.Errorf("enabled full override row = %q, want Ready without (shadow)", override)
 	}
@@ -788,6 +949,7 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 			Models:   []api.ProviderModelInfo{{ID: "claude-sonnet-5-5", Name: "claude-sonnet-5-5"}},
 		},
 	})
+
 	reg := NewRegistry()
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
@@ -796,12 +958,14 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 	frame := env.DumpText()
 	wantRow := "❯ ⚠ broken Invalid config 1 model"
 	found := false
+
 	for line := range strings.Lines(frame) {
 		if strings.Join(strings.Fields(line), " ") == wantRow {
 			found = true
 			break
 		}
 	}
+
 	if !found {
 		t.Fatalf("expected %q in rendered /providers view:\n%s", wantRow, frame)
 	}
@@ -836,18 +1000,21 @@ func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
 	app := testutils.NewApp(t, components.Slot(), 120, 24)
+
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Session expired") && strings.Contains(s, "Invalid key")
 	})
 	if !strings.Contains(out, "dev@example.test") {
 		t.Fatalf("expected account email in footer for codex:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Sign in") {
 		t.Fatalf("expected Sign in keybinding hint:\n%s", out)
 	}
 
 	// Move to openai (non-OAuth) and press l -> notice explains no OAuth sign-in.
 	app.Press(key.Key{Code: key.KeyDown})
+
 	out = app.Press(key.Key{Code: 'l', Text: "l"})
 	if !strings.Contains(out, "Provider openai does not use OAuth sign-in.") {
 		t.Fatalf("expected non-OAuth notice after pressing l on openai:\n%s", out)
@@ -856,6 +1023,7 @@ func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
 	// Move back to codex (oauth2) and press l -> opens inline sign-in pane.
 	app.Press(key.Key{Code: key.KeyUp})
 	app.Press(key.Key{Code: 'l', Text: "l"})
+
 	out = app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Signing in to codex")
 	})
@@ -877,20 +1045,24 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	stubAuthBrowser(t)
 	f.authURL = "https://authorize.example/start"
 	f.callback = make(chan string, 1)
+
 	if err := NewRegistry().handleProviders(nil); err != nil {
 		t.Fatal(err)
 	}
 	env := mcpMountActiveSlot(t)
 	env.SendKey(key.Key{Code: 'l', Text: "l"})
+
 	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, f.authURL) }); !ok {
 		t.Fatalf("authorization URL missing:\n%s", text)
 	}
+
 	const callback = "https://example.test/callback?code=abc"
 	for _, ch := range callback {
 		env.SendKey(key.Key{Code: ch, Text: string(ch)})
 		env.Flush()
 	}
 	env.SendKey(key.Key{Code: key.KeyEnter})
+
 	select {
 	case got := <-f.callback:
 		if got != callback {
@@ -899,7 +1071,12 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatalf("callback not submitted:\n%s", env.DumpText())
 	}
-	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, "Manage model providers") }); !ok {
+
+	if text, ok := waitForText(
+		env,
+		time.Second,
+		func(s string) bool { return strings.Contains(s, "Manage model providers") },
+	); !ok {
 		t.Fatalf("completing sign-in did not restore the provider list:\n%s", text)
 	}
 }

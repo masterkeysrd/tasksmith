@@ -24,6 +24,7 @@ func policyContains(paths []string, want string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -37,6 +38,7 @@ func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *Session {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	catalog, err := models.Build(ws.Catalog(), gw)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +60,7 @@ func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *Session {
 		t.Fatalf("session.New: %v", err)
 	}
 	t.Cleanup(func() { _ = sess.Close() })
+
 	return sess
 }
 
@@ -65,6 +68,7 @@ func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *Session {
 // persisted scopes isolated under temp directories.
 func settingsManager(t *testing.T, workDir string) sandboxcfg.Manager {
 	t.Helper()
+
 	mgr, err := sandboxcfg.New(sandboxcfg.Config{
 		WorkDir:     workDir,
 		GlobalPath:  filepath.Join(t.TempDir(), "global-sandbox.json"),
@@ -73,11 +77,13 @@ func settingsManager(t *testing.T, workDir string) sandboxcfg.Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return mgr
 }
 
 func TestSessionDefaultModeFromSandboxSettings(t *testing.T) {
 	sessProbe := newSandboxSettingsSession(t, nil)
+
 	workDir := sessProbe.WorkDir
 	if err := sessProbe.Close(); err != nil {
 		t.Fatalf("probe session close: %v", err)
@@ -92,6 +98,7 @@ func TestSessionDefaultModeFromSandboxSettings(t *testing.T) {
 	if sess.Config.Sandbox != api.SandboxLocal {
 		t.Errorf("session sandbox = %q, want inherited configured default local", sess.Config.Sandbox)
 	}
+
 	if sess.Sandbox.Mode() != sandbox.ModeLocal {
 		t.Errorf("enforced backend = %q, want local", sess.Sandbox.Mode())
 	}
@@ -108,10 +115,12 @@ func TestSessionFailIfUnavailableBlocksCreation(t *testing.T) {
 	}
 
 	db, ws, gw, pub, _ := setupTestEnv(t, nil)
+
 	permMgr, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	catalog, err := models.Build(ws.Catalog(), gw)
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +148,7 @@ func TestSessionRefreshAppliesSandboxSettingsLive(t *testing.T) {
 	workDir := sess.WorkDir
 
 	denyDir := filepath.Join(workDir, "vendor")
+
 	allowDir := filepath.Join(workDir, "scratch")
 	for _, d := range []string{denyDir, allowDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -172,6 +182,7 @@ func TestSessionRefreshAppliesSandboxSettingsLive(t *testing.T) {
 	if !policyContains(after.DeniedWritePaths, denyDir) {
 		t.Errorf("deniedWrite after refresh = %v, want live-applied %q", after.DeniedWritePaths, denyDir)
 	}
+
 	if !policyContains(after.ExtraWritePaths, allowDir) {
 		t.Errorf("extraWrite after refresh = %v, want live-applied %q", after.ExtraWritePaths, allowDir)
 	}

@@ -64,6 +64,7 @@ func (r *Registry) handleSessions(args []string) error {
 		Kind: store.SlotKindPicker,
 		Data: SessionBrowser,
 	})
+
 	return nil
 }
 
@@ -76,6 +77,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		if c == nil {
 			return nil, nil
 		}
+
 		return c.ListSessions(ctx)
 	}), wind.Options{Enabled: c != nil})
 
@@ -88,11 +90,13 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 			if c == nil {
 				return nil, fmt.Errorf("client unavailable")
 			}
+
 			return c.UpdateSession(ctx, p.id, api.UpdateSessionRequest{Title: p.title})
 		})(ctx)
 	}, wind.MutationOptions[renamePayload, *api.Session]{
 		OnSuccess: func(s *api.Session, v renamePayload, mc wind.MutationContext) {
 			result.Refetch()
+
 			if active := st.GetSession().Session; active != nil && active.ID == v.id {
 				st.SetSession(s)
 			}
@@ -108,11 +112,13 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 				return nil, fmt.Errorf("client unavailable")
 			}
 			err := c.DeleteSession(ctx, id)
+
 			return nil, err
 		})(ctx)
 	}, wind.MutationOptions[string, any]{
 		OnSuccess: func(_ any, id string, mc wind.MutationContext) {
 			result.Refetch()
+
 			if active := st.GetSession().Session; active != nil && active.ID == id {
 				st.NewDraftSession("")
 			}
@@ -126,11 +132,14 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		if c == nil {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		if result.IsLoading {
 			return
 		}
+
 		if result.IsError {
 			st.RemoveSlot(slotID)
 			st.AppendError("Error", result.Error.Error())
@@ -143,14 +152,17 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 	if c == nil {
 		return nil
 	}
+
 	if result.IsLoading {
 		return loadingHint("Loading sessions...")
 	}
+
 	if result.IsError || len(result.Data) == 0 {
 		return nil
 	}
 
 	active := st.GetSession().Session
+
 	activeID := ""
 	if active != nil {
 		activeID = active.ID
@@ -162,6 +174,7 @@ var SessionBrowser = trail.FC("SessionBrowser", func(slotID string) trail.Node {
 		if title == "" {
 			title = "Untitled"
 		}
+
 		model := strings.TrimSpace(s.Config.Model)
 		if model == "" {
 			model = "-"

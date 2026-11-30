@@ -134,6 +134,7 @@ func NewCatalog(reg *warp.Registry, cwd, rootDir string) *Catalog {
 	}
 	c.state.Store(&catalogState{toolTokens: make(map[string]int)})
 	c.populate()
+
 	return c
 }
 
@@ -148,6 +149,7 @@ func (c *Catalog) snapshot() *catalogState {
 	if s := c.state.Load(); s != nil {
 		return s
 	}
+
 	return &catalogState{toolTokens: make(map[string]int)}
 }
 
@@ -156,6 +158,7 @@ func (c *Catalog) WorkspaceSpec() *warp.Workspace {
 	if c.registry == nil {
 		return nil
 	}
+
 	return c.registry.WorkspaceSpec()
 }
 
@@ -164,9 +167,11 @@ func (c *Catalog) Project() *warp.Project {
 	if c.registry == nil {
 		return nil
 	}
+
 	if proj, ok := c.registry.ProjectFromPath(c.cwd); ok {
 		return proj
 	}
+
 	return nil
 }
 
@@ -176,6 +181,7 @@ func (c *Catalog) Projects() []*warp.Project {
 	if c.registry == nil {
 		return nil
 	}
+
 	return c.registry.ListProjects()
 }
 
@@ -187,14 +193,17 @@ func (c *Catalog) Plugins() []warp.WorkspacePlugin {
 	if ws == nil || ws.Def == nil {
 		return nil
 	}
+
 	plugins := ws.Def.Spec.Plugins
 	if len(plugins) == 0 {
 		return nil
 	}
+
 	out := make([]warp.WorkspacePlugin, len(plugins))
 	for i := range plugins {
 		out[i] = *plugins[i].DeepCopy()
 	}
+
 	return out
 }
 
@@ -203,11 +212,13 @@ func (c *Catalog) Plugins() []warp.WorkspacePlugin {
 // callers cannot mutate the catalog's internal state.
 func (c *Catalog) Warnings() []string {
 	state := c.snapshot()
+
 	combined := make([]string, 0, len(state.validationWarnings))
 	if c.registry != nil {
 		combined = append(combined, c.registry.Warnings()...)
 	}
 	combined = append(combined, state.validationWarnings...)
+
 	return combined
 }
 
@@ -218,6 +229,7 @@ func (c *Catalog) DefaultAgentName() string {
 			return ws.Def.Spec.DefaultAgent
 		}
 	}
+
 	return AgentNameMain
 }
 
@@ -226,10 +238,12 @@ func (c *Catalog) Policies() *warp.Policies {
 	if c.registry == nil {
 		return nil
 	}
+
 	ws := c.registry.WorkspaceSpec()
 	if ws == nil || ws.Def == nil {
 		return nil
 	}
+
 	return ws.Def.Spec.Policies
 }
 
@@ -247,15 +261,18 @@ func (c *Catalog) ToolSnapshots() []ToolSnapshot {
 func (c *Catalog) Tools() []*warp.Tool {
 	snaps := c.tools.Snapshot().All()
 	idx := c.availability()
+
 	out := make([]*warp.Tool, 0, len(snaps))
 	for _, s := range snaps {
 		if idx.toolAvailable(s.Name) {
 			out = append(out, s.Def)
 		}
 	}
+
 	if len(out) == 0 {
 		return nil
 	}
+
 	return out
 }
 
@@ -267,10 +284,12 @@ func (c *Catalog) ToolNames() []string {
 	if len(tools) == 0 {
 		return nil
 	}
+
 	names := make([]string, len(tools))
 	for i, t := range tools {
 		names[i] = t.Metadata.Name
 	}
+
 	return names
 }
 
@@ -279,6 +298,7 @@ func (c *Catalog) GetTool(name string) (*warp.Tool, bool) {
 	if snap, ok := c.GetToolSnapshot(name); ok && snap.Enabled {
 		return snap.Def, true
 	}
+
 	return nil, false
 }
 
@@ -287,22 +307,26 @@ func (c *Catalog) GetToolSnapshot(name string) (ToolSnapshot, bool) {
 	if snap, ok := c.tools.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.tools.Snapshot().All() {
 			if s.Def != nil && s.Def.QualifiedName() == name {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindTool, name); ok {
 			if t, ok := res.(*warp.Tool); ok {
 				snap := c.newToolSnapshot(t)
 				policies := c.Policies()
 				snap.Enabled = c.IsToolAvailable(snap.Name) && t.Spec.IsEnabled() &&
 					(policies == nil || !toolPolicyExcluded(policies.Tools, t))
+
 				return snap, true
 			}
 		}
 	}
+
 	return ToolSnapshot{}, false
 }
 
@@ -320,15 +344,18 @@ func (c *Catalog) MCPSnapshots() []MCPSnapshot {
 func (c *Catalog) MCPs() []*warp.MCP {
 	snaps := c.mcps.Snapshot().All()
 	idx := c.availability()
+
 	out := make([]*warp.MCP, 0, len(snaps))
 	for _, s := range snaps {
 		if idx.mcpAvailable(s.Name) {
 			out = append(out, s.Def)
 		}
 	}
+
 	if len(out) == 0 {
 		return nil
 	}
+
 	return out
 }
 
@@ -339,25 +366,30 @@ func (c *Catalog) GetMCPSnapshot(name string) (MCPSnapshot, bool) {
 	if name == "" {
 		return MCPSnapshot{}, false
 	}
+
 	if snap, ok := c.mcps.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.mcps.Snapshot().All() {
 			if s.Def != nil && s.Def.QualifiedName() == name {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindMCP, name); ok {
 			if m, ok := res.(*warp.MCP); ok {
 				snap := c.newMCPSnapshot(m)
 				policies := c.Policies()
 				snap.Enabled = c.IsMCPServerAvailable(snap.Name) && m.Spec.IsEnabled() &&
 					(policies == nil || !mcpFilterExcluded(policies.MCPs, m))
+
 				return snap, true
 			}
 		}
 	}
+
 	return MCPSnapshot{}, false
 }
 
@@ -366,6 +398,7 @@ func (c *Catalog) GetMCP(name string) (*warp.MCP, bool) {
 	if snap, ok := c.GetMCPSnapshot(name); ok && snap.Enabled {
 		return snap.Def, true
 	}
+
 	return nil, false
 }
 
@@ -379,18 +412,21 @@ func (c *Catalog) GetProvider(name string) (*warp.ModelProvider, bool) {
 	if p, ok := c.providers.Snapshot().Get(name); ok {
 		return p, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, p := range c.providers.Snapshot().All() {
 			if p.QualifiedName() == name {
 				return p, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindModelProvider, name); ok {
 			if p, ok := res.(*warp.ModelProvider); ok {
 				return p, true
 			}
 		}
 	}
+
 	return nil, false
 }
 
@@ -399,9 +435,11 @@ func (c *Catalog) AgentContext(name string) api.ContextBreakdown {
 	if name == "" {
 		name = c.DefaultAgentName()
 	}
+
 	if snap, ok := c.GetAgent(name); ok {
 		return snap.Context
 	}
+
 	return api.ContextBreakdown{ContextFiles: c.snapshot().workspaceTokens}
 }
 
@@ -409,11 +447,13 @@ func (c *Catalog) AgentContext(name string) api.ContextBreakdown {
 // when reg.GetProject(ns) matches, for display and API conversion.
 func (c *Catalog) ScopeNamespace(b warp.BaseResource) string {
 	ns := b.Namespace
-	if c.registry != nil && ns != "" && ns != warp.NamespaceSystem && ns != warp.NamespaceUser && ns != warp.NamespaceWorkspace {
+	if c.registry != nil && ns != "" && ns != warp.NamespaceSystem && ns != warp.NamespaceUser &&
+		ns != warp.NamespaceWorkspace {
 		if _, isProj := c.registry.GetProject(ns); isProj {
 			return warp.NamespaceLocal
 		}
 	}
+
 	return ns
 }
 
@@ -422,6 +462,7 @@ func ParseThinking(thinking *warp.AgentThinking) *api.ThinkingSetting {
 	if thinking == nil {
 		return nil
 	}
+
 	switch thinking.Type {
 	case warp.ThinkingStrategyEffort:
 		if thinking.Effort != "" {
@@ -438,6 +479,7 @@ func ParseThinking(thinking *warp.AgentThinking) *api.ThinkingSetting {
 	case warp.ThinkingStrategyAdaptive:
 		return &api.ThinkingSetting{Type: "adaptive", Enabled: true}
 	}
+
 	return nil
 }
 
@@ -446,6 +488,7 @@ func ToAPIArguments(args []warp.Argument) []api.Argument {
 	if args == nil {
 		return nil
 	}
+
 	out := make([]api.Argument, len(args))
 	for i, a := range args {
 		out[i] = api.Argument{
@@ -455,6 +498,7 @@ func ToAPIArguments(args []warp.Argument) []api.Argument {
 			Default:     a.Default,
 		}
 	}
+
 	return out
 }
 
@@ -474,6 +518,7 @@ func FormatSkillScope(ns string) string {
 		if len(s) > 0 {
 			return strings.ToUpper(s[:1]) + s[1:]
 		}
+
 		return "Builtin"
 	}
 }

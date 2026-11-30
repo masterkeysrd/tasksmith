@@ -36,17 +36,21 @@ func RelayServe(ctx context.Context, unixSocket string, port, readyFD int) error
 	if port <= 0 || port > 65535 {
 		return fmt.Errorf("sandbox: invalid relay port %d", port)
 	}
+
 	if unixSocket == "" {
 		return errors.New("sandbox: relay requires a proxy unix socket path")
 	}
+
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		return fmt.Errorf("sandbox: relay cannot listen on loopback port %d: %w", port, err)
 	}
+
 	defer func() { _ = ln.Close() }()
 
 	if readyFD >= 0 {
 		ready := os.NewFile(uintptr(readyFD), "relay-ready")
+
 		_, writeErr := ready.Write([]byte{1})
 		if err := errors.Join(writeErr, ready.Close()); err != nil {
 			return fmt.Errorf("sandbox: signal relay readiness: %w", err)
@@ -68,6 +72,7 @@ func RelayServe(ctx context.Context, unixSocket string, port, readyFD int) error
 			// A transient accept failure must not tear the bridge down.
 			continue
 		}
+
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -75,6 +80,7 @@ func RelayServe(ctx context.Context, unixSocket string, port, readyFD int) error
 		}()
 	}
 	wg.Wait()
+
 	return ctx.Err()
 }
 
@@ -88,6 +94,7 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	// against the thread that forked the helper, and Exec tears down every
 	// other thread in the thread group before launching target.
 	runtime.LockOSThread()
+
 	defer runtime.UnlockOSThread()
 
 	if err := bringLoopbackUp(); err != nil {
@@ -98,11 +105,14 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	if err != nil {
 		return fmt.Errorf("sandbox: locate TaskSmith binary for network relay: %w", err)
 	}
+
 	r, w, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("sandbox: open relay readiness pipe: %w", err)
 	}
+
 	defer func() { _ = r.Close() }()
+
 	if err := r.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		_ = w.Close()
 		return err
@@ -120,6 +130,7 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	serve.Stderr = os.Stderr
 	err = serve.Start()
 	_ = w.Close()
+
 	if err != nil {
 		return fmt.Errorf("sandbox: start network relay server: %w", err)
 	}
@@ -128,6 +139,7 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	if _, err := io.ReadFull(r, signal[:]); err != nil {
 		_ = serve.Process.Kill()
 		_ = serve.Wait()
+
 		return fmt.Errorf("sandbox: await relay readiness: %w", err)
 	}
 
@@ -135,6 +147,7 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 	// Exec only returns on failure; clean up the relay server either way.
 	_ = serve.Process.Kill()
 	_ = serve.Wait()
+
 	return fmt.Errorf("sandbox: relay exec %s: %w", target, err)
 }
 
@@ -142,10 +155,12 @@ func RunSandboxRelay(unixSocket string, port int, target string, args []string) 
 // copies bytes in both directions until either side closes.
 func relayConn(ctx context.Context, child net.Conn, unixSocket string) {
 	defer func() { _ = child.Close() }()
+
 	upstream, err := (&net.Dialer{}).DialContext(ctx, "unix", unixSocket)
 	if err != nil {
 		return
 	}
+
 	defer func() { _ = upstream.Close() }()
 
 	stop := context.AfterFunc(ctx, func() {

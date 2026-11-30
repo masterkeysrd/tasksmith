@@ -47,6 +47,7 @@ func TestDecisionQuestionsAllTypesAndRubricPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecisionQuestions: %v", err)
 	}
+
 	if len(qs) != 3 {
 		t.Fatalf("len(qs) = %d, want 3", len(qs))
 	}
@@ -54,6 +55,7 @@ func TestDecisionQuestionsAllTypesAndRubricPlacement(t *testing.T) {
 	if qs[0].Type != decision.QuestionPredicate || qs[0].TrueDescription != "Immediate action needed" {
 		t.Fatalf("predicate mapping = %+v", qs[0])
 	}
+
 	if strings.Contains(qs[0].Instructions, "Shared rubric body.") {
 		t.Fatalf("rubric should not be duplicated on non-target question: %q", qs[0].Instructions)
 	}
@@ -61,6 +63,7 @@ func TestDecisionQuestionsAllTypesAndRubricPlacement(t *testing.T) {
 	if qs[1].Type != decision.QuestionChoice || len(qs[1].Choices) != 2 {
 		t.Fatalf("choice mapping = %+v", qs[1])
 	}
+
 	if qs[1].Instructions != "Shared rubric body.\n\nPick safety level." {
 		t.Fatalf("target question instructions = %q", qs[1].Instructions)
 	}
@@ -85,6 +88,7 @@ func TestDecisionQuestionsErrors(t *testing.T) {
 	if _, err := DecisionQuestions(dec, "rubric", "missing"); err == nil {
 		t.Fatal("expected error for missing rubric target")
 	}
+
 	if _, err := DecisionQuestions(dec, "rubric", "q1"); err == nil {
 		t.Fatal("expected error for unsupported question type")
 	}

@@ -58,11 +58,12 @@ type pickerModalState struct {
 
 // PickerProps defines the properties for the interactive Picker component.
 type PickerProps struct {
-	Title      string
-	Subtitle   string // Optional muted line under the title (e.g. an item count)
-	Header     trail.Node
-	Options    []components.Option
-	MaxVisible int                     // Max visible options before scrolling (defaults to components.DefaultPickerMaxVisible)
+	Title    string
+	Subtitle string // Optional muted line under the title (e.g. an item count)
+	Header   trail.Node
+	Options  []components.Option
+	// MaxVisible limits options before scrolling (defaults to components.DefaultPickerMaxVisible).
+	MaxVisible int
 	Columns    []components.Column     // Column specifications forwarded to OptionList
 	Bindings   []components.KeyBinding // Optional navigation shortcuts rendered inline via KeyboardHint
 	// GroupLabel is forwarded to OptionList to render a muted heading whenever the
@@ -108,6 +109,7 @@ func initialCursor(opts []components.Option) int {
 			return i
 		}
 	}
+
 	return 0
 }
 
@@ -117,6 +119,7 @@ func filterOptions(opts []components.Option, query string) []components.Option {
 		return opts
 	}
 	var res []components.Option
+
 	for _, opt := range opts {
 		if strings.Contains(strings.ToLower(opt.Label), q) ||
 			strings.Contains(strings.ToLower(opt.Description), q) ||
@@ -126,16 +129,19 @@ func filterOptions(opts []components.Option, query string) []components.Option {
 			continue
 		}
 		match := false
+
 		for _, cell := range opt.Cells {
 			if strings.Contains(strings.ToLower(cell), q) {
 				match = true
 				break
 			}
 		}
+
 		if match {
 			res = append(res, opt)
 		}
 	}
+
 	return res
 }
 
@@ -187,20 +193,24 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 		if props.FilterSafeKeys && props.Filterable && isFilterTypedKey(ke) {
 			return false
 		}
+
 		if cursor.HandleKey(ke) {
 			return true
 		}
+
 		switch {
 		case ke.MatchString("enter"):
 			if len(filtered) > 0 && props.OnSelect != nil {
 				props.OnSelect(filtered[cur])
 			}
+
 			return true
 
 		case ke.MatchString("esc", "escape"):
 			if props.OnCancel != nil {
 				props.OnCancel()
 			}
+
 			return true
 		}
 
@@ -213,6 +223,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 						return true
 					}
 				}
+
 				if ca.Prompt != nil && strings.TrimSpace(ca.Prompt(filtered[cur])) == "" {
 					return true
 				}
@@ -221,6 +232,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 					targetOpt:     filtered[cur],
 					activeConfirm: ca,
 				})
+
 				return true
 			}
 		}
@@ -234,6 +246,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 						return true
 					}
 				}
+
 				initVal := ""
 				if ia.InitialValue != nil {
 					initVal = ia.InitialValue(filtered[cur])
@@ -244,6 +257,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 					activeInput: ia,
 					inputVal:    initVal,
 				})
+
 				return true
 			}
 		}
@@ -266,12 +280,15 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 					mst.activeConfirm.OnConfirm(mst.targetOpt)
 				}
 				setModal(pickerModalState{mode: pickerModeBrowse})
+
 				return
 			}
+
 			if input == "n" || input == "N" || k.MatchString("n", "esc", "escape") {
 				setModal(pickerModalState{mode: pickerModeBrowse})
 				return
 			}
+
 			return
 		}
 
@@ -309,7 +326,12 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 
 	// Filter input row
 	if props.Filterable && st.mode == pickerModeBrowse {
-		filterPromptStyle := style.S().Bold(true).Margin(0, 1, 0, 0).Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary)
+		filterPromptStyle := style.S().
+			Bold(true).
+			Margin(0, 1, 0, 0).
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre).
+			Foreground(scheme.Color.Text.Primary)
 		rows = append(rows, trail.Box(trail.BoxProps{
 			Style: style.S().
 				Display(style.DisplayFlex).
@@ -404,7 +426,12 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 		))
 
 	case pickerModeInput:
-		infoStyle := style.S().Bold(true).Margin(0, 1, 0, 0).Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Icon.Primary)
+		infoStyle := style.S().
+			Bold(true).
+			Margin(0, 1, 0, 0).
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre).
+			Foreground(scheme.Color.Icon.Primary)
 		rows = append(rows, trail.Newline(1), trail.Box(trail.BoxProps{
 			Style: style.S().
 				Display(style.DisplayFlex).
@@ -432,6 +459,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 						case ke.MatchString("enter"):
 							e.PreventDefault()
 							e.StopPropagation()
+
 							current := modal()
 							if current.activeInput.OnSubmit != nil {
 								current.activeInput.OnSubmit(current.targetOpt, current.inputVal)
@@ -450,6 +478,7 @@ var Picker = trail.FC("Picker", func(props PickerProps) trail.Node {
 	}
 
 	var activeBindings []components.KeyBinding
+
 	switch st.mode {
 	case pickerModeConfirm:
 		activeBindings = []components.KeyBinding{

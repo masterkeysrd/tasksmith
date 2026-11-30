@@ -30,9 +30,11 @@ func NewRefreshOnUnauthorizedTransport(base http.RoundTripper, refresh RefreshFu
 	if base == nil {
 		base = http.DefaultTransport
 	}
+
 	if refresh == nil {
 		return base
 	}
+
 	return &refreshOnUnauthorizedTransport{
 		base:    base,
 		refresh: refresh,
@@ -46,10 +48,12 @@ type refreshOnUnauthorizedTransport struct {
 
 func (t *refreshOnUnauthorizedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	firstReq := req
+
 	hasBody := req.Body != nil && req.Body != http.NoBody
 	if hasBody && req.GetBody == nil {
 		bodyBytes, err := io.ReadAll(req.Body)
 		_ = req.Body.Close()
+
 		if err != nil {
 			return nil, err
 		}
@@ -74,8 +78,10 @@ func (t *refreshOnUnauthorizedTransport) RoundTrip(req *http.Request) (*http.Res
 			drainAndClose(resp.Body)
 			return nil, refreshErr
 		}
+
 		return resp, nil
 	}
+
 	if newTok == nil || strings.TrimSpace(newTok.AccessToken) == "" {
 		return resp, nil
 	}
@@ -91,6 +97,7 @@ func (t *refreshOnUnauthorizedTransport) RoundTrip(req *http.Request) (*http.Res
 		retryReq.Body = body
 	}
 	retryReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(newTok.AccessToken))
+
 	return t.base.RoundTrip(retryReq)
 }
 
@@ -99,6 +106,7 @@ func bearerTokenFromHeader(header string) string {
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return ""
 	}
+
 	return strings.TrimSpace(token)
 }
 

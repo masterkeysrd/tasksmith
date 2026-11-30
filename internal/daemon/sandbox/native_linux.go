@@ -33,6 +33,7 @@ func nativeAvailabilityRemediation(err error) string {
 		return "Install bubblewrap, e.g. \"sudo apt-get install bubblewrap\" (Debian/Ubuntu), " +
 			"\"sudo dnf install bubblewrap\" (Fedora), or \"bubblewrap\" via your distribution's package manager."
 	}
+
 	return "Bubblewrap cannot create user namespaces on this host. On Ubuntu 24.04+ this is " +
 		"usually AppArmor restricting unprivileged user namespaces; enable them with " +
 		"\"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\" (persisted via " +
@@ -53,6 +54,7 @@ func checkNativeAvailable() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
 	probe := exec.CommandContext(ctx, bwrapBin,
 		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid",
 		"--", "/bin/sh", "-c", ":")
@@ -61,8 +63,10 @@ func checkNativeAvailable() error {
 		if detail == "" {
 			detail = err.Error()
 		}
+
 		return fmt.Errorf("%w: %s cannot create a sandbox: %s", ErrNativeUnavailable, bwrapBin, detail)
 	}
+
 	return nil
 }
 
@@ -77,7 +81,11 @@ func findLinuxBwrap() (string, error) {
 	if found, err := exec.LookPath("bwrap"); err == nil && filepath.IsAbs(found) {
 		return found, nil
 	}
-	return "", fmt.Errorf("%w: bubblewrap (bwrap) binary not found in standard system paths or PATH", ErrNativeUnavailable)
+
+	return "", fmt.Errorf(
+		"%w: bubblewrap (bwrap) binary not found in standard system paths or PATH",
+		ErrNativeUnavailable,
+	)
 }
 
 // bwrapParams carries the resolved confinement inputs for [buildBwrapArgs].
@@ -103,24 +111,35 @@ type bwrapParams struct {
 }
 
 // wrapNativeCommand wraps a resolved command invocation in Linux Bubblewrap (bwrap).
-func wrapNativeCommand(s *session, targetDir, resolvedBin string, args []string, cmdReadOnly bool) (string, []string, error) {
+func wrapNativeCommand(
+	s *session,
+	targetDir, resolvedBin string,
+	args []string,
+	cmdReadOnly bool,
+) (string, []string, error) {
 	bwrapBin, err := findLinuxBwrap()
 	if err != nil {
 		return "", nil, err
 	}
 	p := s.fsPolicy.Load()
+
 	policy := FilesystemPolicy{}
 	if p != nil {
 		policy = *p
 	}
 	network, proxyPort := s.networkPosture()
+
 	allowlist := network.Allowlist && !network.Disabled
 	if allowlist && proxyPort == 0 {
-		return "", nil, fmt.Errorf("%w: network allowlist is active but the sandbox network proxy is not running", ErrProxyUnavailable)
+		return "", nil, fmt.Errorf(
+			"%w: network allowlist is active but the sandbox network proxy is not running",
+			ErrProxyUnavailable,
+		)
 	}
 	bin := bwrapBin
 	wrappedBin := resolvedBin
 	wrappedArgs := args
+
 	var proxySocket string
 	if allowlist && proxyPort > 0 {
 		proxySocket = s.netProxySocketPath()
@@ -155,6 +174,7 @@ func wrapNativeCommand(s *session, targetDir, resolvedBin string, args []string,
 		ResolvedBin:      wrappedBin,
 		Args:             wrappedArgs,
 	})
+
 	return bin, bwrapArgs, nil
 }
 
@@ -176,6 +196,7 @@ func buildBwrapArgs(params bwrapParams) []string {
 	out := []string{
 		"--ro-bind", "/", "/",
 	}
+
 	steps, warnings := planMountSteps(mountPlanInput{
 		WorkDir:     params.WorkDir,
 		RealWorkDir: params.RealWorkDir,
@@ -187,6 +208,7 @@ func buildBwrapArgs(params bwrapParams) []string {
 	if len(warnings) != 0 {
 		slog.Warn("bubblewrap cannot enforce some filesystem rules", "rules", warnings)
 	}
+
 	for _, step := range steps {
 		switch step.Kind {
 		case mountAllowRead:
@@ -203,6 +225,7 @@ func buildBwrapArgs(params bwrapParams) []string {
 				slog.Warn("bubblewrap cannot mask path", "path", step.Path, "error", err)
 				continue
 			}
+
 			if !info.IsDir() {
 				out = append(out, "--ro-bind", "/dev/null", step.Path)
 				continue
@@ -212,6 +235,7 @@ func buildBwrapArgs(params bwrapParams) []string {
 			out = append(out, "--ro-bind", step.Path, step.Path)
 		}
 	}
+
 	out = append(out,
 		"--dev", "/dev",
 		"--proc", "/proc",
@@ -226,5 +250,6 @@ func buildBwrapArgs(params bwrapParams) []string {
 	}
 	out = append(out, "--chdir", params.TargetDir, "--", params.ResolvedBin)
 	out = append(out, params.Args...)
+
 	return out
 }

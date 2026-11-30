@@ -16,9 +16,11 @@ import (
 func TestWaitForDaemonLockReleaseSkipsMissingLock(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none.sock")
 	start := time.Now()
+
 	if err := client.WaitForSocketLockRelease(context.Background(), missing); err != nil {
 		t.Fatalf("client.WaitForSocketLockRelease (missing lock): %v", err)
 	}
+
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("client.WaitForSocketLockRelease took %v for a missing lock, want immediate return", elapsed)
 	}
@@ -33,6 +35,7 @@ func TestWaitForDaemonLockReleaseWaitsForHolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AcquireLock: %v", err)
 	}
+
 	go func() {
 		time.Sleep(150 * time.Millisecond)
 		_ = sys.ReleaseLock(held)
@@ -58,6 +61,7 @@ func TestWaitForDaemonLockReleaseTimesOut(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
+
 	err = client.WaitForSocketLockRelease(ctx, sock)
 	if err == nil || !strings.Contains(err.Error(), "release") {
 		t.Fatalf("client.WaitForSocketLockRelease error = %v, want lock release timeout", err)
@@ -78,13 +82,16 @@ func TestWaitForDaemonReadyReportsEarlyChildExit(t *testing.T) {
 	spawned := &client.SpawnedDaemon{PID: 4242, Done: exited}
 
 	start := time.Now()
+
 	_, err = client.WaitForSocketHealthy(context.Background(), sock, spawned, client.SpawnWaitTimeout, c.Health)
 	if err == nil || !strings.Contains(err.Error(), "exited before becoming healthy") {
 		t.Fatalf("WaitForSocketHealthy error = %v, want early-exit message", err)
 	}
+
 	if !strings.Contains(err.Error(), "pid=4242") {
 		t.Errorf("WaitForSocketHealthy error = %q, want it to name the child pid", err)
 	}
+
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("WaitForSocketHealthy took %v after child exit, want immediate failure", elapsed)
 	}
@@ -106,13 +113,16 @@ func TestWaitForDaemonReadyIsBounded(t *testing.T) {
 	})
 
 	start := time.Now()
+
 	_, err = client.WaitForSocketHealthy(context.Background(), sock, nil, client.SpawnWaitTimeout, c.Health)
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("WaitForSocketHealthy error = %v, want bounded deadline error", err)
 	}
+
 	if !strings.Contains(err.Error(), sock) {
 		t.Errorf("WaitForSocketHealthy error = %q, want it to name the socket", err)
 	}
+
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Errorf("WaitForSocketHealthy waited %v, want the bounded spawn timeout", elapsed)
 	}
@@ -122,6 +132,7 @@ func TestSocketExplicit(t *testing.T) {
 	if (&rootOptions{}).socketExplicit() {
 		t.Error("socketExplicit() = true for default options, want false")
 	}
+
 	if !(&rootOptions{socket: "/tmp/custom.sock"}).socketExplicit() {
 		t.Error("socketExplicit() = false with --socket set, want true")
 	}

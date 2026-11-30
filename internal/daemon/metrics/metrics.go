@@ -95,6 +95,7 @@ func RecordPermissionReview(ctx context.Context, r Recorder, c PermissionReview)
 	if r == nil {
 		return nil
 	}
+
 	return r.Record(ctx, Record{
 		Kind:   api.KindPermissionReview,
 		Status: StatusOK,
@@ -126,6 +127,7 @@ type Entry struct {
 // NewEntry attributes r using the [scope.Scope] in ctx.
 func NewEntry(ctx context.Context, r Record) Entry {
 	s, _ := scope.From(ctx)
+
 	return Entry{
 		ID:              uuid.NewString(),
 		CreatedAt:       time.Now().UTC(),
@@ -146,6 +148,7 @@ func (r Record) Value(m Metric) int64 {
 			return ms.Value
 		}
 	}
+
 	return 0
 }
 
@@ -156,5 +159,6 @@ func (r Record) Attr(key string) string {
 			return a.Value
 		}
 	}
+
 	return ""
 }

@@ -36,14 +36,20 @@ type sandboxFixtureRequest struct {
 func sandboxResponse() api.SandboxResponse {
 	tr := true
 	fa := false
+
 	return api.SandboxResponse{
 		Project: api.SandboxSettings{
 			Mode:              api.SandboxNative,
 			FailIfUnavailable: &fa,
 			ExcludedCommands:  []string{"git commit *"},
 		},
-		Global:    api.SandboxSettings{AllowUnsandboxed: &tr},
-		Effective: api.SandboxSettings{Mode: api.SandboxNative, FailIfUnavailable: &fa, AllowUnsandboxed: &tr, AutoAllowBash: &fa},
+		Global: api.SandboxSettings{AllowUnsandboxed: &tr},
+		Effective: api.SandboxSettings{
+			Mode:              api.SandboxNative,
+			FailIfUnavailable: &fa,
+			AllowUnsandboxed:  &tr,
+			AutoAllowBash:     &fa,
+		},
 		Availability: api.SandboxAvailability{
 			Available: true,
 			Backend:   "seatbelt",
@@ -58,7 +64,12 @@ func sandboxResponse() api.SandboxResponse {
 func newSandboxFixture(t *testing.T) *sandboxFixture {
 	t.Helper()
 	f := &sandboxFixture{response: sandboxResponse()}
-	c, err := client.New("/tmp/sandbox-test.sock", client.WithCWD("/test-workspace"), client.WithHTTPClient(&http.Client{Transport: f}))
+
+	c, err := client.New(
+		"/tmp/sandbox-test.sock",
+		client.WithCWD("/test-workspace"),
+		client.WithHTTPClient(&http.Client{Transport: f}),
+	)
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -70,6 +81,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 		store.ResetStream()
 		store.ResetTranscript()
 	})
+
 	return f
 }
 
@@ -78,11 +90,13 @@ func (f *sandboxFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	}
+
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/sandbox":
 		f.mu.Lock()
 		resp := f.response
 		f.mu.Unlock()
+
 		return sandboxJSONResponse(http.StatusOK, resp)
 	case req.Method == http.MethodPut && req.URL.Path == "/v1/sandbox":
 		raw, _ := io.ReadAll(req.Body)
@@ -92,8 +106,10 @@ func (f *sandboxFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		f.requests = append(f.requests, sandboxFixtureRequest{method: req.Method, path: req.URL.Path, body: body})
 		resp := f.response
 		f.mu.Unlock()
+
 		return sandboxJSONResponse(http.StatusOK, resp)
 	}
+
 	return sandboxJSONResponse(http.StatusNotFound, map[string]string{"error": "not found"})
 }
 
@@ -108,6 +124,7 @@ func (f *sandboxFixture) putRequests() []sandboxFixtureRequest {
 	defer f.mu.Unlock()
 	out := make([]sandboxFixtureRequest, len(f.requests))
 	copy(out, f.requests)
+
 	return out
 }
 
@@ -116,6 +133,7 @@ func sandboxJSONResponse(status int, v any) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &http.Response{
 		StatusCode: status,
 		Body:       io.NopCloser(strings.NewReader(string(raw))),
@@ -135,12 +153,14 @@ func renderSandboxBrowser(t *testing.T, slotID string) *testutils.App {
 		100, 30,
 	)
 	t.Cleanup(app.Stop)
+
 	return app
 }
 
 func TestSandboxCommandArgsValidation(t *testing.T) {
 	store.ResetApp()
 	store.ClearSlot()
+
 	defer store.ResetApp()
 	defer store.ClearSlot()
 
@@ -156,6 +176,7 @@ func TestSandboxCommandArgsValidation(t *testing.T) {
 	if !ok || cmd.Name != "sandbox" {
 		t.Fatalf("expected /sandbox to be registered, ok=%v", ok)
 	}
+
 	if cmd.Usage != "/sandbox" || cmd.Description == "" {
 		t.Errorf("unexpected usage/description: %q / %q", cmd.Usage, cmd.Description)
 	}
@@ -165,6 +186,7 @@ func TestSandboxCommandEnqueuesSlot(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ResetApp()
 	store.ClearSlot()
+
 	defer store.ResetApp()
 	defer store.ClearSlot()
 
@@ -174,6 +196,7 @@ func TestSandboxCommandEnqueuesSlot(t *testing.T) {
 	if err := reg.Execute("/sandbox"); err != nil {
 		t.Fatalf("Execute /sandbox: %v", err)
 	}
+
 	st := store.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
@@ -188,10 +211,15 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	// editable so the lock can always be undone where it was written.
 	resp := sandboxResponse()
 	resp.Global.FailIfUnavailable = &tr
+
 	locked := sandboxLockedKnobs(resp)
-	if reason := locked[api.ScopeProject][components.KnobFailIfUnavailable]; !strings.Contains(reason, "global scope pins it on") {
+	if reason := locked[api.ScopeProject][components.KnobFailIfUnavailable]; !strings.Contains(
+		reason,
+		"global scope pins it on",
+	) {
 		t.Fatalf("expected failIfUnavailable locked for project scope, got %q", reason)
 	}
+
 	if _, ok := locked[api.ScopeGlobal][components.KnobFailIfUnavailable]; ok {
 		t.Fatal("global scope must never be locked")
 	}
@@ -199,10 +227,12 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	// A project-pinned value never locks the Project scope itself: the scope
 	// that wrote the setting must always be able to undo it.
 	resp = sandboxResponse()
+
 	resp.Project.FailIfUnavailable = &tr
 	if _, ok := sandboxLockedKnobs(resp)[api.ScopeProject][components.KnobFailIfUnavailable]; ok {
 		t.Fatal("project scope must not lock itself")
 	}
+
 	if _, ok := sandboxLockedKnobs(resp)[api.ScopeGlobal][components.KnobFailIfUnavailable]; ok {
 		t.Fatal("a project lock must not lock global scope")
 	}
@@ -218,10 +248,15 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	// A global allowUnsandboxed=false locks Project only.
 	resp = sandboxResponse()
 	resp.Global.AllowUnsandboxed = &fa
+
 	locked = sandboxLockedKnobs(resp)
-	if reason := locked[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(reason, "global scope pins it off") {
+	if reason := locked[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(
+		reason,
+		"global scope pins it off",
+	) {
 		t.Fatalf("expected allowUnsandboxed locked for project scope, got %q", reason)
 	}
+
 	if _, ok := locked[api.ScopeGlobal][components.KnobAllowUnsandboxed]; ok {
 		t.Fatal("global scope must never be locked")
 	}
@@ -230,10 +265,15 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	// when no scope pinned it explicitly, and the reason names the posture.
 	resp = sandboxResponse()
 	resp.Restricted = true
+
 	locked = sandboxLockedKnobs(resp)
-	if reason := locked[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(reason, "workspace trust posture") {
+	if reason := locked[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(
+		reason,
+		"workspace trust posture",
+	) {
 		t.Fatalf("expected allowUnsandboxed forced off by trust posture, got %q", reason)
 	}
+
 	if _, ok := locked[api.ScopeGlobal][components.KnobAllowUnsandboxed]; ok {
 		t.Fatal("restricted posture must not lock global scope edits")
 	}
@@ -242,8 +282,12 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	// floor rather than misattributing the lock to the project scope.
 	resp = sandboxResponse()
 	resp.Restricted = true
+
 	resp.Project.AllowUnsandboxed = &fa
-	if reason := sandboxLockedKnobs(resp)[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(reason, "workspace trust posture") {
+	if reason := sandboxLockedKnobs(resp)[api.ScopeProject][components.KnobAllowUnsandboxed]; !strings.Contains(
+		reason,
+		"workspace trust posture",
+	) {
 		t.Fatalf("expected trust-posture reason over project attribution, got %q", reason)
 	}
 }
@@ -254,6 +298,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
 	store.ClearTranscript()
+
 	defer store.ResetApp()
 	defer store.ResetSession()
 	defer store.ClearSlot()
@@ -275,10 +320,16 @@ func TestSandboxBrowserView(t *testing.T) {
 	// merged project settings to the daemon.
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(string) bool { return len(f.putRequests()) == 1 })
+
 	puts := f.putRequests()
 	if puts[0].body.Scope != api.ScopeProject || puts[0].body.Settings.Mode != api.SandboxLocal {
-		t.Fatalf("expected project-scope local mode PUT, got scope=%q mode=%q", puts[0].body.Scope, puts[0].body.Settings.Mode)
+		t.Fatalf(
+			"expected project-scope local mode PUT, got scope=%q mode=%q",
+			puts[0].body.Scope,
+			puts[0].body.Settings.Mode,
+		)
 	}
+
 	if puts[0].body.Settings.FailIfUnavailable == nil || *puts[0].body.Settings.FailIfUnavailable {
 		t.Fatal("expected PUT to preserve existing failIfUnavailable=false")
 	}
@@ -293,6 +344,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(string) bool { return len(f.putRequests()) == 2 })
 	puts = f.putRequests()
+
 	joined := strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
 	if !strings.Contains(joined, "git commit *") || !strings.Contains(joined, "docker *") {
 		t.Fatalf("expected PUT to keep existing and new exclusions, got %q", joined)
@@ -306,6 +358,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(string) bool { return len(f.putRequests()) == 3 })
 	puts = f.putRequests()
+
 	joined = strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
 	if joined != "git commit *x" {
 		t.Fatalf("expected in-place edit PUT with only the edited pattern, got %q", joined)
@@ -314,6 +367,7 @@ func TestSandboxBrowserView(t *testing.T) {
 	// Escape dismisses the slot and leaves a transcript line behind.
 	app.Press(key.Key{Code: key.KeyEscape})
 	app.WaitFor(func(string) bool { return store.GetSlot().Active == nil })
+
 	items := store.GetTranscript().Items
 	if items == nil || len(*items) == 0 {
 		t.Fatal("expected transcript output after exiting /sandbox")
@@ -325,6 +379,7 @@ func TestSandboxBrowserViewUnavailable(t *testing.T) {
 	store.ResetApp()
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetApp()
 	defer store.ResetSession()
 	defer store.ClearSlot()
@@ -341,6 +396,7 @@ func TestSandboxBrowserViewUnavailable(t *testing.T) {
 
 	app := renderSandboxBrowser(t, "slot-sandbox-ua")
 	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "bubblewrap unavailable") })
+
 	wrapped := strings.Join(testutils.TrimmedLines(text), " ")
 	if !strings.Contains(wrapped, "Fix: on Ubuntu 24.04 run: sudo sysctl") {
 		t.Fatalf("expected remediation line in unavailable-state view:\n%s", text)

@@ -119,8 +119,16 @@ func TestDetectAndSVGTextPath(t *testing.T) {
 			if ok != tc.wantOK {
 				t.Fatalf("Detect(%q) ok = %v, want %v", tc.filename, ok, tc.wantOK)
 			}
+
 			if ok && (gotMIME != tc.wantMIME || gotKind != tc.wantKind) {
-				t.Fatalf("Detect(%q) = (%q, %q), want (%q, %q)", tc.filename, gotMIME, gotKind, tc.wantMIME, tc.wantKind)
+				t.Fatalf(
+					"Detect(%q) = (%q, %q), want (%q, %q)",
+					tc.filename,
+					gotMIME,
+					gotKind,
+					tc.wantMIME,
+					tc.wantKind,
+				)
 			}
 		})
 	}
@@ -130,12 +138,15 @@ func TestCanonicalAndKindFor(t *testing.T) {
 	if got := Canonical("IMAGE/JPG; charset=utf-8"); got != "image/jpeg" {
 		t.Fatalf("Canonical = %q, want image/jpeg", got)
 	}
+
 	if got := Canonical("audio/wave"); got != "audio/wav" {
 		t.Fatalf("Canonical = %q, want audio/wav", got)
 	}
+
 	if kind, ok := KindFor("audio/mp3"); !ok || kind != KindAudio {
 		t.Fatalf("KindFor(audio/mp3) = (%q, %v), want (audio, true)", kind, ok)
 	}
+
 	if _, ok := KindFor("image/svg+xml"); ok {
 		t.Fatal("expected image/svg+xml not to be classified as media")
 	}

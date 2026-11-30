@@ -55,6 +55,7 @@ func (m *askingPermManager) ApplyDecision(req *api.PermissionRequest, decision a
 	defer m.mu.Unlock()
 	m.applied = append(m.applied, decision)
 	m.requests = append(m.requests, req)
+
 	return nil
 }
 
@@ -63,6 +64,7 @@ func (m *askingPermManager) appliedDecisions() []api.PermissionDecision {
 	defer m.mu.Unlock()
 	out := make([]api.PermissionDecision, len(m.applied))
 	copy(out, m.applied)
+
 	return out
 }
 
@@ -95,6 +97,7 @@ type observingPublisher struct {
 func (p *observingPublisher) HasSubscribers(string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.subscribers
 }
 
@@ -108,13 +111,16 @@ func (p *observingPublisher) setSubscribers(v bool) {
 // sufficient to drive the host-approval code path.
 func newHostApprovalSession(t *testing.T, perm permissions.SessionManager, pub *observingPublisher) *Session {
 	t.Helper()
+
 	if pub == nil {
 		pub = &observingPublisher{}
 		pub.setSubscribers(true)
 	}
+
 	if perm == nil {
 		perm = &askingPermManager{}
 	}
+
 	return &Session{
 		State:       NewState(),
 		ID:          "netapproval-test",
@@ -130,6 +136,7 @@ func permissionRequested(ev broker.Event) (*api.PermissionRequestedEvent, bool) 
 	if e, ok := ev.(api.PermissionRequestedEvent); ok {
 		return &e, true
 	}
+
 	return nil, false
 }
 
@@ -144,6 +151,7 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 		err   error
 	}
 	result := make(chan verdict, 1)
+
 	go func() {
 		allow, err := sess.requestHostApproval(context.Background(), "api.example.com", 443)
 		result <- verdict{allow, err}
@@ -159,6 +167,7 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no PermissionRequestedEvent published for unlisted host")
 	}
@@ -173,6 +182,7 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 	if !handled {
 		t.Fatal("resolveHostApproval did not handle the host decision")
 	}
+
 	if err != nil {
 		t.Fatalf("resolveHostApproval: %v", err)
 	}
@@ -194,9 +204,11 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
 	status := sess.Status
 	sess.Unlock()
+
 	if leftover != 0 {
 		t.Fatalf("pending host approvals after resolve = %d, want 0", leftover)
 	}
+
 	if status != api.StatusIdle {
 		t.Fatalf("status after resolve = %s, want idle", status)
 	}
@@ -209,6 +221,7 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 		sess := newHostApprovalSession(t, &askingPermManager{}, pub)
 
 		const racers = 4
+
 		results := make(chan bool, racers)
 		for range racers {
 			go func() {
@@ -227,21 +240,26 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 
 		var reqID string
 		prompts := 0
+
 		for _, ev := range pub.recorded() {
 			if e, ok := permissionRequested(ev); ok {
 				prompts++
 				reqID = e.Permissions[0].ID
 			}
 		}
+
 		if prompts != 1 || reqID == "" {
 			t.Fatalf("expected exactly 1 prompt before resolution, got prompts=%d reqID=%q", prompts, reqID)
 		}
 
-		if _, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowSession}); err != nil {
+		if _, err := sess.resolveHostApproval(
+			api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowSession},
+		); err != nil {
 			t.Fatalf("resolveHostApproval: %v", err)
 		}
 
 		synctest.Wait()
+
 		for range racers {
 			select {
 			case ok := <-results:
@@ -254,11 +272,13 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 		}
 
 		prompts = 0
+
 		for _, ev := range pub.recorded() {
 			if _, ok := permissionRequested(ev); ok {
 				prompts++
 			}
 		}
+
 		if prompts != 1 {
 			t.Fatalf("single-flight violated: %d prompts for one host", prompts)
 		}
@@ -273,12 +293,14 @@ func TestHostApprovalNonInteractiveRefuses(t *testing.T) {
 	if allow || err == nil {
 		t.Fatalf("requestHostApproval = (%v, %v), want refusal with error", allow, err)
 	}
+
 	if !strings.Contains(err.Error(), "no client is attached") {
 		t.Fatalf("error = %v, want no-client-attached refusal", err)
 	}
 	sess.Lock()
 	pending := len(sess.hostApprovals)
 	sess.Unlock()
+
 	if pending != 0 {
 		t.Fatalf("pending approvals = %d, want 0", pending)
 	}
@@ -286,6 +308,7 @@ func TestHostApprovalNonInteractiveRefuses(t *testing.T) {
 
 func TestHostApprovalSilentDeny(t *testing.T) {
 	sess := newHostApprovalSession(t, &denyingPermManager{}, nil)
+
 	allow, err := sess.requestHostApproval(context.Background(), "blocked.example.com", 443)
 	if allow || err != nil {
 		t.Fatalf("requestHostApproval = (%v, %v), want (false, nil) silent deny", allow, err)
@@ -308,6 +331,7 @@ func TestHostApprovalKeepsTurnRunning(t *testing.T) {
 	sess.Unlock()
 
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(context.Background(), "turn.example.com", 443)
 		result <- err
@@ -323,6 +347,7 @@ func TestHostApprovalKeepsTurnRunning(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no prompt published")
 	}
@@ -332,23 +357,31 @@ func TestHostApprovalKeepsTurnRunning(t *testing.T) {
 	status := sess.Status
 	waiting := sess.waitingForInteractionLocked()
 	sess.Unlock()
+
 	if !running {
 		t.Fatal("Running cleared while host approval pending mid-turn")
 	}
+
 	if status != api.StatusWaitingPermission {
 		t.Fatalf("status during prompt = %s, want waiting_permission", status)
 	}
+
 	if !waiting {
 		t.Fatal("waitingForInteractionLocked false while host approval pending")
 	}
 	// A plain user turn must not start on top of the pending approval.
-	if startErr := sess.startTurn(harness.Input{Message: message.NewUser(&message.TextBlock{Text: "hello"})}); startErr == nil {
+	if startErr := sess.startTurn(
+		harness.Input{Message: message.NewUser(&message.TextBlock{Text: "hello"})},
+	); startErr == nil {
 		t.Fatal("startTurn accepted a new user turn while a host approval is pending")
 	}
 
-	if _, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce}); err != nil {
+	if _, err := sess.resolveHostApproval(
+		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce},
+	); err != nil {
 		t.Fatalf("resolveHostApproval: %v", err)
 	}
+
 	if err := <-result; err != nil {
 		t.Fatalf("requestHostApproval: %v", err)
 	}
@@ -357,9 +390,11 @@ func TestHostApprovalKeepsTurnRunning(t *testing.T) {
 	running = sess.Running
 	status = sess.Status
 	sess.Unlock()
+
 	if !running {
 		t.Fatal("Running cleared after resolving a mid-turn approval")
 	}
+
 	if status != api.StatusExecuting {
 		t.Fatalf("status after resolve = %s, want executing (prompting turn still live)", status)
 	}
@@ -388,6 +423,7 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 	sess.Unlock()
 
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(context.Background(), "ended.example.com", 443)
 		result <- err
@@ -403,6 +439,7 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no prompt published")
 	}
@@ -415,9 +452,12 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 	sess.Unlock()
 	close(done)
 
-	if _, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionReject}); err != nil {
+	if _, err := sess.resolveHostApproval(
+		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionReject},
+	); err != nil {
 		t.Fatalf("resolveHostApproval: %v", err)
 	}
+
 	if err := <-result; err != nil {
 		t.Fatalf("requestHostApproval: %v", err)
 	}
@@ -427,6 +467,7 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 		sess.Lock()
 		status := sess.Status
 		sess.Unlock()
+
 		if status == api.StatusIdle {
 			return
 		}
@@ -444,6 +485,7 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 	sess := newHostApprovalSession(t, &askingPermManager{}, pub)
 
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(context.Background(), "closing.example.com", 443)
 		result <- err
@@ -459,6 +501,7 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no prompt published")
 	}
@@ -480,6 +523,7 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 // session policy refresh picks the entry up.
 func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 	workDir := t.TempDir()
+
 	mgr, err := sandboxcfg.New(sandboxcfg.Config{
 		WorkDir:     workDir,
 		GlobalPath:  filepath.Join(t.TempDir(), "global-sandbox.json"),
@@ -493,6 +537,7 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 	sess.sandboxCfg = mgr
 
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(context.Background(), "grant.example.com", 443)
 		result <- err
@@ -509,6 +554,7 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no prompt published")
 	}
@@ -521,9 +567,11 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 	if !handled {
 		t.Fatal("decision not routed to host approval")
 	}
+
 	if err != nil {
 		t.Fatalf("resolveHostApproval: %v", err)
 	}
+
 	if err := <-result; err != nil {
 		t.Fatalf("requestHostApproval: %v", err)
 	}
@@ -533,11 +581,13 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
+
 	for _, d := range got.Network.AllowedDomains {
 		if d == "grant.example.com" {
 			found = true
 		}
 	}
+
 	if !found {
 		t.Fatalf("project sandbox.json allowedDomains = %v, want grant.example.com", got.Network.AllowedDomains)
 	}
@@ -554,6 +604,7 @@ func TestHostApprovalInvalidDecisionSurfaces(t *testing.T) {
 	sess := newHostApprovalSession(t, perm, nil)
 
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(context.Background(), "fail.example.com", 443)
 		result <- err
@@ -570,6 +621,7 @@ func TestHostApprovalInvalidDecisionSurfaces(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("no prompt published")
 	}
@@ -578,6 +630,7 @@ func TestHostApprovalInvalidDecisionSurfaces(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "apply boom") {
 		t.Fatalf("resolveHostApproval error = %v, want wrapped ApplyDecision failure", err)
 	}
+
 	if proxyErr := <-result; proxyErr == nil || !strings.Contains(proxyErr.Error(), "apply boom") {
 		t.Fatalf("proxy callback error = %v, want wrapped ApplyDecision failure", proxyErr)
 	}
@@ -617,12 +670,15 @@ func (r *scriptedReviewer) Review(ctx context.Context, req permreview.ReviewRequ
 	r.request = append(r.request, req)
 	gate := r.gate
 	r.mu.Unlock()
+
 	if first && gate != nil {
 		r.gateOnce.Do(func() { <-gate })
 	}
+
 	if !r.approve {
 		return permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonDeferred}
 	}
+
 	return permreview.Result{
 		Verdict:    permreview.VerdictApproveOnce,
 		ReasonCode: permreview.ReasonApproved,
@@ -639,6 +695,7 @@ func (r *scriptedReviewer) Review(ctx context.Context, req permreview.ReviewRequ
 func (r *scriptedReviewer) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	return r.calls
 }
 
@@ -654,9 +711,11 @@ func TestHostApprovalAutoReviewerApproves(t *testing.T) {
 	if err != nil || !allow {
 		t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", allow, err)
 	}
+
 	if rev.count() != 1 {
 		t.Fatalf("reviewer calls = %d, want 1", rev.count())
 	}
+
 	if _, ok := permissionRequested(firstEvent(pub, permissionRequested)); ok {
 		t.Fatal("reviewer approval must not publish PermissionRequestedEvent")
 	}
@@ -664,12 +723,15 @@ func TestHostApprovalAutoReviewerApproves(t *testing.T) {
 	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
 	status := sess.Status
 	sess.Unlock()
+
 	if leftover != 0 {
 		t.Fatalf("pending host approvals after auto-approve = %d, want 0", leftover)
 	}
+
 	if status == api.StatusWaitingPermission {
 		t.Fatal("auto-approve must never flip status to waiting-permission")
 	}
+
 	applied := perm.appliedDecisions()
 	if len(applied) != 1 || applied[0].Kind != api.DecisionAllowOnce {
 		t.Fatalf("ApplyDecision calls = %+v, want one AllowOnce (no rule persisted)", applied)
@@ -688,6 +750,7 @@ func TestHostApprovalAutoReviewerDefersPromptsHuman(t *testing.T) {
 		err   error
 	}
 	result := make(chan verdict, 1)
+
 	go func() {
 		allow, err := sess.requestHostApproval(context.Background(), "exfil.example.com", 443)
 		result <- verdict{allow, err}
@@ -703,12 +766,17 @@ func TestHostApprovalAutoReviewerDefersPromptsHuman(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if reqID == "" {
 		t.Fatal("deferred review must fall through to a human prompt")
 	}
-	if _, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce}); err != nil {
+
+	if _, err := sess.resolveHostApproval(
+		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce},
+	); err != nil {
 		t.Fatalf("resolveHostApproval: %v", err)
 	}
+
 	select {
 	case v := <-result:
 		if v.err != nil || !v.allow {
@@ -733,6 +801,7 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 			allow bool
 			err   error
 		}
+
 		results := make(chan hostVerdict, burst)
 		for range burst {
 			go func() {
@@ -743,11 +812,13 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 		// Wait until the owner is blocked on rev.gate and all burst connections
 		// have coalesced onto the shared waiter, and verify State.Clone hides silent reviews.
 		synctest.Wait()
+
 		if cloned := sess.Clone().PendingPermissions; len(cloned) != 0 {
 			t.Fatalf("State.Clone leaked silent Phase-1 host review into PendingPermissions: %+v", cloned)
 		}
 		close(rev.gate)
 		synctest.Wait()
+
 		for range burst {
 			select {
 			case v := <-results:
@@ -758,12 +829,14 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 				t.Fatal("burst request did not finish")
 			}
 		}
+
 		if got := rev.count(); got != 1 {
 			t.Fatalf("reviewer calls = %d, want single-flight 1", got)
 		}
 		sess.Lock()
 		leftover := len(sess.hostApprovals) + sess.hostApprovalActive
 		sess.Unlock()
+
 		if leftover != 0 {
 			t.Fatalf("pending host approvals after burst = %d, want 0", leftover)
 		}
@@ -781,12 +854,14 @@ func TestHostApprovalAutoDeferHeadlessRefuses(t *testing.T) {
 	if allow || err == nil {
 		t.Fatalf("requestHostApproval = (%v, %v), want refusal with error", allow, err)
 	}
+
 	if !strings.Contains(err.Error(), "no client is attached") {
 		t.Fatalf("error = %v, want no-client refusal", err)
 	}
 	sess.Lock()
 	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
 	sess.Unlock()
+
 	if leftover != 0 {
 		t.Fatalf("pending host approvals after headless refusal = %d, want 0", leftover)
 	}
@@ -802,6 +877,7 @@ func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
+
 	go func() {
 		_, err := sess.requestHostApproval(ctx, "cancel.example.com", 443)
 		result <- err
@@ -822,6 +898,7 @@ func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("requestHostApproval did not exit on cancel")
 	}
+
 	if _, ok := permissionRequested(firstEvent(pub, permissionRequested)); ok {
 		t.Fatal("canceled review must not publish a late PermissionRequestedEvent")
 	}
@@ -839,6 +916,7 @@ func (r *metricsRecordingReviewer) Review(ctx context.Context, req permreview.Re
 		Decision:     "system",
 		Duration:     15 * time.Millisecond,
 	})
+
 	return permreview.Result{
 		Verdict:    permreview.VerdictApproveOnce,
 		ReasonCode: permreview.ReasonApproved,
@@ -857,11 +935,13 @@ func (r *metricsRecordingReviewer) Review(ctx context.Context, req permreview.Re
 
 func TestHostApprovalAutoReviewScopesMetricsToSession(t *testing.T) {
 	ctx := context.Background()
+
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "daemon.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+
 	mStore, err := metrics.NewStore(ctx, db, log.Default())
 	if err != nil {
 		t.Fatal(err)
@@ -879,10 +959,12 @@ func TestHostApprovalAutoReviewScopesMetricsToSession(t *testing.T) {
 	if err != nil || !allow {
 		t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", allow, err)
 	}
+
 	usage, err := live.SessionUsage(ctx, sess.ID)
 	if err != nil {
 		t.Fatalf("SessionUsage: %v", err)
 	}
+
 	if usage.Review == nil || usage.Review.Reviews != 1 || usage.Review.Approved != 1 {
 		t.Fatalf("SessionUsage.Review = %+v, want 1 approved proxy review scoped to %q", usage.Review, sess.ID)
 	}
@@ -894,5 +976,6 @@ func firstEvent(pub *observingPublisher, match func(broker.Event) (*api.Permissi
 			return ev
 		}
 	}
+
 	return nil
 }

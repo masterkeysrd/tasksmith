@@ -28,16 +28,20 @@ func TestSameOrigin(t *testing.T) {
 
 func TestCheckSameOriginRedirect(t *testing.T) {
 	original := &http.Request{URL: &url.URL{Scheme: "https", Host: "example.com"}}
+
 	via := make([]*http.Request, 10)
 	for i := range via {
 		via[i] = original
 	}
+
 	if err := CheckSameOriginRedirect(original, via[:9]); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := CheckSameOriginRedirect(original, via); err == nil {
 		t.Fatal("allowed tenth redirect")
 	}
+
 	other := &http.Request{URL: &url.URL{Scheme: "https", Host: "other.example.com"}}
 	if err := CheckSameOriginRedirect(other, via[:1]); err == nil {
 		t.Fatal("allowed cross-origin redirect")

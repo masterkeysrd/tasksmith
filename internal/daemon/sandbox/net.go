@@ -37,6 +37,7 @@ func newSandboxNet(s *session) *sandboxNet {
 	n.client = &http.Client{
 		Transport: n.transport,
 	}
+
 	return n
 }
 
@@ -57,12 +58,14 @@ func checkHostPolicy(policy NetworkPolicy, rawHost, normalizedHost string) error
 	// 2. Check AllowedHosts if non-empty.
 	if len(policy.AllowedHosts) > 0 {
 		allowed := false
+
 		for _, pattern := range policy.AllowedHosts {
 			if matchHostPattern(normalizedHost, pattern) {
 				allowed = true
 				break
 			}
 		}
+
 		if !allowed {
 			return fmt.Errorf("%w: %q is not in allowed_hosts", ErrHostBlocked, rawHost)
 		}
@@ -73,6 +76,7 @@ func checkHostPolicy(policy NetworkPolicy, rawHost, normalizedHost string) error
 		if !policy.AllowLoopback && (ip.IsLoopback() || ip.IsUnspecified()) {
 			return fmt.Errorf("%w: %s", ErrLoopbackBlocked, ip.String())
 		}
+
 		return nil
 	}
 
@@ -104,6 +108,7 @@ func (n *sandboxNet) ValidateURL(rawURL string) (*url.URL, error) {
 	}
 
 	rawHost := u.Hostname()
+
 	normalizedHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rawHost), "."))
 	if normalizedHost == "" {
 		return nil, fmt.Errorf("%w: missing host", ErrInvalidURL)
@@ -121,6 +126,7 @@ func (n *sandboxNet) DialContext(ctx context.Context, network, addr string) (net
 	if n.s.isClosed() {
 		return nil, ErrSandboxClosed
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -152,26 +158,35 @@ func (n *sandboxNet) DialContext(ctx context.Context, network, addr string) (net
 	if err != nil {
 		return nil, err
 	}
+
 	if len(ipAddrs) == 0 {
 		return nil, fmt.Errorf("sandbox: no IP addresses resolved for %q", host)
 	}
 
 	for _, ipAddr := range ipAddrs {
 		if !policy.AllowLoopback && (ipAddr.IP.IsLoopback() || ipAddr.IP.IsUnspecified()) {
-			return nil, fmt.Errorf("%w: host %q resolved to loopback/unspecified IP %s", ErrLoopbackBlocked, host, ipAddr.IP.String())
+			return nil, fmt.Errorf(
+				"%w: host %q resolved to loopback/unspecified IP %s",
+				ErrLoopbackBlocked,
+				host,
+				ipAddr.IP.String(),
+			)
 		}
 	}
 
 	// Dial the first reachable resolved IP directly to prevent TOCTOU DNS rebinding.
 	var lastErr error
+
 	for _, ipAddr := range ipAddrs {
 		target := net.JoinHostPort(ipAddr.IP.String(), port)
+
 		conn, dialErr := n.dialer.DialContext(ctx, network, target)
 		if dialErr == nil {
 			return conn, nil
 		}
 		lastErr = dialErr
 	}
+
 	return nil, lastErr
 }
 
@@ -192,17 +207,21 @@ func matchHostPattern(host, rawPattern string) bool {
 	if pattern == "" {
 		return false
 	}
+
 	if pattern == "*" {
 		return true
 	}
+
 	if host == pattern {
 		return true
 	}
+
 	if strings.HasPrefix(pattern, "*.") {
 		suffix := pattern[1:] // ".example.com"
 		if len(host) > len(suffix) && strings.HasSuffix(host, suffix) {
 			return true
 		}
 	}
+
 	return false
 }

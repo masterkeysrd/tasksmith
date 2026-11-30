@@ -15,6 +15,7 @@ var DaemonAlert = trail.SimpleFC("DaemonAlert", func() trail.Node {
 	if store.UseHasActiveSlot() {
 		return nil
 	}
+
 	status := store.UseDaemonStatus()
 	if status == "" || status == store.DaemonConnected {
 		return nil

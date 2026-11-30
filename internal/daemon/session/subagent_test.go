@@ -34,6 +34,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	ctx := context.Background()
 	db, ws, gw, pub, mgr := setupTestEnv(t, nil)
 	t.Cleanup(func() { _ = mgr.Close() })
+
 	st, err := NewStore(ctx, db)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
@@ -85,9 +86,11 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("st.Get child failed: %v", err)
 	}
+
 	if loadedChild.ParentID != rootSess.ID {
 		t.Errorf("loadedChild.ParentID = %q, want %q", loadedChild.ParentID, rootSess.ID)
 	}
+
 	if loadedChild.WorkDir != ws.RootDir() {
 		t.Errorf("loadedChild.WorkDir = %q, want %q", loadedChild.WorkDir, ws.RootDir())
 	}
@@ -97,6 +100,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("st.List failed: %v", err)
 	}
+
 	if len(all) < 2 {
 		t.Fatalf("expected at least 2 sessions, got %d", len(all))
 	}
@@ -106,6 +110,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("st.List with ParentID failed: %v", err)
 	}
+
 	if len(children) != 1 || children[0].ID != childSess.ID {
 		t.Fatalf("expected 1 child session with id %q, got %d", childSess.ID, len(children))
 	}
@@ -114,6 +119,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("st.List with empty ParentID failed: %v", err)
 	}
+
 	if len(roots) != 1 || roots[0].ID != rootSess.ID {
 		t.Fatalf("expected 1 root session with id %q, got %d", rootSess.ID, len(roots))
 	}
@@ -122,6 +128,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("st.List with nonexistent ParentID failed: %v", err)
 	}
+
 	if len(none) != 0 {
 		t.Fatalf("expected 0 sessions for nonexistent parent, got %d", len(none))
 	}
@@ -165,17 +172,21 @@ func TestSessionChildManagement(t *testing.T) {
 	if child1.PermManager == nil {
 		t.Fatalf("expected non-nil child.PermManager")
 	}
+
 	if child1.PermManager == parent.PermManager {
 		t.Errorf("expected child.PermManager to be a scoped ForSubagent view, got identical pointer")
 	}
+
 	if err := parent.PermManager.AddAllow("bash(go test *)"); err != nil {
 		t.Fatalf("parent.PermManager.AddAllow: %v", err)
 	}
+
 	if got := child1.PermManager.Permissions().Allow; len(got) != 1 || got[0] != "bash(go test *)" {
 		t.Errorf("expected child.PermManager to share session allow rules with parent, got %v", got)
 	}
 
 	parent.AddChild(child1)
+
 	if len(parent.Children()) != 1 {
 		t.Fatalf("expected 1 child, got %d", len(parent.Children()))
 	}
@@ -188,12 +199,14 @@ func TestSessionChildManagement(t *testing.T) {
 	if child1.Parent() != parent {
 		t.Errorf("child1.Parent() != parent")
 	}
+
 	if child1.ParentID != parent.ID {
 		t.Errorf("child1.ParentID = %q, want %q", child1.ParentID, parent.ID)
 	}
 
 	// Remove child
 	parent.RemoveChild(child1.ID)
+
 	if len(parent.Children()) != 0 {
 		t.Fatalf("expected 0 children after remove, got %d", len(parent.Children()))
 	}
@@ -239,9 +252,11 @@ func TestToAPISessionSubagents(t *testing.T) {
 	if len(apiParent.Subagents) != 1 {
 		t.Fatalf("expected 1 subagent in API session, got %d", len(apiParent.Subagents))
 	}
+
 	if apiParent.Subagents[0].ID != child.ID {
 		t.Errorf("apiParent.Subagents[0].ID = %q, want %q", apiParent.Subagents[0].ID, child.ID)
 	}
+
 	if apiParent.Subagents[0].ParentID != parent.ID {
 		t.Errorf("apiParent.Subagents[0].ParentID = %q, want %q", apiParent.Subagents[0].ParentID, parent.ID)
 	}
@@ -290,9 +305,11 @@ func TestRenderSystemPromptSubagentContext(t *testing.T) {
 	if !strings.Contains(childPrompt, "<subagent_context>") {
 		t.Fatalf("child session prompt must contain <subagent_context>, got:\n%s", childPrompt)
 	}
+
 	if !strings.Contains(childPrompt, childSess.ID) {
 		t.Errorf("child prompt should contain session ID %q", childSess.ID)
 	}
+
 	if !strings.Contains(childPrompt, "explore") {
 		t.Errorf("child prompt should contain agent name 'explore'")
 	}
@@ -305,10 +322,12 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 
 	// A workspace with an AGENTS.md project context file whose Markdown body
 	// populates the Context instructions.
-	const agentsMd = "---\napiVersion: warp/v1alpha1\nkind: Context\nmetadata:\n  name: root-context\n---\nUse tabs for Go indentation and always run gofmt.\n"
+	const agentsMd = "---\napiVersion: warp/v1alpha1\nkind: Context\nmetadata:\n  name: root-context\n---\n" +
+		"Use tabs for Go indentation and always run gofmt.\n"
 	if err := os.WriteFile(filepath.Join(ws.RootDir(), "AGENTS.md"), []byte(agentsMd), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("ws.Reload: %v", err)
 	}
@@ -346,6 +365,7 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 	if !strings.Contains(childPrompt, "<project_context") {
 		t.Fatalf("explore prompt must contain <project_context> block, got:\n%s", childPrompt)
 	}
+
 	if !strings.Contains(childPrompt, "Use tabs for Go indentation and always run gofmt.") {
 		t.Errorf("explore prompt must contain AGENTS.md instructions, got:\n%s", childPrompt)
 	}
@@ -382,10 +402,12 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when agent is empty")
 	}
+
 	_, err = parent.InvokeSubagent(ctx, api.InvokeAgentInput{Agent: "explore", Prompt: "Prompt"})
 	if err == nil {
 		t.Fatal("expected error when title is empty")
 	}
+
 	_, err = parent.InvokeSubagent(ctx, api.InvokeAgentInput{Agent: "explore", Title: "Title"})
 	if err == nil {
 		t.Fatal("expected error when prompt is empty")
@@ -401,6 +423,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokeSubagent failed: %v", err)
 	}
+
 	if out.SessionID == "" || out.Status != "running" {
 		t.Fatalf("unexpected InvokeSubagent output: %+v", out)
 	}
@@ -410,6 +433,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if len(children) != 1 {
 		t.Fatalf("expected 1 child, got %d", len(children))
 	}
+
 	child := children[0]
 	if child.ID != out.SessionID {
 		t.Errorf("child.ID = %q, want %q", child.ID, out.SessionID)
@@ -427,6 +451,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ManageSubagents list failed: %v", err)
 	}
+
 	if len(listOut.Agents) != 1 || listOut.Agents[0].SessionID != child.ID {
 		t.Fatalf("unexpected list output: %+v", listOut)
 	}
@@ -436,6 +461,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ManageSubagents status failed: %v", err)
 	}
+
 	if statusOut.SessionID != child.ID || statusOut.Status != string(api.StatusIdle) {
 		t.Errorf("unexpected status output: %+v", statusOut)
 	}
@@ -445,6 +471,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ManageSubagents kill failed: %v", err)
 	}
+
 	if killOut.SessionID != child.ID {
 		t.Errorf("killOut.SessionID = %q, want %q", killOut.SessionID, child.ID)
 	}
@@ -468,8 +495,10 @@ func TestSubagentStatusWithoutStreamEvents(t *testing.T) {
 	for _, spawn := range []string{"invoke_agent", "delegated command"} {
 		t.Run(spawn, func(t *testing.T) {
 			ctx := t.Context()
+
 			_, _, _, pub, mgr := setupTestEnv(t, &fakeProvider{})
 			defer closeTestResource(t, mgr)
+
 			parent, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Parent"})
 			if err != nil {
 				t.Fatal(err)
@@ -488,9 +517,11 @@ func TestSubagentStatusWithoutStreamEvents(t *testing.T) {
 					Name: "explore", Message: message.NewUserText("Find interfaces"),
 				})
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			children := parent.Children()
 			if len(children) != 1 {
 				t.Fatalf("got %d children, want 1", len(children))
@@ -499,28 +530,38 @@ func TestSubagentStatusWithoutStreamEvents(t *testing.T) {
 			assertUpdates := func(want api.SessionStatus) {
 				t.Helper()
 				var globalStatus, parentStatus api.SessionStatus
+
 				for _, rec := range pub.recordedRecords() {
 					ev, ok := rec.event.(api.SessionUpdatedEvent)
 					if !ok {
 						continue
 					}
+
 					switch rec.topic {
 					case api.TopicSessions:
 						if ev.Session.ID == child.ID {
 							globalStatus = ev.Session.Status
 						}
 					case api.SessionStreamTopic(parent.ID):
-						if ev.Session.ID == parent.ID && len(ev.Session.Subagents) == 1 && ev.Session.Subagents[0].ID == child.ID {
+						if ev.Session.ID == parent.ID && len(ev.Session.Subagents) == 1 &&
+							ev.Session.Subagents[0].ID == child.ID {
 							parentStatus = ev.Session.Subagents[0].Status
 						}
 					}
 				}
+
 				if globalStatus != want || parentStatus != want {
-					t.Errorf("global status = %q, parent snapshot status = %q; want %q", globalStatus, parentStatus, want)
+					t.Errorf(
+						"global status = %q, parent snapshot status = %q; want %q",
+						globalStatus,
+						parentStatus,
+						want,
+					)
 				}
 			}
 			assertUpdates(api.StatusThinking)
 			pub.reset()
+
 			if err := child.Cancel(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -586,21 +627,26 @@ func TestChildTurnCompletionNotification(t *testing.T) {
 	}
 
 	var foundSubagentCompleted bool
+
 	for _, m := range state.Messages {
 		if user, ok := m.(*message.User); ok && harness.SystemKindOf(user) == harness.SystemKindSubagent {
 			foundSubagentCompleted = true
+
 			text := user.GetContent().Text()
 			if !strings.Contains(text, "<subagent_completed") {
 				t.Errorf("expected <subagent_completed> XML tag, got: %s", text)
 			}
+
 			if !strings.Contains(text, child.ID) {
 				t.Errorf("expected session_id %q in completion text: %s", child.ID, text)
 			}
+
 			if !strings.Contains(text, "Found 5 components.") {
 				t.Errorf("expected child output in completion text: %s", text)
 			}
 		}
 	}
+
 	if !foundSubagentCompleted {
 		t.Fatal("expected parent harness state messages to receive subagent completion message")
 	}
@@ -620,8 +666,10 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 			for _, m := range req.Messages {
 				promptText += m.GetContent().Text() + "\n"
 			}
+
 			if strings.Contains(promptText, "SUBAGENT_BG_WORK") {
 				childOnce.Do(func() { close(childStarted) })
+
 				select {
 				case <-releaseChild:
 					return []string{"Background exploration finished."}, uuid.NewString(), nil
@@ -629,11 +677,16 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 					return nil, "", callCtx.Err()
 				}
 			}
-			if strings.Contains(promptText, "PARENT_CANCEL_TARGET") && !strings.Contains(promptText, "<subagent_completed") && !blockedParent.Swap(true) {
+
+			if strings.Contains(promptText, "PARENT_CANCEL_TARGET") &&
+				!strings.Contains(promptText, "<subagent_completed") &&
+				!blockedParent.Swap(true) {
 				close(parentStarted)
 				<-callCtx.Done()
+
 				return nil, "", callCtx.Err()
 			}
+
 			return []string{"Processed background subagent result."}, uuid.NewString(), nil
 		},
 	}
@@ -670,6 +723,7 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 	if !ok {
 		t.Fatalf("child not found in parent")
 	}
+
 	if child.IsCommandDelegated() {
 		t.Fatal("invoke_agent child must not be marked CommandDelegated")
 	}
@@ -687,14 +741,17 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 	child.Lock()
 	childRunning := child.Running
 	child.Unlock()
+
 	if !childRunning {
 		t.Fatal("expected invoke_agent subagent to keep running after parent.Cancel")
 	}
 
 	close(releaseChild)
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait: %v", err)
 	}
+
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
@@ -704,12 +761,14 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 		t.Fatalf("parent.Harness.LoadState: %v", err)
 	}
 	var sawCompleted bool
+
 	for _, m := range state.Messages {
 		if u, ok := m.(*message.User); ok && harness.SystemKindOf(u) == harness.SystemKindSubagent &&
 			strings.Contains(u.GetContent().Text(), "Background exploration finished.") {
 			sawCompleted = true
 		}
 	}
+
 	if !sawCompleted {
 		t.Fatal("expected surviving invoke_agent subagent to deliver <subagent_completed> to parent")
 	}
@@ -724,6 +783,7 @@ func TestChildTurnErrorNotification(t *testing.T) {
 			if count == 1 {
 				return nil, "", errors.New("simulated subagent failure")
 			}
+
 			return []string{"Noted subagent failure"}, uuid.NewString(), nil
 		},
 	}
@@ -774,24 +834,30 @@ func TestChildTurnErrorNotification(t *testing.T) {
 	}
 
 	var foundSubagentFailed bool
+
 	for _, m := range state.Messages {
 		if user, ok := m.(*message.User); ok && harness.SystemKindOf(user) == harness.SystemKindSubagent {
 			foundSubagentFailed = true
+
 			text := user.GetContent().Text()
 			if !strings.Contains(text, "<subagent_completed") {
 				t.Errorf("expected <subagent_completed> XML tag, got: %s", text)
 			}
+
 			if !strings.Contains(text, `status="failed"`) {
 				t.Errorf("expected status=\"failed\" in completion text: %s", text)
 			}
+
 			if !strings.Contains(text, child.ID) {
 				t.Errorf("expected session_id %q in completion text: %s", child.ID, text)
 			}
+
 			if !strings.Contains(text, "simulated subagent failure") {
 				t.Errorf("expected error details in completion text: %s", text)
 			}
 		}
 	}
+
 	if !foundSubagentFailed {
 		t.Fatal("expected parent harness state messages to receive subagent error message")
 	}
@@ -810,6 +876,7 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 
 	// Initialize git repo in workspace root so git worktree add succeeds
 	wsDir := ws.RootDir()
+
 	cmds := [][]string{
 		{"git", "-C", wsDir, "init"},
 		{"git", "-C", wsDir, "config", "user.name", "Test"},
@@ -845,14 +912,17 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		var treeDir, root, id string
+
 		parent.onUpdate = func(_ context.Context, child *Session) error {
 			treeDir, root, id = child.WorkDir, child.Root, child.ID
 			if err := child.CheckpointTo(ctx, store); err != nil {
 				return err
 			}
+
 			return errors.New("registration failed")
 		}
 		defer func() { parent.onUpdate = nil }()
+
 		_, err = parent.InvokeSubagent(ctx, api.InvokeAgentInput{
 			Agent:     "explore",
 			Title:     "failed",
@@ -862,19 +932,23 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 		if err == nil || treeDir == "" || len(parent.Children()) != 0 {
 			t.Fatalf("unexpected registration result: %v", err)
 		}
+
 		if _, err := store.Get(ctx, id); !errors.Is(err, ErrSessionNotFound) {
 			t.Fatalf("persisted child after rollback: %v", err)
 		}
+
 		for _, path := range []string{treeDir, root} {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("rollback left %q: %v", path, err)
 			}
 		}
+
 		out, err := exec.CommandContext(ctx, "git", "-C", wsDir, "worktree", "list", "--porcelain").Output()
 		if err != nil || strings.Contains(string(out), treeDir) {
 			t.Fatalf("git registry after rollback: %s, %v", out, err)
 		}
 	})
+
 	out, err := parent.InvokeSubagent(ctx, api.InvokeAgentInput{
 		Agent:     "explore",
 		Title:     "Worktree Task",
@@ -888,9 +962,11 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 	if out.WorkDir == wsDir {
 		t.Fatalf("expected isolated worktree dir, got workspace root %s", out.WorkDir)
 	}
+
 	if !strings.Contains(out.WorkDir, "trees") {
 		t.Fatalf("expected worktree path to contain 'trees', got %s", out.WorkDir)
 	}
+
 	if fi, err := os.Stat(out.WorkDir); err != nil || !fi.IsDir() {
 		t.Fatalf("worktree dir %s does not exist or is not a dir: %v", out.WorkDir, err)
 	}
@@ -899,6 +975,7 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 	if !ok {
 		t.Fatalf("child not found in parent")
 	}
+
 	if child.WorkDir != out.WorkDir {
 		t.Errorf("child.WorkDir = %s, want %s", child.WorkDir, out.WorkDir)
 	}
@@ -909,10 +986,12 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 
 func wsPermManager(t *testing.T, ws *workspace.Workspace) permissions.Manager {
 	t.Helper()
+
 	m, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatalf("permissions.New: %v", err)
 	}
+
 	return m
 }
 
@@ -938,6 +1017,7 @@ func TestUpdateActivityFromThoughtAndGenerating(t *testing.T) {
 
 	// Root session should immediately return without setting Activity
 	root.updateActivityFromThought("Thinking about steps...")
+
 	if root.Activity != "" {
 		t.Fatalf("expected root session Activity to remain empty, got %q", root.Activity)
 	}
@@ -974,6 +1054,7 @@ func TestUpdateActivityFromThoughtAndGenerating(t *testing.T) {
 	child.Lock()
 	genAct := child.Activity
 	child.Unlock()
+
 	if genAct != "Generating" {
 		t.Fatalf("expected child Activity 'Generating', got %q", genAct)
 	}
@@ -1007,7 +1088,13 @@ func TestInvokeSubagentDoesNotLeakAgentPoliciesToParent(t *testing.T) {
 	defer func() { _ = parent.Close() }()
 
 	bashPlan := &tools.Plan{ToolName: "bash", Action: api.ActionExec, Safety: api.SafetySafe, Target: "go version"}
-	invokePlan := &tools.Plan{ToolName: "invoke_agent", Action: api.ActionRead, Safety: api.SafetySafe, Target: "general", ReadOnly: true}
+	invokePlan := &tools.Plan{
+		ToolName: "invoke_agent",
+		Action:   api.ActionRead,
+		Safety:   api.SafetySafe,
+		Target:   "general",
+		ReadOnly: true,
+	}
 
 	if dec, _, err := parent.PermManager.Evaluate(bashPlan); err != nil || dec != tools.AccessAllow {
 		t.Fatalf("expected parent to allow bash before spawning explore, got %v (err=%v)", dec, err)
@@ -1038,6 +1125,7 @@ func TestInvokeSubagentDoesNotLeakAgentPoliciesToParent(t *testing.T) {
 	if dec, _, err := parent.PermManager.Evaluate(bashPlan); err != nil || dec != tools.AccessAllow {
 		t.Fatalf("expected parent to still allow bash after spawning explore, got %v (err=%v)", dec, err)
 	}
+
 	if dec, _, err := parent.PermManager.Evaluate(invokePlan); err != nil || dec != tools.AccessAllow {
 		t.Fatalf("expected parent to still allow invoke_agent after spawning explore, got %v (err=%v)", dec, err)
 	}
@@ -1053,14 +1141,18 @@ func setupTierTestEnv(t *testing.T) (*workspace.Workspace, *models.Catalog) {
 	testutils.SetupXDG(t, "tasksmith-tier-test")
 
 	wsDir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: tiers\nspec:\n  defaultProvider: fake\n  defaultModels:\n    completion: fake/fake-balanced-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: tiers\nspec:\n" +
+		"  defaultProvider: fake\n  defaultModels:\n    completion: fake/fake-balanced-model\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	provDir := filepath.Join(wsDir, ".agents", "providers")
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	prov := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -1089,10 +1181,12 @@ spec:
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
+
 	return ws, cat
 }
 
@@ -1111,13 +1205,38 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 	}{
 		{name: "unassigned review alias falls through to @smart", agent: "code-reviewer", want: "fake/fake-fast-model"},
 		{name: "explore defaults to @fast", agent: "explore", want: "fake/fake-fast-model"},
-		{name: "explicit @inherit uses parent model", agent: "explore", requested: "@inherit", want: "fake/fake-balanced-model"},
-		{name: "@inherit is case-insensitive", agent: "explore", requested: "@INHERIT", want: "fake/fake-balanced-model"},
+		{
+			name:      "explicit @inherit uses parent model",
+			agent:     "explore",
+			requested: "@inherit",
+			want:      "fake/fake-balanced-model",
+		},
+		{
+			name:      "@inherit is case-insensitive",
+			agent:     "explore",
+			requested: "@INHERIT",
+			want:      "fake/fake-balanced-model",
+		},
 		{name: "alias in allowlist canonicalizes", agent: "explore", requested: "@fast", want: "fake/fake-fast-model"},
-		{name: "provider-scoped alias canonicalizes", agent: "explore", requested: "fake/@fast", want: "fake/fake-fast-model"},
-		{name: "canonical id matches allowlist entry", agent: "explore", requested: "fake/fake-fast-model", want: "fake/fake-fast-model"},
+		{
+			name:      "provider-scoped alias canonicalizes",
+			agent:     "explore",
+			requested: "fake/@fast",
+			want:      "fake/fake-fast-model",
+		},
+		{
+			name:      "canonical id matches allowlist entry",
+			agent:     "explore",
+			requested: "fake/fake-fast-model",
+			want:      "fake/fake-fast-model",
+		},
 		{name: "tier outside allowlist is rejected", agent: "explore", requested: "@balanced", wantErr: true},
-		{name: "general accepts explicit override via wildcard", agent: "general", requested: "@fast", want: "fake/fake-fast-model"},
+		{
+			name:      "general accepts explicit override via wildcard",
+			agent:     "general",
+			requested: "@fast",
+			want:      "fake/fake-fast-model",
+		},
 		{name: "general defaults to @inherit", agent: "general", want: "fake/fake-balanced-model"},
 		{name: "unknown agent defers", agent: "nope", requested: "@whatever", want: "@whatever"},
 	}
@@ -1126,13 +1245,21 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 			got, err := parent.resolveSubagentModel(tc.agent, tc.requested)
 			if tc.wantErr {
 				if !errors.Is(err, ErrInvalidConfig) {
-					t.Fatalf("resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig", tc.agent, tc.requested, err)
+					t.Fatalf(
+						"resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig",
+						tc.agent,
+						tc.requested,
+						err,
+					)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatalf("resolveSubagentModel(%q, %q) unexpected err: %v", tc.agent, tc.requested, err)
 			}
+
 			if got != tc.want {
 				t.Fatalf("resolveSubagentModel(%q, %q) = %q, want %q", tc.agent, tc.requested, got, tc.want)
 			}
@@ -1142,6 +1269,7 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 	// Missing catalog getter must degrade cleanly without panicking.
 	bareParent := &Session{workspace: ws}
 	bareParent.Config.Model = "fake/fake-balanced-model"
+
 	got, err := bareParent.resolveSubagentModel("explore", "@fast")
 	if err != nil || got != "fake/fake-fast-model" {
 		t.Fatalf("bareParent resolveSubagentModel(@fast) = (%q, %v), want (%q, nil)", got, err, "fake/fake-fast-model")
@@ -1155,14 +1283,19 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 	if err := os.MkdirAll(agDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fastOnly := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: fastonly\nspec:\n  triggers: [agent]\n  models: [\"@fast\"]\n---\nfast only\n"
+
+	fastOnly := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: fastonly\nspec:\n" +
+		"  triggers: [agent]\n  models: [\"@fast\"]\n---\nfast only\n"
 	if err := os.WriteFile(filepath.Join(agDir, "fastonly.agent.md"), []byte(fastOnly), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	inheritFirst := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: inheritfirst\nspec:\n  triggers: [agent]\n  models: [\"@inherit\", \"@fast\"]\n---\ninherit first\n"
+
+	inheritFirst := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: inheritfirst\nspec:\n" +
+		"  triggers: [agent]\n  models: [\"@inherit\", \"@fast\"]\n---\ninherit first\n"
 	if err := os.WriteFile(filepath.Join(agDir, "inheritfirst.agent.md"), []byte(inheritFirst), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(context.Background()); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -1173,6 +1306,7 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 	if _, err := parent.resolveSubagentModel("fastonly", "@inherit"); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("@inherit on allowlist without @inherit entry: err = %v, want ErrInvalidConfig", err)
 	}
+
 	if _, err := parent.resolveSubagentModel("fastonly", "@fast"); err != nil {
 		t.Fatalf("@fast on fastonly: unexpected err: %v", err)
 	}
@@ -1182,11 +1316,16 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 	if _, err := parent.resolveSubagentModel("fastonly", "@balanced"); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("@balanced on fastonly with parent on allowed model: err = %v, want ErrInvalidConfig", err)
 	}
+
 	if _, err := parent.resolveSubagentModel("explore", "@balanced"); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("@balanced on explore with parent on allowed model: err = %v, want ErrInvalidConfig", err)
 	}
+
 	if _, err := parent.resolveSubagentModel("explore", "fake/fake-balanced-model"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("disallowed provider/model on explore with parent on allowed model: err = %v, want ErrInvalidConfig", err)
+		t.Fatalf(
+			"disallowed provider/model on explore with parent on allowed model: err = %v, want ErrInvalidConfig",
+			err,
+		)
 	}
 	parent.Config.Model = "fake/fake-balanced-model"
 	// @inherit as the leading spec.models entry makes the parent's model the
@@ -1195,6 +1334,7 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inheritfirst default: unexpected err: %v", err)
 	}
+
 	if got != "fake/fake-balanced-model" {
 		t.Fatalf("inheritfirst default model = %q, want fake/fake-balanced-model", got)
 	}
@@ -1239,13 +1379,25 @@ func TestInvokeSubagentAppliesResolvedModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokeSubagent: %v", err)
 	}
+
 	child, ok := parent.Child(out.SessionID)
 	if !ok {
 		t.Fatalf("child %q not registered", out.SessionID)
 	}
-	if got := ToAPISession(child); got.Config.Model != out.Model || got.Model == nil || got.Model.ID != out.Model || got.Model.Label != out.ModelLabel {
-		t.Errorf("child model = %q (%+v), output model = %q (%q)", got.Config.Model, got.Model, out.Model, out.ModelLabel)
+
+	if got := ToAPISession(
+		child,
+	); got.Config.Model != out.Model || got.Model == nil || got.Model.ID != out.Model ||
+		got.Model.Label != out.ModelLabel {
+		t.Errorf(
+			"child model = %q (%+v), output model = %q (%q)",
+			got.Config.Model,
+			got.Model,
+			out.Model,
+			out.ModelLabel,
+		)
 	}
+
 	if out.Model != "fake/fake-fast-model" || out.ModelLabel != "Fake Fast" {
 		t.Errorf("output model = %q (%q), want fake/fake-fast-model (Fake Fast)", out.Model, out.ModelLabel)
 	}
@@ -1261,13 +1413,16 @@ func TestInvokeSubagentAppliesResolvedModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokeSubagent(@inherit): %v", err)
 	}
+
 	child2, ok := parent.Child(out.SessionID)
 	if !ok {
 		t.Fatalf("child %q not registered", out.SessionID)
 	}
+
 	if child2.Config.Model != "fake/fake-balanced-model" {
 		t.Errorf("inherited child model = %q, want fake/fake-balanced-model", child2.Config.Model)
 	}
+
 	if out.Model != "fake/fake-balanced-model" || out.ModelLabel != "Fake Balanced" {
 		t.Errorf("output model = %q (%q), want fake/fake-balanced-model (Fake Balanced)", out.Model, out.ModelLabel)
 	}
@@ -1283,6 +1438,7 @@ func TestInvokeSubagentAppliesResolvedModel(t *testing.T) {
 	}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("InvokeSubagent(@balanced) err = %v, want ErrInvalidConfig", err)
 	}
+
 	if after := len(parent.Children()); after != before {
 		t.Fatalf("rejected invoke spawned a child: %d -> %d children", before, after)
 	}
@@ -1302,6 +1458,7 @@ func TestDelegatedCommandReportsResolvedModel(t *testing.T) {
 	if err := os.MkdirAll(cmdDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	command := `---
 apiVersion: warp/v1alpha1
 kind: Command
@@ -1315,12 +1472,14 @@ Run on the fast model.`
 	if err := os.WriteFile(filepath.Join(cmdDir, "delegated-model.command.md"), []byte(command), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
 
 	const parentModel = "fake/fake-default-model"
 	const commandModel = "fake/fast-model"
+
 	parent, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title:  "Parent",
 		Config: api.SessionConfig{Agent: "main", Model: parentModel},
@@ -1328,25 +1487,36 @@ Run on the fast model.`
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := parent.Send(ctx, api.SendRequest{Content: "/delegated-model"}); err != nil {
 		t.Fatal(err)
 	}
+
 	children := parent.Children()
 	if len(children) != 1 {
 		t.Fatalf("got %d children, want 1", len(children))
 	}
+
 	child := children[0]
 	if err := child.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assertModel := func(stage string, snapshot api.Session) {
 		t.Helper()
+
 		if snapshot.Config.Model != commandModel || snapshot.Model == nil || snapshot.Model.ID != commandModel {
-			t.Errorf("%s: Config.Model = %q, Model = %+v, want %s", stage, snapshot.Config.Model, snapshot.Model, commandModel)
+			t.Errorf(
+				"%s: Config.Model = %q, Model = %+v, want %s",
+				stage,
+				snapshot.Config.Model,
+				snapshot.Model,
+				commandModel,
+			)
 		}
 	}
 
 	var created, generating, idle bool
+
 	for _, rec := range pub.recordedRecords() {
 		if rec.topic != api.TopicSessions {
 			continue
@@ -1366,13 +1536,21 @@ Run on the fast model.`
 			idle = idle || (generating && ev.Session.Status == api.StatusIdle)
 		}
 	}
+
 	if !created || !generating || !idle {
-		t.Errorf("missing lifecycle snapshots: created=%t generating=%t idle after generation=%t", created, generating, idle)
+		t.Errorf(
+			"missing lifecycle snapshots: created=%t generating=%t idle after generation=%t",
+			created,
+			generating,
+			idle,
+		)
 	}
 	assertModel("idle snapshot", ToAPISession(child))
+
 	if got := parent.configSnapshot().Model; got != parentModel {
 		t.Errorf("parent model = %q, want %s", got, parentModel)
 	}
+
 	if turns := prov.recordedTurns(); len(turns) == 0 || turns[0].model != commandModel {
 		t.Errorf("first provider turn did not use %s: %+v", commandModel, turns)
 	}
@@ -1382,10 +1560,12 @@ func TestMainAgentPromptSurfacesSubagentModelTiers(t *testing.T) {
 	ws, _ := setupTierTestEnv(t)
 
 	cat := ws.Catalog()
+
 	resolved, err := cat.ResolveAgent("main")
 	if err != nil {
 		t.Fatalf("ResolveAgent(main): %v", err)
 	}
+
 	prompt, err := resolved.Agent.Render(&warp.AgentRenderOptions{
 		Workspace: cat.WorkspaceSpec(),
 		Project:   cat.Project(),
@@ -1395,12 +1575,15 @@ func TestMainAgentPromptSurfacesSubagentModelTiers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render(main): %v", err)
 	}
+
 	if !strings.Contains(prompt, "<default_model>@fast</default_model>") {
 		t.Errorf("main prompt missing explore default_model:\n%s", prompt)
 	}
+
 	if !strings.Contains(prompt, "<allowed_models> @fast @inherit</allowed_models>") {
 		t.Errorf("main prompt missing explore allowed_models:\n%s", prompt)
 	}
+
 	if strings.Contains(prompt, "### `invoke_agent` tool") || strings.Contains(prompt, "### `manage_agents` tool") {
 		t.Errorf("main prompt should not duplicate subagent tool mechanics already on *.tool.md")
 	}
@@ -1409,6 +1592,7 @@ func TestMainAgentPromptSurfacesSubagentModelTiers(t *testing.T) {
 	if !ok || !strings.Contains(invokeTool.Spec.Instructions, "Model Routing") {
 		t.Errorf("invoke_agent.tool.md missing Model Routing guidance: %+v", invokeTool)
 	}
+
 	manageTool, ok := cat.GetTool("manage_agents")
 	if !ok || !strings.Contains(manageTool.Spec.Instructions, `action: "models"`) {
 		t.Errorf("manage_agents.tool.md missing models discovery guidance: %+v", manageTool)
@@ -1425,14 +1609,19 @@ func setupMultiTierTestEnv(t *testing.T) (*workspace.Workspace, *models.Catalog)
 	testutils.SetupXDG(t, "tasksmith-multitier-test")
 
 	wsDir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: multitiers\nspec:\n  defaultProvider: alpha\n  modelAliases:\n    code-reviewer: alpha/alpha-fast-model\n    smart: beta/beta-fast-model\n  defaultModels:\n    completion: alpha/alpha-balanced-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: multitiers\nspec:\n" +
+		"  defaultProvider: alpha\n  modelAliases:\n    code-reviewer: alpha/alpha-fast-model\n" +
+		"    smart: beta/beta-fast-model\n  defaultModels:\n    completion: alpha/alpha-balanced-model\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	provDir := filepath.Join(wsDir, ".agents", "providers")
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	prov := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -1462,11 +1651,15 @@ spec:
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	globAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: globalpha\nspec:\n  triggers: [agent]\n  models: [\"alpha/*\"]\n---\nglob alpha\n"
+
+	globAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: globalpha\nspec:\n" +
+		"  triggers: [agent]\n  models: [\"alpha/*\"]\n---\nglob alpha\n"
 	if err := os.WriteFile(filepath.Join(agentsDir, "globalpha.agent.md"), []byte(globAgent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	anyAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: anymodel\nspec:\n  triggers: [agent]\n---\nany model\n"
+
+	anyAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: anymodel\nspec:\n" +
+		"  triggers: [agent]\n---\nany model\n"
 	if err := os.WriteFile(filepath.Join(agentsDir, "anymodel.agent.md"), []byte(anyAgent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1475,10 +1668,12 @@ spec:
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
+
 	return ws, cat
 }
 
@@ -1501,25 +1696,58 @@ func TestResolveSubagentModelMultiProvider(t *testing.T) {
 	}{
 		{name: "review alias wins across providers", agent: "code-reviewer", want: "alpha/alpha-fast-model"},
 		{name: "default prefers parent provider", agent: "explore", want: "beta/beta-fast-model"},
-		{name: "provider-scoped second provider allowed", agent: "explore", requested: "beta/@fast", want: "beta/beta-fast-model"},
-		{name: "second provider canonical id allowed", agent: "explore", requested: "beta/beta-fast-model", want: "beta/beta-fast-model"},
-		{name: "first provider canonical id allowed", agent: "explore", requested: "alpha/alpha-fast-model", want: "alpha/alpha-fast-model"},
-		{name: "parent id allowed when inherit listed", agent: "explore", requested: "beta/beta-balanced-model", want: "beta/beta-balanced-model"},
+		{
+			name:      "provider-scoped second provider allowed",
+			agent:     "explore",
+			requested: "beta/@fast",
+			want:      "beta/beta-fast-model",
+		},
+		{
+			name:      "second provider canonical id allowed",
+			agent:     "explore",
+			requested: "beta/beta-fast-model",
+			want:      "beta/beta-fast-model",
+		},
+		{
+			name:      "first provider canonical id allowed",
+			agent:     "explore",
+			requested: "alpha/alpha-fast-model",
+			want:      "alpha/alpha-fast-model",
+		},
+		{
+			name:      "parent id allowed when inherit listed",
+			agent:     "explore",
+			requested: "beta/beta-balanced-model",
+			want:      "beta/beta-balanced-model",
+		},
 		{name: "tier outside allowlist rejected", agent: "explore", requested: "beta/@balanced", wantErr: true},
-		{name: "unknown model rejected when restricted", agent: "explore", requested: "gamma/gamma-model", wantErr: true},
+		{
+			name:      "unknown model rejected when restricted",
+			agent:     "explore",
+			requested: "gamma/gamma-model",
+			wantErr:   true,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parent.resolveSubagentModel(tc.agent, tc.requested)
 			if tc.wantErr {
 				if !errors.Is(err, ErrInvalidConfig) {
-					t.Fatalf("resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig", tc.agent, tc.requested, err)
+					t.Fatalf(
+						"resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig",
+						tc.agent,
+						tc.requested,
+						err,
+					)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatalf("resolveSubagentModel(%q, %q) unexpected err: %v", tc.agent, tc.requested, err)
 			}
+
 			if got != tc.want {
 				t.Fatalf("resolveSubagentModel(%q, %q) = %q, want %q", tc.agent, tc.requested, got, tc.want)
 			}
@@ -1534,22 +1762,29 @@ func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-notier-test")
 
 	wsDir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: notiers\nspec:\n  defaultProvider: plain\n  defaultModels:\n    completion: plain/plain-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: notiers\nspec:\n" +
+		"  defaultProvider: plain\n  defaultModels:\n    completion: plain/plain-model\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	provDir := filepath.Join(wsDir, ".agents", "providers")
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: plain\nspec:\n  type: fake\n  models:\n    - id: plain-model\n      capabilities:\n        completion: true\n---\n"
+
+	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: plain\nspec:\n" +
+		"  type: fake\n  models:\n    - id: plain-model\n      capabilities:\n        completion: true\n---\n"
 	if err := os.WriteFile(filepath.Join(provDir, "plain.provider.yaml"), []byte(prov), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	ws, err := workspace.Open(context.Background(), wsDir, workspace.WithBuiltinFS(builtin.FS()))
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
@@ -1567,6 +1802,7 @@ func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explore default: unexpected err: %v", err)
 	}
+
 	if strings.HasPrefix(got, "@") {
 		t.Fatalf("explore default model = %q, want resolvable reference or empty", got)
 	}
@@ -1587,6 +1823,7 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 		for _, m := range out.Models {
 			set[m.ID] = true
 		}
+
 		return set
 	}
 
@@ -1595,12 +1832,15 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("models list: %v", err)
 		}
+
 		if len(out.Models) != 4 {
 			t.Fatalf("models = %d, want 4: %+v", len(out.Models), out.Models)
 		}
+
 		if out.Message != "Found 4 models" {
 			t.Errorf("message = %q, want %q", out.Message, "Found 4 models")
 		}
+
 		for _, m := range out.Models {
 			if m.Provider == "" || m.ID == "" {
 				t.Errorf("summary missing id/provider: %+v", m)
@@ -1609,13 +1849,18 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 	})
 
 	t.Run("provider filter", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Provider: "beta"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Provider: "beta"},
+		)
 		if err != nil {
 			t.Fatalf("models provider filter: %v", err)
 		}
+
 		if len(out.Models) != 2 {
 			t.Fatalf("models = %d, want 2: %+v", len(out.Models), out.Models)
 		}
+
 		for _, m := range out.Models {
 			if m.Provider != "beta" {
 				t.Errorf("model %q outside provider filter", m.ID)
@@ -1628,50 +1873,67 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("models query: %v", err)
 		}
+
 		got := modelIDs(out)
 		if !got["alpha/alpha-fast-model"] || !got["beta/beta-fast-model"] {
 			t.Fatalf("fast-tier models missing: %+v", out.Models)
 		}
+
 		if len(out.Models) != 2 {
 			t.Fatalf("models = %d, want 2: %+v", len(out.Models), out.Models)
 		}
+
 		if !strings.Contains(out.Message, `matching "fast"`) {
 			t.Errorf("message = %q, want matching query", out.Message)
 		}
 	})
 
 	t.Run("agent allowlist intersection", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Agent: "explore"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Agent: "explore"},
+		)
 		if err != nil {
 			t.Fatalf("models agent filter: %v", err)
 		}
+
 		got := modelIDs(out)
 		if !got["alpha/alpha-fast-model"] || !got["beta/beta-fast-model"] || !got["beta/beta-balanced-model"] {
 			t.Fatalf("allowlisted models missing: %+v", out.Models)
 		}
+
 		if got["alpha/alpha-balanced-model"] {
 			t.Fatalf("alpha/alpha-balanced-model outside explore allowlist: %+v", out.Models)
 		}
 	})
 
 	t.Run("agent with wildcard spec.models", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Agent: "general"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Agent: "general"},
+		)
 		if err != nil {
 			t.Fatalf("models general agent: %v", err)
 		}
+
 		if len(out.Models) != 4 {
 			t.Fatalf("models = %d, want 4 (general allows @inherit + \"*\"): %+v", len(out.Models), out.Models)
 		}
 	})
 
 	t.Run("agent with glob-only spec.models", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Agent: "globalpha"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Agent: "globalpha"},
+		)
 		if err != nil {
 			t.Fatalf("models glob agent: %v", err)
 		}
+
 		if len(out.Models) != 2 {
 			t.Fatalf("models = %d, want 2 (alpha/* only): %+v", len(out.Models), out.Models)
 		}
+
 		for _, m := range out.Models {
 			if m.Provider != "alpha" {
 				t.Errorf("model %q outside alpha/* glob", m.ID)
@@ -1680,10 +1942,14 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 	})
 
 	t.Run("agent with empty spec.models allows all", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Agent: "anymodel"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Agent: "anymodel"},
+		)
 		if err != nil {
 			t.Fatalf("models empty-allowlist agent: %v", err)
 		}
+
 		if len(out.Models) != 4 {
 			t.Fatalf("models = %d, want 4 (empty spec.models allows any): %+v", len(out.Models), out.Models)
 		}
@@ -1694,6 +1960,7 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("models query: %v", err)
 		}
+
 		for _, m := range out.Models {
 			for _, alias := range m.Aliases {
 				if !strings.HasPrefix(alias, "@") {
@@ -1704,10 +1971,14 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 	})
 
 	t.Run("specific query does not over-match aliases", func(t *testing.T) {
-		out, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Query: "deepseek-fast-coder"})
+		out, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Query: "deepseek-fast-coder"},
+		)
 		if err != nil {
 			t.Fatalf("models specific query: %v", err)
 		}
+
 		if len(out.Models) != 0 {
 			t.Fatalf("models = %+v, want no matches (query must not match via reverse containment)", out.Models)
 		}
@@ -1718,16 +1989,24 @@ func TestManageSubagentsModelsDiscovery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("models limit: %v", err)
 		}
+
 		if len(out.Models) != 1 {
 			t.Fatalf("models = %d, want 1: %+v", len(out.Models), out.Models)
 		}
+
 		if !strings.Contains(out.Message, "(showing first 1)") {
 			t.Errorf("message = %q, want truncation notice", out.Message)
 		}
 	})
 
 	t.Run("unknown agent rejected", func(t *testing.T) {
-		if _, err := parent.ManageSubagents(context.Background(), api.ManageAgentsInput{Action: "models", Agent: "nope"}); !errors.Is(err, std.ErrInvalidArgument) {
+		if _, err := parent.ManageSubagents(
+			context.Background(),
+			api.ManageAgentsInput{Action: "models", Agent: "nope"},
+		); !errors.Is(
+			err,
+			std.ErrInvalidArgument,
+		) {
 			t.Fatalf("unknown agent err = %v, want ErrInvalidArgument", err)
 		}
 	})
@@ -1742,15 +2021,19 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-glob-test")
 
 	wsDir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: globs\nspec:\n  defaultProvider: alpha\n  defaultModels:\n    completion: alpha/alpha-balanced\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: globs\nspec:\n" +
+		"  defaultProvider: alpha\n  defaultModels:\n    completion: alpha/alpha-balanced\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	provDir := filepath.Join(wsDir, ".agents", "providers")
 	agentsDir := filepath.Join(wsDir, ".agents", "agents")
+
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1783,9 +2066,11 @@ spec:
     - id: nemotron-3.5
       capabilities: {completion: true}
 `
+
 	if err := os.WriteFile(filepath.Join(provDir, "alpha.provider.yaml"), []byte(alphaProv), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(provDir, "ollama.provider.yaml"), []byte(ollamaProv), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1809,6 +2094,7 @@ local coder
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
@@ -1822,6 +2108,7 @@ local coder
 	if err != nil {
 		t.Fatalf("general default: unexpected err: %v", err)
 	}
+
 	if got != "alpha/alpha-fast" {
 		t.Errorf("general default = %q, want parent model alpha/alpha-fast", got)
 	}
@@ -1831,6 +2118,7 @@ local coder
 	if err != nil {
 		t.Fatalf("general non-tiered override: unexpected err: %v", err)
 	}
+
 	if got != "ollama/mimo-v2.6" {
 		t.Errorf("general override = %q, want ollama/mimo-v2.6", got)
 	}
@@ -1840,12 +2128,15 @@ local coder
 	if err != nil {
 		t.Fatalf("localcoder ollama/qwen3.8: unexpected err: %v", err)
 	}
+
 	if got != "ollama/qwen3.8" {
 		t.Errorf("localcoder = %q, want ollama/qwen3.8", got)
 	}
+
 	if _, err := parent.resolveSubagentModel("localcoder", "alpha/alpha-fast"); !errors.Is(err, ErrInvalidConfig) {
 		t.Errorf("localcoder alpha/alpha-fast err = %v, want ErrInvalidConfig", err)
 	}
+
 	if _, err := parent.resolveSubagentModel("localcoder", "ollama/nemotron-3.5"); !errors.Is(err, ErrInvalidConfig) {
 		t.Errorf("localcoder negated model err = %v, want ErrInvalidConfig", err)
 	}
@@ -1863,8 +2154,14 @@ local coder
 		if !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("resolveSubagentModel(general, %q) err = %v, want ErrInvalidConfig", tc.req, err)
 		}
+
 		if !strings.Contains(err.Error(), "did you mean") || !strings.Contains(err.Error(), tc.wantHint) {
-			t.Errorf("resolveSubagentModel(general, %q) err = %q, want 'did you mean' with %q", tc.req, err.Error(), tc.wantHint)
+			t.Errorf(
+				"resolveSubagentModel(general, %q) err = %q, want 'did you mean' with %q",
+				tc.req,
+				err.Error(),
+				tc.wantHint,
+			)
 		}
 	}
 }
@@ -1874,10 +2171,26 @@ local coder
 func TestResolveConfigRejectsInherit(t *testing.T) {
 	ws, cat := setupTierTestEnv(t)
 
-	if _, err := resolveConfig(ws, cat, api.SessionConfig{Agent: "main", Model: workspace.ModelAliasInherit}); !errors.Is(err, ErrInvalidConfig) {
+	if _, err := resolveConfig(
+		ws,
+		cat,
+		api.SessionConfig{Agent: "main", Model: workspace.ModelAliasInherit},
+	); !errors.Is(
+		err,
+		ErrInvalidConfig,
+	) {
 		t.Fatalf("resolveConfig(@inherit) err = %v, want ErrInvalidConfig", err)
 	}
-	if _, _, _, _, err := Preview(context.Background(), ws, cat, api.SessionConfig{Agent: "main", Model: "@inherit"}); !errors.Is(err, ErrInvalidConfig) {
+
+	if _, _, _, _, err := Preview(
+		context.Background(),
+		ws,
+		cat,
+		api.SessionConfig{Agent: "main", Model: "@inherit"},
+	); !errors.Is(
+		err,
+		ErrInvalidConfig,
+	) {
 		t.Fatalf("Preview(@inherit) err = %v, want ErrInvalidConfig", err)
 	}
 }
@@ -1897,10 +2210,14 @@ func TestUserIntentPreservedAcrossSlashCommandAndSubagent(t *testing.T) {
 	if err := os.MkdirAll(cmdDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmdManifest := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: ship\n  description: Commit staged work\nspec:\n  context: clean\n---\nExpanded instructions body that should not replace user_intent.\n"
+
+	cmdManifest := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: ship\n" +
+		"  description: Commit staged work\nspec:\n  context: clean\n---\n" +
+		"Expanded instructions body that should not replace user_intent.\n"
 	if err := os.WriteFile(filepath.Join(cmdDir, "ship.command.md"), []byte(cmdManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("ws.Reload: %v", err)
 	}
@@ -1926,6 +2243,7 @@ func TestUserIntentPreservedAcrossSlashCommandAndSubagent(t *testing.T) {
 	if err != nil || execPlan == nil {
 		t.Fatalf("resolveCommandExecution(/ship) = %+v, %v", execPlan, err)
 	}
+
 	if got := harness.UserIntentOf(execPlan.Message); got != "/ship — Commit staged work" {
 		t.Fatalf("command UserIntent = %q, want %q", got, "/ship — Commit staged work")
 	}
@@ -1934,6 +2252,7 @@ func TestUserIntentPreservedAcrossSlashCommandAndSubagent(t *testing.T) {
 	if err := parent.Send(ctx, api.SendRequest{Content: "Format and verify the repository"}); err != nil {
 		t.Fatalf("parent.Send: %v", err)
 	}
+
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
@@ -1946,10 +2265,12 @@ func TestUserIntentPreservedAcrossSlashCommandAndSubagent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InvokeSubagent: %v", err)
 	}
+
 	child, ok := parent.Child(inv.SessionID)
 	if !ok {
 		t.Fatal("child session not registered")
 	}
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait: %v", err)
 	}

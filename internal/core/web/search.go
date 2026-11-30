@@ -34,6 +34,7 @@ func BuildSearchURL(endpoint *url.URL, query string) string {
 	params := u.Query()
 	params.Set("q", query)
 	u.RawQuery = params.Encode()
+
 	return u.String()
 }
 
@@ -50,16 +51,19 @@ func ParseSearchHTML(r io.Reader) ([]Hit, error) {
 	}
 
 	var hits []Hit
+
 	for _, block := range resultBlocks(doc) {
 		anchor := firstWithClass(block, "result__a")
 		if anchor == nil {
 			continue
 		}
 		href := CleanResultURL(attrValue(anchor, "href"))
+
 		title := collapseText(anchor)
 		if title == "" || href == "" {
 			continue
 		}
+
 		snippet := ""
 		if snippetNode := firstWithClass(block, "result__snippet"); snippetNode != nil {
 			snippet = collapseText(snippetNode)
@@ -82,14 +86,17 @@ func FilterHits(hits []Hit, allowed, blocked []string, limit int) ([]Hit, bool) 
 		if MatchesAnyDomain(host, blocked) {
 			continue
 		}
+
 		if len(allowed) > 0 && !MatchesAnyDomain(host, allowed) {
 			continue
 		}
+
 		if limit > 0 && len(out) >= limit {
 			return out, true
 		}
 		out = append(out, hit)
 	}
+
 	return out, false
 }
 
@@ -100,6 +107,7 @@ func ResultHost(rawURL string) string {
 	if err != nil {
 		return ""
 	}
+
 	return strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
 }
 
@@ -110,6 +118,7 @@ func MatchesAnyDomain(host string, domains []string) bool {
 	if host == "" || len(domains) == 0 {
 		return false
 	}
+
 	for _, raw := range domains {
 		domain := strings.ToLower(strings.TrimSpace(raw))
 		if domain == "*" {
@@ -117,14 +126,17 @@ func MatchesAnyDomain(host string, domains []string) bool {
 		}
 		domain = strings.TrimPrefix(domain, "*.")
 		domain = strings.TrimPrefix(domain, ".")
+
 		domain = strings.TrimSuffix(domain, ".")
 		if domain == "" {
 			continue
 		}
+
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -136,6 +148,7 @@ func CleanResultURL(raw string) string {
 	if value == "" {
 		return ""
 	}
+
 	if strings.HasPrefix(value, "//") {
 		value = "https:" + value
 	}
@@ -149,9 +162,11 @@ func CleanResultURL(raw string) string {
 	if err != nil {
 		return value
 	}
+
 	if target := parsed.Query().Get("uddg"); target != "" {
 		return target
 	}
+
 	return value
 }
 
@@ -164,6 +179,7 @@ func isBotChallenge(doc *html.Node) bool {
 		if found {
 			return
 		}
+
 		if n.Type == html.ElementNode {
 			for class := range strings.FieldsSeq(attrValue(n, "class")) {
 				if strings.HasPrefix(class, "anomaly-modal") {
@@ -177,6 +193,7 @@ func isBotChallenge(doc *html.Node) bool {
 		}
 	}
 	walk(doc)
+
 	return found
 }
 
@@ -194,6 +211,7 @@ func resultBlocks(doc *html.Node) []*html.Node {
 		}
 	}
 	walk(doc)
+
 	return blocks
 }
 
@@ -202,6 +220,7 @@ func firstWithClass(n *html.Node, class string) *html.Node {
 	if n == nil {
 		return nil
 	}
+
 	if n.Type == html.ElementNode && hasClass(n, class) {
 		return n
 	}
@@ -210,6 +229,7 @@ func firstWithClass(n *html.Node, class string) *html.Node {
 			return found
 		}
 	}
+
 	return nil
 }
 
@@ -223,11 +243,13 @@ func attrValue(n *html.Node, name string) string {
 	if n == nil {
 		return ""
 	}
+
 	for _, attr := range n.Attr {
 		if attr.Key == name {
 			return attr.Val
 		}
 	}
+
 	return ""
 }
 
@@ -248,5 +270,6 @@ func collapseText(n *html.Node) string {
 		}
 	}
 	walk(n)
+
 	return strings.Join(strings.Fields(sb.String()), " ")
 }

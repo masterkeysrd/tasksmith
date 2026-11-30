@@ -51,7 +51,8 @@ Inside tildes:
 
 	for i, exp := range expected {
 		tok := tokens[i]
-		if tok.FullToken != exp.full || tok.BaseToken != exp.base || tok.StartLine != exp.start || tok.EndLine != exp.end {
+		if tok.FullToken != exp.full || tok.BaseToken != exp.base || tok.StartLine != exp.start ||
+			tok.EndLine != exp.end {
 			t.Errorf("[%d] got %+v, want %+v", i, tok, exp)
 		}
 	}
@@ -62,31 +63,63 @@ func TestResolve(t *testing.T) {
 		{Kind: api.AttachmentFile, Ref: "@composer.go", Target: "internal/cli/components/composer.go"},
 		{Kind: api.AttachmentFile, Ref: "@cli/app.go", Target: "internal/cli/app.go"},
 		{Kind: api.AttachmentRule, Ref: "@rule:commit-hygiene", Target: "commit-hygiene"},
-		{Kind: api.AttachmentMCP, Ref: "@mcp:notes:notes://secret", Target: "notes:notes://secret", AllowProhibited: true},
+		{
+			Kind:            api.AttachmentMCP,
+			Ref:             "@mcp:notes:notes://secret",
+			Target:          "notes:notes://secret",
+			AllowProhibited: true,
+		},
 		{Kind: api.AttachmentFile, Ref: "@deleted.go", Target: "internal/deleted.go"},
 	}
 
-	text := `Compare @composer.go with @composer.go, and move @composer.go#L10-L20 to @composer.go#L40-L50.
-Also check @cli/app.go#L5, unbound @docs/, @Override, @mcp:server/res, @mcp:notes:notes://specs/spec-1#42, @mcp:NOTES:notes://secret, explicit @file:internal/daemon/std.go#L10-L30, @rule:go-verification-gate, and @skill:release-runbook.`
+	text := `Compare @composer.go with @composer.go, and move @composer.go#L10-L20 to @composer.go#L40-L50.` + "\n" +
+		`Also check @cli/app.go#L5, unbound @docs/, @Override, @mcp:server/res, ` +
+		`@mcp:notes:notes://specs/spec-1#42, @mcp:NOTES:notes://secret, explicit ` +
+		`@file:internal/daemon/std.go#L10-L30, @rule:go-verification-gate, and @skill:release-runbook.`
 
 	calls := 0
 	atts := Resolve(text, tracked, func(cand string) (string, bool) {
 		calls++
+
 		if cand == "docs/" {
 			return "docs/", true
 		}
+
 		return "", false
 	})
 
 	expected := []api.Attachment{
 		{Kind: api.AttachmentFile, Ref: "@composer.go", Target: "internal/cli/components/composer.go"},
-		{Kind: api.AttachmentFile, Ref: "@composer.go#L10-L20", Target: "internal/cli/components/composer.go", StartLine: 10, EndLine: 20},
-		{Kind: api.AttachmentFile, Ref: "@composer.go#L40-L50", Target: "internal/cli/components/composer.go", StartLine: 40, EndLine: 50},
+		{
+			Kind:      api.AttachmentFile,
+			Ref:       "@composer.go#L10-L20",
+			Target:    "internal/cli/components/composer.go",
+			StartLine: 10,
+			EndLine:   20,
+		},
+		{
+			Kind:      api.AttachmentFile,
+			Ref:       "@composer.go#L40-L50",
+			Target:    "internal/cli/components/composer.go",
+			StartLine: 40,
+			EndLine:   50,
+		},
 		{Kind: api.AttachmentFile, Ref: "@cli/app.go#L5", Target: "internal/cli/app.go", StartLine: 5},
 		{Kind: api.AttachmentFile, Ref: "@docs/", Target: "docs/"},
 		{Kind: api.AttachmentMCP, Ref: "@mcp:notes:notes://specs/spec-1#42", Target: "notes:notes://specs/spec-1#42"},
-		{Kind: api.AttachmentMCP, Ref: "@mcp:NOTES:notes://secret", Target: "notes:notes://secret", AllowProhibited: true},
-		{Kind: api.AttachmentFile, Ref: "@file:internal/daemon/std.go#L10-L30", Target: "internal/daemon/std.go", StartLine: 10, EndLine: 30},
+		{
+			Kind:            api.AttachmentMCP,
+			Ref:             "@mcp:NOTES:notes://secret",
+			Target:          "notes:notes://secret",
+			AllowProhibited: true,
+		},
+		{
+			Kind:      api.AttachmentFile,
+			Ref:       "@file:internal/daemon/std.go#L10-L30",
+			Target:    "internal/daemon/std.go",
+			StartLine: 10,
+			EndLine:   30,
+		},
 		{Kind: api.AttachmentRule, Ref: "@rule:go-verification-gate", Target: "go-verification-gate"},
 		{Kind: api.AttachmentSkill, Ref: "@skill:release-runbook", Target: "release-runbook"},
 	}
@@ -94,6 +127,7 @@ Also check @cli/app.go#L5, unbound @docs/, @Override, @mcp:server/res, @mcp:note
 	if !reflect.DeepEqual(atts, expected) {
 		t.Fatalf("got:\n%+v\nwant:\n%+v", atts, expected)
 	}
+
 	if calls != 2 { // "docs/" and "Override" ("@mcp:" is skipped)
 		t.Errorf("expected 2 lookup calls, got %d", calls)
 	}
@@ -102,7 +136,8 @@ Also check @cli/app.go#L5, unbound @docs/, @Override, @mcp:server/res, @mcp:note
 func TestResolveEdgeCases(t *testing.T) {
 	// 1. Swapped line numbers
 	tokens := ScanTokens("Check @file:test.go#L50-L10 and @foo.go#40-5")
-	if len(tokens) != 2 || tokens[0].StartLine != 10 || tokens[0].EndLine != 50 || tokens[1].StartLine != 5 || tokens[1].EndLine != 40 {
+	if len(tokens) != 2 || tokens[0].StartLine != 10 || tokens[0].EndLine != 50 || tokens[1].StartLine != 5 ||
+		tokens[1].EndLine != 40 {
 		t.Fatalf("unexpected swapped line tokens: %+v", tokens)
 	}
 
@@ -114,26 +149,39 @@ func TestResolveEdgeCases(t *testing.T) {
 
 	// 3. History recall with previously-reconciled #L range: idempotent re-submit and range edit
 	recalled := []api.Attachment{
-		{Kind: api.AttachmentFile, Ref: "@composer.go#L10-L20", Target: "internal/cli/components/composer.go", StartLine: 10, EndLine: 20},
+		{
+			Kind:      api.AttachmentFile,
+			Ref:       "@composer.go#L10-L20",
+			Target:    "internal/cli/components/composer.go",
+			StartLine: 10,
+			EndLine:   20,
+		},
 	}
+
 	resSame := Resolve("Check @composer.go#L10-L20", recalled, nil)
-	if len(resSame) != 1 || resSame[0].StartLine != 10 || resSame[0].EndLine != 20 || resSame[0].Target != "internal/cli/components/composer.go" {
+	if len(resSame) != 1 || resSame[0].StartLine != 10 || resSame[0].EndLine != 20 ||
+		resSame[0].Target != "internal/cli/components/composer.go" {
 		t.Errorf("expected recalled range 10-20 preserved, got %+v", resSame)
 	}
+
 	resEdited := Resolve("Check @composer.go#L30-L45", recalled, nil)
-	if len(resEdited) != 1 || resEdited[0].Ref != "@composer.go#L30-L45" || resEdited[0].StartLine != 30 || resEdited[0].EndLine != 45 || resEdited[0].Target != "internal/cli/components/composer.go" {
+	if len(resEdited) != 1 || resEdited[0].Ref != "@composer.go#L30-L45" || resEdited[0].StartLine != 30 ||
+		resEdited[0].EndLine != 45 ||
+		resEdited[0].Target != "internal/cli/components/composer.go" {
 		t.Errorf("expected edited range 30-45 bound to composer.go, got %+v", resEdited)
 	}
 }
 
 func TestResolveNestedFence(t *testing.T) {
 	text := "````markdown\n```\n@file:first\n~~~~\n@file:second\n```` info\n@file:third\n````` \t\n@file:real"
+
 	got := Resolve(text, nil, nil)
 	if len(got) != 1 || got[0].Target != "real" {
 		t.Fatalf("attachments = %+v, want only real", got)
 	}
 
 	inlineSpan := "```` ``` ````\n@file:next-line\n```inline``` @file:same-line"
+
 	gotInline := Resolve(inlineSpan, nil, nil)
 	if len(gotInline) != 2 || gotInline[0].Target != "next-line" || gotInline[1].Target != "same-line" {
 		t.Fatalf("inline code span swallowed mentions: %+v", gotInline)

@@ -18,6 +18,7 @@ func (id ID) Provider() string {
 	if before, _, ok := strings.Cut(s, "/"); ok {
 		return before
 	}
+
 	return s
 }
 
@@ -27,6 +28,7 @@ func (id ID) Name() string {
 	if _, after, ok := strings.Cut(s, "/"); ok {
 		return after
 	}
+
 	return ""
 }
 
@@ -35,6 +37,7 @@ func (id ID) Name() string {
 func (id ID) Valid() bool {
 	s := string(id)
 	i := strings.IndexByte(s, '/')
+
 	return i > 0 && i < len(s)-1
 }
 
@@ -42,15 +45,19 @@ func (id ID) Valid() bool {
 // model with the provider name when it is not already qualified.
 func Normalize(provider, model string) ID {
 	provider = strings.TrimSpace(provider)
+
 	model = strings.TrimSpace(model)
 	if provider == "" {
 		return ID(model)
 	}
+
 	if model == "" {
 		return ID(provider)
 	}
+
 	if strings.HasPrefix(model, provider+"/") {
 		return ID(model)
 	}
+
 	return ID(provider + "/" + model)
 }

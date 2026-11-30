@@ -25,11 +25,13 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 			if path := req.URL.Query().Get("path"); path != "main.go" {
 				return nil, fmt.Errorf("unexpected diff path: %q", path)
 			}
+
 			return mcpJSONResponse(http.StatusOK, api.DiffResponse{Diff: "@@ -0,0 +1 @@\n+package main"})
 		default:
 			return nil, fmt.Errorf("unexpected request: %s", req.URL)
 		}
 	})
+
 	c, err := client.New("test.sock", client.WithCWD("."), client.WithHTTPClient(&http.Client{Transport: transport}))
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +46,10 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 	app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "Diff for main.go (created):") && strings.Contains(text, "package main")
 	})
+
 	out := app.Press(key.Key{Code: key.KeyEscape})
-	if !strings.Contains(out, "Tracked Changes") || !strings.Contains(out, "main.go") || strings.Contains(out, "Diff for") {
+	if !strings.Contains(out, "Tracked Changes") || !strings.Contains(out, "main.go") ||
+		strings.Contains(out, "Diff for") {
 		t.Fatalf("expected the changes list after Escape:\n%s", out)
 	}
 }
@@ -87,16 +91,20 @@ func TestAggregateFileChanges(t *testing.T) {
 		if len(res) != 1 {
 			t.Fatalf("expected 1 aggregated file change, got %d", len(res))
 		}
+
 		ch := res[0]
 		if ch.Path != "main.go" {
 			t.Errorf("expected Path 'main.go', got %q", ch.Path)
 		}
+
 		if ch.Kind != "modified" {
 			t.Errorf("expected Kind 'modified', got %q", ch.Kind)
 		}
+
 		if ch.Additions != 8 {
 			t.Errorf("expected Additions 8, got %d", ch.Additions)
 		}
+
 		if ch.Deletions != 3 {
 			t.Errorf("expected Deletions 3, got %d", ch.Deletions)
 		}

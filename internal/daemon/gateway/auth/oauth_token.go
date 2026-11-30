@@ -46,10 +46,12 @@ func ProviderTokenPath(provider string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve credentials dir: %w", err)
 	}
+
 	clean := strings.ToLower(strings.TrimSpace(provider))
 	if clean == "" || clean == "." || clean == ".." || filepath.Base(clean) != clean {
 		return "", errors.New("gateway: invalid provider name")
 	}
+
 	return filepath.Join(dir, clean+".json"), nil
 }
 
@@ -86,6 +88,7 @@ func SaveProviderToken(provider string, tok *oauth2.Token, account string) error
 	}
 
 	now := time.Now().UTC()
+
 	refreshToken := tok.RefreshToken
 	if refreshToken == "" && account != "" {
 		if prevAcc, ok := existing.Accounts[account]; ok && prevAcc.RefreshToken != "" {
@@ -168,6 +171,7 @@ func ListProviderAccounts(provider string) ([]OAuthAccount, string, error) {
 		if os.IsNotExist(err) {
 			return nil, "", nil
 		}
+
 		return nil, "", err
 	}
 
@@ -244,6 +248,7 @@ func DeleteProviderToken(provider string, account string) (bool, error) {
 		if os.IsNotExist(err) {
 			return false, nil
 		}
+
 		return false, err
 	}
 
@@ -251,6 +256,7 @@ func DeleteProviderToken(provider string, account string) (bool, error) {
 		if err := os.Remove(tokenPath); err != nil && !os.IsNotExist(err) {
 			return false, fmt.Errorf("gateway: remove token: %w", err)
 		}
+
 		return true, nil
 	}
 
@@ -271,12 +277,14 @@ func DeleteProviderToken(provider string, account string) (bool, error) {
 		stored.RefreshToken = ""
 		stored.Expiry = time.Time{}
 		var next *OAuthAccount
+
 		for i := range stored.Accounts {
 			acc := stored.Accounts[i]
 			if next == nil || acc.LastUsedAt.After(next.LastUsedAt) {
 				next = &acc
 			}
 		}
+
 		if next != nil {
 			stored.Email = next.Email
 			stored.AccessToken = next.AccessToken
@@ -289,12 +297,14 @@ func DeleteProviderToken(provider string, account string) (bool, error) {
 		if err := os.Remove(tokenPath); err != nil && !os.IsNotExist(err) {
 			return false, fmt.Errorf("gateway: remove token: %w", err)
 		}
+
 		return true, nil
 	}
 
 	if err := fsutils.WriteJSONAtomic(tokenPath, stored, 0o600); err != nil {
 		return false, fmt.Errorf("gateway: write token: %w", err)
 	}
+
 	return true, nil
 }
 
@@ -310,10 +320,12 @@ func OAuthCredentialDigest(provider string) string {
 	tokenStoreMu.RLock()
 	data, err := os.ReadFile(tokenPath)
 	tokenStoreMu.RUnlock()
+
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "missing"
 		}
+
 		return "unreadable"
 	}
 
@@ -321,6 +333,7 @@ func OAuthCredentialDigest(provider string) string {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return "corrupt"
 	}
+
 	if stored.AccessToken == "" && stored.RefreshToken == "" {
 		return "empty"
 	}
@@ -335,6 +348,7 @@ func OAuthCredentialDigest(provider string) string {
 	payload := fmt.Sprintf("email=%s\ncredential=%s\nhas_access=%t",
 		stored.Email, identity, stored.AccessToken != "")
 	sum := sha256.Sum256([]byte(payload))
+
 	return hex.EncodeToString(sum[:])
 }
 

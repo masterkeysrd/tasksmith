@@ -36,18 +36,22 @@ func TestMessageStructuredContentJSONRoundTrip(t *testing.T) {
 					},
 				},
 			}
+
 			data, err := json.Marshal(event)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			var decoded Event
 			if err := json.Unmarshal(data, &decoded); err != nil {
 				t.Fatal(err)
 			}
+
 			payload, ok := decoded.Payload.(EntryAddedEvent)
 			if !ok || payload.Entry.Message == nil || string(payload.Entry.Message.StructuredContent) != test.raw {
 				t.Fatalf("structured content roundtrip = %+v, want %q", decoded.Payload, test.raw)
 			}
+
 			if test.raw == "" && strings.Contains(string(data), "structured_content") {
 				t.Fatalf("absent structured content was not omitted: %s", data)
 			}
@@ -68,14 +72,17 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 		DefaultModel: &Model{ID: "ollama/qwen3.8"},
 		Warnings:     []string{`provider "openai": missing required environment variable "OPENAI_API_KEY"`},
 	}
+
 	wsRaw, err := json.Marshal(ws)
 	if err != nil {
 		t.Fatalf("Marshal Workspace: %v", err)
 	}
+
 	var wsDecoded Workspace
 	if err := json.Unmarshal(wsRaw, &wsDecoded); err != nil {
 		t.Fatalf("Unmarshal Workspace: %v", err)
 	}
+
 	if !reflect.DeepEqual(wsDecoded, ws) {
 		t.Fatalf("Workspace roundtrip mismatch: got %+v, want %+v", wsDecoded, ws)
 	}
@@ -87,15 +94,19 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 		Models:      []string{"ollama/qwen3.8"},
 		Thinking:    &ThinkingSetting{Type: "effort", Effort: "high"},
 	}
+
 	agRaw, err := json.Marshal(ag)
 	if err != nil {
 		t.Fatalf("Marshal Agent: %v", err)
 	}
+
 	var agDecoded Agent
 	if err := json.Unmarshal(agRaw, &agDecoded); err != nil {
 		t.Fatalf("Unmarshal Agent: %v", err)
 	}
-	if agDecoded.Name != ag.Name || agDecoded.Thinking == nil || agDecoded.Thinking.Effort != "high" || len(agDecoded.Models) != 1 {
+
+	if agDecoded.Name != ag.Name || agDecoded.Thinking == nil || agDecoded.Thinking.Effort != "high" ||
+		len(agDecoded.Models) != 1 {
 		t.Fatalf("Agent roundtrip mismatch: got %+v, want %+v", agDecoded, ag)
 	}
 
@@ -104,16 +115,29 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 		Provider: "ollama",
 		Name:     "qwen3.8",
 		Label:    "Qwen 3.8",
-		Thinking: []ThinkingCapability{{Type: "effort", Default: "medium", Values: []ThinkingValue{{Value: "low", Description: "Less reasoning; potentially faster."}, {Value: "medium"}, {Value: "custom"}}}},
+		Thinking: []ThinkingCapability{
+			{
+				Type:    "effort",
+				Default: "medium",
+				Values: []ThinkingValue{
+					{Value: "low", Description: "Less reasoning; potentially faster."},
+					{Value: "medium"},
+					{Value: "custom"},
+				},
+			},
+		},
 	}
+
 	mdlRaw, err := json.Marshal(mdl)
 	if err != nil {
 		t.Fatalf("Marshal Model: %v", err)
 	}
+
 	var mdlDecoded Model
 	if err := json.Unmarshal(mdlRaw, &mdlDecoded); err != nil {
 		t.Fatalf("Unmarshal Model: %v", err)
 	}
+
 	if !reflect.DeepEqual(mdlDecoded, mdl) {
 		t.Fatalf("Model roundtrip mismatch: got %+v, want %+v", mdlDecoded, mdl)
 	}
@@ -129,7 +153,10 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 				Content: []Block{
 					{Type: BlockReasoning, Text: "thinking...", Signature: "sig-1"},
 					{Type: BlockText, Text: "hello"},
-					{Type: BlockToolCall, ToolCall: &ToolCall{ID: "tc-1", Name: "view", Args: map[string]any{"path": "a.go"}}},
+					{
+						Type:     BlockToolCall,
+						ToolCall: &ToolCall{ID: "tc-1", Name: "view", Args: map[string]any{"path": "a.go"}},
+					},
 				},
 				Done: false,
 			},
@@ -145,9 +172,11 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("Unmarshal Event: %v", err)
 	}
+
 	if decoded.Type != EventChunk || decoded.Topic != "sessions.sess-1.stream" {
 		t.Fatalf("unexpected decoded Event: %+v", decoded)
 	}
+
 	chkPayload, ok := decoded.Payload.(ChunkEvent)
 	if !ok || len(chkPayload.Chunk.Content) != 3 {
 		t.Fatalf("unexpected chunk payload: %+v", decoded.Payload)
@@ -158,14 +187,17 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 		Topics: []string{"sessions", "sessions.s1.stream"},
 		Since:  "0192e4c0-0000-7000-8000-000000000001",
 	}
+
 	subRaw, err := json.Marshal(subReq)
 	if err != nil {
 		t.Fatalf("Marshal SubscriptionRequest: %v", err)
 	}
+
 	var subDecoded SubscriptionRequest
 	if err := json.Unmarshal(subRaw, &subDecoded); err != nil {
 		t.Fatalf("Unmarshal SubscriptionRequest: %v", err)
 	}
+
 	if !reflect.DeepEqual(subReq, subDecoded) {
 		t.Fatalf("SubscriptionRequest roundtrip mismatch: %+v vs %+v", subReq, subDecoded)
 	}
@@ -177,14 +209,17 @@ func TestWireTypesJSONRoundTrip(t *testing.T) {
 			Model: "claude-sonnet-4-6",
 		},
 	}
+
 	upRaw, err := json.Marshal(upReq)
 	if err != nil {
 		t.Fatalf("Marshal UpdateSessionRequest: %v", err)
 	}
+
 	var upDecoded UpdateSessionRequest
 	if err := json.Unmarshal(upRaw, &upDecoded); err != nil {
 		t.Fatalf("Unmarshal UpdateSessionRequest: %v", err)
 	}
+
 	if upDecoded != upReq {
 		t.Fatalf("UpdateSessionRequest mismatch: got %+v, want %+v", upDecoded, upReq)
 	}
@@ -215,24 +250,32 @@ func TestToolWireTypesJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal Tool: %v", err)
 	}
+
 	var fields map[string]any
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatalf("Unmarshal Tool fields: %v", err)
 	}
-	for _, key := range []string{"name", "display_name", "description", "namespace", "scope", "command", "input_schema", "output_schema", "annotations", "tokens", "status"} {
+
+	for _, key := range []string{
+		"name", "display_name", "description", "namespace", "scope", "command",
+		"input_schema", "output_schema", "annotations", "tokens", "status",
+	} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("serialized Tool missing wire key %q: %s", key, raw)
 		}
 	}
+
 	annotations, ok := fields["annotations"].(map[string]any)
 	if !ok {
 		t.Fatalf("annotations = %T, want object", fields["annotations"])
 	}
+
 	for _, key := range []string{"is_open_world", "is_dangerous", "is_idempotent", "user_hint"} {
 		if _, ok := annotations[key]; !ok {
 			t.Errorf("serialized ToolAnnotation missing wire key %q: %s", key, raw)
 		}
 	}
+
 	if _, ok := annotations["is_read_only"]; ok {
 		t.Errorf("serialized ToolAnnotation should omit false is_read_only: %s", raw)
 	}
@@ -246,19 +289,23 @@ func TestToolWireTypesJSONRoundTrip(t *testing.T) {
 		Scope:       "Builtin",
 		Annotations: ToolAnnotation{IsReadOnly: true, IsIdempotent: true},
 	}
+
 	builtinRaw, err := json.Marshal(builtin)
 	if err != nil {
 		t.Fatalf("Marshal builtin Tool: %v", err)
 	}
+
 	var builtinFields map[string]any
 	if err := json.Unmarshal(builtinRaw, &builtinFields); err != nil {
 		t.Fatalf("Unmarshal builtin Tool fields: %v", err)
 	}
+
 	for _, key := range []string{"command", "input_schema", "output_schema", "tokens", "description", "status"} {
 		if _, ok := builtinFields[key]; ok {
 			t.Errorf("serialized builtin Tool should omit %q: %s", key, builtinRaw)
 		}
 	}
+
 	if _, ok := builtinFields["annotations"]; !ok {
 		t.Errorf("serialized builtin Tool should include annotations: %s", builtinRaw)
 	}
@@ -267,14 +314,17 @@ func TestToolWireTypesJSONRoundTrip(t *testing.T) {
 
 func testJSONRoundTrip[T any](t *testing.T, original T) {
 	t.Helper()
+
 	data, err := json.Marshal(original)
 	if err != nil {
 		t.Fatalf("Marshal(%T): %v", original, err)
 	}
+
 	var decoded T
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatalf("Unmarshal(%T): %v", original, err)
 	}
+
 	if !reflect.DeepEqual(decoded, original) {
 		t.Fatalf("%T roundtrip mismatch:\ngot:  %+v\nwant: %+v", original, decoded, original)
 	}
@@ -525,9 +575,11 @@ func TestHeaderAndTopicHelpers(t *testing.T) {
 	if HeaderSubscriberID != "X-TaskSmith-Subscriber-ID" {
 		t.Errorf("HeaderSubscriberID = %q, want X-TaskSmith-Subscriber-ID", HeaderSubscriberID)
 	}
+
 	if TopicSessions != "sessions" {
 		t.Errorf("TopicSessions = %q, want sessions", TopicSessions)
 	}
+
 	if got := SessionStreamTopic("abc-123"); got != "sessions.abc-123.stream" {
 		t.Errorf("SessionStreamTopic() = %q, want sessions.abc-123.stream", got)
 	}
@@ -901,15 +953,19 @@ func TestEventPayloadsAndJSONRoundTrip(t *testing.T) {
 			if err := json.Unmarshal(data, &decoded); err != nil {
 				t.Fatalf("json.Unmarshal: %v", err)
 			}
+
 			if decoded.ID != tc.ev.ID {
 				t.Errorf("decoded.ID = %q, want %q", decoded.ID, tc.ev.ID)
 			}
+
 			if decoded.Type != tc.wantTyp {
 				t.Errorf("decoded.Type = %q, want %q", decoded.Type, tc.wantTyp)
 			}
+
 			if decoded.Topic != tc.ev.Topic {
 				t.Errorf("decoded.Topic = %q, want %q", decoded.Topic, tc.ev.Topic)
 			}
+
 			if !reflect.DeepEqual(decoded.Payload, tc.ev.Payload) {
 				t.Errorf("payload mismatch:\ngot  %+v\nwant %+v", decoded.Payload, tc.ev.Payload)
 			}
@@ -920,24 +976,29 @@ func TestEventPayloadsAndJSONRoundTrip(t *testing.T) {
 func TestEventNullAndUnknownPayload(t *testing.T) {
 	// Null payload
 	rawNull := `{"type":"connected","topic":"sessions","payload":null}`
+
 	var evNull Event
 	if err := json.Unmarshal([]byte(rawNull), &evNull); err != nil {
 		t.Fatalf("Unmarshal null payload: %v", err)
 	}
+
 	if evNull.Type != EventConnected || evNull.Payload != nil {
 		t.Errorf("expected nil payload for null, got %+v", evNull)
 	}
 
 	// Unknown event type
 	rawUnknown := `{"type":"future_type","topic":"future","payload":{"foo":"bar"}}`
+
 	var evUnknown Event
 	if err := json.Unmarshal([]byte(rawUnknown), &evUnknown); err != nil {
 		t.Fatal(err)
 	}
+
 	p, ok := evUnknown.Payload.(UnknownEvent)
 	if !ok || p.EventType() != "future_type" || string(p.Raw) != `{"foo":"bar"}` {
 		t.Fatalf("unknown payload: %#v", evUnknown.Payload)
 	}
+
 	if got, err := json.Marshal(evUnknown); err != nil || string(got) != rawUnknown {
 		t.Fatalf("round trip: %s, %v", got, err)
 	}
@@ -956,17 +1017,21 @@ func TestContextAndCompactionTypes(t *testing.T) {
 		Compact:   &CompactRequest{Focus: "preserve test instructions"},
 		CreatedAt: time.Now().UTC().Truncate(time.Second),
 	}
+
 	qiData, err := json.Marshal(queueItem)
 	if err != nil {
 		t.Fatalf("Marshal QueueItem: %v", err)
 	}
+
 	var qiDecoded QueueItem
 	if err := json.Unmarshal(qiData, &qiDecoded); err != nil {
 		t.Fatalf("Unmarshal QueueItem: %v", err)
 	}
+
 	if qiDecoded.Kind != QueueKindCompact {
 		t.Errorf("qiDecoded.Kind = %q, want %q", qiDecoded.Kind, QueueKindCompact)
 	}
+
 	if qiDecoded.Compact == nil || qiDecoded.Compact.Focus != "preserve test instructions" {
 		t.Errorf("qiDecoded.Compact = %+v, want focus %q", qiDecoded.Compact, "preserve test instructions")
 	}
@@ -979,14 +1044,17 @@ func TestContextAndCompactionTypes(t *testing.T) {
 			Skills:       300,
 		},
 	}
+
 	agentData, err := json.Marshal(agent)
 	if err != nil {
 		t.Fatalf("Marshal Agent: %v", err)
 	}
+
 	var agentDecoded Agent
 	if err := json.Unmarshal(agentData, &agentDecoded); err != nil {
 		t.Fatalf("Unmarshal Agent: %v", err)
 	}
+
 	if agentDecoded.Context.SystemPrompt != 1200 || agentDecoded.Context.Skills != 300 {
 		t.Errorf("agentDecoded.Context mismatch: %+v", agentDecoded.Context)
 	}
@@ -996,16 +1064,23 @@ func TestContextAndCompactionTypes(t *testing.T) {
 		ContextLimit: 200000,
 		OutputLimit:  32000,
 	}
+
 	modelData, err := json.Marshal(model)
 	if err != nil {
 		t.Fatalf("Marshal Model: %v", err)
 	}
+
 	var modelDecoded Model
 	if err := json.Unmarshal(modelData, &modelDecoded); err != nil {
 		t.Fatalf("Unmarshal Model: %v", err)
 	}
+
 	if modelDecoded.ContextLimit != 200000 || modelDecoded.OutputLimit != 32000 {
-		t.Errorf("modelDecoded limits mismatch: ContextLimit=%d, OutputLimit=%d", modelDecoded.ContextLimit, modelDecoded.OutputLimit)
+		t.Errorf(
+			"modelDecoded limits mismatch: ContextLimit=%d, OutputLimit=%d",
+			modelDecoded.ContextLimit,
+			modelDecoded.OutputLimit,
+		)
 	}
 
 	// 4. SendRequest with CompactRequest
@@ -1013,14 +1088,17 @@ func TestContextAndCompactionTypes(t *testing.T) {
 		ID:      "sr-1",
 		Compact: &CompactRequest{Focus: "api focus"},
 	}
+
 	srData, err := json.Marshal(sr)
 	if err != nil {
 		t.Fatalf("Marshal SendRequest: %v", err)
 	}
+
 	var srDecoded SendRequest
 	if err := json.Unmarshal(srData, &srDecoded); err != nil {
 		t.Fatalf("Unmarshal SendRequest: %v", err)
 	}
+
 	if srDecoded.Compact == nil || srDecoded.Compact.Focus != "api focus" {
 		t.Errorf("srDecoded.Compact mismatch: %+v", srDecoded.Compact)
 	}
@@ -1058,20 +1136,25 @@ func TestContextAndCompactionTypes(t *testing.T) {
 			LastCompacted: now,
 		},
 	}
+
 	sessData, err := json.Marshal(sess)
 	if err != nil {
 		t.Fatalf("Marshal Session: %v", err)
 	}
+
 	var sessDecoded Session
 	if err := json.Unmarshal(sessData, &sessDecoded); err != nil {
 		t.Fatalf("Unmarshal Session: %v", err)
 	}
+
 	if sessDecoded.Status != StatusCompacting {
 		t.Errorf("sessDecoded.Status = %q, want %q", sessDecoded.Status, StatusCompacting)
 	}
+
 	if sessDecoded.Context.UsedTokens != 50000 || sessDecoded.Context.Breakdown.Summary != 10000 {
 		t.Errorf("sessDecoded.Context mismatch: %+v", sessDecoded.Context)
 	}
+
 	if sessDecoded.Context.Compactions != 2 {
 		t.Errorf("sessDecoded.Context.Compactions = %d, want 2", sessDecoded.Context.Compactions)
 	}
@@ -1091,18 +1174,23 @@ func TestContextAndCompactionTypes(t *testing.T) {
 			DurationMs:   2340,
 		},
 	}
+
 	ceData, err := json.Marshal(compactedEntry)
 	if err != nil {
 		t.Fatalf("Marshal TimelineEntry(compacted): %v", err)
 	}
+
 	var ceDecoded TimelineEntry
 	if err := json.Unmarshal(ceData, &ceDecoded); err != nil {
 		t.Fatalf("Unmarshal TimelineEntry(compacted): %v", err)
 	}
+
 	if ceDecoded.Kind != TimelineKindCompacted || ceDecoded.Compacted == nil {
 		t.Fatalf("ceDecoded compacted mismatch: %+v", ceDecoded)
 	}
-	if ceDecoded.Compacted.BeforeTokens != 162000 || ceDecoded.Compacted.AfterTokens != 15000 || ceDecoded.Compacted.DurationMs != 2340 {
+
+	if ceDecoded.Compacted.BeforeTokens != 162000 || ceDecoded.Compacted.AfterTokens != 15000 ||
+		ceDecoded.Compacted.DurationMs != 2340 {
 		t.Errorf("CompactedRecord fields mismatch: %+v", ceDecoded.Compacted)
 	}
 
@@ -1117,18 +1205,23 @@ func TestContextAndCompactionTypes(t *testing.T) {
 			InputTokens: 55000,
 		},
 	}
+
 	cbData, err := json.Marshal(cacheBrokenEntry)
 	if err != nil {
 		t.Fatalf("Marshal TimelineEntry(cache_broken): %v", err)
 	}
+
 	var cbDecoded TimelineEntry
 	if err := json.Unmarshal(cbData, &cbDecoded); err != nil {
 		t.Fatalf("Unmarshal TimelineEntry(cache_broken): %v", err)
 	}
+
 	if cbDecoded.Kind != TimelineKindCacheBroken || cbDecoded.CacheBroken == nil {
 		t.Fatalf("cbDecoded cache_broken mismatch: %+v", cbDecoded)
 	}
-	if cbDecoded.CacheBroken.PrevCached != 50000 || cbDecoded.CacheBroken.CurrCached != 0 || cbDecoded.CacheBroken.InputTokens != 55000 {
+
+	if cbDecoded.CacheBroken.PrevCached != 50000 || cbDecoded.CacheBroken.CurrCached != 0 ||
+		cbDecoded.CacheBroken.InputTokens != 55000 {
 		t.Errorf("CacheBrokenRecord fields mismatch: %+v", cbDecoded.CacheBroken)
 	}
 }
@@ -1139,6 +1232,7 @@ func sortedFieldNames(fields map[string]json.RawMessage) []string {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+
 	return names
 }
 
@@ -1179,7 +1273,14 @@ func TestMCPServerJSONRoundTrip(t *testing.T) {
 			},
 		},
 		Resources: []MCPResourceSummary{
-			{Name: "contributing", Title: "Contributing", URI: "file://CONTRIBUTING.md", MIMEType: "text/markdown", Size: 2048, Allowed: false},
+			{
+				Name:     "contributing",
+				Title:    "Contributing",
+				URI:      "file://CONTRIBUTING.md",
+				MIMEType: "text/markdown",
+				Size:     2048,
+				Allowed:  false,
+			},
 		},
 	}
 
@@ -1192,22 +1293,30 @@ func TestMCPServerJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatalf("Unmarshal MCPServer: %v", err)
 	}
+
 	if decoded.Status != MCPStatusAuthRequired || decoded.AuthURL != server.AuthURL {
 		t.Errorf("status/authUrl mismatch: %+v", decoded)
 	}
+
 	if len(decoded.Tools) != 2 || decoded.Tools[0].Name != "github__create_issue" || !decoded.Tools[0].Allowed {
 		t.Errorf("tools mismatch: %+v", decoded.Tools)
 	}
+
 	if decoded.Tools[1].Allowed {
 		t.Errorf("prohibited tool must round-trip with allowed=false: %+v", decoded.Tools[1])
 	}
+
 	if decoded.Tools[0].Annotations.UserHint != "Create issue" || !decoded.Tools[0].Annotations.IsDangerous {
 		t.Errorf("annotations mismatch: %+v", decoded.Tools[0].Annotations)
 	}
-	if len(decoded.Prompts) != 1 || len(decoded.Prompts[0].Arguments) != 1 || !decoded.Prompts[0].Arguments[0].Required {
+
+	if len(decoded.Prompts) != 1 || len(decoded.Prompts[0].Arguments) != 1 ||
+		!decoded.Prompts[0].Arguments[0].Required {
 		t.Errorf("prompts mismatch: %+v", decoded.Prompts)
 	}
-	if len(decoded.Resources) != 1 || decoded.Resources[0].URI != "file://CONTRIBUTING.md" || decoded.Resources[0].Size != 2048 {
+
+	if len(decoded.Resources) != 1 || decoded.Resources[0].URI != "file://CONTRIBUTING.md" ||
+		decoded.Resources[0].Size != 2048 {
 		t.Errorf("resources mismatch: %+v", decoded.Resources)
 	}
 
@@ -1216,11 +1325,13 @@ func TestMCPServerJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		t.Fatalf("unmarshal MCPServer into field map: %v", err)
 	}
+
 	for _, required := range []string{"name", "transport", "status"} {
 		if _, ok := fields[required]; !ok {
 			t.Errorf("expected required JSON field %q, got fields %v", required, sortedFieldNames(fields))
 		}
 	}
+
 	for _, optional := range []string{"endpoint", "error"} {
 		if _, ok := fields[optional]; ok {
 			t.Errorf("expected empty optional JSON field %q to be omitted", optional)
@@ -1232,6 +1343,7 @@ func TestMCPServerJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal empty MCPServer: %v", err)
 	}
+
 	for _, field := range []string{"tools", "prompts", "resources", "command"} {
 		if strings.Contains(string(empty), `"`+field+`"`) {
 			t.Errorf("expected empty discovery field %q to be omitted, got %s", field, empty)
@@ -1252,6 +1364,7 @@ func TestMCPStatusValues(t *testing.T) {
 			t.Fatalf("MCPStatus at index %d is empty", i)
 		}
 	}
+
 	if got := []string{
 		string(MCPStatusDisconnected),
 		string(MCPStatusConnecting),
@@ -1264,23 +1377,29 @@ func TestMCPStatusValues(t *testing.T) {
 }
 
 func TestMCPOperationRequestResponseJSON(t *testing.T) {
-	authData, err := json.Marshal(MCPAuthResponse{AuthURL: "https://example.com/authorize", Status: MCPStatusAuthRequired})
+	authData, err := json.Marshal(
+		MCPAuthResponse{AuthURL: "https://example.com/authorize", Status: MCPStatusAuthRequired},
+	)
 	if err != nil {
 		t.Fatalf("Marshal MCPAuthResponse: %v", err)
 	}
+
 	if !strings.Contains(string(authData), `"authUrl":"https://example.com/authorize"`) {
 		t.Errorf("MCPAuthResponse JSON = %s", authData)
 	}
 
 	promptReq := MCPPromptRequest{Args: map[string]string{"pr": "42"}, AllowProhibited: true}
+
 	promptReqData, err := json.Marshal(promptReq)
 	if err != nil {
 		t.Fatalf("Marshal MCPPromptRequest: %v", err)
 	}
+
 	var decodedPromptReq MCPPromptRequest
 	if err := json.Unmarshal(promptReqData, &decodedPromptReq); err != nil {
 		t.Fatalf("Unmarshal MCPPromptRequest: %v", err)
 	}
+
 	if decodedPromptReq.Args["pr"] != "42" || !decodedPromptReq.AllowProhibited {
 		t.Errorf("MCPPromptRequest round-trip = %+v (json %s)", decodedPromptReq, promptReqData)
 	}
@@ -1292,10 +1411,12 @@ func TestMCPOperationRequestResponseJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal MCPPromptResponse: %v", err)
 	}
+
 	var decodedPromptResp MCPPromptResponse
 	if err := json.Unmarshal(promptRespData, &decodedPromptResp); err != nil {
 		t.Fatalf("Unmarshal MCPPromptResponse: %v", err)
 	}
+
 	if len(decodedPromptResp.Messages) != 1 || decodedPromptResp.Messages[0].Role != RoleUser {
 		t.Errorf("MCPPromptResponse round-trip = %+v", decodedPromptResp)
 	}
@@ -1304,34 +1425,47 @@ func TestMCPOperationRequestResponseJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal MCPResourceRequest: %v", err)
 	}
+
 	if strings.Contains(string(resourceReqData), "allowProhibited") {
 		t.Errorf("expected allowProhibited to be omitted when false, got %s", resourceReqData)
 	}
+
 	var decodedResourceReq MCPResourceRequest
 	if err := json.Unmarshal(resourceReqData, &decodedResourceReq); err != nil {
 		t.Fatalf("Unmarshal MCPResourceRequest: %v", err)
 	}
+
 	if decodedResourceReq.URI != "file://CONTRIBUTING.md" || decodedResourceReq.AllowProhibited {
 		t.Errorf("MCPResourceRequest round-trip = %+v", decodedResourceReq)
 	}
 
-	resourceResp := MCPResourceResponse{URI: "file://CONTRIBUTING.md", MIMEType: "text/markdown", Text: "# Contributing"}
+	resourceResp := MCPResourceResponse{
+		URI:      "file://CONTRIBUTING.md",
+		MIMEType: "text/markdown",
+		Text:     "# Contributing",
+	}
+
 	resourceRespData, err := json.Marshal(resourceResp)
 	if err != nil {
 		t.Fatalf("Marshal MCPResourceResponse: %v", err)
 	}
+
 	var decodedResourceResp MCPResourceResponse
 	if err := json.Unmarshal(resourceRespData, &decodedResourceResp); err != nil {
 		t.Fatalf("Unmarshal MCPResourceResponse: %v", err)
 	}
+
 	if decodedResourceResp != resourceResp {
 		t.Errorf("MCPResourceResponse round-trip = %+v, want %+v", decodedResourceResp, resourceResp)
 	}
 
-	allowReqData, err := json.Marshal(MCPAllowPolicyRequest{Kind: MCPAllowPolicyKindResource, Value: "file://CONTRIBUTING.md"})
+	allowReqData, err := json.Marshal(
+		MCPAllowPolicyRequest{Kind: MCPAllowPolicyKindResource, Value: "file://CONTRIBUTING.md"},
+	)
 	if err != nil {
 		t.Fatalf("Marshal MCPAllowPolicyRequest: %v", err)
 	}
+
 	if !strings.Contains(string(allowReqData), `"kind":"resource"`) {
 		t.Errorf("MCPAllowPolicyRequest JSON = %s", allowReqData)
 	}
@@ -1342,10 +1476,12 @@ func TestSandboxModeIsValid(t *testing.T) {
 		if !m.IsValid() {
 			t.Errorf("%q.IsValid() = false, want true", m)
 		}
+
 		if m.String() != string(m) {
 			t.Errorf("%q.String() = %q", m, m.String())
 		}
 	}
+
 	for _, m := range []SandboxMode{"", "docker", "NATIVE"} {
 		if m.IsValid() {
 			t.Errorf("%q.IsValid() = true, want false", m)
@@ -1360,10 +1496,12 @@ func TestPlanReviewTypesAndEventRoundTrip(t *testing.T) {
 		Path:       "plans/feature.md",
 		Content:    "# Feature\n",
 	}
+
 	clonedReq := req.Clone()
 	if clonedReq == nil || *clonedReq != req {
 		t.Fatalf("PlanReviewRequest.Clone() = %+v, want %+v", clonedReq, req)
 	}
+
 	clonedReq.Path = "mutated"
 	if req.Path != "plans/feature.md" {
 		t.Fatal("PlanReviewRequest.Clone mutated original")
@@ -1376,6 +1514,7 @@ func TestPlanReviewTypesAndEventRoundTrip(t *testing.T) {
 		Mode:       ModeAcceptEdits,
 		Feedback:   "",
 	}
+
 	clonedDec := dec.Clone()
 	if clonedDec == nil || *clonedDec != dec {
 		t.Fatalf("PlanReviewDecision.Clone() = %+v, want %+v", clonedDec, dec)
@@ -1389,14 +1528,17 @@ func TestPlanReviewTypesAndEventRoundTrip(t *testing.T) {
 			PlanReviews: []PlanReviewRequest{req},
 		},
 	}
+
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		t.Fatalf("Marshal PlanReviewRequestedEvent: %v", err)
 	}
+
 	var decoded Event
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("Unmarshal PlanReviewRequestedEvent: %v", err)
 	}
+
 	payload, ok := decoded.Payload.(PlanReviewRequestedEvent)
 	if !ok || payload.SessionID != "s1" || len(payload.PlanReviews) != 1 || payload.PlanReviews[0] != req {
 		t.Fatalf("decoded PlanReviewRequestedEvent = %#v", decoded.Payload)
@@ -1457,21 +1599,26 @@ func TestErrorEventAuthFieldsJSONRoundTrip(t *testing.T) {
 				Topic:   SessionStreamTopic(tc.payload.SessionID),
 				Payload: tc.payload,
 			}
+
 			raw, err := json.Marshal(ev)
 			if err != nil {
 				t.Fatalf("Marshal ErrorEvent: %v", err)
 			}
+
 			if tc.wantOmit && (strings.Contains(string(raw), `"code"`) || strings.Contains(string(raw), `"provider"`)) {
 				t.Fatalf("expected code/provider omitted when empty, got %s", raw)
 			}
+
 			var decoded Event
 			if err := json.Unmarshal(raw, &decoded); err != nil {
 				t.Fatalf("Unmarshal ErrorEvent: %v", err)
 			}
+
 			got, ok := decoded.Payload.(ErrorEvent)
 			if !ok {
 				t.Fatalf("decoded payload = %T, want ErrorEvent", decoded.Payload)
 			}
+
 			if got != tc.payload {
 				t.Fatalf("decoded ErrorEvent = %+v, want %+v", got, tc.payload)
 			}

@@ -104,9 +104,11 @@ func (idx *FileIndex) Close() error {
 		return nil
 	}
 	idx.cancel()
+
 	if idx.watcher != nil {
 		return idx.watcher.Close()
 	}
+
 	return nil
 }
 
@@ -141,9 +143,11 @@ func (idx *FileIndex) watchLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
+
 			if !idx.needsRefresh(event) {
 				continue
 			}
+
 			if timerActive {
 				if !timer.Stop() {
 					select {
@@ -171,12 +175,14 @@ func (idx *FileIndex) needsRefresh(event sandbox.WatchEvent) bool {
 	if event.Op&(sandbox.WatchCreate|sandbox.WatchRemove|sandbox.WatchRename) != 0 {
 		return true
 	}
+
 	if event.Op&sandbox.WatchWrite == 0 {
 		return false
 	}
 	idx.mu.RLock()
 	_, known := idx.byPath[event.Path]
 	idx.mu.RUnlock()
+
 	return !known
 }
 
@@ -243,9 +249,11 @@ func (idx *FileIndex) Refresh(ctx context.Context) error {
 		if a.Path < b.Path {
 			return -1
 		}
+
 		if a.Path > b.Path {
 			return 1
 		}
+
 		return 0
 	})
 
@@ -270,11 +278,13 @@ func (idx *FileIndex) Refresh(ctx context.Context) error {
 			if all[i].IsDir {
 				cand += "/"
 			}
+
 			if suffixCounts[cand] == 1 {
 				chosen = cand
 				break
 			}
 		}
+
 		if chosen == "" {
 			chosen = all[i].Path
 			if all[i].IsDir && !strings.HasSuffix(chosen, "/") {
@@ -331,6 +341,7 @@ func (idx *FileIndex) tryGitLsFiles(ctx context.Context) ([]string, bool) {
 	}
 
 	rawPaths := bytes.Split(res.Stdout, []byte{0})
+
 	candidates := make([]string, 0, len(rawPaths))
 	for _, raw := range rawPaths {
 		if len(raw) > 0 {
@@ -361,11 +372,13 @@ func filterDiscoveredPaths(ctx context.Context, sb sandbox.Sandbox, candidates [
 		if p == "" || isIgnoredFile(p) || !isSafeFileEntry(ctx, sb, p) {
 			continue
 		}
+
 		out = append(out, p)
 		if len(out) >= maxIndexEntries {
 			break
 		}
 	}
+
 	return out
 }
 
@@ -374,12 +387,14 @@ func isSafeFileEntry(ctx context.Context, sb sandbox.Sandbox, p string) bool {
 	if err != nil {
 		return false
 	}
+
 	if info.Mode()&fs.ModeSymlink != 0 {
 		// Ensure symlink does not escape WorkDir.
 		if _, err := sb.FS().Stat(ctx, p); err != nil {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -407,6 +422,7 @@ func (idx *FileIndex) pureGoWalk(ctx context.Context) ([]string, error) {
 
 		for _, entry := range entries {
 			name := entry.Name()
+
 			child := name
 			if curr != "." {
 				child = filepath.ToSlash(filepath.Join(curr, name))
@@ -421,6 +437,7 @@ func (idx *FileIndex) pureGoWalk(ctx context.Context) ([]string, error) {
 					continue
 				}
 				queue = append(queue, child)
+
 				continue
 			}
 
@@ -442,11 +459,13 @@ func isIgnoredFile(path string) bool {
 	if guard.IsProtectedPath(path, "", ".git", ".bare") {
 		return true
 	}
+
 	for part := range strings.SplitSeq(path, "/") {
 		if guard.IsSecretEnvFile(part) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -491,6 +510,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 			if !includeHidden && strings.HasPrefix(f.Name, ".") {
 				continue
 			}
+
 			score := 1000 - pathDepth(f.Path)*10
 			if idx, ok := recentMap[f.Path]; ok {
 				score = 100000 - idx*100
@@ -499,6 +519,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 		}
 	} else {
 		smartCase := hasUpper(query)
+
 		qNorm := query
 		if !smartCase {
 			qNorm = strings.ToLower(query)
@@ -511,6 +532,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 			}
 
 			pathNorm := f.Path
+
 			nameNorm := f.Name
 			if !smartCase {
 				pathNorm = f.lowerPath
@@ -541,6 +563,7 @@ func (idx *FileIndex) Search(ctx context.Context, opts SearchOptions) ([]api.Wor
 		if matched[i].score != matched[j].score {
 			return matched[i].score > matched[j].score
 		}
+
 		return matched[i].item.Path < matched[j].item.Path
 	})
 
@@ -565,6 +588,7 @@ func calculateScore(f api.WorkspaceFile, pathNorm, nameNorm, qNorm string, qPart
 	if pathNorm == qNorm {
 		return 10000
 	}
+
 	if nameNorm == qNorm {
 		return 9000
 	}
@@ -573,6 +597,7 @@ func calculateScore(f api.WorkspaceFile, pathNorm, nameNorm, qNorm string, qPart
 	if strings.HasPrefix(nameNorm, qNorm) {
 		return 7000
 	}
+
 	if strings.HasPrefix(pathNorm, qNorm) {
 		return 6000
 	}
@@ -589,6 +614,7 @@ func calculateScore(f api.WorkspaceFile, pathNorm, nameNorm, qNorm string, qPart
 	if strings.Contains(nameNorm, qNorm) {
 		return 4000
 	}
+
 	if strings.Contains(pathNorm, qNorm) {
 		return 3000
 	}
@@ -597,6 +623,7 @@ func calculateScore(f api.WorkspaceFile, pathNorm, nameNorm, qNorm string, qPart
 	if subScore, ok := matchSubsequence(f.Name, nameNorm, qNorm); ok {
 		return 2000 + subScore
 	}
+
 	if subScore, ok := matchSubsequence(f.Path, pathNorm, qNorm); ok {
 		return 1000 + subScore
 	}
@@ -610,16 +637,19 @@ func matchSegmentPrefix(pParts, qParts []string) bool {
 	}
 	for i := 0; i <= len(pParts)-len(qParts); i++ {
 		match := true
+
 		for j := range qParts {
 			if !strings.HasPrefix(pParts[i+j], qParts[j]) {
 				match = false
 				break
 			}
 		}
+
 		if match {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -627,6 +657,7 @@ func matchSubsequence(origTarget, target, query string) (int, bool) {
 	if len(query) == 0 {
 		return 0, true
 	}
+
 	if len(target) < len(query) {
 		return 0, false
 	}
@@ -634,6 +665,7 @@ func matchSubsequence(origTarget, target, query string) (int, bool) {
 	if isASCII(origTarget) && isASCII(target) && isASCII(query) {
 		return scoreSubsequence([]byte(origTarget), []byte(target), []byte(query))
 	}
+
 	return scoreSubsequence([]rune(origTarget), []rune(target), []rune(query))
 }
 
@@ -643,6 +675,7 @@ func isASCII(s string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -668,6 +701,7 @@ func scoreSubsequence[T byte | rune](origRunes, tRunes, qRunes []T) (int, bool) 
 					isBoundary = true
 				} else if tIdx < len(origRunes) {
 					prevOrig := rune(origRunes[tIdx-1])
+
 					currOrig := rune(origRunes[tIdx])
 					if (unicode.IsLower(prevOrig) && unicode.IsUpper(currOrig)) ||
 						(unicode.IsDigit(prevOrig) && unicode.IsLetter(currOrig)) {
@@ -675,6 +709,7 @@ func scoreSubsequence[T byte | rune](origRunes, tRunes, qRunes []T) (int, bool) 
 					}
 				}
 			}
+
 			if isBoundary {
 				score += 50
 			}
@@ -684,6 +719,7 @@ func scoreSubsequence[T byte | rune](origRunes, tRunes, qRunes []T) (int, bool) 
 				score += 20 * consecutive
 			} else {
 				consecutive = 0
+
 				if lastMatch >= 0 {
 					score -= (tIdx - lastMatch - 1) // Gap penalty
 				}
@@ -697,6 +733,7 @@ func scoreSubsequence[T byte | rune](origRunes, tRunes, qRunes []T) (int, bool) 
 	if qIdx == len(qRunes) {
 		return score, true
 	}
+
 	return 0, false
 }
 
@@ -710,5 +747,6 @@ func hasUpper(s string) bool {
 			return true
 		}
 	}
+
 	return false
 }

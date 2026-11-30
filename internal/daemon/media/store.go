@@ -36,6 +36,7 @@ func NewStore(dir string) (*Store, error) {
 	if clean == "" || clean == "." {
 		return nil, errors.New("media: store directory is required")
 	}
+
 	return &Store{dir: clean, entries: make(map[string]*list.Element), limit: 16 << 20}, nil
 }
 
@@ -51,21 +52,26 @@ func (s *Store) Put(ctx context.Context, data []byte) (string, int64, error) {
 		return "", 0, err
 	}
 	hexSum := hash.SHA256Hex(data)
+
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return "", 0, fmt.Errorf("media: create store dir: %w", err)
 	}
+
 	root, err := os.OpenRoot(s.dir)
 	if err != nil {
 		return "", 0, err
 	}
+
 	defer func() { _ = root.Close() }()
 
 	if info, err := root.Lstat(hexSum); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
 		return hexSum, info.Size(), nil
 	}
+
 	if err := fsutils.WriteFileAtomicInRoot(root, hexSum, data, 0o644); err != nil {
 		return "", 0, fmt.Errorf("media: write blob: %w", err)
 	}
+
 	return hexSum, int64(len(data)), nil
 }
 
@@ -76,6 +82,7 @@ func (s *Store) Read(sha256Hex string) ([]byte, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if entry := s.entries[sha256Hex]; entry != nil {
 		s.order.MoveToFront(entry)
 		return slices.Clone(entry.Value.(cachedBlob).data), nil
@@ -86,10 +93,12 @@ func (s *Store) Read(sha256Hex string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+
 	data, err := root.ReadFile(sha256Hex)
 	if err != nil {
 		return nil, fmt.Errorf("media: read blob %s: %w", sha256Hex, err)
 	}
+
 	if len(data) <= s.limit {
 		for s.size+len(data) > s.limit {
 			old := s.order.Remove(s.order.Back()).(cachedBlob)
@@ -99,6 +108,7 @@ func (s *Store) Read(sha256Hex string) ([]byte, error) {
 		s.entries[sha256Hex] = s.order.PushFront(cachedBlob{sha256Hex, slices.Clone(data)})
 		s.size += len(data)
 	}
+
 	return data, nil
 }
 
@@ -107,12 +117,15 @@ func (s *Store) Exists(sha256Hex string) bool {
 	if !hash.IsValidSHA256(sha256Hex) {
 		return false
 	}
+
 	root, err := os.OpenRoot(s.dir)
 	if err != nil {
 		return false
 	}
+
 	defer func() { _ = root.Close() }()
 	info, err := root.Stat(sha256Hex)
+
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -125,14 +138,17 @@ func (s *Store) LinkAllFrom(srcDir string) error {
 		if os.IsNotExist(err) {
 			return nil
 		}
+
 		return fmt.Errorf("media: read source media dir: %w", err)
 	}
 	var createdDir bool
+
 	for _, entry := range entries {
 		name := entry.Name()
 		if !hash.IsValidSHA256(name) || !entry.Type().IsRegular() {
 			continue
 		}
+
 		if !createdDir {
 			if err := os.MkdirAll(s.dir, 0o755); err != nil {
 				return fmt.Errorf("media: create fork media dir: %w", err)
@@ -140,13 +156,16 @@ func (s *Store) LinkAllFrom(srcDir string) error {
 			createdDir = true
 		}
 		srcPath := filepath.Join(srcDir, name)
+
 		dstPath := filepath.Join(s.dir, name)
 		if _, err := os.Stat(dstPath); err == nil {
 			continue
 		}
+
 		if err := fsutils.LinkOrCopy(srcPath, dstPath, 0o644); err != nil {
 			return fmt.Errorf("media: link blob %s: %w", name, err)
 		}
 	}
+
 	return nil
 }

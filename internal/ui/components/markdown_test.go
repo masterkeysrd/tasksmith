@@ -34,18 +34,23 @@ func TestMarkdownRenderMath(t *testing.T) {
 		"`$\\rightarrow$`":                       `$\rightarrow$`,
 		"```\n$\\rightarrow$\n```":               `$\rightarrow$`,
 	} {
-		out := testutils.TrimmedLinesText(testutils.Render(t, Markdown(MarkdownProps{Source: source, PlainCodeBlocks: true}), 80, 12))
+		out := testutils.TrimmedLinesText(
+			testutils.Render(t, Markdown(MarkdownProps{Source: source, PlainCodeBlocks: true}), 80, 12),
+		)
 		if !strings.Contains(out, want) {
 			t.Errorf("%q: got %q, want %q", source, out, want)
 		}
 	}
 	env := testutils.NewEnv(t, 50, 4)
+
 	out := env.Render(Markdown(MarkdownProps{Source: `a$\mathbf{B}\mathtt{C}$ d`}))
 	if out != "aBC d" {
 		t.Fatalf("styled output: %q", out)
 	}
+
 	surface := env.Backend.LastFrame().Surface
-	if surface.CellAt(1, 0).Style&backend.CellBold == 0 || surface.CellAt(2, 0).Bg == nil || surface.CellAt(2, 0).Fg == surface.CellAt(0, 0).Fg {
+	if surface.CellAt(1, 0).Style&backend.CellBold == 0 || surface.CellAt(2, 0).Bg == nil ||
+		surface.CellAt(2, 0).Fg == surface.CellAt(0, 0).Fg {
 		t.Errorf("missing math styles: %s", env.DumpANSI())
 	}
 }
@@ -72,6 +77,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("Headers", func(t *testing.T) {
 		source := "# Header 1\n## Header 2\n### Header 3"
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -82,6 +88,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("StyledText", func(t *testing.T) {
 		source := "This is **bold** and *italic* text."
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -92,6 +99,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("UnorderedList", func(t *testing.T) {
 		source := "- Item 1\n- Item 2\n- Item 3"
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -102,6 +110,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("OrderedList", func(t *testing.T) {
 		source := "1. First\n2. Second\n3. Third"
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -112,6 +121,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("CodeBlocks", func(t *testing.T) {
 		source := "Inline `code` here.\n\n```go\nfmt.Println(\"Hello\")\n```"
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -122,6 +132,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("BlockquoteAndBreak", func(t *testing.T) {
 		source := "> To be or not to be\n\n---\nDone."
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -132,6 +143,7 @@ func TestMarkdown(t *testing.T) {
 
 	t.Run("Table", func(t *testing.T) {
 		source := "| Header 1 | Header 2 |\n|---|---|\n| Row 1 Col 1 | Row 1 Col 2 |\n| Row 2 Col 1 | Row 2 Col 2 |"
+
 		node := Markdown(MarkdownProps{
 			Source: source,
 		})
@@ -155,6 +167,7 @@ func TestMarkdownRender_ListPreservesInlineContent(t *testing.T) {
 		!strings.Contains(lines[0], "internal/tui/components/markdown.go") {
 		t.Fatalf("first list item lost inline content: %q", lines[0])
 	}
+
 	if !strings.Contains(lines[1], "• plain text") {
 		t.Fatalf("second list item rendered unexpectedly: %q", lines[1])
 	}
@@ -191,10 +204,12 @@ func TestMarkdownRender_ListCodeSpanKeepsInlineStyling(t *testing.T) {
 
 func TestMarkdownRender_LongUnbreakableWordWraps(t *testing.T) {
 	longWord := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
 	env := renderMarkdownEnv(t, 20, 8, longWord)
 	defer env.Close()
 
 	text := env.DumpText()
+
 	lines := nonEmptyLines(text)
 	if len(lines) < 2 {
 		t.Fatalf("expected long word to wrap into multiple lines, but got %d lines: %q", len(lines), text)
@@ -213,17 +228,20 @@ func renderMarkdownEnv(t *testing.T, width, height int, source string) *testenv.
 		container,
 	)
 	env.Flush()
+
 	return env
 }
 
 func nonEmptyLines(text string) []string {
 	var lines []string
+
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimRight(line, " ")
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
+
 	return lines
 }
 
@@ -232,6 +250,7 @@ func firstCellIndex(line, needle string) int {
 	if !ok {
 		return -1
 	}
+
 	return utf8.RuneCountInString(before)
 }
 

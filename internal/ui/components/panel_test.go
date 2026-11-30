@@ -20,6 +20,7 @@ func TestPanel(t *testing.T) {
 	}
 
 	plain := style.S().FlexDirection(style.FlexColumn)
+
 	out = testutils.Render(t, Panel(PanelProps{
 		Title: "hidden", Header: trail.Text("custom"), OuterStyle: &plain,
 	}), 40, 8)
@@ -34,10 +35,12 @@ func TestPanel(t *testing.T) {
 		Notice:     "  line 1\n  line 2",
 		OuterStyle: &plain,
 	}), 40, 8)
+
 	lines := strings.Split(out, "\n")
 	if len(lines) < 4 || strings.TrimRight(lines[0], " ") != "only-sub" {
 		t.Fatalf("unexpected subtitle-only header: %q", out)
 	}
+
 	if strings.TrimRight(lines[2], " ") != "  line 1" || strings.TrimRight(lines[3], " ") != "  line 2" {
 		t.Fatalf("expected notice indentation and newline preserved:\n%q", out)
 	}

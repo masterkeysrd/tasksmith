@@ -33,6 +33,7 @@ type kvListStyles struct {
 
 func newKVListStyles(s *theme.Scheme) kvListStyles {
 	common := styles.NewCommon(s)
+
 	return kvListStyles{
 		Common: common,
 		List:   common.Column,
@@ -54,10 +55,12 @@ var KVList = trail.FC("KVList", func(props KVListProps) trail.Node {
 	width := props.MinLabelWidth
 	hasLabels := props.MinLabelWidth > 0
 	var visible []KVItem
+
 	for _, item := range props.Items {
 		if item.OmitEmpty && item.Value == "" && item.ValueNode == nil {
 			continue
 		}
+
 		visible = append(visible, item)
 		if item.Label != "" {
 			hasLabels = true
@@ -81,10 +84,12 @@ var KVList = trail.FC("KVList", func(props KVListProps) trail.Node {
 				face := item.Tone.textStyle(st.Common).WhiteSpace(style.WhiteSpacePreWrap)
 				value = trail.Span(trail.SpanProps{Style: face}, trail.Text(item.Value))
 			}
+
 			labelText := ""
 			if item.Label != "" {
 				labelText = item.Label + ":"
 			}
+
 			return trail.Box(trail.BoxProps{Style: st.Row},
 				kitex.If(hasLabels, func() trail.Node {
 					return trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(labelText))

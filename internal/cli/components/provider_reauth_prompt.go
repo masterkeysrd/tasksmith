@@ -28,6 +28,7 @@ var ProviderReauthPrompt = trail.FC("ProviderReauthPrompt", func(props ProviderR
 	if display == "" {
 		display = "provider"
 	}
+
 	message := strings.TrimSpace(props.Request.Message)
 	if message == "" {
 		message = fmt.Sprintf("Authentication for %s has expired.", display)
@@ -68,8 +69,10 @@ var ProviderReauthPrompt = trail.FC("ProviderReauthPrompt", func(props ProviderR
 				if props.OnSignIn != nil {
 					props.OnSignIn()
 				}
+
 				return
 			}
+
 			if props.OnDismiss != nil {
 				props.OnDismiss()
 			}

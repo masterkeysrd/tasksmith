@@ -17,6 +17,7 @@ func WorkspacesHome() (string, error) {
 // prefix (first 8 bytes) of the SHA-256 digest of key.
 func WorkspaceDir(key string) (string, error) {
 	hash := sha256.Sum256([]byte(key))
+
 	workspacesDir, err := WorkspacesHome()
 	if err != nil {
 		return "", fmt.Errorf("failed to get workspaces home: %w", err)
@@ -37,6 +38,7 @@ func LogFilePath(filename string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return filepath.Join(dir, filename), nil
 }
 
@@ -66,6 +68,7 @@ func LockPathForSocket(socketPath string) string {
 	if before, ok := strings.CutSuffix(base, ".sock"); ok {
 		return before + ".lock"
 	}
+
 	return base + ".lock"
 }
 
@@ -81,5 +84,6 @@ func HistoryFilePath(filename string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return filepath.Join(dir, filename), nil
 }

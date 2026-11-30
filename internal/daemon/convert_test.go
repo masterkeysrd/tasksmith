@@ -36,11 +36,13 @@ func TestCatalogModelProjection(t *testing.T) {
 		Capabilities: profile.Capabilities{ToolCall: true},
 		Pricing:      profile.Pricing{Input: 1, Output: 2},
 	})
+
 	got := m.ToAPI()
 	if got.Label != "Friendly" || got.ContextLimit != 5000 || got.OutputLimit != 700 ||
 		got.Capabilities.Tools == nil || *got.Capabilities.Tools {
 		t.Fatalf("unexpected effective model: %+v", got)
 	}
+
 	if got.Pricing == nil || got.Pricing.Input != 3 || got.Pricing.Output != 0 ||
 		len(got.Pricing.Tiers) != 1 || got.Pricing.Tiers[0].ConditionSize != 100 {
 		t.Fatalf("unexpected pricing: %+v", got.Pricing)
@@ -49,18 +51,22 @@ func TestCatalogModelProjection(t *testing.T) {
 
 func TestThinkingDescriptions(t *testing.T) {
 	values := []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "custom", "HIGH"}
+
 	got := models.ToAPIThinkingValues("effort", values)
 	for i, value := range values {
 		if got[i].Value != value {
 			t.Fatalf("value %d changed: %+v", i, got[i])
 		}
+
 		if (got[i].Description == "") != (value == "custom") {
 			t.Fatalf("unexpected description for %q: %q", value, got[i].Description)
 		}
 	}
+
 	if other := models.ToAPIThinkingValues("toggle", []string{"high"}); other[0].Description != "" {
 		t.Fatalf("non-effort value received a hint: %+v", other)
 	}
+
 	model := models.Merge("test/model", "test", &warp.ProviderModel{
 		ID: "model",
 		Capabilities: &warp.ProviderModelCapabilities{
@@ -73,6 +79,7 @@ func TestThinkingDescriptions(t *testing.T) {
 		model.Thinking[0].Values[2].Description == "" {
 		t.Fatalf("workspace model missing descriptions: %+v", model.Thinking)
 	}
+
 	model = models.Merge("test/model", "test", nil, &profile.Profile{
 		Capabilities: profile.Capabilities{
 			ReasoningOptions: []profile.ReasoningOption{
@@ -99,11 +106,13 @@ func TestSessionDiagnosticsConversion(t *testing.T) {
 		},
 	}
 	want := api.SessionDiagnostic{Code: "temperature_unsupported", Setting: "temperature", Message: "omitted"}
+
 	converted := session.ToAPISession(sess)
 	if len(converted.Diagnostics) != 1 || converted.Diagnostics[0] != want {
 		t.Fatalf("session diagnostics: %+v", converted.Diagnostics)
 	}
 	d := &Daemon{}
+
 	event, err := d.FormatEvent(broker.Message{
 		Topic: api.TopicSessions,
 		Event: api.SessionUpdatedEvent{Session: session.ToAPISession(sess)},
@@ -111,6 +120,7 @@ func TestSessionDiagnosticsConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	payload, ok := event.Payload.(api.SessionUpdatedEvent)
 	if !ok || len(payload.Session.Diagnostics) != 1 || payload.Session.Diagnostics[0] != want {
 		t.Fatalf("event diagnostics: %+v", event.Payload)
@@ -152,9 +162,11 @@ func TestToAPISessionWithTasks(t *testing.T) {
 	if apiSess.ID != "sess-1" || apiSess.Title != "Test Session" {
 		t.Fatalf("unexpected API session ID or Title: %+v", apiSess)
 	}
+
 	if len(apiSess.Tasks) != 1 {
 		t.Fatalf("expected 1 task in api.Session, got %d", len(apiSess.Tasks))
 	}
+
 	task := apiSess.Tasks[0]
 	if task.ID != "task-1" || task.Kind != "bash" || task.Status != api.TaskStatusRunning || !task.Backgrounded {
 		t.Fatalf("unexpected API task fields: %+v", task)
@@ -185,6 +197,7 @@ func TestToAPIEventTaskUpdated(t *testing.T) {
 	}
 
 	d := &Daemon{}
+
 	apiEv, err := d.FormatEvent(rawMsg)
 	if err != nil {
 		t.Fatalf("toAPIEvent error: %v", err)
@@ -198,6 +211,7 @@ func TestToAPIEventTaskUpdated(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected api.TaskUpdatedEvent payload, got %T", apiEv.Payload)
 	}
+
 	if payload.SessionID != "sess-1" || payload.Task.ID != "task-2" || payload.Task.Status != api.TaskStatusCompleted {
 		t.Fatalf("unexpected TaskUpdatedEvent payload: %+v", payload)
 	}
@@ -214,6 +228,7 @@ func TestToAPIEventStatusChanged(t *testing.T) {
 	}
 
 	d := &Daemon{}
+
 	apiEv, err := d.FormatEvent(rawMsg)
 	if err != nil {
 		t.Fatalf("FormatEvent error: %v", err)
@@ -227,6 +242,7 @@ func TestToAPIEventStatusChanged(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected api.StatusChangedEvent payload, got %T", apiEv.Payload)
 	}
+
 	if payload.SessionID != "sess-1" || payload.Status != api.StatusExecuting {
 		t.Fatalf("unexpected StatusChangedEvent payload: %+v", payload)
 	}
@@ -264,9 +280,11 @@ func TestToAPISessionWithTodos(t *testing.T) {
 	if len(apiSess.Todos) != 2 {
 		t.Fatalf("expected 2 todos, got %d", len(apiSess.Todos))
 	}
+
 	if apiSess.Todos[0].Content != "Implement feature" || apiSess.Todos[0].Status != "in_progress" {
 		t.Fatalf("unexpected todo[0]: %+v", apiSess.Todos[0])
 	}
+
 	if apiSess.Todos[1].Content != "Run tests" || apiSess.Todos[1].Status != "pending" {
 		t.Fatalf("unexpected todo[1]: %+v", apiSess.Todos[1])
 	}
@@ -289,6 +307,7 @@ func TestToAPIEventTodosUpdated(t *testing.T) {
 	}
 
 	d := &Daemon{}
+
 	apiEv, err := d.FormatEvent(rawMsg)
 	if err != nil {
 		t.Fatalf("FormatEvent error: %v", err)
@@ -302,6 +321,7 @@ func TestToAPIEventTodosUpdated(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected api.TodosUpdatedEvent payload, got %T", apiEv.Payload)
 	}
+
 	if payload.SessionID != "sess-todos" || len(payload.Todos) != 1 || payload.Todos[0].Status != "completed" {
 		t.Fatalf("unexpected TodosUpdatedEvent payload: %+v", payload)
 	}
@@ -317,13 +337,16 @@ func TestToAPIModelWithSlashInID(t *testing.T) {
 			Output:  32768,
 		},
 	}
+
 	got := models.Merge("mlx-serve/"+models.ID(pm.ID), "openai", &pm, nil).ToAPI()
 	if got.ID != "mlx-serve/ddalcu/Qwen3.8-27B-MLX-Serve-4bit" {
 		t.Errorf("got.ID = %q, want %q", got.ID, "mlx-serve/ddalcu/Qwen3.8-27B-MLX-Serve-4bit")
 	}
+
 	if got.Provider != "mlx-serve" {
 		t.Errorf("got.Provider = %q, want %q", got.Provider, "mlx-serve")
 	}
+
 	if got.Label != "Qwen 3.8 (MLX Serve)" {
 		t.Errorf("got.Label = %q, want %q", got.Label, "Qwen 3.8 (MLX Serve)")
 	}
@@ -338,16 +361,19 @@ func TestQuestionResponseConversionPreservesNo(t *testing.T) {
 		},
 	}
 	output := session.ToAPIQuestionResponse(input, questions)
+
 	data, err := json.Marshal(output)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if strings.Contains(string(data), `"text":"Reason","confirmed"`) ||
 		!strings.Contains(string(data), `"confirmed":false`) ||
 		output.Answers[0].Confirmed != nil ||
 		output.Answers[1].Confirmed == nil {
 		t.Fatalf("unexpected encoded response: %s", data)
 	}
+
 	if output.Answers[1].Confirmed == nil || *output.Answers[1].Confirmed {
 		t.Fatalf("no answer changed: %+v", output)
 	}

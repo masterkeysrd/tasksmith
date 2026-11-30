@@ -33,14 +33,20 @@ func isInvalidProviderManifest(def *warp.ModelProvider) bool {
 	if def == nil || strings.TrimSpace(def.Spec.Type) == "" {
 		return true
 	}
+
 	if def.Spec.Auth != nil {
 		cfg := providerauth.Config{Type: providerauth.Type(def.Spec.Auth.Type)}
 		switch cfg.Scheme() {
-		case providerauth.TypeBearer, providerauth.TypeAPIKey, providerauth.TypeBasic, providerauth.TypeNone, providerauth.TypeOAuth2:
+		case providerauth.TypeBearer,
+			providerauth.TypeAPIKey,
+			providerauth.TypeBasic,
+			providerauth.TypeNone,
+			providerauth.TypeOAuth2:
 		default:
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -49,14 +55,21 @@ func isInvalidProviderManifest(def *warp.ModelProvider) bool {
 // gateway-reported invalid configuration is "invalid_config", a local endpoint
 // needs no credential, an OAuth provider reports "missing_auth" until a token
 // is stored, and everything else reports whether its configured secret resolves.
-func providerStatusFor(rec workspace.ProviderRecord, wsEnv map[string]string, gwInvalid bool, authMgr *providerauth.Manager) (status string, hasKey bool, account string) {
+func providerStatusFor(
+	rec workspace.ProviderRecord,
+	wsEnv map[string]string,
+	gwInvalid bool,
+	authMgr *providerauth.Manager,
+) (status string, hasKey bool, account string) {
 	if !rec.Enabled {
 		return "disabled", false, ""
 	}
+
 	if gwInvalid || isInvalidProviderManifest(rec.Def) {
 		return "invalid_config", false, ""
 	}
 	auth := rec.Def.Spec.Auth
+
 	available := "active"
 	if isLocalEndpoint(rec.Def) || rec.Name == "ollama" {
 		available = "local"
@@ -67,21 +80,27 @@ func providerStatusFor(rec workspace.ProviderRecord, wsEnv map[string]string, gw
 		if h, failed := authMgr.Health(rec.Name, revision); failed {
 			return string(h.State), false, ""
 		}
+
 		return available, true, ""
 	}
+
 	if auth != nil && auth.Type == warp.AuthTypeOAuth2 {
 		provType := cmp.Or(rec.Def.Spec.Type, rec.Name)
 		if email, ok := authMgr.Account(provType, rec.Name); ok {
 			if _, expired := authMgr.OAuthHealth(provType, rec.Name); expired {
 				return string(providerauth.HealthExpired), false, email
 			}
+
 			return "active", true, email
 		}
+
 		return "missing_auth", false, ""
 	}
+
 	if auth == nil || auth.Type == warp.AuthTypeNone {
 		return available, true, ""
 	}
+
 	return "missing_auth", false, ""
 }
 
@@ -89,10 +108,12 @@ func providerSecretRevision(pa *warp.ProviderAuth, wsEnv map[string]string, prov
 	if pa == nil {
 		return ""
 	}
+
 	secret, err := providerauth.ResolveCredential(runtime.GatewayAuth(pa, providerDir), wsEnv)
 	if err != nil || strings.TrimSpace(secret) == "" {
 		return ""
 	}
+
 	return providerauth.SecretRevision(secret)
 }
 
@@ -101,6 +122,7 @@ func isLocalEndpoint(def *warp.ModelProvider) bool {
 		return false
 	}
 	endpoint := strings.ToLower(strings.TrimSpace(def.Spec.Endpoint))
+
 	return strings.HasPrefix(endpoint, "http://localhost") ||
 		strings.HasPrefix(endpoint, "http://127.0.0.1") ||
 		strings.HasPrefix(endpoint, "http://[::1]")
@@ -110,6 +132,7 @@ func providerModelInfos(def *warp.ModelProvider) []api.ProviderModelInfo {
 	if def == nil || len(def.Spec.Models) == 0 {
 		return nil
 	}
+
 	out := make([]api.ProviderModelInfo, 0, len(def.Spec.Models))
 	for _, m := range def.Spec.Models {
 		out = append(out, api.ProviderModelInfo{
@@ -121,6 +144,7 @@ func providerModelInfos(def *warp.ModelProvider) []api.ProviderModelInfo {
 			Output:  m.Limits.Output,
 		})
 	}
+
 	return out
 }
 
@@ -128,6 +152,7 @@ func providerDefaultModel(def *warp.ModelProvider) string {
 	if def == nil {
 		return ""
 	}
+
 	return def.Spec.DefaultModels.ForRole(warp.ModelRoleCompletion)
 }
 
@@ -144,6 +169,7 @@ func (d *Daemon) ListWorkspaceProviders(ctx context.Context, rawWS string) ([]ap
 	wsEnv := ws.Env()
 
 	invalidByName := make(map[string]bool)
+
 	if gw := rt.Gateway(); gw != nil {
 		for _, info := range gw.ListProviders() {
 			if info.InvalidConfig {
@@ -153,10 +179,12 @@ func (d *Daemon) ListWorkspaceProviders(ctx context.Context, rawWS string) ([]ap
 	}
 
 	records := ws.ProviderRecords()
+
 	out := make([]api.WorkspaceProvider, 0, len(records))
 	for _, rec := range records {
 		status, hasKey, account := providerStatusFor(rec, wsEnv, invalidByName[rec.Name], d.auth)
 		authEnv := workspace.ProviderAuthPrimaryEnv(rec.Def.Spec.Auth)
+
 		authType := ""
 		if rec.Def.Spec.Auth != nil {
 			authType = rec.Def.Spec.Auth.Type
@@ -181,6 +209,7 @@ func (d *Daemon) ListWorkspaceProviders(ctx context.Context, rawWS string) ([]ap
 			Overridable:  rec.Overridable,
 		})
 	}
+
 	return out, nil
 }
 
@@ -202,43 +231,61 @@ func providerAPIError(err error) error {
 
 // SetProviderEnabled patches spec.enabled on the named provider's manifest and
 // hot-reloads the workspace so the gateway and model catalog agree immediately.
-func (d *Daemon) SetProviderEnabled(ctx context.Context, rawWS, name string, enabled bool) ([]api.WorkspaceProvider, error) {
+func (d *Daemon) SetProviderEnabled(
+	ctx context.Context,
+	rawWS, name string,
+	enabled bool,
+) ([]api.WorkspaceProvider, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(name) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
+
 	if err := providerAPIError(rt.Workspace().SetProviderEnabled(name, enabled)); err != nil {
 		return nil, err
 	}
+
 	if err := rt.Reload(ctx); err != nil {
 		return nil, fmt.Errorf("daemon: reload workspace after provider update: %w", err)
 	}
+
 	return d.ListWorkspaceProviders(ctx, rawWS)
 }
 
 // UpdateProviderModels replaces spec.models on the manifest owning the named
 // provider, then hot-reloads the workspace.
-func (d *Daemon) UpdateProviderModels(ctx context.Context, rawWS, name string, req api.UpdateProviderModelsRequest) ([]api.WorkspaceProvider, error) {
+func (d *Daemon) UpdateProviderModels(
+	ctx context.Context,
+	rawWS, name string,
+	req api.UpdateProviderModelsRequest,
+) ([]api.WorkspaceProvider, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(name) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
+
 	rec, ok := rt.Workspace().ProviderRecord(name)
 	if !ok {
 		return nil, providerAPIError(fmt.Errorf("%w: %s", workspace.ErrProviderNotFound, name))
 	}
+
 	if !rec.Writable {
-		return nil, providerAPIError(fmt.Errorf("%w: provider %s manifest is not writable", workspace.ErrProviderReadOnly, name))
+		return nil, providerAPIError(
+			fmt.Errorf("%w: provider %s manifest is not writable", workspace.ErrProviderReadOnly, name),
+		)
 	}
 	preset := sync.OnceValue(func() *warp.ModelProvider {
 		return findPreset(cmp.Or(rec.Def.Spec.Type, rec.Name))
 	})
+
 	edits := make([]workspace.ProviderModelEdit, 0, len(req.Models))
 	for _, m := range req.Models {
 		edit := workspace.ProviderModelEdit{
@@ -249,6 +296,7 @@ func (d *Daemon) UpdateProviderModels(ctx context.Context, rawWS, name string, r
 			Context: m.Context,
 			Output:  m.Output,
 		}
+
 		id := strings.TrimSpace(m.ID)
 		if id != "" && !slices.ContainsFunc(rec.Def.Spec.Models, func(existing warp.ProviderModel) bool {
 			return strings.TrimSpace(existing.ID) == id
@@ -257,22 +305,32 @@ func (d *Daemon) UpdateProviderModels(ctx context.Context, rawWS, name string, r
 		}
 		edits = append(edits, edit)
 	}
-	if err := providerAPIError(rt.Workspace().UpdateProviderModels(name, edits, req.DefaultModel, req.DefaultSet)); err != nil {
+
+	if err := providerAPIError(
+		rt.Workspace().UpdateProviderModels(name, edits, req.DefaultModel, req.DefaultSet),
+	); err != nil {
 		return nil, err
 	}
+
 	if err := rt.Reload(ctx); err != nil {
 		return nil, fmt.Errorf("daemon: reload workspace after provider update: %w", err)
 	}
+
 	return d.ListWorkspaceProviders(ctx, rawWS)
 }
 
 // catalogModelForAdd resolves metadata from the gateway or bundled preset.
-func catalogModelForAdd(gw gateway.Gateway, provider, id string, preset func() *warp.ModelProvider) *warp.ProviderModel {
+func catalogModelForAdd(
+	gw gateway.Gateway,
+	provider, id string,
+	preset func() *warp.ModelProvider,
+) *warp.ProviderModel {
 	if gw != nil {
 		if prof, ok := gw.GetProfile(provider + "/" + id); ok {
 			return manifestModelFromProfile(prof)
 		}
 	}
+
 	if preset := preset(); preset != nil {
 		for i := range preset.Spec.Models {
 			if preset.Spec.Models[i].ID == id {
@@ -280,11 +338,13 @@ func catalogModelForAdd(gw gateway.Gateway, provider, id string, preset func() *
 			}
 		}
 	}
+
 	return nil
 }
 
 func manifestModelFromProfile(p profile.Profile) *warp.ProviderModel {
 	c := p.Capabilities
+
 	caps := &warp.ProviderModelCapabilities{
 		Completion: new(c.Completion), Decision: new(c.Decision), Embedding: new(c.Embedding),
 		Attachment: new(c.Attachment), Tools: new(c.ToolCall), Temperature: new(c.Temperature),
@@ -294,10 +354,12 @@ func manifestModelFromProfile(p profile.Profile) *warp.ProviderModel {
 		for _, modality := range p.Modalities.Inputs {
 			caps.Modalities.Input = append(caps.Modalities.Input, string(modality))
 		}
+
 		for _, modality := range p.Modalities.Outputs {
 			caps.Modalities.Output = append(caps.Modalities.Output, string(modality))
 		}
 	}
+
 	for _, option := range c.ReasoningOptions {
 		thinking := warp.ProviderModelThinkingCapability{Type: warp.ThinkingStrategy(option.Type)}
 		switch option.Type {
@@ -308,6 +370,7 @@ func manifestModelFromProfile(p profile.Profile) *warp.ProviderModel {
 			}
 		case "budget", "budget_tokens":
 			thinking.Type = warp.ThinkingStrategyBudget
+
 			thinking.MaxBudgetTokens = option.Max
 			if value, err := strconv.Atoi(option.Default); err == nil {
 				thinking.Default = value
@@ -322,38 +385,66 @@ func manifestModelFromProfile(p profile.Profile) *warp.ProviderModel {
 		}
 		caps.Thinking = append(caps.Thinking, thinking)
 	}
+
 	model := &warp.ProviderModel{
-		ID: p.ID, Name: p.ID, Label: p.Name,
-		Limits:       warp.ProviderModelLimits{Context: p.Limits.Context, Output: p.Limits.Output, Dimensions: p.Limits.Dimensions},
+		ID:    p.ID,
+		Name:  p.ID,
+		Label: p.Name,
+		Limits: warp.ProviderModelLimits{
+			Context:    p.Limits.Context,
+			Output:     p.Limits.Output,
+			Dimensions: p.Limits.Dimensions,
+		},
 		Capabilities: caps,
 	}
 	if cost := p.Pricing; !cost.IsZero() {
-		model.Cost = &warp.ProviderModelCost{Input: cost.Input, Output: cost.Output, CacheRead: cost.CacheRead, CacheWrite: cost.CacheWrite}
+		model.Cost = &warp.ProviderModelCost{
+			Input:      cost.Input,
+			Output:     cost.Output,
+			CacheRead:  cost.CacheRead,
+			CacheWrite: cost.CacheWrite,
+		}
 		for _, tier := range cost.TieredLimits {
 			model.Cost.Tiers = append(model.Cost.Tiers, warp.ProviderModelCostTier{
 				Label: tier.EffectiveLabel(),
-				Tier:  warp.ProviderModelCostTierCondition{Type: string(tier.Condition.Type), Size: tier.Condition.Size},
-				Input: tier.Input, Output: tier.Output, CacheRead: tier.CacheRead, CacheWrite: tier.CacheWrite,
+				Tier: warp.ProviderModelCostTierCondition{
+					Type: string(tier.Condition.Type),
+					Size: tier.Condition.Size,
+				},
+				Input:      tier.Input,
+				Output:     tier.Output,
+				CacheRead:  tier.CacheRead,
+				CacheWrite: tier.CacheWrite,
 			})
 		}
 	}
+
 	return model
 }
 
 // AssignModelAliases saves the exact alias set one model should own, stripping
 // each alias from other models across writable manifests first (the atomic
 // move), then hot-reloads the workspace and returns the refreshed alias report.
-func (d *Daemon) AssignModelAliases(ctx context.Context, rawWS string, req api.AssignModelAliasesRequest) (*api.AssignModelAliasesResponse, error) {
+func (d *Daemon) AssignModelAliases(
+	ctx context.Context,
+	rawWS string,
+	req api.AssignModelAliasesRequest,
+) (*api.AssignModelAliasesResponse, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(req.Provider) == "" || strings.TrimSpace(req.Model) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider and model are required")
 	}
-	if err := providerAPIError(rt.Workspace().AssignModelAliases(req.Provider, req.Model, req.Aliases, req.DefaultHere)); err != nil {
+
+	if err := providerAPIError(
+		rt.Workspace().AssignModelAliases(req.Provider, req.Model, req.Aliases, req.DefaultHere),
+	); err != nil {
 		return nil, err
 	}
+
 	if err := rt.Reload(ctx); err != nil {
 		return nil, fmt.Errorf("daemon: reload workspace after alias update: %w", err)
 	}
@@ -362,6 +453,7 @@ func (d *Daemon) AssignModelAliases(ctx context.Context, rawWS string, req api.A
 	if err != nil {
 		return nil, err
 	}
+
 	return &api.AssignModelAliasesResponse{
 		Providers: providers,
 		Aliases:   aliasAssignmentsAPI(rt.Workspace()),
@@ -370,6 +462,7 @@ func (d *Daemon) AssignModelAliases(ctx context.Context, rawWS string, req api.A
 
 func aliasAssignmentsAPI(ws *workspace.Workspace) []api.AliasAssignment {
 	records := ws.AliasAssignments()
+
 	out := make([]api.AliasAssignment, 0, len(records))
 	for _, rec := range records {
 		item := api.AliasAssignment{Alias: rec.Alias, WorkspaceDefault: rec.Workspace}
@@ -377,6 +470,7 @@ func aliasAssignmentsAPI(ws *workspace.Workspace) []api.AliasAssignment {
 			item.Provider = rec.Owners[0].Provider
 			item.Model = rec.Owners[0].Model
 		}
+
 		if len(rec.Duplicates) > 0 {
 			item.Duplicate = true
 			for _, dup := range rec.Duplicates {
@@ -385,6 +479,7 @@ func aliasAssignmentsAPI(ws *workspace.Workspace) []api.AliasAssignment {
 		}
 		out = append(out, item)
 	}
+
 	return out
 }
 
@@ -395,6 +490,7 @@ func (d *Daemon) ListAliasAssignments(ctx context.Context, rawWS string) ([]api.
 	if err != nil {
 		return nil, err
 	}
+
 	return aliasAssignmentsAPI(rt.Workspace()), nil
 }
 
@@ -404,6 +500,7 @@ func providerEnvPath(scope, rootDir string) (string, error) {
 	if strings.EqualFold(strings.TrimSpace(scope), "user") {
 		return xdg.SubConfigDir(".env")
 	}
+
 	return filepath.Join(rootDir, ".env"), nil
 }
 
@@ -411,32 +508,42 @@ func providerEnvPath(scope, rootDir string) (string, error) {
 // scope. A supplied API key is written exclusively to the scope's .env file and
 // referenced from the manifest through a ${env:...} expression, so no secret is
 // ever stored in YAML.
-func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.CreateProviderRequest) (*api.WorkspaceProvider, error) {
+func (d *Daemon) CreateProvider(
+	ctx context.Context,
+	rawWS string,
+	req api.CreateProviderRequest,
+) (*api.WorkspaceProvider, error) {
 	d.providerInstallMu.Lock()
 	defer d.providerInstallMu.Unlock()
 
 	name := strings.TrimSpace(req.Name)
 	provType := strings.TrimSpace(req.Type)
+
 	scope := strings.ToLower(strings.TrimSpace(req.Scope))
 	if scope == "" {
 		scope = "workspace"
 	}
+
 	if scope != "user" && scope != "workspace" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, `scope must be "user" or "workspace"`)
 	}
+
 	if name == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
 	}
+
 	if !isValidProviderName(name) {
 		return nil, errs.E(
 			errs.Invalid, api.ErrCodeBadRequest,
 			fmt.Sprintf("provider name %q must be a lowercase slug (letters, digits, '-' or '_')", name),
 		)
 	}
+
 	preset := findPreset(name)
 	if provType == "" && preset != nil {
 		provType = preset.Spec.Type
 	}
+
 	if provType == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider type is required")
 	}
@@ -444,15 +551,23 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	authEnv := strings.TrimSpace(req.AuthEnv)
 	apiKey := strings.TrimSpace(req.APIKey)
 	authType := strings.ToLower(strings.TrimSpace(req.AuthType))
+
 	for _, kind := range []string{name, provType} {
 		if !d.auth.IsCanonicalBrowserOnly(kind) {
 			continue
 		}
+
 		if name != kind || provType != kind || endpoint != "" || authEnv != "" || apiKey != "" ||
 			(authType != "" && authType != warp.AuthTypeOAuth2) {
 			return nil, errs.E(
-				errs.Invalid, api.ErrCodeBadRequest,
-				fmt.Sprintf("%s requires the provider name and type %q and browser OAuth without endpoint, auth env var, or API key overrides", kind, kind),
+				errs.Invalid,
+				api.ErrCodeBadRequest,
+				fmt.Sprintf(
+					"%s requires the provider name and type %q and browser OAuth without endpoint,"+
+						" auth env var, or API key overrides",
+					kind,
+					kind,
+				),
 			)
 		}
 	}
@@ -461,6 +576,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	if err != nil {
 		return nil, err
 	}
+
 	ws := rt.Workspace()
 	if _, exists := ws.ProviderRecord(name); exists {
 		return nil, errs.E(
@@ -480,6 +596,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	isPreset := preset != nil && preset.Metadata.Name == name
 	if isPreset {
 		spec = *preset.Spec.DeepCopy()
+
 		spec.Enabled = nil
 		if endpoint != "" {
 			if !netutils.SameOrigin(spec.Endpoint, endpoint) {
@@ -489,11 +606,13 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 						"oauth2 authentication cannot be used with a different endpoint origin",
 					)
 				}
+
 				hasCredentialedAuth := spec.Auth != nil && spec.Auth.Type != "" && spec.Auth.Type != warp.AuthTypeNone
 				if hasCredentialedAuth {
 					if spec.Auth.Type == warp.AuthTypeOAuth2 {
 						spec.Auth = nil
 					}
+
 					switch {
 					case apiKey != "" && authEnv == "":
 						prefix := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
@@ -527,6 +646,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 			spec.Models = append(spec.Models, pm)
 		}
 	}
+
 	if dm := strings.TrimSpace(req.DefaultModel); dm != "" {
 		if spec.DefaultModels == nil {
 			spec.DefaultModels = &warp.ModelDefaults{}
@@ -536,11 +656,16 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	// Replacing the preset's model list invalidates any preset default that no
 	// longer resolves, so the manifest never ships a dangling reference.
 	if len(req.Models) > 0 && spec.DefaultModels != nil {
-		for _, role := range []warp.ModelRole{warp.ModelRoleCompletion, warp.ModelRoleDecision, warp.ModelRoleEmbedding} {
+		for _, role := range []warp.ModelRole{
+			warp.ModelRoleCompletion,
+			warp.ModelRoleDecision,
+			warp.ModelRoleEmbedding,
+		} {
 			ref := spec.DefaultModels.ForRole(role)
 			if ref == "" || modelRefDeclared(spec.Models, ref) {
 				continue
 			}
+
 			switch role {
 			case warp.ModelRoleCompletion:
 				spec.DefaultModels.Completion = ""
@@ -550,6 +675,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 				spec.DefaultModels.Embedding = ""
 			}
 		}
+
 		if *spec.DefaultModels == (warp.ModelDefaults{}) {
 			spec.DefaultModels = nil
 		}
@@ -569,10 +695,12 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 			if isPreset {
 				authEnv = workspace.ProviderAuthPrimaryEnv(spec.Auth)
 			}
+
 			if authEnv == "" {
 				authEnv = strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_API_KEY"
 			}
 		}
+
 		if authType == "" {
 			authType = warp.AuthTypeBearer
 			if spec.Auth != nil && spec.Auth.Type != "" {
@@ -597,6 +725,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	} else if !fsutils.IsConfinedInsideDir(dir, ws.RootDir()) {
 		return nil, fmt.Errorf("daemon: providers directory escapes workspace")
 	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("daemon: create providers directory: %w", err)
 	}
@@ -609,13 +738,16 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		},
 		Spec: spec,
 	}
+
 	data, err := warp.Format(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: format provider manifest: %w", err)
 	}
+
 	if _, err := warp.Parse(name+".provider.yaml", string(data)); err != nil {
 		return nil, fmt.Errorf("daemon: new provider manifest is invalid: %w", err)
 	}
+
 	path := filepath.Join(dir, name+".provider.yaml")
 	if _, err := os.Lstat(path); err == nil {
 		return nil, errs.E(
@@ -634,6 +766,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		if envErr != nil {
 			return nil, envErr
 		}
+
 		if scope != "user" {
 			if err := workspace.EnsureGitignoreEntry(ws.RootDir(), ".env"); err != nil {
 				return nil, fmt.Errorf("daemon: keep .env out of git: %w", err)
@@ -641,6 +774,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 		}
 		err = publishWithSecret(envPath, authEnv, apiKey, publish)
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("daemon: publish provider: %w", err)
 	}
@@ -648,6 +782,7 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	if err := rt.Reload(ctx); err != nil {
 		return nil, fmt.Errorf("daemon: reload workspace after provider create: %w", err)
 	}
+
 	if scope == "user" {
 		d.reloadAllWorkspaces(ctx)
 	}
@@ -656,12 +791,14 @@ func (d *Daemon) CreateProvider(ctx context.Context, rawWS string, req api.Creat
 	if err != nil {
 		return nil, err
 	}
+
 	for _, p := range providers {
 		if p.Name == name {
 			p.SkippedPresetAliases = skipped
 			return &p, nil
 		}
 	}
+
 	return nil, errs.E(
 		errs.Internal, api.ErrCodeError,
 		fmt.Sprintf("provider %q was written but is not visible after reload", name),
@@ -672,13 +809,16 @@ func publishWithSecret(path, key, value string, publish func() error) error {
 	info, err := os.Lstat(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	var prior []byte
+
 	if !missing {
 		if err != nil {
 			return err
 		}
+
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("daemon: not a regular env file: %s", path)
 		}
+
 		prior, err = os.ReadFile(path)
 		if err != nil {
 			return err
@@ -688,12 +828,15 @@ func publishWithSecret(path, key, value string, publish func() error) error {
 	if err := env.SetInFile(path, key, value); err != nil {
 		return err
 	}
+
 	if err := publish(); err != nil {
 		if missing {
 			return errors.Join(err, os.Remove(path))
 		}
+
 		return errors.Join(err, fsutils.WriteFileAtomic(path, prior, info.Mode().Perm()))
 	}
+
 	return nil
 }
 
@@ -704,8 +847,10 @@ func modelRefDeclared(models []warp.ProviderModel, ref string) bool {
 	if ref == "" {
 		return false
 	}
+
 	if alias, isAlias := strings.CutPrefix(ref, "@"); isAlias {
 		alias = strings.TrimSpace(alias)
+
 		for _, m := range models {
 			for _, a := range m.Aliases {
 				if strings.EqualFold(strings.TrimPrefix(a, "@"), alias) {
@@ -713,13 +858,16 @@ func modelRefDeclared(models []warp.ProviderModel, ref string) bool {
 				}
 			}
 		}
+
 		return false
 	}
+
 	for _, m := range models {
 		if m.ID == ref || (m.Name != "" && m.Name == ref) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -727,6 +875,7 @@ func isValidProviderName(name string) bool {
 	if name == "" || name != strings.ToLower(name) {
 		return false
 	}
+
 	for _, r := range name {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
@@ -734,6 +883,7 @@ func isValidProviderName(name string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -747,12 +897,14 @@ func (d *Daemon) ListProviderCatalog(ctx context.Context, rawWS, name string) ([
 		return nil, err
 	}
 	name = strings.TrimSpace(name)
+
 	rec, ok := rt.Workspace().ProviderRecord(name)
 	if !ok {
 		return nil, errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("provider %q not found", name))
 	}
 
 	var profiles []profile.Profile
+
 	var available bool
 	if gw := rt.Gateway(); gw != nil {
 		profiles, available, err = gw.ListModels(ctx, name)
@@ -760,6 +912,7 @@ func (d *Daemon) ListProviderCatalog(ctx context.Context, rawWS, name string) ([
 			return nil, fmt.Errorf("discover models for %q: %w", name, err)
 		}
 	}
+
 	if !available {
 		if preset := findPreset(cmp.Or(rec.Def.Spec.Type, name)); preset != nil {
 			for _, m := range preset.Spec.Models {
@@ -793,6 +946,7 @@ func (d *Daemon) ListProviderCatalog(ctx context.Context, rawWS, name string) ([
 	slices.SortFunc(out, func(a, b api.ProviderCatalogEntry) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
+
 	return out, nil
 }
 
@@ -806,24 +960,31 @@ func catalogCapabilities(p profile.Profile) api.ModelCapabilities {
 	if p.Capabilities.Completion {
 		c.Completion = boolTrue()
 	}
+
 	if p.Capabilities.Decision {
 		c.Decision = boolTrue()
 	}
+
 	if p.Capabilities.Embedding {
 		c.Embedding = boolTrue()
 	}
+
 	if p.Capabilities.ToolCall {
 		c.Tools = boolTrue()
 	}
+
 	if p.Capabilities.Attachment {
 		c.Attachment = boolTrue()
 	}
+
 	for _, m := range p.Modalities.Inputs {
 		c.InputModalities = append(c.InputModalities, string(m))
 	}
+
 	for _, m := range p.Modalities.Outputs {
 		c.OutputModalities = append(c.OutputModalities, string(m))
 	}
+
 	return c
 }
 
@@ -831,6 +992,7 @@ func catalogPricing(p profile.Profile) *api.ModelPricing {
 	if p.Pricing.IsZero() {
 		return nil
 	}
+
 	out := &api.ModelPricing{
 		Input:      p.Pricing.Input,
 		Output:     p.Pricing.Output,
@@ -849,5 +1011,6 @@ func catalogPricing(p profile.Profile) *api.ModelPricing {
 			CacheWrite:    tier.CacheWrite,
 		})
 	}
+
 	return out
 }

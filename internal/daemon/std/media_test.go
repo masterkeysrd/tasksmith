@@ -36,9 +36,11 @@ func TestViewMediaAndSVGTextPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View shot.png: %v", err)
 	}
+
 	if pngRes.Media == nil || pngRes.Media.MIMEType != "image/png" || pngRes.Media.Modality != media.ModalityImage {
 		t.Fatalf("unexpected PNG media result: %+v", pngRes.Media)
 	}
+
 	if _, ok := tracker.LastHash("shot.png"); !ok {
 		t.Fatal("expected CAS read hash to be recorded for shot.png")
 	}
@@ -48,6 +50,7 @@ func TestViewMediaAndSVGTextPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View spec.pdf: %v", err)
 	}
+
 	if pdfRes.Media == nil || pdfRes.Media.MIMEType != "application/pdf" || pdfRes.Media.Pages != "1-10" {
 		t.Fatalf("unexpected PDF media result: %+v", pdfRes.Media)
 	}
@@ -62,6 +65,7 @@ func TestViewMediaAndSVGTextPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View clip.wav: %v", err)
 	}
+
 	if wavRes.Media == nil || wavRes.Media.MIMEType != "audio/wav" || wavRes.Media.Modality != media.ModalityAudio {
 		t.Fatalf("unexpected WAV media result: %+v", wavRes.Media)
 	}
@@ -71,9 +75,11 @@ func TestViewMediaAndSVGTextPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("View icon.svg: %v", err)
 	}
+
 	if svgRes.Media != nil {
 		t.Fatalf("expected SVG to stay on text path, got media: %+v", svgRes.Media)
 	}
+
 	if !strings.Contains(svgRes.Numbered, "<svg") {
 		t.Fatalf("expected numbered SVG content, got %q", svgRes.Numbered)
 	}
@@ -81,9 +87,11 @@ func TestViewMediaAndSVGTextPath(t *testing.T) {
 	// Oversized image fails with ErrTooLarge.
 	huge := make([]byte, media.MaxImageBytes+1)
 	copy(huge, pngBytes)
+
 	if err := os.WriteFile(filepath.Join(workDir, "huge.png"), huge, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.View(ctx, ViewRequest{Path: "huge.png"}); !errors.Is(err, media.ErrTooLarge) {
 		t.Fatalf("huge.png err = %v, want ErrTooLarge", err)
 	}

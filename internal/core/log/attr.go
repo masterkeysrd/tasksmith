@@ -160,6 +160,7 @@ func Err(err error) Attr {
 		}
 	}
 	msg := err.Error()
+
 	return Attr{
 		Key:      ErrorKey,
 		Value:    msg,
@@ -176,6 +177,7 @@ func Any(k string, v any) Attr {
 			slogAttr: slog.String(k, err.Error()),
 		}
 	}
+
 	return Attr{
 		Key:      k,
 		Value:    v,
@@ -208,6 +210,7 @@ func toSlogAttr(a Attr) slog.Attr {
 		if v == nil {
 			return slog.Any(a.Key, nil)
 		}
+
 		return slog.String(a.Key, v.Error())
 	default:
 		return slog.Any(a.Key, v)
@@ -218,10 +221,12 @@ func toSlogAttrs(attrs []Attr) []slog.Attr {
 	if len(attrs) == 0 {
 		return nil
 	}
+
 	out := make([]slog.Attr, len(attrs))
 	for i, a := range attrs {
 		out[i] = toSlogAttr(a)
 	}
+
 	return out
 }
 
@@ -229,9 +234,11 @@ func toSlogArgs(attrs []Attr) []any {
 	if len(attrs) == 0 {
 		return nil
 	}
+
 	out := make([]any, len(attrs))
 	for i, a := range attrs {
 		out[i] = toSlogAttr(a)
 	}
+
 	return out
 }

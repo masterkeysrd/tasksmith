@@ -141,6 +141,7 @@ func (r *PlanReviewRequest) Clone() *PlanReviewRequest {
 		return nil
 	}
 	cp := *r
+
 	return &cp
 }
 
@@ -161,6 +162,7 @@ func (d *PlanReviewDecision) Clone() *PlanReviewDecision {
 		return nil
 	}
 	cp := *d
+
 	return &cp
 }
 
@@ -177,6 +179,7 @@ func (r *QuestionRequest) Clone() *QuestionRequest {
 	if r == nil {
 		return nil
 	}
+
 	cp := &QuestionRequest{
 		ID:          r.ID,
 		ToolCallID:  r.ToolCallID,
@@ -195,6 +198,7 @@ func (r *QuestionRequest) Clone() *QuestionRequest {
 			Options:     o,
 		}
 	}
+
 	return cp
 }
 
@@ -210,6 +214,7 @@ func (r *QuestionResponse) Clone() *QuestionResponse {
 	if r == nil {
 		return nil
 	}
+
 	cp := &QuestionResponse{
 		RequestID:  r.RequestID,
 		ToolCallID: r.ToolCallID,
@@ -218,6 +223,7 @@ func (r *QuestionResponse) Clone() *QuestionResponse {
 	}
 	for i, a := range r.Answers {
 		var confirmed *bool
+
 		if a.Confirmed != nil {
 			v := *a.Confirmed
 			confirmed = &v
@@ -229,6 +235,7 @@ func (r *QuestionResponse) Clone() *QuestionResponse {
 			Confirmed: confirmed,
 		}
 	}
+
 	return cp
 }
 

@@ -58,9 +58,11 @@ func (opts NodeOptions) Validate() error {
 	if opts.Model == nil {
 		return fmt.Errorf("%w: model is required", ErrInvalidConfig)
 	}
+
 	if opts.Tools == nil {
 		return fmt.Errorf("%w: tools container is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -119,6 +121,7 @@ func snapshotNode[T any, P interface {
 		step := *template
 		node := P(&step)
 		node.Configure(*options.Load())
+
 		return node.Execute(ctx, state)
 	})
 }
@@ -250,6 +253,7 @@ func emit(ctx context.Context, ev any) {
 	default:
 		name = "harness"
 	}
+
 	if sw, ok := stream.WriterFromContext(ctx); ok && sw != nil {
 		_ = sw.Write(ctx, stream.Event{
 			Name: name,
@@ -262,6 +266,7 @@ func extractTodos(msg *message.Tool) ([]api.TodoItem, bool) {
 	if msg == nil || msg.Name != "todos" || msg.IsError {
 		return nil, false
 	}
+
 	out, ok := msg.StructuredContent.(api.TodosOutput)
 	if !ok {
 		if m, ok := msg.StructuredContent.(map[string]any); ok {
@@ -275,6 +280,7 @@ func extractTodos(msg *message.Tool) ([]api.TodoItem, bool) {
 			return nil, false
 		}
 	}
+
 	return slices.Clone(out.Todos), true
 }
 
@@ -309,6 +315,7 @@ func (n *CommandNode) Execute(ctx context.Context, state State) (graph.Command[S
 	if !ok {
 		return graph.Update[State](func(s State) State { return s }), nil
 	}
+
 	if cmdID == "" || !uuid.Validate(cmdID) {
 		cmdID = uuid.NewString()
 	}
@@ -319,10 +326,12 @@ func (n *CommandNode) Execute(ctx context.Context, state State) (graph.Command[S
 	w := n.spiller.NewWriter(cmdCtx)
 
 	res, err := n.bash.Bash(cmdCtx, std.BashRequest{Command: command, Output: w})
+
 	closeErr := w.Close()
 	if closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("close command output: %w", closeErr))
 	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -338,13 +347,19 @@ func (n *CommandNode) Execute(ctx context.Context, state State) (graph.Command[S
 		},
 	})
 
-	msgText := fmt.Sprintf("<bash_command command=%q exit_code=\"%d\">\n%s\n</bash_command>", command, res.ExitCode, outText)
+	msgText := fmt.Sprintf(
+		"<bash_command command=%q exit_code=\"%d\">\n%s\n</bash_command>",
+		command,
+		res.ExitCode,
+		outText,
+	)
 	msg := message.NewUserTextMeta(msgText, map[string]any{MetaSystemKind: SystemKindCommand})
 	msg.SetID(cmdID)
 
 	return graph.Update[State](func(s State) State {
 		s = s.AppendMessage(msg, MessageUpdateOptions{Static: n.static, Limits: n.limits})
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 		return s
 	}), nil
 }
@@ -407,6 +422,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	if n.permissions != nil {
 		targetMode = cmp.Or(n.permissions.Mode(), api.ModeDefault)
 	}
+
 	var modeReminder *message.User
 	if !n.isSubagent && state.Mode != targetMode {
 		modeReminder = modeTransitionReminder(state.Mode, targetMode, n.plansDir)
@@ -416,6 +432,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	if n.systemPrompt != "" {
 		llmMessages = append(llmMessages, message.NewSystemText(n.systemPrompt))
 	}
+
 	llmMessages = append(llmMessages, state.Messages...)
 	if modeReminder != nil {
 		llmMessages = append(llmMessages, modeReminder)
@@ -435,6 +452,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 		Purpose:   api.PurposeChat,
 	})
 	llmMessages = hydrateMessagesForLLM(n.media, n.modelInfo, llmMessages)
+
 	resp, err := boundModel.Invoke(callCtx, llmMessages)
 	if err != nil {
 		return nil, fmt.Errorf("harness: invoke llm: %w", err)
@@ -445,6 +463,7 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 
 	if resp.Metrics != nil {
 		prevCached := state.Context.CachedTokens
+
 		currCached := resp.Metrics.Tokens.CacheRead
 		if isCacheBroken(prevCached, currCached) {
 			emit(ctx, api.CacheBrokenRecord{
@@ -457,11 +476,15 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 
 	return graph.Update[State](func(s State) State {
 		if modeReminder != nil {
-			s = s.AppendMessage(modeReminder, MessageUpdateOptions{Static: n.static, Limits: n.limits, SkipContextRecalculation: true})
+			s = s.AppendMessage(
+				modeReminder,
+				MessageUpdateOptions{Static: n.static, Limits: n.limits, SkipContextRecalculation: true},
+			)
 		}
 		s.Mode = targetMode
 		s = s.AppendMessage(resp, MessageUpdateOptions{Static: n.static, Limits: n.limits})
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 		return s
 	}), nil
 }
@@ -475,6 +498,7 @@ func isCacheBroken(prevCached, currCached int) bool {
 		return false
 	}
 	drop := int64(prevCached - currCached)
+
 	return drop*100 >= int64(prevCached)*cacheDropThresholdPct
 }
 
@@ -514,11 +538,13 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 
 	drained := make(message.MessageList, 0, len(queued))
 	tempState := state
+
 	for _, msg := range queued {
 		if msg == nil {
 			continue
 		}
 		cloned := message.CloneMessage(msg)
+
 		cloned, msgNewTools := tempState.DeduplicateToolBlocks(cloned)
 		if cloned.GetID() == "" || !uuid.Validate(cloned.GetID()) {
 			cloned.SetID(uuid.NewString())
@@ -530,10 +556,12 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 			var loaded []RuleLoaded
 			tempState, reminder, loaded = n.attachments.ResolveUserMessage(ctx, cloned, tempState)
 			emit(ctx, cloned)
+
 			drained = append(drained, cloned)
 			if reminder != nil {
 				drained = append(drained, reminder)
 			}
+
 			for _, ev := range loaded {
 				emit(ctx, ev)
 			}
@@ -550,6 +578,7 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 		s = s.RecordSuggestedRules(tempState.SuggestedRules...)
 		s = s.AppendMessages(drained, MessageUpdateOptions{Static: n.static, Limits: n.limits})
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 		return s
 	}), nil
 }
@@ -609,18 +638,27 @@ func autoReviewBatchKey(req *api.PermissionRequest) string {
 // re-checks; every other path (nil reviewer, non-auto mode, defer, cancel,
 // mode flip, or a policy that turned to deny while inference ran) returns
 // false so the caller keeps the human permission flow.
-func (n *ToolsNode) reviewAutoAsk(ctx context.Context, req *api.PermissionRequest, plan *tools.Plan, userIntent string, batchCache map[string]cachedAutoReview) (permreview.Result, bool) {
+func (n *ToolsNode) reviewAutoAsk(
+	ctx context.Context,
+	req *api.PermissionRequest,
+	plan *tools.Plan,
+	userIntent string,
+	batchCache map[string]cachedAutoReview,
+) (permreview.Result, bool) {
 	if n.reviewer == nil || n.permissions.Mode() != api.ModeAuto {
 		return permreview.Result{}, false
 	}
+
 	key := autoReviewBatchKey(req)
 	if cached, ok := batchCache[key]; ok {
 		if !cached.approved || cached.res.Receipt == nil {
 			return cached.res, false
 		}
+
 		if ctx.Err() != nil || n.permissions.Mode() != api.ModeAuto {
 			return permreview.Result{}, false
 		}
+
 		if recheck, _, err := n.permissions.Evaluate(plan); err != nil || recheck == tools.AccessDeny {
 			return permreview.Result{}, false
 		}
@@ -628,10 +666,13 @@ func (n *ToolsNode) reviewAutoAsk(ctx context.Context, req *api.PermissionReques
 		cloned.RequestID = req.ID
 		out := cached.res
 		out.Receipt = &cloned
+
 		return out, true
 	}
+
 	reviewCtx, cancel := context.WithTimeout(ctx, permissionReviewTimeout)
 	defer cancel()
+
 	res := n.reviewer.Review(reviewCtx, permreview.ReviewRequest{
 		Request:         *req,
 		InsideWorkspace: plan.InsideWorkspace,
@@ -642,21 +683,27 @@ func (n *ToolsNode) reviewAutoAsk(ctx context.Context, req *api.PermissionReques
 	if res.WarnOnce != "" {
 		n.logger.Warn(res.WarnOnce)
 	}
+
 	if res.Verdict != permreview.VerdictApproveOnce || res.Receipt == nil {
 		if batchCache != nil && ctx.Err() == nil {
 			batchCache[key] = cachedAutoReview{res: res, approved: false}
 		}
+
 		return res, false
 	}
+
 	if ctx.Err() != nil || n.permissions.Mode() != api.ModeAuto {
 		return permreview.Result{}, false
 	}
+
 	if recheck, _, err := n.permissions.Evaluate(plan); err != nil || recheck == tools.AccessDeny {
 		return permreview.Result{}, false
 	}
+
 	if batchCache != nil {
 		batchCache[key] = cachedAutoReview{res: res, approved: true}
 	}
+
 	return res, true
 }
 
@@ -667,13 +714,21 @@ func (n *ToolsNode) reviewAutoAsk(ctx context.Context, req *api.PermissionReques
 // though the sandbox itself may be writable. When planUnsandboxed is true, the
 // context is tagged so those tools skip the kernel wrapper for this call's
 // child process — the permission engine already approved that posture.
-func (n *ToolsNode) executeTool(ctx context.Context, tc *message.ToolCall, planReadOnly, planUnsandboxed bool) (*message.Tool, error) {
+func (n *ToolsNode) executeTool(
+	ctx context.Context,
+	tc *message.ToolCall,
+	planReadOnly, planUnsandboxed bool,
+) (*message.Tool, error) {
 	start := time.Now()
-	msg, err := n.tools.Execute(tools.WithUnsandboxedExecution(tools.WithReadOnlyExecution(ctx, planReadOnly), planUnsandboxed), tc)
+	msg, err := n.tools.Execute(
+		tools.WithUnsandboxedExecution(tools.WithReadOnlyExecution(ctx, planReadOnly), planUnsandboxed),
+		tc,
+	)
 	// Strip any tool-supplied receipt key across every execution path
 	// (evaluate and resume) so custom or MCP tools cannot spoof an approval.
 	SetPermissionReview(msg, nil)
 	dur := time.Since(start)
+
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		n.recordTool(ctx, tc, metrics.StatusCanceled, "canceled", dur)
@@ -684,6 +739,7 @@ func (n *ToolsNode) executeTool(ctx context.Context, tc *message.ToolCall, planR
 	default:
 		n.recordTool(ctx, tc, metrics.StatusOK, "", dur)
 	}
+
 	return msg, err
 }
 
@@ -697,7 +753,13 @@ func (n *ToolsNode) recordFailure(ctx context.Context, tc *message.ToolCall, err
 	n.recordTool(ctx, tc, metrics.StatusError, "prepare_error", 0)
 }
 
-func (n *ToolsNode) recordTool(ctx context.Context, tc *message.ToolCall, status metrics.Status, errKind string, dur time.Duration) {
+func (n *ToolsNode) recordTool(
+	ctx context.Context,
+	tc *message.ToolCall,
+	status metrics.Status,
+	errKind string,
+	dur time.Duration,
+) {
 	err := metrics.RecordToolCall(ctx, n.metrics, metrics.ToolCall{
 		Tool:       tc.Name,
 		ToolCallID: tc.ID,
@@ -717,6 +779,7 @@ func (n *ToolsNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	if asstIdx < 0 || len(unfulfilled) == 0 {
 		return clearPermissionsUpdate(), nil
 	}
+
 	if hasUserAfter {
 		return n.cancelCalls(ctx, asstIdx, unfulfilled, state.Messages)
 	}
@@ -726,8 +789,19 @@ func (n *ToolsNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	ctx = scope.With(ctx, scope.Scope{TurnID: turnID, MessageID: asstMsgID})
 
 	if len(state.PendingPermissions) > 0 || len(state.PendingQuestions) > 0 || len(state.PendingPlanReviews) > 0 {
-		return n.resumeCalls(ctx, unfulfilled, state.PendingPermissions, state.PermissionDecisions, state.PendingQuestions, state.QuestionResponses, state.PendingPlanReviews, state.PlanReviewDecisions, state.LoadedTools)
+		return n.resumeCalls(
+			ctx,
+			unfulfilled,
+			state.PendingPermissions,
+			state.PermissionDecisions,
+			state.PendingQuestions,
+			state.QuestionResponses,
+			state.PendingPlanReviews,
+			state.PlanReviewDecisions,
+			state.LoadedTools,
+		)
 	}
+
 	return n.evaluateCalls(ctx, unfulfilled, state.LoadedTools, state.LastUserIntentText())
 }
 
@@ -741,7 +815,12 @@ func emitPermissionReview(ctx context.Context, req *api.PermissionRequest, recei
 	})
 }
 
-func (n *ToolsNode) cancelCalls(ctx context.Context, asstIdx int, unfulfilled []*message.ToolCall, messages message.MessageList) (graph.Command[State], error) {
+func (n *ToolsNode) cancelCalls(
+	ctx context.Context,
+	asstIdx int,
+	unfulfilled []*message.ToolCall,
+	messages message.MessageList,
+) (graph.Command[State], error) {
 	canceledMsgs := make(message.MessageList, 0, len(unfulfilled))
 	for _, tc := range unfulfilled {
 		toolMsg, err := newErrorToolMessage(tc, "tool execution canceled: user sent a new message")
@@ -757,6 +836,7 @@ func (n *ToolsNode) cancelCalls(ctx context.Context, asstIdx int, unfulfilled []
 	for trailingIdx > asstIdx && SystemKindOf(messages[trailingIdx]) != "" {
 		trailingIdx--
 	}
+
 	trailingUser := message.CloneMessage(messages[trailingIdx])
 	if strings.TrimSpace(trailingUser.GetID()) == "" {
 		trailingUser.SetID(uuid.NewString())
@@ -782,16 +862,23 @@ func (n *ToolsNode) cancelCalls(ctx context.Context, asstIdx int, unfulfilled []
 		s.PlanReviewDecisions = nil
 		s.recalculateContext(n.static, n.limits)
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 		return s
 	}), nil
 }
 
-func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.ToolCall, loadedTools []string, userIntent string) (graph.Command[State], error) {
+func (n *ToolsNode) evaluateCalls(
+	ctx context.Context,
+	unfulfilled []*message.ToolCall,
+	loadedTools []string,
+	userIntent string,
+) (graph.Command[State], error) {
 	toolMsgs := make(message.MessageList, 0, len(unfulfilled))
 	var pending []api.PermissionRequest
 	var pendingPlans map[string]tools.Plan
 	addPending := func(req *api.PermissionRequest, plan *tools.Plan) {
 		pending = append(pending, *req)
+
 		if pendingPlans == nil {
 			pendingPlans = make(map[string]tools.Plan)
 		}
@@ -816,6 +903,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 			if err == nil {
 				var access tools.AccessDecision
 				var req *api.PermissionRequest
+
 				access, req, err = n.permissions.Evaluate(plan)
 				if err == nil {
 					switch access {
@@ -839,9 +927,11 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 					}
 				}
 			}
+
 			if err == nil {
 				if tc.Name == "exit_plan_mode" {
 					var pr api.PlanReviewRequest
+
 					pr, err = newPlanReviewRequest(tc, plan)
 					if err == nil {
 						planReviews = append(planReviews, pr)
@@ -849,6 +939,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 					}
 				} else {
 					var q api.QuestionRequest
+
 					q, err = newQuestionRequest(tc)
 					if err == nil {
 						questions = append(questions, q)
@@ -857,22 +948,27 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 				}
 			}
 			n.recordFailure(ctx, tc, err)
+
 			msg, msgErr := newErrorToolMessage(tc, err.Error())
 			if msgErr != nil {
 				return nil, msgErr
 			}
 			emit(ctx, msg)
 			toolMsgs = append(toolMsgs, msg)
+
 			continue
 		}
+
 		toolMsg, req, review, err := n.evaluateSingleCall(ctx, tc, plans, userIntent, reviewCache)
 		if err != nil {
 			return nil, err
 		}
+
 		if req != nil {
 			addPending(req, plans[tc.ID])
 			continue
 		}
+
 		if review != nil {
 			SetPermissionReview(toolMsg, review)
 		}
@@ -880,6 +976,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 		dedupState = dedupState.RecordLoadedTools(msgNewTools...)
 		newTools = append(newTools, msgNewTools...)
 		emit(ctx, deduped)
+
 		toolMsgs = append(toolMsgs, deduped)
 		if dedupedTool, ok := deduped.(*message.Tool); ok {
 			if todos, ok := extractTodos(dedupedTool); ok {
@@ -899,6 +996,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 			s.PendingQuestions = cloneQuestionRequests(questions)
 			s.QuestionResponses = nil
 			s.PendingPlanReviews = clonePlanReviewRequests(planReviews)
+
 			s.PlanReviewDecisions = nil
 			if hasTodos {
 				s.Todos = slices.Clone(updatedTodos)
@@ -907,6 +1005,7 @@ func (n *ToolsNode) evaluateCalls(ctx context.Context, unfulfilled []*message.To
 			s = s.RecordLoadedTools(newTools...)
 			s.recalculateContext(n.static, n.limits)
 			emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 			return s
 		}), nil
 	}
@@ -918,6 +1017,7 @@ func newPlanReviewRequest(tc *message.ToolCall, plan *tools.Plan) (api.PlanRevie
 	if plan == nil || plan.PlanReview == nil {
 		return api.PlanReviewRequest{}, fmt.Errorf("%w: plan review payload missing", ErrInvalidConfig)
 	}
+
 	return api.PlanReviewRequest{
 		ID:         uuid.NewString(),
 		ToolCallID: tc.ID,
@@ -930,6 +1030,7 @@ func planReviewOutcome(dec api.PlanReviewDecision) tools.PlanReviewOutcome {
 	if dec.Canceled {
 		return tools.PlanReviewOutcome{Approved: false}
 	}
+
 	return tools.PlanReviewOutcome{
 		Approved: dec.Approved,
 		Mode:     dec.Mode,
@@ -942,6 +1043,7 @@ func applyPlanToolStateUpdates(s State, results []*message.Tool) State {
 		if res == nil || res.IsError {
 			continue
 		}
+
 		switch res.Name {
 		case "enter_plan_mode":
 			s.Mode = api.ModePlan
@@ -950,12 +1052,14 @@ func applyPlanToolStateUpdates(s State, results []*message.Tool) State {
 				if out.PlanPath != "" {
 					s.PlanPath = out.PlanPath
 				}
+
 				if out.Approved && out.Mode != "" {
 					s.Mode = api.PermissionMode(out.Mode)
 				}
 			}
 		}
 	}
+
 	return s
 }
 
@@ -964,10 +1068,12 @@ func newQuestionRequest(tc *message.ToolCall) (api.QuestionRequest, error) {
 	if err != nil {
 		return api.QuestionRequest{}, err
 	}
+
 	var input api.AskQuestionInput
 	if err := json.Unmarshal(data, &input); err != nil {
 		return api.QuestionRequest{}, err
 	}
+
 	return api.QuestionRequest{
 		ID:          uuid.NewString(),
 		ToolCallID:  tc.ID,
@@ -977,13 +1083,21 @@ func newQuestionRequest(tc *message.ToolCall) (api.QuestionRequest, error) {
 	}, nil
 }
 
-func (n *ToolsNode) evaluateSingleCall(ctx context.Context, tc *message.ToolCall, plans map[string]*tools.Plan, userIntent string, reviewCache map[string]cachedAutoReview) (*message.Tool, *api.PermissionRequest, *api.PermissionReview, error) {
+func (n *ToolsNode) evaluateSingleCall(
+	ctx context.Context,
+	tc *message.ToolCall,
+	plans map[string]*tools.Plan,
+	userIntent string,
+	reviewCache map[string]cachedAutoReview,
+) (*message.Tool, *api.PermissionRequest, *api.PermissionReview, error) {
 	plan, err := n.tools.Prepare(ctx, tc)
 	if err != nil {
 		n.recordFailure(ctx, tc, err)
 		msg, msgErr := newErrorToolMessage(tc, err.Error())
+
 		return msg, nil, nil, msgErr
 	}
+
 	if plans != nil {
 		plans[tc.ID] = plan
 	}
@@ -992,26 +1106,33 @@ func (n *ToolsNode) evaluateSingleCall(ctx context.Context, tc *message.ToolCall
 	if err != nil {
 		n.recordFailure(ctx, tc, err)
 		msg, msgErr := newErrorToolMessage(tc, err.Error())
+
 		return msg, nil, nil, msgErr
 	}
 	var receipt *api.PermissionReview
+
 	if access == tools.AccessAsk && req != nil {
 		res, approved := n.reviewAutoAsk(ctx, req, plan, userIntent, reviewCache)
 		if !approved {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, nil, err
 			}
+
 			recheck, _, recErr := n.permissions.Evaluate(plan)
 			if recErr != nil {
 				n.recordFailure(ctx, tc, recErr)
 				msg, msgErr := newErrorToolMessage(tc, recErr.Error())
+
 				return msg, nil, nil, msgErr
 			}
+
 			if recheck == tools.AccessDeny {
 				n.recordTool(ctx, tc, metrics.StatusDenied, "permission_denied", 0)
 				msg, msgErr := newErrorToolMessage(tc, tools.ErrPermissionDenied.Error())
+
 				return msg, nil, nil, msgErr
 			}
+
 			return nil, req, nil, nil
 		}
 		receipt = res.Receipt
@@ -1019,9 +1140,11 @@ func (n *ToolsNode) evaluateSingleCall(ctx context.Context, tc *message.ToolCall
 		// even if the tool later hangs or the turn is interrupted.
 		emitPermissionReview(ctx, req, receipt)
 	}
+
 	if access == tools.AccessDeny {
 		n.recordTool(ctx, tc, metrics.StatusDenied, "permission_denied", 0)
 		msg, msgErr := newErrorToolMessage(tc, tools.ErrPermissionDenied.Error())
+
 		return msg, nil, nil, msgErr
 	}
 
@@ -1029,18 +1152,31 @@ func (n *ToolsNode) evaluateSingleCall(ctx context.Context, tc *message.ToolCall
 	if execErr != nil {
 		return nil, nil, nil, fmt.Errorf("harness: execute tool %q: %w", tc.Name, execErr)
 	}
+
 	return msg, nil, receipt, nil
 }
 
-func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.ToolCall, pending []api.PermissionRequest, decisions map[string]api.PermissionDecision, questions []api.QuestionRequest, answers map[string]api.QuestionResponse, planReviews []api.PlanReviewRequest, planReviewDecisions map[string]api.PlanReviewDecision, loadedTools []string) (graph.Command[State], error) {
+func (n *ToolsNode) resumeCalls(
+	ctx context.Context,
+	unfulfilled []*message.ToolCall,
+	pending []api.PermissionRequest,
+	decisions map[string]api.PermissionDecision,
+	questions []api.QuestionRequest,
+	answers map[string]api.QuestionResponse,
+	planReviews []api.PlanReviewRequest,
+	planReviewDecisions map[string]api.PlanReviewDecision,
+	loadedTools []string,
+) (graph.Command[State], error) {
 	pendingByCall := make(map[string]api.PermissionRequest, len(pending))
 	for _, req := range pending {
 		pendingByCall[req.ToolCallID] = req
 	}
+
 	questionsByCall := make(map[string]api.QuestionRequest, len(questions))
 	for _, req := range questions {
 		questionsByCall[req.ToolCallID] = req
 	}
+
 	planReviewsByCall := make(map[string]api.PlanReviewRequest, len(planReviews))
 	for _, req := range planReviews {
 		planReviewsByCall[req.ToolCallID] = req
@@ -1074,22 +1210,29 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 				return nil, ErrPendingPlanReviewsUnresolved
 			}
 			outcome := planReviewOutcome(dec)
+
 			toolMsg, err := n.executeTool(tools.WithPlanReviewOutcome(ctx, outcome), tc, true, false)
 			if err != nil {
 				return nil, fmt.Errorf("harness: execute tool %q: %w", tc.Name, err)
 			}
 			emit(ctx, toolMsg)
 			toolMsgs = append(toolMsgs, toolMsg)
+
 			continue
 		}
+
 		if req, ok := questionsByCall[tc.ID]; ok {
 			response, found := lookupQuestionResponse(answers, req)
 			if !found {
 				return nil, ErrPendingQuestionsUnresolved
 			}
-			out := api.AskQuestionOutput{Canceled: response.Canceled, Answers: make([]api.QuestionAnswer, 0, len(response.Answers))}
+			out := api.AskQuestionOutput{
+				Canceled: response.Canceled,
+				Answers:  make([]api.QuestionAnswer, 0, len(response.Answers)),
+			}
 			matched := make([]int, len(req.Questions))
 			used := make([]bool, len(response.Answers))
+
 			for i := range matched {
 				matched[i] = -1
 				if i < len(response.Answers) && response.Answers[i].Question == req.Questions[i].Question {
@@ -1097,31 +1240,49 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 					used[i] = true
 				}
 			}
+
 			for i, question := range req.Questions {
 				if matched[i] >= 0 {
 					continue
 				}
+
 				for j, answer := range response.Answers {
 					if !used[j] && answer.Question == question.Question {
 						matched[i] = j
 						used[j] = true
+
 						break
 					}
 				}
 			}
+
 			for _, j := range matched {
 				if j < 0 {
 					continue
 				}
 				answer := response.Answers[j]
-				converted := api.QuestionAnswer{Question: answer.Question, Selected: slices.Clone(answer.Selected), Text: answer.Text, Confirmed: answer.Confirmed}
+				converted := api.QuestionAnswer{
+					Question:  answer.Question,
+					Selected:  slices.Clone(answer.Selected),
+					Text:      answer.Text,
+					Confirmed: answer.Confirmed,
+				}
 				out.Answers = append(out.Answers, converted)
 			}
+
 			for i, answer := range response.Answers {
 				if !used[i] {
-					out.Answers = append(out.Answers, api.QuestionAnswer{Question: answer.Question, Selected: slices.Clone(answer.Selected), Text: answer.Text})
+					out.Answers = append(
+						out.Answers,
+						api.QuestionAnswer{
+							Question: answer.Question,
+							Selected: slices.Clone(answer.Selected),
+							Text:     answer.Text,
+						},
+					)
 				}
 			}
+
 			data, err := json.Marshal(out)
 			if err != nil {
 				return nil, err
@@ -1136,27 +1297,34 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 			n.recordTool(ctx, tc, metrics.StatusOK, "", 0)
 			emit(ctx, msg)
 			toolMsgs = append(toolMsgs, msg)
+
 			continue
 		}
+
 		req, ok := pendingByCall[tc.ID]
 		if !ok {
 			return nil, ErrPendingPermissionsUnresolved
 		}
+
 		if tc.Name == "ask_question" || tc.Name == "exit_plan_mode" {
 			dec, ok := lookupDecision(decisions, req)
 			if !ok {
 				return nil, ErrPendingPermissionsUnresolved
 			}
+
 			if err := n.permissions.ApplyDecision(&req, dec); err != nil {
 				n.recordFailure(ctx, tc, err)
+
 				msg, msgErr := newErrorToolMessage(tc, err.Error())
 				if msgErr != nil {
 					return nil, msgErr
 				}
 				emit(ctx, msg)
 				toolMsgs = append(toolMsgs, msg)
+
 				continue
 			}
+
 			if tc.Name == "exit_plan_mode" {
 				pr, err := newPlanReviewRequest(tc, plans[tc.ID])
 				if err != nil {
@@ -1170,12 +1338,15 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 				}
 				nextQuestions = append(nextQuestions, question)
 			}
+
 			continue
 		}
+
 		var planReadOnly bool
 		if p, ok := plans[tc.ID]; ok && p != nil {
 			planReadOnly = p.ReadOnly
 		}
+
 		toolMsg, err := n.resumeSingleCall(ctx, tc, req, decisions, planReadOnly)
 		if err != nil {
 			return nil, err
@@ -1184,6 +1355,7 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 		dedupState = dedupState.RecordLoadedTools(msgNewTools...)
 		newTools = append(newTools, msgNewTools...)
 		emit(ctx, deduped)
+
 		toolMsgs = append(toolMsgs, deduped)
 		if dedupedTool, ok := deduped.(*message.Tool); ok {
 			if todos, ok := extractTodos(dedupedTool); ok {
@@ -1199,17 +1371,26 @@ func (n *ToolsNode) resumeCalls(ctx context.Context, unfulfilled []*message.Tool
 			s = n.appendToolMessagesUpdate(ctx, toolMsgs, unfulfilled, plans, updatedTodos, hasTodos, newTools)(s)
 			s.PendingQuestions = cloneQuestionRequests(nextQuestions)
 			s.PendingPlanReviews = clonePlanReviewRequests(nextPlanReviews)
+
 			return s
 		}), nil
 	}
+
 	return n.appendToolMessagesUpdate(ctx, toolMsgs, unfulfilled, plans, updatedTodos, hasTodos, newTools), nil
 }
 
-func (n *ToolsNode) resumeSingleCall(ctx context.Context, tc *message.ToolCall, req api.PermissionRequest, decisions map[string]api.PermissionDecision, planReadOnly bool) (*message.Tool, error) {
+func (n *ToolsNode) resumeSingleCall(
+	ctx context.Context,
+	tc *message.ToolCall,
+	req api.PermissionRequest,
+	decisions map[string]api.PermissionDecision,
+	planReadOnly bool,
+) (*message.Tool, error) {
 	dec, ok := lookupDecision(decisions, req)
 	if !ok {
 		return nil, ErrPendingPermissionsUnresolved
 	}
+
 	if err := n.permissions.ApplyDecision(&req, dec); err != nil {
 		n.recordFailure(ctx, tc, err)
 		return newErrorToolMessage(tc, err.Error())
@@ -1220,6 +1401,7 @@ func (n *ToolsNode) resumeSingleCall(ctx context.Context, tc *message.ToolCall, 
 	if err != nil {
 		return nil, fmt.Errorf("harness: execute tool %q: %w", tc.Name, err)
 	}
+
 	return toolMsg, nil
 }
 
@@ -1231,6 +1413,7 @@ func firstNonToolIndex(messages message.MessageList, start int) int {
 		}
 		idx++
 	}
+
 	return idx
 }
 
@@ -1243,11 +1426,20 @@ func clearPermissionsUpdate() graph.Update[State] {
 		s.QuestionResponses = nil
 		s.PendingPlanReviews = nil
 		s.PlanReviewDecisions = nil
+
 		return s
 	}
 }
 
-func (n *ToolsNode) appendToolMessagesUpdate(ctx context.Context, toolMsgs message.MessageList, calls []*message.ToolCall, plans map[string]*tools.Plan, todos []api.TodoItem, hasTodos bool, newTools []string) graph.Update[State] {
+func (n *ToolsNode) appendToolMessagesUpdate(
+	ctx context.Context,
+	toolMsgs message.MessageList,
+	calls []*message.ToolCall,
+	plans map[string]*tools.Plan,
+	todos []api.TodoItem,
+	hasTodos bool,
+	newTools []string,
+) graph.Update[State] {
 	return func(s State) State {
 		s = s.AppendMessages(toolMsgs, MessageUpdateOptions{Static: n.static, Limits: n.limits})
 		s.PendingPermissions = nil
@@ -1256,6 +1448,7 @@ func (n *ToolsNode) appendToolMessagesUpdate(ctx context.Context, toolMsgs messa
 		s.PendingQuestions = nil
 		s.QuestionResponses = nil
 		s.PendingPlanReviews = nil
+
 		s.PlanReviewDecisions = nil
 		if hasTodos {
 			s.Todos = slices.Clone(todos)
@@ -1271,8 +1464,10 @@ func (n *ToolsNode) appendToolMessagesUpdate(ctx context.Context, toolMsgs messa
 			if len(loaded) > 0 {
 				s = s.RecordLoadedRules(ruleLoadedNames(loaded)...)
 			}
+
 			if reminder != nil {
 				s = s.AppendMessage(reminder, MessageUpdateOptions{Static: n.static, Limits: n.limits})
+
 				for _, ev := range loaded {
 					if ev.Trigger != "manual" {
 						emit(ctx, ev)
@@ -1281,60 +1476,80 @@ func (n *ToolsNode) appendToolMessagesUpdate(ctx context.Context, toolMsgs messa
 			}
 		}
 		emit(ctx, api.ContextUpdatedEvent{Context: s.Context})
+
 		return s
 	}
 }
 
 func loadedSkillsFromToolResults(results []*message.Tool) []string {
 	var names []string
+
 	for _, res := range results {
 		if res == nil || res.IsError || res.Name != "load_skill" {
 			continue
 		}
+
 		if out, ok := res.StructuredContent.(api.LoadSkillOutput); ok && strings.TrimSpace(out.Skill) != "" {
 			names = append(names, strings.TrimSpace(out.Skill))
 		}
 	}
+
 	return names
 }
 
 // toolToolMessages extracts the *message.Tool results from a mixed message list.
 func toolToolMessages(msgs message.MessageList) []*message.Tool {
 	var out []*message.Tool
+
 	for _, m := range msgs {
 		if t, ok := m.(*message.Tool); ok {
 			out = append(out, t)
 		}
 	}
+
 	return out
 }
 
-func lookupQuestionResponse(answers map[string]api.QuestionResponse, req api.QuestionRequest) (api.QuestionResponse, bool) {
+func lookupQuestionResponse(
+	answers map[string]api.QuestionResponse,
+	req api.QuestionRequest,
+) (api.QuestionResponse, bool) {
 	if response, ok := answers[req.ID]; ok {
 		return response, true
 	}
 	response, ok := answers[req.ToolCallID]
+
 	return response, ok
 }
 
-func lookupPlanReviewDecision(decisions map[string]api.PlanReviewDecision, req api.PlanReviewRequest) (api.PlanReviewDecision, bool) {
+func lookupPlanReviewDecision(
+	decisions map[string]api.PlanReviewDecision,
+	req api.PlanReviewRequest,
+) (api.PlanReviewDecision, bool) {
 	if dec, ok := decisions[req.ID]; ok {
 		return dec, true
 	}
 	dec, ok := decisions[req.ToolCallID]
+
 	return dec, ok
 }
 
-func lookupDecision(decisions map[string]api.PermissionDecision, req api.PermissionRequest) (api.PermissionDecision, bool) {
+func lookupDecision(
+	decisions map[string]api.PermissionDecision,
+	req api.PermissionRequest,
+) (api.PermissionDecision, bool) {
 	if len(decisions) == 0 {
 		return api.PermissionDecision{}, false
 	}
+
 	if dec, ok := decisions[req.ID]; ok && isValidDecisionKind(dec.Kind) {
 		return dec, true
 	}
+
 	if dec, ok := decisions[req.ToolCallID]; ok && isValidDecisionKind(dec.Kind) {
 		return dec, true
 	}
+
 	return api.PermissionDecision{}, false
 }
 

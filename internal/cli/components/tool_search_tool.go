@@ -37,6 +37,7 @@ var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearc
 	matched := len(output.Tools)
 
 	verb := "Searching tools"
+
 	switch {
 	case failed:
 		verb = "Failed to search tools"
@@ -65,6 +66,7 @@ var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearc
 	}
 
 	var suffix string
+
 	switch {
 	case failed:
 	case completed && matched == 0:
@@ -76,6 +78,7 @@ var ToolSearchToolWidget = trail.FC("ToolSearchToolWidget", func(props ToolSearc
 		}
 		suffix = " (" + toolWord + ": " + strings.Join(output.Tools, ", ") + ")"
 	}
+
 	if suffixNode := renderSuffixSpan(suffix, scheme); suffixNode != nil {
 		headerNodes = append(headerNodes, suffixNode)
 	}

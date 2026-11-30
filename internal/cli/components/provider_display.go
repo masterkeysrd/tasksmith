@@ -6,6 +6,7 @@ func ProviderDisplayName(name, displayName string) string {
 	if label := strings.TrimSpace(displayName); label != "" && label != name {
 		return label
 	}
+
 	switch name {
 	case "anthropic":
 		return "Anthropic"

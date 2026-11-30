@@ -80,12 +80,15 @@ func (c Config) Validate() error {
 	if c.Std == nil {
 		return fmt.Errorf("%w: std is required", ErrInvalidConfig)
 	}
+
 	if c.Sandbox == nil {
 		return fmt.Errorf("%w: sandbox is required", ErrInvalidConfig)
 	}
+
 	if c.Guard == nil {
 		return fmt.Errorf("%w: guard is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -109,6 +112,7 @@ func New(cfg Config) ([]tools.Tool, error) {
 				return true
 			}
 		}
+
 		return false
 	}
 
@@ -144,7 +148,17 @@ func New(cfg Config) ([]tools.Tool, error) {
 			return tools.NewHandler(ToolRemove, m, &removeTool{std: cfg.Std, guard: cfg.Guard})
 		}},
 		{ToolBash, func(m tools.Metadata) tools.Tool {
-			return tools.NewHandler(ToolBash, m, &bashTool{std: cfg.Std, sandbox: cfg.Sandbox, guard: cfg.Guard, tasks: tasksMgr, sandboxCfg: cfg.SandboxSettings})
+			return tools.NewHandler(
+				ToolBash,
+				m,
+				&bashTool{
+					std:        cfg.Std,
+					sandbox:    cfg.Sandbox,
+					guard:      cfg.Guard,
+					tasks:      tasksMgr,
+					sandboxCfg: cfg.SandboxSettings,
+				},
+			)
 		}},
 		{ToolWebFetch, func(m tools.Metadata) tools.Tool {
 			return tools.NewHandler(ToolWebFetch, m, &webFetchTool{std: cfg.Std})
@@ -155,11 +169,21 @@ func New(cfg Config) ([]tools.Tool, error) {
 		{ToolDownload, func(m tools.Metadata) tools.Tool {
 			return tools.NewHandler(ToolDownload, m, &downloadTool{std: cfg.Std, guard: cfg.Guard})
 		}},
-		{ToolTasks, func(m tools.Metadata) tools.Tool { return tools.NewHandler(ToolTasks, m, &tasksTool{tasks: tasksMgr}) }},
+		{
+			ToolTasks,
+			func(m tools.Metadata) tools.Tool { return tools.NewHandler(ToolTasks, m, &tasksTool{tasks: tasksMgr}) },
+		},
 		{ToolTodos, func(m tools.Metadata) tools.Tool { return tools.NewHandler(ToolTodos, m, &todosTool{}) }},
-		{ToolAskQuestion, func(m tools.Metadata) tools.Tool { return tools.NewHandler(ToolAskQuestion, m, &askQuestionTool{}) }},
+		{
+			ToolAskQuestion,
+			func(m tools.Metadata) tools.Tool { return tools.NewHandler(ToolAskQuestion, m, &askQuestionTool{}) },
+		},
 		{ToolLoadSkill, func(m tools.Metadata) tools.Tool {
-			return tools.NewHandler(ToolLoadSkill, m, newLoadSkillTool(cfg.Skills, cfg.Workspace, cfg.AgentName, cfg.Agent, cfg.DeferredTools))
+			return tools.NewHandler(
+				ToolLoadSkill,
+				m,
+				newLoadSkillTool(cfg.Skills, cfg.Workspace, cfg.AgentName, cfg.Agent, cfg.DeferredTools),
+			)
 		}},
 		{ToolLoadRule, func(m tools.Metadata) tools.Tool {
 			return tools.NewHandler(ToolLoadRule, m, newLoadRuleTool(cfg.Rules, cfg.Workspace, cfg.Agent))
@@ -175,7 +199,11 @@ func New(cfg Config) ([]tools.Tool, error) {
 			factory func(meta tools.Metadata) tools.Tool
 		}{
 			ToolReadMCPResource, func(m tools.Metadata) tools.Tool {
-				return tools.NewHandler(ToolReadMCPResource, m, newReadMCPResourceTool(cfg.Workspace, cfg.MCPCaller, m.Annotation))
+				return tools.NewHandler(
+					ToolReadMCPResource,
+					m,
+					newReadMCPResourceTool(cfg.Workspace, cfg.MCPCaller, m.Annotation),
+				)
 			},
 		})
 	}
@@ -227,24 +255,29 @@ func New(cfg Config) ([]tools.Tool, error) {
 	}
 
 	var out []tools.Tool
+
 	for _, entry := range toolEntries {
 		if isAllowed(entry.name) {
 			var meta tools.Metadata
+
 			if cfg.Workspace != nil && cfg.Workspace.Catalog() != nil {
 				wsTool, ok := cfg.Workspace.Catalog().GetTool(entry.name)
 				if !ok {
 					return nil, fmt.Errorf("%w: tool %q not found in workspace", tools.ErrToolNotFound, entry.name)
 				}
+
 				if wsTool.Metadata.DisplayName != "" {
 					meta.Title = wsTool.Metadata.DisplayName
 				} else {
 					meta.Title = wsTool.Metadata.Name
 				}
+
 				if wsTool.Spec.Instructions != "" {
 					meta.Description = wsTool.Spec.Instructions
 				} else {
 					meta.Description = wsTool.Metadata.Description
 				}
+
 				meta.InputSchema = wsTool.Spec.InputSchema
 				if wsTool.Spec.Annotations != nil {
 					meta.Annotation = tool.Annotation{
@@ -259,5 +292,6 @@ func New(cfg Config) ([]tools.Tool, error) {
 			out = append(out, entry.factory(meta))
 		}
 	}
+
 	return out, nil
 }

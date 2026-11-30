@@ -61,10 +61,12 @@ func (s *State) Clone() *State {
 	if s == nil {
 		return NewState()
 	}
+
 	status := s.Status
 	if status == "" {
 		status = api.StatusIdle
 	}
+
 	var perms []api.PermissionRequest
 	if len(s.PendingPermissions) > 0 {
 		perms = make([]api.PermissionRequest, len(s.PendingPermissions))
@@ -73,19 +75,23 @@ func (s *State) Clone() *State {
 			perms[i] = p
 		}
 	}
+
 	for _, w := range s.hostApprovals {
 		req := w.request
 		req.GrantPatterns = slices.Clone(req.GrantPatterns)
 		perms = append(perms, req)
 	}
+
 	var questions []api.QuestionRequest
 	for i := range s.PendingQuestions {
 		questions = append(questions, *s.PendingQuestions[i].Clone())
 	}
+
 	var planReviews []api.PlanReviewRequest
 	for i := range s.PendingPlanReviews {
 		planReviews = append(planReviews, *s.PendingPlanReviews[i].Clone())
 	}
+
 	var q []queueItem
 	if len(s.queue) > 0 {
 		q = make([]queueItem, len(s.queue))
@@ -96,6 +102,7 @@ func (s *State) Clone() *State {
 			q[i] = it
 		}
 	}
+
 	return &State{
 		Status:             status,
 		Running:            s.Running,

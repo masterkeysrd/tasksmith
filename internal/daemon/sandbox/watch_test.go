@@ -10,7 +10,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 )
 
-func waitForEvent(t *testing.T, w sandbox.Watcher, timeout time.Duration, predicate func(ev sandbox.WatchEvent) bool) sandbox.WatchEvent {
+func waitForEvent(
+	t *testing.T,
+	w sandbox.Watcher,
+	timeout time.Duration,
+	predicate func(ev sandbox.WatchEvent) bool,
+) sandbox.WatchEvent {
 	t.Helper()
 	deadline := time.After(timeout)
 	for {
@@ -19,6 +24,7 @@ func waitForEvent(t *testing.T, w sandbox.Watcher, timeout time.Duration, predic
 			if !ok {
 				t.Fatalf("watcher events channel closed unexpectedly")
 			}
+
 			if predicate(ev) {
 				return ev
 			}
@@ -34,6 +40,7 @@ func waitForEvent(t *testing.T, w sandbox.Watcher, timeout time.Duration, predic
 
 func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -48,6 +55,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	w, err := sb.FS().Watch(ctx, ".", sandbox.WatchOptions{Recursive: true})
 	if err != nil {
 		t.Fatalf("Watch failed: %v", err)
@@ -95,6 +103,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 
 func TestWatcher_RecursiveSubdirectory(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -137,6 +146,7 @@ func TestWatcher_SymlinkEscapeRejection(t *testing.T) {
 	_ = os.WriteFile(outsideFile, []byte("secret"), 0o644)
 
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -183,6 +193,7 @@ func TestWatcher_SymlinkEscapeRejection(t *testing.T) {
 
 func TestWatcher_IgnoreDirs(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -232,6 +243,7 @@ func TestWatcher_IgnoreDirs(t *testing.T) {
 
 func TestWatcher_MaxDirsCap(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -259,6 +271,7 @@ func TestWatcher_MaxDirsCap(t *testing.T) {
 
 func TestWatcher_SandboxCloseCleanup(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 	if err != nil {
 		t.Fatalf("failed to create sandbox: %v", err)
@@ -299,15 +312,18 @@ func TestWatcher_ConcurrentWatchAndClose(t *testing.T) {
 		for i := range 8 {
 			_ = os.MkdirAll(filepath.Join(dir, "sub", string(rune('a'+i))), 0o755)
 		}
+
 		sb, err := sandbox.New(sandbox.Config{WorkDir: dir})
 		if err != nil {
 			t.Fatalf("failed to create sandbox: %v", err)
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+
 			w, wErr := sb.FS().Watch(ctx, ".", sandbox.WatchOptions{Recursive: true})
 			if wErr == nil {
 				_ = w.Close()

@@ -54,7 +54,13 @@ func ParseOutputFormat(raw string) (OutputFormat, error) {
 	case OutputJSON, OutputJSONL:
 		return f, nil
 	default:
-		return "", fmt.Errorf("invalid --output-format %q (want %q, %q, or %q)", raw, OutputText, OutputJSON, OutputJSONL)
+		return "", fmt.Errorf(
+			"invalid --output-format %q (want %q, %q, or %q)",
+			raw,
+			OutputText,
+			OutputJSON,
+			OutputJSONL,
+		)
 	}
 }
 
@@ -122,6 +128,7 @@ func (e *ExitCodeError) Error() string {
 	if e.Err == nil {
 		return fmt.Sprintf("exec: exit code %d", e.Code)
 	}
+
 	return e.Err.Error()
 }
 
@@ -133,9 +140,11 @@ func ExitCode(err error) int {
 	if exitErr, ok := errors.AsType[*ExitCodeError](err); ok {
 		return exitErr.Code
 	}
+
 	if err != nil {
 		return ExitError
 	}
+
 	return ExitOK
 }
 

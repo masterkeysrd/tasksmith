@@ -22,10 +22,12 @@ func startTranscript(t *testing.T, b backend.Backend) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+
 	inst, err := trail.New(Transcript(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	go func() {
 		defer close(done)
 		defer inst.Unmount()
@@ -36,6 +38,7 @@ func startTranscript(t *testing.T, b backend.Backend) func() {
 		<-done
 	}
 	t.Cleanup(stop)
+
 	return stop
 }
 
@@ -121,10 +124,12 @@ func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
 
 	store.FreezeTranscript()
 	app.WaitFor(func(string) bool { return strings.Contains(testutils.ScrollbackText(app.Backend), "█▜▛█") })
+
 	got := testutils.ScrollbackText(app.Backend)
 	if strings.Count(got, "█▜▛█") != 1 || strings.Contains(got, "◥██████████◣") {
 		t.Fatalf("expected exactly one static mascot and no startup T in scrollback:\n%s", got)
 	}
+
 	if text := app.Text(); strings.Contains(text, "▜████████▛") {
 		t.Fatalf("mascot still visible in the live region after freeze:\n%s", text)
 	}
@@ -174,13 +179,15 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		initialText = b.ScrollbackText()
-		if strings.Contains(initialText, "TaskSmith v1.0.0") && strings.Contains(initialText, "old message that should be cleared") {
+		if strings.Contains(initialText, "TaskSmith v1.0.0") &&
+			strings.Contains(initialText, "old message that should be cleared") {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if !strings.Contains(initialText, "TaskSmith v1.0.0") || !strings.Contains(initialText, "old message that should be cleared") {
+	if !strings.Contains(initialText, "TaskSmith v1.0.0") ||
+		!strings.Contains(initialText, "old message that should be cleared") {
 		t.Fatalf("expected initial header and notice in scrollback, got:\n%s", initialText)
 	}
 
@@ -203,9 +210,11 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	if b.ClearCount() < 1 {
 		t.Fatalf("expected backend Clear() to have been called at least once, got %d", b.ClearCount())
 	}
+
 	if !strings.Contains(postClearText, "TaskSmith v1.0.0") {
 		t.Fatalf("expected Header after clear on screen, got:\n%s", postClearText)
 	}
+
 	if strings.Contains(postClearText, "old message that should be cleared") {
 		t.Fatalf("expected old messages to be cleared from scrollback, got:\n%s", postClearText)
 	}
@@ -229,9 +238,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if !strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort") {
 		t.Fatalf("expected live header on surface, got:\n%s", testutils.SurfaceText(b))
 	}
+
 	if b.InsertedAboveCount() != 0 {
 		t.Fatalf("expected InsertedAbove to be empty in draft mode, got %d buffers", b.InsertedAboveCount())
 	}
@@ -245,9 +256,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if !strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha") {
 		t.Fatalf("expected command output live on surface, got:\n%s", testutils.SurfaceText(b))
 	}
+
 	if b.InsertedAboveCount() != 0 {
 		t.Fatalf("expected InsertedAbove to remain empty while in draft mode, got %d buffers", b.InsertedAboveCount())
 	}
@@ -261,9 +274,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if !strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
 		t.Fatalf("expected live header to update model info in place, got:\n%s", testutils.SurfaceText(b))
 	}
+
 	if b.InsertedAboveCount() != 0 {
 		t.Fatalf("expected InsertedAbove to remain empty after model update, got %d buffers", b.InsertedAboveCount())
 	}
@@ -277,10 +292,12 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	aboveText := testutils.ScrollbackText(b)
 	if !strings.Contains(aboveText, "model-beta with high effort") {
 		t.Fatalf("expected frozen header in InsertedAbove after FreezeTranscript, got:\n%s", aboveText)
 	}
+
 	if !strings.Contains(aboveText, "Model set to model-alpha") {
 		t.Fatalf("expected command output in InsertedAbove after FreezeTranscript, got:\n%s", aboveText)
 	}
@@ -301,6 +318,7 @@ func (c *fakeResizeClock) schedule(_ time.Duration, fn func()) func() {
 	c.mu.Lock()
 	c.timers = append(c.timers, timer)
 	c.mu.Unlock()
+
 	return func() { timer.stopped.Store(true) }
 }
 
@@ -309,6 +327,7 @@ func (c *fakeResizeClock) snapshot() []*fakeResizeTimer {
 	defer c.mu.Unlock()
 	out := make([]*fakeResizeTimer, len(c.timers))
 	copy(out, c.timers)
+
 	return out
 }
 
@@ -328,6 +347,7 @@ func TestTranscriptResize(t *testing.T) {
 		t.Helper()
 		done := make(chan struct{})
 		inst.Engine().Post(func() { close(done) })
+
 		select {
 		case <-done:
 		case <-time.After(testutils.DefaultWaitTimeout):
@@ -362,19 +382,23 @@ func TestTranscriptResize(t *testing.T) {
 			store.SetHeaderMeta("resize", "workspace")
 			wide := strings.Repeat("123456789 ", 6) + "end"
 			store.AppendNotice(wide)
+
 			if !tc.draft {
 				store.FreezeTranscript()
 			}
+
 			if tc.empty {
 				store.ResetTranscript()
 			}
 			b := testutils.NewClearingBackend(mock.New(80, 24))
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
+
 			inst, err := trail.New(Transcript(), trail.WithBackend(b))
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			go func() {
 				defer close(done)
 				defer inst.Unmount()
@@ -386,6 +410,7 @@ func TestTranscriptResize(t *testing.T) {
 			})
 
 			wait(t, b, func() bool { return b.FrameCount() > 0 && (tc.empty || strings.Contains(b.AllText(), wide)) })
+
 			for i, w := range tc.widths {
 				size := geom.Size{Width: w, Height: 25 + i}
 				frames := b.FrameCount()
@@ -394,9 +419,11 @@ func TestTranscriptResize(t *testing.T) {
 				wait(t, b, func() bool { return b.FrameCount() > frames && b.LastFrame().Surface.Width == w })
 				syncEngine(t, inst)
 			}
+
 			if got := b.ClearCount(); got != 0 {
 				t.Fatalf("cleared before debounce settled: %d", got)
 			}
+
 			if tc.reset {
 				store.ResetForSessionSwitch()
 				wait(t, b, func() bool { return b.ClearCount() == 1 })
@@ -420,6 +447,7 @@ func TestTranscriptResize(t *testing.T) {
 					syncEngine(t, inst)
 				}
 			}
+
 			if !tc.reset && tc.clears == 1 {
 				last := timers[len(timers)-1]
 				if last.stopped.Load() {
@@ -435,6 +463,7 @@ func TestTranscriptResize(t *testing.T) {
 			}
 
 			syncEngine(t, inst)
+
 			if got := b.ClearCount(); got != tc.clears {
 				t.Fatalf("got %d clears, want %d:\n%s", got, tc.clears, b.AllText())
 			}
@@ -457,19 +486,23 @@ func TestTranscriptResize(t *testing.T) {
 		host := trail.SimpleFC("ResizeHost", func() trail.Node {
 			show, update := kitex.UseState(true)
 			setShow = update
+
 			if !show() {
 				return trail.Text("unmounted")
 			}
+
 			return Transcript()
 		})
 
 		b := testutils.NewClearingBackend(mock.New(80, 24))
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
+
 		inst, err := trail.New(host(), trail.WithBackend(b))
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		go func() {
 			defer close(done)
 			defer inst.Unmount()
@@ -504,6 +537,7 @@ func TestTranscriptResize(t *testing.T) {
 		// Fire the stale callback while the engine is still running; it must be a no-op.
 		timers[0].fn()
 		syncEngine(t, inst)
+
 		if got := b.ClearCount(); got != 0 {
 			t.Fatalf("stale callback after unmount triggered %d clears", got)
 		}
@@ -536,7 +570,8 @@ func TestTranscriptSessionSwitch(t *testing.T) {
 	}
 
 	aboveText := testutils.ScrollbackText(b)
-	if !strings.Contains(aboveText, "TaskSmith v1.0.0") || !strings.Contains(aboveText, "resumed-model with high effort") {
+	if !strings.Contains(aboveText, "TaskSmith v1.0.0") ||
+		!strings.Contains(aboveText, "resumed-model with high effort") {
 		t.Fatalf("expected resumed session header in InsertedAbove, got:\n%s", aboveText)
 	}
 }

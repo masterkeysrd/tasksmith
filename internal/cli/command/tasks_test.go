@@ -23,6 +23,7 @@ func renderNode(t *testing.T, node trail.Node) string {
 func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -64,6 +65,7 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -101,6 +103,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	// Press 'a' to toggle show all (to see completed tasks)
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'a', Text: "a"}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(out, "make build") {
 		t.Fatalf("expected make build in all tasks: %s", out)
@@ -110,6 +113,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	// Press 'x' on completed task.
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'x', Text: "x"}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(out, "Task is already completed.") {
 		t.Fatalf("expected 'Task is already completed.' notice: %s", out)
@@ -118,6 +122,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	// Press down to clear notice
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(out, "Task is already completed.") {
 		t.Fatalf("expected notice to be cleared after down: %s", out)
@@ -126,6 +131,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	// Now on t-2 (running task), press 'x'
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'x', Text: "x"}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(out, "Kill background task") {
 		t.Fatalf("expected confirm prompt for running task: %s", out)
@@ -164,6 +170,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	// Press 'x'
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'x', Text: "x"}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(out, "Task is already completed.") {
 		t.Fatalf("expected notice after pressing x: %s", out)
@@ -172,6 +179,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	// Press any key (e.g. space) to clear
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeySpace, Text: " "}})
 	inst.Frame()
+
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(out, "Task is already completed.") {
 		t.Fatalf("expected notice cleared: %s", out)
@@ -181,6 +189,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -194,6 +203,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	store.UpsertTask(task)
 
 	b := mock.New(100, 24)
+
 	inst, err := trail.New(TasksBrowser("slot-1"), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -205,6 +215,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 		t.Helper()
 		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: k})
 		inst.Frame()
+
 		return testutils.SurfaceTextKeepBlanks(b)
 	}
 
@@ -229,6 +240,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	if !strings.Contains(out, "Build Job (completed):") {
 		t.Fatalf("expected taskOutputViewer to stay open when task finishes: %s", out)
 	}
+
 	if strings.Contains(out, "No running background tasks.") {
 		t.Fatalf("expected empty tasks view not to preempt viewer: %s", out)
 	}

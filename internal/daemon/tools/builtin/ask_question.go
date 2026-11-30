@@ -50,6 +50,7 @@ func validateQuestions(questions []api.Question) error {
 			return fmt.Errorf("%w: question %d: %w", tools.ErrInvalidConfig, i, err)
 		}
 	}
+
 	return nil
 }
 
@@ -69,6 +70,7 @@ func validateQuestion(q api.Question) error {
 	if desc == "" {
 		return fmt.Errorf("description is required")
 	}
+
 	if len([]rune(q.Description)) > 300 {
 		return fmt.Errorf("description must be at most 300 runes")
 	}
@@ -79,16 +81,20 @@ func validateQuestion(q api.Question) error {
 			return fmt.Errorf("must have 2 to 5 options, got %d", len(q.Options))
 		}
 		seenIDs := make(map[string]bool)
+
 		for j, opt := range q.Options {
 			if strings.TrimSpace(opt.ID) == "" {
 				return fmt.Errorf("option %d: id is required", j)
 			}
+
 			if strings.TrimSpace(opt.Label) == "" {
 				return fmt.Errorf("option %d: label is required", j)
 			}
+
 			if seenIDs[opt.ID] {
 				return fmt.Errorf("option %d: duplicate id %q", j, opt.ID)
 			}
+
 			seenIDs[opt.ID] = true
 			if len([]rune(opt.Description)) > 100 {
 				return fmt.Errorf("option %d: description must be at most 100 runes", j)
@@ -99,5 +105,6 @@ func validateQuestion(q api.Question) error {
 			return fmt.Errorf("must not have options for %q questions", q.Type)
 		}
 	}
+
 	return nil
 }

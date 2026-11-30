@@ -23,10 +23,12 @@ func TestFinalReleaseClosesGateway(t *testing.T) {
 	pool := NewPool()
 	acquire := func() Gateway {
 		t.Helper()
+
 		gw, err := pool.Acquire(t.Context(), Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return gw
 	}
 
@@ -38,6 +40,7 @@ func TestFinalReleaseClosesGateway(t *testing.T) {
 	if err := pool.Release(first); err != nil || first.(*gatewayImpl).closed {
 		t.Fatalf("first release closed a shared gateway: %v", err)
 	}
+
 	if err := pool.Release(second); err != nil || !first.(*gatewayImpl).closed {
 		t.Fatalf("last release did not close gateway: %v", err)
 	}
@@ -45,6 +48,7 @@ func TestFinalReleaseClosesGateway(t *testing.T) {
 	if acquire() == first {
 		t.Fatal("pool reused released gateway")
 	}
+
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -61,12 +65,15 @@ func TestPoolCloseAggregatesGatewayErrors(t *testing.T) {
 			t.Errorf("pool Close error %v does not contain %v", err, gw.closeErr)
 		}
 	}
+
 	if len(pool.gateways) != 0 {
 		t.Errorf("pool retained %d gateways after Close", len(pool.gateways))
 	}
+
 	if err := pool.Close(); err != nil {
 		t.Errorf("closing the pool again: %v", err)
 	}
+
 	if first.closes != 1 || second.closes != 1 {
 		t.Errorf("first and second gateway close counts: got %d and %d, want 1 and 1", first.closes, second.closes)
 	}
@@ -84,6 +91,7 @@ func (d *poolTestOAuthDriver) Close() error {
 
 func TestPoolCloseLeavesOtherPoolsAndOAuthDriversOpen(t *testing.T) {
 	const provider = providers.ClaudeCodeName
+
 	original, ok := auth.GetBrowserOAuthDriver(provider)
 	if !ok {
 		t.Fatalf("browser OAuth driver %q not registered", provider)
@@ -99,9 +107,16 @@ func TestPoolCloseLeavesOtherPoolsAndOAuthDriversOpen(t *testing.T) {
 	if err := pool.Close(); err != nil {
 		t.Fatalf("Close() = %v", err)
 	}
+
 	if own.closes != 1 || peer.closes != 0 || other.closed {
-		t.Errorf("gateway close counts: own = %d, peer = %d, other pool closed = %t; want 1, 0, false", own.closes, peer.closes, other.closed)
+		t.Errorf(
+			"gateway close counts: own = %d, peer = %d, other pool closed = %t; want 1, 0, false",
+			own.closes,
+			peer.closes,
+			other.closed,
+		)
 	}
+
 	if driver.closes != 0 {
 		t.Errorf("driver close count = %d, want 0", driver.closes)
 	}

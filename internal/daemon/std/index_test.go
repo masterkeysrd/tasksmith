@@ -25,6 +25,7 @@ func setupTestStdWithIndex(t *testing.T) (*std.Std, *std.FileIndex, string) {
 
 	tracker := std.NewMemoryTracker()
 	logger := log.New(io.Discard, log.LevelDebug)
+
 	s, err := std.New(std.Config{
 		Sandbox: sb,
 		Tracker: tracker,
@@ -84,15 +85,19 @@ func TestFileIndex_DiscoveryAndFiltering(t *testing.T) {
 	if !foundPaths["WORKSPACE.md"] {
 		t.Errorf("expected WORKSPACE.md to be indexed")
 	}
+
 	if !foundPaths["internal"] {
 		t.Errorf("expected derived directory 'internal' to be indexed")
 	}
+
 	if !foundPaths["internal/cli"] {
 		t.Errorf("expected derived directory 'internal/cli' to be indexed")
 	}
+
 	if !foundPaths["internal/cli/app.go"] {
 		t.Errorf("expected internal/cli/app.go to be indexed")
 	}
+
 	if !foundPaths[".env.example"] {
 		t.Errorf("expected .env.example template to be indexed")
 	}
@@ -101,15 +106,19 @@ func TestFileIndex_DiscoveryAndFiltering(t *testing.T) {
 	if foundPaths[".env"] {
 		t.Errorf(".env secret file must NOT be indexed")
 	}
+
 	if foundPaths[".env.local"] {
 		t.Errorf(".env.local secret file must NOT be indexed")
 	}
+
 	if foundPaths[".git/HEAD"] || foundPaths[".git"] {
 		t.Errorf(".git must NOT be indexed")
 	}
+
 	if foundPaths[".bare/config"] || foundPaths[".bare"] {
 		t.Errorf(".bare must NOT be indexed")
 	}
+
 	if foundPaths["node_modules/pkg"] || foundPaths["node_modules"] {
 		t.Errorf("node_modules must NOT be indexed")
 	}
@@ -133,9 +142,11 @@ func TestFileIndex_SearchAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search failed: %v", err)
 	}
+
 	if len(res) == 0 {
 		t.Fatalf("expected results for 'cli/app', got none")
 	}
+
 	if res[0].Path != "internal/cli/app.go" {
 		t.Errorf("top match for 'cli/app' = %q, want 'internal/cli/app.go'", res[0].Path)
 	}
@@ -146,15 +157,18 @@ func TestFileIndex_SearchAndRanking(t *testing.T) {
 		t.Fatalf("Search failed: %v", err)
 	}
 	testIdx := -1
+
 	nonTestIdx := -1
 	for i, f := range resApp {
 		if f.Path == "internal/cli/app.go" && nonTestIdx == -1 {
 			nonTestIdx = i
 		}
+
 		if f.Path == "internal/cli/app_test.go" && testIdx == -1 {
 			testIdx = i
 		}
 	}
+
 	if nonTestIdx == -1 || testIdx == -1 || nonTestIdx >= testIdx {
 		t.Errorf("expected non-test 'app.go' (idx %d) to rank before 'app_test.go' (idx %d)", nonTestIdx, testIdx)
 	}
@@ -167,9 +181,11 @@ func TestFileIndex_SearchAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search failed: %v", err)
 	}
+
 	if len(resRecent) == 0 || resRecent[0].Path != "internal/daemon/app.go" {
 		t.Errorf("expected recent file 'internal/daemon/app.go' to be top match, got %v", resRecent[0].Path)
 	}
+
 	if !resRecent[0].Recent {
 		t.Errorf("expected top match to have Recent = true")
 	}
@@ -181,6 +197,7 @@ func TestFileIndex_SearchAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search failed: %v", err)
 	}
+
 	if len(resEmpty) == 0 || resEmpty[0].Path != "internal/cli/app_test.go" {
 		t.Errorf("empty query expected recent path 'internal/cli/app_test.go' first, got %v", resEmpty[0].Path)
 	}
@@ -194,6 +211,7 @@ func TestFileIndex_SearchAndRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search failed: %v", err)
 	}
+
 	if len(resCamel) < 2 || resCamel[0].Path != "FileMentionResolver.go" {
 		t.Errorf("expected camelCase FileMentionResolver.go first for 'fmr', got %+v", resCamel)
 	}
@@ -210,6 +228,7 @@ func TestFileIndex_LiveWatcherDebounce(t *testing.T) {
 
 	tracker := std.NewMemoryTracker()
 	logger := log.New(io.Discard, log.LevelDebug)
+
 	s, err := std.New(std.Config{
 		Sandbox: sb,
 		Tracker: tracker,
@@ -264,7 +283,11 @@ func TestFileIndex_ShortPath(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(dir, "b", "x", "y"), 0o755)
 	_ = os.MkdirAll(filepath.Join(dir, "c", "z", "y"), 0o755)
 
-	_ = os.WriteFile(filepath.Join(dir, "internal", "cli", "components", "composer.go"), []byte("package components"), 0o644)
+	_ = os.WriteFile(
+		filepath.Join(dir, "internal", "cli", "components", "composer.go"),
+		[]byte("package components"),
+		0o644,
+	)
 	_ = os.WriteFile(filepath.Join(dir, "internal", "ui", "components", "view.go"), []byte("package components"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "internal", "cli", "app.go"), []byte("package cli"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "internal", "tui", "app.go"), []byte("package tui"), 0o644)
@@ -316,6 +339,7 @@ func TestFileIndex_ShortPath(t *testing.T) {
 			t.Errorf("path %q not found in index results", path)
 			continue
 		}
+
 		if gotShort != wantShort {
 			t.Errorf("ShortPath for %q = %q, want %q", path, gotShort, wantShort)
 		}

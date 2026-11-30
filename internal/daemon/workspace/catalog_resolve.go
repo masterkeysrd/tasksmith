@@ -21,9 +21,11 @@ func (c *Catalog) resolver() warp.Resolver {
 	if c.registry == nil {
 		return nil
 	}
+
 	if proj, ok := c.registry.ProjectFromPath(c.cwd); ok {
 		return c.registry.Project(proj.Name)
 	}
+
 	return c.registry
 }
 
@@ -48,6 +50,7 @@ func (c *Catalog) resolveByKind(kind warp.Kind, name string) (warp.Resource, boo
 			return r, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -56,6 +59,7 @@ func (c *Catalog) resolveWarpAgent(name string) (*warp.Agent, *warp.ResolvedAgen
 	if !ok {
 		return nil, nil, false
 	}
+
 	baseAgent, ok := res.(*warp.Agent)
 	if !ok {
 		return nil, nil, false
@@ -69,9 +73,11 @@ func (c *Catalog) resolveWarpAgent(name string) (*warp.Agent, *warp.ResolvedAgen
 	case *warp.Registry:
 		resolved, _ = r.ResolveAgent(baseAgent.QualifiedName())
 	}
+
 	if resolved != nil && resolved.Agent != nil {
 		return resolved.Agent, resolved, true
 	}
+
 	return baseAgent, nil, true
 }
 
@@ -85,12 +91,14 @@ func (c *Catalog) GetAgent(name string) (AgentSnapshot, bool) {
 	if snap, ok := c.agents.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.agents.Snapshot().All() {
 			if s.Def != nil && (s.Def.QualifiedName() == name || s.Def.Metadata.Name == name) {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindAgent, name); ok {
 			if ag, ok := res.(*warp.Agent); ok {
 				baseAgent, resolved, _ := c.resolveWarpAgent(ag.QualifiedName())
@@ -98,6 +106,7 @@ func (c *Catalog) GetAgent(name string) (AgentSnapshot, bool) {
 					baseAgent = ag
 				}
 				ctxBreakdown := c.calculateAgentContext(baseAgent, resolved)
+
 				return AgentSnapshot{
 					Agent: api.Agent{
 						Name:        baseAgent.Metadata.Name,
@@ -114,6 +123,7 @@ func (c *Catalog) GetAgent(name string) (AgentSnapshot, bool) {
 			}
 		}
 	}
+
 	return AgentSnapshot{}, false
 }
 
@@ -122,13 +132,16 @@ func (c *Catalog) ResolveAgent(name string) (*warp.ResolvedAgent, error) {
 	if name == "" {
 		name = c.DefaultAgentName()
 	}
+
 	snap, ok := c.GetAgent(name)
 	if !ok {
 		return nil, fmt.Errorf("workspace: agent %q not found", name)
 	}
+
 	if snap.Resolved != nil {
 		return snap.Resolved, nil
 	}
+
 	return &warp.ResolvedAgent{
 		Agent: snap.Def,
 	}, nil
@@ -144,15 +157,18 @@ func (c *Catalog) GetSkill(name string) (SkillSnapshot, bool) {
 	if snap, ok := c.skills.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.skills.Snapshot().All() {
 			if s.Def != nil && s.Def.QualifiedName() == name {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindSkill, name); ok {
 			if sk, ok := res.(*warp.Skill); ok {
 				scopeNamespace := c.ScopeNamespace(sk.BaseResource)
+
 				return SkillSnapshot{
 					Skill: api.Skill{
 						Name:         sk.Metadata.Name,
@@ -173,6 +189,7 @@ func (c *Catalog) GetSkill(name string) (SkillSnapshot, bool) {
 			}
 		}
 	}
+
 	return SkillSnapshot{}, false
 }
 
@@ -186,15 +203,18 @@ func (c *Catalog) GetRule(name string) (RuleSnapshot, bool) {
 	if snap, ok := c.rules.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.rules.Snapshot().All() {
 			if s.Def != nil && s.Def.QualifiedName() == name {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindRule, name); ok {
 			if rl, ok := res.(*warp.Rule); ok {
 				scopeNamespace := c.ScopeNamespace(rl.BaseResource)
+
 				return RuleSnapshot{
 					Rule: api.Rule{
 						Name:        rl.Metadata.Name,
@@ -220,6 +240,7 @@ func (c *Catalog) GetRule(name string) (RuleSnapshot, bool) {
 			}
 		}
 	}
+
 	return RuleSnapshot{}, false
 }
 
@@ -232,10 +253,12 @@ func (c *Catalog) GetDecision(name string) (DecisionSnapshot, bool) {
 	if !ok {
 		return DecisionSnapshot{}, false
 	}
+
 	dec, ok := res.(*warp.Decision)
 	if !ok {
 		return DecisionSnapshot{}, false
 	}
+
 	return DecisionSnapshot{
 		Def:   dec,
 		Scope: c.ScopeNamespace(dec.BaseResource),
@@ -251,11 +274,13 @@ func (c *Catalog) HasConditionalRules(resolved *warp.ResolvedAgent) bool {
 	if resolved == nil {
 		return false
 	}
+
 	for _, rl := range resolved.Rules {
 		if !rl.Spec.Triggers.Always {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -286,11 +311,13 @@ func (c *Catalog) ConditionalTemplateRules(resolved *warp.ResolvedAgent) []templ
 	}
 
 	var out []templateRule
+
 	for i := range resolved.Rules {
 		rl := &resolved.Rules[i]
 		if rl.Spec.Triggers.Always {
 			continue
 		}
+
 		rendered, err := rl.Render(&warp.RuleRenderOptions{
 			Workspace: c.WorkspaceSpec(),
 			Project:   c.Project(),
@@ -316,12 +343,15 @@ func (c *Catalog) ConditionalTemplateRules(resolved *warp.ResolvedAgent) []templ
 		if a.Priority != b.Priority {
 			return b.Priority - a.Priority
 		}
+
 		if a.Name < b.Name {
 			return -1
 		}
+
 		if a.Name > b.Name {
 			return 1
 		}
+
 		return 0
 	})
 
@@ -338,6 +368,7 @@ func (c *Catalog) ToolsForSkill(agentName, skillRef string) ([]*warp.Tool, error
 	if c == nil {
 		return nil, fmt.Errorf("catalog: nil catalog")
 	}
+
 	resolver := c.resolver()
 	if resolver == nil {
 		return nil, fmt.Errorf("catalog: no resolver available")
@@ -346,6 +377,7 @@ func (c *Catalog) ToolsForSkill(agentName, skillRef string) ([]*warp.Tool, error
 	if agentName == "" {
 		agentName = c.DefaultAgentName()
 	}
+
 	if agentName != "" {
 		if resolved, err := c.ResolveAgent(agentName); err == nil && resolved != nil {
 			return resolved.ToolsForSkill(resolver, skillRef)
@@ -358,6 +390,7 @@ func (c *Catalog) ToolsForSkill(agentName, skillRef string) ([]*warp.Tool, error
 	case *warp.Registry:
 		return r.ToolsForSkill(skillRef)
 	}
+
 	return nil, fmt.Errorf("catalog: resolver does not support ToolsForSkill")
 }
 
@@ -371,12 +404,14 @@ func (c *Catalog) GetCommand(name string) (CommandSnapshot, bool) {
 	if snap, ok := c.commands.Snapshot().Get(name); ok {
 		return snap, true
 	}
+
 	if strings.Contains(name, "/") {
 		for _, s := range c.commands.Snapshot().All() {
 			if s.Def != nil && s.Def.QualifiedName() == name {
 				return s, true
 			}
 		}
+
 		if res, ok := c.resolveByKind(warp.KindCommand, name); ok {
 			if cmd, ok := res.(*warp.Command); ok {
 				return CommandSnapshot{
@@ -399,6 +434,7 @@ func (c *Catalog) GetCommand(name string) (CommandSnapshot, bool) {
 			}
 		}
 	}
+
 	return CommandSnapshot{}, false
 }
 
@@ -413,6 +449,7 @@ func (c *Catalog) ResolveCommand(agentName, cmdRef string) (*warp.ResolvedComman
 	if c == nil {
 		return nil, fmt.Errorf("catalog: nil catalog")
 	}
+
 	resolver := c.resolver()
 	if resolver == nil {
 		return nil, fmt.Errorf("catalog: no resolver available")
@@ -421,6 +458,7 @@ func (c *Catalog) ResolveCommand(agentName, cmdRef string) (*warp.ResolvedComman
 	if agentName == "" {
 		agentName = c.DefaultAgentName()
 	}
+
 	if agentName != "" {
 		if resolved, err := c.ResolveAgent(agentName); err == nil && resolved != nil {
 			return resolved.ResolveCommand(resolver, cmdRef)
@@ -433,6 +471,7 @@ func (c *Catalog) ResolveCommand(agentName, cmdRef string) (*warp.ResolvedComman
 	case *warp.Registry:
 		return r.ResolveCommand(cmdRef)
 	}
+
 	return nil, fmt.Errorf("catalog: resolver does not support ResolveCommand")
 }
 
@@ -442,6 +481,7 @@ func (c *Catalog) ResolveModels(role warp.ModelRole, explicit ...string) []warp.
 	if resolver == nil {
 		return nil
 	}
+
 	return resolver.ResolveModels(role, explicit...)
 }
 
@@ -451,5 +491,6 @@ func (c *Catalog) ResolveModel(role warp.ModelRole, explicit ...string) (*warp.R
 	if len(resolved) == 0 {
 		return nil, false
 	}
+
 	return &resolved[0], true
 }

@@ -38,40 +38,61 @@ type recordedCall struct {
 	args   map[string]any
 }
 
-func (f *fakeMCPCaller) CallMCPTool(_ context.Context, serverName, rawToolName string, args map[string]any) (tool.ToolStream, error) {
+func (f *fakeMCPCaller) CallMCPTool(
+	_ context.Context,
+	serverName, rawToolName string,
+	args map[string]any,
+) (tool.ToolStream, error) {
 	f.calls = append(f.calls, recordedCall{server: serverName, tool: rawToolName, args: args})
 	if f.callErr != nil {
 		return nil, f.callErr
 	}
 	chunks := f.chunks
 	streamErr := f.streamErr
+
 	return func(yield func(message.ToolChunk, error) bool) {
 		for _, chunk := range chunks {
 			if !yield(chunk, nil) {
 				return
 			}
 		}
+
 		if streamErr != nil {
 			yield(message.ToolChunk{}, streamErr)
 		}
 	}, nil
 }
 
-func (f *fakeMCPCaller) ReadMCPResource(_ context.Context, serverName, uri string, allowProhibited bool) (api.MCPResourceResponse, error) {
-	f.calls = append(f.calls, recordedCall{server: serverName, tool: uri, args: map[string]any{"allowProhibited": allowProhibited}})
+func (f *fakeMCPCaller) ReadMCPResource(
+	_ context.Context,
+	serverName, uri string,
+	allowProhibited bool,
+) (api.MCPResourceResponse, error) {
+	f.calls = append(
+		f.calls,
+		recordedCall{server: serverName, tool: uri, args: map[string]any{"allowProhibited": allowProhibited}},
+	)
 	if f.resourceErr != nil {
 		return api.MCPResourceResponse{}, f.resourceErr
 	}
+
 	resp := f.resource
 	if resp.URI == "" {
 		resp.URI = uri
 	}
+
 	return resp, nil
 }
 
 func (f *fakeMCPCaller) HasAllowedMCPResources() bool { return f.resources }
 
-func (f *fakeMCPCaller) GetMCPPrompt(context.Context, string, string, map[string]string, bool) (api.MCPPromptResponse, error) {
+func (f *fakeMCPCaller) GetMCPPrompt(
+	context.Context,
+	string,
+	string,
+	map[string]string,
+	bool,
+) (api.MCPPromptResponse, error) {
 	return api.MCPPromptResponse{}, errors.New("fakeMCPCaller does not render prompts")
 }
 
@@ -97,6 +118,7 @@ func newMCPFixture(t *testing.T, policies string) *mcpFixture {
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
 	}
+
 	agentsDir := filepath.Join(dir, ".agents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -115,7 +137,10 @@ Workspace instructions.
 	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(wsManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mcpManifest := "apiVersion: warp/v1alpha1\nkind: MCP\nmetadata:\n  name: notes\n  description: Notes MCP server\nspec:\n  type: stdio\n  command: [\"notes-mcp\"]\n" + policies
+
+	mcpManifest := "apiVersion: warp/v1alpha1\nkind: MCP\nmetadata:\n  name: notes\n" +
+		"  description: Notes MCP server\nspec:\n  type: stdio\n  command: [\"notes-mcp\"]\n" +
+		policies
 	if err := os.WriteFile(filepath.Join(agentsDir, "notes.mcp.yaml"), []byte(mcpManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +149,7 @@ Workspace instructions.
 	if err != nil {
 		t.Fatalf("workspace.Open: %v", err)
 	}
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -137,10 +163,12 @@ Workspace instructions.
 // manager does once a server connects.
 func (f *mcpFixture) publish(t *testing.T, discovered ...*warp.Tool) {
 	t.Helper()
+
 	def, ok := f.ws.Catalog().GetMCP("notes")
 	if !ok {
 		t.Fatal("MCP server notes missing from catalog")
 	}
+
 	if err := f.ws.SyncMCPTools(def, discovered); err != nil {
 		t.Fatalf("SyncMCPTools: %v", err)
 	}
@@ -149,6 +177,7 @@ func (f *mcpFixture) publish(t *testing.T, discovered ...*warp.Tool) {
 // container builds a tool container granting the named tools.
 func (f *mcpFixture) container(t *testing.T, allowed ...string) tools.Container {
 	t.Helper()
+
 	c, err := tools.NewContainer(withExecDeps(t, tools.Config{
 		Sandbox:      f.sb,
 		Workspace:    f.ws,
@@ -159,6 +188,7 @@ func (f *mcpFixture) container(t *testing.T, allowed ...string) tools.Container 
 	if err != nil {
 		t.Fatalf("tools.NewContainer: %v", err)
 	}
+
 	return c
 }
 
@@ -264,18 +294,23 @@ func TestMCPToolPlanFromAnnotation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Prepare: %v", err)
 			}
+
 			if plan.Action != tc.wantAction {
 				t.Errorf("Action = %q, want %q", plan.Action, tc.wantAction)
 			}
+
 			if plan.Safety != tc.wantSafety {
 				t.Errorf("Safety = %q, want %q", plan.Safety, tc.wantSafety)
 			}
+
 			if plan.ReadOnly != tc.wantRead {
 				t.Errorf("ReadOnly = %v, want %v", plan.ReadOnly, tc.wantRead)
 			}
+
 			if plan.Summary != tc.wantSum {
 				t.Errorf("Summary = %q, want %q", plan.Summary, tc.wantSum)
 			}
+
 			if want := "notes/echo"; plan.Target != want {
 				t.Errorf("Target = %q, want %q", plan.Target, want)
 			}
@@ -288,23 +323,30 @@ func TestMCPToolPlanFromAnnotation(t *testing.T) {
 // actually advertises.
 func TestMCPToolDefinitionReflectsDiscovery(t *testing.T) {
 	f := newMCPFixture(t, "")
-	f.publish(t, discovered("notes__echo", "Echo text back", &warp.ToolAnnotation{IsReadOnly: true, IsIdempotent: true}))
+	f.publish(
+		t,
+		discovered("notes__echo", "Echo text back", &warp.ToolAnnotation{IsReadOnly: true, IsIdempotent: true}),
+	)
 	c := f.container(t, "notes__echo")
 
 	got, ok := c.Get("notes__echo")
 	if !ok {
 		t.Fatalf("MCP tool not registered: %v", toolNames(c))
 	}
+
 	def := got.Definition()
 	if def.Description != "Echo text back" {
 		t.Errorf("Description = %q, want the server's description", def.Description)
 	}
+
 	if !def.Annotation.IsReadOnly || !def.Annotation.IsIdempotent {
 		t.Errorf("Annotation = %+v, want the wire annotation preserved", def.Annotation)
 	}
+
 	if def.InputSchema == nil || def.InputSchema.Properties["message"] == nil {
 		t.Errorf("InputSchema = %v, want the server's message property", def.InputSchema)
 	}
+
 	if def.OutputSchema == nil {
 		t.Error("OutputSchema = nil, want the string fallback so the tool is well-formed")
 	}
@@ -317,16 +359,25 @@ func TestMCPToolValidatesArgsAgainstServerSchema(t *testing.T) {
 	f.publish(t, discovered("notes__echo", "Echo text back", nil))
 	c := f.container(t, "notes__echo")
 
-	if _, err := c.Prepare(context.Background(), &message.ToolCall{ID: "p1", Name: "notes__echo", Args: map[string]any{}}); err == nil {
+	if _, err := c.Prepare(
+		context.Background(),
+		&message.ToolCall{ID: "p1", Name: "notes__echo", Args: map[string]any{}},
+	); err == nil {
 		t.Error("Prepare with a missing required argument = nil error, want a validation error")
 	}
-	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{}})
+
+	res, err := c.Execute(
+		context.Background(),
+		&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{}},
+	)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	if !res.IsError {
 		t.Errorf("Execute with a missing required argument: IsError = false, want true")
 	}
+
 	if len(f.caller.calls) != 0 {
 		t.Errorf("rejected call reached the server: %+v", f.caller.calls)
 	}
@@ -349,16 +400,20 @@ func TestMCPToolSendsRawToolName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	if res.IsError {
 		t.Fatalf("Execute returned an error: %s", res.Content.Text())
 	}
+
 	if len(f.caller.calls) != 1 {
 		t.Fatalf("caller calls = %+v, want exactly one", f.caller.calls)
 	}
+
 	call := f.caller.calls[0]
 	if call.server != "notes" || call.tool != "echo" {
 		t.Errorf("call = %s/%s, want notes/echo", call.server, call.tool)
 	}
+
 	if call.args["message"] != "hi" {
 		t.Errorf("call args = %v, want message=hi", call.args)
 	}
@@ -379,25 +434,33 @@ func TestMCPToolAggregatesContentAndErrors(t *testing.T) {
 		}
 		c := f.container(t, "notes__echo")
 
-		res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+		res, err := c.Execute(
+			context.Background(),
+			&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+		)
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
+
 		if res.IsError {
 			t.Fatalf("Execute reported an error: %s", res.Content.Text())
 		}
+
 		if got := res.Content.Text(); got != "part one part two" {
 			t.Errorf("text = %q, want the chunks concatenated", got)
 		}
 		var images int
+
 		for _, block := range res.Content {
 			if _, ok := block.(*message.ImageBlock); ok {
 				images++
 			}
 		}
+
 		if images != 1 {
 			t.Errorf("image blocks = %d, want 1: media must not be dropped", images)
 		}
+
 		if res.StructuredContent == nil {
 			t.Error("StructuredContent = nil, want the server's structured payload")
 		}
@@ -409,10 +472,14 @@ func TestMCPToolAggregatesContentAndErrors(t *testing.T) {
 		f.caller.chunks = []message.ToolChunk{{StructuredContent: map[string]any{"count": 2}}}
 		c := f.container(t, "notes__echo")
 
-		res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+		res, err := c.Execute(
+			context.Background(),
+			&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+		)
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
+
 		if !strings.Contains(res.Content.Text(), `"count":2`) {
 			t.Errorf("text = %q, want the structured payload rendered as JSON so the model sees it", res.Content.Text())
 		}
@@ -427,13 +494,18 @@ func TestMCPToolAggregatesContentAndErrors(t *testing.T) {
 		}}
 		c := f.container(t, "notes__echo")
 
-		res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+		res, err := c.Execute(
+			context.Background(),
+			&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+		)
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
+
 		if !res.IsError {
 			t.Errorf("IsError = false, want true for a server-reported tool error")
 		}
+
 		if got := res.Content.Text(); got != "no such note" {
 			t.Errorf("text = %q, want the server's error text preserved for the model", got)
 		}
@@ -445,10 +517,14 @@ func TestMCPToolAggregatesContentAndErrors(t *testing.T) {
 		f.caller.streamErr = errors.New("connection reset")
 		c := f.container(t, "notes__echo")
 
-		res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+		res, err := c.Execute(
+			context.Background(),
+			&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+		)
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
+
 		if !res.IsError || !strings.Contains(res.Content.Text(), "connection reset") {
 			t.Errorf("result = %+v, want IsError naming the transport failure", res)
 		}
@@ -490,38 +566,52 @@ func TestMCPToolOutputSpilling(t *testing.T) {
 		t.Fatalf("tools.NewContainer: %v", err)
 	}
 
-	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+	res, err := c.Execute(
+		context.Background(),
+		&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+	)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	if res.IsError {
 		t.Fatalf("Execute returned an error: %s", res.Content.Text())
 	}
+
 	text := res.Content.Text()
 	if strings.Contains(text, "line 450 of") {
 		t.Errorf("result carried the middle of the payload, want it truncated:\n%s", text)
 	}
+
 	if !strings.Contains(text, "line 1 of") || !strings.Contains(text, "line 900 of") {
 		t.Errorf("result = %.200s, want both the head and the tail of the payload", text)
 	}
+
 	if !strings.Contains(text, "full output saved to") {
 		t.Errorf("result = %.300s, want a pointer to the spilled file", text)
 	}
 	payload := strings.Repeat("x", 16384)
 	f.caller.chunks = []message.ToolChunk{{StructuredContent: payload}}
-	res, err = c.Execute(t.Context(), &message.ToolCall{ID: "structured", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+
+	res, err = c.Execute(
+		t.Context(),
+		&message.ToolCall{ID: "structured", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	preview := res.Content.Text()
 	if res.IsError || res.StructuredContent != payload || len(preview) > 2048 {
 		t.Fatalf("unexpected structured result: error=%t, preview length=%d", res.IsError, len(preview))
 	}
+
 	_, path, found := strings.Cut(preview, "full output saved to ")
 	if !found {
 		t.Fatalf("no spill path: %s", preview)
 	}
 	path, _, _ = strings.Cut(path, ". Use view or grep")
+
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != `"`+payload+`"` {
 		t.Fatalf("spilled JSON: %d bytes, %v", len(data), err)
@@ -537,50 +627,73 @@ func TestMCPToolProhibitedAfterTightenedPolicy(t *testing.T) {
 	f.caller.chunks = textChunks("echo: hi")
 	c := f.container(t, "notes__echo")
 
-	if _, err := c.Prepare(context.Background(), &message.ToolCall{ID: "p1", Name: "notes__echo", Args: map[string]any{"message": "hi"}}); err != nil {
+	if _, err := c.Prepare(
+		context.Background(),
+		&message.ToolCall{ID: "p1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+	); err != nil {
 		t.Fatalf("Prepare before the policy change: %v", err)
 	}
 
 	// A reload is what tightens policy: the container keeps its tool instance, so
 	// the check must consult the definition now on disk rather than a snapshot.
 	manifest := filepath.Join(f.dir, ".agents", "notes.mcp.yaml")
+
 	content, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tightened := strings.Replace(string(content), "  command: [\"notes-mcp\"]\n",
-		"  command: [\"notes-mcp\"]\n  policies:\n    tools:\n      exclude:\n        - delete_everything\n        - echo\n", 1)
+
+	tightened := strings.Replace(
+		string(content),
+		"  command: [\"notes-mcp\"]\n",
+		"  command: [\"notes-mcp\"]\n  policies:\n    tools:\n      exclude:\n        - delete_everything\n"+
+			"        - echo\n",
+		1,
+	)
 	if err := os.WriteFile(manifest, []byte(tightened), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := f.ws.Reload(context.Background()); err != nil {
 		t.Fatalf("workspace reload: %v", err)
 	}
 
-	_, err = c.Prepare(context.Background(), &message.ToolCall{ID: "p2", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+	_, err = c.Prepare(
+		context.Background(),
+		&message.ToolCall{ID: "p2", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+	)
 	if err == nil {
 		t.Fatal("Prepare after the policy change = nil error, want a hard block")
 	}
+
 	if _, ok := errors.AsType[*tools.MCPProhibitedError](err); !ok {
 		t.Fatalf("Prepare error = %v, want *tools.MCPProhibitedError", err)
 	}
+
 	if !strings.Contains(err.Error(), "spec.policies.tools") {
 		t.Errorf("Prepare error = %q, want it to name spec.policies.tools", err)
 	}
+
 	if !strings.Contains(err.Error(), "notes.mcp.yaml") {
 		t.Errorf("Prepare error = %q, want it to name the manifest", err)
 	}
+
 	if strings.Contains(err.Error(), f.dir) {
 		t.Errorf("Prepare error = %q, want no absolute machine path", err)
 	}
 
-	res, err := c.Execute(context.Background(), &message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}})
+	res, err := c.Execute(
+		context.Background(),
+		&message.ToolCall{ID: "e1", Name: "notes__echo", Args: map[string]any{"message": "hi"}},
+	)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	if !res.IsError || !strings.Contains(res.Content.Text(), "spec.policies.tools") {
 		t.Errorf("Execute result = %+v, want an error result naming the policy", res)
 	}
+
 	if len(f.caller.calls) != 0 {
 		t.Errorf("prohibited call reached the server: %+v", f.caller.calls)
 	}
@@ -597,6 +710,7 @@ func TestRegisterMCPToolsGating(t *testing.T) {
 	if _, ok := granted.Get("notes__echo"); !ok {
 		t.Errorf("granted MCP tool missing: %v", toolNames(granted))
 	}
+
 	if _, ok := granted.Get("notes__other"); ok {
 		t.Errorf("MCP tool outside the agent's tool list was registered: %v", toolNames(granted))
 	}
@@ -612,6 +726,7 @@ func TestRegisterMCPToolsGating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tools.NewContainer without a caller: %v", err)
 	}
+
 	if _, ok := noRuntime.Get("notes__echo"); ok {
 		t.Errorf("MCP tool registered without an MCP runtime: %v", toolNames(noRuntime))
 	}
@@ -634,9 +749,11 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadMCPResource: %v", err)
 		}
+
 		if resp.Text != "readme contents" || resp.MIMEType != "text/markdown" {
 			t.Errorf("resp = %+v, want the server's text and MIME type", resp)
 		}
+
 		if len(f.caller.calls) != 1 || f.caller.calls[0].server != "notes" {
 			t.Errorf("caller calls = %+v, want one call to notes", f.caller.calls)
 		}
@@ -644,19 +761,25 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 
 	t.Run("prohibited", func(t *testing.T) {
 		before := len(f.caller.calls)
+
 		_, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "file:///notes/.env", false)
 		if err == nil {
 			t.Fatal("ReadMCPResource of a prohibited resource = nil error, want a hard block")
 		}
+
 		if _, ok := errors.AsType[*tools.MCPProhibitedError](err); !ok {
 			t.Fatalf("error = %v, want *tools.MCPProhibitedError", err)
 		}
-		if !strings.Contains(err.Error(), "spec.policies.resources") || !strings.Contains(err.Error(), "notes.mcp.yaml") {
+
+		if !strings.Contains(err.Error(), "spec.policies.resources") ||
+			!strings.Contains(err.Error(), "notes.mcp.yaml") {
 			t.Errorf("error = %q, want it to name spec.policies.resources and the manifest", err)
 		}
+
 		if strings.Contains(err.Error(), f.dir) {
 			t.Errorf("error = %q, want no absolute machine path", err)
 		}
+
 		if len(f.caller.calls) != before {
 			t.Errorf("prohibited read reached the server: %+v", f.caller.calls[before:])
 		}
@@ -666,9 +789,13 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 		if _, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "file:///notes/.env", true); err != nil {
 			t.Fatalf("ReadMCPResource with AllowProhibited: %v", err)
 		}
+
 		last := f.caller.calls[len(f.caller.calls)-1]
 		if allowed, _ := last.args["allowProhibited"].(bool); !allowed {
-			t.Errorf("allowProhibited = %v, want the runtime told a user authorized this read", last.args["allowProhibited"])
+			t.Errorf(
+				"allowProhibited = %v, want the runtime told a user authorized this read",
+				last.args["allowProhibited"],
+			)
 		}
 	})
 
@@ -680,10 +807,31 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	})
 
 	t.Run("blank arguments", func(t *testing.T) {
-		if _, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "  ", "file:///x", false); !errors.Is(err, tools.ErrInvalidConfig) {
+		if _, err := tools.ReadMCPResource(
+			ctx,
+			f.ws,
+			f.caller,
+			"  ",
+			"file:///x",
+			false,
+		); !errors.Is(
+			err,
+			tools.ErrInvalidConfig,
+		) {
 			t.Errorf("blank server error = %v, want ErrInvalidConfig", err)
 		}
-		if _, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "  ", false); !errors.Is(err, tools.ErrInvalidConfig) {
+
+		if _, err := tools.ReadMCPResource(
+			ctx,
+			f.ws,
+			f.caller,
+			"notes",
+			"  ",
+			false,
+		); !errors.Is(
+			err,
+			tools.ErrInvalidConfig,
+		) {
 			t.Errorf("blank uri error = %v, want ErrInvalidConfig", err)
 		}
 	})
@@ -700,5 +848,6 @@ func toolNames(c tools.Container) []string {
 	for _, t := range c.List() {
 		names = append(names, t.Name())
 	}
+
 	return names
 }

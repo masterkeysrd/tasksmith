@@ -33,10 +33,12 @@ func SetupXDG(tb testing.TB, appName string) string {
 	tb.Helper()
 	baseDir := tb.TempDir()
 	tb.Cleanup(xdg.ClearCache)
+
 	for key, value := range xdgEnv(baseDir, appName) {
 		tb.Setenv(key, value)
 	}
 	xdg.ClearCache()
+
 	return baseDir
 }
 
@@ -51,5 +53,6 @@ func RunWithXDG(m *testing.M, appName string) int {
 		}
 	}()
 	SetXDGEnv(baseDir, appName)
+
 	return m.Run()
 }

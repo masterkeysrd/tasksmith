@@ -137,6 +137,7 @@ func sanitizeStatusText(s string) string {
 		if r < 0x20 || r == 0x7f {
 			return ' '
 		}
+
 		return r
 	}, s)), " ")
 }
@@ -152,10 +153,12 @@ func terminalTitleText(sessionTitle, workspace string) string {
 	if label == "" {
 		label = filepath.Base(strings.TrimSpace(workspace))
 	}
+
 	if label == "" || label == "." || label == string(filepath.Separator) {
 		label = "TaskSmith"
 	}
 	label, _ = strutils.TruncateLine(label, terminalTitleMaxCells, "…")
+
 	return label
 }
 
@@ -167,8 +170,10 @@ func statusMessageText(state terminalState, activity string) string {
 			line, _ = strutils.TruncateLine(line, statusMessageMaxCells, "…")
 			return line
 		}
+
 		return "Working"
 	}
+
 	switch state {
 	case stateBlocked:
 		return "Waiting for input"
@@ -194,12 +199,14 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 		if s.Session == nil {
 			return ""
 		}
+
 		return s.Session.Title
 	})
 	activity := store.UseSession(func(s store.SessionState) string {
 		if s.Session == nil {
 			return ""
 		}
+
 		return s.Session.Activity
 	})
 	stream := store.UseStream(func(s store.StreamState) streamKey {
@@ -214,6 +221,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 
 	live := liveTerminalState(stream, onboardingActive)
 	held, setHeld := kitex.UseState(stateIdle)
+
 	display := live
 	if held() != stateIdle && live == stateIdle {
 		display = held()
@@ -221,6 +229,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 
 	titleText := terminalTitleText(sessionTitle, workspace)
 	messageText := statusMessageText(display, activity)
+
 	kind := terminal.ProgramStatusKind("")
 	if display == stateBlocked {
 		kind = blockedKind(stream, onboardingActive)
@@ -289,6 +298,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 		sub := d.AddEventListener(event.EventProgramStatusSupport, func(event.Event) {
 			kitex.PostMacro(reportStatus)
 		})
+
 		return sub.Cancel
 	}, []any{reportStatus})
 
@@ -333,6 +343,7 @@ var TerminalStatus = trail.SimpleFC("TerminalStatus", func() trail.Node {
 			term.SetProgressBar(terminal.ProgressBarHide, 0)
 			term.SetProgramStatus(nil)
 		})
+
 		return nil
 	}, []any{})
 

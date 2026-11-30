@@ -70,6 +70,7 @@ func main() {
 	}
 
 	var files []string
+
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".tool.md") {
 			files = append(files, filepath.Join(*dirFlag, e.Name()))
@@ -82,6 +83,7 @@ func main() {
 	}
 
 	var tools []parsedTool
+
 	for _, f := range files {
 		pt, err := parseToolFile(f)
 		if err != nil {
@@ -98,6 +100,7 @@ func main() {
 	if err != nil {
 		fatalf("render constants: %v", err)
 	}
+
 	typesSrc, err := renderTypes(*typesPkgFlag, tools)
 	if err != nil {
 		fatalf("render types: %v", err)
@@ -109,6 +112,7 @@ func main() {
 	if !filepath.IsAbs(constPath) {
 		constPath = filepath.Join(*dirFlag, constPath)
 	}
+
 	if err := os.WriteFile(constPath, constSrc, 0o644); err != nil {
 		fatalf("write %q: %v", constPath, err)
 	}
@@ -135,6 +139,7 @@ func parseToolFile(path string) (parsedTool, error) {
 	if err != nil {
 		return parsedTool{}, fmt.Errorf("warp.Parse: %w", err)
 	}
+
 	wt, ok := res.Resource.(*warp.Tool)
 	if !ok || wt == nil {
 		return parsedTool{}, fmt.Errorf("expected *warp.Tool resource, got %T", res.Resource)
@@ -146,6 +151,7 @@ func parseToolFile(path string) (parsedTool, error) {
 	}
 
 	pascal := toPascal(name)
+
 	constName := "Tool" + pascal
 	if name == "ls" {
 		constName = "ToolLS"
@@ -219,18 +225,23 @@ func parseSchemaMap(m map[string]any) schemaNode {
 		}
 		sort.Slice(propKeys, func(i, j int) bool {
 			reqI := slices.Index(sn.Required, propKeys[i])
+
 			reqJ := slices.Index(sn.Required, propKeys[j])
 			if reqI >= 0 && reqJ >= 0 {
 				return reqI < reqJ
 			}
+
 			if reqI >= 0 {
 				return true
 			}
+
 			if reqJ >= 0 {
 				return false
 			}
+
 			return propKeys[i] < propKeys[j]
 		})
+
 		for _, k := range propKeys {
 			if propMap, ok := props[k].(map[string]any); ok {
 				sn.Properties = append(sn.Properties, namedSchemaProp{
@@ -263,6 +274,7 @@ func stringVal(v any) string {
 	if s, ok := v.(string); ok {
 		return strings.TrimSpace(s)
 	}
+
 	return ""
 }
 
@@ -277,6 +289,7 @@ func (n *nestedTypes) add(def structDef) {
 			if !slices.Equal(previous.Fields, def.Fields) {
 				n.err = fmt.Errorf("conflicting shapes for nested type %q", def.Name)
 			}
+
 			return
 		}
 	}
@@ -291,6 +304,7 @@ func buildStructDef(structName, comment string, sn schemaNode, nested *nestedTyp
 
 	for _, prop := range sn.Properties {
 		req := slices.Contains(sn.Required, prop.Name)
+
 		goType := resolveGoType(structName, prop.Name, prop.Schema, nested)
 		if prop.Schema.GoPointer && goType == "bool" {
 			goType = "*bool"
@@ -303,6 +317,7 @@ func buildStructDef(structName, comment string, sn schemaNode, nested *nestedTyp
 			Description: sanitizeDescription(prop.Schema.Description),
 		})
 	}
+
 	return sd
 }
 
@@ -316,9 +331,11 @@ func resolveGoType(toolPascal, propName string, sn schemaNode, nested *nestedTyp
 		if sn.Format == "int64" {
 			return "int64"
 		}
+
 		if sn.Format == "uint32" {
 			return "uint32"
 		}
+
 		return "int"
 	case "number":
 		return "float64"
@@ -326,6 +343,7 @@ func resolveGoType(toolPascal, propName string, sn schemaNode, nested *nestedTyp
 		if sn.Items == nil {
 			return "[]any"
 		}
+
 		if sn.Items.Type == "object" && len(sn.Items.Properties) > 0 {
 			nestedName := sn.Items.Title
 			if nestedName == "" {
@@ -337,9 +355,11 @@ func resolveGoType(toolPascal, propName string, sn schemaNode, nested *nestedTyp
 				*sn.Items,
 				nested,
 			))
+
 			return "[]" + nestedName
 		}
 		elemType := resolveGoType(toolPascal, singularize(propName), *sn.Items, nested)
+
 		return "[]" + elemType
 	case "object":
 		if len(sn.Properties) > 0 {
@@ -353,12 +373,15 @@ func resolveGoType(toolPascal, propName string, sn schemaNode, nested *nestedTyp
 				sn,
 				nested,
 			))
+
 			return nestedName
 		}
+
 		if sn.AdditionalProperties != nil && sn.AdditionalProperties.Type != "" {
 			valType := resolveGoType(toolPascal, propName, *sn.AdditionalProperties, nested)
 			return "map[string]" + valType
 		}
+
 		return "map[string]any"
 	default:
 		return "any"
@@ -367,10 +390,12 @@ func resolveGoType(toolPascal, propName string, sn schemaNode, nested *nestedTyp
 
 func sanitizeDescription(desc string) string {
 	desc = strings.ReplaceAll(desc, "\n", " ")
+
 	desc = strings.TrimSpace(desc)
 	if fields := strings.Fields(desc); len(fields) > 0 && strings.Contains(fields[0], "=") {
 		desc = " Value: " + desc
 	}
+
 	return desc
 }
 
@@ -389,10 +414,12 @@ func toPascal(s string) string {
 		return r == '_' || r == '-' || r == ' '
 	})
 	var sb strings.Builder
+
 	for _, p := range parts {
 		if p == "" {
 			continue
 		}
+
 		lower := strings.ToLower(p)
 		if acr, ok := knownAcronyms[lower]; ok {
 			sb.WriteString(acr)
@@ -401,6 +428,7 @@ func toPascal(s string) string {
 		sb.WriteString(strings.ToUpper(lower[:1]))
 		sb.WriteString(lower[1:])
 	}
+
 	return sb.String()
 }
 
@@ -409,10 +437,12 @@ func toFieldPascal(s string) string {
 		return r == '_' || r == '-' || r == ' '
 	})
 	var sb strings.Builder
+
 	for _, p := range parts {
 		if p == "" {
 			continue
 		}
+
 		lower := strings.ToLower(p)
 		if acr, ok := knownAcronyms[lower]; ok {
 			sb.WriteString(acr)
@@ -421,6 +451,7 @@ func toFieldPascal(s string) string {
 			sb.WriteString(lower[1:])
 		}
 	}
+
 	return sb.String()
 }
 
@@ -429,9 +460,16 @@ func singularize(word string) string {
 	switch {
 	case strings.HasSuffix(lower, "ies") && len(word) > 3:
 		return word[:len(word)-3] + "y"
-	case strings.HasSuffix(lower, "ches") || strings.HasSuffix(lower, "shes") || strings.HasSuffix(lower, "xes") || strings.HasSuffix(lower, "zes") || strings.HasSuffix(lower, "sses"):
+	case strings.HasSuffix(lower, "ches") ||
+		strings.HasSuffix(lower, "shes") ||
+		strings.HasSuffix(lower, "xes") ||
+		strings.HasSuffix(lower, "zes") ||
+		strings.HasSuffix(lower, "sses"):
 		return word[:len(word)-2]
-	case strings.HasSuffix(lower, "s") && !strings.HasSuffix(lower, "ss") && !strings.HasSuffix(lower, "us") && len(word) > 1:
+	case strings.HasSuffix(lower, "s") &&
+		!strings.HasSuffix(lower, "ss") &&
+		!strings.HasSuffix(lower, "us") &&
+		len(word) > 1:
 		return word[:len(word)-1]
 	default:
 		return word
@@ -446,6 +484,7 @@ func renderConstants(pkg string, tools []parsedTool) ([]byte, error) {
 
 	fmt.Fprintf(&buf, "// Built-in system tool identifiers.\n")
 	fmt.Fprintf(&buf, "const (\n")
+
 	for _, t := range tools {
 		fmt.Fprintf(&buf, "\t%s = %q\n", t.ConstName, t.Name)
 	}
@@ -455,6 +494,7 @@ func renderConstants(pkg string, tools []parsedTool) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gofmt generated constants source: %w\n%s", err, buf.String())
 	}
+
 	return formatted, nil
 }
 
@@ -465,6 +505,7 @@ func renderTypes(pkg string, tools []parsedTool) ([]byte, error) {
 	fmt.Fprintf(&buf, "package %s\n\n", pkg)
 
 	var declarations nestedTypes
+
 	for _, t := range tools {
 		for _, ns := range t.Nested {
 			declarations.add(ns)
@@ -472,9 +513,11 @@ func renderTypes(pkg string, tools []parsedTool) ([]byte, error) {
 		declarations.add(t.InputStruct)
 		declarations.add(t.OutputStruct)
 	}
+
 	if declarations.err != nil {
 		return nil, declarations.err
 	}
+
 	for _, def := range declarations.defs {
 		writeStruct(&buf, def)
 	}
@@ -483,6 +526,7 @@ func renderTypes(pkg string, tools []parsedTool) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gofmt generated types source: %w\n%s", err, buf.String())
 	}
+
 	return formatted, nil
 }
 
@@ -491,11 +535,13 @@ func writeStruct(buf *bytes.Buffer, sd structDef) {
 		fmt.Fprintf(buf, "// %s\n", sd.Comment)
 	}
 	fmt.Fprintf(buf, "type %s struct {\n", sd.Name)
+
 	for _, f := range sd.Fields {
 		jsonTag := f.JSONName
 		if !f.Required {
 			jsonTag += ",omitempty"
 		}
+
 		if f.Description != "" {
 			fmt.Fprintf(buf, "\t%s %s `json:%q jsonschema:%q`\n", f.Name, f.GoType, jsonTag, f.Description)
 		} else {

@@ -117,6 +117,7 @@ func (c *Config) Validate() error {
 	if mode == "" {
 		mode = ModeLocal
 	}
+
 	if !mode.IsValid() {
 		return fmt.Errorf("%w: unsupported mode %q", ErrInvalidConfig, mode)
 	}
@@ -125,6 +126,7 @@ func (c *Config) Validate() error {
 	if workDir == "" {
 		return fmt.Errorf("%w: work_dir is required", ErrInvalidConfig)
 	}
+
 	if !filepath.IsAbs(workDir) {
 		return fmt.Errorf("%w: work_dir %q must be an absolute path", ErrInvalidConfig, workDir)
 	}
@@ -133,6 +135,7 @@ func (c *Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("%w: work_dir %q is not accessible: %v", ErrInvalidConfig, workDir, err)
 	}
+
 	if !info.IsDir() {
 		return fmt.Errorf("%w: work_dir %q is not a directory", ErrInvalidConfig, workDir)
 	}
@@ -179,6 +182,7 @@ func (c *Config) Fingerprint() string {
 			out[i] = filepath.Clean(strings.TrimSpace(p))
 		}
 		slices.Sort(out)
+
 		return out
 	}
 
@@ -217,5 +221,6 @@ func (c *Config) Fingerprint() string {
 	}
 
 	sum := sha256.Sum256(data)
+
 	return hex.EncodeToString(sum[:])
 }

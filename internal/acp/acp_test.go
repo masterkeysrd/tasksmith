@@ -46,6 +46,7 @@ func (e editor) CreateElicitation(
 	case <-ctx.Done():
 		return sdk.CreateElicitationResponse{}, ctx.Err()
 	}
+
 	select {
 	case response := <-e.responses:
 		return response, nil
@@ -67,6 +68,7 @@ func (e editor) RequestPermission(
 		if r.ToolCall.ToolCallId == "child-perm" && r.SessionId != e.childScope {
 			return sdk.RequestPermissionResponse{}, fmt.Errorf("unexpected permission scope %s", r.SessionId)
 		}
+
 		if choice == "" {
 			return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeCancelled()}, nil
 		}
@@ -124,14 +126,17 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				_, _ = fmt.Fprint(w, `{"id":"s","config":{"model":"one","mode":"ask"}}`)
 				return
 			}
+
 			if r.Method == http.MethodDelete {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+
 			var patch api.UpdateSessionRequest
 			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 				t.Error(err)
 			}
+
 			switch cfg := patch.Config; {
 			case cfg.Model == "text-only" && !patch.Force:
 				http.Error(w, `{"code":"capability_mismatch","message":"image input unsupported"}`, http.StatusConflict)
@@ -163,6 +168,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				t.Error(err)
 			}
+
 			childReply := (req.Decision != nil && strings.HasPrefix(req.Decision.RequestID, "child:")) ||
 				(req.Question != nil && strings.HasPrefix(req.Question.RequestID, "child:")) ||
 				(req.PlanReview != nil && strings.HasPrefix(req.PlanReview.RequestID, "child:"))
@@ -229,6 +235,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 							topic = api.SessionStreamTopic(v.SessionID)
 						}
 					}
+
 					b, err := json.Marshal(api.Event{
 						ID:      client.NewCursor(),
 						Type:    api.EventType(p.EventType()),
@@ -239,6 +246,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 						t.Error(err)
 						return
 					}
+
 					if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
 						return
 					}
@@ -264,6 +272,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			return s.Client().Transport.RoundTrip(r)
 		}),
 	}
+
 	c, err := client.New("test.sock", client.WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +280,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	in, send := io.Pipe()
 	out, recv := io.Pipe()
+
 	defer func() {
 		_ = in.Close()
 		_ = out.Close()
@@ -279,6 +289,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	}()
 
 	var frames bytes.Buffer
+
 	done := make(chan error, 1)
 	go func() {
 		done <- Serve(ctx, c, in, io.MultiWriter(&frames, recv))
@@ -289,11 +300,13 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		forms:     make(chan sdk.CreateElicitationRequest, 1),
 		responses: make(chan sdk.CreateElicitationResponse, 1),
 	}
+
 	ed.childScope = "s"
 	if children {
 		ed.childScope = "child"
 	}
 	peer := sdk.NewClientSideConnection(ed, send, out)
+
 	var caps sdk.ClientCapabilities
 	if rich {
 		caps = sdk.ClientCapabilities{
@@ -308,9 +321,11 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			},
 		}
 	}
+
 	if children {
 		caps.Subagents = &sdk.SubagentCapabilities{}
 	}
+
 	init, err := peer.Initialize(ctx, sdk.InitializeRequest{
 		ProtocolVersion:    2,
 		ClientCapabilities: caps,
@@ -330,6 +345,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	if created.ConfigOptions[3].Select.CurrentValue != "team" {
 		t.Fatalf("default agent = %v", created.ConfigOptions[3])
 	}
+
 	opts, err := peer.SetSessionConfigOption(ctx, sdk.SetSessionConfigOptionRequest{
 		ValueId: &sdk.SetSessionConfigOptionValueId{
 			SessionId: "s",
@@ -346,6 +362,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			Content: map[string]sdk.ElicitationContentValue{"confirm": sdk.NewElicitationContentValueBoolean(true)},
 		}}
 	}
+
 	_, err = peer.SetSessionConfigOption(ctx, sdk.SetSessionConfigOptionRequest{
 		ValueId: &sdk.SetSessionConfigOptionValueId{SessionId: "s", ConfigId: "model", Value: "text-only"},
 	})
@@ -353,6 +370,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		form := <-ed.forms
 		if form.Form == nil || !strings.Contains(form.Form.Message, "image input unsupported") {
 			t.Fatal(form)
@@ -408,6 +426,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	next := func() api.SendRequest {
 		t.Helper()
+
 		select {
 		case v := <-sends:
 			return v
@@ -419,6 +438,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	stop := func(want sdk.StopReason) {
 		t.Helper()
+
 		select {
 		case v := <-result:
 			if v.StopReason != want {
@@ -430,6 +450,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	}
 
 	start("/review HEAD")
+
 	if next().Content != "/review HEAD" {
 		t.Fatal("slash command changed")
 	}
@@ -454,6 +475,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				},
 			},
 		}
+
 		d := next().Decision
 		if d == nil || d.RequestID != requestID || d.ToolCallID != "call" {
 			t.Fatalf("decision %+v", d)
@@ -596,9 +618,11 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			},
 		},
 	}
+
 	if r := next(); r.Decision == nil || r.Decision.RequestID != "child:perm" {
 		t.Fatal(r)
 	}
+
 	if rich {
 		shown := sdk.SessionId("s")
 		if children {
@@ -611,6 +635,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			api.PlanReviewRequestedEvent{SessionID: "child"},
 		} {
 			events <- p
+
 			select {
 			case <-childCancelled:
 			case <-ctx.Done():
@@ -618,6 +643,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			}
 		}
 	}
+
 	if children {
 		events <- api.ChunkEvent{
 			SessionID: "child",
@@ -632,11 +658,13 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		}
 		events <- api.CompletedEvent{SessionID: "child"}
 	}
+
 	if rich {
 		testForms(t, ctx, ed, events, next, "s", "s")
 	}
 	events <- api.CompletedEvent{}
 	stop(sdk.StopReasonEndTurn)
+
 	if !rich {
 		for _, request := range []api.EventPayload{
 			api.QuestionRequestedEvent{},
@@ -651,6 +679,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	}
 
 	start("/compact keep tests")
+
 	if v := next(); v.Compact == nil || v.Compact.Focus != "keep tests" {
 		t.Fatal(v)
 	}
@@ -659,6 +688,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		t.Fatal(err)
 	}
 	stop(sdk.StopReasonCancelled)
+
 	select {
 	case <-cancelled:
 	case <-ctx.Done():
@@ -667,6 +697,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	start("close during turn")
 	next()
+
 	if _, err = peer.CloseSession(ctx, sdk.CloseSessionRequest{SessionId: "s"}); err != nil {
 		t.Fatal(err)
 	}
@@ -674,6 +705,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	<-cancelled
 	_, err = peer.CloseSession(ctx, sdk.CloseSessionRequest{SessionId: "s"})
 	assertRPCCode(t, err, -32002)
+
 	resumed, err := peer.ResumeSession(ctx, sdk.ResumeSessionRequest{
 		Cwd:       ws,
 		SessionId: "s",
@@ -681,9 +713,11 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	if err != nil || resumed.Modes == nil || len(resumed.ConfigOptions) != 4 {
 		t.Fatalf("resume: %+v, %v", resumed, err)
 	}
+
 	if _, err = peer.CloseSession(ctx, sdk.CloseSessionRequest{SessionId: "s"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err = peer.DeleteSession(ctx, sdk.DeleteSessionRequest{SessionId: "s"}); err != nil {
 		t.Fatal(err)
 	}
@@ -696,6 +730,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	if err = send.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	if err = <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -711,6 +746,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			t.Errorf("%s present=%t with capabilities=%t", kind, got, rich)
 		}
 	}
+
 	for _, warning := range []string{
 		"Agent setting unavailable",
 		"Rate limit reached for one",
@@ -719,23 +755,29 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			t.Errorf("incorrect capability gate for %q", warning)
 		}
 	}
+
 	if strings.Contains(frames.String(), "retry in the terminal UI") == rich {
 		t.Error("incorrect elicitation fallback")
 	}
+
 	if strings.Contains(frames.String(), `"sessionUpdate":"plan"`) == rich {
 		t.Error("incorrect legacy plan fallback")
 	}
+
 	if strings.Contains(frames.String(), `"sessionUpdate":"subagent_update"`) != children ||
 		strings.Contains(frames.String(), `"state":"requires_action"`) != children {
 		t.Fatal("incorrect child capability gating")
 	}
+
 	if !strings.Contains(frames.String(), `"currentModeId":"ask"`) ||
 		!strings.Contains(frames.String(), `"sessionUpdate":"config_option_update"`) ||
 		!strings.Contains(frames.String(), `"currentValue":"ask"`) {
 		t.Fatal("live mode/configuration change was not synchronized")
 	}
+
 	if children {
 		var idle, content bool
+
 		for line := range strings.SplitSeq(strings.TrimSpace(frames.String()), "\n") {
 			var frame struct {
 				Params sdk.SessionNotification
@@ -745,15 +787,18 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				frame.Method != sdk.ClientMethodSessionUpdate {
 				continue
 			}
+
 			n := frame.Params
 			if u := n.Update.AgentMessageChunk; n.SessionId == "child" && u != nil &&
 				u.Content.Text.Text == "child reply" {
 				content = true
 			}
+
 			if n.SessionId == "s" && n.Update.SubagentUpdate != nil && strings.Contains(line, `"state":"idle"`) {
 				idle = true
 			}
 		}
+
 		if !idle || !content {
 			t.Fatalf("child: idle=%t content=%t", idle, content)
 		}
@@ -785,20 +830,24 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 func TestListPagesAndMissingSessions(t *testing.T) {
 	ws := t.TempDir()
 	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
 	sessions := make([]api.Session, 51)
 	for i := range sessions {
 		sessions[i].ID = fmt.Sprint(i)
 	}
 	sessions[0].UpdatedAt = when
+
 	body, err := json.Marshal(sessions)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	c, err := client.New("test", client.WithCWD(ws), client.WithHTTPClient(&http.Client{
 		Transport: transport(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/v1/sessions" {
 				return jsonResponse(200, string(body)), nil
 			}
+
 			return jsonResponse(404, `{"message":"missing"}`), nil
 		}),
 	}))
@@ -808,15 +857,18 @@ func TestListPagesAndMissingSessions(t *testing.T) {
 
 	a := &agent{base: c}
 	ctx := t.Context()
+
 	first, err := a.ListSessions(ctx, sdk.ListSessionsRequest{})
 	if err != nil || len(first.Sessions) != 50 || first.NextCursor == nil ||
 		*first.Sessions[0].UpdatedAt != when.Format(time.RFC3339) || first.Sessions[1].UpdatedAt != nil {
 		t.Fatalf("first page: %+v, %v", first, err)
 	}
+
 	last, err := a.ListSessions(ctx, sdk.ListSessionsRequest{Cursor: first.NextCursor})
 	if err != nil || last.NextCursor != nil || len(last.Sessions) != 1 || last.Sessions[0].SessionId != "50" {
 		t.Fatalf("last page: %+v, %v", last, err)
 	}
+
 	for _, cursor := range []string{
 		"",
 		"!",
@@ -864,6 +916,7 @@ func TestListPagesAndMissingSessions(t *testing.T) {
 
 func assertRPCCode(t *testing.T, err error, want int) {
 	t.Helper()
+
 	rpc, ok := errors.AsType[*sdk.RequestError](err)
 	if !ok || rpc.Code != want {
 		t.Fatalf("got %v, want RPC code %d", err, want)
@@ -882,17 +935,20 @@ func testForms(
 	t.Helper()
 	form := func() *sdk.CreateElicitationForm {
 		t.Helper()
+
 		select {
 		case r := <-ed.forms:
 			if r.Form == nil || r.Form.Session.SessionId != shown {
 				t.Fatalf("unexpected form: %+v", r)
 			}
+
 			return r.Form
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 			return nil
 		}
 	}
+
 	options := []api.QuestionOption{
 		{
 			ID:    "a",
@@ -952,14 +1008,17 @@ func testForms(
 				q,
 			},
 		}
+
 		if len(form().RequestedSchema.Required) != 4 {
 			t.Fatal("missing required questions")
 		}
 		ed.responses <- response
+
 		r := next().Question
 		if r == nil || r.RequestID != q.ID || r.Canceled != (i != 0) {
 			t.Fatalf("question response: %+v", r)
 		}
+
 		if i == 0 && (len(r.Answers) != 4 || r.Answers[0].Selected[0] != "a" ||
 			len(r.Answers[1].Selected) != 2 || r.Answers[2].Text != "text" || *r.Answers[3].Confirmed) {
 			t.Fatalf("answers: %+v", r.Answers)
@@ -983,9 +1042,11 @@ func testForms(
 			SessionID:   target,
 			PlanReviews: []api.PlanReviewRequest{q},
 		}
+
 		if !strings.Contains(form().Message, q.Content) {
 			t.Fatal("missing plan excerpt")
 		}
+
 		if decision == "cancel" {
 			ed.responses <- sdk.CreateElicitationResponse{
 				Cancel: &sdk.CreateElicitationCancel{},
@@ -1001,6 +1062,7 @@ func testForms(
 			}
 		}
 		r := next().PlanReview
+
 		mode, approve := strings.CutPrefix(decision, "approve_")
 		if r == nil || r.RequestID != q.ID || r.Approved != approve || r.Canceled != (decision == "cancel") ||
 			(approve && string(r.Mode) != mode) || (decision == "revise" && r.Feedback != "feedback") {
@@ -1044,6 +1106,7 @@ func TestChildTerminalReason(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			child := newTranslation(t.TempDir())
 			child.childID = "child"
+
 			first := child.finish(tc.event)
 			if first == nil || child.finish(api.CompletedEvent{}) != nil {
 				t.Fatal("missing or overwritten terminal state")
@@ -1068,6 +1131,7 @@ func TestChildTerminalReason(t *testing.T) {
 
 func TestModeChangeReplay(t *testing.T) {
 	tr := newTranslation(t.TempDir())
+
 	e := api.TimelineEntry{
 		Mode: &api.ModeChange{
 			From: "ask",
@@ -1077,6 +1141,7 @@ func TestModeChangeReplay(t *testing.T) {
 	if got := tr.entry(e, true); len(got) != 0 {
 		t.Fatalf("replayed mode change: %+v", got)
 	}
+
 	if got := tr.entry(e, false); len(got) != 1 || got[0].CurrentModeUpdate.CurrentModeId != "plan" {
 		t.Fatalf("missing live mode change: %+v", got)
 	}
@@ -1088,6 +1153,7 @@ func TestRecoverMixedInteractions(t *testing.T) {
 			if r.URL.Path == "/v1/sessions/s/timeline" {
 				return jsonResponse(200, `[]`), nil
 			}
+
 			return jsonResponse(200, `{"id":"s","status":"idle",`+
 				`"pending_permissions":[{"id":"permission"}],"pending_questions":[{"id":"question"}],`+
 				`"pending_plan_reviews":[{"id":"plan"}]}`), nil
@@ -1109,20 +1175,24 @@ func TestRecoverMixedInteractions(t *testing.T) {
 	}
 	for stop := 0; stop <= len(want); stop++ {
 		var got []api.EventType
+
 		err, stopped := s.recover(t.Context(), func(e api.Event, err error) bool {
 			if err != nil {
 				t.Fatal(err)
 			}
 			got = append(got, e.Type)
+
 			return len(got) != stop
 		})
 		if err != nil {
 			t.Fatalf("stop=%d: err=%v", stop, err)
 		}
+
 		n := stop
 		if n == 0 {
 			n = len(want)
 		}
+
 		if stopped != (stop != 0) || !slices.Equal(got, want[:n]) {
 			t.Fatalf("stop=%d: got %v, stopped=%t", stop, got, stopped)
 		}
@@ -1131,6 +1201,7 @@ func TestRecoverMixedInteractions(t *testing.T) {
 
 func TestRecoverActiveDelegatedChild(t *testing.T) {
 	var subscribed atomic.Int32
+
 	c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
 		Transport: transport(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Path {
@@ -1162,19 +1233,23 @@ func TestRecoverActiveDelegatedChild(t *testing.T) {
 	}
 
 	var got []api.EventType
+
 	err, stopped := s.recover(t.Context(), func(e api.Event, err error) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, e.Type)
+
 		return true
 	})
 	if err != nil || stopped {
 		t.Fatalf("recover = (%v, %t), want (nil, false)", err, stopped)
 	}
+
 	if subscribed.Load() != 1 {
 		t.Fatalf("child subscriptions = %d, want 1", subscribed.Load())
 	}
+
 	want := []api.EventType{
 		api.EventSessionUpdated,
 		api.EventPermissionRequested,
@@ -1182,6 +1257,7 @@ func TestRecoverActiveDelegatedChild(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
+
 	if s.children[api.SessionStreamTopic("child")] == nil {
 		t.Fatal("child topic was not tracked after recovery")
 	}
@@ -1209,6 +1285,7 @@ func TestChildSubscriptionRecovery(t *testing.T) {
 					}
 					resp := jsonResponse(200, body)
 					resp.Header.Set(api.HeaderSubscriberID, "subscriber")
+
 					return resp, nil
 				case "/v1/sessions/s/send":
 					sends.Add(1)
@@ -1218,24 +1295,31 @@ func TestChildSubscriptionRecovery(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 						return nil, err
 					}
+
 					if subscriptions.Add(1) == 1 {
 						if req.Since != cursor {
 							t.Errorf("wrong subscription cursor %q", req.Since)
 						}
+
 						if code == 409 {
 							return jsonResponse(409, `{"code":"need_sync"}`), nil
 						}
+
 						return jsonResponse(404, `{"message":"subscriber not found"}`), nil
 					}
+
 					if req.Since != "" || code != 409 {
 						t.Error("unexpected subscription retry")
 					}
+
 					return jsonResponse(200, `{}`), nil
 				case "/v1/sessions/child":
 					return jsonResponse(200, `{"id":"child","pending_questions":[{"id":"q"}]}`), nil
 				}
+
 				return nil, fmt.Errorf("unexpected request %s", r.URL)
 			})}
+
 			c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(hc))
 			if err != nil {
 				t.Fatal(err)
@@ -1246,18 +1330,22 @@ func TestChildSubscriptionRecovery(t *testing.T) {
 				id:     "s",
 			}
 			var pending, finished bool
+
 			for e, err := range s.events(t.Context()) {
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if e.Type == api.EventQuestionRequested && e.Topic == api.SessionStreamTopic("child") {
 					pending = true
 				}
+
 				if e.Type == api.EventCompleted {
 					finished = true
 					break
 				}
 			}
+
 			if !pending || !finished || sends.Load() != 1 {
 				t.Fatalf("pending=%t finished=%t sends=%d", pending, finished, sends.Load())
 			}
@@ -1290,6 +1378,7 @@ func TestStreamReconnect(t *testing.T) {
 							if since != "" {
 								t.Error("expected live subscription")
 							}
+
 							return jsonResponse(
 								200,
 								`data: {"id":"`+cursor+`","type":"chunk","payload":{"chunk":{"content":[]}}}`+"\n\n",
@@ -1298,9 +1387,11 @@ func TestStreamReconnect(t *testing.T) {
 							if since != cursor {
 								t.Errorf("reconnect cursor %q", since)
 							}
+
 							if stale {
 								return jsonResponse(409, `{"code":"need_sync","error":"stale"}`), nil
 							}
+
 							return jsonResponse(
 								200,
 								`data: {"type":"completed","payload":{"session_id":"s"}}`+"\n\n",
@@ -1309,6 +1400,7 @@ func TestStreamReconnect(t *testing.T) {
 							if since != "" {
 								t.Error("snapshot subscription reused stale cursor")
 							}
+
 							return jsonResponse(200, ""), nil
 						}
 					case "/v1/sessions/s/send":
@@ -1316,9 +1408,11 @@ func TestStreamReconnect(t *testing.T) {
 							t.Errorf("send before ready")
 						}
 						sends.Add(1)
+
 						if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 							return nil, err
 						}
+
 						return jsonResponse(200, ""), nil
 					case "/v1/sessions/s":
 						return jsonResponse(200, `{"id":"s","status":"idle"}`), nil
@@ -1330,6 +1424,7 @@ func TestStreamReconnect(t *testing.T) {
 								`"}},{"id":"missing","message":{"role":"assistant","id":"final"}}]`,
 						), nil
 					}
+
 					return nil, fmt.Errorf("unexpected %s", r.URL)
 				}),
 			}))
@@ -1348,12 +1443,14 @@ func TestStreamReconnect(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if p, ok := e.Payload.(api.EntryAddedEvent); ok {
 					if p.Entry.ID != "missing" {
 						t.Fatal(p.Entry.ID)
 					}
 					recovered = true
 				}
+
 				if e.Type == api.EventCompleted {
 					completed = true
 					break
@@ -1382,6 +1479,7 @@ func (w *failUpdates) Write(p []byte) (int, error) {
 			})
 			<-w.release
 		}
+
 		return 0, errors.New("failed to notify")
 	}
 
@@ -1400,12 +1498,14 @@ func TestTurnCleanup(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancel()
+
 			running, shutdown := context.WithCancel(ctx)
 			defer shutdown()
 
 			sent := make(chan struct{})
 			cancelled := make(chan struct{}, 2)
 			var connected atomic.Bool
+
 			rd, feed := io.Pipe()
 			defer func() {
 				_ = feed.Close()
@@ -1426,23 +1526,28 @@ func TestTurnCleanup(t *testing.T) {
 						context.AfterFunc(r.Context(), func() {
 							_ = rd.Close()
 						})
+
 						return resp, nil
 					case "/v1/sessions/s/send":
 						if !connected.Load() {
 							t.Error("send before subscription")
 						}
 						close(sent)
+
 						return jsonResponse(200, ""), nil
 					case "/v1/sessions/s/cancel":
 						if r.Context().Err() != nil {
 							t.Error("cleanup context expired")
 						}
+
 						if _, ok := r.Context().Deadline(); !ok {
 							t.Error("unbounded cleanup")
 						}
 						cancelled <- struct{}{}
+
 						return jsonResponse(200, ""), nil
 					}
+
 					return nil, fmt.Errorf("unexpected %s", r.URL.Path)
 				}),
 			}))
@@ -1452,6 +1557,7 @@ func TestTurnCleanup(t *testing.T) {
 
 			in, send := io.Pipe()
 			out, recv := io.Pipe()
+
 			defer func() {
 				_ = in.Close()
 				_ = send.Close()
@@ -1460,12 +1566,14 @@ func TestTurnCleanup(t *testing.T) {
 			}()
 
 			wire := &failUpdates{Writer: recv}
+
 			done := make(chan error, 1)
 			go func() {
 				done <- Serve(running, c, in, wire)
 			}()
 
 			ed := editor{choices: make(chan sdk.PermissionOptionId, 1)}
+
 			peer := sdk.NewClientSideConnection(ed, send, out)
 			if _, err = peer.NewSession(ctx, sdk.NewSessionRequest{
 				Cwd:        t.TempDir(),
@@ -1477,6 +1585,7 @@ func TestTurnCleanup(t *testing.T) {
 			prompt, stopPrompt := context.WithCancel(ctx)
 			defer stopPrompt()
 			result := make(chan error, 1)
+
 			go func() {
 				_, err := peer.Prompt(prompt, sdk.PromptRequest{
 					SessionId: "s",
@@ -1517,6 +1626,7 @@ func TestTurnCleanup(t *testing.T) {
 						`"chunk":{"content":[{"type":"text","text":"hello"}]}}}`+"\n\n",
 				)
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1551,6 +1661,7 @@ func TestTurnCleanup(t *testing.T) {
 			}
 
 			_ = send.Close()
+
 			select {
 			case err := <-done:
 				if !errors.Is(err, running.Err()) {
@@ -1564,13 +1675,17 @@ func TestTurnCleanup(t *testing.T) {
 }
 
 func TestStreamBuffersDuringReview(t *testing.T) {
-	c, err := client.New("test", client.WithHTTPClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		resp := jsonResponse(http.StatusOK, strings.Repeat("data: {\"type\":\"completed\",\"payload\":{}}\n\n", 3))
-		resp.Header = http.Header{}
-		resp.Header.Set(api.HeaderSubscriberID, "sub")
-		resp.Header.Set("Content-Type", "text/event-stream")
-		return resp, nil
-	})}))
+	c, err := client.New(
+		"test",
+		client.WithHTTPClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			resp := jsonResponse(http.StatusOK, strings.Repeat("data: {\"type\":\"completed\",\"payload\":{}}\n\n", 3))
+			resp.Header = http.Header{}
+			resp.Header.Set(api.HeaderSubscriberID, "sub")
+			resp.Header.Set("Content-Type", "text/event-stream")
+
+			return resp, nil
+		})}),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1579,6 +1694,7 @@ func TestStreamBuffersDuringReview(t *testing.T) {
 	for len(ch) < 4 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
+
 	if len(ch) < 4 {
 		t.Fatalf("only %d items buffered before consumer resumed", len(ch))
 	}
@@ -1587,12 +1703,14 @@ func TestStreamBuffersDuringReview(t *testing.T) {
 func TestPromptCommandsAndMentions(t *testing.T) {
 	prompt := func(text string) api.SendRequest {
 		t.Helper()
+
 		req, err := promptInput(t.Context(), nil, sdk.PromptRequest{
 			Prompt: []sdk.ContentBlock{sdk.TextBlock(text)},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return req
 	}
 
@@ -1623,6 +1741,7 @@ func TestPromptCommandsAndMentions(t *testing.T) {
 
 func TestPromptResourcesAndMedia(t *testing.T) {
 	fail := false
+
 	c, err := client.New("test.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
 		Transport: transport(func(r *http.Request) (*http.Response, error) {
 			if fail {
@@ -1633,6 +1752,7 @@ func TestPromptResourcesAndMedia(t *testing.T) {
 			if r.Header.Get("Content-Type") == "audio/wav" && string(data) == "audio" {
 				return jsonResponse(200, `{"sha256":"audio-hash","mime_type":"audio/wav"}`), nil
 			}
+
 			if err != nil ||
 				string(data) != "img" ||
 				r.Header.Get("Content-Type") != "image/png" ||
@@ -1665,6 +1785,7 @@ func TestPromptResourcesAndMedia(t *testing.T) {
 			sdk.AudioBlock("YXVkaW8=", "audio/wav"),
 		},
 	}
+
 	req, err := promptInput(t.Context(), c, r)
 	if err != nil ||
 		len(req.Attachments) != 2 ||
@@ -1675,6 +1796,7 @@ func TestPromptResourcesAndMedia(t *testing.T) {
 	}
 
 	fail = true
+
 	if _, err = promptInput(context.Background(), c, r); err == nil {
 		t.Fatal("missing media upload error")
 	}
@@ -1758,6 +1880,7 @@ func TestChunkFinalization(t *testing.T) {
 			tr.entry(api.TimelineEntry{
 				Message: &api.Message{Role: api.RoleUser},
 			}, false)
+
 			got := tr.entry(entry, false)
 			if len(got) != 1 ||
 				(kind == api.BlockText && got[0].AgentThoughtChunk == nil) ||
@@ -1770,6 +1893,7 @@ func TestChunkFinalization(t *testing.T) {
 			}
 
 			tr.chunk(api.Chunk{Content: blocks})
+
 			if got := tr.entry(entry, true); len(got) != 2 {
 				t.Fatal("replay was suppressed")
 			}

@@ -23,13 +23,16 @@ func TestDiffView(t *testing.T) {
 +import "os"
  func main() {}
 `
+
 	got := render(DiffView(DiffProps{Text: diffText, Path: "main.go"}))
 	if !strings.Contains(got, "@@ -1,3 +1,3 @@") {
 		t.Fatalf("expected hunk header, got: %q", got)
 	}
+
 	if !strings.Contains(got, "import \"fmt\"") || !strings.Contains(got, "import \"os\"") {
 		t.Fatalf("expected diff code lines, got: %q", got)
 	}
+
 	if !strings.Contains(got, "│") {
 		t.Fatalf("expected separator column, got: %q", got)
 	}

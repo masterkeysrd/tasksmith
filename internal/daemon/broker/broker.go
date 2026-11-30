@@ -89,14 +89,17 @@ func ValidateTopic(topic string) error {
 	if topic == "" {
 		return fmt.Errorf("%w: empty", ErrInvalidTopic)
 	}
+
 	if strings.ContainsAny(topic, " \t\r\n*>") {
 		return fmt.Errorf("%w: %q has whitespace or a wildcard", ErrInvalidTopic, topic)
 	}
+
 	for segment := range strings.SplitSeq(topic, ".") {
 		if segment == "" {
 			return fmt.Errorf("%w: %q has an empty segment", ErrInvalidTopic, topic)
 		}
 	}
+
 	return nil
 }
 
@@ -122,6 +125,7 @@ func newTopicRing(capacity int) *topicRing {
 	if capacity <= 0 {
 		capacity = DefaultRingSize
 	}
+
 	return &topicRing{
 		buf: make([]Message, capacity),
 		cap: capacity,
@@ -144,6 +148,7 @@ func (r *topicRing) oldest() Message {
 	if r.count == 0 {
 		return Message{}
 	}
+
 	return r.buf[r.start]
 }
 
@@ -154,11 +159,13 @@ func (r *topicRing) messagesSince(since string) []Message {
 	var res []Message
 	for i := 0; i < r.count; i++ {
 		idx := (r.start + i) % r.cap
+
 		msg := r.buf[idx]
 		if since == "" || msg.ID > since {
 			res = append(res, msg)
 		}
 	}
+
 	return res
 }
 
@@ -192,6 +199,7 @@ func New(opts ...Option) *Broker {
 	for _, opt := range opts {
 		opt(b)
 	}
+
 	return b
 }
 
@@ -201,6 +209,7 @@ func (b *Broker) ringSizeFor(topic string) int {
 			return sz
 		}
 	}
+
 	return DefaultRingSize
 }
 
@@ -219,6 +228,7 @@ func (b *Broker) sweepLocked(now time.Time) {
 	if now.Before(b.nextSweep) {
 		return
 	}
+
 	b.nextSweep = now.Add(b.idleTTL)
 	for topic, ring := range b.rings {
 		if len(b.topics[topic]) == 0 && now.Sub(ring.lastUse) >= b.idleTTL {
@@ -249,14 +259,17 @@ func (b *Broker) Add(sub *Subscriber) error {
 
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
+
 	if sub.closed {
 		return sub.err
 	}
+
 	if sub.broker != nil {
 		return fmt.Errorf("%w: %q already belongs to a broker", ErrExists, sub.id)
 	}
 	sub.broker = b
 	b.subscribers[sub.id] = sub
+
 	return nil
 }
 
@@ -278,6 +291,7 @@ func (b *Broker) removeSubscriberLocked(sub *Subscriber, reason error) {
 	}
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
+
 	for topic := range sub.topics {
 		b.dropLocked(topic, sub)
 	}
@@ -291,6 +305,7 @@ func (b *Broker) Get(id string) (*Subscriber, bool) {
 	defer b.mu.Unlock()
 
 	sub, ok := b.subscribers[id]
+
 	return sub, ok
 }
 
@@ -357,11 +372,13 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 	if sub.closed {
 		return nil, sub.err
 	}
+
 	if sub.broker != b || b.subscribers[sub.id] != sub {
 		return nil, ErrNotRegistered
 	}
 
 	b.sweepLocked(time.Now())
+
 	var added []string
 	for _, topic := range topics {
 		if _, ok := sub.topics[topic]; ok || slices.Contains(added, topic) {
@@ -369,6 +386,7 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 		}
 		added = append(added, topic)
 	}
+
 	if len(sub.topics)+len(added) > MaxTopics {
 		return nil, fmt.Errorf("%w: limit is %d", ErrTooManyTopics, MaxTopics)
 	}
@@ -379,6 +397,7 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 			if ring == nil && since < b.reclaimed || ring != nil && since < ring.floor {
 				return nil, fmt.Errorf("%w: topic %q", ErrNeedSync, topic)
 			}
+
 			if ring != nil && ring.evicted && ring.count > 0 && since < ring.oldest().ID {
 				return nil, fmt.Errorf("%w: topic %q", ErrNeedSync, topic)
 			}
@@ -386,12 +405,14 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 	}
 
 	var replay []Message
+
 	for _, topic := range added {
 		if since != "" && b.rings[topic] != nil {
 			replay = append(replay, b.rings[topic].messagesSince(since)...)
 		}
 	}
 	slices.SortFunc(replay, func(a, b Message) int { return strings.Compare(a.ID, b.ID) })
+
 	for _, msg := range replay {
 		select {
 		case sub.ch <- msg:
@@ -402,12 +423,14 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 			clear(sub.topics)
 			delete(b.subscribers, sub.id)
 			sub.closeLocked(ErrOverflow)
+
 			return nil, ErrOverflow
 		}
 	}
 
 	for _, topic := range added {
 		sub.topics[topic] = struct{}{}
+
 		index := b.topics[topic]
 		if index == nil {
 			index = make(map[*Subscriber]struct{})
@@ -415,6 +438,7 @@ func (b *Broker) subscribe(sub *Subscriber, since string, topics []string) ([]st
 		}
 		index[sub] = struct{}{}
 	}
+
 	return added, nil
 }
 
@@ -425,6 +449,7 @@ func (b *Broker) unsubscribe(sub *Subscriber, topics []string) []string {
 	defer sub.mu.Unlock()
 
 	var removed []string
+
 	for _, topic := range topics {
 		if _, ok := sub.topics[topic]; !ok {
 			continue
@@ -433,6 +458,7 @@ func (b *Broker) unsubscribe(sub *Subscriber, topics []string) []string {
 		b.dropLocked(topic, sub)
 		removed = append(removed, topic)
 	}
+
 	return removed
 }
 
@@ -440,8 +466,10 @@ func (b *Broker) unsubscribe(sub *Subscriber, topics []string) []string {
 func (b *Broker) dropLocked(topic string, sub *Subscriber) {
 	index := b.topics[topic]
 	delete(index, sub)
+
 	if len(index) == 0 {
 		delete(b.topics, topic)
+
 		if ring := b.rings[topic]; ring != nil {
 			ring.lastUse = time.Now()
 		}
@@ -507,9 +535,11 @@ func (s *Subscriber) SubscribeSince(since string, topics ...string) ([]string, e
 	s.mu.Lock()
 	broker := s.broker
 	s.mu.Unlock()
+
 	if broker == nil {
 		return nil, ErrNotRegistered
 	}
+
 	return broker.subscribe(s, since, topics)
 }
 
@@ -519,9 +549,11 @@ func (s *Subscriber) Unsubscribe(topics ...string) []string {
 	s.mu.Lock()
 	broker := s.broker
 	s.mu.Unlock()
+
 	if broker == nil {
 		return nil
 	}
+
 	return broker.unsubscribe(s, topics)
 }
 
@@ -535,6 +567,7 @@ func (s *Subscriber) Topics() []string {
 		topics = append(topics, topic)
 	}
 	slices.Sort(topics)
+
 	return topics
 }
 
@@ -579,6 +612,7 @@ func (s *Subscriber) deliver(message Message) deliveryResult {
 	if s.closed {
 		return deliveredClosed
 	}
+
 	select {
 	case s.ch <- message:
 		return deliveredOK

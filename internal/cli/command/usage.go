@@ -45,9 +45,11 @@ var statsTabs = usageTabs[:usageTabQuotas]
 
 func (r *Registry) handleUsage(args []string) error {
 	tab := usageTabSession
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /usage [session|workspace|global|quotas]")
 	}
+
 	if len(args) == 1 {
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "session":
@@ -67,6 +69,7 @@ func (r *Registry) handleUsage(args []string) error {
 			return usageBrowser(usageBrowserProps{slotID: slotID, tab: tab})
 		},
 	})
+
 	return nil
 }
 
@@ -120,12 +123,15 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 			setFetch(usageFetch{key: currentKey, err: "Client unavailable."})
 			return nil
 		}
+
 		if tab() == usageTabQuotas {
 			setFetch(usageFetch{key: currentKey, loading: true})
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			key := currentKey
+
 			go func() {
 				defer cancel()
+
 				quotas, err := fetchQuotaSnapshots(ctx, c)
 				if err != nil {
 					setFetch(usageFetch{key: key, err: err.Error()})
@@ -133,11 +139,14 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 				}
 				setFetch(usageFetch{key: key, quotas: quotas})
 			}()
+
 			return cancel
 		}
+
 		if tab() == usageTabSession {
 			return nil
 		}
+
 		scope := api.UsageScopeWorkspace
 		if tab() == usageTabGlobal {
 			scope = api.UsageScopeGlobal
@@ -145,8 +154,10 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 		setFetch(usageFetch{key: currentKey, loading: true})
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		key, by, rng := currentKey, group, usageRanges[rangeIdx()]
+
 		go func() {
 			defer cancel()
+
 			summary, err := c.Usage(ctx, api.UsageRequest{Scope: scope, GroupBy: by, Since: rng.since(time.Now())})
 			if err != nil {
 				setFetch(usageFetch{key: key, err: err.Error()})
@@ -154,11 +165,13 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 			}
 			setFetch(usageFetch{key: key, summary: &summary})
 		}()
+
 		return cancel
 	}, []any{st, currentKey})
 
 	var lines []usageLine
 	now := time.Now()
+
 	switch {
 	case tab() == usageTabSession:
 		if st.GetSession().Session == nil {
@@ -192,12 +205,14 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 	summary := tab() == usageTabWorkspace || tab() == usageTabGlobal
 	meta := ""
 	var actions []uicomponents.KeyAction
+
 	if summary {
 		meta = fmt.Sprintf("group: %s · range: %s", group, usageRanges[rangeIdx()].Key)
 		selectGroup := func(i int) {
 			setGroup(i)
 			setOffset(0)
 		}
+
 		actions = append(actions, uicomponents.KeyAction{
 			Keys: []string{"g"}, Hint: "g/m/p/a/u/i/d", Label: "Group by",
 			OnPress: func() { selectGroup((groupIdx() + 1) % len(usageGroupKeys)) },
@@ -208,6 +223,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 			})
 		}
 	}
+
 	if tab() == usageTabQuotas {
 		label := "Models"
 		if showModels() {
@@ -221,6 +237,7 @@ var usageBrowser = trail.FC("UsageBrowser", func(props usageBrowserProps) trail.
 			},
 		})
 	}
+
 	return reportPanel(reportPanelProps{
 		Title:     "Usage",
 		Tabs:      usageTabs,
@@ -264,6 +281,7 @@ func newReportPanelStyles(s *theme.Scheme) reportPanelStyles {
 	label := style.S().
 		Foreground(s.Color.Icon.Primary).
 		WhiteSpace(style.WhiteSpacePre)
+
 	return reportPanelStyles{
 		Body:  common.Column.MarginBottom(1),
 		Label: label,
@@ -289,6 +307,7 @@ var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
 	scroll := func(delta int) func() {
 		return func() { p.SetOffset(min(maxOffset, max(0, pos+delta))) }
 	}
+
 	actions := uicomponents.TabKeyActions(len(p.Tabs), int(p.Active), func(i int) {
 		p.SetTab(usageTab(i))
 		p.SetOffset(0)
@@ -302,13 +321,18 @@ var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
 			actions[i].Keys = append(action.Keys, "left", "h")
 		}
 	}
-	actions = append(actions,
+	actions = append(
+		actions,
 		uicomponents.KeyAction{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Scroll", OnPress: scroll(-1)},
 		uicomponents.KeyAction{Keys: []string{"down", "j", "ctrl+n"}, OnPress: scroll(1)},
 		uicomponents.KeyAction{Keys: []string{"pgup", "b", "ctrl+u", "ctrl+b"}, OnPress: scroll(-usageViewRows)},
-		uicomponents.KeyAction{Keys: []string{"pgdown", "space", "f", "ctrl+d", "ctrl+f"}, OnPress: scroll(usageViewRows)},
+		uicomponents.KeyAction{
+			Keys:    []string{"pgdown", "space", "f", "ctrl+d", "ctrl+f"},
+			OnPress: scroll(usageViewRows),
+		},
 	)
 	actions = append(actions, p.Actions...)
+
 	rangeLabel := ""
 	if p.ShowRange {
 		rangeLabel = "Range"
@@ -322,6 +346,7 @@ var reportPanel = trail.FC("ReportPanel", func(p reportPanelProps) trail.Node {
 		uicomponents.KeyAction{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: p.Close},
 	)
 	bindings := uicomponents.UseKeyMap(actions, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Header: renderUsageLine(st, usageLine{Text: p.Title, Style: lineHeading}), Bindings: bindings,
 	},
@@ -344,15 +369,22 @@ func renderUsageLine(st reportPanelStyles, l usageLine) trail.Node {
 	span := func(text string, face style.Style) trail.Node {
 		return trail.Span(trail.SpanProps{Style: face.WhiteSpace(style.WhiteSpacePre)}, trail.Text(text))
 	}
+
 	if len(l.Spans) > 0 {
 		return trail.Box(trail.BoxProps{}, kitex.Map(l.Spans, func(sp usageSpan, _ int) trail.Node {
 			return span(sp.Text, st.Lines[sp.Style].Bold(sp.Bold || sp.Style == lineHeading))
 		}))
 	}
+
 	text := cmp.Or(l.Text, " ")
 	if l.LabelLen > 0 && l.LabelLen <= len(text) {
-		return trail.Box(trail.BoxProps{}, span(text[:l.LabelLen], st.Label), span(text[l.LabelLen:], st.Lines[l.Style]))
+		return trail.Box(
+			trail.BoxProps{},
+			span(text[:l.LabelLen], st.Label),
+			span(text[l.LabelLen:], st.Lines[l.Style]),
+		)
 	}
+
 	return trail.Box(trail.BoxProps{}, span(text, st.Lines[l.Style]))
 }
 

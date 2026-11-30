@@ -20,7 +20,13 @@ type loadSkillTool struct {
 	deferredSet map[string]bool
 }
 
-func newLoadSkillTool(skills []warp.Skill, ws *workspace.Workspace, agentName string, agent *warp.Agent, deferredTools []string) *loadSkillTool {
+func newLoadSkillTool(
+	skills []warp.Skill,
+	ws *workspace.Workspace,
+	agentName string,
+	agent *warp.Agent,
+	deferredTools []string,
+) *loadSkillTool {
 	allowed := make(map[string]*warp.Skill, len(skills)*3)
 	for i := range skills {
 		sk := &skills[i]
@@ -31,6 +37,7 @@ func newLoadSkillTool(skills []warp.Skill, ws *workspace.Workspace, agentName st
 		if qualified := sk.QualifiedName(); qualified != "" {
 			allowed[strings.ToLower(qualified)] = sk
 		}
+
 		if sk.Namespace != "" {
 			allowed[strings.ToLower(sk.Namespace+"/"+sk.Metadata.Name)] = sk
 		}
@@ -79,6 +86,7 @@ func (t *loadSkillTool) Execute(_ context.Context, in api.LoadSkillInput) (api.L
 
 	var wsSpec *warp.Workspace
 	var project *warp.Project
+
 	if t.ws != nil && t.ws.Catalog() != nil {
 		wsSpec = t.ws.Catalog().WorkspaceSpec()
 		project = t.ws.Catalog().Project()
@@ -86,6 +94,7 @@ func (t *loadSkillTool) Execute(_ context.Context, in api.LoadSkillInput) (api.L
 
 	positionalArgs := workspace.BuildPositionalArgs(sk.Spec.Arguments, in.Arguments)
 	globals := workspace.MergeStringArgs(in.Arguments, nil)
+
 	rendered, err := sk.Render(&warp.SkillRenderOptions{
 		Workspace: wsSpec,
 		Project:   project,
@@ -119,6 +128,7 @@ func (t *loadSkillTool) Execute(_ context.Context, in api.LoadSkillInput) (api.L
 		if skillRef == "" {
 			skillRef = sk.Metadata.Name
 		}
+
 		if skillTools, err := t.ws.Catalog().ToolsForSkill(t.agentName, skillRef); err == nil {
 			out.Tools = t.deferredSkillToolNames(skillTools)
 		}
@@ -141,12 +151,14 @@ func (t *loadSkillTool) deferredSkillToolNames(skillTools []*warp.Tool) []string
 	if len(deferred) == 0 {
 		deferred = t.derivedDeferredSet()
 	}
+
 	if len(deferred) == 0 {
 		return nil
 	}
 
 	var names []string
 	seen := make(map[string]bool)
+
 	for _, wt := range skillTools {
 		name := wt.Metadata.Name
 		if !deferred[strings.ToLower(name)] || seen[name] {
@@ -155,6 +167,7 @@ func (t *loadSkillTool) deferredSkillToolNames(skillTools []*warp.Tool) []string
 		seen[name] = true
 		names = append(names, name)
 	}
+
 	return names
 }
 
@@ -165,12 +178,15 @@ func (t *loadSkillTool) derivedDeferredSet() map[string]bool {
 	if t.ws == nil || t.ws.Catalog() == nil {
 		return set
 	}
+
 	resolved, err := t.ws.Catalog().ResolveAgent(t.agentName)
 	if err != nil || resolved == nil {
 		return set
 	}
+
 	for _, name := range t.ws.Catalog().PartitionAgentTools(resolved).Deferred {
 		set[strings.ToLower(name)] = true
 	}
+
 	return set
 }

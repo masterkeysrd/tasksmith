@@ -29,12 +29,14 @@ func createComposerInstance(t *testing.T, props ComposerProps) (*trail.Instance,
 	app := trail.SimpleFC("TestApp", func() trail.Node {
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
 	})
+
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
+
 	return inst, b
 }
 
@@ -55,6 +57,7 @@ func TestComposerEnterSubmitsAndClears(t *testing.T) {
 
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -66,14 +69,17 @@ func TestComposerEnterSubmitsAndClears(t *testing.T) {
 	})
 
 	typeText(inst, "hello world")
+
 	if !strings.Contains(testutils.SurfaceText(b), "> hello world") {
 		t.Fatalf("expected typed text on surface, got:\n%s", testutils.SurfaceText(b))
 	}
 
 	pressKey(inst, key.KeyEnter, 0)
+
 	if submitted != "hello world" {
 		t.Fatalf("expected submitted 'hello world', got %q", submitted)
 	}
+
 	if strings.Contains(testutils.SurfaceText(b), "hello world") {
 		t.Fatalf("expected input to be cleared after submit, got:\n%s", testutils.SurfaceText(b))
 	}
@@ -82,6 +88,7 @@ func TestComposerEnterSubmitsAndClears(t *testing.T) {
 func TestComposerShiftEnterInsertsNewline(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -111,6 +118,7 @@ func TestComposerHistoryNavigation(t *testing.T) {
 
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -137,24 +145,28 @@ func TestComposerHistoryNavigation(t *testing.T) {
 
 	// Press Up -> should show "cmd 2"
 	pressKey(inst, key.KeyUp, 0)
+
 	if !strings.Contains(testutils.SurfaceText(b), "> cmd 2") {
 		t.Fatalf("expected 'cmd 2' on Up, got:\n%s", testutils.SurfaceText(b))
 	}
 
 	// Press Up -> should show "cmd 1"
 	pressKey(inst, key.KeyUp, 0)
+
 	if !strings.Contains(testutils.SurfaceText(b), "> cmd 1") {
 		t.Fatalf("expected 'cmd 1' on second Up, got:\n%s", testutils.SurfaceText(b))
 	}
 
 	// Press Down -> should show "cmd 2"
 	pressKey(inst, key.KeyDown, 0)
+
 	if !strings.Contains(testutils.SurfaceText(b), "> cmd 2") {
 		t.Fatalf("expected 'cmd 2' on Down, got:\n%s", testutils.SurfaceText(b))
 	}
 
 	// Press Down -> should restore "unsent draft"
 	pressKey(inst, key.KeyDown, 0)
+
 	if !strings.Contains(testutils.SurfaceText(b), "> unsent draft") {
 		t.Fatalf("expected 'unsent draft' restored, got:\n%s", testutils.SurfaceText(b))
 	}
@@ -164,6 +176,7 @@ func TestComposerShiftTabCyclesMode(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
 	store.ResetSession()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 	defer store.ResetSession()
@@ -176,11 +189,13 @@ func TestComposerShiftTabCyclesMode(t *testing.T) {
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
+
 	if store.GetSession().Config.Mode != api.ModeAcceptEdits {
 		t.Fatalf("expected ModeAcceptEdits after Shift+Tab, got %q", store.GetSession().Config.Mode)
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
+
 	if store.GetSession().Config.Mode != api.ModePlan {
 		t.Fatalf("expected ModePlan after Shift+Tab, got %q", store.GetSession().Config.Mode)
 	}
@@ -193,6 +208,7 @@ func TestComposerShiftTabCyclesMode(t *testing.T) {
 		},
 	})
 	pressKey(inst2, key.KeyTab, key.ModShift)
+
 	if !customCalled {
 		t.Fatal("expected custom OnCycleMode to be called")
 	}
@@ -201,6 +217,7 @@ func TestComposerShiftTabCyclesMode(t *testing.T) {
 func TestComposerEscCancels(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -212,6 +229,7 @@ func TestComposerEscCancels(t *testing.T) {
 	})
 
 	pressKey(inst, key.KeyEsc, 0)
+
 	if !canceled {
 		t.Fatal("expected OnCancel to be called on Esc")
 	}
@@ -220,6 +238,7 @@ func TestComposerEscCancels(t *testing.T) {
 func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -227,6 +246,7 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 
 	// Type draft
 	typeText(inst, "preserve this draft")
+
 	if !strings.Contains(testutils.SurfaceText(b), "> preserve this draft") {
 		t.Fatalf("expected draft on surface, got:\n%s", testutils.SurfaceText(b))
 	}
@@ -256,12 +276,14 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 func TestComposerCtrlCClearsDraft(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
 	inst, b := createComposerInstance(t, ComposerProps{})
 
 	typeText(inst, "abandon this draft")
+
 	if !strings.Contains(testutils.SurfaceText(b), "> abandon this draft") {
 		t.Fatalf("expected draft on surface, got:\n%s", testutils.SurfaceText(b))
 	}
@@ -279,6 +301,7 @@ func TestComposerHistoryPersistsToDisk(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -289,6 +312,7 @@ func TestComposerHistoryPersistsToDisk(t *testing.T) {
 	})
 	typeText(inst1, "persisted prompt")
 	pressKey(inst1, key.KeyEnter, 0)
+
 	if len(submitted) != 1 || submitted[0] != "persisted prompt" {
 		t.Fatalf("expected submission, got %v", submitted)
 	}
@@ -297,6 +321,7 @@ func TestComposerHistoryPersistsToDisk(t *testing.T) {
 	// Instance 2: should load "persisted prompt" from disk on mount.
 	inst2, b2 := createComposerInstance(t, ComposerProps{})
 	pressKey(inst2, key.KeyUp, 0)
+
 	if !strings.Contains(testutils.SurfaceText(b2), "persisted prompt") {
 		t.Fatalf("expected 'persisted prompt' in new instance, got:\n%s", testutils.SurfaceText(b2))
 	}
@@ -306,6 +331,7 @@ func TestComposerHistoryMultiLineRoundTrip(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -327,6 +353,7 @@ func TestComposerHistoryMultiLineRoundTrip(t *testing.T) {
 	// Instance 2: navigate to find the multi-line prompt intact.
 	inst2, b2 := createComposerInstance(t, ComposerProps{})
 	pressKey(inst2, key.KeyUp, 0)
+
 	out := testutils.SurfaceText(b2)
 	if !strings.Contains(out, "first line") || !strings.Contains(out, "second line") {
 		t.Fatalf("expected multi-line prompt in new instance, got:\n%s", out)
@@ -337,6 +364,7 @@ func TestComposerHistoryDeduplication(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -357,6 +385,7 @@ func TestComposerHistoryDeduplication(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry after dedup, got %d: %v", len(entries), entries)
 	}
+
 	if entries[0].Text != "hello" {
 		t.Fatalf("expected 'hello', got %q", entries[0].Text)
 	}
@@ -377,15 +406,18 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 		}
 		inst.Frame()
 	}
+
 	if n := store.StagedClipboardBytes(); n != len(cb.items["image/png"]) {
 		t.Fatalf("staged %d bytes after paste", n)
 	}
 	pressKey(inst, key.KeyBackspace, 0)
 	pressKey(inst, key.KeyBackspace, 0)
+
 	if n := store.StagedClipboardBytes(); n != 0 {
 		t.Fatalf("retained %d bytes after pill deletion", n)
 	}
 	typeText(inst, "]")
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "[Image #1]") || strings.Contains(out, "Image #1 ·") {
 		t.Fatalf("typing the deleted label restored the pill:\n%s", out)
 	}
@@ -393,15 +425,18 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 
 func TestConcurrentHistoryCompaction(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
+
 	seed := make([]HistoryEntry, maxHistoryEntries)
 	for i := range seed {
 		seed[i].Text = fmt.Sprintf("seed-%d", i)
 	}
+
 	if err := persistHistory(seed); err != nil {
 		t.Fatal(err)
 	}
 
 	done := make(chan error, 2)
+
 	for writer := range 2 {
 		go func() {
 			for i := range 8 {
@@ -413,26 +448,32 @@ func TestConcurrentHistoryCompaction(t *testing.T) {
 			done <- nil
 		}()
 	}
+
 	for range 2 {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	path, err := xdg.HistoryFilePath("repl.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if n := strings.Count(string(data), "\n"); n != maxHistoryEntries {
 		t.Fatalf("persisted %d lines, want %d", n, maxHistoryEntries)
 	}
+
 	entries := loadHistoryFromFile()
 	if entries[0].Text != "seed-16" {
 		t.Fatalf("oldest entry: %q", entries[0].Text)
 	}
+
 	for writer := range 2 {
 		n := 0
 		for _, e := range entries[maxHistoryEntries-16:] {
@@ -440,6 +481,7 @@ func TestConcurrentHistoryCompaction(t *testing.T) {
 				n++
 			}
 		}
+
 		if n != 8 {
 			t.Fatalf("writer %d: retained %d ordered entries", writer, n)
 		}
@@ -454,6 +496,7 @@ func TestComposerHistoryCap500(t *testing.T) {
 	for i := range 600 {
 		entries = append(entries, HistoryEntry{Text: fmt.Sprintf("entry-%d", i)})
 	}
+
 	if err := persistHistory(entries); err != nil {
 		t.Fatalf("persistHistory: %v", err)
 	}
@@ -466,6 +509,7 @@ func TestComposerHistoryCap500(t *testing.T) {
 	if loaded[0].Text != "entry-100" {
 		t.Fatalf("expected first entry to be 'entry-100', got %q", loaded[0].Text)
 	}
+
 	if loaded[499].Text != "entry-599" {
 		t.Fatalf("expected last entry to be 'entry-599', got %q", loaded[499].Text)
 	}
@@ -476,6 +520,7 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -485,43 +530,52 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 	if !strings.Contains(testutils.SurfaceText(b), ">") {
 		t.Fatalf("expected initial prompt '>', got:\n%s", testutils.SurfaceText(b))
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
 
 	// 1. Press '!' on empty draft -> activates bash mode.
 	typeText(inst, "!")
+
 	out := testutils.SurfaceText(b)
 	if !strings.Contains(out, "!") {
 		t.Fatalf("expected prompt '!' in bash mode, got:\n%s", out)
 	}
+
 	if strings.Contains(out, "! !") {
 		t.Fatalf("expected draft to remain empty in bash mode, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != BashModeHint {
 		t.Fatalf("expected hint %q in bash mode, got %q", BashModeHint, store.GetApp().Hint)
 	}
 
 	// 2. Press backspace on empty draft in bash mode -> exits bash mode.
 	pressKey(inst, key.KeyBackspace, 0)
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, ">") {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
 
 	// 3. Reactivate with '!' and cancel with esc.
 	typeText(inst, "!")
+
 	if store.GetApp().Hint != BashModeHint {
 		t.Fatalf("expected hint %q after reactivating bash mode, got %q", BashModeHint, store.GetApp().Hint)
 	}
 	pressKey(inst, key.KeyEscape, 0)
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, ">") {
 		t.Fatalf("expected prompt restored to '>' after esc, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q after esc, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
@@ -532,6 +586,7 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -563,19 +618,23 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 	if strings.Contains(out, "git status") {
 		t.Fatalf("expected input cleared after submit, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, ">") {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
 
 	// Up arrow should recall "!git status" and put composer back in bash mode
 	pressKey(inst, key.KeyUp, 0)
+
 	out = testutils.SurfaceText(b)
 	if !strings.Contains(out, "! git status") {
 		t.Fatalf("expected recalled '! git status' on Up, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != BashModeHint {
 		t.Fatalf("expected hint %q when recalling bash command, got %q", BashModeHint, store.GetApp().Hint)
 	}
@@ -585,6 +644,7 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -598,38 +658,46 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 	if out := testutils.SurfaceText(b); strings.Contains(out, "history (") {
 		t.Fatalf("expected no indicator before browsing, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
 
 	// First Up recalls the most recent entry with its position.
 	pressKey(inst, key.KeyUp, 0)
+
 	out := testutils.SurfaceText(b)
 	if !strings.Contains(out, "cmd 2") || !strings.Contains(out, "history (2/2)") {
 		t.Fatalf("expected 'cmd 2' with indicator (2/2), got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "───── history (2/2) ─────") {
 		t.Fatalf("expected rule-style indicator, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != HistoryModeHint {
 		t.Fatalf("expected hint %q while browsing, got %q", HistoryModeHint, store.GetApp().Hint)
 	}
 
 	// Second Up moves to the oldest entry.
 	pressKey(inst, key.KeyUp, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "history (1/2)") {
 		t.Fatalf("expected indicator (1/2), got:\n%s", out)
 	}
 
 	// Down back to the newest, then Down past the end exits browsing.
 	pressKey(inst, key.KeyDown, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "history (2/2)") {
 		t.Fatalf("expected indicator (2/2) after Down, got:\n%s", out)
 	}
 	pressKey(inst, key.KeyDown, 0)
+
 	if out := testutils.SurfaceText(b); strings.Contains(out, "history (") {
 		t.Fatalf("expected indicator gone after leaving history, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
@@ -639,6 +707,7 @@ func TestComposerHistoryBrowsingSuppressesAutocomplete(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -677,18 +746,21 @@ func TestComposerHistoryBrowsingSuppressesAutocomplete(t *testing.T) {
 	for range 10 {
 		inst.Frame()
 	}
+
 	if out := testutils.SurfaceText(b); strings.Contains(out, "Keyboard:") || strings.Contains(out, "alpine") {
 		t.Fatalf("expected autocomplete suppressed while browsing history, got:\n%s", out)
 	}
 
 	// Up continues history navigation instead of moving the popup selection.
 	pressKey(inst, key.KeyUp, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "history (1/2)") || !strings.Contains(out, "@alpha") {
 		t.Fatalf("expected '@alpha' with indicator (1/2), got:\n%s", out)
 	}
 
 	// Enter submits the recalled entry rather than accepting a completion.
 	pressKey(inst, key.KeyEnter, 0)
+
 	if submitted != "@alpha" {
 		t.Fatalf("expected submitted '@alpha', got %q", submitted)
 	}
@@ -698,6 +770,7 @@ func TestComposerHistoryEscRestoresDraft(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -709,19 +782,23 @@ func TestComposerHistoryEscRestoresDraft(t *testing.T) {
 
 	typeText(inst, "wip draft")
 	pressKey(inst, key.KeyUp, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "cmd 1") {
 		t.Fatalf("expected recalled 'cmd 1', got:\n%s", out)
 	}
 
 	// Esc abandons browsing and restores the pre-navigation draft.
 	pressKey(inst, key.KeyEsc, 0)
+
 	out := testutils.SurfaceText(b)
 	if !strings.Contains(out, "wip draft") {
 		t.Fatalf("expected draft 'wip draft' restored, got:\n%s", out)
 	}
+
 	if strings.Contains(out, "history (") {
 		t.Fatalf("expected indicator gone after esc, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
@@ -731,6 +808,7 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -741,6 +819,7 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 	inst, b := createComposerInstance(t, ComposerProps{})
 
 	pressKey(inst, key.KeyUp, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "second") {
 		t.Fatalf("expected recalled 'second', got:\n%s", out)
 	}
@@ -748,19 +827,23 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 	// Editing the recalled entry exits browsing mode and keeps the edit.
 	typeText(inst, "!")
 	inst.Frame()
+
 	out := testutils.SurfaceText(b)
 	if !strings.Contains(out, "second!") {
 		t.Fatalf("expected edited 'second!' to be kept, got:\n%s", out)
 	}
+
 	if strings.Contains(out, "history (") {
 		t.Fatalf("expected indicator gone after editing, got:\n%s", out)
 	}
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected hint restored to %q after edit, got %q", store.DefaultHint, store.GetApp().Hint)
 	}
 
 	// Up after editing starts a fresh browse from the end of history.
 	pressKey(inst, key.KeyUp, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "history (2/2)") {
 		t.Fatalf("expected indicator (2/2) on fresh browse, got:\n%s", out)
 	}
@@ -772,6 +855,7 @@ func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, m
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		inst.Frame()
+
 		if cond() {
 			return
 		}
@@ -782,6 +866,7 @@ func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, m
 
 func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
 	t.Helper()
+
 	engine := autocomplete.New()
 	if err := engine.Register(autocomplete.Source{
 		Name:    "cmds",
@@ -800,18 +885,21 @@ func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
 			Autocomplete: engine,
 		}))
 	})
+
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
+
 	return inst
 }
 
 func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -832,6 +920,7 @@ func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 	// Ctrl+N navigates down to the second candidate; Tab accepts it.
 	pressKey(inst, 'n', key.ModCtrl)
 	pressKey(inst, key.KeyTab, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "@alpine") {
 		t.Fatalf("expected Ctrl+N to move to 'alpine', got:\n%s", out)
 	}
@@ -840,6 +929,7 @@ func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 func TestComposerAutocompleteCtrlPNavigatesUp(t *testing.T) {
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -857,6 +947,7 @@ func TestComposerAutocompleteCtrlPNavigatesUp(t *testing.T) {
 	pressKey(inst, 'n', key.ModCtrl)
 	pressKey(inst, 'p', key.ModCtrl)
 	pressKey(inst, key.KeyTab, 0)
+
 	if out := testutils.SurfaceText(b); !strings.Contains(out, "@alpine") {
 		t.Fatalf("expected Ctrl+P to move back to 'alpine', got:\n%s", out)
 	}
@@ -870,11 +961,14 @@ func TestComposerHistoryLegacyJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	content := `"legacy prompt 1"` + "\n" +
-		`{"text":"rich prompt 2","attachments":[{"kind":"file","ref":"@app.go","target":"internal/cli/app.go"}]}` + "\n" +
+		`{"text":"rich prompt 2","attachments":[{"kind":"file","ref":"@app.go",` +
+		`"target":"internal/cli/app.go"}]}` + "\n" +
 		`"legacy prompt 3"` + "\n"
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -884,12 +978,16 @@ func TestComposerHistoryLegacyJSONL(t *testing.T) {
 	if len(loaded) != 3 {
 		t.Fatalf("expected 3 entries, got %d", len(loaded))
 	}
+
 	if loaded[0].Text != "legacy prompt 1" || len(loaded[0].Attachments) != 0 {
 		t.Fatalf("unexpected entry 0: %+v", loaded[0])
 	}
-	if loaded[1].Text != "rich prompt 2" || len(loaded[1].Attachments) != 1 || loaded[1].Attachments[0].Target != "internal/cli/app.go" {
+
+	if loaded[1].Text != "rich prompt 2" || len(loaded[1].Attachments) != 1 ||
+		loaded[1].Attachments[0].Target != "internal/cli/app.go" {
 		t.Fatalf("unexpected entry 1: %+v", loaded[1])
 	}
+
 	if loaded[2].Text != "legacy prompt 3" || len(loaded[2].Attachments) != 0 {
 		t.Fatalf("unexpected entry 2: %+v", loaded[2])
 	}
@@ -899,6 +997,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -934,6 +1033,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 			},
 		}))
 	})
+
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -958,9 +1058,11 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 	if submittedText != "@composer.go" {
 		t.Fatalf("expected submittedText '@composer.go', got %q", submittedText)
 	}
+
 	if len(submittedAtts) != 1 {
 		t.Fatalf("expected 1 submitted attachment, got %+v", submittedAtts)
 	}
+
 	if submittedAtts[0].Kind != api.AttachmentFile || submittedAtts[0].Target != "internal/cli/components/composer.go" {
 		t.Fatalf("unexpected attachment: %+v", submittedAtts[0])
 	}
@@ -978,6 +1080,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 	if submittedText != "@composer.go" {
 		t.Fatalf("expected recalled submittedText '@composer.go', got %q", submittedText)
 	}
+
 	if len(submittedAtts) != 1 || submittedAtts[0].Target != "internal/cli/components/composer.go" {
 		t.Fatalf("expected restored attachments from history, got %+v", submittedAtts)
 	}
@@ -987,6 +1090,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	store.ClearSlot()
 	store.ResetApp()
+
 	defer store.ClearSlot()
 	defer store.ResetApp()
 
@@ -1020,6 +1124,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 			},
 		}))
 	})
+
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)

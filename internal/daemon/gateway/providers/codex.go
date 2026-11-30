@@ -55,16 +55,19 @@ func (d *codexDriver) Authorize(ctx context.Context) (func() (string, error), er
 	if err != nil {
 		return nil, fmt.Errorf("prepare ChatGPT host ID: %w", err)
 	}
+
 	opts := loomcodex.LoginOptions{AgentName: "TaskSmith", HostID: hostID}
 	if previous, err := d.LoadAccount(); err == nil {
 		opts.Previous = &previous
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+
 	account, err := loomcodex.Login(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
+
 	return func() (string, error) {
 		return account.Email, d.Save(*account)
 	}, nil
@@ -73,26 +76,32 @@ func (d *codexDriver) Authorize(ctx context.Context) (func() (string, error), er
 func (d *codexDriver) hostID() (string, error) {
 	d.hostMu.Lock()
 	defer d.hostMu.Unlock()
+
 	path, err := xdg.SubDataDir("credentials", CodexName, "host-id")
 	if err != nil {
 		return "", err
 	}
+
 	if data, err := os.ReadFile(path); err == nil {
 		id := strings.TrimSpace(string(data))
 		if id == "" {
 			return "", errors.New("ChatGPT host ID is empty")
 		}
+
 		return id, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
+
 	id := loomcodex.NewHostID()
 	if err := fsutils.WriteFileAtomic(path, []byte(id), 0o600); err != nil {
 		return "", err
 	}
+
 	return id, nil
 }
 
@@ -101,15 +110,18 @@ func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*loomco
 	if err := requireBrowserOAuth(CodexName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
+
 	source, err := codexOAuth.TokenSource()
 	if err != nil {
 		return nil, err
 	}
 	baseClient := *http.DefaultClient
 	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(baseClient.Transport, source.ForceRefresh)
+
 	provider, err := loomcodex.NewProvider(source, &baseClient)
 	if err != nil {
 		return nil, fmt.Errorf("%w: initialize Codex: %w", ErrInvalidConfig, err)
 	}
+
 	return provider, nil
 }

@@ -45,6 +45,7 @@ type catalogSlot struct {
 func (s *catalogSlot) get() *models.Catalog {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	return s.value
 }
 
@@ -62,6 +63,7 @@ type gatewaySlot struct {
 func (s *gatewaySlot) get() gateway.Gateway {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	return s.value
 }
 
@@ -70,6 +72,7 @@ func (s *gatewaySlot) set(gw gateway.Gateway) gateway.Gateway {
 	old := s.value
 	s.value = gw
 	s.mu.Unlock()
+
 	return old
 }
 
@@ -122,6 +125,7 @@ func (r *Workspace) MCPRuntime() workspace.MCPService {
 	if root := r.RootWorkspace(); root != nil {
 		return root.MCP()
 	}
+
 	return nil
 }
 
@@ -133,14 +137,17 @@ func (r *Workspace) mcpCaller() tools.MCPCaller {
 	if r == nil {
 		return nil
 	}
+
 	owner := r.sessionOwner
 	if owner == nil {
 		owner = r
 	}
+
 	caller := mcp.NewToolRuntime(owner.mcpManager)
 	if caller == nil {
 		return nil
 	}
+
 	return caller
 }
 
@@ -151,10 +158,12 @@ func (r *Workspace) RootWorkspace() *workspace.Workspace {
 	if r == nil {
 		return nil
 	}
+
 	owner := r.sessionOwner
 	if owner == nil {
 		owner = r
 	}
+
 	return owner.ws
 }
 
@@ -162,6 +171,7 @@ func (r *Workspace) addSibling(rt *Workspace) {
 	owner := r.sessionOwnerOrSelf()
 	owner.siblingsMu.Lock()
 	defer owner.siblingsMu.Unlock()
+
 	if !slices.Contains(owner.siblings, rt) {
 		owner.siblings = append(owner.siblings, rt)
 	}
@@ -169,11 +179,14 @@ func (r *Workspace) addSibling(rt *Workspace) {
 
 func (r *Workspace) snapshotSiblings() []*Workspace {
 	owner := r.sessionOwnerOrSelf()
+
 	owner.siblingsMu.RLock()
 	defer owner.siblingsMu.RUnlock()
+
 	if len(owner.siblings) == 0 {
 		return []*Workspace{owner}
 	}
+
 	return slices.Clone(owner.siblings)
 }
 
@@ -183,14 +196,17 @@ type multiWorkspaceSyncer struct {
 
 func (s *multiWorkspaceSyncer) SyncMCPTools(def *warp.MCP, rawTools []*warp.Tool) error {
 	var errs []error
+
 	for _, sib := range s.owner.snapshotSiblings() {
 		if sib.ws == nil {
 			continue
 		}
+
 		if err := sib.ws.SyncMCPTools(def, rawTools); err != nil {
 			errs = append(errs, err)
 		}
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -201,6 +217,7 @@ func (r *Workspace) Reload(ctx context.Context) error {
 func (r *Workspace) ApplyReload(ctx context.Context, edit func(reload func() error) error) error {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
+
 	return edit(func() error { return r.reloadLocked(ctx) })
 }
 
@@ -209,6 +226,7 @@ func (r *Workspace) reloadLocked(ctx context.Context) error {
 	siblings := owner.snapshotSiblings()
 
 	var commits []func()
+
 	for _, sib := range siblings {
 		commit, release, err := sib.prepareReload(ctx)
 		if err != nil {
@@ -217,11 +235,13 @@ func (r *Workspace) reloadLocked(ctx context.Context) error {
 		defer release()
 		commits = append(commits, commit)
 	}
+
 	for _, commit := range commits {
 		commit()
 	}
 	owner.reloadMCP(ctx, owner.ws)
 	owner.refreshSessions()
+
 	return nil
 }
 
@@ -230,10 +250,12 @@ func (r *Workspace) prepareReload(ctx context.Context) (commit, release func(), 
 	if err != nil {
 		return nil, nil, err
 	}
+
 	gw, err := r.pool.Acquire(ctx, buildGatewayConfig(next, recorderOf(r.metrics), r.authObserver))
 	if err != nil {
 		return nil, nil, err
 	}
+
 	catalog, err := models.BuildContext(ctx, next.Catalog(), gw)
 	if err != nil {
 		r.releaseGateway(gw)
@@ -250,6 +272,7 @@ func (r *Workspace) prepareReload(ctx context.Context) (commit, release func(), 
 		})
 	}
 	release = func() { once.Do(func() { r.releaseGateway(gw) }) }
+
 	return commit, release, nil
 }
 
@@ -275,6 +298,7 @@ func (r *Workspace) sweepIdle(cutoff time.Time) {
 		if len(tree) == 0 {
 			continue
 		}
+
 		for _, node := range tree {
 			owner.sessions.Delete(node.ID)
 			owner.metrics.Evict(node.ID)
@@ -282,6 +306,7 @@ func (r *Workspace) sweepIdle(cutoff time.Time) {
 		roots = append(roots, sess)
 	}
 	owner.createMu.Unlock()
+
 	for _, sess := range roots {
 		_ = sess.Close()
 	}
@@ -308,6 +333,7 @@ func (r *Workspace) invalidateFileIndex() {
 		_ = r.fileIndex.Close()
 		r.fileIndex = nil
 	}
+
 	if r.indexSbx != nil {
 		_ = r.indexSbx.Close()
 		r.indexSbx = nil
@@ -326,14 +352,17 @@ func (r *Workspace) close() error {
 		r.invalidateFileIndex()
 		return r.sessionOwner.close()
 	}
+
 	if r.bgCancel != nil {
 		r.bgCancel()
 	}
+
 	if r.mcpManager != nil {
 		if err := r.mcpManager.Close(); err != nil {
 			slog.Warn("daemon: close MCP manager", "workspace", r.dir, "error", err)
 		}
 	}
+
 	if r.sessions != nil {
 		r.reloadMu.Lock()
 		r.createMu.Lock()
@@ -341,37 +370,44 @@ func (r *Workspace) close() error {
 		r.sessions.Replace()
 		r.createMu.Unlock()
 		r.reloadMu.Unlock()
+
 		for _, sess := range sessions {
 			_ = sess.Close()
 		}
 	}
 	r.wg.Wait()
+
 	for _, sib := range r.snapshotSiblings() {
 		if sib.gw != nil {
 			if gw := sib.gw.set(nil); gw != nil {
 				sib.releaseGateway(gw)
 			}
 		}
+
 		if sib.ws != nil {
 			sib.ws.SetMCPService(nil)
 		}
 	}
 	r.invalidateFileIndex()
+
 	var dbErr error
 	if r.db != nil {
 		dbErr = r.db.Close()
 	}
+
 	return dbErr
 }
 
 func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) {
 	r.fileIndexMu.Lock()
 	defer r.fileIndexMu.Unlock()
+
 	if r.fileIndex != nil {
 		if sess != nil && !sess.HasIndexPolicy(r.indexPolicy) {
 			return sess.GetFileIndex()
 		}
 		r.fileIndex.SetAllowExec(r.ws != nil && !r.ws.IsRestricted())
+
 		return r.fileIndex, nil
 	}
 
@@ -384,16 +420,19 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 		DeniedReadPaths:  guard.HostCredentialPaths(r.dir),
 		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(r.dir),
 	}
+
 	eff, err := r.sandboxCfg.EffectiveFor(r.dir)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve filesystem policy for indexing: %w", err)
 	}
 	readPolicy := eff.Overlay(fsPolicy)
 	fsPolicy.DeniedReadPaths = readPolicy.DeniedReadPaths
+
 	fsPolicy.AllowReadPaths = readPolicy.AllowReadPaths
 	if sess != nil && !sess.HasIndexPolicy(fsPolicy) {
 		return sess.GetFileIndex()
 	}
+
 	sbx, err := sandbox.New(sandbox.Config{
 		WorkDir:    r.dir,
 		Mode:       sandbox.DefaultMode(),
@@ -428,6 +467,7 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 	r.indexPolicy = fsPolicy
 	r.indexSbx = sbx
 	r.fileIndex = idx
+
 	return idx, nil
 }
 
@@ -438,6 +478,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	}
 	rootDir := ws.RootDir()
 	m.mu.Lock()
+
 	root := m.roots[rootDir]
 	if root == nil {
 		root = &workspaceRoot{}
@@ -452,6 +493,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	var sandboxMgr sandboxcfg.Manager
 	owner := &Workspace{catalog: &catalogSlot{}, gw: &gatewaySlot{}}
 	reloadMu := &sync.RWMutex{}
+
 	if existing := root.owner; existing != nil {
 		db = existing.db
 		permMgr = existing.perms
@@ -460,10 +502,12 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	}
 
 	gwCfg := buildGatewayConfig(ws, recorderOf(m.cfg.Metrics), m.cfg.AuthObserver)
+
 	gw, err := m.cfg.GatewayPool.Acquire(ctx, gwCfg)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: acquire gateway for %q: %w", cleanDir, err)
 	}
+
 	leased := true
 	defer func() {
 		if leased {
@@ -472,6 +516,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 			}
 		}
 	}()
+
 	gwSlot := owner.gw
 	if owner.sessionStore != nil {
 		gwSlot = &gatewaySlot{}
@@ -484,6 +529,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	}
 
 	justStartedMCP := false
+
 	if owner.sessionStore == nil {
 		wsDataDir, err := xdg.WorkspaceDir(rootDir)
 		if err != nil {
@@ -491,6 +537,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		}
 
 		dbPath := filepath.Join(wsDataDir, "tasksmith.db")
+
 		db, err = sqlite.Open(ctx, dbPath)
 		if err != nil {
 			return nil, fmt.Errorf("daemon: open sqlite db %q: %w", dbPath, err)
@@ -500,10 +547,12 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 			_ = db.Close()
 			return nil, fmt.Errorf("daemon: migrate session schema for %q: %w", rootDir, err)
 		}
+
 		if err := timeline.Migrate(ctx, db); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("daemon: migrate timeline schema for %q: %w", rootDir, err)
 		}
+
 		if err := journal.Migrate(ctx, db); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("daemon: migrate journal schema for %q: %w", rootDir, err)
@@ -570,6 +619,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		if err != nil {
 			bgCancel()
 			_ = db.Close()
+
 			return nil, fmt.Errorf("daemon: initialize MCP manager for %q: %w", rootDir, err)
 		}
 		owner.mcpManager = mgr
@@ -623,6 +673,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	}
 	rt.catalog.set(catalog)
 	owner.addSibling(rt)
+
 	if !justStartedMCP && owner.mcpManager != nil {
 		if err := owner.mcpManager.SyncTo(ws); err != nil {
 			m.cfg.Logger.Warn("daemon: sync discovered MCP tools to sibling workspace",
@@ -639,22 +690,30 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	}
 
 	leased = false
+
 	return rt, nil
 }
 
-func buildGatewayConfig(ws *workspace.Workspace, rec metrics.Recorder, authObserver gateway.AuthObserver) gateway.Config {
+func buildGatewayConfig(
+	ws *workspace.Workspace,
+	rec metrics.Recorder,
+	authObserver gateway.AuthObserver,
+) gateway.Config {
 	wsEnv := ws.Env()
 	wsProviders := ws.Catalog().Providers()
 	providers := make([]gateway.ProviderConfig, 0, len(wsProviders))
+
 	seen := make(map[string]struct{}, len(wsProviders))
 	for _, p := range wsProviders {
 		if p == nil {
 			continue
 		}
+
 		name := strings.TrimSpace(p.Metadata.Name)
 		if name == "" {
 			continue
 		}
+
 		if _, dup := seen[name]; dup {
 			continue
 		}
@@ -696,6 +755,7 @@ func GatewayAuth(pa *warp.ProviderAuth, providerDir string) *providerauth.Config
 		auth.Username = strings.TrimSpace(pa.Username)
 		auth.Password = parseCredentialSource(pa.Password, providerDir)
 	}
+
 	return auth
 }
 
@@ -704,6 +764,7 @@ func parseCredentialSource(rawExpr, providerDir string) *providerauth.Credential
 	if !ok {
 		return nil
 	}
+
 	switch expr.Scheme {
 	case "env":
 		if envName := strings.TrimSpace(expr.Target); envName != "" {
@@ -714,6 +775,7 @@ func parseCredentialSource(rawExpr, providerDir string) *providerauth.Credential
 			return &providerauth.CredentialSource{File: filePath}
 		}
 	}
+
 	return nil
 }
 
@@ -725,6 +787,7 @@ func resolveCredentialFilePath(file, providerDir string) string {
 	if strings.TrimSpace(file) == "" {
 		return ""
 	}
+
 	return fsutils.ResolveConfigPath(file, providerDir)
 }
 
@@ -732,11 +795,13 @@ func recorderOf(s metrics.Service) metrics.Recorder {
 	if s == nil {
 		return nil
 	}
+
 	return s
 }
 
 func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {
 	var err error
+
 	rt.reloadMu.RLock()
 	defer rt.reloadMu.RUnlock()
 
@@ -752,20 +817,24 @@ func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
 			return nil, err
 		}
+
 		if err == nil {
 			if sess.WorkDir == rt.Dir() && sess.Workspace() == rt.Workspace() {
 				idx, err = rt.getFileIndex(sess)
 			} else {
 				idx, err = sess.GetFileIndex()
 			}
+
 			if err != nil {
 				return nil, err
 			}
 			recentPaths = sess.Journal.RecentPaths()
+
 			sessPerms = sess.PermManager
 			if sess.WorkDir != "" {
 				workDir = sess.WorkDir
 			}
+
 			if sessWS := sess.Workspace(); sessWS != nil {
 				checkWS = sessWS
 			}

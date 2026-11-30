@@ -19,6 +19,7 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 
 	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 	pdfBytes := []byte("%PDF-1.7\n")
+
 	wavBytes := []byte("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00")
 	for name, data := range map[string][]byte{
 		"screenshot.png": pngBytes,
@@ -50,10 +51,12 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 	if reminder == nil {
 		t.Fatal("expected <system_reminders> reminder message")
 	}
+
 	remText := reminder.Content.Text()
 	if !strings.Contains(remText, "<context_media") || strings.Contains(remText, "<context_file") {
 		t.Fatalf("unexpected reminder content:\n%s", remText)
 	}
+
 	if !strings.Contains(remText, `status="omitted"`) || !strings.Contains(remText, "does not support audio input") {
 		t.Fatalf("expected audio omission notice in reminder:\n%s", remText)
 	}
@@ -62,21 +65,27 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 	if len(msg.Content) != 3 {
 		t.Fatalf("len(msg.Content) = %d, want 3 (text + image + pdf)", len(msg.Content))
 	}
+
 	if _, ok := msg.Content[1].(*message.ImageBlock); !ok {
 		t.Fatalf("msg.Content[1] = %T, want *message.ImageBlock", msg.Content[1])
 	}
+
 	if _, ok := msg.Content[2].(*message.DocumentBlock); !ok {
 		t.Fatalf("msg.Content[2] = %T, want *message.DocumentBlock", msg.Content[2])
 	}
 
 	st := State{Messages: message.MessageList{msg}}
+
 	mods := st.ActiveModalities()
 	if len(mods) != 2 || mods[0] != media.ModalityImage || mods[1] != media.ModalityPDF {
 		t.Fatalf("ActiveModalities = %v, want [image pdf]", mods)
 	}
 
 	// Compaction replaces Messages with text summary, clearing active modalities.
-	st.Messages = message.MessageList{buildContextSummaryMessage([]string{"check"}, nil, "summary", "manual", "", false)}
+	st.Messages = message.MessageList{
+		buildContextSummaryMessage([]string{"check"}, nil, "summary", "manual", "", false),
+	}
+
 	st = st.ApplyCompaction(StaticContext{}, models.Limits{})
 	if got := st.ActiveModalities(); len(got) != 0 {
 		t.Fatalf("ActiveModalities after compaction = %v, want empty", got)
@@ -85,15 +94,18 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 
 func TestHydrateMessagesForLLM(t *testing.T) {
 	ctx := context.Background()
+
 	store, err := media.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
+
 	sha, sz, err := store.Put(ctx, pngBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	blk, err := media.BlockFromDescriptor(api.Media{
 		SHA256:      sha,
 		MIMEType:    "image/png",
@@ -116,10 +128,12 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 		if ib := userMsg.Content[1].(*message.ImageBlock); len(ib.Data) != 0 {
 			t.Fatalf("original state block mutated with %d raw bytes", len(ib.Data))
 		}
+
 		gotImg := got[0].GetContent()[1].(*message.ImageBlock)
 		if &gotImg.Data[0] != &got[1].GetContent()[1].(*message.ImageBlock).Data[0] {
 			t.Fatal("duplicate digest allocated twice")
 		}
+
 		if string(gotImg.Data) != string(pngBytes) {
 			t.Fatalf("hydrated bytes = %x, want %x", gotImg.Data, pngBytes)
 		}
@@ -139,19 +153,23 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 					Name:       "view",
 					Content:    message.Content{&message.TextBlock{Text: "Viewed ui.png (image/png, 12 B)"}, blk},
 				}
+
 				got := hydrateMessagesForLLM(store, m, []message.Message{message.NewUserText("view it"), asst, toolRes})
 				if len(got) != 4 {
 					t.Fatalf("len(Messages) = %d, want 4 (with promoted user media message)", len(got))
 				}
+
 				for _, b := range got[2].GetContent() {
 					if _, isImg := b.(*message.ImageBlock); isImg {
 						t.Fatalf("provider %q kept *message.ImageBlock inside tool message", provider)
 					}
 				}
+
 				promoted, ok := got[3].(*message.User)
 				if !ok {
 					t.Fatalf("expected trailing *message.User, got %T", got[3])
 				}
+
 				gotImg := promoted.Content[1].(*message.ImageBlock)
 				if string(gotImg.Data) != string(pngBytes) {
 					t.Fatalf("promoted bytes = %x, want %x", gotImg.Data, pngBytes)
@@ -168,6 +186,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "earlier image"}, blk)
 		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+
 		tb := got[0].GetContent()[1].(*message.TextBlock)
 		if !strings.Contains(tb.Text, "[image ui.png omitted: unsupported by current model]") {
 			t.Fatalf("degraded placeholder = %q", tb.Text)
@@ -180,6 +199,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			ProviderType: "anthropic",
 			Modalities:   models.Modalities{Input: []string{"text", "image"}},
 		}
+
 		missingBlk, err := media.BlockFromDescriptor(api.Media{
 			SHA256:      strings.Repeat("b", 64),
 			MIMEType:    "image/png",
@@ -191,6 +211,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "check"}, missingBlk)
 		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+
 		tb := got[0].GetContent()[1].(*message.TextBlock)
 		if !strings.Contains(tb.Text, "[image missing.png omitted: media unavailable on disk]") {
 			t.Fatalf("unavailable placeholder = %q", tb.Text)
@@ -199,10 +220,12 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 
 	t.Run("hydrates PDF with pages annotation", func(t *testing.T) {
 		pdfBytes := []byte("%PDF-1.7\n")
+
 		pdfSHA, pdfSz, err := store.Put(ctx, pdfBytes)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		pdfBlk, err := media.BlockFromDescriptor(api.Media{
 			SHA256:      pdfSHA,
 			MIMEType:    "application/pdf",
@@ -220,14 +243,17 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "summarize"}, pdfBlk)
 		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+
 		gotContent := got[0].GetContent()
 		if len(gotContent) != 3 {
 			t.Fatalf("len(Content) = %d, want 3 (text + page note + document)", len(gotContent))
 		}
+
 		note := gotContent[1].(*message.TextBlock).Text
 		if !strings.Contains(note, "[Document spec.pdf: examine pages 1-5]") {
 			t.Fatalf("expected page range annotation, got %q", note)
 		}
+
 		doc := gotContent[2].(*message.DocumentBlock)
 		if string(doc.Data) != string(pdfBytes) {
 			t.Fatalf("hydrated PDF bytes = %q, want %q", doc.Data, pdfBytes)

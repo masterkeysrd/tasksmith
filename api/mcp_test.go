@@ -22,7 +22,8 @@ func TestCleanMCPErrorStripsNestedTransportWrappers(t *testing.T) {
 		},
 		{
 			name: "auth sentinel and handler wrappers",
-			in:   `connect MCP server "github": failed to get auth handler: mcp authentication required: missing credential environment variable "GITHUB_TOKEN"`,
+			in: `connect MCP server "github": failed to get auth handler: ` +
+				`mcp authentication required: missing credential environment variable "GITHUB_TOKEN"`,
 			want: `missing credential environment variable "GITHUB_TOKEN"`,
 		},
 		{
@@ -69,6 +70,7 @@ func TestMCPSchemeUsesOAuth(t *testing.T) {
 			t.Errorf("MCPSchemeUsesOAuth(%q) = false, want true", scheme)
 		}
 	}
+
 	static := []string{"", "bearer", "api-key", "basic"}
 	for _, scheme := range static {
 		if MCPSchemeUsesOAuth(scheme) {

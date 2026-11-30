@@ -22,6 +22,7 @@ func ResolveUserPath(scope api.PermissionScope, raw, workDir string) (string, er
 	if p == "" {
 		return "", fmt.Errorf("%w: path must not be empty", ErrInvalidValue)
 	}
+
 	if strings.HasPrefix(p, "~") && p != "~" && !strings.HasPrefix(p, "~/") {
 		return "", fmt.Errorf("%w: path %q must be \"~\" or start with \"~/\"", ErrInvalidValue, raw)
 	}
@@ -33,11 +34,17 @@ func ResolveUserPath(scope api.PermissionScope, raw, workDir string) (string, er
 		}
 		home = ""
 	}
+
 	expanded := fsutils.ExpandAndCleanPath(p, "", home)
 	if !filepath.IsAbs(expanded) {
 		if scope == api.ScopeGlobal {
-			return "", fmt.Errorf("%w: global scope rejects relative path %q (use an absolute path or \"~/...\")", ErrInvalidValue, raw)
+			return "", fmt.Errorf(
+				"%w: global scope rejects relative path %q (use an absolute path or \"~/...\")",
+				ErrInvalidValue,
+				raw,
+			)
 		}
+
 		if strings.TrimSpace(workDir) == "" {
 			return "", fmt.Errorf("%w: relative path %q requires a workspace root", ErrInvalidValue, raw)
 		}
@@ -56,6 +63,7 @@ func Validate(scope api.PermissionScope, workDir string, settings api.SandboxSet
 	if mode := settings.Mode; mode != "" && !mode.IsValid() {
 		return fmt.Errorf("%w: unsupported sandbox mode %q", ErrInvalidValue, mode)
 	}
+
 	if netMode := settings.Network.Mode; netMode != "" && !netMode.IsValid() {
 		return fmt.Errorf("%w: unsupported network mode %q", ErrInvalidValue, netMode)
 	}
@@ -90,10 +98,12 @@ func Validate(scope api.PermissionScope, workDir string, settings api.SandboxSet
 		if strings.TrimSpace(pattern) == "" {
 			return fmt.Errorf("%w: excludedCommands entries must not be empty", ErrInvalidValue)
 		}
+
 		if strings.ContainsAny(pattern, "\n\r") {
 			return fmt.Errorf("%w: excludedCommands pattern %q must be a single line", ErrInvalidValue, pattern)
 		}
 	}
+
 	return nil
 }
 
@@ -106,29 +116,36 @@ func validateDomainPattern(raw string) error {
 	if d == "" {
 		return fmt.Errorf("%w: domain must not be empty", ErrInvalidValue)
 	}
+
 	if strings.ContainsAny(d, " \t/@\\") {
 		return fmt.Errorf("%w: domain %q must be a hostname or \"*.domain\" pattern", ErrInvalidValue, raw)
 	}
+
 	if strings.HasPrefix(d, "[") || strings.Contains(d, ":") {
 		literal := strings.TrimSuffix(strings.TrimPrefix(d, "["), "]")
 		if strings.HasPrefix(d, "[") && !strings.HasSuffix(d, "]") {
 			return fmt.Errorf("%w: %q has an unmatched bracket", ErrInvalidValue, raw)
 		}
+
 		if net.ParseIP(literal) == nil {
 			return fmt.Errorf("%w: %q is not a valid IP address literal", ErrInvalidValue, raw)
 		}
+
 		return nil
 	}
+
 	if strings.HasPrefix(d, "*.") {
 		d = d[2:]
 		if d == "" || d == "." {
 			return fmt.Errorf("%w: wildcard domain %q needs a suffix", ErrInvalidValue, raw)
 		}
 	}
+
 	for label := range strings.SplitSeq(d, ".") {
 		if label == "" {
 			return fmt.Errorf("%w: domain %q contains an empty label", ErrInvalidValue, raw)
 		}
+
 		for _, r := range label {
 			ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_'
 			if !ok {
@@ -136,5 +153,6 @@ func validateDomainPattern(raw string) error {
 			}
 		}
 	}
+
 	return nil
 }

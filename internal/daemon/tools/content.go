@@ -29,6 +29,7 @@ func outputContent(out any) message.Content {
 
 func loadSkillContent(o api.LoadSkillOutput) message.Content {
 	content := make(message.Content, 0, len(o.Tools)+1)
+
 	content = append(content, &message.TextBlock{Text: o.TextContent()})
 	for _, name := range o.Tools {
 		content = append(content, &message.ToolReferenceBlock{ToolName: name})

@@ -18,6 +18,7 @@ func TestKVList(t *testing.T) {
 			{Label: "Flag"},
 		},
 	}
+
 	out := testutils.Render(t, KVList(props), 30, 8)
 	for _, want := range []string{"ID:   123", "名 前 : custom", "  Flag:"} {
 		if !strings.Contains(out, want) || strings.Contains(out, "not visible") {
@@ -26,6 +27,7 @@ func TestKVList(t *testing.T) {
 	}
 	props.MinLabelWidth = 6
 	props.Items = []KVItem{{Label: "ID", Value: "one two three"}}
+
 	out = testutils.Render(t, KVList(props), 18, 8)
 	if !strings.Contains(out, "ID:     one two") || !strings.Contains(out, "\n          three") {
 		t.Fatalf("unexpected wrapped value:\n%s", out)
@@ -42,6 +44,7 @@ func TestKVList(t *testing.T) {
 	if !strings.Contains(out, "ok-val") {
 		t.Fatalf("expected value to remain visible on narrow viewport:\n%s", out)
 	}
+
 	if strings.Contains(out, ": continuation") {
 		t.Fatalf("expected no stray colon on empty label:\n%s", out)
 	}

@@ -30,6 +30,7 @@ func (idx *availabilityIndex) toolAvailable(name string) bool {
 	if idx == nil {
 		return true
 	}
+
 	return !idx.disabledTools[name] && !idx.excludedTools[name]
 }
 
@@ -37,6 +38,7 @@ func (idx *availabilityIndex) mcpAvailable(name string) bool {
 	if idx == nil {
 		return true
 	}
+
 	return !idx.disabledMCPs[name] && !idx.excludedMCPs[name]
 }
 
@@ -44,6 +46,7 @@ func (idx *availabilityIndex) toolDisabledBy(name string) api.DisabledReason {
 	if idx == nil {
 		return ""
 	}
+
 	switch {
 	case idx.disabledTools[name]:
 		return api.DisabledByManifest
@@ -58,6 +61,7 @@ func (idx *availabilityIndex) mcpDisabledBy(name string) api.DisabledReason {
 	if idx == nil {
 		return ""
 	}
+
 	switch {
 	case idx.disabledMCPs[name]:
 		return api.DisabledByManifest
@@ -75,12 +79,15 @@ func matchResourcePattern(pattern, shortName, nsName, qualifiedName string) bool
 	if m, _ := path.Match(pattern, shortName); m {
 		return true
 	}
+
 	if m, _ := path.Match(pattern, nsName); m {
 		return true
 	}
+
 	if m, _ := path.Match(pattern, qualifiedName); m {
 		return true
 	}
+
 	return false
 }
 
@@ -99,23 +106,28 @@ func toolPolicyExcluded(policy *warp.ToolPolicies, res warp.Resource) bool {
 		return false
 	}
 	short, nsName, qualified := resourceIdentities(res)
+
 	if len(policy.Include) > 0 {
 		matched := false
+
 		for _, pat := range policy.Include {
 			if matchResourcePattern(pat, short, nsName, qualified) {
 				matched = true
 				break
 			}
 		}
+
 		if !matched {
 			return true
 		}
 	}
+
 	for _, pat := range policy.Exclude {
 		if matchResourcePattern(pat, short, nsName, qualified) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -127,20 +139,24 @@ func mcpFilterExcluded(filter *warp.ResourceFilter, res warp.Resource) bool {
 		return false
 	}
 	short, nsName, qualified := resourceIdentities(res)
+
 	matchesAny := func(patterns []string) bool {
 		for _, pat := range patterns {
 			if pat == "*" || matchResourcePattern(pat, short, nsName, qualified) {
 				return true
 			}
 		}
+
 		return false
 	}
 	if len(filter.Include) > 0 && !matchesAny(filter.Include) {
 		return true
 	}
+
 	if len(filter.Exclude) > 0 && matchesAny(filter.Exclude) {
 		return true
 	}
+
 	return false
 }
 
@@ -156,6 +172,7 @@ func buildAvailability(policies *warp.Policies, tools []*warp.Tool, mcps []*warp
 	}
 	var toolPolicy *warp.ToolPolicies
 	var mcpFilter *warp.ResourceFilter
+
 	if policies != nil {
 		toolPolicy = policies.Tools
 		mcpFilter = policies.MCPs
@@ -166,10 +183,12 @@ func buildAvailability(policies *warp.Policies, tools []*warp.Tool, mcps []*warp
 		if m == nil {
 			continue
 		}
+
 		serverByName[m.Metadata.Name] = m
 		if !m.Spec.IsEnabled() {
 			idx.disabledMCPs[m.Metadata.Name] = true
 		}
+
 		if mcpFilterExcluded(mcpFilter, m) {
 			idx.excludedMCPs[m.Metadata.Name] = true
 		}
@@ -179,10 +198,12 @@ func buildAvailability(policies *warp.Policies, tools []*warp.Tool, mcps []*warp
 		if t == nil {
 			continue
 		}
+
 		name := t.Metadata.Name
 		if !t.Spec.IsEnabled() {
 			idx.disabledTools[name] = true
 		}
+
 		if toolPolicyExcluded(toolPolicy, t) {
 			idx.excludedTools[name] = true
 		}
@@ -193,12 +214,14 @@ func buildAvailability(policies *warp.Policies, tools []*warp.Tool, mcps []*warp
 				if !server.Spec.IsEnabled() {
 					idx.disabledTools[name] = true
 				}
+
 				if mcpFilterExcluded(mcpFilter, server) {
 					idx.excludedTools[name] = true
 				}
 			}
 		}
 	}
+
 	return idx
 }
 
@@ -209,6 +232,7 @@ func (c *Catalog) explicitlyNamedAgentTools(resolved *warp.ResolvedAgent) map[st
 	if resolved == nil || resolved.Agent == nil {
 		return names
 	}
+
 	for _, entry := range resolved.Agent.Spec.Tools {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
@@ -216,6 +240,7 @@ func (c *Catalog) explicitlyNamedAgentTools(resolved *warp.ResolvedAgent) map[st
 		}
 		names[entry] = true
 	}
+
 	return names
 }
 
@@ -266,6 +291,7 @@ func (c *Catalog) PartitionAgentTools(resolved *warp.ResolvedAgent) ToolPartitio
 
 	eagerSet := make(map[string]bool)
 	var eager []string
+
 	explicitlyNamed := c.explicitlyNamedAgentTools(resolved)
 	for _, t := range resolved.Tools {
 		name := t.Metadata.Name
@@ -277,18 +303,23 @@ func (c *Catalog) PartitionAgentTools(resolved *warp.ResolvedAgent) ToolPartitio
 		if _, _, isMCP := warp.ParseMCPToolName(name); isMCP && !explicitlyNamed[name] {
 			continue
 		}
+
 		if (name == "invoke_agent" || name == "manage_agents") && !hasSubagents {
 			continue
 		}
+
 		if name == "load_skill" && !hasSkills {
 			continue
 		}
+
 		if name == "load_rule" && !hasConditionalRules {
 			continue
 		}
+
 		if name == builtinToolReadMCPResource && !hasMCPResources {
 			continue
 		}
+
 		if eagerSet[name] {
 			continue
 		}
@@ -321,17 +352,21 @@ func (c *Catalog) PartitionAgentTools(resolved *warp.ResolvedAgent) ToolPartitio
 	}
 
 	var deferred []string
+
 	for _, t := range c.Tools() {
 		name := t.Metadata.Name
 		if eagerSet[name] {
 			continue
 		}
+
 		if name == "tool_search" {
 			continue
 		}
+
 		if (name == "invoke_agent" || name == "manage_agents") && !hasSubagents {
 			continue
 		}
+
 		if name == "load_skill" && !hasSkills {
 			continue
 		}
@@ -342,6 +377,7 @@ func (c *Catalog) PartitionAgentTools(resolved *warp.ResolvedAgent) ToolPartitio
 		if name == "load_rule" || name == builtinToolReadMCPResource {
 			continue
 		}
+
 		if resolved.ToolAction(t) == warp.ToolPolicyDeny {
 			continue
 		}
@@ -371,6 +407,7 @@ func (c *Catalog) ToolStatuses(resolved *warp.ResolvedAgent) map[string]api.Tool
 	// directly; they are blocked regardless of the agent's own policy.
 	denied := c.DeniedMCPToolSnapshots()
 	var available []*warp.Tool
+
 	for _, snap := range snaps {
 		if !idx.toolAvailable(snap.Name) {
 			statuses[snap.Name] = api.ToolStatusDisabled
@@ -378,13 +415,16 @@ func (c *Catalog) ToolStatuses(resolved *warp.ResolvedAgent) map[string]api.Tool
 		}
 		available = append(available, snap.Def)
 	}
+
 	if resolved == nil {
 		for _, t := range available {
 			statuses[t.Metadata.Name] = api.ToolStatusEager
 		}
+
 		for _, snap := range denied {
 			statuses[snap.Name] = api.ToolStatusDenied
 		}
+
 		return statuses
 	}
 
@@ -392,16 +432,19 @@ func (c *Catalog) ToolStatuses(resolved *warp.ResolvedAgent) map[string]api.Tool
 	for _, name := range partition.Eager {
 		statuses[name] = api.ToolStatusEager
 	}
+
 	for _, name := range partition.Deferred {
 		statuses[name] = api.ToolStatusDeferred
 	}
 
 	hasDeferred := len(partition.Deferred) > 0
+
 	for _, t := range available {
 		name := t.Metadata.Name
 		if _, ok := statuses[name]; ok {
 			continue
 		}
+
 		switch {
 		case name == "tool_search" && hasDeferred && resolved.ToolAction(t) != warp.ToolPolicyDeny:
 			statuses[name] = api.ToolStatusEager
@@ -411,9 +454,11 @@ func (c *Catalog) ToolStatuses(resolved *warp.ResolvedAgent) map[string]api.Tool
 			statuses[name] = api.ToolStatusInactive
 		}
 	}
+
 	for _, snap := range denied {
 		statuses[snap.Name] = api.ToolStatusDenied
 	}
+
 	return statuses
 }
 
@@ -449,6 +494,7 @@ func oneLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
+
 	return strings.TrimSpace(s)
 }
 
@@ -457,6 +503,7 @@ func oneLineDescription(wt *warp.Tool) string {
 	if wt == nil {
 		return ""
 	}
+
 	return oneLine(wt.Metadata.Description)
 }
 
@@ -466,11 +513,13 @@ func (c *Catalog) mcpDescription(resolved *warp.ResolvedAgent, serverName string
 	if resolved == nil {
 		return ""
 	}
+
 	for _, m := range resolved.MCPs {
 		if m != nil && m.Metadata.Name == serverName {
 			return oneLine(m.Metadata.Description)
 		}
 	}
+
 	return ""
 }
 
@@ -502,11 +551,13 @@ func (c *Catalog) BuildDeferredToolsCatalog(resolved *warp.ResolvedAgent) *Defer
 				serverMap[serverName] = srv
 				serverOrder = append(serverOrder, serverName)
 			}
+
 			if len(srv.Tools) < MaxListedMCPToolsPerServer {
 				srv.Tools = append(srv.Tools, shortToolName)
 			} else {
 				srv.ExtraCount++
 			}
+
 			continue
 		}
 
@@ -524,6 +575,7 @@ func (c *Catalog) BuildDeferredToolsCatalog(resolved *warp.ResolvedAgent) *Defer
 	if len(cat.Tools) == 0 && len(cat.MCPServers) == 0 {
 		return nil
 	}
+
 	return cat
 }
 
@@ -533,16 +585,19 @@ func (c *Catalog) BuildDeferredToolsCatalog(resolved *warp.ResolvedAgent) *Defer
 // tool_search section.
 func (c *Catalog) AgentRenderGlobals(resolved *warp.ResolvedAgent) map[string]any {
 	partition := c.PartitionAgentTools(resolved)
+
 	eagerSet := make(map[string]bool, len(partition.Eager)+1)
 	for _, name := range partition.Eager {
 		eagerSet[strings.ToLower(name)] = true
 	}
+
 	if len(partition.Deferred) > 0 {
 		eagerSet["tool_search"] = true
 	}
 	hasTool := func(toolName string) bool {
 		return eagerSet[strings.ToLower(strings.TrimSpace(toolName))]
 	}
+
 	return map[string]any{
 		"HasTool":          hasTool,
 		"DeferredTools":    c.BuildDeferredToolsCatalog(resolved),
@@ -558,21 +613,26 @@ func (c *Catalog) mcpServerForTool(t *warp.Tool) *warp.MCP {
 	if t == nil {
 		return nil
 	}
+
 	serverName, rawName, ok := warp.ParseMCPToolName(t.Metadata.Name)
 	if !ok {
 		return nil
 	}
+
 	res, ok := c.resolveByKind(warp.KindMCP, serverName)
 	if !ok {
 		return nil
 	}
+
 	server, ok := res.(*warp.MCP)
 	if !ok || server == nil {
 		return nil
 	}
+
 	if server.ToolName(rawName) != t.Metadata.Name {
 		return nil
 	}
+
 	return server
 }
 

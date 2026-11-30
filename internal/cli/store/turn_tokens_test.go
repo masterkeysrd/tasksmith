@@ -15,6 +15,7 @@ func turnTokens() (input, output int64) {
 	totals.InputTokens, totals.OutputTokens = u.Tokens.Input, u.Tokens.Output
 	input = max(0, totals.InputTokens-st.BaseInput) + st.CallInput
 	output = max(0, totals.OutputTokens-st.BaseOutput) + st.CallOutput
+
 	return input, output
 }
 
@@ -27,10 +28,21 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 	defaultStore.conversation.setSessionID("sess-1")
 
 	// Earlier turns already used 40k input / 1k output.
-	SetUsage(api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: 2, Tokens: api.UsageTokens{Input: 40_000, Output: 1_000}}})
+	SetUsage(
+		api.SessionUsage{
+			SessionID: "sess-1",
+			Totals:    api.UsageGroup{Calls: 2, Tokens: api.UsageTokens{Input: 40_000, Output: 1_000}},
+		},
+	)
 
 	// The turn starts: the user message is pending and the stream is running.
-	defaultStore.conversation.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-1", Status: api.StatusThinking}})
+	defaultStore.conversation.applyEvent(
+		api.Event{
+			Type:    api.EventStatusChanged,
+			Payload: api.StatusChangedEvent{SessionID: "sess-1", Status: api.StatusThinking},
+		},
+	)
+
 	if in, out := turnTokens(); in != 0 || out != 0 {
 		t.Fatalf("turn start = %d/%d, want 0/0", in, out)
 	}
@@ -50,6 +62,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 			}})
 			in, out := turnTokens()
 			wantIn := int64(i) * 20_000
+
 			wantOut := int64(i-1)*300 + int64(outSoFar)
 			if in != wantIn || out != wantOut {
 				t.Fatalf("call %d mid-stream (out %d) = %d/%d, want %d/%d", i, outSoFar, in, out, wantIn, wantOut)
@@ -59,11 +72,20 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 		calls++
 		totalIn += 20_000
 		totalOut += 300
-		SetUsage(api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}}})
+		SetUsage(
+			api.SessionUsage{
+				SessionID: "sess-1",
+				Totals:    api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}},
+			},
+		)
 		defaultStore.conversation.applyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
 			SessionID: "sess-1",
-			Usage:     api.SessionUsage{SessionID: "sess-1", Totals: api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}}},
+			Usage: api.SessionUsage{
+				SessionID: "sess-1",
+				Totals:    api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}},
+			},
 		}})
+
 		in, out := turnTokens()
 		if in != int64(i)*20_000 || out != int64(i)*300 {
 			t.Fatalf("call %d finished = %d/%d, want %d/%d", i, in, out, int64(i)*20_000, int64(i)*300)

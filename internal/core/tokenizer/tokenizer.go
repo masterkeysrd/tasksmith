@@ -35,8 +35,10 @@ func EstimateCustom(s string, charsPerToken float64) int {
 	if n == 0 {
 		return 0
 	}
+
 	if charsPerToken <= 0 {
 		charsPerToken = DefaultCharsPerToken
 	}
+
 	return int(math.Ceil(float64(n) / charsPerToken))
 }

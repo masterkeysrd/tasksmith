@@ -13,10 +13,12 @@ import (
 
 func evalTempDir(t *testing.T) string {
 	t.Helper()
+
 	dir := t.TempDir()
 	if eval, err := filepath.EvalSymlinks(dir); err == nil {
 		return filepath.Clean(eval)
 	}
+
 	return filepath.Clean(dir)
 }
 
@@ -30,10 +32,12 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 		"GIT_COMMITTER_EMAIL=test@example.com",
 		"GIT_TERMINAL_PROMPT=0",
 	)
+
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
 	}
+
 	return strings.TrimSpace(string(out))
 }
 
@@ -46,15 +50,18 @@ func initNormalRepo(t *testing.T, dir string, initialBranch string) {
 
 func commitFile(t *testing.T, dir, relPath, content, msg string) string {
 	t.Helper()
+
 	full := filepath.Join(dir, relPath)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
 	}
+
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", full, err)
 	}
 	runTestGit(t, dir, "add", relPath)
 	runTestGit(t, dir, "commit", "-m", msg)
+
 	return runTestGit(t, dir, "rev-parse", "HEAD")
 }
 
@@ -77,6 +84,7 @@ func TestInspect_ValidationAndNone(t *testing.T) {
 	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
+
 	if _, err := Inspect(ctx, filePath); err == nil {
 		t.Fatal("expected error when inspecting a regular file")
 	}
@@ -86,15 +94,19 @@ func TestInspect_ValidationAndNone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect plain dir: %v", err)
 	}
+
 	if info.Type != RepoTypeNone {
 		t.Fatalf("expected type %q, got %q", RepoTypeNone, info.Type)
 	}
+
 	if info.RootDir != base {
 		t.Fatalf("expected RootDir %q, got %q", base, info.RootDir)
 	}
+
 	if info.OriginDir != base {
 		t.Fatalf("expected OriginDir %q, got %q", base, info.OriginDir)
 	}
+
 	if info.CommonDir != "" {
 		t.Fatalf("expected empty CommonDir for RepoTypeNone, got %q", info.CommonDir)
 	}
@@ -102,18 +114,22 @@ func TestInspect_ValidationAndNone(t *testing.T) {
 
 func TestInspect_GitUnavailable(t *testing.T) {
 	t.Setenv("PATH", "")
+
 	if IsGitAvailable() {
 		t.Fatal("expected IsGitAvailable() to be false when PATH is empty")
 	}
 
 	base := evalTempDir(t)
+
 	info, err := Inspect(context.Background(), base)
 	if err != nil {
 		t.Fatalf("Inspect with empty PATH: %v", err)
 	}
+
 	if info.Type != RepoTypeNone {
 		t.Fatalf("expected RepoTypeNone, got %q", info.Type)
 	}
+
 	if info.RootDir != base || info.OriginDir != base {
 		t.Fatalf("unexpected RootDir/OriginDir: %+v", info)
 	}
@@ -129,24 +145,31 @@ func TestInspect_NormalRepoAndDetachedHead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect unborn repo: %v", err)
 	}
+
 	if unbornInfo.Type != RepoTypeNormal {
 		t.Fatalf("expected %q, got %q", RepoTypeNormal, unbornInfo.Type)
 	}
+
 	if unbornInfo.RootDir != repoDir {
 		t.Fatalf("expected RootDir %q, got %q", repoDir, unbornInfo.RootDir)
 	}
+
 	if unbornInfo.CommonDir != filepath.Join(repoDir, ".git") {
 		t.Fatalf("expected CommonDir %q, got %q", filepath.Join(repoDir, ".git"), unbornInfo.CommonDir)
 	}
+
 	if unbornInfo.OriginDir != repoDir {
 		t.Fatalf("expected OriginDir %q, got %q", repoDir, unbornInfo.OriginDir)
 	}
+
 	if unbornInfo.Branch != "main" {
 		t.Fatalf("expected unborn Branch %q, got %q", "main", unbornInfo.Branch)
 	}
+
 	if unbornInfo.Commit != "" {
 		t.Fatalf("expected empty Commit on unborn branch, got %q", unbornInfo.Commit)
 	}
+
 	if unbornInfo.Detached {
 		t.Fatal("expected Detached=false on unborn branch")
 	}
@@ -159,21 +182,27 @@ func TestInspect_NormalRepoAndDetachedHead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect normal repo subdir: %v", err)
 	}
+
 	if info.Type != RepoTypeNormal {
 		t.Fatalf("expected %q, got %q", RepoTypeNormal, info.Type)
 	}
+
 	if info.RootDir != repoDir {
 		t.Fatalf("expected RootDir %q, got %q", repoDir, info.RootDir)
 	}
+
 	if info.OriginDir != repoDir {
 		t.Fatalf("expected OriginDir %q, got %q", repoDir, info.OriginDir)
 	}
+
 	if info.Branch != "main" {
 		t.Fatalf("expected Branch %q, got %q", "main", info.Branch)
 	}
+
 	if info.Commit != sha1 {
 		t.Fatalf("expected Commit %q, got %q", sha1, info.Commit)
 	}
+
 	if info.Detached {
 		t.Fatal("expected Detached=false")
 	}
@@ -186,15 +215,19 @@ func TestInspect_NormalRepoAndDetachedHead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect detached repo: %v", err)
 	}
+
 	if detachedInfo.Type != RepoTypeNormal {
 		t.Fatalf("expected %q, got %q", RepoTypeNormal, detachedInfo.Type)
 	}
+
 	if !detachedInfo.Detached {
 		t.Fatal("expected Detached=true")
 	}
+
 	if detachedInfo.Branch != "" {
 		t.Fatalf("expected empty Branch in detached state, got %q", detachedInfo.Branch)
 	}
+
 	if detachedInfo.Commit != sha1 {
 		t.Fatalf("expected Commit %q, got %q", sha1, detachedInfo.Commit)
 	}
@@ -203,6 +236,7 @@ func TestInspect_NormalRepoAndDetachedHead(t *testing.T) {
 func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	ctx := context.Background()
 	parent := evalTempDir(t)
+
 	primaryDir := filepath.Join(parent, "primary")
 	if err := os.MkdirAll(primaryDir, 0o755); err != nil {
 		t.Fatalf("mkdir primary: %v", err)
@@ -220,21 +254,27 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect worktree: %v", err)
 	}
+
 	if wtInfo.Type != RepoTypeWorktree {
 		t.Fatalf("expected %q, got %q", RepoTypeWorktree, wtInfo.Type)
 	}
+
 	if wtInfo.RootDir != wtDir {
 		t.Fatalf("expected RootDir %q, got %q", wtDir, wtInfo.RootDir)
 	}
+
 	if wtInfo.CommonDir != filepath.Join(primaryDir, ".git") {
 		t.Fatalf("expected CommonDir %q, got %q", filepath.Join(primaryDir, ".git"), wtInfo.CommonDir)
 	}
+
 	if wtInfo.OriginDir != primaryDir {
 		t.Fatalf("expected OriginDir %q (primary repo root), got %q", primaryDir, wtInfo.OriginDir)
 	}
+
 	if wtInfo.Branch != "feature/login" {
 		t.Fatalf("expected Branch %q, got %q", "feature/login", wtInfo.Branch)
 	}
+
 	if wtInfo.Commit != sha {
 		t.Fatalf("expected Commit %q, got %q", sha, wtInfo.Commit)
 	}
@@ -244,12 +284,15 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListWorktrees: %v", err)
 	}
+
 	if len(worktrees) != 2 {
 		t.Fatalf("expected 2 worktrees, got %d: %+v", len(worktrees), worktrees)
 	}
+
 	if worktrees[0].Path != primaryDir || worktrees[0].Branch != "main" {
 		t.Fatalf("unexpected primary worktree entry: %+v", worktrees[0])
 	}
+
 	if worktrees[1].Path != wtDir || worktrees[1].Branch != "feature/login" || worktrees[1].Head != sha {
 		t.Fatalf("unexpected linked worktree entry: %+v", worktrees[1])
 	}
@@ -259,6 +302,7 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListBranches: %v", err)
 	}
+
 	if !slices.Contains(branches, "main") || !slices.Contains(branches, "feature/login") {
 		t.Fatalf("expected branches to contain main and feature/login, got %v", branches)
 	}
@@ -272,6 +316,7 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListWorktrees after remove: %v", err)
 	}
+
 	if len(worktreesAfter) != 1 {
 		t.Fatalf("expected 1 worktree after removal, got %d", len(worktreesAfter))
 	}
@@ -281,10 +326,12 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 	if err := AddWorktree(ctx, primaryDir, wtExistingDir, "feature/login", false); err != nil {
 		t.Fatalf("AddWorktree existing branch: %v", err)
 	}
+
 	wtExistingInfo, err := Inspect(ctx, wtExistingDir)
 	if err != nil {
 		t.Fatalf("Inspect re-added worktree: %v", err)
 	}
+
 	if wtExistingInfo.Type != RepoTypeWorktree || wtExistingInfo.Branch != "feature/login" {
 		t.Fatalf("unexpected re-added worktree info: %+v", wtExistingInfo)
 	}
@@ -305,21 +352,26 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect bare repo: %v", err)
 	}
+
 	if bareInfo.Type != RepoTypeBare {
 		t.Fatalf("expected %q, got %q", RepoTypeBare, bareInfo.Type)
 	}
+
 	if bareInfo.RootDir != bareDir {
 		t.Fatalf("expected RootDir %q, got %q", bareDir, bareInfo.RootDir)
 	}
+
 	if bareInfo.CommonDir != bareDir {
 		t.Fatalf("expected CommonDir %q, got %q", bareDir, bareInfo.CommonDir)
 	}
+
 	if bareInfo.OriginDir != bareDir {
 		t.Fatalf("expected OriginDir %q, got %q", bareDir, bareInfo.OriginDir)
 	}
 
 	// 2. `.bare` worktree-hub directory (`mkdir hub && git init --bare hub/.bare`)
 	hubDir := filepath.Join(parent, "hub")
+
 	dotBareDir := filepath.Join(hubDir, ".bare")
 	if err := os.MkdirAll(dotBareDir, 0o755); err != nil {
 		t.Fatalf("mkdir dotBareDir: %v", err)
@@ -330,15 +382,19 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect .bare hub: %v", err)
 	}
+
 	if hubInfo.Type != RepoTypeBare {
 		t.Fatalf("expected %q for .bare hub, got %q", RepoTypeBare, hubInfo.Type)
 	}
+
 	if hubInfo.RootDir != hubDir {
 		t.Fatalf("expected RootDir %q, got %q", hubDir, hubInfo.RootDir)
 	}
+
 	if hubInfo.CommonDir != dotBareDir {
 		t.Fatalf("expected CommonDir %q, got %q", dotBareDir, hubInfo.CommonDir)
 	}
+
 	if hubInfo.OriginDir != hubDir {
 		t.Fatalf("expected OriginDir %q, got %q", hubDir, hubInfo.OriginDir)
 	}
@@ -357,12 +413,15 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect hub worktree: %v", err)
 	}
+
 	if mainWTInfo.Type != RepoTypeWorktree {
 		t.Fatalf("expected %q, got %q", RepoTypeWorktree, mainWTInfo.Type)
 	}
+
 	if mainWTInfo.CommonDir != dotBareDir {
 		t.Fatalf("expected CommonDir %q, got %q", dotBareDir, mainWTInfo.CommonDir)
 	}
+
 	if mainWTInfo.OriginDir != hubDir {
 		t.Fatalf("expected OriginDir %q, got %q", hubDir, mainWTInfo.OriginDir)
 	}
@@ -377,9 +436,11 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListWorktrees on .bare hub: %v", err)
 	}
+
 	if len(wts) != 3 { // .bare + main + feat
 		t.Fatalf("expected 3 worktrees on .bare hub, got %d: %+v", len(wts), wts)
 	}
+
 	if !wts[0].Bare {
 		t.Fatalf("expected first worktree entry to be bare: %+v", wts[0])
 	}
@@ -388,6 +449,7 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListBranches on .bare hub: %v", err)
 	}
+
 	if !slices.Contains(branches, "main") || !slices.Contains(branches, "feat") {
 		t.Fatalf("expected branches [main, feat], got %v", branches)
 	}
@@ -397,6 +459,7 @@ func TestInspect_BareRepoAndDotBareHub(t *testing.T) {
 	if err != nil || diffOut != "" {
 		t.Fatalf("expected empty Diff on bare hub, got %q, err=%v", diffOut, err)
 	}
+
 	statusOut, err := Status(ctx, hubDir)
 	if err != nil || statusOut != "" {
 		t.Fatalf("expected empty Status on bare hub, got %q, err=%v", statusOut, err)
@@ -411,15 +474,19 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if d, err := Diff(ctx, repoDir); err != nil || d != "" {
 		t.Fatalf("expected empty Diff on plain dir, got %q, err=%v", d, err)
 	}
+
 	if s, err := Status(ctx, repoDir); err != nil || s != "" {
 		t.Fatalf("expected empty Status on plain dir, got %q, err=%v", s, err)
 	}
+
 	if _, err := ListWorktrees(ctx, repoDir); !errors.Is(err, ErrNotGitRepo) {
 		t.Fatalf("expected ErrNotGitRepo from ListWorktrees, got %v", err)
 	}
+
 	if _, err := ListBranches(ctx, repoDir); !errors.Is(err, ErrNotGitRepo) {
 		t.Fatalf("expected ErrNotGitRepo from ListBranches, got %v", err)
 	}
+
 	if err := SwitchBranch(ctx, repoDir, "main", false); !errors.Is(err, ErrNotGitRepo) {
 		t.Fatalf("expected ErrNotGitRepo from SwitchBranch, got %v", err)
 	}
@@ -432,10 +499,12 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if err := SwitchBranch(ctx, repoDir, "develop", true); err != nil {
 		t.Fatalf("SwitchBranch create: %v", err)
 	}
+
 	info, err := Inspect(ctx, repoDir)
 	if err != nil {
 		t.Fatalf("Inspect after SwitchBranch: %v", err)
 	}
+
 	if info.Branch != "develop" {
 		t.Fatalf("expected branch develop, got %q", info.Branch)
 	}
@@ -444,10 +513,12 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if err := SwitchBranch(ctx, repoDir, "main", false); err != nil {
 		t.Fatalf("SwitchBranch existing: %v", err)
 	}
+
 	info, err = Inspect(ctx, repoDir)
 	if err != nil {
 		t.Fatalf("Inspect after SwitchBranch back: %v", err)
 	}
+
 	if info.Branch != "main" {
 		t.Fatalf("expected branch main, got %q", info.Branch)
 	}
@@ -456,6 +527,7 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repoDir, "app.txt"), []byte("line 1\nline 2\n"), 0o644); err != nil {
 		t.Fatalf("write app.txt: %v", err)
 	}
+
 	if err := os.WriteFile(filepath.Join(repoDir, "untracked.txt"), []byte("new\n"), 0o644); err != nil {
 		t.Fatalf("write untracked.txt: %v", err)
 	}
@@ -464,6 +536,7 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Diff: %v", err)
 	}
+
 	if !strings.Contains(diffOut, "+line 2") {
 		t.Fatalf("expected diff to contain '+line 2', got:\n%s", diffOut)
 	}
@@ -472,6 +545,7 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
+
 	if !strings.Contains(statusOut, "M app.txt") || !strings.Contains(statusOut, "?? untracked.txt") {
 		t.Fatalf("unexpected Status output:\n%s", statusOut)
 	}

@@ -158,6 +158,7 @@ func (m *manager) SetRestricted(restricted bool) {
 func (m *manager) Restricted() bool {
 	m.restMu.RLock()
 	defer m.restMu.RUnlock()
+
 	return m.restricted
 }
 
@@ -185,12 +186,15 @@ func (m *manager) readFromFile(path string) (api.SandboxSettings, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return api.SandboxSettings{}, nil
 		}
+
 		return api.SandboxSettings{}, fmt.Errorf("sandboxcfg: read %q: %w", path, err)
 	}
+
 	var settings api.SandboxSettings
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return api.SandboxSettings{}, fmt.Errorf("sandboxcfg: parse %q: %w", path, err)
 	}
+
 	return settings, nil
 }
 
@@ -224,12 +228,15 @@ func (m *manager) Get(scope api.PermissionScope) (api.SandboxSettings, error) {
 	if err != nil {
 		return api.SandboxSettings{}, err
 	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
 	settings, err := m.readFromFile(path)
 	if err != nil {
 		return api.SandboxSettings{}, err
 	}
+
 	return settings.Clone(), nil
 }
 
@@ -241,6 +248,7 @@ func (m *manager) Set(scope api.PermissionScope, settings api.SandboxSettings) e
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return m.writeToFile(path, scope, settings.Clone())
 }
 
@@ -250,32 +258,38 @@ func deduplicate(values []string) []string {
 	}
 	seen := make(map[string]struct{}, len(values))
 	var out []string
+
 	for _, v := range values {
 		v = strings.TrimSpace(v)
 		if v == "" {
 			continue
 		}
+
 		if _, ok := seen[v]; !ok {
 			seen[v] = struct{}{}
 			out = append(out, v)
 		}
 	}
+
 	return out
 }
 
 func deduplicateLower(values []string) []string {
 	seen := make(map[string]struct{}, len(values))
 	var out []string
+
 	for _, v := range values {
 		v = strings.ToLower(strings.TrimSpace(v))
 		if v == "" {
 			continue
 		}
+
 		if _, ok := seen[v]; !ok {
 			seen[v] = struct{}{}
 			out = append(out, v)
 		}
 	}
+
 	return out
 }
 
@@ -284,5 +298,6 @@ func unionDedup(groups ...[]string) []string {
 	for _, g := range groups {
 		all = append(all, g...)
 	}
+
 	return deduplicate(all)
 }

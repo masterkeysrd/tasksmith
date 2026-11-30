@@ -22,6 +22,7 @@ func resolveReadTarget(sb sandbox.Sandbox, g *shellguard.Guard, rawPath string) 
 	if rel, err := sb.FS().ResolvePath(resolved); err == nil {
 		return rel, safety, nil
 	}
+
 	return filepath.ToSlash(resolved), safety, nil
 }
 
@@ -29,6 +30,7 @@ func withPathPosture(g *shellguard.Guard, p *tools.Plan, target string) *tools.P
 	inside, protected := g.PathPosture(target)
 	p.InsideWorkspace = &inside
 	p.ProtectedPath = protected
+
 	return p
 }
 
@@ -44,10 +46,12 @@ func (t *viewTool) Prepare(_ context.Context, in api.ViewInput) (*tools.Plan, er
 	if strings.TrimSpace(in.Path) == "" {
 		return nil, fmt.Errorf("%w: path is required", std.ErrInvalidArgument)
 	}
+
 	target, safety, err := resolveReadTarget(t.sandbox, t.guard, in.Path)
 	if err != nil {
 		return nil, err
 	}
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolView,
 		Action:   api.ActionRead,
@@ -69,11 +73,13 @@ func (t *viewTool) Execute(ctx context.Context, in api.ViewInput) (api.ViewOutpu
 	if err != nil {
 		return api.ViewOutput{}, err
 	}
+
 	if res.Media != nil {
 		if t.supportsModality != nil {
 			if modelID, supported := t.supportsModality(res.Media.Modality); !supported {
 				msg := fmt.Sprintf("Cannot view %s (%s, %s): active model %q does not support %s input.",
 					res.Path, res.Media.MIMEType, format.Bytes(res.Media.ByteSize), modelID, res.Media.Modality)
+
 				return api.ViewOutput{
 					Path:     res.Path,
 					Content:  msg,
@@ -86,6 +92,7 @@ func (t *viewTool) Execute(ctx context.Context, in api.ViewInput) (api.ViewOutpu
 				}, nil
 			}
 		}
+
 		hash := res.Hash
 		if t.mediaStore != nil {
 			storedHash, _, err := t.mediaStore.Put(ctx, res.Media.Data)
@@ -94,6 +101,7 @@ func (t *viewTool) Execute(ctx context.Context, in api.ViewInput) (api.ViewOutpu
 			}
 			hash = storedHash
 		}
+
 		return api.ViewOutput{
 			Path:     res.Path,
 			Content:  media.FormatViewSummary(res.Path, res.Media.MIMEType, res.Media.ByteSize, res.Media.Pages),
@@ -104,6 +112,7 @@ func (t *viewTool) Execute(ctx context.Context, in api.ViewInput) (api.ViewOutpu
 			Pages:    res.Media.Pages,
 		}, nil
 	}
+
 	return api.ViewOutput{
 		Path:       res.Path,
 		Content:    res.Numbered,
@@ -126,10 +135,12 @@ func (t *lsTool) Prepare(_ context.Context, in api.LsInput) (*tools.Plan, error)
 	if strings.TrimSpace(rawPath) == "" {
 		rawPath = "."
 	}
+
 	target, safety, err := resolveReadTarget(t.sandbox, t.guard, rawPath)
 	if err != nil {
 		return nil, err
 	}
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolLS,
 		Action:   api.ActionRead,
@@ -153,6 +164,7 @@ func (t *lsTool) Execute(ctx context.Context, in api.LsInput) (api.LsOutput, err
 	if err != nil {
 		return api.LsOutput{}, err
 	}
+
 	entries := make([]api.LsEntry, 0, len(res.Entries))
 	for _, e := range res.Entries {
 		entries = append(entries, api.LsEntry{
@@ -162,6 +174,7 @@ func (t *lsTool) Execute(ctx context.Context, in api.LsInput) (api.LsOutput, err
 			Size:  e.Size,
 		})
 	}
+
 	return api.LsOutput{
 		Path:      res.Path,
 		Entries:   entries,
@@ -179,14 +192,17 @@ func (t *globTool) Prepare(_ context.Context, in api.GlobInput) (*tools.Plan, er
 	if strings.TrimSpace(in.Pattern) == "" {
 		return nil, fmt.Errorf("%w: pattern is required", std.ErrInvalidArgument)
 	}
+
 	rawPath := in.Path
 	if strings.TrimSpace(rawPath) == "" {
 		rawPath = "."
 	}
+
 	target, safety, err := resolveReadTarget(t.sandbox, t.guard, rawPath)
 	if err != nil {
 		return nil, err
 	}
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolGlob,
 		Action:   api.ActionRead,
@@ -209,6 +225,7 @@ func (t *globTool) Execute(ctx context.Context, in api.GlobInput) (api.GlobOutpu
 	if err != nil {
 		return api.GlobOutput{}, err
 	}
+
 	return api.GlobOutput{
 		Pattern:   res.Pattern,
 		Path:      res.Path,
@@ -227,14 +244,17 @@ func (t *grepTool) Prepare(_ context.Context, in api.GrepInput) (*tools.Plan, er
 	if strings.TrimSpace(in.Pattern) == "" {
 		return nil, fmt.Errorf("%w: pattern is required", std.ErrInvalidArgument)
 	}
+
 	rawPath := in.Path
 	if strings.TrimSpace(rawPath) == "" {
 		rawPath = "."
 	}
+
 	target, safety, err := resolveReadTarget(t.sandbox, t.guard, rawPath)
 	if err != nil {
 		return nil, err
 	}
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolGrep,
 		Action:   api.ActionRead,
@@ -259,6 +279,7 @@ func (t *grepTool) Execute(ctx context.Context, in api.GrepInput) (api.GrepOutpu
 	if err != nil {
 		return api.GrepOutput{}, err
 	}
+
 	matches := make([]api.GrepMatch, 0, len(res.Matches))
 	for _, m := range res.Matches {
 		matches = append(matches, api.GrepMatch{
@@ -270,6 +291,7 @@ func (t *grepTool) Execute(ctx context.Context, in api.GrepInput) (api.GrepOutpu
 			After:  m.After,
 		})
 	}
+
 	return api.GrepOutput{
 		Pattern:   res.Pattern,
 		Matches:   matches,
@@ -297,6 +319,7 @@ func (t *writeTool) Prepare(ctx context.Context, in api.WriteInput) (*tools.Plan
 	preview.Diff = capToolDiff(preview.Diff)
 	t.prepared.Store(&preview)
 	_, safety := t.guard.EvaluatePath(res.Path, api.ActionWrite)
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolWrite,
 		Action:   api.ActionWrite,
@@ -318,10 +341,12 @@ func capToolDiff(diffStr string) string {
 	if diffStr == "" {
 		return ""
 	}
+
 	lines := strutils.CountLines(diffStr)
 	if len(diffStr) <= maxToolDiffBytes && lines <= maxToolDiffLines {
 		return diffStr
 	}
+
 	return fmt.Sprintf("[diff omitted: %d bytes (%d lines) exceeds limit]", len(diffStr), lines)
 }
 
@@ -336,6 +361,7 @@ func (t *writeTool) Execute(ctx context.Context, in api.WriteInput) (api.WriteOu
 	if err != nil {
 		return api.WriteOutput{}, err
 	}
+
 	return api.WriteOutput{
 		Path:         res.Path,
 		Created:      res.Created,
@@ -370,6 +396,7 @@ func (t *editTool) Prepare(ctx context.Context, in api.EditInput) (*tools.Plan, 
 	preview.Diff = capToolDiff(preview.Diff)
 	t.prepared.Store(&preview)
 	_, safety := t.guard.EvaluatePath(res.Path, api.ActionWrite)
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolEdit,
 		Action:   api.ActionWrite,
@@ -395,6 +422,7 @@ func (t *editTool) Execute(ctx context.Context, in api.EditInput) (api.EditOutpu
 	if err != nil {
 		return api.EditOutput{}, err
 	}
+
 	return api.EditOutput{
 		Path:         res.Path,
 		Replacements: res.Replacements,
@@ -421,6 +449,7 @@ func (t *removeTool) Prepare(ctx context.Context, in api.RemoveInput) (*tools.Pl
 		return nil, err
 	}
 	_, safety := t.guard.EvaluatePath(res.Path, api.ActionDelete)
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName:   ToolRemove,
 		Action:     api.ActionDelete,
@@ -443,6 +472,7 @@ func (t *removeTool) Execute(ctx context.Context, in api.RemoveInput) (api.Remov
 	if err != nil {
 		return api.RemoveOutput{}, err
 	}
+
 	return api.RemoveOutput{
 		Path:       res.Path,
 		Deletions:  res.Deletions,

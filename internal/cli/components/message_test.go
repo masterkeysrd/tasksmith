@@ -23,6 +23,7 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 	} {
 		t.Run(string(test.role), func(t *testing.T) {
 			render := renderComponent(t, 100)
+
 			message := store.Message{
 				ID:   "message",
 				Role: test.role,
@@ -77,11 +78,13 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 			},
 		},
 	}
+
 	before, err := json.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := render(Message(MessageProps{Message: message}))
+
 	end := 0
 	for _, expected := range []string{
 		"Before the tool.",
@@ -95,13 +98,16 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 		}
 		end += index + len(expected)
 	}
+
 	if strings.Contains(got, "**") || strings.Contains(got, "not visible") {
 		t.Fatalf("markdown markup or thought signature leaked into output: %q", got)
 	}
+
 	after, err := json.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if string(before) != string(after) {
 		t.Fatal("message rendering mutated the view model")
 	}
@@ -120,6 +126,7 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 			Args: map[string]any{"name": "prod-v2"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "○ Calling custom_deploy (prod-v2)") {
 		t.Fatalf("unexpected custom tool running output: %q", got)
@@ -133,6 +140,7 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 		ToolCallID: "custom-1",
 		Name:       "custom_deploy",
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "● Called custom_deploy (prod-v2)") {
 		t.Fatalf("unexpected custom tool completed output: %q", got)
@@ -155,6 +163,7 @@ func TestWarningNoticeStyle(t *testing.T) {
 			env.Mount(container)
 			kitex.Render(Notice(store.NoticeData{Text: "Warning: example", Severity: tc.severity}), container)
 			env.Flush()
+
 			frame := env.Backend.LastFrame().Surface
 			if frame == nil || !strings.Contains(env.DumpText(), "Warning: example") {
 				t.Fatal("notice was not rendered")
@@ -165,12 +174,14 @@ func TestWarningNoticeStyle(t *testing.T) {
 					cell := frame.CellAt(x, y)
 					if cell.Content == "│" {
 						found = true
+
 						if cell.Fg != theme.Get().Color.Border.Warning {
 							t.Errorf("border color = %v, want %v", cell.Fg, theme.Get().Color.Border.Warning)
 						}
 					}
 				}
 			}
+
 			if found != tc.border {
 				t.Fatalf("warning border = %v, want %v; output: %q", found, tc.border, env.DumpText())
 			}
@@ -180,12 +191,21 @@ func TestWarningNoticeStyle(t *testing.T) {
 
 func TestWarningNoticeWraps(t *testing.T) {
 	render := renderComponent(t, 24)
-	got := render(Notice(store.NoticeData{Text: "Warning: temperature is unsupported by this model", Severity: store.NoticeSeverityWarning}))
+
+	got := render(
+		Notice(
+			store.NoticeData{
+				Text:     "Warning: temperature is unsupported by this model",
+				Severity: store.NoticeSeverityWarning,
+			},
+		),
+	)
 	for _, part := range []string{"Warning:", "temperature", "unsupported", "model"} {
 		if !strings.Contains(got, part) {
 			t.Fatalf("warning lost %q at narrow width: %q", part, got)
 		}
 	}
+
 	if strings.Count(got, "│") < 2 {
 		t.Fatalf("wrapped warning is missing its border: %q", got)
 	}
@@ -244,6 +264,7 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 		EndLine:    29,
 		TotalLines: 100,
 	}
+
 	outData, err := json.Marshal(viewOut)
 	if err != nil {
 		t.Fatal(err)
@@ -268,29 +289,36 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 
 	// 1. Wide render (width 120): full path and suffix visible
 	renderWide := renderComponent(t, 120)
+
 	gotWide := renderWide(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(gotWide, "● Read") {
 		t.Fatalf("expected '● Read', got %q", gotWide)
 	}
+
 	if !strings.Contains(gotWide, "internal/repl/components/message_tools.go") {
 		t.Fatalf("expected full path, got %q", gotWide)
 	}
+
 	if !strings.Contains(gotWide, "(lines 10-29 of 100)") {
 		t.Fatalf("expected line range suffix, got %q", gotWide)
 	}
 
 	// 2. Narrow render (width 60): directory prefix truncated with ellipsis, filename & suffix intact
 	renderNarrow := renderComponent(t, 60)
+
 	gotNarrow := renderNarrow(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(gotNarrow, "● Read") {
 		t.Fatalf("expected '● Read', got %q", gotNarrow)
 	}
+
 	if !strings.Contains(gotNarrow, "/message_tools.go") {
 		t.Fatalf("expected filename '/message_tools.go' to remain intact, got %q", gotNarrow)
 	}
+
 	if !strings.Contains(gotNarrow, "(lines 10-29 of 100)") {
 		t.Fatalf("expected suffix '(lines 10-29 of 100)' to remain intact, got %q", gotNarrow)
 	}
+
 	if !strings.Contains(gotNarrow, "…") {
 		t.Fatalf("expected ellipsis '…' in truncated directory prefix, got %q", gotNarrow)
 	}
@@ -308,6 +336,7 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 		},
 	}
 	render := renderComponent(t, 100)
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Listing") || !strings.Contains(got, "src") || !strings.Contains(got, "(recursive)") {
 		t.Fatalf("unexpected ls running output: %q", got)
@@ -319,6 +348,7 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 		Entries:   make([]api.LsEntry, 11),
 		Truncated: true,
 	}
+
 	outData, err := json.Marshal(lsOut)
 	if err != nil {
 		t.Fatal(err)
@@ -339,6 +369,7 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Listed") || !strings.Contains(got, "(11 entries, recursive, truncated)") {
 		t.Fatalf("unexpected ls succeeded output: %q", got)
@@ -349,6 +380,7 @@ func TestGlobToolWidget(t *testing.T) {
 	globOut := api.GlobOutput{
 		Matches: []string{"a.go", "b.go", "c.go"},
 	}
+
 	outData, err := json.Marshal(globOut)
 	if err != nil {
 		t.Fatal(err)
@@ -371,14 +403,17 @@ func TestGlobToolWidget(t *testing.T) {
 		},
 	}
 	render := renderComponent(t, 100)
+
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
-	if !strings.Contains(got, "● Matched *.go in") || !strings.Contains(got, "src") || !strings.Contains(got, "(3 files)") {
+	if !strings.Contains(got, "● Matched *.go in") || !strings.Contains(got, "src") ||
+		!strings.Contains(got, "(3 files)") {
 		t.Fatalf("unexpected glob output: %q", got)
 	}
 
 	// Single file match
 	globOutSingle := api.GlobOutput{Matches: []string{"a.go"}}
 	tool.Response.StructuredContent, _ = json.Marshal(globOutSingle)
+
 	got = render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "(1 file)") {
 		t.Fatalf("expected '(1 file)', got %q", got)
@@ -390,6 +425,7 @@ func TestGrepToolWidget(t *testing.T) {
 		Matches:   make([]api.GrepMatch, 8),
 		Truncated: true,
 	}
+
 	outData, err := json.Marshal(grepOut)
 	if err != nil {
 		t.Fatal(err)
@@ -412,14 +448,17 @@ func TestGrepToolWidget(t *testing.T) {
 		},
 	}
 	render := renderComponent(t, 100)
+
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
-	if !strings.Contains(got, "● Searched \"TODO\" (*.go) in") || !strings.Contains(got, "pkg") || !strings.Contains(got, "(8 matches, truncated)") {
+	if !strings.Contains(got, "● Searched \"TODO\" (*.go) in") || !strings.Contains(got, "pkg") ||
+		!strings.Contains(got, "(8 matches, truncated)") {
 		t.Fatalf("unexpected grep output: %q", got)
 	}
 
 	// 0 matches
 	grepOutZero := api.GrepOutput{Matches: []api.GrepMatch{}}
 	tool.Response.StructuredContent, _ = json.Marshal(grepOutZero)
+
 	got = render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "(0 matches)") {
 		t.Fatalf("expected '(0 matches)', got %q", got)
@@ -447,13 +486,16 @@ func TestFailedToolCallErrorSubline(t *testing.T) {
 		},
 	}
 	render := renderComponent(t, 100)
+
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "● Read") || !strings.Contains(got, "missing.txt") {
 		t.Fatalf("expected header line, got %q", got)
 	}
+
 	if !strings.Contains(got, "  ⎿  ✗ open missing.txt: no such file or directory") {
 		t.Fatalf("expected error sub-line, got %q", got)
 	}
+
 	if strings.Contains(got, "goroutine stack trace") {
 		t.Fatalf("expected only first line of error in sub-line, got %q", got)
 	}
@@ -472,6 +514,7 @@ func TestWriteToolWidget(t *testing.T) {
 			Args: map[string]any{"path": "pkg/newfile.go"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Writing") || !strings.Contains(got, "newfile.go") {
 		t.Fatalf("unexpected write running output: %q", got)
@@ -496,6 +539,7 @@ func TestWriteToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Wrote") || !strings.Contains(got, "(+15 -3)") {
 		t.Fatalf("unexpected write succeeded output: %q", got)
@@ -504,6 +548,7 @@ func TestWriteToolWidget(t *testing.T) {
 	// Succeeded additions only (+42)
 	outAdd := api.WriteOutput{Path: "pkg/newfile.go", Additions: 42}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outAdd)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(+42)") {
 		t.Fatalf("expected '(+42)', got %q", got)
@@ -512,6 +557,7 @@ func TestWriteToolWidget(t *testing.T) {
 	// Succeeded deletions only (-7)
 	outDel := api.WriteOutput{Path: "pkg/newfile.go", Deletions: 7}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outDel)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(-7)") {
 		t.Fatalf("expected '(-7)', got %q", got)
@@ -531,6 +577,7 @@ func TestEditToolWidget(t *testing.T) {
 			Args: map[string]any{"path": "src/main.go"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Editing") || !strings.Contains(got, "main.go") {
 		t.Fatalf("unexpected edit running output: %q", got)
@@ -556,8 +603,10 @@ func TestEditToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
-	if !strings.Contains(got, "● Edited") || !strings.Contains(got, "(+3 -2)") || strings.Contains(got, "replacements") {
+	if !strings.Contains(got, "● Edited") || !strings.Contains(got, "(+3 -2)") ||
+		strings.Contains(got, "replacements") {
 		t.Fatalf("unexpected single replacement output: %q", got)
 	}
 
@@ -569,6 +618,7 @@ func TestEditToolWidget(t *testing.T) {
 		Deletions:    5,
 	}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outMulti)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(+10 -5, 4 replacements)") {
 		t.Fatalf("expected '(+10 -5, 4 replacements)', got %q", got)
@@ -580,6 +630,7 @@ func TestEditToolWidget(t *testing.T) {
 		Replacements: 3,
 	}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outReplOnly)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(3 replacements)") {
 		t.Fatalf("expected '(3 replacements)', got %q", got)
@@ -599,6 +650,7 @@ func TestRemoveToolWidget(t *testing.T) {
 			Args: map[string]any{"path": "temp.txt"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Removing") || !strings.Contains(got, "temp.txt") {
 		t.Fatalf("unexpected remove running output: %q", got)
@@ -622,6 +674,7 @@ func TestRemoveToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Removed") || !strings.Contains(got, "(-25)") {
 		t.Fatalf("unexpected remove succeeded output: %q", got)
@@ -645,10 +698,12 @@ func TestBashToolWidget(t *testing.T) {
 			},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Running Run frontend tests") {
 		t.Fatalf("expected running header with description, got %q", got)
 	}
+
 	if !strings.Contains(got, "⎿") || !strings.Contains(got, "npm test") || !strings.Contains(got, "(in frontend)") {
 		t.Fatalf("expected command line with dir, got %q", got)
 	}
@@ -672,6 +727,7 @@ func TestBashToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Ran Run frontend tests") || !strings.Contains(got, "(1.5s)") {
 		t.Fatalf("unexpected bash succeeded output: %q", got)
@@ -684,6 +740,7 @@ func TestBashToolWidget(t *testing.T) {
 		Status:     "failed",
 	}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outFail)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(exit 1, 250ms)") {
 		t.Fatalf("expected exit code and duration, got %q", got)
@@ -695,6 +752,7 @@ func TestBashToolWidget(t *testing.T) {
 		Status: "running",
 	}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outBg)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "○ Running Run frontend tests") || !strings.Contains(got, "(background: task-bg-123)") {
 		t.Fatalf("expected background task output, got %q", got)
@@ -713,10 +771,12 @@ func TestBashToolWidget(t *testing.T) {
 			},
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolMultiline}))
 	if !strings.Contains(got, "○ Running Multi line desc") {
 		t.Fatalf("expected sanitized multi-line description, got %q", got)
 	}
+
 	if !strings.Contains(got, "echo 1 echo 2") {
 		t.Fatalf("expected sanitized multi-line command, got %q", got)
 	}
@@ -735,6 +795,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 			Args: map[string]any{"url": "https://example.com/api/data"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Fetching") || !strings.Contains(got, "https://example.com/api/data") {
 		t.Fatalf("unexpected web_fetch running output: %q", got)
@@ -759,6 +820,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Fetched") || !strings.Contains(got, "(200, application/json)") {
 		t.Fatalf("unexpected web_fetch succeeded output: %q", got)
@@ -767,6 +829,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 	// Status code only
 	outCodeOnly := api.WebFetchOutput{StatusCode: 204}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outCodeOnly)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(204)") {
 		t.Fatalf("expected '(204)', got %q", got)
@@ -775,6 +838,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 	// HTTP 404 (error status)
 	outErr := api.WebFetchOutput{StatusCode: 404}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outErr)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(404)") {
 		t.Fatalf("expected '(404)', got %q", got)
@@ -786,6 +850,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 		ContentType: "text/html; charset=utf-8",
 	}
 	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outCharset)
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(200, text/html)") {
 		t.Fatalf("expected '(200, text/html)', got %q", got)
@@ -805,10 +870,12 @@ func TestWebSearchToolWidget(t *testing.T) {
 			Args: map[string]any{"query": "go generics"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Searching") || !strings.Contains(got, "go generics") {
 		t.Fatalf("unexpected web_search running output: %q", got)
 	}
+
 	if strings.Contains(got, "results)") {
 		t.Fatalf("running web_search should not show a result count: %q", got)
 	}
@@ -834,6 +901,7 @@ func TestWebSearchToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Searched") || !strings.Contains(got, "(2 results)") {
 		t.Fatalf("unexpected web_search succeeded output: %q", got)
@@ -842,6 +910,7 @@ func TestWebSearchToolWidget(t *testing.T) {
 	// Empty result set
 	emptyOut, _ := json.Marshal(api.WebSearchOutput{Query: "go generics"})
 	toolSucceeded.Response.StructuredContent = emptyOut
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(0 results)") {
 		t.Fatalf("expected '(0 results)', got %q", got)
@@ -864,6 +933,7 @@ func TestWebSearchToolWidget(t *testing.T) {
 			IsError:    true,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: failed}))
 	if !strings.Contains(got, "● Searched") || !strings.Contains(got, "go   generics") {
 		t.Fatalf("unexpected failed web_search output: %q", got)
@@ -883,6 +953,7 @@ func TestDownloadToolWidget(t *testing.T) {
 			Args: map[string]any{"path": "build/binary.tar.gz"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Downloading") || !strings.Contains(got, "binary.tar.gz") {
 		t.Fatalf("unexpected download running output: %q", got)
@@ -906,6 +977,7 @@ func TestDownloadToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "● Downloaded") || !strings.Contains(got, "(2 MB)") {
 		t.Fatalf("unexpected download succeeded output: %q", got)
@@ -925,6 +997,7 @@ func TestTasksToolWidget(t *testing.T) {
 			Args: map[string]any{"action": "list"},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolList}))
 	if !strings.Contains(got, "○ Listing tasks") {
 		t.Fatalf("expected '○ Listing tasks', got %q", got)
@@ -940,6 +1013,7 @@ func TestTasksToolWidget(t *testing.T) {
 		Name:              "tasks",
 		StructuredContent: outData,
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolList}))
 	if !strings.Contains(got, "● Listed tasks (3 tasks)") {
 		t.Fatalf("expected '● Listed tasks (3 tasks)', got %q", got)
@@ -962,6 +1036,7 @@ func TestTasksToolWidget(t *testing.T) {
 			StructuredContent: []byte(`{"status":"running"}`),
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolStatus}))
 	if !strings.Contains(got, "● Checked task t-101 (running)") {
 		t.Fatalf("expected checked task output, got %q", got)
@@ -984,6 +1059,7 @@ func TestTasksToolWidget(t *testing.T) {
 			StructuredContent: []byte(`{"status":"canceled"}`),
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolKill}))
 	if !strings.Contains(got, "● Killed task t-101 (canceled)") {
 		t.Fatalf("expected killed task output, got %q", got)
@@ -1005,6 +1081,7 @@ func TestTasksToolWidget(t *testing.T) {
 			Name:       "tasks",
 		},
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolInput}))
 	if !strings.Contains(got, "● Sent input to t-101") {
 		t.Fatalf("expected sent input output, got %q", got)
@@ -1030,6 +1107,7 @@ func TestTodosToolWidget(t *testing.T) {
 			},
 		},
 	}
+
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Updating todos (1 done, 1 in progress, 1 pending)") {
 		t.Fatalf("expected '○ Updating todos (1 done, 1 in progress, 1 pending)', got %q", got)
@@ -1051,6 +1129,7 @@ func TestTodosToolWidget(t *testing.T) {
 		Name:              "todos",
 		StructuredContent: outData,
 	}
+
 	got = render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "● Updated todos (1 done, 1 in progress, 1 pending)") {
 		t.Fatalf("expected '● Updated todos (1 done, 1 in progress, 1 pending)', got %q", got)
@@ -1069,13 +1148,16 @@ func TestTimelineEventBashCommand(t *testing.T) {
 				Output:   "hello",
 			},
 		}
+
 		got := render(TimelineEvent(entry))
 		if !strings.Contains(got, "! echo hello") {
 			t.Fatalf("expected header '! echo hello', got %q", got)
 		}
+
 		if !strings.Contains(got, "⎿  hello") {
 			t.Fatalf("expected body with prefix '⎿  hello', got %q", got)
 		}
+
 		if strings.Contains(got, "exit") {
 			t.Fatalf("did not expect exit code for exit_code=0, got %q", got)
 		}
@@ -1092,10 +1174,12 @@ func TestTimelineEventBashCommand(t *testing.T) {
 				Output:   "ls: /nonexistent: No such file or directory",
 			},
 		}
+
 		got := render(TimelineEvent(entry))
 		if !strings.Contains(got, "! ls /nonexistent (exit 1)") {
 			t.Fatalf("expected header '! ls /nonexistent (exit 1)', got %q", got)
 		}
+
 		if !strings.Contains(got, "⎿  ls: /nonexistent: No such file or directory") {
 			t.Fatalf("expected output body, got %q", got)
 		}
@@ -1112,10 +1196,12 @@ func TestTimelineEventBashCommand(t *testing.T) {
 				Output:   "",
 			},
 		}
+
 		got := render(TimelineEvent(entry))
 		if !strings.Contains(got, "! false (exit 1)") {
 			t.Fatalf("expected header '! false (exit 1)', got %q", got)
 		}
+
 		if !strings.Contains(got, "⎿  (no output)") {
 			t.Fatalf("expected '(no output)', got %q", got)
 		}
@@ -1142,10 +1228,12 @@ func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
 			},
 		},
 	}
+
 	got := render(Message(MessageProps{Message: msg}))
 	if !strings.Contains(got, "composer.go") {
 		t.Fatalf("expected rendered attachment pill label 'composer.go', got %q", got)
 	}
+
 	if strings.Contains(got, "@composer.go") {
 		t.Fatalf("expected raw @composer.go to be replaced with pill in %q", got)
 	}

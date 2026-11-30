@@ -26,12 +26,16 @@ func (r *Registry) registerStatusLineCommands() {
 
 func (r *Registry) handleStatusLine(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("/statusline does not accept arguments; edit %s directly to configure it non-interactively", "statusline.json")
+		return fmt.Errorf(
+			"/statusline does not accept arguments; edit %s directly to configure it non-interactively",
+			"statusline.json",
+		)
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: StatusLineEditor,
 	})
+
 	return nil
 }
 
@@ -57,11 +61,13 @@ func statusLineEditorSegments(rows [][]store.StatusLineSegmentID) []store.Status
 	for _, row := range rows {
 		segments = append(segments, row...)
 	}
+
 	for _, segment := range statusLineSegmentLabels {
 		if !slices.Contains(segments, segment.id) {
 			segments = append(segments, segment.id)
 		}
 	}
+
 	return segments
 }
 
@@ -71,6 +77,7 @@ func statusLineSegmentPosition(rows [][]store.StatusLineSegmentID, id store.Stat
 			return r, i
 		}
 	}
+
 	return -1, -1
 }
 
@@ -95,6 +102,7 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 		cfg := draft()
 		cfg.Rows = slices.Clone(cfg.Rows)
 		row, index := statusLineSegmentPosition(cfg.Rows, id)
+
 		switch {
 		case k.MatchString("esc", "escape"):
 			if _, err := st.ApplyStatusLine(original.Current); err != nil {
@@ -103,6 +111,7 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 			}
 			st.RemoveSlot(slotID)
 			st.AppendCommandOutput("/statusline", "Exited /statusline without saving.")
+
 			return
 		case k.MatchString("space", "enter", "t"):
 			if row < 0 {
@@ -118,10 +127,12 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 			if row < 0 {
 				return
 			}
+
 			target := index + 1
 			if k.MatchString("left", "h") {
 				target = index - 1
 			}
+
 			if target < 0 || target >= len(cfg.Rows[row]) {
 				return
 			}
@@ -143,16 +154,19 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 				st.AppendError("/statusline", "Failed to save statusline.json: "+err.Error())
 				return
 			}
+
 			msg := "Status line saved to statusline.json."
 			if len(dropped) > 0 {
 				msg += " Ignored entries: " + strings.Join(dropped, ", ") + "."
 			}
 			st.RemoveSlot(slotID)
 			st.AppendCommandOutput("/statusline", msg)
+
 			return
 		default:
 			return
 		}
+
 		if _, err := st.ApplyStatusLine(cfg); err != nil {
 			st.AppendError("/statusline", "Failed to preview status line: "+err.Error())
 			return
@@ -174,15 +188,18 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
 	compactStyle := style.S().Foreground(scheme.Color.Mode.Plan)
+
 	var diagnostics trail.Node
 	if len(issues.Current) > 0 {
 		diagnostics = trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{
 			Style: style.S().Foreground(scheme.Color.Text.Warning).OverflowWrap(style.OverflowWrapAnywhere),
 		}, trail.Text("Ignored entries: "+strings.Join(issues.Current, ", "))))
 	}
-	return trail.Box(trail.BoxProps{
-		Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-	},
+
+	return trail.Box(
+		trail.BoxProps{
+			Style: style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
+		},
 		trail.Box(trail.BoxProps{Style: titleStyle}, trail.Text("Status line configuration")),
 		diagnostics,
 		uicomponents.OptionList(uicomponents.OptionListProps{
@@ -194,10 +211,14 @@ var StatusLineEditor = trail.FC("StatusLineEditor", func(slotID string) trail.No
 				if row < 0 {
 					return "Disabled"
 				}
+
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		trail.Box(trail.BoxProps{Style: compactStyle}, trail.Text(fmt.Sprintf("compact: %s (c to toggle)", onOff(draft().Compact)))),
+		trail.Box(
+			trail.BoxProps{Style: compactStyle},
+			trail.Text(fmt.Sprintf("compact: %s (c to toggle)", onOff(draft().Compact))),
+		),
 		uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{
 			Bindings: []uicomponents.KeyBinding{
 				{Key: "↑/↓", Label: "Select"},
@@ -216,5 +237,6 @@ func onOff(v bool) string {
 	if v {
 		return "on"
 	}
+
 	return "off"
 }

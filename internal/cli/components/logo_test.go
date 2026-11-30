@@ -21,6 +21,7 @@ func TestMascotMark(t *testing.T) {
 		{R: 26, G: 188, B: 156, A: 255},
 		{R: 255, G: 95, B: 95, A: 255},
 	}
+
 	for _, tt := range []struct {
 		pose mascotPose
 		rows [3]string
@@ -32,18 +33,23 @@ func TestMascotMark(t *testing.T) {
 		{mascotLeft, [3]string{"▜████████▛", "▛█▜█", "▟▛▀▀▜▙"}},
 		{mascotRight, [3]string{"▜████████▛", "█▛█▜", "▟▛▀▀▜▙"}},
 	} {
-		text := env.Render(trail.Box(trail.BoxProps{Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow)},
-			mascotMark(tt.pose), trail.Span(trail.SpanProps{}, trail.Text("TaskSmith")),
-		))
+		text := env.Render(
+			trail.Box(trail.BoxProps{Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow)},
+				mascotMark(tt.pose), trail.Span(trail.SpanProps{}, trail.Text("TaskSmith")),
+			),
+		)
+
 		lines := testutils.TrimmedLines(text)
 		if len(lines) != 3 || env.Backend.LastFrame().Surface.CellAt(16, 0).Content != "T" {
 			t.Fatalf("pose %d changed banner dimensions:\n%s", tt.pose, text)
 		}
 		frame := env.Backend.LastFrame().Surface
+
 		for y, row := range lines {
 			if !strings.Contains(row, tt.rows[y]) {
 				t.Fatalf("pose %d row %d missing %q:\n%s", tt.pose, y, tt.rows[y], text)
 			}
+
 			if got := frame.CellAt(6, y).Fg; got != wantColors[y] {
 				t.Errorf("pose %d row %d foreground = %v, want %v", tt.pose, y, got, wantColors[y])
 			}
@@ -72,12 +78,17 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 	waitFor("████")
 	waitFor("▛█▜█")
 	waitFor("█▛█▜")
-	if text := app.Press(key.Key{Code: 'a', Text: "a"}); !strings.Contains(text, "█▜▛█") || !strings.Contains(text, "\na") {
+
+	if text := app.Press(
+		key.Key{Code: 'a', Text: "a"},
+	); !strings.Contains(text, "█▜▛█") ||
+		!strings.Contains(text, "\na") {
 		t.Fatalf("typing did not reset the mascot and reach the prompt:\n%s", text)
 	}
 
 	waitFor("▛█▜█")
 	app.Engine().ProcessRawEvent(&backend.RawBracketedPaste{Text: "pasted"})
+
 	if text := app.Text(); !strings.Contains(text, "█▜▛█") || !strings.Contains(text, "apasted") {
 		t.Fatalf("paste did not reset the mascot and reach the prompt:\n%s", text)
 	}

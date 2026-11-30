@@ -40,10 +40,12 @@ func (r *Registry) handleWorkspace(args []string) error {
 	if len(args) > 0 && (strings.EqualFold(args[0], "reload") || strings.EqualFold(args[0], "refresh")) {
 		args = args[1:]
 	}
+
 	force := len(args) == 1 && (args[0] == "--force" || args[0] == "-y")
 	if len(args) > 0 && !force {
 		return fmt.Errorf("unexpected workspace arguments %q; usage: %s", strings.Join(args, " "), workspaceUsage)
 	}
+
 	if force || !workspaceHasHistory(r.store) {
 		triggerWorkspaceReload(r.store)
 		return nil
@@ -59,10 +61,13 @@ func (r *Registry) handleWorkspace(args []string) error {
 			cancel()
 		}
 	})
-	picker.Subtitle = "Reloading AGENTS.md, rules, skills, tools, and MCP servers can change the system prompt or tool definitions. " +
-		"This can invalidate the provider prompt cache. Previously cached input tokens may be billed at the uncached rate on the next turn."
+	picker.Subtitle = "Reloading AGENTS.md, rules, skills, tools, " +
+		"and MCP servers can change the system prompt or tool definitions. " +
+		"This can invalidate the provider prompt cache. " +
+		"Previously cached input tokens may be billed at the uncached rate on the next turn."
 	picker.OnCancel = cancel
 	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+
 	return nil
 }
 
@@ -71,17 +76,21 @@ func workspaceHasHistory(st *store.Store) bool {
 	if (stream.Messages != nil && len(*stream.Messages) > 0) || (stream.Streaming && stream.PendingCommand == "") {
 		return true
 	}
+
 	s := st.GetSession()
 	if s.Session == nil {
 		return false
 	}
+
 	if s.Session.Status != "" && s.Session.Status != api.StatusIdle {
 		return true
 	}
+
 	b := s.Context.Breakdown
 	if b.UserMessages > 0 || b.AgentResponses > 0 || b.Summary > 0 || s.Context.InputTokens > 0 {
 		return true
 	}
+
 	if items := st.GetTranscript().Items; items != nil {
 		for _, item := range *items {
 			if item.Kind == store.TranscriptKindMessage {
@@ -89,6 +98,7 @@ func workspaceHasHistory(st *store.Store) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -103,9 +113,11 @@ func triggerWorkspaceReload(st *store.Store) {
 	}
 
 	st.AppendCommandOutput("/workspace reload", "Reloading workspace resources...")
+
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+
 		if err := st.ReloadWorkspace(ctx); err != nil {
 			st.AppendError("Error", err.Error())
 			return

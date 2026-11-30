@@ -9,11 +9,15 @@
 // layers (such as internal/daemon/session) resolve the active [*github.com/masterkeysrd/loom/llm.Model],
 // [*github.com/masterkeysrd/tasksmith/internal/daemon/tools.Container], and rendered
 // system prompt, injecting them directly into [New] via [Config]:
-//   - [Config.DB]: Active SQLite connection used to initialize [github.com/masterkeysrd/loom/checkpoint/sqlite.Checkpointer].
+//   - [Config.DB]: Active SQLite connection used to initialize
+//     [github.com/masterkeysrd/loom/checkpoint/sqlite.Checkpointer].
 //   - [Config.Model]: Resolved [*github.com/masterkeysrd/loom/llm.Model] invoked by [AgentNode].
-//   - [Config.Tools]: Initialized [*github.com/masterkeysrd/tasksmith/internal/daemon/tools.Container] providing tool definitions, two-phase Prepare/Execute, and the permission [github.com/masterkeysrd/tasksmith/internal/daemon/tools.Gate].
+//   - [Config.Tools]: Initialized [*github.com/masterkeysrd/tasksmith/internal/daemon/tools.Container]
+//     providing tool definitions, two-phase Prepare/Execute, and the permission
+//     [github.com/masterkeysrd/tasksmith/internal/daemon/tools.Gate].
 //   - [Config.SystemPrompt]: Optional rendered system instructions prepended transiently to each LLM call.
-//   - [Config.Logger]: Structured [github.com/masterkeysrd/tasksmith/internal/core/log.Interface] scoped to the "harness" component.
+//   - [Config.Logger]: Structured [github.com/masterkeysrd/tasksmith/internal/core/log.Interface] scoped to
+//     the "harness" component.
 //
 // # Cyclic Agent-Tools Workflow Graph
 //
@@ -32,7 +36,8 @@
 // message containing tool calls, the graph transitions to [ToolsNode]:
 //   - Pre-flight Prepare & Evaluate: Every tool call is validated via
 //     [github.com/masterkeysrd/tasksmith/internal/daemon/tools.Container.Prepare] and
-//     evaluated against the permission gate via [github.com/masterkeysrd/tasksmith/internal/daemon/permissions.SessionManager.Evaluate].
+//     evaluated against the permission gate via
+//     [github.com/masterkeysrd/tasksmith/internal/daemon/permissions.SessionManager.Evaluate].
 //   - Interrupt on AccessAsk: If one or more tool calls require user approval
 //     ([github.com/masterkeysrd/tasksmith/internal/daemon/tools.AccessAsk]), [ToolsNode]
 //     executes allowed calls and records denied calls before interrupting. It persists

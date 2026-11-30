@@ -13,10 +13,12 @@ import (
 
 func newV7(t *testing.T) string {
 	t.Helper()
+
 	id, err := uuid.NewV7()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return id.String()
 }
 
@@ -29,9 +31,11 @@ func TestEnsureCreatesWithCallerSuppliedID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
+
 	if !created || sess.ID != id || sess.Title != "Draft" || sess.CreatedAt.IsZero() {
 		t.Fatalf("Create = %+v created=%v", sess, created)
 	}
+
 	got, err := mgr.Get(ctx, id)
 	if err != nil || got.ID != id {
 		t.Fatalf("Get after Create = %+v, %v", got, err)
@@ -56,6 +60,7 @@ func TestEnsureIsIdempotentForMatchingParams(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: Create: %v", name, err)
 		}
+
 		if created || again.ID != id || !again.CreatedAt.Equal(first.CreatedAt) {
 			t.Errorf("%s: Create = %+v created=%v, want the existing session", name, again, created)
 		}
@@ -70,6 +75,7 @@ func TestEnsureIsIdempotentForMatchingParams(t *testing.T) {
 func TestEnsureConflictsOnDifferentParams(t *testing.T) {
 	_, _, _, _, mgr := setupTestEnv(t, nil)
 	ctx := context.Background()
+
 	id := newV7(t)
 	if _, _, err := mgr.Create(ctx, api.CreateSessionRequest{ID: id, Title: "Original"}); err != nil {
 		t.Fatal(err)
@@ -83,6 +89,7 @@ func TestEnsureConflictsOnDifferentParams(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrSessionConflict", name, err)
 		}
 	}
+
 	got, err := mgr.Get(ctx, id)
 	if err != nil || got.Title != "Original" {
 		t.Errorf("conflicting Create modified the session: %+v, %v", got, err)
@@ -93,6 +100,7 @@ func TestEnsureRejectsInvalidIDs(t *testing.T) {
 	_, _, _, _, mgr := setupTestEnv(t, nil)
 	ctx := context.Background()
 	v4 := uuid.NewString()
+
 	upper := []byte(newV7(t))
 	for i, b := range upper {
 		if b >= 'a' && b <= 'f' {
@@ -110,6 +118,7 @@ func TestEnsureRejectsInvalidIDs(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrInvalidSessionID", name, err)
 		}
 	}
+
 	if list, err := mgr.List(ctx); err != nil || len(list) != 0 {
 		t.Errorf("invalid IDs created sessions: %d, %v", len(list), err)
 	}
@@ -122,6 +131,7 @@ func TestEnsureConcurrentCreatesOneSession(t *testing.T) {
 
 	var wg sync.WaitGroup
 	results := make(chan bool, 8)
+
 	for range 8 {
 		wg.Go(func() {
 			_, created, err := mgr.Create(ctx, api.CreateSessionRequest{ID: id, Title: "Race"})
@@ -136,11 +146,13 @@ func TestEnsureConcurrentCreatesOneSession(t *testing.T) {
 	close(results)
 
 	createdCount := 0
+
 	for created := range results {
 		if created {
 			createdCount++
 		}
 	}
+
 	if createdCount != 1 {
 		t.Errorf("%d concurrent Create calls created the session, want exactly 1", createdCount)
 	}
@@ -148,10 +160,12 @@ func TestEnsureConcurrentCreatesOneSession(t *testing.T) {
 
 func TestCreateWithoutIDGeneratesV7(t *testing.T) {
 	_, _, _, _, mgr := setupTestEnv(t, nil)
+
 	sess, created, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "Generated"})
 	if err != nil || !created {
 		t.Fatalf("Create: %v, created=%v", err, created)
 	}
+
 	if !coreuuid.Validate(sess.ID) {
 		t.Errorf("generated ID %q is not a canonical UUIDv7", sess.ID)
 	}

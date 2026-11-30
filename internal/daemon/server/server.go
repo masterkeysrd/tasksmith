@@ -28,6 +28,7 @@ func NewServer(logger log.Interface) *Server {
 func (s *Server) CreateMux(ctx context.Context, routers ...Router) http.Handler {
 	mux := http.NewServeMux()
 	s.log.Info("Registering routers")
+
 	for _, router := range routers {
 		for _, route := range router.Routes() {
 			s.log.Info("Registering route", log.String("path", route.Path), log.String("method", route.Method))
@@ -48,9 +49,11 @@ func cleanWorkspacePath(raw string) (string, bool) {
 	if path == "" {
 		return "", true
 	}
+
 	if !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') {
 		return "", false
 	}
+
 	return filepath.Clean(path), true
 }
 

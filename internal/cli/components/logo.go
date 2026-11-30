@@ -23,6 +23,7 @@ const (
 func LogoLines() ([]string, []color.Color) {
 	colors := theme.BrandMarkColors()
 	rows := mascotRows[mascotReady]
+
 	return rows[:], []color.Color{colors.Top, colors.Center, colors.Base}
 }
 
@@ -63,6 +64,7 @@ var mascotMark = trail.FC("MascotMark", func(pose mascotPose) trail.Node {
 	}
 
 	colors := scheme.Color.BrandMark
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().
 			Display(style.DisplayFlex).
@@ -92,6 +94,7 @@ type mascotAnimationState struct {
 var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) trail.Node {
 	getState, setState := kitex.UseState(mascotAnimationState{})
 	state := getState()
+
 	frame := mascotAnimation[state.step]
 	if state.step == mascotIdleStep {
 		frame.delay = idleWait
@@ -108,6 +111,7 @@ var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) tra
 			sub := d.AddEventListener(event.EventPaste, func(event.Event) { onInput() }, event.Capture())
 			return sub.Cancel
 		}
+
 		return nil
 	}, []any{})
 
@@ -115,6 +119,7 @@ var animatedMascot = trail.FC("AnimatedMascot", func(idleWait time.Duration) tra
 		if getState() != state {
 			return
 		}
+
 		next := state.step + 1
 		if next == len(mascotAnimation) {
 			next = mascotIdleStep

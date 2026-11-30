@@ -22,6 +22,7 @@ func saveAndRestoreEnv(t *testing.T) {
 		"XDG_RUNTIME_DIR",
 		"TASKSMITH_APPNAME",
 	}
+
 	orig := make(map[string]string, len(keys))
 	for _, k := range keys {
 		orig[k] = os.Getenv(k)
@@ -39,13 +40,16 @@ func TestUserResourceDirs(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-test")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+
 	dir, err := xdg.SubConfigDir("agents")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(dir, filepath.Join(home, ".agents")); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +65,7 @@ func TestAppName(t *testing.T) {
 	t.Run("DefaultAppName", func(t *testing.T) {
 		_ = os.Setenv("TASKSMITH_APPNAME", "")
 		xdg.ClearCache()
+
 		if got := xdg.AppName(); got != "tasksmith" {
 			t.Errorf("expected default appname %q, got %q", "tasksmith", got)
 		}
@@ -69,6 +74,7 @@ func TestAppName(t *testing.T) {
 	t.Run("CustomAppName", func(t *testing.T) {
 		_ = os.Setenv("TASKSMITH_APPNAME", "tasksmith-dev")
 		xdg.ClearCache()
+
 		if got := xdg.AppName(); got != "tasksmith-dev" {
 			t.Errorf("expected custom appname %q, got %q", "tasksmith-dev", got)
 		}
@@ -86,6 +92,7 @@ func TestAppName(t *testing.T) {
 		for _, invalid := range invalidNames {
 			_ = os.Setenv("TASKSMITH_APPNAME", invalid)
 			xdg.ClearCache()
+
 			if got := xdg.AppName(); got != "tasksmith" {
 				t.Errorf("for TASKSMITH_APPNAME=%q: expected fallback %q, got %q", invalid, "tasksmith", got)
 			}
@@ -110,6 +117,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
+
 		if want := filepath.Join("/user/home/.config/tasksmith/settings"); cfg != want {
 			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
 		}
@@ -118,6 +126,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
+
 		if want := filepath.Join("/user/home/.local/share/tasksmith/db"); data != want {
 			t.Errorf("SubDataDir: want %q, got %q", want, data)
 		}
@@ -126,6 +135,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
+
 		if want := filepath.Join("/user/home/.local/state/tasksmith/sessions"); state != want {
 			t.Errorf("SubStateDir: want %q, got %q", want, state)
 		}
@@ -134,6 +144,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
+
 		if want := filepath.Join("/user/home/.cache/tasksmith/http"); cache != want {
 			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
 		}
@@ -143,6 +154,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
+
 		if want := filepath.Join("/user/home/.local/state/tasksmith/run/brain.sock"); rt != want {
 			t.Errorf("SubRuntimeDir (unset fallback): want %q, got %q", want, rt)
 		}
@@ -161,6 +173,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
+
 		if want := filepath.Join("/custom/config/custom-app/init.toml"); cfg != want {
 			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
 		}
@@ -169,6 +182,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
+
 		if want := filepath.Join("/custom/data/custom-app/store"); data != want {
 			t.Errorf("SubDataDir: want %q, got %q", want, data)
 		}
@@ -177,6 +191,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
+
 		if want := filepath.Join("/custom/state/custom-app/history"); state != want {
 			t.Errorf("SubStateDir: want %q, got %q", want, state)
 		}
@@ -185,6 +200,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
+
 		if want := filepath.Join("/custom/cache/custom-app/blobs"); cache != want {
 			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
 		}
@@ -193,6 +209,7 @@ func TestDirectories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
+
 		if want := filepath.Join("/custom/run/user/1000/custom-app/brain.sock"); rt != want {
 			t.Errorf("SubRuntimeDir (set): want %q, got %q", want, rt)
 		}
@@ -209,9 +226,11 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("WorkspaceDir error: %v", err)
 		}
+
 		if !strings.Contains(path1, filepath.Join("tasksmith-test", "workspaces")) {
 			t.Errorf("expected path to contain tasksmith-test/workspaces, got %q", path1)
 		}
+
 		base := filepath.Base(path1)
 		if len(base) != 16 {
 			t.Errorf("expected 16-char hex prefix, got %q (len %d)", base, len(base))
@@ -222,6 +241,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("WorkspaceDir error: %v", err)
 		}
+
 		if path1 != path2 {
 			t.Errorf("expected deterministic workspace dir: %q != %q", path1, path2)
 		}
@@ -231,6 +251,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("WorkspaceDir error: %v", err)
 		}
+
 		if path1 == path3 {
 			t.Errorf("expected distinct workspace dirs for different keys, both got %q", path1)
 		}
@@ -241,6 +262,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LogsDir error: %v", err)
 		}
+
 		wantLogsDir := filepath.Join(tmpDir, "state", "tasksmith-test", "logs")
 		if logsDir != wantLogsDir {
 			t.Errorf("LogsDir: want %q, got %q", wantLogsDir, logsDir)
@@ -250,6 +272,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LogFilePath error: %v", err)
 		}
+
 		wantLogFile := filepath.Join(wantLogsDir, "brain.log")
 		if logFile != wantLogFile {
 			t.Errorf("LogFilePath: want %q, got %q", wantLogFile, logFile)
@@ -261,6 +284,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SocketPath error: %v", err)
 		}
+
 		wantSock := filepath.Join(tmpDir, "runtime", "tasksmith-test", "brain.sock")
 		if sock != wantSock {
 			t.Errorf("SocketPath: want %q, got %q", wantSock, sock)
@@ -272,6 +296,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HistoryDir error: %v", err)
 		}
+
 		wantHistDir := filepath.Join(tmpDir, "state", "tasksmith-test", "history")
 		if histDir != wantHistDir {
 			t.Errorf("HistoryDir: want %q, got %q", wantHistDir, histDir)
@@ -281,6 +306,7 @@ func TestHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HistoryFilePath error: %v", err)
 		}
+
 		wantHistFile := filepath.Join(wantHistDir, "repl.jsonl")
 		if histFile != wantHistFile {
 			t.Errorf("HistoryFilePath: want %q, got %q", wantHistFile, histFile)
@@ -297,6 +323,7 @@ func TestConcurrentAccess(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
+
 			for j := range 50 {
 				if j%15 == 0 {
 					xdg.ClearCache()

@@ -40,9 +40,11 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return ErrInvalidConfig
 	}
+
 	if err := sqlite.Migrate(ctx, db, "timeline", migrations); err != nil {
 		return fmt.Errorf("timeline: migrate schema: %w", err)
 	}
+
 	return nil
 }
 
@@ -51,13 +53,16 @@ func New(ctx context.Context, db *sql.DB, sessionID string) (Timeline, error) {
 	if db == nil {
 		return nil, ErrInvalidConfig
 	}
+
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return nil, ErrEmptySessionID
 	}
+
 	if err := Migrate(ctx, db); err != nil {
 		return nil, err
 	}
+
 	return &sqliteTimeline{db: db, sessionID: sessionID}, nil
 }
 
@@ -66,6 +71,7 @@ func (s *sqliteTimeline) Append(ctx context.Context, entry *Entry) error {
 	if entry == nil {
 		return ErrInvalidEntry
 	}
+
 	if strings.TrimSpace(entry.SessionID) == "" {
 		entry.SessionID = s.sessionID
 	} else if entry.SessionID != s.sessionID {
@@ -83,6 +89,7 @@ func (s *sqliteTimeline) Append(ctx context.Context, entry *Entry) error {
 			entry.ID = u.String()
 		}
 	}
+
 	if entry.Kind == api.TimelineKindMessage && entry.Message != nil && entry.Message.GetID() == "" {
 		entry.Message.SetID(entry.ID)
 	}
@@ -110,11 +117,13 @@ func (s *sqliteTimeline) Append(ctx context.Context, entry *Entry) error {
 	if err != nil {
 		return fmt.Errorf("timeline: insert entry %q: %w", entry.ID, err)
 	}
+
 	return nil
 }
 
 func marshalPayload(entry *Entry) ([]byte, error) {
 	var src any
+
 	switch entry.Kind {
 	case api.TimelineKindMessage:
 		if entry.Message == nil {
@@ -196,10 +205,12 @@ func marshalPayload(entry *Entry) ([]byte, error) {
 	default:
 		return nil, ErrInvalidEntry
 	}
+
 	data, err := json.Marshal(src)
 	if err != nil {
 		return nil, fmt.Errorf("timeline: marshal %s %q: %w", entry.Kind, entry.ID, err)
 	}
+
 	return data, nil
 }
 
@@ -220,6 +231,7 @@ func (s *sqliteTimeline) CopyTo(ctx context.Context, destination string, base ti
 		return 0, fmt.Errorf("timeline: copy session %q: %w", s.sessionID, err)
 	}
 	count, err := result.RowsAffected()
+
 	return int(count), err
 }
 
@@ -234,13 +246,16 @@ func (s *sqliteTimeline) Get(ctx context.Context, id string) (*Entry, error) {
 		id,
 		s.sessionID,
 	)
+
 	entry, err := scanEntry(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrEntryNotFound
 		}
+
 		return nil, fmt.Errorf("timeline: get entry %q: %w", id, err)
 	}
+
 	return entry, nil
 }
 
@@ -250,10 +265,13 @@ func (s *sqliteTimeline) LastAssistantMessage(ctx context.Context) (*message.Ass
  ORDER BY id DESC LIMIT 1`
 	var id string
 	var payload []byte
-	err := s.db.QueryRowContext(ctx, query, s.sessionID, api.TimelineKindMessage, message.RoleAssistant).Scan(&id, &payload)
+
+	err := s.db.QueryRowContext(ctx, query, s.sessionID, api.TimelineKindMessage, message.RoleAssistant).
+		Scan(&id, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("timeline: last assistant message: %w", err)
 	}
@@ -262,6 +280,7 @@ func (s *sqliteTimeline) LastAssistantMessage(ctx context.Context) (*message.Ass
 	if err != nil {
 		return nil, err
 	}
+
 	return msg.(*message.Assistant), nil
 }
 
@@ -285,9 +304,11 @@ func (s *sqliteTimeline) List(ctx context.Context) ([]Entry, error) {
 		}
 		entries = append(entries, *entry)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("timeline: iterate entries for session %q: %w", s.sessionID, err)
 	}
+
 	return entries, nil
 }
 
@@ -307,19 +328,23 @@ func (s *sqliteTimeline) Messages(ctx context.Context) (message.MessageList, err
 	list := make(message.MessageList, 0)
 	for rows.Next() {
 		var id string
+
 		var payload []byte
 		if err := rows.Scan(&id, &payload); err != nil {
 			return nil, fmt.Errorf("timeline: scan message row: %w", err)
 		}
+
 		msg, err := unmarshalMessagePayload(id, payload)
 		if err != nil {
 			return nil, err
 		}
 		list = append(list, msg)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("timeline: iterate messages for session %q: %w", s.sessionID, err)
 	}
+
 	return list, nil
 }
 
@@ -328,6 +353,7 @@ func (s *sqliteTimeline) Delete(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM timeline WHERE session_id = ?`, s.sessionID); err != nil {
 		return fmt.Errorf("timeline: delete session %q: %w", s.sessionID, err)
 	}
+
 	return nil
 }
 
@@ -363,6 +389,7 @@ func scanEntry(r rowScanner) (*Entry, error) {
 	}
 
 	var dst any
+
 	switch kind {
 	case api.TimelineKindMessage:
 		msg, err := unmarshalMessagePayload(id, payload)
@@ -370,6 +397,7 @@ func scanEntry(r rowScanner) (*Entry, error) {
 			return nil, err
 		}
 		entry.Message = msg
+
 		return entry, nil
 	case api.TimelineKindCommand:
 		entry.Command = new(api.CommandRecord)
@@ -418,9 +446,11 @@ func scanEntry(r rowScanner) (*Entry, error) {
 	default:
 		return nil, fmt.Errorf("timeline: unknown entry kind %q for %q", kindRaw, id)
 	}
+
 	if err := json.Unmarshal(payload, dst); err != nil {
 		return nil, fmt.Errorf("timeline: unmarshal %s for %q: %w", kind, id, err)
 	}
+
 	return entry, nil
 }
 
@@ -429,9 +459,11 @@ func unmarshalMessagePayload(id string, payload []byte) (message.Message, error)
 	if err := json.Unmarshal(payload, &list); err != nil {
 		return nil, fmt.Errorf("timeline: unmarshal message %q: %w", id, err)
 	}
+
 	if len(list) != 1 || list[0] == nil {
 		return nil, fmt.Errorf("timeline: invalid message payload for %q (decoded %d messages)", id, len(list))
 	}
+
 	return list[0], nil
 }
 
@@ -444,5 +476,6 @@ func parseTime(raw string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	return t.UTC(), nil
 }

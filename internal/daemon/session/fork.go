@@ -57,23 +57,35 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 		s.Unlock()
 		return nil, context.Canceled
 	}
+
 	if s.Running || isRunningStatus(s.Status) {
 		s.Unlock()
 		return nil, fmt.Errorf("%w: cannot fork while a turn is running", ErrSessionRunning)
 	}
-	if s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion || s.Status == api.StatusWaitingPlanReview ||
-		len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0 || len(s.PendingPlanReviews) > 0 {
+
+	if s.Status == api.StatusWaitingPermission ||
+		s.Status == api.StatusWaitingQuestion ||
+		s.Status == api.StatusWaitingPlanReview ||
+		len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0 ||
+		len(s.PendingPlanReviews) > 0 {
 		s.Unlock()
-		return nil, fmt.Errorf("%w: cannot fork while the session awaits a permission, answer, or plan review", ErrSessionRunning)
+
+		return nil, fmt.Errorf(
+			"%w: cannot fork while the session awaits a permission, answer, or plan review",
+			ErrSessionRunning,
+		)
 	}
+
 	if s.ParentID != "" {
 		s.Unlock()
 		return nil, fmt.Errorf("%w: cannot fork a subagent session", ErrInvalidConfig)
 	}
+
 	if s.harnessErr != nil {
 		s.Unlock()
 		return nil, fmt.Errorf("%w: session harness is unavailable: %v", ErrInvalidConfig, s.harnessErr)
 	}
+
 	title = strings.TrimSpace(title)
 	if title == "" {
 		title = forkTitle(s.Title)
@@ -122,26 +134,40 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 		cleanupFailedFork(ctx, child)
 		return nil, err
 	}
+
 	if err := child.mediaStore.LinkAllFrom(s.mediaDir()); err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
 	}
 	copyBase := time.Now().UTC()
+
 	copied, err := sourceTimeline.CopyTo(ctx, child.ID, copyBase)
 	if err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
 	}
+
 	if err := child.adoptForkedState(ctx); err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
 	}
+
 	if err := child.checkpoint(ctx); err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
 	}
 
-	srcMarker, err := recordForkMarkers(ctx, sourceTimeline, child.Timeline, copyBase, copied, sourceID, sourceTitle, child.ID, child.Title)
+	srcMarker, err := recordForkMarkers(
+		ctx,
+		sourceTimeline,
+		child.Timeline,
+		copyBase,
+		copied,
+		sourceID,
+		sourceTitle,
+		child.ID,
+		child.Title,
+	)
 	if err != nil {
 		cleanupFailedFork(ctx, child)
 		return nil, err
@@ -158,6 +184,7 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 
 func cleanupFailedFork(ctx context.Context, child *Session) {
 	_ = child.Timeline.Delete(ctx)
+
 	_ = child.Close()
 	if child.Root != "" {
 		_ = os.RemoveAll(child.Root)
@@ -174,6 +201,7 @@ func (s *Session) adoptForkedState(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("session: load forked state: %w", err)
 	}
+
 	if len(state.PendingPermissions) > 0 || len(state.PendingQuestions) > 0 {
 		return fmt.Errorf("%w: cannot fork while the session awaits a permission or answer", ErrSessionRunning)
 	}
@@ -182,6 +210,7 @@ func (s *Session) adoptForkedState(ctx context.Context) error {
 	defer s.Unlock()
 	s.Context = state.Context
 	s.Todos = slices.Clone(state.Todos)
+
 	return nil
 }
 
@@ -191,16 +220,24 @@ func (s *Session) adoptForkedState(ctx context.Context) error {
 // happened when reopened. The fork-side marker takes the sequence slot right
 // after the copied conversation so it renders at the fork point, while the
 // source-side marker uses a fresh time-ordered ID.
-func recordForkMarkers(ctx context.Context, src, dst timeline.Timeline, copyBase time.Time, copied int, sourceID, sourceTitle, forkID, forkName string) (*timeline.Entry, error) {
+func recordForkMarkers(
+	ctx context.Context,
+	src, dst timeline.Timeline,
+	copyBase time.Time,
+	copied int,
+	sourceID, sourceTitle, forkID, forkName string,
+) (*timeline.Entry, error) {
 	marker := timeline.NewForkedEntry(api.ForkRecord{
 		Direction: api.ForkDirectionFrom,
 		SessionID: sourceID,
 		Title:     sourceTitle,
 	})
+
 	marker.ID = uuid.Monotonic(copyBase, copied)
 	if err := dst.Append(ctx, marker); err != nil {
 		return nil, fmt.Errorf("session: append fork marker to fork timeline: %w", err)
 	}
+
 	srcMarker := timeline.NewForkedEntry(api.ForkRecord{
 		Direction: api.ForkDirectionInto,
 		SessionID: forkID,
@@ -209,6 +246,7 @@ func recordForkMarkers(ctx context.Context, src, dst timeline.Timeline, copyBase
 	if err := src.Append(ctx, srcMarker); err != nil {
 		return nil, fmt.Errorf("session: append fork marker to source timeline: %w", err)
 	}
+
 	return srcMarker, nil
 }
 
@@ -217,5 +255,6 @@ func forkTitle(parent string) string {
 		title, _ := strutils.TruncateLine(parent, forkTitleMaxBytes, "")
 		return title + " (fork)"
 	}
+
 	return "Forked session"
 }

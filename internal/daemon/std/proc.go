@@ -30,6 +30,7 @@ func (s *Std) Bash(ctx context.Context, req BashRequest) (*BashResult, error) {
 	} else if req.Stdin != "" {
 		cmd.Stdin = strings.NewReader(req.Stdin)
 	}
+
 	if req.Output != nil {
 		cmd.Stdout = req.Output
 		cmd.Stderr = req.Output

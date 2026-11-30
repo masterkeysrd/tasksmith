@@ -86,6 +86,7 @@ func SpawnDetachedWithLog(socketPath, stderrPath string, spawnArgs ...string) (*
 
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin = nil
+
 	cmd.Stdout = nil
 	if f := openSpawnLog(stderrPath); f != nil {
 		cmd.Stderr = f
@@ -102,11 +103,13 @@ func SpawnDetachedWithLog(socketPath, stderrPath string, spawnArgs ...string) (*
 	}
 
 	done := make(chan struct{})
+
 	pid := cmd.Process.Pid
 	go func() {
 		_ = cmd.Wait()
 		close(done)
 	}()
+
 	return &SpawnedDaemon{PID: pid, Done: done}, nil
 }
 
@@ -114,6 +117,7 @@ func isTaskSmithCLIExecutable(exe string) bool {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Path != "" {
 		return info.Path == "github.com/masterkeysrd/tasksmith/cmd/tasksmith"
 	}
+
 	return filepath.Base(exe) == "tasksmith"
 }
 
@@ -135,14 +139,17 @@ func openSpawnLog(stderrPath string) *os.File {
 		}
 		path = filepath.Join(logsDir, "daemon-spawn.log")
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil
 	}
 	rotateSpawnLog(path)
+
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil
 	}
+
 	return f
 }
 
@@ -162,6 +169,7 @@ func SpawnLogHint() string {
 	if err != nil {
 		return "~/.local/state/tasksmith/logs"
 	}
+
 	return logsDir
 }
 
@@ -178,7 +186,13 @@ const socketHealthInterval = 40 * time.Millisecond
 // callers own their client plumbing without this package depending on the HTTP
 // client; it returns the daemon's health payload when the probe succeeds
 // (may be nil for callers that only track liveness).
-func WaitForSocketHealthy(ctx context.Context, socketPath string, spawned *SpawnedDaemon, timeout time.Duration, health func(context.Context) (*api.HealthResponse, error)) (*api.HealthResponse, error) {
+func WaitForSocketHealthy(
+	ctx context.Context,
+	socketPath string,
+	spawned *SpawnedDaemon,
+	timeout time.Duration,
+	health func(context.Context) (*api.HealthResponse, error),
+) (*api.HealthResponse, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -193,9 +207,18 @@ func WaitForSocketHealthy(ctx context.Context, socketPath string, spawned *Spawn
 	for {
 		select {
 		case <-waitCtx.Done():
-			return nil, fmt.Errorf("timed out waiting for daemon at %q: %w (see logs in %s)", socketPath, waitCtx.Err(), SpawnLogHint())
+			return nil, fmt.Errorf(
+				"timed out waiting for daemon at %q: %w (see logs in %s)",
+				socketPath,
+				waitCtx.Err(),
+				SpawnLogHint(),
+			)
 		case <-exited:
-			return nil, fmt.Errorf("daemon process (pid=%d) exited before becoming healthy (see logs in %s)", spawned.PID, SpawnLogHint())
+			return nil, fmt.Errorf(
+				"daemon process (pid=%d) exited before becoming healthy (see logs in %s)",
+				spawned.PID,
+				SpawnLogHint(),
+			)
 		case <-ticker.C:
 			h, err := health(waitCtx)
 			if err == nil {
@@ -220,11 +243,14 @@ func WaitForSocketLockRelease(ctx context.Context, socketPath string) error {
 	if _, err := os.Stat(lockPath); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+
 	waitCtx, cancel := context.WithTimeout(ctx, socketLockReleaseTimeout)
 	defer cancel()
+
 	if err := sys.WaitForLockRelease(waitCtx, lockPath, socketLockReleaseTimeout, 50*time.Millisecond); err != nil {
 		return fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lockPath, err)
 	}
+
 	return nil
 }
 
@@ -262,21 +288,28 @@ func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string)
 	}
 
 	var notices []string
+
 	h, healthy := healthDaemon(ctx, c)
 	if healthy {
 		if !DaemonVersionSkewed(h) {
 			return c, notices, nil
 		}
+
 		for _, ws := range h.Workspaces {
 			sessions, err := c.WithCWD(ws).ListSessions(ctx)
 			if err == nil && !HasActiveSessions(sessions) {
 				continue
 			}
 			notices = append(notices, fmt.Sprintf(
-				"Daemon version %s differs from TaskSmith %s. Restart the daemon when it is safe to update it: run `tasksmith daemon stop` or press r in /daemon.",
-				daemonVersionLabel(h), version.Get()))
+				"Daemon version %s differs from TaskSmith %s. Restart the daemon when it is safe to update it: "+
+					"run `tasksmith daemon stop` or press r in /daemon.",
+				daemonVersionLabel(h),
+				version.Get(),
+			))
+
 			return c, notices, nil
 		}
+
 		notices = append(notices, fmt.Sprintf(
 			"Daemon version %s differs from TaskSmith %s; restarting the daemon to match.",
 			daemonVersionLabel(h), version.Get()))
@@ -293,6 +326,7 @@ func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string)
 	if _, err := WaitForSocketHealthy(ctx, socketPath, spawned, SpawnWaitTimeout, c.Health); err != nil {
 		return nil, notices, err
 	}
+
 	return c, notices, nil
 }
 
@@ -303,6 +337,7 @@ func DaemonVersionSkewed(h *api.HealthResponse) bool {
 	if h == nil {
 		return false
 	}
+
 	return strings.TrimSpace(h.Version) != version.Get()
 }
 
@@ -314,6 +349,7 @@ func HasActiveSessions(sessions []api.Session) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -323,16 +359,19 @@ func daemonVersionLabel(h *api.HealthResponse) string {
 	if h == nil || strings.TrimSpace(h.Version) == "" {
 		return "unknown"
 	}
+
 	return h.Version
 }
 
 func healthDaemon(ctx context.Context, c *Client) (*api.HealthResponse, bool) {
 	pingCtx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 	defer cancel()
+
 	h, err := c.Health(pingCtx)
 	if err != nil {
 		return nil, false
 	}
+
 	return h, true
 }
 
@@ -342,11 +381,14 @@ func healthDaemon(ctx context.Context, c *Client) (*api.HealthResponse, bool) {
 func StopDaemon(ctx context.Context, c *Client) error {
 	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+
 	if err := c.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("stop outdated daemon: %w", err)
 	}
+
 	waitCtx, waitCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer waitCancel()
+
 	ticker := time.NewTicker(socketHealthInterval)
 	defer ticker.Stop()
 	for {
@@ -366,5 +408,6 @@ func IsDaemonHealthy(ctx context.Context, c *Client) bool {
 	pingCtx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 	defer cancel()
 	_, err := c.Health(pingCtx)
+
 	return err == nil
 }

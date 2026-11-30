@@ -45,9 +45,11 @@ func (o Options) Validate() error {
 	if o.Client == nil {
 		return fmt.Errorf("%w: client is required", ErrInvalidOptions)
 	}
+
 	if strings.TrimSpace(o.Workspace) == "" {
 		return fmt.Errorf("%w: workspace is required", ErrInvalidOptions)
 	}
+
 	return nil
 }
 
@@ -61,6 +63,7 @@ type RunResult struct {
 func Run(ctx context.Context, opts Options) (RunResult, error) {
 	st := store.New()
 	defer st.Close()
+
 	return runWithStore(ctx, opts, st)
 }
 

@@ -37,9 +37,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		if acc.hooks.onUsage != nil {
 			acc.hooks.onUsage(p.Usage)
 		}
@@ -55,9 +57,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		if acc.hooks.onQuota != nil {
 			acc.hooks.onQuota(p.Quota)
 		}
@@ -67,9 +71,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		if acc.hooks.onContext != nil {
 			acc.hooks.onContext(p.Context)
 		}
@@ -79,6 +85,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.hooks.onSessionUpdated != nil {
 			acc.hooks.onSessionUpdated(p.Session)
 		}
@@ -88,9 +95,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		acc.sessionStatus = p.Status
 		switch p.Status {
 		case api.StatusWaitingPermission:
@@ -112,6 +121,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -122,8 +132,10 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 				acc.pendingCommandID = ""
 				acc.publishLocked()
 				acc.appendTimeline(p.Entry)
+
 				return
 			}
+
 			if p.Entry.Kind == api.TimelineKindInterrupted {
 				acc.status = StreamIdle
 				acc.sessionStatus = api.StatusIdle
@@ -137,19 +149,25 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 				acc.discardDraftLocked()
 				acc.publishLocked()
 				acc.appendTimeline(p.Entry)
+
 				return
 			}
+
 			if p.Entry.Kind == api.TimelineKindQuestion && p.Entry.Question != nil {
 				acc.recordQuestionLocked(*p.Entry.Question)
 				acc.removeQuestionLocked(p.Entry.Question.Request.ID)
 				acc.publishLocked()
+
 				return
 			}
+
 			if p.Entry.Kind == api.TimelineKindPlanReview && p.Entry.PlanReview != nil {
 				acc.removePlanReviewLocked(p.Entry.PlanReview.Request.ID)
 				acc.publishLocked()
+
 				return
 			}
+
 			if p.Entry.Kind == api.TimelineKindPermission {
 				if p.Entry.Permission != nil {
 					if p.Entry.Permission.Review != nil && p.Entry.Permission.Request.ToolCallID != "" {
@@ -163,6 +181,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 						return r.ID == reqID
 					})
 					acc.removeSlot(permSlotID(reqID))
+
 					if len(acc.permissions) == 0 && acc.status == StreamWaitingPermission {
 						if len(acc.questions) > 0 {
 							acc.status, acc.sessionStatus = StreamWaitingQuestion, api.StatusWaitingQuestion
@@ -173,16 +192,19 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 						}
 					}
 					acc.publishLocked()
+
 					if p.Entry.Permission.Request.ToolName == "net" && p.Entry.Permission.Review != nil {
 						acc.appendTimeline(p.Entry)
 					}
 				}
+
 				return
 			}
 
 			// Non-message timeline entry: flush to Transcript
 			acc.appendTimeline(p.Entry)
 			acc.applyTimelineMetadata(p.Entry)
+
 			return
 		}
 
@@ -213,17 +235,20 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		} else if msg.Role == api.RoleAssistant {
 			acc.markParentTurnLocked()
 			hasToolCall := false
+
 			for _, b := range msg.Content {
 				if b.Type == api.BlockToolCall {
 					hasToolCall = true
 					break
 				}
 			}
+
 			if hasToolCall {
 				acc.sessionStatus = api.StatusExecuting
 			}
 		} else if msg.Role == api.RoleTool {
 			acc.markParentTurnLocked()
+
 			acc.sessionStatus = api.StatusThinking
 			if acc.status == StreamWaitingPermission && len(acc.permissions) == 0 {
 				acc.status = StreamRunning
@@ -236,14 +261,17 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		if _, persisted := acc.identities[p.Chunk.ID]; persisted {
 			return
 		}
 		acc.markParentTurnLocked()
 		acc.promotePendingUserLocked()
+
 		_ = acc.addChunkLocked(p.Chunk)
 		if p.Chunk.Usage != nil {
 			// Each chunk carries the call's cumulative usage, so it replaces the last value.
@@ -252,6 +280,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.status, acc.err = StreamRunning, nil
 		hasGenerating := false
 		hasThinking := false
+
 		for _, b := range p.Chunk.Content {
 			switch b.Type {
 			case api.BlockText, api.BlockToolCall:
@@ -260,6 +289,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 				hasThinking = true
 			}
 		}
+
 		previousStatus := acc.sessionStatus
 		if hasGenerating {
 			acc.sessionStatus = api.StatusGenerating
@@ -268,6 +298,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		} else if acc.sessionStatus == "" || acc.sessionStatus == api.StatusIdle {
 			acc.sessionStatus = api.StatusGenerating
 		}
+
 		if previousStatus != acc.sessionStatus || p.Chunk.Done {
 			acc.lastChunk = time.Time{}
 		}
@@ -278,9 +309,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		_ = acc.addPermissionsLocked(p.Permissions)
 		if len(acc.permissions) > 0 {
 			acc.status, acc.err = StreamWaitingPermission, nil
@@ -294,6 +327,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			return
 		}
 		acc.addQuestionsLocked(p.Questions)
+
 		if len(acc.questions) > 0 && len(acc.permissions) == 0 {
 			acc.status, acc.err = StreamWaitingQuestion, nil
 			acc.sessionStatus = api.StatusWaitingQuestion
@@ -306,6 +340,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			return
 		}
 		acc.addPlanReviewsLocked(p.PlanReviews)
+
 		if len(acc.planReviews) > 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 {
 			acc.status, acc.err = StreamWaitingPlanReview, nil
 			acc.sessionStatus = api.StatusWaitingPlanReview
@@ -317,9 +352,11 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
+
 		if acc.hooks.onTaskUpdated != nil {
 			acc.hooks.onTaskUpdated(p.Task)
 		}
@@ -329,6 +366,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -340,6 +378,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -358,6 +397,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -369,6 +409,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -388,6 +429,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if !ok {
 			return
 		}
+
 		if acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
@@ -396,6 +438,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.status = StreamFailed
 		acc.sessionStatus = api.StatusIdle
 		acc.resolvePendingUserLocked()
+
 		if p.Error == "" {
 			acc.err = errors.New("server reported a failure without details")
 		} else {
@@ -406,14 +449,17 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.clearQuestionsLocked()
 		acc.clearPlanReviewsLocked()
 		acc.publishLocked()
+
 		if acc.hooks.onError != nil {
 			acc.hooks.onError("Error", p.Error)
 		}
+
 		if p.Code == api.ErrCodeProviderAuthExpired || p.Code == api.ErrCodeProviderAuthInvalid {
 			if acc.hooks.onRefreshWarnings != nil {
 				acc.hooks.onRefreshWarnings()
 			}
 		}
+
 		if p.Code == api.ErrCodeProviderAuthExpired {
 			if prov := strings.TrimSpace(p.Provider); prov != "" {
 				acc.enqueueSlot(SlotItem{
@@ -435,6 +481,7 @@ func (acc *conversationAccumulator) addChunkLocked(chunk api.Chunk) error {
 			return err
 		}
 	}
+
 	if acc.draft < 0 {
 		acc.draft = len(acc.messages)
 		acc.messages = append(acc.messages, conversationMessage{
@@ -442,11 +489,13 @@ func (acc *conversationAccumulator) addChunkLocked(chunk api.Chunk) error {
 			message: api.Message{Role: api.RoleAssistant}, draft: true,
 		})
 	}
+
 	record := &acc.messages[acc.draft]
 	for _, block := range chunk.Content {
 		record.message.Content = acc.appendConversationBlock(record.message.Content, block)
 	}
 	record.done = chunk.Done
+
 	return nil
 }
 
@@ -469,8 +518,10 @@ func (acc *conversationAccumulator) publishChunkLocked() {
 	if delay <= 0 {
 		acc.publishLocked()
 		acc.lastChunk = time.Now()
+
 		return
 	}
+
 	if acc.timer != nil {
 		return
 	}
@@ -478,6 +529,7 @@ func (acc *conversationAccumulator) publishChunkLocked() {
 	timer = time.AfterFunc(delay, func() {
 		acc.mu.Lock()
 		defer acc.mu.Unlock()
+
 		if acc.timer == timer {
 			acc.publishLocked()
 			acc.lastChunk = time.Now()

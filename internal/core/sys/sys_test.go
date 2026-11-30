@@ -58,9 +58,11 @@ func TestListenUnix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat socket: %v", err)
 	}
+
 	if fi.Mode().Type()&os.ModeSocket == 0 {
 		t.Fatalf("expected socket file, got %v", fi.Mode())
 	}
+
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("socket permissions = %v, want 0600", fi.Mode().Perm())
 	}
@@ -96,6 +98,7 @@ func TestAcquireLockRecordsHolderPID(t *testing.T) {
 	if !ok {
 		t.Fatalf("LockHolderPID(%q) not found", lockPath)
 	}
+
 	if pid != os.Getpid() {
 		t.Errorf("LockHolderPID = %d, want %d", pid, os.Getpid())
 	}
@@ -112,6 +115,7 @@ func TestLockHolderPIDInvalid(t *testing.T) {
 	if err := os.WriteFile(garbage, []byte("not-a-pid\n"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
+
 	if _, ok := LockHolderPID(garbage); ok {
 		t.Error("LockHolderPID on garbage content = true, want false")
 	}
@@ -149,13 +153,16 @@ func TestAcquireLockWithRetryTimesOut(t *testing.T) {
 	}()
 
 	start := time.Now()
+
 	f, err := AcquireLockWithRetry(context.Background(), lockPath, 200*time.Millisecond, 20*time.Millisecond)
 	if f != nil {
 		_ = ReleaseLock(f)
 	}
+
 	if !errors.Is(err, ErrLocked) {
 		t.Fatalf("AcquireLockWithRetry = %v, want ErrLocked", err)
 	}
+
 	if elapsed := time.Since(start); elapsed < 200*time.Millisecond {
 		t.Errorf("AcquireLockWithRetry returned after %v, want >= 200ms", elapsed)
 	}
@@ -190,7 +197,15 @@ func TestWaitForLockReleaseTimesOutWhileHeld(t *testing.T) {
 		_ = ReleaseLock(held)
 	}()
 
-	if err := WaitForLockRelease(context.Background(), lockPath, 200*time.Millisecond, 20*time.Millisecond); !errors.Is(err, ErrLocked) {
+	if err := WaitForLockRelease(
+		context.Background(),
+		lockPath,
+		200*time.Millisecond,
+		20*time.Millisecond,
+	); !errors.Is(
+		err,
+		ErrLocked,
+	) {
 		t.Fatalf("WaitForLockRelease = %v, want ErrLocked", err)
 	}
 }
@@ -212,7 +227,15 @@ func TestWaitForLockReleaseDoesNotClobberHolderPID(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	if err := WaitForLockRelease(context.Background(), lockPath, 150*time.Millisecond, 20*time.Millisecond); !errors.Is(err, ErrLocked) {
+	if err := WaitForLockRelease(
+		context.Background(),
+		lockPath,
+		150*time.Millisecond,
+		20*time.Millisecond,
+	); !errors.Is(
+		err,
+		ErrLocked,
+	) {
 		t.Fatalf("WaitForLockRelease = %v, want ErrLocked", err)
 	}
 

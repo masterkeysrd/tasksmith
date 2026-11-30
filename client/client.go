@@ -43,10 +43,12 @@ func IsNeedSync(err error) bool {
 	if err == nil {
 		return false
 	}
+
 	if errors.Is(err, ErrNeedSync) {
 		return true
 	}
 	var apiErr *api.Error
+
 	return errors.As(err, &apiErr) && apiErr != nil && apiErr.Code == api.ErrCodeNeedSync
 }
 
@@ -57,6 +59,7 @@ func IsCapabilityMismatch(err error) (*api.Error, bool) {
 	if errors.As(err, &apiErr) && apiErr != nil && apiErr.Code == api.ErrCodeCapabilityMismatch {
 		return apiErr, true
 	}
+
 	return nil, false
 }
 
@@ -128,11 +131,13 @@ func New(socketPath string, opts ...Option) (*Client, error) {
 		mux:            newEventMux(),
 		sseIdleTimeout: defaultSSEIdleTimeout,
 	}
+
 	for _, opt := range opts {
 		if opt != nil {
 			opt(c)
 		}
 	}
+
 	return c, nil
 }
 
@@ -150,6 +155,7 @@ func (c *Client) CWD() string {
 func (c *Client) WithCWD(cwd string) *Client {
 	cp := *c
 	cp.cwd = strings.TrimSpace(cwd)
+
 	return &cp
 }
 
@@ -157,6 +163,7 @@ func (c *Client) requireCWD() error {
 	if strings.TrimSpace(c.cwd) == "" {
 		return ErrEmptyWorkspace
 	}
+
 	return nil
 }
 
@@ -166,6 +173,7 @@ func (c *Client) Health(ctx context.Context) (*api.HealthResponse, error) {
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/health", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -177,12 +185,18 @@ func (c *Client) Shutdown(ctx context.Context) error {
 // ResolveMentions parses inline @file:, @rule:, @skill:, @mcp:, and bare
 // @<path> tokens in text, resolving bare workspace file candidates through
 // ListWorkspaceFiles when the client is non-nil.
-func (c *Client) ResolveMentions(ctx context.Context, sessionID, text string, tracked []api.Attachment) []api.Attachment {
+func (c *Client) ResolveMentions(
+	ctx context.Context,
+	sessionID, text string,
+	tracked []api.Attachment,
+) []api.Attachment {
 	if c == nil {
 		return mentions.Resolve(text, tracked, nil)
 	}
+
 	return mentions.Resolve(text, tracked, func(candidate string) (string, bool) {
 		query := strings.TrimSuffix(candidate, "/")
+
 		files, err := c.ListWorkspaceFiles(ctx, api.ListFilesRequest{
 			Query:     query,
 			SessionID: sessionID,
@@ -193,18 +207,22 @@ func (c *Client) ResolveMentions(ctx context.Context, sessionID, text string, tr
 		}
 
 		var target string
+
 		for _, file := range files {
 			if file.ShortPath != candidate && file.Path != query {
 				continue
 			}
+
 			if target != "" {
 				return "", false
 			}
+
 			target = file.Path
 			if file.IsDir {
 				target = strings.TrimSuffix(target, "/") + "/"
 			}
 		}
+
 		return target, target != ""
 	})
 }
@@ -214,6 +232,7 @@ func escapeSegments(id string) string {
 	for i, p := range parts {
 		parts[i] = url.PathEscape(p)
 	}
+
 	return strings.Join(parts, "/")
 }
 
@@ -221,13 +240,21 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	return c.doJSONWithHeaders(ctx, method, path, query, nil, reqBody, respBody)
 }
 
-func (c *Client) doJSONWithHeaders(ctx context.Context, method, path string, query url.Values, headers http.Header, reqBody any, respBody any) error {
+func (c *Client) doJSONWithHeaders(
+	ctx context.Context,
+	method, path string,
+	query url.Values,
+	headers http.Header,
+	reqBody any,
+	respBody any,
+) error {
 	u := baseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
 
 	var bodyReader io.Reader
+
 	if reqBody != nil {
 		raw, err := json.Marshal(reqBody)
 		if err != nil {
@@ -241,14 +268,17 @@ func (c *Client) doJSONWithHeaders(ctx context.Context, method, path string, que
 		return fmt.Errorf("client: build request %s %s: %w", method, path, err)
 	}
 	req.Header.Set("Accept", "application/json")
+
 	if c.cwd != "" {
 		req.Header.Set(api.HeaderCWD, c.cwd)
 	}
+
 	for k, vs := range headers {
 		for _, v := range vs {
 			req.Header.Add(k, v)
 		}
 	}
+
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -273,22 +303,27 @@ func (c *Client) doJSONWithHeaders(ctx context.Context, method, path string, que
 	if err := json.NewDecoder(resp.Body).Decode(respBody); err != nil {
 		return fmt.Errorf("client: decode response %s %s: %w", method, path, err)
 	}
+
 	return nil
 }
 
 func decodeErrorResponse(resp *http.Response) error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+
 	var apiErr api.Error
 	if json.Unmarshal(raw, &apiErr) == nil && (apiErr.Code != "" || apiErr.Message != "" || apiErr.Kind != "") {
 		if apiErr.Kind == "" {
 			apiErr.Kind = kindFromHTTPStatus(resp.StatusCode)
 		}
+
 		return &apiErr
 	}
+
 	msg := strings.TrimSpace(string(raw))
 	if msg == "" {
 		msg = http.StatusText(resp.StatusCode)
 	}
+
 	return &api.Error{
 		Kind:    kindFromHTTPStatus(resp.StatusCode),
 		Message: msg,

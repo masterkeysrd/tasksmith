@@ -73,6 +73,7 @@ func callbackErrorHTML(serverName, code, description string) string {
 func renderCallbackPage(page callbackPage) string {
 	badge, heading, status := "\u2714", "Authentication Complete", "ok"
 	accent, accentDeep := callbackSuccess, callbackSuccessDeep
+
 	if page.failed {
 		badge, heading, status = "\u2715", "Authentication Failed", "fail"
 		accent, accentDeep = callbackFailure, callbackFailureDeep
@@ -84,8 +85,10 @@ func renderCallbackPage(page callbackPage) string {
 	}
 	server = html.EscapeString(server)
 
-	message := "Connected <strong>" + server + "</strong> to TaskSmith. You can close this tab and return to your terminal."
+	message := "Connected <strong>" +
+		server + "</strong> to TaskSmith. You can close this tab and return to your terminal."
 	details := ""
+
 	if page.failed {
 		message = "TaskSmith could not connect <strong>" + server + "</strong>."
 		details = callbackFailureDetails(page.code, page.descript)
@@ -221,17 +224,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 // redirect query string, so they are escaped rather than trusted as markup.
 func callbackFailureDetails(code, description string) string {
 	code = html.EscapeString(strings.TrimSpace(code))
+
 	description = html.EscapeString(strings.TrimSpace(description))
 	if code == "" && description == "" {
 		return ""
 	}
+
 	block := "\n  <div class=\"details\">"
 	if code != "" {
 		block += "<code>" + code + "</code>"
 	}
+
 	if description != "" {
 		block += "<span>" + description + "</span>"
 	}
+
 	return block + "</div>"
 }
 
@@ -244,5 +251,6 @@ func dataURISVG(svg string) string {
 	out = strings.ReplaceAll(out, "#", "%23")
 	out = strings.ReplaceAll(out, "<", "%3C")
 	out = strings.ReplaceAll(out, ">", "%3E")
+
 	return out
 }

@@ -78,6 +78,7 @@ func (s *Session) interactive() bool {
 	if ob, ok := s.publisher.(topicObserver); ok {
 		return ob.HasSubscribers(api.SessionStreamTopic(s.ID))
 	}
+
 	return true
 }
 
@@ -104,6 +105,7 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 	prior := s.Status
 	turnToken := s.done
 	s.Unlock()
+
 	if perm == nil {
 		return false, errors.New("session: permission manager unavailable for host approval")
 	}
@@ -113,7 +115,11 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 		Action:   api.ActionNet,
 		Safety:   api.SafetyOutside,
 		Target:   host,
-		Summary:  fmt.Sprintf("Sandboxed command wants to reach %s (port %d), which is not in the network allowlist.", host, port),
+		Summary: fmt.Sprintf(
+			"Sandboxed command wants to reach %s (port %d), which is not in the network allowlist.",
+			host,
+			port,
+		),
 	}
 
 	access, req, err := perm.Evaluate(plan)
@@ -121,14 +127,17 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 		if access == tools.AccessDeny && errors.Is(err, tools.ErrPermissionDenied) {
 			return false, fmt.Errorf("%w: %v", sandbox.ErrHostBlocked, err)
 		}
+
 		return false, fmt.Errorf("session: evaluate host approval for %s: %w", host, err)
 	}
+
 	switch access {
 	case tools.AccessAllow:
 		return true, nil
 	case tools.AccessDeny:
 		return false, nil
 	}
+
 	if req == nil {
 		return false, fmt.Errorf("session: host approval ask for %s produced no request", host)
 	}
@@ -143,7 +152,10 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 
 	// Phase 2: human prompt flow.
 	if !s.interactive() {
-		return false, fmt.Errorf("sandbox: host %q is not in the network allowlist and no client is attached to approve it", host)
+		return false, fmt.Errorf(
+			"sandbox: host %q is not in the network allowlist and no client is attached to approve it",
+			host,
+		)
 	}
 
 	owner, shared := s.registerHostApproval(*req, host, port)
@@ -151,6 +163,7 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 		if shared == nil {
 			return false, errors.New("sandbox: session is closing")
 		}
+
 		return awaitSharedApproval(ctx, shared)
 	}
 
@@ -162,6 +175,7 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 
 	allowed, finishErr := s.ownHostApproval(ctx, owner)
 	s.finishHostApprovalPrompt(prior, turnToken)
+
 	return allowed, finishErr
 }
 
@@ -169,39 +183,53 @@ func (s *Session) requestHostApproval(ctx context.Context, host string, port int
 // host:port. It returns handled=true when the verdict is final (approved,
 // canceled, closing, or errored); when deferred, it returns handled=false so
 // callers proceed into the human prompt path.
-func (s *Session) tryAutoHostReview(ctx context.Context, perm permissions.SessionManager, req api.PermissionRequest, plan *tools.Plan, host string, port int) (handled bool, allow bool, err error) {
+func (s *Session) tryAutoHostReview(
+	ctx context.Context,
+	perm permissions.SessionManager,
+	req api.PermissionRequest,
+	plan *tools.Plan,
+	host string,
+	port int,
+) (handled bool, allow bool, err error) {
 	key := fmt.Sprintf("%s|%d", host, port)
 	s.Lock()
 	if s.closing {
 		s.Unlock()
 		return true, false, errors.New("sandbox: session is closing")
 	}
+
 	for _, w := range s.hostApprovals {
 		if w.hostKey == key {
 			s.Unlock()
 			return false, false, nil
 		}
 	}
+
 	if s.hostReviews != nil {
 		if existing := s.hostReviews[key]; existing != nil {
 			s.Unlock()
+
 			select {
 			case <-existing.done:
 				if existing.outcome.err != nil {
 					return true, false, existing.outcome.err
 				}
+
 				if existing.outcome.approved {
 					return true, true, nil
 				}
+
 				return false, false, nil
 			case <-ctx.Done():
 				return true, false, ctx.Err()
 			}
 		}
 	}
+
 	if s.hostReviews == nil {
 		s.hostReviews = make(map[string]*hostReviewFlight)
 	}
+
 	if id, idErr := uuid.NewV7(); idErr == nil {
 		req.ID = id.String()
 	}
@@ -220,11 +248,14 @@ func (s *Session) tryAutoHostReview(ctx context.Context, perm permissions.Sessio
 	s.Lock()
 	closing := s.closing
 	s.Unlock()
+
 	if closing {
 		closeErr := errors.New("sandbox: session is closing")
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: closeErr})
+
 		return true, false, closeErr
 	}
+
 	if receipt == nil {
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{approved: false})
 		return false, false, nil
@@ -234,8 +265,10 @@ func (s *Session) tryAutoHostReview(ctx context.Context, perm permissions.Sessio
 	if applyErr := perm.ApplyDecision(&req, dec); applyErr != nil {
 		wrapErr := fmt.Errorf("session: apply host approval decision: %w", applyErr)
 		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: wrapErr})
+
 		return true, false, wrapErr
 	}
+
 	if s.Timeline != nil {
 		entry := timeline.NewPermissionEntry(api.PermissionRecord{
 			Request:  req,
@@ -248,6 +281,7 @@ func (s *Session) tryAutoHostReview(ctx context.Context, perm permissions.Sessio
 		}
 	}
 	s.finishHostReviewFlight(key, flight, hostReviewOutcome{approved: true})
+
 	return true, true, nil
 }
 
@@ -266,12 +300,18 @@ func (s *Session) finishHostReviewFlight(key string, flight *hostReviewFlight, o
 // inference liveness and policy re-checks; every other path returns nil so
 // the caller defers to the human flow. The reviewer calls the gateway
 // in-process, never the sandbox proxy, so reviews cannot self-recurse.
-func (s *Session) reviewHostApproval(ctx context.Context, perm permissions.SessionManager, req api.PermissionRequest, plan *tools.Plan) *api.PermissionReview {
+func (s *Session) reviewHostApproval(
+	ctx context.Context,
+	perm permissions.SessionManager,
+	req api.PermissionRequest,
+	plan *tools.Plan,
+) *api.PermissionReview {
 	if s.permReviewer == nil || perm.Mode() != api.ModeAuto {
 		return nil
 	}
 	s.Lock()
 	agentName := s.Config.Agent
+
 	var wsRoot string
 	if s.workspace != nil {
 		wsRoot = s.workspace.RootDir()
@@ -283,8 +323,10 @@ func (s *Session) reviewHostApproval(ctx context.Context, perm permissions.Sessi
 		WorkspaceRoot:   wsRoot,
 		Agent:           agentName,
 	})
+
 	reviewCtx, cancel := context.WithTimeout(scopedCtx, hostApprovalReviewTimeout)
 	defer cancel()
+
 	res := s.permReviewer.Review(reviewCtx, permreview.ReviewRequest{
 		Request:         req,
 		InsideWorkspace: plan.InsideWorkspace,
@@ -295,18 +337,22 @@ func (s *Session) reviewHostApproval(ctx context.Context, perm permissions.Sessi
 	if res.WarnOnce != "" {
 		s.logger.Warn(res.WarnOnce)
 	}
+
 	if res.Verdict != permreview.VerdictApproveOnce || res.Receipt == nil {
 		return nil
 	}
 	s.Lock()
 	closing := s.closing
 	s.Unlock()
+
 	if closing || ctx.Err() != nil || perm.Mode() != api.ModeAuto {
 		return nil
 	}
+
 	if recheck, _, err := perm.Evaluate(plan); err != nil || recheck == tools.AccessDeny {
 		return nil
 	}
+
 	return res.Receipt
 }
 
@@ -316,10 +362,12 @@ func (s *Session) lastTurnUserIntent() string {
 	if s.Harness == nil {
 		return ""
 	}
+
 	state, err := s.Harness.LoadState(s.bgCtx)
 	if err != nil {
 		return ""
 	}
+
 	return state.LastUserIntentText()
 }
 
@@ -329,21 +377,29 @@ func (s *Session) lastTurnUserIntent() string {
 // deferral, at most one prompt. Both returns are nil once the session is
 // closing. Registered entries are silent until beginHostApprovalPrompt flips
 // them to the human-prompt phase.
-func (s *Session) registerHostApproval(req api.PermissionRequest, host string, port int) (*hostApproval, *hostApproval) {
+func (s *Session) registerHostApproval(
+	req api.PermissionRequest,
+	host string,
+	port int,
+) (*hostApproval, *hostApproval) {
 	s.Lock()
 	defer s.Unlock()
+
 	if s.closing {
 		return nil, nil
 	}
+
 	key := fmt.Sprintf("%s|%d", host, port)
 	for _, w := range s.hostApprovals {
 		if w.hostKey == key {
 			return nil, w
 		}
 	}
+
 	if s.hostApprovals == nil {
 		s.hostApprovals = make(map[string]*hostApproval)
 	}
+
 	if id, err := uuid.NewV7(); err == nil {
 		req.ID = id.String()
 	}
@@ -354,6 +410,7 @@ func (s *Session) registerHostApproval(req api.PermissionRequest, host string, p
 		done:    make(chan struct{}),
 	}
 	s.hostApprovals[req.ID] = w
+
 	return w, nil
 }
 
@@ -366,7 +423,9 @@ func (s *Session) beginHostApprovalPrompt(prior api.SessionStatus) {
 	s.Lock()
 	s.hostApprovalActive++
 	s.Unlock()
-	if prior == api.StatusWaitingPermission || prior == api.StatusWaitingQuestion || prior == api.StatusWaitingPlanReview {
+
+	if prior == api.StatusWaitingPermission || prior == api.StatusWaitingQuestion ||
+		prior == api.StatusWaitingPlanReview {
 		return
 	}
 	s.Lock()
@@ -384,10 +443,12 @@ func (s *Session) finishHostApprovalPrompt(prior api.SessionStatus, turnToken ch
 	if s.hostApprovalActive > 0 {
 		s.hostApprovalActive--
 	}
+
 	if s.hostApprovalActive > 0 {
 		s.Unlock()
 		return
 	}
+
 	next := prior
 	if next == api.StatusWaitingPermission || next == api.StatusWaitingQuestion || next == api.StatusWaitingPlanReview {
 		// Another prompt predates ours; leave the waiting posture intact.
@@ -434,6 +495,7 @@ func (s *Session) ownHostApproval(ctx context.Context, w *hostApproval) (bool, e
 	case <-ctx.Done():
 		outcome = hostApprovalOutcome{err: ctx.Err()}
 	}
+
 	return s.finishHostApproval(w, outcome)
 }
 
@@ -442,6 +504,7 @@ func (s *Session) ownHostApproval(ctx context.Context, w *hostApproval) (bool, e
 // entry, then releases shared waiters with the same outcome.
 func (s *Session) finishHostApproval(w *hostApproval, outcome hostApprovalOutcome) (bool, error) {
 	s.Lock()
+
 	alive := false
 	if s.hostApprovals != nil {
 		_, alive = s.hostApprovals[w.request.ID]
@@ -449,6 +512,7 @@ func (s *Session) finishHostApproval(w *hostApproval, outcome hostApprovalOutcom
 	}
 	perm := s.PermManager
 	s.Unlock()
+
 	if !alive {
 		<-w.done
 		return approvalVerdict(w.outcome)
@@ -456,14 +520,17 @@ func (s *Session) finishHostApproval(w *hostApproval, outcome hostApprovalOutcom
 
 	if outcome.err == nil {
 		dec := outcome.decision
+
 		dec.RequestID = w.request.ID
 		if dec.Kind == api.DecisionAllowSession && dec.Scope == "" {
 			dec.Scope = api.ScopeSession
 		}
+
 		outcome.decision = dec
 		if err := s.applyHostGrant(perm, w, dec); err != nil {
 			outcome = hostApprovalOutcome{err: err}
 		}
+
 		if outcome.err == nil && s.Timeline != nil {
 			entry := timeline.NewPermissionEntry(api.PermissionRecord{
 				Request:  w.request,
@@ -477,6 +544,7 @@ func (s *Session) finishHostApproval(w *hostApproval, outcome hostApprovalOutcom
 
 	w.outcome = outcome
 	close(w.done)
+
 	return approvalVerdict(outcome)
 }
 
@@ -491,13 +559,16 @@ func (s *Session) applyHostGrant(perm permissions.SessionManager, w *hostApprova
 			return fmt.Errorf("session: persist host grant for %s: %w", w.request.Target, err)
 		}
 		s.refreshSandboxPolicy(s.bgCtx)
+
 		return nil
 	}
+
 	if perm != nil {
 		if err := perm.ApplyDecision(&w.request, dec); err != nil {
 			return fmt.Errorf("session: apply host approval decision: %w", err)
 		}
 	}
+
 	return nil
 }
 
@@ -508,18 +579,22 @@ func (s *Session) persistHostGrant(host string, scope api.PermissionScope) error
 	s.Lock()
 	cfgMgr := s.sandboxCfg
 	s.Unlock()
+
 	if cfgMgr == nil {
 		return errors.New("sandbox settings manager unavailable")
 	}
+
 	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	if h == "" || strings.ContainsAny(h, " \t/@\\") {
 		return fmt.Errorf("invalid host %q", host)
 	}
+
 	if strings.HasPrefix(h, "[") || strings.Contains(h, ":") {
 		literal := strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
 		if strings.HasPrefix(h, "[") && !strings.HasSuffix(h, "]") {
 			return fmt.Errorf("invalid IP literal %q", host)
 		}
+
 		if net.ParseIP(literal) == nil {
 			return fmt.Errorf("invalid IP literal %q", host)
 		}
@@ -530,12 +605,14 @@ func (s *Session) persistHostGrant(host string, scope api.PermissionScope) error
 	if err != nil {
 		return err
 	}
+
 	for _, d := range settings.Network.AllowedDomains {
 		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(d), "."), h) {
 			return nil
 		}
 	}
 	settings.Network.AllowedDomains = append(slices.Clone(settings.Network.AllowedDomains), h)
+
 	return cfgMgr.Set(scope, settings)
 }
 
@@ -544,11 +621,13 @@ func (s *Session) persistHostGrant(host string, scope api.PermissionScope) error
 // the session status settles back from the prompt posture.
 func (s *Session) cancelHostApprovals(reason error) {
 	s.Lock()
+
 	waiters := make([]*hostApproval, 0, len(s.hostApprovals))
 	for _, w := range s.hostApprovals {
 		waiters = append(waiters, w)
 	}
 	s.Unlock()
+
 	for _, w := range waiters {
 		select {
 		case w.decided <- hostApprovalOutcome{err: reason}:
@@ -562,6 +641,7 @@ func approvalVerdict(out hostApprovalOutcome) (bool, error) {
 	if out.err != nil {
 		return false, out.err
 	}
+
 	return out.decision.Kind == api.DecisionAllowOnce || out.decision.Kind == api.DecisionAllowSession, nil
 }
 
@@ -570,6 +650,7 @@ func approvalVerdict(out hostApprovalOutcome) (bool, error) {
 func awaitSharedApproval(ctx context.Context, w *hostApproval) (bool, error) {
 	timer := time.NewTimer(hostApprovalTimeout)
 	defer timer.Stop()
+
 	select {
 	case <-w.done:
 		return approvalVerdict(w.outcome)
@@ -588,6 +669,7 @@ func awaitSharedApproval(ctx context.Context, w *hostApproval) (bool, error) {
 func (s *Session) resolveHostApproval(decision api.PermissionDecision) (bool, error) {
 	s.Lock()
 	var waiter *hostApproval
+
 	if s.hostApprovals != nil {
 		if decision.RequestID != "" {
 			waiter = s.hostApprovals[decision.RequestID]
@@ -601,9 +683,11 @@ func (s *Session) resolveHostApproval(decision api.PermissionDecision) (bool, er
 		}
 	}
 	s.Unlock()
+
 	if waiter == nil {
 		return false, nil
 	}
+
 	select {
 	case waiter.decided <- hostApprovalOutcome{decision: decision}:
 	default:
@@ -612,11 +696,13 @@ func (s *Session) resolveHostApproval(decision api.PermissionDecision) (bool, er
 
 	timer := time.NewTimer(hostApprovalSettleTimeout)
 	defer timer.Stop()
+
 	select {
 	case <-waiter.done:
 		if waiter.outcome.err != nil {
 			return true, waiter.outcome.err
 		}
+
 		return true, nil
 	case <-timer.C:
 		return true, fmt.Errorf("session: host approval decision was recorded but did not finalize in time")

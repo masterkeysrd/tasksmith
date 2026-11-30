@@ -42,6 +42,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 			AfterTokens:  3400,
 		},
 	}
+
 	text := testutils.Render(t, TimelineEvent(compEntry), 80, 24)
 	if !strings.Contains(text, "Context compacted (148.2k → 3.4k)") {
 		t.Fatalf("expected compacted notice text with tokens, got:\n%s", text)
@@ -52,6 +53,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		ID:   "tl-c-2",
 		Kind: api.TimelineKindCompacted,
 	}
+
 	text = testutils.Render(t, TimelineEvent(compEntryNoTokens), 80, 24)
 	if !strings.Contains(text, "Context compacted") {
 		t.Fatalf("expected compacted notice text, got:\n%s", text)
@@ -66,6 +68,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 			CurrCached: 0,
 		},
 	}
+
 	text = testutils.Render(t, TimelineEvent(cbEntry), 80, 24)
 	if !strings.Contains(text, "Prompt cache miss (94.2k → 0 cached tokens)") {
 		t.Fatalf("expected cache broken notice text with tokens, got:\n%s", text)
@@ -76,6 +79,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		ID:   "tl-cb-2",
 		Kind: api.TimelineKindCacheBroken,
 	}
+
 	text = testutils.Render(t, TimelineEvent(cbEntryNoTokens), 80, 24)
 	if !strings.Contains(text, "Prompt cache miss") {
 		t.Fatalf("expected cache broken notice text, got:\n%s", text)

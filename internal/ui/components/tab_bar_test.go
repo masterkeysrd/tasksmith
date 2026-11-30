@@ -27,6 +27,7 @@ func TestTabBar(t *testing.T) {
 			t.Fatalf("expected %q in:\n%s", want, out)
 		}
 	}
+
 	if strings.Contains(out, "[1 Policy]") || strings.Contains(out, "[3 Effective]") {
 		t.Fatalf("only active tab should be bracketed:\n%s", out)
 	}
@@ -52,6 +53,7 @@ func TestTabKeyActions(t *testing.T) {
 	view := trail.SimpleFC("TabKeyHarness", func() trail.Node {
 		active, setActive := kitex.UseState(0)
 		bindings := UseKeyMap(TabKeyActions(3, active(), setActive, false), true)
+
 		return Panel(PanelProps{
 			Title:    "Tabs",
 			Bindings: bindings,
@@ -67,22 +69,26 @@ func TestTabKeyActions(t *testing.T) {
 	})
 
 	app := testutils.NewApp(t, view(), 60, 8)
+
 	out := app.Text()
 	if !strings.Contains(out, "[1 One]") || !strings.Contains(out, "tab / 1-3 Switch tab") {
 		t.Fatalf("unexpected initial frame:\n%s", out)
 	}
 
 	app.Press(key.Key{Code: key.KeyTab})
+
 	if out = app.Text(); !strings.Contains(out, "[2 Two]") {
 		t.Fatalf("expected tab to advance to 2:\n%s", out)
 	}
 
 	app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
+
 	if out = app.Text(); !strings.Contains(out, "[1 One]") {
 		t.Fatalf("expected shift+tab to return to 1:\n%s", out)
 	}
 
 	app.Type("3")
+
 	if out = app.Text(); !strings.Contains(out, "[3 Three]") {
 		t.Fatalf("expected '3' to jump to tab 3:\n%s", out)
 	}
@@ -95,13 +101,16 @@ func TestTabKeyActions(t *testing.T) {
 	clamped := TabKeyActions(3, -2, func(i int) { jumped = append(jumped, i) }, false)
 	clamped[0].OnPress() // tab from clamped 0 -> 1
 	clamped[1].OnPress() // shift+tab from clamped 0 -> 2
+
 	if len(jumped) != 2 || jumped[0] != 1 || jumped[1] != 2 {
 		t.Fatalf("clamped negative active jumped = %v, want [1 2]", jumped)
 	}
+
 	many := TabKeyActions(12, 0, func(int) {}, false)
 	if many[0].Hint != "tab / 1-9" {
 		t.Fatalf("count=12 hint = %q, want tab / 1-9", many[0].Hint)
 	}
+
 	disabled := TabKeyActions(3, 0, func(int) {}, true)
 	for _, a := range disabled {
 		if !a.Disabled {

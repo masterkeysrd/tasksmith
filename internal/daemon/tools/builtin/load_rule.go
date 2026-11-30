@@ -30,6 +30,7 @@ func newLoadRuleTool(rules []warp.Rule, ws *workspace.Workspace, agent *warp.Age
 		if qualified := rl.QualifiedName(); qualified != "" {
 			allowed[strings.ToLower(qualified)] = rl
 		}
+
 		if rl.Namespace != "" {
 			allowed[strings.ToLower(rl.Namespace+"/"+rl.Metadata.Name)] = rl
 		}
@@ -71,6 +72,7 @@ func (t *loadRuleTool) Execute(_ context.Context, in api.LoadRuleInput) (api.Loa
 
 	var wsSpec *warp.Workspace
 	var project *warp.Project
+
 	if t.ws != nil && t.ws.Catalog() != nil {
 		wsSpec = t.ws.Catalog().WorkspaceSpec()
 		project = t.ws.Catalog().Project()

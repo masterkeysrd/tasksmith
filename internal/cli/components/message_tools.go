@@ -21,12 +21,14 @@ type ToolRenderer func(tool store.ToolPart) trail.Node
 
 func parseToolInput[T any](call *api.ToolCall) T {
 	var input T
+
 	if call != nil && len(call.Args) > 0 {
 		data, err := json.Marshal(call.Args)
 		if err == nil {
 			_ = json.Unmarshal(data, &input)
 		}
 	}
+
 	return input
 }
 
@@ -35,6 +37,7 @@ func parseToolOutput[T any](resp *api.Message) T {
 	if resp != nil && len(resp.StructuredContent) > 0 {
 		_ = json.Unmarshal(resp.StructuredContent, &output)
 	}
+
 	return output
 }
 
@@ -49,10 +52,12 @@ func formatBytes(b int64) string {
 		exp++
 	}
 	units := []string{"KB", "MB", "GB", "TB"}
+
 	val := float64(b) / float64(div)
 	if val == float64(int64(val)) {
 		return fmt.Sprintf("%.0f %s", val, units[exp])
 	}
+
 	return fmt.Sprintf("%.1f %s", val, units[exp])
 }
 
@@ -60,15 +65,18 @@ func formatDuration(ms int64) string {
 	if ms < 1000 {
 		return fmt.Sprintf("%dms", ms)
 	}
+
 	sec := float64(ms) / 1000.0
 	if sec < 60 {
 		if sec == float64(int64(sec)) {
 			return fmt.Sprintf("%.0fs", sec)
 		}
+
 		return fmt.Sprintf("%.1fs", sec)
 	}
 	min := int(sec / 60)
 	remainingSec := int(sec) % 60
+
 	return fmt.Sprintf("%dm%02ds", min, remainingSec)
 }
 
@@ -115,6 +123,7 @@ func toolHeaderLeading(status store.ToolStatus, verb string, hasTarget bool, sch
 
 func toolStateSuffix(status store.ToolStatus, scheme *theme.Scheme) trail.Node {
 	var suffixText string
+
 	switch status {
 	case store.ToolWaitingPermission:
 		suffixText = " (waiting for permission)"
@@ -123,6 +132,7 @@ func toolStateSuffix(status store.ToolStatus, scheme *theme.Scheme) trail.Node {
 	default:
 		return nil
 	}
+
 	return trail.Span(trail.SpanProps{
 		Style: style.S().
 			Flex(0, 0).
@@ -146,6 +156,7 @@ func renderToolSubline(sub *toolSubline, prefix string) trail.Node {
 	if sub == nil || len(sub.nodes) == 0 {
 		return nil
 	}
+
 	rowStyle := style.S().
 		Display(style.DisplayFlex).
 		FlexDirection(style.FlexRow).
@@ -163,6 +174,7 @@ func renderToolSubline(sub *toolSubline, prefix string) trail.Node {
 			Foreground(sub.prefixColor),
 	}, trail.Text(prefix)))
 	children = append(children, sub.nodes...)
+
 	return trail.Box(trail.BoxProps{Style: rowStyle}, children...)
 }
 
@@ -171,6 +183,7 @@ func toolErrorSubline(tool store.ToolPart, scheme *theme.Scheme) *toolSubline {
 		return nil
 	}
 	firstLine := ""
+
 	for _, b := range tool.Response.Content {
 		for line := range strings.SplitSeq(b.Text, "\n") {
 			line = strings.TrimSpace(line)
@@ -179,13 +192,16 @@ func toolErrorSubline(tool store.ToolPart, scheme *theme.Scheme) *toolSubline {
 				break
 			}
 		}
+
 		if firstLine != "" {
 			break
 		}
 	}
+
 	if firstLine == "" {
 		return nil
 	}
+
 	return &toolSubline{
 		prefixColor: scheme.Color.Text.Secondary,
 		nodes: []trail.Node{
@@ -253,6 +269,7 @@ func renderSuffixSpan(text string, scheme *theme.Scheme) trail.Node {
 	if text == "" {
 		return nil
 	}
+
 	return trail.Span(trail.SpanProps{
 		Style: style.S().
 			Flex(0, 0).
@@ -304,14 +321,25 @@ func renderDiffStatNodes(additions int, deletions int, replacements int, scheme 
 				trail.Span(trail.SpanProps{Style: delStyle}, trail.Text(fmt.Sprintf("-%d", deletions))),
 			)
 		}
+
 		if hasRepl {
-			nodes = append(nodes, trail.Span(trail.SpanProps{Style: secStyle}, trail.Text(fmt.Sprintf(", %d replacements", replacements))))
+			nodes = append(
+				nodes,
+				trail.Span(
+					trail.SpanProps{Style: secStyle},
+					trail.Text(fmt.Sprintf(", %d replacements", replacements)),
+				),
+			)
 		}
 	} else if hasRepl {
-		nodes = append(nodes, trail.Span(trail.SpanProps{Style: secStyle}, trail.Text(fmt.Sprintf("%d replacements", replacements))))
+		nodes = append(
+			nodes,
+			trail.Span(trail.SpanProps{Style: secStyle}, trail.Text(fmt.Sprintf("%d replacements", replacements))),
+		)
 	}
 
 	nodes = append(nodes, trail.Span(trail.SpanProps{Style: secStyle}, trail.Text(")")))
+
 	return nodes
 }
 
@@ -319,9 +347,11 @@ func toolPermissionReview(tool store.ToolPart) *api.PermissionReview {
 	if tool.PermissionReview != nil {
 		return tool.PermissionReview
 	}
+
 	if tool.Response != nil {
 		return tool.Response.PermissionReview
 	}
+
 	return nil
 }
 
@@ -329,6 +359,7 @@ func toolAutoApprovedBadge(tool store.ToolPart, scheme *theme.Scheme) trail.Node
 	if toolPermissionReview(tool) == nil {
 		return nil
 	}
+
 	return trail.Span(trail.SpanProps{
 		Style: style.S().
 			Flex(0, 0).
@@ -337,7 +368,12 @@ func toolAutoApprovedBadge(tool store.ToolPart, scheme *theme.Scheme) trail.Node
 	}, trail.Text(" [Auto-approved]"))
 }
 
-func wrapToolWidget(tool store.ToolPart, scheme *theme.Scheme, headerNodes []trail.Node, sublines ...*toolSubline) trail.Node {
+func wrapToolWidget(
+	tool store.ToolPart,
+	scheme *theme.Scheme,
+	headerNodes []trail.Node,
+	sublines ...*toolSubline,
+) trail.Node {
 	if badge := toolAutoApprovedBadge(tool, scheme); badge != nil {
 		headerNodes = append(headerNodes, badge)
 	}
@@ -352,20 +388,24 @@ func wrapToolWidget(tool store.ToolPart, scheme *theme.Scheme, headerNodes []tra
 	}, headerNodes...)
 
 	var activeSubs []*toolSubline
+
 	for _, sub := range sublines {
 		if sub != nil && len(sub.nodes) > 0 {
 			activeSubs = append(activeSubs, sub)
 		}
 	}
+
 	if errSubline := toolErrorSubline(tool, scheme); errSubline != nil {
 		activeSubs = append(activeSubs, errSubline)
 	}
+
 	if len(activeSubs) == 0 {
 		return headerRow
 	}
 
 	rows := make([]trail.Node, 0, len(activeSubs)+1)
 	rows = append(rows, headerRow)
+
 	for i, sub := range activeSubs {
 		prefix := toolSublineMidPrefix
 		if i == len(activeSubs)-1 {
@@ -373,6 +413,7 @@ func wrapToolWidget(tool store.ToolPart, scheme *theme.Scheme, headerNodes []tra
 		}
 		rows = append(rows, renderToolSubline(sub, prefix))
 	}
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().
 			Display(style.DisplayFlex).
@@ -398,6 +439,7 @@ var ViewToolWidget = trail.FC("ViewToolWidget", func(props ViewToolWidgetProps) 
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Reading"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Read"
@@ -417,19 +459,26 @@ var ViewToolWidget = trail.FC("ViewToolWidget", func(props ViewToolWidgetProps) 
 	}
 
 	var suffix string
+
 	if output.MimeType != "" {
 		parts := []string{output.MimeType}
 		if output.ByteSize > 0 {
 			parts = append(parts, format.Bytes(output.ByteSize))
 		}
+
 		if output.Pages != "" {
 			parts = append(parts, "pages "+output.Pages)
 		}
+
 		if output.Omitted {
 			parts = append(parts, "omitted")
 		}
 		suffix = " (" + strings.Join(parts, ", ") + ")"
-	} else if output.StartLine > 0 && output.EndLine > 0 && output.TotalLines > 0 && (output.StartLine > 1 || output.EndLine < output.TotalLines) {
+	} else if output.StartLine > 0 &&
+		output.EndLine > 0 &&
+		output.TotalLines > 0 &&
+		(output.StartLine > 1 ||
+			output.EndLine < output.TotalLines) {
 		suffix = fmt.Sprintf(" (lines %d-%d of %d)", output.StartLine, output.EndLine, output.TotalLines)
 	} else if input.Offset > 0 && input.Limit > 0 {
 		suffix = fmt.Sprintf(" (lines %d-%d)", input.Offset, input.Offset+input.Limit-1)
@@ -466,6 +515,7 @@ var ViewToolWidget = trail.FC("ViewToolWidget", func(props ViewToolWidgetProps) 
 			},
 		}
 	}
+
 	return wrapToolWidget(tool, scheme, headerNodes, warnSubline)
 })
 
@@ -487,11 +537,13 @@ var LsToolWidget = trail.FC("LsToolWidget", func(props LsToolWidgetProps) trail.
 	if output.Path != "" {
 		path = output.Path
 	}
+
 	if strings.TrimSpace(path) == "" {
 		path = "."
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Listing"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Listed"
@@ -507,16 +559,20 @@ var LsToolWidget = trail.FC("LsToolWidget", func(props LsToolWidgetProps) trail.
 	headerNodes = append(headerNodes, renderPathNodes(path, true, scheme)...)
 
 	var suffix string
+
 	if tool.Response != nil && !tool.Response.IsError {
 		n := len(output.Entries)
+
 		entryStr := fmt.Sprintf("%d entries", n)
 		if n == 1 {
 			entryStr = "1 entry"
 		}
+
 		parts := []string{entryStr}
 		if input.Recursive {
 			parts = append(parts, "recursive")
 		}
+
 		if output.Truncated {
 			parts = append(parts, "truncated")
 		}
@@ -555,6 +611,7 @@ var GlobToolWidget = trail.FC("GlobToolWidget", func(props GlobToolWidgetProps) 
 	output := parseToolOutput[api.GlobOutput](tool.Response)
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Matching"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Matched"
@@ -591,12 +648,15 @@ var GlobToolWidget = trail.FC("GlobToolWidget", func(props GlobToolWidgetProps) 
 	}
 
 	var suffix string
+
 	if tool.Response != nil && !tool.Response.IsError {
 		n := len(output.Matches)
+
 		fileStr := fmt.Sprintf("%d files", n)
 		if n == 1 {
 			fileStr = "1 file"
 		}
+
 		if output.Truncated {
 			fileStr += ", truncated"
 		}
@@ -629,6 +689,7 @@ var GrepToolWidget = trail.FC("GrepToolWidget", func(props GrepToolWidgetProps) 
 	output := parseToolOutput[api.GrepOutput](tool.Response)
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Searching"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Searched"
@@ -676,12 +737,15 @@ var GrepToolWidget = trail.FC("GrepToolWidget", func(props GrepToolWidgetProps) 
 	}
 
 	var suffix string
+
 	if tool.Response != nil && !tool.Response.IsError {
 		n := len(output.Matches)
+
 		matchStr := fmt.Sprintf("%d matches", n)
 		if n == 1 {
 			matchStr = "1 match"
 		}
+
 		if output.Truncated {
 			matchStr += ", truncated"
 		}
@@ -707,12 +771,14 @@ func toolPrimaryArg(call *api.ToolCall) string {
 	if call == nil || call.Args == nil {
 		return ""
 	}
+
 	keys := []string{"path", "pattern", "command", "url", "query", "name"}
 	for _, key := range keys {
 		if v, ok := call.Args[key].(string); ok && strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(strings.ReplaceAll(v, "\n", " "))
 		}
 	}
+
 	return ""
 }
 
@@ -723,6 +789,7 @@ type ToolDefaultWidgetProps struct {
 var ToolDefaultWidget = trail.FC("ToolDefaultWidget", func(props ToolDefaultWidgetProps) trail.Node {
 	scheme := theme.UseTheme()
 	tool := props.Tool
+
 	name := tool.ID
 	if tool.Call != nil {
 		name = tool.Call.Name
@@ -732,6 +799,7 @@ var ToolDefaultWidget = trail.FC("ToolDefaultWidget", func(props ToolDefaultWidg
 	verbs := [2]string{"Calling " + name, "Called " + name}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := verbs[0]
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = verbs[1]
@@ -785,6 +853,7 @@ var WriteToolWidget = trail.FC("WriteToolWidget", func(props WriteToolWidgetProp
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Writing"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Wrote"
@@ -834,6 +903,7 @@ var EditToolWidget = trail.FC("EditToolWidget", func(props EditToolWidgetProps) 
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Editing"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Edited"
@@ -853,7 +923,9 @@ var EditToolWidget = trail.FC("EditToolWidget", func(props EditToolWidgetProps) 
 	}
 
 	if tool.Response != nil && !tool.Response.IsError {
-		headerNodes = append(headerNodes, renderDiffStatNodes(output.Additions, output.Deletions, output.Replacements, scheme)...)
+		headerNodes = append(
+			headerNodes,
+			renderDiffStatNodes(output.Additions, output.Deletions, output.Replacements, scheme)...)
 	}
 
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil {
@@ -883,6 +955,7 @@ var RemoveToolWidget = trail.FC("RemoveToolWidget", func(props RemoveToolWidgetP
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Removing"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Removed"
@@ -926,7 +999,10 @@ var BashToolWidget = trail.FC("BashToolWidget", func(props BashToolWidgetProps) 
 	input := parseToolInput[api.BashInput](tool.Call)
 	output := parseToolOutput[api.BashOutput](tool.Response)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) || output.ExitCode != 0 || output.Status == "failed"
+	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+		output.ExitCode != 0 ||
+		output.Status == "failed"
+
 	status := tool.Status
 	if output.TaskID != "" && (output.Status == "running" || tool.Status == store.ToolRunning) {
 		status = store.ToolRunning
@@ -966,6 +1042,7 @@ var BashToolWidget = trail.FC("BashToolWidget", func(props BashToolWidgetProps) 
 		if output.DurationMs > 0 {
 			durStr = formatDuration(output.DurationMs)
 		}
+
 		if output.ExitCode != 0 {
 			secStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)
 			errStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Error)
@@ -995,6 +1072,7 @@ var BashToolWidget = trail.FC("BashToolWidget", func(props BashToolWidgetProps) 
 
 	cmd := strings.TrimSpace(strings.ReplaceAll(input.Command, "\n", " "))
 	var cmdSubline *toolSubline
+
 	if cmd != "" {
 		line2Nodes := []trail.Node{
 			trail.Span(trail.SpanProps{
@@ -1050,7 +1128,9 @@ var WebFetchToolWidget = trail.FC("WebFetchToolWidget", func(props WebFetchToolW
 	}
 	rawURL = strings.TrimSpace(rawURL)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) || output.StatusCode >= 400
+	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+		output.StatusCode >= 400
+
 	verb := "Fetching"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Fetched"
@@ -1084,8 +1164,10 @@ var WebFetchToolWidget = trail.FC("WebFetchToolWidget", func(props WebFetchToolW
 	}
 
 	var suffix string
+
 	if output.StatusCode > 0 {
 		ct, _, _ := strings.Cut(output.ContentType, ";")
+
 		ct = strings.TrimSpace(ct)
 		if ct != "" {
 			suffix = fmt.Sprintf(" (%d, %s)", output.StatusCode, ct)
@@ -1125,6 +1207,7 @@ var WebSearchToolWidget = trail.FC("WebSearchToolWidget", func(props WebSearchTo
 	}
 
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+
 	verb := "Searching"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Searched"
@@ -1192,7 +1275,9 @@ var DownloadToolWidget = trail.FC("DownloadToolWidget", func(props DownloadToolW
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) || output.StatusCode >= 400
+	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+		output.StatusCode >= 400
+
 	verb := "Downloading"
 	if tool.Status == store.ToolSucceeded || failed {
 		verb = "Downloaded"
@@ -1259,6 +1344,7 @@ var TasksToolWidget = trail.FC("TasksToolWidget", func(props TasksToolWidgetProp
 		if isDone {
 			verb = "Listed tasks"
 		}
+
 		if tool.Response != nil && !tool.Response.IsError {
 			n := len(output.Tasks)
 			if n == 1 {
@@ -1273,6 +1359,7 @@ var TasksToolWidget = trail.FC("TasksToolWidget", func(props TasksToolWidgetProp
 			verb = "Checked task"
 		}
 		target = input.TaskID
+
 		if tool.Response != nil && !tool.Response.IsError && output.Status != "" {
 			suffix = fmt.Sprintf(" (%s)", output.Status)
 		}
@@ -1282,6 +1369,7 @@ var TasksToolWidget = trail.FC("TasksToolWidget", func(props TasksToolWidgetProp
 			verb = "Killed task"
 		}
 		target = input.TaskID
+
 		if tool.Response != nil && !tool.Response.IsError && output.Status != "" {
 			suffix = fmt.Sprintf(" (%s)", output.Status)
 		}
@@ -1290,6 +1378,7 @@ var TasksToolWidget = trail.FC("TasksToolWidget", func(props TasksToolWidgetProp
 		if isDone {
 			verb = "Sent input"
 		}
+
 		if input.TaskID != "" {
 			target = "to " + input.TaskID
 		}
@@ -1350,6 +1439,7 @@ var TodosToolWidget = trail.FC("TodosToolWidget", func(props TodosToolWidgetProp
 
 	done := output.Completed
 	inProgress := output.InProgress
+
 	pending := output.Pending
 	if output.Total == 0 && len(input.Todos) > 0 {
 		for _, item := range input.Todos {

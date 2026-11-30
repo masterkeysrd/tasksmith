@@ -39,23 +39,27 @@ func TestThinkingValidationAndConfig(t *testing.T) {
 		{"unknown", api.ThinkingSetting{Type: "other"}, false},
 	}
 	model := models.Merge("provider/model", "ollama", nil, prof)
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resolved, _, err := model.Configure(models.Settings{Thinking: &tc.setting, StrictThinking: true})
 			if (err == nil) != tc.valid {
 				t.Fatalf("resolve thinking: %v", err)
 			}
+
 			if tc.valid && resolved.Thinking == nil {
 				t.Fatalf("thinking missing: %+v", resolved)
 			}
 		})
 	}
+
 	if _, _, err := (models.Model{}).Configure(models.Settings{
 		Thinking:       &api.ThinkingSetting{Type: "toggle"},
 		StrictThinking: true,
 	}); err == nil {
 		t.Fatal("unknown model must not accept a toggle")
 	}
+
 	for _, setting := range []api.ThinkingSetting{
 		{Type: "toggle", Enabled: false},
 		{Type: "budget", Budget: 200},
@@ -73,23 +77,28 @@ func TestThinkingValidationAndConfig(t *testing.T) {
 func TestThinkingDiagnostics(t *testing.T) {
 	ctx := context.Background()
 	db, ws, _, pub, _ := setupTestEnv(t, nil)
+
 	dir := filepath.Join(ws.RootDir(), ".agents")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	manifest := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: thinker\n" +
 		"spec:\n  thinking:\n    type: effort\n    effort: high\n---\nHelpful.\n"
 	if err := os.WriteFile(filepath.Join(dir, "thinker.agent.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	gw, err := gateway.New(ctx, gateway.Config{Providers: []gateway.ProviderConfig{{Name: "local", Type: "ollama"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeTestResource(t, gw)
+
 	perms, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +114,7 @@ func TestThinkingDiagnostics(t *testing.T) {
 		},
 		warp.ProviderModel{ID: "unsupported", Capabilities: &warp.ProviderModelCapabilities{}},
 	)
+
 	mgr, err := newTestCoordinator(Config{
 		DB:          db,
 		Workspace:   ws,
@@ -118,6 +128,7 @@ func TestThinkingDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeTestResource(t, mgr)
+
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title: "test",
 		Config: api.SessionConfig{
@@ -128,10 +139,13 @@ func TestThinkingDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	resolved, diagnostics, err := sess.resolveModelConfig(sess.Config)
-	if err != nil || resolved.Thinking != nil || len(diagnostics) != 1 || diagnostics[0].Code != "thinking_unsupported" {
+	if err != nil || resolved.Thinking != nil || len(diagnostics) != 1 ||
+		diagnostics[0].Code != "thinking_unsupported" {
 		t.Fatalf("agent thinking: %+v, %+v, %v", resolved, diagnostics, err)
 	}
+
 	_, err = mgr.Update(ctx, sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{
 			Model:    "local/supported",
@@ -141,7 +155,11 @@ func TestThinkingDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := gateway.New(ctx, gateway.Config{Providers: []gateway.ProviderConfig{{Name: "local", Type: "ollama"}}})
+
+	changed, err := gateway.New(
+		ctx,
+		gateway.Config{Providers: []gateway.ProviderConfig{{Name: "local", Type: "ollama"}}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +168,7 @@ func TestThinkingDiagnostics(t *testing.T) {
 		ID:           "supported",
 		Capabilities: &warp.ProviderModelCapabilities{},
 	})
+
 	reopened, err := newTestCoordinator(Config{
 		DB:          db,
 		Workspace:   ws,
@@ -163,12 +182,18 @@ func TestThinkingDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeTestResource(t, reopened)
+
 	loaded, err := reopened.Get(ctx, sess.ID)
 	if err != nil || loaded.Config.Thinking == nil || len(loaded.Diagnostics) != 1 ||
 		loaded.Diagnostics[0].Code != "thinking_override_unsupported" {
 		t.Fatalf("reopened diagnostics: %+v, %v", loaded, err)
 	}
-	updated, err := mgr.Update(ctx, sess.ID, api.UpdateSessionRequest{Config: api.SessionConfig{Model: "local/unsupported"}})
+
+	updated, err := mgr.Update(
+		ctx,
+		sess.ID,
+		api.UpdateSessionRequest{Config: api.SessionConfig{Model: "local/unsupported"}},
+	)
 	if err != nil || updated.Config.Thinking != nil || len(updated.Diagnostics) != 2 ||
 		updated.Diagnostics[1].Code != "thinking_override_cleared" {
 		t.Fatalf("model change: %+v, %v", updated, err)
@@ -177,6 +202,7 @@ func TestThinkingDiagnostics(t *testing.T) {
 	sess.Config.Thinking = &api.ThinkingSetting{Type: "effort", Effort: "high"}
 	sess.Unlock()
 	mgr.Refresh()
+
 	if sess.Config.Thinking == nil || len(sess.Diagnostics) != 1 ||
 		sess.Diagnostics[0].Code != "thinking_override_unsupported" {
 		t.Fatalf("reload diagnostics: %+v", sess.Diagnostics)
@@ -186,30 +212,38 @@ func TestThinkingDiagnostics(t *testing.T) {
 func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 	ctx := context.Background()
 	requests := make(chan map[string]any, 4)
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		if r.URL.Path != "/api/chat" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
+
 			return
 		}
 		requests <- body
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"test-model","message":{"role":"assistant","content":"done"},"done":true}` + "\n"))
+		_, _ = w.Write(
+			[]byte(`{"model":"test-model","message":{"role":"assistant","content":"done"},"done":true}` + "\n"),
+		)
 	}))
 	defer server.Close()
 	db, ws, _, pub, _ := setupTestEnv(t, nil)
+
 	gw, err := gateway.New(ctx, gateway.Config{Providers: []gateway.ProviderConfig{{
 		Name: "local", Type: "ollama", Endpoint: server.URL,
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = gw.Close() }()
+
 	perms, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +256,7 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 			},
 		},
 	})
+
 	mgr, err := newTestCoordinator(Config{
 		DB:          db,
 		Workspace:   ws,
@@ -234,20 +269,27 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = mgr.Close() }()
 
 	// The session declares no thinking override, so the model's declared default
 	// must reach the provider instead of leaving thinking unset.
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "test", Config: api.SessionConfig{Model: "local/test-model"}})
+	sess, _, err := mgr.Create(
+		ctx,
+		api.CreateSessionRequest{Title: "test", Config: api.SessionConfig{Model: "local/test-model"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Send(ctx, api.SendRequest{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := (<-requests)["think"]; got != "medium" {
 		t.Fatalf("model default thinking request: %#v", got)
 	}
@@ -259,7 +301,9 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 		resolved.Model.ThinkingDefault.Type != "effort" || resolved.Model.ThinkingDefault.Effort != "medium" {
 		t.Fatalf("resolved model thinking default: %+v", resolved.Model)
 	}
-	if len(resolved.Model.Thinking) != 1 || !resolved.Model.Thinking[0].IsDefault || resolved.Model.Thinking[0].Default != "medium" {
+
+	if len(resolved.Model.Thinking) != 1 || !resolved.Model.Thinking[0].IsDefault ||
+		resolved.Model.Thinking[0].Default != "medium" {
 		t.Fatalf("thinking capability default: %+v", resolved.Model.Thinking)
 	}
 
@@ -269,12 +313,15 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Send(ctx, api.SendRequest{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := (<-requests)["think"]; got != "low" {
 		t.Fatalf("session override should win: %#v", got)
 	}
@@ -283,23 +330,29 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 func TestSessionThinkingEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	requests := make(chan map[string]any, 4)
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		if r.URL.Path != "/api/chat" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{}`))
+
 			return
 		}
 		requests <- body
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"test-model","message":{"role":"assistant","content":"done"},"done":true}` + "\n"))
+		_, _ = w.Write(
+			[]byte(`{"model":"test-model","message":{"role":"assistant","content":"done"},"done":true}` + "\n"),
+		)
 	}))
 	defer server.Close()
 	db, ws, _, pub, _ := setupTestEnv(t, nil)
+
 	gw, err := gateway.New(ctx, gateway.Config{Providers: []gateway.ProviderConfig{{
 		Name: "local", Type: "ollama", Endpoint: server.URL,
 	}}})
@@ -307,6 +360,7 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeTestResource(t, gw)
+
 	perms, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
@@ -320,6 +374,7 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 			},
 		},
 	})
+
 	mgr, err := newTestCoordinator(Config{
 		DB:          db,
 		Workspace:   ws,
@@ -332,6 +387,7 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title: "test",
 		Config: api.SessionConfig{
@@ -342,16 +398,20 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Send(ctx, api.SendRequest{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	first := <-requests
 	if got := first["think"]; got != "high" {
 		t.Fatalf("effort request: %#v", first)
 	}
+
 	updated, err := mgr.Update(ctx, sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{
 			Thinking: &api.ThinkingSetting{Type: "toggle", Enabled: false},
@@ -360,32 +420,40 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if updated.Config.Thinking == nil || updated.Config.Thinking.Enabled {
 		t.Fatalf("toggle not stored: %+v", updated.Config)
 	}
+
 	if err := sess.Send(ctx, api.SendRequest{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := sess.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := (<-requests)["think"]; got != false {
 		t.Fatalf("toggle request: %#v", got)
 	}
+
 	allEntries, err := sess.Timeline.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var entries []timeline.Entry
+
 	for _, e := range allEntries {
 		if e.Kind == api.TimelineKindThinking {
 			entries = append(entries, e)
 		}
 	}
+
 	if len(entries) != 1 || entries[0].Thinking == nil ||
 		entries[0].Thinking.To == nil || entries[0].Thinking.To.Enabled {
 		t.Fatalf("thinking timeline: %+v", entries)
 	}
+
 	updated, err = mgr.Update(ctx, sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{
 			Thinking: &api.ThinkingSetting{Type: "default"},

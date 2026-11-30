@@ -27,6 +27,7 @@ func TestSkillsCommandArgsValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when running /skills with args, got nil")
 	}
+
 	if !strings.Contains(err.Error(), "does not accept arguments") {
 		t.Fatalf("unexpected error message: %v", err)
 	}
@@ -40,10 +41,12 @@ func TestSkillsCommandArgsValidation(t *testing.T) {
 	// 3. Without arguments: must succeed and enqueue slot
 	store.ClearSlot()
 	defer store.ClearSlot()
+
 	err = reg.Execute("/skills")
 	if err != nil {
 		t.Fatalf("unexpected error running /skills: %v", err)
 	}
+
 	st := store.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
@@ -80,6 +83,7 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 
 	// 1. Empty state
 	store.SetWorkspaceSkills([]api.Skill{})
+
 	out := renderTestNode(t, SkillsBrowser("slot-1"))
 	if !strings.Contains(out, "Skills (0 available)") || !strings.Contains(out, "No skills configured") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
@@ -113,12 +117,17 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	if !strings.Contains(out, "Skills (3 available)") {
 		t.Fatalf("expected title to show 3 available, got:\n%s", out)
 	}
-	if !strings.Contains(out, "go-style") || !strings.Contains(out, "pr-review") || !strings.Contains(out, "git-release") {
+
+	if !strings.Contains(out, "go-style") || !strings.Contains(out, "pr-review") ||
+		!strings.Contains(out, "git-release") {
 		t.Fatalf("expected all skill names in output, got:\n%s", out)
 	}
-	if !strings.Contains(out, "[Workspace]") || !strings.Contains(out, "[Project]") || !strings.Contains(out, "[Builtin]") {
+
+	if !strings.Contains(out, "[Workspace]") || !strings.Contains(out, "[Project]") ||
+		!strings.Contains(out, "[Builtin]") {
 		t.Fatalf("expected scope badges in output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Go coding idioms and style standards") {
 		t.Fatalf("expected separate description column in output, got:\n%s", out)
 	}
@@ -132,6 +141,7 @@ func TestSkillsBrowserNavigation(t *testing.T) {
 	t.Cleanup(func() { store.SetWorkspaceSkills(nil) })
 	sk := api.Skill{Name: "go-style", Instructions: "First version"}
 	store.SetWorkspaceSkills([]api.Skill{sk})
+
 	app := testutils.NewApp(t, SkillsBrowser("skills"), 100, 30)
 	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "Skill: go-style") {
 		t.Fatal(out)
@@ -139,12 +149,14 @@ func TestSkillsBrowserNavigation(t *testing.T) {
 	sk.Instructions = "Updated runbook"
 	store.SetWorkspaceSkills([]api.Skill{sk})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, sk.Instructions) })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (1 available)") {
 		t.Fatal(out)
 	}
 	app.Type("i")
 	store.SetWorkspaceSkills(nil)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Skill no longer available.") })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (0 available)") {
 		t.Fatal(out)
 	}
@@ -169,12 +181,15 @@ func TestSkillMarkdownViewerRendering(t *testing.T) {
 	if !strings.Contains(out, "Skill: go-style") {
 		t.Fatalf("expected header to contain skill name, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Workspace]") {
 		t.Fatalf("expected header to contain scope badge, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "When to use: writing or reviewing Go code") {
 		t.Fatalf("expected header to contain UseWhen, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Go Guidelines") || !strings.Contains(out, "Write unit tests") {
 		t.Fatalf("expected markdown body to be rendered, got:\n%s", out)
 	}
@@ -213,6 +228,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	b := mock.New(100, 24)
+
 	inst, err := trail.New(skillMarkdownViewer(skillMarkdownProps{
 		slotID:  "slot-scroll",
 		skill:   sk,
@@ -233,6 +249,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 1. Scroll down 1 line with 'j'
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'j', Text: "j"}})
 	inst.Frame()
+
 	afterJ := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterJ, "line +1") {
 		t.Fatalf("expected 'line +1' after pressing j, got:\n%s", afterJ)
@@ -241,6 +258,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 2. Scroll down 8 lines with pgdown
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyPgDown}})
 	inst.Frame()
+
 	afterPgDown := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterPgDown, "line +9") {
 		t.Fatalf("expected 'line +9' after pressing pgdown, got:\n%s", afterPgDown)
@@ -249,6 +267,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 3. Scroll up 1 line with 'k'
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'k', Text: "k"}})
 	inst.Frame()
+
 	afterK := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterK, "line +8") {
 		t.Fatalf("expected 'line +8' after pressing k, got:\n%s", afterK)
@@ -257,6 +276,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 4. Scroll to top with 'home'
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyHome}})
 	inst.Frame()
+
 	afterHome := testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(afterHome, "line +") {
 		t.Fatalf("expected scroll indicator to disappear at top, got:\n%s", afterHome)
@@ -265,12 +285,14 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 5. Ctrl+N and Ctrl+P mirror 'j' and 'k' so scrolling stays on the home row.
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'n', Text: "n", Mod: key.ModCtrl}})
 	inst.Frame()
+
 	afterCtrlN := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterCtrlN, "line +1") {
 		t.Fatalf("expected 'line +1' after pressing ctrl+n, got:\n%s", afterCtrlN)
 	}
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'p', Text: "p", Mod: key.ModCtrl}})
 	inst.Frame()
+
 	afterCtrlP := testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(afterCtrlP, "line +") {
 		t.Fatalf("expected ctrl+p to scroll back to the top, got:\n%s", afterCtrlP)
@@ -279,12 +301,14 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	// 6. Ctrl+F and Ctrl+B mirror PgDn and PgUp.
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'f', Text: "f", Mod: key.ModCtrl}})
 	inst.Frame()
+
 	afterCtrlF := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterCtrlF, "line +8") {
 		t.Fatalf("expected 'line +8' after pressing ctrl+f, got:\n%s", afterCtrlF)
 	}
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'b', Text: "b", Mod: key.ModCtrl}})
 	inst.Frame()
+
 	afterCtrlB := testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(afterCtrlB, "line +") {
 		t.Fatalf("expected ctrl+b to scroll back to the top, got:\n%s", afterCtrlB)
@@ -295,8 +319,12 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	store.ClearSlot()
 	defer store.ClearSlot()
 
-	longDesc := "Expert guidance for developing applications and extending the Loom graph-based AI engine. Use it when you need to build stateful AI agents, implement directed graphs with conditional logic, manage conversation memory, or add support for new multimodal LLM providers."
-	multilineDesc := "First line of the skill description.\nSecond line with additional instructions\nThird line that should not wrap."
+	longDesc := "Expert guidance for developing applications and extending the Loom graph-based AI engine. " +
+		"Use it when you need to build stateful AI agents, " +
+		"implement directed graphs with conditional logic, manage conversation memory, " +
+		"or add support for new multimodal LLM providers."
+	multilineDesc := "First line of the skill description.\nSecond line with additional instructions\n" +
+		"Third line that should not wrap."
 
 	skills := []api.Skill{
 		{
@@ -316,12 +344,14 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 
 	// 1. In a wide terminal (130 cols), the truncated description and its ellipsis "…" are visible
 	bWide := mock.New(130, 24)
+
 	instWide, err := trail.New(SkillsBrowser("slot-trunc-wide"), trail.WithBackend(bWide))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
 	defer instWide.Unmount()
 	instWide.Frame()
+
 	surfWide := testutils.SurfaceTextKeepBlanks(bWide)
 	if !strings.Contains(surfWide, "…") {
 		t.Fatalf("expected ellipsis '…' in 130-col surface, got:\n%s", surfWide)
@@ -334,6 +364,7 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 
 	// 3. Render in a standard 80x24 terminal and verify line count per row
 	b := mock.New(80, 24)
+
 	inst, err := trail.New(SkillsBrowser("slot-trunc-80"), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -346,19 +377,28 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	lines := strings.Split(surf, "\n")
 	loomLineIdx := -1
 	multiLineIdx := -1
+
 	for idx, l := range lines {
 		if strings.Contains(l, "loom-dev") {
 			loomLineIdx = idx
 		}
+
 		if strings.Contains(l, "multi-desc") {
 			multiLineIdx = idx
 		}
 	}
+
 	if loomLineIdx == -1 || multiLineIdx == -1 {
 		t.Fatalf("expected both skills in 80-col surface, got:\n%s", surf)
 	}
 	// In the table, adjacent options should be contiguous lines (row height 1)
 	if multiLineIdx != loomLineIdx+1 {
-		t.Fatalf("expected loom-dev and multi-desc to occupy consecutive single lines (row height 1), got line indices %d and %d:\n%s", loomLineIdx, multiLineIdx, surf)
+		t.Fatalf(
+			"expected loom-dev and multi-desc to occupy consecutive single lines (row height 1), "+
+				"got line indices %d and %d:\n%s",
+			loomLineIdx,
+			multiLineIdx,
+			surf,
+		)
 	}
 }

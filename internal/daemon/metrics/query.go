@@ -47,8 +47,10 @@ func dimensionExpr(d Dimension) (string, []any, error) {
 		if !identPattern.MatchString(key) {
 			return "", nil, fmt.Errorf("%w: invalid attr key %q", ErrInvalidQuery, key)
 		}
+
 		return "COALESCE(json_extract(r.attrs, ?), '')", []any{"$." + key}, nil
 	}
+
 	return "", nil, fmt.Errorf("%w: unknown dimension %q", ErrInvalidQuery, name)
 }
 
@@ -63,6 +65,7 @@ func bucketExpr(b api.Bucket) (string, error) {
 	case api.BucketMonth:
 		return "strftime('%Y-%m-01T00:00:00Z', r.created_at)", nil
 	}
+
 	return "", fmt.Errorf("%w: unknown bucket %q", ErrInvalidQuery, b)
 }
 
@@ -83,6 +86,7 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		selects = append(selects, expr+" AS bucket")
 		groups = append(groups, "bucket")
 	}
+
 	for i, d := range q.GroupBy {
 		expr, exprArgs, err := dimensionExpr(Dimension(d))
 		if err != nil {
@@ -93,6 +97,7 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		groups = append(groups, fmt.Sprintf("g%d", i))
 	}
 	selects = append(selects, "COUNT(DISTINCT r.id) AS cnt")
+
 	seen := make(map[string]bool, len(q.Aggregates))
 	for _, a := range q.Aggregates {
 		if !metricRe.MatchString(a.Metric) {
@@ -128,11 +133,13 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		where = append(where, "r.kind = ?")
 		args = append(args, q.Kind)
 	}
+
 	f := q.Filter
 	if f.WorkspaceRoot != "" {
 		where = append(where, "r.workspace_root = ?")
 		args = append(args, f.WorkspaceRoot)
 	}
+
 	if f.SessionID != "" {
 		if f.IncludeChildren {
 			where = append(where, "(r.session_id = ? OR r.parent_session_id = ?)")
@@ -142,6 +149,7 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 			args = append(args, f.SessionID)
 		}
 	}
+
 	if len(f.TurnIDs) > 0 {
 		ph := make([]string, len(f.TurnIDs))
 		for i, id := range f.TurnIDs {
@@ -150,10 +158,12 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		}
 		where = append(where, "r.turn_id IN ("+strings.Join(ph, ",")+")")
 	}
+
 	if f.Agent != "" {
 		where = append(where, "r.agent = ?")
 		args = append(args, f.Agent)
 	}
+
 	if len(f.Status) > 0 {
 		ph := make([]string, len(f.Status))
 		for i, s := range f.Status {
@@ -162,6 +172,7 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		}
 		where = append(where, "r.status IN ("+strings.Join(ph, ",")+")")
 	}
+
 	for _, kv := range sortedAttrPairs(f.Attrs) {
 		if !identPattern.MatchString(kv[0]) {
 			return "", nil, fmt.Errorf("%w: invalid attr key %q", ErrInvalidQuery, kv[0])
@@ -169,10 +180,12 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 		where = append(where, "json_extract(r.attrs, ?) = ?")
 		args = append(args, "$."+kv[0], kv[1])
 	}
+
 	if !q.Since.IsZero() {
 		where = append(where, "r.created_at >= ?")
 		args = append(args, q.Since.UTC().Format(TimeLayout))
 	}
+
 	if !q.Until.IsZero() {
 		where = append(where, "r.created_at < ?")
 		args = append(args, q.Until.UTC().Format(TimeLayout))
@@ -182,16 +195,19 @@ func BuildSQL(q api.MetricsQuery) (string, []any, error) {
 	sb.WriteString("SELECT ")
 	sb.WriteString(strings.Join(selects, ", "))
 	sb.WriteString(" FROM metrics_records r LEFT JOIN metrics_measurements m ON m.record_id = r.id")
+
 	if len(where) > 0 {
 		sb.WriteString(" WHERE ")
 		sb.WriteString(strings.Join(where, " AND "))
 	}
+
 	if len(groups) > 0 {
 		sb.WriteString(" GROUP BY ")
 		sb.WriteString(strings.Join(groups, ", "))
 		sb.WriteString(" ORDER BY ")
 		sb.WriteString(strings.Join(groups, ", "))
 	}
+
 	return sb.String(), args, nil
 }
 
@@ -206,10 +222,12 @@ func RunQuery(ctx context.Context, db *sql.DB, q api.MetricsQuery) (api.MetricsR
 	if err != nil {
 		return api.MetricsResult{}, err
 	}
+
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return api.MetricsResult{}, fmt.Errorf("metrics: query: %w", err)
 	}
+
 	defer func() { _ = rows.Close() }()
 
 	var res api.MetricsResult
@@ -224,17 +242,25 @@ func RunQuery(ctx context.Context, db *sql.DB, q api.MetricsQuery) (api.MetricsR
 		if q.Bucket != "" && q.Bucket != api.BucketNone {
 			dest = append(dest, &bucket)
 		}
+
 		for i := range groups {
 			dest = append(dest, &groups[i])
 		}
+
 		dest = append(dest, &count)
 		for i := range values {
 			dest = append(dest, &values[i])
 		}
+
 		if err := rows.Scan(dest...); err != nil {
 			return api.MetricsResult{}, fmt.Errorf("metrics: scan: %w", err)
 		}
-		row := api.MetricsRow{Group: make(map[string]string, len(groups)), Count: count, Values: make(map[string]int64, len(values))}
+		row := api.MetricsRow{
+			Group:  make(map[string]string, len(groups)),
+			Count:  count,
+			Values: make(map[string]int64, len(values)),
+		}
+
 		if bucket.Valid {
 			t, err := time.Parse(time.RFC3339, bucket.String)
 			if err != nil {
@@ -242,17 +268,21 @@ func RunQuery(ctx context.Context, db *sql.DB, q api.MetricsQuery) (api.MetricsR
 			}
 			row.Bucket = t.UTC()
 		}
+
 		for i, d := range q.GroupBy {
 			row.Group[d] = groups[i].String
 		}
+
 		for i, a := range q.Aggregates {
 			row.Values[a.Metric] = values[i]
 		}
 		res.Rows = append(res.Rows, row)
 	}
+
 	if err := rows.Err(); err != nil {
 		return api.MetricsResult{}, err
 	}
+
 	return res, nil
 }
 
@@ -262,5 +292,6 @@ func sortedAttrPairs(m map[string]string) [][2]string {
 		out = append(out, [2]string{k, v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
+
 	return out
 }

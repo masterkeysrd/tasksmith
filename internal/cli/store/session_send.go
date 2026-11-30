@@ -47,7 +47,11 @@ func (s *Store) SetModeAndSend(mode api.PermissionMode, text string, attachments
 	s.sendWithUserText(text, text, mode, attachments...)
 }
 
-func (s *Store) sendWithUserText(text, userText string, modeOverride api.PermissionMode, attachments ...api.Attachment) {
+func (s *Store) sendWithUserText(
+	text, userText string,
+	modeOverride api.PermissionMode,
+	attachments ...api.Attachment,
+) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return
@@ -68,7 +72,11 @@ func (s *Store) sendWithUserText(text, userText string, modeOverride api.Permiss
 	s.conversation.addPendingUser(msgID, text, reconciled)
 
 	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
-		s.conversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
+		s.conversation.cancelPendingUser(
+			msgID,
+			errors.New("daemon is not running (run /daemon start or /daemon restart)"),
+		)
+
 		return
 	}
 
@@ -89,8 +97,10 @@ func (s *Store) sendWithUserText(text, userText string, modeOverride api.Permiss
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 				s.conversation.cancelPendingUser(msgID, err)
 			}
+
 			return
 		}
+
 		if modeOverride != "" && cmp.Or(sess.Config.Mode, api.ModeDefault) != modeOverride {
 			updated, uerr := c.UpdateSession(ctx, sess.ID, api.UpdateSessionRequest{
 				Config: api.SessionConfig{Mode: modeOverride},
@@ -99,8 +109,10 @@ func (s *Store) sendWithUserText(text, userText string, modeOverride api.Permiss
 				if ctx.Err() == nil {
 					s.conversation.cancelPendingUser(msgID, uerr)
 				}
+
 				return
 			}
+
 			if updated != nil {
 				sess = updated
 			}
@@ -108,6 +120,7 @@ func (s *Store) sendWithUserText(text, userText string, modeOverride api.Permiss
 				if state.Session != nil && state.Session.ID == sess.ID {
 					state.Session.Config.Mode = modeOverride
 				}
+
 				return state
 			})
 		}
@@ -122,15 +135,18 @@ func (s *Store) sendWithUserText(text, userText string, modeOverride api.Permiss
 			if att.Kind != api.AttachmentMedia {
 				continue
 			}
+
 			staged, ok := s.readStagedMedia(att.Target)
 			if !ok {
 				continue
 			}
+
 			uploaded, uerr := c.UploadMedia(ctx, sess.ID, staged.Data, staged.MIMEType, staged.DisplayName)
 			if uerr != nil {
 				if ctx.Err() == nil {
 					s.conversation.cancelPendingUser(msgID, uerr)
 				}
+
 				return
 			}
 			s.sessMu.Lock()
@@ -172,7 +188,11 @@ func (s *Store) SendCommand(cmd string) {
 	s.conversation.addPendingCommand(msgID, trimmed)
 
 	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
-		s.conversation.cancelPendingUser(msgID, errors.New("daemon is not running (run /daemon start or /daemon restart)"))
+		s.conversation.cancelPendingUser(
+			msgID,
+			errors.New("daemon is not running (run /daemon start or /daemon restart)"),
+		)
+
 		return
 	}
 
@@ -188,6 +208,7 @@ func (s *Store) SendCommand(cmd string) {
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 				s.conversation.cancelPendingUser(msgID, err)
 			}
+
 			return
 		}
 
@@ -267,10 +288,12 @@ func (s *Store) SubmitQuestion(req api.QuestionRequest, response api.QuestionRes
 	c, lc := s.activeClient, s.ensureLifecycleLocked()
 	sess := s.GetSession().Session
 	s.sessMu.Unlock()
+
 	if sess == nil || sess.ID == "" || req.ID == "" {
 		if done != nil {
 			done(fmt.Errorf("no active session for question"))
 		}
+
 		return
 	}
 	response.RequestID, response.ToolCallID = req.ID, req.ToolCallID
@@ -285,6 +308,7 @@ func (s *Store) SubmitQuestion(req api.QuestionRequest, response api.QuestionRes
 			}
 			s.conversation.mu.Unlock()
 		}
+
 		if done != nil {
 			done(err)
 		}
@@ -297,10 +321,12 @@ func (s *Store) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanRev
 	c, lc := s.activeClient, s.ensureLifecycleLocked()
 	sess := s.GetSession().Session
 	s.sessMu.Unlock()
+
 	if sess == nil || sess.ID == "" || req.ID == "" {
 		if done != nil {
 			done(fmt.Errorf("no active session for plan review"))
 		}
+
 		return
 	}
 	decision.RequestID, decision.ToolCallID = req.ID, req.ToolCallID
@@ -315,6 +341,7 @@ func (s *Store) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanRev
 			}
 			s.conversation.mu.Unlock()
 		}
+
 		if done != nil {
 			done(err)
 		}
@@ -379,10 +406,16 @@ func (s *Store) approvePermissionAndAcceptEdits(ctx context.Context, c *client.C
 		if pending.ID != requestID {
 			continue
 		}
-		dec := api.PermissionDecision{RequestID: pending.ID, ToolCallID: pending.ToolCallID, Kind: api.DecisionAllowOnce}
+
+		dec := api.PermissionDecision{
+			RequestID:  pending.ID,
+			ToolCallID: pending.ToolCallID,
+			Kind:       api.DecisionAllowOnce,
+		}
 		if err := c.Send(ctx, sessionID, api.SendRequest{Decision: &dec}); err != nil {
 			s.AppendError("Could not approve permission", err.Error())
 		}
+
 		return
 	}
 }
@@ -400,6 +433,7 @@ const maxStagedMediaBytes = 64 << 20
 func (s *Store) StagedClipboardBytes() int {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+
 	return s.stagedClipboardBytesLocked()
 }
 
@@ -408,6 +442,7 @@ func (s *Store) stagedClipboardBytesLocked() int {
 	for _, item := range s.stagedMedia {
 		total += len(item.Data)
 	}
+
 	return total
 }
 
@@ -419,10 +454,14 @@ func (s *Store) StageClipboardMedia(ref string, data []byte, mimeType, displayNa
 
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+
 	item, exists := s.stagedMedia[sha]
 	if !exists {
 		if len(data) > maxStagedMediaBytes-s.stagedClipboardBytesLocked() {
-			return api.Attachment{}, fmt.Errorf("clipboard image exceeds the total staged image limit of %d MiB", maxStagedMediaBytes>>20)
+			return api.Attachment{}, fmt.Errorf(
+				"clipboard image exceeds the total staged image limit of %d MiB",
+				maxStagedMediaBytes>>20,
+			)
 		}
 		item = stagedMediaItem{Data: slices.Clone(data), MIMEType: mimeType, DisplayName: displayName}
 	}
@@ -445,6 +484,7 @@ func (s *Store) StageClipboardMedia(ref string, data []byte, mimeType, displayNa
 func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
 	s.sessMu.Lock()
 	var held []string
+
 	for _, att := range attachments {
 		if item, ok := s.stagedMedia[att.Target]; ok && att.Kind == api.AttachmentMedia {
 			item.drafts++
@@ -453,6 +493,7 @@ func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
 		}
 	}
 	s.sessMu.Unlock()
+
 	return sync.OnceFunc(func() {
 		for _, sha := range held {
 			s.ReleaseClipboardMedia(sha)
@@ -463,6 +504,7 @@ func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
 func (s *Store) ReleaseClipboardMedia(sha string) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
+
 	if item, ok := s.stagedMedia[sha]; ok {
 		item.drafts--
 		if item.drafts == 0 && !item.submitted {
@@ -477,6 +519,7 @@ func (s *Store) readStagedMedia(sha string) (stagedMediaItem, bool) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	item, ok := s.stagedMedia[sha]
+
 	return item, ok
 }
 

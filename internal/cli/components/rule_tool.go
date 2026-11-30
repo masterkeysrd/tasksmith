@@ -28,6 +28,7 @@ var LoadRuleToolWidget = trail.FC("LoadRuleToolWidget", func(props LoadRuleToolW
 	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	status := tool.Status
 	verb := "Loading Rule"
+
 	if failed {
 		status = store.ToolFailed
 		verb = "Failed to load Rule"
@@ -47,6 +48,7 @@ var LoadRuleToolWidget = trail.FC("LoadRuleToolWidget", func(props LoadRuleToolW
 				Foreground(scheme.Color.Text.Primary),
 		}, trail.Text(name)))
 	}
+
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
 		headerNodes = append(headerNodes, stateSuffix)
 	}

@@ -12,25 +12,30 @@ import (
 // Parse parses a raw shell command string into a CommandChain.
 func Parse(commandStr string) (CommandChain, error) {
 	parser := syntax.NewParser()
+
 	ast, err := parser.Parse(strings.NewReader(commandStr), "")
 	if err != nil {
 		return CommandChain{}, fmt.Errorf("parse shell syntax: %w", err)
 	}
+
 	return parseStmts(ast.Stmts)
 }
 
 func parseStmts(stmts []*syntax.Stmt) (CommandChain, error) {
 	var chain CommandChain
+
 	for _, stmt := range stmts {
 		subChain, err := parseStmt(stmt)
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		chain.Pipelines = append(chain.Pipelines, subChain.Pipelines...)
 		if subChain.IsCompound {
 			chain.IsCompound = true
 		}
 	}
+
 	return chain, nil
 }
 
@@ -40,6 +45,7 @@ func parseStmt(stmt *syntax.Stmt) (CommandChain, error) {
 	}
 
 	var chain CommandChain
+
 	var err error
 	if stmt.Cmd != nil {
 		chain, err = parseCmd(stmt.Cmd)
@@ -61,12 +67,15 @@ func parseStmt(stmt *syntax.Stmt) (CommandChain, error) {
 	// extract any command substitutions embedded in redirect targets or heredocs.
 	for _, redir := range stmt.Redirs {
 		parsedRedir := parseRedirect(redir)
+
 		substCmds, substCompound := extractSubstFromRedirect(redir)
 		if substCompound {
 			chain.IsCompound = true
 		}
+
 		if len(chain.Pipelines) > 0 && len(chain.Pipelines[0].Commands) > 0 {
 			cmd := &chain.Pipelines[0].Commands[0]
+
 			cmd.Redirects = append(cmd.Redirects, parsedRedir)
 			if len(substCmds) > 0 {
 				cmd.HasCmdSubst = true
@@ -95,6 +104,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		return CommandChain{
 			Pipelines: []Pipeline{{
 				Commands: []ParsedCommand{pcmd},
@@ -108,6 +118,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		right, err := parseStmt(n.Y)
 		if err != nil {
 			return CommandChain{}, err
@@ -118,11 +129,13 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		if len(left.Pipelines) == 0 {
 			left.Pipelines = []Pipeline{{Commands: []ParsedCommand{{}}}}
 		}
+
 		if len(right.Pipelines) == 0 {
 			right.Pipelines = []Pipeline{{Commands: []ParsedCommand{{}}}}
 		}
 		right.Pipelines[0].Commands[0].precedingOperator = op
 		last := len(left.Pipelines) - 1
+
 		left.Pipelines[last].Commands = append(left.Pipelines[last].Commands, right.Pipelines[0].Commands...)
 		if right.Pipelines[0].Operator != "" {
 			left.Pipelines[last].Operator = right.Pipelines[0].Operator
@@ -131,6 +144,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		}
 		left.Pipelines = append(left.Pipelines, right.Pipelines[1:]...)
 		left.IsCompound = isCompound
+
 		return left, nil
 
 	case *syntax.Subshell:
@@ -138,6 +152,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		return CommandChain{
 			Pipelines: []Pipeline{{
 				Commands: []ParsedCommand{{
@@ -152,9 +167,11 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		if len(group.Pipelines) == 1 && len(group.Pipelines[0].Commands) == 1 {
 			return group, nil
 		}
+
 		return CommandChain{
 			Pipelines:  []Pipeline{{Commands: []ParsedCommand{{group: &group}}}},
 			IsCompound: group.IsCompound,
@@ -166,6 +183,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 	case *syntax.ForClause:
 		var chain CommandChain
 		chain.IsCompound = true
+
 		if wordIter, ok := n.Loop.(*syntax.WordIter); ok {
 			for _, w := range wordIter.Items {
 				substCmds, _ := extractSubstFromNode(w)
@@ -174,37 +192,44 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 				}
 			}
 		}
+
 		bodyChain, err := parseStmts(n.Do)
 		if err != nil {
 			return CommandChain{}, err
 		}
 		chain.Pipelines = append(chain.Pipelines, bodyChain.Pipelines...)
+
 		return chain, nil
 
 	case *syntax.WhileClause:
 		var chain CommandChain
 		chain.IsCompound = true
+
 		condChain, err := parseStmts(n.Cond)
 		if err != nil {
 			return CommandChain{}, err
 		}
+
 		doChain, err := parseStmts(n.Do)
 		if err != nil {
 			return CommandChain{}, err
 		}
 		chain.Pipelines = append(chain.Pipelines, condChain.Pipelines...)
 		chain.Pipelines = append(chain.Pipelines, doChain.Pipelines...)
+
 		return chain, nil
 
 	case *syntax.CaseClause:
 		var chain CommandChain
 		chain.IsCompound = true
+
 		if n.Word != nil {
 			substCmds, _ := extractSubstFromNode(n.Word)
 			if len(substCmds) > 0 {
 				chain.Pipelines = append(chain.Pipelines, Pipeline{Commands: substCmds})
 			}
 		}
+
 		for _, item := range n.Items {
 			for _, pat := range item.Patterns {
 				substCmds, _ := extractSubstFromNode(pat)
@@ -212,17 +237,20 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 					chain.Pipelines = append(chain.Pipelines, Pipeline{Commands: substCmds})
 				}
 			}
+
 			itemChain, err := parseStmts(item.Stmts)
 			if err != nil {
 				return CommandChain{}, err
 			}
 			chain.Pipelines = append(chain.Pipelines, itemChain.Pipelines...)
 		}
+
 		return chain, nil
 
 	case *syntax.FuncDecl:
 		var chain CommandChain
 		chain.IsCompound = true
+
 		if n.Body != nil {
 			bodyChain, err := parseStmt(n.Body)
 			if err != nil {
@@ -230,36 +258,43 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 			}
 			chain.Pipelines = append(chain.Pipelines, bodyChain.Pipelines...)
 		}
+
 		return chain, nil
 
 	case *syntax.TimeClause:
 		if n.Stmt != nil {
 			return parseStmt(n.Stmt)
 		}
+
 		return CommandChain{}, nil
 
 	case *syntax.CoprocClause:
 		if n.Stmt != nil {
 			return parseStmt(n.Stmt)
 		}
+
 		return CommandChain{}, nil
 
 	case *syntax.DeclClause:
 		var substCmds []ParsedCommand
 		var isCompound bool
+
 		for _, assign := range n.Args {
 			cmds, comp := extractSubstFromNode(assign)
 			substCmds = append(substCmds, cmds...)
+
 			if comp {
 				isCompound = true
 			}
 		}
+
 		if len(substCmds) > 0 {
 			return CommandChain{
 				Pipelines:  []Pipeline{{Commands: substCmds}},
 				IsCompound: isCompound,
 			}, nil
 		}
+
 		return CommandChain{}, nil
 
 	case *syntax.TestClause, *syntax.ArithmCmd, *syntax.LetClause:
@@ -270,6 +305,7 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 				IsCompound: isCompound,
 			}, nil
 		}
+
 		return CommandChain{}, nil
 
 	default:
@@ -279,20 +315,24 @@ func parseCmd(cmd syntax.Command) (CommandChain, error) {
 
 func parseIfClause(n *syntax.IfClause) (CommandChain, error) {
 	var chain CommandChain
+
 	chain.IsCompound = true
 	if n == nil {
 		return chain, nil
 	}
+
 	condChain, err := parseStmts(n.Cond)
 	if err != nil {
 		return CommandChain{}, err
 	}
+
 	thenChain, err := parseStmts(n.Then)
 	if err != nil {
 		return CommandChain{}, err
 	}
 	chain.Pipelines = append(chain.Pipelines, condChain.Pipelines...)
 	chain.Pipelines = append(chain.Pipelines, thenChain.Pipelines...)
+
 	if n.Else != nil {
 		elseChain, err := parseIfClause(n.Else)
 		if err != nil {
@@ -300,6 +340,7 @@ func parseIfClause(n *syntax.IfClause) (CommandChain, error) {
 		}
 		chain.Pipelines = append(chain.Pipelines, elseChain.Pipelines...)
 	}
+
 	return chain, nil
 }
 
@@ -313,6 +354,7 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 			continue
 		}
 		name := assign.Name.Value
+
 		var value string
 		if assign.Value != nil {
 			value = wordString(assign.Value)
@@ -320,11 +362,13 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 				pcmd.HasCmdSubst = true
 			}
 		}
+
 		substCmds, comp := extractSubstFromNode(assign)
 		if len(substCmds) > 0 {
 			pcmd.HasCmdSubst = true
 			pcmd.SubstCommands = append(pcmd.SubstCommands, substCmds...)
 		}
+
 		if comp {
 			isCompound = true
 		}
@@ -335,13 +379,16 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 	if len(node.Args) == 0 {
 		return pcmd, isCompound, nil
 	}
+
 	pcmd.Executable = wordString(node.Args[0])
 	if hasCmdSubst(node.Args[0]) {
 		pcmd.HasCmdSubst = true
 	}
+
 	if substCmds, comp := extractSubstFromNode(node.Args[0]); len(substCmds) > 0 {
 		pcmd.HasCmdSubst = true
 		pcmd.SubstCommands = append(pcmd.SubstCommands, substCmds...)
+
 		if comp {
 			isCompound = true
 		}
@@ -351,15 +398,18 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 	for _, word := range node.Args[1:] {
 		if word != nil {
 			pcmd.Args = append(pcmd.Args, wordString(word))
+
 			pcmd.ArgsIsDynamic = append(pcmd.ArgsIsDynamic, hasVariableOrCmdSubst(word))
 			if hasCmdSubst(word) {
 				pcmd.HasCmdSubst = true
 			}
+
 			substCmds, comp := extractSubstFromNode(word)
 			if len(substCmds) > 0 {
 				pcmd.HasCmdSubst = true
 				pcmd.SubstCommands = append(pcmd.SubstCommands, substCmds...)
 			}
+
 			if comp {
 				isCompound = true
 			}
@@ -376,16 +426,20 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 					subStr = subStr + " " + wordString(word)
 				}
 			}
+
 			subChain, err := Parse(subStr)
 			if err != nil {
 				return pcmd, isCompound, fmt.Errorf("parse subcommand for %s: %w", pcmd.Executable, err)
 			}
+
 			if subChain.IsCompound {
 				isCompound = true
 			}
+
 			if len(subChain.Pipelines) > 0 && len(subChain.Pipelines[0].Commands) > 0 {
 				pcmd.SubCommand = &subChain.Pipelines[0].Commands[0]
 			}
+
 			if countChainCommands(subChain) > 1 || subChain.IsCompound {
 				pcmd.SubChain = &subChain
 			}
@@ -395,18 +449,22 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 		for i, word := range node.Args {
 			if word != nil && wordString(word) == "-c" && i+1 < len(node.Args) {
 				subStr := wordString(node.Args[i+1])
+
 				subChain, err := Parse(subStr)
 				if err != nil {
 					return pcmd, isCompound, fmt.Errorf("parse subcommand for %s -c: %w", pcmd.Executable, err)
 				}
+
 				cmdCount := countChainCommands(subChain)
 				if subChain.IsCompound || cmdCount > 1 {
 					isCompound = true
 					pcmd.SubChain = &subChain
 				}
+
 				if len(subChain.Pipelines) > 0 && len(subChain.Pipelines[0].Commands) > 0 {
 					pcmd.SubCommand = &subChain.Pipelines[0].Commands[0]
 				}
+
 				break
 			}
 		}
@@ -421,6 +479,7 @@ func parseCallExpr(node *syntax.CallExpr) (ParsedCommand, bool, error) {
 
 func countChainCommands(chain CommandChain) int {
 	count := 0
+
 	for _, p := range chain.Pipelines {
 		for _, c := range p.Commands {
 			if c.group != nil {
@@ -432,6 +491,7 @@ func countChainCommands(chain CommandChain) int {
 			}
 		}
 	}
+
 	return count
 }
 
@@ -447,6 +507,7 @@ func isInlineInterpreterScript(cmd ParsedCommand) bool {
 	case "ruby", "perl":
 		return slices.Contains(args, "-e")
 	}
+
 	return false
 }
 
@@ -473,10 +534,12 @@ func extractSubstFromNode(node syntax.Node) ([]ParsedCommand, bool) {
 				}
 				subCmds, comp := extractSubstFromNode(qp)
 				cmds = append(cmds, subCmds...)
+
 				if comp {
 					isCompound = true
 				}
 			}
+
 			return false
 		case *syntax.CmdSubst:
 			subChain, err := parseStmts(sub.Stmts)
@@ -484,10 +547,12 @@ func extractSubstFromNode(node syntax.Node) ([]ParsedCommand, bool) {
 				if subChain.IsCompound {
 					isCompound = true
 				}
+
 				for _, p := range subChain.Pipelines {
 					cmds = append(cmds, p.Commands...)
 				}
 			}
+
 			return false
 		case *syntax.ProcSubst:
 			subChain, err := parseStmts(sub.Stmts)
@@ -495,12 +560,15 @@ func extractSubstFromNode(node syntax.Node) ([]ParsedCommand, bool) {
 				if subChain.IsCompound {
 					isCompound = true
 				}
+
 				for _, p := range subChain.Pipelines {
 					cmds = append(cmds, p.Commands...)
 				}
 			}
+
 			return false
 		}
+
 		return true
 	})
 
@@ -513,20 +581,25 @@ func extractSubstFromRedirect(redir *syntax.Redirect) ([]ParsedCommand, bool) {
 	}
 	var cmds []ParsedCommand
 	var isCompound bool
+
 	if redir.Word != nil {
 		c, comp := extractSubstFromNode(redir.Word)
 		cmds = append(cmds, c...)
+
 		if comp {
 			isCompound = true
 		}
 	}
+
 	if redir.Hdoc != nil {
 		c, comp := extractSubstFromNode(redir.Hdoc)
 		cmds = append(cmds, c...)
+
 		if comp {
 			isCompound = true
 		}
 	}
+
 	return cmds, isCompound
 }
 
@@ -545,6 +618,7 @@ func leadingHomeFollowedByPathSep(parts []syntax.WordPart) bool {
 		return true
 	}
 	lit, ok := parts[0].(*syntax.Lit)
+
 	return ok && (lit.Value == "" || strings.HasPrefix(lit.Value, "/"))
 }
 
@@ -554,6 +628,7 @@ func wordString(word *syntax.Word) string {
 		return ""
 	}
 	var b strings.Builder
+
 	for i, part := range word.Parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
@@ -568,7 +643,8 @@ func wordString(word *syntax.Word) string {
 				case *syntax.Lit:
 					b.WriteString(inner.Value)
 				case *syntax.ParamExp:
-					if i == 0 && j == 0 && b.Len() == 0 && isSimpleHomeParam(inner) && leadingHomeFollowedByPathSep(p.Parts[j+1:]) &&
+					if i == 0 && j == 0 && b.Len() == 0 && isSimpleHomeParam(inner) &&
+						leadingHomeFollowedByPathSep(p.Parts[j+1:]) &&
 						(i+1 == len(word.Parts) || leadingHomeFollowedByPathSep(word.Parts[i+1:])) {
 						b.WriteString("~")
 					}
@@ -584,6 +660,7 @@ func wordString(word *syntax.Word) string {
 			// For other types (ParamExp, CmdSubst, etc.), skip.
 		}
 	}
+
 	return b.String()
 }
 
@@ -595,14 +672,17 @@ func parseRedirect(redir *syntax.Redirect) Redirect {
 	op := redir.Op.String()
 	target := ""
 	var isDynamic bool
+
 	if redir.Word != nil {
 		target = wordString(redir.Word)
 		isDynamic = hasVariableOrCmdSubst(redir.Word)
 	}
+
 	fd := 1 // default stdout
 	if redir.N != nil {
 		fd, _ = strconv.Atoi(redir.N.Value)
 	}
+
 	return Redirect{Op: op, Fd: fd, Target: target, IsDynamic: isDynamic}
 }
 
@@ -632,16 +712,20 @@ func hasCmdSubst(word *syntax.Word) bool {
 						found = true
 						return false
 					}
+
 					return true
 				})
 			}
+
 			return false
 		case *syntax.CmdSubst, *syntax.ProcSubst:
 			found = true
 			return false
 		}
+
 		return true
 	})
+
 	return found
 }
 
@@ -649,12 +733,14 @@ func hasVariableOrCmdSubst(word *syntax.Word) bool {
 	if word == nil {
 		return false
 	}
+
 	for i, part := range word.Parts {
 		switch p := part.(type) {
 		case *syntax.ParamExp:
 			if i == 0 && isSimpleHomeParam(p) && leadingHomeFollowedByPathSep(word.Parts[i+1:]) {
 				continue
 			}
+
 			return true
 		case *syntax.DblQuoted:
 			for j, qp := range p.Parts {
@@ -666,11 +752,13 @@ func hasVariableOrCmdSubst(word *syntax.Word) bool {
 						(i+1 == len(word.Parts) || leadingHomeFollowedByPathSep(word.Parts[i+1:])) {
 						continue
 					}
+
 					return true
 				case *syntax.CmdSubst:
 					if _, static := staticCatHeredocLiteral(inner); static {
 						continue
 					}
+
 					return true
 				default:
 					if wordPartHasDynamic(inner) {
@@ -684,6 +772,7 @@ func hasVariableOrCmdSubst(word *syntax.Word) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -701,7 +790,9 @@ func wordPartHasDynamic(part syntax.Node) bool {
 			found = true
 			return false
 		}
+
 		return true
 	})
+
 	return found
 }

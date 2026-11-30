@@ -32,16 +32,31 @@ func captureUpstream(t *testing.T, providerType string) (*httptest.Server, func(
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
+
 		if providerType == "anthropic" {
-			_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5",` +
+						`"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",` +
+						`"usage":{"input_tokens":1,"output_tokens":1}}`,
+				),
+			)
+
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","object":"chat.completion","model":"gpt-5.5","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"id":"chatcmpl-1","object":"chat.completion","model":"gpt-5.5","choices":[{"index":0,` +
+					`"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],` +
+					`"usage":{"prompt_tokens":1,"completion_tokens":1}}`,
+			),
+		)
 	}))
 	t.Cleanup(srv.Close)
 
 	header := func() string {
 		var b strings.Builder
+
 		for _, name := range []string{"Authorization", "X-Api-Key", "Api-Key", "X-Auth", "Proxy-Authorization"} {
 			if v := got.Get(name); v != "" {
 				b.WriteString(name)
@@ -50,8 +65,10 @@ func captureUpstream(t *testing.T, providerType string) (*httptest.Server, func(
 				b.WriteString(";")
 			}
 		}
+
 		return b.String()
 	}
+
 	return srv, header
 }
 
@@ -90,16 +107,24 @@ func TestProviderAuthHeadersEndToEnd(t *testing.T) {
 		{
 			name:         "openai custom header drops the SDK bearer",
 			providerType: "openai",
-			auth:         &auth.Config{Type: auth.TypeAPIKey, Header: "X-Auth", Token: &auth.CredentialSource{Env: "E2E_KEY"}},
-			envKey:       "E2E_KEY",
-			want:         "X-Auth=sk-e2e;",
+			auth: &auth.Config{
+				Type:   auth.TypeAPIKey,
+				Header: "X-Auth",
+				Token:  &auth.CredentialSource{Env: "E2E_KEY"},
+			},
+			envKey: "E2E_KEY",
+			want:   "X-Auth=sk-e2e;",
 		},
 		{
 			name:         "anthropic api-key X-Api-Key sends only vendor key header",
 			providerType: "anthropic",
-			auth:         &auth.Config{Type: auth.TypeAPIKey, Header: "X-Api-Key", Token: &auth.CredentialSource{Env: "E2E_KEY"}},
-			envKey:       "E2E_KEY",
-			want:         "X-Api-Key=sk-e2e;",
+			auth: &auth.Config{
+				Type:   auth.TypeAPIKey,
+				Header: "X-Api-Key",
+				Token:  &auth.CredentialSource{Env: "E2E_KEY"},
+			},
+			envKey: "E2E_KEY",
+			want:   "X-Api-Key=sk-e2e;",
 		},
 		{
 			name:         "anthropic bearer drops the vendor key header",
@@ -111,9 +136,13 @@ func TestProviderAuthHeadersEndToEnd(t *testing.T) {
 		{
 			name:         "anthropic custom header drops the vendor key",
 			providerType: "anthropic",
-			auth:         &auth.Config{Type: auth.TypeBasic, Header: "X-Auth", Token: &auth.CredentialSource{Env: "E2E_KEY"}},
-			envKey:       "E2E_KEY",
-			want:         "X-Auth=Basic " + base64.StdEncoding.EncodeToString([]byte("sk-e2e")) + ";",
+			auth: &auth.Config{
+				Type:   auth.TypeBasic,
+				Header: "X-Auth",
+				Token:  &auth.CredentialSource{Env: "E2E_KEY"},
+			},
+			envKey: "E2E_KEY",
+			want:   "X-Auth=Basic " + base64.StdEncoding.EncodeToString([]byte("sk-e2e")) + ";",
 		},
 	}
 
@@ -140,6 +169,7 @@ func TestProviderAuthHeadersEndToEnd(t *testing.T) {
 			if inst.authErr != nil {
 				t.Fatalf("unexpected auth error: %v", inst.authErr)
 			}
+
 			if inst.llmProv == nil {
 				t.Fatal("provider has no llm implementation")
 			}
@@ -151,6 +181,7 @@ func TestProviderAuthHeadersEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Stream: %v", err)
 			}
+
 			for _, err := range stream {
 				if err != nil {
 					t.Fatal(err)
@@ -195,6 +226,7 @@ func TestProviderAuthNoneSendsNoCredential(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
+
 		for _, err := range stream {
 			if err != nil {
 				t.Fatal(err)
@@ -208,6 +240,7 @@ func TestProviderAuthNoneSendsNoCredential(t *testing.T) {
 
 	t.Run("google-genai drops the SDK placeholder", func(t *testing.T) {
 		var observedPath, apiKeyHeader string
+
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			observedPath = r.URL.Path
 			apiKeyHeader = r.Header.Get("x-goog-api-key")
@@ -244,6 +277,7 @@ func TestProviderAuthNoneSendsNoCredential(t *testing.T) {
 		if !strings.HasPrefix(observedPath, "/v1beta/models/") {
 			t.Fatalf("request path = %q, want it under /v1beta/models/", observedPath)
 		}
+
 		if apiKeyHeader != "" {
 			t.Fatalf("x-goog-api-key = %q, want the SDK placeholder stripped", apiKeyHeader)
 		}
@@ -269,11 +303,16 @@ func TestProviderMissingCredentialWarningNamesFile(t *testing.T) {
 	if len(infos) != 1 {
 		t.Fatalf("expected 1 provider, got %d", len(infos))
 	}
+
 	if !strings.Contains(infos[0].Warning, "absent/token") {
 		t.Fatalf("warning should name the credential file, got: %q", infos[0].Warning)
 	}
 
-	if _, err := gw.LLM(context.Background(), models.Model{ID: "internal/gpt-5.5", ProviderType: "openai"}, llm.ModelConfig{}); err == nil {
+	if _, err := gw.LLM(
+		context.Background(),
+		models.Model{ID: "internal/gpt-5.5", ProviderType: "openai"},
+		llm.ModelConfig{},
+	); err == nil {
 		t.Fatal("expected LLM resolution to fail for a provider without credentials")
 	}
 }
@@ -318,7 +357,12 @@ func TestAntigravityProviderConfigEndToEnd(t *testing.T) {
 			gotEnvelopeAgentStr = env.UserAgent
 
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}}\n\n"))
+			_, _ = w.Write(
+				[]byte(
+					"data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}," +
+						"\"finishReason\":\"STOP\"}]}}\n\n",
+				),
+			)
 		default:
 			http.NotFound(w, r)
 		}
@@ -351,11 +395,13 @@ func TestAntigravityProviderConfigEndToEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("expected GetProfile(antigravity/gemini-4-carbon) to succeed")
 	}
+
 	if prof.Limits.Context != 1048576 {
 		t.Fatalf("profile context = %d, want 1048576", prof.Limits.Context)
 	}
 
 	inst := gw.(*gatewayImpl).providers["antigravity"]
+
 	stream, err := inst.llmProv.Stream(ctx, &llm.Request{
 		Model:    "carbon",
 		Messages: []message.Message{message.NewUserText("ping")},
@@ -363,6 +409,7 @@ func TestAntigravityProviderConfigEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
 	}
+
 	for _, sErr := range stream {
 		if sErr != nil {
 			t.Fatalf("stream chunk error: %v", sErr)
@@ -372,15 +419,19 @@ func TestAntigravityProviderConfigEndToEnd(t *testing.T) {
 	if gotUserAgentHeader != "antigravity/cli/9.9.9 (test)" {
 		t.Errorf("User-Agent header = %q, want %q", gotUserAgentHeader, "antigravity/cli/9.9.9 (test)")
 	}
+
 	if gotEnvelopeAgentStr != "antigravity/cli/9.9.9 (test)" {
 		t.Errorf("envelope userAgent = %q, want %q", gotEnvelopeAgentStr, "antigravity/cli/9.9.9 (test)")
 	}
+
 	if gotBillingProject != "billing-proj-456" {
 		t.Errorf("X-Goog-User-Project = %q, want %q", gotBillingProject, "billing-proj-456")
 	}
+
 	if gotEnvelopeProject != "companion-proj-123" {
 		t.Errorf("envelope project = %q, want %q", gotEnvelopeProject, "companion-proj-123")
 	}
+
 	if gotEnvelopeModel != "gemini-4-carbon-high" {
 		t.Errorf("envelope model = %q, want %q", gotEnvelopeModel, "gemini-4-carbon-high")
 	}
@@ -397,10 +448,19 @@ func TestAntigravityProviderConfigEndToEnd(t *testing.T) {
 		t.Fatalf("expected invalid companionProject type to isolate per provider, got: %v", err)
 	}
 	t.Cleanup(func() { _ = invalidGW.Close() })
+
 	if infos := invalidGW.ListProviders(); len(infos) != 1 || !infos[0].InvalidConfig {
 		t.Fatalf("expected InvalidConfig on antigravity provider, got: %+v", infos)
 	}
-	if _, err := invalidGW.LLM(ctx, models.Model{ID: "antigravity/gemini-4-carbon", ProviderType: "antigravity"}, llm.ModelConfig{}); !errors.Is(err, ErrInvalidConfig) {
+
+	if _, err := invalidGW.LLM(
+		ctx,
+		models.Model{ID: "antigravity/gemini-4-carbon", ProviderType: "antigravity"},
+		llm.ModelConfig{},
+	); !errors.Is(
+		err,
+		ErrInvalidConfig,
+	) {
 		t.Fatalf("expected ErrInvalidConfig on invalid companionProject, got: %v", err)
 	}
 }
@@ -439,7 +499,12 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 			gotSessionID = env.Request.SessionID
 
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}}\n\n"))
+			_, _ = w.Write(
+				[]byte(
+					"data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}," +
+						"\"finishReason\":\"STOP\"}]}}\n\n",
+				),
+			)
 		default:
 			http.NotFound(w, r)
 		}
@@ -461,6 +526,7 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	defer func() { _ = gw.Close() }()
 
 	completion := true
+
 	llmModel, err := gw.LLM(ctx, models.Model{
 		ID:           "antigravity/gemini-4-carbon",
 		ProviderType: "antigravity",
@@ -479,9 +545,11 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	if _, err := llmModel.Invoke(chatCtx, []message.Message{message.NewUserText("hello")}); err != nil {
 		t.Fatalf("Invoke(chat): %v", err)
 	}
+
 	if gotSessionID != "sess-abc-123" {
 		t.Errorf("chat request.session_id = %q, want %q", gotSessionID, "sess-abc-123")
 	}
+
 	if gotUserPromptID != "turn-xyz-456" {
 		t.Errorf("chat user_prompt_id = %q, want %q", gotUserPromptID, "turn-xyz-456")
 	}
@@ -495,9 +563,11 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	if _, err := llmModel.Invoke(titleCtx, []message.Message{message.NewUserText("title")}); err != nil {
 		t.Fatalf("Invoke(title): %v", err)
 	}
+
 	if gotSessionID != "" {
 		t.Errorf("title request.session_id = %q, want empty", gotSessionID)
 	}
+
 	if gotUserPromptID != "" {
 		t.Errorf("title user_prompt_id = %q, want empty", gotUserPromptID)
 	}
@@ -510,9 +580,11 @@ func TestAntigravitySessionAffinityMiddleware(t *testing.T) {
 	); err != nil {
 		t.Fatalf("Invoke(override): %v", err)
 	}
+
 	if gotSessionID != "custom-sess" {
 		t.Errorf("override request.session_id = %q, want %q", gotSessionID, "custom-sess")
 	}
+
 	if gotUserPromptID != "custom-prompt" {
 		t.Errorf("override user_prompt_id = %q, want %q", gotUserPromptID, "custom-prompt")
 	}
@@ -570,7 +642,12 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 		case "/v1internal:streamGenerateContent":
 			gotAuthHdr = r.Header.Get("Authorization")
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}}\n\n"))
+			_, _ = w.Write(
+				[]byte(
+					"data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}," +
+						"\"finishReason\":\"STOP\"}]}}\n\n",
+				),
+			)
 		default:
 			http.NotFound(w, r)
 		}
@@ -597,6 +674,7 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 	// Simulate an HTTP request context (e.g. GET /v1/workspace) that initializes
 	// the pooled Gateway and is canceled immediately once that HTTP call returns.
 	initCtx, cancelInit := context.WithCancel(context.Background())
+
 	gw, err := New(initCtx, Config{
 		Providers: []ProviderConfig{{
 			Name:     "antigravity",
@@ -609,10 +687,12 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+
 	defer func() { _ = gw.Close() }()
 	cancelInit()
 
 	completion := true
+
 	llmModel, err := gw.LLM(context.Background(), models.Model{
 		ID:           "antigravity/gemini-3.8-flash",
 		ProviderType: "antigravity",
@@ -625,9 +705,11 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 	if _, err := llmModel.Invoke(context.Background(), []message.Message{message.NewUserText("start")}); err != nil {
 		t.Fatalf("Invoke after initCtx cancel failed: %v", err)
 	}
+
 	if refreshHits != 1 {
 		t.Errorf("refreshHits = %d, want 1", refreshHits)
 	}
+
 	if gotAuthHdr != "Bearer refreshed-access-token" {
 		t.Errorf("Authorization = %q, want %q", gotAuthHdr, "Bearer refreshed-access-token")
 	}
@@ -641,8 +723,16 @@ func TestSplitGenAIEndpoint(t *testing.T) {
 	}{
 		{endpoint: "", wantBase: "", wantAPIVer: ""},
 		{endpoint: "   ", wantBase: "", wantAPIVer: ""},
-		{endpoint: "https://generativelanguage.googleapis.com/v1beta", wantBase: "https://generativelanguage.googleapis.com", wantAPIVer: "v1beta"},
-		{endpoint: "https://generativelanguage.googleapis.com/v1beta/", wantBase: "https://generativelanguage.googleapis.com", wantAPIVer: "v1beta"},
+		{
+			endpoint:   "https://generativelanguage.googleapis.com/v1beta",
+			wantBase:   "https://generativelanguage.googleapis.com",
+			wantAPIVer: "v1beta",
+		},
+		{
+			endpoint:   "https://generativelanguage.googleapis.com/v1beta/",
+			wantBase:   "https://generativelanguage.googleapis.com",
+			wantAPIVer: "v1beta",
+		},
 		{endpoint: "https://proxy.example.com/v1", wantBase: "https://proxy.example.com", wantAPIVer: "v1"},
 		{endpoint: "https://proxy.example.com/v1alpha", wantBase: "https://proxy.example.com", wantAPIVer: "v1alpha"},
 		{endpoint: "https://proxy.example.com", wantBase: "https://proxy.example.com", wantAPIVer: ""},
@@ -666,6 +756,7 @@ func TestInitProviderGenAIUsesCustomEndpoint(t *testing.T) {
 	ctx := context.Background()
 
 	var observedPath, authHeader, apiKeyHeader string
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		observedPath = r.URL.Path
 		authHeader = r.Header.Get("X-Auth")
@@ -681,7 +772,11 @@ func TestInitProviderGenAIUsesCustomEndpoint(t *testing.T) {
 				Name:     "proxy",
 				Type:     "google-genai",
 				Endpoint: srv.URL + "/v1beta",
-				Auth:     &auth.Config{Type: auth.TypeAPIKey, Header: "X-Auth", Token: &auth.CredentialSource{Env: "GW_PROXY_KEY"}},
+				Auth: &auth.Config{
+					Type:   auth.TypeAPIKey,
+					Header: "X-Auth",
+					Token:  &auth.CredentialSource{Env: "GW_PROXY_KEY"},
+				},
 			},
 		},
 		Env: map[string]string{"GW_PROXY_KEY": "proxy-key"},
@@ -695,9 +790,11 @@ func TestInitProviderGenAIUsesCustomEndpoint(t *testing.T) {
 	if inst == nil {
 		t.Fatal("proxy provider was not initialized")
 	}
+
 	if inst.authErr != nil {
 		t.Fatalf("unexpected auth error: %v", inst.authErr)
 	}
+
 	if inst.embeddingProv == nil {
 		t.Fatal("expected genai embedding provider to be constructed against the custom endpoint")
 	}
@@ -713,12 +810,15 @@ func TestInitProviderGenAIUsesCustomEndpoint(t *testing.T) {
 	if !strings.HasPrefix(observedPath, "/v1beta/models/") {
 		t.Fatalf("request path = %q, want it under /v1beta/models/", observedPath)
 	}
+
 	if strings.Contains(observedPath, "/v1beta/v1beta") {
 		t.Fatalf("request path = %q, API version was appended twice", observedPath)
 	}
+
 	if authHeader != "proxy-key" {
 		t.Fatalf("X-Auth = %q, want %q", authHeader, "proxy-key")
 	}
+
 	if apiKeyHeader != "" {
 		t.Fatalf("x-goog-api-key = %q, want it stripped when a custom auth header is configured", apiKeyHeader)
 	}

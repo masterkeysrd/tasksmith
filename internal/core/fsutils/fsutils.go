@@ -23,13 +23,16 @@ func CleanPath(dir string) (string, error) {
 	if dir == "" {
 		return "", ErrEmptyPath
 	}
+
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("fsutils: resolve path %q: %w", dir, err)
 	}
+
 	if eval, evalErr := filepath.EvalSymlinks(absDir); evalErr == nil {
 		absDir = eval
 	}
+
 	return filepath.Clean(absDir), nil
 }
 
@@ -38,6 +41,7 @@ func CleanPath(dir string) (string, error) {
 // or a cleaned absolute path otherwise.
 func ExpandAndCleanPath(targetPath, baseDir, homeDir string) string {
 	p := strings.TrimSpace(targetPath)
+
 	if homeDir != "" {
 		homeClean := filepath.Clean(homeDir)
 		if p == "~" {
@@ -46,9 +50,11 @@ func ExpandAndCleanPath(targetPath, baseDir, homeDir string) string {
 			p = filepath.Join(homeClean, p[2:])
 		}
 	}
+
 	if filepath.IsAbs(p) || baseDir == "" {
 		return filepath.Clean(p)
 	}
+
 	return filepath.Clean(filepath.Join(baseDir, p))
 }
 
@@ -60,10 +66,12 @@ func ExpandAndCleanPath(targetPath, baseDir, homeDir string) string {
 // untouched rather than failing the caller.
 func ResolveConfigPath(targetPath, baseDir string) string {
 	p := strings.TrimSpace(targetPath)
+
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = ""
 	}
+
 	return ExpandAndCleanPath(p, baseDir, home)
 }
 
@@ -71,13 +79,16 @@ func ResolveConfigPath(targetPath, baseDir string) string {
 // Both paths are cleaned before checking.
 func IsInsideDir(targetPath, dir string) bool {
 	dirClean := filepath.Clean(dir)
+
 	resClean := filepath.Clean(targetPath)
 	if resClean == dirClean {
 		return true
 	}
+
 	if dirClean == string(filepath.Separator) {
 		return strings.HasPrefix(resClean, string(filepath.Separator))
 	}
+
 	return strings.HasPrefix(resClean, dirClean+string(filepath.Separator))
 }
 
@@ -90,21 +101,25 @@ func HasDanglingSymlinkUnder(targetPath, baseDir string) bool {
 		return false
 	}
 	cur := baseDir
+
 	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if part == "" || part == "." {
 			continue
 		}
 		cur = filepath.Join(cur, part)
+
 		info, err := os.Lstat(cur)
 		if err != nil {
 			return false
 		}
+
 		if info.Mode()&os.ModeSymlink != 0 {
 			if _, evalErr := filepath.EvalSymlinks(cur); evalErr != nil {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -117,18 +132,22 @@ func IsConfinedInsideDir(targetPath, baseDir string) bool {
 	if baseDir == "" {
 		return false
 	}
+
 	cleanBase := filepath.Clean(baseDir)
 	if !IsInsideDir(targetPath, cleanBase) {
 		return false
 	}
+
 	if HasDanglingSymlinkUnder(targetPath, cleanBase) {
 		return false
 	}
 	canonBase := ResolveDeepestExisting(cleanBase)
+
 	canonTarget := ResolveDeepestExisting(targetPath)
 	if _, err := os.Stat(cleanBase); err == nil {
 		return IsInsideDir(canonTarget, canonBase)
 	}
+
 	return IsInsideDir(canonTarget, canonBase) || IsInsideDir(canonBase, canonTarget)
 }
 
@@ -140,6 +159,7 @@ func PortablePath(targetPath, rootDir, homeDir string) string {
 	if strings.TrimSpace(targetPath) == "" {
 		return ""
 	}
+
 	cleanTarget := filepath.Clean(targetPath)
 	if rootDir != "" {
 		cleanRoot := filepath.Clean(rootDir)
@@ -147,12 +167,14 @@ func PortablePath(targetPath, rootDir, homeDir string) string {
 			return rel
 		}
 	}
+
 	if homeDir != "" {
 		cleanHome := filepath.Clean(homeDir)
 		if rel, err := filepath.Rel(cleanHome, cleanTarget); err == nil && !strings.HasPrefix(rel, "..") {
 			return filepath.Join("~", rel)
 		}
 	}
+
 	return cleanTarget
 }
 
@@ -167,6 +189,7 @@ func ResolveDeepestExisting(p string) string {
 	if p == "" {
 		return p
 	}
+
 	if resolved, err := filepath.EvalSymlinks(p); err == nil {
 		return filepath.Clean(resolved)
 	}
@@ -178,6 +201,7 @@ func ResolveDeepestExisting(p string) string {
 			return p
 		}
 		rest = append([]string{filepath.Base(cur)}, rest...)
+
 		cur = parent
 		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
 			return filepath.Clean(filepath.Join(append([]string{resolved}, rest...)...))
@@ -199,10 +223,12 @@ func WriteFileAtomic(dstPath string, data []byte, perm fs.FileMode) error {
 
 func WriteFileAtomicInRoot(root *os.Root, name string, data []byte, perm fs.FileMode) error {
 	tmpName := ".tmp-write-" + rand.Text()
+
 	tmp, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("fsutils: create temp file: %w", err)
 	}
+
 	cleanup := true
 	defer func() {
 		if cleanup {
@@ -210,19 +236,24 @@ func WriteFileAtomicInRoot(root *os.Root, name string, data []byte, perm fs.File
 			_ = root.Remove(tmpName)
 		}
 	}()
+
 	if _, err := tmp.Write(data); err != nil {
 		return fmt.Errorf("fsutils: write temp file: %w", err)
 	}
+
 	if err := tmp.Chmod(perm); err != nil {
 		return fmt.Errorf("fsutils: chmod temp file: %w", err)
 	}
+
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("fsutils: close temp file: %w", err)
 	}
+
 	if err := root.Rename(tmpName, name); err != nil {
 		return fmt.Errorf("fsutils: rename temp file: %w", err)
 	}
 	cleanup = false
+
 	return nil
 }
 
@@ -242,6 +273,7 @@ func CopyFile(srcPath, dstPath string, perm fs.FileMode) error {
 		return fmt.Errorf("fsutils: create temp copy: %w", err)
 	}
 	tmpName := tmp.Name()
+
 	cleanup := true
 	defer func() {
 		if cleanup {
@@ -249,19 +281,24 @@ func CopyFile(srcPath, dstPath string, perm fs.FileMode) error {
 			_ = os.Remove(tmpName)
 		}
 	}()
+
 	if _, err := io.Copy(tmp, in); err != nil {
 		return fmt.Errorf("fsutils: copy data: %w", err)
 	}
+
 	if err := tmp.Chmod(perm); err != nil {
 		return fmt.Errorf("fsutils: chmod temp copy: %w", err)
 	}
+
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("fsutils: close temp copy: %w", err)
 	}
+
 	if err := os.Rename(tmpName, dstPath); err != nil {
 		return fmt.Errorf("fsutils: rename temp copy: %w", err)
 	}
 	cleanup = false
+
 	return nil
 }
 
@@ -271,6 +308,7 @@ func LinkOrCopy(srcPath, dstPath string, perm fs.FileMode) error {
 	if err := os.Link(srcPath, dstPath); err == nil {
 		return nil
 	}
+
 	return CopyFile(srcPath, dstPath, perm)
 }
 
@@ -279,9 +317,11 @@ func ReadRegularFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file: %s", path)
 	}
+
 	return os.ReadFile(path)
 }
 
@@ -289,9 +329,11 @@ func WriteJSONAtomic(path string, v any, perm fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Errorf("fsutils: marshal %q: %w", path, err)
 	}
+
 	return WriteFileAtomic(path, append(data, '\n'), perm)
 }

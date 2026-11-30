@@ -122,6 +122,7 @@ func TestDetectMagicAndSVGTextPath(t *testing.T) {
 			if ok != tc.wantOK {
 				t.Fatalf("Detect(%q) ok = %v, want %v", tc.filename, ok, tc.wantOK)
 			}
+
 			if ok && (info.MIMEType != tc.wantMIME || info.Modality != tc.wantMod) {
 				t.Fatalf("Detect(%q) = %+v, want (%s, %s)", tc.filename, info, tc.wantMIME, tc.wantMod)
 			}
@@ -145,6 +146,7 @@ func TestParsePages(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParsePages(%q) unexpected error: %v", tc.in, err)
 		}
+
 		if got != tc.want {
 			t.Fatalf("ParsePages(%q) = %q, want %q", tc.in, got, tc.want)
 		}
@@ -167,10 +169,12 @@ func TestStorePutReadAndHardlinkFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
+
 	sha, sz, err := src.Put(ctx, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !hash.IsValidSHA256(sha) || sz != int64(len(payload)) {
 		t.Fatalf("Put = (%q, %d)", sha, sz)
 	}
@@ -185,6 +189,7 @@ func TestStorePutReadAndHardlinkFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := dst.LinkAllFrom(src.Dir()); err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +198,12 @@ func TestStorePutReadAndHardlinkFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dstInfo, err := os.Stat(filepath.Join(dstDir, sha))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !os.SameFile(srcInfo, dstInfo) {
 		t.Fatalf("expected hardlinked file on fork, got different inodes")
 	}
@@ -221,23 +228,28 @@ func TestDescriptorRoundTripThroughJSON(t *testing.T) {
 		DisplayName: "spec.pdf",
 		Pages:       "1-5",
 	}
+
 	blk, err := BlockFromDescriptor(desc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	msg := message.NewUser(blk)
+
 	raw, err := json.Marshal(message.MessageList{msg})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var decoded message.MessageList
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
+
 	got, mod, ok := DescriptorFromBlock(decoded[0].GetContent()[0])
 	if !ok || mod != ModalityPDF {
 		t.Fatalf("DescriptorFromBlock = (%+v, %q, %v)", got, mod, ok)
 	}
+
 	if got != desc {
 		t.Fatalf("got descriptor %+v, want %+v", got, desc)
 	}
@@ -250,22 +262,28 @@ func TestBlobOperationsStayInStore(t *testing.T) {
 	}
 	data := []byte("blob")
 	digest := hash.SHA256Hex(data)
+
 	outside := filepath.Join(t.TempDir(), "outside")
 	if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(outside, filepath.Join(s.Dir(), digest)); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.Read(digest); err == nil || s.Exists(digest) {
 		t.Fatal("external symlink treated as a blob")
 	}
+
 	if _, _, err := s.Put(t.Context(), data); err != nil {
 		t.Fatal(err)
 	}
+
 	if got, err := s.Read(digest); err != nil || string(got) != "blob" {
 		t.Fatalf("read blob: %q, %v", got, err)
 	}
+
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
 		t.Fatalf("external file changed: %q, %v", got, err)
 	}
@@ -279,21 +297,25 @@ func TestStoreReadLRU(t *testing.T) {
 	s.limit = 4
 	read := func(text string) string {
 		t.Helper()
+
 		id, _, err := s.Put(t.Context(), []byte(text))
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		data, err := s.Read(id)
 		if err != nil || string(data) != text {
 			t.Fatalf("read=%q, err=%v", data, err)
 		}
 		data[0] = 0
+
 		return id
 	}
 	first := read("aa")
 	second := read("bb")
 	read("aa")
 	read("cc")
+
 	large := read("large")
 	if s.size != 4 || s.entries[first] == nil || s.entries[second] != nil || s.entries[large] != nil {
 		t.Fatalf("cache size=%d, entries=%v", s.size, s.entries)

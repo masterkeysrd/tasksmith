@@ -60,6 +60,7 @@ func TrustFilePath() (string, error) {
 func LoadTrustStore() (*TrustStore, error) {
 	trustMu.RLock()
 	defer trustMu.RUnlock()
+
 	return loadTrustStoreLocked()
 }
 
@@ -74,6 +75,7 @@ func loadTrustStoreLocked() (*TrustStore, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return &TrustStore{Schema: 1, Folders: []TrustedFolder{}}, nil
 		}
+
 		return nil, fmt.Errorf("trust: read file: %w", err)
 	}
 
@@ -81,9 +83,11 @@ func loadTrustStoreLocked() (*TrustStore, error) {
 	if err := json.Unmarshal(data, &store); err != nil {
 		return nil, fmt.Errorf("trust: unmarshal: %w", err)
 	}
+
 	if store.Schema == 0 {
 		store.Schema = 1
 	}
+
 	return &store, nil
 }
 
@@ -95,6 +99,7 @@ func SaveTrustStore(store *TrustStore) error {
 	if store == nil {
 		return errors.New("trust: store must not be nil")
 	}
+
 	if store.Schema == 0 {
 		store.Schema = 1
 	}
@@ -127,8 +132,10 @@ func IsTrusted(dir string) (bool, bool, error) {
 
 	var folderEntry, parentEntry *TrustedFolder
 	var parentClean string
+
 	for i := range store.Folders {
 		entry := &store.Folders[i]
+
 		entryClean, err := fsutils.CleanPath(entry.Path)
 		if err != nil {
 			continue
@@ -139,6 +146,7 @@ func IsTrusted(dir string) (bool, bool, error) {
 				parentEntry = entry
 				parentClean = entryClean
 			}
+
 			continue
 		}
 
@@ -153,6 +161,7 @@ func IsTrusted(dir string) (bool, bool, error) {
 		if err != nil {
 			return false, true, err
 		}
+
 		return true, currentFP != folderEntry.Fingerprint, nil
 	}
 
@@ -160,10 +169,12 @@ func IsTrusted(dir string) (bool, bool, error) {
 		if _, err := ComputeExecutableFingerprint(cleanDir); err != nil {
 			return false, true, err
 		}
+
 		parentFP, err := ComputeExecutableFingerprint(parentClean)
 		if err != nil {
 			return false, true, err
 		}
+
 		return true, parentFP != parentEntry.Fingerprint, nil
 	}
 
@@ -176,9 +187,11 @@ func TrustFolder(dir string, scope api.TrustScope) error {
 	if err != nil {
 		return err
 	}
+
 	if scope == "" {
 		scope = api.TrustScopeFolder
 	}
+
 	if !scope.Valid() {
 		return fmt.Errorf("trust: invalid scope %q", scope)
 	}
@@ -198,16 +211,19 @@ func TrustFolder(dir string, scope api.TrustScope) error {
 
 	now := time.Now().UTC()
 	updated := false
+
 	for i, entry := range store.Folders {
 		entryClean, err := fsutils.CleanPath(entry.Path)
 		if err != nil {
 			continue
 		}
+
 		if entryClean == cleanDir {
 			store.Folders[i].Scope = scope
 			store.Folders[i].TrustedAt = now
 			store.Folders[i].Fingerprint = fp
 			updated = true
+
 			break
 		}
 	}
@@ -225,6 +241,7 @@ func TrustFolder(dir string, scope api.TrustScope) error {
 	if err != nil {
 		return fmt.Errorf("trust: resolve path: %w", err)
 	}
+
 	return fsutils.WriteJSONAtomic(p, store, 0o600)
 }
 
@@ -244,6 +261,7 @@ func RevokeTrust(dir string) error {
 	}
 
 	var remaining []TrustedFolder
+
 	for _, entry := range store.Folders {
 		entryClean, err := fsutils.CleanPath(entry.Path)
 		if err == nil && entryClean == cleanDir {
@@ -257,6 +275,7 @@ func RevokeTrust(dir string) error {
 	if err != nil {
 		return fmt.Errorf("trust: resolve path: %w", err)
 	}
+
 	return fsutils.WriteJSONAtomic(p, store, 0o600)
 }
 
@@ -281,6 +300,7 @@ func LookupTrustEntry(dir string) (TrustedFolder, bool, error) {
 			return entry, true, nil
 		}
 	}
+
 	return TrustedFolder{}, false, nil
 }
 
@@ -305,14 +325,17 @@ func RestoreTrustEntry(dir string, prev TrustedFolder, existed bool) error {
 	}
 
 	updated := false
+
 	for i, entry := range store.Folders {
 		entryClean, err := fsutils.CleanPath(entry.Path)
 		if err == nil && entryClean == cleanDir {
 			store.Folders[i] = prev
 			updated = true
+
 			break
 		}
 	}
+
 	if !updated {
 		store.Folders = append(store.Folders, prev)
 	}
@@ -321,6 +344,7 @@ func RestoreTrustEntry(dir string, prev TrustedFolder, existed bool) error {
 	if err != nil {
 		return fmt.Errorf("trust: resolve path: %w", err)
 	}
+
 	return fsutils.WriteJSONAtomic(p, store, 0o600)
 }
 
@@ -340,6 +364,7 @@ func trustRoots(cwd string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
+
 	if wsDef == nil {
 		return cwd, []string{cwd}, nil
 	}
@@ -348,6 +373,7 @@ func trustRoots(cwd string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
+
 	return root, roots, nil
 }
 
@@ -357,11 +383,17 @@ func findEnclosingWorkspace(cwd string) (string, *warp.WorkspaceDef, error) {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", nil, err
 		}
+
 		if err == nil {
-			if res, parseErr := warp.Parse(warp.WorkspaceFileName, string(data)); parseErr == nil && res.Kind == warp.KindWorkspace {
+			if res, parseErr := warp.Parse(
+				warp.WorkspaceFileName,
+				string(data),
+			); parseErr == nil &&
+				res.Kind == warp.KindWorkspace {
 				return dir, res.Resource.(*warp.WorkspaceDef), nil
 			}
 		}
+
 		if dir == filepath.Dir(dir) {
 			return "", nil, nil
 		}
@@ -376,11 +408,13 @@ func expandTrustProjectRoots(root, cwd string, projects []string) ([]string, err
 		if err != nil {
 			return nil, err
 		}
+
 		for _, e := range entries {
 			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 				roots[filepath.Join(root, e.Name())] = true
 			}
 		}
+
 		return slices.Sorted(maps.Keys(roots)), nil
 	}
 
@@ -391,15 +425,18 @@ func expandTrustProjectRoots(root, cwd string, projects []string) ([]string, err
 		}
 		roots[path] = true
 	}
+
 	return slices.Sorted(maps.Keys(roots)), nil
 }
 
 func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 	var summary ExecutableConfigSummary
+
 	cwd, err := fsutils.CleanPath(dir)
 	if err != nil {
 		return summary, "", err
 	}
+
 	root, projects, err := trustRoots(cwd)
 	if err != nil {
 		return summary, "", err
@@ -408,6 +445,7 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 	hashFile := func(rel string, data []byte) {
 		_, _ = fmt.Fprintf(h, "%d:%s%x", len(rel), rel, sha256.Sum256(data))
 	}
+
 	for _, project := range projects {
 		agents := filepath.Join(project, warp.DefaultAgentsDir)
 		if _, err := os.Lstat(agents); errors.Is(err, fs.ErrNotExist) {
@@ -415,45 +453,55 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 		} else if err != nil {
 			return summary, "", err
 		}
+
 		err := filepath.WalkDir(agents, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
+
 			if d.IsDir() {
 				return nil
 			}
+
 			if d.Type()&fs.ModeSymlink != 0 {
 				info, err := os.Stat(path)
 				if err != nil {
 					return err
 				}
+
 				if info.IsDir() {
 					return fmt.Errorf("cannot inspect linked directory: %s", path)
 				}
 			}
+
 			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				return err
 			}
+
 			local, err := filepath.Rel(agents, path)
 			if err != nil {
 				return err
 			}
 			sub, _, _ := strings.Cut(local, string(filepath.Separator))
 			executableDir := sub == "tools" || sub == "decisions" || sub == "mcps"
+
 			ext := filepath.Ext(path)
 			if !executableDir && ext != ".md" && ext != ".yaml" && ext != ".yml" {
 				return nil
 			}
+
 			data, err := fsutils.ReadRegularFile(path)
 			if err != nil {
 				return err
 			}
 			stem := strings.TrimSuffix(d.Name(), ext)
+
 			var kind warp.Kind
 			if parsed, err := warp.Parse(local, string(data)); err == nil {
 				kind = parsed.Kind
 			}
+
 			switch {
 			case kind == warp.KindTool || strings.HasSuffix(stem, ".tool"):
 				summary.CustomTools = append(summary.CustomTools, rel)
@@ -467,6 +515,7 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 				}
 			}
 			hashFile(rel, data)
+
 			return nil
 		})
 		if err != nil {
@@ -480,12 +529,14 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 			break
 		}
 	}
+
 	parent := filepath.Dir(root)
 	if info, err := os.Stat(filepath.Join(parent, ".bare")); err == nil && info.IsDir() && parent != root {
 		envDirs = append(envDirs, parent)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return summary, "", err
 	}
+
 	for _, dir := range envDirs {
 		path := filepath.Join(dir, ".env")
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
@@ -493,10 +544,12 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 		} else if err != nil {
 			return summary, "", err
 		}
+
 		data, err := fsutils.ReadRegularFile(path)
 		if err != nil {
 			return summary, "", err
 		}
+
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return summary, "", err
@@ -504,5 +557,6 @@ func inspectExecutables(dir string) (ExecutableConfigSummary, string, error) {
 		hashFile(rel, data)
 		summary.HasEnv = true
 	}
+
 	return summary, hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -33,17 +33,21 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 		OnSubmit: func(url string) { submissions = append(submissions, url) },
 		OnClose:  func() { closes++ },
 	}
+
 	out := env.Render(OAuthPrompt(props))
 	for _, want := range []string{props.Title, props.Status, props.AuthURL, "ctrl+y", "Copy URL", "Back"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
 	}
+
 	out = env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
-	if copies != 1 || !slices.Equal(clip.writes, []string{props.AuthURL}) || !strings.Contains(out, "Copied authorization URL") {
+	if copies != 1 || !slices.Equal(clip.writes, []string{props.AuthURL}) ||
+		!strings.Contains(out, "Copied authorization URL") {
 		t.Fatalf("copy hook=%d writes=%v:\n%s", copies, clip.writes, out)
 	}
 	props.Status = "Retry the callback"
+
 	out = env.Render(OAuthPrompt(props))
 	if strings.Contains(out, "Copied authorization URL") || !strings.Contains(out, props.Status) {
 		t.Fatalf("status did not refresh:\n%s", out)
@@ -52,10 +56,12 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 	env.Type("  " + callback + " ")
 	env.Press(key.Key{Code: key.KeyEnter})
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if !slices.Equal(submissions, []string{callback}) {
 		t.Fatalf("submissions = %q", submissions)
 	}
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if closes != 1 {
 		t.Fatalf("close calls = %d", closes)
 	}
@@ -72,12 +78,14 @@ func TestOAuthPromptBrowserOnly(t *testing.T) {
 		OnSubmit: func(string) { t.Error("unexpected callback") },
 		OnClose:  func() { closed = true },
 	}
+
 	out := env.Render(OAuthPrompt(props))
 	for _, hidden := range []string{props.AuthURL, "Copy URL", "Submit pasted URL", "URL >"} {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("browser-only screen shows %q:\n%s", hidden, out)
 		}
 	}
+
 	if !strings.Contains(out, props.Status) || !strings.Contains(out, "Close") {
 		t.Fatal(out)
 	}
@@ -85,6 +93,7 @@ func TestOAuthPromptBrowserOnly(t *testing.T) {
 	env.Type("abc")
 	env.Press(key.Key{Code: key.KeyEnter})
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if len(clip.writes) != 0 || !closed {
 		t.Fatalf("writes=%v closed=%t", clip.writes, closed)
 	}

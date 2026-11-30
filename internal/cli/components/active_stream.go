@@ -21,6 +21,7 @@ var StreamingHint = trail.FC("StreamingHint", func(props StreamingHintProps) tra
 		hint = "subagent running • esc to cancel"
 	}
 	store.UseHint(hint)
+
 	return nil
 })
 
@@ -56,7 +57,13 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 		return s.Todos
 	})
 	turn := store.UseStream(func(s store.StreamState) turnStats {
-		return turnStats{StartedAt: s.TurnStartedAt, BaseInput: s.BaseInput, BaseOutput: s.BaseOutput, CallInput: s.CallInput, CallOutput: s.CallOutput}
+		return turnStats{
+			StartedAt:  s.TurnStartedAt,
+			BaseInput:  s.BaseInput,
+			BaseOutput: s.BaseOutput,
+			CallInput:  s.CallInput,
+			CallOutput: s.CallOutput,
+		}
 	})
 	totals := store.UseUsageTotals()
 	runningSubs := store.UseRunningDelegatedSubagents()
@@ -112,8 +119,18 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 			spinnerText = delegatedSpinnerText(runningSubs, activeText)
 		}
 		spinnerBlock := []trail.Node{
-			Spinner(SpinnerProps{Text: spinnerText, Status: status, ActiveText: activeText, StartedAt: turn.StartedAt, Input: turn.input(totals), Output: turn.output(totals)}),
+			Spinner(
+				SpinnerProps{
+					Text:       spinnerText,
+					Status:     status,
+					ActiveText: activeText,
+					StartedAt:  turn.StartedAt,
+					Input:      turn.input(totals),
+					Output:     turn.output(totals),
+				},
+			),
 		}
+
 		if hasIncomplete {
 			for i, item := range todos {
 				prefix := "     "
@@ -131,6 +148,7 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 		}, spinnerBlock...))
 	} else if hasIncomplete {
 		var done, inProgress, pending int
+
 		for _, item := range todos {
 			switch item.Status {
 			case "completed":
@@ -141,7 +159,13 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 				pending++
 			}
 		}
-		headerText := fmt.Sprintf("%d todos (%d done, %d in progress, %d pending)", len(todos), done, inProgress, pending)
+		headerText := fmt.Sprintf(
+			"%d todos (%d done, %d in progress, %d pending)",
+			len(todos),
+			done,
+			inProgress,
+			pending,
+		)
 		headerNode := trail.Box(trail.BoxProps{
 			Style: style.S().
 				Display(style.DisplayFlex).
@@ -152,6 +176,7 @@ var ActiveStream = trail.SimpleFC("ActiveStream", func() trail.Node {
 		}, trail.Text(headerText)))
 
 		checklistBlock := []trail.Node{headerNode}
+
 		for i, item := range todos {
 			prefix := "     "
 			if i == 0 {
@@ -186,17 +211,21 @@ func delegatedSpinnerText(subagents []api.Session, activeText string) string {
 		return "Waiting on subagent..."
 	}
 	sub := subagents[0]
+
 	agent := strings.TrimSpace(sub.Config.Agent)
 	if agent == "" {
 		agent = "subagent"
 	}
+
 	activity := strings.TrimSpace(strings.ReplaceAll(sub.Activity, "\n", " "))
 	if activity == "" {
 		activity = strings.TrimSpace(activeText)
 	}
+
 	if activity == "" {
 		activity = subagentActivityText(sub)
 	}
+
 	if runes := []rune(activity); len(runes) > 48 {
 		activity = string(runes[:48]) + "..."
 	}
@@ -205,12 +234,15 @@ func delegatedSpinnerText(subagents []api.Session, activeText string) string {
 	if len(subagents) > 1 {
 		count = fmt.Sprintf("%d subagents", len(subagents))
 	}
+
 	if activity != "" {
 		return fmt.Sprintf("Waiting on %s (%s: %s)", count, agent, activity)
 	}
+
 	if len(subagents) > 1 {
 		return fmt.Sprintf("Waiting on %s", count)
 	}
+
 	return fmt.Sprintf("Waiting on %s (%s)", count, agent)
 }
 
@@ -218,11 +250,13 @@ func hasIncompleteTodos(todos []api.TodoItem) bool {
 	if len(todos) == 0 {
 		return false
 	}
+
 	for _, it := range todos {
 		if it.Status != "completed" {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -232,6 +266,7 @@ func activeTodoText(todos []api.TodoItem) string {
 			return it.ActiveText
 		}
 	}
+
 	return ""
 }
 
@@ -241,10 +276,15 @@ func renderChecklistRow(item api.TodoItem, prefix string, scheme *theme.Scheme) 
 		markerStyle  style.Style
 		contentStyle style.Style
 	)
+
 	switch item.Status {
 	case "in_progress":
 		marker = "◼ "
-		markerStyle = style.S().Bold(true).Foreground(scheme.Color.Text.Accent).Flex(0, 0).WhiteSpace(style.WhiteSpacePre)
+		markerStyle = style.S().
+			Bold(true).
+			Foreground(scheme.Color.Text.Accent).
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre)
 		contentStyle = style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
 	case "completed":
 		marker = "✔ "

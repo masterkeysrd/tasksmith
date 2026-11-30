@@ -51,6 +51,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 	// marks so removals and the pending default never replay against the new
 	// listing.
 	sigParts := make([]string, 0, len(rows)+1)
+
 	sigParts = append(sigParts, provider.DefaultModel)
 	for _, m := range rows {
 		sigParts = append(sigParts, m.ID)
@@ -63,6 +64,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 	cloneStaged := func() modelsPaneStaged {
 		next := modelsPaneStaged{remove: map[string]bool{}, defaultModel: staged().defaultModel}
 		maps.Copy(next.remove, staged().remove)
+
 		return next
 	}
 
@@ -90,8 +92,10 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 
 	options := make([]uicomponents.Option, 0, len(rows))
 	var idWidth, detailWidth int
+
 	for _, m := range rows {
 		aliasText := strings.Join(modelAliasRefs(m.Aliases), " ")
+
 		capacity := ""
 		if m.Context > 0 {
 			capacity = format.Tokens(m.Context) + " ctx"
@@ -107,10 +111,12 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 		case capacity != "":
 			right = capacity + " · " + right
 		}
+
 		label := cmp.Or(strings.TrimSpace(m.Label), strings.TrimSpace(m.Name), m.ID)
 		if isDefault {
 			label += " (default)"
 		}
+
 		if marked {
 			label += " (will remove)"
 		}
@@ -124,13 +130,16 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 	}
 
 	title := "Models · " + provider.Name
+
 	subtitle := providerScopeName(provider) + " · " + provider.Type
 	if len(rows) == 0 {
 		subtitle += " · no models declared"
 	}
+
 	if note := strings.TrimSpace(props.notice); note != "" {
 		subtitle += " · " + note
 	}
+
 	if props.busy != "" {
 		subtitle += " · saving…"
 	}
@@ -146,11 +155,13 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 
 	pickerProps := components.NewPicker(title, options, func(uicomponents.Option) {})
 	pickerProps.Subtitle = subtitle
+
 	if !empty {
 		if width > 0 {
 			idWidth = min(idWidth, max(3, width/3))
 			detailWidth = min(detailWidth, max(3, width/3))
 		}
+
 		for i := range options {
 			cells := options[i].Cells
 			cells[1] = format.CompactSingleLine(cells[1], idWidth-2)
@@ -177,6 +188,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 		{Key: "s", Label: "Save"},
 		{Key: "esc", Label: "Back"},
 	}
+
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"space": func(opt uicomponents.Option) {
 			if opt.Value == emptyModelsRow || !writable {
@@ -194,6 +206,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 			if !writable {
 				return
 			}
+
 			if props.onCatalog != nil {
 				props.onCatalog()
 			}
@@ -210,6 +223,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 			if opt.Value == emptyModelsRow || !writable {
 				return
 			}
+
 			for _, m := range rows {
 				if m.ID == opt.Value {
 					props.onAliases(m)
@@ -225,6 +239,7 @@ var providersModelsPane = trail.FC("ProvidersModelsPane", func(props providersMo
 				if writable {
 					return ""
 				}
+
 				return "This provider's manifest is read-only, so models cannot be added."
 			},
 			OnSubmit: func(opt uicomponents.Option, value string) {

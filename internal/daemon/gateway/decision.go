@@ -24,15 +24,19 @@ func DecisionQuestions(
 
 	rubric = strings.TrimSpace(rubric)
 	targetIdx := 0
+
 	if rubricTarget != "" {
 		found := false
+
 		for i, q := range dec.Spec.Questions {
 			if q.Name == rubricTarget {
 				targetIdx = i
 				found = true
+
 				break
 			}
 		}
+
 		if !found {
 			return nil, fmt.Errorf("gateway: rubric target question %q not found in decision", rubricTarget)
 		}
@@ -66,6 +70,7 @@ func mapDecisionQuestion(q warp.DecisionQuestion, instructions string) (decision
 		if q.Criteria != nil {
 			dq = dq.WithCriteria(q.Criteria.True, q.Criteria.False)
 		}
+
 		return dq, nil
 
 	case warp.DecisionQuestionChoice:
@@ -73,6 +78,7 @@ func mapDecisionQuestion(q warp.DecisionQuestion, instructions string) (decision
 		for _, opt := range q.Options {
 			opts = append(opts, decision.Opt(opt.Value, opt.Description))
 		}
+
 		return decision.Choice(q.Name, instructions, opts...), nil
 
 	case warp.DecisionQuestionScore:
@@ -80,6 +86,7 @@ func mapDecisionQuestion(q warp.DecisionQuestion, instructions string) (decision
 		for _, lvl := range q.Levels {
 			levels = append(levels, decision.Lvl(lvl.Label, lvl.Description))
 		}
+
 		return decision.Score(q.Name, instructions, levels...), nil
 
 	default:

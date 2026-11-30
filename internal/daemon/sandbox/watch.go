@@ -49,6 +49,7 @@ func (w *sandboxWatcher) Close() error {
 		closeErr = w.fsw.Close()
 		w.s.unregisterWatcher(w)
 	})
+
 	return closeErr
 }
 
@@ -65,6 +66,7 @@ func (f *sandboxFS) Watch(ctx context.Context, path string, opts WatchOptions) (
 
 	// Verify that target exists and is a real directory (never follow symlinks!).
 	var info fs.FileInfo
+
 	if rel == "." {
 		baseDir := f.s.realWorkDir
 		if baseDir == "" {
@@ -74,9 +76,11 @@ func (f *sandboxFS) Watch(ctx context.Context, path string, opts WatchOptions) (
 	} else {
 		info, err = f.s.root.Lstat(rel)
 	}
+
 	if err != nil {
 		return nil, wrapRootError(err)
 	}
+
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return nil, fmt.Errorf("%w: watch path %q is not a directory or is a symlink", ErrInvalidConfig, path)
 	}
@@ -124,9 +128,11 @@ func (w *sandboxWatcher) hostPathForRel(rel string) string {
 	if baseDir == "" {
 		baseDir = w.s.workDir
 	}
+
 	if rel == "." || rel == "" {
 		return baseDir
 	}
+
 	return filepath.Join(baseDir, filepath.FromSlash(rel))
 }
 
@@ -154,13 +160,16 @@ func (w *sandboxWatcher) addWatchTree(startRel string, emitSynthetic bool) error
 			w.watchedMu.Unlock()
 			break
 		}
+
 		hostDir := w.hostPathForRel(curr)
 		if _, exists := w.watched[hostDir]; !exists {
 			if err := w.fsw.Add(hostDir); err != nil {
 				w.watchedMu.Unlock()
+
 				if !emitSynthetic {
 					return fmt.Errorf("sandbox: watch add %q: %w", curr, err)
 				}
+
 				continue
 			}
 			w.watched[hostDir] = struct{}{}
@@ -183,12 +192,15 @@ func (w *sandboxWatcher) addWatchTree(startRel string, emitSynthetic bool) error
 			if curr != "." {
 				childRel = filepath.ToSlash(filepath.Join(curr, entry.Name()))
 			}
+
 			if w.isIgnored(childRel) {
 				continue
 			}
+
 			if entry.IsDir() && entry.Type()&fs.ModeSymlink == 0 {
 				queue = append(queue, childRel)
 			}
+
 			if emitSynthetic {
 				select {
 				case w.eventsCh <- WatchEvent{Path: childRel, Op: WatchCreate}:
@@ -218,6 +230,7 @@ func (w *sandboxWatcher) loop() {
 			if !ok {
 				return
 			}
+
 			select {
 			case w.errorsCh <- err:
 			case <-w.stopCh:
@@ -237,18 +250,23 @@ func (w *sandboxWatcher) handleEvent(event fsnotify.Event) {
 	if event.Has(fsnotify.Create) {
 		op |= WatchCreate
 	}
+
 	if event.Has(fsnotify.Write) {
 		op |= WatchWrite
 	}
+
 	if event.Has(fsnotify.Remove) {
 		op |= WatchRemove
 	}
+
 	if event.Has(fsnotify.Rename) {
 		op |= WatchRename
 	}
+
 	if event.Has(fsnotify.Chmod) {
 		op |= WatchChmod
 	}
+
 	if op == 0 {
 		return
 	}
@@ -274,24 +292,29 @@ func (w *sandboxWatcher) handleEvent(event fsnotify.Event) {
 
 func compileIgnoreGlobs(ignore []string) []*fsutils.Glob {
 	var globs []*fsutils.Glob
+
 	for _, ign := range ignore {
 		ignClean := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(ign))), "/")
 		if ignClean == "" || ignClean == "." {
 			continue
 		}
+
 		pat := ignClean
 		if !strings.Contains(ignClean, "/") {
 			pat = "**/" + ignClean
 		}
+
 		if g, err := fsutils.Compile(pat); err == nil {
 			globs = append(globs, g)
 		}
+
 		if !strings.HasSuffix(pat, "/**") {
 			if g, err := fsutils.Compile(pat + "/**"); err == nil {
 				globs = append(globs, g)
 			}
 		}
 	}
+
 	return globs
 }
 
@@ -300,13 +323,16 @@ func (w *sandboxWatcher) isIgnored(relPath string) bool {
 	if clean == "." || clean == "" {
 		return false
 	}
+
 	if guard.IsProtectedPath(clean, "", ".git", ".bare") {
 		return true
 	}
+
 	for _, g := range w.ignoreGlobs {
 		if g.Match(clean) {
 			return true
 		}
 	}
+
 	return false
 }

@@ -59,6 +59,7 @@ func (inst *providerInstance) failConfig(err error) (*providerInstance, error) {
 	}
 	inst.authErr = err
 	inst.warning = fmt.Sprintf("provider %q disabled: %v", inst.cfg.Name, err)
+
 	return inst, nil
 }
 
@@ -69,16 +70,20 @@ func (inst *providerInstance) initBrowserCompletion(client interface {
 	if err == nil && inst.credRevision != auth.CredentialRevision(inst.cfg.Type, inst.cfg.Name) {
 		err = fmt.Errorf("%w: registration changed while initializing %q", ErrMissingCredential, inst.cfg.Name)
 	}
+
 	if errors.Is(err, ErrInvalidConfig) {
 		return inst.failConfig(err)
 	}
+
 	if err != nil {
 		inst.authErr = err
 		inst.warning = err.Error()
+
 		return inst, nil
 	}
 	inst.llmProv = client
 	inst.profileDiscovery = &profileDiscovery{lister: client}
+
 	return inst, nil
 }
 
@@ -93,12 +98,19 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 	if pType == "" {
 		return inst.failConfig(fmt.Errorf("%w: provider %q is missing a type", ErrInvalidConfig, cfg.Name))
 	}
+
 	if cfg.Auth != nil {
 		switch cfg.Auth.Scheme() {
 		case auth.TypeBearer, auth.TypeAPIKey, auth.TypeBasic, auth.TypeNone, auth.TypeOAuth2:
 		default:
-			return inst.failConfig(fmt.Errorf("%w: provider %q has unknown auth type %q (expected bearer, api-key, basic, none, or oauth2)",
-				ErrInvalidConfig, cfg.Name, cfg.Auth.Type))
+			return inst.failConfig(
+				fmt.Errorf(
+					"%w: provider %q has unknown auth type %q (expected bearer, api-key, basic, none, or oauth2)",
+					ErrInvalidConfig,
+					cfg.Name,
+					cfg.Auth.Type,
+				),
+			)
 		}
 	}
 
@@ -116,6 +128,7 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if endpoint == "" {
 			endpoint = "http://127.0.0.1:11434"
 		}
+
 		if _, err := url.Parse(endpoint); err != nil {
 			return inst.failConfig(fmt.Errorf("%w: invalid ollama endpoint %q: %w", ErrInvalidConfig, endpoint, err))
 		}
@@ -139,18 +152,30 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 	if err != nil {
 		if errors.Is(err, ErrMissingCredential) {
 			if cfg.Auth != nil && cfg.Auth.Token != nil && cfg.Auth.Token.Env != "" {
-				inst.authErr = fmt.Errorf("%w: provider %q requires environment variable %q", ErrMissingCredential, cfg.Name, cfg.Auth.Token.Env)
-				inst.warning = fmt.Sprintf("provider %q: missing required environment variable %q", cfg.Name, cfg.Auth.Token.Env)
+				inst.authErr = fmt.Errorf(
+					"%w: provider %q requires environment variable %q",
+					ErrMissingCredential,
+					cfg.Name,
+					cfg.Auth.Token.Env,
+				)
+				inst.warning = fmt.Sprintf(
+					"provider %q: missing required environment variable %q",
+					cfg.Name,
+					cfg.Auth.Token.Env,
+				)
 			} else {
 				inst.authErr = fmt.Errorf("provider %q auth error: %w", cfg.Name, err)
 				inst.warning = inst.authErr.Error()
 			}
+
 			return inst, nil
 		}
 		inst.authErr = fmt.Errorf("provider %q auth error: %w", cfg.Name, err)
 		inst.warning = inst.authErr.Error()
+
 		return inst, nil
 	}
+
 	if token != "" {
 		inst.credRevision = auth.SecretRevision(token)
 	}
@@ -169,6 +194,7 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if endpoint == "" {
 			endpoint = "http://127.0.0.1:11434"
 		}
+
 		u, err := url.Parse(endpoint)
 		if err != nil {
 			return inst.failConfig(fmt.Errorf("%w: invalid ollama endpoint %q: %w", ErrInvalidConfig, endpoint, err))
@@ -182,10 +208,12 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 	case "openai":
 		openaiOpts, _, _ := parseOpenAIConfig(cfg.Name, cfg.Config)
 		var opts []openaiopt.RequestOption
+
 		opts = append(opts, openaiopt.WithHTTPClient(httpClient))
 		if token != "" {
 			opts = append(opts, openaiopt.WithAPIKey(token))
 		}
+
 		if cfg.Endpoint != "" {
 			opts = append(opts, openaiopt.WithBaseURL(cfg.Endpoint))
 		}
@@ -204,9 +232,11 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if anthropicKey == "" && cfg.Auth.Scheme() == auth.TypeNone {
 			anthropicKey = auth.PlaceholderSDKCredential
 		}
+
 		if anthropicKey != "" {
 			opts = append(opts, anthropicopt.WithAPIKey(anthropicKey))
 		}
+
 		if cfg.Endpoint != "" {
 			opts = append(opts, anthropicopt.WithBaseURL(cfg.Endpoint))
 		}
@@ -219,14 +249,17 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if token != "" {
 			opts = append(opts, loomtypesafe.WithAPIKey(token))
 		}
+
 		if cfg.Endpoint != "" {
 			opts = append(opts, loomtypesafe.WithBaseURL(cfg.Endpoint))
 		}
 		opts = append(opts, loomtypesafe.WithHTTPClient(httpClient))
+
 		typesafeProv, err := loomtypesafe.NewProvider(opts...)
 		if err != nil {
 			inst.authErr = fmt.Errorf("gateway: typesafe provider error: %w", err)
 			inst.warning = inst.authErr.Error()
+
 			return inst, nil
 		}
 		inst.decisionProv = typesafeProv
@@ -243,19 +276,24 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if clientCfg.APIKey == "" && cfg.Auth.Scheme() == auth.TypeNone {
 			clientCfg.APIKey = auth.PlaceholderSDKCredential
 		}
+
 		if clientCfg.APIKey == "" {
 			inst.authErr = fmt.Errorf("%w: provider %q requires an API key", ErrMissingCredential, cfg.Name)
 			inst.warning = inst.authErr.Error()
+
 			return inst, nil
 		}
+
 		if endpoint, apiVersion := splitGenAIEndpoint(cfg.Endpoint); endpoint != "" {
 			clientCfg.HTTPOptions.BaseURL = endpoint
 			clientCfg.HTTPOptions.APIVersion = apiVersion
 		}
+
 		genaiProv, err := loomgenai.NewProvider(ctx, clientCfg)
 		if err != nil {
 			inst.authErr = fmt.Errorf("gateway: genai provider error: %w", err)
 			inst.warning = inst.authErr.Error()
+
 			return inst, nil
 		}
 		inst.llmProv = genaiProv
@@ -266,14 +304,22 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if err != nil {
 			inst.authErr = err
 			inst.warning = err.Error()
+
 			return inst, nil
 		}
+
 		if bound, ok := ts.(interface{ CredentialRevision() string }); ok {
 			inst.credRevision = bound.CredentialRevision()
 		}
+
 		if !hasCredentials {
 			if cfg.Auth != nil && cfg.Auth.Token != nil && cfg.Auth.Token.Env != "" {
-				inst.authErr = fmt.Errorf("%w: provider %q requires OAuth login (or %s)", ErrMissingCredential, cfg.Name, cfg.Auth.Token.Env)
+				inst.authErr = fmt.Errorf(
+					"%w: provider %q requires OAuth login (or %s)",
+					ErrMissingCredential,
+					cfg.Name,
+					cfg.Auth.Token.Env,
+				)
 			} else {
 				inst.authErr = fmt.Errorf("%w: provider %q requires OAuth login", ErrMissingCredential, cfg.Name)
 			}
@@ -284,6 +330,7 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if err != nil {
 			return inst.failConfig(err)
 		}
+
 		if rts, ok := ts.(auth.RefreshableTokenSource); ok && !hasCustomAuthOverride(cfg) {
 			httpClient.Transport = auth.NewRefreshOnUnauthorizedTransport(httpClient.Transport, rts.ForceRefresh)
 		}
@@ -295,6 +342,7 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 		if err != nil {
 			inst.authErr = fmt.Errorf("gateway: antigravity provider error: %w", err)
 			inst.warning = inst.authErr.Error()
+
 			return inst, nil
 		}
 		inst.llmProv = antigravityProv
@@ -310,11 +358,13 @@ func hasCustomAuthOverride(cfg ProviderConfig) bool {
 	if cfg.Auth != nil && strings.TrimSpace(cfg.Auth.Header) != "" {
 		return true
 	}
+
 	for k := range cfg.Headers {
 		if http.CanonicalHeaderKey(strings.TrimSpace(k)) == "Authorization" {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -322,11 +372,16 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	var loomOpts []loomopenai.Option
 
 	var apiModeVal string
+
 	if v, ok := getMapValue(raw, "apiMode", "api_mode"); ok {
 		if s, ok := v.(string); ok {
 			apiModeVal = strings.TrimSpace(s)
 		} else {
-			return nil, nil, fmt.Errorf("gateway: provider %q: invalid openai apiMode %v (must be \"responses\" or \"chat_completions\")", provName, v)
+			return nil, nil, fmt.Errorf(
+				"gateway: provider %q: invalid openai apiMode %v (must be \"responses\" or \"chat_completions\")",
+				provName,
+				v,
+			)
 		}
 	}
 
@@ -338,7 +393,11 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	case "chat_completions":
 		loomOpts = append(loomOpts, loomopenai.WithAPIMode(loomopenai.APIModeChatCompletions))
 	default:
-		return nil, nil, fmt.Errorf("gateway: provider %q: invalid openai apiMode %q (must be \"responses\" or \"chat_completions\")", provName, apiModeVal)
+		return nil, nil, fmt.Errorf(
+			"gateway: provider %q: invalid openai apiMode %q (must be \"responses\" or \"chat_completions\")",
+			provName,
+			apiModeVal,
+		)
 	}
 
 	if apiModeVal == "" {
@@ -350,6 +409,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	}
 
 	storeVal := false
+
 	if v, ok := getMapValue(raw, "store", "store"); ok {
 		if b, ok := v.(bool); ok {
 			storeVal = b
@@ -381,6 +441,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	if v, ok := getMapValue(raw, "fileSearch", "file_search"); ok {
 		if fsMap, ok := v.(map[string]any); ok {
 			fsc := &loomopenai.FileSearchConfig{}
+
 			if vsIDs, ok := getMapValue(fsMap, "vectorStoreIDs", "vector_store_ids"); ok {
 				switch val := vsIDs.(type) {
 				case []string:
@@ -393,6 +454,7 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 					}
 				}
 			}
+
 			if maxResults, ok := getMapValue(fsMap, "maxNumResults", "max_num_results"); ok {
 				switch n := maxResults.(type) {
 				case int:
@@ -410,13 +472,21 @@ func parseOpenAIConfig(provName string, raw map[string]any) ([]loomopenai.Option
 	return loomOpts, respOpts, nil
 }
 
-func parseAntigravityConfig(provName string, raw map[string]any, headers map[string]string) (*loomantigravity.Config, error) {
+func parseAntigravityConfig(
+	provName string,
+	raw map[string]any,
+	headers map[string]string,
+) (*loomantigravity.Config, error) {
 	out := &loomantigravity.Config{}
 
 	if v, ok := getMapValue(raw, "projectId", "project_id"); ok {
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("gateway: provider %q: invalid antigravity projectId %v (must be a string)", provName, v)
+			return nil, fmt.Errorf(
+				"gateway: provider %q: invalid antigravity projectId %v (must be a string)",
+				provName,
+				v,
+			)
 		}
 		out.ProjectID = strings.TrimSpace(s)
 	}
@@ -424,7 +494,11 @@ func parseAntigravityConfig(provName string, raw map[string]any, headers map[str
 	if v, ok := getMapValue(raw, "companionProject", "companion_project"); ok {
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("gateway: provider %q: invalid antigravity companionProject %v (must be a string)", provName, v)
+			return nil, fmt.Errorf(
+				"gateway: provider %q: invalid antigravity companionProject %v (must be a string)",
+				provName,
+				v,
+			)
 		}
 		out.CompanionProject = strings.TrimSpace(s)
 	}
@@ -440,7 +514,11 @@ func parseAntigravityConfig(provName string, raw map[string]any, headers map[str
 	if v, ok := getMapValue(raw, "userAgent", "user_agent"); ok {
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("gateway: provider %q: invalid antigravity userAgent %v (must be a string)", provName, v)
+			return nil, fmt.Errorf(
+				"gateway: provider %q: invalid antigravity userAgent %v (must be a string)",
+				provName,
+				v,
+			)
 		}
 		out.UserAgent = strings.TrimSpace(s)
 	}
@@ -460,15 +538,25 @@ func parseAntigravityConfig(provName string, raw map[string]any, headers map[str
 			for k, rawTarget := range m {
 				target, ok := rawTarget.(string)
 				if !ok {
-					return nil, fmt.Errorf("gateway: provider %q: invalid antigravity alias %q target %v (must be a string)", provName, k, rawTarget)
+					return nil, fmt.Errorf(
+						"gateway: provider %q: invalid antigravity alias %q target %v (must be a string)",
+						provName,
+						k,
+						rawTarget,
+					)
 				}
+
 				key, val := strings.TrimSpace(k), strings.TrimSpace(target)
 				if key != "" && val != "" {
 					out.Aliases[key] = val
 				}
 			}
 		default:
-			return nil, fmt.Errorf("gateway: provider %q: invalid antigravity aliases %v (must be a map of strings)", provName, v)
+			return nil, fmt.Errorf(
+				"gateway: provider %q: invalid antigravity aliases %v (must be a map of strings)",
+				provName,
+				v,
+			)
 		}
 	}
 
@@ -490,11 +578,13 @@ func splitGenAIEndpoint(endpoint string) (baseURL, apiVersion string) {
 	if trimmed == "" {
 		return "", ""
 	}
+
 	for _, version := range genaiAPIVersions {
 		if before, ok := strings.CutSuffix(trimmed, "/"+version); ok {
 			return before, version
 		}
 	}
+
 	return trimmed, ""
 }
 
@@ -502,12 +592,15 @@ func getMapValue(m map[string]any, camel, snake string) (any, bool) {
 	if m == nil {
 		return nil, false
 	}
+
 	if v, ok := m[camel]; ok {
 		return v, true
 	}
+
 	if v, ok := m[snake]; ok {
 		return v, true
 	}
+
 	return nil, false
 }
 
@@ -515,6 +608,7 @@ func openAIResponsesOptionsMiddleware(defaults *loomopenai.ResponsesOptions) llm
 	if defaults == nil {
 		return nil
 	}
+
 	return func(next llm.Streamer) llm.Streamer {
 		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			if req != nil {
@@ -531,18 +625,23 @@ func openAIResponsesOptionsMiddleware(defaults *loomopenai.ResponsesOptions) llm
 							opts = *v
 						}
 					}
+
 					if opts.Store == nil && defaults.Store != nil {
 						opts.Store = defaults.Store
 					}
+
 					if !opts.UsePreviousResponseID && defaults.UsePreviousResponseID {
 						opts.UsePreviousResponseID = defaults.UsePreviousResponseID
 					}
+
 					if !opts.WebSearch && defaults.WebSearch {
 						opts.WebSearch = defaults.WebSearch
 					}
+
 					if !opts.CodeInterpreter && defaults.CodeInterpreter {
 						opts.CodeInterpreter = defaults.CodeInterpreter
 					}
+
 					if opts.FileSearch == nil && defaults.FileSearch != nil {
 						opts.FileSearch = defaults.FileSearch
 					}
@@ -556,6 +655,7 @@ func openAIResponsesOptionsMiddleware(defaults *loomopenai.ResponsesOptions) llm
 				reqCopy.Extensions = extensions
 				req = &reqCopy
 			}
+
 			return next(ctx, req)
 		}
 	}
@@ -571,6 +671,7 @@ func antigravitySessionMiddleware() llm.Middleware {
 					maps.Copy(extensions, req.Extensions)
 
 					var sess loomantigravity.Session
+
 					if ext, exists := extensions[loomantigravity.SessionExtensionID]; exists {
 						switch v := ext.(type) {
 						case loomantigravity.Session:
@@ -581,9 +682,11 @@ func antigravitySessionMiddleware() llm.Middleware {
 							}
 						}
 					}
+
 					if sess.ID == "" {
 						sess.ID = sc.SessionID
 					}
+
 					if sess.UserPromptID == "" {
 						sess.UserPromptID = sc.TurnID
 					}
@@ -594,6 +697,7 @@ func antigravitySessionMiddleware() llm.Middleware {
 					req = &reqCopy
 				}
 			}
+
 			return next(ctx, req)
 		}
 	}
@@ -613,16 +717,20 @@ func anthropicCachingMiddleware() llm.Middleware {
 				if sc, ok := scope.From(ctx); ok && sc.Purpose == tsapi.PurposeTitle {
 					skip = true
 				}
+
 				if !skip {
 					if _, exists := req.Extensions[loomanthropic.PromptCaching{}.ExtensionID()]; !exists {
 						reqCopy := *req
 						reqCopy.Extensions = make(map[string]llm.Extension, len(req.Extensions)+1)
 						maps.Copy(reqCopy.Extensions, req.Extensions)
-						reqCopy.Extensions[loomanthropic.PromptCaching{}.ExtensionID()] = loomanthropic.PromptCaching{Auto: true}
+						reqCopy.Extensions[loomanthropic.PromptCaching{}.ExtensionID()] = loomanthropic.PromptCaching{
+							Auto: true,
+						}
 						req = &reqCopy
 					}
 				}
 			}
+
 			return next(ctx, req)
 		}
 	}

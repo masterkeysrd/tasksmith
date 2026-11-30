@@ -39,6 +39,7 @@ func TestSlotRender(t *testing.T) {
 				Kind: kind,
 				Data: "data",
 			})
+
 			n := Slot()
 			if n == nil {
 				t.Fatalf("expected Slot() component node to not be nil for kind %s", kind)
@@ -83,12 +84,15 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 	if !strings.Contains(out, "Permission required") {
 		t.Errorf("expected 'Permission required' in rendered Slot output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "bash · ls -la") {
 		t.Errorf("expected 'bash · ls -la' in rendered Slot output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Yes, allow once") {
 		t.Errorf("expected 'Yes, allow once' in rendered Slot output, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Keyboard:") {
 		t.Errorf("expected KeyboardHint in rendered Slot output, got:\n%s", out)
 	}
@@ -155,6 +159,7 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 	app := trail.SimpleFC("TestSlotPlanApp", func() kitex.Node {
 		return Slot()
 	})
+
 	inst, err := trail.New(app(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -163,7 +168,8 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 	inst.Frame()
 
 	out := testutils.SurfaceText(b)
-	if !strings.Contains(out, "Plan review · plans/feature.md") || !strings.Contains(out, "Approve & auto-accept edits") {
+	if !strings.Contains(out, "Plan review · plans/feature.md") ||
+		!strings.Contains(out, "Approve & auto-accept edits") {
 		t.Errorf("expected PlanReviewPrompt in rendered Slot output, got:\n%s", out)
 	}
 }

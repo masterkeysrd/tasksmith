@@ -13,6 +13,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsTrusted: false,
 	}
 	StartOnboarding("/workspace/test", untrustedStatus, false)
+
 	s := GetOnboarding()
 	if !s.Active || s.Step != StepTrust {
 		t.Fatalf("expected StepTrust, got %+v", s)
@@ -26,6 +27,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		MissingCredentials: []string{"ANTHROPIC_API_KEY"},
 	}
 	StartOnboarding("/workspace/test", missingCredsStatus, false)
+
 	s = GetOnboarding()
 	if s.Step != StepCredentials {
 		t.Fatalf("expected StepCredentials, got %+v", s)
@@ -41,6 +43,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		},
 	}
 	StartOnboarding("/workspace/test", globalProvStatus, false)
+
 	s = GetOnboarding()
 	if s.Step != StepProviderSrc {
 		t.Fatalf("expected StepProviderSrc, got %+v", s)
@@ -53,6 +56,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsConfigured: false,
 	}
 	StartOnboarding("/workspace/test", emptyStatus, false)
+
 	s = GetOnboarding()
 	if s.Step != StepProviderPick || s.Scope != "user" {
 		t.Fatalf("expected StepProviderPick with Scope=user, got %+v", s)
@@ -66,18 +70,21 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 		GlobalProviders: []api.ProviderSummary{{Name: "anthropic", HasKey: true}},
 	}
 	StartOnboarding("/workspace/test", status, false)
+
 	if s := GetOnboarding(); s.Scope != "workspace" {
 		t.Fatalf("expected Scope=workspace with global providers, got %+v", s)
 	}
 
 	// Step navigation
 	GoToStep(StepMode)
+
 	s := GetOnboarding()
 	if s.Step != StepMode || len(s.History) != 1 {
 		t.Fatalf("expected StepMode with 1 history entry, got %+v", s)
 	}
 
 	GoToStep(StepTools)
+
 	s = GetOnboarding()
 	if s.Step != StepTools || len(s.History) != 2 {
 		t.Fatalf("expected StepTools with 2 history entries, got %+v", s)
@@ -87,6 +94,7 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 	if !GoBack() {
 		t.Fatal("expected GoBack to succeed")
 	}
+
 	s = GetOnboarding()
 	if s.Step != StepMode {
 		t.Fatalf("expected to return to StepMode, got %v", s.Step)
@@ -94,15 +102,18 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 
 	// Toggles
 	ToggleOnboardingTool("bash")
+
 	if !GetOnboarding().DisabledTools["bash"] {
 		t.Fatal("expected bash to be disabled")
 	}
 	ToggleOnboardingTool("bash")
+
 	if GetOnboarding().DisabledTools["bash"] {
 		t.Fatal("expected bash to be enabled after second toggle")
 	}
 
 	ToggleOnboardingMCP("github")
+
 	if !GetOnboarding().DisabledMCPs["github"] {
 		t.Fatal("expected github MCP to be disabled")
 	}
@@ -113,12 +124,14 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 // into, so the tool-selection step is skipped entirely.
 func TestOnboardingUserScopeSkipsToolsStep(t *testing.T) {
 	StartOnboarding("/workspace/test", api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true}, false)
+
 	if s := GetOnboarding(); s.Scope != "user" {
 		t.Fatalf("expected Scope=user with no global providers, got %+v", s)
 	}
 
 	GoToStep(StepMode)
 	GoToStep(StepTools)
+
 	s := GetOnboarding()
 	if s.Step != StepReview {
 		t.Fatalf("expected user scope to skip StepTools and land on review, got %v", s.Step)
@@ -133,18 +146,21 @@ func TestSetOnboardingOAuth(t *testing.T) {
 	StartOnboarding("/workspace/test", status, false)
 
 	SetOnboardingOAuth("authorizing", "https://accounts.google.com/o/oauth2/v2/auth?client_id=xyz", "", "")
+
 	s := GetOnboarding()
 	if s.OAuthStatus != "authorizing" || s.OAuthAuthURL == "" {
 		t.Fatalf("expected authorizing status, got %+v", s)
 	}
 
 	SetOnboardingOAuth("authenticated", "", "developer@example.com", "")
+
 	s = GetOnboarding()
 	if s.OAuthStatus != "authenticated" || s.OAuthAccount != "developer@example.com" {
 		t.Fatalf("expected authenticated with account, got %+v", s)
 	}
 
 	SetOnboardingOAuth("error", "", "", "auth failed")
+
 	s = GetOnboarding()
 	if s.OAuthStatus != "error" || s.OAuthError != "auth failed" {
 		t.Fatalf("expected error status, got %+v", s)

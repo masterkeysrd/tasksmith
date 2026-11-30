@@ -12,10 +12,12 @@ func WriteText(doc dom.Document, text string) bool {
 	if doc == nil || strings.TrimSpace(text) == "" {
 		return false
 	}
+
 	cb := doc.Clipboard()
 	if cb == nil {
 		return false
 	}
 	cb.WriteText(text)
+
 	return true
 }

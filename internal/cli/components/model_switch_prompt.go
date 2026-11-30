@@ -33,7 +33,11 @@ var ModelSwitchPrompt = trail.FC("ModelSwitchPrompt", func(props ModelSwitchProm
 	},
 		trail.Span(trail.SpanProps{
 			Style: style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap),
-		}, trail.Text(fmt.Sprintf("%s does not support %s used in this session; those attachments will be omitted on future turns.", props.Request.Model, missing))),
+		}, trail.Text(fmt.Sprintf(
+			"%s does not support %s used in this session; those attachments will be omitted on future turns.",
+			props.Request.Model,
+			missing,
+		))),
 	)
 
 	options := []uicomponents.Option{
@@ -63,8 +67,10 @@ var ModelSwitchPrompt = trail.FC("ModelSwitchPrompt", func(props ModelSwitchProm
 				if props.OnForce != nil {
 					props.OnForce()
 				}
+
 				return
 			}
+
 			if props.OnCancel != nil {
 				props.OnCancel()
 			}

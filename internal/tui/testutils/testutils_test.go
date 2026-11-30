@@ -36,6 +36,7 @@ var keyEcho = trail.FC("KeyEcho", func(props keyProps) trail.Node {
 			setText("pressed")
 		}
 	})
+
 	return label(labelProps{text()})
 })
 
@@ -51,6 +52,7 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 	if got := env.Render(label(labelProps{"first"})); got != "first" {
 		t.Fatalf("first render = %q", got)
 	}
+
 	if got := env.Render(label(labelProps{"second"})); got != "second" {
 		t.Fatalf("second render = %q, want the container updated in place", got)
 	}
@@ -58,13 +60,16 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 
 func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 	var fired int
+
 	env := NewEnv(t, 40, 5)
 	if got := env.Render(keyEcho(keyProps{onX: func() { fired++ }})); got != "idle" {
 		t.Fatalf("initial render = %q, want %q", got, "idle")
 	}
+
 	if got := env.Press(key.Key{Code: 'x', Text: "x"}); got != "pressed" {
 		t.Fatalf("after Press = %q, want the post-key frame %q", got, "pressed")
 	}
+
 	if fired != 1 {
 		t.Fatalf("handler fired %d times, want 1", fired)
 	}
@@ -74,9 +79,11 @@ func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 	var fired int
 	env := NewEnv(t, 40, 5)
 	env.Render(keyEcho(keyProps{onX: func() { fired++ }}))
+
 	if got := env.Press(key.Key{Code: 'z', Text: "z"}); got != "idle" {
 		t.Fatalf("after unbound key = %q, want %q", got, "idle")
 	}
+
 	if fired != 0 {
 		t.Fatalf("handler fired %d times for an unbound key, want 0", fired)
 	}
@@ -84,13 +91,16 @@ func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 
 func TestAppRendersAndAcceptsKeys(t *testing.T) {
 	var fired int
+
 	app := NewApp(t, keyEcho(keyProps{onX: func() { fired++ }}), 40, 5)
 	if got := app.Text(); got != "idle" {
 		t.Fatalf("App.Text() = %q, want %q", got, "idle")
 	}
+
 	if got := app.Press(key.Key{Code: 'x', Text: "x"}); !strings.Contains(got, "pressed") {
 		t.Fatalf("after Press = %q, want it to contain %q", got, "pressed")
 	}
+
 	if fired != 1 {
 		t.Fatalf("handler fired %d times, want 1", fired)
 	}
@@ -98,6 +108,7 @@ func TestAppRendersAndAcceptsKeys(t *testing.T) {
 
 func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
 	app := NewApp(t, label(labelProps{"eventually"}), 40, 5)
+
 	got := app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "eventually")
 	})
@@ -115,6 +126,7 @@ func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
 				setText("ready")
 			}()
 		}, []any{})
+
 		return label(labelProps{text()})
 	})
 
@@ -122,6 +134,7 @@ func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
 	if got := app.Text(); !strings.Contains(got, "pending") {
 		t.Fatalf("initial Text() = %q, want pending", got)
 	}
+
 	got := app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "ready")
 	})
@@ -135,6 +148,7 @@ func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
 func drawFrame(t *testing.T, rows ...string) *mock.Backend {
 	t.Helper()
 	height := len(rows)
+
 	width := 1
 	for _, r := range rows {
 		if len(r) > width {
@@ -143,14 +157,17 @@ func drawFrame(t *testing.T, rows ...string) *mock.Backend {
 	}
 	b := mock.New(width, height)
 	surface := b.BeginFrame()
+
 	for y, row := range rows {
 		for x, r := range row {
 			surface.Set(x, y, backend.Cell{Content: string(r), Width: 1})
 		}
 	}
+
 	if err := b.EndFrame(); err != nil {
 		t.Fatalf("EndFrame: %v", err)
 	}
+
 	return b
 }
 
@@ -159,9 +176,11 @@ func TestSurfaceTextOnEmptyBackend(t *testing.T) {
 	if got := SurfaceText(b); got != "" {
 		t.Fatalf("SurfaceText with no frames = %q, want empty", got)
 	}
+
 	if got := SurfaceTextKeepBlanks(b); got != "" {
 		t.Fatalf("SurfaceTextKeepBlanks with no frames = %q, want empty", got)
 	}
+
 	if got := SurfaceLines(b); len(got) != 0 {
 		t.Fatalf("SurfaceLines with no frames = %q, want empty", got)
 	}
@@ -179,9 +198,11 @@ func TestSurfaceTextVariantsDifferOnBlankLines(t *testing.T) {
 	if want := "top\nbottom\n"; collapsed != want {
 		t.Errorf("SurfaceText() = %q, want %q (blank row should be dropped)", collapsed, want)
 	}
+
 	if want := "top\n\nbottom\n"; kept != want {
 		t.Errorf("SurfaceTextKeepBlanks() = %q, want %q (blank row should be kept)", kept, want)
 	}
+
 	if got := SurfaceLines(b); len(got) != 2 || got[0] != "top" || got[1] != "bottom" {
 		t.Errorf("SurfaceLines() = %q, want [top bottom]", got)
 	}
@@ -209,9 +230,11 @@ func TestLineHelpers(t *testing.T) {
 	if got := TrimmedLines("a  \nb"); len(got) != 2 || got[0] != "a" {
 		t.Fatalf("TrimmedLines = %q", got)
 	}
+
 	if got := TrimmedLinesText("  a  \n  \n"); got != "a" {
 		t.Fatalf("TrimmedLinesText = %q, want %q", got, "a")
 	}
+
 	if got := Lines("a\nb"); len(got) != 2 {
 		t.Fatalf("Lines = %q", got)
 	}
@@ -222,6 +245,7 @@ func TestLineHelpers(t *testing.T) {
 func TestRenderIsRepeatable(t *testing.T) {
 	node := label(labelProps{"same"})
 	first := Render(t, node, 40, 5)
+
 	second := Render(t, node, 40, 5)
 	if first != second {
 		t.Fatalf("rendering the same node twice differed: %q vs %q", first, second)

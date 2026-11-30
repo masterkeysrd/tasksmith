@@ -22,16 +22,19 @@ func TestDaemonStatusDefaultsAndSetters(t *testing.T) {
 	}
 
 	SetDaemonStatus(DaemonDisconnected)
+
 	if status := GetApp().DaemonStatus; status != DaemonDisconnected {
 		t.Fatalf("expected status %q, got %q", DaemonDisconnected, status)
 	}
 
 	SetDaemonStatus(DaemonRestarting)
+
 	if status := GetApp().DaemonStatus; status != DaemonRestarting {
 		t.Fatalf("expected status %q, got %q", DaemonRestarting, status)
 	}
 
 	ResetApp()
+
 	if status := GetApp().DaemonStatus; status != DaemonConnected {
 		t.Fatalf("expected ResetApp to restore status %q, got %q", DaemonConnected, status)
 	}
@@ -42,6 +45,7 @@ func TestFailFastWhenOffline(t *testing.T) {
 	ResetSession()
 	ClearTranscript()
 	ResetStream()
+
 	defer ResetApp()
 	defer ResetSession()
 	defer ClearTranscript()
@@ -51,30 +55,38 @@ func TestFailFastWhenOffline(t *testing.T) {
 
 	// Send should fail fast without sending to client
 	Send("hello world")
+
 	if defaultStore.conversation.status != StreamFailed {
 		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
 	}
-	if defaultStore.conversation.err == nil || !strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
+
+	if defaultStore.conversation.err == nil ||
+		!strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
 		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
 	}
 
 	// SendCommand should fail fast without sending
 	ResetStream()
 	SendCommand("ls -la")
+
 	if defaultStore.conversation.status != StreamFailed {
 		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
 	}
-	if defaultStore.conversation.err == nil || !strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
+
+	if defaultStore.conversation.err == nil ||
+		!strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
 		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
 	}
 
 	// SendCompact should fail fast
 	ClearTranscript()
 	SendCompact("focus instructions")
+
 	items := GetTranscript().Items
 	if items == nil || len(*items) == 0 {
 		t.Fatal("expected transcript error item after SendCompact when offline")
 	}
+
 	last := (*items)[len(*items)-1]
 	if last.Kind != TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
@@ -85,6 +97,7 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	ResetApp()
 	ResetSession()
 	ClearTranscript()
+
 	defer ResetApp()
 	defer ResetSession()
 	defer ClearTranscript()
@@ -103,6 +116,7 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 					return nil, errors.New("connection refused")
 				}
 				resp := `{"pid":12345,"started_at":"2026-01-01T00:00:00Z","workspaces":["/workspace"]}`
+
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader(resp)),
@@ -111,6 +125,7 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 			case "/v1/shutdown":
 				shutdownCalls.Add(1)
 				healthy.Store(false)
+
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader(`{}`)),
@@ -150,7 +165,11 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		},
 	}
 
-	c, err := client.New("/tmp/test-daemon.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: rt}))
+	c, err := client.New(
+		"/tmp/test-daemon.sock",
+		client.WithCWD("/workspace"),
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+	)
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -158,6 +177,7 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	starter := func(ctx context.Context, socketPath string) error {
 		spawnCalls.Add(1)
 		healthy.Store(true)
+
 		return nil
 	}
 
@@ -170,12 +190,15 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartDaemon when healthy: %v", err)
 	}
+
 	if h.PID != 12345 {
 		t.Fatalf("expected PID 12345, got %d", h.PID)
 	}
+
 	if spawnCalls.Load() != 0 {
 		t.Fatalf("expected no spawn calls when already healthy, got %d", spawnCalls.Load())
 	}
+
 	if GetApp().DaemonStatus != DaemonConnected {
 		t.Fatalf("expected DaemonConnected, got %v", GetApp().DaemonStatus)
 	}
@@ -184,9 +207,11 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	if err := StopDaemon(context.Background()); err != nil {
 		t.Fatalf("StopDaemon: %v", err)
 	}
+
 	if shutdownCalls.Load() != 1 {
 		t.Fatalf("expected 1 shutdown call, got %d", shutdownCalls.Load())
 	}
+
 	if GetApp().DaemonStatus != DaemonDisconnected {
 		t.Fatalf("expected DaemonDisconnected after stop, got %v", GetApp().DaemonStatus)
 	}
@@ -196,12 +221,15 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartDaemon when offline: %v", err)
 	}
+
 	if h.PID != 12345 {
 		t.Fatalf("expected PID 12345, got %d", h.PID)
 	}
+
 	if spawnCalls.Load() != 1 {
 		t.Fatalf("expected 1 spawn call after start, got %d", spawnCalls.Load())
 	}
+
 	if GetApp().DaemonStatus != DaemonConnected {
 		t.Fatalf("expected DaemonConnected after start, got %v", GetApp().DaemonStatus)
 	}
@@ -211,15 +239,19 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestartDaemon: %v", err)
 	}
+
 	if h.PID != 12345 {
 		t.Fatalf("expected PID 12345, got %d", h.PID)
 	}
+
 	if shutdownCalls.Load() != 2 {
 		t.Fatalf("expected 2 shutdown calls after restart, got %d", shutdownCalls.Load())
 	}
+
 	if spawnCalls.Load() != 2 {
 		t.Fatalf("expected 2 spawn calls after restart, got %d", spawnCalls.Load())
 	}
+
 	if GetApp().DaemonStatus != DaemonConnected {
 		t.Fatalf("expected DaemonConnected after restart, got %v", GetApp().DaemonStatus)
 	}
@@ -228,6 +260,7 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	ResetApp()
 	ResetSession()
+
 	defer ResetApp()
 	defer ResetSession()
 
@@ -252,6 +285,7 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 					return nil, errors.New("connection refused")
 				}
 				resp := `{"pid":54321,"started_at":"2026-01-01T00:00:00Z","workspaces":["/workspace"]}`
+
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader(resp)),
@@ -267,7 +301,11 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 		},
 	}
 
-	c, err := client.New("/tmp/test-watcher.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: rt}))
+	c, err := client.New(
+		"/tmp/test-watcher.sock",
+		client.WithCWD("/workspace"),
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+	)
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -319,6 +357,7 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T) {
 	ResetApp()
 	ResetSession()
+
 	defer ResetApp()
 	defer ResetSession()
 
@@ -337,9 +376,11 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 					close(healthStarted)
 				}
 				<-req.Context().Done()
+
 				if healthFinishedOnce.CompareAndSwap(false, true) {
 					close(healthFinished)
 				}
+
 				return nil, req.Context().Err()
 			default:
 				return &http.Response{
@@ -351,7 +392,11 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 		},
 	}
 
-	c, err := client.New("/tmp/test-reset-wait.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: rt}))
+	c, err := client.New(
+		"/tmp/test-reset-wait.sock",
+		client.WithCWD("/workspace"),
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+	)
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -374,6 +419,7 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 	}
 
 	ResetApp()
+
 	if got := GetApp().DaemonStatus; got != DaemonConnected {
 		t.Fatalf("DaemonStatus after ResetSession+ResetApp = %q, want %q", got, DaemonConnected)
 	}

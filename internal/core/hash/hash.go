@@ -27,5 +27,6 @@ func IsValidSHA256(s string) bool {
 			return false
 		}
 	}
+
 	return true
 }

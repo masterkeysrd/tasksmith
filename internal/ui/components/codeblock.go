@@ -37,6 +37,7 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 		if strings.TrimSpace(codeStr) == "" {
 			return nil
 		}
+
 		if lang == "" {
 			lang = "code"
 		}
@@ -55,6 +56,7 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 		if props.Compact {
 			padCode = 0
 		}
+
 		whiteSpace := style.WhiteSpacePre
 		if props.Wrap {
 			whiteSpace = style.WhiteSpacePreWrap
@@ -217,11 +219,13 @@ var CodeBlock = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 
 		var gutterText string
 		var separatorText string
+
 		if props.ShowLineNumbers {
 			start := props.StartLine
 			if start <= 0 {
 				start = 1
 			}
+
 			lineCount := 0
 			if codeStr != "" {
 				lineCount = strings.Count(codeStr, "\n") + 1
@@ -308,6 +312,7 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 		} else {
 			styled = styled.Foreground(themeKeyword)
 		}
+
 		if tokType == chroma.Keyword || tokType == chroma.KeywordNamespace {
 			styled = styled.Bold(true)
 		}

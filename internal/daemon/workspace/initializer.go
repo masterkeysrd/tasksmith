@@ -44,6 +44,7 @@ func (o InitOptions) providerName() string {
 	if o.Provider != "" {
 		return o.Provider
 	}
+
 	return o.SelectedProvider
 }
 
@@ -52,6 +53,7 @@ func IsConfigured(dir string) bool {
 	if strings.TrimSpace(dir) == "" {
 		return false
 	}
+
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		absDir = dir
@@ -77,6 +79,7 @@ func IsInitialized(dir string) bool {
 	if strings.TrimSpace(dir) == "" {
 		return false
 	}
+
 	absDir, err := fsutils.CleanPath(dir)
 	if err != nil {
 		absDir, err = filepath.Abs(dir)
@@ -120,6 +123,7 @@ func CopyConfig(srcDir, dstDir string) error {
 	if err != nil {
 		return fmt.Errorf("workspace: resolve source dir: %w", err)
 	}
+
 	dstAbs, err := filepath.Abs(dstDir)
 	if err != nil {
 		return fmt.Errorf("workspace: resolve destination dir: %w", err)
@@ -177,9 +181,11 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	}
 
 	var skipped []api.SkippedPresetAlias
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("workspace: directory path must not be empty")
 	}
@@ -203,12 +209,14 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 
 	baseProvider := findWarpPreset(provName)
 	var destination *Workspace
+
 	modelAliases := maps.Clone(opts.ModelAliases)
 	if baseProvider != nil && (!opts.TrustOnly || opts.Scope == "user") {
 		destination, err = Open(ctx, absDir, WithRestrictedMode(true))
 		if err != nil {
 			return nil, fmt.Errorf("workspace: inspect existing model aliases: %w", err)
 		}
+
 		if current := destination.Catalog().WorkspaceSpec(); current != nil && current.Def != nil {
 			modelAliases = maps.Clone(current.Def.Spec.ModelAliases)
 			if modelAliases == nil && len(opts.ModelAliases) > 0 {
@@ -227,10 +235,12 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			} else if envName := ProviderAuthPrimaryEnv(baseProviderAuth(baseProvider)); envName != "" {
 				envVarName = envName
 			}
+
 			cfgDir, err := xdg.SubConfigDir()
 			if err != nil {
 				return nil, fmt.Errorf("workspace: get user config dir: %w", err)
 			}
+
 			envPath := filepath.Join(cfgDir, ".env")
 			if err := env.SetInFile(envPath, envVarName, opts.APIKey); err != nil {
 				return nil, fmt.Errorf("workspace: write user .env: %w", err)
@@ -242,17 +252,21 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			if err != nil {
 				return nil, fmt.Errorf("workspace: get user providers dir: %w", err)
 			}
+
 			if err := os.MkdirAll(userProvidersDir, 0o755); err != nil {
 				return nil, fmt.Errorf("workspace: create user providers dir: %w", err)
 			}
+
 			targetFile := filepath.Join(userProvidersDir, provName+".provider.yaml")
 			if _, err := os.Lstat(targetFile); os.IsNotExist(err) {
 				var providerSpec warp.ModelProviderSpec
+
 				providerSpec.Type = provName
 				if baseProvider != nil {
 					providerSpec = *baseProvider.Spec.DeepCopy()
 					skipped = destination.FilterPresetAliases(provName, opts.Scope, &providerSpec, nil)
 				}
+
 				if opts.Endpoint != "" {
 					providerSpec.Endpoint = opts.Endpoint
 				}
@@ -267,10 +281,12 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 					},
 					Spec: providerSpec,
 				}
+
 				provData, err := warp.Format(provDef)
 				if err != nil {
 					return nil, fmt.Errorf("workspace: format user provider manifest: %w", err)
 				}
+
 				if err := fsutils.WriteFileAtomic(targetFile, provData, 0o644); err != nil {
 					return nil, fmt.Errorf("workspace: write user provider manifest: %w", err)
 				}
@@ -311,6 +327,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	}
 
 	var policies *warp.Policies
+
 	if len(opts.DisabledTools) > 0 {
 		excluded := cloneSlice(opts.DisabledTools)
 		sort.Strings(excluded)
@@ -328,9 +345,11 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 			},
 		}
 	}
+
 	if len(opts.DisabledMCPs) > 0 {
 		excluded := cloneSlice(opts.DisabledMCPs)
 		sort.Strings(excluded)
+
 		if policies == nil {
 			policies = &warp.Policies{}
 		}
@@ -368,11 +387,14 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	if err != nil {
 		return nil, fmt.Errorf("workspace: format WORKSPACE.md: %w", err)
 	}
+
 	root, err := os.OpenRoot(absDir)
 	if err != nil {
 		return nil, err
 	}
+
 	defer func() { _ = root.Close() }()
+
 	if err := root.WriteFile(warp.WorkspaceFileName, wsData, 0o644); err != nil {
 		return nil, fmt.Errorf("workspace: write WORKSPACE.md: %w", err)
 	}
@@ -394,6 +416,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 		if opts.Endpoint != "" {
 			providerSpec.Endpoint = opts.Endpoint
 		}
+
 		if defaultModels != nil {
 			providerSpec.DefaultModels = defaultModels.DeepCopy()
 		}
@@ -419,6 +442,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 		if err != nil {
 			return nil, fmt.Errorf("workspace: format provider manifest: %w", err)
 		}
+
 		providerPath := filepath.Join(providersDir, provName+".provider.yaml")
 		if err := root.WriteFile(providerPath, providerData, 0o644); err != nil {
 			return nil, fmt.Errorf("workspace: write provider manifest: %w", err)
@@ -451,6 +475,7 @@ func EnsureGitignoreEntry(dir, entry string) error {
 	var b strings.Builder
 	if len(existing) > 0 {
 		b.Write(existing)
+
 		if existing[len(existing)-1] != '\n' {
 			b.WriteByte('\n')
 		}
@@ -468,9 +493,11 @@ func copyFile(src, dst string, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
+
 	return os.WriteFile(dst, data, perm)
 }
 
@@ -478,6 +505,7 @@ func baseProviderAuth(p *warp.ModelProvider) *warp.ProviderAuth {
 	if p == nil {
 		return nil
 	}
+
 	return p.Spec.Auth
 }
 
@@ -486,18 +514,22 @@ func copyDirRecursive(srcDir, dstDir string) error {
 		if err != nil {
 			return err
 		}
+
 		rel, err := filepath.Rel(srcDir, path)
 		if err != nil {
 			return err
 		}
+
 		target := filepath.Join(dstDir, rel)
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
+
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
+
 		return copyFile(path, target, info.Mode().Perm())
 	})
 }
@@ -510,13 +542,17 @@ func applySetupAuth(providerSpec *warp.ModelProviderSpec, baseProvider *warp.Mod
 		if opts.AuthType == warp.AuthTypeAPIKey && opts.AuthHeader != "" {
 			authConf.Header = opts.AuthHeader
 		}
+
 		if opts.AuthFile != "" {
 			authConf.Token = fmt.Sprintf("${file:%s}", opts.AuthFile)
 		} else if opts.AuthEnv != "" {
 			authConf.Token = fmt.Sprintf("${env:%s}", opts.AuthEnv)
 		} else if envName := ProviderAuthPrimaryEnv(baseProviderAuth(baseProvider)); envName != "" {
 			authConf.Token = fmt.Sprintf("${env:%s}", envName)
-		} else if opts.AuthType != warp.AuthTypeNone && opts.AuthType != warp.AuthTypeOAuth2 && opts.AuthType != warp.AuthTypeClientCredentials && opts.AuthType != warp.AuthTypeEnterprise {
+		} else if opts.AuthType != warp.AuthTypeNone &&
+			opts.AuthType != warp.AuthTypeOAuth2 &&
+			opts.AuthType != warp.AuthTypeClientCredentials &&
+			opts.AuthType != warp.AuthTypeEnterprise {
 			authConf.Token = "${env:API_KEY}"
 		}
 		providerSpec.Auth = authConf
@@ -526,7 +562,10 @@ func applySetupAuth(providerSpec *warp.ModelProviderSpec, baseProvider *warp.Mod
 			authConf.Token = fmt.Sprintf("${file:%s}", opts.AuthFile)
 		} else if opts.AuthEnv != "" {
 			authConf.Token = fmt.Sprintf("${env:%s}", opts.AuthEnv)
-		} else if opts.APIKey != "" && authConf.Token == "" && authConf.Type != warp.AuthTypeOAuth2 && authConf.Type != warp.AuthTypeNone {
+		} else if opts.APIKey != "" &&
+			authConf.Token == "" &&
+			authConf.Type != warp.AuthTypeOAuth2 &&
+			authConf.Type != warp.AuthTypeNone {
 			authConf.Token = "${env:API_KEY}"
 		}
 		providerSpec.Auth = authConf

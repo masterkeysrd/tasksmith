@@ -29,21 +29,25 @@ func (f *fakeTurnMetrics) TurnUsage(_ context.Context, ids ...string) (api.Usage
 
 func turnEntries(t *testing.T, s *Session) []timeline.Entry {
 	t.Helper()
+
 	entries, err := s.Timeline.List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []timeline.Entry
+
 	for _, e := range entries {
 		if e.Kind == api.TimelineKindTurnCompleted {
 			out = append(out, e)
 		}
 	}
+
 	return out
 }
 
 func TestFinishTurnWritesSummaryEntry(t *testing.T) {
 	_, _, _, pub, mgr := setupTestEnv(t, nil)
+
 	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "turns"})
 	if err != nil {
 		t.Fatal(err)
@@ -63,26 +67,31 @@ func TestFinishTurnWritesSummaryEntry(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d", len(entries))
 	}
+
 	rec := entries[0].TurnCompleted
 	if rec.Status != api.TurnStatusDone || rec.TurnID != "m2" || rec.ElapsedMs < 8000 ||
 		rec.InputTokens != 1200 || rec.OutputTokens != 300 || rec.CostNano != 42_000_000 || !rec.Unpriced {
 		t.Fatalf("record = %+v", rec)
 	}
+
 	if len(fm.ids) != 2 || fm.ids[0] != "m1" || fm.ids[1] != "m2" {
 		t.Fatalf("usage queried for %v", fm.ids)
 	}
 	published := false
+
 	for _, ev := range pub.recorded() {
 		if e, ok := ev.(api.EntryAddedEvent); ok && e.Entry.Kind == api.TimelineKindTurnCompleted {
 			published = true
 		}
 	}
+
 	if !published {
 		t.Fatal("turn summary entry was not published")
 	}
 
 	// State is cleared: finishing again writes nothing.
 	s.finishTurn(api.TurnStatusDone)
+
 	if got := len(turnEntries(t, s)); got != 1 {
 		t.Fatalf("entries after second finish = %d", got)
 	}
@@ -90,6 +99,7 @@ func TestFinishTurnWritesSummaryEntry(t *testing.T) {
 
 func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
 	_, _, _, _, mgr := setupTestEnv(t, nil)
+
 	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "short"})
 	if err != nil {
 		t.Fatal(err)
@@ -97,18 +107,21 @@ func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
 
 	s.beginTurn("m1", time.Now().Add(-time.Second))
 	s.finishTurn(api.TurnStatusDone)
+
 	if got := len(turnEntries(t, s)); got != 0 {
 		t.Fatalf("short done turn wrote %d entries", got)
 	}
 
 	s.beginTurn("m2", time.Now().Add(-time.Second))
 	s.finishTurn(api.TurnStatusFailed)
+
 	entries := turnEntries(t, s)
 	if len(entries) != 1 || entries[0].TurnCompleted.Status != api.TurnStatusFailed {
 		t.Fatalf("entries = %+v", entries)
 	}
 
 	s.finishTurn(api.TurnStatusCanceled) // no turn in progress
+
 	if got := len(turnEntries(t, s)); got != 1 {
 		t.Fatalf("entries = %d", got)
 	}
@@ -132,6 +145,7 @@ func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 	if err := sess.Send(ctx, api.SendRequest{Content: "Start the task"}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
+
 	if err := sess.Wait(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Wait error = %v, want wrapped context.Canceled", err)
 	}
@@ -139,16 +153,19 @@ func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 	sess.Lock()
 	gotSessionErr := sess.Error
 	sess.Unlock()
+
 	if !strings.Contains(gotSessionErr, "antigravity: acquire token") {
 		t.Errorf("Session.Error = %q, want substring %q", gotSessionErr, "antigravity: acquire token")
 	}
 
 	var sawErrorEvent bool
+
 	for _, ev := range pub.recorded() {
 		if errEv, ok := ev.(api.ErrorEvent); ok && strings.Contains(errEv.Error, "antigravity: acquire token") {
 			sawErrorEvent = true
 		}
 	}
+
 	if !sawErrorEvent {
 		t.Fatal("expected api.ErrorEvent to be published for upstream context.Canceled")
 	}
@@ -161,6 +178,7 @@ func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 		sawInterrupted bool
 		sawFailedTurn  bool
 	)
+
 	for _, e := range entries {
 		switch e.Kind {
 		case api.TimelineKindInterrupted:
@@ -171,9 +189,11 @@ func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 			}
 		}
 	}
+
 	if sawInterrupted {
 		t.Error("unexpected TimelineKindInterrupted entry when user did not cancel")
 	}
+
 	if !sawFailedTurn {
 		t.Error("expected TurnCompleted entry with TurnStatusFailed")
 	}
@@ -187,6 +207,7 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 		chunkHandler: func(turnCtx context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
 			close(streamStarted)
 			<-turnCtx.Done()
+
 			return nil, turnCtx.Err()
 		},
 	}
@@ -202,6 +223,7 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 	}
 
 	<-streamStarted
+
 	if err := sess.Cancel(ctx); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
@@ -209,6 +231,7 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 	sess.Lock()
 	gotSessionErr := sess.Error
 	sess.Unlock()
+
 	if gotSessionErr != "" {
 		t.Errorf("Session.Error = %q, want empty on user cancel", gotSessionErr)
 	}
@@ -224,11 +247,13 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 		t.Fatalf("Timeline.List: %v", err)
 	}
 	var sawInterrupted bool
+
 	for _, e := range entries {
 		if e.Kind == api.TimelineKindInterrupted {
 			sawInterrupted = true
 		}
 	}
+
 	if !sawInterrupted {
 		t.Fatal("expected TimelineKindInterrupted entry on user cancel")
 	}
@@ -275,18 +300,22 @@ func TestThoughtPreview(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newChild()
+
 			var preview thoughtPreview
 			for _, chunk := range tc.chunks {
 				if raw := preview.add("t1", chunk); raw != "" {
 					s.updateActivityFromThought(raw)
 				}
 			}
+
 			if preview.add("t1", "ignored") != "" {
 				t.Fatal("expected completed preview to ignore trailing deltas")
 			}
+
 			if s.Activity != tc.want {
 				t.Fatalf("activity = %q, want %q", s.Activity, tc.want)
 			}
+
 			if strings.Contains(s.Activity, "\r") || strings.Contains(s.Activity, "....") {
 				t.Fatalf("malformed activity %q", s.Activity)
 			}
@@ -295,16 +324,20 @@ func TestThoughtPreview(t *testing.T) {
 
 	// Switching to a distinct ThinkingBlock ID resets the preview for the new reasoning item.
 	s := newChild()
+
 	var preview thoughtPreview
 	if raw := preview.add("t1", "first thought\nmore"); raw != "" {
 		s.updateActivityFromThought(raw)
 	}
+
 	if s.Activity != "first thought..." {
 		t.Fatalf("first activity = %q", s.Activity)
 	}
+
 	if raw := preview.add("t2", "second thought\nmore"); raw != "" {
 		s.updateActivityFromThought(raw)
 	}
+
 	if s.Activity != "second thought..." {
 		t.Fatalf("second activity = %q, want second thought...", s.Activity)
 	}

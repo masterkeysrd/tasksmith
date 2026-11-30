@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS metrics_records (
 );
 
 CREATE INDEX IF NOT EXISTS metrics_records_session   ON metrics_records (session_id, created_at);
-CREATE INDEX IF NOT EXISTS metrics_records_parent    ON metrics_records (parent_session_id) WHERE parent_session_id != '';
+CREATE INDEX IF NOT EXISTS metrics_records_parent    ON metrics_records (parent_session_id) ` +
+	`WHERE parent_session_id != '';
 CREATE INDEX IF NOT EXISTS metrics_records_workspace ON metrics_records (workspace_root, created_at);
 CREATE INDEX IF NOT EXISTS metrics_records_kind_time ON metrics_records (kind, created_at);
 
@@ -92,9 +93,11 @@ func NewStore(ctx context.Context, db *sql.DB, logger log.Interface) (*Store, er
 	if db == nil {
 		return nil, sqlite.ErrNilDB
 	}
+
 	if err := sqlite.Migrate(ctx, db, MigrationScope, migrations); err != nil {
 		return nil, fmt.Errorf("metrics: migrate: %w", err)
 	}
+
 	s := &Store{
 		db:     db,
 		logger: logger.ForComponent("metrics"),
@@ -102,6 +105,7 @@ func NewStore(ctx context.Context, db *sql.DB, logger log.Interface) (*Store, er
 		done:   make(chan struct{}),
 	}
 	go s.run()
+
 	return s, nil
 }
 
@@ -118,14 +122,17 @@ func (s *Store) Record(ctx context.Context, r Record) error {
 func (s *Store) Write(e Entry) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	if s.closed {
 		return ErrClosed
 	}
+
 	select {
 	case s.queue <- item{entry: e}:
 	default:
 		s.logger.Warn("metrics queue full; dropping record", log.String("kind", string(e.Kind)))
 	}
+
 	return nil
 }
 
@@ -136,10 +143,12 @@ func (s *Store) Flush(ctx context.Context) error {
 		done: ctx.Done(),
 	}
 	s.mu.RLock()
+
 	if s.closed {
 		s.mu.RUnlock()
 		return ErrClosed
 	}
+
 	select {
 	case s.queue <- item{flush: req}:
 		s.mu.RUnlock()
@@ -147,6 +156,7 @@ func (s *Store) Flush(ctx context.Context) error {
 		s.mu.RUnlock()
 		return ctx.Err()
 	}
+
 	select {
 	case err := <-req.ack:
 		return err
@@ -166,6 +176,7 @@ func (s *Store) Close() error {
 	close(s.queue)
 	s.mu.Unlock()
 	<-s.done
+
 	return nil
 }
 
@@ -182,6 +193,7 @@ func (s *Store) run() {
 			carry = nil
 		} else {
 			var ok bool
+
 			first, ok = <-s.queue
 			if !ok {
 				return
@@ -189,6 +201,7 @@ func (s *Store) run() {
 		}
 
 		var batch []Entry
+
 		var flushers []*flushReq
 		if first.flush != nil {
 			flushers = append(flushers, first.flush)
@@ -203,10 +216,12 @@ func (s *Store) run() {
 				if !ok {
 					break drain
 				}
+
 				if it.flush != nil {
 					flushers = append(flushers, it.flush)
 					continue
 				}
+
 				if len(flushers) > 0 {
 					carry = &it
 					break drain
@@ -226,6 +241,7 @@ func (s *Store) run() {
 
 		if len(flushers) > 0 {
 			delivered := false
+
 			for _, f := range flushers {
 				select {
 				case f.ack <- pendingErr:
@@ -233,6 +249,7 @@ func (s *Store) run() {
 				case <-f.done:
 				}
 			}
+
 			if delivered {
 				pendingErr = nil
 			}
@@ -245,10 +262,12 @@ func (s *Store) insert(batch []Entry) error {
 		return nil
 	}
 	ctx := context.Background()
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+
 	defer func() { _ = tx.Rollback() }()
 
 	recStmt, err := tx.PrepareContext(ctx, `INSERT INTO metrics_records
@@ -257,7 +276,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
-	mStmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO metrics_measurements (record_id, metric, value) VALUES (?, ?, ?)`)
+
+	mStmt, err := tx.PrepareContext(
+		ctx,
+		`INSERT OR REPLACE INTO metrics_measurements (record_id, metric, value) VALUES (?, ?, ?)`,
+	)
 	if err != nil {
 		return err
 	}
@@ -267,20 +290,36 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		for _, a := range e.Attrs {
 			attrs[a.Key] = a.Value
 		}
+
 		raw, err := json.Marshal(attrs)
 		if err != nil {
 			return err
 		}
-		if _, err := recStmt.ExecContext(ctx, e.ID, e.CreatedAt.UTC().Format(TimeLayout), string(e.Kind), string(e.Status),
-			e.WorkspaceRoot, e.SessionID, e.ParentSessionID, e.TurnID, e.MessageID, e.Agent, string(raw)); err != nil {
+
+		if _, err := recStmt.ExecContext(
+			ctx,
+			e.ID,
+			e.CreatedAt.UTC().Format(TimeLayout),
+			string(e.Kind),
+			string(e.Status),
+			e.WorkspaceRoot,
+			e.SessionID,
+			e.ParentSessionID,
+			e.TurnID,
+			e.MessageID,
+			e.Agent,
+			string(raw),
+		); err != nil {
 			return err
 		}
+
 		for _, m := range e.Measurements {
 			if _, err := mStmt.ExecContext(ctx, e.ID, string(m.Metric), m.Value); err != nil {
 				return err
 			}
 		}
 	}
+
 	return tx.Commit()
 }
 
@@ -289,10 +328,12 @@ func decodeAttrs(raw string) ([]Attr, error) {
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
 		return nil, fmt.Errorf("metrics: decode attrs: %w", err)
 	}
+
 	out := make([]Attr, 0, len(m))
 	for k, v := range m {
 		out = append(out, Attr{Key: k, Value: v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+
 	return out, nil
 }

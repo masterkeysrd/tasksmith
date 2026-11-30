@@ -57,6 +57,7 @@ func GetBrowserOAuthDriver(provider string) (BrowserOAuthDriver, bool) {
 	oauthDriversMu.RLock()
 	defer oauthDriversMu.RUnlock()
 	driver, ok := browserOAuthDrivers[provider]
+
 	return driver, ok
 }
 
@@ -66,6 +67,7 @@ func CloseBrowserOAuthDrivers() error {
 	oauthDriversMu.RUnlock()
 
 	var errs []error
+
 	for provider, driver := range drivers {
 		if closer, ok := driver.(io.Closer); ok {
 			if err := closer.Close(); err != nil {
@@ -73,6 +75,7 @@ func CloseBrowserOAuthDrivers() error {
 			}
 		}
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -88,6 +91,7 @@ func GetOAuthDriver(provider string) (OAuthDriver, bool) {
 	oauthDriversMu.RLock()
 	defer oauthDriversMu.RUnlock()
 	d, ok := oauthDrivers[provider]
+
 	return d, ok
 }
 
@@ -97,6 +101,7 @@ func HasOAuthDriver(provider string) bool {
 		return true
 	}
 	_, ok := GetOAuthDriver(provider)
+
 	return ok
 }
 
@@ -121,14 +126,17 @@ func ProviderTokenSource(ctx context.Context, provider, providerType, token stri
 	if strings.TrimSpace(token) != "" {
 		return loomauth.StaticTokenSource(token), true, nil
 	}
+
 	driver, ok := GetOAuthDriver(providerType)
 	if !ok {
 		return nil, false, fmt.Errorf("gateway: no oauth driver registered for %q", providerType)
 	}
+
 	if driver == nil {
 		return nil, false, fmt.Errorf("gateway: nil oauth driver for provider %q", provider)
 	}
 	source := newRefreshableOAuthTokenSource(ctx, provider, driver)
+
 	return source, HasProviderToken(provider), nil
 }
 
@@ -145,6 +153,7 @@ func (f *registrationFence) credentialRevision(provider string) string {
 	if digest == f.refreshedDigest {
 		return f.refreshedRevision
 	}
+
 	return fmt.Sprintf("%d:%s", f.generation, digest)
 }
 
@@ -153,6 +162,7 @@ var registrationFences sync.Map
 func fenceFor(provider string) *registrationFence {
 	key := strings.ToLower(strings.TrimSpace(provider))
 	fence, _ := registrationFences.LoadOrStore(key, new(registrationFence))
+
 	return fence.(*registrationFence)
 }
 
@@ -170,7 +180,11 @@ type refreshableOAuthTokenSource struct {
 
 var _ RefreshableTokenSource = (*refreshableOAuthTokenSource)(nil)
 
-func newRefreshableOAuthTokenSource(ctx context.Context, provider string, driver OAuthDriver) *refreshableOAuthTokenSource {
+func newRefreshableOAuthTokenSource(
+	ctx context.Context,
+	provider string,
+	driver OAuthDriver,
+) *refreshableOAuthTokenSource {
 	fence := fenceFor(provider)
 	fence.mu.Lock()
 	generation := fence.generation
@@ -186,6 +200,7 @@ func newRefreshableOAuthTokenSource(ctx context.Context, provider string, driver
 		driver:     driver,
 	}
 	s.inner = s.buildInner()
+
 	return s
 }
 
@@ -196,35 +211,42 @@ func (s *refreshableOAuthTokenSource) CredentialRevision() string {
 func (s *refreshableOAuthTokenSource) load() (*oauth2.Token, string, error) {
 	s.fence.mu.Lock()
 	defer s.fence.mu.Unlock()
+
 	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
 		return nil, "", loomauth.ErrAuthRequired
 	}
+
 	return LoadProviderToken(s.provider)
 }
 
 func (s *refreshableOAuthTokenSource) save(tok *oauth2.Token, account string) error {
 	s.fence.mu.Lock()
 	defer s.fence.mu.Unlock()
+
 	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
 		return loomauth.ErrAuthRequired
 	}
+
 	if err := SaveProviderToken(s.provider, tok, account); err != nil {
 		return err
 	}
 
 	s.fence.refreshedDigest = OAuthCredentialDigest(s.provider)
 	s.fence.refreshedRevision = s.revision
+
 	return nil
 }
 
 func (s *refreshableOAuthTokenSource) buildInner() oauth2.TokenSource {
 	var loadedAccount string
+
 	return loomauth.NewPersistentTokenSource(s.ctx, s.driver.OAuthConfig(), loomauth.PersistentConfig{
 		Load: func() (*oauth2.Token, error) {
 			tok, account, err := s.load()
 			if err == nil {
 				loadedAccount = account
 			}
+
 			return tok, err
 		},
 		Save: func(tok *oauth2.Token) error {
@@ -232,6 +254,7 @@ func (s *refreshableOAuthTokenSource) buildInner() oauth2.TokenSource {
 			if account == "" {
 				account = loadedAccount
 			}
+
 			return s.save(tok, account)
 		},
 	})
@@ -244,14 +267,19 @@ func (s *refreshableOAuthTokenSource) Token() (*oauth2.Token, error) {
 	tok, err := s.inner.Token()
 	s.fence.mu.Lock()
 	defer s.fence.mu.Unlock()
+
 	if s.fence.generation != s.generation || s.fence.credentialRevision(s.provider) != s.revision {
 		s.inner = s.buildInner()
 		return nil, loomauth.ErrAuthRequired
 	}
+
 	return tok, err
 }
 
-func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAccessToken string) (*oauth2.Token, error) {
+func (s *refreshableOAuthTokenSource) ForceRefresh(
+	ctx context.Context,
+	failedAccessToken string,
+) (*oauth2.Token, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -264,12 +292,15 @@ func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAc
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, loomauth.ErrAuthRequired
 		}
+
 		return nil, err
 	}
+
 	if stored != nil && stored.AccessToken != "" && failedAccessToken != "" && stored.AccessToken != failedAccessToken {
 		s.inner = s.buildInner()
 		return stored, nil
 	}
+
 	if stored == nil || strings.TrimSpace(stored.RefreshToken) == "" {
 		return nil, loomauth.ErrAuthRequired
 	}
@@ -284,20 +315,26 @@ func (s *refreshableOAuthTokenSource) ForceRefresh(ctx context.Context, failedAc
 		var rErr *oauth2.RetrieveError
 		if errors.As(err, &rErr) && rErr != nil &&
 			(strings.EqualFold(rErr.ErrorCode, "invalid_grant") ||
-				(rErr.Response != nil && (rErr.Response.StatusCode == http.StatusBadRequest || rErr.Response.StatusCode == http.StatusUnauthorized))) {
+				(rErr.Response != nil && (rErr.Response.StatusCode == http.StatusBadRequest ||
+					rErr.Response.StatusCode == http.StatusUnauthorized))) {
 			return nil, fmt.Errorf("%w: %w", loomauth.ErrAuthRequired, err)
 		}
+
 		return nil, err
 	}
+
 	if tok.RefreshToken == "" {
 		tok.RefreshToken = stored.RefreshToken
 	}
+
 	if extracted := s.driver.ExtractAccount(tok); extracted != "" {
 		account = extracted
 	}
+
 	if err := s.save(tok, account); err != nil {
 		return nil, err
 	}
 	s.inner = s.buildInner()
+
 	return tok, nil
 }

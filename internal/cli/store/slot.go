@@ -38,7 +38,13 @@ type ProviderReauthRequest struct {
 // HidesComposer reports whether this slot kind should hide the Composer while active.
 func (k SlotKind) HidesComposer() bool {
 	switch k {
-	case SlotKindTrust, SlotKindPermission, SlotKindQuestion, SlotKindPlanReview, SlotKindPicker, SlotKindModelSwitch, SlotKindProviderReauth:
+	case SlotKindTrust,
+		SlotKindPermission,
+		SlotKindQuestion,
+		SlotKindPlanReview,
+		SlotKindPicker,
+		SlotKindModelSwitch,
+		SlotKindProviderReauth:
 		return true
 	default:
 		return false
@@ -67,6 +73,7 @@ func normalizeSlotState(items []SlotItem) SlotState {
 	}
 	q := make([]SlotItem, len(items))
 	copy(q, items)
+
 	return SlotState{
 		Active: &q[0],
 		Queue:  &q,
@@ -117,6 +124,7 @@ func (s *Store) EnqueueSlot(item SlotItem) {
 		if state.Queue != nil {
 			current = append(current, *state.Queue...)
 		}
+
 		for i, existing := range current {
 			if existing.ID == item.ID {
 				current[i] = item
@@ -124,6 +132,7 @@ func (s *Store) EnqueueSlot(item SlotItem) {
 			}
 		}
 		current = append(current, item)
+
 		return normalizeSlotState(current)
 	})
 }
@@ -138,6 +147,7 @@ func (s *Store) RemoveSlot(id string) {
 			return state
 		}
 		var current []SlotItem
+
 		found := false
 		for _, item := range *state.Queue {
 			if !found && item.ID == id {
@@ -146,9 +156,11 @@ func (s *Store) RemoveSlot(id string) {
 			}
 			current = append(current, item)
 		}
+
 		if !found {
 			return state
 		}
+
 		return normalizeSlotState(current)
 	})
 }
@@ -159,6 +171,7 @@ func (s *Store) DequeueSlot() {
 		if state.Queue == nil || len(*state.Queue) == 0 {
 			return state
 		}
+
 		return normalizeSlotState((*state.Queue)[1:])
 	})
 }
@@ -183,6 +196,7 @@ func (s *Store) LaunchProviderAuth(provider string) {
 	s.providerAuthLauncherMu.RLock()
 	fn := s.providerAuthLauncher
 	s.providerAuthLauncherMu.RUnlock()
+
 	if fn != nil {
 		fn(provider)
 	}

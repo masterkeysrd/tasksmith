@@ -75,6 +75,7 @@ func (p *fakeProvider) Stream(ctx context.Context, req *llm.Request) (llm.Stream
 func (p *fakeProvider) hasDecisionHandler() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.decisionHandler != nil
 }
 
@@ -85,9 +86,11 @@ func (p *fakeProvider) Evaluate(ctx context.Context, req *decision.Request) (*de
 	p.mu.Lock()
 	h := p.decisionHandler
 	p.mu.Unlock()
+
 	if h == nil {
 		return nil, gateway.ErrUnsupportedCapability
 	}
+
 	return h(ctx, req)
 }
 
@@ -99,6 +102,7 @@ func (g *fakeGateway) LLM(ctx context.Context, model models.Model, cfg llm.Model
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	return llm.NewModel(g.provider, string(model.ID), &cfg)
 }
 
@@ -106,9 +110,11 @@ func (g *fakeGateway) Decision(ctx context.Context, model models.Model, cfg llm.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if g.provider == nil || !g.provider.hasDecisionHandler() {
 		return nil, gateway.ErrUnsupportedCapability
 	}
+
 	return decision.NewModel(g.provider, string(model.ID), &decision.ModelConfig{Options: cfg.Options})
 }
 
@@ -128,10 +134,12 @@ func (g *fakeGateway) GetProfile(qualifiedID string) (profile.Profile, bool) {
 		if prof, found := g.provider.GetProfile(id.Name()); found {
 			return prof, true
 		}
+
 		if prof, found := g.provider.GetProfile(string(id)); found {
 			return prof, true
 		}
 	}
+
 	return profile.Profile{}, false
 }
 
@@ -155,6 +163,7 @@ func newFakeGatewayPool(prov *fakeProvider) *fakeGatewayPool {
 	if prov == nil {
 		prov = &fakeProvider{}
 	}
+
 	return &fakeGatewayPool{
 		gw: &fakeGateway{provider: prov},
 	}
@@ -164,6 +173,7 @@ func (p *fakeGatewayPool) Acquire(ctx context.Context, _ gateway.Config) (gatewa
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	return p.gw, nil
 }
 
@@ -209,13 +219,16 @@ func setupCLITestDaemon(t *testing.T, prov *fakeProvider) (*daemon.Daemon, strin
 	if err := os.MkdirAll(wsDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll wsDir: %v", err)
 	}
+
 	if err := workspace.TrustFolder(wsDir, api.TrustScopeFolder); err != nil {
 		t.Fatalf("TrustFolder: %v", err)
 	}
+
 	wsFile := filepath.Join(wsDir, "WORKSPACE.md")
 	if err := os.WriteFile(wsFile, []byte("# Test Workspace\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile WORKSPACE.md: %v", err)
 	}
+
 	if _, err := workspace.EnsureMetadata(wsDir, version.Get()); err != nil {
 		t.Fatalf("EnsureMetadata: %v", err)
 	}
@@ -231,12 +244,14 @@ type syncBuffer struct {
 func (s *syncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return s.b.Write(p)
 }
 
 func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return s.b.String()
 }
 
@@ -253,6 +268,7 @@ func execCLI(t *testing.T, stdin string, args ...string) (string, string, error)
 	defer cancel()
 
 	err := cmd.ExecuteContext(ctx)
+
 	return outBuf.String(), errBuf.String(), err
 }
 
@@ -271,6 +287,7 @@ func TestDaemonStatusStartAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon status (stopped) error: %v", err)
 	}
+
 	if !strings.Contains(out, "Daemon is not running") {
 		t.Errorf("daemon status (stopped) output = %q, want 'Daemon is not running'", out)
 	}
@@ -282,6 +299,7 @@ func TestDaemonStatusStartAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon start error: %v", err)
 	}
+
 	if !strings.Contains(startOut, "Daemon running") || !strings.Contains(startOut, sockPath) {
 		t.Errorf("daemon start output = %q, want 'Daemon running'", startOut)
 	}
@@ -291,6 +309,7 @@ func TestDaemonStatusStartAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	if _, err := c.GetWorkspace(context.Background()); err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
@@ -299,6 +318,7 @@ func TestDaemonStatusStartAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon status (running) error: %v", err)
 	}
+
 	if !strings.Contains(statusOut, "Daemon running") || !strings.Contains(statusOut, "workspaces=1") {
 		t.Errorf("daemon status (running) output = %q, want 'Daemon running' and 'workspaces=1'", statusOut)
 	}
@@ -308,6 +328,7 @@ func TestDaemonStatusStartAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon stop error: %v", err)
 	}
+
 	if !strings.Contains(stopOut, "Daemon stopped.") {
 		t.Errorf("daemon stop output = %q, want 'Daemon stopped.'", stopOut)
 	}
@@ -317,6 +338,7 @@ func waitForMockCondition(ctx context.Context, cond func() bool) bool {
 	if cond() {
 		return true
 	}
+
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -334,6 +356,7 @@ func waitForMockCondition(ctx context.Context, cond func() bool) bool {
 func composerText(surface string) string {
 	lines := strings.Split(surface, "\n")
 	bottom := -1
+
 	for i, line := range slices.Backward(lines) {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "───") && strings.Trim(trimmed, "─") == "" {
@@ -341,9 +364,11 @@ func composerText(surface string) string {
 				bottom = i
 				continue
 			}
+
 			return strings.Join(lines[i+1:bottom], "\n")
 		}
 	}
+
 	return ""
 }
 
@@ -363,6 +388,7 @@ func feedMockREPLInput(ctx context.Context, b *mock.Backend, lines ...string) {
 					Key: key.Key{Code: r, Text: string(r)},
 				})
 			}
+
 			if !waitForMockCondition(ctx, func() bool {
 				_, _, restore, _ := b.Counts()
 				return restore > 0 || strings.Contains(composerText(testutils.SurfaceText(b)), line)
@@ -382,9 +408,11 @@ func feedMockREPLInput(ctx context.Context, b *mock.Backend, lines ...string) {
 					return restore > 0 || !strings.Contains(composerText(testutils.SurfaceText(b)), line)
 				})
 				cancel()
+
 				if submitted {
 					break
 				}
+
 				if ctx.Err() != nil {
 					return
 				}
@@ -410,6 +438,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 		"/new claude-opus-4-6",
 		"/exit",
 	)
+
 	res, err := cli.Run(ctx1, cli.Options{
 		Client:    c,
 		Workspace: wsDir,
@@ -418,13 +447,16 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repl no-prompt run failed: %v", err)
 	}
+
 	if sess := res.Session; sess != nil {
 		t.Errorf("expected nil result session after exiting draft REPL, got %+v", sess)
 	}
+
 	initialSessions, err := c.ListSessions(context.Background())
 	if err != nil {
 		t.Fatalf("ListSessions: %v", err)
 	}
+
 	if len(initialSessions) != 0 {
 		t.Fatalf("expected 0 sessions before first user prompt, got %d", len(initialSessions))
 	}
@@ -444,6 +476,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	defer cancel2()
 	b2 := mock.New(80, 24)
 	feedMockREPLInput(ctx2, b2, "/exit")
+
 	res, err = cli.Run(ctx2, cli.Options{
 		Client:    c,
 		Workspace: wsDir,
@@ -455,6 +488,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repl resume failed: %v", err)
 	}
+
 	if b2.InsertedAboveCount() == 0 {
 		t.Errorf("resumed session missing header banner in scrollback")
 	}
@@ -464,12 +498,15 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSession sess.ID: %v", err)
 	}
+
 	if resumedSess.Config.Model != "claude-haiku-4-5" {
 		t.Errorf("resumed session model = %q, want 'claude-haiku-4-5'", resumedSess.Config.Model)
 	}
+
 	if resumedSess.Title != "Resumed Mutated Session" {
 		t.Errorf("resumed session title = %q, want 'Resumed Mutated Session'", resumedSess.Title)
 	}
+
 	if active := res.Session; active == nil || active.ID != sess.ID {
 		t.Errorf("expected result session ID = %q, got %+v", sess.ID, active)
 	}
@@ -492,10 +529,12 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if err := runREPL(cmdActive, rootOpts, &replOptions{sessionID: sess.ID, backend: b3}); err != nil {
 		t.Fatalf("runREPL active session: %v", err)
 	}
+
 	exitOut := bufActive.String()
 	if !strings.Contains(exitOut, fmt.Sprintf("tasksmith --session %s", sess.ID)) {
 		t.Errorf("expected exit summary to contain resume command, got:\n%s", exitOut)
 	}
+
 	for _, row := range []string{"Changes", "Cost", "Tokens", "Resume"} {
 		if !strings.Contains(exitOut, row) {
 			t.Errorf("expected exit summary to contain %q row, got:\n%s", row, exitOut)
@@ -514,6 +553,7 @@ func TestREPLPromptAndSlashCommands(t *testing.T) {
 	if err := runREPL(cmdDraft, rootOpts, &replOptions{backend: b4}); err != nil {
 		t.Fatalf("runREPL draft session: %v", err)
 	}
+
 	if strings.Contains(bufDraft.String(), "tasksmith --session") {
 		t.Errorf("expected no resume message on draft session exit, got:\n%s", bufDraft.String())
 	}
@@ -536,6 +576,7 @@ func TestDaemonServeCommandLifecycle(t *testing.T) {
 	defer cancel()
 
 	serveDone := make(chan error, 1)
+
 	go func() {
 		cmd := NewRootCmd()
 		cmd.SetArgs([]string{"daemon", "serve", "--socket", sockPath, "--lock", lockPath})
@@ -559,6 +600,7 @@ func TestDaemonServeCommandLifecycle(t *testing.T) {
 	}
 
 	cancel()
+
 	select {
 	case sErr := <-serveDone:
 		if sErr != nil {

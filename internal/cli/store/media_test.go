@@ -22,11 +22,13 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 	ResetSession()
 	ClearSlot()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ClearSlot()
 	defer ClearTranscript()
 
 	var calls []api.UpdateSessionRequest
+
 	c, err := client.New("/tmp/nonexistent.sock",
 		client.WithCWD("/workspace"),
 		client.WithHTTPClient(&http.Client{
@@ -34,13 +36,18 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 				if r.Method == http.MethodPatch && r.URL.Path == "/v1/sessions/s1" {
 					var req api.UpdateSessionRequest
 					_ = json.NewDecoder(r.Body).Decode(&req)
+
 					calls = append(calls, req)
 					if !req.Force {
 						errBody, _ := json.Marshal(api.Error{
 							Code:    api.ErrCodeCapabilityMismatch,
 							Message: `model "local/text" does not support image, pdf used in this session`,
-							Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image", "pdf"}},
+							Details: map[string]any{
+								"model":              "local/text",
+								"missing_modalities": []string{"image", "pdf"},
+							},
 						})
+
 						return &http.Response{
 							StatusCode: http.StatusConflict,
 							Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -51,12 +58,14 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 						ID:     "s1",
 						Config: api.SessionConfig{Model: "local/text"},
 					})
+
 					return &http.Response{
 						StatusCode: http.StatusOK,
 						Header:     http.Header{"Content-Type": []string{"application/json"}},
 						Body:       io.NopCloser(bytes.NewReader(sessBody)),
 					}, nil
 				}
+
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -84,10 +93,12 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
 	active := GetSlot().Active
 	if active == nil || active.Kind != SlotKindModelSwitch {
 		t.Fatalf("expected SlotKindModelSwitch in slot, got %+v", active)
 	}
+
 	req, ok := active.Data.(ModelSwitchRequest)
 	if !ok || req.Model != "local/text" || len(req.MissingModalities) != 2 {
 		t.Fatalf("unexpected ModelSwitchRequest: %+v", active.Data)
@@ -103,9 +114,11 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
 	if GetSession().Config.Model != "local/text" {
 		t.Fatalf("expected forced model update to local/text, got %q", GetSession().Config.Model)
 	}
+
 	if len(calls) != 2 || calls[0].Force || !calls[1].Force {
 		t.Fatalf("expected [Force:false, Force:true], got %+v", calls)
 	}
@@ -128,7 +141,15 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 					Role: api.RoleUser,
 					Content: []api.Block{
 						{Type: api.BlockText, Text: "see attached"},
-						{Type: api.BlockImage, Media: &api.Media{SHA256: strings.Repeat("a", 64), MIMEType: "image/png", ByteSize: 128, DisplayName: "ui.png"}},
+						{
+							Type: api.BlockImage,
+							Media: &api.Media{
+								SHA256:      strings.Repeat("a", 64),
+								MIMEType:    "image/png",
+								ByteSize:    128,
+								DisplayName: "ui.png",
+							},
+						},
 					},
 				},
 			},
@@ -136,15 +157,19 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 	})
 	items := GetTranscript().Items
 	var all []Message
+
 	for _, item := range *items {
 		if item.ID == "m1" && item.Kind == TranscriptKindMessage {
 			all = append(all, item.Data.(Message))
 		}
 	}
+
 	if len(all) != 1 || len(all[0].Parts) != 2 {
 		t.Fatalf("expected 1 message with 2 parts, got %+v", all)
 	}
-	if all[0].Parts[1].Type != PartMedia || all[0].Parts[1].Media == nil || all[0].Parts[1].Media.Media.DisplayName != "ui.png" {
+
+	if all[0].Parts[1].Type != PartMedia || all[0].Parts[1].Media == nil ||
+		all[0].Parts[1].Media.Media.DisplayName != "ui.png" {
 		t.Fatalf("unexpected PartMedia: %+v", all[0].Parts[1])
 	}
 }

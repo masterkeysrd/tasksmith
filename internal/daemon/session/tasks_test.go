@@ -49,6 +49,7 @@ func TestSessionTasksInitAndBackgroundUpdate(t *testing.T) {
 	if err := sess.Tasks.Add(task); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := task.Run(ctx); err != nil {
 		t.Fatalf("task.Run: %v", err)
 	}
@@ -65,9 +66,11 @@ func TestSessionTasksInitAndBackgroundUpdate(t *testing.T) {
 	if len(stateTasks) != 1 {
 		t.Fatalf("expected 1 task in State.Tasks, got %d", len(stateTasks))
 	}
+
 	if stateTasks[0].ID != task.ID {
 		t.Fatalf("expected task ID %q, got %q", task.ID, stateTasks[0].ID)
 	}
+
 	if stateTasks[0].Status != api.TaskStatusCompleted {
 		t.Fatalf("expected task status completed, got %v", stateTasks[0].Status)
 	}
@@ -75,14 +78,17 @@ func TestSessionTasksInitAndBackgroundUpdate(t *testing.T) {
 	// Verify TaskUpdatedEvent was published
 	events := pub.recorded()
 	var foundEvent bool
+
 	for _, ev := range events {
 		if tue, ok := ev.(api.TaskUpdatedEvent); ok && tue.Task.ID == task.ID {
 			foundEvent = true
+
 			if tue.Task.Status != api.TaskStatusCompleted && tue.Task.Status != api.TaskStatusRunning {
 				t.Fatalf("unexpected status in TaskUpdatedEvent: %v", tue.Task.Status)
 			}
 		}
 	}
+
 	if !foundEvent {
 		t.Fatal("expected TaskUpdatedEvent to be published")
 	}
@@ -109,6 +115,7 @@ func TestSessionEnqueueAndInbox(t *testing.T) {
 	if len(queued) != 2 {
 		t.Fatalf("expected 2 messages in inbox, got %d", len(queued))
 	}
+
 	if msgText(queued[0]) != "msg1" || msgText(queued[1]) != "msg2" {
 		t.Fatalf("unexpected messages in inbox: %+v", queued)
 	}
@@ -125,6 +132,7 @@ func TestSessionEnqueueAndInbox(t *testing.T) {
 	sess.Unlock()
 
 	sess.Enqueue(message.NewUserText("msg3"))
+
 	queued2 := sess.PopMessages()
 	if len(queued2) != 1 || msgText(queued2[0]) != "msg3" {
 		t.Fatalf("expected msg3 in inbox when waiting permission, got %+v", queued2)
@@ -164,6 +172,7 @@ func TestSessionOnTaskUpdateCompletedNotification(t *testing.T) {
 	if err := sess.Tasks.Add(task); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := task.Run(ctx); err != nil {
 		t.Fatalf("task.Run: %v", err)
 	}
@@ -181,9 +190,11 @@ func TestSessionOnTaskUpdateCompletedNotification(t *testing.T) {
 	if !strings.Contains(content, "<background_task_completed") {
 		t.Fatalf("expected notification format, got %q", content)
 	}
+
 	if !strings.Contains(content, "task_id=\""+task.ID+"\"") {
 		t.Fatalf("expected task_id in notification, got %q", content)
 	}
+
 	if !strings.Contains(content, "download complete: 100%") {
 		t.Fatalf("expected tail in notification, got %q", content)
 	}
@@ -191,12 +202,14 @@ func TestSessionOnTaskUpdateCompletedNotification(t *testing.T) {
 	// Check published events
 	events := pub.recorded()
 	var publishedTaskEvent bool
+
 	for _, ev := range events {
 		if tue, ok := ev.(api.TaskUpdatedEvent); ok && tue.Task.ID == task.ID {
 			publishedTaskEvent = true
 			break
 		}
 	}
+
 	if !publishedTaskEvent {
 		t.Fatal("expected TaskUpdatedEvent to be published")
 	}
@@ -232,7 +245,8 @@ func TestSessionBackgroundNotificationDoesNotAppearInTimeline(t *testing.T) {
 
 	// Enqueue notification directly while session is idle
 	sess.Enqueue(message.NewUserTextMeta(
-		"<background_task_completed task_id=\"t-1\" status=\"completed\" exit_code=\"0\">\noutput\n</background_task_completed>",
+		"<background_task_completed task_id=\"t-1\" status=\"completed\" exit_code=\"0\">\n"+
+			"output\n</background_task_completed>",
 		map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
 	))
 
@@ -248,12 +262,14 @@ func TestSessionBackgroundNotificationDoesNotAppearInTimeline(t *testing.T) {
 	}
 
 	var hasAssistant bool
+
 	for _, entry := range entries {
 		if entry.Kind == api.TimelineKindMessage && entry.Message != nil {
 			txt := msgText(entry.Message)
 			if strings.Contains(txt, "<background_task_completed") {
 				t.Fatalf("found background task completed notification in timeline: %+v", entry)
 			}
+
 			if strings.Contains(txt, "Noted background task completion") {
 				hasAssistant = true
 			}
@@ -276,6 +292,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 				txt := m.GetContent().Text()
 				if strings.Contains(txt, "<subagent_completed") {
 					parentWoke <- txt
+
 					return []message.AssistantChunk{
 						{
 							BaseChunk: message.BaseChunk{ID: "parent-done"},
@@ -287,10 +304,12 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 			}
 
 			turn := childTurns.Add(1)
+
 			reply := "Waiting on background verification."
 			if turn >= 2 {
 				reply = "Verification passed and committed."
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "child-reply"},
@@ -307,6 +326,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create parent: %v", err)
 	}
+
 	parent, err := mgr.Get(ctx, parentMeta.ID)
 	if err != nil {
 		t.Fatalf("Get parent: %v", err)
@@ -318,6 +338,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create child: %v", err)
 	}
+
 	child, err := mgr.Get(ctx, childMeta.ID)
 	if err != nil {
 		t.Fatalf("Get child: %v", err)
@@ -326,6 +347,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	parent.AddChild(child)
 
 	releaseTask := make(chan struct{})
+
 	bgTask := &tasks.Task{
 		Kind:    "bash",
 		Title:   "Run verification gate",
@@ -344,6 +366,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if err := child.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -351,6 +374,7 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if err := child.Send(ctx, api.SendRequest{Content: "commit changes"}); err != nil {
 		t.Fatalf("child.Send: %v", err)
 	}
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait turn 1: %v", err)
 	}
@@ -359,14 +383,17 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if snap.Status == api.StatusIdle {
 		t.Fatalf("child status = %q while background task is still running, want non-idle", snap.Status)
 	}
+
 	if !strings.Contains(snap.Activity, "Run verification gate") {
 		t.Fatalf("child activity = %q, want task title", snap.Activity)
 	}
+
 	select {
 	case msg := <-parentWoke:
 		t.Fatalf("parent received premature <subagent_completed> while task still running: %q", msg)
 	case <-time.After(30 * time.Millisecond):
 	}
+
 	for _, ev := range pub.recorded() {
 		if ce, ok := ev.(api.CompletedEvent); ok && ce.SessionID == child.ID {
 			t.Fatalf("child emitted premature CompletedEvent while background task still running")
@@ -388,9 +415,11 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
+
 	if got := ToAPISession(child).Status; got != api.StatusIdle {
 		t.Fatalf("child status after final turn = %q, want idle", got)
 	}
+
 	select {
 	case extra := <-parentWoke:
 		t.Fatalf("parent received unexpected duplicate <subagent_completed>: %q", extra)
@@ -409,6 +438,7 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 					parentNotified <- m.GetContent().Text()
 				}
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "child-reply"},
@@ -448,6 +478,7 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 	if err := child.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -455,9 +486,11 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 	if err := child.Send(ctx, api.SendRequest{Content: "run check"}); err != nil {
 		t.Fatalf("child.Send: %v", err)
 	}
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait: %v", err)
 	}
+
 	if got := ToAPISession(child).Status; got == api.StatusIdle {
 		t.Fatalf("expected child to stay active while waiting on task, got %q", got)
 	}
@@ -465,6 +498,7 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 	if err := child.Cancel(ctx); err != nil {
 		t.Fatalf("child.Cancel: %v", err)
 	}
+
 	select {
 	case <-bgTask.Done():
 	case <-time.After(time.Second):
@@ -474,6 +508,7 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 	if got := ToAPISession(child).Status; got != api.StatusIdle {
 		t.Fatalf("child status after Cancel = %q, want idle", got)
 	}
+
 	select {
 	case msg := <-parentNotified:
 		t.Fatalf("canceled subagent should not notify parent completed: %q", msg)
@@ -490,6 +525,7 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 			for _, m := range req.Messages {
 				if strings.Contains(m.GetContent().Text(), "<subagent_completed") {
 					parentNotified <- m.GetContent().Text()
+
 					return []message.AssistantChunk{
 						{
 							BaseChunk: message.BaseChunk{ID: "parent-ack"},
@@ -499,6 +535,7 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 					}, nil
 				}
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "child-reply"},
@@ -538,6 +575,7 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 	if err := child.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -545,6 +583,7 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 	if err := child.Send(ctx, api.SendRequest{Content: "run check"}); err != nil {
 		t.Fatalf("child.Send: %v", err)
 	}
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait: %v", err)
 	}
@@ -564,6 +603,7 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
+
 	if got := ToAPISession(child).Status; got != api.StatusIdle {
 		t.Fatalf("child status after external task kill = %q, want idle", got)
 	}
@@ -581,6 +621,7 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 					rootNotified <- txt
 				}
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "reply"},
@@ -628,6 +669,7 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 	if err := subB.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -635,6 +677,7 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 	if err := subB.Send(ctx, api.SendRequest{Content: "nested run"}); err != nil {
 		t.Fatalf("subB.Send: %v", err)
 	}
+
 	if err := subB.Wait(ctx); err != nil {
 		t.Fatalf("subB.Wait: %v", err)
 	}
@@ -642,9 +685,11 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 	if err := subA.Send(ctx, api.SendRequest{Content: "wait for B"}); err != nil {
 		t.Fatalf("subA.Send: %v", err)
 	}
+
 	if err := subA.Wait(ctx); err != nil {
 		t.Fatalf("subA.Wait: %v", err)
 	}
+
 	if got := ToAPISession(subA).Status; got == api.StatusIdle {
 		t.Fatalf("subA status = %q while waiting on nested subB, want non-idle", got)
 	}
@@ -652,9 +697,11 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 	if err := subA.Cancel(ctx); err != nil {
 		t.Fatalf("subA.Cancel: %v", err)
 	}
+
 	if got := ToAPISession(subA).Status; got != api.StatusIdle {
 		t.Fatalf("subA status after Cancel = %q, want idle", got)
 	}
+
 	if got := ToAPISession(subB).Status; got != api.StatusIdle {
 		t.Fatalf("subB status after parent Cancel = %q, want idle", got)
 	}
@@ -676,6 +723,7 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 				txt := m.GetContent().Text()
 				if strings.Contains(txt, "<subagent_completed") {
 					rootNotified <- txt
+
 					return []message.AssistantChunk{
 						{
 							BaseChunk: message.BaseChunk{ID: "root-ack"},
@@ -685,6 +733,7 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 					}, nil
 				}
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "sub-reply"},
@@ -732,6 +781,7 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 	if err := subB.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -739,12 +789,15 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 	if err := subB.Send(ctx, api.SendRequest{Content: "nested run"}); err != nil {
 		t.Fatalf("subB.Send: %v", err)
 	}
+
 	if err := subB.Wait(ctx); err != nil {
 		t.Fatalf("subB.Wait: %v", err)
 	}
+
 	if err := subA.Send(ctx, api.SendRequest{Content: "wait for B"}); err != nil {
 		t.Fatalf("subA.Send: %v", err)
 	}
+
 	if err := subA.Wait(ctx); err != nil {
 		t.Fatalf("subA.Wait: %v", err)
 	}
@@ -765,15 +818,18 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 	if err := root.Wait(ctx); err != nil {
 		t.Fatalf("root.Wait: %v", err)
 	}
+
 	if got := ToAPISession(subA).Status; got != api.StatusIdle {
 		t.Fatalf("subA status = %q, want idle", got)
 	}
 	var lastSubAStatus api.SessionStatus
+
 	for _, ev := range pub.recorded() {
 		if sc, ok := ev.(api.StatusChangedEvent); ok && sc.SessionID == subA.ID {
 			lastSubAStatus = sc.Status
 		}
 	}
+
 	if lastSubAStatus != api.StatusIdle {
 		t.Fatalf("last StatusChangedEvent for subA = %q, want idle", lastSubAStatus)
 	}
@@ -789,6 +845,7 @@ func TestSubagentErrorFailureCancelsBackgroundTasks(t *testing.T) {
 				txt := m.GetContent().Text()
 				if strings.Contains(txt, "<subagent_completed") {
 					parentNotifications <- txt
+
 					return []message.AssistantChunk{
 						{
 							BaseChunk: message.BaseChunk{ID: "parent-ack"},
@@ -798,6 +855,7 @@ func TestSubagentErrorFailureCancelsBackgroundTasks(t *testing.T) {
 					}, nil
 				}
 			}
+
 			return nil, errors.New("upstream provider failure")
 		},
 	}
@@ -831,6 +889,7 @@ func TestSubagentErrorFailureCancelsBackgroundTasks(t *testing.T) {
 	if err := child.Tasks.Add(bgTask); err != nil {
 		t.Fatalf("Tasks.Add: %v", err)
 	}
+
 	if err := bgTask.Run(ctx); err != nil {
 		t.Fatalf("bgTask.Run: %v", err)
 	}
@@ -858,6 +917,7 @@ func TestSubagentErrorFailureCancelsBackgroundTasks(t *testing.T) {
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
+
 	select {
 	case extra := <-parentNotifications:
 		t.Fatalf("unexpected duplicate notification after failure: %q", extra)
@@ -876,6 +936,7 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 				txt := m.GetContent().Text()
 				if strings.Contains(txt, "<subagent_completed") {
 					parentNotifications <- txt
+
 					return []message.AssistantChunk{
 						{
 							BaseChunk: message.BaseChunk{ID: "parent-ack"},
@@ -886,10 +947,12 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 				}
 			}
 			turn := childTurns.Add(1)
+
 			reply := "First turn."
 			if turn >= 2 {
 				reply = "Final turn after delivery."
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: "child-reply"},
@@ -924,6 +987,7 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 	if err := child.Send(ctx, api.SendRequest{Content: "turn 1"}); err != nil {
 		t.Fatalf("child.Send: %v", err)
 	}
+
 	if err := child.Wait(ctx); err != nil {
 		t.Fatalf("child.Wait turn 1: %v", err)
 	}
@@ -931,6 +995,7 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 	if got := ToAPISession(child).Status; got == api.StatusIdle {
 		t.Fatalf("child settled to idle while pending delivery was in flight")
 	}
+
 	select {
 	case premature := <-parentNotifications:
 		t.Fatalf("premature completion sent during pending delivery gap: %q", premature)
@@ -939,7 +1004,8 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 
 	child.enqueueWithPendingRelease(
 		message.NewUserTextMeta(
-			"<background_task_completed task_id=\"t-1\" status=\"completed\" exit_code=\"0\">\nok\n</background_task_completed>",
+			"<background_task_completed task_id=\"t-1\" status=\"completed\" exit_code=\"0\">\nok\n"+
+				"</background_task_completed>",
 			map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
 		),
 		true,
@@ -957,11 +1023,13 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 	if err := parent.Wait(ctx); err != nil {
 		t.Fatalf("parent.Wait: %v", err)
 	}
+
 	if got := ToAPISession(child).Status; got != api.StatusIdle {
 		t.Fatalf("child final status = %q, want idle", got)
 	}
 	var lastChildStatus api.SessionStatus
 	var completedCount int
+
 	for _, ev := range pub.recorded() {
 		switch e := ev.(type) {
 		case api.StatusChangedEvent:
@@ -974,9 +1042,11 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 			}
 		}
 	}
+
 	if lastChildStatus != api.StatusIdle {
 		t.Fatalf("last StatusChangedEvent = %q, want idle", lastChildStatus)
 	}
+
 	if completedCount != 1 {
 		t.Fatalf("CompletedEvent count = %d, want 1", completedCount)
 	}

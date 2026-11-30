@@ -23,6 +23,7 @@ func TestRelativeWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		got, err := (&rootOptions{workspace: " " + path + " "}).resolveWorkspace()
 		if err != nil || got != want {
 			t.Fatalf("resolveWorkspace(%q) = %q, %v; want %q", path, got, err, want)
@@ -35,6 +36,7 @@ func TestRootVersionFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--version error: %v", err)
 	}
+
 	if !strings.Contains(out, version.Get()) {
 		t.Errorf("--version output = %q, want it to contain %q", out, version.Get())
 	}
@@ -48,9 +50,11 @@ func TestVersionCommandWithoutDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("version error: %v", err)
 	}
+
 	if !strings.Contains(out, "TaskSmith "+version.Get()) {
 		t.Errorf("version output = %q, want client line with %q", out, version.Get())
 	}
+
 	if !strings.Contains(out, "not running") {
 		t.Errorf("version output = %q, want daemon 'not running'", out)
 	}
@@ -63,9 +67,11 @@ func TestVersionCommandWithRunningDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("version error: %v", err)
 	}
+
 	if !strings.Contains(out, "TaskSmith "+version.Get()) {
 		t.Errorf("version output = %q, want client line with %q", out, version.Get())
 	}
+
 	if !strings.Contains(out, version.Get()+" (pid=") {
 		t.Errorf("version output = %q, want daemon version %q with pid", out, version.Get())
 	}
@@ -78,6 +84,7 @@ func TestDaemonStatusReportsVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon status error: %v", err)
 	}
+
 	if !strings.Contains(out, "version="+version.Get()) {
 		t.Errorf("daemon status output = %q, want 'version=%s'", out, version.Get())
 	}
@@ -124,19 +131,25 @@ func TestConnectOrStartSkew(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(api.HealthResponse{Version: version.Get(), PID: os.Getpid()})
 		})
+
 		timer := time.AfterFunc(10*time.Second, func() { _ = srv.Close() })
 		defer timer.Stop()
+
 		if err := srv.Serve(ln); err != http.ErrServerClosed {
 			t.Fatal(err)
 		}
+
 		return
 	}
+
 	for _, tc := range []struct {
 		name       string
 		workspaces []string
 		active     bool
 	}{
-		{name: "empty"}, {name: "idle", workspaces: []string{"/a", "/b"}}, {name: "active second workspace", workspaces: []string{"/a", "/b"}, active: true},
+		{name: "empty"},
+		{name: "idle", workspaces: []string{"/a", "/b"}},
+		{name: "active second workspace", workspaces: []string{"/a", "/b"}, active: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, err := os.MkdirTemp("", "ts-skew-")
@@ -146,12 +159,14 @@ func TestConnectOrStartSkew(t *testing.T) {
 			defer func() { _ = os.RemoveAll(dir) }()
 			socket := filepath.Join(dir, "s")
 			t.Setenv(helperEnv, socket)
+
 			ln, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)
 			}
 			seen := make(chan string, 4)
 			srv := &http.Server{}
+
 			srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				switch req.URL.Path {
 				case "/v1/health":
@@ -159,6 +174,7 @@ func TestConnectOrStartSkew(t *testing.T) {
 				case "/v1/sessions":
 					ws := req.Header.Get(api.HeaderCWD)
 					seen <- ws
+
 					status := api.StatusIdle
 					if tc.active && ws == "/b" {
 						status = api.StatusExecuting
@@ -171,30 +187,39 @@ func TestConnectOrStartSkew(t *testing.T) {
 				}
 			})
 			go func() { _ = srv.Serve(ln) }()
+
 			defer func() { _ = srv.Close() }()
+
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
+
 			c, notices, err := client.ConnectOrStart(ctx, socket, "-test.run=^TestConnectOrStartSkew$")
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			h, err := c.Health(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if !tc.active {
 				if err := c.Shutdown(ctx); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if (h.Version == "old") != tc.active || len(notices) != 1 || strings.Contains(notices[0], "restarting") == tc.active {
+
+			if (h.Version == "old") != tc.active || len(notices) != 1 ||
+				strings.Contains(notices[0], "restarting") == tc.active {
 				t.Fatalf("health=%+v notices=%v", h, notices)
 			}
 			close(seen)
+
 			var checked []string
 			for ws := range seen {
 				checked = append(checked, ws)
 			}
+
 			if !slices.Equal(checked, tc.workspaces) {
 				t.Fatalf("checked %v; want %v", checked, tc.workspaces)
 			}
@@ -206,6 +231,7 @@ func TestHasActiveSessions(t *testing.T) {
 	if client.HasActiveSessions(nil) {
 		t.Error("client.HasActiveSessions(nil) = true, want false")
 	}
+
 	idle := []api.Session{
 		{Status: api.StatusIdle},
 		{Status: api.StatusIdle},
@@ -213,6 +239,7 @@ func TestHasActiveSessions(t *testing.T) {
 	if client.HasActiveSessions(idle) {
 		t.Error("client.HasActiveSessions(all idle) = true, want false")
 	}
+
 	mixed := []api.Session{
 		{Status: api.StatusIdle},
 		{Status: api.StatusExecuting},
@@ -232,12 +259,15 @@ func TestRestartDaemonStopsHealthyDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	if err := client.StopDaemon(context.Background(), c); err != nil {
 		t.Fatalf("client.StopDaemon: %v", err)
 	}
+
 	if client.IsDaemonHealthy(context.Background(), c) {
 		t.Error("daemon still healthy after client.StopDaemon")
 	}
+
 	select {
 	case err := <-serveDone:
 		if err != nil {
@@ -272,12 +302,15 @@ func TestResolveSandboxModeValidation(t *testing.T) {
 			if err == nil {
 				t.Errorf("resolveSandboxMode(%q) error = nil, want error", tc.input)
 			}
+
 			continue
 		}
+
 		if err != nil {
 			t.Errorf("resolveSandboxMode(%q): %v", tc.input, err)
 			continue
 		}
+
 		if got != tc.want {
 			t.Errorf("resolveSandboxMode(%q) = %q, want %q", tc.input, got, tc.want)
 		}

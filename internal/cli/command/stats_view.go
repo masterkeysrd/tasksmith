@@ -67,6 +67,7 @@ func rate(tokens, latencyMS int64) float64 {
 	if latencyMS <= 0 || tokens <= 0 {
 		return -1
 	}
+
 	return float64(tokens) / float64(latencyMS) * 1000
 }
 
@@ -75,6 +76,7 @@ func avgMS(sum, count int64) float64 {
 	if count <= 0 || sum <= 0 {
 		return -1
 	}
+
 	return float64(sum) / float64(count)
 }
 
@@ -104,9 +106,11 @@ func (m statsModel) processingLatency() latencyPair {
 	if m.ProcessingN > 0 {
 		return latencyPair{Sum: m.ProcessingMS, N: m.ProcessingN}
 	}
+
 	if m.TTFTN > 0 {
 		return latencyPair{Sum: m.TTFTMS, N: m.TTFTN, Derived: true}
 	}
+
 	return latencyPair{}
 }
 
@@ -118,12 +122,15 @@ func (m statsModel) generationLatency() latencyPair {
 	if m.GenerationN > 0 {
 		return latencyPair{Sum: m.GenerationMS, N: m.GenerationN}
 	}
+
 	if m.DurationN == 0 || m.DurationN != m.TTFTN {
 		return latencyPair{}
 	}
+
 	if sum := m.DurationMS - m.TTFTMS; sum > 0 {
 		return latencyPair{Sum: sum, N: m.DurationN, Derived: true}
 	}
+
 	return latencyPair{}
 }
 
@@ -135,6 +142,7 @@ type statsData struct {
 // totals aggregates every model into one row.
 func (d statsData) totals() statsModel {
 	var t statsModel
+
 	t.Model = "total"
 	for _, m := range d.Models {
 		t.Calls += m.Calls
@@ -155,6 +163,7 @@ func (d statsData) totals() statsModel {
 		t.MaxDurationMS = max(t.MaxDurationMS, m.MaxDurationMS)
 		t.MaxTTFTMS = max(t.MaxTTFTMS, m.MaxTTFTMS)
 	}
+
 	return t
 }
 
@@ -167,6 +176,7 @@ func buildStats(summary, counts, maxes api.MetricsResult) statsData {
 	byModel := func(res api.MetricsResult, apply func(m *statsModel, row api.MetricsRow)) {
 		for _, row := range res.Rows {
 			key := row.Group[api.AttrPrefix+api.AttrModel]
+
 			m, ok := index[key]
 			if !ok {
 				m = &statsModel{Model: key}
@@ -209,8 +219,10 @@ func buildStats(summary, counts, maxes api.MetricsResult) statsData {
 		if ti, tj := out[i].totalTokens(), out[j].totalTokens(); ti != tj {
 			return ti > tj
 		}
+
 		return out[i].Model < out[j].Model
 	})
+
 	return statsData{Models: out}
 }
 
@@ -221,10 +233,12 @@ func statsRate(perSecond float64, derived bool) string {
 	if perSecond < 0 {
 		return "—"
 	}
+
 	prefix := ""
 	if derived {
 		prefix = "~"
 	}
+
 	return prefix + format.Rate(perSecond) + " tok/s"
 }
 
@@ -233,6 +247,7 @@ func statsAvg(sum, count int64) string {
 	if avg := avgMS(sum, count); avg >= 0 {
 		return format.DurationMilis(int64(avg))
 	}
+
 	return "—"
 }
 
@@ -241,6 +256,7 @@ func statsMax(ms int64) string {
 	if ms <= 0 {
 		return "—"
 	}
+
 	return format.DurationMilis(ms)
 }
 
@@ -252,8 +268,18 @@ func throughputLines(t statsModel) []usageLine {
 		statsRate(rate(t.promptTokens(), proc.Sum), proc.approximate(t.Calls)))))
 	out = append(out, kv("Token generation",
 		statsRate(rate(t.Tokens.Output, gen.Sum), gen.approximate(t.Calls))))
-	out = append(out, kv("Time to first token", fmt.Sprintf("%s avg  %s worst", statsAvg(t.TTFTMS, t.TTFTN), statsMax(t.MaxTTFTMS))))
-	out = append(out, kv("End to end", fmt.Sprintf("%s avg  %s worst", statsAvg(t.DurationMS, t.DurationN), statsMax(t.MaxDurationMS))))
+	out = append(
+		out,
+		kv("Time to first token", fmt.Sprintf("%s avg  %s worst", statsAvg(t.TTFTMS, t.TTFTN), statsMax(t.MaxTTFTMS))),
+	)
+	out = append(
+		out,
+		kv(
+			"End to end",
+			fmt.Sprintf("%s avg  %s worst", statsAvg(t.DurationMS, t.DurationN), statsMax(t.MaxDurationMS)),
+		),
+	)
+
 	return out
 }
 
@@ -262,6 +288,7 @@ func statsModelLabel(model string) string {
 	if model == "" || model == "/" {
 		return "(unknown)"
 	}
+
 	return model
 }
 
@@ -271,6 +298,7 @@ func statsTableLines(models []statsModel) []usageLine {
 	if len(models) == 0 {
 		return nil
 	}
+
 	nameWidth := len("MODEL")
 	for _, m := range models {
 		nameWidth = max(nameWidth, len(statsModelLabel(m.Model)))
@@ -278,6 +306,7 @@ func statsTableLines(models []statsModel) []usageLine {
 	head := fmt.Sprintf("  %-*s  %6s  %8s  %7s  %8s  %8s  %7s",
 		nameWidth, "MODEL", "REQ", "PROMPT", "OUTPUT", "CACHED", "TOTAL", "TOK/S")
 	out := []usageLine{{Text: head, Style: lineHeading}}
+
 	for _, m := range models {
 		gen := m.generationLatency()
 		out = append(out, usageLine{Text: fmt.Sprintf("  %-*s  %6d  %8s  %7s  %8s  %8s  %7s",
@@ -285,6 +314,7 @@ func statsTableLines(models []statsModel) []usageLine {
 			tok(m.promptTokens()), tok(m.Tokens.Output), tok(m.Tokens.CacheRead),
 			tok(m.totalTokens()), statsRate(rate(m.Tokens.Output, gen.Sum), gen.approximate(m.Calls)))})
 	}
+
 	return out
 }
 
@@ -292,6 +322,7 @@ func statsTableLines(models []statsModel) []usageLine {
 // measured or inferred, whether cost is known, and which calls are counted.
 func statsFootnote(t statsModel) []usageLine {
 	var out []usageLine
+
 	if t.Calls > 0 {
 		cost := "not priced"
 		if t.CostN > 0 {
@@ -305,6 +336,7 @@ func statsFootnote(t statsModel) []usageLine {
 			if proc.Derived {
 				inferred = append(inferred, "Prompt processing")
 			}
+
 			if gen.Derived {
 				inferred = append(inferred, "Token generation")
 			}
@@ -320,6 +352,7 @@ func statsFootnote(t statsModel) []usageLine {
 			if t.ProcessingN < t.Calls {
 				partial = append(partial, fmt.Sprintf("processing %d of %d", t.ProcessingN, t.Calls))
 			}
+
 			if t.GenerationN < t.Calls {
 				partial = append(partial, fmt.Sprintf("generation %d of %d", t.GenerationN, t.Calls))
 			}
@@ -333,6 +366,7 @@ func statsFootnote(t statsModel) []usageLine {
 		Text:  "Chat calls only; compaction and title calls are excluded.",
 		Style: lineDim,
 	})
+
 	return out
 }
 
@@ -350,5 +384,6 @@ func statsLines(d statsData, rangeLabel string) []usageLine {
 	out = append(out, usageLine{Text: "Per model:", Style: lineHeading})
 	out = append(out, statsTableLines(d.Models)...)
 	out = append(out, usageLine{})
+
 	return append(out, statsFootnote(t)...)
 }

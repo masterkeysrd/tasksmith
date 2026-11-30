@@ -22,7 +22,8 @@ var (
 	ErrInvalidScope = errors.New("sqlite: migration scope must be a non-empty alphanumeric/underscore identifier")
 )
 
-const pragmaQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+const pragmaQuery = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)" +
+	"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 
 // Open opens a SQLite database at path with standard production pragmas
 // (`busy_timeout=5000`, `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`)
@@ -32,6 +33,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if path == "" {
 		return nil, ErrInvalidPath
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -47,6 +49,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	}
 
 	dsn := buildDSN(path)
+
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %q: %w", path, err)
@@ -89,6 +92,7 @@ func migrationStateFor(db *sql.DB) *migrationState {
 	if !loaded {
 		runtime.AddCleanup(db, func(key weak.Pointer[sql.DB]) { migrated.Delete(key) }, key)
 	}
+
 	return state.(*migrationState)
 }
 
@@ -98,10 +102,12 @@ func Migrate(ctx context.Context, db *sql.DB, scope string, migrations []string)
 	if db == nil {
 		return ErrNilDB
 	}
+
 	scope = strings.TrimSpace(scope)
 	if !isValidScope(scope) {
 		return ErrInvalidScope
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -109,6 +115,7 @@ func Migrate(ctx context.Context, db *sql.DB, scope string, migrations []string)
 	state := migrationStateFor(db)
 	state.mu.Lock()
 	defer state.mu.Unlock()
+
 	if n, ok := state.versions[scope]; ok && n >= len(migrations) {
 		return nil
 	}
@@ -126,6 +133,7 @@ CREATE TABLE IF NOT EXISTS %s (
 
 	var currentVersion int
 	queryVersionSQL := fmt.Sprintf(`SELECT version FROM %s ORDER BY version DESC LIMIT 1`, tableName)
+
 	err := db.QueryRowContext(ctx, queryVersionSQL).Scan(&currentVersion)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -143,6 +151,7 @@ CREATE TABLE IF NOT EXISTS %s (
 	}
 
 	state.versions[scope] = len(migrations)
+
 	return nil
 }
 
@@ -166,6 +175,7 @@ func applyMigration(ctx context.Context, db *sql.DB, scope, insertVersionSQL str
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("sqlite: commit %s migration %d: %w", scope, version, err)
 	}
+
 	return nil
 }
 
@@ -173,6 +183,7 @@ func buildDSN(path string) string {
 	if strings.Contains(path, "?") {
 		return path + "&" + pragmaQuery
 	}
+
 	return path + "?" + pragmaQuery
 }
 
@@ -183,10 +194,12 @@ func isValidScope(scope string) bool {
 	for i := 0; i < len(scope); i++ {
 		c := scope[i]
 		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+
 		isDigit := c >= '0' && c <= '9'
 		if !isAlpha && !isDigit && c != '_' {
 			return false
 		}
 	}
+
 	return true
 }

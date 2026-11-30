@@ -30,14 +30,18 @@ func TestParseFormat(t *testing.T) {
 				if err == nil {
 					t.Fatalf("ParseFormat(%q) = %q, want error", tt.raw, got)
 				}
+
 				if !strings.Contains(err.Error(), "unsupported format") {
 					t.Errorf("error = %q, want unsupported format message", err.Error())
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatalf("ParseFormat(%q) unexpected error: %v", tt.raw, err)
 			}
+
 			if got != tt.want {
 				t.Errorf("ParseFormat(%q) = %q, want %q", tt.raw, got, tt.want)
 			}
@@ -71,6 +75,7 @@ func TestHTMLToMarkdownTitleAndNoCropping(t *testing.T) {
 </html>`
 
 		got := HTMLToMarkdown(raw, "https://example.com/docs/intro")
+
 		wantParts := []string{
 			"# Docs Home",
 			"[Site Header](https://example.com/home)",
@@ -86,9 +91,11 @@ func TestHTMLToMarkdownTitleAndNoCropping(t *testing.T) {
 				t.Errorf("missing %q in markdown:\n%s", part, got)
 			}
 		}
+
 		if !strings.HasPrefix(got, "# Docs Home\n\n") {
 			t.Errorf("expected title prefix, got:\n%s", got)
 		}
+
 		for _, stripped := range []string{"display: none", "console.log", "Enable JS", "vector", "fallback", "tpl"} {
 			if strings.Contains(got, stripped) {
 				t.Errorf("expected %q to be stripped, got:\n%s", stripped, got)
@@ -97,7 +104,9 @@ func TestHTMLToMarkdownTitleAndNoCropping(t *testing.T) {
 	})
 
 	t.Run("does not duplicate title when body starts with matching h1", func(t *testing.T) {
-		raw := `<html><head><title>Getting Started</title></head><body><h1>Getting Started</h1><p>Step 1.</p></body></html>`
+		raw := `<html><head><title>Getting Started</title></head>` +
+			`<body><h1>Getting Started</h1><p>Step 1.</p></body></html>`
+
 		got := HTMLToMarkdown(raw, "")
 		if count := strings.Count(got, "# Getting Started"); count != 1 {
 			t.Errorf("title count = %d, want 1; got:\n%s", count, got)
@@ -124,12 +133,14 @@ func TestHTMLToMarkdownElements(t *testing.T) {
 		},
 		{
 			name: "inline formatting",
-			html: `<p>Use <code>go test</code> with <strong>bold</strong>, <b>b</b>, <em>italic</em>, <i>i</i>, <del>old</del>, and <s>strike</s>.</p>`,
+			html: `<p>Use <code>go test</code> with <strong>bold</strong>, <b>b</b>, ` +
+				`<em>italic</em>, <i>i</i>, <del>old</del>, and <s>strike</s>.</p>`,
 			want: "Use `go test` with **bold**, **b**, *italic*, *i*, ~~old~~, and ~~strike~~.",
 		},
 		{
-			name:    "links and relative url resolution",
-			html:    `<p><a href="sub/page.html">Relative</a>, <a href="/root">Root</a>, <a href="javascript:void(0)">JS</a>, <a href="">Empty</a>, <a>NoHref</a>.</p>`,
+			name: "links and relative url resolution",
+			html: `<p><a href="sub/page.html">Relative</a>, <a href="/root">Root</a>, ` +
+				`<a href="javascript:void(0)">JS</a>, <a href="">Empty</a>, <a>NoHref</a>.</p>`,
 			baseURL: "https://example.com/docs/index.html",
 			want:    "[Relative](https://example.com/docs/sub/page.html), [Root](https://example.com/root), JS, Empty, NoHref.",
 		},
@@ -251,6 +262,7 @@ func TestHTMLToText(t *testing.T) {
 	if got != want {
 		t.Errorf("HTMLToText() =\n%s\n\nwant:\n%s", got, want)
 	}
+
 	for _, markup := range []string{"#", "**", "`", "[Home]", "(https://"} {
 		if strings.Contains(got, markup) {
 			t.Errorf("HTMLToText() leaked markdown markup %q:\n%s", markup, got)
@@ -332,14 +344,16 @@ func TestFormatContent(t *testing.T) {
 			contentType: "application/json; charset=utf-8",
 			body:        minifiedJSON,
 			format:      FormatMarkdown,
-			want:        "{\n  \"z\": 1,\n  \"a\": [\n    true,\n    1.23e4\n  ],\n  \"nested\": {\n    \"b\": \"c\"\n  }\n}",
+			want: "{\n  \"z\": 1,\n  \"a\": [\n    true,\n    1.23e4\n  ],\n" +
+				"  \"nested\": {\n    \"b\": \"c\"\n  }\n}",
 		},
 		{
 			name:        "problem+json pretty-printed in text mode",
 			contentType: "application/problem+json",
 			body:        minifiedJSON,
 			format:      FormatText,
-			want:        "{\n  \"z\": 1,\n  \"a\": [\n    true,\n    1.23e4\n  ],\n  \"nested\": {\n    \"b\": \"c\"\n  }\n}",
+			want: "{\n  \"z\": 1,\n  \"a\": [\n    true,\n    1.23e4\n  ],\n" +
+				"  \"nested\": {\n    \"b\": \"c\"\n  }\n}",
 		},
 		{
 			name:        "json raw mode returns unmodified",
@@ -360,7 +374,8 @@ func TestFormatContent(t *testing.T) {
 			contentType: "application/xml",
 			body:        minifiedXML,
 			format:      FormatMarkdown,
-			want:        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root>\n  <item id=\"1\">one</item>\n  <empty></empty>\n</root>",
+			want: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+				"<root>\n  <item id=\"1\">one</item>\n  <empty></empty>\n</root>",
 		},
 		{
 			name:        "rss+xml pretty-printed in text mode",

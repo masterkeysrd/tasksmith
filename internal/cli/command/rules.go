@@ -29,12 +29,16 @@ func (r *Registry) registerRuleCommands() {
 
 func (r *Registry) handleRules(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("/rules does not accept arguments (did you mean to invoke /%s?)", strings.TrimPrefix(args[0], "/"))
+		return fmt.Errorf(
+			"/rules does not accept arguments (did you mean to invoke /%s?)",
+			strings.TrimPrefix(args[0], "/"),
+		)
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: RulesBrowser,
 	})
+
 	return nil
 }
 
@@ -56,9 +60,11 @@ func ruleStatusBadge(rule api.Rule, loaded map[string]bool) string {
 	if rule.Triggers.Always {
 		return "[Always]"
 	}
+
 	if loaded[strings.ToLower(rule.Name)] {
 		return "[Loaded]"
 	}
+
 	return "[Standby]"
 }
 
@@ -68,18 +74,23 @@ func ruleTriggersSummary(rule api.Rule) string {
 	if rule.Triggers.Always {
 		parts = append(parts, "always")
 	}
+
 	if len(rule.Triggers.Globs) > 0 {
 		parts = append(parts, "globs")
 	}
+
 	if len(rule.Triggers.Tools) > 0 {
 		parts = append(parts, "tools")
 	}
+
 	if len(rule.Triggers.Keywords) > 0 {
 		parts = append(parts, "keywords")
 	}
+
 	if len(parts) == 0 {
 		return "—"
 	}
+
 	return strings.Join(parts, ", ")
 }
 
@@ -92,10 +103,12 @@ type ruleMarkdownProps struct {
 var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) trail.Node {
 	st := store.Use()
 	rule := props.rule
+
 	priority := ""
 	if rule.Priority != 0 {
 		priority = strconv.Itoa(rule.Priority)
 	}
+
 	return resourceInspector(resourceInspectorProps{
 		title:       "Rule: " + rule.Name,
 		scope:       RuleScope(rule),
@@ -123,6 +136,7 @@ var ruleMarkdownViewer = trail.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 // demand via successful load_rule tool calls. Keys are lower-cased rule names.
 func loadedRuleNamesFromSession(items *[]store.TranscriptItem, messages *[]store.Message) map[string]bool {
 	loaded := make(map[string]bool)
+
 	if items != nil {
 		for _, item := range *items {
 			switch data := item.Data.(type) {
@@ -135,11 +149,13 @@ func loadedRuleNamesFromSession(items *[]store.TranscriptItem, messages *[]store
 			}
 		}
 	}
+
 	if messages != nil {
 		for _, msg := range *messages {
 			addLoadRuleParts(loaded, msg.Parts)
 		}
 	}
+
 	return loaded
 }
 
@@ -149,17 +165,24 @@ func addLoadRuleParts(loaded map[string]bool, parts []store.MessagePart) {
 		if part.Type != store.PartTool || part.Tool == nil {
 			continue
 		}
+
 		tool := *part.Tool
 		if tool.Call == nil || tool.Call.Name != "load_rule" {
 			continue
 		}
+
 		if tool.Response != nil && !tool.Response.IsError && len(tool.Response.StructuredContent) > 0 {
 			var out api.LoadRuleOutput
-			if err := json.Unmarshal(tool.Response.StructuredContent, &out); err == nil && strings.TrimSpace(out.Rule) != "" {
+			if err := json.Unmarshal(
+				tool.Response.StructuredContent,
+				&out,
+			); err == nil &&
+				strings.TrimSpace(out.Rule) != "" {
 				loaded[strings.ToLower(strings.TrimSpace(out.Rule))] = true
 				continue
 			}
 		}
+
 		if tool.Status == store.ToolSucceeded && tool.Call.Args != nil {
 			if rule, ok := tool.Call.Args["rule"].(string); ok && strings.TrimSpace(rule) != "" {
 				loaded[strings.ToLower(strings.TrimSpace(rule))] = true
@@ -174,6 +197,7 @@ type ruleDetailRoute struct{ Name string }
 
 var ruleDetail = trail.FC("RuleDetail", func(p resourceDetailProps) trail.Node {
 	nav := flight.UseNavigation()
+
 	if records := store.UseApp(selectRules); records != nil {
 		for _, rule := range *records {
 			if rule.Name == p.name {
@@ -181,6 +205,7 @@ var ruleDetail = trail.FC("RuleDetail", func(p resourceDetailProps) trail.Node {
 			}
 		}
 	}
+
 	return missingResource("Rule")
 })
 
@@ -190,11 +215,13 @@ func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicom
 	if records == nil {
 		return nil
 	}
+
 	options := make([]uicomponents.Option, 0, len(*records))
 	for _, rule := range *records {
 		desc := format.CompactSingleLine(rule.Description, width)
 		tokens := resourceTokens(rule.Tokens, rule.Instructions)
 		status := ruleStatusBadge(rule, loaded)
+
 		tone := uicomponents.ToneSuccess
 		if status == "[Standby]" {
 			tone = uicomponents.ToneMuted
@@ -206,6 +233,7 @@ func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicom
 			CellNodes: []trail.Node{nil, badge, nil, nil, resourceDescription(desc)},
 		})
 	}
+
 	return options
 }
 
@@ -235,6 +263,7 @@ var RulesBrowser = trail.FC("RulesBrowser", func(slotID string) trail.Node {
 				return ruleDetail(resourceDetailProps{slotID: slotID, name: detail.Name})
 			}
 			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
+
 			return resourceList(resourceListProps{
 				slotID:       slotID,
 				title:        "Rules",

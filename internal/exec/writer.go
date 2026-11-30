@@ -39,15 +39,19 @@ func (t *turnTracker) observe(ev api.Event) {
 			if out := strings.TrimRight(p.Entry.Command.Output, "\n"); out != "" {
 				t.texts = append(t.texts, out)
 			}
+
 			return
 		}
+
 		if p.Entry.Kind != api.TimelineKindMessage || p.Entry.Message == nil {
 			return
 		}
+
 		msg := p.Entry.Message
 		if msg.Role != api.RoleAssistant {
 			return
 		}
+
 		t.sawAssistant = true
 		if text := messageText(msg); text != "" {
 			t.texts = append(t.texts, text)
@@ -63,6 +67,7 @@ func (t *turnTracker) addChunk(chunk api.Chunk) {
 		if b.Type != api.BlockText || b.Text == "" {
 			continue
 		}
+
 		sb, ok := t.streamed[chunk.ID]
 		if !ok {
 			sb = &strings.Builder{}
@@ -82,28 +87,33 @@ func (t *turnTracker) Text() string {
 		return strings.Join(t.texts, "\n\n")
 	}
 	var out strings.Builder
+
 	for _, id := range t.order {
 		sb, ok := t.streamed[id]
 		if !ok || sb.Len() == 0 {
 			continue
 		}
+
 		if out.Len() > 0 {
 			out.WriteString("\n\n")
 		}
 		out.WriteString(sb.String())
 	}
+
 	return out.String()
 }
 
 // messageText joins the text blocks of a persisted message.
 func messageText(msg *api.Message) string {
 	var b strings.Builder
+
 	for _, block := range msg.Content {
 		if block.Type != api.BlockText {
 			continue
 		}
 		b.WriteString(block.Text)
 	}
+
 	return b.String()
 }
 
@@ -157,11 +167,14 @@ func (w *textWriter) commandResult(res api.ExecCommandResultFrame) error {
 		if res.Error != "" {
 			return writeLine(w.out, res.Error)
 		}
+
 		return nil
 	}
+
 	if res.Output != "" {
 		return writeLine(w.out, res.Output)
 	}
+
 	return nil
 }
 
@@ -169,21 +182,25 @@ func (w *textWriter) delta(chunkID, text string) error {
 	if !w.live || text == "" {
 		return nil
 	}
+
 	if w.wrote && chunkID != "" && w.lastChunkID != "" && chunkID != w.lastChunkID {
 		if _, err := io.WriteString(w.out, "\n\n"); err != nil {
 			return err
 		}
 	}
+
 	if chunkID != "" {
 		w.lastChunkID = chunkID
 	}
 	w.wrote = true
 	_, err := io.WriteString(w.out, text)
+
 	return err
 }
 
 func (w *textWriter) finish(res api.ExecResult) error {
 	w.result = res
+
 	w.fin = true
 	if !w.live {
 		if res.Text != "" {
@@ -192,6 +209,7 @@ func (w *textWriter) finish(res api.ExecResult) error {
 			}
 			w.wrote = true
 		}
+
 		return nil
 	}
 	// Live streaming already printed the reply; close the line once.
@@ -199,9 +217,11 @@ func (w *textWriter) finish(res api.ExecResult) error {
 		_, err := io.WriteString(w.out, "\n")
 		return err
 	}
+
 	if res.Text != "" {
 		return writeLine(w.out, res.Text)
 	}
+
 	return nil
 }
 
@@ -219,6 +239,7 @@ func (w *jsonWriter) commandResult(res api.ExecCommandResultFrame) error {
 	if res.Output != "" {
 		w.commands = append(w.commands, res.Output)
 	}
+
 	return nil
 }
 
@@ -231,6 +252,7 @@ func (w *jsonWriter) finish(res api.ExecResult) error {
 		}
 		res.Text = strings.Join(w.commands, "\n\n")
 	}
+
 	return api.WriteNDJSON(w.out, res)
 }
 

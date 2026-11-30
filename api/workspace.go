@@ -25,13 +25,17 @@ type Workspace struct {
 
 // WorkspaceFile describes a file or directory in the workspace available for context mention.
 type WorkspaceFile struct {
-	Path      string `json:"path"`                 // Workspace-relative slash path; directories do NOT need trailing slash here (note: @file:<dir>/ uses trailing slash in prompt tokens!)
-	ShortPath string `json:"short_path,omitempty"` // Shortest unique slash-delimited suffix across the workspace (directories end with "/")
-	Name      string `json:"name"`                 // Basename
-	Dir       string `json:"dir,omitempty"`        // Parent directory ("" for root items)
-	IsDir     bool   `json:"is_dir,omitempty"`     // True when entry is a directory
-	Recent    bool   `json:"recent,omitempty"`     // True when recently read/modified in the session
-	Allowed   bool   `json:"allowed"`              // False when blocked by explicit workspace/agent policies or deny rules
+	// Workspace-relative slash path; directories do NOT need trailing slash here (note: @file:<dir>/ uses
+	// trailing slash in prompt tokens!)
+	Path string `json:"path"`
+	// Shortest unique slash-delimited suffix across the workspace (directories end with "/")
+	ShortPath string `json:"short_path,omitempty"`
+	Name      string `json:"name"`             // Basename
+	Dir       string `json:"dir,omitempty"`    // Parent directory ("" for root items)
+	IsDir     bool   `json:"is_dir,omitempty"` // True when entry is a directory
+	Recent    bool   `json:"recent,omitempty"` // True when recently read/modified in the session
+	// False when blocked by explicit workspace/agent policies or deny rules
+	Allowed bool `json:"allowed"`
 }
 
 // AttachmentKind discriminates the resource kind of an [Attachment].
@@ -48,13 +52,21 @@ const (
 
 // Attachment binds an inline reference token in a user message to its canonical workspace target.
 type Attachment struct {
-	Kind            AttachmentKind `json:"kind"`
-	Ref             string         `json:"ref,omitempty"`              // Token in user text, e.g. "@composer.go", "@rule:go-verification-gate", "@mcp:notes:notes://spec-1", "[Image #1]"
-	Target          string         `json:"target"`                     // Canonical workspace-relative path (trailing "/" for dirs), rule name, "<server>:<uri>", or media sha256
-	StartLine       int            `json:"start_line,omitempty"`       // Optional 1-based start line for file/symbol slices
-	EndLine         int            `json:"end_line,omitempty"`         // Optional 1-based end line for file/symbol slices
-	AllowProhibited bool           `json:"allow_prohibited,omitempty"` // True when an interactive user explicitly confirmed a prohibited MCP resource once
-	Media           *Media         `json:"media,omitempty"`            // Lightweight descriptor for AttachmentMedia payloads
+	Kind AttachmentKind `json:"kind"`
+	// Token in user text, e.g. "@composer.go", "@rule:go-verification-gate", "@mcp:notes:notes://spec-1",
+	// "[Image #1]"
+	Ref string `json:"ref,omitempty"`
+	// Canonical workspace-relative path (trailing "/" for dirs), rule name, "<server>:<uri>", or media
+	// sha256
+	Target string `json:"target"`
+	// Optional 1-based start line for file/symbol slices
+	StartLine int `json:"start_line,omitempty"`
+	// Optional 1-based end line for file/symbol slices
+	EndLine int `json:"end_line,omitempty"`
+	// True when an interactive user explicitly confirmed a prohibited MCP resource once
+	AllowProhibited bool `json:"allow_prohibited,omitempty"`
+	// Lightweight descriptor for AttachmentMedia payloads
+	Media *Media `json:"media,omitempty"`
 }
 
 // ListFilesRequest configures a workspace file search or listing.
@@ -155,11 +167,13 @@ func (a Agent) CanHumanTrigger() bool {
 	if len(a.Triggers) == 0 {
 		return true
 	}
+
 	for _, t := range a.Triggers {
 		if strings.EqualFold(t, "human") {
 			return true
 		}
 	}
+
 	return false
 }
 

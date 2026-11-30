@@ -42,6 +42,7 @@ func SecretRevision(secret string) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(trimmed))
+
 	return hex.EncodeToString(sum[:])
 }
 
@@ -102,10 +103,12 @@ func NewManager(cfg ManagerConfig) *Manager {
 	if cfg.OAuthDrivers != nil {
 		oauthDrivers = maps.Clone(cfg.OAuthDrivers)
 	}
+
 	var browserDrivers map[string]BrowserOAuthDriver
 	if cfg.BrowserDrivers != nil {
 		browserDrivers = maps.Clone(cfg.BrowserDrivers)
 	}
+
 	return &Manager{
 		onAuthenticated:    cfg.OnAuthenticated,
 		oauthDrivers:       oauthDrivers,
@@ -136,10 +139,12 @@ type authFlow struct {
 func (f *authFlow) claim() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if f.status != "authorizing" || f.claimed || f.session == nil {
 		return false
 	}
 	f.claimed = true
+
 	return true
 }
 
@@ -154,6 +159,7 @@ func (f *authFlow) settle(status, account, errMsg string) {
 func (f *authFlow) snapshot() FlowSnapshot {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	return FlowSnapshot{
 		Provider: f.provider,
 		AuthURL:  f.authURL,
@@ -169,6 +175,7 @@ func (m *Manager) browserDriver(providerType string) (BrowserOAuthDriver, bool) 
 		d, ok := m.browserDrivers[key]
 		return d, ok
 	}
+
 	return GetBrowserOAuthDriver(key)
 }
 
@@ -178,23 +185,27 @@ func (m *Manager) oauthDriver(providerType string) (OAuthDriver, bool) {
 		d, ok := m.oauthDrivers[key]
 		return d, ok
 	}
+
 	return GetOAuthDriver(key)
 }
 
 func (m *Manager) browserWriteLock(provider string) *sync.Mutex {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	mu := m.browserAuthWriteMu[provider]
 	if mu == nil {
 		mu = new(sync.Mutex)
 		m.browserAuthWriteMu[provider] = mu
 	}
+
 	return mu
 }
 
 func (m *Manager) registerFlow(prov string) (context.Context, *authFlow) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if existing, ok := m.flows[prov]; ok && existing != nil {
 		existing.mu.Lock()
 		if existing.cancel != nil {
@@ -211,12 +222,14 @@ func (m *Manager) registerFlow(prov string) (context.Context, *authFlow) {
 		settled:  make(chan struct{}),
 	}
 	m.flows[prov] = flow
+
 	return flowCtx, flow
 }
 
 func (m *Manager) failFlow(flow *authFlow, err error) {
 	flow.mu.Lock()
 	defer flow.mu.Unlock()
+
 	if flow.status != "authorizing" || flow.claimed {
 		return
 	}
@@ -236,10 +249,12 @@ func (m *Manager) Start(_ context.Context, provider string) (*FlowSnapshot, erro
 	if driver, ok := m.browserDriver(prov); ok {
 		return m.beginBrowserFlow(prov, driver.Authorize), nil
 	}
+
 	driver, ok := m.oauthDriver(prov)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
+
 	return m.beginPKCEFlow(prov, driver)
 }
 
@@ -252,11 +267,13 @@ func (m *Manager) beginPKCEFlow(prov string, driver OAuthDriver) (*FlowSnapshot,
 	fence.mu.Unlock()
 
 	oauthCfg := driver.OAuthConfig()
+
 	session, err := loomauth.BeginAuth(oauthCfg)
 	if err != nil {
 		flow.cancel()
 		flow.settle("error", "", err.Error())
 		close(flow.settled)
+
 		return nil, fmt.Errorf("begin oauth: %w", err)
 	}
 
@@ -276,6 +293,7 @@ func (m *Manager) beginPKCEFlow(prov string, driver OAuthDriver) (*FlowSnapshot,
 			m.failFlow(flow, err)
 			return
 		}
+
 		if !flow.claim() {
 			return
 		}
@@ -283,6 +301,7 @@ func (m *Manager) beginPKCEFlow(prov string, driver OAuthDriver) (*FlowSnapshot,
 	}()
 
 	snap := flow.snapshot()
+
 	return &snap, nil
 }
 
@@ -299,14 +318,18 @@ func (m *Manager) finishPKCEFlow(ctx context.Context, flow *authFlow, driver OAu
 	m.mu.Lock()
 	current := m.flows[flow.provider] == flow && fence.flowGeneration == flow.generation
 	m.mu.Unlock()
+
 	if !current {
 		fence.mu.Unlock()
 		flow.settle("error", "", context.Canceled.Error())
+
 		return
 	}
+
 	if err := SaveProviderToken(flow.provider, tok, account); err != nil {
 		fence.mu.Unlock()
 		flow.settle("error", "", err.Error())
+
 		return
 	}
 
@@ -318,12 +341,17 @@ func (m *Manager) finishPKCEFlow(ctx context.Context, flow *authFlow, driver OAu
 	flow.settle("authenticated", account, "")
 }
 
-func (m *Manager) beginBrowserFlow(provider string, authorize func(context.Context) (func() (string, error), error)) *FlowSnapshot {
+func (m *Manager) beginBrowserFlow(
+	provider string,
+	authorize func(context.Context) (func() (string, error), error),
+) *FlowSnapshot {
 	ctx, flow := m.registerFlow(provider)
+
 	snap := flow.snapshot()
 	go func() {
 		defer flow.cancel()
 		defer close(flow.settled)
+
 		commit, err := authorize(ctx)
 		if err != nil {
 			m.failFlow(flow, err)
@@ -346,10 +374,15 @@ func (m *Manager) beginBrowserFlow(provider string, authorize func(context.Conte
 		}
 		m.mu.Unlock()
 	}()
+
 	return &snap
 }
 
-func (m *Manager) commitBrowserFlow(ctx context.Context, flow *authFlow, commit func() (string, error)) (string, error) {
+func (m *Manager) commitBrowserFlow(
+	ctx context.Context,
+	flow *authFlow,
+	commit func() (string, error),
+) (string, error) {
 	mu := m.browserWriteLock(flow.provider)
 	mu.Lock()
 	defer mu.Unlock()
@@ -357,12 +390,15 @@ func (m *Manager) commitBrowserFlow(ctx context.Context, flow *authFlow, commit 
 	m.mu.Lock()
 	current := m.flows[flow.provider] == flow
 	m.mu.Unlock()
+
 	if !current {
 		return "", context.Canceled
 	}
+
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+
 	return commit()
 }
 
@@ -373,6 +409,7 @@ func (m *Manager) Complete(ctx context.Context, provider, callbackInput string) 
 	if _, ok := m.browserDriver(prov); ok {
 		return nil, fmt.Errorf("%w: finish sign-in for %q in the browser on the daemon host", ErrBrowserHostOnly, prov)
 	}
+
 	driver, ok := m.oauthDriver(prov)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
@@ -383,7 +420,11 @@ func (m *Manager) Complete(ctx context.Context, provider, callbackInput string) 
 	m.mu.Unlock()
 
 	if flow == nil {
-		return nil, fmt.Errorf("%w: no provider auth flow in progress for %q; start it with auth login", ErrNoFlowInProgress, prov)
+		return nil, fmt.Errorf(
+			"%w: no provider auth flow in progress for %q; start it with auth login",
+			ErrNoFlowInProgress,
+			prov,
+		)
 	}
 
 	code, state, err := ParseCallbackInput(callbackInput)
@@ -405,6 +446,7 @@ func (m *Manager) Complete(ctx context.Context, provider, callbackInput string) 
 	if snap.Status == "error" {
 		return nil, fmt.Errorf("complete oauth: %s", snap.Error)
 	}
+
 	return &snap, nil
 }
 
@@ -415,13 +457,16 @@ func (m *Manager) FlowStatus(provider string) (*FlowSnapshot, bool) {
 	m.mu.Lock()
 	flow, ok := m.flows[prov]
 	m.mu.Unlock()
+
 	if !ok || flow == nil {
 		return nil, false
 	}
+
 	snap := flow.snapshot()
 	if snap.Status == "authorizing" || snap.Status == "error" || (snap.Status == "authenticated" && snap.Error == "") {
 		return &snap, true
 	}
+
 	return nil, false
 }
 
@@ -432,15 +477,18 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 	if !m.HasOAuth(prov) {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
+
 	if snap, ok := m.FlowStatus(prov); ok {
 		if snap.Status == "authorizing" || snap.Status == "error" {
 			return snap, nil
 		}
+
 		if h, expired := m.OAuthHealth(prov, prov); expired && h.State == HealthExpired {
 			account := snap.Account
 			if account == "" {
 				account, _ = m.Account(prov, prov)
 			}
+
 			return &FlowSnapshot{
 				Provider: prov,
 				Status:   string(HealthExpired),
@@ -448,8 +496,10 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 				Error:    h.Reason,
 			}, nil
 		}
+
 		return snap, nil
 	}
+
 	if email, ok := m.Account(prov, prov); ok {
 		if h, expired := m.OAuthHealth(prov, prov); expired && h.State == HealthExpired {
 			return &FlowSnapshot{
@@ -459,12 +509,14 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 				Error:    h.Reason,
 			}, nil
 		}
+
 		return &FlowSnapshot{
 			Provider: prov,
 			Status:   "authenticated",
 			Account:  email,
 		}, nil
 	}
+
 	return &FlowSnapshot{
 		Provider: prov,
 		Status:   "idle",
@@ -479,6 +531,7 @@ func (m *Manager) RecordFailure(providerName string, state HealthState, revision
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.health[prov] == nil {
 		m.health[prov] = make(map[string]HealthStatus)
 	}
@@ -495,6 +548,7 @@ func (m *Manager) RecordFailure(providerName string, state HealthState, revision
 func (m *Manager) RecordAuthFailure(providerName, providerType string, state HealthState, revision, reason string) {
 	m.RecordFailure(providerName, state, revision, reason)
 	provType := strings.TrimSpace(strings.ToLower(providerType))
+
 	provName := strings.TrimSpace(strings.ToLower(providerName))
 	if provType != "" && provType != provName && m.IsCanonicalBrowserOnly(provType) {
 		m.RecordFailure(provType, state, revision, reason)
@@ -507,6 +561,7 @@ func (m *Manager) RecordAuthSuccess(providerName, providerType, revision string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.health[strings.ToLower(providerName)], revision)
+
 	if m.IsCanonicalBrowserOnly(providerType) {
 		delete(m.health[strings.ToLower(providerType)], revision)
 	}
@@ -532,6 +587,7 @@ func (m *Manager) Health(providerName, currentRevision string) (HealthStatus, bo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	h, ok := m.health[prov][currentRevision]
+
 	return h, ok
 }
 
@@ -539,13 +595,16 @@ func (m *Manager) Health(providerName, currentRevision string) (HealthStatus, bo
 // failure or statically expired unrefreshable credentials on disk.
 func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, bool) {
 	provType := strings.TrimSpace(strings.ToLower(providerType))
+
 	provName := strings.TrimSpace(strings.ToLower(providerName))
 	if provName == "" {
 		provName = provType
 	}
+
 	if provType == "" {
 		provType = provName
 	}
+
 	if provName == "" {
 		return HealthStatus{}, false
 	}
@@ -554,6 +613,7 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 	if h, ok := m.Health(provName, rev); ok {
 		return h, true
 	}
+
 	if provType != provName && m.IsCanonicalBrowserOnly(provType) {
 		if h, ok := m.Health(provType, rev); ok {
 			return h, true
@@ -567,6 +627,7 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 				Reason: "authentication session expired",
 			}, true
 		}
+
 		return HealthStatus{}, false
 	}
 
@@ -577,6 +638,7 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 			Reason: "authentication token expired",
 		}, true
 	}
+
 	return HealthStatus{}, false
 }
 
@@ -584,13 +646,16 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 // the provider, reporting whether any credential material was removed.
 func (m *Manager) Logout(providerType, providerName string) (bool, error) {
 	provType := strings.TrimSpace(strings.ToLower(providerType))
+
 	provName := strings.TrimSpace(strings.ToLower(providerName))
 	if provName == "" {
 		provName = provType
 	}
+
 	if provType == "" {
 		provType = provName
 	}
+
 	if provName == "" {
 		return false, ErrInvalidProviderName
 	}
@@ -630,6 +695,7 @@ func (m *Manager) logoutBrowser(provider string, driver BrowserOAuthDriver) (boo
 	}
 	delete(m.health, provider)
 	m.mu.Unlock()
+
 	return driver.Logout()
 }
 
@@ -647,6 +713,7 @@ func (m *Manager) Close() error {
 		flow.mu.Lock()
 		cancel := flow.cancel
 		flow.mu.Unlock()
+
 		if cancel != nil {
 			cancel()
 		}
@@ -654,6 +721,7 @@ func (m *Manager) Close() error {
 
 	if m.browserDrivers != nil {
 		var errs []error
+
 		for provider, driver := range m.browserDrivers {
 			if closer, ok := driver.(io.Closer); ok {
 				if err := closer.Close(); err != nil {
@@ -661,8 +729,10 @@ func (m *Manager) Close() error {
 				}
 			}
 		}
+
 		return errors.Join(errs...)
 	}
+
 	return CloseBrowserOAuthDrivers()
 }
 
@@ -672,10 +742,12 @@ func (m *Manager) Account(providerType, providerName string) (string, bool) {
 	if driver, ok := m.browserDriver(providerType); ok {
 		return driver.Account()
 	}
+
 	if providerName == "" {
 		providerName = providerType
 	}
 	tok, email, err := LoadProviderToken(providerName)
+
 	return email, err == nil && tok != nil
 }
 
@@ -686,12 +758,14 @@ func (m *Manager) CredentialRevision(providerType, providerName string) string {
 	if driver, ok := m.browserDriver(providerType); ok {
 		return driver.CredentialRevision()
 	}
+
 	if providerName == "" {
 		providerName = providerType
 	}
 	fence := fenceFor(providerName)
 	fence.mu.Lock()
 	defer fence.mu.Unlock()
+
 	return fence.credentialRevision(providerName)
 }
 
@@ -701,6 +775,7 @@ func (m *Manager) LoginLabel(providerType string) string {
 	if driver, ok := m.browserDriver(providerType); ok {
 		return driver.LoginLabel()
 	}
+
 	return ""
 }
 
@@ -711,6 +786,7 @@ func (m *Manager) HasOAuth(providerType string) bool {
 		return true
 	}
 	_, ok := m.oauthDriver(providerType)
+
 	return ok
 }
 

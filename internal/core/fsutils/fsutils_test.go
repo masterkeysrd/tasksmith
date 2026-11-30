@@ -14,6 +14,7 @@ func TestReadRegularFile(t *testing.T) {
 			t.Fatalf("accepted non-regular file %q", path)
 		}
 	}
+
 	if _, err := ReadRegularFile(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: %v", err)
 	}
@@ -24,17 +25,21 @@ func TestWriteJSONAtomic(t *testing.T) {
 	if err := WriteJSONAtomic(path, map[string]int{"value": 1}, 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := WriteJSONAtomic(path, make(chan int), 0o644); err == nil {
 		t.Fatal("accepted unsupported JSON value")
 	}
+
 	got, err := ReadRegularFile(path)
 	if err != nil || string(got) != "{\n  \"value\": 1\n}\n" {
 		t.Fatalf("read after failed write: %q, %v", got, err)
 	}
+
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode: got %o, want 600", info.Mode().Perm())
 	}
@@ -51,6 +56,7 @@ func TestCleanPathEmpty(t *testing.T) {
 
 func TestCleanPathValid(t *testing.T) {
 	tmp := t.TempDir()
+
 	subDir := filepath.Join(tmp, "sub")
 	if err := os.Mkdir(subDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -101,7 +107,14 @@ func TestExpandAndCleanPath(t *testing.T) {
 	for _, tt := range tests {
 		got := ExpandAndCleanPath(tt.target, tt.baseDir, tt.homeDir)
 		if got != tt.expected {
-			t.Errorf("ExpandAndCleanPath(%q, %q, %q) = %q, want %q", tt.target, tt.baseDir, tt.homeDir, got, tt.expected)
+			t.Errorf(
+				"ExpandAndCleanPath(%q, %q, %q) = %q, want %q",
+				tt.target,
+				tt.baseDir,
+				tt.homeDir,
+				got,
+				tt.expected,
+			)
 		}
 	}
 }
@@ -144,8 +157,18 @@ func TestPortablePath(t *testing.T) {
 		{"", root, home, ""},
 		{filepath.Join(root, ".agents", "skills", "loom"), root, home, filepath.Join(".agents", "skills", "loom")},
 		{root, root, home, "."},
-		{filepath.Join(home, ".config", "tasksmith", "skills", "custom"), root, home, filepath.Join("~", ".config", "tasksmith", "skills", "custom")},
-		{filepath.Join(string(filepath.Separator), "opt", "global", "skill"), root, home, filepath.Join(string(filepath.Separator), "opt", "global", "skill")},
+		{
+			filepath.Join(home, ".config", "tasksmith", "skills", "custom"),
+			root,
+			home,
+			filepath.Join("~", ".config", "tasksmith", "skills", "custom"),
+		},
+		{
+			filepath.Join(string(filepath.Separator), "opt", "global", "skill"),
+			root,
+			home,
+			filepath.Join(string(filepath.Separator), "opt", "global", "skill"),
+		},
 		{"relative/path/skill", "", "", "relative/path/skill"},
 	}
 
@@ -159,14 +182,17 @@ func TestPortablePath(t *testing.T) {
 
 func TestResolveDeepestExisting(t *testing.T) {
 	base := t.TempDir()
+
 	realDir := filepath.Join(base, "real")
 	if err := os.MkdirAll(filepath.Join(realDir, "nested"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	link := filepath.Join(base, "link")
 	if err := os.Symlink(realDir, link); err != nil {
 		t.Skipf("symlinks unsupported: %v", err)
 	}
+
 	realBase, err := filepath.EvalSymlinks(realDir)
 	if err != nil {
 		t.Fatal(err)
@@ -176,10 +202,12 @@ func TestResolveDeepestExisting(t *testing.T) {
 	if got := ResolveDeepestExisting(filepath.Join(link, "nested")); got != filepath.Join(realBase, "nested") {
 		t.Errorf("existing leaf = %q, want %q", got, filepath.Join(realBase, "nested"))
 	}
+
 	missing := filepath.Join(link, "nested", "future.env")
 	if got := ResolveDeepestExisting(missing); got != filepath.Join(realBase, "nested", "future.env") {
 		t.Errorf("missing leaf = %q, want ancestor-resolved %q", got, filepath.Join(realBase, "nested", "future.env"))
 	}
+
 	deepMissing := filepath.Join(link, "nope", "still-nope")
 	if got := ResolveDeepestExisting(deepMissing); got != filepath.Join(realBase, "nope", "still-nope") {
 		t.Errorf("deep missing chain = %q, want %q", got, filepath.Join(realBase, "nope", "still-nope"))
@@ -194,6 +222,7 @@ func TestWriteFileAtomicCopyFileAndLinkOrCopy(t *testing.T) {
 	if err := WriteFileAtomic(src, payload, 0o644); err != nil {
 		t.Fatalf("WriteFileAtomic: %v", err)
 	}
+
 	got, err := os.ReadFile(src)
 	if err != nil || string(got) != string(payload) {
 		t.Fatalf("ReadFile(src) = (%q, %v)", got, err)
@@ -203,11 +232,13 @@ func TestWriteFileAtomicCopyFileAndLinkOrCopy(t *testing.T) {
 	if err := CopyFile(src, copied, 0o644); err != nil {
 		t.Fatalf("CopyFile: %v", err)
 	}
+
 	gotCopy, err := os.ReadFile(copied)
 	if err != nil || string(gotCopy) != string(payload) {
 		t.Fatalf("ReadFile(copied) = (%q, %v)", gotCopy, err)
 	}
 	srcInfo, _ := os.Stat(src)
+
 	copyInfo, _ := os.Stat(copied)
 	if os.SameFile(srcInfo, copyInfo) {
 		t.Fatal("CopyFile should produce an independent file, not a hardlink")
@@ -217,6 +248,7 @@ func TestWriteFileAtomicCopyFileAndLinkOrCopy(t *testing.T) {
 	if err := LinkOrCopy(src, linked, 0o644); err != nil {
 		t.Fatalf("LinkOrCopy: %v", err)
 	}
+
 	linkInfo, _ := os.Stat(linked)
 	if !os.SameFile(srcInfo, linkInfo) {
 		t.Fatal("LinkOrCopy should hardlink when on same filesystem")

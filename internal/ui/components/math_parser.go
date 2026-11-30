@@ -63,15 +63,18 @@ func mathCacheForLine(pc parser.Context, lineNum int) *mathInlineCache {
 	if pc == nil {
 		return nil
 	}
+
 	c, _ := pc.Get(mathCacheKey).(*mathInlineCache)
 	if c == nil {
 		c = &mathInlineCache{lineNum: -1}
 		pc.Set(mathCacheKey, c)
 	}
+
 	if c.lineNum != lineNum {
 		c.lineNum = lineNum
 		c.noClose = [3]int{-1, -1, -1}
 	}
+
 	return c
 }
 
@@ -83,6 +86,7 @@ func skipCodeSpan(line []byte, i int) int {
 	for i+n < len(line) && line[i+n] == '`' {
 		n++
 	}
+
 	if n == 0 {
 		return -1
 	}
@@ -95,11 +99,13 @@ func skipCodeSpan(line []byte, i int) int {
 		for j+m < len(line) && line[j+m] == '`' {
 			m++
 		}
+
 		if m == n {
 			return j + m
 		}
 		j += m
 	}
+
 	return -1
 }
 
@@ -112,13 +118,16 @@ func mathClose(line []byte, delimiter string) int {
 				continue
 			}
 		}
+
 		if bytes.HasPrefix(line[i:], []byte(delimiter)) {
 			return i
 		}
+
 		if line[i] == '\\' {
 			i++
 		}
 	}
+
 	return -1
 }
 
@@ -130,6 +139,7 @@ func (mathInlineParser) Parse(_ ast.Node, r text.Reader, pc parser.Context) ast.
 	line = bytes.TrimRight(line, "\r\n")
 	closeWith := "$"
 	width := 1
+
 	switch {
 	case bytes.HasPrefix(line, []byte(`\(`)):
 		closeWith = `\)`
@@ -139,6 +149,7 @@ func (mathInlineParser) Parse(_ ast.Node, r text.Reader, pc parser.Context) ast.
 		if prev == '$' || prev >= '0' && prev <= '9' {
 			return nil
 		}
+
 		if bytes.HasPrefix(line, []byte("$$")) {
 			width = 2
 			closeWith = "$$"
@@ -148,33 +159,42 @@ func (mathInlineParser) Parse(_ ast.Node, r text.Reader, pc parser.Context) ast.
 	}
 	lineNum, _ := r.Position()
 	slot := mathDelimiterSlot(closeWith)
+
 	cache := mathCacheForLine(pc, lineNum)
 	if cache != nil && cache.noClose[slot] >= 0 && seg.Start >= cache.noClose[slot] {
 		return nil
 	}
 	body := line[width:]
+
 	first, _ := utf8.DecodeRune(body)
 	if width == 1 && unicode.IsSpace(first) {
 		return nil
 	}
+
 	end := mathClose(body, closeWith)
 	if end < 0 {
 		if cache != nil {
 			cache.noClose[slot] = seg.Start
 		}
+
 		return nil
 	}
+
 	if end == 0 {
 		return nil
 	}
+
 	after := body[end+width:]
 	if width == 1 {
 		last, _ := utf8.DecodeLastRune(body[:end])
-		if unicode.IsSpace(last) || len(after) > 0 && (after[0] == '$' || after[0] == '_' || asciiLetter(after[0]) || after[0] >= '0' && after[0] <= '9') {
+		if unicode.IsSpace(last) ||
+			len(after) > 0 &&
+				(after[0] == '$' || after[0] == '_' || asciiLetter(after[0]) || after[0] >= '0' && after[0] <= '9') {
 			return nil
 		}
 	}
 	r.Advance(width + end + width)
+
 	return &MathInlineNode{Raw: string(body[:end])}
 }
 
@@ -185,12 +205,14 @@ func (mathBlockParser) CanInterruptParagraph() bool { return true }
 func (mathBlockParser) CanAcceptIndentedLine() bool { return false }
 func (mathBlockParser) Open(_ ast.Node, r text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	line, _ := r.PeekLine()
+
 	pos := pc.BlockOffset()
 	if pos < 0 {
 		return nil, parser.NoChildren
 	}
 	trimmed := bytes.TrimSpace(line[pos:])
 	closeWith := "$$"
+
 	switch {
 	case bytes.HasPrefix(trimmed, []byte("$$")):
 	case bytes.HasPrefix(trimmed, []byte(`\[`)):
@@ -198,20 +220,24 @@ func (mathBlockParser) Open(_ ast.Node, r text.Reader, pc parser.Context) (ast.N
 	default:
 		return nil, parser.NoChildren
 	}
+
 	body := trimmed[2:]
 	if len(body) == 0 {
 		r.AdvanceToEOL()
 		return &MathBlockNode{closeWith: closeWith}, parser.NoChildren
 	}
+
 	end := mathClose(body, closeWith)
 	if end >= 0 {
 		if len(bytes.TrimSpace(body[end+2:])) != 0 || end == 0 {
 			return nil, parser.NoChildren
 		}
 		r.AdvanceToEOL()
+
 		return &MathBlockNode{Raw: string(bytes.TrimSpace(body[:end]))}, parser.NoChildren
 	}
 	r.AdvanceToEOL()
+
 	return &MathBlockNode{closeWith: closeWith, parts: []string{string(body)}}, parser.NoChildren
 }
 func (mathBlockParser) Continue(n ast.Node, r text.Reader, _ parser.Context) parser.State {
@@ -222,15 +248,18 @@ func (mathBlockParser) Continue(n ast.Node, r text.Reader, _ parser.Context) par
 	line, _ := r.PeekLine()
 	r.AdvanceToEOL()
 	clean := bytes.TrimRight(line, "\r\n")
+
 	noTrail := bytes.TrimRight(clean, " \t")
 	if end := mathClose(noTrail, node.closeWith); end >= 0 && end+len(node.closeWith) == len(noTrail) {
 		if before := bytes.TrimRight(noTrail[:end], " \t"); len(before) > 0 {
 			node.parts = append(node.parts, string(before))
 		}
 		node.closeWith = ""
+
 		return parser.Close
 	}
 	node.parts = append(node.parts, string(clean))
+
 	return parser.Continue | parser.NoChildren
 }
 func (mathBlockParser) Close(n ast.Node, _ text.Reader, _ parser.Context) {

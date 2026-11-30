@@ -33,7 +33,9 @@ func (r *Registry) registerProviderCommands() {
 
 func (r *Registry) handleProviders(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("/providers does not accept arguments (run /providers to browse and manage configured providers)")
+		return fmt.Errorf(
+			"/providers does not accept arguments (run /providers to browse and manage configured providers)",
+		)
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
@@ -41,11 +43,13 @@ func (r *Registry) handleProviders(args []string) error {
 			return providersBrowser(providersBrowserProps{slotID: slotID})
 		},
 	})
+
 	return nil
 }
 
 func providerStatusBadge(status string) trail.Node {
 	badge := uicomponents.BadgeProps{Icon: "○", Tone: uicomponents.ToneMuted}
+
 	switch status {
 	case "active":
 		badge.Icon, badge.Tone = "✔", uicomponents.ToneSuccess
@@ -54,6 +58,7 @@ func providerStatusBadge(status string) trail.Node {
 	case "missing_auth", "expired_auth", "invalid_auth", "invalid_config":
 		badge.Icon, badge.Tone = "⚠", uicomponents.ToneWarning
 	}
+
 	return uicomponents.Badge(badge)
 }
 
@@ -101,6 +106,7 @@ func providerScopeRank(p api.WorkspaceProvider) int {
 	if idx := slices.Index(providerScopeOrder, name); idx >= 0 {
 		return idx
 	}
+
 	return len(providerScopeOrder)
 }
 
@@ -111,8 +117,10 @@ func providerGroupOrders(providers []api.WorkspaceProvider) []api.WorkspaceProvi
 		if rank := providerScopeRank(a) - providerScopeRank(b); rank != 0 {
 			return rank
 		}
+
 		return strings.Compare(a.Name, b.Name)
 	})
+
 	return ordered
 }
 
@@ -120,6 +128,7 @@ func providerRowStatus(p api.WorkspaceProvider) string {
 	if p.Shadowed && !p.Enabled {
 		return "Disabled (shadow)"
 	}
+
 	return providerStatusLabel(p.Status)
 }
 
@@ -127,9 +136,11 @@ func providerModelCount(models []api.ProviderModelInfo) string {
 	if models == nil {
 		return ""
 	}
+
 	if len(models) == 1 {
 		return "1 model"
 	}
+
 	return fmt.Sprintf("%d models", len(models))
 }
 
@@ -137,14 +148,17 @@ func providerModelCount(models []api.ProviderModelInfo) string {
 // live in, taken from the first provider in the group.
 func providerScopeHeading(p api.WorkspaceProvider) string {
 	title := providerScopeName(p)
+
 	manifest := strings.TrimSpace(p.Path)
 	if manifest == "" {
 		return title
 	}
+
 	dir := path.Dir(filepath.ToSlash(manifest))
 	if dir == "." || dir == "/" || dir == "" {
 		return title
 	}
+
 	return title + " · " + components.ShortenHomePath(filepath.FromSlash(dir))
 }
 
@@ -154,6 +168,7 @@ func providerByName(list []api.WorkspaceProvider, name string) api.WorkspaceProv
 			return p
 		}
 	}
+
 	return api.WorkspaceProvider{Name: name}
 }
 
@@ -185,6 +200,7 @@ type providersScreenProps struct {
 
 var providersBrowser = trail.FC("ProvidersBrowser", func(props providersBrowserProps) trail.Node {
 	common := styles.UseCommon()
+
 	return flight.Stack(flight.StackProps{
 		InitialRoute: providerRoute{pane: providersPaneBrowser},
 		RenderRoute: func(route flight.Route) trail.Node {
@@ -210,11 +226,14 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		if c == nil {
 			st.RemoveSlot(props.slotID)
 			st.AppendNotice("Client unavailable.")
+
 			return
 		}
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+
 			list, err := c.ListWorkspaceProviders(ctx)
 			if err != nil {
 				setNotice("Failed to load providers: " + err.Error())
@@ -232,6 +251,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		setBusy(key)
 		goMCPBackground(func() {
 			defer setBusy("")
+
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			fn(ctx, setNotice)
@@ -252,6 +272,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			}
 			setProviders(list)
 			refreshProviderWorkspaceContext(st, ctx)
+
 			state := "enabled"
 			if target {
 				state = "disabled"
@@ -269,6 +290,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		goMCPBackground(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+
 			list, err := c.ListWorkspaceProviders(ctx)
 			if err != nil {
 				return
@@ -292,24 +314,28 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		setNotice("")
 		nav.Push(providerRoute{pane: pane, provider: provider})
 	}
-	missing := route.provider != "" && !slices.ContainsFunc(providers(), func(p api.WorkspaceProvider) bool { return p.Name == route.provider })
+	missing := route.provider != "" &&
+		!slices.ContainsFunc(providers(), func(p api.WorkspaceProvider) bool { return p.Name == route.provider })
 	kitex.UseEffect(func() {
 		if missing {
 			nav.Pop()
 		}
 	}, []any{route, missing})
+
 	if missing {
 		return nil
 	}
 	updateModels := func(remove []string, add []api.ProviderModelRequest, defaultModel, message string) {
 		runBusy("models:"+live.Name, func(ctx context.Context, report func(string)) {
 			req := api.UpdateProviderModelsRequest{DefaultModel: defaultModel, DefaultSet: defaultModel != ""}
+
 			for _, m := range live.Models {
 				if !slices.Contains(remove, m.ID) {
 					req.Models = append(req.Models, api.ProviderModelRequest(m))
 				}
 			}
 			req.Models = append(req.Models, add...)
+
 			list, err := c.UpdateProviderModels(ctx, live.Name, req)
 			if err != nil {
 				prefix := "Failed to update models: "
@@ -317,16 +343,19 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 					prefix = "Failed to add models: "
 				}
 				report(prefix + err.Error())
+
 				return
 			}
 			setProviders(list)
 			refreshProviderWorkspaceContext(st, ctx)
 			report(message)
+
 			if route.pane == providersPaneCatalog {
 				popAfterSave()
 			}
 		})
 	}
+
 	switch route.pane {
 	case providersPaneModels:
 		return providersModelsPane(providersModelsPaneProps{
@@ -356,7 +385,10 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 			onCreated: func(created api.WorkspaceProvider, verdict string) {
 				st.RemoveSlot(props.slotID)
 				refreshProviderWorkspaceContext(st, context.Background())
-				st.AppendCommandOutput("/providers", "Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".")
+				st.AppendCommandOutput(
+					"/providers",
+					"Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".",
+				)
 				st.AppendSkippedPresetAliasNotices(created.SkippedPresetAliases)
 			},
 		})
@@ -368,12 +400,14 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 				break
 			}
 		}
+
 		return modelAliasEditorSlot(modelAliasEditorSlotProps{
 			ProviderName: live.Name,
 			ModelID:      route.model,
 			ModelName:    name,
 			onDone: func(message string, err error) {
 				refetchProviders()
+
 				if err != nil {
 					setNotice(err.Error())
 					return
@@ -406,6 +440,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	if loading() {
 		return loadingHint("Loading providers…")
 	}
+
 	if c == nil {
 		return nil
 	}
@@ -414,6 +449,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 		st.RemoveSlot(props.slotID)
 		st.AppendCommandOutput("/providers", "Exited /providers command")
 	}
+
 	addProvider := func() { open(providersPaneAdd, "") }
 	if len(providers()) == 0 {
 		return emptyProviderList(emptyProviderListProps{notice: notice(), add: addProvider, close: closeBrowser})
@@ -424,6 +460,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	options := make([]uicomponents.Option, len(listed))
 	statusWidth := len("Disabled (shadow)") + 2
 	countWidth := len("10 models")
+
 	for i, p := range listed {
 		scope := providerScopeName(p)
 		if _, seen := headings[scope]; !seen {
@@ -455,7 +492,11 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 	}
 	pickerProps.Footer = func(opt uicomponents.Option) string {
 		p := providerByName(listed, opt.Value)
-		fields := slices.DeleteFunc([]string{p.Type, p.Account, p.Endpoint}, func(field string) bool { return field == "" })
+		fields := slices.DeleteFunc(
+			[]string{p.Type, p.Account, p.Endpoint},
+			func(field string) bool { return field == "" },
+		)
+
 		return strings.Join(fields, " · ")
 	}
 	pickerProps.GroupLabel = func(opt uicomponents.Option) string {
@@ -464,6 +505,7 @@ var providersScreen = trail.FC("ProvidersScreen", func(props providersScreenProp
 				return headings[providerScopeName(p)]
 			}
 		}
+
 		return ""
 	}
 	// The browser stays unfiltered so printable keys reach the actions below,
@@ -507,6 +549,7 @@ var emptyProviderList = trail.FC("EmptyProviderList", func(props emptyProviderLi
 		{Keys: []string{"a", "n"}, Label: "Add provider", OnPress: props.add},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.close},
 	}, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title:    "Manage model providers",
 		Notice:   firstNonEmpty(props.notice, "No providers configured. Press a to add one."),

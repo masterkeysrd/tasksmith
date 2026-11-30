@@ -96,6 +96,7 @@ func TestStoreProviderSelectors(t *testing.T) {
 
 		notice, _ := (*items)[0].Data.(store.NoticeData)
 		parts := []string{hint, sess.ID, (*queue)[0].ID, notice.Text}
+
 		return trail.Text(strings.Join(parts, " "))
 	})
 
@@ -108,6 +109,7 @@ func TestStoreProviderSelectors(t *testing.T) {
 		if store.Use() == store.Default() {
 			return trail.Text("default")
 		}
+
 		return trail.Text("unexpected instance")
 	})
 

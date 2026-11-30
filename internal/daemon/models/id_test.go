@@ -20,9 +20,11 @@ func TestIDProviderName(t *testing.T) {
 		if got := tc.id.Provider(); got != tc.provider {
 			t.Errorf("ID(%q).Provider() = %q, want %q", tc.id, got, tc.provider)
 		}
+
 		if got := tc.id.Name(); got != tc.name {
 			t.Errorf("ID(%q).Name() = %q, want %q", tc.id, got, tc.name)
 		}
+
 		if got := tc.id.Valid(); got != tc.valid {
 			t.Errorf("ID(%q).Valid() = %v, want %v", tc.id, got, tc.valid)
 		}

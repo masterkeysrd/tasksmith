@@ -31,6 +31,7 @@ type panelStyles struct {
 
 func newPanelStyles(s *theme.Scheme) panelStyles {
 	common := styles.NewCommon(s)
+
 	return panelStyles{
 		Outer: common.Panel,
 		Header: common.Row.
@@ -49,6 +50,7 @@ func newPanelStyles(s *theme.Scheme) panelStyles {
 
 var Panel = trail.FCC("Panel", func(props PanelProps) trail.Node {
 	st := styles.Use(newPanelStyles)
+
 	outer := st.Outer
 	if props.OuterStyle != nil {
 		outer = *props.OuterStyle

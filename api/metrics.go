@@ -96,6 +96,7 @@ func (c UsageCache) HitRate() float64 {
 	if c.InputTokens <= 0 {
 		return 0
 	}
+
 	return float64(c.CacheReadTokens) / float64(c.InputTokens)
 }
 

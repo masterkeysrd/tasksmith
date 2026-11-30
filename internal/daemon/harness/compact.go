@@ -40,7 +40,8 @@ type StaticContext struct {
 
 // Total returns the sum of all static context token buckets.
 func (s StaticContext) Total() int {
-	return s.SystemPrompt + s.ContextFiles + s.SystemTools + s.CustomTools + s.MCPTools + s.Skills + s.Subagents + s.Rules
+	return s.SystemPrompt + s.ContextFiles + s.SystemTools + s.CustomTools +
+		s.MCPTools + s.Skills + s.Subagents + s.Rules
 }
 
 // Breakdown converts StaticContext into an api.ContextBreakdown.
@@ -97,6 +98,7 @@ func estimateBlockTokens(b message.Block) int {
 		if desc.ByteSize > 0 {
 			return min(16384, max(1024, int(desc.ByteSize/256)))
 		}
+
 		return 2048
 	case *message.AudioBlock:
 		return 1024
@@ -110,10 +112,12 @@ func estimateMessageTokens(msg message.Message) int {
 	if msg == nil {
 		return 0
 	}
+
 	total := 0
 	for _, b := range msg.GetContent() {
 		total += estimateBlockTokens(b)
 	}
+
 	if toolMsg, ok := msg.(*message.Tool); ok {
 		total += estimateTokens(toolMsg.Name)
 		if toolMsg.StructuredContent != nil {
@@ -122,6 +126,7 @@ func estimateMessageTokens(msg message.Message) int {
 			}
 		}
 	}
+
 	return total
 }
 
@@ -132,12 +137,14 @@ func CompactionTriggerTokens(limits models.Limits) (reserveTokens, triggerTokens
 	if contextLimit <= 0 {
 		contextLimit = 128000
 	}
+
 	outputLimit := limits.Output
 	if outputLimit <= 0 {
 		outputLimit = 16384
 	}
 
 	outputReserve := min(outputLimit, 32000)
+
 	safetyMargin := int(float64(contextLimit) * 0.03)
 	if safetyMargin < 8000 {
 		safetyMargin = 8000
@@ -147,6 +154,7 @@ func CompactionTriggerTokens(limits models.Limits) (reserveTokens, triggerTokens
 
 	reserveTokens = outputReserve + safetyMargin
 	triggerTokens = max(contextLimit-reserveTokens, 0)
+
 	return reserveTokens, triggerTokens
 }
 
@@ -166,10 +174,12 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 		return messageEstimate{}
 	}
 	var structured any
+
 	var name string
 	if tool, ok := msg.(*message.Tool); ok {
 		structured, name = tool.StructuredContent, tool.Name
 	}
+
 	summary := msg.Role() == message.RoleUser && SystemKindOf(msg) == SystemKindCompaction
 	if prior.valid && prior.role == msg.Role() && prior.name == name && prior.summary == summary &&
 		reflect.DeepEqual(prior.content, msg.GetContent()) && reflect.DeepEqual(prior.structured, structured) {
@@ -179,19 +189,23 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 	next := messageEstimate{name: name, role: msg.Role(), summary: summary}
 	for _, block := range msg.GetContent() {
 		count := estimateBlockTokens(block)
+
 		next.tokens += count
 		if _, ok := block.(*message.ToolCall); ok {
 			next.tools += count
 		}
 	}
+
 	if tool, ok := msg.(*message.Tool); ok {
 		next.tokens += estimateTokens(name)
+
 		if structured != nil {
 			data, err := tool.CanonicalStructuredContent()
 			if err != nil {
 				return next
 			}
 			next.tokens += estimateTokens(string(data))
+
 			dst := reflect.New(reflect.TypeOf(structured))
 			if err := json.Unmarshal(data, dst.Interface()); err != nil {
 				return next
@@ -204,6 +218,7 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 	if content != nil {
 		next.content = make(message.Content, len(content))
 	}
+
 	for i, block := range content {
 		switch b := block.(type) {
 		case nil:
@@ -224,6 +239,7 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 			if err != nil {
 				return next
 			}
+
 			var cloned message.Content
 			if err := json.Unmarshal(data, &cloned); err != nil || len(cloned) != 1 {
 				return next
@@ -232,6 +248,7 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 		}
 	}
 	next.valid = reflect.DeepEqual(next.content, content) && reflect.DeepEqual(next.structured, structured)
+
 	return next
 }
 
@@ -260,6 +277,7 @@ func contextFromEstimates(static StaticContext, state State, limits models.Limit
 	if contextLimit <= 0 {
 		contextLimit = 128000
 	}
+
 	outputLimit := limits.Output
 	if outputLimit <= 0 {
 		outputLimit = 16384
@@ -291,11 +309,14 @@ func contextFromEstimates(static StaticContext, state State, limits models.Limit
 	// Locate the latest Assistant message with valid TokenMetrics
 	lastAsstIdx := -1
 	var lastAsst *message.Assistant
+
 	for i, v := range slices.Backward(state.Messages) {
 		if asst, ok := v.(*message.Assistant); ok && asst != nil {
-			if asst.Metrics != nil && (asst.Metrics.TotalTokens > 0 || (asst.Metrics.Tokens.Input+asst.Metrics.Tokens.Output) > 0) {
+			if asst.Metrics != nil &&
+				(asst.Metrics.TotalTokens > 0 || (asst.Metrics.Tokens.Input+asst.Metrics.Tokens.Output) > 0) {
 				lastAsstIdx = i
 				lastAsst = asst
+
 				break
 			}
 		}
@@ -325,11 +346,13 @@ func contextFromEstimates(static StaticContext, state State, limits models.Limit
 	if cachedTokens > usedTokens {
 		usedTokens = cachedTokens
 	}
+
 	if lastAsstIdx < 0 && state.Context.UsedTokens > usedTokens {
 		usedTokens = state.Context.UsedTokens
 	}
 
 	var summaryTokens, userTokens, agentTokens, toolTokens int
+
 	if rawConversationEstimate > 0 {
 		convUsed := max(0, usedTokens-staticTotal)
 		scale := float64(convUsed) / float64(rawConversationEstimate)
@@ -389,6 +412,7 @@ func extractUserRequests(messages message.MessageList) []string {
 					}
 				}
 			}
+
 			break
 		}
 	}
@@ -399,9 +423,11 @@ func extractUserRequests(messages message.MessageList) []string {
 		if !ok || u == nil {
 			continue
 		}
+
 		if SystemKindOf(u) != "" {
 			continue
 		}
+
 		text := strings.TrimSpace(u.GetContent().Text())
 		if text != "" {
 			userRequests = append(userRequests, text)
@@ -425,21 +451,25 @@ func splitEntryCompactionMessages(msgs message.MessageList, trigger string) (his
 		return msgs, nil
 	}
 	lastAsstIdx := -1
+
 	for i, m := range slices.Backward(msgs) {
 		if _, ok := m.(*message.Assistant); ok {
 			lastAsstIdx = i
 			break
 		}
 	}
+
 	if lastAsstIdx <= 0 || lastAsstIdx == len(msgs)-1 {
 		return msgs, nil
 	}
+
 	for _, m := range msgs[lastAsstIdx+1:] {
 		if _, isTool := m.(*message.Tool); isTool {
 			// Mid-turn after tools: tool results cannot be separated from their Assistant tool_call.
 			return msgs, nil
 		}
 	}
+
 	return msgs[:lastAsstIdx+1], msgs[lastAsstIdx+1:]
 }
 
@@ -449,22 +479,32 @@ func formatTodos(todos []api.TodoItem) string {
 		return "- (none)"
 	}
 	var sb strings.Builder
+
 	for i, t := range todos {
 		if i > 0 {
 			sb.WriteString("\n")
 		}
 		fmt.Fprintf(&sb, "- [%s] %s", t.Status, t.Content)
 	}
+
 	return sb.String()
 }
 
 // buildContextSummaryMessage creates the synthetic <context_summary> message replacing state.Messages.
-func buildContextSummaryMessage(userRequests []string, todos []api.TodoItem, summary string, trigger string, focus string, hasTrailing bool) message.Message {
+func buildContextSummaryMessage(
+	userRequests []string,
+	todos []api.TodoItem,
+	summary string,
+	trigger string,
+	focus string,
+	hasTrailing bool,
+) message.Message {
 	var sb strings.Builder
 	sb.WriteString("<context_summary>\n")
 	sb.WriteString("The conversation history prior to this point was compacted to free context window space.\n\n")
 
 	sb.WriteString("# User Requests (Chronological)\n")
+
 	if len(userRequests) == 0 {
 		sb.WriteString("1. (none)\n")
 	} else {
@@ -483,7 +523,11 @@ func buildContextSummaryMessage(userRequests []string, todos []api.TodoItem, sum
 	sb.WriteString("\n</context_summary>")
 
 	if trigger == "auto" && !hasTrailing {
-		sb.WriteString("\n\nContinue working on the latest user request above from the current state without asking for confirmation or repeating completed steps.")
+		sb.WriteString(
+			"\n\n" +
+				"Continue working on the latest user request above from the current state without asking " +
+				"for confirmation or repeating completed steps.",
+		)
 	}
 
 	meta := map[string]any{
@@ -537,6 +581,7 @@ func NewCompactionNode(cfg CompactionNodeConfig) *CompactionNode {
 // Execute performs in-chat summarization and atomically replaces state.Messages with <context_summary>.
 func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Command[State], error) {
 	focus := ""
+
 	trigger := "auto"
 	if state.PendingCompaction != nil {
 		trigger = "manual"
@@ -563,6 +608,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 	messages = append(messages, history...)
 
 	var buf strings.Builder
+
 	compactCtx := struct{ Focus string }{
 		Focus: strings.TrimSpace(focus),
 	}
@@ -581,6 +627,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 		Purpose: api.PurposeCompaction,
 	})
 	messages = hydrateMessagesForLLM(n.media, n.modelInfo, messages)
+
 	resp, err := model.Invoke(compactCtxScope, messages)
 	if err != nil {
 		return nil, fmt.Errorf("harness: invoke compaction llm: %w", err)
@@ -590,6 +637,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 	if resp != nil {
 		summaryText = strings.TrimSpace(resp.GetContent().Text())
 	}
+
 	if summaryText == "" {
 		return nil, fmt.Errorf("harness: compaction returned empty summary")
 	}

@@ -17,7 +17,14 @@ import (
 const GitHubCopilotName = "github-copilot"
 
 func newCopilotCLI(dir string) (auth.VendorCLI, error) {
-	return auth.NewVendorCLI("copilot", "COPILOT_HOME", dir, "COPILOT_DISABLE_KEYTAR=1", "COPILOT_PLUGIN_DIR_ONLY=true", "USE_TGREP=false")
+	return auth.NewVendorCLI(
+		"copilot",
+		"COPILOT_HOME",
+		dir,
+		"COPILOT_DISABLE_KEYTAR=1",
+		"COPILOT_PLUGIN_DIR_ONLY=true",
+		"USE_TGREP=false",
+	)
 }
 
 var copilotOAuth = auth.NewCLISessionStore(auth.CLISessionConfig[*loomcopilot.Provider]{
@@ -38,13 +45,19 @@ func NewCopilot(name string, credentials *auth.Config, hasOverrides bool) (*loom
 	if err := requireBrowserOAuth(GitHubCopilotName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
+
 	return copilotOAuth.SharedRuntime()
 }
 
 func copilotRuntime(cli auth.VendorCLI) copilot.SpawnedStdioConnection {
 	return copilot.SpawnedStdioConnection{
-		Path:             cli.Executable,
-		Args:             []string{"--disable-builtin-mcps", "--no-custom-instructions", "--no-bash-env", "--sync-session=off"},
+		Path: cli.Executable,
+		Args: []string{
+			"--disable-builtin-mcps",
+			"--no-custom-instructions",
+			"--no-bash-env",
+			"--sync-session=off",
+		},
 		Env:              cli.Env,
 		BaseDirectory:    cli.ProfileDir,
 		WorkingDirectory: cli.WorkDir,
@@ -62,10 +75,12 @@ func copilotLoginCompatible(ctx context.Context, cli auth.VendorCLI) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	client, err := startCopilotAuthClient(probeCtx, cli)
 	cancel()
+
 	if err != nil {
 		return err
 	}
 	client.ForceStop()
+
 	return copilotLogin(ctx, cli)
 }
 
@@ -73,6 +88,7 @@ func copilotLogin(ctx context.Context, cli auth.VendorCLI) error {
 	if err := cli.Command(ctx, "--no-auto-update", "login", "--web-flow").Run(); err != nil {
 		return auth.VendorAuthError(ctx, "GitHub Copilot", "login")
 	}
+
 	return nil
 }
 
@@ -83,6 +99,7 @@ func copilotAccount(ctx context.Context, cli auth.VendorCLI) (string, bool, erro
 	}
 	defer client.ForceStop()
 	account, _, err := readCopilotAccount(ctx, client)
+
 	return account, account != "", err
 }
 
@@ -92,13 +109,16 @@ func copilotLogout(ctx context.Context, cli auth.VendorCLI) (bool, error) {
 		return false, err
 	}
 	defer client.ForceStop()
+
 	_, identity, err := readCopilotAccount(ctx, client)
 	if err != nil || identity == nil {
 		return false, err
 	}
+
 	if _, err := client.RPC.Account.Logout(ctx, &rpc.AccountLogoutRequest{AuthInfo: identity}); err != nil {
 		return false, auth.VendorAuthError(ctx, "GitHub Copilot", "logout")
 	}
+
 	return true, nil
 }
 
@@ -110,11 +130,17 @@ func startCopilotAuthClient(ctx context.Context, cli auth.VendorCLI) (*copilot.C
 	})
 	if err := client.Start(ctx); err != nil {
 		client.ForceStop()
+
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return nil, errors.New("GitHub Copilot auth runtime failed to start; check that the installed Copilot CLI is compatible with the TaskSmith SDK")
+
+		return nil, errors.New(
+			"GitHub Copilot auth runtime failed to start; check that the installed Copilot CLI is " +
+				"compatible with the TaskSmith SDK",
+		)
 	}
+
 	return client, nil
 }
 
@@ -125,6 +151,7 @@ func readCopilotAccount(ctx context.Context, client *copilot.Client) (string, rp
 	if err != nil {
 		return "", nil, auth.VendorAuthError(ctx, "GitHub Copilot", "auth status")
 	}
+
 	return parseCopilotAccount(*status)
 }
 
@@ -132,23 +159,29 @@ func parseCopilotAccount(status copilot.GetAuthStatusResponse) (string, rpc.Auth
 	if !status.IsAuthenticated {
 		return "", nil, nil
 	}
+
 	if status.AuthType == nil {
 		return "", nil, errors.New("GitHub Copilot returned an invalid authentication type")
 	}
+
 	kind := rpc.AuthInfoType(*status.AuthType)
 	if kind != rpc.AuthInfoTypeUser && kind != rpc.AuthInfoTypeAccount {
 		return "", nil, nil
 	}
+
 	if status.Login == nil || len(*status.Login) > 39 || !copilotLoginPattern.MatchString(*status.Login) {
 		return "", nil, errors.New("GitHub Copilot returned an invalid account login")
 	}
+
 	if status.Host == nil || !validCopilotAccountHost(*status.Host) {
 		return "", nil, errors.New("GitHub Copilot returned an invalid account host")
 	}
+
 	login, host := *status.Login, *status.Host
 	if kind == rpc.AuthInfoTypeAccount {
 		return login, rpc.AccountAuthInfo{Host: host, Login: login}, nil
 	}
+
 	return login, rpc.UserAuthInfo{Host: host, Login: login}, nil
 }
 
@@ -157,6 +190,7 @@ func validCopilotAccountHost(host string) bool {
 		host = "https://" + host
 	}
 	u, err := url.Parse(host)
+
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil &&
 		(u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == ""
 }

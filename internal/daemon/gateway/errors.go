@@ -33,15 +33,18 @@ func formatProviderError(err error) error {
 				if openaiErr.Code != "" {
 					parts = append(parts, fmt.Sprintf("code: %s", openaiErr.Code))
 				}
+
 				if openaiErr.Param != "" {
 					parts = append(parts, fmt.Sprintf("param: %s", openaiErr.Param))
 				}
 				detail = strings.Join(parts, ", ")
 			}
+
 			if detail == "" {
 				detail = strings.TrimSpace(openaiErr.RawJSON())
 			}
 		}
+
 		if detail != "" && !strings.Contains(err.Error(), detail) {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
@@ -50,6 +53,7 @@ func formatProviderError(err error) error {
 	var anthropicErr *anthropic.Error
 	if errors.As(err, &anthropicErr) && anthropicErr != nil {
 		var detail string
+
 		raw := strings.TrimSpace(anthropicErr.RawJSON())
 		if raw != "" {
 			var parsed struct {
@@ -66,10 +70,12 @@ func formatProviderError(err error) error {
 					detail = parsed.Message
 				}
 			}
+
 			if detail == "" {
 				detail = raw
 			}
 		}
+
 		if detail != "" && !strings.Contains(err.Error(), detail) {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
@@ -90,15 +96,18 @@ func errorEnrichingLLMMiddleware(readQuota quotaReader, inst *providerInstance, 
 				formatted := wrapProviderAuthError(inst, observer, formatProviderError(err))
 				return nil, enrichRateLimit(ctx, formatted, readQuota)
 			}
+
 			if resp == nil {
 				return nil, nil
 			}
 			wrappedStream := func(yield func(message.AssistantChunk, error) bool) {
 				hadError := false
+
 				for chunk, sErr := range resp {
 					if sErr != nil {
 						hadError = true
 						formatted := wrapProviderAuthError(inst, observer, formatProviderError(sErr))
+
 						enriched := enrichRateLimit(ctx, formatted, readQuota)
 						if !yield(chunk, enriched) {
 							return
@@ -109,10 +118,12 @@ func errorEnrichingLLMMiddleware(readQuota quotaReader, inst *providerInstance, 
 						}
 					}
 				}
+
 				if !hadError && ctx.Err() == nil && observer != nil && inst != nil {
 					observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 				}
 			}
+
 			return wrappedStream, nil
 		}
 	}
@@ -125,9 +136,11 @@ func errorEnrichingDecisionMiddleware(inst *providerInstance, observer AuthObser
 			if err != nil {
 				return nil, wrapProviderAuthError(inst, observer, formatProviderError(err))
 			}
+
 			if observer != nil && inst != nil {
 				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 			}
+
 			return resp, nil
 		}
 	}
@@ -140,9 +153,11 @@ func errorEnrichingEmbeddingMiddleware(inst *providerInstance, observer AuthObse
 			if err != nil {
 				return nil, wrapProviderAuthError(inst, observer, formatProviderError(err))
 			}
+
 			if observer != nil && inst != nil {
 				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
 			}
+
 			return resp, nil
 		}
 	}

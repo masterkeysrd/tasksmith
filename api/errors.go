@@ -73,6 +73,7 @@ func (e *Error) DetailString(key string) string {
 		return ""
 	}
 	s, _ := e.Details[key].(string)
+
 	return s
 }
 
@@ -92,6 +93,7 @@ func (e *Error) DetailStrings(key string) []string {
 			}
 			out[i] = s
 		}
+
 		return out
 	default:
 		return nil
@@ -102,5 +104,6 @@ func (e *Error) CapabilityMismatch() (model string, missing []string, ok bool) {
 	if e == nil || e.Code != ErrCodeCapabilityMismatch {
 		return "", nil, false
 	}
+
 	return e.DetailString("model"), e.DetailStrings("missing_modalities"), true
 }

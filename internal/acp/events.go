@@ -36,6 +36,7 @@ func (t *translation) announcement(sess *api.Session) sdk.SessionUpdate {
 	state := sdk.StateUpdate{
 		Running: &sdk.StateUpdateRunning{},
 	}
+
 	if sess.Status == api.StatusIdle {
 		idle := t.idle
 		if idle == nil {
@@ -51,6 +52,7 @@ func (t *translation) announcement(sess *api.Session) sdk.SessionUpdate {
 	update := childState(sdk.SessionId(t.childID), state)
 	update.SubagentUpdate.Title = sdk.PatchSet(sess.Title)
 	update.SubagentUpdate.Cwd = sdk.PatchSet(t.cwd)
+
 	return update
 }
 
@@ -86,6 +88,7 @@ func (t *translation) finish(payload api.EventPayload) *sdk.SessionUpdate {
 	}
 
 	update := childState(sdk.SessionId(t.childID), sdk.StateUpdate{Idle: t.idle})
+
 	return &update
 }
 
@@ -107,12 +110,14 @@ func (t *translation) display(id string, event api.EventPayload) []sdk.SessionUp
 		return t.entry(p.Entry, false)
 	case api.StatusChangedEvent:
 		var updates []sdk.SessionUpdate
+
 		if p.Status == api.StatusExecuting {
 			for callID := range t.calls {
 				updates = append(updates, sdk.UpdateToolCall(sdk.ToolCallId(callID),
 					sdk.WithUpdateStatus(sdk.ToolCallStatusInProgress)))
 			}
 		}
+
 		return updates
 	case api.TodosUpdatedEvent:
 		update = t.plan(p.Todos)
@@ -120,6 +125,7 @@ func (t *translation) display(id string, event api.EventPayload) []sdk.SessionUp
 		if p.Session.ID != id {
 			return nil
 		}
+
 		info := &sdk.SessionSessionInfoUpdate{Title: sdk.PatchSet(p.Session.Title)}
 		if !p.Session.UpdatedAt.IsZero() {
 			info.UpdatedAt = sdk.PatchSet(p.Session.UpdatedAt.Format(time.RFC3339))
@@ -131,6 +137,7 @@ func (t *translation) display(id string, event api.EventPayload) []sdk.SessionUp
 		update.UsageUpdate = new(t.usage)
 	case api.UsageUpdatedEvent:
 		total := p.Usage.Totals
+
 		t.usage.Cost = nil
 		if total.CostNano != 0 || total.Calls > total.QuotaCalls+total.UnpricedCalls {
 			t.usage.Cost = &sdk.Cost{
@@ -211,11 +218,13 @@ func (t *translation) plan(items []api.TodoItem) sdk.SessionUpdate {
 	if t.caps.Plan == nil {
 		return sdk.UpdatePlan(entries...)
 	}
+
 	if len(entries) == 0 {
 		return sdk.SessionUpdate{
 			PlanRemoved: &sdk.SessionUpdatePlanRemoved{PlanId: "todos"},
 		}
 	}
+
 	return sdk.SessionUpdate{
 		PlanUpdate: &sdk.SessionPlanUpdate{Plan: sdk.NewPlanUpdateContentItems("todos", entries)},
 	}
@@ -247,6 +256,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			id = sdk.CompactionId(e.ID)
 		}
 		t.compaction = ""
+
 		summary := sdk.TextBlock(rec.Summary)
 		if rec.Summary != "" {
 			out = append(out, sdk.SessionUpdate{
@@ -256,6 +266,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 				},
 			})
 		}
+
 		return append(out, sdk.SessionUpdate{
 			CompactionUpdate: &sdk.SessionCompactionUpdate{
 				CompactionId: id,
@@ -264,6 +275,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			},
 		})
 	}
+
 	if !replay && e.Mode != nil && e.Mode.To != "" {
 		out = append(out, sdk.SessionUpdate{
 			CurrentModeUpdate: &sdk.SessionCurrentModeUpdate{CurrentModeId: sdk.SessionModeId(e.Mode.To)},
@@ -274,6 +286,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 		if replay {
 			out = append(out, sdk.UpdateUserMessageText("!"+rec.Command))
 		}
+
 		return append(out, sdk.UpdateAgentMessageText(fmt.Sprintf("%s\n(exit %d)", rec.Output, rec.ExitCode)))
 	}
 
@@ -281,6 +294,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 	if m == nil {
 		return
 	}
+
 	if m.Role == api.RoleTool {
 		return t.result(m)
 	}
@@ -288,6 +302,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 	for _, b := range m.Content {
 		if c := b.ToolCall; c != nil {
 			t.calls[c.ID] = c
+
 			opts := []sdk.ToolCallStartOpt{
 				sdk.WithStartName(c.Name),
 				sdk.WithStartKind(kind(c.Name)),
@@ -302,12 +317,14 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 
 			id := sdk.ToolCallId(c.ID)
 			out = append(out, sdk.StartToolCall(id, c.Name, opts...))
+
 			continue
 		}
 
 		if !replay && m.Role == api.RoleUser {
 			continue
 		}
+
 		if !replay && m.Role == api.RoleAssistant {
 			switch b.Type {
 			case api.BlockText:
@@ -315,6 +332,7 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			case api.BlockReasoning:
 				b.Text = t.remaining(b.Text, &t.streamedReasoning)
 			}
+
 			if b.Text == "" {
 				continue
 			}
@@ -342,12 +360,14 @@ func (t *translation) remaining(text string, delivered *int) string {
 	if *delivered == 0 {
 		return text
 	}
+
 	if !t.journalOnly {
 		return ""
 	}
 
 	n := min(len(text), *delivered)
 	*delivered -= n
+
 	return text[n:]
 }
 
@@ -359,11 +379,13 @@ func (t *translation) result(m *api.Message) (out []sdk.SessionUpdate) {
 
 	opts := []sdk.ToolCallUpdateOpt{sdk.WithUpdateStatus(status)}
 	var content []sdk.ToolCallContent
+
 	for _, b := range m.Content {
 		if b.Text != "" {
 			content = append(content, sdk.ToolContent(sdk.TextBlock(b.Text)))
 		}
 	}
+
 	if len(m.StructuredContent) > 0 {
 		opts = append(opts, sdk.WithUpdateRawOutput(m.StructuredContent))
 	}
@@ -382,6 +404,7 @@ func (t *translation) result(m *api.Message) (out []sdk.SessionUpdate) {
 					}
 				}
 				content = append(content, hunkContent(path, result.Diff, result.Created)...)
+
 				break
 			}
 
@@ -389,10 +412,12 @@ func (t *translation) result(m *api.Message) (out []sdk.SessionUpdate) {
 				if text, ok := c.Args["content"].(string); ok && path != "" {
 					content = append(content, sdk.ToolDiffContent(path, text))
 				}
+
 				break
 			}
 
 			old, ok := c.Args["old_text"].(string)
+
 			newText, ok2 := c.Args["new_text"].(string)
 			if path != "" && ok && ok2 {
 				content = append(content, sdk.ToolDiffContent(path, newText, old))
@@ -406,6 +431,7 @@ func (t *translation) result(m *api.Message) (out []sdk.SessionUpdate) {
 	}
 
 	delete(t.calls, m.ToolCallID)
+
 	if len(content) > 0 {
 		opts = append(opts, sdk.WithUpdateContent(content))
 	}
@@ -437,8 +463,10 @@ func hunkContent(path, patch string, created bool) []sdk.ToolCallContent {
 		if strings.HasPrefix(line, "@@ ") {
 			flush()
 			active = true
+
 			continue
 		}
+
 		if !active || line == "" {
 			continue
 		}
@@ -455,5 +483,6 @@ func hunkContent(path, patch string, created bool) []sdk.ToolCallContent {
 	}
 
 	flush()
+
 	return content
 }

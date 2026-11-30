@@ -39,7 +39,8 @@ func NewToolSearch(defs []tool.Definition, ws *workspace.Workspace) tools.Tool {
 	}
 
 	title := "Tool Search"
-	description := "Search available (deferred) tools by name, description, or parameters and load the matches into context."
+	description := "Search available (deferred) tools by name, description," +
+		" or parameters and load the matches into context."
 	annotation := tool.Annotation{
 		IsReadOnly:   true,
 		IsIdempotent: true,
@@ -53,11 +54,13 @@ func NewToolSearch(defs []tool.Definition, ws *workspace.Workspace) tools.Tool {
 			} else if wsTool.Metadata.Name != "" {
 				title = wsTool.Metadata.Name
 			}
+
 			if wsTool.Spec.Instructions != "" {
 				description = wsTool.Spec.Instructions
 			} else {
 				description = wsTool.Metadata.Description
 			}
+
 			if wsTool.Spec.Annotations != nil {
 				annotation = tool.Annotation{
 					IsOpenWorld:  wsTool.Spec.Annotations.IsOpenWorld,
@@ -113,10 +116,12 @@ func (h *toolSearchHandler) Execute(ctx context.Context, in api.ToolSearchInput)
 	}
 
 	var out api.ToolSearchOutput
+
 	for _, b := range res.Content {
 		if ref, ok := b.(*message.ToolReferenceBlock); ok {
 			out.Tools = append(out.Tools, ref.ToolName)
 		}
 	}
+
 	return out, nil
 }

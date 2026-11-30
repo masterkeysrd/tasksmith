@@ -21,17 +21,21 @@ func (r *run) readStdin() {
 			if !errors.Is(err, io.EOF) {
 				r.warn(fmt.Sprintf("stdin: %v", err))
 			}
+
 			select {
 			case r.actions <- api.ExecInputFrame{Type: api.ExecInputClose}:
 			case <-r.ctx.Done():
 			}
+
 			return
 		}
+
 		select {
 		case r.actions <- frame:
 		case <-r.ctx.Done():
 			return
 		}
+
 		if frame.Type == api.ExecInputClose {
 			return
 		}
@@ -57,22 +61,28 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			payload.Compact == nil && len(payload.Blocks) == 0 && len(payload.Attachments) == 0 {
 			return r.submit(payload.Content, payload.Content)
 		}
+
 		if payload.Content != "" && payload.Command == "" {
 			payload.Attachments = r.resolveMentions(payload.Content, payload.Attachments)
 		}
+
 		if payload.ID == "" {
 			payload.ID = newMessageID()
 		}
+
 		sid := cmp.Or(targetSession, r.sess.ID)
 		if sid == r.sess.ID {
 			r.pendingSends++
 		}
+
 		if err := r.c.Send(r.ctx, sid, *payload); err != nil {
 			if sid == r.sess.ID {
 				r.pendingSends--
 			}
+
 			return err
 		}
+
 		return nil
 
 	case api.ExecInputPermission:
@@ -80,6 +90,7 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			return fmt.Errorf("permission frame carries no decision")
 		}
 		sid := cmp.Or(targetSession, r.permissionSessionID(frame.Permission), r.sess.ID)
+
 		return r.c.Send(r.ctx, sid, api.SendRequest{Decision: frame.Permission})
 
 	case api.ExecInputQuestion:
@@ -87,6 +98,7 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			return fmt.Errorf("question frame carries no response")
 		}
 		sid := cmp.Or(targetSession, r.questionSessionID(frame.Question), r.sess.ID)
+
 		return r.c.Send(r.ctx, sid, api.SendRequest{Question: frame.Question})
 
 	case api.ExecInputPlanReview:
@@ -94,6 +106,7 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			return fmt.Errorf("plan_review frame carries no decision")
 		}
 		sid := cmp.Or(targetSession, r.planReviewSessionID(frame.PlanReview), r.sess.ID)
+
 		return r.c.Send(r.ctx, sid, api.SendRequest{PlanReview: frame.PlanReview})
 
 	case api.ExecInputConfig:
@@ -101,13 +114,16 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			return fmt.Errorf("config frame carries no update")
 		}
 		sid := cmp.Or(targetSession, r.sess.ID)
+
 		sess, err := r.c.UpdateSession(r.ctx, sid, *frame.Config)
 		if err != nil {
 			return err
 		}
+
 		if sess != nil && sid == r.sess.ID {
 			r.sess = sess
 		}
+
 		return nil
 
 	case api.ExecInputCancel:
@@ -115,6 +131,7 @@ func (r *run) applyFrame(frame api.ExecInputFrame) error {
 			return r.c.Cancel(r.ctx, targetSession)
 		}
 		r.requestCancel()
+
 		return nil
 
 	case api.ExecInputClose:

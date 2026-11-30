@@ -20,6 +20,7 @@ import (
 
 func TestConfigValidateAndFingerprint(t *testing.T) {
 	tmpDir := t.TempDir()
+
 	tmpFile := filepath.Join(tmpDir, "file.txt")
 	if err := os.WriteFile(tmpFile, []byte("hi"), 0o644); err != nil {
 		t.Fatalf("write temp file: %v", err)
@@ -89,6 +90,7 @@ func TestConfigValidateAndFingerprint(t *testing.T) {
 	if err := cfgA.Validate(); err != nil {
 		t.Fatalf("unexpected validate error: %v", err)
 	}
+
 	if cfgA.Fingerprint() != cfgB.Fingerprint() {
 		t.Fatalf("expected identical fingerprints, got %s vs %s", cfgA.Fingerprint(), cfgB.Fingerprint())
 	}
@@ -116,9 +118,11 @@ func TestConfigValidateAndFingerprint(t *testing.T) {
 			DeniedReadPaths: []string{"/tmp/fake-home/u/.gnupg"},
 		},
 	}
+
 	if cfgPathsA.Fingerprint() != cfgPathsB.Fingerprint() {
 		t.Fatalf("filesystem policy order must not change fingerprint")
 	}
+
 	if cfgPathsA.Fingerprint() == cfgPathsDifferent.Fingerprint() {
 		t.Fatalf("different filesystem policies must produce different fingerprints")
 	}
@@ -142,6 +146,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err := fsys.MkdirAll(ctx, "sub/nested", 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
+
 	if err := fsys.WriteFile(ctx, "sub/nested/hello.txt", []byte("world"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -150,6 +155,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
+
 	if string(data) != "world" {
 		t.Fatalf("expected %q, got %q", "world", string(data))
 	}
@@ -159,6 +165,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fs.ReadFile: %v", err)
 	}
+
 	if string(stdData) != "world" {
 		t.Fatalf("expected %q, got %q", "world", string(stdData))
 	}
@@ -169,6 +176,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadDir(%q): %v", rootPath, err)
 		}
+
 		if len(entries) != 1 || entries[0].Name() != "sub" {
 			t.Fatalf("unexpected ReadDir(%q) entries: %+v", rootPath, entries)
 		}
@@ -179,24 +187,30 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err != nil || info.Size() != 5 {
 		t.Fatalf("Stat failed: info=%+v, err=%v", info, err)
 	}
+
 	if _, err := fsys.Lstat(ctx, "sub/nested/hello.txt"); err != nil {
 		t.Fatalf("Lstat failed: %v", err)
 	}
+
 	if err := fsys.Chmod(ctx, "sub/nested/hello.txt", 0o600); err != nil {
 		t.Fatalf("Chmod failed: %v", err)
 	}
+
 	if err := fsys.Rename(ctx, "sub/nested/hello.txt", "sub/nested/renamed.txt"); err != nil {
 		t.Fatalf("Rename failed: %v", err)
 	}
+
 	if err := fsys.Remove(ctx, "sub/nested/renamed.txt"); err != nil {
 		t.Fatalf("Remove failed: %v", err)
 	}
+
 	if err := fsys.RemoveAll(ctx, "sub"); err != nil {
 		t.Fatalf("RemoveAll failed: %v", err)
 	}
 
 	// Path escape checks: relative traversal, absolute outside path, and symlink escape
 	outsideDir := t.TempDir()
+
 	outsideFile := filepath.Join(outsideDir, "secret.txt")
 	if err := os.WriteFile(outsideFile, []byte("secret"), 0o644); err != nil {
 		t.Fatalf("write outside file: %v", err)
@@ -219,12 +233,15 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(outsideFile): expected success, got %v", err)
 	}
+
 	if string(got) != "secret" {
 		t.Fatalf("ReadFile(outsideFile): expected 'secret', got %q", string(got))
 	}
+
 	if err := fsys.WriteFile(ctx, outsideFile, []byte("updated"), 0o644); err != nil {
 		t.Fatalf("WriteFile(outsideFile): expected success, got %v", err)
 	}
+
 	if gotUpdated, err := fsys.ReadFile(ctx, outsideFile); err != nil || string(gotUpdated) != "updated" {
 		t.Fatalf("ReadFile(outsideFile) after write: got %q (err=%v)", string(gotUpdated), err)
 	}
@@ -234,6 +251,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if err := os.Symlink(outsideFile, symlinkPath); err != nil {
 		t.Fatalf("create symlink: %v", err)
 	}
+
 	if _, err := fsys.ReadFile(ctx, "evil_link"); !errors.Is(err, ErrPathEscape) {
 		t.Fatalf("expected ErrPathEscape on symlink escape, got %v", err)
 	}
@@ -254,6 +272,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 	if realWorkDir, err := filepath.EvalSymlinks(workDir); err == nil && realWorkDir != workDir {
 		relInputs = append(relInputs, filepath.Join(realWorkDir, "pkg", "a.go"))
 	}
+
 	for _, in := range relInputs {
 		got, err := fsys.ResolvePath(in)
 		if err != nil || got != "pkg/a.go" {
@@ -270,6 +289,7 @@ func TestFSCapabilityAndConfinement(t *testing.T) {
 
 func TestFSReadOnlyEnforcement(t *testing.T) {
 	ctx := context.Background()
+
 	workDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(workDir, "existing.txt"), []byte("readonly-data"), 0o644); err != nil {
 		t.Fatalf("seed file: %v", err)
@@ -296,21 +316,27 @@ func TestFSReadOnlyEnforcement(t *testing.T) {
 	if err := fsys.WriteFile(ctx, "new.txt", []byte("x"), 0o644); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on WriteFile, got %v", err)
 	}
+
 	if _, err := fsys.OpenFile(ctx, "existing.txt", os.O_WRONLY, 0o644); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on OpenFile(O_WRONLY), got %v", err)
 	}
+
 	if err := fsys.MkdirAll(ctx, "dir", 0o755); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on MkdirAll, got %v", err)
 	}
+
 	if err := fsys.Remove(ctx, "existing.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on Remove, got %v", err)
 	}
+
 	if err := fsys.RemoveAll(ctx, "existing.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on RemoveAll, got %v", err)
 	}
+
 	if err := fsys.Rename(ctx, "existing.txt", "renamed.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on Rename, got %v", err)
 	}
+
 	if err := fsys.Chmod(ctx, "existing.txt", 0o600); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on Chmod, got %v", err)
 	}
@@ -321,6 +347,7 @@ func TestFSReadOnlyEnforcement(t *testing.T) {
 		t.Fatalf("OpenFile(O_RDONLY) failed: %v", err)
 	}
 	defer checkClose(t, f)
+
 	if _, err := f.Write([]byte("mutate")); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly when writing to read-only File handle, got %v", err)
 	}
@@ -328,14 +355,17 @@ func TestFSReadOnlyEnforcement(t *testing.T) {
 
 func TestRenameConfinesWorkspaceEndpoints(t *testing.T) {
 	work, external := t.TempDir(), t.TempDir()
+
 	s, err := New(Config{WorkDir: work})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer checkClose(t, s)
+
 	if err := os.Symlink(external, filepath.Join(work, "link")); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, pair := range [][2]string{
 		{"link/src", "dst"},
 		{"link/src", filepath.Join(external, "dst")},
@@ -349,6 +379,7 @@ func TestRenameConfinesWorkspaceEndpoints(t *testing.T) {
 
 func TestFSOpenNoFollow(t *testing.T) {
 	work, external := t.TempDir(), t.TempDir()
+
 	s, err := New(Config{WorkDir: work})
 	if err != nil {
 		t.Fatal(err)
@@ -358,13 +389,16 @@ func TestFSOpenNoFollow(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(work, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	scriptPath := filepath.Join(work, "scripts", "run.sh")
 	if err := os.WriteFile(scriptPath, []byte("echo ok\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(scriptPath, filepath.Join(work, "linked.sh")); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(external, filepath.Join(work, "extdir")); err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +420,10 @@ func TestFSOpenNoFollow(t *testing.T) {
 		if err == nil {
 			_ = f.Close()
 			t.Errorf("OpenNoFollow(%q) succeeded, want ErrPathEscape", bad)
+
 			continue
 		}
+
 		if !errors.Is(err, ErrPathEscape) {
 			t.Errorf("OpenNoFollow(%q) = %v, want ErrPathEscape", bad, err)
 		}
@@ -410,13 +446,16 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := os.WriteFile(singleHostFile, []byte("single-file-payload"), 0o640); err != nil {
 		t.Fatalf("write singleHostFile: %v", err)
 	}
+
 	treeRoot := filepath.Join(hostSrcDir, "bundle")
 	if err := os.MkdirAll(filepath.Join(treeRoot, "nested"), 0o755); err != nil {
 		t.Fatalf("mkdir bundle: %v", err)
 	}
+
 	if err := os.WriteFile(filepath.Join(treeRoot, "a.txt"), []byte("alpha"), 0o644); err != nil {
 		t.Fatalf("write a.txt: %v", err)
 	}
+
 	if err := os.WriteFile(filepath.Join(treeRoot, "nested", "b.txt"), []byte("beta"), 0o644); err != nil {
 		t.Fatalf("write b.txt: %v", err)
 	}
@@ -431,6 +470,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := sbx.Upload(ctx, singleHostFile, "uploaded/single.txt"); err != nil {
 		t.Fatalf("Upload single file: %v", err)
 	}
+
 	gotSingle, err := sbx.FS().ReadFile(ctx, "uploaded/single.txt")
 	if err != nil || string(gotSingle) != "single-file-payload" {
 		t.Fatalf("ReadFile uploaded single: got %q, err %v", string(gotSingle), err)
@@ -440,6 +480,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := sbx.Upload(ctx, treeRoot, "imported_bundle"); err != nil {
 		t.Fatalf("Upload directory tree: %v", err)
 	}
+
 	gotBeta, err := sbx.FS().ReadFile(ctx, "imported_bundle/nested/b.txt")
 	if err != nil || string(gotBeta) != "beta" {
 		t.Fatalf("ReadFile uploaded tree file: got %q, err %v", string(gotBeta), err)
@@ -450,6 +491,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := sbx.Download(ctx, "uploaded/single.txt", downloadedSingle); err != nil {
 		t.Fatalf("Download single file: %v", err)
 	}
+
 	hostSingleBytes, err := os.ReadFile(downloadedSingle)
 	if err != nil || string(hostSingleBytes) != "single-file-payload" {
 		t.Fatalf("verify downloaded single file: got %q, err %v", string(hostSingleBytes), err)
@@ -460,6 +502,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := sbx.Download(ctx, "imported_bundle", downloadedTree); err != nil {
 		t.Fatalf("Download directory tree: %v", err)
 	}
+
 	hostBetaBytes, err := os.ReadFile(filepath.Join(downloadedTree, "nested", "b.txt"))
 	if err != nil || string(hostBetaBytes) != "beta" {
 		t.Fatalf("verify downloaded tree file: got %q, err %v", string(hostBetaBytes), err)
@@ -469,7 +512,15 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := sbx.Upload(ctx, singleHostFile, "../escape.txt"); !errors.Is(err, ErrPathEscape) {
 		t.Fatalf("expected ErrPathEscape on Upload escape, got %v", err)
 	}
-	if err := sbx.Download(ctx, "../escape.txt", filepath.Join(hostDstDir, "nope.txt")); !errors.Is(err, ErrPathEscape) {
+
+	if err := sbx.Download(
+		ctx,
+		"../escape.txt",
+		filepath.Join(hostDstDir, "nope.txt"),
+	); !errors.Is(
+		err,
+		ErrPathEscape,
+	) {
 		t.Fatalf("expected ErrPathEscape on Download escape, got %v", err)
 	}
 
@@ -486,6 +537,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err := roSbx.Upload(ctx, singleHostFile, "blocked.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("expected ErrReadOnly on Upload to read-only sandbox, got %v", err)
 	}
+
 	roDownloadTarget := filepath.Join(hostDstDir, "ro_downloaded.txt")
 	if err := roSbx.Download(ctx, "uploaded/single.txt", roDownloadTarget); err != nil {
 		t.Fatalf("expected Download to succeed on read-only sandbox, got %v", err)
@@ -513,7 +565,11 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 
 	res, err := sbx.Proc().Exec(ctx, Command{
 		Name: "sh",
-		Args: []string{"-c", `printf "HOST=%s|BASE=%s|OVER=%s|HOME=%s" "$TASKSMITH_HOST_SECRET_KEY" "$SANDBOX_BASE_VAR" "$OVERRIDE_ME" "$HOME"`},
+		Args: []string{
+			"-c",
+			`printf "HOST=%s|BASE=%s|OVER=%s|HOME=%s" "$TASKSMITH_HOST_SECRET_KEY" "$SANDBOX_BASE_VAR" ` +
+				`"$OVERRIDE_ME" "$HOME"`,
+		},
 		Env: map[string]string{
 			"OVERRIDE_ME": "from_cmd",
 		},
@@ -521,13 +577,16 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Proc.Exec failed: %v", err)
 	}
+
 	if res.ExitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d (stderr: %s)", res.ExitCode, string(res.Stderr))
 	}
+
 	expectedPrefix := "HOST=|BASE=from_config|OVER=from_cmd|HOME="
 	if !strings.HasPrefix(string(res.Stdout), expectedPrefix) {
 		t.Fatalf("env isolation mismatch: expected prefix %q, got %q", expectedPrefix, string(res.Stdout))
 	}
+
 	procHome := strings.TrimPrefix(string(res.Stdout), expectedPrefix)
 	if procHome == workDir || procHome == "" {
 		t.Fatalf("expected HOME to not be workDir (%q), got %q", workDir, procHome)
@@ -542,6 +601,7 @@ func TestProcExecEnvIsolationAndConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil Go error on non-zero exit code, got %v", err)
 	}
+
 	if resNonZero.ExitCode != 42 || string(resNonZero.Stderr) != "error-input" {
 		t.Fatalf("unexpected non-zero result: code=%d stderr=%q", resNonZero.ExitCode, string(resNonZero.Stderr))
 	}
@@ -590,6 +650,7 @@ func TestProcUnsandboxedReadOnlyGuards(t *testing.T) {
 
 	// A session-wide read-only posture rejects unsandboxed commands too.
 	sbx.SetReadOnly(true)
+
 	if _, err := sbx.Proc().Exec(ctx, Command{
 		Name:        "sh",
 		Args:        []string{"-c", "true"},
@@ -635,6 +696,7 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Proc.Start: %v", err)
 	}
+
 	if proc.PID() <= 0 {
 		t.Fatalf("expected positive PID, got %d", proc.PID())
 	}
@@ -644,10 +706,12 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 	}
 
 	buf := make([]byte, 64)
+
 	n, err := proc.Stdout().Read(buf)
 	if err != nil && !errors.Is(err, io.EOF) {
 		t.Fatalf("read stdout: %v", err)
 	}
+
 	if !bytes.Contains(buf[:n], []byte("ack:ping")) {
 		t.Fatalf("expected stdout to contain ack:ping, got %q", string(buf[:n]))
 	}
@@ -670,9 +734,15 @@ func TestProcStartStreamingAndCloseCleanup(t *testing.T) {
 	if _, err := sbx.FS().ReadFile(ctx, "any.txt"); !errors.Is(err, ErrSandboxClosed) {
 		t.Fatalf("expected ErrSandboxClosed on FS, got %v", err)
 	}
-	if _, err := sbx.Proc().Exec(ctx, Command{Name: "sh", Args: []string{"-c", "true"}}); !errors.Is(err, ErrSandboxClosed) {
+
+	if _, err := sbx.Proc().
+		Exec(ctx, Command{Name: "sh", Args: []string{"-c", "true"}}); !errors.Is(
+		err,
+		ErrSandboxClosed,
+	) {
 		t.Fatalf("expected ErrSandboxClosed on Proc, got %v", err)
 	}
+
 	if _, err := sbx.Net().DialContext(ctx, "tcp", "example.com:80"); !errors.Is(err, ErrSandboxClosed) {
 		t.Fatalf("expected ErrSandboxClosed on Net, got %v", err)
 	}
@@ -702,7 +772,12 @@ func TestModeNativeExecution(t *testing.T) {
 		Args: []string{"-c", "echo allowed > inside.txt"},
 	})
 	if err != nil || resInside.ExitCode != 0 {
-		t.Fatalf("ModeNative write inside WorkDir failed: err=%v exit=%d stderr=%s", err, resInside.ExitCode, string(resInside.Stderr))
+		t.Fatalf(
+			"ModeNative write inside WorkDir failed: err=%v exit=%d stderr=%s",
+			err,
+			resInside.ExitCode,
+			string(resInside.Stderr),
+		)
 	}
 
 	// Verify child process can write to $HOME, which resolves inside tempDir (not workDir or host HOME)
@@ -711,20 +786,33 @@ func TestModeNativeExecution(t *testing.T) {
 		Args: []string{"-c", `echo "$HOME" > home_path.txt && echo "home-ok" > "$HOME/test_home.txt"`},
 	})
 	if err != nil || resHome.ExitCode != 0 {
-		t.Fatalf("ModeNative write inside $HOME failed: err=%v exit=%d stderr=%s", err, resHome.ExitCode, string(resHome.Stderr))
+		t.Fatalf(
+			"ModeNative write inside $HOME failed: err=%v exit=%d stderr=%s",
+			err,
+			resHome.ExitCode,
+			string(resHome.Stderr),
+		)
 	}
+
 	homePathBytes, err := sbxRW.FS().ReadFile(ctx, "home_path.txt")
 	if err != nil {
 		t.Fatalf("ReadFile home_path.txt: %v", err)
 	}
 	sbxHome := strings.TrimSpace(string(homePathBytes))
+
 	hostHome, _ := os.UserHomeDir()
 	if sbxHome == "" || sbxHome == workDir || (hostHome != "" && sbxHome == hostHome) {
-		t.Fatalf("expected ModeNative $HOME to be isolated in tempDir, got %q (workDir=%q, hostHome=%q)", sbxHome, workDir, hostHome)
+		t.Fatalf(
+			"expected ModeNative $HOME to be isolated in tempDir, got %q (workDir=%q, hostHome=%q)",
+			sbxHome,
+			workDir,
+			hostHome,
+		)
 	}
 
 	// Writing outside WorkDir must be blocked by the kernel sandbox
 	outsideTarget := filepath.Join(outsideDir, "escaped.txt")
+
 	resOutside, err := sbxRW.Proc().Exec(ctx, Command{
 		Name: "sh",
 		Args: []string{"-c", "echo forbidden > " + outsideTarget},
@@ -732,9 +820,11 @@ func TestModeNativeExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ModeNative Exec error: %v", err)
 	}
+
 	if resOutside.ExitCode == 0 {
 		t.Fatalf("expected ModeNative kernel sandbox to block write outside WorkDir (%s)", outsideTarget)
 	}
+
 	if _, statErr := os.Stat(outsideTarget); !os.IsNotExist(statErr) {
 		t.Fatalf("expected %s not to exist, got statErr=%v", outsideTarget, statErr)
 	}
@@ -757,6 +847,7 @@ func TestModeNativeExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ModeNative RO Exec error: %v", err)
 	}
+
 	if resRO.ExitCode == 0 {
 		t.Fatalf("expected ModeNative ReadOnly sandbox to block file write inside WorkDir")
 	}
@@ -764,6 +855,7 @@ func TestModeNativeExecution(t *testing.T) {
 
 func TestConcurrentNetworkPolicy(t *testing.T) {
 	policy := NetworkPolicy{AllowedHosts: []string{"allowed.test"}, BlockedHosts: []string{"blocked.test"}}
+
 	sbx, err := New(Config{WorkDir: t.TempDir(), Network: policy})
 	if err != nil {
 		t.Fatal(err)
@@ -772,6 +864,7 @@ func TestConcurrentNetworkPolicy(t *testing.T) {
 
 	policy.AllowedHosts[0] = "blocked.test"
 	policy.BlockedHosts[0] = "allowed.test"
+
 	if _, err := sbx.Net().ValidateURL("https://allowed.test"); err != nil {
 		t.Fatalf("constructor retained caller slices: %v", err)
 	}
@@ -779,6 +872,7 @@ func TestConcurrentNetworkPolicy(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+
 		for range 256 {
 			policy := NetworkPolicy{BlockedHosts: []string{"blocked.test"}}
 			if err := sbx.SetNetworkPolicy(policy); err != nil {
@@ -788,15 +882,18 @@ func TestConcurrentNetworkPolicy(t *testing.T) {
 			policy.BlockedHosts[0] = "changed.test"
 		}
 	}()
+
 	for range 256 {
 		if _, err := sbx.Net().ValidateURL("https://blocked.test"); !errors.Is(err, ErrHostBlocked) {
 			t.Errorf("ValidateURL: expected blocked host, got %v", err)
 			break
 		}
+
 		conn, err := sbx.Net().DialContext(t.Context(), "tcp", "blocked.test:443")
 		if conn != nil {
 			_ = conn.Close()
 		}
+
 		if !errors.Is(err, ErrHostBlocked) {
 			t.Errorf("DialContext: expected blocked host, got %v", err)
 			break
@@ -866,7 +963,11 @@ func TestNetPolicyEnforcement(t *testing.T) {
 	defer checkClose(t, sbxPolicy)
 
 	// Blocked exact host inside allowed wildcard must be rejected (BlockedHosts takes precedence)
-	if _, err := sbxPolicy.Net().DialContext(ctx, "tcp", "blocked.trusted.example.com:443"); !errors.Is(err, ErrHostBlocked) {
+	if _, err := sbxPolicy.Net().
+		DialContext(ctx, "tcp", "blocked.trusted.example.com:443"); !errors.Is(
+		err,
+		ErrHostBlocked,
+	) {
 		t.Fatalf("expected ErrHostBlocked for blocked subdomain, got %v", err)
 	}
 	// Blocked wildcard host
@@ -884,6 +985,7 @@ func TestNetPolicyEnforcement(t *testing.T) {
 		t.Fatalf("HTTPClient.Get(%q) failed: %v", srv.URL, err)
 	}
 	defer checkClose(t, resp.Body)
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || string(body) != "sandbox-net-ok" {
 		t.Fatalf("unexpected response body %q (err=%v)", string(body), err)
@@ -920,12 +1022,18 @@ func TestNetPolicyEnforcement(t *testing.T) {
 		}
 	}
 
-	if _, err := sbxPolicy.Net().ValidateURL("https://blocked.trusted.example.com/v1"); !errors.Is(err, ErrHostBlocked) {
+	if _, err := sbxPolicy.Net().
+		ValidateURL("https://blocked.trusted.example.com/v1"); !errors.Is(
+		err,
+		ErrHostBlocked,
+	) {
 		t.Fatalf("expected ErrHostBlocked for blocked subdomain URL, got %v", err)
 	}
+
 	if _, err := sbxPolicy.Net().ValidateURL("https://sub.evil.org/v1"); !errors.Is(err, ErrHostBlocked) {
 		t.Fatalf("expected ErrHostBlocked for blocked wildcard URL, got %v", err)
 	}
+
 	if _, err := sbxPolicy.Net().ValidateURL("https://unlisted.example.org/v1"); !errors.Is(err, ErrHostBlocked) {
 		t.Fatalf("expected ErrHostBlocked for unlisted host URL, got %v", err)
 	}
@@ -955,6 +1063,7 @@ func TestSandboxSetEnv(t *testing.T) {
 		"INITIAL": "alpha",
 		"DROP_ME": "present",
 	}
+
 	sbx, err := New(Config{
 		WorkDir: workDir,
 		Env:     initial,
@@ -962,6 +1071,7 @@ func TestSandboxSetEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New sandbox: %v", err)
 	}
+
 	defer func() { _ = sbx.Close() }()
 
 	updated := map[string]string{
@@ -976,9 +1086,11 @@ func TestSandboxSetEnv(t *testing.T) {
 	if gotEnv["INITIAL"] != "beta" || gotEnv["ADDED"] != "gamma" {
 		t.Fatalf("SetEnv did not update Env(): %v", gotEnv)
 	}
+
 	if _, ok := gotEnv["DROP_ME"]; ok {
 		t.Fatalf("SetEnv kept stale key DROP_ME: %v", gotEnv)
 	}
+
 	if _, ok := gotEnv["MUTATED"]; ok {
 		t.Fatalf("SetEnv did not clone caller map: %v", gotEnv)
 	}
@@ -990,6 +1102,7 @@ func TestSandboxSetEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Proc.Exec: %v", err)
 	}
+
 	if got := strings.TrimSpace(string(res.Stdout)); got != "beta|gamma|missing" {
 		t.Fatalf("Proc.Exec stdout = %q, want %q", got, "beta|gamma|missing")
 	}
@@ -997,6 +1110,7 @@ func TestSandboxSetEnv(t *testing.T) {
 
 func TestSandboxFilesystemPolicyAccessors(t *testing.T) {
 	workDir := t.TempDir()
+
 	sbx, err := New(Config{
 		WorkDir: workDir,
 		Filesystem: FilesystemPolicy{
@@ -1007,12 +1121,14 @@ func TestSandboxFilesystemPolicyAccessors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New sandbox: %v", err)
 	}
+
 	defer func() { _ = sbx.Close() }()
 
 	got := sbx.Filesystem()
 	if len(got.DeniedReadPaths) != 1 || len(got.ExtraWritePaths) != 1 || len(got.DeniedWritePaths) != 0 {
 		t.Fatalf("Filesystem() did not reflect config: %+v", got)
 	}
+
 	got.DeniedReadPaths[0] = "mutated"
 	if again := sbx.Filesystem(); again.DeniedReadPaths[0] == "mutated" {
 		t.Fatalf("Filesystem() must return a defensive copy")
@@ -1029,9 +1145,11 @@ func TestSandboxFilesystemPolicyAccessors(t *testing.T) {
 	if len(updated.DeniedWritePaths) != 1 || updated.DeniedWritePaths[0] == "mutated" {
 		t.Fatalf("SetFilesystemPolicy must clone and drop blank entries: %+v", updated)
 	}
+
 	if len(updated.DeniedReadPaths) != 0 || len(updated.ExtraWritePaths) != 0 {
 		t.Fatalf("SetFilesystemPolicy must replace the whole policy: %+v", updated)
 	}
+
 	if len(updated.AllowReadPaths) != 1 {
 		t.Fatalf("SetFilesystemPolicy lost AllowReadPaths: %+v", updated)
 	}
@@ -1050,22 +1168,27 @@ func TestSandboxSetReadOnly(t *testing.T) {
 	if sbx.ReadOnly() {
 		t.Fatalf("fresh sandbox must be writable")
 	}
+
 	if err := sbx.FS().WriteFile(ctx, "before.txt", []byte("ok"), 0o644); err != nil {
 		t.Fatalf("WriteFile on writable sandbox: %v", err)
 	}
 
 	sbx.SetReadOnly(true)
+
 	if !sbx.ReadOnly() {
 		t.Fatalf("SetReadOnly(true) not reflected by ReadOnly()")
 	}
+
 	if err := sbx.FS().WriteFile(ctx, "after.txt", []byte("nope"), 0o644); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("WriteFile after SetReadOnly(true) = %v, want ErrReadOnly", err)
 	}
+
 	if err := sbx.Upload(ctx, filepath.Join(workDir, "before.txt"), "copy.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("Upload after SetReadOnly(true) = %v, want ErrReadOnly", err)
 	}
 
 	sbx.SetReadOnly(false)
+
 	if err := sbx.FS().WriteFile(ctx, "after.txt", []byte("ok again"), 0o644); err != nil {
 		t.Fatalf("WriteFile after SetReadOnly(false): %v", err)
 	}
@@ -1091,7 +1214,12 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 		Args: []string{"-c", "echo allowed > writable.txt"},
 	})
 	if err != nil || resWritable.ExitCode != 0 {
-		t.Fatalf("writable command failed: err=%v exit=%d stderr=%s", err, resWritable.ExitCode, string(resWritable.Stderr))
+		t.Fatalf(
+			"writable command failed: err=%v exit=%d stderr=%s",
+			err,
+			resWritable.ExitCode,
+			string(resWritable.Stderr),
+		)
 	}
 
 	// A per-command read-only request must block writes inside WorkDir even
@@ -1104,15 +1232,18 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("per-command read-only Exec: %v", err)
 	}
+
 	if resRO.ExitCode == 0 {
 		t.Fatalf("expected per-command ReadOnly to block write inside WorkDir")
 	}
+
 	if _, statErr := os.Stat(filepath.Join(workDir, "readonly_attempt.txt")); !os.IsNotExist(statErr) {
 		t.Fatalf("per-command ReadOnly write leaked to disk: statErr=%v", statErr)
 	}
 
 	// SetReadOnly on a live native sandbox affects subsequent executions.
 	sbx.SetReadOnly(true)
+
 	resLive, err := sbx.Proc().Exec(ctx, Command{
 		Name: "sh",
 		Args: []string{"-c", "echo forbidden > live_ro_attempt.txt"},
@@ -1120,6 +1251,7 @@ func TestModeNativePerCommandReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Exec after SetReadOnly: %v", err)
 	}
+
 	if resLive.ExitCode == 0 {
 		t.Fatalf("expected SetReadOnly(true) to block writes for subsequent native commands")
 	}
@@ -1138,10 +1270,12 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 	if err := os.MkdirAll(secretDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	secretFile := filepath.Join(secretDir, "id_ed25519")
 	if err := os.WriteFile(secretFile, []byte("PRIVATE KEY MATERIAL"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	visible := filepath.Join(workDir, "visible.txt")
 	if err := os.WriteFile(visible, []byte("workspace data"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1166,8 +1300,13 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Exec denied read: %v", err)
 	}
+
 	if resDenied.ExitCode == 0 || strings.Contains(string(resDenied.Stdout), "PRIVATE KEY MATERIAL") {
-		t.Fatalf("expected denied credential read to fail, exit=%d stdout=%q", resDenied.ExitCode, string(resDenied.Stdout))
+		t.Fatalf(
+			"expected denied credential read to fail, exit=%d stdout=%q",
+			resDenied.ExitCode,
+			string(resDenied.Stdout),
+		)
 	}
 
 	resVisible, err := sbx.Proc().Exec(ctx, Command{
@@ -1175,7 +1314,12 @@ func TestModeNativeDeniesCredentialPaths(t *testing.T) {
 		Args: []string{"-c", "cat " + visible},
 	})
 	if err != nil || resVisible.ExitCode != 0 || string(resVisible.Stdout) != "workspace data" {
-		t.Fatalf("workspace read must stay allowed: err=%v exit=%d stdout=%q", err, resVisible.ExitCode, string(resVisible.Stdout))
+		t.Fatalf(
+			"workspace read must stay allowed: err=%v exit=%d stdout=%q",
+			err,
+			resVisible.ExitCode,
+			string(resVisible.Stdout),
+		)
 	}
 }
 
@@ -1203,16 +1347,19 @@ var nativeGitEnvSlice = func() []string {
 	for k, v := range nativeGitEnv {
 		out = append(out, k+"="+v)
 	}
+
 	return out
 }()
 
 func runHostGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
+
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skipf("git not available: %v", err)
 	}
 	cmdArgs := append([]string{"-C", dir}, args...)
 	cmd := exec.Command("git", cmdArgs...)
+
 	cmd.Env = append(os.Environ(), nativeGitEnvSlice...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("host git %v: %v: %s", args, err, out)
@@ -1231,9 +1378,11 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(workDir, ".agents", "rules"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(workDir, "WORKSPACE.md"), []byte("# Workspace\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Join(workDir, ".git", "hooks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1242,8 +1391,12 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 		Mode:    ModeNative,
 		WorkDir: workDir,
 		Filesystem: FilesystemPolicy{
-			ExtraWritePaths:  []string{extraDir},
-			DeniedWritePaths: []string{filepath.Join(workDir, ".agents"), filepath.Join(workDir, "WORKSPACE.md"), filepath.Join(workDir, ".git", "hooks")},
+			ExtraWritePaths: []string{extraDir},
+			DeniedWritePaths: []string{
+				filepath.Join(workDir, ".agents"),
+				filepath.Join(workDir, "WORKSPACE.md"),
+				filepath.Join(workDir, ".git", "hooks"),
+			},
 		},
 	})
 	if err != nil {
@@ -1262,6 +1415,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 
 	// Writes into ExtraWritePaths outside WorkDir must succeed.
 	extraTarget := filepath.Join(extraDir, "artifact.txt")
+
 	resExtra, err := sbx.Proc().Exec(ctx, Command{
 		Name: "sh",
 		Args: []string{"-c", "echo artifact > " + extraTarget},
@@ -1269,6 +1423,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	if err != nil || resExtra.ExitCode != 0 {
 		t.Fatalf("extra write path write failed: err=%v exit=%d stderr=%s", err, resExtra.ExitCode, resExtra.Stderr)
 	}
+
 	if data, readErr := os.ReadFile(extraTarget); readErr != nil || strings.TrimSpace(string(data)) != "artifact" {
 		t.Fatalf("extra write path content missing: err=%v data=%q", readErr, data)
 	}
@@ -1286,6 +1441,7 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 		if execErr != nil {
 			t.Fatalf("Exec protected write %s: %v", name, execErr)
 		}
+
 		if res.ExitCode == 0 {
 			t.Fatalf("expected kernel-protected %s write to be blocked, stderr=%s", name, res.Stderr)
 		}
@@ -1295,16 +1451,26 @@ func TestModeNativeProtectedWritePathsAndExtraWrite(t *testing.T) {
 	// very next command without recreating the sandbox.
 	secondExtra := t.TempDir()
 	sbx.SetFilesystemPolicy(FilesystemPolicy{
-		ExtraWritePaths:  []string{extraDir, secondExtra},
-		DeniedWritePaths: []string{filepath.Join(workDir, ".agents"), filepath.Join(workDir, "WORKSPACE.md"), filepath.Join(workDir, ".git", "hooks")},
+		ExtraWritePaths: []string{extraDir, secondExtra},
+		DeniedWritePaths: []string{
+			filepath.Join(workDir, ".agents"),
+			filepath.Join(workDir, "WORKSPACE.md"),
+			filepath.Join(workDir, ".git", "hooks"),
+		},
 	})
 	secondTarget := filepath.Join(secondExtra, "live.txt")
+
 	resLive, err := sbx.Proc().Exec(ctx, Command{
 		Name: "sh",
 		Args: []string{"-c", "echo live > " + secondTarget},
 	})
 	if err != nil || resLive.ExitCode != 0 {
-		t.Fatalf("SetFilesystemPolicy must widen writes for subsequent commands: err=%v exit=%d stderr=%s", err, resLive.ExitCode, resLive.Stderr)
+		t.Fatalf(
+			"SetFilesystemPolicy must widen writes for subsequent commands: err=%v exit=%d stderr=%s",
+			err,
+			resLive.ExitCode,
+			resLive.Stderr,
+		)
 	}
 }
 
@@ -1312,6 +1478,7 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	if err := checkNativeAvailable(); err != nil {
 		t.Skipf("skipping live ModeNative test: %v", err)
 	}
+
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skipf("git not available: %v", err)
 	}
@@ -1319,6 +1486,7 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	ctx := context.Background()
 	repoDir := t.TempDir()
 	runHostGit(t, repoDir, "init", "-b", "main")
+
 	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Repo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1329,6 +1497,7 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	runHostGit(t, repoDir, "worktree", "add", "--detach", wtDir, "HEAD")
 
 	commonGitDir := filepath.Join(repoDir, ".git")
+
 	sbx, err := New(Config{
 		Mode:    ModeNative,
 		WorkDir: wtDir,
@@ -1341,6 +1510,7 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New ModeNative worktree sandbox: %v", err)
 	}
+
 	defer func() { _ = sbx.Close() }()
 
 	if err := os.WriteFile(filepath.Join(wtDir, "feature.txt"), []byte("worktree feature\n"), 0o644); err != nil {
@@ -1360,7 +1530,12 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 		Args: []string{"commit", "-m", "sandboxed worktree commit"},
 	})
 	if err != nil || resCommit.ExitCode != 0 {
-		t.Fatalf("git commit inside linked worktree failed: err=%v exit=%d stderr=%s", err, resCommit.ExitCode, resCommit.Stderr)
+		t.Fatalf(
+			"git commit inside linked worktree failed: err=%v exit=%d stderr=%s",
+			err,
+			resCommit.ExitCode,
+			resCommit.Stderr,
+		)
 	}
 
 	resLog, err := sbx.Proc().Exec(ctx, Command{
@@ -1380,6 +1555,7 @@ func TestModeNativeLinkedGitWorktreeCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Exec worktree config write: %v", err)
 	}
+
 	if resConfig.ExitCode == 0 {
 		t.Fatalf("expected <main-repo>/.git/config write to be blocked, stderr=%s", resConfig.Stderr)
 	}
@@ -1391,10 +1567,12 @@ func TestAvailabilityMatchesProbe(t *testing.T) {
 	if want := nativeBackendName(); avail.Backend != want {
 		t.Errorf("backend = %q, want %q", avail.Backend, want)
 	}
+
 	if probeErr := NativeAvailable(); probeErr != nil {
 		if avail.Available {
 			t.Errorf("available = true while probe reports %v", probeErr)
 		}
+
 		if avail.Error == "" {
 			t.Errorf("expected probe error detail when unavailable")
 		}
@@ -1402,6 +1580,7 @@ func TestAvailabilityMatchesProbe(t *testing.T) {
 		if !avail.Available {
 			t.Errorf("available = false while probe succeeded")
 		}
+
 		if avail.Error != "" || avail.Remediation != "" {
 			t.Errorf("successful probe should carry no error/remediation, got %+v", avail)
 		}
@@ -1432,16 +1611,20 @@ func TestReadOnlyAllowsSessionWriteDirs(t *testing.T) {
 	if err := sbx.FS().WriteFile(ctx, "repo.txt", []byte("nope"), 0o644); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("repo write in read-only sandbox = %v, want ErrReadOnly", err)
 	}
+
 	if err := sbx.FS().WriteFile(ctx, otherOutside, []byte("nope"), 0o644); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("outside write in read-only sandbox = %v, want ErrReadOnly", err)
 	}
+
 	if err := sbx.FS().MkdirAll(ctx, plansDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll plansDir: %v", err)
 	}
+
 	planFile := filepath.Join(plansDir, "plan.md")
 	if err := sbx.FS().WriteFile(ctx, planFile, []byte("# Plan\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile in plansDir: %v", err)
 	}
+
 	data, err := sbx.FS().ReadFile(ctx, planFile)
 	if err != nil || string(data) != "# Plan\n" {
 		t.Fatalf("ReadFile in plansDir = %q, %v", data, err)
@@ -1450,6 +1633,7 @@ func TestReadOnlyAllowsSessionWriteDirs(t *testing.T) {
 
 func checkClose(t *testing.T, closer io.Closer) {
 	t.Helper()
+
 	if err := closer.Close(); err != nil {
 		t.Errorf("close %T: %v", closer, err)
 	}

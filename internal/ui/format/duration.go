@@ -28,12 +28,15 @@ func Duration(d time.Duration, opts ...DurationOption) string {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
+
 	if d < 0 {
 		d = 0
 	}
+
 	if cfg.compact {
 		return compactDuration(d)
 	}
+
 	switch {
 	case d < time.Second:
 		return fmt.Sprintf("%dms", d.Milliseconds())
@@ -41,6 +44,7 @@ func Duration(d time.Duration, opts ...DurationOption) string {
 		if d < 10*time.Second {
 			return fmt.Sprintf("%.1fs", d.Seconds())
 		}
+
 		return fmt.Sprintf("%ds", int(d.Seconds()))
 	case d < time.Hour:
 		return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
@@ -58,15 +62,19 @@ func compactDuration(d time.Duration) string {
 	if d < time.Minute {
 		return fmt.Sprintf("%ds", int(d.Seconds()))
 	}
+
 	if d >= 24*time.Hour {
 		days := int(d.Hours()) / 24
+
 		hours := int(d.Hours()) % 24
 		if hours == 0 {
 			return fmt.Sprintf("%dd", days)
 		}
+
 		return fmt.Sprintf("%dd%dh", days, hours)
 	}
 	h := int(d.Hours())
+
 	m := int(d.Minutes()) % 60
 	switch {
 	case h <= 0:

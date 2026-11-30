@@ -57,6 +57,7 @@ func (m Model) SupportsInputModality(mod string) bool {
 	if mod == "" || m.Modalities.Input == nil {
 		return true
 	}
+
 	return slices.Contains(m.Modalities.Input, mod)
 }
 
@@ -69,6 +70,7 @@ func (m Model) Clone() Model {
 	m.Capabilities.Attachment = ptr.Clone(m.Capabilities.Attachment)
 	m.Capabilities.StructuredOutput = ptr.Clone(m.Capabilities.StructuredOutput)
 	m.Capabilities.Temperature = ptr.Clone(m.Capabilities.Temperature)
+
 	m.Capabilities.Dimensions = slices.Clone(m.Capabilities.Dimensions)
 	if m.Capabilities.Thinking != nil {
 		th := make([]ThinkingOption, len(m.Capabilities.Thinking))
@@ -80,12 +82,14 @@ func (m Model) Clone() Model {
 	}
 	m.Modalities.Input = slices.Clone(m.Modalities.Input)
 	m.Modalities.Output = slices.Clone(m.Modalities.Output)
+
 	m.Aliases = slices.Clone(m.Aliases)
 	if m.Pricing != nil {
 		pricing := *m.Pricing
 		pricing.Tiers = slices.Clone(pricing.Tiers)
 		m.Pricing = &pricing
 	}
+
 	return m
 }
 
@@ -112,6 +116,7 @@ func (m Model) ToAPI() api.Model {
 			OutputModalities: slices.Clone(m.Modalities.Output),
 		},
 	}
+
 	out.Aliases = slices.Clone(m.Aliases)
 	for _, o := range m.Capabilities.Thinking {
 		out.Thinking = append(out.Thinking, api.ThinkingCapability{
@@ -124,12 +129,14 @@ func (m Model) ToAPI() api.Model {
 		})
 	}
 	out.ThinkingDefault = m.DefaultThinking()
+
 	out.QuotaBilled = m.QuotaBilled
 	if p := m.Pricing; p != nil {
 		pricing := *p
 		pricing.Tiers = slices.Clone(p.Tiers)
 		out.Pricing = &pricing
 	}
+
 	return out
 }
 
@@ -140,6 +147,7 @@ func ToAPIThinkingValues(kind string, values []string) []api.ThinkingValue {
 	if len(values) == 0 {
 		return nil
 	}
+
 	out := make([]api.ThinkingValue, len(values))
 	for i, value := range values {
 		out[i].Value = value
@@ -164,6 +172,7 @@ func ToAPIThinkingValues(kind string, values []string) []api.ThinkingValue {
 			}
 		}
 	}
+
 	return out
 }
 
@@ -193,6 +202,7 @@ func (c Capabilities) SupportsCompletion() bool {
 	if c.Completion == nil {
 		return true
 	}
+
 	return *c.Completion
 }
 
@@ -202,6 +212,7 @@ func (c Capabilities) SupportsDecision() bool {
 	if c.Decision == nil {
 		return false
 	}
+
 	return *c.Decision
 }
 
@@ -211,6 +222,7 @@ func (c Capabilities) SupportsEmbedding() bool {
 	if c.Embedding == nil {
 		return false
 	}
+
 	return *c.Embedding
 }
 
@@ -220,6 +232,7 @@ func (c Capabilities) SupportsTools() bool {
 	if c.Tools == nil {
 		return false
 	}
+
 	return *c.Tools
 }
 

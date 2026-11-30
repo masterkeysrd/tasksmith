@@ -43,6 +43,7 @@ func newDaemonServeCmd(rootOpts *rootOptions) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&lockPath, "lock", "", "Daemon lockfile path override")
+
 	return cmd
 }
 
@@ -84,6 +85,7 @@ func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride stri
 	if err != nil {
 		return fmt.Errorf("resolve logs directory: %w", err)
 	}
+
 	logger, rw, err := log.NewRotating(log.RotatingWriterConfig{
 		Dir:    logsDir,
 		Stream: "daemon",
@@ -91,6 +93,7 @@ func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride stri
 	if err != nil {
 		return fmt.Errorf("initialize rotating logger: %w", err)
 	}
+
 	defer func() {
 		_ = rw.Close()
 	}()
@@ -135,19 +138,23 @@ func runDaemonStart(cmd *cobra.Command, rootOpts *rootOptions) error {
 	if err != nil {
 		return err
 	}
+
 	c, notices, err := client.ConnectOrStart(cmd.Context(), sockPath)
 	if err != nil {
 		return err
 	}
+
 	for _, notice := range notices {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", notice)
 	}
+
 	h, err := c.Health(cmd.Context())
 	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon running (version=%s pid=%d socket=%s)\n",
 		daemonVersionLabel(h), h.PID, c.SocketPath())
+
 	return nil
 }
 
@@ -156,17 +163,21 @@ func runDaemonStop(cmd *cobra.Command, rootOpts *rootOptions) error {
 	if err != nil {
 		return err
 	}
+
 	c, err := client.New(sockPath)
 	if err != nil {
 		return err
 	}
+
 	if err := c.Shutdown(cmd.Context()); err != nil {
 		return fmt.Errorf("stop daemon: %w", err)
 	}
+
 	if err := client.WaitForSocketLockRelease(cmd.Context(), sockPath); err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", err)
 	}
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Daemon stopped.")
+
 	return nil
 }
 
@@ -175,20 +186,24 @@ func runDaemonStatus(cmd *cobra.Command, rootOpts *rootOptions) error {
 	if err != nil {
 		return err
 	}
+
 	c, err := client.New(sockPath)
 	if err != nil {
 		return err
 	}
+
 	h, err := c.Health(cmd.Context())
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon is not running (socket=%s)\n", sockPath)
 		return nil
 	}
+
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Daemon running (version=%s pid=%d started_at=%s socket=%s workspaces=%d)\n",
 		daemonVersionLabel(h), h.PID, h.StartedAt.Format(time.RFC3339), sockPath, len(h.Workspaces))
 	for _, ws := range h.Workspaces {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", ws)
 	}
+
 	return nil
 }
 
@@ -198,5 +213,6 @@ func daemonVersionLabel(h *api.HealthResponse) string {
 	if h == nil || strings.TrimSpace(h.Version) == "" {
 		return "unknown"
 	}
+
 	return h.Version
 }

@@ -71,6 +71,7 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 	a.mu.Lock()
 	a.closing = true
 	var pending []*activeTurn
+
 	for _, turn := range a.turns {
 		turn.cancel()
 		pending = append(pending, turn)
@@ -79,6 +80,7 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 
 	deadline, stop := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer stop()
+
 	for _, turn := range pending {
 		select {
 		case <-turn.done:
@@ -167,6 +169,7 @@ func (a *agent) detach(ctx context.Context, id sdk.SessionId) (*client.Client, e
 
 	if turn != nil {
 		turn.cancel()
+
 		ctx, stop := context.WithTimeout(ctx, cleanupTimeout)
 		defer stop()
 
@@ -180,6 +183,7 @@ func (a *agent) detach(ctx context.Context, id sdk.SessionId) (*client.Client, e
 	if c == nil {
 		return nil, nil
 	}
+
 	return c.Client, nil
 }
 
@@ -203,10 +207,12 @@ func (a *agent) DeleteSession(
 	if err != nil {
 		return
 	}
+
 	if c == nil {
 		a.mu.Lock()
 		cwd := a.workdirs[r.SessionId]
 		a.mu.Unlock()
+
 		c = a.base
 		if cwd != "" {
 			c = c.WithCWD(cwd)
@@ -219,6 +225,7 @@ func (a *agent) DeleteSession(
 		delete(a.workdirs, r.SessionId)
 		a.mu.Unlock()
 	}
+
 	return out, err
 }
 
@@ -230,6 +237,7 @@ func (a *agent) ResumeSession(
 	if err != nil {
 		return
 	}
+
 	if len(r.McpServers) > 0 {
 		return out, sdk.NewInvalidParams("configure MCP servers in the TaskSmith workspace")
 	}
@@ -240,6 +248,7 @@ func (a *agent) ResumeSession(
 	}
 
 	out.Modes, out.ConfigOptions, err = a.attach(ctx, c, s, false)
+
 	return
 }
 
@@ -282,8 +291,10 @@ func (a *agent) ListSessions(
 
 	const pageSize = 50
 	start := 0
+
 	if r.Cursor != nil {
 		b, decodeErr := base64.RawURLEncoding.Strict().DecodeString(*r.Cursor)
+
 		n, parseErr := strconv.Atoi(string(b))
 		if decodeErr != nil || parseErr != nil || n < 0 || n >= len(ss) || strconv.Itoa(n) != string(b) {
 			return out, sdk.NewInvalidParams("invalid session cursor")
@@ -292,6 +303,7 @@ func (a *agent) ListSessions(
 	}
 
 	end := start + min(pageSize, len(ss)-start)
+
 	out.Sessions = make([]sdk.SessionInfo, 0, end-start)
 	for _, s := range ss[start:end] {
 		info := sdk.SessionInfo{
@@ -304,6 +316,7 @@ func (a *agent) ListSessions(
 		}
 		out.Sessions = append(out.Sessions, info)
 	}
+
 	if end < len(ss) {
 		out.NextCursor = new(base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end))))
 	}
@@ -319,6 +332,7 @@ func (a *agent) NewSession(
 	if err != nil {
 		return
 	}
+
 	if len(r.McpServers) > 0 {
 		return out, sdk.NewInvalidParams("configure MCP servers in the TaskSmith workspace")
 	}
@@ -330,6 +344,7 @@ func (a *agent) NewSession(
 
 	out.SessionId = sdk.SessionId(s.ID)
 	out.Modes, out.ConfigOptions, err = a.attach(ctx, c, s, true)
+
 	return
 }
 
@@ -341,6 +356,7 @@ func (a *agent) LoadSession(
 	if err != nil {
 		return
 	}
+
 	if len(r.McpServers) > 0 {
 		return out, sdk.NewInvalidParams("configure MCP servers in the TaskSmith workspace")
 	}
@@ -356,6 +372,7 @@ func (a *agent) LoadSession(
 	}
 
 	t := newTranslation(c.CWD())
+
 	t.caps = a.capabilities()
 	for _, e := range entries {
 		for _, u := range t.entry(e, true) {
@@ -366,6 +383,7 @@ func (a *agent) LoadSession(
 	}
 
 	out.Modes, out.ConfigOptions, err = a.attach(ctx, c, s, false)
+
 	return
 }
 
@@ -376,6 +394,7 @@ func (a *agent) attach(
 	newlyCreated bool,
 ) (*sdk.SessionModeState, []sdk.SessionConfigOption, error) {
 	id := sdk.SessionId(s.ID)
+
 	opts, err := configuration(ctx, c, s)
 	if err != nil {
 		return nil, nil, err
@@ -403,17 +422,20 @@ func (a *agent) attach(
 		AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: commands},
 	}
 	updates := []sdk.SessionUpdate{update}
+
 	if caps := a.capabilities(); caps.Session != nil && caps.Session.Notices != nil {
 		for _, d := range s.Diagnostics {
 			updates = append(updates, warning(d.Message))
 		}
 	}
+
 	for _, u := range updates {
 		if newlyCreated {
 			err = a.output.afterNew(id, u)
 		} else {
 			err = a.notify(ctx, id, u)
 		}
+
 		if err != nil {
 			return nil, nil, err
 		}
@@ -451,17 +473,20 @@ func modelOptions(ctx context.Context, c *client.Client, s *api.Session) ([]sdk.
 	if s.Model != nil {
 		current = s.Model.ID
 	}
+
 	if current == "" {
 		w, err := c.GetWorkspace(ctx)
 		if err != nil {
 			return nil, err
 		}
+
 		if w.DefaultModel != nil {
 			current = w.DefaultModel.ID
 		}
 	}
 
 	values := sdk.SessionConfigSelectOptionsUngrouped{}
+
 	for _, m := range models {
 		if !m.Capabilities.SupportsCompletion() {
 			continue
@@ -471,6 +496,7 @@ func modelOptions(ctx context.Context, c *client.Client, s *api.Session) ([]sdk.
 			Name:  cmp.Or(m.Label, m.Name, m.ID),
 		})
 	}
+
 	if len(values) == 0 {
 		return nil, nil
 	}
@@ -519,6 +545,7 @@ func (a *agent) SetSessionConfigOption(
 	if err != nil {
 		return
 	}
+
 	cfg, err := configPatch(string(v.ConfigId), string(v.Value))
 	if err != nil {
 		return
@@ -526,40 +553,60 @@ func (a *agent) SetSessionConfigOption(
 
 	req := api.UpdateSessionRequest{Config: cfg}
 	s, err := c.UpdateSession(ctx, string(v.SessionId), req)
+
 	e, _ := errors.AsType[*api.Error](err)
 	if model, missing, ok := e.CapabilityMismatch(); ok && e.Kind == api.ErrKindConflict {
 		reason := e.Message
 		if model != "" && len(missing) > 0 {
-			reason = fmt.Sprintf("Model %q does not support %s used in this session.", model, strings.Join(missing, ", "))
+			reason = fmt.Sprintf(
+				"Model %q does not support %s used in this session.",
+				model,
+				strings.Join(missing, ", "),
+			)
 		}
 		a.mu.Lock()
 		caps := a.clientCaps.Elicitation
 		a.mu.Unlock()
+
 		if caps == nil || caps.Form == nil {
-			return out, sdk.NewInvalidParams(string(e.Code) + ": " + e.Message + "; confirm this switch in the terminal UI")
+			return out, sdk.NewInvalidParams(
+				string(e.Code) + ": " + e.Message + "; confirm this switch in the terminal UI",
+			)
 		}
-		accepted, formErr := a.form(ctx, v.SessionId, "", reason+" Switch and omit unsupported media?", sdk.ElicitationSchema{
-			Type:     sdk.ElicitationSchemaTypeObject,
-			Required: []string{"confirm"},
-			Properties: map[string]sdk.ElicitationPropertySchema{
-				"confirm": {Boolean: &sdk.ElicitationPropertySchemaBoolean{}},
+
+		accepted, formErr := a.form(
+			ctx,
+			v.SessionId,
+			"",
+			reason+" Switch and omit unsupported media?",
+			sdk.ElicitationSchema{
+				Type:     sdk.ElicitationSchemaTypeObject,
+				Required: []string{"confirm"},
+				Properties: map[string]sdk.ElicitationPropertySchema{
+					"confirm": {Boolean: &sdk.ElicitationPropertySchemaBoolean{}},
+				},
 			},
-		})
+		)
 		if formErr != nil {
 			return out, formErr
 		}
-		if accepted == nil || accepted.Content["confirm"].Boolean == nil || !bool(*accepted.Content["confirm"].Boolean) {
+
+		if accepted == nil || accepted.Content["confirm"].Boolean == nil ||
+			!bool(*accepted.Content["confirm"].Boolean) {
 			return out, sdk.NewInvalidParams("Model switch not confirmed; original model remains active")
 		}
 		req.Force = true
 		s, err = c.UpdateSession(ctx, string(v.SessionId), req)
 	}
+
 	if err != nil {
 		if e, ok := errors.AsType[*api.Error](err); ok && e.Kind == api.ErrKindInvalid {
 			return out, sdk.NewInvalidParams(e.Message)
 		}
+
 		return out, sessionError(v.SessionId, err)
 	}
+
 	if cfg.Mode != "" {
 		err = a.notify(ctx, v.SessionId, sdk.SessionUpdate{
 			CurrentModeUpdate: &sdk.SessionCurrentModeUpdate{CurrentModeId: sdk.SessionModeId(s.Config.Mode)},
@@ -570,6 +617,7 @@ func (a *agent) SetSessionConfigOption(
 	}
 
 	out.ConfigOptions, err = configuration(ctx, c, s)
+
 	return
 }
 
@@ -618,6 +666,7 @@ func (w *sessionOutput) Write(p []byte) (int, error) {
 	if err != nil {
 		return n, err
 	}
+
 	if n != len(p) {
 		return n, io.ErrShortWrite
 	}
@@ -627,6 +676,7 @@ func (w *sessionOutput) Write(p []byte) (int, error) {
 		if e != nil {
 			return n, e
 		}
+
 		if size != len(frame) {
 			return n, io.ErrShortWrite
 		}
@@ -655,5 +705,6 @@ func (w *sessionOutput) takeAnnouncement(p []byte) []byte {
 	id := response.Result.SessionID
 	frame := w.pending[id]
 	delete(w.pending, id)
+
 	return frame
 }

@@ -65,6 +65,7 @@ func DeleteRoute(path string, handler HandlerFunc) Route {
 func WriteJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+
 	if data != nil {
 		if b, ok := data.([]byte); ok {
 			_, _ = w.Write(b)
@@ -92,14 +93,17 @@ func WriteError(w http.ResponseWriter, err error) {
 	if err == nil {
 		return
 	}
+
 	kind := errs.KindOf(err)
 	if kind == errs.Other {
 		kind = errs.Internal
 	}
+
 	status, code := statusForKind(kind)
 	if override := errs.CodeOf(err); override != "" {
 		code = override
 	}
+
 	msg := err.Error()
 	if e, ok := err.(*api.Error); ok {
 		if e == nil {
@@ -143,21 +147,26 @@ func DecodeOptionalJSON[T any](r *http.Request) (T, error) {
 func decodeBody[T any](r *http.Request, optional bool) (T, error) {
 	var v T
 	var data []byte
+
 	var err error
 	if r.Body != nil {
 		data, err = io.ReadAll(http.MaxBytesReader(nil, r.Body, api.MaxExecFrameBytes))
 	}
+
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return v, errs.E(errs.TooLarge, api.ErrCodePayloadTooLarge, err)
 	}
+
 	if err == nil {
 		if optional && len(bytes.TrimSpace(data)) == 0 {
 			return v, nil
 		}
 		err = json.Unmarshal(data, &v)
 	}
+
 	if err != nil {
 		return v, errs.E(errs.Invalid, api.ErrCodeBadRequest, err)
 	}
+
 	return v, nil
 }

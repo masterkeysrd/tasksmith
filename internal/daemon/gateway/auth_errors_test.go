@@ -34,7 +34,11 @@ type recordedAuthFailure struct {
 	reason       string
 }
 
-func (r *recordingAuthObserver) RecordAuthFailure(providerName, providerType string, state auth.HealthState, revision, reason string) {
+func (r *recordingAuthObserver) RecordAuthFailure(
+	providerName, providerType string,
+	state auth.HealthState,
+	revision, reason string,
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures = append(r.failures, recordedAuthFailure{
@@ -59,31 +63,38 @@ func TestLateAuthResultsPreserveReplacementHealth(t *testing.T) {
 		credRevision: "old-registration",
 	}
 	mgr.RecordFailure("codex", auth.HealthExpired, "new-registration", "new failure")
+
 	if err := wrapProviderAuthError(inst, mgr, loomauth.ErrAuthRequired); !errors.Is(err, loomauth.ErrAuthRequired) {
 		t.Fatal("auth failure lost its cause", err)
 	}
+
 	if h, ok := mgr.Health("codex", "new-registration"); !ok || h.Reason != "new failure" {
 		t.Fatal("late rejection replaced newer failure", h)
 	}
+
 	if _, ok := mgr.Health("codex", "old-registration"); !ok {
 		t.Fatal("failure not attributed to original registration")
 	}
 
 	mw := errorEnrichingLLMMiddleware(nil, inst, mgr)
+
 	stream, err := mw(func(context.Context, *llm.Request) (llm.StreamResponse, error) {
 		return func(func(message.AssistantChunk, error) bool) {}, nil
 	})(t.Context(), &llm.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, streamErr := range stream {
 		if streamErr != nil {
 			t.Fatal(streamErr)
 		}
 	}
+
 	if _, ok := mgr.Health("codex", "old-registration"); ok {
 		t.Fatal("old registration did not recover")
 	}
+
 	if h, ok := mgr.Health("codex", "new-registration"); !ok || h.Reason != "new failure" {
 		t.Fatal("late success cleared newer failure", h)
 	}
@@ -109,17 +120,22 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 		if !ok {
 			t.Fatal("expected ClassifyAuthError to match")
 		}
+
 		if pae.Provider != "codex" || pae.Kind != AuthErrorExpired || !pae.OAuth {
 			t.Fatalf("ProviderAuthError = %+v", pae)
 		}
+
 		msg := pae.UserMessage()
 		if !strings.Contains(msg, `"codex"`) || !strings.Contains(msg, "/login codex") {
 			t.Fatalf("UserMessage() = %q, want codex and /login codex", msg)
 		}
+
 		if strings.Contains(msg, "OpenAI API") {
 			t.Fatalf("UserMessage() leaked OpenAI API: %q", msg)
 		}
-		if len(obs.failures) != 1 || obs.failures[0].providerName != "codex" || obs.failures[0].state != auth.HealthExpired {
+
+		if len(obs.failures) != 1 || obs.failures[0].providerName != "codex" ||
+			obs.failures[0].state != auth.HealthExpired {
 			t.Fatalf("recorded failures = %+v", obs.failures)
 		}
 	})
@@ -149,14 +165,18 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 				obs := &recordingAuthObserver{}
 				inst := &providerInstance{cfg: tc.prov, credRevision: auth.SecretRevision("bad-key")}
 				wrapped := wrapProviderAuthError(inst, obs, tc.err)
+
 				pae, ok := ClassifyAuthError(wrapped)
 				if !ok || pae.Provider != tc.prov.Name || pae.Kind != AuthErrorInvalid || pae.OAuth {
 					t.Fatalf("ProviderAuthError = %+v, ok=%v", pae, ok)
 				}
+
 				if pae.Kind != AuthErrorInvalid {
 					t.Fatalf("Kind = %q, want %q", pae.Kind, api.ErrCodeProviderAuthInvalid)
 				}
-				if len(obs.failures) != 1 || obs.failures[0].state != auth.HealthInvalid || obs.failures[0].revision != inst.credRevision {
+
+				if len(obs.failures) != 1 || obs.failures[0].state != auth.HealthInvalid ||
+					obs.failures[0].revision != inst.credRevision {
 					t.Fatalf("recorded failures = %+v", obs.failures)
 				}
 			})
@@ -169,10 +189,12 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 			cfg: ProviderConfig{Name: "codex", Type: "codex", Auth: &auth.Config{Type: auth.TypeOAuth2}},
 		}
 		missing := fmt.Errorf("%w: run tasksmith auth login codex", ErrMissingCredential)
+
 		wrapped := wrapProviderAuthError(inst, obs, missing)
 		if !errors.Is(wrapped, ErrMissingCredential) {
 			t.Fatalf("errors.Is(ErrMissingCredential) = false for %v", wrapped)
 		}
+
 		if len(obs.failures) != 0 {
 			t.Fatalf("ErrMissingCredential should not record runtime expired_auth, got %+v", obs.failures)
 		}
@@ -183,6 +205,7 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 		if pae, ok := ClassifyAuthError(err); ok {
 			t.Fatalf("context.Canceled classified as auth error: %+v", pae)
 		}
+
 		dlErr := fmt.Errorf("antigravity: acquire token: %w", context.DeadlineExceeded)
 		if pae, ok := ClassifyAuthError(dlErr); ok {
 			t.Fatalf("context.DeadlineExceeded classified as auth error: %+v", pae)
@@ -201,17 +224,21 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 				yield(message.AssistantChunk{}, loomauth.ErrAuthRequired)
 			}, nil
 		})
+
 		stream, err := failingStreamer(context.Background(), &llm.Request{})
 		if err != nil {
 			t.Fatalf("unexpected immediate error: %v", err)
 		}
+
 		var streamErr error
 		for _, sErr := range stream {
 			streamErr = sErr
 		}
+
 		if pae, ok := ClassifyAuthError(streamErr); !ok || pae.Provider != "codex" || pae.Kind != AuthErrorExpired {
 			t.Fatalf("stream error = %v, want codex ProviderAuthError", streamErr)
 		}
+
 		if len(obs.failures) != 1 || obs.failures[0].state != auth.HealthExpired {
 			t.Fatalf("failures = %+v", obs.failures)
 		}
@@ -221,15 +248,18 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 				yield(message.AssistantChunk{}, nil)
 			}, nil
 		})
+
 		okStream, err := okStreamer(context.Background(), &llm.Request{})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+
 		for _, sErr := range okStream {
 			if sErr != nil {
 				t.Fatalf("unexpected stream error: %v", sErr)
 			}
 		}
+
 		if len(obs.successes) != 1 || obs.successes[0] != "codex" {
 			t.Fatalf("successes = %+v, want [codex]", obs.successes)
 		}

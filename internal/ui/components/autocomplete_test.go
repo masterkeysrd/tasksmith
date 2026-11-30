@@ -17,14 +17,19 @@ import (
 
 func completionEngine(t *testing.T, complete autocomplete.Completer) *autocomplete.Engine {
 	t.Helper()
+
 	engine := autocomplete.New()
 	if err := engine.Register(autocomplete.Source{Name: "files", Trigger: "@", Complete: complete}); err != nil {
 		t.Fatal(err)
 	}
+
 	return engine
 }
 
-func mountAutocomplete(t *testing.T, initial AutocompleteOptions) (*trail.Instance, func() AutocompleteState, func(AutocompleteOptions)) {
+func mountAutocomplete(
+	t *testing.T,
+	initial AutocompleteOptions,
+) (*trail.Instance, func() AutocompleteState, func(AutocompleteOptions)) {
 	t.Helper()
 	var latest AutocompleteState
 	var update func(AutocompleteOptions)
@@ -32,10 +37,12 @@ func mountAutocomplete(t *testing.T, initial AutocompleteOptions) (*trail.Instan
 		opts, setOpts := kitex.UseState(initial)
 		update = setOpts
 		latest = UseAutocomplete(opts())
+
 		return Autocomplete(AutocompleteProps{State: latest})
 	})
 	cache := wind.NewClient()
 	cache.GcTime = time.Millisecond
+
 	inst, err := trail.New(
 		wind.Provider(wind.ProviderProps{Client: cache}, component()),
 		trail.WithBackend(mock.New(80, 24)),
@@ -45,6 +52,7 @@ func mountAutocomplete(t *testing.T, initial AutocompleteOptions) (*trail.Instan
 	}
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
+
 	return inst, func() AutocompleteState { return latest }, func(opts AutocompleteOptions) { update(opts) }
 }
 
@@ -53,6 +61,7 @@ func awaitCompletion(t *testing.T, inst *trail.Instance, ready func() bool) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		inst.Frame()
+
 		if ready() {
 			return
 		}
@@ -69,13 +78,16 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 	opts := AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2}
 	inst, latest, update := mountAutocomplete(t, opts)
 	awaitCompletion(t, inst, func() bool { return latest().IsOpen && !latest().IsLoading })
+
 	if !latest().Down() {
 		t.Fatal("Down did not consume navigation")
 	}
 	inst.Frame()
+
 	if latest().Selected != 1 {
 		t.Fatalf("selection = %d, want 1", latest().Selected)
 	}
+
 	edit, err := latest().Accept()
 	if err != nil || edit.Value != "@alpine" || edit.Cursor != len(edit.Value) {
 		t.Fatalf("Accept = %+v, %v", edit, err)
@@ -83,6 +95,7 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 	opts.Value, opts.Cursor = edit.Value, edit.Cursor
 	update(opts)
 	inst.Frame()
+
 	if latest().IsOpen {
 		t.Fatal("accepted suggestions reopened")
 	}
@@ -90,13 +103,16 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 	opts.Value, opts.Cursor = "@al", 3
 	update(opts)
 	awaitCompletion(t, inst, func() bool { return latest().IsOpen && !latest().IsLoading })
+
 	if latest().Selected != 0 {
 		t.Errorf("new context retained selection %d", latest().Selected)
 	}
+
 	if !latest().Dismiss() {
 		t.Fatal("Dismiss did not consume Escape")
 	}
 	inst.Frame()
+
 	if latest().IsOpen || latest().Dismiss() {
 		t.Fatal("dismissed suggestions reopened or consumed Escape again")
 	}
@@ -109,6 +125,7 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 	opts.Value, opts.Cursor = "@z", 2
 	update(opts)
 	awaitCompletion(t, inst, func() bool { return !latest().IsLoading })
+
 	if latest().IsOpen || latest().Dismiss() {
 		t.Fatal("no-match results consumed Escape")
 	}
@@ -117,14 +134,19 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 	started := make(chan context.Context, 1)
 	release := make(chan struct{})
-	engine := completionEngine(t, func(ctx context.Context, req autocomplete.Request) ([]autocomplete.Candidate, error) {
-		if req.Query == "a" {
-			started <- ctx
-			<-release
-			return []autocomplete.Candidate{{Value: "alpha"}}, nil
-		}
-		return []autocomplete.Candidate{{Value: "beta"}}, nil
-	})
+	engine := completionEngine(
+		t,
+		func(ctx context.Context, req autocomplete.Request) ([]autocomplete.Candidate, error) {
+			if req.Query == "a" {
+				started <- ctx
+				<-release
+
+				return []autocomplete.Candidate{{Value: "alpha"}}, nil
+			}
+
+			return []autocomplete.Candidate{{Value: "beta"}}, nil
+		},
+	)
 	t.Cleanup(func() {
 		select {
 		case <-release:
@@ -143,6 +165,7 @@ func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 			return false
 		}
 	})
+
 	if !latest().IsLoading || !latest().IsOpen {
 		t.Fatalf("pending state = %+v", latest())
 	}
@@ -152,6 +175,7 @@ func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 		return !latest().IsLoading && len(latest().Result.Candidates) == 1 &&
 			latest().Result.Candidates[0].Value == "beta"
 	})
+
 	select {
 	case <-oldContext.Done():
 	default:
@@ -159,6 +183,7 @@ func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 	}
 	close(release)
 	inst.Frame()
+
 	if latest().Result.Candidates[0].Value != "beta" {
 		t.Fatal("outdated work replaced the active result")
 	}
@@ -167,6 +192,7 @@ func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 	opts.Engine = replacement
 	update(opts)
 	inst.Frame()
+
 	if candidates := latest().Result.Candidates; len(candidates) > 0 && candidates[0].Value != "bravo" {
 		t.Fatalf("new engine snapshot exposed old candidates: %+v", candidates)
 	}
@@ -184,6 +210,7 @@ func TestUseAutocompleteErrorsAndInactiveInput(t *testing.T) {
 		return nil, wantErr
 	})
 	opts := AutocompleteOptions{Engine: engine, Value: "ordinary text", Cursor: len("ordinary text")}
+
 	inst, latest, update := mountAutocomplete(t, opts)
 	if latest().IsOpen || calls.Load() != 0 {
 		t.Fatal("ordinary text activated completion")
@@ -191,21 +218,25 @@ func TestUseAutocompleteErrorsAndInactiveInput(t *testing.T) {
 	opts.Value, opts.Cursor, opts.Disabled = "@", 1, true
 	update(opts)
 	inst.Frame()
+
 	if latest().IsOpen || calls.Load() != 0 {
 		t.Fatal("disabled input activated completion")
 	}
 	opts.Disabled = false
 	update(opts)
 	awaitCompletion(t, inst, func() bool { return latest().Error != nil })
+
 	if !errors.Is(latest().Error, wantErr) || !latest().IsOpen {
 		t.Fatalf("error state = %+v", latest())
 	}
+
 	if latest().Up() || latest().Down() {
 		t.Fatal("error state consumed list navigation")
 	}
 	opts.Engine = completionEngine(t, autocomplete.Static(autocomplete.Candidate{Value: "available"}))
 	update(opts)
 	inst.Frame()
+
 	if latest().Error != nil {
 		t.Fatal("old error leaked into a new engine snapshot")
 	}
@@ -213,6 +244,7 @@ func TestUseAutocompleteErrorsAndInactiveInput(t *testing.T) {
 	opts.Value, opts.Cursor = "text", 4
 	update(opts)
 	inst.Frame()
+
 	if latest().Error != nil || latest().IsOpen {
 		t.Fatal("old error leaked into inactive input")
 	}
@@ -223,6 +255,7 @@ func TestUseAutocompleteUnmountCancellation(t *testing.T) {
 	engine := completionEngine(t, func(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
 		started <- ctx
 		<-ctx.Done()
+
 		return nil, ctx.Err()
 	})
 	inst, _, _ := mountAutocomplete(t, AutocompleteOptions{Engine: engine, Value: "@", Cursor: 1})
@@ -236,6 +269,7 @@ func TestUseAutocompleteUnmountCancellation(t *testing.T) {
 		}
 	})
 	inst.Unmount()
+
 	select {
 	case <-requestContext.Done():
 	case <-time.After(time.Second):
@@ -252,7 +286,11 @@ func TestAutocompletePresentation(t *testing.T) {
 	}{
 		{name: "closed", want: ""},
 		{name: "loading", state: AutocompleteState{IsOpen: true, IsLoading: true}, want: "Completing..."},
-		{name: "error", state: AutocompleteState{IsOpen: true, Error: errors.New("source unavailable")}, want: "source unavailable"},
+		{
+			name:  "error",
+			state: AutocompleteState{IsOpen: true, Error: errors.New("source unavailable")},
+			want:  "source unavailable",
+		},
 		{
 			name: "default", want: "fallback-label",
 			state: AutocompleteState{IsOpen: true, Result: autocomplete.Result{
@@ -274,15 +312,19 @@ func TestAutocompletePresentation(t *testing.T) {
 			component := trail.SimpleFC("PresentationTest", func() trail.Node {
 				return Autocomplete(AutocompleteProps{
 					State: test.state,
-					Views: map[string]AutocompleteView{"files": func(result autocomplete.Result, selected int) trail.Node {
-						data := result.Candidates[0].Data.(fileData)
-						return OptionList(OptionListProps{
-							Options: []Option{{Cells: []string{data.Prefix, data.Kind, data.Path}}},
-							Columns: []Column{{Width: 8}, {Width: 8}, {}}, Selected: selected,
-						})
-					}},
+					Views: map[string]AutocompleteView{
+						"files": func(result autocomplete.Result, selected int) trail.Node {
+							data := result.Candidates[0].Data.(fileData)
+
+							return OptionList(OptionListProps{
+								Options: []Option{{Cells: []string{data.Prefix, data.Kind, data.Path}}},
+								Columns: []Column{{Width: 8}, {Width: 8}, {}}, Selected: selected,
+							})
+						},
+					},
 				})
 			})
+
 			inst, err := trail.New(component(), trail.WithBackend(backend))
 			if err != nil {
 				t.Fatal(err)
@@ -290,6 +332,7 @@ func TestAutocompletePresentation(t *testing.T) {
 			defer inst.Unmount()
 			inst.Frame()
 			var output strings.Builder
+
 			frame := backend.LastFrame().Surface
 			if frame != nil {
 				for y := 0; y < frame.Height; y++ {
@@ -298,10 +341,13 @@ func TestAutocompletePresentation(t *testing.T) {
 					}
 				}
 			}
+
 			if !strings.Contains(output.String(), test.want) {
 				t.Errorf("output %q does not contain %q", output.String(), test.want)
 			}
-			if test.name == "columns" && (!strings.Contains(output.String(), "src") || !strings.Contains(output.String(), "Go")) {
+
+			if test.name == "columns" &&
+				(!strings.Contains(output.String(), "src") || !strings.Contains(output.String(), "Go")) {
 				t.Errorf("missing file columns in %q", output.String())
 			}
 		})
@@ -311,6 +357,7 @@ func TestAutocompletePresentation(t *testing.T) {
 func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	gate := make(chan struct{})
 	inFlight := make(chan struct{}, 2)
+
 	engine := autocomplete.New()
 	if err := engine.Register(autocomplete.Source{
 		Name:        "files",
@@ -323,12 +370,14 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 			case "ap":
 				inFlight <- struct{}{}
 				<-gate
+
 				return []autocomplete.Candidate{{Value: "alpine.go"}}, nil
 			case "z":
 				return nil, nil
 			case "zz":
 				inFlight <- struct{}{}
 				<-gate
+
 				return nil, nil
 			default:
 				return nil, nil
@@ -354,9 +403,11 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 		opts, setOpts := kitex.UseState(AutocompleteOptions{Engine: engine, Value: "h", Cursor: 1})
 		update = setOpts
 		latest = UseAutocomplete(opts())
+
 		return Autocomplete(AutocompleteProps{State: latest})
 	})
 	cache := wind.NewClient()
+
 	inst, err := trail.New(
 		wind.Provider(wind.ProviderProps{Client: cache}, component()),
 		trail.WithBackend(backend),
@@ -369,6 +420,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 
 	surfaceString := func() string {
 		var out strings.Builder
+
 		frame := backend.LastFrame().Surface
 		if frame != nil {
 			for y := 0; y < frame.Height; y++ {
@@ -377,6 +429,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 				}
 			}
 		}
+
 		return out.String()
 	}
 
@@ -384,6 +437,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	before := renders.Load()
 	update(AutocompleteOptions{Engine: engine, Value: "he", Cursor: 2})
 	inst.Frame()
+
 	if got := renders.Load() - before; got != 1 {
 		t.Fatalf("ordinary text edit caused %d renders, want 1", got)
 	}
@@ -391,6 +445,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	// 2. Resolve "@a" first so candidates are visible.
 	update(AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2})
 	awaitCompletion(t, inst, func() bool { return latest.IsOpen && !latest.IsLoading })
+
 	if s := surfaceString(); !strings.Contains(s, "alpha.go") {
 		t.Fatalf("expected alpha.go in initial completion, got %q", s)
 	}
@@ -400,10 +455,12 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	awaitCompletion(t, inst, func() bool { return len(inFlight) > 0 })
 	<-inFlight
 	inst.Frame()
+
 	mid := surfaceString()
 	if strings.Contains(mid, "Completing...") {
 		t.Fatalf("autocomplete flashed Completing... while refining search: %q", mid)
 	}
+
 	if !strings.Contains(mid, "alpha.go") || !strings.Contains(mid, "alpine.go") {
 		t.Fatalf("previous candidates disappeared while refining search: %q", mid)
 	}
@@ -412,6 +469,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	close(gate)
 	awaitCompletion(t, inst, func() bool { return !latest.IsLoading && len(latest.Result.Candidates) == 1 })
 	inst.Frame()
+
 	if after := surfaceString(); strings.Contains(after, "alpha.go") || !strings.Contains(after, "alpine.go") {
 		t.Fatalf("updated candidates did not render cleanly: %q", after)
 	}
@@ -420,6 +478,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	gate = make(chan struct{})
 	update(AutocompleteOptions{Engine: engine, Value: "@z", Cursor: 2})
 	awaitCompletion(t, inst, func() bool { return !latest.IsLoading })
+
 	if latest.IsOpen {
 		t.Fatalf("expected @z with 0 matches to close autocomplete")
 	}
@@ -428,6 +487,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	awaitCompletion(t, inst, func() bool { return len(inFlight) > 0 })
 	<-inFlight
 	inst.Frame()
+
 	if latest.IsOpen || strings.Contains(surfaceString(), "Completing...") {
 		t.Fatalf("0-match refinement popped open Completing... flash")
 	}

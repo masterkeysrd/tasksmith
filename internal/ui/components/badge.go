@@ -44,6 +44,7 @@ type BadgeProps struct {
 
 var Badge = trail.FC("Badge", func(props BadgeProps) trail.Node {
 	s := styles.UseCommon()
+
 	return trail.Span(trail.SpanProps{Style: props.Tone.textStyle(s)},
 		trail.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
 	)

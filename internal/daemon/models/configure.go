@@ -33,6 +33,7 @@ func (m Model) Configure(s Settings) (llm.ModelConfig, []api.SessionDiagnostic, 
 	if cfg.MaxTokens == 0 {
 		cfg.MaxTokens = m.Limits.Output
 	}
+
 	if cfg.ContextWindow == 0 {
 		cfg.ContextWindow = m.Limits.Context
 	}
@@ -44,6 +45,7 @@ func (m Model) Configure(s Settings) (llm.ModelConfig, []api.SessionDiagnostic, 
 		setting = m.DefaultThinking()
 	}
 	var thinkingErr error
+
 	if setting != nil {
 		prof := m.Profile()
 		if err := validateThinking(setting, &prof); err != nil {
@@ -80,13 +82,17 @@ func (m Model) Configure(s Settings) (llm.ModelConfig, []api.SessionDiagnostic, 
 			diags = append(diags, api.SessionDiagnostic{
 				Code:    "temperature_unknown",
 				Setting: "temperature",
-				Message: "Temperature support is unknown; the configured value will be sent and may be rejected by the provider.",
+				Message: "Temperature support is unknown; the configured value will be sent and may be " +
+					"rejected by the provider.",
 			})
 		} else if !*m.Capabilities.Temperature {
 			diags = append(diags, api.SessionDiagnostic{
 				Code:    "temperature_unsupported",
 				Setting: "temperature",
-				Message: fmt.Sprintf("Temperature %g is not supported by this model and will be omitted.", *cfg.Temperature),
+				Message: fmt.Sprintf(
+					"Temperature %g is not supported by this model and will be omitted.",
+					*cfg.Temperature,
+				),
 			})
 			cfg.Temperature = nil
 		}
@@ -106,12 +112,15 @@ func (m Model) EffectiveThinking(session, agent *api.ThinkingSetting) *api.Think
 	if isExplicitThinking(session) {
 		return session
 	}
+
 	if isExplicitThinking(agent) {
 		if m.SupportsThinking(agent) {
 			return agent
 		}
+
 		return nil
 	}
+
 	return m.DefaultThinking()
 }
 
@@ -121,6 +130,7 @@ func (m Model) SupportsThinking(setting *api.ThinkingSetting) bool {
 		return false
 	}
 	prof := m.Profile()
+
 	return validateThinking(setting, &prof) == nil
 }
 
@@ -143,11 +153,13 @@ func (m Model) DefaultThinking() *api.ThinkingSetting {
 			return thinkingSettingForOption(option)
 		}
 	}
+
 	for _, option := range m.Capabilities.Thinking {
 		if setting := thinkingSettingForOption(option); setting != nil {
 			return setting
 		}
 	}
+
 	return nil
 }
 
@@ -161,23 +173,29 @@ func thinkingSettingForOption(option ThinkingOption) *api.ThinkingSetting {
 		if effort == "" && option.IsDefault && len(option.Values) > 0 {
 			effort = option.Values[0]
 		}
+
 		if effort == "" {
 			return nil
 		}
+
 		return &api.ThinkingSetting{Type: "effort", Effort: effort}
 	case "budget", "budget_tokens":
 		budget := 0
+
 		if option.Default != "" {
 			if parsed, err := strconv.Atoi(option.Default); err == nil {
 				budget = parsed
 			}
 		}
+
 		if budget <= 0 && option.IsDefault {
 			budget = option.Min
 		}
+
 		if budget <= 0 {
 			return nil
 		}
+
 		return &api.ThinkingSetting{Type: "budget", Budget: budget}
 	case "toggle":
 		if strings.EqualFold(option.Default, "true") || (option.IsDefault && option.Default == "") {
@@ -188,6 +206,7 @@ func thinkingSettingForOption(option ThinkingOption) *api.ThinkingSetting {
 			return &api.ThinkingSetting{Type: "adaptive"}
 		}
 	}
+
 	return nil
 }
 
@@ -195,32 +214,50 @@ func validateThinking(setting *api.ThinkingSetting, prof *profile.Profile) error
 	if setting == nil || setting.Type == "default" {
 		return nil
 	}
+
 	if prof == nil {
 		return fmt.Errorf("%w: thinking capabilities are unavailable for this model", ErrInvalidConfig)
 	}
+
 	kind := setting.Type
 	if kind == "budget" {
 		kind = "budget_tokens"
 	}
+
 	for _, option := range prof.Capabilities.ReasoningOptions {
 		if option.Type != kind && (kind != "budget_tokens" || option.Type != "budget") {
 			continue
 		}
+
 		switch kind {
 		case "effort":
 			if setting.Effort == "" || !slices.Contains(option.Values, setting.Effort) {
-				return fmt.Errorf("%w: unsupported effort %q (available: %s)", ErrInvalidConfig, setting.Effort, strings.Join(option.Values, ", "))
+				return fmt.Errorf(
+					"%w: unsupported effort %q (available: %s)",
+					ErrInvalidConfig,
+					setting.Effort,
+					strings.Join(option.Values, ", "),
+				)
 			}
 		case "budget_tokens":
-			if setting.Budget <= 0 || setting.Budget > 2147483647 || (option.Min > 0 && setting.Budget < option.Min) || (option.Max > 0 && setting.Budget > option.Max) {
-				return fmt.Errorf("%w: thinking budget %d is outside the supported range (%d to %d tokens)", ErrInvalidConfig, setting.Budget, option.Min, option.Max)
+			if setting.Budget <= 0 || setting.Budget > 2147483647 || (option.Min > 0 && setting.Budget < option.Min) ||
+				(option.Max > 0 && setting.Budget > option.Max) {
+				return fmt.Errorf(
+					"%w: thinking budget %d is outside the supported range (%d to %d tokens)",
+					ErrInvalidConfig,
+					setting.Budget,
+					option.Min,
+					option.Max,
+				)
 			}
 		case "toggle", "adaptive":
 		default:
 			return fmt.Errorf("%w: unknown thinking mode %q", ErrInvalidConfig, setting.Type)
 		}
+
 		return nil
 	}
+
 	return fmt.Errorf("%w: %s is not supported by the current model", ErrInvalidConfig, setting.Type)
 }
 
@@ -228,6 +265,7 @@ func thinkingConfig(setting *api.ThinkingSetting) *llm.ThinkingConfig {
 	if setting == nil {
 		return nil
 	}
+
 	switch setting.Type {
 	case "effort":
 		return &llm.ThinkingConfig{Enabled: true, Effort: setting.Effort}
@@ -238,5 +276,6 @@ func thinkingConfig(setting *api.ThinkingSetting) *llm.ThinkingConfig {
 	case "adaptive":
 		return &llm.ThinkingConfig{Enabled: true, Adaptive: true}
 	}
+
 	return nil
 }

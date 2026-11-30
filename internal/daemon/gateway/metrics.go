@@ -24,10 +24,12 @@ import (
 // a pricing gap in usage readouts.
 func metricsLLMMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool) llm.Middleware {
 	profile := m.Profile()
+
 	billing := metrics.BillingToken
 	if quotaBilled {
 		billing = metrics.BillingQuota
 	}
+
 	return func(next llm.Streamer) llm.Streamer {
 		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			start := time.Now()
@@ -47,6 +49,7 @@ func metricsLLMMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool
 					Duration: time.Since(start),
 					TTFT:     ttft,
 				}
+
 				switch {
 				case errors.Is(ctx.Err(), context.Canceled):
 					call.Status = metrics.StatusCanceled
@@ -54,6 +57,7 @@ func metricsLLMMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool
 					call.Status = metrics.StatusError
 					call.ErrorKind = errorKind(streamE)
 				}
+
 				var details message.TokenDetails
 				if last != nil {
 					details = last.Tokens
@@ -78,6 +82,7 @@ func metricsLLMMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool
 				}
 				call.CostTier = est.Tier
 				call.Priced = m.Pricing != nil && est.Priced
+
 				call.Billing = billing
 				if err := metrics.RecordLLMCall(ctx, rec, call); err != nil {
 					log.Warn("failed to record llm call metrics", log.String("error", err.Error()))
@@ -88,31 +93,38 @@ func metricsLLMMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool
 			if err != nil {
 				streamE = err
 				finish()
+
 				return nil, err
 			}
+
 			if resp == nil {
 				finish()
 				return nil, nil
 			}
 			wrapped := func(yield func(message.AssistantChunk, error) bool) {
 				defer finish()
+
 				first := true
 				for chunk, sErr := range resp {
 					if first {
 						ttft = time.Since(start)
 						first = false
 					}
+
 					if chunk.Metrics != nil {
 						last = chunk.Metrics
 					}
+
 					if sErr != nil {
 						streamE = sErr
 					}
+
 					if !yield(chunk, sErr) {
 						return
 					}
 				}
 			}
+
 			return wrapped, nil
 		}
 	}
@@ -135,10 +147,12 @@ func errorKind(err error) string {
 // them.
 func metricsDecisionMiddleware(m models.Model, rec metrics.Recorder, quotaBilled bool) decision.Middleware {
 	profile := m.Profile()
+
 	billing := metrics.BillingToken
 	if quotaBilled {
 		billing = metrics.BillingQuota
 	}
+
 	return func(next decision.Evaluator) decision.Evaluator {
 		return func(ctx context.Context, req *decision.Request) (*decision.Response, error) {
 			start := time.Now()
@@ -152,6 +166,7 @@ func metricsDecisionMiddleware(m models.Model, rec metrics.Recorder, quotaBilled
 				Status:   metrics.StatusOK,
 				Duration: time.Since(start),
 			}
+
 			switch {
 			case errors.Is(ctx.Err(), context.Canceled):
 				call.Status = metrics.StatusCanceled
@@ -159,6 +174,7 @@ func metricsDecisionMiddleware(m models.Model, rec metrics.Recorder, quotaBilled
 				call.Status = metrics.StatusError
 				call.ErrorKind = errorKind(err)
 			}
+
 			var details message.TokenDetails
 			if resp != nil && resp.Metrics != nil {
 				details = resp.Metrics.Tokens
@@ -183,10 +199,12 @@ func metricsDecisionMiddleware(m models.Model, rec metrics.Recorder, quotaBilled
 			}
 			call.CostTier = est.Tier
 			call.Priced = m.Pricing != nil && est.Priced
+
 			call.Billing = billing
 			if rErr := metrics.RecordLLMCall(ctx, rec, call); rErr != nil {
 				log.Warn("failed to record decision call metrics", log.String("error", rErr.Error()))
 			}
+
 			return resp, err
 		}
 	}

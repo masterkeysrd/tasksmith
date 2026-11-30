@@ -83,6 +83,7 @@ type NetworkPolicy struct {
 func (p NetworkPolicy) clone() NetworkPolicy {
 	p.AllowedHosts = slices.Clone(p.AllowedHosts)
 	p.BlockedHosts = slices.Clone(p.BlockedHosts)
+
 	return p
 }
 
@@ -243,22 +244,28 @@ func (op WatchOp) String() string {
 	if op == 0 {
 		return "none"
 	}
+
 	var ops []string
 	if op&WatchCreate != 0 {
 		ops = append(ops, "create")
 	}
+
 	if op&WatchWrite != 0 {
 		ops = append(ops, "write")
 	}
+
 	if op&WatchRemove != 0 {
 		ops = append(ops, "remove")
 	}
+
 	if op&WatchRename != 0 {
 		ops = append(ops, "rename")
 	}
+
 	if op&WatchChmod != 0 {
 		ops = append(ops, "chmod")
 	}
+
 	return strings.Join(ops, "|")
 }
 

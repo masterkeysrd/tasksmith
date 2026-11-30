@@ -38,6 +38,7 @@ func ResolvePastedImages(items map[string][]byte, text string) []ImageCandidate 
 		if len(paths) == 0 {
 			return nil
 		}
+
 		return readLocalImageCandidates(paths)
 	}
 
@@ -45,11 +46,13 @@ func ResolvePastedImages(items map[string][]byte, text string) []ImageCandidate 
 		if int64(len(data)) > MaxImageBytes {
 			return []ImageCandidate{{TooLarge: int64(len(data))}}
 		}
+
 		return []ImageCandidate{{
 			MIMEType: mimeType,
 			Data:     data,
 		}}
 	}
+
 	return nil
 }
 
@@ -69,15 +72,18 @@ func ExtForImageMIME(mime string) string {
 
 func parseURIListPaths(raw string) []string {
 	var paths []string
+
 	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+
 		if p, ok := resolveFileURI(line); ok {
 			paths = append(paths, p)
 		}
 	}
+
 	return paths
 }
 
@@ -86,10 +92,12 @@ func resolveFileURI(raw string) (string, bool) {
 	if err != nil || !strings.EqualFold(u.Scheme, "file") {
 		return "", false
 	}
+
 	p, err := url.PathUnescape(u.Path)
 	if err != nil || p == "" {
 		return "", false
 	}
+
 	return filepath.Clean(p), true
 }
 
@@ -100,12 +108,14 @@ func parseDroppedLocalPaths(raw string) []string {
 	}
 
 	var lines []string
+
 	for line := range strings.SplitSeq(trimmed, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
+
 	if len(lines) == 0 {
 		return nil
 	}
@@ -118,6 +128,7 @@ func parseDroppedLocalPaths(raw string) []string {
 		tokens := splitShellDropTokens(lines[0])
 		if len(tokens) > 1 {
 			var paths []string
+
 			for _, tok := range tokens {
 				p, ok := resolveExistingRegularFile(tok)
 				if !ok {
@@ -125,12 +136,15 @@ func parseDroppedLocalPaths(raw string) []string {
 				}
 				paths = append(paths, p)
 			}
+
 			return paths
 		}
+
 		return nil
 	}
 
 	var paths []string
+
 	for _, line := range lines {
 		p, ok := resolveExistingRegularFile(line)
 		if !ok {
@@ -138,6 +152,7 @@ func parseDroppedLocalPaths(raw string) []string {
 		}
 		paths = append(paths, p)
 	}
+
 	return paths
 }
 
@@ -146,13 +161,16 @@ func resolveExistingRegularFile(raw string) (string, bool) {
 	if s == "" {
 		return "", false
 	}
+
 	if len(s) >= 2 && ((s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"')) {
 		s = s[1 : len(s)-1]
 	} else {
 		s = unescapePOSIXPath(s)
 	}
+
 	if strings.HasPrefix(strings.ToLower(s), "file://") {
 		var ok bool
+
 		s, ok = resolveFileURI(s)
 		if !ok {
 			return "", false
@@ -164,13 +182,16 @@ func resolveExistingRegularFile(raw string) (string, bool) {
 		}
 		s = filepath.Join(home, s[2:])
 	}
+
 	if !filepath.IsAbs(s) {
 		return "", false
 	}
+
 	info, err := os.Stat(s)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
+
 	return filepath.Clean(s), true
 }
 
@@ -186,6 +207,7 @@ func unescapePOSIXPath(s string) string {
 		}
 		b.WriteByte(s[i])
 	}
+
 	return b.String()
 }
 
@@ -202,20 +224,25 @@ func splitShellDropTokens(s string) []string {
 	}
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
+
 		if escaped {
 			cur.WriteByte('\\')
 			cur.WriteByte(ch)
 			escaped = false
+
 			continue
 		}
+
 		if quote != 0 {
 			if ch == quote {
 				quote = 0
 			} else {
 				cur.WriteByte(ch)
 			}
+
 			continue
 		}
+
 		switch ch {
 		case '\\':
 			escaped = true
@@ -227,42 +254,52 @@ func splitShellDropTokens(s string) []string {
 			cur.WriteByte(ch)
 		}
 	}
+
 	if escaped {
 		cur.WriteByte('\\')
 	}
 	flush()
+
 	return tokens
 }
 
 func readLocalImageCandidates(paths []string) []ImageCandidate {
 	var out []ImageCandidate
+
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
+
 		f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			continue
 		}
+
 		info, err = f.Stat()
 		if err != nil || !info.Mode().IsRegular() {
 			_ = f.Close()
 			continue
 		}
+
 		if info.Size() > MaxImageBytes {
 			_ = f.Close()
+
 			if kind, ok := coremime.KindFor(mime.TypeByExtension(filepath.Ext(p))); ok && kind == coremime.KindImage {
 				out = append(out, ImageCandidate{DisplayName: filepath.Base(p), TooLarge: info.Size()})
 			}
+
 			continue
 		}
 		var header [512]byte
+
 		n, _ := io.ReadFull(f, header[:])
 		if n == 0 {
 			_ = f.Close()
 			continue
 		}
+
 		mimeType, kind, ok := coremime.Detect(p, header[:n])
 		if !ok || kind != coremime.KindImage {
 			_ = f.Close()
@@ -270,19 +307,23 @@ func readLocalImageCandidates(paths []string) []ImageCandidate {
 		}
 		rest, err := io.ReadAll(io.LimitReader(f, MaxImageBytes+1-int64(n)))
 		_ = f.Close()
+
 		if err != nil {
 			continue
 		}
 		data := make([]byte, n+len(rest))
 		copy(data, header[:n])
 		copy(data[n:], rest)
+
 		if int64(len(data)) > MaxImageBytes {
 			out = append(out, ImageCandidate{
 				DisplayName: filepath.Base(p),
 				TooLarge:    int64(len(data)),
 			})
+
 			continue
 		}
+
 		if detected, dkind, dok := coremime.Detect(p, data); dok && dkind == coremime.KindImage {
 			mimeType = detected
 		}
@@ -292,6 +333,7 @@ func readLocalImageCandidates(paths []string) []ImageCandidate {
 			DisplayName: filepath.Base(p),
 		})
 	}
+
 	return out
 }
 
@@ -303,13 +345,16 @@ func firstClipboardImage(items map[string][]byte) (string, []byte, bool) {
 			}
 		}
 	}
+
 	for _, data := range items {
 		if len(data) == 0 {
 			continue
 		}
+
 		if detected, kind, ok := coremime.Detect("", data); ok && kind == coremime.KindImage {
 			return detected, data, true
 		}
 	}
+
 	return "", nil, false
 }

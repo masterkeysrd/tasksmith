@@ -42,6 +42,7 @@ func startRun(t *testing.T, opts Options) (*store.Store, <-chan error, context.C
 	ui := store.New()
 	t.Cleanup(ui.Close)
 	errCh := make(chan error, 1)
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -52,6 +53,7 @@ func startRun(t *testing.T, opts Options) (*store.Store, <-chan error, context.C
 		cancel()
 		<-done
 	})
+
 	return ui, errCh, cancel
 }
 
@@ -64,14 +66,20 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 		store.ResetSession()
 		store.ClearSlot()
 	})
-	store.SetWorkspaceSkills([]api.Skill{{Name: "tasksmith-customizations", Namespace: "system", Description: "Built-in customization guidance"}})
+	store.SetWorkspaceSkills(
+		[]api.Skill{
+			{Name: "tasksmith-customizations", Namespace: "system", Description: "Built-in customization guidance"},
+		},
+	)
 	b := mock.New(100, 24)
+
 	inst, err := trail.New(App(AppProps{}), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer inst.Unmount()
 	inst.Frame()
+
 	for _, r := range "/" {
 		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: r, Text: string(r)}})
 		inst.Frame()
@@ -79,6 +87,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		inst.Frame()
+
 		if strings.Contains(testutils.SurfaceText(b), "/tasksmith-customizations") {
 			return
 		}
@@ -182,6 +191,7 @@ func TestOptionsValidate(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
+
 			if tt.wantErr && !errors.Is(err, ErrInvalidOptions) {
 				t.Fatalf("expected error wrapping ErrInvalidOptions, got: %v", err)
 			}
@@ -196,6 +206,7 @@ func TestOptionsValidate(t *testing.T) {
 
 func TestRunCtrlCDoublePressExits(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -250,6 +261,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 
 func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -320,6 +332,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 func TestRunContextCanceled(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -349,10 +362,12 @@ func TestRunContextCanceled(t *testing.T) {
 
 func TestRunWithCWD(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
 	}
+
 	if c.CWD() != "" {
 		t.Fatalf("expected client CWD to be empty, got: %q", c.CWD())
 	}
@@ -370,6 +385,7 @@ func TestRunWithCWD(t *testing.T) {
 	}, 2*time.Second, "initial frame render")
 
 	cancel()
+
 	if err := <-errCh; err != nil {
 		t.Fatalf("Run after cancellation: %v", err)
 	}
@@ -377,6 +393,7 @@ func TestRunWithCWD(t *testing.T) {
 
 func TestRunStartupHeader(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -410,6 +427,7 @@ func TestRunStartupHeader(t *testing.T) {
 
 func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 	b := mock.New(200, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -421,7 +439,9 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 		Version:   "0.2.0",
 		Backend:   b,
 		StartupNotices: []string{
-			"Daemon version v0.0.1 differs from TaskSmith v0.0.3. Restart the daemon when it is safe to update it: run `tasksmith daemon stop` or press r in /daemon.",
+			"Daemon version v0.0.1 differs from TaskSmith v0.0.3. " +
+				"Restart the daemon when it is safe to update it: run `tasksmith daemon stop` or press r " +
+				"in /daemon.",
 		},
 	}
 
@@ -429,6 +449,7 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 
 	waitFor(t, func() bool {
 		frame := testutils.SurfaceText(b)
+
 		return strings.Contains(frame, "Daemon version v0.0.1 differs from TaskSmith v0.0.3") &&
 			strings.Contains(frame, "tasksmith daemon stop")
 	}, 2*time.Second, "startup skew warning notice on screen")
@@ -436,6 +457,7 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 
 func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -522,6 +544,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 		sentCount := len(st.sent)
 		st.mu.Unlock()
 		txt := testutils.SurfaceText(b)
+
 		return sentCount > 0 &&
 			strings.Contains(txt, "Hello Tasksmith") &&
 			(strings.Contains(txt, "Thinking...") || strings.Contains(txt, "streaming • esc to cancel"))
@@ -535,9 +558,11 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 	}
 	sentReq := st.sent[0]
 	st.mu.Unlock()
+
 	if sentReq.ID == "" {
 		t.Fatal("expected client-generated UUIDv7 ID on SendRequest, got empty")
 	}
+
 	if sentReq.Content != "Hello Tasksmith" {
 		t.Fatalf("expected SendRequest content 'Hello Tasksmith', got %q", sentReq.Content)
 	}
@@ -550,11 +575,13 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 	waitFor(t, func() bool {
 		st.mu.Lock()
 		defer st.mu.Unlock()
+
 		return len(st.cancels) > 0
 	}, 2*time.Second, "cancel request delivered to daemon")
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
+
 		return !ui.GetStream().Streaming &&
 			!strings.Contains(txt, "Thinking...") &&
 			!strings.Contains(txt, "streaming • esc to cancel") &&
@@ -564,6 +591,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 func TestRunSlashCommandModeAndExit(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -611,6 +639,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 
 func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	b := mock.New(80, 24)
+
 	c, err := client.New("/tmp/mock.sock")
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
@@ -639,6 +668,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
+
 		return ui.GetSlot().Active != nil &&
 			strings.Contains(txt, "Available commands:") &&
 			strings.Contains(txt, "Filter:")
@@ -649,6 +679,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
+
 		return ui.GetSlot().Active == nil &&
 			strings.Contains(txt, "Exited /help command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
@@ -664,6 +695,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
+
 		return ui.GetSlot().Active != nil &&
 			strings.Contains(txt, "Select permission mode:")
 	}, 2*time.Second, "mode picker to open in slot")
@@ -673,6 +705,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
+
 		return ui.GetSlot().Active == nil &&
 			strings.Contains(txt, "Exited /mode command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
@@ -754,12 +787,15 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 	if items[0].Kind != store.TranscriptKindHeader {
 		t.Fatalf("expected items[0] to be header, got %s", items[0].Kind)
 	}
+
 	if items[1].Kind != store.TranscriptKindMessage {
 		t.Fatalf("expected items[1] to be message, got %s", items[1].Kind)
 	}
+
 	if items[2].Kind != store.TranscriptKindMessage {
 		t.Fatalf("expected items[2] to be message, got %s", items[2].Kind)
 	}
+
 	if active := ui.GetSession().Session; active == nil || active.ID != sess.ID {
 		t.Errorf("expected ui.GetSession().Session.ID = %q, got %+v", sess.ID, active)
 	}
@@ -805,7 +841,8 @@ func TestRunClearReprintHeader(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return !strings.Contains(testutils.SurfaceText(b.Backend), "old notice that must be cleared") && strings.Contains(testutils.SurfaceText(b.Backend), "TaskSmith v0.1.0")
+		return !strings.Contains(testutils.SurfaceText(b.Backend), "old notice that must be cleared") &&
+			strings.Contains(testutils.SurfaceText(b.Backend), "TaskSmith v0.1.0")
 	}, 2*time.Second, "draft notice cleared from surface")
 
 	// Now test frozen mode: freeze transcript, append notice, and /clear should wipe backend
@@ -834,6 +871,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 	if !strings.Contains(txt, "TaskSmith v0.1.0") {
 		t.Fatalf("expected header to be reprinted after /clear, got:\n%s", txt)
 	}
+
 	if strings.Contains(txt, "frozen notice to be cleared") {
 		t.Fatalf("expected frozen notice to be cleared from scrollback, got:\n%s", txt)
 	}
@@ -842,12 +880,16 @@ func TestRunClearReprintHeader(t *testing.T) {
 func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 	theme.SetClient(theme.ClientCLI)
+
 	store.ResetApp()
 	defer store.ResetApp()
+
 	store.ResetSession()
 	defer store.ResetSession()
+
 	store.ClearTranscript()
 	defer store.ClearTranscript()
+
 	store.ClearSlot()
 	defer store.ClearSlot()
 
@@ -873,14 +915,18 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 
 	checkRows := func(text string, hintVisible bool) {
 		t.Helper()
+
 		lines := testutils.TrimmedLines(strings.TrimSpace(text))
 		if len(lines) < 2 {
 			t.Fatalf("expected two status rows, got:\n%s", text)
 		}
+
 		top, bottom := lines[len(lines)-2], lines[len(lines)-1]
-		if strings.Contains(top, store.DefaultHint) != hintVisible || !strings.Contains(top, "[auto]  Qwen3.8 Flash Next oQ4e-mtp  medium") {
+		if strings.Contains(top, store.DefaultHint) != hintVisible ||
+			!strings.Contains(top, "[auto]  Qwen3.8 Flash Next oQ4e-mtp  medium") {
 			t.Fatalf("unexpected status header: %q\n%s", top, text)
 		}
+
 		if !strings.HasPrefix(bottom, "Context 99.4k/262.1k (37%)") ||
 			!strings.HasSuffix(bottom, "Cost ≥ $0.00 · Tokens ↑42.7M ↓329.2k") {
 			t.Fatalf("unexpected status metrics: %q\n%s", bottom, text)
@@ -894,6 +940,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 	editorOpen := func(text string) bool {
 		return strings.Contains(text, "Status line configuration")
 	}
+
 	for _, ch := range "/statusline" {
 		app.Press(key.Key{Code: ch, Text: string(ch)})
 	}
@@ -902,6 +949,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 			!strings.Contains(text, "/stats")
 	})
 	app.Press(key.Key{Code: key.KeyEnter})
+
 	if !strings.Contains(app.WaitUntil(editorOpen, 500*time.Millisecond), "Status line configuration") {
 		app.Press(key.Key{Code: key.KeyEnter})
 	}
@@ -914,6 +962,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 
 	// Press Esc to exit the editor
 	app.Press(key.Key{Code: key.KeyEscape})
+
 	afterEsc := app.Text()
 	if strings.Contains(afterEsc, "Status line configuration") {
 		t.Fatalf("expected /statusline editor to close on Esc, got:\n%s", afterEsc)

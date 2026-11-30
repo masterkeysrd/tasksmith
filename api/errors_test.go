@@ -29,14 +29,17 @@ func TestCapabilityMismatchDetails(t *testing.T) {
 		Kind: ErrKindConflict, Code: ErrCodeCapabilityMismatch, Message: "missing image",
 		Details: map[string]any{"model": "text", "missing_modalities": []string{"image"}},
 	}
+
 	raw, err := json.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var decoded Error
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, v := range []*Error{&e, &decoded} {
 		model, missing, ok := v.CapabilityMismatch()
 		if !ok || model != "text" || !slices.Equal(missing, []string{"image"}) ||
@@ -44,6 +47,7 @@ func TestCapabilityMismatchDetails(t *testing.T) {
 			t.Fatalf("unexpected details: %+v", v.Details)
 		}
 	}
+
 	for _, v := range []*Error{nil, {}} {
 		if _, _, ok := v.CapabilityMismatch(); ok {
 			t.Fatal("unexpected mismatch")

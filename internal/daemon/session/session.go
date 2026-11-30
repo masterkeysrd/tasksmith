@@ -87,21 +87,27 @@ func (c Config) Validate() error {
 	if c.DB == nil {
 		return fmt.Errorf("%w: database is required", ErrInvalidConfig)
 	}
+
 	if c.Workspace == nil {
 		return fmt.Errorf("%w: workspace is required", ErrInvalidConfig)
 	}
+
 	if c.Gateway == nil {
 		return fmt.Errorf("%w: gateway is required", ErrInvalidConfig)
 	}
+
 	if c.Publisher == nil {
 		return fmt.Errorf("%w: publisher is required", ErrInvalidConfig)
 	}
+
 	if c.Logger == nil {
 		return fmt.Errorf("%w: logger is required", ErrInvalidConfig)
 	}
+
 	if c.Permissions == nil {
 		return fmt.Errorf("%w: permissions is required", ErrInvalidConfig)
 	}
+
 	return nil
 }
 
@@ -109,6 +115,7 @@ func (c *Config) applyDefaults() error {
 	if c.ReloadLock == nil {
 		c.ReloadLock = &sync.RWMutex{}
 	}
+
 	if c.Catalog == nil {
 		catalog, err := models.Build(c.Workspace.Catalog(), c.Gateway())
 		if err != nil {
@@ -116,15 +123,19 @@ func (c *Config) applyDefaults() error {
 		}
 		c.Catalog = func() *models.Catalog { return catalog }
 	}
+
 	if c.Context == nil {
 		c.Context = context.Background()
 	}
+
 	if c.OnDiscard == nil {
 		c.OnDiscard = (&sqliteStore{db: c.DB}).Delete
 	}
+
 	if c.WaitGroup == nil {
 		c.WaitGroup = &sync.WaitGroup{}
 	}
+
 	return nil
 }
 
@@ -152,18 +163,23 @@ func initSession(ctx context.Context, sess *Session, cfg Config) error {
 	sess.onUpdate = cfg.OnUpdate
 	sess.mcpCaller = cfg.MCPCaller
 	sess.db = cfg.DB
+
 	sess.parent = cfg.Parent
 	if sess.parent != nil {
 		sess.ParentID = sess.parent.ID
 	}
-	sess.commandDelegated = cfg.CommandDelegated || (sess.ParentID != "" && strings.HasPrefix(strings.TrimSpace(sess.Title), "/"))
+
+	sess.commandDelegated = cfg.CommandDelegated ||
+		(sess.ParentID != "" && strings.HasPrefix(strings.TrimSpace(sess.Title), "/"))
 	if strings.TrimSpace(sess.WorkDir) == "" {
 		sess.WorkDir = cmp.Or(cfg.Workspace.CWD(), cfg.Workspace.RootDir())
 	}
+
 	sess.Diagnostics = sess.modelDiagnostics(sess.Config)
 	if err := sess.initSubsystems(ctx, cfg.DB); err != nil {
 		return errors.Join(err, sess.Close())
 	}
+
 	return nil
 }
 
@@ -191,6 +207,7 @@ func New(ctx context.Context, cfg Config) (*Session, error) {
 			cfg.Session.Mode = eff.DefaultMode
 		}
 	}
+
 	if cfg.Session.Sandbox == "" && cfg.SandboxSettings != nil {
 		// A session that does not request a backend inherits the workspace's
 		// configured default from sandbox.json (global then project scope).
@@ -228,6 +245,7 @@ func New(ctx context.Context, cfg Config) (*Session, error) {
 	if err := initSession(ctx, sess, cfg); err != nil {
 		return nil, err
 	}
+
 	return sess.finishOpen(ctx)
 }
 
@@ -236,6 +254,7 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 	if dbSess == nil {
 		return nil, fmt.Errorf("%w: session is nil", ErrInvalidConfig)
 	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -273,12 +292,15 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 
 	if st, err := sess.Harness.LoadState(ctx); err == nil {
 		sess.Lock()
+
 		sess.Context = st.Context
 		if len(st.Todos) > 0 {
 			sess.Todos = slices.Clone(st.Todos)
 		}
+
 		if len(st.PendingPermissions) > 0 && sess.Status == api.StatusIdle {
 			sess.Status = api.StatusWaitingPermission
+
 			perms := make([]api.PermissionRequest, len(st.PendingPermissions))
 			for i, p := range st.PendingPermissions {
 				p.GrantPatterns = slices.Clone(p.GrantPatterns)
@@ -286,26 +308,31 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 			}
 			sess.PendingPermissions = perms
 		}
+
 		if len(st.PendingQuestions) > 0 && sess.Status != api.StatusThinking {
 			sess.PendingQuestions = make([]api.QuestionRequest, len(st.PendingQuestions))
 			for i := range st.PendingQuestions {
 				sess.PendingQuestions[i] = *st.PendingQuestions[i].Clone()
 			}
+
 			if len(st.PendingPermissions) == 0 {
 				sess.Status = api.StatusWaitingQuestion
 			}
 		}
+
 		if len(st.PendingPlanReviews) > 0 && sess.Status != api.StatusThinking {
 			sess.PendingPlanReviews = make([]api.PlanReviewRequest, len(st.PendingPlanReviews))
 			for i := range st.PendingPlanReviews {
 				sess.PendingPlanReviews[i] = *st.PendingPlanReviews[i].Clone()
 			}
+
 			if len(st.PendingPermissions) == 0 && len(st.PendingQuestions) == 0 {
 				sess.Status = api.StatusWaitingPlanReview
 			}
 		}
 		sess.Unlock()
 	}
+
 	return sess.finishOpen(ctx)
 }
 
@@ -313,6 +340,7 @@ func (s *Session) finishOpen(ctx context.Context) (*Session, error) {
 	if err := s.configureHarness(ctx); err != nil && s.Tools == nil {
 		return nil, errors.Join(err, s.Close())
 	}
+
 	return s, nil
 }
 
@@ -419,12 +447,14 @@ func (s *Session) Clone() *Session {
 	if s == nil {
 		return nil
 	}
+
 	if s.State != nil {
 		s.Lock()
 		defer s.Unlock()
 	}
 	cpConfig := s.Config
 	cpConfig.Thinking = ptr.Clone(s.Config.Thinking)
+
 	cp := &Session{
 		ID:                 s.ID,
 		Title:              s.Title,
@@ -472,12 +502,14 @@ func (s *Session) Clone() *Session {
 	} else {
 		cp.State = NewState()
 	}
+
 	return cp
 }
 
 func (s *Session) GetTitle() string {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.Title
 }
 
@@ -485,6 +517,7 @@ func (s *Session) GetTitle() string {
 func (s *Session) IsClosing() bool {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.closing
 }
 
@@ -493,12 +526,14 @@ func (s *Session) CheckpointTo(ctx context.Context, store Store) error {
 	if s.IsClosing() {
 		return nil
 	}
+
 	if err := store.Save(ctx, s); err != nil {
 		return err
 	}
 	s.Lock()
 	s.metadataStore = store
 	s.Unlock()
+
 	return nil
 }
 
@@ -506,6 +541,7 @@ func (s *Session) checkpoint(ctx context.Context) error {
 	if s.IsClosing() || s.onUpdate == nil {
 		return nil
 	}
+
 	return s.onUpdate(ctx, s)
 }
 
@@ -517,7 +553,11 @@ func (s *Session) setStatus(next api.SessionStatus) {
 	}
 	s.lastAccess = time.Now()
 	s.Status = next
-	s.Running = (next == api.StatusThinking || next == api.StatusGenerating || next == api.StatusExecuting || next == api.StatusCompacting)
+
+	s.Running = (next == api.StatusThinking ||
+		next == api.StatusGenerating ||
+		next == api.StatusExecuting ||
+		next == api.StatusCompacting)
 	switch next {
 	case api.StatusIdle:
 		s.Activity = ""
@@ -547,18 +587,22 @@ func (s *Session) ResolvedModel() (models.Model, *api.ThinkingSetting, bool) {
 		return models.Model{}, nil, false
 	}
 	config := s.effectiveConfig()
+
 	modelID := models.ID(config.Model)
 	if !modelID.Valid() {
 		return models.Model{}, nil, false
 	}
+
 	m, ok := s.catalog().Get(modelID)
 	if !ok {
 		return models.Model{}, nil, false
 	}
+
 	var agentThinking *api.ThinkingSetting
 	if agent, found := s.workspace.Catalog().GetAgent(config.Agent); found {
 		agentThinking = agent.Thinking
 	}
+
 	return m, m.EffectiveThinking(config.Thinking, agentThinking), true
 }
 
@@ -569,6 +613,7 @@ func isReadOnlyPolicy(p *warp.Policies) bool {
 func (s *Session) sandboxSnapshot() sandbox.Sandbox {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.Sandbox
 }
 
@@ -582,6 +627,7 @@ func (s *Session) effectiveReadOnlyPolicy(parentReadOnly bool) bool {
 	if s.workspace == nil {
 		return false
 	}
+
 	if s.workspace.IsRestricted() {
 		return true
 	}
@@ -591,13 +637,16 @@ func (s *Session) effectiveReadOnlyPolicy(parentReadOnly bool) bool {
 	if parentReadOnly {
 		return true
 	}
+
 	cat := s.workspace.Catalog()
 	if cat == nil {
 		return false
 	}
+
 	if isReadOnlyPolicy(cat.Policies()) {
 		return true
 	}
+
 	if agentName := strings.TrimSpace(s.Config.Agent); agentName != "" {
 		// Evaluate the *resolved* agent so policies inherited through skills
 		// and agent resolution (the same view the permission ceiling uses)
@@ -606,11 +655,13 @@ func (s *Session) effectiveReadOnlyPolicy(parentReadOnly bool) bool {
 			if resolved.WorkspacePolicy != nil && resolved.WorkspacePolicy.ReadOnly {
 				return true
 			}
+
 			if resolved.Agent != nil && isReadOnlyPolicy(resolved.Agent.Spec.Policies) {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -618,6 +669,7 @@ func (s *Session) effectiveReadOnlyPolicy(parentReadOnly bool) bool {
 // effective workspace/agent policy. Callers must not hold the session lock.
 func (s *Session) applyReadOnlyPolicy() {
 	var parentReadOnly bool
+
 	if parent := s.Parent(); parent != nil {
 		if ps := parent.sandboxSnapshot(); ps != nil && ps.ReadOnly() {
 			parentReadOnly = true
@@ -625,11 +677,13 @@ func (s *Session) applyReadOnlyPolicy() {
 	}
 	s.Lock()
 	defer s.Unlock()
+
 	sbx := s.Sandbox
 	if s.closing || sbx == nil {
 		return
 	}
 	sbx.SetReadOnly(s.effectiveReadOnlyPolicy(parentReadOnly))
+
 	s.sandboxDiagnostics = nil
 	for _, rule := range sbx.UnenforceablePaths() {
 		s.sandboxDiagnostics = append(s.sandboxDiagnostics, api.SessionDiagnostic{
@@ -648,6 +702,7 @@ func (s *Session) applyReadOnlyPolicy() {
 func (s *Session) publishSandboxPosture(mode sandbox.Mode, eff *sandboxcfg.Effective) {
 	s.Lock()
 	defer s.Unlock()
+
 	s.sandboxNative = mode == sandbox.ModeNative
 	if eff != nil {
 		s.allowUnsandboxed = eff.AllowUnsandboxed
@@ -683,12 +738,15 @@ func (s *Session) pushRuntimePolicy() {
 func (s *Session) allowUnsandboxedCommands() bool {
 	s.Lock()
 	defer s.Unlock()
+
 	if !s.allowUnsandboxed || !s.sandboxNative {
 		return false
 	}
+
 	if s.Sandbox == nil || s.Sandbox.ReadOnly() {
 		return false
 	}
+
 	return true
 }
 
@@ -712,6 +770,7 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 	s.Timeline = tl
 
 	blobsDir := filepath.Join(s.Root, "blobs")
+
 	jr, err := journal.New(ctx, db, s.ID, blobsDir, journal.WithMetrics(s.metrics))
 	if err != nil {
 		return fmt.Errorf("session: initialize journal: %w", err)
@@ -729,6 +788,7 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 	// root, not just the main checkout), and is computed once for both the
 	// backend resolution and the path overlay.
 	var sandboxEff *sandboxcfg.Effective
+
 	if s.sandboxCfg != nil {
 		eff, err := s.sandboxCfg.EffectiveFor(s.WorkDir)
 		if err != nil {
@@ -738,10 +798,12 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 	}
 
 	mode := sandbox.ResolveMode(s.Config.Sandbox)
+
 	var parentSandbox sandbox.Sandbox
 	if s.parent != nil {
 		parentSandbox = s.parent.sandboxSnapshot()
 	}
+
 	if parentSandbox != nil {
 		// A subagent inherits its parent's enforced isolation backend.
 		mode = parentSandbox.Mode()
@@ -756,10 +818,12 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 		}
 		mode = resolved
 	}
+
 	sbPolicy := sandboxFilesystemPolicy(s.WorkDir)
 	if sandboxEff != nil {
 		sbPolicy = sandboxEff.Overlay(sbPolicy)
 	}
+
 	sb, err := sandbox.New(sandbox.Config{
 		ID:               s.ID,
 		WorkDir:          s.WorkDir,
@@ -810,6 +874,7 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 			s.Lock()
 			s.Permissions = p.Clone()
 			s.Unlock()
+
 			return s.checkpoint(s.bgCtx)
 		})
 		s.PermManager.SetWorkspace(s.workspace)
@@ -842,6 +907,7 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("session: initialize harness: %w", err)
 	}
 	s.Harness = h
+
 	return nil
 }
 
@@ -855,23 +921,32 @@ func (s *Session) Matches(req api.CreateSessionRequest) error {
 	if wantTitle != "" && s.Title != wantTitle {
 		return ErrSessionConflict
 	}
+
 	wantAgent, wantModel := resolveAgentModel(s.workspace, s.catalog(), req.Config.Agent, models.ID(req.Config.Model))
 	if wantAgent != "" && s.Config.Agent != wantAgent {
 		return ErrSessionConflict
 	}
+
 	if wantModel != "" && s.Config.Model != string(wantModel) {
 		return ErrSessionConflict
 	}
+
 	if req.Config.Thinking != nil && !reflect.DeepEqual(s.Config.Thinking, req.Config.Thinking) {
 		return ErrSessionConflict
 	}
+
 	wantMode := req.Config.Mode
 	if wantMode != "" && s.Config.Mode != wantMode {
 		return ErrSessionConflict
 	}
-	if wantSandbox := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(req.Config.Sandbox)))); wantSandbox != "" && s.Config.Sandbox != wantSandbox {
+
+	if wantSandbox := api.SandboxMode(
+		strings.ToLower(strings.TrimSpace(string(req.Config.Sandbox))),
+	); wantSandbox != "" &&
+		s.Config.Sandbox != wantSandbox {
 		return ErrSessionConflict
 	}
+
 	return nil
 }
 
@@ -911,11 +986,13 @@ func (s *Session) refreshSandboxPolicy(_ context.Context) {
 	cfgMgr := s.sandboxCfg
 	workDir := s.WorkDir
 	s.Unlock()
+
 	if sbx == nil {
 		return
 	}
 	policy := sandboxFilesystemPolicy(workDir)
 	var eff *sandboxcfg.Effective
+
 	if cfgMgr != nil {
 		if e, err := cfgMgr.EffectiveFor(workDir); err == nil {
 			policy = e.Overlay(policy)
@@ -926,12 +1003,14 @@ func (s *Session) refreshSandboxPolicy(_ context.Context) {
 		}
 	}
 	s.Lock()
+
 	s.sbxPolicy = policy
 	if eff != nil {
 		s.sbxNetwork = sandboxNetworkPolicy(eff)
 	}
 	s.Unlock()
 	sbx.SetFilesystemPolicy(policy)
+
 	if eff != nil {
 		if err := sbx.SetNetworkPolicy(sandboxNetworkPolicy(eff)); err != nil {
 			s.logger.Warn("session: apply live network policy failed",
@@ -946,6 +1025,7 @@ func (s *Session) modeOwner() *Session {
 	for parent := s.Parent(); parent != nil; parent = s.Parent() {
 		s = parent
 	}
+
 	return s
 }
 
@@ -956,6 +1036,7 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 	owner := s.modeOwner()
 	owner.modeUpdateMu.Lock()
 	defer owner.modeUpdateMu.Unlock()
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -969,15 +1050,19 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 	// mean replacing the live sandbox under std, tools, and running children.
 	// A request that matches the effective backend (or the persisted request)
 	// is an idempotent no-op, not a change.
-	if wantSandbox := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(req.Config.Sandbox)))); wantSandbox != "" {
+	if wantSandbox := api.SandboxMode(
+		strings.ToLower(strings.TrimSpace(string(req.Config.Sandbox))),
+	); wantSandbox != "" {
 		if !wantSandbox.IsValid() {
 			s.Unlock()
 			return fmt.Errorf("%w: unsupported sandbox backend %q", ErrInvalidConfig, req.Config.Sandbox)
 		}
+
 		var activeMode api.SandboxMode
 		if s.Sandbox != nil {
 			activeMode = s.Sandbox.Mode()
 		}
+
 		if wantSandbox != s.Config.Sandbox && wantSandbox != activeMode {
 			s.Unlock()
 			return fmt.Errorf("%w: a session's sandbox backend cannot be changed after creation", ErrInvalidConfig)
@@ -992,6 +1077,7 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 	if title := strings.TrimSpace(req.Title); title != "" {
 		newTitle = title
 	}
+
 	if agent := strings.TrimSpace(req.Config.Agent); agent != "" {
 		newConfig.Agent = agent
 		if s.ParentID == "" {
@@ -1001,12 +1087,14 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 			}
 		}
 	}
+
 	cat := s.catalog()
 	if model := models.ID(strings.TrimSpace(req.Config.Model)); model != "" {
 		if isRequestedInherit(string(model)) {
 			s.Unlock()
 			return fmt.Errorf("%w: model %q is only valid for subagent delegation", ErrInvalidConfig, model)
 		}
+
 		_, resolved := resolveAgentModel(s.workspace, cat, newConfig.Agent, model)
 		if err := validateCompletionModel(cat, resolved); err != nil {
 			s.Unlock()
@@ -1021,37 +1109,59 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 		}
 		newConfig.Model = string(resolved)
 	}
+
 	if (oldConfig.Model != newConfig.Model || oldConfig.Agent != newConfig.Agent) && newConfig.Thinking != nil {
-		if err := validateThinking(cat, models.ID(newConfig.Model), newConfig.Thinking); errors.Is(err, models.ErrInvalidConfig) {
+		if err := validateThinking(
+			cat,
+			models.ID(newConfig.Model),
+			newConfig.Thinking,
+		); errors.Is(
+			err,
+			models.ErrInvalidConfig,
+		) {
 			newConfig.Thinking = nil
 			thinkingCleared = true
 		}
 	}
+
 	if newConfig.Model != "" && newConfig.Model != oldConfig.Model && !req.Force && cat != nil {
 		if targetModel, ok := cat.Get(models.ID(newConfig.Model)); ok {
 			if st, err := s.Harness.LoadState(ctx); err == nil {
 				var missing []string
+
 				for _, mod := range st.ActiveModalities() {
 					if !targetModel.SupportsInputModality(string(mod)) {
 						missing = append(missing, string(mod))
 					}
 				}
+
 				if len(missing) > 0 {
 					s.Unlock()
-					return errs.E(errs.Conflict, api.ErrCodeCapabilityMismatch, ErrCapabilityMismatch,
+
+					return errs.E(
+						errs.Conflict,
+						api.ErrCodeCapabilityMismatch,
+						ErrCapabilityMismatch,
 						errs.Details{"model": newConfig.Model, "missing_modalities": slices.Clone(missing)},
-						fmt.Sprintf("model %q does not support %s used in this session", newConfig.Model, strings.Join(missing, ", ")),
+						fmt.Sprintf(
+							"model %q does not support %s used in this session",
+							newConfig.Model,
+							strings.Join(missing, ", "),
+						),
 					)
 				}
 			}
 		}
 	}
+
 	if req.Config.Thinking != nil {
 		thinkingCleared = false
+
 		if err := validateThinking(cat, models.ID(newConfig.Model), req.Config.Thinking); err != nil {
 			s.Unlock()
 			return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 		}
+
 		if req.Config.Thinking.Type == "default" {
 			newConfig.Thinking = nil
 		} else {
@@ -1059,6 +1169,7 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 			newConfig.Thinking = &value
 		}
 	}
+
 	if req.Config.Mode != "" {
 		newConfig.Mode = req.Config.Mode
 	}
@@ -1071,13 +1182,26 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 
 	s.Title = newTitle
 	s.Config = newConfig
-	configChanged := oldConfig.Agent != newConfig.Agent || oldConfig.Model != newConfig.Model || !reflect.DeepEqual(oldConfig.Thinking, newConfig.Thinking)
+
+	configChanged := oldConfig.Agent != newConfig.Agent || oldConfig.Model != newConfig.Model ||
+		!reflect.DeepEqual(oldConfig.Thinking, newConfig.Thinking)
 	if configChanged {
 		s.Diagnostics = s.modelDiagnostics(newConfig)
 		if thinkingCleared {
-			s.Diagnostics = append(s.Diagnostics, api.SessionDiagnostic{Code: "thinking_override_cleared", Setting: "thinking", Message: fmt.Sprintf("The thinking override was cleared because it is unsupported by model %q.", newConfig.Model)})
+			s.Diagnostics = append(
+				s.Diagnostics,
+				api.SessionDiagnostic{
+					Code:    "thinking_override_cleared",
+					Setting: "thinking",
+					Message: fmt.Sprintf(
+						"The thinking override was cleared because it is unsupported by model %q.",
+						newConfig.Model,
+					),
+				},
+			)
 		}
 	}
+
 	s.UpdatedAt = updatedAt
 	if oldConfig.Mode != newConfig.Mode {
 		s.PermManager.SetMode(newConfig.Mode)
@@ -1089,11 +1213,13 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 		s.Title = prevTitle
 		s.Config = prevConfig
 		s.Diagnostics = prevDiagnostics
+
 		s.UpdatedAt = prevUpdatedAt
 		if oldConfig.Mode != newConfig.Mode {
 			s.PermManager.SetMode(oldMode)
 		}
 		s.Unlock()
+
 		return err
 	}
 
@@ -1105,15 +1231,22 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 	if oldConfig.Agent != newConfig.Agent {
 		entries = append(entries, timeline.NewAgentEntry(api.AgentChange{From: oldConfig.Agent, To: newConfig.Agent}))
 	}
+
 	if oldConfig.Model != newConfig.Model {
 		entries = append(entries, timeline.NewModelEntry(api.ModelChange{From: oldConfig.Model, To: newConfig.Model}))
 	}
+
 	if !reflect.DeepEqual(oldConfig.Thinking, newConfig.Thinking) {
-		entries = append(entries, timeline.NewThinkingEntry(api.ThinkingChange{From: oldConfig.Thinking, To: newConfig.Thinking}))
+		entries = append(
+			entries,
+			timeline.NewThinkingEntry(api.ThinkingChange{From: oldConfig.Thinking, To: newConfig.Thinking}),
+		)
 	}
+
 	if oldConfig.Mode != newConfig.Mode {
 		entries = append(entries, timeline.NewModeEntry(api.ModeChange{From: oldConfig.Mode, To: newConfig.Mode}))
 	}
+
 	for _, entry := range entries {
 		if err := s.Timeline.Append(ctx, entry); err != nil {
 			return err
@@ -1132,6 +1265,7 @@ func (s *Session) Update(ctx context.Context, req api.UpdateSessionRequest) erro
 	}
 
 	var approvalErr error
+
 	if oldConfig.Mode != newConfig.Mode && oldMode != newConfig.Mode {
 		widened := newConfig.Mode == api.ModeAuto ||
 			(newConfig.Mode == api.ModeAcceptEdits && oldMode != api.ModeAuto) ||
@@ -1155,6 +1289,7 @@ func (s *Session) IsCommandDelegated() bool {
 	if s == nil {
 		return false
 	}
+
 	return s.commandDelegated
 }
 
@@ -1166,10 +1301,12 @@ func (s *Session) Workspace() *workspace.Workspace {
 func (s *Session) Touch() bool {
 	s.Lock()
 	defer s.Unlock()
+
 	if s.closing {
 		return false
 	}
 	s.lastAccess = time.Now()
+
 	return true
 }
 
@@ -1181,38 +1318,47 @@ func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 		}
 	}()
 	var claim func(*Session) bool
+
 	claim = func(node *Session) bool {
 		if !node.TryLock() {
 			return false
 		}
+
 		locked = append(locked, node)
 		if node.closing || node.Running || node.done != nil || node.titleGenerating ||
 			node.waitingForInteractionLocked() || node.waitingForBackground || node.pendingDeliveries > 0 ||
 			len(node.queue) != 0 || !node.lastAccess.Before(cutoff) || !node.UpdatedAt.Before(cutoff) {
 			return false
 		}
-		if observer, ok := node.publisher.(topicObserver); ok && observer.HasSubscribers(api.SessionStreamTopic(node.ID)) {
+
+		if observer, ok := node.publisher.(topicObserver); ok &&
+			observer.HasSubscribers(api.SessionStreamTopic(node.ID)) {
 			node.lastAccess = time.Now()
 			return false
 		}
+
 		for _, task := range node.State.Tasks {
 			if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
 				return false
 			}
 		}
+
 		for _, child := range node.children {
 			if !claim(child) {
 				return false
 			}
 		}
+
 		return true
 	}
 	if !claim(s) || s.ParentID != "" {
 		return nil
 	}
+
 	for _, sess := range locked {
 		sess.closing = true
 	}
+
 	return locked
 }
 
@@ -1225,17 +1371,21 @@ func (s *Session) Close() error {
 	s.lifeCancel = nil
 	taskStore := s.Tasks
 	s.Unlock()
+
 	if lifeCancel != nil {
 		lifeCancel()
 	}
+
 	if cancel != nil {
 		cancel()
 	}
 	s.cancelHostApprovals(errors.New("session: closed"))
+
 	if taskStore != nil {
 		_ = taskStore.Close()
 	}
 	s.localWG.Wait()
+
 	for _, ch := range s.Children() {
 		_ = ch.Close()
 	}
@@ -1243,21 +1393,26 @@ func (s *Session) Close() error {
 	defer s.reconfigureMu.Unlock()
 	s.Lock()
 	defer s.Unlock()
+
 	if s.FileIndex != nil {
 		_ = s.FileIndex.Close()
 		s.FileIndex = nil
 	}
+
 	if s.Sandbox != nil {
 		err := s.Sandbox.Close()
 		s.Sandbox = nil
+
 		return err
 	}
+
 	return nil
 }
 
 func (s *Session) HasIndexPolicy(policy sandbox.FilesystemPolicy) bool {
 	s.Lock()
 	defer s.Unlock()
+
 	return slices.Equal(s.sbxPolicy.AllowReadPaths, policy.AllowReadPaths) &&
 		slices.Equal(s.sbxPolicy.DeniedReadPaths, policy.DeniedReadPaths)
 }
@@ -1266,13 +1421,16 @@ func (s *Session) HasIndexPolicy(policy sandbox.FilesystemPolicy) bool {
 func (s *Session) GetFileIndex() (*std.FileIndex, error) {
 	s.reconfigureMu.Lock()
 	defer s.reconfigureMu.Unlock()
+
 	if s.IsClosing() {
 		return nil, context.Canceled
 	}
+
 	if s.FileIndex != nil {
 		s.FileIndex.SetAllowExec(s.workspace != nil && !s.workspace.IsRestricted())
 		return s.FileIndex, nil
 	}
+
 	idx, err := std.NewFileIndex(std.FileIndexOptions{
 		Std:       s.Std,
 		AllowExec: s.workspace != nil && !s.workspace.IsRestricted(),
@@ -1282,6 +1440,7 @@ func (s *Session) GetFileIndex() (*std.FileIndex, error) {
 		return nil, err
 	}
 	s.FileIndex = idx
+
 	return idx, nil
 }
 
@@ -1316,9 +1475,11 @@ func (s *Session) updateContextLimits(agentName, modelName string) (models.Limit
 func (s *Session) configureHarness(ctx context.Context) error {
 	s.reconfigureMu.Lock()
 	defer s.reconfigureMu.Unlock()
+
 	if s.IsClosing() {
 		return context.Canceled
 	}
+
 	return s.configureHarnessLocked(ctx)
 }
 
@@ -1328,9 +1489,11 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	config := s.Config
 	config.Model = cmp.Or(s.turnOverride, config.Model)
 	s.Unlock()
+
 	if sbx != nil && s.workspace != nil {
 		sbx.SetEnv(s.workspace.SubprocessEnv())
 		sbx.SetFilesystemPolicy(policy)
+
 		if err := sbx.SetNetworkPolicy(network); err != nil {
 			s.logger.Warn("session: re-apply network policy failed",
 				log.String("session", s.ID), log.String("error", err.Error()))
@@ -1351,12 +1514,14 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		s.Lock()
 		s.harnessErr = err
 		s.Unlock()
+
 		return err
 	}
 
 	// Resolve the active agent once so both the permission ceiling and the rule
 	// matcher can share it.
 	cat := s.workspace.Catalog()
+
 	var resolved *warp.ResolvedAgent
 	if r, rerr := cat.ResolveAgent(agentName); rerr == nil && r != nil && r.Agent != nil {
 		resolved = r
@@ -1365,6 +1530,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	// Build the smart rule matcher for the active agent. A nil matcher (rule-free
 	// agent) disables rule matching without a separate guard.
 	var ruleMatcher *harness.RuleMatcher
+
 	var renderGlobals map[string]any
 	if resolved != nil {
 		renderGlobals = cat.AgentRenderGlobals(resolved)
@@ -1381,6 +1547,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		var hasDeferred bool
 		var hasConditionalRules bool
 		var hasMCPResources bool
+
 		if resolved != nil {
 			agentPolicies = resolved.Agent.Spec.Policies
 			if partition := cat.PartitionAgentTools(resolved); len(partition.Deferred) > 0 {
@@ -1398,6 +1565,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 			if hasDeferred {
 				sysTools = append(sysTools, builtin.ToolToolSearch)
 			}
+
 			if hasConditionalRules {
 				sysTools = append(sysTools, builtin.ToolLoadRule)
 			}
@@ -1406,6 +1574,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 			if hasMCPResources {
 				sysTools = append(sysTools, builtin.ToolReadMCPResource)
 			}
+
 			if len(sysTools) > 0 {
 				agentPolicies = ensureSystemToolsAllowed(agentPolicies, sysTools...)
 			}
@@ -1431,6 +1600,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		s.Lock()
 		s.harnessErr = err
 		s.Unlock()
+
 		return err
 	}
 
@@ -1445,23 +1615,28 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		s.Lock()
 		s.harnessErr = err
 		s.Unlock()
+
 		return err
 	}
 	settings := s.modelSettings(config)
+
 	cfg, _, err := model.Configure(settings)
 	if err != nil {
 		err = fmt.Errorf("session: configure model %q: %w", modelName, err)
 		s.Lock()
 		s.harnessErr = err
 		s.Unlock()
+
 		return err
 	}
+
 	llmModel, err := s.gateway().LLM(ctx, model, cfg)
 	if err != nil {
 		err = fmt.Errorf("session: resolve model %q: %w", modelName, err)
 		s.Lock()
 		s.harnessErr = err
 		s.Unlock()
+
 		return err
 	}
 
@@ -1505,8 +1680,10 @@ func (s *Session) supportsMediaModality(mod media.Modality) (string, bool) {
 		s.Lock()
 		id := s.Config.Model
 		s.Unlock()
+
 		return id, true
 	}
+
 	return string(model.ID), model.SupportsInputModality(string(mod))
 }
 
@@ -1524,9 +1701,11 @@ func (s *Session) UploadMedia(ctx context.Context, mimeType, filename string, da
 			ok = true
 		}
 	}
+
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported media format", ErrInvalidConfig)
 	}
+
 	if err := media.CheckSize(info.Modality, int64(len(data))); err != nil {
 		return nil, err
 	}
@@ -1540,6 +1719,7 @@ func (s *Session) UploadMedia(ctx context.Context, mimeType, filename string, da
 	if displayName == "" || displayName == "." || displayName == string(filepath.Separator) {
 		displayName = "attachment"
 	}
+
 	return &api.Media{
 		SHA256:      sha,
 		MIMEType:    info.MIMEType,
@@ -1557,18 +1737,22 @@ func ensureSystemToolsAllowed(policies *warp.Policies, names ...string) *warp.Po
 	if clone.Tools == nil {
 		clone.Tools = &warp.ToolPolicies{}
 	}
+
 	for _, want := range names {
 		found := false
+
 		for _, name := range clone.Tools.Include {
 			if strings.EqualFold(name, want) {
 				found = true
 				break
 			}
 		}
+
 		if !found {
 			clone.Tools.Include = append(clone.Tools.Include, want)
 		}
 	}
+
 	return clone
 }
 
@@ -1612,6 +1796,7 @@ func (s *Session) buildToolsForAgent(agentName string) (tools.Container, error) 
 	if outputsDir := s.outputsDir(); outputsDir != "" {
 		readDirs = append(readDirs, outputsDir)
 	}
+
 	if builtinDir, err := xdg.BuiltinDir(); err == nil && builtinDir != "" {
 		readDirs = append(readDirs, builtinDir)
 	}

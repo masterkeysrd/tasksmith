@@ -17,10 +17,12 @@ func (c *Client) GetWorkspace(ctx context.Context) (*api.Workspace, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.Workspace
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -29,10 +31,12 @@ func (c *Client) GetTrustStatus(ctx context.Context) (*api.TrustStatus, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.TrustStatus
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/trust", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -42,6 +46,7 @@ func (c *Client) TrustWorkspace(ctx context.Context, scope api.TrustScope) error
 		return err
 	}
 	req := api.TrustFolderRequest{Path: c.CWD(), Scope: scope}
+
 	return c.doJSON(ctx, http.MethodPost, "/v1/workspace/trust", nil, req, nil)
 }
 
@@ -50,6 +55,7 @@ func (c *Client) RevokeTrust(ctx context.Context) error {
 	if err := c.requireCWD(); err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodDelete, "/v1/workspace/trust", nil, nil, nil)
 }
 
@@ -58,10 +64,12 @@ func (c *Client) GetWorkspaceStatus(ctx context.Context) (*api.WorkspaceStatus, 
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.WorkspaceStatus
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/status", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -71,55 +79,74 @@ func (c *Client) InitWorkspace(ctx context.Context, req api.InitWorkspaceRequest
 	return err
 }
 
-func (c *Client) InitWorkspaceWithResult(ctx context.Context, req api.InitWorkspaceRequest) (api.InitWorkspaceResponse, error) {
+func (c *Client) InitWorkspaceWithResult(
+	ctx context.Context,
+	req api.InitWorkspaceRequest,
+) (api.InitWorkspaceResponse, error) {
 	var out api.InitWorkspaceResponse
 	if err := c.requireCWD(); err != nil {
 		return out, err
 	}
+
 	if req.CWD == "" {
 		req.CWD = c.CWD()
 	}
 	err := c.doJSON(ctx, http.MethodPost, "/v1/workspace/init", nil, req, &out)
+
 	return out, err
 }
 
 // VerifyProvider tests credentials or endpoint reachability for a provider.
-func (c *Client) VerifyProvider(ctx context.Context, req api.VerifyProviderRequest) (*api.VerifyProviderResponse, error) {
+func (c *Client) VerifyProvider(
+	ctx context.Context,
+	req api.VerifyProviderRequest,
+) (*api.VerifyProviderResponse, error) {
 	var out api.VerifyProviderResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/providers/verify", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // StartProviderAuth initiates interactive OAuth for a provider.
 func (c *Client) StartProviderAuth(ctx context.Context, provider string) (*api.ProviderAuthResponse, error) {
 	var out api.ProviderAuthResponse
+
 	path := fmt.Sprintf("/v1/providers/%s/auth", url.PathEscape(provider))
 	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // GetProviderAuthStatus checks the status of an ongoing or completed interactive OAuth flow.
 func (c *Client) GetProviderAuthStatus(ctx context.Context, provider string) (*api.ProviderAuthResponse, error) {
 	var out api.ProviderAuthResponse
+
 	path := fmt.Sprintf("/v1/providers/%s/auth", url.PathEscape(provider))
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // CompleteProviderAuth finishes an in-flight provider OAuth flow with a
 // callback URL the user copied from their browser.
-func (c *Client) CompleteProviderAuth(ctx context.Context, provider string, req api.ProviderAuthCallbackRequest) (*api.ProviderAuthResponse, error) {
+func (c *Client) CompleteProviderAuth(
+	ctx context.Context,
+	provider string,
+	req api.ProviderAuthCallbackRequest,
+) (*api.ProviderAuthResponse, error) {
 	var out api.ProviderAuthResponse
+
 	path := fmt.Sprintf("/v1/providers/%s/auth/callback", url.PathEscape(provider))
 	if err := c.doJSON(ctx, http.MethodPost, path, nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -127,10 +154,12 @@ func (c *Client) CompleteProviderAuth(ctx context.Context, provider string, req 
 // its persisted credentials.
 func (c *Client) LogoutProviderAuth(ctx context.Context, provider string) (*api.ProviderAuthResponse, error) {
 	var out api.ProviderAuthResponse
+
 	path := fmt.Sprintf("/v1/providers/%s/auth", url.PathEscape(provider))
 	if err := c.doJSON(ctx, http.MethodDelete, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -141,6 +170,7 @@ func (c *Client) ListProviders(ctx context.Context) ([]api.ProviderSummary, erro
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/providers", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -151,10 +181,12 @@ func (c *Client) ListWorkspaceProviders(ctx context.Context) ([]api.WorkspacePro
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.WorkspaceProvider
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/providers", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -165,10 +197,19 @@ func (c *Client) SetProviderEnabled(ctx context.Context, name string, enabled bo
 		return nil, err
 	}
 	path := "/v1/workspace/providers/" + url.PathEscape(name) + "/enabled"
+
 	var out []api.WorkspaceProvider
-	if err := c.doJSON(ctx, http.MethodPatch, path, nil, api.SetProviderEnabledRequest{Enabled: enabled}, &out); err != nil {
+	if err := c.doJSON(
+		ctx,
+		http.MethodPatch,
+		path,
+		nil,
+		api.SetProviderEnabledRequest{Enabled: enabled},
+		&out,
+	); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -180,25 +221,40 @@ func (c *Client) SetToolEnabled(ctx context.Context, name string, enabled bool) 
 		return nil, err
 	}
 	path := "/v1/workspace/tools/" + url.PathEscape(name) + "/enabled"
+
 	var out []api.Tool
-	if err := c.doJSON(ctx, http.MethodPatch, path, nil, api.SetToolEnabledRequest{Enabled: enabled}, &out); err != nil {
+	if err := c.doJSON(
+		ctx,
+		http.MethodPatch,
+		path,
+		nil,
+		api.SetToolEnabledRequest{Enabled: enabled},
+		&out,
+	); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
 // UpdateProviderModels rewrites the named provider manifest's declared models
 // and optional default completion model, reloads the workspace, and returns
 // the updated provider listing.
-func (c *Client) UpdateProviderModels(ctx context.Context, name string, req api.UpdateProviderModelsRequest) ([]api.WorkspaceProvider, error) {
+func (c *Client) UpdateProviderModels(
+	ctx context.Context,
+	name string,
+	req api.UpdateProviderModelsRequest,
+) ([]api.WorkspaceProvider, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
 	path := "/v1/workspace/providers/" + url.PathEscape(name) + "/models"
+
 	var out []api.WorkspaceProvider
 	if err := c.doJSON(ctx, http.MethodPatch, path, nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -209,10 +265,12 @@ func (c *Client) CreateProvider(ctx context.Context, req api.CreateProviderReque
 	if err := c.requireCWD(); err != nil {
 		return api.WorkspaceProvider{}, err
 	}
+
 	var out api.WorkspaceProvider
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/workspace/providers", nil, req, &out); err != nil {
 		return api.WorkspaceProvider{}, err
 	}
+
 	return out, nil
 }
 
@@ -222,24 +280,31 @@ func (c *Client) ListAliasAssignments(ctx context.Context) ([]api.AliasAssignmen
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.AliasAssignment
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/model-aliases", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
 // AssignModelAliases binds req.Aliases to the named provider model. Aliases
 // currently held by other models are moved atomically before the assignment
 // is saved.
-func (c *Client) AssignModelAliases(ctx context.Context, req api.AssignModelAliasesRequest) (api.AssignModelAliasesResponse, error) {
+func (c *Client) AssignModelAliases(
+	ctx context.Context,
+	req api.AssignModelAliasesRequest,
+) (api.AssignModelAliasesResponse, error) {
 	if err := c.requireCWD(); err != nil {
 		return api.AssignModelAliasesResponse{}, err
 	}
+
 	var out api.AssignModelAliasesResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/workspace/model-aliases/assign", nil, req, &out); err != nil {
 		return api.AssignModelAliasesResponse{}, err
 	}
+
 	return out, nil
 }
 
@@ -250,10 +315,12 @@ func (c *Client) ListProviderCatalog(ctx context.Context, name string) ([]api.Pr
 		return nil, err
 	}
 	path := "/v1/workspace/providers/" + url.PathEscape(name) + "/catalog"
+
 	var out []api.ProviderCatalogEntry
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -262,6 +329,7 @@ func (c *Client) ReloadWorkspace(ctx context.Context) error {
 	if err := c.requireCWD(); err != nil {
 		return err
 	}
+
 	return c.doJSON(ctx, http.MethodPost, "/v1/workspace/reload", nil, nil, nil)
 }
 
@@ -270,10 +338,12 @@ func (c *Client) ListAgents(ctx context.Context) ([]api.Agent, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Agent
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/agents", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -282,15 +352,18 @@ func (c *Client) GetAgent(ctx context.Context, name string) (*api.Agent, error) 
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("client: agent name must not be empty")
 	}
 	path := "/v1/agents/" + url.PathEscape(name)
+
 	var out api.Agent
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -299,10 +372,12 @@ func (c *Client) ListCommands(ctx context.Context) ([]api.Command, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Command
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/commands", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -311,15 +386,18 @@ func (c *Client) GetCommand(ctx context.Context, name string) (*api.Command, err
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("client: command name must not be empty")
 	}
 	path := "/v1/commands/" + escapeSegments(name)
+
 	var out api.Command
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -329,18 +407,22 @@ func (c *Client) GetModelQuota(ctx context.Context, model string) (*api.ModelQuo
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, errors.New("client: model ID must not be empty")
 	}
 	query := url.Values{"model": []string{model}}
+
 	var out api.ModelQuota
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/quotas", query, nil, &out); err != nil {
 		return nil, err
 	}
+
 	if out.Model == "" {
 		return nil, nil
 	}
+
 	return &out, nil
 }
 
@@ -350,10 +432,12 @@ func (c *Client) GetQuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRespo
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.QuotaSnapshotResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/quotas", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -362,10 +446,12 @@ func (c *Client) ListSkills(ctx context.Context) ([]api.Skill, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Skill
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/skills", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -374,15 +460,18 @@ func (c *Client) GetSkill(ctx context.Context, name string) (*api.Skill, error) 
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("client: skill name must not be empty")
 	}
 	path := "/v1/skills/" + escapeSegments(name)
+
 	var out api.Skill
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -391,10 +480,12 @@ func (c *Client) ListRules(ctx context.Context) ([]api.Rule, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Rule
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/rules", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -403,23 +494,29 @@ func (c *Client) ListWorkspaceFiles(ctx context.Context, req api.ListFilesReques
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	query := make(url.Values)
 	if req.Query != "" {
 		query.Set("q", req.Query)
 	}
+
 	if req.SessionID != "" {
 		query.Set("session_id", req.SessionID)
 	}
+
 	if req.Limit > 0 {
 		query.Set("limit", strconv.Itoa(req.Limit))
 	}
+
 	if req.IncludeHidden != nil {
 		query.Set("hidden", strconv.FormatBool(*req.IncludeHidden))
 	}
+
 	var out []api.WorkspaceFile
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/workspace/files", query, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -430,14 +527,17 @@ func (c *Client) ListTools(ctx context.Context, agent string) ([]api.Tool, error
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	path := "/v1/workspace/tools"
 	if agent = strings.TrimSpace(agent); agent != "" {
 		path += "?agent=" + url.QueryEscape(agent)
 	}
+
 	var out []api.Tool
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -446,10 +546,12 @@ func (c *Client) ListModels(ctx context.Context) ([]api.Model, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out []api.Model
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/models", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return out, nil
 }
 
@@ -458,15 +560,18 @@ func (c *Client) GetModel(ctx context.Context, id string) (*api.Model, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, errors.New("client: model ID must not be empty")
 	}
 	path := "/v1/models/" + escapeSegments(id)
+
 	var out api.Model
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -475,34 +580,46 @@ func (c *Client) Permissions(ctx context.Context) (*api.PermissionsResponse, err
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.PermissionsResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/permissions", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // AddPermissionRule appends an allow or deny rule to project or global permissions.
-func (c *Client) AddPermissionRule(ctx context.Context, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (c *Client) AddPermissionRule(
+	ctx context.Context,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.PermissionsResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/permissions", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
 // RemovePermissionRule deletes a rule from project or global permissions.
-func (c *Client) RemovePermissionRule(ctx context.Context, req api.PermissionRuleRequest) (*api.PermissionsResponse, error) {
+func (c *Client) RemovePermissionRule(
+	ctx context.Context,
+	req api.PermissionRuleRequest,
+) (*api.PermissionsResponse, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.PermissionsResponse
 	if err := c.doJSON(ctx, http.MethodDelete, "/v1/permissions", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -513,10 +630,12 @@ func (c *Client) GetSandbox(ctx context.Context) (*api.SandboxResponse, error) {
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.SandboxResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/v1/sandbox", nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }
 
@@ -526,9 +645,11 @@ func (c *Client) UpdateSandbox(ctx context.Context, req api.UpdateSandboxRequest
 	if err := c.requireCWD(); err != nil {
 		return nil, err
 	}
+
 	var out api.SandboxResponse
 	if err := c.doJSON(ctx, http.MethodPut, "/v1/sandbox", nil, req, &out); err != nil {
 		return nil, err
 	}
+
 	return &out, nil
 }

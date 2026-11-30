@@ -71,8 +71,10 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		if next < 0 {
 			next = 0
 		}
+
 		if next != pos() {
 			setPosState(next)
+
 			if opts.OnChange != nil {
 				opts.OnChange(next)
 			}
@@ -92,11 +94,14 @@ func UseScroll(opts ScrollOptions) ScrollState {
 				setAutoScroll(true)
 			}
 			setPos(scrollBottomOffset)
+
 			return true
 		}
+
 		if (unmodified && (input == "g" || k.MatchString("g"))) || k.MatchString("home") {
 			setAutoScroll(false)
 			setPos(0)
+
 			return true
 		}
 
@@ -105,6 +110,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 			case k.MatchString("pgup", "ctrl+u", "ctrl+b"):
 				setAutoScroll(false)
 				setPos(max(0, pos()-pageStep))
+
 				return true
 			case k.MatchString("pgdown", "ctrl+d", "ctrl+f"):
 				setPos(pos() + pageStep)
@@ -118,6 +124,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		case k.MatchString("up", "k", "ctrl+p"):
 			setAutoScroll(false)
 			setPos(max(0, pos()-1))
+
 			return true
 		case k.MatchString("down", "j", "ctrl+n"):
 			setPos(pos() + 1)
@@ -125,6 +132,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 		case k.MatchString("pgup", "b", "ctrl+u", "ctrl+b"):
 			setAutoScroll(false)
 			setPos(max(0, pos()-pageStep))
+
 			return true
 		case input == " " || k.MatchString("pgdown", "space", "f", "ctrl+d", "ctrl+f"):
 			setPos(pos() + pageStep)
@@ -177,15 +185,19 @@ func matchScrollViewerKeys(input string, k event.KeyEvent, keys []string) bool {
 			if k.Mod&^(key.ModShift|key.ModCapsLock) != 0 {
 				continue
 			}
+
 			if input == keyName || k.MatchString(keyName) {
 				return true
 			}
+
 			continue
 		}
+
 		if k.MatchString(keyName) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -207,18 +219,22 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 		if props.Disabled {
 			return
 		}
+
 		for _, act := range props.Actions {
 			if matchScrollViewerKeys(input, k, act.Keys) {
 				if act.Handler != nil {
 					act.Handler()
 				}
+
 				return
 			}
 		}
+
 		if k.MatchString("esc", "escape") {
 			if props.OnClose != nil {
 				props.OnClose()
 			}
+
 			return
 		}
 		scroll.HandleKey(input, k)
@@ -234,14 +250,17 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 	}
 
 	var children []trail.Node
+
 	if len(props.Header) > 0 {
 		headerItems := slices.Clone(props.Header)
+
 		if !scroll.AutoScroll && scroll.Pos > 0 {
 			mutedStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePreWrap)
 			headerItems = append(headerItems, trail.Span(trail.SpanProps{
 				Style: mutedStyle,
 			}, trail.Text(fmt.Sprintf("  •  line +%d", scroll.Pos))))
 		}
+
 		headerStyle := style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))
 		if props.HeaderMarginBottom > 0 {
 			headerStyle = headerStyle.Margin(0, 0, props.HeaderMarginBottom, 0)
@@ -254,6 +273,7 @@ var ScrollViewer = trail.FCC("ScrollViewer", func(props ScrollViewerProps) trail
 	}
 
 	var viewportContent trail.Node
+
 	switch {
 	case len(props.Children) > 0:
 		viewportContent = trail.Box(trail.BoxProps{

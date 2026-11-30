@@ -82,13 +82,16 @@ func isValidAppName(name string) bool {
 	if name == "" || name == "." || name == ".." {
 		return false
 	}
+
 	if filepath.IsAbs(name) || strings.HasPrefix(name, "/") || strings.HasPrefix(name, `\`) {
 		return false
 	}
+
 	cleaned := filepath.Clean(name)
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
 		return false
 	}
+
 	return !slices.Contains(strings.FieldsFunc(name, func(r rune) bool {
 		return r == '/' || r == '\\'
 	}), "..")
@@ -108,15 +111,18 @@ func AppName() string {
 	mu.RLock()
 	name := appname
 	mu.RUnlock()
+
 	if name != "" {
 		return name
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
+
 	if appname == "" {
 		loadAppNameLocked()
 	}
+
 	return appname
 }
 
@@ -124,6 +130,7 @@ func AppName() string {
 // the application name.
 func GetVar(varType VarType) string {
 	mu.RLock()
+
 	if dir, ok := varCache[varType]; ok {
 		mu.RUnlock()
 		return dir
@@ -132,17 +139,20 @@ func GetVar(varType VarType) string {
 
 	mu.Lock()
 	defer mu.Unlock()
+
 	if dir, ok := varCache[varType]; ok {
 		return dir
 	}
 
 	val := resolveVarLocked(varType)
 	varCache[varType] = val
+
 	return val
 }
 
 func resolveVarLocked(varType VarType) string {
 	env := envVars[varType]
+
 	val := os.Getenv(env)
 	if val == "" {
 		if varType == VarTypeRuntime {
@@ -150,10 +160,12 @@ func resolveVarLocked(varType VarType) string {
 			if stateDir, ok := varCache[VarTypeState]; ok && stateDir != "" {
 				return stateDir
 			}
+
 			stateVal := os.Getenv(envVars[VarTypeState])
 			if stateVal == "" {
 				stateVal = defaultDirFor(VarTypeState)
 			}
+
 			return os.ExpandEnv(stateVal)
 		}
 		val = defaultDirFor(varType)
@@ -173,6 +185,7 @@ func Home(key VarType) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		return filepath.Join(stateHome, "run"), nil
 	}
 
@@ -194,6 +207,7 @@ func Subdir(key VarType, subdirs ...string) (string, error) {
 	elems := make([]string, 0, 1+len(subdirs))
 	elems = append(elems, base)
 	elems = append(elems, subdirs...)
+
 	return filepath.Join(elems...), nil
 }
 
@@ -205,6 +219,7 @@ func SubConfigDir(subdirs ...string) (string, error) {
 func UserResourceDirs() []string {
 	var dirs []string
 	var configInfo os.FileInfo
+
 	if dir, err := SubConfigDir("agents"); err == nil {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			dirs = append(dirs, dir)
@@ -221,6 +236,7 @@ func UserResourceDirs() []string {
 	if info, err := os.Stat(dir); err == nil && info.IsDir() && !os.SameFile(info, configInfo) {
 		dirs = append(dirs, dir)
 	}
+
 	return dirs
 }
 

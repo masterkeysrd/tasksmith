@@ -41,6 +41,7 @@ func (e *ProviderAuthError) Error() string {
 	if e == nil {
 		return ""
 	}
+
 	return e.UserMessage()
 }
 
@@ -50,6 +51,7 @@ func (e *ProviderAuthError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
+
 	return e.Cause
 }
 
@@ -59,21 +61,43 @@ func (e *ProviderAuthError) UserMessage() string {
 	if e == nil {
 		return ""
 	}
+
 	if e.OAuth {
 		if errors.Is(e.Cause, ErrMissingCredential) {
-			return fmt.Sprintf("Provider %q requires sign-in. Run /login %s (or `tasksmith auth login %s`) to authenticate.", e.Provider, e.Provider, e.Provider)
+			return fmt.Sprintf(
+				"Provider %q requires sign-in. Run /login %s (or `tasksmith auth login %s`) to authenticate.",
+				e.Provider,
+				e.Provider,
+				e.Provider,
+			)
 		}
-		return fmt.Sprintf("Authentication for provider %q has expired. Run /login %s (or `tasksmith auth login %s`) to sign in again.", e.Provider, e.Provider, e.Provider)
+
+		return fmt.Sprintf(
+			"Authentication for provider %q has expired. Run /login %s (or `tasksmith auth login %s`) to "+
+				"sign in again.",
+			e.Provider,
+			e.Provider,
+			e.Provider,
+		)
 	}
+
 	if errors.Is(e.Cause, ErrMissingCredential) {
 		if e.Cause != nil {
 			if msg := strings.TrimSpace(e.Cause.Error()); msg != "" && strings.Contains(msg, e.Provider) {
 				return msg + ". Update its credential or run /providers."
 			}
 		}
-		return fmt.Sprintf("Provider %q is missing its API credential. Check its API key or run /providers.", e.Provider)
+
+		return fmt.Sprintf(
+			"Provider %q is missing its API credential. Check its API key or run /providers.",
+			e.Provider,
+		)
 	}
-	return fmt.Sprintf("Authentication failed for provider %q (401 Unauthorized). Check its API key or run /providers.", e.Provider)
+
+	return fmt.Sprintf(
+		"Authentication failed for provider %q (401 Unauthorized). Check its API key or run /providers.",
+		e.Provider,
+	)
 }
 
 var (
@@ -103,18 +127,22 @@ func ClassifyAuthError(err error) (*ProviderAuthError, bool) {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil, false
 	}
+
 	var pae *ProviderAuthError
 	if errors.As(err, &pae) && pae != nil {
 		return pae, true
 	}
+
 	oauth, ok := classifyRawAuthError(err)
 	if !ok {
 		return nil, false
 	}
+
 	kind := AuthErrorInvalid
 	if oauth {
 		kind = AuthErrorExpired
 	}
+
 	return &ProviderAuthError{
 		Kind:  kind,
 		OAuth: oauth,
@@ -137,6 +165,7 @@ func classifyRawAuthError(err error) (oauth bool, ok bool) {
 	if errors.As(err, &genaiErr) && genaiErr.Code == http.StatusUnauthorized {
 		return false, true
 	}
+
 	var genaiErrPtr *genai.APIError
 	if errors.As(err, &genaiErrPtr) && genaiErrPtr != nil && genaiErrPtr.Code == http.StatusUnauthorized {
 		return false, true
@@ -153,6 +182,7 @@ func classifyRawAuthError(err error) (oauth bool, ok bool) {
 	if errors.Is(err, loomauth.ErrAuthRequired) {
 		return true, true
 	}
+
 	if errors.Is(err, auth.ErrMissingCredential) {
 		return false, true
 	}
@@ -163,11 +193,13 @@ func classifyRawAuthError(err error) (oauth bool, ok bool) {
 			return true, true
 		}
 	}
+
 	for _, marker := range genericAuthMarkers {
 		if strings.Contains(msg, marker) {
 			return false, true
 		}
 	}
+
 	return false, false
 }
 
@@ -175,9 +207,12 @@ func wrapProviderAuthError(inst *providerInstance, observer AuthObserver, err er
 	if err == nil || inst == nil {
 		return err
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrInvalidConfig) {
+
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, ErrInvalidConfig) {
 		return err
 	}
+
 	if _, isAuth := ClassifyAuthError(err); !isAuth {
 		return err
 	}
@@ -185,6 +220,7 @@ func wrapProviderAuthError(inst *providerInstance, observer AuthObserver, err er
 	oauth := inst.isOAuth()
 	kind := AuthErrorInvalid
 	state := auth.HealthInvalid
+
 	if oauth {
 		kind = AuthErrorExpired
 		state = auth.HealthExpired

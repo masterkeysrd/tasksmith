@@ -32,6 +32,7 @@ type modelsTransport struct {
 
 func (tr *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body := "{}"
+
 	switch r.URL.Path {
 	case "/v1/models":
 		data, err := json.Marshal(tr.models)
@@ -40,13 +41,20 @@ func (tr *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		body = string(data)
 	case "/v1/workspace":
-		data, err := json.Marshal(api.Workspace{Name: "test", RootDir: "/workspace", DefaultAgent: "main", DefaultModel: tr.defaultModel})
+		data, err := json.Marshal(
+			api.Workspace{Name: "test", RootDir: "/workspace", DefaultAgent: "main", DefaultModel: tr.defaultModel},
+		)
 		if err != nil {
 			return nil, err
 		}
 		body = string(data)
 	}
-	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}, nil
 }
 
 func modelListing() []api.Model {
@@ -54,7 +62,12 @@ func modelListing() []api.Model {
 		{ID: "openai/gpt-5.5", Provider: "openai", Name: "GPT-5.5", Description: "Frontier reasoning model",
 			Aliases: []string{"fast", "default"}, ContextLimit: 400000,
 			Pricing: &api.ModelPricing{Input: 3, Output: 15}},
-		{ID: "openai/embed-model", Provider: "openai", Name: "Embeddings", Capabilities: api.ModelCapabilities{Completion: new(false)}},
+		{
+			ID:           "openai/embed-model",
+			Provider:     "openai",
+			Name:         "Embeddings",
+			Capabilities: api.ModelCapabilities{Completion: new(false)},
+		},
 		{ID: "local/plain", Name: "Plain"},
 	}
 }
@@ -68,19 +81,24 @@ func TestModelPickerOptionsSkipsNonCompletionModels(t *testing.T) {
 	if opts[0].Value != "local/plain" || opts[0].Label != "Plain" {
 		t.Fatalf("first option = %+v", opts[0])
 	}
+
 	if opts[0].Description != "" || opts[0].Current {
 		t.Fatalf("second listing option = %+v, want no description and no current mark", opts[0])
 	}
+
 	if opts[1].Value != "openai/gpt-5.5" || opts[1].Label != "GPT-5.5" {
 		t.Fatalf("option = %+v", opts[1])
 	}
+
 	if opts[1].Description != "@fast @default" {
 		t.Fatalf("aliases = %q, want @-prefixed aliases for search", opts[1].Description)
 	}
+
 	want := []string{"GPT-5.5", "400.0k ctx · @fast, @default", "$3/$15 /M"}
 	if strings.Join(opts[1].Cells, "|") != strings.Join(want, "|") {
 		t.Fatalf("cells = %q, want %q", opts[1].Cells, want)
 	}
+
 	if !opts[1].Current {
 		t.Fatal("resolved active model should be marked current")
 	}
@@ -91,20 +109,26 @@ func TestModelPickerBillingCells(t *testing.T) {
 		{ID: "quota/model", Provider: "pool", Name: "Pool", QuotaBilled: true},
 		{ID: "free/model", Provider: "zzz", Name: "Free"},
 	}
+
 	opts := modelPickerOptions(models, "")
 	if opts[0].Cells[2] != "quota" {
 		t.Fatalf("quota-billed cell = %q, want \"quota\"", opts[0].Cells[2])
 	}
+
 	if opts[1].Cells[2] != "" {
 		t.Fatalf("unpriced cell = %q, want blank rather than a claim of free", opts[1].Cells[2])
 	}
-	if cell := modelBillingCell(api.Model{Pricing: &api.ModelPricing{Input: 0.1, Output: 0.4}}); cell != "$0.1/$0.4 /M" {
+
+	if cell := modelBillingCell(
+		api.Model{Pricing: &api.ModelPricing{Input: 0.1, Output: 0.4}},
+	); cell != "$0.1/$0.4 /M" {
 		t.Fatalf("fractional price cell = %q", cell)
 	}
 }
 
 func TestModelPickerColumnsFitCells(t *testing.T) {
 	opts := modelPickerOptions(modelListing(), "openai/gpt-5.5")
+
 	cols := modelPickerColumns(opts, 100)
 	if len(cols) != 3 {
 		t.Fatalf("columns = %d, want 3", len(cols))
@@ -115,6 +139,7 @@ func TestModelPickerColumnsFitCells(t *testing.T) {
 	longestCap, longestBill := 0, 0
 	for _, opt := range opts {
 		longestCap = max(longestCap, len([]rune(opt.Cells[1])))
+
 		bill := len([]rune(opt.Cells[2]))
 		if opt.Current {
 			if bill == 0 {
@@ -125,9 +150,11 @@ func TestModelPickerColumnsFitCells(t *testing.T) {
 		}
 		longestBill = max(longestBill, bill)
 	}
+
 	if cols[1].Width < longestCap+2 {
 		t.Fatalf("capacity width %d clips a %d-cell", cols[1].Width, longestCap)
 	}
+
 	if cols[2].Width < longestBill {
 		t.Fatalf("billing width %d clips %d-cell + current suffix", cols[2].Width, longestBill)
 	}
@@ -141,17 +168,21 @@ func TestModelPickerColumnsFitCells(t *testing.T) {
 
 func TestModelPickerGroupAndFooter(t *testing.T) {
 	models := modelListing()
+
 	group := modelPickerGroupLabel(models)
 	if got := group(uicomponents.Option{Value: "openai/gpt-5.5"}); got != "openai" {
 		t.Fatalf("group = %q, want provider name", got)
 	}
+
 	if got := group(uicomponents.Option{Value: "missing"}); got != "" {
 		t.Fatalf("group of unknown option = %q, want empty", got)
 	}
+
 	footer := modelPickerFooter(models)
 	if got := footer(uicomponents.Option{Value: "openai/gpt-5.5"}); got != "Frontier reasoning model" {
 		t.Fatalf("footer = %q, want the model description", got)
 	}
+
 	if got := footer(uicomponents.Option{Value: "local/plain"}); got != "" {
 		t.Fatalf("footer without description = %q, want empty", got)
 	}
@@ -198,11 +229,13 @@ func mountModelPicker(t *testing.T, models []api.Model, defaultModel *api.Model)
 
 	app := trail.SimpleFC("ModelPickerTest", func() trail.Node { return ModelPicker("slot-model") })
 	b := mock.New(100, 24)
+
 	inst, err := trail.New(wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(inst.Unmount)
+
 	return &modelPickerFixture{inst: inst, b: b}
 }
 
@@ -213,12 +246,14 @@ func (f *modelPickerFixture) awaitText(cond func(string) bool) string {
 	text := testutils.SurfaceText(f.b)
 	for time.Now().Before(deadline) {
 		f.inst.Frame()
+
 		text = testutils.SurfaceText(f.b)
 		if cond(text) {
 			return text
 		}
 		time.Sleep(time.Millisecond)
 	}
+
 	return text
 }
 
@@ -227,6 +262,7 @@ func (f *modelPickerFixture) typeText(s string) string {
 	for _, r := range s {
 		f.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: r, Text: string(r)}})
 	}
+
 	return f.awaitText(func(string) bool { return true })
 }
 
@@ -239,15 +275,19 @@ func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
 	if strings.Contains(text, "Embeddings") {
 		t.Fatalf("embedding-only model offered:\n%s", text)
 	}
+
 	if !strings.Contains(text, "@fast") {
 		t.Fatalf("aliases missing from the listing:\n%s", text)
 	}
+
 	if !strings.Contains(text, "Plain") || !strings.Contains(text, "current") {
 		t.Fatalf("resolved default model not highlighted:\n%s", text)
 	}
+
 	if !strings.Contains(text, "openai") {
 		t.Fatalf("provider group heading missing:\n%s", text)
 	}
+
 	if !strings.Contains(text, "$3/$15 /M") {
 		t.Fatalf("pricing column missing:\n%s", text)
 	}
@@ -255,6 +295,7 @@ func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
 	// The muted detail line follows the cursor: Plain has no description, so the
 	// frontier model's description only appears once its row is highlighted.
 	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+
 	text = picker.awaitText(func(s string) bool { return strings.Contains(s, "Frontier reasoning model") })
 	if !strings.Contains(text, "Frontier reasoning model") {
 		t.Fatalf("detail footer for the highlighted model missing:\n%s", text)
@@ -289,6 +330,7 @@ func TestModelPickerFiltersOnAliases(t *testing.T) {
 	if strings.Contains(text, "Plain") {
 		t.Fatalf("filter left a non-matching model:\n%s", text)
 	}
+
 	if !strings.Contains(text, "GPT-5.5") {
 		t.Fatalf("alias search dropped the aliased model:\n%s", text)
 	}
@@ -296,10 +338,16 @@ func TestModelPickerFiltersOnAliases(t *testing.T) {
 
 func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
 	picker := mountModelPicker(t, []api.Model{
-		{ID: "openai/embed-model", Provider: "openai", Name: "Embeddings", Capabilities: api.ModelCapabilities{Completion: new(false)}},
+		{
+			ID:           "openai/embed-model",
+			Provider:     "openai",
+			Name:         "Embeddings",
+			Capabilities: api.ModelCapabilities{Completion: new(false)},
+		},
 	}, nil)
 
 	picker.awaitText(func(string) bool { return slices.Contains(noticeTexts(), "No chat-capable models available.") })
+
 	if !slices.Contains(noticeTexts(), "No chat-capable models available.") {
 		t.Fatalf("picker offered no explanation for an embedding-only listing, notices: %v", noticeTexts())
 	}
@@ -308,18 +356,22 @@ func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
 // noticeTexts returns every notice currently in the transcript scrollback.
 func noticeTexts() []string {
 	var texts []string
+
 	state := store.GetTranscript()
 	if state.Items == nil {
 		return nil
 	}
+
 	for _, item := range *state.Items {
 		if item.Kind != store.TranscriptKindNotice {
 			continue
 		}
+
 		if notice, ok := item.Data.(store.NoticeData); ok {
 			texts = append(texts, notice.Text)
 		}
 	}
+
 	return texts
 }
 
@@ -331,6 +383,7 @@ func TestModelCompletionWithDuplicateAliases(t *testing.T) {
 	models[0].Aliases = []string{"fast", "smart"}
 	models[1].Aliases = []string{"fast"}
 	models[2].Aliases = []string{" @SMART "}
+
 	c, err := client.New("test.sock", client.WithCWD("."),
 		client.WithHTTPClient(&http.Client{Transport: &modelsTransport{models: models}}))
 	if err != nil {
@@ -357,21 +410,26 @@ func TestModelCompletionWithDuplicateAliases(t *testing.T) {
 	} {
 		t.Run("query="+tt.query, func(t *testing.T) {
 			input := "/model " + tt.query
+
 			result, err := engine.Complete(t.Context(), input, len(input))
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if result.Source != "commands:model" {
 				t.Fatalf("source = %q, want commands:model", result.Source)
 			}
+
 			var ids []string
 			for i, candidate := range result.Candidates {
 				ids = append(ids, candidate.Value)
+
 				text, _, err := result.Apply(i)
 				if err != nil || text != "/model "+candidate.Value {
 					t.Errorf("Apply(%d) = %q, %v; want /model %s", i, text, err, candidate.Value)
 				}
 			}
+
 			if !slices.Equal(ids, tt.ids) {
 				t.Errorf("model IDs = %v, want %v", ids, tt.ids)
 			}

@@ -15,6 +15,7 @@ func TestPlanReviewAlert(t *testing.T) {
 	t.Cleanup(store.ResetSession)
 	store.ClearSlot()
 	store.UpsertSubagent(api.Session{ID: "child", Status: api.StatusWaitingPlanReview})
+
 	out := testutils.Render(t, SubagentAlert(), 100, 24)
 	if !strings.Contains(out, "needs a plan review") || !strings.Contains(out, "ctrl+g") {
 		t.Fatal(out)
@@ -32,8 +33,11 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 		},
 	}
 	response := &api.Message{
-		Name:              "invoke_agent",
-		StructuredContent: []byte(`{"session_id":"sess-sub-1","agent":"explore","title":"Find auth middleware","status":"running","model":"test/fast-v2","model_label":"Fast v2"}`),
+		Name: "invoke_agent",
+		StructuredContent: []byte(
+			`{"session_id":"sess-sub-1","agent":"explore","title":"Find auth middleware",` +
+				`"status":"running","model":"test/fast-v2","model_label":"Fast v2"}`,
+		),
 	}
 	failure := &api.Message{
 		Name:    "invoke_agent",
@@ -47,7 +51,8 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 	got := render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: call, Status: store.ToolRunning},
 	}))
-	if !strings.Contains(got, "Spawning") || !strings.Contains(got, "@explore") || !strings.Contains(got, "Find auth middleware") {
+	if !strings.Contains(got, "Spawning") || !strings.Contains(got, "@explore") ||
+		!strings.Contains(got, "Find auth middleware") {
 		t.Fatalf("expected spawning @explore, got %q", got)
 	}
 
@@ -55,7 +60,9 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: call, Response: response, Status: store.ToolSucceeded},
 	}))
-	if !strings.Contains(got, "Spawned") || !strings.Contains(got, "(sess-sub-1)") || !strings.Contains(got, "[Fast v2]") || strings.Contains(got, "@fast") {
+	if !strings.Contains(got, "Spawned") || !strings.Contains(got, "(sess-sub-1)") ||
+		!strings.Contains(got, "[Fast v2]") ||
+		strings.Contains(got, "@fast") {
 		t.Fatalf("expected spawned with sess-sub-1 and resolved model, got %q", got)
 	}
 
@@ -69,9 +76,12 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 		},
 	}
 	responseWorktree := &api.Message{
-		Name:              "invoke_agent",
-		StructuredContent: []byte(`{"session_id":"sess-sub-2","agent":"general","title":"Refactor parser","status":"running"}`),
+		Name: "invoke_agent",
+		StructuredContent: []byte(
+			`{"session_id":"sess-sub-2","agent":"general","title":"Refactor parser","status":"running"}`,
+		),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: callWorktree, Response: responseWorktree, Status: store.ToolSucceeded},
 	}))
@@ -100,6 +110,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Name:              "manage_agents",
 		StructuredContent: []byte(`{"agents":[{"session_id":"s1"},{"session_id":"s2"}]}`),
 	}
+
 	got := render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: listCall, Response: listResp, Status: store.ToolSucceeded},
 	}))
@@ -116,10 +127,12 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Name:              "manage_agents",
 		StructuredContent: []byte(`{"status":"executing"}`),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: statusCall, Response: statusResp, Status: store.ToolSucceeded},
 	}))
-	if !strings.Contains(got, "Checked agent") || !strings.Contains(got, "sub-123") || !strings.Contains(got, "(executing)") {
+	if !strings.Contains(got, "Checked agent") || !strings.Contains(got, "sub-123") ||
+		!strings.Contains(got, "(executing)") {
 		t.Fatalf("expected checked agent sub-123 (executing), got %q", got)
 	}
 
@@ -132,10 +145,12 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Name:              "manage_agents",
 		StructuredContent: []byte(`{"status":"thinking"}`),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: sendCall, Response: sendResp, Status: store.ToolSucceeded},
 	}))
-	if !strings.Contains(got, "Messaged agent") || !strings.Contains(got, "sub-123") || !strings.Contains(got, "(thinking)") {
+	if !strings.Contains(got, "Messaged agent") || !strings.Contains(got, "sub-123") ||
+		!strings.Contains(got, "(thinking)") {
 		t.Fatalf("expected messaged agent sub-123 (thinking), got %q", got)
 	}
 
@@ -148,6 +163,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Name:              "manage_agents",
 		StructuredContent: []byte(`{"status":"idle"}`),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: killCall, Response: killResp, Status: store.ToolSucceeded},
 	}))
@@ -161,9 +177,12 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Args: map[string]any{"action": "models"},
 	}
 	modelsResp := &api.Message{
-		Name:              "manage_agents",
-		StructuredContent: []byte(`{"models":[{"id":"alpha/alpha-fast","provider":"alpha"},{"id":"beta/beta-fast","provider":"beta"}]}`),
+		Name: "manage_agents",
+		StructuredContent: []byte(
+			`{"models":[{"id":"alpha/alpha-fast","provider":"alpha"},{"id":"beta/beta-fast","provider":"beta"}]}`,
+		),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: modelsCall, Response: modelsResp, Status: store.ToolSucceeded},
 	}))
@@ -180,6 +199,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 		Name:              "manage_agents",
 		StructuredContent: []byte(`{"models":[{"id":"ollama/qwen3","provider":"ollama"}]}`),
 	}
+
 	got = render(MessageTool(MessageToolProps{
 		Tool: store.ToolPart{Call: searchCall, Response: searchResp, Status: store.ToolSucceeded},
 	}))
@@ -191,6 +211,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -221,15 +242,18 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 	if !strings.Contains(got, "Agent(explore: Audit auth middleware) [Fast v2]") {
 		t.Fatalf("expected running subagent with resolved model, got %q", got)
 	}
+
 	if !strings.Contains(got, "Searching codebase") {
 		t.Fatalf("expected activity Searching codebase, got %q", got)
 	}
+
 	if !strings.Contains(got, "npm test") {
 		t.Fatalf("expected task npm test, got %q", got)
 	}
 
 	sub.Title = strings.Repeat("Long title ", 12)
 	store.UpsertSubagent(sub)
+
 	if got := renderComponent(t, 48)(Tasks()); !strings.Contains(got, "[Fast v2]") {
 		t.Fatalf("expected resolved model on a narrow activity row, got %q", got)
 	}
@@ -238,6 +262,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 func TestSubagentAlert(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -269,15 +294,18 @@ func TestSubagentAlert(t *testing.T) {
 	if !strings.Contains(got, "⚠ Subagent @explore (Install dependencies) requires permission") {
 		t.Fatalf("expected permission warning line, got %q", got)
 	}
+
 	if !strings.Contains(got, "bash · npm install express") {
 		t.Fatalf("expected tool and target line, got %q", got)
 	}
+
 	if !strings.Contains(got, "ctrl+y allow once • ctrl+g manage subagent") {
 		t.Fatalf("expected action hints, got %q", got)
 	}
 
 	// Active slot hides the alert
 	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+
 	if got := render(SubagentAlert()); got != "" {
 		t.Fatalf("expected alert hidden when slot active, got %q", got)
 	}
@@ -306,6 +334,7 @@ func TestSubagentAlert(t *testing.T) {
 	if !strings.Contains(got, "⚠ Subagent @general (Configure database) is waiting for an answer") {
 		t.Fatalf("expected question warning line, got %q", got)
 	}
+
 	if !strings.Contains(got, "ctrl+g manage subagent") {
 		t.Fatalf("expected manage hint, got %q", got)
 	}

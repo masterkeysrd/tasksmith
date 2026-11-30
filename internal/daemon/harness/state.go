@@ -45,11 +45,13 @@ func SetUserIntent(msg *message.User, intent string) {
 		return
 	}
 	intent = strings.TrimSpace(intent)
+
 	meta := msg.GetMetadata()
 	if intent == "" {
 		delete(meta, MetaUserIntent)
 		return
 	}
+
 	if meta == nil {
 		meta = make(map[string]any)
 	}
@@ -63,6 +65,7 @@ func UserIntentOf(msg message.Message) string {
 		return ""
 	}
 	val, _ := msg.GetMetadata()[MetaUserIntent].(string)
+
 	return strings.TrimSpace(val)
 }
 
@@ -73,11 +76,13 @@ func SetPermissionReview(msg *message.Tool, review *api.PermissionReview) {
 	if msg == nil {
 		return
 	}
+
 	meta := msg.GetMetadata()
 	if review == nil {
 		delete(meta, MetaPermissionReview)
 		return
 	}
+
 	if meta == nil {
 		meta = make(map[string]any)
 	}
@@ -92,6 +97,7 @@ func PermissionReviewOf(msg message.Message) *api.PermissionReview {
 	if msg == nil {
 		return nil
 	}
+
 	raw, ok := msg.GetMetadata()[MetaPermissionReview]
 	if !ok || raw == nil {
 		return nil
@@ -106,10 +112,12 @@ func PermissionReviewOf(msg message.Message) *api.PermissionReview {
 		if err != nil {
 			return nil
 		}
+
 		var out api.PermissionReview
 		if err := json.Unmarshal(b, &out); err != nil {
 			return nil
 		}
+
 		return &out
 	default:
 		return nil
@@ -121,11 +129,13 @@ func SetAttachments(msg *message.User, atts []api.Attachment) {
 	if msg == nil {
 		return
 	}
+
 	meta := msg.GetMetadata()
 	if len(atts) == 0 {
 		delete(meta, MetaAttachments)
 		return
 	}
+
 	if meta == nil {
 		meta = make(map[string]any)
 	}
@@ -139,6 +149,7 @@ func AttachmentsOf(msg message.Message) []api.Attachment {
 	if msg == nil {
 		return nil
 	}
+
 	raw, ok := msg.GetMetadata()[MetaAttachments]
 	if !ok || raw == nil {
 		return nil
@@ -150,14 +161,17 @@ func AttachmentsOf(msg message.Message) []api.Attachment {
 		if len(v) == 0 {
 			return nil
 		}
+
 		b, err := json.Marshal(v)
 		if err != nil {
 			return nil
 		}
+
 		var out []api.Attachment
 		if err := json.Unmarshal(b, &out); err != nil {
 			return nil
 		}
+
 		return out
 	default:
 		return nil
@@ -179,11 +193,13 @@ func SystemKindOf(msg message.Message) string {
 	if msg == nil {
 		return ""
 	}
+
 	meta := msg.GetMetadata()
 	if meta == nil {
 		return ""
 	}
 	v, _ := meta[MetaSystemKind].(string)
+
 	return v
 }
 
@@ -235,6 +251,7 @@ func (s State) Copy() State {
 	}
 
 	questions := cloneQuestionRequests(s.PendingQuestions)
+
 	var responses map[string]api.QuestionResponse
 	if s.QuestionResponses != nil {
 		responses = make(map[string]api.QuestionResponse, len(s.QuestionResponses))
@@ -244,6 +261,7 @@ func (s State) Copy() State {
 	}
 
 	planReviews := clonePlanReviewRequests(s.PendingPlanReviews)
+
 	var planDecisions map[string]api.PlanReviewDecision
 	if s.PlanReviewDecisions != nil {
 		planDecisions = make(map[string]api.PlanReviewDecision, len(s.PlanReviewDecisions))
@@ -313,6 +331,7 @@ func (s State) IsAutoCompacted() bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -322,13 +341,16 @@ func (s State) ShouldAutoCompact() bool {
 	if s.HasPendingToolCalls() {
 		return false
 	}
+
 	if s.Context.TriggerTokens <= 0 || s.Context.UsedTokens < s.Context.TriggerTokens {
 		return false
 	}
+
 	if len(s.Messages) < 2 {
 		return false
 	}
 	lastMsg := s.Messages[len(s.Messages)-1]
+
 	return SystemKindOf(lastMsg) != SystemKindCompaction
 }
 
@@ -342,10 +364,12 @@ func (s State) ShouldWakeAgent() bool {
 	if len(s.Messages) == 0 {
 		return false
 	}
+
 	last := s.Messages[len(s.Messages)-1]
 	if _, isAssistant := last.(*message.Assistant); isAssistant {
 		return false
 	}
+
 	return SystemKindOf(last) != SystemKindCommand
 }
 
@@ -356,6 +380,7 @@ func (s State) LastUserMessageID() string {
 			return u.GetID()
 		}
 	}
+
 	return ""
 }
 
@@ -391,9 +416,11 @@ func (s State) LastUserIntentText() string {
 		if len(turns) == 0 {
 			latestHasOverride = hasOverride
 			turns = append(turns, text)
+
 			if hasOverride {
 				break
 			}
+
 			continue
 		}
 
@@ -401,6 +428,7 @@ func (s State) LastUserIntentText() string {
 		if utf8.RuneCountInString(turns[0]) < shortUserIntentRuneThreshold {
 			maxPrior = maxPriorShortUserIntentTurns
 		}
+
 		if len(turns)-1 >= maxPrior {
 			break
 		}
@@ -430,6 +458,7 @@ func (s State) LastUserIntentText() string {
 		lines = append(lines, "[prev] "+cropIntentRunes(turns[i], priorMax))
 	}
 	lines = append(lines, "[latest] "+latest)
+
 	return strings.Join(lines, "\n")
 }
 
@@ -439,23 +468,27 @@ func extractUserIntentMessage(u *message.User) (string, bool) {
 	}
 
 	var parts []string
+
 	for _, b := range u.Content {
 		tb, ok := b.(*message.TextBlock)
 		if !ok {
 			continue
 		}
+
 		text := strings.TrimSpace(tb.Text)
 		if text == "" || strings.HasPrefix(text, "<system_reminders>") {
 			continue
 		}
 		parts = append(parts, text)
 	}
+
 	return strings.Join(parts, "\n"), false
 }
 
 func cropIntentRunes(s string, maxBytes int) string {
 	s = strings.TrimSpace(s)
 	out, _ := strutils.TruncateLine(s, maxBytes, "…")
+
 	return out
 }
 
@@ -481,6 +514,7 @@ func (s State) ApplyCompaction(static StaticContext, limits models.Limits) State
 	s.Mode = ""
 	s.estimates = nil
 	s.recalculateContext(static, limits)
+
 	return s
 }
 
@@ -489,6 +523,7 @@ func (s State) PrependMessage(msg message.Message, opts MessageUpdateOptions) St
 	if !opts.SkipContextRecalculation {
 		s.recalculateContext(opts.Static, opts.Limits)
 	}
+
 	return s
 }
 
@@ -501,6 +536,7 @@ func (s State) AppendMessages(msgs message.MessageList, opts MessageUpdateOption
 	if !opts.SkipContextRecalculation {
 		s.recalculateContext(opts.Static, opts.Limits)
 	}
+
 	return s
 }
 
@@ -545,12 +581,14 @@ func (s State) DeduplicateToolBlocks(msg message.Message) (message.Message, []st
 
 	// Fast path: no tool reference/definition blocks to deduplicate.
 	hasToolBlock := false
+
 	for _, b := range content {
 		if toolBlockName(b) != "" {
 			hasToolBlock = true
 			break
 		}
 	}
+
 	if !hasToolBlock {
 		return msg, nil
 	}
@@ -561,6 +599,7 @@ func (s State) DeduplicateToolBlocks(msg message.Message) (message.Message, []st
 	}
 
 	var newlyLoaded, alreadyLoaded []string
+
 	filtered := make(message.Content, 0, len(content))
 	for _, b := range content {
 		name := toolBlockName(b)
@@ -568,6 +607,7 @@ func (s State) DeduplicateToolBlocks(msg message.Message) (message.Message, []st
 			filtered = append(filtered, b)
 			continue
 		}
+
 		key := strings.ToLower(name)
 		if _, ok := loaded[key]; ok {
 			alreadyLoaded = append(alreadyLoaded, name)
@@ -585,9 +625,15 @@ func (s State) DeduplicateToolBlocks(msg message.Message) (message.Message, []st
 	case *message.Tool:
 		m.Content = filtered
 		if len(m.Content) == 0 {
-			m.Content = append(m.Content, &message.TextBlock{Text: fmt.Sprintf("Tools already loaded in context: %s", strings.Join(alreadyLoaded, ", "))})
+			m.Content = append(
+				m.Content,
+				&message.TextBlock{
+					Text: fmt.Sprintf("Tools already loaded in context: %s", strings.Join(alreadyLoaded, ", ")),
+				},
+			)
 		}
 	}
+
 	return cloned, newlyLoaded
 }
 
@@ -597,10 +643,12 @@ func (s State) RecordLoadedTools(names ...string) State {
 	if len(names) == 0 {
 		return s
 	}
+
 	seen := make(map[string]struct{}, len(s.LoadedTools)+len(names))
 	for _, name := range s.LoadedTools {
 		seen[strings.ToLower(name)] = struct{}{}
 	}
+
 	for _, name := range names {
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
@@ -609,6 +657,7 @@ func (s State) RecordLoadedTools(names ...string) State {
 		seen[key] = struct{}{}
 		s.LoadedTools = append(s.LoadedTools, name)
 	}
+
 	return s
 }
 
@@ -621,6 +670,7 @@ func (s State) HasLoadedRule(name string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -630,10 +680,12 @@ func (s State) RecordLoadedRules(names ...string) State {
 	if len(names) == 0 {
 		return s
 	}
+
 	seen := make(map[string]struct{}, len(s.LoadedRules)+len(names))
 	for _, name := range s.LoadedRules {
 		seen[strings.ToLower(name)] = struct{}{}
 	}
+
 	for _, name := range names {
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
@@ -642,6 +694,7 @@ func (s State) RecordLoadedRules(names ...string) State {
 		seen[key] = struct{}{}
 		s.LoadedRules = append(s.LoadedRules, name)
 	}
+
 	return s
 }
 
@@ -654,6 +707,7 @@ func (s State) HasLoadedSkill(name string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -663,10 +717,12 @@ func (s State) RecordLoadedSkills(names ...string) State {
 	if len(names) == 0 {
 		return s
 	}
+
 	seen := make(map[string]struct{}, len(s.LoadedSkills)+len(names))
 	for _, name := range s.LoadedSkills {
 		seen[strings.ToLower(name)] = struct{}{}
 	}
+
 	for _, name := range names {
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
@@ -675,6 +731,7 @@ func (s State) RecordLoadedSkills(names ...string) State {
 		seen[key] = struct{}{}
 		s.LoadedSkills = append(s.LoadedSkills, name)
 	}
+
 	return s
 }
 
@@ -687,6 +744,7 @@ func (s State) HasSuggestedRule(name string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -696,10 +754,12 @@ func (s State) RecordSuggestedRules(names ...string) State {
 	if len(names) == 0 {
 		return s
 	}
+
 	seen := make(map[string]struct{}, len(s.SuggestedRules)+len(names))
 	for _, name := range s.SuggestedRules {
 		seen[strings.ToLower(name)] = struct{}{}
 	}
+
 	for _, name := range names {
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
@@ -708,6 +768,7 @@ func (s State) RecordSuggestedRules(names ...string) State {
 		seen[key] = struct{}{}
 		s.SuggestedRules = append(s.SuggestedRules, name)
 	}
+
 	return s
 }
 
@@ -723,24 +784,29 @@ func (s State) HasPendingToolCalls() bool {
 // (post-compaction live context).
 func (s State) ActiveModalities() []media.Modality {
 	seen := make(map[media.Modality]struct{}, 3)
+
 	for _, msg := range s.Messages {
 		if msg == nil {
 			continue
 		}
+
 		for _, blk := range msg.GetContent() {
 			if mod, ok := media.ModalityOfBlock(blk); ok {
 				seen[mod] = struct{}{}
 			}
 		}
 	}
+
 	if len(seen) == 0 {
 		return nil
 	}
+
 	out := make([]media.Modality, 0, len(seen))
 	for mod := range seen {
 		out = append(out, mod)
 	}
 	slices.Sort(out)
+
 	return out
 }
 
@@ -766,6 +832,7 @@ func (s State) ActiveToolCalls() (int, *message.Assistant, []*message.ToolCall, 
 		}
 
 		var unfulfilled []*message.ToolCall
+
 		for _, tc := range asst.ToolCalls() {
 			if tc != nil && !fulfilled[tc.ID] {
 				unfulfilled = append(unfulfilled, tc)
@@ -775,8 +842,10 @@ func (s State) ActiveToolCalls() (int, *message.Assistant, []*message.ToolCall, 
 		if len(unfulfilled) > 0 {
 			return i, asst, unfulfilled, hasUserAfter
 		}
+
 		return -1, nil, nil, false
 	}
+
 	return -1, nil, nil, false
 }
 
@@ -784,11 +853,13 @@ func clonePermissionRequests(in []api.PermissionRequest) []api.PermissionRequest
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]api.PermissionRequest, len(in))
 	for i, r := range in {
 		r.GrantPatterns = slices.Clone(r.GrantPatterns)
 		out[i] = r
 	}
+
 	return out
 }
 
@@ -796,10 +867,12 @@ func cloneQuestionRequests(in []api.QuestionRequest) []api.QuestionRequest {
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]api.QuestionRequest, len(in))
 	for i := range in {
 		out[i] = *in[i].Clone()
 	}
+
 	return out
 }
 
@@ -807,9 +880,11 @@ func clonePlanReviewRequests(in []api.PlanReviewRequest) []api.PlanReviewRequest
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]api.PlanReviewRequest, len(in))
 	for i := range in {
 		out[i] = *in[i].Clone()
 	}
+
 	return out
 }

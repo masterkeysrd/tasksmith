@@ -37,27 +37,34 @@ func runTestSandboxRelay(args []string) int {
 	fs.StringVar(&socket, "socket", "", "Proxy Unix socket path")
 	fs.IntVar(&readyFD, "ready-fd", -1, "Inherited relay readiness pipe")
 	fs.IntVar(&port, "port", 0, "Loopback port to bridge")
+
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+
 	if serve {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+
 		if err := RelayServe(ctx, socket, port, readyFD); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+
 		return 0
 	}
+
 	rest := fs.Args()
 	if len(rest) == 0 {
 		fmt.Fprintln(os.Stderr, "sandbox-relay: missing target command")
 		return 2
 	}
+
 	if err := RunSandboxRelay(socket, port, rest[0], rest[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+
 	return 0
 }

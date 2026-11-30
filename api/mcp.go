@@ -66,20 +66,25 @@ func stripOneMCPErrorPrefix(text string) string {
 	if rest, ok := stripAPIErrorPrefix(text); ok {
 		return rest
 	}
+
 	for _, prefix := range mcpErrorPrefixes {
 		if !strings.HasPrefix(text, prefix) {
 			continue
 		}
+
 		rest := text[len(prefix):]
 		if prefix == "calling " || prefix == "sending " || prefix == "connect MCP server " || prefix == "MCP server " {
 			remainder, ok := cutQuotedSuffix(rest)
 			if !ok {
 				continue
 			}
+
 			return remainder
 		}
+
 		return strings.TrimSpace(rest)
 	}
+
 	return text
 }
 
@@ -88,10 +93,13 @@ func stripAPIErrorPrefix(text string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+
 	prefix, after, found := strings.Cut(rest, ": ")
-	if found && (!strings.ContainsAny(prefix, " ") || strings.HasPrefix(prefix, "status ") || strings.HasSuffix(prefix, ")")) {
+	if found &&
+		(!strings.ContainsAny(prefix, " ") || strings.HasPrefix(prefix, "status ") || strings.HasSuffix(prefix, ")")) {
 		return strings.TrimSpace(after), true
 	}
+
 	return rest, true
 }
 
@@ -103,14 +111,17 @@ func cutQuotedSuffix(text string) (string, bool) {
 	if !strings.HasPrefix(text, "\"") {
 		return "", false
 	}
+
 	end := strings.Index(text[1:], "\"")
 	if end < 0 {
 		return "", false
 	}
+
 	remainder := text[1+end+1:]
 	if !strings.HasPrefix(remainder, ":") {
 		return "", false
 	}
+
 	return strings.TrimSpace(strings.TrimPrefix(remainder, ":")), true
 }
 

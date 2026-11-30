@@ -18,9 +18,11 @@ func TestStatsCommandRegistration(t *testing.T) {
 	if !ok || cmd.Name != "stats" {
 		t.Fatalf("expected /stats to be registered, ok=%v cmd=%+v", ok, cmd)
 	}
+
 	if cmd.Usage != "/stats [session|workspace|global]" {
 		t.Errorf("unexpected usage: %q", cmd.Usage)
 	}
+
 	if cmd.Description == "" {
 		t.Error("expected a non-empty description")
 	}
@@ -36,10 +38,12 @@ func TestStatsCommandArgs(t *testing.T) {
 	if err := reg.Execute("/stats"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	active := store.GetSlot().Active
 	if active == nil || active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
+
 	if _, ok := active.Data.(func(string) trail.Node); !ok {
 		t.Errorf("expected a slot view constructor, got %T", active.Data)
 	}
@@ -67,16 +71,20 @@ func TestStatsCommandArgs(t *testing.T) {
 func TestStatsTabBar(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 20)
 	env.Render(statsBrowser(statsBrowserProps{tab: usageTabWorkspace}))
+
 	bar := env.KeyPress("t")
 	if !strings.Contains(bar, "[2 Workspace]") {
 		t.Errorf("active tab should be bracketed: %q", bar)
 	}
+
 	if !strings.Contains(bar, "1 Session") || !strings.Contains(bar, "3 Global") {
 		t.Errorf("inactive tabs should keep their digit: %q", bar)
 	}
+
 	if strings.Contains(bar, "[1 Session]") || strings.Contains(bar, "[3 Global]") {
 		t.Errorf("only one tab may be active: %q", bar)
 	}
+
 	if !strings.Contains(bar, "range: 7d") {
 		t.Errorf("expected the active range: %q", bar)
 	}
@@ -94,20 +102,29 @@ func seedStatsSession(t *testing.T) {
 // with no data behind it. No client is wired in tests, so the body reports the
 // unavailable client instead of reaching the network.
 func TestStatsBrowserChromeAndUnavailableClient(t *testing.T) {
-	out := testutils.Render(t, statsBrowser(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}), 100, 40)
+	out := testutils.Render(
+		t,
+		statsBrowser(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}),
+		100,
+		40,
+	)
 
 	if !strings.Contains(out, "Stats") {
 		t.Errorf("title missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[2 Workspace]") {
 		t.Errorf("workspace tab should be active:\n%s", out)
 	}
+
 	if !strings.Contains(out, "range: today") {
 		t.Errorf("expected the default range:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Client unavailable") {
 		t.Errorf("expected the no-client state to be shown:\n%s", out)
 	}
+
 	if !strings.Contains(out, "esc") || !strings.Contains(out, "Range") {
 		t.Errorf("expected keyboard hints:\n%s", out)
 	}
@@ -117,7 +134,12 @@ func TestStatsBrowserNoSession(t *testing.T) {
 	store.ResetSession()
 	t.Cleanup(store.ResetSession)
 
-	out := testutils.Render(t, statsBrowser(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}), 100, 30)
+	out := testutils.Render(
+		t,
+		statsBrowser(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}),
+		100,
+		30,
+	)
 	if !strings.Contains(out, "No active session.") {
 		t.Errorf("expected the no-session state:\n%s", out)
 	}
@@ -142,12 +164,14 @@ func TestStatsBrowserKeys(t *testing.T) {
 	if !strings.Contains(out, "range: 7d") {
 		t.Fatalf("pressing t did not advance the range:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: 't', Text: "t"})
 	if !strings.Contains(out, "range: 30d") {
 		t.Fatalf("second t did not advance the range:\n%s", out)
 	}
 	// Four presses wrap back to the first range rather than running off the end.
 	env.Press(key.Key{Code: 't', Text: "t"})
+
 	out = env.Press(key.Key{Code: 't', Text: "t"})
 	if !strings.Contains(out, "range: today") {
 		t.Fatalf("range did not wrap around:\n%s", out)
@@ -158,10 +182,12 @@ func TestStatsBrowserKeys(t *testing.T) {
 	if !strings.Contains(out, "[3 Global]") {
 		t.Fatalf("pressing 3 did not select Global:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: key.KeyRight})
 	if !strings.Contains(out, "[1 Session]") {
 		t.Fatalf("right arrow did not wrap to Session:\n%s", out)
 	}
+
 	out = env.Press(key.Key{Code: key.KeyLeft})
 	if !strings.Contains(out, "[3 Global]") {
 		t.Fatalf("left arrow did not wrap back to Global:\n%s", out)
@@ -169,6 +195,7 @@ func TestStatsBrowserKeys(t *testing.T) {
 
 	// A key that is bound to nothing must leave the view untouched.
 	before := env.Press(key.Key{Code: 'z', Text: "z"})
+
 	after := env.Press(key.Key{Code: 'z', Text: "z"})
 	if before != after {
 		t.Errorf("unbound key changed the view:\n%s\n%s", before, after)
@@ -176,6 +203,7 @@ func TestStatsBrowserKeys(t *testing.T) {
 
 	// esc dismisses the slot it owns.
 	env.Press(key.Key{Code: key.KeyEscape})
+
 	if active := store.GetSlot().Active; active != nil && active.ID == "slot-stats-keys" {
 		t.Errorf("esc left the stats slot open: %+v", active)
 	}
@@ -194,13 +222,16 @@ func TestStatsBrowserScrollStaysInBounds(t *testing.T) {
 		env.Press(key.Key{Code: key.KeyUp})
 		env.Press(key.Key{Code: 'p', Text: "p", Mod: key.ModCtrl})
 	}
+
 	if got := env.Text(); got != first {
 		t.Errorf("scrolling up at the top changed the view:\n%s", got)
 	}
+
 	for range 40 {
 		env.Press(key.Key{Code: key.KeyDown})
 		env.Press(key.Key{Code: 'n', Text: "n", Mod: key.ModCtrl})
 	}
+
 	if got := env.Text(); got != first {
 		t.Errorf("scrolling past the bottom changed the view:\n%s", got)
 	}

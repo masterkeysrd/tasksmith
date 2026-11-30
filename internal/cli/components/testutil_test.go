@@ -12,5 +12,6 @@ import (
 func renderComponent(t *testing.T, width int) func(trail.Node) string {
 	t.Helper()
 	env := testutils.NewEnv(t, width, 24)
+
 	return env.Render
 }

@@ -53,6 +53,7 @@ func New(cfg Config) (Sandbox, error) {
 	}
 
 	cleanWorkDir := filepath.Clean(strings.TrimSpace(cfg.WorkDir))
+
 	realWorkDir := cleanWorkDir
 	if resolved, err := filepath.EvalSymlinks(cleanWorkDir); err == nil {
 		realWorkDir = filepath.Clean(resolved)
@@ -69,15 +70,18 @@ func New(cfg Config) (Sandbox, error) {
 	}
 
 	var tempDir, realTempDir string
+
 	if mode == ModeNative {
 		if err := NativeAvailable(); err != nil {
 			return nil, err
 		}
+
 		td, err := os.MkdirTemp("", "tasksmith-sbx-"+id+"-")
 		if err != nil {
 			return nil, fmt.Errorf("sandbox: failed to create temp dir: %w", err)
 		}
 		tempDir = filepath.Clean(td)
+
 		realTempDir = tempDir
 		if resolved, err := filepath.EvalSymlinks(tempDir); err == nil {
 			realTempDir = filepath.Clean(resolved)
@@ -93,6 +97,7 @@ func New(cfg Config) (Sandbox, error) {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
 		}
+
 		return nil, fmt.Errorf("%w: failed to open root %q: %v", ErrInvalidConfig, cleanWorkDir, err)
 	}
 
@@ -105,6 +110,7 @@ func New(cfg Config) (Sandbox, error) {
 	cfg.WorkDir = cleanWorkDir
 
 	var sessionWriteDirs []string
+
 	for _, d := range cfg.SessionWriteDirs {
 		if d = strings.TrimSpace(d); d != "" {
 			sessionWriteDirs = append(sessionWriteDirs, filepath.Clean(d))
@@ -134,9 +140,11 @@ func New(cfg Config) (Sandbox, error) {
 	if mode == ModeNative && cfg.Network.Allowlist && !cfg.Network.Disabled {
 		if err := s.startNetProxy(); err != nil {
 			_ = root.Close()
+
 			if tempDir != "" {
 				_ = os.RemoveAll(tempDir)
 			}
+
 			return nil, err
 		}
 	}
@@ -149,11 +157,13 @@ func New(cfg Config) (Sandbox, error) {
 // reach the proxy over the bind-mounted filesystem.
 func (s *session) startNetProxy() error {
 	cfg := s.netProxyConfig(s.cfg.Network)
+
 	p, err := NewProxy(cfg)
 	if err != nil {
 		return err
 	}
 	s.netProxy = p
+
 	return nil
 }
 
@@ -168,6 +178,7 @@ func (s *session) netProxyConfig(network NetworkPolicy) ProxyConfig {
 	if sock := s.netProxySocketPath(); sock != "" {
 		cfg.UnixSocket = sock
 	}
+
 	return cfg
 }
 
@@ -178,6 +189,7 @@ func (s *session) netProxySocketPath() string {
 	if runtime.GOOS == "linux" && s.tempDir != "" {
 		return filepath.Join(s.tempDir, "net.sock")
 	}
+
 	return ""
 }
 
@@ -186,9 +198,11 @@ func (s *session) netProxySocketPath() string {
 func (s *session) netProxyAddr() string {
 	s.envMu.RLock()
 	defer s.envMu.RUnlock()
+
 	if s.netProxy == nil {
 		return ""
 	}
+
 	return s.netProxy.Addr()
 }
 
@@ -198,10 +212,12 @@ func (s *session) netProxyAddr() string {
 func (s *session) networkPosture() (NetworkPolicy, int) {
 	s.envMu.RLock()
 	defer s.envMu.RUnlock()
+
 	port := 0
 	if s.netProxy != nil {
 		port = s.netProxy.Port()
 	}
+
 	return s.cfg.Network, port
 }
 
@@ -213,9 +229,11 @@ func (s *session) networkPosture() (NetworkPolicy, int) {
 func (s *session) SetNetworkPolicy(policy NetworkPolicy) error {
 	s.envMu.Lock()
 	defer s.envMu.Unlock()
+
 	if s.closed.Load() {
 		return ErrSandboxClosed
 	}
+
 	s.cfg.Network = policy.clone()
 	switch {
 	case s.netProxy != nil && (policy.Allowlist && !policy.Disabled):
@@ -224,10 +242,12 @@ func (s *session) SetNetworkPolicy(policy NetworkPolicy) error {
 	case s.netProxy != nil:
 		_ = s.netProxy.Close()
 		s.netProxy = nil
+
 		return nil
 	case policy.Allowlist && !policy.Disabled && s.mode == ModeNative:
 		return s.startNetProxy()
 	}
+
 	return nil
 }
 
@@ -272,6 +292,7 @@ func DefaultMode() Mode {
 	if NativeAvailable() != nil {
 		return ModeLocal
 	}
+
 	return ModeNative
 }
 
@@ -283,6 +304,7 @@ func ResolveMode(requested Mode) Mode {
 	if Mode(strings.ToLower(strings.TrimSpace(string(requested)))) == ModeLocal {
 		return ModeLocal
 	}
+
 	return DefaultMode()
 }
 
@@ -299,6 +321,7 @@ func (s *session) Env() map[string]string {
 	defer s.envMu.RUnlock()
 	out := make(map[string]string, len(s.cfg.Env))
 	maps.Copy(out, s.cfg.Env)
+
 	return out
 }
 
@@ -323,6 +346,7 @@ func normalizeFilesystemPolicy(policy FilesystemPolicy) *FilesystemPolicy {
 		if len(paths) == 0 {
 			return nil
 		}
+
 		out := make([]string, 0, len(paths))
 		for _, p := range paths {
 			if p = strings.TrimSpace(p); p == "" {
@@ -330,11 +354,14 @@ func normalizeFilesystemPolicy(policy FilesystemPolicy) *FilesystemPolicy {
 			}
 			out = append(out, filepath.Clean(p))
 		}
+
 		if len(out) == 0 {
 			return nil
 		}
+
 		return out
 	}
+
 	return &FilesystemPolicy{
 		DeniedReadPaths:  normalizeList(policy.DeniedReadPaths),
 		AllowReadPaths:   normalizeList(policy.AllowReadPaths),
@@ -354,8 +381,10 @@ func (s *session) Filesystem() FilesystemPolicy {
 		if len(paths) == 0 {
 			return nil
 		}
+
 		return append([]string(nil), paths...)
 	}
+
 	return FilesystemPolicy{
 		DeniedReadPaths:  cloneList(p.DeniedReadPaths),
 		AllowReadPaths:   cloneList(p.AllowReadPaths),
@@ -383,6 +412,7 @@ func (s *session) UnenforceablePaths() []UnenforceableRule {
 		ReadOnly:    s.ReadOnly(),
 		Filesystem:  s.Filesystem(),
 	})
+
 	return warnings
 }
 
@@ -408,9 +438,11 @@ func (s *session) Upload(ctx context.Context, hostSrc, sandboxDst string) error 
 	if s.isClosed() {
 		return ErrSandboxClosed
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if s.readOnly.Load() {
 		return ErrReadOnly
 	}
@@ -434,6 +466,7 @@ func (s *session) Upload(ctx context.Context, hostSrc, sandboxDst string) error 
 		if perm == 0 {
 			perm = 0o755
 		}
+
 		if err := s.fsCap.MkdirAll(ctx, relDst, perm); err != nil {
 			return err
 		}
@@ -443,6 +476,7 @@ func (s *session) Upload(ctx context.Context, hostSrc, sandboxDst string) error 
 		if walkErr != nil {
 			return walkErr
 		}
+
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -451,6 +485,7 @@ func (s *session) Upload(ctx context.Context, hostSrc, sandboxDst string) error 
 		if err != nil {
 			return err
 		}
+
 		if rel == "." {
 			return nil
 		}
@@ -470,12 +505,14 @@ func (s *session) Upload(ctx context.Context, hostSrc, sandboxDst string) error 
 			if perm == 0 {
 				perm = 0o755
 			}
+
 			return s.fsCap.MkdirAll(ctx, targetRel, perm)
 		}
 
 		if info.Mode().IsRegular() {
 			return s.uploadFile(ctx, currPath, targetRel, info.Mode().Perm())
 		}
+
 		return nil
 	})
 }
@@ -484,6 +521,7 @@ func (s *session) uploadFile(ctx context.Context, hostFile, relDst string, perm 
 	if relDst == "." {
 		return fmt.Errorf("%w: upload file destination cannot be root directory", ErrInvalidConfig)
 	}
+
 	parent := filepath.Dir(relDst)
 	if parent != "." && parent != "" {
 		if err := s.fsCap.MkdirAll(ctx, parent, 0o755); err != nil {
@@ -504,6 +542,7 @@ func (s *session) uploadFile(ctx context.Context, hostFile, relDst string, perm 
 	if perm == 0 {
 		perm = 0o644
 	}
+
 	dstFile, err := s.fsCap.OpenFile(ctx, relDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 	if err != nil {
 		return err
@@ -511,9 +550,11 @@ func (s *session) uploadFile(ctx context.Context, hostFile, relDst string, perm 
 
 	_, copyErr := io.Copy(dstFile, srcFile)
 	closeErr := dstFile.Close()
+
 	if copyErr != nil {
 		return copyErr
 	}
+
 	return closeErr
 }
 
@@ -523,6 +564,7 @@ func (s *session) Download(ctx context.Context, sandboxSrc, hostDst string) erro
 	if s.isClosed() {
 		return ErrSandboxClosed
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -548,9 +590,11 @@ func (s *session) downloadDir(ctx context.Context, relSrc, hostDst string, perm 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if perm == 0 {
 		perm = 0o755
 	}
+
 	if err := os.MkdirAll(hostDst, perm); err != nil {
 		return err
 	}
@@ -564,6 +608,7 @@ func (s *session) downloadDir(ctx context.Context, relSrc, hostDst string, perm 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		childRel := entry.Name()
 		if relSrc != "." {
 			childRel = filepath.Join(relSrc, entry.Name())
@@ -579,6 +624,7 @@ func (s *session) downloadDir(ctx context.Context, relSrc, hostDst string, perm 
 			if err := s.downloadDir(ctx, childRel, childHost, info.Mode().Perm()); err != nil {
 				return err
 			}
+
 			continue
 		}
 
@@ -588,6 +634,7 @@ func (s *session) downloadDir(ctx context.Context, relSrc, hostDst string, perm 
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -609,6 +656,7 @@ func (s *session) downloadFile(ctx context.Context, relSrc, hostDst string, perm
 	if perm == 0 {
 		perm = 0o644
 	}
+
 	dstFile, err := os.OpenFile(hostDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 	if err != nil {
 		return err
@@ -616,9 +664,11 @@ func (s *session) downloadFile(ctx context.Context, relSrc, hostDst string, perm
 
 	_, copyErr := io.Copy(dstFile, srcFile)
 	closeErr := dstFile.Close()
+
 	if copyErr != nil {
 		return copyErr
 	}
+
 	return closeErr
 }
 
@@ -641,15 +691,18 @@ func (s *session) Close() error {
 	procErr := s.procCap.closeAll()
 	rootErr := s.root.Close()
 	var tempErr error
+
 	if s.tempDir != "" {
 		_ = filepath.Walk(s.tempDir, func(path string, info os.FileInfo, err error) error {
 			if err == nil && info.IsDir() {
 				_ = os.Chmod(path, 0o777)
 			}
+
 			return nil
 		})
 		tempErr = os.RemoveAll(s.tempDir)
 	}
+
 	return errors.Join(procErr, rootErr, tempErr)
 }
 
@@ -659,16 +712,19 @@ func (s *session) registerWatcher(w *sandboxWatcher) bool {
 	}
 	s.watchersMu.Lock()
 	defer s.watchersMu.Unlock()
+
 	if s.closed.Load() || s.watchers == nil {
 		return false
 	}
 	s.watchers[w] = struct{}{}
+
 	return true
 }
 
 func (s *session) unregisterWatcher(w *sandboxWatcher) {
 	s.watchersMu.Lock()
 	defer s.watchersMu.Unlock()
+
 	if s.watchers != nil {
 		delete(s.watchers, w)
 	}
@@ -676,6 +732,7 @@ func (s *session) unregisterWatcher(w *sandboxWatcher) {
 
 func (s *session) closeWatchers() {
 	s.watchersMu.Lock()
+
 	active := make([]*sandboxWatcher, 0, len(s.watchers))
 	for w := range s.watchers {
 		active = append(active, w)

@@ -51,10 +51,12 @@ spec:
 // writeMCPScripts writes MCP manifests into the workspace's .agents directory.
 func writeMCPScripts(t *testing.T, wsDir string, manifests map[string]string) {
 	t.Helper()
+
 	mcpDir := filepath.Join(wsDir, ".agents")
 	if err := os.MkdirAll(mcpDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	for name, content := range manifests {
 		if err := os.WriteFile(filepath.Join(mcpDir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -102,26 +104,43 @@ func (f *fakeMCPService) AuthenticateMCP(_ context.Context, name string) (api.MC
 func (f *fakeMCPService) SubmitMCPAuthCallback(_ context.Context, name, callbackURL string) error {
 	f.callbackName = name
 	f.callbackURL = callbackURL
+
 	return f.callbackErr
 }
 
-func (f *fakeMCPService) GetMCPPrompt(_ context.Context, name, prompt string, args map[string]string, allowProhibited bool) (api.MCPPromptResponse, error) {
+func (f *fakeMCPService) GetMCPPrompt(
+	_ context.Context,
+	name, prompt string,
+	args map[string]string,
+	allowProhibited bool,
+) (api.MCPPromptResponse, error) {
 	f.promptServer = name
 	f.promptName = prompt
 	f.promptArgs = args
 	f.promptAllowed = allowProhibited
+
 	return f.prompt, nil
 }
 
-func (f *fakeMCPService) ReadMCPResource(_ context.Context, name string, req api.MCPResourceRequest) (api.MCPResourceResponse, error) {
+func (f *fakeMCPService) ReadMCPResource(
+	_ context.Context,
+	name string,
+	req api.MCPResourceRequest,
+) (api.MCPResourceResponse, error) {
 	f.resourceSrv = name
 	f.resourceReq = req
+
 	return f.resource, nil
 }
 
-func (f *fakeMCPService) AllowPolicyItem(_ context.Context, name string, req api.MCPAllowPolicyRequest) (api.MCPServer, error) {
+func (f *fakeMCPService) AllowPolicyItem(
+	_ context.Context,
+	name string,
+	req api.MCPAllowPolicyRequest,
+) (api.MCPServer, error) {
 	f.allowName = name
 	f.allowReq = req
+
 	return f.allowed, nil
 }
 
@@ -131,6 +150,7 @@ func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *runtim
 	t.Helper()
 	srv, _, wsDir := setupDaemonTest(t, nil)
 	writeMCPScripts(t, wsDir, manifests)
+
 	if err := workspace.TrustFolder(wsDir, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +159,11 @@ func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *runtim
 	if err != nil {
 		t.Fatalf("daemon.workspace: %v", err)
 	}
+
 	if err := rt.Reload(context.Background()); err != nil {
 		t.Fatalf("runtime reload: %v", err)
 	}
+
 	return srv, rt, wsDir
 }
 
@@ -149,12 +171,14 @@ func setupMCPDaemon(t *testing.T, manifests map[string]string) (*Daemon, *runtim
 // the manifest-only paths used when a workspace has no MCP manager attached.
 func detachMCPRuntime(t *testing.T, rt *runtime.Workspace) {
 	t.Helper()
+
 	owner := rt.SessionRuntime()
 	if owner == nil {
 		t.Fatal("workspace runtime has no session owner")
 	}
 	service := owner.MCPRuntime()
 	owner.RootWorkspace().SetMCPService(nil)
+
 	if closer, ok := service.(interface{ Close() error }); ok {
 		if err := closer.Close(); err != nil {
 			t.Fatalf("close MCP manager: %v", err)
@@ -164,6 +188,7 @@ func detachMCPRuntime(t *testing.T, rt *runtime.Workspace) {
 
 func assertAPIError(t *testing.T, label string, err error, kind errs.Kind, code api.ErrorCode) {
 	t.Helper()
+
 	if errs.KindOf(err) != kind || errs.CodeOf(err) != code {
 		t.Fatalf("%s: got %v (%s, %s), want %s, %s", label, err, errs.KindOf(err), errs.CodeOf(err), kind, code)
 	}
@@ -181,9 +206,11 @@ func TestListMCPsFromManifestsWithoutRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMCPs: %v", err)
 	}
+
 	if len(mcps) != 2 {
 		t.Fatalf("expected 2 MCP servers, got %+v", mcps)
 	}
+
 	if mcps[0].Name != "github" || mcps[1].Name != "linear" {
 		t.Fatalf("servers must be sorted by name, got %q then %q", mcps[0].Name, mcps[1].Name)
 	}
@@ -192,18 +219,23 @@ func TestListMCPsFromManifestsWithoutRuntime(t *testing.T) {
 	if github.Transport != "stdio" || github.DisplayName != "GitHub" {
 		t.Errorf("github presentation = %+v", github)
 	}
+
 	if strings.Join(github.Command, " ") != "npx -y @modelcontextprotocol/server-github" {
 		t.Errorf("github command = %v", github.Command)
 	}
+
 	if github.Status != api.MCPStatusDisconnected {
 		t.Errorf("github status = %q, want %q", github.Status, api.MCPStatusDisconnected)
 	}
+
 	if github.Scope != "Project" {
 		t.Errorf("github scope = %q, want Project", github.Scope)
 	}
+
 	if filepath.IsAbs(github.Path) || !strings.HasSuffix(github.Path, "github.mcp.yaml") {
 		t.Errorf("github path must be workspace-relative, got %q", github.Path)
 	}
+
 	if len(github.Tools) != 0 || len(github.Prompts) != 0 || len(github.Resources) != 0 {
 		t.Errorf("expected no discoveries without a runtime, got %+v", github)
 	}
@@ -212,9 +244,11 @@ func TestListMCPsFromManifestsWithoutRuntime(t *testing.T) {
 	if linear.Transport != "http" || linear.Endpoint != "https://mcp.linear.app/sse" {
 		t.Errorf("linear transport/endpoint = %+v", linear)
 	}
+
 	if linear.AuthType != "oauth2" {
 		t.Errorf("linear authType = %q, want oauth2", linear.AuthType)
 	}
+
 	if len(linear.Command) != 0 {
 		t.Errorf("expected no command for an HTTP server, got %v", linear.Command)
 	}
@@ -243,18 +277,23 @@ func TestListMCPsOverlaysRuntimeState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMCPs: %v", err)
 	}
+
 	if len(mcps) != 2 || mcps[0].Name != "github" || mcps[1].Name != "zextra" {
 		t.Fatalf("expected runtime listing sorted by name, got %+v", mcps)
 	}
+
 	if mcps[0].Status != api.MCPStatusConnected {
 		t.Errorf("github status = %q, want %q", mcps[0].Status, api.MCPStatusConnected)
 	}
+
 	if filepath.IsAbs(mcps[0].Path) {
 		t.Errorf("runtime path must be portable, got %q", mcps[0].Path)
 	}
+
 	if len(mcps[0].Tools) != 2 || !mcps[0].Tools[0].Allowed || mcps[0].Tools[1].Allowed {
 		t.Errorf("tools = %+v", mcps[0].Tools)
 	}
+
 	if mcps[1].Error != "handshake failed" {
 		t.Errorf("error passthrough = %+v", mcps[1])
 	}
@@ -271,9 +310,16 @@ func TestMCPProhibitedPromptAndResourceAreRejected(t *testing.T) {
 	rt.Workspace().SetMCPService(fake)
 
 	// Allowed prompt reaches the runtime.
-	if _, err := srv.GetMCPPrompt(ctx, wsDir, "github", "review-pr", api.MCPPromptRequest{Args: map[string]string{"pr": "42"}}); err != nil {
+	if _, err := srv.GetMCPPrompt(
+		ctx,
+		wsDir,
+		"github",
+		"review-pr",
+		api.MCPPromptRequest{Args: map[string]string{"pr": "42"}},
+	); err != nil {
 		t.Fatalf("GetMCPPrompt(allowed): %v", err)
 	}
+
 	if fake.promptName != "review-pr" || fake.promptArgs["pr"] != "42" || fake.promptAllowed {
 		t.Errorf("prompt call = %q args=%v allowProhibited=%v", fake.promptName, fake.promptArgs, fake.promptAllowed)
 	}
@@ -282,22 +328,36 @@ func TestMCPProhibitedPromptAndResourceAreRejected(t *testing.T) {
 	fake.promptName = ""
 	_, err := srv.GetMCPPrompt(ctx, wsDir, "github", "danger", api.MCPPromptRequest{})
 	assertAPIError(t, "prohibited prompt", err, errs.Permission, "mcp_policy_prohibited")
+
 	if fake.promptName != "" {
 		t.Errorf("prohibited prompt must not reach the MCP runtime, got %q", fake.promptName)
 	}
 
 	// The user may authorize a single prohibited use.
-	if _, err := srv.GetMCPPrompt(ctx, wsDir, "github", "danger", api.MCPPromptRequest{AllowProhibited: true}); err != nil {
+	if _, err := srv.GetMCPPrompt(
+		ctx,
+		wsDir,
+		"github",
+		"danger",
+		api.MCPPromptRequest{AllowProhibited: true},
+	); err != nil {
 		t.Fatalf("GetMCPPrompt(allowProhibited): %v", err)
 	}
+
 	if !fake.promptAllowed {
 		t.Errorf("expected AllowProhibited to reach the runtime")
 	}
 
 	// Allowed resource read.
-	if _, err := srv.ReadMCPResource(ctx, wsDir, "github", api.MCPResourceRequest{URI: "file://CONTRIBUTING.md"}); err != nil {
+	if _, err := srv.ReadMCPResource(
+		ctx,
+		wsDir,
+		"github",
+		api.MCPResourceRequest{URI: "file://CONTRIBUTING.md"},
+	); err != nil {
 		t.Fatalf("ReadMCPResource(allowed): %v", err)
 	}
+
 	if fake.resourceReq.URI != "file://CONTRIBUTING.md" || fake.resourceReq.AllowProhibited {
 		t.Errorf("resource call = %+v", fake.resourceReq)
 	}
@@ -315,12 +375,15 @@ func TestMCPProhibitedMessageNamesManifestAndSection(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected policy error")
 	}
+
 	if !strings.Contains(err.Error(), "spec.policies.prompts") {
 		t.Errorf("message must name the policy section, got %q", err.Error())
 	}
+
 	if !strings.Contains(err.Error(), "github.mcp.yaml") {
 		t.Errorf("message must name the manifest path, got %q", err.Error())
 	}
+
 	if strings.Contains(err.Error(), wsDir) {
 		t.Errorf("message must not leak the absolute workspace path %q", err.Error())
 	}
@@ -384,9 +447,11 @@ func TestMCPRestartAuthAndAllowPolicyDelegateToRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestartMCP: %v", err)
 	}
+
 	if fake.restartName != "github" || restarted.Status != api.MCPStatusConnected {
 		t.Errorf("restart = %q %+v", fake.restartName, restarted)
 	}
+
 	if filepath.IsAbs(restarted.Path) {
 		t.Errorf("restarted path must be portable, got %q", restarted.Path)
 	}
@@ -395,6 +460,7 @@ func TestMCPRestartAuthAndAllowPolicyDelegateToRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuthenticateMCP: %v", err)
 	}
+
 	if fake.authName != "github" || auth.Status != api.MCPStatusAuthRequired {
 		t.Errorf("auth = %q %+v", fake.authName, auth)
 	}
@@ -406,9 +472,11 @@ func TestMCPRestartAuthAndAllowPolicyDelegateToRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllowMCPPolicy: %v", err)
 	}
+
 	if fake.allowName != "github" || fake.allowReq.Kind != api.MCPAllowPolicyKindResource {
 		t.Errorf("allow policy = %q %+v", fake.allowName, fake.allowReq)
 	}
+
 	if updated.Status != api.MCPStatusConnected {
 		t.Errorf("updated server = %+v", updated)
 	}
@@ -419,19 +487,24 @@ func TestWorkspaceMCPDefinitionsResolveByShortAndQualifiedName(t *testing.T) {
 	srv, rt, wsDir := setupMCPDaemon(t, map[string]string{"github.mcp.yaml": mcpManifestWithPolicies})
 
 	ws := rt.Workspace()
+
 	def, ok := ws.MCPDef("github")
 	if !ok || def == nil {
 		t.Fatalf("MCPDef(github) not resolved")
 	}
+
 	if !strings.HasSuffix(def.QualifiedName(), "/MCP/github") {
 		t.Errorf("qualified name = %q, want suffix /MCP/github", def.QualifiedName())
 	}
+
 	if byQualified, ok := ws.MCPDef(def.QualifiedName()); !ok || byQualified != def {
 		t.Errorf("MCPDef(qualified) = %v", ok)
 	}
+
 	if _, ok := ws.MCPDef("missing"); ok {
 		t.Errorf("expected missing MCP server to be unresolved")
 	}
+
 	if _, ok := ws.MCPDef(""); ok {
 		t.Errorf("expected empty MCP name to be unresolved")
 	}
@@ -440,9 +513,11 @@ func TestWorkspaceMCPDefinitionsResolveByShortAndQualifiedName(t *testing.T) {
 	if def.AllowsTool("delete_repo") {
 		t.Errorf("expected delete_repo to be excluded by spec.policies.tools")
 	}
+
 	if !def.AllowsTool("create_issue") {
 		t.Errorf("expected create_issue to be allowed")
 	}
+
 	if def.AllowsResource("file://.env.local") {
 		t.Errorf("expected file://.env.local to be excluded by spec.policies.resources")
 	}
@@ -451,10 +526,12 @@ func TestWorkspaceMCPDefinitionsResolveByShortAndQualifiedName(t *testing.T) {
 	if err := srv.ReloadWorkspace(ctx, wsDir); err != nil {
 		t.Fatalf("ReloadWorkspace: %v", err)
 	}
+
 	rt2, err := srv.workspace(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("daemon.workspace after reload: %v", err)
 	}
+
 	if _, ok := rt2.Workspace().Catalog().GetMCP("github"); !ok {
 		t.Errorf("expected github MCP to survive reload")
 	}
@@ -476,6 +553,7 @@ func TestGetWorkspaceExcludesMCPWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
+
 	for _, warning := range ws.Warnings {
 		if strings.Contains(warning, "MCP server") ||
 			strings.Contains(warning, "linear") ||
@@ -496,6 +574,7 @@ func TestGetWorkspaceWithoutMCPRuntimeHasNoMCPWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWorkspace: %v", err)
 	}
+
 	for _, warning := range ws.Warnings {
 		if strings.Contains(warning, "MCP server") {
 			t.Errorf("no MCP runtime means no MCP warnings, got %q", warning)
@@ -513,18 +592,26 @@ func TestCompleteMCPAuthDelegatesToRuntime(t *testing.T) {
 	rt.Workspace().SetMCPService(fake)
 
 	pasted := "http://localhost:56014/callback?code=abc123&state=xyz"
-	if err := srv.CompleteMCPAuth(ctx, wsDir, "github", api.MCPAuthCallbackRequest{CallbackURL: "  " + pasted + "  "}); err != nil {
+	if err := srv.CompleteMCPAuth(
+		ctx,
+		wsDir,
+		"github",
+		api.MCPAuthCallbackRequest{CallbackURL: "  " + pasted + "  "},
+	); err != nil {
 		t.Fatalf("CompleteMCPAuth: %v", err)
 	}
+
 	if fake.callbackName != "github" {
 		t.Errorf("callback server = %q, want the manifest name github", fake.callbackName)
 	}
+
 	if fake.callbackURL != pasted {
 		t.Errorf("callback URL = %q, want the trimmed paste %q", fake.callbackURL, pasted)
 	}
 
 	// A service-side rejection surfaces unchanged.
 	fake.callbackErr = errors.New("no authorization is in progress for github")
+
 	err := srv.CompleteMCPAuth(ctx, wsDir, "github", api.MCPAuthCallbackRequest{CallbackURL: "code=abc"})
 	if err == nil || !strings.Contains(err.Error(), "no authorization is in progress") {
 		t.Fatalf("CompleteMCPAuth with a rejecting service = %v, want its error", err)
@@ -539,6 +626,7 @@ func TestCompleteMCPAuthRejectsUnusableRequests(t *testing.T) {
 
 	err := srv.CompleteMCPAuth(ctx, wsDir, "github", api.MCPAuthCallbackRequest{CallbackURL: "   "})
 	assertAPIError(t, "blank callback URL", err, errs.Invalid, "bad_request")
+
 	if fake.callbackName != "" {
 		t.Errorf("callback server = %q, want the service untouched for a blank paste", fake.callbackName)
 	}

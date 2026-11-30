@@ -14,6 +14,7 @@ import (
 
 func questionProperty(q api.Question) (sdk.ElicitationPropertySchema, error) {
 	var p sdk.ElicitationPropertySchema
+
 	var choices []sdk.EnumOption
 	for _, o := range q.Options {
 		choices = append(choices, sdk.EnumOption{
@@ -84,6 +85,7 @@ func (a *agent) form(
 	if call != "" {
 		scope.ToolCallId = new(sdk.ToolCallId(call))
 	}
+
 	res, err := a.conn.CreateElicitation(ctx, sdk.CreateElicitationRequest{
 		Form: &sdk.CreateElicitationForm{
 			Session:         scope,
@@ -94,6 +96,7 @@ func (a *agent) form(
 	if err != nil {
 		return nil, err
 	}
+
 	if res.Accept == nil && res.Cancel == nil && res.Decline == nil {
 		return nil, sdk.NewInvalidParams("unknown elicitation response")
 	}
@@ -110,6 +113,7 @@ func (a *agent) question(ctx context.Context, c *client.Client, route interactio
 
 	for i, item := range q.Questions {
 		key := fmt.Sprintf("question_%d", i+1)
+
 		p, err := questionProperty(item)
 		if err != nil {
 			return err
@@ -176,10 +180,12 @@ func (a *agent) review(ctx context.Context, c *client.Client, route interactionR
 		if value == nil || !slices.Contains(choices, string(*value)) {
 			return sdk.NewInvalidParams("unknown plan decision")
 		}
+
 		if mode, ok := strings.CutPrefix(string(*value), "approve_"); ok {
 			decision.Approved = true
 			decision.Mode = api.PermissionMode(mode)
 		}
+
 		if feedback := accepted.Content["feedback"].String; feedback != nil {
 			decision.Feedback = string(*feedback)
 		}

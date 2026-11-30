@@ -28,6 +28,7 @@ func TestLoadRuleTool(t *testing.T) {
 	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	ruleContent := `---
 apiVersion: warp/v1alpha1
 kind: Rule
@@ -42,7 +43,11 @@ spec:
 ---
 Always wrap and propagate errors in Go.
 `
-	if err := os.WriteFile(filepath.Join(rulesDir, "go-error-handling.rule.md"), []byte(ruleContent), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(rulesDir, "go-error-handling.rule.md"),
+		[]byte(ruleContent),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -56,6 +61,7 @@ Always wrap and propagate errors in Go.
 		t.Fatal(err)
 	}
 	guard := shellguard.New(shellguard.Config{WorkspaceDir: dir})
+
 	mainTools, err := builtin.New(builtin.Config{
 		Std:          stdLib,
 		Sandbox:      sb,
@@ -67,6 +73,7 @@ Always wrap and propagate errors in Go.
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	agentContainer, err := tools.NewContainer(withExecDeps(t, tools.Config{
 		Tools:        mainTools,
 		Sandbox:      sb,
@@ -84,10 +91,12 @@ Always wrap and propagate errors in Go.
 		Name: builtin.ToolLoadRule,
 		Args: map[string]any{"rule": "go-error-handling"},
 	}
+
 	plan, err := agentContainer.Prepare(ctx, call)
 	if err != nil {
 		t.Fatalf("Prepare load_rule: %v", err)
 	}
+
 	if plan.Safety != api.SafetySafe || !plan.ReadOnly || plan.Action != api.ActionRead {
 		t.Fatalf("load_rule plan = %+v, want read-only safe", plan)
 	}
@@ -96,41 +105,58 @@ Always wrap and propagate errors in Go.
 	if err != nil {
 		t.Fatalf("Execute load_rule: %v", err)
 	}
+
 	if res.IsError {
 		t.Fatalf("load_rule reported error: %+v", res)
 	}
+
 	out, ok := res.StructuredContent.(api.LoadRuleOutput)
 	if !ok {
 		t.Fatalf("expected api.LoadRuleOutput, got %T", res.StructuredContent)
 	}
+
 	if out.Rule != "go-error-handling" {
 		t.Errorf("LoadRuleOutput.Rule = %q, want go-error-handling", out.Rule)
 	}
+
 	if out.Priority != 30 {
 		t.Errorf("LoadRuleOutput.Priority = %d, want 30", out.Priority)
 	}
+
 	if !strings.Contains(out.Instructions, "wrap and propagate errors") {
 		t.Errorf("LoadRuleOutput.Instructions = %q, want rendered body", out.Instructions)
 	}
+
 	if out.Path == "" {
 		t.Error("LoadRuleOutput.Path is empty, want a portable path")
 	}
+
 	if !strings.Contains(out.TextContent(), "Rule path:") {
 		t.Errorf("TextContent() = %q, want a Rule path prefix", out.TextContent())
 	}
 
 	// 2. Empty rule name is rejected at Prepare.
-	emptyCall := &message.ToolCall{ID: "call-load-rule-empty", Name: builtin.ToolLoadRule, Args: map[string]any{"rule": "  "}}
+	emptyCall := &message.ToolCall{
+		ID:   "call-load-rule-empty",
+		Name: builtin.ToolLoadRule,
+		Args: map[string]any{"rule": "  "},
+	}
 	if _, err := agentContainer.Prepare(ctx, emptyCall); err == nil {
 		t.Error("Prepare with empty rule name = nil error, want error")
 	}
 
 	// 3. Unknown rule name is rejected at Execute.
-	unknownCall := &message.ToolCall{ID: "call-load-rule-unknown", Name: builtin.ToolLoadRule, Args: map[string]any{"rule": "does-not-exist"}}
+	unknownCall := &message.ToolCall{
+		ID:   "call-load-rule-unknown",
+		Name: builtin.ToolLoadRule,
+		Args: map[string]any{"rule": "does-not-exist"},
+	}
+
 	resUnknown, err := agentContainer.Execute(ctx, unknownCall)
 	if err != nil {
 		t.Fatalf("Execute load_rule unknown: %v", err)
 	}
+
 	if !resUnknown.IsError {
 		t.Errorf("Execute with unknown rule name: IsError = false, want true")
 	}

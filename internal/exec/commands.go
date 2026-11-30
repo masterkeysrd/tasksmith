@@ -18,7 +18,24 @@ import (
 // (workspace commands, skills, MCP prompts) stays the single source of truth
 // for workflow behavior across clients.
 var localCommands = []string{
-	"model", "models", "mode", "plan", "agent", "agents", "effort", "thinking", "budget", "usage", "compact", "fork", "login", "auth", "signin", "exit", "quit", "help",
+	"model",
+	"models",
+	"mode",
+	"plan",
+	"agent",
+	"agents",
+	"effort",
+	"thinking",
+	"budget",
+	"usage",
+	"compact",
+	"fork",
+	"login",
+	"auth",
+	"signin",
+	"exit",
+	"quit",
+	"help",
 }
 
 // newMessageID mints the uuid-v7 message id the daemon expects on sends.
@@ -34,6 +51,7 @@ func (r *run) reportCommandData(command, output string, data any, err error) {
 	if err != nil {
 		res.Error = err.Error()
 	}
+
 	if werr := r.w.commandResult(res); werr != nil {
 		r.warn(fmt.Sprintf("write command result: %v", werr))
 	}
@@ -47,6 +65,7 @@ func (r *run) localCommand(text string) (bool, error) {
 	if len(fields) == 0 {
 		return false, nil
 	}
+
 	raw, ok := strings.CutPrefix(fields[0], "/")
 	if !ok || raw == "" {
 		return false, nil
@@ -94,6 +113,7 @@ func (r *run) cmdHelp() error {
 	out := "exec local commands: " + strings.Join(localCommands, ", ") +
 		"\nanything else (/name, !cmd, /mcp:<server>:<prompt>) runs on the daemon."
 	r.reportCommand("/help", out, nil)
+
 	return nil
 }
 
@@ -104,6 +124,7 @@ func (r *run) cmdExit() error {
 	case r.quit <- struct{}{}:
 	default:
 	}
+
 	return nil
 }
 
@@ -112,30 +133,37 @@ func (r *run) cmdExit() error {
 func (r *run) cmdModel(args []string) error {
 	var force bool
 	var id string
+
 	for _, a := range args {
 		a = strings.TrimSpace(a)
 		if a == "" {
 			continue
 		}
+
 		if a == "--force" || a == "-f" {
 			force = true
 			continue
 		}
+
 		if id == "" {
 			id = a
 		}
 	}
+
 	if id == "" {
 		if force {
 			return fmt.Errorf("usage: /model [--force] <model_id>")
 		}
+
 		label := "(daemon default)"
 		if r.sess.Model != nil {
 			label = modelLabel(r.sess.Model)
 		}
 		r.reportCommandData("/model", "model: "+label, r.sess.Model, nil)
+
 		return nil
 	}
+
 	sess, err := r.c.UpdateSession(r.ctx, r.sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Model: id},
 		Force:  force,
@@ -143,18 +171,27 @@ func (r *run) cmdModel(args []string) error {
 	if err != nil {
 		if apiErr, ok := client.IsCapabilityMismatch(err); ok {
 			model, _, _ := apiErr.CapabilityMismatch()
-			return fmt.Errorf("%s; pass /model --force %s to omit unsupported attachments on future turns", apiErr.Message, cmp.Or(model, id))
+
+			return fmt.Errorf(
+				"%s; pass /model --force %s to omit unsupported attachments on future turns",
+				apiErr.Message,
+				cmp.Or(model, id),
+			)
 		}
+
 		return err
 	}
+
 	if sess != nil {
 		r.sess = sess
 	}
+
 	label := id
 	if r.sess.Model != nil {
 		label = modelLabel(r.sess.Model)
 	}
 	r.reportCommandData("/model "+id, "model set to "+label, r.sess.Model, nil)
+
 	return nil
 }
 
@@ -164,10 +201,12 @@ func (r *run) cmdModels() error {
 	if err != nil {
 		return err
 	}
+
 	var activeID string
 	if r.sess.Model != nil {
 		activeID = r.sess.Model.ID
 	}
+
 	lines := make([]string, 0, len(models))
 	for i, m := range models {
 		marker := "  "
@@ -177,6 +216,7 @@ func (r *run) cmdModels() error {
 		lines = append(lines, marker+modelLabel(&models[i]))
 	}
 	r.reportCommandData("/models", strings.Join(lines, "\n"), models, nil)
+
 	return nil
 }
 
@@ -188,22 +228,27 @@ func (r *run) cmdMode(args []string) error {
 			mode = api.ModeDefault
 		}
 		r.reportCommandData("/mode", "mode: "+string(mode), mode, nil)
+
 		return nil
 	}
+
 	mode := api.PermissionMode(strings.ToLower(args[0]))
 	if !mode.IsValid() {
 		return fmt.Errorf("unknown mode %q (want default, accept_edits, plan, ask, or auto)", args[0])
 	}
+
 	sess, err := r.c.UpdateSession(r.ctx, r.sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Mode: mode},
 	})
 	if err != nil {
 		return err
 	}
+
 	if sess != nil {
 		r.sess = sess
 	}
 	r.reportCommandData("/mode "+string(mode), "mode set to "+string(mode), mode, nil)
+
 	return nil
 }
 
@@ -213,6 +258,7 @@ func (r *run) cmdPlan(args []string) error {
 	if prompt == "" {
 		return r.cmdMode([]string{string(api.ModePlan)})
 	}
+
 	if r.sess.Config.Mode != api.ModePlan {
 		sess, err := r.c.UpdateSession(r.ctx, r.sess.ID, api.UpdateSessionRequest{
 			Config: api.SessionConfig{Mode: api.ModePlan},
@@ -220,10 +266,12 @@ func (r *run) cmdPlan(args []string) error {
 		if err != nil {
 			return err
 		}
+
 		if sess != nil {
 			r.sess = sess
 		}
 	}
+
 	return r.sendPrompt(prompt, prompt)
 }
 
@@ -235,19 +283,23 @@ func (r *run) cmdAgent(args []string) error {
 			agent = "(workspace default)"
 		}
 		r.reportCommandData("/agent", "agent: "+agent, r.sess.Config.Agent, nil)
+
 		return nil
 	}
 	name := args[0]
+
 	sess, err := r.c.UpdateSession(r.ctx, r.sess.ID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Agent: name},
 	})
 	if err != nil {
 		return err
 	}
+
 	if sess != nil {
 		r.sess = sess
 	}
 	r.reportCommandData("/agent "+name, "agent set to "+name, r.sess.Config.Agent, nil)
+
 	return nil
 }
 
@@ -257,6 +309,7 @@ func (r *run) cmdAgents() error {
 	if err != nil {
 		return err
 	}
+
 	lines := make([]string, 0, len(agents))
 	for _, a := range agents {
 		desc := a.Description
@@ -266,6 +319,7 @@ func (r *run) cmdAgents() error {
 		lines = append(lines, a.Name+desc)
 	}
 	r.reportCommandData("/agents", strings.Join(lines, "\n"), agents, nil)
+
 	return nil
 }
 
@@ -275,16 +329,19 @@ func (r *run) cmdEffort(args []string) error {
 		r.reportCommandData("/effort", "thinking: "+thinkingLabel(r.sess), r.sess.Config.Thinking, nil)
 		return nil
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /effort [level|default]")
 	}
 	val := strings.ToLower(strings.TrimSpace(args[0]))
 	setting := api.ThinkingSetting{Type: "effort", Effort: val}
+
 	msg := "thinking effort set to " + val
 	if val == "default" {
 		setting = api.ThinkingSetting{Type: "default"}
 		msg = "thinking reset to default"
 	}
+
 	return r.applyThinking("/effort "+val, setting, msg)
 }
 
@@ -294,12 +351,14 @@ func (r *run) cmdThinking(args []string) error {
 		r.reportCommandData("/thinking", "thinking: "+thinkingLabel(r.sess), r.sess.Config.Thinking, nil)
 		return nil
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /thinking [on|off|adaptive|default]")
 	}
 	val := strings.ToLower(strings.TrimSpace(args[0]))
 	var setting api.ThinkingSetting
 	var msg string
+
 	switch val {
 	case "on":
 		setting = api.ThinkingSetting{Type: "toggle", Enabled: true}
@@ -316,6 +375,7 @@ func (r *run) cmdThinking(args []string) error {
 	default:
 		return fmt.Errorf("unknown thinking mode %q (want on, off, adaptive, or default)", args[0])
 	}
+
 	return r.applyThinking("/thinking "+val, setting, msg)
 }
 
@@ -325,18 +385,26 @@ func (r *run) cmdBudget(args []string) error {
 		r.reportCommandData("/budget", "thinking: "+thinkingLabel(r.sess), r.sess.Config.Thinking, nil)
 		return nil
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /budget [tokens|default]")
 	}
+
 	val := strings.ToLower(strings.TrimSpace(args[0]))
 	if val == "default" {
 		return r.applyThinking("/budget default", api.ThinkingSetting{Type: "default"}, "thinking reset to default")
 	}
+
 	tokens, err := strconv.Atoi(val)
 	if err != nil || tokens <= 0 {
 		return fmt.Errorf("invalid token budget %q (want positive integer or default)", args[0])
 	}
-	return r.applyThinking("/budget "+val, api.ThinkingSetting{Type: "budget", Budget: tokens}, fmt.Sprintf("thinking budget set to %d", tokens))
+
+	return r.applyThinking(
+		"/budget "+val,
+		api.ThinkingSetting{Type: "budget", Budget: tokens},
+		fmt.Sprintf("thinking budget set to %d", tokens),
+	)
 }
 
 func (r *run) applyThinking(cmd string, setting api.ThinkingSetting, summary string) error {
@@ -346,24 +414,29 @@ func (r *run) applyThinking(cmd string, setting api.ThinkingSetting, summary str
 	if err != nil {
 		return err
 	}
+
 	if sess != nil {
 		r.sess = sess
 	}
 	r.reportCommandData(cmd, summary, r.sess.Config.Thinking, nil)
+
 	return nil
 }
 
 func thinkingLabel(sess *api.Session) string {
 	t := sess.Config.Thinking
 	defaulted := false
+
 	if t == nil && sess.Model != nil {
 		t = sess.Model.ThinkingDefault
 		defaulted = true
 	}
+
 	if t == nil {
 		return "provider default"
 	}
 	var desc string
+
 	switch t.Type {
 	case "effort":
 		desc = t.Effort
@@ -380,9 +453,11 @@ func thinkingLabel(sess *api.Session) string {
 	default:
 		desc = t.Type
 	}
+
 	if defaulted {
 		return "default (" + desc + ")"
 	}
+
 	return desc
 }
 
@@ -394,8 +469,12 @@ func thinkingLabel(sess *api.Session) string {
 func (r *run) cmdLogin(args []string) error {
 	provider := strings.TrimSpace(strings.Join(args, " "))
 	if provider == "" {
-		return fmt.Errorf("provider sign-in is interactive; run `tasksmith auth login [--paste]` (add a provider name when several OAuth providers exist)")
+		return fmt.Errorf(
+			"provider sign-in is interactive; run `tasksmith auth login [--paste]` " +
+				"(add a provider name when several OAuth providers exist)",
+		)
 	}
+
 	return fmt.Errorf("provider sign-in is interactive; run `tasksmith auth login %s [--paste]`", provider)
 }
 
@@ -412,21 +491,37 @@ func (r *run) cmdUsage() error {
 		format.Tokens(int(t.Tokens.Input)), format.Tokens(int(t.Tokens.Output)),
 		format.Tokens(int(t.Tokens.CacheRead)), format.Tokens(int(t.Tokens.CacheWrite)),
 		format.FormatCostNano(t.CostNano, t.UnpricedCalls > 0))
+
 	if t.QuotaCalls > 0 {
 		fmt.Fprintf(&out, " | quota-billed calls: %d", t.QuotaCalls)
 	}
+
 	if usage.Review != nil && usage.Review.Reviews > 0 {
 		rev := usage.Review
-		fmt.Fprintf(&out, " | permission reviews: %d (%d approved, %d deferred)", rev.Reviews, rev.Approved, rev.Deferred)
+		fmt.Fprintf(
+			&out,
+			" | permission reviews: %d (%d approved, %d deferred)",
+			rev.Reviews,
+			rev.Approved,
+			rev.Deferred,
+		)
+
 		for _, p := range usage.Purposes {
 			if p.Key == "permission_review" && p.Calls > 0 {
-				fmt.Fprintf(&out, " | review inference: %d calls, %s tokens, %s",
-					p.Calls, format.Tokens(int(p.Tokens.Total())), format.FormatCostNano(p.CostNano, p.UnpricedCalls > 0))
+				fmt.Fprintf(
+					&out,
+					" | review inference: %d calls, %s tokens, %s",
+					p.Calls,
+					format.Tokens(int(p.Tokens.Total())),
+					format.FormatCostNano(p.CostNano, p.UnpricedCalls > 0),
+				)
+
 				break
 			}
 		}
 	}
 	r.reportCommandData("/usage", out.String(), usage, nil)
+
 	return nil
 }
 
@@ -436,11 +531,13 @@ func (r *run) cmdCompact(args []string) error {
 	if len(args) > 0 {
 		req.Compact.Focus = strings.Join(args, " ")
 	}
+
 	r.pendingSends++
 	if err := r.c.Send(r.ctx, r.sess.ID, req); err != nil {
 		r.pendingSends--
 		return err
 	}
+
 	return nil
 }
 
@@ -451,17 +548,20 @@ func (r *run) cmdCompact(args []string) error {
 // that conflict surfaces as a command error.
 func (r *run) cmdFork(args []string) error {
 	title := strings.TrimSpace(strings.Join(args, " "))
+
 	forked, err := r.c.ForkSession(r.ctx, r.sess.ID, api.ForkSessionRequest{Title: title})
 	if err != nil {
 		return err
 	}
 	r.sess = forked
 	r.started = time.Now()
+
 	r.startCursor = client.NewCursor()
 	if r.watchCancel != nil {
 		r.rebindMainWatch()
 	}
 	r.reportCommandData("/fork", fmt.Sprintf("forked session %s as %q.", forked.ID, forked.Title), forked, nil)
+
 	return nil
 }
 
@@ -470,11 +570,14 @@ func modelLabel(m *api.Model) string {
 	if m == nil {
 		return ""
 	}
+
 	if m.Label != "" {
 		return m.Label
 	}
+
 	if m.Name != "" {
 		return m.Name
 	}
+
 	return m.ID
 }

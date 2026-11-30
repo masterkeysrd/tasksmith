@@ -37,6 +37,7 @@ var inlineTrustPrompt = trail.FC("InlineTrustPrompt", func(status api.WorkspaceS
 	st := store.Use()
 	sheet := styles.UseCommon()
 	failure, setFailure := kitex.UseState("")
+
 	return kitex.Fragment(
 		kitex.If(failure() != "", func() trail.Node {
 			return trail.Span(trail.SpanProps{Style: sheet.Error}, trail.Text(failure()))
@@ -67,6 +68,7 @@ type trustPromptStyles struct {
 
 func newTrustPromptStyles(s *theme.Scheme) trustPromptStyles {
 	common := styles.NewCommon(s)
+
 	return trustPromptStyles{
 		Common:  common,
 		section: common.Column.MarginBottom(1),
@@ -108,23 +110,34 @@ var TrustPrompt = trail.FC("TrustPrompt", func(props TrustPromptProps) trail.Nod
 		}, trail.Text("This project ships executable configuration:")))
 
 		if len(execs.MCPServers) > 0 {
-			label := fmt.Sprintf("  ▸ %d MCP server(s)  %s", len(execs.MCPServers), strings.Join(execs.MCPServers, ", "))
+			label := fmt.Sprintf(
+				"  ▸ %d MCP server(s)  %s",
+				len(execs.MCPServers),
+				strings.Join(execs.MCPServers, ", "),
+			)
 			execLines = append(execLines, trail.Span(trail.SpanProps{
 				Style: sheet.Muted,
 			}, trail.Text(label)))
 		}
+
 		if len(execs.CustomTools) > 0 {
-			label := fmt.Sprintf("  ▸ %d custom tool(s) %s", len(execs.CustomTools), strings.Join(execs.CustomTools, ", "))
+			label := fmt.Sprintf(
+				"  ▸ %d custom tool(s) %s",
+				len(execs.CustomTools),
+				strings.Join(execs.CustomTools, ", "),
+			)
 			execLines = append(execLines, trail.Span(trail.SpanProps{
 				Style: sheet.Muted,
 			}, trail.Text(label)))
 		}
+
 		if len(execs.Decisions) > 0 {
 			label := fmt.Sprintf("  ▸ %d decision(s)   %s", len(execs.Decisions), strings.Join(execs.Decisions, ", "))
 			execLines = append(execLines, trail.Span(trail.SpanProps{
 				Style: sheet.Muted,
 			}, trail.Text(label)))
 		}
+
 		if execs.HasEnv {
 			execLines = append(execLines, trail.Span(trail.SpanProps{
 				Style: sheet.Muted,

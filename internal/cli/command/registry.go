@@ -49,6 +49,7 @@ func NewRegistry(stores ...*store.Store) *Registry {
 		byName: make(map[string]int),
 	}
 	r.registerBuiltins()
+
 	return r
 }
 
@@ -58,6 +59,7 @@ func (r *Registry) Register(cmd Command) {
 	if cmd.Name == "" {
 		return
 	}
+
 	if cmd.Usage == "" {
 		cmd.Usage = "/" + cmd.Name
 	}
@@ -84,6 +86,7 @@ func (r *Registry) RegisterWorkspace(commands []api.Command, skills []api.Skill)
 	for _, cmd := range commands {
 		r.RegisterCommandResource(cmd)
 	}
+
 	for _, sk := range skills {
 		r.RegisterSkillResource(sk)
 	}
@@ -119,6 +122,7 @@ func (r *Registry) RegisterSkillResource(sk api.Skill) {
 	if _, exists := r.Lookup(sk.Name); exists {
 		return
 	}
+
 	usage := "/" + sk.Name
 	if sk.ArgumentHint != "" {
 		hint := strings.TrimSpace(sk.ArgumentHint)
@@ -142,6 +146,7 @@ func (r *Registry) RegisterSkillResource(sk api.Skill) {
 
 func formatUsageFromArguments(prefix string, args []api.Argument) string {
 	parts := []string{prefix}
+
 	for _, a := range args {
 		if a.Required && a.Default == "" {
 			parts = append(parts, "<"+a.Name+">")
@@ -151,6 +156,7 @@ func formatUsageFromArguments(prefix string, args []api.Argument) string {
 			parts = append(parts, "["+a.Name+"]")
 		}
 	}
+
 	return strings.Join(parts, " ")
 }
 
@@ -158,6 +164,7 @@ func argumentCompleter(argDefs []api.Argument) autocomplete.Completer {
 	if len(argDefs) == 0 {
 		return nil
 	}
+
 	return func(ctx context.Context, req autocomplete.Request) ([]autocomplete.Candidate, error) {
 		candidates := make([]autocomplete.Candidate, 0, len(argDefs))
 		for _, a := range argDefs {
@@ -174,6 +181,7 @@ func argumentCompleter(argDefs []api.Argument) autocomplete.Completer {
 				Description: desc,
 			})
 		}
+
 		return candidates, nil
 	}
 }
@@ -184,10 +192,12 @@ func (r *Registry) Lookup(name string) (Command, bool) {
 	if key == "" {
 		return Command{}, false
 	}
+
 	idx, ok := r.byName[key]
 	if !ok || idx < 0 || idx >= len(r.commands) {
 		return Command{}, false
 	}
+
 	return r.commands[idx], true
 }
 
@@ -195,6 +205,7 @@ func (r *Registry) Lookup(name string) (Command, bool) {
 func (r *Registry) List() []Command {
 	out := make([]Command, len(r.commands))
 	copy(out, r.commands)
+
 	return out
 }
 
@@ -206,10 +217,12 @@ func (r *Registry) Execute(line string) error {
 	}
 
 	fields := strings.Fields(trimmed)
+
 	cmd, ok := r.Lookup(fields[0])
 	if !ok || cmd.Handler == nil {
 		return fmt.Errorf("%w: %s", ErrUnknownCommand, trimmed)
 	}
+
 	return cmd.Handler(fields[1:])
 }
 

@@ -25,6 +25,7 @@ func trimmedLines(out string) []string {
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(line, " ")
 	}
+
 	return lines
 }
 
@@ -64,16 +65,19 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 	if len(lines) < 2 {
 		t.Fatalf("expected a multi-line listing, got %q", out)
 	}
+
 	if lines[0] != "Workspace MCPs" {
 		t.Errorf("first group heading should sit on the listing's first line, got %q:\n%s", lines[0], out)
 	}
 	userHeading := -1
+
 	for i, line := range lines {
 		if line == "  User MCPs" {
 			userHeading = i
 			break
 		}
 	}
+
 	switch {
 	case userHeading == -1:
 		t.Errorf("second group heading missing its glyph-column indent:\n%s", out)
@@ -88,6 +92,7 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 	if !strings.Contains(out, "❯ ✔ alpha") {
 		t.Errorf("selected row should carry the cursor and the icon:\n%s", out)
 	}
+
 	if strings.Contains(out, "❯ ✔ beta") {
 		t.Errorf("only one row should carry the cursor:\n%s", out)
 	}
@@ -98,6 +103,7 @@ func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 		{Value: "a", Label: "alpha", Cells: []string{"alpha", "ready"}},
 		{Value: "b", Label: "beta", Cells: []string{"beta", "ready"}},
 	}
+
 	out := renderOptionList(t, OptionList(OptionListProps{
 		Options: options,
 		Columns: []Column{{Width: 20}, {Width: 0}},
@@ -107,6 +113,7 @@ func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 			t.Errorf("an ungrouped listing should not render %q:\n%s", unwanted, out)
 		}
 	}
+
 	for _, want := range []string{"alpha", "beta", "ready"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("listing missing %q:\n%s", want, out)
@@ -118,6 +125,7 @@ func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 // row has no explicit cells and renders its label and description.
 func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 	scheme := theme.Get()
+
 	out := renderOptionList(t, OptionList(OptionListProps{
 		Options: []Option{
 			{Value: "a", Label: "alpha", Description: "ready", Icon: trail.Span(trail.SpanProps{
@@ -128,6 +136,7 @@ func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 	if !strings.Contains(out, "⚠ alpha") {
 		t.Errorf("label-only row missing its icon:\n%s", out)
 	}
+
 	if !strings.Contains(out, "ready") {
 		t.Errorf("label-only row missing its description:\n%s", out)
 	}

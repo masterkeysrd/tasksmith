@@ -17,6 +17,7 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 	if store.UseHasActiveSlot() {
 		return nil
 	}
+
 	waiting := store.UseWaitingSubagents()
 	if len(waiting) == 0 {
 		return nil
@@ -29,6 +30,7 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 	if title == "" {
 		title = sub.ID
 	}
+
 	agentName := sub.Config.Agent
 	if agentName == "" {
 		agentName = "subagent"
@@ -77,9 +79,11 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 		if targetOrSummary == "" {
 			targetOrSummary = req.Summary
 		}
+
 		if targetOrSummary == "" {
 			targetOrSummary = req.ID
 		}
+
 		toolLabel := req.ToolName
 		if toolLabel == "" {
 			toolLabel = "tool"
@@ -97,7 +101,10 @@ var SubagentAlert = trail.SimpleFC("SubagentAlert", func() trail.Node {
 				Style: style.S().Foreground(scheme.Color.Text.Secondary),
 			}, trail.Text(actionHint)),
 		))
-	} else if len(sub.PendingQuestions) > 0 || sub.Status == api.StatusWaitingQuestion || len(sub.PendingPlanReviews) > 0 || sub.Status == api.StatusWaitingPlanReview {
+	} else if len(sub.PendingQuestions) > 0 ||
+		sub.Status == api.StatusWaitingQuestion ||
+		len(sub.PendingPlanReviews) > 0 ||
+		sub.Status == api.StatusWaitingPlanReview {
 		message := "is waiting for an answer"
 		if len(sub.PendingPlanReviews) > 0 || sub.Status == api.StatusWaitingPlanReview {
 			message = "needs a plan review"

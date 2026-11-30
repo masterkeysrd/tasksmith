@@ -63,14 +63,17 @@ func TestEstimateTokens(t *testing.T) {
 	if got := estimateBlockTokens(nil); got != 0 {
 		t.Errorf("estimateBlockTokens(nil) = %d, want 0", got)
 	}
+
 	tb := &message.TextBlock{Text: "12345678"}
 	if got := estimateBlockTokens(tb); got != 3 {
 		t.Errorf("estimateBlockTokens(TextBlock) = %d, want 3", got)
 	}
+
 	thb := &message.ThinkingBlock{Thinking: "1234"}
 	if got := estimateBlockTokens(thb); got != 2 {
 		t.Errorf("estimateBlockTokens(ThinkingBlock) = %d, want 2", got)
 	}
+
 	tcb := &message.ToolCall{Name: "bash", Args: map[string]any{"cmd": "ls"}}
 	if got := estimateBlockTokens(tcb); got <= 0 {
 		t.Errorf("estimateBlockTokens(ToolCall) = %d, want > 0", got)
@@ -80,10 +83,12 @@ func TestEstimateTokens(t *testing.T) {
 	if got := estimateMessageTokens(nil); got != 0 {
 		t.Errorf("estimateMessageTokens(nil) = %d, want 0", got)
 	}
+
 	u := message.NewUserText("Hello world!")
 	if got := estimateMessageTokens(u); got <= 0 {
 		t.Errorf("estimateMessageTokens(User) = %d, want > 0", got)
 	}
+
 	toolMsg := &message.Tool{
 		Base:              message.Base{ID: "tool-1"},
 		ToolCallID:        "call-1",
@@ -147,6 +152,7 @@ func TestCompactionTriggerTokens(t *testing.T) {
 			if reserve != tc.wantReserve {
 				t.Errorf("reserve = %d, want %d", reserve, tc.wantReserve)
 			}
+
 			if trigger != tc.wantTrigger {
 				t.Errorf("trigger = %d, want %d", trigger, tc.wantTrigger)
 			}
@@ -175,12 +181,15 @@ func TestComputeContextState(t *testing.T) {
 	if ctxState.MaxTokens != 100000 {
 		t.Errorf("MaxTokens = %d, want 100000", ctxState.MaxTokens)
 	}
+
 	if ctxState.TriggerTokens != 82000 {
 		t.Errorf("TriggerTokens = %d, want 82000", ctxState.TriggerTokens)
 	}
+
 	if ctxState.UsedTokens != static.Total()+ctxState.Breakdown.UserMessages+ctxState.Breakdown.AgentResponses {
 		t.Errorf("UsedTokens = %d, unexpected calculation", ctxState.UsedTokens)
 	}
+
 	if ctxState.FreeTokens != 82000-ctxState.UsedTokens {
 		t.Errorf("FreeTokens = %d, want %d", ctxState.FreeTokens, 82000-ctxState.UsedTokens)
 	}
@@ -201,10 +210,12 @@ func TestComputeContextState(t *testing.T) {
 	}
 
 	ctxState2 := computeContextState(static, stateWithMetrics, limits)
+
 	expectedUsed := 5000 + estimateMessageTokens(trailingUser)
 	if ctxState2.UsedTokens != expectedUsed {
 		t.Errorf("ctxState2.UsedTokens = %d, want %d", ctxState2.UsedTokens, expectedUsed)
 	}
+
 	if ctxState2.InputTokens != 4500 || ctxState2.OutputTokens != 500 || ctxState2.CachedTokens != 3000 {
 		t.Errorf("ctxState2 metrics mismatch: %+v", ctxState2)
 	}
@@ -236,6 +247,7 @@ func TestShouldAutoCompact(t *testing.T) {
 			&message.ToolCall{ID: "call-1", Name: "bash"},
 		},
 	}
+
 	stateTool := State{
 		Messages: message.MessageList{u1, aWithPendingTool},
 		Context: api.ContextState{
@@ -263,6 +275,7 @@ func TestShouldAutoCompact(t *testing.T) {
 	compactMsg := message.NewUserTextMeta("<context_summary>...</context_summary>", map[string]any{
 		MetaSystemKind: SystemKindCompaction,
 	})
+
 	stateAlreadyCompacted := State{
 		Messages: message.MessageList{u1, compactMsg},
 		Context: api.ContextState{
@@ -289,10 +302,14 @@ func TestShouldAutoCompact(t *testing.T) {
 
 func TestExtractUserRequests(t *testing.T) {
 	// History with earlier compaction message and several turns
-	earlierCompaction := message.NewUserTextMeta("<context_summary>\n# User Requests (Chronological)\n1. First task\n2. Second task\n\n# Active Todos\n- (none)\n</context_summary>", map[string]any{
-		MetaSystemKind:         SystemKindCompaction,
-		MetaCompactionRequests: []string{"First task", "Second task"},
-	})
+	earlierCompaction := message.NewUserTextMeta(
+		"<context_summary>\n# User Requests (Chronological)\n1. First task\n2. Second task\n\n"+
+			"# Active Todos\n- (none)\n</context_summary>",
+		map[string]any{
+			MetaSystemKind:         SystemKindCompaction,
+			MetaCompactionRequests: []string{"First task", "Second task"},
+		},
+	)
 	u3 := message.NewUserText("Third task")
 	a3 := message.NewAssistantText("Working on it")
 	cmdResult := message.NewUserTextMeta("command executed", map[string]any{
@@ -307,6 +324,7 @@ func TestExtractUserRequests(t *testing.T) {
 	if len(requests) != len(want) {
 		t.Fatalf("extractUserRequests returned %d items, want %d: %v", len(requests), len(want), requests)
 	}
+
 	for i, req := range requests {
 		if req != want[i] {
 			t.Errorf("requests[%d] = %q, want %q", i, req, want[i])
@@ -318,6 +336,7 @@ func TestExtractUserRequests(t *testing.T) {
 	for i := 1; i <= 15; i++ {
 		longMsgs = append(longMsgs, message.NewUserText(strings.Repeat("req", 1)+"-"+string(rune('A'+i-1))))
 	}
+
 	truncated := extractUserRequests(longMsgs)
 	if len(truncated) != 10 {
 		t.Fatalf("expected 10 truncated requests, got %d", len(truncated))
@@ -336,10 +355,12 @@ func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 		Permissions: permissions, Queue: &fakeQueue{}, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
 	}
+
 	h, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := h.Configure(NodeOptions{
 		Model: newTestModel(t, nil),
 		Tools: registry,
@@ -348,6 +369,7 @@ func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 	}
 	run := func(input Input) {
 		t.Helper()
+
 		for _, err := range h.Stream(ctx, input) {
 			if err != nil {
 				t.Fatal(err)
@@ -363,26 +385,31 @@ func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := h.Configure(NodeOptions{
 		Model: newTestModel(t, nil),
 		Tools: registry,
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	state, err := h.LoadState(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := extractUserRequests(state.Messages); !slices.Equal(got, []string{first}) {
 		t.Fatalf("requests after checkpoint = %q, want %q", got, []string{first})
 	}
 	run(Input{Message: message.NewUserText(second)})
 	run(Input{Compact: &api.CompactRequest{}})
 	run(Input{Compact: &api.CompactRequest{}})
+
 	state, err = h.LoadState(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := extractUserRequests(state.Messages); !slices.Equal(got, []string{first, second}) {
 		t.Fatalf("requests after repeated compactions = %q, want %q", got, []string{first, second})
 	}
@@ -392,7 +419,13 @@ func TestCompactionRequestMetadataIsolation(t *testing.T) {
 	requests := []string{"first\n1. nested", "second\n# heading"}
 	summary := buildContextSummaryMessage(requests, nil, "summary", "manual", "", false)
 	requests[0] = "modified"
-	if got := extractUserRequests(message.MessageList{summary}); !slices.Equal(got, []string{"first\n1. nested", "second\n# heading"}) {
+
+	if got := extractUserRequests(
+		message.MessageList{summary},
+	); !slices.Equal(
+		got,
+		[]string{"first\n1. nested", "second\n# heading"},
+	) {
 		t.Fatalf("metadata requests = %q", got)
 	}
 
@@ -400,8 +433,12 @@ func TestCompactionRequestMetadataIsolation(t *testing.T) {
 	for i := range 11 {
 		values = append(values, string(rune('A'+i)))
 	}
-	restored := message.NewUserTextMeta("summary", map[string]any{MetaSystemKind: SystemKindCompaction, MetaCompactionRequests: values})
+	restored := message.NewUserTextMeta(
+		"summary",
+		map[string]any{MetaSystemKind: SystemKindCompaction, MetaCompactionRequests: values},
+	)
 	got := extractUserRequests(message.MessageList{restored, message.NewUserText("latest")})
+
 	want := []string{"C", "D", "E", "F", "G", "H", "I", "J", "K", "latest"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("truncated requests = %q, want %q", got, want)
@@ -409,7 +446,11 @@ func TestCompactionRequestMetadataIsolation(t *testing.T) {
 }
 
 func TestExtractUserRequestsIgnoresLegacySummaryText(t *testing.T) {
-	old := message.NewUserTextMeta("<context_summary>\n# User Requests (Chronological)\n1. Old request\n</context_summary>", map[string]any{MetaSystemKind: SystemKindCompaction})
+	old := message.NewUserTextMeta(
+		"<context_summary>\n# User Requests (Chronological)\n1. Old request\n</context_summary>",
+		map[string]any{MetaSystemKind: SystemKindCompaction},
+	)
+
 	got := extractUserRequests(message.MessageList{old, message.NewUserText("New request")})
 	if !slices.Equal(got, []string{"New request"}) {
 		t.Fatalf("requests = %q, want only the new request", got)
@@ -424,6 +465,7 @@ func TestFormatTodos(t *testing.T) {
 		{Content: "Task 1", Status: "in_progress"},
 		{Content: "Task 2", Status: "completed"},
 	}
+
 	want := "- [in_progress] Task 1\n- [completed] Task 2"
 	if got := formatTodos(todos); got != want {
 		t.Errorf("formatTodos(todos) = %q, want %q", got, want)
@@ -442,33 +484,44 @@ func TestBuildContextSummaryMessage(t *testing.T) {
 	if !strings.Contains(textAuto, "<context_summary>") || !strings.Contains(textAuto, "</context_summary>") {
 		t.Errorf("msgAuto missing <context_summary> tags: %s", textAuto)
 	}
+
 	if !strings.Contains(textAuto, "1. Fix issue A\n2. Add feature B") {
 		t.Errorf("msgAuto missing user requests: %s", textAuto)
 	}
+
 	if !strings.Contains(textAuto, "- [in_progress] Refactor engine") {
 		t.Errorf("msgAuto missing active todos: %s", textAuto)
 	}
+
 	if !strings.Contains(textAuto, summary) {
 		t.Errorf("msgAuto missing summary text: %s", textAuto)
 	}
+
 	if !strings.Contains(textAuto, "Continue working on the latest user request above") {
 		t.Errorf("msgAuto missing auto continuation directive: %s", textAuto)
 	}
+
 	if SystemKindOf(msgAuto) != SystemKindCompaction {
 		t.Errorf("msgAuto SystemKindOf = %q, want %q", SystemKindOf(msgAuto), SystemKindCompaction)
 	}
+
 	if msgAuto.GetMetadata()[MetaCompactionTrigger] != "auto" {
 		t.Errorf("msgAuto MetaCompactionTrigger = %v, want auto", msgAuto.GetMetadata()[MetaCompactionTrigger])
 	}
 
 	// Manual trigger with focus
 	msgManual := buildContextSummaryMessage(userRequests, todos, summary, "manual", "memory optimization", false)
+
 	textManual := msgManual.GetContent().Text()
 	if strings.Contains(textManual, "Continue working on the latest user request above") {
 		t.Errorf("msgManual should not have auto continuation directive: %s", textManual)
 	}
+
 	if msgManual.GetMetadata()[MetaCompactionFocus] != "memory optimization" {
-		t.Errorf("msgManual MetaCompactionFocus = %v, want 'memory optimization'", msgManual.GetMetadata()[MetaCompactionFocus])
+		t.Errorf(
+			"msgManual MetaCompactionFocus = %v, want 'memory optimization'",
+			msgManual.GetMetadata()[MetaCompactionFocus],
+		)
 	}
 }
 
@@ -520,16 +573,20 @@ func TestCompactionNodeExecute(t *testing.T) {
 	if len(newState.Messages) != 1 {
 		t.Fatalf("expected 1 message after compaction, got %d", len(newState.Messages))
 	}
+
 	compMsg := newState.Messages[0]
 	if SystemKindOf(compMsg) != SystemKindCompaction {
 		t.Errorf("compMsg SystemKindOf = %q, want %q", SystemKindOf(compMsg), SystemKindCompaction)
 	}
+
 	if compMsg.GetMetadata()[MetaCompactionTrigger] != "manual" {
 		t.Errorf("compMsg trigger = %v, want manual", compMsg.GetMetadata()[MetaCompactionTrigger])
 	}
+
 	if compMsg.GetMetadata()[MetaCompactionFocus] != "database migrations" {
 		t.Errorf("compMsg focus = %v, want 'database migrations'", compMsg.GetMetadata()[MetaCompactionFocus])
 	}
+
 	if newState.Context.Compactions != 1 {
 		t.Errorf("Context.Compactions = %d, want 1", newState.Context.Compactions)
 	}
@@ -539,6 +596,7 @@ func TestCompactionNodeExecute(t *testing.T) {
 	if len(turns) != 1 {
 		t.Fatalf("expected 1 model turn, got %d", len(turns))
 	}
+
 	lastTurnMsg := turns[0].messages[len(turns[0].messages)-1]
 	if !strings.Contains(lastTurnMsg.GetContent().Text(), "Additional focus requested by user: database migrations") {
 		t.Errorf("summarization prompt missing focus: %s", lastTurnMsg.GetContent().Text())
@@ -559,10 +617,12 @@ func TestCompactionNodeExecute(t *testing.T) {
 		Limits: limits,
 		Static: static,
 	})
+
 	cmdErr, err := nodeErr.Execute(ctx, initState)
 	if !errors.Is(err, providerErr) || cmdErr != nil {
 		t.Fatalf("expected provider failure and no update, got command=%v error=%v", cmdErr, err)
 	}
+
 	if initState.PendingCompaction == nil || len(initState.Messages) != 2 {
 		t.Fatalf("compaction mutated the input state: %+v", initState)
 	}
@@ -577,6 +637,7 @@ func TestStateMethodsAndMutators(t *testing.T) {
 	if s.HasLeadingCompact() {
 		t.Errorf("empty state HasLeadingCompact should be false")
 	}
+
 	s.PendingCompaction = &api.CompactRequest{Focus: "test focus"}
 	if !s.HasLeadingCompact() {
 		t.Errorf("state with PendingCompaction HasLeadingCompact should be true")
@@ -588,22 +649,26 @@ func TestStateMethodsAndMutators(t *testing.T) {
 
 	u1 := message.NewUserText("User prompt 1")
 	u1.SetID("user-1")
+
 	s = s.AppendMessage(u1, opts)
 	if s.LastUserMessageID() != "user-1" {
 		t.Errorf("LastUserMessageID = %q, want user-1", s.LastUserMessageID())
 	}
+
 	if !s.ShouldWakeAgent() {
 		t.Errorf("ShouldWakeAgent with user message should be true")
 	}
 
 	asst1 := message.NewAssistantText("Asst reply")
 	asst1.SetID("asst-1")
+
 	s = s.AppendMessage(asst1, opts)
 	if s.ShouldWakeAgent() {
 		t.Errorf("ShouldWakeAgent with assistant message should be false")
 	}
 
 	cmdMsg := message.NewUserTextMeta("cmd output", map[string]any{MetaSystemKind: SystemKindCommand})
+
 	s = s.AppendMessage(cmdMsg, opts)
 	if s.ShouldWakeAgent() {
 		t.Errorf("ShouldWakeAgent with command message should be false")
@@ -611,25 +676,37 @@ func TestStateMethodsAndMutators(t *testing.T) {
 
 	u2 := message.NewUserText("User prompt 2")
 	u2.SetID("user-2")
+
 	s = s.AppendMessages(message.MessageList{u2}, opts)
 	if s.LastUserMessageID() != "user-2" {
 		t.Errorf("LastUserMessageID = %q, want user-2", s.LastUserMessageID())
 	}
 
 	// ApplyCompaction
-	summary := buildContextSummaryMessage([]string{"User prompt 1", "User prompt 2"}, nil, "Summary text", "auto", "", false)
+	summary := buildContextSummaryMessage(
+		[]string{"User prompt 1", "User prompt 2"},
+		nil,
+		"Summary text",
+		"auto",
+		"",
+		false,
+	)
 	s.Messages = nil
 	s = s.PrependMessage(summary, MessageUpdateOptions{SkipContextRecalculation: true})
+
 	s = s.ApplyCompaction(static, limits)
 	if len(s.Messages) != 1 {
 		t.Fatalf("expected 1 message after compaction, got %d", len(s.Messages))
 	}
+
 	if s.PendingCompaction != nil {
 		t.Errorf("ApplyCompaction should clear PendingCompaction")
 	}
+
 	if !s.IsAutoCompacted() {
 		t.Errorf("IsAutoCompacted should be true for auto summary")
 	}
+
 	if s.Context.Compactions != 1 {
 		t.Errorf("Compactions = %d, want 1", s.Context.Compactions)
 	}
@@ -660,13 +737,20 @@ func TestApplyCompactionRecomputesUsedTokens(t *testing.T) {
 
 	want := static.Total() + estimateMessageTokens(summary)
 	if s.Context.UsedTokens != want {
-		t.Errorf("UsedTokens after compaction = %d, want %d (static %d + summary estimate); stale pre-compaction count leaked in",
-			s.Context.UsedTokens, want, static.Total())
+		t.Errorf(
+			"UsedTokens after compaction = %d, want %d (static %d + summary estimate); stale "+
+				"pre-compaction count leaked in",
+			s.Context.UsedTokens,
+			want,
+			static.Total(),
+		)
 	}
+
 	if s.Context.UsedTokens >= before {
 		t.Errorf("UsedTokens (%d) did not drop below pre-compaction %d; compaction would report no savings",
 			s.Context.UsedTokens, before)
 	}
+
 	if s.Context.CachedTokens != 0 {
 		t.Errorf("CachedTokens = %d, want 0 after compaction", s.Context.CachedTokens)
 	}
@@ -701,13 +785,16 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 
 	// 1. Verify State.Copy() preserves Metrics, Done, and DoneReason.
 	cloned := state.Copy()
+
 	clonedAsst, ok := cloned.Messages[1].(*message.Assistant)
 	if !ok || clonedAsst.Metrics == nil {
 		t.Fatalf("cloned Assistant missing Metrics: %+v", cloned.Messages[1])
 	}
+
 	if clonedAsst.Metrics.TotalTokens != trigger+500 {
 		t.Errorf("cloned TotalTokens = %d, want %d", clonedAsst.Metrics.TotalTokens, trigger+500)
 	}
+
 	if !clonedAsst.Done || clonedAsst.DoneReason != "tool_calls" {
 		t.Errorf("cloned Done/DoneReason mismatch: Done=%v, DoneReason=%s", clonedAsst.Done, clonedAsst.DoneReason)
 	}
@@ -723,12 +810,20 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 
 	// 3. Verify that UsedTokens is calibrated using Assistant metrics and exceeds trigger tokens.
 	if updated.Context.UsedTokens < trigger {
-		t.Fatalf("UsedTokens (%d) < TriggerTokens (%d); failed to preserve calibration across node copy", updated.Context.UsedTokens, trigger)
+		t.Fatalf(
+			"UsedTokens (%d) < TriggerTokens (%d); failed to preserve calibration across node copy",
+			updated.Context.UsedTokens,
+			trigger,
+		)
 	}
 
 	// 4. Verify ShouldAutoCompact evaluates to true now that all tools are fulfilled.
 	if !updated.ShouldAutoCompact() {
-		t.Fatalf("ShouldAutoCompact() returned false when UsedTokens (%d) >= TriggerTokens (%d)", updated.Context.UsedTokens, trigger)
+		t.Fatalf(
+			"ShouldAutoCompact() returned false when UsedTokens (%d) >= TriggerTokens (%d)",
+			updated.Context.UsedTokens,
+			trigger,
+		)
 	}
 }
 
@@ -737,12 +832,14 @@ func TestContextEstimateMutationAndCompaction(t *testing.T) {
 	s := State{}.AppendMessage(tool, MessageUpdateOptions{})
 	tool.StructuredContent.(map[string]any)["result"] = strings.Repeat("changed", 100)
 	s = s.AppendMessage(message.NewUserText("next"), MessageUpdateOptions{})
+
 	want := estimateMessageTokens(tool) + estimateMessageTokens(s.Messages[1])
 	if s.Context.UsedTokens != want {
 		t.Fatalf("tokens=%d, want %d", s.Context.UsedTokens, want)
 	}
 	s = s.Copy()
 	s.Messages = message.MessageList{message.NewUserText("summary")}
+
 	s = s.ApplyCompaction(StaticContext{}, models.Limits{})
 	if s.Context.UsedTokens != estimateMessageTokens(s.Messages[0]) {
 		t.Fatal(s.Context)

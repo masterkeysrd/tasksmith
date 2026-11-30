@@ -37,15 +37,19 @@ func Merge(id ID, providerType string, manifest *warp.ProviderModel, base *profi
 	if out.Name == "" {
 		out.Name = id.Name()
 	}
+
 	if out.Limits.Dimensions == 0 && len(out.Capabilities.Dimensions) > 0 {
 		out.Limits.Dimensions = out.Capabilities.Dimensions[0]
 	}
+
 	if out.Limits.Context == 0 {
 		out.Limits.Context = defaultContextLimit
 	}
+
 	if out.Limits.Output == 0 {
 		out.Limits.Output = defaultOutputLimit
 	}
+
 	return out
 }
 
@@ -67,27 +71,35 @@ func mergeModel(layers ...Model) Model {
 		if out.Capabilities.Completion == nil {
 			out.Capabilities.Completion = l.Capabilities.Completion
 		}
+
 		if out.Capabilities.Decision == nil {
 			out.Capabilities.Decision = l.Capabilities.Decision
 		}
+
 		if out.Capabilities.Embedding == nil {
 			out.Capabilities.Embedding = l.Capabilities.Embedding
 		}
+
 		if out.Capabilities.Tools == nil {
 			out.Capabilities.Tools = l.Capabilities.Tools
 		}
+
 		if out.Capabilities.Attachment == nil {
 			out.Capabilities.Attachment = l.Capabilities.Attachment
 		}
+
 		if out.Capabilities.StructuredOutput == nil {
 			out.Capabilities.StructuredOutput = l.Capabilities.StructuredOutput
 		}
+
 		if out.Capabilities.Temperature == nil {
 			out.Capabilities.Temperature = l.Capabilities.Temperature
 		}
+
 		if out.Capabilities.Dimensions == nil {
 			out.Capabilities.Dimensions = l.Capabilities.Dimensions
 		}
+
 		if out.Capabilities.Thinking == nil {
 			out.Capabilities.Thinking = l.Capabilities.Thinking
 		}
@@ -95,6 +107,7 @@ func mergeModel(layers ...Model) Model {
 		if out.Modalities.Input == nil {
 			out.Modalities.Input = l.Modalities.Input
 		}
+
 		if out.Modalities.Output == nil {
 			out.Modalities.Output = l.Modalities.Output
 		}
@@ -102,6 +115,7 @@ func mergeModel(layers ...Model) Model {
 		if out.Pricing == nil {
 			out.Pricing = l.Pricing
 		}
+
 		if out.Aliases == nil {
 			out.Aliases = l.Aliases
 		}
@@ -109,6 +123,7 @@ func mergeModel(layers ...Model) Model {
 		out.Source.BuiltIn = out.Source.BuiltIn || l.Source.BuiltIn
 		out.Source.Manifest = out.Source.Manifest || l.Source.Manifest
 	}
+
 	return out
 }
 
@@ -116,6 +131,7 @@ func mergeModel(layers ...Model) Model {
 func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Model {
 	var m Model
 	m.ID = id
+
 	m.ProviderType = providerType
 	if manifest == nil {
 		return m
@@ -134,6 +150,7 @@ func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Mode
 	}
 	m.Label = manifest.Label
 	m.Aliases = dedupeAliases(manifest.Aliases)
+
 	m.Limits = Limits{
 		Context:    manifest.Limits.Context,
 		Output:     manifest.Limits.Output,
@@ -141,6 +158,7 @@ func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Mode
 	}
 	if manifest.Capabilities != nil {
 		c := manifest.Capabilities
+
 		m.Capabilities = Capabilities{
 			Completion:       ptr.Clone(c.Completion),
 			Decision:         ptr.Clone(c.Decision),
@@ -159,6 +177,7 @@ func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Mode
 			}
 		}
 	}
+
 	if manifest.Cost != nil {
 		m.Pricing = &api.ModelPricing{
 			Input:      manifest.Cost.Input,
@@ -178,6 +197,7 @@ func fromManifest(manifest *warp.ProviderModel, id ID, providerType string) Mode
 			})
 		}
 	}
+
 	return m
 }
 
@@ -185,6 +205,7 @@ func fromThinkingCapabilities(in []warp.ProviderModelThinkingCapability) []Think
 	if in == nil {
 		return nil
 	}
+
 	out := make([]ThinkingOption, len(in))
 	for i, t := range in {
 		kind := strings.ToLower(strings.TrimSpace(string(t.Type)))
@@ -199,6 +220,7 @@ func fromThinkingCapabilities(in []warp.ProviderModelThinkingCapability) []Think
 			IsDefault: t.IsDefault,
 		}
 	}
+
 	return out
 }
 
@@ -222,8 +244,10 @@ func thinkingDefaultString(value any) string {
 		if v == float64(int64(v)) {
 			return strconv.FormatInt(int64(v), 10)
 		}
+
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	}
+
 	return ""
 }
 
@@ -234,13 +258,16 @@ func dedupeAliases(in []string) []string {
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]string, 0, len(in))
 	for _, a := range in {
 		out = appendUnique(out, strings.TrimPrefix(strings.TrimSpace(a), "@"))
 	}
+
 	if len(out) == 0 {
 		return nil
 	}
+
 	return out
 }
 
@@ -250,6 +277,7 @@ func appendUnique(out []string, value string) []string {
 	if value == "" || slices.Contains(out, value) {
 		return out
 	}
+
 	return append(out, value)
 }
 
@@ -257,6 +285,7 @@ func firstNonEmptyID(a, b ID) ID {
 	if a != "" {
 		return a
 	}
+
 	return b
 }
 
@@ -264,6 +293,7 @@ func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
 	}
+
 	return b
 }
 
@@ -271,5 +301,6 @@ func firstNonZero(a, b int) int {
 	if a != 0 {
 		return a
 	}
+
 	return b
 }

@@ -74,14 +74,17 @@ func (h *HistoryEntry) UnmarshalJSON(data []byte) error {
 		}
 		h.Text = s
 		h.Attachments = nil
+
 		return nil
 	}
 	type rawEntry HistoryEntry
+
 	var raw rawEntry
 	if err := json.Unmarshal(trimmed, &raw); err != nil {
 		return err
 	}
 	*h = HistoryEntry(raw)
+
 	return nil
 }
 
@@ -119,19 +122,23 @@ func usePromptHistory() PromptHistory {
 		if len(hist) == 0 {
 			return HistoryEntry{}, false
 		}
+
 		hIdx := historyIdx()
 		if hIdx >= len(hist) {
 			setDraft(current)
 			newIdx := len(hist) - 1
 			setHistoryIdx(newIdx)
 			setBrowsing(true)
+
 			return hist[newIdx], true
 		} else if hIdx > 0 {
 			newIdx := hIdx - 1
 			setHistoryIdx(newIdx)
 			setBrowsing(true)
+
 			return hist[newIdx], true
 		}
+
 		return HistoryEntry{}, false
 	}
 
@@ -140,17 +147,21 @@ func usePromptHistory() PromptHistory {
 		if len(hist) == 0 {
 			return HistoryEntry{}, false
 		}
+
 		hIdx := historyIdx()
 		if hIdx < len(hist)-1 {
 			newIdx := hIdx + 1
 			setHistoryIdx(newIdx)
 			setBrowsing(true)
+
 			return hist[newIdx], true
 		} else if hIdx == len(hist)-1 {
 			setHistoryIdx(len(hist))
 			setBrowsing(false)
+
 			return draft(), true
 		}
+
 		return HistoryEntry{}, false
 	}
 
@@ -170,6 +181,7 @@ func usePromptHistory() PromptHistory {
 		restored := draft()
 		setHistoryIdx(len(history()))
 		setBrowsing(false)
+
 		return restored
 	}
 
@@ -202,6 +214,7 @@ func loadHistoryFromFile() []HistoryEntry {
 		return nil
 	}
 	entries, _ := readHistory(path)
+
 	return entries
 }
 
@@ -210,23 +223,28 @@ func readHistory(path string) ([]HistoryEntry, error) {
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
 	var entries []HistoryEntry
+
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
+
 		var entry HistoryEntry
 		if err := json.Unmarshal([]byte(line), &entry); err == nil {
 			entries = append(entries, entry)
 		}
 	}
+
 	if len(entries) > maxHistoryEntries {
 		entries = entries[len(entries)-maxHistoryEntries:]
 	}
+
 	return entries, nil
 }
 
@@ -234,6 +252,7 @@ func mergeHistory(entries []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	if len(entries) == 0 || entries[len(entries)-1].Text != entry.Text {
 		entries = append(entries, entry)
 	}
+
 	return entries[max(0, len(entries)-maxHistoryEntries):]
 }
 
@@ -242,13 +261,16 @@ func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
+
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
+
 	defer func() { _ = lock.Close() }()
 	for {
 		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
@@ -256,14 +278,17 @@ func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
 			break
 		}
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	entries, err := readHistory(path)
 	if err != nil {
 		return nil, err
 	}
 	entries = mergeHistory(entries, entry)
+
 	return entries, persistHistory(entries)
 }
 
@@ -274,12 +299,14 @@ func persistHistory(entries []HistoryEntry) error {
 	if err != nil {
 		return err
 	}
+
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 
 	var data bytes.Buffer
+
 	encoder := json.NewEncoder(&data)
 	for _, entry := range entries {
 		if err := encoder.Encode(entry); err != nil {
@@ -309,6 +336,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	attachmentsRef := kitex.UseRef[[]api.Attachment](nil)
 	ownedMedia := kitex.UseRef(make(map[string]string))
 	visible := draft().Value
+
 	saved := ""
 	if history.Browsing() {
 		saved = history.Draft.Text
@@ -321,6 +349,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			}
 		}
 		current := attachments()
+
 		missing := func(att api.Attachment) bool {
 			return att.Kind == api.AttachmentMedia && !strings.Contains(visible, att.Ref)
 		}
@@ -368,10 +397,12 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if idx < 0 || idx >= len(auto.Result.Candidates) {
 			return currentAtts
 		}
+
 		newAtt, ok := candidateAttachment(auto.Result.Candidates[idx])
 		if !ok {
 			return currentAtts
 		}
+
 		next := slices.Clone(currentAtts)
 		if attIdx := slices.IndexFunc(next, func(a api.Attachment) bool { return a.Ref == newAtt.Ref }); attIdx >= 0 {
 			next[attIdx] = newAtt
@@ -379,6 +410,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			next = append(next, newAtt)
 		}
 		setAttachments(next)
+
 		return next
 	}
 
@@ -386,6 +418,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if input, ok := inputRef.Current.(*element.TextAreaElement); ok {
 			return DraftEdit{Value: input.TextContent(), Cursor: input.Buffer().ByteOffset()}
 		}
+
 		return draft()
 	}
 	navValue := kitex.UseRef("")
@@ -394,6 +427,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if history.Browsing() && next.Value != navValue.Current {
 			history.Exit(HistoryEntry{Text: next.Value, Attachments: slices.Clone(attachments())})
 		}
+
 		if next != draft() {
 			setDraft(next)
 		}
@@ -410,6 +444,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	// the entry's "!" prefix. The hint follows via the browsing effect.
 	recall := func(entry HistoryEntry) {
 		setAttachments(slices.Clone(entry.Attachments))
+
 		value := entry.Text
 		if strings.HasPrefix(value, "!") {
 			if !bashMode() {
@@ -417,8 +452,10 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			}
 			stripped := strings.TrimPrefix(value, "!")
 			replaceDraft(DraftEdit{Value: stripped, Cursor: len(stripped)})
+
 			return
 		}
+
 		if bashMode() {
 			setBashMode(false)
 		}
@@ -430,10 +467,12 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if ctrlCPending {
 			replaceDraft(DraftEdit{})
 			setAttachments(nil)
+
 			if bashMode() {
 				setBashMode(false)
 				st.SetHint(store.DefaultHint)
 			}
+
 			if history.Browsing() {
 				history.Exit(HistoryEntry{})
 			}
@@ -447,6 +486,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	wasBrowsing := kitex.UseRef(false)
 	kitex.UseEffect(func() {
 		prev := wasBrowsing.Current
+
 		wasBrowsing.Current = browsing
 		switch {
 		case bashMode():
@@ -472,6 +512,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			e.StopPropagation()
 			setBashMode(true)
 			st.SetHint(BashModeHint)
+
 			return
 		}
 
@@ -481,7 +522,12 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if len(waiting) > 0 && len(waiting[0].PendingPermissions) > 0 {
 				e.PreventDefault()
 				e.StopPropagation()
-				st.DecideSubagentPermission(waiting[0].ID, waiting[0].PendingPermissions[0], api.PermissionDecision{Kind: api.DecisionAllowOnce})
+				st.DecideSubagentPermission(
+					waiting[0].ID,
+					waiting[0].PendingPermissions[0],
+					api.PermissionDecision{Kind: api.DecisionAllowOnce},
+				)
+
 				return
 			}
 
@@ -491,12 +537,14 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				e.PreventDefault()
 				e.StopPropagation()
 				st.OpenSubagent(waiting[0].ID)
+
 				return
 			}
 
 		case ke.MatchString("shift+tab"):
 			e.PreventDefault()
 			e.StopPropagation()
+
 			if props.OnCycleMode != nil {
 				props.OnCycleMode()
 			} else {
@@ -506,18 +554,23 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		case ke.MatchString("esc", "escape"):
 			e.PreventDefault()
 			e.StopPropagation()
+
 			if bashMode() {
 				setBashMode(false)
 				st.SetHint(store.DefaultHint)
+
 				return
 			}
+
 			if browsing {
 				recall(history.Cancel())
 				return
 			}
+
 			if auto.Dismiss() {
 				return
 			}
+
 			if props.OnCancel != nil {
 				props.OnCancel()
 			}
@@ -528,6 +581,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				e.StopPropagation()
 				setBashMode(false)
 				st.SetHint(store.DefaultHint)
+
 				return
 			}
 
@@ -535,6 +589,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if isCurrent && auto.IsOpen {
 				e.PreventDefault()
 				e.StopPropagation()
+
 				if !auto.IsLoading && auto.Error == nil && len(auto.Result.Candidates) > 0 {
 					candIdx := auto.Selected
 					if edit, err := auto.Accept(); err == nil {
@@ -548,8 +603,10 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if !browsing && isCurrent && auto.Up() {
 				e.PreventDefault()
 				e.StopPropagation()
+
 				return
 			}
+
 			if txa, ok := inputRef.Current.(*element.TextAreaElement); ok {
 				if txa.CursorState().Y > 0 {
 					return
@@ -557,10 +614,12 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			}
 			e.PreventDefault()
 			e.StopPropagation()
+
 			valToPass := current.Value
 			if bashMode() && current.Value != "" {
 				valToPass = "!" + current.Value
 			}
+
 			entryToPass := HistoryEntry{
 				Text:        valToPass,
 				Attachments: slices.Clone(attachments()),
@@ -573,8 +632,10 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			if !browsing && isCurrent && auto.Down() {
 				e.PreventDefault()
 				e.StopPropagation()
+
 				return
 			}
+
 			if txa, ok := inputRef.Current.(*element.TextAreaElement); ok {
 				lineCount := strings.Count(txa.TextContent(), "\n") + 1
 				if txa.CursorState().Y < lineCount-1 {
@@ -583,6 +644,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			}
 			e.PreventDefault()
 			e.StopPropagation()
+
 			if nextEntry, ok := history.Down(); ok {
 				recall(nextEntry)
 			}
@@ -590,6 +652,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		case ke.MatchString("shift+enter", "alt+enter"):
 			e.PreventDefault()
 			e.StopPropagation()
+
 			start, end := current.Cursor, current.Cursor
 			if input, ok := inputRef.Current.(*element.TextAreaElement); ok && input.SelectedText() != "" {
 				start, end = input.SelectionRange()
@@ -602,21 +665,26 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		case ke.MatchString("enter"):
 			e.PreventDefault()
 			e.StopPropagation()
+
 			if bashMode() {
 				text := strings.TrimSpace(current.Value)
 				replaceDraft(DraftEdit{})
 				setAttachments(nil)
 				setBashMode(false)
 				st.SetHint(store.DefaultHint)
+
 				if text != "" {
 					history.Add(HistoryEntry{Text: "!" + text})
+
 					if props.OnSubmit != nil {
 						props.OnSubmit("!"+text, nil)
 					}
 				}
+
 				return
 			}
 			activeAtts := attachments()
+
 			if isCurrent && auto.IsOpen && !auto.IsLoading && auto.Error == nil && len(auto.Result.Candidates) > 0 {
 				if !selectionMatchesQuery(auto) {
 					candIdx := auto.Selected
@@ -624,6 +692,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 						recordCandidate(candIdx)
 						replaceDraft(edit)
 					}
+
 					return
 				}
 				activeAtts = recordCandidate(auto.Selected)
@@ -633,8 +702,10 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			reconciled := mentions.Resolve(text, activeAtts, nil)
 			replaceDraft(DraftEdit{})
 			setAttachments(nil)
+
 			if text != "" {
 				history.Add(HistoryEntry{Text: text, Attachments: reconciled})
+
 				if props.OnSubmit != nil {
 					props.OnSubmit(text, reconciled)
 				}
@@ -647,6 +718,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		if !ok || disabled || bashMode() || len(ce.Items) == 0 {
 			return
 		}
+
 		candidates := clipboard.ResolvePastedImages(ce.Items, ce.Text())
 		if len(candidates) == 0 {
 			return
@@ -655,31 +727,47 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		e.StopPropagation()
 
 		var valid []clipboard.ImageCandidate
+
 		for _, cand := range candidates {
 			if cand.TooLarge > 0 {
-				st.AppendNotice(fmt.Sprintf("Clipboard image (%s) exceeds the %s limit.", format.Bytes(cand.TooLarge), format.Bytes(clipboard.MaxImageBytes)))
+				st.AppendNotice(
+					fmt.Sprintf(
+						"Clipboard image (%s) exceeds the %s limit.",
+						format.Bytes(cand.TooLarge),
+						format.Bytes(clipboard.MaxImageBytes),
+					),
+				)
+
 				continue
 			}
 			valid = append(valid, cand)
 		}
+
 		if len(valid) == 0 {
 			return
 		}
+
 		if modelID, supported := st.ActiveModelSupports("image"); !supported {
-			st.AppendNotice(fmt.Sprintf("Model %s does not support image input; clipboard image was not attached.", modelID))
+			st.AppendNotice(
+				fmt.Sprintf("Model %s does not support image input; clipboard image was not attached.", modelID),
+			)
+
 			return
 		}
 
 		nextAtts := slices.Clone(attachmentsRef.Current)
 		var refs strings.Builder
+
 		for _, cand := range valid {
 			imgIdx := nextImageNum.Current
 			nextImageNum.Current++
 			ref := fmt.Sprintf("[Image #%d]", imgIdx)
+
 			displayName := cand.DisplayName
 			if displayName == "" {
 				displayName = fmt.Sprintf("image-%d%s", imgIdx, clipboard.ExtForImageMIME(cand.MIMEType))
 			}
+
 			att, err := st.StageClipboardMedia(ref, cand.Data, cand.MIMEType, displayName)
 			if err != nil {
 				st.AppendNotice(err.Error())
@@ -690,6 +778,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 			refs.WriteString(ref)
 			refs.WriteByte(' ')
 		}
+
 		if refs.Len() == 0 {
 			return
 		}
@@ -697,6 +786,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		setAttachments(nextAtts)
 
 		live := readDraft()
+
 		start, end := live.Cursor, live.Cursor
 		if input, ok := inputRef.Current.(*element.TextAreaElement); ok && input.SelectedText() != "" {
 			start, end = input.SelectionRange()
@@ -715,10 +805,19 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	kitex.UseEffectCleanup(func() func() {
 		if input := inputRef.Current; input != nil {
 			selection := input.AddEventListener(event.EventSelectionChange, func(event.Event) { syncDraft() })
-			keys := input.AddEventListener(event.EventKeyDown, func(e event.Event) { keyHandler.Current(e) }, event.Capture())
-			paste := input.AddEventListener(event.EventPaste, func(e event.Event) { pasteHandler.Current(e) }, event.Capture())
+			keys := input.AddEventListener(
+				event.EventKeyDown,
+				func(e event.Event) { keyHandler.Current(e) },
+				event.Capture(),
+			)
+			paste := input.AddEventListener(
+				event.EventPaste,
+				func(e event.Event) { pasteHandler.Current(e) },
+				event.Capture(),
+			)
 			mouse := input.AddEventListener(event.EventMouseDown, func(event.Event) { kitex.PostMacro(syncDraft) })
 			drag := input.AddEventListener(event.EventDrag, func(event.Event) { kitex.PostMacro(syncDraft) })
+
 			return func() {
 				selection.Cancel()
 				keys.Cancel()
@@ -727,6 +826,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 				drag.Cancel()
 			}
 		}
+
 		return nil
 	}, []any{})
 
@@ -744,6 +844,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		Width(style.Percent(100))
 
 	promptStyle := style.S().Bold(true).Margin(0, 1, 0, 0)
+
 	promptIndicator := ">"
 	if bashMode() {
 		promptIndicator = "!"
@@ -761,6 +862,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 	}
 
 	var stagedMediaPills []api.Attachment
+
 	draftVal := draft().Value
 	for _, att := range attachments() {
 		if att.Kind == api.AttachmentMedia && att.Ref != "" && strings.Contains(draftVal, att.Ref) {
@@ -792,11 +894,13 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		),
 		kitex.If(len(stagedMediaPills) > 0, func() trail.Node {
 			var pillNodes []trail.Node
+
 			for _, att := range stagedMediaPills {
 				label := strings.Trim(att.Ref, "[]")
 				if att.Media != nil && att.Media.ByteSize > 0 {
 					label = fmt.Sprintf("%s · %s", label, format.Bytes(att.Media.ByteSize))
 				}
+
 				name := "image.png"
 				if att.Media != nil && att.Media.DisplayName != "" {
 					name = att.Media.DisplayName
@@ -816,6 +920,7 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 					}, trail.Text(label)),
 				))
 			}
+
 			return trail.Box(trail.BoxProps{
 				Style: style.S().
 					Display(style.DisplayFlex).
@@ -827,12 +932,14 @@ var Composer = trail.FC("Composer", func(props ComposerProps) trail.Node {
 		}),
 		kitex.If(browsing, func() trail.Node {
 			label := fmt.Sprintf(" history (%d/%d) ", history.HistoryIdx+1, len(history.History))
+
 			width := winSize.Width
 			if width <= 0 {
 				width = 40
 			}
 			side := max(1, (width-len(label))/2)
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
+
 			return trail.Box(trail.BoxProps{
 				Style: style.S().Width(style.Percent(100)),
 			}, trail.Span(trail.SpanProps{
@@ -854,6 +961,7 @@ func candidateAttachment(cand autocomplete.Candidate) (api.Attachment, bool) {
 		if data.IsDir && !strings.HasSuffix(target, "/") {
 			target += "/"
 		}
+
 		return api.Attachment{
 			Kind:   api.AttachmentFile,
 			Ref:    "@" + strings.TrimSpace(cand.InsertText),
@@ -881,34 +989,43 @@ func selectionMatchesQuery(auto uicomponents.AutocompleteState) bool {
 	if auto.Selected < 0 || auto.Selected >= len(candidates) || auto.Result.Query == "" {
 		return false
 	}
+
 	candidate := candidates[auto.Selected]
 	if auto.Result.Source == "files" {
 		raw, _ := strings.CutPrefix(auto.Result.Query, "file:")
+
 		raw = strings.Trim(raw, "\"'")
 		if raw == "" {
 			return false
 		}
+
 		if wf, ok := candidate.Data.(api.WorkspaceFile); ok {
 			if wf.ShortPath != "" && raw == wf.ShortPath {
 				return true
 			}
+
 			target := wf.Path
 			if wf.IsDir && !strings.HasSuffix(target, "/") {
 				target += "/"
 			}
+
 			if raw == target || raw == wf.Path {
 				return true
 			}
 		}
+
 		return raw == candidate.Value || strings.TrimSuffix(raw, "/") == strings.TrimSuffix(candidate.Value, "/")
 	}
+
 	if strings.EqualFold(auto.Result.Query, candidate.Value) {
 		return true
 	}
+
 	for _, alias := range candidate.Aliases {
 		if strings.EqualFold(auto.Result.Query, alias) {
 			return true
 		}
 	}
+
 	return false
 }

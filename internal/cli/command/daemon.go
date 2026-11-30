@@ -38,13 +38,16 @@ func (r *Registry) handleDaemon(args []string) error {
 			Kind: store.SlotKindPicker,
 			Data: DaemonBrowser,
 		})
+
 		return nil
 
 	case "restart":
 		r.store.AppendCommandOutput("/daemon restart", "Restarting daemon...")
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			h, err := r.store.RestartDaemon(ctx)
 			if err != nil {
 				r.store.AppendError("Error", err.Error())
@@ -52,23 +55,31 @@ func (r *Registry) handleDaemon(args []string) error {
 			}
 			r.store.AppendOutput(fmt.Sprintf("Daemon restarted (pid=%d).", h.PID))
 		}()
+
 		return nil
 
 	case "start":
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			c := r.store.Client()
 			if c != nil {
 				pingCtx, pingCancel := context.WithTimeout(ctx, 300*time.Millisecond)
 				h, err := c.Health(pingCtx)
 				pingCancel()
+
 				if err == nil && h != nil {
-					r.store.AppendCommandOutput("/daemon start", fmt.Sprintf("Daemon is already running (pid=%d).", h.PID))
+					r.store.AppendCommandOutput(
+						"/daemon start",
+						fmt.Sprintf("Daemon is already running (pid=%d).", h.PID),
+					)
+
 					return
 				}
 			}
 			r.store.AppendCommandOutput("/daemon start", "Starting daemon...")
+
 			h, err := r.store.StartDaemon(ctx)
 			if err != nil {
 				r.store.AppendError("Error", err.Error())
@@ -76,18 +87,21 @@ func (r *Registry) handleDaemon(args []string) error {
 			}
 			r.store.AppendOutput(fmt.Sprintf("Daemon started (pid=%d).", h.PID))
 		}()
+
 		return nil
 
 	case "stop":
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+
 			if err := r.store.StopDaemon(ctx); err != nil {
 				r.store.AppendError("Error", err.Error())
 				return
 			}
 			r.store.AppendCommandOutput("/daemon stop", "Daemon stopped.")
 		}()
+
 		return nil
 
 	default:
@@ -99,6 +113,7 @@ func completeDaemon(ctx context.Context, _ autocomplete.Request) ([]autocomplete
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	return []autocomplete.Candidate{
 		{Value: "status", Label: "status", Description: "Inspect daemon health and connection status"},
 		{Value: "restart", Label: "restart", Description: "Restart the background Brain Daemon"},
@@ -120,9 +135,11 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			setHealth(nil)
 			return
 		}
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 			defer cancel()
+
 			h, err := c.Health(ctx)
 			if err == nil {
 				setHealth(h)
@@ -138,8 +155,10 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			setHealth(nil)
 			return
 		}
+
 		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 		defer cancel()
+
 		h, err := c.Health(ctx)
 		if err == nil {
 			setHealth(h)
@@ -152,11 +171,14 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		if inProgress() {
 			return
 		}
+
 		setInProgress(true)
 		go func() {
 			defer setInProgress(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			h, err := st.StartDaemon(ctx)
 			if err == nil && h != nil {
 				setHealth(h)
@@ -170,11 +192,14 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		if inProgress() {
 			return
 		}
+
 		setInProgress(true)
 		go func() {
 			defer setInProgress(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			h, err := st.RestartDaemon(ctx)
 			if err == nil && h != nil {
 				setHealth(h)
@@ -188,9 +213,11 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		if inProgress() {
 			return
 		}
+
 		setInProgress(true)
 		go func() {
 			defer setInProgress(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = st.StopDaemon(ctx)
@@ -219,6 +246,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 
 	badge := uicomponents.BadgeProps{Icon: "○", Label: "Offline", Tone: uicomponents.ToneError}
 	notice := "  The background daemon is not running. Press s or r to start it."
+
 	if busy {
 		badge = uicomponents.BadgeProps{Icon: "↻", Label: "Restarting...", Tone: uicomponents.ToneWarning}
 		notice = "  Stopping existing daemon and spawning a new background process..."
@@ -227,6 +255,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 		notice = ""
 	}
 	items := []uicomponents.KVItem{{Label: "Status", ValueNode: uicomponents.Badge(badge)}}
+
 	if running && !busy {
 		uptime := fmt.Sprintf("%s (started %s)",
 			format.Duration(time.Since(h.StartedAt)),
@@ -238,12 +267,17 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			uicomponents.KVItem{Label: "Uptime", Value: uptime},
 		)
 	}
+
 	items = append(items, uicomponents.KVItem{Label: "Socket", Value: sockPath})
 	if running && !busy {
 		items = append(items, uicomponents.KVItem{
 			Label: "Workspaces",
-			ValueNode: trail.Box(trail.BoxProps{Style: sheet.Column},
-				trail.Span(trail.SpanProps{Style: sheet.Primary}, trail.Text(fmt.Sprintf("%d active", len(h.Workspaces)))),
+			ValueNode: trail.Box(
+				trail.BoxProps{Style: sheet.Column},
+				trail.Span(
+					trail.SpanProps{Style: sheet.Primary},
+					trail.Text(fmt.Sprintf("%d active", len(h.Workspaces))),
+				),
 				kitex.Map(h.Workspaces, func(ws string, _ int) trail.Node {
 					return trail.Box(trail.BoxProps{Style: sheet.Row},
 						trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("• "+ws)),
@@ -252,6 +286,7 @@ var DaemonBrowser = trail.FC("DaemonBrowser", func(slotID string) trail.Node {
 			),
 		})
 	}
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title: "Brain Daemon", Notice: notice, Bindings: bindings,
 	}, uicomponents.KVList(uicomponents.KVListProps{Items: items, Indent: 2}))
@@ -263,5 +298,6 @@ func daemonDisplayVersion(h *api.HealthResponse) string {
 	if h == nil || strings.TrimSpace(h.Version) == "" {
 		return "unknown"
 	}
+
 	return h.Version
 }

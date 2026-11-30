@@ -34,6 +34,7 @@ type mcpAuthScreenProps struct {
 
 var mcpAuthScreen = trail.FC("MCPAuthScreen", func(props mcpAuthScreenProps) trail.Node {
 	state := kites.Use(props.state, func(s mcpAuthState) mcpAuthState { return s })
+
 	return uicomponents.OAuthPrompt(uicomponents.OAuthPromptProps{
 		Title:    "Authenticating with " + state.server + "…",
 		AuthURL:  state.authURL,
@@ -83,9 +84,11 @@ func mcpScope(server api.MCPServer) string {
 	if scope := strings.TrimSpace(server.Scope); scope != "" {
 		return "[" + scope + "]"
 	}
+
 	if ns := strings.TrimSpace(server.Namespace); ns != "" {
 		return "[" + ns + "]"
 	}
+
 	return "[Workspace]"
 }
 
@@ -102,9 +105,11 @@ func mcpScopeName(server api.MCPServer) string {
 			return known
 		}
 	}
+
 	if scope != "" {
 		return scope
 	}
+
 	return "Workspace"
 }
 
@@ -116,6 +121,7 @@ func mcpScopeRank(scope string) int {
 			return i
 		}
 	}
+
 	return len(mcpScopeOrder)
 }
 
@@ -127,8 +133,10 @@ func mcpGroupServers(servers []api.MCPServer) []api.MCPServer {
 		if rank := mcpScopeRank(mcpScopeName(a)) - mcpScopeRank(mcpScopeName(b)); rank != 0 {
 			return rank
 		}
+
 		return strings.Compare(a.Name, b.Name)
 	})
+
 	return ordered
 }
 
@@ -140,10 +148,12 @@ func mcpScopeLocation(server api.MCPServer) string {
 	if manifest == "" {
 		return ""
 	}
+
 	dir := path.Dir(filepath.ToSlash(manifest))
 	if dir == "." || dir == "/" || dir == "" {
 		return ""
 	}
+
 	return components.ShortenHomePath(filepath.FromSlash(dir))
 }
 
@@ -154,6 +164,7 @@ func mcpScopeHeading(server api.MCPServer) string {
 	if location := mcpScopeLocation(server); location != "" {
 		return title + " (" + location + ")"
 	}
+
 	return title
 }
 
@@ -200,15 +211,25 @@ func mcpCapabilitySummary(server api.MCPServer) string {
 	if n := len(server.Tools); n > 0 {
 		parts = append(parts, mcpCapabilityCount(server.Tools, countAllowedTools(server.Tools), "tool", "tools"))
 	}
+
 	if n := len(server.Prompts); n > 0 {
-		parts = append(parts, mcpCapabilityCount(server.Prompts, countAllowedPrompts(server.Prompts), "prompt", "prompts"))
+		parts = append(
+			parts,
+			mcpCapabilityCount(server.Prompts, countAllowedPrompts(server.Prompts), "prompt", "prompts"),
+		)
 	}
+
 	if n := len(server.Resources); n > 0 {
-		parts = append(parts, mcpCapabilityCount(server.Resources, countAllowedResources(server.Resources), "resource", "resources"))
+		parts = append(
+			parts,
+			mcpCapabilityCount(server.Resources, countAllowedResources(server.Resources), "resource", "resources"),
+		)
 	}
+
 	if len(parts) == 0 {
 		return "connected"
 	}
+
 	return strings.Join(parts, " · ")
 }
 
@@ -219,9 +240,11 @@ func mcpCapabilityCount[T any](items []T, allowed int, singular, plural string) 
 	if len(items) == 1 {
 		noun = singular
 	}
+
 	if allowed < len(items) {
 		return fmt.Sprintf("%d %s (%d allowed)", len(items), noun, allowed)
 	}
+
 	return fmt.Sprintf("%d %s", len(items), noun)
 }
 
@@ -248,6 +271,7 @@ func mcpDisabledReason(server api.MCPServer) string {
 	if server.DisabledBy == api.DisabledByWorkspacePolicy {
 		return "disabled (WORKSPACE.md policy)"
 	}
+
 	return "disabled (spec.enabled)"
 }
 
@@ -259,6 +283,7 @@ func mcpRowStatus(server api.MCPServer, maxWidth int) string {
 	if !server.Enabled {
 		return mcpDisabledReason(server)
 	}
+
 	switch server.Status {
 	case api.MCPStatusConnected:
 		return mcpCapabilitySummary(server)
@@ -267,11 +292,13 @@ func mcpRowStatus(server api.MCPServer, maxWidth int) string {
 		if reason == "" {
 			return mcpStatusLabel(server.Status)
 		}
+
 		text := "failed to connect (" + reason + ")"
 		if maxWidth > 0 {
 			// Keep the row scannable: the full reason stays in the inspector.
 			return format.CompactSingleLine(text, maxWidth)
 		}
+
 		return text
 	default:
 		return mcpStatusLabel(server.Status)
@@ -284,6 +311,7 @@ func mcpRowStatusColor(scheme *theme.Scheme, status api.MCPStatus) style.Style {
 	if status == api.MCPStatusConnected || status == api.MCPStatusDisconnected {
 		return style.S().Foreground(scheme.Color.Text.Muted)
 	}
+
 	return mcpStatusIconColor(scheme, status)
 }
 
@@ -292,6 +320,7 @@ func mcpTransport(server api.MCPServer) string {
 	if transport := strings.TrimSpace(server.Transport); transport != "" {
 		return transport
 	}
+
 	return "—"
 }
 
@@ -311,6 +340,7 @@ func findMCPServer(servers []api.MCPServer, name string) (api.MCPServer, bool) {
 			return server, true
 		}
 	}
+
 	return api.MCPServer{}, false
 }
 
@@ -327,12 +357,15 @@ func mcpToolBadge(tool api.MCPToolSummary) string {
 	if tool.Annotations.IsReadOnly {
 		badges = append(badges, "[ReadOnly]")
 	}
+
 	if tool.Annotations.IsDangerous {
 		badges = append(badges, "[Dangerous]")
 	}
+
 	if tool.Annotations.IsOpenWorld {
 		badges = append(badges, "[OpenWorld]")
 	}
+
 	return strings.Join(badges, " ")
 }
 
@@ -342,6 +375,7 @@ func mcpItemBadge(allowed bool) string {
 	if allowed {
 		return "[Allowed]"
 	}
+
 	return "[Prohibited]"
 }
 
@@ -352,6 +386,7 @@ func mcpItemCell(target mcpTarget) string {
 	if target.kind == mcpTargetResource && target.name != "" && target.name != target.uri {
 		return target.name + " (" + target.uri + ")"
 	}
+
 	return target.label()
 }
 
@@ -405,10 +440,12 @@ func mcpListColumns(servers []api.MCPServer, termWidth int) (name, status int) {
 		minName      = 16
 		maxName      = 28
 	)
+
 	name = min(max(longestName+cursorGutter+iconCells+cellPadding, minName), maxName)
 	if termWidth > name+cellPadding+minStatusColumn {
 		status = termWidth - name - cellPadding
 	}
+
 	return name, status
 }
 
@@ -459,6 +496,7 @@ func mcpWrapText(text string, width, indent int) []string {
 	if width < minWidth {
 		width = minWidth
 	}
+
 	if len([]rune(text)) <= width {
 		return []string{text}
 	}
@@ -488,9 +526,11 @@ func mcpWrapText(text string, width, indent int) []string {
 			if !empty && (room < 2 || (room-1 < len(runes) && len(runes) <= width-len(pad))) {
 				flush()
 			}
+
 			if len(current) == 0 && len(lines) > 0 {
 				current = append(current, pad...)
 			}
+
 			if !empty {
 				current = append(current, ' ')
 			}
@@ -501,6 +541,7 @@ func mcpWrapText(text string, width, indent int) []string {
 				current = append(current, runes[:room]...)
 				runes = runes[room:]
 				flush()
+
 				continue
 			}
 			current = append(current, runes...)
@@ -508,6 +549,7 @@ func mcpWrapText(text string, width, indent int) []string {
 		}
 	}
 	flush()
+
 	return lines
 }
 
@@ -530,9 +572,11 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 	if authType := strings.TrimSpace(server.AuthType); authType != "" || server.Status == api.MCPStatusAuthRequired {
 		fields = append(fields, mcpOverviewAuthField(scheme, server, authType))
 	}
+
 	if len(server.Command) > 0 {
 		fields = append(fields, mcpCardTextField("Command", strings.Join(server.Command, " "), metaStyle))
 	}
+
 	if endpoint := strings.TrimSpace(server.Endpoint); endpoint != "" {
 		fields = append(fields, mcpCardTextField("URL", endpoint, metaStyle))
 	}
@@ -541,28 +585,60 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 
 	if config := strings.TrimSpace(server.Path); config != "" {
 		location := components.ShortenHomePath(filepath.FromSlash(filepath.ToSlash(config)))
-		fields = append(fields, uicomponents.KVItem{Label: "Config location", Value: location + " " + mcpScope(server), ValueNode: mcpDetailLine(
-			trail.Span(trail.SpanProps{Style: metaStyle.WhiteSpace(style.WhiteSpacePreWrap)}, trail.Text(location)),
-			trail.Span(trail.SpanProps{Style: scopeStyle}, trail.Text(" "+mcpScope(server))),
-		)})
+		fields = append(
+			fields,
+			uicomponents.KVItem{
+				Label: "Config location",
+				Value: location + " " + mcpScope(server),
+				ValueNode: mcpDetailLine(
+					trail.Span(
+						trail.SpanProps{Style: metaStyle.WhiteSpace(style.WhiteSpacePreWrap)},
+						trail.Text(location),
+					),
+					trail.Span(trail.SpanProps{Style: scopeStyle}, trail.Text(" "+mcpScope(server))),
+				),
+			},
+		)
 	}
 
 	fields = append(fields, mcpCardTextField("Capabilities", mcpCapabilityKinds(server), metaStyle))
 	if n := len(server.Tools); n > 0 {
-		fields = append(fields, mcpCardTextField("Tools", mcpCountSummary(n, countAllowedTools(server.Tools), "tool", "tools"), metaStyle))
+		fields = append(
+			fields,
+			mcpCardTextField("Tools", mcpCountSummary(n, countAllowedTools(server.Tools), "tool", "tools"), metaStyle),
+		)
 	}
+
 	if n := len(server.Prompts); n > 0 {
-		fields = append(fields, mcpCardTextField("Prompts", mcpCountSummary(n, countAllowedPrompts(server.Prompts), "prompt", "prompts"), metaStyle))
+		fields = append(
+			fields,
+			mcpCardTextField(
+				"Prompts",
+				mcpCountSummary(n, countAllowedPrompts(server.Prompts), "prompt", "prompts"),
+				metaStyle,
+			),
+		)
 	}
+
 	if n := len(server.Resources); n > 0 {
-		fields = append(fields, mcpCardTextField("Resources", mcpCountSummary(n, countAllowedResources(server.Resources), "resource", "resources"), metaStyle))
+		fields = append(
+			fields,
+			mcpCardTextField(
+				"Resources",
+				mcpCountSummary(n, countAllowedResources(server.Resources), "resource", "resources"),
+				metaStyle,
+			),
+		)
 	}
+
 	if server.AuthURL != "" {
 		fields = append(fields, mcpCardTextField("Authorize at", server.AuthURL, metaStyle))
 	}
+
 	if reason := strings.TrimSpace(cleanMCPError(server.Error)); reason != "" {
 		fields = append(fields, mcpCardTextField("Error", reason, mcpStatusIconColor(scheme, server.Status)))
 	}
+
 	return fields
 }
 
@@ -577,9 +653,14 @@ func mcpOverviewAuthField(scheme *theme.Scheme, server api.MCPServer, authType s
 		if authType != "" {
 			text += " (" + authType + ")"
 		}
+
 		return mcpCardTextField("Auth", "✘ "+text, mcpStatusIconColor(scheme, api.MCPStatusAuthRequired))
 	case api.MCPStatusConnected:
-		return mcpCardTextField("Auth", "✔ authenticated ("+authType+")", mcpStatusIconColor(scheme, api.MCPStatusConnected))
+		return mcpCardTextField(
+			"Auth",
+			"✔ authenticated ("+authType+")",
+			mcpStatusIconColor(scheme, api.MCPStatusConnected),
+		)
 	default:
 		return mcpCardTextField("Auth", authType, style.S().Foreground(scheme.Color.Text.Secondary))
 	}
@@ -592,15 +673,19 @@ func mcpCapabilityKinds(server api.MCPServer) string {
 	if len(server.Tools) > 0 {
 		kinds = append(kinds, "tools")
 	}
+
 	if len(server.Prompts) > 0 {
 		kinds = append(kinds, "prompts")
 	}
+
 	if len(server.Resources) > 0 {
 		kinds = append(kinds, "resources")
 	}
+
 	if len(kinds) == 0 {
 		return "none"
 	}
+
 	return strings.Join(kinds, " · ")
 }
 
@@ -611,9 +696,11 @@ func mcpCountSummary(total, allowed int, singular, plural string) string {
 	if total == 1 {
 		noun = singular
 	}
+
 	if allowed == total {
 		return fmt.Sprintf("%d %s", total, noun)
 	}
+
 	return fmt.Sprintf("%d %s (%d allowed, %d prohibited)", total, noun, allowed, total-allowed)
 }
 
@@ -621,6 +708,7 @@ func mcpCountSummary(total, allowed int, singular, plural string) string {
 // it declares one, and the aligned metadata rows.
 func mcpCardRows(scheme *theme.Scheme, server api.MCPServer) []trail.Node {
 	common := styles.NewCommon(scheme)
+
 	return []trail.Node{
 		trail.Box(trail.BoxProps{Style: common.Row.MarginBottom(1)},
 			trail.Span(trail.SpanProps{Style: common.Title}, trail.Text(mcpServerName(server)+" MCP Server")),
@@ -675,21 +763,28 @@ type mcpMenuActions struct {
 // there is nothing connected to inspect, restart, or authorize.
 func mcpMenuFor(server api.MCPServer) []mcpMenuItem {
 	items := []mcpMenuItem{}
+
 	if !server.Enabled {
 		if server.DisabledBy == api.DisabledByWorkspacePolicy {
-			items = append(items, mcpMenuItem{Label: "Enable (remove WORKSPACE.md exclusion)", Action: mcpMenuToggle, Key: "e"})
+			items = append(
+				items,
+				mcpMenuItem{Label: "Enable (remove WORKSPACE.md exclusion)", Action: mcpMenuToggle, Key: "e"},
+			)
 		} else {
 			items = append(items, mcpMenuItem{Label: "Enable (patch spec.enabled)", Action: mcpMenuToggle, Key: "e"})
 		}
 		items = append(items, mcpMenuItem{Label: "Back to servers", Action: mcpMenuBack})
+
 		return items
 	}
+
 	switch server.Status {
 	case api.MCPStatusAuthRequired:
 		items = append(items, mcpMenuItem{Label: "Authenticate", Action: mcpMenuAuth, Key: "a"})
 		items = append(items, mcpMenuItem{Label: "Reconnect", Action: mcpMenuReconnect, Key: "r"})
 		items = append(items, mcpMenuItem{Label: "Disable server", Action: mcpMenuToggle, Key: "e"})
 		items = append(items, mcpMenuItem{Label: "Back to servers", Action: mcpMenuBack})
+
 		return items
 	}
 
@@ -699,6 +794,7 @@ func mcpMenuFor(server api.MCPServer) []mcpMenuItem {
 			Action: mcpMenuTools,
 		})
 	}
+
 	if len(server.Prompts) > 0 {
 		items = append(items, mcpMenuItem{
 			Label:  fmt.Sprintf("Run prompt (%d)", len(server.Prompts)),
@@ -706,6 +802,7 @@ func mcpMenuFor(server api.MCPServer) []mcpMenuItem {
 			Key:    "p",
 		})
 	}
+
 	if len(server.Resources) > 0 {
 		items = append(items, mcpMenuItem{
 			Label:  fmt.Sprintf("Attach resource (%d)", len(server.Resources)),
@@ -713,11 +810,13 @@ func mcpMenuFor(server api.MCPServer) []mcpMenuItem {
 			Key:    "u",
 		})
 	}
+
 	if api.MCPSchemeUsesOAuth(server.AuthType) && server.Status != api.MCPStatusAuthRequired {
 		items = append(items, mcpMenuItem{Label: "Authenticate", Action: mcpMenuAuth, Key: "a"})
 	}
 	items = append(items, mcpMenuItem{Label: "Reconnect", Action: mcpMenuReconnect, Key: "r"})
 	items = append(items, mcpMenuItem{Label: "Disable server", Action: mcpMenuToggle, Key: "e"})
+
 	return items
 }
 
@@ -787,6 +886,7 @@ type mcpInspectorStyles struct {
 
 func newMCPInspectorStyles(s *theme.Scheme) mcpInspectorStyles {
 	common := styles.NewCommon(s)
+
 	return mcpInspectorStyles{Common: common, viewport: common.Column.
 		Width(style.Percent(100)).
 		OverflowY(style.OverflowAuto).
@@ -809,6 +909,7 @@ var mcpInspector = trail.FC("MCPServerInspector", func(props mcpInspectorProps) 
 		onToggle:    props.onToggle,
 	}
 	items := mcpMenuFor(props.server)
+
 	menuItems := make([]uicomponents.ActionMenuItem, len(items))
 	for i, item := range items {
 		menuItems[i] = uicomponents.ActionMenuItem{
@@ -827,9 +928,16 @@ var mcpInspector = trail.FC("MCPServerInspector", func(props mcpInspectorProps) 
 	})
 
 	st := styles.Use(newMCPInspectorStyles)
-	return uicomponents.Panel(uicomponents.PanelProps{},
-		trail.Box(trail.BoxProps{Ref: scroll.Ref, Style: st.viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height)))},
-			kitex.Fragment(mcpCardRows(scheme, props.server)...), blankRow(),
+
+	return uicomponents.Panel(
+		uicomponents.PanelProps{},
+		trail.Box(
+			trail.BoxProps{
+				Ref:   scroll.Ref,
+				Style: st.viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
+			},
+			kitex.Fragment(mcpCardRows(scheme, props.server)...),
+			blankRow(),
 			uicomponents.ActionMenu(uicomponents.ActionMenuProps{
 				Items: menuItems, Numbered: true, Indent: mcpCardIndent, UnselectedStyle: &st.Secondary,
 				OnSelect: func(index int, _ uicomponents.ActionMenuItem) {
@@ -838,8 +946,11 @@ var mcpInspector = trail.FC("MCPServerInspector", func(props mcpInspectorProps) 
 					}
 				},
 			}),
-			uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, winSize.Width)}),
-		))
+			uicomponents.KeyboardHint(
+				uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, winSize.Width)},
+			),
+		),
+	)
 })
 
 // mcpMenuHint names a menu action for the shortcut hint row, where the full menu
@@ -910,12 +1021,14 @@ func mcpInspectorBindings(items []mcpMenuItem, termWidth int) []uicomponents.Key
 		for _, item := range items {
 			row = append(row, uicomponents.KeyBinding{Key: item.Key, Label: mcpMenuHint(item.Action)})
 		}
+
 		return append(row, esc)
 	}
 	drop := slices.Clone(letters)
 	slices.SortStableFunc(drop, func(a, b mcpMenuItem) int {
 		return mcpHintRank(b.Action) - mcpHintRank(a.Action)
 	})
+
 	for _, item := range drop {
 		if mcpHintWidth(row(letters)) <= termWidth {
 			break
@@ -924,6 +1037,7 @@ func mcpInspectorBindings(items []mcpMenuItem, termWidth int) []uicomponents.Key
 			return candidate.Action == item.Action
 		})
 	}
+
 	return row(letters)
 }
 
@@ -932,15 +1046,18 @@ func mcpInspectorBindings(items []mcpMenuItem, termWidth int) []uicomponents.Key
 func mcpHintWidth(bindings []uicomponents.KeyBinding) int {
 	const prefix = len("Keyboard: ")
 	width := prefix
+
 	for i, binding := range bindings {
 		if i > 0 {
 			width += 2
 		}
+
 		width += len([]rune(binding.Key))
 		if binding.Label != "" {
 			width += 1 + len([]rune(binding.Label))
 		}
 	}
+
 	return width
 }
 
@@ -952,13 +1069,16 @@ func mcpInspectorHeight(termHeight int) int {
 	if termHeight <= 0 {
 		return fallback
 	}
+
 	rows := termHeight - 10
 	if rows < minRows {
 		return minRows
 	}
+
 	if rows > maxRows {
 		return maxRows
 	}
+
 	return rows
 }
 
@@ -974,15 +1094,20 @@ func mcpOptionBPrompt(st *store.Store, target mcpTarget, suffix string) componen
 	}
 	if reason == "" {
 		options = append(options, uicomponents.Option{
-			Value:       "manifest",
-			Label:       "Enable in manifest",
-			Description: fmt.Sprintf("Permit %s in %s, refresh the server, then run it", target.label(), target.server.Path),
+			Value: "manifest",
+			Label: "Enable in manifest",
+			Description: fmt.Sprintf(
+				"Permit %s in %s, refresh the server, then run it",
+				target.label(),
+				target.server.Path,
+			),
 		})
 	}
 
 	release := st.RetainClipboardMedia(target.attachments)
 	props := components.NewPicker("Prohibited MCP item", options, func(opt uicomponents.Option) {
 		defer release()
+
 		switch opt.Value {
 		case "once":
 			runMCPTarget(st, target, suffix)
@@ -1034,14 +1159,19 @@ var mcpArgsPrompt = trail.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) tra
 				st.AppendError("MCP", err.Error())
 				return
 			}
+
 			if props.onSubmit != nil {
 				props.onSubmit(args)
 			}
 		}},
 		{Keys: []string{"esc", "escape"}, Label: "Cancel", OnPress: props.onCancel},
 	}, true)
-	return uicomponents.Panel(uicomponents.PanelProps{Title: "Arguments for " + props.target.ref(), Bindings: bindings},
-		trail.Box(trail.BoxProps{Style: common.Row}, trail.Span(trail.SpanProps{Style: common.Secondary}, trail.Text("> ")),
+
+	return uicomponents.Panel(
+		uicomponents.PanelProps{Title: "Arguments for " + props.target.ref(), Bindings: bindings},
+		trail.Box(
+			trail.BoxProps{Style: common.Row},
+			trail.Span(trail.SpanProps{Style: common.Secondary}, trail.Text("> ")),
 			kitex.Input(kitex.InputProps{
 				Ref:   inputRef,
 				Value: value(),
@@ -1079,6 +1209,7 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 
 	var items []mcpTarget
 	descriptions := make(map[string]string)
+
 	switch props.kind {
 	case mcpTargetPrompt:
 		for _, prompt := range props.server.Prompts {
@@ -1099,6 +1230,7 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 				uri:     resource.URI,
 				allowed: resource.Allowed,
 			})
+
 			description := resource.URI
 			if resource.Description != "" {
 				description = resource.Description + " · " + resource.URI
@@ -1141,10 +1273,12 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 			if !ok {
 				return
 			}
+
 			target, found := mcpTargetFor([]api.MCPServer{props.server}, serverName, kind, item)
 			if !found {
 				return
 			}
+
 			if props.onSelect != nil {
 				props.onSelect(target)
 			}
@@ -1166,6 +1300,7 @@ var mcpItemPicker = trail.FC("mcpItemPicker", func(props mcpItemPickerProps) tra
 			props.onBack()
 		}
 	}
+
 	return components.Picker(pickerProps)
 })
 
@@ -1185,10 +1320,22 @@ type mcpEmptyNoticeProps struct {
 // mcpEmptyNotice reports an empty list with a way back.
 var mcpEmptyNotice = trail.FC("mcpEmptyNotice", func(props mcpEmptyNoticeProps) trail.Node {
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"R", "ctrl+r"}, Hint: "R / ctrl+r", Label: "Reload workspace", Disabled: props.onReload == nil, OnPress: props.onReload},
-		{Keys: []string{"a", "n"}, Label: cmp.Or(props.addLabel, "Add"), Disabled: props.onAdd == nil, OnPress: props.onAdd},
+		{
+			Keys:     []string{"R", "ctrl+r"},
+			Hint:     "R / ctrl+r",
+			Label:    "Reload workspace",
+			Disabled: props.onReload == nil,
+			OnPress:  props.onReload,
+		},
+		{
+			Keys:     []string{"a", "n"},
+			Label:    cmp.Or(props.addLabel, "Add"),
+			Disabled: props.onAdd == nil,
+			OnPress:  props.onAdd,
+		},
 		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.action},
 	}, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.message, Bindings: bindings})
 })
 
@@ -1234,6 +1381,7 @@ var emptyMCPNoticeStore = kites.Create("")
 // mcpBrowser renders the interactive MCP server browser inside <Slot />.
 var mcpBrowser = trail.FC("MCPBrowser", func(props mcpBrowserProps) trail.Node {
 	common := styles.UseCommon()
+
 	return flight.Stack(flight.StackProps{
 		InitialRoute: mcpRoute{},
 		RenderRoute: func(r flight.Route) trail.Node {
@@ -1247,6 +1395,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	nav := flight.UseNavigation()
 	current := props.route
 	serversPtr := store.UseApp(func(s store.AppState) *[]api.MCPServer { return s.MCPServers })
+
 	activeNoticeStore := props.noticeStore
 	if activeNoticeStore == nil {
 		activeNoticeStore = emptyMCPNoticeStore
@@ -1257,6 +1406,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if n := localNotice(); n != "" {
 			return n
 		}
+
 		return sharedNotice
 	}
 	busy, setBusy := kitex.UseState("")
@@ -1298,6 +1448,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		servers = *serversPtr
 	}
 	connecting := false
+
 	for _, server := range servers {
 		if server.Status == api.MCPStatusConnecting {
 			connecting = true
@@ -1316,6 +1467,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		setBusy(key)
 		goMCPBackground(func() {
 			defer setBusy("")
+
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			fn(ctx, setNotice)
@@ -1325,10 +1477,12 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	doReload := func() {
 		runBusy("workspace", func(ctx context.Context, report func(string)) {
 			report("Reloading workspace…")
+
 			if err := st.ReloadWorkspace(ctx); err != nil {
 				report("Failed to reload workspace: " + err.Error())
 				return
 			}
+
 			updated, err := refreshMCPServers(st, ctx)
 			if err != nil {
 				report("Workspace reloaded, but the MCP listing failed: " + err.Error())
@@ -1351,6 +1505,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 			message, ok := restartMCPServer(st, ctx, name, nil)
 			report("")
 			st.RemoveSlot(props.slotID)
+
 			if ok {
 				st.AppendCommandOutput("/mcp", message)
 				return
@@ -1375,12 +1530,14 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 				report("No daemon connection; cannot update " + name)
 				return
 			}
+
 			list, err := c.SetMCPEnabled(ctx, name, !target)
 			if err != nil {
 				report("Failed to update " + name + ": " + err.Error())
 				return
 			}
 			st.SetWorkspaceMCPServers(list)
+
 			if target {
 				report("Disabled " + name + ".")
 			} else {
@@ -1401,6 +1558,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		setNotice("")
 		setAuthReported(false)
 		nav.Push(mcpRoute{pane: mcpPaneAuth, server: name})
+
 		if flowRef.Current != nil {
 			flowRef.Current.cancel()
 		}
@@ -1457,6 +1615,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 				setToolNotice("No daemon connection; cannot update " + server.Path)
 				return
 			}
+
 			if _, err := c.AllowMCPPolicy(ctx, server.Name, api.MCPAllowPolicyRequest{
 				Kind:  api.MCPAllowPolicyKindTool,
 				Value: name,
@@ -1487,12 +1646,14 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if current.pane == mcpPaneAuth {
 			back = leaveAuth
 		}
+
 		return mcpEmptyNotice(mcpEmptyNoticeProps{
 			title:   current.server,
 			message: "This server is no longer configured.",
 			action:  back,
 		})
 	}
+
 	open := func(pane mcpPane) {
 		setNotice("")
 		nav.Push(mcpRoute{pane: pane, server: current.server})
@@ -1511,8 +1672,15 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	case mcpPaneArgs:
 		target, found := mcpTargetFor(servers, current.server, mcpTargetPrompt, current.item)
 		if !found {
-			return mcpEmptyNotice(mcpEmptyNoticeProps{title: current.item, message: "This prompt is no longer available.", action: nav.Pop})
+			return mcpEmptyNotice(
+				mcpEmptyNoticeProps{
+					title:   current.item,
+					message: "This prompt is no longer available.",
+					action:  nav.Pop,
+				},
+			)
 		}
+
 		return mcpArgsPrompt(mcpArgsPromptProps{
 			target: target,
 			onSubmit: func(args map[string]string) {
@@ -1528,6 +1696,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if current.pane == mcpPaneResources {
 			kind = mcpTargetResource
 		}
+
 		return mcpItemPicker(mcpItemPickerProps{
 			server: server,
 			kind:   kind,
@@ -1549,7 +1718,9 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	case mcpPaneToolDetail:
 		idx := slices.IndexFunc(server.Tools, func(tool api.MCPToolSummary) bool { return tool.Name == current.item })
 		if idx < 0 {
-			return mcpEmptyNotice(mcpEmptyNoticeProps{title: current.item, message: "This tool is no longer available.", action: nav.Pop})
+			return mcpEmptyNotice(
+				mcpEmptyNoticeProps{title: current.item, message: "This tool is no longer available.", action: nav.Pop},
+			)
 		}
 		tool := server.Tools[idx]
 		// A prohibited tool can be permitted only where the manifest can be rewritten,
@@ -1558,6 +1729,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if !tool.Allowed && mcpEnableManifestReason(server) == "" {
 			onEnable = func() { enableTool(server, tool) }
 		}
+
 		return mcpToolDetailView(mcpToolDetailProps{
 			server:   server,
 			tool:     tool,
@@ -1589,6 +1761,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 		if note := notice(); note != "" {
 			message = note
 		}
+
 		return mcpEmptyNotice(mcpEmptyNoticeProps{
 			title:    "Manage MCP servers (0 configured)",
 			message:  message,
@@ -1603,6 +1776,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	// Each scope group is named once, from the first server listed in it, because
 	// the manifest path that reveals where the group lives is per-server.
 	headings := make(map[string]string, len(mcpScopeOrder))
+
 	options := make([]uicomponents.Option, len(listed))
 	for i, server := range listed {
 		scope := mcpScopeName(server)
@@ -1629,10 +1803,12 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 	}
 
 	title := "Manage MCP servers"
+
 	subtitle := mcpServerCountSubtitle(len(listed))
 	if disabled := countDisabledMCPServers(listed); disabled > 0 {
 		subtitle += fmt.Sprintf(" · %d disabled", disabled)
 	}
+
 	if note := strings.TrimSpace(notice()); note != "" {
 		subtitle = subtitle + " · " + note
 	}
@@ -1649,6 +1825,7 @@ var mcpScreen = trail.FC("MCPScreen", func(props mcpScreenProps) trail.Node {
 				return headings[mcpScopeName(server)]
 			}
 		}
+
 		return ""
 	}
 	// Screen 1 stays unfiltered on purpose: a filter input would swallow the
@@ -1687,6 +1864,7 @@ func mcpServerCountSubtitle(count int) string {
 	if count == 1 {
 		return "1 server"
 	}
+
 	return fmt.Sprintf("%d servers", count)
 }
 
@@ -1694,10 +1872,12 @@ func mcpServerCountSubtitle(count int) string {
 // off, so the browser subtitle shows availability at a glance.
 func countDisabledMCPServers(servers []api.MCPServer) int {
 	n := 0
+
 	for _, server := range servers {
 		if !server.Enabled {
 			n++
 		}
 	}
+
 	return n
 }

@@ -40,6 +40,7 @@ func ParseFormat(raw string) (Format, error) {
 	if normalized == "" {
 		return FormatMarkdown, nil
 	}
+
 	switch Format(normalized) {
 	case FormatMarkdown:
 		return FormatMarkdown, nil
@@ -59,9 +60,11 @@ func FormatContent(rawURL, contentType string, body []byte, format Format) strin
 	if len(body) == 0 {
 		return ""
 	}
+
 	if format == "" {
 		format = FormatMarkdown
 	}
+
 	if format == FormatHTML {
 		return string(body)
 	}
@@ -72,12 +75,14 @@ func FormatContent(rawURL, contentType string, body []byte, format Format) strin
 		if format == FormatText {
 			return HTMLToText(string(body))
 		}
+
 		return HTMLToMarkdown(string(body), rawURL)
 	case isJSONMIME(mimeType):
 		var buf bytes.Buffer
 		if err := json.Indent(&buf, bytes.TrimSpace(body), "", "  "); err == nil {
 			return buf.String()
 		}
+
 		return string(body)
 	case isXMLMIME(mimeType):
 		return formatXML(body)
@@ -101,17 +106,20 @@ func HTMLToText(rawHTML string) string {
 
 func resolveMIMEType(contentType string, body []byte) string {
 	var mimeType string
+
 	if contentType != "" {
 		if parsed, _, err := mime.ParseMediaType(contentType); err == nil {
 			mimeType = strings.ToLower(parsed)
 		}
 	}
+
 	if mimeType == "" || mimeType == "application/octet-stream" {
 		detected := http.DetectContentType(body)
 		if parsed, _, err := mime.ParseMediaType(detected); err == nil {
 			mimeType = strings.ToLower(parsed)
 		}
 	}
+
 	return mimeType
 }
 
@@ -127,6 +135,7 @@ func isXMLMIME(mimeType string) bool {
 	if mimeType == "application/xhtml+xml" {
 		return false
 	}
+
 	return mimeType == "application/xml" || mimeType == "text/xml" || strings.HasSuffix(mimeType, "+xml")
 }
 
@@ -147,6 +156,7 @@ func formatXML(body []byte) string {
 		if err == io.EOF {
 			break
 		}
+
 		if err != nil {
 			return string(body)
 		}
@@ -161,9 +171,11 @@ func formatXML(body []byte) string {
 				continue
 			}
 		}
+
 		if err := enc.EncodeToken(tok); err != nil {
 			return string(body)
 		}
+
 		if _, isProcInst := tok.(xml.ProcInst); isProcInst && depth == 0 {
 			if err := enc.Flush(); err != nil {
 				return string(body)
@@ -171,12 +183,15 @@ func formatXML(body []byte) string {
 			buf.WriteByte('\n')
 		}
 	}
+
 	if !seenElement {
 		return string(body)
 	}
+
 	if err := enc.Flush(); err != nil {
 		return string(body)
 	}
+
 	return strings.TrimSpace(buf.String())
 }
 
@@ -187,6 +202,7 @@ func convertHTML(rawHTML, baseURL string, textOnly bool) string {
 	}
 
 	title := extractTitle(doc)
+
 	bodyNode := findFirstAtom(doc, atom.Body)
 	if bodyNode == nil {
 		bodyNode = doc
@@ -204,11 +220,14 @@ func convertHTML(rawHTML, baseURL string, textOnly bool) string {
 		if !textOnly {
 			prefix = "# " + title
 		}
+
 		if bodyOut == "" {
 			return prefix
 		}
+
 		return cleanOutput(prefix + "\n\n" + bodyOut)
 	}
+
 	return bodyOut
 }
 
@@ -216,6 +235,7 @@ func bodyStartsWithTitle(bodyOut, title string, textOnly bool) bool {
 	if bodyOut == "" {
 		return false
 	}
+
 	firstLine, _, _ := strings.Cut(bodyOut, "\n")
 	if !textOnly {
 		if !strings.HasPrefix(firstLine, "# ") {
@@ -223,6 +243,7 @@ func bodyStartsWithTitle(bodyOut, title string, textOnly bool) bool {
 		}
 		firstLine = strings.TrimPrefix(firstLine, "# ")
 	}
+
 	return strings.EqualFold(collapseWhitespace(firstLine), collapseWhitespace(title))
 }
 
@@ -231,6 +252,7 @@ func extractTitle(doc *html.Node) string {
 	if titleNode == nil {
 		return ""
 	}
+
 	return collapseText(titleNode)
 }
 
@@ -238,6 +260,7 @@ func findFirstAtom(n *html.Node, target atom.Atom) *html.Node {
 	if n == nil {
 		return nil
 	}
+
 	if n.Type == html.ElementNode && n.DataAtom == target {
 		return n
 	}
@@ -246,6 +269,7 @@ func findFirstAtom(n *html.Node, target atom.Atom) *html.Node {
 			return found
 		}
 	}
+
 	return nil
 }
 
@@ -297,6 +321,7 @@ func (c *htmlConverter) walk(n *html.Node) {
 		c.buf.WriteByte('\n')
 	case atom.Hr:
 		c.ensureBlankLine()
+
 		if !c.textOnly {
 			c.buf.WriteString("---")
 			c.ensureBlankLine()
@@ -357,11 +382,13 @@ func isIgnoredElement(a atom.Atom) bool {
 func (c *htmlConverter) renderHeading(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	text := collapseInlineLines(sub.buf.String())
 	if text == "" {
 		return
 	}
 	c.ensureBlankLine()
+
 	if !c.textOnly {
 		level := int(n.Data[1] - '0')
 		c.buf.WriteString(strings.Repeat("#", level))
@@ -374,18 +401,22 @@ func (c *htmlConverter) renderHeading(n *html.Node) {
 func (c *htmlConverter) renderPre(n *html.Node) {
 	lang := detectCodeLanguage(n)
 	code := extractPreText(n)
+
 	code = strings.TrimRight(code, "\n")
 	if code == "" {
 		return
 	}
 	c.ensureBlankLine()
+
 	if c.textOnly {
 		c.buf.WriteString(code)
 		c.ensureBlankLine()
+
 		return
 	}
 	fence := codeFenceFor(code)
 	c.buf.WriteString(fence)
+
 	if lang != "" {
 		c.buf.WriteString(lang)
 	}
@@ -406,6 +437,7 @@ func detectCodeLanguage(pre *html.Node) string {
 			}
 		}
 	}
+
 	return languageFromClass(attrValue(pre, "class"))
 }
 
@@ -414,10 +446,12 @@ func languageFromClass(classAttr string) string {
 		if after, ok := strings.CutPrefix(cls, "language-"); ok && after != "" {
 			return after
 		}
+
 		if after, ok := strings.CutPrefix(cls, "highlight-"); ok && after != "" {
 			return after
 		}
 	}
+
 	return ""
 }
 
@@ -432,6 +466,7 @@ func extractPreText(n *html.Node) string {
 			if isIgnoredElement(node.DataAtom) {
 				return
 			}
+
 			if node.DataAtom == atom.Br {
 				sb.WriteByte('\n')
 				return
@@ -442,6 +477,7 @@ func extractPreText(n *html.Node) string {
 		}
 	}
 	walk(n)
+
 	return sb.String()
 }
 
@@ -458,26 +494,32 @@ func codeFenceFor(code string) string {
 			curRun = 0
 		}
 	}
+
 	if maxRun < 3 {
 		return "```"
 	}
+
 	return strings.Repeat("`", maxRun+1)
 }
 
 func (c *htmlConverter) renderInlineCode(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	text := strings.TrimSpace(collapseInlineLines(sub.buf.String()))
 	if text == "" {
 		return
 	}
+
 	if c.textOnly {
 		c.buf.WriteString(text)
 		return
 	}
+
 	delim := "`"
 	if strings.Contains(text, "`") {
 		delim = "``"
+
 		if strings.HasPrefix(text, "`") || strings.HasSuffix(text, "`") {
 			text = " " + text + " "
 		}
@@ -490,26 +532,31 @@ func (c *htmlConverter) renderInlineCode(n *html.Node) {
 func (c *htmlConverter) renderWrappedInline(n *html.Node, prefix, suffix string) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	raw := sub.buf.String()
 	if strings.TrimSpace(raw) == "" {
 		return
 	}
+
 	if c.textOnly {
 		c.buf.WriteString(raw)
 		return
 	}
 	hasLeadingSpace := len(raw) > 0 && raw[0] == ' '
 	hasTrailingSpace := len(raw) > 0 && raw[len(raw)-1] == ' '
+
 	inner := strings.TrimSpace(raw)
 	if inner == "" {
 		return
 	}
+
 	if hasLeadingSpace && !c.atLineStart() {
 		c.buf.WriteByte(' ')
 	}
 	c.buf.WriteString(prefix)
 	c.buf.WriteString(inner)
 	c.buf.WriteString(suffix)
+
 	if hasTrailingSpace {
 		c.buf.WriteByte(' ')
 	}
@@ -518,14 +565,17 @@ func (c *htmlConverter) renderWrappedInline(n *html.Node, prefix, suffix string)
 func (c *htmlConverter) renderLink(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	text := collapseInlineLines(sub.buf.String())
 	if text == "" {
 		return
 	}
+
 	if c.textOnly {
 		c.buf.WriteString(text)
 		return
 	}
+
 	href := resolveURL(c.baseURL, attrValue(n, "href"))
 	if href == "" {
 		c.buf.WriteString(text)
@@ -544,8 +594,10 @@ func (c *htmlConverter) renderImage(n *html.Node) {
 		if alt != "" {
 			c.buf.WriteString(alt)
 		}
+
 		return
 	}
+
 	src := resolveURL(c.baseURL, attrValue(n, "src"))
 	if src == "" {
 		return
@@ -571,6 +623,7 @@ func (c *htmlConverter) renderList(n *html.Node, ordered bool) {
 			continue
 		}
 		itemIdx++
+
 		marker := "- "
 		if ordered {
 			marker = fmt.Sprintf("%d. ", itemIdx)
@@ -601,10 +654,12 @@ func (c *htmlConverter) renderListItem(li *html.Node, marker string) {
 		}
 		part := cleanOutput(sub.buf.String())
 		sub.buf.Reset()
+
 		if part == "" {
 			return
 		}
 		indented := strings.ReplaceAll(part, "\n", "\n"+contIndent)
+
 		if hasContent {
 			c.ensureNewline()
 			c.buf.WriteString(contIndent)
@@ -619,12 +674,14 @@ func (c *htmlConverter) renderListItem(li *html.Node, marker string) {
 			nested := c.subConverter()
 			nested.listIndent = contIndent
 			nested.walk(child)
+
 			nestedOut := strings.Trim(nested.buf.String(), "\n")
 			if nestedOut != "" {
 				c.ensureNewline()
 				c.buf.WriteString(nestedOut)
 				hasContent = true
 			}
+
 			continue
 		}
 		sub.walk(child)
@@ -636,21 +693,26 @@ func (c *htmlConverter) renderListItem(li *html.Node, marker string) {
 func (c *htmlConverter) renderBlockquote(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	inner := cleanOutput(sub.buf.String())
 	if inner == "" {
 		return
 	}
 	c.ensureBlankLine()
+
 	if c.textOnly {
 		c.buf.WriteString(inner)
 		c.ensureBlankLine()
+
 		return
 	}
+
 	lines := strings.Split(inner, "\n")
 	for i, line := range lines {
 		if i > 0 {
 			c.buf.WriteByte('\n')
 		}
+
 		if line == "" {
 			c.buf.WriteByte('>')
 		} else {
@@ -669,6 +731,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 			if child.Type != html.ElementNode {
 				continue
 			}
+
 			switch child.DataAtom {
 			case atom.Table:
 				// Do not absorb rows from nested tables.
@@ -680,6 +743,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 						cells = append(cells, cell)
 					}
 				}
+
 				if len(cells) > 0 {
 					rows = append(rows, cells)
 				}
@@ -700,6 +764,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 			maxCols = len(r)
 		}
 	}
+
 	if maxCols == 0 {
 		return
 	}
@@ -713,6 +778,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 			}
 			sub := c.subConverter()
 			sub.walkChildren(r[j])
+
 			cell := collapseInlineLines(sub.buf.String())
 			if !c.textOnly {
 				cell = strings.ReplaceAll(cell, "|", `\|`)
@@ -723,6 +789,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 	}
 
 	c.ensureBlankLine()
+
 	if c.textOnly {
 		for i, row := range renderedRows {
 			if i > 0 {
@@ -731,6 +798,7 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 			c.buf.WriteString(strings.Join(row, "\t"))
 		}
 		c.ensureBlankLine()
+
 		return
 	}
 
@@ -742,11 +810,13 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 
 	writePipeRow(renderedRows[0])
 	c.buf.WriteByte('\n')
+
 	sep := make([]string, maxCols)
 	for i := range sep {
 		sep[i] = "---"
 	}
 	writePipeRow(sep)
+
 	for _, row := range renderedRows[1:] {
 		c.buf.WriteByte('\n')
 		writePipeRow(row)
@@ -757,11 +827,13 @@ func (c *htmlConverter) renderTable(table *html.Node) {
 func (c *htmlConverter) renderDefinitionTerm(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	text := collapseInlineLines(sub.buf.String())
 	if text == "" {
 		return
 	}
 	c.ensureNewline()
+
 	if c.textOnly {
 		c.buf.WriteString(text)
 	} else {
@@ -775,11 +847,13 @@ func (c *htmlConverter) renderDefinitionTerm(n *html.Node) {
 func (c *htmlConverter) renderDefinitionDesc(n *html.Node) {
 	sub := c.subConverter()
 	sub.walkChildren(n)
+
 	text := collapseInlineLines(sub.buf.String())
 	if text == "" {
 		return
 	}
 	c.ensureNewline()
+
 	if c.textOnly {
 		c.buf.WriteString("  ")
 		c.buf.WriteString(text)
@@ -794,17 +868,21 @@ func (c *htmlConverter) writeCollapsedText(raw string) {
 	if raw == "" {
 		return
 	}
+
 	collapsed := collapsePreservingEdges(raw)
 	if collapsed == "" {
 		return
 	}
+
 	if collapsed == " " {
 		if c.atLineStart() || c.endsWithSpace() {
 			return
 		}
 		c.buf.WriteByte(' ')
+
 		return
 	}
+
 	if strings.HasPrefix(collapsed, " ") && (c.atLineStart() || c.endsWithSpace()) {
 		collapsed = collapsed[1:]
 	}
@@ -823,6 +901,7 @@ func (c *htmlConverter) endsWithSpace() bool {
 
 func (c *htmlConverter) trimTrailingSpacesOnLine() {
 	s := c.buf.String()
+
 	trimmed := strings.TrimRight(s, " \t")
 	if len(trimmed) != len(s) {
 		c.buf.Reset()
@@ -832,6 +911,7 @@ func (c *htmlConverter) trimTrailingSpacesOnLine() {
 
 func (c *htmlConverter) ensureNewline() {
 	c.trimTrailingSpacesOnLine()
+
 	s := c.buf.String()
 	if s == "" || strings.HasSuffix(s, "\n") {
 		return
@@ -841,10 +921,12 @@ func (c *htmlConverter) ensureNewline() {
 
 func (c *htmlConverter) ensureBlankLine() {
 	c.trimTrailingSpacesOnLine()
+
 	s := c.buf.String()
 	if s == "" || strings.HasSuffix(s, "\n\n") {
 		return
 	}
+
 	if strings.HasSuffix(s, "\n") {
 		c.buf.WriteByte('\n')
 		return
@@ -857,42 +939,51 @@ func resolveURL(baseURL, rawRef string) string {
 	if refStr == "" {
 		return ""
 	}
+
 	ref, err := url.Parse(refStr)
 	if err != nil {
 		return ""
 	}
+
 	switch ref.Scheme {
 	case "", "http", "https", "mailto":
 	default:
 		return ""
 	}
+
 	if baseURL == "" {
 		return refStr
 	}
+
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Scheme == "" {
 		return refStr
 	}
+
 	if base.Scheme != "http" && base.Scheme != "https" {
 		return refStr
 	}
+
 	return base.ResolveReference(ref).String()
 }
 
 func collapsePreservingEdges(s string) string {
 	var sb strings.Builder
 	inSpace := false
+
 	for _, r := range s {
 		if unicode.IsSpace(r) {
 			if !inSpace {
 				sb.WriteByte(' ')
 				inSpace = true
 			}
+
 			continue
 		}
 		sb.WriteRune(r)
 		inSpace = false
 	}
+
 	return sb.String()
 }
 
@@ -909,32 +1000,40 @@ func cleanOutput(raw string) string {
 	var out []string
 	blankRun := 0
 	var activeFence string
+
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if activeFence != "" {
 			out = append(out, line)
+
 			if strings.HasPrefix(trimmed, activeFence) && strings.Trim(trimmed, "`") == "" {
 				activeFence = ""
 			}
+
 			continue
 		}
+
 		if fence := leadingFence(trimmed); fence != "" {
 			blankRun = 0
 			activeFence = fence
 			out = append(out, strings.TrimRight(line, " \t"))
+
 			continue
 		}
+
 		trimmedRight := strings.TrimRight(line, " \t")
 		if trimmedRight == "" {
 			blankRun++
 			if blankRun <= 1 && len(out) > 0 {
 				out = append(out, "")
 			}
+
 			continue
 		}
 		blankRun = 0
 		out = append(out, trimmedRight)
 	}
+
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
@@ -946,5 +1045,6 @@ func leadingFence(trimmedLine string) string {
 	for count < len(trimmedLine) && trimmedLine[count] == '`' {
 		count++
 	}
+
 	return trimmedLine[:count]
 }

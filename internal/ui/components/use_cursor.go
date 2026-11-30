@@ -18,9 +18,11 @@ func ClampCursor(cur, count int) int {
 	if count <= 0 || cur < 0 {
 		return 0
 	}
+
 	if cur >= count {
 		return count - 1
 	}
+
 	return cur
 }
 
@@ -28,6 +30,7 @@ func ClampCursor(cur, count int) int {
 // navigation keys (up/k/ctrl+p and down/j/ctrl+n).
 func StepCursor(cur, count int, k event.KeyEvent) (next int, handled bool) {
 	cur = ClampCursor(cur, count)
+
 	switch {
 	case k.MatchString("up", "k", "ctrl+p"):
 		return max(0, cur-1), true
@@ -35,6 +38,7 @@ func StepCursor(cur, count int, k event.KeyEvent) (next int, handled bool) {
 		if count > 0 {
 			return min(count-1, cur+1), true
 		}
+
 		return 0, true
 	default:
 		return cur, false
@@ -61,6 +65,7 @@ func UseCursor(count, initial int) Cursor {
 			if handled && next != idx {
 				setRaw(next)
 			}
+
 			return handled
 		},
 	}

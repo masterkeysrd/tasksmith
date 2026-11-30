@@ -137,6 +137,7 @@ func (s *Store) GetStream() StreamState {
 	s.conversation.mu.Lock()
 	defer s.conversation.mu.Unlock()
 	s.conversation.flushFrameLocked()
+
 	return s.stream.Get()
 }
 
@@ -307,6 +308,7 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 				if snapshot.Session != nil {
 					snapshot.Session.Context = c
 				}
+
 				return snapshot
 			})
 		},
@@ -347,6 +349,7 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 		onError:           s.AppendError,
 		onRefreshWarnings: s.RefreshWorkspaceWarnings,
 	}
+
 	return acc
 }
 
@@ -460,6 +463,7 @@ func (acc *conversationAccumulator) promotePendingUserLocked() {
 	}
 	u := acc.pendingUser
 	acc.pendingUser = nil
+
 	var text string
 	if len(u.Parts) > 0 && u.Parts[0].Text != nil {
 		text = u.Parts[0].Text.Text
@@ -481,6 +485,7 @@ func (acc *conversationAccumulator) resolvePendingUserLocked() {
 	if acc.pendingUser == nil {
 		return
 	}
+
 	if acc.pendingCommandID != "" && acc.pendingUser.SourceID == acc.pendingCommandID {
 		acc.pendingCommand = ""
 		acc.pendingCommandID = ""
@@ -493,24 +498,30 @@ func (acc *conversationAccumulator) messageID(sourceID, draftID string) string {
 		acc.nextDraft++
 		return "stream:" + acc.sessionID + ":" + strconv.FormatUint(acc.nextDraft, 10)
 	}
+
 	if id, ok := acc.identities[sourceID]; ok {
 		return id
 	}
+
 	if draftID == "" {
 		draftID = sourceID
 	}
 	acc.identities[sourceID] = draftID
+
 	return draftID
 }
 
 func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]api.Attachment) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	var attachments []api.Attachment
 	if len(atts) > 0 && len(atts[0]) > 0 {
 		attachments = slices.Clone(atts[0])
 	}
-	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion || acc.status == StreamWaitingPlanReview {
+
+	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion ||
+		acc.status == StreamWaitingPlanReview {
 		if !slices.ContainsFunc(acc.queue, func(item api.QueueItem) bool { return item.ID == id }) {
 			acc.queue = append(acc.queue, api.QueueItem{
 				ID:   id,
@@ -531,6 +542,7 @@ func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]ap
 			})
 		}
 		acc.publishLocked()
+
 		return
 	}
 	acc.status = StreamRunning
@@ -555,15 +567,19 @@ func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]ap
 func (acc *conversationAccumulator) setPendingUserAttachments(id string, atts []api.Attachment) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+
 	if acc.pendingUser != nil && acc.pendingUser.ID == id {
 		acc.pendingUser.Attachments = slices.Clone(atts)
 		acc.publishLocked()
+
 		return
 	}
+
 	for i := range acc.queue {
 		if acc.queue[i].ID == id && acc.queue[i].Message != nil {
 			acc.queue[i].Message.Attachments = slices.Clone(atts)
 			acc.publishLocked()
+
 			return
 		}
 	}
@@ -572,7 +588,9 @@ func (acc *conversationAccumulator) setPendingUserAttachments(id string, atts []
 func (acc *conversationAccumulator) addPendingCommand(id, cmd string) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
-	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion || acc.status == StreamWaitingPlanReview {
+
+	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion ||
+		acc.status == StreamWaitingPlanReview {
 		if !slices.ContainsFunc(acc.queue, func(item api.QueueItem) bool { return item.ID == id }) {
 			acc.queue = append(acc.queue, api.QueueItem{
 				ID:        id,
@@ -582,6 +600,7 @@ func (acc *conversationAccumulator) addPendingCommand(id, cmd string) {
 			})
 		}
 		acc.publishLocked()
+
 		return
 	}
 	acc.status = StreamRunning
@@ -595,15 +614,18 @@ func (acc *conversationAccumulator) cancelPendingUser(id string, err error) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
 	wasPending := false
+
 	if acc.pendingUser != nil && acc.pendingUser.ID == id {
 		acc.pendingUser = nil
 		wasPending = true
 	}
+
 	if acc.pendingCommandID == id {
 		acc.pendingCommand = ""
 		acc.pendingCommandID = ""
 		wasPending = true
 	}
+
 	acc.queue = slices.DeleteFunc(acc.queue, func(item api.QueueItem) bool {
 		return item.ID == id
 	})

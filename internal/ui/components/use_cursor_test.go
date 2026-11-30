@@ -134,6 +134,7 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 			if cursor.HandleKey(k) {
 				return
 			}
+
 			switch {
 			case k.MatchString("0"):
 				cursor.Set(0)
@@ -141,10 +142,12 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 				cursor.Move(2)
 			}
 		})
+
 		return trail.Text(fmt.Sprintf("index=%d", cursor.Index))
 	})
 
 	env := testutils.NewEnv(t, 40, 8)
+
 	out := env.Render(harness(harnessProps{count: 4, initial: 1}))
 	if !strings.Contains(out, "index=1") {
 		t.Fatalf("expected initial index=1, got:\n%s", out)

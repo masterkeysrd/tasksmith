@@ -44,7 +44,8 @@ const DefaultSearchEndpoint = "https://html.duckduckgo.com/html/"
 
 // searchUserAgent mimics a desktop browser because search endpoints serve
 // truncated or challenge pages to obviously scripted clients.
-const searchUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+const searchUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML," +
+	" like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 // SearchRequest configures an outbound web search via [Std.Search].
 type SearchRequest struct {
@@ -99,8 +100,10 @@ func (s *Std) Search(ctx context.Context, req SearchRequest) (*SearchResult, err
 	if override := strings.TrimSpace(req.Endpoint); override != "" {
 		endpoint = override
 	}
+
 	parsedEndpoint, err := url.Parse(endpoint)
-	if err != nil || (parsedEndpoint.Scheme != "http" && parsedEndpoint.Scheme != "https") || parsedEndpoint.Host == "" {
+	if err != nil || (parsedEndpoint.Scheme != "http" && parsedEndpoint.Scheme != "https") ||
+		parsedEndpoint.Host == "" {
 		return nil, fmt.Errorf("%w: search endpoint %q must be an absolute http(s) URL", ErrInvalidArgument, endpoint)
 	}
 
@@ -108,6 +111,7 @@ func (s *Std) Search(ctx context.Context, req SearchRequest) (*SearchResult, err
 	if limit <= 0 {
 		limit = DefaultSearchLimit
 	}
+
 	if limit > MaxSearchLimit {
 		limit = MaxSearchLimit
 	}
@@ -130,10 +134,12 @@ func (s *Std) Search(ctx context.Context, req SearchRequest) (*SearchResult, err
 	httpReq.Header.Set("Upgrade-Insecure-Requests", "1")
 
 	start := time.Now()
+
 	resp, err := s.searchClient.Do(httpReq)
 	if err != nil {
 		return nil, err
 	}
+
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
@@ -146,6 +152,7 @@ func (s *Std) Search(ctx context.Context, req SearchRequest) (*SearchResult, err
 	if err != nil {
 		return nil, err
 	}
+
 	if int64(len(body)) > MaxSearchResponseBytes {
 		return nil, fmt.Errorf("%w: %d byte limit", ErrSearchResponseTooLarge, MaxSearchResponseBytes)
 	}
@@ -179,5 +186,6 @@ func resolveSearchEndpoint(endpoint string) string {
 	if trimmed := strings.TrimSpace(endpoint); trimmed != "" {
 		return trimmed
 	}
+
 	return DefaultSearchEndpoint
 }

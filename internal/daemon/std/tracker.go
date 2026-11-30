@@ -44,6 +44,7 @@ func cleanTrackerPath(path string) string {
 	if trimmed == "" || trimmed == "." {
 		return "."
 	}
+
 	return filepath.ToSlash(filepath.Clean(trimmed))
 }
 
@@ -60,6 +61,7 @@ func (t *MemoryTracker) LastHash(path string) (string, bool) {
 	if !ok || state.hash == "" {
 		return "", false
 	}
+
 	return state.hash, true
 }
 
@@ -78,6 +80,7 @@ func (t *MemoryTracker) LastContent(path string) ([]byte, bool) {
 	}
 	cp := make([]byte, len(state.content))
 	copy(cp, state.content)
+
 	return cp, true
 }
 
@@ -85,6 +88,7 @@ func (t *MemoryTracker) LastContent(path string) ([]byte, bool) {
 // one change recorded via RecordChange.
 func (t *MemoryTracker) TrackedPaths() []string {
 	t.mu.RLock()
+
 	paths := make([]string, 0, len(t.files))
 	for p, state := range t.files {
 		if state.changed {
@@ -94,6 +98,7 @@ func (t *MemoryTracker) TrackedPaths() []string {
 	t.mu.RUnlock()
 
 	sort.Strings(paths)
+
 	return paths
 }
 
@@ -103,6 +108,7 @@ func (t *MemoryTracker) RecentPaths() []string {
 	defer t.mu.RUnlock()
 	out := make([]string, len(t.recent))
 	copy(out, t.recent)
+
 	return out
 }
 
@@ -112,12 +118,14 @@ func updateMRU(recent []string, path string) []string {
 	if path == "" || path == "." {
 		return recent
 	}
+
 	capHint := maxRecentPaths
 	if len(recent) < maxRecentPaths {
 		capHint = len(recent) + 1
 	}
 
 	out := make([]string, 0, capHint)
+
 	out = append(out, path)
 	for _, p := range recent {
 		if p != path {
@@ -127,6 +135,7 @@ func updateMRU(recent []string, path string) []string {
 			}
 		}
 	}
+
 	return out
 }
 
@@ -145,6 +154,7 @@ func (t *MemoryTracker) RecordRead(ctx context.Context, path, hash string) error
 	t.files[key] = state
 	t.recent = updateMRU(t.recent, key)
 	t.mu.Unlock()
+
 	return nil
 }
 
@@ -155,26 +165,32 @@ func (t *MemoryTracker) RecordChange(ctx context.Context, change *FileChange) er
 	if change == nil {
 		return fmt.Errorf("%w: file change cannot be nil", ErrInvalidArgument)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
 	key := cleanTrackerPath(change.Path)
+
 	change.Path = key
 	if sc, ok := scope.From(ctx); ok && change.Source == api.SourceAgent {
 		if change.TurnID == "" {
 			change.TurnID = sc.TurnID
 		}
+
 		if change.MessageID == "" {
 			change.MessageID = sc.MessageID
 		}
+
 		if change.ToolCallID == "" {
 			change.ToolCallID = sc.ToolCallID
 		}
+
 		if change.Tool == "" {
 			change.Tool = sc.ToolName
 		}
 	}
+
 	if change.ID == "" {
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -182,6 +198,7 @@ func (t *MemoryTracker) RecordChange(ctx context.Context, change *FileChange) er
 		}
 		change.ID = id.String()
 	}
+
 	if change.Timestamp.IsZero() {
 		change.Timestamp = time.Now().UTC()
 	}
@@ -189,6 +206,7 @@ func (t *MemoryTracker) RecordChange(ctx context.Context, change *FileChange) er
 	stored := cloneFileChange(*change)
 
 	t.mu.Lock()
+
 	t.changes = append(t.changes, stored)
 	if stored.Kind == api.KindDeleted || stored.AfterHash == "" {
 		t.files[key] = trackedState{
@@ -210,17 +228,20 @@ func (t *MemoryTracker) RecordChange(ctx context.Context, change *FileChange) er
 	}
 	t.recent = updateMRU(t.recent, key)
 	t.mu.Unlock()
+
 	return nil
 }
 
 // Changes returns a chronological copy of all recorded [FileChange] entries.
 func (t *MemoryTracker) Changes() []FileChange {
 	t.mu.RLock()
+
 	out := make([]FileChange, len(t.changes))
 	for i, c := range t.changes {
 		out[i] = cloneFileChange(c)
 	}
 	t.mu.RUnlock()
+
 	return out
 }
 
@@ -231,12 +252,14 @@ func (t *MemoryTracker) ChangesForPath(path string) []FileChange {
 
 	t.mu.RLock()
 	var out []FileChange
+
 	for _, c := range t.changes {
 		if c.Path == key {
 			out = append(out, cloneFileChange(c))
 		}
 	}
 	t.mu.RUnlock()
+
 	return out
 }
 
@@ -246,10 +269,12 @@ func cloneFileChange(c FileChange) FileChange {
 		copy(cp, c.BeforeContent)
 		c.BeforeContent = cp
 	}
+
 	if c.AfterContent != nil {
 		cp := make([]byte, len(c.AfterContent))
 		copy(cp, c.AfterContent)
 		c.AfterContent = cp
 	}
+
 	return c
 }

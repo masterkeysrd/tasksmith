@@ -80,12 +80,14 @@ func (r *Registry) handleMCP(args []string) error {
 			return fmt.Errorf("/mcp %s requires a server name (usage: /mcp %s <name>)", args[0], args[0])
 		}
 		enqueueMCPBrowserAuth(r.store, strings.TrimSpace(args[1]))
+
 		return nil
 	case args[0] == "restart":
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return fmt.Errorf("/mcp %s requires a server name (usage: /mcp %s <name>)", args[0], args[0])
 		}
 		restartMCPServerFromCommand(r.store, strings.TrimSpace(args[1]))
+
 		return nil
 	default:
 		return fmt.Errorf("unknown /mcp subcommand %q (expected auth or restart, or run /mcp to browse)", args[0])
@@ -101,6 +103,7 @@ func restartMCPServerFromCommand(st *store.Store, name string) {
 	goMCPBackground(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), mcpRestartTimeout)
 		defer cancel()
+
 		message, ok := restartMCPServer(st, ctx, name, nil)
 		if ok {
 			st.AppendOutput(message)
@@ -118,18 +121,22 @@ func restartMCPServer(st *store.Store, ctx context.Context, name string, notice 
 	if notice == nil {
 		notice = func(string) {}
 	}
+
 	c := st.Client()
 	if c == nil {
 		failure := "No daemon connection; cannot restart " + name
 		notice(failure)
+
 		return failure, false
 	}
 	notice("Restarting " + name + "…")
+
 	server, err := c.RestartMCP(ctx, name)
 	if err != nil {
 		failure := "Failed to restart " + name + ": " + api.CleanMCPError(err.Error())
 		notice(failure)
 		_, _ = refreshMCPServers(st, ctx)
+
 		return failure, false
 	}
 	// The status wording matches the list row, so a completion message and
@@ -137,6 +144,7 @@ func restartMCPServer(st *store.Store, ctx context.Context, name string, notice 
 	done := fmt.Sprintf("Restarted %s — %s.", name, mcpStatusLabel(server.Status))
 	notice(done)
 	_, _ = refreshMCPServers(st, ctx)
+
 	return done, true
 }
 
@@ -149,6 +157,7 @@ func mcpStaticAuthInstruction(err error) string {
 	if !errors.As(err, &apiErr) || apiErr.Code != api.ErrCodeMCPAuthStatic {
 		return ""
 	}
+
 	return strings.TrimSpace(apiErr.Message)
 }
 
@@ -185,6 +194,7 @@ func mcpStartAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutc
 			LeavesBrowser: true,
 		}
 	}
+
 	auth, err := c.AuthenticateMCP(ctx, name)
 	if err != nil {
 		_, _ = refreshMCPServers(st, ctx)
@@ -193,26 +203,35 @@ func mcpStartAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutc
 		if instruction := mcpStaticAuthInstruction(err); instruction != "" {
 			return mcpAuthOutcome{Message: instruction, Settled: true, Failed: true}
 		}
+
 		return mcpAuthOutcome{
 			Message: "Failed to start authorization for " + name + ": " + api.CleanMCPError(err.Error()),
 			Settled: true,
 			Failed:  true,
 		}
 	}
+
 	if auth.AuthURL == "" {
 		_, _ = refreshMCPServers(st, ctx)
+
 		return mcpAuthOutcome{
-			Message:       fmt.Sprintf("%s needs no interactive authorization — %s.", name, mcpStatusLabel(auth.Status)),
+			Message: fmt.Sprintf(
+				"%s needs no interactive authorization — %s.",
+				name,
+				mcpStatusLabel(auth.Status),
+			),
 			Settled:       true,
 			LeavesBrowser: true,
 		}
 	}
+
 	if mcpLaunchAuthURL(auth.AuthURL) {
 		return mcpAuthOutcome{
 			AuthURL: auth.AuthURL,
 			Message: "Opened the authorization page for " + name + "; waiting for it to finish…",
 		}
 	}
+
 	return mcpAuthOutcome{
 		AuthURL: auth.AuthURL,
 		Message: "Open this URL to authorize " + name + ": " + auth.AuthURL,
@@ -228,10 +247,12 @@ func mcpCheckAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutc
 	if err != nil {
 		return mcpAuthOutcome{Message: "Still waiting for " + name + " authorization: " + err.Error()}
 	}
+
 	for _, server := range updated {
 		if server.Name != name {
 			continue
 		}
+
 		switch server.Status {
 		case api.MCPStatusConnected:
 			return mcpAuthOutcome{
@@ -247,6 +268,7 @@ func mcpCheckAuth(st *store.Store, ctx context.Context, name string) mcpAuthOutc
 			}
 		}
 	}
+
 	return mcpAuthOutcome{}
 }
 
@@ -267,6 +289,7 @@ func mcpSubmitAuthCallback(st *store.Store, ctx context.Context, name, callbackU
 			Failed:  true,
 		}
 	}
+
 	if err := c.CompleteMCPAuth(ctx, name, api.MCPAuthCallbackRequest{CallbackURL: callbackURL}); err != nil {
 		// A structured answer means the daemon understood the paste and refused it,
 		// usually because no authorization is open any more. Waiting would only end
@@ -279,8 +302,12 @@ func mcpSubmitAuthCallback(st *store.Store, ctx context.Context, name, callbackU
 				Failed:  true,
 			}
 		}
-		return mcpAuthOutcome{Message: "Could not reach the daemon to submit the callback: " + api.CleanMCPError(err.Error())}
+
+		return mcpAuthOutcome{
+			Message: "Could not reach the daemon to submit the callback: " + api.CleanMCPError(err.Error()),
+		}
 	}
+
 	return mcpAuthOutcome{Message: "Callback received; finishing authorization for " + name + "…"}
 }
 
@@ -318,6 +345,7 @@ func (t mcpTarget) ref() string {
 	if t.kind == mcpTargetResource {
 		return mcpResourceRefPrefix + t.server.Name + ":" + t.uri
 	}
+
 	return mcpPromptRefPrefix + t.server.Name + ":" + t.name
 }
 
@@ -327,8 +355,10 @@ func (t mcpTarget) label() string {
 		if t.name != "" && t.name != t.uri {
 			return t.name
 		}
+
 		return t.uri
 	}
+
 	return t.name
 }
 
@@ -338,6 +368,7 @@ func (t mcpTarget) slotValue() string {
 	if t.kind == mcpTargetResource {
 		return "resource:" + t.server.Name + ":" + t.uri
 	}
+
 	return "prompt:" + t.server.Name + ":" + t.name
 }
 
@@ -347,10 +378,12 @@ func parseMCPSlotValue(value string) (serverName string, kind mcpTargetKind, ite
 	if !found {
 		return "", "", "", false
 	}
+
 	serverName, item, found = strings.Cut(rest, ":")
 	if !found || serverName == "" || item == "" {
 		return "", "", "", false
 	}
+
 	switch kindPart {
 	case "prompt":
 		return serverName, mcpTargetPrompt, item, true
@@ -383,10 +416,12 @@ func parseMCPRef(text string) (serverName string, kind mcpTargetKind, item strin
 	if !found || strings.TrimSpace(serverName) == "" {
 		return "", "", "", "", false
 	}
+
 	item, remainder, _ = strings.Cut(rest, " ")
 	if strings.TrimSpace(item) == "" {
 		return "", "", "", "", false
 	}
+
 	return strings.TrimSpace(serverName), kind, item, remainder, true
 }
 
@@ -396,6 +431,7 @@ func mcpTargetFor(servers []api.MCPServer, serverName string, kind mcpTargetKind
 		if !strings.EqualFold(server.Name, serverName) {
 			continue
 		}
+
 		switch kind {
 		case mcpTargetPrompt:
 			for _, p := range server.Prompts {
@@ -406,12 +442,20 @@ func mcpTargetFor(servers []api.MCPServer, serverName string, kind mcpTargetKind
 		case mcpTargetResource:
 			for _, res := range server.Resources {
 				if res.URI == item {
-					return mcpTarget{server: server, kind: kind, name: res.Name, uri: res.URI, allowed: res.Allowed}, true
+					return mcpTarget{
+						server:  server,
+						kind:    kind,
+						name:    res.Name,
+						uri:     res.URI,
+						allowed: res.Allowed,
+					}, true
 				}
 			}
 		}
+
 		return mcpTarget{}, false
 	}
+
 	return mcpTarget{}, false
 }
 
@@ -431,6 +475,7 @@ func findMCPRefs(text string) []mcpRefSpan {
 			continue
 		}
 		prefix := ""
+
 		switch {
 		case strings.HasPrefix(text[i:], "/mcp:"):
 			prefix = "/mcp:"
@@ -449,6 +494,7 @@ func findMCPRefs(text string) []mcpRefSpan {
 			i = end - 1
 		}
 	}
+
 	return spans
 }
 
@@ -461,11 +507,15 @@ func isMCPSpace(b byte) bool {
 // typed alongside it is preserved. It reports whether the line referenced a
 // known server, and fails when the reference names an item that server does not
 // offer, because silently forwarding a broken reference wastes a turn.
-func resolveMCPSubmission(st *store.Store, text string) (target mcpTarget, remainder string, referenced bool, err error) {
+func resolveMCPSubmission(
+	st *store.Store,
+	text string,
+) (target mcpTarget, remainder string, referenced bool, err error) {
 	spans := findMCPRefs(text)
 	if len(spans) == 0 {
 		return mcpTarget{}, "", false, nil
 	}
+
 	var servers []api.MCPServer
 	if cached := st.GetApp().MCPServers; cached != nil {
 		servers = *cached
@@ -476,45 +526,65 @@ func resolveMCPSubmission(st *store.Store, text string) (target mcpTarget, remai
 		// server is an allowed @mcp: resource (which requires no interactive prompt
 		// or confirmation and binds cleanly as AttachmentMCP).
 		var knownAllowed int
+
 		for _, sp := range spans {
 			sName, kind, item, _, ok := parseMCPRef(text[sp.start:sp.end])
 			if !ok {
 				continue
 			}
 			known := false
+
 			for _, srv := range servers {
 				if strings.EqualFold(srv.Name, sName) {
 					known = true
 					break
 				}
 			}
+
 			if !known {
 				continue
 			}
+
 			if kind != mcpTargetResource {
-				return mcpTarget{}, "", true, fmt.Errorf("run one MCP reference at a time (found %d in this message)", len(spans))
+				return mcpTarget{}, "", true, fmt.Errorf(
+					"run one MCP reference at a time (found %d in this message)",
+					len(spans),
+				)
 			}
+
 			resTarget, found := mcpTargetFor(servers, sName, kind, item)
 			if !found {
-				return mcpTarget{}, "", true, fmt.Errorf("MCP resource %q was not found on server %q (run /mcp to inspect it)", item, sName)
+				return mcpTarget{}, "", true, fmt.Errorf(
+					"MCP resource %q was not found on server %q (run /mcp to inspect it)",
+					item,
+					sName,
+				)
 			}
+
 			if !resTarget.allowed {
-				return mcpTarget{}, "", true, fmt.Errorf("run one MCP reference at a time (found %d in this message)", len(spans))
+				return mcpTarget{}, "", true, fmt.Errorf(
+					"run one MCP reference at a time (found %d in this message)",
+					len(spans),
+				)
 			}
 			knownAllowed++
 		}
+
 		if knownAllowed == 0 {
 			return mcpTarget{}, "", false, nil
 		}
+
 		return mcpTarget{kind: mcpTargetResource, allowed: true, rawText: text}, text, true, nil
 	}
 
 	span := spans[0]
+
 	serverName, kind, item, _, ok := parseMCPRef(text[span.start:span.end])
 	if !ok {
 		return mcpTarget{}, "", false, nil
 	}
 	serverKnown := false
+
 	for _, server := range servers {
 		if strings.EqualFold(server.Name, serverName) {
 			serverKnown = true
@@ -526,19 +596,27 @@ func resolveMCPSubmission(st *store.Store, text string) (target mcpTarget, remai
 	if !serverKnown {
 		return mcpTarget{}, "", false, nil
 	}
+
 	target, found := mcpTargetFor(servers, serverName, kind, item)
 	if !found {
 		noun := "prompt"
 		if kind == mcpTargetResource {
 			noun = "resource"
 		}
-		return mcpTarget{}, "", true, fmt.Errorf("MCP %s %q was not found on server %q (run /mcp to inspect it)", noun, item, serverName)
+
+		return mcpTarget{}, "", true, fmt.Errorf(
+			"MCP %s %q was not found on server %q (run /mcp to inspect it)",
+			noun,
+			item,
+			serverName,
+		)
 	}
 	target.rawText = text
 	remainder = strings.TrimSpace(strings.Join([]string{
 		strings.TrimSpace(text[:span.start]),
 		strings.TrimSpace(text[span.end:]),
 	}, " "))
+
 	return target, remainder, true, nil
 }
 
@@ -549,28 +627,34 @@ func resolveMCPSubmission(st *store.Store, text string) (target mcpTarget, remai
 func (r *Registry) SubmitMCPReference(text string, attachments ...api.Attachment) bool {
 	if strings.HasPrefix(text, MCPRefPrefix) {
 		ref := strings.Fields(text)[0]
+
 		server, kind, item, _, ok := parseMCPRef(ref)
 		if servers := r.store.GetApp().MCPServers; ok && servers != nil {
 			if target, found := mcpTargetFor(*servers, server, kind, item); found && !target.allowed {
 				target.attachments = attachments
 				target.rawText = text
 				confirmMCPSubmission(r.store, target, strings.TrimSpace(strings.TrimPrefix(text, ref)))
+
 				return true
 			}
 		}
 		r.store.Send(text, attachments...)
+
 		return true
 	}
+
 	target, remainder, referenced, err := resolveMCPSubmission(r.store, text)
 	if err != nil {
 		r.store.AppendError("MCP", err.Error())
 		return true
 	}
+
 	if !referenced {
 		return false
 	}
 	target.attachments = attachments
 	confirmMCPSubmission(r.store, target, remainder)
+
 	return true
 }
 
@@ -581,11 +665,13 @@ func mcpProhibitedMessage(target mcpTarget) string {
 	if target.kind == mcpTargetResource {
 		section = "spec.policies.resources"
 	}
+
 	path := strings.TrimSpace(target.server.Path)
 	if path == "" {
 		path = "the server manifest"
 	}
 	kind := string(target.kind)
+
 	return fmt.Sprintf("MCP %s '%s' is prohibited by %s in %s.", kind, target.label(), section, path)
 }
 
@@ -598,9 +684,14 @@ func mcpEnableManifestReason(server api.MCPServer) string {
 	if strings.TrimSpace(server.Path) == "" {
 		return "This server has no manifest path to update."
 	}
-	if scope := strings.ToLower(strings.TrimSpace(server.Scope)); scope != "" && scope != "workspace" && scope != "project" {
+
+	if scope := strings.ToLower(
+		strings.TrimSpace(server.Scope),
+	); scope != "" && scope != "workspace" &&
+		scope != "project" {
 		return "Only a workspace-scoped manifest can be edited; this server comes from " + server.Scope + " scope."
 	}
+
 	return ""
 }
 
@@ -611,6 +702,7 @@ func mcpPromptNeedsArgs(target mcpTarget) bool {
 			return len(p.Arguments) > 0
 		}
 	}
+
 	return false
 }
 
@@ -621,12 +713,15 @@ func mcpPromptArgsTemplate(target mcpTarget) string {
 		if p.Name != target.name || len(p.Arguments) == 0 {
 			continue
 		}
+
 		entries := make([]string, 0, len(p.Arguments))
 		for _, arg := range p.Arguments {
 			entries = append(entries, fmt.Sprintf("%q: %q", arg.Name, ""))
 		}
+
 		return "{" + strings.Join(entries, ", ") + "}"
 	}
+
 	return "{}"
 }
 
@@ -637,19 +732,23 @@ func mcpPromptArgsDescription(target mcpTarget) string {
 		if p.Name != target.name || len(p.Arguments) == 0 {
 			continue
 		}
+
 		parts := make([]string, 0, len(p.Arguments))
 		for _, arg := range p.Arguments {
 			name := arg.Name
 			if arg.Required {
 				name += " (required)"
 			}
+
 			if arg.Description != "" {
 				name += " — " + arg.Description
 			}
 			parts = append(parts, name)
 		}
+
 		return "Arguments as a JSON object. " + strings.Join(parts, "; ")
 	}
+
 	return "Arguments as a JSON object."
 }
 
@@ -660,21 +759,26 @@ func parseMCPPromptArgs(target mcpTarget, raw string) (map[string]string, error)
 	if trimmed == "" {
 		return nil, nil
 	}
+
 	if strings.HasPrefix(trimmed, "{") {
 		var args map[string]string
 		if err := json.Unmarshal([]byte(trimmed), &args); err != nil {
 			return nil, fmt.Errorf("arguments must be a JSON object of string values: %v", err)
 		}
+
 		return args, nil
 	}
+
 	for _, p := range target.server.Prompts {
 		if p.Name != target.name {
 			continue
 		}
+
 		if len(p.Arguments) == 1 {
 			return map[string]string{p.Arguments[0].Name: trimmed}, nil
 		}
 	}
+
 	return nil, fmt.Errorf("arguments must be a JSON object of string values")
 }
 
@@ -686,6 +790,7 @@ func submitMCPPrompt(st *store.Store, target mcpTarget, suffix string) {
 		st.Send(target.rawText, target.attachments...)
 		return
 	}
+
 	c := st.Client()
 	if c == nil {
 		st.AppendError("MCP", "No daemon connection; cannot run MCP prompt "+target.ref())
@@ -694,8 +799,10 @@ func submitMCPPrompt(st *store.Store, target mcpTarget, suffix string) {
 	release := st.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
 		defer release()
+
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+
 		resp, err := c.GetMCPPrompt(ctx, target.server.Name, target.name, api.MCPPromptRequest{
 			Args:            target.args,
 			AllowProhibited: !target.allowed,
@@ -705,19 +812,23 @@ func submitMCPPrompt(st *store.Store, target mcpTarget, suffix string) {
 			return
 		}
 		var promptBuilder strings.Builder
+
 		for _, msg := range resp.Messages {
 			if strings.TrimSpace(msg.Text) == "" {
 				continue
 			}
+
 			if promptBuilder.Len() > 0 {
 				promptBuilder.WriteString("\n\n")
 			}
 			promptBuilder.WriteString(msg.Text)
 		}
+
 		if promptBuilder.Len() == 0 {
 			st.AppendError("MCP", "MCP prompt "+target.ref()+" rendered no messages.")
 			return
 		}
+
 		text := promptBuilder.String()
 		if trimmed := strings.TrimSpace(suffix); trimmed != "" {
 			text += "\n\n" + trimmed
@@ -734,6 +845,7 @@ func attachMCPResource(st *store.Store, target mcpTarget, _ string) {
 	if msgText == "" {
 		msgText = target.ref()
 	}
+
 	atts := slices.Clone(target.attachments)
 	if target.server.Name != "" && target.uri != "" {
 		att := api.Attachment{
@@ -743,12 +855,15 @@ func attachMCPResource(st *store.Store, target mcpTarget, _ string) {
 			AllowProhibited: !target.allowed,
 		}
 		replaced := false
+
 		for i := range atts {
-			if atts[i].Kind == api.AttachmentMCP && (atts[i].Ref == att.Ref || strings.EqualFold(atts[i].Target, att.Target)) {
+			if atts[i].Kind == api.AttachmentMCP &&
+				(atts[i].Ref == att.Ref || strings.EqualFold(atts[i].Target, att.Target)) {
 				atts[i] = att
 				replaced = true
 			}
 		}
+
 		if !replaced {
 			atts = append(atts, att)
 		}
@@ -788,17 +903,25 @@ func enableMCPPolicyAndRun(st *store.Store, target mcpTarget, suffix string) {
 	release := st.RetainClipboardMedia(target.attachments)
 	goMCPBackground(func() {
 		defer release()
+
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
+
 		value := target.name
 		if target.kind == mcpTargetResource {
 			value = target.uri
 		}
+
 		kind := api.MCPAllowPolicyKindPrompt
 		if target.kind == mcpTargetResource {
 			kind = api.MCPAllowPolicyKindResource
 		}
-		if _, err := c.AllowMCPPolicy(ctx, target.server.Name, api.MCPAllowPolicyRequest{Kind: kind, Value: value}); err != nil {
+
+		if _, err := c.AllowMCPPolicy(
+			ctx,
+			target.server.Name,
+			api.MCPAllowPolicyRequest{Kind: kind, Value: value},
+		); err != nil {
 			st.AppendError("MCP", "Failed to enable "+target.label()+" in "+target.server.Path+": "+err.Error())
 			return
 		}
@@ -819,6 +942,7 @@ func completeMCPSubcommands(ctx context.Context, _ autocomplete.Request) ([]auto
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	return []autocomplete.Candidate{
 		{Value: "auth", Label: "auth", Description: "Authorize an MCP server in the browser"},
 		{Value: "restart", Label: "restart", Description: "Reconnect an MCP server and re-discover its tools"},
@@ -828,14 +952,19 @@ func completeMCPSubcommands(ctx context.Context, _ autocomplete.Request) ([]auto
 // completeMCPServerNames suggests server names for "/mcp auth <name>" and
 // "/mcp restart <name>". The status is part of the description so the user can
 // see at a glance whether a server even needs authorizing.
-func (r *Registry) completeMCPServerNames(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+func (r *Registry) completeMCPServerNames(
+	ctx context.Context,
+	_ autocomplete.Request,
+) ([]autocomplete.Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	candidates := make([]autocomplete.Candidate, 0, len(servers))
 	for _, server := range servers {
 		description := mcpStatusLabel(server.Status)
@@ -848,6 +977,7 @@ func (r *Registry) completeMCPServerNames(ctx context.Context, _ autocomplete.Re
 			Description: description,
 		})
 	}
+
 	return candidates, nil
 }
 
@@ -863,6 +993,7 @@ func (r *Registry) mcpServerNameSources() []autocomplete.Source {
 			Complete:  r.completeMCPServerNames,
 		})
 	}
+
 	return sources
 }
 
@@ -872,13 +1003,16 @@ func fetchMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, err
 	if cached := st.GetApp().MCPServers; cached != nil && len(*cached) > 0 {
 		return *cached, nil
 	}
+
 	c := st.Client()
 	if c == nil {
 		return nil, nil
 	}
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	servers, err := c.ListMCPs(ctx)
 	if err != nil {
 		return nil, err
@@ -886,6 +1020,7 @@ func fetchMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, err
 	// A cancelled publish only means the cache stays as it was; the listing is
 	// still the right answer for the caller that asked.
 	_ = publishMCPServers(st, ctx, servers)
+
 	return servers, nil
 }
 
@@ -901,10 +1036,12 @@ var refreshMu sync.Mutex
 func publishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {
 	refreshMu.Lock()
 	defer refreshMu.Unlock()
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	st.SetWorkspaceMCPServers(servers)
+
 	return nil
 }
 
@@ -915,16 +1052,20 @@ func refreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, e
 	if c == nil {
 		return nil, nil
 	}
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	servers, err := c.ListMCPs(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	if err := publishMCPServers(st, ctx, servers); err != nil {
 		return nil, err
 	}
+
 	return servers, nil
 }
 
@@ -934,17 +1075,20 @@ func (r *Registry) completeMCPPrompts(ctx context.Context, _ autocomplete.Reques
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}
 	var candidates []autocomplete.Candidate
+
 	for _, server := range servers {
 		for _, prompt := range server.Prompts {
 			target := mcpTarget{server: server, kind: mcpTargetPrompt, name: prompt.Name, allowed: prompt.Allowed}
 			// Value and InsertText carry the reference body only; the badge is
 			// display text, so it belongs in Label alone.
 			body := server.Name + ":" + prompt.Name
+
 			label := body
 			if !prompt.Allowed {
 				label += " [Prohibited]"
@@ -960,6 +1104,7 @@ func (r *Registry) completeMCPPrompts(ctx context.Context, _ autocomplete.Reques
 			})
 		}
 	}
+
 	return candidates, nil
 }
 
@@ -969,19 +1114,29 @@ func (r *Registry) completeMCPResources(ctx context.Context, _ autocomplete.Requ
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	servers, err := fetchMCPServers(r.store, ctx)
 	if err != nil {
 		return nil, err
 	}
 	var candidates []autocomplete.Candidate
+
 	for _, server := range servers {
 		for _, resource := range server.Resources {
-			target := mcpTarget{server: server, kind: mcpTargetResource, name: resource.Name, uri: resource.URI, allowed: resource.Allowed}
+			target := mcpTarget{
+				server:  server,
+				kind:    mcpTargetResource,
+				name:    resource.Name,
+				uri:     resource.URI,
+				allowed: resource.Allowed,
+			}
 			body := server.Name + ":" + resource.URI
+
 			label := body
 			if !resource.Allowed {
 				label += " [Prohibited]"
 			}
+
 			description := resource.Description
 			if description == "" {
 				description = resource.MIMEType
@@ -995,6 +1150,7 @@ func (r *Registry) completeMCPResources(ctx context.Context, _ autocomplete.Requ
 			})
 		}
 	}
+
 	return candidates, nil
 }
 
@@ -1006,6 +1162,7 @@ func openMCPAuthURL(url string) bool {
 	}
 	var name string
 	var args []string
+
 	switch runtime.GOOS {
 	case "darwin":
 		name, args = "open", []string{url}
@@ -1014,44 +1171,53 @@ func openMCPAuthURL(url string) bool {
 	default:
 		name, args = "xdg-open", []string{url}
 	}
+
 	if _, err := exec.LookPath(name); err != nil {
 		return false
 	}
+
 	cmd := exec.Command(name, args...)
 	if err := cmd.Start(); err != nil {
 		return false
 	}
 	// The launcher exits on its own; reaping it avoids a zombie process.
 	go func() { _ = cmd.Wait() }()
+
 	return true
 }
 
 func countAllowedTools(items []api.MCPToolSummary) int {
 	n := 0
+
 	for _, item := range items {
 		if item.Allowed {
 			n++
 		}
 	}
+
 	return n
 }
 
 func countAllowedPrompts(items []api.MCPPromptSummary) int {
 	n := 0
+
 	for _, item := range items {
 		if item.Allowed {
 			n++
 		}
 	}
+
 	return n
 }
 
 func countAllowedResources(items []api.MCPResourceSummary) int {
 	n := 0
+
 	for _, item := range items {
 		if item.Allowed {
 			n++
 		}
 	}
+
 	return n
 }

@@ -16,20 +16,24 @@ import (
 func writeManifest(t *testing.T, name, content string) *warp.MCP {
 	t.Helper()
 	dir := t.TempDir()
+
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	result, err := warp.Parse(path, content)
 	if err != nil {
 		t.Fatalf("warp.Parse(%s): %v", name, err)
 	}
+
 	def, ok := result.Resource.(*warp.MCP)
 	if !ok {
 		t.Fatalf("parsed resource is %T, want *warp.MCP", result.Resource)
 	}
 	def.Path = path
 	def.Directory = dir
+
 	return def
 }
 
@@ -56,9 +60,11 @@ func TestAllowPolicyItemRemovesExactExclude(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
+
 	if change.RemovedExclude != "delete_issue" {
 		t.Errorf("change = %+v, want removal of exclude delete_issue", change)
 	}
+
 	if change.Included {
 		t.Errorf("value must not also be added to include when no include list is active: %+v", change)
 	}
@@ -67,9 +73,11 @@ func TestAllowPolicyItemRemovesExactExclude(t *testing.T) {
 	if strings.Contains(updated, "delete_issue") {
 		t.Errorf("edited manifest still mentions delete_issue:\n%s", updated)
 	}
+
 	if !strings.Contains(updated, "close_*") {
 		t.Errorf("edited manifest must keep unrelated excludes:\n%s", updated)
 	}
+
 	if !strings.Contains(updated, "Blocking destructive operations.") {
 		t.Errorf("edited manifest must preserve comments:\n%s", updated)
 	}
@@ -78,9 +86,11 @@ func TestAllowPolicyItemRemovesExactExclude(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parse edited manifest: %v", err)
 	}
+
 	if !reloaded.AllowsTool("delete_issue") {
 		t.Error("delete_issue must be allowed after the edit")
 	}
+
 	if reloaded.AllowsTool("close_pull_request") {
 		t.Error("close_* must keep blocking close_pull_request")
 	}
@@ -107,6 +117,7 @@ func TestAllowPolicyItemAddsToActiveIncludeList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
+
 	if !change.Included {
 		t.Errorf("change = %+v, want value appended to include", change)
 	}
@@ -120,6 +131,7 @@ func TestAllowPolicyItemAddsToActiveIncludeList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parse edited manifest: %v", err)
 	}
+
 	if !reloaded.AllowsTool("write_issue") {
 		t.Error("write_issue must be allowed after the edit")
 	}
@@ -148,6 +160,7 @@ spec:
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
+
 	if change.RemovedExclude != "write_query" || !change.Included {
 		t.Errorf("change = %+v, want RemovedExclude=write_query and Included=true", change)
 	}
@@ -156,6 +169,7 @@ spec:
 	if err != nil {
 		t.Fatalf("re-parse edited manifest: %v", err)
 	}
+
 	if !reloaded.AllowsTool("write_query") {
 		t.Error("write_query must be allowed after removing from exclude and adding to include")
 	}
@@ -186,9 +200,11 @@ spec:
 	if !errors.Is(err, ErrNoSafePolicyEdit) {
 		t.Fatalf("AllowPolicyItem: got %v, want ErrNoSafePolicyEdit", err)
 	}
+
 	if !strings.Contains(err.Error(), "delete_*") {
 		t.Errorf("error must name the blocking pattern, got: %v", err)
 	}
+
 	if got := readFile(t, def.GetPath()); got != before {
 		t.Errorf("manifest must be untouched when no safe edit exists:\n%s", got)
 	}
@@ -202,9 +218,11 @@ func TestAllowPolicyItemAlreadyAllowedIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
+
 	if !change.Unchanged {
 		t.Errorf("change = %+v, want Unchanged", change)
 	}
+
 	if got := readFile(t, def.GetPath()); got != before {
 		t.Errorf("manifest must not be rewritten when the value is already allowed:\n%s", got)
 	}
@@ -238,9 +256,11 @@ Read the instructions below.
 	if strings.Contains(updated, "danger") {
 		t.Errorf("edited manifest still blocks the prompt:\n%s", updated)
 	}
+
 	if !strings.HasPrefix(updated, "---\n") {
 		t.Errorf("edited manifest must keep its front-matter fence:\n%s", updated)
 	}
+
 	if !strings.Contains(updated, "Read the instructions below.") {
 		t.Errorf("edited manifest must keep the markdown body:\n%s", updated)
 	}
@@ -249,6 +269,7 @@ Read the instructions below.
 	if err != nil {
 		t.Fatalf("re-parse edited manifest: %v", err)
 	}
+
 	if !reloaded.AllowsPrompt("danger") {
 		t.Error("danger prompt must be allowed after the edit")
 	}
@@ -256,18 +277,21 @@ Read the instructions below.
 
 func TestAllowPolicyItemRejectsReadOnlyManifests(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
+
 	def.Namespace = warp.NamespaceSystem
 	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
 		t.Errorf("built-in namespace: got %v, want ErrManifestReadOnly", err)
 	}
 
 	def = writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
+
 	def.Path = ""
 	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
 		t.Errorf("missing path: got %v, want ErrManifestReadOnly", err)
 	}
 
 	def = writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
+
 	def.Path = "relative/github.mcp.yaml"
 	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
 		t.Errorf("relative path: got %v, want ErrManifestReadOnly", err)
@@ -275,10 +299,12 @@ func TestAllowPolicyItemRejectsReadOnlyManifests(t *testing.T) {
 
 	def = writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 	def.Namespace = ""
+
 	def.Path = filepath.Join(filepath.Dir(def.GetPath()), "server.txt")
 	if err := os.WriteFile(def.Path, []byte("not a manifest"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
 		t.Errorf("unsupported extension: got %v, want ErrManifestReadOnly", err)
 	}
@@ -308,13 +334,16 @@ func TestAllowPolicyItemPreservesFileMode(t *testing.T) {
 	if err := os.Chmod(def.GetPath(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
+
 	info, err := os.Stat(def.GetPath())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("manifest mode = %o, want 600", info.Mode().Perm())
 	}
@@ -331,6 +360,7 @@ func TestPolicySectionNames(t *testing.T) {
 			t.Errorf("policySection(%q): %v", kind, err)
 			continue
 		}
+
 		if got != want {
 			t.Errorf("policySection(%q) = %q, want %q", kind, got, want)
 		}
@@ -339,9 +369,11 @@ func TestPolicySectionNames(t *testing.T) {
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return string(data)
 }

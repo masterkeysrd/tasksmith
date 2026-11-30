@@ -43,6 +43,7 @@ func formatBlockTag(tag string, attrs []tagAttr, body string) string {
 	sb.WriteString("\n</")
 	sb.WriteString(tag)
 	sb.WriteByte('>')
+
 	return sb.String()
 }
 
@@ -51,6 +52,7 @@ func formatInlineTag(tag string, attrs []tagAttr, body string) string {
 	sb.WriteByte('<')
 	sb.WriteString(tag)
 	writeTagAttrs(&sb, attrs)
+
 	if body == "" {
 		sb.WriteString(" />")
 		return sb.String()
@@ -60,6 +62,7 @@ func formatInlineTag(tag string, attrs []tagAttr, body string) string {
 	sb.WriteString("</")
 	sb.WriteString(tag)
 	sb.WriteByte('>')
+
 	return sb.String()
 }
 
@@ -84,13 +87,16 @@ func (r SystemReminder) Format() string {
 		if item == nil {
 			continue
 		}
+
 		if sec := item.FormatReminder(); sec != "" {
 			sections = append(sections, sec)
 		}
 	}
+
 	if len(sections) == 0 {
 		return ""
 	}
+
 	return "<system_reminders>\n" + strings.Join(sections, "\n\n") + "\n</system_reminders>"
 }
 
@@ -101,6 +107,7 @@ func (r SystemReminder) Message() *message.User {
 	if text == "" {
 		return nil
 	}
+
 	meta := map[string]any{
 		MetaSystemKind: SystemKindReminder,
 	}
@@ -110,6 +117,7 @@ func (r SystemReminder) Message() *message.User {
 	content := make(message.Content, 0, 1+len(r.ExtraBlocks))
 	content = append(content, &message.TextBlock{Text: text})
 	content = append(content, r.ExtraBlocks...)
+
 	return &message.User{
 		Base:    message.Base{Metadata: meta},
 		Content: content,
@@ -135,6 +143,7 @@ func (f FileReminder) FormatReminder() string {
 	if f.StartLine > 0 {
 		lines = fmt.Sprintf("%d-%d", f.StartLine, f.EndLine)
 	}
+
 	return formatBlockTag("context_file", []tagAttr{
 		{"ref", f.Ref},
 		{"path", cmp.Or(f.Path, f.Target)},
@@ -160,6 +169,7 @@ func (d DirectoryReminder) FormatReminder() string {
 		}
 		lines = append(lines, fmt.Sprintf("- %s (%s, %d bytes)", entry.Name, entryType, entry.Size))
 	}
+
 	content := strings.Join(lines, "\n")
 	if d.Truncated {
 		if content == "" {
@@ -168,6 +178,7 @@ func (d DirectoryReminder) FormatReminder() string {
 			content += "\n... (truncated)"
 		}
 	}
+
 	return formatBlockTag("context_directory", []tagAttr{
 		{"ref", d.Ref},
 		{"path", cmp.Or(d.Path, d.Target)},
@@ -196,6 +207,7 @@ func (m MediaReminder) FormatReminder() string {
 	if m.Status == "" {
 		size = format.Bytes(m.ByteSize)
 	}
+
 	var attrs []tagAttr
 	if m.Path != "" {
 		attrs = []tagAttr{
@@ -213,6 +225,7 @@ func (m MediaReminder) FormatReminder() string {
 			{"status", m.Status},
 		}
 	}
+
 	return formatInlineTag("context_media", attrs, m.Reason)
 }
 
@@ -282,6 +295,7 @@ func (r RuleSuggestionsReminder) FormatReminder() string {
 	if len(r.Rules) == 0 {
 		return ""
 	}
+
 	bullets := make([]string, 0, len(r.Rules))
 	for _, s := range r.Rules {
 		bullet := fmt.Sprintf("- **%s**: %s", s.Name, s.Description)
@@ -290,7 +304,12 @@ func (r RuleSuggestionsReminder) FormatReminder() string {
 		}
 		bullets = append(bullets, bullet)
 	}
-	return "The following workspace rules may be relevant to your current task. Call load_rule to apply any that match:\n" + strings.Join(bullets, "\n")
+
+	return "The following workspace rules may be relevant to your current task. Call load_rule to " +
+		"apply any that match:\n" + strings.Join(
+		bullets,
+		"\n",
+	)
 }
 
 // ModeTransitionReminder formats a behavioral mode transition prompt when entering
@@ -309,6 +328,7 @@ func (m ModeTransitionReminder) FormatReminder() string {
 		return ""
 	}
 	var buf strings.Builder
+
 	data := struct {
 		Prev     string
 		Next     string
@@ -321,5 +341,6 @@ func (m ModeTransitionReminder) FormatReminder() string {
 	if err := modeTransitionTemplate.Execute(&buf, data); err != nil {
 		return ""
 	}
+
 	return strings.TrimSpace(buf.String())
 }

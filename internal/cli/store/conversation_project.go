@@ -16,14 +16,17 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 	if message.ID == "" || message.Role == "" {
 		return errors.New("conversation: persisted messages require an ID and role")
 	}
+
 	if _, exists := acc.identities[message.ID]; exists {
 		return nil
 	}
+
 	for _, block := range message.Content {
 		if err := validateConversationBlock(block, false); err != nil {
 			return err
 		}
 	}
+
 	if message.Role == api.RoleAssistant && acc.draft >= 0 {
 		record := acc.messages[acc.draft]
 		record.id = acc.messageID(message.ID, record.id)
@@ -35,6 +38,7 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 			id: acc.messageID(message.ID, ""), message: cloneConversationMessage(message), done: true,
 		})
 	}
+
 	if message.Role == api.RoleTool {
 		acc.resolvedTools[message.ToolCallID] = true
 		if message.Name == "todos" && len(message.StructuredContent) > 0 {
@@ -43,11 +47,13 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 				acc.todos = slices.Clone(out.Todos)
 			}
 		}
+
 		for _, req := range slices.Clone(acc.questions) {
 			if req.ToolCallID == message.ToolCallID {
 				acc.removeQuestionLocked(req.ID)
 			}
 		}
+
 		for _, req := range acc.permissions {
 			if req.ToolCallID == message.ToolCallID {
 				acc.removeSlot(permSlotID(req.ID))
@@ -57,6 +63,7 @@ func (acc *conversationAccumulator) addMessageLocked(message api.Message) error 
 			return request.ToolCallID == message.ToolCallID
 		})
 	}
+
 	return nil
 }
 
@@ -102,14 +109,23 @@ func (acc *conversationAccumulator) publishLocked() {
 	}
 
 	var msgsPtr *[]Message
+
 	if len(streamMsgs) > 0 {
 		cp := make([]Message, len(streamMsgs))
 		copy(cp, streamMsgs)
 		msgsPtr = &cp
 	}
 
-	isStreaming := acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion || acc.status == StreamWaitingPlanReview || acc.pendingUser != nil || acc.pendingCommand != "" ||
-		(msgsPtr != nil && len(*msgsPtr) > 0 && acc.status != StreamIdle && acc.status != StreamCompleted && acc.status != StreamFailed)
+	isStreaming := acc.status == StreamRunning || acc.status == StreamWaitingPermission ||
+		acc.status == StreamWaitingQuestion ||
+		acc.status == StreamWaitingPlanReview ||
+		acc.pendingUser != nil ||
+		acc.pendingCommand != "" ||
+		(msgsPtr != nil &&
+			len(*msgsPtr) > 0 &&
+			acc.status != StreamIdle &&
+			acc.status != StreamCompleted &&
+			acc.status != StreamFailed)
 	isWaiting := acc.status == StreamWaitingPermission || len(acc.permissions) > 0
 	isWaitingQuestion := acc.status == StreamWaitingQuestion || len(acc.questions) > 0
 	isWaitingPlanReview := acc.status == StreamWaitingPlanReview || len(acc.planReviews) > 0
@@ -132,12 +148,14 @@ func (acc *conversationAccumulator) publishLocked() {
 	}
 
 	var queuePtr *[]api.QueueItem
+
 	if len(acc.queue) > 0 {
 		cp := slices.Clone(acc.queue)
 		queuePtr = &cp
 	}
 
 	var todosPtr *[]api.TodoItem
+
 	if len(acc.todos) > 0 {
 		cp := slices.Clone(acc.todos)
 		todosPtr = &cp
@@ -162,7 +180,8 @@ func (acc *conversationAccumulator) publishLocked() {
 	acc.runningSubagents = running
 	delegated := isStreaming && !acc.parentTurnActive && running > 0
 
-	turnStart, baseIn, baseOut, callIn, callOut := acc.turnStart, acc.baseInput, acc.baseOutput, acc.callInput, acc.callOutput
+	turnStart, baseIn, baseOut, callIn, callOut := acc.turnStart,
+		acc.baseInput, acc.baseOutput, acc.callInput, acc.callOutput
 	acc.publishStream(StreamState{
 		TurnStartedAt:     turnStart,
 		BaseInput:         baseIn,
@@ -197,6 +216,7 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 		if message.Role != api.RoleTool {
 			for _, block := range record.message.Content {
 				part := MessagePart{ID: record.id + ":" + strconv.Itoa(len(message.Parts))}
+
 				switch block.Type {
 				case api.BlockText:
 					part.Type, part.Text = PartText, &TextPart{Text: block.Text}
@@ -205,6 +225,7 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 				case api.BlockToolCall:
 					call := *block.ToolCall
 					call.Args = maps.Clone(call.Args)
+
 					part.Type, part.Tool = PartTool, &ToolPart{ID: call.ID, Call: &call}
 					if call.ID != "" {
 						tools[call.ID] = part.Tool
@@ -218,11 +239,13 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 						Media:     *block.Media,
 					}
 				}
+
 				if part.Type == "" {
 					continue
 				}
 				message.Parts = append(message.Parts, part)
 			}
+
 			if message.Streaming && len(message.Parts) > 0 {
 				if thought := message.Parts[len(message.Parts)-1].Thought; thought != nil {
 					thought.Streaming = true
@@ -236,15 +259,23 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 		if record.message.Role != api.RoleTool {
 			continue
 		}
+
 		response := cloneConversationMessage(record.message)
 		if tool := tools[response.ToolCallID]; tool != nil {
 			tool.Response = &response
 			tool.PermissionReview = response.PermissionReview
 		} else {
-			messages[i].Parts = []MessagePart{{
-				ID: "tool:" + response.ToolCallID, Type: PartTool,
-				Tool: &ToolPart{ID: response.ToolCallID, Response: &response, PermissionReview: response.PermissionReview},
-			}}
+			messages[i].Parts = []MessagePart{
+				{
+					ID:   "tool:" + response.ToolCallID,
+					Type: PartTool,
+					Tool: &ToolPart{
+						ID:               response.ToolCallID,
+						Response:         &response,
+						PermissionReview: response.PermissionReview,
+					},
+				},
+			}
 		}
 	}
 
@@ -262,23 +293,29 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 		}
 	}
 
-	isActive := acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion || acc.status == StreamWaitingPlanReview
+	isActive := acc.status == StreamRunning || acc.status == StreamWaitingPermission ||
+		acc.status == StreamWaitingQuestion ||
+		acc.status == StreamWaitingPlanReview
 	mutableSuffix := false
+
 	for i, message := range messages {
 		if message.Role == api.RoleTool && len(message.Parts) == 0 {
 			continue
 		}
 		mutable := acc.messages[i].draft
+
 		for j := range message.Parts {
 			tool := message.Parts[j].Tool
 			if tool == nil {
 				continue
 			}
+
 			for _, request := range acc.permissions {
 				if request.ToolCallID == tool.ID {
 					tool.Permissions = append(tool.Permissions, request)
 				}
 			}
+
 			switch {
 			case tool.Response != nil && tool.Response.IsError:
 				tool.Status = ToolFailed
@@ -299,6 +336,7 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 			}
 			mutable = mutable || (isActive && (tool.Call == nil || tool.Response == nil || len(tool.Permissions) > 0))
 		}
+
 		mutableSuffix = mutableSuffix || mutable
 		if mutableSuffix {
 			streamMsgs = append(streamMsgs, message)
@@ -322,11 +360,13 @@ func validateConversationBlock(block api.Block, partial bool) error {
 		if block.Media == nil {
 			return fmt.Errorf("conversation: %s block requires media descriptor", block.Type)
 		}
+
 		return nil
 	case api.BlockToolCall:
 		if block.ToolCall == nil || !partial && block.ToolCall.ID == "" {
 			return errors.New("conversation: tool block requires a call and a final call ID")
 		}
+
 		return nil
 	default:
 		return fmt.Errorf("conversation: unsupported block type %q", block.Type)
@@ -341,23 +381,29 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 				continue
 			}
 			sameID := block.ToolCall.ID != "" && call.ID == block.ToolCall.ID
+
 			adjacentPartial := i == len(blocks)-1 && (call.ID == "" || block.ToolCall.ID == "") &&
 				(call.Name == "" || block.ToolCall.Name == "" || call.Name == block.ToolCall.Name)
 			if !sameID && !adjacentPartial {
 				continue
 			}
+
 			if block.ToolCall.ID != "" {
 				call.ID = block.ToolCall.ID
 			}
+
 			if block.ToolCall.Name != "" {
 				call.Name = block.ToolCall.Name
 			}
+
 			if block.ToolCall.Args != nil {
 				call.Args = maps.Clone(block.ToolCall.Args)
 			}
+
 			return blocks
 		}
 	}
+
 	if len(blocks) > 0 {
 		last := &blocks[len(blocks)-1]
 		if last.Type == block.Type {
@@ -367,10 +413,12 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 				acc.signatureBuilder.WriteString(block.Signature)
 				last.Text = acc.textBuilder.String()
 				last.Signature = acc.signatureBuilder.String()
+
 				return blocks
 			}
 		}
 	}
+
 	if block.ToolCall != nil {
 		call := *block.ToolCall
 		call.Args = maps.Clone(call.Args)
@@ -380,27 +428,32 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 	acc.signatureBuilder.Reset()
 	acc.textBuilder.WriteString(block.Text)
 	acc.signatureBuilder.WriteString(block.Signature)
+
 	return append(blocks, block)
 }
 
 func cloneConversationMessage(message api.Message) api.Message {
 	message.Content = slices.Clone(message.Content)
 	message.StructuredContent = slices.Clone(message.StructuredContent)
+
 	message.Attachments = slices.Clone(message.Attachments)
 	if message.PermissionReview != nil {
 		review := *message.PermissionReview
 		message.PermissionReview = &review
 	}
+
 	for i := range message.Content {
 		if call := message.Content[i].ToolCall; call != nil {
 			cloned := *call
 			cloned.Args = maps.Clone(call.Args)
 			message.Content[i].ToolCall = &cloned
 		}
+
 		if media := message.Content[i].Media; media != nil {
 			cloned := *media
 			message.Content[i].Media = &cloned
 		}
 	}
+
 	return message
 }

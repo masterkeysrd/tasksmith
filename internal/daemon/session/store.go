@@ -58,6 +58,7 @@ func NewStore(ctx context.Context, db *sql.DB) (Store, error) {
 	if err := Migrate(ctx, db); err != nil {
 		return nil, err
 	}
+
 	return &sqliteStore{db: db}, nil
 }
 
@@ -67,6 +68,7 @@ func (s *sqliteStore) TouchUpdatedAt(ctx context.Context, id string, updatedAt t
 	if err != nil {
 		return fmt.Errorf("session: touch %q: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -79,10 +81,12 @@ func (s *sqliteStore) Save(ctx context.Context, sess *Session) error {
 	if snap.ID == "" {
 		return ErrEmptySessionID
 	}
+
 	createdAt := snap.CreatedAt
 	if createdAt.IsZero() {
 		createdAt = time.Now().UTC()
 	}
+
 	updatedAt := snap.UpdatedAt
 	if updatedAt.IsZero() {
 		updatedAt = createdAt
@@ -92,12 +96,14 @@ func (s *sqliteStore) Save(ctx context.Context, sess *Session) error {
 	if err != nil {
 		return fmt.Errorf("session: marshal config: %w", err)
 	}
+
 	permsBytes, err := json.Marshal(snap.Permissions)
 	if err != nil {
 		return fmt.Errorf("session: marshal permissions: %w", err)
 	}
 
-	query := `INSERT INTO sessions (id, title, config, permissions, parent_id, work_dir, forked_from, created_at, updated_at)
+	query := `INSERT INTO sessions (id, title, config, permissions, parent_id, work_dir, ` +
+		`forked_from, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     title       = excluded.title,
@@ -124,6 +130,7 @@ ON CONFLICT(id) DO UPDATE SET
 	if err != nil {
 		return fmt.Errorf("session: save session %q: %w", snap.ID, err)
 	}
+
 	return nil
 }
 
@@ -133,13 +140,16 @@ func (s *sqliteStore) Get(ctx context.Context, id string) (*Session, error) {
 		`SELECT `+sessionColumns+` FROM sessions WHERE id = ?`,
 		id,
 	)
+
 	sess, err := scanSession(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSessionNotFound
 		}
+
 		return nil, fmt.Errorf("session: get session %q: %w", id, err)
 	}
+
 	return sess, nil
 }
 
@@ -149,18 +159,21 @@ func (s *sqliteStore) Get(ctx context.Context, id string) (*Session, error) {
 // database.
 func (s *sqliteStore) Latest(ctx context.Context, filter LatestFilter) (*Session, error) {
 	var row *sql.Row
+
 	workDir := strings.TrimSpace(filter.WorkDir)
 	switch {
 	case workDir != "" && filter.IncludeEmptyWorkDir:
 		row = s.db.QueryRowContext(
 			ctx,
-			`SELECT `+sessionColumns+` FROM sessions WHERE parent_id = '' AND (work_dir = ? OR work_dir = '') ORDER BY updated_at DESC, id DESC LIMIT 1`,
+			`SELECT `+sessionColumns+` FROM sessions WHERE parent_id = '' AND (work_dir = ? OR work_dir = `+
+				`'') ORDER BY updated_at DESC, id DESC LIMIT 1`,
 			workDir,
 		)
 	case workDir != "":
 		row = s.db.QueryRowContext(
 			ctx,
-			`SELECT `+sessionColumns+` FROM sessions WHERE parent_id = '' AND work_dir = ? ORDER BY updated_at DESC, id DESC LIMIT 1`,
+			`SELECT `+sessionColumns+` FROM sessions WHERE parent_id = '' AND work_dir = ? ORDER BY `+
+				`updated_at DESC, id DESC LIMIT 1`,
 			workDir,
 		)
 	default:
@@ -169,13 +182,16 @@ func (s *sqliteStore) Latest(ctx context.Context, filter LatestFilter) (*Session
 			`SELECT `+sessionColumns+` FROM sessions WHERE parent_id = '' ORDER BY updated_at DESC, id DESC LIMIT 1`,
 		)
 	}
+
 	sess, err := scanSession(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSessionNotFound
 		}
+
 		return nil, fmt.Errorf("session: latest session: %w", err)
 	}
+
 	return sess, nil
 }
 
@@ -196,9 +212,11 @@ func (s *sqliteStore) List(ctx context.Context, filter ListFilter) ([]*Session, 
 			`SELECT `+sessionColumns+` FROM sessions ORDER BY updated_at DESC, id DESC`,
 		)
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("session: list sessions: %w", err)
 	}
+
 	defer func() { _ = rows.Close() }()
 
 	sessions := make([]*Session, 0)
@@ -209,9 +227,11 @@ func (s *sqliteStore) List(ctx context.Context, filter ListFilter) ([]*Session, 
 		}
 		sessions = append(sessions, sess)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("session: iterate sessions: %w", err)
 	}
+
 	return sessions, nil
 }
 
@@ -226,16 +246,20 @@ func (s *sqliteStore) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("session: delete session %q: %w", id, err)
 	}
+
 	affected, err := res.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("session: check rows affected for session %q: %w", id, err)
 	}
+
 	if affected == 0 {
 		return ErrSessionNotFound
 	}
+
 	if err := harness.DeleteCheckpoints(ctx, tx, id); err != nil {
 		return err
 	}
+
 	return tx.Commit()
 }
 
@@ -251,7 +275,17 @@ func scanSession(r rowScanner) (*Session, error) {
 		createdAtRaw string
 		updatedAtRaw string
 	)
-	if err := r.Scan(&sess.ID, &sess.Title, &configRaw, &permsRaw, &sess.ParentID, &sess.WorkDir, &sess.ForkedFrom, &createdAtRaw, &updatedAtRaw); err != nil {
+	if err := r.Scan(
+		&sess.ID,
+		&sess.Title,
+		&configRaw,
+		&permsRaw,
+		&sess.ParentID,
+		&sess.WorkDir,
+		&sess.ForkedFrom,
+		&createdAtRaw,
+		&updatedAtRaw,
+	); err != nil {
 		return nil, err
 	}
 
@@ -260,6 +294,7 @@ func scanSession(r rowScanner) (*Session, error) {
 			return nil, fmt.Errorf("parse config: %w", err)
 		}
 	}
+
 	if sess.Config.Mode == "" {
 		sess.Config.Mode = api.ModeDefault
 	}
@@ -274,6 +309,7 @@ func scanSession(r rowScanner) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse created_at %q: %w", createdAtRaw, err)
 	}
+
 	updatedAt, err := parseTime(updatedAtRaw)
 	if err != nil {
 		return nil, fmt.Errorf("parse updated_at %q: %w", updatedAtRaw, err)
@@ -282,6 +318,7 @@ func scanSession(r rowScanner) (*Session, error) {
 	sess.CreatedAt = createdAt
 	sess.UpdatedAt = updatedAt
 	sess.State = NewState()
+
 	return &sess, nil
 }
 
@@ -294,5 +331,6 @@ func parseTime(raw string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	return t.UTC(), nil
 }

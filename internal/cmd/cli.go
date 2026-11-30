@@ -37,17 +37,29 @@ func (o *replOptions) resolveSandboxMode() (api.SandboxMode, error) {
 	if mode == "" || mode.IsValid() {
 		return mode, nil
 	}
-	return "", fmt.Errorf("invalid --sandbox value %q (want %q or %q)", o.sandboxMode, api.SandboxNative, api.SandboxLocal)
+
+	return "", fmt.Errorf(
+		"invalid --sandbox value %q (want %q or %q)",
+		o.sandboxMode,
+		api.SandboxNative,
+		api.SandboxLocal,
+	)
 }
 
 func bindREPLFlags(cmd *cobra.Command, opts *replOptions) {
 	cmd.Flags().StringVar(&opts.sessionID, "session", "", "Existing session ID to resume")
-	cmd.Flags().BoolVarP(&opts.continueLast, "continue", "c", false, "Resume the workspace's most recently updated session")
-	cmd.Flags().BoolVar(&opts.forkSession, "fork", false, "Branch the resumed session (--session or -c) and attach to the fork")
+	cmd.Flags().
+		BoolVarP(&opts.continueLast, "continue", "c", false, "Resume the workspace's most recently updated session")
+	cmd.Flags().
+		BoolVar(&opts.forkSession, "fork", false, "Branch the resumed session (--session or -c) and attach to the fork")
 	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name when creating a new session")
 	cmd.Flags().StringVar(&opts.model, "model", "", "Model identifier when creating a new session")
 	cmd.Flags().StringVar(&opts.title, "title", "", "Session title when creating a new session")
-	cmd.Flags().StringVar(&opts.sandboxMode, "sandbox", "", "Sandbox isolation backend for new sessions: \"native\" (OS kernel sandboxes) or \"local\" (in-process confinement)")
+	cmd.Flags().StringVar(
+		&opts.sandboxMode, "sandbox", "",
+		"Sandbox isolation backend for new sessions: \"native\" (OS kernel sandboxes) "+
+			"or \"local\" (in-process confinement)",
+	)
 }
 
 func newREPLCmd(rootOpts *rootOptions) *cobra.Command {
@@ -61,6 +73,7 @@ func newREPLCmd(rootOpts *rootOptions) *cobra.Command {
 		},
 	}
 	bindREPLFlags(cmd, opts)
+
 	return cmd
 }
 
@@ -95,14 +108,17 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		}
 		sessionID = latest
 	}
+
 	if opts.forkSession {
 		if sessionID == "" {
 			return fmt.Errorf("--fork needs a session to branch: combine it with --session or -c")
 		}
+
 		probe := c
 		if probe.CWD() == "" {
 			probe = probe.WithCWD(wsDir)
 		}
+
 		forked, err := probe.ForkSession(ctx, sessionID, api.ForkSessionRequest{Title: strings.TrimSpace(opts.title)})
 		if err != nil {
 			return fmt.Errorf("fork session %q: %w", sessionID, err)
@@ -135,6 +151,7 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		var quota *api.ModelQuota
 		if sess.Model != nil && sess.Model.QuotaBilled {
 			quota = res.Quota
+
 			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			if fresh, err := c.WithCWD(wsDir).GetModelQuota(qctx, sess.Model.ID); err == nil && fresh != nil {
 				quota = fresh
@@ -161,13 +178,16 @@ func resolveLatestSession(ctx context.Context, c *client.Client, wsDir string) (
 	if probe.CWD() == "" {
 		probe = probe.WithCWD(wsDir)
 	}
+
 	sess, err := probe.LatestSession(ctx)
 	if err != nil {
 		return "", fmt.Errorf("resolve latest session: %w", err)
 	}
+
 	if sess == nil {
 		return "", nil
 	}
+
 	return sess.ID, nil
 }
 
@@ -178,5 +198,6 @@ func exitSummaryColors(cmd *cobra.Command) bool {
 		return false
 	}
 	f, ok := cmd.OutOrStdout().(*os.File)
+
 	return ok && isatty.IsTerminal(f.Fd())
 }

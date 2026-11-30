@@ -84,6 +84,7 @@ func NewSession(mode api.PermissionMode, initial api.Permissions, onUpdate func(
 	if mode == "" {
 		mode = api.ModeDefault
 	}
+
 	return &sessionManager{
 		sessionState: &sessionState{
 			mode:        mode,
@@ -97,9 +98,11 @@ func NewSession(mode api.PermissionMode, initial api.Permissions, onUpdate func(
 func (s *sessionManager) Mode() api.PermissionMode {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	if s.mode == "" {
 		return api.ModeDefault
 	}
+
 	return s.mode
 }
 
@@ -107,6 +110,7 @@ func (s *sessionManager) Mode() api.PermissionMode {
 func (s *sessionManager) SetMode(mode api.PermissionMode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if mode == "" {
 		mode = api.ModeDefault
 	}
@@ -117,6 +121,7 @@ func (s *sessionManager) SetMode(mode api.PermissionMode) {
 func (s *sessionManager) Permissions() api.Permissions {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	return s.permissions.Clone()
 }
 
@@ -124,12 +129,15 @@ func (s *sessionManager) Permissions() api.Permissions {
 func (s *sessionManager) Policies() *warp.Policies {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	if s.policies != nil {
 		return s.policies
 	}
+
 	if s.ws != nil && s.ws.Catalog() != nil {
 		return s.ws.Catalog().Policies()
 	}
+
 	return nil
 }
 
@@ -144,6 +152,7 @@ func (s *sessionManager) SetPolicies(p *warp.Policies) {
 func (s *sessionManager) AgentPolicies() *warp.Policies {
 	s.agentMu.RLock()
 	defer s.agentMu.RUnlock()
+
 	return s.agentPolicies
 }
 
@@ -159,6 +168,7 @@ func (s *sessionManager) SetAgentPolicies(p *warp.Policies) {
 func (s *sessionManager) SetPlansDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		s.plansDir = ""
@@ -171,15 +181,18 @@ func (s *sessionState) isPlanDirMutation(plan *tools.Plan) bool {
 	if plan == nil || plan.Safety != api.SafetySafe || plan.Target == "" {
 		return false
 	}
+
 	if plan.Action != api.ActionWrite && plan.Action != api.ActionDelete {
 		return false
 	}
 	s.mu.RLock()
 	plansDir := s.plansDir
 	s.mu.RUnlock()
+
 	if plansDir == "" {
 		return false
 	}
+
 	return fsutils.IsInsideDir(filepath.Clean(plan.Target), plansDir)
 }
 
@@ -189,6 +202,7 @@ func (s *sessionState) isPlanDirMutation(plan *tools.Plan) bool {
 func (s *sessionManager) SetRuntimePolicy(p *RuntimePolicy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if p == nil {
 		s.runtime = nil
 		return
@@ -201,10 +215,12 @@ func (s *sessionManager) SetRuntimePolicy(p *RuntimePolicy) {
 func (s *sessionState) runtimePolicy() *RuntimePolicy {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	if s.runtime == nil {
 		return nil
 	}
 	copied := *s.runtime
+
 	return &copied
 }
 
@@ -224,6 +240,7 @@ func (s *sessionManager) SetWorkspace(ws *workspace.Workspace) {
 func (s *sessionState) workspace() *workspace.Workspace {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	return s.ws
 }
 
@@ -245,14 +262,17 @@ func (s *sessionManager) addRule(effect api.PermissionEffect, rule string) error
 	defer s.mutationMu.Unlock()
 
 	candidate := s.Permissions()
+
 	rules := &candidate.Allow
 	if effect == api.EffectDeny {
 		rules = &candidate.Deny
 	}
+
 	if slices.Contains(*rules, rule) {
 		return nil
 	}
 	*rules = append(*rules, rule)
+
 	return s.persist(candidate)
 }
 
@@ -266,6 +286,7 @@ func (s *sessionManager) persist(candidate api.Permissions) error {
 	s.mu.Lock()
 	s.permissions = candidate
 	s.mu.Unlock()
+
 	return nil
 }
 
@@ -283,6 +304,7 @@ func (s *sessionManager) AddDeny(rule string) error {
 func (s *sessionManager) Clear() error {
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
+
 	return s.persist(api.Permissions{})
 }
 
@@ -302,6 +324,7 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 			}
 			raw := strings.TrimSpace(decision.GrantPattern)
 			var rule string
+
 			if raw == "" {
 				if len(req.GrantPatterns) > 0 {
 					rule = req.GrantPatterns[0]
@@ -323,7 +346,12 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 				case req.ToolName:
 					rule = FormatRule(grantTool, pattern)
 				default:
-					return fmt.Errorf("%w: grant pattern %q does not apply to unsandboxed %s requests", ErrInvalidRule, raw, req.ToolName)
+					return fmt.Errorf(
+						"%w: grant pattern %q does not apply to unsandboxed %s requests",
+						ErrInvalidRule,
+						raw,
+						req.ToolName,
+					)
 				}
 			} else if IsUnsandboxedToolName(toolName) {
 				// A sandboxed or excludedCommands request must never mint an
@@ -332,10 +360,12 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 			} else {
 				rule = raw
 			}
+
 			scope := api.PermissionScope(strings.TrimSpace(string(decision.Scope)))
 			if scope == "" {
 				scope = api.ScopeSession
 			}
+
 			switch scope {
 			case api.ScopeSession:
 				if err := s.AddAllow(rule); err != nil {
@@ -345,6 +375,7 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 				if s.manager == nil {
 					return ErrInvalidConfig
 				}
+
 				if err := s.manager.AddRule(api.ScopeProject, api.EffectAllow, rule); err != nil {
 					return err
 				}
@@ -352,6 +383,7 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 				if s.manager == nil {
 					return ErrInvalidConfig
 				}
+
 				if err := s.manager.AddRule(api.ScopeGlobal, api.EffectAllow, rule); err != nil {
 					return err
 				}
@@ -359,11 +391,13 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 				return fmt.Errorf("%w: %q", ErrInvalidScope, decision.Scope)
 			}
 		}
+
 		return nil
 	case api.DecisionReject:
 		if strings.TrimSpace(decision.Feedback) != "" {
 			return fmt.Errorf("%w: %s", tools.ErrPermissionDenied, strings.TrimSpace(decision.Feedback))
 		}
+
 		return tools.ErrPermissionDenied
 	default:
 		return fmt.Errorf("%w: unknown decision kind %q", tools.ErrPermissionDenied, decision.Kind)
@@ -379,21 +413,26 @@ func matchDenyRule(rule string, plan *tools.Plan) bool {
 	if plan == nil {
 		return false
 	}
+
 	if !plan.Unsandboxed && !plan.BypassSandbox {
 		return MatchRule(rule, plan)
 	}
+
 	toolName, _, err := ParseRule(rule)
 	if err != nil {
 		return false
 	}
+
 	if IsUnsandboxedToolName(toolName) {
 		probe := *plan
 		probe.BypassSandbox = true
+
 		return MatchRule(rule, &probe)
 	}
 	probe := *plan
 	probe.BypassSandbox = false
 	probe.Unsandboxed = false
+
 	return MatchRule(rule, &probe)
 }
 
@@ -406,6 +445,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 
 	// 1. Evaluate the workspace and active-agent tool policy ceiling.
 	ws := s.workspace()
+
 	policyAction := evaluatePolicy(plan, s.Policies(), s.AgentPolicies(), ws)
 	if policyAction == warp.ToolPolicyDeny {
 		return tools.AccessDeny, nil, nil
@@ -414,12 +454,15 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	// 2. Load current rules for Session (in-memory), Project, and Global.
 	sessPerms := s.Permissions()
 	var projPerms, globPerms api.Permissions
+
 	if s.manager != nil {
 		var err error
+
 		projPerms, err = s.manager.Get(api.ScopeProject)
 		if err != nil {
 			return tools.AccessDeny, nil, err
 		}
+
 		globPerms, err = s.manager.Get(api.ScopeGlobal)
 		if err != nil {
 			return tools.AccessDeny, nil, err
@@ -433,11 +476,13 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 			return tools.AccessDeny, nil, nil
 		}
 	}
+
 	for _, r := range projPerms.Deny {
 		if matchDenyRule(r, plan) {
 			return tools.AccessDeny, nil, nil
 		}
 	}
+
 	for _, r := range globPerms.Deny {
 		if matchDenyRule(r, plan) {
 			return tools.AccessDeny, nil, nil
@@ -451,16 +496,19 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 				return true
 			}
 		}
+
 		for _, r := range projPerms.Allow {
 			if MatchRule(r, p) {
 				return true
 			}
 		}
+
 		for _, r := range globPerms.Allow {
 			if MatchRule(r, p) {
 				return true
 			}
 		}
+
 		return false
 	}
 
@@ -470,8 +518,11 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	// actions regardless of mode, while keeping the session-scoped plans
 	// directory writable.
 	if ws != nil && ws.IsRestricted() && !plan.ReadOnly && !s.isPlanDirMutation(plan) {
-		return tools.AccessDeny, nil, fmt.Errorf("%w: workspace is in restricted (read-only) mode because it is untrusted "+
-			"or its executable configuration changed; approve workspace trust to allow writes", tools.ErrPermissionDenied)
+		return tools.AccessDeny, nil, fmt.Errorf(
+			"%w: workspace is in restricted (read-only) mode because it is untrusted "+
+				"or its executable configuration changed; approve workspace trust to allow writes",
+			tools.ErrPermissionDenied,
+		)
 	}
 
 	// Agent write, edit, and remove operations inside <session-dir>/plans/ are
@@ -519,6 +570,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 			if plan.ReadOnly && plan.Safety == api.SafetySafe {
 				return tools.AccessAllow, nil, nil
 			}
+
 			if mode == api.ModeAcceptEdits && plan.Action == api.ActionWrite && plan.Safety != api.SafetyUnsafe {
 				return tools.AccessAllow, nil, nil
 			}
@@ -532,6 +584,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 					return tools.AccessAllow, nil, nil
 				}
 			}
+
 			if plan.Safety != api.SafetyUnsafe && hasMatchingAllow(plan) {
 				return tools.AccessAllow, nil, nil
 			}
@@ -563,18 +616,28 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		Unsandboxed:   plan.Unsandboxed,
 		BypassSandbox: plan.BypassSandbox,
 	}
+
 	return tools.AccessAsk, req, nil
 }
 
 // EvaluatePolicy computes the effective [warp.ToolPolicyAction] for plan by
 // combining the workspace policy ceiling with the active agent's policy
 // ceiling, returning the stricter of the two (allow < ask < deny).
-func EvaluatePolicy(plan *tools.Plan, wsPolicies, agentPolicies *warp.Policies, ws *workspace.Workspace) warp.ToolPolicyAction {
+func EvaluatePolicy(
+	plan *tools.Plan,
+	wsPolicies, agentPolicies *warp.Policies,
+	ws *workspace.Workspace,
+) warp.ToolPolicyAction {
 	return evaluatePolicy(plan, wsPolicies, agentPolicies, ws)
 }
 
-func evaluatePolicy(plan *tools.Plan, wsPolicies, agentPolicies *warp.Policies, ws *workspace.Workspace) warp.ToolPolicyAction {
+func evaluatePolicy(
+	plan *tools.Plan,
+	wsPolicies, agentPolicies *warp.Policies,
+	ws *workspace.Workspace,
+) warp.ToolPolicyAction {
 	var wsTool *warp.Tool
+
 	if ws != nil && ws.Catalog() != nil {
 		if t, ok := ws.Catalog().GetTool(plan.ToolName); ok {
 			wsTool = t
@@ -620,6 +683,7 @@ func evaluateToolPolicies(tp *warp.ToolPolicies, plan *tools.Plan, wsTool *warp.
 	}
 
 	action := warp.ToolPolicyAllow
+
 	if tp != nil {
 		// A synthesized plan has no catalog manifest. For network plans the
 		// tool name is synthetic ("net"): it represents egress requested by an
@@ -643,6 +707,7 @@ func evaluateToolPolicies(tp *warp.ToolPolicies, plan *tools.Plan, wsTool *warp.
 	if tp.ReadOnly && !plan.ReadOnly {
 		return warp.ToolPolicyDeny
 	}
+
 	if plan.Safety == api.SafetyUnsafe || plan.Action == api.ActionDelete {
 		dangerous := tp.Dangerous
 		if dangerous == "" {
@@ -650,6 +715,7 @@ func evaluateToolPolicies(tp *warp.ToolPolicies, plan *tools.Plan, wsTool *warp.
 		}
 		action = warp.StricterToolPolicyAction(action, dangerous)
 	}
+
 	if plan.Action == api.ActionNet {
 		if tp.OpenWorld == warp.ToolPolicyDeny || tp.OpenWorld == warp.ToolPolicyAsk {
 			action = warp.StricterToolPolicyAction(action, tp.OpenWorld)

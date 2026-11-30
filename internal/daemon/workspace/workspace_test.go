@@ -20,12 +20,14 @@ import (
 func setupTestXDG(t *testing.T) string {
 	t.Helper()
 	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
+
 	return xdgRoot
 }
 
 func TestPresetsAreIndependent(t *testing.T) {
 	first := Presets()[0]
 	name := first.Metadata.Name
+
 	first.Metadata.Name = "modified"
 	if Presets()[0].Metadata.Name != name || findWarpPreset(name) == nil {
 		t.Fatal("modifying a preset changed the embedded cache")
@@ -57,29 +59,36 @@ func TestPresets(t *testing.T) {
 				t.Errorf("preset %s auth.Validate() error: %v", name, err)
 			}
 		}
+
 		if _, ok := expected[name]; ok {
 			expected[name] = true
 		}
+
 		if name == "typesafe" {
 			decDefault := ""
 			if p.Spec.DefaultModels != nil {
 				decDefault = p.Spec.DefaultModels.Decision
 			}
+
 			if decDefault != "jev-latest" {
 				t.Errorf("typesafe default decision model = %q, want %q", decDefault, "jev-latest")
 			}
 			foundJev := false
+
 			for _, m := range p.Spec.Models {
 				if m.ID == "jev-latest" {
 					foundJev = true
+
 					if !m.Capabilities.SupportsDecision() {
 						t.Errorf("expected jev-latest to support decision capability")
 					}
+
 					if m.Capabilities.SupportsCompletion() {
 						t.Errorf("expected jev-latest completion capability to be false")
 					}
 				}
 			}
+
 			if !foundJev {
 				t.Errorf("expected typesafe preset to include jev-latest model")
 			}
@@ -101,6 +110,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if IsConfigured(dir) {
 		t.Fatalf("expected empty dir %q to not be configured", dir)
 	}
+
 	if IsInitialized(dir) {
 		t.Fatalf("expected empty dir %q to not be initialized", dir)
 	}
@@ -110,9 +120,11 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if _, err := Initialize(ctx, trustDir, InitOptions{TrustOnly: true}); err != nil {
 		t.Fatalf("Initialize(TrustOnly) error: %v", err)
 	}
+
 	if IsConfigured(trustDir) {
 		t.Errorf("expected TrustOnly dir to not have WORKSPACE.md or .agents")
 	}
+
 	if !IsInitialized(trustDir) {
 		t.Errorf("expected TrustOnly dir to report IsInitialized == true via workspace.json")
 	}
@@ -134,6 +146,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if !IsConfigured(dir) {
 		t.Errorf("expected dir to be configured after Initialize")
 	}
+
 	if !IsInitialized(dir) {
 		t.Errorf("expected dir to be initialized after Initialize")
 	}
@@ -143,10 +156,12 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CleanPath error: %v", err)
 	}
+
 	wsDataDir, err := xdg.WorkspaceDir(cleanDir)
 	if err != nil {
 		t.Fatalf("xdg.WorkspaceDir error: %v", err)
 	}
+
 	if _, err := os.Stat(filepath.Join(wsDataDir, "workspace.json")); err != nil {
 		t.Errorf("expected workspace.json to exist in %s: %v", wsDataDir, err)
 	}
@@ -156,6 +171,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("xdg.SubConfigDir error: %v", err)
 	}
+
 	if _, err := os.Stat(filepath.Join(cfgDir, "theme.json")); !os.IsNotExist(err) {
 		t.Errorf("expected theme.json to NOT be written by workspace.Initialize")
 	}
@@ -165,10 +181,12 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read WORKSPACE.md: %v", err)
 	}
+
 	wsContent := string(wsBytes)
 	if !strings.Contains(wsContent, "name: demo-workspace") {
 		t.Errorf("WORKSPACE.md missing name: %s", wsContent)
 	}
+
 	if !strings.Contains(wsContent, "defaultProvider: openai") {
 		t.Errorf("WORKSPACE.md missing defaultProvider: %s", wsContent)
 	}
@@ -184,6 +202,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read .env: %v", err)
 	}
+
 	if !strings.Contains(string(envBytes), "OPENAI_API_KEY=sk-test-secret-123") {
 		t.Errorf("unexpected .env content: %s", string(envBytes))
 	}
@@ -192,6 +211,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read .gitignore: %v", err)
 	}
+
 	if !strings.Contains(string(gitignoreBytes), ".env") {
 		t.Errorf(".gitignore missing .env entry: %s", string(gitignoreBytes))
 	}
@@ -201,15 +221,19 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
+
 	if ws.IsSynthetic() {
 		t.Errorf("expected IsSynthetic() == false")
 	}
+
 	if ws.Name() != "demo-workspace" {
 		t.Errorf("ws.Name() = %q, want %q", ws.Name(), "demo-workspace")
 	}
+
 	if got := ws.Env()["OPENAI_API_KEY"]; got != "sk-test-secret-123" {
 		t.Errorf("ws.Env()[OPENAI_API_KEY] = %q, want %q", got, "sk-test-secret-123")
 	}
+
 	if pol := ws.Catalog().Policies(); pol == nil || pol.Tools == nil || len(pol.Tools.Include) != 3 {
 		t.Errorf("unexpected workspace policies: %+v", pol)
 	}
@@ -225,10 +249,17 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err := CopyConfig(dir, dstDir); err != nil {
 		t.Fatalf("CopyConfig error: %v", err)
 	}
+
 	if !IsConfigured(dstDir) {
 		t.Errorf("expected dstDir to be configured after CopyConfig")
 	}
-	for _, rel := range []string{"WORKSPACE.md", ".env", "warp.lock", filepath.Join(".agents", "providers", "openai.provider.yaml")} {
+
+	for _, rel := range []string{
+		"WORKSPACE.md",
+		".env",
+		"warp.lock",
+		filepath.Join(".agents", "providers", "openai.provider.yaml"),
+	} {
 		if _, err := os.Stat(filepath.Join(dstDir, rel)); err != nil {
 			t.Errorf("CopyConfig missing %s in dstDir: %v", rel, err)
 		}
@@ -239,6 +270,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read copied warp.lock: %v", err)
 	}
+
 	if string(copiedLock) != lockContent {
 		t.Errorf("copied warp.lock content = %q, want %q", string(copiedLock), lockContent)
 	}
@@ -268,6 +300,7 @@ System bash instructions.
 	}
 
 	rootDir := t.TempDir()
+
 	subProjDir := filepath.Join(rootDir, "packages", "service")
 	if err := os.MkdirAll(subProjDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -298,6 +331,7 @@ Workspace root instructions.
 	if !ok {
 		t.Fatalf("expected builtin main agent to be resolved")
 	}
+
 	if mainAgent.Def.Namespace != NamespaceSystem {
 		t.Errorf("expected main agent namespace %q, got %q", NamespaceSystem, mainAgent.Def.Namespace)
 	}
@@ -306,15 +340,18 @@ Workspace root instructions.
 	if !ok {
 		t.Fatalf("expected injected bash tool to be resolved")
 	}
+
 	if bashTool.Namespace != NamespaceSystem || bashTool.Metadata.Description != "System bash tool" {
 		t.Errorf("unexpected tier 1 bash tool: %+v", bashTool)
 	}
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, warning := range ws.Catalog().Warnings() {
 		if strings.Contains(warning, home) {
 			t.Fatalf("missing home resource directory produced warning: %v", warning)
@@ -334,9 +371,11 @@ metadata:
 ---
 Home instructions.
 `)
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	mainAgent, ok = ws.Catalog().GetAgent("main")
 	if !ok || mainAgent.Def.Namespace != NamespaceUser || mainAgent.Description != "Home agent" {
 		t.Fatalf("expected home agent in user namespace, got %+v", mainAgent)
@@ -347,6 +386,7 @@ Home instructions.
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(userAgentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -372,9 +412,11 @@ spec:
 ---
 User bash instructions.
 `
+
 	if err := os.WriteFile(filepath.Join(userAgentsDir, "main.agent.md"), []byte(userMainAgent), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(userAgentsDir, "bash.tool.md"), []byte(userBashTool), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -382,10 +424,12 @@ User bash instructions.
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("Reload (tier 2) error: %v", err)
 	}
+
 	mainAgent, ok = ws.Catalog().GetAgent("main")
 	if !ok || mainAgent.Def.Namespace != NamespaceUser || mainAgent.Description != "User-tier main agent" {
 		t.Errorf("expected user tier to shadow system tier for main agent, got %+v", mainAgent)
 	}
+
 	bashTool, ok = ws.Catalog().GetTool("bash")
 	if !ok || bashTool.Namespace != NamespaceUser || bashTool.Metadata.Description != "User bash tool" {
 		t.Errorf("expected user tier to shadow system tier for bash tool, got %+v", bashTool)
@@ -396,6 +440,7 @@ User bash instructions.
 	if err := os.MkdirAll(wsAgentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	wsMainAgent := `---
 apiVersion: warp/v1alpha1
 kind: Agent
@@ -414,6 +459,7 @@ Workspace tier instructions.
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("Reload (tier 3) error: %v", err)
 	}
+
 	mainAgent, ok = ws.Catalog().GetAgent("main")
 	if !ok || mainAgent.Def.Namespace != NamespaceWorkspace || mainAgent.Description != "Workspace-tier main agent" {
 		t.Errorf("expected workspace tier to shadow user tier for main agent, got %+v", mainAgent)
@@ -424,6 +470,7 @@ Workspace tier instructions.
 	if err := os.MkdirAll(localAgentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	localMainAgent := `---
 apiVersion: warp/v1alpha1
 kind: Agent
@@ -442,8 +489,10 @@ Local project tier instructions.
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("Reload (tier 4) error: %v", err)
 	}
+
 	mainAgent, ok = ws.Catalog().GetAgent("main")
-	if !ok || ws.Catalog().ScopeNamespace(mainAgent.Def.BaseResource) != NamespaceLocal || mainAgent.Description != "Local-tier main agent" {
+	if !ok || ws.Catalog().ScopeNamespace(mainAgent.Def.BaseResource) != NamespaceLocal ||
+		mainAgent.Description != "Local-tier main agent" {
 		t.Errorf("expected local tier to shadow workspace tier for main agent, got %+v", mainAgent)
 	}
 }
@@ -461,9 +510,11 @@ func TestIsolatedEnvManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(userEnvPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	userEnvContent := "GLOBAL_KEY=from-user-global\nSHARED_KEY=from-user-global\n"
 	if err := os.WriteFile(userEnvPath, []byte(userEnvContent), 0o600); err != nil {
 		t.Fatal(err)
@@ -471,6 +522,7 @@ func TestIsolatedEnvManagement(t *testing.T) {
 
 	// 2. Create workspace .env overriding SHARED_KEY
 	wsDir := t.TempDir()
+
 	wsEnvContent := "SHARED_KEY=from-workspace\nWS_ONLY_KEY=ws-secret\n"
 	if err := os.WriteFile(filepath.Join(wsDir, ".env"), []byte(wsEnvContent), 0o600); err != nil {
 		t.Fatal(err)
@@ -485,12 +537,15 @@ func TestIsolatedEnvManagement(t *testing.T) {
 	if envMap["HOST_FALLBACK_KEY"] != "from-host-env" {
 		t.Errorf("HOST_FALLBACK_KEY = %q, want %q", envMap["HOST_FALLBACK_KEY"], "from-host-env")
 	}
+
 	if envMap["GLOBAL_KEY"] != "from-user-global" {
 		t.Errorf("GLOBAL_KEY = %q, want %q", envMap["GLOBAL_KEY"], "from-user-global")
 	}
+
 	if envMap["SHARED_KEY"] != "from-workspace" {
 		t.Errorf("SHARED_KEY = %q, want %q", envMap["SHARED_KEY"], "from-workspace")
 	}
+
 	if envMap["WS_ONLY_KEY"] != "ws-secret" {
 		t.Errorf("WS_ONLY_KEY = %q, want %q", envMap["WS_ONLY_KEY"], "ws-secret")
 	}
@@ -502,6 +557,7 @@ func TestIsolatedEnvManagement(t *testing.T) {
 
 	// Verify defensive copy
 	envMap["MUTATED"] = "true"
+
 	if _, exists := ws.Env()["MUTATED"]; exists {
 		t.Errorf("mutating returned Env() map should not affect workspace state")
 	}
@@ -512,6 +568,7 @@ func TestResolveModels(t *testing.T) {
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
+
 	wsManifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -580,9 +637,11 @@ spec:
         completion: false
         decision: true
 `
+
 	if err := os.WriteFile(filepath.Join(provDir, "openai.yaml"), []byte(openaiProvider), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(provDir, "typesafe.yaml"), []byte(typesafeProvider), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +653,8 @@ spec:
 
 	// 1. Explicit override (unqualified should qualify with defaultProvider "openai")
 	explicitModels := ws.Catalog().ResolveModels(warp.ModelRoleCompletion, "gpt-5.4", "anthropic/claude-sonnet-4-6")
-	if len(explicitModels) != 2 || explicitModels[0].QualifiedID != "openai/gpt-5.4" || explicitModels[1].QualifiedID != "anthropic/claude-sonnet-4-6" {
+	if len(explicitModels) != 2 || explicitModels[0].QualifiedID != "openai/gpt-5.4" ||
+		explicitModels[1].QualifiedID != "anthropic/claude-sonnet-4-6" {
 		t.Errorf("unexpected explicit models: %v", explicitModels)
 	}
 
@@ -637,6 +697,7 @@ spec:
 	if err := os.WriteFile(filepath.Join(provDir, "mlx-serve.yaml"), []byte(mlxProvider), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := ws.Reload(ctx); err != nil {
 		t.Fatalf("Reload error: %v", err)
 	}
@@ -651,6 +712,7 @@ spec:
 		if len(resolved) != 1 || resolved[0].QualifiedID != "mlx-serve/ddalcu/Qwen3.8-27B-MLX-Serve-4bit" {
 			t.Errorf("ResolveModels(%q) = %v, want [mlx-serve/ddalcu/Qwen3.8-27B-MLX-Serve-4bit]", ref, resolved)
 		}
+
 		model, ok := ws.Catalog().ResolveModel(warp.ModelRoleCompletion, ref)
 		if !ok || model.Model == nil || model.Model.Limits.Context != 262144 || model.Model.Limits.Output != 32768 {
 			t.Errorf("ResolveModel(%q) = %+v, want limits 262144/32768", ref, model)
@@ -663,6 +725,7 @@ func TestResourcesAndTemplateRendering(t *testing.T) {
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
+
 	wsManifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -783,10 +846,12 @@ spec:
 	if !ok {
 		t.Errorf("expected go-style skill to be loaded")
 	}
+
 	cmd, ok := ws.Catalog().GetCommand("review")
 	if !ok {
 		t.Errorf("expected review command to be loaded")
 	}
+
 	if _, ok := ws.Catalog().GetTool("lint"); !ok {
 		t.Errorf("expected tool 'lint' to be resolved via GetTool")
 	}
@@ -796,12 +861,14 @@ spec:
 	if wsSpec == nil {
 		t.Fatal("expected workspace spec")
 	}
+
 	renderedWS, err := wsSpec.Render(&warp.WorkspaceRenderOptions{
 		Globals: map[string]any{"RuntimeEnv": "test"},
 	})
 	if err != nil {
 		t.Fatalf("Render Workspace error: %v", err)
 	}
+
 	if !strings.Contains(renderedWS, ws.RootDir()) || !strings.Contains(renderedWS, "with env test") {
 		t.Errorf("unexpected RenderWorkspace output: %q", renderedWS)
 	}
@@ -811,10 +878,12 @@ spec:
 	if !ok {
 		t.Fatal("expected custom-coder agent")
 	}
+
 	resolvedAg, err := ws.Catalog().ResolveAgent("custom-coder")
 	if err != nil {
 		t.Fatalf("ResolveAgent error: %v", err)
 	}
+
 	renderedAgent, err := ag.Def.Render(&warp.AgentRenderOptions{
 		Workspace: ws.Catalog().WorkspaceSpec(),
 		Project:   ws.Catalog().Project(),
@@ -824,6 +893,7 @@ spec:
 	if err != nil {
 		t.Fatalf("RenderAgent error: %v", err)
 	}
+
 	if !strings.Contains(renderedAgent, "Agent custom-coder working in Demo Root Project (concurrency).") ||
 		!strings.Contains(renderedAgent, "Follow strict Go conventions.") {
 		t.Errorf("unexpected RenderAgent output: %q", renderedAgent)
@@ -838,6 +908,7 @@ spec:
 	if err != nil {
 		t.Fatalf("RenderSkill error: %v", err)
 	}
+
 	if !strings.Contains(renderedSkill, "Apply Go rules for package workspace in "+ws.RootDir()) {
 		t.Errorf("unexpected RenderSkill output: %q", renderedSkill)
 	}
@@ -847,6 +918,7 @@ spec:
 		"pr_number": "42",
 		"branch":    "feat/workspace",
 	}
+
 	renderedCmd, err := cmd.Def.Render(&warp.CommandRenderOptions{
 		Workspace: ws.Catalog().WorkspaceSpec(),
 		Project:   ws.Catalog().Project(),
@@ -856,6 +928,7 @@ spec:
 	if err != nil {
 		t.Fatalf("RenderCommand error: %v", err)
 	}
+
 	if !strings.Contains(renderedCmd, "Review PR #42 on branch feat/workspace (arg1=42).") {
 		t.Errorf("unexpected RenderCommand output: %q", renderedCmd)
 	}
@@ -864,6 +937,7 @@ spec:
 	if resolvedAg == nil || resolvedAg.Agent == nil || resolvedAg.Agent.GetName() != "custom-coder" {
 		t.Fatalf("expected resolved agent custom-coder, got: %+v", resolvedAg)
 	}
+
 	if len(resolvedAg.Skills) != 1 || resolvedAg.Skills[0].Metadata.Name != "go-style" {
 		t.Errorf("expected 1 resolved skill (go-style), got: %v", resolvedAg.Skills)
 	}
@@ -877,6 +951,7 @@ func TestWorkspacePortablePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	insideDir := filepath.Join(ws.RootDir(), ".agents", "skills", "test-skill")
 	if err := os.MkdirAll(insideDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -900,6 +975,7 @@ func warnContains(warnings []string, sub string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -923,6 +999,7 @@ spec:
 Builtin %s tool.
 `, name, name, name)}
 	}
+
 	return m
 }
 
@@ -945,6 +1022,7 @@ func TestCatalogValidationWarnings(t *testing.T) {
 	// 1. A valid workspace produces zero warnings.
 	t.Run("ValidWorkspaceZeroWarnings", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -966,6 +1044,7 @@ Valid workspace instructions.
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
+
 		if got := ws.Catalog().Warnings(); len(got) != 0 {
 			t.Errorf("expected zero warnings for a valid workspace, got %v", got)
 		}
@@ -974,6 +1053,7 @@ Valid workspace instructions.
 	// 2. Invalid defaultAgent reference: Open succeeds and the message is surfaced.
 	t.Run("InvalidDefaultAgent", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -991,6 +1071,7 @@ spec:
 		if err != nil {
 			t.Fatalf("Open should not fail on an invalid defaultAgent, got: %v", err)
 		}
+
 		if got := ws.Catalog().Warnings(); !warnContains(got, "missing agent") {
 			t.Errorf("expected a warning about the missing defaultAgent, got %v", got)
 		}
@@ -1000,6 +1081,7 @@ spec:
 	// and the message is surfaced.
 	t.Run("InvalidDefaultProvider", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1018,6 +1100,7 @@ spec:
 		if err := os.MkdirAll(provDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+
 		openaiProvider := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -1039,6 +1122,7 @@ spec:
 		if err != nil {
 			t.Fatalf("Open should not fail on an invalid defaultProvider, got: %v", err)
 		}
+
 		if got := ws.Catalog().Warnings(); !warnContains(got, "missing provider") {
 			t.Errorf("expected a warning about the missing defaultProvider, got %v", got)
 		}
@@ -1047,6 +1131,7 @@ spec:
 	// 4. Invalid modelAliases (empty target): Open succeeds and the message is surfaced.
 	t.Run("InvalidModelAliases", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1065,6 +1150,7 @@ spec:
 		if err != nil {
 			t.Fatalf("Open should not fail on invalid modelAliases, got: %v", err)
 		}
+
 		if got := ws.Catalog().Warnings(); !warnContains(got, "modelAliases") {
 			t.Errorf("expected a warning about invalid modelAliases, got %v", got)
 		}
@@ -1074,6 +1160,7 @@ spec:
 	// affect the catalog's internal state.
 	t.Run("WarningsDefensiveCopy", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1103,9 +1190,11 @@ spec:
 		if len(second) != len(first) {
 			t.Fatalf("expected %d warnings on second call, got %d", len(first), len(second))
 		}
+
 		if second[0] == "MUTATED" {
 			t.Errorf("mutating the returned Warnings() slice affected internal state: %q", second[0])
 		}
+
 		if second[0] != original {
 			t.Errorf("expected second Warnings()[0] = %q, got %q", original, second[0])
 		}
@@ -1115,6 +1204,7 @@ spec:
 	// produces a diagnostic warning advising the user to rely on deferred loading.
 	t.Run("TooManyEagerToolsWarning", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1131,6 +1221,7 @@ spec:
 		// Inject 25 system-namespace tools so the agent resolves to more than
 		// MaxRecommendedEagerTools (20) eager tools.
 		mfs := builtinToolManifests(builtinToolNames)
+
 		for i := range 25 {
 			name := fmt.Sprintf("tool%02d", i)
 			mfs["tools/"+name+".tool.md"] = &fstest.MapFile{Data: fmt.Appendf(nil, `---
@@ -1151,6 +1242,7 @@ Builtin %s tool.
 		if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+
 		bigAgent := `---
 apiVersion: warp/v1alpha1
 kind: Agent
@@ -1170,6 +1262,7 @@ Big agent instructions.
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
+
 		if got := ws.Catalog().Warnings(); !warnContains(got, "consider reducing spec.tools to use deferred loading") {
 			t.Errorf("expected a too-many-eager-tools warning, got %v", got)
 		}
@@ -1179,6 +1272,7 @@ Big agent instructions.
 	// in Catalog().Warnings() in a single pass.
 	t.Run("MultipleBrokenManifests", func(t *testing.T) {
 		dir := t.TempDir()
+
 		manifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1198,14 +1292,23 @@ spec:
 				t.Fatal(err)
 			}
 		}
-		badAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: bad-agent\nspec:\n  skills: [missing-skill]\n---\nBody.\n"
-		if err := os.WriteFile(filepath.Join(agentsDir, "agents", "bad.agent.md"), []byte(badAgent), 0o644); err != nil {
+
+		badAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: bad-agent\nspec:\n" +
+			"  skills: [missing-skill]\n---\nBody.\n"
+		if err := os.WriteFile(
+			filepath.Join(agentsDir, "agents", "bad.agent.md"),
+			[]byte(badAgent),
+			0o644,
+		); err != nil {
 			t.Fatal(err)
 		}
-		badCmd := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: bad-cmd\nspec:\n  agent: missing-cmd-agent\n---\nRun.\n"
+
+		badCmd := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: bad-cmd\nspec:\n" +
+			"  agent: missing-cmd-agent\n---\nRun.\n"
 		if err := os.WriteFile(filepath.Join(agentsDir, "commands", "bad.cmd.md"), []byte(badCmd), 0o644); err != nil {
 			t.Fatal(err)
 		}
+
 		badMCP := "apiVersion: warp/v1alpha1\nkind: MCP\nmetadata:\n  name: bad-mcp\nspec:\n  type: sse\n"
 		if err := os.WriteFile(filepath.Join(agentsDir, "mcps", "bad.mcp.yaml"), []byte(badMCP), 0o644); err != nil {
 			t.Fatal(err)
@@ -1215,13 +1318,16 @@ spec:
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
+
 		warnings := ws.Catalog().Warnings()
 		if !warnContains(warnings, "missing-skill") {
 			t.Errorf("expected bad-agent missing-skill warning, got %v", warnings)
 		}
+
 		if !warnContains(warnings, "missing-cmd-agent") {
 			t.Errorf("expected bad-cmd missing-cmd-agent warning, got %v", warnings)
 		}
+
 		if !warnContains(warnings, "endpoint is required") {
 			t.Errorf("expected bad-mcp endpoint warning, got %v", warnings)
 		}
@@ -1236,6 +1342,7 @@ func TestModelAliasesResolution(t *testing.T) {
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
+
 	wsManifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1256,6 +1363,7 @@ spec:
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	openaiProvider := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -1294,12 +1402,14 @@ spec:
 	if err != nil {
 		t.Fatalf("models.Build error: %v", err)
 	}
+
 	for _, ref := range []string{"@fast", "@default", "openai/@fast"} {
 		m, ok := mc.Get(models.ID(ref))
 		if !ok || m.ID != models.ID("openai/gpt-5.5") {
 			t.Errorf("models.Catalog.Get(%q) = %s, %v; want openai/gpt-5.5", ref, m.ID, ok)
 		}
 	}
+
 	if m, ok := mc.Resolve(models.RoleCompletion, "@fast"); !ok || m.ID != models.ID("openai/gpt-5.5") {
 		t.Errorf("models.Catalog.Resolve(@fast) = %s, %v; want openai/gpt-5.5", m.ID, ok)
 	}
@@ -1313,6 +1423,7 @@ func TestModelCatalogUnknownBareID(t *testing.T) {
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
+
 	wsManifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1333,6 +1444,7 @@ spec:
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	openaiProvider := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -1374,6 +1486,7 @@ spec:
 			t.Errorf("Get(%q) not found", ref)
 			continue
 		}
+
 		if m.ID != models.ID("openai/gpt-5.5") {
 			t.Errorf("Get(%q) = %s, want openai/gpt-5.5", ref, m.ID)
 		}
@@ -1387,6 +1500,7 @@ func TestInitializeModelAliases(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
+
 	opts := InitOptions{
 		ProjectName:  "alias-init-ws",
 		Provider:     "openai",
@@ -1404,6 +1518,7 @@ func TestInitializeModelAliases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read WORKSPACE.md: %v", err)
 	}
+
 	if !strings.Contains(string(wsBytes), "modelAliases") {
 		t.Errorf("WORKSPACE.md missing modelAliases: %s", string(wsBytes))
 	}
@@ -1412,10 +1527,12 @@ func TestInitializeModelAliases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
+
 	mc, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build error: %v", err)
 	}
+
 	if m, ok := mc.Get(models.ID("@fast")); !ok || m.ID != models.ID("openai/gpt-5.5") {
 		t.Errorf("Get(@fast) = %s, %v; want openai/gpt-5.5", m.ID, ok)
 	}
@@ -1429,6 +1546,7 @@ func TestCatalogProjects(t *testing.T) {
 	ctx := context.Background()
 
 	rootDir := t.TempDir()
+
 	subProjDir := filepath.Join(rootDir, "packages", "service")
 	if err := os.MkdirAll(subProjDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -1471,12 +1589,14 @@ Workspace root instructions.
 		t.Fatalf("expected Project() to resolve the cwd-scoped project")
 	}
 	found := false
+
 	for _, p := range projects {
 		if p.Name == current.Name {
 			found = true
 			break
 		}
 	}
+
 	if !found {
 		t.Errorf("cwd-scoped project %q not found in Projects()", current.Name)
 	}
@@ -1491,6 +1611,7 @@ func TestCatalogPlugins(t *testing.T) {
 	if got := empty.Projects(); got != nil {
 		t.Errorf("expected nil Projects() for registry-less catalog, got %+v", got)
 	}
+
 	if got := empty.Plugins(); got != nil {
 		t.Errorf("expected nil Plugins() for registry-less catalog, got %+v", got)
 	}
@@ -1538,16 +1659,21 @@ func TestCatalogPlugins(t *testing.T) {
 	if len(plugins) != 1 {
 		t.Fatalf("expected 1 declared plugin, got %d: %+v", len(plugins), plugins)
 	}
-	if plugins[0].Source != "github.com/example/plugin" || plugins[0].Version != "v1.2.3" || plugins[0].Namespace != "example" {
+
+	if plugins[0].Source != "github.com/example/plugin" || plugins[0].Version != "v1.2.3" ||
+		plugins[0].Namespace != "example" {
 		t.Errorf("unexpected plugin fields: %+v", plugins[0])
 	}
-	if plugins[0].Imports == nil || len(plugins[0].Imports.Include) != 1 || plugins[0].Imports.Include[0] != "agents/*" {
+
+	if plugins[0].Imports == nil || len(plugins[0].Imports.Include) != 1 ||
+		plugins[0].Imports.Include[0] != "agents/*" {
 		t.Errorf("unexpected plugin imports: %+v", plugins[0].Imports)
 	}
 
 	// Mutating the returned slice must not affect the catalog's internal state.
 	plugins[0].Source = "MUTATED"
 	plugins[0].Imports.Include[0] = "MUTATED"
+
 	again := cat.Plugins()
 	if again[0].Source == "MUTATED" || again[0].Imports.Include[0] == "MUTATED" {
 		t.Errorf("mutating the returned Plugins() slice affected internal state: %+v", again)
@@ -1559,9 +1685,11 @@ func TestParseThinkingAdaptive(t *testing.T) {
 	if got == nil {
 		t.Fatal("ParseThinking(adaptive) returned nil, want non-nil")
 	}
+
 	if got.Type != "adaptive" {
 		t.Errorf("ParseThinking(adaptive).Type = %q, want %q", got.Type, "adaptive")
 	}
+
 	if !got.Enabled {
 		t.Errorf("ParseThinking(adaptive).Enabled = false, want true")
 	}
@@ -1591,6 +1719,7 @@ System bash instructions.
 	}
 
 	dir := t.TempDir()
+
 	wsManifest := `---
 apiVersion: warp/v1alpha1
 kind: Workspace
@@ -1639,7 +1768,11 @@ spec:
 ---
 Full-access agent instructions.
 `
-	if err := os.WriteFile(filepath.Join(agentsDir, "full-access.agent.md"), []byte(fullAccessAgent), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(agentsDir, "full-access.agent.md"),
+		[]byte(fullAccessAgent),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1658,6 +1791,7 @@ Full-access agent instructions.
 	if err != nil {
 		t.Fatalf("ResolveAgent(deny-all) error: %v", err)
 	}
+
 	if len(resolved.Tools) != 0 {
 		t.Fatalf("expected deny-all agent to resolve to 0 tools, got %d", len(resolved.Tools))
 	}
@@ -1674,6 +1808,7 @@ Full-access agent instructions.
 	if err != nil {
 		t.Fatalf("ResolveAgent(full-access) error: %v", err)
 	}
+
 	if len(fullResolved.Tools) == 0 {
 		t.Error("expected full-access agent to resolve to all workspace tools, got 0")
 	}
@@ -1763,9 +1898,18 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	}
 
 	reg := warp.NewRegistry(ws)
-	for _, res := range []warp.Resource{readFile, writeFile, bashTool, webSearch, attachedSkill, orphanSkill, mainAgent} {
+	for _, res := range []warp.Resource{
+		readFile,
+		writeFile,
+		bashTool,
+		webSearch,
+		attachedSkill,
+		orphanSkill,
+		mainAgent,
+	} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -1776,14 +1920,17 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	wantTools := []string{"read-file", "write-file", "bash", "web-search"}
 	skills := cat.Skills()
 	var dataAnalyst *SkillSnapshot
+
 	for i := range skills {
 		if skills[i].Name == "data-analyst" {
 			dataAnalyst = &skills[i]
 		}
 	}
+
 	if dataAnalyst == nil {
 		t.Fatal("expected data-analyst skill in Skills()")
 	}
+
 	if !slices.Equal(dataAnalyst.Tools, wantTools) {
 		t.Errorf("Skills() data-analyst Tools = %v, want %v", dataAnalyst.Tools, wantTools)
 	}
@@ -1792,6 +1939,7 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	if !ok {
 		t.Fatal("GetSkill(data-analyst) not found")
 	}
+
 	if !slices.Equal(got.Tools, wantTools) {
 		t.Errorf("GetSkill(data-analyst).Tools = %v, want %v", got.Tools, wantTools)
 	}
@@ -1803,10 +1951,12 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToolsForSkill(main, data-analyst) error: %v", err)
 	}
+
 	gotNames := toolNames(t, tools)
 	if !slices.Equal(gotNames, []string{"read-file"}) {
 		t.Errorf("ToolsForSkill(main, data-analyst) = %v, want [read-file] "+
-			"(write-file denied by readOnly/exclude, bash denied by workspace dangerous:deny, web-search denied by agent openWorld:deny)", gotNames)
+			"(write-file denied by readOnly/exclude, bash denied by workspace dangerous:deny, "+
+			"web-search denied by agent openWorld:deny)", gotNames)
 	}
 
 	// 2b. The workspace default agent is used when agentName is empty.
@@ -1828,11 +1978,13 @@ func TestCatalogToolsForSkill(t *testing.T) {
 // toolNames returns the metadata names of tools sorted deterministically.
 func toolNames(t *testing.T, tools []*warp.Tool) []string {
 	t.Helper()
+
 	names := make([]string, 0, len(tools))
 	for _, tl := range tools {
 		names = append(names, tl.Metadata.Name)
 	}
 	slices.Sort(names)
+
 	return names
 }
 
@@ -1980,6 +2132,7 @@ func TestCatalogResolveCommand(t *testing.T) {
 	} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -1989,29 +2142,37 @@ func TestCatalogResolveCommand(t *testing.T) {
 	// 1. api.Command exposes the full schema in Commands() and GetCommand().
 	commands := cat.Commands()
 	var explicit *CommandSnapshot
+
 	for i := range commands {
 		if commands[i].Name == "explicit-cmd" {
 			explicit = &commands[i]
 		}
 	}
+
 	if explicit == nil {
 		t.Fatal("expected explicit-cmd in Commands()")
 	}
+
 	if explicit.Agent != "strict-agent" {
 		t.Errorf("Commands() explicit-cmd Agent = %q, want %q", explicit.Agent, "strict-agent")
 	}
+
 	if explicit.Context != string(warp.CommandContextFork) {
 		t.Errorf("Commands() explicit-cmd Context = %q, want %q", explicit.Context, string(warp.CommandContextFork))
 	}
+
 	if !slices.Equal(explicit.Skills, []string{"doc-skill"}) {
 		t.Errorf("Commands() explicit-cmd Skills = %v, want [doc-skill]", explicit.Skills)
 	}
+
 	if !slices.Equal(explicit.Rules, []string{"rule-low", "rule-high"}) {
 		t.Errorf("Commands() explicit-cmd Rules = %v, want [rule-low rule-high]", explicit.Rules)
 	}
+
 	if !slices.Equal(explicit.Models, []string{"gpt-5.5"}) {
 		t.Errorf("Commands() explicit-cmd Models = %v, want [gpt-5.5]", explicit.Models)
 	}
+
 	if !slices.Equal(explicit.Tools, []string{"tool-cmd", "tool-excluded", "tool-unlisted"}) {
 		t.Errorf("Commands() explicit-cmd Tools = %v, want [tool-cmd tool-excluded tool-unlisted]", explicit.Tools)
 	}
@@ -2020,13 +2181,21 @@ func TestCatalogResolveCommand(t *testing.T) {
 	if !ok {
 		t.Fatal("GetCommand(explicit-cmd) not found")
 	}
+
 	if got.Agent != "strict-agent" || got.Context != string(warp.CommandContextFork) {
 		t.Errorf("GetCommand(explicit-cmd) Agent/Context = %q/%q, want strict-agent/fork", got.Agent, got.Context)
 	}
+
 	if !slices.Equal(got.Skills, []string{"doc-skill"}) || !slices.Equal(got.Rules, []string{"rule-low", "rule-high"}) {
-		t.Errorf("GetCommand(explicit-cmd) Skills/Rules = %v/%v, want [doc-skill]/[rule-low rule-high]", got.Skills, got.Rules)
+		t.Errorf(
+			"GetCommand(explicit-cmd) Skills/Rules = %v/%v, want [doc-skill]/[rule-low rule-high]",
+			got.Skills,
+			got.Rules,
+		)
 	}
-	if !slices.Equal(got.Models, []string{"gpt-5.5"}) || !slices.Equal(got.Tools, []string{"tool-cmd", "tool-excluded", "tool-unlisted"}) {
+
+	if !slices.Equal(got.Models, []string{"gpt-5.5"}) ||
+		!slices.Equal(got.Tools, []string{"tool-cmd", "tool-excluded", "tool-unlisted"}) {
 		t.Errorf("GetCommand(explicit-cmd) Models/Tools = %v/%v", got.Models, got.Tools)
 	}
 
@@ -2037,18 +2206,24 @@ func TestCatalogResolveCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCommand(strict-agent, explicit-cmd) error: %v", err)
 	}
+
 	if resCmd.Command == nil || resCmd.Command.Metadata.Name != "explicit-cmd" {
 		t.Fatalf("expected resolved command explicit-cmd, got %+v", resCmd.Command)
 	}
+
 	if resCmd.Agent == nil || resCmd.Agent.Agent == nil || resCmd.Agent.Agent.Metadata.Name != "strict-agent" {
 		t.Errorf("expected executing agent strict-agent, got %+v", resCmd.Agent)
 	}
+
 	if len(resCmd.Skills) != 1 || resCmd.Skills[0].Metadata.Name != "doc-skill" {
 		t.Errorf("expected [doc-skill] eager skills, got %v", resCmd.Skills)
 	}
-	if len(resCmd.Rules) != 2 || resCmd.Rules[0].Metadata.Name != "rule-high" || resCmd.Rules[1].Metadata.Name != "rule-low" {
+
+	if len(resCmd.Rules) != 2 || resCmd.Rules[0].Metadata.Name != "rule-high" ||
+		resCmd.Rules[1].Metadata.Name != "rule-low" {
 		t.Errorf("expected rules sorted [rule-high, rule-low], got %v", resCmd.Rules)
 	}
+
 	if !resCmd.Rules[0].Spec.Triggers.Always || !resCmd.Rules[1].Spec.Triggers.Always {
 		t.Errorf("expected command eager rules to have Always=true, got %v, %v",
 			resCmd.Rules[0].Spec.Triggers.Always, resCmd.Rules[1].Spec.Triggers.Always)
@@ -2065,7 +2240,9 @@ func TestCatalogResolveCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCommand(strict-agent, agent-cmd) error: %v", err)
 	}
-	if agentResCmd.Agent == nil || agentResCmd.Agent.Agent == nil || agentResCmd.Agent.Agent.Metadata.Name != "strict-agent" {
+
+	if agentResCmd.Agent == nil || agentResCmd.Agent.Agent == nil ||
+		agentResCmd.Agent.Agent.Metadata.Name != "strict-agent" {
 		t.Errorf("expected executing agent strict-agent for agent-cmd, got %+v", agentResCmd.Agent)
 	}
 
@@ -2092,6 +2269,7 @@ func TestBuildDeferredToolsCatalog(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
+
 	agentsDir := filepath.Join(dir, ".agents")
 	if err := os.MkdirAll(filepath.Join(agentsDir, "tools"), 0o755); err != nil {
 		t.Fatal(err)
@@ -2184,7 +2362,11 @@ spec:
 ---
 Deferred agent.
 `
-	if err := os.WriteFile(filepath.Join(agentsDir, "deferred-agent.agent.md"), []byte(agentContent), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(agentsDir, "deferred-agent.agent.md"),
+		[]byte(agentContent),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2228,17 +2410,21 @@ All-eager agent.
 	if dec == nil {
 		t.Fatal("expected non-nil DeferredToolsCatalog")
 	}
+
 	if len(dec.Tools) != 1 || dec.Tools[0].Name != "linter" || dec.Tools[0].Description != "Run the linter" {
 		t.Errorf("unexpected deferred tools: %+v", dec.Tools)
 	}
+
 	if len(dec.MCPServers) != 1 {
 		t.Fatalf("expected 1 MCP server summary, got %d: %+v", len(dec.MCPServers), dec.MCPServers)
 	}
+
 	gh := dec.MCPServers[0]
 	if gh.Name != "github" || gh.Prefix != "github__*" {
 		t.Errorf("unexpected MCP server summary: %+v", gh)
 	}
 	foundCreate, foundList := false, false
+
 	for _, tn := range gh.Tools {
 		switch tn {
 		case "create_issue":
@@ -2247,6 +2433,7 @@ All-eager agent.
 			foundList = true
 		}
 	}
+
 	if !foundCreate || !foundList {
 		t.Errorf("expected github server tools [create_issue list_prs], got %v", gh.Tools)
 	}
@@ -2254,19 +2441,24 @@ All-eager agent.
 	// 2. AgentRenderGlobals exposes HasTool("tool_search") (deferred tools exist)
 	//    and the DeferredTools directory; deferred tools are not "has tool".
 	globals := cat.AgentRenderGlobals(resolved)
+
 	hasTool, ok := globals["HasTool"].(func(string) bool)
 	if !ok {
 		t.Fatalf("expected HasTool func, got %T", globals["HasTool"])
 	}
+
 	if !hasTool("tool_search") {
 		t.Error("expected HasTool(tool_search) true when deferred tools exist")
 	}
+
 	if !hasTool("eager-tool") {
 		t.Error("expected HasTool(eager-tool) true for eager tool")
 	}
+
 	if hasTool("linter") {
 		t.Error("expected HasTool(linter) false for deferred tool")
 	}
+
 	if _, ok := globals["DeferredTools"].(*DeferredToolsCatalog); !ok {
 		t.Errorf("expected DeferredTools *DeferredToolsCatalog, got %T", globals["DeferredTools"])
 	}
@@ -2277,9 +2469,11 @@ All-eager agent.
 	if err != nil {
 		t.Fatalf("ResolveAgent(all-eager): %v", err)
 	}
+
 	if dec := cat.BuildDeferredToolsCatalog(resolvedEager); dec != nil {
 		t.Errorf("expected nil DeferredToolsCatalog for all-eager agent, got %+v", dec)
 	}
+
 	globalsEager := cat.AgentRenderGlobals(resolvedEager)
 	if hasToolEager, ok := globalsEager["HasTool"].(func(string) bool); ok {
 		if hasToolEager("tool_search") {
@@ -2296,15 +2490,18 @@ func TestSubprocessEnvProvenanceIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("xdg.SubConfigDir: %v", err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(userEnvPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	userDotEnv := "USER_GLOBAL_KEY=global-secret\nSENTRY_DSN=https://secret@sentry.example/1\nSHARED_OVERRIDE=from-user-dotenv\n"
 	if err := os.WriteFile(userEnvPath, []byte(userDotEnv), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	dir := t.TempDir()
+
 	agentsDir := filepath.Join(dir, ".agents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -2338,7 +2535,11 @@ spec:
     - id: acme-1
       name: acme-1
 `
-	if err := os.WriteFile(filepath.Join(agentsDir, "acme.provider.yaml"), []byte(providerManifest), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(agentsDir, "acme.provider.yaml"),
+		[]byte(providerManifest),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2356,7 +2557,8 @@ spec:
 		t.Fatal(err)
 	}
 
-	projectDotEnv := "JWT_SECRET=test-fixture-jwt\nDATABASE_URL=postgres://localhost/app_test\nPROJECT_LLM_KEY=from-project-dotenv\n"
+	projectDotEnv := "JWT_SECRET=test-fixture-jwt\nDATABASE_URL=postgres://localhost/app_test\n" +
+		"PROJECT_LLM_KEY=from-project-dotenv\n"
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(projectDotEnv), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2438,11 +2640,13 @@ spec:
 			t.Errorf("SubprocessEnv()[%s] = %q, want %q", key, sub[key], want)
 		}
 	}
+
 	if sub["PATH"] == "" {
 		t.Error("SubprocessEnv lost PATH")
 	}
 
 	sub["MUTATED"] = "true"
+
 	if _, ok := ws.SubprocessEnv()["MUTATED"]; ok {
 		t.Error("mutating returned SubprocessEnv map should not affect workspace state")
 	}
@@ -2453,18 +2657,29 @@ spec:
 	if err != nil {
 		t.Fatalf("Open restricted: %v", err)
 	}
+
 	if restrictedWS.Env()["USER_GLOBAL_KEY"] != "global-secret" {
 		t.Error("restricted Env() lost user .env")
 	}
+
 	if _, ok := restrictedWS.Env()["JWT_SECRET"]; ok {
 		t.Error("restricted Env() loaded untrusted project .env")
 	}
+
 	restrictedSub := restrictedWS.SubprocessEnv()
-	for _, blocked := range []string{"USER_GLOBAL_KEY", "SENTRY_DSN", "JWT_SECRET", "DATABASE_URL", "ACME_LLM_ACCESS", "TASKSMITH_APPNAME"} {
+	for _, blocked := range []string{
+		"USER_GLOBAL_KEY",
+		"SENTRY_DSN",
+		"JWT_SECRET",
+		"DATABASE_URL",
+		"ACME_LLM_ACCESS",
+		"TASKSMITH_APPNAME",
+	} {
 		if got, ok := restrictedSub[blocked]; ok {
 			t.Errorf("restricted SubprocessEnv leaked %s=%q", blocked, got)
 		}
 	}
+
 	if restrictedSub["GH_TOKEN"] != "ghp_developer_shell_token" {
 		t.Errorf("restricted SubprocessEnv dropped host GH_TOKEN: %q", restrictedSub["GH_TOKEN"])
 	}
@@ -2476,7 +2691,14 @@ spec:
 func TestPresetTierAliases(t *testing.T) {
 	setupTestXDG(t)
 
-	tierProviders := map[string]bool{"anthropic": true, "antigravity": true, "codex": true, "google-genai": true, "ollama": true, "openai": true}
+	tierProviders := map[string]bool{
+		"anthropic":    true,
+		"antigravity":  true,
+		"codex":        true,
+		"google-genai": true,
+		"ollama":       true,
+		"openai":       true,
+	}
 	tiers := []string{"fast", "balanced", "smart", "flagship"}
 
 	for _, p := range Presets() {
@@ -2484,14 +2706,21 @@ func TestPresetTierAliases(t *testing.T) {
 			continue
 		}
 		seen := map[string]int{}
+
 		for _, m := range p.Spec.Models {
 			for _, a := range m.Aliases {
 				seen[a]++
 			}
 		}
+
 		for _, tier := range tiers {
 			if seen[tier] != 1 {
-				t.Errorf("provider %s: tier alias %q declared on %d models, want exactly 1", p.Metadata.Name, tier, seen[tier])
+				t.Errorf(
+					"provider %s: tier alias %q declared on %d models, want exactly 1",
+					p.Metadata.Name,
+					tier,
+					seen[tier],
+				)
 			}
 		}
 	}
@@ -2504,36 +2733,56 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 		aliases   map[string]string
 		fastID    string
 	}{
-		{"openai", "gpt-6.2-sol", map[string]string{"balanced": "gpt-6.2-sol", "smart": "gpt-6.2-sol", "flagship": "gpt-6.2-astra"}, "gpt-6-luna"},
-		{"codex", "gpt-6.2-sol", map[string]string{"balanced": "gpt-6.2-sol", "smart": "gpt-6.2-astra", "flagship": "gpt-6.2-astra"}, "gpt-6-luna"},
-		{"google-genai", "gemini-4-neon", map[string]string{"balanced": "gemini-4-neon", "fast": "gemini-4-hydrogen"}, "gemini-4-hydrogen"},
+		{"openai", "gpt-6.2-sol", map[string]string{
+			"balanced": "gpt-6.2-sol",
+			"smart":    "gpt-6.2-sol",
+			"flagship": "gpt-6.2-astra",
+		}, "gpt-6-luna",
+		},
+		{"codex", "gpt-6.2-sol", map[string]string{
+			"balanced": "gpt-6.2-sol",
+			"smart":    "gpt-6.2-astra",
+			"flagship": "gpt-6.2-astra",
+		}, "gpt-6-luna",
+		},
+		{"google-genai", "gemini-4-neon", map[string]string{
+			"balanced": "gemini-4-neon",
+			"fast":     "gemini-4-hydrogen",
+		}, "gemini-4-hydrogen",
+		},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			p := findWarpPreset(tc.provider)
 			if p == nil {
 				t.Fatal("missing provider preset")
 			}
+
 			if got := p.Spec.DefaultModels.ForRole(warp.ModelRoleCompletion); got != tc.defaultID {
 				t.Errorf("completion default = %q, want %q", got, tc.defaultID)
 			}
 			aliases := make(map[string]warp.ProviderModel)
+
 			for _, m := range p.Spec.Models {
 				if m.Capabilities != nil || m.Cost != nil {
 					t.Errorf("%s declares capability or pricing overrides", m.ID)
 				}
+
 				for _, alias := range m.Aliases {
 					aliases[alias] = m
 				}
 			}
+
 			if got := aliases["fast"].ID; got != tc.fastID {
 				t.Errorf("@fast = %q, want %q", got, tc.fastID)
 			}
+
 			for alias, id := range tc.aliases {
 				m := aliases[alias]
 				if m.ID != id {
 					t.Errorf("@%s = %q, want %q", alias, m.ID, id)
 					continue
 				}
+
 				if m.Name != id || m.Limits.Context == 0 || m.Limits.Output == 0 {
 					t.Errorf("incomplete preset metadata for %s: %+v", id, m)
 				}
@@ -2550,6 +2799,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 		context int
 		output  int
 	}
+
 	for _, tc := range []struct {
 		provider string
 		models   [4]presetModel
@@ -2574,33 +2824,44 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			}
 			checkSpec := func(spec warp.ModelProviderSpec) {
 				t.Helper()
+
 				if spec.Type != tc.provider || spec.Endpoint != "" || len(spec.Headers) != 0 || len(spec.Config) != 0 {
 					t.Errorf("expected canonical provider type without endpoint or connection overrides, got %+v", spec)
 				}
+
 				if spec.Auth == nil || *spec.Auth != (warp.ProviderAuth{Type: warp.AuthTypeOAuth2}) {
 					t.Errorf("expected managed OAuth without overrides, got %+v", spec.Auth)
 				}
+
 				if spec.DefaultModels == nil || spec.DefaultModels.Completion != tc.models[1].id ||
 					spec.DefaultModels.Decision != "" || spec.DefaultModels.Embedding != "" {
 					t.Errorf("expected only the balanced completion default, got %+v", spec.DefaultModels)
 				}
+
 				if len(spec.Models) != len(tc.models) {
 					t.Fatalf("got %d models, want %d", len(spec.Models), len(tc.models))
 				}
+
 				for i, m := range spec.Models {
 					want := tc.models[i]
 					if m.ID != want.id || m.Label == "" || !slices.Equal(m.Aliases, tiers[i:i+1]) {
 						t.Errorf("expected model %s with alias @%s, got %+v", want.id, tiers[i], m)
 					}
-					if limits := (warp.ProviderModelLimits{Context: want.context, Output: want.output}); m.Limits != limits {
+
+					limits := warp.ProviderModelLimits{Context: want.context, Output: want.output}
+
+					if m.Limits != limits {
 						t.Errorf("%s limits = %+v, want %+v", m.ID, m.Limits, limits)
 					}
+
 					if m.Cost != nil {
 						t.Errorf("%s declares pricing overrides", m.ID)
 					}
+
 					if m.Capabilities == nil || m.Capabilities.Tools == nil || !*m.Capabilities.Tools {
 						t.Errorf("%s expected declarative tools capability, got %+v", m.ID, m.Capabilities)
 					}
+
 					if tc.provider == "github-copilot" {
 						if m.Capabilities.Attachment == nil || !*m.Capabilities.Attachment ||
 							m.Capabilities.Modalities == nil ||
@@ -2614,14 +2875,17 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			checkSpec(p.Spec)
 
 			dir := t.TempDir()
+
 			skipped, err := Initialize(t.Context(), dir, InitOptions{Provider: tc.provider, Scope: "workspace"})
 			if err != nil || len(skipped) != 0 {
 				t.Fatalf("Initialize: skipped=%+v, err=%v", skipped, err)
 			}
+
 			w, err := Open(t.Context(), dir)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			rec, ok := w.ProviderRecord(tc.provider)
 			if !ok {
 				t.Fatal("installed provider not found")
@@ -2630,6 +2894,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 
 			dir = t.TempDir()
 			owner := tc.provider + "/" + tc.models[1].id
+
 			skipped, err = Initialize(t.Context(), dir, InitOptions{
 				Provider:     tc.provider,
 				Scope:        "workspace",
@@ -2638,15 +2903,23 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(skipped) != 1 || skipped[0].Alias != "@fast" || skipped[0].ModelID != tc.provider+"/"+tc.models[0].id ||
-				skipped[0].Owner != owner || !skipped[0].WorkspaceOverride {
+
+			if len(skipped) != 1 ||
+				skipped[0].Alias != "@fast" ||
+				skipped[0].ModelID != tc.provider+"/"+tc.models[0].id ||
+				skipped[0].Owner != owner ||
+				!skipped[0].WorkspaceOverride {
 				t.Fatalf("expected only the conflicting @fast alias to be skipped, got %+v", skipped)
 			}
+
 			w, err = Open(t.Context(), dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := w.Catalog().ResolveModels(warp.ModelRoleCompletion, "@fast"); len(got) != 1 || got[0].QualifiedID != owner {
+
+			if got := w.Catalog().
+				ResolveModels(warp.ModelRoleCompletion, "@fast"); len(got) != 1 ||
+				got[0].QualifiedID != owner {
 				t.Errorf("resolved @fast to %v, want [%s]", got, owner)
 			}
 		})
@@ -2661,23 +2934,31 @@ func TestInheritAliasPassesValidation(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: inherit\nspec:\n  defaultProvider: fake\n  defaultModels:\n    completion: fake-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: inherit\nspec:\n" +
+		"  defaultProvider: fake\n  defaultModels:\n    completion: fake-model\n---\n"
 	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	agentsDir := filepath.Join(dir, ".agents", "agents")
 	provDir := filepath.Join(dir, ".agents", "providers")
+
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: fake\nspec:\n  type: openai\n  models:\n    - id: fake-model\n      aliases: [fast]\n---\n"
+
+	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: fake\nspec:\n" +
+		"  type: openai\n  models:\n    - id: fake-model\n      aliases: [fast]\n---\n"
 	if err := os.WriteFile(filepath.Join(provDir, "fake.provider.yaml"), []byte(prov), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ag := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: inheritfirst\nspec:\n  triggers: [agent]\n  models: [\"@fast\", \"@inherit\"]\n---\nbody\n"
+
+	ag := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: inheritfirst\nspec:\n" +
+		"  triggers: [agent]\n  models: [\"@fast\", \"@inherit\"]\n---\nbody\n"
 	if err := os.WriteFile(filepath.Join(agentsDir, "inheritfirst.agent.md"), []byte(ag), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2686,15 +2967,18 @@ func TestInheritAliasPassesValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+
 	for _, w := range ws.Catalog().Warnings() {
 		if strings.Contains(w, ModelAliasInherit) {
 			t.Errorf("unexpected @inherit validation warning: %q", w)
 		}
 	}
+
 	resolved, err := ws.Catalog().ResolveAgent("inheritfirst")
 	if err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
+
 	if !slices.Contains(resolved.Agent.Spec.Models, ModelAliasInherit) {
 		t.Errorf("@inherit stripped from resolved spec.models: %v", resolved.Agent.Spec.Models)
 	}
@@ -2709,19 +2993,25 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: notiers\nspec:\n  defaultProvider: custom\n  defaultModels:\n    completion: custom-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: notiers\nspec:\n" +
+		"  defaultProvider: custom\n  defaultModels:\n    completion: custom-model\n---\n"
 	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	agentsDir := filepath.Join(dir, ".agents", "agents")
 	provDir := filepath.Join(dir, ".agents", "providers")
+
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(provDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: custom\nspec:\n  type: openai\n  models:\n    - id: custom-model\n      capabilities:\n        completion: true\n---\n"
+
+	prov := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: custom\nspec:\n" +
+		"  type: openai\n  models:\n    - id: custom-model\n      capabilities:\n        completion: true\n---\n"
 	if err := os.WriteFile(filepath.Join(provDir, "custom.provider.yaml"), []byte(prov), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2730,34 +3020,41 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+
 	for _, w := range ws.Catalog().Warnings() {
 		if strings.Contains(w, "@fast") || strings.Contains(w, "@inherit") || strings.Contains(w, "@default") {
 			t.Errorf("unexpected tier/inherit alias warning with alias-less provider: %q", w)
 		}
 	}
+
 	if got := len(ws.Catalog().Warnings()); got != 0 {
 		t.Errorf("expected zero warnings, got %d: %v", got, ws.Catalog().Warnings())
 	}
 
 	// A genuine unresolvable alias in a workspace agent must still surface
 	// even though system agents with tier aliases were sanitized.
-	broken := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: broken\nspec:\n  triggers: [agent]\n  models: [\"@nope\"]\n---\nbody\n"
+	broken := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: broken\nspec:\n" +
+		"  triggers: [agent]\n  models: [\"@nope\"]\n---\nbody\n"
 	if err := os.WriteFile(filepath.Join(agentsDir, "broken.agent.md"), []byte(broken), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	ws2, err := Open(ctx, dir, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
 	if err != nil {
 		t.Fatalf("Open (broken): %v", err)
 	}
 	found := false
+
 	for _, w := range ws2.Catalog().Warnings() {
 		if strings.Contains(w, "@nope") {
 			found = true
 		}
+
 		if strings.Contains(w, "@fast") || strings.Contains(w, "@inherit") {
 			t.Errorf("sanitized alias leaked into warnings: %q", w)
 		}
 	}
+
 	if !found {
 		t.Errorf("expected @nope warning to surface past sanitized system agents, got %v", ws2.Catalog().Warnings())
 	}
@@ -2768,6 +3065,7 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent(explore): %v", err)
 	}
+
 	if !slices.Contains(resolved.Agent.Spec.Models, ModelAliasInherit) {
 		t.Errorf("@inherit stripped from live registry spec.models: %v", resolved.Agent.Spec.Models)
 	}
@@ -2782,25 +3080,33 @@ func TestUndeclaredSubprojectAutoDiscovery(t *testing.T) {
 	ctx := context.Background()
 
 	rootDir := t.TempDir()
-	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: root-ws\nspec:\n  projects: [\".\"]\n---\n"
+
+	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: root-ws\nspec:\n" +
+		"  projects: [\".\"]\n---\n"
 	if err := os.WriteFile(filepath.Join(rootDir, "WORKSPACE.md"), []byte(wsManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	rootAgentsDir := filepath.Join(rootDir, ".agents", "agents")
 	if err := os.MkdirAll(rootAgentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wsAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: shared\n  description: Workspace shared agent\n---\nws shared\n"
+
+	wsAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: shared\n" +
+		"  description: Workspace shared agent\n---\nws shared\n"
 	if err := os.WriteFile(filepath.Join(rootAgentsDir, "shared.agent.md"), []byte(wsAgent), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	subDir := filepath.Join(rootDir, "apps", "web")
+
 	subAgentsDir := filepath.Join(subDir, ".agents", "agents")
 	if err := os.MkdirAll(subAgentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	localAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: local-only\n  description: Local subproject agent\n---\nlocal\n"
+
+	localAgent := "---\napiVersion: warp/v1alpha1\nkind: Agent\nmetadata:\n  name: local-only\n" +
+		"  description: Local subproject agent\n---\nlocal\n"
 	if err := os.WriteFile(filepath.Join(subAgentsDir, "local-only.agent.md"), []byte(localAgent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2809,17 +3115,21 @@ func TestUndeclaredSubprojectAutoDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open undeclared subproject: %v", err)
 	}
+
 	wantRoot, err := filepath.EvalSymlinks(rootDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if ws.RootDir() != wantRoot {
 		t.Errorf("RootDir() = %q, want %q", ws.RootDir(), wantRoot)
 	}
+
 	shared, ok := ws.Catalog().GetAgent("shared")
 	if !ok || shared.Def.Namespace != NamespaceWorkspace {
 		t.Errorf("expected workspace shared agent in NamespaceWorkspace, got %+v (ok=%v)", shared, ok)
 	}
+
 	localOnly, ok := ws.Catalog().GetAgent("local-only")
 	if !ok || ws.Catalog().ScopeNamespace(localOnly.Def.BaseResource) != NamespaceLocal {
 		t.Errorf("expected undeclared subproject agent in NamespaceLocal, got %+v (ok=%v)", localOnly, ok)
@@ -2837,21 +3147,28 @@ func TestInitializeRejectsUnsafeProviderNames(t *testing.T) {
 
 func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
 	setupTestXDG(t)
+
 	opts := InitOptions{Provider: "openai", Scope: "user", AuthEnv: "CUSTOM_TOKEN", APIKey: "test-value"}
 	if _, err := Initialize(t.Context(), t.TempDir(), opts); err != nil {
 		t.Fatal(err)
 	}
+
 	cfg, err := xdg.SubConfigDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := loadProviderManifest(ProviderRecord{Path: filepath.Join(cfg, "agents", "providers", "openai.provider.yaml")})
+
+	provider, err := loadProviderManifest(
+		ProviderRecord{Path: filepath.Join(cfg, "agents", "providers", "openai.provider.yaml")},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if auth := provider.Spec.Auth; auth == nil || auth.Token != "${env:CUSTOM_TOKEN}" {
 		t.Fatalf("unexpected preset auth: %+v", auth)
 	}
+
 	data, err := os.ReadFile(filepath.Join(cfg, ".env"))
 	if err != nil || !strings.Contains(string(data), "CUSTOM_TOKEN=") {
 		t.Fatalf("custom env not saved: %v", err)

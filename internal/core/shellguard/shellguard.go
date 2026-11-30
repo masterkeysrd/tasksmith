@@ -58,6 +58,7 @@ func cleanDirList(dirs []string, homeDir string) []string {
 	if len(dirs) == 0 {
 		return nil
 	}
+
 	cleaned := make([]string, 0, len(dirs))
 	for _, d := range dirs {
 		d = strings.TrimSpace(d)
@@ -66,6 +67,7 @@ func cleanDirList(dirs []string, homeDir string) []string {
 		}
 		cleaned = append(cleaned, fsutils.ExpandAndCleanPath(d, "", homeDir))
 	}
+
 	return cleaned
 }
 

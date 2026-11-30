@@ -25,8 +25,10 @@ func Normalize(v string) string {
 			return "v0.0.0-dev"
 		}
 	}
+
 	if !strings.HasPrefix(v, "v") {
 		return "v" + v
 	}
+
 	return v
 }

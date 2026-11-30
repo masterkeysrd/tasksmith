@@ -30,6 +30,7 @@ type fakeRunner struct {
 
 func (f *fakeRunner) Exec(ctx context.Context, req std.ExecRequest) (*std.ExecResult, error) {
 	f.requests <- req
+
 	select {
 	case <-f.release:
 		return &std.ExecResult{ExitCode: 0}, nil
@@ -64,9 +65,11 @@ func TestCustomToolBackgroundsWithFakeRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	if !strings.Contains(res.Content.Text(), "<background_task") {
 		t.Fatalf("expected background_task notice, got %q", res.Content.Text())
 	}
+
 	if req := <-runner.requests; req.Name != "never" || len(req.Args) != 1 || req.Args[0] != "--runs" {
 		t.Fatalf("runner received %+v, want argv [never --runs]", req)
 	}
@@ -75,18 +78,22 @@ func TestCustomToolBackgroundsWithFakeRunner(t *testing.T) {
 	if len(tasksSnaps) != 1 || !tasksSnaps[0].Backgrounded {
 		t.Fatalf("expected one backgrounded task, got %+v", tasksSnaps)
 	}
+
 	task, ok := store.Get(tasksSnaps[0].ID)
 	if !ok {
 		t.Fatal("task not retrievable from store")
 	}
+
 	if err := task.Kill(); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
+
 	select {
 	case <-task.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("killed task did not finish")
 	}
+
 	if got := task.Status(); got != api.TaskStatusCanceled {
 		t.Fatalf("status after kill = %v, want %v", got, api.TaskStatusCanceled)
 	}
@@ -103,6 +110,7 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 	t.Cleanup(func() { customToolWait = previous })
 
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -124,6 +132,7 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 	}
 
 	start := time.Now()
+
 	res, err := ct.Execute(context.Background(), &message.ToolCall{ID: "slow-1", Name: "slow_tool"})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -134,30 +143,37 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 	if !strings.Contains(text, "<background_task") {
 		t.Fatalf("expected background_task notice, got %q", text)
 	}
+
 	if !strings.Contains(text, "do not accept interactive input") {
 		t.Fatalf("expected notice to state interactive input is unsupported, got %q", text)
 	}
+
 	if elapsed > 5*time.Second {
 		t.Fatalf("Execute blocked for %v; expected return at the wait window", elapsed)
 	}
 
 	var snap api.Task
 	found := false
+
 	for _, task := range store.List() {
 		if task.Kind == "custom_tool" {
 			snap, found = task, true
 			break
 		}
 	}
+
 	if !found {
 		t.Fatal("expected custom_tool task registered in store")
 	}
+
 	if snap.Status != api.TaskStatusRunning || !snap.Backgrounded {
 		t.Fatalf("expected running backgrounded task, got %+v", snap)
 	}
+
 	if !strings.Contains(snap.Command, "sleep 30") {
 		t.Errorf("task command = %q, want the rendered argv", snap.Command)
 	}
+
 	if snap.LogPath == "" {
 		t.Errorf("expected task log path for backgrounded custom tool")
 	}
@@ -166,14 +182,17 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 	if !ok {
 		t.Fatalf("task %s not retrievable", snap.ID)
 	}
+
 	if err := task.Kill(); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
+
 	select {
 	case <-task.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("killed task did not finish")
 	}
+
 	if got := task.Status(); got != api.TaskStatusCanceled {
 		t.Fatalf("status after kill = %v, want %v", got, api.TaskStatusCanceled)
 	}
@@ -184,6 +203,7 @@ func TestCustomToolAutoBackgroundsAtWaitWindow(t *testing.T) {
 // exit status and stderr-free output surface like the direct path.
 func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -212,10 +232,12 @@ func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
+
 	text := res.Content.Text()
 	if !strings.Contains(text, `"key":"value"`) {
 		t.Fatalf("expected JSON payload on stdin, got %q", text)
 	}
+
 	if store.List() != nil {
 		t.Fatalf("completed task must not appear in background list: %+v", store.List())
 	}
@@ -226,6 +248,7 @@ func TestCustomToolTaskPathDeliversStdinPayload(t *testing.T) {
 // path's contract.
 func TestCustomToolTaskPathExitCodeError(t *testing.T) {
 	dir := t.TempDir()
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatalf("sandbox.New: %v", err)
@@ -250,6 +273,7 @@ func TestCustomToolTaskPathExitCodeError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for exit code 3")
 	}
+
 	if !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("error should carry process output, got %v", err)
 	}
@@ -260,14 +284,17 @@ func TestReadOnlyExecutionContextTag(t *testing.T) {
 	if ReadOnlyExecutionFromContext(ctx) {
 		t.Error("plain context should not report read-only execution")
 	}
+
 	noOp := WithReadOnlyExecution(ctx, false)
 	if ReadOnlyExecutionFromContext(noOp) {
 		t.Error("WithReadOnlyExecution(false) must not mark context read-only")
 	}
+
 	ro := WithReadOnlyExecution(ctx, true)
 	if !ReadOnlyExecutionFromContext(ro) {
 		t.Error("WithReadOnlyExecution(true) must mark context read-only")
 	}
+
 	if ReadOnlyExecutionFromContext(ctx) {
 		t.Error("parent context must be unaffected")
 	}

@@ -43,6 +43,7 @@ func FormatExitSummary(in ExitSummaryInput) string {
 		if !in.Color {
 			return s
 		}
+
 		return ansiForeground(c, s)
 	}
 	label := func(s string) string {
@@ -55,6 +56,7 @@ func FormatExitSummary(in ExitSummaryInput) string {
 	rows := exitRows(in, scheme, paint, label)
 
 	var b strings.Builder
+
 	lines := max(len(logoLines), len(rows))
 	for i := range lines {
 		var left string
@@ -63,15 +65,18 @@ func FormatExitSummary(in ExitSummaryInput) string {
 		} else {
 			left = strings.Repeat(" ", exitLogoWidth)
 		}
+
 		var right string
 		if i < len(rows) {
 			right = rows[i]
 		}
+
 		if i > 0 {
 			b.WriteString("\n")
 		}
 		b.WriteString(left + gutter + right)
 	}
+
 	return b.String()
 }
 
@@ -83,6 +88,7 @@ func exitRows(in ExitSummaryInput, scheme *theme.Scheme, paint paintFunc, label 
 	changes := fmt.Sprintf("+%d", u.Changes.LinesAdded)
 	changes = paint(scheme.Color.Diff.AddedText, changes)
 	removed := fmt.Sprintf(" -%d", u.Changes.LinesRemoved)
+
 	changes += paint(scheme.Color.Diff.RemovedText, removed)
 	if u.Changes.Files > 0 {
 		changes += paint(scheme.Color.Text.Muted, fmt.Sprintf(" (%d files)", u.Changes.Files))
@@ -122,13 +128,18 @@ func exitCostRow(in ExitSummaryInput, scheme *theme.Scheme, paint paintFunc) (st
 			} else {
 				pct := min(max(int(bucket.RemainingFraction*100), 0), 100)
 				value = fmt.Sprintf("%d%%", pct)
+
 				if bucket.ResetAt != nil && !bucket.ResetAt.IsZero() {
 					// A reset moment already past means the window refilled; showing
 					// "(↻ 0ms)" would read as a broken countdown.
 					if until := bucket.ResetAt.Sub(time.Now().UTC()); until > 0 {
-						value += paint(scheme.Color.Text.Muted, fmt.Sprintf(" (↻ %s)", format.Duration(until, format.Compact())))
+						value += paint(
+							scheme.Color.Text.Muted,
+							fmt.Sprintf(" (↻ %s)", format.Duration(until, format.Compact())),
+						)
 					}
 				}
+
 				switch {
 				case pct <= 0:
 					value = paint(scheme.Color.Text.Error, value)
@@ -136,16 +147,19 @@ func exitCostRow(in ExitSummaryInput, scheme *theme.Scheme, paint paintFunc) (st
 					value = paint(scheme.Color.Text.Warning, value)
 				}
 			}
+
 			return "Quota", value + paint(scheme.Color.Text.Muted, fmt.Sprintf(" (%s)", duration))
 		}
 	}
 
 	allUnpriced := in.Usage.Totals.UnpricedCalls > 0 && in.Usage.Totals.UnpricedCalls == in.Usage.Totals.Calls
+
 	allQuota := in.Usage.Totals.Calls > 0 && in.Usage.Totals.QuotaCalls == in.Usage.Totals.Calls
 	if in.Usage.Totals.Calls == 0 || allUnpriced || allQuota {
 		return "Cost", paint(scheme.Color.Text.Muted, fmt.Sprintf("— (%s)", duration))
 	}
 	cost := format.FormatCostNano(in.Usage.Totals.CostNano, in.Usage.Totals.UnpricedCalls > 0)
+
 	return "Cost", cost + paint(scheme.Color.Text.Muted, fmt.Sprintf(" (%s)", duration))
 }
 

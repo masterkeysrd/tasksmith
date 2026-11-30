@@ -17,6 +17,7 @@ func TestPlanToolWidgets(t *testing.T) {
 		for i := range lines {
 			lines[i] = strings.TrimRight(lines[i], " ")
 		}
+
 		return strings.Join(lines, "\n")
 	}
 
@@ -29,29 +30,40 @@ func TestPlanToolWidgets(t *testing.T) {
 	}
 
 	enterDone := store.ToolPart{
-		Status:   store.ToolSucceeded,
-		Call:     &api.ToolCall{Name: "enter_plan_mode"},
-		Response: &api.Message{StructuredContent: json.RawMessage(`{"mode":"plan","plans_dir":"/tmp/plans","instructions":"..."}`)},
+		Status: store.ToolSucceeded,
+		Call:   &api.ToolCall{Name: "enter_plan_mode"},
+		Response: &api.Message{
+			StructuredContent: json.RawMessage(`{"mode":"plan","plans_dir":"/tmp/plans","instructions":"..."}`),
+		},
 	}
 	if got := render(MessageTool(MessageToolProps{Tool: enterDone})); got != "● Entered plan mode" {
 		t.Fatalf("enter done = %q", got)
 	}
 
 	exitApproved := store.ToolPart{
-		Status:   store.ToolSucceeded,
-		Call:     &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
-		Response: &api.Message{StructuredContent: json.RawMessage(`{"approved":true,"mode":"accept_edits","plan_path":"plans/feat.md"}`)},
+		Status: store.ToolSucceeded,
+		Call:   &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
+		Response: &api.Message{
+			StructuredContent: json.RawMessage(`{"approved":true,"mode":"accept_edits","plan_path":"plans/feat.md"}`),
+		},
 	}
+
 	gotApproved := render(MessageTool(MessageToolProps{Tool: exitApproved}))
-	if !strings.Contains(gotApproved, "● Approved plan plans/feat.md") || !strings.Contains(gotApproved, "Switched to accept_edits mode") {
+	if !strings.Contains(gotApproved, "● Approved plan plans/feat.md") ||
+		!strings.Contains(gotApproved, "Switched to accept_edits mode") {
 		t.Fatalf("exit approved = %q", gotApproved)
 	}
 
 	exitKeep := store.ToolPart{
-		Status:   store.ToolSucceeded,
-		Call:     &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
-		Response: &api.Message{StructuredContent: json.RawMessage(`{"approved":false,"mode":"plan","plan_path":"plans/feat.md","feedback":"Include tests"}`)},
+		Status: store.ToolSucceeded,
+		Call:   &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
+		Response: &api.Message{
+			StructuredContent: json.RawMessage(
+				`{"approved":false,"mode":"plan","plan_path":"plans/feat.md","feedback":"Include tests"}`,
+			),
+		},
 	}
+
 	gotKeep := render(MessageTool(MessageToolProps{Tool: exitKeep}))
 	if !strings.Contains(gotKeep, "● Kept planning plans/feat.md") || !strings.Contains(gotKeep, "Include tests") {
 		t.Fatalf("exit keep = %q", gotKeep)

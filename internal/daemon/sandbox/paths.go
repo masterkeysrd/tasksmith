@@ -20,6 +20,7 @@ func pathBreadth(p string) int {
 	if p == "/" {
 		return 0
 	}
+
 	return strings.Count(p, "/")
 }
 
@@ -39,18 +40,21 @@ func operationalPolicyRoots(workDir, realWorkDir, tempDir, realTempDir string, e
 	roots := []string{workDir, realWorkDir, tempDir, realTempDir}
 	roots = append(roots, extraWrite...)
 	out := make([]string, 0, len(roots))
+
 	seen := make(map[string]struct{}, len(roots))
 	for _, r := range roots {
 		r = filepath.Clean(strings.TrimSpace(r))
 		if r == "" || r == "." {
 			continue
 		}
+
 		if _, dup := seen[r]; dup {
 			continue
 		}
 		seen[r] = struct{}{}
 		out = append(out, r)
 	}
+
 	return out
 }
 
@@ -64,6 +68,7 @@ func mergeReadRules(denied, allowed, reopens []string) []readRule {
 	for _, p := range withCanonicalVariants(denied) {
 		rules = append(rules, readRule{Op: "deny", Path: p})
 	}
+
 	for _, p := range withCanonicalVariants(append(slices.Clone(allowed), reopens...)) {
 		rules = append(rules, readRule{Op: "allow", Path: p})
 	}
@@ -71,14 +76,18 @@ func mergeReadRules(denied, allowed, reopens []string) []readRule {
 		if d := pathBreadth(a.Path) - pathBreadth(b.Path); d != 0 {
 			return d
 		}
+
 		if a.Op != b.Op {
 			if a.Op == "deny" {
 				return 1
 			}
+
 			return -1
 		}
+
 		return strings.Compare(a.Path, b.Path)
 	})
+
 	return rules
 }
 
@@ -143,7 +152,13 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	add(mountDenyWrite, params.Filesystem.DeniedWritePaths...)
 	add(mountAllowRead, params.Filesystem.AllowReadPaths...)
 
-	roots := operationalPolicyRoots(params.WorkDir, params.RealWorkDir, params.TempDir, params.RealTempDir, params.Filesystem.ExtraWritePaths)
+	roots := operationalPolicyRoots(
+		params.WorkDir,
+		params.RealWorkDir,
+		params.TempDir,
+		params.RealTempDir,
+		params.Filesystem.ExtraWritePaths,
+	)
 	if !params.ReadOnly {
 		// Writable binds re-expose their contents for reading too, so they
 		// double as the implicit read re-open for the sandbox's own roots.
@@ -161,12 +176,14 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	// Canonicalize every entry to both its logical and resolved variant so a
 	// symlinked root or protected entry is overlaid at both paths.
 	expanded := make([]op, 0, len(ops))
+
 	seen := make(map[string]struct{}, len(ops)*2)
 	for _, o := range ops {
 		for _, variant := range []string{o.path, filepath.Clean(fsutils.ResolveDeepestExisting(o.path))} {
 			if variant == "" {
 				continue
 			}
+
 			key := fmt.Sprintf("%d\x00%s", o.kind, variant)
 			if _, dup := seen[key]; dup {
 				continue
@@ -185,12 +202,14 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 		filepath.Clean(strings.TrimSpace(params.RealTempDir)): {},
 	}
 	var missing []UnenforceableRule
+
 	candidates := make([]op, 0, len(expanded))
 	for _, o := range expanded {
 		if _, ok := forced[o.path]; ok {
 			candidates = append(candidates, o)
 			continue
 		}
+
 		if _, err := os.Stat(o.path); err != nil {
 			if o.kind == mountDenyRead || o.kind == mountDenyWrite {
 				kind := "denyRead"
@@ -199,6 +218,7 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 				}
 				missing = append(missing, UnenforceableRule{Kind: kind, Path: o.path, Reason: err.Error()})
 			}
+
 			continue
 		}
 		candidates = append(candidates, o)
@@ -208,6 +228,7 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 		if d := pathBreadth(a.path) - pathBreadth(b.path); d != 0 {
 			return d
 		}
+
 		return int(a.kind) - int(b.kind)
 	})
 
@@ -218,11 +239,13 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 	// sandbox's own roots suppresses that root's implicit bind too — the user
 	// denied that root outright.
 	var masks []string
+
 	for _, o := range candidates {
 		if o.kind == mountDenyRead {
 			masks = append(masks, o.path)
 		}
 	}
+
 	steps := make([]mountStep, 0, len(candidates))
 	for _, o := range candidates {
 		if (o.kind == mountWritable || o.kind == mountDenyWrite) && insideAnyMask(o.path, masks, roots) {
@@ -230,13 +253,16 @@ func planMountSteps(params mountPlanInput) ([]mountStep, []UnenforceableRule) {
 		}
 		steps = append(steps, mountStep{Kind: o.kind, Path: o.path})
 	}
+
 	return steps, slices.DeleteFunc(missing, func(rule UnenforceableRule) bool {
 		effective := mountAllowRead
+
 		for _, step := range steps {
 			if fsutils.IsInsideDir(rule.Path, step.Path) {
 				effective = step.Kind
 			}
 		}
+
 		return effective == mountDenyRead || (rule.Kind == "denyWrite" && effective != mountWritable)
 	})
 }
@@ -250,11 +276,14 @@ func insideAnyMask(p string, masks, roots []string) bool {
 		if !fsutils.IsInsideDir(clean, mClean) {
 			continue
 		}
+
 		if isInsideOperationalRoot(clean, mClean, roots) {
 			continue
 		}
+
 		return true
 	}
+
 	return false
 }
 
@@ -270,10 +299,12 @@ func isInsideOperationalRoot(clean, mask string, roots []string) bool {
 		if rClean == mask {
 			continue
 		}
+
 		if fsutils.IsInsideDir(rClean, mask) && fsutils.IsInsideDir(clean, rClean) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -284,16 +315,19 @@ func isInsideOperationalRoot(clean, mask string, roots []string) bool {
 // kernel actually resolves on open).
 func withCanonicalVariants(paths []string) []string {
 	out := make([]string, 0, len(paths))
+
 	seen := make(map[string]struct{}, len(paths)*2)
 	for _, p := range paths {
 		p = filepath.Clean(p)
 		if p == "." || p == "" {
 			continue
 		}
+
 		for _, variant := range []string{p, filepath.Clean(fsutils.ResolveDeepestExisting(p))} {
 			if variant == "" {
 				continue
 			}
+
 			if _, dup := seen[variant]; dup {
 				continue
 			}
@@ -301,5 +335,6 @@ func withCanonicalVariants(paths []string) []string {
 			out = append(out, variant)
 		}
 	}
+
 	return out
 }

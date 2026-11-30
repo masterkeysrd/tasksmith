@@ -95,6 +95,7 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 	}
 
 	var textCol, bgCol, borderCol color.Color
+
 	switch props.Color {
 	case ButtonSecondary:
 		textCol = t.Color.Text.Secondary
@@ -136,6 +137,7 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 
 	// Build style based on variant
 	s := ButtonBaseStyle
+
 	switch props.Variant {
 	case ButtonTonal:
 		s = s.Background(bgCol).Foreground(textCol)
@@ -160,6 +162,7 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 	if isHovered() || isFocused() {
 		s = s.Merge(props.HoverStyle)
 	}
+
 	if props.Active {
 		s = s.Merge(props.ActiveStyle)
 	}
@@ -168,6 +171,7 @@ var Button = kitex.FCC("Button", func(props ButtonProps) kitex.Node {
 	if props.StartIcon != nil {
 		content = append(content, kitex.Box(kitex.BoxProps{}, props.StartIcon))
 	}
+
 	content = append(content, props.Children...)
 	if props.EndIcon != nil {
 		content = append(content, kitex.Box(kitex.BoxProps{}, props.EndIcon))

@@ -25,6 +25,7 @@ func mcpToolName(tool api.MCPToolSummary) string {
 	if raw := strings.TrimSpace(tool.RawName); raw != "" {
 		return raw
 	}
+
 	return tool.Name
 }
 
@@ -33,6 +34,7 @@ func mcpPolicyBadge(label string, allowed bool) trail.Node {
 	if allowed {
 		tone = uicomponents.ToneSuccess
 	}
+
 	return uicomponents.Badge(uicomponents.BadgeProps{Label: label, Tone: tone})
 }
 
@@ -61,6 +63,7 @@ var mcpToolList = trail.FC("MCPToolList", func(props mcpToolListProps) trail.Nod
 			}
 		},
 	)
+
 	options := make([]uicomponents.Option, len(tools))
 	for i, tool := range tools {
 		options[i] = uicomponents.Option{
@@ -92,6 +95,7 @@ var mcpToolList = trail.FC("MCPToolList", func(props mcpToolListProps) trail.Nod
 			props.onBack()
 		}
 	}
+
 	return components.Picker(pickerProps)
 })
 
@@ -104,19 +108,24 @@ func mcpToolPolicyLine(tool api.MCPToolSummary) string {
 	if !tool.Allowed {
 		line = "✘ Prohibited"
 	}
+
 	var badges []string
 	if tool.Annotations.IsReadOnly {
 		badges = append(badges, "[ReadOnly]")
 	}
+
 	if tool.Annotations.IsDangerous {
 		badges = append(badges, "[Dangerous]")
 	}
+
 	if tool.Annotations.IsOpenWorld {
 		badges = append(badges, "[OpenWorld]")
 	}
+
 	if len(badges) > 0 {
 		line += " · " + strings.Join(badges, " ")
 	}
+
 	return line
 }
 
@@ -147,6 +156,7 @@ var mcpToolDetailView = trail.FC("MCPToolDetail", func(props mcpToolDetailProps)
 	}, true)
 	params := mcpToolParameters(props.tool)
 	description := strings.TrimSpace(props.tool.Description)
+
 	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
 		MaxHeight:  mcpInspectorHeight(size.Height),
 		OuterStyle: &common.Panel,
@@ -210,27 +220,33 @@ func mcpToolParameters(tool api.MCPToolSummary) []string {
 			if ra {
 				return -1
 			}
+
 			return 1
 		}
+
 		return strings.Compare(a, b)
 	})
 
 	rows := make([]string, 0, len(names))
 	for _, name := range names {
 		entry, _ := properties[name].(map[string]any)
+
 		paramType, _ := entry["type"].(string)
 		if paramType == "" {
 			paramType = "unknown"
 		}
+
 		label := "  ● " + name
 		if required[name] {
 			label += " (required)"
 		}
+
 		label += ": " + paramType
 		if description, _ := entry["description"].(string); strings.TrimSpace(description) != "" {
 			label += " - " + strings.TrimSpace(description)
 		}
 		rows = append(rows, label)
 	}
+
 	return rows
 }

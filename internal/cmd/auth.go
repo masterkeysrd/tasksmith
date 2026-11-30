@@ -43,6 +43,7 @@ func newAuthCmd(rootOpts *rootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			return runAuthLogin(cmd, rootOpts, provider, noBrowser, paste)
 		},
 	}
@@ -69,11 +70,13 @@ func newAuthCmd(rootOpts *rootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			return runAuthLogout(cmd, rootOpts, provider)
 		},
 	}
 
 	cmd.AddCommand(login, status, logout)
+
 	return cmd
 }
 
@@ -85,15 +88,19 @@ func authClient(ctx context.Context, rootOpts *rootOptions) (*client.Client, err
 	if err != nil {
 		return nil, err
 	}
+
 	c, err := client.New(sockPath)
 	if err != nil {
 		return nil, err
 	}
+
 	hctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
+
 	if _, err := c.Health(hctx); err != nil {
 		return nil, fmt.Errorf("daemon not running; start it with `tasksmith daemon start`")
 	}
+
 	return c, nil
 }
 
@@ -108,31 +115,39 @@ func resolveAuthProvider(ctx context.Context, rootOpts *rootOptions, args []stri
 	if err != nil {
 		return "", err
 	}
+
 	sctx, cancel := context.WithTimeout(ctx, authCallTimeout)
 	defer cancel()
+
 	providers, err := c.ListProviders(sctx)
 	if err != nil {
 		return "", err
 	}
 
 	var oauthNames []string
+
 	for _, p := range providers {
 		if p.AuthType == "oauth2" {
 			oauthNames = append(oauthNames, p.Name)
 		}
 	}
+
 	switch len(oauthNames) {
 	case 1:
 		return oauthNames[0], nil
 	case 0:
 		return "", fmt.Errorf("no OAuth providers are available; name one explicitly")
 	default:
-		return "", fmt.Errorf("multiple OAuth providers are available (%s); name one explicitly", strings.Join(oauthNames, ", "))
+		return "", fmt.Errorf(
+			"multiple OAuth providers are available (%s); name one explicitly",
+			strings.Join(oauthNames, ", "),
+		)
 	}
 }
 
 func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, noBrowser, paste bool) error {
 	ctx := cmd.Context()
+
 	c, err := authClient(ctx, rootOpts)
 	if err != nil {
 		return err
@@ -142,11 +157,13 @@ func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, no
 
 	startCtx, cancelStart := context.WithTimeout(ctx, authCallTimeout)
 	defer cancelStart()
+
 	if noBrowser || paste {
 		providers, err := c.ListProviders(startCtx)
 		if err != nil {
 			return err
 		}
+
 		for _, p := range providers {
 			if p.Name == provider && p.BrowserAuthLabel != "" {
 				return fmt.Errorf("signing in to %s requires a browser on the daemon host", provider)
@@ -155,6 +172,7 @@ func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, no
 	}
 	resp, err := c.StartProviderAuth(startCtx, provider)
 	cancelStart()
+
 	if err != nil {
 		return err
 	}
@@ -163,6 +181,7 @@ func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, no
 		_, _ = fmt.Fprintf(out, "Continue %s sign-in in the browser on the daemon host.\n", provider)
 		return waitForAuthLogin(cmd, c, provider)
 	}
+
 	_, _ = fmt.Fprintf(out, "Open this URL in your browser to sign in to %s:\n\n  %s\n\n", provider, resp.AuthURL)
 	if !noBrowser && !paste {
 		if berr := auth.OpenBrowser(resp.AuthURL); berr != nil {
@@ -173,6 +192,7 @@ func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, no
 	if paste {
 		return finishAuthLoginWithCallback(cmd, c, provider)
 	}
+
 	return waitForAuthLogin(cmd, c, provider)
 }
 
@@ -181,6 +201,7 @@ func runAuthLogin(cmd *cobra.Command, rootOpts *rootOptions, provider string, no
 // browser cannot reach the daemon's loopback listener.
 func finishAuthLoginWithCallback(cmd *cobra.Command, c *client.Client, provider string) error {
 	_, _ = fmt.Fprint(cmd.OutOrStdout(), "After authorizing, paste the full redirect URL here: ")
+
 	callback, err := readAuthLine(cmd.InOrStdin())
 	if err != nil {
 		return err
@@ -188,17 +209,21 @@ func finishAuthLoginWithCallback(cmd *cobra.Command, c *client.Client, provider 
 
 	doneCtx, cancel := context.WithTimeout(cmd.Context(), authCallTimeout)
 	defer cancel()
+
 	done, err := c.CompleteProviderAuth(doneCtx, provider, api.ProviderAuthCallbackRequest{CallbackURL: callback})
 	if err != nil {
 		return err
 	}
+
 	return reportAuthLoginResult(cmd.OutOrStdout(), provider, done)
 }
 
 func waitForAuthLogin(cmd *cobra.Command, c *client.Client, provider string) error {
 	ctx := cmd.Context()
+
 	ticker := time.NewTicker(authPollEvery)
 	defer ticker.Stop()
+
 	deadline := time.NewTimer(authPollTimeout)
 	defer deadline.Stop()
 
@@ -212,9 +237,11 @@ func waitForAuthLogin(cmd *cobra.Command, c *client.Client, provider string) err
 			sctx, cancel := context.WithTimeout(ctx, authCallTimeout)
 			status, err := c.GetProviderAuthStatus(sctx, provider)
 			cancel()
+
 			if err != nil {
 				return err
 			}
+
 			switch status.Status {
 			case "authenticated":
 				return reportAuthLoginResult(cmd.OutOrStdout(), provider, status)
@@ -229,6 +256,7 @@ func reportAuthLoginResult(out io.Writer, provider string, resp *api.ProviderAut
 	if resp == nil {
 		return fmt.Errorf("empty auth response for %s", provider)
 	}
+
 	switch resp.Status {
 	case "authenticated":
 		if resp.Account != "" {
@@ -236,6 +264,7 @@ func reportAuthLoginResult(out io.Writer, provider string, resp *api.ProviderAut
 		} else {
 			_, _ = fmt.Fprintf(out, "Signed in to %s\n", provider)
 		}
+
 		return nil
 	case "error":
 		return fmt.Errorf("sign-in failed: %s", resp.Error)
@@ -246,25 +275,31 @@ func reportAuthLoginResult(out io.Writer, provider string, resp *api.ProviderAut
 
 func runAuthStatus(cmd *cobra.Command, rootOpts *rootOptions, args []string, asJSON bool) error {
 	ctx := cmd.Context()
+
 	c, err := authClient(ctx, rootOpts)
 	if err != nil {
 		return err
 	}
+
 	sctx, cancel := context.WithTimeout(ctx, authCallTimeout)
 	defer cancel()
 
 	out := cmd.OutOrStdout()
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
+
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 		provider := strings.ToLower(strings.TrimSpace(args[0]))
+
 		status, err := singleAuthStatus(sctx, c, provider)
 		if err != nil {
 			return err
 		}
+
 		if asJSON {
 			return encoder.Encode(status)
 		}
+
 		return status.writeDetails(out)
 	}
 
@@ -272,23 +307,28 @@ func runAuthStatus(cmd *cobra.Command, rootOpts *rootOptions, args []string, asJ
 	if err != nil {
 		return err
 	}
+
 	if asJSON {
 		if providers == nil {
 			providers = []api.ProviderSummary{}
 		}
+
 		return encoder.Encode(providers)
 	}
+
 	if len(providers) == 0 {
 		_, err := fmt.Fprintln(out, "No providers are configured.")
 		return err
 	}
 
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+
 	_, _ = fmt.Fprintln(w, "PROVIDER\tAUTH\tSTATUS\tACCOUNT\tSCOPE")
 	for _, p := range providers {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, cmp.Or(p.AuthType, "bearer"),
 			providerReadiness(p), cmp.Or(p.Account, "-"), cmp.Or(p.Scope, "-"))
 	}
+
 	return w.Flush()
 }
 
@@ -296,9 +336,11 @@ func providerReadiness(p api.ProviderSummary) string {
 	if p.Status != "" {
 		return p.Status
 	}
+
 	if p.HasKey {
 		return "ready"
 	}
+
 	return "needs credentials"
 }
 
@@ -318,16 +360,19 @@ type authStatusDetails struct {
 func singleAuthStatus(ctx context.Context, c *client.Client, provider string) (authStatusDetails, error) {
 	flow, flowErr := c.GetProviderAuthStatus(ctx, provider)
 	var details authStatusDetails
+
 	apiErr, badRequest := errors.AsType[*api.Error](flowErr)
 	if flowErr != nil && (!badRequest || apiErr.Code != "bad_request") {
 		return details, flowErr
 	}
 
 	details.Provider = provider
+
 	providers, listErr := c.ListProviders(ctx)
 	if listErr != nil && flowErr != nil {
 		return details, listErr
 	}
+
 	for _, p := range providers {
 		if !strings.EqualFold(p.Name, provider) {
 			continue
@@ -339,12 +384,15 @@ func singleAuthStatus(ctx context.Context, c *client.Client, provider string) (a
 		details.Status = providerReadiness(p)
 		details.Scope = p.Scope
 		details.DefaultModel = p.DefaultModel
+
 		details.Models = p.Models
 		if flowErr != nil && details.AuthType != "oauth2" {
 			return details, nil
 		}
+
 		break
 	}
+
 	if flowErr != nil {
 		return details, flowErr
 	}
@@ -353,6 +401,7 @@ func singleAuthStatus(ctx context.Context, c *client.Client, provider string) (a
 	details.Status = cmp.Or(flow.Status, details.Status)
 	details.Account = cmp.Or(flow.Account, details.Account)
 	details.Error = flow.Error
+
 	return details, nil
 }
 
@@ -373,19 +422,23 @@ func (d authStatusDetails) writeDetails(out io.Writer) error {
 	row("Account", d.Account)
 	row("Scope", d.Scope)
 	row("Default model", d.DefaultModel)
+
 	if len(d.Models) > 0 {
 		row("Models", fmt.Sprint(len(d.Models)))
 	}
 	row("Error", d.Error)
+
 	return w.Flush()
 }
 
 func runAuthLogout(cmd *cobra.Command, rootOpts *rootOptions, provider string) error {
 	ctx := cmd.Context()
+
 	c, err := authClient(ctx, rootOpts)
 	if err != nil {
 		return err
 	}
+
 	sctx, cancel := context.WithTimeout(ctx, authCallTimeout)
 	defer cancel()
 
@@ -393,23 +446,28 @@ func runAuthLogout(cmd *cobra.Command, rootOpts *rootOptions, provider string) e
 	if err != nil {
 		return err
 	}
+
 	if resp.Status == "signed-out" {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Signed out of %s\n", provider)
 	} else {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s was not signed in\n", provider)
 	}
+
 	return nil
 }
 
 // readAuthLine reads one trimmed line from the CLI's stdin.
 func readAuthLine(in io.Reader) (string, error) {
 	line, err := bufio.NewReader(in).ReadString('\n')
+
 	line = strings.TrimSpace(line)
 	if line == "" {
 		if err != nil && err != io.EOF {
 			return "", err
 		}
+
 		return "", fmt.Errorf("no callback URL provided")
 	}
+
 	return line, nil
 }

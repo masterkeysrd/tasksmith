@@ -34,6 +34,7 @@ func New(w io.Writer, level Level) *Logger {
 	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level: level.toSlogLevel(),
 	})
+
 	return &Logger{
 		slogger: slog.New(handler),
 		level:   level,
@@ -47,6 +48,7 @@ func NewRotating(cfg RotatingWriterConfig, level Level) (*Logger, *RotatingWrite
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return New(rw, level), rw, nil
 }
 
@@ -84,6 +86,7 @@ func (l *Logger) With(attrs ...Attr) Interface {
 			level:   l.level,
 		}
 	}
+
 	return &Logger{
 		slogger: l.slogger.With(toSlogArgs(attrs)...),
 		level:   l.level,
@@ -102,6 +105,7 @@ func Default() Interface {
 	defaultMu.RLock()
 	l := defaultLogger
 	defaultMu.RUnlock()
+
 	return l
 }
 

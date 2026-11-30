@@ -12,7 +12,13 @@ import (
 )
 
 func TestMathParser(t *testing.T) {
-	md := goldmark.New(goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(mathInlineParser{}, 150)), parser.WithBlockParsers(util.Prioritized(mathBlockParser{}, 850))))
+	md := goldmark.New(
+		goldmark.WithParserOptions(
+			parser.WithInlineParsers(util.Prioritized(mathInlineParser{}, 150)),
+			parser.WithBlockParsers(util.Prioritized(mathBlockParser{}, 850)),
+		),
+	)
+
 	for _, tc := range []struct{ source, want string }{
 		{`(action) $\rightarrow$ output`, `inline:\rightarrow`},
 		{`\(\to\)`, `inline:\to`},
@@ -46,6 +52,7 @@ func TestMathParser(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			doc := md.Parser().Parse(text.NewReader([]byte(tc.source)))
 			var found []string
+
 			err := ast.Walk(doc, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
 				if enter {
 					switch v := n.(type) {
@@ -65,6 +72,7 @@ func TestMathParser(t *testing.T) {
 						found = append(found, "code:"+code.String())
 					}
 				}
+
 				return ast.WalkContinue, nil
 			})
 			if err != nil || strings.Join(found, ";") != tc.want {
@@ -85,8 +93,10 @@ func TestMathParserLinearOnManyUnmatchedOpeners(t *testing.T) {
 				mathNodes++
 			}
 		}
+
 		return ast.WalkContinue, nil
 	})
+
 	if mathNodes != 0 {
 		t.Fatalf("expected 0 math nodes for unmatched openers, got %d", mathNodes)
 	}
@@ -108,11 +118,18 @@ func TestTranslateMath(t *testing.T) {
 		for _, seg := range translateMath(source) {
 			got.WriteString(seg.text)
 		}
+
 		if got.String() != want {
 			t.Errorf("%q translated to %q, want %q", source, got.String(), want)
 		}
 	}
-	if got := translateMath(`a\mathbf{b\mathtt{c}}d`); !slices.Equal(got, []mathSegment{{"a", 0}, {"b", mathBold}, {"c", mathBold | mathMono}, {"d", 0}}) {
+
+	if got := translateMath(
+		`a\mathbf{b\mathtt{c}}d`,
+	); !slices.Equal(
+		got,
+		[]mathSegment{{"a", 0}, {"b", mathBold}, {"c", mathBold | mathMono}, {"d", 0}},
+	) {
 		t.Errorf("nested styles: %+v", got)
 	}
 }

@@ -72,9 +72,11 @@ func (f ExecInputFrame) SendPayload() *SendRequest {
 	if f.Send != nil {
 		return f.Send
 	}
+
 	if f.Content != "" {
 		return &SendRequest{Content: f.Content}
 	}
+
 	return nil
 }
 
@@ -144,9 +146,11 @@ func WriteNDJSON(w io.Writer, v any) error {
 	if err != nil {
 		return fmt.Errorf("api: marshal exec frame: %w", err)
 	}
+
 	if _, err := w.Write(append(data, '\n')); err != nil {
 		return fmt.Errorf("api: write exec frame: %w", err)
 	}
+
 	return nil
 }
 
@@ -162,6 +166,7 @@ type ExecFrameReader struct {
 func NewExecFrameReader(r io.Reader) *ExecFrameReader {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), MaxExecFrameBytes)
+
 	return &ExecFrameReader{scanner: scanner}
 }
 
@@ -174,17 +179,22 @@ func (r *ExecFrameReader) Next(v any) error {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
+
 		if err := json.Unmarshal(line, v); err != nil {
 			return fmt.Errorf("api: decode exec frame: %w", err)
 		}
+
 		return nil
 	}
+
 	if err := r.scanner.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
 			return fmt.Errorf("%w: %v", ErrExecFrameTooLarge, err)
 		}
+
 		return err
 	}
+
 	return io.EOF
 }
 
@@ -194,6 +204,7 @@ func (r *ExecFrameReader) NextEvent() (Event, error) {
 	if err := r.Next(&ev); err != nil {
 		return Event{}, err
 	}
+
 	return ev, nil
 }
 
@@ -203,6 +214,7 @@ func (r *ExecFrameReader) NextInputFrame() (ExecInputFrame, error) {
 	if err := r.Next(&f); err != nil {
 		return ExecInputFrame{}, err
 	}
+
 	return f, nil
 }
 
@@ -216,10 +228,12 @@ type ExecOutputFrame struct {
 
 func (r *ExecFrameReader) NextOutputFrame() (ExecOutputFrame, error) {
 	var frame ExecOutputFrame
+
 	var raw json.RawMessage
 	if err := r.Next(&raw); err != nil {
 		return frame, err
 	}
+
 	var header struct {
 		Type string `json:"type"`
 	}
@@ -228,6 +242,7 @@ func (r *ExecFrameReader) NextOutputFrame() (ExecOutputFrame, error) {
 	}
 	frame.Type = header.Type
 	var payload any
+
 	switch frame.Type {
 	case ExecHeaderType:
 		payload = &frame.Session
@@ -240,8 +255,10 @@ func (r *ExecFrameReader) NextOutputFrame() (ExecOutputFrame, error) {
 	default:
 		payload = &frame.Event
 	}
+
 	if err := json.Unmarshal(raw, payload); err != nil {
 		return ExecOutputFrame{}, err
 	}
+
 	return frame, nil
 }

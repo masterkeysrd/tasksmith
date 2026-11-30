@@ -13,6 +13,7 @@ func statsRow(model string, values map[string]int64, count int64) api.MetricsRow
 	if model == "" {
 		group = map[string]string{}
 	}
+
 	return api.MetricsRow{Group: group, Count: count, Values: values}
 }
 
@@ -26,6 +27,7 @@ func TestRateAndAvgHandleMissingMeasurements(t *testing.T) {
 			t.Errorf("rate(%d, %d) = %v, want the not-measured sentinel", tc.tokens, tc.ms, got)
 		}
 	}
+
 	if got := avgMS(900, 3); got != 300 {
 		t.Errorf("avgMS(900, 3) = %v, want 300", got)
 	}
@@ -41,6 +43,7 @@ func TestPromptTokensExcludesOnlyCacheReads(t *testing.T) {
 	if got := m.promptTokens(); got != 400 {
 		t.Errorf("promptTokens() = %d, want 400 (cache writes were processed)", got)
 	}
+
 	if got := (statsModel{Tokens: api.UsageTokens{CacheRead: 500}}).promptTokens(); got != 0 {
 		t.Errorf("promptTokens() underflow guard = %d, want 0", got)
 	}
@@ -79,13 +82,16 @@ func TestBuildStatsMergesSumsCountsAndMaxes(t *testing.T) {
 	if d.Models[0].Model != "opus" || d.Models[1].Model != "" {
 		t.Fatalf("ordering = [%s, %s], want opus first", d.Models[0].Model, d.Models[1].Model)
 	}
+
 	opus := d.Models[0]
 	if opus.Calls != 4 || opus.ProcessingMS != 500 || opus.ProcessingN != 2 {
 		t.Fatalf("opus = %+v", opus)
 	}
+
 	if opus.CostN != 3 {
 		t.Errorf("opus.CostN = %d, want 3 priced calls", opus.CostN)
 	}
+
 	if opus.MaxDurationMS != 1900 || opus.MaxTTFTMS != 640 {
 		t.Errorf("opus worst cases = %d/%d, want 1900/640", opus.MaxDurationMS, opus.MaxTTFTMS)
 	}
@@ -105,6 +111,7 @@ func TestStatsLinesEmptyRange(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[0].Text, "no chat calls") {
 		t.Fatalf("empty range lines = %+v", lines)
 	}
+
 	if !strings.Contains(lines[1].Text, "widen the range") {
 		t.Errorf("empty range should suggest widening: %+v", lines)
 	}
@@ -131,12 +138,15 @@ func TestStatsLinesReportsLatencyCoverage(t *testing.T) {
 	if !strings.Contains(joined, "100 tok/s") {
 		t.Errorf("token generation missing from:\n%s", joined)
 	}
+
 	if !strings.Contains(joined, "processing 2 of 10 calls") {
 		t.Errorf("expected a latency coverage footnote:\n%s", joined)
 	}
+
 	if strings.Contains(joined, "generation 10 of 10") {
 		t.Errorf("complete metrics should not be footnoted:\n%s", joined)
 	}
+
 	if !strings.Contains(joined, "Chat calls only") {
 		t.Errorf("expected the purpose scope note:\n%s", joined)
 	}
@@ -146,12 +156,14 @@ func TestStatsLinesShowsDashesWhenLatencyMissing(t *testing.T) {
 	d := statsData{Models: []statsModel{{
 		Model: "gpt", Calls: 3, Tokens: api.UsageTokens{Input: 900, Output: 30},
 	}}}
+
 	joined := strings.Join(textsOf(statsLines(d, "Today")), "\n")
 	for _, want := range []string{"—", "processing 0 of 3"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in:\n%s", want, joined)
 		}
 	}
+
 	if strings.Contains(joined, "0.0 tok/s") {
 		t.Errorf("unmeasured speed must not render as zero:\n%s", joined)
 	}
@@ -167,6 +179,7 @@ func TestStatsTableAlignsColumns(t *testing.T) {
 	if len(lines) != 3 {
 		t.Fatalf("lines = %+v", lines)
 	}
+
 	if lines[0].Style != lineHeading {
 		t.Errorf("header should be a heading: %+v", lines[0])
 	}
@@ -175,6 +188,7 @@ func TestStatsTableAlignsColumns(t *testing.T) {
 	if len(lines[1].Text) != len(lines[2].Text) {
 		t.Fatalf("rows differ in width:\n%s\n%s", lines[1].Text, lines[2].Text)
 	}
+
 	if !strings.Contains(lines[1].Text, "claude-opus-4-1") || !strings.Contains(lines[1].Text, "70.0 tok/s") {
 		t.Errorf("row 1 = %q", lines[1].Text)
 	}
@@ -212,9 +226,11 @@ func TestStatsDerivesSpeedsWhenProviderOmitsTimingSplit(t *testing.T) {
 	if !strings.Contains(joined, "~57.3 tok/s") {
 		t.Errorf("expected a derived generation speed:\n%s", joined)
 	}
+
 	if !strings.Contains(joined, "Prompt processing and Token generation inferred from time to first token") {
 		t.Errorf("expected the footnote to name the inferred speeds:\n%s", joined)
 	}
+
 	if strings.Contains(joined, "Token generation:      —") {
 		t.Errorf("speeds should be derivable from the timings that do exist:\n%s", joined)
 	}
@@ -227,10 +243,12 @@ func TestStatsDoesNotMarkMeasuredSpeeds(t *testing.T) {
 		ProcessingN: 4, ProcessingMS: 2000,
 		Tokens: api.UsageTokens{Input: 1000, Output: 400},
 	}}}
+
 	joined := strings.Join(textsOf(statsLines(d, "Today")), "\n")
 	if strings.Contains(joined, "~") {
 		t.Errorf("measured speeds must not be marked as estimates:\n%s", joined)
 	}
+
 	if !strings.Contains(joined, "100 tok/s") {
 		t.Errorf("expected the measured generation speed:\n%s", joined)
 	}
@@ -244,6 +262,7 @@ func TestStatsMarksPartiallyCoveredSpeeds(t *testing.T) {
 		GenerationN: 2, GenerationMS: 4000, ProcessingN: 10, ProcessingMS: 5000,
 		Tokens: api.UsageTokens{Input: 5000, Output: 400},
 	}}}
+
 	joined := strings.Join(textsOf(statsLines(d, "Today")), "\n")
 	if !strings.Contains(joined, "~100 tok/s") {
 		t.Errorf("a speed over 2 of 10 calls should be marked approximate:\n%s", joined)
@@ -257,10 +276,12 @@ func TestStatsCostReadsNotPricedForUnpricedModel(t *testing.T) {
 		Model: "local-qwen", Calls: 354, GenerationN: 354, GenerationMS: 1000,
 		Tokens: api.UsageTokens{Input: 100, Output: 10}, CostNano: 0, CostN: 0,
 	}}}
+
 	joined := strings.Join(textsOf(statsLines(d, "Today")), "\n")
 	if !strings.Contains(joined, "Cost:") || !strings.Contains(joined, "not priced") {
 		t.Errorf("expected an unpriced cost line:\n%s", joined)
 	}
+
 	if strings.Contains(joined, "≥ $0.00") {
 		t.Errorf("a fully unpriced model should not read as a zero lower bound:\n%s", joined)
 	}
@@ -277,6 +298,7 @@ func TestStatsRefusesMismatchedDerivation(t *testing.T) {
 	if got := m.generationLatency(); got.Sum != 0 {
 		t.Errorf("generationLatency() = %+v, want unusable when coverage differs", got)
 	}
+
 	joined := strings.Join(textsOf(statsLines(statsData{Models: []statsModel{m}}, "Today")), "\n")
 	if strings.Contains(joined, "Token generation:      —") == false {
 		t.Errorf("mismatched coverage should fall back to a dash:\n%s", joined)
@@ -287,6 +309,7 @@ func TestStatsRangesStartAtTodayAndEndAtAllTime(t *testing.T) {
 	if statsRanges[0].Key != "today" || statsRanges[len(statsRanges)-1].Key != "all" {
 		t.Fatalf("ranges = %+v", statsRanges)
 	}
+
 	for _, r := range statsRanges {
 		if r.Label == "" {
 			t.Errorf("range %q has no label", r.Key)
@@ -294,13 +317,16 @@ func TestStatsRangesStartAtTodayAndEndAtAllTime(t *testing.T) {
 	}
 	// Today must begin at local midnight, not 24 hours ago.
 	now := time.Date(2026, 3, 14, 9, 30, 0, 0, time.Local)
+
 	since := statsRanges[0].since(now)
 	if want := time.Date(2026, 3, 14, 0, 0, 0, 0, time.Local); !since.Equal(want) {
 		t.Errorf("today since = %v, want %v", since, want)
 	}
+
 	if got := statsRanges[1].since(now); !got.Equal(now.Add(-7 * 24 * time.Hour)) {
 		t.Errorf("7d since = %v, want %v", got, now.Add(-7*24*time.Hour))
 	}
+
 	if got := statsRanges[3].since(now); got.Year() > 1970 {
 		t.Errorf("all-time since = %v, want the epoch", got)
 	}
@@ -318,5 +344,6 @@ func textsOf(lines []usageLine) []string {
 	for i, l := range lines {
 		out[i] = l.Text
 	}
+
 	return out
 }

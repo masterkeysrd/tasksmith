@@ -34,7 +34,11 @@ var (
 	ErrSessionRunning       = errs.E(errs.Conflict, "session: session already has an active turn")
 	ErrEmptyMessage         = errs.E(errs.Invalid, "session: message content must not be empty")
 	ErrUnknownCommand       = errs.E(errs.Invalid, api.ErrCodeUnknownCommand, "session: unknown slash command")
-	ErrCapabilityMismatch   = errs.E(errs.Conflict, api.ErrCodeCapabilityMismatch, "session: model lacks required session capabilities")
+	ErrCapabilityMismatch   = errs.E(
+		errs.Conflict,
+		api.ErrCodeCapabilityMismatch,
+		"session: model lacks required session capabilities",
+	)
 )
 
 type queueItem struct {

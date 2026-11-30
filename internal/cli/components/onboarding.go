@@ -41,6 +41,7 @@ var OnboardingWizard = trail.FC("OnboardingWizard", func(props OnboardingWizardP
 	frame := renderWizardHeader(state.Workspace, step, scheme)
 
 	var content trail.Node
+
 	switch step {
 	case store.StepTrust:
 		content = renderTrustStep(st, props, state, setTrustError)
@@ -88,6 +89,7 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 	}
 
 	stepIndex := 0
+
 	switch step {
 	case store.StepTrust:
 		stepIndex = 0
@@ -102,6 +104,7 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 	}
 
 	var breadcrumbs []trail.Node
+
 	for i, s := range stepOrder {
 		if i > 0 {
 			breadcrumbs = append(breadcrumbs, trail.Span(trail.SpanProps{
@@ -110,6 +113,7 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 		}
 		dot := "○ "
 		dotColor := scheme.Color.Text.Muted
+
 		if i <= stepIndex {
 			dot = "● "
 			dotColor = scheme.Color.Text.Accent
@@ -141,6 +145,7 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 	)
 
 	border := style.RoundedBorder().Color(scheme.Color.Border.Default)
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().
 			FlexDirection(style.FlexColumn).
@@ -155,17 +160,24 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 	)
 }
 
-func renderTrustStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState, setError func(string)) trail.Node {
+func renderTrustStep(
+	st *store.Store,
+	props OnboardingWizardProps,
+	state store.OnboardingState,
+	setError func(string),
+) trail.Node {
 	return TrustPrompt(TrustPromptProps{
 		Status: toTrustStatus(state.Status),
 		OnSelect: func(decision TrustDecision) {
 			ctx := context.Background()
+
 			switch decision {
 			case TrustDecisionFolder, TrustDecisionParent:
 				scope := api.TrustScopeFolder
 				if decision == TrustDecisionParent {
 					scope = api.TrustScopeParent
 				}
+
 				if err := st.TrustWorkspace(ctx, props.Client, scope, state.Status); err != nil {
 					setError("Could not trust workspace: " + err.Error())
 					return
@@ -272,10 +284,12 @@ func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state 
 	}
 
 	var options []uicomponents.Option
+
 	for _, p := range presetList {
 		status := ""
 		if summary := state.ProviderSummary(p.name); summary != nil && summary.HasKey {
 			status = "✓ key detected"
+
 			if summary.AuthType == "oauth2" {
 				if summary.Account != "" {
 					status = fmt.Sprintf("✓ %s", summary.Account)
@@ -325,6 +339,7 @@ func renderProviderPickStep(st *store.Store, props OnboardingWizardProps, state 
 		OnSelect: func(opt uicomponents.Option) {
 			st.SetOnboardingProvider(opt.Value)
 			summary := state.ProviderSummary(opt.Value)
+
 			isOAuth := (summary != nil && summary.AuthType == "oauth2") || state.AuthType == "oauth2"
 			if opt.Value == "ollama" || (state.IsProviderConfigured(opt.Value) && !isOAuth) {
 				st.GoToStep(store.StepMode)
@@ -379,6 +394,7 @@ func renderCredentialsStep(st *store.Store, props OnboardingWizardProps, state s
 		OnSelect: func(opt uicomponents.Option) {
 			if opt.Value == "verify" && state.APIKey != "" {
 				ctx := context.Background()
+
 				resp, err := props.Client.VerifyProvider(ctx, api.VerifyProviderRequest{
 					Provider: state.SelectedProvider,
 					APIKey:   state.APIKey,
@@ -474,18 +490,21 @@ func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, st
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
+
 			resp, err := props.Client.StartProviderAuth(ctx, prov)
 			if err != nil {
 				st.SetOnboardingOAuth("error", "", "", err.Error())
 				return
 			}
 			st.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
+
 			if resp.AuthURL != "" {
 				_ = auth.OpenBrowser(resp.AuthURL)
 			}
 		}()
 	}
 	isAuthenticated := (summary != nil && summary.HasKey) || state.OAuthStatus == "authenticated"
+
 	currentAccount := ""
 	if summary != nil && summary.Account != "" {
 		currentAccount = summary.Account
@@ -550,6 +569,7 @@ func renderOAuthCredentialsStep(st *store.Store, props OnboardingWizardProps, st
 			},
 		})
 	}
+
 	options := []uicomponents.Option{
 		{
 			Value:       "login",
@@ -676,8 +696,10 @@ func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.O
 	}
 
 	var options []uicomponents.Option
+
 	for _, t := range availableTools {
 		enabled := !state.DisabledTools[t.name]
+
 		glyph := "[x] "
 		if !enabled {
 			glyph = "[ ] "
@@ -691,6 +713,7 @@ func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.O
 
 	for _, m := range state.Status.GlobalMCPs {
 		enabled := !state.DisabledMCPs[m]
+
 		glyph := "[x] "
 		if !enabled {
 			glyph = "[ ] "
@@ -731,10 +754,16 @@ func renderToolsStep(st *store.Store, props OnboardingWizardProps, state store.O
 	})
 }
 
-func renderReviewStep(st *store.Store, props OnboardingWizardProps, state store.OnboardingState, scheme *theme.Scheme) trail.Node {
+func renderReviewStep(
+	st *store.Store,
+	props OnboardingWizardProps,
+	state store.OnboardingState,
+	scheme *theme.Scheme,
+) trail.Node {
 	var changes []string
 	if state.Scope != "user" {
 		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+state.SelectedProvider+")")
+
 		changes = append(changes, "+ .agents/providers/"+state.SelectedProvider+".yaml")
 		if state.APIKey != "" {
 			changes = append(changes, "~ .env (git-ignored automatically)")
@@ -746,8 +775,14 @@ func renderReviewStep(st *store.Store, props OnboardingWizardProps, state store.
 			changes = append(changes, "• ~/.config/tasksmith/.env")
 		}
 	}
+
 	changes = append(changes, "• ~/.config/tasksmith/permissions.json (defaultMode: "+string(state.DefaultMode)+")")
-	if excluded := countToggledOff(state.DisabledTools) + countToggledOff(state.DisabledMCPs); excluded > 0 && state.Scope != "user" {
+	if excluded := countToggledOff(
+		state.DisabledTools,
+	) + countToggledOff(
+		state.DisabledMCPs,
+	); excluded > 0 &&
+		state.Scope != "user" {
 		changes = append(changes, fmt.Sprintf("+ WORKSPACE.md policies (%d tool/MCP exclusions)", excluded))
 	}
 	changes = append(changes, "• trust.json, workspace.json")
@@ -806,11 +841,13 @@ func renderReviewStep(st *store.Store, props OnboardingWizardProps, state store.
 // written into WORKSPACE.md policies.
 func countToggledOff(m map[string]bool) int {
 	n := 0
+
 	for _, disabled := range m {
 		if disabled {
 			n++
 		}
 	}
+
 	return n
 }
 

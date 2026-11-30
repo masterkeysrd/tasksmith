@@ -79,11 +79,13 @@ type Task struct {
 func (t *Task) Snapshot() api.Task {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.snapshotLocked()
 }
 
 func (t *Task) snapshotLocked() api.Task {
 	var durMs int64
+
 	if !t.startedAt.IsZero() {
 		if !t.finishedAt.IsZero() {
 			durMs = t.finishedAt.Sub(t.startedAt).Milliseconds()
@@ -91,14 +93,17 @@ func (t *Task) snapshotLocked() api.Task {
 			durMs = time.Since(t.startedAt).Milliseconds()
 		}
 	}
+
 	var errStr string
 	if t.err != nil {
 		errStr = t.err.Error()
 	}
+
 	status := t.status
 	if status == "" {
 		status = api.TaskStatusPending
 	}
+
 	return api.Task{
 		ID:           t.ID,
 		Kind:         t.Kind,
@@ -118,54 +123,65 @@ func (t *Task) snapshotLocked() api.Task {
 func (t *Task) Status() api.TaskStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.status == "" {
 		return api.TaskStatusPending
 	}
+
 	return t.status
 }
 
 func (t *Task) ExitCode() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.exitCode
 }
 
 func (t *Task) Err() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.err
 }
 
 func (t *Task) Duration() time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.startedAt.IsZero() {
 		return 0
 	}
+
 	if !t.finishedAt.IsZero() {
 		return t.finishedAt.Sub(t.startedAt)
 	}
+
 	return time.Since(t.startedAt)
 }
 
 func (t *Task) LogPath() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.logPath
 }
 
 func (t *Task) Backgrounded() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.backgrounded
 }
 
 func (t *Task) Done() <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.done == nil {
 		t.done = make(chan struct{})
 	}
+
 	return t.done
 }
 
@@ -181,6 +197,7 @@ func (t *Task) cancelLocked() {
 		t.canceled = true
 		t.status = api.TaskStatusCanceled
 		t.err = context.Canceled
+
 		t.finishedAt = time.Now().UTC()
 		if t.done == nil {
 			t.done = make(chan struct{})
@@ -207,10 +224,12 @@ func (t *Task) closeDoneLocked() {
 func (t *Task) Kill() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.status != "" && t.status != api.TaskStatusPending && t.status != api.TaskStatusRunning {
 		return ErrNotRunning
 	}
 	t.cancelLocked()
+
 	return nil
 }
 
@@ -220,6 +239,7 @@ func (t *Task) WriteInput(data string) error {
 		t.mu.Unlock()
 		return ErrNotRunning
 	}
+
 	if !t.AcceptsInput {
 		t.mu.Unlock()
 		return fmt.Errorf("%w: task %s (%s)", ErrInputUnsupported, t.ID, t.Kind)
@@ -228,6 +248,7 @@ func (t *Task) WriteInput(data string) error {
 	t.mu.Unlock()
 
 	_, err := io.WriteString(w, data)
+
 	return err
 }
 
@@ -257,10 +278,12 @@ func (t *Task) Tail(maxLines int) (string, error) {
 	}
 	const window = 4 * MaxLogMemBytes
 	n := min(end, window)
+
 	data, err := io.ReadAll(io.NewSectionReader(f, end-n, n))
 	if err != nil {
 		return "", err
 	}
+
 	if end > n {
 		if idx := bytes.IndexByte(bytes.TrimSuffix(data, []byte("\n")), '\n'); idx >= 0 {
 			data = data[idx+1:]
@@ -270,6 +293,7 @@ func (t *Task) Tail(maxLines int) (string, error) {
 			}
 		}
 	}
+
 	return tailString(string(data), maxLines), nil
 }
 
@@ -279,15 +303,18 @@ func tailString(s string, maxLines int) string {
 	}
 	hasTrailingNewline := strings.HasSuffix(s, "\n")
 	trimmed := strings.TrimSuffix(s, "\n")
+
 	lines := strings.Split(trimmed, "\n")
 	if len(lines) <= maxLines {
 		return s
 	}
 	selected := lines[len(lines)-maxLines:]
+
 	res := strings.Join(selected, "\n")
 	if hasTrailingNewline {
 		res += "\n"
 	}
+
 	return res
 }
 
@@ -302,6 +329,7 @@ func (t *Task) SubscribeOutput() (<-chan string, string, func()) {
 	initial := t.buf.String()
 
 	ch := make(chan string, 100)
+
 	if t.done != nil {
 		select {
 		case <-t.done:
@@ -345,6 +373,7 @@ func (t *Task) Write(p []byte) (n int, err error) {
 		t.buf.Write(p[len(p)-MaxLogMemBytes:])
 	} else {
 		t.buf.Write(p)
+
 		if t.buf.Len() > MaxLogMemBytes {
 			overflow := t.buf.Len() - MaxLogMemBytes
 			b := t.buf.Bytes()[overflow:]
@@ -359,14 +388,17 @@ func (t *Task) Write(p []byte) (n int, err error) {
 	if t.logFile != nil {
 		if t.writtenBytes < MaxLogDiskBytes {
 			toWrite := p
+
 			rem := MaxLogDiskBytes - t.writtenBytes
 			if int64(len(toWrite)) > rem {
 				toWrite = toWrite[:rem]
 			}
+
 			if len(toWrite) > 0 {
 				nw, _ := t.logFile.Write(toWrite)
 				t.writtenBytes += int64(nw)
 			}
+
 			if t.writtenBytes >= MaxLogDiskBytes {
 				t.logTruncated = true
 				_, _ = t.logFile.WriteString("\n[output truncated: exceeded 16MB cap]\n")
@@ -375,6 +407,7 @@ func (t *Task) Write(p []byte) (n int, err error) {
 	}
 
 	chunk := string(p)
+
 	for ch := range t.subscribers {
 		select {
 		case ch <- chunk:
@@ -389,15 +422,18 @@ func (t *Task) openLogLocked() error {
 	if t.outputsDir == "" {
 		return nil
 	}
+
 	if err := os.MkdirAll(t.outputsDir, 0o755); err != nil {
 		return fmt.Errorf("tasks: create outputs dir: %w", err)
 	}
 
 	path := filepath.Join(t.outputsDir, t.ID+".log")
+
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("tasks: open log file: %w", err)
 	}
+
 	n, err := f.Write(t.buf.Bytes())
 	if err != nil {
 		_ = f.Close()
@@ -407,6 +443,7 @@ func (t *Task) openLogLocked() error {
 	t.logPath = path
 	t.logFile = f
 	t.writtenBytes = int64(n)
+
 	return nil
 }
 
@@ -418,23 +455,29 @@ func (t *Task) Run(ctx context.Context) error {
 	if t.status != "" && t.status != api.TaskStatusPending {
 		err := t.err
 		t.mu.Unlock()
+
 		if err != nil {
 			return err
 		}
+
 		return errors.New("tasks: task already started")
 	}
+
 	if err := ctx.Err(); err != nil {
 		t.mu.Unlock()
 		return err
 	}
+
 	owner := t.owner
 	if owner != nil {
 		owner.mu.Lock()
 		if owner.closed {
 			owner.mu.Unlock()
 			t.mu.Unlock()
+
 			return errors.New("tasks: store is closed")
 		}
+
 		if t.RegisterOnBackground && t.Wait > 0 {
 			owner.foreground[t] = struct{}{}
 			defer func() {
@@ -444,15 +487,19 @@ func (t *Task) Run(ctx context.Context) error {
 			}()
 		}
 		owner.wg.Add(1)
+
 		owner.mu.Unlock()
 		defer owner.wg.Done()
 	}
+
 	if t.ID == "" {
 		t.ID = uuid.NewString()
 	}
+
 	if t.startedAt.IsZero() {
 		t.startedAt = time.Now().UTC()
 	}
+
 	if t.done == nil {
 		t.done = make(chan struct{})
 	}
@@ -471,6 +518,7 @@ func (t *Task) Run(ctx context.Context) error {
 			_ = t.logFile.Close()
 		}
 		t.mu.Unlock()
+
 		return fmt.Errorf("tasks: create stdin pipe: %w", pipeErr)
 	}
 
@@ -483,6 +531,7 @@ func (t *Task) Run(ctx context.Context) error {
 	t.stdinW = stdinW
 	t.cancel = taskCancel
 	t.status = api.TaskStatusRunning
+
 	if owner != nil {
 		owner.wg.Add(1)
 	}
@@ -492,6 +541,7 @@ func (t *Task) Run(ctx context.Context) error {
 		if owner != nil {
 			defer owner.wg.Done()
 		}
+
 		defer taskCancel()
 		exitCode, fnErr := t.Fn(taskCtx, t, stdinR)
 
@@ -500,15 +550,18 @@ func (t *Task) Run(ctx context.Context) error {
 			_ = t.stdinW.Close()
 			t.stdinW = nil
 		}
+
 		if t.stdinR != nil {
 			_ = t.stdinR.Close()
 			t.stdinR = nil
 		}
+
 		if t.logFile != nil {
 			_ = t.logFile.Sync()
 			_ = t.logFile.Close()
 			t.logFile = nil
 		}
+
 		if !t.backgrounded && t.RegisterOnBackground && t.logPath != "" {
 			_ = os.Remove(t.logPath)
 			t.logPath = ""
@@ -549,6 +602,7 @@ func (t *Task) Run(ctx context.Context) error {
 		if onUpdate != nil {
 			onUpdate(snap)
 		}
+
 		return nil
 	}
 
@@ -561,6 +615,7 @@ func (t *Task) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		t.Cancel()
 		<-t.Done()
+
 		return ctx.Err()
 	case <-timer.C:
 		var snap api.Task
@@ -577,6 +632,7 @@ func (t *Task) Run(ctx context.Context) error {
 						t.cancelLocked()
 						t.mu.Unlock()
 						<-t.Done()
+
 						return err
 					}
 				}
@@ -593,6 +649,7 @@ func (t *Task) Run(ctx context.Context) error {
 			onUpdate(snap)
 			return nil
 		}
+
 		return t.Err()
 	}
 }
@@ -630,6 +687,7 @@ func New(cfg Config) Store {
 		bgCtx = context.Background()
 	}
 	db := memdb.New(func(t *Task) string { return t.ID })
+
 	return &store{
 		foreground: make(map[*Task]struct{}),
 		db:         db,
@@ -648,19 +706,24 @@ func (s *store) Add(task *Task) error {
 	defer task.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.closed {
 		return errors.New("tasks: store is closed")
 	}
+
 	if task.owner != nil || task.status != "" {
 		return errors.New("tasks: task already registered or started")
 	}
+
 	task.owner = s
 	if task.ID == "" {
 		task.ID = uuid.NewString()
 	}
+
 	if task.startedAt.IsZero() {
 		task.startedAt = time.Now().UTC()
 	}
+
 	if task.done == nil {
 		task.done = make(chan struct{})
 	}
@@ -671,6 +734,7 @@ func (s *store) Add(task *Task) error {
 	if !task.RegisterOnBackground || task.Wait <= 0 {
 		s.db.Save(task)
 	}
+
 	return nil
 }
 
@@ -678,6 +742,7 @@ func (s *store) Get(id string) (*Task, bool) {
 	if s == nil || s.db == nil {
 		return nil, false
 	}
+
 	return s.db.Snapshot().Get(id)
 }
 
@@ -687,35 +752,42 @@ func (s *store) List() []api.Task {
 	}
 	all := s.db.Snapshot().All()
 	var result []api.Task
+
 	for _, t := range all {
 		if t.Backgrounded() {
 			result = append(result, t.Snapshot())
 		}
 	}
 	hasNonUUID := false
+
 	for _, t := range result {
 		if !uuid.Validate(t.ID) {
 			hasNonUUID = true
 			break
 		}
 	}
+
 	if hasNonUUID {
 		slices.SortFunc(result, func(a, b api.Task) int {
 			if a.StartedAt.Before(b.StartedAt) {
 				return -1
 			}
+
 			if a.StartedAt.After(b.StartedAt) {
 				return 1
 			}
+
 			return cmp.Compare(a.ID, b.ID)
 		})
 	}
+
 	return result
 }
 
 func (s *store) Close() error {
 	s.mu.Lock()
 	s.closed = true
+
 	foreground := make([]*Task, 0, len(s.foreground))
 	for t := range s.foreground {
 		foreground = append(foreground, t)
@@ -725,9 +797,11 @@ func (s *store) Close() error {
 	for _, t := range foreground {
 		t.Cancel()
 	}
+
 	for _, t := range s.db.Snapshot().All() {
 		t.Cancel()
 	}
 	s.wg.Wait()
+
 	return nil
 }

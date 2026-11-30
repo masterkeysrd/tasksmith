@@ -22,6 +22,7 @@ func newThinkingModel(st *store.Store, ctx context.Context) (thinkingModel, erro
 	if err != nil {
 		return thinkingModel{}, fmt.Errorf("cannot determine model thinking support: %w", err)
 	}
+
 	return thinkingModel{model: model}, nil
 }
 
@@ -37,6 +38,7 @@ func (m thinkingModel) capability(kind string) (api.ThinkingCapability, bool) {
 			return capability, true
 		}
 	}
+
 	return api.ThinkingCapability{}, false
 }
 
@@ -46,6 +48,7 @@ func (m thinkingModel) requireCapability(kind string) (api.ThinkingCapability, e
 	if capability, ok := m.capability(kind); ok {
 		return capability, nil
 	}
+
 	return api.ThinkingCapability{}, fmt.Errorf("%s is not supported by model %s", kind, m.model.ID)
 }
 
@@ -63,6 +66,7 @@ func thinkingValueLabel(setting *api.ThinkingSetting) string {
 	if setting == nil {
 		return ""
 	}
+
 	switch setting.Type {
 	case "effort":
 		return setting.Effort
@@ -72,10 +76,12 @@ func thinkingValueLabel(setting *api.ThinkingSetting) string {
 		if setting.Enabled {
 			return "on"
 		}
+
 		return "off"
 	case "adaptive":
 		return "adaptive"
 	}
+
 	return ""
 }
 
@@ -86,6 +92,7 @@ func effectiveConfig(st *store.Store) api.SessionConfig {
 	if state.Session != nil {
 		return state.Session.Config
 	}
+
 	return state.Config
 }
 
@@ -94,13 +101,16 @@ func (r *Registry) handleBudget(args []string) error {
 	if err != nil {
 		return err
 	}
+
 	capability, err := model.requireCapability("budget")
 	if err != nil {
 		return err
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: /budget [tokens|default]")
 	}
+
 	if len(args) == 0 {
 		cfg := effectiveConfig(r.store)
 		if cfg.Thinking != nil && (cfg.Thinking.Type == "budget" || cfg.Thinking.Type == "budget_tokens") {
@@ -110,25 +120,49 @@ func (r *Registry) handleBudget(args []string) error {
 		// Without an override the model decides, so report its default and the
 		// range it will accept rather than a bare capability default.
 		if def, ok := model.defaultThinking(); ok && (def.Type == "budget" || def.Type == "budget_tokens") {
-			r.store.AppendCommandOutput("/budget", fmt.Sprintf("Thinking budget: default (%d tokens) — range %d–%d", def.Budget, capability.Min, capability.Max))
+			r.store.AppendCommandOutput(
+				"/budget",
+				fmt.Sprintf(
+					"Thinking budget: default (%d tokens) — range %d–%d",
+					def.Budget,
+					capability.Min,
+					capability.Max,
+				),
+			)
+
 			return nil
 		}
+
 		value := capability.Default
 		if value == "" {
 			value = store.ThinkingProviderDefault
 		}
 		r.store.AppendCommandOutput("/budget", "Thinking budget: "+value)
+
 		return nil
 	}
+
 	if strings.EqualFold(args[0], "default") {
 		r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/budget default", "Thinking reset to default")
 		return nil
 	}
+
 	value, err := strconv.Atoi(args[0])
-	if err != nil || value <= 0 || value > 2147483647 || (capability.Min > 0 && value < capability.Min) || (capability.Max > 0 && value > capability.Max) {
-		return fmt.Errorf("invalid thinking budget %q (minimum %d, maximum %d tokens when specified)", args[0], capability.Min, capability.Max)
+	if err != nil || value <= 0 || value > 2147483647 || (capability.Min > 0 && value < capability.Min) ||
+		(capability.Max > 0 && value > capability.Max) {
+		return fmt.Errorf(
+			"invalid thinking budget %q (minimum %d, maximum %d tokens when specified)",
+			args[0],
+			capability.Min,
+			capability.Max,
+		)
 	}
-	r.store.SetThinking(api.ThinkingSetting{Type: "budget", Budget: value}, "/budget "+args[0], fmt.Sprintf("Thinking budget set to %d tokens", value))
+	r.store.SetThinking(
+		api.ThinkingSetting{Type: "budget", Budget: value},
+		"/budget "+args[0],
+		fmt.Sprintf("Thinking budget set to %d tokens", value),
+	)
+
 	return nil
 }
 
@@ -142,36 +176,49 @@ func (r *Registry) handleThinking(args []string) error {
 		return err
 	}
 	_, hasToggle := model.capability("toggle")
+
 	_, hasAdaptive := model.capability("adaptive")
 	if !hasToggle && !hasAdaptive {
 		return fmt.Errorf("thinking toggle/adaptive is not supported by model %s", model.model.ID)
 	}
+
 	if len(args) > 1 {
 		return fmt.Errorf("usage: %s", usageThinking)
 	}
+
 	if len(args) == 0 {
 		r.store.AppendCommandOutput("/thinking", "Thinking: "+thinkingState(r.store, model))
 		return nil
 	}
+
 	value := strings.ToLower(args[0])
 	if value == "default" {
 		r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/thinking default", "Thinking reset to default")
 		return nil
 	}
+
 	if value == "adaptive" {
 		if !hasAdaptive {
 			return fmt.Errorf("adaptive thinking is not supported by model %s", model.model.ID)
 		}
 		r.store.SetThinking(api.ThinkingSetting{Type: "adaptive"}, "/thinking adaptive", "Thinking set to adaptive")
+
 		return nil
 	}
+
 	if value != "on" && value != "off" {
 		return fmt.Errorf("usage: %s", usageThinking)
 	}
+
 	if !hasToggle {
 		return fmt.Errorf("thinking toggle is not supported by model %s", model.model.ID)
 	}
-	r.store.SetThinking(api.ThinkingSetting{Type: "toggle", Enabled: value == "on"}, "/thinking "+value, "Thinking set to "+value)
+	r.store.SetThinking(
+		api.ThinkingSetting{Type: "toggle", Enabled: value == "on"},
+		"/thinking "+value,
+		"Thinking set to "+value,
+	)
+
 	return nil
 }
 
@@ -185,11 +232,13 @@ func thinkingState(st *store.Store, model thinkingModel) string {
 			return label
 		}
 	}
+
 	if def, ok := model.defaultThinking(); ok {
 		if label := thinkingValueLabel(def); label != "" {
 			return "default (" + label + ")"
 		}
 	}
+
 	if toggle, ok := model.capability("toggle"); ok {
 		switch toggle.Default {
 		case "true":
@@ -198,5 +247,6 @@ func thinkingState(st *store.Store, model thinkingModel) string {
 			return "off"
 		}
 	}
+
 	return store.ThinkingProviderDefault
 }

@@ -13,5 +13,6 @@ func CompactSingleLine(s string, maxRunes int) string {
 			return string(runes[:maxRunes-1]) + "…"
 		}
 	}
+
 	return collapsed
 }

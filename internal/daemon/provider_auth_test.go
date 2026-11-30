@@ -66,17 +66,21 @@ func (fakeBrowserAuthDriver) CredentialRevision() string { return "" }
 func TestVerifyPresetFromUserEnv(t *testing.T) {
 	testutils.SetupXDG(t, "verify-preset")
 	t.Setenv("OPENAI_API_KEY", "")
+
 	path, err := providerEnvPath("user", "")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(path, []byte("OPENAI_API_KEY=user-key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := &Daemon{auth: auth.NewManager(auth.ManagerConfig{})}
+
 	res, err := d.VerifyProvider(t.Context(), api.VerifyProviderRequest{Provider: "openai"})
 	if err != nil || !res.Valid {
 		t.Fatalf("verify provider: %+v, %v", res, err)
@@ -93,6 +97,7 @@ func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 		authorize: func(context.Context) (func() (string, error), error) {
 			defer close(authorizeDone)
 			<-release
+
 			return func() (string, error) {
 				committed = true
 				return "signed-in@example.test", nil
@@ -100,6 +105,7 @@ func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 		},
 		logout: func() (bool, error) { return false, nil },
 	})
+
 	resp, err := cli.StartProviderAuth(t.Context(), provider)
 	if err != nil {
 		close(release)
@@ -107,14 +113,17 @@ func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 	}
 	done, err := cli.LogoutProviderAuth(t.Context(), provider)
 	close(release)
+
 	select {
 	case <-authorizeDone:
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for canceled authorize to exit")
 	}
+
 	if resp.Status != "authorizing" || resp.AuthURL != "" {
 		t.Fatalf("start = %+v", resp)
 	}
+
 	if err != nil || done.Status != "idle" {
 		t.Fatalf("logout = %+v, %v", done, err)
 	}
@@ -127,6 +136,7 @@ func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
 	if committed {
 		t.Fatal("a canceled browser flow restored the registration")
 	}
@@ -141,16 +151,23 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
+
 		if r.FormValue("code") != "the-code" {
 			http.Error(w, "unexpected code "+r.FormValue("code"), http.StatusBadRequest)
 			return
 		}
+
 		if r.FormValue("code_verifier") == "" {
 			http.Error(w, "missing PKCE verifier", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"Bearer","expires_in":3600}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"Bearer",` +
+					`"expires_in":3600}`,
+			),
+		)
 	}))
 	defer tokenSrv.Close()
 
@@ -162,7 +179,11 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 
 	// A callback pasted before any flow exists must be refused, not silently
 	// accepted.
-	if _, err := cli.CompleteProviderAuth(ctx, prov, api.ProviderAuthCallbackRequest{CallbackURL: "code=early"}); err == nil {
+	if _, err := cli.CompleteProviderAuth(
+		ctx,
+		prov,
+		api.ProviderAuthCallbackRequest{CallbackURL: "code=early"},
+	); err == nil {
 		t.Fatal("expected completing a non-existent flow to fail")
 	}
 
@@ -170,6 +191,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartProviderAuth: %v", err)
 	}
+
 	if start.Status != "authorizing" || !strings.HasPrefix(start.AuthURL, "https://authorize.invalid/authorize?") {
 		t.Fatalf("unexpected start response: %+v", start)
 	}
@@ -178,24 +200,31 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetProviderAuthStatus: %v", err)
 	}
+
 	if status.Status != "authorizing" || status.AuthURL != start.AuthURL {
 		t.Fatalf("authorizing status = %+v, want the started flow", status)
 	}
 
 	// A paste without a code is rejected by the daemon.
-	if _, err := cli.CompleteProviderAuth(ctx, prov, api.ProviderAuthCallbackRequest{CallbackURL: "http://localhost:0/callback"}); err == nil {
+	if _, err := cli.CompleteProviderAuth(
+		ctx,
+		prov,
+		api.ProviderAuthCallbackRequest{CallbackURL: "http://localhost:0/callback"},
+	); err == nil {
 		t.Error("expected a callback URL without a code to fail")
 	}
 
 	// The flow's state is the daemon's, so the paste must carry it. Read it
 	// from the auth URL the daemon just published.
 	state, _, _ := strings.Cut(strings.SplitN(start.AuthURL, "state=", 2)[1], "&")
+
 	done, err := cli.CompleteProviderAuth(ctx, prov, api.ProviderAuthCallbackRequest{
 		CallbackURL: "http://localhost:0/callback?code=the-code&state=" + state,
 	})
 	if err != nil {
 		t.Fatalf("CompleteProviderAuth: %v", err)
 	}
+
 	if done.Status != "authenticated" || done.Account != "dev@example.com" {
 		t.Fatalf("completion response = %+v, want authenticated as dev@example.com", done)
 	}
@@ -205,6 +234,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProviderToken after completion: %v", err)
 	}
+
 	if tok.AccessToken != "fresh-access" || email != "dev@example.com" {
 		t.Fatalf("persisted token = %+v email=%q, want fresh-access/dev@example.com", tok, email)
 	}
@@ -214,9 +244,11 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LogoutProviderAuth: %v", err)
 	}
+
 	if out.Status != "signed-out" {
 		t.Fatalf("logout status = %q, want signed-out", out.Status)
 	}
+
 	if auth.HasProviderToken(prov) {
 		t.Error("credentials survived logout")
 	}
@@ -225,6 +257,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetProviderAuthStatus after logout: %v", err)
 	}
+
 	if after.Status == "authenticated" {
 		t.Errorf("status after logout = %+v, want not authenticated", after)
 	}
@@ -234,6 +267,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second LogoutProviderAuth: %v", err)
 	}
+
 	if again.Status != "idle" {
 		t.Errorf("second logout status = %q, want idle", again.Status)
 	}
@@ -248,6 +282,7 @@ func TestProviderAuthAPIErrorMapping(t *testing.T) {
 		auth.ErrInvalidProviderName,
 	} {
 		err := providerAuthAPIError(sentinel)
+
 		var apiErr *errs.Error
 		if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid || apiErr.Code != "bad_request" {
 			t.Errorf("providerAuthAPIError(%v) = %v, want 400 bad_request APIError", sentinel, err)
@@ -264,27 +299,34 @@ func TestListProvidersSummarizesPresets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProviders: %v", err)
 	}
+
 	if len(summaries) == 0 {
 		t.Fatal("ListProviders returned no presets")
 	}
 	var sawOAuth, sawBrowserOAuth bool
+
 	for _, p := range summaries {
 		if p.Name == "antigravity" {
 			sawOAuth = true
+
 			if p.AuthType != "oauth2" {
 				t.Errorf("antigravity auth type = %q, want oauth2", p.AuthType)
 			}
 		}
+
 		if p.Name == providers.CodexName {
 			sawBrowserOAuth = true
+
 			if p.AuthType != "oauth2" || p.BrowserAuthLabel != "Continue with ChatGPT" {
 				t.Errorf("unexpected browser sign-in metadata: %+v", p)
 			}
 		}
 	}
+
 	if !sawOAuth {
 		t.Error("antigravity missing from the provider listing")
 	}
+
 	if !sawBrowserOAuth {
 		t.Error("codex missing from the provider listing")
 	}
@@ -305,6 +347,7 @@ func TestLogoutProviderAuthUnknownProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LogoutProviderAuth(never-signed-in): %v", err)
 	}
+
 	if resp.Status != "idle" {
 		t.Errorf("status = %q, want idle", resp.Status)
 	}
@@ -321,11 +364,13 @@ func (d *healthTestBrowserDriver) LoginLabel() string { return "Continue with Ch
 func (d *healthTestBrowserDriver) Account() (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.account, d.signedIn
 }
 func (d *healthTestBrowserDriver) CredentialRevision() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.revision
 }
 func (d *healthTestBrowserDriver) Logout() (bool, error) {
@@ -334,6 +379,7 @@ func (d *healthTestBrowserDriver) Logout() (bool, error) {
 	was := d.signedIn
 	d.signedIn = false
 	d.revision = ""
+
 	return was, nil
 }
 func (d *healthTestBrowserDriver) Authorize(context.Context) (func() (string, error), error) {
@@ -343,6 +389,7 @@ func (d *healthTestBrowserDriver) Authorize(context.Context) (func() (string, er
 		d.signedIn = true
 		d.account = "dev@example.test"
 		d.revision = "rev-relogged"
+
 		return d.account, nil
 	}, nil
 }
@@ -371,7 +418,14 @@ func (g *authFailingGateway) LLM(_ context.Context, m models.Model, cfg llm.Mode
 	if g.observer != nil && m.ID.Provider() == providers.CodexName {
 		rev := auth.CredentialRevision(providers.CodexName, providers.CodexName)
 		if rev == "rev-initial" {
-			g.observer.RecordAuthFailure(providers.CodexName, providers.CodexName, auth.HealthExpired, rev, "token expired")
+			g.observer.RecordAuthFailure(
+				providers.CodexName,
+				providers.CodexName,
+				auth.HealthExpired,
+				rev,
+				"token expired",
+			)
+
 			return nil, &gateway.ProviderAuthError{
 				Provider:     providers.CodexName,
 				ProviderType: providers.CodexName,
@@ -381,6 +435,7 @@ func (g *authFailingGateway) LLM(_ context.Context, m models.Model, cfg llm.Mode
 			}
 		}
 	}
+
 	return llm.NewModel(g.prov, m.ID.Name(), &cfg)
 }
 
@@ -414,6 +469,7 @@ func TestDaemonLiveAuthHealthTurnFailureAndReloginRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
+
 	if err := srv.Start(context.Background()); err != nil {
 		t.Fatalf("srv.Start: %v", err)
 	}
@@ -423,13 +479,17 @@ func TestDaemonLiveAuthHealthTurnFailureAndReloginRecovery(t *testing.T) {
 	if err := workspace.TrustFolder(wsDir, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Join(wsDir, ".agents", "providers"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: auth-health\nspec:\n  defaultProvider: codex\n  defaultModels:\n    completion: gpt-5.3-codex\n---\n"
+
+	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: auth-health\nspec:\n" +
+		"  defaultProvider: codex\n  defaultModels:\n    completion: gpt-5.3-codex\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(wsManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	codexManifest := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -444,7 +504,11 @@ spec:
     - id: gpt-5.3-codex
       name: gpt-5.3-codex
 `
-	if err := os.WriteFile(filepath.Join(wsDir, ".agents", "providers", "codex.provider.yaml"), []byte(codexManifest), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(wsDir, ".agents", "providers", "codex.provider.yaml"),
+		[]byte(codexManifest),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -461,8 +525,14 @@ spec:
 
 	gotErrEv := sendAndAwaitErrorEvent(t, cli, sess.ID, "hello")
 	if gotErrEv.Code != api.ErrCodeProviderAuthExpired || gotErrEv.Provider != providers.CodexName {
-		t.Fatalf("ErrorEvent = %+v, want code=%q provider=%q", gotErrEv, api.ErrCodeProviderAuthExpired, providers.CodexName)
+		t.Fatalf(
+			"ErrorEvent = %+v, want code=%q provider=%q",
+			gotErrEv,
+			api.ErrCodeProviderAuthExpired,
+			providers.CodexName,
+		)
 	}
+
 	if !strings.Contains(gotErrEv.Error, "/login codex") {
 		t.Fatalf("ErrorEvent.Error = %q, want /login codex guidance", gotErrEv.Error)
 	}
@@ -473,13 +543,19 @@ spec:
 		t.Fatalf("ListWorkspaceProviders: %v", err)
 	}
 	var codexRow *api.WorkspaceProvider
+
 	for i := range wsProvs {
 		if wsProvs[i].Name == providers.CodexName {
 			codexRow = &wsProvs[i]
 		}
 	}
-	if codexRow == nil || codexRow.Status != "expired_auth" || codexRow.Account != "dev@example.test" || codexRow.HasKey {
-		t.Fatalf("codex workspace provider = %+v, want status=expired_auth account=dev@example.test hasKey=false", codexRow)
+
+	if codexRow == nil || codexRow.Status != "expired_auth" || codexRow.Account != "dev@example.test" ||
+		codexRow.HasKey {
+		t.Fatalf(
+			"codex workspace provider = %+v, want status=expired_auth account=dev@example.test hasKey=false",
+			codexRow,
+		)
 	}
 
 	// GetProviderAuthStatus reports expired_auth with account preserved.
@@ -487,6 +563,7 @@ spec:
 	if err != nil {
 		t.Fatalf("GetProviderAuthStatus: %v", err)
 	}
+
 	if authSt.Status != "expired_auth" || authSt.Account != "dev@example.test" {
 		t.Fatalf("GetProviderAuthStatus = %+v, want expired_auth + account", authSt)
 	}
@@ -497,11 +574,13 @@ spec:
 		t.Fatalf("ListProviders: %v", err)
 	}
 	var codexPreset *api.ProviderSummary
+
 	for i := range presets {
 		if presets[i].Name == providers.CodexName {
 			codexPreset = &presets[i]
 		}
 	}
+
 	if codexPreset == nil || !strings.Contains(codexPreset.Status, "session expired") || codexPreset.HasKey {
 		t.Fatalf("ListProviders codex = %+v, want session expired", codexPreset)
 	}
@@ -512,12 +591,14 @@ spec:
 		t.Fatalf("GetWorkspace: %v", err)
 	}
 	foundWarn := false
+
 	for _, w := range wsInfo.Warnings {
 		if strings.Contains(w, `provider "codex"`) && strings.Contains(w, "/login codex") {
 			foundWarn = true
 			break
 		}
 	}
+
 	if !foundWarn {
 		t.Fatalf("expected codex expired_auth warning in GetWorkspace.Warnings, got %v", wsInfo.Warnings)
 	}
@@ -539,15 +620,18 @@ spec:
 	if err != nil {
 		t.Fatalf("ListWorkspaceProviders after re-login: %v", err)
 	}
+
 	for _, p := range wsProvsAfter {
 		if p.Name == providers.CodexName && (p.Status != "active" || !p.HasKey) {
 			t.Fatalf("codex after re-login = %+v, want active", p)
 		}
 	}
+
 	wsInfoAfter, err := cli.GetWorkspace(ctx)
 	if err != nil {
 		t.Fatalf("GetWorkspace after re-login: %v", err)
 	}
+
 	for _, w := range wsInfoAfter.Warnings {
 		if strings.Contains(w, `provider "codex"`) && strings.Contains(w, "expired") {
 			t.Fatalf("stale codex expired warning remained after re-login: %v", wsInfoAfter.Warnings)
@@ -562,7 +646,12 @@ func TestDaemonInvalidAPIKeyReportedInProvidersAndWarnings(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"error":{"message":"Incorrect API key provided","type":"invalid_request_error",` +
+					`"code":"invalid_api_key"}}`,
+			),
+		)
 	}))
 	defer upstream.Close()
 
@@ -585,6 +674,7 @@ func TestDaemonInvalidAPIKeyReportedInProvidersAndWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
+
 	if err := srv.Start(context.Background()); err != nil {
 		t.Fatalf("srv.Start: %v", err)
 	}
@@ -594,13 +684,17 @@ func TestDaemonInvalidAPIKeyReportedInProvidersAndWarnings(t *testing.T) {
 	if err := workspace.TrustFolder(wsDir, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Join(wsDir, ".agents", "providers"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: invalid-key\nspec:\n  defaultProvider: openai\n  defaultModels:\n    completion: gpt-4o-mini\n---\n"
+
+	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: invalid-key\nspec:\n" +
+		"  defaultProvider: openai\n  defaultModels:\n    completion: gpt-4o-mini\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(wsManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	openaiManifest := `apiVersion: warp/v1alpha1
 kind: ModelProvider
 metadata:
@@ -617,7 +711,11 @@ spec:
     - id: gpt-4o-mini
       name: gpt-4o-mini
 `
-	if err := os.WriteFile(filepath.Join(wsDir, ".agents", "providers", "openai.provider.yaml"), []byte(openaiManifest), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(wsDir, ".agents", "providers", "openai.provider.yaml"),
+		[]byte(openaiManifest),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -631,6 +729,7 @@ spec:
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
+
 	gotErrEv := sendAndAwaitErrorEvent(t, cli, sess.ID, "hello")
 	if gotErrEv.Code != api.ErrCodeProviderAuthInvalid || gotErrEv.Provider != "openai" {
 		t.Fatalf("ErrorEvent = %+v, want code=%q provider=openai", gotErrEv, api.ErrCodeProviderAuthInvalid)
@@ -641,11 +740,13 @@ spec:
 		t.Fatalf("ListWorkspaceProviders: %v", err)
 	}
 	var openaiRow *api.WorkspaceProvider
+
 	for i := range wsProvs {
 		if wsProvs[i].Name == "openai" {
 			openaiRow = &wsProvs[i]
 		}
 	}
+
 	if openaiRow == nil || openaiRow.Status != "invalid_auth" || openaiRow.HasKey {
 		t.Fatalf("openai workspace provider = %+v, want invalid_auth", openaiRow)
 	}
@@ -655,12 +756,14 @@ spec:
 		t.Fatalf("GetWorkspace: %v", err)
 	}
 	foundWarn := false
+
 	for _, w := range wsInfo.Warnings {
 		if strings.Contains(w, `provider "openai"`) && strings.Contains(w, "401 Unauthorized") {
 			foundWarn = true
 			break
 		}
 	}
+
 	if !foundWarn {
 		t.Fatalf("expected openai invalid_auth warning in GetWorkspace.Warnings, got %v", wsInfo.Warnings)
 	}
@@ -668,6 +771,7 @@ spec:
 
 func sendAndAwaitErrorEvent(t *testing.T, cli *client.Client, sessionID, content string) api.ErrorEvent {
 	t.Helper()
+
 	evCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -686,6 +790,7 @@ func sendAndAwaitErrorEvent(t *testing.T, cli *client.Client, sessionID, content
 				streamErrCh <- err
 				return
 			}
+
 			if ev.Type == api.EventError {
 				if p, ok := ev.Payload.(api.ErrorEvent); ok {
 					errCh <- p
@@ -715,6 +820,7 @@ func sendAndAwaitErrorEvent(t *testing.T, cli *client.Client, sessionID, content
 	case <-evCtx.Done():
 		t.Fatal("timed out waiting for ErrorEvent")
 	}
+
 	return api.ErrorEvent{}
 }
 

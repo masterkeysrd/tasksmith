@@ -13,7 +13,11 @@ type SystemBackend interface {
 }
 
 type EventBackend interface {
-	AddSubscriber(ctx context.Context, subscriberID, since string, topics ...string) (*broker.Subscriber, []string, error)
+	AddSubscriber(
+		ctx context.Context,
+		subscriberID, since string,
+		topics ...string,
+	) (*broker.Subscriber, []string, error)
 	RemoveSubscriber(sub *broker.Subscriber)
 	Subscribe(ctx context.Context, subscriberID, since string, topics ...string) ([]string, error)
 	Unsubscribe(ctx context.Context, subscriberID string, topics ...string) ([]string, error)
@@ -44,8 +48,16 @@ type WorkspaceBackend interface {
 	// quota-capable providers in the workspace.
 	GetQuotaSnapshots(ctx context.Context, workspace string) (*api.QuotaSnapshotResponse, error)
 	GetPermissions(ctx context.Context, workspace string) (*api.PermissionsResponse, error)
-	AddPermissionRule(ctx context.Context, workspace string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error)
-	RemovePermissionRule(ctx context.Context, workspace string, req api.PermissionRuleRequest) (*api.PermissionsResponse, error)
+	AddPermissionRule(
+		ctx context.Context,
+		workspace string,
+		req api.PermissionRuleRequest,
+	) (*api.PermissionsResponse, error)
+	RemovePermissionRule(
+		ctx context.Context,
+		workspace string,
+		req api.PermissionRuleRequest,
+	) (*api.PermissionsResponse, error)
 	GetSandbox(ctx context.Context, workspace string) (*api.SandboxResponse, error)
 	UpdateSandbox(ctx context.Context, workspace string, req api.UpdateSandboxRequest) (*api.SandboxResponse, error)
 	GetTrustStatus(ctx context.Context, workspace string) (*api.TrustStatus, error)
@@ -58,7 +70,11 @@ type WorkspaceBackend interface {
 	GetProviderAuthStatus(ctx context.Context, provider string) (*api.ProviderAuthResponse, error)
 	// CompleteProviderAuth feeds a redirect URL the user copied from their
 	// browser to the provider OAuth flow in progress.
-	CompleteProviderAuth(ctx context.Context, provider string, req api.ProviderAuthCallbackRequest) (*api.ProviderAuthResponse, error)
+	CompleteProviderAuth(
+		ctx context.Context,
+		provider string,
+		req api.ProviderAuthCallbackRequest,
+	) (*api.ProviderAuthResponse, error)
 	LogoutProviderAuth(ctx context.Context, provider string) (*api.ProviderAuthResponse, error)
 	ListProviders(ctx context.Context) ([]api.ProviderSummary, error)
 	// ListWorkspaceProviders returns the ModelProviders this workspace resolved
@@ -67,9 +83,17 @@ type WorkspaceBackend interface {
 	// SetProviderEnabled patches spec.enabled on the owning manifest (or writes
 	// a workspace shadow for an inherited provider) and reloads the workspace.
 	SetProviderEnabled(ctx context.Context, workspace, name string, enabled bool) ([]api.WorkspaceProvider, error)
-	UpdateProviderModels(ctx context.Context, workspace, name string, req api.UpdateProviderModelsRequest) ([]api.WorkspaceProvider, error)
+	UpdateProviderModels(
+		ctx context.Context,
+		workspace, name string,
+		req api.UpdateProviderModelsRequest,
+	) ([]api.WorkspaceProvider, error)
 	CreateProvider(ctx context.Context, workspace string, req api.CreateProviderRequest) (*api.WorkspaceProvider, error)
-	AssignModelAliases(ctx context.Context, workspace string, req api.AssignModelAliasesRequest) (*api.AssignModelAliasesResponse, error)
+	AssignModelAliases(
+		ctx context.Context,
+		workspace string,
+		req api.AssignModelAliasesRequest,
+	) (*api.AssignModelAliasesResponse, error)
 	ListAliasAssignments(ctx context.Context, workspace string) ([]api.AliasAssignment, error)
 	// ListProviderCatalog lists the models a configured provider's type offers.
 	// A provider whose type has no catalog answers with an empty listing.
@@ -90,8 +114,16 @@ type MCPBackend interface {
 	// CompleteMCPAuth feeds a redirect URL the user copied from their browser to
 	// the authorization flow in progress for a server.
 	CompleteMCPAuth(ctx context.Context, workspace, name string, req api.MCPAuthCallbackRequest) error
-	GetMCPPrompt(ctx context.Context, workspace, name, prompt string, req api.MCPPromptRequest) (api.MCPPromptResponse, error)
-	ReadMCPResource(ctx context.Context, workspace, name string, req api.MCPResourceRequest) (api.MCPResourceResponse, error)
+	GetMCPPrompt(
+		ctx context.Context,
+		workspace, name, prompt string,
+		req api.MCPPromptRequest,
+	) (api.MCPPromptResponse, error)
+	ReadMCPResource(
+		ctx context.Context,
+		workspace, name string,
+		req api.MCPResourceRequest,
+	) (api.MCPResourceResponse, error)
 	AllowMCPPolicy(ctx context.Context, workspace, name string, req api.MCPAllowPolicyRequest) (api.MCPServer, error)
 }
 

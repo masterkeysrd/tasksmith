@@ -174,6 +174,7 @@ func New(deps Deps) *Service {
 	if deps.Logger == nil {
 		deps.Logger = log.Default()
 	}
+
 	return &Service{deps: deps, warned: make(map[string]bool)}
 }
 
@@ -209,6 +210,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 			res.WarnOnce = s.warnOnce(warn)
 		}
 		s.recordWith(ctx, req.Request, res, "", "", "", time.Since(start))
+
 		return res
 	}
 
@@ -228,6 +230,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 				"action, safety, and requested with thresholds in (0, 1]; falling back to human prompts",
 			workspace.PermissionReviewerDecisionName,
 		)
+
 		return deferred(ReasonInvalidManifest, msg)
 	}
 
@@ -237,6 +240,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 	}
 
 	cat := s.deps.Workspace.Catalog()
+
 	rendered, err := dec.Render(&warp.DecisionRenderOptions{
 		Workspace: cat.WorkspaceSpec(),
 		Project:   cat.Project(),
@@ -262,6 +266,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 	resp, err := model.Evaluate(reviewCtx, decision.State(payload), questions...)
 
 	latency := time.Since(start)
+
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		return deferred(ReasonCanceled, "")
@@ -278,6 +283,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 			ReasonCode: decisionOut.reason,
 		}
 		s.recordWith(ctx, req.Request, res, modelID, scopeName, digest, latency)
+
 		return res
 	}
 
@@ -299,6 +305,7 @@ func (s *Service) Review(ctx context.Context, req ReviewRequest) Result {
 		ReasonCode: ReasonApproved,
 	}
 	s.recordWith(ctx, req.Request, res, modelID, scopeName, digest, latency)
+
 	return res
 }
 
@@ -327,10 +334,12 @@ func evaluateClassification(
 	resp *decision.Response,
 ) classificationOutcome {
 	actionAns, hasAction := resp.Answer(actionQuestionName)
+
 	safetyAns, hasSafety := resp.Answer(safetyQuestionName)
 	if !hasAction || !hasSafety || actionAns.Refused || safetyAns.Refused {
 		return classificationOutcome{reason: ReasonDeferred}
 	}
+
 	if !slices.Contains(actionOptionValues, actionAns.Choice) ||
 		!slices.Contains(safetyOptionValues, safetyAns.Choice) ||
 		safetyAns.Choice == string(api.SafetyUnsafe) {
@@ -338,6 +347,7 @@ func evaluateClassification(
 	}
 
 	probAction := actionAns.Prob(actionAns.Choice)
+
 	probSafety := safetyAns.Prob(safetyAns.Choice)
 	if !passesQuestion(actionAns, probAction, spec.action) ||
 		!passesQuestion(safetyAns, probSafety, spec.safety) {
@@ -348,11 +358,13 @@ func evaluateClassification(
 		prob := min(probAction, probSafety)
 		conf := min(actionAns.Confidence, safetyAns.Confidence)
 		th := max(spec.action.threshold, spec.safety.threshold)
+
 		if extraAns != nil && extraQ != nil {
 			prob = min(prob, extraProb)
 			conf = min(conf, extraAns.Confidence)
 			th = max(th, extraQ.threshold)
 		}
+
 		return classificationOutcome{
 			approved:    true,
 			reason:      ReasonApproved,
@@ -367,15 +379,18 @@ func evaluateClassification(
 		if card.ProtectedPath {
 			return classificationOutcome{reason: ReasonDeferred}
 		}
+
 		if actionAns.Choice != string(api.ActionRead) &&
 			card.InsideWorkspace != nil && !*card.InsideWorkspace {
 			return classificationOutcome{reason: ReasonDeferred}
 		}
+
 		if actionAns.Choice == string(api.ActionDelete) &&
 			!card.SandboxEnforced &&
 			(card.InsideWorkspace == nil || !*card.InsideWorkspace) {
 			return classificationOutcome{reason: ReasonDeferred}
 		}
+
 		return approve(nil, 0, nil)
 
 	case string(api.SafetyOutside):
@@ -383,6 +398,7 @@ func evaluateClassification(
 			if card.ProtectedPath {
 				return classificationOutcome{reason: ReasonDeferred}
 			}
+
 			return approve(nil, 0, nil)
 		}
 
@@ -390,10 +406,12 @@ func evaluateClassification(
 		if !hasReq || reqAns.Refused || reqAns.Choice != "yes" {
 			return classificationOutcome{reason: ReasonDeferred}
 		}
+
 		probReq := reqAns.Prob("yes")
 		if !passesQuestion(reqAns, probReq, spec.requested) {
 			return classificationOutcome{reason: ReasonBelowThreshold}
 		}
+
 		return approve(&reqAns, probReq, &spec.requested)
 
 	default:
@@ -405,12 +423,14 @@ func passesQuestion(ans decision.Answer, prob float64, vq validatedQuestion) boo
 	if math.IsNaN(prob) || math.IsInf(prob, 0) || prob < vq.threshold {
 		return false
 	}
+
 	if vq.question.MinConfidence != nil {
 		if math.IsNaN(ans.Confidence) || math.IsInf(ans.Confidence, 0) ||
 			ans.Confidence < *vq.question.MinConfidence {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -421,12 +441,17 @@ func passesQuestion(ans decision.Answer, prob float64, vq validatedQuestion) boo
 func (s *Service) resolveDecision() (*warp.Decision, string, string) {
 	snap, ok := s.deps.Workspace.Catalog().GetDecision(workspace.PermissionReviewerDecisionName)
 	if !ok || snap.Def == nil {
-		return nil, "", fmt.Sprintf("permission reviewer Decision %q is unavailable in workspace catalog", workspace.PermissionReviewerDecisionName)
+		return nil, "", fmt.Sprintf(
+			"permission reviewer Decision %q is unavailable in workspace catalog",
+			workspace.PermissionReviewerDecisionName,
+		)
 	}
+
 	scopeName := snap.Scope
 	if scopeName == "" {
 		scopeName = string(workspace.NamespaceSystem)
 	}
+
 	return snap.Def, scopeName, ""
 }
 
@@ -438,6 +463,7 @@ func (s *Service) systemDefaultThresholds() map[string]float64 {
 	if !ok || snap.Def == nil {
 		return nil
 	}
+
 	defaults := make(map[string]float64, len(snap.Def.Spec.Questions))
 	for i := range snap.Def.Spec.Questions {
 		q := &snap.Def.Spec.Questions[i]
@@ -445,6 +471,7 @@ func (s *Service) systemDefaultThresholds() map[string]float64 {
 			defaults[q.Name] = *q.Threshold
 		}
 	}
+
 	return defaults
 }
 
@@ -495,6 +522,7 @@ func validateSingleChoice(
 	for _, opt := range q.Options {
 		seen[opt.Value] = true
 	}
+
 	for _, want := range expectedOptions {
 		if !seen[want] {
 			return validatedQuestion{}, false
@@ -505,9 +533,11 @@ func validateSingleChoice(
 	if q.Threshold != nil {
 		threshold = *q.Threshold
 	}
+
 	if math.IsNaN(threshold) || math.IsInf(threshold, 0) || threshold <= 0 || threshold > 1 {
 		return validatedQuestion{}, false
 	}
+
 	if q.MinConfidence != nil {
 		mc := *q.MinConfidence
 		if math.IsNaN(mc) || math.IsInf(mc, 0) || mc < 0 || mc > 1 {
@@ -523,6 +553,7 @@ func validateSingleChoice(
 
 func rubricDigest(instructions string, spec classifierSpec) string {
 	ordered := []validatedQuestion{spec.action, spec.safety, spec.requested}
+
 	normalized := make([]warp.DecisionQuestion, len(ordered))
 	for i, vq := range ordered {
 		q := vq.question
@@ -530,11 +561,13 @@ func rubricDigest(instructions string, spec classifierSpec) string {
 		q.Threshold = &th
 		normalized[i] = q
 	}
+
 	raw, err := json.Marshal(normalized)
 	if err != nil {
 		raw = []byte(actionQuestionName + safetyQuestionName + requestedQuestionName)
 	}
 	sum := sha256.Sum256(append([]byte(instructions), raw...))
+
 	return hex.EncodeToString(sum[:])[:rubricDigestLen]
 }
 
@@ -554,6 +587,7 @@ func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPa
 	if budget < 0 {
 		return reviewPayload{}, ReasonOversize
 	}
+
 	scriptPreview, reason := extractWorkspaceScriptPreview(ctx, s.deps.Sandbox, req.ScriptPaths, budget)
 	if reason != "" {
 		return reviewPayload{}, reason
@@ -577,13 +611,19 @@ func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPa
 		maxUserIntentBytes,
 		"\n…[user prompt truncated]",
 	)
+
 	return reviewPayload{
 		Card:       card,
 		UserIntent: intent,
 	}, ""
 }
 
-func extractWorkspaceScriptPreview(ctx context.Context, sbx sandbox.Sandbox, scriptPaths []string, budget int) (string, string) {
+func extractWorkspaceScriptPreview(
+	ctx context.Context,
+	sbx sandbox.Sandbox,
+	scriptPaths []string,
+	budget int,
+) (string, string) {
 	if len(scriptPaths) == 0 {
 		return "", ""
 	}
@@ -608,6 +648,7 @@ func extractWorkspaceScriptPreview(ctx context.Context, sbx sandbox.Sandbox, scr
 		if preview.Len() != 0 {
 			prefix = "\n\n# "
 		}
+
 		remaining := budget - preview.Len() - len(prefix) - len(rel) - 1
 		if remaining < 0 {
 			_ = file.Close()
@@ -616,12 +657,15 @@ func extractWorkspaceScriptPreview(ctx context.Context, sbx sandbox.Sandbox, scr
 
 		data, readErr := io.ReadAll(io.LimitReader(file, int64(remaining)+1))
 		_ = file.Close()
+
 		if readErr != nil {
 			return "", ReasonDeferred
 		}
+
 		if len(data) > remaining {
 			return "", ReasonOversize
 		}
+
 		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 			return "", ReasonDeferred
 		}
@@ -639,6 +683,7 @@ func extractWorkspaceScriptPreview(ctx context.Context, sbx sandbox.Sandbox, scr
 // candidate never duplicates outbound card data.
 func (s *Service) resolveModel(ctx context.Context, dec *warp.Decision) (*decision.Model, string, string) {
 	cat := s.deps.Catalog()
+
 	gw := s.deps.Gateway()
 	if cat == nil || gw == nil {
 		return nil, "", "permission reviewer has no model catalog or gateway configured"
@@ -650,12 +695,14 @@ func (s *Service) resolveModel(ctx context.Context, dec *warp.Decision) (*decisi
 	}
 
 	var lastErr string
+
 	for _, m := range cat.ResolveDecisionCandidates(ctx, refs...) {
 		dm, err := gw.Decision(ctx, m, llm.ModelConfig{})
 		if err != nil {
 			lastErr = fmt.Sprintf("model %q failed to initialize: %v", m.ID, err)
 			continue
 		}
+
 		return dm, string(m.ID), ""
 	}
 
@@ -666,6 +713,7 @@ func (s *Service) resolveModel(ctx context.Context, dec *warp.Decision) (*decisi
 			lastErr,
 		)
 	}
+
 	return nil, "", warn
 }
 
@@ -694,6 +742,7 @@ func (s *Service) recordWith(
 	if res.Verdict == VerdictApproveOnce {
 		outcome = metrics.ReviewOutcomeApproved
 	}
+
 	err := metrics.RecordPermissionReview(ctx, s.deps.Metrics, metrics.PermissionReview{
 		Outcome:      outcome,
 		RequestClass: requestClass(req),
@@ -714,9 +763,11 @@ func (s *Service) warnOnce(msg string) string {
 	code := hex.EncodeToString(key[:])
 	s.warnMu.Lock()
 	defer s.warnMu.Unlock()
+
 	if s.warned[code] {
 		return ""
 	}
 	s.warned[code] = true
+
 	return msg
 }

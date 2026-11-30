@@ -92,6 +92,7 @@ func cloneBoolPtr(v *bool) *bool {
 		return nil
 	}
 	c := *v
+
 	return &c
 }
 

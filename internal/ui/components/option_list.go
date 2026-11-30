@@ -67,9 +67,11 @@ func withCurrentSuffix(text string, current bool) string {
 	if !current {
 		return text
 	}
+
 	if text != "" {
 		return text + " • current"
 	}
+
 	return "current"
 }
 
@@ -79,6 +81,7 @@ func (p OptionListProps) groupOf(opt Option) string {
 	if p.GroupLabel == nil {
 		return ""
 	}
+
 	return strings.TrimSpace(p.GroupLabel(opt))
 }
 
@@ -93,6 +96,7 @@ func optionSectionRow(label string, numCols int, first bool, sty style.Style) tr
 	if !first {
 		top = 1
 	}
+
 	return kitex.TR(kitex.TRProps{}, kitex.TD(kitex.TDProps{
 		Style:   style.S().Padding(top, 0, 0, 2),
 		ColSpan: numCols,
@@ -111,11 +115,13 @@ func optionIconRow(prefix string, icon trail.Node, cell string, sty style.Style)
 	if icon != nil {
 		children = append(children, icon)
 	}
+
 	if cell != "" {
 		children = append(children, trail.Span(trail.SpanProps{
 			Style: sty,
 		}, trail.Text(" "+cell)))
 	}
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().FlexDirection(style.FlexRow).MinWidth(style.Cells(0)),
 	}, children...)
@@ -125,6 +131,7 @@ func optionIconRow(prefix string, icon trail.Node, cell string, sty style.Style)
 var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 	offset, setOffset := kitex.UseState(0)
 	scheme := theme.UseTheme()
+
 	styles := OptionListStyles{
 		Option:      style.S().Foreground(scheme.Color.Text.Secondary),
 		Selected:    style.S().Bold(true).Foreground(scheme.Color.Icon.Primary),
@@ -150,6 +157,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 				off = props.Selected - props.MaxVisible + 1
 			}
 		}
+
 		maxOff := len(props.Options) - props.MaxVisible
 		if off < 0 {
 			off = 0
@@ -172,6 +180,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		if props.EmptyText == "" {
 			return nil
 		}
+
 		return trail.Box(trail.BoxProps{
 			Style: style.S().FlexDirection(style.FlexRow),
 		}, trail.Span(trail.SpanProps{
@@ -186,6 +195,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 	hasCells := len(visibleOpts[0].Cells) > 0
 	trs := make([]trail.Node, 0, len(visibleOpts))
 	numCols := max(len(props.Columns), 1)
+
 	previousGroup := ""
 	if start > 0 {
 		previousGroup = props.groupOf(props.Options[start-1])
@@ -195,6 +205,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		origIdx := start + relIdx
 		rowStyle := styles.Option
 		prefix := "  "
+
 		if props.Selected < 0 {
 			rowStyle = styles.Description
 		} else if origIdx == props.Selected {
@@ -209,6 +220,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 		previousGroup = group
 
 		var tds []trail.Node
+
 		if hasCells && len(opt.Cells) > 0 {
 			cells := slices.Clone(opt.Cells)
 			last := len(cells) - 1
@@ -218,11 +230,13 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 				tdStyle := style.S().Padding(0, 2, 0, 0)
 				text := cell
 				spanStyle := rowStyle
+
 				if colIdx == 0 {
 					tdStyle = tdStyle.WhiteSpace(style.WhiteSpacePre)
 					text = prefix + cell
 					spanStyle = rowStyle.WhiteSpace(style.WhiteSpacePre)
 				}
+
 				if colIdx < len(props.Columns) {
 					colSpec := props.Columns[colIdx]
 					if colSpec.Width > 0 {
@@ -234,6 +248,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 					} else {
 						tdStyle = tdStyle.Width(style.Percent(100))
 					}
+
 					if colSpec.Align != 0 {
 						tdStyle = tdStyle.TextAlign(colSpec.Align)
 						if colSpec.Align == style.TextAlignRight {
@@ -244,10 +259,12 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 							}
 						}
 					}
+
 					if props.Selected != origIdx {
 						spanStyle = rowStyle.Merge(colSpec.Style)
 					}
 				}
+
 				if colIdx == 0 && opt.Icon != nil {
 					tds = append(tds, kitex.TD(kitex.TDProps{
 						Style: tdStyle,
@@ -264,6 +281,7 @@ var OptionList = trail.FC("OptionList", func(props OptionListProps) trail.Node {
 			}
 		} else {
 			desc := format.CompactSingleLine(opt.Description, 60)
+
 			labelCell := trail.Span(trail.SpanProps{
 				Style: rowStyle.WhiteSpace(style.WhiteSpacePre),
 			}, trail.Text(prefix+opt.Label))

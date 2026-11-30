@@ -28,6 +28,7 @@ func TestStateAndSessionClone(t *testing.T) {
 	if st.Status != api.StatusIdle {
 		t.Fatalf("NewState().Status = %q, want %q", st.Status, api.StatusIdle)
 	}
+
 	if st.Running || len(st.PendingPermissions) > 0 {
 		t.Fatalf("expected NewState not running, got running=%v waiting=%v", st.Running, len(st.PendingPermissions) > 0)
 	}
@@ -77,6 +78,7 @@ func TestStateAndSessionClone(t *testing.T) {
 
 	sess.Lock()
 	defer sess.Unlock()
+
 	if sess.Status != api.StatusThinking || !sess.Running || sess.Title != "Test Session" {
 		t.Errorf("original sess modified after mutating clone: %+v", sess)
 	}
@@ -85,6 +87,7 @@ func TestStateAndSessionClone(t *testing.T) {
 func TestManagerStartTurnAndCancel(t *testing.T) {
 	ctx := context.Background()
 	prov := &fakeProvider{}
+
 	_, _, _, pub, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -114,18 +117,21 @@ func TestManagerStartTurnAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != api.StatusIdle || got.Running {
 		t.Errorf("got.Status = %q, Running = %v; want StatusIdle and not running", got.Status, got.Running)
 	}
 
 	// Verify completed event was published
 	var foundCompleted bool
+
 	for _, ev := range pub.recorded() {
 		if cev, ok := ev.(api.CompletedEvent); ok && cev.SessionID == sess.ID {
 			foundCompleted = true
 			break
 		}
 	}
+
 	if !foundCompleted {
 		t.Errorf("expected CompletedEvent to be published")
 	}
@@ -144,6 +150,7 @@ func TestManagerConcurrentTurnRejection(t *testing.T) {
 			}
 		},
 	}
+
 	_, _, _, _, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -160,10 +167,12 @@ func TestManagerConcurrentTurnRejection(t *testing.T) {
 
 	// Verify session is now Running
 	time.Sleep(10 * time.Millisecond)
+
 	got, err := mgr.Get(ctx, sess.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != api.StatusThinking || !got.Running {
 		t.Errorf("got.Status = %q, Running = %v; want StatusThinking and Running=true", got.Status, got.Running)
 	}
@@ -179,6 +188,7 @@ func TestManagerConcurrentTurnRejection(t *testing.T) {
 	if err != nil {
 		t.Errorf("concurrent Send message err = %v, want nil", err)
 	}
+
 	if len(sess.VisibleQueue()) != 1 {
 		t.Errorf("expected 1 queued message in VisibleQueue, got %d", len(sess.VisibleQueue()))
 	}
@@ -204,6 +214,7 @@ func TestManagerTurnErrorPublishing(t *testing.T) {
 			return nil, "", errors.New("simulated llm failure")
 		},
 	}
+
 	_, _, _, pub, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -217,6 +228,7 @@ func TestManagerTurnErrorPublishing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send error: %v", err)
 	}
+
 	err = sess.Wait(ctx)
 	if err == nil {
 		t.Fatalf("expected error from sess.Wait")
@@ -227,21 +239,25 @@ func TestManagerTurnErrorPublishing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != api.StatusIdle || got.Running {
 		t.Errorf("got.Status = %q, Running = %v; want StatusIdle and not running", got.Status, got.Running)
 	}
+
 	if got.Error == "" {
 		t.Errorf("expected non-empty got.Error")
 	}
 
 	// Verify ErrorEvent was published
 	var foundErrorEvent bool
+
 	for _, ev := range pub.recorded() {
 		if eev, ok := ev.(api.ErrorEvent); ok && eev.SessionID == sess.ID {
 			foundErrorEvent = true
 			break
 		}
 	}
+
 	if !foundErrorEvent {
 		t.Errorf("expected ErrorEvent to be published: %+v", pub.recorded())
 	}
@@ -260,6 +276,7 @@ func TestManagerTurnErrorLogging(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-session-log-test")
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
+
 	db, err := sqlite.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("sqlite.Open: %v", err)
@@ -292,7 +309,13 @@ func TestManagerTurnErrorLogging(t *testing.T) {
 	}
 	defer closeTestResource(t, mgr)
 
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Turn Error Log Test", Config: api.SessionConfig{Model: "fake/fake-default-model"}})
+	sess, _, err := mgr.Create(
+		ctx,
+		api.CreateSessionRequest{
+			Title:  "Turn Error Log Test",
+			Config: api.SessionConfig{Model: "fake/fake-default-model"},
+		},
+	)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -306,9 +329,11 @@ func TestManagerTurnErrorLogging(t *testing.T) {
 	if !strings.Contains(logOutput, "session turn failed") {
 		t.Errorf("expected log output to contain 'session turn failed', got:\n%s", logOutput)
 	}
+
 	if !strings.Contains(logOutput, "simulated fatal llm turn failure") {
 		t.Errorf("expected log output to contain 'simulated fatal llm turn failure', got:\n%s", logOutput)
 	}
+
 	if !strings.Contains(logOutput, sess.ID) {
 		t.Errorf("expected log output to contain session id %q, got:\n%s", sess.ID, logOutput)
 	}
@@ -327,6 +352,7 @@ func TestManagerCancelTurn(t *testing.T) {
 			}
 		},
 	}
+
 	_, _, _, _, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -345,6 +371,7 @@ func TestManagerCancelTurn(t *testing.T) {
 	// Cancel the turn
 	cancelCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+
 	if err := sess.Cancel(cancelCtx); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
@@ -355,6 +382,7 @@ func TestManagerCancelTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != api.StatusIdle || got.Running {
 		t.Errorf("after Cancel: got.Status = %q, Running = %v", got.Status, got.Running)
 	}
@@ -363,6 +391,7 @@ func TestManagerCancelTurn(t *testing.T) {
 func TestManagerUpdateInvalidatesHarness(t *testing.T) {
 	ctx := context.Background()
 	prov := &fakeProvider{}
+
 	_, _, _, _, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -382,6 +411,7 @@ func TestManagerUpdateInvalidatesHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update title: %v", err)
 	}
+
 	if sess.Harness == nil {
 		t.Fatalf("expected sess.Harness to remain non-nil after title update")
 	}
@@ -391,6 +421,7 @@ func TestManagerUpdateInvalidatesHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update model: %v", err)
 	}
+
 	if sess.Harness == nil || sess.Harness != h1 {
 		t.Errorf("expected sess.Harness to remain the same instance, got %v", sess.Harness)
 	}
@@ -418,6 +449,7 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 					},
 				}, nil
 			}
+
 			return []message.AssistantChunk{
 				{
 					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
@@ -430,6 +462,7 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 			}, nil
 		},
 	}
+
 	_, _, _, pub, mgr := setupTestEnv(t, prov)
 	defer closeTestResource(t, mgr)
 
@@ -450,6 +483,7 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != api.StatusWaitingPermission || got.Running {
 		t.Errorf("got.Status = %q, Running = %v; want StatusWaitingPermission",
 			got.Status, got.Running)
@@ -476,17 +510,20 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after resume: %v", err)
 	}
+
 	if gotAfter.Status != api.StatusIdle || gotAfter.Running {
 		t.Errorf("gotAfter = %+v; want StatusIdle", gotAfter)
 	}
 
 	// Verify CompletedEvent published
 	var completedCount int
+
 	for _, ev := range pub.recorded() {
 		if _, ok := ev.(api.CompletedEvent); ok {
 			completedCount++
 		}
 	}
+
 	if completedCount != 1 {
 		t.Errorf("expected 1 CompletedEvent, got %d", completedCount)
 	}

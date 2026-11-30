@@ -71,23 +71,29 @@ func (c Config) Validate() error {
 	if c.Sandbox == nil {
 		return fmt.Errorf("%w: sandbox is required", ErrInvalidConfig)
 	}
+
 	if c.Workspace == nil {
 		return fmt.Errorf("%w: workspace is required", ErrInvalidConfig)
 	}
+
 	if c.Logger == nil {
 		return fmt.Errorf("%w: logger is required", ErrInvalidConfig)
 	}
+
 	if c.CommandRunner == nil {
 		return fmt.Errorf("%w: command runner is required", ErrInvalidConfig)
 	}
+
 	if c.Tasks == nil {
 		return fmt.Errorf("%w: task store is required", ErrInvalidConfig)
 	}
+
 	for i, t := range c.Tools {
 		if t == nil {
 			return fmt.Errorf("%w: tool at index %d cannot be nil", ErrInvalidConfig, i)
 		}
 	}
+
 	return nil
 }
 
@@ -129,6 +135,7 @@ func NewContainer(cfg Config) (Container, error) {
 	sp := cfg.Spiller
 	if sp == nil {
 		var err error
+
 		sp, err = NewSpiller(SpillerConfig{Workspace: cfg.Workspace})
 		if err != nil {
 			return nil, err
@@ -178,6 +185,7 @@ func (c *container) applyDeferredLoading(cfg Config) error {
 	}
 
 	var deferred []tool.Definition
+
 	for _, name := range cfg.DeferredTools {
 		t, ok := c.tools[name]
 		if !ok {
@@ -203,6 +211,7 @@ func (c *container) applyDeferredLoading(cfg Config) error {
 		searchTool.SetDeferLoading(false)
 		c.addTool(searchTool)
 	}
+
 	return nil
 }
 
@@ -223,6 +232,7 @@ func (c *container) Definitions() []tool.Definition {
 			defs = append(defs, t.Definition())
 		}
 	}
+
 	return defs
 }
 
@@ -234,6 +244,7 @@ func (c *container) List() []Tool {
 			list = append(list, t)
 		}
 	}
+
 	return list
 }
 
@@ -249,6 +260,7 @@ func (c *container) Prepare(ctx context.Context, tc *message.ToolCall) (*Plan, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if tc == nil {
 		return nil, fmt.Errorf("%w: tool call is nil", ErrToolNotFound)
 	}
@@ -262,12 +274,14 @@ func (c *container) Prepare(ctx context.Context, tc *message.ToolCall) (*Plan, e
 	if err != nil {
 		return nil, err
 	}
+
 	if plan != nil {
 		plan.ToolCallID = tc.ID
 		if plan.ToolName == "" {
 			plan.ToolName = tc.Name
 		}
 	}
+
 	return plan, nil
 }
 
@@ -278,6 +292,7 @@ func (c *container) lockPath(targetPath string) func() {
 	if c.pathLocks == nil {
 		c.pathLocks = make(map[string]*sync.Mutex)
 	}
+
 	mu, ok := c.pathLocks[key]
 	if !ok {
 		mu = &sync.Mutex{}
@@ -286,6 +301,7 @@ func (c *container) lockPath(targetPath string) func() {
 	c.locksMu.Unlock()
 
 	mu.Lock()
+
 	return mu.Unlock
 }
 
@@ -304,11 +320,13 @@ func (c *container) Execute(ctx context.Context, tc *message.ToolCall) (*message
 			Content: message.Content{&message.TextBlock{Text: "tools: tool call is nil"}},
 		}
 		resp.ID = id.String()
+
 		return resp, nil
 	}
 
 	t, ok := c.tools[tc.Name]
 	var resp *message.Tool
+
 	if !ok {
 		err := fmt.Errorf("%w: %s", ErrToolNotFound, tc.Name)
 		resp = &message.Tool{
@@ -324,10 +342,12 @@ func (c *container) Execute(ctx context.Context, tc *message.ToolCall) (*message
 		}
 
 		var execErr error
+
 		ctx = scope.With(ctx, scope.Scope{ToolCallID: tc.ID, ToolName: tc.Name})
 		if _, ok := SpillerFrom(ctx); !ok && c.spiller != nil {
 			ctx = WithSpiller(ctx, c.spiller)
 		}
+
 		resp, execErr = t.Execute(ctx, tc)
 		if execErr != nil {
 			resp = &message.Tool{
@@ -357,13 +377,16 @@ func (c *container) mutatingPathForTool(t Tool, args map[string]any) (string, bo
 	if t.Definition().Annotation.IsReadOnly || args == nil {
 		return "", false
 	}
+
 	raw, ok := args["path"].(string)
 	if !ok || strings.TrimSpace(raw) == "" {
 		return "", false
 	}
+
 	if rel, err := c.sandbox.FS().ResolvePath(raw); err == nil {
 		return rel, true
 	}
+
 	return strings.TrimSpace(raw), true
 }
 
@@ -377,6 +400,7 @@ func ActivationBlocks(container Container, cat *workspace.Catalog, resolvedTools
 	}
 	seen := make(map[string]bool, len(resolvedTools))
 	var blocks []message.Block
+
 	for _, wt := range resolvedTools {
 		if wt == nil || seen[wt.Metadata.Name] {
 			continue
@@ -388,15 +412,18 @@ func ActivationBlocks(container Container, cat *workspace.Catalog, resolvedTools
 				if t.Definition().DeferLoading {
 					blocks = append(blocks, &message.ToolReferenceBlock{ToolName: wt.Metadata.Name})
 				}
+
 				continue
 			}
 		}
+
 		if cat != nil {
 			if def, ok := cat.GetTool(wt.Metadata.Name); ok {
 				blocks = append(blocks, warpToolDefinitionBlock(def))
 			}
 		}
 	}
+
 	return blocks
 }
 
@@ -408,5 +435,6 @@ func warpToolDefinitionBlock(wt *warp.Tool) *message.ToolDefinitionBlock {
 	if def.Description == "" {
 		def.Description = wt.Metadata.Description
 	}
+
 	return def.ToBlock()
 }

@@ -15,6 +15,7 @@ func TestActiveStreamNilWhenIdle(t *testing.T) {
 	defer store.ResetStream()
 
 	render := renderComponent(t, 100)
+
 	got := render(ActiveStream())
 	if got != "" {
 		t.Fatalf("expected empty string when stream is idle, got %q", got)
@@ -24,6 +25,7 @@ func TestActiveStreamNilWhenIdle(t *testing.T) {
 func TestActiveStreamStreamingAndHint(t *testing.T) {
 	store.ResetApp()
 	store.ResetStream()
+
 	defer store.ResetApp()
 	defer store.ResetStream()
 
@@ -36,6 +38,7 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 
 	// Rendering with nothing in flight leaves the default hint alone.
 	render(ActiveStream())
+
 	if store.GetApp().Hint != store.DefaultHint {
 		t.Fatalf("expected DefaultHint while stream idle, got %q", store.GetApp().Hint)
 	}
@@ -56,12 +59,15 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	// Re-rendering reconciles the tree, which mounts StreamingHint and updates
 	// the store hint.
 	txt := render(ActiveStream())
+
 	if store.GetApp().Hint != "streaming • esc to cancel" {
 		t.Fatalf("expected streaming hint, got %q", store.GetApp().Hint)
 	}
+
 	if !strings.Contains(txt, "Explain goroutines") {
 		t.Fatalf("expected message in frame, got: %q", txt)
 	}
+
 	if !strings.Contains(txt, "Generating...") {
 		t.Fatalf("expected spinner text in frame, got: %q", txt)
 	}
@@ -81,6 +87,7 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
 	store.ResetApp()
 	store.ResetStream()
+
 	defer store.ResetApp()
 	defer store.ResetStream()
 
@@ -124,6 +131,7 @@ func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
 	if strings.Contains(txt, "Generating...") {
 		t.Fatalf("expected Generating... spinner to be hidden when WaitingPermission is true, got %q", txt)
 	}
+
 	if !strings.Contains(txt, "Checking permissions...") {
 		t.Fatalf("expected message to remain rendered, got %q", txt)
 	}
@@ -132,6 +140,7 @@ func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
 func TestActiveStreamSpinnerStates(t *testing.T) {
 	store.ResetApp()
 	store.ResetStream()
+
 	defer store.ResetApp()
 	defer store.ResetStream()
 
@@ -150,6 +159,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 			},
 		},
 	})
+
 	txt := render(ActiveStream())
 	if !strings.Contains(txt, "Thinking...") {
 		t.Fatalf("expected Thinking... spinner, got %q", txt)
@@ -167,6 +177,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 			},
 		},
 	})
+
 	txt = render(ActiveStream())
 	if !strings.Contains(txt, "Generating...") {
 		t.Fatalf("expected Generating... spinner, got %q", txt)
@@ -179,6 +190,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 			Status: api.StatusExecuting,
 		},
 	})
+
 	txt = render(ActiveStream())
 	if !strings.Contains(txt, "Executing...") {
 		t.Fatalf("expected Executing... spinner, got %q", txt)
@@ -191,6 +203,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 			Status: api.StatusThinking,
 		},
 	})
+
 	txt = render(ActiveStream())
 	if !strings.Contains(txt, "Thinking...") {
 		t.Fatalf("expected Thinking... spinner after tool completion, got %q", txt)
@@ -216,16 +229,20 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 	})
 
 	render := renderComponent(t, 100)
+
 	got := render(ActiveStream())
 	if got == "" {
 		t.Fatal("expected ActiveStream to render pinned checklist when incomplete todos exist")
 	}
+
 	if !strings.Contains(got, "2 todos (0 done, 1 in progress, 1 pending)") {
 		t.Fatalf("expected header with count, got %q", got)
 	}
+
 	if !strings.Contains(got, "⎿") || !strings.Contains(got, "◼ Implement todos tool") {
 		t.Fatalf("expected row 1 with ⎿ and in_progress marker, got %q", got)
 	}
+
 	if !strings.Contains(got, "◻ Run unit tests") {
 		t.Fatalf("expected row 2 with pending marker, got %q", got)
 	}
@@ -254,16 +271,19 @@ func TestActiveStreamClearsChecklistOnNewDraft(t *testing.T) {
 	store.ResetSession()
 	store.ResetStream()
 	store.ClearTranscript()
+
 	defer store.ResetSession()
 	defer store.ResetStream()
 	defer store.ClearTranscript()
 
 	store.SeedTodos([]api.TodoItem{{Content: "Previous task", Status: "pending"}})
+
 	render := renderComponent(t, 100)
 	if got := render(ActiveStream()); !strings.Contains(got, "Previous task") {
 		t.Fatalf("expected previous checklist, got %q", got)
 	}
 	store.NewDraftSession("")
+
 	if got := render(ActiveStream()); strings.Contains(got, "Previous task") || strings.Contains(got, "todos") {
 		t.Fatalf("checklist remained after new draft: %q", got)
 	}
@@ -296,13 +316,16 @@ func TestActiveStreamStreamingSpinnerWithActiveTextAndChecklist(t *testing.T) {
 	})
 
 	render := renderComponent(t, 100)
+
 	got := render(ActiveStream())
 	if !strings.Contains(got, "Thinking (Implementing todos tool)...") {
 		t.Fatalf("expected spinner with active text 'Thinking (Implementing todos tool)...', got %q", got)
 	}
+
 	if !strings.Contains(got, "⎿") || !strings.Contains(got, "◼ Implement todos tool") {
 		t.Fatalf("expected checklist row 1 underneath spinner, got %q", got)
 	}
+
 	if !strings.Contains(got, "◻ Run unit tests") {
 		t.Fatalf("expected checklist row 2 underneath spinner, got %q", got)
 	}
@@ -316,7 +339,11 @@ func TestDelegatedSpinnerText(t *testing.T) {
 		Config:   api.SessionConfig{Agent: "main"},
 	}
 	noActivity := api.Session{ID: "sub-2", Status: api.StatusThinking, Config: api.SessionConfig{Agent: "explore"}}
-	awaiting := api.Session{ID: "sub-3", Status: api.StatusWaitingPermission, Config: api.SessionConfig{Agent: "general"}}
+	awaiting := api.Session{
+		ID:     "sub-3",
+		Status: api.StatusWaitingPermission,
+		Config: api.SessionConfig{Agent: "general"},
+	}
 
 	tests := []struct {
 		name       string
@@ -346,9 +373,11 @@ func TestDelegatedSpinnerText(t *testing.T) {
 			want:      "Waiting on 2 subagents (main: Staging changes)",
 		},
 		{
-			name:      "bare status is the fallback",
-			subagents: []api.Session{{ID: "sub-4", Status: api.StatusExecuting, Config: api.SessionConfig{Agent: "worker"}}},
-			want:      "Waiting on subagent (worker: Executing)",
+			name: "bare status is the fallback",
+			subagents: []api.Session{
+				{ID: "sub-4", Status: api.StatusExecuting, Config: api.SessionConfig{Agent: "worker"}},
+			},
+			want: "Waiting on subagent (worker: Executing)",
 		},
 		{
 			name:      "unknown persona still reads naturally",
@@ -402,6 +431,7 @@ func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
 	store.ResetApp()
 	store.ResetSession()
 	store.ResetStream()
+
 	defer store.ResetApp()
 	defer store.ResetSession()
 	defer store.ResetStream()
@@ -439,6 +469,7 @@ func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
 	if !strings.Contains(txt, "Waiting on subagent (main: Staging changes)") {
 		t.Fatalf("expected delegated spinner label in frame, got: %q", txt)
 	}
+
 	if strings.Contains(txt, "Thinking...") {
 		t.Fatalf("delegated turn must not render as local thinking, got: %q", txt)
 	}

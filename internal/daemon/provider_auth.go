@@ -27,6 +27,7 @@ func findPreset(name string) *warp.ModelProvider {
 			return p
 		}
 	}
+
 	return nil
 }
 
@@ -36,18 +37,24 @@ func loadUserEnv() map[string]string {
 		return nil
 	}
 	userEnv, _ := env.LoadFile(filepath.Join(cfgDir, ".env"))
+
 	return userEnv
 }
 
-func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, layer map[string]string) (hasKey bool, account, status string) {
+func (d *Daemon) resolvePresetAuth(
+	p *warp.ModelProvider,
+	layer map[string]string,
+) (hasKey bool, account, status string) {
 	if p == nil {
 		return false, "", ""
 	}
+
 	if revision := providerSecretRevision(p.Spec.Auth, layer, p.GetDir()); revision != "" {
 		label := cmp.Or(workspace.ProviderAuthPrimaryEnv(p.Spec.Auth), "credential")
 		if _, failed := d.auth.Health(p.Metadata.Name, revision); failed {
 			return false, "", fmt.Sprintf("%s rejected (invalid key)", label)
 		}
+
 		return true, "", fmt.Sprintf("%s detected", label)
 	}
 
@@ -58,14 +65,18 @@ func (d *Daemon) resolvePresetAuth(p *warp.ModelProvider, layer map[string]strin
 				if email != "" {
 					return false, email, fmt.Sprintf("%s (session expired)", email)
 				}
+
 				return false, "", "session expired"
 			}
+
 			if email != "" {
 				return true, email, fmt.Sprintf("%s (OAuth)", email)
 			}
+
 			return true, "", "OAuth authenticated"
 		}
 	}
+
 	return false, "", ""
 }
 
@@ -73,6 +84,7 @@ func flowSnapshotToAPI(snap *providerauth.FlowSnapshot) *api.ProviderAuthRespons
 	if snap == nil {
 		return nil
 	}
+
 	return &api.ProviderAuthResponse{
 		Provider: snap.Provider,
 		AuthURL:  snap.AuthURL,
@@ -100,7 +112,10 @@ func providerAuthAPIError(err error) error {
 	}
 }
 
-func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderRequest) (*api.VerifyProviderResponse, error) {
+func (d *Daemon) VerifyProvider(
+	ctx context.Context,
+	req api.VerifyProviderRequest,
+) (*api.VerifyProviderResponse, error) {
 	provName := strings.TrimSpace(req.Provider)
 	if provName == "" {
 		return &api.VerifyProviderResponse{
@@ -112,6 +127,7 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 	foundPreset := findPreset(provName)
 
 	userEnv := loadUserEnv()
+
 	apiKey := strings.TrimSpace(req.APIKey)
 	if apiKey == "" && req.AuthEnv != "" {
 		apiKey = cmp.Or(strings.TrimSpace(userEnv[req.AuthEnv]), strings.TrimSpace(os.Getenv(req.AuthEnv)))
@@ -122,11 +138,13 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 		if endpoint == "" {
 			endpoint = "http://localhost:11434"
 		}
+
 		u, err := url.Parse(endpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 			return &api.VerifyProviderResponse{ErrorMessage: "invalid Ollama endpoint"}, nil
 		}
 		u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
+
 		probe, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath("/api/tags").String(), nil)
 		if err != nil {
 			return &api.VerifyProviderResponse{ErrorMessage: "invalid Ollama request"}, nil
@@ -136,6 +154,7 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 			Timeout:       3 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
+
 		resp, err := client.Do(probe)
 		if err != nil {
 			return &api.VerifyProviderResponse{
@@ -143,10 +162,12 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 				ErrorMessage: fmt.Sprintf("failed to reach Ollama at %s: %v", endpoint, err),
 			}, nil
 		}
+
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return &api.VerifyProviderResponse{ErrorMessage: "Ollama probe returned " + resp.Status}, nil
 		}
+
 		return &api.VerifyProviderResponse{
 			Valid:       true,
 			ModelsCount: 1,
@@ -160,12 +181,14 @@ func (d *Daemon) VerifyProvider(ctx context.Context, req api.VerifyProviderReque
 
 	if foundPreset != nil && foundPreset.Spec.Auth != nil {
 		var hasKey bool
+
 		switch {
 		case !d.auth.IsCanonicalBrowserOnly(foundPreset.Spec.Type) && (req.AuthEnv != "" || apiKey != ""):
 			hasKey = apiKey != ""
 		default:
 			hasKey, _, _ = d.resolvePresetAuth(foundPreset, userEnv)
 		}
+
 		if foundPreset.Spec.Auth.Type == warp.AuthTypeOAuth2 {
 			if !hasKey {
 				return &api.VerifyProviderResponse{
@@ -192,6 +215,7 @@ func (d *Daemon) StartProviderAuth(ctx context.Context, provider string) (*api.P
 	if err != nil {
 		return nil, providerAuthAPIError(err)
 	}
+
 	return flowSnapshotToAPI(snap), nil
 }
 
@@ -199,11 +223,16 @@ func (d *Daemon) StartProviderAuth(ctx context.Context, provider string) (*api.P
 // callback URL the user copied from their browser, which is the fallback when
 // the browser runs on a different machine (SSH or headless hosts) and cannot
 // reach the daemon's loopback listener.
-func (d *Daemon) CompleteProviderAuth(ctx context.Context, provider string, req api.ProviderAuthCallbackRequest) (*api.ProviderAuthResponse, error) {
+func (d *Daemon) CompleteProviderAuth(
+	ctx context.Context,
+	provider string,
+	req api.ProviderAuthCallbackRequest,
+) (*api.ProviderAuthResponse, error) {
 	snap, err := d.auth.Complete(ctx, provider, req.CallbackURL)
 	if err != nil {
 		return nil, providerAuthAPIError(err)
 	}
+
 	return flowSnapshotToAPI(snap), nil
 }
 
@@ -212,6 +241,7 @@ func (d *Daemon) GetProviderAuthStatus(_ context.Context, provider string) (*api
 	if err != nil {
 		return nil, providerAuthAPIError(err)
 	}
+
 	return flowSnapshotToAPI(snap), nil
 }
 
@@ -220,15 +250,18 @@ func (d *Daemon) GetProviderAuthStatus(_ context.Context, provider string) (*api
 // the signed-in client. It reports whether credential material was deleted.
 func (d *Daemon) LogoutProviderAuth(ctx context.Context, provider string) (*api.ProviderAuthResponse, error) {
 	prov := strings.TrimSpace(strings.ToLower(provider))
+
 	deleted, err := d.auth.Logout(prov, prov)
 	if err != nil {
 		return nil, providerAuthAPIError(err)
 	}
 	d.reloadAllWorkspaces(ctx)
+
 	status := "idle"
 	if deleted {
 		status = "signed-out"
 	}
+
 	return &api.ProviderAuthResponse{Provider: prov, Status: status}, nil
 }
 
@@ -291,22 +324,27 @@ func (d *Daemon) checkMissingCredentials(cleanDir string) []string {
 	userEnv := loadUserEnv()
 
 	wsFile := filepath.Join(cleanDir, warp.WorkspaceFileName)
+
 	data, err := os.ReadFile(wsFile)
 	if err != nil {
 		return missing
 	}
+
 	res, err := warp.Parse(wsFile, string(data))
 	if err != nil {
 		return missing
 	}
+
 	wsDef, ok := res.Resource.(*warp.WorkspaceDef)
 	if !ok || wsDef.Spec.DefaultProvider == "" {
 		return missing
 	}
+
 	p := findPreset(wsDef.Spec.DefaultProvider)
 	if p == nil {
 		return missing
 	}
+
 	if hasKey, _, _ := d.resolvePresetAuth(p, env.Merge(userEnv, localEnv)); !hasKey {
 		if envVar := workspace.ProviderAuthPrimaryEnv(p.Spec.Auth); envVar != "" {
 			missing = append(missing, envVar)

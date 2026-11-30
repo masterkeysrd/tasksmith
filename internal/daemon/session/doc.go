@@ -58,7 +58,9 @@
 // [Session.Journal] returns a persistent [github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal]
 // implementing [github.com/masterkeysrd/tasksmith/internal/daemon/std.FileTracker]
 // with SQLite metadata paired with content-addressable snapshots in `<sessionDir>/blobs/<sha256>`.
-// This enables on-demand unified diff generation ([github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal.DiffEntry]),
-// point-in-time recovery ([github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal.RecoverAt]), and conflict-aware 3-way
+// This enables on-demand unified diff generation
+// ([github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal.DiffEntry]),
+// point-in-time recovery ([github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal.RecoverAt]),
+// and conflict-aware 3-way
 // baseline reversion ([github.com/masterkeysrd/tasksmith/internal/daemon/journal.Journal.RevertToBaseline]).
 package session

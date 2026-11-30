@@ -43,6 +43,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 	}
 
 	analysisCmd := cmdStr
+
 	if strings.TrimSpace(in.Dir) != "" {
 		relDir, err := t.sandbox.FS().ResolvePath(in.Dir)
 		if err != nil {
@@ -55,6 +56,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 
 	var worstAction api.ActionType
 	var worstSafety api.SafetyLevel
+
 	if analyzeErr != nil {
 		// An unanalyzable command is treated as unsafe execution, but it must
 		// still flow through the read-only ceiling and bypass handling below
@@ -66,14 +68,17 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 	} else {
 		worstAction = api.ActionRead
 		worstSafety = api.SafetySafe
+
 		for _, op := range ops {
 			if op.Action.Severity() > worstAction.Severity() {
 				worstAction = op.Action
 			}
+
 			if op.Safety.Severity() > worstSafety.Severity() {
 				worstSafety = op.Safety
 			}
 		}
+
 		if worstAction == api.ActionUnknown {
 			worstAction = api.ActionExec
 		}
@@ -98,8 +103,10 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 	if t.sandbox.ReadOnly() {
 		if in.BypassSandbox {
 			return nil, fmt.Errorf("%w: bypass_sandbox is not allowed while the session is read-only; "+
-				"if the workspace is restricted, approve workspace trust before requesting writes", std.ErrInvalidArgument)
+				"if the workspace is restricted, approve workspace trust before requesting writes",
+				std.ErrInvalidArgument)
 		}
+
 		return plan, nil
 	}
 
@@ -110,6 +117,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 			if effErr == nil {
 				reason = "allowUnsandboxed is disabled (restricted workspace or sandbox.json lock)"
 			}
+
 			return nil, fmt.Errorf("%w: bypass_sandbox rejected: %s", std.ErrInvalidArgument, reason)
 		}
 		plan.Unsandboxed = true
@@ -117,6 +125,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		plan.Safety = api.SafetyUnsafe
 		plan.ReadOnly = false
 		plan.Summary = unsandboxedSummary(summary)
+
 		return plan, nil
 	}
 
@@ -126,6 +135,7 @@ func (t *bashTool) Prepare(_ context.Context, in api.BashInput) (*tools.Plan, er
 		shellguard.MatchExcludedCommand(cmdStr, eff.ExcludedCommands) {
 		plan.Unsandboxed = true
 	}
+
 	return plan, nil
 }
 
@@ -133,6 +143,7 @@ func (t *bashTool) effectiveSandbox() (sandboxcfg.Effective, error) {
 	if t.sandboxCfg == nil {
 		return sandboxcfg.Effective{}, fmt.Errorf("sandbox settings unavailable")
 	}
+
 	return t.sandboxCfg.EffectiveFor(t.sandbox.Platform().WorkDir)
 }
 
@@ -146,19 +157,23 @@ func (t *bashTool) collectPaths(ops []shellguard.Operation) []string {
 	}
 	seen := make(map[string]struct{})
 	var paths []string
+
 	add := func(p string) {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			return
 		}
+
 		rel := filepath.ToSlash(p)
 		if r, err := t.sandbox.FS().ResolvePath(p); err == nil {
 			rel = r
 		}
+
 		rel = strings.TrimSpace(rel)
 		if rel == "" {
 			return
 		}
+
 		if _, ok := seen[rel]; ok {
 			return
 		}
@@ -169,6 +184,7 @@ func (t *bashTool) collectPaths(ops []shellguard.Operation) []string {
 		add(op.CWD)
 		add(op.Path)
 	}
+
 	return paths
 }
 
@@ -177,6 +193,7 @@ func (t *bashTool) Execute(ctx context.Context, in api.BashInput) (api.BashOutpu
 	if in.RunInBackground {
 		wait = 500 * time.Millisecond
 	}
+
 	if in.WaitMs > 0 {
 		wait = time.Duration(in.WaitMs) * time.Millisecond
 	}
@@ -206,6 +223,7 @@ func (t *bashTool) Execute(ctx context.Context, in api.BashInput) (api.BashOutpu
 		RegisterOnBackground: !in.RunInBackground,
 		Fn: func(taskCtx context.Context, out io.Writer, stdin io.Reader) (int, error) {
 			mw := io.MultiWriter(out, sw)
+
 			res, err := t.std.Bash(taskCtx, std.BashRequest{
 				Command:     in.Command,
 				Dir:         in.Dir,
@@ -217,6 +235,7 @@ func (t *bashTool) Execute(ctx context.Context, in api.BashInput) (api.BashOutpu
 			if err != nil {
 				return -1, err
 			}
+
 			return res.ExitCode, nil
 		},
 	}
@@ -236,16 +255,28 @@ func (t *bashTool) Execute(ctx context.Context, in api.BashInput) (api.BashOutpu
 				Status:     string(task.Status()),
 			}, nil
 		}
+
 		return api.BashOutput{}, err
 	}
 
 	if task.Backgrounded() {
 		initial := strings.TrimSpace(w.String())
-		bgNotice := fmt.Sprintf("<background_task task_id=%q status=%q log_path=%q>\nCommand is running in the background. You do not need to poll this task's status — the system will automatically notify and wake you up when it finishes execution. You can continue with other work, or stop calling tools to wait. Use the `tasks` tool to check intermediate logs, send input, or kill the task.\n</background_task>", task.ID, task.Status(), task.LogPath())
+		bgNotice := fmt.Sprintf(
+			"<background_task task_id=%q status=%q log_path=%q>\n"+
+				"Command is running in the background. You do not need to poll this task's status — the "+
+				"system will automatically notify and wake you up when it finishes execution. You can "+
+				"continue with other work, or stop calling tools to wait. Use the `tasks` tool to "+
+				"check intermediate logs, send input, or kill the task.\n</background_task>",
+			task.ID,
+			task.Status(),
+			task.LogPath(),
+		)
+
 		outStr := bgNotice
 		if initial != "" {
 			outStr = initial + "\n\n" + bgNotice
 		}
+
 		return api.BashOutput{
 			Output:     outStr,
 			ExitCode:   0,
@@ -283,6 +314,7 @@ func (t *tasksTool) Prepare(_ context.Context, in api.TasksInput) (*tools.Plan, 
 		if taskID == "" {
 			return nil, fmt.Errorf("%w: task_id is required for status", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolTasks,
 			Action:   api.ActionRead,
@@ -296,6 +328,7 @@ func (t *tasksTool) Prepare(_ context.Context, in api.TasksInput) (*tools.Plan, 
 		if taskID == "" {
 			return nil, fmt.Errorf("%w: task_id is required for kill", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolTasks,
 			Action:   api.ActionExec,
@@ -309,9 +342,11 @@ func (t *tasksTool) Prepare(_ context.Context, in api.TasksInput) (*tools.Plan, 
 		if taskID == "" {
 			return nil, fmt.Errorf("%w: task_id is required for send_input", std.ErrInvalidArgument)
 		}
+
 		if in.Input == "" {
 			return nil, fmt.Errorf("%w: input is required for send_input", std.ErrInvalidArgument)
 		}
+
 		return &tools.Plan{
 			ToolName: ToolTasks,
 			Action:   api.ActionExec,
@@ -326,12 +361,14 @@ func (t *tasksTool) Prepare(_ context.Context, in api.TasksInput) (*tools.Plan, 
 }
 
 func (t *tasksTool) Execute(ctx context.Context, in api.TasksInput) (api.TasksOutput, error) {
-	if in.Action == "" || in.Action != "list" && in.Action != "status" && in.Action != "kill" && in.Action != "send_input" {
+	if in.Action == "" ||
+		in.Action != "list" && in.Action != "status" && in.Action != "kill" && in.Action != "send_input" {
 		return api.TasksOutput{}, fmt.Errorf("%w: unsupported action %q", std.ErrInvalidArgument, in.Action)
 	}
 
 	if in.Action == "list" {
 		snaps := t.tasks.List()
+
 		items := make([]api.TasksTask, 0, len(snaps))
 		for _, snap := range snaps {
 			items = append(items, api.TasksTask{
@@ -346,6 +383,7 @@ func (t *tasksTool) Execute(ctx context.Context, in api.TasksInput) (api.TasksOu
 				DurationMs: snap.DurationMs,
 			})
 		}
+
 		return api.TasksOutput{
 			Tasks:   items,
 			Message: fmt.Sprintf("%d background task(s).", len(items)),
@@ -362,6 +400,7 @@ func (t *tasksTool) Execute(ctx context.Context, in api.TasksInput) (api.TasksOu
 		snap := task.Snapshot()
 		tail, _ := task.Tail(in.Limit)
 		tail = tools.Spill(ctx, tail)
+
 		return api.TasksOutput{
 			Status:   string(snap.Status),
 			ExitCode: snap.ExitCode,
@@ -373,6 +412,7 @@ func (t *tasksTool) Execute(ctx context.Context, in api.TasksInput) (api.TasksOu
 		if err := task.Kill(); err != nil {
 			return api.TasksOutput{}, err
 		}
+
 		return api.TasksOutput{
 			Status:  string(api.TaskStatusCanceled),
 			Message: fmt.Sprintf("Killed task %s.", task.ID),
@@ -381,6 +421,7 @@ func (t *tasksTool) Execute(ctx context.Context, in api.TasksInput) (api.TasksOu
 		if err := task.WriteInput(in.Input); err != nil {
 			return api.TasksOutput{}, err
 		}
+
 		return api.TasksOutput{
 			Status:  string(api.TaskStatusRunning),
 			Message: fmt.Sprintf("Sent input to task %s.", task.ID),

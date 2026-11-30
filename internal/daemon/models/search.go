@@ -13,15 +13,18 @@ func (m Model) AliasRefs() []string {
 	if len(m.Aliases) == 0 {
 		return nil
 	}
+
 	refs := make([]string, 0, len(m.Aliases))
 	for _, alias := range m.Aliases {
 		if alias = strings.TrimSpace(alias); alias != "" {
 			refs = append(refs, "@"+strings.TrimPrefix(alias, "@"))
 		}
 	}
+
 	if len(refs) == 0 {
 		return nil
 	}
+
 	return refs
 }
 
@@ -32,6 +35,7 @@ func (m Model) AliasRefs() []string {
 // first.
 func RankMatch(rawQuery string, m Model) (tier, score int, ok bool) {
 	query := strings.ToLower(strings.TrimSpace(rawQuery))
+
 	queryNoAt := strings.TrimPrefix(query, "@")
 	if queryNoAt == "" {
 		return 0, 0, false
@@ -50,6 +54,7 @@ func RankMatch(rawQuery string, m Model) (tier, score int, ok bool) {
 	considerField(queryNoAt, m.ID.Name())
 	considerField(queryNoAt, m.Name)
 	considerField(queryNoAt, m.Label)
+
 	for _, alias := range m.Aliases {
 		considerField(queryNoAt, alias)
 	}
@@ -58,12 +63,14 @@ func RankMatch(rawQuery string, m Model) (tier, score int, ok bool) {
 	if reqID := ID(query); reqID.Valid() && strings.EqualFold(m.ID.Provider(), reqID.Provider()) {
 		reqName := strings.TrimPrefix(reqID.Name(), "@")
 		considerField(reqName, m.ID.Name())
+
 		for _, alias := range m.Aliases {
 			considerField(reqName, alias)
 		}
 	}
 
 	best.Consider(strutils.RankMatch(queryNoAt, m.Description, -1))
+
 	return best.Result()
 }
 
@@ -76,29 +83,35 @@ func SuggestClosest(listed []Model, requested string, limit int) []string {
 	if q == "" || len(listed) == 0 || limit <= 0 {
 		return nil
 	}
+
 	reqProv := ""
 	if reqID := ID(q); reqID.Valid() {
 		reqProv = reqID.Provider()
 	}
 	lowerQ := strings.ToLower(q)
+
 	ranked, _ := strutils.RankBy(listed, limit,
 		func(m Model) string { return string(m.ID) },
 		func(m Model) (int, int, bool) {
 			if tier, score, ok := RankMatch(q, m); ok {
 				return tier, score, true
 			}
+
 			if reqProv != "" && strings.EqualFold(m.ID.Provider(), reqProv) {
 				return 3, strutils.Levenshtein(lowerQ, strings.ToLower(string(m.ID))), true
 			}
+
 			return 0, 0, false
 		},
 	)
 	if len(ranked) == 0 {
 		return nil
 	}
+
 	out := make([]string, len(ranked))
 	for i, m := range ranked {
 		out[i] = string(m.ID)
 	}
+
 	return out
 }

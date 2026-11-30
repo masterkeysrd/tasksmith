@@ -41,6 +41,7 @@ func WithReadOnlyExecution(ctx context.Context, readOnly bool) context.Context {
 	if !readOnly {
 		return ctx
 	}
+
 	return context.WithValue(ctx, readOnlyExecKey{}, true)
 }
 
@@ -60,6 +61,7 @@ func WithUnsandboxedExecution(ctx context.Context, unsandboxed bool) context.Con
 	if !unsandboxed {
 		return ctx
 	}
+
 	return context.WithValue(ctx, unsandboxedExecKey{}, true)
 }
 
@@ -208,6 +210,7 @@ func NewHandler[In, Out any](name string, meta Metadata, h Handler[In, Out]) Too
 	if err != nil {
 		panic(err)
 	}
+
 	return t
 }
 
@@ -218,6 +221,7 @@ func New[In, Out any](spec Spec[In, Out]) (Tool, error) {
 	if name == "" {
 		return nil, fmt.Errorf("%w: tool name is required", ErrInvalidConfig)
 	}
+
 	if spec.Execute == nil {
 		return nil, fmt.Errorf("%w: tool %q execute handler is required", ErrInvalidConfig, name)
 	}
@@ -226,14 +230,17 @@ func New[In, Out any](spec Spec[In, Out]) (Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tools: infer input schema for %q: %w", name, err)
 	}
+
 	outputSchema, err := jsonschema.For[Out](nil)
 	if err != nil {
 		return nil, fmt.Errorf("tools: infer output schema for %q: %w", name, err)
 	}
+
 	resolvedInput, err := inputSchema.Resolve(nil)
 	if err != nil {
 		return nil, fmt.Errorf("tools: resolve input schema for %q: %w", name, err)
 	}
+
 	if len(spec.InputSchema) > 0 {
 		inputSchema = inputSchema.CloneSchemas()
 		overlaySchemaEnums(inputSchema, spec.InputSchema)
@@ -274,9 +281,11 @@ func (t *typedTool[In, Out]) SetDeferLoading(deferLoading bool) {
 
 func (t *typedTool[In, Out]) decodeAndValidate(args map[string]any) (In, error) {
 	var zero In
+
 	if args == nil {
 		args = map[string]any{}
 	}
+
 	if err := t.resolvedInputSchema.Validate(args); err != nil {
 		return zero, &tool.ValidationError{ToolName: t.def.Name, Err: err}
 	}
@@ -308,6 +317,7 @@ func (t *typedTool[In, Out]) Prepare(ctx context.Context, args map[string]any) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	in, err := t.decodeAndValidate(args)
 	if err != nil {
 		return nil, err
@@ -318,22 +328,27 @@ func (t *typedTool[In, Out]) Prepare(ctx context.Context, args map[string]any) (
 		if err != nil {
 			return nil, err
 		}
+
 		if plan != nil && plan.ToolName == "" {
 			plan.ToolName = t.def.Name
 		}
+
 		return plan, nil
 	}
 
 	action := api.ActionExec
 	safety := api.SafetyUnknown
+
 	if t.def.Annotation.IsReadOnly {
 		action = api.ActionRead
+
 		if !t.def.Annotation.IsOpenWorld && !t.def.Annotation.IsDangerous {
 			safety = api.SafetySafe
 		}
 	} else if t.def.Annotation.IsOpenWorld && !t.def.Annotation.IsDangerous {
 		action = api.ActionNet
 	}
+
 	if t.def.Annotation.IsDangerous {
 		safety = api.SafetyUnsafe
 	}
@@ -351,6 +366,7 @@ func (t *typedTool[In, Out]) Execute(ctx context.Context, call *message.ToolCall
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	var (
 		args   map[string]any
 		callID string
@@ -358,6 +374,7 @@ func (t *typedTool[In, Out]) Execute(ctx context.Context, call *message.ToolCall
 	)
 	if call != nil {
 		args = call.Args
+
 		callID = call.ID
 		if call.Name != "" {
 			name = call.Name
@@ -403,6 +420,7 @@ func overlaySchemaEnums(dst *jsonschema.Schema, raw map[string]any) {
 			dst.Enum = enums
 		}
 	}
+
 	if rawProps, ok := raw["properties"].(map[string]any); ok && len(dst.Properties) > 0 {
 		for name, propSchema := range dst.Properties {
 			if rawProp, ok := rawProps[name].(map[string]any); ok {
@@ -410,6 +428,7 @@ func overlaySchemaEnums(dst *jsonschema.Schema, raw map[string]any) {
 			}
 		}
 	}
+
 	if rawItems, ok := raw["items"].(map[string]any); ok && dst.Items != nil {
 		overlaySchemaEnums(dst.Items, rawItems)
 	}

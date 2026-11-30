@@ -29,13 +29,16 @@ func ShortenHomePath(path string) string {
 		return path
 	}
 	home = filepath.Clean(home)
+
 	cleaned := filepath.Clean(path)
 	if cleaned == home {
 		return "~"
 	}
+
 	if strings.HasPrefix(cleaned, home+string(filepath.Separator)) {
 		return "~" + cleaned[len(home):]
 	}
+
 	return path
 }
 
@@ -74,10 +77,12 @@ var Header = trail.FC("Header", func(props HeaderProps) trail.Node {
 
 	version := NormalizeVersion(props.Version)
 	model := cmp.Or(strings.TrimSpace(props.Model), "default")
+
 	thinking := strings.TrimSpace(props.Thinking)
 	if thinking == "" || thinking == store.ThinkingProviderDefault {
 		thinking = "default"
 	}
+
 	modelThinking := fmt.Sprintf("%s with %s effort", model, thinking)
 	if strings.HasPrefix(thinking, "budget ") || strings.HasPrefix(thinking, "thinking ") {
 		modelThinking = fmt.Sprintf("%s · %s", model, thinking)
@@ -88,10 +93,12 @@ var Header = trail.FC("Header", func(props HeaderProps) trail.Node {
 	line3 := []trail.Node{
 		trail.Span(trail.SpanProps{Style: dimStyle}, trail.Text(workspace)),
 	}
+
 	if props.Branch != "" {
 		branch, _ := strutils.TruncateLine(props.Branch, 40, "…")
 		line3 = append(line3, trail.Span(trail.SpanProps{Style: metaStyle}, trail.Text(" · "+branch)))
 	}
+
 	if sandboxLabel != "" {
 		line3 = append(line3, trail.Span(trail.SpanProps{Style: sandboxStyle}, trail.Text(sandboxLabel)))
 	}

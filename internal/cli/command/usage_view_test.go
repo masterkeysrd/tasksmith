@@ -19,6 +19,7 @@ func text(lines []usageLine) string {
 		b.WriteString(l.Text)
 		b.WriteString("\n")
 	}
+
 	return b.String()
 }
 
@@ -33,7 +34,14 @@ func TestSessionLinesContents(t *testing.T) {
 			CostCacheWriteNano: 500_000_000, CostCacheReadNano: 20_000_000, LargeContextCostNano: 400_000_000,
 			Tokens: api.UsageTokens{Input: 120_000, Output: 8_000, CacheRead: 90_000, CacheWrite: 10_000},
 		},
-		Models:  []api.UsageGroup{{Key: "p/m", Calls: 10, CostNano: 1_000_000_000, Tokens: api.UsageTokens{Input: 120_000, Output: 8_000, CacheRead: 90_000, CacheWrite: 10_000}}},
+		Models: []api.UsageGroup{
+			{
+				Key:      "p/m",
+				Calls:    10,
+				CostNano: 1_000_000_000,
+				Tokens:   api.UsageTokens{Input: 120_000, Output: 8_000, CacheRead: 90_000, CacheWrite: 10_000},
+			},
+		},
 		Changes: api.UsageChanges{LinesAdded: 312, LinesRemoved: 48, Files: 7},
 		Cache: api.UsageCache{
 			Requests: 10, InputTokens: 120_000, CacheReadTokens: 90_000, Misses: 3, Rebuilds: 1,
@@ -44,7 +52,12 @@ func TestSessionLinesContents(t *testing.T) {
 			{Tool: "edit", Calls: 6, LinesAdded: 312, LinesRemoved: 48},
 		},
 		Purposes: []api.UsageGroup{
-			{Key: "permission_review", Calls: 3, CostNano: 15_000_000, Tokens: api.UsageTokens{Input: 1_200, Output: 120}},
+			{
+				Key:      "permission_review",
+				Calls:    3,
+				CostNano: 15_000_000,
+				Tokens:   api.UsageTokens{Input: 1_200, Output: 120},
+			},
 		},
 		Review: &api.UsagePermissionReview{
 			Reviews:    4,
@@ -54,6 +67,7 @@ func TestSessionLinesContents(t *testing.T) {
 			Outcomes:   map[string]int64{"approved": 3, "below_threshold": 1},
 		},
 	}
+
 	out := strings.Join(strings.Fields(text(sessionLines(u, now))), " ")
 	for _, want := range []string{
 		"Total cost:", "≥ $1.00", "Total duration (API):", "Total duration (wall):", "2h 59m",
@@ -76,6 +90,7 @@ func TestSessionLinesContents(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
+
 	for _, l := range sessionLines(u, now) {
 		if len([]rune(l.Text)) > wrapWidth+2 {
 			t.Errorf("line too long (%d): %q", len([]rune(l.Text)), l.Text)
@@ -92,7 +107,8 @@ func TestSessionLinesEmpty(t *testing.T) {
 
 func TestSummaryLinesGlobal(t *testing.T) {
 	s := api.UsageSummary{
-		Scope: api.UsageScopeGlobal, GroupBy: api.UsageGroupByModel,
+		Scope:    api.UsageScopeGlobal,
+		GroupBy:  api.UsageGroupByModel,
 		Since:    time.Now().Add(-30 * 24 * time.Hour),
 		Sessions: 2,
 		Totals: api.UsageGroup{Calls: 20, UnpricedCalls: 5, CostNano: 3_000_000_000,
@@ -100,12 +116,21 @@ func TestSummaryLinesGlobal(t *testing.T) {
 		Previous: &api.UsageGroup{CostNano: 1_000_000_000},
 		Groups: []api.UsageGroup{
 			{Key: "p/a", Calls: 15, CostNano: 2_000_000_000, Tokens: api.UsageTokens{Input: 800, Output: 80}},
-			{Key: "p/b", Calls: 5, UnpricedCalls: 5, CostNano: 1_000_000_000, Tokens: api.UsageTokens{Input: 200, Output: 20}},
+			{
+				Key:           "p/b",
+				Calls:         5,
+				UnpricedCalls: 5,
+				CostNano:      1_000_000_000,
+				Tokens:        api.UsageTokens{Input: 200, Output: 20},
+			},
 		},
-		Workspaces:  []api.UsageGroup{{Key: "/ws", Calls: 20, CostNano: 3_000_000_000}},
-		TopSessions: []api.UsageSession{{SessionID: "0123456789", Workspace: "/ws", CostNano: 2_000_000_000, Calls: 12}},
-		Changes:     api.UsageChanges{LinesAdded: 90, LinesRemoved: 10},
+		Workspaces: []api.UsageGroup{{Key: "/ws", Calls: 20, CostNano: 3_000_000_000}},
+		TopSessions: []api.UsageSession{
+			{SessionID: "0123456789", Workspace: "/ws", CostNano: 2_000_000_000, Calls: 12},
+		},
+		Changes: api.UsageChanges{LinesAdded: 90, LinesRemoved: 10},
 	}
+
 	out := text(summaryLines(s, "Last 30 days"))
 	for _, want := range []string{
 		"Last 30 days (since", "+200% vs the previous period", "avg ≥ $1.50 per session",
@@ -129,11 +154,13 @@ func TestDayGroupMarksPeakDay(t *testing.T) {
 		},
 	}
 	var peak string
+
 	for _, l := range summaryLines(s, "All time") {
 		if strings.Contains(l.Text, "*") {
 			peak = l.Text
 		}
 	}
+
 	if !strings.Contains(peak, "2026-10-29") {
 		t.Fatalf("peak line = %q", peak)
 	}
@@ -142,12 +169,14 @@ func TestDayGroupMarksPeakDay(t *testing.T) {
 func TestUsageTabBar(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 20)
 	env.Render(usageBrowser(usageBrowserProps{tab: usageTabWorkspace}))
+
 	if got := env.KeyPress("g"); !strings.Contains(got, "group: provider") {
 		t.Fatalf("g did not cycle the group:\n%s", got)
 	}
 	env.KeyPress("i")
 	env.KeyPress("t")
 	env.KeyPress("t")
+
 	bar := env.KeyPress("t")
 	for _, want := range []string{"1 Session", "[2 Workspace]", "3 Global", "4 Quotas", "group: tier", "range: 7d"} {
 		if !strings.Contains(bar, want) {
@@ -177,7 +206,13 @@ func TestQuotaLinesSharedPoolAndMultiBucket(t *testing.T) {
 			{
 				Provider: "solo",
 				Buckets: map[string]api.QuotaBucket{
-					"requests":  {ID: "requests", Unit: api.QuotaUnitRequests, Used: 300, Limit: 300, RemainingFraction: 0},
+					"requests": {
+						ID:                "requests",
+						Unit:              api.QuotaUnitRequests,
+						Used:              300,
+						Limit:             300,
+						RemainingFraction: 0,
+					},
 					"unlimited": {ID: "unlimited", Unlimited: true, RemainingFraction: 1.0},
 				},
 				Models: map[string][]string{
@@ -192,20 +227,25 @@ func TestQuotaLinesSharedPoolAndMultiBucket(t *testing.T) {
 	if !strings.Contains(out, "pool · dev@example.com") {
 		t.Errorf("provider heading missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "● Current pool (2 models) · a, b") {
 		t.Errorf("active shared pool line missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "94%  resets in 3h40m (") || !strings.Contains(out, "40%  resets in 2d (") {
 		t.Errorf("multi-bucket bars/countdowns missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "requests") || !strings.Contains(out, "0%  300/300 requests") {
 		t.Errorf("empty discrete-unit bucket row missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "unlimited") || !strings.Contains(out, "∞  unlimited") {
 		t.Errorf("unlimited bucket row missing:\n%s", out)
 	}
 	// Gauge bands: 5h (94%) + unlimited are green, 7d (40%) is warn, requests (0%) is danger.
 	var good, warn, danger int
+
 	for _, l := range lines {
 		switch l.Style {
 		case lineGood:
@@ -216,8 +256,15 @@ func TestQuotaLinesSharedPoolAndMultiBucket(t *testing.T) {
 			danger++
 		}
 	}
+
 	if good != 2 || warn != 1 || danger != 1 {
-		t.Errorf("gauge styles: good=%d warn=%d danger=%d, want 2 green, 1 warn, 1 danger:\n%s", good, warn, danger, out)
+		t.Errorf(
+			"gauge styles: good=%d warn=%d danger=%d, want 2 green, 1 warn, 1 danger:\n%s",
+			good,
+			warn,
+			danger,
+			out,
+		)
 	}
 }
 
@@ -260,9 +307,11 @@ func TestQuotaLinesLiveReadingOverridesFetch(t *testing.T) {
 	if !strings.Contains(out, "41%  resets in 40m (") {
 		t.Errorf("live percentage and reset time not applied:\n%s", out)
 	}
+
 	if strings.Contains(out, "94%") {
 		t.Errorf("stale fetched percentage still rendered:\n%s", out)
 	}
+
 	if !strings.Contains(out, "daily") || !strings.Contains(out, "50%") {
 		t.Errorf("unrelated pool changed:\n%s", out)
 	}
@@ -288,13 +337,16 @@ func TestQuotaLinesGroupsDistinctBucketSetsUnderOneProvider(t *testing.T) {
 			},
 		},
 	}
+
 	out := text(quotaLines(snap, nil, "", now, quotaOptions{Width: 100}))
 	if n := strings.Count(out, "Shared pool (2 models) · claude-sonnet, gemini-pro"); n != 1 {
 		t.Errorf("shared-pool group count = %d, want 1:\n%s", n, out)
 	}
+
 	if !strings.Contains(out, "  gemini-flash") {
 		t.Errorf("single-model group missing:\n%s", out)
 	}
+
 	if !strings.Contains(out, "resets in 5h (") || !strings.Contains(out, "resets in 2h (") {
 		t.Errorf("bucket resets missing:\n%s", out)
 	}
@@ -342,27 +394,33 @@ func TestQuotaLinesLargePoolSummarizesPrioritizesActiveAndExpands(t *testing.T) 
 		}
 	}
 	activeIdx := strings.Index(out, "● Current pool (21 models)")
+
 	otherIdx := strings.Index(out, "Shared pool (4 models)")
 	if activeIdx < 0 || otherIdx < 0 || activeIdx > otherIdx {
 		t.Fatalf("expected active pool before other shared pool:\n%s", out)
 	}
+
 	if !strings.Contains(out, "gemini-z-active") || !strings.Contains(out, "more") {
 		t.Errorf("expected active model in collapsed preview with +N more:\n%s", out)
 	}
+
 	if strings.Contains(out, "antigravity/gemini-") {
 		t.Errorf("redundant provider prefix should be stripped:\n%s", out)
 	}
+
 	if !strings.Contains(out, "resets in 6d18h (") {
 		t.Errorf("weekly reset should format in days+hours:\n%s", out)
 	}
 
 	expanded := quotaLines(snap, nil, "antigravity/gemini-z-active", now, quotaOptions{Width: width, ShowModels: true})
+
 	expOut := text(expanded)
 	for _, l := range expanded {
 		if n := len([]rune(l.Text)); n > width {
 			t.Errorf("expanded line exceeds width %d (%d runes): %q", width, n, l.Text)
 		}
 	}
+
 	if !strings.Contains(expOut, "gemini-z-active (current)") || !strings.Contains(expOut, "gemini-model-19") {
 		t.Errorf("expected full wrapped model list when expanded:\n%s", expOut)
 	}
@@ -379,18 +437,23 @@ func TestQuotaResetText(t *testing.T) {
 	if got := quotaResetText(nil, now); got != "" {
 		t.Errorf("nil reset = %q, want empty", got)
 	}
+
 	if got := quotaResetText(&past, now); got != "resets now" {
 		t.Errorf("past reset = %q, want resets now", got)
 	}
+
 	if got := quotaResetText(&sameDay, now); got != "resets in 4h51m (14:51)" {
 		t.Errorf("same-day reset = %q", got)
 	}
+
 	if got := quotaResetText(&nextDay, now); !strings.HasPrefix(got, "resets in 20h (Sat 06:00)") {
 		t.Errorf("next-day reset = %q", got)
 	}
+
 	if got := quotaResetText(&week, now); !strings.HasPrefix(got, "resets in 6d18h (Fri 04:51)") {
 		t.Errorf("weekly reset = %q", got)
 	}
+
 	if got := quotaResetText(&twoWeeks, now); got != "resets in 14d (Jan 16 10:00)" {
 		t.Errorf("two-week reset = %q", got)
 	}
@@ -401,10 +464,12 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 	t.Cleanup(store.ClearSlot)
 
 	env := testutils.NewEnv(t, 100, 30)
+
 	out := env.Render(usageBrowser(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas}))
 	if !strings.Contains(out, "[4 Quotas]") {
 		t.Fatalf("expected active Quotas tab:\n%s", out)
 	}
+
 	if !strings.Contains(out, "m Models") {
 		t.Fatalf("expected m Models keyboard hint:\n%s", out)
 	}
@@ -477,6 +542,7 @@ func TestFetchQuotaSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if snap == nil || len(snap.Providers) != 1 || snap.Providers[0].Provider != "pool" {
 		t.Fatalf("snap = %+v, want pool snapshot", snap)
 	}

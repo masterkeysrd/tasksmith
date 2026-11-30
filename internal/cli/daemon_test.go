@@ -40,6 +40,7 @@ func startTestUnixDaemon(t *testing.T) (*client.Client, *testDaemonState) {
 	})
 
 	sockPath := filepath.Join(dir, "d.sock")
+
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatalf("net.Listen unix: %v", err)
@@ -98,6 +99,7 @@ func startTestUnixDaemon(t *testing.T) (*client.Client, *testDaemonState) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	return c, st
 }
 
@@ -112,11 +114,20 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 			RootDir:      "/workspace/project",
 			CWD:          cwd,
 			DefaultAgent: "build",
-			DefaultModel: &api.Model{ID: "claude-sonnet-4-6", Label: "Claude 3.7 Sonnet", ThinkingDefault: &api.ThinkingSetting{Type: "effort", Effort: "high"}},
+			DefaultModel: &api.Model{
+				ID:              "claude-sonnet-4-6",
+				Label:           "Claude 3.7 Sonnet",
+				ThinkingDefault: &api.ThinkingSetting{Type: "effort", Effort: "high"},
+			},
 		})
 	})
 	mux.HandleFunc("GET /v1/agents", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode([]api.Agent{{Name: "build", Models: []string{"claude-sonnet-4-6"}, Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"}}})
+		_ = json.NewEncoder(w).
+			Encode([]api.Agent{{
+				Name:     "build",
+				Models:   []string{"claude-sonnet-4-6"},
+				Thinking: &api.ThinkingSetting{Type: "effort", Effort: "high"},
+			}})
 	})
 	mux.HandleFunc("GET /v1/agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(api.Agent{
@@ -126,7 +137,13 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 		})
 	})
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode([]api.Model{{ID: "claude-sonnet-4-6", Name: "claude-sonnet-4-6", Label: "Claude 3.7 Sonnet", Thinking: []api.ThinkingCapability{{Type: "effort", Default: "medium"}}}})
+		_ = json.NewEncoder(w).
+			Encode([]api.Model{{
+				ID:       "claude-sonnet-4-6",
+				Name:     "claude-sonnet-4-6",
+				Label:    "Claude 3.7 Sonnet",
+				Thinking: []api.ThinkingCapability{{Type: "effort", Default: "medium"}},
+			}})
 	})
 	mux.HandleFunc("GET /v1/models/{id...}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -143,19 +160,23 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 
 		st.mu.Lock()
+
 		id := req.ID
 		if id == "" {
 			st.nextID++
 			id = fmt.Sprintf("s%d", st.nextID)
 		}
+
 		model := req.Config.Model
 		if model == "" {
 			model = "claude-sonnet-4-6"
 		}
+
 		agent := req.Config.Agent
 		if agent == "" {
 			agent = "build"
 		}
+
 		mode := req.Config.Mode
 		if mode == "" {
 			mode = api.ModeDefault
@@ -183,6 +204,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, _ *http.Request) {
 		st.mu.Lock()
 		defer st.mu.Unlock()
+
 		var list []api.Session
 		for _, s := range st.sessions {
 			list = append(list, s)
@@ -194,6 +216,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 		id := r.PathValue("id")
 		st.mu.Lock()
 		defer st.mu.Unlock()
+
 		s, ok := st.sessions[id]
 		if !ok {
 			http.NotFound(w, r)
@@ -209,20 +232,25 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 
 		st.mu.Lock()
 		defer st.mu.Unlock()
+
 		s, ok := st.sessions[id]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
+
 		if req.Title != "" {
 			s.Title = req.Title
 		}
+
 		if req.Config.Agent != "" {
 			s.Config.Agent = req.Config.Agent
 		}
+
 		if req.Config.Model != "" {
 			s.Config.Model = req.Config.Model
 		}
+
 		if req.Config.Thinking != nil {
 			if req.Config.Thinking.Type == "default" {
 				s.Config.Thinking = nil
@@ -230,6 +258,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 				s.Config.Thinking = req.Config.Thinking
 			}
 		}
+
 		if req.Config.Mode != "" {
 			s.Config.Mode = req.Config.Mode
 		}
@@ -242,6 +271,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		msgs := st.history[id]
+
 		entries := make([]api.TimelineEntry, len(msgs))
 		for i, m := range msgs {
 			msg := m
@@ -261,6 +291,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 
 		st.mu.Lock()
+
 		st.sent = append(st.sent, req)
 		if req.Content != "" {
 			st.history[id] = append(st.history[id], api.Message{
@@ -302,6 +333,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 				if !open {
 					return
 				}
+
 				data, err := json.Marshal(ev)
 				if err != nil {
 					continue
@@ -315,6 +347,7 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 
 func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 	c, st := startTestUnixDaemon(t)
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
@@ -342,6 +375,7 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 		st.mu.Lock()
 		sentCount := len(st.sent)
 		st.mu.Unlock()
+
 		if sentCount > 0 {
 			break
 		}
@@ -359,6 +393,7 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 	if req.ID == "" {
 		t.Fatal("expected non-empty client message ID")
 	}
+
 	if req.Content != "Hello world" {
 		t.Fatalf("expected 'Hello world', got %q", req.Content)
 	}
@@ -375,6 +410,7 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 		st.mu.Lock()
 		cancelCount := len(st.cancels)
 		st.mu.Unlock()
+
 		if cancelCount > 0 {
 			break
 		}

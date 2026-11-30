@@ -26,10 +26,12 @@ func AcquireLock(lockPath string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if err := writeLockPID(f); err != nil {
 		_ = ReleaseLock(f)
 		return nil, err
 	}
+
 	return f, nil
 }
 
@@ -48,9 +50,11 @@ func tryLock(lockPath string) (*os.File, error) {
 
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
+
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil, ErrLocked
 		}
+
 		return nil, fmt.Errorf("%w: %v", ErrLocked, err)
 	}
 
@@ -62,12 +66,15 @@ func writeLockPID(f *os.File) error {
 	if err := f.Truncate(0); err != nil {
 		return fmt.Errorf("sys: truncate lock file %q: %w", f.Name(), err)
 	}
+
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("sys: seek lock file %q: %w", f.Name(), err)
 	}
+
 	if _, err := fmt.Fprintf(f, "%d\n", os.Getpid()); err != nil {
 		return fmt.Errorf("sys: write lock file %q: %w", f.Name(), err)
 	}
+
 	return nil
 }
 
@@ -78,13 +85,16 @@ func retryWhileLocked(ctx context.Context, timeout, interval time.Duration, try 
 	if interval <= 0 {
 		interval = 50 * time.Millisecond
 	}
+
 	if err := try(); !errors.Is(err, ErrLocked) {
 		return err
 	}
+
 	if timeout <= 0 {
 		return ErrLocked
 	}
 	deadline := time.Now().Add(timeout)
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -93,9 +103,11 @@ func retryWhileLocked(ctx context.Context, timeout, interval time.Duration, try 
 			return ctx.Err()
 		case <-ticker.C:
 		}
+
 		if err := try(); !errors.Is(err, ErrLocked) {
 			return err
 		}
+
 		if !time.Now().Before(deadline) {
 			return ErrLocked
 		}
@@ -108,16 +120,19 @@ func retryWhileLocked(ctx context.Context, timeout, interval time.Duration, try 
 // lock past its socket shutdown) a short window to finish before a replacement gives up.
 func AcquireLockWithRetry(ctx context.Context, lockPath string, timeout, interval time.Duration) (*os.File, error) {
 	var acquired *os.File
+
 	err := retryWhileLocked(ctx, timeout, interval, func() error {
 		f, err := AcquireLock(lockPath)
 		if err == nil {
 			acquired = f
 		}
+
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	return acquired, nil
 }
 
@@ -128,10 +143,12 @@ func LockHolderPID(lockPath string) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
+
 	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err != nil || pid <= 0 {
 		return 0, false
 	}
+
 	return pid, true
 }
 
@@ -146,6 +163,7 @@ func WaitForLockRelease(ctx context.Context, lockPath string, timeout, interval 
 		if err != nil {
 			return err
 		}
+
 		return ReleaseLock(f)
 	})
 }
@@ -156,6 +174,7 @@ func ReleaseLock(f *os.File) error {
 		return nil
 	}
 	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+
 	return f.Close()
 }
 
@@ -165,18 +184,22 @@ func ListenUnix(ctx context.Context, socketPath string) (net.Listener, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
 		return nil, fmt.Errorf("sys: create socket directory: %w", err)
 	}
+
 	if err := os.Remove(socketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("sys: remove stale socket %q: %w", socketPath, err)
 	}
 
 	var lc net.ListenConfig
+
 	ln, err := lc.Listen(ctx, "unix", socketPath)
 	if err != nil {
 		return nil, fmt.Errorf("sys: listen unix %q: %w", socketPath, err)
 	}
 	_ = os.Chmod(socketPath, 0o600)
+
 	return ln, nil
 }

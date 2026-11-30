@@ -56,6 +56,7 @@ func NewEnv(t *testing.T, width, height int) *Env {
 	env := testenv.New(t, width, height)
 	container := element.NewBox(env.Document())
 	env.Mount(container)
+
 	return &Env{t: t, Environment: env, container: container}
 }
 
@@ -69,6 +70,7 @@ func (e *Env) Render(node trail.Node) string {
 	e.t.Helper()
 	kitex.Render(node, e.container)
 	e.Flush()
+
 	return e.Text()
 }
 
@@ -85,6 +87,7 @@ func (e *Env) Press(k key.Key) string {
 	e.t.Helper()
 	e.SendKey(k)
 	e.Flush()
+
 	return e.Text()
 }
 
@@ -94,6 +97,7 @@ func (e *Env) Type(text string) string {
 	// Qualified because this method's name shadows the embedded one.
 	e.Environment.Type(text)
 	e.Flush()
+
 	return e.Text()
 }
 
@@ -103,6 +107,7 @@ func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 	// Qualified because this method's name shadows the embedded one.
 	e.Environment.KeyPress(keyOrChar, mods...)
 	e.Flush()
+
 	return e.Text()
 }
 
@@ -130,12 +135,14 @@ type App struct {
 func NewApp(t *testing.T, node trail.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
+
 	inst, err := trail.New(node, trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("testutils.NewApp: %v", err)
 	}
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
+
 	return &App{t: t, Instance: inst, Backend: b}
 }
 
@@ -143,9 +150,11 @@ func NewApp(t *testing.T, node trail.Node, width, height int) *App {
 // matching the shape [Env.Text] returns so assertions read the same either way.
 func (a *App) Text() string {
 	a.t.Helper()
+
 	if a.Instance != nil {
 		a.Frame()
 	}
+
 	return strings.TrimSpace(SurfaceText(a.Backend))
 }
 
@@ -153,6 +162,7 @@ func (a *App) Text() string {
 // also renders a frame, since nothing else drives the loop.
 func (a *App) Press(k key.Key) string {
 	a.t.Helper()
+
 	event := &backend.RawKeyEvent{Key: k}
 	if a.Instance != nil {
 		a.Instance.Engine().ProcessRawEvent(event)
@@ -160,6 +170,7 @@ func (a *App) Press(k key.Key) string {
 	}
 	// A running loop consumes events from the backend's queue.
 	a.Backend.PostEvent(event)
+
 	return a.Text()
 }
 
@@ -167,10 +178,12 @@ func (a *App) Press(k key.Key) string {
 // text, mirroring [Env.Type] for apps that drive an inline input field.
 func (a *App) Type(text string) string {
 	a.t.Helper()
+
 	out := ""
 	for _, r := range text {
 		out = a.Press(key.Key{Code: r, Text: string(r)})
 	}
+
 	return out
 }
 
@@ -184,6 +197,7 @@ func StartApp(t *testing.T, node trail.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -198,6 +212,7 @@ func StartApp(t *testing.T, node trail.Node, width, height int) *App {
 		},
 	}
 	t.Cleanup(app.Stop)
+
 	return app
 }
 
@@ -226,6 +241,7 @@ func (a *App) AwaitFrame(timeout time.Duration) string {
 		}
 		time.Sleep(waitInterval)
 	}
+
 	return SurfaceText(a.Backend)
 }
 
@@ -237,6 +253,7 @@ func (a *App) WaitUntil(cond func(string) bool, timeout time.Duration) string {
 		if a.Instance != nil {
 			a.Frame()
 		}
+
 		return SurfaceText(a.Backend)
 	}
 	deadline := time.Now().Add(timeout)
@@ -248,6 +265,7 @@ func (a *App) WaitUntil(cond func(string) bool, timeout time.Duration) string {
 		time.Sleep(waitInterval)
 		text = frameText()
 	}
+
 	return text
 }
 
@@ -258,10 +276,12 @@ func (a *App) WaitUntil(cond func(string) bool, timeout time.Duration) string {
 // [App.Press] and assert on the text it returns instead.
 func (a *App) WaitFor(cond func(string) bool) string {
 	a.t.Helper()
+
 	text := a.WaitUntil(cond, DefaultWaitTimeout)
 	if !cond(text) {
 		a.t.Fatalf("condition not met within %v, last frame:\n%s", DefaultWaitTimeout, text)
 	}
+
 	return text
 }
 
@@ -281,6 +301,7 @@ func SurfaceText(b *mock.Backend) string {
 		sb.WriteString(line)
 		sb.WriteString("\n")
 	}
+
 	return sb.String()
 }
 
@@ -296,6 +317,7 @@ func SurfaceTextKeepBlanks(b *mock.Backend) string {
 		sb.WriteString(strings.TrimRight(surfaceLine(frame, y), " "))
 		sb.WriteByte('\n')
 	}
+
 	return sb.String()
 }
 
@@ -305,6 +327,7 @@ func SurfaceLines(b *mock.Backend) []string {
 	if text == "" {
 		return nil
 	}
+
 	return Lines(text)
 }
 
@@ -319,6 +342,7 @@ func surfaceLine(frame *backend.Buffer, y int) string {
 			line.WriteByte(' ')
 		}
 	}
+
 	return line.String()
 }
 
@@ -334,6 +358,7 @@ type ScrollbackSource interface {
 // fields, so it stays race-free while an engine goroutine appends scrollback.
 func ScrollbackText(b ScrollbackSource) string {
 	var sb strings.Builder
+
 	for _, buf := range b.AllInsertedAbove() {
 		if buf == nil {
 			continue
@@ -345,6 +370,7 @@ func ScrollbackText(b ScrollbackSource) string {
 			}
 		}
 	}
+
 	return sb.String()
 }
 
@@ -388,10 +414,12 @@ func (c *ClearingBackend) AllInsertedAbove() []*backend.Buffer {
 	c.mu.Lock()
 	dropped := c.dropped
 	c.mu.Unlock()
+
 	all := c.Backend.AllInsertedAbove()
 	if dropped >= len(all) {
 		return nil
 	}
+
 	return all[dropped:]
 }
 
@@ -423,6 +451,7 @@ func TrimmedLines(text string) []string {
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}
+
 	return lines
 }
 

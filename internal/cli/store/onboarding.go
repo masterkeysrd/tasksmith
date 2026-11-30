@@ -73,6 +73,7 @@ func (s *Store) updateOnboarding(fn func(state *OnboardingState)) {
 // StartOnboarding initializes the wizard with the workspace status.
 func (s *Store) StartOnboarding(wsPath string, status api.WorkspaceStatus, isSetupCmd bool) {
 	s.DismissWorkspaceTrust()
+
 	scope := "workspace"
 	if len(status.GlobalProviders) == 0 {
 		scope = "user"
@@ -111,9 +112,11 @@ func defaultProviderFromStatus(status api.WorkspaceStatus) string {
 			return p.Name
 		}
 	}
+
 	if len(status.GlobalProviders) > 0 {
 		return status.GlobalProviders[0].Name
 	}
+
 	return "anthropic"
 }
 
@@ -165,6 +168,7 @@ func (s *Store) ToggleOnboardingTool(tool string) {
 		if state.DisabledTools == nil {
 			state.DisabledTools = make(map[string]bool)
 		}
+
 		if state.DisabledTools[tool] {
 			delete(state.DisabledTools, tool)
 		} else {
@@ -179,6 +183,7 @@ func (s *Store) ToggleOnboardingMCP(mcp string) {
 		if state.DisabledMCPs == nil {
 			state.DisabledMCPs = make(map[string]bool)
 		}
+
 		if state.DisabledMCPs[mcp] {
 			delete(state.DisabledMCPs, mcp)
 		} else {
@@ -195,6 +200,7 @@ func (s *Store) GoToStep(targetStep OnboardingStep) {
 		if targetStep == StepTools && state.Scope == "user" {
 			targetStep = StepReview
 		}
+
 		if state.Step != targetStep {
 			state.History = append(state.History, state.Step)
 			state.Step = targetStep
@@ -213,6 +219,7 @@ func (s *Store) GoBack() bool {
 		snapshot.History = snapshot.History[:len(snapshot.History)-1]
 		snapshot.Step = prev
 	})
+
 	return true
 }
 
@@ -221,6 +228,7 @@ func (s *Store) FinishOnboarding(ctx context.Context, c *client.Client) error {
 	state := s.onboarding.Get()
 
 	var disabledTools []string
+
 	for t, disabled := range state.DisabledTools {
 		if disabled {
 			disabledTools = append(disabledTools, t)
@@ -229,6 +237,7 @@ func (s *Store) FinishOnboarding(ctx context.Context, c *client.Client) error {
 	slices.Sort(disabledTools)
 
 	var disabledMcps []string
+
 	for m, disabled := range state.DisabledMCPs {
 		if disabled {
 			disabledMcps = append(disabledMcps, m)
@@ -280,6 +289,7 @@ func (s OnboardingState) IsProviderConfigured(providerName string) bool {
 			return p.HasKey || p.Name == "ollama"
 		}
 	}
+
 	return false
 }
 
@@ -290,6 +300,7 @@ func (s OnboardingState) ProviderSummary(providerName string) *api.ProviderSumma
 			return &p
 		}
 	}
+
 	return nil
 }
 

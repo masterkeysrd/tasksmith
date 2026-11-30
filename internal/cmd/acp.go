@@ -30,6 +30,7 @@ func newACPCmd(opts *rootOptions) *cobra.Command {
 					return writeErr
 				}
 			}
+
 			if err != nil {
 				return err
 			}

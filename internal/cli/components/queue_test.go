@@ -50,12 +50,14 @@ func TestQueueComponent(t *testing.T) {
 	if !strings.Contains(got, "> queued prompt message") {
 		t.Fatalf("expected message item with > prefix, got %q", got)
 	}
+
 	if !strings.Contains(got, "! git status") {
 		t.Fatalf("expected command item with ! prefix, got %q", got)
 	}
 
 	// Empty the queue
 	store.SeedQueue(nil)
+
 	got = render(Queue())
 	if got != "" {
 		t.Fatalf("expected empty string after queue cleared, got %q", got)

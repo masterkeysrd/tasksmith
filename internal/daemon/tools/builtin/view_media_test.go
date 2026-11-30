@@ -48,6 +48,7 @@ func TestViewToolMediaAndModelCapabilityCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		container, err := tools.NewContainer(tools.Config{
 			Tools:         list,
 			Sandbox:       sb,
@@ -68,17 +69,21 @@ func TestViewToolMediaAndModelCapabilityCheck(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("Execute view: res=%+v err=%v", res, err)
 		}
+
 		if len(res.Content) != 2 {
 			t.Fatalf("len(Content) = %d, want 2 (text + image descriptor)", len(res.Content))
 		}
+
 		txt := res.Content[0].(*message.TextBlock).Text
 		if !strings.Contains(txt, "Viewed ui.png (image/png,") {
 			t.Fatalf("summary text = %q", txt)
 		}
+
 		img := res.Content[1].(*message.ImageBlock)
 		if len(img.Data) != 0 {
 			t.Fatalf("descriptor block must not carry raw bytes, got %d", len(img.Data))
 		}
+
 		desc, mod, ok := media.DescriptorFromBlock(img)
 		if !ok || mod != media.ModalityImage || !store.Exists(desc.SHA256) {
 			t.Fatalf("expected stored descriptor, got (%+v, %q, %v)", desc, mod, ok)
@@ -100,6 +105,7 @@ func TestViewToolMediaAndModelCapabilityCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		container, err := tools.NewContainer(tools.Config{
 			Tools:         list,
 			Sandbox:       sb,
@@ -120,9 +126,11 @@ func TestViewToolMediaAndModelCapabilityCheck(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("Execute view: res=%+v err=%v", res, err)
 		}
+
 		if len(res.Content) != 1 {
 			t.Fatalf("len(Content) = %d, want 1 (text only, no poisoned media block)", len(res.Content))
 		}
+
 		out := res.StructuredContent.(api.ViewOutput)
 		if !out.Omitted || !strings.Contains(out.Content, "does not support image input") {
 			t.Fatalf("unexpected ViewOutput: %+v", out)

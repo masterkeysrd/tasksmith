@@ -24,6 +24,7 @@ func subagentAllowedTools(ws *workspace.Workspace) []string {
 	names := make([]string, 0, len(ws.Catalog().ToolNames())+2)
 	names = append(names, ws.Catalog().ToolNames()...)
 	names = append(names, builtin.ToolInvokeAgent, builtin.ToolManageAgents)
+
 	return names
 }
 
@@ -36,6 +37,7 @@ func (m *mockAgentManager) InvokeSubagent(ctx context.Context, in api.InvokeAgen
 	if m.invokeFunc != nil {
 		return m.invokeFunc(ctx, in)
 	}
+
 	return api.InvokeAgentOutput{
 		SessionID: "child-123",
 		Agent:     in.Agent,
@@ -46,10 +48,14 @@ func (m *mockAgentManager) InvokeSubagent(ctx context.Context, in api.InvokeAgen
 	}, nil
 }
 
-func (m *mockAgentManager) ManageSubagents(ctx context.Context, in api.ManageAgentsInput) (api.ManageAgentsOutput, error) {
+func (m *mockAgentManager) ManageSubagents(
+	ctx context.Context,
+	in api.ManageAgentsInput,
+) (api.ManageAgentsOutput, error) {
 	if m.manageFunc != nil {
 		return m.manageFunc(ctx, in)
 	}
+
 	return api.ManageAgentsOutput{Message: "ok"}, nil
 }
 
@@ -70,6 +76,7 @@ func TestSubagentToolsRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("builtin.New failed: %v", err)
 	}
+
 	for _, tool := range toolsList {
 		if tool.Name() == builtin.ToolInvokeAgent || tool.Name() == builtin.ToolManageAgents {
 			t.Fatalf("unexpected subagent tool %q present when subagents are not configured", tool.Name())
@@ -94,20 +101,25 @@ func TestSubagentToolsRegistration(t *testing.T) {
 	}
 
 	var hasInvoke, hasManage bool
+
 	for _, tool := range toolsWithSubagents {
 		if tool.Name() == builtin.ToolInvokeAgent {
 			hasInvoke = true
 		}
+
 		if tool.Name() == builtin.ToolManageAgents {
 			hasManage = true
+
 			if got := tool.Definition().InputSchema.Properties["action"].Enum; len(got) != 5 {
 				t.Errorf("manage_agents.action enum = %v, want 5 actions", got)
 			}
 		}
 	}
+
 	if !hasInvoke {
 		t.Errorf("expected %q to be registered", builtin.ToolInvokeAgent)
 	}
+
 	if !hasManage {
 		t.Errorf("expected %q to be registered", builtin.ToolManageAgents)
 	}
@@ -182,7 +194,12 @@ func TestInvokeAgentPrepareAndExecute(t *testing.T) {
 	// Invalid workspace
 	_, err = container.Prepare(ctx, &message.ToolCall{
 		Name: builtin.ToolInvokeAgent,
-		Args: map[string]any{"agent": "explore", "title": "Some title", "prompt": "Do work", "workspace": "invalid_mode"},
+		Args: map[string]any{
+			"agent":     "explore",
+			"title":     "Some title",
+			"prompt":    "Do work",
+			"workspace": "invalid_mode",
+		},
 	})
 	if !errors.Is(err, std.ErrInvalidArgument) {
 		t.Errorf("Prepare with invalid workspace error = %v, want %v", err, std.ErrInvalidArgument)
@@ -191,14 +208,21 @@ func TestInvokeAgentPrepareAndExecute(t *testing.T) {
 	// Valid prepare
 	plan, err := container.Prepare(ctx, &message.ToolCall{
 		Name: builtin.ToolInvokeAgent,
-		Args: map[string]any{"agent": "explore", "title": "Find auth", "prompt": "Search auth tokens", "workspace": "inherit"},
+		Args: map[string]any{
+			"agent":     "explore",
+			"title":     "Find auth",
+			"prompt":    "Search auth tokens",
+			"workspace": "inherit",
+		},
 	})
 	if err != nil {
 		t.Fatalf("Prepare valid failed: %v", err)
 	}
+
 	if plan.ToolName != builtin.ToolInvokeAgent {
 		t.Errorf("plan.ToolName = %q, want %q", plan.ToolName, builtin.ToolInvokeAgent)
 	}
+
 	if !plan.ReadOnly {
 		t.Errorf("plan.ReadOnly = %v, want true", plan.ReadOnly)
 	}
@@ -217,6 +241,7 @@ func TestInvokeAgentPrepareAndExecute(t *testing.T) {
 	var calledWith api.InvokeAgentInput
 	mgr.invokeFunc = func(c context.Context, in api.InvokeAgentInput) (api.InvokeAgentOutput, error) {
 		calledWith = in
+
 		return api.InvokeAgentOutput{
 			SessionID: "child-456",
 			Agent:     in.Agent,
@@ -230,24 +255,35 @@ func TestInvokeAgentPrepareAndExecute(t *testing.T) {
 	callRes, err := container.Execute(ctx, &message.ToolCall{
 		ID:   "call-ok",
 		Name: builtin.ToolInvokeAgent,
-		Args: map[string]any{"agent": "EXPLORE", "title": "Find auth", "prompt": "Search tokens", "workspace": "worktree", "model": " @fast "},
+		Args: map[string]any{
+			"agent":     "EXPLORE",
+			"title":     "Find auth",
+			"prompt":    "Search tokens",
+			"workspace": "worktree",
+			"model":     " @fast ",
+		},
 	})
 	if err != nil || callRes.IsError {
 		t.Fatalf("Execute failed: %v, content=%s", err, callRes.Content.Text())
 	}
+
 	out, ok := callRes.StructuredContent.(api.InvokeAgentOutput)
 	if !ok {
 		t.Fatalf("unexpected structured output type: %T", callRes.StructuredContent)
 	}
+
 	if out.SessionID != "child-456" {
 		t.Errorf("out.SessionID = %q, want %q", out.SessionID, "child-456")
 	}
+
 	if calledWith.Agent != "explore" {
 		t.Errorf("calledWith.Agent = %q, want %q", calledWith.Agent, "explore")
 	}
+
 	if calledWith.Workspace != "worktree" {
 		t.Errorf("calledWith.Workspace = %q, want %q", calledWith.Workspace, "worktree")
 	}
+
 	if calledWith.Model != "@fast" {
 		t.Errorf("calledWith.Model = %q, want %q", calledWith.Model, "@fast")
 	}
@@ -336,6 +372,7 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare list failed: %v", err)
 	}
+
 	if !planList.ReadOnly {
 		t.Errorf("planList.ReadOnly = %v, want true", planList.ReadOnly)
 	}
@@ -348,6 +385,7 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare models failed: %v", err)
 	}
+
 	if !planModels.ReadOnly {
 		t.Errorf("planModels.ReadOnly = %v, want true", planModels.ReadOnly)
 	}
@@ -369,6 +407,7 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare send failed: %v", err)
 	}
+
 	if planSend.ReadOnly {
 		t.Errorf("planSend.ReadOnly = %v, want false", planSend.ReadOnly)
 	}
@@ -389,6 +428,7 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 				Message: "Found 1 subagents",
 			}, nil
 		}
+
 		return api.ManageAgentsOutput{Message: "ok"}, nil
 	}
 
@@ -400,10 +440,12 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	if err != nil || callRes.IsError {
 		t.Fatalf("Execute list failed: %v, content=%s", err, callRes.Content.Text())
 	}
+
 	out, ok := callRes.StructuredContent.(api.ManageAgentsOutput)
 	if !ok {
 		t.Fatalf("unexpected structured output: %T", callRes.StructuredContent)
 	}
+
 	if len(out.Agents) != 1 || out.Agents[0].SessionID != "child-1" {
 		t.Errorf("unexpected list output: %+v", out)
 	}
@@ -412,6 +454,7 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	var modelsIn api.ManageAgentsInput
 	mgr.manageFunc = func(c context.Context, in api.ManageAgentsInput) (api.ManageAgentsOutput, error) {
 		modelsIn = in
+
 		return api.ManageAgentsOutput{
 			Models:  []api.ManageAgentsModel{{ID: "alpha/alpha-fast", Provider: "alpha"}},
 			Message: `Found 1 models matching "fast"`,
@@ -421,18 +464,27 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	modelsRes, err := container.Execute(ctx, &message.ToolCall{
 		ID:   "call-models",
 		Name: builtin.ToolManageAgents,
-		Args: map[string]any{"action": "models ", "query": "  fast ", "provider": " alpha ", "agent": " GENERAL ", "limit": 5},
+		Args: map[string]any{
+			"action":   "models ",
+			"query":    "  fast ",
+			"provider": " alpha ",
+			"agent":    " GENERAL ",
+			"limit":    5,
+		},
 	})
 	if err != nil || modelsRes.IsError {
 		t.Fatalf("Execute models failed: %v, content=%s", err, modelsRes.Content.Text())
 	}
+
 	modelsOut, ok := modelsRes.StructuredContent.(api.ManageAgentsOutput)
 	if !ok {
 		t.Fatalf("unexpected structured output: %T", modelsRes.StructuredContent)
 	}
+
 	if len(modelsOut.Models) != 1 || modelsOut.Models[0].ID != "alpha/alpha-fast" {
 		t.Errorf("unexpected models output: %+v", modelsOut)
 	}
+
 	if modelsIn.Query != "fast" || modelsIn.Provider != "alpha" || modelsIn.Agent != "general" || modelsIn.Limit != 5 {
 		t.Errorf("normalized models input = %+v, want trimmed query/provider, canonical agent, and limit 5", modelsIn)
 	}

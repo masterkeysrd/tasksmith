@@ -18,13 +18,19 @@ import (
 
 func TestFingerprintTracksCredentialFileRotation(t *testing.T) {
 	dir := t.TempDir()
+
 	file := filepath.Join(dir, "token")
 	if err := os.WriteFile(file, []byte("token-v1"), 0o600); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
 
 	providers := []ProviderConfig{
-		{Name: "internal", Type: "openai", Endpoint: "https://llm.internal/v1", Auth: &auth.Config{Type: auth.TypeBearer, Token: &auth.CredentialSource{File: file}}},
+		{
+			Name:     "internal",
+			Type:     "openai",
+			Endpoint: "https://llm.internal/v1",
+			Auth:     &auth.Config{Type: auth.TypeBearer, Token: &auth.CredentialSource{File: file}},
+		},
 	}
 	cfg := Config{Providers: providers}
 
@@ -48,13 +54,19 @@ func TestFingerprintTracksCredentialFileRotation(t *testing.T) {
 func TestFingerprintChangesWhenCredentialFileAppears(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	cfg := Config{Providers: []ProviderConfig{
-		{Name: "internal", Type: "openai", Auth: &auth.Config{Type: auth.TypeBearer, Token: &auth.CredentialSource{File: file}}},
+		{
+			Name: "internal",
+			Type: "openai",
+			Auth: &auth.Config{Type: auth.TypeBearer, Token: &auth.CredentialSource{File: file}},
+		},
 	}}
 
 	before := cfg.Fingerprint()
+
 	if err := os.WriteFile(file, []byte("token-v1"), 0o600); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
+
 	if cfg.Fingerprint() == before {
 		t.Fatal("expected fingerprint to change once the credential file exists")
 	}
@@ -92,6 +104,7 @@ func TestUnknownAuthSchemeIsolatedPerProvider(t *testing.T) {
 	if err := invalid.Validate(); err != nil {
 		t.Fatalf("structural Validate() should not fail on per-provider auth scheme: %v", err)
 	}
+
 	gw, err := New(context.Background(), invalid)
 	if err != nil {
 		t.Fatalf("New() should isolate unknown auth scheme instead of failing: %v", err)
@@ -102,6 +115,7 @@ func TestUnknownAuthSchemeIsolatedPerProvider(t *testing.T) {
 	if len(infos) != 1 || !infos[0].InvalidConfig || !strings.Contains(infos[0].Warning, "unknown_scheme") {
 		t.Fatalf("expected InvalidConfig warning naming unknown_scheme, got: %+v", infos)
 	}
+
 	_, err = gw.LLM(context.Background(), models.Model{ID: "a/gpt-4o", ProviderType: "openai"}, llm.ModelConfig{})
 	if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "unknown_scheme") {
 		t.Fatalf("expected ErrInvalidConfig naming unknown_scheme, got: %v", err)
@@ -129,6 +143,7 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 	if err := auth.SaveProviderToken("antigravity", tokAlice, "alice@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(alice): %v", err)
 	}
+
 	fpAliceV1 := gwCfg.Fingerprint()
 	if fpAliceV1 == fpMissing {
 		t.Fatal("expected fingerprint to change after initial OAuth sign-in")
@@ -144,6 +159,7 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 	if err := auth.SaveProviderToken("antigravity", tokAliceRefreshed, "alice@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(alice refreshed): %v", err)
 	}
+
 	if fpAliceV2 := gwCfg.Fingerprint(); fpAliceV2 != fpAliceV1 {
 		t.Fatalf("expected fingerprint to stay stable across access-token refresh: %s != %s", fpAliceV2, fpAliceV1)
 	}
@@ -157,6 +173,7 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 	if err := auth.SaveProviderToken("antigravity", tokBob, "bob@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(bob): %v", err)
 	}
+
 	fpBob := gwCfg.Fingerprint()
 	if fpBob == fpAliceV1 {
 		t.Fatal("expected fingerprint to change when active OAuth account changes")
@@ -165,7 +182,12 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 	if err := auth.SwitchProviderAccount("antigravity", "alice@example.com"); err != nil {
 		t.Fatalf("auth.SwitchProviderAccount(alice): %v", err)
 	}
+
 	if fpSwitched := gwCfg.Fingerprint(); fpSwitched != fpAliceV1 {
-		t.Fatalf("expected fingerprint after switching back to alice to match alice's fingerprint: %s != %s", fpSwitched, fpAliceV1)
+		t.Fatalf(
+			"expected fingerprint after switching back to alice to match alice's fingerprint: %s != %s",
+			fpSwitched,
+			fpAliceV1,
+		)
 	}
 }

@@ -24,6 +24,7 @@ func TestToolsCommandArgsValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when running /tools with args, got nil")
 	}
+
 	if !strings.Contains(err.Error(), "/tools does not accept arguments") {
 		t.Fatalf("unexpected error message: %v", err)
 	}
@@ -37,17 +38,21 @@ func TestToolsCommandArgsValidation(t *testing.T) {
 	// 3. Without arguments: must succeed and enqueue slot
 	store.ClearSlot()
 	defer store.ClearSlot()
+
 	err = reg.Execute("/tools")
 	if err != nil {
 		t.Fatalf("unexpected error running /tools: %v", err)
 	}
+
 	st := store.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
+
 	if st.Active.Data == nil {
 		t.Fatal("expected the tools browser to be enqueued as slot payload")
 	}
+
 	if kind := reflect.TypeOf(st.Active.Data).Kind(); kind != reflect.Func {
 		t.Fatalf("expected slot payload to be a browser component, got %T", st.Active.Data)
 	}
@@ -60,12 +65,15 @@ func TestRegisterToolCommandsMetadata(t *testing.T) {
 	if !ok || cmd.Name != "tools" {
 		t.Fatal("expected built-in /tools command to exist")
 	}
+
 	if cmd.Usage != "/tools" {
 		t.Errorf("/tools usage = %q, want /tools", cmd.Usage)
 	}
+
 	if cmd.Description != "List, inspect, and reload workspace tools" {
 		t.Errorf("/tools description = %q", cmd.Description)
 	}
+
 	if cmd.Complete != nil {
 		t.Error("/tools should declare no argument completer")
 	}
@@ -76,15 +84,19 @@ func TestRegisterToolCommandsMetadata(t *testing.T) {
 		t.Fatalf("commands completion: %v", err)
 	}
 	var found bool
+
 	for _, c := range candidates {
 		if c.Value == "tools" {
 			found = true
+
 			if c.Label != "/tools" {
 				t.Errorf("/tools candidate label = %q, want /tools", c.Label)
 			}
+
 			break
 		}
 	}
+
 	if !found {
 		t.Error("expected /tools in slash completion candidates")
 	}
@@ -173,9 +185,12 @@ func TestToolAnnotationBadges(t *testing.T) {
 }
 
 func TestToolCommandLine(t *testing.T) {
-	if got := toolCommandLine(api.Tool{Command: []string{"golangci-lint", "run", "{{.Input.path}}"}}); got != "golangci-lint run {{.Input.path}}" {
+	if got := toolCommandLine(
+		api.Tool{Command: []string{"golangci-lint", "run", "{{.Input.path}}"}},
+	); got != "golangci-lint run {{.Input.path}}" {
 		t.Errorf("toolCommandLine = %q", got)
 	}
+
 	if got := toolCommandLine(api.Tool{}); got != "—" {
 		t.Errorf("toolCommandLine for host-native tool = %q, want em dash", got)
 	}
@@ -194,6 +209,7 @@ func TestToolSchemaJSON(t *testing.T) {
 	if !strings.Contains(rendered, "\n  \"type\": \"object\"") {
 		t.Fatalf("expected indented JSON, got:\n%s", rendered)
 	}
+
 	if !json.Valid([]byte(rendered)) {
 		t.Errorf("rendered schema is not valid JSON: %s", rendered)
 	}
@@ -201,6 +217,7 @@ func TestToolSchemaJSON(t *testing.T) {
 	if got := toolSchemaJSON(nil); got != "" {
 		t.Errorf("toolSchemaJSON(nil) = %q, want empty", got)
 	}
+
 	if got := toolSchemaJSON(map[string]any{}); got != "" {
 		t.Errorf("toolSchemaJSON(empty) = %q, want empty", got)
 	}
@@ -221,12 +238,15 @@ func TestToolColumnWidths(t *testing.T) {
 	if status < len("[Deferred]") {
 		t.Errorf("status column width = %d, want room for %q", status, "[Deferred]")
 	}
+
 	if scope < len("[Workspace]") {
 		t.Errorf("scope column width = %d, want room for %q", scope, "[Workspace]")
 	}
+
 	if annotations < len("[ReadOnly] [Dangerous] [OpenWorld]") {
 		t.Errorf("annotations column width = %d, want at least the widest badge set", annotations)
 	}
+
 	if desc != 0 {
 		t.Errorf("description width = %d, want 0 when the terminal width is unknown", desc)
 	}
@@ -236,6 +256,7 @@ func TestToolColumnWidths(t *testing.T) {
 	if descWide <= 0 {
 		t.Fatalf("description width = %d, want remaining terminal width", descWide)
 	}
+
 	if measured := name + status + scope + annotations + descWide; measured > 160 {
 		t.Errorf("columns total %d cells for a %d cell terminal, want no overflow", measured, 160)
 	}
@@ -256,6 +277,7 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 
 	// 1. Empty state
 	store.SetWorkspaceTools([]api.Tool{}, "")
+
 	out := renderTestNode(t, ToolsBrowser("slot-1"))
 	if !strings.Contains(out, "Tools (0 available)") || !strings.Contains(out, "No tools available") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
@@ -312,29 +334,35 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	if !strings.Contains(out, "Tools (3 of 4 available)") {
 		t.Fatalf("expected title to show 3 of 4 available, got:\n%s", out)
 	}
+
 	for _, want := range []string{"view", "linter", "web_fetch"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected tool name %q in output, got:\n%s", want, out)
 		}
 	}
+
 	for _, want := range []string{"[Eager]", "[Deferred]", "[Denied]", "[Disabled]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected status badge %s in output, got:\n%s", want, out)
 		}
 	}
+
 	if !strings.Contains(out, "space Enable/disable") {
 		t.Errorf("expected the space toggle hint in output, got:\n%s", out)
 	}
+
 	for _, want := range []string{"[Builtin]", "[Workspace]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected scope badge %s in output, got:\n%s", want, out)
 		}
 	}
+
 	for _, want := range []string{"[ReadOnly]", "[Dangerous]", "[OpenWorld]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected annotation badge %s in output, got:\n%s", want, out)
 		}
 	}
+
 	if !strings.Contains(out, "Lint the workspace sources") {
 		t.Fatalf("expected description column in output, got:\n%s", out)
 	}
@@ -344,6 +372,7 @@ func TestToolsBrowserNavigation(t *testing.T) {
 	t.Cleanup(func() { store.SetWorkspaceTools(nil, "") })
 	tool := api.Tool{Name: "read", Enabled: true, InputSchema: map[string]any{"type": "object"}}
 	store.SetWorkspaceTools([]api.Tool{tool}, "")
+
 	app := testutils.NewApp(t, ToolsBrowser("tools"), 100, 30)
 	if out := app.Type("i"); !strings.Contains(out, "Tool: read") {
 		t.Fatal(out)
@@ -351,12 +380,14 @@ func TestToolsBrowserNavigation(t *testing.T) {
 	tool.Description = "refreshed description"
 	store.SetWorkspaceTools([]api.Tool{tool}, "")
 	app.WaitFor(func(out string) bool { return strings.Contains(out, tool.Description) })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Tools (1 available)") {
 		t.Fatal(out)
 	}
 	app.Press(key.Key{Code: key.KeyEnter})
 	store.SetWorkspaceTools(nil, "")
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Tool no longer available.") })
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Tools (0 available)") {
 		t.Fatal(out)
 	}
@@ -385,27 +416,35 @@ func TestToolInspectorRendering(t *testing.T) {
 	if !strings.Contains(out, "Tool: linter") {
 		t.Errorf("expected header to contain tool name, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Workspace]") || !strings.Contains(out, "[Deferred]") {
 		t.Errorf("expected scope and status badges in header, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Workspace Linter") {
 		t.Errorf("expected display name, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Lint the workspace sources") {
 		t.Errorf("expected description, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "golangci-lint run {{.Input.path}}") {
 		t.Errorf("expected rendered command line, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "[Dangerous]") || !strings.Contains(out, "[Idempotent]") {
 		t.Errorf("expected annotation badges, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "Lint %s") {
 		t.Errorf("expected annotation user hint, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "inputSchema") || !strings.Contains(out, "outputSchema") {
 		t.Errorf("expected schema section labels, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "\"type\"") || !strings.Contains(out, "\"required\"") {
 		t.Errorf("expected formatted input schema JSON, got:\n%s", out)
 	}
@@ -427,6 +466,7 @@ func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 	if !strings.Contains(out, "—") {
 		t.Errorf("expected em dash for the host-native command line, got:\n%s", out)
 	}
+
 	if !strings.Contains(out, "no schema declared") {
 		t.Errorf("expected placeholder for missing schemas, got:\n%s", out)
 	}
@@ -439,13 +479,29 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 		store.SetWorkspaceTools(nil, "")
 	})
 
-	longDesc := "Runs the project linter over the requested path and reports every diagnostic it finds, including style, correctness, and security findings."
+	longDesc := "Runs the project linter over the requested path and reports every diagnostic it finds, " +
+		"including style, correctness, and security findings."
 	store.SetWorkspaceTools([]api.Tool{
-		{Name: "view", Description: "Read a file from the workspace", Namespace: "system", Scope: "Builtin", Annotations: api.ToolAnnotation{IsReadOnly: true}, Status: api.ToolStatusEager},
-		{Name: "linter", Description: longDesc, Namespace: "workspace", Scope: "Workspace", Annotations: api.ToolAnnotation{IsReadOnly: true, IsDangerous: true, IsOpenWorld: true}, Status: api.ToolStatusDeferred},
+		{
+			Name:        "view",
+			Description: "Read a file from the workspace",
+			Namespace:   "system",
+			Scope:       "Builtin",
+			Annotations: api.ToolAnnotation{IsReadOnly: true},
+			Status:      api.ToolStatusEager,
+		},
+		{
+			Name:        "linter",
+			Description: longDesc,
+			Namespace:   "workspace",
+			Scope:       "Workspace",
+			Annotations: api.ToolAnnotation{IsReadOnly: true, IsDangerous: true, IsOpenWorld: true},
+			Status:      api.ToolStatusDeferred,
+		},
 	}, "main")
 
 	backend := mock.New(100, 24)
+
 	inst, err := trail.New(ToolsBrowser("slot-wrap"), trail.WithBackend(backend))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
@@ -456,11 +512,13 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 
 	lines := strings.Split(surf, "\n")
 	linterLineIdx := -1
+
 	for idx, line := range lines {
 		if strings.Contains(line, "linter") {
 			linterLineIdx = idx
 		}
 	}
+
 	if linterLineIdx < 0 {
 		t.Fatalf("expected a row for the linter tool, got:\n%s", surf)
 	}
@@ -469,6 +527,7 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 	if linterLineIdx+1 < len(lines) && strings.Contains(lines[linterLineIdx+1], "diagnostics") {
 		t.Errorf("expected description to be truncated to a single line, got:\n%s", surf)
 	}
+
 	if !strings.Contains(surf, "…") {
 		t.Errorf("expected the long description to be ellipsized, got:\n%s", surf)
 	}

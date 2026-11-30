@@ -11,12 +11,15 @@ func TestOpString(t *testing.T) {
 	if got := OpEqual.String(); got != "equal" {
 		t.Errorf("OpEqual.String() = %q, want %q", got, "equal")
 	}
+
 	if got := OpDelete.String(); got != "delete" {
 		t.Errorf("OpDelete.String() = %q, want %q", got, "delete")
 	}
+
 	if got := OpInsert.String(); got != "insert" {
 		t.Errorf("OpInsert.String() = %q, want %q", got, "insert")
 	}
+
 	if got := Op(99).String(); got != "Op(99)" {
 		t.Errorf("Op(99).String() = %q, want %q", got, "Op(99)")
 	}
@@ -33,6 +36,7 @@ func TestMyersDiff(t *testing.T) {
 	t.Run("Empty to non-empty", func(t *testing.T) {
 		b := []string{"alpha", "beta"}
 		edits := MyersDiff(nil, b)
+
 		want := []Edit{
 			{Op: OpInsert, Line: "alpha"},
 			{Op: OpInsert, Line: "beta"},
@@ -45,6 +49,7 @@ func TestMyersDiff(t *testing.T) {
 	t.Run("Non-empty to empty", func(t *testing.T) {
 		a := []string{"alpha", "beta"}
 		edits := MyersDiff(a, nil)
+
 		want := []Edit{
 			{Op: OpDelete, Line: "alpha"},
 			{Op: OpDelete, Line: "beta"},
@@ -57,6 +62,7 @@ func TestMyersDiff(t *testing.T) {
 	t.Run("Identical slices", func(t *testing.T) {
 		a := []string{"a", "b", "c"}
 		edits := MyersDiff(a, a)
+
 		want := []Edit{
 			{Op: OpEqual, Line: "a"},
 			{Op: OpEqual, Line: "b"},
@@ -74,6 +80,7 @@ func TestMyersDiff(t *testing.T) {
 
 		var reconstructedA, reconstructedB []string
 		editDistance := 0
+
 		for _, e := range edits {
 			switch e.Op {
 			case OpEqual:
@@ -91,6 +98,7 @@ func TestMyersDiff(t *testing.T) {
 		if !reflect.DeepEqual(reconstructedA, a) {
 			t.Errorf("reconstructed A = %v, want %v", reconstructedA, a)
 		}
+
 		if !reflect.DeepEqual(reconstructedB, b) {
 			t.Errorf("reconstructed B = %v, want %v", reconstructedB, b)
 		}
@@ -103,6 +111,7 @@ func TestMyersDiff(t *testing.T) {
 
 func TestFormatUnifiedIdentical(t *testing.T) {
 	content := "line 1\nline 2\nline 3\n"
+
 	diff := FormatUnified("fileA", "fileB", content, content)
 	if diff != "" {
 		t.Errorf("expected empty diff for identical content, got:\n%q", diff)
@@ -183,6 +192,7 @@ func TestFormatUnifiedMultiHunk(t *testing.T) {
 	if !strings.Contains(got, "@@ -1,5 +1,5 @@") {
 		t.Errorf("expected first hunk starting at line 1, got:\n%s", got)
 	}
+
 	if !strings.Contains(got, "@@ -7,6 +7,6 @@") {
 		t.Errorf("expected second hunk starting at line 7, got:\n%s", got)
 	}
@@ -198,6 +208,7 @@ func TestFormatUnifiedCRLFNormalization(t *testing.T) {
 
 	contentBMod := "line 1\r\nline 2 changed\r\nline 3\r\n"
 	got := FormatUnified("a.txt", "b.txt", contentA, contentBMod)
+
 	expected := strings.Join([]string{
 		"--- a.txt",
 		"+++ b.txt",
@@ -263,6 +274,7 @@ func TestUnifiedWithStatsLargeMiddle(t *testing.T) {
 	if added != n || removed != n || strings.Count(text, " prefix\n") != 3 || strings.Count(text, " suffix\n") != 3 {
 		t.Fatalf("incorrect trimmed replacement: +%d -%d", added, removed)
 	}
+
 	wantAdded, wantRemoved := Stats(a, b)
 	if text != FormatUnified("a", "b", a, b) || added != wantAdded || removed != wantRemoved {
 		t.Fatal("combined result differs from separate operations")
@@ -279,6 +291,7 @@ func TestMerge3(t *testing.T) {
 		if conflict {
 			t.Fatalf("expected no conflict, got conflict=true")
 		}
+
 		want := []string{"1-left", "2", "3", "4", "5-right"}
 		if !reflect.DeepEqual(merged, want) {
 			t.Errorf("merged = %v, want %v", merged, want)
@@ -305,6 +318,7 @@ func TestMerge3(t *testing.T) {
 		if conflict {
 			t.Fatalf("expected conflict=false for identical edits")
 		}
+
 		if !reflect.DeepEqual(merged, left) {
 			t.Errorf("merged = %v, want %v", merged, left)
 		}
@@ -335,6 +349,7 @@ func TestMyersDiffMediumEditAndMerge3NoFalseConflict(t *testing.T) {
 	var leftLines []string
 	leftLines = append(leftLines, baseLines[:5]...)
 	leftLines = append(leftLines, "added-import")
+
 	leftLines = append(leftLines, baseLines[5:495]...)
 	for i := range 300 {
 		leftLines = append(leftLines, fmt.Sprintf("new-fn-line-%03d", i))
@@ -355,6 +370,7 @@ func TestMyersDiffMediumEditAndMerge3NoFalseConflict(t *testing.T) {
 	if hasConflict {
 		t.Fatal("Merge3 reported false conflict on non-overlapping >256-line edit")
 	}
+
 	merged := strings.Join(mergedLines, "\n")
 	if !strings.Contains(merged, "added-import") ||
 		!strings.Contains(merged, "new-fn-line-299") ||

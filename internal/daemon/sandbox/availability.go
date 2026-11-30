@@ -12,6 +12,7 @@ import (
 // remediation guidance for clients.
 var availability = sync.OnceValue(func() api.SandboxAvailability {
 	err := nativeAvailable()
+
 	avail := api.SandboxAvailability{
 		Available: err == nil,
 		Backend:   nativeBackendName(),
@@ -20,6 +21,7 @@ var availability = sync.OnceValue(func() api.SandboxAvailability {
 		avail.Error = err.Error()
 		avail.Remediation = nativeAvailabilityRemediation(err)
 	}
+
 	return avail
 })
 

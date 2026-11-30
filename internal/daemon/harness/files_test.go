@@ -25,18 +25,26 @@ func setupTestResolver(t *testing.T) (*AttachmentResolver, *std.MemoryTracker, s
 
 	dir := t.TempDir()
 
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "main.go"),
+		[]byte("package main\n\nfunc main() {}\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(dir, "docs", "readme.md"), []byte("# Docs\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("SECRET=123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(dir, ".env.example"), []byte("SECRET=xxx\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +61,7 @@ func setupTestResolver(t *testing.T) (*AttachmentResolver, *std.MemoryTracker, s
 	})
 
 	tracker := std.NewMemoryTracker()
+
 	stdLib, err := std.New(std.Config{
 		Sandbox: sb,
 		Tracker: tracker,
@@ -80,6 +89,7 @@ func setupTestResolver(t *testing.T) (*AttachmentResolver, *std.MemoryTracker, s
 	if err != nil {
 		t.Fatalf("NewAttachmentResolver: %v", err)
 	}
+
 	return resolver, tracker, dir
 }
 
@@ -114,13 +124,16 @@ func TestCheckAccess(t *testing.T) {
 
 	// 6. Symlink pointing outside workspace rejected
 	outsideDir := t.TempDir()
+
 	outsideFile := filepath.Join(outsideDir, "outside.txt")
 	if err := os.WriteFile(outsideFile, []byte("outside"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Symlink(outsideFile, filepath.Join(dir, "escape_link.txt")); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "escape_link.txt"}); err == nil {
 		t.Errorf("symlink outside workspace expected error, got nil")
 	}
@@ -129,6 +142,7 @@ func TestCheckAccess(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, ".env"), filepath.Join(dir, "innocent.txt")); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "innocent.txt"}); err == nil {
 		t.Errorf("symlink to .env expected error, got nil")
 	}
@@ -142,12 +156,15 @@ func TestCheckAccess(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "main.go"), filepath.Join(dir, "alias_main.go")); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := resolver.perms.AddDeny("view(main.go)"); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "main.go"}); err == nil {
 		t.Errorf("denied main.go expected error, got nil")
 	}
+
 	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "alias_main.go"}); err == nil {
 		t.Errorf("symlink to denied main.go expected error, got nil")
 	}
@@ -158,6 +175,7 @@ func TestCheckAccess(t *testing.T) {
 			Exclude: []string{"view"},
 		},
 	})
+
 	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "docs/readme.md"}); err == nil {
 		t.Errorf("policy-excluded view expected error, got nil")
 	}
@@ -169,6 +187,7 @@ func TestResolveUserMessage(t *testing.T) {
 
 	// 1. Text containing @file:.env without Attachments does NOT parse or inject
 	plainMsg := message.NewUserText("Please review @file:.env")
+
 	_, plainReminder, _ := resolver.ResolveUserMessage(ctx, plainMsg, State{})
 	if plainReminder != nil {
 		t.Fatalf("expected nil reminder when message has no attachments, got: %+v", plainReminder)
@@ -191,21 +210,28 @@ func TestResolveUserMessage(t *testing.T) {
 	if !strings.Contains(text, "<system_reminders>") || !strings.Contains(text, "</system_reminders>") {
 		t.Errorf("missing <system_reminders> tags in %q", text)
 	}
+
 	if !strings.Contains(text, `<context_file ref="@main.go#L1-L2" path="main.go" lines="1-2">`) {
 		t.Errorf("missing context_file tag with ref in %q", text)
 	}
+
 	if !strings.Contains(text, "package main") {
 		t.Errorf("missing line 1 content in %q", text)
 	}
-	if !strings.Contains(text, `<context_directory ref="@docs/" path="docs/">`) || !strings.Contains(text, "readme.md") {
+
+	if !strings.Contains(text, `<context_directory ref="@docs/" path="docs/">`) ||
+		!strings.Contains(text, "readme.md") {
 		t.Errorf("missing docs/ directory listing with ref in %q", text)
 	}
+
 	if !strings.Contains(text, `<context_directory path=".">`) {
 		t.Errorf("missing root context_directory tag without ref in %q", text)
 	}
+
 	if !strings.Contains(text, ".env.example") {
 		t.Errorf("expected safe hidden template .env.example in directory listing: %q", text)
 	}
+
 	if strings.Contains(text, "- .env (") {
 		t.Errorf("secret .env must not appear in directory listing: %q", text)
 	}
@@ -222,10 +248,12 @@ func TestResolveUserMessage(t *testing.T) {
 		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "main.go"},
 		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "main.go"},
 	})
+
 	_, dedupReminder, _ := resolver.ResolveUserMessage(ctx, dedupMsg, State{})
 	if dedupReminder == nil {
 		t.Fatalf("expected non-nil dedup reminder")
 	}
+
 	dedupText := dedupReminder.GetContent().Text()
 	if strings.Count(dedupText, `<context_file`) != 1 {
 		t.Errorf("expected exactly 1 <context_file> injection for duplicate mention, got:\n%s", dedupText)
@@ -237,14 +265,17 @@ func TestResolveUserMessage(t *testing.T) {
 		{Kind: api.AttachmentFile, Ref: "@main.go#L1-L1", Target: "main.go", StartLine: 1, EndLine: 1},
 		{Kind: api.AttachmentFile, Ref: "@main.go#L2-L2", Target: "main.go", StartLine: 2, EndLine: 2},
 	})
+
 	_, multiReminder, _ := resolver.ResolveUserMessage(ctx, multiSliceMsg, State{})
 	if multiReminder == nil {
 		t.Fatalf("expected non-nil multiReminder")
 	}
+
 	multiText := multiReminder.GetContent().Text()
 	if strings.Count(multiText, `<context_file`) != 2 {
 		t.Errorf("expected 2 distinct <context_file> slices, got:\n%s", multiText)
 	}
+
 	if !strings.Contains(multiText, `lines="1-1"`) || !strings.Contains(multiText, `lines="2-2"`) {
 		t.Errorf("expected both line ranges in output, got:\n%s", multiText)
 	}

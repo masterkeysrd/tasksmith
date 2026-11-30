@@ -92,6 +92,7 @@ func TestCatalogRules(t *testing.T) {
 	} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -103,10 +104,12 @@ func TestCatalogRules(t *testing.T) {
 	if len(rules) != 3 {
 		t.Fatalf("Rules() returned %d rules, want 3: %+v", len(rules), rules)
 	}
+
 	gotNames := make([]string, len(rules))
 	for i, r := range rules {
 		gotNames[i] = r.Name
 	}
+
 	if !slices.Equal(gotNames, []string{"rule-always", "rule-conditional", "rule-decision"}) {
 		t.Errorf("Rules() order = %v, want [rule-always rule-conditional rule-decision]", gotNames)
 	}
@@ -115,15 +118,19 @@ func TestCatalogRules(t *testing.T) {
 	if !rules[0].Triggers.Always {
 		t.Errorf("rule-always Triggers.Always = false, want true")
 	}
+
 	if rules[0].Priority != 10 {
 		t.Errorf("rule-always Priority = %d, want 10", rules[0].Priority)
 	}
+
 	if rules[0].Scope != "Workspace" {
 		t.Errorf("rule-always Scope = %q, want Workspace", rules[0].Scope)
 	}
+
 	if rules[0].Instructions != "Always follow this rule." {
 		t.Errorf("rule-always Instructions = %q", rules[0].Instructions)
 	}
+
 	if rules[0].Tokens <= 0 {
 		t.Errorf("rule-always Tokens = %d, want > 0", rules[0].Tokens)
 	}
@@ -132,18 +139,23 @@ func TestCatalogRules(t *testing.T) {
 	if rules[1].Triggers.Always {
 		t.Errorf("rule-conditional Triggers.Always = true, want false")
 	}
+
 	if !slices.Equal(rules[1].Triggers.Globs, []string{"**/*.go", "!**/vendor/**"}) {
 		t.Errorf("rule-conditional Globs = %v", rules[1].Triggers.Globs)
 	}
+
 	if !slices.Equal(rules[1].Triggers.Keywords, []string{"golang", "fmt"}) {
 		t.Errorf("rule-conditional Keywords = %v", rules[1].Triggers.Keywords)
 	}
+
 	if !slices.Equal(rules[1].Triggers.Tools, []string{"bash"}) {
 		t.Errorf("rule-conditional Tools = %v", rules[1].Triggers.Tools)
 	}
+
 	if rules[1].Triggers.UseWhen != "When editing Go source files." {
 		t.Errorf("rule-conditional UseWhen = %q", rules[1].Triggers.UseWhen)
 	}
+
 	if rules[1].Priority != 50 {
 		t.Errorf("rule-conditional Priority = %d, want 50", rules[1].Priority)
 	}
@@ -153,6 +165,7 @@ func TestCatalogRules(t *testing.T) {
 	if !ok {
 		t.Fatal("GetRule(rule-conditional) not found")
 	}
+
 	if got.Name != "rule-conditional" || got.Priority != 50 {
 		t.Errorf("GetRule(rule-conditional) = %+v, want name=rule-conditional priority=50", got.Rule)
 	}
@@ -169,12 +182,14 @@ func TestCatalogRules(t *testing.T) {
 	// 3. triggers.decision surfaces a non-fatal diagnostic warning.
 	warnings := cat.Warnings()
 	var foundDecisionWarning bool
+
 	for _, w := range warnings {
 		if strings.Contains(w, "rule-decision") && strings.Contains(w, "triggers.decision") {
 			foundDecisionWarning = true
 			break
 		}
 	}
+
 	if !foundDecisionWarning {
 		t.Errorf("expected a triggers.decision warning for rule-decision, got %v", warnings)
 	}
@@ -184,10 +199,12 @@ func TestCatalogRules(t *testing.T) {
 	if !cat.HasConditionalRules(conditional) {
 		t.Error("HasConditionalRules with a non-always rule = false, want true")
 	}
+
 	allAlways := &warp.ResolvedAgent{Agent: mainAgent, Rules: []warp.Rule{*ruleAlways}}
 	if cat.HasConditionalRules(allAlways) {
 		t.Error("HasConditionalRules with only always rules = true, want false")
 	}
+
 	if cat.HasConditionalRules(nil) {
 		t.Error("HasConditionalRules(nil) = true, want false")
 	}
@@ -252,6 +269,7 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	for _, res := range []warp.Resource{builtinTool, customTool, mainAgent} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -263,6 +281,7 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	if len(snaps) != 2 {
 		t.Fatalf("ToolSnapshots() returned %d tools, want 2: %+v", len(snaps), snaps)
 	}
+
 	if snaps[0].Name != "linter" || snaps[1].Name != "view" {
 		t.Fatalf("ToolSnapshots() order = [%s %s], want [linter view]", snaps[0].Name, snaps[1].Name)
 	}
@@ -272,21 +291,27 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	if linter.DisplayName != "Linter" || linter.Description != "lint the workspace" {
 		t.Errorf("linter metadata = %+v", linter)
 	}
+
 	if linter.Namespace != warp.NamespaceWorkspace || linter.Scope != "Workspace" {
 		t.Errorf("linter scope = %q/%q, want workspace/Workspace", linter.Namespace, linter.Scope)
 	}
+
 	if !slices.Equal(linter.Command, []string{"golangci-lint", "run"}) {
 		t.Errorf("linter Command = %v, want [golangci-lint run]", linter.Command)
 	}
+
 	if linter.OutputSchema["type"] != "string" {
 		t.Errorf("linter OutputSchema = %v, want type string", linter.OutputSchema)
 	}
+
 	if !linter.Annotations.IsDangerous || !linter.Annotations.IsOpenWorld || linter.Annotations.IsReadOnly {
 		t.Errorf("linter annotations = %+v, want dangerous+openWorld only", linter.Annotations)
 	}
+
 	if linter.Annotations.UserHint != "Lint workspace" {
 		t.Errorf("linter annotations UserHint = %q", linter.Annotations.UserHint)
 	}
+
 	if linter.Tokens <= 0 {
 		t.Errorf("linter Tokens = %d, want > 0", linter.Tokens)
 	}
@@ -296,18 +321,23 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	if view.Namespace != warp.NamespaceSystem || view.Scope != "Builtin" {
 		t.Errorf("view scope = %q/%q, want system/Builtin", view.Namespace, view.Scope)
 	}
+
 	if !view.Annotations.IsReadOnly || !view.Annotations.IsIdempotent {
 		t.Errorf("view annotations = %+v, want readOnly+idempotent", view.Annotations)
 	}
+
 	if view.Annotations.UserHint != "Read file: %s" {
 		t.Errorf("view annotations UserHint = %q", view.Annotations.UserHint)
 	}
+
 	if len(view.InputSchema) == 0 || view.OutputSchema != nil {
 		t.Errorf("view schemas = in:%v out:%v", view.InputSchema, view.OutputSchema)
 	}
+
 	if len(view.Command) != 0 {
 		t.Errorf("view Command = %v, want empty for host-native tool", view.Command)
 	}
+
 	if view.Tokens <= 0 {
 		t.Errorf("view Tokens = %d, want > 0", view.Tokens)
 	}
@@ -317,13 +347,16 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	if linter.Def != customTool {
 		t.Errorf("linter Def = %v, want the defining warp.Tool", linter.Def)
 	}
+
 	snap, ok := cat.GetToolSnapshot("view")
 	if !ok || snap.Name != "view" || snap.Scope != "Builtin" {
 		t.Errorf("GetToolSnapshot(view) = %+v, ok=%v", snap, ok)
 	}
+
 	if _, ok := cat.GetToolSnapshot(customTool.QualifiedName()); !ok {
 		t.Errorf("GetToolSnapshot(%q) not found", customTool.QualifiedName())
 	}
+
 	if _, ok := cat.GetToolSnapshot("does-not-exist"); ok {
 		t.Error("GetToolSnapshot(does-not-exist) unexpectedly found")
 	}
@@ -332,9 +365,11 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	if defs := cat.Tools(); len(defs) != 2 || defs[0] != customTool || defs[1] != builtinTool {
 		t.Errorf("Tools() returned unexpected definitions: %+v", defs)
 	}
+
 	if def, ok := cat.GetTool("linter"); !ok || def != customTool {
 		t.Errorf("GetTool(linter) = %v, ok=%v", def, ok)
 	}
+
 	if names := cat.ToolNames(); !slices.Equal(names, []string{"linter", "view"}) {
 		t.Errorf("ToolNames() = %v, want [linter view]", names)
 	}
@@ -389,6 +424,7 @@ func TestCatalogToolStatuses(t *testing.T) {
 	for _, res := range []warp.Resource{viewTool, linterTool, searchTool, subagentTool, agentNamed("main", nil)} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -411,6 +447,7 @@ func TestCatalogToolStatuses(t *testing.T) {
 	// conditional built-in whose precondition is unmet is neither.
 	resolved := &warp.ResolvedAgent{Agent: agentNamed("main", nil), Tools: []*warp.Tool{viewTool}}
 	statuses := cat.ToolStatuses(resolved)
+
 	want := map[string]api.ToolStatus{
 		"view":         api.ToolStatusEager,
 		"linter":       api.ToolStatusDeferred,
@@ -420,6 +457,7 @@ func TestCatalogToolStatuses(t *testing.T) {
 	if len(statuses) != len(want) {
 		t.Fatalf("ToolStatuses returned %d entries, want %d: %v", len(statuses), len(want), statuses)
 	}
+
 	for name, wantStatus := range want {
 		if got := statuses[name]; got != wantStatus {
 			t.Errorf("status for %q = %q, want %q", name, got, wantStatus)
@@ -428,10 +466,14 @@ func TestCatalogToolStatuses(t *testing.T) {
 
 	// 3. A policy ceiling denial surfaces as denied rather than deferred.
 	denyPolicies := &warp.Policies{Tools: &warp.ToolPolicies{Exclude: []string{"linter"}}}
-	denied := cat.ToolStatuses(&warp.ResolvedAgent{Agent: agentNamed("strict", denyPolicies), Tools: []*warp.Tool{viewTool}})
+
+	denied := cat.ToolStatuses(
+		&warp.ResolvedAgent{Agent: agentNamed("strict", denyPolicies), Tools: []*warp.Tool{viewTool}},
+	)
 	if got := denied["linter"]; got != api.ToolStatusDenied {
 		t.Errorf("excluded tool status = %q, want denied", got)
 	}
+
 	if got := denied["view"]; got != api.ToolStatusEager {
 		t.Errorf("listed tool status = %q, want eager", got)
 	}
@@ -467,7 +509,12 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 	}
 
 	ruleAlways := mkRule("rule-always", warp.RuleTriggers{Always: true}, 10, "Always follow this rule.")
-	ruleConditional := mkRule("rule-conditional", warp.RuleTriggers{Globs: []string{"**/*.go"}}, 50, "Follow this conditional rule.")
+	ruleConditional := mkRule(
+		"rule-conditional",
+		warp.RuleTriggers{Globs: []string{"**/*.go"}},
+		50,
+		"Follow this conditional rule.",
+	)
 
 	loadRuleTool := &warp.Tool{
 		BaseResource: warp.BaseResource{
@@ -520,6 +567,7 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 	} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -528,31 +576,49 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 
 	// 1. Conditional rules => load_rule auto-activated as eager even though the
 	// agent omits it from spec.tools, and it is never deferred.
-	resolvedCond := &warp.ResolvedAgent{Agent: mainAgent, Tools: []*warp.Tool{bashTool}, Rules: []warp.Rule{*ruleConditional}}
+	resolvedCond := &warp.ResolvedAgent{
+		Agent: mainAgent,
+		Tools: []*warp.Tool{bashTool},
+		Rules: []warp.Rule{*ruleConditional},
+	}
+
 	part := cat.PartitionAgentTools(resolvedCond)
 	if !slices.Contains(part.Eager, "load_rule") {
 		t.Errorf("conditional rules: load_rule not in Eager = %v", part.Eager)
 	}
+
 	if slices.Contains(part.Deferred, "load_rule") {
 		t.Errorf("conditional rules: load_rule must never be deferred, got Deferred = %v", part.Deferred)
 	}
 
 	// 2. Only always-active rules => load_rule omitted from both partitions.
-	resolvedAlways := &warp.ResolvedAgent{Agent: mainAgent, Tools: []*warp.Tool{bashTool}, Rules: []warp.Rule{*ruleAlways}}
+	resolvedAlways := &warp.ResolvedAgent{
+		Agent: mainAgent,
+		Tools: []*warp.Tool{bashTool},
+		Rules: []warp.Rule{*ruleAlways},
+	}
+
 	partAlways := cat.PartitionAgentTools(resolvedAlways)
 	if slices.Contains(partAlways.Eager, "load_rule") {
 		t.Errorf("always-only rules: load_rule unexpectedly in Eager = %v", partAlways.Eager)
 	}
+
 	if slices.Contains(partAlways.Deferred, "load_rule") {
 		t.Errorf("always-only rules: load_rule unexpectedly in Deferred = %v", partAlways.Deferred)
 	}
 
 	// 3. Explicit exclude => load_rule is not auto-activated.
-	resolvedDeny := &warp.ResolvedAgent{Agent: denyAgent, Tools: []*warp.Tool{bashTool}, Rules: []warp.Rule{*ruleConditional}}
+	resolvedDeny := &warp.ResolvedAgent{
+		Agent: denyAgent,
+		Tools: []*warp.Tool{bashTool},
+		Rules: []warp.Rule{*ruleConditional},
+	}
+
 	partDeny := cat.PartitionAgentTools(resolvedDeny)
 	if slices.Contains(partDeny.Eager, "load_rule") {
 		t.Errorf("excluded load_rule: unexpectedly in Eager = %v", partDeny.Eager)
 	}
+
 	if slices.Contains(partDeny.Deferred, "load_rule") {
 		t.Errorf("excluded load_rule: unexpectedly in Deferred = %v", partDeny.Deferred)
 	}
@@ -605,6 +671,7 @@ func TestConditionalTemplateRules(t *testing.T) {
 	for _, res := range []warp.Resource{always, condLow, condHigh, mainAgent} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -614,29 +681,36 @@ func TestConditionalTemplateRules(t *testing.T) {
 	// 1. ConditionalTemplateRules excludes always rules and sorts by priority
 	//    descending, then name ascending.
 	resolved := &warp.ResolvedAgent{Agent: mainAgent, Rules: []warp.Rule{*always, *condLow, *condHigh}}
+
 	cond := cat.ConditionalTemplateRules(resolved)
 	if len(cond) != 2 {
 		t.Fatalf("ConditionalTemplateRules returned %d rules, want 2: %+v", len(cond), cond)
 	}
+
 	if cond[0].Name != "cond-high" || cond[1].Name != "cond-low" {
 		t.Errorf("ConditionalTemplateRules order = [%s %s], want [cond-high cond-low]", cond[0].Name, cond[1].Name)
 	}
+
 	if cond[0].Instructions != "High priority conditional." {
 		t.Errorf("cond-high Instructions = %q, want rendered body", cond[0].Instructions)
 	}
+
 	if !slices.Equal(cond[0].Globs, []string{"**/*.go"}) {
 		t.Errorf("cond-high Globs = %v, want [**/*.go]", cond[0].Globs)
 	}
+
 	if len(cond[1].Keywords) != 1 || cond[1].Keywords[0] != "kw" {
 		t.Errorf("cond-low Keywords = %v, want [kw]", cond[1].Keywords)
 	}
 
 	// 2. AgentRenderGlobals exposes the conditional rules under "ConditionalRules".
 	globals := cat.AgentRenderGlobals(resolved)
+
 	cr, ok := globals["ConditionalRules"]
 	if !ok {
 		t.Fatal("AgentRenderGlobals missing ConditionalRules key")
 	}
+
 	if _, ok := cr.([]templateRule); !ok {
 		t.Errorf("ConditionalRules = %T, want []templateRule", cr)
 	}
@@ -705,6 +779,7 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 	for _, res := range []warp.Resource{mainAgent, stdioMCP, httpMCP} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -725,24 +800,31 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 	if github.Transport != string(warp.MCPTransportStdio) {
 		t.Errorf("github transport = %q, want stdio default", github.Transport)
 	}
+
 	if !slices.Equal(github.Command, []string{"npx", "-y", "@modelcontextprotocol/server-github"}) {
 		t.Errorf("github command = %v", github.Command)
 	}
+
 	if github.Status != api.MCPStatusDisconnected {
 		t.Errorf("github status = %q, want %q", github.Status, api.MCPStatusDisconnected)
 	}
+
 	if github.Scope != "Workspace" || github.Namespace != warp.NamespaceWorkspace {
 		t.Errorf("github scope/namespace = %q/%q", github.Scope, github.Namespace)
 	}
+
 	if github.DisplayName != "GitHub" || github.Description != "GitHub MCP server" {
 		t.Errorf("github metadata = %+v", github)
 	}
+
 	if github.AuthType != "" {
 		t.Errorf("github authType = %q, want empty", github.AuthType)
 	}
+
 	if github.Endpoint != "" {
 		t.Errorf("github endpoint = %q, want empty", github.Endpoint)
 	}
+
 	if github.Def != stdioMCP {
 		t.Errorf("github snapshot must carry its warp.MCP definition")
 	}
@@ -751,9 +833,11 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 	if linear.Transport != string(warp.MCPTransportHTTP) || linear.Endpoint != "https://mcp.linear.app/sse" {
 		t.Errorf("linear transport/endpoint = %q %q", linear.Transport, linear.Endpoint)
 	}
+
 	if linear.AuthType != "oauth2" {
 		t.Errorf("linear authType = %q, want oauth2", linear.AuthType)
 	}
+
 	if len(linear.Command) != 0 {
 		t.Errorf("expected no command for an HTTP server, got %v", linear.Command)
 	}
@@ -762,15 +846,19 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 	if byQ, ok := cat.GetMCPSnapshot(stdioMCP.QualifiedName()); !ok || byQ.Name != "github" {
 		t.Errorf("GetMCPSnapshot(qualified) = (%+v, %v)", byQ, ok)
 	}
+
 	if def, ok := cat.GetMCP("linear"); !ok || def != httpMCP {
 		t.Errorf("GetMCP(linear) = (%v, %v)", def, ok)
 	}
+
 	if _, ok := cat.GetMCPSnapshot("missing"); ok {
 		t.Errorf("expected unknown MCP name to miss")
 	}
+
 	if _, ok := cat.GetMCPSnapshot("   "); ok {
 		t.Errorf("expected blank MCP name to miss")
 	}
+
 	if _, ok := cat.GetMCP(stdioMCP.QualifiedName()); !ok {
 		t.Errorf("expected GetMCP to resolve qualified names")
 	}
@@ -869,6 +957,7 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 	if err := reg.SetMCPTools(server.QualifiedName(), []*warp.Tool{echo, destructive}); err != nil {
 		t.Fatalf("register discovered MCP tools: %v", err)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -877,6 +966,7 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 	if err := cat.Refresh(); err != nil {
 		t.Fatalf("catalog refresh: %v", err)
 	}
+
 	return &mcpCatalogFixture{catalog: cat, mcp: server, echo: echo, blocked: destructive}
 }
 
@@ -890,12 +980,15 @@ func TestCatalogMCPSnapshotScope(t *testing.T) {
 	if !ok {
 		t.Fatalf("discovered MCP tool missing from catalog: %+v", f.catalog.ToolNames())
 	}
+
 	if snap.Scope != "MCP (notes)" {
 		t.Errorf("MCP tool scope = %q, want %q", snap.Scope, "MCP (notes)")
 	}
+
 	if snap.Namespace != warp.NamespaceWorkspace {
 		t.Errorf("MCP tool namespace = %q, want %q", snap.Namespace, warp.NamespaceWorkspace)
 	}
+
 	if !snap.Annotations.IsReadOnly {
 		t.Errorf("discovery annotations must be carried: %+v", snap.Annotations)
 	}
@@ -904,6 +997,7 @@ func TestCatalogMCPSnapshotScope(t *testing.T) {
 	if !ok {
 		t.Fatalf("workspace tool missing from catalog")
 	}
+
 	if bash.Scope == "MCP (notes)" || bash.Scope == "" {
 		t.Errorf("regular tool scope = %q, want a non-MCP scope", bash.Scope)
 	}
@@ -928,13 +1022,16 @@ func TestPartitionAgentToolsMCPDeferral(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent(main): %v", err)
 	}
+
 	part := f.catalog.PartitionAgentTools(wildcard)
 	if slices.Contains(part.Eager, "notes__echo") {
 		t.Errorf("MCP tool must not be eager under a wildcard: Eager = %v", part.Eager)
 	}
+
 	if !slices.Contains(part.Deferred, "notes__echo") {
 		t.Errorf("MCP tool must be deferred so tool_search can find it: Deferred = %v", part.Deferred)
 	}
+
 	if !slices.Contains(part.Eager, "bash") {
 		t.Errorf("regular tool should stay eager under a wildcard: Eager = %v", part.Eager)
 	}
@@ -944,13 +1041,16 @@ func TestPartitionAgentToolsMCPDeferral(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent(explicit): %v", err)
 	}
+
 	partNamed := f.catalog.PartitionAgentTools(named)
 	if !slices.Contains(partNamed.Eager, "notes__echo") {
 		t.Errorf("explicitly named MCP tool must be eager: Eager = %v", partNamed.Eager)
 	}
+
 	if slices.Contains(partNamed.Deferred, "notes__echo") {
 		t.Errorf("an eager tool must not also be deferred: Deferred = %v", partNamed.Deferred)
 	}
+
 	if slices.Contains(partNamed.Eager, "notes__delete_everything") {
 		t.Errorf("an unnamed sibling MCP tool must stay deferred: Eager = %v", partNamed.Eager)
 	}
@@ -960,6 +1060,7 @@ func TestPartitionAgentToolsMCPDeferral(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent(wildcardExplicit): %v", err)
 	}
+
 	partWildcardExplicit := f.catalog.PartitionAgentTools(wildcardExplicit)
 	if !slices.Contains(partWildcardExplicit.Eager, "notes__echo") {
 		t.Errorf("explicitly named MCP tool alongside * must be eager: Eager = %v", partWildcardExplicit.Eager)
@@ -981,12 +1082,15 @@ func TestCatalogDeniedMCPTools(t *testing.T) {
 	if len(denied) != 1 || denied[0].Name != "notes__delete_everything" {
 		t.Fatalf("DeniedMCPToolSnapshots() = %+v", denied)
 	}
+
 	if denied[0].Status != api.ToolStatusDenied {
 		t.Errorf("denied status = %q, want %q", denied[0].Status, api.ToolStatusDenied)
 	}
+
 	if denied[0].Namespace != warp.NamespaceWorkspace {
 		t.Errorf("denied namespace = %q, want the declaring manifest's namespace", denied[0].Namespace)
 	}
+
 	if denied[0].Scope != "MCP (notes)" {
 		t.Errorf("denied scope = %q, want %q", denied[0].Scope, "MCP (notes)")
 	}
@@ -1000,11 +1104,13 @@ func TestCatalogDeniedMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveAgent(main): %v", err)
 	}
+
 	statuses := f.catalog.ToolStatuses(resolved)
 	if statuses["notes__delete_everything"] != api.ToolStatusDenied {
 		t.Errorf("blocked MCP tool status = %q, want %q",
 			statuses["notes__delete_everything"], api.ToolStatusDenied)
 	}
+
 	if statuses["notes__echo"] != api.ToolStatusDeferred {
 		t.Errorf("permitted MCP tool status = %q, want %q",
 			statuses["notes__echo"], api.ToolStatusDeferred)
@@ -1012,6 +1118,7 @@ func TestCatalogDeniedMCPTools(t *testing.T) {
 
 	// Re-discovery without the blocked tool must clear the stale entry.
 	f.catalog.SetDeniedMCPTools(f.mcp, nil)
+
 	if got := f.catalog.DeniedMCPToolSnapshots(); len(got) != 0 {
 		t.Errorf("clearing a server's blocked tools left %+v", got)
 	}
@@ -1026,10 +1133,12 @@ func TestCatalogAgentContextMCPToolTokens(t *testing.T) {
 	if !ok {
 		t.Fatalf("MCP tool missing from catalog")
 	}
+
 	bash, ok := f.catalog.GetToolSnapshot("bash")
 	if !ok {
 		t.Fatalf("workspace tool missing from catalog")
 	}
+
 	if echo.Tokens <= 0 || bash.Tokens <= 0 {
 		t.Fatalf("tool snapshots must carry token costs: mcp=%d bash=%d", echo.Tokens, bash.Tokens)
 	}
@@ -1108,6 +1217,7 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	for _, res := range []warp.Resource{resourceTool, bashTool, mainAgent, denyAgent} {
 		reg.Set(res.QualifiedName(), res)
 	}
+
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
@@ -1119,10 +1229,14 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	if slices.Contains(partNone.Eager, "read_mcp_resource") {
 		t.Errorf("no readable resource: read_mcp_resource unexpectedly in Eager = %v", partNone.Eager)
 	}
+
 	if slices.Contains(partNone.Deferred, "read_mcp_resource") {
 		t.Errorf("read_mcp_resource must never be deferred, got Deferred = %v", partNone.Deferred)
 	}
-	if statuses := cat.ToolStatuses(&warp.ResolvedAgent{Agent: mainAgent, Tools: []*warp.Tool{bashTool}}); statuses["read_mcp_resource"] != api.ToolStatusInactive {
+
+	if statuses := cat.ToolStatuses(
+		&warp.ResolvedAgent{Agent: mainAgent, Tools: []*warp.Tool{bashTool}},
+	); statuses["read_mcp_resource"] != api.ToolStatusInactive {
 		t.Errorf("no readable resource: status = %q, want inactive", statuses["read_mcp_resource"])
 	}
 
@@ -1130,21 +1244,26 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	// edit, because discovery is what makes it useful.
 	readable := false
 	cat.SetMCPResourceProbe(func() bool { return readable })
+
 	if cat.HasAllowedMCPResources() {
 		t.Fatal("HasAllowedMCPResources = true while the probe reports false")
 	}
 	readable = true
+
 	if !cat.HasAllowedMCPResources() {
 		t.Fatal("HasAllowedMCPResources = false while the probe reports true")
 	}
 	resolved := &warp.ResolvedAgent{Agent: mainAgent, Tools: []*warp.Tool{bashTool}}
+
 	partReadable := cat.PartitionAgentTools(resolved)
 	if !slices.Contains(partReadable.Eager, "read_mcp_resource") {
 		t.Errorf("readable resource: read_mcp_resource missing from Eager = %v", partReadable.Eager)
 	}
+
 	if slices.Contains(partReadable.Deferred, "read_mcp_resource") {
 		t.Errorf("read_mcp_resource must never be deferred, got Deferred = %v", partReadable.Deferred)
 	}
+
 	if statuses := cat.ToolStatuses(resolved); statuses["read_mcp_resource"] != api.ToolStatusEager {
 		t.Errorf("readable resource: status = %q, want eager", statuses["read_mcp_resource"])
 	}
@@ -1154,12 +1273,14 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	if slices.Contains(partDeny.Eager, "read_mcp_resource") {
 		t.Errorf("excluded read_mcp_resource: unexpectedly in Eager = %v", partDeny.Eager)
 	}
+
 	if slices.Contains(partDeny.Deferred, "read_mcp_resource") {
 		t.Errorf("excluded read_mcp_resource: unexpectedly in Deferred = %v", partDeny.Deferred)
 	}
 
 	// 4. Clearing the probe (detaching the runtime) deactivates it again.
 	cat.SetMCPResourceProbe(nil)
+
 	partCleared := cat.PartitionAgentTools(resolved)
 	if slices.Contains(partCleared.Eager, "read_mcp_resource") {
 		t.Errorf("cleared probe: read_mcp_resource unexpectedly in Eager = %v", partCleared.Eager)
@@ -1169,10 +1290,13 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 func TestCatalogKeepsValidationWarningsDuringRefresh(t *testing.T) {
 	setupTestXDG(t)
 	dir := t.TempDir()
-	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata: {name: test}\nspec: {defaultAgent: missing}\n---\n"
+
+	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata: {name: test}\n" +
+		"spec: {defaultAgent: missing}\n---\n"
 	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	ws, err := Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -1184,11 +1308,14 @@ func TestCatalogKeepsValidationWarningsDuringRefresh(t *testing.T) {
 		case observed <- c.Warnings():
 		default:
 		}
+
 		return false
 	})
+
 	if err := c.Refresh(); err != nil {
 		t.Fatal(err)
 	}
+
 	select {
 	case warnings := <-observed:
 		if !warnContains(warnings, "missing agent") {

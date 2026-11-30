@@ -22,6 +22,7 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 					Icon:        icon.FileIcon(icon.FileIconProps{Path: file.Path, IsDir: file.IsDir}),
 				}
 			}
+
 			return uicomponents.OptionList(uicomponents.OptionListProps{
 				Options:    options,
 				Selected:   selected,
@@ -39,6 +40,7 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 					Current:     ok && mode == activeMode,
 				}
 			}
+
 			return uicomponents.OptionList(uicomponents.OptionListProps{
 				Options:    options,
 				Selected:   selected,

@@ -32,6 +32,7 @@ func New(ctx context.Context, cfg Config) (Gateway, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -68,15 +69,18 @@ func (g *gatewayImpl) Close() error {
 	if g.closed {
 		return nil
 	}
+
 	g.closed = true
 	if g.bgCancel != nil {
 		g.bgCancel()
 	}
+
 	for _, provider := range g.providers {
 		if provider.transport != nil {
 			provider.transport.CloseIdleConnections()
 		}
 	}
+
 	return nil
 }
 
@@ -98,6 +102,7 @@ func (g *gatewayImpl) ListProviders() []ProviderInfo {
 			InvalidConfig: errors.Is(inst.authErr, ErrInvalidConfig),
 		})
 	}
+
 	return res
 }
 
@@ -107,15 +112,18 @@ func (g *gatewayImpl) ListProviders() []ProviderInfo {
 // metadata, and a missing answer must not fail the caller's flow.
 func (g *gatewayImpl) Quota(ctx context.Context, m models.Model) (*api.ModelQuota, error) {
 	g.mu.RLock()
+
 	if g.closed {
 		g.mu.RUnlock()
 		return nil, ErrGatewayClosed
 	}
 	inst, ok := g.providers[m.ID.Provider()]
 	g.mu.RUnlock()
+
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrProviderNotFound, m.ID.Provider())
 	}
+
 	if inst.authErr != nil {
 		return nil, inst.authErr
 	}
@@ -124,10 +132,12 @@ func (g *gatewayImpl) Quota(ctx context.Context, m models.Model) (*api.ModelQuot
 	if !ok || inst.llmProv == nil {
 		return nil, nil
 	}
+
 	buckets, found, err := qp.GetQuota(ctx, m.ID.Name())
 	if err != nil {
 		return nil, err
 	}
+
 	if !found || len(buckets) == 0 {
 		return nil, nil
 	}
@@ -152,6 +162,7 @@ func (inst *providerInstance) quotaAccount() string {
 
 func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotResponse, error) {
 	g.mu.RLock()
+
 	if g.closed {
 		g.mu.RUnlock()
 		return nil, ErrGatewayClosed
@@ -161,11 +172,13 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 		inst *providerInstance
 		qp   llm.QuotaProvider
 	}
+
 	entries := make([]providerEntry, 0, len(g.providers))
 	for name, inst := range g.providers {
 		if inst == nil || inst.authErr != nil || inst.llmProv == nil {
 			continue
 		}
+
 		if qp, ok := inst.llmProv.(llm.QuotaProvider); ok {
 			entries = append(entries, providerEntry{name: name, inst: inst, qp: qp})
 		}
@@ -177,17 +190,21 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 	})
 
 	resp := &api.QuotaSnapshotResponse{}
+
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+
 		snap, err := entry.qp.GetQuotaSnapshot(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+
 			continue
 		}
+
 		if len(snap.Buckets) == 0 && len(snap.Models) == 0 {
 			continue
 		}
@@ -202,6 +219,7 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 		for id, b := range snap.Buckets {
 			apiSnap.Buckets[id] = toAPIQuotaBucket(b)
 		}
+
 		for modelID, bucketIDs := range snap.Models {
 			qualified := modelID
 			if !strings.Contains(qualified, "/") {
@@ -211,6 +229,7 @@ func (g *gatewayImpl) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotRes
 		}
 		resp.Providers = append(resp.Providers, apiSnap)
 	}
+
 	return resp, nil
 }
 
@@ -230,6 +249,7 @@ func toAPIQuotaBucket(b llm.QuotaBucket) api.QuotaBucket {
 		t := *b.ResetAt
 		out.ResetAt = &t
 	}
+
 	return out
 }
 
@@ -242,6 +262,7 @@ func (inst *providerInstance) quotaBilled(m models.Model) bool {
 		return false
 	}
 	_, ok := inst.llmProv.(llm.QuotaProvider)
+
 	return ok
 }
 
@@ -251,47 +272,58 @@ func (inst *providerInstance) quotaBilled(m models.Model) bool {
 func (g *gatewayImpl) QuotaCapable(m models.Model) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
+
 	if g.closed {
 		return false
 	}
+
 	inst, ok := g.providers[m.ID.Provider()]
 	if !ok || inst.authErr != nil || inst.llmProv == nil {
 		return false
 	}
 	_, ok = inst.llmProv.(llm.QuotaProvider)
+
 	return ok
 }
 
 func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
+
 	if g.closed {
 		return nil, ErrGatewayClosed
 	}
+
 	if !m.ID.Valid() {
 		return nil, fmt.Errorf("%w: invalid model ID %q", ErrModelNotFound, m.ID)
 	}
+
 	inst, ok := g.providers[m.ID.Provider()]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrProviderNotFound, m.ID.Provider())
 	}
 	id := m.ID.Name()
+
 	if inst.authErr != nil {
 		return nil, g.wrapInitAuthError(inst)
 	}
+
 	if inst.llmProv == nil || !m.Capabilities.SupportsCompletion() {
 		return nil, fmt.Errorf("%w: model %q does not support completion", ErrUnsupportedCapability, m.ID)
 	}
+
 	model, err := llm.NewModel(inst.llmProv, id, &cfg)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: failed to create llm model: %w", err)
 	}
 	p := m.Profile()
 	model = model.WithProfile(&p)
+
 	model = model.WithMiddleware(errorEnrichingLLMMiddleware(g.quotaReaderFor(m), inst, g.cfg.AuthObserver))
 	if mw := openAIResponsesOptionsMiddleware(inst.openaiResponsesOpts); mw != nil {
 		model = model.WithMiddleware(mw)
 	}
+
 	switch inst.cfg.Type {
 	case "antigravity":
 		model = model.WithMiddleware(antigravitySessionMiddleware())
@@ -302,6 +334,7 @@ func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConf
 	}
 	model = model.WithMiddleware(llm.DeferredToolsMiddleware(nil), llm.InlineToolsMiddleware(nil))
 	model = model.WithMiddleware(metricsLLMMiddleware(m, g.cfg.Metrics, inst.quotaBilled(m)))
+
 	return model, nil
 }
 
@@ -310,21 +343,25 @@ func (g *gatewayImpl) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 		return nil, fmt.Errorf("%w: invalid model ID %q", ErrModelNotFound, m.ID)
 	}
 	g.mu.RLock()
+
 	if g.closed {
 		g.mu.RUnlock()
 		return nil, ErrGatewayClosed
 	}
+
 	inst, ok := g.providers[m.ID.Provider()]
 	if !ok {
 		g.mu.RUnlock()
 		return nil, fmt.Errorf("%w: %q", ErrProviderNotFound, m.ID.Provider())
 	}
+
 	if inst.authErr != nil {
 		g.mu.RUnlock()
 		return nil, g.wrapInitAuthError(inst)
 	}
 	provider := inst.decisionProv
 	g.mu.RUnlock()
+
 	if provider != nil && m.Capabilities.SupportsDecision() {
 		decisionCfg := &decision.ModelConfig{Options: cfg.Options}
 		if cfg.Extensions != nil {
@@ -333,25 +370,30 @@ func (g *gatewayImpl) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 				decisionCfg.Extensions[key] = extension
 			}
 		}
+
 		model, err := decision.NewModel(provider, m.ID.Name(), decisionCfg)
 		if err != nil {
 			return nil, fmt.Errorf("gateway: failed to create decision model: %w", err)
 		}
 		p := m.Profile()
+
 		return model.WithProfile(&p).
 			WithMiddleware(
 				errorEnrichingDecisionMiddleware(inst, g.cfg.AuthObserver),
 				metricsDecisionMiddleware(m, g.cfg.Metrics, inst.quotaBilled(m)),
 			), nil
 	}
+
 	completion, err := g.LLM(ctx, m, cfg)
 	if err != nil {
 		return nil, err
 	}
+
 	model, err := decision.NewFromLLM(completion, nil)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: failed to adapt completion model: %w", err)
 	}
+
 	return model.WithMiddleware(errorEnrichingDecisionMiddleware(inst, g.cfg.AuthObserver)), nil
 }
 
@@ -359,26 +401,33 @@ func (g *gatewayImpl) Embedding(ctx context.Context, m models.Model) (*embedding
 	if !m.ID.Valid() {
 		return nil, fmt.Errorf("%w: invalid model ID %q", ErrModelNotFound, m.ID)
 	}
+
 	g.mu.RLock()
 	defer g.mu.RUnlock()
+
 	if g.closed {
 		return nil, ErrGatewayClosed
 	}
+
 	inst, ok := g.providers[m.ID.Provider()]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrProviderNotFound, m.ID.Provider())
 	}
+
 	if inst.authErr != nil {
 		return nil, g.wrapInitAuthError(inst)
 	}
+
 	if inst.embeddingProv == nil || !m.Capabilities.SupportsEmbedding() {
 		return nil, fmt.Errorf("%w: model %q does not support embeddings", ErrUnsupportedCapability, m.ID)
 	}
+
 	model, err := embedding.NewModel(inst.embeddingProv, m.ID.Name(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: failed to create embedding model: %w", err)
 	}
 	p := m.Profile()
+
 	return model.WithProfile(&p).WithMiddleware(errorEnrichingEmbeddingMiddleware(inst, g.cfg.AuthObserver)), nil
 }
 
@@ -387,6 +436,7 @@ func (g *gatewayImpl) wrapInitAuthError(inst *providerInstance) error {
 		(errors.Is(inst.authErr, ErrMissingCredential) || errors.Is(inst.authErr, loomauth.ErrAuthRequired)) {
 		return wrapProviderAuthError(inst, g.cfg.AuthObserver, inst.authErr)
 	}
+
 	return inst.authErr
 }
 
@@ -400,6 +450,7 @@ func (inst *providerInstance) catalogProfile(prof profile.Profile) profile.Profi
 		prof.Capabilities.Decision = false
 		prof.Capabilities.Embedding = false
 	}
+
 	return prof
 }
 
@@ -411,10 +462,12 @@ func (inst *providerInstance) profileForModel(ctx context.Context, modelID strin
 			}
 		}
 	}
+
 	if inst.profileDiscovery != nil {
 		prof, found := inst.profileDiscovery.find(ctx, modelID)
 		return inst.catalogProfile(prof), found
 	}
+
 	return profile.Profile{}, false
 }
 
@@ -430,8 +483,10 @@ func (g *gatewayImpl) GetProfileContext(ctx context.Context, qualifiedID string)
 	g.mu.RLock()
 	inst, closed := g.providers[id.Provider()], g.closed
 	g.mu.RUnlock()
+
 	if inst == nil || closed {
 		return profile.Profile{}, false
 	}
+
 	return inst.profileForModel(ctx, id.Name())
 }

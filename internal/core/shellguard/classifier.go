@@ -310,12 +310,15 @@ func (g *Guard) Analyze(commandStr string) ([]Operation, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if len(ops) == 0 {
 		return ops, nil
 	}
+
 	if len(ops) > g.maxOperations || chain.IsCompound {
 		return []Operation{collapseOperations(ops, commandStr)}, nil
 	}
+
 	return ops, nil
 }
 
@@ -326,6 +329,7 @@ func (g *Guard) AnalyzeDetailed(commandStr string) ([]Operation, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return ops, nil
 }
 
@@ -342,6 +346,7 @@ func (g *Guard) analyzeChain(commandStr string) (CommandChain, []Operation, erro
 	var ops []Operation
 
 	g.analyzePipelines(chain.Pipelines, state, &ops)
+
 	return chain, ops, nil
 }
 
@@ -357,6 +362,7 @@ func (g *Guard) analyzePipelines(
 		commands := pipeline.Commands
 		for len(commands) > 0 {
 			op := commands[0].precedingOperator
+
 			input := success
 			if op == "||" {
 				input = failure
@@ -366,10 +372,12 @@ func (g *Guard) analyzePipelines(
 			for end < len(commands) && isPipe(commands[end].precedingOperator) {
 				end++
 			}
+
 			output := input
 			for _, cmd := range commands[:end] {
 				stage := input
 				g.analyzeCommand(cmd, &stage, ops)
+
 				if end == 1 && !isPipe(op) {
 					output = stage
 				}
@@ -379,9 +387,11 @@ func (g *Guard) analyzePipelines(
 			if commands[0].group != nil {
 				failed = mergeCWD(input, output)
 			}
+
 			if commands[0].negated {
 				output, failed = failed, output
 			}
+
 			switch op {
 			case "&&":
 				conditional = true
@@ -394,6 +404,7 @@ func (g *Guard) analyzePipelines(
 			}
 			commands = commands[end:]
 		}
+
 		if pipeline.Operator != "&" {
 			*state = success
 			if conditional {
@@ -409,6 +420,7 @@ func mergeCWD(a, b trackerState) trackerState {
 	if a != b {
 		a.isCWDUnknown = true
 	}
+
 	return a
 }
 
@@ -417,31 +429,39 @@ func (g *Guard) analyzeCommand(cmd ParsedCommand, state *trackerState, ops *[]Op
 		if len(cmd.Redirects) != 0 {
 			*ops = append(*ops, g.determineOperation(cmd, state))
 		}
+
 		if cmd.group != nil {
 			g.analyzePipelines(cmd.group.Pipelines, state, ops)
 		} else {
 			sub := *state
 			g.analyzePipelines(cmd.Subshell.Pipelines, &sub, ops)
 		}
+
 		return
 	}
+
 	if cmd.Executable == "cd" {
 		literal := literalCdTarget(cmd)
 		if !literal || len(cmd.Redirects) != 0 || cmd.HasCmdSubst {
 			*ops = append(*ops, g.determineOperation(cmd, state))
 		}
+
 		if literal {
 			g.applyCdCommand(cmd, state)
 		} else {
 			state.isCWDUnknown = true
 		}
+
 		return
 	}
+
 	if cmd.Executable != "sudo" && cmd.SubChain != nil && countChainCommands(*cmd.SubChain) > 1 {
 		sub := *state
 		g.analyzePipelines(cmd.SubChain.Pipelines, &sub, ops)
+
 		return
 	}
+
 	if cmd.Executable != "" || len(cmd.Redirects) != 0 || cmd.HasCmdSubst || len(cmd.SubstCommands) != 0 {
 		*ops = append(*ops, g.determineOperation(cmd, state))
 	}
@@ -451,10 +471,12 @@ func literalCdTarget(cmd ParsedCommand) bool {
 	if len(cmd.Env) != 0 || len(cmd.Args) > 1 || slices.Contains(cmd.ArgsIsDynamic, true) {
 		return false
 	}
+
 	if len(cmd.Args) == 0 {
 		return true
 	}
 	target := cmd.Args[0]
+
 	return target != "" && !strings.HasPrefix(target, "-") && !strings.ContainsAny(target, "*?[{}") &&
 		(!strings.HasPrefix(target, "~") || target == "~" || strings.HasPrefix(target, "~/"))
 }
@@ -469,6 +491,7 @@ func (g *Guard) applyCdCommand(cmd ParsedCommand, state *trackerState) {
 		state.isCWDUnknown = true
 		return
 	}
+
 	if !state.isCWDUnknown {
 		state.virtualCWD = fsutils.ExpandAndCleanPath(targetDir, state.virtualCWD, g.homeDir)
 	}
@@ -476,6 +499,7 @@ func (g *Guard) applyCdCommand(cmd ParsedCommand, state *trackerState) {
 
 func collapseOperations(ops []Operation, commandStr string) Operation {
 	var primaryExec string
+
 	for _, op := range ops {
 		if op.Command != nil && op.Command.Executable != "" {
 			primaryExec = op.Command.Executable
@@ -493,6 +517,7 @@ func collapseOperations(ops []Operation, commandStr string) Operation {
 		if op.Action.Severity() > worstAction.Severity() {
 			worstAction = op.Action
 		}
+
 		if op.Safety.Severity() > worstSafety.Severity() {
 			worstSafety = op.Safety
 		}
@@ -501,6 +526,7 @@ func collapseOperations(ops []Operation, commandStr string) Operation {
 			(op.Safety.Severity() == bestSafety.Severity() && op.Action.Severity() > bestAction.Severity()) ||
 			(criticalPath == "" && op.Path != "") {
 			bestSafety = op.Safety
+
 			bestAction = op.Action
 			if op.Path != "" {
 				criticalPath = op.Path
@@ -534,6 +560,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	}
 
 	effectiveExec, effectiveArgs := resolveExecutableAndArgs(cmd)
+
 	rule, hasRule := g.policy.Rules[effectiveExec]
 	if cmd.Executable == "cd" && literalCdTarget(cmd) && !hasRule {
 		rule = CommandRule{DefaultCategory: api.ActionRead, TargetMode: TargetsNone}
@@ -550,6 +577,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 		if currSub.Executable == "eval" {
 			hasEval = true
 		}
+
 		if currSub.HasCmdSubst {
 			hasSubst = true
 		}
@@ -574,6 +602,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 			if !redir.IsDynamic && filepath.Clean(strings.TrimSpace(redir.Target)) == "/dev/null" {
 				continue
 			}
+
 			switch redir.Op {
 			case ">", ">>", ">|", "&>", "&>>":
 				writeRedirs = append(writeRedirs, redir)
@@ -600,6 +629,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	if action == api.ActionDelete {
 		redirAction = api.ActionDelete
 	}
+
 	for _, redir := range writeRedirs {
 		checks = append(checks, PathCheck{
 			path:      redir.Target,
@@ -626,6 +656,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 	}
 
 	var op Operation
+
 	if len(checks) == 0 {
 		safety := api.SafetySafe
 		if action == api.ActionDelete {
@@ -668,11 +699,14 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 		}
 
 		var chosenPath string
+
 		for _, check := range checks {
 			var resolved string
+
 			var safety api.SafetyLevel
 			if action == api.ActionDelete {
 				safety = api.SafetyUnsafe
+
 				if !state.isCWDUnknown && !check.isDynamic && check.path != "" {
 					resolved = g.resolveTarget(check.path, state.virtualCWD)
 					if g.IsInWriteDirs(resolved) && !guard.IsSensitiveWritePath(resolved, g.homeDir) {
@@ -689,6 +723,7 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 
 			if safety.Severity() > worstSafety.Severity() {
 				worstSafety = safety
+
 				if resolved != "" {
 					chosenPath = resolved
 				} else {
@@ -721,14 +756,17 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 		substCmds = append(substCmds, curr.SubstCommands...)
 		curr = curr.SubCommand
 	}
+
 	if len(substCmds) > 0 {
 		subState := *state
 		var substOps []Operation
 		g.analyzePipelines([]Pipeline{{Commands: substCmds}}, &subState, &substOps)
+
 		for _, subOp := range substOps {
 			if subOp.Action.Severity() > op.Action.Severity() {
 				op.Action = subOp.Action
 			}
+
 			if subOp.Safety.Severity() > op.Safety.Severity() {
 				op.Safety = subOp.Safety
 				if subOp.Path != "" {
@@ -749,6 +787,7 @@ func resolveExecutableAndArgs(cmd ParsedCommand) (string, []string) {
 	for curr.SubCommand != nil {
 		curr = curr.SubCommand
 	}
+
 	return curr.Executable, curr.Args
 }
 
@@ -786,13 +825,16 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 			if slices.Contains(rule.PathFlags, arg) && i+1 < len(args) {
 				i++
 				targets = append(targets, TargetArg{Path: args[i], IsDynamic: isDyn(i)})
+
 				continue
 			}
+
 			if strings.HasPrefix(arg, "-") || arg == "(" || arg == ")" || arg == "!" || arg == "," {
 				break
 			}
 			targets = append(targets, TargetArg{Path: arg, IsDynamic: isDyn(i)})
 		}
+
 		return targets
 	}
 
@@ -809,19 +851,24 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				endOfFlags = true
 				continue
 			}
+
 			if matchedPath, nextIdx, ok := matchPathFlag(rule.PathFlags, args, i, isDyn); ok {
 				targets = append(targets, matchedPath)
+
 				if isPatternOrScriptFlag(arg) {
 					hasExplicitPatternOrScript = true
 				}
 				i = nextIdx
+
 				continue
 			}
+
 			if nextIdx, ok := matchValueFlag(rule.ValueFlags, args, i); ok {
 				if isPatternOrScriptFlag(arg) {
 					hasExplicitPatternOrScript = true
 				}
 				i = nextIdx
+
 				continue
 			}
 			// Handle BSD sed -i '' empty backup suffix
@@ -829,6 +876,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 				i++
 				continue
 			}
+
 			if strings.HasPrefix(arg, "-") {
 				continue
 			}
@@ -845,12 +893,14 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 	if len(rule.SubcommandModes) > 0 && len(beforeDash) > 0 {
 		subcmd := beforeDash[0].Path
 		beforeDash = beforeDash[1:]
+
 		if subMode, ok := rule.SubcommandModes[subcmd]; ok {
 			mode = subMode
 		}
 	}
 
 	positional := append(beforeDash, afterDash...)
+
 	switch mode {
 	case TargetsNone:
 		return targets
@@ -860,11 +910,13 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 		if !hasExplicitPatternOrScript && len(positional) > 0 {
 			return append(targets, positional[1:]...)
 		}
+
 		return append(targets, positional...)
 	case TargetsLast:
 		if len(positional) > 0 {
 			return append(targets, positional[len(positional)-1])
 		}
+
 		return targets
 	default: // TargetsAll
 		out := append(targets, positional...)
@@ -875,8 +927,10 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 					filtered = append(filtered, t)
 				}
 			}
+
 			return filtered
 		}
+
 		return out
 	}
 }
@@ -886,6 +940,7 @@ func looksLikePathTarget(t TargetArg) bool {
 	if p == "" {
 		return false
 	}
+
 	return strings.Contains(p, "/") || strings.HasPrefix(p, ".") || strings.HasPrefix(p, "~")
 }
 
@@ -896,8 +951,10 @@ func matchPathFlag(pathFlags []string, args []string, idx int, isDyn func(int) b
 			if idx+1 < len(args) {
 				return TargetArg{Path: args[idx+1], IsDynamic: isDyn(idx + 1)}, idx + 1, true
 			}
+
 			return TargetArg{}, idx, true
 		}
+
 		if strings.HasPrefix(pf, "--") {
 			if after, ok := strings.CutPrefix(arg, pf+"="); ok {
 				return TargetArg{Path: after, IsDynamic: isDyn(idx)}, idx, true
@@ -906,6 +963,7 @@ func matchPathFlag(pathFlags []string, args []string, idx int, isDyn func(int) b
 			return TargetArg{Path: arg[2:], IsDynamic: isDyn(idx)}, idx, true
 		}
 	}
+
 	return TargetArg{}, idx, false
 }
 
@@ -915,6 +973,7 @@ func matchValueFlag(valueFlags []string, args []string, idx int) (int, bool) {
 		if arg == vf {
 			return idx + 1, true
 		}
+
 		if strings.HasPrefix(vf, "--") && strings.HasPrefix(arg, vf+"=") {
 			return idx, true
 		}
@@ -924,6 +983,7 @@ func matchValueFlag(valueFlags []string, args []string, idx int) (int, bool) {
 			return idx + 1, true
 		}
 	}
+
 	return idx, false
 }
 
@@ -967,6 +1027,7 @@ func (g *Guard) PathPosture(targetPath string) (insideWorkspace bool, protected 
 		insideWorkspace = fsutils.IsConfinedInsideDir(resolved, filepath.Clean(g.workspaceDir))
 	}
 	protected = guard.IsProtectedTarget(resolved, g.workspaceDir, g.homeDir)
+
 	return insideWorkspace, protected
 }
 
@@ -991,6 +1052,7 @@ func (g *Guard) IsInWriteDirs(targetPath string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -1002,6 +1064,7 @@ func (g *Guard) IsInReadDirs(targetPath string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -1013,6 +1076,7 @@ func matchRule(rule CommandRule, args []string) api.ActionType {
 			return argRule.Category
 		}
 	}
+
 	return rule.DefaultCategory
 }
 
@@ -1023,16 +1087,19 @@ func matchesArgRule(subcmd string, args []string, argRule ArgRule) bool {
 			return false
 		}
 	}
+
 	if len(argRule.ContainsAny) > 0 {
 		if !containsAny(args, argRule.ContainsAny) {
 			return false
 		}
 	}
+
 	if len(argRule.ContainsAll) > 0 {
 		if !containsAll(args, argRule.ContainsAll) {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -1043,11 +1110,14 @@ func findSubcommand(rule CommandRule, args []string) string {
 			i++
 			continue
 		}
+
 		if strings.HasPrefix(arg, "-") {
 			continue
 		}
+
 		return arg
 	}
+
 	return ""
 }
 
@@ -1056,6 +1126,7 @@ func containsAny(args []string, targets []string) bool {
 		if slices.Contains(args, target) {
 			return true
 		}
+
 		if strings.HasPrefix(target, "-") {
 			prefix := target + "="
 			for _, arg := range args {
@@ -1073,6 +1144,7 @@ func containsAny(args []string, targets []string) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -1082,6 +1154,7 @@ func containsAll(args []string, targets []string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -1092,6 +1165,7 @@ func TouchesProtectedPath(cmdStr, wsRoot, homeDir string) bool {
 	if strings.TrimSpace(cmdStr) == "" || strings.TrimSpace(wsRoot) == "" {
 		return false
 	}
+
 	chain, err := Parse(cmdStr)
 	if err != nil {
 		return false
@@ -1105,19 +1179,24 @@ func TouchesProtectedPath(cmdStr, wsRoot, homeDir string) bool {
 				if cmd.group != nil && checkChain(*cmd.group) {
 					return true
 				}
+
 				if cmd.Subshell != nil && checkChain(*cmd.Subshell) {
 					return true
 				}
+
 				if cmd.SubChain != nil && checkChain(*cmd.SubChain) {
 					return true
 				}
+
 				if commandTouchesProtectedPath(cmd, wsClean, homeDir) {
 					return true
 				}
 			}
 		}
+
 		return false
 	}
+
 	return checkChain(chain)
 }
 
@@ -1126,22 +1205,26 @@ func commandTouchesProtectedPath(cmd ParsedCommand, wsClean, homeDir string) boo
 		if curr.Executable != "" && tokenTouchesProtectedPath(curr.Executable, wsClean, homeDir) {
 			return true
 		}
+
 		for _, r := range curr.Redirects {
 			if r.Target != "" && tokenTouchesProtectedPath(r.Target, wsClean, homeDir) {
 				return true
 			}
 		}
+
 		for _, subst := range curr.SubstCommands {
 			if commandTouchesProtectedPath(subst, wsClean, homeDir) {
 				return true
 			}
 		}
+
 		for _, arg := range curr.Args {
 			if tokenTouchesProtectedPath(arg, wsClean, homeDir) {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -1154,6 +1237,7 @@ func tokenTouchesProtectedPath(token, wsClean, homeDir string) bool {
 	if _, val, hasEq := strings.Cut(token, "="); hasEq {
 		token = strings.TrimSpace(val)
 	}
+
 	token = strings.TrimPrefix(token, "@")
 	if token == "" || strings.HasPrefix(token, "-") {
 		return false
@@ -1169,6 +1253,7 @@ func tokenTouchesProtectedPath(token, wsClean, homeDir string) bool {
 		return false
 	}
 	resolved := fsutils.ExpandAndCleanPath(token, wsClean, homeDir)
+
 	return guard.IsProtectedTarget(resolved, wsClean, homeDir)
 }
 
@@ -1187,6 +1272,7 @@ func ExtractScriptPaths(cmdStr string) []string {
 	if cmdStr == "" {
 		return nil
 	}
+
 	chain, err := Parse(cmdStr)
 	if err != nil {
 		return nil
@@ -1200,13 +1286,16 @@ func ExtractScriptPaths(cmdStr string) []string {
 				if cmd.group != nil {
 					collect(*cmd.group)
 				}
+
 				if cmd.Subshell != nil {
 					collect(*cmd.Subshell)
 					continue
 				}
+
 				if cmd.SubChain != nil {
 					collect(*cmd.SubChain)
 				}
+
 				if cand := scriptCandidateFromCommand(cmd); cand != "" && !slices.Contains(candidates, cand) {
 					candidates = append(candidates, cand)
 				}
@@ -1214,6 +1303,7 @@ func ExtractScriptPaths(cmdStr string) []string {
 		}
 	}
 	collect(chain)
+
 	return candidates
 }
 
@@ -1222,13 +1312,16 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 	for curr.SubCommand != nil {
 		curr = curr.SubCommand
 	}
+
 	execName := strings.TrimSpace(curr.Executable)
 	if execName == "" || curr.HasCmdSubst {
 		return ""
 	}
+
 	if strings.Contains(execName, "/") || strings.HasPrefix(execName, ".") {
 		return execName
 	}
+
 	base := filepath.Base(execName)
 	if !scriptInterpreters[base] {
 		return ""
@@ -1236,26 +1329,34 @@ func scriptCandidateFromCommand(cmd ParsedCommand) string {
 	for i := 0; i < len(curr.Args); i++ {
 		arg := curr.Args[i]
 		dyn := i < len(curr.ArgsIsDynamic) && curr.ArgsIsDynamic[i]
+
 		if arg == "-c" || arg == "-e" || arg == "--eval" {
 			return ""
 		}
+
 		if base == "awk" && arg == "-f" && i+1 < len(curr.Args) {
 			if i+1 < len(curr.ArgsIsDynamic) && curr.ArgsIsDynamic[i+1] {
 				return ""
 			}
+
 			return curr.Args[i+1]
 		}
+
 		if base == "awk" {
 			continue
 		}
+
 		if strings.HasPrefix(arg, "-") {
 			continue
 		}
+
 		if dyn {
 			return ""
 		}
+
 		return arg
 	}
+
 	return ""
 }
 
@@ -1267,6 +1368,7 @@ func (g *Guard) Match(grantTarget string, matchMethod string, cmd ParsedCommand)
 	if grantTarget == "" {
 		return false
 	}
+
 	if grantTarget == "*" {
 		return true
 	}
@@ -1309,10 +1411,13 @@ func (g *Guard) Match(grantTarget string, matchMethod string, cmd ParsedCommand)
 		if len(effectiveArgs) < len(grantArgs) {
 			return false
 		}
+
 		if !slices.Equal(effectiveArgs[:len(grantArgs)], grantArgs) {
-			if rule, ok := g.policy.Rules[effectiveExec]; ok && len(grantArgs) == 1 && findSubcommand(rule, effectiveArgs) == grantArgs[0] {
+			if rule, ok := g.policy.Rules[effectiveExec]; ok && len(grantArgs) == 1 &&
+				findSubcommand(rule, effectiveArgs) == grantArgs[0] {
 				return true
 			}
+
 			return false
 		}
 	}

@@ -81,6 +81,7 @@ func NewSpiller(cfg SpillerConfig) (Spiller, error) {
 		}
 		baseDir = dir
 	}
+
 	if baseDir == "" {
 		return nil, fmt.Errorf("%w: base directory or workspace is required", ErrInvalidConfig)
 	}
@@ -89,18 +90,22 @@ func NewSpiller(cfg SpillerConfig) (Spiller, error) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultSpillMaxBytes
 	}
+
 	maxLines := cfg.MaxLines
 	if maxLines <= 0 {
 		maxLines = DefaultSpillMaxLines
 	}
+
 	headLines := cfg.HeadLines
 	if headLines <= 0 {
 		headLines = DefaultSpillHeadLines
 	}
+
 	tailLines := cfg.TailLines
 	if tailLines <= 0 {
 		tailLines = DefaultSpillTailLines
 	}
+
 	maxDiskBytes := cfg.MaxDiskBytes
 	if maxDiskBytes <= 0 {
 		maxDiskBytes = DefaultSpillMaxDiskBytes
@@ -123,6 +128,7 @@ func WithSpiller(ctx context.Context, s Spiller) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	return context.WithValue(ctx, spillerContextKey{}, s)
 }
 
@@ -132,6 +138,7 @@ func SpillerFrom(ctx context.Context) (Spiller, bool) {
 		return nil, false
 	}
 	s, ok := ctx.Value(spillerContextKey{}).(Spiller)
+
 	return s, ok
 }
 
@@ -141,6 +148,7 @@ func Spill(ctx context.Context, text string) string {
 	if s, ok := SpillerFrom(ctx); ok && s != nil {
 		return s.Spill(ctx, text)
 	}
+
 	return text
 }
 
@@ -150,6 +158,7 @@ func NewSpillWriter(ctx context.Context) SpillWriter {
 	if s, ok := SpillerFrom(ctx); ok && s != nil {
 		return s.NewWriter(ctx)
 	}
+
 	return &nopSpillWriter{}
 }
 
@@ -172,9 +181,11 @@ func NewSafeWriter(w io.WriteCloser) *SafeWriter {
 func (sw *SafeWriter) Write(p []byte) (int, error) {
 	sw.mu.Lock()
 	defer sw.mu.Unlock()
+
 	if sw.closed || sw.w == nil {
 		return len(p), nil
 	}
+
 	return sw.w.Write(p)
 }
 
@@ -184,6 +195,7 @@ func (sw *SafeWriter) Close() {
 	sw.closed = true
 	sw.w = nil
 	sw.mu.Unlock()
+
 	if w != nil {
 		_ = w.Close()
 	}
@@ -198,9 +210,11 @@ type nopSpillWriter struct {
 func (w *nopSpillWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	if w.closed {
 		return 0, os.ErrClosed
 	}
+
 	return w.buf.Write(p)
 }
 
@@ -208,12 +222,14 @@ func (w *nopSpillWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
+
 	return nil
 }
 
 func (w *nopSpillWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	return w.buf.String()
 }
 
@@ -228,6 +244,7 @@ func (w *nopSpillWriter) Path() string {
 func (s *spiller) Spill(ctx context.Context, text string) string {
 	w := s.NewWriter(ctx)
 	_, _ = w.Write([]byte(text))
+
 	return w.String()
 }
 
@@ -235,6 +252,7 @@ func (s *spiller) NewWriter(ctx context.Context) SpillWriter {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	return &spillWriter{
 		ctx: ctx,
 		s:   s,
@@ -266,9 +284,11 @@ func (w *spillWriter) calcLinesLocked() int {
 	if w.totalBytes == 0 {
 		return 0
 	}
+
 	if w.hasLastByte && w.lastByte == '\n' {
 		return w.newlines
 	}
+
 	return w.newlines + 1
 }
 
@@ -279,6 +299,7 @@ func (w *spillWriter) feedHeadLocked(p []byte) {
 			break
 		}
 		w.headBuf.WriteByte(b)
+
 		if b == '\n' {
 			w.headLinesCnt++
 		}
@@ -301,6 +322,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+
 	if w.closed {
 		return 0, os.ErrClosed
 	}
@@ -316,6 +338,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 
 	if !w.spilled {
 		w.mem.Write(p)
+
 		totalLines := w.calcLinesLocked()
 		if w.totalBytes <= w.s.maxBytes && totalLines <= w.s.maxLines {
 			return len(p), nil
@@ -325,10 +348,12 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 		memData := w.mem.Bytes()
 
 		sc, _ := scope.From(w.ctx)
+
 		sessionID := strings.TrimSpace(sc.SessionID)
 		if sessionID == "" {
 			sessionID = "unknown"
 		}
+
 		sessionID = filepath.Base(filepath.Clean(sessionID))
 		if sessionID == "." || sessionID == "/" || sessionID == "" {
 			sessionID = "unknown"
@@ -338,6 +363,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 		if toolCallID == "" {
 			toolCallID = uuid.Must(uuid.NewV7()).String()
 		}
+
 		toolCallID = filepath.Base(filepath.Clean(toolCallID))
 		if toolCallID == "." || toolCallID == "/" || toolCallID == "" {
 			toolCallID = uuid.Must(uuid.NewV7()).String()
@@ -348,6 +374,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 
 		w.s.mu.Lock()
 		candidate := filepath.Join(outDir, toolCallID+".txt")
+
 		f, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
 			w.filePath = candidate
@@ -355,12 +382,15 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 		} else if errors.Is(err, os.ErrExist) {
 			for n := 2; n < 10000; n++ {
 				candidate = filepath.Join(outDir, fmt.Sprintf("%s-%d.txt", toolCallID, n))
+
 				f, err = os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 				if err == nil {
 					w.filePath = candidate
 					w.file = f
+
 					break
 				}
+
 				if !errors.Is(err, os.ErrExist) {
 					break
 				}
@@ -373,6 +403,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 			if w.writtenDisk+toWrite > w.s.maxDiskBytes {
 				toWrite = w.s.maxDiskBytes - w.writtenDisk
 			}
+
 			if toWrite > 0 {
 				nw, _ := w.file.Write(memData[:toWrite])
 				w.writtenDisk += nw
@@ -382,6 +413,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 		w.feedHeadLocked(memData)
 		w.appendTailLocked(memData)
 		w.mem = bytes.Buffer{}
+
 		return len(p), nil
 	}
 
@@ -392,6 +424,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 		if w.writtenDisk+toWrite > w.s.maxDiskBytes {
 			toWrite = w.s.maxDiskBytes - w.writtenDisk
 		}
+
 		if toWrite > 0 {
 			nw, _ := w.file.Write(p[:toWrite])
 			w.writtenDisk += nw
@@ -399,6 +432,7 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 	}
 
 	w.appendTailLocked(p)
+
 	return len(p), nil
 }
 
@@ -406,28 +440,33 @@ func (w *spillWriter) closeLocked() error {
 	if w.closed {
 		return nil
 	}
+
 	w.closed = true
 	if w.file != nil {
 		return w.file.Close()
 	}
+
 	return nil
 }
 
 func (w *spillWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	return w.closeLocked()
 }
 
 func (w *spillWriter) Spilled() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	return w.spilled
 }
 
 func (w *spillWriter) Path() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	return w.filePath
 }
 
@@ -436,6 +475,7 @@ func extractHeadLines(buf []byte, headCount int) (string, bool) {
 		return "", false
 	}
 	linesFound := 0
+
 	for i := range buf {
 		if buf[i] == '\n' {
 			linesFound++
@@ -444,6 +484,7 @@ func extractHeadLines(buf []byte, headCount int) (string, bool) {
 			}
 		}
 	}
+
 	return "", false
 }
 
@@ -453,6 +494,7 @@ func extractTailLines(buf []byte, tailCount int, totalBytes int) (string, bool) 
 	}
 	tailStart := -1
 	linesFound := 0
+
 	idx := len(buf) - 1
 	if idx >= 0 && buf[idx] == '\n' {
 		idx--
@@ -467,6 +509,7 @@ func extractTailLines(buf []byte, tailCount int, totalBytes int) (string, bool) 
 		}
 		idx--
 	}
+
 	if idx < 0 {
 		if totalBytes == len(buf) {
 			linesFound++
@@ -475,9 +518,11 @@ func extractTailLines(buf []byte, tailCount int, totalBytes int) (string, bool) 
 			}
 		}
 	}
+
 	if tailStart == -1 {
 		return "", false
 	}
+
 	return string(buf[tailStart:]), true
 }
 
@@ -489,6 +534,7 @@ func truncateUTF8Start(s string, maxBytes int) string {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
+
 	return s[:cut]
 }
 
@@ -500,6 +546,7 @@ func truncateUTF8End(s string, maxBytes int) string {
 	for start < len(s) && !utf8.RuneStart(s[start]) {
 		start++
 	}
+
 	return s[start:]
 }
 
@@ -520,14 +567,20 @@ func (w *spillWriter) String() string {
 	if headOk && tailOk && totalLines > w.s.headLines+w.s.tailLines && len(headStr)+len(tailStr) <= w.s.maxBytes {
 		omittedLines := totalLines - w.s.headLines - w.s.tailLines
 		omittedBytes := w.totalBytes - len(headStr) - len(tailStr)
+
 		var notice string
 		if w.filePath != "" {
-			notice = fmt.Sprintf("\n... [%d lines (%d bytes) truncated — full output saved to %s. Use view or grep to inspect] ...\n",
-				omittedLines, omittedBytes, w.filePath)
+			notice = fmt.Sprintf(
+				"\n... [%d lines (%d bytes) truncated — full output saved to %s. Use view or grep to inspect] ...\n",
+				omittedLines,
+				omittedBytes,
+				w.filePath,
+			)
 		} else {
 			notice = fmt.Sprintf("\n... [%d lines (%d bytes) truncated] ...\n",
 				omittedLines, omittedBytes)
 		}
+
 		return headStr + notice + tailStr
 	}
 
@@ -535,14 +588,20 @@ func (w *spillWriter) String() string {
 	headBytes := truncateUTF8Start(w.headBuf.String(), half)
 	tailBytes := truncateUTF8End(string(w.tailBuf), half)
 	omittedBytes := w.totalBytes - len(headBytes) - len(tailBytes)
+
 	var notice string
 	if w.filePath != "" {
-		notice = fmt.Sprintf("\n... [%d bytes (%d lines) truncated — full output saved to %s. Use view or grep to inspect] ...\n",
-			omittedBytes, totalLines, w.filePath)
+		notice = fmt.Sprintf(
+			"\n... [%d bytes (%d lines) truncated — full output saved to %s. Use view or grep to inspect] ...\n",
+			omittedBytes,
+			totalLines,
+			w.filePath,
+		)
 	} else {
 		notice = fmt.Sprintf("\n... [%d bytes (%d lines) truncated] ...\n",
 			omittedBytes, totalLines)
 	}
+
 	return headBytes + notice + tailBytes
 }
 
@@ -555,7 +614,17 @@ func TruncateSkillInstructions(rendered, skillPath string) (string, bool) {
 	}
 
 	if strings.TrimSpace(skillPath) != "" {
-		return fmt.Sprintf("%s\n... [skill instructions truncated — use `ls`, `glob`, `grep`, and `view` (with offset) in %s to inspect the skill files and remaining content] ...", head, skillPath), true
+		return fmt.Sprintf(
+			"%s\n... [skill instructions truncated — use `ls`, `glob`, `grep`,"+
+				" and `view` (with offset) in %s to inspect the skill files and remaining content] ...",
+			head,
+			skillPath,
+		), true
 	}
-	return fmt.Sprintf("%s\n... [skill instructions truncated — use `ls`, `glob`, `grep`, and `view` (with offset) to inspect the skill files and remaining content] ...", head), true
+
+	return fmt.Sprintf(
+		"%s\n... [skill instructions truncated — use `ls`, `glob`, `grep`,"+
+			" and `view` (with offset) to inspect the skill files and remaining content] ...",
+		head,
+	), true
 }

@@ -32,6 +32,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+
 	return r.execute()
 }
 
@@ -82,15 +83,19 @@ func newRun(ctx context.Context, opts *Options) (*run, error) {
 	if opts.InputFormat == "" {
 		opts.InputFormat = InputText
 	}
+
 	if opts.OutputFormat == "" {
 		opts.OutputFormat = OutputText
 	}
+
 	if opts.Stdin == nil {
 		opts.Stdin = os.Stdin
 	}
+
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
 	}
+
 	if opts.Stderr == nil {
 		opts.Stderr = os.Stderr
 	}
@@ -124,6 +129,7 @@ func newRun(ctx context.Context, opts *Options) (*run, error) {
 		quit:             make(chan struct{}, 1),
 	}
 	r.w = newTextWriter(opts.Stdout, opts.OutputFormat, opts.OutputFormat == OutputText)
+
 	return r, nil
 }
 
@@ -135,12 +141,15 @@ func (r *run) execute() error {
 	if err := r.connect(); err != nil {
 		return r.fail(err)
 	}
+
 	if err := r.resolveSession(); err != nil {
 		return r.fail(err)
 	}
+
 	if r.opts.InputFormat == InputJSONL {
 		go r.readStdin()
 	}
+
 	if err := r.writeHeader(); err != nil {
 		return r.fail(err)
 	}
@@ -153,6 +162,7 @@ func (r *run) execute() error {
 	if err := r.submitInitial(); err != nil {
 		return r.fail(err)
 	}
+
 	if r.opts.InputFormat != InputJSONL && r.pendingSends == 0 && !r.cancelPending {
 		// A one-shot prompt fully handled client-side (a local-only slash
 		// command): nothing can settle on the daemon, so report immediately.
@@ -168,13 +178,16 @@ func (r *run) connect() error {
 	if err != nil {
 		return fmt.Errorf("connect to daemon: %w", err)
 	}
+
 	for _, n := range notices {
 		r.warn(n)
 	}
+
 	if ws := strings.TrimSpace(r.opts.Workspace); ws != "" {
 		c = c.WithCWD(ws)
 	}
 	r.c = c
+
 	return nil
 }
 
@@ -188,10 +201,12 @@ func (r *run) resolveSession() error {
 		if err != nil {
 			return fmt.Errorf("resolve latest session: %w", err)
 		}
+
 		if latest != nil {
 			id = latest.ID
 		}
 	}
+
 	if id != "" {
 		var (
 			sess *api.Session
@@ -209,28 +224,45 @@ func (r *run) resolveSession() error {
 				return fmt.Errorf("resume session %q: %w", id, err)
 			}
 		}
+
 		if req := r.opts.Config.Sandbox; req != "" && sess.SandboxMode != "" && req != sess.SandboxMode {
-			r.warn(fmt.Sprintf("session %s already runs under the %s sandbox backend; --sandbox %s cannot be applied to an existing session", id, sess.SandboxMode, req))
+			r.warn(
+				fmt.Sprintf(
+					"session %s already runs under the %s sandbox backend; "+
+						"--sandbox %s cannot be applied to an existing session",
+					id,
+					sess.SandboxMode,
+					req,
+				),
+			)
 		}
+
 		if hasMutableConfig(r.opts.Config) {
 			cfg := r.opts.Config
 			cfg.Sandbox = ""
+
 			updated, err := r.c.UpdateSession(r.ctx, id, api.UpdateSessionRequest{
 				Config: cfg,
 				Force:  r.opts.Force,
 			})
 			if err != nil {
 				if apiErr, ok := client.IsCapabilityMismatch(err); ok {
-					return fmt.Errorf("apply session config: %s; pass --force to omit unsupported attachments on future turns", apiErr.Message)
+					return fmt.Errorf(
+						"apply session config: %s; pass --force to omit unsupported attachments on future turns",
+						apiErr.Message,
+					)
 				}
+
 				return fmt.Errorf("apply session config: %w", err)
 			}
 			sess = updated
 		}
 		r.sess = sess
 		r.seedSessionPending(sess)
+
 		return nil
 	}
+
 	if r.opts.Fork {
 		return newUsageError("--fork needs a session to branch: combine it with --session or -c")
 	}
@@ -244,6 +276,7 @@ func (r *run) resolveSession() error {
 	}
 	r.sess = sess
 	r.seedSessionPending(sess)
+
 	return nil
 }
 
@@ -265,6 +298,7 @@ func (r *run) writeHeader() error {
 	if h, err := r.c.Health(r.ctx); err == nil && h != nil {
 		header.DaemonVer = h.Version
 	}
+
 	return r.w.begin(header)
 }
 
@@ -275,6 +309,7 @@ func (r *run) startWatcher() {
 	r.started = time.Now()
 	r.startCursor = cursor
 	r.rebindMainWatch()
+
 	for i := range r.sess.Subagents {
 		r.ensureSubagentWatcher(&r.sess.Subagents[i])
 	}
@@ -290,6 +325,7 @@ func (r *run) rebindMainWatch() {
 	}
 	sessionID := r.sess.ID
 	watchCtx, cancel := context.WithCancel(r.ctx)
+
 	r.watchCancel = cancel
 	go r.watch(watchCtx, sessionID, r.startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
 }
@@ -309,18 +345,21 @@ func (r *run) ensureSubagentWatcher(sub *api.Session) {
 	}
 
 	r.watchMu.Lock()
+
 	r.knownSubs[subID] = struct{}{}
 	if sessionQuiescent(sub) && len(sub.PendingPermissions) == 0 &&
 		len(sub.PendingQuestions) == 0 && len(sub.PendingPlanReviews) == 0 {
 		r.watchMu.Unlock()
 		return
 	}
+
 	if w, exists := r.watchedSubs[subID]; exists {
 		w.rearm = true
 		if w.stopIdle != nil {
 			w.stopIdle()
 		}
 		r.watchMu.Unlock()
+
 		return
 	}
 	w := &subWatcher{}
@@ -366,6 +405,7 @@ func (r *run) watch(parentCtx context.Context, id, since string, topics ...strin
 		}
 
 		r.watchMu.Lock()
+
 		w := r.watchedSubs[id]
 		if w != nil {
 			w.rearm = false
@@ -376,6 +416,7 @@ func (r *run) watch(parentCtx context.Context, id, since string, topics ...strin
 		armIdle := func(delay time.Duration) {
 			r.watchMu.Lock()
 			disarmIdleLocked()
+
 			if w == nil || !w.rearm {
 				idleTimer = time.AfterFunc(delay, cancel)
 			}
@@ -404,6 +445,7 @@ func (r *run) watch(parentCtx context.Context, id, since string, topics ...strin
 
 		r.watchMu.Lock()
 		disarmIdleLocked()
+
 		if w != nil {
 			w.stopIdle = nil
 		}
@@ -422,37 +464,45 @@ func (r *run) watchLoop(ctx context.Context, id string, since *string, onEvent f
 	var err error
 	for attempt := 0; attempt <= streamReconnectAttempts; attempt++ {
 		err = errors.New("event stream ended")
+
 		for ev, streamErr := range r.c.Watch(ctx, *since, topics...) {
 			if streamErr != nil {
 				err = streamErr
 				break
 			}
+
 			if ev.ID != "" {
 				if ev.ID != *since {
 					attempt = 0
 				}
 				*since = ev.ID
 			}
+
 			select {
 			case r.events <- ev:
 			case <-ctx.Done():
 				return
 			}
+
 			if onEvent != nil {
 				onEvent(ev)
 			}
 		}
+
 		if ctx.Err() != nil {
 			return
 		}
+
 		if client.IsNeedSync(err) {
 			next := client.NewCursor()
+
 			req := snapshotRequest{id, make(chan error, 1)}
 			select {
 			case r.resync <- req:
 			case <-ctx.Done():
 				return
 			}
+
 			select {
 			case err = <-req.done:
 				if err != nil {
@@ -462,17 +512,20 @@ func (r *run) watchLoop(ctx context.Context, id string, since *string, onEvent f
 			case <-ctx.Done():
 				return
 			}
+
 			if err != nil {
 				break
 			}
 			err = fmt.Errorf("replay repeatedly evicted: %w", client.ErrNeedSync)
 		}
+
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+
 	select {
 	case r.streamErr <- err:
 	case <-ctx.Done():
@@ -482,73 +535,112 @@ func (r *run) watchLoop(ctx context.Context, id string, since *string, onEvent f
 func (r *run) reconcile(id string) (bool, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, settleFetchTimeout)
 	defer cancel()
+
 	sess, err := r.c.GetSession(ctx, id)
 	if err != nil {
 		return false, err
 	}
+
 	entries, err := r.c.Timeline(ctx, id)
 	if err != nil {
 		return false, err
 	}
+
 	if id != r.sess.ID && sess.ParentID != r.sess.ID {
 		return false, nil
 	}
 	var terminal string
 	topic := api.SessionStreamTopic(id)
+
 	for _, entry := range entries {
 		if entry.CreatedAt.Before(r.started) || r.seenEntries[entry.ID] {
 			continue
 		}
+
 		if entry.TurnCompleted != nil {
 			terminal = entry.TurnCompleted.Status
 		} else if entry.Kind == api.TimelineKindInterrupted {
 			terminal = api.TurnStatusCanceled
 		}
-		if msg := entry.Message; msg != nil && msg.Role == api.RoleAssistant && id == r.sess.ID && r.opts.OutputFormat == OutputText {
+
+		if msg := entry.Message; msg != nil && msg.Role == api.RoleAssistant && id == r.sess.ID &&
+			r.opts.OutputFormat == OutputText {
 			text := messageText(msg)
 			if draft := r.tracker.streamed[msg.ID]; draft != nil {
 				text = strings.TrimPrefix(text, draft.String())
 			}
+
 			if err := r.w.delta(msg.ID, text); err != nil {
 				return false, err
 			}
 		}
-		r.handleEvent(api.Event{Topic: topic, Type: api.EventEntryAdded, Payload: api.EntryAddedEvent{SessionID: id, Entry: entry}})
+		r.handleEvent(
+			api.Event{
+				Topic:   topic,
+				Type:    api.EventEntryAdded,
+				Payload: api.EntryAddedEvent{SessionID: id, Entry: entry},
+			},
+		)
 	}
+
 	if r.opts.Interactive() {
 		r.emitPendingElicitations(sess, id == r.sess.ID)
 	}
-	if r.handleSessionLifecycleEvent(api.Event{Topic: api.TopicSessions, Type: api.EventSessionUpdated, Payload: api.SessionUpdatedEvent{Session: *sess}}) {
+
+	if r.handleSessionLifecycleEvent(
+		api.Event{
+			Topic:   api.TopicSessions,
+			Type:    api.EventSessionUpdated,
+			Payload: api.SessionUpdatedEvent{Session: *sess},
+		},
+	) {
 		return true, nil
 	}
+
 	if id != r.sess.ID || r.pendingSends == 0 && !r.cancelPending || !sessionQuiescent(sess) {
 		return false, nil
 	}
+
 	if terminal == api.TurnStatusFailed {
 		const msg = "turn failed during event stream interruption"
 		if r.opts.Interactive() {
-			if err := r.w.event(api.Event{Topic: topic, Type: api.EventError, Payload: api.ErrorEvent{SessionID: id, Error: msg}}); err != nil {
+			if err := r.w.event(
+				api.Event{Topic: topic, Type: api.EventError, Payload: api.ErrorEvent{SessionID: id, Error: msg}},
+			); err != nil {
 				r.warn(fmt.Sprintf("write event: %v", err))
 			}
 		}
 		r.lastStatus, r.lastError = api.ExecResultFailed, msg
 		r.pendingSends, r.cancelPending = 0, false
+
 		return !r.opts.Interactive(), nil
 	}
+
 	if terminal == api.TurnStatusCanceled || r.cancelPending {
 		if r.opts.Interactive() {
-			if err := r.w.event(api.Event{Topic: topic, Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: id, Status: api.StatusIdle}}); err != nil {
+			if err := r.w.event(
+				api.Event{
+					Topic:   topic,
+					Type:    api.EventStatusChanged,
+					Payload: api.StatusChangedEvent{SessionID: id, Status: api.StatusIdle},
+				},
+			); err != nil {
 				r.warn(fmt.Sprintf("write event: %v", err))
 			}
 		}
 		r.cancelPending = true
+
 		return r.completeTurn(), nil
 	}
+
 	if r.opts.Interactive() {
-		if err := r.w.event(api.Event{Topic: topic, Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: id}}); err != nil {
+		if err := r.w.event(
+			api.Event{Topic: topic, Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: id}},
+		); err != nil {
 			r.warn(fmt.Sprintf("write event: %v", err))
 		}
 	}
+
 	return r.completeTurn(), nil
 }
 
@@ -557,6 +649,7 @@ func (r *run) emitPendingElicitations(sess *api.Session, includeSubagents bool) 
 		return
 	}
 	r.emitSingleSessionPendingElicitations(sess)
+
 	if includeSubagents {
 		for i := range sess.Subagents {
 			r.emitSingleSessionPendingElicitations(&sess.Subagents[i])
@@ -567,11 +660,13 @@ func (r *run) emitPendingElicitations(sess *api.Session, includeSubagents bool) 
 func (r *run) emitSingleSessionPendingElicitations(sess *api.Session) {
 	topic := api.SessionStreamTopic(sess.ID)
 	var perms []api.PermissionRequest
+
 	for _, req := range sess.PendingPermissions {
 		if req.ID == "" || r.permOwners[req.ID] == "" {
 			perms = append(perms, req)
 		}
 	}
+
 	if len(perms) > 0 {
 		r.handleEvent(api.Event{
 			Topic:   topic,
@@ -580,11 +675,13 @@ func (r *run) emitSingleSessionPendingElicitations(sess *api.Session) {
 		})
 	}
 	var questions []api.QuestionRequest
+
 	for _, req := range sess.PendingQuestions {
 		if req.ID == "" || r.questionOwners[req.ID] == "" {
 			questions = append(questions, req)
 		}
 	}
+
 	if len(questions) > 0 {
 		r.handleEvent(api.Event{
 			Topic:   topic,
@@ -593,11 +690,13 @@ func (r *run) emitSingleSessionPendingElicitations(sess *api.Session) {
 		})
 	}
 	var reviews []api.PlanReviewRequest
+
 	for _, req := range sess.PendingPlanReviews {
 		if req.ID == "" || r.planReviewOwners[req.ID] == "" {
 			reviews = append(reviews, req)
 		}
 	}
+
 	if len(reviews) > 0 {
 		r.handleEvent(api.Event{
 			Topic:   topic,
@@ -611,6 +710,7 @@ func (r *run) isWatchedSubagent(id string) bool {
 	r.watchMu.Lock()
 	_, ok := r.watchedSubs[id]
 	r.watchMu.Unlock()
+
 	return ok
 }
 
@@ -618,6 +718,7 @@ func (r *run) isKnownSubagent(id string) bool {
 	r.watchMu.Lock()
 	_, ok := r.knownSubs[id]
 	r.watchMu.Unlock()
+
 	return ok
 }
 
@@ -631,6 +732,7 @@ func (r *run) forgetSubagent(id string) {
 // Ctrl-C settles as a cancellation instead of killing the process mid-frame.
 func (r *run) watchSignals() func() {
 	sigCtx, stop := signal.NotifyContext(r.ctx, os.Interrupt, syscall.SIGTERM)
+
 	go func() {
 		select {
 		case <-sigCtx.Done():
@@ -641,6 +743,7 @@ func (r *run) watchSignals() func() {
 		case <-r.ctx.Done():
 		}
 	}()
+
 	return stop
 }
 
@@ -651,18 +754,22 @@ func (r *run) submitInitial() error {
 		if strings.TrimSpace(r.opts.Prompt) == "" {
 			return nil
 		}
+
 		return r.submit(r.opts.Prompt, r.opts.Prompt)
 	}
+
 	content := composePrompt(r.opts.StdinText, r.opts.Prompt)
 	if strings.TrimSpace(content) == "" {
 		return newUsageError("no prompt: pass a prompt, pipe stdin, or use --input-format jsonl")
 	}
+
 	return r.submit(content, r.opts.Prompt)
 }
 
 // composePrompt prepends piped stdin content to the prompt as context.
 func composePrompt(stdinText, prompt string) string {
 	stdinText = strings.TrimRight(stdinText, "\n")
+
 	prompt = strings.TrimSpace(prompt)
 	switch {
 	case stdinText == "":
@@ -682,17 +789,21 @@ func (r *run) submit(text, userText string) error {
 	if trimmed == "" {
 		return nil
 	}
+
 	if handled, err := r.localCommand(trimmed); handled {
 		if err != nil {
 			if r.opts.Interactive() || r.opts.OutputFormat == OutputJSONL {
 				r.reportCommand(trimmed, "", err)
 			}
+
 			if !r.opts.Interactive() {
 				return err
 			}
 		}
+
 		return nil
 	}
+
 	return r.sendPrompt(trimmed, userText)
 }
 
@@ -703,6 +814,7 @@ func (r *run) sendPrompt(trimmed, userText string) error {
 	} else if strings.TrimSpace(userText) != "" {
 		req.Attachments = r.resolveMentions(userText, nil)
 	}
+
 	r.pendingSends++
 	if err := r.c.Send(r.ctx, r.sess.ID, req); err != nil {
 		r.pendingSends--
@@ -710,8 +822,10 @@ func (r *run) sendPrompt(trimmed, userText string) error {
 			r.reportCommand(trimmed, "", err)
 			return nil
 		}
+
 		return err
 	}
+
 	return nil
 }
 
@@ -727,6 +841,7 @@ func (r *run) resolveMentions(userText string, existing []api.Attachment) []api.
 func (r *run) loop() int {
 	stdinOpen := r.opts.InputFormat == InputJSONL
 	quitRequested := false
+
 	var actions <-chan api.ExecInputFrame
 	if stdinOpen {
 		actions = r.actions
@@ -745,13 +860,16 @@ func (r *run) loop() int {
 					return r.exitCode()
 				}
 				quitRequested = true
+
 				continue
 			}
+
 			return r.exitCode()
 
 		case req := <-r.resync:
 			stop, err := r.reconcile(req.sessionID)
 			req.done <- err
+
 			if stop || err == nil && (!stdinOpen || quitRequested) && r.pendingSends == 0 && !r.cancelPending {
 				return r.exitCode()
 			}
@@ -759,6 +877,7 @@ func (r *run) loop() int {
 		case err := <-r.streamErr:
 			r.lastStatus = api.ExecResultFailed
 			r.lastError = fmt.Sprintf("session stream lost: %v", err)
+
 			return r.exitCode()
 
 		case <-r.interrupt:
@@ -768,9 +887,11 @@ func (r *run) loop() int {
 			if r.handleEvent(ev) {
 				return r.exitCode()
 			}
+
 			if quitRequested && r.pendingSends == 0 && !r.cancelPending {
 				return r.exitCode()
 			}
+
 			if !stdinOpen && r.pendingSends == 0 && !r.cancelPending {
 				// Input is closed and the last turn settled: nothing left
 				// to wait for.
@@ -781,11 +902,14 @@ func (r *run) loop() int {
 			if frame.Type == api.ExecInputClose {
 				stdinOpen = false
 				actions = nil
+
 				if r.pendingSends == 0 && !r.cancelPending {
 					return r.exitCode()
 				}
+
 				continue
 			}
+
 			if err := r.applyFrame(frame); err != nil {
 				if r.opts.OutputFormat == OutputJSONL {
 					r.reportCommand(string(frame.Type), "", err)
@@ -810,6 +934,7 @@ func (r *run) handleEvent(ev api.Event) bool {
 		}
 		r.seenEntries[p.Entry.ID] = true
 	}
+
 	if err := r.w.event(ev); err != nil {
 		r.warn(fmt.Sprintf("write event: %v", err))
 	}
@@ -817,6 +942,7 @@ func (r *run) handleEvent(ev api.Event) bool {
 	isRoot := ev.Topic == api.SessionStreamTopic(r.sess.ID)
 	if isRoot {
 		r.tracker.observe(ev)
+
 		if r.opts.OutputFormat == OutputText {
 			switch p := ev.Payload.(type) {
 			case api.ChunkEvent:
@@ -838,23 +964,29 @@ func (r *run) handleEvent(ev api.Event) bool {
 	switch p := ev.Payload.(type) {
 	case api.PermissionRequestedEvent:
 		r.recordPermissionOwners(p.SessionID, p.Permissions)
+
 		if !r.opts.Interactive() && len(p.Permissions) > 0 {
 			r.guardReason = permissionSummary(p.Permissions)
 			r.settleNeedsInput()
+
 			return true
 		}
 	case api.QuestionRequestedEvent:
 		r.recordQuestionOwners(p.SessionID, p.Questions)
+
 		if !r.opts.Interactive() && len(p.Questions) > 0 {
 			r.guardReason = questionSummary(p.Questions)
 			r.settleNeedsInput()
+
 			return true
 		}
 	case api.PlanReviewRequestedEvent:
 		r.recordPlanReviewOwners(p.SessionID, p.PlanReviews)
+
 		if !r.opts.Interactive() && len(p.PlanReviews) > 0 {
 			r.guardReason = planReviewSummary(p.PlanReviews)
 			r.settleNeedsInput()
+
 			return true
 		}
 	case api.ErrorEvent:
@@ -865,6 +997,7 @@ func (r *run) handleEvent(ev api.Event) bool {
 		r.cancelPending = false
 		r.lastStatus = api.ExecResultFailed
 		r.lastError = p.Error
+
 		return !r.opts.Interactive()
 	case api.CompletedEvent:
 		if !isRoot {
@@ -876,20 +1009,24 @@ func (r *run) handleEvent(ev api.Event) bool {
 		if !r.quiescent() {
 			return false
 		}
+
 		return r.completeTurn()
 	case api.StatusChangedEvent:
 		if !isRoot {
 			return false
 		}
+
 		if r.cancelPending && p.Status == api.StatusIdle {
 			// A canceled turn never emits completed; the idle transition is
 			// its terminal signal.
 			r.cancelPending = false
 			r.pendingSends = 0
 			r.lastStatus = api.ExecResultCanceled
+
 			return !r.opts.Interactive()
 		}
 	}
+
 	return false
 }
 
@@ -902,6 +1039,7 @@ func (r *run) completeTurn() bool {
 		r.lastStatus = api.ExecResultCompleted
 		r.lastError = ""
 	}
+
 	r.turnsDone++
 	if r.opts.MaxTurns > 0 && r.turnsDone >= r.opts.MaxTurns {
 		// The cap stops the run after this turn: no further input.
@@ -910,6 +1048,7 @@ func (r *run) completeTurn() bool {
 		default:
 		}
 	}
+
 	return !r.opts.Interactive()
 }
 
@@ -922,35 +1061,44 @@ func (r *run) handleSessionLifecycleEvent(ev api.Event) bool {
 		if p.Session.ID != r.sess.ID && p.Session.ParentID != r.sess.ID {
 			return false
 		}
+
 		if err := r.w.event(ev); err != nil {
 			r.warn(fmt.Sprintf("write event: %v", err))
 		}
 		r.seedSingleSessionPending(&p.Session)
+
 		if p.Session.ParentID == r.sess.ID {
 			r.ensureSubagentWatcher(&p.Session)
 		}
+
 		return r.checkNonInteractiveSession(&p.Session)
 
 	case api.SessionUpdatedEvent:
 		if p.Session.ID != r.sess.ID && p.Session.ParentID != r.sess.ID {
 			return false
 		}
+
 		if err := r.w.event(ev); err != nil {
 			r.warn(fmt.Sprintf("write event: %v", err))
 		}
+
 		if p.Session.ID == r.sess.ID {
 			r.sess = &p.Session
 			r.seedSessionPending(&p.Session)
+
 			for i := range p.Session.Subagents {
 				r.ensureSubagentWatcher(&p.Session.Subagents[i])
+
 				if r.checkNonInteractiveSession(&p.Session.Subagents[i]) {
 					return true
 				}
 			}
+
 			return r.checkNonInteractiveSession(&p.Session)
 		}
 		r.seedSingleSessionPending(&p.Session)
 		r.ensureSubagentWatcher(&p.Session)
+
 		return r.checkNonInteractiveSession(&p.Session)
 
 	case api.SessionDeletedEvent:
@@ -958,10 +1106,12 @@ func (r *run) handleSessionLifecycleEvent(ev api.Event) bool {
 			return false
 		}
 		r.forgetSubagent(p.SessionID)
+
 		if err := r.w.event(ev); err != nil {
 			r.warn(fmt.Sprintf("write event: %v", err))
 		}
 	}
+
 	return false
 }
 
@@ -969,21 +1119,28 @@ func (r *run) checkNonInteractiveSession(sess *api.Session) bool {
 	if r.opts.Interactive() || sess == nil {
 		return false
 	}
+
 	if len(sess.PendingPermissions) > 0 {
 		r.guardReason = permissionSummary(sess.PendingPermissions)
 		r.settleNeedsInput()
+
 		return true
 	}
+
 	if len(sess.PendingQuestions) > 0 {
 		r.guardReason = questionSummary(sess.PendingQuestions)
 		r.settleNeedsInput()
+
 		return true
 	}
+
 	if len(sess.PendingPlanReviews) > 0 {
 		r.guardReason = planReviewSummary(sess.PendingPlanReviews)
 		r.settleNeedsInput()
+
 		return true
 	}
+
 	return false
 }
 
@@ -992,6 +1149,7 @@ func (r *run) seedSessionPending(sess *api.Session) {
 		return
 	}
 	r.seedSingleSessionPending(sess)
+
 	for i := range sess.Subagents {
 		r.seedSingleSessionPending(&sess.Subagents[i])
 	}
@@ -1007,10 +1165,12 @@ func (r *run) recordPermissionOwners(sessionID string, reqs []api.PermissionRequ
 	if sessionID == "" {
 		return
 	}
+
 	for _, req := range reqs {
 		if req.ID != "" {
 			r.permOwners[req.ID] = sessionID
 		}
+
 		if req.ToolCallID != "" {
 			r.permOwners["call:"+req.ToolCallID] = sessionID
 		}
@@ -1021,10 +1181,12 @@ func (r *run) recordQuestionOwners(sessionID string, reqs []api.QuestionRequest)
 	if sessionID == "" {
 		return
 	}
+
 	for _, req := range reqs {
 		if req.ID != "" {
 			r.questionOwners[req.ID] = sessionID
 		}
+
 		if req.ToolCallID != "" {
 			r.questionOwners["call:"+req.ToolCallID] = sessionID
 		}
@@ -1037,11 +1199,13 @@ func (r *run) permissionSessionID(dec *api.PermissionDecision) string {
 			return sid
 		}
 	}
+
 	if dec.ToolCallID != "" {
 		if sid, ok := r.permOwners["call:"+dec.ToolCallID]; ok {
 			return sid
 		}
 	}
+
 	return ""
 }
 
@@ -1051,11 +1215,13 @@ func (r *run) questionSessionID(resp *api.QuestionResponse) string {
 			return sid
 		}
 	}
+
 	if resp.ToolCallID != "" {
 		if sid, ok := r.questionOwners["call:"+resp.ToolCallID]; ok {
 			return sid
 		}
 	}
+
 	return ""
 }
 
@@ -1063,10 +1229,12 @@ func (r *run) recordPlanReviewOwners(sessionID string, reqs []api.PlanReviewRequ
 	if sessionID == "" {
 		return
 	}
+
 	for _, req := range reqs {
 		if req.ID != "" {
 			r.planReviewOwners[req.ID] = sessionID
 		}
+
 		if req.ToolCallID != "" {
 			r.planReviewOwners["call:"+req.ToolCallID] = sessionID
 		}
@@ -1079,11 +1247,13 @@ func (r *run) planReviewSessionID(dec *api.PlanReviewDecision) string {
 			return sid
 		}
 	}
+
 	if dec.ToolCallID != "" {
 		if sid, ok := r.planReviewOwners["call:"+dec.ToolCallID]; ok {
 			return sid
 		}
 	}
+
 	return ""
 }
 
@@ -1094,11 +1264,13 @@ func (r *run) planReviewSessionID(dec *api.PlanReviewDecision) string {
 func (r *run) quiescent() bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), settleFetchTimeout)
 	defer cancel()
+
 	sess, err := r.c.GetSession(ctx, r.sess.ID)
 	if err != nil || sess == nil {
 		return true
 	}
 	r.sess = sess
+
 	return sessionQuiescent(sess)
 }
 
@@ -1112,6 +1284,7 @@ func hasRunningSubagents(subs []api.Session) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -1122,10 +1295,12 @@ func (r *run) requestCancel() {
 		return
 	}
 	r.cancelPending = true
+
 	sessionID := r.sess.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
 		defer cancel()
+
 		if err := r.c.Cancel(ctx, sessionID); err != nil && !errors.Is(err, context.Canceled) {
 			r.warn(fmt.Sprintf("cancel: %v", err))
 		}
@@ -1176,10 +1351,12 @@ func (r *run) finish(code int) error {
 	}
 
 	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), settleFetchTimeout)
+
 	usage, err := r.c.SessionUsage(fetchCtx, r.sess.ID)
 	if err == nil {
 		res.Usage = &usage
 	}
+
 	changes, err := r.c.Changes(fetchCtx, r.sess.ID)
 	if err == nil {
 		res.Changes = changes
@@ -1211,6 +1388,7 @@ func (r *run) finish(code int) error {
 			r.warn(res.Error)
 			return &ExitCodeError{Code: ExitError, Err: errors.New(res.Error)}
 		}
+
 		return &ExitCodeError{Code: ExitError, Err: errors.New("run failed")}
 	}
 }
@@ -1222,6 +1400,7 @@ func (r *run) fail(err error) error {
 		r.warn(err.Error())
 		return &ExitCodeError{Code: ExitUsage, Err: err}
 	}
+
 	if (r.opts.OutputFormat == OutputJSON || r.opts.OutputFormat == OutputJSONL) && r.c != nil && r.sess != nil {
 		_ = r.w.finish(api.ExecResult{
 			SessionID: r.sess.ID,
@@ -1231,6 +1410,7 @@ func (r *run) fail(err error) error {
 		})
 	}
 	r.warn(err.Error())
+
 	return &ExitCodeError{Code: ExitError, Err: err}
 }
 
@@ -1259,6 +1439,7 @@ func permissionSummary(reqs []api.PermissionRequest) string {
 		}
 		parts = append(parts, label)
 	}
+
 	return fmt.Sprintf("run needs a permission decision it cannot answer: %s", strings.Join(parts, "; "))
 }
 
@@ -1272,6 +1453,7 @@ func questionSummary(reqs []api.QuestionRequest) string {
 		}
 		parts = append(parts, label)
 	}
+
 	return fmt.Sprintf("run needs an answer it cannot provide: %s", strings.Join(parts, "; "))
 }
 
@@ -1285,5 +1467,6 @@ func planReviewSummary(reqs []api.PlanReviewRequest) string {
 			parts = append(parts, "Review plan")
 		}
 	}
+
 	return fmt.Sprintf("run needs a plan review decision it cannot provide: %s", strings.Join(parts, "; "))
 }

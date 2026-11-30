@@ -30,6 +30,7 @@ func (b *BestRank) Consider(tier, score int, ok bool) {
 	if !ok {
 		return
 	}
+
 	if !b.ok || tier < b.tier || (tier == b.tier && score < b.score) {
 		b.tier = tier
 		b.score = score
@@ -46,20 +47,25 @@ func (b BestRank) Result() (tier, score int, ok bool) {
 // Levenshtein returns the rune-wise Levenshtein edit distance between a and b.
 func Levenshtein(a, b string) int {
 	ra := []rune(a)
+
 	rb := []rune(b)
 	if len(ra) == 0 {
 		return len(rb)
 	}
+
 	if len(rb) == 0 {
 		return len(ra)
 	}
 	prev := make([]int, len(rb)+1)
 	curr := make([]int, len(rb)+1)
+
 	for j := range prev {
 		prev[j] = j
 	}
+
 	for i, ca := range ra {
 		curr[0] = i + 1
+
 		for j, cb := range rb {
 			cost := 1
 			if ca == cb {
@@ -69,6 +75,7 @@ func Levenshtein(a, b string) int {
 		}
 		prev, curr = curr, prev
 	}
+
 	return prev[len(rb)]
 }
 
@@ -80,6 +87,7 @@ func DefaultEditThreshold(query, target string) int {
 	if n <= 0 {
 		return 0
 	}
+
 	return max(1, n/3)
 }
 
@@ -91,27 +99,34 @@ func DefaultEditThreshold(query, target string) int {
 //     (score = Levenshtein(q, t)); pass maxDist < 0 to disable edit-distance matching.
 func RankMatch(query, target string, maxDist int) (tier, score int, ok bool) {
 	q := strings.ToLower(strings.TrimSpace(query))
+
 	t := strings.ToLower(strings.TrimSpace(target))
 	if q == "" || t == "" {
 		return 0, 0, false
 	}
+
 	if q == t {
 		return 0, 0, true
 	}
+
 	if strings.Contains(t, q) {
 		return 1, Levenshtein(q, t), true
 	}
+
 	if maxDist < 0 {
 		return 0, 0, false
 	}
 	ql := utf8.RuneCountInString(q)
+
 	tl := utf8.RuneCountInString(t)
 	if max(ql, tl)-min(ql, tl) > max(2, min(ql, tl)/2) {
 		return 0, 0, false
 	}
+
 	if dist := Levenshtein(q, t); dist <= maxDist {
 		return 2, dist, true
 	}
+
 	return 0, 0, false
 }
 
@@ -119,7 +134,12 @@ func RankMatch(query, target string, maxDist int) (tier, score int, ok bool) {
 // them by ascending (tier, score, key(item)). If limit > 0, the returned slice
 // is capped to limit elements; total always reports the full match count prior
 // to truncation.
-func RankBy[T any](items []T, limit int, key func(T) string, match func(T) (tier, score int, ok bool)) (ranked []T, total int) {
+func RankBy[T any](
+	items []T,
+	limit int,
+	key func(T) string,
+	match func(T) (tier, score int, ok bool),
+) (ranked []T, total int) {
 	type entry struct {
 		item  T
 		key   string
@@ -127,6 +147,7 @@ func RankBy[T any](items []T, limit int, key func(T) string, match func(T) (tier
 		score int
 	}
 	var matched []entry
+
 	for _, it := range items {
 		tier, score, ok := match(it)
 		if !ok {
@@ -143,22 +164,28 @@ func RankBy[T any](items []T, limit int, key func(T) string, match func(T) (tier
 		if a.tier != b.tier {
 			return a.tier - b.tier
 		}
+
 		if a.score != b.score {
 			return a.score - b.score
 		}
+
 		return strings.Compare(a.key, b.key)
 	})
+
 	total = len(matched)
 	if limit > 0 && len(matched) > limit {
 		matched = matched[:limit]
 	}
+
 	if len(matched) == 0 {
 		return nil, 0
 	}
+
 	out := make([]T, len(matched))
 	for i, e := range matched {
 		out[i] = e.item
 	}
+
 	return out, total
 }
 
@@ -168,6 +195,7 @@ func TopClosestIDs(matches []ClosestMatch, limit int) []string {
 	if len(matches) == 0 || limit <= 0 {
 		return nil
 	}
+
 	bestByID := make(map[string]ClosestMatch, len(matches))
 	for _, m := range matches {
 		prev, exists := bestByID[m.ID]
@@ -175,6 +203,7 @@ func TopClosestIDs(matches []ClosestMatch, limit int) []string {
 			bestByID[m.ID] = m
 		}
 	}
+
 	unique := make([]ClosestMatch, 0, len(bestByID))
 	for _, m := range bestByID {
 		unique = append(unique, m)
@@ -183,10 +212,12 @@ func TopClosestIDs(matches []ClosestMatch, limit int) []string {
 		func(m ClosestMatch) string { return m.ID },
 		func(m ClosestMatch) (int, int, bool) { return m.Tier, m.Score, true },
 	)
+
 	out := make([]string, len(ranked))
 	for i, m := range ranked {
 		out[i] = m.ID
 	}
+
 	return out
 }
 
@@ -203,6 +234,7 @@ func SuggestClosestStrings(query string, targets []string, limit int) []string {
 			return RankMatch(q, target, DefaultEditThreshold(q, target))
 		},
 	)
+
 	return ranked
 }
 
@@ -212,9 +244,11 @@ func FormatDidYouMean(suggestions []string) string {
 	if len(suggestions) == 0 {
 		return ""
 	}
+
 	quoted := make([]string, len(suggestions))
 	for i, s := range suggestions {
 		quoted[i] = fmt.Sprintf("%q", s)
 	}
+
 	return fmt.Sprintf(" (did you mean %s?)", strings.Join(quoted, ", "))
 }

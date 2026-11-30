@@ -113,6 +113,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 	lastResolved := kitex.UseRef(lastCompletion{})
 
 	var request autocomplete.Request
+
 	var matchErr error
 	if opts.Engine != nil && !opts.Disabled {
 		request, matchErr = opts.Engine.Match(opts.Value, opts.Cursor)
@@ -123,6 +124,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 	var span completionSpan
 	var activeKey completionKey
 	var queryKey completionQueryKey
+
 	if enabled {
 		span = completionSpan{
 			Engine:  engineID,
@@ -145,6 +147,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 
 	scope := kitex.UseMemo(func() *completionScope {
 		ctx, cancel := context.WithCancel(context.Background())
+
 		return &completionScope{
 			ID:      completionSequence.Add(1),
 			Context: ctx,
@@ -160,6 +163,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		if selection().Index != 0 && selection().Key != key {
 			setSelection(completionSelection{})
 		}
+
 		if dismissal().Active && dismissal().Key != key {
 			setDismissal(completionDismissal{})
 		}
@@ -168,10 +172,12 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 	query := wind.Use(queryKey, func(ctx context.Context, key completionQueryKey) *promise.Promise[completionResponse] {
 		return promise.Wrap(func(ctx context.Context) (completionResponse, error) {
 			ctx, cancel := context.WithCancel(ctx)
+
 			stop := context.AfterFunc(scope.Context, cancel)
 			defer stop()
 			defer cancel()
 			result, err := opts.Engine.Complete(ctx, key.Value, key.Cursor)
+
 			return completionResponse{Key: key, Result: result}, err
 		})(ctx)
 	}, wind.Options{Enabled: enabled, StaleTime: autocompleteCacheStaleTime})
@@ -179,6 +185,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 	loading := enabled && (query.IsLoading || query.IsFetching || query.Data.Key != queryKey && query.Error == nil)
 	result := query.Data.Result
 	hasPriorInSpan := false
+
 	if enabled && query.Data.Key == queryKey && !loading && query.Error == nil {
 		lastResolved.Current = lastCompletion{
 			Valid:      true,
@@ -187,22 +194,28 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		}
 	} else if query.Data.Key != queryKey {
 		result = autocomplete.Result{Request: request}
-		if prev := lastResolved.Current; enabled && matchErr == nil && query.Error == nil && prev.Valid && prev.Span == span {
+
+		if prev := lastResolved.Current; enabled && matchErr == nil && query.Error == nil && prev.Valid &&
+			prev.Span == span {
 			hasPriorInSpan = true
+
 			if len(prev.Candidates) > 0 {
 				result.Candidates = prev.Candidates
 			}
 		}
 	}
 	count := len(result.Candidates)
+
 	selected := 0
 	if current := selection(); current.Key == key {
 		selected = min(current.Index, max(0, count-1))
 	}
+
 	err := matchErr
 	if err == nil && enabled {
 		err = query.Error
 	}
+
 	if local := applyError(); err == nil && local.Key == key {
 		err = local.Err
 	}
@@ -215,13 +228,16 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 			return false
 		}
 		current := selection()
+
 		index := selected
 		if current.Key == key {
 			index = min(current.Index, count-1)
 		}
 		setSelection(completionSelection{Key: key, Index: max(0, min(index+delta, count-1))})
+
 		return true
 	}
+
 	return AutocompleteState{
 		Result: result, Selected: selected, IsOpen: open, IsLoading: loading, Error: err,
 		Up:   func() bool { return move(-1) },
@@ -231,6 +247,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 				return false
 			}
 			setDismissal(completionDismissal{Key: key, Active: true})
+
 			return true
 		},
 		Accept: func() (AutocompleteEdit, error) {
@@ -238,24 +255,29 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 			if current := selection(); current.Key == key {
 				index = min(current.Index, max(0, count-1))
 			}
+
 			if !open || loading || err != nil {
 				return AutocompleteEdit{}, autocomplete.ErrInvalidSelection
 			}
+
 			value, cursor, err := result.Apply(index)
 			if err != nil {
 				setApplyError(completionError{Key: key, Err: err})
 				return AutocompleteEdit{}, err
 			}
+
 			next, err := opts.Engine.Match(value, cursor)
 			if err != nil {
 				setApplyError(completionError{Key: key, Err: err})
 				return AutocompleteEdit{}, err
 			}
+
 			if next.Source == request.Source && next.Trigger == request.Trigger {
 				setDismissal(completionDismissal{
 					Key: completionKey{Engine: engineID, Value: value, Cursor: cursor}, Active: true,
 				})
 			}
+
 			return AutocompleteEdit{Value: value, Cursor: cursor}, nil
 		},
 	}

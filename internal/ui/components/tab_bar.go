@@ -36,6 +36,7 @@ type tabBarStyles struct {
 
 func newTabBarStyles(s *theme.Scheme) tabBarStyles {
 	common := styles.NewCommon(s)
+
 	return tabBarStyles{
 		Bar: common.Row.
 			Display(style.DisplayFlex).
@@ -59,6 +60,7 @@ func newTabBarStyles(s *theme.Scheme) tabBarStyles {
 // highlighted in accent brackets and an optional muted metadata suffix.
 var TabBar = trail.FC("TabBar", func(props TabBarProps) trail.Node {
 	st := styles.Use(newTabBarStyles)
+
 	if len(props.Tabs) == 0 {
 		return kitex.Empty()
 	}
@@ -80,9 +82,11 @@ var TabBar = trail.FC("TabBar", func(props TabBarProps) trail.Node {
 				if props.Numbered {
 					label = fmt.Sprintf("%d %s", i+1, label)
 				}
+
 				if i == props.Active {
 					return trail.Span(trail.SpanProps{Style: st.Active}, trail.Text("["+label+"]"))
 				}
+
 				return trail.Span(trail.SpanProps{Style: st.Inactive}, trail.Text(label))
 			}),
 		),
@@ -123,6 +127,7 @@ func TabKeyActions(count, active int, setActive func(int), disabled bool) []KeyA
 			},
 		},
 	)
+
 	for i := range maxDirect {
 		idx := i
 		actions = append(actions, KeyAction{
@@ -133,5 +138,6 @@ func TabKeyActions(count, active int, setActive func(int), disabled bool) []KeyA
 			},
 		})
 	}
+
 	return actions
 }

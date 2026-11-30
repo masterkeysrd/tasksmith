@@ -20,5 +20,6 @@ func (r *Registry) handleWarnings(args []string) error {
 		return errors.New("/warnings does not accept arguments; use /warnings to inspect current warnings")
 	}
 	components.OpenWarnings(r.store)
+
 	return nil
 }

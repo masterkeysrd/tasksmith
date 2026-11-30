@@ -45,9 +45,11 @@ func Detect(filename string, data []byte) (string, Kind, bool) {
 	if sniffed == "application/ogg" && ext != ".ogv" && ext != ".ogx" {
 		sniffed = "audio/ogg"
 	}
+
 	if kind, ok := KindFor(sniffed); ok {
 		return sniffed, kind, true
 	}
+
 	return "", "", false
 }
 
@@ -60,6 +62,7 @@ func isAudioMP4(ext string, brand []byte) bool {
 	if ext == ".m4a" || ext == ".mp4" || ext == ".aac" {
 		return true
 	}
+
 	return bytes.Equal(brand, []byte("M4A "))
 }
 

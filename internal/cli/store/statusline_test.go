@@ -19,8 +19,16 @@ func TestValidateStatusLineConfig(t *testing.T) {
 		dropped    []string
 	}{
 		{name: "defaults", want: DefaultStatusLineRows},
-		{name: "one row", rows: [][]StatusLineSegmentID{{"model", "hint"}}, want: [][]StatusLineSegmentID{{"model", "hint"}, {}}},
-		{name: "second row only", rows: [][]StatusLineSegmentID{nil, {"tokens"}}, want: [][]StatusLineSegmentID{{}, {"tokens"}}},
+		{
+			name: "one row",
+			rows: [][]StatusLineSegmentID{{"model", "hint"}},
+			want: [][]StatusLineSegmentID{{"model", "hint"}, {}},
+		},
+		{
+			name: "second row only",
+			rows: [][]StatusLineSegmentID{nil, {"tokens"}},
+			want: [][]StatusLineSegmentID{{}, {"tokens"}},
+		},
 		{
 			name:    "invalid entries and extra row",
 			rows:    [][]StatusLineSegmentID{{" MODE ", "usage"}, {"mode", "warnings", "effort"}, {"hint"}},
@@ -42,27 +50,35 @@ func TestSaveAndLoadStatusLine(t *testing.T) {
 	before := GetStatusLine()
 	t.Cleanup(func() { _, _ = ApplyStatusLine(before) })
 
-	cfg := StatusLineConfig{Rows: [][]StatusLineSegmentID{{StatusLineMode, StatusLineModel}, {StatusLineTokens}}, Compact: true}
+	cfg := StatusLineConfig{
+		Rows:    [][]StatusLineSegmentID{{StatusLineMode, StatusLineModel}, {StatusLineTokens}},
+		Compact: true,
+	}
 	if _, err := SaveStatusLine(cfg); err != nil {
 		t.Fatal(err)
 	}
+
 	path, err := xdg.SubConfigDir("statusline.json")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
+
 	if len(raw) != 2 || raw["rows"] == nil || raw["compact"] == nil {
 		t.Fatalf("unexpected persisted schema: %s", data)
 	}
 	_, _ = ApplyStatusLine(StatusLineConfig{})
 	LoadStatusLine()
+
 	if got := GetStatusLine(); !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("after reload = %+v, want %+v", got, cfg)
 	}
@@ -77,13 +93,16 @@ func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	LoadStatusLine()
+
 	if got := GetStatusLine(); !reflect.DeepEqual(got, before) || len(GetStatusLineDropped()) == 0 {
 		t.Fatalf("after malformed load = %+v, reported %v", got, GetStatusLineDropped())
 	}

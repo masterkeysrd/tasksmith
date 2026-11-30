@@ -49,13 +49,27 @@ type ResourceRecord struct {
 func (w *Workspace) toolRecords() []ResourceRecord {
 	cat := w.Catalog()
 	snaps := cat.ToolSnapshots()
+
 	out := make([]ResourceRecord, 0, len(snaps))
 	for _, snap := range snaps {
 		if snap.Def == nil {
 			continue
 		}
-		out = append(out, w.resourceRecord(cat, snap.Name, warp.KindTool, snap.Def, snap.Namespace, snap.Def.GetPath(), snap.Enabled, snap.DisabledBy))
+		out = append(
+			out,
+			w.resourceRecord(
+				cat,
+				snap.Name,
+				warp.KindTool,
+				snap.Def,
+				snap.Namespace,
+				snap.Def.GetPath(),
+				snap.Enabled,
+				snap.DisabledBy,
+			),
+		)
 	}
+
 	return out
 }
 
@@ -63,18 +77,41 @@ func (w *Workspace) toolRecords() []ResourceRecord {
 func (w *Workspace) mcpRecords() []ResourceRecord {
 	cat := w.Catalog()
 	snaps := cat.MCPSnapshots()
+
 	out := make([]ResourceRecord, 0, len(snaps))
 	for _, snap := range snaps {
 		if snap.Def == nil {
 			continue
 		}
-		out = append(out, w.resourceRecord(cat, snap.Name, warp.KindMCP, snap.Def, snap.Namespace, snap.Def.GetPath(), snap.Enabled, snap.DisabledBy))
+		out = append(
+			out,
+			w.resourceRecord(
+				cat,
+				snap.Name,
+				warp.KindMCP,
+				snap.Def,
+				snap.Namespace,
+				snap.Def.GetPath(),
+				snap.Enabled,
+				snap.DisabledBy,
+			),
+		)
 	}
+
 	return out
 }
 
-func (w *Workspace) resourceRecord(cat *Catalog, name string, kind warp.Kind, def warp.Resource, namespace, path string, available bool, disabledBy api.DisabledReason) ResourceRecord {
+func (w *Workspace) resourceRecord(
+	cat *Catalog,
+	name string,
+	kind warp.Kind,
+	def warp.Resource,
+	namespace, path string,
+	available bool,
+	disabledBy api.DisabledReason,
+) ResourceRecord {
 	path = strings.TrimSpace(path)
+
 	writable := writableResourceNamespace(cat, namespace) && filepath.IsAbs(path) &&
 		fsutils.IsConfinedInsideDir(path, w.RootDir())
 	if writable {
@@ -82,6 +119,7 @@ func (w *Workspace) resourceRecord(cat *Catalog, name string, kind warp.Kind, de
 			writable = false
 		}
 	}
+
 	return ResourceRecord{
 		Name:       name,
 		Kind:       kind,
@@ -102,6 +140,7 @@ func writableResourceNamespace(cat *Catalog, ns string) bool {
 	if proj := cat.Project(); proj != nil && ns == strings.ToLower(proj.Name) {
 		return true
 	}
+
 	switch ns {
 	case warp.NamespaceWorkspace, warp.NamespaceLocal:
 		return true
@@ -116,11 +155,13 @@ func (w *Workspace) ToolRecord(name string) (ResourceRecord, bool) {
 	if !validManifestName(name) {
 		return ResourceRecord{}, false
 	}
+
 	for _, rec := range w.toolRecords() {
 		if rec.Name == name {
 			return rec, true
 		}
 	}
+
 	return ResourceRecord{}, false
 }
 
@@ -130,11 +171,13 @@ func (w *Workspace) MCPRecord(name string) (ResourceRecord, bool) {
 	if !validManifestName(name) {
 		return ResourceRecord{}, false
 	}
+
 	for _, rec := range w.mcpRecords() {
 		if rec.Name == name {
 			return rec, true
 		}
 	}
+
 	return ResourceRecord{}, false
 }
 
@@ -155,9 +198,16 @@ func (w *Workspace) SetToolEnabled(name string, enabled bool) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrToolNotFound, name)
 	}
+
 	if serverName, _, isMCP := warp.ParseMCPToolName(rec.Name); isMCP {
-		return fmt.Errorf("%w: tool %q is exposed by MCP server %q; enable or disable the whole server instead", ErrToolNotFound, rec.Name, serverName)
+		return fmt.Errorf(
+			"%w: tool %q is exposed by MCP server %q; enable or disable the whole server instead",
+			ErrToolNotFound,
+			rec.Name,
+			serverName,
+		)
 	}
+
 	return w.setResourceEnabled(rec, enabled)
 }
 
@@ -170,6 +220,7 @@ func (w *Workspace) SetMCPEnabled(name string, enabled bool) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrMCPNotFound, name)
 	}
+
 	return w.setResourceEnabled(rec, enabled)
 }
 
@@ -177,10 +228,12 @@ func (w *Workspace) setResourceEnabled(rec ResourceRecord, enabled bool) error {
 	if rec.Available == enabled {
 		return nil
 	}
+
 	if !enabled {
 		if rec.Writable {
 			return patchResourceManifestEnabled(rec, false)
 		}
+
 		return w.patchWorkspaceExclusion(rec, true)
 	}
 
@@ -188,14 +241,17 @@ func (w *Workspace) setResourceEnabled(rec ResourceRecord, enabled bool) error {
 	if manifestDisabled && !rec.Writable {
 		return fmt.Errorf("%w: %s is disabled in its owning manifest", ErrManifestReadOnly, rec.Name)
 	}
+
 	if resourcePolicyExcluded(w.Catalog().Policies(), rec) {
 		if err := w.patchWorkspaceExclusion(rec, false); err != nil {
 			return err
 		}
 	}
+
 	if manifestDisabled {
 		return patchResourceManifestEnabled(rec, true)
 	}
+
 	return nil
 }
 
@@ -209,10 +265,12 @@ func patchResourceManifestEnabled(rec ResourceRecord, enabled bool) error {
 	if err != nil {
 		return fmt.Errorf("workspace: read manifest %s: %w", rec.Path, err)
 	}
+
 	doc, err := warp.ParseDocument(rec.Path, string(data))
 	if err != nil {
 		return fmt.Errorf("workspace: parse manifest %s: %w", rec.Path, err)
 	}
+
 	if doc.Resource.GetName() != rec.Name || doc.Resource.GetKind() != rec.Kind {
 		return fmt.Errorf("workspace: resource changed in manifest %s", rec.Path)
 	}
@@ -224,20 +282,25 @@ func patchResourceManifestEnabled(rec ResourceRecord, enabled bool) error {
 	default:
 		return fmt.Errorf("workspace: %s is not a Tool or MCP manifest", rec.Path)
 	}
+
 	out, err := doc.Bytes()
 	if err != nil {
 		return fmt.Errorf("workspace: format manifest %s: %w", rec.Path, err)
 	}
+
 	if _, err := warp.Parse(rec.Path, string(out)); err != nil {
 		return fmt.Errorf("workspace: edited manifest %s no longer parses: %w", rec.Path, err)
 	}
+
 	mode := os.FileMode(0o644)
 	if info, statErr := os.Stat(rec.Path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
+
 	if err := fsutils.WriteFileAtomic(rec.Path, out, mode); err != nil {
 		return fmt.Errorf("workspace: write manifest %s: %w", rec.Path, err)
 	}
+
 	return nil
 }
 
@@ -249,6 +312,7 @@ func (w *Workspace) SetWorkspaceToolExcluded(name string, excluded bool) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrToolNotFound, name)
 	}
+
 	return w.patchWorkspaceExclusion(rec, excluded)
 }
 
@@ -259,6 +323,7 @@ func (w *Workspace) SetWorkspaceMCPExcluded(name string, excluded bool) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrMCPNotFound, name)
 	}
+
 	return w.patchWorkspaceExclusion(rec, excluded)
 }
 
@@ -279,6 +344,7 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 	}
 
 	var out []byte
+
 	if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) == 0 {
 		def := &warp.WorkspaceDef{
 			BaseResource: warp.BaseResource{
@@ -291,6 +357,7 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 		if !applyWorkspaceExclusion(def, rec, excluded) {
 			return policyConflict(rec, def.Spec.Policies)
 		}
+
 		out, err = warp.Format(def)
 		if err != nil {
 			return fmt.Errorf("workspace: format WORKSPACE.md: %w", err)
@@ -300,10 +367,12 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 		if perr != nil {
 			return fmt.Errorf("workspace: parse WORKSPACE.md: %w", perr)
 		}
+
 		def, ok := doc.Resource.(*warp.WorkspaceDef)
 		if !ok {
 			return fmt.Errorf("workspace: %s is not a Workspace manifest", wsPath)
 		}
+
 		if doc.Inferred {
 			// No front matter exists: author a full definition that carries the
 			// original instructions plus the new policy block.
@@ -318,6 +387,7 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 			if !applyWorkspaceExclusion(fresh, rec, excluded) {
 				return policyConflict(rec, fresh.Spec.Policies)
 			}
+
 			out, err = warp.Format(fresh)
 			if err != nil {
 				return fmt.Errorf("workspace: format WORKSPACE.md: %w", err)
@@ -326,6 +396,7 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 			if !applyWorkspaceExclusion(def, rec, excluded) {
 				return policyConflict(rec, def.Spec.Policies)
 			}
+
 			out, err = doc.Bytes()
 			if err != nil {
 				return fmt.Errorf("workspace: format WORKSPACE.md: %w", err)
@@ -341,9 +412,11 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 	if info, statErr := os.Stat(wsPath); statErr == nil {
 		mode = info.Mode().Perm()
 	}
+
 	if err := fsutils.WriteFileAtomic(wsPath, out, mode); err != nil {
 		return fmt.Errorf("workspace: write WORKSPACE.md: %w", err)
 	}
+
 	return nil
 }
 
@@ -356,6 +429,7 @@ func applyWorkspaceExclusion(def *warp.WorkspaceDef, rec ResourceRecord, exclude
 		def.Spec.Policies = &warp.Policies{}
 	}
 	policies := def.Spec.Policies
+
 	switch rec.Kind {
 	case warp.KindTool:
 		if policies.Tools == nil {
@@ -368,6 +442,7 @@ func applyWorkspaceExclusion(def *warp.WorkspaceDef, rec ResourceRecord, exclude
 		}
 		policies.MCPs.Exclude = applyExclusion(policies.MCPs.Exclude, rec, excluded)
 	}
+
 	return resourcePolicyExcluded(policies, rec) == excluded
 }
 
@@ -375,20 +450,24 @@ func resourcePolicyExcluded(policies *warp.Policies, rec ResourceRecord) bool {
 	if policies == nil {
 		return false
 	}
+
 	if rec.Kind == warp.KindTool {
 		return toolPolicyExcluded(policies.Tools, rec.Def)
 	}
+
 	return mcpFilterExcluded(policies.MCPs, rec.Def)
 }
 
 func policyConflict(rec ResourceRecord, policies *warp.Policies) error {
 	var patterns []string
+
 	switch rec.Kind {
 	case warp.KindTool:
 		patterns = policies.Tools.Exclude
 	case warp.KindMCP:
 		patterns = policies.MCPs.Exclude
 	}
+
 	short, namespaced, qualified := resourceIdentities(rec.Def)
 	for _, pattern := range patterns {
 		if matchResourcePattern(pattern, short, namespaced, qualified) {
@@ -396,6 +475,7 @@ func policyConflict(rec ResourceRecord, policies *warp.Policies) error {
 				ErrNoSafePolicyEdit, rec.Name, pattern)
 		}
 	}
+
 	return fmt.Errorf("%w: WORKSPACE.md still excludes %s; adjust its include or exclude patterns",
 		ErrNoSafePolicyEdit, rec.Name)
 }
@@ -404,6 +484,7 @@ func policyConflict(rec ResourceRecord, policies *warp.Policies) error {
 // affect other resources.
 func applyExclusion(list []string, rec ResourceRecord, excluded bool) []string {
 	short, namespaced, qualified := resourceIdentities(rec.Def)
+
 	list = slices.DeleteFunc(slices.Clone(list), func(p string) bool {
 		return p == short || (!excluded && (p == namespaced || p == qualified))
 	})
@@ -411,5 +492,6 @@ func applyExclusion(list []string, rec ResourceRecord, excluded bool) []string {
 		list = append(list, short)
 		slices.Sort(list)
 	}
+
 	return list
 }

@@ -26,6 +26,7 @@ func sandboxNetworkPolicy(eff *sandboxcfg.Effective) sandbox.NetworkPolicy {
 	if eff == nil {
 		return policy
 	}
+
 	policy.BlockedHosts = append([]string(nil), eff.Network.DeniedDomains...)
 	switch eff.Network.Mode {
 	case api.SandboxNetworkDisabled:
@@ -34,6 +35,7 @@ func sandboxNetworkPolicy(eff *sandboxcfg.Effective) sandbox.NetworkPolicy {
 		policy.Allowlist = true
 		policy.AllowedHosts = append([]string(nil), eff.Network.AllowedDomains...)
 	}
+
 	return policy
 }
 
@@ -49,11 +51,13 @@ func sandboxFilesystemPolicy(workDir string) sandbox.FilesystemPolicy {
 		DeniedReadPaths:  guard.HostCredentialPaths(workDir),
 		DeniedWritePaths: guard.ProtectedWorkspaceWritePaths(workDir),
 	}
+
 	commonDir, extraDeniedWrites := linkedGitWorktreePaths(workDir)
 	if commonDir != "" {
 		policy.ExtraWritePaths = append(policy.ExtraWritePaths, commonDir)
 		policy.DeniedWritePaths = append(policy.DeniedWritePaths, extraDeniedWrites...)
 	}
+
 	return policy
 }
 
@@ -72,10 +76,12 @@ func linkedGitWorktreePaths(workDir string) (commonDir string, deniedWritePaths 
 	if err != nil || info == nil || info.Type != vcs.RepoTypeWorktree {
 		return "", nil
 	}
+
 	commonDir = info.CommonDir
 	if commonDir == "" {
 		return "", nil
 	}
+
 	return commonDir, []string{
 		filepath.Join(commonDir, "hooks"),
 		filepath.Join(commonDir, "config"),

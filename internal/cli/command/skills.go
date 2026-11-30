@@ -32,12 +32,16 @@ func (r *Registry) registerSkillCommands() {
 
 func (r *Registry) handleSkills(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("/skills does not accept arguments (did you mean to invoke /%s?)", strings.TrimPrefix(args[0], "/"))
+		return fmt.Errorf(
+			"/skills does not accept arguments (did you mean to invoke /%s?)",
+			strings.TrimPrefix(args[0], "/"),
+		)
 	}
 	r.store.EnqueueSlot(store.SlotItem{
 		Kind: store.SlotKindPicker,
 		Data: SkillsBrowser,
 	})
+
 	return nil
 }
 
@@ -51,6 +55,7 @@ func resourceScope(scope, namespace string) string {
 	if scope != "" {
 		return scope
 	}
+
 	namespace = strings.TrimSpace(namespace)
 	switch strings.ToLower(namespace) {
 	case "workspace":
@@ -76,6 +81,7 @@ func resourceTokens(tokens int, instructions string) string {
 	if tokens == 0 {
 		tokens = tokenizer.Estimate(strings.TrimSpace(instructions))
 	}
+
 	return format.Tokens(tokens)
 }
 
@@ -89,6 +95,7 @@ type resourceInspectorProps struct {
 
 var resourceInspector = trail.FC("ResourceInspector", func(p resourceInspectorProps) trail.Node {
 	st := styles.UseCommon()
+
 	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
 		OuterStyle: &st.Panel,
 		Header: []trail.Node{
@@ -125,6 +132,7 @@ type skillMarkdownProps struct {
 var skillMarkdownViewer = trail.FC("SkillMarkdownViewer", func(props skillMarkdownProps) trail.Node {
 	st := store.Use()
 	sk := props.skill
+
 	return resourceInspector(resourceInspectorProps{
 		title:       "Skill: " + sk.Name,
 		scope:       SkillScope(sk),
@@ -148,28 +156,41 @@ var skillMarkdownViewer = trail.FC("SkillMarkdownViewer", func(props skillMarkdo
 
 type resourceReload struct{ notice, failure string }
 
-func useWorkspaceReload[T any](st *store.Store, kind string, selectRecords func(store.AppState) *[]T) (resourceReload, func()) {
+func useWorkspaceReload[T any](
+	st *store.Store,
+	kind string,
+	selectRecords func(store.AppState) *[]T,
+) (resourceReload, func()) {
 	status, setStatus := kitex.UseState(resourceReload{})
 	busy, setBusy := kitex.UseState(false)
+
 	return status(), func() {
 		if busy() {
 			return
 		}
 		setBusy(true)
 		setStatus(resourceReload{notice: "Reloading workspace " + kind + " via registry.Reload..."})
+
 		go func() {
 			defer setBusy(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+
 			if err := st.ReloadWorkspace(ctx); err != nil {
 				setStatus(resourceReload{failure: "Failed to reload workspace: " + err.Error()})
 				return
 			}
+
 			count := 0
 			if records := selectRecords(st.GetApp()); records != nil {
 				count = len(*records)
 			}
-			setStatus(resourceReload{notice: fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind)})
+			setStatus(
+				resourceReload{
+					notice: fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind),
+				},
+			)
 		}()
 	}
 }
@@ -190,6 +211,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 	kind := strings.ToLower(p.title)
 	title := fmt.Sprintf("%s (%d available)", p.title, len(p.options))
 	closeSlot := func() { st.RemoveSlot(p.slotID) }
+
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: p.onReload},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeSlot},
@@ -199,6 +221,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 			Title: title, Notice: p.reload.notice, Error: p.reload.failure, Bindings: bindings,
 		}, trail.Span(trail.SpanProps{Style: sheet.Secondary}, trail.Text("  No "+kind+" configured in workspace.")))
 	}
+
 	if message := cmp.Or(p.reload.failure, p.reload.notice); message != "" {
 		title += " — " + message
 	}
@@ -220,6 +243,7 @@ var resourceList = trail.FC("ResourceList", func(p resourceListProps) trail.Node
 		closeSlot()
 		st.AppendCommandOutput("/"+kind, "Exited /"+kind+" command")
 	}
+
 	return components.Picker(picker)
 })
 
@@ -227,6 +251,7 @@ type resourceDescriptionStyles struct{ row, text style.Style }
 
 func newResourceDescriptionStyles(s *theme.Scheme) resourceDescriptionStyles {
 	common := styles.NewCommon(s)
+
 	return resourceDescriptionStyles{
 		row: common.Row.
 			Width(style.Percent(100)).
@@ -249,6 +274,7 @@ func resourceDescriptionWidth(width, reserved int) int {
 	if width == 0 {
 		return 0
 	}
+
 	return max(20, width-reserved)
 }
 
@@ -257,6 +283,7 @@ var missingResource = trail.FC("MissingResource", func(kind string) trail.Node {
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to " + strings.ToLower(kind) + "s", OnPress: nav.Pop},
 	}, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{Notice: kind + " no longer available.", Bindings: bindings})
 })
 
@@ -268,6 +295,7 @@ type resourceDetailProps struct{ slotID, name string }
 
 var skillDetail = trail.FC("SkillDetail", func(p resourceDetailProps) trail.Node {
 	nav := flight.UseNavigation()
+
 	if records := store.UseApp(selectSkills); records != nil {
 		for _, sk := range *records {
 			if sk.Name == p.name {
@@ -275,6 +303,7 @@ var skillDetail = trail.FC("SkillDetail", func(p resourceDetailProps) trail.Node
 			}
 		}
 	}
+
 	return missingResource("Skill")
 })
 
@@ -284,6 +313,7 @@ func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
 	if records == nil {
 		return nil
 	}
+
 	options := make([]uicomponents.Option, 0, len(*records))
 	for _, sk := range *records {
 		desc := format.CompactSingleLine(sk.Description, width)
@@ -293,6 +323,7 @@ func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
 			CellNodes: []trail.Node{nil, nil, nil, resourceDescription(desc)},
 		})
 	}
+
 	return options
 }
 
@@ -319,6 +350,7 @@ var SkillsBrowser = trail.FC("SkillsBrowser", func(slotID string) trail.Node {
 			if detail, ok := route.(skillDetailRoute); ok {
 				return skillDetail(resourceDetailProps{slotID: slotID, name: detail.Name})
 			}
+
 			return resourceList(resourceListProps{
 				slotID:       slotID,
 				title:        "Skills",

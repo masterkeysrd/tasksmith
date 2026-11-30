@@ -42,11 +42,14 @@ var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAlia
 		if c == nil {
 			setLoading(false)
 			setErrorMessage("Client unavailable.")
+
 			return
 		}
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+
 			list, aliasList, err := loadAliasEditorContext(ctx, c)
 			if err != nil {
 				setErrorMessage(err.Error())
@@ -79,29 +82,37 @@ var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAlia
 			setErrorMessage("")
 			goMCPBackground(func() {
 				defer setSaving(false)
+
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
+
 				resp, err := c.AssignModelAliases(ctx, req)
 				if err != nil {
 					setErrorMessage(err.Error())
+
 					if props.onDone != nil {
 						props.onDone("", err)
 					}
+
 					return
 				}
 				setProviders(resp.Providers)
 				setAssignments(resp.Aliases)
+
 				var moved []string
 				for _, alias := range req.Aliases {
 					moved = append(moved, "@"+alias)
 				}
+
 				if req.DefaultHere {
 					moved = append(moved, "@default")
 				}
+
 				message := "no aliases"
 				if len(moved) > 0 {
 					message = strings.Join(moved, ", ")
 				}
+
 				if props.onDone != nil {
 					props.onDone("Saved aliases on "+req.Provider+"/"+req.Model+": "+message, nil)
 				}
@@ -117,15 +128,20 @@ var modelAliasEditorSlot = trail.FC("ModelAliasEditorSlot", func(props modelAlia
 
 // loadAliasEditorContext fetches the provider listing and the workspace alias
 // report in one place so every caller of the editor loads the same context.
-func loadAliasEditorContext(ctx context.Context, c aliasEditorClient) ([]api.WorkspaceProvider, []api.AliasAssignment, error) {
+func loadAliasEditorContext(
+	ctx context.Context,
+	c aliasEditorClient,
+) ([]api.WorkspaceProvider, []api.AliasAssignment, error) {
 	list, err := c.ListWorkspaceProviders(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	aliases, err := c.ListAliasAssignments(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return list, aliases, nil
 }
 
@@ -147,13 +163,16 @@ func refreshProviderWorkspaceContext(st *store.Store, ctx context.Context) {
 	if c == nil {
 		return
 	}
+
 	if ws, err := c.GetWorkspace(ctx); err == nil {
 		st.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
 	}
+
 	if state := st.GetSession(); state.Session != nil {
 		if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
 			st.SetSession(updated)
 		}
+
 		return
 	}
 	st.RefreshDraftModelPreview(ctx)

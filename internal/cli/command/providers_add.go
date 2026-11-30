@@ -69,9 +69,11 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 		if props.client == nil {
 			return
 		}
+
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
 			list, err := props.client.ListProviders(ctx)
 			if err != nil {
 				setNotice("Failed to load presets: " + err.Error())
@@ -93,6 +95,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			if desc == "" && p.AuthType != "" {
 				desc = p.AuthType
 			}
+
 			if len(p.Models) > 0 {
 				desc = strings.TrimSpace(desc + fmt.Sprintf(" · %d models", len(p.Models)))
 			}
@@ -121,6 +124,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 						next.name = p.Name
 						next.provType = p.Name
 						next.authEnv = p.AuthEnv
+
 						break
 					}
 				}
@@ -137,6 +141,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			{Key: "esc", Label: "Back"},
 		}
 		pickerProps.OnCancel = props.onBack
+
 		return components.Picker(pickerProps)
 	}
 
@@ -148,13 +153,17 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 	options := []uicomponents.Option{
 		fieldRow(addRowScope, "Scope", scopeLabel(d.scope), "user or workspace scope for the manifest"),
 	}
+
 	submitDescription := "Write the manifest, store the secret, reload the workspace"
 	if browserOnly {
 		submitDescription = "Write the preset manifest and reload the workspace"
 	} else {
 		options = append(options, fieldRow(addRowName, "Name", d.name, "lowercase slug; the manifest file name"))
 		if d.isCustom {
-			options = append(options, fieldRow(addRowType, "Type", d.provType, "anthropic, openai, google-genai, ollama, …"))
+			options = append(
+				options,
+				fieldRow(addRowType, "Type", d.provType, "anthropic, openai, google-genai, ollama, …"),
+			)
 		}
 		options = append(options,
 			fieldRow(addRowEndpoint, "Endpoint", d.endpoint, "leave empty to use the preset endpoint"),
@@ -162,17 +171,22 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			fieldRow(addRowAPIKey, "API key", maskKey(d.apiKey), "stored only in the scope .env, never in YAML"),
 		)
 	}
-	options = append(options, uicomponents.Option{Value: addRowSubmit, Label: "Create provider", Description: submitDescription})
+	options = append(
+		options,
+		uicomponents.Option{Value: addRowSubmit, Label: "Create provider", Description: submitDescription},
+	)
 
 	submit := func() {
 		if props.client == nil || saving() {
 			return
 		}
+
 		name := strings.TrimSpace(d.name)
 		if name == "" {
 			setNotice("A provider name is required (lowercase slug).")
 			return
 		}
+
 		provType := strings.TrimSpace(d.provType)
 		if provType == "" {
 			setNotice("A provider type is required.")
@@ -181,20 +195,24 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 		setSaving(true)
 		goMCPBackground(func() {
 			defer setSaving(false)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
+
 			req := api.CreateProviderRequest{Scope: d.scope, Name: name, Type: provType}
 			if !browserOnly {
 				req.Endpoint = strings.TrimSpace(d.endpoint)
 				req.APIKey = strings.TrimSpace(d.apiKey)
 				req.AuthEnv = strings.TrimSpace(d.authEnv)
 			}
+
 			created, err := props.client.CreateProvider(ctx, req)
 			if err != nil {
 				setNotice("Failed to create provider: " + err.Error())
 				return
 			}
 			verdict := ""
+
 			if browserOnly {
 				if !created.HasKey {
 					verdict = " · sign in with /login " + created.Name
@@ -206,6 +224,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			} else {
 				verdict = fmt.Sprintf(" · %d catalog models visible", len(list))
 			}
+
 			if props.onCreated != nil {
 				props.onCreated(created, verdict)
 			}
@@ -231,10 +250,12 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 			submit()
 		}
 	})
+
 	subtitle := "enter toggles / submits · e edits the highlighted field"
 	if browserOnly {
 		subtitle = "Fixed browser OAuth preset · /login " + d.name
 	}
+
 	if saving() {
 		subtitle = "Creating provider…"
 	} else if note := strings.TrimSpace(notice()); note != "" {
@@ -249,6 +270,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 		{Key: "↑/↓", Label: "Select"},
 		{Key: "enter", Label: "Toggle / create"},
 	}
+
 	pickerProps.OnCancel = func() {
 		setNotice("")
 		setStep(providerAddStepPreset)
@@ -256,6 +278,7 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 	if !browserOnly {
 		pickerProps.Bindings = append(pickerProps.Bindings, uicomponents.KeyBinding{Key: "e", Label: "Edit field"})
 	}
+
 	pickerProps.Bindings = append(pickerProps.Bindings, uicomponents.KeyBinding{Key: "esc", Label: "Back"})
 	if browserOnly {
 		return components.Picker(pickerProps)
@@ -267,20 +290,24 @@ var providersAddPane = trail.FC("ProvidersAddPane", func(props providersAddPaneP
 				if d.field(opt.Value) != nil {
 					return ""
 				}
+
 				return "The " + opt.Label + " row toggles or submits on enter; it has no free-text value."
 			},
 			InitialValue: func(opt uicomponents.Option) string {
 				if field := d.field(opt.Value); field != nil {
 					return *field
 				}
+
 				return ""
 			},
 			OnSubmit: func(opt uicomponents.Option, value string) {
 				next := d
+
 				field := next.field(opt.Value)
 				if field == nil {
 					return
 				}
+
 				*field = strings.TrimSpace(value)
 				if opt.Value == addRowAuthEnv {
 					*field = strings.ToUpper(*field)
@@ -315,6 +342,7 @@ func scopeLabel(scope string) string {
 	if scope == "user" {
 		return "User (~/.config/tasksmith/agents/providers)"
 	}
+
 	return "Workspace (.agents/providers)"
 }
 
@@ -324,6 +352,7 @@ func maskKey(key string) string {
 	if strings.TrimSpace(key) == "" {
 		return "(not set)"
 	}
+
 	return strings.Repeat("•", min(len(key), 24))
 }
 
@@ -333,5 +362,6 @@ func firstNonEmpty(values ...string) string {
 			return v
 		}
 	}
+
 	return ""
 }

@@ -14,6 +14,7 @@ func TestModelSupportsInputModality(t *testing.T) {
 	if !vision.SupportsInputModality("image") || !vision.SupportsInputModality("pdf") {
 		t.Fatal("expected image and pdf to be supported")
 	}
+
 	if vision.SupportsInputModality("audio") {
 		t.Fatal("expected audio not to be supported")
 	}

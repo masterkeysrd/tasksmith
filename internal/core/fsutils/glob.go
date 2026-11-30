@@ -29,6 +29,7 @@ func Compile(pattern string) (*Glob, error) {
 		if seg == "**" {
 			continue
 		}
+
 		if _, err := path.Match(seg, "x"); err != nil {
 			return nil, fmt.Errorf("glob: invalid pattern %q: %w", pattern, err)
 		}
@@ -55,15 +56,18 @@ func Compile(pattern string) (*Glob, error) {
 			if j < len(norm) && (norm[j] == '!' || norm[j] == '^') {
 				j++
 			}
+
 			if j < len(norm) && norm[j] == ']' {
 				j++
 			}
 			for j < len(norm) && norm[j] != ']' {
 				j++
 			}
+
 			if j >= len(norm) {
 				return nil, fmt.Errorf("glob: invalid pattern %q: %w", pattern, path.ErrBadPattern)
 			}
+
 			class := norm[i : j+1]
 			if strings.HasPrefix(class, "[!") {
 				class = "[^" + class[2:]
@@ -90,6 +94,7 @@ func (g *Glob) Pattern() string {
 	if g == nil {
 		return ""
 	}
+
 	return g.pattern
 }
 
@@ -100,5 +105,6 @@ func (g *Glob) Match(text string) bool {
 	}
 	norm := strings.ReplaceAll(text, "\\", "/")
 	norm = strings.TrimPrefix(norm, "./")
+
 	return g.re.MatchString(norm)
 }

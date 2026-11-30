@@ -23,6 +23,7 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 	if err := checkNativeAvailable(); err != nil {
 		t.Skipf("skipping live ModeNative test: %v", err)
 	}
+
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl not available for the allowlist integration test")
 	}
@@ -36,6 +37,7 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	upHost, upPort, err := net.SplitHostPort(upURL.Host)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +67,7 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 
 	runCurl := func(args ...string) (code string, stdout string, exit int, stderr string) {
 		t.Helper()
+
 		res, rerr := sbx.Proc().Exec(ctx, Command{
 			Name: "curl",
 			Args: append([]string{"-s", "-m", "20", "-w", "%{http_code}"}, args...),
@@ -72,10 +75,12 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 		if rerr != nil {
 			t.Fatalf("curl exec: %v", rerr)
 		}
+
 		out := string(res.Stdout)
 		if len(out) < 3 {
 			return "", out, res.ExitCode, string(res.Stderr)
 		}
+
 		return out[len(out)-3:], out[:len(out)-3], res.ExitCode, string(res.Stderr)
 	}
 
@@ -108,6 +113,7 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 	if exit == 0 {
 		t.Fatal("curl --noproxy bypass must be blocked by the kernel profile")
 	}
+
 	if !strings.Contains(strings.ToLower(stderr), "connect") &&
 		!strings.Contains(strings.ToLower(stderr), "proxy") &&
 		!strings.Contains(strings.ToLower(stderr), "timed out") &&
@@ -149,10 +155,12 @@ func TestModeNativeAllowlistInjectsProxyEnv(t *testing.T) {
 	if err != nil || res.ExitCode != 0 {
 		t.Fatalf("env probe failed: err=%v exit=%d stderr=%s", err, res.ExitCode, string(res.Stderr))
 	}
+
 	out := string(res.Stdout)
 	if !strings.Contains(out, "HTTP_PROXY=http://"+proxyAddr) {
 		t.Fatalf("HTTP_PROXY not injected (want http://%s):\n%s", proxyAddr, out)
 	}
+
 	if !strings.Contains(out, "NO_PROXY=\n") {
 		t.Fatalf("NO_PROXY must be forced empty:\n%s", out)
 	}

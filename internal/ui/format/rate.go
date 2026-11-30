@@ -15,8 +15,10 @@ func Rate(perSecond float64) string {
 	if math.IsNaN(perSecond) || math.IsInf(perSecond, 0) || perSecond < 0 {
 		return "—"
 	}
+
 	if math.Round(perSecond) < 100 {
 		return fmt.Sprintf("%.1f", perSecond)
 	}
+
 	return fmt.Sprintf("%.0f", perSecond)
 }

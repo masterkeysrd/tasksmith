@@ -25,19 +25,26 @@ type readMCPResourceTool struct {
 	annotation tool.Annotation
 }
 
-func newReadMCPResourceTool(ws *workspace.Workspace, caller tools.MCPCaller, annotation tool.Annotation) *readMCPResourceTool {
+func newReadMCPResourceTool(
+	ws *workspace.Workspace,
+	caller tools.MCPCaller,
+	annotation tool.Annotation,
+) *readMCPResourceTool {
 	return &readMCPResourceTool{workspace: ws, caller: caller, annotation: annotation}
 }
 
 func (t *readMCPResourceTool) Prepare(_ context.Context, in api.ReadMCPResourceInput) (*tools.Plan, error) {
 	server := strings.TrimSpace(in.Server)
 	uri := strings.TrimSpace(in.URI)
+
 	if server == "" {
 		return nil, fmt.Errorf("%w: server is required", std.ErrInvalidArgument)
 	}
+
 	if uri == "" {
 		return nil, fmt.Errorf("%w: uri is required", std.ErrInvalidArgument)
 	}
+
 	if err := tools.CheckMCPResourceAllowed(t.workspace, server, uri); err != nil {
 		return nil, err
 	}
@@ -49,7 +56,10 @@ func (t *readMCPResourceTool) Prepare(_ context.Context, in api.ReadMCPResourceI
 		fmt.Sprintf("Read MCP resource: %s", uri)), nil
 }
 
-func (t *readMCPResourceTool) Execute(ctx context.Context, in api.ReadMCPResourceInput) (api.ReadMCPResourceOutput, error) {
+func (t *readMCPResourceTool) Execute(
+	ctx context.Context,
+	in api.ReadMCPResourceInput,
+) (api.ReadMCPResourceOutput, error) {
 	server := strings.TrimSpace(in.Server)
 	uri := strings.TrimSpace(in.URI)
 
@@ -59,6 +69,7 @@ func (t *readMCPResourceTool) Execute(ctx context.Context, in api.ReadMCPResourc
 	}
 
 	spilled := tools.Spill(ctx, resp.Text)
+
 	return api.ReadMCPResourceOutput{
 		Server:    server,
 		URI:       resp.URI,

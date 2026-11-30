@@ -47,9 +47,11 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		if staticTokens > 0 && staticCells == 0 {
 			staticCells = 1
 		}
+
 		if convTokens > 0 && convCells == 0 {
 			convCells = 1
 		}
+
 		if reserveTokens > 0 && reserveCells == 0 {
 			reserveCells = 1
 		}
@@ -57,9 +59,11 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		if staticCells > totalCells {
 			staticCells = totalCells
 		}
+
 		if staticCells+convCells > totalCells {
 			convCells = totalCells - staticCells
 		}
+
 		if staticCells+convCells+reserveCells > totalCells {
 			reserveCells = totalCells - staticCells - convCells
 		}
@@ -98,6 +102,7 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 			if currentColor == nil {
 				currentColor = c.col
 			}
+
 			if c.col != currentColor {
 				spans = append(spans, trail.Span(trail.SpanProps{
 					Style: style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre),
@@ -105,11 +110,13 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 				currentRun.Reset()
 				currentColor = c.col
 			}
+
 			if i > start {
 				currentRun.WriteString(" ")
 			}
 			currentRun.WriteString(c.glyph)
 		}
+
 		if currentRun.Len() > 0 {
 			spans = append(spans, trail.Span(trail.SpanProps{
 				Style: style.S().Foreground(currentColor).WhiteSpace(style.WhiteSpacePre),
@@ -130,11 +137,18 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 
 	// Right side: model name and token breakdown
 	modelName := cmp.Or(strings.TrimSpace(props.ModelName), "default")
+
 	totalPct := 0.0
 	if ctx.MaxTokens > 0 {
 		totalPct = float64(ctx.UsedTokens) / float64(ctx.MaxTokens) * 100.0
 	}
-	modelHeader := fmt.Sprintf("%s · %s/%s (%.1f%%)", modelName, format.Tokens(ctx.UsedTokens), format.Tokens(ctx.MaxTokens), totalPct)
+	modelHeader := fmt.Sprintf(
+		"%s · %s/%s (%.1f%%)",
+		modelName,
+		format.Tokens(ctx.UsedTokens),
+		format.Tokens(ctx.MaxTokens),
+		totalPct,
+	)
 
 	categoryHeader := "Token usage by category"
 	if ctx.InputTokens == 0 {
@@ -142,18 +156,63 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 	}
 
 	items := []categoryItem{
-		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "System prompt", ctx.Breakdown.SystemPrompt},
-		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "Context files", ctx.Breakdown.ContextFiles},
-		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "System tools", ctx.Breakdown.SystemTools},
-		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "Custom tools", ctx.Breakdown.CustomTools},
+		{
+			"⛁",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking },
+			"System prompt",
+			ctx.Breakdown.SystemPrompt,
+		},
+		{
+			"⛁",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking },
+			"Context files",
+			ctx.Breakdown.ContextFiles,
+		},
+		{
+			"⛁",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking },
+			"System tools",
+			ctx.Breakdown.SystemTools,
+		},
+		{
+			"⛁",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking },
+			"Custom tools",
+			ctx.Breakdown.CustomTools,
+		},
 		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "MCP tools", ctx.Breakdown.MCPTools},
 		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "Skills", ctx.Breakdown.Skills},
 		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "Rules", ctx.Breakdown.Rules},
-		{"⛁", func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking }, "Subagents", ctx.Breakdown.Subagents},
-		{"◉", func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating }, "Compacted summary", ctx.Breakdown.Summary},
-		{"◉", func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating }, "User messages", ctx.Breakdown.UserMessages},
-		{"◉", func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating }, "Agent responses", ctx.Breakdown.AgentResponses},
-		{"◉", func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating }, "Tool calls", ctx.Breakdown.ToolCalls},
+		{
+			"⛁",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Thinking },
+			"Subagents",
+			ctx.Breakdown.Subagents,
+		},
+		{
+			"◉",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating },
+			"Compacted summary",
+			ctx.Breakdown.Summary,
+		},
+		{
+			"◉",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating },
+			"User messages",
+			ctx.Breakdown.UserMessages,
+		},
+		{
+			"◉",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating },
+			"Agent responses",
+			ctx.Breakdown.AgentResponses,
+		},
+		{
+			"◉",
+			func(s *theme.Scheme) color.Color { return s.Color.Agent.Generating },
+			"Tool calls",
+			ctx.Breakdown.ToolCalls,
+		},
 		{"⛶", func(s *theme.Scheme) color.Color { return s.Color.Text.Secondary }, "Free space", freeTokens},
 		{"⛝", func(s *theme.Scheme) color.Color { return s.Color.Text.Warning }, "Autocompact buffer", reserveTokens},
 	}
@@ -178,6 +237,7 @@ var ContextUsage = trail.FC("ContextUsage", func(props store.ContextUsageData) t
 		if item.count <= 0 {
 			continue
 		}
+
 		pct := 0.0
 		if ctx.MaxTokens > 0 {
 			pct = float64(item.count) / float64(ctx.MaxTokens) * 100.0

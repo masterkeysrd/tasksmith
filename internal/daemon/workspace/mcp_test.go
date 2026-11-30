@@ -19,6 +19,7 @@ func openMCPSandbox(t *testing.T, policies string) *Workspace {
 	setupTestXDG(t)
 
 	dir := t.TempDir()
+
 	agentsDir := filepath.Join(dir, ".agents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -55,6 +56,7 @@ spec:
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+
 	return ws
 }
 
@@ -80,6 +82,7 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
     tools:
       exclude: ["delete_*"]
 `)
+
 	def, ok := ws.MCPDef("notes")
 	if !ok {
 		t.Fatalf("MCP definition missing: %+v", ws.Catalog().MCPSnapshots())
@@ -97,6 +100,7 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
 	if !slices.Contains(names, "notes__echo") {
 		t.Errorf("permitted tool must be effective: %v", names)
 	}
+
 	if slices.Contains(names, "notes__delete_everything") {
 		t.Errorf("policy-blocked tool must not be effective: %v", names)
 	}
@@ -106,6 +110,7 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
 	if len(denied) != 1 || denied[0].Name != "notes__delete_everything" {
 		t.Fatalf("DeniedMCPToolSnapshots() = %+v", denied)
 	}
+
 	if denied[0].Status != api.ToolStatusDenied {
 		t.Errorf("blocked tool status = %q, want %q", denied[0].Status, api.ToolStatusDenied)
 	}
@@ -115,6 +120,7 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
 	if !ok {
 		t.Fatalf("permitted tool missing from catalog snapshots: %+v", ws.Catalog().ToolSnapshots())
 	}
+
 	if snap.Scope != "MCP (notes)" {
 		t.Errorf("discovered tool scope = %q, want %q", snap.Scope, "MCP (notes)")
 	}
@@ -123,9 +129,11 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
 	if err := ws.SyncMCPTools(def, nil); err != nil {
 		t.Fatalf("SyncMCPTools(nil): %v", err)
 	}
+
 	if names := ws.Catalog().ToolNames(); slices.Contains(names, "notes__echo") {
 		t.Errorf("clearing a server's tools must unregister them: %v", names)
 	}
+
 	if got := ws.Catalog().DeniedMCPToolSnapshots(); len(got) != 0 {
 		t.Errorf("clearing a server's tools must clear its blocked tools, got %+v", got)
 	}
@@ -136,6 +144,7 @@ func TestSyncMCPToolsPublishesAndBlocks(t *testing.T) {
 // denied, so a plain MCP server needs no configuration to be useful.
 func TestSyncMCPToolsWithoutPoliciesPublishesEverything(t *testing.T) {
 	ws := openMCPSandbox(t, "")
+
 	def, ok := ws.MCPDef("notes")
 	if !ok {
 		t.Fatal("MCP definition missing")
@@ -155,6 +164,7 @@ func TestSyncMCPToolsWithoutPoliciesPublishesEverything(t *testing.T) {
 			t.Errorf("tool %q must be effective without a policy: %v", want, names)
 		}
 	}
+
 	if got := ws.Catalog().DeniedMCPToolSnapshots(); len(got) != 0 {
 		t.Errorf("no tool should be blocked, got %+v", got)
 	}
@@ -176,6 +186,7 @@ func TestSyncMCPToolsRejectsMissingDefinition(t *testing.T) {
 			Metadata:   warp.Metadata{Name: "not-declared"},
 		},
 	}
+
 	err := ws.SyncMCPTools(unknown, []*warp.Tool{discoveredTool("not-declared__x", "x")})
 	if err == nil || !strings.Contains(err.Error(), "not-declared") {
 		t.Errorf("expected an error naming the unknown server, got %v", err)
@@ -192,12 +203,15 @@ func TestRenderOptionsSuppliesWorkspaceContext(t *testing.T) {
 	if opts.Workspace == nil {
 		t.Fatalf("render options must carry the workspace definition: %+v", opts)
 	}
+
 	if opts.Workspace.Def == nil {
 		t.Fatalf("render options must carry the parsed WORKSPACE.md: %+v", opts.Workspace)
 	}
+
 	if got := opts.Workspace.Def.Metadata.Name; got != "mcp-sync-ws" {
 		t.Errorf("rendered workspace name = %q, want %q", got, "mcp-sync-ws")
 	}
+
 	if opts.Workspace.RootPath == "" {
 		t.Errorf("rendered workspace root path must be set so templates resolve relative paths")
 	}
@@ -213,10 +227,12 @@ func TestMCPServiceAttachDetach(t *testing.T) {
 		t.Fatalf("a freshly opened workspace must have no MCP runtime")
 	}
 	ws.SetMCPService(stubMCPService{})
+
 	if ws.MCP() == nil {
 		t.Fatalf("SetMCPService must attach the runtime")
 	}
 	ws.SetMCPService(nil)
+
 	if ws.MCP() != nil {
 		t.Errorf("SetMCPService(nil) must detach the runtime")
 	}
@@ -239,11 +255,21 @@ func (stubMCPService) SubmitMCPAuthCallback(context.Context, string, string) err
 	return nil
 }
 
-func (stubMCPService) GetMCPPrompt(context.Context, string, string, map[string]string, bool) (api.MCPPromptResponse, error) {
+func (stubMCPService) GetMCPPrompt(
+	context.Context,
+	string,
+	string,
+	map[string]string,
+	bool,
+) (api.MCPPromptResponse, error) {
 	return api.MCPPromptResponse{}, nil
 }
 
-func (stubMCPService) ReadMCPResource(context.Context, string, api.MCPResourceRequest) (api.MCPResourceResponse, error) {
+func (stubMCPService) ReadMCPResource(
+	context.Context,
+	string,
+	api.MCPResourceRequest,
+) (api.MCPResourceResponse, error) {
 	return api.MCPResourceResponse{}, nil
 }
 

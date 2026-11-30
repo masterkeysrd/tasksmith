@@ -16,6 +16,7 @@ func TestOpen(t *testing.T) {
 	if _, err := Open(ctx, ""); !errors.Is(err, ErrInvalidPath) {
 		t.Errorf("Open empty path error = %v, want %v", err, ErrInvalidPath)
 	}
+
 	if _, err := Open(ctx, "   "); !errors.Is(err, ErrInvalidPath) {
 		t.Errorf("Open whitespace path error = %v, want %v", err, ErrInvalidPath)
 	}
@@ -44,6 +45,7 @@ func TestOpen(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fkEnabled); err != nil {
 		t.Fatalf("query PRAGMA foreign_keys: %v", err)
 	}
+
 	if fkEnabled != 1 {
 		t.Errorf("PRAGMA foreign_keys = %d, want 1", fkEnabled)
 	}
@@ -52,6 +54,7 @@ func TestOpen(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode); err != nil {
 		t.Fatalf("query PRAGMA journal_mode: %v", err)
 	}
+
 	if !strings.EqualFold(journalMode, "wal") {
 		t.Errorf("PRAGMA journal_mode = %q, want \"wal\"", journalMode)
 	}
@@ -87,6 +90,7 @@ INSERT INTO children (id, parent_id) VALUES ('c1', 'p1'), ('c2', 'p1');
 	if err := memDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM children`).Scan(&childCount); err != nil {
 		t.Fatalf("count children: %v", err)
 	}
+
 	if childCount != 0 {
 		t.Errorf("expected 0 children after parent deletion with ON DELETE CASCADE, got %d", childCount)
 	}
@@ -94,6 +98,7 @@ INSERT INTO children (id, parent_id) VALUES ('c1', 'p1'), ('c2', 'p1');
 
 func TestMigrate(t *testing.T) {
 	ctx := context.Background()
+
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "migrate.db"))
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
@@ -106,6 +111,7 @@ func TestMigrate(t *testing.T) {
 	if err := Migrate(ctx, nil, "session", nil); !errors.Is(err, ErrNilDB) {
 		t.Errorf("Migrate nil DB error = %v, want %v", err, ErrNilDB)
 	}
+
 	for _, invalidScope := range []string{"", "   ", "bad-scope", "bad.scope", "bad;DROP TABLE x;", "scope$"} {
 		if err := Migrate(ctx, db, invalidScope, nil); !errors.Is(err, ErrInvalidScope) {
 			t.Errorf("Migrate(%q) error = %v, want %v", invalidScope, err, ErrInvalidScope)
@@ -130,6 +136,7 @@ func TestMigrate(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM items_scope_migrations`).Scan(&count); err != nil {
 		t.Fatalf("count items_scope_migrations: %v", err)
 	}
+
 	if count != 2 {
 		t.Errorf("expected 2 migration rows, got %d", count)
 	}
@@ -148,6 +155,7 @@ func TestMigrate(t *testing.T) {
 
 	// 5. Rollback on broken SQL migration
 	brokenMigrations := append([]string{}, v2Migrations...)
+
 	brokenMigrations = append(brokenMigrations, `
 INSERT INTO items (id, name, tag) VALUES ('temp', 'should-rollback', 'bad');
 THIS IS INVALID SQL SYNTAX;
@@ -160,6 +168,7 @@ THIS IS INVALID SQL SYNTAX;
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM items WHERE id = 'temp'`).Scan(&tempCount); err != nil {
 		t.Fatalf("check rolled-back row: %v", err)
 	}
+
 	if tempCount != 0 {
 		t.Errorf("expected failed migration transaction to roll back 'temp' row, got count=%d", tempCount)
 	}
@@ -168,6 +177,7 @@ THIS IS INVALID SQL SYNTAX;
 	if err := db.QueryRowContext(ctx, `SELECT MAX(version) FROM items_scope_migrations`).Scan(&maxVersion); err != nil {
 		t.Fatalf("query max version: %v", err)
 	}
+
 	if maxVersion != 2 {
 		t.Errorf("expected max applied version to remain 2 after failed step 3, got %d", maxVersion)
 	}
@@ -184,6 +194,7 @@ THIS IS INVALID SQL SYNTAX;
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_scope_migrations`).Scan(&auditCount); err != nil {
 		t.Fatalf("count audit_scope_migrations: %v", err)
 	}
+
 	if auditCount != 1 {
 		t.Errorf("expected 1 row in audit_scope_migrations, got %d", auditCount)
 	}

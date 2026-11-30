@@ -25,6 +25,7 @@ func TestThinkingTimelineMetadata(t *testing.T) {
 		Kind:     api.TimelineKindThinking,
 		Thinking: &api.ThinkingChange{To: &api.ThinkingSetting{Type: "effort", Effort: "high"}},
 	}})
+
 	if got := GetSession().Thinking; got != "high" {
 		t.Fatal(got)
 	}
@@ -41,6 +42,7 @@ func TestTerminalEventsClearPrompts(t *testing.T) {
 		acc.SeedQuestions([]api.QuestionRequest{{ID: "q"}})
 		acc.SeedPlanReviews([]api.PlanReviewRequest{{ID: "r"}})
 		acc.applyEvent(ev)
+
 		if len(acc.permissions)+len(acc.questions)+len(acc.planReviews) != 0 {
 			t.Fatalf("%s left pending prompts", ev.Type)
 		}
@@ -51,6 +53,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -64,13 +67,16 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true with pending user message")
 	}
+
 	if st.Messages == nil || len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message, got %+v", st.Messages)
 	}
+
 	msg := (*st.Messages)[0]
 	if msg.ID != "user-msg-1" || msg.Role != api.RoleUser {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
+
 	if len(msg.Parts) != 1 || msg.Parts[0].Text == nil || msg.Parts[0].Text.Text != "Hello assistant" {
 		t.Fatalf("unexpected message parts: %+v", msg.Parts)
 	}
@@ -110,13 +116,16 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	if tr.Items == nil || len(*tr.Items) != 2 {
 		t.Fatalf("expected 2 transcript items (header + confirmed msg), got %+v", tr.Items)
 	}
+
 	if (*tr.Items)[0].Kind != TranscriptKindHeader {
 		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, (*tr.Items)[0].Kind)
 	}
+
 	item := (*tr.Items)[1]
 	if item.Kind != TranscriptKindMessage {
 		t.Fatalf("expected item kind %q, got %q", TranscriptKindMessage, item.Kind)
 	}
+
 	confMsg, ok := item.Data.(Message)
 	if !ok || confMsg.ID != "user-msg-1" {
 		t.Fatalf("unexpected item data: %+v", item.Data)
@@ -132,6 +141,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -156,13 +166,16 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true during draft chunk")
 	}
+
 	if st.Messages == nil || len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message, got %+v", st.Messages)
 	}
+
 	asstMsg := (*st.Messages)[0]
 	if asstMsg.Role != api.RoleAssistant || len(asstMsg.Parts) != 1 {
 		t.Fatalf("unexpected stream message: %+v", asstMsg)
 	}
+
 	if asstMsg.Parts[0].Thought == nil || asstMsg.Parts[0].Thought.Text != "Thinking step 1..." {
 		t.Fatalf("unexpected thought part: %+v", asstMsg.Parts[0])
 	}
@@ -182,10 +195,12 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 	})
 
 	st = GetStream()
+
 	asstMsg = (*st.Messages)[0]
 	if len(asstMsg.Parts) != 2 {
 		t.Fatalf("expected 2 parts (thought + text), got %d", len(asstMsg.Parts))
 	}
+
 	if asstMsg.Parts[1].Text == nil || asstMsg.Parts[1].Text.Text != "Hello! How can I help?" {
 		t.Fatalf("unexpected text part: %+v", asstMsg.Parts[1])
 	}
@@ -208,6 +223,7 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -217,6 +233,7 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	// A slash command delegated to a subagent never echoes its user message
 	// back on this session's stream, so the optimistic message stays unconfirmed.
 	acc.addPendingUser("cmd-msg-1", "/commit")
+
 	if !GetStream().Streaming {
 		t.Fatal("expected Streaming to be true while the command runs")
 	}
@@ -230,9 +247,11 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after completion with an unconfirmed pending user message")
 	}
+
 	if st.Status != api.StatusIdle {
 		t.Fatalf("expected StatusIdle after completion, got %q", st.Status)
 	}
+
 	if st.Messages != nil && len(*st.Messages) > 0 {
 		t.Fatalf("expected stream messages to be flushed on completion, got %d", len(*st.Messages))
 	}
@@ -242,14 +261,17 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 		t.Fatal("expected transcript items")
 	}
 	var flushed *Message
+
 	for i := range *tr.Items {
 		if msg, ok := (*tr.Items)[i].Data.(Message); ok && msg.Role == api.RoleUser {
 			flushed = &msg
 		}
 	}
+
 	if flushed == nil {
 		t.Fatalf("expected the unconfirmed user message to be flushed to the transcript, got %+v", *tr.Items)
 	}
+
 	if flushed.Parts[0].Text == nil || flushed.Parts[0].Text.Text != "/commit" {
 		t.Fatalf("unexpected flushed message: %+v", *flushed)
 	}
@@ -273,11 +295,15 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 	}
 	completed := api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: "sess-1"}}
 	entryAdded := func(id string) api.Event {
-		return api.Event{Type: api.EventEntryAdded, Payload: api.EntryAddedEvent{SessionID: "sess-1", Entry: userEntry(id)}}
+		return api.Event{
+			Type:    api.EventEntryAdded,
+			Payload: api.EntryAddedEvent{SessionID: "sess-1", Entry: userEntry(id)},
+		}
 	}
 
 	userMessageCount := func() int {
 		count := 0
+
 		tr := GetTranscript()
 		if tr.Items != nil {
 			for _, item := range *tr.Items {
@@ -286,6 +312,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 				}
 			}
 		}
+
 		if st := GetStream(); st.Messages != nil {
 			for _, msg := range *st.Messages {
 				if msg.Role == api.RoleUser {
@@ -293,6 +320,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 				}
 			}
 		}
+
 		return count
 	}
 
@@ -300,6 +328,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		ResetStream()
 		ClearTranscript()
 		FreezeTranscript()
+
 		defer ResetStream()
 		defer ClearTranscript()
 
@@ -312,6 +341,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		if got := userMessageCount(); got != 1 {
 			t.Fatalf("expected 1 user message, got %d", got)
 		}
+
 		if GetStream().Streaming {
 			t.Fatal("expected Streaming to be false after completion")
 		}
@@ -321,6 +351,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		ResetStream()
 		ClearTranscript()
 		FreezeTranscript()
+
 		defer ResetStream()
 		defer ClearTranscript()
 
@@ -333,6 +364,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		if got := userMessageCount(); got != 1 {
 			t.Fatalf("expected 1 user message, got %d", got)
 		}
+
 		if GetStream().Streaming {
 			t.Fatal("expected Streaming to be false after completion")
 		}
@@ -342,6 +374,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		ResetStream()
 		ClearTranscript()
 		FreezeTranscript()
+
 		defer ResetStream()
 		defer ClearTranscript()
 
@@ -361,6 +394,7 @@ func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -378,6 +412,7 @@ func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after error with an unconfirmed pending user message")
 	}
+
 	if st.Messages != nil && len(*st.Messages) > 0 {
 		t.Fatalf("expected stream messages to be flushed on error, got %d", len(*st.Messages))
 	}
@@ -415,9 +450,11 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 		if refreshed != 1 {
 			t.Fatalf("onRefreshWarnings called %d times, want 1", refreshed)
 		}
+
 		if len(slots) != 1 || slots[0].Kind != SlotKindProviderReauth || slots[0].ID != "reauth-codex" {
 			t.Fatalf("enqueued slots = %+v, want single SlotKindProviderReauth for codex", slots)
 		}
+
 		req, ok := slots[0].Data.(ProviderReauthRequest)
 		if !ok || req.Provider != "codex" || !strings.Contains(req.Message, "expired") {
 			t.Fatalf("ProviderReauthRequest = %+v, ok=%v", req, ok)
@@ -444,6 +481,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 		if refreshed != 1 {
 			t.Fatalf("onRefreshWarnings called %d times, want 1", refreshed)
 		}
+
 		if len(slots) != 0 {
 			t.Fatalf("expected no reauth slot for invalid API key, got %+v", slots)
 		}
@@ -474,6 +512,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -481,6 +520,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-err", "Failing prompt")
+
 	st := GetStream()
 	if len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message, got %d", len(*st.Messages))
@@ -493,6 +533,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	if st.Messages != nil && len(*st.Messages) > 0 {
 		t.Fatalf("expected stream messages to be cleared after cancel, got %d", len(*st.Messages))
 	}
+
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after error cancel")
 	}
@@ -502,9 +543,11 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	if tr.Items == nil || len(*tr.Items) != 2 {
 		t.Fatalf("expected 2 transcript items (header + error), got %+v", tr.Items)
 	}
+
 	if (*tr.Items)[0].Kind != TranscriptKindHeader {
 		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, (*tr.Items)[0].Kind)
 	}
+
 	if (*tr.Items)[1].Kind != TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError for item 1, got %q", (*tr.Items)[1].Kind)
 	}
@@ -514,6 +557,7 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -553,6 +597,7 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 			},
 		},
 	})
+
 	if !GetStream().Streaming {
 		t.Fatal("expected Streaming true during draft")
 	}
@@ -592,6 +637,7 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 	if GetStream().Streaming {
 		t.Fatal("expected Streaming false after TimelineKindInterrupted")
 	}
+
 	if GetStream().Messages != nil && len(*GetStream().Messages) > 0 {
 		t.Fatalf("expected 0 active stream messages, got %d", len(*GetStream().Messages))
 	}
@@ -601,15 +647,19 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 	if tr.Items == nil || len(*tr.Items) != 4 {
 		t.Fatalf("expected 4 transcript items (header, user, assistant, interrupted), got %d", len(*tr.Items))
 	}
+
 	if (*tr.Items)[0].Kind != TranscriptKindHeader {
 		t.Errorf("item 0 kind = %q, want header", (*tr.Items)[0].Kind)
 	}
+
 	if (*tr.Items)[1].Kind != TranscriptKindMessage {
 		t.Errorf("item 1 kind = %q, want message", (*tr.Items)[1].Kind)
 	}
+
 	if (*tr.Items)[2].Kind != TranscriptKindMessage {
 		t.Errorf("item 2 kind = %q, want message", (*tr.Items)[2].Kind)
 	}
+
 	if (*tr.Items)[3].Kind != TranscriptKindTimeline {
 		t.Errorf("item 3 kind = %q, want timeline", (*tr.Items)[3].Kind)
 	}
@@ -619,6 +669,7 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -677,6 +728,7 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	if st.Messages == nil || len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message while tool running, got %+v", st.Messages)
 	}
+
 	toolPart := (*st.Messages)[0].Parts[0].Tool
 	if toolPart == nil || toolPart.Status != ToolRunning {
 		t.Fatalf("expected ToolRunning status, got %+v", toolPart)
@@ -702,18 +754,25 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	// Tool message should be flushed to Transcript with ToolInterrupted status!
 	tr := GetTranscript()
 	if tr.Items == nil || len(*tr.Items) != 4 {
-		t.Fatalf("expected 4 transcript items (header + user + flushed tool message + interrupted), got %d", len(*tr.Items))
+		t.Fatalf(
+			"expected 4 transcript items (header + user + flushed tool message + interrupted), got %d",
+			len(*tr.Items),
+		)
 	}
+
 	if (*tr.Items)[0].Kind != TranscriptKindHeader {
 		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, (*tr.Items)[0].Kind)
 	}
+
 	msgItem, ok := (*tr.Items)[2].Data.(Message)
 	if !ok || len(msgItem.Parts) != 1 || msgItem.Parts[0].Tool == nil {
 		t.Fatalf("unexpected transcript item 2: %+v", (*tr.Items)[2].Data)
 	}
+
 	if msgItem.Parts[0].Tool.Status != ToolInterrupted {
 		t.Fatalf("expected ToolInterrupted, got %q", msgItem.Parts[0].Tool.Status)
 	}
+
 	if (*tr.Items)[3].Kind != TranscriptKindTimeline {
 		t.Fatalf("expected TranscriptKindTimeline for item 3, got %q", (*tr.Items)[3].Kind)
 	}
@@ -723,6 +782,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	ClearSlot()
+
 	defer ResetStream()
 	defer ClearTranscript()
 	defer ClearSlot()
@@ -751,9 +811,11 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	if active == nil || active.Kind != SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after EventPermissionRequested, got %+v", active)
 	}
+
 	if active.ID != "perm-perm-1" {
 		t.Errorf("expected slot ID perm-perm-1, got %q", active.ID)
 	}
+
 	if reqData, ok := active.Data.(api.PermissionRequest); !ok || reqData.ID != "perm-1" {
 		t.Errorf("expected PermissionRequest in slot Data, got %+v", active.Data)
 	}
@@ -794,6 +856,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	if active2 == nil || active2.Kind != SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after SeedPermissions, got %+v", active2)
 	}
+
 	if active2.ID != "perm-perm-2" {
 		t.Errorf("expected slot ID perm-perm-2, got %q", active2.ID)
 	}
@@ -816,6 +879,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 		Target:     "cat README.md",
 	}
 	acc.SeedPermissions([]api.PermissionRequest{permReq3})
+
 	if GetSlot().Active == nil || GetSlot().Active.ID != "perm-perm-3" {
 		t.Fatalf("expected active slot perm-perm-3, got %+v", GetSlot().Active)
 	}
@@ -854,14 +918,20 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	if tr := GetTranscript(); tr.Items != nil {
 		afterTranscriptCount = len(*tr.Items)
 	}
+
 	if afterTranscriptCount != initialTranscriptCount {
-		t.Errorf("expected transcript items not to increase on TimelineKindPermission (was %d, now %d)", initialTranscriptCount, afterTranscriptCount)
+		t.Errorf(
+			"expected transcript items not to increase on TimelineKindPermission (was %d, now %d)",
+			initialTranscriptCount,
+			afterTranscriptCount,
+		)
 	}
 }
 
 func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -870,20 +940,24 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 
 	// 1. Initial turn starts
 	acc.addPendingUser("user-1", "Primary prompt")
+
 	st := GetStream()
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true")
 	}
+
 	if st.Queue != nil {
 		t.Fatalf("expected nil Queue on initial turn, got %+v", st.Queue)
 	}
 
 	// 2. Queue user message while turn is running
 	acc.addPendingUser("user-2", "Queued prompt message")
+
 	st = GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 {
 		t.Fatalf("expected 1 item in Queue, got %+v", st.Queue)
 	}
+
 	q1 := (*st.Queue)[0]
 	if q1.ID != "user-2" || q1.Kind != api.QueueKindMessage {
 		t.Fatalf("expected QueueKindMessage item user-2, got %+v", q1)
@@ -891,10 +965,12 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 
 	// 3. Queue command while turn is running
 	acc.addPendingCommand("cmd-1", "git status")
+
 	st = GetStream()
 	if st.Queue == nil || len(*st.Queue) != 2 {
 		t.Fatalf("expected 2 items in Queue, got %+v", st.Queue)
 	}
+
 	q2 := (*st.Queue)[1]
 	if q2.ID != "cmd-1" || q2.Kind != api.QueueKindCommand {
 		t.Fatalf("expected QueueKindCommand item cmd-1, got %+v", q2)
@@ -902,6 +978,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 
 	// 4. Dedup check: re-adding existing ID does not duplicate
 	acc.addPendingUser("user-2", "Queued prompt message")
+
 	st = GetStream()
 	if len(*st.Queue) != 2 {
 		t.Fatalf("expected 2 items in Queue after dedup attempt, got %d", len(*st.Queue))
@@ -909,6 +986,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 
 	// 5. Cancel user-2 by ID
 	acc.cancelPendingUser("user-2", errors.New("network failure"))
+
 	st = GetStream()
 	if len(*st.Queue) != 1 || (*st.Queue)[0].ID != "cmd-1" {
 		t.Fatalf("expected only cmd-1 in Queue after cancel, got %+v", st.Queue)
@@ -923,16 +1001,19 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 			Command:   "git status",
 		},
 	})
+
 	st = GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected empty Queue after cmd-1 started, got %+v", st.Queue)
 	}
+
 	if st.PendingCommand != "git status" {
 		t.Fatalf("expected PendingCommand 'git status', got %q", st.PendingCommand)
 	}
 
 	// 7. Enqueue user-3 and remove via EventEntryAdded
 	acc.addPendingUser("user-3", "Third message")
+
 	st = GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 || (*st.Queue)[0].ID != "user-3" {
 		t.Fatalf("expected user-3 in Queue, got %+v", st.Queue)
@@ -959,6 +1040,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 			},
 		},
 	})
+
 	st = GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected empty Queue after EventEntryAdded for user-3, got %+v", st.Queue)
@@ -972,12 +1054,14 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 			Command: "ls -l",
 		},
 	})
+
 	st = GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 || (*st.Queue)[0].ID != "seed-1" {
 		t.Fatalf("expected seed-1 in Queue, got %+v", st.Queue)
 	}
 
 	acc.cancelTurn()
+
 	st = GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected nil Queue after cancelTurn, got %+v", st.Queue)
@@ -997,6 +1081,7 @@ func (t *trackingRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 			Header:     make(http.Header),
 		}
 		resp.Header.Set("Content-Type", "application/json")
+
 		return resp, nil
 	}
 	resp := &http.Response{
@@ -1005,6 +1090,7 @@ func (t *trackingRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 		Header:     make(http.Header),
 	}
 	resp.Header.Set("Content-Type", "application/json")
+
 	return resp, nil
 }
 
@@ -1012,16 +1098,23 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
 
 	origDelay := defaultStore.modeDebounceDelay
+
 	defaultStore.modeDebounceDelay = 30 * time.Millisecond
 	defer func() { defaultStore.modeDebounceDelay = origDelay }()
 
 	rt := &trackingRoundTripper{}
-	c, err := client.New("/tmp/dummy.sock", client.WithCWD("/workspace"), client.WithHTTPClient(&http.Client{Transport: rt}))
+
+	c, err := client.New(
+		"/tmp/dummy.sock",
+		client.WithCWD("/workspace"),
+		client.WithHTTPClient(&http.Client{Transport: rt}),
+	)
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
@@ -1062,6 +1155,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 
 	// Give any async goroutines time to run
 	time.Sleep(50 * time.Millisecond)
+
 	if count := rt.updateSessionCount.Load(); count != 0 {
 		t.Fatalf("expected 0 UpdateSession calls from applyEvent TimelineKindMode, got %d", count)
 	}
@@ -1080,12 +1174,14 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	}
 
 	time.Sleep(50 * time.Millisecond)
+
 	if count := rt.updateSessionCount.Load(); count != 0 {
 		t.Fatalf("expected 0 UpdateSession calls from loadTimeline TimelineKindMode, got %d", count)
 	}
 
 	// 3. In contrast, calling SetMode directly SHOULD call UpdateSession
 	SetMode(api.ModeAuto)
+
 	if got := GetSession().Config.Mode; got != api.ModeAuto {
 		t.Fatalf("expected mode updated to ModeAuto by SetMode, got %q", got)
 	}
@@ -1097,6 +1193,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+
 	if count := rt.updateSessionCount.Load(); count != 1 {
 		t.Fatalf("expected 1 UpdateSession call from SetMode, got %d", count)
 	}
@@ -1107,6 +1204,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1202,6 +1300,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 
 	// Filter out the auto-prepended Header item
 	var items []TranscriptItem
+
 	for _, it := range *tr.Items {
 		if it.Kind != TranscriptKindHeader {
 			items = append(items, it)
@@ -1213,13 +1312,18 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	}
 
 	if len(items) != 5 {
-		t.Fatalf("expected 5 transcript items (user, assistant-with-tool, mode, cmd, assistant-final), got %d: %+v", len(items), items)
+		t.Fatalf(
+			"expected 5 transcript items (user, assistant-with-tool, mode, cmd, assistant-final), got %d: %+v",
+			len(items),
+			items,
+		)
 	}
 
 	// 1. User message
 	if items[0].Kind != TranscriptKindMessage {
 		t.Fatalf("expected item 0 to be Message, got %v", items[0].Kind)
 	}
+
 	userMsg := items[0].Data.(Message)
 	if userMsg.ID != "msg-user" {
 		t.Fatalf("expected item 0 ID msg-user, got %q", userMsg.ID)
@@ -1229,20 +1333,25 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	if items[1].Kind != TranscriptKindMessage {
 		t.Fatalf("expected item 1 to be Message, got %v", items[1].Kind)
 	}
+
 	asstMsg := items[1].Data.(Message)
 	if asstMsg.ID != "msg-assistant-call" {
 		t.Fatalf("expected item 1 ID msg-assistant-call, got %q", asstMsg.ID)
 	}
+
 	if len(asstMsg.Parts) != 1 || asstMsg.Parts[0].Tool == nil {
 		t.Fatalf("expected 1 tool part, got %+v", asstMsg.Parts)
 	}
+
 	toolPart := asstMsg.Parts[0].Tool
 	if toolPart.Call == nil || toolPart.Call.Name != "view" {
 		t.Fatalf("expected tool call view, got %+v", toolPart.Call)
 	}
+
 	if toolPart.Response == nil {
 		t.Fatal("expected tool response to be paired with tool call even with interleaved mode change")
 	}
+
 	if toolPart.Status != ToolSucceeded {
 		t.Fatalf("expected ToolSucceeded, got %v", toolPart.Status)
 	}
@@ -1251,6 +1360,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	if items[2].Kind != TranscriptKindTimeline {
 		t.Fatalf("expected item 2 to be TranscriptKindTimeline (mode), got %v", items[2].Kind)
 	}
+
 	modeEntry := items[2].Data.(api.TimelineEntry)
 	if modeEntry.ID != "e-mode" || modeEntry.Kind != api.TimelineKindMode {
 		t.Fatalf("expected item 2 ID e-mode, got %+v", modeEntry)
@@ -1260,6 +1370,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	if items[3].Kind != TranscriptKindTimeline {
 		t.Fatalf("expected item 3 to be TranscriptKindTimeline (command), got %v", items[3].Kind)
 	}
+
 	cmdEntry := items[3].Data.(api.TimelineEntry)
 	if cmdEntry.ID != "e-cmd" || cmdEntry.Command == nil || cmdEntry.Command.Command != "ls -la" {
 		t.Fatalf("expected command ls -la, got %+v", cmdEntry.Command)
@@ -1269,6 +1380,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	if items[4].Kind != TranscriptKindMessage {
 		t.Fatalf("expected item 4 to be Message, got %v", items[4].Kind)
 	}
+
 	finalMsg := items[4].Data.(Message)
 	if finalMsg.ID != "msg-assistant-final" {
 		t.Fatalf("expected item 4 ID msg-assistant-final, got %q", finalMsg.ID)
@@ -1298,6 +1410,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after SeedTodos")
 	}
+
 	if len(*st.Todos) != 2 || (*st.Todos)[0].Content != "Step 1" || (*st.Todos)[0].Status != "in_progress" {
 		t.Fatalf("unexpected stream.Todos: %+v", *st.Todos)
 	}
@@ -1327,6 +1440,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after EventTodosUpdated")
 	}
+
 	if len(*st.Todos) != 2 || (*st.Todos)[0].Status != "completed" || (*st.Todos)[1].Status != "in_progress" {
 		t.Fatalf("unexpected stream.Todos after update: %+v", *st.Todos)
 	}
@@ -1373,12 +1487,14 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after tool response")
 	}
+
 	if len(*st.Todos) != 2 || (*st.Todos)[0].Status != "completed" || (*st.Todos)[1].Status != "completed" {
 		t.Fatalf("unexpected stream.Todos after tool response: %+v", *st.Todos)
 	}
 
 	// 4. ResetStream clears todos
 	ResetStream()
+
 	st = GetStream()
 	if st.Todos != nil {
 		t.Fatalf("expected nil stream.Todos after ResetStream, got %+v", *st.Todos)
@@ -1389,6 +1505,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	ResetSession()
+
 	defer ResetStream()
 	defer ClearTranscript()
 	defer ResetSession()
@@ -1404,9 +1521,14 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 			ID:        "comp-1",
 		},
 	})
+
 	st := GetStream()
 	if !st.Streaming || st.Status != api.StatusCompacting {
-		t.Fatalf("expected Streaming=true and Status=StatusCompacting, got Streaming=%v, Status=%q", st.Streaming, st.Status)
+		t.Fatalf(
+			"expected Streaming=true and Status=StatusCompacting, got Streaming=%v, Status=%q",
+			st.Streaming,
+			st.Status,
+		)
 	}
 
 	// 2. EventContextUpdated updates session context
@@ -1428,6 +1550,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 			Context:   ctxState,
 		},
 	})
+
 	if GetContext().UsedTokens != 45000 || GetContext().Breakdown.Summary != 15000 {
 		t.Fatalf("expected session context updated, got %+v", GetContext())
 	}
@@ -1448,14 +1571,17 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 			},
 		},
 	})
+
 	tr := GetTranscript()
 	if tr.Items == nil || len(*tr.Items) == 0 {
 		t.Fatalf("expected timeline entry flushed to transcript")
 	}
+
 	lastItem := (*tr.Items)[len(*tr.Items)-1]
 	if lastItem.Kind != TranscriptKindTimeline {
 		t.Fatalf("expected TranscriptKindTimeline, got %v", lastItem.Kind)
 	}
+
 	entry, ok := lastItem.Data.(api.TimelineEntry)
 	if !ok || entry.Kind != api.TimelineKindCompacted || entry.Compacted.BeforeTokens != 140000 {
 		t.Fatalf("unexpected timeline entry data: %+v", lastItem.Data)
@@ -1479,6 +1605,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 	})
 	tr = GetTranscript()
 	lastItem = (*tr.Items)[len(*tr.Items)-1]
+
 	entry, ok = lastItem.Data.(api.TimelineEntry)
 	if !ok || entry.Kind != api.TimelineKindCacheBroken || entry.CacheBroken.PrevCached != 50000 {
 		t.Fatalf("unexpected cache_broken entry data: %+v", lastItem.Data)
@@ -1489,6 +1616,7 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -1522,10 +1650,12 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	if tr.Items == nil || len(*tr.Items) < 2 {
 		t.Fatalf("expected user message flushed to transcript (after header), got %+v", tr.Items)
 	}
+
 	userItem := (*tr.Items)[1]
 	if userItem.Kind != TranscriptKindMessage {
 		t.Fatalf("expected TranscriptKindMessage, got %v", userItem.Kind)
 	}
+
 	msg, ok := userItem.Data.(Message)
 	if !ok || msg.Role != api.RoleUser || msg.Parts[0].Text.Text != "Check what changes are in progress" {
 		t.Fatalf("unexpected flushed user message: %+v", userItem.Data)
@@ -1548,6 +1678,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1560,6 +1691,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 	acc.applyEvent(childUpdated(runningSubagent("sub-1", "main")))
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
+
 	if st := GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated while a subagent runs, got %+v", st)
 	}
@@ -1574,6 +1706,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 	if st := GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated to clear after the subagent finished, got %+v", st)
 	}
+
 	if !GetStream().Streaming {
 		t.Fatal("expected the parent turn to stay in flight after the child finished")
 	}
@@ -1592,6 +1725,7 @@ func TestRefreshSubagentStateClearsDelegated(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1604,7 +1738,9 @@ func TestRefreshSubagentStateClearsDelegated(t *testing.T) {
 		t.Fatalf("expected Delegated while a subagent runs, got %+v", st)
 	}
 
-	UpsertSubagent(api.Session{ID: "sub-1", ParentID: "sess-1", Status: api.StatusIdle, Config: api.SessionConfig{Agent: "main"}})
+	UpsertSubagent(
+		api.Session{ID: "sub-1", ParentID: "sess-1", Status: api.StatusIdle, Config: api.SessionConfig{Agent: "main"}},
+	)
 	defaultStore.refreshSubagentState()
 
 	if st := GetStream(); st.Delegated {
@@ -1616,6 +1752,7 @@ func TestConversationNotDelegatedWithoutSubagents(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1624,6 +1761,7 @@ func TestConversationNotDelegatedWithoutSubagents(t *testing.T) {
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-1", "hello")
+
 	if st := GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated false for a plain message, got %+v", st)
 	}
@@ -1633,6 +1771,7 @@ func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1655,11 +1794,13 @@ func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
 	UpsertSubagent(bgSub)
 	defaultStore.conversation.setSessionID("sess-1")
 	defaultStore.conversation.loadTimelineSnapshot(parentSnap, nil, nil)
+
 	if st := GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("idle parent with invoke_agent subagent must not be Streaming or Delegated, got %+v", st)
 	}
 
 	defaultStore.conversation.ReconcileStreamStatus(parentSnap)
+
 	if st := GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("ReconcileStreamStatus must keep idle parent non-Streaming with invoke_agent subagent, got %+v", st)
 	}
@@ -1667,6 +1808,7 @@ func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
 	// Sending a regular prompt while an invoke_agent subagent runs must not
 	// label the stream as Delegated ("subagent running • esc to cancel").
 	defaultStore.conversation.addPendingUser("msg-2", "follow-up question")
+
 	if st := GetStream(); !st.Streaming || st.Delegated {
 		t.Fatalf("expected regular prompt Streaming=true Delegated=false while invoke_agent subagent runs, got %+v", st)
 	}
@@ -1676,6 +1818,7 @@ func TestConversationParentTurnClearsDelegated(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1685,6 +1828,7 @@ func TestConversationParentTurnClearsDelegated(t *testing.T) {
 
 	UpsertSubagent(runningSubagent("sub-1", "main"))
 	acc.addPendingUser("cmd-msg-1", "/commit")
+
 	if st := GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated before the parent starts its own turn, got %+v", st)
 	}
@@ -1708,6 +1852,7 @@ func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1750,6 +1895,7 @@ func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1793,10 +1939,16 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
-	for _, status := range []api.SessionStatus{api.StatusThinking, api.StatusExecuting, api.StatusGenerating, api.StatusCompacting} {
+	for _, status := range []api.SessionStatus{
+		api.StatusThinking,
+		api.StatusExecuting,
+		api.StatusGenerating,
+		api.StatusCompacting,
+	} {
 		acc := defaultStore.newConversationAccumulator()
 		acc.setSessionID("sess-run")
 
@@ -1806,9 +1958,11 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 		if !st.Streaming {
 			t.Fatalf("status %s: expected Streaming immediately after snapshot reconcile, got %+v", status, st)
 		}
+
 		if st.Status != status {
 			t.Fatalf("status %s: published Status = %s, want %s", status, st.Status, status)
 		}
+
 		if st.TurnStartedAt.IsZero() {
 			t.Fatalf("status %s: expected turn bookkeeping to start with the seeded turn", status)
 		}
@@ -1821,23 +1975,37 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
 	acc := defaultStore.newConversationAccumulator()
 	acc.setSessionID("sess-stall")
-	acc.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-stall", Status: api.StatusThinking}})
+	acc.applyEvent(
+		api.Event{
+			Type:    api.EventStatusChanged,
+			Payload: api.StatusChangedEvent{SessionID: "sess-stall", Status: api.StatusThinking},
+		},
+	)
+
 	if st := GetStream(); !st.Streaming {
 		t.Fatalf("expected running stream before settle, got %+v", st)
 	}
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-stall", Status: api.StatusIdle})
+
 	if st := GetStream(); st.Streaming || st.Status != api.StatusIdle {
 		t.Fatalf("expected settled idle stream, got %+v", st)
 	}
 
-	acc.applyEvent(api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{SessionID: "sess-stall", Status: api.StatusExecuting}})
+	acc.applyEvent(
+		api.Event{
+			Type:    api.EventStatusChanged,
+			Payload: api.StatusChangedEvent{SessionID: "sess-stall", Status: api.StatusExecuting},
+		},
+	)
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-stall", Status: api.StatusWaitingPermission})
+
 	if st := GetStream(); !st.WaitingPermission {
 		t.Fatalf("expected waiting-permission settle, got %+v", st)
 	}
@@ -1849,6 +2017,7 @@ func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -1857,6 +2026,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	acc.addPendingUser("user-1", "in flight from this client")
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-a", Status: api.StatusIdle})
+
 	if st := GetStream(); !st.Streaming {
 		t.Fatalf("locally started turn must survive an idle snapshot, got %+v", st)
 	}
@@ -1866,6 +2036,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	acc2.setSessionID("sess-a")
 	acc2.SeedPermissions([]api.PermissionRequest{{ID: "perm-1", ToolCallID: "call-1"}})
 	acc2.ReconcileStreamStatus(&api.Session{ID: "sess-a", Status: api.StatusThinking})
+
 	if st := GetStream(); !st.WaitingPermission {
 		t.Fatalf("snapshot-seeded waiting state must survive reconcile, got %+v", st)
 	}
@@ -1874,6 +2045,7 @@ func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
 	acc3 := defaultStore.newConversationAccumulator()
 	acc3.setSessionID("sess-a")
 	acc3.ReconcileStreamStatus(&api.Session{ID: "sess-b", Status: api.StatusThinking})
+
 	if st := GetStream(); st.Streaming {
 		t.Fatalf("snapshot of another session must not seed this session, got %+v", st)
 	}
@@ -1893,8 +2065,15 @@ func snapshotTimeline() []api.TimelineEntry {
 		{
 			ID: "entry-assistant", Kind: api.TimelineKindMessage,
 			Message: &api.Message{
-				ID: "msg-assistant", Role: api.RoleAssistant, CreatedAt: time.Now().UTC(),
-				Content: []api.Block{{Type: api.BlockToolCall, ToolCall: &api.ToolCall{ID: "call-1", Name: "bash", Args: map[string]any{"command": "echo hi"}}}},
+				ID:        "msg-assistant",
+				Role:      api.RoleAssistant,
+				CreatedAt: time.Now().UTC(),
+				Content: []api.Block{
+					{
+						Type:     api.BlockToolCall,
+						ToolCall: &api.ToolCall{ID: "call-1", Name: "bash", Args: map[string]any{"command": "echo hi"}},
+					},
+				},
 			},
 		},
 	}
@@ -1902,16 +2081,19 @@ func snapshotTimeline() []api.TimelineEntry {
 
 func streamToolStatus(t *testing.T, want ToolStatus) {
 	t.Helper()
+
 	st := GetStream()
 	if st.Messages == nil {
 		t.Fatalf("expected stream messages, got nil state %+v", st)
 	}
+
 	for _, msg := range *st.Messages {
 		for _, part := range msg.Parts {
 			if part.Tool != nil && part.Tool.ID == "call-1" {
 				if part.Tool.Status != want {
 					t.Fatalf("stream tool status = %s, want %s", part.Tool.Status, want)
 				}
+
 				return
 			}
 		}
@@ -1921,18 +2103,22 @@ func streamToolStatus(t *testing.T, want ToolStatus) {
 
 func assertNoInterruptedToolInTranscript(t *testing.T) {
 	t.Helper()
+
 	items := GetTranscript().Items
 	if items == nil {
 		return
 	}
+
 	for _, item := range *items {
 		if item.Kind != TranscriptKindMessage {
 			continue
 		}
+
 		msg, ok := item.Data.(Message)
 		if !ok {
 			continue
 		}
+
 		for _, part := range msg.Parts {
 			if part.Tool != nil && part.Tool.Status == ToolInterrupted {
 				t.Fatalf("in-flight tool call flushed to scrollback as interrupted: %+v", msg)
@@ -1950,6 +2136,7 @@ func TestLoadTimelineSnapshotKeepsInFlightToolInStream(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -1974,6 +2161,7 @@ func TestLoadTimelineSnapshotSeedsWaitingPermissionTool(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -2004,6 +2192,7 @@ func TestLoadTimelineSnapshotRunningSnapshotIsNotDelegated(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -2026,6 +2215,7 @@ func TestReconcileStreamStatusRunningSeedsParentTurnActive(t *testing.T) {
 	ResetSession()
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -2050,6 +2240,7 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
 	FreezeTranscript()
+
 	defer ResetSession()
 	defer ResetStream()
 	defer ClearTranscript()
@@ -2087,8 +2278,15 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		{
 			ID: "e5", Kind: api.TimelineKindMessage, CreatedAt: assistantAt,
 			Message: &api.Message{
-				ID: "m3", Role: api.RoleAssistant, CreatedAt: assistantAt,
-				Content: []api.Block{{Type: api.BlockToolCall, ToolCall: &api.ToolCall{ID: "call-1", Name: "bash", Args: map[string]any{"command": "sleep 5"}}}},
+				ID:        "m3",
+				Role:      api.RoleAssistant,
+				CreatedAt: assistantAt,
+				Content: []api.Block{
+					{
+						Type:     api.BlockToolCall,
+						ToolCall: &api.ToolCall{ID: "call-1", Name: "bash", Args: map[string]any{"command": "sleep 5"}},
+					},
+				},
 			},
 		},
 	}
@@ -2111,12 +2309,14 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		Type:    api.EventCompleted,
 		Payload: api.CompletedEvent{SessionID: "sess-timer"},
 	})
+
 	if got := GetStream().TurnStartedAt; !got.IsZero() {
 		t.Fatalf("expected TurnStartedAt cleared on completion, got %v", got)
 	}
 
 	beforeLive := time.Now()
 	acc.addPendingUser("m4", "third turn")
+
 	if got := GetStream().TurnStartedAt; got.Before(beforeLive) {
 		t.Fatalf("live turn TurnStartedAt = %v, want >= %v", got, beforeLive)
 	}
@@ -2143,6 +2343,7 @@ func TestSubagentConversationLoadTimelineSnapshotSeedsTurnStart(t *testing.T) {
 	if !conv.IsStreaming() {
 		t.Fatal("expected SubagentConversation to be streaming immediately from snapshot")
 	}
+
 	startedAt, _, _ := conv.TurnStats()
 	if !startedAt.Equal(subStart) {
 		t.Fatalf("SubagentConversation TurnStats startedAt = %v, want %v", startedAt, subStart)
@@ -2152,6 +2353,7 @@ func TestSubagentConversationLoadTimelineSnapshotSeedsTurnStart(t *testing.T) {
 func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	ResetStream()
 	ClearTranscript()
+
 	defer ResetStream()
 	defer ClearTranscript()
 
@@ -2232,12 +2434,14 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	}
 	var sawNetTimeline bool
 	var sawToolReview *api.PermissionReview
+
 	for _, item := range *tr.Items {
 		if item.Kind == TranscriptKindTimeline {
 			if e, ok := item.Data.(api.TimelineEntry); ok && e.ID == "e-net" {
 				sawNetTimeline = true
 			}
 		}
+
 		if item.Kind == TranscriptKindMessage {
 			if m, ok := item.Data.(Message); ok {
 				for _, p := range m.Parts {
@@ -2248,9 +2452,11 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 			}
 		}
 	}
+
 	if !sawNetTimeline {
 		t.Fatal("expected TimelineKindPermission for net with Review to be appended to transcript")
 	}
+
 	if sawToolReview == nil || sawToolReview.Model != "typesafe/jev-latest" || sawToolReview.Probability != 0.96 {
 		t.Fatalf("expected ToolPart.PermissionReview preserved, got %+v", sawToolReview)
 	}
@@ -2277,6 +2483,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 		},
 	})
 	var sawLiveNet bool
+
 	for _, item := range *GetTranscript().Items {
 		if item.Kind == TranscriptKindTimeline {
 			if e, ok := item.Data.(api.TimelineEntry); ok && e.ID == "e-net-live" {
@@ -2284,6 +2491,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 			}
 		}
 	}
+
 	if !sawLiveNet {
 		t.Fatal("expected live TimelineKindPermission for net with Review to append to transcript")
 	}
@@ -2320,9 +2528,17 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 			ID:   "e-p-perm",
 			Kind: api.TimelineKindPermission,
 			Permission: &api.PermissionRecord{
-				Request:  api.PermissionRequest{ID: "perm-plan-1", ToolCallID: "tc-exit-plan", ToolName: "exit_plan_mode"},
-				Decision: api.PermissionDecision{RequestID: "perm-plan-1", ToolCallID: "tc-exit-plan", Kind: api.DecisionAllowOnce},
-				Review:   planRev,
+				Request: api.PermissionRequest{
+					ID:         "perm-plan-1",
+					ToolCallID: "tc-exit-plan",
+					ToolName:   "exit_plan_mode",
+				},
+				Decision: api.PermissionDecision{
+					RequestID:  "perm-plan-1",
+					ToolCallID: "tc-exit-plan",
+					Kind:       api.DecisionAllowOnce,
+				},
+				Review: planRev,
 			},
 		},
 		{
@@ -2338,6 +2554,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 		},
 	}, nil)
 	var gotPlanReview *api.PermissionReview
+
 	for _, item := range *GetTranscript().Items {
 		if item.Kind == TranscriptKindMessage {
 			if m, ok := item.Data.(Message); ok {
@@ -2349,6 +2566,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 			}
 		}
 	}
+
 	if gotPlanReview == nil || gotPlanReview.RequestID != "perm-plan-1" {
 		t.Fatalf("expected ToolPart.PermissionReview populated from TimelineKindPermission, got %+v", gotPlanReview)
 	}
@@ -2373,16 +2591,19 @@ func TestConversationChunkFrames(t *testing.T) {
 		acc.mu.Lock()
 		leading := slices.Clone(frames)
 		acc.mu.Unlock()
+
 		if !slices.Equal(leading, []string{"x"}) {
 			t.Fatalf("leading frames: %v", leading)
 		}
 		time.Sleep(acc.frame)
 		synctest.Wait()
+
 		if !slices.Equal(frames, []string{"x", "xxx"}) {
 			t.Fatalf("trailing frames: %v", frames)
 		}
 		acc.applyEvent(chunk)
 		acc.applyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+
 		if frames[len(frames)-1] != "xxxx" || acc.timer != nil {
 			t.Fatalf("pending frame: %v", frames)
 		}
@@ -2396,6 +2617,7 @@ func TestConversationSnapshotPrunesOrderedBatch(t *testing.T) {
 	message := api.TimelineEntry{Kind: api.TimelineKindMessage, Message: &api.Message{ID: "m", Role: api.RoleUser}}
 	entry := api.TimelineEntry{Kind: api.TimelineKindInterrupted, ID: "i"}
 	acc.loadTimeline([]api.TimelineEntry{message, entry, message, entry})
+
 	items := *GetTranscript().Items
 	if len(acc.messages) != 0 || len(items) != 2 || items[0].ID != "m" || items[1].ID != "i" {
 		t.Fatalf("remaining=%d, transcript=%v", len(acc.messages), items)

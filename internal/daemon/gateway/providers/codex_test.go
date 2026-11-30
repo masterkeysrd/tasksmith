@@ -26,10 +26,12 @@ import (
 func TestCodexRegistrationAndHostID(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-codex-test")
 	driver := newCodexDriver()
+
 	hostID, err := driver.hostID()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := driver.Save(loomcodex.Credentials{
 		HostID: hostID, ClientID: "test-client", Subject: "test-subject",
 		Scopes: []string{"chatgpt.tokens.use.direct"},
@@ -37,20 +39,25 @@ func TestCodexRegistrationAndHostID(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	path, err := xdg.SubDataDir("credentials", CodexName, "registration.json")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Errorf("registration mode = %o, want 600", got)
 	}
+
 	if deleted, err := driver.Logout(); err != nil || !deleted {
 		t.Fatalf("Logout() = %v, %v", deleted, err)
 	}
+
 	if got, err := driver.hostID(); err != nil || got != hostID {
 		t.Fatalf("host ID changed on logout: %q, %v", got, err)
 	}
@@ -72,28 +79,39 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/accounts/oauth/token":
 			refreshCount.Add(1)
+
 			if rejectRefresh.Load() {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"refresh token revoked"}`))
+
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"fresh-codex-access","refresh_token":"refresh-2","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"fresh-codex-access","refresh_token":"refresh-2",` +
+						`"token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 		case "/v1/responses":
 			responseCalls.Add(1)
+
 			authHeader := r.Header.Get("Authorization")
 			if authHeader != "Bearer fresh-codex-access" {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":{"message":"Provided authentication token is expired"}}`))
+
 				return
 			}
+
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+
 			var payload map[string]any
 			if err := json.Unmarshal(body, &payload); err != nil || payload["model"] != "gpt-5.3-codex" {
 				http.Error(w, "bad replayed body", http.StatusBadRequest)
@@ -116,6 +134,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 			cloned := req.Clone(req.Context())
 			cloned.URL.Scheme = "http"
 			cloned.URL.Host = strings.TrimPrefix(srv.URL, "http://")
+
 			return srv.Client().Transport.RoundTrip(cloned)
 		}),
 	}
@@ -139,6 +158,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCodex: %v", err)
 	}
+
 	model, err := llm.NewModel(prov, "gpt-5.3-codex", &llm.ModelConfig{})
 	if err != nil {
 		t.Fatalf("llm.NewModel: %v", err)
@@ -148,18 +168,22 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Invoke after 401 refresh failed: %v", err)
 	}
+
 	if got := reply.Content.Text(); got != "Recovered!" {
 		t.Fatalf("reply = %q, want Recovered!", got)
 	}
+
 	if refreshCount.Load() != 1 {
 		t.Fatalf("refreshCount = %d, want 1", refreshCount.Load())
 	}
+
 	if responseCalls.Load() != 2 {
 		t.Fatalf("responseCalls = %d, want 2 (initial 401 + replay)", responseCalls.Load())
 	}
 
 	// Now force another 401 while the token endpoint returns invalid_grant.
 	rejectRefresh.Store(true)
+
 	if err := codexOAuth.Save(loomcodex.Credentials{
 		HostID:   loomcodex.NewHostID(),
 		ClientID: "test-client",
@@ -174,17 +198,27 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	prov2, err := NewCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
 	if err != nil {
 		t.Fatalf("NewCodex 2: %v", err)
 	}
+
 	model2, err := llm.NewModel(prov2, "gpt-5.3-codex", &llm.ModelConfig{})
 	if err != nil {
 		t.Fatalf("llm.NewModel 2: %v", err)
 	}
-	if _, err := model2.Invoke(context.Background(), message.MessageList{message.NewUserText("Hi again")}); !errors.Is(err, loomauth.ErrAuthRequired) {
+
+	if _, err := model2.Invoke(
+		context.Background(),
+		message.MessageList{message.NewUserText("Hi again")},
+	); !errors.Is(
+		err,
+		loomauth.ErrAuthRequired,
+	) {
 		t.Fatalf("Invoke on invalid_grant = %v, want loomauth.ErrAuthRequired", err)
 	}
+
 	if email, ok := codexOAuth.Account(); !ok || email != "dev@example.test" {
 		t.Fatalf("Account() after invalid_grant = %q, %v (must preserve email)", email, ok)
 	}

@@ -21,6 +21,7 @@ func (r *cliFixtureRuntime) Close() error {
 	if r.onClose != nil {
 		r.onClose()
 	}
+
 	return nil
 }
 
@@ -34,6 +35,7 @@ func isolateCLISessionData(t *testing.T) {
 
 func fakeCLIBinary(t *testing.T, binary, script string) {
 	t.Helper()
+
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, binary), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -47,6 +49,7 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	ctx := t.Context()
 	var created []*cliFixtureRuntime
 	loggedOut := make(chan string, 4)
+
 	store := NewCLISessionStore(CLISessionConfig[*cliFixtureRuntime]{
 		Provider: "vendor-sub",
 		Label:    "Continue with Vendor",
@@ -62,6 +65,7 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 		Build: func(VendorCLI) (*cliFixtureRuntime, error) {
 			r := &cliFixtureRuntime{}
 			created = append(created, r)
+
 			return r, nil
 		},
 	})
@@ -71,14 +75,17 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 
 	open := func() *cliFixtureRuntime {
 		t.Helper()
+
 		rt, err := store.SharedRuntime()
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return rt
 	}
 	waitForLogout := func() string {
 		t.Helper()
+
 		select {
 		case profile := <-loggedOut:
 			return profile
@@ -89,32 +96,39 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	}
 	signIn := func() string {
 		t.Helper()
+
 		commit, err := store.Authorize(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if account, err := commit(); account != "fixture" || err != nil {
 			t.Fatalf("commit = %q, %v", account, err)
 		}
+
 		return store.CredentialRevision()
 	}
 
 	first := signIn()
 	rt := open()
+
 	reloaded := open()
 	if len(created) != 1 || rt != reloaded {
 		t.Fatalf("opens allocated %d runtimes or did not share the active runtime", len(created))
 	}
 
 	canceled, cancel := context.WithCancel(ctx)
+
 	commit, err := store.Authorize(canceled)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cancel()
+
 	if _, err := commit(); !errors.Is(err, context.Canceled) || store.CredentialRevision() != first || rt.closed != 0 {
 		t.Fatalf("canceled replacement changed active registration or runtime: %v", err)
 	}
+
 	if abandoned := waitForLogout(); abandoned == first {
 		t.Fatal("canceled replacement attempted to sign out the active account")
 	}
@@ -123,22 +137,28 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	if first == "" || second == "" || first == second || waitForLogout() != first {
 		t.Fatalf("replacement did not retire previous registration: %q, %q", first, second)
 	}
+
 	if rt.closed != 1 {
 		t.Fatalf("first runtime close calls = %d, want 1", rt.closed)
 	}
 	next := open()
+
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := store.Close(); err != nil {
 		t.Fatalf("repeat close: %v", err)
 	}
+
 	if next.closed != 1 {
 		t.Fatalf("next runtime close calls = %d, want 1", next.closed)
 	}
+
 	if store.CredentialRevision() != second {
 		t.Fatal("store shutdown changed the saved registration")
 	}
+
 	select {
 	case profile := <-loggedOut:
 		t.Fatalf("store shutdown signed out %q", profile)
@@ -149,15 +169,19 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	if reopened == next || len(created) != 3 {
 		t.Fatal("opening after shutdown reused the retired runtime")
 	}
+
 	if deleted, err := store.Logout(); !deleted || err != nil {
 		t.Fatalf("logout = %v, %v", deleted, err)
 	}
+
 	if reopened.closed != 1 {
 		t.Fatalf("reopened runtime close calls = %d, want 1", reopened.closed)
 	}
+
 	if got := waitForLogout(); got != second {
 		t.Fatalf("logged out profile %q, want %q", got, second)
 	}
+
 	if _, ok := store.Account(); ok {
 		t.Fatal("registration still exists after logout")
 	}
@@ -174,10 +198,12 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 		},
 		Build: func(cli VendorCLI) (*cliFixtureRuntime, error) {
 			builtProfiles = append(builtProfiles, filepath.Base(cli.ProfileDir))
+
 			if startParallelOpen != nil {
 				startParallelOpen()
 				startParallelOpen = nil
 			}
+
 			return &cliFixtureRuntime{}, nil
 		},
 		Logout: func(_ context.Context, cli VendorCLI) (bool, error) {
@@ -185,29 +211,35 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 			return true, nil
 		},
 	})
+
 	path, err := store.registrationPath()
 	if err != nil {
 		t.Fatal(err)
 	}
 	register := func(profile string) {
 		t.Helper()
+
 		if err := os.MkdirAll(filepath.Join(filepath.Dir(path), profile), 0o700); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := os.WriteFile(path, []byte(`{"profile":"`+profile+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	open := func() *cliFixtureRuntime {
 		t.Helper()
+
 		rt, err := store.SharedRuntime()
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return rt
 	}
 	assertUnlocked := func() {
 		t.Helper()
+
 		if !store.mu.TryLock() {
 			t.Fatal("runtime close ran under the store mutex")
 		}
@@ -235,42 +267,56 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 		}()
 		<-started
 	}
+
 	fresh := open()
 	if fresh == old {
 		t.Fatal("open reused the old runtime after the registration changed")
 	}
+
 	select {
 	case got := <-parallel:
 		if got.err != nil || got.rt != fresh || len(builtProfiles) != 2 || builtProfiles[1] != "account-restored" {
-			t.Fatalf("parallel open did not share the restored runtime: error=%v, built profiles=%v", got.err, builtProfiles)
+			t.Fatalf(
+				"parallel open did not share the restored runtime: error=%v, built profiles=%v",
+				got.err,
+				builtProfiles,
+			)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("parallel open did not finish")
 	}
+
 	if old.closed != 1 {
 		t.Fatalf("old runtime close calls = %d, want 1", old.closed)
 	}
+
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "account-original")); err != nil {
 		t.Fatalf("original saved profile was not preserved: %v", err)
 	}
 
 	fresh.onClose = assertUnlocked
+
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	if fresh.closed != 1 {
 		t.Fatalf("fresh runtime close calls = %d, want 1", fresh.closed)
 	}
+
 	reopened := open()
 	if reopened == fresh || reopened == old || len(builtProfiles) != 3 || builtProfiles[2] != "account-restored" {
 		t.Fatalf("reopen did not rebuild the saved profile; built profiles: %v", builtProfiles)
 	}
+
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	if reopened.closed != 1 {
 		t.Fatalf("reopened runtime close calls = %d, want 1", reopened.closed)
 	}
@@ -298,33 +344,46 @@ func TestCLISessionLogoutClearsRegistrationOnVendorFailure(t *testing.T) {
 					return false, errors.New("incompatible fixture runtime")
 				},
 			})
+
 			path, err := store.registrationPath()
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			profileDir := filepath.Join(filepath.Dir(path), "account-fixture")
 			if err := os.MkdirAll(profileDir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte(`{"profile":"account-fixture","account":"fixture"}`), 0o600); err != nil {
+
+			if err := os.WriteFile(
+				path,
+				[]byte(`{"profile":"account-fixture","account":"fixture"}`),
+				0o600,
+			); err != nil {
 				t.Fatal(err)
 			}
+
 			if _, err := store.SharedRuntime(); err != nil {
 				t.Fatal(err)
 			}
+
 			if missing {
 				t.Setenv("PATH", t.TempDir())
 			}
+
 			deleted, err := store.Logout()
 			if !deleted || err != nil || attempted == missing || store.CredentialRevision() != "" || rt.closed != 1 {
 				t.Fatalf("logout = %t, %v; vendor attempted = %t; closes = %d", deleted, err, attempted, rt.closed)
 			}
+
 			if _, err := os.Stat(profileDir); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("retired profile still present: %v", err)
 			}
+
 			if _, err := store.SharedRuntime(); !errors.Is(err, ErrMissingCredential) {
 				t.Fatalf("store can still use signed-out registration: %v", err)
 			}
+
 			if err := store.Close(); err != nil || rt.closed != 1 {
 				t.Fatalf("close after logout = %v (closes %d)", err, rt.closed)
 			}

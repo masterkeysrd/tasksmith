@@ -42,7 +42,11 @@ func (r *AttachmentResolver) CheckFileAccess(ctx context.Context, mention FileMe
 	return r.checkFileAccess(ctx, mention, r.accessChecker())
 }
 
-func (r *AttachmentResolver) checkFileAccess(ctx context.Context, mention FileMention, checker *permissions.FileAccessChecker) error {
+func (r *AttachmentResolver) checkFileAccess(
+	ctx context.Context,
+	mention FileMention,
+	checker *permissions.FileAccessChecker,
+) error {
 	clean := filepath.ToSlash(filepath.Clean(mention.Path))
 	if (clean == "." || clean == "/" || clean == "") && !mention.IsDir {
 		return errors.New("invalid file mention: empty path")
@@ -54,18 +58,22 @@ func (r *AttachmentResolver) checkFileAccess(ctx context.Context, mention FileMe
 	}
 
 	isDir := mention.IsDir
+
 	linfo, lstatErr := r.sandbox.FS().Lstat(ctx, rel)
 	if errors.Is(lstatErr, sandbox.ErrPathEscape) {
 		return fmt.Errorf("file mention %q escapes workspace root: %w", mention.Path, lstatErr)
 	}
+
 	if lstatErr == nil {
 		info, statErr := r.sandbox.FS().Stat(ctx, rel)
 		if errors.Is(statErr, sandbox.ErrPathEscape) {
 			return fmt.Errorf("file mention %q escapes workspace root: %w", mention.Path, statErr)
 		}
+
 		if statErr != nil && linfo.Mode()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("file mention %q points to an inaccessible symlink target: %w", mention.Path, statErr)
 		}
+
 		if statErr == nil && info.IsDir() {
 			isDir = true
 		}
@@ -80,11 +88,13 @@ func fileMentionFromAttachment(att api.Attachment) (FileMention, bool) {
 		return FileMention{}, false
 	}
 	isDir := strings.HasSuffix(target, "/") || target == "."
+
 	cleanPath := filepath.ToSlash(filepath.Clean(target))
 	if isDir && !strings.HasSuffix(cleanPath, "/") && cleanPath != "." {
 		cleanPath += "/"
 	}
 	startLine, endLine := normalizeLineRange(att.StartLine, att.EndLine)
+
 	return FileMention{
 		Raw:       cmp.Or(att.Ref, cleanPath),
 		Path:      cleanPath,
@@ -98,6 +108,7 @@ func (r *AttachmentResolver) isModalitySupported(mod media.Modality) (string, bo
 	if r.supportsModality == nil {
 		return "", true
 	}
+
 	return r.supportsModality(mod)
 }
 
@@ -106,6 +117,7 @@ func (r *AttachmentResolver) filterUserMediaBlocks(user *message.User) []Reminde
 		return nil
 	}
 	var notes []ReminderItem
+
 	kept := make(message.Content, 0, len(user.Content))
 	for _, blk := range user.Content {
 		desc, mod, isMedia := media.DescriptorFromBlock(blk)
@@ -113,6 +125,7 @@ func (r *AttachmentResolver) filterUserMediaBlocks(user *message.User) []Reminde
 			kept = append(kept, blk)
 			continue
 		}
+
 		if modelID, ok := r.supportsModality(mod); !ok {
 			name := cmp.Or(desc.DisplayName, string(mod))
 			notes = append(notes, MediaReminder{
@@ -123,20 +136,26 @@ func (r *AttachmentResolver) filterUserMediaBlocks(user *message.User) []Reminde
 				Status: "omitted",
 				Reason: UnsupportedMediaReason(mod, name, modelID),
 			})
+
 			continue
 		}
 		kept = append(kept, blk)
 	}
+
 	if len(notes) > 0 {
 		if len(kept) == 0 {
 			kept = append(kept, &message.TextBlock{Text: "[media omitted: unsupported by current model]"})
 		}
 		user.Content = kept
 	}
+
 	return notes
 }
 
-func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts []api.Attachment) ([]ReminderItem, []message.Block) {
+func (r *AttachmentResolver) resolveFileAndMediaBlocks(
+	ctx context.Context,
+	atts []api.Attachment,
+) ([]ReminderItem, []message.Block) {
 	if len(atts) == 0 {
 		return nil, nil
 	}
@@ -152,14 +171,17 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 			if att.Media == nil {
 				continue
 			}
+
 			mod, ok := media.ModalityForMIME(att.Media.MIMEType)
 			if !ok {
 				continue
 			}
+
 			if _, dup := seenMedia[att.Media.SHA256]; dup {
 				continue
 			}
 			seenMedia[att.Media.SHA256] = struct{}{}
+
 			name := cmp.Or(att.Media.DisplayName, att.Ref, att.Media.SHA256)
 			if modelID, supported := r.isModalitySupported(mod); !supported {
 				items = append(items, MediaReminder{
@@ -170,8 +192,10 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 					Status: "omitted",
 					Reason: UnsupportedMediaReason(mod, name, modelID),
 				})
+
 				continue
 			}
+
 			blk, err := media.BlockFromDescriptor(*att.Media)
 			if err != nil {
 				continue
@@ -184,12 +208,14 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 					DisplayName: name,
 				},
 			})
+
 			continue
 		}
 
 		if att.Kind != api.AttachmentFile {
 			continue
 		}
+
 		m, ok := fileMentionFromAttachment(att)
 		if !ok {
 			continue
@@ -230,7 +256,11 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 
 			entries := make([]std.ListEntry, 0, len(res.Entries))
 			for _, entry := range res.Entries {
-				if err := r.checkFileAccess(ctx, FileMention{Path: entry.Path, IsDir: entry.IsDir}, checker); err != nil {
+				if err := r.checkFileAccess(
+					ctx,
+					FileMention{Path: entry.Path, IsDir: entry.IsDir},
+					checker,
+				); err != nil {
 					continue
 				}
 				entries = append(entries, entry)
@@ -243,6 +273,7 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 			})
 		} else {
 			offset := max(1, m.StartLine)
+
 			limit := 0
 			if m.EndLine >= offset {
 				limit = m.EndLine - offset + 1
@@ -264,6 +295,7 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 				} else {
 					r.logger.Warn("file mention: view failed", log.String("path", rel), log.Any("err", err))
 				}
+
 				continue
 			}
 
@@ -278,8 +310,10 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 						Status: "omitted",
 						Reason: UnsupportedMediaReason(res.Media.Modality, m.Path, modelID),
 					})
+
 					continue
 				}
+
 				sha := res.Hash
 				if r.mediaStore != nil {
 					stored, _, err := r.mediaStore.Put(ctx, res.Media.Data)
@@ -289,10 +323,12 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 					}
 					sha = stored
 				}
+
 				if _, dup := seenMedia[sha]; dup {
 					continue
 				}
 				seenMedia[sha] = struct{}{}
+
 				blk, err := media.BlockFromDescriptor(api.Media{
 					SHA256:      sha,
 					MIMEType:    res.Media.MIMEType,
@@ -311,6 +347,7 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(ctx context.Context, atts
 					Ref:  att.Ref,
 					Path: m.Path,
 				})
+
 				continue
 			}
 

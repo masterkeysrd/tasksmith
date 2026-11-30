@@ -8,23 +8,27 @@ package api
 // providers disabled with spec.enabled and workspace shadows that mute an
 // inherited user provider.
 type WorkspaceProvider struct {
-	Name                 string               `json:"name"`
-	DisplayName          string               `json:"display_name,omitempty"`
-	Type                 string               `json:"type,omitempty"`
-	Endpoint             string               `json:"endpoint,omitempty"`
-	Scope                string               `json:"scope,omitempty"`    // "user", "workspace", "local", or "system"
-	Path                 string               `json:"path,omitempty"`     // home-shortened manifest path of the owning file
-	Enabled              bool                 `json:"enabled"`            // spec.enabled (true when omitted)
-	Shadowed             bool                 `json:"shadowed,omitempty"` // a workspace-tier override mutes an inherited provider
-	Status               string               `json:"status,omitempty"`   // "active", "disabled", "missing_auth", "expired_auth", "invalid_auth", "local", "invalid_config"
-	HasKey               bool                 `json:"has_key,omitempty"`
-	AuthType             string               `json:"auth_type,omitempty"`
-	AuthEnv              string               `json:"auth_env,omitempty"`
-	Account              string               `json:"account,omitempty"`
-	DefaultModel         string               `json:"default_model,omitempty"`
-	Models               []ProviderModelInfo  `json:"models,omitempty"`
-	Writable             bool                 `json:"writable,omitempty"`    // manifest can be patched by /providers
-	Overridable          bool                 `json:"overridable,omitempty"` // a workspace shadow can mute an inherited provider
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Type        string `json:"type,omitempty"`
+	Endpoint    string `json:"endpoint,omitempty"`
+	Scope       string `json:"scope,omitempty"` // "user", "workspace", "local", or "system"
+	// home-shortened manifest path of the owning file
+	Path    string `json:"path,omitempty"`
+	Enabled bool   `json:"enabled"` // spec.enabled (true when omitted)
+	// a workspace-tier override mutes an inherited provider
+	Shadowed bool `json:"shadowed,omitempty"`
+	// "active", "disabled", "missing_auth", "expired_auth", "invalid_auth", "local", "invalid_config"
+	Status       string              `json:"status,omitempty"`
+	HasKey       bool                `json:"has_key,omitempty"`
+	AuthType     string              `json:"auth_type,omitempty"`
+	AuthEnv      string              `json:"auth_env,omitempty"`
+	Account      string              `json:"account,omitempty"`
+	DefaultModel string              `json:"default_model,omitempty"`
+	Models       []ProviderModelInfo `json:"models,omitempty"`
+	Writable     bool                `json:"writable,omitempty"` // manifest can be patched by /providers
+	// a workspace shadow can mute an inherited provider
+	Overridable          bool                 `json:"overridable,omitempty"`
 	SkippedPresetAliases []SkippedPresetAlias `json:"skipped_preset_aliases,omitempty"`
 }
 
@@ -138,14 +142,15 @@ type ProviderCatalogEntry struct {
 
 // ProviderSummary summarizes an available or configured model provider.
 type ProviderSummary struct {
-	Name             string   `json:"name"`
-	DisplayName      string   `json:"display_name,omitempty"`
-	Status           string   `json:"status,omitempty"`
-	HasKey           bool     `json:"has_key"`
-	AuthType         string   `json:"auth_type,omitempty"` // "env", "bearer", "oauth2", etc.
-	AuthEnv          string   `json:"auth_env,omitempty"`
-	BrowserAuthLabel string   `json:"browser_auth_label,omitempty"` // Sign-in label when the daemon opens the browser and owns the callback.
-	Account          string   `json:"account,omitempty"`            // Authenticated account email if OAuth
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Status      string `json:"status,omitempty"`
+	HasKey      bool   `json:"has_key"`
+	AuthType    string `json:"auth_type,omitempty"` // "env", "bearer", "oauth2", etc.
+	AuthEnv     string `json:"auth_env,omitempty"`
+	// Sign-in label when the daemon opens the browser and owns the callback.
+	BrowserAuthLabel string   `json:"browser_auth_label,omitempty"`
+	Account          string   `json:"account,omitempty"` // Authenticated account email if OAuth
 	DefaultModel     string   `json:"default_model,omitempty"`
 	Models           []string `json:"models,omitempty"`
 	Scope            string   `json:"scope,omitempty"` // "system", "user", "workspace", "project"

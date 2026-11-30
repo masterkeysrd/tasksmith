@@ -24,34 +24,44 @@ func With(ctx context.Context, s Scope) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	existing, _ := From(ctx)
 	if s.SessionID != "" {
 		existing.SessionID = s.SessionID
 	}
+
 	if s.TurnID != "" {
 		existing.TurnID = s.TurnID
 	}
+
 	if s.MessageID != "" {
 		existing.MessageID = s.MessageID
 	}
+
 	if s.ToolCallID != "" {
 		existing.ToolCallID = s.ToolCallID
 	}
+
 	if s.ToolName != "" {
 		existing.ToolName = s.ToolName
 	}
+
 	if s.WorkspaceRoot != "" {
 		existing.WorkspaceRoot = s.WorkspaceRoot
 	}
+
 	if s.Agent != "" {
 		existing.Agent = s.Agent
 	}
+
 	if s.Purpose != "" {
 		existing.Purpose = s.Purpose
 	}
+
 	if s.ParentSessionID != "" {
 		existing.ParentSessionID = s.ParentSessionID
 	}
+
 	return context.WithValue(ctx, contextKey{}, existing)
 }
 
@@ -61,5 +71,6 @@ func From(ctx context.Context) (Scope, bool) {
 		return Scope{}, false
 	}
 	v, ok := ctx.Value(contextKey{}).(Scope)
+
 	return v, ok
 }

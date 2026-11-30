@@ -34,6 +34,7 @@ type oauthPromptStyles struct {
 
 func newOAuthPromptStyles(s *theme.Scheme) oauthPromptStyles {
 	common := styles.NewCommon(s)
+
 	return oauthPromptStyles{
 		Common: common,
 		Body: common.Column.
@@ -65,6 +66,7 @@ var OAuthPrompt = trail.FC("OAuthPrompt", func(props OAuthPromptProps) trail.Nod
 			OnPress: func() {
 				if clipboard.WriteText(doc(), props.AuthURL) {
 					setCopied(true)
+
 					if props.OnCopy != nil {
 						props.OnCopy()
 					}
@@ -109,7 +111,10 @@ var OAuthPrompt = trail.FC("OAuthPrompt", func(props OAuthPromptProps) trail.Nod
 					kitex.If(copied(), func() trail.Node {
 						return line(st.Secondary, "Copied authorization URL to clipboard.")
 					}),
-					line(st.Secondary, "If the redirect page shows a connection error, paste the URL from your browser's address bar:"),
+					line(
+						st.Secondary,
+						"If the redirect page shows a connection error, paste the URL from your browser's address bar:",
+					),
 					trail.Box(trail.BoxProps{Style: st.Row},
 						trail.Span(trail.SpanProps{Style: st.Secondary}, trail.Text("URL > ")),
 						kitex.Input(kitex.InputProps{

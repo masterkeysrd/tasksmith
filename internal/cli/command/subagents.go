@@ -52,6 +52,7 @@ func (r *Registry) handleSubagents(_ []string) error {
 		Kind: store.SlotKindPicker,
 		Data: SubagentsBrowser,
 	})
+
 	return nil
 }
 
@@ -83,6 +84,7 @@ type subagentViewerStyles struct {
 
 func newSubagentViewerStyles(s *theme.Scheme) subagentViewerStyles {
 	common := styles.NewCommon(s)
+
 	return subagentViewerStyles{
 		Common: common,
 		scheme: s,
@@ -105,6 +107,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 	sheet := styles.Use(newSubagentViewerStyles)
 	allSubs := store.UseSubagents()
 	var sub *api.Session
+
 	for i := range allSubs {
 		if allSubs[i].ID == props.SubagentID {
 			sub = &allSubs[i]
@@ -135,22 +138,27 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 
 	kitex.UseEffectCleanup(func() func() {
 		ctx, cancel := context.WithCancel(context.Background())
+
 		c := st.Client()
+
 		if c == nil {
 			return cancel
 		}
 		go func() {
 			if loaded, err := c.GetSession(ctx, props.SubagentID); err == nil && loaded != nil {
 				setSubSession(loaded)
+
 				if tl, err := c.Timeline(ctx, props.SubagentID); err == nil {
 					conv.LoadTimelineSnapshot(loaded, tl, loaded.PendingQuestions)
 				}
+
 				if len(loaded.PendingPermissions) > 0 {
 					conv.SeedPermissions(loaded.PendingPermissions)
 				}
 				conv.ReconcileStreamStatus(loaded)
 				bumpRev()
 			}
+
 			for ev, err := range c.Watch(ctx, "", api.SessionStreamTopic(props.SubagentID)) {
 				if err != nil {
 					break
@@ -159,21 +167,26 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 				bumpRev()
 			}
 		}()
+
 		return cancel
 	}, []any{st, props.SubagentID})
 
 	var perms []api.PermissionRequest
 	var questions []api.QuestionRequest
+
 	if sub != nil {
 		perms = sub.PendingPermissions
 		questions = sub.PendingQuestions
 	}
+
 	if len(perms) == 0 {
 		perms = conv.PendingPermissions()
 	}
+
 	if len(questions) == 0 {
 		questions = conv.PendingQuestions()
 	}
+
 	reviews := conv.PendingPlanReviews()
 	if sub != nil && len(sub.PendingPlanReviews) > 0 {
 		reviews = sub.PendingPlanReviews
@@ -213,12 +226,15 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 		if sub.Config.Agent != "" {
 			agentName = sub.Config.Agent
 		}
+
 		if strings.TrimSpace(sub.Title) != "" {
 			title = strings.TrimSpace(strings.ReplaceAll(sub.Title, "\n", " "))
 		}
+
 		if sub.Status != "" {
 			status = sub.Status
 		}
+
 		if sub.WorkDir != "" {
 			mainSess := st.GetSession().Session
 			if mainSess != nil && mainSess.WorkDir != "" && sub.WorkDir != mainSess.WorkDir {
@@ -236,6 +252,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 	if sub != nil {
 		headerChildren = append(headerChildren, components.SubagentModelBadge(sheet.scheme, *sub))
 	}
+
 	headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
 		Style: sheet.Title,
 	}, trail.Text(" · "+title+" ("+formatSubagentStatus(status)+")")))
@@ -244,6 +261,7 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 			Style: sheet.Secondary,
 		}, trail.Text(" · worktree")))
 	}
+
 	if !scroll.AutoScroll && scroll.Pos > 0 {
 		headerChildren = append(headerChildren, trail.Span(trail.SpanProps{
 			Style: sheet.Secondary,
@@ -259,10 +277,13 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 		chatChildren = append(chatChildren, components.Message(components.MessageProps{Message: msg}))
 	}
 
-	if conv.IsStreaming() && status != api.StatusIdle && status != api.StatusWaitingPermission && status != api.StatusWaitingQuestion && status != api.StatusWaitingPlanReview {
+	if conv.IsStreaming() && status != api.StatusIdle && status != api.StatusWaitingPermission &&
+		status != api.StatusWaitingQuestion &&
+		status != api.StatusWaitingPlanReview {
 		startedAt, input, output := conv.TurnStats()
 		todos := conv.Todos()
 		activeText := ""
+
 		for _, it := range todos {
 			if it.Status == "in_progress" {
 				activeText = it.Content
@@ -308,11 +329,15 @@ var SubagentViewer = trail.FC("SubagentViewer", func(props SubagentViewerProps) 
 				st.SubmitSubagentPlanReview(props.SubagentID, req, dec, func(err error) {
 					if err == nil {
 						conv.RemovePlanReview(req.ID)
+
 						if cur := subSession(); cur != nil && len(cur.PendingPlanReviews) > 0 {
 							cp := *cur
-							cp.PendingPlanReviews = slices.DeleteFunc(slices.Clone(cp.PendingPlanReviews), func(p api.PlanReviewRequest) bool {
-								return p.ID == req.ID
-							})
+							cp.PendingPlanReviews = slices.DeleteFunc(
+								slices.Clone(cp.PendingPlanReviews),
+								func(p api.PlanReviewRequest) bool {
+									return p.ID == req.ID
+								},
+							)
 							setSubSession(&cp)
 						}
 						bumpRev()
@@ -343,6 +368,7 @@ var emptySubagentsView = trail.FC("EmptySubagentsView", func(props emptySubagent
 		{Keys: []string{"a"}, Label: props.toggleLabel, Disabled: !props.hasAllSubagents, OnPress: props.onToggle},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
 	}, true)
+
 	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.emptyMsg, Bindings: bindings})
 })
 
@@ -359,12 +385,14 @@ type subagentsListProps struct {
 // SubagentsBrowser renders an interactive subagents list and inline live viewer inside <Slot />.
 var SubagentsBrowser = trail.FC("SubagentsBrowser", func(slotID string) trail.Node {
 	showAll, setShowAll := kitex.UseState(false)
+
 	return flight.Stack(flight.StackProps{
 		InitialRoute: subagentsListRoute{},
 		RenderRoute: func(route flight.Route) trail.Node {
 			if detail, ok := route.(subagentDetailRoute); ok {
 				return subagentDetailView(detail.ID)
 			}
+
 			return subagentsList(subagentsListProps{
 				slotID: slotID, showAll: showAll(), onToggle: func() { setShowAll(!showAll()) },
 			})
@@ -409,6 +437,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 		if !props.showAll && len(allSubs) > 0 {
 			emptyMsg = "  No running subagents."
 		}
+
 		return emptySubagentsView(emptySubagentsViewProps{
 			slotID:          props.slotID,
 			title:           title,
@@ -420,6 +449,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 	}
 
 	mainSess := st.GetSession().Session
+
 	opts := make([]uicomponents.Option, len(visibleSubs))
 	for i, s := range visibleSubs {
 		timeStr := "--:--:--"
@@ -428,6 +458,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 		}
 
 		agentName := cmp.Or(s.Config.Agent, "subagent")
+
 		taskTitle := strings.TrimSpace(strings.ReplaceAll(s.Title, "\n", " "))
 		if taskTitle == "" {
 			taskTitle = s.ID
@@ -458,6 +489,7 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 	}
 
 	var hasKillable bool
+
 	for _, s := range visibleSubs {
 		if s.Status != api.StatusIdle {
 			hasKillable = true
@@ -504,9 +536,11 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 						if s.Status == api.StatusIdle {
 							return "Subagent is already idle."
 						}
+
 						return ""
 					}
 				}
+
 				return ""
 			},
 			Prompt: func(opt uicomponents.Option) string {
@@ -515,9 +549,11 @@ var subagentsList = trail.FC("SubagentsList", func(props subagentsListProps) tra
 						if s.Status == api.StatusIdle {
 							return ""
 						}
+
 						return fmt.Sprintf("Kill subagent %s?", opt.Label)
 					}
 				}
+
 				return ""
 			},
 			OnConfirm: func(opt uicomponents.Option) {

@@ -10,6 +10,7 @@ import (
 
 func TestE(t *testing.T) {
 	cause := errors.New("cause")
+
 	err := E(
 		Invalid,
 		Conflict,
@@ -67,20 +68,25 @@ func TestInvalidConstructor(t *testing.T) {
 
 func TestClassification(t *testing.T) {
 	sentinel := E(NotFound, Code("missing"), "missing item")
+
 	wrapped := fmt.Errorf("lookup: %w", E("item", fmt.Errorf("db: %w", sentinel)))
 	if !errors.Is(wrapped, sentinel) || !IsKind(wrapped, NotFound) || CodeOf(wrapped) != "missing" {
 		t.Fatalf("lost classification or identity: %v", wrapped)
 	}
+
 	if err := E(Conflict, wrapped); KindOf(err) != Conflict || CodeOf(err) != "missing" {
 		t.Fatalf("unexpected kind override: %#v", err)
 	}
+
 	if err := E(Code("custom"), wrapped); KindOf(err) != NotFound || CodeOf(err) != "custom" {
 		t.Fatalf("unexpected code override: %#v", err)
 	}
+
 	joined := errors.Join(E("context"), E(Conflict), wrapped)
 	if KindOf(joined) != Conflict || CodeOf(joined) != "missing" {
 		t.Fatalf("unexpected joined error classification: %v", joined)
 	}
+
 	if IsKind(nil, Other) || KindOf(nil) != Other || CodeOf(nil) != "" || !IsKind(errors.New("plain"), Other) {
 		t.Fatal("unexpected classification of unclassified errors")
 	}
@@ -97,16 +103,24 @@ func TestClassification(t *testing.T) {
 
 func TestDetailsAndWireClassification(t *testing.T) {
 	attrs := Details{"key": "original"}
-	wire := &api.Error{Kind: Unavailable, Code: api.ErrCodeMCPUnavailable, Details: map[string]any{"key": "wire", "wire": true}}
+	wire := &api.Error{
+		Kind:    Unavailable,
+		Code:    api.ErrCodeMCPUnavailable,
+		Details: map[string]any{"key": "wire", "wire": true},
+	}
 	var typedNil *api.Error
 	err := E(attrs, Details{"key": "outer"}, errors.Join(typedNil, fmt.Errorf("runtime: %w", wire)))
 	attrs["new"] = true
+
 	got := DetailsOf(err)
-	if !IsKind(err, Unavailable) || CodeOf(err) != wire.Code || len(got) != 2 || got["key"] != "outer" || got["wire"] != true {
+	if !IsKind(err, Unavailable) || CodeOf(err) != wire.Code || len(got) != 2 || got["key"] != "outer" ||
+		got["wire"] != true {
 		t.Fatalf("unexpected %v: %v", err, got)
 	}
 	got["key"] = "changed"
-	if DetailsOf(err)["key"] != "outer" || DetailsOf(typedNil) != nil || KindOf(typedNil) != Other || CodeOf(typedNil) != "" {
+
+	if DetailsOf(err)["key"] != "outer" || DetailsOf(typedNil) != nil || KindOf(typedNil) != Other ||
+		CodeOf(typedNil) != "" {
 		t.Fatal("unsafe detail or typed nil handling")
 	}
 }

@@ -33,7 +33,12 @@ type MCPService interface {
 	SubmitMCPAuthCallback(ctx context.Context, name, callbackURL string) error
 	// GetMCPPrompt renders the named prompt. When allowProhibited is false, a
 	// prompt blocked by spec.policies.prompts is rejected.
-	GetMCPPrompt(ctx context.Context, name, prompt string, args map[string]string, allowProhibited bool) (api.MCPPromptResponse, error)
+	GetMCPPrompt(
+		ctx context.Context,
+		name, prompt string,
+		args map[string]string,
+		allowProhibited bool,
+	) (api.MCPPromptResponse, error)
 	// ReadMCPResource reads a resource URI. When allowProhibited is false, a
 	// resource blocked by spec.policies.resources is rejected.
 	ReadMCPResource(ctx context.Context, name string, req api.MCPResourceRequest) (api.MCPResourceResponse, error)
@@ -63,6 +68,7 @@ func (w *Workspace) setMCPResourceProbe(catalog *Catalog, srv MCPService) {
 	if catalog == nil {
 		return
 	}
+
 	probe, ok := srv.(interface{ HasAllowedMCPResources() bool })
 	if !ok || srv == nil {
 		catalog.SetMCPResourceProbe(nil)
@@ -76,6 +82,7 @@ func (w *Workspace) setMCPResourceProbe(catalog *Catalog, srv MCPService) {
 func (w *Workspace) MCP() MCPService {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
+
 	return w.mcp
 }
 
@@ -95,6 +102,7 @@ func (w *Workspace) MCPDefinitions() []*warp.MCP {
 // workspace and project definitions commands and endpoints may reference.
 func (w *Workspace) RenderOptions() warp.MCPRenderOptions {
 	catalog := w.Catalog()
+
 	return warp.MCPRenderOptions{
 		Workspace: catalog.WorkspaceSpec(),
 		Project:   catalog.Project(),
@@ -112,11 +120,13 @@ func (w *Workspace) SyncMCPTools(def *warp.MCP, rawTools []*warp.Tool) error {
 	if def == nil {
 		return errors.New("workspace: MCP definition is nil")
 	}
+
 	registry := w.Catalog().Registry()
 	if registry == nil {
 		return errors.New("workspace: registry is not loaded")
 	}
 	var allowed, blocked []*warp.Tool
+
 	for _, t := range rawTools {
 		if t != nil && !def.AllowsTool(t.Metadata.Name) {
 			blocked = append(blocked, t)
@@ -124,9 +134,11 @@ func (w *Workspace) SyncMCPTools(def *warp.MCP, rawTools []*warp.Tool) error {
 		}
 		allowed = append(allowed, t)
 	}
+
 	if err := registry.SetMCPTools(def.QualifiedName(), allowed); err != nil {
 		return fmt.Errorf("workspace: register tools for MCP %q: %w", def.Metadata.Name, err)
 	}
 	w.Catalog().SetDeniedMCPTools(def, blocked)
+
 	return w.Catalog().Refresh()
 }

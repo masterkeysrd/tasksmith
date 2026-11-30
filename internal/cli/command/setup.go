@@ -36,5 +36,6 @@ func (r *Registry) handleSetup(args []string) error {
 	}
 
 	r.store.StartOnboarding(wsDir, *status, true)
+
 	return nil
 }

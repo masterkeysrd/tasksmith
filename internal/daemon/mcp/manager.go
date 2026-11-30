@@ -124,6 +124,7 @@ func (s *serverState) shutdown() {
 	s.discovered = false
 	s.status = api.MCPStatusDisconnected
 	s.mu.Unlock()
+
 	if client != nil {
 		_ = client.Close()
 	}
@@ -152,9 +153,11 @@ func New(opts Options) (*Manager, error) {
 	if opts.Definer == nil {
 		return nil, errors.New("mcp: Definer is required")
 	}
+
 	if opts.ConnectTimeout <= 0 {
 		opts.ConnectTimeout = DefaultConnectTimeout
 	}
+
 	creds := opts.Credentials
 	if creds == nil {
 		store, err := NewCredentialStore()
@@ -163,6 +166,7 @@ func New(opts Options) (*Manager, error) {
 		}
 		creds = store
 	}
+
 	return &Manager{
 		opts:    opts,
 		servers: make(map[string]*serverState),
@@ -195,24 +199,30 @@ func (m *Manager) Sync(ctx context.Context) {
 	}
 	keep := make(map[string]struct{}, len(defs))
 	runtimeChanged := m.rememberRuntimeLocked()
+
 	for _, def := range defs {
 		if def == nil || !def.Spec.IsEnabled() || strings.TrimSpace(def.Metadata.Name) == "" {
 			continue
 		}
 		name := def.Metadata.Name
 		keep[name] = struct{}{}
+
 		existing, ok := m.servers[name]
 		if ok && !runtimeChanged && sameDefinition(existing.definition(), def) {
 			existing.setDefinition(def)
+
 			if republishEligible(existing) {
 				toRepublish = append(toRepublish, existing)
 			}
+
 			continue
 		}
+
 		if ok {
 			existing.mu.Lock()
 			connecting := existing.inflight != nil
 			existing.mu.Unlock()
+
 			if connecting {
 				// A connect is already in flight with the values that were current
 				// when it started; let it finish rather than stacking attempts.
@@ -224,6 +234,7 @@ func (m *Manager) Sync(ctx context.Context) {
 		}
 		toStart = append(toStart, pending{def: def})
 	}
+
 	for name, state := range m.servers {
 		if _, ok := keep[name]; !ok {
 			toClose = append(toClose, state)
@@ -236,19 +247,23 @@ func (m *Manager) Sync(ctx context.Context) {
 	for _, state := range toClose {
 		def := state.definition()
 		state.shutdown()
+
 		if def != nil {
 			if err := m.publish(def, nil); err != nil {
 				slog.Warn("mcp: unregister tools for disconnected server", "server", def.Metadata.Name, "error", err)
 			}
 		}
 	}
+
 	for _, state := range toRepublish {
 		if err := m.republish(state); err != nil {
 			slog.Warn("mcp: re-register tools after workspace reload", "error", err)
 		}
 	}
+
 	for _, start := range toStart {
 		state := m.state(start.def)
+
 		if !autoConnect {
 			continue
 		}
@@ -257,6 +272,7 @@ func (m *Manager) Sync(ctx context.Context) {
 			state.status = api.MCPStatusConnecting
 		}
 		state.mu.Unlock()
+
 		name := start.def.Metadata.Name
 		go func(state *serverState, name string) {
 			// The failure is also recorded on the state so listings can report it;
@@ -280,13 +296,16 @@ func (m *Manager) republish(state *serverState) error {
 	tools := slices.Clone(state.tools)
 	connected := state.client != nil && state.discovered && !state.closed
 	state.mu.Unlock()
+
 	if !connected || def == nil {
 		return nil
 	}
+
 	if err := m.publish(def, rawTools(tools)); err != nil {
 		return err
 	}
 	m.notifyDiscovery()
+
 	return nil
 }
 
@@ -295,6 +314,7 @@ func (m *Manager) republish(state *serverState) error {
 func republishEligible(state *serverState) bool {
 	state.mu.Lock()
 	defer state.mu.Unlock()
+
 	return state.client != nil && state.discovered && !state.closed && len(state.tools) > 0
 }
 
@@ -309,6 +329,7 @@ func (m *Manager) SyncTo(syncer Syncer) error {
 		m.mu.Unlock()
 		return nil
 	}
+
 	states := make([]*serverState, 0, len(m.servers))
 	for _, state := range m.servers {
 		states = append(states, state)
@@ -316,19 +337,23 @@ func (m *Manager) SyncTo(syncer Syncer) error {
 	m.mu.Unlock()
 
 	var errs []error
+
 	for _, state := range states {
 		state.mu.Lock()
 		def := state.def
 		tools := slices.Clone(state.tools)
 		connected := state.client != nil && state.discovered && !state.closed
 		state.mu.Unlock()
+
 		if !connected || def == nil {
 			continue
 		}
+
 		if err := syncer.SyncMCPTools(def, rawTools(tools)); err != nil {
 			errs = append(errs, err)
 		}
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -338,6 +363,7 @@ func (m *Manager) rememberRuntimeLocked() bool {
 	fingerprint := runtimeFingerprint(m.opts.Env, m.opts.RenderOptions)
 	changed := fingerprint != m.runtime
 	m.runtime = fingerprint
+
 	return changed
 }
 
@@ -349,6 +375,7 @@ func runtimeFingerprint(env map[string]string, render warp.MCPRenderOptions) str
 		names = append(names, name)
 	}
 	slices.Sort(names)
+
 	var builder strings.Builder
 	for _, name := range names {
 		builder.WriteString(name)
@@ -356,11 +383,13 @@ func runtimeFingerprint(env map[string]string, render warp.MCPRenderOptions) str
 		builder.WriteString(env[name])
 		builder.WriteByte('\n')
 	}
+
 	if render.Workspace != nil {
 		builder.WriteString("workspace=")
 		builder.WriteString(render.Workspace.RootPath)
 		builder.WriteByte('\n')
 	}
+
 	if render.Project != nil {
 		builder.WriteString("project=")
 		builder.WriteString(render.Project.Name)
@@ -368,6 +397,7 @@ func runtimeFingerprint(env map[string]string, render warp.MCPRenderOptions) str
 		builder.WriteString(render.Project.AbsPath())
 		builder.WriteByte('\n')
 	}
+
 	return builder.String()
 }
 
@@ -381,6 +411,7 @@ func (m *Manager) SetRuntimeContext(env map[string]string, render warp.MCPRender
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.closed != nil {
 		return
 	}
@@ -394,6 +425,7 @@ func (m *Manager) SetRuntimeContext(env map[string]string, render warp.MCPRender
 func (m *Manager) runtimeContext() (map[string]string, warp.MCPRenderOptions) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return maps.Clone(m.opts.Env), m.opts.RenderOptions
 }
 
@@ -401,15 +433,18 @@ func (m *Manager) runtimeContext() (map[string]string, warp.MCPRenderOptions) {
 func (m *Manager) state(def *warp.MCP) *serverState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.closed != nil {
 		return &serverState{def: def, status: api.MCPStatusDisconnected}
 	}
+
 	name := def.Metadata.Name
 	if existing, ok := m.servers[name]; ok {
 		return existing
 	}
 	state := &serverState{def: def, status: api.MCPStatusDisconnected}
 	m.servers[name] = state
+
 	return state
 }
 
@@ -420,15 +455,18 @@ func (m *Manager) state(def *warp.MCP) *serverState {
 func (m *Manager) takeState(def *warp.MCP) (fresh *serverState, previous *serverState, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.closed != nil {
 		return nil, nil, m.closed
 	}
 	name := def.Metadata.Name
 	fresh = &serverState{def: def, status: api.MCPStatusDisconnected}
+
 	if existing, ok := m.servers[name]; ok {
 		previous = existing
 	}
 	m.servers[name] = fresh
+
 	return fresh, previous, nil
 }
 
@@ -439,9 +477,11 @@ func (m *Manager) reconnect(ctx context.Context, def *warp.MCP) error {
 	if err != nil {
 		return err
 	}
+
 	if previous != nil {
 		m.disconnect(def, previous)
 	}
+
 	return m.attempt(ctx, fresh)
 }
 
@@ -449,9 +489,11 @@ func (m *Manager) reconnect(ctx context.Context, def *warp.MCP) error {
 // a disconnected server never leaves callable tools behind.
 func (m *Manager) disconnect(def *warp.MCP, state *serverState) {
 	state.shutdown()
+
 	if def == nil {
 		return
 	}
+
 	if err := m.publish(def, nil); err != nil {
 		slog.Warn("mcp: unregister tools for disconnected server", "server", def.Metadata.Name, "error", err)
 	}
@@ -469,6 +511,7 @@ func (m *Manager) Close() error {
 		return nil
 	}
 	m.closed = ErrManagerClosed
+
 	states := make([]*serverState, 0, len(m.servers))
 	for _, state := range m.servers {
 		states = append(states, state)
@@ -479,6 +522,7 @@ func (m *Manager) Close() error {
 	for _, state := range states {
 		state.shutdown()
 	}
+
 	return nil
 }
 
@@ -511,22 +555,26 @@ func (m *Manager) ListMCPs(_ context.Context) []api.MCPServer {
 		if def == nil || !def.Spec.IsEnabled() {
 			continue
 		}
+
 		state, ok := states[def.Metadata.Name]
 		if !ok {
 			state = &serverState{def: def, status: api.MCPStatusDisconnected}
 		}
 		server := state.snapshot(def)
 		server.Namespace, server.Scope = scopeOf(def)
+
 		server.Path = def.GetPath()
 		if command, err := renderCommand(def, render, env); err == nil {
 			server.Command = command
 		}
+
 		if endpoint, err := renderEndpoint(def, render); err == nil {
 			server.Endpoint = endpoint
 		}
 		out = append(out, server)
 	}
 	slices.SortFunc(out, func(a, b api.MCPServer) int { return strings.Compare(a.Name, b.Name) })
+
 	return out
 }
 
@@ -537,9 +585,11 @@ func (m *Manager) RestartMCP(ctx context.Context, name string) (api.MCPServer, e
 	if err != nil {
 		return api.MCPServer{}, err
 	}
+
 	if err := m.reconnect(ctx, def); err != nil {
 		return api.MCPServer{}, err
 	}
+
 	return m.serverSnapshot(def)
 }
 
@@ -554,12 +604,17 @@ func (m *Manager) AuthenticateMCP(ctx context.Context, name string) (api.MCPAuth
 	if err != nil {
 		return api.MCPAuthResponse{}, err
 	}
+
 	if def.Spec.Auth == nil || !isOAuthScheme(def.Spec.Auth.Type) {
 		env, _ := m.runtimeContext()
 		if instruction, ok := staticAuthInstruction(def, env); ok {
 			return api.MCPAuthResponse{}, errs.E(errs.Invalid, api.ErrCodeMCPAuthStatic, instruction)
 		}
-		return api.MCPAuthResponse{}, fmt.Errorf("MCP server %q does not use an interactive authorization flow", def.Metadata.Name)
+
+		return api.MCPAuthResponse{}, fmt.Errorf(
+			"MCP server %q does not use an interactive authorization flow",
+			def.Metadata.Name,
+		)
 	}
 	state := m.state(def)
 
@@ -567,19 +622,29 @@ func (m *Manager) AuthenticateMCP(ctx context.Context, name string) (api.MCPAuth
 	if status == api.MCPStatusConnected {
 		return api.MCPAuthResponse{Status: status}, nil
 	}
+
 	if authorizeURL == "" {
 		attemptErr := m.startAndWaitForAuth(ctx, state)
+
 		status, authorizeURL = state.view()
 		if status == api.MCPStatusConnected {
 			return api.MCPAuthResponse{Status: status}, nil
 		}
+
 		if attemptErr != nil && authorizeURL == "" {
 			return api.MCPAuthResponse{Status: status}, attemptErr
 		}
 	}
+
 	if authorizeURL == "" {
-		return api.MCPAuthResponse{Status: status}, fmt.Errorf("MCP server %q did not report an authorization URL", def.Metadata.Name)
+		return api.MCPAuthResponse{
+			Status: status,
+		}, fmt.Errorf(
+			"MCP server %q did not report an authorization URL",
+			def.Metadata.Name,
+		)
 	}
+
 	return api.MCPAuthResponse{AuthURL: authorizeURL, Status: api.MCPStatusAuthRequired}, nil
 }
 
@@ -597,15 +662,26 @@ func (m *Manager) SubmitMCPAuthCallback(_ context.Context, name, callbackURL str
 	m.mu.Lock()
 	state, ok := m.servers[def.Metadata.Name]
 	m.mu.Unlock()
+
 	if !ok {
-		return fmt.Errorf("no authorization is in progress for %s; start one with /mcp auth %s", def.Metadata.Name, def.Metadata.Name)
+		return fmt.Errorf(
+			"no authorization is in progress for %s; start one with /mcp auth %s",
+			def.Metadata.Name,
+			def.Metadata.Name,
+		)
 	}
 	state.mu.Lock()
 	provider := state.provider
 	state.mu.Unlock()
+
 	if provider == nil {
-		return fmt.Errorf("no authorization is in progress for %s; start one with /mcp auth %s", def.Metadata.Name, def.Metadata.Name)
+		return fmt.Errorf(
+			"no authorization is in progress for %s; start one with /mcp auth %s",
+			def.Metadata.Name,
+			def.Metadata.Name,
+		)
 	}
+
 	return provider.submitCallbackURL(callbackURL)
 }
 
@@ -630,9 +706,11 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 		state.mu.Lock()
 		connecting := state.inflight != nil
 		state.mu.Unlock()
+
 		if !connecting {
 			break
 		}
+
 		select {
 		case <-waitCtx.Done():
 			return waitCtx.Err()
@@ -651,22 +729,26 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 		if authorizeURL != "" || status == api.MCPStatusConnected {
 			return nil
 		}
+
 		select {
 		case err := <-errCh:
 			status, authorizeURL, lastErr = state.viewError()
 			if authorizeURL != "" || status == api.MCPStatusConnected {
 				return nil
 			}
+
 			if err != nil {
 				return err
 			}
 			state.mu.Lock()
 			connecting := state.inflight != nil
 			state.mu.Unlock()
+
 			if !connecting {
 				if lastErr != "" {
 					return errors.New(lastErr)
 				}
+
 				return nil
 			}
 		case <-waitCtx.Done():
@@ -675,6 +757,7 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 			state.mu.Lock()
 			connecting := state.inflight != nil
 			state.mu.Unlock()
+
 			if !connecting {
 				select {
 				case err := <-errCh:
@@ -683,13 +766,16 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 					}
 				default:
 				}
+
 				status, authorizeURL, lastErr = state.viewError()
 				if authorizeURL != "" || status == api.MCPStatusConnected {
 					return nil
 				}
+
 				if lastErr != "" {
 					return errors.New(lastErr)
 				}
+
 				return nil
 			}
 		}
@@ -699,19 +785,32 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 // GetMCPPrompt renders a prompt discovered on a server. Policy enforcement is the
 // daemon's responsibility, so a prohibited prompt reaches this point only when a
 // user explicitly authorized that single use.
-func (m *Manager) GetMCPPrompt(ctx context.Context, name, prompt string, args map[string]string, _ bool) (api.MCPPromptResponse, error) {
+func (m *Manager) GetMCPPrompt(
+	ctx context.Context,
+	name, prompt string,
+	args map[string]string,
+	_ bool,
+) (api.MCPPromptResponse, error) {
 	def, err := m.definition(name)
 	if err != nil {
 		return api.MCPPromptResponse{}, err
 	}
+
 	client, err := m.clientFor(ctx, def)
 	if err != nil {
 		return api.MCPPromptResponse{}, err
 	}
+
 	messages, err := client.GetPrompt(ctx, prompt, args)
 	if err != nil {
-		return api.MCPPromptResponse{}, fmt.Errorf("render MCP prompt %q from server %q: %w", prompt, def.Metadata.Name, err)
+		return api.MCPPromptResponse{}, fmt.Errorf(
+			"render MCP prompt %q from server %q: %w",
+			prompt,
+			def.Metadata.Name,
+			err,
+		)
 	}
+
 	resp := api.MCPPromptResponse{Description: m.promptDescription(def, prompt)}
 	for _, msg := range messages {
 		resp.Messages = append(resp.Messages, api.MCPPromptMessage{
@@ -719,56 +818,78 @@ func (m *Manager) GetMCPPrompt(ctx context.Context, name, prompt string, args ma
 			Text: msg.GetContent().Text(),
 		})
 	}
+
 	return resp, nil
 }
 
 // ReadMCPResource reads one resource URI from a server.
-func (m *Manager) ReadMCPResource(ctx context.Context, name string, req api.MCPResourceRequest) (api.MCPResourceResponse, error) {
+func (m *Manager) ReadMCPResource(
+	ctx context.Context,
+	name string,
+	req api.MCPResourceRequest,
+) (api.MCPResourceResponse, error) {
 	def, err := m.definition(name)
 	if err != nil {
 		return api.MCPResourceResponse{}, err
 	}
+
 	client, err := m.clientFor(ctx, def)
 	if err != nil {
 		return api.MCPResourceResponse{}, err
 	}
+
 	content, err := client.GetResources(ctx, []string{req.URI})
 	if err != nil {
-		return api.MCPResourceResponse{}, fmt.Errorf("read MCP resource %q from server %q: %w", req.URI, def.Metadata.Name, err)
+		return api.MCPResourceResponse{}, fmt.Errorf(
+			"read MCP resource %q from server %q: %w",
+			req.URI,
+			def.Metadata.Name,
+			err,
+		)
 	}
 	resp := api.MCPResourceResponse{URI: req.URI, MIMEType: m.resourceMIMEType(def, req.URI)}
 	var texts []string
+
 	for _, block := range content {
 		if textBlock, ok := block.(*message.TextBlock); ok && textBlock.Text != "" {
 			texts = append(texts, textBlock.Text)
 		}
 	}
 	resp.Text = strings.Join(texts, "\n")
+
 	return resp, nil
 }
 
 // AllowPolicyItem permits one item in the named server's manifest, reloads the
 // workspace so the new policy takes effect, reconnects the server, and returns the
 // refreshed state.
-func (m *Manager) AllowPolicyItem(ctx context.Context, name string, req api.MCPAllowPolicyRequest) (api.MCPServer, error) {
+func (m *Manager) AllowPolicyItem(
+	ctx context.Context,
+	name string,
+	req api.MCPAllowPolicyRequest,
+) (api.MCPServer, error) {
 	def, err := m.definition(name)
 	if err != nil {
 		return api.MCPServer{}, err
 	}
+
 	if _, err := AllowPolicyItem(def, req.Kind, req.Value); err != nil {
 		return api.MCPServer{}, err
 	}
+
 	if m.opts.ReloadWorkspace != nil {
 		if err := m.opts.ReloadWorkspace(ctx); err != nil {
 			return api.MCPServer{}, fmt.Errorf("reload workspace after policy update: %w", err)
 		}
 	}
+
 	updated, err := m.definition(name)
 	if err != nil {
 		return api.MCPServer{}, err
 	}
 	state := m.state(updated)
 	state.setDefinition(updated)
+
 	if state.currentClient() != nil {
 		if err := m.republish(state); err != nil {
 			return api.MCPServer{}, err
@@ -776,20 +897,27 @@ func (m *Manager) AllowPolicyItem(ctx context.Context, name string, req api.MCPA
 	} else if err := m.reconnect(ctx, updated); err != nil {
 		return api.MCPServer{}, err
 	}
+
 	return m.serverSnapshot(updated)
 }
 
 // CallMCPTool executes a tool on a server and returns its streaming result. A tool
 // prohibited by spec.policies.tools is rejected here as defense in depth, even
 // though prohibited tools are never registered as callable agent tools.
-func (m *Manager) CallMCPTool(ctx context.Context, serverName, toolName string, args map[string]any) (tool.ToolStream, error) {
+func (m *Manager) CallMCPTool(
+	ctx context.Context,
+	serverName, toolName string,
+	args map[string]any,
+) (tool.ToolStream, error) {
 	def, err := m.definition(serverName)
 	if err != nil {
 		return nil, err
 	}
+
 	if !def.AllowsTool(toolName) {
 		return nil, fmt.Errorf("MCP tool %q is prohibited by spec.policies.tools in %s", toolName, def.GetPath())
 	}
+
 	client, err := m.clientFor(ctx, def)
 	if err != nil {
 		return nil, err
@@ -800,6 +928,7 @@ func (m *Manager) CallMCPTool(ctx context.Context, serverName, toolName string, 
 	if serverName, rawName, ok := warp.ParseMCPToolName(toolName); ok && serverName == def.Metadata.Name {
 		wireName = rawName
 	}
+
 	return client.CallTool(ctx, wireName, args)
 }
 
@@ -811,6 +940,7 @@ func (m *Manager) HasAllowedMCPResources() bool {
 		return false
 	}
 	m.mu.Lock()
+
 	states := make([]*serverState, 0, len(m.servers))
 	for _, state := range m.servers {
 		states = append(states, state)
@@ -821,10 +951,12 @@ func (m *Manager) HasAllowedMCPResources() bool {
 		state.mu.Lock()
 		found := slices.ContainsFunc(state.resources, func(r api.MCPResourceSummary) bool { return r.Allowed })
 		state.mu.Unlock()
+
 		if found {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -837,13 +969,16 @@ func (m *Manager) definition(name string) (*warp.MCP, error) {
 	m.mu.Lock()
 	closed := m.closed
 	m.mu.Unlock()
+
 	if closed != nil {
 		return nil, closed
 	}
+
 	def, ok := m.opts.Definer.MCPDef(name)
 	if !ok || def == nil || !def.Spec.IsEnabled() {
 		return nil, fmt.Errorf("%w: %s", ErrServerNotFound, strings.TrimSpace(name))
 	}
+
 	return def, nil
 }
 
@@ -853,14 +988,17 @@ func (m *Manager) clientFor(ctx context.Context, def *warp.MCP) (*loommcp.Client
 	if err := m.attempt(ctx, state); err != nil {
 		return nil, err
 	}
+
 	client := state.currentClient()
 	if client == nil {
 		_, _, lastErr := state.viewError()
 		if lastErr != "" {
 			return nil, fmt.Errorf("MCP server %q is not connected: %s", def.Metadata.Name, lastErr)
 		}
+
 		return nil, fmt.Errorf("MCP server %q is not connected", def.Metadata.Name)
 	}
+
 	return client, nil
 }
 
@@ -875,6 +1013,7 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 	m.mu.Lock()
 	closed := m.closed
 	m.mu.Unlock()
+
 	if closed != nil {
 		return closed
 	}
@@ -883,8 +1022,10 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 		state.mu.Unlock()
 		return ErrManagerClosed
 	}
+
 	if attempt := state.inflight; attempt != nil {
 		state.mu.Unlock()
+
 		select {
 		case <-attempt.done:
 			return attempt.err
@@ -892,6 +1033,7 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 			return ctx.Err()
 		}
 	}
+
 	if state.client != nil {
 		state.mu.Unlock()
 		return nil
@@ -913,7 +1055,12 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 	if err != nil && status == api.MCPStatusAuthRequired && !isAuthError(def, err) {
 		env, _ := m.runtimeContext()
 		if missing := unexpandedCredentialPlaceholders(def, env); len(missing) > 0 {
-			err = fmt.Errorf("missing credential environment variable %q (%s): %w", placeholderVarName(missing[0]), missing[0], err)
+			err = fmt.Errorf(
+				"missing credential environment variable %q (%s): %w",
+				placeholderVarName(missing[0]),
+				missing[0],
+				err,
+			)
 		}
 	}
 
@@ -921,11 +1068,13 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 	state.inflight = nil
 	attempt.err = err
 	close(attempt.done)
+
 	if err != nil {
 		state.status = status
 		state.lastErr = err.Error()
 	}
 	state.mu.Unlock()
+
 	return err
 }
 
@@ -937,6 +1086,7 @@ func (m *Manager) notifyDiscovery() {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.closed == nil {
 		m.discovery.Go(m.opts.OnDiscover)
 	}
@@ -955,9 +1105,11 @@ func (m *Manager) failureStatus(state *serverState, err error) api.MCPStatus {
 	authURL := state.authURL
 	def := state.def
 	state.mu.Unlock()
+
 	if authURL != "" {
 		return api.MCPStatusAuthRequired
 	}
+
 	if isAuthError(def, err) {
 		return api.MCPStatusAuthRequired
 	}
@@ -967,6 +1119,7 @@ func (m *Manager) failureStatus(state *serverState, err error) api.MCPStatus {
 	if unexpandedCredentialFailure(def, env) {
 		return api.MCPStatusAuthRequired
 	}
+
 	return api.MCPStatusError
 }
 
@@ -978,6 +1131,7 @@ func (m *Manager) serverSnapshot(def *warp.MCP) (api.MCPServer, error) {
 	m.mu.Lock()
 	state, ok := m.servers[def.Metadata.Name]
 	m.mu.Unlock()
+
 	if !ok {
 		// The server is declared but not tracked (for example, connections start on
 		// demand), so report it from its manifest as disconnected.
@@ -986,13 +1140,16 @@ func (m *Manager) serverSnapshot(def *warp.MCP) (api.MCPServer, error) {
 	server := state.snapshot(def)
 	server.Namespace, server.Scope = scopeOf(def)
 	server.Path = def.GetPath()
+
 	env, render := m.runtimeContext()
 	if command, err := renderCommand(def, render, env); err == nil {
 		server.Command = command
 	}
+
 	if endpoint, err := renderEndpoint(def, render); err == nil {
 		server.Endpoint = endpoint
 	}
+
 	return server, nil
 }
 
@@ -1001,16 +1158,19 @@ func (m *Manager) promptDescription(def *warp.MCP, prompt string) string {
 	m.mu.Lock()
 	state, ok := m.servers[def.Metadata.Name]
 	m.mu.Unlock()
+
 	if !ok {
 		return ""
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
+
 	for _, p := range state.prompts {
 		if p.Name == prompt {
 			return p.Description
 		}
 	}
+
 	return ""
 }
 
@@ -1019,16 +1179,19 @@ func (m *Manager) resourceMIMEType(def *warp.MCP, uri string) string {
 	m.mu.Lock()
 	state, ok := m.servers[def.Metadata.Name]
 	m.mu.Unlock()
+
 	if !ok {
 		return ""
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
+
 	for _, r := range state.resources {
 		if r.URI == uri {
 			return r.MIMEType
 		}
 	}
+
 	return ""
 }
 
@@ -1038,14 +1201,17 @@ func renderCommand(def *warp.MCP, opts warp.MCPRenderOptions, env map[string]str
 	if def.Spec.Type != warp.MCPTransportStdio && len(def.Spec.Command) == 0 {
 		return nil, nil
 	}
+
 	command, err := def.RenderCommand(&opts)
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]string, 0, len(command))
 	for _, part := range command {
 		out = append(out, expandPlaceholders(part, env))
 	}
+
 	return out, nil
 }
 
@@ -1054,6 +1220,7 @@ func renderEndpoint(def *warp.MCP, opts warp.MCPRenderOptions) (string, error) {
 	if def.Spec.Type == warp.MCPTransportStdio || strings.TrimSpace(def.Spec.Endpoint) == "" {
 		return "", nil
 	}
+
 	return def.RenderEndpoint(&opts)
 }
 
@@ -1063,6 +1230,7 @@ func transportName(def *warp.MCP) string {
 	if transport == "" {
 		return string(warp.MCPTransportStdio)
 	}
+
 	return transport
 }
 
@@ -1087,18 +1255,23 @@ func sameDefinition(a, b *warp.MCP) bool {
 	if a == nil || b == nil {
 		return false
 	}
+
 	if a.Metadata.Name != b.Metadata.Name || transportName(a) != transportName(b) {
 		return false
 	}
+
 	if !slices.Equal(a.Spec.Command, b.Spec.Command) {
 		return false
 	}
+
 	if a.Spec.Endpoint != b.Spec.Endpoint {
 		return false
 	}
+
 	if !maps.Equal(a.Spec.Env, b.Spec.Env) || !maps.Equal(a.Spec.Headers, b.Spec.Headers) {
 		return false
 	}
+
 	return sameAuth(a.Spec.Auth, b.Spec.Auth) &&
 		sameJSON(a.Spec.Annotations, b.Spec.Annotations) &&
 		maps.Equal(a.Spec.Overrides, b.Spec.Overrides)
@@ -1115,9 +1288,11 @@ func sameJSON[T any](a, b *T) bool {
 		return a == b
 	}
 	left, leftErr := json.Marshal(a)
+
 	right, rightErr := json.Marshal(b)
 	if leftErr != nil || rightErr != nil {
 		return false
 	}
+
 	return string(left) == string(right)
 }

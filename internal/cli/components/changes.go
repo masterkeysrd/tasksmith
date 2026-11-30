@@ -39,24 +39,29 @@ func parseHunkHeader(line string) (aStart, bStart int, ok bool) {
 		return 0, 0, false
 	}
 	spec := strings.TrimSpace(parts[1])
+
 	fields := strings.Fields(spec)
 	if len(fields) < 2 {
 		return 0, 0, false
 	}
 	aStr := strings.TrimPrefix(fields[0], "-")
 	bStr := strings.TrimPrefix(fields[1], "+")
+
 	if idx := strings.IndexByte(aStr, ','); idx != -1 {
 		aStr = aStr[:idx]
 	}
+
 	if idx := strings.IndexByte(bStr, ','); idx != -1 {
 		bStr = bStr[:idx]
 	}
 	var errA, errB error
 	aStart, errA = strconv.Atoi(aStr)
+
 	bStart, errB = strconv.Atoi(bStr)
 	if errA != nil || errB != nil {
 		return 0, 0, false
 	}
+
 	return aStart, bStart, true
 }
 
@@ -75,14 +80,17 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 		if strings.HasPrefix(line, "--- ") {
 			continue
 		}
+
 		if after, ok := strings.CutPrefix(line, "+++ "); ok {
 			if extractedPath == "" {
 				p := strings.TrimSpace(after)
 				p = strings.TrimPrefix(p, "b/")
 				extractedPath = p
 			}
+
 			continue
 		}
+
 		if strings.HasPrefix(line, "@@") {
 			aStart, bStart, ok := parseHunkHeader(line)
 			if ok {
@@ -93,8 +101,10 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 				IsHeader:   true,
 				HeaderText: line,
 			})
+
 			continue
 		}
+
 		if strings.HasPrefix(line, "-") {
 			rows = append(rows, AlignedRow{
 				Op:   diff.OpDelete,
@@ -102,8 +112,10 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 				Text: line[1:],
 			})
 			lineA++
+
 			continue
 		}
+
 		if strings.HasPrefix(line, "+") {
 			rows = append(rows, AlignedRow{
 				Op:   diff.OpInsert,
@@ -111,8 +123,10 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 				Text: line[1:],
 			})
 			lineB++
+
 			continue
 		}
+
 		if strings.HasPrefix(line, " ") {
 			rows = append(rows, AlignedRow{
 				Op:   diff.OpEqual,
@@ -122,8 +136,10 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 			})
 			lineA++
 			lineB++
+
 			continue
 		}
+
 		if strings.HasPrefix(line, `\`) {
 			continue
 		}
@@ -136,6 +152,7 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 		lineA++
 		lineB++
 	}
+
 	return rows, extractedPath
 }
 
@@ -161,9 +178,11 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 	if props.Lang != "" {
 		lexer = lexers.Get(props.Lang)
 	}
+
 	if lexer == nil && targetPath != "" {
 		lexer = lexers.Match(targetPath)
 	}
+
 	if lexer == nil {
 		lexer = lexers.Fallback
 	}
@@ -197,11 +216,13 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 			if row.NumA > 0 {
 				numAStr = strconv.Itoa(row.NumA)
 			}
+
 			numBStr := ""
 			if row.NumB > 0 {
 				numBStr = strconv.Itoa(row.NumB)
 			}
 			sign := " "
+
 			switch row.Op {
 			case diff.OpDelete:
 				sign = "-"
@@ -239,6 +260,7 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 			if bg != nil {
 				headerStyle = headerStyle.Background(bg)
 			}
+
 			codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
 				Style: headerStyle,
 			}, trail.Text(row.HeaderText)))
@@ -253,6 +275,7 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 					))
 				}
 			}
+
 			nlStyle := style.S().WhiteSpace(style.WhiteSpacePre)
 			if bg != nil {
 				nlStyle = nlStyle.Background(bg)
@@ -262,6 +285,7 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 			}, trail.Text("\n")))
 		} else {
 			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
+
 			iterator, err := lexer.Tokenise(nil, codeLine)
 			if err != nil {
 				fallbackStyle := style.S().
@@ -284,6 +308,7 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 					}, trail.Text(tok.Value)))
 				}
 			}
+
 			if bg != nil {
 				if paddingLength := 500 - len(codeLine); paddingLength > 0 {
 					codeSpans = append(codeSpans, trail.Span(trail.SpanProps{
@@ -295,6 +320,7 @@ var DiffView = trail.FC("DiffView", func(props DiffProps) trail.Node {
 					))
 				}
 			}
+
 			nlStyle := style.S().WhiteSpace(style.WhiteSpacePre)
 			if bg != nil {
 				nlStyle = nlStyle.Background(bg)

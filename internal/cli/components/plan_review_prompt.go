@@ -95,6 +95,7 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 		if cur.submitting || cur.editing || cur.viewing {
 			return
 		}
+
 		switch {
 		case input == "p" || input == "P" || k.MatchString("p"):
 			cur.viewing = true
@@ -106,7 +107,10 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 	}, trail.InputOptions{IsActive: !s.submitting && !s.editing && !s.viewing})
 
 	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-	pathStyle := style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere)
+	pathStyle := style.S().
+		Foreground(scheme.Color.Text.Secondary).
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
 	selectedStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
 	optionStyle := style.S().Foreground(scheme.Color.Text.Primary).WhiteSpace(style.WhiteSpacePreWrap)
 	mutedStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePreWrap)
@@ -123,6 +127,7 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 			trail.Span(trail.SpanProps{Style: pathStyle}, trail.Text(" · "+planPath)),
 		)
 	}
+
 	if hasContent {
 		lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
 		headerNodes = append(headerNodes,
@@ -131,13 +136,19 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 	}
 
 	var children []trail.Node
+
 	if s.viewing {
 		closeViewer := func() {
 			cur := state()
 			cur.viewing = false
 			setState(cur)
 		}
-		previewBorder := style.SingleBorder().Top(true).Bottom(true).Left(false).Right(false).Color(scheme.Color.Border.Default)
+		previewBorder := style.SingleBorder().
+			Top(true).
+			Bottom(true).
+			Left(false).
+			Right(false).
+			Color(scheme.Color.Border.Default)
 		viewportStyle := style.S().Border(previewBorder).Margin(1, 0)
 		children = append(children, components.ScrollViewer(components.ScrollViewerProps{
 			Header:        headerNodes,
@@ -163,8 +174,11 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 			},
 		}))
 	} else {
-		children = append(children,
-			trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))}, headerNodes...),
+		children = append(
+			children,
+			trail.Box(
+				trail.BoxProps{Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))},
+				headerNodes...),
 			trail.Box(trail.BoxProps{
 				Style: style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).Margin(1, 0),
 			},
@@ -200,6 +214,7 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 					cur.editing = true
 					cur.err = ""
 					setState(cur)
+
 					return
 				}
 				submit(item.ID, "", false)
@@ -244,10 +259,14 @@ var PlanReviewPrompt = trail.FC("PlanReviewPrompt", func(props PlanReviewPromptP
 		}
 
 		if s.submitting {
-			children = append(children, trail.Box(trail.BoxProps{Style: style.S().Width(style.Percent(100)).MarginTop(1)},
-				trail.Span(trail.SpanProps{Style: mutedStyle}, trail.Text("Submitting…")),
-			))
+			children = append(
+				children,
+				trail.Box(trail.BoxProps{Style: style.S().Width(style.Percent(100)).MarginTop(1)},
+					trail.Span(trail.SpanProps{Style: mutedStyle}, trail.Text("Submitting…")),
+				),
+			)
 		}
+
 		if s.err != "" {
 			children = append(children, trail.Box(trail.BoxProps{Style: style.S().Width(style.Percent(100))},
 				trail.Span(trail.SpanProps{Style: style.S().Foreground(scheme.Color.Text.Error)}, trail.Text(s.err)),

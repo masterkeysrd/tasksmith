@@ -28,6 +28,7 @@ func ToAPISession(sess *Session) api.Session {
 	var todos []api.TodoItem
 	var queueItems []api.QueueItem
 	var ctxState api.ContextState
+
 	if sess.State != nil {
 		if sess.Status != "" {
 			status = sess.Status
@@ -41,15 +42,18 @@ func ToAPISession(sess *Session) api.Session {
 		ctxState = sess.Context
 	}
 	var resolvedModel *api.Model
+
 	if m, thinking, ok := sess.ResolvedModel(); ok {
 		converted := m.ToAPI()
 		converted.ThinkingDefault = thinking
 		resolvedModel = &converted
 	}
+
 	var subagents []api.Session
 	for _, child := range sess.Children() {
 		subagents = append(subagents, ToAPISession(child))
 	}
+
 	activity := sess.Activity
 	if status == api.StatusWaitingPermission {
 		activity = "Waiting for permission"
@@ -64,10 +68,12 @@ func ToAPISession(sess *Session) api.Session {
 	} else if status == api.StatusGenerating && activity == "" {
 		activity = "Generating"
 	}
+
 	var sandboxMode api.SandboxMode
 	if sess.Sandbox != nil {
 		sandboxMode = sess.Sandbox.Mode()
 	}
+
 	return api.Session{
 		Model:              resolvedModel,
 		ID:                 sess.ID,
@@ -100,10 +106,12 @@ func toAPIQueueItem(it queueItem) (api.QueueItem, bool) {
 		if it.Message == nil {
 			return api.QueueItem{}, false
 		}
+
 		apiMsg, err := ToAPIMessage(it.Message)
 		if err != nil || apiMsg == nil {
 			return api.QueueItem{}, false
 		}
+
 		return api.QueueItem{
 			ID:        it.ID,
 			Kind:      api.QueueKindMessage,
@@ -130,16 +138,19 @@ func FromAPIBlock(b api.Block) (message.Block, bool) {
 		if b.Text == "" {
 			return nil, false
 		}
+
 		return &message.TextBlock{Text: b.Text}, true
 
 	case api.BlockReasoning:
 		if b.Text == "" {
 			return nil, false
 		}
+
 		var extras map[string]any
 		if b.Signature != "" {
 			extras = map[string]any{"signature": b.Signature}
 		}
+
 		return &message.ThinkingBlock{
 			Thinking: b.Text,
 			Extras:   extras,
@@ -149,6 +160,7 @@ func FromAPIBlock(b api.Block) (message.Block, bool) {
 		if b.ToolCall == nil {
 			return nil, false
 		}
+
 		return &message.ToolCall{
 			ID:   b.ToolCall.ID,
 			Name: b.ToolCall.Name,
@@ -159,10 +171,12 @@ func FromAPIBlock(b api.Block) (message.Block, bool) {
 		if b.Media == nil {
 			return nil, false
 		}
+
 		blk, err := media.BlockFromDescriptor(*b.Media)
 		if err != nil {
 			return nil, false
 		}
+
 		return blk, true
 
 	default:
@@ -189,10 +203,12 @@ func ToAPIMessage(msg message.Message) (*api.Message, error) {
 	if tm, ok := msg.(*message.Tool); ok && tm != nil {
 		out.ToolCallID = tm.ToolCallID
 		out.Name = tm.Name
+
 		out.IsError = tm.IsError
 		if review := harness.PermissionReviewOf(tm); review != nil {
 			out.PermissionReview = review
 		}
+
 		if tm.StructuredContent != nil {
 			data, err := tm.CanonicalStructuredContent()
 			if err != nil {
@@ -213,12 +229,14 @@ func toAPIBlocks(blocks []message.Block) []api.Block {
 	if len(blocks) == 0 {
 		return nil
 	}
+
 	out := make([]api.Block, 0, len(blocks))
 	for _, b := range blocks {
 		if converted, ok := ToAPIBlock(b); ok {
 			out = append(out, converted)
 		}
 	}
+
 	return out
 }
 
@@ -239,6 +257,7 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 
 	case *message.ThinkingBlock:
 		sig, _ := v.Extras["signature"].(string)
+
 		return api.Block{
 			Type:      api.BlockReasoning,
 			Text:      v.Thinking,
@@ -260,6 +279,7 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 		if tc, err := v.ToToolCall(); err == nil && tc != nil {
 			args = tc.Args
 		}
+
 		return api.Block{
 			Type: api.BlockToolCall,
 			ToolCall: &api.ToolCall{
@@ -275,6 +295,7 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 			return api.Block{}, false
 		}
 		var blockType api.BlockType
+
 		switch mod {
 		case media.ModalityImage:
 			blockType = api.BlockImage
@@ -285,6 +306,7 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 		default:
 			return api.Block{}, false
 		}
+
 		return api.Block{
 			Type:  blockType,
 			Media: &desc,
@@ -299,6 +321,7 @@ func toAPIChunk(ch *message.AssistantChunk) *api.Chunk {
 	if ch == nil {
 		return nil
 	}
+
 	out := &api.Chunk{
 		ID:      ch.ID,
 		Content: toAPIBlocks(ch.Content),
@@ -310,6 +333,7 @@ func toAPIChunk(ch *message.AssistantChunk) *api.Chunk {
 			Output: ch.Metrics.Tokens.Output,
 		}
 	}
+
 	return out
 }
 
@@ -333,6 +357,7 @@ func ToAPIQuestionResponse(r api.QuestionResponse, questions []api.Question) api
 		}
 		out.Answers = append(out.Answers, answer)
 	}
+
 	return out
 }
 
@@ -344,6 +369,7 @@ func publishEntryAdded(p Publisher, sessionID string, entry *timeline.Entry) {
 	if entry == nil {
 		return
 	}
+
 	apiEntry, err := ToAPITimelineEntry(*entry)
 	if err != nil {
 		p.Publish(api.SessionStreamTopic(sessionID), api.ErrorEvent{SessionID: sessionID, Error: err.Error()})
@@ -363,5 +389,6 @@ func ToAPITimelineEntry(entry timeline.Entry) (api.TimelineEntry, error) {
 		}
 		out.Message = msg
 	}
+
 	return out, nil
 }

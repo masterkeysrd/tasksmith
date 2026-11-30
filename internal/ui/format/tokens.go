@@ -14,13 +14,17 @@ func Tokens(tokens int) string {
 		if tokens == math.MinInt {
 			return fmt.Sprintf("-%.1fM", math.Abs(float64(tokens))/1_000_000.0)
 		}
+
 		return "-" + Tokens(-tokens)
 	}
+
 	if tokens < 1000 {
 		return fmt.Sprintf("%d", tokens)
 	}
+
 	if tokens < 1_000_000 {
 		return fmt.Sprintf("%.1fk", float64(tokens)/1000.0)
 	}
+
 	return fmt.Sprintf("%.1fM", float64(tokens)/1_000_000.0)
 }

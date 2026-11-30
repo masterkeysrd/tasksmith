@@ -50,8 +50,10 @@ func IsSecretEnvFile(name string) bool {
 			strings.HasSuffix(name, ".template") {
 			return false
 		}
+
 		return true
 	}
+
 	return false
 }
 
@@ -63,6 +65,7 @@ func IsProtectedPath(targetPath, workspaceDir string, protectedDirs ...string) b
 		protectedDirs = DefaultProtectedDirs
 	}
 	cleaned := filepath.Clean(strings.TrimSpace(targetPath))
+
 	checkPath := cleaned
 	if filepath.IsAbs(cleaned) && workspaceDir != "" {
 		wsClean := filepath.Clean(workspaceDir)
@@ -70,11 +73,13 @@ func IsProtectedPath(targetPath, workspaceDir string, protectedDirs ...string) b
 			checkPath = rel
 		}
 	}
+
 	for part := range strings.SplitSeq(filepath.ToSlash(checkPath), "/") {
 		if slices.Contains(protectedDirs, part) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -86,12 +91,14 @@ func TasksmithSecretPaths() []string {
 	if configDir, err := xdg.Home(xdg.VarTypeConfig); err == nil && strings.TrimSpace(configDir) != "" {
 		paths = append(paths, filepath.Join(configDir, ".env"))
 	}
+
 	if dataDir, err := xdg.Home(xdg.VarTypeData); err == nil && strings.TrimSpace(dataDir) != "" {
 		paths = append(paths,
 			filepath.Join(dataDir, "credentials"),
 			filepath.Join(dataDir, "mcp"),
 		)
 	}
+
 	return paths
 }
 
@@ -103,11 +110,13 @@ func IsSensitivePath(targetPath, homeDir string) bool {
 	if cleaned == "/dev/null" {
 		return false
 	}
+
 	for _, sp := range DefaultSensitivePaths {
 		if fsutils.IsInsideDir(cleaned, sp) {
 			return true
 		}
 	}
+
 	if homeDir != "" {
 		homeClean := filepath.Clean(homeDir)
 		for _, dir := range DefaultSensitiveHomeDirs {
@@ -116,26 +125,31 @@ func IsSensitivePath(targetPath, homeDir string) bool {
 			}
 		}
 	}
+
 	for part := range strings.SplitSeq(filepath.ToSlash(cleaned), "/") {
 		if slices.Contains(DefaultSensitiveHomeDirs, part) {
 			return true
 		}
 	}
+
 	canonical := cleaned
 	if filepath.IsAbs(cleaned) {
 		canonical = fsutils.ResolveDeepestExisting(cleaned)
 	}
+
 	for _, sp := range TasksmithSecretPaths() {
 		spClean := filepath.Clean(sp)
 		if fsutils.IsInsideDir(cleaned, spClean) {
 			return true
 		}
+
 		if filepath.IsAbs(spClean) && filepath.IsAbs(canonical) {
 			if fsutils.IsInsideDir(canonical, fsutils.ResolveDeepestExisting(spClean)) {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -150,9 +164,11 @@ func TasksmithConfigPaths() []string {
 	if configDir, err := xdg.Home(xdg.VarTypeConfig); err == nil && strings.TrimSpace(configDir) != "" {
 		paths = append(paths, filepath.Join(configDir, "sandbox.json"))
 	}
+
 	if dataDir, err := xdg.Home(xdg.VarTypeData); err == nil && strings.TrimSpace(dataDir) != "" {
 		paths = append(paths, filepath.Join(dataDir, "workspaces"))
 	}
+
 	return paths
 }
 
@@ -165,11 +181,13 @@ func insideTasksmithConfigPath(cleaned string) bool {
 		if fsutils.IsInsideDir(cleaned, cpClean) {
 			return true
 		}
+
 		if filepath.IsAbs(cpClean) && filepath.IsAbs(cleaned) &&
 			fsutils.IsInsideDir(cleaned, fsutils.ResolveDeepestExisting(cpClean)) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -182,6 +200,7 @@ func IsSensitiveWritePath(targetPath, homeDir string) bool {
 		return true
 	}
 	cleaned := fsutils.ExpandAndCleanPath(targetPath, "", homeDir)
+
 	return insideTasksmithConfigPath(cleaned)
 }
 
@@ -195,11 +214,13 @@ func isProtectedWorkspaceFile(cleaned, workDir string) bool {
 	if cleaned == filepath.Join(root, "WORKSPACE.md") {
 		return true
 	}
+
 	for _, name := range ProtectedWorkspaceWriteFiles {
 		if cleaned == filepath.Join(root, name) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -213,6 +234,7 @@ var homeStartupDotfiles = []string{
 // WORKSPACE.md, workspace startup dotfiles).
 func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 	cleaned := filepath.Clean(targetPath)
+
 	candidates := []string{cleaned}
 	if deref := fsutils.ResolveDeepestExisting(targetPath); deref != "" && deref != cleaned {
 		candidates = append(candidates, deref)
@@ -222,18 +244,21 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 	if homeDir != "" {
 		cleanHome = filepath.Clean(homeDir)
 	}
+
 	cleanWS := ""
 	if workDir != "" {
 		cleanWS = filepath.Clean(workDir)
 	}
 
 	var xdgRoots []string
+
 	for _, kind := range []xdg.VarType{xdg.VarTypeConfig, xdg.VarTypeData} {
 		dir, err := xdg.Home(kind)
 		if err != nil || strings.TrimSpace(dir) == "" {
 			continue
 		}
 		cleanDir := filepath.Clean(dir)
+
 		xdgRoots = append(xdgRoots, cleanDir)
 		if deref := fsutils.ResolveDeepestExisting(cleanDir); deref != "" && deref != cleanDir {
 			xdgRoots = append(xdgRoots, deref)
@@ -246,11 +271,13 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 			IsSensitiveWritePath(p, homeDir) {
 			return true
 		}
+
 		for _, xr := range xdgRoots {
 			if fsutils.IsInsideDir(p, xr) {
 				return true
 			}
 		}
+
 		if cleanHome != "" {
 			for _, dotfile := range homeStartupDotfiles {
 				if p == filepath.Join(cleanHome, dotfile) {
@@ -258,6 +285,7 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 				}
 			}
 		}
+
 		if cleanWS != "" {
 			if IsProtectedPath(p, cleanWS, DefaultProtectedDirs...) ||
 				isProtectedWorkspaceFile(p, cleanWS) {
@@ -285,6 +313,7 @@ func IsProtectedTarget(targetPath, workDir, homeDir string) bool {
 // and replaced from inside the sandbox.
 func ProtectedWorkspaceWritePaths(workDir string) []string {
 	var paths []string
+
 	if root := strings.TrimSpace(workDir); root != "" {
 		// Anchor on both the logical and symlink-resolved workspace root so a
 		// protected entry itself (e.g. a repository-planted .git/hooks symlink)
@@ -294,6 +323,7 @@ func ProtectedWorkspaceWritePaths(workDir string) []string {
 		if resolved := fsutils.ResolveDeepestExisting(root); resolved != roots[0] {
 			roots = append(roots, resolved)
 		}
+
 		for _, root := range roots {
 			paths = append(paths, []string{
 				filepath.Join(root, ".agents"),
@@ -306,12 +336,15 @@ func ProtectedWorkspaceWritePaths(workDir string) []string {
 			}
 		}
 	}
+
 	if configDir, err := xdg.Home(xdg.VarTypeConfig); err == nil && strings.TrimSpace(configDir) != "" {
 		paths = append(paths, fsutils.ResolveDeepestExisting(configDir))
 	}
+
 	if dataDir, err := xdg.Home(xdg.VarTypeData); err == nil && strings.TrimSpace(dataDir) != "" {
 		paths = append(paths, fsutils.ResolveDeepestExisting(dataDir))
 	}
+
 	return paths
 }
 
@@ -328,6 +361,7 @@ func ProtectedWorkspaceWritePaths(workDir string) []string {
 // workspaces mask the resolved target.
 func HostCredentialPaths(workDir string) []string {
 	var candidates []string
+
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
 		for _, name := range DefaultSensitiveHomeDirs {
 			candidates = append(candidates, filepath.Join(home, name))
@@ -337,21 +371,25 @@ func HostCredentialPaths(workDir string) []string {
 
 	root := fsutils.ResolveDeepestExisting(strings.TrimSpace(workDir))
 	var paths []string
+
 	seen := make(map[string]struct{}, len(candidates))
 	for _, p := range candidates {
 		if strings.TrimSpace(p) == "" {
 			continue
 		}
+
 		p = fsutils.ResolveDeepestExisting(p)
 		if _, dup := seen[p]; dup {
 			continue
 		}
+
 		seen[p] = struct{}{}
 		if pathOverlapsWorkspace(p, root) {
 			continue
 		}
 		paths = append(paths, p)
 	}
+
 	return paths
 }
 
@@ -376,12 +414,14 @@ type PathConfig struct {
 func isExactTasksmithConfigPath(cleaned string) bool {
 	c := filepath.Clean(cleaned)
 	canon := fsutils.ResolveDeepestExisting(c)
+
 	for _, cp := range TasksmithConfigPaths() {
 		cpClean := filepath.Clean(cp)
 		if c == cpClean || canon == fsutils.ResolveDeepestExisting(cpClean) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -391,9 +431,11 @@ func isInsideWriteDir(resolved, wd, homeDir string) bool {
 	if wd == "" || isExactTasksmithConfigPath(wd) {
 		return false
 	}
+
 	if !fsutils.IsConfinedInsideDir(resolved, wd) {
 		return false
 	}
+
 	return !IsSensitivePath(fsutils.ResolveDeepestExisting(resolved), homeDir)
 }
 
@@ -414,38 +456,52 @@ func EvaluatePathWithConfig(targetPath string, action api.ActionType, cfg PathCo
 	if resolved == "/dev/null" && (action == api.ActionRead || action == api.ActionWrite) {
 		return resolved, api.SafetySafe
 	}
+
 	if IsSensitivePath(resolved, cfg.HomeDir) {
 		return resolved, api.SafetyUnsafe
 	}
+
 	for _, wd := range cfg.WriteDirs {
 		if isInsideWriteDir(resolved, wd, cfg.HomeDir) {
 			if action == api.ActionRead || action == api.ActionWrite || action == api.ActionDelete {
 				return resolved, api.SafetySafe
 			}
+
 			return resolved, api.SafetyUnsafe
 		}
 	}
+
 	if action != api.ActionRead && insideTasksmithConfigPath(resolved) {
 		return resolved, api.SafetyUnsafe
 	}
+
 	for _, rd := range cfg.ReadDirs {
 		if fsutils.IsInsideDir(resolved, rd) {
 			if action == api.ActionRead {
 				canonical, err := filepath.EvalSymlinks(resolved)
+
 				base, baseErr := filepath.EvalSymlinks(rd)
-				if err == nil && baseErr == nil && (!fsutils.IsInsideDir(canonical, base) || IsSensitivePath(canonical, cfg.HomeDir)) {
+				if err == nil && baseErr == nil &&
+					(!fsutils.IsInsideDir(canonical, base) || IsSensitivePath(canonical, cfg.HomeDir)) {
 					return resolved, api.SafetyUnsafe
 				}
+
 				return resolved, api.SafetySafe
 			}
+
 			return resolved, api.SafetyUnsafe
 		}
+
 		if canonical, err := filepath.EvalSymlinks(resolved); err == nil {
-			if base, err := filepath.EvalSymlinks(rd); err == nil && fsutils.IsInsideDir(canonical, base) && action != api.ActionRead {
+			if base, err := filepath.EvalSymlinks(
+				rd,
+			); err == nil && fsutils.IsInsideDir(canonical, base) &&
+				action != api.ActionRead {
 				return resolved, api.SafetyUnsafe
 			}
 		}
 	}
+
 	if cfg.WorkspaceDir != "" && fsutils.IsInsideDir(resolved, cfg.WorkspaceDir) {
 		if action != api.ActionRead &&
 			(IsProtectedPath(resolved, cfg.WorkspaceDir, cfg.ProtectedDirs...) ||
@@ -453,17 +509,24 @@ func EvaluatePathWithConfig(targetPath string, action api.ActionType, cfg PathCo
 				isProtectedWorkspaceFile(resolved, cfg.WorkspaceDir)) {
 			return resolved, api.SafetyUnsafe
 		}
+
 		return resolved, api.SafetySafe
 	}
+
 	if action == api.ActionRead {
 		return resolved, api.SafetyOutside
 	}
+
 	return resolved, api.SafetyUnsafe
 }
 
 // EvaluatePath resolves targetPath against workspaceDir (and expands ~ with homeDir)
 // and classifies its SafetyLevel for the given ActionType.
-func EvaluatePath(targetPath, workspaceDir, homeDir string, action api.ActionType, protectedDirs ...string) (string, api.SafetyLevel) {
+func EvaluatePath(
+	targetPath, workspaceDir, homeDir string,
+	action api.ActionType,
+	protectedDirs ...string,
+) (string, api.SafetyLevel) {
 	return EvaluatePathWithConfig(targetPath, action, PathConfig{
 		WorkspaceDir:  workspaceDir,
 		HomeDir:       homeDir,

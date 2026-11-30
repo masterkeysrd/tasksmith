@@ -42,6 +42,7 @@ type permissionEditorStyles struct {
 
 func newPermissionEditorStyles(s *theme.Scheme) permissionEditorStyles {
 	c := styles.NewCommon(s)
+
 	return permissionEditorStyles{
 		Common:   c,
 		selected: c.Title.WhiteSpace(style.WhiteSpacePre),
@@ -55,7 +56,11 @@ func (s permissionEditorStyles) list(items []string, cursor int) trail.Node {
 		if i == cursor {
 			face, prefix = s.selected, "❯ "
 		}
-		return trail.Box(trail.BoxProps{Style: s.Row}, trail.Span(trail.SpanProps{Style: face}, trail.Text(prefix+item)))
+
+		return trail.Box(
+			trail.BoxProps{Style: s.Row},
+			trail.Span(trail.SpanProps{Style: face}, trail.Text(prefix+item)),
+		)
 	})
 }
 
@@ -81,6 +86,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 	// Resolve active scope
 	activeScope := api.ScopeProject
 	scopeTitle := "Project"
+
 	if scopeIndex() == 1 {
 		activeScope = api.ScopeGlobal
 		scopeTitle = "Global"
@@ -98,6 +104,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 	cursor := uicomponents.UseCursor(len(rules), 0)
 	clearError := func() {
 		setLocalError("")
+
 		if props.OnClearError != nil {
 			props.OnClearError()
 		}
@@ -123,6 +130,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 		{Label: fmt.Sprintf("denylist (%d)", len(scopePerms.Deny))},
 	}
 	var actions []uicomponents.KeyAction
+
 	switch step() {
 	case stepScope:
 		actions = []uicomponents.KeyAction{
@@ -145,18 +153,30 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 			{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Navigate", OnPress: func() { cursor.Move(-1) }},
 			{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { cursor.Move(1) }},
 			{Keys: []string{"a", "A"}, Label: "Add rule", OnPress: func() { openInput(false) }},
-			{Keys: []string{"e", "E"}, Label: "Edit rule", Disabled: len(rules) == 0, OnPress: func() { openInput(true) }},
-			{Keys: []string{"d", "D", "backspace", "delete"}, Hint: "d/⌫", Label: "Delete rule", Disabled: len(rules) == 0, OnPress: func() {
-				if props.OnRemoveRule != nil {
-					props.OnRemoveRule(activeScope, effect, rules[cursor.Index])
-				}
-			}},
+			{
+				Keys:     []string{"e", "E"},
+				Label:    "Edit rule",
+				Disabled: len(rules) == 0,
+				OnPress:  func() { openInput(true) },
+			},
+			{
+				Keys:     []string{"d", "D", "backspace", "delete"},
+				Hint:     "d/⌫",
+				Label:    "Delete rule",
+				Disabled: len(rules) == 0,
+				OnPress: func() {
+					if props.OnRemoveRule != nil {
+						props.OnRemoveRule(activeScope, effect, rules[cursor.Index])
+					}
+				},
+			},
 			{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: func() {
 				setStep(stepScope)
 				clearError()
 			}},
 		}...)
 	}
+
 	bindings := uicomponents.UseKeyMap(actions, step() != stepInput)
 	switch step() {
 	case stepScope:
@@ -164,6 +184,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 		if scopeIndex() == 1 {
 			notice = "Rules that apply across all projects"
 		}
+
 		return uicomponents.Panel(
 			uicomponents.PanelProps{
 				Title:    "Permission Config Editor",
@@ -196,6 +217,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 		if isEdit() {
 			verb = "Edit"
 		}
+
 		return uicomponents.Panel(
 			uicomponents.PanelProps{
 				Title:  fmt.Sprintf("%s Rule — %s — %s", verb, scopeTitle, listName),
@@ -216,6 +238,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 					OnChange: func(e event.Event) {
 						if ie, ok := e.(*event.InputEvent); ok {
 							setInputText(ie.Value)
+
 							if localError() != "" {
 								setLocalError("")
 							}
@@ -227,16 +250,19 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 							case ke.MatchString("enter"):
 								e.PreventDefault()
 								e.StopPropagation()
+
 								rule := strings.TrimSpace(inputText())
 								if rule == "" {
 									setLocalError("Rule must not be empty")
 									return
 								}
+
 								if !strings.Contains(rule, "(") || !strings.HasSuffix(rule, ")") {
 									setLocalError("Invalid rule format: expected tool(pattern)")
 									return
 								}
 								setLocalError("")
+
 								if isEdit() {
 									if props.OnEditRule != nil && rule != editTarget() {
 										props.OnEditRule(activeScope, effect, editTarget(), rule)
@@ -252,6 +278,7 @@ var PermissionConfigEditor = trail.FC("PermissionConfigEditor", func(props Permi
 								e.PreventDefault()
 								e.StopPropagation()
 								setLocalError("")
+
 								if props.OnClearError != nil {
 									props.OnClearError()
 								}

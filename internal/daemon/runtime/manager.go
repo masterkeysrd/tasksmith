@@ -63,6 +63,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	}
 	m.publishWorkspacesLocked()
 	m.close = sync.OnceValue(m.closeWorkspaces)
+
 	return m
 }
 
@@ -79,6 +80,7 @@ func (m *Manager) Close() error {
 func (m *Manager) all() []*Workspace {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return slices.Collect(maps.Values(m.workspaces))
 }
 
@@ -99,6 +101,7 @@ func (m *Manager) Open(ctx context.Context, dir string) (*Workspace, error) {
 		if errors.Is(err, fsutils.ErrEmptyPath) {
 			return nil, ErrEmptyWorkspace
 		}
+
 		return nil, fmt.Errorf("daemon: resolve workspace path %q: %w", dir, err)
 	}
 
@@ -107,6 +110,7 @@ func (m *Manager) Open(ctx context.Context, dir string) (*Workspace, error) {
 		m.mu.Unlock()
 		return nil, ErrClosed
 	}
+
 	if rt, ok := m.workspaces[cleanDir]; ok {
 		m.mu.Unlock()
 		return rt, nil
@@ -115,10 +119,12 @@ func (m *Manager) Open(ctx context.Context, dir string) (*Workspace, error) {
 	op := m.opening[cleanDir]
 	if op == nil {
 		op = &workspaceOpen{done: make(chan struct{})}
+
 		m.opening[cleanDir] = op
 		go func() {
 			rt, openErr := m.openWorkspace(m.openCtx, cleanDir)
 			m.mu.Lock()
+
 			closed := m.closed.Load()
 			if openErr == nil {
 				m.workspaces[cleanDir] = rt
@@ -126,6 +132,7 @@ func (m *Manager) Open(ctx context.Context, dir string) (*Workspace, error) {
 					m.publishWorkspacesLocked()
 				}
 			}
+
 			if closed {
 				rt = nil
 				openErr = ErrClosed
@@ -153,6 +160,7 @@ func (m *Manager) Names() []string {
 
 func (m *Manager) publishWorkspacesLocked() {
 	seen := make(map[string]struct{})
+
 	roots := make([]string, 0, len(m.workspaces))
 	for _, rt := range m.workspaces {
 		root := rt.ws.RootDir()
@@ -168,11 +176,13 @@ func (m *Manager) publishWorkspacesLocked() {
 func (m *Manager) ForRoot(dir string) []*Workspace {
 	m.mu.Lock()
 	seen := make(map[*Workspace]struct{}, len(m.workspaces))
+
 	owners := make([]*Workspace, 0, len(m.workspaces))
 	for _, rt := range m.workspaces {
 		if dir != "" && !fsutils.IsInsideDir(rt.dir, dir) && !fsutils.IsInsideDir(rt.ws.RootDir(), dir) {
 			continue
 		}
+
 		owner := rt.sessionOwnerOrSelf()
 		if _, ok := seen[owner]; !ok {
 			seen[owner] = struct{}{}
@@ -189,11 +199,13 @@ func (m *Manager) closeWorkspaces() error {
 	for len(m.opening) > 0 {
 		ops := slices.Collect(maps.Values(m.opening))
 		m.mu.Unlock()
+
 		for _, op := range ops {
 			<-op.done
 		}
 		m.mu.Lock()
 	}
+
 	runtimes := make([]*Workspace, 0, len(m.workspaces))
 	for _, rt := range m.workspaces {
 		runtimes = append(runtimes, rt)
@@ -205,8 +217,10 @@ func (m *Manager) closeWorkspaces() error {
 
 	seen := make(map[*Workspace]struct{})
 	var errs []error
+
 	for _, rt := range runtimes {
 		rt.invalidateFileIndex()
+
 		owner := rt.sessionOwnerOrSelf()
 		if _, ok := seen[owner]; !ok {
 			seen[owner] = struct{}{}
@@ -215,6 +229,7 @@ func (m *Manager) closeWorkspaces() error {
 			}
 		}
 	}
+
 	return errors.Join(errs...)
 }
 

@@ -21,6 +21,7 @@ func (s *Session) PlansDir() string {
 func (s *Session) CurrentMode() api.PermissionMode {
 	s.Lock()
 	defer s.Unlock()
+
 	return cmp.Or(s.Config.Mode, api.ModeDefault)
 }
 
@@ -33,6 +34,7 @@ func (s *Session) EnterPlanMode(ctx context.Context) (bool, string, error) {
 	defer owner.modeUpdateMu.Unlock()
 
 	s.Lock()
+
 	oldMode := cmp.Or(s.Config.Mode, api.ModeDefault)
 	if oldMode == api.ModePlan {
 		s.Unlock()
@@ -50,6 +52,7 @@ func (s *Session) EnterPlanMode(ctx context.Context) (bool, string, error) {
 		s.UpdatedAt = prevUpdated
 		s.PermManager.SetMode(oldMode)
 		s.Unlock()
+
 		return false, plansDir, err
 	}
 
@@ -62,6 +65,7 @@ func (s *Session) EnterPlanMode(ctx context.Context) (bool, string, error) {
 		Workspace: s.workspace.RootDir(),
 		Session:   ToAPISession(s),
 	})
+
 	return false, plansDir, nil
 }
 
@@ -79,6 +83,7 @@ func (s *Session) ExitPlanMode(ctx context.Context, _ string, nextMode api.Permi
 	defer owner.modeUpdateMu.Unlock()
 
 	s.Lock()
+
 	oldMode := cmp.Or(s.Config.Mode, api.ModeDefault)
 	if oldMode == nextMode {
 		s.Unlock()
@@ -96,6 +101,7 @@ func (s *Session) ExitPlanMode(ctx context.Context, _ string, nextMode api.Permi
 		s.UpdatedAt = prevUpdated
 		s.PermManager.SetMode(oldMode)
 		s.Unlock()
+
 		return oldMode, err
 	}
 
@@ -108,5 +114,6 @@ func (s *Session) ExitPlanMode(ctx context.Context, _ string, nextMode api.Permi
 		Workspace: s.workspace.RootDir(),
 		Session:   ToAPISession(s),
 	})
+
 	return nextMode, nil
 }

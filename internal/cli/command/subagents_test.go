@@ -14,11 +14,19 @@ import (
 func TestChildPlanReviewPrompt(t *testing.T) {
 	store.ResetSession()
 	t.Cleanup(store.ResetSession)
-	store.UpsertSubagent(api.Session{ID: "child", Status: api.StatusWaitingPlanReview, PendingPlanReviews: []api.PlanReviewRequest{{ID: "review", Path: "plans/update.md"}}})
+	store.UpsertSubagent(
+		api.Session{
+			ID:                 "child",
+			Status:             api.StatusWaitingPlanReview,
+			PendingPlanReviews: []api.PlanReviewRequest{{ID: "review", Path: "plans/update.md"}},
+		},
+	)
+
 	out := testutils.Render(t, SubagentViewer(SubagentViewerProps{SubagentID: "child"}), 100, 30)
 	if !strings.Contains(out, "plans/update.md") || !strings.Contains(out, "Keep planning") {
 		t.Fatal(out)
 	}
+
 	if strings.Contains(out, "Kill subagent") || strings.Contains(out, "Return") {
 		t.Fatalf("expected SubagentViewer hint bar hidden while PlanReviewPrompt owns keys:\n%s", out)
 	}
@@ -26,10 +34,12 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 
 func TestSubagentCommandRegistration(t *testing.T) {
 	reg := NewRegistry()
+
 	cmd, ok := reg.Lookup("/subagents")
 	if !ok {
 		t.Fatal("expected /subagents command to be registered")
 	}
+
 	if cmd.Name != "subagents" {
 		t.Fatalf("expected name subagents, got %s", cmd.Name)
 	}
@@ -38,6 +48,7 @@ func TestSubagentCommandRegistration(t *testing.T) {
 	if !ok {
 		t.Fatal("expected /subagent alias to be registered")
 	}
+
 	if aliasCmd.Name != "subagents" {
 		t.Fatalf("expected alias to resolve to subagents, got %s", aliasCmd.Name)
 	}
@@ -56,6 +67,7 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 	if active == nil {
 		t.Fatal("expected active slot item after handleSubagents")
 	}
+
 	if active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected SlotKindPicker, got %s", active.Kind)
 	}
@@ -72,9 +84,11 @@ func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 	if active == nil {
 		t.Fatal("expected active slot item after OpenSubagent")
 	}
+
 	if active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected SlotKindPicker, got %s", active.Kind)
 	}
+
 	if !strings.Contains(active.ID, "subagent-viewer-test-sub-1") {
 		t.Fatalf("expected active.ID to contain subagent-viewer-test-sub-1, got %s", active.ID)
 	}
@@ -83,6 +97,7 @@ func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 func TestSubagentsBrowserRendering(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -118,7 +133,9 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 	})
 
 	got = renderNode(t, SubagentsBrowser("slot-1"))
-	if !strings.Contains(got, "@explore") || !strings.Contains(got, "Audit auth middleware") || !strings.Contains(got, "executing") || !strings.Contains(got, "[Fast v2]") {
+	if !strings.Contains(got, "@explore") || !strings.Contains(got, "Audit auth middleware") ||
+		!strings.Contains(got, "executing") ||
+		!strings.Contains(got, "[Fast v2]") {
 		t.Fatalf("expected active subagent in browser, got %q", got)
 	}
 
@@ -130,6 +147,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		CreatedAt: time.Now().Add(-20 * time.Second),
 		Config:    api.SessionConfig{Agent: "general"},
 	})
+
 	got = renderNode(t, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "Waiting Permission") || strings.Contains(got, "waiting_permission") {
 		t.Fatalf("expected 'waiting permission' without raw underscore, got %q", got)
@@ -140,13 +158,16 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 	store.ResetSession()
 	t.Cleanup(store.ResetSession)
 	store.UpsertSubagent(api.Session{ID: "idle", Status: api.StatusIdle})
+
 	app := testutils.NewApp(t, SubagentsBrowser("subagents"), 100, 30)
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
 	}
+
 	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "esc Return") {
 		t.Fatal(out)
 	}
+
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
 	}
@@ -155,6 +176,7 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 func TestSubagentViewerRendering(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -179,7 +201,8 @@ func TestSubagentViewerRendering(t *testing.T) {
 	}))
 
 	// Header
-	if !strings.Contains(got, "@explore [fast-v2]") || !strings.Contains(got, "Audit auth middleware") || !strings.Contains(got, "executing") {
+	if !strings.Contains(got, "@explore [fast-v2]") || !strings.Contains(got, "Audit auth middleware") ||
+		!strings.Contains(got, "executing") {
 		t.Fatalf("expected subagent header with short model ID, got %q", got)
 	}
 

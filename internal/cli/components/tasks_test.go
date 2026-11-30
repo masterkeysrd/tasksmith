@@ -11,6 +11,7 @@ import (
 func TestTasksComponent(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
+
 	defer store.ResetSession()
 	defer store.ClearSlot()
 
@@ -43,12 +44,14 @@ func TestTasksComponent(t *testing.T) {
 	})
 
 	got = render(Tasks())
-	if !strings.Contains(got, "sleep 10") || !strings.Contains(got, "Run Unit Tests · go test ./...") || !strings.Contains(got, "pending") {
+	if !strings.Contains(got, "sleep 10") || !strings.Contains(got, "Run Unit Tests · go test ./...") ||
+		!strings.Contains(got, "pending") {
 		t.Fatalf("expected both tasks in list, got %q", got)
 	}
 
 	// When a slot is active, Tasks hides to avoid clutter
 	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+
 	got = render(Tasks())
 	if got != "" {
 		t.Fatalf("expected empty string when slot is active, got %q", got)
@@ -80,6 +83,7 @@ func TestTasksComponent(t *testing.T) {
 		Activity: "Reading files",
 		Config:   api.SessionConfig{Agent: "explore"},
 	})
+
 	got = render(Tasks())
 	if !strings.Contains(got, "Agent(explore: Check in-progress changes)  Reading files") {
 		t.Fatalf("expected spacing between Agent(...) and activity, got %q", got)

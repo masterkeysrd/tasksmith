@@ -19,10 +19,12 @@ func (d *Daemon) MetricsQuery(ctx context.Context, req api.MetricsQuery) (*api.M
 	if err := d.metricsStore.Flush(ctx); err != nil {
 		return nil, err
 	}
+
 	res, err := d.metricsStore.Query(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+
 	return &res, nil
 }
 
@@ -31,14 +33,17 @@ func (d *Daemon) SessionUsage(ctx context.Context, rawWS, id string) (*api.Sessi
 	if err != nil {
 		return nil, err
 	}
+
 	sess, err := rt.GetSession(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+
 	usage, err := d.usage.SessionUsage(ctx, sess.ID)
 	if err != nil {
 		return nil, err
 	}
+
 	return &usage, nil
 }
 
@@ -46,13 +51,16 @@ func (d *Daemon) Usage(ctx context.Context, rawWS string, req api.UsageRequest) 
 	if req.Scope == "" {
 		req.Scope = api.UsageScopeWorkspace
 	}
+
 	if req.GroupBy == "" {
 		req.GroupBy = api.UsageGroupByModel
 	}
+
 	if req.Since.IsZero() {
 		req.Since = time.Now().UTC().Add(-defaultUsageWindow)
 	}
 	var workspaceRoot string
+
 	switch req.Scope {
 	case api.UsageScopeWorkspace:
 		rt, err := d.workspace(ctx, rawWS)
@@ -64,13 +72,16 @@ func (d *Daemon) Usage(ctx context.Context, rawWS string, req api.UsageRequest) 
 	default:
 		return nil, fmt.Errorf("%w: unknown scope %q", metrics.ErrInvalidQuery, req.Scope)
 	}
+
 	summary, err := d.metricsStore.Summary(ctx, workspaceRoot, req)
 	if err != nil {
 		return nil, err
 	}
+
 	if req.Scope == api.UsageScopeWorkspace {
 		d.fillSessionTitles(ctx, rawWS, &summary)
 	}
+
 	return &summary, nil
 }
 

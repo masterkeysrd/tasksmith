@@ -16,10 +16,14 @@ import (
 // Notice is a trail functional component rendering a dim informational notice line.
 var Notice = trail.FC("Notice", func(props store.NoticeData) trail.Node {
 	scheme := theme.UseTheme()
+
 	s := style.S().FlexDirection(style.FlexRow).MarginBottom(1).Foreground(scheme.Color.Text.Secondary)
 	if props.Severity == store.NoticeSeverityWarning {
-		s = s.PaddingLeft(1).BorderLeft(true, style.SingleBorder(), scheme.Color.Border.Warning).Foreground(scheme.Color.Text.Warning)
+		s = s.PaddingLeft(1).
+			BorderLeft(true, style.SingleBorder(), scheme.Color.Border.Warning).
+			Foreground(scheme.Color.Text.Warning)
 	}
+
 	return trail.Box(trail.BoxProps{Style: s},
 		trail.Span(trail.SpanProps{}, trail.Text(props.Text)),
 	)
@@ -28,12 +32,14 @@ var Notice = trail.FC("Notice", func(props store.NoticeData) trail.Node {
 // ErrorBanner is a trail functional component rendering a styled error notification.
 var ErrorBanner = trail.FC("ErrorBanner", func(props store.ErrorData) trail.Node {
 	scheme := theme.UseTheme()
+
 	title := props.Title
 	if title == "" {
 		title = "error"
 	}
 	badgeStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Error)
 	msgStyle := style.S().Foreground(scheme.Color.Text.Error)
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().FlexDirection(style.FlexRow).MarginBottom(1),
 	},
@@ -47,6 +53,7 @@ var CommandOutput = trail.FC("CommandOutput", func(props store.CommandData) trai
 	scheme := theme.UseTheme()
 	promptStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Primary)
 	outStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
+
 	return trail.Box(trail.BoxProps{
 		Style: style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
 	},
@@ -99,7 +106,12 @@ var BashCommand = trail.FC("BashCommand", func(record api.CommandRecord) trail.N
 			Style: style.S().Foreground(secondaryColor).WhiteSpace(style.WhiteSpacePre).Flex(0, 0),
 		}, trail.Text("  ⎿  ")),
 		trail.Span(trail.SpanProps{
-			Style: style.S().Foreground(secondaryColor).WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere).Flex(1, 1).MinWidth(style.Cells(0)),
+			Style: style.S().
+				Foreground(secondaryColor).
+				WhiteSpace(style.WhiteSpacePreWrap).
+				OverflowWrap(style.OverflowWrapAnywhere).
+				Flex(1, 1).
+				MinWidth(style.Cells(0)),
 		}, trail.Text(outText)),
 	)
 
@@ -117,11 +129,13 @@ var BashCommand = trail.FC("BashCommand", func(record api.CommandRecord) trail.N
 // TimelineEvent renders a timeline state change (mode, model, effort) as a notice.
 var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trail.Node {
 	var text string
+
 	switch entry.Kind {
 	case api.TimelineKindCommand:
 		if entry.Command != nil {
 			return BashCommand(*entry.Command)
 		}
+
 		return nil
 	case api.TimelineKindMode:
 		if entry.Mode != nil && entry.Mode.To != "" {
@@ -162,6 +176,7 @@ var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trai
 	case api.TimelineKindPermission:
 		if entry.Permission != nil && entry.Permission.Request.ToolName == "net" && entry.Permission.Review != nil {
 			target := entry.Permission.Request.Target
+
 			model := entry.Permission.Review.Model
 			if model != "" {
 				text = fmt.Sprintf("Host access auto-approved · %s (%s)", target, model)
@@ -175,27 +190,39 @@ var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trai
 		text = "Interrupted by user"
 	case api.TimelineKindCompacted:
 		if entry.Compacted != nil && entry.Compacted.BeforeTokens > 0 {
-			text = fmt.Sprintf("Context compacted (%s → %s)", format.Tokens(entry.Compacted.BeforeTokens), format.Tokens(entry.Compacted.AfterTokens))
+			text = fmt.Sprintf(
+				"Context compacted (%s → %s)",
+				format.Tokens(entry.Compacted.BeforeTokens),
+				format.Tokens(entry.Compacted.AfterTokens),
+			)
 		} else {
 			text = "Context compacted"
 		}
+
 		return Notice(store.NoticeData{Text: text})
 	case api.TimelineKindTurnCompleted:
 		if entry.TurnCompleted == nil {
 			return nil
 		}
+
 		return Notice(store.NoticeData{Text: FormatTurnSummary(*entry.TurnCompleted, entry.ID, entry.CreatedAt)})
 	case api.TimelineKindCacheBroken:
 		if entry.CacheBroken != nil {
-			text = fmt.Sprintf("Prompt cache miss (%s → %s cached tokens)", format.Tokens(entry.CacheBroken.PrevCached), format.Tokens(entry.CacheBroken.CurrCached))
+			text = fmt.Sprintf(
+				"Prompt cache miss (%s → %s cached tokens)",
+				format.Tokens(entry.CacheBroken.PrevCached),
+				format.Tokens(entry.CacheBroken.CurrCached),
+			)
 		} else {
 			text = "Prompt cache miss"
 		}
+
 		return Notice(store.NoticeData{Text: text})
 	case api.TimelineKindRule:
 		if entry.Rule == nil {
 			return nil
 		}
+
 		rec := entry.Rule
 		switch rec.Trigger {
 		case "glob":
@@ -207,11 +234,13 @@ var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trai
 		default:
 			text = fmt.Sprintf("● Loaded Rule %s", rec.Rule)
 		}
+
 		return Notice(store.NoticeData{Text: text})
 	case api.TimelineKindForked:
 		if entry.Forked == nil {
 			return nil
 		}
+
 		rec := entry.Forked
 		switch rec.Direction {
 		case api.ForkDirectionInto:
@@ -227,12 +256,15 @@ var TimelineEvent = trail.FC("TimelineEvent", func(entry api.TimelineEntry) trai
 				text = "⑂ Forked from another session"
 			}
 		}
+
 		return Notice(store.NoticeData{Text: text})
 	default:
 		text = "Timeline event: " + string(entry.Kind)
 	}
+
 	if text == "" {
 		return nil
 	}
+
 	return Notice(store.NoticeData{Text: text})
 })

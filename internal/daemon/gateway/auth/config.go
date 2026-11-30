@@ -27,6 +27,7 @@ func (t Type) normalized() Type {
 	if scheme == "" {
 		return TypeBearer
 	}
+
 	return scheme
 }
 

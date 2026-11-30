@@ -8,6 +8,7 @@ import (
 
 func TestCdEffects(t *testing.T) {
 	root := t.TempDir()
+
 	g := New(Config{WorkspaceDir: root})
 	for _, tc := range []struct {
 		cd         string
@@ -26,6 +27,7 @@ func TestCdEffects(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if tc.action != "" {
 				if len(ops) != 2 || ops[0].Action != tc.action || ops[0].CWD != root ||
 					(tc.path != "" && ops[0].Path != tc.path) {
@@ -33,6 +35,7 @@ func TestCdEffects(t *testing.T) {
 				}
 				ops = ops[1:]
 			}
+
 			if len(ops) != 1 || ops[0].Action != api.ActionWrite || ops[0].Safety != tc.nextSafety {
 				t.Fatalf("unexpected following operation: %+v", ops)
 			}
@@ -90,13 +93,16 @@ func TestVirtualCWDTracker(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Analyze error: %v", err)
 			}
+
 			if len(ops) != 1 {
 				t.Fatalf("expected 1 operation, got %d", len(ops))
 			}
+
 			op := ops[0]
 			if op.Action != tt.expectedAction {
 				t.Errorf("Analyze(%q) got action %q, want %q", tt.command, op.Action, tt.expectedAction)
 			}
+
 			if op.Safety != tt.expectedSafety {
 				t.Errorf("Analyze(%q) got safety %q, want %q", tt.command, op.Safety, tt.expectedSafety)
 			}

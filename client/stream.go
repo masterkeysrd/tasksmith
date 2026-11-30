@@ -56,13 +56,16 @@ func (w *eventWatcher) tryDeliver(res eventResult) bool {
 	if w.ctx.Err() != nil {
 		return false
 	}
+
 	select {
 	case w.ch <- res:
 		return true
 	default:
 	}
+
 	timer := time.NewTimer(watcherStallTimeout)
 	defer timer.Stop()
+
 	select {
 	case w.ch <- res:
 		return true
@@ -105,12 +108,14 @@ func newEventMux() *eventMux {
 func (c *Client) Watch(ctx context.Context, since string, topics ...string) iter.Seq2[api.Event, error] {
 	return func(yield func(api.Event, error) bool) {
 		var cleanTopics []string
+
 		for _, t := range topics {
 			t = strings.TrimSpace(t)
 			if t != "" && !slices.Contains(cleanTopics, t) {
 				cleanTopics = append(cleanTopics, t)
 			}
 		}
+
 		if len(cleanTopics) == 0 {
 			return
 		}
@@ -122,11 +127,13 @@ func (c *Client) Watch(ctx context.Context, since string, topics ...string) iter
 		}
 
 		mux := c.mux
+
 		_, err := mux.attach(ctx, c, watcher, since, cleanTopics)
 		if errors.Is(err, errOverlappingReplay) {
 			mux = newEventMux()
 			_, err = mux.attach(ctx, c, watcher, since, cleanTopics)
 		}
+
 		if err != nil {
 			yield(api.Event{}, err)
 			return
@@ -143,12 +150,15 @@ func (c *Client) Watch(ctx context.Context, since string, topics ...string) iter
 					if watcher.closeErr != nil {
 						yield(api.Event{}, watcher.closeErr)
 					}
+
 					return
 				}
+
 				if res.err != nil {
 					yield(api.Event{}, res.err)
 					return
 				}
+
 				if !yield(res.ev, nil) {
 					return
 				}
@@ -157,7 +167,13 @@ func (c *Client) Watch(ctx context.Context, since string, topics ...string) iter
 	}
 }
 
-func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher, since string, topics []string) (string, error) {
+func (m *eventMux) attach(
+	ctx context.Context,
+	c *Client,
+	watcher *eventWatcher,
+	since string,
+	topics []string,
+) (string, error) {
 	m.mu.Lock()
 
 	for {
@@ -169,6 +185,7 @@ func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher,
 			result := &connectResult{}
 			m.connectResult = result
 			m.subID = ""
+
 			m.topicRefs = make(map[string]int)
 			for _, t := range topics {
 				m.topicRefs[t] = 1
@@ -191,6 +208,7 @@ func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher,
 				if result.err != nil {
 					m.detach(c, watcher)
 				}
+
 				return result.subID, result.err
 			}
 		}
@@ -214,6 +232,7 @@ func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher,
 			return "", errOverlappingReplay
 		}
 		var needed []string
+
 		for _, t := range topics {
 			m.topicRefs[t]++
 			if m.topicRefs[t] == 1 {
@@ -226,39 +245,54 @@ func (m *eventMux) attach(ctx context.Context, c *Client, watcher *eventWatcher,
 			mutationCtx, cancel := context.WithTimeout(ctx, subscriptionTimeout)
 			_, err := c.Subscribe(mutationCtx, subID, since, needed...)
 			cancel()
+
 			if err != nil {
 				watcher.reaped = true
 				m.removeWatcherLocked(watcher)
+
 				for _, t := range topics {
 					m.topicRefs[t]--
 					if m.topicRefs[t] <= 0 {
 						delete(m.topicRefs, t)
 					}
 				}
+
 				if len(m.watchers) == 0 {
 					m.closeStreamLocked()
 				}
 				m.mu.Unlock()
+
 				if IsNeedSync(err) {
 					return "", fmt.Errorf("%w: %w", ErrNeedSync, err)
 				}
+
 				return "", fmt.Errorf("client: subscribe additional topics: %w", err)
 			}
 		}
 
 		m.mu.Unlock()
+
 		return subID, nil
 	}
 }
 
-func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since string, initialTopics []string, connectWait chan struct{}) {
+func (m *eventMux) runStream(
+	ctx context.Context,
+	c *Client,
+	gen uint64,
+	since string,
+	initialTopics []string,
+	connectWait chan struct{},
+) {
 	var notifiedConnect bool
 	notifyConnect := func(err error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+
 		if m.gen != gen {
 			return
 		}
+
 		if !notifiedConnect {
 			notifiedConnect = true
 			m.connectResult.err = err
@@ -280,6 +314,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 	stream := c.EventsWithReady(ctx, "", since, readyCb, initialTopics...)
 
 	var streamErr error
+
 	for ev, err := range stream {
 		if err != nil {
 			streamErr = err
@@ -295,6 +330,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 				m.mu.Unlock()
 			}
 			notifyConnect(nil)
+
 			continue
 		}
 
@@ -307,6 +343,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 		m.mu.Unlock()
 
 		var dead []*eventWatcher
+
 		for _, w := range watchers {
 			if slices.Contains(w.topics, ev.Topic) && !w.tryDeliver(eventResult{ev: ev}) {
 				dead = append(dead, w)
@@ -316,6 +353,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 		if len(dead) > 0 {
 			m.mu.Lock()
 			var toUnsub []string
+
 			var reaped []*eventWatcher
 			for _, w := range dead {
 				if w.reaped {
@@ -324,6 +362,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 				w.reaped = true
 				reaped = append(reaped, w)
 				m.removeWatcherLocked(w)
+
 				for _, t := range w.topics {
 					m.topicRefs[t]--
 					if m.topicRefs[t] <= 0 {
@@ -332,6 +371,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 					}
 				}
 			}
+
 			if len(m.watchers) == 0 {
 				if m.gen == gen {
 					m.closeStreamLocked()
@@ -340,6 +380,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 				m.unsubscribeLocked(c, toUnsub)
 			}
 			m.mu.Unlock()
+
 			for _, w := range reaped {
 				select {
 				case w.ch <- eventResult{err: fmt.Errorf("%w: consumer stalled", ErrNeedSync)}:
@@ -370,6 +411,7 @@ func (m *eventMux) runStream(ctx context.Context, c *Client, gen uint64, since s
 	m.running = false
 	m.subID = ""
 	m.connectWait = nil
+
 	m.topicRefs = make(map[string]int)
 	if m.streamCancel != nil {
 		m.streamCancel()
@@ -408,6 +450,7 @@ func (m *eventMux) detach(c *Client, watcher *eventWatcher) {
 	m.removeWatcherLocked(watcher)
 
 	var toUnsub []string
+
 	for _, t := range watcher.topics {
 		m.topicRefs[t]--
 		if m.topicRefs[t] <= 0 {
@@ -419,6 +462,7 @@ func (m *eventMux) detach(c *Client, watcher *eventWatcher) {
 	if len(m.watchers) == 0 {
 		m.closeStreamLocked()
 		m.mu.Unlock()
+
 		return
 	}
 	m.unsubscribeLocked(c, toUnsub)
@@ -429,8 +473,10 @@ func (m *eventMux) unsubscribeLocked(c *Client, topics []string) {
 	if len(topics) == 0 || m.subID == "" {
 		return
 	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), subscriptionTimeout)
 	defer cancel()
+
 	if _, err := c.Unsubscribe(ctx, m.subID, topics...); err != nil {
 		m.streamCancel()
 	}
@@ -449,6 +495,7 @@ func (m *eventMux) closeStreamLocked() {
 	}
 	m.gen++
 	m.running = false
+
 	m.subID = ""
 	if m.connectWait != nil {
 		close(m.connectWait)

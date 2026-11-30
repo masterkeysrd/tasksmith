@@ -31,6 +31,7 @@ func (e Entry) Clone() Entry {
 	}
 	cp.Command = ptr.Clone(e.Command)
 	cp.Model = ptr.Clone(e.Model)
+
 	cp.Effort = ptr.Clone(e.Effort)
 	if e.Thinking != nil {
 		cp.Thinking = &api.ThinkingChange{
@@ -39,18 +40,21 @@ func (e Entry) Clone() Entry {
 		}
 	}
 	cp.Agent = ptr.Clone(e.Agent)
+
 	cp.Mode = ptr.Clone(e.Mode)
 	if e.Permission != nil {
 		perm := *e.Permission
 		perm.Request.GrantPatterns = slices.Clone(e.Permission.Request.GrantPatterns)
 		cp.Permission = &perm
 	}
+
 	if e.Question != nil {
 		cp.Question = &api.QuestionRecord{
 			Request:  *e.Question.Request.Clone(),
 			Response: *e.Question.Response.Clone(),
 		}
 	}
+
 	if e.PlanReview != nil {
 		cp.PlanReview = &api.PlanReviewRecord{
 			Request:  *e.PlanReview.Request.Clone(),
@@ -62,6 +66,7 @@ func (e Entry) Clone() Entry {
 	cp.TurnCompleted = ptr.Clone(e.TurnCompleted)
 	cp.Rule = ptr.Clone(e.Rule)
 	cp.Forked = ptr.Clone(e.Forked)
+
 	return cp
 }
 
@@ -71,6 +76,7 @@ func NewMessageEntry(msg message.Message) *Entry {
 	if msg != nil {
 		id = msg.GetID()
 	}
+
 	return &Entry{
 		TimelineEntry: api.TimelineEntry{
 			ID:   id,

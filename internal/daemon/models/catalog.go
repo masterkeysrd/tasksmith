@@ -71,6 +71,7 @@ func BuildContext(ctx context.Context, cat WorkspaceCatalog, profiles profile.Pr
 	if cat != nil {
 		quotaCapable, _ := profiles.(QuotaCapability)
 		var listedModels []Model
+
 		for _, p := range cat.Providers() {
 			c.providers[p.Metadata.Name] = p.Spec.Type
 			for _, m := range p.Spec.Models {
@@ -95,6 +96,7 @@ func BuildContext(ctx context.Context, cat WorkspaceCatalog, profiles profile.Pr
 				if m.Name == "" || m.Name == m.ID {
 					continue
 				}
+
 				key := strings.ToLower(Normalize(p.Metadata.Name, m.Name).String())
 				if _, exists := c.fold[key]; !exists {
 					c.fold[key] = Normalize(p.Metadata.Name, m.ID)
@@ -105,9 +107,11 @@ func BuildContext(ctx context.Context, cat WorkspaceCatalog, profiles profile.Pr
 		c.listed.Replace(listedModels...)
 		c.built.Replace(listedModels...)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	return c, nil
 }
 
@@ -115,15 +119,18 @@ func (c *Catalog) lookupProfile(ctx context.Context, id ID) *profile.Profile {
 	if c.profiles == nil {
 		return nil
 	}
+
 	lookup := c.profiles.GetProfile
 	if p, ok := c.profiles.(interface {
 		GetProfileContext(context.Context, string) (profile.Profile, bool)
 	}); ok {
 		lookup = func(id string) (profile.Profile, bool) { return p.GetProfileContext(ctx, id) }
 	}
+
 	if p, ok := lookup(string(id)); ok {
 		return &p
 	}
+
 	return nil
 }
 
@@ -135,24 +142,29 @@ func (c *Catalog) applyWorkspaceAliases(models []Model) {
 	if ws == nil || ws.Def == nil || len(ws.Def.Spec.ModelAliases) == 0 {
 		return
 	}
+
 	byID := make(map[ID]int, len(models))
 	for i, m := range models {
 		byID[m.ID] = i
 	}
+
 	names := make([]string, 0, len(ws.Def.Spec.ModelAliases))
 	for name := range ws.Def.Spec.ModelAliases {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+
 	for _, name := range names {
 		alias := strings.TrimPrefix(name, "@")
 		if alias == "" {
 			continue
 		}
+
 		id, ok := c.resolveAliasID(ID("@" + alias))
 		if !ok {
 			continue
 		}
+
 		i, ok := byID[id]
 		if !ok {
 			continue
@@ -196,6 +208,7 @@ func (c *Catalog) GetContext(ctx context.Context, id ID) (Model, bool) {
 	if hasUnresolvedAliasSegment(id) {
 		return Model{}, false
 	}
+
 	if m, ok := c.built.Snapshot().Get(string(id)); ok {
 		return m.Clone(), true
 	}
@@ -207,6 +220,7 @@ func (c *Catalog) GetContext(ctx context.Context, id ID) (Model, bool) {
 			return m.Clone(), true
 		}
 	}
+
 	base := c.lookupProfile(ctx, id)
 	if ctx.Err() != nil {
 		return Model{}, false
@@ -218,9 +232,11 @@ func (c *Catalog) GetContext(ctx context.Context, id ID) (Model, bool) {
 	if quotaCapable, ok := c.profiles.(QuotaCapability); ok && quotaCapable != nil {
 		m.QuotaBilled = m.Pricing == nil && quotaCapable.QuotaCapable(m)
 	}
+
 	if base != nil || c.profiles == nil {
 		c.built.Save(m)
 	}
+
 	return m.Clone(), true
 }
 
@@ -231,12 +247,15 @@ func (c *Catalog) shouldResolveAlias(id ID) bool {
 	if !id.Valid() {
 		return true
 	}
+
 	if strings.HasPrefix(string(id), "@") || strings.HasPrefix(id.Name(), "@") {
 		return true
 	}
+
 	if _, ok := c.built.Snapshot().Get(string(id)); !ok {
 		return true
 	}
+
 	return false
 }
 
@@ -253,27 +272,33 @@ func (c *Catalog) shouldResolveAlias(id ID) bool {
 // validity check and are rejected.
 func (c *Catalog) resolveAliasID(id ID) (ID, bool) {
 	s := string(id)
+
 	isAlias := strings.HasPrefix(s, "@") || strings.Contains(s, "/@")
 	for _, role := range []warp.ModelRole{warp.ModelRoleCompletion, warp.ModelRoleDecision, warp.ModelRoleEmbedding} {
 		for _, candidate := range c.cat.ResolveModels(role, s) {
 			if candidate.QualifiedID == "" {
 				continue
 			}
+
 			if !isAlias && candidate.Model == nil {
 				continue
 			}
+
 			qid := ID(candidate.QualifiedID)
 			if !qid.Valid() {
 				continue
 			}
+
 			if len(c.providers) > 0 {
 				if _, ok := c.providers[qid.Provider()]; !ok {
 					continue
 				}
 			}
+
 			return qid, true
 		}
 	}
+
 	return ID(""), false
 }
 
@@ -295,20 +320,24 @@ func (c *Catalog) ResolveContext(ctx context.Context, role Role, explicit ...str
 	if c.cat == nil || ctx.Err() != nil {
 		return Model{}, false
 	}
+
 	for _, candidate := range c.cat.ResolveModels(role.warp(), explicit...) {
 		id := ID(candidate.QualifiedID)
 		if !id.Valid() {
 			continue
 		}
+
 		if len(c.providers) > 0 {
 			if _, ok := c.providers[id.Provider()]; !ok {
 				continue
 			}
 		}
+
 		if m, ok := c.GetContext(ctx, id); ok {
 			return m, true
 		}
 	}
+
 	return Model{}, false
 }
 
@@ -323,6 +352,7 @@ func (c *Catalog) ResolveDecisionCandidates(ctx context.Context, refs ...string)
 	}
 
 	out := make([]Model, 0, len(refs))
+
 	seen := make(map[ID]bool, len(refs))
 	for _, ref := range refs {
 		ref = strings.TrimSpace(ref)
@@ -341,21 +371,25 @@ func (c *Catalog) ResolveDecisionCandidates(ctx context.Context, refs ...string)
 		} else if dm, ok := c.ResolveContext(ctx, RoleCompletion, ref); ok {
 			m, found = dm, true
 		}
+
 		if !found || seen[m.ID] {
 			continue
 		}
 		seen[m.ID] = true
 		out = append(out, m)
 	}
+
 	return out
 }
 
 // List returns every model listed in the workspace manifests.
 func (c *Catalog) List() []Model {
 	all := c.listed.Snapshot().All()
+
 	out := make([]Model, len(all))
 	for i, m := range all {
 		out[i] = m.Clone()
 	}
+
 	return out
 }

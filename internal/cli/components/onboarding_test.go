@@ -18,16 +18,19 @@ func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 		t.Fatalf("setup header did not start with the T:\n%s", out)
 	}
 	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "█▜▛█") })
+
 	lines := testutils.TrimmedLines(out)
 	for i, line := range lines {
 		if !strings.Contains(line, "TaskSmith setup") {
 			continue
 		}
+
 		if i+2 >= len(lines) || !strings.Contains(line, "▜████████▛") || strings.Contains(line, "/workspace/example") ||
 			!strings.Contains(lines[i+1], "█▜▛█") || !strings.Contains(lines[i+1], "/workspace/example") ||
 			!strings.Contains(lines[i+2], "▟▛▀▀▜▙") {
 			t.Fatalf("expected the mascot beside the setup title and workspace on separate rows:\n%s", out)
 		}
+
 		return
 	}
 	t.Fatalf("setup title missing:\n%s", out)
@@ -36,6 +39,7 @@ func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 	store.StartOnboarding(t.TempDir(), api.WorkspaceStatus{}, false)
 	t.Cleanup(store.CloseOnboarding)
+
 	cli, err := client.New("missing.sock")
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +47,7 @@ func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 	app := testutils.NewApp(t, OnboardingWizard(OnboardingWizardProps{Client: cli}), 100, 40)
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(text string) bool { return strings.Contains(text, "Could not trust workspace:") })
+
 	if store.GetOnboarding().Step != store.StepTrust {
 		t.Fatal("advanced after failed trust request")
 	}
@@ -51,12 +56,20 @@ func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 	st := store.New()
 	props := OnboardingWizardProps{}
+
 	picker := testutils.Render(t, renderProviderPickStep(st, props, store.OnboardingState{}), 100, 30)
-	for _, description := range []string{"OpenAI", "Google GenAI", "sign in with ChatGPT", "gpt-6.2-sol, gpt-6.2-astra", "neon, hydrogen, carbon, argon"} {
+	for _, description := range []string{
+		"OpenAI",
+		"Google GenAI",
+		"sign in with ChatGPT",
+		"gpt-6.2-sol, gpt-6.2-astra",
+		"neon, hydrogen, carbon, argon",
+	} {
 		if !strings.Contains(picker, description) {
 			t.Fatalf("provider picker omitted %q:\n%s", description, picker)
 		}
 	}
+
 	credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{
 		SelectedProvider: "codex",
 		Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
@@ -67,6 +80,7 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 		strings.Contains(credentials, "CODEX_TOKEN") {
 		t.Fatalf("expected browser sign-in:\n%s", credentials)
 	}
+
 	waiting := testutils.Render(t, oauthWaiter(oauthWaiterProps{Provider: "codex"}), 100, 30)
 	if !strings.Contains(waiting, "Waiting for Codex authorization in the browser") {
 		t.Fatalf("expected browser status:\n%s", waiting)
@@ -76,12 +90,19 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 func TestOnboardingShowsTypeSafeDisplayName(t *testing.T) {
 	st := store.New()
 	props := OnboardingWizardProps{}
+
 	app := testutils.NewApp(t, renderProviderPickStep(st, props, store.OnboardingState{}), 100, 30)
 	for range 8 {
 		app.Press(key.Key{Code: key.KeyDown})
 	}
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "TypeSafe") })
-	credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{SelectedProvider: "typesafe"}), 100, 30)
+
+	credentials := testutils.Render(
+		t,
+		renderCredentialsStep(st, props, store.OnboardingState{SelectedProvider: "typesafe"}),
+		100,
+		30,
+	)
 	if !strings.Contains(credentials, "Configure TypeSafe credentials") {
 		t.Fatalf("expected branded credentials title:\n%s", credentials)
 	}
@@ -90,6 +111,7 @@ func TestOnboardingShowsTypeSafeDisplayName(t *testing.T) {
 func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 	st := store.New()
 	props := OnboardingWizardProps{}
+
 	picker := testutils.Render(t, renderProviderPickStep(st, props, store.OnboardingState{Scope: "workspace"}), 100, 30)
 	for _, tc := range []struct {
 		provider, label, description, loginLabel string
@@ -101,19 +123,24 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 			if !strings.Contains(picker, tc.label) || !strings.Contains(picker, tc.description) {
 				t.Fatalf("provider picker omitted %s:\n%s", tc.label, picker)
 			}
+
 			credentials := testutils.Render(t, renderCredentialsStep(st, props, store.OnboardingState{
 				SelectedProvider: tc.provider,
 				Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
 					Name: tc.provider, AuthType: "oauth2", BrowserAuthLabel: tc.loginLabel,
 				}}},
 			}), 100, 30)
-			if !strings.Contains(credentials, "Configure "+tc.label+" Credentials") || !strings.Contains(credentials, tc.loginLabel) ||
-				!strings.Contains(credentials, "Opens the browser on the daemon host") || strings.Contains(credentials, "_TOKEN") ||
+			if !strings.Contains(credentials, "Configure "+tc.label+" Credentials") ||
+				!strings.Contains(credentials, tc.loginLabel) ||
+				!strings.Contains(credentials, "Opens the browser on the daemon host") ||
+				strings.Contains(credentials, "_TOKEN") ||
 				strings.Contains(credentials, "API key") {
 				t.Fatalf("expected browser-only sign-in for %s:\n%s", tc.label, credentials)
 			}
+
 			waiting := testutils.Render(t, oauthWaiter(oauthWaiterProps{Provider: tc.provider}), 100, 30)
-			if !strings.Contains(waiting, "Authenticating with "+tc.label) || !strings.Contains(waiting, "Waiting for "+tc.label+" authorization") {
+			if !strings.Contains(waiting, "Authenticating with "+tc.label) ||
+				!strings.Contains(waiting, "Waiting for "+tc.label+" authorization") {
 				t.Fatalf("expected branded browser status for %s:\n%s", tc.label, waiting)
 			}
 		})

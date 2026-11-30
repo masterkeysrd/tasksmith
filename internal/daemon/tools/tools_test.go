@@ -33,6 +33,7 @@ func (s sampleIn) Validate() error {
 	if s.Value < 0 {
 		return errors.New("value must be non-negative")
 	}
+
 	return nil
 }
 
@@ -44,6 +45,7 @@ func (p *ptrValidatorIn) Validate() error {
 	if strings.TrimSpace(p.Name) == "" {
 		return errors.New("name cannot be blank")
 	}
+
 	return nil
 }
 
@@ -67,6 +69,7 @@ func setupToolsEnv(t *testing.T) (string, sandbox.Sandbox, *workspace.Workspace)
 	t.Helper()
 	testutils.SetupXDG(t, "tasksmith-tools-test")
 	ctx := context.Background()
+
 	dir := t.TempDir()
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
@@ -97,6 +100,7 @@ func setupToolsEnv(t *testing.T) (string, sandbox.Sandbox, *workspace.Workspace)
 // temporary environment.
 func withExecDeps(t *testing.T, cfg tools.Config) tools.Config {
 	t.Helper()
+
 	stdLib, err := std.New(std.Config{
 		Sandbox: cfg.Sandbox,
 		Tracker: std.NewMemoryTracker(),
@@ -109,6 +113,7 @@ func withExecDeps(t *testing.T, cfg tools.Config) tools.Config {
 	t.Cleanup(func() { _ = store.Close() })
 	cfg.CommandRunner = stdLib
 	cfg.Tasks = store
+
 	return cfg
 }
 
@@ -135,6 +140,7 @@ func TestConfigValidateAndNewContainer(t *testing.T) {
 		Workspace: ws,
 		Logger:    logger,
 	}
+
 	valid = withExecDeps(t, valid)
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("expected valid config, got %v", err)
@@ -156,9 +162,11 @@ func TestConfigValidateAndNewContainer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := valid
 			tc.mutate(&cfg)
+
 			if err := cfg.Validate(); !errors.Is(err, tools.ErrInvalidConfig) {
 				t.Fatalf("expected ErrInvalidConfig for %s, got %v", tc.name, err)
 			}
+
 			if _, err := tools.NewContainer(cfg); !errors.Is(err, tools.ErrInvalidConfig) {
 				t.Fatalf("expected NewContainer to return ErrInvalidConfig, got %v", err)
 			}
@@ -176,6 +184,7 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 	}); !errors.Is(err, tools.ErrInvalidConfig) {
 		t.Fatalf("expected ErrInvalidConfig for empty name, got %v", err)
 	}
+
 	if _, err := tools.New(tools.Spec[sampleIn, string]{
 		Name: "missing_exec",
 	}); !errors.Is(err, tools.ErrInvalidConfig) {
@@ -193,13 +202,16 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	roPlan, err := roTool.Prepare(ctx, map[string]any{"path": "a.txt", "value": 1})
 	if err != nil {
 		t.Fatalf("roTool.Prepare failed: %v", err)
 	}
+
 	if roPlan.Action != api.ActionRead || roPlan.Safety != api.SafetySafe || !roPlan.ReadOnly {
 		t.Fatalf("unexpected default read-only plan: %+v", roPlan)
 	}
+
 	roMsg, err := roTool.Execute(ctx, &message.ToolCall{
 		ID:   "call-ro",
 		Name: "ro_tool",
@@ -210,7 +222,13 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 	}
 
 	// Value validator rejection
-	if _, err := roTool.Prepare(ctx, map[string]any{"path": "a.txt", "value": -5}); !errors.Is(err, tool.ErrInvalidInput) {
+	if _, err := roTool.Prepare(
+		ctx,
+		map[string]any{"path": "a.txt", "value": -5},
+	); !errors.Is(
+		err,
+		tool.ErrInvalidInput,
+	) {
 		t.Fatalf("expected ErrInvalidInput from Validator, got %v", err)
 	}
 
@@ -225,16 +243,20 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := netDangTool.Prepare(ctx, map[string]any{"name": "   "}); !errors.Is(err, tool.ErrInvalidInput) {
 		t.Fatalf("expected pointer Validator error wrapped in ErrInvalidInput, got %v", err)
 	}
+
 	ndPlan, err := netDangTool.Prepare(ctx, map[string]any{"name": "ok"})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if ndPlan.Safety != api.SafetyUnsafe || ndPlan.ReadOnly {
 		t.Fatalf("expected SafetyUnsafe for dangerous tool, got %+v", ndPlan)
 	}
+
 	ndMsg, err := netDangTool.Execute(ctx, &message.ToolCall{
 		ID:   "call-nd",
 		Name: "net_dang",
@@ -255,21 +277,30 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	netPlan, err := netTool.Prepare(ctx, map[string]any{"name": "host"})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if netPlan.Action != api.ActionNet || netPlan.Safety != api.SafetyUnknown {
 		t.Fatalf("expected ActionNet + SafetyUnknown, got %+v", netPlan)
 	}
+
 	netMsg, err := netTool.Execute(ctx, &message.ToolCall{
 		ID:   "call-net",
 		Name: "net_only",
 		Args: map[string]any{"name": "host"},
 	})
 	if err != nil || netMsg.Content.Text() != "" || netMsg.StructuredContent == nil {
-		t.Fatalf("expected empty Content and non-nil StructuredContent, got text %q, structured %+v (err: %v)", netMsg.Content.Text(), netMsg.StructuredContent, err)
+		t.Fatalf(
+			"expected empty Content and non-nil StructuredContent, got text %q, structured %+v (err: %v)",
+			netMsg.Content.Text(),
+			netMsg.StructuredContent,
+			err,
+		)
 	}
+
 	if m, ok := netMsg.StructuredContent.(map[string]int); !ok || m["ok"] != 1 {
 		t.Fatalf("unexpected structured output: %+v", netMsg.StructuredContent)
 	}
@@ -277,6 +308,7 @@ func TestSpecValidationAndDefaultPrepare(t *testing.T) {
 
 func TestContainerExecuteLockingAndCustomWorkspaceTools(t *testing.T) {
 	ctx := context.Background()
+
 	dir := t.TempDir()
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
@@ -331,9 +363,11 @@ spec:
     userHint: "Run failing custom tool"
 ---
 `
+
 	if err := os.WriteFile(filepath.Join(toolsDir, "custom_echo.tool.md"), []byte(echoManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(toolsDir, "custom_fail.tool.md"), []byte(failManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -342,6 +376,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -357,6 +392,7 @@ spec:
 		Annotation: tool.Annotation{IsReadOnly: false},
 		Execute: func(_ context.Context, in sampleIn) (string, error) {
 			activeMu.Lock()
+
 			active++
 			if active > maxActive {
 				maxActive = active
@@ -372,6 +408,7 @@ spec:
 			if in.Value == 99 {
 				return "", errors.New("simulated execution failure")
 			}
+
 			return "ok:" + in.Path, nil
 		},
 	})
@@ -393,6 +430,7 @@ spec:
 	if len(c.Definitions()) != 3 || len(c.List()) != 3 {
 		t.Fatalf("expected 3 tools (1 Go + 2 custom), got %d", len(c.List()))
 	}
+
 	if _, ok := c.Get("custom_echo"); !ok {
 		t.Fatalf("expected custom_echo to be registered")
 	}
@@ -403,10 +441,12 @@ spec:
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
+
 			targetPath := "shared/file.txt"
 			if idx%2 == 1 {
 				targetPath = filepath.Join(dir, "shared", "file.txt")
 			}
+
 			res, execErr := c.Execute(ctx, &message.ToolCall{
 				ID:   fmt.Sprintf("call-%d", idx),
 				Name: "mutate",
@@ -418,6 +458,7 @@ spec:
 		}(i)
 	}
 	wg.Wait()
+
 	if maxActive > 1 {
 		t.Fatalf("expected per-path mutex to serialize concurrent mutating calls (maxActive=%d)", maxActive)
 	}
@@ -429,7 +470,12 @@ spec:
 		Args: map[string]any{"path": "shared/file.txt", "value": 99},
 	})
 	if err != nil || !errRes.IsError || !strings.Contains(errRes.Content.Text(), "simulated execution failure") {
-		t.Fatalf("expected wrapped execution error, got err=%v, isError=%v, text=%q", err, errRes.IsError, errRes.Content.Text())
+		t.Fatalf(
+			"expected wrapped execution error, got err=%v, isError=%v, text=%q",
+			err,
+			errRes.IsError,
+			errRes.Content.Text(),
+		)
 	}
 
 	// Custom tool Prepare + Execute
@@ -441,9 +487,11 @@ spec:
 	if err != nil {
 		t.Fatalf("Prepare(custom_echo) failed: %v", err)
 	}
+
 	if echoPlan.Action != api.ActionRead || echoPlan.Safety != api.SafetySafe || !echoPlan.ReadOnly {
 		t.Fatalf("unexpected custom_echo plan: %+v", echoPlan)
 	}
+
 	echoRes, err := c.Execute(ctx, &message.ToolCall{
 		ID:   "echo-1",
 		Name: "custom_echo",
@@ -461,29 +509,39 @@ spec:
 	if err != nil || failPlan.Safety != api.SafetyUnsafe {
 		t.Fatalf("expected SafetyUnsafe for custom_fail, got %+v, err=%v", failPlan, err)
 	}
+
 	failRes, err := c.Execute(ctx, &message.ToolCall{
 		ID:   "fail-1",
 		Name: "custom_fail",
 	})
 	if err != nil || !failRes.IsError || !strings.Contains(failRes.Content.Text(), "boom") {
-		t.Fatalf("expected non-zero custom tool exit to return IsError with stderr 'boom', got err=%v, isError=%v, text=%q", err, failRes.IsError, failRes.Content.Text())
+		t.Fatalf(
+			"expected non-zero custom tool exit to return IsError with stderr 'boom', got err=%v, isError=%v, text=%q",
+			err,
+			failRes.IsError,
+			failRes.Content.Text(),
+		)
 	}
 
 	// Unknown tool and nil tool call handling
 	if _, err := c.Prepare(ctx, nil); !errors.Is(err, tools.ErrToolNotFound) {
 		t.Fatalf("expected ErrToolNotFound on nil tool call in Prepare, got %v", err)
 	}
+
 	if _, err := c.Prepare(ctx, &message.ToolCall{ID: "u", Name: "missing"}); !errors.Is(err, tools.ErrToolNotFound) {
 		t.Fatalf("expected ErrToolNotFound on unknown tool in Prepare, got %v", err)
 	}
+
 	nilExecRes, err := c.Execute(ctx, nil)
 	if err != nil || !nilExecRes.IsError {
 		t.Fatalf("expected IsError on nil tool call in Execute, got err=%v", err)
 	}
+
 	unkExecRes, err := c.Execute(ctx, &message.ToolCall{ID: "u", Name: "missing"})
-	if err != nil || !unkExecRes.IsError || !slices.ContainsFunc([]string{unkExecRes.Content.Text()}, func(s string) bool {
-		return strings.Contains(s, tools.ErrToolNotFound.Error())
-	}) {
+	if err != nil || !unkExecRes.IsError ||
+		!slices.ContainsFunc([]string{unkExecRes.Content.Text()}, func(s string) bool {
+			return strings.Contains(s, tools.ErrToolNotFound.Error())
+		}) {
 		t.Fatalf("expected ErrToolNotFound in unknown tool Execute result, got %q", unkExecRes.Content.Text())
 	}
 }
@@ -499,6 +557,7 @@ func TestCustomToolOutputSpilling(t *testing.T) {
 func testCustomToolStreamingSpill(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-tools-test")
 	ctx := context.Background()
+
 	dir := t.TempDir()
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = realDir
@@ -578,6 +637,7 @@ spec:
 	if !strings.Contains(outText, "truncated — full output saved to") {
 		t.Fatalf("expected truncation notice in Content text, got:\n%s", outText)
 	}
+
 	structStr, ok := res.StructuredContent.(string)
 	if !ok || !strings.Contains(structStr, "truncated — full output saved to") {
 		t.Fatalf("expected truncation notice in StructuredContent, got:\n%v", res.StructuredContent)
@@ -589,6 +649,7 @@ spec:
 		t.Fatalf("did not find 'full output saved to ' in notice: %s", outText)
 	}
 	startPath := startIdx + len("full output saved to ")
+
 	endIdx := strings.Index(outText[startPath:], ". Use view or grep")
 	if endIdx == -1 {
 		t.Fatalf("did not find end of path in notice: %s", outText)

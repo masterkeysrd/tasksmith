@@ -30,13 +30,11 @@ read Go files during the task. For Go changes, run all checks from the repositor
    re-check. Never leave a listed file unformatted.
 3. **Vet** — `go vet ./...`
    Must exit `0` with no diagnostics.
-4. **Lint** — `golangci-lint run ./...` and `golangci-lint run --new --enable=lll,wsl_v5 ./...`
-   - `golangci-lint run ./...` must report zero issues across all packages using `.golangci.yaml`.
-   - `golangci-lint run --new --enable=lll,wsl_v5 ./...` must report zero issues on new or modified
-     lines (enforcing the 120-character line limit and vertical whitespace rules from
-     `.golangci.yaml`). You may run `golangci-lint fmt -E golines <files>` to wrap long lines
-     automatically, then re-check.
-   - Do not weaken `.golangci.yaml` or add `nolint` comments to silence findings.
+4. **Lint** — `golangci-lint run ./...`
+   Must report zero issues across all packages using `.golangci.yaml` (including `lll` at 120 chars
+   and `wsl_v5` vertical whitespace). You may run `golangci-lint fmt -E golines <files>` to wrap
+   long lines automatically, then re-check. Do not weaken `.golangci.yaml` or add `nolint` comments
+   to silence findings.
 5. **Tests** — `go test -count=1 ./...`
    Must pass. Scope to affected packages while iterating (for example
    `go test -count=1 ./internal/daemon/harness/...`), but always finish with the full suite.

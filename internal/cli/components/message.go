@@ -35,17 +35,27 @@ var Message = trail.FC("Message", func(props MessageProps) trail.Node {
 
 var UserMessage = trail.FC("UserMessage", func(props MessageProps) trail.Node {
 	scheme := theme.UseTheme()
+
 	parts := messageParts(props.Message)
 	if len(parts) == 0 {
 		return nil
 	}
 	rowStyle := messageStyle.FlexDirection(style.FlexRow).Bold(true).Foreground(scheme.Color.Icon.Primary)
+
 	return trail.Box(trail.BoxProps{Key: props.Message.ID, Style: rowStyle},
 		trail.Span(trail.SpanProps{
-			Style: style.S().WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0).Bold(true).Foreground(scheme.Color.Icon.Primary),
+			Style: style.S().
+				WhiteSpace(style.WhiteSpaceNoWrap).
+				Flex(0, 0).
+				Bold(true).
+				Foreground(scheme.Color.Icon.Primary),
 		}, trail.Text("> ")),
 		trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn).Flex(1, 1).MinWidth(style.Cells(0)),
+			Style: style.S().
+				Display(style.DisplayFlex).
+				FlexDirection(style.FlexColumn).
+				Flex(1, 1).
+				MinWidth(style.Cells(0)),
 		}, parts...),
 	)
 })
@@ -56,17 +66,23 @@ var AssistantMessage = trail.FC("AssistantMessage", func(props MessageProps) tra
 
 var SystemMessage = trail.FC("SystemMessage", func(props MessageProps) trail.Node {
 	scheme := theme.UseTheme()
+
 	parts := messageParts(props.Message)
 	if len(parts) == 0 {
 		return nil
 	}
 	rowStyle := messageStyle.FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
+
 	return trail.Box(trail.BoxProps{Key: props.Message.ID, Style: rowStyle},
 		trail.Span(trail.SpanProps{
 			Style: style.S().WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0),
 		}, trail.Text("[system] ")),
 		trail.Box(trail.BoxProps{
-			Style: style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn).Flex(1, 1).MinWidth(style.Cells(0)),
+			Style: style.S().
+				Display(style.DisplayFlex).
+				FlexDirection(style.FlexColumn).
+				Flex(1, 1).
+				MinWidth(style.Cells(0)),
 		}, parts...),
 	)
 })
@@ -84,19 +100,23 @@ func messageBody(message store.Message) trail.Node {
 	if len(parts) == 0 {
 		return nil
 	}
+
 	return trail.Box(trail.BoxProps{Key: message.ID, Style: messageStyle}, parts...)
 }
 
 func messageParts(message store.Message) []trail.Node {
 	scheme := theme.UseTheme()
+
 	parts := make([]trail.Node, 0, len(message.Parts))
 	for _, part := range message.Parts {
 		var node trail.Node
+
 		switch part.Type {
 		case store.PartText:
 			if strings.TrimSpace(part.Text.Text) == "" {
 				continue
 			}
+
 			switch message.Role {
 			case api.RoleUser:
 				text := part.Text.Text
@@ -153,10 +173,12 @@ func messageParts(message store.Message) []trail.Node {
 			if part.Media == nil {
 				continue
 			}
+
 			label := part.Media.Media.DisplayName
 			if label == "" {
 				label = string(part.Media.BlockType)
 			}
+
 			if part.Media.Media.MIMEType != "" {
 				meta := part.Media.Media.MIMEType
 				if part.Media.Media.ByteSize > 0 {
@@ -190,12 +212,17 @@ func messageParts(message store.Message) []trail.Node {
 				MinWidth(style.Cells(0)),
 		}, node))
 	}
+
 	return parts
 }
 
 var messageError = trail.FC("MessageError", func(text string) trail.Node {
 	scheme := theme.UseTheme()
-	textStyle := style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere).Foreground(scheme.Color.Text.Error)
+	textStyle := style.S().
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere).
+		Foreground(scheme.Color.Text.Error)
+
 	return trail.Span(trail.SpanProps{Style: textStyle}, trail.Text(text))
 })
 
@@ -205,10 +232,12 @@ func extractEmbeddedSkillName(s string) string {
 		return ""
 	}
 	start := idx + len("<embedded_skill name=\"")
+
 	end := strings.Index(s[start:], "\"")
 	if end == -1 {
 		return ""
 	}
+
 	return s[start : start+end]
 }
 
@@ -216,16 +245,21 @@ func extractEmbeddedSkillCommand(s string) string {
 	if _, after, ok := strings.Cut(s, "The user invoked: "); ok {
 		after := after
 		line, _, _ := strings.Cut(after, "\n")
+
 		return strings.TrimSpace(line)
 	}
+
 	if _, after, ok := strings.Cut(s, "The user explicitly invoked the skill \""); ok {
 		after := after
 		line, _, _ := strings.Cut(after, "\"")
+
 		return strings.TrimSpace(line)
 	}
+
 	name := extractEmbeddedSkillName(s)
 	if name != "" {
 		return "/" + name
 	}
+
 	return ""
 }

@@ -19,9 +19,11 @@ var MessageTool = trail.FC("MessageTool", func(props MessageToolProps) trail.Nod
 	if props.Tool.Call != nil {
 		name = props.Tool.Call.Name
 	}
+
 	if name == "" && props.Tool.Response != nil {
 		name = props.Tool.Response.Name
 	}
+
 	switch name {
 	case "view":
 		return ViewToolRenderer(props.Tool)
@@ -83,15 +85,18 @@ type MessageThoughtProps struct {
 
 var MessageThought = trail.FC("MessageThought", func(props MessageThoughtProps) trail.Node {
 	scheme := theme.UseTheme()
+
 	text := strings.TrimSpace(props.Text)
 	if text == "" {
 		return nil
 	}
 	line, _, multiline := strings.Cut(text, "\n")
+
 	line = strings.TrimSpace(line)
 	if multiline {
 		line = strings.TrimRight(line, ". ") + "..."
 	}
+
 	prefix := "● Thought ("
 	if props.Streaming {
 		prefix = "○ Thinking ("
@@ -112,6 +117,7 @@ var MessageThought = trail.FC("MessageThought", func(props MessageThoughtProps) 
 		Overflow(style.OverflowHidden).
 		TextOverflow(style.TextOverflowEllipsis).
 		Foreground(scheme.Color.Text.Secondary)
+
 	return trail.Box(trail.BoxProps{Style: rowStyle},
 		trail.Span(trail.SpanProps{Style: labelStyle}, trail.Text(prefix)),
 		trail.Span(trail.SpanProps{Style: detailsStyle}, trail.Text(line)),

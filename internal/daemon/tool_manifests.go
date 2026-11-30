@@ -39,6 +39,7 @@ func (d *Daemon) SetToolEnabled(ctx context.Context, rawWS, name string, enabled
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(name) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "tool name is required")
 	}
@@ -47,12 +48,15 @@ func (d *Daemon) SetToolEnabled(ctx context.Context, rawWS, name string, enabled
 		if err := resourceAPIError(rt.Workspace().SetToolEnabled(name, enabled)); err != nil {
 			return err
 		}
+
 		if err := reload(); err != nil {
 			return fmt.Errorf("daemon: reload workspace after tool update: %w", err)
 		}
 		result, err = d.ListTools(ctx, rawWS, "")
+
 		return err
 	})
+
 	return result, err
 }
 
@@ -64,6 +68,7 @@ func (d *Daemon) SetMCPEnabled(ctx context.Context, rawWS, name string, enabled 
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.TrimSpace(name) == "" {
 		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP server name is required")
 	}
@@ -72,11 +77,14 @@ func (d *Daemon) SetMCPEnabled(ctx context.Context, rawWS, name string, enabled 
 		if err := resourceAPIError(rt.RootWorkspace().SetMCPEnabled(name, enabled)); err != nil {
 			return err
 		}
+
 		if err := reload(); err != nil {
 			return fmt.Errorf("daemon: reload workspace after MCP update: %w", err)
 		}
 		result, err = d.ListMCPs(ctx, rawWS)
+
 		return err
 	})
+
 	return result, err
 }

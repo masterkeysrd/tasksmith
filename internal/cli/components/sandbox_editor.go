@@ -80,10 +80,30 @@ type sandboxPolicyRow struct {
 
 func sandboxPolicyRows() []sandboxPolicyRow {
 	return []sandboxPolicyRow{
-		{label: "Default mode", key: "mode", desc: "Default isolation backend for new sessions. The active session keeps its own backend."},
-		{knob: KnobFailIfUnavailable, label: "Fail if unavailable", key: "failIfUnavailable", desc: "Fail session creation instead of silently degrading to local isolation when kernel sandboxing is unavailable."},
-		{knob: KnobAllowUnsandboxed, label: "Allow unsandboxed", key: "allowUnsandboxed", desc: "Allow unsandboxed command execution (bypass_sandbox, excludedCommands, ! prompt)."},
-		{knob: KnobAutoAllowBash, label: "Auto-allow safe bash", key: "autoAllowBash", desc: "Auto-approve safe sandboxed bash plans in default and accept-edits modes."},
+		{
+			label: "Default mode",
+			key:   "mode",
+			desc:  "Default isolation backend for new sessions. The active session keeps its own backend.",
+		},
+		{
+			knob:  KnobFailIfUnavailable,
+			label: "Fail if unavailable",
+			key:   "failIfUnavailable",
+			desc: "Fail session creation instead of silently degrading to local isolation when kernel " +
+				"sandboxing is unavailable.",
+		},
+		{
+			knob:  KnobAllowUnsandboxed,
+			label: "Allow unsandboxed",
+			key:   "allowUnsandboxed",
+			desc:  "Allow unsandboxed command execution (bypass_sandbox, excludedCommands, ! prompt).",
+		},
+		{
+			knob:  KnobAutoAllowBash,
+			label: "Auto-allow safe bash",
+			key:   "autoAllowBash",
+			desc:  "Auto-approve safe sandboxed bash plans in default and accept-edits modes.",
+		},
 	}
 }
 
@@ -113,12 +133,14 @@ func nextSandboxMode(current api.SandboxMode, effective api.SandboxMode) api.San
 		if effective == api.SandboxNative {
 			return api.SandboxLocal
 		}
+
 		return api.SandboxNative
 	}
 }
 
 func sandboxTabMeta(active sandboxEditorTab, scopeTitle string, saving bool) string {
 	var metaParts []string
+
 	if active != sandboxTabResolved {
 		projectLabel, globalLabel := "Project", "[Global]"
 		if scopeTitle == "Project" {
@@ -126,9 +148,11 @@ func sandboxTabMeta(active sandboxEditorTab, scopeTitle string, saving bool) str
 		}
 		metaParts = append(metaParts, "scope: "+projectLabel+" · "+globalLabel)
 	}
+
 	if saving {
 		metaParts = append(metaParts, "saving…")
 	}
+
 	return strings.Join(metaParts, "  · ")
 }
 
@@ -138,10 +162,12 @@ func windowIndex(cur, count, size int) (start, end int) {
 	if size < 1 {
 		size = 1
 	}
+
 	if count <= size {
 		return 0, count
 	}
 	start = max(min(cur-size/2, count-size), 0)
+
 	return start, start + size
 }
 
@@ -167,6 +193,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 	activeScope := api.ScopeProject
 	scopeTitle := "Project"
 	scopeSettings := props.Response.Project
+
 	if scopeIndex() == 1 {
 		activeScope = api.ScopeGlobal
 		scopeTitle = "Global"
@@ -195,6 +222,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 		resolvedContent = resolvedLines(props.Response)
 	}
 	const reserved = 7
+
 	viewport := 22
 	if winSize.Height > 0 {
 		viewport = max(winSize.Height-reserved, 4)
@@ -204,6 +232,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 
 	clearError := func() {
 		setLocalError("")
+
 		if props.OnClearError != nil {
 			props.OnClearError()
 		}
@@ -236,6 +265,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 		},
 	})
 	move := cursor.Move
+
 	moveLabel := "Move"
 	if tab() == sandboxTabResolved {
 		moveLabel = "Scroll"
@@ -245,6 +275,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: moveLabel, OnPress: func() { move(-1) }},
 		{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { move(1) }},
 	}...)
+
 	switch tab() {
 	case sandboxTabPolicy:
 		row := policyRows[cur]
@@ -257,12 +288,15 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 					}
 					props.OnSetMode(activeScope, mode)
 				}
+
 				return
 			}
+
 			if activeLocked[row.knob] != "" || props.OnToggleKnob == nil {
 				return
 			}
 			var value *bool
+
 			if !reset {
 				base := cmp.Or(knobValue(scopeSettings, row.knob), knobValue(props.Response.Effective, row.knob))
 				if base == nil {
@@ -286,12 +320,22 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 		}
 		actions = append(actions, []uicomponents.KeyAction{
 			{Keys: []string{"a", "A"}, Label: "Add", OnPress: func() { open("") }},
-			{Keys: []string{"e", "E"}, Label: "Edit", Disabled: len(excluded) == 0, OnPress: func() { open(excluded[cur]) }},
-			{Keys: []string{"d", "D", "backspace", "delete"}, Label: "Delete", Disabled: len(excluded) == 0, OnPress: func() {
-				if props.OnRemoveExcluded != nil {
-					props.OnRemoveExcluded(activeScope, excluded[cur])
-				}
-			}},
+			{
+				Keys:     []string{"e", "E"},
+				Label:    "Edit",
+				Disabled: len(excluded) == 0,
+				OnPress:  func() { open(excluded[cur]) },
+			},
+			{
+				Keys:     []string{"d", "D", "backspace", "delete"},
+				Label:    "Delete",
+				Disabled: len(excluded) == 0,
+				OnPress: func() {
+					if props.OnRemoveExcluded != nil {
+						props.OnRemoveExcluded(activeScope, excluded[cur])
+					}
+				},
+			},
 		}...)
 	case sandboxTabResolved:
 		actions = append(actions, []uicomponents.KeyAction{
@@ -301,7 +345,10 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 			{Keys: []string{"G", "shift+g"}, OnPress: func() { setOffset(maxOffset) }},
 		}...)
 	}
-	actions = append(actions, uicomponents.KeyAction{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.OnClose})
+	actions = append(
+		actions,
+		uicomponents.KeyAction{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.OnClose},
+	)
 	bindings := uicomponents.UseKeyMap(actions, !inInput())
 
 	var contentWidth int
@@ -313,16 +360,19 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 			return s
 		}
 		out, _ := strutils.TruncateLine(s, contentWidth, "…")
+
 		return out
 	}
 	row := func(st style.Style, text string) trail.Node {
 		if text == "" {
 			text = " "
 		}
+
 		return trail.Box(trail.BoxProps{}, trail.Span(trail.SpanProps{Style: st}, trail.Text(truncate(text))))
 	}
 
 	var body trail.Node
+
 	switch tab() {
 	case sandboxTabPolicy:
 		body = policyTabNodes(policyTabParams{
@@ -372,8 +422,10 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 	}
 
 	var prompt trail.Node
+
 	if inInput() {
 		bindings = []uicomponents.KeyBinding{{Key: "enter", Label: "Save"}, {Key: "esc", Label: "Cancel"}}
+
 		inputTitle := fmt.Sprintf("Add excluded command pattern (%s):", scopeTitle)
 		if editing() != "" {
 			inputTitle = fmt.Sprintf("Edit excluded command pattern (%s):", scopeTitle)
@@ -395,6 +447,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 					OnChange: func(e event.Event) {
 						if ie, ok := e.(*event.InputEvent); ok {
 							setInputText(ie.Value)
+
 							if localError() != "" {
 								setLocalError("")
 							}
@@ -406,21 +459,25 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 							case ke.MatchString("enter"):
 								e.PreventDefault()
 								e.StopPropagation()
+
 								pattern := strings.TrimSpace(inputText())
 								if pattern == "" {
 									setLocalError("Pattern must not be empty")
 									return
 								}
+
 								if strings.ContainsAny(pattern, "\n\r") {
 									setLocalError("Pattern must be a single line")
 									return
 								}
+
 								if editing() != "" {
 									if pattern != editing() {
 										if containsPattern(excluded, pattern) {
 											setLocalError("Another exclusion already uses that pattern")
 											return
 										}
+
 										if props.OnEditExcluded != nil {
 											props.OnEditExcluded(activeScope, editing(), pattern)
 										}
@@ -430,6 +487,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 										setLocalError("That pattern is already excluded")
 										return
 									}
+
 									if props.OnAddExcluded != nil {
 										props.OnAddExcluded(activeScope, pattern)
 									}
@@ -453,6 +511,7 @@ var SandboxConfigEditor = trail.FC("SandboxConfigEditor", func(props SandboxConf
 				trail.Text("Examples: git commit *, docker build *, make release"))),
 		)
 	}
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Header:   row(sheet.primary, "Sandbox"),
 		Error:    cmp.Or(localError(), props.ErrorMessage),
@@ -487,6 +546,7 @@ func newSandboxEditorStyles(s *theme.Scheme) sandboxEditorStyles {
 		Bold(true).
 		WhiteSpace(pre)
 	muted, secondary := c.Muted.WhiteSpace(pre), c.Secondary.WhiteSpace(pre)
+
 	return sandboxEditorStyles{
 		editorStyles: editorStyles{primary: heading, secondary: secondary, muted: muted, warn: c.Warning.Bold(true)},
 		resolvedStyles: resolvedStyles{
@@ -529,13 +589,19 @@ func policyTabNodes(p policyTabParams) trail.Node {
 	if p.sessionMode != "" {
 		session = fmt.Sprintf("%s sandbox (mode edits apply to new sessions)", p.sessionMode)
 	}
-	backend := uicomponents.KVItem{Label: "Host backend", Value: "⚠ unavailable — sessions run with local isolation", Tone: uicomponents.ToneWarning}
+
+	backend := uicomponents.KVItem{
+		Label: "Host backend",
+		Value: "⚠ unavailable — sessions run with local isolation",
+		Tone:  uicomponents.ToneWarning,
+	}
 	if p.availability.Available {
 		backend.Value = "✔ " + p.availability.Backend + " available"
 		backend.Tone = uicomponents.ToneSuccess
 	} else if p.availability.Backend != "" {
 		backend.Value = "⚠ " + p.availability.Backend + " unavailable"
 	}
+
 	trust := uicomponents.KVItem{Label: "Workspace trust", Value: "✔ trusted", Tone: uicomponents.ToneSuccess}
 	if p.restricted {
 		trust.Value = "⚠ untrusted (unsandboxed execution disabled)"
@@ -543,25 +609,43 @@ func policyTabNodes(p policyTabParams) trail.Node {
 	}
 	rows := sandboxPolicyRows()
 	selectedRow := rows[p.cursor]
+
 	detail := p.row(p.styles.muted, "  key: "+selectedRow.key)
 	if p.locked[selectedRow.knob] != "" {
-		detail = p.wrapColumn("key: "+selectedRow.key+" · locked: edit that scope (s) or its pinning setting to change this", 2)
+		detail = p.wrapColumn(
+			"key: "+selectedRow.key+" · locked: edit that scope (s) or its pinning setting to change this",
+			2,
+		)
 	}
+
 	return kitex.Fragment(
-		uicomponents.KVList(uicomponents.KVListProps{MinLabelWidth: 17, Items: []uicomponents.KVItem{{Label: "Active session", Value: session}, backend}}),
-		kitex.If(!p.availability.Available && p.availability.Error != "", func() trail.Node { return p.row(p.styles.muted, "  error: "+p.availability.Error) }),
-		kitex.If(!p.availability.Available && p.availability.Remediation != "", func() trail.Node { return p.wrapColumn("Fix: "+p.availability.Remediation, 0) }),
+		uicomponents.KVList(
+			uicomponents.KVListProps{
+				MinLabelWidth: 17,
+				Items:         []uicomponents.KVItem{{Label: "Active session", Value: session}, backend},
+			},
+		),
+		kitex.If(
+			!p.availability.Available && p.availability.Error != "",
+			func() trail.Node { return p.row(p.styles.muted, "  error: "+p.availability.Error) },
+		),
+		kitex.If(
+			!p.availability.Available && p.availability.Remediation != "",
+			func() trail.Node { return p.wrapColumn("Fix: "+p.availability.Remediation, 0) },
+		),
 		uicomponents.KVList(uicomponents.KVListProps{MinLabelWidth: 17, Items: []uicomponents.KVItem{trust}}),
 		p.row(p.styles.muted, ""),
 		p.row(p.styles.muted, policyRowText("Setting", "Effective", p.scopeTitle+" override")),
 		kitex.Map(rows, func(r sandboxPolicyRow, i int) trail.Node {
 			selected := p.cursor == i
+
 			rowStyle := p.styles.secondary
 			if selected {
 				rowStyle = p.styles.primary
 			}
 
 			var effectiveCell, overrideCell string
+
 			if r.knob == "" {
 				effMode := p.effective.Mode
 				if effMode == "" {
@@ -570,11 +654,13 @@ func policyTabNodes(p policyTabParams) trail.Node {
 				effectiveCell = "● " + string(effMode)
 			} else {
 				eff := knobValue(p.effective, r.knob)
+
 				effectiveCell = "○ off"
 				if eff != nil && *eff {
 					effectiveCell = "● on"
 				}
 			}
+
 			if reason, locked := p.locked[r.knob]; locked {
 				overrideCell = "🔒 locked (" + reason + ")"
 			} else if r.knob == "" {
@@ -593,6 +679,7 @@ func policyTabNodes(p policyTabParams) trail.Node {
 			if selected {
 				mark = "❯ "
 			}
+
 			return p.row(rowStyle, mark+policyRowText(r.label, effectiveCell, overrideCell))
 		}),
 		p.row(p.styles.muted, ""),
@@ -617,7 +704,10 @@ type excludedTabParams struct {
 func excludedTabNodes(p excludedTabParams) trail.Node {
 	return kitex.Fragment(
 		kitex.If(p.warnOff, func() trail.Node {
-			return p.row(p.styles.warn, `⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`)
+			return p.row(
+				p.styles.warn,
+				`⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`,
+			)
 		}),
 		p.row(p.styles.secondary, fmt.Sprintf("Excluded commands — %s (%d)", p.scopeTitle, len(p.excluded))),
 		kitex.If(len(p.excluded) == 0, func() trail.Node {
@@ -630,6 +720,7 @@ func excludedTabNodes(p excludedTabParams) trail.Node {
 			if p.start+i == p.cursor {
 				return p.row(p.styles.primary, "❯ "+pattern)
 			}
+
 			return p.row(p.styles.secondary, "  "+pattern)
 		}),
 		kitex.If(p.end < len(p.excluded), func() trail.Node {
@@ -638,8 +729,14 @@ func excludedTabNodes(p excludedTabParams) trail.Node {
 		kitex.If(p.showInherit, func() trail.Node {
 			return kitex.Fragment(
 				p.row(p.styles.muted, ""),
-				p.row(p.styles.muted, fmt.Sprintf("Inherited from Global (%d) — press s to edit Global", len(p.inherited))),
-				kitex.Map(p.inherited, func(pattern string, _ int) trail.Node { return p.row(p.styles.muted, "  "+pattern) }),
+				p.row(
+					p.styles.muted,
+					fmt.Sprintf("Inherited from Global (%d) — press s to edit Global", len(p.inherited)),
+				),
+				kitex.Map(
+					p.inherited,
+					func(pattern string, _ int) trail.Node { return p.row(p.styles.muted, "  "+pattern) },
+				),
 			)
 		}),
 	)
@@ -680,6 +777,7 @@ func boolOnOffRole(v *bool, onRole sandboxLineRole) (string, sandboxLineRole) {
 	if v != nil && *v {
 		return "on", onRole
 	}
+
 	return "off", lineMuted
 }
 
@@ -697,6 +795,7 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 	if mode == "" {
 		mode = api.SandboxLocal
 	}
+
 	modeRole := lineSuccess
 	if mode != api.SandboxNative {
 		modeRole = lineWarn
@@ -718,12 +817,14 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 		netMode = api.SandboxNetworkOpen
 	}
 	netRole := lineWarn
+
 	switch netMode {
 	case api.SandboxNetworkDisabled:
 		netRole = lineSuccess
 	case api.SandboxNetworkAllowlist:
 		netRole = lineAccent
 	}
+
 	lines = append(lines, resolvedKVLine("Network:", string(netMode), netRole))
 	for _, d := range eff.Network.AllowedDomains {
 		lines = append(lines, sandboxLine{spans: []sandboxSpan{
@@ -731,6 +832,7 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 			{text: d, role: linePrimaryText},
 		}})
 	}
+
 	for _, d := range eff.Network.DeniedDomains {
 		lines = append(lines, sandboxLine{spans: []sandboxSpan{
 			{text: "  deny ", role: lineDanger},
@@ -775,6 +877,7 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 			lines = append(lines, resolvedKVLine(sec.title+":", "none", lineMuted))
 			continue
 		}
+
 		lines = append(lines, resolvedKVLine(sec.title+":", fmt.Sprintf("%d", len(sec.paths)), sec.role))
 		for _, path := range sec.paths {
 			lines = append(lines, sandboxLine{spans: []sandboxSpan{
@@ -822,21 +925,26 @@ func truncateSandboxSpans(spans []sandboxSpan, maxBytes int) []sandboxSpan {
 	if maxBytes <= 0 {
 		return spans
 	}
+
 	total := 0
 	for _, sp := range spans {
 		total += len(sp.text)
 	}
+
 	if total <= maxBytes {
 		return spans
 	}
 	out := make([]sandboxSpan, 0, len(spans))
+
 	used := 0
 	for _, sp := range spans {
 		if used+len(sp.text) <= maxBytes {
 			out = append(out, sp)
 			used += len(sp.text)
+
 			continue
 		}
+
 		rem := maxBytes - used
 		if rem <= 0 {
 			out = append(out, sandboxSpan{text: "…", role: sp.role})
@@ -844,8 +952,10 @@ func truncateSandboxSpans(spans []sandboxSpan, maxBytes int) []sandboxSpan {
 			prefix, _ := strutils.TruncateBytes(sp.text, rem)
 			out = append(out, sandboxSpan{text: prefix + "…", role: sp.role})
 		}
+
 		break
 	}
+
 	return out
 }
 
@@ -865,9 +975,13 @@ func resolvedTabNodes(p resolvedTabParams) trail.Node {
 			if len(line.spans) == 0 {
 				return p.row(p.styles.muted, "")
 			}
-			return trail.Box(trail.BoxProps{}, kitex.Map(truncateSandboxSpans(line.spans, p.contentWidth), func(span sandboxSpan, _ int) trail.Node {
-				return trail.Span(trail.SpanProps{Style: p.styles.styleFor(span.role)}, trail.Text(span.text))
-			}))
+
+			return trail.Box(
+				trail.BoxProps{},
+				kitex.Map(truncateSandboxSpans(line.spans, p.contentWidth), func(span sandboxSpan, _ int) trail.Node {
+					return trail.Span(trail.SpanProps{Style: p.styles.styleFor(span.role)}, trail.Text(span.text))
+				}),
+			)
 		}),
 		kitex.If(p.total > p.end-p.pos, func() trail.Node {
 			return p.row(p.styles.muted, fmt.Sprintf("lines %d-%d of %d", p.pos+1, p.end, p.total))

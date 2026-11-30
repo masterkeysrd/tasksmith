@@ -93,6 +93,7 @@ type modelAliasEditorStyles struct {
 
 func newModelAliasEditorStyles(s *theme.Scheme) modelAliasEditorStyles {
 	c := styles.NewCommon(s)
+
 	return modelAliasEditorStyles{
 		Common: c,
 		row: c.Row.Width(style.Percent(100)).
@@ -135,6 +136,7 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		if a.Provider == props.Provider && a.Model == props.ModelID {
 			return true
 		}
+
 		return slices.Contains(a.Duplicates, props.Provider+"/"+props.ModelID)
 	}
 	// duplicateText names the colliding owners other than this model.
@@ -143,18 +145,22 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 			return ""
 		}
 		target := props.Provider + "/" + props.ModelID
+
 		var others []string
 		if primary := a.Provider + "/" + a.Model; a.Provider != "" && primary != target {
 			others = append(others, primary)
 		}
+
 		for _, d := range a.Duplicates {
 			if d != target {
 				others = append(others, d)
 			}
 		}
+
 		if len(others) == 0 {
 			return ""
 		}
+
 		return "⚠ duplicate on " + strings.Join(others, ", ")
 	}
 
@@ -165,14 +171,17 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		rows := make([]aliasEditorRow, 0, len(StandardModelAliases)+4)
 		for _, std := range StandardModelAliases {
 			row := aliasEditorRow{alias: std.Name, role: std.Role}
+
 			a, assigned := byAlias[std.Name]
 			if std.Name == "default" {
 				owned := defaultHere
+
 				checked := owned
 				if touched, ok := st.toggles["default"]; ok {
 					checked = touched
 				}
 				row.checked = checked
+
 				hasDefaultOwner := strings.TrimSpace(a.Provider) != ""
 				switch {
 				case a.WorkspaceDefault:
@@ -200,13 +209,16 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 					row.warn = true
 				}
 				rows = append(rows, row)
+
 				continue
 			}
 			owned := assigned && ownerHere(a)
+
 			checked := owned
 			if touched, ok := st.toggles[std.Name]; ok {
 				checked = touched
 			}
+
 			row.checked = checked
 			switch {
 			case a.WorkspaceDefault:
@@ -221,6 +233,7 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 			default:
 				row.state = "currently " + a.Provider + "/" + a.Model
 			}
+
 			if dup := duplicateText(a); dup != "" && !a.WorkspaceDefault {
 				if checked {
 					dup += " — saving assigns only here"
@@ -237,10 +250,12 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 				continue
 			}
 			seen[a.Alias] = true
+
 			checked := true
 			if touched, ok := st.toggles[a.Alias]; ok {
 				checked = touched
 			}
+
 			row := aliasEditorRow{alias: a.Alias, checked: checked, state: "assigned to this model"}
 			if a.WorkspaceDefault {
 				row.state = "⚠ WORKSPACE.md overrides @" + a.Alias
@@ -254,12 +269,14 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 			}
 			rows = append(rows, row)
 		}
+
 		for _, name := range st.added {
 			if seen[name] {
 				continue
 			}
 			seen[name] = true
 			checked, touched := st.toggles[name]
+
 			row := aliasEditorRow{alias: name, checked: !touched || checked, state: "new alias"}
 			if a, ok := byAlias[name]; ok && a.Provider != "" {
 				// A typed alias owned elsewhere stages as a move; unchecking it
@@ -273,6 +290,7 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 				default:
 					row.state = "currently " + a.Provider + "/" + a.Model
 				}
+
 				if dup := duplicateText(a); dup != "" && !a.WorkspaceDefault {
 					if row.checked {
 						dup += " — saving assigns only here"
@@ -283,6 +301,7 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 			}
 			rows = append(rows, row)
 		}
+
 		return rows
 	}
 
@@ -310,10 +329,12 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		}
 		var aliases []string
 		defaultWanted := false
+
 		for _, row := range buildRows(staged()) {
 			if !row.checked {
 				continue
 			}
+
 			if row.alias == "default" {
 				defaultWanted = true
 				continue
@@ -337,6 +358,7 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		next.inputOpen = false
 		next.inputVal = ""
 		next.notice = ""
+
 		next.toggles = maps.Clone(next.toggles)
 		switch {
 		case !customAliasPattern.MatchString(name):
@@ -351,8 +373,14 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		}
 		setStaged(next)
 	}
+
 	actions := []uicomponents.KeyAction{
-		{Keys: []string{"up", "ctrl+p", "k"}, Hint: "↑/↓", Label: "Select", OnPress: func() { setCursor(max(0, cur-1)) }},
+		{
+			Keys:    []string{"up", "ctrl+p", "k"},
+			Hint:    "↑/↓",
+			Label:   "Select",
+			OnPress: func() { setCursor(max(0, cur-1)) },
+		},
 		{Keys: []string{"down", "ctrl+n", "j"}, OnPress: func() { setCursor(min(len(rows)-1, cur+1)) }},
 		{Keys: []string{"space"}, Label: "Toggle", Disabled: props.Saving, OnPress: func() { toggle(cur) }},
 		{Keys: []string{"n"}, Label: "Add custom alias…", Disabled: props.Saving || props.Loading, OnPress: func() {
@@ -376,13 +404,19 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		}
 	}
 	bindings := uicomponents.UseKeyMap(actions, true)
+
 	tone := uicomponents.ToneSuccess
 	if strings.EqualFold(props.Scope, "Workspace") {
 		tone = uicomponents.ToneAccent
 	}
+
 	return uicomponents.Panel(uicomponents.PanelProps{
-		Header: trail.Box(trail.BoxProps{Style: sheet.Row.Gap(0, 1)},
-			trail.Span(trail.SpanProps{Style: sheet.Title}, trail.Text("Model aliases · "+props.Provider+"/"+props.ModelName)),
+		Header: trail.Box(
+			trail.BoxProps{Style: sheet.Row.Gap(0, 1)},
+			trail.Span(
+				trail.SpanProps{Style: sheet.Title},
+				trail.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
+			),
 			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + props.Scope + "]", Tone: tone}),
 		),
 		Error:    props.ErrorMessage,
@@ -398,10 +432,19 @@ var ModelAliasEditor = trail.FC("ModelAliasEditor", func(props ModelAliasEditorP
 		kitex.If(!props.Loading, func() trail.Node {
 			return kitex.Fragment(
 				aliasChecklistSection(sheet, "Standard aliases", rows[:len(StandardModelAliases)], cur),
-				aliasChecklistSection(sheet, "Custom aliases", rows[len(StandardModelAliases):], cur-len(StandardModelAliases)),
+				aliasChecklistSection(
+					sheet,
+					"Custom aliases",
+					rows[len(StandardModelAliases):],
+					cur-len(StandardModelAliases),
+				),
 				kitex.If(staged().inputOpen, func() trail.Node {
-					return trail.Box(trail.BoxProps{Style: sheet.Row},
-						trail.Span(trail.SpanProps{Style: sheet.Title.WhiteSpace(style.WhiteSpacePre)}, trail.Text("  @")),
+					return trail.Box(
+						trail.BoxProps{Style: sheet.Row},
+						trail.Span(
+							trail.SpanProps{Style: sheet.Title.WhiteSpace(style.WhiteSpacePre)},
+							trail.Text("  @"),
+						),
 						kitex.Input(kitex.InputProps{
 							Ref:   inputRef,
 							Value: staged().inputVal,
@@ -432,18 +475,22 @@ func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasE
 			if row.checked {
 				mark = "[x]"
 			}
+
 			label := mark + " @" + row.alias
 			if row.role != "" {
 				label += " · " + row.role
 			}
+
 			gutter := "  "
 			if i == cursor {
 				gutter = "▸ "
 			}
+
 			state := s.state
 			if row.warn {
 				state = s.warning
 			}
+
 			return trail.Box(trail.BoxProps{Style: s.row},
 				trail.Span(trail.SpanProps{Style: s.gutter}, trail.Text(gutter)),
 				trail.Span(trail.SpanProps{Style: s.name.Bold(i == cursor)}, trail.Text(label)),

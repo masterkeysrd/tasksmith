@@ -34,20 +34,38 @@ type execOptions struct {
 }
 
 func bindExecFlags(cmd *cobra.Command, opts *execOptions) {
-	cmd.Flags().StringVar(&opts.inputFormat, "input-format", "text", "stdin mode: \"text\" (piped context) or \"jsonl\" (bidirectional control frames)")
-	cmd.Flags().StringVar(&opts.outputFormat, "output-format", "text", "stdout mode: \"text\" (final reply), \"json\" (single result envelope), or \"jsonl\" (NDJSON event stream)")
+	cmd.Flags().StringVar(
+		&opts.inputFormat, "input-format", "text",
+		"stdin mode: \"text\" (piped context) or \"jsonl\" (bidirectional control frames)",
+	)
+	cmd.Flags().StringVar(
+		&opts.outputFormat, "output-format", "text",
+		"stdout mode: \"text\" (final reply), \"json\" (single result envelope), or \"jsonl\" (NDJSON event stream)",
+	)
 	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name for the session")
 	cmd.Flags().StringVar(&opts.model, "model", "", "Model identifier for the session")
-	cmd.Flags().StringVar(&opts.effort, "effort", "", "Reasoning effort level for the session (e.g. low, medium, high, default)")
-	cmd.Flags().StringVar(&opts.mode, "mode", "", "Permission mode for the session (default, accept_edits, plan, ask, auto)")
-	cmd.Flags().StringVar(&opts.sandboxMode, "sandbox", "", "Sandbox isolation backend for new sessions: \"native\" or \"local\"")
+	cmd.Flags().StringVar(
+		&opts.effort, "effort", "",
+		"Reasoning effort level for the session (e.g. low, medium, high, default)",
+	)
+	cmd.Flags().
+		StringVar(&opts.mode, "mode", "", "Permission mode for the session (default, accept_edits, plan, ask, auto)")
+	cmd.Flags().StringVar(
+		&opts.sandboxMode, "sandbox", "",
+		"Sandbox isolation backend for new sessions: \"native\" or \"local\"",
+	)
 	cmd.Flags().StringVar(&opts.sessionID, "session", "", "Existing session ID to resume")
-	cmd.Flags().BoolVarP(&opts.continueLast, "continue", "c", false, "Resume the workspace's most recently updated session")
-	cmd.Flags().BoolVar(&opts.forkSession, "fork", false, "Branch the resumed session (--session or -c) and run on the fork")
+	cmd.Flags().
+		BoolVarP(&opts.continueLast, "continue", "c", false, "Resume the workspace's most recently updated session")
+	cmd.Flags().
+		BoolVar(&opts.forkSession, "fork", false, "Branch the resumed session (--session or -c) and run on the fork")
 	cmd.Flags().StringVar(&opts.title, "title", "", "Session title when creating a new session")
 	cmd.Flags().IntVar(&opts.maxTurns, "max-turns", 0, "Stop the run after this many completed turns (0 = no limit)")
 	cmd.Flags().BoolVar(&opts.ephemeral, "ephemeral", false, "Delete the session after the run settles")
-	cmd.Flags().BoolVar(&opts.force, "force", false, "Force model switch even if the target model drops input modalities active in the resumed session")
+	cmd.Flags().BoolVar(
+		&opts.force, "force", false,
+		"Force model switch even if the target model drops input modalities active in the resumed session",
+	)
 }
 
 func (o *execOptions) toRunOptions(rootOpts *rootOptions, cmd *cobra.Command) (exec.Options, error) {
@@ -55,6 +73,7 @@ func (o *execOptions) toRunOptions(rootOpts *rootOptions, cmd *cobra.Command) (e
 	if err != nil {
 		return exec.Options{}, err
 	}
+
 	sockPath, err := rootOpts.resolveSocket()
 	if err != nil {
 		return exec.Options{}, err
@@ -64,6 +83,7 @@ func (o *execOptions) toRunOptions(rootOpts *rootOptions, cmd *cobra.Command) (e
 	if err != nil {
 		return exec.Options{}, err
 	}
+
 	outputFormat, err := exec.ParseOutputFormat(o.outputFormat)
 	if err != nil {
 		return exec.Options{}, err
@@ -73,12 +93,19 @@ func (o *execOptions) toRunOptions(rootOpts *rootOptions, cmd *cobra.Command) (e
 	if mode != "" && !mode.IsValid() {
 		return exec.Options{}, fmt.Errorf("invalid --mode %q (want default, accept_edits, plan, ask, or auto)", o.mode)
 	}
+
 	sandbox := api.SandboxMode(strings.ToLower(strings.TrimSpace(o.sandboxMode)))
 	if sandbox != "" && !sandbox.IsValid() {
-		return exec.Options{}, fmt.Errorf("invalid --sandbox %q (want %q or %q)", o.sandboxMode, api.SandboxNative, api.SandboxLocal)
+		return exec.Options{}, fmt.Errorf(
+			"invalid --sandbox %q (want %q or %q)",
+			o.sandboxMode,
+			api.SandboxNative,
+			api.SandboxLocal,
+		)
 	}
 
 	var thinking *api.ThinkingSetting
+
 	if effort := strings.ToLower(strings.TrimSpace(o.effort)); effort != "" {
 		if effort == "default" {
 			thinking = &api.ThinkingSetting{Type: "default"}
@@ -110,6 +137,7 @@ func (o *execOptions) toRunOptions(rootOpts *rootOptions, cmd *cobra.Command) (e
 		Stdout: cmd.OutOrStdout(),
 		Stderr: cmd.ErrOrStderr(),
 	}
+
 	return opts, nil
 }
 
@@ -121,10 +149,12 @@ func composeExecPrompt(stdin io.Reader, interactive bool, args []string) (prompt
 	if interactive || stdin == nil {
 		return prompt, "", nil
 	}
+
 	data, rerr := io.ReadAll(stdin)
 	if rerr != nil {
 		return "", "", fmt.Errorf("read stdin: %w", rerr)
 	}
+
 	return prompt, string(data), nil
 }
 
@@ -143,6 +173,7 @@ func newExecCmd(rootOpts *rootOptions) *cobra.Command {
 		},
 	}
 	bindExecFlags(cmd, opts)
+
 	return cmd
 }
 
@@ -162,12 +193,18 @@ type printOptions struct {
 }
 
 func (p *printOptions) bind(cmd *cobra.Command) {
-	cmd.Flags().BoolVarP(&p.active, "print", "p", false, "Run the prompt headlessly and print the result (implies a one-shot `exec`)")
+	cmd.Flags().BoolVarP(
+		&p.active, "print", "p", false,
+		"Run the prompt headlessly and print the result (implies a one-shot `exec`)",
+	)
 	cmd.Flags().StringVar(&p.inputFormat, "input-format", "text", "stdin mode for --print: \"text\" or \"jsonl\"")
-	cmd.Flags().StringVar(&p.outputFormat, "output-format", "text", "stdout mode for --print: \"text\", \"json\", or \"jsonl\"")
-	cmd.Flags().StringVar(&p.effort, "effort", "", "Reasoning effort level for --print (e.g. low, medium, high, default)")
+	cmd.Flags().
+		StringVar(&p.outputFormat, "output-format", "text", "stdout mode for --print: \"text\", \"json\", or \"jsonl\"")
+	cmd.Flags().
+		StringVar(&p.effort, "effort", "", "Reasoning effort level for --print (e.g. low, medium, high, default)")
 	cmd.Flags().StringVar(&p.mode, "mode", "", "Permission mode for --print (default, accept_edits, plan, ask, auto)")
-	cmd.Flags().IntVar(&p.maxTurns, "max-turns", 0, "Stop the --print run after this many completed turns (0 = no limit)")
+	cmd.Flags().
+		IntVar(&p.maxTurns, "max-turns", 0, "Stop the --print run after this many completed turns (0 = no limit)")
 	cmd.Flags().BoolVar(&p.force, "force", false, "Allow the selected model to omit unsupported historical media")
 	cmd.Flags().BoolVar(&p.ephemeral, "ephemeral", false, "Delete the --print session after the run settles")
 }
@@ -191,6 +228,7 @@ func (p *printOptions) runExec(cmd *cobra.Command, rootOpts *rootOptions, replOp
 		ephemeral:    p.ephemeral,
 		force:        p.force,
 	}
+
 	return runExec(cmd, rootOpts, opts, args)
 }
 
@@ -210,6 +248,7 @@ func runExec(cmd *cobra.Command, rootOpts *rootOptions, opts *execOptions, args 
 		prompt = strings.TrimSpace(strings.Join(args, " "))
 	} else {
 		interactive := cmd.InOrStdin() == io.Reader(os.Stdin) && isatty.IsTerminal(os.Stdin.Fd())
+
 		prompt, stdinText, err = composeExecPrompt(cmd.InOrStdin(), interactive, args)
 		if err != nil {
 			return &exec.ExitCodeError{Code: exec.ExitUsage, Err: err}

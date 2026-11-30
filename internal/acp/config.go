@@ -55,6 +55,7 @@ func thoughtValue(s *api.ThinkingSetting) string {
 		if s.Enabled {
 			return "on"
 		}
+
 		return "off"
 	case "effort":
 		return s.Effort
@@ -75,6 +76,7 @@ func configuration(ctx context.Context, c *client.Client, s *api.Session) ([]sdk
 	opts = append(opts, selectOption("mode", "Mode", mode, sdk.SessionConfigOptionCategoryMode, modes))
 
 	levels := []string{"default"}
+
 	if s.Model != nil {
 		for _, cap := range s.Model.Thinking {
 			switch cap.Type {
@@ -114,6 +116,7 @@ func configuration(ctx context.Context, c *client.Client, s *api.Session) ([]sdk
 	}
 
 	var names []string
+
 	for _, agent := range agents {
 		if agent.CanHumanTrigger() {
 			names = append(names, agent.Name)
@@ -148,6 +151,7 @@ func configPatch(id, value string) (cfg api.SessionConfig, err error) {
 		}
 	case "thought_level":
 		t := &api.ThinkingSetting{}
+
 		switch value {
 		case "on", "off":
 			t.Type, t.Enabled = "toggle", value == "on"
@@ -156,6 +160,7 @@ func configPatch(id, value string) (cfg api.SessionConfig, err error) {
 		default:
 			if n, ok := strings.CutPrefix(value, "budget:"); ok {
 				t.Type = "budget"
+
 				t.Budget, err = strconv.Atoi(n)
 				if err != nil || t.Budget <= 0 {
 					return cfg, sdk.NewInvalidParams("invalid thinking budget")

@@ -31,6 +31,7 @@ func TestACPCommandRoundTrip(t *testing.T) {
 			if isTitleGeneratorRequest(req) {
 				return titleResponse(req), nil
 			}
+
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
 					BaseChunk: message.BaseChunk{ID: "provider-id"},
@@ -51,6 +52,7 @@ func TestACPCommandRoundTrip(t *testing.T) {
 
 	in, send := io.Pipe()
 	out, recv := io.Pipe()
+
 	defer func() {
 		_ = in.Close()
 		_ = out.Close()
@@ -136,6 +138,7 @@ func TestACPCommandRoundTrip(t *testing.T) {
 	if err = send.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	select {
 	case err = <-done:
 		if err != nil {
@@ -147,6 +150,7 @@ func TestACPCommandRoundTrip(t *testing.T) {
 
 	seen := map[string]int{}
 	newResponse := false
+
 	for line := range strings.SplitSeq(strings.TrimSpace(frames.String()), "\n") {
 		var f struct {
 			Result  struct{ SessionID sdk.SessionId }
@@ -166,6 +170,7 @@ func TestACPCommandRoundTrip(t *testing.T) {
 		if f.Result.SessionID == id {
 			newResponse = true
 		}
+
 		if f.Params.Update.SessionUpdate == "available_commands_update" && !newResponse {
 			t.Fatal("command notification preceded session/new response")
 		}

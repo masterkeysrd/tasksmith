@@ -17,11 +17,13 @@ import (
 
 func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) trail.Node {
 	id := sub.Config.Model
+
 	var label string
 	if sub.Model != nil {
 		label = sub.Model.Label
 		id = cmp.Or(sub.Model.ID, id, sub.Model.Name)
 	}
+
 	return subagentModelBadge(scheme, label, id)
 }
 
@@ -34,6 +36,7 @@ func subagentModelBadge(scheme *theme.Scheme, label, id string) trail.Node {
 		}
 		label = format.CompactSingleLine(path.Base(id), 24)
 	}
+
 	return renderSuffixSpan(" ["+label+"]", scheme)
 }
 
@@ -42,6 +45,7 @@ func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
 	if scheme == nil {
 		return nil
 	}
+
 	switch strings.ToLower(strings.TrimSpace(agentName)) {
 	case "explore":
 		return scheme.Color.Agent.Subagents.Cyan
@@ -63,6 +67,7 @@ func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
 		h ^= uint32(agentName[i])
 		h *= 16777619
 	}
+
 	return palette[int(h)%len(palette)]
 }
 
@@ -78,7 +83,8 @@ var InvokeAgentToolWidget = trail.FC("InvokeAgentToolWidget", func(props InvokeA
 	input := parseToolInput[api.InvokeAgentInput](tool.Call)
 	output := parseToolOutput[api.InvokeAgentOutput](tool.Response)
 
-	isFailed := status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) || output.Status == "failed"
+	isFailed := status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+		output.Status == "failed"
 	if isFailed {
 		status = store.ToolFailed
 	}
@@ -124,6 +130,7 @@ var InvokeAgentToolWidget = trail.FC("InvokeAgentToolWidget", func(props InvokeA
 	}
 
 	var suffix string
+
 	isWorktree := input.Workspace == "worktree"
 	if output.SessionID != "" && isWorktree {
 		suffix = fmt.Sprintf(" (%s, worktree)", output.SessionID)
@@ -175,6 +182,7 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 		if isDone {
 			verb = "Listed agents"
 		}
+
 		if tool.Response != nil && !tool.Response.IsError {
 			n := len(output.Agents)
 			if n == 1 {
@@ -196,6 +204,7 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 				verb = "Listed models"
 			}
 		}
+
 		if tool.Response != nil && !tool.Response.IsError {
 			n := len(output.Models)
 			if n == 1 {
@@ -210,6 +219,7 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 			verb = "Checked agent"
 		}
 		target = input.SessionID
+
 		if tool.Response != nil && !tool.Response.IsError && output.Status != "" {
 			suffix = fmt.Sprintf(" (%s)", output.Status)
 		}
@@ -219,6 +229,7 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 			verb = "Messaged agent"
 		}
 		target = input.SessionID
+
 		if tool.Response != nil && !tool.Response.IsError && output.Status != "" {
 			suffix = fmt.Sprintf(" (%s)", output.Status)
 		}
@@ -228,6 +239,7 @@ var ManageAgentsToolWidget = trail.FC("ManageAgentsToolWidget", func(props Manag
 			verb = "Killed agent"
 		}
 		target = input.SessionID
+
 		if tool.Response != nil && !tool.Response.IsError && output.Status != "" {
 			suffix = fmt.Sprintf(" (%s)", output.Status)
 		}

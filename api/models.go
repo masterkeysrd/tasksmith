@@ -115,9 +115,11 @@ func (b QuotaBucket) Remaining() float64 {
 	if b.Limit <= 0 {
 		return 0
 	}
+
 	if rem := b.Limit - b.Used; rem > 0 {
 		return rem
 	}
+
 	return 0
 }
 
@@ -144,19 +146,23 @@ func (q ModelQuota) Bottleneck() (QuotaBucket, bool) {
 	if len(q.Buckets) == 0 {
 		return QuotaBucket{}, false
 	}
+
 	best := q.Buckets[0]
 	for _, b := range q.Buckets[1:] {
 		if best.Unlimited && !b.Unlimited {
 			best = b
 			continue
 		}
+
 		if b.Unlimited && !best.Unlimited {
 			continue
 		}
+
 		if b.RemainingFraction < best.RemainingFraction {
 			best = b
 		}
 	}
+
 	return best, true
 }
 

@@ -44,6 +44,7 @@ func New[T any](keyFn func(T) string) *DB[T] {
 		byKey:  make(map[string]T),
 		sorted: nil,
 	})
+
 	return db
 }
 
@@ -65,6 +66,7 @@ func (db *DB[T]) Save(items ...T) {
 	defer db.mu.Unlock()
 
 	cur := db.ptr.Load()
+
 	next := maps.Clone(cur.byKey)
 	for _, item := range items {
 		next[db.keyFn(item)] = item
@@ -81,6 +83,7 @@ func (db *DB[T]) Delete(ids ...string) {
 	defer db.mu.Unlock()
 
 	cur := db.ptr.Load()
+
 	next := maps.Clone(cur.byKey)
 	for _, id := range ids {
 		delete(next, id)
@@ -116,6 +119,7 @@ func (db *DB[T]) WithTxn(fn func(tx *Txn[T]) error) error {
 	}
 
 	db.commitLocked(tx.staged)
+
 	return nil
 }
 
@@ -192,6 +196,7 @@ func (v *View[T]) GetByPrefix(prefix string) (T, error) {
 		if !strings.HasPrefix(key, prefix) {
 			break
 		}
+
 		matches = append(matches, v.state.sorted[i])
 		if len(matches) > 1 {
 			return zero, ErrAmbiguous
@@ -201,6 +206,7 @@ func (v *View[T]) GetByPrefix(prefix string) (T, error) {
 	if len(matches) == 0 {
 		return zero, ErrNotFound
 	}
+
 	return matches[0], nil
 }
 

@@ -69,10 +69,12 @@ type Result struct {
 // Opaque Data payloads are retained as supplied.
 func Static(candidates ...Candidate) Completer {
 	items := cloneCandidates(candidates)
+
 	return func(ctx context.Context, _ Request) ([]Candidate, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+
 		return cloneCandidates(items), nil
 	}
 }
@@ -80,8 +82,10 @@ func Static(candidates ...Candidate) Completer {
 func cloneCandidates(items []Candidate) []Candidate {
 	out := make([]Candidate, len(items))
 	copy(out, items)
+
 	for i := range out {
 		out[i].Aliases = append([]string(nil), out[i].Aliases...)
 	}
+
 	return out
 }

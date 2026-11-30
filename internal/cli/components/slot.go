@@ -16,11 +16,13 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 	st := store.Use()
 	active := store.UseActiveSlot()
 	mode := store.UseMode()
+
 	if active == nil {
 		return nil
 	}
 
 	var child trail.Node
+
 	switch active.Kind {
 	case store.SlotKindTrust:
 		if status, ok := active.Data.(api.WorkspaceStatus); ok {
@@ -58,6 +60,7 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 			origSelect := v.OnSelect
 			v.OnSelect = func(opt uicomponents.Option) {
 				st.RemoveSlot(active.ID)
+
 				if origSelect != nil {
 					origSelect(opt)
 				}
@@ -65,6 +68,7 @@ var Slot = trail.SimpleFC("Slot", func() trail.Node {
 			origCancel := v.OnCancel
 			v.OnCancel = func() {
 				st.RemoveSlot(active.ID)
+
 				if origCancel != nil {
 					origCancel()
 				}

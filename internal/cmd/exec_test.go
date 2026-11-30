@@ -26,7 +26,9 @@ import (
 // model (the fake gateway answers any model ID).
 func execWorkspace(t *testing.T, wsDir string) {
 	t.Helper()
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: exec-test\nspec:\n  defaultProvider: fake\n  defaultModels:\n    completion: fake-default-model\n---\n"
+
+	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: exec-test\n" +
+		"spec:\n  defaultProvider: fake\n  defaultModels:\n    completion: fake-default-model\n---\n"
 	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write WORKSPACE.md: %v", err)
 	}
@@ -56,6 +58,7 @@ func runExecCLIReader(t *testing.T, sock, ws string, stdin io.Reader, args ...st
 	defer cancel()
 
 	err := cmd.ExecuteContext(ctx)
+
 	return outBuf.String(), errBuf.String(), exec.ExitCode(err)
 }
 
@@ -64,6 +67,7 @@ func TestPrintForceFlag(t *testing.T) {
 	if err := cmd.ParseFlags([]string{"-p", "--model", "example", "--force"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if force, err := cmd.Flags().GetBool("force"); err != nil || !force {
 		t.Fatalf("force = %t: %v", force, err)
 	}
@@ -72,22 +76,28 @@ func TestPrintForceFlag(t *testing.T) {
 func decodeFrames[T any](t *testing.T, raw string) []T {
 	t.Helper()
 	var frames []T
+
 	for line := range strings.SplitSeq(strings.TrimSpace(raw), "\n") {
 		if line == "" {
 			continue
 		}
+
 		var f T
 		if err := json.Unmarshal([]byte(line), &f); err != nil {
 			t.Fatalf("decode frame %q: %v", line, err)
 		}
 		frames = append(frames, f)
 	}
+
 	return frames
 }
 
 func isTitleGeneratorRequest(req *llm.Request) bool {
 	return len(req.Messages) > 0 &&
-		strings.Contains(req.Messages[0].GetContent().Text(), "You will generate a short title based on the first message")
+		strings.Contains(
+			req.Messages[0].GetContent().Text(),
+			"You will generate a short title based on the first message",
+		)
 }
 
 func titleResponse(req *llm.Request) llm.StreamResponse {
@@ -108,6 +118,7 @@ func TestExecCommandTextOutput(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want %d", code, errOut, exec.ExitOK)
 	}
+
 	if got := strings.TrimSpace(out); got != "Hello from the Brain Daemon!" {
 		t.Fatalf("stdout = %q, want the fake provider reply", got)
 	}
@@ -122,6 +133,7 @@ func TestExecCommandPipedStdinBecomesContext(t *testing.T) {
 		if isTitleGeneratorRequest(req) {
 			return titleResponse(req), nil
 		}
+
 		var texts []string
 		for _, m := range req.Messages {
 			texts = append(texts, m.GetContent().Text())
@@ -129,6 +141,7 @@ func TestExecCommandPipedStdinBecomesContext(t *testing.T) {
 		mu.Lock()
 		seen = texts
 		mu.Unlock()
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
 				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
@@ -144,12 +157,14 @@ func TestExecCommandPipedStdinBecomesContext(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "ok" {
 		t.Fatalf("stdout = %q", out)
 	}
 	mu.Lock()
 	joined := strings.Join(seen, "\n")
 	mu.Unlock()
+
 	if !strings.Contains(joined, "diff --git a/x b/x") || !strings.Contains(joined, "review this") {
 		t.Fatalf("prompt or piped context missing from model request:\n%s", joined)
 	}
@@ -167,12 +182,15 @@ func TestExecCommandJSONEnvelope(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &res); err != nil {
 		t.Fatalf("stdout is not one JSON envelope: %v\n%s", err, out)
 	}
+
 	if res.Status != api.ExecResultCompleted {
 		t.Fatalf("status = %q, want completed", res.Status)
 	}
+
 	if res.Text != "Hello from the Brain Daemon!" {
 		t.Fatalf("text = %q", res.Text)
 	}
+
 	if res.SessionID == "" {
 		t.Fatal("session_id must name the run's session")
 	}
@@ -193,22 +211,27 @@ func TestExecCommandJSONLStream(t *testing.T) {
 		Text      string          `json:"text"`
 		Payload   json.RawMessage `json:"payload"`
 	}
+
 	frames := decodeFrames[frame](t, out)
 	if len(frames) < 3 {
 		t.Fatalf("expected header + events + result, got %d frames:\n%s", len(frames), out)
 	}
+
 	if frames[0].Type != api.ExecHeaderType || frames[0].SessionID == "" {
 		t.Fatalf("first frame must be the session header, got %+v", frames[0])
 	}
+
 	last := frames[len(frames)-1]
 	if last.Type != api.ExecResultType || last.Status != api.ExecResultCompleted {
 		t.Fatalf("last frame must be the completed result frame, got %+v", last)
 	}
+
 	if last.Text != "Hello from the Brain Daemon!" {
 		t.Fatalf("result text = %q", last.Text)
 	}
 
 	var sawChunk, sawCompleted bool
+
 	for _, f := range frames[1 : len(frames)-1] {
 		switch f.Type {
 		case string(api.EventChunk):
@@ -217,8 +240,13 @@ func TestExecCommandJSONLStream(t *testing.T) {
 			sawCompleted = true
 		}
 	}
+
 	if !sawChunk || !sawCompleted {
-		t.Fatalf("stream must carry verbatim chunk and completed events (chunk=%v completed=%v)", sawChunk, sawCompleted)
+		t.Fatalf(
+			"stream must carry verbatim chunk and completed events (chunk=%v completed=%v)",
+			sawChunk,
+			sawCompleted,
+		)
 	}
 }
 
@@ -231,6 +259,7 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 		if isTitleGeneratorRequest(req) {
 			return titleResponse(req), nil
 		}
+
 		var texts []string
 		for _, m := range req.Messages {
 			texts = append(texts, m.GetContent().Text())
@@ -238,6 +267,7 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 		mu.Lock()
 		lastRequest = strings.Join(texts, "\n")
 		mu.Unlock()
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
 				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
@@ -255,6 +285,7 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 		{Type: api.ExecInputClose},
 	}
 	var stdin strings.Builder
+
 	for _, f := range frames {
 		data, err := json.Marshal(f)
 		if err != nil {
@@ -264,7 +295,16 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 		stdin.WriteByte('\n')
 	}
 
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, stdin.String(), "--input-format", "jsonl", "--output-format", "jsonl")
+	out, errOut, code := runExecCLI(
+		t,
+		sockPath,
+		wsDir,
+		stdin.String(),
+		"--input-format",
+		"jsonl",
+		"--output-format",
+		"jsonl",
+	)
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
@@ -273,21 +313,25 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 		Type   string `json:"type"`
 		Status string `json:"status"`
 	}
+
 	got := decodeFrames[frame](t, out)
 	if len(got) == 0 || got[0].Type != api.ExecHeaderType {
 		t.Fatalf("missing header frame in:\n%s", out)
 	}
+
 	last := got[len(got)-1]
 	if last.Status != api.ExecResultCompleted {
 		t.Fatalf("terminal status = %q, want completed", last.Status)
 	}
 
 	var completed int
+
 	for _, f := range got {
 		if f.Type == string(api.EventCompleted) {
 			completed++
 		}
 	}
+
 	if completed < 1 {
 		t.Fatalf("stream must carry completed events:\n%s", out)
 	}
@@ -296,6 +340,7 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 	mu.Lock()
 	gotRequest := lastRequest
 	mu.Unlock()
+
 	if !strings.Contains(gotRequest, "first") || !strings.Contains(gotRequest, "second") {
 		t.Fatalf("both sends must reach the model, last request:\n%s", gotRequest)
 	}
@@ -309,6 +354,7 @@ func TestExecCommandMaxTurnsStopsBidiRun(t *testing.T) {
 	// io.Pipe write blocks until the run reads, so feed it from a goroutine.
 	pipeR, pipeW := io.Pipe()
 	t.Cleanup(func() { _ = pipeW.Close() })
+
 	go func() {
 		data, err := json.Marshal(api.ExecInputFrame{Type: api.ExecInputSend, Content: "bounded"})
 		if err != nil {
@@ -327,6 +373,7 @@ func TestExecCommandMaxTurnsStopsBidiRun(t *testing.T) {
 		Status string `json:"status"`
 	}
 	got := decodeFrames[frame](t, out)
+
 	last := got[len(got)-1]
 	if last.Status != api.ExecResultCompleted {
 		t.Fatalf("terminal status = %q, want completed:\n%s", last.Status, out)
@@ -340,6 +387,7 @@ func TestExecCommandLocalSlashModel(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if !strings.Contains(out, api.ExecCommandResultType) || !strings.Contains(out, "\"/model\"") {
 		t.Fatalf("expected a command_result frame for /model in:\n%s", out)
 	}
@@ -356,6 +404,7 @@ func TestExecCommandPlainPromptStartingWithCommandWordReachesModel(t *testing.T)
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "Hello from the Brain Daemon!" {
 		t.Fatalf("plain prompt starting with 'help' hijacked locally: %q", out)
 	}
@@ -368,9 +417,11 @@ func TestExecCommandFailedLocalSlashExitsNonZeroOnce(t *testing.T) {
 	if code != exec.ExitError {
 		t.Fatalf("exit code = %d (stderr=%q), want %d", code, errOut, exec.ExitError)
 	}
+
 	if count := strings.Count(out, `"type":"command_result"`); count != 1 {
 		t.Fatalf("command_result count = %d, want 1:\n%s", count, out)
 	}
+
 	if !strings.Contains(out, `"type":"result"`) {
 		t.Fatalf("expected terminal result frame on failure:\n%s", out)
 	}
@@ -383,9 +434,11 @@ func TestExecCommandUnknownSlashExitsFailed(t *testing.T) {
 	if code == exec.ExitOK {
 		t.Fatalf("unknown slash command must fail (stdout=%q)", out)
 	}
+
 	if code != exec.ExitError {
 		t.Fatalf("exit code = %d, want %d (stderr=%q)", code, exec.ExitError, errOut)
 	}
+
 	if !strings.Contains(errOut, "unknown slash command") {
 		t.Fatalf("stderr must name the failure: %q", errOut)
 	}
@@ -396,6 +449,7 @@ func TestExecCommandNeedsInputGuard(t *testing.T) {
 		if isTitleGeneratorRequest(req) {
 			return titleResponse(req), nil
 		}
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
 				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
@@ -416,6 +470,7 @@ func TestExecCommandNeedsInputGuard(t *testing.T) {
 	if code != exec.ExitNeedsInput {
 		t.Fatalf("exit code = %d (stderr=%q stdout=%q), want %d", code, errOut, out, exec.ExitNeedsInput)
 	}
+
 	if !strings.Contains(errOut, "cannot answer") {
 		t.Fatalf("stderr must explain the guard: %q", errOut)
 	}
@@ -431,21 +486,34 @@ func TestExecGrillMeNeedsInput(t *testing.T) {
 		if isTitleGeneratorRequest(req) {
 			return titleResponse(req), nil
 		}
+
 		for _, m := range req.Messages {
-			if text := m.GetContent().Text(); strings.Contains(text, topic) && strings.Contains(text, "Interview in dependency order") {
+			if text := m.GetContent().
+				Text(); strings.Contains(text, topic) &&
+				strings.Contains(text, "Interview in dependency order") {
 				mu.Lock()
 				sawTopicPrompt = true
 				mu.Unlock()
+
 				break
 			}
 		}
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
 				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
 				Model:     req.Model,
-				Content: []message.Block{&message.ToolCall{ID: "tc-interview", Name: "ask_question", Args: map[string]any{
-					"questions": []map[string]any{{"type": "text", "question": "What should be retried?", "description": "Choose which failures can be retried safely."}},
-				}}},
+				Content: []message.Block{
+					&message.ToolCall{ID: "tc-interview", Name: "ask_question", Args: map[string]any{
+						"questions": []map[string]any{
+							{
+								"type":        "text",
+								"question":    "What should be retried?",
+								"description": "Choose which failures can be retried safely.",
+							},
+						},
+					}},
+				},
 				Done: true,
 			}, nil)
 		}, nil
@@ -453,12 +521,19 @@ func TestExecGrillMeNeedsInput(t *testing.T) {
 	_, sockPath, wsDir := setupCLITestDaemon(t, prov)
 
 	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "/grill-me "+topic)
-	if code != exec.ExitNeedsInput || !strings.Contains(errOut, "1 question(s)") || !strings.Contains(errOut, "--input-format jsonl") {
-		t.Fatalf("exit code = %d (stderr=%q stdout=%q), want needs_input with question and JSONL guidance", code, errOut, out)
+	if code != exec.ExitNeedsInput || !strings.Contains(errOut, "1 question(s)") ||
+		!strings.Contains(errOut, "--input-format jsonl") {
+		t.Fatalf(
+			"exit code = %d (stderr=%q stdout=%q), want needs_input with question and JSONL guidance",
+			code,
+			errOut,
+			out,
+		)
 	}
 	mu.Lock()
 	found := sawTopicPrompt
 	mu.Unlock()
+
 	if !found {
 		t.Error("exec did not forward the interview topic to the built-in command")
 	}
@@ -471,6 +546,7 @@ func TestExecCommandResumeSessionFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	sess, err := c.CreateSession(context.Background(), api.CreateSessionRequest{Title: "resumed"})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -480,13 +556,16 @@ func TestExecCommandResumeSessionFlag(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "Hello from the Brain Daemon!" {
 		t.Fatalf("stdout = %q", out)
 	}
+
 	back, err := c.GetSession(context.Background(), sess.ID)
 	if err != nil {
 		t.Fatalf("GetSession: %v", err)
 	}
+
 	if back.Status != api.StatusIdle {
 		t.Fatalf("resumed session status = %q, want idle", back.Status)
 	}
@@ -499,6 +578,7 @@ func TestExecCommandForkFlagBranchesSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	source, err := c.CreateSession(context.Background(), api.CreateSessionRequest{
 		Title:  "source",
 		Config: api.SessionConfig{Model: "fake/fake-default-model"},
@@ -507,14 +587,27 @@ func TestExecCommandForkFlagBranchesSession(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "--session", source.ID, "--fork", "--output-format", "json", "hello")
+	out, errOut, code := runExecCLI(
+		t,
+		sockPath,
+		wsDir,
+		"",
+		"--session",
+		source.ID,
+		"--fork",
+		"--output-format",
+		"json",
+		"hello",
+	)
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	var res api.ExecResult
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &res); err != nil {
 		t.Fatalf("decode result: %v", err)
 	}
+
 	if res.SessionID == source.ID {
 		t.Fatalf("--fork must run on a branch, got source session %q", res.SessionID)
 	}
@@ -523,13 +616,16 @@ func TestExecCommandForkFlagBranchesSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSession(fork): %v", err)
 	}
+
 	if fork.ForkedFrom != source.ID {
 		t.Fatalf("fork forked_from = %q, want source %q", fork.ForkedFrom, source.ID)
 	}
+
 	back, err := c.GetSession(context.Background(), source.ID)
 	if err != nil {
 		t.Fatalf("GetSession(source): %v", err)
 	}
+
 	if back.Status != api.StatusIdle {
 		t.Fatalf("source session status = %q after fork run, want idle", back.Status)
 	}
@@ -542,6 +638,7 @@ func TestExecCommandForkFlagWithoutSessionIsUsageError(t *testing.T) {
 	if code != exec.ExitUsage {
 		t.Fatalf("exit code = %d (stderr=%q), want usage error", code, errOut)
 	}
+
 	if !strings.Contains(errOut, "--fork") {
 		t.Fatalf("stderr = %q, want it to name --fork", errOut)
 	}
@@ -554,6 +651,7 @@ func TestExecCommandEphemeralDeletesSession(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	var res api.ExecResult
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &res); err != nil {
 		t.Fatalf("decode result: %v", err)
@@ -563,6 +661,7 @@ func TestExecCommandEphemeralDeletesSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
+
 	if _, err := c.GetSession(context.Background(), res.SessionID); err == nil {
 		t.Fatal("ephemeral session must be deleted after the run")
 	}
@@ -572,11 +671,24 @@ func TestRootPrintShorthand(t *testing.T) {
 	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
 	execWorkspace(t, wsDir)
 
-	out, errOut, err := execCLI(t, "", "-p", "--socket", sockPath, "-w", wsDir, "--model", "fake/fake-default-model", "hello")
+	out, errOut, err := execCLI(
+		t,
+		"",
+		"-p",
+		"--socket",
+		sockPath,
+		"-w",
+		wsDir,
+		"--model",
+		"fake/fake-default-model",
+		"hello",
+	)
+
 	code := exec.ExitCode(err)
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "Hello from the Brain Daemon!" {
 		t.Fatalf("stdout = %q", out)
 	}
@@ -591,16 +703,20 @@ func TestRootWithoutPrintStillRejectsUnknownCommand(t *testing.T) {
 
 func TestExecExitCodeErrorUnwrap(t *testing.T) {
 	inner := errors.New("boom")
+
 	err := &exec.ExitCodeError{Code: exec.ExitNeedsInput, Err: inner}
 	if exec.ExitCode(err) != exec.ExitNeedsInput {
 		t.Fatalf("ExitCode = %d, want %d", exec.ExitCode(err), exec.ExitNeedsInput)
 	}
+
 	if !errors.Is(err, inner) {
 		t.Fatal("ExitCodeError must unwrap to its cause")
 	}
+
 	if exec.ExitCode(nil) != exec.ExitOK {
 		t.Fatal("nil error must map to exit code 0")
 	}
+
 	if exec.ExitCode(errors.New("other")) != exec.ExitError {
 		t.Fatal("generic errors must map to exit code 1")
 	}
@@ -615,6 +731,7 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 		if isTitleGeneratorRequest(req) {
 			return titleResponse(req), nil
 		}
+
 		var parts []string
 		for _, m := range req.Messages {
 			parts = append(parts, m.GetContent().Text())
@@ -622,6 +739,7 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 		mu.Lock()
 		requests = append(requests, strings.Join(parts, "\n"))
 		mu.Unlock()
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
 				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
@@ -633,10 +751,19 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 	}}
 	_, sockPath, wsDir := setupCLITestDaemon(t, prov)
 
-	if err := os.WriteFile(filepath.Join(wsDir, "notes.txt"), []byte("ATTACHED_PROMPT_FILE_CONTENT\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(wsDir, "notes.txt"),
+		[]byte("ATTACHED_PROMPT_FILE_CONTENT\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(wsDir, "ignored.txt"), []byte("PIPED_STDIN_MUST_NOT_ATTACH\n"), 0o644); err != nil {
+
+	if err := os.WriteFile(
+		filepath.Join(wsDir, "ignored.txt"),
+		[]byte("PIPED_STDIN_MUST_NOT_ATTACH\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -644,11 +771,13 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "reviewed" {
 		t.Fatalf("stdout = %q", out)
 	}
 	mu.Lock()
 	var seenRequest string
+
 	for _, r := range requests {
 		if strings.Contains(r, "Check @notes.txt") {
 			seenRequest = r
@@ -656,12 +785,15 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 		}
 	}
 	mu.Unlock()
+
 	if seenRequest == "" {
 		t.Fatal("expected user-turn model request containing \"Check @notes.txt\"")
 	}
+
 	if !strings.Contains(seenRequest, "ATTACHED_PROMPT_FILE_CONTENT") {
 		t.Fatalf("expected @notes.txt from prompt argument to be attached, got:\n%s", seenRequest)
 	}
+
 	if strings.Contains(seenRequest, "PIPED_STDIN_MUST_NOT_ATTACH") {
 		t.Fatalf("piped stdin @mention must never be expanded as an attachment:\n%s", seenRequest)
 	}
@@ -674,6 +806,7 @@ func TestExecCommandBangShellPrintsOutput(t *testing.T) {
 	if code != exec.ExitOK {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
+
 	if strings.TrimSpace(out) != "shell-ok" {
 		t.Fatalf("text stdout = %q, want 'shell-ok'", out)
 	}
@@ -682,10 +815,12 @@ func TestExecCommandBangShellPrintsOutput(t *testing.T) {
 	if jsonCode != exec.ExitOK {
 		t.Fatalf("json exit code = %d (stderr=%q), want ok", jsonCode, jsonErr)
 	}
+
 	var res api.ExecResult
 	if err := json.Unmarshal([]byte(strings.TrimSpace(jsonOut)), &res); err != nil {
 		t.Fatalf("decode json result: %v", err)
 	}
+
 	if res.Text != "shell-json" {
 		t.Fatalf("json result text = %q, want 'shell-json'", res.Text)
 	}
@@ -699,6 +834,7 @@ func TestExecCommandStructuredDataOnLocalCommands(t *testing.T) {
 		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
 	}
 	var sawUsageData bool
+
 	for _, f := range decodeFrames[map[string]any](t, out) {
 		if f["type"] == api.ExecCommandResultType && f["command"] == "/usage" {
 			if _, ok := f["data"].(map[string]any); ok {
@@ -706,6 +842,7 @@ func TestExecCommandStructuredDataOnLocalCommands(t *testing.T) {
 			}
 		}
 	}
+
 	if !sawUsageData {
 		t.Fatalf("expected structured data on /usage command_result:\n%s", out)
 	}
@@ -729,6 +866,7 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 		calls++
 		callNum := calls
 		callsMu.Unlock()
+
 		return func(yield func(message.AssistantChunk, error) bool) {
 			if callNum == 1 {
 				// First call runs inside the forked /deploy subagent and triggers a gated write.
@@ -743,6 +881,7 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 					},
 					Done: true,
 				}, nil)
+
 				return
 			}
 			yield(message.AssistantChunk{
@@ -760,7 +899,9 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 	if err := os.MkdirAll(cmdDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmdManifest := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: deploy\nspec:\n  description: Deploy via subagent\n  context: clean\n---\nWrite sub-deployed.txt now.\n"
+
+	cmdManifest := "---\napiVersion: warp/v1alpha1\nkind: Command\nmetadata:\n  name: deploy\n" +
+		"spec:\n  description: Deploy via subagent\n  context: clean\n---\nWrite sub-deployed.txt now.\n"
 	if err := os.WriteFile(filepath.Join(cmdDir, "deploy.command.md"), []byte(cmdManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -774,6 +915,7 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 
 	var createdSubagent *api.Session
 	var sawSubPerm bool
+
 	driverDone := make(chan struct{})
 	go func() {
 		defer close(driverDone)
@@ -787,6 +929,7 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 				return
 			}
 			var typ string
+
 			_ = json.Unmarshal(raw["type"], &typ)
 			switch typ {
 			case api.ExecHeaderType:
@@ -847,16 +990,26 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 	if code := exec.ExitCode(runErr); code != exec.ExitOK {
 		t.Fatalf("exit code = %d (err=%v stderr=%q), want ok", code, runErr, errBuf.String())
 	}
+
 	if createdSubagent == nil {
 		t.Fatal("expected session_created frame for child subagent")
 	}
+
 	const wantModel = "fake/fake-default-model"
-	if createdSubagent.Config.Model != wantModel || createdSubagent.Model == nil || createdSubagent.Model.ID != wantModel {
-		t.Fatalf("child frame config model = %q, resolved model = %+v; want %q", createdSubagent.Config.Model, createdSubagent.Model, wantModel)
+	if createdSubagent.Config.Model != wantModel || createdSubagent.Model == nil ||
+		createdSubagent.Model.ID != wantModel {
+		t.Fatalf(
+			"child frame config model = %q, resolved model = %+v; want %q",
+			createdSubagent.Config.Model,
+			createdSubagent.Model,
+			wantModel,
+		)
 	}
+
 	if !sawSubPerm {
 		t.Fatal("expected permission_requested frame keyed by child subagent session_id")
 	}
+
 	gotFile, err := os.ReadFile(filepath.Join(wsDir, "sub-deployed.txt"))
 	if err != nil || string(gotFile) != "approved-from-bidi\n" {
 		t.Fatalf("sub-deployed.txt = %q (err=%v), want approved write", string(gotFile), err)
@@ -893,12 +1046,14 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 						return titleResponse(req), nil
 					}
 					hasToolResult := false
+
 					for _, m := range req.Messages {
 						if _, ok := m.(*message.Tool); ok {
 							hasToolResult = true
 							break
 						}
 					}
+
 					return func(yield func(message.AssistantChunk, error) bool) {
 						if !hasToolResult {
 							yield(message.AssistantChunk{
@@ -913,6 +1068,7 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 								},
 								Done: true,
 							}, nil)
+
 							return
 						}
 						yield(message.AssistantChunk{
@@ -962,19 +1118,33 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 				},
 			}
 			_, sockPath, wsDir := setupCLITestDaemon(t, prov)
+
 			targetFile := filepath.Join(wsDir, "obsolete.txt")
 			if err := os.WriteFile(targetFile, []byte("delete me"), 0o644); err != nil {
 				t.Fatalf("write target file: %v", err)
 			}
+
 			provDir := filepath.Join(wsDir, ".agents", "providers")
 			if err := os.MkdirAll(provDir, 0o755); err != nil {
 				t.Fatalf("mkdir providers: %v", err)
 			}
-			provManifest := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: fake\nspec:\n  type: ollama\n  models:\n    - id: fake-default-model\n      capabilities:\n        completion: true\n    - id: fake-decision-model\n      capabilities:\n        decision: true\n        structuredOutput: true\n---\n"
-			if err := os.WriteFile(filepath.Join(provDir, "fake.provider.yaml"), []byte(provManifest), 0o644); err != nil {
+
+			provManifest := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: fake\n" +
+				"spec:\n  type: ollama\n  models:\n" +
+				"    - id: fake-default-model\n      capabilities:\n        completion: true\n" +
+				"    - id: fake-decision-model\n      capabilities:\n" +
+				"        decision: true\n        structuredOutput: true\n---\n"
+			if err := os.WriteFile(
+				filepath.Join(provDir, "fake.provider.yaml"),
+				[]byte(provManifest),
+				0o644,
+			); err != nil {
 				t.Fatalf("write fake.provider.yaml: %v", err)
 			}
-			manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: exec-auto-test\nspec:\n  defaultProvider: fake\n  defaultModels:\n    completion: fake-default-model\n    decision: fake-decision-model\n---\n"
+
+			manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: exec-auto-test\n" +
+				"spec:\n  defaultProvider: fake\n  defaultModels:\n" +
+				"    completion: fake-default-model\n    decision: fake-decision-model\n---\n"
 			if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
 				t.Fatalf("write WORKSPACE.md: %v", err)
 			}
@@ -991,43 +1161,66 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 				"--output-format", "jsonl",
 				"delete obsolete.txt",
 			})
+
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
 			err := cmd.ExecuteContext(ctx)
 			if code := exec.ExitCode(err); code != tc.wantExit {
-				t.Fatalf("exit code = %d (err=%v stderr=%q), want %d\nout=%s", code, err, errBuf.String(), tc.wantExit, outBuf.String())
+				t.Fatalf(
+					"exit code = %d (err=%v stderr=%q), want %d\nout=%s",
+					code,
+					err,
+					errBuf.String(),
+					tc.wantExit,
+					outBuf.String(),
+				)
 			}
 
 			_, statErr := os.Stat(targetFile)
 			if tc.wantDeleted && !os.IsNotExist(statErr) {
 				t.Fatalf("expected obsolete.txt deleted after approve_once, stat err = %v", statErr)
 			}
+
 			if !tc.wantDeleted && statErr != nil {
 				t.Fatalf("expected obsolete.txt preserved on deferral, stat err = %v", statErr)
 			}
 
 			frames := decodeFrames[map[string]json.RawMessage](t, outBuf.String())
 			var sawPermReviewRecord, sawToolReviewReceipt bool
+
 			for _, f := range frames {
 				var typ string
+
 				_ = json.Unmarshal(f["type"], &typ)
 				if typ != string(api.EventEntryAdded) {
 					continue
 				}
+
 				var payload api.EntryAddedEvent
 				if json.Unmarshal(f["payload"], &payload) != nil {
 					continue
 				}
-				if payload.Entry.Kind == api.TimelineKindPermission && payload.Entry.Permission != nil && payload.Entry.Permission.Review != nil {
+
+				if payload.Entry.Kind == api.TimelineKindPermission && payload.Entry.Permission != nil &&
+					payload.Entry.Permission.Review != nil {
 					sawPermReviewRecord = true
 				}
-				if payload.Entry.Kind == api.TimelineKindMessage && payload.Entry.Message != nil && payload.Entry.Message.Role == api.RoleTool && payload.Entry.Message.PermissionReview != nil {
+
+				if payload.Entry.Kind == api.TimelineKindMessage && payload.Entry.Message != nil &&
+					payload.Entry.Message.Role == api.RoleTool &&
+					payload.Entry.Message.PermissionReview != nil {
 					sawToolReviewReceipt = true
 				}
 			}
+
 			if tc.wantDeleted && (!sawPermReviewRecord || !sawToolReviewReceipt) {
-				t.Fatalf("missing wire permission review receipts (perm=%v tool=%v) in:\n%s", sawPermReviewRecord, sawToolReviewReceipt, outBuf.String())
+				t.Fatalf(
+					"missing wire permission review receipts (perm=%v tool=%v) in:\n%s",
+					sawPermReviewRecord,
+					sawToolReviewReceipt,
+					outBuf.String(),
+				)
 			}
 		})
 	}

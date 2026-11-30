@@ -62,6 +62,7 @@ func IsRateLimited(err error) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -87,6 +88,7 @@ func enrichRateLimit(ctx context.Context, err error, readQuota quotaReader) erro
 	if fact == "" || strings.Contains(err.Error(), fact) {
 		return err
 	}
+
 	return fmt.Errorf("%w · %s", err, fact)
 }
 
@@ -101,6 +103,7 @@ func quotaFacts(q api.ModelQuota, now time.Time) string {
 	if !ok || bottleneck.Unlimited {
 		return ""
 	}
+
 	pct := int(bottleneck.RemainingFraction * 100)
 	if pct >= 100 {
 		return ""
@@ -109,6 +112,7 @@ func quotaFacts(q api.ModelQuota, now time.Time) string {
 
 	multi := len(q.Buckets) > 1
 	var parts []string
+
 	head := fmt.Sprintf("%d%% quota remaining", pct)
 	if multi && bottleneck.ID != "" {
 		head = fmt.Sprintf("%s: %s", bottleneck.ID, head)
@@ -117,6 +121,7 @@ func quotaFacts(q api.ModelQuota, now time.Time) string {
 
 	if bottleneck.ResetAt != nil && !bottleneck.ResetAt.IsZero() {
 		reset := bottleneck.ResetAt.Local()
+
 		when := "resets at " + reset.Format("15:04")
 		if until := reset.Sub(now); until > 0 {
 			when = "resets in " + format.Duration(until, format.Compact()) + " at " + reset.Format("15:04")
@@ -129,16 +134,19 @@ func quotaFacts(q api.ModelQuota, now time.Time) string {
 			if b.ID == bottleneck.ID || b.Unlimited {
 				continue
 			}
+
 			bpct := int(b.RemainingFraction * 100)
 			if bpct >= 100 {
 				continue
 			}
+
 			bpct = max(bpct, 0)
 			if b.ID != "" {
 				parts = append(parts, fmt.Sprintf("%s: %d%% remaining", b.ID, bpct))
 			}
 		}
 	}
+
 	return strings.Join(parts, " · ")
 }
 
@@ -148,6 +156,7 @@ func (g *gatewayImpl) quotaReaderFor(m models.Model) quotaReader {
 		if !g.QuotaCapable(m) {
 			return nil, nil
 		}
+
 		return g.Quota(ctx, m)
 	}
 }

@@ -24,6 +24,7 @@ func (t *webFetchTool) Prepare(ctx context.Context, in api.WebFetchInput) (*tool
 	if err != nil {
 		return nil, err
 	}
+
 	return &tools.Plan{
 		ToolName: ToolWebFetch,
 		Action:   api.ActionNet,
@@ -43,10 +44,13 @@ func (t *webFetchTool) Execute(ctx context.Context, in api.WebFetchInput) (api.W
 	if err != nil {
 		return api.WebFetchOutput{}, err
 	}
+
 	text := tools.Spill(ctx, res.Text)
 	if res.Truncated {
-		text += "\n\nThe remote response body was truncated at the fetch limit. The omitted bytes cannot be recovered from the spill file."
+		text += "\n\nThe remote response body was truncated at the fetch limit. The omitted bytes cannot " +
+			"be recovered from the spill file."
 	}
+
 	return api.WebFetchOutput{
 		URL:         res.URL,
 		StatusCode:  res.StatusCode,
@@ -72,10 +76,12 @@ func (t *downloadTool) Prepare(ctx context.Context, in api.DownloadInput) (*tool
 	if err != nil {
 		return nil, err
 	}
+
 	safety := api.SafetyUnknown
 	if _, evalSafety := t.guard.EvaluatePath(res.Path, api.ActionWrite); evalSafety == api.SafetyUnsafe {
 		safety = api.SafetyUnsafe
 	}
+
 	return withPathPosture(t.guard, &tools.Plan{
 		ToolName: ToolDownload,
 		Action:   api.ActionWrite,
@@ -92,6 +98,7 @@ func (t *downloadTool) Execute(ctx context.Context, in api.DownloadInput) (api.D
 	if in.TimeoutMs > 0 {
 		timeout = time.Duration(in.TimeoutMs) * time.Millisecond
 	}
+
 	res, err := t.std.Download(ctx, std.DownloadRequest{
 		URL:      in.URL,
 		Path:     in.Path,
@@ -104,6 +111,7 @@ func (t *downloadTool) Execute(ctx context.Context, in api.DownloadInput) (api.D
 	if err != nil {
 		return api.DownloadOutput{}, err
 	}
+
 	return api.DownloadOutput{
 		URL:          res.URL,
 		Path:         res.Path,
@@ -133,6 +141,7 @@ func (t *webSearchTool) Prepare(ctx context.Context, in api.WebSearchInput) (*to
 	if err != nil {
 		return nil, err
 	}
+
 	return &tools.Plan{
 		ToolName: ToolWebSearch,
 		Action:   api.ActionNet,
@@ -153,6 +162,7 @@ func (t *webSearchTool) Execute(ctx context.Context, in api.WebSearchInput) (api
 	if err != nil {
 		return api.WebSearchOutput{}, err
 	}
+
 	results := make([]api.WebSearchResult, 0, len(res.Hits))
 	for _, hit := range res.Hits {
 		results = append(results, api.WebSearchResult{
@@ -161,6 +171,7 @@ func (t *webSearchTool) Execute(ctx context.Context, in api.WebSearchInput) (api
 			Snippet: hit.Snippet,
 		})
 	}
+
 	return api.WebSearchOutput{
 		Query:     res.Query,
 		Results:   results,

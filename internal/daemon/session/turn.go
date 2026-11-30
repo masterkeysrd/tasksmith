@@ -42,6 +42,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 
 	s.forkMu.RLock()
 	defer s.forkMu.RUnlock()
+
 	if s.IsClosing() {
 		return context.Canceled
 	}
@@ -50,15 +51,20 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	if id != "" && (req.Question != nil || req.Decision != nil) {
 		return fmt.Errorf("%w: cannot combine question/decision with id", ErrInvalidConfig)
 	}
+
 	if id != "" && req.PlanReview != nil {
 		return fmt.Errorf("%w: cannot combine plan review decision with id", ErrInvalidConfig)
 	}
+
 	if id != "" && !uuid.Validate(id) {
 		return fmt.Errorf("%w: invalid message id %q", ErrInvalidConfig, id)
 	}
 
 	if req.Compact != nil {
-		if req.Question != nil || req.Decision != nil || req.PlanReview != nil || strings.TrimSpace(req.Content) != "" || len(req.Blocks) > 0 || strings.TrimSpace(req.Command) != "" {
+		if req.Question != nil || req.Decision != nil || req.PlanReview != nil ||
+			strings.TrimSpace(req.Content) != "" ||
+			len(req.Blocks) > 0 ||
+			strings.TrimSpace(req.Command) != "" {
 			return fmt.Errorf("%w: cannot combine compaction request with other input", ErrInvalidConfig)
 		}
 		s.Lock()
@@ -67,22 +73,28 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 			return ErrSessionRunning
 		}
 		s.Unlock()
+
 		return s.startTurn(harness.Input{Compact: req.Compact})
 	}
 
 	if req.Question != nil {
-		if req.Decision != nil || req.PlanReview != nil || strings.TrimSpace(req.Content) != "" || len(req.Blocks) > 0 || strings.TrimSpace(req.Command) != "" {
+		if req.Decision != nil || req.PlanReview != nil || strings.TrimSpace(req.Content) != "" ||
+			len(req.Blocks) > 0 ||
+			strings.TrimSpace(req.Command) != "" {
 			return fmt.Errorf("%w: cannot combine question response with other input", ErrInvalidConfig)
 		}
+
 		return s.resumeInteraction(ctx, func(c context.Context) (bool, error) {
 			return s.recordQuestion(c, *req.Question)
 		})
 	}
 
 	if req.PlanReview != nil {
-		if req.Decision != nil || strings.TrimSpace(req.Content) != "" || len(req.Blocks) > 0 || strings.TrimSpace(req.Command) != "" {
+		if req.Decision != nil || strings.TrimSpace(req.Content) != "" || len(req.Blocks) > 0 ||
+			strings.TrimSpace(req.Command) != "" {
 			return fmt.Errorf("%w: cannot combine plan review decision with other input", ErrInvalidConfig)
 		}
+
 		return s.resumeInteraction(ctx, func(c context.Context) (bool, error) {
 			return s.recordPlanReview(c, *req.PlanReview)
 		})
@@ -97,6 +109,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 		if handled, err := s.resolveHostApproval(*req.Decision); handled {
 			return err
 		}
+
 		return s.resumeInteraction(ctx, func(c context.Context) (bool, error) {
 			return s.recordDecision(c, *req.Decision)
 		})
@@ -106,6 +119,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 		if strings.TrimSpace(req.Content) != "" || len(req.Blocks) > 0 {
 			return fmt.Errorf("%w: cannot specify both message and command", ErrInvalidConfig)
 		}
+
 		if err := s.enqueueItem(queueItem{
 			ID:      id,
 			Kind:    api.QueueKindCommand,
@@ -116,9 +130,11 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 		s.Lock()
 		running := s.Running
 		s.Unlock()
+
 		if running {
 			return nil
 		}
+
 		return s.startTurn(harness.Input{})
 	}
 
@@ -126,6 +142,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	if strings.TrimSpace(req.Content) != "" {
 		blocks = append(blocks, &message.TextBlock{Text: req.Content})
 	}
+
 	for i, b := range req.Blocks {
 		switch b.Type {
 		case api.BlockText:
@@ -133,18 +150,26 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 			if b.Media == nil {
 				return fmt.Errorf("%w: invalid or unsupported block %d of type %q", ErrInvalidConfig, i, b.Type)
 			}
+
 			if s.mediaStore != nil && !s.mediaStore.Exists(b.Media.SHA256) {
-				return fmt.Errorf("%w: block %d media blob %s not found in session store", ErrInvalidConfig, i, b.Media.SHA256)
+				return fmt.Errorf(
+					"%w: block %d media blob %s not found in session store",
+					ErrInvalidConfig,
+					i,
+					b.Media.SHA256,
+				)
 			}
 		default:
 			return fmt.Errorf("%w: block %d of type %q is not supported in user messages", ErrInvalidConfig, i, b.Type)
 		}
+
 		converted, ok := FromAPIBlock(b)
 		if !ok {
 			return fmt.Errorf("%w: invalid or unsupported block %d of type %q", ErrInvalidConfig, i, b.Type)
 		}
 		blocks = append(blocks, converted)
 	}
+
 	if len(blocks) == 0 {
 		return ErrEmptyMessage
 	}
@@ -153,6 +178,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	if id != "" {
 		userMsg.SetID(id)
 	}
+
 	if strings.TrimSpace(userIntentOverride) != "" {
 		harness.SetUserIntent(userMsg, userIntentOverride)
 	}
@@ -160,13 +186,16 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	s.Lock()
 	attResolver := s.attachments
 	s.Unlock()
+
 	normalizedAtts, err := attResolver.Validate(ctx, req.Attachments)
 	if err != nil {
 		if errors.Is(err, harness.ErrInvalidConfig) {
 			return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 		}
+
 		return err
 	}
+
 	if len(normalizedAtts) > 0 {
 		harness.SetAttachments(userMsg, normalizedAtts)
 	}
@@ -183,6 +212,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 			if len(normalizedAtts) > 0 {
 				harness.SetAttachments(execUser, normalizedAtts)
 			}
+
 			if strings.TrimSpace(userIntentOverride) != "" {
 				harness.SetUserIntent(execUser, userIntentOverride)
 			}
@@ -209,6 +239,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 		s.Unlock()
 		return context.Canceled
 	}
+
 	if strings.TrimSpace(s.Title) == "" && !s.titleGenerating {
 		text := msg.GetContent().Text()
 		if text != "" {
@@ -231,10 +262,12 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 		}); err != nil {
 			return err
 		}
+
 		return nil
 	}
 
 	var hInput harness.Input
+
 	hInput.Message = msg
 	if exec != nil && exec.TargetModel != "" && !strings.EqualFold(exec.TargetModel, s.configSnapshot().Model) {
 		hInput.ModelOverride = exec.TargetModel
@@ -258,6 +291,7 @@ func (s *Session) Cancel(ctx context.Context) error {
 	children := slices.Clone(s.children)
 	cancel := s.cancel
 	done := s.done
+
 	wasWaitingBackground := s.waitingForBackground
 	if isSubagent {
 		s.waitingForBackground = false
@@ -268,6 +302,7 @@ func (s *Session) Cancel(ctx context.Context) error {
 		if isSubagent {
 			return true
 		}
+
 		return it.Kind == api.QueueKindMessage || it.Kind == api.QueueKindCommand
 	})
 	s.Unlock()
@@ -289,8 +324,10 @@ func (s *Session) Cancel(ctx context.Context) error {
 	}
 
 	s.cancelHostApprovals(context.Canceled)
+
 	if done != nil && cancel != nil {
 		cancel()
+
 		select {
 		case <-done:
 		case <-ctx.Done():
@@ -320,18 +357,22 @@ func (s *Session) Cancel(ctx context.Context) error {
 	if settledIdle {
 		s.notifyParentUpdate()
 	}
+
 	if isSubagent {
 		s.parent.checkBackgroundSettlement()
 	}
+
 	if canDrain {
 		_ = s.startTurn(harness.Input{})
 	}
+
 	return nil
 }
 
 func (s *Session) VisibleQueue() []api.QueueItem {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.visibleQueueLocked()
 }
 
@@ -340,6 +381,7 @@ func (s *Session) visibleQueueLocked() []api.QueueItem {
 		return nil
 	}
 	var vis []api.QueueItem
+
 	for _, it := range s.queue {
 		if it.Kind == api.QueueKindMessage || it.Kind == api.QueueKindCommand {
 			if apiItem, ok := toAPIQueueItem(it); ok {
@@ -347,6 +389,7 @@ func (s *Session) visibleQueueLocked() []api.QueueItem {
 			}
 		}
 	}
+
 	return vis
 }
 
@@ -366,6 +409,7 @@ func (s *Session) enqueueItem(item queueItem) error {
 		return context.Canceled
 	}
 	s.queue = append(s.queue, item)
+
 	isVisible := item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand
 	if isVisible {
 		vis = s.visibleQueueLocked()
@@ -378,6 +422,7 @@ func (s *Session) enqueueItem(item queueItem) error {
 			Queue:     vis,
 		})
 	}
+
 	return nil
 }
 
@@ -385,6 +430,7 @@ func (s *Session) enqueueItem(item queueItem) error {
 func (s *Session) HasItems() bool {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.turnOverride == "" && len(s.queue) > 0
 }
 
@@ -392,6 +438,7 @@ func (s *Session) HasItems() bool {
 func (s *Session) HasLeadingCommand() bool {
 	s.Lock()
 	defer s.Unlock()
+
 	return s.turnOverride == "" && len(s.queue) > 0 && s.queue[0].Kind == api.QueueKindCommand
 }
 
@@ -411,6 +458,7 @@ func (s *Session) PopCommand() (id, command string, ok bool) {
 		SessionID: s.ID,
 		Queue:     vis,
 	})
+
 	return item.ID, item.Command, true
 }
 
@@ -430,6 +478,7 @@ func (s *Session) PopMessages() []message.Message {
 		}
 		item := s.queue[0]
 		s.queue = s.queue[1:]
+
 		if item.Kind == api.QueueKindMessage {
 			hadMessage = true
 		}
@@ -459,17 +508,22 @@ func (s *Session) PopMessages() []message.Message {
 			msgs = append(msgs, it.Message)
 		}
 	}
+
 	return msgs
 }
 
 func (s *Session) waitingForInteractionLocked() bool {
-	return len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0 || len(s.PendingPlanReviews) > 0 || len(s.hostApprovals) > 0 ||
-		s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion || s.Status == api.StatusWaitingPlanReview
+	return len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0 || len(s.PendingPlanReviews) > 0 ||
+		len(s.hostApprovals) > 0 ||
+		s.Status == api.StatusWaitingPermission ||
+		s.Status == api.StatusWaitingQuestion ||
+		s.Status == api.StatusWaitingPlanReview
 }
 
 func (s *Session) startTurn(hInput harness.Input) error {
 	s.interactionMu.Lock()
 	defer s.interactionMu.Unlock()
+
 	return s.startTurnLocked(hInput)
 }
 
@@ -479,15 +533,22 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 		s.Unlock()
 		return context.Canceled
 	}
+
 	if s.Running {
 		s.Unlock()
 		return ErrSessionRunning
 	}
+
 	if s.waitingForInteractionLocked() && !hInput.HasInteractiveContent() {
 		s.Unlock()
+
 		if hInput.Compact != nil {
-			return fmt.Errorf("%w: resolve pending permissions, questions, or plan reviews before compacting", ErrInvalidConfig)
+			return fmt.Errorf(
+				"%w: resolve pending permissions, questions, or plan reviews before compacting",
+				ErrInvalidConfig,
+			)
 		}
+
 		return nil
 	}
 
@@ -497,7 +558,11 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 	initialStatus := api.StatusThinking
 	if hInput.Compact != nil {
 		initialStatus = api.StatusCompacting
-	} else if hInput.Message == nil && hInput.Decisions == nil && hInput.Answers == nil && hInput.PlanReviews == nil && len(s.queue) > 0 {
+	} else if hInput.Message == nil &&
+		hInput.Decisions == nil &&
+		hInput.Answers == nil &&
+		hInput.PlanReviews == nil &&
+		len(s.queue) > 0 {
 		if s.queue[0].Kind == api.QueueKindCommand {
 			initialStatus = api.StatusExecuting
 		}
@@ -506,6 +571,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 	s.Status = initialStatus
 	s.Running = true
 	s.waitingForBackground = false
+
 	s.deferredReplyText = ""
 	if hInput.Message != nil {
 		s.PendingPermissions = nil
@@ -520,6 +586,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 	s.StartedAt = time.Now().UTC()
 	s.cancel = cancel
 	s.done = done
+
 	prevOverride := s.turnOverride
 	if hInput.HasResponses() {
 		hInput.ModelOverride = s.turnOverride
@@ -542,7 +609,9 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 			s.Lock()
 			if s.done == done {
 				s.Running = false
-				if s.Status != api.StatusWaitingPermission && s.Status != api.StatusWaitingQuestion && s.Status != api.StatusWaitingPlanReview && s.Status != api.StatusIdle {
+				if s.Status != api.StatusWaitingPermission && s.Status != api.StatusWaitingQuestion &&
+					s.Status != api.StatusWaitingPlanReview &&
+					s.Status != api.StatusIdle {
 					s.Status = api.StatusIdle
 					statusChanged = true
 					s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
@@ -554,6 +623,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 				s.done = nil
 			}
 			s.Unlock()
+
 			if statusChanged {
 				s.notifyParentUpdate()
 			}
@@ -568,6 +638,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 				}
 				s.clearTurnOverride(done)
 				s.handleAsyncError(runCtx, err)
+
 				return
 			}
 		}
@@ -575,9 +646,11 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 		s.Lock()
 		hErr := s.harnessErr
 		s.Unlock()
+
 		if hErr != nil {
 			s.clearTurnOverride(done)
 			s.handleAsyncError(runCtx, hErr)
+
 			return
 		}
 
@@ -591,12 +664,15 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 			Agent:           agentName,
 		})
 		var lastReply *message.Assistant
+
 		reply, err := s.send(sCtx, s.Harness.Stream(sCtx, hInput))
 		if err != nil {
 			s.clearTurnOverride(done)
 			s.handleAsyncError(runCtx, err)
+
 			return
 		}
+
 		if reply != nil {
 			lastReply = reply
 			s.finishTurn(api.TurnStatusDone)
@@ -605,12 +681,14 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 		s.Lock()
 		interrupted := s.waitingForInteractionLocked()
 		s.Unlock()
+
 		if !interrupted {
 			s.clearTurnOverride(done)
 		}
 
 		for {
 			var parentPending bool
+
 			if s.parent != nil {
 				s.parent.beginPendingDelivery()
 				parentPending = true
@@ -619,25 +697,32 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 			s.Lock()
 			if s.done != done || s.waitingForInteractionLocked() || runCtx.Err() != nil {
 				s.Unlock()
+
 				if parentPending {
 					s.parent.endPendingDelivery()
 				}
+
 				break
 			}
+
 			if len(s.queue) > 0 {
 				s.Unlock()
+
 				if parentPending {
 					s.parent.endPendingDelivery()
 				}
+
 				reply, err := s.send(sCtx, s.Harness.Stream(sCtx, harness.Input{}))
 				if err != nil {
 					s.handleAsyncError(runCtx, err)
 					return
 				}
+
 				if reply != nil {
 					lastReply = reply
 					s.finishTurn(api.TurnStatusDone)
 				}
+
 				continue
 			}
 
@@ -656,6 +741,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 				s.waitingForBackground = true
 				s.deferredReplyText = outText
 				s.Status = api.StatusExecuting
+
 				s.Activity = s.backgroundWaitActivityLocked()
 				if prevStatus != api.StatusExecuting {
 					s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
@@ -664,10 +750,12 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 					})
 				}
 				s.Unlock()
+
 				if parentPending {
 					s.parent.endPendingDelivery()
 				}
 				s.notifyParentUpdate()
+
 				return
 			}
 
@@ -675,6 +763,7 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 			s.waitingForBackground = false
 			s.deferredReplyText = ""
 			s.Status = api.StatusIdle
+
 			s.Activity = ""
 			if prevStatus != api.StatusIdle {
 				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
@@ -688,12 +777,15 @@ func (s *Session) startTurnLocked(hInput harness.Input) error {
 			s.Unlock()
 
 			s.notifyParentUpdate()
+
 			if s.parent != nil {
 				s.notifyParentCompleted(outText, parentPending)
 			}
+
 			return
 		}
 	}()
+
 	return nil
 }
 
@@ -717,6 +809,7 @@ func (s *Session) endPendingDelivery() {
 		shouldCheck = s.pendingDeliveries == 0 && s.waitingForBackground
 	}
 	s.Unlock()
+
 	if shouldCheck {
 		s.checkBackgroundSettlement()
 	}
@@ -728,6 +821,7 @@ func (s *Session) hasActiveTasksLocked() bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -740,10 +834,12 @@ func (s *Session) hasActiveChildrenLocked() bool {
 			child.pendingDeliveries > 0 ||
 			child.hasActiveTasksLocked()
 		child.Unlock()
+
 		if active {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -758,9 +854,11 @@ func (s *Session) backgroundWaitActivityLocked() string {
 				truncated, _ := strutils.TruncateLine(title, 45, "...")
 				return "Waiting on task: " + truncated
 			}
+
 			return "Waiting on background task"
 		}
 	}
+
 	return "Waiting on subagent"
 }
 
@@ -769,6 +867,7 @@ func (s *Session) killActiveTasks(ctx context.Context) {
 		return
 	}
 	var canceled []*tasks.Task
+
 	for _, snap := range s.Tasks.List() {
 		if snap.Status == api.TaskStatusPending || snap.Status == api.TaskStatusRunning {
 			if t, ok := s.Tasks.Get(snap.ID); ok {
@@ -777,6 +876,7 @@ func (s *Session) killActiveTasks(ctx context.Context) {
 			}
 		}
 	}
+
 	for _, t := range canceled {
 		select {
 		case <-t.Done():
@@ -791,8 +891,13 @@ func (s *Session) notifyParentCompleted(outText string, releasePending bool) {
 		return
 	}
 	text := fmt.Sprintf(
-		"<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n%s\n</subagent_completed>",
-		s.ID, s.configSnapshot().Agent, s.GetTitle(), s.WorkDir, outText,
+		"<subagent_completed session_id=%q agent=%q title=%q status=\"completed\" work_dir=%q>\n"+
+			"%s\n</subagent_completed>",
+		s.ID,
+		s.configSnapshot().Agent,
+		s.GetTitle(),
+		s.WorkDir,
+		outText,
 	)
 	s.parent.enqueueWithPendingRelease(
 		message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}),
@@ -805,6 +910,7 @@ func (s *Session) checkBackgroundSettlement() {
 		return
 	}
 	var parentPending bool
+
 	if s.parent != nil {
 		s.parent.beginPendingDelivery()
 		parentPending = true
@@ -814,9 +920,11 @@ func (s *Session) checkBackgroundSettlement() {
 	if !s.waitingForBackground || s.Running || s.done != nil || s.closing ||
 		s.waitingForInteractionLocked() || len(s.queue) > 0 || s.hasActiveBackgroundWorkLocked() {
 		s.Unlock()
+
 		if parentPending {
 			s.parent.endPendingDelivery()
 		}
+
 		return
 	}
 	outText := s.deferredReplyText
@@ -825,6 +933,7 @@ func (s *Session) checkBackgroundSettlement() {
 	s.deferredReplyText = ""
 	s.Status = api.StatusIdle
 	s.Activity = ""
+
 	s.lastAccess = time.Now()
 	if prevStatus != api.StatusIdle {
 		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{
@@ -838,6 +947,7 @@ func (s *Session) checkBackgroundSettlement() {
 	s.Unlock()
 
 	s.notifyParentUpdate()
+
 	if s.parent != nil {
 		s.notifyParentCompleted(outText, parentPending)
 	}
@@ -852,6 +962,7 @@ func (s *Session) clearTurnOverride(done chan struct{}) {
 	override := s.turnOverride
 	s.turnOverride = ""
 	s.Unlock()
+
 	if override != "" {
 		_ = s.configureHarness(s.bgCtx)
 	}
@@ -867,15 +978,18 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 		if releasePending {
 			s.endPendingDelivery()
 		}
+
 		return
 	}
 	kind := api.QueueKindMessage
+
 	switch harness.SystemKindOf(msg) {
 	case harness.SystemKindTask:
 		kind = api.QueueKindTask
 	case harness.SystemKindSubagent:
 		kind = api.QueueKindSubagent
 	}
+
 	item := queueItem{
 		ID:        msg.GetID(),
 		Kind:      kind,
@@ -898,9 +1012,11 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 	if releasePending && s.pendingDeliveries > 0 {
 		s.pendingDeliveries--
 	}
+
 	if !s.closing {
 		s.queue = append(s.queue, item)
 		enqueued = true
+
 		if item.Kind == api.QueueKindMessage || item.Kind == api.QueueKindCommand {
 			vis = s.visibleQueueLocked()
 		}
@@ -914,6 +1030,7 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 			Queue:     vis,
 		})
 	}
+
 	if canStart {
 		_ = s.startTurn(harness.Input{})
 	}
@@ -925,6 +1042,7 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 	if s.Tasks != nil {
 		s.State.Tasks = s.Tasks.List()
 	}
+
 	if willNotify {
 		s.pendingDeliveries++
 	}
@@ -937,21 +1055,34 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 
 	if willNotify {
 		var tail string
+
 		if s.Tasks != nil {
 			if t, ok := s.Tasks.Get(snap.ID); ok {
 				tail, _ = t.Tail(100)
 			}
 		}
-		text := fmt.Sprintf("<background_task_completed task_id=%q kind=%q title=%q status=%q exit_code=\"%d\" log_path=%q>\n%s\n</background_task_completed>",
-			snap.ID, snap.Kind, snap.Title, snap.Status, snap.ExitCode, snap.LogPath, tail)
+		text := fmt.Sprintf(
+			"<background_task_completed task_id=%q kind=%q title=%q status=%q exit_code=\"%d\" "+
+				"log_path=%q>\n%s\n</background_task_completed>",
+			snap.ID,
+			snap.Kind,
+			snap.Title,
+			snap.Status,
+			snap.ExitCode,
+			snap.LogPath,
+			tail,
+		)
 		s.enqueueWithPendingRelease(
 			message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindTask}),
 			true,
 		)
+
 		return
 	}
+
 	if snap.Status == api.TaskStatusCanceled {
 		s.checkBackgroundSettlement()
+
 		if s.parent != nil {
 			s.parent.checkBackgroundSettlement()
 		}
@@ -966,6 +1097,7 @@ func (s *Session) resumeInteraction(ctx context.Context, record func(context.Con
 		s.Unlock()
 		return context.Canceled
 	}
+
 	if s.Running {
 		s.Unlock()
 		return ErrSessionRunning
@@ -990,7 +1122,9 @@ func (s *Session) resumeRecordedInteraction() error {
 	clear(s.planReviews)
 	s.Unlock()
 
-	return s.startTurnLocked(harness.Input{Decisions: fullDecisions, Answers: fullAnswers, PlanReviews: fullPlanReviews})
+	return s.startTurnLocked(
+		harness.Input{Decisions: fullDecisions, Answers: fullAnswers, PlanReviews: fullPlanReviews},
+	)
 }
 
 func (s *Session) reevaluatePermissionTree(ctx context.Context, mode api.PermissionMode) error {
@@ -998,6 +1132,7 @@ func (s *Session) reevaluatePermissionTree(ctx context.Context, mode api.Permiss
 	for _, child := range s.Children() {
 		err = errors.Join(err, child.reevaluatePermissionTree(ctx, mode))
 	}
+
 	return err
 }
 
@@ -1014,6 +1149,7 @@ func (s *Session) reevaluatePendingPermissions(ctx context.Context, mode api.Per
 	previousStatus := s.Status
 	manager, h := s.PermManager, s.Harness
 	s.Unlock()
+
 	if manager.Mode() != mode {
 		return nil
 	}
@@ -1024,43 +1160,60 @@ func (s *Session) reevaluatePendingPermissions(ctx context.Context, mode api.Per
 	}
 	var result error
 	var changed, ready bool
+
 	for _, req := range pending {
 		plan, ok := state.PendingToolPlans[req.ID]
 		if !ok || req.Safety == api.SafetyUnsafe || plan.Safety == api.SafetyUnsafe ||
 			plan.BypassSandbox || (plan.Action == api.ActionNet && plan.ToolName == "net") {
 			continue
 		}
+
 		access, _, err := manager.Evaluate(&plan)
 		if err != nil {
 			if access == tools.AccessDeny && errors.Is(err, tools.ErrPermissionDenied) {
 				continue
 			}
-			result = errors.Join(result, fmt.Errorf("session: reevaluate pending permission for %s: %w", req.ToolName, err))
+			result = errors.Join(
+				result,
+				fmt.Errorf("session: reevaluate pending permission for %s: %w", req.ToolName, err),
+			)
+
 			continue
 		}
+
 		if access != tools.AccessAllow {
 			continue
 		}
-		ready, err = s.recordMatchedDecision(ctx, state.PendingPermissions, req, api.PermissionDecision{Kind: api.DecisionAllowOnce})
+
+		ready, err = s.recordMatchedDecision(
+			ctx,
+			state.PendingPermissions,
+			req,
+			api.PermissionDecision{Kind: api.DecisionAllowOnce},
+		)
 		if err != nil {
 			result = errors.Join(result, err)
 			break
 		}
 		changed = true
 	}
+
 	if ready {
 		result = errors.Join(result, s.resumeRecordedInteraction())
 	} else if changed {
 		s.Lock()
 		status := s.Status
 		s.Unlock()
+
 		if status != previousStatus {
 			s.publisher.Publish(api.SessionStreamTopic(s.ID), api.StatusChangedEvent{SessionID: s.ID, Status: status})
 		}
 	}
+
 	if changed {
 		s.notifyParentUpdate()
 	}
+
 	return result
 }
 
@@ -1081,6 +1234,7 @@ func (s *Session) appendTimeline(ctx context.Context, entry *timeline.Entry) err
 		return err
 	}
 	publishEntryAdded(s.publisher, s.ID, entry)
+
 	return nil
 }
 
@@ -1097,6 +1251,7 @@ func (s *Session) recordDecision(ctx context.Context, decision api.PermissionDec
 	}
 
 	var matched *api.PermissionRequest
+
 	for i := range state.PendingPermissions {
 		req := &state.PendingPermissions[i]
 		if (decision.RequestID != "" && req.ID == decision.RequestID) ||
@@ -1105,6 +1260,7 @@ func (s *Session) recordDecision(ctx context.Context, decision api.PermissionDec
 			break
 		}
 	}
+
 	if matched == nil {
 		return false, ErrPermissionNotFound
 	}
@@ -1112,7 +1268,12 @@ func (s *Session) recordDecision(ctx context.Context, decision api.PermissionDec
 	return s.recordMatchedDecision(ctx, state.PendingPermissions, *matched, decision)
 }
 
-func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.PermissionRequest, matched api.PermissionRequest, decision api.PermissionDecision) (bool, error) {
+func (s *Session) recordMatchedDecision(
+	ctx context.Context,
+	pending []api.PermissionRequest,
+	matched api.PermissionRequest,
+	decision api.PermissionDecision,
+) (bool, error) {
 	decision.RequestID = matched.ID
 	decision.ToolCallID = matched.ToolCallID
 
@@ -1121,6 +1282,7 @@ func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.Permi
 		s.Unlock()
 		return false, ErrPermissionNotFound
 	}
+
 	previousPending, previousStatus := s.PendingPermissions, s.Status
 	if s.decisions == nil {
 		s.decisions = make(map[string]api.PermissionDecision, len(pending))
@@ -1128,6 +1290,7 @@ func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.Permi
 	s.decisions[matched.ID] = decision
 
 	var remaining []api.PermissionRequest
+
 	for _, req := range pending {
 		if _, ok := s.decisions[req.ID]; !ok {
 			req.GrantPatterns = slices.Clone(req.GrantPatterns)
@@ -1135,6 +1298,7 @@ func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.Permi
 		}
 	}
 	s.PendingPermissions = remaining
+
 	allResolved := len(remaining) == 0 && len(s.PendingQuestions) == 0 && len(s.PendingPlanReviews) == 0
 	if len(remaining) == 0 {
 		if len(s.PendingQuestions) > 0 {
@@ -1146,6 +1310,7 @@ func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.Permi
 	s.Unlock()
 
 	matched.GrantPatterns = slices.Clone(matched.GrantPatterns)
+
 	entry := timeline.NewPermissionEntry(api.PermissionRecord{
 		Request:  matched,
 		Decision: decision,
@@ -1155,6 +1320,7 @@ func (s *Session) recordMatchedDecision(ctx context.Context, pending []api.Permi
 		delete(s.decisions, matched.ID)
 		s.PendingPermissions, s.Status = previousPending, previousStatus
 		s.Unlock()
+
 		return false, err
 	}
 
@@ -1166,23 +1332,29 @@ func (s *Session) recordQuestion(ctx context.Context, response api.QuestionRespo
 	if err != nil {
 		return false, err
 	}
+
 	if len(state.PendingQuestions) == 0 {
 		return false, ErrNoPendingQuestions
 	}
 	var matched *api.QuestionRequest
+
 	for i := range state.PendingQuestions {
 		req := &state.PendingQuestions[i]
-		if (response.RequestID != "" && response.RequestID == req.ID) || (response.ToolCallID != "" && response.ToolCallID == req.ToolCallID) {
+		if (response.RequestID != "" && response.RequestID == req.ID) ||
+			(response.ToolCallID != "" && response.ToolCallID == req.ToolCallID) {
 			matched = req
 			break
 		}
 	}
+
 	if matched == nil {
 		return false, ErrQuestionNotFound
 	}
+
 	if !response.Canceled && len(response.Answers) != len(matched.Questions) {
 		return false, ErrInvalidQuestion
 	}
+
 	for i, answer := range response.Answers {
 		if i >= len(matched.Questions) || answer.Question != matched.Questions[i].Question {
 			return false, ErrInvalidQuestion
@@ -1198,12 +1370,14 @@ func (s *Session) recordQuestion(ctx context.Context, response api.QuestionRespo
 	}
 	s.answers[matched.ID] = response
 	var remaining []api.QuestionRequest
+
 	for i := range state.PendingQuestions {
 		if _, ok := s.answers[state.PendingQuestions[i].ID]; !ok {
 			remaining = append(remaining, *state.PendingQuestions[i].Clone())
 		}
 	}
 	s.PendingQuestions = remaining
+
 	ready := len(remaining) == 0 && len(s.PendingPermissions) == 0 && len(s.PendingPlanReviews) == 0
 	if len(remaining) == 0 && len(s.PendingPermissions) == 0 && len(s.PendingPlanReviews) > 0 {
 		s.Status = api.StatusWaitingPlanReview
@@ -1214,8 +1388,10 @@ func (s *Session) recordQuestion(ctx context.Context, response api.QuestionRespo
 		s.Lock()
 		delete(s.answers, matched.ID)
 		s.Unlock()
+
 		return false, err
 	}
+
 	return ready, nil
 }
 
@@ -1227,21 +1403,26 @@ func (s *Session) recordPlanReview(ctx context.Context, decision api.PlanReviewD
 			return false, fmt.Errorf("%w: unsupported approval mode %q", ErrInvalidPlanReview, decision.Mode)
 		}
 	}
+
 	state, err := s.Harness.LoadState(ctx)
 	if err != nil {
 		return false, err
 	}
+
 	if len(state.PendingPlanReviews) == 0 {
 		return false, ErrNoPendingPlanReviews
 	}
 	var matched *api.PlanReviewRequest
+
 	for i := range state.PendingPlanReviews {
 		req := &state.PendingPlanReviews[i]
-		if (decision.RequestID != "" && decision.RequestID == req.ID) || (decision.ToolCallID != "" && decision.ToolCallID == req.ToolCallID) {
+		if (decision.RequestID != "" && decision.RequestID == req.ID) ||
+			(decision.ToolCallID != "" && decision.ToolCallID == req.ToolCallID) {
 			matched = req
 			break
 		}
 	}
+
 	if matched == nil {
 		return false, ErrPlanReviewNotFound
 	}
@@ -1255,12 +1436,14 @@ func (s *Session) recordPlanReview(ctx context.Context, decision api.PlanReviewD
 	}
 	s.planReviews[matched.ID] = decision
 	var remaining []api.PlanReviewRequest
+
 	for i := range state.PendingPlanReviews {
 		if _, ok := s.planReviews[state.PendingPlanReviews[i].ID]; !ok {
 			remaining = append(remaining, *state.PendingPlanReviews[i].Clone())
 		}
 	}
 	s.PendingPlanReviews = remaining
+
 	ready := len(remaining) == 0 && len(s.PendingPermissions) == 0 && len(s.PendingQuestions) == 0
 	if len(remaining) == 0 && len(s.PendingPermissions) == 0 && len(s.PendingQuestions) > 0 {
 		s.Status = api.StatusWaitingQuestion
@@ -1271,8 +1454,10 @@ func (s *Session) recordPlanReview(ctx context.Context, decision api.PlanReviewD
 		s.Lock()
 		delete(s.planReviews, matched.ID)
 		s.Unlock()
+
 		return false, err
 	}
+
 	return ready, nil
 }
 
@@ -1298,6 +1483,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	}
 
 	var parentPending bool
+
 	if s.parent != nil && !canceled {
 		s.parent.beginPendingDelivery()
 		parentPending = true
@@ -1317,6 +1503,7 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	s.PendingPermissions = nil
 	s.PendingQuestions = nil
 	s.PendingPlanReviews = nil
+
 	hadVisible := len(s.visibleQueueLocked()) != 0
 	if canceled {
 		s.queue = slices.DeleteFunc(s.queue, func(it queueItem) bool {
@@ -1328,10 +1515,12 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 	s.Status = api.StatusIdle
 	s.Activity = ""
 	s.FinishedAt = time.Now().UTC()
+
 	s.err = err
 	if !canceled {
 		s.Error = errMsg
 	}
+
 	if hadVisible {
 		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QueueUpdatedEvent{SessionID: s.ID})
 	}
@@ -1365,9 +1554,17 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 		}
 	}
 	s.notifyParentUpdate()
+
 	if s.parent != nil && !canceled {
-		text := fmt.Sprintf("<subagent_completed session_id=%q agent=%q title=%q status=\"failed\" error=%q work_dir=%q>\n</subagent_completed>",
-			s.ID, s.configSnapshot().Agent, s.GetTitle(), errMsg, s.WorkDir)
+		text := fmt.Sprintf(
+			"<subagent_completed session_id=%q agent=%q title=%q status=\"failed\" error=%q "+
+				"work_dir=%q>\n</subagent_completed>",
+			s.ID,
+			s.configSnapshot().Agent,
+			s.GetTitle(),
+			errMsg,
+			s.WorkDir,
+		)
 		s.parent.enqueueWithPendingRelease(
 			message.NewUserTextMeta(text, map[string]any{harness.MetaSystemKind: harness.SystemKindSubagent}),
 			parentPending,
@@ -1388,30 +1585,37 @@ func (p *thoughtPreview) add(id, delta string) string {
 	if p.active && id != "" && id != p.id {
 		*p = thoughtPreview{}
 	}
+
 	if !p.active {
 		p.id = id
 		p.active = true
 	}
+
 	if p.done {
 		return ""
 	}
+
 	for _, r := range delta {
 		if len(p.line) == 0 && unicode.IsSpace(r) {
 			continue
 		}
+
 		if r == '\n' || r == '\r' {
 			p.done = true
 			return string(p.line) + "\nx"
 		}
+
 		if len(p.line) == 60 {
 			if unicode.IsSpace(r) {
 				continue
 			}
 			p.done = true
+
 			return string(p.line) + string(r)
 		}
 		p.line = append(p.line, r)
 	}
+
 	return string(p.line)
 }
 
@@ -1433,6 +1637,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 					_ = s.appendTimeline(s.bgCtx, timeline.NewMessageEntry(partialMsg))
 				}
 			}
+
 			return nil, err
 		}
 
@@ -1441,6 +1646,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			if ev != nil {
 				agg.Add(ev)
 				status := api.StatusGenerating
+
 				for _, b := range ev.Content {
 					switch block := b.(type) {
 					case *message.TextBlock, *message.ToolCall, *message.ToolCallChunk:
@@ -1448,6 +1654,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 						preview = thoughtPreview{}
 					case *message.ThinkingBlock:
 						status = api.StatusThinking
+
 						if s.ParentID != "" {
 							if line := preview.add(block.ID, block.Thinking); line != "" {
 								s.updateActivityFromThought(line)
@@ -1465,6 +1672,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			if ev != nil {
 				agg = message.NewAssistantAggregator()
 				preview = thoughtPreview{}
+
 				entry := timeline.NewMessageEntry(ev)
 				if err := s.appendTimeline(ctx, entry); err != nil {
 					return nil, err
@@ -1505,25 +1713,30 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			if ev.ID != "" && uuid.Validate(ev.ID) {
 				entry.ID = ev.ID
 			}
+
 			if err := s.appendTimeline(ctx, entry); err != nil {
 				return nil, err
 			}
 
 		case harness.Interrupted:
 			interrupted = true
+
 			perms := make([]api.PermissionRequest, len(ev.Permissions))
 			for i, p := range ev.Permissions {
 				p.GrantPatterns = slices.Clone(p.GrantPatterns)
 				perms[i] = p
 			}
+
 			questions := make([]api.QuestionRequest, len(ev.Questions))
 			for i := range ev.Questions {
 				questions[i] = *ev.Questions[i].Clone()
 			}
+
 			planReviews := make([]api.PlanReviewRequest, len(ev.PlanReviews))
 			for i := range ev.PlanReviews {
 				planReviews[i] = *ev.PlanReviews[i].Clone()
 			}
+
 			nextStatus := api.StatusWaitingQuestion
 			if len(perms) > 0 {
 				nextStatus = api.StatusWaitingPermission
@@ -1546,14 +1759,26 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 				SessionID: s.ID,
 				Status:    nextStatus,
 			})
+
 			if len(perms) > 0 {
-				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.PermissionRequestedEvent{SessionID: s.ID, Permissions: perms})
+				s.publisher.Publish(
+					api.SessionStreamTopic(s.ID),
+					api.PermissionRequestedEvent{SessionID: s.ID, Permissions: perms},
+				)
 			}
+
 			if len(questions) > 0 {
-				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QuestionRequestedEvent{SessionID: s.ID, Questions: questions})
+				s.publisher.Publish(
+					api.SessionStreamTopic(s.ID),
+					api.QuestionRequestedEvent{SessionID: s.ID, Questions: questions},
+				)
 			}
+
 			if len(planReviews) > 0 {
-				s.publisher.Publish(api.SessionStreamTopic(s.ID), api.PlanReviewRequestedEvent{SessionID: s.ID, PlanReviews: planReviews})
+				s.publisher.Publish(
+					api.SessionStreamTopic(s.ID),
+					api.PlanReviewRequestedEvent{SessionID: s.ID, PlanReviews: planReviews},
+				)
 			}
 			s.notifyParentUpdate()
 			s.interactionMu.Unlock()
@@ -1577,6 +1802,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			if ev.ID != "" && uuid.Validate(ev.ID) {
 				entry.ID = ev.ID
 			}
+
 			if err := s.appendTimeline(ctx, entry); err != nil {
 				return nil, err
 			}
@@ -1591,6 +1817,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			if ev.ID != "" && uuid.Validate(ev.ID) {
 				entry.ID = ev.ID
 			}
+
 			if err := s.appendTimeline(ctx, entry); err != nil {
 				return nil, err
 			}
@@ -1641,13 +1868,16 @@ func (s *Session) Wait(ctx context.Context) error {
 	s.Lock()
 	done := s.done
 	s.Unlock()
+
 	if done == nil {
 		return nil
 	}
+
 	select {
 	case <-done:
 		s.Lock()
 		defer s.Unlock()
+
 		return s.err
 	case <-ctx.Done():
 		return ctx.Err()
@@ -1658,6 +1888,7 @@ func (s *Session) Wait(ctx context.Context) error {
 func (s *Session) beginTurn(id string, at time.Time) {
 	s.Lock()
 	defer s.Unlock()
+
 	if len(s.turnIDs) == 0 {
 		s.turnStart = at
 	}
@@ -1674,6 +1905,7 @@ func (s *Session) finishTurn(status string) {
 	s.turnIDs = nil
 	s.turnStart = time.Time{}
 	s.Unlock()
+
 	if len(ids) == 0 {
 		return
 	}
@@ -1684,15 +1916,18 @@ func (s *Session) finishTurn(status string) {
 	// failure path already started a refresh, the in-flight guard drops this
 	// one instead of publishing a duplicate event.
 	s.publishQuota()
+
 	if status == api.TurnStatusDone && elapsed < minTurnSummary {
 		return
 	}
 
 	rec := api.TurnCompletedRecord{TurnID: ids[len(ids)-1], Status: status, ElapsedMs: elapsed.Milliseconds()}
+
 	if s.metrics != nil {
 		ctx, cancel := context.WithTimeout(s.bgCtx, 5*time.Second)
 		usage, err := s.metrics.TurnUsage(ctx, ids...)
 		cancel()
+
 		if err != nil {
 			s.logger.Warn("failed to load turn usage", log.String("session_id", s.ID), log.String("error", err.Error()))
 		} else {

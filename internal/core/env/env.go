@@ -26,6 +26,7 @@ func Parse(r io.Reader) (map[string]string, error) {
 
 	for scanner.Scan() {
 		lineNum++
+
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -35,6 +36,7 @@ func Parse(r io.Reader) (map[string]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("env: line %d: missing '=' separator", lineNum)
 		}
+
 		if key == "" {
 			return nil, fmt.Errorf("env: line %d: empty variable name", lineNum)
 		}
@@ -62,9 +64,11 @@ func LoadFile(path string) (map[string]string, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return map[string]string{}, nil
 		}
+
 		return nil, fmt.Errorf("env: open %s: %w", path, err)
 	}
 	values, parseErr := Parse(f)
+
 	return values, errors.Join(parseErr, f.Close())
 }
 
@@ -75,6 +79,7 @@ func Merge(envs ...map[string]string) map[string]string {
 	for _, m := range envs {
 		maps.Copy(merged, m)
 	}
+
 	return merged
 }
 
@@ -89,6 +94,7 @@ func SetInFile(path, key, value string) error {
 	if key == "" {
 		return errors.New("env: key must not be empty")
 	}
+
 	if strings.ContainsAny(key, "=\r\n") {
 		return fmt.Errorf("env: invalid character in key %q", key)
 	}
@@ -107,9 +113,11 @@ func SetInFile(path, key, value string) error {
 	}
 	defer func() { _ = root.Close() }()
 	name := filepath.Base(path)
+
 	info, err := root.Stat(name)
 	if err == nil {
 		perm = info.Mode().Perm()
+
 		existingContent, err = root.ReadFile(name)
 		if err != nil {
 			return fmt.Errorf("env: read %s: %w", path, err)
@@ -121,12 +129,14 @@ func SetInFile(path, key, value string) error {
 	formattedLine := key + "=" + formatValue(value)
 
 	var outLines []string
+
 	if len(existingContent) > 0 {
 		text := strings.ReplaceAll(string(existingContent), "\r\n", "\n")
 		text = strings.TrimSuffix(text, "\n")
 		lines := strings.Split(text, "\n")
 
 		updated := false
+
 		for _, line := range lines {
 			trimmed := strings.TrimSpace(line)
 			if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
@@ -135,6 +145,7 @@ func SetInFile(path, key, value string) error {
 						outLines = append(outLines, formattedLine)
 						updated = true
 					}
+
 					continue
 				}
 			}
@@ -171,6 +182,7 @@ func parseLineKeyValue(line string) (key, rawVal string, ok bool) {
 
 	key = strings.TrimSpace(trimmed[:eqIdx])
 	rawVal = strings.TrimSpace(trimmed[eqIdx+1:])
+
 	return key, rawVal, true
 }
 
@@ -189,10 +201,12 @@ func parseValue(raw string) (string, error) {
 			return "", errors.New("unterminated single-quoted value")
 		}
 		closeIdx++ // adjust for slice offset
+
 		trailing := strings.TrimSpace(raw[closeIdx+1:])
 		if trailing != "" && !strings.HasPrefix(trailing, "#") {
 			return "", fmt.Errorf("unexpected trailing characters after single-quoted value: %q", trailing)
 		}
+
 		return raw[1:closeIdx], nil
 
 	case '"':
@@ -218,31 +232,38 @@ func parseValue(raw string) (string, error) {
 					b.WriteByte(ch)
 				}
 				escaped = false
+
 				continue
 			}
+
 			if ch == '\\' {
 				escaped = true
 				continue
 			}
+
 			if ch == '"' {
 				closeIdx = i
 				break
 			}
 			b.WriteByte(ch)
 		}
+
 		if closeIdx < 0 {
 			return "", errors.New("unterminated double-quoted value")
 		}
+
 		trailing := strings.TrimSpace(raw[closeIdx+1:])
 		if trailing != "" && !strings.HasPrefix(trailing, "#") {
 			return "", fmt.Errorf("unexpected trailing characters after double-quoted value: %q", trailing)
 		}
+
 		return b.String(), nil
 
 	default:
 		if hashIdx := strings.IndexByte(raw, '#'); hashIdx >= 0 {
 			raw = raw[:hashIdx]
 		}
+
 		return strings.TrimSpace(raw), nil
 	}
 }
@@ -257,6 +278,7 @@ func formatValue(value string) string {
 		case ' ', '\t', '#', '"', '\'', '\n', '\r':
 			needsQuotes = true
 		}
+
 		if needsQuotes {
 			break
 		}
@@ -284,5 +306,6 @@ func formatValue(value string) string {
 		}
 	}
 	b.WriteByte('"')
+
 	return b.String()
 }

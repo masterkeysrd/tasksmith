@@ -39,13 +39,16 @@ func (p *sandboxProc) resolveWorkDir(dir string) (string, error) {
 		return "", err
 	}
 	target := filepath.Join(p.s.workDir, rel)
+
 	info, err := p.s.root.Stat(rel)
 	if err != nil {
 		return "", wrapRootError(err)
 	}
+
 	if !info.IsDir() {
 		return "", fmt.Errorf("%w: working directory %q is not a directory", ErrInvalidConfig, dir)
 	}
+
 	return target, nil
 }
 
@@ -59,9 +62,11 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 	maps.Copy(merged, p.s.cfg.Env)
 	p.s.envMu.RUnlock()
 	maps.Copy(merged, cmdEnv)
+
 	if _, ok := merged["PATH"]; !ok {
 		merged["PATH"] = defaultSafePath
 	}
+
 	if _, ok := merged["HOME"]; !ok {
 		if p.s.mode == ModeNative && p.s.tempDir != "" && !unsandboxed {
 			merged["HOME"] = filepath.Join(p.s.tempDir, "home")
@@ -73,6 +78,7 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 			merged["HOME"] = home
 		}
 	}
+
 	if _, ok := merged["PWD"]; !ok {
 		merged["PWD"] = workDir
 	}
@@ -85,6 +91,7 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 		if _, ok := merged["XDG_CACHE_HOME"]; !ok {
 			merged["XDG_CACHE_HOME"] = filepath.Join(p.s.tempDir, "cache")
 		}
+
 		if _, ok := merged["GOCACHE"]; !ok {
 			merged["GOCACHE"] = filepath.Join(p.s.tempDir, "gocache")
 		}
@@ -123,6 +130,7 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 	for _, k := range keys {
 		envSlice = append(envSlice, k+"="+merged[k])
 	}
+
 	return envSlice, merged["PATH"]
 }
 
@@ -138,10 +146,12 @@ func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
 		if filepath.IsAbs(name) {
 			return filepath.Clean(name), nil
 		}
+
 		clean := filepath.Clean(name)
 		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 			return "", fmt.Errorf("%w: relative command path %q escapes working directory", ErrPathEscape, cmdName)
 		}
+
 		return filepath.Join(workDir, clean), nil
 	}
 
@@ -150,11 +160,13 @@ func resolveExecutable(cmdName, pathEnv, workDir string) (string, error) {
 			continue
 		}
 		candidate := filepath.Join(dir, name)
+
 		info, err := os.Stat(candidate)
 		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
 			return candidate, nil
 		}
 	}
+
 	return "", fmt.Errorf("sandbox: executable %q not found in sandbox PATH", name)
 }
 
@@ -162,8 +174,12 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 	if p.s.isClosed() {
 		return nil, ErrSandboxClosed
 	}
+
 	if cmd.Unsandboxed && (cmd.ReadOnly || p.s.readOnly.Load()) {
-		return nil, fmt.Errorf("%w: unsandboxed execution is not allowed when the command or session is read-only", ErrReadOnly)
+		return nil, fmt.Errorf(
+			"%w: unsandboxed execution is not allowed when the command or session is read-only",
+			ErrReadOnly,
+		)
 	}
 
 	targetDir, err := p.resolveWorkDir(cmd.Dir)
@@ -172,6 +188,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 	}
 
 	envSlice, pathEnv := p.buildEnv(cmd.Env, targetDir, cmd.Unsandboxed)
+
 	resolvedBin, err := resolveExecutable(cmd.Name, pathEnv, targetDir)
 	if err != nil {
 		return nil, err
@@ -182,6 +199,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 
 	if p.s.mode == ModeNative && !cmd.Unsandboxed {
 		var wrapErr error
+
 		bin, args, wrapErr = wrapNativeCommand(p.s, targetDir, resolvedBin, args, cmd.ReadOnly)
 		if wrapErr != nil {
 			return nil, wrapErr
@@ -194,6 +212,7 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 	execCmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
 	}
+
 	return execCmd, nil
 }
 
@@ -201,6 +220,7 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	if p.s.isClosed() {
 		return nil, ErrSandboxClosed
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -209,6 +229,7 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	if timeout <= 0 {
 		timeout = p.s.cfg.DefaultTimeout
 	}
+
 	var cancel context.CancelFunc
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -221,21 +242,25 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	}
 
 	var stdoutBuf, stderrBuf bytes.Buffer
+
 	if cmd.Stdout != nil {
 		execCmd.Stdout = cmd.Stdout
 	} else {
 		execCmd.Stdout = &stdoutBuf
 	}
+
 	if cmd.Stderr != nil {
 		execCmd.Stderr = cmd.Stderr
 	} else {
 		execCmd.Stderr = &stderrBuf
 	}
+
 	if cmd.Stdin != nil {
 		execCmd.Stdin = cmd.Stdin
 	}
 
 	start := time.Now()
+
 	if err := execCmd.Start(); err != nil {
 		return nil, err
 	}
@@ -252,6 +277,7 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 
 	// Watch context cancellation while process runs.
 	watchDone := make(chan struct{})
+
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -274,6 +300,7 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	if cmd.Stdout == nil {
 		resStdout = stdoutBuf.Bytes()
 	}
+
 	if cmd.Stderr == nil {
 		resStderr = stderrBuf.Bytes()
 	}
@@ -288,6 +315,7 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	}
 
 	exitCode := 0
+
 	if waitErr != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 			exitCode = exitErr.ExitCode()
@@ -308,6 +336,7 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	if p.s.isClosed() {
 		return nil, ErrSandboxClosed
 	}
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -321,23 +350,28 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	stdoutPipe, err := execCmd.StdoutPipe()
 	if err != nil {
 		_ = stdinPipe.Close()
 		return nil, err
 	}
+
 	stderrPipe, err := execCmd.StderrPipe()
 	if err != nil {
 		_ = stdinPipe.Close()
 		_ = stdoutPipe.Close()
+
 		return nil, err
 	}
 
 	start := time.Now()
+
 	if err := execCmd.Start(); err != nil {
 		_ = stdinPipe.Close()
 		_ = stdoutPipe.Close()
 		_ = stderrPipe.Close()
+
 		return nil, err
 	}
 
@@ -368,6 +402,7 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 func (p *sandboxProc) register(proc *sandboxProcess) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	if p.s.isClosed() {
 		_ = syscall.Kill(-proc.pid, syscall.SIGKILL)
 		return
@@ -383,6 +418,7 @@ func (p *sandboxProc) unregister(pid int) {
 
 func (p *sandboxProc) closeAll() error {
 	p.mu.Lock()
+
 	procs := make([]*sandboxProcess, 0, len(p.active))
 	for _, proc := range p.active {
 		procs = append(procs, proc)
@@ -390,11 +426,13 @@ func (p *sandboxProc) closeAll() error {
 	p.mu.Unlock()
 
 	var errs []error
+
 	for _, proc := range procs {
 		if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
 			errs = append(errs, err)
 		}
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -438,6 +476,7 @@ func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 
 		duration := time.Since(sp.start)
 		exitCode := 0
+
 		if waitErr != nil {
 			if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 				exitCode = exitErr.ExitCode()
@@ -451,6 +490,7 @@ func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 			Duration: duration,
 		}
 	})
+
 	return sp.res, sp.waitErr
 }
 
@@ -459,10 +499,12 @@ func (sp *sandboxProcess) Signal(sig os.Signal) error {
 	if !ok {
 		return sp.cmd.Process.Signal(sig)
 	}
+
 	err := syscall.Kill(-sp.pid, sysSig)
 	if errors.Is(err, syscall.ESRCH) {
 		return os.ErrProcessDone
 	}
+
 	return err
 }
 
@@ -471,6 +513,7 @@ func (sp *sandboxProcess) Kill() error {
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
+
 	return err
 }
 
@@ -478,8 +521,10 @@ func exitCodeFromError(err error) int {
 	if err == nil {
 		return 0
 	}
+
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exitErr.ExitCode()
 	}
+
 	return -1
 }

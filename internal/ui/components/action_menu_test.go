@@ -55,14 +55,17 @@ func TestActionMenuRenderingAndAlignedBadges(t *testing.T) {
 	if len(lines) < 4 {
 		t.Fatalf("expected 4 rows, got:\n%s", out)
 	}
+
 	if lines[0] != "  ❯ Yes, allow once" {
 		t.Errorf("expected indented selected row 0, got %q", lines[0])
 	}
+
 	if lines[3] != "    No, deny" {
 		t.Errorf("expected indented unselected row 3, got %q", lines[3])
 	}
 
 	col1 := strings.Index(lines[1], "[session]")
+
 	col2 := strings.Index(lines[2], "[session]")
 	if col1 < 0 || col2 < 0 || col1 != col2 {
 		t.Errorf("expected aligned [session] badges (col1=%d, col2=%d):\n%s", col1, col2, out)
@@ -126,6 +129,7 @@ func TestActionMenuNumberedShortcutsAndNavigation(t *testing.T) {
 	if got := strings.Join(selections, ","); got != wantSelections {
 		t.Fatalf("selections = %q, want %q", got, wantSelections)
 	}
+
 	if len(changes) != 3 || changes[0] != 2 || changes[1] != 1 || changes[2] != 0 {
 		t.Fatalf("changes = %v, want [2 1 0]", changes)
 	}
@@ -136,6 +140,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 	harness := trail.FC("ControlledMenuHarness", func(disabled bool) trail.Node {
 		sel, setSel := kitex.UseState(0)
 		idx := sel()
+
 		return trail.Box(trail.BoxProps{Style: style.S().FlexDirection(style.FlexColumn)},
 			trail.Text(fmt.Sprintf("cursor=%d", idx)),
 			ActionMenu(ActionMenuProps{
@@ -154,6 +159,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 	})
 
 	env := testutils.NewEnv(t, 60, 10)
+
 	out := env.Render(harness(false))
 	if !strings.Contains(out, "cursor=0") {
 		t.Fatalf("expected cursor=0, got:\n%s", out)
@@ -169,9 +175,11 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 	env.Press(key.Key{Code: 'y', Text: "y"})
 	env.Press(key.Key{Code: key.KeyUp})
 	env.Press(key.Key{Code: key.KeyEnter})
+
 	if len(selected) != 0 {
 		t.Fatalf("expected no selections while disabled, got %v", selected)
 	}
+
 	if !strings.Contains(env.Text(), "cursor=1") {
 		t.Fatalf("expected cursor to remain at 1 while disabled, got:\n%s", out)
 	}

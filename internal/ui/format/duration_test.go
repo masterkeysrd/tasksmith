@@ -50,6 +50,7 @@ func TestDurationMilis(t *testing.T) {
 	if got := DurationMilis(3_600_000); got != "1h 00m" {
 		t.Errorf("DurationMilis = %q, want %q", got, "1h 00m")
 	}
+
 	if got := DurationMilis(3_600_000, Compact()); got != "1h" {
 		t.Errorf("DurationMilis compact = %q, want %q", got, "1h")
 	}

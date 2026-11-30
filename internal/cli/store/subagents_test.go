@@ -58,6 +58,7 @@ func TestSubagentsStoreSelectors(t *testing.T) {
 	// Update sub1 to running
 	sub1.Status = api.StatusThinking
 	UpsertSubagent(sub1)
+
 	if len(GetRunningSubagents()) != 3 {
 		t.Fatalf("expected 3 running subagents after update, got %d", len(GetRunningSubagents()))
 	}
@@ -128,15 +129,19 @@ func TestSubagentConversationIsolated(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages (user + assistant with tool pair), got %d", len(msgs))
 	}
+
 	if msgs[0].Role != api.RoleUser {
 		t.Errorf("expected role user, got %s", msgs[0].Role)
 	}
+
 	if msgs[1].Role != api.RoleAssistant {
 		t.Errorf("expected role assistant, got %s", msgs[1].Role)
 	}
+
 	if len(msgs[1].Parts) != 2 {
 		t.Fatalf("expected 2 parts in assistant message, got %d", len(msgs[1].Parts))
 	}
+
 	toolPart := msgs[1].Parts[1].Tool
 	if toolPart == nil || toolPart.Response == nil {
 		t.Fatal("expected tool part with paired response")
@@ -159,6 +164,7 @@ func TestSubagentConversationIsolated(t *testing.T) {
 	if !conv.IsStreaming() {
 		t.Error("expected conversation to report streaming after chunk")
 	}
+
 	msgsAfterChunk := conv.Messages()
 	if len(msgsAfterChunk) != 3 {
 		t.Fatalf("expected 3 messages after live chunk, got %d", len(msgsAfterChunk))

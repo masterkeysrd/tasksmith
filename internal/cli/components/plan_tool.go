@@ -19,6 +19,7 @@ var enterPlanToolWidget = trail.FC("EnterPlanToolWidget", func(props planToolPro
 	tool := props.Tool
 
 	verb := "Entering plan mode"
+
 	switch tool.Status {
 	case store.ToolSucceeded:
 		verb = "Entered plan mode"
@@ -30,6 +31,7 @@ var enterPlanToolWidget = trail.FC("EnterPlanToolWidget", func(props planToolPro
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
 		headerNodes = append(headerNodes, suffix)
 	}
+
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
@@ -38,6 +40,7 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 	tool := props.Tool
 
 	input := parseToolInput[api.ExitPlanModeInput](tool.Call)
+
 	var output api.ExitPlanModeOutput
 	if tool.Response != nil && !tool.Response.IsError {
 		output = parseToolOutput[api.ExitPlanModeOutput](tool.Response)
@@ -50,14 +53,17 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 
 	verb := "Reviewing plan"
 	var subline string
+
 	if tool.Response != nil && !tool.Response.IsError {
 		if output.Approved {
 			verb = "Approved plan"
+
 			if output.Mode != "" {
 				subline = "Switched to " + output.Mode + " mode"
 			}
 		} else {
 			verb = "Kept planning"
+
 			if strings.TrimSpace(output.Feedback) != "" {
 				subline = output.Feedback
 			}
@@ -69,9 +75,16 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 	headerNodes := toolHeaderLeading(tool.Status, verb, targetPath != "", scheme)
 	if targetPath != "" {
 		headerNodes = append(headerNodes, trail.Span(trail.SpanProps{
-			Style: style.S().Flex(0, 1).MinWidth(style.Cells(0)).Overflow(style.OverflowHidden).TextOverflow(style.TextOverflowEllipsis).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+			Style: style.S().
+				Flex(0, 1).
+				MinWidth(style.Cells(0)).
+				Overflow(style.OverflowHidden).
+				TextOverflow(style.TextOverflowEllipsis).
+				WhiteSpace(style.WhiteSpacePre).
+				Foreground(scheme.Color.Text.Primary),
 		}, trail.Text(targetPath)))
 	}
+
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
 		headerNodes = append(headerNodes, suffix)
 	}
@@ -83,11 +96,17 @@ var exitPlanToolWidget = trail.FC("ExitPlanToolWidget", func(props planToolProps
 			wrap:        true,
 			nodes: []trail.Node{
 				trail.Span(trail.SpanProps{
-					Style: style.S().Flex(1, 1).MinWidth(style.Cells(0)).WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere).Foreground(scheme.Color.Text.Secondary),
+					Style: style.S().
+						Flex(1, 1).
+						MinWidth(style.Cells(0)).
+						WhiteSpace(style.WhiteSpacePreWrap).
+						OverflowWrap(style.OverflowWrapAnywhere).
+						Foreground(scheme.Color.Text.Secondary),
 				}, trail.Text(subline)),
 			},
 		}
 	}
+
 	return wrapToolWidget(tool, scheme, headerNodes, planSubline)
 })
 
@@ -97,11 +116,14 @@ func PlanToolRenderer(tool store.ToolPart) trail.Node {
 	if tool.Call != nil {
 		name = tool.Call.Name
 	}
+
 	if name == "" && tool.Response != nil {
 		name = tool.Response.Name
 	}
+
 	if name == "enter_plan_mode" {
 		return enterPlanToolWidget(planToolProps{Tool: tool})
 	}
+
 	return exitPlanToolWidget(planToolProps{Tool: tool})
 }

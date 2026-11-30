@@ -36,10 +36,13 @@ func (d *profileDiscovery) load(ctx context.Context) ([]profile.Profile, error) 
 		if time.Now().Before(d.expires) {
 			models, err := d.models, d.err
 			d.mu.Unlock()
+
 			return models, err
 		}
+
 		if wait := d.refresh; wait != nil {
 			d.mu.Unlock()
+
 			select {
 			case <-wait:
 				continue
@@ -51,6 +54,7 @@ func (d *profileDiscovery) load(ctx context.Context) ([]profile.Profile, error) 
 		d.mu.Unlock()
 
 		probeCtx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
+
 		models, err := d.lister.ListModels(probeCtx)
 		if probeCtx.Err() != nil && err == nil {
 			err = probeCtx.Err()
@@ -70,6 +74,7 @@ func (d *profileDiscovery) load(ctx context.Context) ([]profile.Profile, error) 
 		close(d.refresh)
 		d.refresh = nil
 		d.mu.Unlock()
+
 		return models, err
 	}
 }
@@ -83,6 +88,7 @@ func (d *profileDiscovery) find(ctx context.Context, id string) (profile.Profile
 			}
 		}
 	}
+
 	return profile.Profile{}, false
 }
 
@@ -90,9 +96,11 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 	g.mu.RLock()
 	inst, closed := g.providers[provider], g.closed
 	g.mu.RUnlock()
+
 	if closed {
 		return nil, false, ErrGatewayClosed
 	}
+
 	if inst == nil || inst.authErr != nil {
 		return nil, false, nil
 	}
@@ -103,9 +111,11 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 			ctx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
 			defer cancel()
 			models, err := lister.ListModels(ctx)
+
 			return inst.catalogProfiles(models), true, err
 		}
 	}
+
 	for _, client := range clients {
 		if lister, ok := client.(interface{ ListProfiles() []profile.Profile }); ok {
 			if profiles := lister.ListProfiles(); len(profiles) > 0 {
@@ -113,6 +123,7 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 			}
 		}
 	}
+
 	return nil, false, nil
 }
 
@@ -123,5 +134,6 @@ func (inst *providerInstance) catalogProfiles(profiles []profile.Profile) []prof
 			profiles[i] = inst.catalogProfile(profiles[i])
 		}
 	}
+
 	return profiles
 }

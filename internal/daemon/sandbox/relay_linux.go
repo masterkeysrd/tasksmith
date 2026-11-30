@@ -22,11 +22,14 @@ func bringLoopbackUp() error {
 	if iface, err := net.InterfaceByName("lo"); err == nil && iface.Flags&net.FlagUp != 0 {
 		return nil
 	}
+
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
 	if err != nil {
 		return fmt.Errorf("sandbox: open netlink socket: %w", err)
 	}
+
 	defer func() { _ = unix.Close(fd) }()
+
 	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return fmt.Errorf("sandbox: bind netlink socket: %w", err)
 	}
@@ -63,19 +66,24 @@ func bringLoopbackUp() error {
 
 	// The kernel answers with NLMSG_ERROR; errno 0 is the ack for success.
 	buf := make([]byte, 4096)
+
 	n, _, err := unix.Recvfrom(fd, buf, 0)
 	if err != nil {
 		return fmt.Errorf("sandbox: read netlink ack: %w", err)
 	}
+
 	if n < unix.NLMSG_HDRLEN+4 {
 		return io.ErrUnexpectedEOF
 	}
+
 	if msgType := native.Uint16(buf[4:6]); msgType != unix.NLMSG_ERROR {
 		return fmt.Errorf("sandbox: unexpected netlink reply type %d", msgType)
 	}
+
 	if errno := int32(native.Uint32(buf[unix.NLMSG_HDRLEN:])); errno != 0 {
 		return fmt.Errorf("sandbox: bring loopback up: %w", unix.Errno(-errno))
 	}
+
 	return nil
 }
 
@@ -85,5 +93,6 @@ func nativeEndian() binary.ByteOrder {
 	if *(*byte)(unsafe.Pointer(&probe)) == 0x02 {
 		return binary.LittleEndian
 	}
+
 	return binary.BigEndian
 }

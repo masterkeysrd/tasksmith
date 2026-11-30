@@ -41,11 +41,13 @@ func renderWorkspaceRules(resolved *warp.ResolvedAgent, cat *workspace.Catalog, 
 	}
 
 	var active []alwaysRule
+
 	for i := range resolved.Rules {
 		rl := &resolved.Rules[i]
 		if !rl.Spec.Triggers.Always {
 			continue
 		}
+
 		rendered, err := rl.Render(&warp.RuleRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
@@ -55,11 +57,13 @@ func renderWorkspaceRules(resolved *warp.ResolvedAgent, cat *workspace.Catalog, 
 		if err != nil {
 			rendered = rl.Spec.Instructions
 		}
+
 		if strings.TrimSpace(rendered) == "" {
 			continue
 		}
 		active = append(active, alwaysRule{rl: rl, rendered: rendered})
 	}
+
 	if len(active) == 0 {
 		return ""
 	}
@@ -68,26 +72,38 @@ func renderWorkspaceRules(resolved *warp.ResolvedAgent, cat *workspace.Catalog, 
 		if a.rl.Spec.Priority != b.rl.Spec.Priority {
 			return b.rl.Spec.Priority - a.rl.Spec.Priority
 		}
+
 		if a.rl.Metadata.Name < b.rl.Metadata.Name {
 			return -1
 		}
+
 		if a.rl.Metadata.Name > b.rl.Metadata.Name {
 			return 1
 		}
+
 		return 0
 	})
 
 	var b strings.Builder
 	b.WriteString("<workspace_rules>\n")
+
 	for _, ar := range active {
-		fmt.Fprintf(&b, "<rule name=%q priority=\"%d\">\n%s\n</rule>\n", ar.rl.Metadata.Name, ar.rl.Spec.Priority, strings.TrimSpace(ar.rendered))
+		fmt.Fprintf(
+			&b,
+			"<rule name=%q priority=\"%d\">\n%s\n</rule>\n",
+			ar.rl.Metadata.Name,
+			ar.rl.Spec.Priority,
+			strings.TrimSpace(ar.rendered),
+		)
 	}
 	b.WriteString("</workspace_rules>")
+
 	return b.String()
 }
 
 func (s *Session) renderSystemPrompt(agentName string) string {
 	cat := s.workspace.Catalog()
+
 	var wsPrompt string
 	if wsSpec := cat.WorkspaceSpec(); wsSpec != nil {
 		wsPrompt, _ = wsSpec.Render(&warp.WorkspaceRenderOptions{})
@@ -100,6 +116,7 @@ func (s *Session) renderSystemPrompt(agentName string) string {
 	var agentPrompt string
 	var resolved *warp.ResolvedAgent
 	var globals map[string]any
+
 	if r, err := cat.ResolveAgent(agentName); err == nil && r != nil && r.Agent != nil {
 		resolved = r
 		globals = cat.AgentRenderGlobals(resolved)
@@ -115,6 +132,7 @@ func (s *Session) renderSystemPrompt(agentName string) string {
 	if p := strings.TrimSpace(wsPrompt); p != "" {
 		parts = append(parts, p)
 	}
+
 	if p := strings.TrimSpace(agentPrompt); p != "" {
 		parts = append(parts, p)
 	}
@@ -131,22 +149,28 @@ func (s *Session) renderSystemPrompt(agentName string) string {
 			parts = append(parts, block)
 		}
 	}
+
 	if s.ParentID != "" {
 		subPrompt := fmt.Sprintf(`<subagent_context>
 You are running as a delegated subagent (agent=%q, session_id=%q, work_dir=%q) invoked by a parent agent.
 - Your caller is the parent agent, not the human user.
 - Execute the delegated task autonomously using your available tools.
-- The parent agent does NOT see your intermediate tool calls or thoughts — it only receives your final response when your turn completes.
-- When you finish the task, write a clear, self-contained final response summarizing your findings, exact file:line references, or changes and verification results. Your final response is automatically delivered back to the parent agent.
+- The parent agent does NOT see your intermediate tool calls or thoughts — it only `+
+			`receives your final response when your turn completes.
+- When you finish the task, write a clear, self-contained final response `+
+			`summarizing your findings, exact file:line references, or changes and verification `+
+			`results. Your final response is automatically delivered back to the parent agent.
 </subagent_context>`, agentName, s.ID, s.WorkDir)
 		parts = append(parts, subPrompt)
 	}
+
 	return strings.Join(parts, "\n\n")
 }
 
 func parseSlashCommandArgs(argsDef []warp.Argument, rawArgs []string) map[string]string {
 	argsMap := make(map[string]string)
 	var positional []string
+
 	for _, arg := range rawArgs {
 		if strings.Contains(arg, "=") {
 			parts := strings.SplitN(arg, "=", 2)
@@ -156,6 +180,7 @@ func parseSlashCommandArgs(argsDef []warp.Argument, rawArgs []string) map[string
 			positional = append(positional, arg)
 		}
 	}
+
 	for i, p := range positional {
 		argsMap[fmt.Sprintf("%d", i+1)] = p
 		if i < len(argsDef) {
@@ -164,6 +189,7 @@ func parseSlashCommandArgs(argsDef []warp.Argument, rawArgs []string) map[string
 			}
 		}
 	}
+
 	return argsMap
 }
 
@@ -171,6 +197,7 @@ func prepareSlashArgs(argsDef []warp.Argument, rawArgs []string) ([]string, map[
 	argsMap := parseSlashCommandArgs(argsDef, rawArgs)
 	mergedGlobals := workspace.MergeStringArgs(argsMap, nil)
 	positionalArgs := workspace.BuildPositionalArgs(argsDef, argsMap)
+
 	return positionalArgs, mergedGlobals
 }
 
@@ -207,6 +234,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		return nil, nil
 	}
 	cnt := msg.GetContent()
+
 	text := strings.TrimSpace(cnt.Text())
 	if !strings.HasPrefix(text, "/") || len(cnt) > 1 {
 		return nil, nil
@@ -235,6 +263,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		if cmdRef == "" {
 			cmdRef = cmd.Def.Metadata.Name
 		}
+
 		resolvedCmd, err := cat.ResolveCommand(s.Config.Agent, cmdRef)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve command %q: %w", cmd.Name, err)
@@ -249,6 +278,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		// Determine the executing agent: prefer the command's resolved agent,
 		// falling back to the session's active agent.
 		var activeAgent *warp.Agent
+
 		targetAgent := s.Config.Agent
 		if resolvedCmd != nil && resolvedCmd.Agent != nil && resolvedCmd.Agent.Agent != nil {
 			activeAgent = resolvedCmd.Agent.Agent
@@ -267,6 +297,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 
 		positionalArgs, mergedGlobals := prepareSlashArgs(cmd.Def.Spec.Arguments, rawArgs)
 		mergedGlobals["RawArguments"] = strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+
 		rendered, err := cmd.Def.Render(&warp.CommandRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
@@ -282,8 +313,10 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		// Eagerly embed the command's declared skills and rules into the prompt
 		// text, prepending the rendered blocks ahead of the command body.
 		promptText := rendered
+
 		if resolvedCmd != nil && (len(resolvedCmd.Skills) > 0 || len(resolvedCmd.Rules) > 0) {
 			var b strings.Builder
+
 			for _, sk := range resolvedCmd.Skills {
 				skRendered, rerr := sk.Render(&warp.SkillRenderOptions{
 					Workspace: cat.WorkspaceSpec(),
@@ -291,11 +324,21 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Agent:     activeAgent,
 				})
 				if rerr != nil {
-					return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render skill %q for command %q: %w", sk.Metadata.Name, cmd.Name, rerr))
+					return nil, errs.E(
+						errs.Invalid,
+						fmt.Errorf("failed to render skill %q for command %q: %w", sk.Metadata.Name, cmd.Name, rerr),
+					)
 				}
 				skillPath := s.workspace.PortablePath(sk.Directory)
-				fmt.Fprintf(&b, "<embedded_skill name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n", sk.Metadata.Name, skillPath, skRendered)
+				fmt.Fprintf(
+					&b,
+					"<embedded_skill name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n",
+					sk.Metadata.Name,
+					skillPath,
+					skRendered,
+				)
 			}
+
 			for _, rl := range resolvedCmd.Rules {
 				rlRendered, rerr := rl.Render(&warp.RuleRenderOptions{
 					Workspace: cat.WorkspaceSpec(),
@@ -303,13 +346,23 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Agent:     activeAgent,
 				})
 				if rerr != nil {
-					return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render rule %q for command %q: %w", rl.Metadata.Name, cmd.Name, rerr))
+					return nil, errs.E(
+						errs.Invalid,
+						fmt.Errorf("failed to render rule %q for command %q: %w", rl.Metadata.Name, cmd.Name, rerr),
+					)
 				}
+
 				rulePath := s.workspace.PortablePath(rl.GetPath())
 				if rulePath == "" {
 					rulePath = s.workspace.PortablePath(rl.Directory)
 				}
-				fmt.Fprintf(&b, "<embedded_rule name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_rule>\n", rl.Metadata.Name, rulePath, rlRendered)
+				fmt.Fprintf(
+					&b,
+					"<embedded_rule name=%q path=%q>\n<instructions>\n%s\n</instructions>\n</embedded_rule>\n",
+					rl.Metadata.Name,
+					rulePath,
+					rlRendered,
+				)
 			}
 			promptText = b.String() + rendered
 		}
@@ -352,6 +405,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		}
 
 		positionalArgs, mergedGlobals := prepareSlashArgs(sk.Def.Spec.Arguments, rawArgs)
+
 		rendered, err := sk.Def.Render(&warp.SkillRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
@@ -366,12 +420,21 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		skillPath := s.workspace.PortablePath(sk.Def.Directory)
 		pathAttr := ""
 		pathNote := ""
+
 		if skillPath != "" {
 			pathAttr = fmt.Sprintf(" path=%q", skillPath)
 			pathNote = fmt.Sprintf("\nSupporting assets and files for this skill are located in %q.", skillPath)
 		}
 
-		promptText := fmt.Sprintf("<embedded_skill name=%q%s>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n\nThe user invoked: %s%s\nFollow the skill instructions above.", sk.Name, pathAttr, rendered, text, pathNote)
+		promptText := fmt.Sprintf(
+			"<embedded_skill name=%q%s>\n<instructions>\n%s\n</instructions>\n</embedded_skill>\n\n"+
+				"The user invoked: %s%s\nFollow the skill instructions above.",
+			sk.Name,
+			pathAttr,
+			rendered,
+			text,
+			pathNote,
+		)
 
 		// Activate the skill's policy-allowed deferred tools into the model's
 		// context by appending a tool-reference block for each deferred tool and
@@ -394,6 +457,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 			newMsg.SetID(msg.GetID())
 		}
 		harness.SetUserIntent(newMsg, slashCommandUserIntent(text, sk.Def.Metadata.Description))
+
 		return &commandExecution{Message: newMsg}, nil
 	}
 
@@ -405,6 +469,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		if err != nil {
 			return nil, err
 		}
+
 		if exec != nil {
 			return exec, nil
 		}
@@ -419,6 +484,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 	if looksLikePath(rawKey) {
 		return nil, nil
 	}
+
 	return nil, fmt.Errorf("%w: %q", ErrUnknownCommand, "/"+rawKey)
 }
 
@@ -433,11 +499,13 @@ func parseMCPPromptRef(token string) (string, string, bool) {
 	}
 	body := trimmed[4:]
 	server, prompt, found := strings.Cut(body, ":")
+
 	prompt = strings.TrimSpace(prompt)
 	if !found || strings.TrimSpace(server) == "" || prompt == "" ||
 		strings.Contains(prompt, "://") || strings.Contains(prompt, "/") || strings.HasPrefix(prompt, ":") {
 		return "", "", false
 	}
+
 	return server, prompt, true
 }
 
@@ -445,22 +513,32 @@ func parseMCPPromptRef(token string) (string, string, bool) {
 // runtime and returns the rendered messages as the turn's user message. It
 // returns (nil, nil) when the reference names a server the workspace does not
 // configure, so prose that merely mentions the prefix stays a plain prompt.
-func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promptName, argText, rawText string) (*commandExecution, error) {
+func (s *Session) resolveMCPPromptCommand(
+	msg message.Message,
+	serverName, promptName, argText, rawText string,
+) (*commandExecution, error) {
 	cat := s.workspace.Catalog()
+
 	snap, found := cat.GetMCPSnapshot(serverName)
 	if !found || snap.Def == nil {
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rawText), "/"))), "mcp:") {
+		if strings.HasPrefix(
+			strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rawText), "/"))),
+			"mcp:",
+		) {
 			return nil, fmt.Errorf("%w: unknown MCP server %q", ErrUnknownCommand, serverName)
 		}
+
 		return nil, nil
 	}
 
 	promptFound := false
+
 	promptArg := api.MCPPromptSummary{Name: promptName}
 	for _, p := range snap.Prompts {
 		if p.Name == promptName {
 			promptArg = p
 			promptFound = true
+
 			break
 		}
 	}
@@ -471,12 +549,17 @@ func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promp
 	}
 
 	var args map[string]string
+
 	suffix := argText
 	if trimmed := strings.TrimSpace(argText); trimmed != "" {
 		if strings.HasPrefix(trimmed, "{") {
 			var parsed map[string]string
 			if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-				return nil, fmt.Errorf("%w: MCP prompt arguments must be a JSON object of string values: %v", ErrInvalidConfig, err)
+				return nil, fmt.Errorf(
+					"%w: MCP prompt arguments must be a JSON object of string values: %v",
+					ErrInvalidConfig,
+					err,
+				)
 			}
 			args = parsed
 			suffix = ""
@@ -495,30 +578,44 @@ func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promp
 	if s.mcpCaller != nil {
 		caller = s.mcpCaller()
 	}
+
 	if caller == nil {
 		return nil, fmt.Errorf("%w: MCP prompt %q needs a running MCP runtime", ErrInvalidConfig, promptName)
 	}
 
 	ctx, cancel := context.WithTimeout(s.bgCtx, mcpPromptRenderTimeout)
 	defer cancel()
+
 	resp, err := caller.GetMCPPrompt(ctx, snap.Name, promptName, args, false)
 	if err != nil {
-		return nil, errs.E(errs.Invalid, fmt.Errorf("failed to render MCP prompt %q from server %q: %w", promptName, snap.Name, err))
+		return nil, errs.E(
+			errs.Invalid,
+			fmt.Errorf("failed to render MCP prompt %q from server %q: %w", promptName, snap.Name, err),
+		)
 	}
 
 	var builder strings.Builder
+
 	for _, m := range resp.Messages {
 		if strings.TrimSpace(m.Text) == "" {
 			continue
 		}
+
 		if builder.Len() > 0 {
 			builder.WriteString("\n\n")
 		}
 		builder.WriteString(m.Text)
 	}
+
 	if builder.Len() == 0 {
-		return nil, fmt.Errorf("%w: MCP prompt %q on server %q rendered no messages", ErrInvalidConfig, promptName, snap.Name)
+		return nil, fmt.Errorf(
+			"%w: MCP prompt %q on server %q rendered no messages",
+			ErrInvalidConfig,
+			promptName,
+			snap.Name,
+		)
 	}
+
 	if trimmed := strings.TrimSpace(suffix); trimmed != "" {
 		builder.WriteString("\n\n")
 		builder.WriteString(trimmed)
@@ -535,6 +632,7 @@ func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promp
 		newMsg.SetID(msg.GetID())
 	}
 	harness.SetUserIntent(newMsg, slashCommandUserIntent(rawText, promptArg.Description))
+
 	return &commandExecution{Message: newMsg}, nil
 }
 
@@ -543,11 +641,13 @@ func (s *Session) resolveMCPPromptCommand(msg message.Message, serverName, promp
 // evaluate against what the human invoked rather than expanded rule/skill text.
 func slashCommandUserIntent(rawInvocation, description string) string {
 	rawInvocation = strings.TrimSpace(rawInvocation)
+
 	desc := strings.Join(strings.Fields(strings.TrimSpace(description)), " ")
 	if desc == "" {
 		return rawInvocation
 	}
 	desc, _ = strutils.TruncateLine(desc, 200, "…")
+
 	return rawInvocation + " — " + desc
 }
 
@@ -557,11 +657,13 @@ func mcpManifestLabel(ws *workspace.Workspace, path string) string {
 	if strings.TrimSpace(path) == "" {
 		return "the server manifest"
 	}
+
 	if ws != nil {
 		if portable := ws.PortablePath(path); portable != "" {
 			return portable
 		}
 	}
+
 	return path
 }
 
@@ -572,9 +674,11 @@ func looksLikePath(token string) bool {
 	if token == "" {
 		return false
 	}
+
 	if strings.Contains(token, "/") {
 		return true
 	}
+
 	return strings.HasPrefix(token, ".")
 }
 
@@ -598,9 +702,11 @@ func (s *Session) resolveCommandModel(modelRefs []string) string {
 	if len(modelRefs) == 0 || s.catalog == nil {
 		return ""
 	}
+
 	if resolved, ok := s.catalog().Resolve(models.RoleCompletion, modelRefs...); ok {
 		return string(resolved.ID)
 	}
+
 	return ""
 }
 
@@ -609,9 +715,11 @@ func (s *Session) resolveSlashCommand(msg message.Message) (message.Message, err
 	if err != nil {
 		return msg, err
 	}
+
 	if exec == nil {
 		return msg, nil
 	}
+
 	return exec.Message, nil
 }
 
@@ -632,18 +740,22 @@ func (s *Session) generateTitle(userText string) {
 
 	var sysPrompt string
 	var llmModel *llm.Model
+
 	ready := func() bool {
 		s.reloadLock.RLock()
 		defer s.reloadLock.RUnlock()
 
 		cat := s.workspace.Catalog()
+
 		resolvedTitle, err := cat.ResolveAgent(workspace.AgentNameTitleGenerator)
 		if err != nil || resolvedTitle == nil || resolvedTitle.Agent == nil {
 			if err != nil {
 				s.logger.Warn("failed to resolve title generator agent", log.String("error", err.Error()))
 			}
+
 			return false
 		}
+
 		sysPrompt, err = resolvedTitle.Agent.Render(&warp.AgentRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
@@ -653,33 +765,40 @@ func (s *Session) generateTitle(userText string) {
 			if err != nil {
 				s.logger.Warn("failed to render title generator prompt", log.String("error", err.Error()))
 			}
+
 			return false
 		}
 
 		catalog := s.catalog()
 		var effective models.Model
+
 		var found bool
 		if len(resolvedTitle.Agent.Spec.Models) > 0 {
 			effective, found = catalog.Resolve(models.RoleCompletion, resolvedTitle.Agent.Spec.Models...)
 		}
+
 		if !found {
 			s.Lock()
 			modelName := models.ID(s.Config.Model)
 			s.Unlock()
 			effective, found = catalog.Get(modelName)
 		}
+
 		if !found {
 			return false
 		}
 		settings := s.modelSettings(api.SessionConfig{Agent: workspace.AgentNameTitleGenerator})
+
 		cfg, _, err := effective.Configure(settings)
 		if err == nil {
 			llmModel, err = s.gateway().LLM(ctx, effective, cfg)
 		}
+
 		if err != nil {
 			s.logger.Warn("failed to resolve LLM for title generation", log.String("error", err.Error()))
 			return false
 		}
+
 		return true
 	}()
 	if !ready {
@@ -700,20 +819,24 @@ func (s *Session) generateTitle(userText string) {
 		Agent:           sessionAgent,
 		Purpose:         api.PurposeTitle,
 	})
+
 	resp, err := llmModel.Invoke(titleCtx, msgs)
 	if err != nil || resp == nil {
 		if err != nil {
 			s.logger.Warn("failed to invoke title generator model", log.String("error", err.Error()))
 		}
+
 		return
 	}
 
 	textContent := resp.GetContent().Text()
 
 	var title string
+
 	for line := range strings.SplitSeq(textContent, "\n") {
 		line = strings.TrimSpace(line)
 		line = strings.Trim(line, "\"'`")
+
 		line = strings.TrimSpace(line)
 		if line != "" {
 			title = line
@@ -749,6 +872,7 @@ func (s *Session) generateTitle(userText string) {
 		s.UpdatedAt = prevUpdated
 		s.Unlock()
 		s.logger.Warn("failed to persist generated title", log.String("error", err.Error()))
+
 		return
 	}
 
@@ -772,12 +896,14 @@ func modelSettings(ws *workspace.Workspace, config api.SessionConfig) models.Set
 				value := float32(*agent.Def.Spec.Temperature)
 				settings.Temperature = &value
 			}
+
 			if settings.Thinking == nil {
 				settings.Thinking = agent.Thinking
 				settings.StrictThinking = false
 			}
 		}
 	}
+
 	return settings
 }
 
@@ -785,14 +911,20 @@ func (s *Session) modelSettings(config api.SessionConfig) models.Settings {
 	return modelSettings(s.workspace, config)
 }
 
-func resolveModelConfig(ws *workspace.Workspace, catalog *models.Catalog, config api.SessionConfig) (llm.ModelConfig, []api.SessionDiagnostic, error) {
+func resolveModelConfig(
+	ws *workspace.Workspace,
+	catalog *models.Catalog,
+	config api.SessionConfig,
+) (llm.ModelConfig, []api.SessionDiagnostic, error) {
 	if catalog == nil {
 		return llm.ModelConfig{}, nil, fmt.Errorf("session: catalog unavailable")
 	}
+
 	model, ok := catalog.Get(models.ID(config.Model))
 	if !ok {
 		return llm.ModelConfig{}, nil, fmt.Errorf("session: model %q unavailable", config.Model)
 	}
+
 	return model.Configure(modelSettings(ws, config))
 }
 
@@ -801,19 +933,40 @@ func (s *Session) resolveModelConfig(config api.SessionConfig) (llm.ModelConfig,
 	if s.catalog != nil {
 		cat = s.catalog()
 	}
+
 	return resolveModelConfig(s.workspace, cat, config)
 }
 
-func modelDiagnostics(ws *workspace.Workspace, catalog *models.Catalog, config api.SessionConfig) []api.SessionDiagnostic {
+func modelDiagnostics(
+	ws *workspace.Workspace,
+	catalog *models.Catalog,
+	config api.SessionConfig,
+) []api.SessionDiagnostic {
 	_, diagnostics, err := resolveModelConfig(ws, catalog, config)
 	for i := range diagnostics {
-		diagnostics[i].Message = fmt.Sprintf("Agent %q, model %q: %s", config.Agent, config.Model, diagnostics[i].Message)
+		diagnostics[i].Message = fmt.Sprintf(
+			"Agent %q, model %q: %s",
+			config.Agent,
+			config.Model,
+			diagnostics[i].Message,
+		)
 	}
+
 	if err != nil && config.Thinking != nil && errors.Is(err, models.ErrInvalidConfig) {
-		return append(diagnostics, api.SessionDiagnostic{Code: "thinking_override_unsupported", Setting: "thinking", Message: fmt.Sprintf("The thinking override is unavailable for model %q: %v", config.Model, err)})
+		return append(
+			diagnostics,
+			api.SessionDiagnostic{
+				Code:    "thinking_override_unsupported",
+				Setting: "thinking",
+				Message: fmt.Sprintf("The thinking override is unavailable for model %q: %v", config.Model, err),
+			},
+		)
 	}
+
 	if err != nil {
-		return []api.SessionDiagnostic{{Code: "model_config_unavailable", Message: fmt.Sprintf("Model configuration is unavailable: %v", err)}}
+		return []api.SessionDiagnostic{
+			{Code: "model_config_unavailable", Message: fmt.Sprintf("Model configuration is unavailable: %v", err)},
+		}
 	}
 	// Emit a diagnostic when the active agent loads more than the recommended
 	// number of eager tools on the first request.
@@ -822,12 +975,31 @@ func modelDiagnostics(ws *workspace.Workspace, catalog *models.Catalog, config a
 		if agentName == "" {
 			agentName = cat.DefaultAgentName()
 		}
+
 		if resolved, rerr := cat.ResolveAgent(agentName); rerr == nil && resolved != nil {
-			if partition := cat.PartitionAgentTools(resolved); len(partition.Eager) > workspace.MaxRecommendedEagerTools {
-				diagnostics = append(diagnostics, api.SessionDiagnostic{Code: "too_many_eager_tools", Setting: "tools", Message: fmt.Sprintf("Agent %q loads %d tools on the first request (recommended maximum is %d); consider reducing spec.tools to use deferred loading", agentName, len(partition.Eager), workspace.MaxRecommendedEagerTools)})
+			if partition := cat.PartitionAgentTools(
+				resolved,
+			); len(
+				partition.Eager,
+			) > workspace.MaxRecommendedEagerTools {
+				diagnostics = append(
+					diagnostics,
+					api.SessionDiagnostic{
+						Code:    "too_many_eager_tools",
+						Setting: "tools",
+						Message: fmt.Sprintf(
+							"Agent %q loads %d tools on the first request (recommended maximum is %d); "+
+								"consider reducing spec.tools to use deferred loading",
+							agentName,
+							len(partition.Eager),
+							workspace.MaxRecommendedEagerTools,
+						),
+					},
+				)
 			}
 		}
 	}
+
 	return diagnostics
 }
 
@@ -836,6 +1008,7 @@ func (s *Session) modelDiagnostics(config api.SessionConfig) []api.SessionDiagno
 	if s.catalog != nil {
 		cat = s.catalog()
 	}
+
 	return modelDiagnostics(s.workspace, cat, config)
 }
 
@@ -845,25 +1018,37 @@ func SessionDir(workspaceRoot, sessionID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("session: resolve workspace data dir: %w", err)
 	}
+
 	return filepath.Join(wsDir, "sessions", filepath.Base(sessionID)), nil
 }
 
 // resolveAgentModel resolves the effective agent name and model ID given the workspace and catalog.
-func resolveAgentModel(ws *workspace.Workspace, catalog *models.Catalog, agent string, model models.ID) (string, models.ID) {
+func resolveAgentModel(
+	ws *workspace.Workspace,
+	catalog *models.Catalog,
+	agent string,
+	model models.ID,
+) (string, models.ID) {
 	var cat *workspace.Catalog
 	if ws != nil {
 		cat = ws.Catalog()
 	}
+
 	if cat == nil {
 		return agent, model
 	}
+
 	agent = strings.TrimSpace(agent)
 	if agent == "" {
 		agent = cat.DefaultAgentName()
 	}
+
 	model = models.ID(strings.TrimSpace(string(model)))
 	if model == "" {
-		if resolvedAgent, err := cat.ResolveAgent(agent); err == nil && resolvedAgent != nil && resolvedAgent.Agent != nil && len(resolvedAgent.Agent.Spec.Models) > 0 {
+		if resolvedAgent, err := cat.ResolveAgent(
+			agent,
+		); err == nil && resolvedAgent != nil && resolvedAgent.Agent != nil &&
+			len(resolvedAgent.Agent.Spec.Models) > 0 {
 			if catalog != nil {
 				if resolved, ok := catalog.Resolve(models.RoleCompletion, resolvedAgent.Agent.Spec.Models...); ok {
 					return agent, resolved.ID
@@ -871,10 +1056,12 @@ func resolveAgentModel(ws *workspace.Workspace, catalog *models.Catalog, agent s
 			}
 		}
 	}
+
 	var explicit []string
 	if model != "" {
 		explicit = []string{string(model)}
 	}
+
 	if catalog != nil {
 		if resolved, ok := catalog.Resolve(models.RoleCompletion, explicit...); ok {
 			model = resolved.ID
@@ -884,6 +1071,7 @@ func resolveAgentModel(ws *workspace.Workspace, catalog *models.Catalog, agent s
 			}
 		}
 	}
+
 	return agent, model
 }
 
@@ -894,6 +1082,7 @@ func validateCompletionModel(catalog *models.Catalog, modelID models.ID) error {
 			return fmt.Errorf("%w: model %q does not support chat completion", ErrInvalidConfig, modelID)
 		}
 	}
+
 	return nil
 }
 
@@ -902,17 +1091,23 @@ func validateThinking(catalog *models.Catalog, model models.ID, setting *api.Thi
 	if catalog == nil {
 		return fmt.Errorf("%w: catalog unavailable", ErrInvalidConfig)
 	}
+
 	resolved, ok := catalog.Get(model)
 	if !ok {
 		return fmt.Errorf("%w: model %q unavailable", ErrInvalidConfig, model)
 	}
 	_, _, err := resolved.Configure(models.Settings{Thinking: setting, StrictThinking: true})
+
 	return err
 }
 
 // resolveConfig validates config and resolves its agent and model, defaulting
 // the permission mode. A "default" thinking setting is normalized to nil.
-func resolveConfig(ws *workspace.Workspace, catalog *models.Catalog, config api.SessionConfig) (api.SessionConfig, error) {
+func resolveConfig(
+	ws *workspace.Workspace,
+	catalog *models.Catalog,
+	config api.SessionConfig,
+) (api.SessionConfig, error) {
 	mode := cmp.Or(config.Mode, api.ModeDefault)
 	if !mode.IsValid() {
 		return api.SessionConfig{}, fmt.Errorf("%w: unsupported permission mode %q", ErrInvalidConfig, config.Mode)
@@ -923,38 +1118,65 @@ func resolveConfig(ws *workspace.Workspace, catalog *models.Catalog, config api.
 	// created. A session config that still carries it means the caller tried to
 	// bind a session directly to a parent that does not exist.
 	if isRequestedInherit(config.Model) {
-		return api.SessionConfig{}, fmt.Errorf("%w: model %q is only valid for subagent delegation", ErrInvalidConfig, config.Model)
+		return api.SessionConfig{}, fmt.Errorf(
+			"%w: model %q is only valid for subagent delegation",
+			ErrInvalidConfig,
+			config.Model,
+		)
 	}
 
 	agent, modelID := resolveAgentModel(ws, catalog, config.Agent, models.ID(config.Model))
 	if err := validateCompletionModel(catalog, modelID); err != nil {
 		return api.SessionConfig{}, err
 	}
+
 	if config.Thinking != nil {
 		if err := validateThinking(catalog, modelID, config.Thinking); err != nil {
 			return api.SessionConfig{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 		}
+
 		if config.Thinking.Type == "default" {
 			config.Thinking = nil
 		}
 	}
+
 	sandboxMode := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(config.Sandbox))))
 	if sandboxMode != "" && !sandboxMode.IsValid() {
-		return api.SessionConfig{}, fmt.Errorf("%w: unsupported sandbox mode %q (want %q or %q)", ErrInvalidConfig, config.Sandbox, api.SandboxNative, api.SandboxLocal)
+		return api.SessionConfig{}, fmt.Errorf(
+			"%w: unsupported sandbox mode %q (want %q or %q)",
+			ErrInvalidConfig,
+			config.Sandbox,
+			api.SandboxNative,
+			api.SandboxLocal,
+		)
 	}
-	return api.SessionConfig{Agent: agent, Model: string(modelID), Thinking: config.Thinking, Mode: mode, Sandbox: sandboxMode}, nil
+
+	return api.SessionConfig{
+		Agent:    agent,
+		Model:    string(modelID),
+		Thinking: config.Thinking,
+		Mode:     mode,
+		Sandbox:  sandboxMode,
+	}, nil
 }
 
 // Preview computes the resolved session configuration, model details, and diagnostics
 // for a proposed session configuration without creating a session.
-func Preview(ctx context.Context, ws *workspace.Workspace, catalog *models.Catalog, config api.SessionConfig) (api.SessionConfig, models.Model, []api.SessionDiagnostic, bool, error) {
+func Preview(
+	ctx context.Context,
+	ws *workspace.Workspace,
+	catalog *models.Catalog,
+	config api.SessionConfig,
+) (api.SessionConfig, models.Model, []api.SessionDiagnostic, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return api.SessionConfig{}, models.Model{}, nil, false, err
 	}
+
 	resolvedConfig, err := resolveConfig(ws, catalog, config)
 	if err != nil {
 		return api.SessionConfig{}, models.Model{}, nil, false, err
 	}
+
 	if err := validateHumanAgentTrigger(ws, resolvedConfig.Agent); err != nil {
 		return api.SessionConfig{}, models.Model{}, nil, false, err
 	}
@@ -963,10 +1185,12 @@ func Preview(ctx context.Context, ws *workspace.Workspace, catalog *models.Catal
 	diagnostics := modelDiagnostics(ws, catalog, resolvedConfig)
 
 	var resolvedModel models.Model
+
 	var found bool
 	if modelID.Valid() && catalog != nil {
 		resolvedModel, found = catalog.Get(modelID)
 	}
+
 	return resolvedConfig, resolvedModel, diagnostics, found, nil
 }
 
@@ -977,9 +1201,16 @@ func validateHumanAgentTrigger(ws *workspace.Workspace, agentName string) error 
 	if ws == nil || ws.Catalog() == nil || strings.TrimSpace(agentName) == "" {
 		return nil
 	}
+
 	snap, ok := ws.Catalog().GetAgent(strings.TrimSpace(agentName))
 	if ok && !snap.CanHumanTrigger() {
-		return fmt.Errorf("%w: agent %q cannot be triggered by human (triggers: %s)", ErrInvalidConfig, snap.Name, strings.Join(snap.Triggers, ", "))
+		return fmt.Errorf(
+			"%w: agent %q cannot be triggered by human (triggers: %s)",
+			ErrInvalidConfig,
+			snap.Name,
+			strings.Join(snap.Triggers, ", "),
+		)
 	}
+
 	return nil
 }

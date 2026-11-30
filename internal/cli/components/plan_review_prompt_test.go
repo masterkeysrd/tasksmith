@@ -43,6 +43,7 @@ func TestPlanReviewPromptRenderAndApprove(t *testing.T) {
 			t.Fatalf("missing %q in rendered plan review:\n%s", want, out)
 		}
 	}
+
 	for _, hidden := range []string{"Feature Plan", "Step 1: Implement"} {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("unexpected inline markdown %q in compact asking box:\n%s", hidden, out)
@@ -92,24 +93,34 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 	if !strings.Contains(out, "line +1") {
 		t.Fatalf("expected scroll position line +1 after j, got:\n%s", out)
 	}
+
 	out = app.Press(key.Key{Code: key.KeyDown})
 	if !strings.Contains(out, "line +2") {
 		t.Fatalf("expected scroll position line +2 after Down, got:\n%s", out)
 	}
+
 	out = app.Press(key.Key{Code: key.KeyPgDown})
 	if !strings.Contains(out, "line +10") {
 		t.Fatalf("expected scroll position line +10 after PgDn, got:\n%s", out)
 	}
+
 	if submitted {
 		t.Fatalf("unexpected submission while scrolling plan viewer: %+v", got)
 	}
 
 	// Esc exits the Plan Viewer back to the Asking Box without canceling.
 	out = app.Press(key.Key{Code: key.KeyEscape})
+
 	if submitted || got.Canceled {
-		t.Fatalf("expected Esc in plan viewer to return to review without canceling, got submitted=%v dec=%+v", submitted, got)
+		t.Fatalf(
+			"expected Esc in plan viewer to return to review without canceling, got submitted=%v dec=%+v",
+			submitted,
+			got,
+		)
 	}
-	if !strings.Contains(out, "1. Approve & auto-accept edits (accept_edits)") || strings.Contains(out, "Back to review") {
+
+	if !strings.Contains(out, "1. Approve & auto-accept edits (accept_edits)") ||
+		strings.Contains(out, "Back to review") {
 		t.Fatalf("expected Asking Box after Esc from plan viewer, got:\n%s", out)
 	}
 
@@ -119,12 +130,18 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 		t.Fatalf("expected Plan Viewer with preserved scroll position after re-opening with 'p', got:\n%s", out)
 	}
 	app.Type("p")
+
 	if submitted || got.Canceled {
-		t.Fatalf("expected 'p' in plan viewer to return to review without canceling, got submitted=%v dec=%+v", submitted, got)
+		t.Fatalf(
+			"expected 'p' in plan viewer to return to review without canceling, got submitted=%v dec=%+v",
+			submitted,
+			got,
+		)
 	}
 
 	// Option cursor should still be on option 1 (accept_edits); pressing '1' approves it.
 	app.Type("1")
+
 	if !submitted || got.Canceled || !got.Approved || got.Mode != api.ModeAcceptEdits {
 		t.Fatalf("expected option 1 approval after returning from viewer, got submitted=%v dec=%+v", submitted, got)
 	}
@@ -162,6 +179,7 @@ func TestPlanReviewPromptEscCancels(t *testing.T) {
 	}), 100, 35)
 
 	app.Press(key.Key{Code: key.KeyEscape})
+
 	if !got.Canceled || got.Approved {
 		t.Fatalf("expected Esc to cancel plan review, got %+v", got)
 	}

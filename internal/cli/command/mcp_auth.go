@@ -52,6 +52,7 @@ func startMCPAuth(st *store.Store, server string, state *kites.Store[mcpAuthStat
 		startCtx, cancel := context.WithTimeout(ctx, mcpAuthPollTimeout)
 		outcome := mcpStartAuth(st, startCtx, server)
 		cancel()
+
 		if outcome.Settled {
 			flow.finish(outcome)
 			return
@@ -62,6 +63,7 @@ func startMCPAuth(st *store.Store, server string, state *kites.Store[mcpAuthStat
 		})
 		flow.watch(ctx)
 	})
+
 	return flow
 }
 
@@ -80,18 +82,22 @@ func (f *mcpAuthFlow) watch(ctx context.Context) {
 		if f.state.Get().settled {
 			return
 		}
+
 		outcome := mcpCheckAuth(f.store, ctx, f.server)
 		if outcome.Settled {
 			f.finish(outcome)
 			return
 		}
+
 		if outcome.Message != "" {
 			f.update(func(next *mcpAuthState) { next.status = outcome.Message })
 		}
+
 		if !time.Now().Before(deadline) {
 			f.update(func(next *mcpAuthState) {
 				next.status = mcpAuthTimeoutMessage(f.server)
 			})
+
 			return
 		}
 	}
@@ -102,6 +108,7 @@ func (f *mcpAuthFlow) watch(ctx context.Context) {
 func mcpAuthWait(ctx context.Context, interval time.Duration) bool {
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
+
 	select {
 	case <-timer.C:
 		return true
@@ -116,6 +123,7 @@ func (f *mcpAuthFlow) update(mutate func(*mcpAuthState)) {
 	f.state.Set(func(current mcpAuthState) mcpAuthState {
 		next := current
 		mutate(&next)
+
 		return next
 	})
 }
@@ -127,6 +135,7 @@ func (f *mcpAuthFlow) finish(outcome mcpAuthOutcome) {
 			next.outcome = outcome.Message
 			next.status = outcome.Message
 		}
+
 		if outcome.AuthURL != "" {
 			next.authURL = outcome.AuthURL
 		}
@@ -156,6 +165,7 @@ func (f *mcpAuthFlow) submit(ctx context.Context, callbackURL string) {
 		f.update(func(next *mcpAuthState) {
 			next.status = outcome.Message
 		})
+
 		if !f.state.Get().settled {
 			f.watch(ctx)
 		}
@@ -170,10 +180,12 @@ func mcpAuthTimelineReport(st *store.Store, state mcpAuthState) {
 	if !state.settled {
 		return
 	}
+
 	message := strings.TrimSpace(state.outcome)
 	if message == "" {
 		return
 	}
+
 	if state.failed {
 		st.AppendError("MCP", message)
 		return

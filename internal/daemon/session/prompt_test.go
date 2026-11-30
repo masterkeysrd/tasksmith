@@ -36,6 +36,7 @@ func TestResolveConfigRejectsNonCompletionModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("completion-capable model was rejected: %v", err)
 	}
+
 	if resolved.Model != "local/chat-model" {
 		t.Fatalf("resolved model = %q, want %q", resolved.Model, "local/chat-model")
 	}
@@ -69,8 +70,13 @@ func TestPreviewRejectsNonCompletionModel(t *testing.T) {
 func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
 	_, ws, _, _, _ := setupTestEnv(t, nil)
 
-	catalog := testCatalog(t, ws,
-		warp.ProviderModel{ID: "embed-model", Capabilities: &warp.ProviderModelCapabilities{Completion: new(false), Embedding: new(true)}},
+	catalog := testCatalog(
+		t,
+		ws,
+		warp.ProviderModel{
+			ID:           "embed-model",
+			Capabilities: &warp.ProviderModelCapabilities{Completion: new(false), Embedding: new(true)},
+		},
 	)
 
 	// With only an embedding-only model available, resolution either declines it
@@ -80,6 +86,7 @@ func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
 		t.Logf("resolution declined the only model: %v", err)
 		return
 	}
+
 	if resolved.Model == "local/embed-model" {
 		t.Fatal("resolution selected an embedding-only model for a chat session")
 	}
@@ -88,6 +95,7 @@ func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
 func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 	ctx := context.Background()
 	db, ws, gw, pub, _ := setupTestEnv(t, nil)
+
 	perms, err := permissions.New(permissions.Config{Workspace: ws})
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +108,7 @@ func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 			Embedding:  new(true),
 		}},
 	)
+
 	mgr, err := newTestCoordinator(Config{
 		DB:          db,
 		Workspace:   ws,
@@ -112,6 +121,7 @@ func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = mgr.Close() }()
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
@@ -127,7 +137,8 @@ func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 			Config: api.SessionConfig{Model: ref},
 		}); err == nil {
 			t.Fatalf("expected UpdateSession(%q) to reject non-completion model", ref)
-		} else if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "does not support chat completion") {
+		} else if !errors.Is(err, ErrInvalidConfig) ||
+			!strings.Contains(err.Error(), "does not support chat completion") {
 			t.Fatalf("UpdateSession(%q) error = %v", ref, err)
 		}
 	}
@@ -155,9 +166,11 @@ func TestParseMCPPromptRef(t *testing.T) {
 			t.Errorf("parseMCPPromptRef(%q) ok = %v, want %v", tt.token, ok, tt.wantOK)
 			continue
 		}
+
 		if !ok {
 			continue
 		}
+
 		if server != tt.server || prompt != tt.prompt {
 			t.Errorf("parseMCPPromptRef(%q) = (%q, %q), want (%q, %q)", tt.token, server, prompt, tt.server, tt.prompt)
 		}
@@ -170,6 +183,7 @@ func TestLooksLikePath(t *testing.T) {
 			t.Errorf("looksLikePath(%q) = false, want true", token)
 		}
 	}
+
 	for _, token := range []string{"compact", "mcp:github:x", "review"} {
 		if looksLikePath(token) {
 			t.Errorf("looksLikePath(%q) = true, want false", token)

@@ -21,6 +21,7 @@ func ParseCallbackInput(raw string) (code, state string, err error) {
 	if value == "" {
 		return "", "", fmt.Errorf("%w: callback url is required", ErrInvalidCallback)
 	}
+
 	if strings.Contains(value, "://") && !strings.Contains(value, "?") && !strings.Contains(value, "#") {
 		return "", "", fmt.Errorf("%w: callback url carries no authorization code", ErrInvalidCallback)
 	}
@@ -29,6 +30,7 @@ func ParseCallbackInput(raw string) (code, state string, err error) {
 	if idx := strings.IndexAny(value, "?#"); idx >= 0 {
 		query = value[idx+1:]
 	}
+
 	if hash := strings.LastIndex(query, "#"); hash >= 0 {
 		query = query[:hash]
 	}
@@ -39,14 +41,17 @@ func ParseCallbackInput(raw string) (code, state string, err error) {
 		if oauthErr := params.Get("error"); code == "" && oauthErr != "" {
 			return "", "", fmt.Errorf("%w: authorization failed: %s", ErrInvalidCallback, oauthErr)
 		}
+
 		if code == "" {
 			return "", "", fmt.Errorf("%w: callback url carries no authorization code", ErrInvalidCallback)
 		}
+
 		return code, state, nil
 	}
 
 	if strings.Contains(value, "://") || strings.Contains(value, "=") {
 		return "", "", fmt.Errorf("%w: callback url carries no authorization code", ErrInvalidCallback)
 	}
+
 	return value, "", nil
 }
