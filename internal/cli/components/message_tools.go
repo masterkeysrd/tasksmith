@@ -148,6 +148,20 @@ func toolHeaderNodes(
 	return []kitex.Node{dotNode, verbNode}
 }
 
+func toolTargetHeader(
+	sheet *messageToolStyles,
+	status store.ToolStatus,
+	verb, target string,
+	face style.Style,
+) []kitex.Node {
+	nodes := toolHeaderNodes(sheet, status, verb, target != "")
+	if target != "" {
+		nodes = append(nodes, kitex.Span.Style(face, kitex.Text(target)))
+	}
+
+	return nodes
+}
+
 func stateSuffixText(status store.ToolStatus) string {
 	switch status {
 	case store.ToolWaitingPermission:

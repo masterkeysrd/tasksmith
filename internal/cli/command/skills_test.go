@@ -400,6 +400,10 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 		t.Fatalf("expected both skills in 80-col surface, got:\n%s", surf)
 	}
 	// In the table, adjacent options should be contiguous lines (row height 1)
+	if !strings.HasSuffix(strings.TrimSpace(lines[loomLineIdx]), "…") {
+		t.Fatalf("expected ellipsis on skill row, got %q", lines[loomLineIdx])
+	}
+
 	if multiLineIdx != loomLineIdx+1 {
 		t.Fatalf(
 			"expected loom-dev and multi-desc to occupy consecutive single lines (row height 1), "+

@@ -81,11 +81,7 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 		verb = "Submit plan"
 	}
 
-	headerNodes := toolHeaderNodes(sheet, tool.Status, verb, targetPath != "")
-	if targetPath != "" {
-		headerNodes = append(headerNodes, kitex.Span.Style(
-			sheet.TargetDetail, kitex.Text(targetPath)))
-	}
+	headerNodes := toolTargetHeader(sheet, tool.Status, verb, targetPath, sheet.TargetDetail)
 
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
 		headerNodes = append(headerNodes, suffix)

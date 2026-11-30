@@ -292,6 +292,11 @@ func optionRow(
 			default:
 				content = kitex.Span.Style(spanStyle, kitex.Text(text))
 			}
+
+			if colIdx < len(props.Columns) && props.Columns[colIdx].Width == 0 {
+				content = kitex.Box.Style(sheet.FlexCell,
+					kitex.Box.Style(sheet.Ellipsis.TextAlign(props.Columns[colIdx].Align), content))
+			}
 			tds = append(tds, kitex.TD(kitex.TDProps{Style: tdStyle}, content))
 		}
 	} else {
@@ -313,6 +318,7 @@ func optionRow(
 }
 
 type optionListStyles struct {
+	FlexCell, Ellipsis                                                                                    style.Style
 	Option, Selected, Description, Row, IconRow, Heading, SectionCell, SectionGap, Cell, Pre, Full, Outer style.Style
 }
 
@@ -320,6 +326,14 @@ func newOptionListStyles(s *theme.Scheme) optionListStyles {
 	common := styles.NewCommon(s)
 
 	return optionListStyles{
+		FlexCell: common.Row.Display(style.DisplayFlex).Width(style.Percent(100)),
+		Ellipsis: style.S().Display(style.DisplayBlock).
+			Width(style.Cells(0)).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpacePre).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
 		Option: common.Secondary,
 		Selected: style.S().
 			Bold(true).

@@ -29,6 +29,24 @@ func trimmedLines(out string) []string {
 	return lines
 }
 
+func TestOptionListFlexibleColumnEllipsis(t *testing.T) {
+	desc := strings.Repeat("wide 界 ", 7) + "end"
+	list := OptionList(OptionListProps{
+		Options: []Option{{Cells: []string{"label", desc}}},
+		Columns: []Column{{Width: 12}, {}},
+	})
+
+	narrow := testutils.Render(t, list, 32, 10)
+	if !strings.Contains(narrow, "wide 界") || !strings.HasSuffix(narrow, "…") || strings.Contains(narrow, "\n") {
+		t.Fatalf("expected one abbreviated row, got %q", narrow)
+	}
+
+	wide := testutils.Render(t, list, 100, 10)
+	if !strings.HasSuffix(strings.Join(strings.Fields(wide), " "), desc) {
+		t.Fatalf("expected full description, got %q", wide)
+	}
+}
+
 func TestOptionListGroupsAndIcons(t *testing.T) {
 	scheme := theme.Get()
 	icon := func(text string) kitex.Node {

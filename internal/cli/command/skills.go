@@ -17,7 +17,6 @@ import (
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
-	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func (r *Registry) registerSkillCommands() {
@@ -237,36 +236,10 @@ var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node
 	return components.Picker(picker)
 })
 
-type resourceDescriptionStyles struct{ row, text style.Style }
-
-func newResourceDescriptionStyles(s *theme.Scheme) resourceDescriptionStyles {
-	common := styles.NewCommon(s)
-
-	return resourceDescriptionStyles{
-		row: common.Row.
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		text: common.Muted.
-			Flex(0, 1).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden).
-			WhiteSpace(style.WhiteSpacePre),
-	}
-}
-
 var resourceDescription = kitex.FC("ResourceDescription", func(text string) kitex.Node {
-	st := styles.Use(newResourceDescriptionStyles)
-	return kitex.Box.Style(st.row, kitex.Span.Style(st.text, kitex.Text(text)))
+	common := styles.UseCommon()
+	return kitex.Span.Style(common.Muted, kitex.Text(text))
 })
-
-func resourceDescriptionWidth(width, reserved int) int {
-	if width == 0 {
-		return 0
-	}
-
-	return max(20, width-reserved)
-}
 
 var missingResource = kitex.FC("MissingResource", func(kind string) kitex.Node {
 	nav := flight.UseNavigation()
@@ -299,14 +272,14 @@ var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node
 
 func selectSkills(s store.AppState) *[]api.Skill { return s.Skills }
 
-func skillOptions(records *[]api.Skill, width int) []uicomponents.Option {
+func skillOptions(records *[]api.Skill) []uicomponents.Option {
 	if records == nil {
 		return nil
 	}
 
 	options := make([]uicomponents.Option, 0, len(*records))
 	for _, sk := range *records {
-		desc := format.CompactSingleLine(sk.Description, width)
+		desc := format.CompactSingleLine(sk.Description, 0)
 		options = append(options, uicomponents.Option{
 			Value: sk.Name, Label: sk.Name, Description: desc,
 			Cells:     []string{sk.Name, "[" + SkillScope(sk) + "]", resourceTokens(sk.Tokens, sk.Instructions), desc},
@@ -326,7 +299,6 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	records := store.UseApp(selectSkills)
 	reload, onReload := useWorkspaceReload("skills", nil)
-	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+10+8+4)
 	c := st.Client()
 	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if records != nil || c == nil {
@@ -356,7 +328,7 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 				slotID:       slotID,
 				title:        "Skills",
 				inspectLabel: "Inspect runbook",
-				options:      skillOptions(records, width),
+				options:      skillOptions(records),
 				columns: []uicomponents.Column{
 					{Width: 30},
 					{Width: 10},

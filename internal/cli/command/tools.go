@@ -136,7 +136,7 @@ func toolSchemaJSON(schema map[string]any) string {
 
 type toolsStyles struct {
 	outer, title, scope, secondary, wrapped, muted, row, section, code style.Style
-	warning, denied, disabled, cell, badge, description, empty         style.Style
+	warning, denied, disabled, cell, badge, empty                      style.Style
 }
 
 func newToolsStyles(s *theme.Scheme) toolsStyles {
@@ -175,9 +175,6 @@ func newToolsStyles(s *theme.Scheme) toolsStyles {
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
 		badge: badge,
-		description: badge.
-			Flex(0, 1).
-			Foreground(s.Color.Text.Muted),
 		empty: common.Secondary.
 			WhiteSpace(style.WhiteSpacePreWrap).
 			MarginBottom(1),
@@ -205,9 +202,8 @@ func (s toolsStyles) status(status api.ToolStatus) style.Style {
 // column also carries the two-cell cursor prefix), so each width includes that
 // overhead. Status and scope size to the widest badge present but never below
 // the common vocabulary, so the columns stay stable for a typical toolset. The
-// description column takes whatever width remains; a termWidth of 0 leaves it
-// unmeasured.
-func toolColumnWidths(tools []api.Tool, termWidth int) (name, status, scope, annotations, description int) {
+// description column takes whatever width remains.
+func toolColumnWidths(tools []api.Tool) (name, status, scope, annotations int) {
 	longestName, longestStatus, longestScope, widestAnnotations := len("bash"), 0, 0, 0
 	for _, t := range tools {
 		if n := len(t.Name); n > longestName {
@@ -232,11 +228,8 @@ func toolColumnWidths(tools []api.Tool, termWidth int) (name, status, scope, ann
 	scope = max(longestScope, len("[Workspace]")) + columnPadding + 1
 
 	annotations = min(max(widestAnnotations+columnPadding+1, 12), 36)
-	if termWidth > 0 {
-		description = max(20, termWidth-name-status-scope-annotations)
-	}
 
-	return name, status, scope, annotations, description
+	return name, status, scope, annotations
 }
 
 type toolInspectorProps struct {
@@ -496,20 +489,19 @@ var toolsListView = kitex.FC("ToolsList", func(props toolsListViewProps) kitex.N
 	sheet := styles.Use(newToolsStyles)
 	st := store.Use()
 	nav := flight.UseNavigation()
-	winSize := kitex.UseViewportSize()
-	nameCol, statusCol, scopeCol, annotationCol, availDescWidth := toolColumnWidths(props.tools, winSize.Width)
+	nameCol, statusCol, scopeCol, annotationCol := toolColumnWidths(props.tools)
 
 	opts := make([]uicomponents.Option, len(props.tools))
 	for i, tl := range props.tools {
 		statusBadge := toolStatusBadge(tl)
 		scopeBadge := fmt.Sprintf("[%s]", ToolScope(tl))
 		annotations := toolAnnotationBadges(tl)
-		desc := format.CompactSingleLine(tl.Description, availDescWidth)
+		desc := format.CompactSingleLine(tl.Description, 0)
 
 		statusNode := kitex.Box.Style(sheet.cell,
 			kitex.Span.Style(sheet.status(tl.Status).Merge(sheet.badge), kitex.Text(statusBadge)),
 		)
-		descNode := kitex.Box.Style(sheet.cell, kitex.Span.Style(sheet.description, kitex.Text(desc)))
+		descNode := resourceDescription.Props(desc)
 
 		opts[i] = uicomponents.Option{
 			Value:       tl.Name,

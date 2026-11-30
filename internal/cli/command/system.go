@@ -287,16 +287,30 @@ func modelPickerOptions(models []api.Model, currentID string) []uicomponents.Opt
 		return strings.Compare(cmp.Or(a.Label, a.Name, a.ID), cmp.Or(b.Label, b.Name, b.ID))
 	})
 
+	hasBilling := false
+
+	for _, m := range chat {
+		if m.ID == currentID || modelBillingCell(m) != "" {
+			hasBilling = true
+			break
+		}
+	}
+
 	opts := make([]uicomponents.Option, 0, len(chat))
 	for _, m := range chat {
 		label := cmp.Or(m.Label, m.Name, m.ID)
 		capacity := modelCapacityCell(m)
+
+		cells := []string{label, capacity}
+		if hasBilling {
+			cells = append(cells, modelBillingCell(m))
+		}
 		opts = append(opts, uicomponents.Option{
 			Value:       m.ID,
 			Label:       label,
 			Description: strings.Join(modelAliasRefs(m.Aliases), " "),
 			Search:      m.Provider,
-			Cells:       []string{label, capacity, modelBillingCell(m)},
+			Cells:       cells,
 			Current:     m.ID == currentID,
 		})
 	}
@@ -343,9 +357,10 @@ func trimPrice(v float64) string {
 // listed, like mcpListColumns. OptionList renders a fixed-width column as
 // width minus its two-cell right padding (a right-aligned last column carries
 // no padding), and appends " • current" to the last cell of the highlighted
-// row, so both are measured in. A narrow terminal shrinks the capacity column
-// first and leaves the billing column unmeasured (0) when even that cannot
-// fit, which lets the cells render unsqueezed instead of clipped.
+// row, so both are measured in. Column 0 is the sole flexible (Width: 0)
+// column so its label ellipsizes cleanly without splitting remaining width
+// with an empty or unmeasured billing column; narrow terminals shrink the
+// capacity column first while keeping billing visible.
 func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponents.Column {
 	const (
 		cellPadding   = 2
@@ -378,12 +393,16 @@ func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponent
 	capacity := min(max(longestCap+cellPadding, minCapacity), maxCapacity)
 
 	billing := longestBill
-	if billing > 0 && termWidth > 0 {
+	if billing == 0 {
+		return []uicomponents.Column{
+			{Width: 0, Align: style.TextAlignLeft},
+			{Width: capacity, Align: style.TextAlignLeft},
+		}
+	}
+
+	if termWidth > 0 {
 		if budget := termWidth - minLabel - cellPadding; capacity+billing > budget {
 			capacity = max(minCapacity, budget-billing)
-			if capacity+billing > budget {
-				billing = 0
-			}
 		}
 	}
 

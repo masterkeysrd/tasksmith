@@ -57,11 +57,7 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 		target = `"` + query + `"`
 	}
 
-	headerNodes := toolHeaderNodes(sheet, status, verb, target != "")
-	if target != "" {
-		headerNodes = append(headerNodes, kitex.Span.Style(
-			sheet.TargetName, kitex.Text(target)))
-	}
+	headerNodes := toolTargetHeader(sheet, status, verb, target, sheet.TargetName)
 
 	var suffix string
 

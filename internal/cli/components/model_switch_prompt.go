@@ -1,13 +1,12 @@
 package components
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
-	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
 // ModelSwitchPromptProps configures the capability-mismatch confirmation prompt
@@ -25,59 +24,28 @@ func ModelSwitchPrompt(props ModelSwitchPromptProps) kitex.Node {
 }
 
 var modelSwitchPromptFC = kitex.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) kitex.Node {
-	common := styles.UseCommon()
-
 	missing := strings.Join(props.Request.MissingModalities, ", ")
 	if missing == "" {
 		missing = "media"
 	}
-	header := kitex.Box.Style(
-		common.Column.MarginBottom(1),
-		kitex.Span.Style(
-			common.Warning.WhiteSpace(style.WhiteSpacePreWrap),
-			kitex.Textf(
-				"%s does not support %s used in this session; those attachments will be omitted on future turns.",
-				props.Request.Model,
-				missing,
-			),
-		),
-	)
 
-	options := []uicomponents.Option{
-		{
+	return warningConfirmPrompt.Props(warningConfirmProps{
+		title: "Switch model?",
+		message: fmt.Sprintf(
+			"%s does not support %s used in this session; those attachments will be omitted on future turns.",
+			props.Request.Model, missing,
+		),
+		confirm: uicomponents.Option{
 			Value:       "force",
 			Label:       "Switch anyway",
 			Description: "Omit unsupported attachments on future turns",
 		},
-		{
+		cancel: uicomponents.Option{
 			Value:       "cancel",
 			Label:       "Cancel",
 			Description: "Keep the current model",
 		},
-	}
-
-	return Picker(PickerProps{
-		Title:  "Switch model?",
-		Header: header,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓", Label: "navigate"},
-			{Key: "enter", Label: "select"},
-			{Key: "esc", Label: "cancel"},
-		},
-		Options: options,
-		OnSelect: func(opt uicomponents.Option) {
-			if opt.Value == "force" {
-				if props.OnForce != nil {
-					props.OnForce()
-				}
-
-				return
-			}
-
-			if props.OnCancel != nil {
-				props.OnCancel()
-			}
-		},
-		OnCancel: props.OnCancel,
+		onConfirm: props.OnForce,
+		onCancel:  props.OnCancel,
 	})
 })

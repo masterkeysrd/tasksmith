@@ -5,10 +5,8 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
-	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
 // ProviderReauthPromptProps configures the inline re-authentication prompt
@@ -26,8 +24,6 @@ func ProviderReauthPrompt(props ProviderReauthPromptProps) kitex.Node {
 }
 
 var providerReauthPromptFC = kitex.FC("ProviderReauthPrompt", func(props ProviderReauthPromptProps) kitex.Node {
-	common := styles.UseCommon()
-
 	display := ProviderDisplayName(props.Request.Provider, "")
 	if display == "" {
 		display = "provider"
@@ -38,47 +34,20 @@ var providerReauthPromptFC = kitex.FC("ProviderReauthPrompt", func(props Provide
 		message = fmt.Sprintf("Authentication for %s has expired.", display)
 	}
 
-	header := kitex.Box.Style(
-		common.Column.MarginBottom(1),
-		kitex.Span.Style(
-			common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(message)),
-	)
-
-	options := []uicomponents.Option{
-		{
+	return warningConfirmPrompt.Props(warningConfirmProps{
+		title:   fmt.Sprintf("%s sign-in required", display),
+		message: message,
+		confirm: uicomponents.Option{
 			Value:       "signin",
 			Label:       fmt.Sprintf("Sign in to %s now", display),
 			Description: "Open the provider sign-in flow",
 		},
-		{
+		cancel: uicomponents.Option{
 			Value:       "dismiss",
 			Label:       "Dismiss",
 			Description: "Stay in the conversation",
 		},
-	}
-
-	return Picker(PickerProps{
-		Title:  fmt.Sprintf("%s sign-in required", display),
-		Header: header,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓", Label: "navigate"},
-			{Key: "enter", Label: "select"},
-			{Key: "esc", Label: "dismiss"},
-		},
-		Options: options,
-		OnSelect: func(opt uicomponents.Option) {
-			if opt.Value == "signin" {
-				if props.OnSignIn != nil {
-					props.OnSignIn()
-				}
-
-				return
-			}
-
-			if props.OnDismiss != nil {
-				props.OnDismiss()
-			}
-		},
-		OnCancel: props.OnDismiss,
+		onConfirm: props.OnSignIn,
+		onCancel:  props.OnDismiss,
 	})
 })

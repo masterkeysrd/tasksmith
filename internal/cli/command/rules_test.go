@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -193,6 +195,20 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 
 	if !strings.Contains(out, "Go error handling") {
 		t.Fatalf("expected description column in output, got:\n%s", out)
+	}
+}
+
+func TestRulesBrowserNarrowDescriptions(t *testing.T) {
+	view := kitex.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser("rules"))
+	_, app, update := listingBrowser[api.Rule](t, "rules", view, queries.InvalidateRules)
+	update([]api.Rule{
+		{Name: "first-rule", Description: strings.Repeat("rule text ", 12)},
+		{Name: "next-rule"},
+	})
+
+	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "next-rule") })
+	if !regexp.MustCompile(`first-rule[^\n]*rule text[^\n]*… *\n *next-rule`).MatchString(out) {
+		t.Fatalf("expected adjacent rows with an abbreviated description:\n%s", out)
 	}
 }
 

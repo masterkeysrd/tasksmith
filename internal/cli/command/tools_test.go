@@ -233,8 +233,7 @@ func TestToolColumnWidths(t *testing.T) {
 		{Name: "linter", Annotations: api.ToolAnnotation{IsReadOnly: true, IsDangerous: true, IsOpenWorld: true}},
 	}
 
-	// An unmeasured terminal leaves the description column unbounded.
-	name, status, scope, annotations, desc := toolColumnWidths(tools, 0)
+	name, status, scope, annotations := toolColumnWidths(tools)
 	if name < 16 || name > 30 {
 		t.Errorf("name column width = %d, want clamped to [16,30]", name)
 	}
@@ -249,26 +248,6 @@ func TestToolColumnWidths(t *testing.T) {
 
 	if annotations < len("[ReadOnly] [Dangerous] [OpenWorld]") {
 		t.Errorf("annotations column width = %d, want at least the widest badge set", annotations)
-	}
-
-	if desc != 0 {
-		t.Errorf("description width = %d, want 0 when the terminal width is unknown", desc)
-	}
-
-	// A known terminal width gives the description whatever space remains.
-	_, _, _, _, descWide := toolColumnWidths(tools, 160)
-	if descWide <= 0 {
-		t.Fatalf("description width = %d, want remaining terminal width", descWide)
-	}
-
-	if measured := name + status + scope + annotations + descWide; measured > 160 {
-		t.Errorf("columns total %d cells for a %d cell terminal, want no overflow", measured, 160)
-	}
-
-	// Narrow terminals keep a readable description floor.
-	_, _, _, _, descNarrow := toolColumnWidths(tools, 40)
-	if descNarrow < 20 {
-		t.Errorf("description width = %d on a narrow terminal, want at least 20", descNarrow)
 	}
 }
 
@@ -493,6 +472,7 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 			Annotations: api.ToolAnnotation{IsReadOnly: true, IsDangerous: true, IsOpenWorld: true},
 			Status:      api.ToolStatusDeferred,
 		},
+		{Name: "next-tool"},
 	})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "linter") })
 	surf := testutils.SurfaceTextKeepBlanks(app.Backend)
@@ -511,11 +491,11 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 	}
 	// The row must stay on one line: the following row (or hint) starts with the
 	// cursor/indent prefix rather than continuing the linter's columns.
-	if linterLineIdx+1 < len(lines) && strings.Contains(lines[linterLineIdx+1], "diagnostics") {
+	if linterLineIdx+1 >= len(lines) || !strings.Contains(lines[linterLineIdx+1], "next-tool") {
 		t.Errorf("expected description to be truncated to a single line, got:\n%s", surf)
 	}
 
-	if !strings.Contains(surf, "…") {
+	if !strings.HasSuffix(strings.TrimSpace(lines[linterLineIdx]), "…") {
 		t.Errorf("expected the long description to be ellipsized, got:\n%s", surf)
 	}
 }

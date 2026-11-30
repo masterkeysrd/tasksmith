@@ -162,10 +162,66 @@ func TestModelPickerColumnsFitCells(t *testing.T) {
 		t.Fatalf("billing width %d clips %d-cell + current suffix", cols[2].Width, longestBill)
 	}
 
-	// A very narrow terminal drops the billing column instead of clipping it.
-	narrow := modelPickerColumns(opts, 24)
-	if narrow[2].Width != 0 {
-		t.Fatalf("narrow billing width = %d, want unmeasured (0)", narrow[2].Width)
+	// A narrow terminal shrinks capacity to its floor while keeping billing
+	// fixed so pricing and the current suffix stay visible.
+	narrow := modelPickerColumns(opts, 44)
+	if narrow[1].Width != 12 {
+		t.Fatalf("narrow capacity width = %d, want 12", narrow[1].Width)
+	}
+
+	if narrow[2].Width != longestBill {
+		t.Fatalf("narrow billing width = %d, want %d", narrow[2].Width, longestBill)
+	}
+}
+
+func TestModelPickerNarrowLabel(t *testing.T) {
+	model := api.Model{Name: strings.Repeat("long model ", 8), QuotaBilled: true}
+	opts := modelPickerOptions([]api.Model{model}, "active")
+	out := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+		Options: opts,
+		Columns: modelPickerColumns(opts, 60),
+	}), 60, 10)
+
+	if !strings.Contains(out, "long model") || !strings.Contains(out, "…") || !strings.HasSuffix(out, "quota") {
+		t.Fatalf("expected abbreviated label and visible billing, got %q", out)
+	}
+}
+
+func TestModelPickerUnpricedAndNarrowCurrentLayout(t *testing.T) {
+	unpricedName := "Local Llama 3.3 70B Instruct Quantized"
+	unpriced := modelPickerOptions([]api.Model{
+		{ID: "ollama/llama", Provider: "ollama", Name: unpricedName, ContextLimit: 128000},
+	}, "")
+
+	cols := modelPickerColumns(unpriced, 80)
+	if len(cols) != 2 {
+		t.Fatalf("unpriced columns = %d, want 2", len(cols))
+	}
+
+	out := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+		Options: unpriced,
+		Columns: cols,
+	}), 80, 10)
+	if !strings.Contains(out, unpricedName) || strings.Contains(out, "…") {
+		t.Fatalf("expected full unpriced label at 80 cols without truncation, got %q", out)
+	}
+
+	priced := modelPickerOptions([]api.Model{
+		{
+			ID:           "anthropic/claude-opus",
+			Provider:     "anthropic",
+			Name:         "Claude Opus Extended Thinking",
+			ContextLimit: 200000,
+			Pricing:      &api.ModelPricing{Input: 5, Output: 15},
+		},
+	}, "anthropic/claude-opus")
+
+	narrowOut := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+		Options: priced,
+		Columns: modelPickerColumns(priced, 48),
+	}), 48, 10)
+	if !strings.Contains(narrowOut, "$5/$15 /M • current") {
+		t.Fatalf("expected full billing and current suffix on 48-col terminal, got %q", narrowOut)
 	}
 }
 

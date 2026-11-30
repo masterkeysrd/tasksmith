@@ -200,10 +200,10 @@ var ruleDetail = kitex.FC("RuleDetail", func(p ruleMarkdownProps) kitex.Node {
 	return ruleMarkdownViewer.Props(p)
 })
 
-func ruleOptions(records []api.Rule, width int, loaded map[string]bool) []uicomponents.Option {
+func ruleOptions(records []api.Rule, loaded map[string]bool) []uicomponents.Option {
 	options := make([]uicomponents.Option, 0, len(records))
 	for _, rule := range records {
-		desc := format.CompactSingleLine(rule.Description, width)
+		desc := format.CompactSingleLine(rule.Description, 0)
 		tokens := resourceTokens(rule.Tokens, rule.Instructions)
 		status := ruleStatusBadge(rule, loaded)
 
@@ -226,35 +226,6 @@ func ruleOptions(records []api.Rule, width int, loaded map[string]bool) []uicomp
 func RulesBrowser(slotID string) kitex.Node {
 	return rulesBrowserFC.Props(slotID)
 }
-
-type rulesListViewProps struct {
-	slotID   string
-	rules    []api.Rule
-	loaded   map[string]bool
-	reload   resourceReload
-	onReload func()
-}
-
-var rulesListView = kitex.FC("RulesList", func(p rulesListViewProps) kitex.Node {
-	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+12+10+8+4)
-
-	return resourceList.Props(resourceListProps{
-		slotID:       p.slotID,
-		title:        "Rules",
-		inspectLabel: "Inspect rule",
-		options:      ruleOptions(p.rules, width, p.loaded),
-		columns: []uicomponents.Column{
-			{Width: 30},
-			{Width: 12},
-			{Width: 10},
-			{Width: 8, Align: style.TextAlignRight},
-			{},
-		},
-		reload:   p.reload,
-		onReload: p.onReload,
-		detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
-	})
-})
 
 var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
@@ -292,12 +263,23 @@ var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 				return missingResource.Props("Rule")
 			}
 
-			return rulesListView.Props(rulesListViewProps{
-				slotID:   slotID,
-				rules:    rulesQuery.Data,
-				loaded:   loadedRuleNamesFromSession(transcriptItems, streamMessages),
+			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
+
+			return resourceList.Props(resourceListProps{
+				slotID:       slotID,
+				title:        "Rules",
+				inspectLabel: "Inspect rule",
+				options:      ruleOptions(rulesQuery.Data, loaded),
+				columns: []uicomponents.Column{
+					{Width: 30},
+					{Width: 12},
+					{Width: 10},
+					{Width: 8, Align: style.TextAlignRight},
+					{},
+				},
 				reload:   reload,
 				onReload: onReload,
+				detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
 			})
 		},
 	})
