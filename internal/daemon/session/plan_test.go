@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
 
@@ -82,8 +82,8 @@ func TestSessionEnterAndExitPlanModeTurnFlow(t *testing.T) {
 			switch step {
 			case 1:
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ToolCall{ID: "tc-enter", Name: "enter_plan_mode", Args: map[string]any{}},
 					},
@@ -91,8 +91,8 @@ func TestSessionEnterAndExitPlanModeTurnFlow(t *testing.T) {
 				}}, nil
 			case 2:
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ToolCall{
 							ID:   "tc-write-plan",
@@ -107,8 +107,8 @@ func TestSessionEnterAndExitPlanModeTurnFlow(t *testing.T) {
 				}}, nil
 			case 3:
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ToolCall{
 							ID:   "tc-exit",
@@ -120,10 +120,10 @@ func TestSessionEnterAndExitPlanModeTurnFlow(t *testing.T) {
 				}}, nil
 			default:
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "Plan approved and executed."}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "Plan approved and executed."}},
+					Done:    true,
 				}}, nil
 			}
 		},

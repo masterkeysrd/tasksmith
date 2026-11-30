@@ -338,13 +338,11 @@ func (n *CommandNode) Execute(ctx context.Context, state State) (graph.Command[S
 	outText := strings.TrimRight(w.String(), "\r\n")
 
 	emit(ctx, CommandCompleted{
-		ID: cmdID,
-		CommandRecord: api.CommandRecord{
-			Command:    command,
-			Output:     outText,
-			ExitCode:   res.ExitCode,
-			DurationMs: res.Duration.Milliseconds(),
-		},
+		ID:         cmdID,
+		Command:    command,
+		Output:     outText,
+		ExitCode:   res.ExitCode,
+		DurationMs: res.Duration.Milliseconds(),
 	})
 
 	msgText := fmt.Sprintf(
@@ -1288,7 +1286,7 @@ func (n *ToolsNode) resumeCalls(
 				return nil, err
 			}
 			msg := &message.Tool{
-				Base:              message.Base{ID: uuid.NewString()},
+				ID:                uuid.NewString(),
 				ToolCallID:        tc.ID,
 				Name:              tc.Name,
 				Content:           message.Content{&message.TextBlock{Text: string(data)}},
@@ -1564,7 +1562,7 @@ func isValidDecisionKind(k api.DecisionKind) bool {
 
 func newErrorToolMessage(tc *message.ToolCall, errText string) (*message.Tool, error) {
 	return &message.Tool{
-		Base:       message.Base{ID: uuid.NewString()},
+		ID:         uuid.NewString(),
 		ToolCallID: tc.ID,
 		Name:       tc.Name,
 		IsError:    true,

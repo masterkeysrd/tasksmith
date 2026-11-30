@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 	"github.com/masterkeysrd/warp"
@@ -22,8 +22,8 @@ func TestQuestionSessionPermissionThenAnswer(t *testing.T) {
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "ask",
@@ -46,10 +46,10 @@ func TestQuestionSessionPermissionThenAnswer(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "finished"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "finished"}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -123,8 +123,8 @@ func TestQuestionSessionResume(t *testing.T) {
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "ask",
@@ -147,10 +147,10 @@ func TestQuestionSessionResume(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "finished"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "finished"}},
+					Done:    true,
 				},
 			}, nil
 		},

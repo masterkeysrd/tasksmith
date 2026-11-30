@@ -272,12 +272,10 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 				}
 				applySetupAuth(&providerSpec, baseProvider, opts)
 				provDef := &warp.ModelProvider{
-					BaseResource: warp.BaseResource{
-						APIVersion: warp.APIVersion,
-						Kind:       warp.KindModelProvider,
-						Metadata: warp.Metadata{
-							Name: provName,
-						},
+					APIVersion: warp.APIVersion,
+					Kind:       warp.KindModelProvider,
+					Metadata: warp.Metadata{
+						Name: provName,
 					},
 					Spec: providerSpec,
 				}
@@ -366,12 +364,10 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 	}
 
 	wsDef := &warp.WorkspaceDef{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindWorkspace,
-			Metadata: warp.Metadata{
-				Name: projectName,
-			},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindWorkspace,
+		Metadata: warp.Metadata{
+			Name: projectName,
 		},
 		Spec: warp.WorkspaceDefSpec{
 			Projects:        []string{"."},
@@ -424,12 +420,10 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 		applySetupAuth(&providerSpec, baseProvider, opts)
 
 		providerRes := &warp.ModelProvider{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindModelProvider,
-				Metadata: warp.Metadata{
-					Name: provName,
-				},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindModelProvider,
+			Metadata: warp.Metadata{
+				Name: provName,
 			},
 			Spec: providerSpec,
 		}

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 const timestampFormat = "2006-01-02T15:04:05.000000000Z"
@@ -82,11 +82,7 @@ func (s *sqliteTimeline) Append(ctx context.Context, entry *Entry) error {
 		if entry.Kind == api.TimelineKindMessage && entry.Message != nil && entry.Message.GetID() != "" {
 			entry.ID = entry.Message.GetID()
 		} else {
-			u, err := uuid.NewV7()
-			if err != nil {
-				return fmt.Errorf("timeline: generate id: %w", err)
-			}
-			entry.ID = u.String()
+			entry.ID = uuid.NewString()
 		}
 	}
 
@@ -380,12 +376,10 @@ func scanEntry(r rowScanner) (*Entry, error) {
 
 	kind := api.TimelineKind(kindRaw)
 	entry := &Entry{
-		TimelineEntry: api.TimelineEntry{
-			ID:        id,
-			SessionID: sessionID,
-			Kind:      kind,
-			CreatedAt: createdAt,
-		},
+		ID:        id,
+		SessionID: sessionID,
+		Kind:      kind,
+		CreatedAt: createdAt,
 	}
 
 	var dst any

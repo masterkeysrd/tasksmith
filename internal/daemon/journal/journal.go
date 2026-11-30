@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/diff"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
@@ -333,11 +333,7 @@ func (j *sqliteJournal) recordChange(ctx context.Context, change *std.FileChange
 	}
 
 	if change.ID == "" {
-		id, err := uuid.NewV7()
-		if err != nil {
-			return fmt.Errorf("journal: generate change id: %w", err)
-		}
-		change.ID = id.String()
+		change.ID = uuid.NewString()
 	}
 
 	if change.Timestamp.IsZero() {
@@ -768,17 +764,15 @@ func (j *sqliteJournal) RevertToBaseline(ctx context.Context, fsys sandbox.FS, p
 	add, del := diff.Stats(string(currentBytes), mergedText)
 
 	return j.recordChange(ctx, &std.FileChange{
-		FileChange: api.FileChange{
-			Path:       normPath,
-			Source:     api.SourceAgent,
-			Tool:       "revert",
-			Kind:       api.KindModified,
-			BeforeHash: currentHash,
-			AfterHash:  mergedHash,
-			Additions:  add,
-			Deletions:  del,
-			Timestamp:  time.Now().UTC(),
-		},
+		Path:          normPath,
+		Source:        api.SourceAgent,
+		Tool:          "revert",
+		Kind:          api.KindModified,
+		BeforeHash:    currentHash,
+		AfterHash:     mergedHash,
+		Additions:     add,
+		Deletions:     del,
+		Timestamp:     time.Now().UTC(),
 		BeforeContent: currentBytes,
 		AfterContent:  mergedBytes,
 		IsBinary:      isBinary,
@@ -842,16 +836,14 @@ func (j *sqliteJournal) applyTargetHash(
 		_, del := diff.Stats(string(currentBytes), "")
 
 		return j.recordChange(ctx, &std.FileChange{
-			FileChange: api.FileChange{
-				Path:       normPath,
-				Source:     api.SourceAgent,
-				Tool:       "revert",
-				Kind:       api.KindDeleted,
-				BeforeHash: currentHash,
-				AfterHash:  "",
-				Deletions:  del,
-				Timestamp:  time.Now().UTC(),
-			},
+			Path:          normPath,
+			Source:        api.SourceAgent,
+			Tool:          "revert",
+			Kind:          api.KindDeleted,
+			BeforeHash:    currentHash,
+			AfterHash:     "",
+			Deletions:     del,
+			Timestamp:     time.Now().UTC(),
 			BeforeContent: currentBytes,
 			IsBinary:      isBinary,
 		}, reverted)
@@ -881,17 +873,15 @@ func (j *sqliteJournal) applyTargetHash(
 	add, del := diff.Stats(string(currentBytes), string(targetBytes))
 
 	return j.recordChange(ctx, &std.FileChange{
-		FileChange: api.FileChange{
-			Path:       normPath,
-			Source:     api.SourceAgent,
-			Tool:       "revert",
-			Kind:       kind,
-			BeforeHash: currentHash,
-			AfterHash:  targetHash,
-			Additions:  add,
-			Deletions:  del,
-			Timestamp:  time.Now().UTC(),
-		},
+		Path:          normPath,
+		Source:        api.SourceAgent,
+		Tool:          "revert",
+		Kind:          kind,
+		BeforeHash:    currentHash,
+		AfterHash:     targetHash,
+		Additions:     add,
+		Deletions:     del,
+		Timestamp:     time.Now().UTC(),
 		BeforeContent: currentBytes,
 		AfterContent:  targetBytes,
 		IsBinary:      isBinary,

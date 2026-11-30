@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 )
@@ -60,10 +60,10 @@ func TestPendingInteractionDefersQueuedWork(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-							Model:     req.Model,
-							Content:   blocks,
-							Done:      true,
+							ID:      uuid.NewString(),
+							Model:   req.Model,
+							Content: blocks,
+							Done:    true,
 						},
 					}, nil
 				},

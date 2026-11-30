@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/key"
@@ -26,6 +25,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
@@ -62,8 +62,8 @@ func (p *fakeProvider) Stream(ctx context.Context, req *llm.Request) (llm.Stream
 
 	return func(yield func(message.AssistantChunk, error) bool) {
 		yield(message.AssistantChunk{
-			BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-			Model:     req.Model,
+			ID:    uuid.NewString(),
+			Model: req.Model,
 			Content: []message.Block{
 				&message.TextBlock{Text: "Hello from the Brain Daemon!"},
 			},
@@ -385,7 +385,7 @@ func feedMockREPLInput(ctx context.Context, b *mock.Backend, lines ...string) {
 		for _, line := range lines {
 			for _, r := range line {
 				b.PostEvent(&backend.RawKeyEvent{
-					Key: key.Key{Code: r, Text: string(r)},
+					Code: r, Text: string(r),
 				})
 			}
 
@@ -400,7 +400,7 @@ func feedMockREPLInput(ctx context.Context, b *mock.Backend, lines ...string) {
 			// still in flight and swallowed the key press.
 			for {
 				b.PostEvent(&backend.RawKeyEvent{
-					Key: key.Key{Code: key.KeyEnter},
+					Code: key.KeyEnter,
 				})
 				attemptCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 				submitted := waitForMockCondition(attemptCtx, func() bool {

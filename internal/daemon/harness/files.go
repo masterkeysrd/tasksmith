@@ -129,12 +129,10 @@ func (r *AttachmentResolver) filterUserMediaBlocks(user *message.User) []Reminde
 		if modelID, ok := r.supportsModality(mod); !ok {
 			name := cmp.Or(desc.DisplayName, string(mod))
 			notes = append(notes, MediaReminder{
-				Media: api.Media{
-					MIMEType:    desc.MIMEType,
-					DisplayName: name,
-				},
-				Status: "omitted",
-				Reason: UnsupportedMediaReason(mod, name, modelID),
+				MIMEType:    desc.MIMEType,
+				DisplayName: name,
+				Status:      "omitted",
+				Reason:      UnsupportedMediaReason(mod, name, modelID),
 			})
 
 			continue
@@ -185,12 +183,10 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(
 			name := cmp.Or(att.Media.DisplayName, att.Ref, att.Media.SHA256)
 			if modelID, supported := r.isModalitySupported(mod); !supported {
 				items = append(items, MediaReminder{
-					Media: api.Media{
-						MIMEType:    att.Media.MIMEType,
-						DisplayName: name,
-					},
-					Status: "omitted",
-					Reason: UnsupportedMediaReason(mod, name, modelID),
+					MIMEType:    att.Media.MIMEType,
+					DisplayName: name,
+					Status:      "omitted",
+					Reason:      UnsupportedMediaReason(mod, name, modelID),
 				})
 
 				continue
@@ -202,11 +198,9 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(
 			}
 			mediaBlocks = append(mediaBlocks, blk)
 			items = append(items, MediaReminder{
-				Media: api.Media{
-					MIMEType:    att.Media.MIMEType,
-					ByteSize:    att.Media.ByteSize,
-					DisplayName: name,
-				},
+				MIMEType:    att.Media.MIMEType,
+				ByteSize:    att.Media.ByteSize,
+				DisplayName: name,
 			})
 
 			continue
@@ -302,13 +296,11 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(
 			if res.Media != nil {
 				if modelID, supported := r.isModalitySupported(res.Media.Modality); !supported {
 					items = append(items, MediaReminder{
-						Media: api.Media{
-							MIMEType: res.Media.MIMEType,
-						},
-						Ref:    att.Ref,
-						Path:   m.Path,
-						Status: "omitted",
-						Reason: UnsupportedMediaReason(res.Media.Modality, m.Path, modelID),
+						MIMEType: res.Media.MIMEType,
+						Ref:      att.Ref,
+						Path:     m.Path,
+						Status:   "omitted",
+						Reason:   UnsupportedMediaReason(res.Media.Modality, m.Path, modelID),
 					})
 
 					continue
@@ -340,12 +332,10 @@ func (r *AttachmentResolver) resolveFileAndMediaBlocks(
 				}
 				mediaBlocks = append(mediaBlocks, blk)
 				items = append(items, MediaReminder{
-					Media: api.Media{
-						MIMEType: res.Media.MIMEType,
-						ByteSize: res.Media.ByteSize,
-					},
-					Ref:  att.Ref,
-					Path: m.Path,
+					MIMEType: res.Media.MIMEType,
+					ByteSize: res.Media.ByteSize,
+					Ref:      att.Ref,
+					Path:     m.Path,
 				})
 
 				continue

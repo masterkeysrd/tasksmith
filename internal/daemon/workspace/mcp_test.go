@@ -64,12 +64,10 @@ spec:
 // carries the materialized "<server>__<tool>" name.
 func discoveredTool(name, description string) *warp.Tool {
 	return &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Metadata:   warp.Metadata{Name: name, Description: description},
-		},
-		Spec: warp.ToolSpec{InputSchema: map[string]any{"type": "object"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Metadata:   warp.Metadata{Name: name, Description: description},
+		Spec:       warp.ToolSpec{InputSchema: map[string]any{"type": "object"}},
 	}
 }
 
@@ -180,11 +178,9 @@ func TestSyncMCPToolsRejectsMissingDefinition(t *testing.T) {
 	}
 
 	unknown := &warp.MCP{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindMCP,
-			Metadata:   warp.Metadata{Name: "not-declared"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Metadata:   warp.Metadata{Name: "not-declared"},
 	}
 
 	err := ws.SyncMCPTools(unknown, []*warp.Tool{discoveredTool("not-declared__x", "x")})

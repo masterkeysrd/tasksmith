@@ -17,8 +17,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 func TestQualifiedResourcePaths(t *testing.T) {
@@ -1205,9 +1205,8 @@ func TestNeedSyncAndCursorHelpers(t *testing.T) {
 		t.Fatal("NewCursor returned empty")
 	}
 
-	parsed, err := uuid.Parse(cur)
-	if err != nil || parsed.Version() != 7 {
-		t.Fatalf("NewCursor invalid UUIDv7: %q, err=%v", cur, err)
+	if !uuid.Validate(cur) {
+		t.Fatalf("NewCursor invalid UUIDv7: %q", cur)
 	}
 
 	if IsNeedSync(nil) {

@@ -15,13 +15,11 @@ import (
 // and instructions for use in RuleMatcher tests.
 func mkTestRule(name string, priority int, trig warp.RuleTriggers, instructions string) *warp.Rule {
 	return &warp.Rule{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindRule,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
-		},
-		Spec: warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindRule,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
+		Spec:       warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
 	}
 }
 
@@ -36,11 +34,10 @@ func newTestMatcher(t *testing.T, rules ...*warp.Rule) *RuleMatcher {
 		rs = append(rs, *r)
 	}
 	resolved := &warp.ResolvedAgent{
-		Agent: &warp.Agent{BaseResource: warp.BaseResource{
+		Agent: &warp.Agent{
 			APIVersion: warp.APIVersion,
 			Kind:       warp.KindAgent,
-			Metadata:   warp.Metadata{Name: "main"},
-		}},
+			Metadata:   warp.Metadata{Name: "main"}},
 		Rules: rs,
 	}
 
@@ -119,7 +116,7 @@ func TestRuleMatcherToolTrigger(t *testing.T) {
 
 	calls := []*message.ToolCall{{ID: "c1", Name: "bash"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "bash",
 		Content:           message.Content{&message.TextBlock{Text: "ok"}},
@@ -150,7 +147,7 @@ func TestRuleMatcherPathTriggerFromPlanPaths(t *testing.T) {
 	calls := []*message.ToolCall{{ID: "c1", Name: "bash"}}
 	plan := &tools.Plan{ToolName: "bash", Target: "cat src/main.go", Paths: []string{"src/main.go"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "bash",
 		Content:           message.Content{&message.TextBlock{Text: "ok"}},
@@ -176,7 +173,7 @@ func TestRuleMatcherPathTriggerFromStructuredOutput(t *testing.T) {
 	// A grep result surfaces matching file paths via its structured output.
 	calls := []*message.ToolCall{{ID: "c1", Name: "grep"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "grep",
 		Content:           message.Content{&message.TextBlock{Text: "1:match"}},
@@ -201,7 +198,7 @@ func TestRuleMatcherGlobOutputTrigger(t *testing.T) {
 
 	calls := []*message.ToolCall{{ID: "c1", Name: "glob"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "glob",
 		Content:           message.Content{&message.TextBlock{Text: "src/a.go"}},
@@ -226,7 +223,7 @@ func TestRuleMatcherDedupAcrossTurns(t *testing.T) {
 
 	calls := []*message.ToolCall{{ID: "c1", Name: "bash"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "bash",
 		Content:           message.Content{&message.TextBlock{Text: "ok"}},
@@ -263,7 +260,7 @@ func TestRuleMatcherLoadRuleMarksWithoutReminder(t *testing.T) {
 	// A successful load_rule result marks the rule as loaded but must not emit a
 	// duplicate reminder (the user already received the content).
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "load_rule",
 		Content:           message.Content{&message.TextBlock{Text: "instructions"}},
@@ -282,7 +279,7 @@ func TestRuleMatcherLoadRuleMarksWithoutReminder(t *testing.T) {
 	// A subsequent tool/path trigger for the same rule is now deduplicated.
 	calls := []*message.ToolCall{{ID: "c2", Name: "grep"}}
 	results2 := []*message.Tool{{
-		Base:              message.Base{ID: "r2"},
+		ID:                "r2",
 		ToolCallID:        "c2",
 		Name:              "grep",
 		Content:           message.Content{&message.TextBlock{Text: "x"}},
@@ -382,7 +379,7 @@ func TestRuleMatcherPriorityOrdering(t *testing.T) {
 
 	calls := []*message.ToolCall{{ID: "c1", Name: "bash"}}
 	results := []*message.Tool{{
-		Base:              message.Base{ID: "r1"},
+		ID:                "r1",
 		ToolCallID:        "c1",
 		Name:              "bash",
 		Content:           message.Content{&message.TextBlock{Text: "ok"}},

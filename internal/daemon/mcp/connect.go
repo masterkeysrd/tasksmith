@@ -546,12 +546,10 @@ func rawTools(tools []api.MCPToolSummary) []*warp.Tool {
 	out := make([]*warp.Tool, 0, len(tools))
 	for _, t := range tools {
 		out = append(out, &warp.Tool{
-			BaseResource: warp.BaseResource{
-				Kind: warp.KindTool,
-				Metadata: warp.Metadata{
-					Name:        t.Name,
-					Description: t.Description,
-				},
+			Kind: warp.KindTool,
+			Metadata: warp.Metadata{
+				Name:        t.Name,
+				Description: t.Description,
 			},
 			Spec: warp.ToolSpec{
 				InputSchema:  t.InputSchema,

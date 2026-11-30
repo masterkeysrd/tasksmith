@@ -9,13 +9,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 // Send sends a user prompt message to the active session. If no session exists yet,
@@ -70,7 +70,7 @@ func (s *Controller) sendWithUserText(
 	}
 	s.sessMu.Unlock()
 	s.FreezeTranscript()
-	msgID := uuid.Must(uuid.NewV7()).String()
+	msgID := uuid.NewString()
 	s.conversation.addPendingUser(msgID, text, reconciled)
 
 	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
@@ -187,7 +187,7 @@ func (s *Controller) SendCommand(cmd string) {
 	s.navigation.Lock()
 	defer s.navigation.Unlock()
 	s.FreezeTranscript()
-	msgID := uuid.Must(uuid.NewV7()).String()
+	msgID := uuid.NewString()
 	s.conversation.addPendingCommand(msgID, trimmed)
 
 	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
@@ -246,7 +246,7 @@ func (s *Controller) SendCompact(focus string) {
 	}
 
 	s.FreezeTranscript()
-	msgID := uuid.Must(uuid.NewV7()).String()
+	msgID := uuid.NewString()
 
 	if c == nil {
 		s.AppendError("Error", "repl: no active client")

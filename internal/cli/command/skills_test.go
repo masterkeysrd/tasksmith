@@ -258,7 +258,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 1. Scroll down 1 line with 'j'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'j', Text: "j"}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'j', Text: "j"})
 	inst.Frame()
 
 	afterJ := testutils.SurfaceTextKeepBlanks(b)
@@ -267,7 +267,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 2. Scroll down 8 lines with pgdown
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyPgDown}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyPgDown})
 	inst.Frame()
 
 	afterPgDown := testutils.SurfaceTextKeepBlanks(b)
@@ -276,7 +276,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 3. Scroll up 1 line with 'k'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'k', Text: "k"}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'k', Text: "k"})
 	inst.Frame()
 
 	afterK := testutils.SurfaceTextKeepBlanks(b)
@@ -285,7 +285,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 4. Scroll to top with 'home'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyHome}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyHome})
 	inst.Frame()
 
 	afterHome := testutils.SurfaceTextKeepBlanks(b)
@@ -294,14 +294,14 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 5. Ctrl+N and Ctrl+P mirror 'j' and 'k' so scrolling stays on the home row.
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'n', Text: "n", Mod: key.ModCtrl}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'n', Text: "n", Mod: key.ModCtrl})
 	inst.Frame()
 
 	afterCtrlN := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterCtrlN, "line +1") {
 		t.Fatalf("expected 'line +1' after pressing ctrl+n, got:\n%s", afterCtrlN)
 	}
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'p', Text: "p", Mod: key.ModCtrl}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'p', Text: "p", Mod: key.ModCtrl})
 	inst.Frame()
 
 	afterCtrlP := testutils.SurfaceTextKeepBlanks(b)
@@ -310,14 +310,14 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 	}
 
 	// 6. Ctrl+F and Ctrl+B mirror PgDn and PgUp.
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'f', Text: "f", Mod: key.ModCtrl}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'f', Text: "f", Mod: key.ModCtrl})
 	inst.Frame()
 
 	afterCtrlF := testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(afterCtrlF, "line +8") {
 		t.Fatalf("expected 'line +8' after pressing ctrl+f, got:\n%s", afterCtrlF)
 	}
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'b', Text: "b", Mod: key.ModCtrl}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'b', Text: "b", Mod: key.ModCtrl})
 	inst.Frame()
 
 	afterCtrlB := testutils.SurfaceTextKeepBlanks(b)

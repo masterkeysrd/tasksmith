@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/embedding"
 	"github.com/masterkeysrd/loom/llm"
@@ -30,6 +29,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
@@ -89,8 +89,8 @@ func (p *fakeProvider) Stream(ctx context.Context, req *llm.Request) (llm.Stream
 			}
 
 			ch := message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: respID},
-				Model:     req.Model,
+				ID:    respID,
+				Model: req.Model,
 				Content: []message.Block{
 					&message.TextBlock{Text: text},
 				},
@@ -717,10 +717,10 @@ func TestSSESubscribeAndStreamingTurn(t *testing.T) {
 			return func(yield func(message.AssistantChunk, error) bool) {
 				for i, text := range parts {
 					if !yield(message.AssistantChunk{
-						BaseChunk: message.BaseChunk{ID: respID},
-						Model:     req.Model,
-						Content:   []message.Block{&message.TextBlock{Text: text}},
-						Done:      i == len(parts)-1,
+						ID:      respID,
+						Model:   req.Model,
+						Content: []message.Block{&message.TextBlock{Text: text}},
+						Done:    i == len(parts)-1,
 					}, nil) {
 						return
 					}
@@ -884,10 +884,10 @@ func TestBackgroundTurnSurvivesClientDisconnect(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: "bg-reply-1"},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "Completed in background!"}},
-					Done:      true,
+					ID:      "bg-reply-1",
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "Completed in background!"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -998,8 +998,8 @@ func TestCancelRunningTurn(t *testing.T) {
 		chunkHandler: func(runCtx context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: message.Content{
 						&message.ThinkingBlock{Thinking: "Analyzing request..."},
 						&message.TextBlock{Text: "Partial response before cancel"},
@@ -1145,8 +1145,8 @@ func TestPermissionsModesAndFileChangesRevert(t *testing.T) {
 			if step == 1 {
 				return func(yield func(message.AssistantChunk, error) bool) {
 					yield(message.AssistantChunk{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.TextBlock{Text: "I will write hello.txt now."},
 							&message.ToolCall{
@@ -1166,8 +1166,8 @@ func TestPermissionsModesAndFileChangesRevert(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Successfully wrote hello.txt!"},
 					},
@@ -2264,10 +2264,10 @@ func TestSubprojectPreservesCWDAndLocalConfigs(t *testing.T) {
 
 					return func(yield func(message.AssistantChunk, error) bool) {
 						yield(message.AssistantChunk{
-							BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-							Model:     req.Model,
-							Content:   content,
-							Done:      true,
+							ID:      uuid.NewString(),
+							Model:   req.Model,
+							Content: content,
+							Done:    true,
 						}, nil)
 					}, nil
 				}
@@ -2275,10 +2275,10 @@ func TestSubprojectPreservesCWDAndLocalConfigs(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   message.Content{&message.TextBlock{Text: "Title"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: message.Content{&message.TextBlock{Text: "Title"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -2867,10 +2867,10 @@ spec:
 
 					return func(yield func(message.AssistantChunk, error) bool) {
 						yield(message.AssistantChunk{
-							BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-							Model:     req.Model,
-							Content:   content,
-							Done:      true,
+							ID:      uuid.NewString(),
+							Model:   req.Model,
+							Content: content,
+							Done:    true,
 						}, nil)
 					}, nil
 				}
@@ -2878,10 +2878,10 @@ spec:
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   message.Content{&message.TextBlock{Text: "Title"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: message.Content{&message.TextBlock{Text: "Title"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -3030,10 +3030,10 @@ func TestSubprojectReceivesDiscoveredMCPToolsAndResources(t *testing.T) {
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, in echoIn) (*sdkmcp.CallToolResult, echoOut, error) {
 		return nil, echoOut{Text: "sub-echo:" + in.Text}, nil
 	})
-	mcpSrv.AddResource(&sdkmcp.Resource{URI: "file:///notes/readme.md", Name: "readme", MIMEType: "text/markdown"},
+	mcpSrv.AddResource(&sdkmcp.Resource{URI: "mcp://notes/readme.md", Name: "readme", MIMEType: "text/markdown"},
 		func(_ context.Context, _ *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
 			return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
-				URI:      "file:///notes/readme.md",
+				URI:      "mcp://notes/readme.md",
 				MIMEType: "text/markdown",
 				Text:     "hello mcp resource",
 			}}}, nil
@@ -3055,10 +3055,10 @@ func TestSubprojectReceivesDiscoveredMCPToolsAndResources(t *testing.T) {
 			if len(req.Messages) > 0 && strings.Contains(req.Messages[0].GetContent().Text(), "title-generator") {
 				return func(yield func(message.AssistantChunk, error) bool) {
 					yield(message.AssistantChunk{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
-						Content:   message.Content{&message.TextBlock{Text: "Title"}},
-						Done:      true,
+						ID:      uuid.NewString(),
+						Model:   req.Model,
+						Content: message.Content{&message.TextBlock{Text: "Title"}},
+						Done:    true,
 					}, nil)
 				}, nil
 			}
@@ -3080,7 +3080,7 @@ func TestSubprojectReceivesDiscoveredMCPToolsAndResources(t *testing.T) {
 				content = message.Content{&message.ToolCall{
 					ID:   "call-res",
 					Name: "read_mcp_resource",
-					Args: map[string]any{"server": "notes", "uri": "file:///notes/readme.md"},
+					Args: map[string]any{"server": "notes", "uri": "mcp://notes/readme.md"},
 				}}
 			default:
 				content = message.Content{&message.TextBlock{Text: "MCP ok"}}
@@ -3088,10 +3088,10 @@ func TestSubprojectReceivesDiscoveredMCPToolsAndResources(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   content,
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: content,
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -3327,10 +3327,10 @@ func TestSubprojectReloadPropagatesFromRootToLiveSessions(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   message.Content{&message.TextBlock{Text: "ok"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: message.Content{&message.TextBlock{Text: "ok"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -3695,7 +3695,7 @@ func TestCreateSessionExplicitIDColdSQLiteNoDeadlock(t *testing.T) {
 	}
 
 	srv1, cli1 := newDaemon()
-	explicitID := uuid.Must(uuid.NewV7()).String()
+	explicitID := uuid.NewString()
 
 	created, err := cli1.CreateSession(ctx, api.CreateSessionRequest{
 		ID:    explicitID,
@@ -3733,7 +3733,7 @@ func TestCreateSessionExplicitIDColdSQLiteNoDeadlock(t *testing.T) {
 
 func TestStructuredContentConversionFailure(t *testing.T) {
 	tool := &message.Tool{
-		Base: message.Base{ID: "result"}, ToolCallID: "call",
+		ID: "result", ToolCallID: "call",
 		StructuredContent: make(chan int),
 	}
 	converted, err := session.ToAPIMessage(tool)
@@ -3770,8 +3770,8 @@ func TestToolStructuredContentInEventsAndHistory(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model, Content: content, Done: true,
+					ID:    uuid.NewString(),
+					Model: req.Model, Content: content, Done: true,
 				}, nil)
 			}, nil
 		},
@@ -3913,10 +3913,10 @@ func TestDaemonTasksEndpoints(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   content,
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: content,
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -4213,10 +4213,10 @@ func TestWorkspaceCommandsAndSkillsEndpointsAndExecution(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "Command executed"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "Command executed"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -4565,10 +4565,10 @@ func TestSendWithClientSuppliedID(t *testing.T) {
 		chunkHandler: func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: "asst-chunk-1"},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "hello back"}},
-					Done:      true,
+					ID:      "asst-chunk-1",
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "hello back"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},
@@ -4609,7 +4609,7 @@ func TestSendWithClientSuppliedID(t *testing.T) {
 		t.Fatal("timed out waiting for subscription ready")
 	}
 
-	customMsgID := uuid.Must(uuid.NewV7()).String()
+	customMsgID := uuid.NewString()
 
 	err = cli.Send(ctx, sess.ID, api.SendRequest{
 		ID:      customMsgID,
@@ -4687,12 +4687,12 @@ func TestSendWithInvalidID(t *testing.T) {
 			kind: api.ErrKindInvalid,
 		},
 		"uuid-v4": {
-			req:  api.SendRequest{ID: uuid.NewString(), Content: "hello"},
+			req:  api.SendRequest{ID: "550e8400-e29b-41d4-a716-446655440000", Content: "hello"},
 			kind: api.ErrKindInvalid,
 		},
 		"decision-and-id": {
 			req: api.SendRequest{
-				ID:       uuid.Must(uuid.NewV7()).String(),
+				ID:       uuid.NewString(),
 				Decision: &api.PermissionDecision{Kind: api.DecisionAllowOnce},
 			},
 			kind: api.ErrKindInvalid,
@@ -4714,7 +4714,7 @@ func TestSendWithInvalidID(t *testing.T) {
 func TestCreateSessionWithCallerSuppliedID(t *testing.T) {
 	ctx := context.Background()
 	_, cli, _ := setupDaemonTest(t, nil)
-	id := uuid.Must(uuid.NewV7()).String()
+	id := uuid.NewString()
 
 	created, err := cli.CreateSession(ctx, api.CreateSessionRequest{ID: id, Title: "Draft"})
 	if err != nil {
@@ -4747,7 +4747,7 @@ func TestCreateSessionIDErrors(t *testing.T) {
 	ctx := context.Background()
 	_, cli, _ := setupDaemonTest(t, nil)
 
-	id := uuid.Must(uuid.NewV7()).String()
+	id := uuid.NewString()
 	if _, err := cli.CreateSession(ctx, api.CreateSessionRequest{ID: id, Title: "Original"}); err != nil {
 		t.Fatal(err)
 	}
@@ -4758,7 +4758,7 @@ func TestCreateSessionIDErrors(t *testing.T) {
 	}{
 		"conflicting title": {api.CreateSessionRequest{ID: id, Title: "Different"}, api.ErrKindConflict},
 		"invalid id":        {api.CreateSessionRequest{ID: "not-a-uuid"}, api.ErrKindInvalid},
-		"uuid v4":           {api.CreateSessionRequest{ID: uuid.NewString()}, api.ErrKindInvalid},
+		"uuid v4":           {api.CreateSessionRequest{ID: "550e8400-e29b-41d4-a716-446655440000"}, api.ErrKindInvalid},
 	} {
 		_, err := cli.CreateSession(ctx, tc.req)
 
@@ -5336,10 +5336,10 @@ func TestDeleteSessionCancelsTitleGenerationWithoutDeadlock(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "ok"}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "ok"}},
+					Done:    true,
 				}, nil)
 			}, nil
 		},

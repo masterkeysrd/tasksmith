@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
 
@@ -192,11 +192,7 @@ func (t *MemoryTracker) RecordChange(ctx context.Context, change *FileChange) er
 	}
 
 	if change.ID == "" {
-		id, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
-		change.ID = id.String()
+		change.ID = uuid.NewString()
 	}
 
 	if change.Timestamp.IsZero() {

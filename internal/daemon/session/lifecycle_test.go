@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
@@ -436,8 +436,8 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-write-1",
@@ -452,8 +452,8 @@ func TestManagerRespondPermissionAsync(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "All done!"},
 					},

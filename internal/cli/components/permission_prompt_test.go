@@ -114,7 +114,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> project
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -123,7 +123,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> global
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -132,7 +132,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	// Press Tab -> session
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst.Frame()
 
 	out = testutils.SurfaceText(b)
@@ -164,7 +164,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	})
 	inst1, _ := trail.New(controller.Provider(st, app1()), trail.WithBackend(b))
 	inst1.Frame()
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'y', Text: "y"}})
+	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'y', Text: "y"})
 
 	if dec1.Kind != api.DecisionAllowOnce {
 		t.Errorf("expected DecisionAllowOnce on 'y', got %v", dec1)
@@ -185,15 +185,15 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	inst2, _ := trail.New(controller.Provider(st, app2()), trail.WithBackend(b2))
 	inst2.Frame()
 	// Tab to project
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyTab})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'a', Text: "a"}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'a', Text: "a"})
 	inst2.Frame()
 
 	if dec2.Kind != "" {
 		t.Fatal("shortcut granted a rule before inspection")
 	}
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec2.Kind != api.DecisionAllowSession || dec2.GrantPattern != "bash(go *)" || dec2.Scope != api.ScopeProject {
 		t.Errorf("expected DecisionAllowSession with scope project on 'a', got %+v", dec2)
@@ -213,7 +213,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	})
 	inst3, _ := trail.New(controller.Provider(st, app3()), trail.WithBackend(b3))
 	inst3.Frame()
-	inst3.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'n', Text: "n"}})
+	inst3.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'n', Text: "n"})
 
 	if dec3.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on 'n', got %v", dec3)
@@ -302,13 +302,13 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	inst1.Frame()
 
 	// Down from row 0 to row 1 (pattern 1)
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst1.Frame()
 	// Down from row 1 to row 2 (pattern 2: bash(git *))
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst1.Frame()
 	// Press Enter
-	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec1.Kind != api.DecisionAllowSession || dec1.GrantPattern != "bash(git *)" || dec1.Scope != api.ScopeSession {
 		t.Errorf("expected pattern 2 selected via Enter, got %+v", dec1)
@@ -331,15 +331,15 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 
 	// Down 3 times to Deny row (row 3)
 	for range 3 {
-		inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+		inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 		inst2.Frame()
 	}
 	// Up 1 time and Down 1 time to test Up navigation
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyUp}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyUp})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	inst2.Frame()
-	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	if dec2.Kind != api.DecisionReject {
 		t.Errorf("expected DecisionReject on Deny row Enter, got %+v", dec2)
@@ -372,7 +372,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	// Press 'r' -> opens feedback mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'r', Text: "r"}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'r', Text: "r"})
 	inst.Frame()
 
 	txt := testutils.SurfaceText(b)
@@ -385,7 +385,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	// Press Escape -> exits feedback mode
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	txt = testutils.SurfaceText(b)

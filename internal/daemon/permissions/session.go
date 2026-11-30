@@ -7,9 +7,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
@@ -592,11 +592,6 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	}
 
 	// 5. Mint UUIDv7 and return AccessAsk with PermissionRequest.
-	id, err := uuid.NewV7()
-	if err != nil {
-		return tools.AccessDeny, nil, fmt.Errorf("permissions: generate request id: %w", err)
-	}
-
 	grantToolName := plan.ToolName
 	if plan.BypassSandbox {
 		// Granting an unsandboxed approval persists a bash_unsandboxed(...)
@@ -604,7 +599,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		grantToolName = UnsandboxedToolName(plan.ToolName)
 	}
 	req := &api.PermissionRequest{
-		ID:            id.String(),
+		ID:            uuid.NewString(),
 		ToolCallID:    plan.ToolCallID,
 		ToolName:      plan.ToolName,
 		Action:        plan.Action,
@@ -669,9 +664,7 @@ func evaluateToolPolicies(tp *warp.ToolPolicies, plan *tools.Plan, wsTool *warp.
 	tool := wsTool
 	if tool == nil {
 		tool = &warp.Tool{
-			BaseResource: warp.BaseResource{
-				Metadata: warp.Metadata{Name: plan.ToolName},
-			},
+			Metadata: warp.Metadata{Name: plan.ToolName},
 			Spec: warp.ToolSpec{
 				Annotations: &warp.ToolAnnotation{
 					IsReadOnly:  plan.ReadOnly,

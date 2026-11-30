@@ -12,8 +12,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -361,12 +361,12 @@ func (w *spillWriter) Write(p []byte) (int, error) {
 
 		toolCallID := strings.TrimSpace(sc.ToolCallID)
 		if toolCallID == "" {
-			toolCallID = uuid.Must(uuid.NewV7()).String()
+			toolCallID = uuid.NewString()
 		}
 
 		toolCallID = filepath.Base(filepath.Clean(toolCallID))
 		if toolCallID == "." || toolCallID == "/" || toolCallID == "" {
-			toolCallID = uuid.Must(uuid.NewV7()).String()
+			toolCallID = uuid.NewString()
 		}
 
 		outDir := filepath.Join(w.s.baseDir, "sessions", sessionID, "outputs")

@@ -418,12 +418,10 @@ Needs {{.UndefinedThing}} to work.
 `,
 	}
 	dir, c := customToolFixture(t, manifests, &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "linter-agent"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "linter-agent"},
 	})
 
 	def, ok := c.Get("context_tool")

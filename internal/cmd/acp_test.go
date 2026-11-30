@@ -34,8 +34,8 @@ func TestACPCommandRoundTrip(t *testing.T) {
 
 			return func(yield func(message.AssistantChunk, error) bool) {
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: "provider-id"},
-					Model:     req.Model,
+					ID:    "provider-id",
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ThinkingBlock{Thinking: "thinking"},
 						&message.TextBlock{Text: "reply"},

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
@@ -311,15 +311,11 @@ func (c *container) lockPath(targetPath string) func() {
 // message ID.
 func (c *container) Execute(ctx context.Context, tc *message.ToolCall) (*message.Tool, error) {
 	if tc == nil {
-		id, err := uuid.NewV7()
-		if err != nil {
-			return nil, fmt.Errorf("tools: generate tool message id: %w", err)
-		}
 		resp := &message.Tool{
 			IsError: true,
 			Content: message.Content{&message.TextBlock{Text: "tools: tool call is nil"}},
 		}
-		resp.ID = id.String()
+		resp.ID = uuid.NewString()
 
 		return resp, nil
 	}
@@ -364,11 +360,7 @@ func (c *container) Execute(ctx context.Context, tc *message.ToolCall) (*message
 		}
 	}
 
-	id, err := uuid.NewV7()
-	if err != nil {
-		return nil, fmt.Errorf("tools: generate tool message id: %w", err)
-	}
-	resp.ID = id.String()
+	resp.ID = uuid.NewString()
 
 	return resp, nil
 }

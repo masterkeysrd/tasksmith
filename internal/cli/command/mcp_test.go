@@ -213,7 +213,7 @@ func (f *mcpFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		return mcpJSONResponse(http.StatusNotFound, api.Error{Code: "not_found", Message: "unknown MCP server " + name})
 
 	case strings.Contains(req.URL.Path, "/prompts/"):
-		prompt := req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]
+		_, prompt, _ := strings.CutLast(req.URL.Path, "/")
 		if _, prohibited := body["allowProhibited"]; !prohibited && prompt == "danger" {
 			return mcpJSONResponse(http.StatusForbidden, api.Error{
 				Code:    "mcp_policy_prohibited",

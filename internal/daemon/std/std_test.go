@@ -161,13 +161,11 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 	orig := []byte("hello")
 
 	seedChange := FileChange{
-		FileChange: api.FileChange{
-			Path:      "./dir/file.txt",
-			Source:    api.SourceAgent,
-			Tool:      "write",
-			Kind:      api.KindCreated,
-			AfterHash: "hash1",
-		},
+		Path:         "./dir/file.txt",
+		Source:       api.SourceAgent,
+		Tool:         "write",
+		Kind:         api.KindCreated,
+		AfterHash:    "hash1",
 		AfterContent: orig,
 	}
 	if err := tracker.RecordChange(ctx, &seedChange); err != nil {
@@ -196,14 +194,12 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			ch := FileChange{
-				FileChange: api.FileChange{
-					Path:       "dir/file.txt",
-					Source:     api.SourceAgent,
-					Tool:       "write",
-					Kind:       api.KindModified,
-					BeforeHash: "h1",
-					AfterHash:  "h2",
-				},
+				Path:          "dir/file.txt",
+				Source:        api.SourceAgent,
+				Tool:          "write",
+				Kind:          api.KindModified,
+				BeforeHash:    "h1",
+				AfterHash:     "h2",
 				BeforeContent: []byte("a"),
 				AfterContent:  []byte("b"),
 			}
@@ -232,7 +228,7 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 		t.Fatal("expected error for canceled context in RecordRead")
 	}
 
-	if err := tracker.RecordChange(cancelCtx, &FileChange{FileChange: api.FileChange{Path: "a.txt"}}); err == nil {
+	if err := tracker.RecordChange(cancelCtx, &FileChange{Path: "a.txt"}); err == nil {
 		t.Fatal("expected error for canceled context in RecordChange")
 	}
 
@@ -252,12 +248,10 @@ func TestMemoryTrackerScopePropagation(t *testing.T) {
 
 	// Agent change with empty scope fields should inherit from context
 	ch := FileChange{
-		FileChange: api.FileChange{
-			Path:      "test.txt",
-			Source:    api.SourceAgent,
-			Kind:      api.KindCreated,
-			AfterHash: "hash-01",
-		},
+		Path:      "test.txt",
+		Source:    api.SourceAgent,
+		Kind:      api.KindCreated,
+		AfterHash: "hash-01",
 	}
 	if err := tracker.RecordChange(ctx, &ch); err != nil {
 		t.Fatalf("RecordChange: %v", err)
@@ -281,12 +275,10 @@ func TestMemoryTrackerScopePropagation(t *testing.T) {
 
 	// External change should NOT inherit from scope
 	extCh := FileChange{
-		FileChange: api.FileChange{
-			Path:      "test.txt",
-			Source:    api.SourceExternal,
-			Kind:      api.KindModified,
-			AfterHash: "hash-02",
-		},
+		Path:      "test.txt",
+		Source:    api.SourceExternal,
+		Kind:      api.KindModified,
+		AfterHash: "hash-02",
 	}
 	if err := tracker.RecordChange(ctx, &extCh); err != nil {
 		t.Fatalf("RecordChange ext: %v", err)

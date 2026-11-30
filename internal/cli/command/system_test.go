@@ -318,7 +318,7 @@ func (f *modelPickerFixture) awaitText(cond func(string) bool) string {
 // typeText delivers printable characters one at a time and returns the last frame.
 func (f *modelPickerFixture) typeText(s string) string {
 	for _, r := range s {
-		f.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: r, Text: string(r)}})
+		f.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 
 	return f.awaitText(func(string) bool { return true })
@@ -354,7 +354,7 @@ func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
 
 	// The muted detail line follows the cursor: Plain has no description, so the
 	// frontier model's description only appears once its row is highlighted.
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 
 	text = picker.awaitText(func(s string) bool { return strings.Contains(s, "Frontier reasoning model") })
 	if !strings.Contains(text, "Frontier reasoning model") {

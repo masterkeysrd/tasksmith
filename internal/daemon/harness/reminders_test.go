@@ -269,7 +269,7 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 				nil,
 				RuleSuggestionsReminder{},
 				RuleReminder{Name: "r1", Path: "r1.md", Content: "Rule body <T> & \"q\""},
-				FileReminder{Attachment: api.Attachment{Ref: "@a.go"}, Path: "a.go", Content: "1: package a"},
+				FileReminder{Ref: "@a.go", Path: "a.go", Content: "1: package a"},
 			},
 			RuleNames:   []string{"r1"},
 			ExtraBlocks: []message.Block{extra},

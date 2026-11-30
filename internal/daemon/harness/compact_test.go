@@ -90,7 +90,7 @@ func TestEstimateTokens(t *testing.T) {
 	}
 
 	toolMsg := &message.Tool{
-		Base:              message.Base{ID: "tool-1"},
+		ID:                "tool-1",
 		ToolCallID:        "call-1",
 		Name:              "read_file",
 		Content:           message.Content{&message.TextBlock{Text: "file contents"}},
@@ -762,7 +762,7 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 
 	u1 := message.NewUserText("Please edit files")
 	asst := &message.Assistant{
-		Base: message.Base{ID: "asst-1"},
+		ID: "asst-1",
 		Content: message.Content{
 			&message.TextBlock{Text: "Editing file"},
 			&message.ToolCall{ID: "call-1", Name: "edit", Args: map[string]any{"path": "file.go"}},

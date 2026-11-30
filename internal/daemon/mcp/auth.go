@@ -1382,7 +1382,7 @@ func registrationIssuer(req *http.Request) string {
 	if req == nil || req.URL == nil {
 		return ""
 	}
-	u := *req.URL
+	u := req.URL.Clone()
 	u.Path = strings.TrimSuffix(u.Path, "/register")
 	u.RawQuery = ""
 	u.Fragment = ""

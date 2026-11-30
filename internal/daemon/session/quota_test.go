@@ -29,13 +29,11 @@ func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() *models.Cata
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 	p := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "pool"},
-		},
-		Spec: warp.ModelProviderSpec{Type: "fake", Models: []warp.ProviderModel{{ID: "free"}}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "pool"},
+		Spec:       warp.ModelProviderSpec{Type: "fake", Models: []warp.ProviderModel{{ID: "free"}}},
 	}
 	reg.Set(p.QualifiedName(), p)
 	cat := workspace.NewCatalog(reg, ws.RootDir(), ws.CWD())

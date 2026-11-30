@@ -196,11 +196,9 @@ func (f *mcpFixture) container(t *testing.T, allowed ...string) tools.Container 
 // wire annotation the remote server advertised.
 func discovered(name, description string, ann *warp.ToolAnnotation) *warp.Tool {
 	return &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Metadata:   warp.Metadata{Name: name, Description: description},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Metadata:   warp.Metadata{Name: name, Description: description},
 		Spec: warp.ToolSpec{
 			InputSchema: map[string]any{
 				"type": "object",
@@ -739,13 +737,13 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	f := newMCPFixture(t, `  policies:
     resources:
       exclude:
-        - "file:///notes/.env"
+        - "mcp://notes/.env"
 `)
 	f.caller.resource = api.MCPResourceResponse{Text: "readme contents", MIMEType: "text/markdown"}
 	ctx := context.Background()
 
 	t.Run("permitted", func(t *testing.T) {
-		resp, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "file:///notes/readme.md", false)
+		resp, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "mcp://notes/readme.md", false)
 		if err != nil {
 			t.Fatalf("ReadMCPResource: %v", err)
 		}
@@ -762,7 +760,7 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	t.Run("prohibited", func(t *testing.T) {
 		before := len(f.caller.calls)
 
-		_, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "file:///notes/.env", false)
+		_, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "mcp://notes/.env", false)
 		if err == nil {
 			t.Fatal("ReadMCPResource of a prohibited resource = nil error, want a hard block")
 		}
@@ -786,7 +784,7 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	})
 
 	t.Run("user authorized once", func(t *testing.T) {
-		if _, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "file:///notes/.env", true); err != nil {
+		if _, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "notes", "mcp://notes/.env", true); err != nil {
 			t.Fatalf("ReadMCPResource with AllowProhibited: %v", err)
 		}
 
@@ -800,7 +798,7 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	})
 
 	t.Run("unknown server", func(t *testing.T) {
-		_, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "absent", "file:///x", false)
+		_, err := tools.ReadMCPResource(ctx, f.ws, f.caller, "absent", "mcp://notes/x", false)
 		if !errors.Is(err, tools.ErrToolNotFound) {
 			t.Errorf("error = %v, want ErrToolNotFound", err)
 		}
@@ -812,7 +810,7 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 			f.ws,
 			f.caller,
 			"  ",
-			"file:///x",
+			"mcp://notes/x",
 			false,
 		); !errors.Is(
 			err,
@@ -837,7 +835,7 @@ func TestReadMCPResourcePolicy(t *testing.T) {
 	})
 
 	t.Run("no runtime attached", func(t *testing.T) {
-		if _, err := tools.ReadMCPResource(ctx, f.ws, nil, "notes", "file:///notes/readme.md", false); err == nil {
+		if _, err := tools.ReadMCPResource(ctx, f.ws, nil, "notes", "mcp://notes/readme.md", false); err == nil {
 			t.Error("ReadMCPResource without a runtime = nil error, want a descriptive error")
 		}
 	})

@@ -288,7 +288,7 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 		t.Fatalf("expected daemon browser to render:\n%s", testutils.SurfaceTextKeepBlanks(b))
 	}
 
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 	inst.Frame()
 
 	if st.Slot.Get().Active != nil {

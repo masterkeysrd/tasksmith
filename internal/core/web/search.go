@@ -30,7 +30,7 @@ type Hit struct {
 // BuildSearchURL appends the encoded query to the search endpoint, preserving
 // any query parameters the endpoint itself carries.
 func BuildSearchURL(endpoint *url.URL, query string) string {
-	u := *endpoint
+	u := endpoint.Clone()
 	params := u.Query()
 	params.Set("q", query)
 	u.RawQuery = params.Encode()

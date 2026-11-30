@@ -347,12 +347,10 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 
 	if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) == 0 {
 		def := &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: filepath.Base(rootDir)},
-			},
-			Spec: warp.WorkspaceDefSpec{Projects: []string{"."}},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: filepath.Base(rootDir)},
+			Spec:       warp.WorkspaceDefSpec{Projects: []string{"."}},
 		}
 		if !applyWorkspaceExclusion(def, rec, excluded) {
 			return policyConflict(rec, def.Spec.Policies)
@@ -377,12 +375,10 @@ func (w *Workspace) patchWorkspaceExclusion(rec ResourceRecord, excluded bool) e
 			// No front matter exists: author a full definition that carries the
 			// original instructions plus the new policy block.
 			fresh := &warp.WorkspaceDef{
-				BaseResource: warp.BaseResource{
-					APIVersion: warp.APIVersion,
-					Kind:       warp.KindWorkspace,
-					Metadata:   warp.Metadata{Name: filepath.Base(rootDir)},
-				},
-				Spec: warp.WorkspaceDefSpec{Instructions: def.Spec.Instructions},
+				APIVersion: warp.APIVersion,
+				Kind:       warp.KindWorkspace,
+				Metadata:   warp.Metadata{Name: filepath.Base(rootDir)},
+				Spec:       warp.WorkspaceDefSpec{Instructions: def.Spec.Instructions},
 			}
 			if !applyWorkspaceExclusion(fresh, rec, excluded) {
 				return policyConflict(rec, fresh.Spec.Policies)

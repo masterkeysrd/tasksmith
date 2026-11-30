@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/exec"
 )
 
@@ -103,10 +103,10 @@ func isTitleGeneratorRequest(req *llm.Request) bool {
 func titleResponse(req *llm.Request) llm.StreamResponse {
 	return func(yield func(message.AssistantChunk, error) bool) {
 		yield(message.AssistantChunk{
-			BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-			Model:     req.Model,
-			Content:   []message.Block{&message.TextBlock{Text: "Test session"}},
-			Done:      true,
+			ID:      uuid.NewString(),
+			Model:   req.Model,
+			Content: []message.Block{&message.TextBlock{Text: "Test session"}},
+			Done:    true,
 		}, nil)
 	}
 }
@@ -144,10 +144,10 @@ func TestExecCommandPipedStdinBecomesContext(t *testing.T) {
 
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "ok"}},
-				Done:      true,
+				ID:      uuid.NewString(),
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "ok"}},
+				Done:    true,
 			}, nil)
 		}, nil
 	}}
@@ -270,10 +270,10 @@ func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "ok"}},
-				Done:      true,
+				ID:      uuid.NewString(),
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "ok"}},
+				Done:    true,
 			}, nil)
 		}, nil
 	}}
@@ -452,8 +452,8 @@ func TestExecCommandNeedsInputGuard(t *testing.T) {
 
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
+				ID:    uuid.NewString(),
+				Model: req.Model,
 				Content: []message.Block{
 					&message.ToolCall{ID: "tc-guard", Name: "write", Args: map[string]any{
 						"path":    "guarded.txt",
@@ -501,8 +501,8 @@ func TestExecGrillMeNeedsInput(t *testing.T) {
 
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
+				ID:    uuid.NewString(),
+				Model: req.Model,
 				Content: []message.Block{
 					&message.ToolCall{ID: "tc-interview", Name: "ask_question", Args: map[string]any{
 						"questions": []map[string]any{
@@ -742,10 +742,10 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 
 		return func(yield func(message.AssistantChunk, error) bool) {
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "reviewed"}},
-				Done:      true,
+				ID:      uuid.NewString(),
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "reviewed"}},
+				Done:    true,
 			}, nil)
 		}, nil
 	}}
@@ -871,8 +871,8 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 			if callNum == 1 {
 				// First call runs inside the forked /deploy subagent and triggers a gated write.
 				yield(message.AssistantChunk{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ToolCall{ID: "tc-sub-write", Name: "write", Args: map[string]any{
 							"path":    "sub-deployed.txt",
@@ -885,10 +885,10 @@ func TestExecCommandSubagentPermissionBubblesAndApprovesByRequestID(t *testing.T
 				return
 			}
 			yield(message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "done-" + string(rune('0'+callNum))}},
-				Done:      true,
+				ID:      uuid.NewString(),
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "done-" + string(rune('0'+callNum))}},
+				Done:    true,
 			}, nil)
 		}, nil
 	}}
@@ -1057,8 +1057,8 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 					return func(yield func(message.AssistantChunk, error) bool) {
 						if !hasToolResult {
 							yield(message.AssistantChunk{
-								BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-								Model:     req.Model,
+								ID:    uuid.NewString(),
+								Model: req.Model,
 								Content: []message.Block{
 									&message.ToolCall{
 										ID:   "call-rm-1",
@@ -1072,10 +1072,10 @@ func TestExecAutoModePermissionReviewJSONLApproveAndDefer(t *testing.T) {
 							return
 						}
 						yield(message.AssistantChunk{
-							BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-							Model:     req.Model,
-							Content:   []message.Block{&message.TextBlock{Text: "removed"}},
-							Done:      true,
+							ID:      uuid.NewString(),
+							Model:   req.Model,
+							Content: []message.Block{&message.TextBlock{Text: "removed"}},
+							Done:    true,
 						}, nil)
 					}, nil
 				},

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 func openTestTimeline(t *testing.T, sessionID string) (Timeline, *sql.DB, context.Context) {
@@ -432,7 +432,7 @@ func TestAppend_MessageHandling(t *testing.T) {
 	}
 
 	// 2. Message with existing ID
-	existingID := uuid.Must(uuid.NewV7()).String()
+	existingID := uuid.NewString()
 	asstMsg := message.NewAssistantText("Assistant answer")
 	asstMsg.SetID(existingID)
 
@@ -482,13 +482,8 @@ func TestChronologicalUUIDv7Ordering(t *testing.T) {
 		appendedIDs = append(appendedIDs, entry.ID)
 
 		// Also verify that the generated ID is a valid UUIDv7
-		parsed, err := uuid.Parse(entry.ID)
-		if err != nil {
-			t.Fatalf("invalid UUID %q: %v", entry.ID, err)
-		}
-
-		if parsed.Version() != 7 {
-			t.Fatalf("UUID %q version = %d, want 7", entry.ID, parsed.Version())
+		if !uuid.Validate(entry.ID) {
+			t.Fatalf("invalid UUIDv7: %q", entry.ID)
 		}
 	}
 
@@ -741,127 +736,109 @@ func TestErrorCases(t *testing.T) {
 		{
 			name: "api.TimelineKindMessage nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: api.TimelineKindMessage},
-				Message:       nil,
+				SessionID: validSession, Kind: api.TimelineKindMessage,
+				Message: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindModel nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: api.TimelineKindModel, Model: nil},
+				SessionID: validSession, Kind: api.TimelineKindModel, Model: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindModel empty To",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindModel,
-					Model:     &api.ModelChange{To: ""},
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindModel,
+				Model:     &api.ModelChange{To: ""},
 			},
 		},
 		{
 			name: "api.TimelineKindModel whitespace To",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindModel,
-					Model:     &api.ModelChange{To: "   "},
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindModel,
+				Model:     &api.ModelChange{To: "   "},
 			},
 		},
 		{
 			name: "api.TimelineKindEffort nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: api.TimelineKindEffort, Effort: nil},
+				SessionID: validSession, Kind: api.TimelineKindEffort, Effort: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindEffort empty To",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindEffort,
-					Effort:    &api.EffortChange{To: ""},
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindEffort,
+				Effort:    &api.EffortChange{To: ""},
 			},
 		},
 		{
 			name: "api.TimelineKindAgent nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: api.TimelineKindAgent, Agent: nil},
+				SessionID: validSession, Kind: api.TimelineKindAgent, Agent: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindAgent empty To",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindAgent,
-					Agent:     &api.AgentChange{To: ""},
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindAgent,
+				Agent:     &api.AgentChange{To: ""},
 			},
 		},
 		{
 			name: "api.TimelineKindMode nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: api.TimelineKindMode, Mode: nil},
+				SessionID: validSession, Kind: api.TimelineKindMode, Mode: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindMode empty To",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindMode,
-					Mode:      &api.ModeChange{To: ""},
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindMode,
+				Mode:      &api.ModeChange{To: ""},
 			},
 		},
 		{
 			name: "api.TimelineKindPermission nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID:  validSession,
-					Kind:       api.TimelineKindPermission,
-					Permission: nil,
-				},
+				SessionID:  validSession,
+				Kind:       api.TimelineKindPermission,
+				Permission: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindPlanReview nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID:  validSession,
-					Kind:       api.TimelineKindPlanReview,
-					PlanReview: nil,
-				},
+				SessionID:  validSession,
+				Kind:       api.TimelineKindPlanReview,
+				PlanReview: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindCompacted nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID: validSession,
-					Kind:      api.TimelineKindCompacted,
-					Compacted: nil,
-				},
+				SessionID: validSession,
+				Kind:      api.TimelineKindCompacted,
+				Compacted: nil,
 			},
 		},
 		{
 			name: "api.TimelineKindCacheBroken nil",
 			entry: &Entry{
-				TimelineEntry: api.TimelineEntry{
-					SessionID:   validSession,
-					Kind:        api.TimelineKindCacheBroken,
-					CacheBroken: nil,
-				},
+				SessionID:   validSession,
+				Kind:        api.TimelineKindCacheBroken,
+				CacheBroken: nil,
 			},
 		},
 		{
 			name:  "Unknown Kind",
-			entry: &Entry{TimelineEntry: api.TimelineEntry{SessionID: validSession, Kind: "nonexistent"}},
+			entry: &Entry{SessionID: validSession, Kind: "nonexistent"},
 		},
 	}
 
@@ -1026,56 +1003,54 @@ func TestCompactedAndCacheBrokenEntries(t *testing.T) {
 func TestEntryClone(t *testing.T) {
 	now := time.Now().UTC()
 	original := Entry{
-		TimelineEntry: api.TimelineEntry{
-			ID:        "entry-1",
-			SessionID: "sess-1",
-			Kind:      api.TimelineKindCompacted,
-			CreatedAt: now,
-			Command: &api.CommandRecord{
-				Command:    "echo test",
-				Output:     "test",
-				ExitCode:   0,
-				DurationMs: 10,
+		ID:        "entry-1",
+		SessionID: "sess-1",
+		Kind:      api.TimelineKindCompacted,
+		CreatedAt: now,
+		Command: &api.CommandRecord{
+			Command:    "echo test",
+			Output:     "test",
+			ExitCode:   0,
+			DurationMs: 10,
+		},
+		Model: &api.ModelChange{
+			From:   "model-a",
+			To:     "model-b",
+			Effort: "high",
+		},
+		Effort: &api.EffortChange{
+			From: "low",
+			To:   "high",
+		},
+		Agent: &api.AgentChange{
+			From: "agent-a",
+			To:   "agent-b",
+		},
+		Mode: &api.ModeChange{
+			From: api.ModeAsk,
+			To:   api.ModeAuto,
+		},
+		Permission: &api.PermissionRecord{
+			Request: api.PermissionRequest{
+				ID:            "req-1",
+				GrantPatterns: []string{"pattern-1"},
 			},
-			Model: &api.ModelChange{
-				From:   "model-a",
-				To:     "model-b",
-				Effort: "high",
+			Decision: api.PermissionDecision{
+				RequestID: "req-1",
 			},
-			Effort: &api.EffortChange{
-				From: "low",
-				To:   "high",
-			},
-			Agent: &api.AgentChange{
-				From: "agent-a",
-				To:   "agent-b",
-			},
-			Mode: &api.ModeChange{
-				From: api.ModeAsk,
-				To:   api.ModeAuto,
-			},
-			Permission: &api.PermissionRecord{
-				Request: api.PermissionRequest{
-					ID:            "req-1",
-					GrantPatterns: []string{"pattern-1"},
-				},
-				Decision: api.PermissionDecision{
-					RequestID: "req-1",
-				},
-			},
-			Compacted: &api.CompactedRecord{
-				Trigger:      "manual",
-				Focus:        "focus-orig",
-				Summary:      "summary-orig",
-				BeforeTokens: 50000,
-				AfterTokens:  5000,
-				DurationMs:   1200,
-			},
-			CacheBroken: &api.CacheBrokenRecord{
-				PrevCached:  30000,
-				CurrCached:  0,
-				InputTokens: 32000,
-			},
+		},
+		Compacted: &api.CompactedRecord{
+			Trigger:      "manual",
+			Focus:        "focus-orig",
+			Summary:      "summary-orig",
+			BeforeTokens: 50000,
+			AfterTokens:  5000,
+			DurationMs:   1200,
+		},
+		CacheBroken: &api.CacheBrokenRecord{
+			PrevCached:  30000,
+			CurrCached:  0,
+			InputTokens: 32000,
 		},
 	}
 
@@ -1112,7 +1087,7 @@ func TestEntryClone(t *testing.T) {
 	}
 
 	// Verify empty clone works
-	emptyEntry := Entry{TimelineEntry: api.TimelineEntry{ID: "empty"}}
+	emptyEntry := Entry{ID: "empty"}
 
 	emptyCloned := emptyEntry.Clone()
 	if emptyCloned.Compacted != nil || emptyCloned.CacheBroken != nil {

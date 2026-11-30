@@ -19,11 +19,9 @@ import (
 func TestCatalogRules(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "rules-ws"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "rules-ws"},
 			Spec: warp.WorkspaceDefSpec{
 				DefaultAgent: "main",
 			},
@@ -32,13 +30,11 @@ func TestCatalogRules(t *testing.T) {
 
 	mkRule := func(name string, trig warp.RuleTriggers, priority int, instructions string) *warp.Rule {
 		return &warp.Rule{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindRule,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
-			},
-			Spec: warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindRule,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
+			Spec:       warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
 		}
 	}
 
@@ -55,35 +51,29 @@ func TestCatalogRules(t *testing.T) {
 	// registry validates cleanly; the catalog itself still warns that the
 	// decision trigger is unsupported.
 	dec := &warp.Decision{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindDecision,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "dec"},
-		},
-		Spec: warp.DecisionSpec{},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindDecision,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "dec"},
+		Spec:       warp.DecisionSpec{},
 	}
 
 	// The conditional rule's triggers.tools references this tool so the registry
 	// validates cleanly.
 	bashTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
 	}
 
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{},
 	}
 
 	reg := warp.NewRegistry(ws)
@@ -217,22 +207,18 @@ func TestCatalogRules(t *testing.T) {
 func TestCatalogToolSnapshots(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "tools-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "tools-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	builtinTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceSystem,
-			Metadata:   warp.Metadata{Name: "view", DisplayName: "View File", Description: "read a file"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceSystem,
+		Metadata:   warp.Metadata{Name: "view", DisplayName: "View File", Description: "read a file"},
 		Spec: warp.ToolSpec{
 			Instructions: "Read the contents of a text file.",
 			Annotations:  &warp.ToolAnnotation{IsReadOnly: true, IsIdempotent: true, UserHint: "Read file: %s"},
@@ -241,12 +227,10 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	}
 
 	customTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "linter", DisplayName: "Linter", Description: "lint the workspace"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "linter", DisplayName: "Linter", Description: "lint the workspace"},
 		Spec: warp.ToolSpec{
 			Instructions: "Run the project linter.",
 			Command:      []string{"golangci-lint", "run"},
@@ -256,13 +240,11 @@ func TestCatalogToolSnapshots(t *testing.T) {
 	}
 
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{},
 	}
 
 	reg := warp.NewRegistry(ws)
@@ -382,24 +364,20 @@ func TestCatalogToolSnapshots(t *testing.T) {
 func TestCatalogToolStatuses(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "statuses-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "statuses-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	mkTool := func(namespace, name string, annotations *warp.ToolAnnotation) *warp.Tool {
 		return &warp.Tool{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindTool,
-				Namespace:  namespace,
-				Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
-			},
-			Spec: warp.ToolSpec{Annotations: annotations},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindTool,
+			Namespace:  namespace,
+			Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
+			Spec:       warp.ToolSpec{Annotations: annotations},
 		}
 	}
 
@@ -410,13 +388,11 @@ func TestCatalogToolStatuses(t *testing.T) {
 
 	agentNamed := func(name string, policies *warp.Policies) *warp.Agent {
 		return &warp.Agent{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindAgent,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name},
-			},
-			Spec: warp.AgentSpec{Tools: []string{"view"}, Policies: policies},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindAgent,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name},
+			Spec:       warp.AgentSpec{Tools: []string{"view"}, Policies: policies},
 		}
 	}
 
@@ -487,24 +463,20 @@ func TestCatalogToolStatuses(t *testing.T) {
 func TestPartitionAgentToolsLoadRule(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "load-rule-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "load-rule-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	mkRule := func(name string, trig warp.RuleTriggers, priority int, instructions string) *warp.Rule {
 		return &warp.Rule{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindRule,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
-			},
-			Spec: warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindRule,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
+			Spec:       warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
 		}
 	}
 
@@ -517,34 +489,28 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 	)
 
 	loadRuleTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "load_rule", Description: "load a rule"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: true}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "load_rule", Description: "load a rule"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: true}},
 	}
 
 	// main agent that does NOT list load_rule in spec.tools.
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{Tools: []string{"bash"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{Tools: []string{"bash"}},
 	}
 
 	// denyAgent explicitly excludes load_rule via its tool policy ceiling.
 	denyAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "deny"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "deny"},
 		Spec: warp.AgentSpec{
 			Tools:    []string{"bash"},
 			Policies: &warp.Policies{Tools: &warp.ToolPolicies{Exclude: []string{"load_rule"}}},
@@ -552,13 +518,11 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 	}
 
 	bashTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
 	}
 
 	reg := warp.NewRegistry(ws)
@@ -632,24 +596,20 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 func TestConditionalTemplateRules(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "cond-rules-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "cond-rules-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	mkRule := func(name string, trig warp.RuleTriggers, priority int, instructions string) *warp.Rule {
 		return &warp.Rule{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindRule,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
-			},
-			Spec: warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindRule,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name, Description: "desc for " + name},
+			Spec:       warp.RuleSpec{Priority: priority, Triggers: trig, Instructions: instructions},
 		}
 	}
 
@@ -658,13 +618,11 @@ func TestConditionalTemplateRules(t *testing.T) {
 	condHigh := mkRule("cond-high", warp.RuleTriggers{Globs: []string{"**/*.go"}}, 90, "High priority conditional.")
 
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{},
 	}
 
 	reg := warp.NewRegistry(ws)
@@ -729,45 +687,37 @@ func TestConditionalTemplateRules(t *testing.T) {
 func TestCatalogMCPSnapshots(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "mcp-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "mcp-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{},
 	}
 
 	stdioMCP := &warp.MCP{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindMCP,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "github", DisplayName: "GitHub", Description: "GitHub MCP server"},
-			Path:       "/ws/.agents/github.mcp.yaml",
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "github", DisplayName: "GitHub", Description: "GitHub MCP server"},
+		Path:       "/ws/.agents/github.mcp.yaml",
 		Spec: warp.MCPSpec{
 			Command: []string{"npx", "-y", "@modelcontextprotocol/server-github"},
 		},
 	}
 
 	httpMCP := &warp.MCP{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindMCP,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "linear", Description: "Linear MCP server"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "linear", Description: "Linear MCP server"},
 		Spec: warp.MCPSpec{
 			Type:     warp.MCPTransportHTTP,
 			Endpoint: "https://mcp.linear.app/sse",
@@ -879,23 +829,19 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "mcp-tools-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "mcp-tools-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	server := &warp.MCP{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindMCP,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "notes", Description: "Notes MCP server"},
-			Path:       "/ws/.agents/notes.mcp.yaml",
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "notes", Description: "Notes MCP server"},
+		Path:       "/ws/.agents/notes.mcp.yaml",
 		Spec: warp.MCPSpec{
 			Command:  []string{"notes-mcp"},
 			Policies: policies,
@@ -903,13 +849,11 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 	}
 
 	bashTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
 	}
 
 	resources := []warp.Resource{server, bashTool}
@@ -917,35 +861,29 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 	names := []string{"main", "explicit", "wildcardExplicit"}
 	for i, tools := range agentTools {
 		resources = append(resources, &warp.Agent{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindAgent,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: names[i]},
-			},
-			Spec: warp.AgentSpec{Tools: tools},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindAgent,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: names[i]},
+			Spec:       warp.AgentSpec{Tools: tools},
 		})
 	}
 
 	// Discovery reports the materialized names the manager publishes, matching
 	// what the registry expects for a live server.
 	echo := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Metadata:   warp.Metadata{Name: "notes__echo", Description: "Echo text back"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Metadata:   warp.Metadata{Name: "notes__echo", Description: "Echo text back"},
 		Spec: warp.ToolSpec{
 			InputSchema: map[string]any{"type": "object"},
 			Annotations: &warp.ToolAnnotation{IsReadOnly: true},
 		},
 	}
 	destructive := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Metadata:   warp.Metadata{Name: "notes__delete_everything", Description: "Delete everything"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Metadata:   warp.Metadata{Name: "notes__delete_everything", Description: "Delete everything"},
 	}
 
 	reg := warp.NewRegistry(ws)
@@ -1161,52 +1099,42 @@ func TestCatalogAgentContextMCPToolTokens(t *testing.T) {
 func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "read-resource-ws"},
-			},
-			Spec: warp.WorkspaceDefSpec{DefaultAgent: "main"},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "read-resource-ws"},
+			Spec:       warp.WorkspaceDefSpec{DefaultAgent: "main"},
 		},
 	}
 
 	resourceTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceSystem,
-			Metadata:   warp.Metadata{Name: "read_mcp_resource", Description: "read an MCP resource"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: true}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceSystem,
+		Metadata:   warp.Metadata{Name: "read_mcp_resource", Description: "read an MCP resource"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: true}},
 	}
 	bashTool := &warp.Tool{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindTool,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
-		},
-		Spec: warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindTool,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "bash", Description: "run shell commands"},
+		Spec:       warp.ToolSpec{Annotations: &warp.ToolAnnotation{IsReadOnly: false}},
 	}
 
 	// main omits read_mcp_resource from spec.tools, as every shipped agent does:
 	// no agent author can know whether the servers it talks to expose resources.
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
-		Spec: warp.AgentSpec{Tools: []string{"bash"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
+		Spec:       warp.AgentSpec{Tools: []string{"bash"}},
 	}
 	denyAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "deny"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "deny"},
 		Spec: warp.AgentSpec{
 			Tools:    []string{"bash"},
 			Policies: &warp.Policies{Tools: &warp.ToolPolicies{Exclude: []string{"read_mcp_resource"}}},

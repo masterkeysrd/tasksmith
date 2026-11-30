@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 // Event is something that happened. It carries no routing information: which
@@ -181,7 +181,6 @@ type Broker struct {
 	rings       map[string]*topicRing
 	ringSizeFn  func(topic string) int
 	lastID      string
-	seed        idSeed
 	idleTTL     time.Duration
 	nextSweep   time.Time
 	reclaimed   string
@@ -190,7 +189,6 @@ type Broker struct {
 // New returns a broker with no subscribers.
 func New(opts ...Option) *Broker {
 	b := &Broker{
-		seed:        idSeed(uuid.New()),
 		idleTTL:     5 * time.Minute,
 		subscribers: make(map[string]*Subscriber),
 		topics:      make(map[string]map[*Subscriber]struct{}),
@@ -213,14 +211,9 @@ func (b *Broker) ringSizeFor(topic string) int {
 	return DefaultRingSize
 }
 
-type idSeed uuid.UUID
-
-func (s *idSeed) Read(p []byte) (int, error) {
-	return copy(p, s[:]), nil
-}
-
 func (b *Broker) nextIDLocked() string {
-	b.lastID = uuid.Must(uuid.NewV7FromReader(&b.seed)).String()
+	b.lastID = uuid.NextAfter(b.lastID)
+
 	return b.lastID
 }
 
@@ -526,11 +519,8 @@ func (s *Subscriber) Subscribe(topics ...string) ([]string, error) {
 // SubscribeSince adds topics and replays messages with ID > since. The
 // subscriber must be registered with a broker.
 func (s *Subscriber) SubscribeSince(since string, topics ...string) ([]string, error) {
-	if since != "" {
-		parsed, err := uuid.Parse(since)
-		if err != nil || parsed.Version() != 7 || parsed.String() != since {
-			return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, since)
-		}
+	if since != "" && !uuid.Validate(since) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, since)
 	}
 	s.mu.Lock()
 	broker := s.broker

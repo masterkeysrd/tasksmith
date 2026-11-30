@@ -446,11 +446,11 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		content = append(content, tools.ActivationBlocks(s.Tools, cat, skillTools)...)
 
 		newMsg := &message.User{
-			Base: message.Base{Metadata: map[string]any{
+			Metadata: map[string]any{
 				"skill":   sk.Name,
 				"path":    skillPath,
 				"command": text,
-			}},
+			},
 			Content: content,
 		}
 		if msg.GetID() != "" {
@@ -622,10 +622,10 @@ func (s *Session) resolveMCPPromptCommand(
 	}
 
 	newMsg := &message.User{
-		Base: message.Base{Metadata: map[string]any{
+		Metadata: map[string]any{
 			"mcp_prompt": snap.Name + ":" + promptName,
 			"command":    rawText,
-		}},
+		},
 		Content: message.Content{&message.TextBlock{Text: builder.String()}},
 	}
 	if msg.GetID() != "" {

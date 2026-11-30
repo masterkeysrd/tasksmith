@@ -202,18 +202,18 @@ func newTestServer(t *testing.T) *testServer {
 			}, nil
 		},
 	)
-	srv.AddResource(&sdkmcp.Resource{URI: "file:///notes/readme.md", Name: "readme", MIMEType: "text/markdown"},
+	srv.AddResource(&sdkmcp.Resource{URI: "mcp://notes/readme.md", Name: "readme", MIMEType: "text/markdown"},
 		func(_ context.Context, _ *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
 			return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
-				URI:      "file:///notes/readme.md",
+				URI:      "mcp://notes/readme.md",
 				MIMEType: "text/markdown",
 				Text:     "readme contents",
 			}}}, nil
 		})
-	srv.AddResource(&sdkmcp.Resource{URI: "file:///notes/.env", Name: "env", MIMEType: "text/plain"},
+	srv.AddResource(&sdkmcp.Resource{URI: "mcp://notes/.env", Name: "env", MIMEType: "text/plain"},
 		func(_ context.Context, _ *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
 			return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
-				URI:  "file:///notes/.env",
+				URI:  "mcp://notes/.env",
 				Text: "SECRET=leaked",
 			}}}, nil
 		})
@@ -304,13 +304,11 @@ func (d *definer) MCPDefinitions() []*warp.MCP { return d.defs }
 // remoteDef builds an HTTP MCP definition pointing at a test server.
 func remoteDef(name, endpoint string, mutate func(*warp.MCP)) *warp.MCP {
 	def := &warp.MCP{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindMCP,
-			Metadata:   warp.Metadata{Name: name},
-			Namespace:  warp.NamespaceWorkspace,
-		},
-		Spec: warp.MCPSpec{Type: warp.MCPTransportStreamableHTTP, Endpoint: endpoint},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindMCP,
+		Metadata:   warp.Metadata{Name: name},
+		Namespace:  warp.NamespaceWorkspace,
+		Spec:       warp.MCPSpec{Type: warp.MCPTransportStreamableHTTP, Endpoint: endpoint},
 	}
 	if mutate != nil {
 		mutate(def)
@@ -363,7 +361,7 @@ func TestSyncConnectsAndDiscovers(t *testing.T) {
 		d.Spec.Policies = &warp.MCPPolicies{
 			Tools:     &warp.ResourceFilter{Exclude: []string{"delete_*"}},
 			Prompts:   &warp.ResourceFilter{Exclude: []string{"danger"}},
-			Resources: &warp.ResourceFilter{Exclude: []string{"file:///notes/.env"}},
+			Resources: &warp.ResourceFilter{Exclude: []string{"mcp://notes/.env"}},
 		}
 	})
 	mgr, _, rec := newManager(t, def)
@@ -414,8 +412,8 @@ func TestSyncConnectsAndDiscovers(t *testing.T) {
 		resourceAllowed[resource.URI] = resource.Allowed
 	}
 
-	if len(resourceAllowed) != 2 || !resourceAllowed["file:///notes/readme.md"] ||
-		resourceAllowed["file:///notes/.env"] {
+	if len(resourceAllowed) != 2 || !resourceAllowed["mcp://notes/readme.md"] ||
+		resourceAllowed["mcp://notes/.env"] {
 		t.Errorf("resource policy filtering wrong: %+v", server.Resources)
 	}
 
@@ -485,7 +483,7 @@ func TestReadMCPResourceAndPrompt(t *testing.T) {
 	def := remoteDef("notes", ts.endpoint, func(d *warp.MCP) {
 		d.Spec.Policies = &warp.MCPPolicies{
 			Prompts:   &warp.ResourceFilter{Exclude: []string{"danger"}},
-			Resources: &warp.ResourceFilter{Exclude: []string{"file:///notes/.env"}},
+			Resources: &warp.ResourceFilter{Exclude: []string{"mcp://notes/.env"}},
 		}
 	})
 	mgr, _, _ := newManager(t, def)
@@ -495,7 +493,7 @@ func TestReadMCPResourceAndPrompt(t *testing.T) {
 	resp, err := mgr.ReadMCPResource(
 		context.Background(),
 		"notes",
-		api.MCPResourceRequest{URI: "file:///notes/readme.md"},
+		api.MCPResourceRequest{URI: "mcp://notes/readme.md"},
 	)
 	if err != nil {
 		t.Fatalf("ReadMCPResource: %v", err)
@@ -629,7 +627,7 @@ func TestBuildConfigTransportMapping(t *testing.T) {
 	}
 
 	stdio := &warp.MCP{
-		BaseResource: warp.BaseResource{Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "local"}},
+		Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "local"},
 		Spec: warp.MCPSpec{
 			Type:    warp.MCPTransportStdio,
 			Command: []string{"server", "--stdio"},
@@ -659,8 +657,8 @@ func TestUnsupportedTransportFails(t *testing.T) {
 	mgr, _, _ := newManager(t)
 
 	def := &warp.MCP{
-		BaseResource: warp.BaseResource{Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "odd"}},
-		Spec:         warp.MCPSpec{Type: warp.MCPTransport("carrier-pigeon")},
+		Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "odd"},
+		Spec: warp.MCPSpec{Type: warp.MCPTransport("carrier-pigeon")},
 	}
 	if _, _, err := mgr.buildConfig(def, nil, warp.MCPRenderOptions{}); err == nil {
 		t.Fatal("expected an error for an unsupported transport")
@@ -977,7 +975,7 @@ func TestPromptDescriptionAndResourceMIMEFromDiscovery(t *testing.T) {
 		t.Errorf("prompt description = %q, want %q", got, "Summarize a target")
 	}
 
-	if got := mgr.resourceMIMEType(def, "file:///notes/readme.md"); got != "text/markdown" {
+	if got := mgr.resourceMIMEType(def, "mcp://notes/readme.md"); got != "text/markdown" {
 		t.Errorf("resource mime = %q, want text/markdown", got)
 	}
 }

@@ -1619,11 +1619,9 @@ func TestCatalogPlugins(t *testing.T) {
 	// A registry whose workspace declares no plugins yields nil plugins.
 	emptyWS := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "no-plugin-ws"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "no-plugin-ws"},
 		},
 	}
 	if got := NewCatalog(warp.NewRegistry(emptyWS), "", "").Plugins(); got != nil {
@@ -1633,11 +1631,9 @@ func TestCatalogPlugins(t *testing.T) {
 	// A registry whose workspace declares plugins yields a deep copy.
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "plugin-ws"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "plugin-ws"},
 			Spec: warp.WorkspaceDefSpec{
 				Plugins: []warp.WorkspacePlugin{
 					{
@@ -1822,11 +1818,9 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	// Workspace policy ceiling denies all dangerous tools.
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "skill-tools-ws"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "skill-tools-ws"},
 			Spec: warp.WorkspaceDefSpec{
 				DefaultAgent: "main",
 				Policies: &warp.Policies{
@@ -1838,13 +1832,11 @@ func TestCatalogToolsForSkill(t *testing.T) {
 
 	mkTool := func(name string, ann *warp.ToolAnnotation) *warp.Tool {
 		return &warp.Tool{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindTool,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name},
-			},
-			Spec: warp.ToolSpec{Annotations: ann},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindTool,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name},
+			Spec:       warp.ToolSpec{Annotations: ann},
 		}
 	}
 	readFile := mkTool("read-file", &warp.ToolAnnotation{IsReadOnly: true})
@@ -1854,23 +1846,19 @@ func TestCatalogToolsForSkill(t *testing.T) {
 
 	// The skill declares all four tools; none are ambient on the agent.
 	attachedSkill := &warp.Skill{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindSkill,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "data-analyst"},
-		},
-		Spec: warp.SkillSpec{Tools: []string{"read-file", "write-file", "bash", "web-search"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindSkill,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "data-analyst"},
+		Spec:       warp.SkillSpec{Tools: []string{"read-file", "write-file", "bash", "web-search"}},
 	}
 	// orphanSkill is not attached to any agent.
 	orphanSkill := &warp.Skill{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindSkill,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "orphan"},
-		},
-		Spec: warp.SkillSpec{Tools: []string{"read-file"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindSkill,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "orphan"},
+		Spec:       warp.SkillSpec{Tools: []string{"read-file"}},
 	}
 
 	// Agent "main" attaches data-analyst and further restricts via policies.tools:
@@ -1879,12 +1867,10 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	//   exclude: [write-file]
 	// The workspace policy denies bash (dangerous: deny).
 	mainAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "main"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "main"},
 		Spec: warp.AgentSpec{
 			Skills: []string{"data-analyst"},
 			Policies: &warp.Policies{
@@ -1999,11 +1985,9 @@ func TestCatalogResolveCommand(t *testing.T) {
 	// Workspace policy ceiling denies all dangerous tools.
 	ws := &warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindWorkspace,
-				Metadata:   warp.Metadata{Name: "resolve-cmd-ws"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindWorkspace,
+			Metadata:   warp.Metadata{Name: "resolve-cmd-ws"},
 			Spec: warp.WorkspaceDefSpec{
 				DefaultAgent: "strict-agent",
 				Policies: &warp.Policies{
@@ -2015,13 +1999,11 @@ func TestCatalogResolveCommand(t *testing.T) {
 
 	mkTool := func(name string, ann *warp.ToolAnnotation) *warp.Tool {
 		return &warp.Tool{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindTool,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name},
-			},
-			Spec: warp.ToolSpec{Annotations: ann},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindTool,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name},
+			Spec:       warp.ToolSpec{Annotations: ann},
 		}
 	}
 	toolCmd := mkTool("tool-cmd", &warp.ToolAnnotation{IsReadOnly: true})
@@ -2034,24 +2016,20 @@ func TestCatalogResolveCommand(t *testing.T) {
 	// one denied by the workspace policy (tool-dangerous), and one not in the
 	// agent's include allowlist (tool-unlisted).
 	docSkill := &warp.Skill{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindSkill,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "doc-skill"},
-		},
-		Spec: warp.SkillSpec{Tools: []string{"tool-skill", "tool-dangerous", "tool-unlisted"}},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindSkill,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "doc-skill"},
+		Spec:       warp.SkillSpec{Tools: []string{"tool-skill", "tool-dangerous", "tool-unlisted"}},
 	}
 
 	mkRule := func(name string, priority int) *warp.Rule {
 		return &warp.Rule{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindRule,
-				Namespace:  warp.NamespaceWorkspace,
-				Metadata:   warp.Metadata{Name: name},
-			},
-			Spec: warp.RuleSpec{Priority: priority, Triggers: warp.RuleTriggers{Always: false}},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindRule,
+			Namespace:  warp.NamespaceWorkspace,
+			Metadata:   warp.Metadata{Name: name},
+			Spec:       warp.RuleSpec{Priority: priority, Triggers: warp.RuleTriggers{Always: false}},
 		}
 	}
 	ruleLow := mkRule("rule-low", 10)
@@ -2062,12 +2040,10 @@ func TestCatalogResolveCommand(t *testing.T) {
 	//   exclude: [tool-excluded]
 	//   dangerous: deny
 	strictAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindAgent,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "strict-agent"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindAgent,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "strict-agent"},
 		Spec: warp.AgentSpec{
 			Commands: []string{"agent-cmd"},
 			Policies: &warp.Policies{
@@ -2083,12 +2059,10 @@ func TestCatalogResolveCommand(t *testing.T) {
 	// explicit-cmd declares an explicit agent override, so it resolves even
 	// though it is not listed in strict-agent's spec.commands.
 	explicitCmd := &warp.Command{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindCommand,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "explicit-cmd"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindCommand,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "explicit-cmd"},
 		Spec: warp.CommandSpec{
 			Agent:   "strict-agent",
 			Context: warp.CommandContextFork,
@@ -2102,12 +2076,10 @@ func TestCatalogResolveCommand(t *testing.T) {
 	// agent-cmd is enabled for strict-agent via its spec.commands list and
 	// declares no explicit agent override.
 	agentCmd := &warp.Command{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindCommand,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "agent-cmd"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindCommand,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "agent-cmd"},
 		Spec: warp.CommandSpec{
 			Skills: []string{"doc-skill"},
 			Tools:  []string{"tool-cmd"},
@@ -2116,12 +2088,10 @@ func TestCatalogResolveCommand(t *testing.T) {
 
 	// unenabled-cmd is not enabled for any agent and declares no agent override.
 	unenabledCmd := &warp.Command{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindCommand,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "unenabled-cmd"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindCommand,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "unenabled-cmd"},
 	}
 
 	reg := warp.NewRegistry(ws)

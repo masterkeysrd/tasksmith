@@ -3,13 +3,12 @@ package broker
 import (
 	"errors"
 	"fmt"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 type testEvent struct{ name string }
@@ -357,21 +356,8 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 
 	for i := range count {
 		msg := receive(t, sub)
-		if msg.ID == "" {
-			t.Fatalf("msg[%d] has empty ID", i)
-		}
-
-		parsed, err := uuid.Parse(msg.ID)
-		if err != nil {
-			t.Fatalf("msg[%d] invalid UUID %q: %v", i, msg.ID, err)
-		}
-
-		if parsed.Version() != 7 {
-			t.Errorf("msg[%d] version = %d, want 7", i, parsed.Version())
-		}
-
-		if msg.ID != strings.ToLower(msg.ID) {
-			t.Errorf("msg[%d] not lowercase: %q", i, msg.ID)
+		if !uuid.Validate(msg.ID) {
+			t.Fatalf("msg[%d] invalid UUIDv7: %q", i, msg.ID)
 		}
 
 		if lastID != "" && msg.ID <= lastID {
@@ -388,7 +374,7 @@ func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
 	if _, err := sub.Subscribe("kept", "dropped"); err != nil {
 		t.Fatal(err)
 	}
-	cursor := uuid.Must(uuid.NewV7()).String()
+	cursor := uuid.NewString()
 	b.Publish("kept", testEvent{"active"})
 	b.Publish("dropped", testEvent{"inactive"})
 	sub.Unsubscribe("dropped")
@@ -508,9 +494,9 @@ func TestSubscribeSinceInvalidCursor(t *testing.T) {
 
 	for _, invalid := range []string{
 		"not-a-uuid",
-		"00000000-0000-4000-8000-000000000000",            // v4
-		"0192e4c0-0000-7000-8000-00000000000G",            // non-hex
-		strings.ToUpper(uuid.Must(uuid.NewV7()).String()), // uppercase
+		"00000000-0000-4000-8000-000000000000", // v4
+		"0192e4c0-0000-7000-8000-00000000000G", // non-hex
+		strings.ToUpper(uuid.NewString()),      // uppercase
 	} {
 		_, err := sub.SubscribeSince(invalid, "test.invalid")
 		if !errors.Is(err, ErrInvalidCursor) {
@@ -581,5 +567,14 @@ func TestResumeMultiTopicReplay(t *testing.T) {
 			cursor = msg.ID
 		}
 		b.Remove(sub)
+	}
+}
+
+func TestCursorAfterClockRollback(t *testing.T) {
+	b := New()
+	b.lastID = "ffffffff-ff00-7fff-8000-000000000000"
+
+	if next := b.nextIDLocked(); !strings.HasPrefix(next, "ffffffff-ff01-7000-") {
+		t.Fatalf("expected next millisecond after sequence overflow, got %s", next)
 	}
 }

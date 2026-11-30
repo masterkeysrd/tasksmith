@@ -30,9 +30,9 @@ const warningNavigationKeys = "↑/↓, j/k, Ctrl+P/N"
 func warningPreview(warning state.WarningItem) (title, body, fix string) {
 	message := warning.Message
 	if warning.Source == "MCP" {
-		if i := strings.LastIndex(message, " — run /mcp"); i >= 0 {
-			fix = message[i+len(" — run "):]
-			message = message[:i]
+		if before, after, ok := strings.CutLast(message, " — run /mcp"); ok {
+			fix = "/mcp" + after
+			message = before
 		}
 
 		if heading, reason, ok := strings.Cut(message, " ("); ok {

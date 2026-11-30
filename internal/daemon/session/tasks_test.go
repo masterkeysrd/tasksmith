@@ -221,7 +221,7 @@ func TestSessionBackgroundNotificationDoesNotAppearInTimeline(t *testing.T) {
 		chunkHandler: func(_ context.Context, _ *llm.Request) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-notify-reply"},
+					ID: "asst-notify-reply",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Noted background task completion."},
 					},
@@ -295,9 +295,9 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: "parent-done"},
-							Content:   []message.Block{&message.TextBlock{Text: "Parent saw completion."}},
-							Done:      true,
+							ID:      "parent-done",
+							Content: []message.Block{&message.TextBlock{Text: "Parent saw completion."}},
+							Done:    true,
 						},
 					}, nil
 				}
@@ -312,9 +312,9 @@ func TestSubagentStaysActiveWhileBackgroundTaskRunning(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "child-reply"},
-					Content:   []message.Block{&message.TextBlock{Text: reply}},
-					Done:      true,
+					ID:      "child-reply",
+					Content: []message.Block{&message.TextBlock{Text: reply}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -441,9 +441,9 @@ func TestSubagentCancelKillsBackgroundTaskAndSettlesIdle(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "child-reply"},
-					Content:   []message.Block{&message.TextBlock{Text: "Waiting on long check."}},
-					Done:      true,
+					ID:      "child-reply",
+					Content: []message.Block{&message.TextBlock{Text: "Waiting on long check."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -528,9 +528,9 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: "parent-ack"},
-							Content:   []message.Block{&message.TextBlock{Text: "Ack."}},
-							Done:      true,
+							ID:      "parent-ack",
+							Content: []message.Block{&message.TextBlock{Text: "Ack."}},
+							Done:    true,
 						},
 					}, nil
 				}
@@ -538,9 +538,9 @@ func TestSubagentExternalTaskKillSettlesToIdle(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "child-reply"},
-					Content:   []message.Block{&message.TextBlock{Text: "Deferred summary before kill."}},
-					Done:      true,
+					ID:      "child-reply",
+					Content: []message.Block{&message.TextBlock{Text: "Deferred summary before kill."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -624,9 +624,9 @@ func TestNestedSubagentCancelDoesNotReportParentCompleted(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "reply"},
-					Content:   []message.Block{&message.TextBlock{Text: "Working on nested step."}},
-					Done:      true,
+					ID:      "reply",
+					Content: []message.Block{&message.TextBlock{Text: "Working on nested step."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -726,9 +726,9 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: "root-ack"},
-							Content:   []message.Block{&message.TextBlock{Text: "Root ack."}},
-							Done:      true,
+							ID:      "root-ack",
+							Content: []message.Block{&message.TextBlock{Text: "Root ack."}},
+							Done:    true,
 						},
 					}, nil
 				}
@@ -736,9 +736,9 @@ func TestNestedSubagentCancelWithTaskSettlesWaitingParent(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "sub-reply"},
-					Content:   []message.Block{&message.TextBlock{Text: "Subagent A deferred summary."}},
-					Done:      true,
+					ID:      "sub-reply",
+					Content: []message.Block{&message.TextBlock{Text: "Subagent A deferred summary."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -848,9 +848,9 @@ func TestSubagentErrorFailureCancelsBackgroundTasks(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: "parent-ack"},
-							Content:   []message.Block{&message.TextBlock{Text: "Noted failure."}},
-							Done:      true,
+							ID:      "parent-ack",
+							Content: []message.Block{&message.TextBlock{Text: "Noted failure."}},
+							Done:    true,
 						},
 					}, nil
 				}
@@ -939,9 +939,9 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 
 					return []message.AssistantChunk{
 						{
-							BaseChunk: message.BaseChunk{ID: "parent-ack"},
-							Content:   []message.Block{&message.TextBlock{Text: "Ack."}},
-							Done:      true,
+							ID:      "parent-ack",
+							Content: []message.Block{&message.TextBlock{Text: "Ack."}},
+							Done:    true,
 						},
 					}, nil
 				}
@@ -955,9 +955,9 @@ func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "child-reply"},
-					Content:   []message.Block{&message.TextBlock{Text: reply}},
-					Done:      true,
+					ID:      "child-reply",
+					Content: []message.Block{&message.TextBlock{Text: reply}},
+					Done:    true,
 				},
 			}, nil
 		},

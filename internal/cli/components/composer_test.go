@@ -49,13 +49,13 @@ func createComposerInstance(
 
 func typeText(inst *trail.Instance, text string) {
 	for _, r := range text {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: r, Text: string(r)}})
+		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 	}
 	inst.Frame()
 }
 
 func pressKey(inst *trail.Instance, code rune, mod key.Mod) {
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: code, Mod: mod}})
+	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: code, Mod: mod})
 	inst.Frame()
 }
 

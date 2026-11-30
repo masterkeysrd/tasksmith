@@ -6,20 +6,14 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
-	coreuuid "github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 func newV7(t *testing.T) string {
 	t.Helper()
 
-	id, err := uuid.NewV7()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return id.String()
+	return uuid.NewString()
 }
 
 func TestEnsureCreatesWithCallerSuppliedID(t *testing.T) {
@@ -99,7 +93,7 @@ func TestEnsureConflictsOnDifferentParams(t *testing.T) {
 func TestEnsureRejectsInvalidIDs(t *testing.T) {
 	_, _, _, _, mgr := setupTestEnv(t, nil)
 	ctx := context.Background()
-	v4 := uuid.NewString()
+	v4 := "550e8400-e29b-41d4-a716-446655440000"
 
 	upper := []byte(newV7(t))
 	for i, b := range upper {
@@ -166,7 +160,7 @@ func TestCreateWithoutIDGeneratesV7(t *testing.T) {
 		t.Fatalf("Create: %v, created=%v", err, created)
 	}
 
-	if !coreuuid.Validate(sess.ID) {
+	if !uuid.Validate(sess.ID) {
 		t.Errorf("generated ID %q is not a canonical UUIDv7", sess.ID)
 	}
 }

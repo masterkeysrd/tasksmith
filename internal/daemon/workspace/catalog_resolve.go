@@ -108,17 +108,15 @@ func (c *Catalog) GetAgent(name string) (AgentSnapshot, bool) {
 				ctxBreakdown := c.calculateAgentContext(baseAgent, resolved)
 
 				return AgentSnapshot{
-					Agent: api.Agent{
-						Name:        baseAgent.Metadata.Name,
-						DisplayName: baseAgent.Metadata.DisplayName,
-						Description: baseAgent.Metadata.Description,
-						Triggers:    slices.Clone(baseAgent.Spec.Triggers),
-						Models:      slices.Clone(baseAgent.Spec.Models),
-						Thinking:    ParseThinking(baseAgent.Spec.Thinking),
-						Context:     ctxBreakdown,
-					},
-					Def:      baseAgent,
-					Resolved: resolved,
+					Name:        baseAgent.Metadata.Name,
+					DisplayName: baseAgent.Metadata.DisplayName,
+					Description: baseAgent.Metadata.Description,
+					Triggers:    slices.Clone(baseAgent.Spec.Triggers),
+					Models:      slices.Clone(baseAgent.Spec.Models),
+					Thinking:    ParseThinking(baseAgent.Spec.Thinking),
+					Context:     ctxBreakdown,
+					Def:         baseAgent,
+					Resolved:    resolved,
 				}, true
 			}
 		}
@@ -170,21 +168,19 @@ func (c *Catalog) GetSkill(name string) (SkillSnapshot, bool) {
 				scopeNamespace := c.ScopeNamespace(sk.BaseResource)
 
 				return SkillSnapshot{
-					Skill: api.Skill{
-						Name:         sk.Metadata.Name,
-						DisplayName:  sk.Metadata.DisplayName,
-						Description:  sk.Metadata.Description,
-						UseWhen:      sk.Spec.UseWhen,
-						Keywords:     slices.Clone(sk.Spec.Keywords),
-						ArgumentHint: sk.Spec.ArgumentHint,
-						Arguments:    ToAPIArguments(sk.Spec.Arguments),
-						Tools:        slices.Clone(sk.Spec.Tools),
-						Namespace:    scopeNamespace,
-						Scope:        FormatSkillScope(scopeNamespace),
-						Instructions: sk.Spec.Instructions,
-						Tokens:       tokenizer.Estimate(strings.TrimSpace(sk.Spec.Instructions)),
-					},
-					Def: sk,
+					Name:         sk.Metadata.Name,
+					DisplayName:  sk.Metadata.DisplayName,
+					Description:  sk.Metadata.Description,
+					UseWhen:      sk.Spec.UseWhen,
+					Keywords:     slices.Clone(sk.Spec.Keywords),
+					ArgumentHint: sk.Spec.ArgumentHint,
+					Arguments:    ToAPIArguments(sk.Spec.Arguments),
+					Tools:        slices.Clone(sk.Spec.Tools),
+					Namespace:    scopeNamespace,
+					Scope:        FormatSkillScope(scopeNamespace),
+					Instructions: sk.Spec.Instructions,
+					Tokens:       tokenizer.Estimate(strings.TrimSpace(sk.Spec.Instructions)),
+					Def:          sk,
 				}, true
 			}
 		}
@@ -216,26 +212,24 @@ func (c *Catalog) GetRule(name string) (RuleSnapshot, bool) {
 				scopeNamespace := c.ScopeNamespace(rl.BaseResource)
 
 				return RuleSnapshot{
-					Rule: api.Rule{
-						Name:        rl.Metadata.Name,
-						DisplayName: rl.Metadata.DisplayName,
-						Description: rl.Metadata.Description,
-						Priority:    rl.Spec.Priority,
-						Triggers: api.RuleTriggers{
-							Always:   rl.Spec.Triggers.Always,
-							Globs:    slices.Clone(rl.Spec.Triggers.Globs),
-							UseWhen:  rl.Spec.Triggers.UseWhen,
-							Keywords: slices.Clone(rl.Spec.Triggers.Keywords),
-							Decision: rl.Spec.Triggers.Decision,
-							Tools:    slices.Clone(rl.Spec.Triggers.Tools),
-						},
-						Namespace:    scopeNamespace,
-						Scope:        FormatSkillScope(scopeNamespace),
-						Path:         rl.GetPath(),
-						Instructions: rl.Spec.Instructions,
-						Tokens:       tokenizer.Estimate(strings.TrimSpace(rl.Spec.Instructions)),
+					Name:        rl.Metadata.Name,
+					DisplayName: rl.Metadata.DisplayName,
+					Description: rl.Metadata.Description,
+					Priority:    rl.Spec.Priority,
+					Triggers: api.RuleTriggers{
+						Always:   rl.Spec.Triggers.Always,
+						Globs:    slices.Clone(rl.Spec.Triggers.Globs),
+						UseWhen:  rl.Spec.Triggers.UseWhen,
+						Keywords: slices.Clone(rl.Spec.Triggers.Keywords),
+						Decision: rl.Spec.Triggers.Decision,
+						Tools:    slices.Clone(rl.Spec.Triggers.Tools),
 					},
-					Def: rl,
+					Namespace:    scopeNamespace,
+					Scope:        FormatSkillScope(scopeNamespace),
+					Path:         rl.GetPath(),
+					Instructions: rl.Spec.Instructions,
+					Tokens:       tokenizer.Estimate(strings.TrimSpace(rl.Spec.Instructions)),
+					Def:          rl,
 				}, true
 			}
 		}
@@ -415,21 +409,19 @@ func (c *Catalog) GetCommand(name string) (CommandSnapshot, bool) {
 		if res, ok := c.resolveByKind(warp.KindCommand, name); ok {
 			if cmd, ok := res.(*warp.Command); ok {
 				return CommandSnapshot{
-					Command: api.Command{
-						Name:         cmd.Metadata.Name,
-						DisplayName:  cmd.Metadata.DisplayName,
-						Description:  cmd.Metadata.Description,
-						Agent:        cmd.Spec.Agent,
-						Context:      string(cmd.Spec.Context),
-						ArgumentHint: cmd.Spec.ArgumentHint,
-						Arguments:    ToAPIArguments(cmd.Spec.Arguments),
-						Models:       slices.Clone(cmd.Spec.Models),
-						Tools:        slices.Clone(cmd.Spec.Tools),
-						Skills:       slices.Clone(cmd.Spec.Skills),
-						Rules:        slices.Clone(cmd.Spec.Rules),
-						Namespace:    cmd.Namespace,
-					},
-					Def: cmd,
+					Name:         cmd.Metadata.Name,
+					DisplayName:  cmd.Metadata.DisplayName,
+					Description:  cmd.Metadata.Description,
+					Agent:        cmd.Spec.Agent,
+					Context:      string(cmd.Spec.Context),
+					ArgumentHint: cmd.Spec.ArgumentHint,
+					Arguments:    ToAPIArguments(cmd.Spec.Arguments),
+					Models:       slices.Clone(cmd.Spec.Models),
+					Tools:        slices.Clone(cmd.Spec.Tools),
+					Skills:       slices.Clone(cmd.Spec.Skills),
+					Rules:        slices.Clone(cmd.Spec.Rules),
+					Namespace:    cmd.Namespace,
+					Def:          cmd,
 				}, true
 			}
 		}

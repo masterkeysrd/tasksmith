@@ -124,11 +124,9 @@ func TestJournalRecordChangeAndScope(t *testing.T) {
 	content1 := []byte("hello world\n")
 
 	ch1 := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:   "main.go",
-			Source: api.SourceAgent,
-			Kind:   api.KindCreated,
-		},
+		Path:         "main.go",
+		Source:       api.SourceAgent,
+		Kind:         api.KindCreated,
 		AfterContent: content1,
 	}
 	if err := j.RecordChange(scopedCtx, ch1); err != nil {
@@ -176,12 +174,10 @@ func TestJournalRecordChangeAndScope(t *testing.T) {
 	content2 := []byte("hello external\n")
 
 	ch2 := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:       "main.go",
-			Source:     api.SourceExternal,
-			Kind:       api.KindModified,
-			BeforeHash: ch1.AfterHash,
-		},
+		Path:         "main.go",
+		Source:       api.SourceExternal,
+		Kind:         api.KindModified,
+		BeforeHash:   ch1.AfterHash,
 		AfterContent: content2,
 	}
 	if err := j.RecordChange(scopedCtx, ch2); err != nil {
@@ -265,11 +261,9 @@ func TestJournalRecoverAt(t *testing.T) {
 	}
 
 	ch1 := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:   "doc.txt",
-			Source: api.SourceAgent,
-			Kind:   api.KindCreated,
-		},
+		Path:         "doc.txt",
+		Source:       api.SourceAgent,
+		Kind:         api.KindCreated,
 		AfterContent: []byte("v1\n"),
 	}
 	if err := j.RecordChange(ctx, ch1); err != nil {
@@ -282,12 +276,10 @@ func TestJournalRecoverAt(t *testing.T) {
 	}
 
 	ch2 := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:       "doc.txt",
-			Source:     api.SourceAgent,
-			Kind:       api.KindModified,
-			BeforeHash: ch1.AfterHash,
-		},
+		Path:          "doc.txt",
+		Source:        api.SourceAgent,
+		Kind:          api.KindModified,
+		BeforeHash:    ch1.AfterHash,
 		BeforeContent: []byte("v1\n"),
 		AfterContent:  []byte("v2\n"),
 	}
@@ -349,11 +341,9 @@ func TestJournalRevertToBaselineThreeWayMerge(t *testing.T) {
 	}
 
 	chAgent := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:   "file.txt",
-			Source: api.SourceAgent,
-			Kind:   api.KindModified,
-		},
+		Path:          "file.txt",
+		Source:        api.SourceAgent,
+		Kind:          api.KindModified,
 		BeforeContent: []byte(baseline),
 		AfterContent:  []byte(agentEdited),
 	}
@@ -395,7 +385,7 @@ func TestJournalRevertToBaselineThreeWayMerge(t *testing.T) {
 			}
 
 			if err := j.RecordChange(ctx, &std.FileChange{
-				FileChange:    api.FileChange{Path: "file.txt", Source: api.SourceAgent, Kind: api.KindModified},
+				Path: "file.txt", Source: api.SourceAgent, Kind: api.KindModified,
 				BeforeContent: merged, AfterContent: next,
 			}); err != nil {
 				t.Fatal(err)
@@ -421,11 +411,9 @@ func TestJournalRevertToBaselineThreeWayMerge(t *testing.T) {
 	agentConflict := "line1_agent_again\nline2\nline3\nline4\nline5_external\n"
 
 	chAgent2 := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:   "file.txt",
-			Source: api.SourceAgent,
-			Kind:   api.KindModified,
-		},
+		Path:          "file.txt",
+		Source:        api.SourceAgent,
+		Kind:          api.KindModified,
 		BeforeContent: []byte(wantMerged),
 		AfterContent:  []byte(agentConflict),
 	}
@@ -468,7 +456,7 @@ func TestRevertRejectsCorruptBlob(t *testing.T) {
 	}
 
 	change := &std.FileChange{
-		FileChange:    api.FileChange{Path: "doc", Source: api.SourceAgent, Kind: api.KindModified},
+		Path: "doc", Source: api.SourceAgent, Kind: api.KindModified,
 		BeforeContent: []byte("before"),
 		AfterContent:  []byte("after"),
 	}
@@ -511,11 +499,9 @@ func TestJournalReloadAndSessionDeletion(t *testing.T) {
 	content := []byte("package main\n")
 
 	ch := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:   "main.go",
-			Source: api.SourceAgent,
-			Kind:   api.KindCreated,
-		},
+		Path:         "main.go",
+		Source:       api.SourceAgent,
+		Kind:         api.KindCreated,
 		AfterContent: content,
 	}
 	if err := j1.RecordChange(ctx, ch); err != nil {

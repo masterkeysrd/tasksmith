@@ -306,7 +306,7 @@ func TestQuestionInterruptResume(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "question-turn"},
+						ID: "question-turn",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "ask-1",
@@ -329,9 +329,9 @@ func TestQuestionInterruptResume(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "final"},
-					Content:   []message.Block{&message.TextBlock{Text: "done"}},
-					Done:      true,
+					ID:      "final",
+					Content: []message.Block{&message.TextBlock{Text: "done"}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -411,7 +411,7 @@ func TestMixedQuestionAndPermission(t *testing.T) {
 	provider := &fakeProvider{
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
-				return []message.AssistantChunk{{BaseChunk: message.BaseChunk{ID: "mixed"}, Content: []message.Block{
+				return []message.AssistantChunk{{ID: "mixed", Content: []message.Block{
 					&message.ToolCall{
 						ID:   "ask",
 						Name: "ask_question",
@@ -431,9 +431,9 @@ func TestMixedQuestionAndPermission(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "done"},
-					Content:   []message.Block{&message.TextBlock{Text: "done"}},
-					Done:      true,
+					ID:      "done",
+					Content: []message.Block{&message.TextBlock{Text: "done"}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -513,7 +513,7 @@ func TestQuestionOutputOmitsUnrelatedConfirmation(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "ask"},
+						ID: "ask",
 						Content: []message.Block{
 							&message.ToolCall{ID: "ask", Name: "ask_question", Args: map[string]any{"questions": []any{
 								map[string]any{
@@ -546,9 +546,9 @@ func TestQuestionOutputOmitsUnrelatedConfirmation(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "done"},
-					Content:   []message.Block{&message.TextBlock{Text: "done"}},
-					Done:      true,
+					ID:      "done",
+					Content: []message.Block{&message.TextBlock{Text: "done"}},
+					Done:    true,
 				},
 			}, nil
 		},

@@ -331,8 +331,8 @@ func safeRipgrepTypeGlob(g *fsutils.Glob) (string, bool) {
 	}
 
 	pat = strings.TrimPrefix(pat, "./")
-	if i := strings.LastIndexByte(pat, '/'); i >= 0 {
-		pat = pat[i+1:]
+	if _, name, ok := strings.CutLast(pat, "/"); ok {
+		pat = name
 	}
 
 	if pat == "" || pat == "*" || pat == "**" || strings.HasPrefix(pat, "include:") {

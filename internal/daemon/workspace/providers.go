@@ -472,12 +472,10 @@ func (w *Workspace) writeProviderShadow(name string, enabled bool) error {
 			return fmt.Errorf("%w: %s", ErrProviderNotFound, name)
 		}
 		mp = &warp.ModelProvider{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindModelProvider,
-				Metadata:   warp.Metadata{Name: name},
-			},
-			Spec: warp.ModelProviderSpec{Type: rec.Def.Spec.Type},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindModelProvider,
+			Metadata:   warp.Metadata{Name: name},
+			Spec:       warp.ModelProviderSpec{Type: rec.Def.Spec.Type},
 		}
 	}
 	mp.Spec.Enabled = enabledPtr(enabled)

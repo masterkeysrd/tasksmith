@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/embedding"
 	"github.com/masterkeysrd/loom/llm"
@@ -33,6 +32,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
@@ -71,12 +71,10 @@ func testCatalog(t *testing.T, ws *workspace.Workspace, entries ...warp.Provider
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 	p := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "local"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "local"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "ollama",
 			Models: entries,
@@ -498,8 +496,8 @@ func (p *fakeProvider) Stream(ctx context.Context, req *llm.Request) (llm.Stream
 			}
 
 			chunk := message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: respID},
-				Model:     req.Model,
+				ID:    respID,
+				Model: req.Model,
 				Content: []message.Block{
 					&message.TextBlock{Text: text},
 				},
@@ -1654,9 +1652,8 @@ func TestSendAndHistory(t *testing.T) {
 		t.Errorf("reply text = %q, want %q", got, "Hello, TaskSmith!")
 	}
 
-	parsedReplyID, err := uuid.Parse(reply.GetID())
-	if err != nil || parsedReplyID.Version() != 7 {
-		t.Errorf("reply.GetID() = %q, want valid UUIDv7 (err=%v)", reply.GetID(), err)
+	if !uuid.Validate(reply.GetID()) {
+		t.Errorf("reply.GetID() = %q, want valid UUIDv7", reply.GetID())
 	}
 
 	// Verify published event sequence via Publisher:
@@ -2018,14 +2015,12 @@ func TestFileTrackerCompactJournalAndBlobs(t *testing.T) {
 
 	// RecordChange again with identical after content and verify only 2 blobs exist in blobs/
 	dupChange := &std.FileChange{
-		FileChange: api.FileChange{
-			Path:       "pkg/app.go",
-			Source:     api.SourceAgent,
-			Tool:       "write",
-			Kind:       api.KindModified,
-			BeforeHash: editRes.AfterHash,
-			AfterHash:  editRes.AfterHash,
-		},
+		Path:         "pkg/app.go",
+		Source:       api.SourceAgent,
+		Tool:         "write",
+		Kind:         api.KindModified,
+		BeforeHash:   editRes.AfterHash,
+		AfterHash:    editRes.AfterHash,
 		AfterContent: afterBlob,
 	}
 	if err := jr.RecordChange(ctx, dupChange); err != nil {
@@ -2294,14 +2289,12 @@ func TestFileTrackerReloadAndDeleteSessionCleanup(t *testing.T) {
 
 	hash := sha256Hex(content)
 	if err := jr1.RecordChange(ctx, &std.FileChange{
-		FileChange: api.FileChange{
-			Path:      "main.go",
-			Source:    api.SourceAgent,
-			Tool:      "write",
-			Kind:      api.KindCreated,
-			AfterHash: hash,
-			Additions: 1,
-		},
+		Path:         "main.go",
+		Source:       api.SourceAgent,
+		Tool:         "write",
+		Kind:         api.KindCreated,
+		AfterHash:    hash,
+		Additions:    1,
 		AfterContent: content,
 	}); err != nil {
 		t.Fatalf("RecordChange: %v", err)
@@ -2370,8 +2363,8 @@ func TestMultiStepToolExecutionAndFileTracker(t *testing.T) {
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.TextBlock{Text: "Let me view that file."},
 							&message.ToolCall{
@@ -2410,8 +2403,8 @@ func TestMultiStepToolExecutionAndFileTracker(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "The file says: Hello from disk!"},
 					},
@@ -2533,8 +2526,8 @@ func TestMultiPermissionInterruptAndAllOrNothingRespondPermission(t *testing.T) 
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.TextBlock{Text: "I will write both files."},
 							&message.ToolCall{
@@ -2561,8 +2554,8 @@ func TestMultiPermissionInterruptAndAllOrNothingRespondPermission(t *testing.T) 
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Wrote file1.txt and skipped file2.txt as requested."},
 					},
@@ -2798,8 +2791,8 @@ func TestCancelPendingPermissionsOnNewUserSend(t *testing.T) {
 			if step == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.TextBlock{Text: "Preparing writes."},
 							&message.ToolCall{
@@ -2826,8 +2819,8 @@ func TestCancelPendingPermissionsOnNewUserSend(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Understood, canceled those writes and moving on."},
 					},
@@ -3265,7 +3258,7 @@ func newModePermissionTest(t *testing.T, calls ...message.Block) (*Session, *fak
 			}
 
 			return []message.AssistantChunk{
-				{BaseChunk: message.BaseChunk{ID: uuid.NewString()}, Model: req.Model, Content: blocks, Done: true},
+				{ID: uuid.NewString(), Model: req.Model, Content: blocks, Done: true},
 			}, nil
 		},
 	}
@@ -3426,8 +3419,8 @@ func TestTimelineRecordEvents(t *testing.T) {
 			if turnCount == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.TextBlock{Text: "I will write the test file."},
 							&message.ToolCall{
@@ -3446,8 +3439,8 @@ func TestTimelineRecordEvents(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Write completed."},
 					},
@@ -3768,8 +3761,8 @@ func TestTargetedSessionFixes(t *testing.T) {
 		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.ToolCall{
 							ID:   "call-write-1",
@@ -4008,7 +4001,7 @@ func TestSessionAutoGenerateTitle(t *testing.T) {
 			if isTitleGen {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
+						ID: uuid.NewString(),
 						Content: []message.Block{
 							&message.TextBlock{Text: "\"Database Refactoring\"\nExtra explanation to ignore"},
 						},
@@ -4018,7 +4011,7 @@ func TestSessionAutoGenerateTitle(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
+					ID: uuid.NewString(),
 					Content: []message.Block{
 						&message.TextBlock{Text: "I will help refactor the database."},
 					},
@@ -4186,9 +4179,9 @@ func TestSessionTitleRetriesAfterFailure(t *testing.T) {
 
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Content:   []message.Block{&message.TextBlock{Text: "\"Database Refactoring\""}},
-						Done:      true,
+						ID:      uuid.NewString(),
+						Content: []message.Block{&message.TextBlock{Text: "\"Database Refactoring\""}},
+						Done:    true,
 					},
 				}, nil
 			}
@@ -4196,9 +4189,9 @@ func TestSessionTitleRetriesAfterFailure(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Content:   []message.Block{&message.TextBlock{Text: "I will help refactor the database."}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Content: []message.Block{&message.TextBlock{Text: "I will help refactor the database."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -4820,8 +4813,8 @@ func TestSessionTodosRestoreOnLoad(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-todos-1",
@@ -4849,8 +4842,8 @@ func TestSessionTodosRestoreOnLoad(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Checklist updated."},
 					},
@@ -6389,7 +6382,7 @@ Run in a clean subagent.`
 		t.Fatalf("mgr.Create: %v", err)
 	}
 
-	msgID := uuid.Must(uuid.NewV7()).String()
+	msgID := uuid.NewString()
 	if err := sess.Send(ctx, api.SendRequest{ID: msgID, Content: "/record-cmd"}); err != nil {
 		t.Fatalf("sess.Send: %v", err)
 	}
@@ -6581,8 +6574,8 @@ func TestSessionCommandForkContextCopiesAllChannels(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-todos-1",
@@ -6606,8 +6599,8 @@ func TestSessionCommandForkContextCopiesAllChannels(t *testing.T) {
 			// produce a plain assistant reply without touching the todos channel.
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "Done."},
 					},
@@ -7220,7 +7213,7 @@ func TestSessionSendValidation(t *testing.T) {
 	}
 
 	// 4. Question combined with ID
-	validID := uuid.Must(uuid.NewV7()).String()
+	validID := uuid.NewString()
 	if err := sess.Send(
 		ctx,
 		api.SendRequest{ID: validID, Question: &api.QuestionResponse{RequestID: "q1"}},
@@ -7705,7 +7698,7 @@ All-eager agent.
 	}
 
 	sess, err := New(ctx, Config{
-		ID:          uuid.Must(uuid.NewV7()).String(),
+		ID:          uuid.NewString(),
 		Title:       "Deferred Tools",
 		DB:          db,
 		Workspace:   ws,
@@ -7837,7 +7830,7 @@ Rules agent.
 	}
 
 	sess, err := New(ctx, Config{
-		ID:          uuid.Must(uuid.NewV7()).String(),
+		ID:          uuid.NewString(),
 		Title:       "Rules",
 		DB:          db,
 		Workspace:   ws,
@@ -7900,7 +7893,7 @@ func TestSessionRenderSystemPromptNoRules(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Close() })
 
 	sess, err := New(ctx, Config{
-		ID:          uuid.Must(uuid.NewV7()).String(),
+		ID:          uuid.NewString(),
 		Title:       "NoRules",
 		DB:          db,
 		Workspace:   ws,
@@ -8006,8 +7999,8 @@ func TestSessionRuleLoadedStreamIntegration(t *testing.T) {
 			if turnCount == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-						Model:     req.Model,
+						ID:    uuid.NewString(),
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "tc-rule-view",
@@ -8037,10 +8030,10 @@ func TestSessionRuleLoadedStreamIntegration(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
-					Content:   []message.Block{&message.TextBlock{Text: "Done."}},
-					Done:      true,
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "Done."}},
+					Done:    true,
 				},
 			}, nil
 		},
@@ -8514,7 +8507,7 @@ func TestSubagentSandboxModePersistsAcrossRestore(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Close() })
 
 	parent, err := New(ctx, Config{
-		ID:          uuid.Must(uuid.NewV7()).String(),
+		ID:          uuid.NewString(),
 		Title:       "Local parent",
 		Session:     api.SessionConfig{Sandbox: "local"},
 		DB:          db,
@@ -8912,8 +8905,8 @@ func TestAbandonedInterruptedOverrideRestoresBaseModel(t *testing.T) {
 			if call.Add(1) == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "turn-1"},
-						Model:     req.Model,
+						ID:    "turn-1",
+						Model: req.Model,
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "ask-1",
@@ -8936,8 +8929,8 @@ func TestAbandonedInterruptedOverrideRestoresBaseModel(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: uuid.NewString()},
-					Model:     req.Model,
+					ID:    uuid.NewString(),
+					Model: req.Model,
 					Content: []message.Block{
 						&message.TextBlock{Text: "done"},
 					},

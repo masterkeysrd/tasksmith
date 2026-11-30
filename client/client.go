@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
 const baseURL = "http://unix"
@@ -65,7 +65,7 @@ func IsCapabilityMismatch(err error) (*api.Error, bool) {
 
 // NewCursor returns a fresh canonical UUIDv7 string cursor for event streaming.
 func NewCursor() string {
-	return uuid.Must(uuid.NewV7()).String()
+	return uuid.NewString()
 }
 
 // Option configures a [Client].

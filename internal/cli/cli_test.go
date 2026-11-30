@@ -92,7 +92,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 	inst.Frame()
 
 	for _, r := range "/" {
-		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: r, Text: string(r)}})
+		inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: r, Text: string(r)})
 		inst.Frame()
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -240,7 +240,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 
 	// Send first Ctrl+C
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: 'c', Mod: key.ModCtrl},
+		Code: 'c', Mod: key.ModCtrl,
 	})
 
 	// Verify ui.GetApp().CtrlCPending becomes true and screen contains "Press Ctrl+C again to exit"
@@ -258,7 +258,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 
 	// Send second Ctrl+C
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: 'c', Mod: key.ModCtrl},
+		Code: 'c', Mod: key.ModCtrl,
 	})
 
 	// Verify Run exits cleanly with nil error
@@ -292,7 +292,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	// 1. Send first Ctrl+C
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.CtrlC},
+		Code: key.CtrlC,
 	})
 
 	waitFor(t, func() bool {
@@ -301,7 +301,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	// 2. Send 'a'
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: 'a', Text: "a"},
+		Code: 'a', Text: "a",
 	})
 
 	waitFor(t, func() bool {
@@ -311,7 +311,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	// 3. Send third Ctrl+C (only re-arms)
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.CtrlC},
+		Code: key.CtrlC,
 	})
 
 	waitFor(t, func() bool {
@@ -328,7 +328,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	// 4. Send fourth Ctrl+C (exits)
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.CtrlC},
+		Code: key.CtrlC,
 	})
 
 	select {
@@ -499,7 +499,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 
 	// Press Shift+Tab -> cycles to accept_edits
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyTab, Mod: key.ModShift},
+		Code: key.KeyTab, Mod: key.ModShift,
 	})
 
 	waitFor(t, func() bool {
@@ -509,7 +509,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 
 	// Press Shift+Tab again -> cycles to plan
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyTab, Mod: key.ModShift},
+		Code: key.KeyTab, Mod: key.ModShift,
 	})
 
 	waitFor(t, func() bool {
@@ -539,7 +539,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 	// Type "Hello Tasksmith" into Composer
 	for _, ch := range "Hello Tasksmith" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
 
@@ -549,7 +549,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 	// Press Enter
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyEnter},
+		Code: key.KeyEnter,
 	})
 
 	// Composer should clear, pending user message should appear in ActiveStream,
@@ -584,7 +584,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 	// Press Escape to cancel
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyEscape},
+		Code: key.KeyEscape,
 	})
 
 	waitFor(t, func() bool {
@@ -625,10 +625,10 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 	// Type "/mode auto"
 	for _, ch := range "/mode auto" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	waitFor(t, func() bool {
 		return ui.Session.Get().Config.Mode == api.ModeAuto
@@ -637,10 +637,10 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 	// Type "/exit"
 	for _, ch := range "/exit" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	select {
 	case err := <-errCh:
@@ -681,10 +681,10 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	// 1. Type "/help" and press Enter
 	for _, ch := range "/help" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
@@ -695,7 +695,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	}, 2*time.Second, "help picker to open in slot")
 
 	// 2. Press Esc while /help picker is open
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
@@ -708,10 +708,10 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	// 3. Immediately type "/mode" and press Enter
 	for _, ch := range "/mode" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEnter}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEnter})
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
@@ -721,7 +721,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	}, 2*time.Second, "mode picker to open in slot")
 
 	// 4. Press Esc on /mode picker
-	b.PostEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 
 	waitFor(t, func() bool {
 		txt := testutils.AllText(b)
@@ -734,7 +734,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	// 5. Verify Composer can be typed into again
 	for _, ch := range "echo test" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
 	waitFor(t, func() bool {
@@ -744,7 +744,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	// 5. Verify Composer can be typed into again
 	for _, ch := range "echo test" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
 	waitFor(t, func() bool {
@@ -853,11 +853,11 @@ func TestRunClearReprintHeader(t *testing.T) {
 	// Type /clear in draft mode: clears draft items from surface without calling Clear()
 	for _, ch := range "/clear" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyEnter},
+		Code: key.KeyEnter,
 	})
 
 	waitFor(t, func() bool {
@@ -875,11 +875,11 @@ func TestRunClearReprintHeader(t *testing.T) {
 
 	for _, ch := range "/clear" {
 		b.PostEvent(&backend.RawKeyEvent{
-			Key: key.Key{Code: ch, Text: string(ch)},
+			Code: ch, Text: string(ch),
 		})
 	}
 	b.PostEvent(&backend.RawKeyEvent{
-		Key: key.Key{Code: key.KeyEnter},
+		Code: key.KeyEnter,
 	})
 
 	// Wait for /clear to execute in frozen mode, clearing backend and reprinting Header

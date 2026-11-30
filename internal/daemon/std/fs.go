@@ -110,17 +110,15 @@ func (s *Std) View(ctx context.Context, req ViewRequest) (*ViewResult, error) {
 			}
 
 			change := FileChange{
-				FileChange: api.FileChange{
-					Path:       normPath,
-					Source:     api.SourceExternal,
-					Tool:       "external",
-					Kind:       api.KindModified,
-					BeforeHash: prevHash,
-					AfterHash:  res.Hash,
-					Additions:  add,
-					Deletions:  del,
-					Timestamp:  time.Now().UTC(),
-				},
+				Path:          normPath,
+				Source:        api.SourceExternal,
+				Tool:          "external",
+				Kind:          api.KindModified,
+				BeforeHash:    prevHash,
+				AfterHash:     res.Hash,
+				Additions:     add,
+				Deletions:     del,
+				Timestamp:     time.Now().UTC(),
 				BeforeContent: prevContent,
 				AfterContent:  data,
 				IsBinary:      isMedia,
@@ -845,17 +843,15 @@ func (s *Std) Write(ctx context.Context, req WriteRequest) (*WriteResult, error)
 		}
 
 		change := FileChange{
-			FileChange: api.FileChange{
-				Path:       normPath,
-				Source:     api.SourceAgent,
-				Tool:       "write",
-				Kind:       kind,
-				BeforeHash: diskHash,
-				AfterHash:  afterHash,
-				Additions:  add,
-				Deletions:  del,
-				Timestamp:  time.Now().UTC(),
-			},
+			Path:          normPath,
+			Source:        api.SourceAgent,
+			Tool:          "write",
+			Kind:          kind,
+			BeforeHash:    diskHash,
+			AfterHash:     afterHash,
+			Additions:     add,
+			Deletions:     del,
+			Timestamp:     time.Now().UTC(),
 			BeforeContent: diskBytes,
 			AfterContent:  afterBytes,
 			IsBinary:      isBinaryContent(afterBytes),
@@ -955,17 +951,15 @@ func (s *Std) Edit(ctx context.Context, req EditRequest) (*EditResult, error) {
 		}
 
 		change := FileChange{
-			FileChange: api.FileChange{
-				Path:       normPath,
-				Source:     api.SourceAgent,
-				Tool:       "edit",
-				Kind:       api.KindModified,
-				BeforeHash: diskHash,
-				AfterHash:  afterHash,
-				Additions:  add,
-				Deletions:  del,
-				Timestamp:  time.Now().UTC(),
-			},
+			Path:          normPath,
+			Source:        api.SourceAgent,
+			Tool:          "edit",
+			Kind:          api.KindModified,
+			BeforeHash:    diskHash,
+			AfterHash:     afterHash,
+			Additions:     add,
+			Deletions:     del,
+			Timestamp:     time.Now().UTC(),
 			BeforeContent: diskBytes,
 			AfterContent:  afterBytes,
 		}
@@ -1034,17 +1028,15 @@ func (s *Std) Remove(ctx context.Context, req RemoveRequest) (*RemoveResult, err
 		}
 
 		change := FileChange{
-			FileChange: api.FileChange{
-				Path:       normPath,
-				Source:     api.SourceAgent,
-				Tool:       "remove",
-				Kind:       api.KindDeleted,
-				BeforeHash: diskHash,
-				AfterHash:  "",
-				Additions:  0,
-				Deletions:  del,
-				Timestamp:  time.Now().UTC(),
-			},
+			Path:          normPath,
+			Source:        api.SourceAgent,
+			Tool:          "remove",
+			Kind:          api.KindDeleted,
+			BeforeHash:    diskHash,
+			AfterHash:     "",
+			Additions:     0,
+			Deletions:     del,
+			Timestamp:     time.Now().UTC(),
 			BeforeContent: diskBytes,
 			AfterContent:  nil,
 			IsBinary:      isBin,
@@ -1094,17 +1086,15 @@ func (s *Std) SyncExternalChanges(ctx context.Context) ([]FileChange, error) {
 				}
 
 				change := FileChange{
-					FileChange: api.FileChange{
-						Path:       p,
-						Source:     api.SourceExternal,
-						Tool:       "external",
-						Kind:       api.KindDeleted,
-						BeforeHash: lastHash,
-						AfterHash:  "",
-						Additions:  0,
-						Deletions:  del,
-						Timestamp:  time.Now().UTC(),
-					},
+					Path:          p,
+					Source:        api.SourceExternal,
+					Tool:          "external",
+					Kind:          api.KindDeleted,
+					BeforeHash:    lastHash,
+					AfterHash:     "",
+					Additions:     0,
+					Deletions:     del,
+					Timestamp:     time.Now().UTC(),
 					BeforeContent: prevContent,
 					IsBinary:      isBin,
 				}
@@ -1136,17 +1126,15 @@ func (s *Std) SyncExternalChanges(ctx context.Context) ([]FileChange, error) {
 			}
 
 			change := FileChange{
-				FileChange: api.FileChange{
-					Path:       p,
-					Source:     api.SourceExternal,
-					Tool:       "external",
-					Kind:       kind,
-					BeforeHash: beforeHash,
-					AfterHash:  diskHash,
-					Additions:  add,
-					Deletions:  del,
-					Timestamp:  time.Now().UTC(),
-				},
+				Path:          p,
+				Source:        api.SourceExternal,
+				Tool:          "external",
+				Kind:          kind,
+				BeforeHash:    beforeHash,
+				AfterHash:     diskHash,
+				Additions:     add,
+				Deletions:     del,
+				Timestamp:     time.Now().UTC(),
 				BeforeContent: prevContent,
 				AfterContent:  diskBytes,
 				IsBinary:      isBin,

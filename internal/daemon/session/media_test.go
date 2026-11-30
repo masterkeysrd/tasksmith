@@ -20,10 +20,10 @@ func TestSessionMediaUploadForkAndCapabilityGate(t *testing.T) {
 	prov := &fakeProvider{
 		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "reply-1"},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "looked at it"}},
-				Done:      true,
+				ID:      "reply-1",
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "looked at it"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -184,10 +184,10 @@ func TestContextForkCommandLinksParentMediaStore(t *testing.T) {
 	prov := &fakeProvider{
 		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "reply-1"},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "ok"}},
-				Done:      true,
+				ID:      "reply-1",
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "ok"}},
+				Done:    true,
 			}}, nil
 		},
 	}

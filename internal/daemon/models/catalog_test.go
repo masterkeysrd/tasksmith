@@ -76,8 +76,8 @@ func (f contextProfileLookup) GetProfileContext(ctx context.Context, id string) 
 
 func TestCatalogLookupCancellation(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{Metadata: warp.Metadata{Name: "test"}},
-		Spec:         warp.ModelProviderSpec{Models: []warp.ProviderModel{{ID: "listed"}}},
+		Metadata: warp.Metadata{Name: "test"},
+		Spec:     warp.ModelProviderSpec{Models: []warp.ProviderModel{{ID: "listed"}}},
 	})
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -158,29 +158,25 @@ func TestCatalogUnlistedMissCanRecover(t *testing.T) {
 func TestCatalogStampsQuotaBilled(t *testing.T) {
 	cat := testCatalogFromProviders(
 		&warp.ModelProvider{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindModelProvider,
-				Metadata:   warp.Metadata{Name: "pool"},
-			},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindModelProvider,
+			Metadata:   warp.Metadata{Name: "pool"},
 			Spec: warp.ModelProviderSpec{
 				Type:   "antigravity",
 				Models: []warp.ProviderModel{{ID: "free"}, {ID: "paid"}},
 			},
 		},
 		&warp.ModelProvider{
-			BaseResource: warp.BaseResource{
-				APIVersion: warp.APIVersion,
-				Kind:       warp.KindModelProvider,
-				Metadata:   warp.Metadata{Name: "openai"},
-			},
-			Spec: warp.ModelProviderSpec{Type: "openai", Models: []warp.ProviderModel{{ID: "gpt"}}},
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindModelProvider,
+			Metadata:   warp.Metadata{Name: "openai"},
+			Spec:       warp.ModelProviderSpec{Type: "openai", Models: []warp.ProviderModel{{ID: "gpt"}}},
 		},
 	)
 
-	c, err := Build(cat, &quotaFakeBase{fakeBase: fakeBase{profiles: map[ID]profile.Profile{
+	c, err := Build(cat, &quotaFakeBase{profiles: map[ID]profile.Profile{
 		"pool/paid": {Pricing: profile.Pricing{Input: 1}},
-	}}})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,11 +215,9 @@ func TestCatalogStampsQuotaBilled(t *testing.T) {
 
 func TestCatalogLazyAndListedOnly(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "local"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "local"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "ollama",
 			Models: []warp.ProviderModel{{ID: "listed"}},
@@ -268,11 +262,9 @@ func TestCatalogLazyAndListedOnly(t *testing.T) {
 
 func TestCatalogReturnsIndependentModels(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "local"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "local"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "ollama",
 			Models: []warp.ProviderModel{{ID: "listed"}},
@@ -307,11 +299,9 @@ func TestCatalogReturnsIndependentModels(t *testing.T) {
 
 func TestCatalogBuildListed(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "anthropic"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "anthropic"},
 		Spec: warp.ModelProviderSpec{
 			Type: "anthropic",
 			Models: []warp.ProviderModel{
@@ -363,12 +353,10 @@ func TestCatalogBuildListed(t *testing.T) {
 
 func TestCatalogUnlistedFromBase(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "ollama"},
-		},
-		Spec: warp.ModelProviderSpec{Type: "ollama"},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "ollama"},
+		Spec:       warp.ModelProviderSpec{Type: "ollama"},
 	})
 	base := &fakeBase{
 		profiles: map[ID]profile.Profile{
@@ -401,12 +389,10 @@ func TestCatalogUnlistedFromBase(t *testing.T) {
 
 func TestCatalogUnknown(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "anthropic"},
-		},
-		Spec: warp.ModelProviderSpec{Type: "anthropic"},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "anthropic"},
+		Spec:       warp.ModelProviderSpec{Type: "anthropic"},
 	})
 	base := &fakeBase{}
 
@@ -439,11 +425,9 @@ func TestCatalogUnknown(t *testing.T) {
 
 func TestCatalogResolve(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "anthropic"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "anthropic"},
 		Spec: warp.ModelProviderSpec{
 			Type:          "anthropic",
 			DefaultModels: &warp.ModelDefaults{Completion: "claude-3"},
@@ -481,11 +465,9 @@ func TestCatalogResolve(t *testing.T) {
 
 func TestCatalogNilBase(t *testing.T) {
 	cat := testCatalogFromProviders(&warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "ollama"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "ollama"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "ollama",
 			Models: []warp.ProviderModel{{ID: "llama3.2", Limits: warp.ProviderModelLimits{Context: 8000}}},
@@ -549,11 +531,9 @@ func (s *aliasStub) ResolveModels(role warp.ModelRole, explicit ...string) []war
 // workspace catalog's ResolveModels instead of treating them as literal IDs.
 func TestCatalogAliasResolution(t *testing.T) {
 	prov := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "openai"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "openai"},
 		Spec: warp.ModelProviderSpec{
 			Type: "openai",
 			Models: []warp.ProviderModel{
@@ -609,11 +589,9 @@ func TestCatalogAliasResolution(t *testing.T) {
 // synthesizing an unlisted one and discarding its limits and pricing.
 func TestCatalogCaseInsensitiveResolution(t *testing.T) {
 	prov := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "anthropic"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "anthropic"},
 		Spec: warp.ModelProviderSpec{
 			Type: "anthropic",
 			Models: []warp.ProviderModel{
@@ -657,11 +635,9 @@ func TestCatalogCaseInsensitiveResolution(t *testing.T) {
 // Name resolves to the canonical wire ID with the declared metadata intact.
 func TestCatalogShortNameResolution(t *testing.T) {
 	prov := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "anthropic"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "anthropic"},
 		Spec: warp.ModelProviderSpec{
 			Type: "anthropic",
 			Models: []warp.ProviderModel{
@@ -724,18 +700,16 @@ func TestCatalogShortNameResolution(t *testing.T) {
 // to the models they resolve to, alongside any manifest aliases.
 func TestCatalogWorkspaceAliases(t *testing.T) {
 	prov := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: "openai"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: "openai"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "openai",
 			Models: []warp.ProviderModel{{ID: "gpt-5.5", Aliases: []string{"fast"}}},
 		},
 	}
 	ws := &warp.Workspace{Def: &warp.WorkspaceDef{
-		BaseResource: warp.BaseResource{APIVersion: warp.APIVersion, Kind: warp.KindWorkspace},
+		APIVersion: warp.APIVersion, Kind: warp.KindWorkspace,
 		Spec: warp.WorkspaceDefSpec{ModelAliases: map[string]string{
 			"quick":    "openai/gpt-5.5",
 			"@named":   "openai/gpt-5.5",
@@ -801,12 +775,10 @@ func (w *warpRegistryCatalog) ResolveModels(role warp.ModelRole, explicit ...str
 // is rejected instead of synthesizing a bogus model.
 func TestCatalogRejectsUnresolvedProviderScopedAlias(t *testing.T) {
 	prov := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Namespace:  warp.NamespaceWorkspace,
-			Metadata:   warp.Metadata{Name: "fake"},
-		},
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "fake"},
 		Spec: warp.ModelProviderSpec{
 			Type:   "fake",
 			Models: []warp.ProviderModel{{ID: "fake-model", Aliases: []string{"known"}}},
@@ -814,8 +786,8 @@ func TestCatalogRejectsUnresolvedProviderScopedAlias(t *testing.T) {
 	}
 	reg := warp.NewRegistry(&warp.Workspace{
 		Def: &warp.WorkspaceDef{
-			BaseResource: warp.BaseResource{APIVersion: warp.APIVersion, Kind: warp.KindWorkspace},
-			Spec:         warp.WorkspaceDefSpec{DefaultProvider: "fake"},
+			APIVersion: warp.APIVersion, Kind: warp.KindWorkspace,
+			Spec: warp.WorkspaceDefSpec{DefaultProvider: "fake"},
 		},
 	})
 	reg.Set(prov.QualifiedName(), prov)

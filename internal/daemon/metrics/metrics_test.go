@@ -770,10 +770,8 @@ func TestFlushPreservesErrorAcrossCanceledAndConcurrentFlushers(t *testing.T) {
 		// Queue a blocker entry first so s.run() starts inserting it and blocks
 		// on tx's write lock before we enqueue lost-shared + both flushers.
 		if err := s.Write(metrics.Entry{
-			ID: "blocker",
-			Record: metrics.Record{
-				Measurements: []metrics.Measurement{{Metric: "m", Value: 1}},
-			},
+			ID:           "blocker",
+			Measurements: []metrics.Measurement{{Metric: "m", Value: 1}},
 		}); err != nil {
 			_ = tx.Rollback()
 			t.Fatal(err)
@@ -781,10 +779,8 @@ func TestFlushPreservesErrorAcrossCanceledAndConcurrentFlushers(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 
 		if err := s.Write(metrics.Entry{
-			ID: "lost-shared",
-			Record: metrics.Record{
-				Measurements: []metrics.Measurement{{Metric: "m", Value: 1}},
-			},
+			ID:           "lost-shared",
+			Measurements: []metrics.Measurement{{Metric: "m", Value: 1}},
 		}); err != nil {
 			_ = tx.Rollback()
 			t.Fatal(err)

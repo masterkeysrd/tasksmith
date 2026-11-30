@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
@@ -610,7 +610,7 @@ func TestSessionManagerEvaluationModesAndPrecedence(t *testing.T) {
 		t.Fatalf("ModeDefault outsideRead: got %s, %+v, %v", outDec, outReq, err)
 	}
 
-	if u, uErr := uuid.Parse(outReq.ID); uErr != nil || u.Version() != 7 {
+	if !uuid.Validate(outReq.ID) {
 		t.Fatalf("expected UUIDv7 request ID, got %s", outReq.ID)
 	}
 

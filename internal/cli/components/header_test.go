@@ -56,12 +56,11 @@ func TestHeaderRender(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:   "0.1.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
-		Workspace: "/workspace/project",
-	}})))
+		Workspace: "/workspace/project"})))
 
 	for _, want := range []string{
 		"▜████████▛",
@@ -139,9 +138,8 @@ func TestHeaderDefaults(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
-		Workspace: "/work",
-	}})))
+	text := env.Render(controller.Provider(st, Header(HeaderProps{
+		Workspace: "/work"})))
 
 	for _, want := range []string{
 		"▜████████▛",
@@ -161,7 +159,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:   "0.2.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -169,8 +167,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 		Warnings: []string{
 			"Agent configuration missing tools",
 			"Workspace config overrides default model",
-		},
-	}})))
+		}})))
 
 	for _, want := range []string{
 		"TaskSmith v0.2.0",
@@ -231,13 +228,12 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
 		Workspace:   "/workspace/project",
-		SandboxMode: "native",
-	}})))
+		SandboxMode: "native"})))
 
 	if !strings.Contains(text, "/workspace/project · native sandbox") {
 		t.Errorf("expected workspace line with native sandbox suffix, got:\n%s", text)
@@ -247,25 +243,23 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Fatal("expected rendered surface")
 	}
 
-	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
 		Workspace:   "/workspace/project",
-		SandboxMode: "local",
-	}})))
+		SandboxMode: "local"})))
 
 	text = env.Text()
 	if !strings.Contains(text, "/workspace/project · local sandbox") {
 		t.Errorf("expected workspace line with local sandbox suffix, got:\n%s", text)
 	}
 
-	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:   "0.3.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
-		Workspace: "/workspace/project",
-	}})))
+		Workspace: "/workspace/project"})))
 
 	text = env.Text()
 	if strings.Contains(text, "sandbox") {
@@ -296,12 +290,11 @@ func testHeaderThemeSwitching(t *testing.T, st *controller.Controller) {
 	_ = theme.Set("dark")
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",
-		Workspace: "/ws",
-	}})))
+		Workspace: "/ws"})))
 
 	frame := env.Backend.LastFrame().Surface
 	if frame == nil {
@@ -385,12 +378,11 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 	}
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",
-		Workspace: "/ws",
-	}})))
+		Workspace: "/ws"})))
 
 	if env.Backend.LastFrame().Surface == nil {
 		t.Fatal("expected rendered surface")

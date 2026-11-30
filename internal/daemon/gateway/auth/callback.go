@@ -31,9 +31,7 @@ func ParseCallbackInput(raw string) (code, state string, err error) {
 		query = value[idx+1:]
 	}
 
-	if hash := strings.LastIndex(query, "#"); hash >= 0 {
-		query = query[:hash]
-	}
+	query, _, _ = strings.CutLast(query, "#")
 
 	params, parseErr := url.ParseQuery(query)
 	if parseErr == nil && (params.Get("code") != "" || params.Get("error") != "" || strings.Contains(value, "=")) {

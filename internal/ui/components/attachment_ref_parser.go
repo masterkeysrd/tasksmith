@@ -217,11 +217,8 @@ func labelFromValue(refType, value string) (label, symKind string) {
 
 		return filepath.Base(value), ""
 	case "sym":
-		if idx := strings.LastIndex(value, ":"); idx != -1 {
-			return value[:idx], value[idx+1:]
-		}
-
-		return value, ""
+		path, symbol, _ := strings.CutLast(value, ":")
+		return path, symbol
 	default:
 		return value, ""
 	}

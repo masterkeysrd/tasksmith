@@ -731,12 +731,10 @@ func (d *Daemon) CreateProvider(
 	}
 
 	manifest := &warp.ModelProvider{
-		BaseResource: warp.BaseResource{
-			APIVersion: warp.APIVersion,
-			Kind:       warp.KindModelProvider,
-			Metadata:   warp.Metadata{Name: name},
-		},
-		Spec: spec,
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: name},
+		Spec:       spec,
 	}
 
 	data, err := warp.Format(manifest)

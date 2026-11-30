@@ -85,10 +85,8 @@ func TestSubagentToolsRegistration(t *testing.T) {
 
 	// With Agents and Subagents, they should be present.
 	exploreAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			Metadata: warp.Metadata{
-				Name: "explore",
-			},
+		Metadata: warp.Metadata{
+			Name: "explore",
 		},
 	}
 	mgr := &mockAgentManager{}
@@ -131,10 +129,8 @@ func TestInvokeAgentPrepareAndExecute(t *testing.T) {
 	guard := shellguard.New(shellguard.Config{WorkspaceDir: dir})
 
 	exploreAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			Metadata: warp.Metadata{
-				Name: "explore",
-			},
+		Metadata: warp.Metadata{
+			Name: "explore",
 		},
 	}
 	mgr := &mockAgentManager{}
@@ -295,10 +291,8 @@ func TestManageAgentsPrepareAndExecute(t *testing.T) {
 	guard := shellguard.New(shellguard.Config{WorkspaceDir: dir})
 
 	generalAgent := &warp.Agent{
-		BaseResource: warp.BaseResource{
-			Metadata: warp.Metadata{
-				Name: "general",
-			},
+		Metadata: warp.Metadata{
+			Name: "general",
 		},
 	}
 	mgr := &mockAgentManager{}

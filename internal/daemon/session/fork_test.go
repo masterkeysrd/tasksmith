@@ -20,10 +20,10 @@ func TestSessionForkCopiesConversationAndState(t *testing.T) {
 	provider := &fakeProvider{
 		chunkHandler: func(_ context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "fork-src-reply"},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "parent reply"}},
-				Done:      true,
+				ID:      "fork-src-reply",
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "parent reply"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -247,10 +247,10 @@ func TestSessionForkRejectsRunningSession(t *testing.T) {
 			<-release
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "late"},
-				Model:     req.Model,
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "late",
+				Model:   req.Model,
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}

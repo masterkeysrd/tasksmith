@@ -297,17 +297,15 @@ func (s *Std) Download(ctx context.Context, req DownloadRequest) (*DownloadResul
 	}
 
 	change := FileChange{
-		FileChange: api.FileChange{
-			Path:       normPath,
-			Source:     api.SourceAgent,
-			Tool:       "download",
-			Kind:       kind,
-			BeforeHash: diskHash,
-			AfterHash:  afterHash,
-			Additions:  add,
-			Deletions:  del,
-			Timestamp:  time.Now().UTC(),
-		},
+		Path:          normPath,
+		Source:        api.SourceAgent,
+		Tool:          "download",
+		Kind:          kind,
+		BeforeHash:    diskHash,
+		AfterHash:     afterHash,
+		Additions:     add,
+		Deletions:     del,
+		Timestamp:     time.Now().UTC(),
 		BeforeContent: diskBytes,
 		AfterContent:  bodyBytes,
 		IsBinary:      isBin,

@@ -2,10 +2,10 @@ package uuid
 
 import (
 	"sort"
+	"strings"
 	"testing"
 	"time"
-
-	gouuid "github.com/google/uuid"
+	"uuid"
 )
 
 func TestMonotonicOrdersBySequence(t *testing.T) {
@@ -28,16 +28,44 @@ func TestMonotonicOrdersBySequence(t *testing.T) {
 }
 
 func TestMonotonicShape(t *testing.T) {
-	id, err := gouuid.Parse(Monotonic(time.Now().UTC(), 0))
+	id, err := uuid.Parse(Monotonic(time.Now().UTC(), 0))
 	if err != nil {
 		t.Fatalf("Monotonic did not produce a valid UUID: %v", err)
 	}
 
-	if id.Version() != 7 {
-		t.Errorf("version = %d, want 7", id.Version())
+	if id[6]>>4 != 7 {
+		t.Errorf("version = %d, want 7", id[6]>>4)
 	}
 
-	if id.Variant() != gouuid.RFC4122 {
-		t.Errorf("variant = %v, want RFC4122", id.Variant())
+	if id[8]>>6 != 2 {
+		t.Errorf("variant = %v, want RFC4122", id[8]>>6)
+	}
+}
+
+func TestV7TimestampAndValidation(t *testing.T) {
+	const canonical = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f"
+	for _, input := range []string{canonical, strings.ToUpper(canonical), "urn:uuid:" + canonical} {
+		if Validate(input) != (input == canonical) {
+			t.Errorf("Validate(%q) does not reflect canonical form", input)
+		}
+
+		got, err := ExtractTime(input)
+		if err != nil || got != time.UnixMilli(1645557742000).UTC() {
+			t.Errorf("ExtractTime(%q) = %v, %v", input, got, err)
+		}
+	}
+
+	if Validate("017f22e2-79b0-7cc3-18c4-dc0c0c07398f") {
+		t.Error("Validate accepted a non-RFC variant")
+	}
+
+	for _, input := range []string{"invalid", uuid.NewV4().String()} {
+		if Validate(input) {
+			t.Errorf("Validate(%q) = true", input)
+		}
+
+		if _, err := ExtractTime(input); err == nil {
+			t.Errorf("ExtractTime(%q) accepted invalid input", input)
+		}
 	}
 }

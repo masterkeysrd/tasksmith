@@ -791,7 +791,7 @@ func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
 	// A person cannot press keys in the same tick a frame paints, so each key
 	// here is followed by a settle beat like the mcp view tests do.
 	// The provider-less local model must not open the editor.
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyF2}})
+	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyF2})
 	picker.inst.Frame()
 	time.Sleep(20 * time.Millisecond)
 	picker.inst.Frame()
@@ -802,16 +802,16 @@ func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
 
 	// One down lands on openai/gpt-5.5 (group headings are not cursor rows),
 	// whose row owns @fast and @default.
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyDown}})
+	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyDown})
 	picker.inst.Frame()
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyF2}})
+	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyF2})
 
 	text := picker.awaitText(func(s string) bool { return strings.Contains(s, "Model aliases · openai/GPT-5.5") })
 	if !strings.Contains(text, "Model aliases · openai/GPT-5.5") {
 		t.Fatalf("f2 did not open the shared alias editor:\n%s", text)
 	}
 
-	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
+	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
 
 	text = picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 	if !strings.Contains(text, "GPT-5.5") {

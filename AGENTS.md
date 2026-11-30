@@ -4,7 +4,7 @@
 
 TaskSmith is an extensible, daemon-backed AI coding agent for the terminal: OS-level sandboxing,
 multi-provider model routing, and declarative version-controlled workspaces. It is a single Go
-module (`github.com/masterkeysrd/tasksmith`, Go 1.26+) built as one binary (`cmd/tasksmith`) that
+module (`github.com/masterkeysrd/tasksmith`, Go 1.27+) built as one binary (`cmd/tasksmith`) that
 serves two roles:
 
 - **Client**: interactive TUI/REPL plus one-shot commands (`internal/cli`, `internal/cmd`).

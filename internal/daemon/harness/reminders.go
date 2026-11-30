@@ -119,8 +119,8 @@ func (r SystemReminder) Message() *message.User {
 	content = append(content, r.ExtraBlocks...)
 
 	return &message.User{
-		Base:    message.Base{Metadata: meta},
-		Content: content,
+		Metadata: meta,
+		Content:  content,
 	}
 }
 

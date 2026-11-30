@@ -85,9 +85,7 @@ func TestRuleRecordInvalidEntry(t *testing.T) {
 	tl, _, ctx := openTestTimeline(t, "rules-invalid")
 
 	entry := &Entry{
-		TimelineEntry: api.TimelineEntry{
-			Kind: api.TimelineKindRule,
-		},
+		Kind: api.TimelineKindRule,
 	}
 	if err := tl.Append(ctx, entry); !reflect.DeepEqual(err, ErrInvalidEntry) {
 		t.Fatalf("Append(rule, nil Rule) error = %v, want %v", err, ErrInvalidEntry)

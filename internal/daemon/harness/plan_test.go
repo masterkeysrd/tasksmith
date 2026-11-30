@@ -39,9 +39,9 @@ func TestModeTransitionRemindersAndCachePreservation(t *testing.T) {
 			capturedUserMsgs = append(capturedUserMsgs, users)
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst"},
-				Content:   []message.Block{&message.TextBlock{Text: "ok"}},
-				Done:      true,
+				ID:      "asst",
+				Content: []message.Block{&message.TextBlock{Text: "ok"}},
+				Done:    true,
 			}}, nil
 		},
 	}

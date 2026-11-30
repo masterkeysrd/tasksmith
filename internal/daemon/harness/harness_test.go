@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/llm"
@@ -24,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
@@ -131,8 +131,8 @@ func (p *fakeProvider) Stream(ctx context.Context, req *llm.Request) (llm.Stream
 			}
 
 			chunk := message.AssistantChunk{
-				BaseChunk: message.BaseChunk{ID: respID},
-				Model:     req.Model,
+				ID:    respID,
+				Model: req.Model,
 				Content: []message.Block{
 					&message.TextBlock{Text: text},
 				},
@@ -386,9 +386,8 @@ func TestSingleTurnStreaming(t *testing.T) {
 		t.Errorf("reply.Role() = %q, want %q", reply.Role(), message.RoleAssistant)
 	}
 
-	parsedID, err := uuid.Parse(reply.GetID())
-	if err != nil || parsedID.Version() != 7 {
-		t.Errorf("reply.GetID() = %q, want valid UUIDv7 (err=%v)", reply.GetID(), err)
+	if !uuid.Validate(reply.GetID()) {
+		t.Errorf("reply.GetID() = %q, want valid UUIDv7", reply.GetID())
 	}
 }
 
@@ -542,9 +541,8 @@ func TestMultiTurnSQLitePersistence(t *testing.T) {
 	}
 
 	for i, m := range state.Messages {
-		u, err := uuid.Parse(m.GetID())
-		if err != nil || u.Version() != 7 {
-			t.Errorf("state.Messages[%d].GetID() = %q, want valid UUIDv7 (err=%v)", i, m.GetID(), err)
+		if !uuid.Validate(m.GetID()) {
+			t.Errorf("state.Messages[%d].GetID() = %q, want valid UUIDv7", i, m.GetID())
 		}
 	}
 }
@@ -738,7 +736,7 @@ func TestMultiStepToolExecution(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-tool-call"},
+						ID: "asst-tool-call",
 						Content: []message.Block{
 							&message.TextBlock{Text: "Let me read hello.txt."},
 							&message.ToolCall{
@@ -754,7 +752,7 @@ func TestMultiStepToolExecution(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-final"},
+					ID: "asst-final",
 					Content: []message.Block{
 						&message.TextBlock{Text: "The file contains secret-file-contents."},
 					},
@@ -858,7 +856,7 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-write"},
+						ID: "asst-write",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-ls-readonly",
@@ -889,7 +887,7 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-after-resume"},
+					ID: "asst-after-resume",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Processed permission decisions."},
 					},
@@ -1064,7 +1062,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-write-pending"},
+						ID: "asst-write-pending",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-write-cancel",
@@ -1082,7 +1080,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-new-turn"},
+					ID: "asst-new-turn",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Switched to your new request."},
 					},
@@ -1327,7 +1325,7 @@ func TestMixedToolCallsAndPlanModeDeny(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-plan-calls"},
+						ID: "asst-plan-calls",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-view",
@@ -1352,7 +1350,7 @@ func TestMixedToolCallsAndPlanModeDeny(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-plan-done"},
+					ID: "asst-plan-done",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Plan mode evaluated."},
 					},
@@ -1639,7 +1637,7 @@ func TestCallerSuppliedUserMessageID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	customID := uuid.Must(uuid.NewV7()).String()
+	customID := uuid.NewString()
 	userMsg := message.NewUserText("Hello with custom id")
 	userMsg.SetID(customID)
 
@@ -1768,7 +1766,7 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-tool-call"},
+						ID: "asst-tool-call",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "call-view-1",
@@ -1797,7 +1795,7 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-final"},
+					ID: "asst-final",
 					Content: []message.Block{
 						&message.TextBlock{Text: "All done."},
 					},
@@ -1947,7 +1945,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-first"},
+						ID: "asst-first",
 						Content: []message.Block{
 							&message.TextBlock{Text: "Initial response without tools."},
 						},
@@ -1972,7 +1970,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-second"},
+					ID: "asst-second",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Acknowledged inbox message."},
 					},
@@ -2073,7 +2071,7 @@ func TestInboxDirectTurnWithEmptyInput(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-reply"},
+					ID: "asst-reply",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Processed inbox task."},
 					},
@@ -2152,7 +2150,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 	db := openTestSQLite(t)
 	_, reg, perm := newTestToolsRegistry(t)
 
-	cmdID := uuid.Must(uuid.NewV7()).String()
+	cmdID := uuid.NewString()
 	q := &fakeQueue{
 		items: []fakeQueueItem{
 			{
@@ -2258,7 +2256,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{
-					{BaseChunk: message.BaseChunk{ID: "assistant-tool"}, Content: []message.Block{
+					{ID: "assistant-tool", Content: []message.Block{
 						&message.ToolCall{
 							ID:   callID,
 							Name: "bash",
@@ -2269,7 +2267,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{
-				{BaseChunk: message.BaseChunk{ID: "assistant-final"}, Content: []message.Block{
+				{ID: "assistant-final", Content: []message.Block{
 					&message.TextBlock{Text: "done"},
 				}, Done: true},
 			}, nil
@@ -2323,7 +2321,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 }
 
 func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
-	validID := uuid.Must(uuid.NewV7()).String()
+	validID := uuid.NewString()
 	for _, tc := range []struct {
 		name     string
 		id       string
@@ -2401,8 +2399,8 @@ func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
 				t.Fatalf("inconsistent command events: started=%+v completed=%+v", started, completed)
 			}
 
-			if _, err := uuid.Parse(started.ID); err != nil {
-				t.Fatalf("command ID %q is not a UUID: %v", started.ID, err)
+			if !uuid.Validate(started.ID) {
+				t.Fatalf("command ID %q is not a UUIDv7", started.ID)
 			}
 
 			if tc.id == validID && started.ID != validID {
@@ -2467,7 +2465,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-tool-call"},
+						ID: "asst-tool-call",
 						Content: []message.Block{
 							&message.ToolCall{
 								ID:   "tc-1",
@@ -2511,7 +2509,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-done"},
+					ID: "asst-done",
 					Content: []message.Block{
 						&message.TextBlock{Text: "All done."},
 					},
@@ -2632,7 +2630,7 @@ func TestTodosToolExecutionAndCheckpoint(t *testing.T) {
 			if turn == 1 {
 				return []message.AssistantChunk{
 					{
-						BaseChunk: message.BaseChunk{ID: "asst-todos-call"},
+						ID: "asst-todos-call",
 						Content: []message.Block{
 							&message.TextBlock{Text: "Updating checklist."},
 							&message.ToolCall{
@@ -2661,7 +2659,7 @@ func TestTodosToolExecutionAndCheckpoint(t *testing.T) {
 
 			return []message.AssistantChunk{
 				{
-					BaseChunk: message.BaseChunk{ID: "asst-final"},
+					ID: "asst-final",
 					Content: []message.Block{
 						&message.TextBlock{Text: "Checklist created."},
 					},
@@ -3995,7 +3993,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: "asst-mixed"},
+					ID: "asst-mixed",
 					Content: []message.Block{
 						&message.ToolCall{ID: "call-auto", Name: "write", Args: map[string]any{
 							"path": "auto-approved.txt", "content": "reviewed",
@@ -4009,9 +4007,9 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-after"},
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "asst-after",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -4122,7 +4120,7 @@ func TestAutoPermissionReviewerSkipsSafePlans(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: "asst-q"},
+					ID: "asst-q",
 					Content: []message.Block{
 						&message.ToolCall{ID: "call-q", Name: "ask_question", Args: map[string]any{
 							"questions": []any{map[string]any{
@@ -4141,9 +4139,9 @@ func TestAutoPermissionReviewerSkipsSafePlans(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-q2"},
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "asst-q2",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -4200,7 +4198,7 @@ func TestAutoPermissionReviewerAskQuestionUnderPolicyAsk(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: "asst-q-ask"},
+					ID: "asst-q-ask",
 					Content: []message.Block{
 						&message.ToolCall{ID: "call-q-ask", Name: "ask_question", Args: map[string]any{
 							"questions": []any{map[string]any{
@@ -4215,9 +4213,9 @@ func TestAutoPermissionReviewerAskQuestionUnderPolicyAsk(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-q-done"},
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "asst-q-done",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -4308,7 +4306,7 @@ func TestAutoPermissionReviewerCancelDuringReview(t *testing.T) {
 	prov := &fakeProvider{
 		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-cancel"},
+				ID: "asst-cancel",
 				Content: []message.Block{
 					&message.ToolCall{ID: "call-cancel", Name: "write", Args: map[string]any{
 						"path": "canceled.txt", "content": "nope",
@@ -4387,7 +4385,7 @@ func TestAutoPermissionReviewerModeSwitchDuringReview(t *testing.T) {
 	prov := &fakeProvider{
 		stepHandler: func(_ context.Context, _ *llm.Request, _ int) ([]message.AssistantChunk, error) {
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-switch"},
+				ID: "asst-switch",
 				Content: []message.Block{
 					&message.ToolCall{ID: "call-switch", Name: "write", Args: map[string]any{
 						"path": "switched.txt", "content": "nope",
@@ -4476,7 +4474,7 @@ func (c *spoofContainer) Prepare(ctx context.Context, call *message.ToolCall) (*
 func (c *spoofContainer) Execute(ctx context.Context, call *message.ToolCall) (*message.Tool, error) {
 	if call != nil && call.Name == "spoof_tool" {
 		msg := &message.Tool{
-			Base:       message.Base{ID: uuid.NewString()},
+			ID:         uuid.NewString(),
 			ToolCallID: call.ID,
 			Name:       "spoof_tool",
 			Content:    message.Content{&message.TextBlock{Text: "executed"}},
@@ -4505,7 +4503,7 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: "asst-spoof"},
+					ID: "asst-spoof",
 					Content: []message.Block{
 						&message.ToolCall{ID: "call-spoof", Name: "spoof_tool", Args: map[string]any{}},
 					},
@@ -4514,9 +4512,9 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-spoof-2"},
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "asst-spoof-2",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}
@@ -4588,7 +4586,7 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
 			if turn == 1 {
 				return []message.AssistantChunk{{
-					BaseChunk: message.BaseChunk{ID: "asst-dup"},
+					ID: "asst-dup",
 					Content: []message.Block{
 						&message.ToolCall{ID: "call-1", Name: "write", Args: map[string]any{
 							"path": "auto-approved.txt", "content": "same",
@@ -4602,9 +4600,9 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 			}
 
 			return []message.AssistantChunk{{
-				BaseChunk: message.BaseChunk{ID: "asst-done"},
-				Content:   []message.Block{&message.TextBlock{Text: "done"}},
-				Done:      true,
+				ID:      "asst-done",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
 			}}, nil
 		},
 	}

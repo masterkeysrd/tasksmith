@@ -656,15 +656,13 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 		durationMs := time.Since(startTime).Milliseconds()
 
 		emit(ctx, CompactionCompleted{
-			ID: compactID,
-			CompactedRecord: api.CompactedRecord{
-				Trigger:      trigger,
-				Focus:        focus,
-				Summary:      summaryText,
-				BeforeTokens: beforeTokens,
-				AfterTokens:  afterTokens,
-				DurationMs:   durationMs,
-			},
+			ID:           compactID,
+			Trigger:      trigger,
+			Focus:        focus,
+			Summary:      summaryText,
+			BeforeTokens: beforeTokens,
+			AfterTokens:  afterTokens,
+			DurationMs:   durationMs,
 		})
 		emit(ctx, api.ContextUpdatedEvent{
 			Context: s.Context,

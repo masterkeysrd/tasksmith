@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -230,9 +229,7 @@ func (s *Session) tryAutoHostReview(
 		s.hostReviews = make(map[string]*hostReviewFlight)
 	}
 
-	if id, idErr := uuid.NewV7(); idErr == nil {
-		req.ID = id.String()
-	}
+	req.ID = uuid.NewString()
 	flight := &hostReviewFlight{
 		hostKey: key,
 		done:    make(chan struct{}),
@@ -400,9 +397,7 @@ func (s *Session) registerHostApproval(
 		s.hostApprovals = make(map[string]*hostApproval)
 	}
 
-	if id, err := uuid.NewV7(); err == nil {
-		req.ID = id.String()
-	}
+	req.ID = uuid.NewString()
 	w := &hostApproval{
 		request: req,
 		hostKey: key,

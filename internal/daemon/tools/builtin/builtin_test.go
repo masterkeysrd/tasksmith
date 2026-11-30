@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/google/uuid"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -393,9 +393,8 @@ func TestReadOnlyToolsPrepareEvaluateExecute(t *testing.T) {
 				t.Fatalf("Execute(%s) returned tool error: %s", tc.Name, res.Content.Text())
 			}
 
-			parsedID, parseErr := uuid.Parse(res.ID)
-			if parseErr != nil || parsedID.Version() != 7 {
-				t.Fatalf("expected UUIDv7 on tool result message, got %q (err: %v)", res.ID, parseErr)
+			if !uuid.Validate(res.ID) {
+				t.Fatalf("expected UUIDv7 on tool result message, got %q", res.ID)
 			}
 
 			if res.StructuredContent == nil {
