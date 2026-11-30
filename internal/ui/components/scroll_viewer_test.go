@@ -37,13 +37,13 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 	env := testutils.NewEnv(t, 60, 12)
 
 	out := env.Render(harness.Props(true))
-	if !strings.Contains(out, "pos=0 auto=true") {
+	if !strings.Contains(out, "pos=3 auto=true") {
 		t.Fatalf("expected initial FollowTail state, got:\n%s", out)
 	}
 
 	// PageOnly ignores j/k/up/down so embedded menus keep them.
 	out = env.Press(key.Key{Code: 'j', Text: "j"})
-	if !strings.Contains(out, "pos=0 auto=true") {
+	if !strings.Contains(out, "pos=3 auto=true") {
 		t.Fatalf("PageOnly should ignore 'j', got:\n%s", out)
 	}
 
@@ -54,13 +54,13 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 	}
 
 	out = env.Press(key.Key{Code: 'g', Text: "G", Mod: key.ModShift})
-	if !strings.Contains(out, "pos=9999 auto=true") {
+	if !strings.Contains(out, "pos=3 auto=true") {
 		t.Fatalf("expected 'G' to jump to bottom and re-attach auto=true, got:\n%s", out)
 	}
 
 	// PgUp detaches autoScroll and moves toward 0.
 	out = env.Press(key.Key{Code: key.KeyPgUp})
-	if !strings.Contains(out, "pos=9991 auto=false") {
+	if !strings.Contains(out, "pos=0 auto=false") {
 		t.Fatalf("expected pgup to subtract page step and detach auto, got:\n%s", out)
 	}
 }
@@ -121,7 +121,7 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 	// Shift+G jumps to bottom, 'g' jumps back to top (hiding line +N).
 	out = env.Press(key.Key{Code: 'G', Text: "G", Mod: key.ModShift})
-	if !strings.Contains(out, "line +9999") {
+	if !strings.Contains(out, "line +65 ") || !strings.Contains(out, "Line 40: content") {
 		t.Fatalf("expected bottom scroll on G, got:\n%s", out)
 	}
 
@@ -146,6 +146,31 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 	if len(scrollPositions) == 0 {
 		t.Fatalf("expected OnScroll callbacks to fire")
+	}
+}
+
+func TestScrollViewerLongDocumentEnd(t *testing.T) {
+	env := testutils.NewEnv(t, 40, 10)
+	body := kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text(strings.Repeat("x\n", 10010)+"end"))
+	env.Render(ScrollViewer(ScrollViewerProps{
+		Header:    []kitex.Node{kitex.Text("Header")},
+		MaxHeight: 5,
+	}, body))
+
+	env.KeyPress("end")
+	env.ExpectScreen().ToContainText("line +10006").ToContainText("end")
+}
+
+func TestScrollViewerShortContentClampsAtTop(t *testing.T) {
+	env := testutils.NewEnv(t, 40, 10)
+	env.Render(ScrollViewer(ScrollViewerProps{
+		Header:   []kitex.Node{kitex.Text("Header")},
+		Markdown: "Short",
+	}))
+
+	for _, k := range []string{"end", "pgdown", "j"} {
+		env.KeyPress(k)
+		env.ExpectScreen().ToContainText("Short").ToNotContainText("line +")
 	}
 }
 
@@ -185,4 +210,47 @@ func TestScrollViewerCustomChildren(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
+}
+
+func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
+	pre := style.S().WhiteSpace(style.WhiteSpacePre)
+
+	t.Run("shrink re-clamps stale offset", func(t *testing.T) {
+		env := testutils.NewEnv(t, 40, 10)
+		longBody := kitex.Span.Style(pre, kitex.Text(strings.Repeat("x\n", 20)+"end"))
+		env.Render(ScrollViewer(ScrollViewerProps{
+			Header:    []kitex.Node{kitex.Text("Header")},
+			MaxHeight: 5,
+		}, longBody))
+
+		env.KeyPress("end")
+		env.ExpectScreen().ToContainText("line +16")
+
+		shortBody := kitex.Span.Style(pre, kitex.Text("short"))
+		env.Rerender(ScrollViewer(ScrollViewerProps{
+			Header:    []kitex.Node{kitex.Text("Header")},
+			MaxHeight: 5,
+		}, shortBody))
+
+		env.ExpectScreen().ToContainText("short").ToNotContainText("line +")
+	})
+
+	t.Run("follow-tail tracks growth without ExtraDeps", func(t *testing.T) {
+		env := testutils.NewEnv(t, 40, 10)
+		first := kitex.Span.Style(pre, kitex.Text(strings.Repeat("a\n", 8)+"tail-1"))
+		env.Render(ScrollViewer(ScrollViewerProps{
+			Header:     []kitex.Node{kitex.Text("Log")},
+			MaxHeight:  4,
+			FollowTail: true,
+		}, first))
+		env.ExpectScreen().ToContainText("tail-1")
+
+		grown := kitex.Span.Style(pre, kitex.Text(strings.Repeat("a\n", 14)+"tail-2"))
+		env.Rerender(ScrollViewer(ScrollViewerProps{
+			Header:     []kitex.Node{kitex.Text("Log")},
+			MaxHeight:  4,
+			FollowTail: true,
+		}, grown))
+		env.ExpectScreen().ToContainText("tail-2")
+	})
 }

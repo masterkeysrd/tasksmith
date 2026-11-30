@@ -14,10 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-const (
-	defaultScrollPageStep = 8
-	scrollBottomOffset    = 9999
-)
+const defaultScrollPageStep = 8
 
 // ScrollOptions configures [UseScroll].
 type ScrollOptions struct {
@@ -52,24 +49,19 @@ func UseScroll(opts ScrollOptions) ScrollState {
 	autoScroll, setAutoScroll := kitex.UseState(opts.FollowTail)
 	boxRef := kitex.UseRef[dom.Element](nil)
 
-	deps := make([]any, 0, 2+len(opts.ExtraDeps))
-	deps = append(deps, pos(), autoScroll())
-	deps = append(deps, opts.ExtraDeps...)
-
-	kitex.UseLayoutEffect(func() {
-		if el := boxRef.Current; el != nil {
-			if autoScroll() {
-				el.ScrollTo(0, scrollBottomOffset)
-			} else {
-				el.ScrollTo(0, pos())
-			}
+	maxScroll := func() int {
+		el := boxRef.Current
+		if el == nil {
+			return 0
 		}
-	}, deps...)
+
+		_, bottom := el.OwnerDocument().DefaultView().GetMaxScroll(el)
+
+		return bottom
+	}
 
 	setPos := func(next int) {
-		if next < 0 {
-			next = 0
-		}
+		next = max(0, min(next, maxScroll()))
 
 		if next != pos() {
 			setPosState(next)
@@ -79,6 +71,17 @@ func UseScroll(opts ScrollOptions) ScrollState {
 			}
 		}
 	}
+
+	kitex.UseLayoutEffectEveryRender(func() {
+		if el := boxRef.Current; el != nil {
+			next := pos()
+			if autoScroll() {
+				next = maxScroll()
+			}
+			setPos(next)
+			el.ScrollTo(0, pos())
+		}
+	})
 
 	reset := func() {
 		setAutoScroll(opts.FollowTail)
@@ -92,7 +95,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 			if opts.FollowTail {
 				setAutoScroll(true)
 			}
-			setPos(scrollBottomOffset)
+			setPos(maxScroll())
 
 			return true
 		}

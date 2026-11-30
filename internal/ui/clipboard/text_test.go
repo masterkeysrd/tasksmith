@@ -1,6 +1,7 @@
 package clipboard
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/masterkeysrd/kite/promise"
@@ -10,34 +11,39 @@ import (
 
 type stubTextClipboard struct {
 	terminal.Clipboard
-	written []string
+	written string
+	result  *promise.Promise[struct{}]
 }
 
 func (s *stubTextClipboard) WriteText(text string) *promise.Promise[struct{}] {
-	s.written = append(s.written, text)
-	return promise.Resolved(struct{}{})
+	s.written = text
+	return s.result
 }
 
 func TestWriteText(t *testing.T) {
-	if WriteText(nil, "hello") {
-		t.Fatal("expected nil document to return false")
-	}
-
 	env := testenv.New(t, 40, 4)
-	t.Cleanup(env.Close)
+	doc := env.Document()
+	doc.SetClipboardProvider(nil)
 
-	stub := &stubTextClipboard{}
-	env.Document().SetClipboardProvider(stub)
-
-	if WriteText(env.Document(), "   ") {
-		t.Fatal("expected blank text to return false")
+	if WriteText(nil, "hello") != nil || WriteText(doc, "hello") != nil {
+		t.Fatal("unexpected clipboard write without a provider")
 	}
 
-	if !WriteText(env.Document(), "https://example.com") {
-		t.Fatal("expected WriteText to report success")
+	stub := &stubTextClipboard{result: promise.Resolved(struct{}{})}
+	doc.SetClipboardProvider(stub)
+
+	if WriteText(doc, "   ") != nil || stub.written != "" {
+		t.Fatal("unexpected blank write")
 	}
 
-	if len(stub.written) != 1 || stub.written[0] != "https://example.com" {
-		t.Fatalf("written = %v, want [https://example.com]", stub.written)
+	if _, err := WriteText(doc, "hello").Await(t.Context()); err != nil || stub.written != "hello" {
+		t.Fatalf("write = %q, error = %v", stub.written, err)
+	}
+
+	want := errors.New("write failed")
+
+	stub.result = promise.RejectedPromise[struct{}](want)
+	if _, err := WriteText(doc, "retry").Await(t.Context()); !errors.Is(err, want) {
+		t.Fatalf("write error = %v, want %v", err, want)
 	}
 }

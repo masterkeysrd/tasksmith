@@ -4,20 +4,19 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
+	"github.com/masterkeysrd/kite/promise"
 )
 
-// WriteText publishes text to doc's system clipboard and reports whether the
-// write was dispatched.
-func WriteText(doc dom.Document, text string) bool {
+// WriteText returns the clipboard write result, or nil if no write was dispatched.
+func WriteText(doc dom.Document, text string) *promise.Promise[struct{}] {
 	if doc == nil || strings.TrimSpace(text) == "" {
-		return false
+		return nil
 	}
 
 	cb := doc.Clipboard()
 	if cb == nil {
-		return false
+		return nil
 	}
-	cb.WriteText(text)
 
-	return true
+	return cb.WriteText(text)
 }
