@@ -6,10 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func text(lines []usageLine) string {
@@ -499,7 +501,9 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 	}, nil, "antigravity/gemini-4-neon", now, quotaOptions{Width: 96})
 
 	rendered := testutils.Render(t, store.Provider(st, reportPanel.Props(reportPanelProps{
-		Title: "Usage", Tabs: usageTabs, Active: usageTabQuotas, Lines: lines,
+		Title: "Usage", Tabs: []uicomponents.Tab{{Label: "Quotas", Content: func() kitex.Node {
+			return reportBody.Props(reportBodyProps{Lines: lines})
+		}}},
 	})), 96, 20)
 	for _, want := range []string{
 		"antigravity · dev@example.com",

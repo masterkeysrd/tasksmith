@@ -19,7 +19,8 @@ transcripts, or the daemon belongs in `cli/components`.
 | `Panel` | `kitex.FCC` | `Title`, `Subtitle`, `Header`, `Notice`, `Error`, `Bindings`, variadic `children` |
 | `KVList` | `kitex.FC` | `Indent`, `Items []KVItem` (`Label`, `Value`, `ValueNode`, `Tone`, `OmitEmpty`) |
 | `Badge` | `kitex.FC` | `Icon`, `Label`, `Tone` (`ToneMuted`, `ToneAccent`, `ToneSuccess`, `ToneWarning`, `ToneError`, `ToneInfo`) |
-| `TabBar` | `kitex.FC` | `Tabs []Tab`, `Active int`; pair with `TabKeyActions` for consistent tab switching + hints |
+| `Tabs` | `kitex.FC` | `Tabs []Tab`, `DefaultActive` or controlled `Active`/`OnChange`, `FooterActions`; only the selected `Content` mounts |
+| `TabBar` | `kitex.FC` | Pure visual strip: `Tabs []TabItem`, `Active int`, `Numbered`, `Meta` or `MetaNode` |
 | `OptionList` | `kitex.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
 | `ActionMenu` | `kitex.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
 | `ScrollViewer` | `kitex.FCC` | `Header []kitex.Node`, `HeaderMarginBottom`, `Meta []kitex.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `children` |
@@ -51,7 +52,8 @@ Hooks and navigation helpers in `internal/ui/components`:
 | Helper | Signature / Purpose |
 | --- | --- |
 | `UseKeyMap` | `UseKeyMap([]KeyAction, isActive) []KeyBinding` — handles shortcuts and supplies `KeyboardHint`; inactive maps return nil |
-| `TabKeyActions` | Generates consistent `tab`/`shift+tab` (or `left`/`right`) `KeyAction` entries for `TabBar` views |
+| `UseTabChrome` | Bind the mounted tab’s `Actions` and publish `Notice`, `Error`, and `Meta`. `LockKeys` suspends shortcuts, including navigation and `FooterActions`; use `OverrideBindings` for an inline input’s hints. |
+| `TabKeyActions` | Generates `tab`/`shift+tab` and digit shortcuts; `Tabs` handles these and optional `ArrowKeys` automatically. |
 | `UseCursor` | `UseCursor(count, initial int) Cursor` — bounded list cursor (`Index`, `Set`, `Move`, `HandleKey` for `up`/`k`/`ctrl+p`, `down`/`j`/`ctrl+n`) |
 | `StepCursor` / `ClampCursor` | Stateless cursor bounds and key-step helpers for state structs (e.g. multi-step forms) |
 | `UseScroll` | `UseScroll(ScrollOptions) ScrollState` — vertical scroll state, `ScrollTo` layout sync, `FollowTail`, `PageOnly`, `ExtraDeps`, and `HandleKey` |

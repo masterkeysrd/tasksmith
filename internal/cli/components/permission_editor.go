@@ -77,6 +77,7 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 	step, setStep := kitex.UseState(stepScope)
 	scopeIndex, setScopeIndex := kitex.UseState(0) // 0: Project, 1: Global
 	tab, setTab := kitex.UseState(0)
+	initial, setInitial := kitex.UseState(0)
 
 	isEdit, setIsEdit := kitex.UseState(false)
 	editTarget, setEditTarget := kitex.UseState("")
@@ -103,11 +104,10 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 		scopePerms = props.Permissions.Global
 	}
 
-	rules, effect, listName := scopePerms.Allow, api.EffectAllow, "allowlist"
+	effect, listName := api.EffectAllow, "allowlist"
 	if tab() == 1 {
-		rules, effect, listName = scopePerms.Deny, api.EffectDeny, "denylist"
+		effect, listName = api.EffectDeny, "denylist"
 	}
-	cursor := uicomponents.UseCursor(len(rules), 0)
 	clearError := func() {
 		setLocalError("")
 
@@ -117,23 +117,16 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 	}
 	switchTab := func(i int) {
 		setTab(i)
-		cursor.Set(0)
+		setInitial(0)
 		clearError()
 	}
-	openInput := func(edit bool) {
-		pattern := ""
-		if edit {
-			pattern = rules[cursor.Index]
-		}
+	openInput := func(edit bool, pattern string, index int) {
+		setInitial(index)
 		setIsEdit(edit)
 		setEditTarget(pattern)
 		setInputText(pattern)
 		clearError()
 		setStep(stepInput)
-	}
-	tabs := []uicomponents.TabItem{
-		{Label: fmt.Sprintf("allowlist (%d)", len(scopePerms.Allow))},
-		{Label: fmt.Sprintf("denylist (%d)", len(scopePerms.Deny))},
 	}
 	var actions []uicomponents.KeyAction
 
@@ -144,43 +137,11 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 			{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { setScopeIndex(1) }},
 			{Keys: []string{"enter"}, Label: "Select", OnPress: func() {
 				setStep(stepRules)
-				cursor.Set(0)
+				setInitial(0)
 				clearError()
 			}},
 			{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.OnClose},
 		}
-	case stepRules:
-		actions = uicomponents.TabKeyActions(len(tabs), tab(), switchTab, false)
-		actions[0].Keys = append(actions[0].Keys, "right", "l")
-		actions[0].Hint = "←/→"
-		actions[0].Label = "Switch View"
-		actions[1].Keys = append(actions[1].Keys, "left", "h")
-		actions = append(actions, []uicomponents.KeyAction{
-			{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Navigate", OnPress: func() { cursor.Move(-1) }},
-			{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { cursor.Move(1) }},
-			{Keys: []string{"a", "A"}, Label: "Add rule", OnPress: func() { openInput(false) }},
-			{
-				Keys:     []string{"e", "E"},
-				Label:    "Edit rule",
-				Disabled: len(rules) == 0,
-				OnPress:  func() { openInput(true) },
-			},
-			{
-				Keys:     []string{"d", "D", "backspace", "delete"},
-				Hint:     "d/⌫",
-				Label:    "Delete rule",
-				Disabled: len(rules) == 0,
-				OnPress: func() {
-					if props.OnRemoveRule != nil {
-						props.OnRemoveRule(activeScope, effect, rules[cursor.Index])
-					}
-				},
-			},
-			{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: func() {
-				setStep(stepScope)
-				clearError()
-			}},
-		}...)
 	}
 
 	bindings := uicomponents.UseKeyMap(actions, step() != stepInput)
@@ -201,22 +162,46 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 			permissionEditorList(sheet, []string{"Project", "Global"}, scopeIndex()),
 		)
 	case stepRules:
-		return uicomponents.Panel(
-			uicomponents.PanelProps{
-				Title:    "Permissions — " + scopeTitle,
-				Error:    props.ErrorMessage,
-				Bindings: bindings,
+		active := tab()
+		makeTab := func(name string, rules []string) uicomponents.Tab {
+			return uicomponents.Tab{Label: fmt.Sprintf("%s (%d)", name, len(rules)), Content: func() kitex.Node {
+				return permissionRulesTab.Props(
+					permissionRulesProps{
+						name:    name,
+						rules:   rules,
+						initial: initial(),
+						open:    openInput,
+						remove: func(pattern string) {
+							if props.OnRemoveRule != nil {
+								props.OnRemoveRule(activeScope, effect, pattern)
+							}
+						},
+					},
+				)
+			}}
+		}
+
+		return uicomponents.Tabs(
+			uicomponents.TabsProps{
+				Title: "Permissions — " + scopeTitle,
+				Error: props.ErrorMessage,
+				Tabs: []uicomponents.Tab{
+					makeTab("allowlist", scopePerms.Allow),
+					makeTab("denylist", scopePerms.Deny),
+				},
+				Active:      &active,
+				OnChange:    switchTab,
+				Numbered:    true,
+				ArrowKeys:   true,
+				SwitchHint:  "←/→",
+				SwitchLabel: "Switch View",
+				FooterActions: []uicomponents.KeyAction{
+					{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: func() {
+						setStep(stepScope)
+						clearError()
+					}},
+				},
 			},
-			uicomponents.TabBar(uicomponents.TabBarProps{
-				Tabs:         tabs,
-				Active:       tab(),
-				Numbered:     true,
-				MarginBottom: 1,
-			}),
-			kitex.If(len(rules) == 0, func() kitex.Node {
-				return kitex.Span.Style(sheet.secondary, kitex.Text("No "+listName+" rules."))
-			}),
-			permissionEditorList(sheet, rules, cursor.Index),
 		)
 	default:
 		verb := "Add"
@@ -291,4 +276,44 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 				}),
 			))
 	}
+})
+
+type permissionRulesProps struct {
+	name    string
+	rules   []string
+	initial int
+	open    func(bool, string, int)
+	remove  func(string)
+}
+
+var permissionRulesTab = kitex.FC("PermissionRulesTab", func(p permissionRulesProps) kitex.Node {
+	sheet := styles.Use(newPermissionEditorStyles)
+	rules := p.rules
+	cursor := uicomponents.UseCursor(len(rules), p.initial)
+	actions := []uicomponents.KeyAction{
+		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Navigate", OnPress: func() { cursor.Move(-1) }},
+		{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { cursor.Move(1) }},
+		{Keys: []string{"a", "A"}, Label: "Add rule", OnPress: func() { p.open(false, "", cursor.Index) }},
+		{
+			Keys:     []string{"e", "E"},
+			Label:    "Edit rule",
+			Disabled: len(rules) == 0,
+			OnPress:  func() { p.open(true, rules[cursor.Index], cursor.Index) },
+		},
+		{
+			Keys:     []string{"d", "D", "backspace", "delete"},
+			Hint:     "d/⌫",
+			Label:    "Delete rule",
+			Disabled: len(rules) == 0,
+			OnPress:  func() { p.remove(rules[cursor.Index]) },
+		},
+	}
+	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
+
+	return kitex.Fragment(
+		kitex.If(len(rules) == 0, func() kitex.Node {
+			return kitex.Span.Style(sheet.secondary, kitex.Text("No "+p.name+" rules."))
+		}),
+		permissionEditorList(sheet, rules, cursor.Index),
+	)
 })

@@ -34,14 +34,6 @@ const (
 	usageTabQuotas    = queries.ScopeQuotas
 )
 
-var usageTabs = []uicomponents.TabItem{
-	{Label: "Session"}, {Label: "Workspace"}, {Label: "Global"}, {Label: "Quotas"},
-}
-
-// statsTabs bounds the /stats browser, which has no quota windows of its
-// own: quota capacity is a cost concept and lives in /usage only.
-var statsTabs = usageTabs[:usageTabQuotas]
-
 func (r *Registry) handleUsage(args []string) error {
 	tab := usageTabSession
 
@@ -83,30 +75,50 @@ const usageViewRows = 22
 // usageBrowser renders the /usage slot: Session, Workspace, Global, and Quotas
 // tabs with group-by, range, and model-list hotkeys.
 var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.Node {
-	st := store.Use()
-	winSize := kitex.UseViewportSize()
+	return reportPanel.Props(
+		reportPanelProps{Title: "Usage", Active: props.tab, slotID: props.slotID, Tabs: []uicomponents.Tab{
+			{Label: "Session", Content: func() kitex.Node { return sessionUsageTab() }},
+			{Label: "Workspace", Content: func() kitex.Node { return summaryUsageTab.Props(usageTabWorkspace) }},
+			{Label: "Global", Content: func() kitex.Node { return summaryUsageTab.Props(usageTabGlobal) }},
+			{Label: "Quotas", Content: func() kitex.Node { return quotaUsageTab() }},
+		}},
+	)
+})
 
-	tab, setTab := kitex.UseState(props.tab)
-	groupIdx, setGroup := kitex.UseState(0)
-	group := usageGroupKeys[groupIdx()].By
-	rangeIdx, setRangeIdx := kitex.UseState(2)
+var sessionUsageTab = kitex.FC("SessionUsageTab", func(_ kitex.NoProps) kitex.Node {
+	st := store.Use()
+	_ = store.UseUsageTotals()
+
+	lines := []usageLine{{Text: "No active session.", Style: lineDim}}
+	if st.GetSession().Session != nil {
+		lines = sessionLines(st.GetUsage(), time.Now())
+	}
+	offset, setOffset := kitex.UseState(0)
+	_, refresh := kitex.UseState(0)
+
+	return reportBody.Props(
+		reportBodyProps{
+			Lines:     lines,
+			Offset:    offset(),
+			SetOffset: setOffset,
+			Refresh:   func() { refresh.Update(func(n int) int { return n + 1 }) },
+		},
+	)
+})
+
+var quotaUsageTab = kitex.FC("QuotaUsageTab", func(_ kitex.NoProps) kitex.Node {
+	st := store.Use()
+	_ = store.UseQuota()
+	winSize := kitex.UseViewportSize()
 	showModels, setShowModels := kitex.UseState(false)
 	offset, setOffset := kitex.UseState(0)
-
-	// Subscribing to the live totals re-renders the Session tab on every
-	// usage_updated event, and the live quota reading re-renders the Quotas
-	// tab as the daemon pushes quota_updated events.
-	_ = store.UseUsageTotals()
-	_ = store.UseQuota()
 
 	viewWidth := wrapWidth
 	if winSize.Width > 0 {
 		viewWidth = max(48, winSize.Width-2)
 	}
-
-	period := usageRanges[rangeIdx()]
-	usageQuery := queries.UseUsage(tab(), group, period.Key, period.since)
-
+	period := usageRanges[2]
+	usageQuery := queries.UseUsage(usageTabQuotas, usageGroupKeys[0].By, period.Key, period.since)
 	failure := queryErrorMessage(usageQuery.Error)
 	loading := usageQuery.IsLoading || usageQuery.IsFetching
 
@@ -114,27 +126,58 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 	now := time.Now()
 
 	switch {
-	case tab() == usageTabSession:
-		if st.GetSession().Session == nil {
-			lines = []usageLine{{Text: "No active session.", Style: lineDim}}
-		} else {
-			lines = sessionLines(st.GetUsage(), now)
-		}
-	case tab() == usageTabQuotas:
-		switch {
-		case loading:
-			lines = []usageLine{{Text: "Loading quotas...", Style: lineDim}}
-		case failure != "":
-			lines = []usageLine{{Text: "Could not load quotas: " + failure, Style: lineWarn}}
-		default:
-			lines = quotaLines(
-				usageQuery.Data.Quotas,
-				st.GetQuota(),
-				st.GetSession().ActiveModelID(),
-				now,
-				quotaOptions{Width: viewWidth, ShowModels: showModels()},
-			)
-		}
+	case loading:
+		lines = []usageLine{{Text: "Loading quotas...", Style: lineDim}}
+	case failure != "":
+		lines = []usageLine{{Text: "Could not load quotas: " + failure, Style: lineWarn}}
+	default:
+		lines = quotaLines(
+			usageQuery.Data.Quotas,
+			st.GetQuota(),
+			st.GetSession().ActiveModelID(),
+			now,
+			quotaOptions{Width: viewWidth, ShowModels: showModels()},
+		)
+	}
+	var actions []uicomponents.KeyAction
+
+	label := "Models"
+	if showModels() {
+		label = "Hide models"
+	}
+	actions = append(actions, uicomponents.KeyAction{
+		Keys: []string{"m"}, Label: label,
+		OnPress: func() {
+			setShowModels(!showModels())
+			setOffset(0)
+		},
+	})
+
+	return reportBody.Props(
+		reportBodyProps{
+			Lines:     lines,
+			Actions:   actions,
+			Offset:    offset(),
+			SetOffset: setOffset,
+			Refresh:   usageQuery.Refetch,
+		},
+	)
+})
+
+var summaryUsageTab = kitex.FC("SummaryUsageTab", func(scope usageTab) kitex.Node {
+	groupIdx, setGroup := kitex.UseState(0)
+	group := usageGroupKeys[groupIdx()].By
+	rangeIdx, setRangeIdx := kitex.UseState(2)
+	offset, setOffset := kitex.UseState(0)
+	period := usageRanges[rangeIdx()]
+	usageQuery := queries.UseUsage(scope, group, period.Key, period.since)
+
+	failure := queryErrorMessage(usageQuery.Error)
+	loading := usageQuery.IsLoading || usageQuery.IsFetching
+
+	var lines []usageLine
+
+	switch {
 	case loading:
 		lines = []usageLine{{Text: "Loading usage...", Style: lineDim}}
 	case failure != "":
@@ -142,58 +185,34 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 	default:
 		lines = summaryLines(usageQuery.Data.Summary, usageRanges[rangeIdx()].Label)
 	}
-
-	summary := tab() == usageTabWorkspace || tab() == usageTabGlobal
-	meta := ""
 	var actions []uicomponents.KeyAction
-
-	if summary {
-		meta = fmt.Sprintf("group: %s · range: %s", group, usageRanges[rangeIdx()].Key)
-		selectGroup := func(i int) {
-			setGroup(i)
-			setOffset(0)
-		}
-
-		actions = append(actions, uicomponents.KeyAction{
-			Keys: []string{"g"}, Hint: "g/m/p/a/u/i/d", Label: "Group by",
-			OnPress: func() { selectGroup((groupIdx() + 1) % len(usageGroupKeys)) },
-		})
-		for i, g := range usageGroupKeys {
-			actions = append(actions, uicomponents.KeyAction{
-				Keys: []string{g.Key}, OnPress: func() { selectGroup(i) },
-			})
-		}
+	meta := fmt.Sprintf("group: %s · range: %s", group, usageRanges[rangeIdx()].Key)
+	selectGroup := func(i int) {
+		setGroup(i)
+		setOffset(0)
 	}
 
-	if tab() == usageTabQuotas {
-		label := "Models"
-		if showModels() {
-			label = "Hide models"
-		}
-		actions = append(actions, uicomponents.KeyAction{
-			Keys: []string{"m"}, Label: label,
-			OnPress: func() {
-				setShowModels(!showModels())
-				setOffset(0)
-			},
-		})
-	}
-
-	return reportPanel.Props(reportPanelProps{
-		Title:     "Usage",
-		Tabs:      usageTabs,
-		Active:    tab(),
-		Meta:      meta,
-		Lines:     lines,
-		Offset:    offset(),
-		SetOffset: setOffset,
-		SetTab:    setTab,
-		Actions:   actions,
-		ShowRange: summary,
-		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(usageRanges)) },
-		Refresh:   usageQuery.Refetch,
-		Close:     func() { st.RemoveSlot(props.slotID) },
+	actions = append(actions, uicomponents.KeyAction{
+		Keys: []string{"g"}, Hint: "g/m/p/a/u/i/d", Label: "Group by",
+		OnPress: func() { selectGroup((groupIdx() + 1) % len(usageGroupKeys)) },
 	})
+	for i, g := range usageGroupKeys {
+		actions = append(actions, uicomponents.KeyAction{
+			Keys: []string{g.Key}, OnPress: func() { selectGroup(i) },
+		})
+	}
+
+	return reportBody.Props(
+		reportBodyProps{
+			Lines:     lines,
+			Actions:   actions,
+			Offset:    offset(),
+			SetOffset: setOffset,
+			Refresh:   usageQuery.Refetch,
+			Meta:      meta,
+			NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(usageRanges)) },
+		},
+	)
 })
 
 func queryErrorMessage(err error) string {
@@ -209,19 +228,40 @@ func queryErrorMessage(err error) string {
 }
 
 type reportPanelProps struct {
-	Title     string
-	Tabs      []uicomponents.TabItem
-	Active    usageTab
+	Title  string
+	Tabs   []uicomponents.Tab
+	Active usageTab
+	slotID string
+}
+
+var reportPanel = kitex.FC("ReportPanel", func(p reportPanelProps) kitex.Node {
+	st := store.Use()
+	sheet := styles.Use(newReportPanelStyles)
+
+	return uicomponents.Tabs(
+		uicomponents.TabsProps{
+			Header:        renderUsageLine(sheet, usageLine{Text: p.Title, Style: lineHeading}),
+			Tabs:          p.Tabs,
+			DefaultActive: int(p.Active),
+			Numbered:      true,
+			ArrowKeys:     true,
+			SwitchHint:    "←/→",
+			SwitchLabel:   "Tab",
+			FooterActions: []uicomponents.KeyAction{
+				{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { st.RemoveSlot(p.slotID) }},
+			},
+		},
+	)
+})
+
+type reportBodyProps struct {
 	Meta      string
 	Lines     []usageLine
 	Offset    int
 	SetOffset func(int)
-	SetTab    func(usageTab)
 	Actions   []uicomponents.KeyAction
-	ShowRange bool
 	NextRange func()
 	Refresh   func()
-	Close     func()
 }
 
 type reportPanelStyles struct {
@@ -252,69 +292,51 @@ func newReportPanelStyles(s *theme.Scheme) reportPanelStyles {
 	}
 }
 
-var reportPanel = kitex.FC("ReportPanel", func(p reportPanelProps) kitex.Node {
+var reportBody = kitex.FC("ReportBody", func(p reportBodyProps) kitex.Node {
 	st := styles.Use(newReportPanelStyles)
 	maxOffset := max(0, len(p.Lines)-usageViewRows)
 	pos := min(p.Offset, maxOffset)
 	end := min(len(p.Lines), pos+usageViewRows)
 	scroll := func(delta int) func() {
-		return func() { p.SetOffset(min(maxOffset, max(0, pos+delta))) }
-	}
-
-	actions := uicomponents.TabKeyActions(len(p.Tabs), int(p.Active), func(i int) {
-		p.SetTab(usageTab(i))
-		p.SetOffset(0)
-	}, false)
-	for i, action := range actions {
-		switch action.Keys[0] {
-		case "tab":
-			actions[i].Keys = append(action.Keys, "right", "l")
-			actions[i].Hint, actions[i].Label = "←/→", "Tab"
-		case "shift+tab":
-			actions[i].Keys = append(action.Keys, "left", "h")
+		return func() {
+			if p.SetOffset != nil {
+				p.SetOffset(min(maxOffset, max(0, pos+delta)))
+			}
 		}
 	}
-	actions = append(
-		actions,
-		uicomponents.KeyAction{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Scroll", OnPress: scroll(-1)},
-		uicomponents.KeyAction{Keys: []string{"down", "j", "ctrl+n"}, OnPress: scroll(1)},
-		uicomponents.KeyAction{Keys: []string{"pgup", "b", "ctrl+u", "ctrl+b"}, OnPress: scroll(-usageViewRows)},
-		uicomponents.KeyAction{
+
+	actions := []uicomponents.KeyAction{
+		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Scroll", OnPress: scroll(-1)},
+		{Keys: []string{"down", "j", "ctrl+n"}, OnPress: scroll(1)},
+		{Keys: []string{"pgup", "b", "ctrl+u", "ctrl+b"}, OnPress: scroll(-usageViewRows)},
+		{
 			Keys:    []string{"pgdown", "space", "f", "ctrl+d", "ctrl+f"},
 			OnPress: scroll(usageViewRows),
 		},
-	)
-	actions = append(actions, p.Actions...)
-
-	rangeLabel := ""
-	if p.ShowRange {
-		rangeLabel = "Range"
 	}
-	actions = append(actions,
-		uicomponents.KeyAction{Keys: []string{"t"}, Label: rangeLabel, OnPress: func() {
-			p.NextRange()
-			p.SetOffset(0)
-		}},
-		uicomponents.KeyAction{Keys: []string{"r"}, Label: "Refresh", OnPress: p.Refresh},
-		uicomponents.KeyAction{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: p.Close},
-	)
-	bindings := uicomponents.UseKeyMap(actions, true)
 
-	return uicomponents.Panel(uicomponents.PanelProps{
-		Header: renderUsageLine(st, usageLine{Text: p.Title, Style: lineHeading}), Bindings: bindings,
-	},
-		uicomponents.TabBar(uicomponents.TabBarProps{
-			Tabs: p.Tabs, Active: int(p.Active), Meta: p.Meta, Numbered: true, MarginBottom: 1,
+	actions = append(actions, p.Actions...)
+	if p.NextRange != nil {
+		actions = append(
+			actions,
+			uicomponents.KeyAction{
+				Keys:    []string{"t"},
+				Label:   "Range",
+				OnPress: func() { p.NextRange(); p.SetOffset(0) },
+			},
+		)
+	}
+	actions = append(actions, uicomponents.KeyAction{Keys: []string{"r"}, Label: "Refresh", OnPress: p.Refresh})
+	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions, Meta: p.Meta})
+
+	return kitex.Box.Style(st.Body,
+		kitex.Map(p.Lines[pos:end], func(l usageLine, _ int) kitex.Node { return renderUsageLine(st, l) }),
+		kitex.If(maxOffset > 0, func() kitex.Node {
+			return renderUsageLine(st, usageLine{
+				Text:  fmt.Sprintf("lines %d-%d of %d", pos+1, end, len(p.Lines)),
+				Style: lineMuted,
+			})
 		}),
-		kitex.Box.Style(st.Body,
-			kitex.Map(p.Lines[pos:end], func(l usageLine, _ int) kitex.Node { return renderUsageLine(st, l) }),
-			kitex.If(maxOffset > 0, func() kitex.Node {
-				return renderUsageLine(st, usageLine{
-					Text:  fmt.Sprintf("lines %d-%d of %d", pos+1, end, len(p.Lines)),
-					Style: lineMuted,
-				})
-			}),
-		),
 	)
 })
 

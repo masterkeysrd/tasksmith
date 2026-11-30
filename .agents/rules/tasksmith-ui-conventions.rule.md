@@ -51,7 +51,8 @@ For examples, load the `tasksmith-tui` skill.
    deactivate the map when a child owns input. Give every picker `Keys` entry a `KeyBinding`. Keep
    [keybindings](../../docs/reference/cli/keybindings.md) and [slash commands](../../docs/reference/cli/slash-commands.md) in sync.
 9. Use `uicomponents.Panel` for view chrome, `KVList` for aligned metadata, `Badge` for toned status text,
-   and `TabBar` with `TabKeyActions` for tabs. Pass plain labels, not padded strings.
+   and `uicomponents.Tabs` for interactive tabs. Each tab owns its state, queries and actions; publish
+   hints, notices, errors and input locks with `UseTabChrome`. Reserve `TabBar` for visual chrome. Pass plain labels.
 10. Use `flight.Stack` for list/detail navigation. Routes are comparable, ID-only values;
     resolve records from current data and call `flight.UseNavigation()` in a routed child.
 11. **Write declarative node trees — avoid imperative `append(nodes, ...)` pyramids.** Use `kitex.If`,

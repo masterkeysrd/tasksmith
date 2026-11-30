@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func (r *Registry) registerStatsCommand() {
@@ -59,11 +60,16 @@ const statsAutoRefresh = 15 * time.Second
 // statsBrowser renders the /stats slot: throughput headline numbers and a
 // per-model speed table over a selectable scope and range.
 var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.Node {
-	st := store.Use()
-	tab, setTab := kitex.UseState(props.tab)
-	rangeIdx, setRangeIdx := kitex.UseState(0)
-	offset, setOffset := kitex.UseState(0)
+	tabs := []uicomponents.Tab{
+		{Label: "Session", Content: sessionStatsTab},
+		{Label: "Workspace", Content: func() kitex.Node { return statsScopeTab.Props(usageTabWorkspace) }},
+		{Label: "Global", Content: func() kitex.Node { return statsScopeTab.Props(usageTabGlobal) }},
+	}
 
+	return reportPanel.Props(reportPanelProps{Title: "Stats", Tabs: tabs, Active: props.tab, slotID: props.slotID})
+})
+
+var sessionStatsTab = kitex.FC("SessionStatsTab", func(_ kitex.NoProps) kitex.Node {
 	// Subscribing to the live totals re-renders the Session tab on every
 	// usage_updated event, so a running session updates without waiting for
 	// the refresh interval.
@@ -72,26 +78,30 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 	session := store.UseSession(func(s store.SessionState) *api.Session { return s.Session })
 
 	id := ""
-	if tab() == usageTabSession && session != nil {
+	if session != nil {
 		id = session.ID
 	}
+	body := useStatsBody(usageTabSession, id)
+	kitex.UseInterval(body.Refresh, statsAutoRefresh, id, body.Meta)
+
+	return reportBody.Props(body)
+})
+
+var statsScopeTab = kitex.FC("StatsScopeTab", func(scope usageTab) kitex.Node {
+	return reportBody.Props(useStatsBody(scope, ""))
+})
+
+func useStatsBody(scope usageTab, id string) reportBodyProps {
+	rangeIdx, setRangeIdx := kitex.UseState(0)
+	offset, setOffset := kitex.UseState(0)
 
 	period := statsRanges[rangeIdx()]
-	statsQuery := queries.UseStats(tab(), id, period.Key, period.since)
-
-	// Only the Session tab refreshes on a timer: it reads the calls happening
-	// right now, while the wider scopes scan history and gain nothing from a
-	// background query every interval.
-	kitex.UseInterval(func() {
-		if tab() == usageTabSession {
-			statsQuery.Refetch()
-		}
-	}, statsAutoRefresh, tab(), id, period.Key)
+	statsQuery := queries.UseStats(scope, id, period.Key, period.since)
 
 	var lines []usageLine
 
 	switch {
-	case tab() == usageTabSession && session == nil:
+	case scope == usageTabSession && id == "":
 		lines = []usageLine{{Text: "No active session.", Style: lineDim}}
 	case statsQuery.IsLoading || statsQuery.IsFetching:
 		lines = []usageLine{{Text: "Loading stats...", Style: lineDim}}
@@ -104,18 +114,12 @@ var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.
 		lines = statsLines(buildStats(d.Summary, d.Counts, d.Maxes), period.Label)
 	}
 
-	return reportPanel.Props(reportPanelProps{
-		Title:     "Stats",
-		Tabs:      statsTabs,
-		Active:    tab(),
+	return reportBodyProps{
 		Meta:      "range: " + statsRanges[rangeIdx()].Key,
 		Lines:     lines,
 		Offset:    offset(),
 		SetOffset: setOffset,
-		SetTab:    setTab,
-		ShowRange: true,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(statsRanges)) },
 		Refresh:   statsQuery.Refetch,
-		Close:     func() { st.RemoveSlot(props.slotID) },
-	})
-})
+	}
+}
