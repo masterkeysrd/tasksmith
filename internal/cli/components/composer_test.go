@@ -16,6 +16,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -227,9 +228,9 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	}
 
 	// Enqueue a slot item that hides the composer (e.g. Permission)
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "perm-1",
-		Kind: store.SlotKindPermission,
+		Kind: state.SlotKindPermission,
 		Data: "permission data",
 	})
 	inst.Frame()
@@ -490,8 +491,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected initial prompt '>', got:\n%s", testutils.SurfaceText(b))
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 
 	// 1. Press '!' on empty draft -> activates bash mode.
@@ -518,8 +519,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 
 	// 3. Reactivate with '!' and cancel with esc.
@@ -535,8 +536,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>' after esc, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q after esc, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q after esc, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 }
 
@@ -578,8 +579,8 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 
 	// Up arrow should recall "!git status" and put composer back in bash mode
@@ -611,8 +612,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected no indicator before browsing, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 
 	// First Up recalls the most recent entry with its position.
@@ -650,8 +651,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected indicator gone after leaving history, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 }
 
@@ -745,8 +746,8 @@ func TestComposerHistoryEscRestoresDraft(t *testing.T) {
 		t.Fatalf("expected indicator gone after esc, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 }
 
@@ -780,8 +781,8 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 		t.Fatalf("expected indicator gone after editing, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q after edit, got %q", store.DefaultHint, st.GetApp().Hint)
+	if st.GetApp().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q after edit, got %q", state.DefaultHint, st.GetApp().Hint)
 	}
 
 	// Up after editing starts a fresh browse from the end of history.

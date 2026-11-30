@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -34,8 +35,8 @@ func (r *Registry) handleDaemon(args []string) error {
 
 	switch sub {
 	case "", "status":
-		r.store.EnqueueSlot(store.SlotItem{
-			Kind: store.SlotKindPicker,
+		r.store.EnqueueSlot(state.SlotItem{
+			Kind: state.SlotKindPicker,
 			Data: DaemonBrowser,
 		})
 
@@ -129,7 +130,7 @@ func DaemonBrowser(slotID string) kitex.Node {
 
 var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	status := store.UseDaemonStatus()
+	status := state.UseDaemonStatus()
 	c := st.Client()
 
 	sockPath := st.SocketPath()
@@ -156,8 +157,8 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	doRestart := func() { actionMutation.Mutate("restart") }
 	doStop := func() { actionMutation.Mutate("stop") }
 	h := healthQuery.Data
-	running := status == store.DaemonConnected && h != nil && !healthQuery.IsError
-	busy := status == store.DaemonRestarting || actionMutation.IsPending
+	running := status == state.DaemonConnected && h != nil && !healthQuery.IsError
+	busy := status == state.DaemonRestarting || actionMutation.IsPending
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"s", "r"}, Hint: "s/r", Label: "Start", Disabled: running || busy, OnPress: doStart},
 		{Keys: []string{"r"}, Label: "Restart", Disabled: !running || busy, OnPress: doRestart},

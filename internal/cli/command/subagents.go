@@ -9,12 +9,14 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -24,9 +26,9 @@ import (
 
 func (r *Registry) registerSubagentCommands() {
 	r.store.SetSubagentOpener(func(subagentID string) {
-		r.store.EnqueueSlot(store.SlotItem{
+		r.store.EnqueueSlot(state.SlotItem{
 			ID:   "subagent-viewer-" + subagentID,
-			Kind: store.SlotKindPicker,
+			Kind: state.SlotKindPicker,
 			Data: func(slotID string) kitex.Node {
 				return SubagentViewer(SubagentViewerProps{
 					SubagentID: subagentID,
@@ -47,8 +49,8 @@ func (r *Registry) registerSubagentCommands() {
 }
 
 func (r *Registry) handleSubagents(_ []string) error {
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: SubagentsBrowser,
 	})
 
@@ -108,20 +110,16 @@ func SubagentViewer(props SubagentViewerProps) kitex.Node {
 var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps) kitex.Node {
 	st := store.Use()
 	sheet := styles.Use(newSubagentViewerStyles)
-	allSubs := store.UseSubagents()
-	var sub *api.Session
-
-	for i := range allSubs {
-		if allSubs[i].ID == props.SubagentID {
-			sub = &allSubs[i]
-			break
-		}
-	}
+	liveSub := state.UseSession(kites.Select(state.SessionState.SubagentByID, props.SubagentID))
 
 	c := st.Client()
 
 	query := queries.UseSubagentDetail(props.SubagentID)
-	if sub == nil {
+
+	var sub *api.Session
+	if liveSub.ID != "" {
+		sub = &liveSub
+	} else {
 		sub = query.Data.Session
 	}
 
@@ -394,7 +392,7 @@ var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kit
 	st := store.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
-	allSubs := store.UseSubagents()
+	allSubs := state.UseSubagents()
 
 	var visibleSubs []api.Session
 	if props.showAll {

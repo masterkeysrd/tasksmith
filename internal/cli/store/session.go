@@ -11,103 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
-
-// SessionState holds the active session and its configuration, permission mode,
-// display model label, background tasks, and context window state.
-type SessionState struct {
-	Session    *api.Session
-	Config     api.SessionConfig
-	Context    api.ContextState
-	Usage      api.SessionUsage
-	ModelLabel string
-	// ModelID is the identifier of the model ModelLabel was derived from. A
-	// session with no explicit model selection still resolves to one (agent or
-	// workspace default), so this is what identifies the active model when
-	// Config.Model is empty or an alias.
-	ModelID   string
-	Model     *api.Model
-	Thinking  string
-	Tasks     []api.Task
-	Subagents []api.Session
-	Ready     bool
-
-	// ModelQuotaBilled reports the active model is billed against a
-	// subscription window rather than per token, so usage readouts show
-	// remaining capacity instead of a dollar figure.
-	ModelQuotaBilled bool
-	// Quota is the most recent quota reading for the active model, pushed by
-	// the daemon after each turn and on rate limits. nil until first known.
-	Quota *api.ModelQuota
-
-	// SandboxMode is the sandbox isolation backend the active or draft session
-	// runs under ("native" or "local").
-	SandboxMode api.SandboxMode
-}
-
-// ActiveModelID reports which model the session actually runs on. A draft
-// session selects none explicitly — the daemon resolves it to the agent or
-// workspace default — and an explicit selection may be an alias, so the
-// resolved identifier takes precedence over the raw configuration values.
-func (s SessionState) ActiveModelID() string {
-	if id := strings.TrimSpace(s.ModelID); id != "" {
-		return id
-	}
-
-	if s.Session != nil {
-		if id := modelIdentifier(s.Session.Model); id != "" {
-			return id
-		}
-
-		return strings.TrimSpace(s.Session.Config.Model)
-	}
-
-	return strings.TrimSpace(s.Config.Model)
-}
-
-type ModelLabels struct {
-	Full, Compact string
-}
-
-func (s SessionState) ModelLabels() ModelLabels {
-	label := cmp.Or(strings.Join(strings.Fields(s.ModelLabel), " "), "default")
-	if s.Model == nil && strings.TrimSpace(s.ModelID) == "" {
-		return ModelLabels{label, label}
-	}
-
-	var provider string
-	if s.Model != nil {
-		provider = strings.Join(strings.Fields(s.Model.Provider), " ")
-	}
-
-	for _, id := range []string{s.ModelID, s.Config.Model} {
-		if provider != "" {
-			break
-		}
-
-		if prefix, model, ok := strings.Cut(id, "/"); ok && strings.TrimSpace(model) != "" {
-			provider = strings.Join(strings.Fields(prefix), " ")
-		}
-	}
-
-	if provider == "" {
-		return ModelLabels{label, label}
-	}
-
-	suffix := " (" + provider + ")"
-	if short, ok := strings.CutPrefix(label, provider+"/"); ok && short != "" {
-		return ModelLabels{label, short}
-	}
-
-	if short, ok := strings.CutSuffix(label, suffix); ok && short != "" {
-		return ModelLabels{label, short}
-	}
-
-	return ModelLabels{label + suffix, label}
-}
 
 type draftCreation struct {
 	cancel  context.CancelFunc
@@ -390,7 +297,7 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 				}
 			}
 		}
-		s.session.Set(func(state SessionState) SessionState {
+		s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 			state.Config = cfg
 			state.SandboxMode = s.draftSandboxMode()
 
@@ -523,34 +430,9 @@ func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, ge
 	return created, nil
 }
 
-// UseSession subscribes a component to a selection from SessionState.
-func UseSession[U any](selector func(SessionState) U) U {
-	s := Use()
-	return kites.Use(s.session, selector)
-}
-
-// GetSession returns the current SessionState snapshot.
-func (s *Store) GetSession() SessionState {
-	return s.session.Get()
-}
-
-// UseContext subscribes a component to the active session's ContextState.
-func UseContext() api.ContextState {
-	return UseSession(func(s SessionState) api.ContextState {
-		return s.Context
-	})
-}
-
 // GetContext returns the current ContextState snapshot.
 func (s *Store) GetContext() api.ContextState {
 	return s.GetSession().Context
-}
-
-// UseMode returns the active permission mode, defaulting to api.ModeDefault if unset.
-func UseMode() api.PermissionMode {
-	return UseSession(func(s SessionState) api.PermissionMode {
-		return cmp.Or(s.Config.Mode, api.ModeDefault)
-	})
 }
 
 func (s *Store) showSessionDiagnostics(sess *api.Session, force bool) {
@@ -597,7 +479,7 @@ func (s *Store) SetSession(sess *api.Session) {
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
-	s.session.Set(func(snapshot SessionState) SessionState {
+	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if sess == nil || snapshot.Session == nil || snapshot.Session.ID != sess.ID {
 			snapshot.Usage = api.SessionUsage{}
 		}
@@ -606,7 +488,7 @@ func (s *Store) SetSession(sess *api.Session) {
 		// quota-billed models must drop the previous window just as switching
 		// to or from a per-token model does.
 		if quotaBilled != snapshot.ModelQuotaBilled ||
-			(quotaBilled && modelIdentifier(sess.Model) != snapshot.ModelID) {
+			(quotaBilled && uistate.ModelIdentifier(sess.Model) != snapshot.ModelID) {
 			snapshot.Quota = nil
 		}
 		snapshot.ModelQuotaBilled = quotaBilled
@@ -614,7 +496,7 @@ func (s *Store) SetSession(sess *api.Session) {
 		snapshot.Session = sess
 		if sess != nil {
 			snapshot.Model = sess.Model
-			snapshot.ModelID = modelIdentifier(sess.Model)
+			snapshot.ModelID = uistate.ModelIdentifier(sess.Model)
 			snapshot.ModelLabel, snapshot.Thinking = modelDisplay(sess.Model, sess.Config.Thinking)
 			snapshot.SandboxMode = sess.SandboxMode
 			snapshot.Ready = true
@@ -675,7 +557,7 @@ func (s *Store) NewDraftSession(modelOverride string) {
 		Model: targetModel,
 	}
 
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Session = nil
 		state.Config = cfg
 		state.Tasks = nil
@@ -854,5 +736,9 @@ func (s *Store) ResetSession() {
 		prev.stopAndWait()
 	}
 
-	s.session.Reset()
+	s.Stores.Session.Reset()
+}
+
+func (s *Store) GetSession() uistate.SessionState {
+	return s.Stores.GetSession()
 }

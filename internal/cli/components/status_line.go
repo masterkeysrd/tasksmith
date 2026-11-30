@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -75,7 +76,7 @@ type statusField struct {
 }
 
 type statusPart struct {
-	id store.StatusLineSegmentID
+	id state.StatusLineSegmentID
 	statusField
 	text string
 }
@@ -105,8 +106,8 @@ func statusContext(ctx api.ContextState, sheet *statusLineStyles) statusField {
 }
 
 func statusCost(
-	usage store.UsageTotals,
-	quota store.QuotaState,
+	usage state.UsageTotals,
+	quota state.QuotaSnapshot,
 	billed bool,
 	now time.Time,
 	sheet *statusLineStyles,
@@ -163,8 +164,8 @@ func statusWarningCount(count int, sheet *statusLineStyles) statusField {
 func planStatusRow(
 	width int,
 	compact bool,
-	row []store.StatusLineSegmentID,
-	fields map[store.StatusLineSegmentID]statusField,
+	row []state.StatusLineSegmentID,
+	fields map[state.StatusLineSegmentID]statusField,
 	rightSeparator string,
 ) ([]statusPart, int) {
 	parts := make([]statusPart, 0, len(row))
@@ -205,9 +206,9 @@ func planStatusRow(
 	if width > 0 && total() > width {
 		gap = 1
 
-		for _, id := range []store.StatusLineSegmentID{
-			store.StatusLineModel, store.StatusLineWarnings, store.StatusLineContext,
-			store.StatusLineCost, store.StatusLineTokens, store.StatusLineMode,
+		for _, id := range []state.StatusLineSegmentID{
+			state.StatusLineModel, state.StatusLineWarnings, state.StatusLineContext,
+			state.StatusLineCost, state.StatusLineTokens, state.StatusLineMode,
 		} {
 			for i := range parts {
 				if total() <= width {
@@ -221,9 +222,9 @@ func planStatusRow(
 			}
 		}
 
-		for _, id := range []store.StatusLineSegmentID{
-			store.StatusLineEffort, store.StatusLineHint, store.StatusLineModel,
-			store.StatusLineTokens, store.StatusLineCost, store.StatusLineContext,
+		for _, id := range []state.StatusLineSegmentID{
+			state.StatusLineEffort, state.StatusLineHint, state.StatusLineModel,
+			state.StatusLineTokens, state.StatusLineCost, state.StatusLineContext,
 		} {
 			for i := range parts {
 				if total() <= width {
@@ -236,7 +237,7 @@ func planStatusRow(
 				}
 
 				room := width - (total() - ansi.StringWidth(p.text))
-				if (id == store.StatusLineHint || id == store.StatusLineModel) && room >= 8 {
+				if (id == state.StatusLineHint || id == state.StatusLineModel) && room >= 8 {
 					p.text = ansi.Truncate(p.text, room, "…")
 				} else {
 					p.text = ""
@@ -247,7 +248,7 @@ func planStatusRow(
 		if total() > width {
 			for i := range parts {
 				p := &parts[i]
-				if p.id == store.StatusLineMode {
+				if p.id == state.StatusLineMode {
 					room := width - (total() - ansi.StringWidth(p.text))
 					p.text = ansi.Truncate(p.text, min(width, max(room, 1)), "…")
 
@@ -258,7 +259,7 @@ func planStatusRow(
 			if total() > width {
 				for i := range parts {
 					p := &parts[i]
-					if p.id == store.StatusLineWarnings {
+					if p.id == state.StatusLineWarnings {
 						room := width - (total() - ansi.StringWidth(p.text))
 						if room < ansi.StringWidth(p.text) {
 							p.text = ""
@@ -286,8 +287,8 @@ func renderStatusRow(
 	sheet *statusLineStyles,
 	width, index int,
 	compact bool,
-	row []store.StatusLineSegmentID,
-	fields map[store.StatusLineSegmentID]statusField,
+	row []state.StatusLineSegmentID,
+	fields map[state.StatusLineSegmentID]statusField,
 	canOpenWarnings bool,
 ) kitex.Node {
 	rightSeparator := ""
@@ -320,7 +321,7 @@ func renderStatusRow(
 		props := kitex.SpanProps{
 			Style: part.tone,
 		}
-		if part.id == store.StatusLineWarnings && canOpenWarnings {
+		if part.id == state.StatusLineWarnings && canOpenWarnings {
 			props.OnClick = func(*event.MouseEvent) { OpenWarnings(st) }
 		}
 		children = append(children, kitex.Span(props, kitex.Text(part.text)))
@@ -345,32 +346,32 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 	st := store.Use()
 	sheet := styles.Use(newStatusLineStyles)
 	width := kitex.UseViewportSize().Width
-	cfg := store.UseStatusLine()
-	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
-	hint := store.UseApp(func(s store.AppState) string { return s.Hint })
-	hasSlot := store.UseHasActiveSlot()
-	mode := store.UseMode()
-	ctx := store.UseContext()
-	usage := store.UseUsageTotals()
-	quota := store.UseQuota()
-	billed := store.UseSession(func(s store.SessionState) bool { return s.ModelQuotaBilled })
+	cfg := state.UseStatusLine()
+	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
+	hint := state.UseApp(func(s state.AppState) string { return s.Hint })
+	hasSlot := state.UseHasActiveSlot()
+	mode := state.UseMode()
+	ctx := state.UseContext()
+	usage := state.UseUsageTotals()
+	quota := state.UseQuota()
+	billed := state.UseSession(func(s state.SessionState) bool { return s.ModelQuotaBilled })
 	quotaNow := useQuotaClock()
-	ready := store.UseSession(func(s store.SessionState) bool { return s.Ready })
-	model := store.UseSession(store.SessionState.ModelLabels)
-	effort := store.UseSession(func(s store.SessionState) string { return s.Thinking })
-	warningCount := len(store.UseWarnings())
+	ready := state.UseSession(func(s state.SessionState) bool { return s.Ready })
+	model := state.UseSession(state.SessionState.ModelLabels)
+	effort := state.UseSession(func(s state.SessionState) string { return s.Thinking })
+	warningCount := len(state.UseWarnings())
 
 	switch {
 	case ctrlCPending:
-		hint = store.CtrlCHint
+		hint = state.CtrlCHint
 	case hasSlot:
 		hint = ""
 	}
 	secondary := sheet.secondary
-	fields := map[store.StatusLineSegmentID]statusField{
-		store.StatusLineHint:     {full: hint, tone: secondary},
-		store.StatusLineCost:     statusCost(usage, quota, billed, quotaNow, sheet),
-		store.StatusLineWarnings: statusWarningCount(warningCount, sheet),
+	fields := map[state.StatusLineSegmentID]statusField{
+		state.StatusLineHint:     {full: hint, tone: secondary},
+		state.StatusLineCost:     statusCost(usage, quota, billed, quotaNow, sheet),
+		state.StatusLineWarnings: statusWarningCount(warningCount, sheet),
 	}
 
 	if mode != "" {
@@ -380,7 +381,7 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 		if mode == api.ModeAcceptEdits {
 			short = "[edits]"
 		}
-		fields[store.StatusLineMode] = statusField{
+		fields[state.StatusLineMode] = statusField{
 			full:    text,
 			compact: short,
 			tone:    sheet.mode(mode),
@@ -388,27 +389,27 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 	}
 
 	if ready {
-		fields[store.StatusLineContext] = statusContext(ctx, sheet)
-		fields[store.StatusLineModel] = statusField{full: model.Full, compact: model.Compact, tone: secondary}
+		fields[state.StatusLineContext] = statusContext(ctx, sheet)
+		fields[state.StatusLineModel] = statusField{full: model.Full, compact: model.Compact, tone: secondary}
 
 		effort = strings.Join(strings.Fields(effort), " ")
-		if effort == "" || effort == store.ThinkingProviderDefault {
+		if effort == "" || effort == state.ThinkingProviderDefault {
 			effort = "default effort"
 		}
-		fields[store.StatusLineEffort] = statusField{full: effort, tone: secondary}
+		fields[state.StatusLineEffort] = statusField{full: effort, tone: secondary}
 	}
 
 	if usage.Calls > 0 {
 		text := fmt.Sprintf("↑%s ↓%s", format.Tokens(int(usage.InputTokens)), format.Tokens(int(usage.OutputTokens)))
-		fields[store.StatusLineTokens] = statusField{full: "Tokens " + text, compact: text, tone: secondary}
+		fields[state.StatusLineTokens] = statusField{full: "Tokens " + text, compact: text, tone: secondary}
 	}
 
 	rows := make([]kitex.Node, 0, len(cfg.Rows))
 
-	restricted := store.UseWorkspace(func(s store.WorkspaceState) bool { return s.IsRestricted })
+	restricted := state.UseWorkspace(func(s state.WorkspaceState) bool { return s.IsRestricted })
 	for i, row := range cfg.Rows {
 		if i == 0 && restricted {
-			const badge store.StatusLineSegmentID = "restricted"
+			const badge state.StatusLineSegmentID = "restricted"
 
 			label := "⚠ restricted (/setup)"
 			if width > 0 && width < 32 {
@@ -419,7 +420,7 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 			if width > 0 && width <= ansi.StringWidth(label)+2 {
 				row = nil
 			}
-			row = append([]store.StatusLineSegmentID{badge}, row...)
+			row = append([]state.StatusLineSegmentID{badge}, row...)
 		}
 
 		if node := renderStatusRow(st, sheet, width, i, cfg.Compact, row, fields, !hasSlot); node != nil {

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestToolSearchToolWidget(t *testing.T) {
@@ -29,74 +29,74 @@ func TestToolSearchToolWidget(t *testing.T) {
 
 	for _, tc := range []struct {
 		name      string
-		tool      store.ToolPart
+		tool      state.ToolPart
 		want      string
 		forbidden []string
 	}{
-		{"running", store.ToolPart{Call: call, Status: store.ToolRunning}, `○ Searching tools "download a file"`, nil},
+		{"running", state.ToolPart{Call: call, Status: state.ToolRunning}, `○ Searching tools "download a file"`, nil},
 		{
 			"waiting",
-			store.ToolPart{Call: call, Status: store.ToolWaitingPermission},
+			state.ToolPart{Call: call, Status: state.ToolWaitingPermission},
 			`○ Searching tools "download a file" (waiting for permission)`,
 			nil,
 		},
 		{
 			"interrupted",
-			store.ToolPart{Call: call, Status: store.ToolInterrupted},
+			state.ToolPart{Call: call, Status: state.ToolInterrupted},
 			`○ Searching tools "download a file" (interrupted)`,
 			nil,
 		},
 		{
 			"found two",
-			store.ToolPart{Call: call, Response: matches, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: matches, Status: state.ToolSucceeded},
 			`● Searched tools "download a file" (2 tools: download, web_fetch)`,
 			nil,
 		},
 		{
 			"found one",
-			store.ToolPart{Call: call, Response: single, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: single, Status: state.ToolSucceeded},
 			`● Searched tools "download a file" (1 tool: download)`,
 			nil,
 		},
 		{
 			"no matches",
-			store.ToolPart{Call: call, Response: empty, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: empty, Status: state.ToolSucceeded},
 			`● Searched tools "download a file" (no matches)`,
 			nil,
 		},
 		{
 			"failed",
-			store.ToolPart{Call: call, Response: failure, Status: store.ToolFailed},
+			state.ToolPart{Call: call, Response: failure, Status: state.ToolFailed},
 			`● Failed to search tools "download a file"
   ⎿  ✗ search index unavailable`,
 			[]string{"additional details"},
 		},
 		{
 			"error response",
-			store.ToolPart{Call: call, Response: failure, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: failure, Status: state.ToolSucceeded},
 			`● Failed to search tools "download a file"
   ⎿  ✗ search index unavailable`,
 			nil,
 		},
 		{
 			"malformed output",
-			store.ToolPart{
+			state.ToolPart{
 				Call:     call,
 				Response: &api.Message{Name: "tool_search", StructuredContent: []byte(`{`)},
-				Status:   store.ToolSucceeded,
+				Status:   state.ToolSucceeded,
 			},
 			`● Searched tools "download a file" (no matches)`,
 			nil,
 		},
 		{
 			"missing query",
-			store.ToolPart{Call: &api.ToolCall{Name: "tool_search"}, Status: store.ToolRunning},
+			state.ToolPart{Call: &api.ToolCall{Name: "tool_search"}, Status: state.ToolRunning},
 			"○ Searching tools",
 			nil,
 		},
 		{
 			"response only",
-			store.ToolPart{Response: matches, Status: store.ToolSucceeded},
+			state.ToolPart{Response: matches, Status: state.ToolSucceeded},
 			"● Searched tools (2 tools: download, web_fetch)",
 			nil,
 		},
@@ -126,7 +126,7 @@ func TestToolSearchToolWidget(t *testing.T) {
 
 func TestToolSearchToolWidgetNarrow(t *testing.T) {
 	render := renderComponent(t, testStore(t), 30)
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		Call: &api.ToolCall{Name: "tool_search", Args: map[string]any{"query": "render a long list of matches"}},
 		Response: &api.Message{
 			Name: "tool_search",
@@ -134,7 +134,7 @@ func TestToolSearchToolWidgetNarrow(t *testing.T) {
 				`{"tools":["github_create_branch","github_create_pull_request","github_delete_file"]}`,
 			),
 		},
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 	}
 
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
@@ -146,14 +146,14 @@ func TestToolSearchToolWidgetNarrow(t *testing.T) {
 
 func TestToolSearchToolInTranscript(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
-	tool := &store.ToolPart{
+	tool := &state.ToolPart{
 		Call:     &api.ToolCall{Name: "tool_search", Args: map[string]any{"query": "search the web"}},
 		Response: &api.Message{Name: "tool_search", StructuredContent: []byte(`{"tools":["web_fetch"]}`)},
-		Status:   store.ToolSucceeded,
+		Status:   state.ToolSucceeded,
 	}
-	item := store.TranscriptItem{Kind: store.TranscriptKindMessage, Data: store.Message{
+	item := state.TranscriptItem{Kind: state.TranscriptKindMessage, Data: state.Message{
 		ID: "assistant", Role: api.RoleAssistant,
-		Parts: []store.MessagePart{{ID: "search", Type: store.PartTool, Tool: tool}},
+		Parts: []state.MessagePart{{ID: "search", Type: state.PartTool, Tool: tool}},
 	}}
 
 	got := render(renderTranscriptItem(item, 0))

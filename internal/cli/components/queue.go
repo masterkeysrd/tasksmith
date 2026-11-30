@@ -6,7 +6,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -15,9 +15,7 @@ import (
 var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
 	sheet := styles.Use(newQueueStyles)
 
-	items := store.UseStream(func(s store.StreamState) []api.QueueItem {
-		return s.Queue
-	})
+	items := state.UseStream(state.StreamState.SelectQueue)
 	if len(items) == 0 {
 		return nil
 	}

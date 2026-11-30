@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -56,8 +57,8 @@ func (r *Registry) handleSessions(args []string) error {
 		return nil
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: SessionBrowser,
 	})
 

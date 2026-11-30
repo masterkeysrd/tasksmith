@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -32,8 +33,8 @@ func (r *Registry) handleTools(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/tools does not accept arguments (run /tools to browse the workspace toolset)")
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: ToolsBrowser,
 	})
 
@@ -358,8 +359,8 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	cache := queries.UseCache()
 	nav := flight.UseNavigation()
 	slotID := props.slotID
-	defaultAgent := store.UseWorkspace(func(s store.WorkspaceState) string { return s.DefaultAgent })
-	sessionAgent := store.UseSession(func(s store.SessionState) string { return s.Config.Agent })
+	defaultAgent := state.UseWorkspace(state.WorkspaceState.SelectDefaultAgent)
+	sessionAgent := state.UseSession(func(s state.SessionState) string { return s.Config.Agent })
 	notice, setStatus := kitex.UseState(resourceReload{})
 	setNotice := func(text string) { setStatus(resourceReload{notice: text}) }
 

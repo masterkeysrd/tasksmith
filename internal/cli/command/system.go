@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -120,8 +121,8 @@ func (r *Registry) handleHelp(_ []string) error {
 	picker.OnCancel = func() {
 		r.store.AppendCommandOutput("/help", "Exited /help command")
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: picker,
 	})
 
@@ -187,8 +188,8 @@ func (r *Registry) handleMode(args []string) error {
 		picker.OnCancel = func() {
 			r.store.AppendCommandOutput("/mode", "Exited /mode command")
 		}
-		r.store.EnqueueSlot(store.SlotItem{
-			Kind: store.SlotKindPicker,
+		r.store.EnqueueSlot(state.SlotItem{
+			Kind: state.SlotKindPicker,
 			Data: picker,
 		})
 
@@ -254,8 +255,8 @@ func (r *Registry) handleModel(args []string) error {
 		return nil
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: ModelPicker,
 	})
 
@@ -263,7 +264,7 @@ func (r *Registry) handleModel(args []string) error {
 }
 
 var loadingHint = kitex.FC("LoadingHint", func(text string) kitex.Node {
-	store.UseHint(text)
+	state.UseHint(text)
 	return nil
 })
 
@@ -469,7 +470,7 @@ func ModelPicker(slotID string) kitex.Node {
 var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
-	currentModel := store.UseSession(store.SessionState.ActiveModelID)
+	currentModel := state.UseSession(state.SessionState.ActiveModelID)
 	result := queries.UseModels()
 	aliases := queries.UseAliasAssignments()
 	showEditor, setShowEditor := kitex.UseState(false)
@@ -655,8 +656,8 @@ func (r *Registry) handleAgent(args []string) error {
 		return nil
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: AgentPicker,
 	})
 
@@ -833,7 +834,7 @@ func (r *Registry) handleEffort(args []string) error {
 		}
 	})
 	picker.OnCancel = func() { r.store.AppendCommandOutput("/effort", "Exited /effort command") }
-	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+	r.store.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker, Data: picker})
 
 	return nil
 }
@@ -870,8 +871,8 @@ func (r *Registry) handleTheme(args []string) error {
 	picker.OnCancel = func() {
 		r.store.AppendCommandOutput("/theme", "Exited /theme command")
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: picker,
 	})
 

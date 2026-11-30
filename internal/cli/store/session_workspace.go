@@ -14,6 +14,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // draftSandboxMode predicts the sandbox backend a draft session will get:
@@ -138,7 +139,7 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 
 // SetUsage stores usage as the active session's usage when it belongs to that session.
 func (s *Store) SetUsage(usage api.SessionUsage) {
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Session != nil && state.Session.ID == usage.SessionID {
 			state.Usage = usage
 		}
@@ -147,37 +148,11 @@ func (s *Store) SetUsage(usage api.SessionUsage) {
 	})
 }
 
-// UsageTotals is the comparable subset of session usage shown in the status line.
-type UsageTotals struct {
-	Calls         int64
-	UnpricedCalls int64
-	QuotaCalls    int64
-	CostNano      int64
-	InputTokens   int64
-	OutputTokens  int64
-}
-
-// UseUsageTotals subscribes a component to the active session's usage totals.
-func UseUsageTotals() UsageTotals {
-	return UseSession(func(s SessionState) UsageTotals {
-		t := s.Usage.Totals
-
-		return UsageTotals{
-			Calls:         t.Calls,
-			UnpricedCalls: t.UnpricedCalls,
-			QuotaCalls:    t.QuotaCalls,
-			CostNano:      t.CostNano,
-			InputTokens:   t.Tokens.Input,
-			OutputTokens:  t.Tokens.Output,
-		}
-	})
-}
-
 // SetQuota records a quota reading for the active session's model. A reading
 // for a different model is ignored, since showing another model's window would
 // be a false fact.
 func (s *Store) SetQuota(quota api.ModelQuota) {
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if id := state.ActiveModelID(); id != "" && quota.Model != "" && id != quota.Model {
 			return state
 		}
@@ -188,62 +163,9 @@ func (s *Store) SetQuota(quota api.ModelQuota) {
 	})
 }
 
-// QuotaState is the comparable snapshot of the active model's bottleneck
-// quota bucket shown in the status line.
-type QuotaState struct {
-	Known    bool
-	BucketID string
-	// RemainingPct is whole percent of the window still available (0-100).
-	RemainingPct int
-	Unlimited    bool
-	// ResetAt is when the window refills; zero when the provider did not say.
-	ResetAt time.Time
-	// Account is the authenticated identity behind the window, when known.
-	Account string
-}
-
-// UseQuota subscribes a component to the active model's bottleneck quota reading.
-func UseQuota() QuotaState {
-	return UseSession(func(s SessionState) QuotaState {
-		if !s.ModelQuotaBilled || s.Quota == nil {
-			return QuotaState{}
-		}
-
-		bucket, ok := s.Quota.Bottleneck()
-		if !ok {
-			return QuotaState{}
-		}
-
-		pct := quotaPercent(bucket.RemainingFraction)
-		if bucket.Unlimited {
-			pct = 100
-		}
-
-		var resetAt time.Time
-		if bucket.ResetAt != nil {
-			resetAt = *bucket.ResetAt
-		}
-
-		return QuotaState{
-			Known:        true,
-			BucketID:     bucket.ID,
-			RemainingPct: pct,
-			Unlimited:    bucket.Unlimited,
-			ResetAt:      resetAt,
-			Account:      s.Quota.Account,
-		}
-	})
-}
-
 // GetQuota returns the active model's latest quota reading, or nil.
 func (s *Store) GetQuota() *api.ModelQuota {
 	return s.GetSession().Quota
-}
-
-// quotaPercent clamps a remaining fraction to a whole percentage.
-func quotaPercent(fraction float64) int {
-	pct := int(fraction * 100)
-	return min(max(pct, 0), 100)
 }
 
 // GetUsage returns the active session's usage snapshot.
@@ -281,7 +203,7 @@ func (s *Store) SetSessionMode(mode api.PermissionMode) {
 	if mode == "" {
 		mode = api.ModeDefault
 	}
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Mode = mode
 		if state.Session != nil {
 			state.Session.Config.Mode = mode
@@ -297,7 +219,7 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 		mode = api.ModeDefault
 	}
 	var sessID string
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Mode = mode
 		if state.Session != nil {
 			sessID = state.Session.ID
@@ -343,7 +265,7 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 					Config: api.SessionConfig{Mode: currentMode},
 				})
 				if err == nil && updated != nil && ctx.Err() == nil {
-					s.session.Set(func(state SessionState) SessionState {
+					s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 						if state.Session != nil && state.Session.ID == targetSessID {
 							state.Session.Config.Mode = currentMode
 						}
@@ -356,30 +278,20 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 	}
 }
 
-// SetModelInfo sets the display model label and reasoning effort.
-func (s *Store) SetModelInfo(label, thinking string) {
-	s.session.Set(func(state SessionState) SessionState {
-		state.ModelLabel = label
-		state.Thinking = thinking
-		state.Ready = true
-
-		return state
-	})
-}
-
 // SetSessionModelInfo records a resolved model: its identifier, display label,
 // and reasoning effort. The identifier is what lets `/model` highlight the
 // active row even when no model was selected explicitly.
 func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetting) {
 	label, thinking := modelDisplay(model, setting)
-	s.session.Set(func(snapshot SessionState) SessionState {
+	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		quotaBilled := model != nil && model.QuotaBilled
-		if quotaBilled != snapshot.ModelQuotaBilled || quotaBilled && modelIdentifier(model) != snapshot.ModelID {
+		if quotaBilled != snapshot.ModelQuotaBilled ||
+			quotaBilled && uistate.ModelIdentifier(model) != snapshot.ModelID {
 			snapshot.Quota = nil
 		}
 		snapshot.ModelQuotaBilled = quotaBilled
 		snapshot.Model = model
-		snapshot.ModelID = modelIdentifier(model)
+		snapshot.ModelID = uistate.ModelIdentifier(model)
 		snapshot.ModelLabel = label
 		snapshot.Thinking = thinking
 		snapshot.Ready = true
@@ -398,9 +310,9 @@ func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetti
 // SetActiveModelID records the identifier of the model the current label refers
 // to, for updates that carry an identifier but no model description.
 func (s *Store) SetActiveModelID(id string) {
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.ModelID = strings.TrimSpace(id)
-		if modelIdentifier(state.Model) != state.ModelID {
+		if uistate.ModelIdentifier(state.Model) != state.ModelID {
 			state.Model = nil
 		}
 
@@ -408,17 +320,9 @@ func (s *Store) SetActiveModelID(id string) {
 	})
 }
 
-func modelIdentifier(model *api.Model) string {
-	if model == nil {
-		return ""
-	}
-
-	return strings.TrimSpace(model.ID)
-}
-
 // SetSessionAgent updates the active agent name in SessionState.
 func (s *Store) SetSessionAgent(agent string) {
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Agent = agent
 		if state.Session != nil {
 			state.Session.Config.Agent = agent
@@ -502,9 +406,9 @@ func (s *Store) setModel(modelID string, force bool) {
 
 				if apiErr, ok := client.IsCapabilityMismatch(err); ok {
 					model, missing, _ := apiErr.CapabilityMismatch()
-					s.EnqueueSlot(SlotItem{
-						Kind: SlotKindModelSwitch,
-						Data: ModelSwitchRequest{
+					s.EnqueueSlot(uistate.SlotItem{
+						Kind: uistate.SlotKindModelSwitch,
+						Data: uistate.ModelSwitchRequest{
 							Model:             cmp.Or(model, modelID),
 							MissingModalities: slices.Clone(missing),
 						},
@@ -530,7 +434,7 @@ func (s *Store) setModel(modelID string, force bool) {
 	if st.Config.Model != modelID && st.Config.Thinking != nil {
 		s.AppendNotice("Thinking override cleared after changing the model.")
 	}
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Config.Model != modelID && state.Config.Thinking != nil {
 			state.Config.Thinking = nil
 		}
@@ -582,7 +486,7 @@ func (s *Store) SetAgent(agentName string) {
 		return
 	}
 
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Agent = agentName
 		return state
 	})
@@ -596,7 +500,7 @@ func (s *Store) SetAgent(agentName string) {
 }
 
 func modelDisplay(model *api.Model, setting *api.ThinkingSetting) (string, string) {
-	label, thinking := "default", ThinkingProviderDefault
+	label, thinking := "default", uistate.ThinkingProviderDefault
 	if model != nil {
 		label = cmp.Or(
 			strings.TrimSpace(model.Label),
@@ -605,12 +509,12 @@ func modelDisplay(model *api.Model, setting *api.ThinkingSetting) (string, strin
 			label,
 		)
 		if resolved := ModelThinkingDefault(model); resolved != nil {
-			thinking = thinkingDisplay(resolved)
+			thinking = uistate.ThinkingDisplay(resolved)
 		}
 	}
 
 	if setting != nil {
-		thinking = thinkingDisplay(setting)
+		thinking = uistate.ThinkingDisplay(setting)
 	}
 
 	return label, thinking
@@ -693,15 +597,16 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 	}
 	label, thinking := modelDisplay(model, cfg.Thinking)
 	quotaBilled := model != nil && model.QuotaBilled
-	s.session.Set(func(snapshot SessionState) SessionState {
+	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if snapshot.Session == nil && snapshot.Config.Agent == cfg.Agent && snapshot.Config.Model == cfg.Model &&
 			reflect.DeepEqual(snapshot.Config.Thinking, cfg.Thinking) {
-			if quotaBilled != snapshot.ModelQuotaBilled || (quotaBilled && modelIdentifier(model) != snapshot.ModelID) {
+			if quotaBilled != snapshot.ModelQuotaBilled ||
+				(quotaBilled && uistate.ModelIdentifier(model) != snapshot.ModelID) {
 				snapshot.Quota = nil
 			}
 			snapshot.ModelQuotaBilled = quotaBilled
 			snapshot.Model = model
-			snapshot.ModelID = modelIdentifier(model)
+			snapshot.ModelID = uistate.ModelIdentifier(model)
 			snapshot.ModelLabel, snapshot.Thinking = label, thinking
 			snapshot.Context = api.ContextState{}
 		}
@@ -714,7 +619,7 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 	}
 }
 
-const workspaceTrustSlot = "workspace-trust"
+const workspaceTrustSlot = uistate.WorkspaceTrustSlot
 
 func (s *Store) updateRestriction(
 	ctx context.Context,
@@ -746,12 +651,12 @@ func (s *Store) updateRestriction(
 	}
 
 	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.GetWorkspace().IsRestricted && s.GetApp().Onboarding == nil {
-		s.EnqueueSlot(SlotItem{ID: workspaceTrustSlot, Kind: SlotKindTrust, Data: *status})
+		s.EnqueueSlot(uistate.SlotItem{ID: workspaceTrustSlot, Kind: uistate.SlotKindTrust, Data: *status})
 	}
 }
 
 func (s *Store) DismissWorkspaceTrust() {
-	s.RemoveSlot(workspaceTrustSlot)
+	s.Stores.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
 }
 
 func (s *Store) TrustWorkspace(
@@ -862,4 +767,8 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 	}
 
 	return nil
+}
+
+func (s *Store) SetModelInfo(label, thinking string) {
+	s.Stores.SetModelInfo(label, thinking)
 }

@@ -1,4 +1,4 @@
-package store
+package state
 
 import (
 	"reflect"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestTranscriptBasic(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	state := st.GetTranscript()
 	if state.Epoch != 0 || state.Items != nil {
@@ -49,7 +49,7 @@ func TestTranscriptBasic(t *testing.T) {
 }
 
 func TestTranscriptAppendTimelineEntry(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	// 1. In draft mode (!Frozen), timeline entries are appended without auto-prepended header
 	entry1 := api.TimelineEntry{
@@ -96,7 +96,7 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 }
 
 func TestTranscriptNoticesErrorsCommands(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	// In draft mode (!Frozen), items are appended directly without prepending a header
 	st.AppendNotice("notice 1")
@@ -148,7 +148,7 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 }
 
 func TestTranscriptPointerImmutability(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.AppendNotice("item 1")
 	ptr1 := st.GetTranscript().Items
@@ -166,7 +166,7 @@ func TestTranscriptPointerImmutability(t *testing.T) {
 }
 
 func TestTranscriptResetAndClear(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.AppendNotice("item 1")
 
@@ -217,7 +217,7 @@ func TestTranscriptResetAndClear(t *testing.T) {
 }
 
 func TestResetToDraft(t *testing.T) {
-	uiStore := testStore(t)
+	uiStore := New()
 
 	// 1. ResetToDraft from draft preserves Epoch and clears Items
 	uiStore.AppendNotice("draft item")
@@ -248,7 +248,7 @@ func TestResetToDraft(t *testing.T) {
 }
 
 func TestResetForSessionSwitch(t *testing.T) {
-	uiStore := testStore(t)
+	uiStore := New()
 
 	uiStore.SetHeaderMeta("1.0.0", "/ws/switch")
 	uiStore.SetModelInfo("switch-model", "high")
@@ -275,7 +275,7 @@ func TestResetForSessionSwitch(t *testing.T) {
 }
 
 func TestHeaderMetaAndCurrentHeaderData(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.SetHeaderMeta("v1.2.3", "/workspace/test")
 	st.SetModelInfo("test-model", "high")
@@ -317,7 +317,7 @@ func TestHeaderMetaAndCurrentHeaderData(t *testing.T) {
 }
 
 func TestUseHeaderData(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.SetHeaderMeta("v1.0.0", "/ws")
 	st.SetModelInfo("model-a", "low")
@@ -358,7 +358,7 @@ func TestUseHeaderData(t *testing.T) {
 }
 
 func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.SetHeaderMeta("v1.0.0", "/workspace/auto-header")
 	st.SetModelInfo("auto-model", "medium")
@@ -414,7 +414,7 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 }
 
 func TestClearScreen(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.SetHeaderMeta("1.0", "/ws")
 
@@ -472,7 +472,7 @@ func TestClearScreen(t *testing.T) {
 }
 
 func TestUseTranscript(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	var renderedEpoch int
 	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {

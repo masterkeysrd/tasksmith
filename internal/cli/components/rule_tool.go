@@ -3,11 +3,11 @@ package components
 import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 type LoadRuleToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func LoadRuleToolWidget(props LoadRuleToolWidgetProps) kitex.Node {

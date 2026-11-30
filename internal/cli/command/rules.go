@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -34,8 +35,8 @@ func (r *Registry) handleRules(args []string) error {
 			strings.TrimPrefix(args[0], "/"),
 		)
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: RulesBrowser,
 	})
 
@@ -134,7 +135,7 @@ var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 // loadedRuleNamesFromSession collects the rules active in the current session:
 // rules surfaced by TimelineKindRule transcript entries and rules loaded on
 // demand via successful load_rule tool calls. Keys are lower-cased rule names.
-func loadedRuleNamesFromSession(items []store.TranscriptItem, messages []store.Message) map[string]bool {
+func loadedRuleNamesFromSession(items []state.TranscriptItem, messages []state.Message) map[string]bool {
 	loaded := make(map[string]bool)
 
 	for _, item := range items {
@@ -143,7 +144,7 @@ func loadedRuleNamesFromSession(items []store.TranscriptItem, messages []store.M
 			if data.Kind == api.TimelineKindRule && data.Rule != nil {
 				loaded[strings.ToLower(data.Rule.Rule)] = true
 			}
-		case store.Message:
+		case state.Message:
 			addLoadRuleParts(loaded, data.Parts)
 		}
 	}
@@ -156,9 +157,9 @@ func loadedRuleNamesFromSession(items []store.TranscriptItem, messages []store.M
 }
 
 // addLoadRuleParts records rules loaded via successful load_rule tool calls.
-func addLoadRuleParts(loaded map[string]bool, parts []store.MessagePart) {
+func addLoadRuleParts(loaded map[string]bool, parts []state.MessagePart) {
 	for _, part := range parts {
-		if part.Type != store.PartTool || part.Tool == nil {
+		if part.Type != state.PartTool || part.Tool == nil {
 			continue
 		}
 
@@ -179,7 +180,7 @@ func addLoadRuleParts(loaded map[string]bool, parts []store.MessagePart) {
 			}
 		}
 
-		if tool.Status == store.ToolSucceeded && tool.Call.Args != nil {
+		if tool.Status == state.ToolSucceeded && tool.Call.Args != nil {
 			if rule, ok := tool.Call.Args["rule"].(string); ok && strings.TrimSpace(rule) != "" {
 				loaded[strings.ToLower(strings.TrimSpace(rule))] = true
 			}
@@ -227,8 +228,8 @@ var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	cache := queries.UseCache()
 	rulesQuery := queries.UseRules()
-	transcriptItems := store.UseTranscript(func(s store.TranscriptState) []store.TranscriptItem { return s.Items })
-	streamMessages := store.UseStream(func(s store.StreamState) []store.Message { return s.Messages })
+	transcriptItems := state.UseTranscript(state.TranscriptState.SelectItems)
+	streamMessages := state.UseStream(state.StreamState.SelectMessages)
 	reload, onReload := useWorkspaceReload("rules", func() {
 		if c := st.Client(); c != nil {
 			queries.InvalidateRules(cache, c)

@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -16,8 +16,8 @@ import (
 // requires user authorization or an answer to a question.
 var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 	sheet := styles.Use(newSubagentAlertStyles)
-	hasSlot := store.UseHasActiveSlot()
-	waiting := store.UseWaitingSubagents()
+	hasSlot := state.UseHasActiveSlot()
+	waiting := state.UseWaitingSubagents()
 
 	if hasSlot || len(waiting) == 0 {
 		return nil

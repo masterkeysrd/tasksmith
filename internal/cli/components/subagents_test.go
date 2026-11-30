@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -48,7 +49,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 
 	// 1. Spawning
 	got := render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: call, Status: store.ToolRunning},
+		Tool: state.ToolPart{Call: call, Status: state.ToolRunning},
 	}))
 	if !strings.Contains(got, "Spawning") || !strings.Contains(got, "@explore") ||
 		!strings.Contains(got, "Find auth middleware") {
@@ -57,7 +58,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 
 	// 2. Spawned with SessionID
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: call, Response: response, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: call, Response: response, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Spawned") || !strings.Contains(got, "(sess-sub-1)") ||
 		!strings.Contains(got, "[Fast v2]") ||
@@ -82,7 +83,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: callWorktree, Response: responseWorktree, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: callWorktree, Response: responseWorktree, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "(sess-sub-2, worktree)") || strings.Contains(got, "[]") {
 		t.Fatalf("expected legacy worktree result without a model badge, got %q", got)
@@ -90,7 +91,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 
 	// 4. Failed
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: call, Response: failure, Status: store.ToolFailed},
+		Tool: state.ToolPart{Call: call, Response: failure, Status: state.ToolFailed},
 	}))
 	if !strings.Contains(got, "Spawned") || !strings.Contains(got, "unknown agent persona") {
 		t.Fatalf("expected failure message, got %q", got)
@@ -111,7 +112,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got := render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: listCall, Response: listResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: listCall, Response: listResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Listed agents") || !strings.Contains(got, "(2 agents)") {
 		t.Fatalf("expected listed 2 agents, got %q", got)
@@ -128,7 +129,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: statusCall, Response: statusResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: statusCall, Response: statusResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Checked agent") || !strings.Contains(got, "sub-123") ||
 		!strings.Contains(got, "(executing)") {
@@ -146,7 +147,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: sendCall, Response: sendResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: sendCall, Response: sendResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Messaged agent") || !strings.Contains(got, "sub-123") ||
 		!strings.Contains(got, "(thinking)") {
@@ -164,7 +165,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: killCall, Response: killResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: killCall, Response: killResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Killed agent") || !strings.Contains(got, "sub-123") || !strings.Contains(got, "(idle)") {
 		t.Fatalf("expected killed agent sub-123 (idle), got %q", got)
@@ -183,7 +184,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: modelsCall, Response: modelsResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: modelsCall, Response: modelsResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, "Listed models") || !strings.Contains(got, "(2 models)") {
 		t.Fatalf("expected listed 2 models, got %q", got)
@@ -200,7 +201,7 @@ func TestManageAgentsToolWidget(t *testing.T) {
 	}
 
 	got = render(MessageTool(MessageToolProps{
-		Tool: store.ToolPart{Call: searchCall, Response: searchResp, Status: store.ToolSucceeded},
+		Tool: state.ToolPart{Call: searchCall, Response: searchResp, Status: state.ToolSucceeded},
 	}))
 	if !strings.Contains(got, `Searched models "qwen"`) || !strings.Contains(got, "(1 model)") {
 		t.Fatalf("expected searched models qwen (1 model), got %q", got)
@@ -295,7 +296,7 @@ func TestSubagentAlert(t *testing.T) {
 	}
 
 	// Active slot hides the alert
-	st.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+	st.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker})
 
 	if got := render(SubagentAlert()); got != "" {
 		t.Fatalf("expected alert hidden when slot active, got %q", got)

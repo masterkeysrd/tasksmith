@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -12,9 +13,9 @@ import (
 func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 	st := testStore(t)
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "tc-1",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tc-1",
 			Name: "bash",
@@ -65,9 +66,9 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *testing.T) {
 	st := testStore(t)
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "tc-2",
-		Status: store.ToolFailed,
+		Status: state.ToolFailed,
 		Call: &api.ToolCall{
 			ID:   "tc-2",
 			Name: "bash",
@@ -118,9 +119,9 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 	st := testStore(t)
 
-	humanApproved := store.ToolPart{
+	humanApproved := state.ToolPart{
 		ID:     "tc-3",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tc-3",
 			Name: "write",
@@ -144,9 +145,9 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 		t.Fatalf("human-approved card must not show auto-approved badge:\n%s", outHuman)
 	}
 
-	legacyInFlight := store.ToolPart{
+	legacyInFlight := state.ToolPart{
 		ID:     "tc-4",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "tc-4",
 			Name: "write",
@@ -168,9 +169,9 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 	st := testStore(t)
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "tc-5",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tc-5",
 			Name: "remove",
@@ -258,9 +259,9 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 	st := testStore(t)
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "tc-plan-1",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tc-plan-1",
 			Name: "exit_plan_mode",

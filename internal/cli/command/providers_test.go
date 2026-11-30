@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -60,7 +61,7 @@ func newProviderFixture(t *testing.T, st *store.Store, providers []api.Workspace
 	}
 	t.Cleanup(mcpBackground.Wait)
 	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(store.DaemonConnected)
+	st.SetDaemonStatus(state.DaemonConnected)
 
 	return f
 }
@@ -288,7 +289,7 @@ func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if active := st.GetSlot().Active; active == nil || active.Kind != store.SlotKindPicker {
+	if active := st.GetSlot().Active; active == nil || active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
 	st.ClearSlot()

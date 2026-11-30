@@ -3,7 +3,7 @@ package components
 import (
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 
 	"github.com/masterkeysrd/tasksmith/api"
 )
@@ -15,7 +15,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsTrusted: false,
 	}
 	st := onboardingActions{
-		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: untrustedStatus}),
+		newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: untrustedStatus}),
 	}
 
 	s := st.Get()
@@ -31,7 +31,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		MissingCredentials: []string{"ANTHROPIC_API_KEY"},
 	}
 	st = onboardingActions{
-		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: missingCredsStatus}),
+		newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: missingCredsStatus}),
 	}
 
 	s = st.Get()
@@ -49,7 +49,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		},
 	}
 	st = onboardingActions{
-		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: globalProvStatus}),
+		newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: globalProvStatus}),
 	}
 
 	s = st.Get()
@@ -64,7 +64,7 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsConfigured: false,
 	}
 	st = onboardingActions{
-		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: emptyStatus}),
+		newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: emptyStatus}),
 	}
 
 	s = st.Get()
@@ -79,7 +79,7 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 		IsTrusted:       true,
 		GlobalProviders: []api.ProviderSummary{{Name: "anthropic", HasKey: true}},
 	}
-	st := onboardingActions{newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
+	st := onboardingActions{newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
 
 	if s := st.Get(); s.Scope != "workspace" {
 		t.Fatalf("expected Scope=workspace with global providers, got %+v", s)
@@ -135,7 +135,7 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 func TestOnboardingUserScopeSkipsToolsStep(t *testing.T) {
 	st := onboardingActions{
 		newOnboardingStore(
-			store.OnboardingRequest{
+			state.OnboardingRequest{
 				Workspace: "/workspace/test",
 				Status:    api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true},
 			},
@@ -160,7 +160,7 @@ func TestSetOnboardingOAuth(t *testing.T) {
 		Path:      "/workspace/test",
 		IsTrusted: true,
 	}
-	st := onboardingActions{newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
+	st := onboardingActions{newOnboardingStore(state.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
 
 	st.SetOnboardingOAuth("authorizing", "https://accounts.google.com/o/oauth2/v2/auth?client_id=xyz", "", "")
 

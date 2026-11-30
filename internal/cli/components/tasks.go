@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -149,10 +149,10 @@ func subagentActivityText(sub api.Session) string {
 
 // Tasks renders an indicator list of active background tasks and running subagents.
 var Tasks = kitex.FC("Tasks", func(_ kitex.NoProps) kitex.Node {
-	hasActiveSlot := store.UseHasActiveSlot()
-	runningSubs := store.UseRunningSubagents()
+	hasActiveSlot := state.UseHasActiveSlot()
+	runningSubs := state.UseRunningSubagents()
 
-	runningTasks := store.UseRunningTasks()
+	runningTasks := state.UseRunningTasks()
 	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
 		return nil
 	}

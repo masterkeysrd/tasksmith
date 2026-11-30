@@ -8,7 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
@@ -39,8 +39,8 @@ func (r *Registry) handleStats(args []string) error {
 			return fmt.Errorf("unknown stats view %q (expected session, workspace or global)", args[0])
 		}
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return statsBrowser.Props(statsBrowserProps{slotID: slotID, tab: tab})
 		},
@@ -73,9 +73,9 @@ var sessionStatsTab = kitex.FC("SessionStatsTab", func(_ kitex.NoProps) kitex.No
 	// Subscribing to the live totals re-renders the Session tab on every
 	// usage_updated event, so a running session updates without waiting for
 	// the refresh interval.
-	_ = store.UseUsageTotals()
+	_ = state.UseUsageTotals()
 
-	session := store.UseSession(func(s store.SessionState) *api.Session { return s.Session })
+	session := state.UseSession(func(s state.SessionState) *api.Session { return s.Session })
 
 	id := ""
 	if session != nil {

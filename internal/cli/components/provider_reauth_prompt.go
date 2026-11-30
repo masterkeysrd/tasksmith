@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 // ProviderReauthPromptProps configures the inline re-authentication prompt
 // shown in <Slot /> when a turn fails because an OAuth provider session expired.
 type ProviderReauthPromptProps struct {
-	Request   store.ProviderReauthRequest
+	Request   state.ProviderReauthRequest
 	OnSignIn  func()
 	OnDismiss func()
 }

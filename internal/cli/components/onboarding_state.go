@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -54,7 +54,7 @@ type OnboardingState struct {
 	Completed        bool
 }
 
-func newOnboardingStore(req store.OnboardingRequest) *kites.Store[OnboardingState] {
+func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingState] {
 	status := req.Status
 
 	scope := "workspace"

@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
@@ -31,8 +32,8 @@ func (r *Registry) handleSandbox(args []string) error {
 		return nil
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: SandboxBrowser,
 	})
 
@@ -105,7 +106,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 		}
 	}, st, c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error)
 
-	sessionMode := store.UseSession(func(s store.SessionState) api.SandboxMode { return s.SandboxMode })
+	sessionMode := state.UseSession(func(s state.SessionState) api.SandboxMode { return s.SandboxMode })
 
 	if c == nil {
 		return nil

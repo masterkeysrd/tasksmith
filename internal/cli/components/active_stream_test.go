@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestActiveStreamNilWhenIdle(t *testing.T) {
@@ -23,7 +23,7 @@ func TestActiveStreamNilWhenIdle(t *testing.T) {
 func TestActiveStreamStreamingAndHint(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetApp().Hint != store.DefaultHint {
+	if st.GetApp().Hint != state.DefaultHint {
 		t.Fatalf("expected DefaultHint initially, got %q", st.GetApp().Hint)
 	}
 
@@ -32,7 +32,7 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	// Rendering with nothing in flight leaves the default hint alone.
 	render(ActiveStream())
 
-	if st.GetApp().Hint != store.DefaultHint {
+	if st.GetApp().Hint != state.DefaultHint {
 		t.Fatalf("expected DefaultHint while stream idle, got %q", st.GetApp().Hint)
 	}
 
@@ -72,7 +72,7 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	})
 	render(ActiveStream())
 
-	if st.GetApp().Hint != store.DefaultHint {
+	if st.GetApp().Hint != state.DefaultHint {
 		t.Fatalf("expected DefaultHint restored after streaming reset, got %q", st.GetApp().Hint)
 	}
 }

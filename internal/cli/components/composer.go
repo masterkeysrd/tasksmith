@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
@@ -327,10 +328,8 @@ func Composer(props ComposerProps) kitex.Node {
 
 var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 	st := store.Use()
-	hide := store.UseHideComposer()
-	ctrlCPending := store.UseApp(func(s store.AppState) bool {
-		return s.CtrlCPending
-	})
+	hide := state.UseHideComposer()
+	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	sheet := styles.Use(newComposerStyles)
 	winSize := kitex.UseViewportSize()
 
@@ -476,7 +475,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 			if bashMode() {
 				setBashMode(false)
-				st.SetHint(store.DefaultHint)
+				st.SetHint(state.DefaultHint)
 			}
 
 			if history.Browsing() {
@@ -500,7 +499,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		case browsing:
 			st.SetHint(HistoryModeHint)
 		case prev:
-			st.SetHint(store.DefaultHint)
+			st.SetHint(state.DefaultHint)
 		}
 	}, st, browsing, bashMode())
 
@@ -563,7 +562,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 			if bashMode() {
 				setBashMode(false)
-				st.SetHint(store.DefaultHint)
+				st.SetHint(state.DefaultHint)
 
 				return
 			}
@@ -586,7 +585,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				e.PreventDefault()
 				e.StopPropagation()
 				setBashMode(false)
-				st.SetHint(store.DefaultHint)
+				st.SetHint(state.DefaultHint)
 
 				return
 			}
@@ -677,7 +676,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				replaceDraft(DraftEdit{})
 				setAttachments(nil)
 				setBashMode(false)
-				st.SetHint(store.DefaultHint)
+				st.SetHint(state.DefaultHint)
 
 				if text != "" {
 					history.Add(HistoryEntry{Text: "!" + text})

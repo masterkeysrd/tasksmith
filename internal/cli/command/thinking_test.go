@@ -8,6 +8,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -68,17 +69,17 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func commandOutputs(st *store.Store) []string {
 	var outs []string
 
-	state := st.GetTranscript()
-	if state.Items == nil {
+	transcript := st.GetTranscript()
+	if transcript.Items == nil {
 		return nil
 	}
 
-	for _, item := range state.Items {
-		if item.Kind != store.TranscriptKindCommand {
+	for _, item := range transcript.Items {
+		if item.Kind != state.TranscriptKindCommand {
 			continue
 		}
 
-		if data, ok := item.Data.(store.CommandData); ok {
+		if data, ok := item.Data.(state.CommandData); ok {
 			outs = append(outs, data.Output)
 		}
 	}

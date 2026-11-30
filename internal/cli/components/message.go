@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -100,7 +100,7 @@ func newMessageStyles(s *theme.Scheme) *messageStyles {
 }
 
 type MessageProps struct {
-	Message store.Message
+	Message state.Message
 }
 
 func Message(props MessageProps) kitex.Node {
@@ -166,7 +166,7 @@ var systemMessageFC = kitex.FC("SystemMessage", func(props MessageProps) kitex.N
 	)
 })
 
-func messageBody(message store.Message, sheet *messageStyles) kitex.Node {
+func messageBody(message state.Message, sheet *messageStyles) kitex.Node {
 	parts := messageParts(message, sheet)
 	if len(parts) == 0 {
 		return nil
@@ -175,13 +175,13 @@ func messageBody(message store.Message, sheet *messageStyles) kitex.Node {
 	return kitex.Box(kitex.BoxProps{Key: message.ID, Style: sheet.Body}, parts...)
 }
 
-func messageParts(message store.Message, sheet *messageStyles) []kitex.Node {
+func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 	parts := make([]kitex.Node, 0, len(message.Parts))
 	for _, part := range message.Parts {
 		var node kitex.Node
 
 		switch part.Type {
-		case store.PartText:
+		case state.PartText:
 			if strings.TrimSpace(part.Text.Text) == "" {
 				continue
 			}
@@ -215,14 +215,14 @@ func messageParts(message store.Message, sheet *messageStyles) []kitex.Node {
 			default:
 				node = MessageText(MessageTextProps{Text: part.Text.Text})
 			}
-		case store.PartThought:
+		case state.PartThought:
 			if strings.TrimSpace(part.Thought.Text) == "" {
 				continue
 			}
 			node = MessageThought(MessageThoughtProps{Text: part.Thought.Text, Streaming: part.Thought.Streaming})
-		case store.PartTool:
+		case state.PartTool:
 			node = MessageTool(MessageToolProps{Tool: *part.Tool})
-		case store.PartMedia:
+		case state.PartMedia:
 			if part.Media == nil {
 				continue
 			}

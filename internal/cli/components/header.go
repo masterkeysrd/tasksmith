@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -58,7 +58,7 @@ func (sheet *headerStyles) sandboxBannerSuffix(mode api.SandboxMode) (string, st
 }
 
 type HeaderProps struct {
-	store.HeaderData
+	state.HeaderData
 	AnimateMascot bool
 }
 
@@ -80,7 +80,7 @@ var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
 	model := cmp.Or(strings.TrimSpace(props.Model), "default")
 
 	thinking := strings.TrimSpace(props.Thinking)
-	if thinking == "" || thinking == store.ThinkingProviderDefault {
+	if thinking == "" || thinking == state.ThinkingProviderDefault {
 		thinking = "default"
 	}
 

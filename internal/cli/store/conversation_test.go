@@ -15,6 +15,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestThinkingTimelineMetadata(t *testing.T) {
@@ -84,7 +85,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	tr := uiStore.GetTranscript()
 	if tr.Items != nil {
 		for _, item := range tr.Items {
-			if item.Kind == TranscriptKindMessage {
+			if item.Kind == uistate.TranscriptKindMessage {
 				t.Fatalf("expected no message in transcript before confirmation")
 			}
 		}
@@ -116,16 +117,16 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 		t.Fatalf("expected 2 transcript items (header + confirmed msg), got %+v", tr.Items)
 	}
 
-	if tr.Items[0].Kind != TranscriptKindHeader {
-		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, tr.Items[0].Kind)
+	if tr.Items[0].Kind != uistate.TranscriptKindHeader {
+		t.Fatalf("expected item 0 kind %q, got %q", uistate.TranscriptKindHeader, tr.Items[0].Kind)
 	}
 
 	item := tr.Items[1]
-	if item.Kind != TranscriptKindMessage {
-		t.Fatalf("expected item kind %q, got %q", TranscriptKindMessage, item.Kind)
+	if item.Kind != uistate.TranscriptKindMessage {
+		t.Fatalf("expected item kind %q, got %q", uistate.TranscriptKindMessage, item.Kind)
 	}
 
-	confMsg, ok := item.Data.(Message)
+	confMsg, ok := item.Data.(uistate.Message)
 	if !ok || confMsg.ID != "user-msg-1" {
 		t.Fatalf("unexpected item data: %+v", item.Data)
 	}
@@ -252,10 +253,10 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 	if tr.Items == nil {
 		t.Fatal("expected transcript items")
 	}
-	var flushed *Message
+	var flushed *uistate.Message
 
 	for i := range tr.Items {
-		if msg, ok := tr.Items[i].Data.(Message); ok && msg.Role == api.RoleUser {
+		if msg, ok := tr.Items[i].Data.(uistate.Message); ok && msg.Role == api.RoleUser {
 			flushed = &msg
 		}
 	}
@@ -299,7 +300,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		tr := uiStore.GetTranscript()
 		if tr.Items != nil {
 			for _, item := range tr.Items {
-				if msg, ok := item.Data.(Message); ok && msg.Role == api.RoleUser {
+				if msg, ok := item.Data.(uistate.Message); ok && msg.Role == api.RoleUser {
 					count++
 				}
 			}
@@ -401,10 +402,10 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	st.FreezeTranscript()
 
 	t.Run("expired_oauth_enqueues_reauth_slot_and_refreshes_warnings", func(t *testing.T) {
-		var slots []SlotItem
+		var slots []uistate.SlotItem
 		var refreshed int
 		acc := st.newIsolatedConversationAccumulator("sess-auth")
-		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
+		acc.hooks.onEnqueueSlot = func(item uistate.SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
 		acc.applyEvent(api.Event{
@@ -421,21 +422,21 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 			t.Fatalf("onRefreshWarnings called %d times, want 1", refreshed)
 		}
 
-		if len(slots) != 1 || slots[0].Kind != SlotKindProviderReauth || slots[0].ID != "reauth-codex" {
+		if len(slots) != 1 || slots[0].Kind != uistate.SlotKindProviderReauth || slots[0].ID != "reauth-codex" {
 			t.Fatalf("enqueued slots = %+v, want single SlotKindProviderReauth for codex", slots)
 		}
 
-		req, ok := slots[0].Data.(ProviderReauthRequest)
+		req, ok := slots[0].Data.(uistate.ProviderReauthRequest)
 		if !ok || req.Provider != "codex" || !strings.Contains(req.Message, "expired") {
 			t.Fatalf("ProviderReauthRequest = %+v, ok=%v", req, ok)
 		}
 	})
 
 	t.Run("invalid_api_key_refreshes_warnings_without_slot", func(t *testing.T) {
-		var slots []SlotItem
+		var slots []uistate.SlotItem
 		var refreshed int
 		acc := st.newIsolatedConversationAccumulator("sess-auth")
-		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
+		acc.hooks.onEnqueueSlot = func(item uistate.SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
 		acc.applyEvent(api.Event{
@@ -458,10 +459,10 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	})
 
 	t.Run("generic_error_enqueues_nothing", func(t *testing.T) {
-		var slots []SlotItem
+		var slots []uistate.SlotItem
 		var refreshed int
 		acc := st.newIsolatedConversationAccumulator("sess-auth")
-		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
+		acc.hooks.onEnqueueSlot = func(item uistate.SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
 		acc.applyEvent(api.Event{
@@ -511,11 +512,11 @@ func TestConversationCancelPendingUser(t *testing.T) {
 		t.Fatalf("expected 2 transcript items (header + error), got %+v", tr.Items)
 	}
 
-	if tr.Items[0].Kind != TranscriptKindHeader {
-		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, tr.Items[0].Kind)
+	if tr.Items[0].Kind != uistate.TranscriptKindHeader {
+		t.Fatalf("expected item 0 kind %q, got %q", uistate.TranscriptKindHeader, tr.Items[0].Kind)
 	}
 
-	if tr.Items[1].Kind != TranscriptKindError {
+	if tr.Items[1].Kind != uistate.TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError for item 1, got %q", tr.Items[1].Kind)
 	}
 }
@@ -612,19 +613,19 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 		t.Fatalf("expected 4 transcript items (header, user, assistant, interrupted), got %d", len(tr.Items))
 	}
 
-	if tr.Items[0].Kind != TranscriptKindHeader {
+	if tr.Items[0].Kind != uistate.TranscriptKindHeader {
 		t.Errorf("item 0 kind = %q, want header", tr.Items[0].Kind)
 	}
 
-	if tr.Items[1].Kind != TranscriptKindMessage {
+	if tr.Items[1].Kind != uistate.TranscriptKindMessage {
 		t.Errorf("item 1 kind = %q, want message", tr.Items[1].Kind)
 	}
 
-	if tr.Items[2].Kind != TranscriptKindMessage {
+	if tr.Items[2].Kind != uistate.TranscriptKindMessage {
 		t.Errorf("item 2 kind = %q, want message", tr.Items[2].Kind)
 	}
 
-	if tr.Items[3].Kind != TranscriptKindTimeline {
+	if tr.Items[3].Kind != uistate.TranscriptKindTimeline {
 		t.Errorf("item 3 kind = %q, want timeline", tr.Items[3].Kind)
 	}
 }
@@ -691,7 +692,7 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	}
 
 	toolPart := st.Messages[0].Parts[0].Tool
-	if toolPart == nil || toolPart.Status != ToolRunning {
+	if toolPart == nil || toolPart.Status != uistate.ToolRunning {
 		t.Fatalf("expected ToolRunning status, got %+v", toolPart)
 	}
 
@@ -721,20 +722,20 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 		)
 	}
 
-	if tr.Items[0].Kind != TranscriptKindHeader {
-		t.Fatalf("expected item 0 kind %q, got %q", TranscriptKindHeader, tr.Items[0].Kind)
+	if tr.Items[0].Kind != uistate.TranscriptKindHeader {
+		t.Fatalf("expected item 0 kind %q, got %q", uistate.TranscriptKindHeader, tr.Items[0].Kind)
 	}
 
-	msgItem, ok := tr.Items[2].Data.(Message)
+	msgItem, ok := tr.Items[2].Data.(uistate.Message)
 	if !ok || len(msgItem.Parts) != 1 || msgItem.Parts[0].Tool == nil {
 		t.Fatalf("unexpected transcript item 2: %+v", tr.Items[2].Data)
 	}
 
-	if msgItem.Parts[0].Tool.Status != ToolInterrupted {
+	if msgItem.Parts[0].Tool.Status != uistate.ToolInterrupted {
 		t.Fatalf("expected ToolInterrupted, got %q", msgItem.Parts[0].Tool.Status)
 	}
 
-	if tr.Items[3].Kind != TranscriptKindTimeline {
+	if tr.Items[3].Kind != uistate.TranscriptKindTimeline {
 		t.Fatalf("expected TranscriptKindTimeline for item 3, got %q", tr.Items[3].Kind)
 	}
 }
@@ -763,7 +764,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	})
 
 	active := st.GetSlot().Active
-	if active == nil || active.Kind != SlotKindPermission {
+	if active == nil || active.Kind != uistate.SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after EventPermissionRequested, got %+v", active)
 	}
 
@@ -808,7 +809,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	acc.SeedPermissions([]api.PermissionRequest{permReq2})
 
 	active2 := st.GetSlot().Active
-	if active2 == nil || active2.Kind != SlotKindPermission {
+	if active2 == nil || active2.Kind != uistate.SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after SeedPermissions, got %+v", active2)
 	}
 
@@ -1239,10 +1240,10 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	}
 
 	// Filter out the auto-prepended Header item
-	var items []TranscriptItem
+	var items []uistate.TranscriptItem
 
 	for _, it := range tr.Items {
-		if it.Kind != TranscriptKindHeader {
+		if it.Kind != uistate.TranscriptKindHeader {
 			items = append(items, it)
 		}
 	}
@@ -1260,21 +1261,21 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	}
 
 	// 1. User message
-	if items[0].Kind != TranscriptKindMessage {
+	if items[0].Kind != uistate.TranscriptKindMessage {
 		t.Fatalf("expected item 0 to be Message, got %v", items[0].Kind)
 	}
 
-	userMsg := items[0].Data.(Message)
+	userMsg := items[0].Data.(uistate.Message)
 	if userMsg.ID != "msg-user" {
 		t.Fatalf("expected item 0 ID msg-user, got %q", userMsg.ID)
 	}
 
 	// 2. Assistant message with paired tool call and response
-	if items[1].Kind != TranscriptKindMessage {
+	if items[1].Kind != uistate.TranscriptKindMessage {
 		t.Fatalf("expected item 1 to be Message, got %v", items[1].Kind)
 	}
 
-	asstMsg := items[1].Data.(Message)
+	asstMsg := items[1].Data.(uistate.Message)
 	if asstMsg.ID != "msg-assistant-call" {
 		t.Fatalf("expected item 1 ID msg-assistant-call, got %q", asstMsg.ID)
 	}
@@ -1292,12 +1293,12 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 		t.Fatal("expected tool response to be paired with tool call even with interleaved mode change")
 	}
 
-	if toolPart.Status != ToolSucceeded {
+	if toolPart.Status != uistate.ToolSucceeded {
 		t.Fatalf("expected ToolSucceeded, got %v", toolPart.Status)
 	}
 
 	// 3. Mode change
-	if items[2].Kind != TranscriptKindTimeline {
+	if items[2].Kind != uistate.TranscriptKindTimeline {
 		t.Fatalf("expected item 2 to be TranscriptKindTimeline (mode), got %v", items[2].Kind)
 	}
 
@@ -1307,7 +1308,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	}
 
 	// 4. Command
-	if items[3].Kind != TranscriptKindTimeline {
+	if items[3].Kind != uistate.TranscriptKindTimeline {
 		t.Fatalf("expected item 3 to be TranscriptKindTimeline (command), got %v", items[3].Kind)
 	}
 
@@ -1317,11 +1318,11 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 	}
 
 	// 5. Final assistant message
-	if items[4].Kind != TranscriptKindMessage {
+	if items[4].Kind != uistate.TranscriptKindMessage {
 		t.Fatalf("expected item 4 to be Message, got %v", items[4].Kind)
 	}
 
-	finalMsg := items[4].Data.(Message)
+	finalMsg := items[4].Data.(uistate.Message)
 	if finalMsg.ID != "msg-assistant-final" {
 		t.Fatalf("expected item 4 ID msg-assistant-final, got %q", finalMsg.ID)
 	}
@@ -1511,7 +1512,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 	}
 
 	lastItem := tr.Items[len(tr.Items)-1]
-	if lastItem.Kind != TranscriptKindTimeline {
+	if lastItem.Kind != uistate.TranscriptKindTimeline {
 		t.Fatalf("expected TranscriptKindTimeline, got %v", lastItem.Kind)
 	}
 
@@ -1582,11 +1583,11 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	}
 
 	userItem := tr.Items[1]
-	if userItem.Kind != TranscriptKindMessage {
+	if userItem.Kind != uistate.TranscriptKindMessage {
 		t.Fatalf("expected TranscriptKindMessage, got %v", userItem.Kind)
 	}
 
-	msg, ok := userItem.Data.(Message)
+	msg, ok := userItem.Data.(uistate.Message)
 	if !ok || msg.Role != api.RoleUser || msg.Parts[0].Text.Text != "Check what changes are in progress" {
 		t.Fatalf("unexpected flushed user message: %+v", userItem.Data)
 	}
@@ -1956,7 +1957,7 @@ func snapshotTimeline() []api.TimelineEntry {
 	}
 }
 
-func streamToolStatus(t *testing.T, uiStore *Store, want ToolStatus) {
+func streamToolStatus(t *testing.T, uiStore *Store, want uistate.ToolStatus) {
 	t.Helper()
 
 	st := uiStore.GetStream()
@@ -1987,17 +1988,17 @@ func assertNoInterruptedToolInTranscript(t *testing.T, st *Store) {
 	}
 
 	for _, item := range items {
-		if item.Kind != TranscriptKindMessage {
+		if item.Kind != uistate.TranscriptKindMessage {
 			continue
 		}
 
-		msg, ok := item.Data.(Message)
+		msg, ok := item.Data.(uistate.Message)
 		if !ok {
 			continue
 		}
 
 		for _, part := range msg.Parts {
-			if part.Tool != nil && part.Tool.Status == ToolInterrupted {
+			if part.Tool != nil && part.Tool.Status == uistate.ToolInterrupted {
 				t.Fatalf("in-flight tool call flushed to scrollback as interrupted: %+v", msg)
 			}
 		}
@@ -2022,7 +2023,7 @@ func TestLoadTimelineSnapshotKeepsInFlightToolInStream(t *testing.T) {
 	if !st.Streaming || st.Status != api.StatusExecuting {
 		t.Fatalf("expected running stream seeded from snapshot, got %+v", st)
 	}
-	streamToolStatus(t, uiStore, ToolRunning)
+	streamToolStatus(t, uiStore, uistate.ToolRunning)
 	assertNoInterruptedToolInTranscript(t, uiStore)
 }
 
@@ -2048,7 +2049,7 @@ func TestLoadTimelineSnapshotSeedsWaitingPermissionTool(t *testing.T) {
 	if !st.WaitingPermission {
 		t.Fatalf("expected waiting-permission stream, got %+v", st)
 	}
-	streamToolStatus(t, uiStore, ToolWaitingPermission)
+	streamToolStatus(t, uiStore, uistate.ToolWaitingPermission)
 	assertNoInterruptedToolInTranscript(t, uiStore)
 }
 
@@ -2285,14 +2286,14 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	var sawToolReview *api.PermissionReview
 
 	for _, item := range tr.Items {
-		if item.Kind == TranscriptKindTimeline {
+		if item.Kind == uistate.TranscriptKindTimeline {
 			if e, ok := item.Data.(api.TimelineEntry); ok && e.ID == "e-net" {
 				sawNetTimeline = true
 			}
 		}
 
-		if item.Kind == TranscriptKindMessage {
-			if m, ok := item.Data.(Message); ok {
+		if item.Kind == uistate.TranscriptKindMessage {
+			if m, ok := item.Data.(uistate.Message); ok {
 				for _, p := range m.Parts {
 					if p.Tool != nil && p.Tool.ID == "tc-1" {
 						sawToolReview = p.Tool.PermissionReview
@@ -2334,7 +2335,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	var sawLiveNet bool
 
 	for _, item := range st.GetTranscript().Items {
-		if item.Kind == TranscriptKindTimeline {
+		if item.Kind == uistate.TranscriptKindTimeline {
 			if e, ok := item.Data.(api.TimelineEntry); ok && e.ID == "e-net-live" {
 				sawLiveNet = true
 			}
@@ -2405,8 +2406,8 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	var gotPlanReview *api.PermissionReview
 
 	for _, item := range st.GetTranscript().Items {
-		if item.Kind == TranscriptKindMessage {
-			if m, ok := item.Data.(Message); ok {
+		if item.Kind == uistate.TranscriptKindMessage {
+			if m, ok := item.Data.(uistate.Message); ok {
 				for _, p := range m.Parts {
 					if p.Tool != nil && p.Tool.ID == "tc-exit-plan" {
 						gotPlanReview = p.Tool.PermissionReview
@@ -2428,7 +2429,7 @@ func TestConversationChunkFrames(t *testing.T) {
 		acc := st.newConversationAccumulator()
 		acc.frame = 25 * time.Millisecond
 		var frames []string
-		acc.hooks.onPublishStream = func(state StreamState) {
+		acc.hooks.onPublishStream = func(state uistate.StreamState) {
 			if state.Messages != nil {
 				frames = append(frames, state.Messages[0].Parts[0].Text.Text)
 			}

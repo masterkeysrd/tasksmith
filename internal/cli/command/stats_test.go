@@ -7,6 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -41,7 +42,7 @@ func TestStatsCommandArgs(t *testing.T) {
 	}
 
 	active := st.GetSlot().Active
-	if active == nil || active.Kind != store.SlotKindPicker {
+	if active == nil || active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
 

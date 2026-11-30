@@ -8,16 +8,16 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func retryCountdown(conn store.DaemonConnectionState) kitex.Node {
+func retryCountdown(conn state.DaemonConnectionState) kitex.Node {
 	return retryCountdownFC.Props(conn)
 }
 
-var retryCountdownFC = kitex.FC("DaemonRetryCountdown", func(conn store.DaemonConnectionState) kitex.Node {
+var retryCountdownFC = kitex.FC("DaemonRetryCountdown", func(conn state.DaemonConnectionState) kitex.Node {
 	now, setNow := kitex.UseState(time.Now())
 	kitex.UseInterval(func() {
 		setNow(time.Now())
@@ -31,10 +31,10 @@ var retryCountdownFC = kitex.FC("DaemonRetryCountdown", func(conn store.DaemonCo
 // DaemonAlert renders a non-blocking alert banner above the composer when the background Brain Daemon
 // is disconnected or restarting.
 var DaemonAlert = kitex.FC("DaemonAlert", func(_ kitex.NoProps) kitex.Node {
-	conn := store.UseDaemonConnection()
+	conn := state.UseDaemonConnection()
 	sheet := styles.Use(newDaemonAlertStyles)
 
-	if store.UseHasActiveSlot() {
+	if state.UseHasActiveSlot() {
 		return nil
 	}
 
@@ -46,7 +46,7 @@ var DaemonAlert = kitex.FC("DaemonAlert", func(_ kitex.NoProps) kitex.Node {
 	var detail kitex.Node
 
 	switch conn.Status {
-	case store.DaemonDisconnected:
+	case state.DaemonDisconnected:
 		container = sheet.offline
 		line1Text = "⚠ Brain Daemon is offline"
 		title = sheet.errorTitle
@@ -59,7 +59,7 @@ var DaemonAlert = kitex.FC("DaemonAlert", func(_ kitex.NoProps) kitex.Node {
 		default:
 			line2Text = "Waiting to reconnect automatically, or run /daemon restart"
 		}
-	case store.DaemonRestarting:
+	case state.DaemonRestarting:
 		container = sheet.restarting
 		line1Text = "↻ Restarting Brain Daemon..."
 		title = sheet.warningTitle

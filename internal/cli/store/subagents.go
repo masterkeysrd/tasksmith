@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // SetSubagentOpener registers a callback that opens a subagent's live view.
@@ -26,66 +27,6 @@ func (s *Store) OpenSubagent(subagentID string) {
 	if fn != nil {
 		fn(subagentID)
 	}
-}
-
-// UseSubagents subscribes a component to the active session's child subagents.
-func UseSubagents() []api.Session {
-	return UseSession(func(s SessionState) []api.Session {
-		return s.Subagents
-	})
-}
-
-// IsCommandDelegatedSubagent reports whether sub represents a user-invoked
-// delegated slash command rather than an autonomous invoke_agent subagent.
-func IsCommandDelegatedSubagent(sub api.Session) bool {
-	return sub.CommandDelegated || strings.HasPrefix(strings.TrimSpace(sub.Title), "/")
-}
-
-// UseRunningSubagents subscribes a component to the active session's running subagents.
-func UseRunningSubagents() []api.Session {
-	all := UseSubagents()
-	var running []api.Session
-
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle {
-			running = append(running, s)
-		}
-	}
-
-	return running
-}
-
-// UseRunningDelegatedSubagents subscribes a component to running delegated
-// slash-command subagents (excluding autonomous invoke_agent background workers).
-func UseRunningDelegatedSubagents() []api.Session {
-	all := UseSubagents()
-	var running []api.Session
-
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle && IsCommandDelegatedSubagent(s) {
-			running = append(running, s)
-		}
-	}
-
-	return running
-}
-
-// UseWaitingSubagents subscribes a component to the active session's subagents waiting for permission or a question.
-func UseWaitingSubagents() []api.Session {
-	all := UseSubagents()
-	var waiting []api.Session
-
-	for _, s := range all {
-		if s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion ||
-			s.Status == api.StatusWaitingPlanReview ||
-			len(s.PendingPermissions) > 0 ||
-			len(s.PendingQuestions) > 0 ||
-			len(s.PendingPlanReviews) > 0 {
-			waiting = append(waiting, s)
-		}
-	}
-
-	return waiting
 }
 
 // GetSubagents returns a snapshot of child subagents for the active session.
@@ -114,7 +55,7 @@ func (s *Store) GetRunningDelegatedSubagents() []api.Session {
 	var running []api.Session
 
 	for _, state := range all {
-		if state.Status != "" && state.Status != api.StatusIdle && IsCommandDelegatedSubagent(state) {
+		if state.Status != "" && state.Status != api.StatusIdle && uistate.IsCommandDelegatedSubagent(state) {
 			running = append(running, state)
 		}
 	}
@@ -142,7 +83,7 @@ func (s *Store) GetWaitingSubagents() []api.Session {
 
 // UpsertSubagent updates an existing child subagent in SessionState by ID, or appends it.
 func (s *Store) UpsertSubagent(sub api.Session) {
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		current := state.Subagents
 		found := false
 
@@ -199,7 +140,7 @@ func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRe
 	dec.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingPermissions in SessionState
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Subagents == nil {
 			return state
 		}
@@ -266,7 +207,7 @@ func (s *Store) SubmitSubagentQuestion(
 	resp.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingQuestions in SessionState
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Subagents == nil {
 			return state
 		}
@@ -341,7 +282,7 @@ func (s *Store) SubmitSubagentPlanReview(
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, id, api.SendRequest{PlanReview: &decision})
 		if err == nil && ctx.Err() == nil {
-			s.session.Set(func(state SessionState) SessionState {
+			s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 				if state.Subagents == nil {
 					return state
 				}
@@ -399,15 +340,15 @@ func (s *SubagentConversation) RemovePlanReview(id string) {
 // SubagentConversation maintains an isolated conversation stream for a subagent session.
 type SubagentConversation struct {
 	acc     *conversationAccumulator
-	history []Message
+	history []uistate.Message
 }
 
 // NewSubagentConversation creates an isolated accumulator for tracking a subagent session's live timeline and events.
 func (s *Store) NewSubagentConversation(sessionID string) *SubagentConversation {
 	state := &SubagentConversation{acc: s.newIsolatedConversationAccumulator(sessionID)}
-	state.acc.hooks.onTranscript = func(items ...TranscriptItem) {
+	state.acc.hooks.onTranscript = func(items ...uistate.TranscriptItem) {
 		for _, item := range items {
-			if msg, ok := item.Data.(Message); ok {
+			if msg, ok := item.Data.(uistate.Message); ok {
 				state.history = append(state.history, msg)
 			}
 		}
@@ -459,11 +400,11 @@ func (s *SubagentConversation) ApplyEvent(event api.Event) {
 }
 
 // Messages returns all projected messages (finalized history + live stream) in chronological order.
-func (s *SubagentConversation) Messages() []Message {
+func (s *SubagentConversation) Messages() []uistate.Message {
 	s.acc.mu.Lock()
 	defer s.acc.mu.Unlock()
 	history, streamMsgs := s.acc.projectLocked()
-	all := make([]Message, 0, len(s.history)+len(history)+len(streamMsgs))
+	all := make([]uistate.Message, 0, len(s.history)+len(history)+len(streamMsgs))
 	all = append(all, s.history...)
 	all = append(all, history...)
 	all = append(all, streamMsgs...)
@@ -484,15 +425,15 @@ func (s *SubagentConversation) IsStreaming() bool {
 	s.acc.mu.Lock()
 	defer s.acc.mu.Unlock()
 
-	return s.acc.status == StreamRunning ||
-		s.acc.status == StreamWaitingPermission ||
-		s.acc.status == StreamWaitingQuestion ||
-		s.acc.status == StreamWaitingPlanReview ||
+	return s.acc.status == uistate.StreamRunning ||
+		s.acc.status == uistate.StreamWaitingPermission ||
+		s.acc.status == uistate.StreamWaitingQuestion ||
+		s.acc.status == uistate.StreamWaitingPlanReview ||
 		s.acc.pendingUser != nil ||
 		(s.acc.draft >= 0 &&
-			s.acc.status != StreamIdle &&
-			s.acc.status != StreamCompleted &&
-			s.acc.status != StreamFailed)
+			s.acc.status != uistate.StreamIdle &&
+			s.acc.status != uistate.StreamCompleted &&
+			s.acc.status != uistate.StreamFailed)
 }
 
 // Todos returns a snapshot of active checklist items for the subagent.

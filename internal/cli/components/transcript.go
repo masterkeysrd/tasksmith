@@ -8,37 +8,37 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-func renderTranscriptItem(item store.TranscriptItem, _ int) kitex.Node {
+func renderTranscriptItem(item state.TranscriptItem, _ int) kitex.Node {
 	switch item.Kind {
-	case store.TranscriptKindHeader:
-		if d, ok := item.Data.(store.HeaderData); ok {
+	case state.TranscriptKindHeader:
+		if d, ok := item.Data.(state.HeaderData); ok {
 			return Header(HeaderProps{HeaderData: d})
 		}
-	case store.TranscriptKindMessage:
-		if m, ok := item.Data.(store.Message); ok {
+	case state.TranscriptKindMessage:
+		if m, ok := item.Data.(state.Message); ok {
 			return Message(MessageProps{Message: m})
 		}
-	case store.TranscriptKindTimeline:
+	case state.TranscriptKindTimeline:
 		if e, ok := item.Data.(api.TimelineEntry); ok {
 			return TimelineEvent(e)
 		}
-	case store.TranscriptKindNotice:
-		if d, ok := item.Data.(store.NoticeData); ok {
+	case state.TranscriptKindNotice:
+		if d, ok := item.Data.(state.NoticeData); ok {
 			return Notice(d)
 		}
-	case store.TranscriptKindError:
-		if d, ok := item.Data.(store.ErrorData); ok {
+	case state.TranscriptKindError:
+		if d, ok := item.Data.(state.ErrorData); ok {
 			return ErrorBanner(d)
 		}
-	case store.TranscriptKindCommand:
-		if d, ok := item.Data.(store.CommandData); ok {
+	case state.TranscriptKindCommand:
+		if d, ok := item.Data.(state.CommandData); ok {
 			return CommandOutput(d)
 		}
-	case store.TranscriptKindContextUsage:
-		if d, ok := item.Data.(store.ContextUsageData); ok {
+	case state.TranscriptKindContextUsage:
+		if d, ok := item.Data.(state.ContextUsageData); ok {
 			return ContextUsage(d)
 		}
 	default:
@@ -70,16 +70,14 @@ type transcriptResizeSnapshot struct {
 // When Frozen, the snapshot Header and items are frozen into trail.Static and flushed into scrollback.
 var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 	app := trail.UseApp()
-	liveHeader := store.UseHeaderData()
-	epoch := store.UseTranscript(func(s store.TranscriptState) int {
+	liveHeader := state.UseHeaderData()
+	epoch := state.UseTranscript(func(s state.TranscriptState) int {
 		return s.Epoch
 	})
-	frozen := store.UseTranscript(func(s store.TranscriptState) bool {
+	frozen := state.UseTranscript(func(s state.TranscriptState) bool {
 		return s.Frozen
 	})
-	items := store.UseTranscript(func(s store.TranscriptState) []store.TranscriptItem {
-		return s.Items
-	})
+	items := state.UseTranscript(state.TranscriptState.SelectItems)
 
 	width := kitex.UseViewportSize().Width
 	hasScrollback := frozen && len(items) > 0

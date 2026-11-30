@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -21,7 +22,7 @@ import (
 // OnboardingWizardProps configures the interactive onboarding wizard.
 type OnboardingWizardProps struct {
 	Client   *client.Client
-	Request  store.OnboardingRequest
+	Request  state.OnboardingRequest
 	OnFinish func(offerInit bool)
 	OnExit   func()
 }

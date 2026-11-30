@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -80,7 +80,7 @@ func subagentPalette(scheme *theme.Scheme) [8]color.Color {
 }
 
 type InvokeAgentToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func InvokeAgentToolWidget(props InvokeAgentToolWidgetProps) kitex.Node {
@@ -95,12 +95,12 @@ var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props Invok
 	input := parseToolInput[api.InvokeAgentInput](tool.Call)
 	output := parseToolOutput[api.InvokeAgentOutput](tool.Response)
 
-	isFailed := status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+	isFailed := status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.Status == "failed"
 	if isFailed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
-	isDone := status == store.ToolSucceeded || status == store.ToolFailed
+	isDone := status == state.ToolSucceeded || status == state.ToolFailed
 
 	verb := "Spawning"
 	if isDone {
@@ -150,12 +150,12 @@ func (sheet *messageToolStyles) agentStyle(name string) style.Style {
 	return sheet.agents[subagentIndex(name)]
 }
 
-func InvokeAgentToolRenderer(tool store.ToolPart) kitex.Node {
+func InvokeAgentToolRenderer(tool state.ToolPart) kitex.Node {
 	return InvokeAgentToolWidget(InvokeAgentToolWidgetProps{Tool: tool})
 }
 
 type ManageAgentsToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func ManageAgentsToolWidget(props ManageAgentsToolWidgetProps) kitex.Node {
@@ -170,10 +170,10 @@ var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props Man
 	input := parseToolInput[api.ManageAgentsInput](tool.Call)
 	output := parseToolOutput[api.ManageAgentsOutput](tool.Response)
 
-	if status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) {
-		status = store.ToolFailed
+	if status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) {
+		status = state.ToolFailed
 	}
-	isDone := status == store.ToolSucceeded || status == store.ToolFailed
+	isDone := status == state.ToolSucceeded || status == state.ToolFailed
 
 	var verb string
 	var target string
@@ -269,6 +269,6 @@ var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props Man
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func ManageAgentsToolRenderer(tool store.ToolPart) kitex.Node {
+func ManageAgentsToolRenderer(tool state.ToolPart) kitex.Node {
 	return ManageAgentsToolWidget(ManageAgentsToolWidgetProps{Tool: tool})
 }

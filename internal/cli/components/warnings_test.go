@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -38,7 +39,7 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 
 	items := first.GetTranscript().Items
 
-	want := store.CommandData{
+	want := state.CommandData{
 		Command: "/warnings",
 		Output:  "Exited /warnings command",
 	}
@@ -74,7 +75,7 @@ func TestWarningsView(t *testing.T) {
 	OpenWarnings(st)
 	OpenWarnings(st)
 
-	if q := st.GetSlot().Queue; len(q) != 1 || q[0].Kind != store.SlotKindPicker {
+	if q := st.GetSlot().Queue; len(q) != 1 || q[0].Kind != state.SlotKindPicker {
 		t.Fatalf("expected one picker after two opens, got %v", q)
 	}
 
@@ -140,11 +141,11 @@ func TestWarningsView(t *testing.T) {
 	if out := app.Press(
 		enter,
 	); !strings.Contains(out, "Source: MCP") ||
-		!strings.Contains(out, store.MCPServerWarning(auth)) {
+		!strings.Contains(out, state.MCPServerWarning(auth)) {
 		t.Fatalf("MCP details did not preserve authoritative remediation:\n%s", out)
 	}
 
-	if out := app.Press(key.Key{Code: 'r', Text: "r"}); !strings.Contains(out, store.MCPServerWarning(auth)) {
+	if out := app.Press(key.Key{Code: 'r', Text: "r"}); !strings.Contains(out, state.MCPServerWarning(auth)) {
 		t.Fatalf("unbound key should not trigger remediation or close details:\n%s", out)
 	}
 

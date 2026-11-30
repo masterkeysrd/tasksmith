@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 // ModelSwitchPromptProps configures the capability-mismatch confirmation prompt
 // shown in <Slot /> when switching models drops active session modalities.
 type ModelSwitchPromptProps struct {
-	Request  store.ModelSwitchRequest
+	Request  state.ModelSwitchRequest
 	OnForce  func()
 	OnCancel func()
 }

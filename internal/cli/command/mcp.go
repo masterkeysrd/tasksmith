@@ -14,6 +14,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -876,8 +877,8 @@ func confirmMCPSubmission(st *store.Store, target mcpTarget, suffix string) {
 		runMCPTarget(st, target, suffix)
 		return
 	}
-	st.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	st.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: mcpOptionBPrompt(st, target, suffix),
 	})
 }

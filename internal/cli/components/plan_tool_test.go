@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestPlanToolWidgets(t *testing.T) {
@@ -21,16 +21,16 @@ func TestPlanToolWidgets(t *testing.T) {
 		return strings.Join(lines, "\n")
 	}
 
-	enterRunning := store.ToolPart{
-		Status: store.ToolRunning,
+	enterRunning := state.ToolPart{
+		Status: state.ToolRunning,
 		Call:   &api.ToolCall{Name: "enter_plan_mode"},
 	}
 	if got := render(MessageTool(MessageToolProps{Tool: enterRunning})); got != "○ Entering plan mode" {
 		t.Fatalf("enter running = %q", got)
 	}
 
-	enterDone := store.ToolPart{
-		Status: store.ToolSucceeded,
+	enterDone := state.ToolPart{
+		Status: state.ToolSucceeded,
 		Call:   &api.ToolCall{Name: "enter_plan_mode"},
 		Response: &api.Message{
 			StructuredContent: json.RawMessage(`{"mode":"plan","plans_dir":"/tmp/plans","instructions":"..."}`),
@@ -40,8 +40,8 @@ func TestPlanToolWidgets(t *testing.T) {
 		t.Fatalf("enter done = %q", got)
 	}
 
-	exitApproved := store.ToolPart{
-		Status: store.ToolSucceeded,
+	exitApproved := state.ToolPart{
+		Status: state.ToolSucceeded,
 		Call:   &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
 		Response: &api.Message{
 			StructuredContent: json.RawMessage(`{"approved":true,"mode":"accept_edits","plan_path":"plans/feat.md"}`),
@@ -54,8 +54,8 @@ func TestPlanToolWidgets(t *testing.T) {
 		t.Fatalf("exit approved = %q", gotApproved)
 	}
 
-	exitKeep := store.ToolPart{
-		Status: store.ToolSucceeded,
+	exitKeep := state.ToolPart{
+		Status: state.ToolSucceeded,
 		Call:   &api.ToolCall{Name: "exit_plan_mode", Args: map[string]any{"path": "plans/feat.md"}},
 		Response: &api.Message{
 			StructuredContent: json.RawMessage(

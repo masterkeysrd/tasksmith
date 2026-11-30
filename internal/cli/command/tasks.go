@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -30,8 +31,8 @@ func (r *Registry) registerTaskCommands() {
 }
 
 func (r *Registry) handleTasks(_ []string) error {
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: TasksBrowser,
 	})
 
@@ -67,7 +68,7 @@ var tasksBrowserFC = kitex.FC("TasksBrowser", func(slotID string) kitex.Node {
 var taskDetail = kitex.FC("TaskDetail", func(id string) kitex.Node {
 	nav := flight.UseNavigation()
 
-	tasks := store.UseTasks()
+	tasks := state.UseTasks()
 	for _, task := range tasks {
 		if task.ID == id {
 			return taskOutputViewer.Props(taskOutputProps{task: task, onClose: nav.Pop})
@@ -193,7 +194,7 @@ type tasksListProps struct {
 var tasksList = kitex.FC("TasksList", func(props tasksListProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
-	tasks := store.UseTasks()
+	tasks := state.UseTasks()
 
 	title, toggleLabel := "Background Tasks", "Show all"
 	if props.showAll {

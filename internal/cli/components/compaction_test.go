@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -102,7 +103,7 @@ func TestSpinnerCompacting(t *testing.T) {
 func TestContextUsageRender(t *testing.T) {
 	st := testStore(t)
 
-	data := store.ContextUsageData{
+	data := state.ContextUsageData{
 		ModelName: "GPT-5.4 (high) · openai/gpt-5.4",
 		Context: api.ContextState{
 			UsedTokens:    109500,
@@ -158,7 +159,7 @@ func TestContextUsageRender(t *testing.T) {
 func TestContextUsageEstimatedHeader(t *testing.T) {
 	st := testStore(t)
 
-	data := store.ContextUsageData{
+	data := state.ContextUsageData{
 		ModelName: "DefaultModel",
 		Context: api.ContextState{
 			MaxTokens:   128000,

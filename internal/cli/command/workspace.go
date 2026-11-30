@@ -8,6 +8,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -66,7 +67,7 @@ func (r *Registry) handleWorkspace(args []string) error {
 		"This can invalidate the provider prompt cache. " +
 		"Previously cached input tokens may be billed at the uncached rate on the next turn."
 	picker.OnCancel = cancel
-	r.store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker, Data: picker})
+	r.store.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker, Data: picker})
 
 	return nil
 }
@@ -92,7 +93,7 @@ func workspaceHasHistory(st *store.Store) bool {
 	}
 
 	for _, item := range st.GetTranscript().Items {
-		if item.Kind == store.TranscriptKindMessage {
+		if item.Kind == state.TranscriptKindMessage {
 			return true
 		}
 	}

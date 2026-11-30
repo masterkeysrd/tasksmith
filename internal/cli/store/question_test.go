@@ -11,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestPermissionResyncReconcilesSlots(t *testing.T) {
@@ -280,7 +281,7 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		Payload: api.PlanReviewRequestedEvent{SessionID: "session", PlanReviews: []api.PlanReviewRequest{pr}},
 	})
 
-	if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != SlotKindPlanReview ||
+	if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != uistate.SlotKindPlanReview ||
 		!st.GetStream().WaitingPlanReview ||
 		st.GetStream().WaitingQuestion {
 		t.Fatalf("plan review slot/stream mismatch: slot=%+v stream=%+v", st.GetSlot().Active, st.GetStream())

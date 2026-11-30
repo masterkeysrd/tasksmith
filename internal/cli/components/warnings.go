@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -16,16 +17,16 @@ import (
 )
 
 func OpenWarnings(st *store.Store) {
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "slot-warnings",
-		Kind: store.SlotKindPicker,
+		Kind: state.SlotKindPicker,
 		Data: warningsView,
 	})
 }
 
 const warningNavigationKeys = "↑/↓, j/k, Ctrl+P/N"
 
-func warningPreview(warning store.Warning) (title, body, fix string) {
+func warningPreview(warning state.WarningItem) (title, body, fix string) {
 	message := warning.Message
 	if warning.Source == "MCP" {
 		if i := strings.LastIndex(message, " — run /mcp"); i >= 0 {
@@ -75,7 +76,7 @@ func warningPreview(warning store.Warning) (title, body, fix string) {
 }
 
 func warningPreviewOption(
-	warning store.Warning,
+	warning state.WarningItem,
 	width int,
 	selected bool,
 	sheet *warningsStyles,
@@ -117,15 +118,15 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 	st := store.Use()
 	sheet := styles.Use(newWarningsStyles)
 	window := kitex.UseViewportSize()
-	warnings := store.UseWarnings()
+	warnings := state.UseWarnings()
 	cursor := uicomponents.UseCursor(len(warnings), 0)
-	selected, setSelected := kitex.UseState(store.Warning{})
+	selected, setSelected := kitex.UseState(state.WarningItem{})
 	detail := selected()
 	inspecting := slices.Contains(warnings, detail)
 
 	kitex.UseEffect(func() {
 		if !inspecting {
-			setSelected(store.Warning{})
+			setSelected(state.WarningItem{})
 		}
 	}, inspecting)
 
@@ -156,7 +157,7 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 				{Key: warningNavigationKeys, Label: "Scroll"},
 				{Key: "esc", Label: "Back"},
 			},
-			OnClose: func() { setSelected(store.Warning{}) },
+			OnClose: func() { setSelected(state.WarningItem{}) },
 		}, kitex.Span.Style(
 			sheet.detail,
 			kitex.Text(detail.Message)))

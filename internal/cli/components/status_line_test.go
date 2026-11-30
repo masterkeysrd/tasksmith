@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -30,7 +31,7 @@ func TestDefaultStatusLine(t *testing.T) {
 	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 6)
 
 	lines := testutils.TrimmedLines(out)
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], store.DefaultHint) ||
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], state.DefaultHint) ||
 		!strings.HasSuffix(lines[0], "[accept edits]  Claude Sonnet  high  ⚠ 3 warnings") {
 		t.Fatalf("bad top row:\n%s", out)
 	}
@@ -95,9 +96,9 @@ func TestStatusLineModelProvider(t *testing.T) {
 			st.SetSession(&api.Session{Config: api.SessionConfig{Model: tc.config, Mode: api.ModeAuto}})
 			st.SetSessionModelInfo(&api.Model{ID: tc.id, Provider: tc.provider, Label: tc.label}, nil)
 			_, _ = st.ApplyStatusLine(
-				store.StatusLineConfig{
-					Rows: [][]store.StatusLineSegmentID{
-						{store.StatusLineMode, store.StatusLineModel, store.StatusLineEffort},
+				state.StatusLineConfig{
+					Rows: [][]state.StatusLineSegmentID{
+						{state.StatusLineMode, state.StatusLineModel, state.StatusLineEffort},
 					},
 					Compact: tc.compact,
 				},
@@ -118,7 +119,7 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 	st.SetMode(api.ModePlan)
 	st.SetModelInfo("TestModel", "high")
 	st.SetHint("custom picker hint")
-	st.EnqueueSlot(store.SlotItem{ID: "test", Kind: store.SlotKindPicker})
+	st.EnqueueSlot(state.SlotItem{ID: "test", Kind: state.SlotKindPicker})
 
 	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
 	if strings.Contains(out, "custom picker hint") ||
@@ -128,13 +129,13 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 	st.SetCtrlCPending(true)
 
 	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
-	if !strings.Contains(out, store.CtrlCHint) {
+	if !strings.Contains(out, state.CtrlCHint) {
 		t.Fatalf("exit confirmation must override slot hint hiding:\n%s", out)
 	}
 
 	_, _ = st.ApplyStatusLine(
-		store.StatusLineConfig{
-			Rows: [][]store.StatusLineSegmentID{nil, {store.StatusLineEffort, store.StatusLineMode}},
+		state.StatusLineConfig{
+			Rows: [][]state.StatusLineSegmentID{nil, {state.StatusLineEffort, state.StatusLineMode}},
 		},
 	)
 	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
@@ -156,7 +157,7 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 	const pickerTitle = "Warnings · 2 unresolved"
 	st.SetWorkspaceWarnings([]string{routine, security}, security)
 	_, _ = st.ApplyStatusLine(
-		store.StatusLineConfig{Rows: [][]store.StatusLineSegmentID{{store.StatusLineWarnings}}},
+		state.StatusLineConfig{Rows: [][]state.StatusLineSegmentID{{state.StatusLineWarnings}}},
 	)
 
 	app := testutils.NewApp(
@@ -216,15 +217,15 @@ func TestStatusLineQuota(t *testing.T) {
 }
 
 func TestPlanStatusRowMeasuresTerminalCells(t *testing.T) {
-	row := []store.StatusLineSegmentID{store.StatusLineHint, store.StatusLineMode, store.StatusLineWarnings}
-	fields := map[store.StatusLineSegmentID]statusField{
-		store.StatusLineHint:     {full: "開く開く開く開く"},
-		store.StatusLineMode:     {full: "[plan]"},
-		store.StatusLineWarnings: {full: "⚠ 1 warning", compact: "⚠ 1"},
+	row := []state.StatusLineSegmentID{state.StatusLineHint, state.StatusLineMode, state.StatusLineWarnings}
+	fields := map[state.StatusLineSegmentID]statusField{
+		state.StatusLineHint:     {full: "開く開く開く開く"},
+		state.StatusLineMode:     {full: "[plan]"},
+		state.StatusLineWarnings: {full: "⚠ 1 warning", compact: "⚠ 1"},
 	}
 
 	parts, gap := planStatusRow(20, false, row, fields, "")
-	if len(parts) != 3 || parts[0].text == fields[store.StatusLineHint].full || parts[2].text != "⚠ 1" {
+	if len(parts) != 3 || parts[0].text == fields[state.StatusLineHint].full || parts[2].text != "⚠ 1" {
 		t.Fatalf("expected compact warning and truncated wide hint, got %+v", parts)
 	}
 

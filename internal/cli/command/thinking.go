@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
@@ -135,7 +136,7 @@ func (r *Registry) handleBudget(args []string) error {
 
 		value := capability.Default
 		if value == "" {
-			value = store.ThinkingProviderDefault
+			value = state.ThinkingProviderDefault
 		}
 		r.store.AppendCommandOutput("/budget", "Thinking budget: "+value)
 
@@ -248,5 +249,5 @@ func thinkingState(st *store.Store, model thinkingModel) string {
 		}
 	}
 
-	return store.ThinkingProviderDefault
+	return state.ThinkingProviderDefault
 }

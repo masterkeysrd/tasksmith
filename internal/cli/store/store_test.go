@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -29,7 +30,7 @@ func TestStoreIsolation(t *testing.T) {
 			s.UpsertSubagent(api.Session{ID: name + "-child"})
 			s.StartOnboarding(name, api.WorkspaceStatus{}, false)
 			s.SetDefaultAgent(name)
-			s.EnqueueSlot(store.SlotItem{Data: name})
+			s.EnqueueSlot(state.SlotItem{Data: name})
 			s.AppendNotice(name)
 			s.SeedQueue([]api.QueueItem{{ID: name}})
 
@@ -63,7 +64,7 @@ func TestStoreIsolation(t *testing.T) {
 		}
 
 		items := s.GetTranscript().Items
-		if len(items) != 1 || items[0].Data != (store.NoticeData{Text: name}) {
+		if len(items) != 1 || items[0].Data != (state.NoticeData{Text: name}) {
 			t.Errorf("%s: transcript %v", name, items)
 		}
 
@@ -88,18 +89,18 @@ func TestStoreProviderSelectors(t *testing.T) {
 	s.AppendNotice("instance-notice")
 
 	probe := kitex.FC("StoreProbe", func(_ kitex.NoProps) kitex.Node {
-		hint := store.UseApp(func(state store.AppState) string { return state.Hint })
-		sess := store.UseSession(func(state store.SessionState) *api.Session { return state.Session })
-		queue := store.UseStream(func(state store.StreamState) []api.QueueItem {
+		hint := state.UseApp(func(state state.AppState) string { return state.Hint })
+		sess := state.UseSession(func(state state.SessionState) *api.Session { return state.Session })
+		queue := state.UseStream(func(state state.StreamState) []api.QueueItem {
 			return state.Queue
 		})
-		items := store.UseTranscript(func(state store.TranscriptState) []store.TranscriptItem { return state.Items })
+		items := state.UseTranscript(func(state state.TranscriptState) []state.TranscriptItem { return state.Items })
 
 		if sess == nil || len(queue) == 0 || len(items) == 0 {
 			return kitex.Text("missing instance state")
 		}
 
-		notice, _ := items[0].Data.(store.NoticeData)
+		notice, _ := items[0].Data.(state.NoticeData)
 		parts := []string{hint, sess.ID, queue[0].ID, notice.Text}
 
 		return kitex.Text(strings.Join(parts, " "))

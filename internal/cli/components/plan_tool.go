@@ -5,13 +5,13 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type planToolProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func enterPlanToolWidget(props planToolProps) kitex.Node {
@@ -25,9 +25,9 @@ var enterPlanToolWidgetFC = kitex.FC("EnterPlanToolWidget", func(props planToolP
 	verb := "Entering plan mode"
 
 	switch tool.Status {
-	case store.ToolSucceeded:
+	case state.ToolSucceeded:
 		verb = "Entered plan mode"
-	case store.ToolFailed:
+	case state.ToolFailed:
 		verb = "Enter plan mode"
 	}
 
@@ -77,7 +77,7 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 				subline = output.Feedback
 			}
 		}
-	} else if tool.Status == store.ToolFailed {
+	} else if tool.Status == state.ToolFailed {
 		verb = "Submit plan"
 	}
 
@@ -103,7 +103,7 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 })
 
 // PlanToolRenderer renders enter_plan_mode and exit_plan_mode tool invocations.
-func PlanToolRenderer(tool store.ToolPart) kitex.Node {
+func PlanToolRenderer(tool state.ToolPart) kitex.Node {
 	var name string
 	if tool.Call != nil {
 		name = tool.Call.Name

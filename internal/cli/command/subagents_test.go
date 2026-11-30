@@ -7,6 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -69,7 +70,7 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 		t.Fatal("expected active slot item after handleSubagents")
 	}
 
-	if active.Kind != store.SlotKindPicker {
+	if active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected SlotKindPicker, got %s", active.Kind)
 	}
 }
@@ -86,7 +87,7 @@ func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 		t.Fatal("expected active slot item after OpenSubagent")
 	}
 
-	if active.Kind != store.SlotKindPicker {
+	if active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected SlotKindPicker, got %s", active.Kind)
 	}
 

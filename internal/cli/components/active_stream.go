@@ -8,7 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -18,28 +18,22 @@ import (
 var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 	sheet := styles.Use(newActiveStreamStyles)
 
-	msgs := store.UseStream(func(s store.StreamState) []store.Message {
-		return s.Messages
-	})
-	streaming := store.UseStream(func(s store.StreamState) bool {
-		return s.Streaming
-	})
-	waitingPerm := store.UseStream(func(s store.StreamState) bool {
+	msgs := state.UseStream(state.StreamState.SelectMessages)
+	streaming := state.UseStream(state.StreamState.IsActive)
+	waitingPerm := state.UseStream(func(s state.StreamState) bool {
 		return s.WaitingPermission || s.WaitingQuestion || s.WaitingPlanReview
 	})
-	status := store.UseStream(func(s store.StreamState) api.SessionStatus {
+	status := state.UseStream(func(s state.StreamState) api.SessionStatus {
 		return s.Status
 	})
-	delegated := store.UseStream(func(s store.StreamState) bool {
+	delegated := state.UseStream(func(s state.StreamState) bool {
 		return s.Delegated
 	})
-	pendingCmd := store.UseStream(func(s store.StreamState) string {
+	pendingCmd := state.UseStream(func(s state.StreamState) string {
 		return s.PendingCommand
 	})
-	todos := store.UseStream(func(s store.StreamState) []api.TodoItem {
-		return s.Todos
-	})
-	turn := store.UseStream(func(s store.StreamState) turnStats {
+	todos := state.UseStream(state.StreamState.SelectTodos)
+	turn := state.UseStream(func(s state.StreamState) turnStats {
 		return turnStats{
 			StartedAt:  s.TurnStartedAt,
 			BaseInput:  s.BaseInput,
@@ -48,8 +42,8 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 			CallOutput: s.CallOutput,
 		}
 	})
-	totals := store.UseUsageTotals()
-	runningSubs := store.UseRunningDelegatedSubagents()
+	totals := state.UseUsageTotals()
+	runningSubs := state.UseRunningDelegatedSubagents()
 
 	streamingHint := ""
 	if streaming && !waitingPerm {
@@ -58,7 +52,7 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 			streamingHint = "subagent running • esc to cancel"
 		}
 	}
-	store.UseHint(streamingHint)
+	state.UseHint(streamingHint)
 
 	hasIncomplete := hasIncompleteTodos(todos)
 	if !streaming && len(msgs) == 0 && pendingCmd == "" && !hasIncomplete {
@@ -249,11 +243,11 @@ type turnStats struct {
 	CallOutput int64
 }
 
-func (t turnStats) input(totals store.UsageTotals) int64 {
+func (t turnStats) input(totals state.UsageTotals) int64 {
 	return max(0, totals.InputTokens-t.BaseInput) + t.CallInput
 }
 
-func (t turnStats) output(totals store.UsageTotals) int64 {
+func (t turnStats) output(totals state.UsageTotals) int64 {
 	return max(0, totals.OutputTokens-t.BaseOutput) + t.CallOutput
 }
 

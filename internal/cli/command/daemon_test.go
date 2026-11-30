@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -162,7 +163,7 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 	st := testStore(t)
 
 	// 1. Disconnected state
-	st.SetDaemonStatus(store.DaemonDisconnected)
+	st.SetDaemonStatus(state.DaemonDisconnected)
 
 	out := renderTestNode(t, st, DaemonBrowser("slot-1"))
 	if !strings.Contains(out, "Brain Daemon") {
@@ -182,7 +183,7 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 	}
 
 	// 2. Restarting state
-	st.SetDaemonStatus(store.DaemonRestarting)
+	st.SetDaemonStatus(state.DaemonRestarting)
 
 	out = renderTestNode(t, st, DaemonBrowser("slot-2"))
 	if !strings.Contains(out, "↻ Restarting...") {
@@ -232,7 +233,7 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 	}
 
 	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(store.DaemonConnected)
+	st.SetDaemonStatus(state.DaemonConnected)
 
 	app := testutils.NewApp(t, store.Provider(st, DaemonBrowser("slot-3")), 100, 40)
 
@@ -269,9 +270,9 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 	st := testStore(t)
 
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "slot-close-test",
-		Kind: store.SlotKindPicker,
+		Kind: state.SlotKindPicker,
 		Data: DaemonBrowser,
 	})
 

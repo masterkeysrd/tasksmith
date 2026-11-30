@@ -1,4 +1,4 @@
-package store
+package state
 
 import (
 	"encoding/json"
@@ -46,7 +46,7 @@ func TestValidateStatusLineConfig(t *testing.T) {
 }
 
 func TestSaveAndLoadStatusLine(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	testutils.SetupXDG(t, "tasksmith")
 	before := st.GetStatusLine()
@@ -87,7 +87,7 @@ func TestSaveAndLoadStatusLine(t *testing.T) {
 }
 
 func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	testutils.SetupXDG(t, "tasksmith")
 	before := st.GetStatusLine()

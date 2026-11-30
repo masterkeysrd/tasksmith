@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func (acc *conversationAccumulator) addMessageLocked(message api.Message) error {
@@ -76,7 +77,7 @@ func (acc *conversationAccumulator) discardDraftLocked() {
 	}
 }
 
-func (acc *conversationAccumulator) markFlushedLocked(msg Message) {
+func (acc *conversationAccumulator) markFlushedLocked(msg uistate.Message) {
 	acc.flushedIDs[msg.ID] = true
 	for _, part := range msg.Parts {
 		if tool := part.Tool; tool != nil && tool.Response != nil {
@@ -108,18 +109,18 @@ func (acc *conversationAccumulator) publishLocked() {
 		}
 	}
 
-	isStreaming := acc.status == StreamRunning || acc.status == StreamWaitingPermission ||
-		acc.status == StreamWaitingQuestion ||
-		acc.status == StreamWaitingPlanReview ||
+	isStreaming := acc.status == uistate.StreamRunning || acc.status == uistate.StreamWaitingPermission ||
+		acc.status == uistate.StreamWaitingQuestion ||
+		acc.status == uistate.StreamWaitingPlanReview ||
 		acc.pendingUser != nil ||
 		acc.pendingCommand != "" ||
 		(len(streamMsgs) > 0 &&
-			acc.status != StreamIdle &&
-			acc.status != StreamCompleted &&
-			acc.status != StreamFailed)
-	isWaiting := acc.status == StreamWaitingPermission || len(acc.permissions) > 0
-	isWaitingQuestion := acc.status == StreamWaitingQuestion || len(acc.questions) > 0
-	isWaitingPlanReview := acc.status == StreamWaitingPlanReview || len(acc.planReviews) > 0
+			acc.status != uistate.StreamIdle &&
+			acc.status != uistate.StreamCompleted &&
+			acc.status != uistate.StreamFailed)
+	isWaiting := acc.status == uistate.StreamWaitingPermission || len(acc.permissions) > 0
+	isWaitingQuestion := acc.status == uistate.StreamWaitingQuestion || len(acc.questions) > 0
+	isWaitingPlanReview := acc.status == uistate.StreamWaitingPlanReview || len(acc.planReviews) > 0
 
 	sessionStatus := acc.sessionStatus
 	if sessionStatus == "" {
@@ -159,7 +160,7 @@ func (acc *conversationAccumulator) publishLocked() {
 
 	turnStart, baseIn, baseOut, callIn, callOut := acc.turnStart,
 		acc.baseInput, acc.baseOutput, acc.callInput, acc.callOutput
-	acc.publishStream(StreamState{
+	acc.publishStream(uistate.StreamState{
 		TurnStartedAt:     turnStart,
 		BaseInput:         baseIn,
 		BaseOutput:        baseOut,
@@ -175,35 +176,41 @@ func (acc *conversationAccumulator) publishLocked() {
 		Queue:             append([]api.QueueItem(nil), acc.queue...),
 		Todos:             append([]api.TodoItem(nil), acc.todos...),
 		Delegated:         delegated,
-		TurnFailed:        acc.status == StreamFailed && acc.err != nil,
+		TurnFailed:        acc.status == uistate.StreamFailed && acc.err != nil,
 	})
 }
 
-func (acc *conversationAccumulator) projectLocked() (history []Message, streamMsgs []Message) {
-	messages := make([]Message, len(acc.messages))
-	tools := make(map[string]*ToolPart)
+func (acc *conversationAccumulator) projectLocked() (history []uistate.Message, streamMsgs []uistate.Message) {
+	messages := make([]uistate.Message, len(acc.messages))
+	tools := make(map[string]*uistate.ToolPart)
 
 	for i, record := range acc.messages {
-		message := Message{
+		message := uistate.Message{
 			ID: record.id, SourceID: record.message.ID, Role: record.message.Role,
 			CreatedAt:   record.message.CreatedAt,
-			Streaming:   record.draft && acc.status == StreamRunning && !record.done,
+			Streaming:   record.draft && acc.status == uistate.StreamRunning && !record.done,
 			Attachments: slices.Clone(record.message.Attachments),
 		}
 		if message.Role != api.RoleTool {
 			for _, block := range record.message.Content {
-				part := MessagePart{ID: record.id + ":" + strconv.Itoa(len(message.Parts))}
+				part := uistate.MessagePart{ID: record.id + ":" + strconv.Itoa(len(message.Parts))}
 
 				switch block.Type {
 				case api.BlockText:
-					part.Type, part.Text = PartText, &TextPart{Text: block.Text}
+					part.Type, part.Text = uistate.PartText, &uistate.TextPart{Text: block.Text}
 				case api.BlockReasoning:
-					part.Type, part.Thought = PartThought, &ThoughtPart{Text: block.Text, Signature: block.Signature}
+					part.Type, part.Thought = uistate.PartThought, &uistate.ThoughtPart{
+						Text:      block.Text,
+						Signature: block.Signature,
+					}
 				case api.BlockToolCall:
 					call := *block.ToolCall
 					call.Args = maps.Clone(call.Args)
 
-					part.Type, part.Tool = PartTool, &ToolPart{ID: call.ID, Call: &call}
+					part.Type, part.Tool = uistate.PartTool, &uistate.ToolPart{
+						ID:   call.ID,
+						Call: &call,
+					}
 					if call.ID != "" {
 						tools[call.ID] = part.Tool
 					}
@@ -211,7 +218,7 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 					if block.Media == nil || len(message.Attachments) > 0 {
 						continue
 					}
-					part.Type, part.Media = PartMedia, &MediaPart{
+					part.Type, part.Media = uistate.PartMedia, &uistate.MediaPart{
 						BlockType: block.Type,
 						Media:     *block.Media,
 					}
@@ -242,11 +249,11 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 			tool.Response = &response
 			tool.PermissionReview = response.PermissionReview
 		} else {
-			messages[i].Parts = []MessagePart{
+			messages[i].Parts = []uistate.MessagePart{
 				{
 					ID:   "tool:" + response.ToolCallID,
-					Type: PartTool,
-					Tool: &ToolPart{
+					Type: uistate.PartTool,
+					Tool: &uistate.ToolPart{
 						ID:               response.ToolCallID,
 						Response:         &response,
 						PermissionReview: response.PermissionReview,
@@ -270,9 +277,9 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 		}
 	}
 
-	isActive := acc.status == StreamRunning || acc.status == StreamWaitingPermission ||
-		acc.status == StreamWaitingQuestion ||
-		acc.status == StreamWaitingPlanReview
+	isActive := acc.status == uistate.StreamRunning || acc.status == uistate.StreamWaitingPermission ||
+		acc.status == uistate.StreamWaitingQuestion ||
+		acc.status == uistate.StreamWaitingPlanReview
 	mutableSuffix := false
 
 	for i, message := range messages {
@@ -295,21 +302,21 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 
 			switch {
 			case tool.Response != nil && tool.Response.IsError:
-				tool.Status = ToolFailed
+				tool.Status = uistate.ToolFailed
 			case tool.Response != nil:
-				tool.Status = ToolSucceeded
+				tool.Status = uistate.ToolSucceeded
 			case tool.Response == nil && !isActive:
-				tool.Status = ToolInterrupted
-			case acc.status == StreamFailed:
-				tool.Status = ToolInterrupted
+				tool.Status = uistate.ToolInterrupted
+			case acc.status == uistate.StreamFailed:
+				tool.Status = uistate.ToolInterrupted
 			case len(tool.Permissions) > 0:
-				tool.Status = ToolWaitingPermission
+				tool.Status = uistate.ToolWaitingPermission
 			case acc.messages[i].draft:
-				tool.Status = ToolReceiving
-			case acc.status == StreamRunning:
-				tool.Status = ToolRunning
+				tool.Status = uistate.ToolReceiving
+			case acc.status == uistate.StreamRunning:
+				tool.Status = uistate.ToolRunning
 			default:
-				tool.Status = ToolPending
+				tool.Status = uistate.ToolPending
 			}
 			mutable = mutable || (isActive && (tool.Call == nil || tool.Response == nil || len(tool.Permissions) > 0))
 		}
@@ -323,7 +330,7 @@ func (acc *conversationAccumulator) projectLocked() (history []Message, streamMs
 	}
 
 	if acc.pendingUser != nil {
-		streamMsgs = append([]Message{*acc.pendingUser}, streamMsgs...)
+		streamMsgs = append([]uistate.Message{*acc.pendingUser}, streamMsgs...)
 	}
 
 	return history, streamMsgs

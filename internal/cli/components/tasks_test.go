@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestTasksComponent(t *testing.T) {
@@ -46,7 +46,7 @@ func TestTasksComponent(t *testing.T) {
 	}
 
 	// When a slot is active, Tasks hides to avoid clutter
-	st.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+	st.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker})
 
 	got = render(Tasks())
 	if got != "" {

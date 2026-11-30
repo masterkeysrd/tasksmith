@@ -26,6 +26,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -90,7 +91,7 @@ func newMCPFixture(t *testing.T, st *store.Store, servers []api.MCPServer) *mcpF
 		t.Fatalf("client.New: %v", err)
 	}
 	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(store.DaemonConnected)
+	st.SetDaemonStatus(state.DaemonConnected)
 	// A pre-set session keeps a submitted turn from trying to create one.
 	st.SetSession(&api.Session{ID: "sess-mcp", Config: api.SessionConfig{Mode: api.ModeDefault}})
 	t.Cleanup(mcpBackground.Wait)
@@ -564,7 +565,7 @@ func TestMCPCommandArgs(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if active := st.GetSlot().Active; active == nil || active.Kind != store.SlotKindPicker {
+	if active := st.GetSlot().Active; active == nil || active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
 	st.ClearSlot()
@@ -3298,22 +3299,22 @@ func TestMCPServerCountSubtitle(t *testing.T) {
 func transcriptText(st *store.Store) string {
 	var builder strings.Builder
 
-	state := st.GetTranscript()
-	if state.Items == nil {
+	transcript := st.GetTranscript()
+	if transcript.Items == nil {
 		return ""
 	}
 
-	for _, item := range state.Items {
+	for _, item := range transcript.Items {
 		switch data := item.Data.(type) {
-		case store.ErrorData:
+		case state.ErrorData:
 			builder.WriteString(data.Title)
 			builder.WriteString(": ")
 			builder.WriteString(data.Message)
 			builder.WriteString("\n")
-		case store.NoticeData:
+		case state.NoticeData:
 			builder.WriteString(data.Text)
 			builder.WriteString("\n")
-		case store.CommandData:
+		case state.CommandData:
 			builder.WriteString(data.Command)
 			builder.WriteString(" ")
 			builder.WriteString(data.Output)
@@ -3730,9 +3731,9 @@ func mcpMountBrowser(t *testing.T, st *store.Store, props mcpBrowserProps) *test
 	if props.slotID == "" {
 		t.Fatal("a mounted browser needs the slot id it renders into")
 	}
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   props.slotID,
-		Kind: store.SlotKindPicker,
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node { return mcpBrowser.Props(props) },
 	})
 

@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -50,7 +51,7 @@ func TestSkillsCommandArgsValidation(t *testing.T) {
 	}
 
 	st := uiStore.GetSlot()
-	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
+	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
 }

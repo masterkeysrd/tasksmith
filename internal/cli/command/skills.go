@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -35,8 +36,8 @@ func (r *Registry) handleSkills(args []string) error {
 			strings.TrimPrefix(args[0], "/"),
 		)
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: SkillsBrowser,
 	})
 
@@ -259,7 +260,7 @@ type resourceDetailProps struct{ slotID, name string }
 var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node {
 	nav := flight.UseNavigation()
 
-	for _, sk := range store.UseWorkspace(selectSkills) {
+	for _, sk := range state.UseWorkspace(state.WorkspaceState.SelectSkills) {
 		if sk.Name == p.name {
 			return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
 		}
@@ -267,8 +268,6 @@ var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node
 
 	return missingResource.Props("Skill")
 })
-
-func selectSkills(s store.WorkspaceState) []api.Skill { return s.Skills }
 
 func skillOptions(records []api.Skill) []uicomponents.Option {
 	if records == nil {
@@ -295,7 +294,7 @@ func SkillsBrowser(slotID string) kitex.Node {
 
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	records := store.UseWorkspace(selectSkills)
+	records := state.UseWorkspace(state.WorkspaceState.SelectSkills)
 	reload, onReload := useWorkspaceReload("skills", nil)
 	c := st.Client()
 	kitex.UseAsyncEffect(func(ctx context.Context) {

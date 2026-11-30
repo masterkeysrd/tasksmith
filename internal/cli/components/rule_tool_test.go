@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestLoadRuleToolWidget(t *testing.T) {
@@ -29,34 +29,34 @@ func TestLoadRuleToolWidget(t *testing.T) {
 
 	for _, tc := range []struct {
 		name      string
-		tool      store.ToolPart
+		tool      state.ToolPart
 		want      string
 		forbidden []string
 	}{
-		{"receiving", store.ToolPart{Call: call, Status: store.ToolReceiving}, "○ Loading Rule go-error-handling", nil},
-		{"pending", store.ToolPart{Call: call, Status: store.ToolPending}, "○ Loading Rule go-error-handling", nil},
-		{"running", store.ToolPart{Call: call, Status: store.ToolRunning}, "○ Loading Rule go-error-handling", nil},
+		{"receiving", state.ToolPart{Call: call, Status: state.ToolReceiving}, "○ Loading Rule go-error-handling", nil},
+		{"pending", state.ToolPart{Call: call, Status: state.ToolPending}, "○ Loading Rule go-error-handling", nil},
+		{"running", state.ToolPart{Call: call, Status: state.ToolRunning}, "○ Loading Rule go-error-handling", nil},
 		{
 			"waiting",
-			store.ToolPart{Call: call, Status: store.ToolWaitingPermission},
+			state.ToolPart{Call: call, Status: state.ToolWaitingPermission},
 			"○ Loading Rule go-error-handling (waiting for permission)",
 			nil,
 		},
 		{
 			"interrupted",
-			store.ToolPart{Call: call, Status: store.ToolInterrupted},
+			state.ToolPart{Call: call, Status: state.ToolInterrupted},
 			"○ Loading Rule go-error-handling (interrupted)",
 			nil,
 		},
 		{
 			"succeeded",
-			store.ToolPart{Call: call, Response: response, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: response, Status: state.ToolSucceeded},
 			"● Loaded Rule go-error-handling",
 			[]string{".agents/", "secret-instructions"},
 		},
 		{
 			"truncated",
-			store.ToolPart{
+			state.ToolPart{
 				Call: call,
 				Response: &api.Message{
 					Name: "load_rule",
@@ -64,41 +64,41 @@ func TestLoadRuleToolWidget(t *testing.T) {
 						`{"rule":"go-error-handling","instructions":"head","truncated":true}`,
 					),
 				},
-				Status: store.ToolSucceeded,
+				Status: state.ToolSucceeded,
 			},
 			"● Loaded Rule go-error-handling\n  ⎿  ⚠ Rule exceeds size limit (500 lines / 32 KB) and was truncated",
 			nil,
 		},
 		{
 			"failed",
-			store.ToolPart{Call: call, Response: failure, Status: store.ToolFailed},
+			state.ToolPart{Call: call, Response: failure, Status: state.ToolFailed},
 			"● Failed to load Rule go-error-handling\n  ⎿  ✗ rule is not accessible",
 			[]string{"additional details"},
 		},
 		{
 			"error response",
-			store.ToolPart{Call: call, Response: failure, Status: store.ToolSucceeded},
+			state.ToolPart{Call: call, Response: failure, Status: state.ToolSucceeded},
 			"● Failed to load Rule go-error-handling\n  ⎿  ✗ rule is not accessible",
 			nil,
 		},
 		{
 			"missing name",
-			store.ToolPart{Call: &api.ToolCall{Name: "load_rule"}, Status: store.ToolRunning},
+			state.ToolPart{Call: &api.ToolCall{Name: "load_rule"}, Status: state.ToolRunning},
 			"○ Loading Rule",
 			nil,
 		},
 		{
 			"response only",
-			store.ToolPart{Response: response, Status: store.ToolSucceeded},
+			state.ToolPart{Response: response, Status: state.ToolSucceeded},
 			"● Loaded Rule go-error-handling",
 			nil,
 		},
 		{
 			"malformed output",
-			store.ToolPart{
+			state.ToolPart{
 				Call:     call,
 				Response: &api.Message{Name: "load_rule", StructuredContent: []byte(`{`)},
-				Status:   store.ToolSucceeded,
+				Status:   state.ToolSucceeded,
 			},
 			"● Loaded Rule go-error-handling",
 			nil,
@@ -129,9 +129,9 @@ func TestLoadRuleToolWidget(t *testing.T) {
 
 func TestLoadRuleToolWidgetNarrow(t *testing.T) {
 	render := renderComponent(t, testStore(t), 28)
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		Call:   &api.ToolCall{Name: "load_rule", Args: map[string]any{"rule": "a-very-long-rule-name-for-testing"}},
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 	}
 
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
@@ -143,17 +143,17 @@ func TestLoadRuleToolWidgetNarrow(t *testing.T) {
 
 func TestLoadRuleToolInTranscript(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
-	tool := &store.ToolPart{
+	tool := &state.ToolPart{
 		Call: &api.ToolCall{Name: "load_rule", Args: map[string]any{"rule": "go-error-handling"}},
 		Response: &api.Message{
 			Name:              "load_rule",
 			StructuredContent: []byte(`{"rule":"go-error-handling","instructions":"hidden"}`),
 		},
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 	}
-	item := store.TranscriptItem{Kind: store.TranscriptKindMessage, Data: store.Message{
+	item := state.TranscriptItem{Kind: state.TranscriptKindMessage, Data: state.Message{
 		ID: "assistant", Role: api.RoleAssistant,
-		Parts: []store.MessagePart{{ID: "rule", Type: store.PartTool, Tool: tool}},
+		Parts: []state.MessagePart{{ID: "rule", Type: state.PartTool, Tool: tool}},
 	}}
 
 	got := render(renderTranscriptItem(item, 0))

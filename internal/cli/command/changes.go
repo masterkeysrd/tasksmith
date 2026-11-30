@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -40,8 +41,8 @@ func (r *Registry) handleChanges(_ []string) error {
 		return nil
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: ChangesBrowser,
 	})
 
@@ -195,13 +196,7 @@ func ChangesBrowser(slotID string) kitex.Node {
 
 var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	sessID := store.UseSession(func(s store.SessionState) string {
-		if s.Session != nil {
-			return s.Session.ID
-		}
-
-		return ""
-	})
+	sessID := state.UseSession(state.SessionState.SessionID)
 	c := st.Client()
 	changesQuery := queries.UseChanges(sessID)
 	revert := queries.UseRevertChange(sessID, func(err error) {

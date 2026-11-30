@@ -6,7 +6,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -53,7 +53,7 @@ func newQuestionToolStyles(s *theme.Scheme) *questionToolStyles {
 }
 
 type questionToolProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func questionToolWidget(props questionToolProps) kitex.Node {
@@ -101,7 +101,7 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 
 	if tool.Response != nil && tool.Response.IsError {
 		heading = "Unable to ask questions:"
-	} else if !answered && tool.Status == store.ToolInterrupted {
+	} else if !answered && tool.Status == state.ToolInterrupted {
 		heading = "Questions interrupted:"
 	}
 
@@ -144,6 +144,6 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 	return kitex.Box.Style(sheet.Column, children...)
 })
 
-func QuestionToolRenderer(tool store.ToolPart) kitex.Node {
+func QuestionToolRenderer(tool state.ToolPart) kitex.Node {
 	return questionToolWidget(questionToolProps{Tool: tool})
 }

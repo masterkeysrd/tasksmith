@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func (acc *conversationAccumulator) applyEvent(event api.Event) {
@@ -28,7 +29,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		if ok && acc.sessionID != "" && p.SessionID != acc.sessionID {
 			return
 		}
-		acc.status = StreamRunning
+		acc.status = uistate.StreamRunning
 		acc.sessionStatus = api.StatusCompacting
 		acc.publishLocked()
 
@@ -103,15 +104,15 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.sessionStatus = p.Status
 		switch p.Status {
 		case api.StatusWaitingPermission:
-			acc.status = StreamWaitingPermission
+			acc.status = uistate.StreamWaitingPermission
 		case api.StatusWaitingQuestion:
-			acc.status = StreamWaitingQuestion
+			acc.status = uistate.StreamWaitingQuestion
 		case api.StatusWaitingPlanReview:
-			acc.status = StreamWaitingPlanReview
+			acc.status = uistate.StreamWaitingPlanReview
 		case api.StatusIdle:
-			acc.status = StreamIdle
+			acc.status = uistate.StreamIdle
 		default:
-			acc.status = StreamRunning
+			acc.status = uistate.StreamRunning
 			acc.markParentTurnLocked()
 		}
 		acc.publishLocked()
@@ -137,7 +138,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			}
 
 			if p.Entry.Kind == api.TimelineKindInterrupted {
-				acc.status = StreamIdle
+				acc.status = uistate.StreamIdle
 				acc.sessionStatus = api.StatusIdle
 				acc.err = nil
 				acc.pendingUser = nil
@@ -182,13 +183,13 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 					})
 					acc.removeSlot(permSlotID(reqID))
 
-					if len(acc.permissions) == 0 && acc.status == StreamWaitingPermission {
+					if len(acc.permissions) == 0 && acc.status == uistate.StreamWaitingPermission {
 						if len(acc.questions) > 0 {
-							acc.status, acc.sessionStatus = StreamWaitingQuestion, api.StatusWaitingQuestion
+							acc.status, acc.sessionStatus = uistate.StreamWaitingQuestion, api.StatusWaitingQuestion
 						} else if len(acc.planReviews) > 0 {
-							acc.status, acc.sessionStatus = StreamWaitingPlanReview, api.StatusWaitingPlanReview
+							acc.status, acc.sessionStatus = uistate.StreamWaitingPlanReview, api.StatusWaitingPlanReview
 						} else {
-							acc.status = StreamRunning
+							acc.status = uistate.StreamRunning
 						}
 					}
 					acc.publishLocked()
@@ -228,8 +229,8 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			// A delegated command echoes its invocation after the turn that carried
 			// it may already have ended, so a late confirmation must not restart the
 			// spinner or discard the turn's outcome.
-			if acc.status != StreamCompleted && acc.status != StreamFailed {
-				acc.status, acc.err = StreamRunning, nil
+			if acc.status != uistate.StreamCompleted && acc.status != uistate.StreamFailed {
+				acc.status, acc.err = uistate.StreamRunning, nil
 				acc.sessionStatus = api.StatusThinking
 			}
 		} else if msg.Role == api.RoleAssistant {
@@ -250,8 +251,8 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			acc.markParentTurnLocked()
 
 			acc.sessionStatus = api.StatusThinking
-			if acc.status == StreamWaitingPermission && len(acc.permissions) == 0 {
-				acc.status = StreamRunning
+			if acc.status == uistate.StreamWaitingPermission && len(acc.permissions) == 0 {
+				acc.status = uistate.StreamRunning
 			}
 		}
 		acc.publishLocked()
@@ -277,7 +278,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			// Each chunk carries the call's cumulative usage, so it replaces the last value.
 			acc.callInput, acc.callOutput = int64(p.Chunk.Usage.Input), int64(p.Chunk.Usage.Output)
 		}
-		acc.status, acc.err = StreamRunning, nil
+		acc.status, acc.err = uistate.StreamRunning, nil
 		hasGenerating := false
 		hasThinking := false
 
@@ -316,7 +317,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 
 		_ = acc.addPermissionsLocked(p.Permissions)
 		if len(acc.permissions) > 0 {
-			acc.status, acc.err = StreamWaitingPermission, nil
+			acc.status, acc.err = uistate.StreamWaitingPermission, nil
 			acc.sessionStatus = api.StatusWaitingPermission
 		}
 		acc.publishLocked()
@@ -329,7 +330,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.addQuestionsLocked(p.Questions)
 
 		if len(acc.questions) > 0 && len(acc.permissions) == 0 {
-			acc.status, acc.err = StreamWaitingQuestion, nil
+			acc.status, acc.err = uistate.StreamWaitingQuestion, nil
 			acc.sessionStatus = api.StatusWaitingQuestion
 		}
 		acc.publishLocked()
@@ -342,7 +343,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		acc.addPlanReviewsLocked(p.PlanReviews)
 
 		if len(acc.planReviews) > 0 && len(acc.permissions) == 0 && len(acc.questions) == 0 {
-			acc.status, acc.err = StreamWaitingPlanReview, nil
+			acc.status, acc.err = uistate.StreamWaitingPlanReview, nil
 			acc.sessionStatus = api.StatusWaitingPlanReview
 		}
 		acc.publishLocked()
@@ -386,7 +387,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			return item.ID == p.ID
 		})
 		acc.markParentTurnLocked()
-		acc.status = StreamRunning
+		acc.status = uistate.StreamRunning
 		acc.sessionStatus = api.StatusExecuting
 		acc.pendingCommandID = p.ID
 		acc.pendingCommand = p.Command
@@ -415,7 +416,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		}
 		acc.pendingCommand = ""
 		acc.pendingCommandID = ""
-		acc.status, acc.err = StreamCompleted, nil
+		acc.status, acc.err = uistate.StreamCompleted, nil
 		acc.sessionStatus = api.StatusIdle
 		acc.resolvePendingUserLocked()
 		acc.discardDraftLocked()
@@ -435,7 +436,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		}
 		acc.pendingCommand = ""
 		acc.pendingCommandID = ""
-		acc.status = StreamFailed
+		acc.status = uistate.StreamFailed
 		acc.sessionStatus = api.StatusIdle
 		acc.resolvePendingUserLocked()
 
@@ -462,10 +463,10 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 
 		if p.Code == api.ErrCodeProviderAuthExpired {
 			if prov := strings.TrimSpace(p.Provider); prov != "" {
-				acc.enqueueSlot(SlotItem{
+				acc.enqueueSlot(uistate.SlotItem{
 					ID:   "reauth-" + prov,
-					Kind: SlotKindProviderReauth,
-					Data: ProviderReauthRequest{
+					Kind: uistate.SlotKindProviderReauth,
+					Data: uistate.ProviderReauthRequest{
 						Provider: prov,
 						Message:  p.Error,
 					},

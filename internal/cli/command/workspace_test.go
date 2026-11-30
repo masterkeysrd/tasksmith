@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -66,11 +67,11 @@ func TestWorkspaceReloadWithoutClient(t *testing.T) {
 	}
 
 	last := items[len(items)-1]
-	if last.Kind != store.TranscriptKindError {
+	if last.Kind != state.TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
 	}
 
-	if d, ok := last.Data.(store.ErrorData); !ok || !strings.Contains(d.Message, "Client unavailable") {
+	if d, ok := last.Data.(state.ErrorData); !ok || !strings.Contains(d.Message, "Client unavailable") {
 		t.Fatalf("expected 'Client unavailable' error, got %+v", last.Data)
 	}
 }
@@ -92,7 +93,7 @@ func TestWorkspaceNoArgReloads(t *testing.T) {
 	}
 
 	last := items[len(items)-1]
-	if last.Kind != store.TranscriptKindError {
+	if last.Kind != state.TranscriptKindError {
 		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
 	}
 }
@@ -155,7 +156,7 @@ func TestWorkspaceImmediateReload(t *testing.T) {
 					},
 				)
 			default:
-				st.AppendMessage(store.Message{ID: "first"})
+				st.AppendMessage(state.Message{ID: "first"})
 			}
 			st.AppendNotice("Local notice")
 
@@ -181,7 +182,7 @@ func TestWorkspaceReloadConfirmation(t *testing.T) {
 					},
 				)
 			} else {
-				st.AppendMessage(store.Message{ID: "first"})
+				st.AppendMessage(state.Message{ID: "first"})
 			}
 
 			if err := NewRegistry(st).Execute("/ws"); err != nil {

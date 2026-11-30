@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestRulesCommandArgsValidation(t *testing.T) {
@@ -44,7 +44,7 @@ func TestRulesCommandArgsValidation(t *testing.T) {
 	}
 
 	st := uiStore.GetSlot()
-	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
+	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
 }
@@ -297,15 +297,15 @@ func TestRegisterRuleResourceDoesNotOverwriteBuiltinRules(t *testing.T) {
 }
 
 // loadRuleToolPart builds a finalized load_rule tool part for session tests.
-func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) store.MessagePart {
+func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) state.MessagePart {
 	t.Helper()
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:   id,
 		Call: &api.ToolCall{ID: id + "-call", Name: "load_rule", Args: map[string]any{"rule": ruleName}},
 	}
 	if succeeded {
-		tool.Status = store.ToolSucceeded
+		tool.Status = state.ToolSucceeded
 
 		out, err := json.Marshal(api.LoadRuleOutput{Rule: ruleName, Instructions: "do the thing"})
 		if err != nil {
@@ -313,18 +313,18 @@ func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) store.M
 		}
 		tool.Response = &api.Message{ID: id + "-res", StructuredContent: out}
 	} else {
-		tool.Status = store.ToolFailed
+		tool.Status = state.ToolFailed
 		tool.Response = &api.Message{ID: id + "-res", IsError: true}
 	}
 
-	return store.MessagePart{ID: id, Type: store.PartTool, Tool: &tool}
+	return state.MessagePart{ID: id, Type: state.PartTool, Tool: &tool}
 }
 
 func TestLoadedRuleNamesFromSession(t *testing.T) {
-	items := []store.TranscriptItem{
+	items := []state.TranscriptItem{
 		{
 			ID:   "rule-1",
-			Kind: store.TranscriptKindTimeline,
+			Kind: state.TranscriptKindTimeline,
 			Data: api.TimelineEntry{
 				Kind: api.TimelineKindRule,
 				Rule: &api.RuleRecord{Rule: "Go-Globs", Trigger: "glob", Matched: "main.go"},
@@ -332,25 +332,25 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 		},
 		{
 			ID:   "msg-1",
-			Kind: store.TranscriptKindMessage,
-			Data: store.Message{
+			Kind: state.TranscriptKindMessage,
+			Data: state.Message{
 				ID:    "m1",
-				Parts: []store.MessagePart{loadRuleToolPart(t, "lr-ok", "security-audit", true)},
+				Parts: []state.MessagePart{loadRuleToolPart(t, "lr-ok", "security-audit", true)},
 			},
 		},
 		{
 			ID:   "msg-2",
-			Kind: store.TranscriptKindTimeline,
+			Kind: state.TranscriptKindTimeline,
 			Data: api.TimelineEntry{Kind: api.TimelineKindRule},
 		},
 		{
 			ID:   "msg-3",
-			Kind: store.TranscriptKindNotice,
-			Data: store.NoticeData{Text: "unrelated"},
+			Kind: state.TranscriptKindNotice,
+			Data: state.NoticeData{Text: "unrelated"},
 		},
 	}
-	messages := []store.Message{
-		{ID: "stream-1", Parts: []store.MessagePart{loadRuleToolPart(t, "lr-fail", "broken-rule", false)}},
+	messages := []state.Message{
+		{ID: "stream-1", Parts: []state.MessagePart{loadRuleToolPart(t, "lr-fail", "broken-rule", false)}},
 	}
 
 	loaded := loadedRuleNamesFromSession(items, messages)
@@ -393,9 +393,9 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 			Triggers:    api.RuleTriggers{Keywords: []string{"nothing"}},
 		},
 	})
-	st.ResetTranscript(store.TranscriptItem{
+	st.ResetTranscript(state.TranscriptItem{
 		ID:   "rule-entry",
-		Kind: store.TranscriptKindTimeline,
+		Kind: state.TranscriptKindTimeline,
 		Data: api.TimelineEntry{
 			Kind: api.TimelineKindRule,
 			Rule: &api.RuleRecord{Rule: "go-globs", Trigger: "glob", Matched: "main.go"},

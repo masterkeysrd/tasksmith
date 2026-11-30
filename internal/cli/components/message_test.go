@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -24,14 +25,14 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 		t.Run(string(test.role), func(t *testing.T) {
 			render := renderComponent(t, testStore(t), 100)
 
-			message := store.Message{
+			message := state.Message{
 				ID:   "message",
 				Role: test.role,
-				Parts: []store.MessagePart{
+				Parts: []state.MessagePart{
 					{
 						ID:   "text",
-						Type: store.PartText,
-						Text: &store.TextPart{Text: "Keep **this** literal."},
+						Type: state.PartText,
+						Text: &state.TextPart{Text: "Keep **this** literal."},
 					},
 				},
 			}
@@ -44,28 +45,28 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 
 func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
-	message := store.Message{
+	message := state.Message{
 		ID:   "assistant",
 		Role: api.RoleAssistant,
-		Parts: []store.MessagePart{
+		Parts: []state.MessagePart{
 			{
 				ID:   "text-1",
-				Type: store.PartText,
-				Text: &store.TextPart{Text: "**Before** the tool."},
+				Type: state.PartText,
+				Text: &state.TextPart{Text: "**Before** the tool."},
 			},
 			{
 				ID:   "tool",
-				Type: store.PartTool,
-				Tool: &store.ToolPart{
+				Type: state.PartTool,
+				Tool: &state.ToolPart{
 					ID:     "call",
-					Status: store.ToolRunning,
+					Status: state.ToolRunning,
 					Call:   &api.ToolCall{ID: "call", Name: "view", Args: map[string]any{"path": "file.go"}},
 				},
 			},
 			{
 				ID:   "thought",
-				Type: store.PartThought,
-				Thought: &store.ThoughtPart{
+				Type: state.PartThought,
+				Thought: &state.ThoughtPart{
 					Text:      "Checking the output",
 					Streaming: true,
 					Signature: "not visible",
@@ -73,8 +74,8 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 			},
 			{
 				ID:   "text-2",
-				Type: store.PartText,
-				Text: &store.TextPart{Text: "After the tool."},
+				Type: state.PartText,
+				Text: &state.TextPart{Text: "After the tool."},
 			},
 		},
 	}
@@ -117,9 +118,9 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Custom tool running
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "custom-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "custom-1",
 			Name: "custom_deploy",
@@ -133,7 +134,7 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 	}
 
 	// Custom tool succeeded
-	tool.Status = store.ToolSucceeded
+	tool.Status = state.ToolSucceeded
 	tool.Response = &api.Message{
 		ID:         "resp-1",
 		Role:       api.RoleTool,
@@ -152,10 +153,10 @@ func TestWarningNoticeStyle(t *testing.T) {
 
 	for _, tc := range []struct {
 		name     string
-		severity store.NoticeSeverity
+		severity state.NoticeSeverity
 		border   bool
 	}{
-		{name: "warning", severity: store.NoticeSeverityWarning, border: true},
+		{name: "warning", severity: state.NoticeSeverityWarning, border: true},
 		{name: "notice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,7 +165,7 @@ func TestWarningNoticeStyle(t *testing.T) {
 			container := element.NewBox(env.Document())
 			env.Mount(container)
 			kitex.Render(
-				store.Provider(st, Notice(store.NoticeData{Text: "Warning: example", Severity: tc.severity})),
+				store.Provider(st, Notice(state.NoticeData{Text: "Warning: example", Severity: tc.severity})),
 				container,
 			)
 			env.Flush()
@@ -199,9 +200,9 @@ func TestWarningNoticeWraps(t *testing.T) {
 
 	got := render(
 		Notice(
-			store.NoticeData{
+			state.NoticeData{
 				Text:     "Warning: temperature is unsupported by this model",
-				Severity: store.NoticeSeverityWarning,
+				Severity: state.NoticeSeverityWarning,
 			},
 		),
 	)
@@ -220,19 +221,19 @@ func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Notice
-	got := render(Notice(store.NoticeData{Text: "Switched workspace"}))
+	got := render(Notice(state.NoticeData{Text: "Switched workspace"}))
 	if !strings.Contains(got, "Switched workspace") {
 		t.Fatalf("unexpected notice output: %q", got)
 	}
 
 	// ErrorBanner
-	got = render(ErrorBanner(store.ErrorData{Title: "Failure", Message: "Something broke"}))
+	got = render(ErrorBanner(state.ErrorData{Title: "Failure", Message: "Something broke"}))
 	if !strings.Contains(got, "Failure: Something broke") {
 		t.Fatalf("unexpected error banner output: %q", got)
 	}
 
 	// CommandOutput
-	got = render(CommandOutput(store.CommandData{Command: "/mode", Output: "Switched to plan"}))
+	got = render(CommandOutput(state.CommandData{Command: "/mode", Output: "Switched to plan"}))
 	if !strings.Contains(got, "> /mode") || !strings.Contains(got, "⎿") || !strings.Contains(got, "Switched to plan") {
 		t.Fatalf("unexpected command output: %q", got)
 	}
@@ -275,9 +276,9 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "view-1",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "view-1",
 			Name: "view",
@@ -331,9 +332,9 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 
 func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 	// 1. Running state with recursive=true
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "ls-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "ls-1",
 			Name: "ls",
@@ -358,9 +359,9 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "ls-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "ls-2",
 			Name: "ls",
@@ -391,9 +392,9 @@ func TestGlobToolWidget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "glob-1",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "glob-1",
 			Name: "glob",
@@ -436,9 +437,9 @@ func TestGrepToolWidget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "grep-1",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "grep-1",
 			Name: "grep",
@@ -471,9 +472,9 @@ func TestGrepToolWidget(t *testing.T) {
 }
 
 func TestFailedToolCallErrorSubline(t *testing.T) {
-	tool := store.ToolPart{
+	tool := state.ToolPart{
 		ID:     "view-fail",
-		Status: store.ToolFailed,
+		Status: state.ToolFailed,
 		Call: &api.ToolCall{
 			ID:   "view-fail",
 			Name: "view",
@@ -510,9 +511,9 @@ func TestWriteToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "write-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "write-1",
 			Name: "write",
@@ -532,9 +533,9 @@ func TestWriteToolWidget(t *testing.T) {
 		Deletions: 3,
 	}
 	outData, _ := json.Marshal(out)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "write-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-w",
@@ -573,9 +574,9 @@ func TestEditToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "edit-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "edit-1",
 			Name: "edit",
@@ -596,9 +597,9 @@ func TestEditToolWidget(t *testing.T) {
 		Deletions:    2,
 	}
 	outData, _ := json.Marshal(outSingle)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "edit-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-e",
@@ -646,9 +647,9 @@ func TestRemoveToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "rm-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "rm-1",
 			Name: "remove",
@@ -667,9 +668,9 @@ func TestRemoveToolWidget(t *testing.T) {
 		Deletions: 25,
 	}
 	outData, _ := json.Marshal(out)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "rm-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-rm",
@@ -690,9 +691,9 @@ func TestBashToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running with Description and Dir
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "bash-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "bash-1",
 			Name: "bash",
@@ -720,9 +721,9 @@ func TestBashToolWidget(t *testing.T) {
 		Status:     "completed",
 	}
 	outData, _ := json.Marshal(outSucc)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "bash-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-b",
@@ -764,9 +765,9 @@ func TestBashToolWidget(t *testing.T) {
 	}
 
 	// Multi-line description and command sanitization
-	toolMultiline := store.ToolPart{
+	toolMultiline := state.ToolPart{
 		ID:     "bash-3",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "bash-3",
 			Name: "bash",
@@ -791,9 +792,9 @@ func TestWebFetchToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "wf-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "wf-1",
 			Name: "web_fetch",
@@ -813,9 +814,9 @@ func TestWebFetchToolWidget(t *testing.T) {
 		ContentType: "application/json",
 	}
 	outData, _ := json.Marshal(out)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "wf-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-wf",
@@ -866,9 +867,9 @@ func TestWebSearchToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "ws-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "ws-1",
 			Name: "web_search",
@@ -894,9 +895,9 @@ func TestWebSearchToolWidget(t *testing.T) {
 		},
 	}
 	outData, _ := json.Marshal(out)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "ws-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-ws",
@@ -922,9 +923,9 @@ func TestWebSearchToolWidget(t *testing.T) {
 	}
 
 	// Failed call renders with the normalized output query
-	failed := store.ToolPart{
+	failed := state.ToolPart{
 		ID:     "ws-3",
-		Status: store.ToolFailed,
+		Status: state.ToolFailed,
 		Call: &api.ToolCall{
 			ID:   "ws-3",
 			Name: "web_search",
@@ -949,9 +950,9 @@ func TestDownloadToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Running
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "dl-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "dl-1",
 			Name: "download",
@@ -970,9 +971,9 @@ func TestDownloadToolWidget(t *testing.T) {
 		BytesWritten: 2 * 1024 * 1024,
 	}
 	outData, _ := json.Marshal(out)
-	toolSucceeded := store.ToolPart{
+	toolSucceeded := state.ToolPart{
 		ID:     "dl-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call:   toolRunning.Call,
 		Response: &api.Message{
 			ID:                "resp-dl",
@@ -993,9 +994,9 @@ func TestTasksToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Action "list" - running & succeeded
-	toolList := store.ToolPart{
+	toolList := state.ToolPart{
 		ID:     "tasks-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "tasks-1",
 			Name: "tasks",
@@ -1010,7 +1011,7 @@ func TestTasksToolWidget(t *testing.T) {
 
 	outList := api.TasksOutput{Tasks: make([]api.TasksTask, 3)}
 	outData, _ := json.Marshal(outList)
-	toolList.Status = store.ToolSucceeded
+	toolList.Status = state.ToolSucceeded
 	toolList.Response = &api.Message{
 		ID:                "resp-t-1",
 		Role:              api.RoleTool,
@@ -1025,9 +1026,9 @@ func TestTasksToolWidget(t *testing.T) {
 	}
 
 	// Action "status"
-	toolStatus := store.ToolPart{
+	toolStatus := state.ToolPart{
 		ID:     "tasks-2",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tasks-2",
 			Name: "tasks",
@@ -1048,9 +1049,9 @@ func TestTasksToolWidget(t *testing.T) {
 	}
 
 	// Action "kill"
-	toolKill := store.ToolPart{
+	toolKill := state.ToolPart{
 		ID:     "tasks-3",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tasks-3",
 			Name: "tasks",
@@ -1071,9 +1072,9 @@ func TestTasksToolWidget(t *testing.T) {
 	}
 
 	// Action "send_input"
-	toolInput := store.ToolPart{
+	toolInput := state.ToolPart{
 		ID:     "tasks-4",
-		Status: store.ToolSucceeded,
+		Status: state.ToolSucceeded,
 		Call: &api.ToolCall{
 			ID:   "tasks-4",
 			Name: "tasks",
@@ -1097,9 +1098,9 @@ func TestTodosToolWidget(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// 1. Running state
-	toolRunning := store.ToolPart{
+	toolRunning := state.ToolPart{
 		ID:     "todos-1",
-		Status: store.ToolRunning,
+		Status: state.ToolRunning,
 		Call: &api.ToolCall{
 			ID:   "todos-1",
 			Name: "todos",
@@ -1126,7 +1127,7 @@ func TestTodosToolWidget(t *testing.T) {
 		Pending:    1,
 	}
 	outData, _ := json.Marshal(out)
-	toolRunning.Status = store.ToolSucceeded
+	toolRunning.Status = state.ToolSucceeded
 	toolRunning.Response = &api.Message{
 		ID:                "resp-todos-1",
 		Role:              api.RoleTool,
@@ -1215,14 +1216,14 @@ func TestTimelineEventBashCommand(t *testing.T) {
 
 func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
-	msg := store.Message{
+	msg := state.Message{
 		ID:   "user-with-atts",
 		Role: api.RoleUser,
-		Parts: []store.MessagePart{
+		Parts: []state.MessagePart{
 			{
 				ID:   "text-1",
-				Type: store.PartText,
-				Text: &store.TextPart{Text: "Inspect @composer.go please"},
+				Type: state.PartText,
+				Text: &state.TextPart{Text: "Inspect @composer.go please"},
 			},
 		},
 		Attachments: []api.Attachment{

@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -22,7 +23,7 @@ func TestShellSurfaces(t *testing.T) {
 	widget := func(cmd string) kitex.Node {
 		return BashToolWidget(
 			BashToolWidgetProps{
-				Tool: store.ToolPart{
+				Tool: state.ToolPart{
 					Call: &api.ToolCall{Name: "bash", Args: map[string]any{"command": cmd, "description": "Clean"}},
 				},
 			},

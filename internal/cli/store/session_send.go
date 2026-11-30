@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
 )
@@ -40,7 +41,7 @@ func (s *Store) SetModeAndSend(mode api.PermissionMode, text string, attachments
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
-	s.session.Set(func(state SessionState) SessionState {
+	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Mode = mode
 		return state
 	})
@@ -71,7 +72,8 @@ func (s *Store) sendWithUserText(
 	msgID := uuid.Must(uuid.NewV7()).String()
 	s.conversation.addPendingUser(msgID, text, reconciled)
 
-	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+		status == uistate.DaemonRestarting {
 		s.conversation.cancelPendingUser(
 			msgID,
 			errors.New("daemon is not running (run /daemon start or /daemon restart)"),
@@ -116,7 +118,7 @@ func (s *Store) sendWithUserText(
 			if updated != nil {
 				sess = updated
 			}
-			s.session.Set(func(state SessionState) SessionState {
+			s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 				if state.Session != nil && state.Session.ID == sess.ID {
 					state.Session.Config.Mode = modeOverride
 				}
@@ -187,7 +189,8 @@ func (s *Store) SendCommand(cmd string) {
 	msgID := uuid.Must(uuid.NewV7()).String()
 	s.conversation.addPendingCommand(msgID, trimmed)
 
-	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+		status == uistate.DaemonRestarting {
 		s.conversation.cancelPendingUser(
 			msgID,
 			errors.New("daemon is not running (run /daemon start or /daemon restart)"),
@@ -224,7 +227,8 @@ func (s *Store) SendCommand(cmd string) {
 
 // SendCompact triggers manual context compaction for the active session.
 func (s *Store) SendCompact(focus string) {
-	if status := s.GetApp().DaemonStatus; status == DaemonDisconnected || status == DaemonRestarting {
+	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+		status == uistate.DaemonRestarting {
 		s.AppendError("Error", "daemon is not running (run /daemon start or /daemon restart)")
 		return
 	}

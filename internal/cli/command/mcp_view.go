@@ -21,6 +21,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -55,8 +56,8 @@ func enqueueMCPBrowser(st *store.Store, notice string) {
 // authorization screen for one server. Naming a server in the composer is already
 // the decision to authenticate it, so nothing is asked on the way in.
 func enqueueMCPBrowserAuth(st *store.Store, name string) {
-	st.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	st.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return mcpBrowser.Props(mcpBrowserProps{
 				slotID:            slotID,
@@ -68,8 +69,8 @@ func enqueueMCPBrowserAuth(st *store.Store, name string) {
 }
 
 func enqueueMCPBrowserWithStore(st *store.Store, notice string, noticeStore *kites.Store[string]) {
-	st.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	st.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return mcpBrowser.Props(mcpBrowserProps{
 				slotID:        slotID,
@@ -1579,7 +1580,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	winSize := kitex.UseViewportSize()
-	servers := store.UseWorkspace(func(s store.WorkspaceState) []api.MCPServer { return s.MCPServers })
+	servers := state.UseWorkspace(state.WorkspaceState.SelectMCPServers)
 	read, set := kitex.UseState(mcpUIState{notice: props.initialNotice})
 	ui := mcpUI{read: read, change: set.Update}
 

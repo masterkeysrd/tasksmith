@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -93,8 +94,8 @@ func (r *Registry) completeOAuthProviders(
 // EnqueueProviderAuthFor opens the sign-in screen for one provider. An empty name
 // lets the daemon resolve the sole OAuth preset.
 func EnqueueProviderAuthFor(st *store.Store, provider string) {
-	st.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	st.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return providerAuthView.Props(providerAuthViewProps{
 				slotID:   slotID,

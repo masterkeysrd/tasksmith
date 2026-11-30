@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -55,7 +56,7 @@ func TestHeaderRender(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.1.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -93,7 +94,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			data := store.HeaderData{
+			data := state.HeaderData{
 				Workspace:   "~/repo",
 				Branch:      tt.branch,
 				SandboxMode: tt.mode,
@@ -110,7 +111,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 func TestHeaderRestricted(t *testing.T) {
 	st := testStore(t)
 
-	data := store.HeaderData{Workspace: "repo", SandboxMode: api.SandboxNative, IsRestricted: true}
+	data := state.HeaderData{Workspace: "repo", SandboxMode: api.SandboxNative, IsRestricted: true}
 
 	out := testutils.Render(t, store.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
 	if !strings.Contains(out, "native sandbox · restricted (read-only)") {
@@ -133,7 +134,7 @@ func TestHeaderDefaults(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Workspace: "/work",
 	}})))
 
@@ -155,7 +156,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.2.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -225,7 +226,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -241,7 +242,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Fatal("expected rendered surface")
 	}
 
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -254,7 +255,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Errorf("expected workspace line with local sandbox suffix, got:\n%s", text)
 	}
 
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.3.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -290,7 +291,7 @@ func testHeaderThemeSwitching(t *testing.T, st *store.Store) {
 	_ = theme.Set("dark")
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",
@@ -379,7 +380,7 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 	}
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: store.HeaderData{
+	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",

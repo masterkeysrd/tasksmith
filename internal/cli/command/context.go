@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func (r *Registry) registerContextCommand() {
@@ -34,7 +34,7 @@ func (r *Registry) handleContext(_ []string) error {
 		modelName = fmt.Sprintf("%s · %s", modelName, cfgModel)
 	}
 
-	r.store.AppendContextUsage(store.ContextUsageData{
+	r.store.AppendContextUsage(state.ContextUsageData{
 		ModelName: modelName,
 		Context:   ctx,
 	})

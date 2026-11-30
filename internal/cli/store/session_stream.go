@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/masterkeysrd/kite/extras/kites"
 	"iter"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
@@ -226,7 +227,7 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 			s.CancelTurn()
 		}
 
-		s.SetDaemonReconnectState(DaemonDisconnected, "", attempt, time.Now().Add(delay))
+		s.SetDaemonReconnectState(uistate.DaemonDisconnected, "", attempt, time.Now().Add(delay))
 		locked = false
 		s.daemonOps.Unlock()
 
@@ -243,11 +244,11 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 			return false
 		}
 
-		if s.GetApp().DaemonStatus == DaemonConnected {
+		if s.GetApp().DaemonStatus == uistate.DaemonConnected {
 			return true
 		}
 
-		s.SetDaemonReconnectState(DaemonDisconnected, "Checking daemon connection...", attempt, time.Time{})
+		s.SetDaemonReconnectState(uistate.DaemonDisconnected, "Checking daemon connection...", attempt, time.Time{})
 
 		if isDaemonHealthy(ctx, c) {
 			s.setDaemonPhase("Reconnected — syncing session state...")
@@ -257,7 +258,7 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 				return false
 			}
 
-			s.SetDaemonStatus(DaemonConnected)
+			s.SetDaemonStatus(uistate.DaemonConnected)
 
 			return true
 		}
@@ -269,7 +270,7 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 }
 
 func (s *Store) setDaemonPhase(detail string) {
-	s.SetDaemonReconnectState(DaemonRestarting, detail, 0, time.Time{})
+	s.SetDaemonReconnectState(uistate.DaemonRestarting, detail, 0, time.Time{})
 }
 
 func (s *Store) applySessionUpdate(updated api.Session) bool {
@@ -298,41 +299,7 @@ func (s *Store) applySessionUpdate(updated api.Session) bool {
 
 // UpsertTask updates an existing task in SessionState by ID, or appends it.
 func (s *Store) UpsertTask(task api.Task) {
-	s.session.Update(kites.Bind((*SessionState).UpsertTask, task))
-}
-
-func (state *SessionState) UpsertTask(task api.Task) {
-	idx := slices.IndexFunc(state.Tasks, func(t api.Task) bool { return t.ID == task.ID })
-	if idx < 0 {
-		state.Tasks = append(state.Tasks, task)
-	} else {
-		state.Tasks[idx] = task
-	}
-
-	if state.Session != nil {
-		state.Session.Tasks = state.Tasks
-	}
-}
-
-// UseTasks subscribes a component to the active session's tasks.
-func UseTasks() []api.Task {
-	return UseSession(func(s SessionState) []api.Task {
-		return s.Tasks
-	})
-}
-
-// UseRunningTasks subscribes a component to the active session's running and pending tasks.
-func UseRunningTasks() []api.Task {
-	all := UseTasks()
-	var running []api.Task
-
-	for _, t := range all {
-		if t.Status == api.TaskStatusRunning || t.Status == api.TaskStatusPending {
-			running = append(running, t)
-		}
-	}
-
-	return running
+	s.Stores.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task))
 }
 
 // GetTasks returns a snapshot of background tasks for the active session.
@@ -491,7 +458,7 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 	if sess == nil {
 		cfg := s.GetSession().Config
 		cfg.Agent, cfg.Model = opts.Agent, opts.Model
-		s.session.Set(func(state SessionState) SessionState {
+		s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 			state.Config = cfg
 			state.SandboxMode = s.draftSandboxMode()
 
@@ -621,7 +588,7 @@ func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 	}
 
 	if h, err := c.Health(ctx); err == nil {
-		s.SetDaemonStatus(DaemonConnected)
+		s.SetDaemonStatus(uistate.DaemonConnected)
 		return h, nil
 	}
 
@@ -639,7 +606,7 @@ func (s *Store) startReplacement(
 
 	h, err := waitForDaemonLockOrHealthy(ctx, c)
 	if err != nil {
-		s.SetDaemonStatus(DaemonDisconnected)
+		s.SetDaemonStatus(uistate.DaemonDisconnected)
 
 		return nil, err
 	}
@@ -649,20 +616,20 @@ func (s *Store) startReplacement(
 
 		spawned, spawnErr := spawnDaemon(c, starter, ctx)
 		if spawnErr != nil {
-			s.SetDaemonStatus(DaemonDisconnected)
+			s.SetDaemonStatus(uistate.DaemonDisconnected)
 			return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
 		}
 
 		h, err = awaitSpawnedDaemon(ctx, c, spawned, timeout)
 		if err != nil {
-			s.SetDaemonStatus(DaemonDisconnected)
+			s.SetDaemonStatus(uistate.DaemonDisconnected)
 			return nil, err
 		}
 	}
 
 	s.setDaemonPhase("Syncing session state...")
 	s.resyncDaemonState(ctx, c, lc)
-	s.SetDaemonStatus(DaemonConnected)
+	s.SetDaemonStatus(uistate.DaemonConnected)
 
 	return h, nil
 }
@@ -781,7 +748,7 @@ loop:
 	waitForDaemonLockRelease(ctx, c)
 
 	s.CancelTurn()
-	s.SetDaemonStatus(DaemonDisconnected)
+	s.SetDaemonStatus(uistate.DaemonDisconnected)
 
 	return nil
 }

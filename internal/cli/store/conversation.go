@@ -7,151 +7,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
-
-// Message preserves the order of its parts. ID is a stable view identity;
-// SourceID is the persisted message ID.
-type Message struct {
-	ID          string
-	SourceID    string
-	Role        api.Role
-	Parts       []MessagePart
-	CreatedAt   time.Time
-	Streaming   bool
-	Attachments []api.Attachment
-}
-
-type MessagePartType string
-
-const (
-	PartThought MessagePartType = "thought"
-	PartText    MessagePartType = "text"
-	PartTool    MessagePartType = "tool"
-	PartMedia   MessagePartType = "media"
-)
-
-// MessagePart is a tagged union. Only the field identified by Type is set.
-type MessagePart struct {
-	ID      string
-	Type    MessagePartType
-	Thought *ThoughtPart
-	Text    *TextPart
-	Tool    *ToolPart
-	Media   *MediaPart
-}
-
-type MediaPart struct {
-	BlockType api.BlockType
-	Media     api.Media
-}
-
-type ThoughtPart struct {
-	Text      string
-	Signature string
-	Streaming bool
-}
-
-type TextPart struct {
-	Text string
-}
-
-type ToolStatus string
-
-const (
-	ToolReceiving         ToolStatus = "receiving"
-	ToolPending           ToolStatus = "pending"
-	ToolRunning           ToolStatus = "running"
-	ToolWaitingPermission ToolStatus = "waiting_permission"
-	ToolSucceeded         ToolStatus = "succeeded"
-	ToolFailed            ToolStatus = "failed"
-	ToolInterrupted       ToolStatus = "interrupted"
-)
-
-// ToolPart joins a tool call and its response by ID.
-type ToolPart struct {
-	ID               string
-	Call             *api.ToolCall
-	Response         *api.Message
-	Status           ToolStatus
-	Permissions      []api.PermissionRequest
-	Question         *api.QuestionRecord
-	PermissionReview *api.PermissionReview
-}
-
-type StreamStatus string
-
-const (
-	StreamIdle              StreamStatus = "idle"
-	StreamRunning           StreamStatus = "running"
-	StreamWaitingPermission StreamStatus = "waiting_permission"
-	StreamWaitingQuestion   StreamStatus = "waiting_question"
-	StreamWaitingPlanReview StreamStatus = "waiting_plan_review"
-	StreamCompleted         StreamStatus = "completed"
-	StreamFailed            StreamStatus = "failed"
-)
-
-// StreamState holds the active stream of in-flight messages and execution status.
-type StreamState struct {
-	Messages          []Message
-	Streaming         bool
-	WaitingPermission bool
-	WaitingQuestion   bool
-	WaitingPlanReview bool
-	Status            api.SessionStatus
-	PendingCommand    string
-	Queue             []api.QueueItem
-	Todos             []api.TodoItem
-
-	// Delegated reports that this session is waiting on child subagents rather
-	// than running a turn of its own, so the work shown as in flight belongs to
-	// a subagent. It only applies while Streaming is true.
-	Delegated bool
-
-	// TurnFailed reports that the turn that just ended ended in failure. The
-	// stream settles back to idle immediately, so without this flag a failed
-	// turn and a finished one are indistinguishable after the fact, and the
-	// terminal status indicators could not show the failure at all.
-	TurnFailed bool
-
-	// TurnStartedAt is when the current turn started streaming. BaseInput and
-	// BaseOutput are the session's token totals at that moment, and CallInput
-	// and CallOutput are the running totals of the LLM call in flight, so the
-	// turn's tokens so far are (session totals - base) + call.
-	TurnStartedAt time.Time
-	BaseInput     int64
-	BaseOutput    int64
-	CallInput     int64
-	CallOutput    int64
-}
-
-// UseStream subscribes a component to a selection from StreamState.
-func UseStream[U any](selector func(StreamState) U) U {
-	s := Use()
-	return kites.Use(s.stream, selector)
-}
 
 // GetStream returns the current StreamState snapshot.
-func (s *Store) GetStream() StreamState {
+func (s *Store) GetStream() uistate.StreamState {
 	s.conversation.mu.Lock()
 	defer s.conversation.mu.Unlock()
 	s.conversation.flushFrameLocked()
 
-	return s.stream.Get()
-}
-
-// UseIsStreaming reports whether an LLM turn is currently streaming.
-func UseIsStreaming() bool {
-	return UseStream(func(s StreamState) bool {
-		return s.Streaming
-	})
+	return s.Stores.Stream.Get()
 }
 
 // ResetStream resets StreamState to its initial empty state.
 func (s *Store) ResetStream() {
 	s.conversation.reset()
-	s.stream.Reset()
+	s.Stores.Stream.Reset()
 }
 
 // ApplyEvent applies an API SSE event to the active conversation stream.
@@ -186,10 +58,10 @@ type conversationMessage struct {
 }
 
 type conversationHooks struct {
-	onTranscript       func(...TranscriptItem)
-	onEnqueueSlot      func(slot SlotItem)
+	onTranscript       func(...uistate.TranscriptItem)
+	onEnqueueSlot      func(slot uistate.SlotItem)
 	onRemoveSlot       func(slotID string)
-	onPublishStream    func(state StreamState)
+	onPublishStream    func(state uistate.StreamState)
 	onUsage            func(usage api.SessionUsage)
 	onQuota            func(quota api.ModelQuota)
 	onContext          func(ctx api.ContextState)
@@ -214,11 +86,11 @@ type conversationAccumulator struct {
 	questionRecords     map[string]api.QuestionRecord
 	planReviews         []api.PlanReviewRequest
 	resolvedPlanReviews map[string]bool
-	status              StreamStatus
+	status              uistate.StreamStatus
 	sessionStatus       api.SessionStatus
 	err                 error
 	draft               int
-	pendingUser         *Message
+	pendingUser         *uistate.Message
 	pendingCommand      string
 	pendingCommandID    string
 	parentTurnActive    bool
@@ -245,19 +117,27 @@ type conversationAccumulator struct {
 	callOutput   int64
 }
 
-func (acc *conversationAccumulator) appendMessage(msg Message) {
+func (acc *conversationAccumulator) appendMessage(msg uistate.Message) {
 	if acc.hooks.onTranscript != nil {
-		acc.hooks.onTranscript(TranscriptItem{ID: msg.ID, Kind: TranscriptKindMessage, Data: msg})
+		acc.hooks.onTranscript(uistate.TranscriptItem{
+			ID:   msg.ID,
+			Kind: uistate.TranscriptKindMessage,
+			Data: msg,
+		})
 	}
 }
 
 func (acc *conversationAccumulator) appendTimeline(entry api.TimelineEntry) {
 	if acc.hooks.onTranscript != nil {
-		acc.hooks.onTranscript(TranscriptItem{ID: entry.ID, Kind: TranscriptKindTimeline, Data: entry})
+		acc.hooks.onTranscript(uistate.TranscriptItem{
+			ID:   entry.ID,
+			Kind: uistate.TranscriptKindTimeline,
+			Data: entry,
+		})
 	}
 }
 
-func (acc *conversationAccumulator) enqueueSlot(slot SlotItem) {
+func (acc *conversationAccumulator) enqueueSlot(slot uistate.SlotItem) {
 	if acc.hooks.onEnqueueSlot != nil {
 		acc.hooks.onEnqueueSlot(slot)
 	}
@@ -269,7 +149,7 @@ func (acc *conversationAccumulator) removeSlot(slotID string) {
 	}
 }
 
-func (acc *conversationAccumulator) publishStream(state StreamState) {
+func (acc *conversationAccumulator) publishStream(state uistate.StreamState) {
 	if acc.hooks.onPublishStream != nil {
 		acc.hooks.onPublishStream(state)
 	}
@@ -285,7 +165,7 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 	acc := &conversationAccumulator{
 		store:         s,
 		draft:         -1,
-		status:        StreamIdle,
+		status:        uistate.StreamIdle,
 		sessionStatus: api.StatusIdle,
 		resolvedTools: make(map[string]bool),
 		flushedIDs:    make(map[string]bool),
@@ -295,13 +175,13 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 		onTranscript:  s.AppendTranscript,
 		onEnqueueSlot: s.EnqueueSlot,
 		onRemoveSlot:  s.RemoveSlot,
-		onPublishStream: func(state StreamState) {
-			s.stream.Set(func(StreamState) StreamState { return state })
+		onPublishStream: func(state uistate.StreamState) {
+			s.Stores.Stream.Set(func(uistate.StreamState) uistate.StreamState { return state })
 		},
 		onUsage: s.SetUsage,
 		onQuota: s.SetQuota,
 		onContext: func(c api.ContextState) {
-			s.session.Set(func(snapshot SessionState) SessionState {
+			s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 				snapshot.Context = c
 				if snapshot.Session != nil {
 					snapshot.Session.Context = c
@@ -356,7 +236,7 @@ func (s *Store) newIsolatedConversationAccumulator(sessionID string) *conversati
 		store:         s,
 		sessionID:     sessionID,
 		draft:         -1,
-		status:        StreamIdle,
+		status:        uistate.StreamIdle,
 		sessionStatus: api.StatusIdle,
 		resolvedTools: make(map[string]bool),
 		flushedIDs:    make(map[string]bool),
@@ -411,7 +291,7 @@ func (acc *conversationAccumulator) reset() {
 	acc.questionRecords = nil
 	acc.clearPlanReviewsLocked()
 	acc.resolvedPlanReviews = nil
-	acc.status = StreamIdle
+	acc.status = uistate.StreamIdle
 	acc.sessionStatus = api.StatusIdle
 	acc.err = nil
 	acc.draft = -1
@@ -518,8 +398,10 @@ func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]ap
 		attachments = slices.Clone(atts[0])
 	}
 
-	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion ||
-		acc.status == StreamWaitingPlanReview {
+	if acc.status == uistate.StreamRunning ||
+		acc.status == uistate.StreamWaitingPermission ||
+		acc.status == uistate.StreamWaitingQuestion ||
+		acc.status == uistate.StreamWaitingPlanReview {
 		if !slices.ContainsFunc(acc.queue, func(item api.QueueItem) bool { return item.ID == id }) {
 			acc.queue = append(acc.queue, api.QueueItem{
 				ID:   id,
@@ -543,19 +425,19 @@ func (acc *conversationAccumulator) addPendingUser(id, text string, atts ...[]ap
 
 		return
 	}
-	acc.status = StreamRunning
+	acc.status = uistate.StreamRunning
 	acc.sessionStatus = api.StatusThinking
-	acc.pendingUser = &Message{
+	acc.pendingUser = &uistate.Message{
 		ID:          id,
 		SourceID:    id,
 		Role:        api.RoleUser,
 		CreatedAt:   time.Now(),
 		Attachments: slices.Clone(attachments),
-		Parts: []MessagePart{
+		Parts: []uistate.MessagePart{
 			{
 				ID:   id + ":0",
-				Type: PartText,
-				Text: &TextPart{Text: text},
+				Type: uistate.PartText,
+				Text: &uistate.TextPart{Text: text},
 			},
 		},
 	}
@@ -587,8 +469,10 @@ func (acc *conversationAccumulator) addPendingCommand(id, cmd string) {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
 
-	if acc.status == StreamRunning || acc.status == StreamWaitingPermission || acc.status == StreamWaitingQuestion ||
-		acc.status == StreamWaitingPlanReview {
+	if acc.status == uistate.StreamRunning ||
+		acc.status == uistate.StreamWaitingPermission ||
+		acc.status == uistate.StreamWaitingQuestion ||
+		acc.status == uistate.StreamWaitingPlanReview {
 		if !slices.ContainsFunc(acc.queue, func(item api.QueueItem) bool { return item.ID == id }) {
 			acc.queue = append(acc.queue, api.QueueItem{
 				ID:        id,
@@ -601,7 +485,7 @@ func (acc *conversationAccumulator) addPendingCommand(id, cmd string) {
 
 		return
 	}
-	acc.status = StreamRunning
+	acc.status = uistate.StreamRunning
 	acc.sessionStatus = api.StatusExecuting
 	acc.pendingCommandID = id
 	acc.pendingCommand = cmd
@@ -628,7 +512,7 @@ func (acc *conversationAccumulator) cancelPendingUser(id string, err error) {
 		return item.ID == id
 	})
 	if wasPending {
-		acc.status = StreamFailed
+		acc.status = uistate.StreamFailed
 		acc.sessionStatus = api.StatusIdle
 		acc.err = err
 	}
@@ -639,7 +523,7 @@ func (acc *conversationAccumulator) cancelPendingUser(id string, err error) {
 func (acc *conversationAccumulator) cancelTurn() {
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
-	acc.status = StreamIdle
+	acc.status = uistate.StreamIdle
 	acc.sessionStatus = api.StatusIdle
 	acc.err = nil
 	acc.pendingUser = nil

@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -15,15 +15,15 @@ import (
 )
 
 // Notice is a trail functional component rendering a dim informational notice line.
-func Notice(props store.NoticeData) kitex.Node {
+func Notice(props state.NoticeData) kitex.Node {
 	return noticeFC.Props(props)
 }
 
-var noticeFC = kitex.FC("Notice", func(props store.NoticeData) kitex.Node {
+var noticeFC = kitex.FC("Notice", func(props state.NoticeData) kitex.Node {
 	sheet := styles.Use(newNoticeStyles)
 
 	s := sheet.Normal
-	if props.Severity == store.NoticeSeverityWarning {
+	if props.Severity == state.NoticeSeverityWarning {
 		s = sheet.Warning
 	}
 
@@ -33,11 +33,11 @@ var noticeFC = kitex.FC("Notice", func(props store.NoticeData) kitex.Node {
 })
 
 // ErrorBanner is a trail functional component rendering a styled error notification.
-func ErrorBanner(props store.ErrorData) kitex.Node {
+func ErrorBanner(props state.ErrorData) kitex.Node {
 	return errorBannerFC.Props(props)
 }
 
-var errorBannerFC = kitex.FC("ErrorBanner", func(props store.ErrorData) kitex.Node {
+var errorBannerFC = kitex.FC("ErrorBanner", func(props state.ErrorData) kitex.Node {
 	sheet := styles.Use(newErrorBannerStyles)
 
 	title := props.Title
@@ -53,11 +53,11 @@ var errorBannerFC = kitex.FC("ErrorBanner", func(props store.ErrorData) kitex.No
 })
 
 // CommandOutput is a trail functional component rendering a slash command execution and output.
-func CommandOutput(props store.CommandData) kitex.Node {
+func CommandOutput(props state.CommandData) kitex.Node {
 	return commandOutputFC.Props(props)
 }
 
-var commandOutputFC = kitex.FC("CommandOutput", func(props store.CommandData) kitex.Node {
+var commandOutputFC = kitex.FC("CommandOutput", func(props state.CommandData) kitex.Node {
 	sheet := styles.Use(newCommandOutputStyles)
 
 	return kitex.Box.Style(
@@ -184,13 +184,13 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 			text = "Context compacted"
 		}
 
-		return Notice(store.NoticeData{Text: text})
+		return Notice(state.NoticeData{Text: text})
 	case api.TimelineKindTurnCompleted:
 		if entry.TurnCompleted == nil {
 			return nil
 		}
 
-		return Notice(store.NoticeData{Text: FormatTurnSummary(*entry.TurnCompleted, entry.ID, entry.CreatedAt)})
+		return Notice(state.NoticeData{Text: FormatTurnSummary(*entry.TurnCompleted, entry.ID, entry.CreatedAt)})
 	case api.TimelineKindCacheBroken:
 		if entry.CacheBroken != nil {
 			text = fmt.Sprintf(
@@ -202,7 +202,7 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 			text = "Prompt cache miss"
 		}
 
-		return Notice(store.NoticeData{Text: text})
+		return Notice(state.NoticeData{Text: text})
 	case api.TimelineKindRule:
 		if entry.Rule == nil {
 			return nil
@@ -220,7 +220,7 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 			text = fmt.Sprintf("● Loaded Rule %s", rec.Rule)
 		}
 
-		return Notice(store.NoticeData{Text: text})
+		return Notice(state.NoticeData{Text: text})
 	case api.TimelineKindForked:
 		if entry.Forked == nil {
 			return nil
@@ -242,7 +242,7 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 			}
 		}
 
-		return Notice(store.NoticeData{Text: text})
+		return Notice(state.NoticeData{Text: text})
 	default:
 		text = "Timeline event: " + string(entry.Kind)
 	}
@@ -251,7 +251,7 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 		return nil
 	}
 
-	return Notice(store.NoticeData{Text: text})
+	return Notice(state.NoticeData{Text: text})
 })
 
 type noticeStyles struct {

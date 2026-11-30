@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -17,13 +18,13 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		launched = provider
 	})
 
-	req := store.ProviderReauthRequest{
+	req := state.ProviderReauthRequest{
 		Provider: "codex",
 		Message:  `Authentication for provider "codex" has expired. Run /login codex to sign in again.`,
 	}
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "reauth-codex",
-		Kind: store.SlotKindProviderReauth,
+		Kind: state.SlotKindProviderReauth,
 		Data: req,
 	})
 
@@ -50,9 +51,9 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 
 	// Re-enqueue and verify Esc dismisses without launching sign-in.
 	launched = ""
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "reauth-codex",
-		Kind: store.SlotKindProviderReauth,
+		Kind: state.SlotKindProviderReauth,
 		Data: req,
 	})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Sign in to Codex now") })
@@ -68,7 +69,7 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 }
 
 func TestWarningPreviewProviderRuntimeAuth(t *testing.T) {
-	title, body, fix := warningPreview(store.Warning{
+	title, body, fix := warningPreview(state.WarningItem{
 		Source:  "Workspace",
 		Message: `provider "codex": authentication session expired — run /login codex to re-authenticate`,
 	})
@@ -77,7 +78,7 @@ func TestWarningPreviewProviderRuntimeAuth(t *testing.T) {
 		t.Fatalf("warningPreview(expired) = (%q, %q, %q)", title, body, fix)
 	}
 
-	title, body, fix = warningPreview(store.Warning{
+	title, body, fix = warningPreview(state.WarningItem{
 		Source:  "Workspace",
 		Message: `provider "openai": API credential rejected (401 Unauthorized) — update your key or check /providers`,
 	})

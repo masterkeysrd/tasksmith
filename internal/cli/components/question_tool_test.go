@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -24,7 +25,7 @@ func TestQuestionToolWidget(t *testing.T) {
 
 		return strings.Join(lines, "\n")
 	}
-	tool := store.ToolPart{Status: store.ToolRunning, Call: &api.ToolCall{Name: "ask_question", Args: map[string]any{
+	tool := state.ToolPart{Status: state.ToolRunning, Call: &api.ToolCall{Name: "ask_question", Args: map[string]any{
 		"questions": []any{
 			map[string]any{
 				"type":     "single",
@@ -44,8 +45,8 @@ func TestQuestionToolWidget(t *testing.T) {
 		t.Fatalf("waiting widget = %q", waiting)
 	}
 
-	single := store.ToolPart{
-		Status: store.ToolPending,
+	single := state.ToolPart{
+		Status: state.ToolPending,
 		Call: &api.ToolCall{
 			Name: "ask_question",
 			Args: map[string]any{"questions": []any{map[string]any{"type": "text", "question": "Why?"}}},
@@ -60,7 +61,7 @@ func TestQuestionToolWidget(t *testing.T) {
 				`"selected":["ts"],"text":"Python"}]}`,
 		),
 	}
-	tool.Status = store.ToolSucceeded
+	tool.Status = state.ToolSucceeded
 
 	answered := render(MessageTool(MessageToolProps{Tool: tool}))
 	if answered != "Questions asked:\n  Project?\n    > Web app\n  Languages?\n    > TypeScript, Python" {
@@ -95,7 +96,7 @@ func TestQuestionToolColors(t *testing.T) {
 	st := testStore(t)
 
 	b := mock.New(80, 20)
-	tool := store.ToolPart{Call: &api.ToolCall{Name: "ask_question"}, Question: &api.QuestionRecord{
+	tool := state.ToolPart{Call: &api.ToolCall{Name: "ask_question"}, Question: &api.QuestionRecord{
 		Request:  api.QuestionRequest{Questions: []api.Question{{Type: "text", Question: "Why?"}}},
 		Response: api.QuestionResponse{Answers: []api.QuestionAnswer{{Question: "Why?", Text: "Because"}}},
 	}}

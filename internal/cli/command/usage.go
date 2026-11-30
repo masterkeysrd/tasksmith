@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -54,8 +55,8 @@ func (r *Registry) handleUsage(args []string) error {
 			return fmt.Errorf("unknown usage view %q (expected session, workspace, global or quotas)", args[0])
 		}
 	}
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.store.EnqueueSlot(state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return usageBrowser.Props(usageBrowserProps{slotID: slotID, tab: tab})
 		},
@@ -87,7 +88,7 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 
 var sessionUsageTab = kitex.FC("SessionUsageTab", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
-	_ = store.UseUsageTotals()
+	_ = state.UseUsageTotals()
 
 	lines := []usageLine{{Text: "No active session.", Style: lineDim}}
 	if st.GetSession().Session != nil {
@@ -108,7 +109,7 @@ var sessionUsageTab = kitex.FC("SessionUsageTab", func(_ kitex.NoProps) kitex.No
 
 var quotaUsageTab = kitex.FC("QuotaUsageTab", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
-	_ = store.UseQuota()
+	_ = state.UseQuota()
 	winSize := kitex.UseViewportSize()
 	showModels, setShowModels := kitex.UseState(false)
 	offset, setOffset := kitex.UseState(0)

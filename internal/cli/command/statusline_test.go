@@ -11,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -32,7 +33,7 @@ func TestStatusLineCommandArgsValidation(t *testing.T) {
 	}
 
 	st := uiStore.GetSlot()
-	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
+	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
 
@@ -42,7 +43,7 @@ func TestStatusLineCommandArgsValidation(t *testing.T) {
 	}
 }
 
-func openStatusLineEditor(t *testing.T, st *store.Store, rows [][]store.StatusLineSegmentID) *testutils.App {
+func openStatusLineEditor(t *testing.T, st *store.Store, rows [][]state.StatusLineSegmentID) *testutils.App {
 	t.Helper()
 	t.Cleanup(xdg.ClearCache)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -56,7 +57,7 @@ func openStatusLineEditor(t *testing.T, st *store.Store, rows [][]store.StatusLi
 		}
 	})
 
-	if _, err := st.ApplyStatusLine(store.StatusLineConfig{Rows: rows}); err != nil {
+	if _, err := st.ApplyStatusLine(state.StatusLineConfig{Rows: rows}); err != nil {
 		t.Fatalf("set initial status line: %v", err)
 	}
 
@@ -67,10 +68,10 @@ func openStatusLineEditor(t *testing.T, st *store.Store, rows [][]store.StatusLi
 	return testutils.NewApp(t, store.Provider(st, components.Slot()), 100, 30)
 }
 
-func assertStatusLineRows(t *testing.T, got, want [][]store.StatusLineSegmentID) {
+func assertStatusLineRows(t *testing.T, got, want [][]state.StatusLineSegmentID) {
 	t.Helper()
 
-	if !slices.EqualFunc(got, want, slices.Equal[[]store.StatusLineSegmentID]) {
+	if !slices.EqualFunc(got, want, slices.Equal[[]state.StatusLineSegmentID]) {
 		t.Fatalf("statusline rows = %v, want %v", got, want)
 	}
 }
@@ -80,7 +81,7 @@ func TestStatusLineEditorShowsIgnoredEntries(t *testing.T) {
 
 	app := openStatusLineEditor(t,
 		st,
-		[][]store.StatusLineSegmentID{{store.StatusLineHint, "nope"}, {store.StatusLineHint}},
+		[][]state.StatusLineSegmentID{{state.StatusLineHint, "nope"}, {state.StatusLineHint}},
 	)
 
 	out := app.Text()
@@ -92,9 +93,9 @@ func TestStatusLineEditorShowsIgnoredEntries(t *testing.T) {
 func TestStatusLineEditorViewAndSave(t *testing.T) {
 	st := testStore(t)
 
-	app := openStatusLineEditor(t, st, [][]store.StatusLineSegmentID{
-		{store.StatusLineHint, store.StatusLineMode},
-		{store.StatusLineContext, store.StatusLineCost},
+	app := openStatusLineEditor(t, st, [][]state.StatusLineSegmentID{
+		{state.StatusLineHint, state.StatusLineMode},
+		{state.StatusLineContext, state.StatusLineCost},
 	})
 
 	text := app.Text()
@@ -121,8 +122,8 @@ func TestStatusLineEditorViewAndSave(t *testing.T) {
 	}
 
 	text = app.Press(key.Key{Code: ' ', Text: " "})
-	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]store.StatusLineSegmentID{
-		{store.StatusLineMode}, {store.StatusLineContext, store.StatusLineCost},
+	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]state.StatusLineSegmentID{
+		{state.StatusLineMode}, {state.StatusLineContext, state.StatusLineCost},
 	})
 
 	_, disabled, ok := strings.Cut(text, "Disabled")
@@ -132,7 +133,7 @@ func TestStatusLineEditorViewAndSave(t *testing.T) {
 
 	app.Press(key.Key{Code: key.KeyUp})
 	app.Press(key.Key{Code: 'r', Text: "r"})
-	want := [][]store.StatusLineSegmentID{{store.StatusLineMode, store.StatusLineCost}, {store.StatusLineContext}}
+	want := [][]state.StatusLineSegmentID{{state.StatusLineMode, state.StatusLineCost}, {state.StatusLineContext}}
 	assertStatusLineRows(t, st.GetStatusLine().Rows, want)
 
 	text = app.Press(key.Key{Code: 'c', Text: "c"})
@@ -152,7 +153,7 @@ func TestStatusLineEditorViewAndSave(t *testing.T) {
 		t.Fatalf("read saved config: %v", err)
 	}
 
-	var saved store.StatusLineConfig
+	var saved state.StatusLineConfig
 	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatalf("decode saved config: %v", err)
 	}
@@ -170,12 +171,12 @@ func TestStatusLineEditorViewAndSave(t *testing.T) {
 func TestStatusLineEditorEscapeRestores(t *testing.T) {
 	st := testStore(t)
 
-	original := [][]store.StatusLineSegmentID{{store.StatusLineHint}, {store.StatusLineContext}}
+	original := [][]state.StatusLineSegmentID{{state.StatusLineHint}, {state.StatusLineContext}}
 	app := openStatusLineEditor(t, st, original)
 	app.Press(key.Key{Code: 'r', Text: "r"})
 	app.Press(key.Key{Code: 'c', Text: "c"})
-	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]store.StatusLineSegmentID{
-		nil, {store.StatusLineContext, store.StatusLineHint},
+	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]state.StatusLineSegmentID{
+		nil, {state.StatusLineContext, state.StatusLineHint},
 	})
 
 	if !st.GetStatusLine().Compact {
@@ -206,13 +207,13 @@ func TestStatusLineEditorEscapeRestores(t *testing.T) {
 func TestStatusLineEditorReorder(t *testing.T) {
 	st := testStore(t)
 
-	original := [][]store.StatusLineSegmentID{
-		{store.StatusLineHint, store.StatusLineMode}, {store.StatusLineContext, store.StatusLineTokens},
+	original := [][]state.StatusLineSegmentID{
+		{state.StatusLineHint, state.StatusLineMode}, {state.StatusLineContext, state.StatusLineTokens},
 	}
 	app := openStatusLineEditor(t, st, original)
 	app.Press(key.Key{Code: key.KeyRight})
-	swapped := [][]store.StatusLineSegmentID{
-		{store.StatusLineMode, store.StatusLineHint}, {store.StatusLineContext, store.StatusLineTokens},
+	swapped := [][]state.StatusLineSegmentID{
+		{state.StatusLineMode, state.StatusLineHint}, {state.StatusLineContext, state.StatusLineTokens},
 	}
 	assertStatusLineRows(t, st.GetStatusLine().Rows, swapped)
 
@@ -229,23 +230,23 @@ func TestStatusLineEditorReorder(t *testing.T) {
 func TestStatusLineEditorReenableUsesDefaultRow(t *testing.T) {
 	st := testStore(t)
 
-	for row, defaults := range store.DefaultStatusLineRows {
+	for row, defaults := range state.DefaultStatusLineRows {
 		t.Run(fmt.Sprintf("row_%d", row+1), func(t *testing.T) {
 			id := defaults[0]
 			other := 1 - row
-			anchor := store.DefaultStatusLineRows[other][0]
-			initial := make([][]store.StatusLineSegmentID, 2)
-			initial[other] = []store.StatusLineSegmentID{id, anchor}
+			anchor := state.DefaultStatusLineRows[other][0]
+			initial := make([][]state.StatusLineSegmentID, 2)
+			initial[other] = []state.StatusLineSegmentID{id, anchor}
 			app := openStatusLineEditor(t, st, initial)
 
 			app.Press(key.Key{Code: 't', Text: "t"})
-			want := make([][]store.StatusLineSegmentID, 2)
-			want[other] = []store.StatusLineSegmentID{anchor}
+			want := make([][]state.StatusLineSegmentID, 2)
+			want[other] = []state.StatusLineSegmentID{anchor}
 			assertStatusLineRows(t, st.GetStatusLine().Rows, want)
 			app.Press(key.Key{Code: 'r', Text: "r"})
 			assertStatusLineRows(t, st.GetStatusLine().Rows, want)
 			app.Press(key.Key{Code: key.KeyEnter})
-			want[row] = []store.StatusLineSegmentID{id}
+			want[row] = []state.StatusLineSegmentID{id}
 			assertStatusLineRows(t, st.GetStatusLine().Rows, want)
 		})
 	}
@@ -254,13 +255,13 @@ func TestStatusLineEditorReenableUsesDefaultRow(t *testing.T) {
 func TestStatusLineEditorRetainsLastEnabledSegment(t *testing.T) {
 	st := testStore(t)
 
-	original := [][]store.StatusLineSegmentID{nil, {store.StatusLineMode}}
+	original := [][]state.StatusLineSegmentID{nil, {state.StatusLineMode}}
 	app := openStatusLineEditor(t, st, original)
 	app.Press(key.Key{Code: ' ', Text: " "})
 	assertStatusLineRows(t, st.GetStatusLine().Rows, original)
 
 	text := app.Press(key.Key{Code: 'r', Text: "r"})
-	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]store.StatusLineSegmentID{{store.StatusLineMode}, nil})
+	assertStatusLineRows(t, st.GetStatusLine().Rows, [][]state.StatusLineSegmentID{{state.StatusLineMode}, nil})
 
 	if !strings.Contains(text, "❯ mode") {
 		t.Fatalf("expected mode to stay selected after moving to an empty row:\n%s", text)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestRestrictedSessionTrustTransitions(t *testing.T) {
@@ -70,7 +71,8 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 		t.Helper()
 
 		active := st.GetSlot().Active
-		if st.GetWorkspace().IsRestricted != restricted || (active != nil && active.Kind == SlotKindTrust) != prompt {
+		if st.GetWorkspace().IsRestricted != restricted ||
+			(active != nil && active.Kind == uistate.SlotKindTrust) != prompt {
 			t.Fatalf("restricted = %t, slot = %+v", st.GetWorkspace().IsRestricted, active)
 		}
 	}
@@ -119,10 +121,10 @@ func TestDiagnosticNotices(t *testing.T) {
 	st.showSessionDiagnostics(sess, false)
 
 	items := st.GetTranscript().Items
-	if len(items) != 1 || items[0].Kind != TranscriptKindNotice ||
-		items[0].Data.(NoticeData) != (NoticeData{
+	if len(items) != 1 || items[0].Kind != uistate.TranscriptKindNotice ||
+		items[0].Data.(uistate.NoticeData) != (uistate.NoticeData{
 			Text:     "Warning: Temperature omitted",
-			Severity: NoticeSeverityWarning,
+			Severity: uistate.NoticeSeverityWarning,
 		}) {
 		t.Fatalf("notices: %+v", items)
 	}
@@ -232,7 +234,7 @@ func TestModelDisplayThinkingCapabilityFallback(t *testing.T) {
 		thinking []api.ThinkingCapability
 		want     string
 	}{
-		{"none", nil, ThinkingProviderDefault},
+		{"none", nil, uistate.ThinkingProviderDefault},
 		{"effort default", []api.ThinkingCapability{{Type: "effort", Default: "high"}}, "high"},
 		{
 			"isDefault budget",
@@ -246,7 +248,7 @@ func TestModelDisplayThinkingCapabilityFallback(t *testing.T) {
 		{"isDefault budget without range", []api.ThinkingCapability{
 			{Type: "budget_tokens", Max: 8000, IsDefault: true},
 			{Type: "effort", Default: "low"},
-		}, ThinkingProviderDefault},
+		}, uistate.ThinkingProviderDefault},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, thinking := modelDisplay(&api.Model{ID: "provider/model", Thinking: tc.thinking}, nil)
@@ -261,7 +263,7 @@ func TestModelDisplayWithoutModel(t *testing.T) {
 	st := testStore(t)
 
 	label, thinking := modelDisplay(nil, nil)
-	if label != "default" || thinking != ThinkingProviderDefault {
+	if label != "default" || thinking != uistate.ThinkingProviderDefault {
 		t.Fatalf("expected default/provider default, got %q/%q", label, thinking)
 	}
 
@@ -271,15 +273,15 @@ func TestModelDisplayWithoutModel(t *testing.T) {
 	}
 	st.ApplyThinkingChange(nil)
 
-	if got := st.GetSession(); got.Thinking != ThinkingProviderDefault || got.Config.Thinking != nil {
+	if got := st.GetSession(); got.Thinking != uistate.ThinkingProviderDefault || got.Config.Thinking != nil {
 		t.Fatalf("expected provider default after reset, got %+v", got)
 	}
 
-	unresolved := SessionState{
+	unresolved := uistate.SessionState{
 		Config:     api.SessionConfig{Model: "codex/missing"},
 		ModelLabel: "default",
 	}
-	if got := unresolved.ModelLabels(); got != (ModelLabels{Full: "default", Compact: "default"}) {
+	if got := unresolved.ModelLabels(); got != (uistate.ModelLabels{Full: "default", Compact: "default"}) {
 		t.Fatalf("unresolved ModelLabels() = %+v, want default/default", got)
 	}
 }
@@ -288,7 +290,7 @@ func TestDraftModelUsesDaemonSelection(t *testing.T) {
 	st := testStore(t)
 
 	cfg := api.SessionConfig{Agent: "custom-agent"}
-	st.session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
+	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/v1/sessions/preview" || req.Method != http.MethodPost {
 			t.Fatalf("unexpected preview request: %s %s", req.Method, req.URL)
@@ -329,7 +331,7 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	cfg := api.SessionConfig{Agent: "old"}
-	st.session.Set(func(s SessionState) SessionState { s.Config = cfg; return s })
+	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		close(started)
 		<-release
@@ -352,8 +354,13 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 
 	go func() { st.updateDraftModel(context.Background(), c, cfg); close(done) }()
 	<-started
-	st.session.Set(
-		func(s SessionState) SessionState { s.Config.Agent = "new"; s.ModelLabel = "new model"; return s },
+	st.Stores.Session.Set(
+		func(s uistate.SessionState) uistate.SessionState {
+			s.Config.Agent = "new"
+			s.ModelLabel = "new model"
+
+			return s
+		},
 	)
 	close(release)
 	<-done
@@ -529,7 +536,7 @@ func TestInitSessionWithWorkspaceWarnings(t *testing.T) {
 	}
 
 	state := st.GetWorkspace()
-	if warnings := (warningSources{workspace: state.Warnings}).warnings(); len(warnings) != 2 ||
+	if warnings := state.CollectWarnings(); len(warnings) != 2 ||
 		warnings[0].Message != "provider warning" ||
 		warnings[1].Message != "sandbox fallback" {
 		t.Fatalf("expected both warnings in warning view: %v", warnings)
@@ -891,7 +898,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 				}
 			} else if len(items) != 1 {
 				t.Errorf("expected one error transcript item, got %+v", items)
-			} else if got, ok := items[0].Data.(ErrorData); !ok || got.Title != tt.wantError {
+			} else if got, ok := items[0].Data.(uistate.ErrorData); !ok || got.Title != tt.wantError {
 				t.Errorf("transcript error = %+v, want %q", items[0].Data, tt.wantError)
 			}
 
@@ -1100,7 +1107,7 @@ func TestCycleModeDebounce(t *testing.T) {
 		ID:     "sess-2",
 		Config: api.SessionConfig{Mode: ""},
 	})
-	st.session.Set(func(s SessionState) SessionState {
+	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState {
 		s.Session.Config.Mode = ""
 		return s
 	})
@@ -1159,7 +1166,7 @@ func TestRejectedResumeConfigWarns(t *testing.T) {
 
 	if items := st.GetTranscript().Items; items != nil {
 		for _, item := range items {
-			if notice, ok := item.Data.(NoticeData); ok && strings.Contains(notice.Text, "not supported") {
+			if notice, ok := item.Data.(uistate.NoticeData); ok && strings.Contains(notice.Text, "not supported") {
 				return
 			}
 		}
@@ -1678,14 +1685,14 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 
 	// Wait for reload
 	deadline = time.Now().Add(time.Second)
-	var reloadedItems []TranscriptItem
+	var reloadedItems []uistate.TranscriptItem
 	for time.Now().Before(deadline) {
 		tr = st.GetTranscript()
 		if tr.Items != nil {
-			var msgs []TranscriptItem
+			var msgs []uistate.TranscriptItem
 
 			for _, it := range tr.Items {
-				if it.Kind == TranscriptKindMessage {
+				if it.Kind == uistate.TranscriptKindMessage {
 					msgs = append(msgs, it)
 				}
 			}
@@ -1706,7 +1713,8 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 		)
 	}
 
-	if reloadedItems[0].Data.(Message).ID != "msg-1" || reloadedItems[1].Data.(Message).ID != "msg-2" {
+	if reloadedItems[0].Data.(uistate.Message).ID != "msg-1" ||
+		reloadedItems[1].Data.(uistate.Message).ID != "msg-2" {
 		t.Fatalf("unexpected reloaded message IDs: %+v", reloadedItems)
 	}
 }
@@ -1751,11 +1759,11 @@ func TestSessionContextStateAndHelpers(t *testing.T) {
 	}
 
 	lastItem := tr.Items[len(tr.Items)-1]
-	if lastItem.Kind != TranscriptKindNotice {
+	if lastItem.Kind != uistate.TranscriptKindNotice {
 		t.Errorf("expected Notice transcript item, got %v", lastItem.Kind)
 	}
 
-	if d, ok := lastItem.Data.(NoticeData); !ok || d.Text != "Nothing to compact" {
+	if d, ok := lastItem.Data.(uistate.NoticeData); !ok || d.Text != "Nothing to compact" {
 		t.Errorf("expected 'Nothing to compact' notice, got %+v", lastItem.Data)
 	}
 }
@@ -1862,7 +1870,7 @@ func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 	}
 	state := st.GetWorkspace()
 
-	warnings := (warningSources{workspace: state.Warnings, mcp: state.MCPServers}).warnings()
+	warnings := state.CollectWarnings()
 	if len(warnings) != 3 || warnings[0].Message != "provider warning" ||
 		!strings.Contains(warnings[1].Message, "github") ||
 		!strings.Contains(warnings[2].Message, "search") {
@@ -1904,7 +1912,7 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if warnings := (warningSources{mcp: st.GetWorkspace().MCPServers}).warnings(); len(warnings) == 1 {
+		if warnings := st.GetWorkspace().CollectWarnings(); len(warnings) == 1 {
 			if !strings.Contains(warnings[0].Message, "linear") ||
 				!strings.Contains(warnings[0].Message, "requires authentication") {
 				t.Fatalf("unexpected warning after settling: %v", warnings)
@@ -1932,7 +1940,7 @@ func TestActiveModelIDPrefersResolvedModel(t *testing.T) {
 		t.Fatalf("unknown active model = %q, want empty", got)
 	}
 
-	st.session.Set(func(s SessionState) SessionState {
+	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState {
 		s.Config = api.SessionConfig{Model: "@fast"}
 		return s
 	})
@@ -2015,7 +2023,7 @@ func TestQuotaFollowsModel(t *testing.T) {
 	q := st.GetQuota()
 
 	b, ok := q.Bottleneck()
-	if q == nil || !ok || q.Provider != "pool" || quotaPercent(b.RemainingFraction) != 94 || b.ResetAt == nil ||
+	if q == nil || !ok || q.Provider != "pool" || b.RemainingFraction != 0.94 || b.ResetAt == nil ||
 		!b.ResetAt.Equal(reset) ||
 		q.Account != "dev@example.com" {
 		t.Fatalf("quota reading = %+v", q)
@@ -2160,7 +2168,7 @@ func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 	uiStore.SwitchSession("sess-run")
 
 	deadline := time.Now().Add(2 * time.Second)
-	var st StreamState
+	var st uistate.StreamState
 	for time.Now().Before(deadline) {
 		st = uiStore.GetStream()
 		if st.Streaming {
@@ -2269,7 +2277,7 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 	uiStore.SwitchSession("sess-cmd")
 
 	deadline := time.Now().Add(2 * time.Second)
-	var st StreamState
+	var st uistate.StreamState
 	for time.Now().Before(deadline) {
 		st = uiStore.GetStream()
 		if st.Streaming {
@@ -2453,7 +2461,7 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 	found := false
 
 	for _, it := range st.Items {
-		if nd, ok := it.Data.(NoticeData); ok && nd.Severity == NoticeSeverityWarning &&
+		if nd, ok := it.Data.(uistate.NoticeData); ok && nd.Severity == uistate.NoticeSeverityWarning &&
 			strings.Contains(nd.Text, "no active session to fork") {
 			found = true
 		}

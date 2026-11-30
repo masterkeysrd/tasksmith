@@ -6,13 +6,13 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type ToolSearchToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 // ToolSearchToolWidget reports how many deferred tools a tool_search call
@@ -32,11 +32,11 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 
 	query := strings.TrimSpace(input.Query)
 	completed := tool.Response != nil
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	matched := len(output.Tools)
@@ -84,6 +84,6 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 	return wrapToolWidget(tool, scheme, headerNodes)
 })
 
-func ToolSearchToolRenderer(tool store.ToolPart) kitex.Node {
+func ToolSearchToolRenderer(tool state.ToolPart) kitex.Node {
 	return ToolSearchToolWidget(ToolSearchToolWidgetProps{Tool: tool})
 }

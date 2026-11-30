@@ -1,4 +1,4 @@
-package store
+package state
 
 import (
 	"testing"
@@ -27,7 +27,7 @@ func TestSlotKindHidesComposer(t *testing.T) {
 }
 
 func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	if s := st.GetSlot(); s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected initial slot state to be empty, got %+v", s)
@@ -110,7 +110,7 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 }
 
 func TestSlotEnqueueGeneratesIDWhenEmpty(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.EnqueueSlot(SlotItem{Kind: SlotKindPicker, Data: "picker-1"})
 
@@ -131,7 +131,7 @@ func TestSlotEnqueueGeneratesIDWhenEmpty(t *testing.T) {
 }
 
 func TestSlotEnqueueDeduplication(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	item1 := SlotItem{ID: "dup-1", Kind: SlotKindQuestion, Data: "initial-data"}
 	st.EnqueueSlot(item1)
@@ -181,7 +181,7 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 }
 
 func TestSlotRemoveSlot(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	// Removing from empty queue does nothing
 	st.RemoveSlot("non-existent")
@@ -252,7 +252,7 @@ func TestSlotRemoveSlot(t *testing.T) {
 }
 
 func TestSlotClearSlot(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.EnqueueSlot(SlotItem{ID: "1", Kind: SlotKindPermission})
 	st.EnqueueSlot(SlotItem{ID: "2", Kind: SlotKindQuestion})
@@ -274,7 +274,7 @@ func TestSlotClearSlot(t *testing.T) {
 }
 
 func TestSlotUseHideComposerAndActiveSlot(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	// Initial: no active slot -> UseHideComposer returns false
 	if st.GetSlot().Active != nil {

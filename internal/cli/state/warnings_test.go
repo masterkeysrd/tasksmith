@@ -1,4 +1,4 @@
-package store
+package state
 
 import (
 	"slices"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestWarningsProjection(t *testing.T) {
-	st := testStore(t)
+	st := New()
 
 	st.SetWorkspaceWarnings(nil)
 	st.SetWorkspaceMCPServers(nil)
@@ -36,12 +36,12 @@ func TestWarningsProjection(t *testing.T) {
 	})
 	st.AppendWarning("historical warning")
 
-	snapshot := func() []Warning {
+	snapshot := func() []WarningItem {
 		s := st.GetWorkspace()
-		return (warningSources{workspace: s.Warnings, mcp: s.MCPServers}).warnings()
+		return s.CollectWarnings()
 	}
 
-	want := []Warning{
+	want := []WarningItem{
 		{Source: "Workspace", Message: "provider warning"},
 		{Source: "Workspace", Message: "manifest warning"},
 		{Source: "Workspace", Message: sandboxWarning},

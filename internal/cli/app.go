@@ -17,6 +17,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -33,7 +34,7 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	app := trail.UseApp()
 	doc := kitex.UseDocument()
-	exitRequested := store.UseApp(func(s store.AppState) bool { return s.ExitRequested })
+	exitRequested := state.UseApp(func(s state.AppState) bool { return s.ExitRequested })
 
 	kitex.UseEffect(func() {
 		if d := doc(); d != nil {
@@ -47,7 +48,7 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 		}
 	}, exitRequested)
 
-	onboardingReq := store.UseApp(func(s store.AppState) *store.OnboardingRequest { return s.Onboarding })
+	onboardingReq := state.UseApp(func(s state.AppState) *state.OnboardingRequest { return s.Onboarding })
 	if onboardingReq != nil {
 		return kitex.Box(
 			kitex.BoxProps{
@@ -85,13 +86,11 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	app := trail.UseApp()
-	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
-	mode := store.UseSession(func(s store.SessionState) api.PermissionMode {
-		return s.Config.Mode
-	})
+	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
+	mode := state.UseSession(state.SessionState.SelectMode)
 
-	commands := store.UseWorkspace(func(s store.WorkspaceState) []api.Command { return s.Commands })
-	skills := store.UseWorkspace(func(s store.WorkspaceState) []api.Skill { return s.Skills })
+	commands := state.UseWorkspace(state.WorkspaceState.SelectCommands)
+	skills := state.UseWorkspace(state.WorkspaceState.SelectSkills)
 
 	registry := kitex.UseMemo(func() *command.Registry {
 		r := command.NewRegistry(st)

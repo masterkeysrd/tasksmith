@@ -4,6 +4,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -14,8 +15,8 @@ type SlotComponent func(slotID string) kitex.Node
 // Slot is the host component that renders the currently active slot item.
 var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
-	active := store.UseActiveSlot()
-	mode := store.UseMode()
+	active := state.UseActiveSlot()
+	mode := state.UseMode()
 
 	if active == nil {
 		return nil
@@ -24,11 +25,11 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 	var child kitex.Node
 
 	switch active.Kind {
-	case store.SlotKindTrust:
+	case state.SlotKindTrust:
 		if status, ok := active.Data.(api.WorkspaceStatus); ok {
 			child = inlineTrustPrompt(status)
 		}
-	case store.SlotKindPermission:
+	case state.SlotKindPermission:
 		if p, ok := active.Data.(PermissionPromptProps); ok {
 			child = PermissionPrompt(p)
 		} else if req, ok := active.Data.(api.PermissionRequest); ok {
@@ -42,19 +43,19 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 			}
 			child = PermissionPrompt(props)
 		}
-	case store.SlotKindQuestion:
+	case state.SlotKindQuestion:
 		if props, ok := active.Data.(QuestionPromptProps); ok {
 			child = QuestionPrompt(props)
 		} else if req, ok := active.Data.(api.QuestionRequest); ok {
 			child = QuestionPrompt(QuestionPromptProps{Request: req, OnSubmit: st.SubmitQuestion})
 		}
-	case store.SlotKindPlanReview:
+	case state.SlotKindPlanReview:
 		if props, ok := active.Data.(PlanReviewPromptProps); ok {
 			child = PlanReviewPrompt(props)
 		} else if req, ok := active.Data.(api.PlanReviewRequest); ok {
 			child = PlanReviewPrompt(PlanReviewPromptProps{Request: req, OnSubmit: st.SubmitPlanReview})
 		}
-	case store.SlotKindPicker:
+	case state.SlotKindPicker:
 		switch v := active.Data.(type) {
 		case PickerProps:
 			origSelect := v.OnSelect
@@ -81,11 +82,11 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 		case kitex.Node:
 			child = v
 		}
-	case store.SlotKindAutocomplete:
+	case state.SlotKindAutocomplete:
 		// Placeholder until Autocomplete component is added.
 		child = nil
-	case store.SlotKindModelSwitch:
-		if req, ok := active.Data.(store.ModelSwitchRequest); ok {
+	case state.SlotKindModelSwitch:
+		if req, ok := active.Data.(state.ModelSwitchRequest); ok {
 			child = ModelSwitchPrompt(ModelSwitchPromptProps{
 				Request: req,
 				OnForce: func() {
@@ -98,8 +99,8 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 				},
 			})
 		}
-	case store.SlotKindProviderReauth:
-		if req, ok := active.Data.(store.ProviderReauthRequest); ok {
+	case state.SlotKindProviderReauth:
+		if req, ok := active.Data.(state.ProviderReauthRequest); ok {
 			child = ProviderReauthPrompt(ProviderReauthPromptProps{
 				Request: req,
 				OnSignIn: func() {

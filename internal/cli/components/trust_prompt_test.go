@@ -7,6 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -22,7 +23,7 @@ func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 	}
 	st.SetClient(c)
 	st.EnqueueSlot(
-		store.SlotItem{ID: "workspace-trust", Kind: store.SlotKindTrust, Data: api.WorkspaceStatus{Path: "repo"}},
+		state.SlotItem{ID: "workspace-trust", Kind: state.SlotKindTrust, Data: api.WorkspaceStatus{Path: "repo"}},
 	)
 	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 32)
 	app.Press(key.Key{Code: key.KeyEnter})

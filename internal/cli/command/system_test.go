@@ -17,6 +17,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -429,17 +430,17 @@ func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
 func noticeTexts(st *store.Store) []string {
 	var texts []string
 
-	state := st.GetTranscript()
-	if state.Items == nil {
+	transcript := st.GetTranscript()
+	if transcript.Items == nil {
 		return nil
 	}
 
-	for _, item := range state.Items {
-		if item.Kind != store.TranscriptKindNotice {
+	for _, item := range transcript.Items {
+		if item.Kind != state.TranscriptKindNotice {
 			continue
 		}
 
-		if notice, ok := item.Data.(store.NoticeData); ok {
+		if notice, ok := item.Data.(state.NoticeData); ok {
 			texts = append(texts, notice.Text)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -431,7 +432,7 @@ func TestRunStartupHeader(t *testing.T) {
 	}
 
 	waitFor(t, func() bool {
-		return strings.Contains(testutils.SurfaceText(b), store.DefaultHint)
+		return strings.Contains(testutils.SurfaceText(b), state.DefaultHint)
 	}, 2*time.Second, "default hint on status line")
 }
 
@@ -595,7 +596,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 		return !ui.GetStream().Streaming &&
 			!strings.Contains(txt, "Thinking...") &&
 			!strings.Contains(txt, "streaming • esc to cancel") &&
-			strings.Contains(txt, store.DefaultHint)
+			strings.Contains(txt, state.DefaultHint)
 	}, 2*time.Second, "UI state reset on cancel")
 }
 
@@ -794,15 +795,15 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 	}, 2*time.Second, "transcript to load header and timeline entries")
 
 	items := ui.GetTranscript().Items
-	if items[0].Kind != store.TranscriptKindHeader {
+	if items[0].Kind != state.TranscriptKindHeader {
 		t.Fatalf("expected items[0] to be header, got %s", items[0].Kind)
 	}
 
-	if items[1].Kind != store.TranscriptKindMessage {
+	if items[1].Kind != state.TranscriptKindMessage {
 		t.Fatalf("expected items[1] to be message, got %s", items[1].Kind)
 	}
 
-	if items[2].Kind != store.TranscriptKindMessage {
+	if items[2].Kind != state.TranscriptKindMessage {
 		t.Fatalf("expected items[2] to be message, got %s", items[2].Kind)
 	}
 
@@ -922,7 +923,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 		}
 
 		top, bottom := lines[len(lines)-2], lines[len(lines)-1]
-		if strings.Contains(top, store.DefaultHint) != hintVisible ||
+		if strings.Contains(top, state.DefaultHint) != hintVisible ||
 			!strings.Contains(top, "[auto]  Qwen3.8 Flash Next oQ4e-mtp  medium") {
 			t.Fatalf("unexpected status header: %q\n%s", top, text)
 		}

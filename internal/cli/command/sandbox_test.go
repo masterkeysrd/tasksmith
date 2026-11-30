@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -183,7 +184,7 @@ func TestSandboxCommandEnqueuesSlot(t *testing.T) {
 	}
 
 	st := uiStore.GetSlot()
-	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
+	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
 }
@@ -284,7 +285,7 @@ func TestSandboxBrowserView(t *testing.T) {
 
 	f := newSandboxFixture(t, st)
 
-	st.EnqueueSlot(store.SlotItem{ID: "slot-sandbox", Kind: store.SlotKindPicker, Data: SandboxBrowser})
+	st.EnqueueSlot(state.SlotItem{ID: "slot-sandbox", Kind: state.SlotKindPicker, Data: SandboxBrowser})
 	app := renderSandboxBrowser(t, st, "slot-sandbox")
 
 	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "scope: [Project] · Global") })

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
@@ -31,40 +32,15 @@ func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
 	return preview.Model, nil
 }
 
-const ThinkingProviderDefault = "provider default"
-
-func thinkingDisplay(setting *api.ThinkingSetting) string {
-	if setting == nil {
-		return ThinkingProviderDefault
-	}
-
-	switch setting.Type {
-	case "effort":
-		return setting.Effort
-	case "budget", "budget_tokens":
-		return fmt.Sprintf("budget %d tokens", setting.Budget)
-	case "toggle":
-		if setting.Enabled {
-			return "thinking on"
-		}
-
-		return "thinking off"
-	case "adaptive":
-		return "adaptive"
-	}
-
-	return ThinkingProviderDefault
-}
-
 func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
-	s.session.Set(func(snapshot SessionState) SessionState {
+	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		snapshot.Config.Thinking = setting
 		if snapshot.Session != nil {
 			updated := *snapshot.Session
 			updated.Config = snapshot.Config
 			snapshot.Session = &updated
 		}
-		snapshot.Thinking = thinkingDisplay(setting)
+		snapshot.Thinking = uistate.ThinkingDisplay(setting)
 
 		return snapshot
 	})
@@ -113,7 +89,7 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 
 		return
 	}
-	s.session.Set(func(snapshot SessionState) SessionState {
+	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if setting.Type == "default" {
 			snapshot.Config.Thinking = nil
 		} else {

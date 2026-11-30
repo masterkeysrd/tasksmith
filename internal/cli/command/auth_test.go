@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -52,7 +53,7 @@ func newAuthFixture(t *testing.T, st *store.Store, f *authFixture) {
 		t.Fatalf("client.New: %v", err)
 	}
 	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(store.DaemonConnected)
+	st.SetDaemonStatus(state.DaemonConnected)
 	t.Cleanup(authBackground.Wait)
 	st.SetClient(c)
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestWarningsCommand(t *testing.T) {
@@ -30,7 +30,7 @@ func TestWarningsCommand(t *testing.T) {
 	}
 
 	if q := st.GetSlot().Queue; len(q) != 1 || q[0].ID != "slot-warnings" ||
-		q[0].Kind != store.SlotKindPicker {
+		q[0].Kind != state.SlotKindPicker {
 		t.Fatalf("expected one warnings picker, got %v", q)
 	}
 }

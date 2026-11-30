@@ -8,7 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/terminal"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
 
@@ -192,30 +192,24 @@ func statusMessageText(state terminalState, activity string) string {
 // or errored. It renders nothing, and every write is gated by the engine's
 // terminal capability probe, so unsupported terminals see nothing at all.
 var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node {
-	workspace := store.UseApp(func(s store.AppState) string { return s.Workspace })
-	onboardingActive := store.UseApp(func(s store.AppState) bool { return s.Onboarding != nil })
-	sessionID := store.UseSession(func(s store.SessionState) string {
-		if s.Session == nil {
-			return ""
-		}
-
-		return s.Session.ID
-	})
-	sessionTitle := store.UseSession(func(s store.SessionState) string {
+	workspace := state.UseApp(func(s state.AppState) string { return s.Workspace })
+	onboardingActive := state.UseApp(func(s state.AppState) bool { return s.Onboarding != nil })
+	sessionID := state.UseSession(state.SessionState.SessionID)
+	sessionTitle := state.UseSession(func(s state.SessionState) string {
 		if s.Session == nil {
 			return ""
 		}
 
 		return s.Session.Title
 	})
-	activity := store.UseSession(func(s store.SessionState) string {
+	activity := state.UseSession(func(s state.SessionState) string {
 		if s.Session == nil {
 			return ""
 		}
 
 		return s.Session.Activity
 	})
-	stream := store.UseStream(func(s store.StreamState) streamKey {
+	stream := state.UseStream(func(s state.StreamState) streamKey {
 		return streamKey{
 			Streaming:         s.Streaming,
 			WaitingPermission: s.WaitingPermission,

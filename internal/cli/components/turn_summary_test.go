@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestFormatTurnSummary(t *testing.T) {
@@ -112,6 +112,6 @@ func TestTurnStatsTokens(t *testing.T) {
 	}
 }
 
-func storeTotals(in, out int64) store.UsageTotals {
-	return store.UsageTotals{InputTokens: in, OutputTokens: out}
+func storeTotals(in, out int64) state.UsageTotals {
+	return state.UsageTotals{InputTokens: in, OutputTokens: out}
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -84,7 +84,7 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 	}
 }
 
-type ToolRenderer func(tool store.ToolPart) kitex.Node
+type ToolRenderer func(tool state.ToolPart) kitex.Node
 
 func parseToolInput[T any](call *api.ToolCall) T {
 	var input T
@@ -110,7 +110,7 @@ func parseToolOutput[T any](resp *api.Message) T {
 
 func toolHeaderNodes(
 	sheet *messageToolStyles,
-	status store.ToolStatus,
+	status state.ToolStatus,
 	verb string,
 	hasTarget bool,
 ) []kitex.Node {
@@ -120,16 +120,16 @@ func toolHeaderNodes(
 	)
 
 	switch status {
-	case store.ToolSucceeded:
+	case state.ToolSucceeded:
 		dotChar = "●"
 		dotStyle = sheet.Success
-	case store.ToolRunning, store.ToolReceiving:
+	case state.ToolRunning, state.ToolReceiving:
 		dotChar = "○"
 		dotStyle = sheet.Running
-	case store.ToolFailed:
+	case state.ToolFailed:
 		dotChar = "●"
 		dotStyle = sheet.Error
-	case store.ToolPending, store.ToolWaitingPermission, store.ToolInterrupted:
+	case state.ToolPending, state.ToolWaitingPermission, state.ToolInterrupted:
 		fallthrough
 	default:
 		dotChar = "○"
@@ -150,7 +150,7 @@ func toolHeaderNodes(
 
 func toolTargetHeader(
 	sheet *messageToolStyles,
-	status store.ToolStatus,
+	status state.ToolStatus,
 	verb, target string,
 	face style.Style,
 ) []kitex.Node {
@@ -162,11 +162,11 @@ func toolTargetHeader(
 	return nodes
 }
 
-func stateSuffixText(status store.ToolStatus) string {
+func stateSuffixText(status state.ToolStatus) string {
 	switch status {
-	case store.ToolWaitingPermission:
+	case state.ToolWaitingPermission:
 		return " (waiting for permission)"
-	case store.ToolInterrupted:
+	case state.ToolInterrupted:
 		return " (interrupted)"
 	default:
 		return ""
@@ -210,7 +210,7 @@ var toolSublineView = kitex.FC("ToolSubline", func(props toolSublineProps) kitex
 	return kitex.Box.Style(rowStyle, children...)
 })
 
-func toolErrorSubline(tool store.ToolPart, sheet *messageToolStyles) *toolSubline {
+func toolErrorSubline(tool state.ToolPart, sheet *messageToolStyles) *toolSubline {
 	if tool.Response == nil || !tool.Response.IsError {
 		return nil
 	}
@@ -322,7 +322,7 @@ var toolDiffStatsView = kitex.FC("ToolDiffStats", func(props toolDiffStatsProps)
 	)
 })
 
-func toolPermissionReview(tool store.ToolPart) *api.PermissionReview {
+func toolPermissionReview(tool state.ToolPart) *api.PermissionReview {
 	if tool.PermissionReview != nil {
 		return tool.PermissionReview
 	}
@@ -334,7 +334,7 @@ func toolPermissionReview(tool store.ToolPart) *api.PermissionReview {
 	return nil
 }
 
-var toolAutoApprovedBadgeView = kitex.FC("ToolAutoApprovedBadge", func(tool store.ToolPart) kitex.Node {
+var toolAutoApprovedBadgeView = kitex.FC("ToolAutoApprovedBadge", func(tool state.ToolPart) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 
 	if toolPermissionReview(tool) == nil {
@@ -345,7 +345,7 @@ var toolAutoApprovedBadgeView = kitex.FC("ToolAutoApprovedBadge", func(tool stor
 })
 
 type toolFrameProps struct {
-	tool     store.ToolPart
+	tool     state.ToolPart
 	sublines []*toolSubline
 }
 
@@ -385,7 +385,7 @@ var toolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(props toolFrameProps, he
 })
 
 type ViewToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func ViewToolWidget(props ViewToolWidgetProps) kitex.Node {
@@ -404,16 +404,16 @@ var viewToolWidgetFC = kitex.FC("ViewToolWidget", func(props ViewToolWidgetProps
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Reading"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Read"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := path != ""
@@ -472,12 +472,12 @@ var viewToolWidgetFC = kitex.FC("ViewToolWidget", func(props ViewToolWidgetProps
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool, sublines: []*toolSubline{warnSubline}}, headerNodes...)
 })
 
-func ViewToolRenderer(tool store.ToolPart) kitex.Node {
+func ViewToolRenderer(tool state.ToolPart) kitex.Node {
 	return ViewToolWidget(ViewToolWidgetProps{Tool: tool})
 }
 
 type LsToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func LsToolWidget(props LsToolWidgetProps) kitex.Node {
@@ -499,16 +499,16 @@ var lsToolWidgetFC = kitex.FC("LsToolWidget", func(props LsToolWidgetProps) kite
 		path = "."
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Listing"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Listed"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	headerNodes := toolHeaderNodes(sheet, status, verb, true)
@@ -544,16 +544,16 @@ var lsToolWidgetFC = kitex.FC("LsToolWidget", func(props LsToolWidgetProps) kite
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func LsToolRenderer(tool store.ToolPart) kitex.Node {
+func LsToolRenderer(tool state.ToolPart) kitex.Node {
 	return LsToolWidget(LsToolWidgetProps{Tool: tool})
 }
 
-func LsRenderer(tool store.ToolPart) kitex.Node {
+func LsRenderer(tool state.ToolPart) kitex.Node {
 	return LsToolRenderer(tool)
 }
 
 type GlobToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func GlobToolWidget(props GlobToolWidgetProps) kitex.Node {
@@ -566,16 +566,16 @@ var globToolWidgetFC = kitex.FC("GlobToolWidget", func(props GlobToolWidgetProps
 	input := parseToolInput[api.GlobInput](tool.Call)
 	output := parseToolOutput[api.GlobOutput](tool.Response)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Matching"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Matched"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := input.Pattern != "" || (input.Path != "" && input.Path != ".")
@@ -615,12 +615,12 @@ var globToolWidgetFC = kitex.FC("GlobToolWidget", func(props GlobToolWidgetProps
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func GlobToolRenderer(tool store.ToolPart) kitex.Node {
+func GlobToolRenderer(tool state.ToolPart) kitex.Node {
 	return GlobToolWidget(GlobToolWidgetProps{Tool: tool})
 }
 
 type GrepToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func GrepToolWidget(props GrepToolWidgetProps) kitex.Node {
@@ -633,16 +633,16 @@ var grepToolWidgetFC = kitex.FC("GrepToolWidget", func(props GrepToolWidgetProps
 	input := parseToolInput[api.GrepInput](tool.Call)
 	output := parseToolOutput[api.GrepOutput](tool.Response)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Searching"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Searched"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := input.Pattern != "" || input.Include != "" || (input.Path != "" && input.Path != ".")
@@ -688,7 +688,7 @@ var grepToolWidgetFC = kitex.FC("GrepToolWidget", func(props GrepToolWidgetProps
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func GrepToolRenderer(tool store.ToolPart) kitex.Node {
+func GrepToolRenderer(tool state.ToolPart) kitex.Node {
 	return GrepToolWidget(GrepToolWidgetProps{Tool: tool})
 }
 
@@ -708,7 +708,7 @@ func toolPrimaryArg(call *api.ToolCall) string {
 }
 
 type ToolDefaultWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func ToolDefaultWidget(props ToolDefaultWidgetProps) kitex.Node {
@@ -727,16 +727,16 @@ var toolDefaultWidgetFC = kitex.FC("ToolDefaultWidget", func(props ToolDefaultWi
 	}
 	verbs := [2]string{"Calling " + name, "Called " + name}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := verbs[0]
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = verbs[1]
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	arg := toolPrimaryArg(tool.Call)
@@ -754,12 +754,12 @@ var toolDefaultWidgetFC = kitex.FC("ToolDefaultWidget", func(props ToolDefaultWi
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func DefaultToolRenderer(tool store.ToolPart) kitex.Node {
+func DefaultToolRenderer(tool state.ToolPart) kitex.Node {
 	return ToolDefaultWidget(ToolDefaultWidgetProps{Tool: tool})
 }
 
 type WriteToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func WriteToolWidget(props WriteToolWidgetProps) kitex.Node {
@@ -777,16 +777,16 @@ var writeToolWidgetFC = kitex.FC("WriteToolWidget", func(props WriteToolWidgetPr
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Writing"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Wrote"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := path != ""
@@ -808,12 +808,12 @@ var writeToolWidgetFC = kitex.FC("WriteToolWidget", func(props WriteToolWidgetPr
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func WriteToolRenderer(tool store.ToolPart) kitex.Node {
+func WriteToolRenderer(tool state.ToolPart) kitex.Node {
 	return WriteToolWidget(WriteToolWidgetProps{Tool: tool})
 }
 
 type EditToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func EditToolWidget(props EditToolWidgetProps) kitex.Node {
@@ -831,16 +831,16 @@ var editToolWidgetFC = kitex.FC("EditToolWidget", func(props EditToolWidgetProps
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Editing"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Edited"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := path != ""
@@ -863,12 +863,12 @@ var editToolWidgetFC = kitex.FC("EditToolWidget", func(props EditToolWidgetProps
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func EditToolRenderer(tool store.ToolPart) kitex.Node {
+func EditToolRenderer(tool state.ToolPart) kitex.Node {
 	return EditToolWidget(EditToolWidgetProps{Tool: tool})
 }
 
 type RemoveToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func RemoveToolWidget(props RemoveToolWidgetProps) kitex.Node {
@@ -886,16 +886,16 @@ var removeToolWidgetFC = kitex.FC("RemoveToolWidget", func(props RemoveToolWidge
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Removing"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Removed"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := path != ""
@@ -916,12 +916,12 @@ var removeToolWidgetFC = kitex.FC("RemoveToolWidget", func(props RemoveToolWidge
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func RemoveToolRenderer(tool store.ToolPart) kitex.Node {
+func RemoveToolRenderer(tool state.ToolPart) kitex.Node {
 	return RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})
 }
 
 type BashToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func BashToolWidget(props BashToolWidgetProps) kitex.Node {
@@ -935,19 +935,19 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 	input := parseToolInput[api.BashInput](tool.Call)
 	output := parseToolOutput[api.BashOutput](tool.Response)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.ExitCode != 0 ||
 		output.Status == "failed"
 
 	status := tool.Status
-	if output.TaskID != "" && (output.Status == "running" || tool.Status == store.ToolRunning) {
-		status = store.ToolRunning
+	if output.TaskID != "" && (output.Status == "running" || tool.Status == state.ToolRunning) {
+		status = state.ToolRunning
 	} else if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	verb := "Running"
-	if status == store.ToolSucceeded || status == store.ToolFailed {
+	if status == state.ToolSucceeded || status == state.ToolFailed {
 		verb = "Ran"
 	}
 
@@ -960,7 +960,7 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 		headerNodes = append(headerNodes, descSpan)
 	}
 
-	if output.TaskID != "" && (output.Status == "running" || tool.Status == store.ToolRunning) {
+	if output.TaskID != "" && (output.Status == "running" || tool.Status == state.ToolRunning) {
 		headerNodes = append(headerNodes, toolSuffixView.Props(fmt.Sprintf(" (background: %s)", output.TaskID)))
 	} else if tool.Response != nil {
 		durStr := ""
@@ -1013,12 +1013,12 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool, sublines: []*toolSubline{cmdSubline}}, headerNodes...)
 })
 
-func BashToolRenderer(tool store.ToolPart) kitex.Node {
+func BashToolRenderer(tool state.ToolPart) kitex.Node {
 	return BashToolWidget(BashToolWidgetProps{Tool: tool})
 }
 
 type WebFetchToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func WebFetchToolWidget(props WebFetchToolWidgetProps) kitex.Node {
@@ -1037,17 +1037,17 @@ var webFetchToolWidgetFC = kitex.FC("WebFetchToolWidget", func(props WebFetchToo
 	}
 	rawURL = strings.TrimSpace(rawURL)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.StatusCode >= 400
 
 	verb := "Fetching"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Fetched"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := rawURL != ""
@@ -1081,12 +1081,12 @@ var webFetchToolWidgetFC = kitex.FC("WebFetchToolWidget", func(props WebFetchToo
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func WebFetchToolRenderer(tool store.ToolPart) kitex.Node {
+func WebFetchToolRenderer(tool state.ToolPart) kitex.Node {
 	return WebFetchToolWidget(WebFetchToolWidgetProps{Tool: tool})
 }
 
 type WebSearchToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func WebSearchToolWidget(props WebSearchToolWidgetProps) kitex.Node {
@@ -1104,16 +1104,16 @@ var webSearchToolWidgetFC = kitex.FC("WebSearchToolWidget", func(props WebSearch
 		query = strings.TrimSpace(output.Query)
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 
 	verb := "Searching"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Searched"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := query != ""
@@ -1139,12 +1139,12 @@ var webSearchToolWidgetFC = kitex.FC("WebSearchToolWidget", func(props WebSearch
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func WebSearchToolRenderer(tool store.ToolPart) kitex.Node {
+func WebSearchToolRenderer(tool state.ToolPart) kitex.Node {
 	return WebSearchToolWidget(WebSearchToolWidgetProps{Tool: tool})
 }
 
 type DownloadToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func DownloadToolWidget(props DownloadToolWidgetProps) kitex.Node {
@@ -1162,17 +1162,17 @@ var downloadToolWidgetFC = kitex.FC("DownloadToolWidget", func(props DownloadToo
 		path = output.Path
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError) ||
 		output.StatusCode >= 400
 
 	verb := "Downloading"
-	if tool.Status == store.ToolSucceeded || failed {
+	if tool.Status == state.ToolSucceeded || failed {
 		verb = "Downloaded"
 	}
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	hasTarget := path != ""
@@ -1194,12 +1194,12 @@ var downloadToolWidgetFC = kitex.FC("DownloadToolWidget", func(props DownloadToo
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func DownloadToolRenderer(tool store.ToolPart) kitex.Node {
+func DownloadToolRenderer(tool state.ToolPart) kitex.Node {
 	return DownloadToolWidget(DownloadToolWidgetProps{Tool: tool})
 }
 
 type TasksToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func TasksToolWidget(props TasksToolWidgetProps) kitex.Node {
@@ -1212,12 +1212,12 @@ var tasksToolWidgetFC = kitex.FC("TasksToolWidget", func(props TasksToolWidgetPr
 	input := parseToolInput[api.TasksInput](tool.Call)
 	output := parseToolOutput[api.TasksOutput](tool.Response)
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
-	isDone := tool.Status == store.ToolSucceeded || failed
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	isDone := tool.Status == state.ToolSucceeded || failed
 
 	status := tool.Status
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 	}
 
 	var verb string
@@ -1291,12 +1291,12 @@ var tasksToolWidgetFC = kitex.FC("TasksToolWidget", func(props TasksToolWidgetPr
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func TasksToolRenderer(tool store.ToolPart) kitex.Node {
+func TasksToolRenderer(tool state.ToolPart) kitex.Node {
 	return TasksToolWidget(TasksToolWidgetProps{Tool: tool})
 }
 
 type TodosToolWidgetProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func TodosToolWidget(props TodosToolWidgetProps) kitex.Node {
@@ -1307,7 +1307,7 @@ var todosToolWidgetFC = kitex.FC("TodosToolWidget", func(props TodosToolWidgetPr
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
-	isDone := status == store.ToolSucceeded || status == store.ToolFailed
+	isDone := status == state.ToolSucceeded || status == state.ToolFailed
 
 	input := parseToolInput[api.TodosInput](tool.Call)
 	output := parseToolOutput[api.TodosOutput](tool.Response)
@@ -1348,15 +1348,15 @@ var todosToolWidgetFC = kitex.FC("TodosToolWidget", func(props TodosToolWidgetPr
 	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
-func TodosToolRenderer(tool store.ToolPart) kitex.Node {
+func TodosToolRenderer(tool state.ToolPart) kitex.Node {
 	return TodosToolWidget(TodosToolWidgetProps{Tool: tool})
 }
 
-func toolHeaderLeading(status store.ToolStatus, verb string, hasTarget bool, scheme *theme.Scheme) []kitex.Node {
+func toolHeaderLeading(status state.ToolStatus, verb string, hasTarget bool, scheme *theme.Scheme) []kitex.Node {
 	return toolHeaderNodes(newMessageToolStyles(scheme), status, verb, hasTarget)
 }
 
-func toolStateSuffix(status store.ToolStatus, scheme *theme.Scheme) kitex.Node {
+func toolStateSuffix(status state.ToolStatus, scheme *theme.Scheme) kitex.Node {
 	return renderSuffixSpan(stateSuffixText(status), scheme)
 }
 
@@ -1369,7 +1369,7 @@ func renderSuffixSpan(text string, _ *theme.Scheme) kitex.Node {
 }
 
 func wrapToolWidget(
-	tool store.ToolPart,
+	tool state.ToolPart,
 	_ *theme.Scheme,
 	headerNodes []kitex.Node,
 	sublines ...*toolSubline,

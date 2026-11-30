@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -22,11 +22,11 @@ type categoryItem struct {
 
 // ContextUsage is a trail functional component rendering a visual token usage grid
 // and category breakdown table for /context.
-func ContextUsage(props store.ContextUsageData) kitex.Node {
+func ContextUsage(props state.ContextUsageData) kitex.Node {
 	return contextUsageFC.Props(props)
 }
 
-var contextUsageFC = kitex.FC("ContextUsage", func(props store.ContextUsageData) kitex.Node {
+var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData) kitex.Node {
 	sheet := styles.Use(newContextUsageStyles)
 	ctx := props.Context
 

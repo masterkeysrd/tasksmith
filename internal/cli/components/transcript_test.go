@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/geom"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -45,7 +46,7 @@ func startTranscript(t *testing.T, st *store.Store, b backend.Backend) func() {
 func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	st := testStore(t)
 
-	st.AppendHeader(store.HeaderData{
+	st.AppendHeader(state.HeaderData{
 		Version:   "1.0.0",
 		Model:     "TestModel",
 		Thinking:  "medium",
@@ -79,10 +80,10 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	}
 
 	// Reset transcript with a new header, which increments Epoch
-	st.ResetTranscript(store.TranscriptItem{
+	st.ResetTranscript(state.TranscriptItem{
 		ID:   "header",
-		Kind: store.TranscriptKindHeader,
-		Data: store.HeaderData{
+		Kind: state.TranscriptKindHeader,
+		Data: state.HeaderData{
 			Version:   "2.0.0",
 			Model:     "NewModel",
 			Thinking:  "high",

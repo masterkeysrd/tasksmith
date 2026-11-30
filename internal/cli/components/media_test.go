@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
@@ -335,9 +336,9 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 		})
 
 		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
-			Tool: store.ToolPart{
+			Tool: state.ToolPart{
 				ID:     "call-1",
-				Status: store.ToolSucceeded,
+				Status: state.ToolSucceeded,
 				Call: &api.ToolCall{
 					ID:   "call-1",
 					Name: "view",
@@ -373,9 +374,9 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 		})
 
 		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
-			Tool: store.ToolPart{
+			Tool: state.ToolPart{
 				ID:     "call-2",
-				Status: store.ToolSucceeded,
+				Status: state.ToolSucceeded,
 				Call:   &api.ToolCall{ID: "call-2", Name: "view", Args: map[string]any{"path": "shot.png"}},
 				Response: &api.Message{
 					ID:                "msg-2",
@@ -403,7 +404,7 @@ func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 20)
 
 	out := env.Render(store.Provider(st, ModelSwitchPrompt(ModelSwitchPromptProps{
-		Request: store.ModelSwitchRequest{
+		Request: state.ModelSwitchRequest{
 			Model:             "local/llama",
 			MissingModalities: []string{"image", "pdf"},
 		},

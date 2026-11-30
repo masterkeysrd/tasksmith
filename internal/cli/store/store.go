@@ -3,72 +3,63 @@ package store
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 type Store struct {
-	app          *kites.Store[AppState]
-	stream       *kites.Store[StreamState]
+	Stores *uistate.Stores
+
 	conversation *conversationAccumulator
-	workspace    *kites.Store[WorkspaceState]
-	session      *kites.Store[SessionState]
-	navigation   struct {
+
+	navigation struct {
 		sync.Mutex
 		generation uint64
 		switchGen  uint64
 		cancel     context.CancelFunc
 		creating   *draftCreation
 	}
-	daemonOps              sync.Mutex
-	sessMu                 sync.Mutex
-	activeClient           *client.Client
-	activeOpts             InitSessionOptions
-	activeCtx              context.Context
-	activeCancel           context.CancelFunc
-	activeLifecycle        *sessionLifecycle
-	sessionGen             uint64
-	streamCancel           context.CancelFunc
-	streamDone             chan struct{}
-	modeDebounceTimer      *time.Timer
-	modeDebounceDelay      time.Duration
-	workspaceSandboxMode   api.SandboxMode
-	diagnosticSession      string
-	diagnosticConfig       api.SessionConfig
-	displayedDiagnostics   []api.SessionDiagnostic
-	stagedMedia            map[string]stagedMediaItem
-	mcpSettleInterval      time.Duration
-	mcpSettleTimeout       time.Duration
-	quotaPrefetchMu        sync.Mutex
-	quotaPrefetchInFlight  bool
-	slot                   *kites.Store[SlotState]
-	nextSlotID             atomic.Uint64
+	daemonOps             sync.Mutex
+	sessMu                sync.Mutex
+	activeClient          *client.Client
+	activeOpts            InitSessionOptions
+	activeCtx             context.Context
+	activeCancel          context.CancelFunc
+	activeLifecycle       *sessionLifecycle
+	sessionGen            uint64
+	streamCancel          context.CancelFunc
+	streamDone            chan struct{}
+	modeDebounceTimer     *time.Timer
+	modeDebounceDelay     time.Duration
+	workspaceSandboxMode  api.SandboxMode
+	diagnosticSession     string
+	diagnosticConfig      api.SessionConfig
+	displayedDiagnostics  []api.SessionDiagnostic
+	stagedMedia           map[string]stagedMediaItem
+	mcpSettleInterval     time.Duration
+	mcpSettleTimeout      time.Duration
+	quotaPrefetchMu       sync.Mutex
+	quotaPrefetchInFlight bool
+
 	providerAuthLauncherMu sync.RWMutex
 	providerAuthLauncher   func(provider string)
-	statusLine             *kites.Store[statusLineState]
-	subagentOpenerMu       sync.RWMutex
-	subagentOpener         func(string)
-	transcript             *kites.Store[TranscriptState]
+
+	subagentOpenerMu sync.RWMutex
+	subagentOpener   func(string)
 }
 
 func New() *Store {
 	s := &Store{
-		app:               kites.Create(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected}),
-		stream:            kites.Create(StreamState{}),
-		workspace:         kites.Create(WorkspaceState{}),
-		session:           kites.Create(SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}}),
+		Stores: uistate.New(),
+
 		modeDebounceDelay: 500 * time.Millisecond,
 		stagedMedia:       make(map[string]stagedMediaItem),
 		mcpSettleInterval: 400 * time.Millisecond,
 		mcpSettleTimeout:  10 * time.Second,
-		slot:              kites.Create(SlotState{}),
-		statusLine:        kites.Create(statusLineState{cfg: defaultStatusLine(false)}),
-		transcript:        kites.Create(TranscriptState{}),
 	}
 	s.conversation = s.newConversationAccumulator()
 	s.conversation.frame = 25 * time.Millisecond
@@ -91,7 +82,7 @@ func Provider(s *Store, children ...kitex.Node) kitex.Node {
 		panic("store.Provider requires a non-nil *store.Store")
 	}
 
-	return storeContext.Provider(s, children...)
+	return uistate.Provider(s.Stores, storeContext.Provider(s, children...))
 }
 
 func Use() *Store {

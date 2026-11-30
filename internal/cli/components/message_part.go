@@ -5,7 +5,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -41,7 +41,7 @@ func newMessageThoughtStyles(s *theme.Scheme) *messageThoughtStyles {
 }
 
 type MessageToolProps struct {
-	Tool store.ToolPart
+	Tool state.ToolPart
 }
 
 func MessageTool(props MessageToolProps) kitex.Node {

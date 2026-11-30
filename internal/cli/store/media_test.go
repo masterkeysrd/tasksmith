@@ -12,6 +12,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -82,18 +83,18 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if active := st.GetSlot().Active; active != nil && active.Kind == SlotKindModelSwitch {
+		if active := st.GetSlot().Active; active != nil && active.Kind == uistate.SlotKindModelSwitch {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
 	active := st.GetSlot().Active
-	if active == nil || active.Kind != SlotKindModelSwitch {
+	if active == nil || active.Kind != uistate.SlotKindModelSwitch {
 		t.Fatalf("expected SlotKindModelSwitch in slot, got %+v", active)
 	}
 
-	req, ok := active.Data.(ModelSwitchRequest)
+	req, ok := active.Data.(uistate.ModelSwitchRequest)
 	if !ok || req.Model != "local/text" || len(req.MissingModalities) != 2 {
 		t.Fatalf("unexpected ModelSwitchRequest: %+v", active.Data)
 	}
@@ -150,11 +151,11 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 		},
 	})
 	items := st.GetTranscript().Items
-	var all []Message
+	var all []uistate.Message
 
 	for _, item := range items {
-		if item.ID == "m1" && item.Kind == TranscriptKindMessage {
-			all = append(all, item.Data.(Message))
+		if item.ID == "m1" && item.Kind == uistate.TranscriptKindMessage {
+			all = append(all, item.Data.(uistate.Message))
 		}
 	}
 
@@ -162,7 +163,7 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 		t.Fatalf("expected 1 message with 2 parts, got %+v", all)
 	}
 
-	if all[0].Parts[1].Type != PartMedia || all[0].Parts[1].Media == nil ||
+	if all[0].Parts[1].Type != uistate.PartMedia || all[0].Parts[1].Media == nil ||
 		all[0].Parts[1].Media.Media.DisplayName != "ui.png" {
 		t.Fatalf("unexpected PartMedia: %+v", all[0].Parts[1])
 	}

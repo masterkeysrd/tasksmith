@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -19,19 +20,19 @@ func TestSlotRender(t *testing.T) {
 		t.Fatal("expected Slot() component node to not be nil")
 	}
 
-	kinds := []store.SlotKind{
-		store.SlotKindPermission,
-		store.SlotKindQuestion,
-		store.SlotKindPlanReview,
-		store.SlotKindPicker,
-		store.SlotKindAutocomplete,
-		store.SlotKind("unknown"),
+	kinds := []state.SlotKind{
+		state.SlotKindPermission,
+		state.SlotKindQuestion,
+		state.SlotKindPlanReview,
+		state.SlotKindPicker,
+		state.SlotKindAutocomplete,
+		state.SlotKind("unknown"),
 	}
 
 	for _, kind := range kinds {
 		t.Run(string(kind), func(t *testing.T) {
 			st := testStore(t)
-			st.EnqueueSlot(store.SlotItem{
+			st.EnqueueSlot(state.SlotItem{
 				ID:   "test-item",
 				Kind: kind,
 				Data: "data",
@@ -58,9 +59,9 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 		GrantPatterns: []string{"bash(ls *)"},
 	}
 
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "perm-p1",
-		Kind: store.SlotKindPermission,
+		Kind: state.SlotKindPermission,
 		Data: req,
 	})
 
@@ -116,9 +117,9 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 			st := testStore(t)
 
 			st.SetSessionMode(tt.mode)
-			st.EnqueueSlot(store.SlotItem{
+			st.EnqueueSlot(state.SlotItem{
 				ID:   "perm-write",
-				Kind: store.SlotKindPermission,
+				Kind: state.SlotKindPermission,
 				Data: api.PermissionRequest{
 					ID:            "write",
 					ToolName:      "write",
@@ -142,9 +143,9 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 	st := testStore(t)
 
 	req := samplePlanReviewRequest()
-	st.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(state.SlotItem{
 		ID:   "plan_review-" + req.ID,
-		Kind: store.SlotKindPlanReview,
+		Kind: state.SlotKindPlanReview,
 		Data: req,
 	})
 

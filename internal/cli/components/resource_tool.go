@@ -4,13 +4,13 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type loadResourceProps struct {
-	tool                        store.ToolPart
+	tool                        state.ToolPart
 	kind, inputName, outputName string
 	truncated                   bool
 }
@@ -25,14 +25,14 @@ var loadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p loadResou
 		name = strings.TrimSpace(p.outputName)
 	}
 
-	failed := tool.Status == store.ToolFailed || (tool.Response != nil && tool.Response.IsError)
+	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	status := tool.Status
 	verb := "Loading " + p.kind
 
 	if failed {
-		status = store.ToolFailed
+		status = state.ToolFailed
 		verb = "Failed to load " + p.kind
-	} else if status == store.ToolSucceeded {
+	} else if status == state.ToolSucceeded {
 		verb = "Loaded " + p.kind
 	}
 

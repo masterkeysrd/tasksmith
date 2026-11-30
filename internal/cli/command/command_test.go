@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
+	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -192,7 +193,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /permissions: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker active slot after /permissions, got %+v", st.GetSlot().Active)
 		}
 		st.ClearSlot()
@@ -201,7 +202,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /perm: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker active slot after /perm, got %+v", st.GetSlot().Active)
 		}
 		st.ClearSlot()
@@ -210,7 +211,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /perms: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker active slot after /perms, got %+v", st.GetSlot().Active)
 		}
 	})
@@ -310,7 +311,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /tasks: %v", err)
 		}
 
-		if slot := st.GetSlot().Active; slot == nil || slot.Kind != store.SlotKindPicker {
+		if slot := st.GetSlot().Active; slot == nil || slot.Kind != state.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker slot active, got %+v", slot)
 		}
 	})
@@ -482,11 +483,11 @@ func TestCompactAndContextCommands(t *testing.T) {
 		}
 
 		last := tr.Items[len(tr.Items)-1]
-		if last.Kind != store.TranscriptKindNotice {
+		if last.Kind != state.TranscriptKindNotice {
 			t.Errorf("expected Notice transcript item, got %v", last.Kind)
 		}
 
-		if d, ok := last.Data.(store.NoticeData); !ok || d.Text != "Nothing to compact" {
+		if d, ok := last.Data.(state.NoticeData); !ok || d.Text != "Nothing to compact" {
 			t.Errorf("expected 'Nothing to compact' notice, got %+v", last.Data)
 		}
 	})
@@ -505,11 +506,11 @@ func TestCompactAndContextCommands(t *testing.T) {
 		}
 
 		last := tr.Items[len(tr.Items)-1]
-		if last.Kind != store.TranscriptKindContextUsage {
+		if last.Kind != state.TranscriptKindContextUsage {
 			t.Fatalf("expected TranscriptKindContextUsage, got %v", last.Kind)
 		}
 
-		d, ok := last.Data.(store.ContextUsageData)
+		d, ok := last.Data.(state.ContextUsageData)
 		if !ok {
 			t.Fatalf("expected ContextUsageData, got %T", last.Data)
 		}
@@ -1150,9 +1151,9 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 		t.Fatalf("New client: %v", err)
 	}
 	uiStore.SetClient(testClient)
-	uiStore.EnqueueSlot(store.SlotItem{
+	uiStore.EnqueueSlot(state.SlotItem{
 		ID:   "slot-sessions",
-		Kind: store.SlotKindPicker,
+		Kind: state.SlotKindPicker,
 		Data: SessionBrowser,
 	})
 
