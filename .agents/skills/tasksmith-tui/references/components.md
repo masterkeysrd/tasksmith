@@ -107,7 +107,7 @@ Notes that save time:
 Composed screen regions, mostly driven by store state (`store.Use()` / `store.Use*`):
 
 - **Chat surface**: `Message`, `MessageText`, `MessageThought`, `MessageTool`, `Transcript`,
-  `ActiveStream`, `StreamingHint`, `Spinner`, `Header`, `Logo`, `ContextUsage`, `DaemonAlert`,
+  `ActiveStream`, `Spinner`, `Header`, `Logo`, `ContextUsage`, `DaemonAlert`,
   `SubagentAlert`, `StatusLine`, `DefaultStatusLine`, `TerminalStatus` (headless OSC 2 / 9;4 /
   7501 / 7577 reporter). Compaction is not its own component — it surfaces as a transcript
   timeline event and as `Spinner`'s `StatusCompacting` state.

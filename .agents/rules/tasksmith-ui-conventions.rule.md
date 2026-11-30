@@ -35,13 +35,18 @@ For examples, load the `tasksmith-tui` skill.
 4. **Reuse before authoring.** Extend an existing component with an optional prop rather than forking it.
    Use `internal/ui/format` for numbers/durations/tokens and `internal/core/strutils` for truncation.
 5. **Effect deps are variadic (`deps ...any`).** `kitex.UseEffect(fn)` runs on mount; `kitex.UseEffect(fn, a, b)`
-   also reruns when either value changes. Never pass a dependency slice as one argument. Use
-   `kitex.UseEffectEveryRender` only for every render; prefer `kitex.UseAsyncEffect` for cancellable work.
+   also reruns when either value changes. Never pass a dependency slice as one argument or a function
+   value as a dep (`reflect.DeepEqual` is always `false` for non-nil funcs). Use `kitex.UseEffectEveryRender`
+   only for every render; prefer `kitex.UseAsyncEffect` for cancellable work. Do not create a dummy
+   `kitex.FC` returning `nil` solely to mount/unmount a single hook — pass an active/empty guard
+   directly into an unconditional hook call (for example `store.UseHint("")` or `UseKeyMap(..., isActive)`).
 6. **Test every new or changed component** with `internal/tui/testutils` (`Render`/`NewEnv`, or `NewApp`
    for the live runtime). Assert on rendered text or key-driven effects. Do not redefine the helper.
-7. **Colocate component styles.** Use `styles.Use(new<Component>Styles)` with `styles.NewCommon(s)`
+7. **Colocate pure component stylesheets.** Use `styles.Use(new<Component>Styles)` with `styles.NewCommon(s)`
    for `s *theme.Scheme`, or `styles.UseCommon()` for shared primitives. Format chained setters vertically.
-   Tiny one- or two-style helpers need not define a stylesheet.
+   Keep `*Styles` structs pure: they hold `style.Style` values and style-lookup helpers returning
+   `style.Style`, never `kitex.Node`-rendering methods or domain logic. Tiny one- or two-style helpers
+   need not define a stylesheet.
 8. **Declare shortcuts once.** Pass `uicomponents.UseKeyMap` bindings to `KeyboardHint`; disable actions or
    deactivate the map when a child owns input. Give every picker `Keys` entry a `KeyBinding`. Keep
    [keybindings](../../docs/reference/cli/keybindings.md) and [slash commands](../../docs/reference/cli/slash-commands.md) in sync.
@@ -49,6 +54,20 @@ For examples, load the `tasksmith-tui` skill.
    and `TabBar` with `TabKeyActions` for tabs. Pass plain labels, not padded strings.
 10. Use `flight.Stack` for list/detail navigation. Routes are comparable, ID-only values;
     resolve records from current data and call `flight.UseNavigation()` in a routed child.
-11. Prefer `kitex.If`, `kitex.Map` and `kitex.Fragment` over appending to `[]kitex.Node` inside a `kitex.Box`.
-    Use `kitex.Box.Style(s, ...)`, `kitex.Span.Style(s, ...)` and `kitex.Textf(...)` for simple content.
-    Use typed callbacks such as `OnValueChange`, `OnPress` and `OnKeyDown func(*event.KeyEvent)`.
+11. **Write declarative node trees — avoid imperative `append(nodes, ...)` pyramids.** Use `kitex.If`,
+    `kitex.Map`, `kitex.Fragment`, and small focused `kitex.FC` subcomponents instead of nested
+    `if`/`else if` `var nodes []kitex.Node; nodes = append(...)` builders. Reserve slice assembly for
+    genuinely dynamic computed sequences. Use `kitex.Box.Style(s, ...)`, `kitex.Span.Style(s, ...)`,
+    `kitex.Textf(...)`, and typed callbacks (`OnValueChange`, `OnPress`, `OnKeyDown func(*event.KeyEvent)`).
+12. **Keep render bodies thin and shallow.** One visual responsibility per component: when a render
+    body exceeds ~100–120 lines, nests `kitex.If`/`kitex.Map` more than ~3–4 levels deep, or handles
+    distinct modes/steps (list, confirm, inline input, detail), extract each mode or section into a
+    focused colocated `kitex.FC` and move pure data derivation, filtering, and formatting into plain
+    functions outside the render closure.
+13. **Follow a consistent top-to-bottom component layout:** (1) stylesheet, store, and state hooks,
+    (2) derived values and named booleans (`showEmpty`, `canSubmit`), (3) effects and key/input
+    handlers, and (4) a single declarative `return` tree. Never interleave hooks, data munging, and
+    node construction.
+14. **Group coupled UI state.** When a view coordinates 3+ interacting state fields (steps, sub-modes,
+    draft buffers, inline errors), hold them in one state struct with `kitex.UseReducer` or pure
+    transition helpers instead of mutating many separate `UseState` hooks inside a large input closure.
