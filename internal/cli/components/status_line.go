@@ -405,7 +405,7 @@ var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kite
 
 	rows := make([]kitex.Node, 0, len(cfg.Rows))
 
-	restricted := store.UseApp(func(s store.AppState) bool { return s.IsRestricted })
+	restricted := store.UseWorkspace(func(s store.WorkspaceState) bool { return s.IsRestricted })
 	for i, row := range cfg.Rows {
 		if i == 0 && restricted {
 			const badge store.StatusLineSegmentID = "restricted"

@@ -110,7 +110,7 @@ func TestHeaderWorkspaceBranch(t *testing.T) {
 func TestStoreAppWarnings(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetApp().Warnings != nil || len(st.CurrentHeaderData().Warnings) != 0 {
+	if st.GetWorkspace().Warnings != nil || len(st.CurrentHeaderData().Warnings) != 0 {
 		t.Fatal("expected both warning projections to be empty initially")
 	}
 
@@ -120,7 +120,7 @@ func TestStoreAppWarnings(t *testing.T) {
 	assertWarnings := func() {
 		t.Helper()
 
-		if got := st.GetApp().Warnings; got == nil || !slices.Equal(got, []string{routine, sandbox}) {
+		if got := st.GetWorkspace().Warnings; got == nil || !slices.Equal(got, []string{routine, sandbox}) {
 			t.Fatalf("expected both workspace warnings once, got %v", got)
 		}
 
@@ -141,7 +141,7 @@ func TestStoreAppWarnings(t *testing.T) {
 
 	st.SetWorkspaceWarnings(nil)
 
-	if st.GetApp().Warnings != nil {
+	if st.GetWorkspace().Warnings != nil {
 		t.Fatal("expected Warnings to be nil after SetWorkspaceWarnings(nil)")
 	}
 }
@@ -149,30 +149,29 @@ func TestStoreAppWarnings(t *testing.T) {
 func TestStoreAppAgents(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetApp().Agents != nil {
+	if st.GetWorkspace().Agents != nil {
 		t.Fatal("expected Agents to be nil initially")
 	}
 
 	st.SetWorkspaceAgents([]api.Agent{{Name: "main"}, {Name: "reviewer"}})
 
-	app := st.GetApp()
+	app := st.GetWorkspace()
 	if len(app.Agents) != 2 || app.Agents[0].Name != "main" ||
 		app.Agents[1].Name != "reviewer" {
 		t.Fatalf("unexpected agents: %v", app.Agents)
 	}
 
-	// ResetApp clears the agents cache (like commands and skills)
 	st.ResetApp()
 
-	if st.GetApp().Agents != nil {
-		t.Fatalf("expected Agents to be cleared after ResetApp: %v", st.GetApp().Agents)
+	if !reflect.DeepEqual(st.GetWorkspace().Agents, app.Agents) {
+		t.Fatalf("expected Agents to survive ResetApp: %v", st.GetWorkspace().Agents)
 	}
 
 	// SetWorkspaceAgents(nil) clears agents
 	st.SetWorkspaceAgents([]api.Agent{{Name: "main"}})
 	st.SetWorkspaceAgents(nil)
 
-	if st.GetApp().Agents != nil {
+	if st.GetWorkspace().Agents != nil {
 		t.Fatal("expected Agents to be nil after SetWorkspaceAgents(nil)")
 	}
 }
@@ -180,13 +179,13 @@ func TestStoreAppAgents(t *testing.T) {
 func TestStoreAppDefaultAgent(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetApp().DefaultAgent != "" {
-		t.Fatalf("expected DefaultAgent to be empty initially, got %q", st.GetApp().DefaultAgent)
+	if st.GetWorkspace().DefaultAgent != "" {
+		t.Fatalf("expected DefaultAgent to be empty initially, got %q", st.GetWorkspace().DefaultAgent)
 	}
 	st.SetDefaultAgent("main")
 
-	if st.GetApp().DefaultAgent != "main" {
-		t.Errorf("DefaultAgent = %q, want main", st.GetApp().DefaultAgent)
+	if st.GetWorkspace().DefaultAgent != "main" {
+		t.Errorf("DefaultAgent = %q, want main", st.GetWorkspace().DefaultAgent)
 	}
 }
 
@@ -238,7 +237,7 @@ func TestSetWorkspaceMCPServersReplacesCachedRoster(t *testing.T) {
 	for _, listing := range [][]api.MCPServer{{auth, broken}, {connected}, nil, {broken}} {
 		st.SetWorkspaceMCPServers(listing)
 
-		cached := st.GetApp().MCPServers
+		cached := st.GetWorkspace().MCPServers
 		if listing == nil {
 			if cached != nil {
 				t.Fatalf("empty roster did not clear the cache: %+v", cached)
@@ -283,13 +282,19 @@ func transcriptWarnings(t *testing.T, st *Store) []string {
 
 func TestFetchedEmptyCaches(t *testing.T) {
 	st := testStore(t)
+	st.SetWorkspaceAgents([]api.Agent{})
+	st.SetWorkspaceCommands([]api.Command{})
 	st.SetWorkspaceSkills([]api.Skill{})
 	st.SetWorkspaceWarnings([]string{})
 	st.SetWorkspaceMCPServers([]api.MCPServer{})
-	st.SetHint("updated")
+	st.SetDefaultAgent("main")
 
-	app := st.GetApp()
-	if app.Skills == nil || app.Warnings == nil || app.MCPServers == nil {
+	ws := st.GetWorkspace()
+	if ws.Agents == nil ||
+		ws.Commands == nil ||
+		ws.Skills == nil ||
+		ws.Warnings == nil ||
+		ws.MCPServers == nil {
 		t.Fatal("fetched-empty cache became unfetched")
 	}
 }

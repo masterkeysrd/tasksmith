@@ -16,7 +16,7 @@ type Store struct {
 	app          *kites.Store[AppState]
 	stream       *kites.Store[StreamState]
 	conversation *conversationAccumulator
-	onboarding   *kites.Store[OnboardingState]
+	workspace    *kites.Store[WorkspaceState]
 	session      *kites.Store[SessionState]
 	navigation   struct {
 		sync.Mutex
@@ -58,14 +58,9 @@ type Store struct {
 
 func New() *Store {
 	s := &Store{
-		app:    kites.Create(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected}),
-		stream: kites.Create(StreamState{}),
-		onboarding: kites.Create(OnboardingState{
-			DisabledTools: make(map[string]bool),
-			DisabledMCPs:  make(map[string]bool),
-			DefaultMode:   api.ModeDefault,
-			Scope:         "workspace",
-		}),
+		app:               kites.Create(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected}),
+		stream:            kites.Create(StreamState{}),
+		workspace:         kites.Create(WorkspaceState{}),
 		session:           kites.Create(SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}}),
 		modeDebounceDelay: 500 * time.Millisecond,
 		stagedMedia:       make(map[string]stagedMediaItem),

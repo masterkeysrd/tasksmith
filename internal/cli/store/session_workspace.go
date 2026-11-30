@@ -731,7 +731,7 @@ func (s *Store) updateRestriction(
 		s.RemoveSlot(workspaceTrustSlot)
 	}
 
-	if !s.SetWorkspaceRestricted(restricted) || !restricted || !prompt || s.GetOnboarding().Active {
+	if !s.SetWorkspaceRestricted(restricted) || !restricted || !prompt || s.GetApp().Onboarding != nil {
 		return
 	}
 
@@ -745,7 +745,7 @@ func (s *Store) updateRestriction(
 		}
 	}
 
-	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.GetApp().IsRestricted && !s.GetOnboarding().Active {
+	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.GetWorkspace().IsRestricted && s.GetApp().Onboarding == nil {
 		s.EnqueueSlot(SlotItem{ID: workspaceTrustSlot, Kind: SlotKindTrust, Data: *status})
 	}
 }
@@ -792,7 +792,7 @@ func (s *Store) TrustWorkspace(
 		return err
 	}
 
-	if s.GetApp().IsRestricted {
+	if s.GetWorkspace().IsRestricted {
 		return errors.New(
 			"workspace is still restricted; review the folder's executable configuration before trusting this folder",
 		)

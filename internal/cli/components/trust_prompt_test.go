@@ -31,7 +31,7 @@ func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	if st.GetSlot().Active != nil || !st.GetApp().IsRestricted {
+	if st.GetSlot().Active != nil || !st.GetWorkspace().IsRestricted {
 		t.Fatal("choosing restricted must dismiss only the prompt")
 	}
 }

@@ -45,7 +45,7 @@ type warningSources struct {
 }
 
 func UseWarnings() []Warning {
-	sources := UseApp(func(s AppState) warningSources {
+	sources := UseWorkspace(func(s WorkspaceState) warningSources {
 		return warningSources{workspace: s.Warnings, mcp: s.MCPServers}
 	})
 

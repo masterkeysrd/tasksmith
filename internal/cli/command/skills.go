@@ -259,7 +259,7 @@ type resourceDetailProps struct{ slotID, name string }
 var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node {
 	nav := flight.UseNavigation()
 
-	for _, sk := range store.UseApp(selectSkills) {
+	for _, sk := range store.UseWorkspace(selectSkills) {
 		if sk.Name == p.name {
 			return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
 		}
@@ -268,7 +268,7 @@ var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node
 	return missingResource.Props("Skill")
 })
 
-func selectSkills(s store.AppState) []api.Skill { return s.Skills }
+func selectSkills(s store.WorkspaceState) []api.Skill { return s.Skills }
 
 func skillOptions(records []api.Skill) []uicomponents.Option {
 	if records == nil {
@@ -295,7 +295,7 @@ func SkillsBrowser(slotID string) kitex.Node {
 
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	records := store.UseApp(selectSkills)
+	records := store.UseWorkspace(selectSkills)
 	reload, onReload := useWorkspaceReload("skills", nil)
 	c := st.Client()
 	kitex.UseAsyncEffect(func(ctx context.Context) {

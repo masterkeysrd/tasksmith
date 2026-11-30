@@ -1,22 +1,24 @@
-package store
+package components
 
 import (
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
 func TestStartOnboardingSteps(t *testing.T) {
-	st := testStore(t)
-
 	// 1. Untrusted workspace starts at StepTrust
 	untrustedStatus := api.WorkspaceStatus{
 		Path:      "/workspace/test",
 		IsTrusted: false,
 	}
-	st.StartOnboarding("/workspace/test", untrustedStatus, false)
+	st := onboardingActions{
+		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: untrustedStatus}),
+	}
 
-	s := st.GetOnboarding()
+	s := st.Get()
 	if !s.Active || s.Step != StepTrust {
 		t.Fatalf("expected StepTrust, got %+v", s)
 	}
@@ -28,9 +30,11 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsConfigured:       true,
 		MissingCredentials: []string{"ANTHROPIC_API_KEY"},
 	}
-	st.StartOnboarding("/workspace/test", missingCredsStatus, false)
+	st = onboardingActions{
+		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: missingCredsStatus}),
+	}
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.Step != StepCredentials {
 		t.Fatalf("expected StepCredentials, got %+v", s)
 	}
@@ -44,9 +48,11 @@ func TestStartOnboardingSteps(t *testing.T) {
 			{Name: "anthropic", HasKey: true},
 		},
 	}
-	st.StartOnboarding("/workspace/test", globalProvStatus, false)
+	st = onboardingActions{
+		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: globalProvStatus}),
+	}
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.Step != StepProviderSrc {
 		t.Fatalf("expected StepProviderSrc, got %+v", s)
 	}
@@ -57,39 +63,39 @@ func TestStartOnboardingSteps(t *testing.T) {
 		IsTrusted:    true,
 		IsConfigured: false,
 	}
-	st.StartOnboarding("/workspace/test", emptyStatus, false)
+	st = onboardingActions{
+		newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: emptyStatus}),
+	}
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.Step != StepProviderPick || s.Scope != "user" {
 		t.Fatalf("expected StepProviderPick with Scope=user, got %+v", s)
 	}
 }
 
 func TestOnboardingNavigationAndToggles(t *testing.T) {
-	st := testStore(t)
-
 	status := api.WorkspaceStatus{
 		Path:            "/workspace/test",
 		IsTrusted:       true,
 		GlobalProviders: []api.ProviderSummary{{Name: "anthropic", HasKey: true}},
 	}
-	st.StartOnboarding("/workspace/test", status, false)
+	st := onboardingActions{newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
 
-	if s := st.GetOnboarding(); s.Scope != "workspace" {
+	if s := st.Get(); s.Scope != "workspace" {
 		t.Fatalf("expected Scope=workspace with global providers, got %+v", s)
 	}
 
 	// Step navigation
 	st.GoToStep(StepMode)
 
-	s := st.GetOnboarding()
+	s := st.Get()
 	if s.Step != StepMode || len(s.History) != 1 {
 		t.Fatalf("expected StepMode with 1 history entry, got %+v", s)
 	}
 
 	st.GoToStep(StepTools)
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.Step != StepTools || len(s.History) != 2 {
 		t.Fatalf("expected StepTools with 2 history entries, got %+v", s)
 	}
@@ -99,7 +105,7 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 		t.Fatal("expected GoBack to succeed")
 	}
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.Step != StepMode {
 		t.Fatalf("expected to return to StepMode, got %v", s.Step)
 	}
@@ -107,18 +113,18 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 	// Toggles
 	st.ToggleOnboardingTool("bash")
 
-	if !st.GetOnboarding().DisabledTools["bash"] {
+	if !st.Get().DisabledTools["bash"] {
 		t.Fatal("expected bash to be disabled")
 	}
 	st.ToggleOnboardingTool("bash")
 
-	if st.GetOnboarding().DisabledTools["bash"] {
+	if st.Get().DisabledTools["bash"] {
 		t.Fatal("expected bash to be enabled after second toggle")
 	}
 
 	st.ToggleOnboardingMCP("github")
 
-	if !st.GetOnboarding().DisabledMCPs["github"] {
+	if !st.Get().DisabledMCPs["github"] {
 		t.Fatal("expected github MCP to be disabled")
 	}
 }
@@ -127,49 +133,52 @@ func TestOnboardingNavigationAndToggles(t *testing.T) {
 // behavior: the user scope has no repository to write WORKSPACE.md policies
 // into, so the tool-selection step is skipped entirely.
 func TestOnboardingUserScopeSkipsToolsStep(t *testing.T) {
-	st := testStore(t)
+	st := onboardingActions{
+		newOnboardingStore(
+			store.OnboardingRequest{
+				Workspace: "/workspace/test",
+				Status:    api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true},
+			},
+		),
+	}
 
-	st.StartOnboarding("/workspace/test", api.WorkspaceStatus{Path: "/workspace/test", IsTrusted: true}, false)
-
-	if s := st.GetOnboarding(); s.Scope != "user" {
+	if s := st.Get(); s.Scope != "user" {
 		t.Fatalf("expected Scope=user with no global providers, got %+v", s)
 	}
 
 	st.GoToStep(StepMode)
 	st.GoToStep(StepTools)
 
-	s := st.GetOnboarding()
+	s := st.Get()
 	if s.Step != StepReview {
 		t.Fatalf("expected user scope to skip StepTools and land on review, got %v", s.Step)
 	}
 }
 
 func TestSetOnboardingOAuth(t *testing.T) {
-	st := testStore(t)
-
 	status := api.WorkspaceStatus{
 		Path:      "/workspace/test",
 		IsTrusted: true,
 	}
-	st.StartOnboarding("/workspace/test", status, false)
+	st := onboardingActions{newOnboardingStore(store.OnboardingRequest{Workspace: "/workspace/test", Status: status})}
 
 	st.SetOnboardingOAuth("authorizing", "https://accounts.google.com/o/oauth2/v2/auth?client_id=xyz", "", "")
 
-	s := st.GetOnboarding()
+	s := st.Get()
 	if s.OAuthStatus != "authorizing" || s.OAuthAuthURL == "" {
 		t.Fatalf("expected authorizing status, got %+v", s)
 	}
 
 	st.SetOnboardingOAuth("authenticated", "", "developer@example.com", "")
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.OAuthStatus != "authenticated" || s.OAuthAccount != "developer@example.com" {
 		t.Fatalf("expected authenticated with account, got %+v", s)
 	}
 
 	st.SetOnboardingOAuth("error", "", "", "auth failed")
 
-	s = st.GetOnboarding()
+	s = st.Get()
 	if s.OAuthStatus != "error" || s.OAuthError != "auth failed" {
 		t.Fatalf("expected error status, got %+v", s)
 	}

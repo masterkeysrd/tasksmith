@@ -193,7 +193,7 @@ func statusMessageText(state terminalState, activity string) string {
 // terminal capability probe, so unsupported terminals see nothing at all.
 var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node {
 	workspace := store.UseApp(func(s store.AppState) string { return s.Workspace })
-	onboardingActive := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
+	onboardingActive := store.UseApp(func(s store.AppState) bool { return s.Onboarding != nil })
 	sessionID := store.UseSession(func(s store.SessionState) string {
 		if s.Session == nil {
 			return ""

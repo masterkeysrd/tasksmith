@@ -2870,7 +2870,7 @@ func TestMCPBrowserRefreshesRosterWithoutTimelineNotices(t *testing.T) {
 		t.Fatal("expected the browser to fetch the roster")
 	}
 
-	if servers := st.GetApp().MCPServers; servers == nil || !reflect.DeepEqual(servers, mcpTestServers()) {
+	if servers := st.GetWorkspace().MCPServers; servers == nil || !reflect.DeepEqual(servers, mcpTestServers()) {
 		t.Fatalf("expected the fetched roster in the workspace cache: %+v", servers)
 	}
 

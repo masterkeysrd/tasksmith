@@ -28,7 +28,7 @@ func TestStoreIsolation(t *testing.T) {
 			s.SetSession(&api.Session{ID: name})
 			s.UpsertSubagent(api.Session{ID: name + "-child"})
 			s.StartOnboarding(name, api.WorkspaceStatus{}, false)
-			s.ToggleOnboardingTool(name)
+			s.SetDefaultAgent(name)
 			s.EnqueueSlot(store.SlotItem{Data: name})
 			s.AppendNotice(name)
 			s.SeedQueue([]api.QueueItem{{ID: name}})
@@ -49,9 +49,9 @@ func TestStoreIsolation(t *testing.T) {
 			t.Errorf("%s: subagents %v", name, subs)
 		}
 
-		o := s.GetOnboarding()
-		if o.Workspace != name || len(o.DisabledTools) != 1 || !o.DisabledTools[name] {
-			t.Errorf("%s: onboarding workspace %q, disabled tools %v", name, o.Workspace, o.DisabledTools)
+		o := s.GetApp().Onboarding
+		if o == nil || o.Workspace != name || s.GetWorkspace().DefaultAgent != name {
+			t.Errorf("%s: onboarding %+v, default agent %q", name, o, s.GetWorkspace().DefaultAgent)
 		}
 
 		slot := s.GetSlot()

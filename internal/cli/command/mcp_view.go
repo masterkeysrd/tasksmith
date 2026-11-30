@@ -1579,7 +1579,7 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	st := store.Use()
 	nav := flight.UseNavigation()
 	winSize := kitex.UseViewportSize()
-	servers := store.UseApp(func(s store.AppState) []api.MCPServer { return s.MCPServers })
+	servers := store.UseWorkspace(func(s store.WorkspaceState) []api.MCPServer { return s.MCPServers })
 	read, set := kitex.UseState(mcpUIState{notice: props.initialNotice})
 	ui := mcpUI{read: read, change: set.Update}
 

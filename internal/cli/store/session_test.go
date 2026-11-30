@@ -70,8 +70,8 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 		t.Helper()
 
 		active := st.GetSlot().Active
-		if st.GetApp().IsRestricted != restricted || (active != nil && active.Kind == SlotKindTrust) != prompt {
-			t.Fatalf("restricted = %t, slot = %+v", st.GetApp().IsRestricted, active)
+		if st.GetWorkspace().IsRestricted != restricted || (active != nil && active.Kind == SlotKindTrust) != prompt {
+			t.Fatalf("restricted = %t, slot = %+v", st.GetWorkspace().IsRestricted, active)
 		}
 	}
 	check(true, true)
@@ -528,7 +528,7 @@ func TestInitSessionWithWorkspaceWarnings(t *testing.T) {
 		t.Fatalf("expected only sandbox warning in header: %v", got)
 	}
 
-	state := st.GetApp()
+	state := st.GetWorkspace()
 	if warnings := (warningSources{workspace: state.Warnings}).warnings(); len(warnings) != 2 ||
 		warnings[0].Message != "provider warning" ||
 		warnings[1].Message != "sandbox fallback" {
@@ -1860,7 +1860,7 @@ func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 	if warnings := transcriptWarnings(t, st); len(warnings) != 0 {
 		t.Fatalf("passive health must not reach the transcript: %v", warnings)
 	}
-	state := st.GetApp()
+	state := st.GetWorkspace()
 
 	warnings := (warningSources{workspace: state.Warnings, mcp: state.MCPServers}).warnings()
 	if len(warnings) != 3 || warnings[0].Message != "provider warning" ||
@@ -1904,7 +1904,7 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if warnings := (warningSources{mcp: st.GetApp().MCPServers}).warnings(); len(warnings) == 1 {
+		if warnings := (warningSources{mcp: st.GetWorkspace().MCPServers}).warnings(); len(warnings) == 1 {
 			if !strings.Contains(warnings[0].Message, "linear") ||
 				!strings.Contains(warnings[0].Message, "requires authentication") {
 				t.Fatalf("unexpected warning after settling: %v", warnings)

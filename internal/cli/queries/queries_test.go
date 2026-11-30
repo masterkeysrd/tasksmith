@@ -340,7 +340,7 @@ func TestProviderMutations(t *testing.T) {
 					return kitex.Text("waiting")
 				}
 
-				return kitex.Textf("%s %s %s", list.Data[0].Name, st.GetApp().DefaultAgent, note())
+				return kitex.Textf("%s %s %s", list.Data[0].Name, st.GetWorkspace().DefaultAgent, note())
 			})
 			app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
 			want := "new reviewer saved"

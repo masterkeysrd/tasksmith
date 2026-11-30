@@ -37,7 +37,7 @@ func TestWarningsProjection(t *testing.T) {
 	st.AppendWarning("historical warning")
 
 	snapshot := func() []Warning {
-		s := st.GetApp()
+		s := st.GetWorkspace()
 		return (warningSources{workspace: s.Warnings, mcp: s.MCPServers}).warnings()
 	}
 

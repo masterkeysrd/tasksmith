@@ -2,12 +2,10 @@ package store
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
 
@@ -29,26 +27,18 @@ const (
 
 // AppState holds application UI state for one REPL.
 type AppState struct {
-	CtrlCPending  bool
-	ExitRequested bool
-	Hint          string
-	Version       string
-	Workspace     string
-	IsRestricted  bool
-	Branch        string
-	Warnings      []string
-	Agents        []api.Agent
-	Commands      []api.Command
-	Skills        []api.Skill
-	// MCPServers holds the last retrieved MCP server listing, including live
-	// connection status and everything discovered on each server.
-	MCPServers         []api.MCPServer
-	DefaultAgent       string
+	CtrlCPending       bool
+	ExitRequested      bool
+	Hint               string
+	Version            string
+	Workspace          string
+	Branch             string
 	DaemonStatus       DaemonStatus
 	DaemonStatusDetail string
 	DaemonRetryAttempt int
 	DaemonNextRetry    time.Time
-	SandboxWarnings    []string
+	OnboardingSeq      uint64
+	Onboarding         *OnboardingRequest
 }
 
 // UseApp subscribes a component to a selection from AppState.
@@ -80,16 +70,6 @@ func (s *Store) SetHeaderMeta(version, workspace string) {
 		state.Workspace = workspace
 		state.Branch = branch
 	})
-}
-
-func (s *Store) SetWorkspaceRestricted(restricted bool) bool {
-	var changed bool
-	s.app.Update(func(state *AppState) {
-		changed = state.IsRestricted != restricted
-		state.IsRestricted = restricted
-	})
-
-	return changed
 }
 
 // SetCtrlCPending updates the Ctrl+C exit confirmation state.
@@ -140,75 +120,6 @@ func UseHint(hint string) {
 	}, s, hint)
 }
 
-// SetWorkspaceWarnings updates the warning view and the sandbox-only header warnings.
-func (s *Store) SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
-	s.app.Update(func(state *AppState) {
-		state.Warnings = uniqueWarnings(warnings)
-		state.SandboxWarnings = uniqueWarnings(sandboxWarnings)
-	})
-}
-
-func uniqueWarnings(warnings []string) []string {
-	if warnings == nil {
-		return nil
-	}
-
-	unique := make([]string, 0, len(warnings))
-	for _, warning := range warnings {
-		if !slices.Contains(unique, warning) {
-			unique = append(unique, warning)
-		}
-	}
-
-	return unique
-}
-
-// SetWorkspaceAgents updates the workspace agents in AppState.
-func (s *Store) SetWorkspaceAgents(agents []api.Agent) {
-	s.app.Update(kites.Bind((*AppState).SetWorkspaceAgents, agents))
-}
-
-func (state *AppState) SetWorkspaceAgents(agents []api.Agent) {
-	state.Agents = slices.Clone(agents)
-}
-
-// SetWorkspaceCommands updates the workspace commands in AppState.
-func (s *Store) SetWorkspaceCommands(commands []api.Command) {
-	s.app.Update(kites.Bind((*AppState).SetWorkspaceCommands, commands))
-}
-
-func (state *AppState) SetWorkspaceCommands(commands []api.Command) {
-	state.Commands = slices.Clone(commands)
-}
-
-// SetWorkspaceSkills updates the workspace skills in AppState.
-func (s *Store) SetWorkspaceSkills(skills []api.Skill) {
-	s.app.Update(kites.Bind((*AppState).SetWorkspaceSkills, skills))
-}
-
-func (state *AppState) SetWorkspaceSkills(skills []api.Skill) {
-	state.Skills = slices.Clone(skills)
-}
-
-// SetWorkspaceMCPServers replaces the cached listing used by the warnings view and MCP tools.
-func (s *Store) SetWorkspaceMCPServers(servers []api.MCPServer) {
-	s.app.Update(kites.Bind((*AppState).SetWorkspaceMCPServers, servers))
-}
-
-func (state *AppState) SetWorkspaceMCPServers(servers []api.MCPServer) {
-	state.MCPServers = slices.Clone(servers)
-}
-
-// SetDefaultAgent records the workspace's default agent name in AppState. It is
-// the agent used for tool status classification when the session has none.
-func (s *Store) SetDefaultAgent(agent string) {
-	s.app.Update(kites.Bind((*AppState).SetDefaultAgent, agent))
-}
-
-func (state *AppState) SetDefaultAgent(agent string) {
-	state.DefaultAgent = agent
-}
-
 // SetDaemonStatus updates the daemon connection status in AppState.
 func (s *Store) SetDaemonStatus(status DaemonStatus) {
 	s.SetDaemonReconnectState(status, "", 0, time.Time{})
@@ -248,19 +159,18 @@ func UseDaemonStatus() DaemonStatus {
 	})
 }
 
-// ResetApp resets AppState to its default values while preserving version, workspace, and warnings.
+// ResetApp resets AppState to its default values while preserving version, workspace, and branch.
 func (s *Store) ResetApp() {
 	s.app.Update((*AppState).ResetApp)
 }
 
 func (state *AppState) ResetApp() {
 	*state = AppState{
-		Hint:            DefaultHint,
-		Version:         state.Version,
-		Workspace:       state.Workspace,
-		Branch:          state.Branch,
-		Warnings:        state.Warnings,
-		SandboxWarnings: state.SandboxWarnings,
-		DaemonStatus:    DaemonConnected,
+		Hint:          DefaultHint,
+		Version:       state.Version,
+		Workspace:     state.Workspace,
+		Branch:        state.Branch,
+		DaemonStatus:  DaemonConnected,
+		OnboardingSeq: state.OnboardingSeq,
 	}
 }

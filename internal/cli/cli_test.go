@@ -25,6 +25,20 @@ func TestMain(m *testing.M) {
 	os.Exit(coretestutils.RunWithXDG(m, "tasksmith-cli-test"))
 }
 
+func TestAppSwitchesBetweenShellAndOnboarding(t *testing.T) {
+	st := store.New()
+	t.Cleanup(st.Close)
+	app := testutils.NewApp(t, App(AppProps{Store: st}), 100, 40)
+
+	st.StartOnboarding(t.TempDir(), api.WorkspaceStatus{IsTrusted: true}, true)
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "Choose a provider") })
+
+	st.CloseOnboarding()
+	app.WaitFor(func(out string) bool {
+		return !strings.Contains(out, "TaskSmith setup") && strings.Contains(out, "/help")
+	})
+}
+
 func waitFor(t *testing.T, condition func() bool, timeout time.Duration, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

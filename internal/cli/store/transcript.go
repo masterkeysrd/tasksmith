@@ -1,9 +1,10 @@
 package store
 
 import (
+	"slices"
+
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
-	"slices"
 )
 
 // TranscriptKind identifies the kind of item in the transcript scrollback.
@@ -77,19 +78,20 @@ type TranscriptState struct {
 // with the active session's ModelLabel and Thinking effort.
 func (s *Store) CurrentHeaderData() HeaderData {
 	appState := s.GetApp()
+	workspace := s.GetWorkspace()
 	sess := s.GetSession()
 
-	warnings := slices.Clone(appState.SandboxWarnings)
+	warnings := workspace.SandboxWarnings
 
 	return HeaderData{
 		Version:      appState.Version,
 		Workspace:    appState.Workspace,
-		IsRestricted: appState.IsRestricted,
+		IsRestricted: workspace.IsRestricted,
 		Branch:       appState.Branch,
 		Model:        sess.ModelLabels().Full,
 		Thinking:     sess.Thinking,
 		SandboxMode:  sess.SandboxMode,
-		Warnings:     warnings,
+		Warnings:     slices.Clone(warnings),
 	}
 }
 
@@ -97,7 +99,6 @@ type headerAppMeta struct {
 	version   string
 	workspace string
 	branch    string
-	warnings  []string
 }
 
 type headerSessionMeta struct {
@@ -114,7 +115,6 @@ func UseHeaderData() HeaderData {
 			version:   s.Version,
 			workspace: s.Workspace,
 			branch:    s.Branch,
-			warnings:  s.SandboxWarnings,
 		}
 	})
 	sessionInfo := UseSession(func(s SessionState) headerSessionMeta {
@@ -125,17 +125,17 @@ func UseHeaderData() HeaderData {
 		}
 	})
 
-	warnings := slices.Clone(appMeta.warnings)
+	warnings := UseWorkspace(func(s WorkspaceState) []string { return s.SandboxWarnings })
 
 	return HeaderData{
 		Version:      appMeta.version,
 		Workspace:    appMeta.workspace,
-		IsRestricted: UseApp(func(s AppState) bool { return s.IsRestricted }),
+		IsRestricted: UseWorkspace(func(s WorkspaceState) bool { return s.IsRestricted }),
 		Branch:       appMeta.branch,
 		Model:        sessionInfo.model,
 		Thinking:     sessionInfo.thinking,
 		SandboxMode:  sessionInfo.sandboxMode,
-		Warnings:     warnings,
+		Warnings:     slices.Clone(warnings),
 	}
 }
 

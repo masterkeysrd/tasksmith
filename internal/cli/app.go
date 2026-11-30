@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +33,6 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 	st := store.Use()
 	app := trail.UseApp()
 	doc := kitex.UseDocument()
-	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
 	exitRequested := store.UseApp(func(s store.AppState) bool { return s.ExitRequested })
 
 	kitex.UseEffect(func() {
@@ -47,18 +47,22 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 		}
 	}, exitRequested)
 
-	onboardingActive := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
-	if onboardingActive {
-		return kitex.Box.Style(
-			style.S().
-				FlexDirection(style.FlexColumn).
-				Width(style.Percent(100)),
+	onboardingReq := store.UseApp(func(s store.AppState) *store.OnboardingRequest { return s.Onboarding })
+	if onboardingReq != nil {
+		return kitex.Box(
+			kitex.BoxProps{
+				Key: "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
+				Style: style.S().
+					FlexDirection(style.FlexColumn).
+					Width(style.Percent(100)),
+			},
 			components.OnboardingWizard(components.OnboardingWizardProps{
-				Client: st.Client(),
-				OnFinish: func() {
+				Request: *onboardingReq,
+				Client:  st.Client(),
+				OnFinish: func(offerInit bool) {
 					st.CloseOnboarding()
 
-					if st.GetOnboarding().OfferInit {
+					if offerInit {
 						st.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
 					}
 
@@ -75,12 +79,19 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 		)
 	}
 
+	return replShell()
+})
+
+var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
+	st := store.Use()
+	app := trail.UseApp()
+	ctrlCPending := store.UseApp(func(s store.AppState) bool { return s.CtrlCPending })
 	mode := store.UseSession(func(s store.SessionState) api.PermissionMode {
 		return s.Config.Mode
 	})
 
-	commands := store.UseApp(func(s store.AppState) []api.Command { return s.Commands })
-	skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
+	commands := store.UseWorkspace(func(s store.WorkspaceState) []api.Command { return s.Commands })
+	skills := store.UseWorkspace(func(s store.WorkspaceState) []api.Skill { return s.Skills })
 
 	registry := kitex.UseMemo(func() *command.Registry {
 		r := command.NewRegistry(st)
