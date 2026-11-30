@@ -821,15 +821,11 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				func(e event.Event) { pasteHandler.Current(e) },
 				event.Capture(),
 			)
-			mouse := input.AddEventListener(event.EventMouseDown, func(event.Event) { kitex.PostMacro(syncDraft) })
-			drag := input.AddEventListener(event.EventDrag, func(event.Event) { kitex.PostMacro(syncDraft) })
 
 			return func() {
 				selection.Cancel()
 				keys.Cancel()
 				paste.Cancel()
-				mouse.Cancel()
-				drag.Cancel()
 			}
 		}
 
@@ -879,6 +875,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				Value:         draft().Value,
 				Disabled:      disabled,
 				Style:         sheet.input,
+				OnMouseDown:   func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
+				OnDrag:        func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
 				OnValueChange: func(string) { syncDraft() },
 			}),
 		),
