@@ -3,7 +3,6 @@ package components
 import (
 	"cmp"
 	"fmt"
-	"image/color"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -35,8 +35,25 @@ func Spinner(props SpinnerProps) kitex.Node {
 	return spinnerFC.Props(props)
 }
 
+type spinnerStyles struct {
+	thinking, generating, executing, label, stats style.Style
+}
+
+func newSpinnerStyles(s *theme.Scheme) spinnerStyles {
+	common := styles.NewCommon(s)
+	glyph := style.S().Bold(true)
+
+	return spinnerStyles{
+		thinking:   glyph.Foreground(s.Color.Agent.Thinking),
+		generating: glyph.Foreground(s.Color.Agent.Generating),
+		executing:  glyph.Foreground(s.Color.Agent.Executing),
+		label:      common.Secondary,
+		stats:      common.Muted,
+	}
+}
+
 var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newSpinnerStyles)
 	frame, setFrame := kitex.UseState(0)
 
 	kitex.UseInterval(func() {
@@ -44,25 +61,22 @@ var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 	}, 80*time.Millisecond)
 
 	var (
-		fgColor  color.Color
+		glyph    style.Style
 		baseVerb string
 	)
 
 	switch props.Status {
 	case api.StatusCompacting:
-		fgColor = scheme.Color.Agent.Thinking
+		glyph = sheet.thinking
 		baseVerb = "Compacting"
 	case api.StatusGenerating:
-		fgColor = scheme.Color.Agent.Generating
+		glyph = sheet.generating
 		baseVerb = "Generating"
 	case api.StatusExecuting:
-		fgColor = scheme.Color.Agent.Executing
+		glyph = sheet.executing
 		baseVerb = "Executing"
-	case api.StatusThinking:
-		fgColor = scheme.Color.Agent.Thinking
-		baseVerb = "Thinking"
 	default:
-		fgColor = scheme.Color.Agent.Thinking
+		glyph = sheet.thinking
 		baseVerb = "Thinking"
 	}
 
@@ -78,13 +92,13 @@ var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 
 	children := []kitex.Node{
 		kitex.Span.Style(
-			style.S().Foreground(fgColor).Bold(true), kitex.Text(frameGlyph+" ")),
+			glyph, kitex.Text(frameGlyph+" ")),
 		kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(text)),
+			sheet.label, kitex.Text(text)),
 	}
 	if stats := SpinnerStats(props.StartedAt, props.Input, props.Output, time.Now()); stats != "" {
 		children = append(children, kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Muted), kitex.Text("  "+stats)))
+			sheet.stats, kitex.Text("  "+stats)))
 	}
 
 	return kitex.Box(kitex.BoxProps{}, children...)

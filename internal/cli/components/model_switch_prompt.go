@@ -7,7 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
-	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
 // ModelSwitchPromptProps configures the capability-mismatch confirmation prompt
@@ -25,16 +25,16 @@ func ModelSwitchPrompt(props ModelSwitchPromptProps) kitex.Node {
 }
 
 var modelSwitchPromptFC = kitex.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) kitex.Node {
-	scheme := theme.UseTheme()
+	common := styles.UseCommon()
 
 	missing := strings.Join(props.Request.MissingModalities, ", ")
 	if missing == "" {
 		missing = "media"
 	}
 	header := kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		common.Column.MarginBottom(1),
 		kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap),
+			common.Warning.WhiteSpace(style.WhiteSpacePreWrap),
 			kitex.Textf(
 				"%s does not support %s used in this session; those attachments will be omitted on future turns.",
 				props.Request.Model,

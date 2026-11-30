@@ -87,7 +87,7 @@ type aliasEditorStaged struct {
 
 type modelAliasEditorStyles struct {
 	styles.Common
-	row, gutter, name, state, warning style.Style
+	row, gutter, name, state, warning, input style.Style
 }
 
 func newModelAliasEditorStyles(s *theme.Scheme) modelAliasEditorStyles {
@@ -95,6 +95,7 @@ func newModelAliasEditorStyles(s *theme.Scheme) modelAliasEditorStyles {
 
 	return modelAliasEditorStyles{
 		Common: c,
+		input:  style.S().Flex(1),
 		row: c.Row.Width(style.Percent(100)).
 			Overflow(style.OverflowHidden),
 		gutter: c.Muted.WhiteSpace(style.WhiteSpacePre).
@@ -451,7 +452,7 @@ var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEdito
 						kitex.Input(kitex.InputProps{
 							Ref:   inputRef,
 							Value: staged().inputVal,
-							Style: style.S().Flex(1),
+							Style: sheet.input,
 							OnValueChange: func(val string) {
 								next := staged()
 								next.inputVal = val

@@ -12,7 +12,6 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -451,28 +450,11 @@ func ModelPicker(slotID string) kitex.Node {
 var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
-	winSize := kitex.UseViewportSize()
-
 	currentModel := store.UseSession(store.SessionState.ActiveModelID)
-
 	result := queries.UseModels()
-
-	// aliasState feeds the compact standard-alias status line under the title
-	// and backs the F2 editor, so both read the same workspace report.
-	aliasState, setAliasState := kitex.UseState[[]api.AliasAssignment](nil)
+	aliases := queries.UseAliasAssignments()
 	showEditor, setShowEditor := kitex.UseState(false)
 	editorTarget := kitex.UseRef(api.Model{})
-	kitex.UseEffect(func() {
-		if c == nil {
-			return
-		}
-		go func() {
-			list, err := c.ListAliasAssignments(context.Background())
-			if err == nil {
-				setAliasState(list)
-			}
-		}()
-	}, c)
 
 	opts := modelPickerOptions(result.Data, currentModel)
 
@@ -484,7 +466,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 			return
 		}
 
-		if result.IsLoading {
+		if result.IsLoading || result.IsFetching {
 			return
 		}
 
@@ -499,7 +481,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 			st.RemoveSlot(slotID)
 			st.AppendNotice("No chat-capable models available.")
 		}
-	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data), len(opts))
+	}, st, c == nil, result.IsLoading, result.IsFetching, result.IsError, result.Error, len(result.Data), len(opts))
 
 	if c == nil {
 		return nil
@@ -526,7 +508,6 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 					return
 				}
 				st.AppendCommandOutput("/model", message)
-				refreshPickerAliases(c, setAliasState)
 				refreshProviderWorkspaceContext(st, context.Background())
 			},
 			onCancel: func() { setShowEditor(false) },
@@ -538,8 +519,6 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 		st.SetModel(opt.Value)
 	})
 	picker.Filterable = true
-	picker.Subtitle = modelAliasStatusLine(aliasState(), winSize.Width)
-	picker.Columns = modelPickerColumns(opts, winSize.Width)
 	picker.GroupLabel = modelPickerGroupLabel(result.Data)
 	picker.Footer = modelPickerFooter(result.Data)
 	picker.Bindings = append(slices.Clone(components.DefaultPickerBindings),
@@ -569,6 +548,20 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 		st.AppendCommandOutput("/model", "Exited /model command")
 	}
 
+	return modelPickerView.Props(modelPickerViewProps{picker: picker, aliases: aliases.Data})
+})
+
+type modelPickerViewProps struct {
+	picker  components.PickerProps
+	aliases []api.AliasAssignment
+}
+
+var modelPickerView = kitex.FC("ModelPickerView", func(props modelPickerViewProps) kitex.Node {
+	width := kitex.UseViewportSize().Width
+	picker := props.picker
+	picker.Subtitle = modelAliasStatusLine(props.aliases, width)
+	picker.Columns = modelPickerColumns(picker.Options, width)
+
 	return components.Picker(picker)
 })
 
@@ -579,18 +572,6 @@ func modelIDPart(id string) string {
 	}
 
 	return id
-}
-
-// refreshPickerAliases reloads the standard-alias status line after a save.
-func refreshPickerAliases(c *client.Client, set func([]api.AliasAssignment)) {
-	if c == nil {
-		return
-	}
-	go func() {
-		if list, err := c.ListAliasAssignments(context.Background()); err == nil {
-			set(list)
-		}
-	}()
 }
 
 // modelAliasStatusLine renders the compact standard-alias line under the

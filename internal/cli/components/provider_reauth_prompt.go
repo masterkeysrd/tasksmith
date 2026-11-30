@@ -8,7 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
-	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
 // ProviderReauthPromptProps configures the inline re-authentication prompt
@@ -26,7 +26,7 @@ func ProviderReauthPrompt(props ProviderReauthPromptProps) kitex.Node {
 }
 
 var providerReauthPromptFC = kitex.FC("ProviderReauthPrompt", func(props ProviderReauthPromptProps) kitex.Node {
-	scheme := theme.UseTheme()
+	common := styles.UseCommon()
 
 	display := ProviderDisplayName(props.Request.Provider, "")
 	if display == "" {
@@ -39,9 +39,9 @@ var providerReauthPromptFC = kitex.FC("ProviderReauthPrompt", func(props Provide
 	}
 
 	header := kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
+		common.Column.MarginBottom(1),
 		kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Warning).WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(message)),
+			common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(message)),
 	)
 
 	options := []uicomponents.Option{

@@ -436,16 +436,12 @@ var sandboxConfigEditorFC = kitex.FC("SandboxConfigEditor", func(props SandboxCo
 		prompt = kitex.Fragment(
 			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.primary, kitex.Text(inputTitle))),
 			kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow).
-					AlignItems(style.AlignCenter).
-					Width(style.Percent(100)),
+				sheet.inputRow,
 				kitex.Span.Style(sheet.primary, kitex.Text("❯ ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
-					Style: style.S().Flex(1),
+					Style: sheet.input,
 					OnValueChange: func(val string) {
 						setInputText(val)
 
@@ -534,7 +530,7 @@ type editorStyles struct {
 type sandboxEditorStyles struct {
 	editorStyles
 	resolvedStyles
-	column, wrap style.Style
+	column, wrap, inputRow, input style.Style
 }
 
 func newSandboxEditorStyles(s *theme.Scheme) sandboxEditorStyles {
@@ -546,6 +542,12 @@ func newSandboxEditorStyles(s *theme.Scheme) sandboxEditorStyles {
 	muted, secondary := c.Muted.WhiteSpace(pre), c.Secondary.WhiteSpace(pre)
 
 	return sandboxEditorStyles{
+		input: style.S().Flex(1),
+		inputRow: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			AlignItems(style.AlignCenter).
+			Width(style.Percent(100)),
 		editorStyles: editorStyles{primary: heading, secondary: secondary, muted: muted, warn: c.Warning.Bold(true)},
 		resolvedStyles: resolvedStyles{
 			heading:     heading,

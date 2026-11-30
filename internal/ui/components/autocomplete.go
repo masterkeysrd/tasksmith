@@ -4,6 +4,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -29,8 +30,17 @@ func Autocomplete(props AutocompleteProps) kitex.Node {
 	return autocompleteFC.Props(props)
 }
 
+type autocompleteStyles struct {
+	column, failure style.Style
+}
+
+func newAutocompleteStyles(s *theme.Scheme) autocompleteStyles {
+	common := styles.NewCommon(s)
+	return autocompleteStyles{column: common.Column.Width(style.Percent(100)), failure: common.Error}
+}
+
 var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newAutocompleteStyles)
 
 	state := props.State
 	if !state.IsOpen {
@@ -39,7 +49,7 @@ var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kite
 
 	if state.Error != nil {
 		return kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Error),
+			sheet.failure,
 			kitex.Textf("Autocomplete: %v", state.Error),
 		)
 	}
@@ -78,7 +88,7 @@ var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kite
 	}
 
 	return kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
+		sheet.column,
 		content,
 		KeyboardHint(KeyboardHintProps{Bindings: bindings}),
 	)

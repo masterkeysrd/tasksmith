@@ -4,9 +4,9 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -20,6 +20,7 @@ func LoadSkillToolWidget(props LoadSkillToolWidgetProps) kitex.Node {
 
 var loadSkillToolWidgetFC = kitex.FC("LoadSkillToolWidget", func(props LoadSkillToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := parseToolInput[api.LoadSkillInput](tool.Call)
 	output := parseToolOutput[api.LoadSkillOutput](tool.Response)
@@ -40,16 +41,10 @@ var loadSkillToolWidgetFC = kitex.FC("LoadSkillToolWidget", func(props LoadSkill
 		verb = "Loaded Skill"
 	}
 
-	headerNodes := toolHeaderLeading(status, verb, name != "", scheme)
+	headerNodes := toolHeaderNodes(sheet, status, verb, name != "")
 	if name != "" {
 		headerNodes = append(headerNodes, kitex.Span.Style(
-			style.S().
-				Flex(0, 1).
-				MinWidth(style.Cells(0)).
-				WhiteSpace(style.WhiteSpaceNoWrap).
-				Overflow(style.OverflowHidden).
-				TextOverflow(style.TextOverflowEllipsis).
-				Foreground(scheme.Color.Text.Primary), kitex.Text(name)))
+			sheet.TargetName, kitex.Text(name)))
 	}
 
 	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
@@ -62,13 +57,7 @@ var loadSkillToolWidgetFC = kitex.FC("LoadSkillToolWidget", func(props LoadSkill
 			prefixColor: scheme.Color.Text.Warning,
 			nodes: []kitex.Node{
 				kitex.Span.Style(
-					style.S().
-						Flex(0, 1).
-						MinWidth(style.Cells(0)).
-						WhiteSpace(style.WhiteSpacePre).
-						Overflow(style.OverflowHidden).
-						TextOverflow(style.TextOverflowEllipsis).
-						Foreground(scheme.Color.Text.Warning),
+					sheet.WarningDetail,
 					kitex.Text("⚠ Skill exceeds size limit (500 lines / 32 KB) and was truncated")),
 			},
 		}

@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -25,6 +25,7 @@ func ToolSearchToolWidget(props ToolSearchToolWidgetProps) kitex.Node {
 
 var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSearchToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := parseToolInput[api.ToolSearchInput](tool.Call)
 	output := parseToolOutput[api.ToolSearchOutput](tool.Response)
@@ -56,16 +57,10 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 		target = `"` + query + `"`
 	}
 
-	headerNodes := toolHeaderLeading(status, verb, target != "", scheme)
+	headerNodes := toolHeaderNodes(sheet, status, verb, target != "")
 	if target != "" {
 		headerNodes = append(headerNodes, kitex.Span.Style(
-			style.S().
-				Flex(0, 1).
-				MinWidth(style.Cells(0)).
-				WhiteSpace(style.WhiteSpaceNoWrap).
-				Overflow(style.OverflowHidden).
-				TextOverflow(style.TextOverflowEllipsis).
-				Foreground(scheme.Color.Text.Primary), kitex.Text(target)))
+			sheet.TargetName, kitex.Text(target)))
 	}
 
 	var suffix string

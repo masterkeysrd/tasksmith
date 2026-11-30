@@ -23,6 +23,7 @@ type messageToolStyles struct {
 	Fixed, Verb, Primary, Secondary, Info             style.Style
 	Success, Running, Error, Added, Removed           style.Style
 	ErrorDetail, WarningDetail, TargetDetail, Command style.Style
+	TargetName, WrappedDetail                         style.Style
 	Row, ClippedRow, Column                           style.Style
 }
 
@@ -67,9 +68,15 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 		ErrorDetail:   detail.Foreground(s.Color.Text.Error),
 		WarningDetail: detail.Foreground(s.Color.Text.Warning),
 		TargetDetail:  detail.Foreground(s.Color.Text.Primary),
-		Command:       detail.Foreground(s.Color.Text.Secondary),
-		Row:           row,
-		ClippedRow:    row.Overflow(style.OverflowHidden),
+		TargetName:    detail.WhiteSpace(style.WhiteSpaceNoWrap).Foreground(s.Color.Text.Primary),
+		WrappedDetail: common.Secondary.
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		Command:    detail.Foreground(s.Color.Text.Secondary),
+		Row:        row,
+		ClippedRow: row.Overflow(style.OverflowHidden),
 		Column: common.Column.
 			Display(style.DisplayFlex).
 			Width(style.Percent(100)).

@@ -57,6 +57,14 @@ func UseProviderCatalog(c *client.Client, provider string) wind.Result[[]api.Pro
 	)
 }
 
+type aliasAssignmentsKey struct{ client *client.Client }
+
+func UseAliasAssignments() wind.Result[[]api.AliasAssignment] {
+	c := store.Use().Client()
+
+	return useTimedClientQuery(c, aliasAssignmentsKey{c}, true, 15*time.Second, c.ListAliasAssignments)
+}
+
 type modelAliasesKey struct{ client *client.Client }
 
 func UseModelAliases() wind.Result[api.AssignModelAliasesResponse] {
@@ -116,6 +124,9 @@ func UseAssignModelAliases(
 			) {
 				mc.Client.CancelQueries(key)
 				wind.SetQueryData(mc.Client, key, resp)
+				assignments := aliasAssignmentsKey{c}
+				mc.Client.CancelQueries(assignments)
+				wind.SetQueryData(mc.Client, assignments, resp.Aliases)
 				InvalidateModels(mc.Client)
 				done(req, nil)
 			},

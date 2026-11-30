@@ -38,7 +38,7 @@ func TestKeyIsolation(t *testing.T) {
 		changesListKey{"x"}, changeDiffKey{"x", "a"}, changeDiffKey{"x", "b"},
 		subagentTimelineKey{"x"}, taskOutputKey{"x"}, daemonHealthKey{"x"},
 		workspaceProvidersKey{}, providerPresetsKey{}, providerCatalogKey{}, modelAliasesKey{},
-		statsKey{}, usageKey{},
+		aliasAssignmentsKey{}, statsKey{}, usageKey{},
 	}
 	cache := wind.NewClient()
 	t.Cleanup(cache.Close)
@@ -227,13 +227,16 @@ func TestTaskOutputTruncatesStream(t *testing.T) {
 }
 
 func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
-	var reads atomic.Int32
+	var reads, aliasReads atomic.Int32
 	st := testStore(t, func(req *http.Request) (string, error) {
 		switch req.URL.Path {
 		case "/v1/models":
 			return fmt.Sprintf(`[{"id":"model-%d"}]`, reads.Add(1)), nil
+		case "/v1/workspace/model-aliases":
+			aliasReads.Add(1)
+			return `[{"model":"previous"}]`, nil
 		case "/v1/workspace/model-aliases/assign":
-			return `{"providers":[{"name":"updated"}]}`, nil
+			return `{"providers":[{"name":"updated"}],"aliases":[{"model":"assigned"}]}`, nil
 		default:
 			return "", fmt.Errorf("unexpected path %s", req.URL.Path)
 		}
@@ -241,8 +244,9 @@ func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
 	view := kitex.FC("Mutation", func(kitex.NoProps) kitex.Node {
 		cache := UseCache()
 		models := UseModels()
+		assignments := UseAliasAssignments()
 		save := UseAssignModelAliases(func(api.AssignModelAliasesRequest, error) {})
-		ready := len(models.Data) != 0
+		ready := len(models.Data) != 0 && len(assignments.Data) == 1
 		kitex.UseEffect(func() {
 			if ready {
 				save.Mutate(api.AssignModelAliasesRequest{Provider: "updated"})
@@ -257,10 +261,14 @@ func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
 			return kitex.Text("waiting")
 		}
 
-		return kitex.Text(models.Data[0].ID + " " + aliases.Providers[0].Name)
+		return kitex.Textf("%s %s %s", models.Data[0].ID, aliases.Providers[0].Name, assignments.Data[0].Model)
 	})
 	app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
-	app.WaitFor(func(s string) bool { return strings.Contains(s, "model-2 updated") })
+	app.WaitFor(func(s string) bool { return strings.Contains(s, "model-2 updated assigned") })
+
+	if got := aliasReads.Load(); got != 1 {
+		t.Fatalf("alias reads = %d, want 1", got)
+	}
 }
 
 type quotasTransport struct{}

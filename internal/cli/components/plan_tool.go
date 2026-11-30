@@ -4,9 +4,9 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -45,6 +45,7 @@ func exitPlanToolWidget(props planToolProps) kitex.Node {
 
 var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolProps) kitex.Node {
 	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 
 	input := parseToolInput[api.ExitPlanModeInput](tool.Call)
@@ -80,16 +81,10 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 		verb = "Submit plan"
 	}
 
-	headerNodes := toolHeaderLeading(tool.Status, verb, targetPath != "", scheme)
+	headerNodes := toolHeaderNodes(sheet, tool.Status, verb, targetPath != "")
 	if targetPath != "" {
 		headerNodes = append(headerNodes, kitex.Span.Style(
-			style.S().
-				Flex(0, 1).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden).
-				TextOverflow(style.TextOverflowEllipsis).
-				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary), kitex.Text(targetPath)))
+			sheet.TargetDetail, kitex.Text(targetPath)))
 	}
 
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
@@ -103,12 +98,7 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 			wrap:        true,
 			nodes: []kitex.Node{
 				kitex.Span.Style(
-					style.S().
-						Flex(1, 1).
-						MinWidth(style.Cells(0)).
-						WhiteSpace(style.WhiteSpacePreWrap).
-						OverflowWrap(style.OverflowWrapAnywhere).
-						Foreground(scheme.Color.Text.Secondary), kitex.Text(subline)),
+					sheet.WrappedDetail, kitex.Text(subline)),
 			},
 		}
 	}

@@ -41,6 +41,8 @@ func (tr *modelsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		body = string(data)
+	case "/v1/workspace/model-aliases":
+		body = `[{"alias":"fast","provider":"test","model":"assigned"}]`
 	case "/v1/workspace":
 		data, err := json.Marshal(
 			api.Workspace{Name: "test", RootDir: "/workspace", DefaultAgent: "main", DefaultModel: tr.defaultModel},
@@ -300,6 +302,16 @@ func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
 	text = picker.awaitText(func(s string) bool { return strings.Contains(s, "Frontier reasoning model") })
 	if !strings.Contains(text, "Frontier reasoning model") {
 		t.Fatalf("detail footer for the highlighted model missing:\n%s", text)
+	}
+}
+
+func TestModelPickerViewportAfterLoading(t *testing.T) {
+	picker := mountModelPicker(t, modelListing(), nil)
+	want := modelAliasStatusLine([]api.AliasAssignment{{Alias: "fast", Provider: "test", Model: "assigned"}}, 100)
+
+	out := picker.awaitText(func(s string) bool { return strings.Contains(s, want) })
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing viewport-sized alias report %q:\n%s", want, out)
 	}
 }
 
