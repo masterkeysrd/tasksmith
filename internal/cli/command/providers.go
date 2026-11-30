@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -215,8 +216,8 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	nav := flight.UseNavigation()
 	c := st.Client()
 
-	providers, setProviders := kitex.UseState[[]api.WorkspaceProvider](nil)
-	loading, setLoading := kitex.UseState(true)
+	cache := queries.UseCache()
+	providersQuery := queries.UseProviders()
 	notice, setNotice := kitex.UseState("")
 	busy, setBusy := kitex.UseState("")
 
@@ -227,27 +228,15 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 			st.AppendNotice("Client unavailable.")
 		}
 	}, st, clientReady)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if c == nil {
-			return
+	kitex.UseEffect(func() {
+		if !providersQuery.IsFetching && providersQuery.Error != nil {
+			setNotice("Failed to load providers: " + providersQuery.Error.Error())
 		}
+	}, providersQuery.IsFetching, providersQuery.Error)
 
-		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-
-		list, err := c.ListWorkspaceProviders(requestCtx)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			setNotice("Failed to load providers: " + err.Error())
-		} else {
-			setProviders(list)
-		}
-		setLoading(false)
-	}, st, clientReady)
+	setProviders := func(list []api.WorkspaceProvider) {
+		queries.SetProvidersData(cache, c, list)
+	}
 
 	runBusy := func(key string, fn func(ctx context.Context, report func(string))) {
 		if busy() != "" || c == nil {
@@ -292,15 +281,11 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		if c == nil {
 			return
 		}
+		queries.InvalidateProviders(cache, c)
 		goMCPBackground(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 
-			list, err := c.ListWorkspaceProviders(ctx)
-			if err != nil {
-				return
-			}
-			setProviders(list)
 			refreshProviderWorkspaceContext(st, ctx)
 		})
 	}
@@ -313,14 +298,15 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 			nav.Pop()
 		}
 	}
-	live := providerByName(providers(), route.provider)
+	providers := providersQuery.Data
+	live := providerByName(providers, route.provider)
 	back := func() { setNotice(""); nav.Pop() }
 	open := func(pane providersPane, provider string) {
 		setNotice("")
 		nav.Push(providerRoute{pane: pane, provider: provider})
 	}
 	missing := route.provider != "" &&
-		!slices.ContainsFunc(providers(), func(p api.WorkspaceProvider) bool { return p.Name == route.provider })
+		!slices.ContainsFunc(providers, func(p api.WorkspaceProvider) bool { return p.Name == route.provider })
 	kitex.UseEffect(func() {
 		if missing {
 			nav.Pop()
@@ -442,12 +428,12 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 		})
 	}
 
-	if loading() {
-		return loadingHint.Props("Loading providers…")
-	}
-
 	if c == nil {
 		return nil
+	}
+
+	if providersQuery.IsLoading {
+		return loadingHint.Props("Loading providers…")
 	}
 
 	closeBrowser := func() {
@@ -456,11 +442,11 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	}
 
 	addProvider := func() { open(providersPaneAdd, "") }
-	if len(providers()) == 0 {
+	if len(providers) == 0 {
 		return emptyProviderList.Props(emptyProviderListProps{notice: notice(), add: addProvider, close: closeBrowser})
 	}
 
-	listed := providerGroupOrders(providers())
+	listed := providerGroupOrders(providers)
 	headings := make(map[string]string, len(providerScopeOrder))
 	options := make([]uicomponents.Option, len(listed))
 	statusWidth := len("Disabled (shadow)") + 2

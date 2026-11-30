@@ -1,17 +1,14 @@
 package command
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	"github.com/dustin/go-humanize"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -76,60 +73,9 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 	st := store.Use()
 	c := st.Client()
 
-	result := wind.Use("sessions", promise.WrapWithProps(func(ctx context.Context, _ string) ([]api.Session, error) {
-		if c == nil {
-			return nil, nil
-		}
-
-		return c.ListSessions(ctx)
-	}), wind.Options{Enabled: wind.Some(c != nil)})
-
-	type renamePayload struct {
-		id    string
-		title string
-	}
-	renameMutation := wind.UseMutation(func(ctx context.Context, p renamePayload) *promise.Promise[*api.Session] {
-		return promise.Wrap(func(ctx context.Context) (*api.Session, error) {
-			if c == nil {
-				return nil, fmt.Errorf("client unavailable")
-			}
-
-			return c.UpdateSession(ctx, p.id, api.UpdateSessionRequest{Title: p.title})
-		})(ctx)
-	}, wind.MutationOptions[renamePayload, *api.Session]{
-		OnSuccess: func(s *api.Session, v renamePayload, mc wind.MutationContext) {
-			result.Refetch()
-
-			if active := st.GetSession().Session; active != nil && active.ID == v.id {
-				st.SetSession(s)
-			}
-		},
-		OnError: func(err error, _ renamePayload, _ wind.MutationContext) {
-			st.AppendError("Error renaming session", err.Error())
-		},
-	})
-
-	deleteMutation := wind.UseMutation(func(ctx context.Context, id string) *promise.Promise[any] {
-		return promise.Wrap(func(ctx context.Context) (any, error) {
-			if c == nil {
-				return nil, fmt.Errorf("client unavailable")
-			}
-			err := c.DeleteSession(ctx, id)
-
-			return nil, err
-		})(ctx)
-	}, wind.MutationOptions[string, any]{
-		OnSuccess: func(_ any, id string, mc wind.MutationContext) {
-			result.Refetch()
-
-			if active := st.GetSession().Session; active != nil && active.ID == id {
-				st.NewDraftSession("")
-			}
-		},
-		OnError: func(err error, _ string, _ wind.MutationContext) {
-			st.AppendError("Error deleting session", err.Error())
-		},
-	})
+	result := queries.UseSessions()
+	renameMutation := queries.UseRenameSession()
+	deleteMutation := queries.UseDeleteSession()
 
 	kitex.UseEffect(func() {
 		if c == nil {
@@ -226,7 +172,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 				return opt.Label
 			},
 			OnSubmit: func(opt uicomponents.Option, val string) {
-				renameMutation.Mutate(renamePayload{id: opt.Value, title: val})
+				renameMutation.Mutate(queries.RenameSession{ID: opt.Value, Title: val})
 			},
 		},
 	}

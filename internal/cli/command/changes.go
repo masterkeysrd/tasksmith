@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -161,45 +162,26 @@ var changeDiffViewer = kitex.FC("ChangeDiffViewer", func(props changeDiffProps) 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
 	}, true)
-	type result struct{ text, err string }
-	diff, setDiff := kitex.UseState[*result](nil)
 	c := st.Client()
-	kitex.UseEffect(func() {
-		setDiff(nil)
-	}, st, props.sessionID, props.path)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if c == nil {
-			setDiff(&result{err: "Error loading diff: client unavailable"})
-			return
-		}
-
-		text, err := c.DiffChange(ctx, props.sessionID, props.path, "")
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			setDiff(&result{err: "Error loading diff: " + err.Error()})
-		} else {
-			setDiff(&result{text: text})
-		}
-	}, st, props.sessionID, props.path)
+	diff := queries.UseChangeDiff(props.sessionID, props.path)
 
 	panel := uicomponents.PanelProps{
 		Title:    fmt.Sprintf("Diff for %s (%s):", props.path, props.kind),
 		Bindings: bindings,
 	}
 
-	data := diff()
-	if data == nil {
+	switch {
+	case c == nil:
+		panel.Error = "Error loading diff: client unavailable"
+	case diff.Error != nil:
+		panel.Error = "Error loading diff: " + diff.Error.Error()
+	case diff.IsLoading:
 		panel.Notice = "Loading diff..."
-	} else {
-		panel.Error = data.err
+	default:
+		return uicomponents.Panel(panel, components.DiffView(components.DiffProps{Text: diff.Data, Path: props.path}))
 	}
 
-	return uicomponents.Panel(panel, kitex.If(data != nil && data.err == "", func() kitex.Node {
-		return components.DiffView(components.DiffProps{Text: data.text, Path: props.path})
-	}))
+	return uicomponents.Panel(panel)
 })
 
 type changesListRoute struct{}
@@ -221,9 +203,13 @@ var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node
 		return ""
 	})
 	c := st.Client()
-	changes, setChanges := kitex.UseState[[]api.FileChange](nil)
-	loading, setLoading := kitex.UseState(true)
-	generation, refresh := kitex.UseState(0)
+	changesQuery := queries.UseChanges(sessID)
+	revert := queries.UseRevertChange(sessID, func(err error) {
+		if err != nil {
+			st.AppendError("Revert Error", err.Error())
+		}
+	})
+
 	kitex.UseEffect(func() {
 		switch {
 		case sessID == "":
@@ -234,45 +220,20 @@ var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node
 		case c == nil:
 			st.RemoveSlot(slotID)
 			st.AppendNotice("Client unavailable.")
-
+		case changesQuery.IsLoading || changesQuery.IsFetching:
 			return
-		}
-		setLoading(true)
-	}, st, sessID, c, generation())
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if sessID == "" || c == nil {
-			return
-		}
-
-		entries, err := c.Changes(ctx, sessID)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
+		case changesQuery.Error != nil:
 			st.RemoveSlot(slotID)
-			st.AppendError("Error", err.Error())
-
-			return
+			st.AppendError("Error", changesQuery.Error.Error())
 		}
-		setChanges(aggregateFileChanges(entries))
-		setLoading(false)
-	}, st, sessID, c, generation())
+	}, st, slotID, sessID, c, changesQuery.IsLoading, changesQuery.IsFetching, changesQuery.Error)
 
 	return changesStack(changesListProps{
 		slotID:    slotID,
 		sessionID: sessID,
-		changes:   changes(),
-		loading:   loading(),
-		revert: func(path string) {
-			go func() {
-				if err := c.Revert(context.Background(), sessID, api.RevertRequest{Path: path}); err != nil {
-					st.AppendError("Revert Error", err.Error())
-					return
-				}
-				refresh.Update(func(n int) int { return n + 1 })
-			}()
-		},
+		changes:   aggregateFileChanges(changesQuery.Data),
+		loading:   changesQuery.IsLoading || changesQuery.IsFetching,
+		revert:    revert.Mutate,
 	})
 })
 

@@ -1,17 +1,16 @@
 package command
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
@@ -29,33 +28,14 @@ type providersCatalogPaneProps struct {
 // entries to the manifest.
 var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providersCatalogPaneProps) kitex.Node {
 	winSize := kitex.UseViewportSize()
-	entries, setEntries := kitex.UseState[[]api.ProviderCatalogEntry](nil)
-	loading, setLoading := kitex.UseState(true)
-	loadErr, setLoadErr := kitex.UseState("")
 	picked, setPicked := kitex.UseState[map[string]bool](nil)
-
 	provider := props.provider
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if props.client == nil {
-			return
-		}
+	catalog := queries.UseProviderCatalog(props.client, provider.Name)
 
-		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-
-		list, err := props.client.ListProviderCatalog(requestCtx, provider.Name)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			setLoadErr(err.Error())
-		} else {
-			setEntries(list)
-		}
-		setLoading(false)
-	}, provider.Name)
+	loadErr := ""
+	if catalog.Error != nil {
+		loadErr = catalog.Error.Error()
+	}
 
 	toggle := func(id string) {
 		next := map[string]bool{}
@@ -67,7 +47,7 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 	commit := func() {
 		var reqs []api.ProviderModelRequest
 
-		for _, e := range entries() {
+		for _, e := range catalog.Data {
 			if picked()[e.ID] && !e.Listed {
 				reqs = append(reqs, api.ProviderModelRequest{
 					ID: e.ID, Name: firstNonEmpty(strings.TrimSpace(e.Name), e.ID),
@@ -86,20 +66,20 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.onBack},
-	}, !loading() && len(entries()) == 0)
-	if loading() {
+	}, !catalog.IsLoading && len(catalog.Data) == 0)
+	if catalog.IsLoading {
 		return uicomponents.Panel(uicomponents.PanelProps{Title: "Loading " + provider.Type + " catalog…"})
 	}
 
 	title := "Catalog · " + provider.Name
 
 	subtitle := provider.Type
-	if errText := loadErr(); errText != "" {
-		subtitle += " · catalog unavailable: " + errText
+	if loadErr != "" {
+		subtitle += " · catalog unavailable: " + loadErr
 	}
 	pickCount := 0
 
-	for _, e := range entries() {
+	for _, e := range catalog.Data {
 		if picked()[e.ID] && !e.Listed {
 			pickCount++
 		}
@@ -109,8 +89,8 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 		subtitle += fmt.Sprintf(" · %d selected (ctrl+s adds)", pickCount)
 	}
 
-	options := make([]uicomponents.Option, 0, len(entries()))
-	for _, e := range entries() {
+	options := make([]uicomponents.Option, 0, len(catalog.Data))
+	for _, e := range catalog.Data {
 		label := strings.TrimSpace(e.Name)
 		if label == "" {
 			label = e.ID
@@ -153,14 +133,14 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 		return uicomponents.Panel(uicomponents.PanelProps{
 			Title:    title,
 			Subtitle: provider.Type,
-			Error:    loadErr(),
+			Error:    loadErr,
 			Notice:   "(no catalog entries — press n in the model list to enter a custom id)",
 			Bindings: bindings,
 		})
 	}
 
 	pickerProps := components.NewPicker(title, options, func(opt uicomponents.Option) {
-		for _, e := range entries() {
+		for _, e := range catalog.Data {
 			if e.ID == opt.Value && !e.Listed {
 				toggle(e.ID)
 				return
@@ -177,7 +157,7 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 		{Width: min(max(winSize.Width-34, 30), 56), Align: style.TextAlignLeft},
 	}
 	pickerProps.Footer = func(opt uicomponents.Option) string {
-		for _, e := range entries() {
+		for _, e := range catalog.Data {
 			if e.ID == opt.Value {
 				return format.CompactSingleLine(strings.TrimSpace(e.Description), 100)
 			}

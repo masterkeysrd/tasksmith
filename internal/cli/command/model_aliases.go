@@ -3,11 +3,11 @@ package command
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
@@ -31,42 +31,31 @@ type modelAliasEditorSlotProps struct {
 var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) kitex.Node {
 	st := store.Use()
 	c := st.Client()
-	providers, setProviders := kitex.UseState[[]api.WorkspaceProvider](nil)
-	assignments, setAssignments := kitex.UseState[[]api.AliasAssignment](nil)
-	loading, setLoading := kitex.UseState(true)
-	saving, setSaving := kitex.UseState(false)
-	errorMessage, setErrorMessage := kitex.UseState("")
-
-	kitex.UseEffect(func() {
-		if c == nil {
-			setLoading(false)
-			setErrorMessage("Client unavailable.")
-		}
-	}, c, props.ProviderName)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if c == nil {
-			return
-		}
-
-		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-
-		list, aliasList, err := loadAliasEditorContext(requestCtx, c)
-
-		if ctx.Err() != nil {
+	aliases := queries.UseModelAliases()
+	saveMutation := queries.UseAssignModelAliases(func(req api.AssignModelAliasesRequest, err error) {
+		if props.onDone == nil {
 			return
 		}
 
 		if err != nil {
-			setErrorMessage(err.Error())
-		} else {
-			setProviders(list)
-			setAssignments(aliasList)
+			props.onDone("", err)
+			return
 		}
-		setLoading(false)
-	}, c, props.ProviderName)
+		props.onDone(aliasSaveMessage(req), nil)
+	})
 
-	provider := providerByName(providers(), props.ProviderName)
+	errorMessage := ""
+
+	switch {
+	case c == nil:
+		errorMessage = "Client unavailable."
+	case saveMutation.Error != nil:
+		errorMessage = saveMutation.Error.Error()
+	case aliases.Error != nil:
+		errorMessage = aliases.Error.Error()
+	}
+
+	provider := providerByName(aliases.Data.Providers, props.ProviderName)
 
 	return components.ModelAliasEditor(components.ModelAliasEditorProps{
 		Provider:     props.ProviderName,
@@ -75,53 +64,14 @@ var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAlia
 		ManifestPath: provider.Path,
 		Scope:        providerScopeName(provider),
 		DefaultModel: provider.DefaultModel,
-		Assignments:  assignments(),
-		Loading:      loading(),
-		Saving:       saving(),
-		ErrorMessage: errorMessage(),
+		Assignments:  aliases.Data.Aliases,
+		Loading:      c != nil && aliases.IsLoading,
+		Saving:       saveMutation.IsPending,
+		ErrorMessage: errorMessage,
 		OnSave: func(req api.AssignModelAliasesRequest) {
-			if c == nil || saving() {
-				return
+			if c != nil && !saveMutation.IsPending {
+				saveMutation.Mutate(req)
 			}
-			setSaving(true)
-			setErrorMessage("")
-			goMCPBackground(func() {
-				defer setSaving(false)
-
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				defer cancel()
-
-				resp, err := c.AssignModelAliases(ctx, req)
-				if err != nil {
-					setErrorMessage(err.Error())
-
-					if props.onDone != nil {
-						props.onDone("", err)
-					}
-
-					return
-				}
-				setProviders(resp.Providers)
-				setAssignments(resp.Aliases)
-
-				var moved []string
-				for _, alias := range req.Aliases {
-					moved = append(moved, "@"+alias)
-				}
-
-				if req.DefaultHere {
-					moved = append(moved, "@default")
-				}
-
-				message := "no aliases"
-				if len(moved) > 0 {
-					message = strings.Join(moved, ", ")
-				}
-
-				if props.onDone != nil {
-					props.onDone("Saved aliases on "+req.Provider+"/"+req.Model+": "+message, nil)
-				}
-			})
 		},
 		OnCancel: func() {
 			if props.onCancel != nil {
@@ -131,31 +81,19 @@ var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAlia
 	})
 })
 
-// loadAliasEditorContext fetches the provider listing and the workspace alias
-// report in one place so every caller of the editor loads the same context.
-func loadAliasEditorContext(
-	ctx context.Context,
-	c aliasEditorClient,
-) ([]api.WorkspaceProvider, []api.AliasAssignment, error) {
-	list, err := c.ListWorkspaceProviders(ctx)
-	if err != nil {
-		return nil, nil, err
+func aliasSaveMessage(req api.AssignModelAliasesRequest) string {
+	var moved []string
+	for _, alias := range req.Aliases {
+		moved = append(moved, "@"+alias)
 	}
 
-	aliases, err := c.ListAliasAssignments(ctx)
-	if err != nil {
-		return nil, nil, err
+	if req.DefaultHere {
+		moved = append(moved, "@default")
 	}
 
-	return list, aliases, nil
-}
+	message := firstNonEmpty(strings.Join(moved, ", "), "no aliases")
 
-// aliasEditorClient is the slice of the daemon client the editor wrapper uses,
-// kept as an interface so tests can drive it without an HTTP transport.
-type aliasEditorClient interface {
-	ListWorkspaceProviders(ctx context.Context) ([]api.WorkspaceProvider, error)
-	ListAliasAssignments(ctx context.Context) ([]api.AliasAssignment, error)
-	AssignModelAliases(ctx context.Context, req api.AssignModelAliasesRequest) (api.AssignModelAliasesResponse, error)
+	return "Saved aliases on " + req.Provider + "/" + req.Model + ": " + message
 }
 
 // refreshProviderWorkspaceContext re-pulls the workspace warnings and the

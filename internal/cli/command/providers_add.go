@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
@@ -59,40 +60,17 @@ const (
 var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneProps) kitex.Node {
 	step, setStep := kitex.UseState(providerAddStepPreset)
 	draft, setDraft := kitex.UseState(providerAddDraft{scope: "workspace"})
-	presets, setPresets := kitex.UseState[[]api.ProviderSummary](nil)
-	loading, setLoading := kitex.UseState(true)
 	notice, setNotice := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
+	presets := queries.UseProviderPresets(props.client)
 
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if props.client == nil {
-			return
-		}
-
-		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-
-		list, err := props.client.ListProviders(requestCtx)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			setNotice("Failed to load presets: " + err.Error())
-		} else {
-			setPresets(list)
-		}
-		setLoading(false)
-	}, props.client != nil)
-
-	if loading() {
+	if presets.IsLoading {
 		return uicomponents.Panel(uicomponents.PanelProps{Title: "Loading provider presets…"})
 	}
 
 	if step() == providerAddStepPreset {
-		options := make([]uicomponents.Option, 0, len(presets())+1)
-		for _, p := range presets() {
+		options := make([]uicomponents.Option, 0, len(presets.Data)+1)
+		for _, p := range presets.Data {
 			desc := strings.TrimSpace(p.AuthEnv)
 			if desc == "" && p.AuthType != "" {
 				desc = p.AuthType
@@ -120,7 +98,7 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 			if opt.Value == customProviderPresetRow {
 				next.isCustom = true
 			} else {
-				for _, p := range presets() {
+				for _, p := range presets.Data {
 					if p.Name == opt.Value {
 						next.preset = p
 						next.name = p.Name
@@ -135,7 +113,11 @@ var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneP
 			setNotice("")
 			setStep(providerAddStepForm)
 		})
+
 		pickerProps.Subtitle = "Pick a built-in preset or author a custom manifest"
+		if presets.Error != nil {
+			pickerProps.Subtitle = "Failed to load presets: " + presets.Error.Error()
+		}
 		pickerProps.Filterable = true
 		pickerProps.Bindings = []uicomponents.KeyBinding{
 			{Key: "↑/↓", Label: "Select"},

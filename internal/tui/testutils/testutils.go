@@ -26,6 +26,7 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/testenv"
 )
@@ -44,7 +45,8 @@ const waitInterval = 5 * time.Millisecond
 type Env struct {
 	t *testing.T
 	*testenv.Environment
-	container *element.BoxElement
+	container   *element.BoxElement
+	queryClient *wind.Client
 }
 
 // NewEnv returns a headless environment of the given size, closed with the test.
@@ -53,11 +55,19 @@ type Env struct {
 // rendered leaks into the next one via kitex's process-global component state.
 func NewEnv(t *testing.T, width, height int) *Env {
 	t.Helper()
+	queryClient := wind.NewClient()
+	t.Cleanup(queryClient.Close)
+
 	env := testenv.New(t, width, height)
 	container := element.NewBox(env.Document())
 	env.Mount(container)
 
-	return &Env{t: t, Environment: env, container: container}
+	return &Env{
+		t:           t,
+		Environment: env,
+		container:   container,
+		queryClient: queryClient,
+	}
 }
 
 // Render mounts or updates node in this environment and returns the visible text.
@@ -68,7 +78,7 @@ func NewEnv(t *testing.T, width, height int) *Env {
 // when trailing padding gets in the way instead.
 func (e *Env) Render(node kitex.Node) string {
 	e.t.Helper()
-	kitex.Render(node, e.container)
+	kitex.Render(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node), e.container)
 	e.Flush()
 
 	return e.Text()
@@ -135,8 +145,12 @@ type App struct {
 func NewApp(t *testing.T, node kitex.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
+	queryClient := wind.NewClient()
+	t.Cleanup(queryClient.Close)
 
-	inst, err := trail.New(node, trail.WithBackend(b))
+	root := wind.Provider(wind.ProviderProps{Client: queryClient}, node)
+
+	inst, err := trail.New(root, trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("testutils.NewApp: %v", err)
 	}
@@ -196,12 +210,16 @@ func (a *App) Type(text string) string {
 func StartApp(t *testing.T, node kitex.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
+	queryClient := wind.NewClient()
+	t.Cleanup(queryClient.Close)
+
+	root := wind.Provider(wind.ProviderProps{Client: queryClient}, node)
 	ctx, cancel := context.WithCancel(t.Context())
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = trail.Run(ctx, node, trail.WithBackend(b))
+		_ = trail.Run(ctx, root, trail.WithBackend(b))
 	}()
 	app := &App{
 		t:       t,

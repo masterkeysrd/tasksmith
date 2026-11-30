@@ -3,15 +3,16 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -372,8 +373,6 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	defaultAgent := store.UseApp(func(s store.AppState) string { return s.DefaultAgent })
 	sessionAgent := store.UseSession(func(s store.SessionState) string { return s.Config.Agent })
 	notice, setNotice := kitex.UseState("")
-	isReloading, setIsReloading := kitex.UseState(false)
-	toggling, setToggling := kitex.UseState("")
 
 	var tools []api.Tool
 	if toolsPtr != nil {
@@ -391,7 +390,7 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	// eager/deferred/denied classification differs per agent. The fetched flag
 	// plus the recorded agent form the freshness key, so an empty toolset does
 	// not re-trigger the fetch.
-	kitex.UseEffect(func() {
+	kitex.UseAsyncEffect(func(ctx context.Context) {
 		if toolsFetched && cachedAgent == agent {
 			return
 		}
@@ -399,41 +398,31 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 		if st.Client() == nil {
 			return
 		}
-		go func() {
-			if _, err := st.RefreshWorkspaceTools(context.Background(), agent); err != nil {
-				st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
-			}
-		}()
+
+		if _, err := st.RefreshWorkspaceTools(ctx, agent); err != nil && ctx.Err() == nil {
+			st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
+		}
 	}, st, agent, cachedAgent, toolsFetched)
 
-	doReload := func() {
-		if isReloading() {
-			return
-		}
-		setIsReloading(true)
-		setNotice("Reloading workspace tools via registry.Reload...")
+	reload := queries.UseReloadWorkspace(func() {
+		count := 0
 
-		go func() {
-			defer setIsReloading(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-
-			if err := st.ReloadWorkspace(ctx); err != nil {
-				setNotice("Failed to reload workspace: " + err.Error())
-				return
-			}
-			count := 0
-
-			if s := st.GetApp().Tools; s != nil {
-				for _, t := range *s {
-					if t.Enabled {
-						count++
-					}
+		if records := st.GetApp().Tools; records != nil {
+			for _, tool := range *records {
+				if tool.Enabled {
+					count++
 				}
 			}
-			setNotice(fmt.Sprintf("Workspace reloaded via registry.Reload (%d tools available).", count))
-		}()
+		}
+		setNotice(fmt.Sprintf("Workspace reloaded via registry.Reload (%d tools available).", count))
+	}, func(err error) {
+		setNotice("Failed to reload workspace: " + err.Error())
+	})
+	doReload := func() {
+		if !reload.IsPending {
+			setNotice("Reloading workspace tools via registry.Reload...")
+			reload.Mutate(struct{}{})
+		}
 	}
 
 	// toggleEnabled flips one tool's availability through the daemon, which
@@ -441,42 +430,34 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	// manifest, or a WORKSPACE.md tools policy exclusion for inherited and
 	// built-in tools. The PATCH response already reflects the new state, but
 	// statuses are agent-classified, so the store cache is refetched.
+	c := st.Client()
+	toggle := queries.UseSetToolEnabled(
+		func(target queries.ToolToggle) {
+			if target.Enabled {
+				setNotice("Enabled " + target.Name + ".")
+			} else {
+				setNotice("Disabled " + target.Name + ".")
+			}
+		},
+		func(target queries.ToolToggle, err error) {
+			if errors.Is(err, queries.ErrToolListingRefresh) {
+				setNotice("Updated " + target.Name + ", but " + err.Error())
+				return
+			}
+			setNotice("Failed to update " + target.Name + ": " + err.Error())
+		},
+	)
 	toggleEnabled := func(opt uicomponents.Option) {
-		c := st.Client()
-		if c == nil || toggling() != "" {
+		if c == nil || toggle.IsPending {
 			return
 		}
-		target := false
 
-		for i := range tools {
-			if tools[i].Name == opt.Value {
-				target = tools[i].Enabled
-				break
+		for _, tool := range tools {
+			if tool.Name == opt.Value {
+				toggle.Mutate(queries.ToolToggle{Name: tool.Name, Enabled: !tool.Enabled})
+				return
 			}
 		}
-		setToggling(opt.Value)
-		goMCPBackground(func() {
-			defer setToggling("")
-
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-
-			if _, err := c.SetToolEnabled(ctx, opt.Value, !target); err != nil {
-				setNotice("Failed to update " + opt.Value + ": " + err.Error())
-				return
-			}
-
-			if _, err := st.ForceRefreshWorkspaceTools(ctx); err != nil {
-				setNotice("Updated " + opt.Value + ", but refreshing the tool listing failed: " + err.Error())
-				return
-			}
-
-			if target {
-				setNotice("Disabled " + opt.Value + ".")
-			} else {
-				setNotice("Enabled " + opt.Value + ".")
-			}
-		})
 	}
 
 	if route, ok := props.route.(toolDetailRoute); ok {

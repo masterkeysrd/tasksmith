@@ -1,15 +1,13 @@
 package command
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
@@ -39,11 +37,6 @@ func (r *Registry) handleSandbox(args []string) error {
 	})
 
 	return nil
-}
-
-type sandboxUpdateParams struct {
-	scope    api.PermissionScope
-	settings api.SandboxSettings
 }
 
 // sandboxLockedKnobs derives, per scope, which posture knobs the user cannot
@@ -83,46 +76,15 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 	errMsg, setErrMsg := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
 
-	sandboxQuery := wind.Use(
-		"sandbox",
-		promise.WrapWithProps(func(ctx context.Context, _ string) (api.SandboxResponse, error) {
-			if c == nil {
-				return api.SandboxResponse{}, errors.New("client unavailable")
-			}
+	sandboxQuery := queries.UseSandbox()
+	updateMutation := queries.UseUpdateSandbox(func(err error) {
+		setSaving(false)
 
-			resp, err := c.GetSandbox(ctx)
-			if err != nil {
-				return api.SandboxResponse{}, err
-			}
-
-			if resp == nil {
-				return api.SandboxResponse{}, nil
-			}
-
-			return *resp, nil
-		}),
-		wind.Options{Enabled: wind.Some(c != nil)},
-	)
-
-	updateMutation := wind.UseMutation(func(ctx context.Context, p sandboxUpdateParams) *promise.Promise[any] {
-		return promise.Wrap(func(ctx context.Context) (any, error) {
-			if c == nil {
-				return nil, errors.New("client unavailable")
-			}
-			_, err := c.UpdateSandbox(ctx, api.UpdateSandboxRequest{Scope: p.scope, Settings: p.settings})
-
-			return nil, err
-		})(ctx)
-	}, wind.MutationOptions[sandboxUpdateParams, any]{
-		OnSuccess: func(_ any, _ sandboxUpdateParams, _ wind.MutationContext) {
-			setSaving(false)
-			sandboxQuery.Refetch()
-			setErrMsg("")
-		},
-		OnError: func(err error, _ sandboxUpdateParams, _ wind.MutationContext) {
-			setSaving(false)
+		if err != nil {
 			setErrMsg(err.Error())
-		},
+			return
+		}
+		setErrMsg("")
 	})
 
 	kitex.UseEffect(func() {
@@ -179,7 +141,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 			settings := scopeSettings(scope)
 			settings.Mode = mode
 			setSaving(true)
-			updateMutation.Mutate(sandboxUpdateParams{scope: scope, settings: settings})
+			updateMutation.Mutate(api.UpdateSandboxRequest{Scope: scope, Settings: settings})
 		},
 		OnToggleKnob: func(scope api.PermissionScope, knob components.SandboxPolicyKnob, value *bool) {
 			settings := scopeSettings(scope)
@@ -198,13 +160,13 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 				return
 			}
 			setSaving(true)
-			updateMutation.Mutate(sandboxUpdateParams{scope: scope, settings: settings})
+			updateMutation.Mutate(api.UpdateSandboxRequest{Scope: scope, Settings: settings})
 		},
 		OnAddExcluded: func(scope api.PermissionScope, pattern string) {
 			settings := scopeSettings(scope)
 			settings.ExcludedCommands = append(settings.ExcludedCommands, pattern)
 			setSaving(true)
-			updateMutation.Mutate(sandboxUpdateParams{scope: scope, settings: settings})
+			updateMutation.Mutate(api.UpdateSandboxRequest{Scope: scope, Settings: settings})
 		},
 		OnEditExcluded: func(scope api.PermissionScope, oldPattern, newPattern string) {
 			settings := scopeSettings(scope)
@@ -226,7 +188,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 			}
 			settings.ExcludedCommands = edited
 			setSaving(true)
-			updateMutation.Mutate(sandboxUpdateParams{scope: scope, settings: settings})
+			updateMutation.Mutate(api.UpdateSandboxRequest{Scope: scope, Settings: settings})
 		},
 		OnRemoveExcluded: func(scope api.PermissionScope, pattern string) {
 			settings := scopeSettings(scope)
@@ -239,7 +201,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 			}
 			settings.ExcludedCommands = kept
 			setSaving(true)
-			updateMutation.Mutate(sandboxUpdateParams{scope: scope, settings: settings})
+			updateMutation.Mutate(api.UpdateSandboxRequest{Scope: scope, Settings: settings})
 		},
 		OnClearError: func() {
 			setErrMsg("")

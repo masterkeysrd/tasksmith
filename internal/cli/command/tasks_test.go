@@ -1,6 +1,8 @@
 package command
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -150,17 +153,8 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 		FinishedAt: time.Now(),
 	}
 
-	b := mock.New(100, 24)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return taskOutputViewer.Props(taskOutputProps{task: task})
-	})
-
-	inst, err := trail.New(app(), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
+	inst := testutils.NewApp(t, taskOutputViewer.Props(taskOutputProps{task: task}), 100, 24)
+	b := inst.Backend
 
 	out := testutils.SurfaceTextKeepBlanks(b)
 	if strings.Contains(out, "Task is already completed.") {
@@ -186,6 +180,40 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 	}
 }
 
+func TestTaskOutputViewerEmptyStream(t *testing.T) {
+	finish := make(chan struct{})
+	transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-finish:
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})
+
+	c, err := client.New("test.sock",
+		client.WithCWD(t.TempDir()),
+		client.WithHTTPClient(&http.Client{Transport: transport}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st := store.New()
+	t.Cleanup(st.Close)
+	st.SetClient(c)
+	st.SetSession(&api.Session{ID: "session"})
+	viewer := taskOutputViewer.Props(taskOutputProps{task: api.Task{ID: "empty"}})
+	app := testutils.NewApp(t, store.Provider(st, viewer), 100, 24)
+
+	if out := app.Text(); !strings.Contains(out, "Waiting for output...") {
+		t.Fatalf("expected waiting for output before EOF: %s", out)
+	}
+
+	close(finish)
+	app.WaitFor(func(text string) bool { return strings.Contains(text, "(no output)") })
+}
+
 func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	store.ResetSession()
 	store.ClearSlot()
@@ -202,14 +230,8 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	}
 	store.UpsertTask(task)
 
-	b := mock.New(100, 24)
-
-	inst, err := trail.New(TasksBrowser("slot-1"), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
+	inst := testutils.NewApp(t, TasksBrowser("slot-1"), 100, 24)
+	b := inst.Backend
 
 	press := func(k key.Key) string {
 		t.Helper()

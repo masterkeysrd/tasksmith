@@ -1,7 +1,6 @@
 package command
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -535,29 +534,4 @@ func TestQuotaGaugeStyle(t *testing.T) {
 			t.Errorf("quotaGaugeStyle(%d) = %v, want %v", tc.pct, got, tc.want)
 		}
 	}
-}
-
-func TestFetchQuotaSnapshots(t *testing.T) {
-	snap, err := fetchQuotaSnapshots(context.Background(), quotasTransport{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if snap == nil || len(snap.Providers) != 1 || snap.Providers[0].Provider != "pool" {
-		t.Fatalf("snap = %+v, want pool snapshot", snap)
-	}
-}
-
-type quotasTransport struct{}
-
-func (quotasTransport) GetQuotaSnapshots(context.Context) (*api.QuotaSnapshotResponse, error) {
-	return &api.QuotaSnapshotResponse{
-		Providers: []api.ProviderQuotaSnapshot{
-			{
-				Provider: "pool",
-				Buckets:  map[string]api.QuotaBucket{"5h": {ID: "5h", RemainingFraction: 0.5}},
-				Models:   map[string][]string{"pool/a": {"5h"}},
-			},
-		},
-	}, nil
 }

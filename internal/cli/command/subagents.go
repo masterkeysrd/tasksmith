@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -118,9 +118,11 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		}
 	}
 
-	subSession, setSubSession := kitex.UseState[*api.Session](nil)
-	if sub == nil && subSession() != nil {
-		sub = subSession()
+	c := st.Client()
+
+	query := queries.UseSubagentDetail(props.SubagentID)
+	if sub == nil {
+		sub = query.Data.Session
 	}
 
 	conv := kitex.UseMemo(func() *store.SubagentConversation {
@@ -136,27 +138,16 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		ExtraDeps:  []any{rev()},
 	})
 
+	ready := c != nil && !query.IsLoading && !query.IsFetching
 	kitex.UseAsyncEffect(func(ctx context.Context) {
-		c := st.Client()
-		if c == nil {
+		if !ready {
 			return
 		}
 
-		loaded, err := c.GetSession(ctx, props.SubagentID)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err == nil && loaded != nil {
-			setSubSession(loaded)
-
-			tl, err := c.Timeline(ctx, props.SubagentID)
-			if ctx.Err() != nil {
-				return
-			}
-
-			if err == nil {
-				conv.LoadTimelineSnapshot(loaded, tl, loaded.PendingQuestions)
+		snapshot := query.Data
+		if loaded := snapshot.Session; loaded != nil {
+			if snapshot.HasTimeline {
+				conv.LoadTimelineSnapshot(loaded, snapshot.Entries, loaded.PendingQuestions)
 			}
 
 			if len(loaded.PendingPermissions) > 0 {
@@ -173,7 +164,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 			conv.ApplyEvent(ev)
 			bumpRev()
 		}
-	}, st, props.SubagentID)
+	}, c, props.SubagentID, ready, query.Data)
 
 	var perms []api.PermissionRequest
 	var questions []api.QuestionRequest
@@ -327,15 +318,8 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 					if err == nil {
 						conv.RemovePlanReview(req.ID)
 
-						if cur := subSession(); cur != nil && len(cur.PendingPlanReviews) > 0 {
-							cp := *cur
-							cp.PendingPlanReviews = slices.DeleteFunc(
-								slices.Clone(cp.PendingPlanReviews),
-								func(p api.PlanReviewRequest) bool {
-									return p.ID == req.ID
-								},
-							)
-							setSubSession(&cp)
+						if c != nil {
+							query.Refetch()
 						}
 						bumpRev()
 					}

@@ -2,14 +2,14 @@ package command
 
 import (
 	"cmp"
-	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -25,13 +25,13 @@ func (r *Registry) registerUsageCommand() {
 	})
 }
 
-type usageTab int
+type usageTab = queries.Scope
 
 const (
-	usageTabSession usageTab = iota
-	usageTabWorkspace
-	usageTabGlobal
-	usageTabQuotas
+	usageTabSession   = queries.ScopeSession
+	usageTabWorkspace = queries.ScopeWorkspace
+	usageTabGlobal    = queries.ScopeGlobal
+	usageTabQuotas    = queries.ScopeQuotas
 )
 
 var usageTabs = []uicomponents.TabItem{
@@ -77,15 +77,6 @@ type usageBrowserProps struct {
 	tab    usageTab
 }
 
-// usageFetch is the load state of the Workspace, Global, and Quotas tabs.
-type usageFetch struct {
-	key     string
-	loading bool
-	err     string
-	summary *api.UsageSummary
-	quotas  *api.QuotaSnapshotResponse
-}
-
 // usageViewRows is how many lines of a usage view are visible at once.
 const usageViewRows = 22
 
@@ -100,9 +91,7 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 	group := usageGroupKeys[groupIdx()].By
 	rangeIdx, setRangeIdx := kitex.UseState(2)
 	showModels, setShowModels := kitex.UseState(false)
-	tick, setTick := kitex.UseState(0)
 	offset, setOffset := kitex.UseState(0)
-	fetch, setFetch := kitex.UseState(usageFetch{})
 
 	// Subscribing to the live totals re-renders the Session tab on every
 	// usage_updated event, and the live quota reading re-renders the Quotas
@@ -115,62 +104,11 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 		viewWidth = max(48, winSize.Width-2)
 	}
 
-	active := tab()
-	rng := usageRanges[rangeIdx()]
-	currentKey := fmt.Sprintf("%d/%s/%d/%d", active, group, rangeIdx(), tick())
-	c := st.Client()
-	kitex.UseEffect(func() {
-		if c == nil {
-			setFetch(usageFetch{key: currentKey, err: "Client unavailable."})
-		} else if active != usageTabSession {
-			setFetch(usageFetch{key: currentKey, loading: true})
-		}
-	}, st, currentKey)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if c == nil || active == usageTabSession {
-			return
-		}
+	period := usageRanges[rangeIdx()]
+	usageQuery := queries.UseUsage(tab(), group, period.Key, period.since)
 
-		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-
-		if active == usageTabQuotas {
-			quotas, err := fetchQuotaSnapshots(requestCtx, c)
-
-			if ctx.Err() != nil {
-				return
-			}
-
-			if err != nil {
-				setFetch(usageFetch{key: currentKey, err: err.Error()})
-				return
-			}
-			setFetch(usageFetch{key: currentKey, quotas: quotas})
-
-			return
-		}
-
-		scope := api.UsageScopeWorkspace
-		if active == usageTabGlobal {
-			scope = api.UsageScopeGlobal
-		}
-		req := api.UsageRequest{
-			Scope:   scope,
-			GroupBy: group,
-			Since:   rng.since(time.Now()),
-		}
-		summary, err := c.Usage(requestCtx, req)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			setFetch(usageFetch{key: currentKey, err: err.Error()})
-			return
-		}
-		setFetch(usageFetch{key: currentKey, summary: &summary})
-	}, st, currentKey)
+	failure := queryErrorMessage(usageQuery.Error)
+	loading := usageQuery.IsLoading || usageQuery.IsFetching
 
 	var lines []usageLine
 	now := time.Now()
@@ -184,25 +122,25 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 		}
 	case tab() == usageTabQuotas:
 		switch {
-		case fetch().key != currentKey || fetch().loading:
+		case loading:
 			lines = []usageLine{{Text: "Loading quotas...", Style: lineDim}}
-		case fetch().err != "":
-			lines = []usageLine{{Text: "Could not load quotas: " + fetch().err, Style: lineWarn}}
+		case failure != "":
+			lines = []usageLine{{Text: "Could not load quotas: " + failure, Style: lineWarn}}
 		default:
 			lines = quotaLines(
-				fetch().quotas,
+				usageQuery.Data.Quotas,
 				st.GetQuota(),
 				st.GetSession().ActiveModelID(),
 				now,
 				quotaOptions{Width: viewWidth, ShowModels: showModels()},
 			)
 		}
-	case fetch().key != currentKey || fetch().loading:
+	case loading:
 		lines = []usageLine{{Text: "Loading usage...", Style: lineDim}}
-	case fetch().err != "":
-		lines = []usageLine{{Text: "Could not load usage: " + fetch().err, Style: lineWarn}}
+	case failure != "":
+		lines = []usageLine{{Text: "Could not load usage: " + failure, Style: lineWarn}}
 	default:
-		lines = summaryLines(*fetch().summary, usageRanges[rangeIdx()].Label)
+		lines = summaryLines(usageQuery.Data.Summary, usageRanges[rangeIdx()].Label)
 	}
 
 	summary := tab() == usageTabWorkspace || tab() == usageTabGlobal
@@ -253,10 +191,22 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 		Actions:   actions,
 		ShowRange: summary,
 		NextRange: func() { setRangeIdx((rangeIdx() + 1) % len(usageRanges)) },
-		Refresh:   func() { setTick.Update(func(n int) int { return n + 1 }) },
+		Refresh:   usageQuery.Refetch,
 		Close:     func() { st.RemoveSlot(props.slotID) },
 	})
 })
+
+func queryErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	if errors.Is(err, queries.ErrClientUnavailable) {
+		return "Client unavailable."
+	}
+
+	return err.Error()
+}
 
 type reportPanelProps struct {
 	Title     string
@@ -389,15 +339,4 @@ func renderUsageLine(st reportPanelStyles, l usageLine) kitex.Node {
 	}
 
 	return kitex.Box(kitex.BoxProps{}, span(text, st.Lines[l.Style]))
-}
-
-// quotaClient fetches workspace quota snapshots for the Quotas tab.
-type quotaClient interface {
-	GetQuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotResponse, error)
-}
-
-// fetchQuotaSnapshots reads the live multi-bucket quota snapshots across all
-// quota-capable providers in the workspace.
-func fetchQuotaSnapshots(ctx context.Context, c quotaClient) (*api.QuotaSnapshotResponse, error) {
-	return c.GetQuotaSnapshots(ctx)
 }

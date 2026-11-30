@@ -8,6 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -129,96 +130,34 @@ func DaemonBrowser(slotID string) kitex.Node {
 var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	status := store.UseDaemonStatus()
-	health, setHealth := kitex.UseState[*api.HealthResponse](nil)
-	inProgress, setInProgress := kitex.UseState(false)
+	c := st.Client()
 
-	generation, refresh := kitex.UseState(0)
-	refreshHealth := func() { refresh.Update(func(n int) int { return n + 1 }) }
-
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		c := st.Client()
-		if c == nil {
-			setHealth(nil)
-			return
-		}
-
-		requestCtx, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-
-		h, err := c.Health(requestCtx)
-
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err == nil {
-			setHealth(h)
-		} else {
-			setHealth(nil)
-		}
-	}, st, status, generation())
-
-	doStart := func() {
-		if inProgress() {
-			return
-		}
-
-		setInProgress(true)
-		go func() {
-			defer setInProgress(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-
-			h, err := st.StartDaemon(ctx)
-			if err == nil && h != nil {
-				setHealth(h)
-			} else {
-				setHealth(nil)
-			}
-		}()
+	sockPath := st.SocketPath()
+	if sockPath == "" && c != nil {
+		sockPath = c.SocketPath()
 	}
 
-	doRestart := func() {
-		if inProgress() {
-			return
+	healthQuery := queries.UseDaemonHealth(sockPath)
+	refreshHealth := func() {
+		if c != nil {
+			healthQuery.Refetch()
 		}
-
-		setInProgress(true)
-		go func() {
-			defer setInProgress(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-
-			h, err := st.RestartDaemon(ctx)
-			if err == nil && h != nil {
-				setHealth(h)
-			} else {
-				setHealth(nil)
-			}
-		}()
 	}
-
-	doStop := func() {
-		if inProgress() {
-			return
+	previousStatus := kitex.UseRef(status)
+	kitex.UseEffect(func() {
+		if previousStatus.Current != status {
+			previousStatus.Current = status
+			refreshHealth()
 		}
+	}, status)
 
-		setInProgress(true)
-		go func() {
-			defer setInProgress(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = st.StopDaemon(ctx)
-			setHealth(nil)
-		}()
-	}
-
-	h := health()
-	running := status == store.DaemonConnected && h != nil
-	busy := status == store.DaemonRestarting || inProgress()
+	actionMutation := queries.UseDaemonAction(sockPath)
+	doStart := func() { actionMutation.Mutate("start") }
+	doRestart := func() { actionMutation.Mutate("restart") }
+	doStop := func() { actionMutation.Mutate("stop") }
+	h := healthQuery.Data
+	running := status == store.DaemonConnected && h != nil && !healthQuery.IsError
+	busy := status == store.DaemonRestarting || actionMutation.IsPending
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"s", "r"}, Hint: "s/r", Label: "Start", Disabled: running || busy, OnPress: doStart},
 		{Keys: []string{"r"}, Label: "Restart", Disabled: !running || busy, OnPress: doRestart},
@@ -227,13 +166,6 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 		{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { st.RemoveSlot(slotID) }},
 	}, true)
 	sheet := styles.UseCommon()
-
-	sockPath := st.SocketPath()
-	if sockPath == "" {
-		if c := st.Client(); c != nil {
-			sockPath = c.SocketPath()
-		}
-	}
 
 	badge := uicomponents.BadgeProps{Icon: "○", Label: "Offline", Tone: uicomponents.ToneError}
 	notice := "  The background daemon is not running. Press s or r to start it."

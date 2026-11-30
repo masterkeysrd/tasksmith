@@ -9,25 +9,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
-// statsSummaryMetrics are the summed measurements of one model group.
-var statsSummaryMetrics = []string{
-	api.TokensInput, api.TokensOutput, api.TokensCacheRead, api.TokensCacheWrite,
-	api.LatencyDuration, api.LatencyTTFT, api.LatencyProcessing, api.LatencyGeneration,
-	api.CostTotal,
-}
-
-// statsCountMetrics are measured per call, so their counts are the correct
-// denominators for the averages /stats shows. Zero measurements are never
-// recorded, so a metric recorded on only some calls would otherwise be
-// averaged over every call and understate the result.
-var statsCountMetrics = []string{
-	api.LatencyDuration, api.LatencyTTFT, api.LatencyProcessing, api.LatencyGeneration,
-	api.CostTotal,
-}
-
-// statsMaxMetrics are the worst-case latencies shown next to their averages.
-var statsMaxMetrics = []string{api.LatencyDuration, api.LatencyTTFT}
-
 // statsModel carries one model's measurements over the selected range.
 type statsModel struct {
 	Model string

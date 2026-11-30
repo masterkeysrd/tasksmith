@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
@@ -3689,6 +3690,9 @@ func mcpMountActiveSlot(t *testing.T) *testenv.Environment {
 		t.Fatalf("slot data = %T, want a renderer function", item.Data)
 	}
 
+	cache := wind.NewClient()
+	t.Cleanup(cache.Close)
+
 	env := testenv.New(t, 100, 40)
 	t.Cleanup(func() {
 		mcpBackground.Wait()
@@ -3696,7 +3700,7 @@ func mcpMountActiveSlot(t *testing.T) *testenv.Environment {
 	})
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kitex.Render(render(item.ID), container)
+	kitex.Render(wind.Provider(wind.ProviderProps{Client: cache}, render(item.ID)), container)
 	env.Flush()
 	mcpSettle(env)
 

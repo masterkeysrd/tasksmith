@@ -246,17 +246,24 @@ var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	records := store.UseApp(selectRules)
 	transcriptItems := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem { return s.Items })
 	streamMessages := store.UseStream(func(s store.StreamState) *[]store.Message { return s.Messages })
-	reload, onReload := useWorkspaceReload(st, "rules", selectRules)
+	reload, onReload := useWorkspaceReload("rules", selectRules)
 	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+12+10+8+4)
 	c := st.Client()
-	kitex.UseEffect(func() {
-		if records == nil && c != nil {
-			go func() {
-				if rules, err := c.ListRules(context.Background()); err == nil {
-					st.SetWorkspaceRules(rules)
-				}
-			}()
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if records != nil || c == nil {
+			return
 		}
+
+		items, err := c.ListRules(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			st.AppendCommandOutput("/rules", "Failed to load workspace rules: "+err.Error())
+			return
+		}
+		st.SetWorkspaceRules(items)
 	}, st, records == nil, c == nil)
 
 	return flight.Stack(flight.StackProps{

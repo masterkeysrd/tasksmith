@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -156,42 +156,27 @@ var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdo
 type resourceReload struct{ notice, failure string }
 
 func useWorkspaceReload[T any](
-	st *store.Store,
 	kind string,
 	selectRecords func(store.AppState) *[]T,
 ) (resourceReload, func()) {
+	st := store.Use()
 	status, setStatus := kitex.UseState(resourceReload{})
-	busy, setBusy := kitex.UseState(false)
-
-	return status(), func() {
-		if busy() {
-			return
+	mutation := queries.UseReloadWorkspace(func() {
+		count := 0
+		if records := selectRecords(st.GetApp()); records != nil {
+			count = len(*records)
 		}
-		setBusy(true)
-		setStatus(resourceReload{notice: "Reloading workspace " + kind + " via registry.Reload..."})
+		message := fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind)
+		setStatus(resourceReload{notice: message})
+	}, func(err error) {
+		setStatus(resourceReload{failure: "Failed to reload workspace: " + err.Error()})
+	})
 
-		go func() {
-			defer setBusy(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-
-			if err := st.ReloadWorkspace(ctx); err != nil {
-				setStatus(resourceReload{failure: "Failed to reload workspace: " + err.Error()})
-				return
-			}
-
-			count := 0
-			if records := selectRecords(st.GetApp()); records != nil {
-				count = len(*records)
-			}
-			setStatus(
-				resourceReload{
-					notice: fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind),
-				},
-			)
-		}()
+	if mutation.IsPending {
+		return resourceReload{notice: "Reloading workspace " + kind + " via registry.Reload..."}, func() {}
 	}
+
+	return status(), func() { mutation.Mutate(struct{}{}) }
 }
 
 type resourceListProps struct {
@@ -334,17 +319,24 @@ func SkillsBrowser(slotID string) kitex.Node {
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	records := store.UseApp(selectSkills)
-	reload, onReload := useWorkspaceReload(st, "skills", selectSkills)
+	reload, onReload := useWorkspaceReload("skills", selectSkills)
 	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+10+8+4)
 	c := st.Client()
-	kitex.UseEffect(func() {
-		if records == nil && c != nil {
-			go func() {
-				if skills, err := c.ListSkills(context.Background()); err == nil {
-					st.SetWorkspaceSkills(skills)
-				}
-			}()
+	kitex.UseAsyncEffect(func(ctx context.Context) {
+		if records != nil || c == nil {
+			return
 		}
+
+		items, err := c.ListSkills(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			st.AppendCommandOutput("/skills", "Failed to load workspace skills: "+err.Error())
+			return
+		}
+		st.SetWorkspaceSkills(items)
 	}, st, records == nil, c == nil)
 
 	return flight.Stack(flight.StackProps{

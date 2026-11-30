@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
@@ -301,14 +299,8 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 		t.Fatal("expected slot active")
 	}
 
-	b := mock.New(100, 24)
-
-	inst, err := trail.New(DaemonBrowser("slot-close-test"), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
+	inst := testutils.NewApp(t, DaemonBrowser("slot-close-test"), 100, 24)
+	b := inst.Backend
 
 	if !strings.Contains(testutils.SurfaceTextKeepBlanks(b), "Brain Daemon") {
 		t.Fatalf("expected daemon browser to render:\n%s", testutils.SurfaceTextKeepBlanks(b))

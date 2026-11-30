@@ -2,7 +2,6 @@ package command
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -101,26 +101,8 @@ var taskOutputViewer = kitex.FC("TaskOutputViewer", func(props taskOutputProps) 
 	st := store.Use()
 	t := props.task
 	sheet := styles.Use(newTaskOutputStyles)
-	output, setOutput := kitex.UseState("")
-	isStreaming, setIsStreaming := kitex.UseState(true)
 	notice, setNotice := kitex.UseState("")
-
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		var acc string
-
-		for chunk, err := range st.StreamTaskOutput(ctx, t.ID) {
-			if err != nil || ctx.Err() != nil {
-				break
-			}
-			lines := strings.Split(acc+chunk, "\n")
-			acc = strings.Join(lines[max(0, len(lines)-50):], "\n")
-			setOutput(acc)
-		}
-
-		if ctx.Err() == nil {
-			setIsStreaming(false)
-		}
-	}, st, t.ID)
+	stream := queries.UseTaskOutput(t.ID)
 
 	killLabel := "Kill task"
 	if !taskCanKill(t.Status) {
@@ -143,10 +125,10 @@ var taskOutputViewer = kitex.FC("TaskOutputViewer", func(props taskOutputProps) 
 		}
 	}, trail.InputOptions{IsActive: notice() != ""})
 
-	text := output()
+	text := stream.Data
 	if text == "" {
 		text = "(no output)"
-		if isStreaming() {
+		if stream.IsLoading || stream.IsFetching {
 			text = "Waiting for output..."
 		}
 	}

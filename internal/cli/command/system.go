@@ -10,12 +10,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -456,14 +455,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 
 	currentModel := store.UseSession(store.SessionState.ActiveModelID)
 
-	result := wind.Use("models", promise.WrapWithProps(func(ctx context.Context, _ string) ([]api.Model, error) {
-		if c == nil {
-			return nil, nil
-		}
-
-		return c.ListModels(ctx)
-	}), wind.Options{Enabled: wind.Some(c != nil)})
-	windClient := wind.UseClient()
+	result := queries.UseModels()
 
 	// aliasState feeds the compact standard-alias status line under the title
 	// and backs the F2 editor, so both read the same workspace report.
@@ -535,11 +527,6 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 				}
 				st.AppendCommandOutput("/model", message)
 				refreshPickerAliases(c, setAliasState)
-				// Manifest aliases changed, so the model rows' @alias badges and
-				// the workspace warnings are stale until re-pulled.
-				if windClient != nil {
-					windClient.InvalidateQueries("models")
-				}
 				refreshProviderWorkspaceContext(st, context.Background())
 			},
 			onCancel: func() { setShowEditor(false) },
@@ -706,13 +693,7 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 	st := store.Use()
 	c := st.Client()
 
-	result := wind.Use("agents", promise.WrapWithProps(func(ctx context.Context, _ string) ([]api.Agent, error) {
-		if c == nil {
-			return nil, nil
-		}
-
-		return c.ListAgents(ctx)
-	}), wind.Options{Enabled: wind.Some(c != nil)})
+	result := queries.UseAgents()
 
 	kitex.UseEffect(func() {
 		if c == nil {
