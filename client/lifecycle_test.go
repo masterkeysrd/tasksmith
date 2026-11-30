@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/version"
 )
 
-func serveLifecycleTestDaemon(t *testing.T, socket, build string) *http.Server {
+func serveLifecycleTestDaemon(t *testing.T, socket, build string) <-chan struct{} {
 	t.Helper()
 
 	ln, err := net.Listen("unix", socket)
@@ -25,10 +26,18 @@ func serveLifecycleTestDaemon(t *testing.T, socket, build string) *http.Server {
 	}
 
 	srv := &http.Server{}
+	done := make(chan struct{})
+	var shutdownOnce sync.Once
 
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/shutdown" {
-			go func() { _ = srv.Shutdown(t.Context()) }()
+			w.WriteHeader(http.StatusOK)
+			shutdownOnce.Do(func() {
+				go func() {
+					_ = srv.Shutdown(t.Context())
+					close(done)
+				}()
+			})
 
 			return
 		}
@@ -38,7 +47,7 @@ func serveLifecycleTestDaemon(t *testing.T, socket, build string) *http.Server {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
-	return srv
+	return done
 }
 
 func TestDaemonLockHandoff(t *testing.T) {
@@ -50,9 +59,7 @@ func TestDaemonLockHandoff(t *testing.T) {
 		}
 		defer func() { _ = sys.ReleaseLock(lock) }()
 
-		srv := serveLifecycleTestDaemon(t, socket, version.Get())
-		done := make(chan struct{})
-		srv.RegisterOnShutdown(func() { close(done) })
+		done := serveLifecycleTestDaemon(t, socket, version.Get())
 
 		select {
 		case <-done:
