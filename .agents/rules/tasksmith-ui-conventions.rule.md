@@ -15,7 +15,8 @@ spec:
       - "internal/tui/**"
       - "internal/cli/components/**"
       - "internal/cli/command/**"
-      - "internal/cli/store/**"
+      - "internal/cli/state/**"
+      - "internal/cli/controller/**"
     useWhen: Writing or reviewing terminal UI code, components, or interactive command views
 ---
 
@@ -28,7 +29,7 @@ For examples, load the `tasksmith-tui` skill.
    State, effects, elements and viewport hooks belong to `kitex`. Use `trail` for `Run`, `UseApp`,
    `UseInput`, `UseFocus`, `Static`, `Spacer` and `Newline`. Never import `kite/internal/**`.
 2. **Never call `kitex.Render` outside `_test.go`.** Mount the app once with `trail.Run`.
-   In a component, get `st := store.Use()` and call `st.EnqueueSlot` from a handler instead of starting a runtime.
+   In a component, capture `state.SlotCtx.Store()` and enqueue from a handler instead of starting a runtime.
 3. **Colors come from `theme.UseTheme()`**; verify scheme fields rather than inventing roles or inlining hex.
    Style `:hover`, `:focus` and `:disabled` via `style.Style` methods `Hover`, `Focus` and `Disabled`;
    use `When` for a conditional style. Do not mirror interaction state with `UseState`.
@@ -39,7 +40,7 @@ For examples, load the `tasksmith-tui` skill.
    value as a dep (`reflect.DeepEqual` is always `false` for non-nil funcs). Use `kitex.UseEffectEveryRender`
    only for every render; prefer `kitex.UseAsyncEffect` for cancellable work. Do not create a dummy
    `kitex.FC` returning `nil` solely to mount/unmount a single hook — pass an active/empty guard
-   directly into an unconditional hook call (for example `store.UseHint("")` or `UseKeyMap(..., isActive)`).
+   directly into an unconditional hook call (for example `state.UseHint("")` or `UseKeyMap(..., isActive)`).
 6. **Test every new or changed component** with `internal/tui/testutils` (`Render`/`NewEnv`, or `NewApp`
    for the live runtime). Assert on rendered text or key-driven effects. Do not redefine the helper.
 7. **Colocate pure component stylesheets.** Use `styles.Use(new<Component>Styles)` with `styles.NewCommon(s)`
@@ -76,6 +77,7 @@ For examples, load the `tasksmith-tui` skill.
     hooks backed by `wind.Use`, `wind.UseMutation`, and `wind.UseStream` with unexported comparable
     struct keys instead of manual `loading`/`error`/`data`/`tick` `UseState` quartets or raw `wind`/
     `promise` plumbing inside views. Reserve raw goroutines for imperative non-component slash
-    handlers, long-lived OAuth callback flows, and store-level SSE watchers.
-16. Select plain slices directly from the unified store provider. Pass pointer-receiver state methods
+    handlers, long-lived OAuth callback flows, and controller-owned SSE watchers.
+16. Each domain owns its `kites.NewContext`; the controller provides its six stores, and the app provides the status-line store.
+    Subscribe to domain stores with value-receiver selectors. Keep daemon I/O and conversation accumulation on the controller. Pass pointer-receiver state methods
     to `Update`, using `kites.Bind` for one argument; use `Reset` only to restore the exact initial state.

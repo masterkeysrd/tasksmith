@@ -12,7 +12,7 @@ components have different needs:
 ```go
 import "github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 
-// Headless (default): testenv + kitex.Render. Fast, deterministic, enough for
+// Headless (default): kitextest.Harness on testenv. Fast, deterministic, enough for
 // anything that only reads props and kitex state.
 out := testutils.Render(t, MyComponent(props), 100, 24)
 
@@ -49,27 +49,28 @@ second := env.Render(MyComponent(otherProps))
 Live-runtime tests can wait on asynchronous work with `app.WaitFor(func(text string) bool {...})`
 instead of sleeping.
 
-## Isolating `*store.Store`
+## Isolating state and controller instances
 
-Give each store-backed test its own `store.New()` instance. Mount the component inside
-`store.Provider(st, ...)` and register `t.Cleanup(st.Close)` before mounting:
+For state-only tests, create just the domain store you need and mount its context.
+Give each controller-backed test its own `controller.New()` instance. Mount the component inside
+`controller.Provider(st, ...)` and register `t.Cleanup(st.Close)` before mounting:
 
 ```go
-st := store.New()
+st := controller.New()
 t.Cleanup(st.Close)
 
-st.EnqueueSlot(store.SlotItem{
-	Kind: store.SlotKindPicker,
+st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
+	Kind: state.SlotKindPicker,
 	Data: components.PickerProps{Title: "Choose"},
-})
+}))
 
-app := testutils.NewApp(t, store.Provider(st, components.Slot()), 80, 24)
+app := testutils.NewApp(t, controller.Provider(st, components.Slot()), 80, 24)
 if out := app.Text(); !strings.Contains(out, "Choose") {
 	t.Fatalf("picker did not render:\n%s", out)
 }
 
 app.Press(key.Key{Code: key.KeyEscape})
-if st.GetSlot().Active != nil {
+if st.Slot.Get().Active != nil {
 	t.Fatalf("picker still active after Escape")
 }
 ```
@@ -118,7 +119,10 @@ env.Press(key.Key{Code: key.KeyEnter})
 - Set `Text` for printable characters (`key.Key{Code: '3', Text: "3"}`), since a handler matching on
   the typed rune needs it. Named keys use `key.KeyUp`, `key.KeyEnter`, `key.KeyEscape`.
 - `env.KeyPress("esc")`, `env.Type("hello")`, and `env.Press` all return the resulting text.
-- `Env` embeds `*testenv.Environment`, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
+- `Env` embeds `*kitextest.Harness`: use `GetByText` for mounted text, `FindByText` for asynchronous
+  updates, `ClickByText` / `ClickByID` for targeting controls, and `Play` for key sequences.
+  Assert with `env.Expect(node)` or `env.ExpectScreen().ToContainText("ready")`.
+- The underlying `*testenv.Environment` remains available, so `env.Click(x, y)`, `env.Wheel(...)`, `env.Resize(w, h)`,
   `env.Flush()`, `env.DumpText()`, and `env.DumpANSI()` are all available directly.
 - `env.QuerySelector(sel)`, `env.GetNodeByID(id)`, and `testenv.ByID[*element.BoxElement](t, env.Environment, id)`
   look up mounted DOM nodes (piercing UA shadow subtrees for controls you don't own).

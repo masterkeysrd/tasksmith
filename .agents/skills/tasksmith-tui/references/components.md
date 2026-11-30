@@ -7,7 +7,7 @@ but missing something, **add an optional field to its props** — do not fork it
 Two packages:
 
 - `internal/ui/components` — generic, presentation-only, no daemon knowledge.
-- `internal/cli/components` — TaskSmith-specific; reads `internal/cli/store` and `api` types.
+- `internal/cli/components` — TaskSmith-specific; reads `internal/cli/state` and `api` types.
 
 Put new generic widgets in `ui/components`; anything that knows about sessions, tools,
 transcripts, or the daemon belongs in `cli/components`.
@@ -108,7 +108,7 @@ Notes that save time:
 
 ## `internal/cli/components`
 
-Composed screen regions, mostly driven by store state (`store.Use()` / `store.Use*`):
+Composed screen regions, mostly driven by domain selectors (`state.UseSession`, `state.UseStream`, etc.):
 
 - **Chat surface**: `Message`, `MessageText`, `MessageThought`, `MessageTool`, `Transcript`,
   `ActiveStream`, `Spinner`, `Header`, `Logo`, `ContextUsage`, `DaemonAlert`,
@@ -125,7 +125,7 @@ Composed screen regions, mostly driven by store state (`store.Use()` / `store.Us
   `WriteToolWidget`, `EditToolWidget`, `RemoveToolWidget`, `BashToolWidget`, `WebFetchToolWidget`,
   `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `SubagentToolWidget`,
   `QuestionToolWidget`, `PlanToolWidget`, `SkillToolWidget`, `RuleToolWidget`,
-  `ToolSearchToolWidget`, `ToolDefaultWidget`, plus matching `<Tool>Renderer(tool store.ToolPart) kitex.Node` functions.
+  `ToolSearchToolWidget`, `ToolDefaultWidget`, plus matching `<Tool>Renderer(tool state.ToolPart) kitex.Node` functions.
 - **Diff**: `DiffView`.
 
 Adding a tool widget means adding both the `kitex.FC` and its `Renderer`, and wiring it into the

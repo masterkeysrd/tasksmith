@@ -6,7 +6,7 @@ metadata:
   description: House patterns for building TaskSmith's terminal UI on the trail/kitex/kites stack - components, theming, state stores, interactive slash-command views, and component tests.
   displayName: TaskSmith Terminal UI
 spec:
-  useWhen: Writing or reviewing code under internal/ui/, internal/tui/, internal/cli/components/, internal/cli/command/, or internal/cli/store/ that renders terminal UI, adds a component, wires an interactive /command view, or tests a rendered component.
+  useWhen: Writing or reviewing code under internal/ui/, internal/tui/, internal/cli/components/, internal/cli/command/, internal/cli/state/, or internal/cli/controller/ that renders terminal UI, adds a component, wires an interactive /command view, or tests a rendered component.
   keywords:
     - ui
     - tui
@@ -147,29 +147,14 @@ return uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindin
   `kitex.UseBell`, `kitex.UseWindowFocus`) are capability-gated by Kite's engine; see
   `internal/cli/components/terminal_status.go` for OSC 2 / 9;4 / 7501 / 7577 usage.
 
-## App-wide state (`kites` & instance-scoped `*store.Store`)
+## App-wide state and daemon operations
 
-REPL state lives on an instance-scoped `*store.Store` (`internal/cli/store/store.go`), injected at
-the root via `store.Provider(st, ...)` and read through `store.Use()` / selector hooks so each
-`cli.Run` and parallel test tree is isolated:
-
-```go
-// Subscribe to the skills field from the nearest store.Provider:
-skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
-
-// Capture the active *store.Store during render for mutations in handlers/effects:
-st := store.Use()
-// Inside a callback or effect:
-st.AppendNotice("Reloaded workspace")
-st.RemoveSlot(slotID)
-```
-
-- Capture `st := store.Use()` during render, or use `r.store` inside a `command.Registry` handler.
-- Select plain slices directly. Keep nil for unfetched data and non-nil empty slices for fetched-empty data.
-- Delegate `*store.Store` mutations to pointer-receiver state methods with `Update` and `kites.Bind`.
-  Use `Reset` when restoring the exact initial state. Never mutate state inside a component render body.
-- Inside a component render, use `store.Use*` selectors for reactive reads. `st.Get*` is for
-  non-reactive reads inside event handlers, effects, and daemon callbacks.
+`internal/cli/state/` owns the reactive domains. Subscribe with value-receiver selectors during
+render, and update the owning store from a handler or effect with a pointer-receiver mutator.
+`internal/cli/controller/` owns daemon requests, SSE watchers, and conversation accumulation.
+Each REPL mounts `controller.Provider(ctrl, ...)`, which provides the six controller-owned domain stores.
+The app separately mounts `state.StatusLineCtx` for its local configuration.
+See [state and controllers](references/state.md) for examples and ownership rules.
 
 ## Rendering rules
 

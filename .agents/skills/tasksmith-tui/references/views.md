@@ -2,14 +2,14 @@
 
 An interactive slash command does **not** own a terminal or call `trail.Run`. The app runs one
 `trail.Run` for its whole lifetime (`internal/cli/cli.go`); a command instead enqueues a view into
-the registry store's **slot** queue and the running app renders it above the composer. This is what
+the registry controller's **slot** queue and the running app renders it above the composer. This is what
 keeps the transcript intact and lets several prompts stack.
 
 ```
-handler → r.store.EnqueueSlot(SlotItem{Kind, Data})
+handler → slot store update (SlotState.Enqueue)
              → <Slot/> dispatch (internal/cli/components/slot.go)
                 → child component rendered with active.ID
-                   → user acts → st.RemoveSlot(id)
+                   → user acts → slot store update (SlotState.Remove)
 ```
 
 ## 1. Register the command
@@ -30,18 +30,17 @@ func (r *Registry) handleSkills(args []string) error {
 			strings.TrimPrefix(args[0], "/"))
 	}
 
-	r.store.EnqueueSlot(store.SlotItem{
-		Kind: store.SlotKindPicker,
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
+		Kind: state.SlotKindPicker,
 		Data: SkillsBrowser,
-	})
+	}))
 
 	return nil
 }
 ```
 
 Reject unexpected arguments in the handler with a message that suggests the likely intent.
-Return an `error` rather than printing; the caller renders it. Always mutate `r.store`, never
-package-level `store.*` globals.
+Return an `error` rather than printing; the caller renders it. Use the domain stores directly on `r.ctrl`.
 
 ## 2. Pick the slot kind
 
@@ -54,10 +53,10 @@ package-level `store.*` globals.
 | `SlotKindAutocomplete` | autocomplete state | no | inline completion |
 
 `Picker` **auto-removes the slot** on select and cancel by wrapping `OnSelect`/`OnCancel`, so a
-plain picker never touches `RemoveSlot`. A custom view is responsible for its own dismissal via
-`st.RemoveSlot(slotID)`.
+plain picker never touches the slot queue. A custom view is responsible for its own dismissal via
+a slot removal action.
 
-`r.store.EnqueueSlot` assigns `slot-<n>` when `ID` is empty. Pass an explicit `ID` to make the
+`SlotState.Enqueue` assigns `slot-<n>` when `ID` is empty. Pass an explicit `ID` to make the
 entry idempotent: enqueueing the same `ID` **replaces** that queue entry instead of stacking a
 duplicate, which is what you want for a view that can be re-rendered by a background update.
 
@@ -70,8 +69,9 @@ func SkillsBrowser(slotID string) kitex.Node {
 }
 
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
-	skills := store.UseApp(func(s store.AppState) []api.Skill { return s.Skills })
+	st := controller.Use()
+	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, slotID))
+	skills := state.UseWorkspace(state.WorkspaceState.SelectSkills)
 	scrollPos, setScrollPos := kitex.UseState(0)
 
 	kitex.UseAsyncEffect(func(ctx context.Context) {
@@ -86,12 +86,12 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 
 		sks, err := c.ListSkills(ctx)
 		if err == nil && ctx.Err() == nil {
-			st.SetWorkspaceSkills(sks)
+			st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, sks))
 		}
 	}, st, skills == nil)
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(slotID) }},
+		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeSlot},
 		{
 			Keys: []string{"up", "k"}, Label: "Scroll up",
 			OnPress: func() {
@@ -106,14 +106,13 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 
 Rules that matter here:
 
-- **Read daemon data through the active store (`store.Use()`), never a fresh client or global
-  `store.*` setters.** `store.UseApp(selector)` subscribes the view, so a background refresh
+- **Read daemon data through the active controller, never a fresh client.** `state.UseWorkspace(selector)` subscribes the view, so a background refresh
   re-renders it. `st.Client()` is for issuing calls.
 - **Fetch in an effect or `wind` query, never the render body.** Render must stay pure.
 - **Use `UseKeyMap` for view shortcuts** and feed its return value to `KeyboardHint`. Group
   aliases under `Keys`; `Hint` overrides their display. Use `Disabled` for unavailable actions
   and an inactive map when the child owns all input.
-- **Escape closes the root view** with `st.RemoveSlot(slotID)`; in a nested inspector it pops the
+- **Escape closes the root view** with a slot removal action; in a nested inspector it pops the
   route (`nav.Pop()`).
 - Leave a paper trail: `st.AppendCommandOutput("/skills", "Exited /skills command")` on close,
   so the scrollback records what happened.
@@ -177,12 +176,12 @@ or an input handler on a network call:
 ## 6. Checklist for a new interactive command
 
 1. `Command` registered with `Name`/`Usage`/`Description` and argument validation.
-2. Handler enqueues a slot on `r.store`; view is a `kitex.FC` in the same `internal/cli/command/` package.
+2. Handler enqueues a slot on `r.ctrl.Slot`; view is a `kitex.FC` in the same `internal/cli/command/` package.
 3. `PickerProps.Columns`, `Bindings`, and `Keys` set; every key has a binding.
-4. `esc` dismisses via `st.RemoveSlot(slotID)` (or `nav.Pop()` in nested views); closing appends command output.
-5. Data read via `store.UseApp` / `wind.Use`, fetched in `kitex.UseAsyncEffect` or `wind.Use` with explicit variadic deps.
+4. `esc` dismisses via a slot removal action (or `nav.Pop()` in nested views); closing appends command output.
+5. Data read via domain selectors / `wind.Use`, fetched in `kitex.UseAsyncEffect` or `wind.Use` with explicit variadic deps.
 6. Colors from `theme.UseTheme()` / `styles.Use(...)`; text truncated; numbers via `internal/ui/format`.
-7. Test renders the view against an isolated `store.New()` and drives it with `env.Press` / `app.Press` — see `references/testing.md`.
+7. Test renders the view against an isolated `controller.New()` and drives it with `env.Press` / `app.Press` — see `references/testing.md`.
 8. `docs/reference/cli/keybindings.md` and `docs/reference/cli/slash-commands.md` updated with the
    command, its keys, and any flags; `docs/guides/cli.md` if the workflow is new. This is required
    by `AGENTS.md`, not optional.
