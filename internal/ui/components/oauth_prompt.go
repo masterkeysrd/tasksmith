@@ -2,6 +2,7 @@ package components
 
 import (
 	"cmp"
+	"context"
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
@@ -56,9 +57,18 @@ var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.N
 	doc := kitex.UseDocument()
 	input := kitex.UseRef[dom.Element](nil)
 	value, setValue := kitex.UseState("")
-	copied, setCopied := kitex.UseState(false)
+	copyNotice, setCopyNotice := kitex.UseState("")
 	trail.UseFocus(input, trail.FocusOptions{AutoFocus: true, IsActive: !props.BrowserOnly})
-	kitex.UseEffect(func() { setCopied(false) }, props.Status, props.AuthURL)
+	cancelWrite := kitex.UseRef[context.CancelFunc](nil)
+	stopWrite := func() {
+		if cancelWrite.Current != nil {
+			cancelWrite.Current()
+		}
+	}
+	kitex.UseEffectCleanup(func() func() {
+		setCopyNotice("")
+		return stopWrite
+	}, props.Status, props.AuthURL)
 
 	bindings := UseKeyMap([]KeyAction{
 		{
@@ -67,13 +77,32 @@ var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.N
 			Label:    "Copy URL",
 			Disabled: props.BrowserOnly || strings.TrimSpace(props.AuthURL) == "",
 			OnPress: func() {
-				if clipboard.WriteText(doc(), props.AuthURL) {
-					setCopied(true)
+				stopWrite()
+				setCopyNotice("")
+
+				write := clipboard.WriteText(doc(), props.AuthURL)
+				if write == nil {
+					setCopyNotice("Clipboard unavailable.")
+					return
+				}
+
+				ctx, cancel := context.WithCancel(context.Background())
+				cancelWrite.Current = cancel
+				write.Then(func(struct{}) {
+					if ctx.Err() != nil {
+						return
+					}
+
+					setCopyNotice("Copied authorization URL to clipboard.")
 
 					if props.OnCopy != nil {
 						props.OnCopy()
 					}
-				}
+				}, func(err error) {
+					if ctx.Err() == nil {
+						setCopyNotice("Failed to copy authorization URL: " + err.Error())
+					}
+				})
 			},
 		},
 		{
@@ -111,8 +140,8 @@ var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.N
 				return kitex.Fragment(
 					line(st.Secondary, "If your browser doesn't open automatically, copy this URL manually:"),
 					line(st.URL, cmp.Or(props.AuthURL, "Waiting for the authorization URL…")),
-					kitex.If(copied(), func() kitex.Node {
-						return line(st.Secondary, "Copied authorization URL to clipboard.")
+					kitex.If(copyNotice() != "", func() kitex.Node {
+						return line(st.Secondary, copyNotice())
 					}),
 					line(
 						st.Secondary,

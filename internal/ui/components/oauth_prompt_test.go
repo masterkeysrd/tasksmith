@@ -1,6 +1,7 @@
 package components
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,11 +14,16 @@ import (
 
 type oauthClipboard struct {
 	terminal.Clipboard
+	err    error
 	writes []string
 }
 
 func (c *oauthClipboard) WriteText(text string) *promise.Promise[struct{}] {
 	c.writes = append(c.writes, text)
+	if c.err != nil {
+		return promise.RejectedPromise[struct{}](c.err)
+	}
+
 	return promise.Resolved(struct{}{})
 }
 
@@ -52,6 +58,15 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 	if strings.Contains(out, "Copied authorization URL") || !strings.Contains(out, props.Status) {
 		t.Fatalf("status did not refresh:\n%s", out)
 	}
+	clip.err = errors.New("clipboard offline")
+	env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
+	env.ExpectScreen().ToContainText("Failed to copy authorization URL: clipboard offline").
+		ToNotContainText("Copied authorization URL")
+
+	if copies != 1 {
+		t.Fatalf("rejected copy invoked success hook: %d calls", copies)
+	}
+
 	const callback = "http://localhost/callback?code=abc"
 	env.Type("  " + callback + " ")
 	env.Press(key.Key{Code: key.KeyEnter})
