@@ -73,7 +73,7 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 	req := samplePlanReviewRequest()
 	var lines []string
 	lines = append(lines, "# Feature Plan", "", "- Step 1: Implement", "- Step 2: Test")
-	for i := 3; i <= 30; i++ {
+	for i := 3; i <= 40; i++ {
 		lines = append(lines, "- Step detail line")
 	}
 	req.Content = strings.Join(lines, "\n") + "\n"
