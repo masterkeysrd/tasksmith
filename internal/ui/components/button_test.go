@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -51,6 +52,36 @@ func TestButton(t *testing.T) {
 		}))
 		if node == nil {
 			t.Fatal("Disabled button returned nil node")
+		}
+	})
+}
+
+func TestButtonSubmitsForm(t *testing.T) {
+	t.Run("non-submit button does not submit", func(t *testing.T) {
+		clicked, submits := 0, 0
+		node := kitex.Form(kitex.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+			Button(ButtonProps{Type: "button", OnClick: func() { clicked++ }}, kitex.Text("Cancel")),
+		)
+		app := testutils.NewApp(t, node, 80, 8)
+		app.Press(key.Key{Code: key.KeyTab})
+		app.Press(key.Key{Code: key.KeyEnter})
+
+		if clicked != 1 || submits != 0 {
+			t.Fatalf("clicked = %d, submits = %d, want 1 and 0", clicked, submits)
+		}
+	})
+
+	t.Run("submit button submits", func(t *testing.T) {
+		submits := 0
+		node := kitex.Form(kitex.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+			Button(ButtonProps{Type: "submit"}, kitex.Text("Create")),
+		)
+		app := testutils.NewApp(t, node, 80, 8)
+		app.Press(key.Key{Code: key.KeyTab})
+		app.Press(key.Key{Code: key.KeyEnter})
+
+		if submits != 1 {
+			t.Fatalf("submit count = %d, want 1", submits)
 		}
 	})
 }

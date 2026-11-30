@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -520,7 +521,7 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 		"Auth env var",
 		"OPENAI_API_KEY",
 		"API key",
-		"e Edit field",
+		"tab/shift+tab Next/previous field",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("form missing %q:\\n%s", want, text)
@@ -850,7 +851,11 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 				}
 			}
 
-			frame = app.Press(key.Key{Code: 'e', Text: "e"})
+			frame = app.Press(key.Key{Code: key.KeyRight})
+			if !strings.Contains(frame, "(•) User (~/.config/tasksmith/agents/providers)") {
+				t.Fatalf("right arrow did not select user scope:\n%s", frame)
+			}
+
 			for _, forbidden := range []string{
 				"Name",
 				"Endpoint",
@@ -866,12 +871,8 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			app.Press(key.Key{Code: key.KeyEscape})
 			app.WaitFor(func(out string) bool { return strings.Contains(out, "Pick a built-in preset") })
 			app.Press(key.Key{Code: key.KeyEnter})
-			app.WaitFor(func(out string) bool { return strings.Contains(out, "Fixed browser OAuth preset") })
-			app.Press(key.Key{Code: key.KeyEnter})
-			app.WaitFor(
-				func(out string) bool { return strings.Contains(out, "User (~/.config/tasksmith/agents/providers)") },
-			)
-			app.Press(key.Key{Code: key.KeyDown})
+			app.WaitFor(func(out string) bool { return strings.Contains(out, "(•) User") })
+			app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
 			app.Press(key.Key{Code: key.KeyEnter})
 			app.WaitFor(func(string) bool { return len(verdicts) > 0 })
 
@@ -907,25 +908,93 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	st := testStore(t)
 
-	newProviderFixture(t, st, nil)
-	app := testutils.NewApp(
-		t,
-		store.Provider(st, providersAddPane.Props(providersAddPaneProps{client: st.Client()})),
-		100,
-		30,
-	)
+	f := newProviderFixture(t, st, nil)
+	verdicts := make(chan string, 1)
+	app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{
+		client:    st.Client(),
+		onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
+	})), 100, 30)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "OpenAI") })
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Edit field") })
-	for _, want := range []string{"Name", "Endpoint", "Auth env var", "API key"} {
+	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Create provider") })
+	for _, want := range []string{"Name", "Endpoint", "Auth env var", "API key", "OPENAI_API_KEY",
+		"leave empty to use the preset endpoint", "stored only in the scope .env, never in YAML"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("missing regular field %q:\n%s", want, frame)
 		}
 	}
+
+	app.Press(key.Key{Code: key.KeyRight})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Press(key.Key{Code: 'x', Text: "x"})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Press(key.Key{Code: 'e', Text: "endpoint"})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Press(key.Key{Code: key.KeyTab})
+
+	frame = app.Press(key.Key{Code: 's', Text: "secret"})
+	if strings.Contains(frame, "secret") {
+		t.Fatal("API key was visible in the form")
+	}
+	app.Press(key.Key{Code: key.KeyEnter})
+	app.WaitFor(func(string) bool { return len(verdicts) > 0 })
+
+	if got := <-verdicts; got != " · 2 catalog models visible" {
+		t.Fatalf("unexpected verdict: %q", got)
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	want := api.CreateProviderRequest{
+		Scope:    "user",
+		Name:     "openaix",
+		Type:     "openai",
+		Endpoint: "endpoint",
+		AuthEnv:  "OPENAI_API_KEY",
+		APIKey:   "secret",
+	}
+	if !reflect.DeepEqual(f.created, []api.CreateProviderRequest{want}) {
+		t.Fatalf("unexpected create requests: %+v", f.created)
+	}
+}
+
+func TestProvidersAddCustomValidation(t *testing.T) {
+	st := testStore(t)
+	f := newProviderFixture(t, st, nil)
+	app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{client: st.Client()})),
+		100, 30)
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "Custom provider…") })
 	app.Press(key.Key{Code: key.KeyDown})
-	app.Press(key.Key{Code: 'e', Text: "e"})
-	app.WaitFor(func(out string) bool { return strings.Contains(out, "New value:") })
+	app.Press(key.Key{Code: key.KeyDown})
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Add provider · custom") })
+	for _, hint := range []string{
+		"lowercase slug; the manifest file name",
+		"anthropic, openai, google-genai, ollama, …",
+		"leave empty to derive <NAME>_API_KEY",
+	} {
+		if !strings.Contains(frame, hint) {
+			t.Errorf("missing placeholder %q:\n%s", hint, frame)
+		}
+	}
+
+	app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	frame = app.WaitFor(func(out string) bool { return strings.Contains(out, "A provider name is required") })
+	if !strings.Contains(frame, "A provider type is required") {
+		t.Fatalf("missing type error:\n%s", frame)
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if len(f.created) != 0 {
+		t.Fatal("invalid form issued a create request")
+	}
 }
 
 // TestProviderRowStatusShadowSuffix proves "(shadow)" marks a mute only: a

@@ -4,328 +4,308 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/masterkeysrd/kite/dom"
+	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/form"
 	"github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 type providersAddPaneProps struct {
-	busy   bool
-	client *client.Client
-	onBack func()
-	// onCreated closes the browser and reports the created provider together
-	// with the connectivity verdict gathered after the write.
+	busy      bool
+	client    *client.Client
+	onBack    func()
 	onCreated func(created api.WorkspaceProvider, verdict string)
 }
 
-// providerAddStep tracks where in the add flow the form is.
-type providerAddStep int
+const customProviderPresetRow = "__custom"
 
-const (
-	providerAddStepPreset providerAddStep = iota
-	providerAddStepForm
-)
-
-// providerAddDraft accumulates the manifest fields before the write.
-type providerAddDraft struct {
-	preset   api.ProviderSummary
-	isCustom bool
-	scope    string // "workspace" or "user"
-	name     string
-	provType string
-	endpoint string
-	authEnv  string
-	apiKey   string
+type providerAddFormProps struct {
+	providersAddPaneProps
+	preset  api.ProviderSummary
+	scope   string
+	onScope func(string)
 }
 
-const (
-	customProviderPresetRow = "__custom"
-	addRowScope             = "scope"
-	addRowName              = "name"
-	addRowType              = "type"
-	addRowEndpoint          = "endpoint"
-	addRowAuthEnv           = "auth_env"
-	addRowAPIKey            = "api_key"
-	addRowSubmit            = "__submit"
-)
-
-// providersAddPane first picks a preset (or a custom type) and then collects
-// the manifest fields. Secrets go to the scope's .env exclusively; the daemon
-// wires that plus the manifest write and hot reload.
 var providersAddPane = kitex.FC("ProvidersAddPane", func(props providersAddPaneProps) kitex.Node {
-	step, setStep := kitex.UseState(providerAddStepPreset)
-	draft, setDraft := kitex.UseState(providerAddDraft{scope: "workspace"})
-	notice, setNotice := kitex.UseState("")
-	saving, setSaving := kitex.UseState(false)
-	create := queries.UseCreateProvider(props.client)
+	selection, setSelection := kitex.UseState[*api.ProviderSummary](nil)
+	scope, setScope := kitex.UseState("workspace")
 	presets := queries.UseProviderPresets(props.client)
+
+	if preset := selection(); preset != nil {
+		props.onBack = func() { setSelection(nil) }
+
+		return providerAddForm.Props(providerAddFormProps{
+			providersAddPaneProps: props,
+			preset:                *preset,
+			scope:                 scope(),
+			onScope:               setScope,
+		})
+	}
 
 	if presets.IsLoading {
 		return uicomponents.Panel(uicomponents.PanelProps{Title: "Loading provider presets…"})
 	}
 
-	if step() == providerAddStepPreset {
-		options := make([]uicomponents.Option, 0, len(presets.Data)+1)
-		for _, p := range presets.Data {
-			desc := strings.TrimSpace(p.AuthEnv)
-			if desc == "" && p.AuthType != "" {
-				desc = p.AuthType
-			}
-
-			if len(p.Models) > 0 {
-				desc = strings.TrimSpace(desc + fmt.Sprintf(" · %d models", len(p.Models)))
-			}
-			label := components.ProviderDisplayName(p.Name, p.DisplayName)
-			options = append(options, uicomponents.Option{
-				Value:       p.Name,
-				Label:       label,
-				Description: desc,
-				Search:      p.Name + " " + p.AuthEnv,
-			})
+	options := make([]uicomponents.Option, 0, len(presets.Data)+1)
+	for _, p := range presets.Data {
+		desc := firstNonEmpty(strings.TrimSpace(p.AuthEnv), p.AuthType)
+		if len(p.Models) > 0 {
+			desc = strings.TrimSpace(desc + fmt.Sprintf(" · %d models", len(p.Models)))
 		}
+
 		options = append(options, uicomponents.Option{
-			Value:       customProviderPresetRow,
-			Label:       "Custom provider…",
-			Description: "Author a ModelProvider manifest for any supported type",
+			Value:       p.Name,
+			Label:       components.ProviderDisplayName(p.Name, p.DisplayName),
+			Description: desc,
+			Search:      p.Name + " " + p.AuthEnv,
 		})
+	}
+	options = append(options, uicomponents.Option{
+		Value:       customProviderPresetRow,
+		Label:       "Custom provider…",
+		Description: "Author a ModelProvider manifest for any supported type",
+	})
+	picker := components.NewPicker("Add provider", options, func(opt uicomponents.Option) {
+		if opt.Value == customProviderPresetRow {
+			setSelection(&api.ProviderSummary{})
+			return
+		}
 
-		pickerProps := components.NewPicker("Add provider", options, func(opt uicomponents.Option) {
-			next := providerAddDraft{scope: draft().scope}
-			if opt.Value == customProviderPresetRow {
-				next.isCustom = true
-			} else {
-				for _, p := range presets.Data {
-					if p.Name == opt.Value {
-						next.preset = p
-						next.name = p.Name
-						next.provType = p.Name
-						next.authEnv = p.AuthEnv
-
-						break
-					}
-				}
+		for _, p := range presets.Data {
+			if p.Name == opt.Value {
+				setSelection(&p)
+				return
 			}
-			setDraft(next)
-			setNotice("")
-			setStep(providerAddStepForm)
-		})
-
-		pickerProps.Subtitle = "Pick a built-in preset or author a custom manifest"
-		if presets.Error != nil {
-			pickerProps.Subtitle = "Failed to load presets: " + presets.Error.Error()
-		}
-		pickerProps.Filterable = true
-		pickerProps.Bindings = []uicomponents.KeyBinding{
-			{Key: "↑/↓", Label: "Select"},
-			{Key: "enter", Label: "Continue"},
-			{Key: "esc", Label: "Back"},
-		}
-		pickerProps.OnCancel = props.onBack
-
-		return components.Picker(pickerProps)
-	}
-
-	d := draft()
-	browserOnly := d.preset.BrowserAuthLabel != ""
-	fieldRow := func(key, label, value, hint string) uicomponents.Option {
-		return uicomponents.Option{Value: key, Label: label, Description: value, Search: hint}
-	}
-	options := []uicomponents.Option{
-		fieldRow(addRowScope, "Scope", scopeLabel(d.scope), "user or workspace scope for the manifest"),
-	}
-
-	submitDescription := "Write the manifest, store the secret, reload the workspace"
-	if browserOnly {
-		submitDescription = "Write the preset manifest and reload the workspace"
-	} else {
-		options = append(options, fieldRow(addRowName, "Name", d.name, "lowercase slug; the manifest file name"))
-		if d.isCustom {
-			options = append(
-				options,
-				fieldRow(addRowType, "Type", d.provType, "anthropic, openai, google-genai, ollama, …"),
-			)
-		}
-		options = append(options,
-			fieldRow(addRowEndpoint, "Endpoint", d.endpoint, "leave empty to use the preset endpoint"),
-			fieldRow(addRowAuthEnv, "Auth env var", d.authEnv, "leave empty to derive <NAME>_API_KEY"),
-			fieldRow(addRowAPIKey, "API key", maskKey(d.apiKey), "stored only in the scope .env, never in YAML"),
-		)
-	}
-	options = append(
-		options,
-		uicomponents.Option{Value: addRowSubmit, Label: "Create provider", Description: submitDescription},
-	)
-
-	submit := func() {
-		if props.client == nil || props.busy || saving() {
-			return
-		}
-
-		name := strings.TrimSpace(d.name)
-		if name == "" {
-			setNotice("A provider name is required (lowercase slug).")
-			return
-		}
-
-		provType := strings.TrimSpace(d.provType)
-		if provType == "" {
-			setNotice("A provider type is required.")
-			return
-		}
-		setSaving(true)
-
-		req := api.CreateProviderRequest{Scope: d.scope, Name: name, Type: provType}
-		if !browserOnly {
-			req.Endpoint = strings.TrimSpace(d.endpoint)
-			req.APIKey = strings.TrimSpace(d.apiKey)
-			req.AuthEnv = strings.TrimSpace(d.authEnv)
-		}
-
-		create(
-			queries.ProviderCreate{Request: req, BrowserOnly: browserOnly},
-			func(result queries.CreatedProvider, err error) {
-				defer setSaving(false)
-
-				if err != nil {
-					setNotice("Failed to create provider: " + err.Error())
-					return
-				}
-
-				if props.onCreated != nil {
-					props.onCreated(result.Provider, result.Verdict)
-				}
-			},
-		)
-	}
-
-	titleName := firstNonEmpty(d.name, "custom")
-	if browserOnly {
-		titleName = components.ProviderDisplayName(d.name, d.preset.DisplayName)
-	}
-	pickerProps := components.NewPicker("Add provider · "+titleName, options, func(opt uicomponents.Option) {
-		switch opt.Value {
-		case addRowScope:
-			next := d
-			if next.scope == "workspace" {
-				next.scope = "user"
-			} else {
-				next.scope = "workspace"
-			}
-			setNotice("")
-			setDraft(next)
-		case addRowSubmit:
-			submit()
 		}
 	})
 
-	subtitle := "enter toggles / submits · e edits the highlighted field"
-	if browserOnly {
-		subtitle = "Fixed browser OAuth preset · /login " + d.name
+	picker.Subtitle = "Pick a built-in preset or author a custom manifest"
+	if presets.Error != nil {
+		picker.Subtitle = "Failed to load presets: " + presets.Error.Error()
 	}
-
-	if saving() {
-		subtitle = "Creating provider…"
-	} else if note := strings.TrimSpace(notice()); note != "" {
-		subtitle = note
-	}
-	pickerProps.Subtitle = subtitle
-	pickerProps.Columns = []uicomponents.Column{
-		{Width: 14, Align: style.TextAlignLeft},
-		{Width: 0, Align: style.TextAlignLeft},
-	}
-	pickerProps.Bindings = []uicomponents.KeyBinding{
+	picker.Filterable = true
+	picker.Bindings = []uicomponents.KeyBinding{
 		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter", Label: "Toggle / create"},
+		{Key: "enter", Label: "Continue"},
+		{Key: "esc", Label: "Back"},
 	}
+	picker.OnCancel = props.onBack
 
-	pickerProps.OnCancel = func() {
-		setNotice("")
-		setStep(providerAddStepPreset)
-	}
-	if !browserOnly {
-		pickerProps.Bindings = append(pickerProps.Bindings, uicomponents.KeyBinding{Key: "e", Label: "Edit field"})
-	}
-
-	pickerProps.Bindings = append(pickerProps.Bindings, uicomponents.KeyBinding{Key: "esc", Label: "Back"})
-	if browserOnly {
-		return components.Picker(pickerProps)
-	}
-	pickerProps.InputActions = map[string]components.InputAction{
-		"e": {
-			Prompt: "New value:",
-			DisabledReason: func(opt uicomponents.Option) string {
-				if d.field(opt.Value) != nil {
-					return ""
-				}
-
-				return "The " + opt.Label + " row toggles or submits on enter; it has no free-text value."
-			},
-			InitialValue: func(opt uicomponents.Option) string {
-				if field := d.field(opt.Value); field != nil {
-					return *field
-				}
-
-				return ""
-			},
-			OnSubmit: func(opt uicomponents.Option, value string) {
-				next := d
-
-				field := next.field(opt.Value)
-				if field == nil {
-					return
-				}
-
-				*field = strings.TrimSpace(value)
-				if opt.Value == addRowAuthEnv {
-					*field = strings.ToUpper(*field)
-				}
-				setNotice("")
-				setDraft(next)
-			},
-		},
-	}
-
-	return components.Picker(pickerProps)
+	return components.Picker(picker)
 })
 
-func (d *providerAddDraft) field(key string) *string {
-	switch key {
-	case addRowName:
-		return &d.name
-	case addRowType:
-		return &d.provType
-	case addRowEndpoint:
-		return &d.endpoint
-	case addRowAuthEnv:
-		return &d.authEnv
-	case addRowAPIKey:
-		return &d.apiKey
-	default:
+type providerAddFormData struct {
+	Scope    string `json:"scope"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Endpoint string `json:"endpoint"`
+	AuthEnv  string `json:"auth_env"`
+	APIKey   string `json:"api_key"`
+}
+
+func validateProviderAdd(d providerAddFormData) map[string]string {
+	errs := map[string]string{}
+	if strings.TrimSpace(d.Name) == "" {
+		errs["name"] = "A provider name is required (lowercase slug)."
+	}
+
+	if strings.TrimSpace(d.Type) == "" {
+		errs["type"] = "A provider type is required."
+	}
+
+	return errs
+}
+
+type providersAddStyles struct {
+	styles.Common
+	Control   style.Style
+	Input     style.Style
+	Concealed style.Style
+}
+
+func newProvidersAddStyles(s *theme.Scheme) providersAddStyles {
+	common := styles.NewCommon(s)
+	common.Column = common.Column.Display(style.DisplayFlex).Width(style.Percent(100))
+	common.Row = common.Row.Display(style.DisplayFlex).Width(style.Percent(100)).Height(style.Cells(1))
+	control := common.Primary.Focus(common.Selected)
+
+	return providersAddStyles{
+		Common:    common,
+		Control:   control,
+		Input:     control.Height(style.Cells(1)).Width(style.Percent(100)),
+		Concealed: style.S().Width(style.Cells(0)).MaxWidth(style.Cells(0)).Overflow(style.OverflowHidden),
+	}
+}
+
+var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProps) kitex.Node {
+	sheet := styles.Use(newProvidersAddStyles)
+	f := form.Use(form.Options[providerAddFormData]{Validate: validateProviderAdd})
+	saving, setSaving := kitex.UseState(false)
+	create := queries.UseCreateProvider(props.client)
+	first := kitex.UseRef[dom.Element](nil)
+	trail.UseFocus(first, trail.FocusOptions{AutoFocus: true, IsActive: true})
+	browserOnly := props.preset.BrowserAuthLabel != ""
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Hint: "tab/shift+tab", Label: "Next/previous field"},
+		{Hint: "←/→", Label: "Scope"},
+		{Hint: "enter", Label: "Submit"},
+		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.onBack, Disabled: saving()},
+	}, true)
+
+	submit := f.HandleSubmit(func(d providerAddFormData) error {
+		setSaving(true)
+
+		req := api.CreateProviderRequest{
+			Scope: d.Scope,
+			Name:  strings.TrimSpace(d.Name),
+			Type:  strings.TrimSpace(d.Type),
+		}
+		if !browserOnly {
+			req.Endpoint = strings.TrimSpace(d.Endpoint)
+			req.AuthEnv = strings.ToUpper(strings.TrimSpace(d.AuthEnv))
+			req.APIKey = strings.TrimSpace(d.APIKey)
+		}
+		action := queries.ProviderCreate{Request: req, BrowserOnly: browserOnly}
+		create(action, func(result queries.CreatedProvider, err error) {
+			setSaving(false)
+
+			if err != nil {
+				f.SetError("root", "Failed to create provider: "+err.Error())
+				return
+			}
+
+			if props.onCreated != nil {
+				props.onCreated(result.Provider, result.Verdict)
+			}
+		})
+
 		return nil
+	})
+	onSubmit := func(raw map[string]any) {
+		if saving() || props.busy || props.client == nil {
+			return
+		}
+
+		if props.preset.Name != "" {
+			raw["type"] = props.preset.Name
+		}
+
+		if browserOnly {
+			raw["name"] = props.preset.Name
+		}
+		submit(raw)
 	}
+	title := firstNonEmpty(props.preset.Name, "custom")
+	subtitle := ""
+
+	if browserOnly {
+		title = components.ProviderDisplayName(props.preset.Name, props.preset.DisplayName)
+		subtitle = "Fixed browser OAuth preset · sign in via /login " + props.preset.Name + " after creating"
+	}
+
+	return uicomponents.Panel(uicomponents.PanelProps{
+		Title:    "Add provider · " + title,
+		Error:    f.State().Errors["root"],
+		Bindings: bindings,
+	}, kitex.Form(kitex.FormProps{Style: sheet.Column, OnSubmit: onSubmit},
+		kitex.If(browserOnly, func() kitex.Node { return kitex.Span.Style(sheet.Muted, kitex.Text(subtitle)) }),
+		kitex.Text("Scope"),
+		kitex.RadioGroup(kitex.RadioGroupProps{Value: props.scope, OnValueChange: props.onScope, Style: sheet.Column},
+			kitex.Radio(kitex.RadioProps{
+				Ref:            first,
+				Name:           "scope",
+				Value:          "workspace",
+				Style:          sheet.Control,
+				CheckedGlyph:   "(•) Workspace (.agents/providers)",
+				UncheckedGlyph: "( ) Workspace (.agents/providers)",
+			}),
+			kitex.Radio(kitex.RadioProps{
+				Name:           "scope",
+				Value:          "user",
+				Style:          sheet.Control,
+				CheckedGlyph:   "(•) User (~/.config/tasksmith/agents/providers)",
+				UncheckedGlyph: "( ) User (~/.config/tasksmith/agents/providers)",
+			}),
+		),
+		kitex.If(!browserOnly, func() kitex.Node { return providerAddFields(props.preset, sheet, f.State().Errors) }),
+		uicomponents.Button(uicomponents.ButtonProps{
+			Type:     "submit",
+			Disabled: saving() || props.busy,
+			Variant:  uicomponents.ButtonText,
+		}, kitex.Text("Create provider")),
+	))
+})
+
+func providerAddFields(preset api.ProviderSummary, sheet providersAddStyles, errs map[string]string) kitex.Node {
+	field := func(name, label, value, hint string) kitex.Node {
+		return providerAddField.Props(providerAddFieldProps{
+			name:    name,
+			label:   label,
+			initial: value,
+			hint:    hint,
+			err:     errs[name],
+			sheet:   sheet,
+		})
+	}
+
+	return kitex.Fragment(
+		field("name", "Name", preset.Name, "lowercase slug; the manifest file name"),
+		kitex.If(preset.Name == "", func() kitex.Node {
+			return field("type", "Type", "", "anthropic, openai, google-genai, ollama, …")
+		}),
+		field("endpoint", "Endpoint", "", "leave empty to use the preset endpoint"),
+		field("auth_env", "Auth env var", preset.AuthEnv, "leave empty to derive <NAME>_API_KEY"),
+		field("api_key", "API key", "", "stored only in the scope .env, never in YAML"),
+	)
 }
 
-func scopeLabel(scope string) string {
-	if scope == "user" {
-		return "User (~/.config/tasksmith/agents/providers)"
-	}
-
-	return "Workspace (.agents/providers)"
+type providerAddFieldProps struct {
+	name, label, initial, hint, err string
+	sheet                           providersAddStyles
 }
 
-// maskKey keeps a typed secret out of the rendered row while confirming it is
-// set and how long it is.
-func maskKey(key string) string {
-	if strings.TrimSpace(key) == "" {
-		return "(not set)"
-	}
+var providerAddField = kitex.FC("ProviderAddField", func(p providerAddFieldProps) kitex.Node {
+	value, setValue := kitex.UseState(p.initial)
+	ref := kitex.UseRef[dom.Element](nil)
+	focused := kitex.UseFocus(ref)
+	masked := p.name == "api_key" && value() != ""
+	rowStyle := p.sheet.Row.When(masked && focused, p.sheet.Selected)
+	input := kitex.Input(kitex.InputProps{
+		Name:             p.name,
+		Ref:              ref,
+		Value:            value(),
+		OnValueChange:    setValue,
+		Placeholder:      p.hint,
+		PlaceholderStyle: p.sheet.Muted,
+		Style:            p.sheet.Input.When(masked, p.sheet.Concealed),
+	})
 
-	return strings.Repeat("•", min(len(key), 24))
-}
+	return kitex.Box.Style(p.sheet.Column,
+		kitex.Text(p.label),
+		kitex.Box(kitex.BoxProps{
+			Style: rowStyle,
+			OnClick: func(*event.MouseEvent) {
+				if masked && ref.Current != nil {
+					ref.Current.Focus()
+				}
+			},
+		}, input, kitex.If(masked, func() kitex.Node {
+			return kitex.Span(kitex.SpanProps{},
+				kitex.Text(strings.Repeat("•", min(len(value()), 24))),
+			)
+		})),
+		kitex.If(p.err != "", func() kitex.Node { return kitex.Span.Style(p.sheet.Error, kitex.Text(p.err)) }),
+	)
+})
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

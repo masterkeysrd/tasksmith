@@ -296,7 +296,7 @@ New entries inherit available limits, capabilities, supported reasoning settings
 
 ### Adding a Provider
 
-`a` / `n` first lists the built-in presets (with auth and model count) plus `Custom provider…`; `Esc` returns to the browser. Regular providers show a field form — `Scope` (Workspace or User), `Name`, `Type` (custom only), `Endpoint`, `Auth env var`, `API key`, and `Create provider`:
+`a` / `n` first lists the built-in presets (with auth and model count) plus `Custom provider…`; `Esc` returns to the browser. Regular providers show a field form — `Scope` (Workspace or User), `Name`, `Type` (custom only), `Endpoint`, `Auth env var`, `API key`, and `Create provider`. Tab between fields and type directly; Enter in a text field submits the form.
 
 [Keyboard shortcuts](./keybindings.md#adding-a-provider).
 

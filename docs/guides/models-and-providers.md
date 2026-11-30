@@ -11,7 +11,7 @@ Open the provider browser in the composer (for shell-based `tasksmith auth` sign
 /providers
 ```
 
-Press `a` to add a provider, choose a preset, select the scope and submit
+Press `a` to add a provider, choose a preset, select the scope with the arrow keys, then tab to
 **Create provider**. For API-key presets, enter the key in the form, not
 in the manifest or chat. TaskSmith puts it in the scope's `.env` and stores
 an environment reference in the YAML. Keep workspace `.env` files untracked.

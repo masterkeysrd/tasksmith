@@ -47,6 +47,7 @@ var (
 
 // ButtonProps defines the properties for the Button component.
 type ButtonProps struct {
+	Type string
 	// Key is an optional unique identifier for the component.
 	Key string
 	// Variant specifies the visual variant of the button.
@@ -154,6 +155,7 @@ var buttonFC = kitex.FCC("Button", func(props ButtonProps, children ...kitex.Nod
 
 	return kitex.Button(kitex.ButtonProps{
 		Key:      props.Key,
+		Type:     props.Type,
 		Style:    s,
 		Disabled: props.Disabled,
 		Active:   props.Active,

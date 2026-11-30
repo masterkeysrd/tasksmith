@@ -274,9 +274,9 @@ While browsing history, the composer's bottom border is replaced by a centered r
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
-| `↑` / `↓` | Add Provider | Moves the highlighted field. |
-| `Enter` | Add Provider | Toggles `Scope` between Workspace (`.agents/providers`) and User (`~/.config/tasksmith/agents/providers`), or writes the manifest on `Create provider`. |
-| `e` | Add Provider (regular providers only) | Edits the highlighted text field through an inline input seeded with its current value. |
+| `Tab` / `Shift+Tab` | Add Provider form | Moves to the next or previous control. Type directly in a focused text field. |
+| Arrow keys / `Space` | Scope options | Arrows move and select; Space selects the focused scope. |
+| `Enter` | Text field or `Create provider` | Validates the form and creates the provider if valid. |
 | `Esc` | Add Provider | Returns to the preset list, then to the browser. |
 
 ## Model Alias Editor (`F2`)
