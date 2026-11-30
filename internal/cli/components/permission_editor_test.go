@@ -15,8 +15,7 @@ import (
 )
 
 func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	var closed bool
 	b := mock.New(100, 24)
@@ -32,7 +31,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -94,8 +93,7 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 }
 
 func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	var removedRule string
 	var removedScope api.PermissionScope
@@ -118,7 +116,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -190,8 +188,7 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 }
 
 func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	var addedScope api.PermissionScope
 	var addedEffect api.PermissionEffect
@@ -223,7 +220,7 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

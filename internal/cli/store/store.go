@@ -89,15 +89,11 @@ func (s *Store) Close() {
 	s.SetSubagentOpener(nil)
 }
 
-var defaultStore = New()
-
-func Default() *Store { return defaultStore }
-
-var storeContext = kitex.CreateContext(defaultStore)
+var storeContext = kitex.CreateContext[*Store](nil)
 
 func Provider(s *Store, children ...kitex.Node) kitex.Node {
 	if s == nil {
-		s = defaultStore
+		panic("store.Provider requires a non-nil *store.Store")
 	}
 
 	return storeContext.Provider(s, children...)
@@ -108,5 +104,5 @@ func Use() *Store {
 		return s
 	}
 
-	return defaultStore
+	panic("store.Use called outside store.Provider")
 }

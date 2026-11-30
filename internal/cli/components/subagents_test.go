@@ -11,12 +11,11 @@ import (
 )
 
 func TestPlanReviewAlert(t *testing.T) {
-	store.ResetSession()
-	t.Cleanup(store.ResetSession)
-	store.ClearSlot()
-	store.UpsertSubagent(api.Session{ID: "child", Status: api.StatusWaitingPlanReview})
+	st := testStore(t)
 
-	out := testutils.Render(t, SubagentAlert(), 100, 24)
+	st.UpsertSubagent(api.Session{ID: "child", Status: api.StatusWaitingPlanReview})
+
+	out := testutils.Render(t, store.Provider(st, SubagentAlert()), 100, 24)
 	if !strings.Contains(out, "needs a plan review") || !strings.Contains(out, "ctrl+g") {
 		t.Fatal(out)
 	}
@@ -45,7 +44,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 		Content: []api.Block{{Type: api.BlockText, Text: "unknown agent persona\nline 2"}},
 	}
 
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// 1. Spawning
 	got := render(MessageTool(MessageToolProps{
@@ -99,7 +98,7 @@ func TestInvokeAgentToolWidget(t *testing.T) {
 }
 
 func TestManageAgentsToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// List
 	listCall := &api.ToolCall{
@@ -209,13 +208,9 @@ func TestManageAgentsToolWidget(t *testing.T) {
 }
 
 func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ClearSlot()
-
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	// Subagent running with activity
 	sub := api.Session{
@@ -227,7 +222,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "explore", Model: "test/fast-v2"},
 		Model:     &api.Model{ID: "test/fast-v2", Label: "Fast v2"},
 	}
-	store.UpsertSubagent(sub)
+	st.UpsertSubagent(sub)
 
 	// Task running
 	task := api.Task{
@@ -236,7 +231,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now().Add(-5 * time.Second),
 	}
-	store.UpsertTask(task)
+	st.UpsertTask(task)
 
 	got := render(Tasks())
 	if !strings.Contains(got, "Agent(explore: Audit auth middleware) [Fast v2]") {
@@ -252,21 +247,17 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 	}
 
 	sub.Title = strings.Repeat("Long title ", 12)
-	store.UpsertSubagent(sub)
+	st.UpsertSubagent(sub)
 
-	if got := renderComponent(t, 48)(Tasks()); !strings.Contains(got, "[Fast v2]") {
+	if got := renderComponent(t, st, 48)(Tasks()); !strings.Contains(got, "[Fast v2]") {
 		t.Fatalf("expected resolved model on a narrow activity row, got %q", got)
 	}
 }
 
 func TestSubagentAlert(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ClearSlot()
-
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	// No waiting subagents -> returns empty
 	if got := render(SubagentAlert()); got != "" {
@@ -288,7 +279,7 @@ func TestSubagentAlert(t *testing.T) {
 			},
 		},
 	}
-	store.UpsertSubagent(subPerm)
+	st.UpsertSubagent(subPerm)
 
 	got := render(SubagentAlert())
 	if !strings.Contains(got, "⚠ Subagent @explore (Install dependencies) requires permission") {
@@ -304,15 +295,15 @@ func TestSubagentAlert(t *testing.T) {
 	}
 
 	// Active slot hides the alert
-	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+	st.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
 
 	if got := render(SubagentAlert()); got != "" {
 		t.Fatalf("expected alert hidden when slot active, got %q", got)
 	}
-	store.ClearSlot()
+	st.ClearSlot()
 
 	// Subagent waiting for question
-	store.ResetSession()
+	st.ResetSession()
 	subQuestion := api.Session{
 		ID:        "sub-quest",
 		Title:     "Configure database",
@@ -328,7 +319,7 @@ func TestSubagentAlert(t *testing.T) {
 			},
 		},
 	}
-	store.UpsertSubagent(subQuestion)
+	st.UpsertSubagent(subQuestion)
 
 	got = render(SubagentAlert())
 	if !strings.Contains(got, "⚠ Subagent @general (Configure database) is waiting for an answer") {

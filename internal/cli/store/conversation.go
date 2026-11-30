@@ -126,8 +126,8 @@ type StreamState struct {
 	CallOutput    int64
 }
 
-// UseStream subscribes a component to a comparable slice of StreamState.
-func UseStream[U comparable](selector func(StreamState) U) U {
+// UseStream subscribes a component to a selection from StreamState.
+func UseStream[U any](selector func(StreamState) U) U {
 	s := Use()
 	return kites.Use(s.stream, selector)
 }
@@ -658,11 +658,3 @@ func (acc *conversationAccumulator) cancelTurn() {
 func (s *Store) CancelTurn() {
 	s.conversation.cancelTurn()
 }
-
-func GetStream() StreamState { return defaultStore.GetStream() }
-
-func ResetStream() { defaultStore.ResetStream() }
-
-func ApplyEvent(event api.Event) { defaultStore.ApplyEvent(event) }
-
-func CancelTurn() { defaultStore.CancelTurn() }

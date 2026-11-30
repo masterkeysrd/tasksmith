@@ -17,7 +17,7 @@ import (
 // statusBackend starts TerminalStatus on a mock backend whose capabilities
 // advertise title, progress bar, and program status support, since the engine
 // silently drops every one of those writes when the caps say otherwise.
-func statusBackend(t *testing.T) (*mock.Backend, *trail.Instance) {
+func statusBackend(t *testing.T, st *store.Store) (*mock.Backend, *trail.Instance) {
 	t.Helper()
 	b := mock.NewWithCaps(80, 12, backend.Caps{
 		Title:         true,
@@ -26,7 +26,7 @@ func statusBackend(t *testing.T) (*mock.Backend, *trail.Instance) {
 		ProgramResume: true,
 	})
 
-	inst, err := trail.New(TerminalStatus(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -59,20 +59,6 @@ func waitForStatus(
 	}
 
 	return last
-}
-
-func resetStatusStores(t *testing.T) {
-	t.Helper()
-	store.ResetApp()
-	store.ResetSession()
-	store.ResetStream()
-	store.CloseOnboarding()
-	t.Cleanup(func() {
-		store.ResetApp()
-		store.ResetSession()
-		store.ResetStream()
-		store.CloseOnboarding()
-	})
 }
 
 func TestTerminalTitleText(t *testing.T) {
@@ -113,10 +99,11 @@ func TestTerminalTitleTruncatesLongSessionTitle(t *testing.T) {
 }
 
 func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
+	st := testStore(t)
 
-	b, inst := statusBackend(t)
+	st.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
+
+	b, inst := statusBackend(t, st)
 
 	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil }, time.Second)
 
@@ -139,10 +126,11 @@ func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 }
 
 func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
-	resetStatusStores(t)
+	st := testStore(t)
+
 	workspace := t.TempDir()
-	store.SetHeaderMeta("", "  "+workspace+"/./  ")
-	b, inst := statusBackend(t)
+	st.SetHeaderMeta("", "  "+workspace+"/./  ")
+	b, inst := statusBackend(t, st)
 
 	assertResume := func(id, dir string) {
 		t.Helper()
@@ -164,32 +152,33 @@ func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
 	}
 
 	assertResume("", "")
-	store.SetSession(&api.Session{ID: "first"})
+	st.SetSession(&api.Session{ID: "first"})
 	assertResume("first", workspace)
 
 	writes := strings.Count(b.Output.String(), "\x1b]7577;")
-	store.SetSession(&api.Session{ID: "first", Title: "Updated Title", Activity: "Editing files"})
+	st.SetSession(&api.Session{ID: "first", Title: "Updated Title", Activity: "Editing files"})
 	inst.Frame()
 
 	if got := strings.Count(b.Output.String(), "\x1b]7577;"); got != writes {
 		t.Fatalf("unrelated session metadata update re-emitted OSC 7577: got %d writes, want %d", got, writes)
 	}
 
-	store.SetSession(&api.Session{ID: "second"})
+	st.SetSession(&api.Session{ID: "second"})
 	assertResume("second", workspace)
-	store.SetHeaderMeta("", "relative/workspace")
+	st.SetHeaderMeta("", "relative/workspace")
 	assertResume("second", "")
-	store.ResetSession()
+	st.ResetSession()
 	assertResume("", "")
 }
 
 func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/w")
-	store.SetSession(&api.Session{ID: "s-1", Activity: "Reading\n\tfiles\x07 in internal/"})
-	b, inst := statusBackend(t)
+	st := testStore(t)
 
-	store.ApplyEvent(api.Event{
+	st.SetHeaderMeta("1.2.3", "/w")
+	st.SetSession(&api.Session{ID: "s-1", Activity: "Reading\n\tfiles\x07 in internal/"})
+	b, inst := statusBackend(t, st)
+
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "Working on it"}}},
@@ -213,11 +202,12 @@ func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
 }
 
 func TestTerminalStatusBlockedOnPermission(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/w")
-	b, inst := statusBackend(t)
+	st := testStore(t)
 
-	store.ApplyEvent(api.Event{
+	st.SetHeaderMeta("1.2.3", "/w")
+	b, inst := statusBackend(t, st)
+
+	st.ApplyEvent(api.Event{
 		Type: api.EventPermissionRequested,
 		Payload: api.PermissionRequestedEvent{Permissions: []api.PermissionRequest{
 			{
@@ -248,10 +238,11 @@ func TestTerminalStatusBlockedOnPermission(t *testing.T) {
 }
 
 func TestTerminalStatusBlockedOnAuthDuringOnboarding(t *testing.T) {
-	resetStatusStores(t)
-	store.StartOnboarding("/home/dev/Projects/tasksmith", api.WorkspaceStatus{NeedsOnboarding: true}, false)
+	st := testStore(t)
 
-	b, inst := statusBackend(t)
+	st.StartOnboarding("/home/dev/Projects/tasksmith", api.WorkspaceStatus{NeedsOnboarding: true}, false)
+
+	b, inst := statusBackend(t, st)
 
 	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
 		return ps != nil && ps.State == terminal.ProgramStateBlocked
@@ -266,15 +257,16 @@ func TestTerminalStatusBlockedOnAuthDuringOnboarding(t *testing.T) {
 }
 
 func TestTerminalStatusDoneAfterTurnCompletes(t *testing.T) {
-	resetStatusStores(t)
+	st := testStore(t)
+
 	prevHold := statusHold
 	statusHold = 40 * time.Millisecond
 	t.Cleanup(func() { statusHold = prevHold })
 
-	store.SetHeaderMeta("1.2.3", "/w")
-	b, inst := statusBackend(t)
+	st.SetHeaderMeta("1.2.3", "/w")
+	b, inst := statusBackend(t, st)
 
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "done"}}},
@@ -287,7 +279,7 @@ func TestTerminalStatusDoneAfterTurnCompletes(t *testing.T) {
 		t.Fatalf("expected working status before completion, got %+v", ps)
 	}
 
-	store.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
+	st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
 
 	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
 		return ps != nil && ps.State == terminal.ProgramStateDone
@@ -305,15 +297,16 @@ func TestTerminalStatusDoneAfterTurnCompletes(t *testing.T) {
 }
 
 func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
-	resetStatusStores(t)
+	st := testStore(t)
+
 	prevHold := statusHold
 	statusHold = 40 * time.Millisecond
 	t.Cleanup(func() { statusHold = prevHold })
 
-	store.SetHeaderMeta("1.2.3", "/w")
-	b, inst := statusBackend(t)
+	st.SetHeaderMeta("1.2.3", "/w")
+	b, inst := statusBackend(t, st)
 
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "partial"}}},
@@ -323,7 +316,7 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 		return ps != nil && ps.State == terminal.ProgramStateWorking
 	}, time.Second)
 
-	store.ApplyEvent(api.Event{Type: api.EventError, Payload: api.ErrorEvent{Error: "provider exploded"}})
+	st.ApplyEvent(api.Event{Type: api.EventError, Payload: api.ErrorEvent{Error: "provider exploded"}})
 
 	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
 		return ps != nil && ps.State == terminal.ProgramStateError
@@ -345,11 +338,12 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 }
 
 func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
-	b, inst := statusBackend(t)
+	st := testStore(t)
 
-	store.SetSession(&api.Session{ID: "s-1", Title: "Refactor the gateway"})
+	st.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
+	b, inst := statusBackend(t, st)
+
+	st.SetSession(&api.Session{ID: "s-1", Title: "Refactor the gateway"})
 	inst.Frame()
 
 	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil }, time.Second)
@@ -360,19 +354,20 @@ func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
 }
 
 func TestTerminalStatusUnsupportedTerminalsSeeNoWrites(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/w")
+	st := testStore(t)
+
+	st.SetHeaderMeta("1.2.3", "/w")
 
 	b := mock.New(80, 12)
 
-	inst, err := trail.New(TerminalStatus(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
 
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "hi"}}},
@@ -386,14 +381,15 @@ func TestTerminalStatusUnsupportedTerminalsSeeNoWrites(t *testing.T) {
 }
 
 func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/w")
+	st := testStore(t)
+
+	st.SetHeaderMeta("1.2.3", "/w")
 
 	// A terminal that has not answered the Program Status probe yet: the
 	// engine drops OSC 7501 writes until the confirmation event arrives.
 	b := mock.NewWithCaps(80, 12, backend.Caps{Title: true, ProgressBar: true})
 
-	inst, err := trail.New(TerminalStatus(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -422,10 +418,11 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 }
 
 func TestTerminalStatusClearsOnEngineStop(t *testing.T) {
-	resetStatusStores(t)
-	store.SetHeaderMeta("1.2.3", "/w")
+	st := testStore(t)
 
-	b, inst := statusBackend(t)
+	st.SetHeaderMeta("1.2.3", "/w")
+
+	b, inst := statusBackend(t, st)
 	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil }, time.Second)
 
 	if b.Title() == "" {

@@ -8,9 +8,9 @@ import (
 )
 
 func TestSubagentsStoreSelectors(t *testing.T) {
-	ResetSession()
+	st := testStore(t)
 
-	if subs := GetSubagents(); subs != nil {
+	if subs := st.GetSubagents(); subs != nil {
 		t.Fatalf("expected nil subagents initially, got %v", subs)
 	}
 
@@ -36,36 +36,38 @@ func TestSubagentsStoreSelectors(t *testing.T) {
 		},
 	}
 
-	UpsertSubagent(sub1)
-	UpsertSubagent(sub2)
-	UpsertSubagent(sub3)
+	st.UpsertSubagent(sub1)
+	st.UpsertSubagent(sub2)
+	st.UpsertSubagent(sub3)
 
-	all := GetSubagents()
+	all := st.GetSubagents()
 	if len(all) != 3 {
 		t.Fatalf("expected 3 subagents, got %d", len(all))
 	}
 
-	running := GetRunningSubagents()
+	running := st.GetRunningSubagents()
 	if len(running) != 2 {
 		t.Fatalf("expected 2 running subagents (executing and waiting), got %d", len(running))
 	}
 
-	waiting := GetWaitingSubagents()
+	waiting := st.GetWaitingSubagents()
 	if len(waiting) != 1 || waiting[0].ID != "sub-3" {
 		t.Fatalf("expected sub-3 waiting, got %v", waiting)
 	}
 
 	// Update sub1 to running
 	sub1.Status = api.StatusThinking
-	UpsertSubagent(sub1)
+	st.UpsertSubagent(sub1)
 
-	if len(GetRunningSubagents()) != 3 {
-		t.Fatalf("expected 3 running subagents after update, got %d", len(GetRunningSubagents()))
+	if len(st.GetRunningSubagents()) != 3 {
+		t.Fatalf("expected 3 running subagents after update, got %d", len(st.GetRunningSubagents()))
 	}
 }
 
 func TestSubagentConversationIsolated(t *testing.T) {
-	conv := NewSubagentConversation("child-session")
+	st := testStore(t)
+
+	conv := st.NewSubagentConversation("child-session")
 
 	// Initially empty
 	if len(conv.Messages()) != 0 {
@@ -171,7 +173,7 @@ func TestSubagentConversationIsolated(t *testing.T) {
 	}
 
 	// Verify global conversation was not touched
-	globalMsgs := GetStream().Messages
+	globalMsgs := st.GetStream().Messages
 	if globalMsgs != nil && len(*globalMsgs) > 0 {
 		t.Error("globalConversation should not have received subagent chunks")
 	}

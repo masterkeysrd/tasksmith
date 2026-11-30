@@ -10,14 +10,10 @@ import (
 )
 
 func TestProviderReauthPromptViaSlot(t *testing.T) {
-	store.ClearSlot()
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.SetProviderAuthLauncher(nil)
-	})
+	st := testStore(t)
 
 	var launched string
-	store.SetProviderAuthLauncher(func(provider string) {
+	st.SetProviderAuthLauncher(func(provider string) {
 		launched = provider
 	})
 
@@ -25,13 +21,13 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		Provider: "codex",
 		Message:  `Authentication for provider "codex" has expired. Run /login codex to sign in again.`,
 	}
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "reauth-codex",
 		Kind: store.SlotKindProviderReauth,
 		Data: req,
 	})
 
-	app := testutils.NewApp(t, Slot(), 100, 24)
+	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24)
 
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Codex sign-in required") &&
@@ -48,13 +44,13 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		t.Fatalf("LaunchProviderAuth called with %q, want codex", launched)
 	}
 
-	if store.GetSlot().Active != nil {
-		t.Fatalf("expected slot removed after Enter, got %+v", store.GetSlot().Active)
+	if st.GetSlot().Active != nil {
+		t.Fatalf("expected slot removed after Enter, got %+v", st.GetSlot().Active)
 	}
 
 	// Re-enqueue and verify Esc dismisses without launching sign-in.
 	launched = ""
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "reauth-codex",
 		Kind: store.SlotKindProviderReauth,
 		Data: req,
@@ -66,8 +62,8 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		t.Fatalf("Esc should not launch sign-in, got %q", launched)
 	}
 
-	if store.GetSlot().Active != nil {
-		t.Fatalf("expected slot removed after Esc, got %+v", store.GetSlot().Active)
+	if st.GetSlot().Active != nil {
+		t.Fatalf("expected slot removed after Esc, got %+v", st.GetSlot().Active)
 	}
 }
 

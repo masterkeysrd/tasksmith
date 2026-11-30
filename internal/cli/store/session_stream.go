@@ -846,31 +846,3 @@ func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) 
 
 	return s.startReplacement(ctx, c, starter, lc, 10*time.Second)
 }
-
-func UpsertTask(task api.Task) { defaultStore.UpsertTask(task) }
-
-func GetTasks() []api.Task { return defaultStore.GetTasks() }
-
-func GetRunningTasks() []api.Task { return defaultStore.GetRunningTasks() }
-
-func KillTask(taskID string) error { return defaultStore.KillTask(taskID) }
-
-func StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
-	return defaultStore.StreamTaskOutput(ctx, taskID)
-}
-
-func SetClient(c *client.Client) { defaultStore.SetClient(c) }
-
-func Client() *client.Client { return defaultStore.Client() }
-
-func SocketPath() string { return defaultStore.SocketPath() }
-
-func StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
-	return defaultStore.StartDaemon(ctx)
-}
-
-func StopDaemon(ctx context.Context) error { return defaultStore.StopDaemon(ctx) }
-
-func RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
-	return defaultStore.RestartDaemon(ctx)
-}

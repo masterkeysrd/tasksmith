@@ -15,37 +15,19 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func initStatusLineTest(t *testing.T) {
-	t.Helper()
-	store.ResetApp()
-	store.SetWorkspaceWarnings(nil)
-	store.SetWorkspaceMCPServers(nil)
-	store.ResetSession()
-	store.ClearSlot()
-	previous := store.GetStatusLine()
-	_, _ = store.ApplyStatusLine(store.StatusLineConfig{})
-	t.Cleanup(func() {
-		store.ResetApp()
-		store.SetWorkspaceWarnings(nil)
-		store.SetWorkspaceMCPServers(nil)
-		store.ResetSession()
-		store.ClearSlot()
-		_, _ = store.ApplyStatusLine(previous)
-	})
-}
-
 func TestDefaultStatusLine(t *testing.T) {
-	initStatusLineTest(t)
-	store.SetSession(&api.Session{ID: "status", Context: api.ContextState{UsedTokens: 42800, MaxTokens: 200000}})
-	store.SetMode(api.ModeAcceptEdits)
-	store.SetModelInfo("Claude Sonnet", "high")
-	store.SetUsage(api.SessionUsage{
+	st := testStore(t)
+
+	st.SetSession(&api.Session{ID: "status", Context: api.ContextState{UsedTokens: 42800, MaxTokens: 200000}})
+	st.SetMode(api.ModeAcceptEdits)
+	st.SetModelInfo("Claude Sonnet", "high")
+	st.SetUsage(api.SessionUsage{
 		SessionID: "status",
 		Totals:    api.UsageGroup{Calls: 2, CostNano: 40_000_000, Tokens: api.UsageTokens{Input: 18400, Output: 1200}},
 	})
-	store.SetWorkspaceWarnings([]string{"one", "two", "two", "three"})
+	st.SetWorkspaceWarnings([]string{"one", "two", "two", "three"})
 
-	out := testutils.Render(t, DefaultStatusLine(), 100, 6)
+	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 6)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], store.DefaultHint) ||
@@ -59,7 +41,7 @@ func TestDefaultStatusLine(t *testing.T) {
 		t.Fatalf("bad bottom row:\n%s", out)
 	}
 
-	out = testutils.Render(t, DefaultStatusLine(), 24, 6)
+	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 24, 6)
 
 	lines = testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.Contains(lines[0], "[edits]") || !strings.HasSuffix(lines[0], "⚠ 3") {
@@ -74,20 +56,21 @@ func TestDefaultStatusLine(t *testing.T) {
 }
 
 func TestRestrictedStatusLine(t *testing.T) {
-	initStatusLineTest(t)
-	store.SetWorkspaceRestricted(true)
+	st := testStore(t)
+
+	st.SetWorkspaceRestricted(true)
 
 	for _, width := range []int{80, 18} {
-		out := testutils.Render(t, DefaultStatusLine(), width, 6)
+		out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), width, 6)
 
 		row := testutils.TrimmedLines(out)[0]
 		if !strings.Contains(row, "⚠ restricted") || (width == 80 && !strings.Contains(row, "/setup")) {
 			t.Fatal(out)
 		}
 	}
-	store.SetWorkspaceRestricted(false)
+	st.SetWorkspaceRestricted(false)
 
-	if out := testutils.Render(t, DefaultStatusLine(), 80, 6); strings.Contains(out, "restricted") {
+	if out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 6); strings.Contains(out, "restricted") {
 		t.Fatal(out)
 	}
 }
@@ -107,10 +90,11 @@ func TestStatusLineModelProvider(t *testing.T) {
 		{"narrow", "antigravity", "neon", "", "Gemini 4 Neon", "Gemini 4 Neon", 35, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			initStatusLineTest(t)
-			store.SetSession(&api.Session{Config: api.SessionConfig{Model: tc.config, Mode: api.ModeAuto}})
-			store.SetSessionModelInfo(&api.Model{ID: tc.id, Provider: tc.provider, Label: tc.label}, nil)
-			_, _ = store.ApplyStatusLine(
+			st := testStore(t)
+
+			st.SetSession(&api.Session{Config: api.SessionConfig{Model: tc.config, Mode: api.ModeAuto}})
+			st.SetSessionModelInfo(&api.Model{ID: tc.id, Provider: tc.provider, Label: tc.label}, nil)
+			_, _ = st.ApplyStatusLine(
 				store.StatusLineConfig{
 					Rows: [][]store.StatusLineSegmentID{
 						{store.StatusLineMode, store.StatusLineModel, store.StatusLineEffort},
@@ -118,7 +102,7 @@ func TestStatusLineModelProvider(t *testing.T) {
 					Compact: tc.compact,
 				},
 			)
-			out := testutils.Render(t, DefaultStatusLine(), tc.width, 5)
+			out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), tc.width, 5)
 
 			lines := testutils.TrimmedLines(out)
 			if len(lines) != 1 || strings.Join(strings.Fields(lines[0]), " ") != "[auto] "+tc.want+" default effort" {
@@ -129,30 +113,31 @@ func TestStatusLineModelProvider(t *testing.T) {
 }
 
 func TestStatusLineHintAndCustomRows(t *testing.T) {
-	initStatusLineTest(t)
-	store.SetMode(api.ModePlan)
-	store.SetModelInfo("TestModel", "high")
-	store.SetHint("custom picker hint")
-	store.EnqueueSlot(store.SlotItem{ID: "test", Kind: store.SlotKindPicker})
+	st := testStore(t)
 
-	out := testutils.Render(t, DefaultStatusLine(), 80, 5)
+	st.SetMode(api.ModePlan)
+	st.SetModelInfo("TestModel", "high")
+	st.SetHint("custom picker hint")
+	st.EnqueueSlot(store.SlotItem{ID: "test", Kind: store.SlotKindPicker})
+
+	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
 	if strings.Contains(out, "custom picker hint") ||
 		!strings.HasSuffix(strings.TrimSpace(out), "[plan]  TestModel  high") {
 		t.Fatalf("expected hint hidden while a slot is active:\n%s", out)
 	}
-	store.SetCtrlCPending(true)
+	st.SetCtrlCPending(true)
 
-	out = testutils.Render(t, DefaultStatusLine(), 80, 5)
+	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
 	if !strings.Contains(out, store.CtrlCHint) {
 		t.Fatalf("exit confirmation must override slot hint hiding:\n%s", out)
 	}
 
-	_, _ = store.ApplyStatusLine(
+	_, _ = st.ApplyStatusLine(
 		store.StatusLineConfig{
 			Rows: [][]store.StatusLineSegmentID{nil, {store.StatusLineEffort, store.StatusLineMode}},
 		},
 	)
-	out = testutils.Render(t, DefaultStatusLine(), 80, 5)
+	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "high") || !strings.HasSuffix(lines[0], "[plan]") ||
@@ -162,25 +147,26 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 }
 
 func TestStatusLineBadgeOpensWarnings(t *testing.T) {
-	initStatusLineTest(t)
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
+
+	st.ClearTranscript()
+
 	const routine = "provider not configured"
 	const security = "sandbox enforcement unavailable"
 	const pickerTitle = "Warnings · 2 unresolved"
-	store.SetWorkspaceWarnings([]string{routine, security}, security)
-	_, _ = store.ApplyStatusLine(
+	st.SetWorkspaceWarnings([]string{routine, security}, security)
+	_, _ = st.ApplyStatusLine(
 		store.StatusLineConfig{Rows: [][]store.StatusLineSegmentID{{store.StatusLineWarnings}}},
 	)
 
 	app := testutils.NewApp(
 		t,
-		kitex.Box.Style(
+		store.Provider(st, kitex.Box.Style(
 			style.S().FlexDirection(style.FlexColumn),
 			DefaultStatusLine(),
 			Transcript(),
 			Slot(),
-		),
+		)),
 		100,
 		24,
 	)
@@ -197,10 +183,11 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 }
 
 func TestStatusLineQuota(t *testing.T) {
-	initStatusLineTest(t)
-	store.SetSession(&api.Session{ID: "quota"})
-	store.SetSessionModelInfo(&api.Model{ID: "pool/gemini", Name: "Gemini", QuotaBilled: true}, nil)
-	store.SetUsage(api.SessionUsage{
+	st := testStore(t)
+
+	st.SetSession(&api.Session{ID: "quota"})
+	st.SetSessionModelInfo(&api.Model{ID: "pool/gemini", Name: "Gemini", QuotaBilled: true}, nil)
+	st.SetUsage(api.SessionUsage{
 		SessionID: "quota",
 		Totals: api.UsageGroup{
 			Calls:      4,
@@ -209,19 +196,19 @@ func TestStatusLineQuota(t *testing.T) {
 			Tokens:     api.UsageTokens{Input: 2_000_000, Output: 4_900},
 		},
 	})
-	out := testutils.Render(t, DefaultStatusLine(), 100, 5)
+	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || strings.TrimSpace(lines[1]) != "Tokens ↑2.0M ↓4.9k" {
 		t.Fatalf("expected only token usage before a quota reading:\n%s", out)
 	}
 	reset := time.Now().Add(3*time.Hour + 40*time.Minute)
-	store.SetQuota(api.ModelQuota{
+	st.SetQuota(api.ModelQuota{
 		Model:   "pool/gemini",
 		Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.94, ResetAt: &reset}},
 	})
 
-	out = testutils.Render(t, DefaultStatusLine(), 100, 5)
+	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 5)
 	if strings.Contains(out, "$") || !strings.Contains(out, "Quota 94% (↻ 3h") ||
 		!strings.Contains(out, ") · Tokens ↑2.0M ↓4.9k") {
 		t.Fatalf("expected quota and reset countdown, not dollars:\n%s", out)

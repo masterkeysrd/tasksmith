@@ -126,13 +126,3 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 	s.updateDraftModel(context.Background(), s.Client(), s.GetSession().Config)
 	s.AppendCommandOutput(command, description)
 }
-
-func CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
-	return defaultStore.CurrentThinkingModel(ctx)
-}
-
-func ApplyThinkingChange(setting *api.ThinkingSetting) { defaultStore.ApplyThinkingChange(setting) }
-
-func SetThinking(setting api.ThinkingSetting, command, description string) {
-	defaultStore.SetThinking(setting, command, description)
-}

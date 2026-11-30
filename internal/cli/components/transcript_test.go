@@ -18,12 +18,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func startTranscript(t *testing.T, b backend.Backend) func() {
+func startTranscript(t *testing.T, st *store.Store, b backend.Backend) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 
-	inst, err := trail.New(Transcript(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, Transcript()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,19 +43,18 @@ func startTranscript(t *testing.T, b backend.Backend) func() {
 }
 
 func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
-	store.AppendHeader(store.HeaderData{
+	st.AppendHeader(store.HeaderData{
 		Version:   "1.0.0",
 		Model:     "TestModel",
 		Thinking:  "medium",
 		Workspace: "/workspace/initial",
 	})
-	store.FreezeTranscript()
+	st.FreezeTranscript()
 
 	b := mock.New(80, 24)
-	startTranscript(t, b)
+	startTranscript(t, st, b)
 
 	// Wait for header to be committed to InsertedAbove static scrollback
 	var initialText string
@@ -80,7 +79,7 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	}
 
 	// Reset transcript with a new header, which increments Epoch
-	store.ResetTranscript(store.TranscriptItem{
+	st.ResetTranscript(store.TranscriptItem{
 		ID:   "header",
 		Kind: store.TranscriptKindHeader,
 		Data: store.HeaderData{
@@ -114,15 +113,14 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 }
 
 func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
-	app := testutils.NewApp(t, Transcript(), 80, 24)
+	app := testutils.NewApp(t, store.Provider(st, Transcript()), 80, 24)
 	if text := app.Text(); !strings.Contains(text, "◥██████████◣") {
 		t.Fatalf("missing live startup T:\n%s", text)
 	}
 
-	store.FreezeTranscript()
+	st.FreezeTranscript()
 	app.WaitFor(func(string) bool { return strings.Contains(testutils.ScrollbackText(app.Backend), "█▜▛█") })
 
 	got := testutils.ScrollbackText(app.Backend)
@@ -136,17 +134,16 @@ func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
 }
 
 func TestTranscriptPlaceholderKinds(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
 	// Append other kinds; should not panic and return valid nodes
-	store.AppendTimelineEntry(api.TimelineEntry{ID: "tl-1"})
-	store.AppendNotice("notice text")
-	store.AppendError("err title", "err msg")
-	store.AppendCommandOutput("/cmd", "output")
+	st.AppendTimelineEntry(api.TimelineEntry{ID: "tl-1"})
+	st.AppendNotice("notice text")
+	st.AppendError("err title", "err msg")
+	st.AppendCommandOutput("/cmd", "output")
 
 	b := mock.New(80, 24)
-	startTranscript(t, b)
+	startTranscript(t, st, b)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -163,16 +160,15 @@ func TestTranscriptPlaceholderKinds(t *testing.T) {
 }
 
 func TestTranscriptClearReprintHeader(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
-	store.SetHeaderMeta("1.0.0", "/workspace/clear-test")
-	store.SetModelInfo("TestModel", "medium")
-	store.FreezeTranscript()
-	store.AppendWarning("old message that should be cleared")
+	st.SetHeaderMeta("1.0.0", "/workspace/clear-test")
+	st.SetModelInfo("TestModel", "medium")
+	st.FreezeTranscript()
+	st.AppendWarning("old message that should be cleared")
 
 	b := testutils.NewClearingBackend(mock.New(80, 24))
-	startTranscript(t, b)
+	startTranscript(t, st, b)
 
 	// Wait for initial header and notice to be committed to scrollback
 	var initialText string
@@ -192,7 +188,7 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	}
 
 	// Trigger ClearScreen on frozen dirty transcript
-	store.ClearScreen()
+	st.ClearScreen()
 
 	// Wait for clear to take effect and snapshot header to be reprinted in scrollback
 	var postClearText string
@@ -221,14 +217,13 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 }
 
 func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
-	store.SetHeaderMeta("1.0.0", "/workspace/live-test")
-	store.SetModelInfo("model-alpha", "low")
+	st.SetHeaderMeta("1.0.0", "/workspace/live-test")
+	st.SetModelInfo("model-alpha", "low")
 
 	b := mock.New(80, 24)
-	startTranscript(t, b)
+	startTranscript(t, st, b)
 
 	// 1. Initial render: Header is live on surface, scrollback (InsertedAbove) is empty
 	deadline := time.Now().Add(2 * time.Second)
@@ -248,7 +243,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	}
 
 	// 2. Append command output in draft mode: remains live on surface, NOT in InsertedAbove
-	store.AppendCommandOutput("/model model-alpha", "Model set to model-alpha")
+	st.AppendCommandOutput("/model model-alpha", "Model set to model-alpha")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha") {
@@ -266,7 +261,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	}
 
 	// 3. Reactively update model info in place: live header updates even after command outputs
-	store.SetModelInfo("model-beta", "high")
+	st.SetModelInfo("model-beta", "high")
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
@@ -284,7 +279,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	}
 
 	// 4. Freeze transcript (e.g. on first prompt send): freezes snapshot header and draft items into InsertedAbove
-	store.FreezeTranscript()
+	st.FreezeTranscript()
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(testutils.ScrollbackText(b), "Model set to model-alpha") {
@@ -372,29 +367,28 @@ func TestTranscriptResize(t *testing.T) {
 		{name: "session reset", widths: []int{60}, reset: true, wantTimers: 1, clears: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			st := testStore(t)
 			clock := &fakeResizeClock{}
 			old := afterTranscriptResize
 			afterTranscriptResize = clock.schedule
 			t.Cleanup(func() { afterTranscriptResize = old })
 
-			store.ClearTranscript()
-			t.Cleanup(store.ClearTranscript)
-			store.SetHeaderMeta("resize", "workspace")
+			st.SetHeaderMeta("resize", "workspace")
 			wide := strings.Repeat("123456789 ", 6) + "end"
-			store.AppendNotice(wide)
+			st.AppendNotice(wide)
 
 			if !tc.draft {
-				store.FreezeTranscript()
+				st.FreezeTranscript()
 			}
 
 			if tc.empty {
-				store.ResetTranscript()
+				st.ResetTranscript()
 			}
 			b := testutils.NewClearingBackend(mock.New(80, 24))
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 
-			inst, err := trail.New(Transcript(), trail.WithBackend(b))
+			inst, err := trail.New(store.Provider(st, Transcript()), trail.WithBackend(b))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -425,7 +419,7 @@ func TestTranscriptResize(t *testing.T) {
 			}
 
 			if tc.reset {
-				store.ResetForSessionSwitch()
+				st.ResetForSessionSwitch()
 				wait(t, b, func() bool { return b.ClearCount() == 1 })
 				syncEngine(t, inst)
 			}
@@ -471,16 +465,17 @@ func TestTranscriptResize(t *testing.T) {
 	}
 
 	t.Run("unmount keeps engine alive and ignores stale callback", func(t *testing.T) {
+		st := testStore(t)
 		clock := &fakeResizeClock{}
 		old := afterTranscriptResize
 		afterTranscriptResize = clock.schedule
 		t.Cleanup(func() { afterTranscriptResize = old })
 
-		store.ClearTranscript()
-		t.Cleanup(store.ClearTranscript)
-		store.SetHeaderMeta("resize", "workspace")
-		store.AppendNotice("hello")
-		store.FreezeTranscript()
+		st.ClearTranscript()
+
+		st.SetHeaderMeta("resize", "workspace")
+		st.AppendNotice("hello")
+		st.FreezeTranscript()
 
 		var setShow func(bool)
 		host := kitex.FC("ResizeHost", func(_ kitex.NoProps) kitex.Node {
@@ -498,7 +493,7 @@ func TestTranscriptResize(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 
-		inst, err := trail.New(host(), trail.WithBackend(b))
+		inst, err := trail.New(store.Provider(st, host()), trail.WithBackend(b))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -545,18 +540,17 @@ func TestTranscriptResize(t *testing.T) {
 }
 
 func TestTranscriptSessionSwitch(t *testing.T) {
-	store.ClearTranscript()
-	t.Cleanup(store.ClearTranscript)
+	st := testStore(t)
 
-	store.SetHeaderMeta("1.0.0", "/workspace/resumed")
-	store.SetModelInfo("resumed-model", "high")
+	st.SetHeaderMeta("1.0.0", "/workspace/resumed")
+	st.SetModelInfo("resumed-model", "high")
 
 	b := mock.New(80, 24)
-	startTranscript(t, b)
+	startTranscript(t, st, b)
 
 	// Switch session: snapshot header and enter frozen mode
-	store.ResetForSessionSwitch()
-	store.AppendTimelineEntry(api.TimelineEntry{
+	st.ResetForSessionSwitch()
+	st.AppendTimelineEntry(api.TimelineEntry{
 		ID:        "tl-entry-1",
 		SessionID: "s-resumed",
 	})

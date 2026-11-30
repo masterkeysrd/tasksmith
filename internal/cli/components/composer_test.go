@@ -23,7 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
-func createComposerInstance(t *testing.T, props ComposerProps) (*trail.Instance, *mock.Backend) {
+func createComposerInstance(t *testing.T, st *store.Store, props ComposerProps) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(80, 24)
 	qc := wind.NewClient()
@@ -31,7 +31,7 @@ func createComposerInstance(t *testing.T, props ComposerProps) (*trail.Instance,
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -54,16 +54,12 @@ func pressKey(inst *trail.Instance, code rune, mod key.Mod) {
 }
 
 func TestComposerEnterSubmitsAndClears(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
 
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
 	var submitted string
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) {
 			submitted = text
 		},
@@ -87,14 +83,10 @@ func TestComposerEnterSubmitsAndClears(t *testing.T) {
 }
 
 func TestComposerShiftEnterInsertsNewline(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	var submitted string
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) {
 			submitted = text
 		},
@@ -115,16 +107,12 @@ func TestComposerShiftEnterInsertsNewline(t *testing.T) {
 }
 
 func TestComposerHistoryNavigation(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
 
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
 	var submitted []string
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) {
 			submitted = append(submitted, text)
 		},
@@ -174,36 +162,30 @@ func TestComposerHistoryNavigation(t *testing.T) {
 }
 
 func TestComposerShiftTabCyclesMode(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
-	store.ResetSession()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-	defer store.ResetSession()
+	st := testStore(t)
 
 	// 1. Default cycling via store.CycleMode
-	inst, _ := createComposerInstance(t, ComposerProps{})
+	inst, _ := createComposerInstance(t, st, ComposerProps{})
 
-	if store.GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected initial ModeDefault, got %q", store.GetSession().Config.Mode)
+	if st.GetSession().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected initial ModeDefault, got %q", st.GetSession().Config.Mode)
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
 
-	if store.GetSession().Config.Mode != api.ModeAcceptEdits {
-		t.Fatalf("expected ModeAcceptEdits after Shift+Tab, got %q", store.GetSession().Config.Mode)
+	if st.GetSession().Config.Mode != api.ModeAcceptEdits {
+		t.Fatalf("expected ModeAcceptEdits after Shift+Tab, got %q", st.GetSession().Config.Mode)
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
 
-	if store.GetSession().Config.Mode != api.ModePlan {
-		t.Fatalf("expected ModePlan after Shift+Tab, got %q", store.GetSession().Config.Mode)
+	if st.GetSession().Config.Mode != api.ModePlan {
+		t.Fatalf("expected ModePlan after Shift+Tab, got %q", st.GetSession().Config.Mode)
 	}
 
 	// 2. Custom OnCycleMode override
 	customCalled := false
-	inst2, _ := createComposerInstance(t, ComposerProps{
+	inst2, _ := createComposerInstance(t, st, ComposerProps{
 		OnCycleMode: func() {
 			customCalled = true
 		},
@@ -216,14 +198,10 @@ func TestComposerShiftTabCyclesMode(t *testing.T) {
 }
 
 func TestComposerEscCancels(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	canceled := false
-	inst, _ := createComposerInstance(t, ComposerProps{
+	inst, _ := createComposerInstance(t, st, ComposerProps{
 		OnCancel: func() {
 			canceled = true
 		},
@@ -237,13 +215,9 @@ func TestComposerEscCancels(t *testing.T) {
 }
 
 func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	// Type draft
 	typeText(inst, "preserve this draft")
@@ -253,7 +227,7 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	}
 
 	// Enqueue a slot item that hides the composer (e.g. Permission)
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "perm-1",
 		Kind: store.SlotKindPermission,
 		Data: "permission data",
@@ -266,7 +240,7 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	}
 
 	// Dequeue slot -> Composer should reappear with draft intact
-	store.DequeueSlot()
+	st.DequeueSlot()
 	inst.Frame()
 
 	if !strings.Contains(testutils.SurfaceText(b), "> preserve this draft") {
@@ -275,13 +249,9 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 }
 
 func TestComposerCtrlCClearsDraft(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	typeText(inst, "abandon this draft")
 
@@ -290,7 +260,7 @@ func TestComposerCtrlCClearsDraft(t *testing.T) {
 	}
 
 	// Set CtrlCPending -> clears draft
-	store.SetCtrlCPending(true)
+	st.SetCtrlCPending(true)
 	inst.Frame()
 
 	if strings.Contains(testutils.SurfaceText(b), "abandon this draft") {
@@ -299,16 +269,13 @@ func TestComposerCtrlCClearsDraft(t *testing.T) {
 }
 
 func TestComposerHistoryPersistsToDisk(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	// Instance 1: submit a prompt which is persisted to disk.
 	var submitted []string
-	inst1, _ := createComposerInstance(t, ComposerProps{
+	inst1, _ := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) { submitted = append(submitted, text) },
 	})
 	typeText(inst1, "persisted prompt")
@@ -320,7 +287,7 @@ func TestComposerHistoryPersistsToDisk(t *testing.T) {
 	inst1.Unmount()
 
 	// Instance 2: should load "persisted prompt" from disk on mount.
-	inst2, b2 := createComposerInstance(t, ComposerProps{})
+	inst2, b2 := createComposerInstance(t, st, ComposerProps{})
 	pressKey(inst2, key.KeyUp, 0)
 
 	if !strings.Contains(testutils.SurfaceText(b2), "persisted prompt") {
@@ -329,16 +296,13 @@ func TestComposerHistoryPersistsToDisk(t *testing.T) {
 }
 
 func TestComposerHistoryMultiLineRoundTrip(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	// Instance 1: submit a multi-line prompt via Shift+Enter.
 	var submitted string
-	inst1, _ := createComposerInstance(t, ComposerProps{
+	inst1, _ := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) { submitted = text },
 	})
 	typeText(inst1, "first line")
@@ -352,7 +316,7 @@ func TestComposerHistoryMultiLineRoundTrip(t *testing.T) {
 	inst1.Unmount()
 
 	// Instance 2: navigate to find the multi-line prompt intact.
-	inst2, b2 := createComposerInstance(t, ComposerProps{})
+	inst2, b2 := createComposerInstance(t, st, ComposerProps{})
 	pressKey(inst2, key.KeyUp, 0)
 
 	out := testutils.SurfaceText(b2)
@@ -362,21 +326,18 @@ func TestComposerHistoryMultiLineRoundTrip(t *testing.T) {
 }
 
 func TestComposerHistoryDeduplication(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	// Submit "hello" in instance 1.
-	inst1, _ := createComposerInstance(t, ComposerProps{})
+	inst1, _ := createComposerInstance(t, st, ComposerProps{})
 	typeText(inst1, "hello")
 	pressKey(inst1, key.KeyEnter, 0)
 	inst1.Unmount()
 
 	// Instance 2 loads "hello" from disk; submitting "hello" again should be deduped.
-	inst2, _ := createComposerInstance(t, ComposerProps{})
+	inst2, _ := createComposerInstance(t, st, ComposerProps{})
 	typeText(inst2, "hello")
 	pressKey(inst2, key.KeyEnter, 0)
 	inst2.Unmount()
@@ -393,10 +354,11 @@ func TestComposerHistoryDeduplication(t *testing.T) {
 }
 
 func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-	store.ResetSession()
-	t.Cleanup(store.ResetSession)
-	inst, b := createComposerInstance(t, ComposerProps{})
+
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 	cb := &staticMapClipboard{items: map[string][]byte{"image/png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1}}}
 	inst.Engine().Document().SetClipboardProvider(cb)
 	pressKey(inst, 'v', key.ModCtrl)
@@ -408,13 +370,13 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 		inst.Frame()
 	}
 
-	if n := store.StagedClipboardBytes(); n != len(cb.items["image/png"]) {
+	if n := st.StagedClipboardBytes(); n != len(cb.items["image/png"]) {
 		t.Fatalf("staged %d bytes after paste", n)
 	}
 	pressKey(inst, key.KeyBackspace, 0)
 	pressKey(inst, key.KeyBackspace, 0)
 
-	if n := store.StagedClipboardBytes(); n != 0 {
+	if n := st.StagedClipboardBytes(); n != 0 {
 		t.Fatalf("retained %d bytes after pill deletion", n)
 	}
 	typeText(inst, "]")
@@ -517,23 +479,19 @@ func TestComposerHistoryCap500(t *testing.T) {
 }
 
 func TestComposerBashModeActivationAndCancellation(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
 
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	// Initially, prompt is ">" and hint is DefaultHint.
 	if !strings.Contains(testutils.SurfaceText(b), ">") {
 		t.Fatalf("expected initial prompt '>', got:\n%s", testutils.SurfaceText(b))
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 
 	// 1. Press '!' on empty draft -> activates bash mode.
@@ -548,8 +506,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected draft to remain empty in bash mode, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q in bash mode, got %q", BashModeHint, store.GetApp().Hint)
+	if st.GetApp().Hint != BashModeHint {
+		t.Fatalf("expected hint %q in bash mode, got %q", BashModeHint, st.GetApp().Hint)
 	}
 
 	// 2. Press backspace on empty draft in bash mode -> exits bash mode.
@@ -560,15 +518,15 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 
 	// 3. Reactivate with '!' and cancel with esc.
 	typeText(inst, "!")
 
-	if store.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q after reactivating bash mode, got %q", BashModeHint, store.GetApp().Hint)
+	if st.GetApp().Hint != BashModeHint {
+		t.Fatalf("expected hint %q after reactivating bash mode, got %q", BashModeHint, st.GetApp().Hint)
 	}
 	pressKey(inst, key.KeyEscape, 0)
 
@@ -577,22 +535,18 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>' after esc, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q after esc, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q after esc, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 }
 
 func TestComposerBashModeSubmitAndHistory(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
 
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-
 	var submitted string
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, _ []api.Attachment) {
 			submitted = text
 		},
@@ -624,8 +578,8 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 
 	// Up arrow should recall "!git status" and put composer back in bash mode
@@ -636,32 +590,29 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 		t.Fatalf("expected recalled '! git status' on Up, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q when recalling bash command, got %q", BashModeHint, store.GetApp().Hint)
+	if st.GetApp().Hint != BashModeHint {
+		t.Fatalf("expected hint %q when recalling bash command, got %q", BashModeHint, st.GetApp().Hint)
 	}
 }
 
 func TestComposerHistoryPositionIndicator(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	if err := persistHistory([]HistoryEntry{{Text: "cmd 1"}, {Text: "cmd 2"}}); err != nil {
 		t.Fatalf("persistHistory: %v", err)
 	}
 
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	// Before browsing, no indicator and the default hint.
 	if out := testutils.SurfaceText(b); strings.Contains(out, "history (") {
 		t.Fatalf("expected no indicator before browsing, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 
 	// First Up recalls the most recent entry with its position.
@@ -676,8 +627,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected rule-style indicator, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != HistoryModeHint {
-		t.Fatalf("expected hint %q while browsing, got %q", HistoryModeHint, store.GetApp().Hint)
+	if st.GetApp().Hint != HistoryModeHint {
+		t.Fatalf("expected hint %q while browsing, got %q", HistoryModeHint, st.GetApp().Hint)
 	}
 
 	// Second Up moves to the oldest entry.
@@ -699,18 +650,15 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected indicator gone after leaving history, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 }
 
 func TestComposerHistoryBrowsingSuppressesAutocomplete(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	// Seed history with entries that would trigger the "@" autocomplete source.
 	if err := persistHistory([]HistoryEntry{{Text: "@alpha"}, {Text: "@apex"}}); err != nil {
@@ -731,7 +679,7 @@ func TestComposerHistoryBrowsingSuppressesAutocomplete(t *testing.T) {
 	}
 
 	var submitted string
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		Autocomplete: engine,
 		OnSubmit:     func(text string, _ []api.Attachment) { submitted = text },
 	})
@@ -768,18 +716,15 @@ func TestComposerHistoryBrowsingSuppressesAutocomplete(t *testing.T) {
 }
 
 func TestComposerHistoryEscRestoresDraft(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	if err := persistHistory([]HistoryEntry{{Text: "cmd 1"}}); err != nil {
 		t.Fatalf("persistHistory: %v", err)
 	}
 
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	typeText(inst, "wip draft")
 	pressKey(inst, key.KeyUp, 0)
@@ -800,24 +745,21 @@ func TestComposerHistoryEscRestoresDraft(t *testing.T) {
 		t.Fatalf("expected indicator gone after esc, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 }
 
 func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	if err := persistHistory([]HistoryEntry{{Text: "first"}, {Text: "second"}}); err != nil {
 		t.Fatalf("persistHistory: %v", err)
 	}
 
-	inst, b := createComposerInstance(t, ComposerProps{})
+	inst, b := createComposerInstance(t, st, ComposerProps{})
 
 	pressKey(inst, key.KeyUp, 0)
 
@@ -838,8 +780,8 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 		t.Fatalf("expected indicator gone after editing, got:\n%s", out)
 	}
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected hint restored to %q after edit, got %q", store.DefaultHint, store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected hint restored to %q after edit, got %q", store.DefaultHint, st.GetApp().Hint)
 	}
 
 	// Up after editing starts a fresh browse from the end of history.
@@ -865,7 +807,7 @@ func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, m
 	t.Fatalf("timed out waiting for %s", msg)
 }
 
-func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
+func newAutocompleteComposer(t *testing.T, st *store.Store, b *mock.Backend) *trail.Instance {
 	t.Helper()
 
 	engine := autocomplete.New()
@@ -887,7 +829,7 @@ func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
 		}))
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -898,14 +840,10 @@ func newAutocompleteComposer(t *testing.T, b *mock.Backend) *trail.Instance {
 }
 
 func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	b := mock.New(80, 24)
-	inst := newAutocompleteComposer(t, b)
+	inst := newAutocompleteComposer(t, st, b)
 
 	typeText(inst, "@")
 	waitForAutocomplete(t, inst, func() bool {
@@ -928,14 +866,10 @@ func TestComposerAutocompleteShowsKeyboardHintAndCtrlN(t *testing.T) {
 }
 
 func TestComposerAutocompleteCtrlPNavigatesUp(t *testing.T) {
-	store.ClearSlot()
-	store.ResetApp()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	b := mock.New(80, 24)
-	inst := newAutocompleteComposer(t, b)
+	inst := newAutocompleteComposer(t, st, b)
 
 	typeText(inst, "@")
 	waitForAutocomplete(t, inst, func() bool {
@@ -995,12 +929,9 @@ func TestComposerHistoryLegacyJSONL(t *testing.T) {
 }
 
 func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	engine := autocomplete.New()
 	if err := engine.Register(autocomplete.Source{
@@ -1035,7 +966,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 		}))
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -1088,12 +1019,9 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 }
 
 func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
-	coretestutils.SetupXDG(t, "tasksmith")
-	store.ClearSlot()
-	store.ResetApp()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ResetApp()
+	coretestutils.SetupXDG(t, "tasksmith")
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -1126,7 +1054,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 		}))
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

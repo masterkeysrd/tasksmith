@@ -7,14 +7,12 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
-	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestActiveStreamNilWhenIdle(t *testing.T) {
-	store.ResetStream()
-	defer store.ResetStream()
+	st := testStore(t)
 
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	got := render(ActiveStream())
 	if got != "" {
@@ -23,28 +21,23 @@ func TestActiveStreamNilWhenIdle(t *testing.T) {
 }
 
 func TestActiveStreamStreamingAndHint(t *testing.T) {
-	store.ResetApp()
-	store.ResetStream()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ResetStream()
-
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected DefaultHint initially, got %q", store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected DefaultHint initially, got %q", st.GetApp().Hint)
 	}
 
-	env := testutils.NewEnv(t, 80, 24)
-	render := env.Render
+	render := renderComponent(t, st, 80)
 
 	// Rendering with nothing in flight leaves the default hint alone.
 	render(ActiveStream())
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected DefaultHint while stream idle, got %q", store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected DefaultHint while stream idle, got %q", st.GetApp().Hint)
 	}
 
 	// Trigger streaming prompt via chunk event
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{
@@ -60,8 +53,8 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	// the store hint.
 	txt := render(ActiveStream())
 
-	if store.GetApp().Hint != "streaming • esc to cancel" {
-		t.Fatalf("expected streaming hint, got %q", store.GetApp().Hint)
+	if st.GetApp().Hint != "streaming • esc to cancel" {
+		t.Fatalf("expected streaming hint, got %q", st.GetApp().Hint)
 	}
 
 	if !strings.Contains(txt, "Explain goroutines") {
@@ -73,29 +66,24 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	}
 
 	// Complete turn
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type:    api.EventCompleted,
 		Payload: api.CompletedEvent{},
 	})
 	render(ActiveStream())
 
-	if store.GetApp().Hint != store.DefaultHint {
-		t.Fatalf("expected DefaultHint restored after streaming reset, got %q", store.GetApp().Hint)
+	if st.GetApp().Hint != store.DefaultHint {
+		t.Fatalf("expected DefaultHint restored after streaming reset, got %q", st.GetApp().Hint)
 	}
 }
 
 func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
-	store.ResetApp()
-	store.ResetStream()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ResetStream()
-
-	env := testutils.NewEnv(t, 80, 24)
-	render := env.Render
+	render := renderComponent(t, st, 80)
 
 	// Trigger streaming prompt via chunk event
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{
@@ -113,7 +101,7 @@ func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
 	}
 
 	// Trigger EventPermissionRequested -> WaitingPermission becomes true
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventPermissionRequested,
 		Payload: api.PermissionRequestedEvent{
 			Permissions: []api.PermissionRequest{
@@ -138,17 +126,12 @@ func TestActiveStreamWaitingPermissionHidesSpinner(t *testing.T) {
 }
 
 func TestActiveStreamSpinnerStates(t *testing.T) {
-	store.ResetApp()
-	store.ResetStream()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ResetStream()
-
-	env := testutils.NewEnv(t, 80, 24)
-	render := env.Render
+	render := renderComponent(t, st, 80)
 
 	// 1. Initial chunk with reasoning block -> StatusThinking -> "Thinking..."
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{
@@ -166,7 +149,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 	}
 
 	// 2. Chunk with text -> StatusGenerating -> "Generating..."
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventChunk,
 		Payload: api.ChunkEvent{
 			Chunk: api.Chunk{
@@ -184,7 +167,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 	}
 
 	// 3. StatusChangedEvent -> StatusExecuting -> "Executing..."
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventStatusChanged,
 		Payload: api.StatusChangedEvent{
 			Status: api.StatusExecuting,
@@ -197,7 +180,7 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 	}
 
 	// 4. StatusChangedEvent -> StatusThinking -> "Thinking..."
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventStatusChanged,
 		Payload: api.StatusChangedEvent{
 			Status: api.StatusThinking,
@@ -211,11 +194,10 @@ func TestActiveStreamSpinnerStates(t *testing.T) {
 }
 
 func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
-	store.ResetStream()
-	defer store.ResetStream()
+	st := testStore(t)
 
 	// 1. Seed todos with incomplete items
-	store.SeedTodos([]api.TodoItem{
+	st.SeedTodos([]api.TodoItem{
 		{
 			Content:    "Implement todos tool",
 			ActiveText: "Implementing todos tool",
@@ -228,7 +210,7 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 		},
 	})
 
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	got := render(ActiveStream())
 	if got == "" {
@@ -248,7 +230,7 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 	}
 
 	// 2. Mark all as completed -> pinned checklist hides automatically
-	store.SeedTodos([]api.TodoItem{
+	st.SeedTodos([]api.TodoItem{
 		{
 			Content:    "Implement todos tool",
 			ActiveText: "Implementing todos tool",
@@ -268,21 +250,15 @@ func TestActiveStreamPinnedChecklistWhileIdle(t *testing.T) {
 }
 
 func TestActiveStreamClearsChecklistOnNewDraft(t *testing.T) {
-	store.ResetSession()
-	store.ResetStream()
-	store.ClearTranscript()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ResetStream()
-	defer store.ClearTranscript()
+	st.SeedTodos([]api.TodoItem{{Content: "Previous task", Status: "pending"}})
 
-	store.SeedTodos([]api.TodoItem{{Content: "Previous task", Status: "pending"}})
-
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 	if got := render(ActiveStream()); !strings.Contains(got, "Previous task") {
 		t.Fatalf("expected previous checklist, got %q", got)
 	}
-	store.NewDraftSession("")
+	st.NewDraftSession("")
 
 	if got := render(ActiveStream()); strings.Contains(got, "Previous task") || strings.Contains(got, "todos") {
 		t.Fatalf("checklist remained after new draft: %q", got)
@@ -290,11 +266,10 @@ func TestActiveStreamClearsChecklistOnNewDraft(t *testing.T) {
 }
 
 func TestActiveStreamStreamingSpinnerWithActiveTextAndChecklist(t *testing.T) {
-	store.ResetStream()
-	defer store.ResetStream()
+	st := testStore(t)
 
 	// Seed todos
-	store.SeedTodos([]api.TodoItem{
+	st.SeedTodos([]api.TodoItem{
 		{
 			Content:    "Implement todos tool",
 			ActiveText: "Implementing todos tool",
@@ -308,14 +283,14 @@ func TestActiveStreamStreamingSpinnerWithActiveTextAndChecklist(t *testing.T) {
 	})
 
 	// Trigger streaming status
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventStatusChanged,
 		Payload: api.StatusChangedEvent{
 			Status: api.StatusThinking,
 		},
 	})
 
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	got := render(ActiveStream())
 	if !strings.Contains(got, "Thinking (Implementing todos tool)...") {
@@ -401,35 +376,29 @@ func TestDelegatedSpinnerText(t *testing.T) {
 }
 
 func TestActiveStreamHintWording(t *testing.T) {
-	store.ResetApp()
-	store.ResetSession()
-	store.ResetStream()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ResetSession()
-	defer store.ResetStream()
+	render := renderComponent(t, st, 80)
 
-	render := renderComponent(t, 80)
-
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type:    api.EventStatusChanged,
 		Payload: api.StatusChangedEvent{Status: api.StatusThinking},
 	})
 	render(ActiveStream())
 
-	if got := store.GetApp().Hint; got != "streaming • esc to cancel" {
+	if got := st.GetApp().Hint; got != "streaming • esc to cancel" {
 		t.Fatalf("expected streaming hint, got %q", got)
 	}
 
-	store.ResetStream()
-	store.UpsertSubagent(api.Session{
+	st.ResetStream()
+	st.UpsertSubagent(api.Session{
 		ID:       "sub-1",
 		ParentID: "sess-1",
 		Title:    "/commit",
 		Status:   api.StatusThinking,
 		Config:   api.SessionConfig{Agent: "main"},
 	})
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventEntryAdded,
 		Payload: api.EntryAddedEvent{
 			SessionID: "sess-1",
@@ -447,7 +416,7 @@ func TestActiveStreamHintWording(t *testing.T) {
 	})
 	render(ActiveStream())
 
-	if got := store.GetApp().Hint; got != "subagent running • esc to cancel" {
+	if got := st.GetApp().Hint; got != "subagent running • esc to cancel" {
 		t.Fatalf("expected delegated hint, got %q", got)
 	}
 }
@@ -456,18 +425,11 @@ func TestActiveStreamHintWording(t *testing.T) {
 // the daemon records the invocation on the parent timeline and starts no parent
 // turn, so a user timeline entry plus a running child is the real state.
 func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
-	store.ResetApp()
-	store.ResetSession()
-	store.ResetStream()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ResetSession()
-	defer store.ResetStream()
+	render := renderComponent(t, st, 100)
 
-	env := testutils.NewEnv(t, 100, 24)
-	render := env.Render
-
-	store.UpsertSubagent(api.Session{
+	st.UpsertSubagent(api.Session{
 		ID:       "sub-1",
 		ParentID: "sess-1",
 		Title:    "/commit",
@@ -476,7 +438,7 @@ func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
 		Config:   api.SessionConfig{Agent: "main"},
 	})
 
-	store.ApplyEvent(api.Event{
+	st.ApplyEvent(api.Event{
 		Type: api.EventEntryAdded,
 		Payload: api.EntryAddedEvent{
 			SessionID: "sess-1",

@@ -523,8 +523,8 @@ func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, ge
 	return created, nil
 }
 
-// UseSession subscribes a component to a comparable slice of SessionState.
-func UseSession[U comparable](selector func(SessionState) U) U {
+// UseSession subscribes a component to a selection from SessionState.
+func UseSession[U any](selector func(SessionState) U) U {
 	s := Use()
 	return kites.Use(s.session, selector)
 }
@@ -870,21 +870,3 @@ func (s *Store) ResetSession() {
 		return SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}}
 	})
 }
-
-func InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
-	defaultStore.InitSession(ctx, c, opts)
-}
-
-func GetSession() SessionState { return defaultStore.GetSession() }
-
-func GetContext() api.ContextState { return defaultStore.GetContext() }
-
-func SetSession(sess *api.Session) { defaultStore.SetSession(sess) }
-
-func NewDraftSession(modelOverride string) { defaultStore.NewDraftSession(modelOverride) }
-
-func SwitchSession(sessionID string) { defaultStore.SwitchSession(sessionID) }
-
-func ForkSession(sessionID, title string) { defaultStore.ForkSession(sessionID, title) }
-
-func ResetSession() { defaultStore.ResetSession() }

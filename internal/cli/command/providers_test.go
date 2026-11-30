@@ -34,7 +34,7 @@ type providerFixture struct {
 	assigned  []api.AssignModelAliasesRequest
 }
 
-func newProviderFixture(t *testing.T, providers []api.WorkspaceProvider) *providerFixture {
+func newProviderFixture(t *testing.T, st *store.Store, providers []api.WorkspaceProvider) *providerFixture {
 	t.Helper()
 	f := &providerFixture{
 		t:         t,
@@ -57,19 +57,9 @@ func newProviderFixture(t *testing.T, providers []api.WorkspaceProvider) *provid
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	store.ResetSession()
-	store.ResetApp()
-	store.ClearSlot()
-	store.ClearTranscript()
-	t.Cleanup(func() {
-		mcpBackground.Wait()
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearSlot()
-		store.ClearTranscript()
-	})
-	store.InitSession(context.Background(), c, store.InitSessionOptions{})
-	store.SetDaemonStatus(store.DaemonConnected)
+	t.Cleanup(mcpBackground.Wait)
+	st.InitSession(context.Background(), c, store.InitSessionOptions{})
+	st.SetDaemonStatus(store.DaemonConnected)
 
 	return f
 }
@@ -275,11 +265,11 @@ func decodeJSONBody(r *http.Request, target any) error {
 
 // mountProvidersCommand runs /providers and mounts whatever slot it enqueued so
 // the browser renders against the fixture client.
-func mountProvidersCommand(t *testing.T) *providerFixture {
+func mountProvidersCommand(t *testing.T, st *store.Store) *providerFixture {
 	t.Helper()
-	f := newProviderFixture(t, testWorkspaceProviders())
+	f := newProviderFixture(t, st, testWorkspaceProviders())
 
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
@@ -288,32 +278,34 @@ func mountProvidersCommand(t *testing.T) *providerFixture {
 }
 
 func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
-	newProviderFixture(t, testWorkspaceProviders())
+	st := testStore(t)
 
-	reg := NewRegistry()
+	newProviderFixture(t, st, testWorkspaceProviders())
+
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if active := store.GetSlot().Active; active == nil || active.Kind != store.SlotKindPicker {
+	if active := st.GetSlot().Active; active == nil || active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
-	store.ClearSlot()
+	st.ClearSlot()
 
 	if err := reg.Execute("/provider"); err != nil {
 		t.Fatalf("alias should work: %v", err)
 	}
 
-	if active := store.GetSlot().Active; active == nil {
+	if active := st.GetSlot().Active; active == nil {
 		t.Fatal("expected the alias to enqueue the browser slot")
 	}
 }
 
 func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
-	f := mountProvidersCommand(t)
-	env := mcpMountActiveSlot(t)
+	st := testStore(t)
+
+	f := mountProvidersCommand(t, st)
+	env := mcpMountActiveSlot(t, st)
 
 	frame := env.DumpText()
 	if !strings.Contains(frame, "Workspace · ~/proj/.agents/providers") ||
@@ -359,12 +351,12 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	env.SendKey(key.Key{Code: key.KeyEscape})
 	env.Flush()
 
-	if active := store.GetSlot().Active; active != nil {
+	if active := st.GetSlot().Active; active != nil {
 		t.Fatalf("slot still active after esc: %+v", active)
 	}
 
-	if !strings.Contains(transcriptText(), "Exited /providers command") {
-		t.Fatalf("exit notice missing from transcript: %q", transcriptText())
+	if !strings.Contains(transcriptText(st), "Exited /providers command") {
+		t.Fatalf("exit notice missing from transcript: %q", transcriptText(st))
 	}
 }
 
@@ -387,8 +379,10 @@ func waitForText(env interface {
 }
 
 func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
-	mountProvidersCommand(t)
-	env := mcpMountActiveSlot(t)
+	st := testStore(t)
+
+	mountProvidersCommand(t, st)
+	env := mcpMountActiveSlot(t, st)
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
 
@@ -436,14 +430,16 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 		t.Fatalf("esc did not return to the browser:\n%s", text)
 	}
 
-	if store.GetSlot().Active == nil {
+	if st.GetSlot().Active == nil {
 		t.Fatal("esc from the models pane must keep the command open")
 	}
 }
 
 func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
-	f := mountProvidersCommand(t)
-	env := mcpMountActiveSlot(t)
+	st := testStore(t)
+
+	f := mountProvidersCommand(t, st)
+	env := mcpMountActiveSlot(t, st)
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
 	if _, ok := waitForText(
@@ -489,8 +485,10 @@ func fixtureModels(f *providerFixture, name string) (bool, []api.ProviderModelIn
 }
 
 func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
-	f := mountProvidersCommand(t)
-	env := mcpMountActiveSlot(t)
+	st := testStore(t)
+
+	f := mountProvidersCommand(t, st)
+	env := mcpMountActiveSlot(t, st)
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
 
@@ -555,7 +553,9 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 // instead of committing, enter toggles the highlighted entry, and ctrl+s adds
 // the selection through the models endpoint.
 func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
-	f := newProviderFixture(t, testWorkspaceProviders())
+	st := testStore(t)
+
+	f := newProviderFixture(t, st, testWorkspaceProviders())
 	f.mu.Lock()
 	f.catalog = []api.ProviderCatalogEntry{
 		{ID: "claude-sonnet-5", Name: "Claude Sonnet 5", ContextLimit: 200000},
@@ -563,11 +563,11 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 	}
 	f.mu.Unlock()
 
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	env := mcpMountActiveSlot(t)
+	env := mcpMountActiveSlot(t, st)
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
 	if _, ok := waitForText(
@@ -636,8 +636,10 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 }
 
 func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
-	f := mountProvidersCommand(t)
-	env := mcpMountActiveSlot(t)
+	st := testStore(t)
+
+	f := mountProvidersCommand(t, st)
+	env := mcpMountActiveSlot(t, st)
 
 	// prova -> models pane -> f2 on the highlighted model opens the editor.
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
@@ -717,13 +719,15 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 // providers configured, the empty notice's advertised a key opens the add pane
 // instead of being swallowed.
 func TestProvidersEmptyStateOpensAddPane(t *testing.T) {
-	newProviderFixture(t, nil)
+	st := testStore(t)
 
-	reg := NewRegistry()
+	newProviderFixture(t, st, nil)
+
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	env := mcpMountActiveSlot(t)
+	env := mcpMountActiveSlot(t, st)
 
 	text, ok := waitForText(
 		env,
@@ -776,7 +780,9 @@ func TestModelAliasStatusLineAlwaysShowsTiersAndClamps(t *testing.T) {
 // pressing f2 on a model row swaps the picker for the alias card. The card
 // edits a WARP manifest, so it opens only for models from a named provider.
 func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
-	picker := mountModelPicker(t, modelListing(), &api.Model{ID: "local/plain", Name: "Plain"})
+	st := testStore(t)
+
+	picker := mountModelPicker(t, st, modelListing(), &api.Model{ID: "local/plain", Name: "Plain"})
 	picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 
 	// A person cannot press keys in the same tick a frame paints, so each key
@@ -817,17 +823,18 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 		{"github-copilot", "GitHub Copilot"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newProviderFixture(t, nil)
+			st := testStore(t)
+			f := newProviderFixture(t, st, nil)
 			f.mu.Lock()
 			f.presets = []api.ProviderSummary{
 				{Name: tc.name, DisplayName: tc.name, AuthType: "oauth2", BrowserAuthLabel: "Continue in browser"},
 			}
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
-			app := testutils.NewApp(t, providersAddPane.Props(providersAddPaneProps{
-				client:    store.Client(),
+			app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{
+				client:    st.Client(),
 				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
-			}), 100, 30)
+			})), 100, 30)
 			app.WaitFor(func(out string) bool { return strings.Contains(out, tc.label) })
 			app.Press(key.Key{Code: key.KeyEnter})
 
@@ -898,8 +905,15 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 }
 
 func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
-	newProviderFixture(t, nil)
-	app := testutils.NewApp(t, providersAddPane.Props(providersAddPaneProps{client: store.Client()}), 100, 30)
+	st := testStore(t)
+
+	newProviderFixture(t, st, nil)
+	app := testutils.NewApp(
+		t,
+		store.Provider(st, providersAddPane.Props(providersAddPaneProps{client: st.Client()})),
+		100,
+		30,
+	)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "OpenAI") })
 	app.Press(key.Key{Code: key.KeyEnter})
 
@@ -932,9 +946,9 @@ func TestProviderRowStatusShadowSuffix(t *testing.T) {
 }
 
 func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
-	newProviderFixture(t, []api.WorkspaceProvider{
+	st := testStore(t)
+
+	newProviderFixture(t, st, []api.WorkspaceProvider{
 		{
 			Name: "healthy", Type: "openai", Scope: "workspace",
 			Path:    "~/proj/.agents/providers/healthy.provider.yaml",
@@ -950,11 +964,11 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 		},
 	})
 
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	env := mcpMountActiveSlot(t)
+	env := mcpMountActiveSlot(t, st)
 	frame := env.DumpText()
 	wantRow := "❯ ⚠ broken Invalid config 1 model"
 	found := false
@@ -972,11 +986,11 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 }
 
 func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
+
 	t.Cleanup(func() { authBackground.Wait() })
 
-	newProviderFixture(t, []api.WorkspaceProvider{
+	newProviderFixture(t, st, []api.WorkspaceProvider{
 		{
 			Name: "codex", Type: "codex", Scope: "workspace",
 			Path:    "~/proj/.agents/providers/codex.provider.yaml",
@@ -995,11 +1009,11 @@ func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
 		},
 	})
 
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	app := testutils.NewApp(t, components.Slot(), 120, 24)
+	app := testutils.NewApp(t, store.Provider(st, components.Slot()), 120, 24)
 
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Session expired") && strings.Contains(s, "Invalid key")
@@ -1039,17 +1053,19 @@ func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
 }
 
 func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
+	st := testStore(t)
+
 	providers := testWorkspaceProviders()
 	providers[0].AuthType = "oauth2"
-	f := newProviderFixture(t, providers)
+	f := newProviderFixture(t, st, providers)
 	stubAuthBrowser(t)
 	f.authURL = "https://authorize.example/start"
 	f.callback = make(chan string, 1)
 
-	if err := NewRegistry().handleProviders(nil); err != nil {
+	if err := NewRegistry(st).handleProviders(nil); err != nil {
 		t.Fatal(err)
 	}
-	env := mcpMountActiveSlot(t)
+	env := mcpMountActiveSlot(t, st)
 	env.SendKey(key.Key{Code: 'l', Text: "l"})
 
 	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, f.authURL) }); !ok {

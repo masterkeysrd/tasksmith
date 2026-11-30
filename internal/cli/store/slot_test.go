@@ -27,10 +27,9 @@ func TestSlotKindHidesComposer(t *testing.T) {
 }
 
 func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
-	if s := GetSlot(); s.Active != nil || s.Queue != nil {
+	if s := st.GetSlot(); s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected initial slot state to be empty, got %+v", s)
 	}
 
@@ -38,9 +37,9 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 	item2 := SlotItem{ID: "item-2", Kind: SlotKindPermission, Data: "permission-2"}
 	item3 := SlotItem{ID: "item-3", Kind: SlotKindPicker, Data: "picker-3"}
 
-	EnqueueSlot(item1)
+	st.EnqueueSlot(item1)
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if s.Active == nil || s.Active.ID != "item-1" {
 		t.Fatalf("expected Active to be item-1, got %+v", s.Active)
 	}
@@ -49,10 +48,10 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 		t.Fatalf("expected queue length 1, got %+v", s.Queue)
 	}
 
-	EnqueueSlot(item2)
-	EnqueueSlot(item3)
+	st.EnqueueSlot(item2)
+	st.EnqueueSlot(item3)
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active == nil || s.Active.ID != "item-1" {
 		t.Fatalf("expected Active to still be item-1, got %+v", s.Active)
 	}
@@ -66,9 +65,9 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 	}
 
 	// Dequeue item-1 -> item-2 becomes active
-	DequeueSlot()
+	st.DequeueSlot()
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active == nil || s.Active.ID != "item-2" {
 		t.Fatalf("expected Active to advance to item-2, got %+v", s.Active)
 	}
@@ -78,9 +77,9 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 	}
 
 	// Dequeue item-2 -> item-3 becomes active
-	DequeueSlot()
+	st.DequeueSlot()
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active == nil || s.Active.ID != "item-3" {
 		t.Fatalf("expected Active to advance to item-3, got %+v", s.Active)
 	}
@@ -90,9 +89,9 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 	}
 
 	// Dequeue item-3 -> queue empty, Active becomes nil
-	DequeueSlot()
+	st.DequeueSlot()
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active != nil {
 		t.Fatalf("expected Active to be nil when queue is empty, got %+v", s.Active)
 	}
@@ -102,21 +101,20 @@ func TestSlotEnqueueAndDequeueFIFO(t *testing.T) {
 	}
 
 	// Dequeueing empty queue is a no-op
-	DequeueSlot()
+	st.DequeueSlot()
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected Active and Queue to remain nil on DequeueSlot() on empty queue")
 	}
 }
 
 func TestSlotEnqueueGeneratesIDWhenEmpty(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
-	EnqueueSlot(SlotItem{Kind: SlotKindPicker, Data: "picker-1"})
+	st.EnqueueSlot(SlotItem{Kind: SlotKindPicker, Data: "picker-1"})
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if s.Active == nil {
 		t.Fatal("expected Active to be non-nil")
 	}
@@ -125,30 +123,29 @@ func TestSlotEnqueueGeneratesIDWhenEmpty(t *testing.T) {
 		t.Fatal("expected auto-generated non-empty ID")
 	}
 
-	RemoveSlot(s.Active.ID)
+	st.RemoveSlot(s.Active.ID)
 
-	if GetSlot().Active != nil {
+	if st.GetSlot().Active != nil {
 		t.Fatal("expected Active to be removed after RemoveSlot")
 	}
 }
 
 func TestSlotEnqueueDeduplication(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
 	item1 := SlotItem{ID: "dup-1", Kind: SlotKindQuestion, Data: "initial-data"}
-	EnqueueSlot(item1)
+	st.EnqueueSlot(item1)
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if s.Active == nil || s.Active.Data != "initial-data" {
 		t.Fatalf("expected active item data initial-data, got %+v", s.Active)
 	}
 
 	// Re-enqueue same ID with updated data
 	item1Updated := SlotItem{ID: "dup-1", Kind: SlotKindQuestion, Data: "updated-data"}
-	EnqueueSlot(item1Updated)
+	st.EnqueueSlot(item1Updated)
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Queue == nil || len(*s.Queue) != 1 {
 		t.Fatalf("expected queue length 1 after re-enqueueing duplicate ID, got %d", len(*s.Queue))
 	}
@@ -159,12 +156,12 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 
 	// Add second item, then re-enqueue second item to verify in-place update in non-head position
 	item2 := SlotItem{ID: "dup-2", Kind: SlotKindPermission, Data: "perm-initial"}
-	EnqueueSlot(item2)
+	st.EnqueueSlot(item2)
 
 	item2Updated := SlotItem{ID: "dup-2", Kind: SlotKindPermission, Data: "perm-updated"}
-	EnqueueSlot(item2Updated)
+	st.EnqueueSlot(item2Updated)
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if len(*s.Queue) != 2 {
 		t.Fatalf("expected queue length 2, got %d", len(*s.Queue))
 	}
@@ -174,30 +171,29 @@ func TestSlotEnqueueDeduplication(t *testing.T) {
 	}
 
 	// Empty ID should not deduplicate
-	EnqueueSlot(SlotItem{ID: "", Kind: SlotKindAutocomplete, Data: "auto-1"})
-	EnqueueSlot(SlotItem{ID: "", Kind: SlotKindAutocomplete, Data: "auto-2"})
+	st.EnqueueSlot(SlotItem{ID: "", Kind: SlotKindAutocomplete, Data: "auto-1"})
+	st.EnqueueSlot(SlotItem{ID: "", Kind: SlotKindAutocomplete, Data: "auto-2"})
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if len(*s.Queue) != 4 {
 		t.Fatalf("expected queue length 4 when enqueuing empty IDs, got %d", len(*s.Queue))
 	}
 }
 
 func TestSlotRemoveSlot(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
 	// Removing from empty queue does nothing
-	RemoveSlot("non-existent")
+	st.RemoveSlot("non-existent")
 
-	if s := GetSlot(); s.Active != nil || s.Queue != nil {
+	if s := st.GetSlot(); s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected empty state after RemoveSlot on empty queue")
 	}
 
 	// Removing with empty string does nothing
-	RemoveSlot("")
+	st.RemoveSlot("")
 
-	if s := GetSlot(); s.Active != nil || s.Queue != nil {
+	if s := st.GetSlot(); s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected empty state after RemoveSlot('')")
 	}
 
@@ -205,14 +201,14 @@ func TestSlotRemoveSlot(t *testing.T) {
 	itemB := SlotItem{ID: "B", Kind: SlotKindQuestion}
 	itemC := SlotItem{ID: "C", Kind: SlotKindPicker}
 
-	EnqueueSlot(itemA)
-	EnqueueSlot(itemB)
-	EnqueueSlot(itemC)
+	st.EnqueueSlot(itemA)
+	st.EnqueueSlot(itemB)
+	st.EnqueueSlot(itemC)
 
 	// Remove middle item ("B")
-	RemoveSlot("B")
+	st.RemoveSlot("B")
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if len(*s.Queue) != 2 {
 		t.Fatalf("expected queue length 2 after removing middle item, got %d", len(*s.Queue))
 	}
@@ -226,9 +222,9 @@ func TestSlotRemoveSlot(t *testing.T) {
 	}
 
 	// Remove head item ("A") -> Active should advance to "C"
-	RemoveSlot("A")
+	st.RemoveSlot("A")
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if len(*s.Queue) != 1 {
 		t.Fatalf("expected queue length 1 after removing head item, got %d", len(*s.Queue))
 	}
@@ -238,37 +234,36 @@ func TestSlotRemoveSlot(t *testing.T) {
 	}
 
 	// Remove remaining item ("C") -> queue becomes empty, Active becomes nil
-	RemoveSlot("C")
+	st.RemoveSlot("C")
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active != nil || s.Queue != nil {
 		t.Fatalf("expected Active and Queue to be nil after removing last item, got %+v", s)
 	}
 
 	// Remove non-existent ID does not change state
-	EnqueueSlot(itemA)
-	RemoveSlot("does-not-exist")
+	st.EnqueueSlot(itemA)
+	st.RemoveSlot("does-not-exist")
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if len(*s.Queue) != 1 || s.Active.ID != "A" {
 		t.Fatalf("expected queue to remain unchanged after removing non-existent ID")
 	}
 }
 
 func TestSlotClearSlot(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
-	EnqueueSlot(SlotItem{ID: "1", Kind: SlotKindPermission})
-	EnqueueSlot(SlotItem{ID: "2", Kind: SlotKindQuestion})
+	st.EnqueueSlot(SlotItem{ID: "1", Kind: SlotKindPermission})
+	st.EnqueueSlot(SlotItem{ID: "2", Kind: SlotKindQuestion})
 
-	if s := GetSlot(); s.Active == nil || s.Queue == nil {
+	if s := st.GetSlot(); s.Active == nil || s.Queue == nil {
 		t.Fatalf("expected slot to be populated before clear")
 	}
 
-	ClearSlot()
+	st.ClearSlot()
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if s.Active != nil {
 		t.Fatalf("expected Active to be nil after ClearSlot, got %+v", s.Active)
 	}
@@ -279,27 +274,26 @@ func TestSlotClearSlot(t *testing.T) {
 }
 
 func TestSlotUseHideComposerAndActiveSlot(t *testing.T) {
-	ClearSlot()
-	defer ClearSlot()
+	st := testStore(t)
 
 	// Initial: no active slot -> UseHideComposer returns false
-	if GetSlot().Active != nil {
+	if st.GetSlot().Active != nil {
 		t.Fatal("expected no active slot")
 	}
 
 	// Autocomplete does not hide composer
-	EnqueueSlot(SlotItem{ID: "auto", Kind: SlotKindAutocomplete})
+	st.EnqueueSlot(SlotItem{ID: "auto", Kind: SlotKindAutocomplete})
 
-	s := GetSlot()
+	s := st.GetSlot()
 	if s.Active == nil || s.Active.Kind.HidesComposer() {
 		t.Fatalf("expected autocomplete to not hide composer")
 	}
 
 	// Clear and enqueue permission which hides composer
-	ClearSlot()
-	EnqueueSlot(SlotItem{ID: "perm", Kind: SlotKindPermission})
+	st.ClearSlot()
+	st.EnqueueSlot(SlotItem{ID: "perm", Kind: SlotKindPermission})
 
-	s = GetSlot()
+	s = st.GetSlot()
 	if s.Active == nil || !s.Active.Kind.HidesComposer() {
 		t.Fatalf("expected permission to hide composer")
 	}

@@ -8,9 +8,9 @@ import (
 )
 
 func TestSkippedPresetAliasNotices(t *testing.T) {
-	ClearTranscript()
-	t.Cleanup(ClearTranscript)
-	AppendSkippedPresetAliasNotices([]api.SkippedPresetAlias{
+	st := testStore(t)
+
+	st.AppendSkippedPresetAliasNotices([]api.SkippedPresetAlias{
 		{Alias: "@smart", ModelID: "new/reasoning", Owner: "existing/large"},
 		{Alias: "@fast", ModelID: "new/small", Owner: "existing/small", WorkspaceOverride: true},
 	})
@@ -21,7 +21,7 @@ func TestSkippedPresetAliasNotices(t *testing.T) {
 		"Skipped preset alias @fast for new/small; WORKSPACE.md already points it to existing/small. " +
 			"Edit spec.modelAliases in WORKSPACE.md to change it.",
 	}
-	if got := transcriptWarnings(t); !slices.Equal(got, want) {
+	if got := transcriptWarnings(t, st); !slices.Equal(got, want) {
 		t.Fatalf("warnings = %q, want %q", got, want)
 	}
 }

@@ -45,12 +45,12 @@ func healthySandboxResponse() api.SandboxResponse {
 
 // renderSandboxEditor mounts the editor in a running trail loop so key presses
 // repaint on their own and app.WaitFor can observe state transitions.
-func renderSandboxEditor(t *testing.T, props SandboxConfigEditorProps) *testutils.App {
+func renderSandboxEditor(t *testing.T, st *store.Store, props SandboxConfigEditorProps) *testutils.App {
 	t.Helper()
 	editor := kitex.FC("SandboxEditorTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxConfigEditor(props)
 	})
-	app := testutils.StartApp(t, editor(), 100, 30)
+	app := testutils.StartApp(t, store.Provider(st, editor()), 100, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 
@@ -191,10 +191,9 @@ func (r *knobRecorder) closeCalls() int {
 }
 
 func TestSandboxConfigEditorPolicyTabHealthy(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{
 		Response:    healthySandboxResponse(),
 		SessionMode: api.SandboxNative,
 	})
@@ -250,8 +249,7 @@ func TestSandboxConfigEditorPolicyTabHealthy(t *testing.T) {
 }
 
 func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	editor := kitex.FC("SandboxEditorNarrowApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxConfigEditor(SandboxConfigEditorProps{
@@ -259,7 +257,7 @@ func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
 			SessionMode: api.SandboxNative,
 		})
 	})
-	app := testutils.StartApp(t, editor(), 54, 30)
+	app := testutils.StartApp(t, store.Provider(st, editor()), 54, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 	out := app.Text()
@@ -281,8 +279,7 @@ func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
 }
 
 func TestSandboxConfigEditorUnavailableRemediation(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	remediation := "on Ubuntu 24.04, unprivileged user namespaces are confined by AppArmor; " +
@@ -296,7 +293,7 @@ func TestSandboxConfigEditorUnavailableRemediation(t *testing.T) {
 	}
 	resp.Effective.Mode = api.SandboxLocal
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	out := app.Text()
 
 	if !strings.Contains(out, "Host backend:      ⚠ bubblewrap unavailable") {
@@ -316,13 +313,12 @@ func TestSandboxConfigEditorUnavailableRemediation(t *testing.T) {
 }
 
 func TestSandboxConfigEditorTrustBanner(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	resp.Restricted = true
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	out := app.Text()
 
 	if !strings.Contains(out, "Workspace trust:   ⚠ untrusted (unsandboxed execution disabled)") {
@@ -331,8 +327,7 @@ func TestSandboxConfigEditorTrustBanner(t *testing.T) {
 }
 
 func TestSandboxConfigEditorToggleKnobAndMode(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
@@ -340,7 +335,7 @@ func TestSandboxConfigEditorToggleKnobAndMode(t *testing.T) {
 		OnSetMode:    rec.mode,
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	// Cursor starts on the mode row: enter cycles native -> local.
 	app.Press(key.Key{Code: key.KeyEnter})
@@ -375,15 +370,14 @@ func TestSandboxConfigEditorToggleKnobAndMode(t *testing.T) {
 }
 
 func TestSandboxConfigEditorSpaceTogglesKnob(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response:     healthySandboxResponse(),
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	// Row 1 is failIfUnavailable (explicitly false in Project): space must
 	// toggle it the same way enter/t do.
@@ -404,8 +398,7 @@ func TestSandboxConfigEditorSpaceTogglesKnob(t *testing.T) {
 }
 
 func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 
@@ -426,7 +419,7 @@ func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
 			},
 		})
 	})
-	app := testutils.StartApp(t, harness(), 100, 30)
+	app := testutils.StartApp(t, store.Provider(st, harness()), 100, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 
@@ -453,8 +446,7 @@ func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
 }
 
 func TestSandboxConfigEditorToggleUsesScopeValueNotEffective(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	// Project pins autoAllowBash true, so effective is true while Global is
 	// explicitly false. Toggling in Global scope must flip Global's own value
@@ -471,7 +463,7 @@ func TestSandboxConfigEditorToggleUsesScopeValueNotEffective(t *testing.T) {
 		Response:     resp,
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: 's', Text: "s"}) // -> Global scope
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "· [Global]") })
@@ -496,15 +488,14 @@ func TestSandboxConfigEditorToggleUsesScopeValueNotEffective(t *testing.T) {
 }
 
 func TestSandboxConfigEditorXClearsKnobOverride(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response:     healthySandboxResponse(),
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	// Row 1 is failIfUnavailable (explicitly false in Project): x must clear
 	// the override (nil), not write an explicit false.
@@ -520,15 +511,14 @@ func TestSandboxConfigEditorXClearsKnobOverride(t *testing.T) {
 }
 
 func TestSandboxConfigEditorBackspaceClearsKnobOverride(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response:     healthySandboxResponse(),
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: key.KeyDown})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Fail session creation") })
@@ -542,8 +532,7 @@ func TestSandboxConfigEditorBackspaceClearsKnobOverride(t *testing.T) {
 }
 
 func TestSandboxConfigEditorLockedKnobRefused(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
@@ -554,7 +543,7 @@ func TestSandboxConfigEditorLockedKnobRefused(t *testing.T) {
 		},
 		OnToggleKnob: rec.knob,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	// Move onto failIfUnavailable: only the cursor row's footer names its
 	// JSON key, so waiting on it proves the move landed.
@@ -588,15 +577,14 @@ func TestSandboxConfigEditorLockedKnobRefused(t *testing.T) {
 }
 
 func TestSandboxConfigEditorScopeSwitch(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response:  healthySandboxResponse(),
 		OnSetMode: rec.mode,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: 's', Text: "s"})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "· [Global]") })
@@ -610,10 +598,9 @@ func TestSandboxConfigEditorScopeSwitch(t *testing.T) {
 }
 
 func TestSandboxConfigEditorShiftTabWrapsToEffective(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: healthySandboxResponse()})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: healthySandboxResponse()})
 
 	app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
 
@@ -628,10 +615,9 @@ func TestSandboxConfigEditorShiftTabWrapsToEffective(t *testing.T) {
 }
 
 func TestSandboxConfigEditorNumberKeysSwitchTabs(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: healthySandboxResponse()})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: healthySandboxResponse()})
 
 	app.Press(key.Key{Code: '3', Text: "3"})
 
@@ -648,8 +634,7 @@ func TestSandboxConfigEditorNumberKeysSwitchTabs(t *testing.T) {
 }
 
 func TestSandboxConfigEditorExcludedTabAddRemove(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
@@ -657,7 +642,7 @@ func TestSandboxConfigEditorExcludedTabAddRemove(t *testing.T) {
 		OnAddExcluded:    rec.add,
 		OnRemoveExcluded: rec.remove,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: key.KeyTab}) // -> exclusions tab
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Excluded commands — Project (1)") })
@@ -689,15 +674,14 @@ func TestSandboxConfigEditorExcludedTabAddRemove(t *testing.T) {
 }
 
 func TestSandboxConfigEditorExcludedTabEditInPlace(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response:       healthySandboxResponse(),
 		OnEditExcluded: rec.edit,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: key.KeyTab})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Excluded commands — Project (1)") })
@@ -726,13 +710,12 @@ func TestSandboxConfigEditorExcludedTabEditInPlace(t *testing.T) {
 }
 
 func TestSandboxConfigEditorExcludedTabInheritedFromGlobal(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	resp.Global.ExcludedCommands = []string{"make release"}
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	app.Press(key.Key{Code: key.KeyTab})
 
 	out := app.WaitFor(func(s string) bool {
@@ -756,14 +739,13 @@ func TestSandboxConfigEditorExcludedTabInheritedFromGlobal(t *testing.T) {
 }
 
 func TestSandboxConfigEditorExcludedTabInactiveWarning(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	off := false
 	resp.Effective.AllowUnsandboxed = &off
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	app.Press(key.Key{Code: key.KeyTab})
 	app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "⚠ Inactive: \"Allow unsandboxed\" is off")
@@ -771,11 +753,10 @@ func TestSandboxConfigEditorExcludedTabInactiveWarning(t *testing.T) {
 }
 
 func TestSandboxConfigEditorEffectiveTab(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	props := SandboxConfigEditorProps{Response: healthySandboxResponse()}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: '3', Text: "3"})
 
@@ -800,8 +781,7 @@ func TestSandboxConfigEditorEffectiveTab(t *testing.T) {
 }
 
 func TestSandboxConfigEditorEffectiveTabColors(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	resp.Effective.Network = api.SandboxNetworkSettings{
@@ -811,7 +791,7 @@ func TestSandboxConfigEditorEffectiveTabColors(t *testing.T) {
 	}
 	resp.Effective.ExcludedCommands = []string{"git commit *"}
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	app.Press(key.Key{Code: '3', Text: "3"})
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Working directory:") })
 
@@ -927,8 +907,8 @@ func TestSandboxConfigEditorEffectiveTabColors(t *testing.T) {
 }
 
 func TestSandboxConfigEditorEffectiveTabShortensHome(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
+
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
@@ -938,7 +918,7 @@ func TestSandboxConfigEditorEffectiveTabShortensHome(t *testing.T) {
 	resp.ResolvedPaths.WorkDir = repoPath
 	resp.ResolvedPaths.AllowWrite = []string{repoPath}
 
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 	app.Press(key.Key{Code: '3', Text: "3"})
 
 	out := app.WaitFor(func(s string) bool { return strings.Contains(s, wantShort) })
@@ -948,8 +928,7 @@ func TestSandboxConfigEditorEffectiveTabShortensHome(t *testing.T) {
 }
 
 func TestSandboxConfigEditorEffectiveTabScrolls(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	resp := healthySandboxResponse()
 	// Enough entries to overflow the viewport so the scroll windowing and its
@@ -958,7 +937,7 @@ func TestSandboxConfigEditorEffectiveTabScrolls(t *testing.T) {
 		resp.ResolvedPaths.DenyRead = append(resp.ResolvedPaths.DenyRead, fmt.Sprintf("/secrets/deep/path-%02d", i))
 	}
 	resp.ResolvedPaths.AllowRead = []string{"/secrets/pub"}
-	app := renderSandboxEditor(t, SandboxConfigEditorProps{Response: resp})
+	app := renderSandboxEditor(t, st, SandboxConfigEditorProps{Response: resp})
 
 	app.Press(key.Key{Code: '3', Text: "3"})
 
@@ -983,15 +962,14 @@ func TestSandboxConfigEditorEffectiveTabScrolls(t *testing.T) {
 }
 
 func TestSandboxConfigEditorCloseCallback(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
+	st := testStore(t)
 
 	rec := &knobRecorder{}
 	props := SandboxConfigEditorProps{
 		Response: healthySandboxResponse(),
 		OnClose:  rec.close,
 	}
-	app := renderSandboxEditor(t, props)
+	app := renderSandboxEditor(t, st, props)
 
 	app.Press(key.Key{Code: key.KeyEscape})
 	app.WaitFor(func(string) bool { return rec.closeCalls() == 1 })

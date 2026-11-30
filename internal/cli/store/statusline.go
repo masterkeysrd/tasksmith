@@ -160,15 +160,3 @@ func UseStatusLine() StatusLineConfig {
 	s := Use()
 	return kites.Use(s.statusLine, func(s statusLineState) StatusLineConfig { return s.cfg })
 }
-
-func LoadStatusLine() { defaultStore.LoadStatusLine() }
-
-func ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
-	return defaultStore.ApplyStatusLine(cfg)
-}
-
-func SaveStatusLine(cfg StatusLineConfig) ([]string, error) { return defaultStore.SaveStatusLine(cfg) }
-
-func GetStatusLine() StatusLineConfig { return defaultStore.GetStatusLine() }
-
-func GetStatusLineDropped() []string { return defaultStore.GetStatusLineDropped() }

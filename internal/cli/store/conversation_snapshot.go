@@ -591,7 +591,3 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 
 	return nil
 }
-
-func SeedQueue(items []api.QueueItem) { defaultStore.SeedQueue(items) }
-
-func SeedTodos(items []api.TodoItem) { defaultStore.SeedTodos(items) }

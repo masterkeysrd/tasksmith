@@ -47,25 +47,17 @@ func thinkingResponse(body string) func(*http.Request) (*http.Response, error) {
 
 // thinkingCommandsWithModel starts a draft session whose preview reports the given
 // model description, so a test can state exactly which thinking strategies exist.
-func thinkingCommandsWithModel(t *testing.T, previewBody string) *Registry {
+func thinkingCommandsWithModel(t *testing.T, st *store.Store, previewBody string) *Registry {
 	t.Helper()
-	store.ResetSession()
-	store.ResetApp()
-	store.ClearTranscript()
-	t.Cleanup(func() {
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearTranscript()
-	})
 
 	c, err := client.New("test.sock", client.WithCWD("."),
 		client.WithHTTPClient(&http.Client{Transport: roundTripFunc(thinkingResponse(previewBody))}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.InitSession(t.Context(), c, store.InitSessionOptions{Model: "test"})
+	st.InitSession(t.Context(), c, store.InitSessionOptions{Model: "test"})
 
-	return NewRegistry()
+	return NewRegistry(st)
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -73,10 +65,10 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // commandOutputs returns every command result currently in the transcript.
-func commandOutputs() []string {
+func commandOutputs(st *store.Store) []string {
 	var outs []string
 
-	state := store.GetTranscript()
+	state := st.GetTranscript()
 	if state.Items == nil {
 		return nil
 	}
@@ -95,8 +87,8 @@ func commandOutputs() []string {
 }
 
 // lastCommandOutput is the most recent command result, or "" when there is none.
-func lastCommandOutput() string {
-	outs := commandOutputs()
+func lastCommandOutput(st *store.Store) string {
+	outs := commandOutputs(st)
 	if len(outs) == 0 {
 		return ""
 	}
@@ -106,15 +98,15 @@ func lastCommandOutput() string {
 
 // report runs a command that only reads state and returns what it printed. A
 // command refusing to run is a failure of its own, so it fails the test.
-func report(t *testing.T, r *Registry, command string) string {
+func report(t *testing.T, st *store.Store, r *Registry, command string) string {
 	t.Helper()
-	before := len(commandOutputs())
+	before := len(commandOutputs(st))
 
 	if err := r.Execute(command); err != nil {
 		t.Fatalf("%s: %v", command, err)
 	}
 
-	outs := commandOutputs()
+	outs := commandOutputs(st)
 	if len(outs) == before {
 		t.Fatalf("%s printed nothing", command)
 	}
@@ -123,11 +115,13 @@ func report(t *testing.T, r *Registry, command string) string {
 }
 
 func TestThinkingAdaptive(t *testing.T) {
+	st := testStore(t)
+
 	// A model that only adapts: on/off must be refused, adaptive must apply, and
 	// the reported state must name the model's own default.
 	adaptive := `{"model":{"id":"adaptive-only","name":"adaptive-only","thinking":[{"type":"adaptive"}],` +
 		`"thinking_default":{"type":"adaptive"}}}`
-	r := thinkingCommandsWithModel(t, adaptive)
+	r := thinkingCommandsWithModel(t, st, adaptive)
 
 	if err := r.Execute("/thinking on"); err == nil || !strings.Contains(err.Error(), "toggle is not supported") {
 		t.Fatalf("toggle on an adaptive-only model: %v", err)
@@ -137,25 +131,25 @@ func TestThinkingAdaptive(t *testing.T) {
 		t.Fatalf("adaptive on an adaptive-capable model rejected: %v", err)
 	}
 
-	if got := store.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
+	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
 		t.Fatalf("thinking: %+v", got)
 	}
 
-	if got := lastCommandOutput(); got != "Thinking set to adaptive" {
+	if got := lastCommandOutput(st); got != "Thinking set to adaptive" {
 		t.Fatalf("confirmation = %q", got)
 	}
 
-	if err := r.Execute("/thinking default"); err != nil || store.GetSession().Config.Thinking != nil {
+	if err := r.Execute("/thinking default"); err != nil || st.GetSession().Config.Thinking != nil {
 		t.Fatalf("reset: %v", err)
 	}
 
-	if got := report(t, r, "/thinking"); got != "Thinking: default (adaptive)" {
+	if got := report(t, st, r, "/thinking"); got != "Thinking: default (adaptive)" {
 		t.Fatalf("reported state = %q, want the model's adaptive default called out as a default", got)
 	}
 
 	// Adaptive stays hidden from suggestions only when the model lacks it, so
 	// check both listings.
-	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry(st).completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +160,9 @@ func TestThinkingAdaptive(t *testing.T) {
 }
 
 func TestThinkingToggleStillOffersOnlyToggle(t *testing.T) {
-	r := thinkingCommandsWithModel(t, thinkingPreviewBody)
+	st := testStore(t)
+
+	r := thinkingCommandsWithModel(t, st, thinkingPreviewBody)
 
 	if err := r.Execute(
 		"/thinking adaptive",
@@ -175,7 +171,7 @@ func TestThinkingToggleStillOffersOnlyToggle(t *testing.T) {
 		t.Fatalf("adaptive on a toggle-only model: %v", err)
 	}
 
-	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry(st).completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,32 +183,36 @@ func TestThinkingToggleStillOffersOnlyToggle(t *testing.T) {
 }
 
 func TestThinkingReportsModelDefault(t *testing.T) {
+	st := testStore(t)
+
 	// The daemon resolves the model default into thinking_default; a session with
 	// no override should report it rather than claiming the provider decides.
-	r := thinkingCommandsWithModel(
-		t,
+	r := thinkingCommandsWithModel(t,
+		st,
 		`{"model":{"id":"with-default","name":"with-default","thinking":[{"type":"toggle"},`+
 			`{"type":"budget_tokens","min":100,"max":1000}],"thinking_default":{"type":"toggle",`+
 			`"enabled":true}}}`,
 	)
 
-	if got := report(t, r, "/thinking"); got != "Thinking: default (on)" {
+	if got := report(t, st, r, "/thinking"); got != "Thinking: default (on)" {
 		t.Fatalf("reported state = %q", got)
 	}
 
-	if got := report(t, r, "/budget"); got != "Thinking budget: provider default" {
+	if got := report(t, st, r, "/budget"); got != "Thinking budget: provider default" {
 		t.Fatalf("budget state = %q, want the provider default when the model default is a toggle", got)
 	}
 }
 
 func TestBudgetReportsDefaultRange(t *testing.T) {
-	r := thinkingCommandsWithModel(
-		t,
+	st := testStore(t)
+
+	r := thinkingCommandsWithModel(t,
+		st,
 		`{"model":{"id":"budget-default","name":"budget-default","thinking":[{"type":"budget_tokens",`+
 			`"min":100,"max":1000,"default":"500"}],"thinking_default":{"type":"budget","budget":500}}}`,
 	)
 
-	if got := report(t, r, "/budget"); got != "Thinking budget: default (500 tokens) — range 100–1000" {
+	if got := report(t, st, r, "/budget"); got != "Thinking budget: default (500 tokens) — range 100–1000" {
 		t.Fatalf("budget state = %q", got)
 	}
 
@@ -220,19 +220,13 @@ func TestBudgetReportsDefaultRange(t *testing.T) {
 		t.Fatalf("in-range budget rejected: %v", err)
 	}
 
-	if got := report(t, r, "/budget"); got != "Thinking budget: 500" {
+	if got := report(t, st, r, "/budget"); got != "Thinking budget: 500" {
 		t.Fatalf("budget after setting = %q", got)
 	}
 }
 
 func TestThinkingCommands(t *testing.T) {
-	store.ResetSession()
-	store.ResetApp()
-	t.Cleanup(func() {
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearSlot()
-	})
+	st := testStore(t)
 
 	c, err := client.New(
 		"test.sock",
@@ -243,15 +237,14 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	store.InitSession(ctx, c, store.InitSessionOptions{Model: "test"})
-	r := NewRegistry()
-	store.ClearSlot()
+	st.InitSession(ctx, c, store.InitSessionOptions{Model: "test"})
+	r := NewRegistry(st)
 
 	if err := r.Execute("/effort"); err != nil {
 		t.Fatal(err)
 	}
 
-	slot := store.GetSlot().Active
+	slot := st.GetSlot().Active
 	if slot == nil {
 		t.Fatal("expected effort picker")
 	}
@@ -262,9 +255,9 @@ func TestThinkingCommands(t *testing.T) {
 		picker.Options[1].Description != "" {
 		t.Fatalf("unexpected effort picker: %+v", slot.Data)
 	}
-	store.ClearSlot()
+	st.ClearSlot()
 
-	candidates, err := NewRegistry().completeEffort(ctx, autocomplete.Request{})
+	candidates, err := NewRegistry(st).completeEffort(ctx, autocomplete.Request{})
 	if err != nil || len(candidates) != 4 || candidates[0].Description != "Provider hint" ||
 		candidates[1].Value != "custom" ||
 		candidates[1].Description != "" {
@@ -279,7 +272,7 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := store.GetSession().Config.Thinking; got == nil || got.Effort != "minimal" {
+	if got := st.GetSession().Config.Thinking; got == nil || got.Effort != "minimal" {
 		t.Fatalf("effort: %+v", got)
 	}
 
@@ -295,7 +288,7 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := store.GetSession().Config.Thinking; got == nil || got.Budget != 500 {
+	if got := st.GetSession().Config.Thinking; got == nil || got.Budget != 500 {
 		t.Fatalf("budget: %+v", got)
 	}
 
@@ -303,14 +296,14 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := store.GetSession().Config.Thinking; got == nil || got.Type != "toggle" || got.Enabled {
+	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "toggle" || got.Enabled {
 		t.Fatalf("toggle: %+v", got)
 	}
 
-	if err := r.Execute("/thinking default"); err != nil || store.GetSession().Config.Thinking != nil {
+	if err := r.Execute("/thinking default"); err != nil || st.GetSession().Config.Thinking != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	store.SetModel("unsupported")
+	st.SetModel("unsupported")
 
 	for _, name := range []string{"effort", "budget", "thinking"} {
 		if _, ok := r.Lookup(name); !ok {
@@ -324,9 +317,11 @@ func TestThinkingCommands(t *testing.T) {
 }
 
 func TestThinkingOffersEveryStrategyTheModelDeclares(t *testing.T) {
+	st := testStore(t)
+
 	// A model declaring both must accept either spelling and suggest all of them.
-	r := thinkingCommandsWithModel(
-		t,
+	r := thinkingCommandsWithModel(t,
+		st,
 		`{"model":{"id":"both","name":"both","thinking":[{"type":"toggle"},{"type":"adaptive"}]}}`,
 	)
 
@@ -338,11 +333,11 @@ func TestThinkingOffersEveryStrategyTheModelDeclares(t *testing.T) {
 		t.Fatalf("adaptive on a model supporting both: %v", err)
 	}
 
-	if got := store.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
+	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
 		t.Fatalf("thinking: %+v", got)
 	}
 
-	candidates, err := NewRegistry().completeThinking(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry(st).completeThinking(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,15 +348,17 @@ func TestThinkingOffersEveryStrategyTheModelDeclares(t *testing.T) {
 }
 
 func TestThinkingFallsBackToStrategyDefault(t *testing.T) {
+	st := testStore(t)
+
 	// An older daemon may report strategies without resolving a thinking_default.
 	// The strategy's own default still has to be reported rather than pretending
 	// the provider decides.
-	r := thinkingCommandsWithModel(
-		t,
+	r := thinkingCommandsWithModel(t,
+		st,
 		`{"model":{"id":"toggle-default","name":"toggle-default","thinking":[{"type":"toggle","default":"true"}]}}`,
 	)
 
-	if got := report(t, r, "/thinking"); got != "Thinking: on" {
+	if got := report(t, st, r, "/thinking"); got != "Thinking: on" {
 		t.Fatalf("reported state = %q, want the toggle's own default", got)
 	}
 }

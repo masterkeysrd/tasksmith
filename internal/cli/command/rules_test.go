@@ -13,7 +13,9 @@ import (
 )
 
 func TestRulesCommandArgsValidation(t *testing.T) {
-	reg := NewRegistry()
+	uiStore := testStore(t)
+
+	reg := NewRegistry(uiStore)
 
 	// 1. With arguments: must be rejected
 	err := reg.Execute("/rules test")
@@ -32,15 +34,14 @@ func TestRulesCommandArgsValidation(t *testing.T) {
 	}
 
 	// 3. Without arguments: must succeed and enqueue slot
-	store.ClearSlot()
-	defer store.ClearSlot()
+	uiStore.ClearSlot()
 
 	err = reg.Execute("/rules")
 	if err != nil {
 		t.Fatalf("unexpected error running /rules: %v", err)
 	}
 
-	st := store.GetSlot()
+	st := uiStore.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -221,6 +222,8 @@ func TestRulesBrowserNavigation(t *testing.T) {
 }
 
 func TestRuleMarkdownViewerRendering(t *testing.T) {
+	st := testStore(t)
+
 	rl := api.Rule{
 		Name:        "go-error-handling",
 		Description: "Go error handling",
@@ -234,7 +237,7 @@ func TestRuleMarkdownViewerRendering(t *testing.T) {
 		Instructions: "# Go Errors\n\n- Wrap errors with fmt.Errorf",
 	}
 
-	out := renderTestNode(t, ruleMarkdownViewer.Props(ruleMarkdownProps{
+	out := renderTestNode(t, st, ruleMarkdownViewer.Props(ruleMarkdownProps{
 		slotID:  "slot-3",
 		rule:    rl,
 		onClose: func() {},
@@ -262,7 +265,9 @@ func TestRuleMarkdownViewerRendering(t *testing.T) {
 }
 
 func TestRegisterRuleResourceDoesNotOverwriteBuiltinRules(t *testing.T) {
-	reg := NewRegistry()
+	st := testStore(t)
+
+	reg := NewRegistry(st)
 
 	// Builtin /rules must exist
 	cmd, ok := reg.Lookup("rules")
@@ -300,11 +305,6 @@ func loadRuleToolPart(t *testing.T, id, ruleName string, succeeded bool) store.M
 }
 
 func TestLoadedRuleNamesFromSession(t *testing.T) {
-	t.Cleanup(func() {
-		store.ClearTranscript()
-		store.ResetStream()
-	})
-
 	items := []store.TranscriptItem{
 		{
 			ID:   "rule-1",

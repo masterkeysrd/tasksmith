@@ -60,7 +60,7 @@ func sandboxResponse() api.SandboxResponse {
 	}
 }
 
-func newSandboxFixture(t *testing.T) *sandboxFixture {
+func newSandboxFixture(t *testing.T, st *store.Store) *sandboxFixture {
 	t.Helper()
 	f := &sandboxFixture{response: sandboxResponse()}
 
@@ -72,14 +72,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	store.InitSession(context.Background(), c, store.InitSessionOptions{})
-	t.Cleanup(func() {
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearSlot()
-		store.ResetStream()
-		store.ResetTranscript()
-	})
+	st.InitSession(context.Background(), c, store.InitSessionOptions{})
 
 	return f
 }
@@ -142,13 +135,13 @@ func sandboxJSONResponse(status int, v any) (*http.Response, error) {
 
 // renderSandboxBrowser mounts the view in a running trail loop behind a wind
 // provider, so the async query resolves and repaints on its own.
-func renderSandboxBrowser(t *testing.T, slotID string) *testutils.App {
+func renderSandboxBrowser(t *testing.T, st *store.Store, slotID string) *testutils.App {
 	t.Helper()
 	view := kitex.FC("SandboxTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxBrowser(slotID)
 	})
 	app := testutils.StartApp(t,
-		wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view()),
+		store.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
 		100, 30,
 	)
 	t.Cleanup(app.Stop)
@@ -157,13 +150,9 @@ func renderSandboxBrowser(t *testing.T, slotID string) *testutils.App {
 }
 
 func TestSandboxCommandArgsValidation(t *testing.T) {
-	store.ResetApp()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ClearSlot()
-
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 
 	if err := reg.Execute("/sandbox extra"); err == nil {
 		t.Fatal("expected error when running /sandbox with args, got nil")
@@ -182,21 +171,18 @@ func TestSandboxCommandArgsValidation(t *testing.T) {
 }
 
 func TestSandboxCommandEnqueuesSlot(t *testing.T) {
+	uiStore := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-	store.ResetApp()
-	store.ClearSlot()
 
-	defer store.ResetApp()
-	defer store.ClearSlot()
+	newSandboxFixture(t, uiStore)
 
-	newSandboxFixture(t)
-
-	reg := NewRegistry()
+	reg := NewRegistry(uiStore)
 	if err := reg.Execute("/sandbox"); err != nil {
 		t.Fatalf("Execute /sandbox: %v", err)
 	}
 
-	st := store.GetSlot()
+	st := uiStore.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -292,21 +278,14 @@ func TestSandboxLockedKnobs(t *testing.T) {
 }
 
 func TestSandboxBrowserView(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-	store.ResetApp()
-	store.ResetSession()
-	store.ClearSlot()
-	store.ClearTranscript()
 
-	defer store.ResetApp()
-	defer store.ResetSession()
-	defer store.ClearSlot()
-	defer store.ClearTranscript()
+	f := newSandboxFixture(t, st)
 
-	f := newSandboxFixture(t)
-
-	store.EnqueueSlot(store.SlotItem{ID: "slot-sandbox", Kind: store.SlotKindPicker, Data: SandboxBrowser})
-	app := renderSandboxBrowser(t, "slot-sandbox")
+	st.EnqueueSlot(store.SlotItem{ID: "slot-sandbox", Kind: store.SlotKindPicker, Data: SandboxBrowser})
+	app := renderSandboxBrowser(t, st, "slot-sandbox")
 
 	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "scope: [Project] · Global") })
 	for _, want := range []string{"Host backend:      ✔ seatbelt available", "● native", "Fail if unavailable"} {
@@ -365,25 +344,20 @@ func TestSandboxBrowserView(t *testing.T) {
 
 	// Escape dismisses the slot and leaves a transcript line behind.
 	app.Press(key.Key{Code: key.KeyEscape})
-	app.WaitFor(func(string) bool { return store.GetSlot().Active == nil })
+	app.WaitFor(func(string) bool { return st.GetSlot().Active == nil })
 
-	items := store.GetTranscript().Items
+	items := st.GetTranscript().Items
 	if items == nil || len(*items) == 0 {
 		t.Fatal("expected transcript output after exiting /sandbox")
 	}
 }
 
 func TestSandboxBrowserViewUnavailable(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-	store.ResetApp()
-	store.ResetSession()
-	store.ClearSlot()
 
-	defer store.ResetApp()
-	defer store.ResetSession()
-	defer store.ClearSlot()
-
-	f := newSandboxFixture(t)
+	f := newSandboxFixture(t, st)
 	resp := sandboxResponse()
 	resp.Availability = api.SandboxAvailability{
 		Available:   false,
@@ -393,7 +367,7 @@ func TestSandboxBrowserViewUnavailable(t *testing.T) {
 	}
 	f.setResponse(resp)
 
-	app := renderSandboxBrowser(t, "slot-sandbox-ua")
+	app := renderSandboxBrowser(t, st, "slot-sandbox-ua")
 	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "bubblewrap unavailable") })
 
 	wrapped := strings.Join(testutils.TrimmedLines(text), " ")

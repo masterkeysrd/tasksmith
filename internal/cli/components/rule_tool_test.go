@@ -105,7 +105,7 @@ func TestLoadRuleToolWidget(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			render := renderComponent(t, 100)
+			render := renderComponent(t, testStore(t), 100)
 			got := render(MessageTool(MessageToolProps{Tool: tc.tool}))
 
 			lines := strings.Split(got, "\n")
@@ -128,7 +128,7 @@ func TestLoadRuleToolWidget(t *testing.T) {
 }
 
 func TestLoadRuleToolWidgetNarrow(t *testing.T) {
-	render := renderComponent(t, 28)
+	render := renderComponent(t, testStore(t), 28)
 	tool := store.ToolPart{
 		Call:   &api.ToolCall{Name: "load_rule", Args: map[string]any{"rule": "a-very-long-rule-name-for-testing"}},
 		Status: store.ToolSucceeded,
@@ -142,7 +142,7 @@ func TestLoadRuleToolWidgetNarrow(t *testing.T) {
 }
 
 func TestLoadRuleToolInTranscript(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 	tool := &store.ToolPart{
 		Call: &api.ToolCall{Name: "load_rule", Args: map[string]any{"rule": "go-error-handling"}},
 		Response: &api.Message{

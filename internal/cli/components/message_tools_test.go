@@ -10,6 +10,8 @@ import (
 )
 
 func TestToolCardAutoApprovedSucceeded(t *testing.T) {
+	st := testStore(t)
+
 	tool := store.ToolPart{
 		ID:     "tc-1",
 		Status: store.ToolSucceeded,
@@ -41,7 +43,7 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, BashToolWidget(BashToolWidgetProps{Tool: tool}), 120, 24)
+	out := testutils.Render(t, store.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"●",
 		"Ran",
@@ -61,6 +63,8 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 }
 
 func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *testing.T) {
+	st := testStore(t)
+
 	tool := store.ToolPart{
 		ID:     "tc-2",
 		Status: store.ToolFailed,
@@ -94,7 +98,7 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 		},
 	}
 
-	out := testutils.Render(t, BashToolWidget(BashToolWidgetProps{Tool: tool}), 120, 24)
+	out := testutils.Render(t, store.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"● Ran Build binary (exit 1, 1.2s) [Auto-approved]",
 		"  ├  ",
@@ -112,6 +116,8 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 }
 
 func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
+	st := testStore(t)
+
 	humanApproved := store.ToolPart{
 		ID:     "tc-3",
 		Status: store.ToolSucceeded,
@@ -128,7 +134,12 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 		},
 	}
 
-	outHuman := testutils.Render(t, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved}), 100, 24)
+	outHuman := testutils.Render(
+		t,
+		store.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved})),
+		100,
+		24,
+	)
 	if strings.Contains(outHuman, "[Auto-approved]") || strings.Contains(outHuman, "Reviewer:") {
 		t.Fatalf("human-approved card must not show auto-approved badge:\n%s", outHuman)
 	}
@@ -143,13 +154,20 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 		},
 	}
 
-	outLegacy := testutils.Render(t, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight}), 100, 24)
+	outLegacy := testutils.Render(
+		t,
+		store.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight})),
+		100,
+		24,
+	)
 	if strings.Contains(outLegacy, "[Auto-approved]") || strings.Contains(outLegacy, "Reviewer:") {
 		t.Fatalf("in-flight/legacy card without response must not show auto-approved badge:\n%s", outLegacy)
 	}
 }
 
 func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
+	st := testStore(t)
+
 	tool := store.ToolPart{
 		ID:     "tc-5",
 		Status: store.ToolSucceeded,
@@ -177,7 +195,10 @@ func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 		},
 	}
 
-	out := strings.TrimRight(testutils.Render(t, RemoveToolWidget(RemoveToolWidgetProps{Tool: tool}), 110, 24), "\n")
+	out := strings.TrimRight(
+		testutils.Render(t, store.Provider(st, RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})), 110, 24),
+		"\n",
+	)
 	if strings.Contains(out, "\n") || strings.Contains(out, "⎿") || strings.Contains(out, "├") {
 		t.Fatalf("auto-approved file tool should stay on a single line:\n%s", out)
 	}
@@ -188,6 +209,8 @@ func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 }
 
 func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
+	st := testStore(t)
+
 	entry := api.TimelineEntry{
 		ID:   "tl-net-1",
 		Kind: api.TimelineKindPermission,
@@ -211,7 +234,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, TimelineEvent(entry), 100, 10)
+	out := testutils.Render(t, store.Provider(st, TimelineEvent(entry)), 100, 10)
 	if !strings.Contains(out, "Host access auto-approved · registry.npmjs.org (typesafe/jev-latest)") {
 		t.Fatalf("unexpected net auto-approval notice:\n%s", out)
 	}
@@ -226,13 +249,15 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	outHuman := testutils.Render(t, TimelineEvent(humanEntry), 100, 10)
+	outHuman := testutils.Render(t, store.Provider(st, TimelineEvent(humanEntry)), 100, 10)
 	if strings.TrimSpace(outHuman) != "" {
 		t.Fatalf("human permission entry should render empty, got:\n%s", outHuman)
 	}
 }
 
 func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
+	st := testStore(t)
+
 	tool := store.ToolPart{
 		ID:     "tc-plan-1",
 		Status: store.ToolSucceeded,
@@ -261,7 +286,7 @@ func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, PlanToolRenderer(tool), 120, 24)
+	out := testutils.Render(t, store.Provider(st, PlanToolRenderer(tool)), 120, 24)
 	for _, want := range []string{
 		"Approved plan plans/feat.md [Auto-approved]",
 		"  ⎿  Switched to accept_edits mode",

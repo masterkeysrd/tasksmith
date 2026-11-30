@@ -76,22 +76,16 @@ func (s *stubImageClipboard) Read(mime string) *promise.Promise[[]byte] {
 var _ terminal.Clipboard = (*stubImageClipboard)(nil)
 
 func TestComposerClipboardImagePasteAndPill(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-
-	store.ClearSlot()
-	store.ResetApp()
-	store.ResetSession()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-	defer store.ResetSession()
 
 	pngBytes1 := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 	pngBytes2 := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 5, 6, 7, 8}
 
 	var submittedText string
 	var submittedAtts []api.Attachment
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, atts []api.Attachment) {
 			submittedText = text
 			submittedAtts = atts
@@ -191,15 +185,9 @@ func (s *staticMapClipboard) Read(mime string) *promise.Promise[[]byte] {
 }
 
 func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
-
-	store.ClearSlot()
-	store.ResetApp()
-	store.ResetSession()
-
-	defer store.ClearSlot()
-	defer store.ResetApp()
-	defer store.ResetSession()
 
 	dir := t.TempDir()
 
@@ -223,7 +211,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 
 	var submittedText string
 	var submittedAtts []api.Attachment
-	inst, b := createComposerInstance(t, ComposerProps{
+	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, atts []api.Attachment) {
 			submittedText = text
 			submittedAtts = atts
@@ -333,6 +321,8 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 }
 
 func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
+	st := testStore(t)
+
 	t.Run("media output displays mime, size, and pdf pages", func(t *testing.T) {
 		outJSON, _ := json.Marshal(api.ViewOutput{
 			Path:     "docs/spec.pdf",
@@ -344,7 +334,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Pages:    "1-10",
 		})
 
-		rendered := testutils.Render(t, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
 			Tool: store.ToolPart{
 				ID:     "call-1",
 				Status: store.ToolSucceeded,
@@ -361,7 +351,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 					StructuredContent: outJSON,
 				},
 			},
-		}), 100, 10)
+		})), 100, 10)
 		if strings.Contains(rendered, "0 lines") {
 			t.Fatalf("ViewToolWidget must not show 0 lines for media:\n%s", rendered)
 		}
@@ -382,7 +372,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Omitted:  true,
 		})
 
-		rendered := testutils.Render(t, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
 			Tool: store.ToolPart{
 				ID:     "call-2",
 				Status: store.ToolSucceeded,
@@ -395,7 +385,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 					StructuredContent: outJSON,
 				},
 			},
-		}), 120, 10)
+		})), 120, 10)
 		if !strings.Contains(rendered, "image/png, 12 B, omitted") {
 			t.Fatalf("ViewToolWidget missing omitted suffix:\n%s", rendered)
 		}
@@ -407,17 +397,19 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 }
 
 func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
+	st := testStore(t)
+
 	var forced, canceled bool
 	env := testutils.NewEnv(t, 100, 20)
 
-	out := env.Render(ModelSwitchPrompt(ModelSwitchPromptProps{
+	out := env.Render(store.Provider(st, ModelSwitchPrompt(ModelSwitchPromptProps{
 		Request: store.ModelSwitchRequest{
 			Model:             "local/llama",
 			MissingModalities: []string{"image", "pdf"},
 		},
 		OnForce:  func() { forced = true },
 		OnCancel: func() { canceled = true },
-	}))
+	})))
 	if !strings.Contains(out, "local/llama does not support image, pdf used in this session") {
 		t.Fatalf("missing capability warning in ModelSwitchPrompt:\n%s", out)
 	}

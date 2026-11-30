@@ -22,7 +22,3 @@ func (s *Store) AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias
 		s.AppendWarning(message)
 	}
 }
-
-func AppendSkippedPresetAliasNotices(skipped []api.SkippedPresetAlias) {
-	defaultStore.AppendSkippedPresetAliasNotices(skipped)
-}

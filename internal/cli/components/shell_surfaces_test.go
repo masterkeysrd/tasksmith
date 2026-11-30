@@ -14,6 +14,8 @@ import (
 )
 
 func TestShellSurfaces(t *testing.T) {
+	st := testStore(t)
+
 	const cmd = "rm -rf build"
 	c := theme.Get().Color
 
@@ -41,7 +43,7 @@ func TestShellSurfaces(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := testutils.NewEnv(t, 80, 20)
-			env.Render(tc.node)
+			env.Render(store.Provider(st, tc.node))
 
 			for text, want := range map[string]color.Color{
 				"rm -rf": c.Syntax.Function,
@@ -56,7 +58,7 @@ func TestShellSurfaces(t *testing.T) {
 		})
 	}
 	t.Run("narrow", func(t *testing.T) {
-		out := testutils.Render(t, widget("rm -rf "+strings.Repeat("界", 30)+"TAIL"), 24, 8)
+		out := testutils.Render(t, store.Provider(st, widget("rm -rf "+strings.Repeat("界", 30)+"TAIL")), 24, 8)
 
 		lines := testutils.TrimmedLines(out)
 		if len(lines) != 2 || !strings.Contains(out, "rm -rf 界") || !strings.Contains(out, "…") ||
@@ -70,7 +72,7 @@ func TestShellSurfaces(t *testing.T) {
 			style.S().Width(style.Cells(28)),
 			widget("git commit -m \"hello\t"+strings.Repeat("world ", 10)+"\""),
 		)
-		out := testutils.Render(t, boxed, 80, 8)
+		out := testutils.Render(t, store.Provider(st, boxed), 80, 8)
 
 		lines := testutils.TrimmedLines(out)
 		if len(lines) != 2 || !strings.Contains(lines[1], "…") {

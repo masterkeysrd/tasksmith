@@ -18,25 +18,27 @@ import (
 )
 
 func TestThinkingTimelineMetadata(t *testing.T) {
-	ResetSession()
-	t.Cleanup(ResetSession)
-	acc := defaultStore.newConversationAccumulator()
+	st := testStore(t)
+
+	acc := st.newConversationAccumulator()
 	acc.loadTimeline([]api.TimelineEntry{{
 		Kind:     api.TimelineKindThinking,
 		Thinking: &api.ThinkingChange{To: &api.ThinkingSetting{Type: "effort", Effort: "high"}},
 	}})
 
-	if got := GetSession().Thinking; got != "high" {
+	if got := st.GetSession().Thinking; got != "high" {
 		t.Fatal(got)
 	}
 }
 
 func TestTerminalEventsClearPrompts(t *testing.T) {
+	st := testStore(t)
+
 	for _, ev := range []api.Event{
 		{Type: api.EventCompleted, Payload: api.CompletedEvent{SessionID: "s"}},
 		{Type: api.EventError, Payload: api.ErrorEvent{SessionID: "s", Error: "failed"}},
 	} {
-		acc := defaultStore.newConversationAccumulator()
+		acc := st.newConversationAccumulator()
 		acc.setSessionID("s")
 		acc.SeedPermissions([]api.PermissionRequest{{ID: "p"}})
 		acc.SeedQuestions([]api.QuestionRequest{{ID: "q"}})
@@ -50,20 +52,17 @@ func TestTerminalEventsClearPrompts(t *testing.T) {
 }
 
 func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. Add pending user message
 	acc.addPendingUser("user-msg-1", "Hello assistant")
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true with pending user message")
 	}
@@ -82,7 +81,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	}
 
 	// Transcript should not yet have the message (only the snapshot header from FreezeTranscript)
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items != nil {
 		for _, item := range *tr.Items {
 			if item.Kind == TranscriptKindMessage {
@@ -112,7 +111,7 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	})
 
 	// Message should now be flushed to Transcript (preceded by auto-prepended Header)
-	tr = GetTranscript()
+	tr = uiStore.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) != 2 {
 		t.Fatalf("expected 2 transcript items (header + confirmed msg), got %+v", tr.Items)
 	}
@@ -132,20 +131,16 @@ func TestConversationOptimisticUserAndConfirmation(t *testing.T) {
 	}
 
 	// And pending user message should be cleared from StreamState
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Messages != nil && len(*st.Messages) > 0 {
 		t.Fatalf("expected 0 stream messages after confirmation, got %d", len(*st.Messages))
 	}
 }
 
 func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// Add chunk
@@ -162,7 +157,7 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 		},
 	})
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true during draft chunk")
 	}
@@ -194,7 +189,7 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 
 	asstMsg = (*st.Messages)[0]
 	if len(asstMsg.Parts) != 2 {
@@ -213,28 +208,25 @@ func TestConversationDraftAccumulationAndCompletion(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after completion")
 	}
 }
 
 func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// A slash command delegated to a subagent never echoes its user message
 	// back on this session's stream, so the optimistic message stays unconfirmed.
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
-	if !GetStream().Streaming {
+	if !uiStore.GetStream().Streaming {
 		t.Fatal("expected Streaming to be true while the command runs")
 	}
 
@@ -243,7 +235,7 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 		Payload: api.CompletedEvent{SessionID: "sess-1"},
 	})
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after completion with an unconfirmed pending user message")
 	}
@@ -256,7 +248,7 @@ func TestConversationCompletedWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 		t.Fatalf("expected stream messages to be flushed on completion, got %d", len(*st.Messages))
 	}
 
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items == nil {
 		t.Fatal("expected transcript items")
 	}
@@ -301,10 +293,10 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 		}
 	}
 
-	userMessageCount := func() int {
+	userMessageCount := func(uiStore *Store) int {
 		count := 0
 
-		tr := GetTranscript()
+		tr := uiStore.GetTranscript()
 		if tr.Items != nil {
 			for _, item := range *tr.Items {
 				if msg, ok := item.Data.(Message); ok && msg.Role == api.RoleUser {
@@ -313,7 +305,7 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 			}
 		}
 
-		if st := GetStream(); st.Messages != nil {
+		if st := uiStore.GetStream(); st.Messages != nil {
 			for _, msg := range *st.Messages {
 				if msg.Role == api.RoleUser {
 					count++
@@ -325,80 +317,65 @@ func TestConversationDelegatedCommandUserMessageRecordedOnce(t *testing.T) {
 	}
 
 	t.Run("entry added before completion", func(t *testing.T) {
-		ResetStream()
-		ClearTranscript()
-		FreezeTranscript()
+		uiStore := testStore(t)
+		uiStore.FreezeTranscript()
 
-		defer ResetStream()
-		defer ClearTranscript()
-
-		acc := defaultStore.newConversationAccumulator()
+		acc := uiStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(entryAdded("cmd-msg-1"))
 		acc.applyEvent(completed)
 
-		if got := userMessageCount(); got != 1 {
+		if got := userMessageCount(uiStore); got != 1 {
 			t.Fatalf("expected 1 user message, got %d", got)
 		}
 
-		if GetStream().Streaming {
+		if uiStore.GetStream().Streaming {
 			t.Fatal("expected Streaming to be false after completion")
 		}
 	})
 
 	t.Run("completion races ahead of entry added", func(t *testing.T) {
-		ResetStream()
-		ClearTranscript()
-		FreezeTranscript()
+		uiStore := testStore(t)
+		uiStore.FreezeTranscript()
 
-		defer ResetStream()
-		defer ClearTranscript()
-
-		acc := defaultStore.newConversationAccumulator()
+		acc := uiStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(completed)
 		acc.applyEvent(entryAdded("cmd-msg-1"))
 
-		if got := userMessageCount(); got != 1 {
+		if got := userMessageCount(uiStore); got != 1 {
 			t.Fatalf("expected 1 user message, got %d", got)
 		}
 
-		if GetStream().Streaming {
+		if uiStore.GetStream().Streaming {
 			t.Fatal("expected Streaming to be false after completion")
 		}
 	})
 
 	t.Run("reload after delegation", func(t *testing.T) {
-		ResetStream()
-		ClearTranscript()
-		FreezeTranscript()
+		uiStore := testStore(t)
+		uiStore.FreezeTranscript()
 
-		defer ResetStream()
-		defer ClearTranscript()
-
-		acc := defaultStore.newConversationAccumulator()
+		acc := uiStore.newConversationAccumulator()
 		acc.setSessionID("sess-1")
 		acc.addPendingUser("cmd-msg-1", "/commit")
 		acc.applyEvent(completed)
 		acc.loadTimeline([]api.TimelineEntry{userEntry("cmd-msg-1")})
 
-		if got := userMessageCount(); got != 1 {
+		if got := userMessageCount(uiStore); got != 1 {
 			t.Fatalf("expected 1 user message after reload, got %d", got)
 		}
 	})
 }
 
 func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("cmd-msg-err", "/commit")
@@ -408,7 +385,7 @@ func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 		Payload: api.ErrorEvent{SessionID: "sess-1", Error: "command dispatch failed"},
 	})
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Streaming {
 		t.Fatal("expected Streaming to be false after error with an unconfirmed pending user message")
 	}
@@ -419,21 +396,14 @@ func TestConversationErrorWithUnconfirmedPendingUserEndsTurn(t *testing.T) {
 }
 
 func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	ClearSlot()
-	FreezeTranscript()
-	t.Cleanup(func() {
-		ResetStream()
-		ClearTranscript()
-		ClearSlot()
-	})
+	st := testStore(t)
+
+	st.FreezeTranscript()
 
 	t.Run("expired_oauth_enqueues_reauth_slot_and_refreshes_warnings", func(t *testing.T) {
-		ClearSlot()
 		var slots []SlotItem
 		var refreshed int
-		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
+		acc := st.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -464,7 +434,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	t.Run("invalid_api_key_refreshes_warnings_without_slot", func(t *testing.T) {
 		var slots []SlotItem
 		var refreshed int
-		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
+		acc := st.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -490,7 +460,7 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 	t.Run("generic_error_enqueues_nothing", func(t *testing.T) {
 		var slots []SlotItem
 		var refreshed int
-		acc := defaultStore.newIsolatedConversationAccumulator("sess-auth")
+		acc := st.newIsolatedConversationAccumulator("sess-auth")
 		acc.hooks.onEnqueueSlot = func(item SlotItem) { slots = append(slots, item) }
 		acc.hooks.onRefreshWarnings = func() { refreshed++ }
 
@@ -509,19 +479,16 @@ func TestConversationEventErrorProviderReauthSlot(t *testing.T) {
 }
 
 func TestConversationCancelPendingUser(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-err", "Failing prompt")
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message, got %d", len(*st.Messages))
 	}
@@ -529,7 +496,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	// Cancel on error
 	acc.cancelPendingUser("msg-err", errors.New("network error"))
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Messages != nil && len(*st.Messages) > 0 {
 		t.Fatalf("expected stream messages to be cleared after cancel, got %d", len(*st.Messages))
 	}
@@ -539,7 +506,7 @@ func TestConversationCancelPendingUser(t *testing.T) {
 	}
 
 	// Error banner should be appended to transcript (preceded by auto-prepended Header)
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) != 2 {
 		t.Fatalf("expected 2 transcript items (header + error), got %+v", tr.Items)
 	}
@@ -554,14 +521,11 @@ func TestConversationCancelPendingUser(t *testing.T) {
 }
 
 func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	st := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	st.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. User message confirmed
@@ -598,7 +562,7 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 		},
 	})
 
-	if !GetStream().Streaming {
+	if !st.GetStream().Streaming {
 		t.Fatal("expected Streaming true during draft")
 	}
 
@@ -634,16 +598,16 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 	})
 
 	// Streaming should be false
-	if GetStream().Streaming {
+	if st.GetStream().Streaming {
 		t.Fatal("expected Streaming false after TimelineKindInterrupted")
 	}
 
-	if GetStream().Messages != nil && len(*GetStream().Messages) > 0 {
-		t.Fatalf("expected 0 active stream messages, got %d", len(*GetStream().Messages))
+	if st.GetStream().Messages != nil && len(*st.GetStream().Messages) > 0 {
+		t.Fatalf("expected 0 active stream messages, got %d", len(*st.GetStream().Messages))
 	}
 
 	// Transcript should have header, user msg, assistant partial msg, and interrupted notice
-	tr := GetTranscript()
+	tr := st.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) != 4 {
 		t.Fatalf("expected 4 transcript items (header, user, assistant, interrupted), got %d", len(*tr.Items))
 	}
@@ -666,14 +630,11 @@ func TestConversationInterruptedTurnFlushesMessages(t *testing.T) {
 }
 
 func TestConversationInterruptedToolCall(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// User message initiates running turn
@@ -724,7 +685,7 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	})
 
 	// While running, tool is running and in stream messages
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Messages == nil || len(*st.Messages) != 1 {
 		t.Fatalf("expected 1 stream message while tool running, got %+v", st.Messages)
 	}
@@ -747,12 +708,12 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 	})
 
 	// Active stream should now be empty
-	if GetStream().Messages != nil && len(*GetStream().Messages) > 0 {
-		t.Fatalf("expected active stream to be empty, got %d", len(*GetStream().Messages))
+	if uiStore.GetStream().Messages != nil && len(*uiStore.GetStream().Messages) > 0 {
+		t.Fatalf("expected active stream to be empty, got %d", len(*uiStore.GetStream().Messages))
 	}
 
 	// Tool message should be flushed to Transcript with ToolInterrupted status!
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) != 4 {
 		t.Fatalf(
 			"expected 4 transcript items (header + user + flushed tool message + interrupted), got %d",
@@ -779,15 +740,9 @@ func TestConversationInterruptedToolCall(t *testing.T) {
 }
 
 func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	ClearSlot()
+	st := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-	defer ClearSlot()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	permReq := api.PermissionRequest{
@@ -807,7 +762,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 		},
 	})
 
-	active := GetSlot().Active
+	active := st.GetSlot().Active
 	if active == nil || active.Kind != SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after EventPermissionRequested, got %+v", active)
 	}
@@ -838,8 +793,8 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 		},
 	})
 
-	if GetSlot().Active != nil {
-		t.Errorf("expected permission slot to be removed after tool message, got %+v", GetSlot().Active)
+	if st.GetSlot().Active != nil {
+		t.Errorf("expected permission slot to be removed after tool message, got %+v", st.GetSlot().Active)
 	}
 
 	// 3. SeedPermissions enqueues SlotKindPermission
@@ -852,7 +807,7 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	}
 	acc.SeedPermissions([]api.PermissionRequest{permReq2})
 
-	active2 := GetSlot().Active
+	active2 := st.GetSlot().Active
 	if active2 == nil || active2.Kind != SlotKindPermission {
 		t.Fatalf("expected active SlotKindPermission after SeedPermissions, got %+v", active2)
 	}
@@ -862,12 +817,12 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	}
 
 	// 4. DecidePermission removes the slot and removes permission from accumulator
-	DecidePermission(permReq2, api.PermissionDecision{
+	st.DecidePermission(permReq2, api.PermissionDecision{
 		Kind: api.DecisionAllowOnce,
 	})
 
-	if GetSlot().Active != nil {
-		t.Errorf("expected permission slot to be removed after DecidePermission, got %+v", GetSlot().Active)
+	if st.GetSlot().Active != nil {
+		t.Errorf("expected permission slot to be removed after DecidePermission, got %+v", st.GetSlot().Active)
 	}
 
 	// 5. EventEntryAdded with TimelineKindPermission dequeues permission slot and does NOT append to transcript
@@ -880,12 +835,12 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	}
 	acc.SeedPermissions([]api.PermissionRequest{permReq3})
 
-	if GetSlot().Active == nil || GetSlot().Active.ID != "perm-perm-3" {
-		t.Fatalf("expected active slot perm-perm-3, got %+v", GetSlot().Active)
+	if st.GetSlot().Active == nil || st.GetSlot().Active.ID != "perm-perm-3" {
+		t.Fatalf("expected active slot perm-perm-3, got %+v", st.GetSlot().Active)
 	}
 
 	initialTranscriptCount := 0
-	if tr := GetTranscript(); tr.Items != nil {
+	if tr := st.GetTranscript(); tr.Items != nil {
 		initialTranscriptCount = len(*tr.Items)
 	}
 
@@ -909,13 +864,13 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 	})
 
 	// Permission slot should be removed
-	if GetSlot().Active != nil {
-		t.Errorf("expected permission slot to be removed after TimelineKindPermission, got %+v", GetSlot().Active)
+	if st.GetSlot().Active != nil {
+		t.Errorf("expected permission slot to be removed after TimelineKindPermission, got %+v", st.GetSlot().Active)
 	}
 
 	// Transcript items count should NOT have increased
 	afterTranscriptCount := 0
-	if tr := GetTranscript(); tr.Items != nil {
+	if tr := st.GetTranscript(); tr.Items != nil {
 		afterTranscriptCount = len(*tr.Items)
 	}
 
@@ -929,19 +884,15 @@ func TestConversationPermissionSlotEnqueueAndResolution(t *testing.T) {
 }
 
 func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-queue-test")
 
 	// 1. Initial turn starts
 	acc.addPendingUser("user-1", "Primary prompt")
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.Streaming {
 		t.Fatal("expected Streaming to be true")
 	}
@@ -953,7 +904,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	// 2. Queue user message while turn is running
 	acc.addPendingUser("user-2", "Queued prompt message")
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 {
 		t.Fatalf("expected 1 item in Queue, got %+v", st.Queue)
 	}
@@ -966,7 +917,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	// 3. Queue command while turn is running
 	acc.addPendingCommand("cmd-1", "git status")
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue == nil || len(*st.Queue) != 2 {
 		t.Fatalf("expected 2 items in Queue, got %+v", st.Queue)
 	}
@@ -979,7 +930,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	// 4. Dedup check: re-adding existing ID does not duplicate
 	acc.addPendingUser("user-2", "Queued prompt message")
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if len(*st.Queue) != 2 {
 		t.Fatalf("expected 2 items in Queue after dedup attempt, got %d", len(*st.Queue))
 	}
@@ -987,7 +938,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	// 5. Cancel user-2 by ID
 	acc.cancelPendingUser("user-2", errors.New("network failure"))
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if len(*st.Queue) != 1 || (*st.Queue)[0].ID != "cmd-1" {
 		t.Fatalf("expected only cmd-1 in Queue after cancel, got %+v", st.Queue)
 	}
@@ -1002,7 +953,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected empty Queue after cmd-1 started, got %+v", st.Queue)
 	}
@@ -1014,7 +965,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 	// 7. Enqueue user-3 and remove via EventEntryAdded
 	acc.addPendingUser("user-3", "Third message")
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 || (*st.Queue)[0].ID != "user-3" {
 		t.Fatalf("expected user-3 in Queue, got %+v", st.Queue)
 	}
@@ -1041,7 +992,7 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected empty Queue after EventEntryAdded for user-3, got %+v", st.Queue)
 	}
@@ -1055,14 +1006,14 @@ func TestConversationOptimisticQueueingAndEventRemovals(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue == nil || len(*st.Queue) != 1 || (*st.Queue)[0].ID != "seed-1" {
 		t.Fatalf("expected seed-1 in Queue, got %+v", st.Queue)
 	}
 
 	acc.cancelTurn()
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Queue != nil {
 		t.Fatalf("expected nil Queue after cancelTurn, got %+v", st.Queue)
 	}
@@ -1095,18 +1046,12 @@ func (t *trackingRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 }
 
 func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	st := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	origDelay := st.modeDebounceDelay
 
-	origDelay := defaultStore.modeDebounceDelay
-
-	defaultStore.modeDebounceDelay = 30 * time.Millisecond
-	defer func() { defaultStore.modeDebounceDelay = origDelay }()
+	st.modeDebounceDelay = 30 * time.Millisecond
+	defer func() { st.modeDebounceDelay = origDelay }()
 
 	rt := &trackingRoundTripper{}
 
@@ -1119,21 +1064,21 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	defaultStore.sessMu.Lock()
-	defaultStore.activeClient = c
-	defaultStore.activeCtx = context.Background()
-	defaultStore.sessMu.Unlock()
+	st.sessMu.Lock()
+	st.activeClient = c
+	st.activeCtx = context.Background()
+	st.sessMu.Unlock()
 
-	SetSession(&api.Session{
+	st.SetSession(&api.Session{
 		ID:     "sess-1",
 		Config: api.SessionConfig{Mode: api.ModeDefault},
 	})
 
-	if GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected ModeDefault, got %s", GetSession().Config.Mode)
+	if st.GetSession().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected ModeDefault, got %s", st.GetSession().Config.Mode)
 	}
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// 1. Receiving api.TimelineKindMode via applyEvent (SSE event)
@@ -1149,7 +1094,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		},
 	})
 
-	if got := GetSession().Config.Mode; got != api.ModePlan {
+	if got := st.GetSession().Config.Mode; got != api.ModePlan {
 		t.Fatalf("expected mode updated to ModePlan by applyEvent, got %q", got)
 	}
 
@@ -1169,7 +1114,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		},
 	})
 
-	if got := GetSession().Config.Mode; got != api.ModeAcceptEdits {
+	if got := st.GetSession().Config.Mode; got != api.ModeAcceptEdits {
 		t.Fatalf("expected mode updated to ModeAcceptEdits by loadTimeline, got %q", got)
 	}
 
@@ -1180,9 +1125,9 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	}
 
 	// 3. In contrast, calling SetMode directly SHOULD call UpdateSession
-	SetMode(api.ModeAuto)
+	st.SetMode(api.ModeAuto)
 
-	if got := GetSession().Config.Mode; got != api.ModeAuto {
+	if got := st.GetSession().Config.Mode; got != api.ModeAuto {
 		t.Fatalf("expected mode updated to ModeAuto by SetMode, got %q", got)
 	}
 
@@ -1200,16 +1145,11 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 }
 
 func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	st := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	st.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("sess-timeline-order")
 
 	now := time.Now()
@@ -1293,7 +1233,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 
 	acc.loadTimeline(entries)
 
-	tr := GetTranscript()
+	tr := st.GetTranscript()
 	if tr.Items == nil {
 		t.Fatal("expected non-nil transcript items")
 	}
@@ -1388,8 +1328,7 @@ func TestLoadTimelineChronologicalOrderAndToolPairing(t *testing.T) {
 }
 
 func TestConversationTodosStateAndEvents(t *testing.T) {
-	ResetStream()
-	defer ResetStream()
+	uiStore := testStore(t)
 
 	// 1. SeedTodos
 	initialTodos := []api.TodoItem{
@@ -1404,9 +1343,9 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 			Status:     "pending",
 		},
 	}
-	SeedTodos(initialTodos)
+	uiStore.SeedTodos(initialTodos)
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after SeedTodos")
 	}
@@ -1428,7 +1367,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 			Status:     "in_progress",
 		},
 	}
-	ApplyEvent(api.Event{
+	uiStore.ApplyEvent(api.Event{
 		Type: api.EventTodosUpdated,
 		Payload: api.TodosUpdatedEvent{
 			SessionID: "test-sess",
@@ -1436,7 +1375,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after EventTodosUpdated")
 	}
@@ -1465,7 +1404,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 		Pending:    0,
 		Message:    "All done",
 	})
-	ApplyEvent(api.Event{
+	uiStore.ApplyEvent(api.Event{
 		Type: api.EventEntryAdded,
 		Payload: api.EntryAddedEvent{
 			SessionID: "test-sess",
@@ -1483,7 +1422,7 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 		},
 	})
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Todos == nil {
 		t.Fatal("expected non-nil stream.Todos after tool response")
 	}
@@ -1493,24 +1432,18 @@ func TestConversationTodosStateAndEvents(t *testing.T) {
 	}
 
 	// 4. ResetStream clears todos
-	ResetStream()
+	uiStore.ResetStream()
 
-	st = GetStream()
+	st = uiStore.GetStream()
 	if st.Todos != nil {
 		t.Fatalf("expected nil stream.Todos after ResetStream, got %+v", *st.Todos)
 	}
 }
 
 func TestCompactionEventsAndTimeline(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	ResetSession()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-	defer ResetSession()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-comp")
 
 	// 1. EventCompactionStarted sets stream status to StreamRunning and sessionStatus to StatusCompacting
@@ -1522,7 +1455,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 		},
 	})
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.Streaming || st.Status != api.StatusCompacting {
 		t.Fatalf(
 			"expected Streaming=true and Status=StatusCompacting, got Streaming=%v, Status=%q",
@@ -1551,8 +1484,8 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 		},
 	})
 
-	if GetContext().UsedTokens != 45000 || GetContext().Breakdown.Summary != 15000 {
-		t.Fatalf("expected session context updated, got %+v", GetContext())
+	if uiStore.GetContext().UsedTokens != 45000 || uiStore.GetContext().Breakdown.Summary != 15000 {
+		t.Fatalf("expected session context updated, got %+v", uiStore.GetContext())
 	}
 
 	// 3. EventEntryAdded with TimelineKindCompacted flushes to transcript
@@ -1572,7 +1505,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 		},
 	})
 
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) == 0 {
 		t.Fatalf("expected timeline entry flushed to transcript")
 	}
@@ -1603,7 +1536,7 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 			},
 		},
 	})
-	tr = GetTranscript()
+	tr = uiStore.GetTranscript()
 	lastItem = (*tr.Items)[len(*tr.Items)-1]
 
 	entry, ok = lastItem.Data.(api.TimelineEntry)
@@ -1613,14 +1546,11 @@ func TestCompactionEventsAndTimeline(t *testing.T) {
 }
 
 func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	// 1. User sends first prompt in draft session (sessionID == "")
 	acc.addPendingUser("user-msg-1", "Check what changes are in progress")
 
@@ -1628,7 +1558,7 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	acc.setSessionID("sess-created-1")
 
 	// Pending user message must still be preserved in StreamState
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Messages == nil || len(*st.Messages) != 1 || (*st.Messages)[0].Role != api.RoleUser {
 		t.Fatalf("expected pending user message preserved after setSessionID, got %+v", st.Messages)
 	}
@@ -1646,7 +1576,7 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 		},
 	})
 
-	tr := GetTranscript()
+	tr := uiStore.GetTranscript()
 	if tr.Items == nil || len(*tr.Items) < 2 {
 		t.Fatalf("expected user message flushed to transcript (after header), got %+v", tr.Items)
 	}
@@ -1675,15 +1605,9 @@ func runningSubagent(id, agent string) api.Session {
 }
 
 func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	// A delegated command starts a child session and never starts a turn on this
@@ -1692,7 +1616,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
-	if st := GetStream(); !st.Delegated {
+	if st := uiStore.GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated while a subagent runs, got %+v", st)
 	}
 
@@ -1703,11 +1627,11 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 	idle.Activity = ""
 	acc.applyEvent(childUpdated(idle))
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated to clear after the subagent finished, got %+v", st)
 	}
 
-	if !GetStream().Streaming {
+	if !uiStore.GetStream().Streaming {
 		t.Fatal("expected the parent turn to stay in flight after the child finished")
 	}
 }
@@ -1722,59 +1646,41 @@ func childUpdated(sub api.Session) api.Event {
 // The workspace-wide session topic updates children without touching the
 // conversation stream, so the label must be republished from there too.
 func TestRefreshSubagentStateClearsDelegated(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.conversation.setSessionID("sess-1")
+	uiStore.UpsertSubagent(runningSubagent("sub-1", "main"))
+	uiStore.conversation.addPendingUser("cmd-msg-1", "/commit")
 
-	defaultStore.conversation.setSessionID("sess-1")
-	UpsertSubagent(runningSubagent("sub-1", "main"))
-	defaultStore.conversation.addPendingUser("cmd-msg-1", "/commit")
-
-	if st := GetStream(); !st.Delegated {
+	if st := uiStore.GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated while a subagent runs, got %+v", st)
 	}
 
-	UpsertSubagent(
+	uiStore.UpsertSubagent(
 		api.Session{ID: "sub-1", ParentID: "sess-1", Status: api.StatusIdle, Config: api.SessionConfig{Agent: "main"}},
 	)
-	defaultStore.refreshSubagentState()
+	uiStore.refreshSubagentState()
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated to clear from the session watcher path, got %+v", st)
 	}
 }
 
 func TestConversationNotDelegatedWithoutSubagents(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("msg-1", "hello")
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated false for a plain message, got %+v", st)
 	}
 }
 
 func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore := testStore(t)
 
 	bgSub := api.Session{
 		ID:        "sub-bg-1",
@@ -1791,45 +1697,39 @@ func TestInvokeAgentSubagentDoesNotMakeIdleParentCancelable(t *testing.T) {
 		Subagents: []api.Session{bgSub},
 	}
 
-	UpsertSubagent(bgSub)
-	defaultStore.conversation.setSessionID("sess-1")
-	defaultStore.conversation.loadTimelineSnapshot(parentSnap, nil, nil)
+	uiStore.UpsertSubagent(bgSub)
+	uiStore.conversation.setSessionID("sess-1")
+	uiStore.conversation.loadTimelineSnapshot(parentSnap, nil, nil)
 
-	if st := GetStream(); st.Streaming || st.Delegated {
+	if st := uiStore.GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("idle parent with invoke_agent subagent must not be Streaming or Delegated, got %+v", st)
 	}
 
-	defaultStore.conversation.ReconcileStreamStatus(parentSnap)
+	uiStore.conversation.ReconcileStreamStatus(parentSnap)
 
-	if st := GetStream(); st.Streaming || st.Delegated {
+	if st := uiStore.GetStream(); st.Streaming || st.Delegated {
 		t.Fatalf("ReconcileStreamStatus must keep idle parent non-Streaming with invoke_agent subagent, got %+v", st)
 	}
 
 	// Sending a regular prompt while an invoke_agent subagent runs must not
 	// label the stream as Delegated ("subagent running • esc to cancel").
-	defaultStore.conversation.addPendingUser("msg-2", "follow-up question")
+	uiStore.conversation.addPendingUser("msg-2", "follow-up question")
 
-	if st := GetStream(); !st.Streaming || st.Delegated {
+	if st := uiStore.GetStream(); !st.Streaming || st.Delegated {
 		t.Fatalf("expected regular prompt Streaming=true Delegated=false while invoke_agent subagent runs, got %+v", st)
 	}
 }
 
 func TestConversationParentTurnClearsDelegated(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
-	UpsertSubagent(runningSubagent("sub-1", "main"))
+	uiStore.UpsertSubagent(runningSubagent("sub-1", "main"))
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
-	if st := GetStream(); !st.Delegated {
+	if st := uiStore.GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated before the parent starts its own turn, got %+v", st)
 	}
 
@@ -1843,25 +1743,19 @@ func TestConversationParentTurnClearsDelegated(t *testing.T) {
 		},
 	})
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("expected Delegated false once the parent streams, got %+v", st)
 	}
 }
 
 func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
-	UpsertSubagent(runningSubagent("sub-1", "main"))
+	uiStore.UpsertSubagent(runningSubagent("sub-1", "main"))
 
 	// The daemon records the invocation on the parent timeline before the child
 	// starts, so echoing it back must not be read as the parent doing work.
@@ -1882,7 +1776,7 @@ func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
 		},
 	})
 
-	if st := GetStream(); !st.Delegated {
+	if st := uiStore.GetStream(); !st.Delegated {
 		t.Fatalf("expected the invocation echo to keep Delegated true, got %+v", st)
 	}
 }
@@ -1892,15 +1786,9 @@ func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
 // the session working now, or every later delegated command would be labelled as
 // local thinking for the rest of the process.
 func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
 	acc.loadTimeline([]api.TimelineEntry{
@@ -1927,7 +1815,7 @@ func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
 	acc.applyEvent(childUpdated(runningSubagent("sub-1", "main")))
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
-	if st := GetStream(); !st.Delegated {
+	if st := uiStore.GetStream(); !st.Delegated {
 		t.Fatalf("expected Delegated after resuming history and delegating, got %+v", st)
 	}
 }
@@ -1936,12 +1824,9 @@ func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
 // to an already-running session publishes the running spinner immediately from
 // the session snapshot, without waiting for a live SSE event.
 func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
 	for _, status := range []api.SessionStatus{
 		api.StatusThinking,
@@ -1949,12 +1834,12 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 		api.StatusGenerating,
 		api.StatusCompacting,
 	} {
-		acc := defaultStore.newConversationAccumulator()
+		acc := uiStore.newConversationAccumulator()
 		acc.setSessionID("sess-run")
 
 		acc.ReconcileStreamStatus(&api.Session{ID: "sess-run", Status: status})
 
-		st := GetStream()
+		st := uiStore.GetStream()
 		if !st.Streaming {
 			t.Fatalf("status %s: expected Streaming immediately after snapshot reconcile, got %+v", status, st)
 		}
@@ -1973,13 +1858,9 @@ func TestReconcileStreamStatusSeedsRunningOnAttach(t *testing.T) {
 // running (its terminal event was dropped) settles to the snapshot's truth
 // instead of spinning forever.
 func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-stall")
 	acc.applyEvent(
 		api.Event{
@@ -1988,13 +1869,13 @@ func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 		},
 	)
 
-	if st := GetStream(); !st.Streaming {
+	if st := uiStore.GetStream(); !st.Streaming {
 		t.Fatalf("expected running stream before settle, got %+v", st)
 	}
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-stall", Status: api.StatusIdle})
 
-	if st := GetStream(); st.Streaming || st.Status != api.StatusIdle {
+	if st := uiStore.GetStream(); st.Streaming || st.Status != api.StatusIdle {
 		t.Fatalf("expected settled idle stream, got %+v", st)
 	}
 
@@ -2006,7 +1887,7 @@ func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 	)
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-stall", Status: api.StatusWaitingPermission})
 
-	if st := GetStream(); !st.WaitingPermission {
+	if st := uiStore.GetStream(); !st.WaitingPermission {
 		t.Fatalf("expected waiting-permission settle, got %+v", st)
 	}
 }
@@ -2015,38 +1896,34 @@ func TestReconcileStreamStatusSettlesStalledStream(t *testing.T) {
 // clobbers a locally started turn, a snapshot-seeded waiting state, or another
 // session's snapshot.
 func TestReconcileStreamStatusKeepsLocalTurnAndWaits(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-a")
 	acc.addPendingUser("user-1", "in flight from this client")
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-a", Status: api.StatusIdle})
 
-	if st := GetStream(); !st.Streaming {
+	if st := uiStore.GetStream(); !st.Streaming {
 		t.Fatalf("locally started turn must survive an idle snapshot, got %+v", st)
 	}
 
-	ResetStream()
-	acc2 := defaultStore.newConversationAccumulator()
+	uiStore.ResetStream()
+	acc2 := uiStore.newConversationAccumulator()
 	acc2.setSessionID("sess-a")
 	acc2.SeedPermissions([]api.PermissionRequest{{ID: "perm-1", ToolCallID: "call-1"}})
 	acc2.ReconcileStreamStatus(&api.Session{ID: "sess-a", Status: api.StatusThinking})
 
-	if st := GetStream(); !st.WaitingPermission {
+	if st := uiStore.GetStream(); !st.WaitingPermission {
 		t.Fatalf("snapshot-seeded waiting state must survive reconcile, got %+v", st)
 	}
 
-	ResetStream()
-	acc3 := defaultStore.newConversationAccumulator()
+	uiStore.ResetStream()
+	acc3 := uiStore.newConversationAccumulator()
 	acc3.setSessionID("sess-a")
 	acc3.ReconcileStreamStatus(&api.Session{ID: "sess-b", Status: api.StatusThinking})
 
-	if st := GetStream(); st.Streaming {
+	if st := uiStore.GetStream(); st.Streaming {
 		t.Fatalf("snapshot of another session must not seed this session, got %+v", st)
 	}
 }
@@ -2079,10 +1956,10 @@ func snapshotTimeline() []api.TimelineEntry {
 	}
 }
 
-func streamToolStatus(t *testing.T, want ToolStatus) {
+func streamToolStatus(t *testing.T, uiStore *Store, want ToolStatus) {
 	t.Helper()
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if st.Messages == nil {
 		t.Fatalf("expected stream messages, got nil state %+v", st)
 	}
@@ -2101,10 +1978,10 @@ func streamToolStatus(t *testing.T, want ToolStatus) {
 	t.Fatalf("unresolved tool call missing from live stream messages: %+v", *st.Messages)
 }
 
-func assertNoInterruptedToolInTranscript(t *testing.T) {
+func assertNoInterruptedToolInTranscript(t *testing.T, st *Store) {
 	t.Helper()
 
-	items := GetTranscript().Items
+	items := st.GetTranscript().Items
 	if items == nil {
 		return
 	}
@@ -2132,41 +2009,31 @@ func assertNoInterruptedToolInTranscript(t *testing.T) {
 // unresolved call interrupted and flush it to scrollback, where the later
 // status reconcile duplicated it under the live spinner.
 func TestLoadTimelineSnapshotKeepsInFlightToolInStream(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-run")
 
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-run", Status: api.StatusExecuting}, snapshotTimeline(), nil)
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.Streaming || st.Status != api.StatusExecuting {
 		t.Fatalf("expected running stream seeded from snapshot, got %+v", st)
 	}
-	streamToolStatus(t, ToolRunning)
-	assertNoInterruptedToolInTranscript(t)
+	streamToolStatus(t, uiStore, ToolRunning)
+	assertNoInterruptedToolInTranscript(t, uiStore)
 }
 
 // A snapshot waiting on a permission must hydrate the tool call as
 // waiting-permission with the request attached, not as interrupted history.
 func TestLoadTimelineSnapshotSeedsWaitingPermissionTool(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-perm")
 
 	acc.loadTimelineSnapshot(&api.Session{
@@ -2177,33 +2044,28 @@ func TestLoadTimelineSnapshotSeedsWaitingPermissionTool(t *testing.T) {
 		},
 	}, snapshotTimeline(), nil)
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.WaitingPermission {
 		t.Fatalf("expected waiting-permission stream, got %+v", st)
 	}
-	streamToolStatus(t, ToolWaitingPermission)
-	assertNoInterruptedToolInTranscript(t)
+	streamToolStatus(t, uiStore, ToolWaitingPermission)
+	assertNoInterruptedToolInTranscript(t, uiStore)
 }
 
 // A parent session executing its own turn while children also run must not be
 // labelled as merely delegated: the snapshot proves the parent is working.
 func TestLoadTimelineSnapshotRunningSnapshotIsNotDelegated(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
-	UpsertSubagent(runningSubagent("sub-1", "main"))
+	uiStore.UpsertSubagent(runningSubagent("sub-1", "main"))
 
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-1", Status: api.StatusExecuting}, snapshotTimeline(), nil)
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("running parent snapshot with running children must not report Delegated, got %+v", st)
 	}
 }
@@ -2212,21 +2074,15 @@ func TestLoadTimelineSnapshotRunningSnapshotIsNotDelegated(t *testing.T) {
 // itself is executing, so delegated labelling must not fire even while child
 // subagents are also running.
 func TestReconcileStreamStatusRunningSeedsParentTurnActive(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
-
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
-	UpsertSubagent(runningSubagent("sub-1", "main"))
+	uiStore.UpsertSubagent(runningSubagent("sub-1", "main"))
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-1", Status: api.StatusExecuting})
 
-	if st := GetStream(); st.Delegated {
+	if st := uiStore.GetStream(); st.Delegated {
 		t.Fatalf("snapshot-seeded parent turn must not report Delegated, got %+v", st)
 	}
 }
@@ -2236,14 +2092,9 @@ func TestReconcileStreamStatusRunningSeedsParentTurnActive(t *testing.T) {
 // resetting the spinner timer to zero, while still stamping fresh live turns
 // after completion.
 func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
-	ResetSession()
-	ResetStream()
-	ClearTranscript()
-	FreezeTranscript()
+	uiStore := testStore(t)
 
-	defer ResetSession()
-	defer ResetStream()
-	defer ClearTranscript()
+	uiStore.FreezeTranscript()
 
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	turn1Start := now.Add(-2 * time.Minute)
@@ -2291,7 +2142,7 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		},
 	}
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-timer")
 	acc.loadTimelineSnapshot(&api.Session{
 		ID:        "sess-timer",
@@ -2300,7 +2151,7 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		UpdatedAt: assistantAt,
 	}, entries, nil)
 
-	st := GetStream()
+	st := uiStore.GetStream()
 	if !st.TurnStartedAt.Equal(turn2Start) {
 		t.Fatalf("TurnStartedAt = %v, want %v", st.TurnStartedAt, turn2Start)
 	}
@@ -2310,21 +2161,23 @@ func TestLoadTimelineSnapshotPreservesInFlightTurnStart(t *testing.T) {
 		Payload: api.CompletedEvent{SessionID: "sess-timer"},
 	})
 
-	if got := GetStream().TurnStartedAt; !got.IsZero() {
+	if got := uiStore.GetStream().TurnStartedAt; !got.IsZero() {
 		t.Fatalf("expected TurnStartedAt cleared on completion, got %v", got)
 	}
 
 	beforeLive := time.Now()
 	acc.addPendingUser("m4", "third turn")
 
-	if got := GetStream().TurnStartedAt; got.Before(beforeLive) {
+	if got := uiStore.GetStream().TurnStartedAt; got.Before(beforeLive) {
 		t.Fatalf("live turn TurnStartedAt = %v, want >= %v", got, beforeLive)
 	}
 }
 
 func TestSubagentConversationLoadTimelineSnapshotSeedsTurnStart(t *testing.T) {
+	st := testStore(t)
+
 	subStart := time.Now().UTC().Add(-35 * time.Second).Truncate(time.Millisecond)
-	conv := NewSubagentConversation("sub-timer")
+	conv := st.NewSubagentConversation("sub-timer")
 	conv.LoadTimelineSnapshot(&api.Session{
 		ID:        "sub-timer",
 		Status:    api.StatusThinking,
@@ -2351,11 +2204,7 @@ func TestSubagentConversationLoadTimelineSnapshotSeedsTurnStart(t *testing.T) {
 }
 
 func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
-	ResetStream()
-	ClearTranscript()
-
-	defer ResetStream()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	review := &api.PermissionReview{
 		RequestID:     "perm-tool-1",
@@ -2424,11 +2273,11 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 		},
 	}
 
-	acc := defaultStore.newConversationAccumulator()
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("sess-review")
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-review", Status: api.StatusIdle}, entries, nil)
 
-	tr := GetTranscript()
+	tr := st.GetTranscript()
 	if tr.Items == nil {
 		t.Fatal("expected transcript items")
 	}
@@ -2484,7 +2333,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	})
 	var sawLiveNet bool
 
-	for _, item := range *GetTranscript().Items {
+	for _, item := range *st.GetTranscript().Items {
 		if item.Kind == TranscriptKindTimeline {
 			if e, ok := item.Data.(api.TimelineEntry); ok && e.ID == "e-net-live" {
 				sawLiveNet = true
@@ -2498,9 +2347,9 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 
 	// Verify TimelineKindPermission with ToolCallID + Review populates ToolPart.PermissionReview
 	// even when the subsequent tool message (e.g. exit_plan_mode) omits PermissionReview.
-	ClearTranscript()
-	ResetStream()
-	planAcc := defaultStore.newConversationAccumulator()
+	st.ClearTranscript()
+	st.ResetStream()
+	planAcc := st.newConversationAccumulator()
 	planAcc.setSessionID("sess-plan-review")
 	planRev := &api.PermissionReview{
 		RequestID:     "perm-plan-1",
@@ -2555,7 +2404,7 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 	}, nil)
 	var gotPlanReview *api.PermissionReview
 
-	for _, item := range *GetTranscript().Items {
+	for _, item := range *st.GetTranscript().Items {
 		if item.Kind == TranscriptKindMessage {
 			if m, ok := item.Data.(Message); ok {
 				for _, p := range m.Parts {
@@ -2573,8 +2422,10 @@ func TestConversationPermissionReviewProjectionAndNetTimeline(t *testing.T) {
 }
 
 func TestConversationChunkFrames(t *testing.T) {
+	st := testStore(t)
+
 	synctest.Test(t, func(t *testing.T) {
-		acc := defaultStore.newConversationAccumulator()
+		acc := st.newConversationAccumulator()
 		acc.frame = 25 * time.Millisecond
 		var frames []string
 		acc.hooks.onPublishStream = func(state StreamState) {
@@ -2611,21 +2462,23 @@ func TestConversationChunkFrames(t *testing.T) {
 }
 
 func TestConversationSnapshotPrunesOrderedBatch(t *testing.T) {
-	ClearTranscript()
-	t.Cleanup(ClearTranscript)
-	acc := defaultStore.newConversationAccumulator()
+	st := testStore(t)
+
+	acc := st.newConversationAccumulator()
 	message := api.TimelineEntry{Kind: api.TimelineKindMessage, Message: &api.Message{ID: "m", Role: api.RoleUser}}
 	entry := api.TimelineEntry{Kind: api.TimelineKindInterrupted, ID: "i"}
 	acc.loadTimeline([]api.TimelineEntry{message, entry, message, entry})
 
-	items := *GetTranscript().Items
+	items := *st.GetTranscript().Items
 	if len(acc.messages) != 0 || len(items) != 2 || items[0].ID != "m" || items[1].ID != "i" {
 		t.Fatalf("remaining=%d, transcript=%v", len(acc.messages), items)
 	}
 }
 
 func BenchmarkConversationDraftBurst(b *testing.B) {
-	acc := defaultStore.newIsolatedConversationAccumulator("bench")
+	st := testStore(b)
+
+	acc := st.newIsolatedConversationAccumulator("bench")
 	chunk := api.Chunk{Content: []api.Block{{Type: api.BlockText, Text: "delta"}}}
 	b.ReportAllocs()
 	for b.Loop() {

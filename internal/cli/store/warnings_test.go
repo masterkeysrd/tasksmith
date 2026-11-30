@@ -9,14 +9,11 @@ import (
 )
 
 func TestWarningsProjection(t *testing.T) {
-	SetWorkspaceWarnings(nil)
-	SetWorkspaceMCPServers(nil)
-	ClearTranscript()
-	t.Cleanup(func() {
-		SetWorkspaceWarnings(nil)
-		SetWorkspaceMCPServers(nil)
-		ClearTranscript()
-	})
+	st := testStore(t)
+
+	st.SetWorkspaceWarnings(nil)
+	st.SetWorkspaceMCPServers(nil)
+	st.ClearTranscript()
 
 	auth := api.MCPServer{
 		Name:     "notes",
@@ -26,21 +23,21 @@ func TestWarningsProjection(t *testing.T) {
 	}
 	broken := api.MCPServer{Name: "search", Status: api.MCPStatusError, Error: "connection refused"}
 	const sandboxWarning = "sandbox enforcement unavailable"
-	SetWorkspaceWarnings(
+	st.SetWorkspaceWarnings(
 		[]string{"provider warning", "provider warning", "manifest warning", sandboxWarning},
 		sandboxWarning,
 	)
-	SetWorkspaceMCPServers([]api.MCPServer{
+	st.SetWorkspaceMCPServers([]api.MCPServer{
 		auth,
 		{Name: "in-flight", Status: api.MCPStatusConnecting},
 		broken,
 		{Name: "healthy", Status: api.MCPStatusConnected},
 		{Name: "disconnected", Status: api.MCPStatusDisconnected},
 	})
-	AppendWarning("historical warning")
+	st.AppendWarning("historical warning")
 
 	snapshot := func() []Warning {
-		s := GetApp()
+		s := st.GetApp()
 		return (warningSources{workspace: s.Warnings, mcp: s.MCPServers}).warnings()
 	}
 
@@ -56,18 +53,18 @@ func TestWarningsProjection(t *testing.T) {
 	}
 
 	auth.Status = api.MCPStatusConnected
-	SetWorkspaceMCPServers([]api.MCPServer{auth})
+	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
 
 	if got := snapshot(); !slices.Equal(got, want[:3]) {
 		t.Fatalf("warnings after MCP recovery/removal = %#v, want %#v", got, want[:3])
 	}
-	SetWorkspaceWarnings(nil)
+	st.SetWorkspaceWarnings(nil)
 
 	if got := snapshot(); len(got) != 0 {
 		t.Fatalf("historical transcript warnings must not be projected: %#v", got)
 	}
 
-	if got := transcriptWarnings(t); !slices.Equal(got, []string{"historical warning"}) {
+	if got := transcriptWarnings(t, st); !slices.Equal(got, []string{"historical warning"}) {
 		t.Fatalf("only the explicit warning should reach the transcript, got %q", got)
 	}
 }

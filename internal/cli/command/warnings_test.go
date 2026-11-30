@@ -8,9 +8,9 @@ import (
 )
 
 func TestWarningsCommand(t *testing.T) {
-	store.ClearSlot()
-	t.Cleanup(store.ClearSlot)
-	registry := NewRegistry()
+	st := testStore(t)
+
+	registry := NewRegistry(st)
 
 	if err := registry.Execute(
 		"/warnings extra",
@@ -19,7 +19,7 @@ func TestWarningsCommand(t *testing.T) {
 		t.Fatalf("unexpected error for /warnings extra: %v", err)
 	}
 
-	if active := store.GetSlot().Active; active != nil {
+	if active := st.GetSlot().Active; active != nil {
 		t.Fatalf("invalid invocation opened a slot: %+v", active)
 	}
 
@@ -29,7 +29,7 @@ func TestWarningsCommand(t *testing.T) {
 		}
 	}
 
-	if q := store.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].ID != "slot-warnings" ||
+	if q := st.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].ID != "slot-warnings" ||
 		(*q)[0].Kind != store.SlotKindPicker {
 		t.Fatalf("expected one warnings picker, got %v", q)
 	}

@@ -27,7 +27,7 @@ const (
 	DaemonRestarting   DaemonStatus = "restarting"
 )
 
-// AppState holds global application UI state for the REPL.
+// AppState holds application UI state for one REPL.
 type AppState struct {
 	CtrlCPending  bool
 	ExitRequested bool
@@ -51,8 +51,8 @@ type AppState struct {
 	SandboxWarnings    *[]string
 }
 
-// UseApp subscribes a component to a comparable slice of AppState.
-func UseApp[U comparable](selector func(AppState) U) U {
+// UseApp subscribes a component to a selection from AppState.
+func UseApp[U any](selector func(AppState) U) U {
 	s := Use()
 	return kites.Use(s.app, selector)
 }
@@ -271,10 +271,6 @@ func (s *Store) SetDaemonReconnectState(status DaemonStatus, detail string, atte
 	})
 }
 
-func SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
-	defaultStore.SetDaemonReconnectState(status, detail, attempt, nextRetry)
-}
-
 type DaemonConnectionState struct {
 	Status    DaemonStatus
 	Detail    string
@@ -314,35 +310,3 @@ func (s *Store) ResetApp() {
 		}
 	})
 }
-
-func GetApp() AppState { return defaultStore.GetApp() }
-
-func SetHeaderMeta(version, workspace string) { defaultStore.SetHeaderMeta(version, workspace) }
-
-func SetWorkspaceRestricted(restricted bool) bool {
-	return defaultStore.SetWorkspaceRestricted(restricted)
-}
-
-func SetCtrlCPending(pending bool) { defaultStore.SetCtrlCPending(pending) }
-
-func RequestExit() { defaultStore.RequestExit() }
-
-func SetHint(hint string) { defaultStore.SetHint(hint) }
-
-func SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
-	defaultStore.SetWorkspaceWarnings(warnings, sandboxWarnings...)
-}
-
-func SetWorkspaceAgents(agents []api.Agent) { defaultStore.SetWorkspaceAgents(agents) }
-
-func SetWorkspaceCommands(commands []api.Command) { defaultStore.SetWorkspaceCommands(commands) }
-
-func SetWorkspaceSkills(skills []api.Skill) { defaultStore.SetWorkspaceSkills(skills) }
-
-func SetWorkspaceMCPServers(servers []api.MCPServer) { defaultStore.SetWorkspaceMCPServers(servers) }
-
-func SetDefaultAgent(agent string) { defaultStore.SetDefaultAgent(agent) }
-
-func SetDaemonStatus(status DaemonStatus) { defaultStore.SetDaemonStatus(status) }
-
-func ResetApp() { defaultStore.ResetApp() }

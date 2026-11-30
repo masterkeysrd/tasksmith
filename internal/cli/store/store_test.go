@@ -20,7 +20,9 @@ func TestStoreIsolation(t *testing.T) {
 	}
 
 	var mutations sync.WaitGroup
+
 	for name, s := range instances {
+		t.Cleanup(s.Close)
 		mutations.Go(func() {
 			s.SetHint(name)
 			s.SetSession(&api.Session{ID: name})
@@ -79,6 +81,7 @@ func TestStoreProviderSelectors(t *testing.T) {
 	t.Parallel()
 
 	s := store.New()
+	t.Cleanup(s.Close)
 	s.SetHint("instance-hint")
 	s.SetSession(&api.Session{ID: "instance-session"})
 	s.SeedQueue([]api.QueueItem{{ID: "instance-queue"}})
@@ -87,33 +90,54 @@ func TestStoreProviderSelectors(t *testing.T) {
 	probe := kitex.FC("StoreProbe", func(_ kitex.NoProps) kitex.Node {
 		hint := store.UseApp(func(state store.AppState) string { return state.Hint })
 		sess := store.UseSession(func(state store.SessionState) *api.Session { return state.Session })
-		queue := store.UseStream(func(state store.StreamState) *[]api.QueueItem { return state.Queue })
+		queue := store.UseStream(func(state store.StreamState) []api.QueueItem {
+			if state.Queue == nil {
+				return nil
+			}
+
+			return *state.Queue
+		})
 		items := store.UseTranscript(func(state store.TranscriptState) *[]store.TranscriptItem { return state.Items })
 
-		if sess == nil || queue == nil || items == nil || len(*queue) == 0 || len(*items) == 0 {
+		if sess == nil || items == nil || len(queue) == 0 || len(*items) == 0 {
 			return kitex.Text("missing instance state")
 		}
 
 		notice, _ := (*items)[0].Data.(store.NoticeData)
-		parts := []string{hint, sess.ID, (*queue)[0].ID, notice.Text}
+		parts := []string{hint, sess.ID, queue[0].ID, notice.Text}
 
 		return kitex.Text(strings.Join(parts, " "))
 	})
 
-	out := testutils.Render(t, store.Provider(store.New(), store.Provider(s, probe())), 100, 5)
+	outer := store.New()
+	t.Cleanup(outer.Close)
+	out := testutils.Render(t, store.Provider(outer, store.Provider(s, probe())), 100, 5)
+
 	if out != "instance-hint instance-session instance-queue instance-notice" {
 		t.Fatalf("unexpected provider output: %q", out)
 	}
+}
 
-	fallback := kitex.FC("DefaultProbe", func(_ kitex.NoProps) kitex.Node {
-		if store.Use() == store.Default() {
-			return kitex.Text("default")
-		}
+func TestStoreRequiresProvider(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		probe := kitex.FC("MissingStore", func(_ kitex.NoProps) kitex.Node {
+			defer func() {
+				if got := recover(); got != "store.Use called outside store.Provider" {
+					t.Errorf("unexpected panic: %v", got)
+				}
+			}()
+			store.Use()
 
-		return kitex.Text("unexpected instance")
+			return nil
+		})
+		testutils.Render(t, probe(), 40, 5)
 	})
-
-	if got := testutils.Render(t, store.Provider(s, store.Provider(nil, fallback())), 40, 5); got != "default" {
-		t.Fatalf("nil provider rendered %q", got)
-	}
+	t.Run("nil", func(t *testing.T) {
+		defer func() {
+			if got := recover(); got != "store.Provider requires a non-nil *store.Store" {
+				t.Errorf("unexpected panic: %v", got)
+			}
+		}()
+		store.Provider(nil)
+	})
 }

@@ -18,26 +18,22 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderNode(t *testing.T, node kitex.Node) string {
+func renderNode(t *testing.T, st *store.Store, node kitex.Node) string {
 	t.Helper()
-	return testutils.Render(t, node, 100, 24)
+	return testutils.Render(t, store.Provider(st, node), 100, 24)
 }
 
 func TestTasksBrowserEmptyAndToggle(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
-
-	defer store.ResetSession()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	// 1. When no tasks at all
-	got := renderNode(t, TasksBrowser("slot-1"))
+	got := renderNode(t, st, TasksBrowser("slot-1"))
 	if !strings.Contains(got, "Background Tasks") || !strings.Contains(got, "No background tasks.") {
 		t.Fatalf("expected empty background tasks message, got %q", got)
 	}
 
 	// 2. When only completed tasks exist (none running)
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:         "t-1",
 		Command:    "make build",
 		Status:     api.TaskStatusCompleted,
@@ -45,13 +41,13 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 		FinishedAt: time.Now(),
 	})
 
-	got = renderNode(t, TasksBrowser("slot-1"))
+	got = renderNode(t, st, TasksBrowser("slot-1"))
 	if !strings.Contains(got, "No running background tasks.") {
 		t.Fatalf("expected 'No running background tasks.' message, got %q", got)
 	}
 
 	// 3. When running task exists
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:        "t-2",
 		Title:     "Dev Server",
 		Command:   "go run main.go",
@@ -59,27 +55,23 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 		StartedAt: time.Now(),
 	})
 
-	got = renderNode(t, TasksBrowser("slot-1"))
+	got = renderNode(t, st, TasksBrowser("slot-1"))
 	if !strings.Contains(got, "Dev Server") || !strings.Contains(got, "go run main.go") {
 		t.Fatalf("expected running task in picker, got %q", got)
 	}
 }
 
 func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ClearSlot()
-
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:         "t-1",
 		Command:    "make build",
 		Status:     api.TaskStatusCompleted,
 		StartedAt:  time.Now(),
 		FinishedAt: time.Now(),
 	})
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:        "t-2",
 		Command:   "npm run dev",
 		Status:    api.TaskStatusRunning,
@@ -91,7 +83,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 		return TasksBrowser("slot-1")
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -142,8 +134,7 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 }
 
 func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
-	store.ResetSession()
-	defer store.ResetSession()
+	st := testStore(t)
 
 	task := api.Task{
 		ID:         "t-finished",
@@ -153,7 +144,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 		FinishedAt: time.Now(),
 	}
 
-	inst := testutils.NewApp(t, taskOutputViewer.Props(taskOutputProps{task: task}), 100, 24)
+	inst := testutils.NewApp(t, store.Provider(st, taskOutputViewer.Props(taskOutputProps{task: task})), 100, 24)
 	b := inst.Backend
 
 	out := testutils.SurfaceTextKeepBlanks(b)
@@ -215,11 +206,7 @@ func TestTaskOutputViewerEmptyStream(t *testing.T) {
 }
 
 func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
-
-	defer store.ResetSession()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	task := api.Task{
 		ID:        "t-live",
@@ -228,9 +215,9 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now(),
 	}
-	store.UpsertTask(task)
+	st.UpsertTask(task)
 
-	inst := testutils.NewApp(t, TasksBrowser("slot-1"), 100, 24)
+	inst := testutils.NewApp(t, store.Provider(st, TasksBrowser("slot-1")), 100, 24)
 	b := inst.Backend
 
 	press := func(k key.Key) string {
@@ -255,7 +242,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	// Task completes in the background (visibleTasks becomes empty since showAll is false)
 	task.Status = api.TaskStatusCompleted
 	task.FinishedAt = time.Now()
-	store.UpsertTask(task)
+	st.UpsertTask(task)
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)

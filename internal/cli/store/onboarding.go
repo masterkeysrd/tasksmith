@@ -52,8 +52,8 @@ type OnboardingState struct {
 	Completed        bool
 }
 
-// UseOnboarding subscribes a component to a comparable slice of OnboardingState.
-func UseOnboarding[U comparable](selector func(OnboardingState) U) U {
+// UseOnboarding subscribes a component to a selection from OnboardingState.
+func UseOnboarding[U any](selector func(OnboardingState) U) U {
 	s := Use()
 	return kites.Use(s.onboarding, selector)
 }
@@ -303,37 +303,3 @@ func (s OnboardingState) ProviderSummary(providerName string) *api.ProviderSumma
 
 	return nil
 }
-
-func GetOnboarding() OnboardingState { return defaultStore.GetOnboarding() }
-
-func StartOnboarding(wsPath string, status api.WorkspaceStatus, isSetupCmd bool) {
-	defaultStore.StartOnboarding(wsPath, status, isSetupCmd)
-}
-
-func SetOnboardingScope(scope string) { defaultStore.SetOnboardingScope(scope) }
-
-func SetOnboardingProvider(provider string) { defaultStore.SetOnboardingProvider(provider) }
-
-func SetOnboardingCredentials(apiKey, endpoint, authType, authEnv string) {
-	defaultStore.SetOnboardingCredentials(apiKey, endpoint, authType, authEnv)
-}
-
-func SetOnboardingOAuth(status, authURL, account, errMsg string) {
-	defaultStore.SetOnboardingOAuth(status, authURL, account, errMsg)
-}
-
-func SetOnboardingMode(mode api.PermissionMode) { defaultStore.SetOnboardingMode(mode) }
-
-func ToggleOnboardingTool(tool string) { defaultStore.ToggleOnboardingTool(tool) }
-
-func ToggleOnboardingMCP(mcp string) { defaultStore.ToggleOnboardingMCP(mcp) }
-
-func GoToStep(targetStep OnboardingStep) { defaultStore.GoToStep(targetStep) }
-
-func GoBack() bool { return defaultStore.GoBack() }
-
-func FinishOnboarding(ctx context.Context, c *client.Client) error {
-	return defaultStore.FinishOnboarding(ctx, c)
-}
-
-func CloseOnboarding() { defaultStore.CloseOnboarding() }

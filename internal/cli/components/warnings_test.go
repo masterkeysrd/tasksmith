@@ -13,10 +13,12 @@ import (
 func TestWarningsViewStoreIsolation(t *testing.T) {
 	t.Parallel()
 
-	first := store.New()
-	second := store.New()
-	defaultSlot := store.Default().GetSlot()
-	defaultItems := store.Default().GetTranscript().Items
+	unmounted := testStore(t)
+
+	first := testStore(t)
+	second := testStore(t)
+	initialSlot := unmounted.GetSlot()
+	initialItems := unmounted.GetTranscript().Items
 
 	first.SetWorkspaceWarnings([]string{"first warning"})
 	second.SetWorkspaceWarnings([]string{"second warning"})
@@ -55,33 +57,27 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 		t.Fatal("dismissal changed the second store")
 	}
 
-	if store.Default().GetSlot() != defaultSlot ||
-		store.Default().GetTranscript().Items != defaultItems {
-		t.Fatal("warning actions changed the default store")
+	if unmounted.GetSlot() != initialSlot ||
+		unmounted.GetTranscript().Items != initialItems {
+		t.Fatal("warning actions changed the unmounted store")
 	}
 }
 
 func TestWarningsView(t *testing.T) {
-	store.ClearSlot()
-	store.ClearTranscript()
-	store.SetWorkspaceWarnings(nil)
-	store.SetWorkspaceMCPServers(nil)
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.ClearTranscript()
-		store.SetWorkspaceWarnings(nil)
-		store.SetWorkspaceMCPServers(nil)
-	})
+	st := testStore(t)
 
-	store.AppendWarning("Old timeline warning")
-	OpenWarnings(store.Default())
-	OpenWarnings(store.Default())
+	st.SetWorkspaceWarnings(nil)
+	st.SetWorkspaceMCPServers(nil)
 
-	if q := store.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].Kind != store.SlotKindPicker {
+	st.AppendWarning("Old timeline warning")
+	OpenWarnings(st)
+	OpenWarnings(st)
+
+	if q := st.GetSlot().Queue; q == nil || len(*q) != 1 || (*q)[0].Kind != store.SlotKindPicker {
 		t.Fatalf("expected one picker after two opens, got %v", q)
 	}
 
-	app := testutils.NewApp(t, Slot(), 140, 24)
+	app := testutils.NewApp(t, store.Provider(st, Slot()), 140, 24)
 	down := key.Key{Code: key.KeyDown}
 	up := key.Key{Code: key.KeyUp}
 	enter := key.Key{Code: key.KeyEnter}
@@ -101,8 +97,8 @@ func TestWarningsView(t *testing.T) {
 		AuthType: api.MCPAuthBearer,
 		Error:    `missing environment variable "NOTES_TOKEN"`,
 	}
-	store.SetWorkspaceWarnings([]string{workspaceWarning, workspaceWarning})
-	store.SetWorkspaceMCPServers([]api.MCPServer{auth})
+	st.SetWorkspaceWarnings([]string{workspaceWarning, workspaceWarning})
+	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
 	app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "2 unresolved") && strings.Contains(out, "❯ ⚠ Provider configuration warning") &&
 			strings.Contains(out, `MCP server "notes"`) && strings.Contains(out, "Fix: /mcp restart notes")
@@ -134,7 +130,7 @@ func TestWarningsView(t *testing.T) {
 	if out := app.Press(
 		escape,
 	); !strings.Contains(out, "❯ ⚠ Provider configuration warning") ||
-		store.GetSlot().Active == nil {
+		st.GetSlot().Active == nil {
 		t.Fatalf("Escape did not return to the warning list:\n%s", out)
 	}
 
@@ -152,34 +148,30 @@ func TestWarningsView(t *testing.T) {
 	}
 
 	auth.Status = api.MCPStatusConnected
-	store.SetWorkspaceMCPServers([]api.MCPServer{auth})
+	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
 	app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "1 unresolved") && !strings.Contains(out, "Source: MCP") &&
 			!strings.Contains(out, "NOTES_TOKEN")
 	})
 
 	out := app.Press(escape)
-	if store.GetSlot().Active != nil || strings.Contains(out, "unresolved") {
+	if st.GetSlot().Active != nil || strings.Contains(out, "unresolved") {
 		t.Fatalf("Escape did not dismiss the warning picker:\n%s", out)
 	}
 }
 
 func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
-	store.ClearSlot()
-	store.SetWorkspaceWarnings([]string{
+	st := testStore(t)
+
+	st.SetWorkspaceWarnings([]string{
 		`provider "openai": missing required environment variable "OPENAI_API_KEY"`,
 		"skill review: .agents/skills/review/SKILL.md has invalid front matter",
 	})
-	store.SetWorkspaceMCPServers(
+	st.SetWorkspaceMCPServers(
 		[]api.MCPServer{{Name: "github", Status: api.MCPStatusAuthRequired, AuthType: api.MCPAuthOAuth2}},
 	)
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.SetWorkspaceWarnings(nil)
-		store.SetWorkspaceMCPServers(nil)
-	})
-	OpenWarnings(store.Default())
-	app := testutils.NewApp(t, Slot(), 100, 24)
+	OpenWarnings(st)
+	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24)
 
 	out := strings.Join(testutils.TrimmedLines(testutils.SurfaceTextKeepBlanks(app.Backend)), "\n")
 	for _, want := range []string{
@@ -202,17 +194,14 @@ func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 }
 
 func TestWarningsViewWrapsDetailsAtNarrowWidth(t *testing.T) {
-	store.ClearSlot()
-	store.SetWorkspaceWarnings(
+	st := testStore(t)
+
+	st.SetWorkspaceWarnings(
 		[]string{"A long unresolved warning message\nwith an authoritative remediation at the end: review notes."},
 	)
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.SetWorkspaceWarnings(nil)
-	})
-	OpenWarnings(store.Default())
+	OpenWarnings(st)
 
-	app := testutils.NewApp(t, Slot(), 32, 16)
+	app := testutils.NewApp(t, store.Provider(st, Slot()), 32, 16)
 	if out := app.Text(); !strings.Contains(out, "…") || strings.Contains(out, "review notes.") {
 		t.Fatalf("expected a truncated list preview:\n%s", out)
 	}

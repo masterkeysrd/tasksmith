@@ -540,35 +540,3 @@ func (s *SubagentConversation) PendingQuestions() []api.QuestionRequest {
 
 	return slices.Clone(s.acc.questions)
 }
-
-func SetSubagentOpener(fn func(string)) { defaultStore.SetSubagentOpener(fn) }
-
-func OpenSubagent(subagentID string) { defaultStore.OpenSubagent(subagentID) }
-
-func GetSubagents() []api.Session { return defaultStore.GetSubagents() }
-
-func GetRunningSubagents() []api.Session { return defaultStore.GetRunningSubagents() }
-
-func GetRunningDelegatedSubagents() []api.Session { return defaultStore.GetRunningDelegatedSubagents() }
-
-func GetWaitingSubagents() []api.Session { return defaultStore.GetWaitingSubagents() }
-
-func UpsertSubagent(sub api.Session) { defaultStore.UpsertSubagent(sub) }
-
-func KillSubagent(subagentID string) error { return defaultStore.KillSubagent(subagentID) }
-
-func DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec api.PermissionDecision) {
-	defaultStore.DecideSubagentPermission(subagentID, req, dec)
-}
-
-func SubmitSubagentQuestion(subagentID string, req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
-	defaultStore.SubmitSubagentQuestion(subagentID, req, resp, done)
-}
-
-func SubmitSubagentPlanReview(id string, req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
-	defaultStore.SubmitSubagentPlanReview(id, req, decision, done)
-}
-
-func NewSubagentConversation(sessionID string) *SubagentConversation {
-	return defaultStore.NewSubagentConversation(sessionID)
-}

@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
+// Serialize the cancellation check with publication so a superseded request cannot overwrite a newer result.
 var mcpPublishMu sync.Mutex
 
 func PublishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {

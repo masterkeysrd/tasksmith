@@ -22,7 +22,7 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 		{api.RoleSystem, "[system] Keep **this** literal."},
 	} {
 		t.Run(string(test.role), func(t *testing.T) {
-			render := renderComponent(t, 100)
+			render := renderComponent(t, testStore(t), 100)
 
 			message := store.Message{
 				ID:   "message",
@@ -43,7 +43,7 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 }
 
 func TestMessageAssistantPreservesPartOrder(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 	message := store.Message{
 		ID:   "assistant",
 		Role: api.RoleAssistant,
@@ -114,7 +114,7 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 }
 
 func TestMessageToolGenericRenderers(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Custom tool running
 	tool := store.ToolPart{
@@ -148,6 +148,8 @@ func TestMessageToolGenericRenderers(t *testing.T) {
 }
 
 func TestWarningNoticeStyle(t *testing.T) {
+	st := testStore(t)
+
 	for _, tc := range []struct {
 		name     string
 		severity store.NoticeSeverity
@@ -161,7 +163,10 @@ func TestWarningNoticeStyle(t *testing.T) {
 			defer env.Close()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			kitex.Render(Notice(store.NoticeData{Text: "Warning: example", Severity: tc.severity}), container)
+			kitex.Render(
+				store.Provider(st, Notice(store.NoticeData{Text: "Warning: example", Severity: tc.severity})),
+				container,
+			)
 			env.Flush()
 
 			frame := env.Backend.LastFrame().Surface
@@ -190,7 +195,7 @@ func TestWarningNoticeStyle(t *testing.T) {
 }
 
 func TestWarningNoticeWraps(t *testing.T) {
-	render := renderComponent(t, 24)
+	render := renderComponent(t, testStore(t), 24)
 
 	got := render(
 		Notice(
@@ -212,7 +217,7 @@ func TestWarningNoticeWraps(t *testing.T) {
 }
 
 func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Notice
 	got := render(Notice(store.NoticeData{Text: "Switched workspace"}))
@@ -288,7 +293,7 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 	}
 
 	// 1. Wide render (width 120): full path and suffix visible
-	renderWide := renderComponent(t, 120)
+	renderWide := renderComponent(t, testStore(t), 120)
 
 	gotWide := renderWide(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(gotWide, "● Read") {
@@ -304,7 +309,7 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 	}
 
 	// 2. Narrow render (width 60): directory prefix truncated with ellipsis, filename & suffix intact
-	renderNarrow := renderComponent(t, 60)
+	renderNarrow := renderComponent(t, testStore(t), 60)
 
 	gotNarrow := renderNarrow(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(gotNarrow, "● Read") {
@@ -335,7 +340,7 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 			Args: map[string]any{"path": "src", "recursive": true},
 		},
 	}
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	got := render(MessageTool(MessageToolProps{Tool: toolRunning}))
 	if !strings.Contains(got, "○ Listing") || !strings.Contains(got, "src") || !strings.Contains(got, "(recursive)") {
@@ -402,7 +407,7 @@ func TestGlobToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "● Matched *.go in") || !strings.Contains(got, "src") ||
@@ -447,7 +452,7 @@ func TestGrepToolWidget(t *testing.T) {
 			StructuredContent: outData,
 		},
 	}
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "● Searched \"TODO\" (*.go) in") || !strings.Contains(got, "pkg") ||
@@ -485,7 +490,7 @@ func TestFailedToolCallErrorSubline(t *testing.T) {
 			},
 		},
 	}
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	got := render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "● Read") || !strings.Contains(got, "missing.txt") {
@@ -502,7 +507,7 @@ func TestFailedToolCallErrorSubline(t *testing.T) {
 }
 
 func TestWriteToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -565,7 +570,7 @@ func TestWriteToolWidget(t *testing.T) {
 }
 
 func TestEditToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -638,7 +643,7 @@ func TestEditToolWidget(t *testing.T) {
 }
 
 func TestRemoveToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -682,7 +687,7 @@ func TestRemoveToolWidget(t *testing.T) {
 }
 
 func TestBashToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running with Description and Dir
 	toolRunning := store.ToolPart{
@@ -783,7 +788,7 @@ func TestBashToolWidget(t *testing.T) {
 }
 
 func TestWebFetchToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -858,7 +863,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 }
 
 func TestWebSearchToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -941,7 +946,7 @@ func TestWebSearchToolWidget(t *testing.T) {
 }
 
 func TestDownloadToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Running
 	toolRunning := store.ToolPart{
@@ -985,7 +990,7 @@ func TestDownloadToolWidget(t *testing.T) {
 }
 
 func TestTasksToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// Action "list" - running & succeeded
 	toolList := store.ToolPart{
@@ -1089,7 +1094,7 @@ func TestTasksToolWidget(t *testing.T) {
 }
 
 func TestTodosToolWidget(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 
 	// 1. Running state
 	toolRunning := store.ToolPart{
@@ -1138,7 +1143,7 @@ func TestTodosToolWidget(t *testing.T) {
 
 func TestTimelineEventBashCommand(t *testing.T) {
 	t.Run("SuccessZeroExit", func(t *testing.T) {
-		render := renderComponent(t, 100)
+		render := renderComponent(t, testStore(t), 100)
 		entry := api.TimelineEntry{
 			ID:   "cmd-1",
 			Kind: api.TimelineKindCommand,
@@ -1164,7 +1169,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 	})
 
 	t.Run("FailureNonZeroExit", func(t *testing.T) {
-		render := renderComponent(t, 100)
+		render := renderComponent(t, testStore(t), 100)
 		entry := api.TimelineEntry{
 			ID:   "cmd-2",
 			Kind: api.TimelineKindCommand,
@@ -1186,7 +1191,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 	})
 
 	t.Run("NonZeroExitEmptyOutput", func(t *testing.T) {
-		render := renderComponent(t, 100)
+		render := renderComponent(t, testStore(t), 100)
 		entry := api.TimelineEntry{
 			ID:   "cmd-3",
 			Kind: api.TimelineKindCommand,
@@ -1209,7 +1214,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 }
 
 func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 	msg := store.Message{
 		ID:   "user-with-atts",
 		Role: api.RoleUser,

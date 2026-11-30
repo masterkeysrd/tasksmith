@@ -10,10 +10,9 @@ import (
 )
 
 func TestTranscriptBasic(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
-	state := GetTranscript()
+	state := st.GetTranscript()
 	if state.Epoch != 0 || state.Items != nil {
 		t.Fatalf("expected initial state Epoch=0, Items=nil, got Epoch=%d, Items=%v", state.Epoch, state.Items)
 	}
@@ -24,9 +23,9 @@ func TestTranscriptBasic(t *testing.T) {
 		Thinking:  "medium",
 		Workspace: "/test/ws",
 	}
-	AppendHeader(headerData)
+	st.AppendHeader(headerData)
 
-	state = GetTranscript()
+	state = st.GetTranscript()
 	if state.Items == nil || len(*state.Items) != 1 {
 		t.Fatalf("expected 1 item, got %v", state.Items)
 	}
@@ -41,17 +40,16 @@ func TestTranscriptBasic(t *testing.T) {
 	}
 
 	// Appending header again should be deduplicated
-	AppendHeader(headerData)
+	st.AppendHeader(headerData)
 
-	state = GetTranscript()
+	state = st.GetTranscript()
 	if len(*state.Items) != 1 {
 		t.Fatalf("expected duplicate header to be skipped, got %d items", len(*state.Items))
 	}
 }
 
 func TestTranscriptAppendTimelineEntry(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	// 1. In draft mode (!Frozen), timeline entries are appended without auto-prepended header
 	entry1 := api.TimelineEntry{
@@ -63,12 +61,12 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 		SessionID: "s-1",
 	}
 
-	AppendTimelineEntry(entry1)
-	AppendTimelineEntry(entry2)
+	st.AppendTimelineEntry(entry1)
+	st.AppendTimelineEntry(entry2)
 	// Duplicate of entry1
-	AppendTimelineEntry(entry1)
+	st.AppendTimelineEntry(entry1)
 
-	state := GetTranscript()
+	state := st.GetTranscript()
 	if state.Items == nil || len(*state.Items) != 2 {
 		t.Fatalf("expected 2 items in draft after deduplication, got %d", len(*state.Items))
 	}
@@ -78,12 +76,12 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 	}
 
 	// 2. In frozen mode, appending to an empty transcript auto-prepends header
-	ClearTranscript()
-	FreezeTranscript()
-	AppendTimelineEntry(entry1)
-	AppendTimelineEntry(entry2)
+	st.ClearTranscript()
+	st.FreezeTranscript()
+	st.AppendTimelineEntry(entry1)
+	st.AppendTimelineEntry(entry2)
 
-	state = GetTranscript()
+	state = st.GetTranscript()
 	if state.Items == nil || len(*state.Items) != 3 {
 		t.Fatalf("expected 3 items in frozen mode (header + 2 timeline), got %d", len(*state.Items))
 	}
@@ -98,16 +96,15 @@ func TestTranscriptAppendTimelineEntry(t *testing.T) {
 }
 
 func TestTranscriptNoticesErrorsCommands(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	// In draft mode (!Frozen), items are appended directly without prepending a header
-	AppendNotice("notice 1")
-	AppendNotice("notice 2")
-	AppendError("err title", "err msg")
-	AppendCommandOutput("/cmd", "output line")
+	st.AppendNotice("notice 1")
+	st.AppendNotice("notice 2")
+	st.AppendError("err title", "err msg")
+	st.AppendCommandOutput("/cmd", "output line")
 
-	state := GetTranscript()
+	state := st.GetTranscript()
 	if state.Items == nil || len(*state.Items) != 4 {
 		t.Fatalf("expected 4 items in draft mode, got %v", state.Items)
 	}
@@ -134,9 +131,9 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 	}
 
 	// FreezeTranscript transitions to Frozen and prepends snapshot Header
-	FreezeTranscript()
+	st.FreezeTranscript()
 
-	state = GetTranscript()
+	state = st.GetTranscript()
 	if !state.Frozen {
 		t.Fatal("expected transcript to be Frozen after FreezeTranscript")
 	}
@@ -151,17 +148,16 @@ func TestTranscriptNoticesErrorsCommands(t *testing.T) {
 }
 
 func TestTranscriptPointerImmutability(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
-	AppendNotice("item 1")
-	ptr1 := GetTranscript().Items
+	st.AppendNotice("item 1")
+	ptr1 := st.GetTranscript().Items
 
-	AppendNotice("item 2")
-	ptr2 := GetTranscript().Items
+	st.AppendNotice("item 2")
+	ptr2 := st.GetTranscript().Items
 
 	if ptr1 == ptr2 {
-		t.Fatal("expected Items pointer to change on append for kites.Use comparability")
+		t.Fatal("expected Items pointer to change on append")
 	}
 
 	if len(*ptr1) != 1 || len(*ptr2) != 2 {
@@ -170,12 +166,11 @@ func TestTranscriptPointerImmutability(t *testing.T) {
 }
 
 func TestTranscriptResetAndClear(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
-	AppendNotice("item 1")
+	st.AppendNotice("item 1")
 
-	initialState := GetTranscript()
+	initialState := st.GetTranscript()
 	if initialState.Epoch != 0 || len(*initialState.Items) != 1 {
 		t.Fatalf("unexpected initial state: %+v", initialState)
 	}
@@ -185,9 +180,9 @@ func TestTranscriptResetAndClear(t *testing.T) {
 		Kind: TranscriptKindNotice,
 		Data: NoticeData{Text: "init text"},
 	}
-	ResetTranscript(initItem)
+	st.ResetTranscript(initItem)
 
-	resetState := GetTranscript()
+	resetState := st.GetTranscript()
 	if resetState.Epoch != 1 {
 		t.Fatalf("expected Epoch=1, got %d", resetState.Epoch)
 	}
@@ -201,9 +196,9 @@ func TestTranscriptResetAndClear(t *testing.T) {
 	}
 
 	// Reset with empty items
-	ResetTranscript()
+	st.ResetTranscript()
 
-	emptyResetState := GetTranscript()
+	emptyResetState := st.GetTranscript()
 	if emptyResetState.Epoch != 2 {
 		t.Fatalf("expected Epoch=2, got %d", emptyResetState.Epoch)
 	}
@@ -213,57 +208,55 @@ func TestTranscriptResetAndClear(t *testing.T) {
 	}
 
 	// ClearTranscript resets Epoch to 0 and Items to nil
-	ClearTranscript()
+	st.ClearTranscript()
 
-	clearedState := GetTranscript()
+	clearedState := st.GetTranscript()
 	if clearedState.Epoch != 0 || clearedState.Frozen || clearedState.Items != nil {
 		t.Fatalf("expected cleared state Epoch=0, Frozen=false, Items=nil, got %+v", clearedState)
 	}
 }
 
 func TestResetToDraft(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	uiStore := testStore(t)
 
 	// 1. ResetToDraft from draft preserves Epoch and clears Items
-	AppendNotice("draft item")
+	uiStore.AppendNotice("draft item")
 
-	if GetTranscript().Epoch != 0 || len(*GetTranscript().Items) != 1 {
+	if uiStore.GetTranscript().Epoch != 0 || len(*uiStore.GetTranscript().Items) != 1 {
 		t.Fatalf("unexpected state before ResetToDraft")
 	}
-	ResetToDraft()
+	uiStore.ResetToDraft()
 
-	st := GetTranscript()
+	st := uiStore.GetTranscript()
 	if st.Epoch != 0 || st.Frozen || st.Items != nil {
 		t.Fatalf("expected Epoch=0, Frozen=false, Items=nil from draft ResetToDraft, got %+v", st)
 	}
 
 	// 2. ResetToDraft from frozen increments Epoch, sets Frozen=false and Items=nil
-	FreezeTranscript()
-	AppendNotice("frozen item")
+	uiStore.FreezeTranscript()
+	uiStore.AppendNotice("frozen item")
 
-	if !GetTranscript().Frozen {
+	if !uiStore.GetTranscript().Frozen {
 		t.Fatalf("expected Frozen=true")
 	}
-	ResetToDraft()
+	uiStore.ResetToDraft()
 
-	st = GetTranscript()
+	st = uiStore.GetTranscript()
 	if st.Epoch != 1 || st.Frozen || st.Items != nil {
 		t.Fatalf("expected Epoch=1, Frozen=false, Items=nil from frozen ResetToDraft, got %+v", st)
 	}
 }
 
 func TestResetForSessionSwitch(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	uiStore := testStore(t)
 
-	SetHeaderMeta("1.0.0", "/ws/switch")
-	SetModelInfo("switch-model", "high")
+	uiStore.SetHeaderMeta("1.0.0", "/ws/switch")
+	uiStore.SetModelInfo("switch-model", "high")
 
 	// 1. From draft mode: sets Frozen=true, Items=&[Header], preserves Epoch
-	ResetForSessionSwitch()
+	uiStore.ResetForSessionSwitch()
 
-	st := GetTranscript()
+	st := uiStore.GetTranscript()
 	if st.Epoch != 0 || !st.Frozen || st.Items == nil || len(*st.Items) != 1 {
 		t.Fatalf("expected Epoch=0, Frozen=true, 1 Header item, got %+v", st)
 	}
@@ -273,27 +266,26 @@ func TestResetForSessionSwitch(t *testing.T) {
 	}
 
 	// 2. From frozen mode: increments Epoch, sets Frozen=true, Items=&[Header]
-	ResetForSessionSwitch()
+	uiStore.ResetForSessionSwitch()
 
-	st = GetTranscript()
+	st = uiStore.GetTranscript()
 	if st.Epoch != 1 || !st.Frozen || st.Items == nil || len(*st.Items) != 1 {
 		t.Fatalf("expected Epoch=1, Frozen=true, 1 Header item, got %+v", st)
 	}
 }
 
 func TestHeaderMetaAndCurrentHeaderData(t *testing.T) {
-	ResetApp()
-	defer ResetApp()
+	st := testStore(t)
 
-	SetHeaderMeta("v1.2.3", "/workspace/test")
-	SetModelInfo("test-model", "high")
-	SetWorkspaceWarnings(
+	st.SetHeaderMeta("v1.2.3", "/workspace/test")
+	st.SetModelInfo("test-model", "high")
+	st.SetWorkspaceWarnings(
 		[]string{"routine diagnostic", "sandbox warning 1", "sandbox warning 2"},
 		"sandbox warning 1",
 		"sandbox warning 2",
 	)
 
-	hd := CurrentHeaderData()
+	hd := st.CurrentHeaderData()
 	if hd.Version != "v1.2.3" || hd.Workspace != "/workspace/test" || hd.Model != "test-model" ||
 		hd.Thinking != "high" {
 		t.Fatalf("unexpected CurrentHeaderData: %+v", hd)
@@ -304,9 +296,9 @@ func TestHeaderMetaAndCurrentHeaderData(t *testing.T) {
 	}
 
 	// ResetApp should preserve warnings, version, and workspace
-	ResetApp()
+	st.ResetApp()
 
-	hd = CurrentHeaderData()
+	hd = st.CurrentHeaderData()
 	if hd.Version != "v1.2.3" || hd.Workspace != "/workspace/test" {
 		t.Fatalf("expected Version and Workspace to be preserved, got %+v", hd)
 	}
@@ -316,21 +308,20 @@ func TestHeaderMetaAndCurrentHeaderData(t *testing.T) {
 	}
 
 	// Clearing warnings
-	SetWorkspaceWarnings(nil)
+	st.SetWorkspaceWarnings(nil)
 
-	hd = CurrentHeaderData()
+	hd = st.CurrentHeaderData()
 	if len(hd.Warnings) != 0 {
 		t.Fatalf("expected Warnings to be empty after SetWorkspaceWarnings(nil), got: %v", hd.Warnings)
 	}
 }
 
 func TestUseHeaderData(t *testing.T) {
-	ResetApp()
-	defer ResetApp()
+	st := testStore(t)
 
-	SetHeaderMeta("v1.0.0", "/ws")
-	SetModelInfo("model-a", "low")
-	SetWorkspaceWarnings(nil)
+	st.SetHeaderMeta("v1.0.0", "/ws")
+	st.SetModelInfo("model-a", "low")
+	st.SetWorkspaceWarnings(nil)
 
 	var lastHeader HeaderData
 	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
@@ -339,7 +330,7 @@ func TestUseHeaderData(t *testing.T) {
 	})
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(Comp())
+	env.Render(Provider(st, Comp()))
 
 	if lastHeader.Version != "v1.0.0" {
 		t.Fatalf("expected rendered header version v1.0.0, got %q", lastHeader.Version)
@@ -351,14 +342,14 @@ func TestUseHeaderData(t *testing.T) {
 
 	// Update warnings reactively: publishing store state marks the component
 	// dirty, and the next flushed frame re-renders it.
-	SetWorkspaceWarnings([]string{"routine diagnostic"})
+	st.SetWorkspaceWarnings([]string{"routine diagnostic"})
 	env.Flush()
 
 	if len(lastHeader.Warnings) != 0 {
 		t.Fatalf("routine diagnostic appeared in live header: %v", lastHeader.Warnings)
 	}
-	SetWorkspaceWarnings([]string{"routine diagnostic", "dyn warning"}, "dyn warning")
-	t.Cleanup(func() { SetWorkspaceWarnings(nil) })
+	st.SetWorkspaceWarnings([]string{"routine diagnostic", "dyn warning"}, "dyn warning")
+	t.Cleanup(func() { st.SetWorkspaceWarnings(nil) })
 	env.Flush()
 
 	if len(lastHeader.Warnings) != 1 || lastHeader.Warnings[0] != "dyn warning" {
@@ -367,16 +358,15 @@ func TestUseHeaderData(t *testing.T) {
 }
 
 func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
-	SetHeaderMeta("v1.0.0", "/workspace/auto-header")
-	SetModelInfo("auto-model", "medium")
+	st.SetHeaderMeta("v1.0.0", "/workspace/auto-header")
+	st.SetModelInfo("auto-model", "medium")
 
 	// In draft mode (!Frozen), appending a notice does NOT auto-prepend a header
-	AppendNotice("hello world")
+	st.AppendNotice("hello world")
 
-	s := GetTranscript()
+	s := st.GetTranscript()
 	if s.Items == nil || len(*s.Items) != 1 {
 		t.Fatalf("expected 1 item in draft mode, got %v", s.Items)
 	}
@@ -386,11 +376,11 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 	}
 
 	// In frozen mode, appending to an empty transcript auto-prepends the snapshot header
-	ClearTranscript()
-	FreezeTranscript()
-	AppendNotice("hello world")
+	st.ClearTranscript()
+	st.FreezeTranscript()
+	st.AppendNotice("hello world")
 
-	s = GetTranscript()
+	s = st.GetTranscript()
 	if s.Items == nil || len(*s.Items) != 2 {
 		t.Fatalf("expected 2 items in frozen mode (header + notice), got %v", s.Items)
 	}
@@ -415,38 +405,37 @@ func TestAppendTranscriptAutoPrependsHeader(t *testing.T) {
 	}
 
 	// Appending another item should NOT prepend another header
-	AppendNotice("second line")
+	st.AppendNotice("second line")
 
-	s = GetTranscript()
+	s = st.GetTranscript()
 	if len(*s.Items) != 3 {
 		t.Fatalf("expected 3 items after second append, got %d", len(*s.Items))
 	}
 }
 
 func TestClearScreen(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
-	SetHeaderMeta("1.0", "/ws")
+	st.SetHeaderMeta("1.0", "/ws")
 
 	// 1. Empty transcript: ClearScreen should be a no-op
-	ClearScreen()
+	st.ClearScreen()
 
-	s := GetTranscript()
+	s := st.GetTranscript()
 	if s.Epoch != 0 || s.Items != nil {
 		t.Fatalf("expected Epoch=0 and nil items on empty ClearScreen, got Epoch=%d, items=%v", s.Epoch, s.Items)
 	}
 
 	// 2. Draft transcript (!Frozen): ClearScreen resets Items to nil without incrementing Epoch
-	AppendNotice("draft notice 1")
-	AppendNotice("draft notice 2")
+	st.AppendNotice("draft notice 1")
+	st.AppendNotice("draft notice 2")
 
-	if len(*GetTranscript().Items) != 2 {
+	if len(*st.GetTranscript().Items) != 2 {
 		t.Fatalf("expected 2 draft notices before clear")
 	}
-	ClearScreen()
+	st.ClearScreen()
 
-	s = GetTranscript()
+	s = st.GetTranscript()
 	if s.Epoch != 0 {
 		t.Fatalf("expected Epoch=0 after ClearScreen on draft transcript, got %d", s.Epoch)
 	}
@@ -456,15 +445,15 @@ func TestClearScreen(t *testing.T) {
 	}
 
 	// 3. Frozen transcript: ClearScreen increments Epoch and resets Items to &[Header]
-	FreezeTranscript()
-	AppendNotice("frozen notice")
+	st.FreezeTranscript()
+	st.AppendNotice("frozen notice")
 
-	if len(*GetTranscript().Items) != 2 {
+	if len(*st.GetTranscript().Items) != 2 {
 		t.Fatalf("expected 2 items (header + notice) before clear in frozen mode")
 	}
-	ClearScreen()
+	st.ClearScreen()
 
-	s = GetTranscript()
+	s = st.GetTranscript()
 	if s.Epoch != 1 {
 		t.Fatalf("expected Epoch=1 after ClearScreen on dirty frozen transcript, got %d", s.Epoch)
 	}
@@ -474,17 +463,16 @@ func TestClearScreen(t *testing.T) {
 	}
 
 	// 4. Clean frozen transcript (already &[Header]): ClearScreen is a no-op
-	ClearScreen()
+	st.ClearScreen()
 
-	s = GetTranscript()
+	s = st.GetTranscript()
 	if s.Epoch != 1 {
 		t.Fatalf("expected Epoch to remain 1 after ClearScreen on clean frozen transcript, got %d", s.Epoch)
 	}
 }
 
 func TestUseTranscript(t *testing.T) {
-	ClearTranscript()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	var renderedEpoch int
 	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
@@ -496,13 +484,13 @@ func TestUseTranscript(t *testing.T) {
 	})
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(Comp())
+	env.Render(Provider(st, Comp()))
 
 	if renderedEpoch != 0 {
 		t.Fatalf("expected renderedEpoch 0, got %d", renderedEpoch)
 	}
 
-	ResetTranscript()
+	st.ResetTranscript()
 	env.Flush()
 
 	if renderedEpoch != 1 {

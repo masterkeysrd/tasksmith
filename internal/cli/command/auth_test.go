@@ -40,7 +40,7 @@ type authFixture struct {
 	statusIdx int
 }
 
-func newAuthFixture(t *testing.T, f *authFixture) {
+func newAuthFixture(t *testing.T, st *store.Store, f *authFixture) {
 	t.Helper()
 
 	c, err := client.New(
@@ -51,17 +51,10 @@ func newAuthFixture(t *testing.T, f *authFixture) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	store.InitSession(context.Background(), c, store.InitSessionOptions{})
-	store.SetDaemonStatus(store.DaemonConnected)
-	t.Cleanup(func() {
-		authBackground.Wait()
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearSlot()
-		store.ResetStream()
-		store.ResetTranscript()
-	})
-	store.SetClient(c)
+	st.InitSession(context.Background(), c, store.InitSessionOptions{})
+	st.SetDaemonStatus(store.DaemonConnected)
+	t.Cleanup(authBackground.Wait)
+	st.SetClient(c)
 }
 
 func (f *authFixture) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -195,7 +188,9 @@ func stubAuthBrowser(t *testing.T) *[]string {
 }
 
 func TestLoginCommandRegistration(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 
 	cmd, ok := r.Lookup("login")
 	if !ok {
@@ -215,14 +210,16 @@ func TestLoginCommandRegistration(t *testing.T) {
 }
 
 func TestLoginProviderCompletionDescriptions(t *testing.T) {
-	newAuthFixture(t, &authFixture{listBody: []api.ProviderSummary{
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{listBody: []api.ProviderSummary{
 		{Name: "claudecode", DisplayName: "claudecode", AuthType: "oauth2"},
 		{Name: "github-copilot", AuthType: "oauth2"},
 		{Name: "codex", AuthType: "oauth2"},
 		{Name: "openai", AuthType: "bearer"},
 	}})
 
-	candidates, err := NewRegistry().completeOAuthProviders(t.Context(), autocomplete.Request{})
+	candidates, err := NewRegistry(st).completeOAuthProviders(t.Context(), autocomplete.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,22 +239,24 @@ func TestLoginProviderCompletionDescriptions(t *testing.T) {
 }
 
 func TestLoginEnqueuesAuthScreen(t *testing.T) {
-	newAuthFixture(t, &authFixture{})
-	store.ClearSlot()
+	st := testStore(t)
 
-	if err := NewRegistry().handleLogin([]string{"antigravity"}); err != nil {
+	newAuthFixture(t, st, &authFixture{})
+
+	if err := NewRegistry(st).handleLogin([]string{"antigravity"}); err != nil {
 		t.Fatalf("/login: %v", err)
 	}
 
-	slot := store.GetSlot()
+	slot := st.GetSlot()
 	if slot.Active == nil {
 		t.Fatal("/login did not enqueue the sign-in screen")
 	}
-	store.ClearSlot()
 }
 
 func TestProviderAuthStartReportsTheURL(t *testing.T) {
-	newAuthFixture(t, &authFixture{
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{
 		startBody: api.ProviderAuthResponse{
 			Provider: "antigravity",
 			AuthURL:  "https://authorize.example/x",
@@ -266,7 +265,7 @@ func TestProviderAuthStartReportsTheURL(t *testing.T) {
 	})
 	opened := stubAuthBrowser(t)
 
-	outcome := providerAuthStart(store.Default(), context.Background(), "antigravity")
+	outcome := providerAuthStart(st, context.Background(), "antigravity")
 	if outcome.settled || outcome.authURL != "https://authorize.example/x" {
 		t.Fatalf("start outcome = %+v, want the URL and an unsettled flow", outcome)
 	}
@@ -277,16 +276,20 @@ func TestProviderAuthStartReportsTheURL(t *testing.T) {
 }
 
 func TestProviderAuthStartFailureSettles(t *testing.T) {
-	newAuthFixture(t, &authFixture{startErr: "oauth not supported for provider \"ghost\""})
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{startErr: "oauth not supported for provider \"ghost\""})
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(store.Default(), context.Background(), "ghost")
+	outcome := providerAuthStart(st, context.Background(), "ghost")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "oauth not supported") {
 		t.Fatalf("start outcome = %+v, want a settled failure with the daemon's reason", outcome)
 	}
 }
 
 func TestProviderAuthStartResolvesSoleOAuthProvider(t *testing.T) {
+	st := testStore(t)
+
 	f := &authFixture{
 		listBody: []api.ProviderSummary{
 			{Name: "anthropic", AuthType: "api_key"},
@@ -298,17 +301,19 @@ func TestProviderAuthStartResolvesSoleOAuthProvider(t *testing.T) {
 			Status:   "authorizing",
 		},
 	}
-	newAuthFixture(t, f)
+	newAuthFixture(t, st, f)
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(store.Default(), context.Background(), "")
+	outcome := providerAuthStart(st, context.Background(), "")
 	if outcome.settled || outcome.provider != "antigravity" {
 		t.Fatalf("start outcome = %+v, want the sole OAuth preset resolved", outcome)
 	}
 }
 
 func TestProviderAuthStartWithoutSoleProvider(t *testing.T) {
-	newAuthFixture(t, &authFixture{
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{
 		listBody: []api.ProviderSummary{
 			{Name: "one", AuthType: "oauth2"},
 			{Name: "two", AuthType: "oauth2"},
@@ -316,7 +321,7 @@ func TestProviderAuthStartWithoutSoleProvider(t *testing.T) {
 	})
 	stubAuthBrowser(t)
 
-	outcome := providerAuthStart(store.Default(), context.Background(), "")
+	outcome := providerAuthStart(st, context.Background(), "")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "multiple OAuth providers") {
 		t.Fatalf("start outcome = %+v, want the ambiguity explained", outcome)
 	}
@@ -353,9 +358,10 @@ func TestProviderAuthCheckMapsStatuses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			newAuthFixture(t, &authFixture{statuses: tt.statuses})
+			st := testStore(t)
+			newAuthFixture(t, st, &authFixture{statuses: tt.statuses})
 
-			outcome := providerAuthCheck(store.Default(), context.Background(), "p")
+			outcome := providerAuthCheck(st, context.Background(), "p")
 			if outcome.settled != tt.wantSettled || outcome.failed != tt.wantFailed {
 				t.Fatalf("outcome = %+v, want settled=%t failed=%t", outcome, tt.wantSettled, tt.wantFailed)
 			}
@@ -368,12 +374,14 @@ func TestProviderAuthCheckMapsStatuses(t *testing.T) {
 }
 
 func TestProviderAuthSubmitPostsTheCallback(t *testing.T) {
+	st := testStore(t)
+
 	f := &authFixture{
 		callbackBody: api.ProviderAuthResponse{Provider: "p", Status: "authenticated", Account: "pasted@example.com"},
 	}
-	newAuthFixture(t, f)
+	newAuthFixture(t, st, f)
 
-	outcome := providerAuthSubmit(store.Default(), context.Background(), "p", "http://localhost:1/cb?code=abc")
+	outcome := providerAuthSubmit(st, context.Background(), "p", "http://localhost:1/cb?code=abc")
 	if !outcome.settled || outcome.failed {
 		t.Fatalf("submit outcome = %+v, want a settled success", outcome)
 	}
@@ -385,29 +393,32 @@ func TestProviderAuthSubmitPostsTheCallback(t *testing.T) {
 }
 
 func TestProviderAuthSubmitRejectionSettlesAsFailure(t *testing.T) {
-	f := &authFixture{callbackErr: "no provider auth flow in progress"}
-	newAuthFixture(t, f)
+	st := testStore(t)
 
-	outcome := providerAuthSubmit(store.Default(), context.Background(), "p", "code=abc")
+	f := &authFixture{callbackErr: "no provider auth flow in progress"}
+	newAuthFixture(t, st, f)
+
+	outcome := providerAuthSubmit(st, context.Background(), "p", "code=abc")
 	if !outcome.settled || !outcome.failed || !strings.Contains(outcome.message, "Could not use that callback URL") {
 		t.Fatalf("submit outcome = %+v, want a settled rejection", outcome)
 	}
 }
 
 func TestProviderAuthScreenRendersTheFlow(t *testing.T) {
+	st := testStore(t)
+
 	const authURL = "https://authorize.example/long/authorization/page?state=abc"
-	newAuthFixture(t, &authFixture{
+	newAuthFixture(t, st, &authFixture{
 		startBody: api.ProviderAuthResponse{Provider: "antigravity", AuthURL: authURL, Status: "authorizing"},
 		statuses:  []api.ProviderAuthResponse{{Provider: "antigravity", Status: "authorizing"}},
 	})
 	stubAuthBrowser(t)
-	store.ClearSlot()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView.Props(providerAuthViewProps{
+	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-render",
 		provider: "antigravity",
-	}))
+	})))
 
 	out, ok := waitForRender(t, env.Environment, authURL)
 	if !ok {
@@ -436,34 +447,36 @@ func TestProviderAuthScreenRendersTheFlow(t *testing.T) {
 }
 
 func TestProviderAuthScreenWaitsForTheURL(t *testing.T) {
-	newAuthFixture(t, &authFixture{startDelay: 2 * time.Second})
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{startDelay: 2 * time.Second})
 	stubAuthBrowser(t)
-	store.ClearSlot()
 
 	env := testutils.NewEnv(t, 100, 30)
 
-	out := env.Render(providerAuthView.Props(providerAuthViewProps{
+	out := env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-wait",
 		provider: "antigravity",
-	}))
+	})))
 	if !strings.Contains(out, "Waiting for the authorization URL…") {
 		t.Fatalf("expected the waiting notice, got:\n%s", out)
 	}
 }
 
 func TestProviderAuthScreenWaitsForChatGPTBrowser(t *testing.T) {
-	newAuthFixture(t, &authFixture{
+	st := testStore(t)
+
+	newAuthFixture(t, st, &authFixture{
 		startBody: api.ProviderAuthResponse{Provider: "codex", Status: "authorizing"},
 		statuses:  []api.ProviderAuthResponse{{Provider: "codex", Status: "authorizing"}},
 	})
 	opened := stubAuthBrowser(t)
-	store.ClearSlot()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView.Props(providerAuthViewProps{
+	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-chatgpt",
 		provider: "codex",
-	}))
+	})))
 
 	out, ok := waitForRender(t, env.Environment, "Continue sign-in in the browser on the daemon host.")
 	if !ok || strings.Contains(out, "Submit pasted URL") || strings.Contains(out, "Copy URL") {
@@ -476,6 +489,8 @@ func TestProviderAuthScreenWaitsForChatGPTBrowser(t *testing.T) {
 }
 
 func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
+	st := testStore(t)
+
 	f := &authFixture{
 		startBody: api.ProviderAuthResponse{
 			Provider: "antigravity",
@@ -489,16 +504,15 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 			Account:  "pasted@example.com",
 		},
 	}
-	newAuthFixture(t, f)
+	newAuthFixture(t, st, f)
 	stubAuthBrowser(t)
-	store.ClearSlot()
-	store.ClearTranscript()
+	st.ClearTranscript()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(providerAuthView.Props(providerAuthViewProps{
+	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-submit",
 		provider: "antigravity",
-	}))
+	})))
 
 	if _, ok := waitForRender(t, env.Environment, "https://authorize.example/x"); !ok {
 		t.Fatalf("the authorization URL never reached the screen:\n%s", env.DumpText())

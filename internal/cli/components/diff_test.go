@@ -6,7 +6,7 @@ import (
 )
 
 func TestDiffView(t *testing.T) {
-	render := renderComponent(t, 80)
+	render := renderComponent(t, testStore(t), 80)
 
 	// Empty diff renders empty
 	gotEmpty := render(DiffView(DiffProps{Text: ""}))

@@ -4,11 +4,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestTimelineEventForked(t *testing.T) {
+	st := testStore(t)
+
 	fromEntry := api.TimelineEntry{
 		ID:   "tl-fork-1",
 		Kind: api.TimelineKindForked,
@@ -19,7 +23,7 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text := testutils.Render(t, TimelineEvent(fromEntry), 80, 24)
+	text := testutils.Render(t, store.Provider(st, TimelineEvent(fromEntry)), 80, 24)
 	if !strings.Contains(text, `Forked from "Refactor parser"`) {
 		t.Fatalf("expected forked_from notice text, got:\n%s", text)
 	}
@@ -34,7 +38,7 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text = testutils.Render(t, TimelineEvent(intoEntry), 80, 24)
+	text = testutils.Render(t, store.Provider(st, TimelineEvent(intoEntry)), 80, 24)
 	if !strings.Contains(text, `Forked into "Refactor parser (fork)"`) {
 		t.Fatalf("expected forked_into notice text, got:\n%s", text)
 	}
@@ -48,15 +52,15 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text = testutils.Render(t, TimelineEvent(untitled), 80, 24)
+	text = testutils.Render(t, store.Provider(st, TimelineEvent(untitled)), 80, 24)
 	if !strings.Contains(text, "Forked into a new session") {
 		t.Fatalf("expected untitled fork fallback text, got:\n%s", text)
 	}
 
-	empty := testutils.Render(t, TimelineEvent(api.TimelineEntry{
+	empty := testutils.Render(t, store.Provider(st, TimelineEvent(api.TimelineEntry{
 		ID:   "tl-fork-4",
 		Kind: api.TimelineKindForked,
-	}), 80, 24)
+	})), 80, 24)
 	if strings.TrimSpace(empty) != "" {
 		t.Fatalf("expected empty render for payload-less fork entry, got:\n%s", empty)
 	}

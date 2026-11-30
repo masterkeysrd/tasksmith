@@ -102,7 +102,7 @@ func TestToolSearchToolWidget(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			render := renderComponent(t, 100)
+			render := renderComponent(t, testStore(t), 100)
 			got := render(MessageTool(MessageToolProps{Tool: tc.tool}))
 
 			lines := strings.Split(got, "\n")
@@ -125,7 +125,7 @@ func TestToolSearchToolWidget(t *testing.T) {
 }
 
 func TestToolSearchToolWidgetNarrow(t *testing.T) {
-	render := renderComponent(t, 30)
+	render := renderComponent(t, testStore(t), 30)
 	tool := store.ToolPart{
 		Call: &api.ToolCall{Name: "tool_search", Args: map[string]any{"query": "render a long list of matches"}},
 		Response: &api.Message{
@@ -145,7 +145,7 @@ func TestToolSearchToolWidgetNarrow(t *testing.T) {
 }
 
 func TestToolSearchToolInTranscript(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 	tool := &store.ToolPart{
 		Call:     &api.ToolCall{Name: "tool_search", Args: map[string]any{"query": "search the web"}},
 		Response: &api.Message{Name: "tool_search", StructuredContent: []byte(`{"tools":["web_fetch"]}`)},

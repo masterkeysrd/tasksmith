@@ -25,7 +25,9 @@ func (m *mockDaemonRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func TestDaemonCommandRegistration(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 
 	cmd, ok := r.Lookup("daemon")
 	if !ok || cmd.Name != "daemon" {
@@ -65,17 +67,9 @@ func TestDaemonCompleter(t *testing.T) {
 }
 
 func TestDaemonSubcommands(t *testing.T) {
-	store.ClearSlot()
-	store.ClearTranscript()
-	store.ResetApp()
-	store.ResetSession()
+	st := testStore(t)
 
-	defer store.ClearSlot()
-	defer store.ClearTranscript()
-	defer store.ResetApp()
-	defer store.ResetSession()
-
-	r := NewRegistry()
+	r := NewRegistry(st)
 
 	// 1. Unknown subcommand
 	err := r.Execute("/daemon bogus")
@@ -84,56 +78,56 @@ func TestDaemonSubcommands(t *testing.T) {
 	}
 
 	// 2. /daemon (status) enqueues slot
-	store.ClearSlot()
+	st.ClearSlot()
 
 	if err := r.Execute("/daemon"); err != nil {
 		t.Fatalf("Execute /daemon: %v", err)
 	}
 
-	if store.GetSlot().Active == nil {
+	if st.GetSlot().Active == nil {
 		t.Fatal("expected /daemon to open slot")
 	}
 
 	// 3. /daemon status enqueues slot
-	store.ClearSlot()
+	st.ClearSlot()
 
 	if err := r.Execute("/daemon status"); err != nil {
 		t.Fatalf("Execute /daemon status: %v", err)
 	}
 
-	if store.GetSlot().Active == nil {
+	if st.GetSlot().Active == nil {
 		t.Fatal("expected /daemon status to open slot")
 	}
 
 	// 4. /daemon restart
-	store.ClearTranscript()
+	st.ClearTranscript()
 
 	if err := r.Execute("/daemon restart"); err != nil {
 		t.Fatalf("Execute /daemon restart: %v", err)
 	}
 	deadline := time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
-		items := store.GetTranscript().Items
+		items := st.GetTranscript().Items
 		if items != nil && len(*items) >= 2 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	items := store.GetTranscript().Items
+	items := st.GetTranscript().Items
 	if items == nil || len(*items) < 2 {
 		t.Fatal("expected transcript items after /daemon restart")
 	}
 
 	// 5. /daemon start
-	store.ClearTranscript()
+	st.ClearTranscript()
 
 	if err := r.Execute("/daemon start"); err != nil {
 		t.Fatalf("Execute /daemon start: %v", err)
 	}
 	deadline = time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
-		items = store.GetTranscript().Items
+		items = st.GetTranscript().Items
 		if items != nil && len(*items) >= 2 {
 			break
 		}
@@ -145,14 +139,14 @@ func TestDaemonSubcommands(t *testing.T) {
 	}
 
 	// 6. /daemon stop
-	store.ClearTranscript()
+	st.ClearTranscript()
 
 	if err := r.Execute("/daemon stop"); err != nil {
 		t.Fatalf("Execute /daemon stop: %v", err)
 	}
 	deadline = time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
-		items = store.GetTranscript().Items
+		items = st.GetTranscript().Items
 		if items != nil && len(*items) > 0 {
 			break
 		}
@@ -165,16 +159,12 @@ func TestDaemonSubcommands(t *testing.T) {
 }
 
 func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
-	store.ResetApp()
-	store.ClearSlot()
-
-	defer store.ResetApp()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	// 1. Disconnected state
-	store.SetDaemonStatus(store.DaemonDisconnected)
+	st.SetDaemonStatus(store.DaemonDisconnected)
 
-	out := renderTestNode(t, DaemonBrowser("slot-1"))
+	out := renderTestNode(t, st, DaemonBrowser("slot-1"))
 	if !strings.Contains(out, "Brain Daemon") {
 		t.Fatalf("expected Brain Daemon title, got:\n%s", out)
 	}
@@ -192,9 +182,9 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 	}
 
 	// 2. Restarting state
-	store.SetDaemonStatus(store.DaemonRestarting)
+	st.SetDaemonStatus(store.DaemonRestarting)
 
-	out = renderTestNode(t, DaemonBrowser("slot-2"))
+	out = renderTestNode(t, st, DaemonBrowser("slot-2"))
 	if !strings.Contains(out, "↻ Restarting...") {
 		t.Fatalf("expected ↻ Restarting... status, got:\n%s", out)
 	}
@@ -209,13 +199,7 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 }
 
 func TestDaemonBrowserRenderingRunning(t *testing.T) {
-	store.ResetApp()
-	store.ResetSession()
-	store.ClearSlot()
-
-	defer store.ResetApp()
-	defer store.ResetSession()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	rt := &mockDaemonRoundTripper{
 		handler: func(req *http.Request) (*http.Response, error) {
@@ -247,10 +231,10 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	store.InitSession(context.Background(), c, store.InitSessionOptions{})
-	store.SetDaemonStatus(store.DaemonConnected)
+	st.InitSession(context.Background(), c, store.InitSessionOptions{})
+	st.SetDaemonStatus(store.DaemonConnected)
 
-	app := testutils.NewApp(t, DaemonBrowser("slot-3"), 100, 40)
+	app := testutils.NewApp(t, store.Provider(st, DaemonBrowser("slot-3")), 100, 40)
 
 	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "4242") })
 	if !strings.Contains(out, "Brain Daemon") {
@@ -283,23 +267,19 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 }
 
 func TestDaemonBrowserKeybindingsClose(t *testing.T) {
-	store.ResetApp()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetApp()
-	defer store.ClearSlot()
-
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "slot-close-test",
 		Kind: store.SlotKindPicker,
 		Data: DaemonBrowser,
 	})
 
-	if store.GetSlot().Active == nil {
+	if st.GetSlot().Active == nil {
 		t.Fatal("expected slot active")
 	}
 
-	inst := testutils.NewApp(t, DaemonBrowser("slot-close-test"), 100, 24)
+	inst := testutils.NewApp(t, store.Provider(st, DaemonBrowser("slot-close-test")), 100, 24)
 	b := inst.Backend
 
 	if !strings.Contains(testutils.SurfaceTextKeepBlanks(b), "Brain Daemon") {
@@ -309,7 +289,7 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyEscape}})
 	inst.Frame()
 
-	if store.GetSlot().Active != nil {
+	if st.GetSlot().Active != nil {
 		t.Fatal("expected slot removed after Escape")
 	}
 }

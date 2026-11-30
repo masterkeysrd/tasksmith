@@ -23,8 +23,20 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
+func TestNewRegistryRequiresStore(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected NewRegistry(nil) to panic")
+		}
+	}()
+
+	_ = NewRegistry(nil)
+}
+
 func TestRegistryBuiltinsAndLookup(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 
 	cmds := []string{
 		"help",
@@ -86,31 +98,29 @@ func TestRegistryBuiltinsAndLookup(t *testing.T) {
 }
 
 func TestCommandExecute(t *testing.T) {
-	r := NewRegistry()
-
 	t.Run("exit", func(t *testing.T) {
-		store.ResetApp()
-		defer store.ResetApp()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/exit"); err != nil {
 			t.Fatalf("Execute /exit: %v", err)
 		}
 
-		if !store.GetApp().ExitRequested {
+		if !st.GetApp().ExitRequested {
 			t.Errorf("expected ExitRequested=true")
 		}
 	})
 
 	t.Run("mode with arg", func(t *testing.T) {
-		store.ResetSession()
-		defer store.ResetSession()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/mode auto"); err != nil {
 			t.Fatalf("Execute /mode auto: %v", err)
 		}
 
-		if store.GetSession().Config.Mode != api.ModeAuto {
-			t.Errorf("expected mode to be auto, got %q", store.GetSession().Config.Mode)
+		if st.GetSession().Config.Mode != api.ModeAuto {
+			t.Errorf("expected mode to be auto, got %q", st.GetSession().Config.Mode)
 		}
 
 		// Invalid mode returns error
@@ -120,251 +130,234 @@ func TestCommandExecute(t *testing.T) {
 	})
 
 	t.Run("plan without prompt switches mode", func(t *testing.T) {
-		store.ResetSession()
-		defer store.ResetSession()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/plan"); err != nil {
 			t.Fatalf("Execute /plan: %v", err)
 		}
 
-		if store.GetSession().Config.Mode != api.ModePlan {
-			t.Errorf("expected mode to be plan, got %q", store.GetSession().Config.Mode)
+		if st.GetSession().Config.Mode != api.ModePlan {
+			t.Errorf("expected mode to be plan, got %q", st.GetSession().Config.Mode)
 		}
 	})
 
 	t.Run("plan with prompt switches mode and sends", func(t *testing.T) {
-		store.ResetSession()
-		store.ResetTranscript()
-
-		defer store.ResetSession()
-		defer store.ResetTranscript()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/plan design auth middleware"); err != nil {
 			t.Fatalf("Execute /plan <prompt>: %v", err)
 		}
 
-		if store.GetSession().Config.Mode != api.ModePlan {
-			t.Errorf("expected mode to be plan, got %q", store.GetSession().Config.Mode)
+		if st.GetSession().Config.Mode != api.ModePlan {
+			t.Errorf("expected mode to be plan, got %q", st.GetSession().Config.Mode)
 		}
 
-		items := store.GetTranscript().Items
+		items := st.GetTranscript().Items
 		if items == nil || len(*items) == 0 {
 			t.Fatalf("expected pending user prompt in transcript after /plan <prompt>")
 		}
 	})
 
 	t.Run("help enqueues slot", func(t *testing.T) {
-		store.ClearSlot()
-		defer store.ClearSlot()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/help"); err != nil {
 			t.Fatalf("Execute /help: %v", err)
 		}
 
-		if store.GetSlot().Active == nil {
+		if st.GetSlot().Active == nil {
 			t.Fatalf("expected slot to be enqueued for /help")
 		}
 	})
 
 	t.Run("permissions", func(t *testing.T) {
-		store.ResetApp()
-		store.ClearSlot()
-
-		defer store.ResetApp()
-		defer store.ClearSlot()
-		defer store.ResetSession()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/permissions"); err != nil {
 			t.Fatalf("Execute /permissions without client: %v", err)
 		}
 
-		if store.GetSlot().Active != nil {
+		if st.GetSlot().Active != nil {
 			t.Errorf("expected no active slot when client is nil")
 		}
 
 		cli, _ := client.New("/tmp/dummy.sock")
-		store.SetClient(cli)
+		st.SetClient(cli)
 
 		if err := r.Execute("/permissions"); err != nil {
 			t.Fatalf("Execute /permissions: %v", err)
 		}
 
-		if store.GetSlot().Active == nil || store.GetSlot().Active.Kind != store.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /permissions, got %+v", store.GetSlot().Active)
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /permissions, got %+v", st.GetSlot().Active)
 		}
-		store.ClearSlot()
+		st.ClearSlot()
 
 		if err := r.Execute("/perm"); err != nil {
 			t.Fatalf("Execute /perm: %v", err)
 		}
 
-		if store.GetSlot().Active == nil || store.GetSlot().Active.Kind != store.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /perm, got %+v", store.GetSlot().Active)
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /perm, got %+v", st.GetSlot().Active)
 		}
-		store.ClearSlot()
+		st.ClearSlot()
 
 		if err := r.Execute("/perms"); err != nil {
 			t.Fatalf("Execute /perms: %v", err)
 		}
 
-		if store.GetSlot().Active == nil || store.GetSlot().Active.Kind != store.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /perms, got %+v", store.GetSlot().Active)
+		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != store.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /perms, got %+v", st.GetSlot().Active)
 		}
 	})
 
 	t.Run("new session", func(t *testing.T) {
-		store.ResetSession()
-		store.ClearTranscript()
+		st := testStore(t)
+		r := NewRegistry(st)
 
-		defer store.ResetSession()
-		defer store.ClearTranscript()
+		st.SetHeaderMeta("v1.0.0", "/ws")
+		st.SetModelInfo("test-model-1", "auto")
 
-		store.SetHeaderMeta("v1.0.0", "/ws")
-		store.SetModelInfo("test-model-1", "auto")
-
-		epoch0 := store.GetTranscript().Epoch
+		epoch0 := st.GetTranscript().Epoch
 
 		// 1. /new on clean transcript with same model should NOT increment epoch
 		if err := r.Execute("/new test-model-1"); err != nil {
 			t.Fatalf("Execute /new: %v", err)
 		}
 
-		if store.GetTranscript().Epoch != epoch0 {
+		if st.GetTranscript().Epoch != epoch0 {
 			t.Errorf(
 				"expected epoch to remain %d on clean transcript with same model, got %d",
 				epoch0,
-				store.GetTranscript().Epoch,
+				st.GetTranscript().Epoch,
 			)
 		}
 
-		if store.GetSession().Config.Model != "test-model-1" {
-			t.Errorf("expected model test-model-1, got %q", store.GetSession().Config.Model)
+		if st.GetSession().Config.Model != "test-model-1" {
+			t.Errorf("expected model test-model-1, got %q", st.GetSession().Config.Model)
 		}
 
 		// 2. /new on draft transcript clears items without incrementing epoch
-		store.AppendNotice("dirty notice")
+		st.AppendNotice("dirty notice")
 
 		if err := r.Execute("/new test-model-1"); err != nil {
 			t.Fatalf("Execute /new on draft transcript: %v", err)
 		}
 
-		if store.GetTranscript().Epoch != epoch0 {
-			t.Errorf("expected epoch to remain %d on draft transcript, got %d", epoch0, store.GetTranscript().Epoch)
+		if st.GetTranscript().Epoch != epoch0 {
+			t.Errorf("expected epoch to remain %d on draft transcript, got %d", epoch0, st.GetTranscript().Epoch)
 		}
 
-		if store.GetTranscript().Items != nil {
-			t.Errorf("expected nil items after /new in draft, got %v", store.GetTranscript().Items)
+		if st.GetTranscript().Items != nil {
+			t.Errorf("expected nil items after /new in draft, got %v", st.GetTranscript().Items)
 		}
 
 		// 3. /new on frozen transcript increments epoch and transitions to draft
-		store.FreezeTranscript()
-		store.AppendNotice("frozen notice")
-		epochFrozenBefore := store.GetTranscript().Epoch
+		st.FreezeTranscript()
+		st.AppendNotice("frozen notice")
+		epochFrozenBefore := st.GetTranscript().Epoch
 
 		if err := r.Execute("/new test-model-1"); err != nil {
 			t.Fatalf("Execute /new on frozen transcript: %v", err)
 		}
 
-		if store.GetTranscript().Epoch != epochFrozenBefore+1 {
+		if st.GetTranscript().Epoch != epochFrozenBefore+1 {
 			t.Errorf(
 				"expected epoch to increment on frozen transcript, was %d now %d",
 				epochFrozenBefore,
-				store.GetTranscript().Epoch,
+				st.GetTranscript().Epoch,
 			)
 		}
 
-		if store.GetTranscript().Frozen {
+		if st.GetTranscript().Frozen {
 			t.Errorf("expected Frozen=false after /new")
 		}
 
-		if store.GetTranscript().Items != nil {
-			t.Errorf("expected nil items after /new, got %v", store.GetTranscript().Items)
+		if st.GetTranscript().Items != nil {
+			t.Errorf("expected nil items after /new, got %v", st.GetTranscript().Items)
 		}
 
 		// 4. /new with different model updates live header without incrementing epoch
-		epoch1 := store.GetTranscript().Epoch
+		epoch1 := st.GetTranscript().Epoch
 
 		if err := r.Execute("/new diff-model"); err != nil {
 			t.Fatalf("Execute /new diff-model: %v", err)
 		}
 
-		if store.GetTranscript().Epoch != epoch1 {
-			t.Errorf("expected epoch to remain %d on clean transcript, got %d", epoch1, store.GetTranscript().Epoch)
+		if st.GetTranscript().Epoch != epoch1 {
+			t.Errorf("expected epoch to remain %d on clean transcript, got %d", epoch1, st.GetTranscript().Epoch)
 		}
 
-		if store.GetSession().Config.Model != "diff-model" {
-			t.Errorf("expected model diff-model, got %q", store.GetSession().Config.Model)
+		if st.GetSession().Config.Model != "diff-model" {
+			t.Errorf("expected model diff-model, got %q", st.GetSession().Config.Model)
 		}
 
-		if store.CurrentHeaderData().Model != "default" {
-			t.Errorf("expected unresolved model to remain default, got %q", store.CurrentHeaderData().Model)
+		if st.CurrentHeaderData().Model != "default" {
+			t.Errorf("expected unresolved model to remain default, got %q", st.CurrentHeaderData().Model)
 		}
 	})
 
 	t.Run("tasks command", func(t *testing.T) {
-		store.ResetSession()
-		store.ClearSlot()
-
-		defer store.ResetSession()
-		defer store.ClearSlot()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		// Always enqueues slot
 		if err := r.Execute("/tasks"); err != nil {
 			t.Fatalf("Execute /tasks: %v", err)
 		}
 
-		if slot := store.GetSlot().Active; slot == nil || slot.Kind != store.SlotKindPicker {
+		if slot := st.GetSlot().Active; slot == nil || slot.Kind != store.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker slot active, got %+v", slot)
 		}
 	})
 }
 
 func TestNewClearsSessionTodos(t *testing.T) {
-	store.ResetSession()
-	store.ResetStream()
-	store.ClearTranscript()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ResetStream()
-	defer store.ClearTranscript()
-
-	store.SetSession(&api.Session{ID: "old-session"})
-	store.SetMode(api.ModePlan)
-	store.SeedTodos([]api.TodoItem{{Content: "Old task", ActiveText: "Working", Status: "in_progress"}})
-	store.ApplyEvent(
+	st.SetSession(&api.Session{ID: "old-session"})
+	st.SetMode(api.ModePlan)
+	st.SeedTodos([]api.TodoItem{{Content: "Old task", ActiveText: "Working", Status: "in_progress"}})
+	st.ApplyEvent(
 		api.Event{
 			Type:    api.EventStatusChanged,
 			Payload: api.StatusChangedEvent{SessionID: "old-session", Status: api.StatusThinking},
 		},
 	)
 
-	if store.GetStream().Todos == nil {
+	if st.GetStream().Todos == nil {
 		t.Fatal("expected existing checklist")
 	}
 
-	if err := NewRegistry().Execute("/new"); err != nil {
+	if err := NewRegistry(st).Execute("/new"); err != nil {
 		t.Fatal(err)
 	}
 
-	if stream := store.GetStream(); stream.Todos != nil || stream.Streaming || stream.Messages != nil ||
+	if stream := st.GetStream(); stream.Todos != nil || stream.Streaming || stream.Messages != nil ||
 		stream.Queue != nil {
 		t.Fatalf("previous session stream remained after /new: %+v", stream)
 	}
 
-	if session := store.GetSession(); session.Session != nil || session.Config.Mode != api.ModePlan {
+	if session := st.GetSession(); session.Session != nil || session.Config.Mode != api.ModePlan {
 		t.Fatalf("expected draft session retaining mode: %+v", session)
 	}
-	store.ApplyEvent(
+	st.ApplyEvent(
 		api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{Status: api.StatusThinking}},
 	)
 
-	if store.GetStream().Todos != nil {
+	if st.GetStream().Todos != nil {
 		t.Fatal("previous checklist returned after a new event")
 	}
 }
 
 func TestSources(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 
 	sources := r.Sources()
 	if len(sources) == 0 {
@@ -391,7 +384,9 @@ func TestSources(t *testing.T) {
 }
 
 func TestSkillAutocompleteOrderingAndCompletion(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 
 	baseline, err := r.Sources()[0].Complete(context.Background(), autocomplete.Request{})
 	if err != nil {
@@ -473,22 +468,15 @@ func TestSkillAutocompleteOrderingAndCompletion(t *testing.T) {
 }
 
 func TestCompactAndContextCommands(t *testing.T) {
-	r := NewRegistry()
-
 	t.Run("compact in draft mode", func(t *testing.T) {
-		store.ResetApp()
-		store.ResetSession()
-		store.ClearTranscript()
-
-		defer store.ResetApp()
-		defer store.ResetSession()
-		defer store.ClearTranscript()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/compact some focus area"); err != nil {
 			t.Fatalf("Execute /compact: %v", err)
 		}
 
-		tr := store.GetTranscript()
+		tr := st.GetTranscript()
 		if tr.Items == nil || len(*tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /compact in draft mode")
 		}
@@ -504,19 +492,14 @@ func TestCompactAndContextCommands(t *testing.T) {
 	})
 
 	t.Run("context command", func(t *testing.T) {
-		store.ResetApp()
-		store.ResetSession()
-		store.ClearTranscript()
-
-		defer store.ResetApp()
-		defer store.ResetSession()
-		defer store.ClearTranscript()
+		st := testStore(t)
+		r := NewRegistry(st)
 
 		if err := r.Execute("/context"); err != nil {
 			t.Fatalf("Execute /context: %v", err)
 		}
 
-		tr := store.GetTranscript()
+		tr := st.GetTranscript()
 		if tr.Items == nil || len(*tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /context")
 		}
@@ -538,7 +521,9 @@ func TestCompactAndContextCommands(t *testing.T) {
 }
 
 func TestWorkspaceCommandsAndSkillsAutocomplete(t *testing.T) {
-	r := NewRegistry()
+	st := testStore(t)
+
+	r := NewRegistry(st)
 	r.RegisterWorkspace([]api.Command{{Name: "sessions"}}, []api.Skill{{Name: "ls"}})
 
 	for _, name := range []string{"sessions", "ls"} {
@@ -629,6 +614,8 @@ func TestWorkspaceCommandsAndSkillsAutocomplete(t *testing.T) {
 }
 
 func TestAgentTriggerDisplayAndRestriction(t *testing.T) {
+	st := testStore(t)
+
 	// 1. The trigger badge and agent description surface trigger info in the
 	// picker and autocomplete (both AgentPicker and completeAgents use these
 	// helpers to build their descriptions).
@@ -657,18 +644,15 @@ func TestAgentTriggerDisplayAndRestriction(t *testing.T) {
 	}
 
 	// 2. /agent <restricted> is rejected when the agent excludes the human trigger.
-	store.ResetSession()
-	store.ResetApp()
+	st.ResetSession()
+	st.ResetApp()
 
-	defer store.ResetSession()
-	defer store.ResetApp()
-
-	store.SetWorkspaceAgents([]api.Agent{
+	st.SetWorkspaceAgents([]api.Agent{
 		{Name: "main", Description: "Default coding persona"},
 		{Name: "explore", Description: "Fast read-only explorer", Triggers: []string{"agent"}},
 	})
 
-	r := NewRegistry()
+	r := NewRegistry(st)
 	if err := r.Execute(
 		"/agent explore",
 	); err == nil ||
@@ -681,8 +665,8 @@ func TestAgentTriggerDisplayAndRestriction(t *testing.T) {
 		t.Fatalf("expected /agent main to succeed, got: %v", err)
 	}
 
-	if store.GetSession().Config.Agent != "main" {
-		t.Errorf("expected agent main to be set, got %q", store.GetSession().Config.Agent)
+	if st.GetSession().Config.Agent != "main" {
+		t.Errorf("expected agent main to be set, got %q", st.GetSession().Config.Agent)
 	}
 }
 
@@ -862,9 +846,7 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 }
 
 func TestRuleAndFileAutocomplete(t *testing.T) {
-	store.ResetSession()
-
-	defer store.ResetSession()
+	st := testStore(t)
 
 	var lastFileQuery string
 	mockHC := &http.Client{
@@ -947,9 +929,9 @@ func TestRuleAndFileAutocomplete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New client: %v", err)
 	}
-	store.SetClient(testClient)
+	st.SetClient(testClient)
 
-	r := NewRegistry()
+	r := NewRegistry(st)
 
 	engine := autocomplete.New()
 	for _, source := range r.Sources() {
@@ -1083,7 +1065,7 @@ func TestRuleAndFileAutocomplete(t *testing.T) {
 		t.Fatalf("expected files view in CompletionViews")
 	}
 
-	rendered := testutils.Render(t, fileView(fileRes, 0), 100, 20)
+	rendered := testutils.Render(t, store.Provider(st, fileView(fileRes, 0)), 100, 20)
 	for _, want := range []string{"app.go", "internal/cli · recent", "daemon/", "secret.key [Prohibited]"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("expected rendered file completion view to contain %q, got:\n%s", want, rendered)
@@ -1092,15 +1074,7 @@ func TestRuleAndFileAutocomplete(t *testing.T) {
 }
 
 func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
-	store.ResetSession()
-	store.ResetStream()
-	store.ClearTranscript()
-	store.ClearSlot()
-
-	defer store.ResetSession()
-	defer store.ResetStream()
-	defer store.ClearTranscript()
-	defer store.ClearSlot()
+	uiStore := testStore(t)
 
 	var forkedID atomic.Value
 	mockHC := &http.Client{
@@ -1175,8 +1149,8 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New client: %v", err)
 	}
-	store.SetClient(testClient)
-	store.EnqueueSlot(store.SlotItem{
+	uiStore.SetClient(testClient)
+	uiStore.EnqueueSlot(store.SlotItem{
 		ID:   "slot-sessions",
 		Kind: store.SlotKindPicker,
 		Data: SessionBrowser,
@@ -1186,7 +1160,7 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 		return SessionBrowser("slot-sessions")
 	})
 	app := testutils.StartApp(t,
-		wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view()),
+		store.Provider(uiStore, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
 		100, 20,
 	)
 	t.Cleanup(app.Stop)
@@ -1202,21 +1176,29 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if st := store.GetSession(); st.Session != nil && st.Session.ID == "sess-fork" {
+		if st := uiStore.GetSession(); st.Session != nil && st.Session.ID == "sess-fork" {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if store.GetSlot().Active != nil {
-		t.Fatalf("expected slot to close after F3 fork, got %+v", store.GetSlot().Active)
+	if uiStore.GetSlot().Active != nil {
+		t.Fatalf("expected slot to close after F3 fork, got %+v", uiStore.GetSlot().Active)
 	}
 
 	if got, _ := forkedID.Load().(string); got != "sess-1" {
 		t.Fatalf("expected F3 to fork sess-1, got %q", got)
 	}
 
-	if st := store.GetSession(); st.Session == nil || st.Session.ID != "sess-fork" {
+	if st := uiStore.GetSession(); st.Session == nil || st.Session.ID != "sess-fork" {
 		t.Fatalf("expected active session to switch to sess-fork, got %+v", st.Session)
 	}
+}
+
+func testStore(t testing.TB) *store.Store {
+	t.Helper()
+	st := store.New()
+	t.Cleanup(st.Close)
+
+	return st
 }

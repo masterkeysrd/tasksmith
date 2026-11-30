@@ -15,7 +15,7 @@ import (
 )
 
 func TestQuestionToolWidget(t *testing.T) {
-	rawRender := renderComponent(t, 100)
+	rawRender := renderComponent(t, testStore(t), 100)
 	render := func(node kitex.Node) string {
 		lines := strings.Split(rawRender(node), "\n")
 		for i := range lines {
@@ -92,6 +92,8 @@ func TestQuestionToolWidget(t *testing.T) {
 }
 
 func TestQuestionToolColors(t *testing.T) {
+	st := testStore(t)
+
 	b := mock.New(80, 20)
 	tool := store.ToolPart{Call: &api.ToolCall{Name: "ask_question"}, Question: &api.QuestionRecord{
 		Request:  api.QuestionRequest{Questions: []api.Question{{Type: "text", Question: "Why?"}}},
@@ -101,7 +103,7 @@ func TestQuestionToolColors(t *testing.T) {
 		return MessageTool(MessageToolProps{Tool: tool})
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}

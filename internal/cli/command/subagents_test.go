@@ -12,9 +12,9 @@ import (
 )
 
 func TestChildPlanReviewPrompt(t *testing.T) {
-	store.ResetSession()
-	t.Cleanup(store.ResetSession)
-	store.UpsertSubagent(
+	st := testStore(t)
+
+	st.UpsertSubagent(
 		api.Session{
 			ID:                 "child",
 			Status:             api.StatusWaitingPlanReview,
@@ -22,7 +22,7 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 		},
 	)
 
-	out := testutils.Render(t, SubagentViewer(SubagentViewerProps{SubagentID: "child"}), 100, 30)
+	out := testutils.Render(t, store.Provider(st, SubagentViewer(SubagentViewerProps{SubagentID: "child"})), 100, 30)
 	if !strings.Contains(out, "plans/update.md") || !strings.Contains(out, "Keep planning") {
 		t.Fatal(out)
 	}
@@ -33,7 +33,9 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 }
 
 func TestSubagentCommandRegistration(t *testing.T) {
-	reg := NewRegistry()
+	st := testStore(t)
+
+	reg := NewRegistry(st)
 
 	cmd, ok := reg.Lookup("/subagents")
 	if !ok {
@@ -55,15 +57,14 @@ func TestSubagentCommandRegistration(t *testing.T) {
 }
 
 func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
+	st := testStore(t)
 
-	err := NewRegistry().handleSubagents(nil)
+	err := NewRegistry(st).handleSubagents(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	active := store.GetSlot().Active
+	active := st.GetSlot().Active
 	if active == nil {
 		t.Fatal("expected active slot item after handleSubagents")
 	}
@@ -95,20 +96,16 @@ func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 }
 
 func TestSubagentsBrowserRendering(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
-
-	defer store.ResetSession()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	// 1. When no subagents at all
-	got := renderNode(t, SubagentsBrowser("slot-1"))
+	got := renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "Subagents") || !strings.Contains(got, "No subagents.") {
 		t.Fatalf("expected empty subagents message, got %q", got)
 	}
 
 	// 2. When only idle subagents exist
-	store.UpsertSubagent(api.Session{
+	st.UpsertSubagent(api.Session{
 		ID:        "sub-idle",
 		Title:     "Old completed task",
 		Status:    api.StatusIdle,
@@ -117,13 +114,13 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "explore"},
 	})
 
-	got = renderNode(t, SubagentsBrowser("slot-1"))
+	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "No running subagents.") {
 		t.Fatalf("expected 'No running subagents.' message, got %q", got)
 	}
 
 	// 3. When active subagent exists
-	store.UpsertSubagent(api.Session{
+	st.UpsertSubagent(api.Session{
 		ID:        "sub-active",
 		Title:     "Audit auth middleware",
 		Status:    api.StatusExecuting,
@@ -132,7 +129,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Model:     &api.Model{ID: "test/fast-v2", Label: "Fast v2"},
 	})
 
-	got = renderNode(t, SubagentsBrowser("slot-1"))
+	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "@explore") || !strings.Contains(got, "Audit auth middleware") ||
 		!strings.Contains(got, "executing") ||
 		!strings.Contains(got, "[Fast v2]") {
@@ -140,7 +137,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 	}
 
 	// 4. Waiting permission status formats without raw underscore
-	store.UpsertSubagent(api.Session{
+	st.UpsertSubagent(api.Session{
 		ID:        "sub-perm",
 		Title:     "Run ollama ls",
 		Status:    api.StatusWaitingPermission,
@@ -148,18 +145,18 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "general"},
 	})
 
-	got = renderNode(t, SubagentsBrowser("slot-1"))
+	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "Waiting Permission") || strings.Contains(got, "waiting_permission") {
 		t.Fatalf("expected 'waiting permission' without raw underscore, got %q", got)
 	}
 }
 
 func TestSubagentsBrowserNavigation(t *testing.T) {
-	store.ResetSession()
-	t.Cleanup(store.ResetSession)
-	store.UpsertSubagent(api.Session{ID: "idle", Status: api.StatusIdle})
+	st := testStore(t)
 
-	app := testutils.NewApp(t, SubagentsBrowser("subagents"), 100, 30)
+	st.UpsertSubagent(api.Session{ID: "idle", Status: api.StatusIdle})
+
+	app := testutils.NewApp(t, store.Provider(st, SubagentsBrowser("subagents")), 100, 30)
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
 	}
@@ -174,11 +171,7 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 }
 
 func TestSubagentViewerRendering(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
-
-	defer store.ResetSession()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	sub := api.Session{
 		ID:        "sub-view-1",
@@ -194,9 +187,9 @@ func TestSubagentViewerRendering(t *testing.T) {
 			},
 		},
 	}
-	store.UpsertSubagent(sub)
+	st.UpsertSubagent(sub)
 
-	got := renderNode(t, SubagentViewer(SubagentViewerProps{
+	got := renderNode(t, st, SubagentViewer(SubagentViewerProps{
 		SubagentID: "sub-view-1",
 	}))
 

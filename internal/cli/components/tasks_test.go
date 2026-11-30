@@ -9,13 +9,9 @@ import (
 )
 
 func TestTasksComponent(t *testing.T) {
-	store.ResetSession()
-	store.ClearSlot()
+	st := testStore(t)
 
-	defer store.ResetSession()
-	defer store.ClearSlot()
-
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	// When 0 running tasks, component renders nothing
 	got := render(Tasks())
@@ -24,7 +20,7 @@ func TestTasksComponent(t *testing.T) {
 	}
 
 	// When 1 running task
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:      "t-1",
 		Command: "sleep 10",
 		Status:  api.TaskStatusRunning,
@@ -36,7 +32,7 @@ func TestTasksComponent(t *testing.T) {
 	}
 
 	// When 2 running tasks (one with Title and Command)
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:      "t-2",
 		Title:   "Run Unit Tests",
 		Command: "go test ./...",
@@ -50,21 +46,21 @@ func TestTasksComponent(t *testing.T) {
 	}
 
 	// When a slot is active, Tasks hides to avoid clutter
-	store.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
+	st.EnqueueSlot(store.SlotItem{Kind: store.SlotKindPicker})
 
 	got = render(Tasks())
 	if got != "" {
 		t.Fatalf("expected empty string when slot is active, got %q", got)
 	}
-	store.ClearSlot()
+	st.ClearSlot()
 
 	// When tasks are completed, indicator disappears
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:      "t-1",
 		Command: "sleep 10",
 		Status:  api.TaskStatusCompleted,
 	})
-	store.UpsertTask(api.Task{
+	st.UpsertTask(api.Task{
 		ID:      "t-2",
 		Command: "go test ./...",
 		Status:  api.TaskStatusFailed,
@@ -76,7 +72,7 @@ func TestTasksComponent(t *testing.T) {
 	}
 
 	// Subagent row includes spacing after closing parenthesis before activity
-	store.UpsertSubagent(api.Session{
+	st.UpsertSubagent(api.Session{
 		ID:       "sub-1",
 		Title:    "Check in-progress changes",
 		Status:   api.StatusExecuting,

@@ -210,30 +210,23 @@ type modelPickerFixture struct {
 
 // mountModelPicker renders ModelPicker against a stub daemon. With no default
 // model the session is a draft that has nothing resolved yet.
-func mountModelPicker(t *testing.T, models []api.Model, defaultModel *api.Model) *modelPickerFixture {
+func mountModelPicker(t *testing.T, st *store.Store, models []api.Model, defaultModel *api.Model) *modelPickerFixture {
 	t.Helper()
-	store.ResetSession()
-	store.ResetApp()
-	store.ClearSlot()
-	store.ClearTranscript()
-	t.Cleanup(func() {
-		store.ResetSession()
-		store.ResetApp()
-		store.ClearSlot()
-		store.ClearTranscript()
-	})
 
 	c, err := client.New("test.sock", client.WithCWD("."),
 		client.WithHTTPClient(&http.Client{Transport: &modelsTransport{models: models, defaultModel: defaultModel}}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.InitSession(t.Context(), c, store.InitSessionOptions{})
+	st.InitSession(t.Context(), c, store.InitSessionOptions{})
 
 	app := kitex.FC("ModelPickerTest", func(_ kitex.NoProps) kitex.Node { return ModelPicker("slot-model") })
 	b := mock.New(100, 24)
 
-	inst, err := trail.New(wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app()), trail.WithBackend(b))
+	inst, err := trail.New(
+		store.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app())),
+		trail.WithBackend(b),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,9 +263,11 @@ func (f *modelPickerFixture) typeText(s string) string {
 }
 
 func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
+	st := testStore(t)
+
 	// A draft session has no chosen model: the workspace default it resolves to is
 	// still the active model, so its row must be marked current.
-	picker := mountModelPicker(t, modelListing(), &api.Model{ID: "local/plain", Name: "Plain"})
+	picker := mountModelPicker(t, st, modelListing(), &api.Model{ID: "local/plain", Name: "Plain"})
 
 	text := picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 	if strings.Contains(text, "Embeddings") {
@@ -306,7 +301,9 @@ func TestModelPickerRendersAliasesAndCurrentModel(t *testing.T) {
 }
 
 func TestModelPickerViewportAfterLoading(t *testing.T) {
-	picker := mountModelPicker(t, modelListing(), nil)
+	st := testStore(t)
+
+	picker := mountModelPicker(t, st, modelListing(), nil)
 	want := modelAliasStatusLine([]api.AliasAssignment{{Alias: "fast", Provider: "test", Model: "assigned"}}, 100)
 
 	out := picker.awaitText(func(s string) bool { return strings.Contains(s, want) })
@@ -316,11 +313,13 @@ func TestModelPickerViewportAfterLoading(t *testing.T) {
 }
 
 func TestModelPickerMarksAliasSelectionCurrent(t *testing.T) {
-	picker := mountModelPicker(t, modelListing(), nil)
+	st := testStore(t)
+
+	picker := mountModelPicker(t, st, modelListing(), nil)
 
 	// An active session configured with an alias still runs the resolved model, so
 	// the resolved id is what the picker has to highlight.
-	store.SetSession(&api.Session{
+	st.SetSession(&api.Session{
 		Config: api.SessionConfig{Model: "@fast"},
 		Model:  &api.Model{ID: "openai/gpt-5.5"},
 	})
@@ -334,7 +333,9 @@ func TestModelPickerMarksAliasSelectionCurrent(t *testing.T) {
 }
 
 func TestModelPickerFiltersOnAliases(t *testing.T) {
-	picker := mountModelPicker(t, modelListing(), nil)
+	st := testStore(t)
+
+	picker := mountModelPicker(t, st, modelListing(), nil)
 	picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 
 	// The picker's search box only sees what a row displays, so an alias has to be
@@ -350,7 +351,9 @@ func TestModelPickerFiltersOnAliases(t *testing.T) {
 }
 
 func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
-	picker := mountModelPicker(t, []api.Model{
+	st := testStore(t)
+
+	picker := mountModelPicker(t, st, []api.Model{
 		{
 			ID:           "openai/embed-model",
 			Provider:     "openai",
@@ -359,18 +362,18 @@ func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
 		},
 	}, nil)
 
-	picker.awaitText(func(string) bool { return slices.Contains(noticeTexts(), "No chat-capable models available.") })
+	picker.awaitText(func(string) bool { return slices.Contains(noticeTexts(st), "No chat-capable models available.") })
 
-	if !slices.Contains(noticeTexts(), "No chat-capable models available.") {
-		t.Fatalf("picker offered no explanation for an embedding-only listing, notices: %v", noticeTexts())
+	if !slices.Contains(noticeTexts(st), "No chat-capable models available.") {
+		t.Fatalf("picker offered no explanation for an embedding-only listing, notices: %v", noticeTexts(st))
 	}
 }
 
 // noticeTexts returns every notice currently in the transcript scrollback.
-func noticeTexts() []string {
+func noticeTexts(st *store.Store) []string {
 	var texts []string
 
-	state := store.GetTranscript()
+	state := st.GetTranscript()
 	if state.Items == nil {
 		return nil
 	}
@@ -389,8 +392,10 @@ func noticeTexts() []string {
 }
 
 func TestModelCompletionWithDuplicateAliases(t *testing.T) {
-	previous := store.Client()
-	t.Cleanup(func() { store.SetClient(previous) })
+	st := testStore(t)
+
+	previous := st.Client()
+	t.Cleanup(func() { st.SetClient(previous) })
 
 	models := modelListing()
 	models[0].Aliases = []string{"fast", "smart"}
@@ -402,10 +407,10 @@ func TestModelCompletionWithDuplicateAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.SetClient(c)
+	st.SetClient(c)
 
 	engine := autocomplete.New()
-	for _, source := range NewRegistry().Sources() {
+	for _, source := range NewRegistry(st).Sources() {
 		if err := engine.Register(source); err != nil {
 			t.Fatal(err)
 		}

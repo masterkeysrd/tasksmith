@@ -19,13 +19,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
-	ResetSession()
-	ClearSlot()
-	ClearTranscript()
-
-	defer ResetSession()
-	defer ClearSlot()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	var calls []api.UpdateSessionRequest
 
@@ -78,23 +72,23 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defaultStore.sessMu.Lock()
-	defaultStore.activeClient = c
-	defaultStore.activeCtx = context.Background()
-	defaultStore.sessMu.Unlock()
-	SetSession(&api.Session{ID: "s1", Config: api.SessionConfig{Model: "anthropic/claude"}})
+	st.sessMu.Lock()
+	st.activeClient = c
+	st.activeCtx = context.Background()
+	st.sessMu.Unlock()
+	st.SetSession(&api.Session{ID: "s1", Config: api.SessionConfig{Model: "anthropic/claude"}})
 
-	SetModel("local/text")
+	st.SetModel("local/text")
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if active := GetSlot().Active; active != nil && active.Kind == SlotKindModelSwitch {
+		if active := st.GetSlot().Active; active != nil && active.Kind == SlotKindModelSwitch {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	active := GetSlot().Active
+	active := st.GetSlot().Active
 	if active == nil || active.Kind != SlotKindModelSwitch {
 		t.Fatalf("expected SlotKindModelSwitch in slot, got %+v", active)
 	}
@@ -104,19 +98,19 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		t.Fatalf("unexpected ModelSwitchRequest: %+v", active.Data)
 	}
 
-	ClearSlot()
-	ForceSetModel("local/text")
+	st.ClearSlot()
+	st.ForceSetModel("local/text")
 
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if GetSession().Config.Model == "local/text" {
+		if st.GetSession().Config.Model == "local/text" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if GetSession().Config.Model != "local/text" {
-		t.Fatalf("expected forced model update to local/text, got %q", GetSession().Config.Model)
+	if st.GetSession().Config.Model != "local/text" {
+		t.Fatalf("expected forced model update to local/text, got %q", st.GetSession().Config.Model)
 	}
 
 	if len(calls) != 2 || calls[0].Force || !calls[1].Force {
@@ -125,9 +119,9 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 }
 
 func TestConversationProjectsMediaBlocks(t *testing.T) {
-	ClearTranscript()
-	t.Cleanup(ClearTranscript)
-	acc := defaultStore.newConversationAccumulator()
+	st := testStore(t)
+
+	acc := st.newConversationAccumulator()
 	acc.setSessionID("s1")
 	acc.applyEvent(api.Event{
 		Type: api.EventEntryAdded,
@@ -155,7 +149,7 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 			},
 		},
 	})
-	items := GetTranscript().Items
+	items := st.GetTranscript().Items
 	var all []Message
 
 	for _, item := range *items {

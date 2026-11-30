@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -14,6 +16,8 @@ import (
 // as actions elsewhere, like "s") must reach the filter box instead of firing
 // actions, and only the ctrl chord commits.
 func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
+	st := testStore(t)
+
 	var selected []string
 	committed := 0
 
@@ -24,7 +28,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 
 	// Without FilterSafeKeys, "s" fires the bound action and never types.
 	unsafe := testutils.NewEnv(t, 90, 24)
-	unsafe.Render(Picker(PickerProps{
+	unsafe.Render(store.Provider(st, Picker(PickerProps{
 		Title:      "Unsafe",
 		Filterable: true,
 		Options:    options,
@@ -32,7 +36,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 		Keys: map[string]func(uicomponents.Option){
 			"s": func(opt uicomponents.Option) { selected = append(selected, "action:"+opt.Value) },
 		},
-	}))
+	})))
 
 	out := unsafe.Press(key.Key{Code: 's', Text: "s"})
 	if strings.Contains(out, "Filter:s") {
@@ -50,14 +54,14 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 	press := func(code rune, text string, mod key.Mod) string {
 		return env.Press(key.Key{Code: code, Text: text, Mod: mod})
 	}
-	env.Render(Picker(PickerProps{
+	env.Render(store.Provider(st, Picker(PickerProps{
 		Title:          "Safe",
 		Filterable:     true,
 		FilterSafeKeys: true,
 		Options:        options,
 		OnSelect:       func(opt uicomponents.Option) { selected = append(selected, opt.Value) },
 		Keys:           map[string]func(uicomponents.Option){"ctrl+s": func(uicomponents.Option) { committed++ }},
-	}))
+	})))
 
 	out = env.Type("son")
 	if !strings.Contains(out, "son") {
@@ -87,8 +91,10 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 // TestPickerInputActionDisabledReasonNotices proves a DisabledReason steers the
 // user with a notice instead of opening a dead input prompt.
 func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
+	st := testStore(t)
+
 	env := testutils.NewEnv(t, 90, 24)
-	env.Render(Picker(PickerProps{
+	env.Render(store.Provider(st, Picker(PickerProps{
 		Title: "Form",
 		Options: []uicomponents.Option{
 			{Value: "name", Label: "Name", Description: "prov"},
@@ -102,7 +108,7 @@ func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})))
 
 	// Row one (Name) is disabled: 'e' shows the reason rather than a prompt.
 	out := env.Press(key.Key{Code: 'e', Text: "e"})

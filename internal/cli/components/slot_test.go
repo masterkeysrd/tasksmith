@@ -13,9 +13,6 @@ import (
 )
 
 func TestSlotRender(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
-
 	// When no active slot item, Slot node is instantiated
 	node := Slot()
 	if node == nil {
@@ -33,8 +30,8 @@ func TestSlotRender(t *testing.T) {
 
 	for _, kind := range kinds {
 		t.Run(string(kind), func(t *testing.T) {
-			store.ClearSlot()
-			store.EnqueueSlot(store.SlotItem{
+			st := testStore(t)
+			st.EnqueueSlot(store.SlotItem{
 				ID:   "test-item",
 				Kind: kind,
 				Data: "data",
@@ -49,8 +46,7 @@ func TestSlotRender(t *testing.T) {
 }
 
 func TestSlotRendersPermissionPrompt(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	req := api.PermissionRequest{
 		ID:            "p1",
@@ -62,7 +58,7 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 		GrantPatterns: []string{"bash(ls *)"},
 	}
 
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "perm-p1",
 		Kind: store.SlotKindPermission,
 		Data: req,
@@ -73,7 +69,7 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 		return Slot()
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -117,12 +113,10 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 		{"sandbox bypass", api.ModeDefault, api.ActionWrite, api.SafetySafe, true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			store.ResetSession()
-			store.ClearSlot()
-			t.Cleanup(store.ResetSession)
-			t.Cleanup(store.ClearSlot)
-			store.SetSessionMode(tt.mode)
-			store.EnqueueSlot(store.SlotItem{
+			st := testStore(t)
+
+			st.SetSessionMode(tt.mode)
+			st.EnqueueSlot(store.SlotItem{
 				ID:   "perm-write",
 				Kind: store.SlotKindPermission,
 				Data: api.PermissionRequest{
@@ -134,7 +128,7 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 				},
 			})
 
-			out := testutils.NewApp(t, Slot(), 100, 24).Text()
+			out := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24).Text()
 			for _, text := range []string{"Yes, and switch to accept_edits", "e Accept edits"} {
 				if strings.Contains(out, text) != tt.want {
 					t.Errorf("want %q present=%t, got:\n%s", text, tt.want, out)
@@ -145,11 +139,10 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 }
 
 func TestSlotRendersPlanReviewPrompt(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
+	st := testStore(t)
 
 	req := samplePlanReviewRequest()
-	store.EnqueueSlot(store.SlotItem{
+	st.EnqueueSlot(store.SlotItem{
 		ID:   "plan_review-" + req.ID,
 		Kind: store.SlotKindPlanReview,
 		Data: req,
@@ -160,7 +153,7 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 		return Slot()
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

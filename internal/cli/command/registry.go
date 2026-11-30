@@ -39,11 +39,11 @@ type Registry struct {
 }
 
 // NewRegistry constructs a Registry pre-populated with all built-in REPL commands.
-func NewRegistry(stores ...*store.Store) *Registry {
-	st := store.Default()
-	if len(stores) > 0 && stores[0] != nil {
-		st = stores[0]
+func NewRegistry(st *store.Store) *Registry {
+	if st == nil {
+		panic("command.NewRegistry requires a non-nil *store.Store")
 	}
+
 	r := &Registry{
 		store:  st,
 		byName: make(map[string]int),

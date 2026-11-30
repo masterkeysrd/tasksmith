@@ -80,8 +80,8 @@ func normalizeSlotState(items []SlotItem) SlotState {
 	}
 }
 
-// UseSlot subscribes a component to a comparable slice of SlotState.
-func UseSlot[U comparable](selector func(SlotState) U) U {
+// UseSlot subscribes a component to a selection from SlotState.
+func UseSlot[U any](selector func(SlotState) U) U {
 	s := Use()
 	return kites.Use(s.slot, selector)
 }
@@ -201,17 +201,3 @@ func (s *Store) LaunchProviderAuth(provider string) {
 		fn(provider)
 	}
 }
-
-func GetSlot() SlotState { return defaultStore.GetSlot() }
-
-func EnqueueSlot(item SlotItem) { defaultStore.EnqueueSlot(item) }
-
-func RemoveSlot(id string) { defaultStore.RemoveSlot(id) }
-
-func DequeueSlot() { defaultStore.DequeueSlot() }
-
-func ClearSlot() { defaultStore.ClearSlot() }
-
-func SetProviderAuthLauncher(fn func(provider string)) { defaultStore.SetProviderAuthLauncher(fn) }
-
-func LaunchProviderAuth(provider string) { defaultStore.LaunchProviderAuth(provider) }

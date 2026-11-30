@@ -11,7 +11,7 @@ import (
 )
 
 func TestPlanToolWidgets(t *testing.T) {
-	rawRender := renderComponent(t, 100)
+	rawRender := renderComponent(t, testStore(t), 100)
 	render := func(node kitex.Node) string {
 		lines := strings.Split(rawRender(node), "\n")
 		for i := range lines {

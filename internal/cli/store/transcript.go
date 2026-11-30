@@ -146,8 +146,8 @@ func UseHeaderData() HeaderData {
 	}
 }
 
-// UseTranscript subscribes a component to a comparable slice of TranscriptState.
-func UseTranscript[U comparable](selector func(TranscriptState) U) U {
+// UseTranscript subscribes a component to a selection from TranscriptState.
+func UseTranscript[U any](selector func(TranscriptState) U) U {
 	s := Use()
 	return kites.Use(s.transcript, selector)
 }
@@ -425,39 +425,3 @@ func (s *Store) ClearTranscript() {
 		}
 	})
 }
-
-func CurrentHeaderData() HeaderData { return defaultStore.CurrentHeaderData() }
-
-func GetTranscript() TranscriptState { return defaultStore.GetTranscript() }
-
-func AppendTranscript(items ...TranscriptItem) { defaultStore.AppendTranscript(items...) }
-
-func FreezeTranscript() { defaultStore.FreezeTranscript() }
-
-func ResetToDraft() { defaultStore.ResetToDraft() }
-
-func ResetForSessionSwitch() { defaultStore.ResetForSessionSwitch() }
-
-func AppendHeader(d HeaderData) { defaultStore.AppendHeader(d) }
-
-func AppendTimelineEntry(e api.TimelineEntry) { defaultStore.AppendTimelineEntry(e) }
-
-func AppendMessage(msg Message) { defaultStore.AppendMessage(msg) }
-
-func AppendNotice(text string) { defaultStore.AppendNotice(text) }
-
-func AppendWarning(text string) { defaultStore.AppendWarning(text) }
-
-func AppendError(title, msg string) { defaultStore.AppendError(title, msg) }
-
-func AppendCommandOutput(cmd, out string) { defaultStore.AppendCommandOutput(cmd, out) }
-
-func AppendOutput(out string) { defaultStore.AppendOutput(out) }
-
-func AppendContextUsage(d ContextUsageData) { defaultStore.AppendContextUsage(d) }
-
-func ResetTranscript(initial ...TranscriptItem) { defaultStore.ResetTranscript(initial...) }
-
-func ClearScreen() { defaultStore.ClearScreen() }
-
-func ClearTranscript() { defaultStore.ClearTranscript() }

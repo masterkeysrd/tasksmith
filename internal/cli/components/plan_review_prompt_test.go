@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -19,13 +21,15 @@ func samplePlanReviewRequest() api.PlanReviewRequest {
 }
 
 func TestPlanReviewPromptRenderAndApprove(t *testing.T) {
+	st := testStore(t)
+
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, store.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec
 		},
-	}), 100, 35)
+	})), 100, 35)
 
 	out := app.Text()
 	for _, want := range []string{
@@ -60,6 +64,8 @@ func TestPlanReviewPromptRenderAndApprove(t *testing.T) {
 }
 
 func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
+	st := testStore(t)
+
 	var (
 		submitted bool
 		got       api.PlanReviewDecision
@@ -72,13 +78,13 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 	}
 	req.Content = strings.Join(lines, "\n") + "\n"
 
-	app := testutils.NewApp(t, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, store.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
 		Request: req,
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			submitted = true
 			got = dec
 		},
-	}), 100, 35)
+	})), 100, 35)
 
 	// Toggle into Plan Viewer with 'p'.
 	out := app.Type("p")
@@ -148,13 +154,15 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 }
 
 func TestPlanReviewPromptNumberShortcutsAndFeedback(t *testing.T) {
+	st := testStore(t)
+
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, store.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec
 		},
-	}), 100, 35)
+	})), 100, 35)
 
 	// Press 'r' to enter inline feedback for Keep planning
 	out := app.Type("r")
@@ -170,13 +178,15 @@ func TestPlanReviewPromptNumberShortcutsAndFeedback(t *testing.T) {
 }
 
 func TestPlanReviewPromptEscCancels(t *testing.T) {
+	st := testStore(t)
+
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, store.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec
 		},
-	}), 100, 35)
+	})), 100, 35)
 
 	app.Press(key.Key{Code: key.KeyEscape})
 

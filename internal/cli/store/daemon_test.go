@@ -14,28 +14,27 @@ import (
 )
 
 func TestDaemonStatusDefaultsAndSetters(t *testing.T) {
-	ResetApp()
-	defer ResetApp()
+	st := testStore(t)
 
-	if status := GetApp().DaemonStatus; status != DaemonConnected {
+	if status := st.GetApp().DaemonStatus; status != DaemonConnected {
 		t.Fatalf("expected default status %q, got %q", DaemonConnected, status)
 	}
 
-	SetDaemonStatus(DaemonDisconnected)
+	st.SetDaemonStatus(DaemonDisconnected)
 
-	if status := GetApp().DaemonStatus; status != DaemonDisconnected {
+	if status := st.GetApp().DaemonStatus; status != DaemonDisconnected {
 		t.Fatalf("expected status %q, got %q", DaemonDisconnected, status)
 	}
 
-	SetDaemonStatus(DaemonRestarting)
+	st.SetDaemonStatus(DaemonRestarting)
 
-	if status := GetApp().DaemonStatus; status != DaemonRestarting {
+	if status := st.GetApp().DaemonStatus; status != DaemonRestarting {
 		t.Fatalf("expected status %q, got %q", DaemonRestarting, status)
 	}
 
-	ResetApp()
+	st.ResetApp()
 
-	if status := GetApp().DaemonStatus; status != DaemonConnected {
+	if status := st.GetApp().DaemonStatus; status != DaemonConnected {
 		t.Fatalf("expected ResetApp to restore status %q, got %q", DaemonConnected, status)
 	}
 }
@@ -66,48 +65,40 @@ func TestDaemonReconnectTransitions(t *testing.T) {
 }
 
 func TestFailFastWhenOffline(t *testing.T) {
-	ResetApp()
-	ResetSession()
-	ClearTranscript()
-	ResetStream()
+	st := testStore(t)
 
-	defer ResetApp()
-	defer ResetSession()
-	defer ClearTranscript()
-	defer ResetStream()
-
-	SetDaemonStatus(DaemonDisconnected)
+	st.SetDaemonStatus(DaemonDisconnected)
 
 	// Send should fail fast without sending to client
-	Send("hello world")
+	st.Send("hello world")
 
-	if defaultStore.conversation.status != StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
+	if st.conversation.status != StreamFailed {
+		t.Fatalf("expected StreamFailed when disconnected, got %v", st.conversation.status)
 	}
 
-	if defaultStore.conversation.err == nil ||
-		!strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
+	if st.conversation.err == nil ||
+		!strings.Contains(st.conversation.err.Error(), "daemon is not running") {
+		t.Fatalf("expected 'daemon is not running' error, got %v", st.conversation.err)
 	}
 
 	// SendCommand should fail fast without sending
-	ResetStream()
-	SendCommand("ls -la")
+	st.ResetStream()
+	st.SendCommand("ls -la")
 
-	if defaultStore.conversation.status != StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", defaultStore.conversation.status)
+	if st.conversation.status != StreamFailed {
+		t.Fatalf("expected StreamFailed when disconnected, got %v", st.conversation.status)
 	}
 
-	if defaultStore.conversation.err == nil ||
-		!strings.Contains(defaultStore.conversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", defaultStore.conversation.err)
+	if st.conversation.err == nil ||
+		!strings.Contains(st.conversation.err.Error(), "daemon is not running") {
+		t.Fatalf("expected 'daemon is not running' error, got %v", st.conversation.err)
 	}
 
 	// SendCompact should fail fast
-	ClearTranscript()
-	SendCompact("focus instructions")
+	st.ClearTranscript()
+	st.SendCompact("focus instructions")
 
-	items := GetTranscript().Items
+	items := st.GetTranscript().Items
 	if items == nil || len(*items) == 0 {
 		t.Fatal("expected transcript error item after SendCompact when offline")
 	}
@@ -119,13 +110,7 @@ func TestFailFastWhenOffline(t *testing.T) {
 }
 
 func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
-	ResetApp()
-	ResetSession()
-	ClearTranscript()
-
-	defer ResetApp()
-	defer ResetSession()
-	defer ClearTranscript()
+	st := testStore(t)
 
 	var healthy atomic.Bool
 	healthy.Store(true)
@@ -206,12 +191,12 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		return nil
 	}
 
-	InitSession(context.Background(), c, InitSessionOptions{
+	st.InitSession(context.Background(), c, InitSessionOptions{
 		StartDaemon: starter,
 	})
 
 	// 1. StartDaemon when already running
-	h, err := StartDaemon(context.Background())
+	h, err := st.StartDaemon(context.Background())
 	if err != nil {
 		t.Fatalf("StartDaemon when healthy: %v", err)
 	}
@@ -224,12 +209,12 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		t.Fatalf("expected no spawn calls when already healthy, got %d", spawnCalls.Load())
 	}
 
-	if GetApp().DaemonStatus != DaemonConnected {
-		t.Fatalf("expected DaemonConnected, got %v", GetApp().DaemonStatus)
+	if st.GetApp().DaemonStatus != DaemonConnected {
+		t.Fatalf("expected DaemonConnected, got %v", st.GetApp().DaemonStatus)
 	}
 
 	// 2. StopDaemon
-	if err := StopDaemon(context.Background()); err != nil {
+	if err := st.StopDaemon(context.Background()); err != nil {
 		t.Fatalf("StopDaemon: %v", err)
 	}
 
@@ -237,12 +222,12 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		t.Fatalf("expected 1 shutdown call, got %d", shutdownCalls.Load())
 	}
 
-	if GetApp().DaemonStatus != DaemonDisconnected {
-		t.Fatalf("expected DaemonDisconnected after stop, got %v", GetApp().DaemonStatus)
+	if st.GetApp().DaemonStatus != DaemonDisconnected {
+		t.Fatalf("expected DaemonDisconnected after stop, got %v", st.GetApp().DaemonStatus)
 	}
 
 	// 3. StartDaemon when offline
-	h, err = StartDaemon(context.Background())
+	h, err = st.StartDaemon(context.Background())
 	if err != nil {
 		t.Fatalf("StartDaemon when offline: %v", err)
 	}
@@ -255,12 +240,12 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		t.Fatalf("expected 1 spawn call after start, got %d", spawnCalls.Load())
 	}
 
-	if GetApp().DaemonStatus != DaemonConnected {
-		t.Fatalf("expected DaemonConnected after start, got %v", GetApp().DaemonStatus)
+	if st.GetApp().DaemonStatus != DaemonConnected {
+		t.Fatalf("expected DaemonConnected after start, got %v", st.GetApp().DaemonStatus)
 	}
 
 	// 4. RestartDaemon
-	h, err = RestartDaemon(context.Background())
+	h, err = st.RestartDaemon(context.Background())
 	if err != nil {
 		t.Fatalf("RestartDaemon: %v", err)
 	}
@@ -277,17 +262,13 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		t.Fatalf("expected 2 spawn calls after restart, got %d", spawnCalls.Load())
 	}
 
-	if GetApp().DaemonStatus != DaemonConnected {
-		t.Fatalf("expected DaemonConnected after restart, got %v", GetApp().DaemonStatus)
+	if st.GetApp().DaemonStatus != DaemonConnected {
+		t.Fatalf("expected DaemonConnected after restart, got %v", st.GetApp().DaemonStatus)
 	}
 }
 
 func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
-	ResetApp()
-	ResetSession()
-
-	defer ResetApp()
-	defer ResetSession()
+	st := testStore(t)
 
 	var healthy atomic.Bool
 	healthy.Store(true)
@@ -337,10 +318,10 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 
 	ctx := t.Context()
 
-	InitSession(ctx, c, InitSessionOptions{})
+	st.InitSession(ctx, c, InitSessionOptions{})
 
 	// Daemon is connected initially
-	SetDaemonStatus(DaemonConnected)
+	st.SetDaemonStatus(DaemonConnected)
 
 	// Make daemon unhealthy
 	healthy.Store(false)
@@ -349,7 +330,7 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	disconnected := false
 	for time.Now().Before(deadline) {
-		if state := GetApp(); state.DaemonStatus == DaemonDisconnected && state.DaemonRetryAttempt == 1 &&
+		if state := st.GetApp(); state.DaemonStatus == DaemonDisconnected && state.DaemonRetryAttempt == 1 &&
 			!state.DaemonNextRetry.IsZero() && state.DaemonStatusDetail == "" {
 			disconnected = true
 			break
@@ -358,7 +339,7 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	}
 
 	if !disconnected {
-		t.Fatalf("expected watcher to detect disconnect and set DaemonDisconnected, got %v", GetApp().DaemonStatus)
+		t.Fatalf("expected watcher to detect disconnect and set DaemonDisconnected, got %v", st.GetApp().DaemonStatus)
 	}
 
 	// Now make daemon healthy again
@@ -368,7 +349,7 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	reconnected := false
 	for time.Now().Before(deadline) {
-		if GetApp().DaemonStatus == DaemonConnected {
+		if st.GetApp().DaemonStatus == DaemonConnected {
 			reconnected = true
 			break
 		}
@@ -376,16 +357,12 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	}
 
 	if !reconnected {
-		t.Fatalf("expected watcher to passively reconnect and set DaemonConnected, got %v", GetApp().DaemonStatus)
+		t.Fatalf("expected watcher to passively reconnect and set DaemonConnected, got %v", st.GetApp().DaemonStatus)
 	}
 }
 
 func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T) {
-	ResetApp()
-	ResetSession()
-
-	defer ResetApp()
-	defer ResetSession()
+	st := testStore(t)
 
 	healthStarted := make(chan struct{})
 	var healthStartedOnce atomic.Bool
@@ -427,8 +404,8 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 		t.Fatalf("client.New: %v", err)
 	}
 
-	InitSession(context.Background(), c, InitSessionOptions{})
-	SetDaemonStatus(DaemonConnected)
+	st.InitSession(context.Background(), c, InitSessionOptions{})
+	st.SetDaemonStatus(DaemonConnected)
 
 	select {
 	case <-healthStarted:
@@ -436,7 +413,7 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 		t.Fatal("timed out waiting for daemon health check to start")
 	}
 
-	ResetSession()
+	st.ResetSession()
 
 	select {
 	case <-healthFinished:
@@ -444,9 +421,9 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 		t.Fatal("ResetSession returned while daemon health watcher was still running")
 	}
 
-	ResetApp()
+	st.ResetApp()
 
-	if got := GetApp().DaemonStatus; got != DaemonConnected {
+	if got := st.GetApp().DaemonStatus; got != DaemonConnected {
 		t.Fatalf("DaemonStatus after ResetSession+ResetApp = %q, want %q", got, DaemonConnected)
 	}
 }

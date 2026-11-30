@@ -12,7 +12,9 @@ import (
 )
 
 func TestStatsCommandRegistration(t *testing.T) {
-	reg := NewRegistry()
+	st := testStore(t)
+
+	reg := NewRegistry(st)
 
 	cmd, ok := reg.Lookup("stats")
 	if !ok || cmd.Name != "stats" {
@@ -29,17 +31,16 @@ func TestStatsCommandRegistration(t *testing.T) {
 }
 
 func TestStatsCommandArgs(t *testing.T) {
-	store.ClearSlot()
-	t.Cleanup(store.ClearSlot)
+	st := testStore(t)
 
-	reg := NewRegistry()
+	reg := NewRegistry(st)
 
 	// A bare /stats opens the browser on the Session tab.
 	if err := reg.Execute("/stats"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	active := store.GetSlot().Active
+	active := st.GetSlot().Active
 	if active == nil || active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
@@ -47,13 +48,13 @@ func TestStatsCommandArgs(t *testing.T) {
 	if _, ok := active.Data.(func(string) kitex.Node); !ok {
 		t.Errorf("expected a slot view constructor, got %T", active.Data)
 	}
-	store.ClearSlot()
+	st.ClearSlot()
 
 	for _, scope := range []string{"session", "workspace", "global", "GLOBAL"} {
 		if err := reg.Execute("/stats " + scope); err != nil {
 			t.Errorf("Execute(\"/stats %s\"): %v", scope, err)
 		}
-		store.ClearSlot()
+		st.ClearSlot()
 	}
 
 	for _, tc := range []struct{ line, wantError string }{
@@ -64,13 +65,14 @@ func TestStatsCommandArgs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.wantError) {
 			t.Errorf("Execute(%q) error = %v, want it to contain %q", tc.line, err, tc.wantError)
 		}
-		store.ClearSlot()
 	}
 }
 
 func TestStatsTabBar(t *testing.T) {
+	st := testStore(t)
+
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(statsBrowser.Props(statsBrowserProps{tab: usageTabWorkspace}))
+	env.Render(store.Provider(st, statsBrowser.Props(statsBrowserProps{tab: usageTabWorkspace})))
 
 	bar := env.KeyPress("t")
 	if !strings.Contains(bar, "[2 Workspace]") {
@@ -92,19 +94,21 @@ func TestStatsTabBar(t *testing.T) {
 
 // seedStatsSession gives the view a session so the Session tab renders rather
 // than reporting that none is active.
-func seedStatsSession(t *testing.T) {
+func seedStatsSession(t *testing.T, st *store.Store) {
 	t.Helper()
-	store.SetSession(&api.Session{ID: "sess-stats", Config: api.SessionConfig{Mode: api.ModeDefault}})
-	t.Cleanup(func() { store.SetSession(nil) })
+	st.SetSession(&api.Session{ID: "sess-stats", Config: api.SessionConfig{Mode: api.ModeDefault}})
+	t.Cleanup(func() { st.SetSession(nil) })
 }
 
 // TestStatsBrowserChromeAndUnavailableClient checks that the framing renders
 // with no data behind it. No client is wired in tests, so the body reports the
 // unavailable client instead of reaching the network.
 func TestStatsBrowserChromeAndUnavailableClient(t *testing.T) {
+	st := testStore(t)
+
 	out := testutils.Render(
 		t,
-		statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}),
+		store.Provider(st, statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace})),
 		100,
 		40,
 	)
@@ -131,12 +135,11 @@ func TestStatsBrowserChromeAndUnavailableClient(t *testing.T) {
 }
 
 func TestStatsBrowserNoSession(t *testing.T) {
-	store.ResetSession()
-	t.Cleanup(store.ResetSession)
+	st := testStore(t)
 
 	out := testutils.Render(
 		t,
-		statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}),
+		store.Provider(st, statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession})),
 		100,
 		30,
 	)
@@ -152,12 +155,14 @@ func TestStatsBrowserNoSession(t *testing.T) {
 }
 
 func TestStatsBrowserKeys(t *testing.T) {
-	seedStatsSession(t)
-	store.ClearSlot()
-	t.Cleanup(store.ClearSlot)
+	st := testStore(t)
+
+	seedStatsSession(t, st)
 
 	env := testutils.NewEnv(t, 100, 40)
-	env.Render(statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-keys", tab: usageTabSession}))
+	env.Render(
+		store.Provider(st, statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-keys", tab: usageTabSession})),
+	)
 
 	// t cycles the range, and the tab bar reports it.
 	out := env.Press(key.Key{Code: 't', Text: "t"})
@@ -204,18 +209,20 @@ func TestStatsBrowserKeys(t *testing.T) {
 	// esc dismisses the slot it owns.
 	env.Press(key.Key{Code: key.KeyEscape})
 
-	if active := store.GetSlot().Active; active != nil && active.ID == "slot-stats-keys" {
+	if active := st.GetSlot().Active; active != nil && active.ID == "slot-stats-keys" {
 		t.Errorf("esc left the stats slot open: %+v", active)
 	}
 }
 
 func TestStatsBrowserScrollStaysInBounds(t *testing.T) {
-	seedStatsSession(t)
-	store.ClearSlot()
-	t.Cleanup(store.ClearSlot)
+	st := testStore(t)
+
+	seedStatsSession(t, st)
 
 	env := testutils.NewEnv(t, 100, 20)
-	first := env.Render(statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-scroll", tab: usageTabSession}))
+	first := env.Render(
+		store.Provider(st, statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-scroll", tab: usageTabSession})),
+	)
 
 	// Scrolling past the top of a short view is inert, not a crash or a wrap.
 	for range 5 {

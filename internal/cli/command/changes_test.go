@@ -15,6 +15,8 @@ import (
 )
 
 func TestChangesBrowserDiffAndBack(t *testing.T) {
+	st := testStore(t)
+
 	transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/v1/sessions/test/changes":
@@ -36,11 +38,10 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.SetClient(c)
-	store.SetSession(&api.Session{ID: "test"})
-	t.Cleanup(store.ResetSession)
+	st.SetClient(c)
+	st.SetSession(&api.Session{ID: "test"})
 
-	app := testutils.NewApp(t, ChangesBrowser("slot-changes"), 100, 24)
+	app := testutils.NewApp(t, store.Provider(st, ChangesBrowser("slot-changes")), 100, 24)
 	app.WaitFor(func(text string) bool { return strings.Contains(text, "main.go") })
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(text string) bool {

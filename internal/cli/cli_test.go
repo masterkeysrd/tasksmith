@@ -58,22 +58,16 @@ func startRun(t *testing.T, opts Options) (*store.Store, <-chan error, context.C
 }
 
 func TestBuiltinSkillAutocomplete(t *testing.T) {
-	store.ResetApp()
-	store.ResetSession()
-	store.ClearSlot()
-	t.Cleanup(func() {
-		store.ResetApp()
-		store.ResetSession()
-		store.ClearSlot()
-	})
-	store.SetWorkspaceSkills(
+	st := testStore(t)
+
+	st.SetWorkspaceSkills(
 		[]api.Skill{
 			{Name: "tasksmith-customizations", Namespace: "system", Description: "Built-in customization guidance"},
 		},
 	)
 	b := mock.New(100, 24)
 
-	inst, err := trail.New(App(AppProps{}), trail.WithBackend(b))
+	inst, err := trail.New(App(AppProps{Store: st}), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,15 +91,16 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 }
 
 func TestAppStoreIsolation(t *testing.T) {
+	st := testStore(t)
+
 	first := store.New()
 	second := store.New()
 	t.Cleanup(first.Close)
 	t.Cleanup(second.Close)
 
-	defaultStore := store.Default()
-	initialVersion := defaultStore.GetApp().Version
-	initialTranscript := defaultStore.GetTranscript()
-	initialSlot := defaultStore.GetSlot().Active
+	initialVersion := st.GetApp().Version
+	initialTranscript := st.GetTranscript()
+	initialSlot := st.GetSlot().Active
 
 	a := testutils.NewApp(t, App(AppProps{Store: first}), 100, 40)
 	b := testutils.NewApp(t, App(AppProps{Store: second}), 100, 40)
@@ -135,8 +130,8 @@ func TestAppStoreIsolation(t *testing.T) {
 		t.Fatalf("first app state appeared in the second app:\n%s", secondOut)
 	}
 
-	if defaultStore.GetSlot().Active != initialSlot {
-		t.Fatal("/help changed the default slot")
+	if st.GetSlot().Active != initialSlot {
+		t.Fatal("/help changed the unmounted store’s slot")
 	}
 
 	a.Press(key.Key{Code: key.KeyEscape})
@@ -145,10 +140,10 @@ func TestAppStoreIsolation(t *testing.T) {
 		t.Fatal("slot dismissal did not stay in the first app")
 	}
 
-	if defaultStore.GetApp().Version != initialVersion ||
-		defaultStore.GetTranscript() != initialTranscript ||
-		defaultStore.GetSlot().Active != initialSlot {
-		t.Fatal("first app interaction changed the default store")
+	if st.GetApp().Version != initialVersion ||
+		st.GetTranscript() != initialTranscript ||
+		st.GetSlot().Active != initialSlot {
+		t.Fatal("first app interaction changed the unmounted store")
 	}
 }
 
@@ -878,28 +873,18 @@ func TestRunClearReprintHeader(t *testing.T) {
 }
 
 func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
+	st := testStore(t)
+
 	coretestutils.SetupXDG(t, "tasksmith")
 	theme.SetClient(theme.ClientCLI)
 
-	store.ResetApp()
-	defer store.ResetApp()
-
-	store.ResetSession()
-	defer store.ResetSession()
-
-	store.ClearTranscript()
-	defer store.ClearTranscript()
-
-	store.ClearSlot()
-	defer store.ClearSlot()
-
-	store.SetSession(&api.Session{
+	st.SetSession(&api.Session{
 		ID:      "sess-1",
 		Context: api.ContextState{UsedTokens: 99400, MaxTokens: 262100},
 	})
-	store.SetModelInfo("Qwen3.8 Flash Next oQ4e-mtp", "medium")
-	store.SetMode(api.ModeAuto)
-	store.SetUsage(api.SessionUsage{
+	st.SetModelInfo("Qwen3.8 Flash Next oQ4e-mtp", "medium")
+	st.SetMode(api.ModeAuto)
+	st.SetUsage(api.SessionUsage{
 		SessionID: "sess-1",
 		Totals: api.UsageGroup{
 			Calls:         10,
@@ -911,7 +896,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 		},
 	})
 
-	app := testutils.NewApp(t, App(AppProps{}), 100, 30)
+	app := testutils.NewApp(t, App(AppProps{Store: st}), 100, 30)
 
 	checkRows := func(text string, hintVisible bool) {
 		t.Helper()
@@ -968,4 +953,12 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 		t.Fatalf("expected /statusline editor to close on Esc, got:\n%s", afterEsc)
 	}
 	checkRows(afterEsc, true)
+}
+
+func testStore(t testing.TB) *store.Store {
+	t.Helper()
+	st := store.New()
+	t.Cleanup(st.Close)
+
+	return st
 }

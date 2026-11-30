@@ -18,7 +18,9 @@ import (
 )
 
 func TestToolsCommandArgsValidation(t *testing.T) {
-	reg := NewRegistry()
+	uiStore := testStore(t)
+
+	reg := NewRegistry(uiStore)
 
 	// 1. With arguments: must be rejected
 	err := reg.Execute("/tools test")
@@ -37,15 +39,14 @@ func TestToolsCommandArgsValidation(t *testing.T) {
 	}
 
 	// 3. Without arguments: must succeed and enqueue slot
-	store.ClearSlot()
-	defer store.ClearSlot()
+	uiStore.ClearSlot()
 
 	err = reg.Execute("/tools")
 	if err != nil {
 		t.Fatalf("unexpected error running /tools: %v", err)
 	}
 
-	st := store.GetSlot()
+	st := uiStore.GetSlot()
 	if st.Active == nil || st.Active.Kind != store.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -60,7 +61,9 @@ func TestToolsCommandArgsValidation(t *testing.T) {
 }
 
 func TestRegisterToolCommandsMetadata(t *testing.T) {
-	reg := NewRegistry()
+	st := testStore(t)
+
+	reg := NewRegistry(st)
 
 	cmd, ok := reg.Lookup("tools")
 	if !ok || cmd.Name != "tools" {
@@ -387,6 +390,8 @@ func TestToolsBrowserNavigation(t *testing.T) {
 }
 
 func TestToolInspectorRendering(t *testing.T) {
+	st := testStore(t)
+
 	tool := api.Tool{
 		Name:         "linter",
 		DisplayName:  "Workspace Linter",
@@ -401,7 +406,7 @@ func TestToolInspectorRendering(t *testing.T) {
 		Status:       api.ToolStatusDeferred,
 	}
 
-	out := renderTestNode(t, toolInspector.Props(toolInspectorProps{
+	out := renderTestNode(t, st, toolInspector.Props(toolInspectorProps{
 		tool:    tool,
 		onClose: func() {},
 	}))
@@ -444,7 +449,9 @@ func TestToolInspectorRendering(t *testing.T) {
 }
 
 func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
-	out := renderTestNode(t, toolInspector.Props(toolInspectorProps{
+	st := testStore(t)
+
+	out := renderTestNode(t, st, toolInspector.Props(toolInspectorProps{
 		tool: api.Tool{
 			Name:        "view",
 			Description: "Read a file",

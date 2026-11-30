@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
@@ -14,6 +16,8 @@ import (
 )
 
 func TestMascotMark(t *testing.T) {
+	st := testStore(t)
+
 	env := testutils.NewEnv(t, 80, 24)
 	wantColors := [3]color.RGBA{
 		{R: 42, G: 195, B: 222, A: 255},
@@ -33,9 +37,9 @@ func TestMascotMark(t *testing.T) {
 		{mascotRight, [3]string{"▜████████▛", "█▛█▜", "▟▛▀▀▜▙"}},
 	} {
 		text := env.Render(
-			kitex.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+			store.Provider(st, kitex.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
 				mascotMark(tt.pose), kitex.Span(kitex.SpanProps{}, kitex.Text("TaskSmith")),
-			),
+			)),
 		)
 
 		lines := testutils.TrimmedLines(text)
@@ -57,9 +61,11 @@ func TestMascotMark(t *testing.T) {
 }
 
 func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
-	app := testutils.NewApp(t, kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
+	st := testStore(t)
+
+	app := testutils.NewApp(t, store.Provider(st, kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
 		animatedMascot(100*time.Millisecond), kitex.Input(kitex.InputProps{ID: "prompt"}),
-	), 80, 24)
+	)), 80, 24)
 	doc := app.Engine().Document()
 	doc.Focus(doc.GetElementByID("prompt"))
 	waitFor := func(face string) {

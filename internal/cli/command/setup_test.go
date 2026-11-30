@@ -2,12 +2,12 @@ package command
 
 import (
 	"testing"
-
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func TestSetupCommandRegistration(t *testing.T) {
-	reg := NewRegistry()
+	st := testStore(t)
+
+	reg := NewRegistry(st)
 
 	cmd, ok := reg.Lookup("setup")
 	if !ok {
@@ -24,7 +24,7 @@ func TestSetupCommandRegistration(t *testing.T) {
 		t.Fatalf("unexpected error from Execute: %v", err)
 	}
 
-	items := store.GetTranscript().Items
+	items := st.GetTranscript().Items
 	if items == nil || len(*items) == 0 {
 		t.Fatal("expected transcript entry when client unavailable")
 	}

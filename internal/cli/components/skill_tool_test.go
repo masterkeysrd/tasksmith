@@ -111,7 +111,7 @@ func TestLoadSkillToolWidget(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			render := renderComponent(t, 100)
+			render := renderComponent(t, testStore(t), 100)
 			got := render(MessageTool(MessageToolProps{Tool: tc.tool}))
 
 			lines := strings.Split(got, "\n")
@@ -134,7 +134,7 @@ func TestLoadSkillToolWidget(t *testing.T) {
 }
 
 func TestLoadSkillToolWidgetNarrow(t *testing.T) {
-	render := renderComponent(t, 28)
+	render := renderComponent(t, testStore(t), 28)
 	tool := store.ToolPart{
 		Call:   &api.ToolCall{Name: "load_skill", Args: map[string]any{"skill": "a-very-long-skill-name-for-testing"}},
 		Status: store.ToolSucceeded,
@@ -148,7 +148,7 @@ func TestLoadSkillToolWidgetNarrow(t *testing.T) {
 }
 
 func TestLoadSkillToolInTranscript(t *testing.T) {
-	render := renderComponent(t, 100)
+	render := renderComponent(t, testStore(t), 100)
 	tool := &store.ToolPart{
 		Call: &api.ToolCall{Name: "load_skill", Args: map[string]any{"skill": "postgres-migrations"}},
 		Response: &api.Message{

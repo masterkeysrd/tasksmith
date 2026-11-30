@@ -46,15 +46,17 @@ func TestValidateStatusLineConfig(t *testing.T) {
 }
 
 func TestSaveAndLoadStatusLine(t *testing.T) {
+	st := testStore(t)
+
 	testutils.SetupXDG(t, "tasksmith")
-	before := GetStatusLine()
-	t.Cleanup(func() { _, _ = ApplyStatusLine(before) })
+	before := st.GetStatusLine()
+	t.Cleanup(func() { _, _ = st.ApplyStatusLine(before) })
 
 	cfg := StatusLineConfig{
 		Rows:    [][]StatusLineSegmentID{{StatusLineMode, StatusLineModel}, {StatusLineTokens}},
 		Compact: true,
 	}
-	if _, err := SaveStatusLine(cfg); err != nil {
+	if _, err := st.SaveStatusLine(cfg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,18 +78,20 @@ func TestSaveAndLoadStatusLine(t *testing.T) {
 	if len(raw) != 2 || raw["rows"] == nil || raw["compact"] == nil {
 		t.Fatalf("unexpected persisted schema: %s", data)
 	}
-	_, _ = ApplyStatusLine(StatusLineConfig{})
-	LoadStatusLine()
+	_, _ = st.ApplyStatusLine(StatusLineConfig{})
+	st.LoadStatusLine()
 
-	if got := GetStatusLine(); !reflect.DeepEqual(got, cfg) {
+	if got := st.GetStatusLine(); !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("after reload = %+v, want %+v", got, cfg)
 	}
 }
 
 func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
+	st := testStore(t)
+
 	testutils.SetupXDG(t, "tasksmith")
-	before := GetStatusLine()
-	t.Cleanup(func() { _, _ = ApplyStatusLine(before) })
+	before := st.GetStatusLine()
+	t.Cleanup(func() { _, _ = st.ApplyStatusLine(before) })
 
 	path, err := xdg.SubConfigDir("statusline.json")
 	if err != nil {
@@ -101,9 +105,9 @@ func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	LoadStatusLine()
+	st.LoadStatusLine()
 
-	if got := GetStatusLine(); !reflect.DeepEqual(got, before) || len(GetStatusLineDropped()) == 0 {
-		t.Fatalf("after malformed load = %+v, reported %v", got, GetStatusLineDropped())
+	if got := st.GetStatusLine(); !reflect.DeepEqual(got, before) || len(st.GetStatusLineDropped()) == 0 {
+		t.Fatalf("after malformed load = %+v, reported %v", got, st.GetStatusLineDropped())
 	}
 }

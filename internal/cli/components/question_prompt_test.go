@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/extras/kitex"
@@ -16,12 +18,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func createQuestionInstance(t *testing.T, props QuestionPromptProps) (*trail.Instance, *mock.Backend) {
+func createQuestionInstance(t *testing.T, st *store.Store, props QuestionPromptProps) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(100, 35)
 	app := kitex.FC("QuestionTest", func(_ kitex.NoProps) kitex.Node { return QuestionPrompt(props) })
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +59,8 @@ func questionCell(t *testing.T, b *mock.Backend, text string) (backend.Cell, int
 }
 
 func TestQuestionPresentation(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{Questions: []api.Question{
 		{
 			Type:        "multi",
@@ -67,7 +71,7 @@ func TestQuestionPresentation(t *testing.T) {
 		},
 		{Type: "confirm", Label: "Ready", Question: "Proceed?", Description: "Confirm"},
 	}}
-	inst, b := createQuestionInstance(t, QuestionPromptProps{Request: req})
+	inst, b := createQuestionInstance(t, st, QuestionPromptProps{Request: req})
 	scheme := theme.Get()
 	title, _ := questionCell(t, b, "Question")
 	active, tabY := questionCell(t, b, "[1 Providers]")
@@ -123,6 +127,8 @@ func TestQuestionPresentation(t *testing.T) {
 }
 
 func TestQuestionMultiWriteInAndReview(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{Title: "Configure", Description: "Choose settings", Questions: []api.Question{
 		{
 			Type:        "multi",
@@ -135,8 +141,8 @@ func TestQuestionMultiWriteInAndReview(t *testing.T) {
 	}}
 	var got api.QuestionResponse
 
-	inst, b := createQuestionInstance(
-		t,
+	inst, b := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request:  req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, done func(error)) { got = response },
@@ -175,6 +181,8 @@ func TestQuestionMultiWriteInAndReview(t *testing.T) {
 }
 
 func TestQuestionSingleRetryAndCancel(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{
 		Questions: []api.Question{
 			{
@@ -186,8 +194,8 @@ func TestQuestionSingleRetryAndCancel(t *testing.T) {
 		},
 	}
 	var responses []api.QuestionResponse
-	inst, b := createQuestionInstance(
-		t,
+	inst, b := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request: req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, done func(error)) {
@@ -219,6 +227,8 @@ func TestQuestionSingleRetryAndCancel(t *testing.T) {
 }
 
 func TestQuestionSingleWriteIn(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{
 		Questions: []api.Question{
 			{
@@ -230,8 +240,8 @@ func TestQuestionSingleWriteIn(t *testing.T) {
 		},
 	}
 	var got api.QuestionResponse
-	inst, _ := createQuestionInstance(
-		t,
+	inst, _ := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request:  req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, done func(error)) { got = response },
@@ -249,13 +259,15 @@ func TestQuestionSingleWriteIn(t *testing.T) {
 }
 
 func TestQuestionBackFromText(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{
 		Questions: []api.Question{
 			{Type: "confirm", Question: "Proceed?", Description: "Confirm"},
 			{Type: "text", Question: "Why?", Description: "Explain"},
 		},
 	}
-	inst, b := createQuestionInstance(t, QuestionPromptProps{Request: req})
+	inst, b := createQuestionInstance(t, st, QuestionPromptProps{Request: req})
 	pressKey(inst, key.KeyEnter, 0)
 	typeText(inst, "draft")
 	pressKey(inst, key.KeyTab, key.ModShift)
@@ -271,6 +283,8 @@ func TestQuestionBackFromText(t *testing.T) {
 }
 
 func TestQuestionNavigationPreservesAnswers(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{Questions: []api.Question{
 		{
 			Type:        "single",
@@ -281,8 +295,8 @@ func TestQuestionNavigationPreservesAnswers(t *testing.T) {
 		{Type: "text", Question: "Why?", Description: "Explain"},
 	}}
 	var got api.QuestionResponse
-	inst, b := createQuestionInstance(
-		t,
+	inst, b := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request:  req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, _ func(error)) { got = response },
@@ -320,6 +334,8 @@ func TestQuestionNavigationPreservesAnswers(t *testing.T) {
 }
 
 func TestQuestionMultiOtherEnter(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{
 		Questions: []api.Question{
 			{
@@ -331,8 +347,8 @@ func TestQuestionMultiOtherEnter(t *testing.T) {
 		},
 	}
 	var got api.QuestionResponse
-	inst, b := createQuestionInstance(
-		t,
+	inst, b := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request:  req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, _ func(error)) { got = response },
@@ -357,10 +373,12 @@ func TestQuestionMultiOtherEnter(t *testing.T) {
 }
 
 func TestQuestionTextAnswer(t *testing.T) {
+	st := testStore(t)
+
 	req := api.QuestionRequest{Questions: []api.Question{{Type: "text", Question: "Why?", Description: "Explain"}}}
 	var got api.QuestionResponse
-	inst, _ := createQuestionInstance(
-		t,
+	inst, _ := createQuestionInstance(t,
+		st,
 		QuestionPromptProps{
 			Request:  req,
 			OnSubmit: func(_ api.QuestionRequest, response api.QuestionResponse, done func(error)) { got = response },

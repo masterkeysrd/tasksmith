@@ -346,28 +346,25 @@ func registerTestDaemonRoutes(mux *http.ServeMux, st *testDaemonState) {
 }
 
 func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
+	uiStore := testStore(t)
+
 	c, st := startTestUnixDaemon(t)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	store.ResetApp()
-	store.ResetStream()
-	store.ClearTranscript()
-	store.ResetSession()
-
-	store.InitSession(ctx, c, store.InitSessionOptions{
+	uiStore.InitSession(ctx, c, store.InitSessionOptions{
 		Agent: "build",
 		Model: "claude-sonnet-4-6",
 	})
 
 	// Initial state
-	if store.GetStream().Streaming {
+	if uiStore.GetStream().Streaming {
 		t.Fatal("expected not streaming initially")
 	}
 
 	// Send message
-	store.Send("Hello world")
+	uiStore.Send("Hello world")
 
 	// Verify pending user message in stream
 	deadline := time.Now().Add(2 * time.Second)
@@ -399,12 +396,12 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 	}
 
 	// Stream should be streaming
-	if !store.GetStream().Streaming {
+	if !uiStore.GetStream().Streaming {
 		t.Fatal("expected store stream to be streaming")
 	}
 
 	// Cancel
-	store.Cancel()
+	uiStore.Cancel()
 
 	for time.Now().Before(deadline) {
 		st.mu.Lock()

@@ -6,14 +6,12 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func TestQueueComponent(t *testing.T) {
-	store.ResetStream()
-	defer store.ResetStream()
+	st := testStore(t)
 
-	render := renderComponent(t, 100)
+	render := renderComponent(t, st, 100)
 
 	// When queue is empty, Queue renders nothing
 	got := render(Queue())
@@ -22,7 +20,7 @@ func TestQueueComponent(t *testing.T) {
 	}
 
 	// Seed queue with a message and a command
-	store.SeedQueue([]api.QueueItem{
+	st.SeedQueue([]api.QueueItem{
 		{
 			ID:   "item-1",
 			Kind: api.QueueKindMessage,
@@ -56,7 +54,7 @@ func TestQueueComponent(t *testing.T) {
 	}
 
 	// Empty the queue
-	store.SeedQueue(nil)
+	st.SeedQueue(nil)
 
 	got = render(Queue())
 	if got != "" {

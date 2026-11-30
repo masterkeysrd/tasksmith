@@ -112,5 +112,3 @@ func MCPServerWarnings(servers []api.MCPServer) []string {
 
 	return warnings
 }
-
-func RefreshWorkspaceWarnings() { defaultStore.RefreshWorkspaceWarnings() }
