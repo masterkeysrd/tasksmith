@@ -71,3 +71,8 @@ For examples, load the `tasksmith-tui` skill.
 14. **Group coupled UI state.** When a view coordinates 3+ interacting state fields (steps, sub-modes,
     draft buffers, inline errors), hold them in one state struct with `kitex.UseReducer` or pure
     transition helpers instead of mutating many separate `UseState` hooks inside a large input closure.
+15. **Use `internal/cli/queries` (`wind`) for component-scoped daemon I/O.** Expose typed `queries.Use*`
+    hooks backed by `wind.Use`, `wind.UseMutation`, and `wind.UseStream` with unexported comparable
+    struct keys instead of manual `loading`/`error`/`data`/`tick` `UseState` quartets or raw `wind`/
+    `promise` plumbing inside views. Reserve raw goroutines for imperative non-component slash
+    handlers, long-lived OAuth callback flows, and store-level SSE watchers.

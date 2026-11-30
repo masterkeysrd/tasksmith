@@ -164,8 +164,10 @@ or an input handler on a network call:
 - **With `kitex.UseAsyncEffect`**: pass the effect's `ctx` to daemon calls, guard every state write
   with `ctx.Err() == nil` so unmounted or superseded fetches cannot publish stale results, and use
   `StateSetter.Update` when bumping refresh counters.
-- **With `wind`**: gate unavailable dependencies with `wind.Options{Enabled: wind.Some(c != nil)}`.
-  The app root (`internal/cli/app.go`) owns the shared `wind.Client` and closes it on unmount via
+- **With `internal/cli/queries` (`wind`)**: keep daemon queries, mutations, streams, cache keys,
+  and invalidation in `internal/cli/queries` (`queries.Use*`) so views stay pure UI without
+  repeating `promise.Wrap*` or `wind.Options{Enabled: wind.Some(c != nil)}` plumbing. The app root
+  (`internal/cli/app.go`) owns the shared `wind.Client` and closes it on unmount via
   `kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)` — child views
   must never close the shared client.
 - For an operation that can take a while, set a local `isReloading` / `busy` state to render a

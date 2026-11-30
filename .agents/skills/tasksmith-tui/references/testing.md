@@ -33,7 +33,9 @@ That behavior is pinned by `TestRenderKeepsInteriorPadding`; use `testutils.Trim
 `testutils.TrimmedLines` when trailing padding gets in the way.
 
 `kitex.Render` is legitimate **only** inside this package. Production code mounts through
-`trail.Run`.
+`trail.Run`. `NewEnv`, `NewApp`, and `StartApp` automatically wrap the rendered tree in a
+`wind.Provider` (closed on `t.Cleanup`), so views using `wind.Use`, `wind.UseMutation`, and
+`wind.UseStream` work out of the box in standalone tests.
 
 When a test renders the same component more than once — to assert that a state change updated the
 screen — reuse one environment so the tree reconciles in place:
