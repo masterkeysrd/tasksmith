@@ -13,6 +13,29 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 )
 
+func TestStartupStatusReporter(t *testing.T) {
+	var out strings.Builder
+
+	status, clear := newStartupStatusReporter(&out)
+	status("starting")
+	clear()
+
+	if out.Len() != 0 {
+		t.Fatalf("non-terminal output: %q", out.String())
+	}
+
+	status, clear = transientStatusLine(&out)
+	clear()
+	status("waiting")
+	status("starting")
+	clear()
+	clear()
+
+	if got := out.String(); got != "\r\033[2Kwaiting\r\033[2Kstarting\r\033[2K" {
+		t.Fatalf("status line: %q", got)
+	}
+}
+
 func TestWaitForDaemonLockReleaseSkipsMissingLock(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none.sock")
 	start := time.Now()

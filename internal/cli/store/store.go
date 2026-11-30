@@ -26,6 +26,7 @@ type Store struct {
 		cancel     context.CancelFunc
 		creating   *draftCreation
 	}
+	daemonOps              sync.Mutex
 	sessMu                 sync.Mutex
 	activeClient           *client.Client
 	activeOpts             InitSessionOptions

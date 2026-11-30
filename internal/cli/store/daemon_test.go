@@ -40,6 +40,31 @@ func TestDaemonStatusDefaultsAndSetters(t *testing.T) {
 	}
 }
 
+func TestDaemonReconnectTransitions(t *testing.T) {
+	s := New()
+	next := time.Now().Add(time.Second)
+	s.SetDaemonReconnectState(DaemonDisconnected, "", 2, next)
+
+	state := s.GetApp()
+	if state.DaemonRetryAttempt != 2 || state.DaemonNextRetry != next {
+		t.Fatalf("retry not scheduled: %+v", state)
+	}
+
+	s.SetDaemonReconnectState(DaemonDisconnected, "Checking daemon connection...", 2, time.Time{})
+
+	state = s.GetApp()
+	if state.DaemonStatusDetail != "Checking daemon connection..." || !state.DaemonNextRetry.IsZero() {
+		t.Fatalf("expected active probe: %+v", state)
+	}
+
+	s.SetDaemonStatus(DaemonConnected)
+
+	state = s.GetApp()
+	if state.DaemonStatusDetail != "" || state.DaemonRetryAttempt != 0 || !state.DaemonNextRetry.IsZero() {
+		t.Fatalf("stale reconnect metadata: %+v", state)
+	}
+}
+
 func TestFailFastWhenOffline(t *testing.T) {
 	ResetApp()
 	ResetSession()
@@ -324,7 +349,8 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	disconnected := false
 	for time.Now().Before(deadline) {
-		if GetApp().DaemonStatus == DaemonDisconnected {
+		if state := GetApp(); state.DaemonStatus == DaemonDisconnected && state.DaemonRetryAttempt == 1 &&
+			!state.DaemonNextRetry.IsZero() && state.DaemonStatusDetail == "" {
 			disconnected = true
 			break
 		}

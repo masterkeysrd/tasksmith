@@ -95,7 +95,10 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		return err
 	}
 
-	c, notices, err := client.ConnectOrStart(ctx, sockPath)
+	status, clear := newStartupStatusReporter(cmd.ErrOrStderr())
+	defer clear()
+
+	c, notices, err := client.ConnectOrStartWithOptions(ctx, sockPath, client.ConnectOptions{OnStatus: status})
 	if err != nil {
 		return fmt.Errorf("connect to daemon: %w", err)
 	}
@@ -125,6 +128,8 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		}
 		sessionID = forked.ID
 	}
+
+	clear()
 
 	res, err := cli.Run(ctx, cli.Options{
 		Client:         c,

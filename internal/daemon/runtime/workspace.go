@@ -357,10 +357,13 @@ func (r *Workspace) close() error {
 		r.bgCancel()
 	}
 
+	var closing sync.WaitGroup
 	if r.mcpManager != nil {
-		if err := r.mcpManager.Close(); err != nil {
-			slog.Warn("daemon: close MCP manager", "workspace", r.dir, "error", err)
-		}
+		closing.Go(func() {
+			if err := r.mcpManager.Close(); err != nil {
+				slog.Warn("daemon: close MCP manager", "workspace", r.dir, "error", err)
+			}
+		})
 	}
 
 	if r.sessions != nil {
@@ -372,9 +375,11 @@ func (r *Workspace) close() error {
 		r.reloadMu.Unlock()
 
 		for _, sess := range sessions {
-			_ = sess.Close()
+			closing.Go(func() { _ = sess.Close() })
 		}
 	}
+
+	closing.Wait()
 	r.wg.Wait()
 
 	for _, sib := range r.snapshotSiblings() {
@@ -387,8 +392,9 @@ func (r *Workspace) close() error {
 		if sib.ws != nil {
 			sib.ws.SetMCPService(nil)
 		}
+
+		sib.invalidateFileIndex()
 	}
-	r.invalidateFileIndex()
 
 	var dbErr error
 	if r.db != nil {

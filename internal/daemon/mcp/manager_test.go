@@ -35,10 +35,11 @@ func TestCloseDrainsDiscovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		calls := 0
-		m := &Manager{opts: Options{OnDiscover: func() {
+		m, _, _ := newManager(t)
+		m.opts.OnDiscover = func() {
 			calls++
 			<-release
-		}}}
+		}
 		m.notifyDiscovery()
 		synctest.Wait()
 		done := make(chan struct{})
@@ -60,6 +61,103 @@ func TestCloseDrainsDiscovery(t *testing.T) {
 			t.Fatalf("got %d callbacks, want 1", calls)
 		}
 	})
+}
+
+func TestCloseCancelsBackgroundConnect(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	def := remoteDef("slow", srv.URL, nil)
+	m, _, _ := newManager(t, def)
+	m.Sync(t.Context())
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("connect did not start")
+	}
+
+	state := m.state(def)
+	state.mu.Lock()
+	attempt := state.inflight
+	state.mu.Unlock()
+
+	start := time.Now()
+
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-attempt.done:
+		if !errors.Is(attempt.err, context.Canceled) {
+			t.Fatalf("connect returned %v, want cancellation", attempt.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("connect still running after shutdown")
+	}
+
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("canceling connect took %v", elapsed)
+	}
+}
+
+func TestCloseBoundsConcurrentServers(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "slow-close", Version: "1"}, nil)
+	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			started <- struct{}{}
+			<-release
+		}
+
+		handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	m, _, _ := newManager(t, remoteDef("first", srv.URL, nil), remoteDef("second", srv.URL, nil))
+	m.closeTimeout = 50 * time.Millisecond
+	m.Sync(t.Context())
+	waitForStatus(t, m, "first", api.MCPStatusConnected)
+	waitForStatus(t, m, "second", api.MCPStatusConnected)
+
+	done := make(chan error, 1)
+
+	go func() { done <- m.Close() }()
+
+	deadline := time.After(time.Second)
+
+	for range 2 {
+		select {
+		case <-started:
+		case <-deadline:
+			t.Fatal("both shutdown requests must start before either finishes")
+		}
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-deadline:
+		t.Fatal("Close did not respect the shutdown budget")
+	}
 }
 
 func newTestServer(t *testing.T) *testServer {

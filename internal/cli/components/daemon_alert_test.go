@@ -3,6 +3,9 @@ package components
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
@@ -14,7 +17,7 @@ func TestDaemonAlert(t *testing.T) {
 	defer store.ResetApp()
 	defer store.ClearSlot()
 
-	render := renderComponent(t, 100)
+	render := testutils.NewEnv(t, 100, 24).Render
 
 	// 1. DaemonConnected -> empty
 	store.SetDaemonStatus(store.DaemonConnected)
@@ -45,6 +48,24 @@ func TestDaemonAlert(t *testing.T) {
 
 	if !strings.Contains(got, "Spawning background process and syncing session state") {
 		t.Fatalf("expected restarting alert help text, got %q", got)
+	}
+
+	store.SetDaemonReconnectState(store.DaemonDisconnected, "", 2, time.Now().Add(3*time.Second))
+
+	if out := render(DaemonAlert()); !strings.Contains(out, "Retrying in 3s (attempt 2) · or run /daemon restart") {
+		t.Fatalf("missing countdown: %q", out)
+	}
+
+	store.SetDaemonReconnectState(store.DaemonDisconnected, "Checking daemon connection...", 3, time.Time{})
+
+	if out := render(DaemonAlert()); !strings.Contains(out, "Checking daemon connection (attempt 3)...") {
+		t.Fatalf("missing probe text: %q", out)
+	}
+
+	store.SetDaemonReconnectState(store.DaemonRestarting, "Syncing session state...", 0, time.Time{})
+
+	if out := render(DaemonAlert()); !strings.Contains(out, "Syncing session state...") {
+		t.Fatalf("missing restart phase: %q", out)
 	}
 
 	// 4. Hidden when slot is active

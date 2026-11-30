@@ -135,9 +135,10 @@ func (m *Manager) connectAndDiscover(
 	// tools the server adds or drops mid-session become callable without a restart.
 	// The SDK only subscribes when the server advertises the capability, so servers
 	// that do not support it are unaffected.
-	cfg.OnToolsChanged = func(ctx context.Context) { m.resync(ctx, state) }
-	cfg.OnPromptsChanged = func(ctx context.Context) { m.resync(ctx, state) }
-	cfg.OnResourcesChanged = func(ctx context.Context) { m.resync(ctx, state) }
+	onChanged := func(context.Context) { m.resync(state) }
+	cfg.OnToolsChanged = onChanged
+	cfg.OnPromptsChanged = onChanged
+	cfg.OnResourcesChanged = onChanged
 
 	timeout := m.opts.ConnectTimeout
 	if provider != nil && provider.interactive && authorizationTimeout > timeout {
@@ -146,6 +147,9 @@ func (m *Manager) connectAndDiscover(
 
 	connectCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	stop := context.AfterFunc(m.lifeCtx, cancel)
+	defer stop()
 
 	client := loommcp.NewClient(cfg)
 	if _, err := client.Info(connectCtx); err != nil {
@@ -209,7 +213,7 @@ func (m *Manager) publish(def *warp.MCP, raw []*warp.Tool) error {
 // goroutine here. A category whose re-list fails keeps its previously discovered
 // items, so a transient error cannot silently remove working tools from the
 // workspace.
-func (m *Manager) resync(ctx context.Context, state *serverState) {
+func (m *Manager) resync(state *serverState) {
 	state.mu.Lock()
 	if state.closed {
 		state.mu.Unlock()
@@ -225,7 +229,12 @@ func (m *Manager) resync(ctx context.Context, state *serverState) {
 	state.resyncing = true
 	state.mu.Unlock()
 
-	go m.resyncLoop(ctx, state)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.closed == nil {
+		m.discovery.Go(func() { m.resyncLoop(m.lifeCtx, state) })
+	}
 }
 
 // resyncLoop performs re-lists until the server stops reporting changes.
@@ -243,7 +252,7 @@ func (m *Manager) resyncLoop(ctx context.Context, state *serverState) {
 			return
 		}
 
-		listCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.opts.ConnectTimeout)
+		listCtx, cancel := context.WithTimeout(ctx, m.opts.ConnectTimeout)
 		changed, err := m.relist(listCtx, state, def, client)
 		cancel()
 

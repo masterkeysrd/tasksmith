@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -61,18 +62,50 @@ func GetBrowserOAuthDriver(provider string) (BrowserOAuthDriver, bool) {
 	return driver, ok
 }
 
-func CloseBrowserOAuthDrivers() error {
-	oauthDriversMu.RLock()
-	drivers := maps.Clone(browserOAuthDrivers)
-	oauthDriversMu.RUnlock()
+const driverCloseTimeout = 3 * time.Second
 
-	var errs []error
+func CloseBrowserOAuthDrivers() error {
+	return closeBrowserDrivers(nil, driverCloseTimeout)
+}
+
+func closeBrowserDrivers(drivers map[string]BrowserOAuthDriver, timeout time.Duration) error {
+	if drivers == nil {
+		oauthDriversMu.RLock()
+		drivers = maps.Clone(browserOAuthDrivers)
+		oauthDriversMu.RUnlock()
+	}
+
+	results := make(chan error, len(drivers))
+	pending := 0
 
 	for provider, driver := range drivers {
-		if closer, ok := driver.(io.Closer); ok {
-			if err := closer.Close(); err != nil {
-				errs = append(errs, fmt.Errorf("close browser OAuth driver %q: %w", provider, err))
+		closer, ok := driver.(io.Closer)
+		if !ok {
+			continue
+		}
+
+		pending++
+
+		go func() {
+			err := closer.Close()
+			if err != nil {
+				err = fmt.Errorf("close browser OAuth driver %q: %w", provider, err)
 			}
+
+			results <- err
+		}()
+	}
+
+	deadline := time.After(timeout)
+	var errs []error
+
+	for ; pending > 0; pending-- {
+		select {
+		case err := <-results:
+			errs = append(errs, err)
+		case <-deadline:
+			slog.Warn("auth: timed out closing browser OAuth drivers", "pending", pending, "timeout", timeout)
+			return errors.Join(append(errs, fmt.Errorf("close browser OAuth drivers: %w", context.DeadlineExceeded))...)
 		}
 	}
 

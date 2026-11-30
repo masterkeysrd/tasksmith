@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,9 +34,14 @@ func TestCloseBrowserOAuthDrivers(t *testing.T) {
 
 	firstErr := errors.New("first driver close failed")
 	secondErr := errors.New("second driver close failed")
+	var probeMu sync.Mutex
+
 	calls := make(map[error]int)
 	newCloser := func(err error) *browserOAuthTestCloser {
 		return &browserOAuthTestCloser{closeFunc: func() error {
+			probeMu.Lock()
+			defer probeMu.Unlock()
+
 			calls[err]++
 
 			if oauthDriversMu.TryLock() {

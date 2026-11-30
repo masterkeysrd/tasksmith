@@ -229,7 +229,7 @@ const lockProbeTimeout = 300 * time.Millisecond
 // lockRetryTimeout and lockRetryInterval bound the graceful lock retry performed
 // when a previous daemon is still tearing down (socket closed, lock not yet released).
 const (
-	lockRetryTimeout  = 3 * time.Second
+	lockRetryTimeout  = 6 * time.Second
 	lockRetryInterval = 100 * time.Millisecond
 )
 
@@ -365,6 +365,8 @@ func (d *Daemon) signalShutdown() {
 func (d *Daemon) Close(ctx context.Context) error {
 	d.signalShutdown()
 	d.closeOnce.Do(func() {
+		start := time.Now()
+
 		d.mu.Lock()
 		d.closed.Store(true)
 		d.runtimes.StopOpening()
@@ -386,26 +388,34 @@ func (d *Daemon) Close(ctx context.Context) error {
 			_ = os.Remove(d.cfg.SocketPath)
 		}
 
-		if err := d.runtimes.Close(); err != nil {
-			errs = append(errs, err)
+		httpElapsed := time.Since(start)
+		subsystemsStart := time.Now()
+		closers := [...]func() error{d.runtimes.Close, d.cfg.GatewayPool.Close, d.auth.Close}
+		results := make([]error, len(closers))
+
+		var wg sync.WaitGroup
+		for i, closeSubsystem := range closers {
+			wg.Go(func() { results[i] = closeSubsystem() })
 		}
 
-		if err := d.cfg.GatewayPool.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if err := d.auth.Close(); err != nil {
-			errs = append(errs, err)
-		}
+		wg.Wait()
+		errs = append(errs, results...)
+		subsystemsElapsed := time.Since(subsystemsStart)
+		metricsStart := time.Now()
 
 		// Flush queued metrics before the database is closed.
 		if err := d.metricsStore.Close(); err != nil {
 			errs = append(errs, err)
 		}
 
+		metricsElapsed := time.Since(metricsStart)
+		dbStart := time.Now()
+
 		if err := d.db.Close(); err != nil {
 			errs = append(errs, err)
 		}
+
+		dbElapsed := time.Since(dbStart)
 
 		if lockFile != nil {
 			if err := sys.ReleaseLock(lockFile); err != nil {
@@ -414,6 +424,16 @@ func (d *Daemon) Close(ctx context.Context) error {
 		}
 
 		d.closeErr = errors.Join(errs...)
+
+		if total := time.Since(start); total > time.Second {
+			d.logger.Warn("daemon: slow shutdown",
+				log.Duration("http", httpElapsed),
+				log.Duration("subsystems", subsystemsElapsed),
+				log.Duration("metrics", metricsElapsed),
+				log.Duration("db", dbElapsed),
+				log.Duration("total", total),
+			)
+		}
 	})
 
 	return d.closeErr

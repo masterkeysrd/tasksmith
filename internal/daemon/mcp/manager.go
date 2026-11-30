@@ -133,7 +133,10 @@ func (s *serverState) shutdown() {
 // Manager owns the live connections for one workspace's MCP servers and satisfies
 // the workspace MCPService contract.
 type Manager struct {
-	opts Options
+	opts         Options
+	lifeCtx      context.Context
+	lifeCancel   context.CancelFunc
+	closeTimeout time.Duration
 
 	mu        sync.Mutex
 	servers   map[string]*serverState
@@ -167,17 +170,22 @@ func New(opts Options) (*Manager, error) {
 		creds = store
 	}
 
+	lifeCtx, lifeCancel := context.WithCancel(context.Background())
+
 	return &Manager{
-		opts:    opts,
-		servers: make(map[string]*serverState),
-		creds:   creds,
+		lifeCtx:      lifeCtx,
+		lifeCancel:   lifeCancel,
+		closeTimeout: 3 * time.Second,
+		opts:         opts,
+		servers:      make(map[string]*serverState),
+		creds:        creds,
 	}, nil
 }
 
 // Sync reconciles managed servers with the workspace's current declarations: new
 // servers start connecting, removed servers close, and changed definitions
 // reconnect. Call it on workspace open and after every reload.
-func (m *Manager) Sync(ctx context.Context) {
+func (m *Manager) Sync(_ context.Context) {
 	if m == nil {
 		return
 	}
@@ -278,7 +286,7 @@ func (m *Manager) Sync(ctx context.Context) {
 			// The failure is also recorded on the state so listings can report it;
 			// logging it here is what makes an unreachable server diagnosable from
 			// daemon logs alone.
-			if err := m.attempt(context.WithoutCancel(ctx), state); err != nil {
+			if err := m.attempt(m.lifeCtx, state); err != nil {
 				slog.Warn("mcp: server connect failed", "server", name, "error", err)
 			}
 		}(state, name)
@@ -504,7 +512,7 @@ func (m *Manager) Close() error {
 	if m == nil {
 		return nil
 	}
-	defer m.discovery.Wait()
+	m.lifeCancel()
 	m.mu.Lock()
 	if m.closed != nil {
 		m.mu.Unlock()
@@ -519,8 +527,23 @@ func (m *Manager) Close() error {
 	clear(m.servers)
 	m.mu.Unlock()
 
+	var closing sync.WaitGroup
 	for _, state := range states {
-		state.shutdown()
+		closing.Go(state.shutdown)
+	}
+
+	done := make(chan struct{})
+
+	go func() {
+		closing.Wait()
+		m.discovery.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(m.closeTimeout):
+		slog.Warn("mcp: timed out closing servers", "timeout", m.closeTimeout)
 	}
 
 	return nil
@@ -720,7 +743,7 @@ func (m *Manager) startAndWaitForAuth(ctx context.Context, state *serverState) e
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- m.attemptWithOptions(context.WithoutCancel(ctx), state, true)
+		errCh <- m.attemptWithOptions(m.lifeCtx, state, true)
 	}()
 
 	var lastErr string
@@ -1011,12 +1034,17 @@ func (m *Manager) attempt(ctx context.Context, state *serverState) error {
 
 func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, interactive bool) error {
 	m.mu.Lock()
-	closed := m.closed
+	if m.closed != nil {
+		err := m.closed
+		m.mu.Unlock()
+
+		return err
+	}
+
+	m.discovery.Add(1)
 	m.mu.Unlock()
 
-	if closed != nil {
-		return closed
-	}
+	defer m.discovery.Done()
 	state.mu.Lock()
 	if state.closed {
 		state.mu.Unlock()

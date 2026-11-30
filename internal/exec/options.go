@@ -111,6 +111,12 @@ type Options struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+
+	// OnConnectStatus receives transient daemon startup/restart progress lines.
+	// ClearConnectStatus, when non-nil, is invoked once daemon connection finishes
+	// (before warnings or run output are written).
+	OnConnectStatus    func(string)
+	ClearConnectStatus func()
 }
 
 // Interactive reports whether the run can answer daemon prompts (permission

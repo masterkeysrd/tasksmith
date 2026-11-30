@@ -50,10 +50,13 @@ type AppState struct {
 	// ToolsFetched records that a tool listing has been retrieved at least once,
 	// so an empty toolset is distinguishable from "never fetched" and does not
 	// re-trigger a fetch on every render.
-	ToolsFetched    bool
-	DefaultAgent    string
-	DaemonStatus    DaemonStatus
-	SandboxWarnings *[]string
+	ToolsFetched       bool
+	DefaultAgent       string
+	DaemonStatus       DaemonStatus
+	DaemonStatusDetail string
+	DaemonRetryAttempt int
+	DaemonNextRetry    time.Time
+	SandboxWarnings    *[]string
 }
 
 // UseApp subscribes a component to a comparable slice of AppState.
@@ -297,9 +300,39 @@ func (s *Store) SetWorkspaceTools(tools []api.Tool, agent string) {
 
 // SetDaemonStatus updates the daemon connection status in AppState.
 func (s *Store) SetDaemonStatus(status DaemonStatus) {
+	s.SetDaemonReconnectState(status, "", 0, time.Time{})
+}
+
+func (s *Store) SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
 	s.app.Set(func(state AppState) AppState {
 		state.DaemonStatus = status
+		state.DaemonStatusDetail = detail
+		state.DaemonRetryAttempt = attempt
+		state.DaemonNextRetry = nextRetry
+
 		return state
+	})
+}
+
+func SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
+	defaultStore.SetDaemonReconnectState(status, detail, attempt, nextRetry)
+}
+
+type DaemonConnectionState struct {
+	Status    DaemonStatus
+	Detail    string
+	Attempt   int
+	NextRetry time.Time
+}
+
+func UseDaemonConnection() DaemonConnectionState {
+	return UseApp(func(s AppState) DaemonConnectionState {
+		return DaemonConnectionState{
+			Status:    s.DaemonStatus,
+			Detail:    s.DaemonStatusDetail,
+			Attempt:   s.DaemonRetryAttempt,
+			NextRetry: s.DaemonNextRetry,
+		}
 	})
 }
 

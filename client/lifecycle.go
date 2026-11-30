@@ -239,19 +239,57 @@ const socketLockReleaseTimeout = 10 * time.Second
 // lock file exists, and a timeout error when the holder never releases; the
 // spawned daemon's own retry window may still recover such a handoff.
 func WaitForSocketLockRelease(ctx context.Context, socketPath string) error {
-	lockPath := LockPathForSocket(socketPath)
+	return waitForSocketLockRelease(ctx, socketPath, nil, nil)
+}
+
+func probeSocketLock(ctx context.Context, lockPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if _, err := os.Stat(lockPath); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 
+	return sys.WaitForLockRelease(ctx, lockPath, 0, 0)
+}
+
+func waitForSocketLockRelease(ctx context.Context, socketPath string, status func(string), starter *Client) error {
+	lock := LockPathForSocket(socketPath)
+	if err := probeSocketLock(ctx, lock); !errors.Is(err, sys.ErrLocked) {
+		return err
+	}
+
+	holder := "previous daemon"
+	if pid, ok := sys.LockHolderPID(lock); ok {
+		holder += fmt.Sprintf(" (pid %d)", pid)
+	}
+
+	emitStatus(status, "Waiting for "+holder+" to finish shutting down...")
+
 	waitCtx, cancel := context.WithTimeout(ctx, socketLockReleaseTimeout)
 	defer cancel()
 
-	if err := sys.WaitForLockRelease(waitCtx, lockPath, socketLockReleaseTimeout, 50*time.Millisecond); err != nil {
-		return fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lockPath, err)
-	}
+	nextUpdate := time.Now().Add(2 * time.Second)
+	for {
+		err := sys.WaitForLockRelease(waitCtx, lock, 200*time.Millisecond, 50*time.Millisecond)
+		if err == nil || (starter != nil && IsDaemonHealthy(waitCtx, starter)) {
+			return nil
+		}
 
-	return nil
+		if !errors.Is(err, sys.ErrLocked) {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+
+			return fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lock, err)
+		}
+
+		if !time.Now().Before(nextUpdate) {
+			emitStatus(status, "Still waiting for "+holder+" to release lock...")
+			nextUpdate = time.Now().Add(2 * time.Second)
+		}
+	}
 }
 
 // healthProbeTimeout bounds a single liveness ping during connect-or-start.
@@ -269,6 +307,27 @@ const healthProbeTimeout = 300 * time.Millisecond
 // can surface it in their own UI; the user then restarts the daemon when it is
 // safe instead of having work interrupted.
 func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string) (*Client, []string, error) {
+	return ConnectOrStartWithOptions(ctx, socketPath, ConnectOptions{SpawnArgs: spawnArgs})
+}
+
+// ConnectOptions configures [ConnectOrStartWithOptions].
+type ConnectOptions struct {
+	// SpawnArgs are extra arguments appended when spawning a detached daemon.
+	SpawnArgs []string
+	// OnStatus receives transient human-readable progress messages when startup
+	// restarts an outdated daemon or waits for a previous daemon's lock handoff.
+	OnStatus func(string)
+}
+
+func emitStatus(status func(string), msg string) {
+	if status != nil {
+		status(msg)
+	}
+}
+
+// ConnectOrStartWithOptions behaves like [ConnectOrStart] with explicit
+// [ConnectOptions], including optional transient startup status reporting.
+func ConnectOrStartWithOptions(ctx context.Context, socketPath string, opts ConnectOptions) (*Client, []string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -313,21 +372,57 @@ func ConnectOrStart(ctx context.Context, socketPath string, spawnArgs ...string)
 		notices = append(notices, fmt.Sprintf(
 			"Daemon version %s differs from TaskSmith %s; restarting the daemon to match.",
 			daemonVersionLabel(h), version.Get()))
-		if err := StopDaemon(ctx, c); err != nil {
+		emitStatus(opts.OnStatus, fmt.Sprintf("Daemon version %s differs from %s — restarting daemon...",
+			daemonVersionLabel(h), version.Get()))
+
+		if err := stopDaemon(ctx, c, opts.OnStatus); err != nil {
 			return nil, notices, err
 		}
 	}
 
-	spawned, err := SpawnDetached(socketPath, spawnArgs...)
-	if err != nil {
-		return nil, notices, err
-	}
+	message := "Starting Brain Daemon..."
+	for attempt := 0; ; attempt++ {
+		if err := waitForSocketLockRelease(ctx, socketPath, opts.OnStatus, c); err != nil {
+			return nil, notices, err
+		}
 
-	if _, err := WaitForSocketHealthy(ctx, socketPath, spawned, SpawnWaitTimeout, c.Health); err != nil {
-		return nil, notices, err
-	}
+		if _, ok := healthDaemon(ctx, c); ok {
+			return c, notices, nil
+		}
 
-	return c, notices, nil
+		if err := ctx.Err(); err != nil {
+			return nil, notices, err
+		}
+
+		emitStatus(opts.OnStatus, message)
+
+		spawned, err := SpawnDetached(socketPath, opts.SpawnArgs...)
+		if err != nil {
+			return nil, notices, err
+		}
+
+		_, err = WaitForSocketHealthy(ctx, socketPath, spawned, SpawnWaitTimeout, c.Health)
+		if err == nil {
+			return c, notices, nil
+		}
+
+		select {
+		case <-spawned.Done:
+		default:
+			return nil, notices, err
+		}
+
+		if _, ok := healthDaemon(ctx, c); ok {
+			return c, notices, nil
+		}
+
+		if attempt != 0 || !errors.Is(probeSocketLock(ctx, LockPathForSocket(socketPath)), sys.ErrLocked) {
+			return nil, notices, err
+		}
+
+		emitStatus(opts.OnStatus, "Previous daemon still shutting down — waiting and retrying...")
+		message = "Retrying Brain Daemon start..."
+	}
 }
 
 // DaemonVersionSkewed reports whether a healthy daemon's build version differs
@@ -379,6 +474,10 @@ func healthDaemon(ctx context.Context, c *Client) (*api.HealthResponse, bool) {
 // to stop answering health checks *and* release brain.lock so a caller can
 // safely spawn a replacement that acquires the lock on its first attempt.
 func StopDaemon(ctx context.Context, c *Client) error {
+	return stopDaemon(ctx, c, nil)
+}
+
+func stopDaemon(ctx context.Context, c *Client, status func(string)) error {
 	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -396,8 +495,12 @@ func StopDaemon(ctx context.Context, c *Client) error {
 		case <-waitCtx.Done():
 			return fmt.Errorf("timed out waiting for outdated daemon to exit: %w", waitCtx.Err())
 		case <-ticker.C:
+			if waitCtx.Err() != nil {
+				return fmt.Errorf("timed out waiting for outdated daemon to exit: %w", waitCtx.Err())
+			}
+
 			if !IsDaemonHealthy(waitCtx, c) {
-				return WaitForSocketLockRelease(ctx, c.SocketPath())
+				return waitForSocketLockRelease(ctx, c.SocketPath(), status, nil)
 			}
 		}
 	}

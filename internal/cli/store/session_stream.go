@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 // startSessionStreamWatcher watches a session's event stream. since anchors
@@ -164,41 +166,11 @@ func (s *Store) startSessionsWatcher(lc *sessionLifecycle) {
 					}
 
 					if !isDaemonHealthy(ctx, c) {
-						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
+						if !s.reconnectDaemon(ctx, c, lc) {
 							return
 						}
 
-						if s.GetApp().DaemonStatus == DaemonConnected {
-							s.SetDaemonStatus(DaemonDisconnected)
-
-							st := s.GetStream()
-							if st.Streaming || st.WaitingPermission || st.WaitingQuestion || st.WaitingPlanReview ||
-								st.PendingCommand != "" {
-								s.CancelTurn()
-							}
-						}
-
-						ticker := time.NewTicker(250 * time.Millisecond)
-						for !isDaemonHealthy(ctx, c) {
-							select {
-							case <-ctx.Done():
-								ticker.Stop()
-								return
-							case <-ticker.C:
-							}
-						}
-						ticker.Stop()
-
-						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
-							return
-						}
 						since = ""
-						s.resyncDaemonState(ctx, c, lc)
-
-						if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
-							return
-						}
-						s.SetDaemonStatus(DaemonConnected)
 					}
 
 					break
@@ -226,6 +198,77 @@ func (s *Store) startSessionsWatcher(lc *sessionLifecycle) {
 			}
 		}
 	})
+}
+
+var (
+	daemonReconnectInitialDelay = 500 * time.Millisecond
+	daemonReconnectMaxDelay     = 3 * time.Second
+)
+
+func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessionLifecycle) bool {
+	if !s.daemonOps.TryLock() {
+		return true
+	}
+
+	locked := true
+	defer func() {
+		if locked {
+			s.daemonOps.Unlock()
+		}
+	}()
+
+	delay := daemonReconnectInitialDelay
+	for attempt := 1; ctx.Err() == nil && s.isActiveLifecycle(lc); attempt++ {
+		st := s.GetStream()
+		if attempt == 1 && (st.Streaming || st.WaitingPermission || st.WaitingQuestion ||
+			st.WaitingPlanReview || st.PendingCommand != "") {
+			s.CancelTurn()
+		}
+
+		s.SetDaemonReconnectState(DaemonDisconnected, "", attempt, time.Now().Add(delay))
+		locked = false
+		s.daemonOps.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(delay):
+		}
+
+		s.daemonOps.Lock()
+		locked = true
+
+		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
+			return false
+		}
+
+		if s.GetApp().DaemonStatus == DaemonConnected {
+			return true
+		}
+
+		s.SetDaemonReconnectState(DaemonDisconnected, "Checking daemon connection...", attempt, time.Time{})
+
+		if isDaemonHealthy(ctx, c) {
+			s.setDaemonPhase("Reconnected — syncing session state...")
+			s.resyncDaemonState(ctx, c, lc)
+
+			if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
+				return false
+			}
+
+			s.SetDaemonStatus(DaemonConnected)
+
+			return true
+		}
+
+		delay = min(2*delay, daemonReconnectMaxDelay)
+	}
+
+	return false
+}
+
+func (s *Store) setDaemonPhase(detail string) {
+	s.SetDaemonReconnectState(DaemonRestarting, detail, 0, time.Time{})
 }
 
 func (s *Store) applySessionUpdate(updated api.Session) bool {
@@ -599,6 +642,9 @@ func hasConnectingMCP(servers []api.MCPServer) bool {
 
 // StartDaemon ensures the background Brain Daemon is running.
 func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	s.daemonOps.Lock()
+	defer s.daemonOps.Unlock()
+
 	s.sessMu.Lock()
 	c := s.activeClient
 	starter := s.activeOpts.StartDaemon
@@ -614,23 +660,83 @@ func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 		return h, nil
 	}
 
-	s.SetDaemonStatus(DaemonRestarting)
+	return s.startReplacement(ctx, c, starter, lc, 5*time.Second)
+}
 
-	spawned, spawnErr := spawnDaemon(c, starter, ctx)
-	if spawnErr != nil {
-		s.SetDaemonStatus(DaemonDisconnected)
-		return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
-	}
+func (s *Store) startReplacement(
+	ctx context.Context,
+	c *client.Client,
+	starter func(context.Context, string) error,
+	lc *sessionLifecycle,
+	timeout time.Duration,
+) (*api.HealthResponse, error) {
+	s.setDaemonPhase("Waiting for previous daemon to finish shutting down...")
 
-	h, err := awaitSpawnedDaemon(ctx, c, spawned, 5*time.Second)
+	h, err := waitForDaemonLockOrHealthy(ctx, c)
 	if err != nil {
 		s.SetDaemonStatus(DaemonDisconnected)
+
 		return nil, err
 	}
+
+	if h == nil {
+		s.setDaemonPhase("Starting Brain Daemon...")
+
+		spawned, spawnErr := spawnDaemon(c, starter, ctx)
+		if spawnErr != nil {
+			s.SetDaemonStatus(DaemonDisconnected)
+			return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
+		}
+
+		h, err = awaitSpawnedDaemon(ctx, c, spawned, timeout)
+		if err != nil {
+			s.SetDaemonStatus(DaemonDisconnected)
+			return nil, err
+		}
+	}
+
+	s.setDaemonPhase("Syncing session state...")
 	s.resyncDaemonState(ctx, c, lc)
 	s.SetDaemonStatus(DaemonConnected)
 
 	return h, nil
+}
+
+func waitForDaemonLockOrHealthy(ctx context.Context, c *client.Client) (*api.HealthResponse, error) {
+	lockPath := client.LockPathForSocket(c.SocketPath())
+	if _, err := os.Stat(lockPath); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		err := sys.WaitForLockRelease(waitCtx, lockPath, 200*time.Millisecond, 50*time.Millisecond)
+		if err == nil {
+			return nil, nil
+		}
+
+		pingCtx, pingCancel := context.WithTimeout(waitCtx, 300*time.Millisecond)
+		h, healthErr := c.Health(pingCtx)
+		pingCancel()
+
+		if healthErr == nil {
+			return h, nil
+		}
+
+		if !errors.Is(err, sys.ErrLocked) {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, ctx.Err()
+			}
+
+			return nil, fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lockPath, err)
+		}
+	}
 }
 
 // spawnDaemon starts a daemon through the injected starter when present,
@@ -677,6 +783,9 @@ func waitForDaemonLockRelease(ctx context.Context, c *client.Client) {
 
 // StopDaemon gracefully stops the running Brain Daemon.
 func (s *Store) StopDaemon(ctx context.Context) error {
+	s.daemonOps.Lock()
+	defer s.daemonOps.Unlock()
+
 	s.sessMu.Lock()
 	c := s.activeClient
 	s.sessMu.Unlock()
@@ -685,6 +794,7 @@ func (s *Store) StopDaemon(ctx context.Context) error {
 		return errors.New("repl: no active client")
 	}
 
+	s.setDaemonPhase("Stopping previous daemon...")
 	_ = c.Shutdown(ctx)
 
 	stopCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -702,6 +812,7 @@ loop:
 		}
 	}
 
+	s.setDaemonPhase("Waiting for previous daemon to finish shutting down...")
 	waitForDaemonLockRelease(ctx, c)
 
 	s.CancelTurn()
@@ -713,6 +824,9 @@ loop:
 // RestartDaemon stops any running daemon, spawns a new background process,
 // waits for it to become healthy, and resyncs state.
 func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+	s.daemonOps.Lock()
+	defer s.daemonOps.Unlock()
+
 	s.sessMu.Lock()
 	c := s.activeClient
 	starter := s.activeOpts.StartDaemon
@@ -723,7 +837,7 @@ func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) 
 		return nil, errors.New("repl: no active client")
 	}
 
-	s.SetDaemonStatus(DaemonRestarting)
+	s.setDaemonPhase("Stopping previous daemon...")
 	s.CancelTurn()
 
 	if isDaemonHealthy(ctx, c) {
@@ -740,24 +854,9 @@ func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) 
 		}
 		ticker.Stop()
 		cancel()
-		waitForDaemonLockRelease(ctx, c)
 	}
 
-	spawned, spawnErr := spawnDaemon(c, starter, ctx)
-	if spawnErr != nil {
-		s.SetDaemonStatus(DaemonDisconnected)
-		return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
-	}
-
-	h, err := awaitSpawnedDaemon(ctx, c, spawned, 10*time.Second)
-	if err != nil {
-		s.SetDaemonStatus(DaemonDisconnected)
-		return nil, err
-	}
-	s.resyncDaemonState(ctx, c, lc)
-	s.SetDaemonStatus(DaemonConnected)
-
-	return h, nil
+	return s.startReplacement(ctx, c, starter, lc, 10*time.Second)
 }
 
 func UpsertTask(task api.Task) { defaultStore.UpsertTask(task) }

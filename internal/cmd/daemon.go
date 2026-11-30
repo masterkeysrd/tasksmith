@@ -2,8 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/mattn/go-isatty"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -13,6 +18,38 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/spf13/cobra"
 )
+
+func newStartupStatusReporter(w io.Writer) (func(string), func()) {
+	f, ok := w.(*os.File)
+	if !ok || !isatty.IsTerminal(f.Fd()) {
+		return func(string) {}, func() {}
+	}
+
+	return transientStatusLine(w)
+}
+
+func transientStatusLine(w io.Writer) (func(string), func()) {
+	const erase = "\r\033[2K"
+
+	var printed bool
+
+	return func(msg string) {
+			msg = strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return ' '
+				}
+
+				return r
+			}, msg)
+			_, _ = fmt.Fprint(w, erase, msg)
+			printed = true
+		}, func() {
+			if printed {
+				_, _ = fmt.Fprint(w, erase)
+				printed = false
+			}
+		}
+}
 
 func newDaemonCmd(rootOpts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
@@ -139,10 +176,17 @@ func runDaemonStart(cmd *cobra.Command, rootOpts *rootOptions) error {
 		return err
 	}
 
-	c, notices, err := client.ConnectOrStart(cmd.Context(), sockPath)
+	status, clear := newStartupStatusReporter(cmd.ErrOrStderr())
+	defer clear()
+
+	opts := client.ConnectOptions{OnStatus: status}
+
+	c, notices, err := client.ConnectOrStartWithOptions(cmd.Context(), sockPath, opts)
 	if err != nil {
 		return err
 	}
+
+	clear()
 
 	for _, notice := range notices {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", notice)

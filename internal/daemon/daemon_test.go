@@ -268,6 +268,60 @@ func (d *closeTestOAuthDriver) Close() error {
 	return d.closeErr
 }
 
+type waitingGatewayPool struct {
+	gateway.Pool
+	driverStarted <-chan struct{}
+}
+
+func (p waitingGatewayPool) Close() error {
+	select {
+	case <-p.driverStarted:
+		return nil
+	case <-time.After(time.Second):
+		return errors.New("OAuth driver did not start closing alongside the gateway pool")
+	}
+}
+
+type signalingDriver struct {
+	auth.BrowserOAuthDriver
+	started chan struct{}
+}
+
+func (d signalingDriver) Close() error {
+	close(d.started)
+	return nil
+}
+
+func TestDaemonCloseOverlapsSubsystemsAndReleasesLock(t *testing.T) {
+	d, _, _ := setupDaemonTest(t, nil)
+	started := make(chan struct{})
+	d.cfg.GatewayPool = waitingGatewayPool{Pool: d.cfg.GatewayPool, driverStarted: started}
+	d.auth = auth.NewManager(auth.ManagerConfig{
+		BrowserDrivers: map[string]auth.BrowserOAuthDriver{
+			"test": signalingDriver{started: started},
+		},
+	})
+
+	start := time.Now()
+
+	if err := d.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	lock, err := sys.AcquireLock(d.cfg.LockPath)
+	if err != nil {
+		t.Fatalf("lock unavailable after shutdown: %v", err)
+	}
+
+	if err := sys.ReleaseLock(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	if elapsed := time.Since(start); elapsed >= lockRetryTimeout {
+		t.Fatalf("shutdown exceeded replacement daemon's handoff budget: %v", elapsed)
+	}
+}
+
 func TestDaemonCloseAggregatesPoolAndOAuthDriverErrors(t *testing.T) {
 	const provider = providers.ClaudeCodeName
 

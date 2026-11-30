@@ -215,20 +215,26 @@ func (m *Manager) closeWorkspaces() error {
 	m.publishWorkspacesLocked()
 	m.mu.Unlock()
 
-	seen := make(map[*Workspace]struct{})
+	owners := make(map[*Workspace]struct{})
+	for _, rt := range runtimes {
+		owners[rt.sessionOwnerOrSelf()] = struct{}{}
+	}
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
 	var errs []error
 
-	for _, rt := range runtimes {
-		rt.invalidateFileIndex()
-
-		owner := rt.sessionOwnerOrSelf()
-		if _, ok := seen[owner]; !ok {
-			seen[owner] = struct{}{}
+	for owner := range owners {
+		wg.Go(func() {
 			if err := owner.close(); err != nil {
+				mu.Lock()
 				errs = append(errs, err)
+				mu.Unlock()
 			}
-		}
+		})
 	}
+
+	wg.Wait()
 
 	return errors.Join(errs...)
 }

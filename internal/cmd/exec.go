@@ -257,5 +257,10 @@ func runExec(cmd *cobra.Command, rootOpts *rootOptions, opts *execOptions, args 
 	runOpts.Prompt = prompt
 	runOpts.StdinText = stdinText
 
+	status, clear := newStartupStatusReporter(cmd.ErrOrStderr())
+	defer clear()
+	runOpts.OnConnectStatus = status
+	runOpts.ClearConnectStatus = clear
+
 	return exec.Run(cmd.Context(), runOpts)
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"strings"
 	"sync"
@@ -87,6 +86,7 @@ type ManagerConfig struct {
 // manual callback completion, and provider-owned browser sign-in commits) and
 // provides uniform credential queries across both OAuth driver styles.
 type Manager struct {
+	closeTimeout    time.Duration
 	onAuthenticated func(context.Context)
 	oauthDrivers    map[string]OAuthDriver
 	browserDrivers  map[string]BrowserOAuthDriver
@@ -110,6 +110,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	}
 
 	return &Manager{
+		closeTimeout:       driverCloseTimeout,
 		onAuthenticated:    cfg.OnAuthenticated,
 		oauthDrivers:       oauthDrivers,
 		browserDrivers:     browserDrivers,
@@ -719,21 +720,7 @@ func (m *Manager) Close() error {
 		}
 	}
 
-	if m.browserDrivers != nil {
-		var errs []error
-
-		for provider, driver := range m.browserDrivers {
-			if closer, ok := driver.(io.Closer); ok {
-				if err := closer.Close(); err != nil {
-					errs = append(errs, fmt.Errorf("close browser OAuth driver %q: %w", provider, err))
-				}
-			}
-		}
-
-		return errors.Join(errs...)
-	}
-
-	return CloseBrowserOAuthDrivers()
+	return closeBrowserDrivers(m.browserDrivers, m.closeTimeout)
 }
 
 // Account returns the active account identifier and whether credentials exist

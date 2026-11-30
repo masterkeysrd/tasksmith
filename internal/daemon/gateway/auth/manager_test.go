@@ -42,6 +42,7 @@ type managerFakeBrowserDriver struct {
 	revision  string
 	authorize func(context.Context) (func() (string, error), error)
 	logout    func() (bool, error)
+	closeWait <-chan struct{}
 	closeErr  error
 	closed    atomic.Int32
 }
@@ -70,7 +71,40 @@ func (d *managerFakeBrowserDriver) Logout() (bool, error) {
 
 func (d *managerFakeBrowserDriver) Close() error {
 	d.closed.Add(1)
+
+	if d.closeWait != nil {
+		<-d.closeWait
+	}
+
 	return d.closeErr
+}
+
+func TestManagerCloseBoundsConcurrentDrivers(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+
+	first := &managerFakeBrowserDriver{closeWait: release}
+	second := &managerFakeBrowserDriver{closeWait: release}
+	m := NewManager(ManagerConfig{
+		BrowserDrivers: map[string]BrowserOAuthDriver{"first": first, "second": second},
+	})
+	m.closeTimeout = 50 * time.Millisecond
+	done := make(chan error, 1)
+
+	go func() { done <- m.Close() }()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Close returned %v, want timeout", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close blocked on stalled drivers")
+	}
+
+	if first.closed.Load() != 1 || second.closed.Load() != 1 {
+		t.Fatal("both drivers must start closing before either is released")
+	}
 }
 
 func awaitChannel[T any](t *testing.T, ch <-chan T, operation string) T {

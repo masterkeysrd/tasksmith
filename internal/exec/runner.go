@@ -174,7 +174,13 @@ func (r *run) execute() error {
 
 // connect connects to (or spawns) the daemon and binds the workspace.
 func (r *run) connect() error {
-	c, notices, err := client.ConnectOrStart(r.ctx, r.opts.Socket)
+	c, notices, err := client.ConnectOrStartWithOptions(r.ctx, r.opts.Socket, client.ConnectOptions{
+		OnStatus: r.opts.OnConnectStatus,
+	})
+	if r.opts.ClearConnectStatus != nil {
+		r.opts.ClearConnectStatus()
+	}
+
 	if err != nil {
 		return fmt.Errorf("connect to daemon: %w", err)
 	}
