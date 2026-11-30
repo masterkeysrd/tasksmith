@@ -40,17 +40,9 @@ type AppState struct {
 	Agents        *[]api.Agent
 	Commands      *[]api.Command
 	Skills        *[]api.Skill
-	Rules         *[]api.Rule
-	Tools         *[]api.Tool
 	// MCPServers holds the last retrieved MCP server listing, including live
 	// connection status and everything discovered on each server.
-	MCPServers *[]api.MCPServer
-	// ToolsAgent is the agent the cached Tools statuses were classified for.
-	ToolsAgent string
-	// ToolsFetched records that a tool listing has been retrieved at least once,
-	// so an empty toolset is distinguishable from "never fetched" and does not
-	// re-trigger a fetch on every render.
-	ToolsFetched       bool
+	MCPServers         *[]api.MCPServer
 	DefaultAgent       string
 	DaemonStatus       DaemonStatus
 	DaemonStatusDetail string
@@ -232,24 +224,6 @@ func (s *Store) SetWorkspaceSkills(skills []api.Skill) {
 	})
 }
 
-// SetWorkspaceRules updates the workspace rules in AppState.
-func (s *Store) SetWorkspaceRules(rules []api.Rule) {
-	s.app.Set(func(state AppState) AppState {
-		if len(rules) == 0 {
-			if state.Rules == nil {
-				return state
-			}
-			state.Rules = nil
-
-			return state
-		}
-		rl := slices.Clone(rules)
-		state.Rules = &rl
-
-		return state
-	})
-}
-
 // SetWorkspaceMCPServers replaces the cached listing used by the warnings view and MCP tools.
 func (s *Store) SetWorkspaceMCPServers(servers []api.MCPServer) {
 	s.app.Set(func(state AppState) AppState {
@@ -276,28 +250,6 @@ func (s *Store) SetDefaultAgent(agent string) {
 			return state
 		}
 		state.DefaultAgent = agent
-
-		return state
-	})
-}
-
-// SetWorkspaceTools updates the workspace tools in AppState along with the name
-// of the agent the tool statuses were classified for.
-func (s *Store) SetWorkspaceTools(tools []api.Tool, agent string) {
-	s.app.Set(func(state AppState) AppState {
-		state.ToolsFetched = true
-		if len(tools) == 0 {
-			if state.Tools == nil && state.ToolsAgent == agent {
-				return state
-			}
-			state.Tools = nil
-			state.ToolsAgent = agent
-
-			return state
-		}
-		tl := slices.Clone(tools)
-		state.Tools = &tl
-		state.ToolsAgent = agent
 
 		return state
 	})
@@ -387,13 +339,9 @@ func SetWorkspaceCommands(commands []api.Command) { defaultStore.SetWorkspaceCom
 
 func SetWorkspaceSkills(skills []api.Skill) { defaultStore.SetWorkspaceSkills(skills) }
 
-func SetWorkspaceRules(rules []api.Rule) { defaultStore.SetWorkspaceRules(rules) }
-
 func SetWorkspaceMCPServers(servers []api.MCPServer) { defaultStore.SetWorkspaceMCPServers(servers) }
 
 func SetDefaultAgent(agent string) { defaultStore.SetDefaultAgent(agent) }
-
-func SetWorkspaceTools(tools []api.Tool, agent string) { defaultStore.SetWorkspaceTools(tools, agent) }
 
 func SetDaemonStatus(status DaemonStatus) { defaultStore.SetDaemonStatus(status) }
 

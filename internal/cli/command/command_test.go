@@ -17,6 +17,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -691,11 +692,178 @@ func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
+func listingBrowser[T any](
+	t *testing.T,
+	kind string,
+	node kitex.Node,
+	invalidate func(*wind.Client, *client.Client),
+) (*store.Store, *testutils.App, func([]T)) {
+	t.Helper()
+
+	var body atomic.Value
+	body.Store([]byte("[]"))
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/v1/workspace/"+kind {
+			return nil, errors.New("unexpected listing: " + req.URL.Path)
+		}
+
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(bytes.NewReader(body.Load().([]byte))),
+		}, nil
+	})
+
+	st := browserStore(t, rt)
+
+	var cache *wind.Client
+	view := kitex.FC("ListingBrowser", func(kitex.NoProps) kitex.Node {
+		cache = queries.UseCache()
+
+		return node
+	})
+	app := testutils.NewApp(t, store.Provider(st, view()), 100, 30)
+
+	return st, app, func(items []T) {
+		t.Helper()
+
+		data, err := json.Marshal(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Store(data)
+		invalidate(cache, st.Client())
+	}
+}
+
+func browserStore(t *testing.T, rt roundTripperFunc) *store.Store {
+	t.Helper()
+
+	c, err := client.New("test.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{Transport: rt}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st := store.New()
+	t.Cleanup(st.Close)
+	st.SetClient(c)
+
+	return st
+}
+
+func TestWorkspaceBrowserReload(t *testing.T) {
+	for _, tc := range []struct {
+		kind    string
+		browser func(string) kitex.Node
+	}{
+		{"rules", RulesBrowser},
+		{"tools", ToolsBrowser},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			var reloaded atomic.Bool
+			st := browserStore(t, func(req *http.Request) (*http.Response, error) {
+				body := "[]"
+
+				switch req.URL.Path {
+				case "/v1/workspace/reload":
+					reloaded.Store(true)
+				case "/v1/workspace":
+					body = `{}`
+				case "/v1/workspace/" + tc.kind:
+					name := "original-" + req.URL.Query().Get("agent")
+
+					body = `[{"name":"` + name + `","enabled":true}]`
+					if reloaded.Load() {
+						body = `[{"name":"new-one","enabled":true},{"name":"new-two","enabled":true}]`
+					}
+				}
+
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			st.SetDefaultAgent("main")
+
+			app := testutils.NewApp(t, store.Provider(st, tc.browser(tc.kind)), 110, 30)
+			if tc.kind == "tools" {
+				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-main") })
+				st.SetSessionAgent("reviewer")
+				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-reviewer") })
+			} else {
+				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-") })
+			}
+
+			app.Type("r")
+			want := "Workspace reloaded via registry.Reload (2 " + tc.kind + " available)."
+			app.WaitFor(func(out string) bool {
+				return strings.Contains(out, want) && strings.Contains(out, "new-two")
+			})
+		})
+	}
+}
+
+func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
+	for _, tc := range []struct {
+		kind    string
+		browser func(string) kitex.Node
+	}{
+		{"rules", RulesBrowser},
+		{"tools", ToolsBrowser},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			var fail atomic.Bool
+			fail.Store(true)
+
+			st := browserStore(t, func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != "/v1/workspace/"+tc.kind {
+					return nil, errors.New("unexpected path: " + req.URL.Path)
+				}
+
+				if fail.Load() {
+					return nil, errors.New("temporary listing failure")
+				}
+
+				body := `[{"name":"recovered-item","enabled":true}]`
+
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}, nil
+			})
+
+			var setOpen func(bool)
+			host := kitex.FC("ReopenHost", func(kitex.NoProps) kitex.Node {
+				open, updateOpen := kitex.UseState(true)
+				setOpen = updateOpen
+
+				if !open() {
+					return kitex.Text("closed")
+				}
+
+				return tc.browser(tc.kind)
+			})
+
+			app := testutils.NewApp(t, store.Provider(st, host()), 110, 30)
+			app.WaitFor(func(string) bool {
+				items := st.GetTranscript().Items
+				return items != nil && len(*items) == 1
+			})
+
+			setOpen(false)
+			app.WaitFor(func(out string) bool { return strings.Contains(out, "closed") })
+
+			fail.Store(false)
+			setOpen(true)
+			app.WaitFor(func(out string) bool { return strings.Contains(out, "recovered-item") })
+
+			items := st.GetTranscript().Items
+			if items == nil || len(*items) != 1 {
+				t.Fatalf("expected 1 logged error after reopen recovery, got %v", items)
+			}
+		})
+	}
+}
+
 func TestRuleAndFileAutocomplete(t *testing.T) {
-	store.SetWorkspaceRules(nil)
 	store.ResetSession()
 
-	defer store.SetWorkspaceRules(nil)
 	defer store.ResetSession()
 
 	var lastFileQuery string

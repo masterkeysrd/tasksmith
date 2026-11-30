@@ -428,75 +428,6 @@ func (s *Store) SetSessionAgent(agent string) {
 	})
 }
 
-// effectiveToolAgent returns the agent whose tool statuses should be cached:
-// the active session's agent, falling back to the draft config agent and then
-// the workspace default agent.
-func (s *Store) effectiveToolAgent() string {
-	st := s.GetSession()
-	if agent := strings.TrimSpace(st.Config.Agent); agent != "" {
-		return agent
-	}
-
-	return strings.TrimSpace(s.GetApp().DefaultAgent)
-}
-
-// RefreshWorkspaceTools fetches the workspace tools classified for agent using
-// the active client and caches them in AppState. It returns the number of
-// cached tools, and is a no-op when the cache already holds tools for that
-// agent.
-func (s *Store) RefreshWorkspaceTools(ctx context.Context, agent string) (int, error) {
-	return s.refreshWorkspaceToolsForce(ctx, s.Client(), agent, false)
-}
-
-// ForceRefreshWorkspaceTools refetches tools for the effective agent and
-// replaces the AppState cache even when it already looks fresh. Use it after a
-// daemon-side mutation (such as enabling or disabling a tool) whose response is
-// not agent-classified.
-func (s *Store) ForceRefreshWorkspaceTools(ctx context.Context) (int, error) {
-	return s.refreshWorkspaceToolsForce(ctx, s.Client(), s.effectiveToolAgent(), true)
-}
-
-// refreshWorkspaceTools fetches the workspace tools classified for agent and
-// caches them in AppState. The fetch is skipped when the cache already holds
-// tools for the same agent, unless force is true.
-func (s *Store) refreshWorkspaceTools(ctx context.Context, c *client.Client, agent string) {
-	_, _ = s.refreshWorkspaceToolsForce(ctx, c, agent, false)
-}
-
-func (s *Store) refreshWorkspaceToolsForce(
-	ctx context.Context,
-	c *client.Client,
-	agent string,
-	force bool,
-) (int, error) {
-	if c == nil {
-		return 0, errors.New("no daemon connection")
-	}
-	// The recorded agent plus the fetched flag form the freshness key: an empty
-	// toolset is a valid cached result and must not trigger a re-fetch.
-	if appState := s.GetApp(); !force && appState.ToolsFetched && appState.ToolsAgent == agent {
-		return 0, nil
-	}
-
-	tools, err := c.ListTools(ctx, agent)
-	if err != nil {
-		if agent == "" {
-			return 0, err
-		}
-		// An agent the daemon no longer resolves would otherwise leave the tool
-		// browser empty, so fall back to the unclassified workspace listing while
-		// still marking the cache as belonging to the requested agent.
-		unscoped, fallbackErr := c.ListTools(ctx, "")
-		if fallbackErr != nil {
-			return 0, err
-		}
-		tools = unscoped
-	}
-	s.SetWorkspaceTools(tools, agent)
-
-	return len(tools), nil
-}
-
 // DefaultAgent returns the default agent configured at startup.
 func (s *Store) DefaultAgent() string {
 	s.sessMu.Lock()
@@ -899,10 +830,6 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 		s.SetWorkspaceSkills(sks)
 	}
 
-	if rules, err := c.ListRules(ctx); err == nil {
-		s.SetWorkspaceRules(rules)
-	}
-
 	if ags, err := c.ListAgents(ctx); err == nil {
 		s.SetWorkspaceAgents(ags)
 	}
@@ -933,7 +860,6 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 	} else if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
 		s.SetSession(updated)
 	}
-	_, _ = s.refreshWorkspaceToolsForce(ctx, c, s.effectiveToolAgent(), true)
 
 	return nil
 }
@@ -961,14 +887,6 @@ func SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetting) {
 func SetActiveModelID(id string) { defaultStore.SetActiveModelID(id) }
 
 func SetSessionAgent(agent string) { defaultStore.SetSessionAgent(agent) }
-
-func RefreshWorkspaceTools(ctx context.Context, agent string) (int, error) {
-	return defaultStore.RefreshWorkspaceTools(ctx, agent)
-}
-
-func ForceRefreshWorkspaceTools(ctx context.Context) (int, error) {
-	return defaultStore.ForceRefreshWorkspaceTools(ctx)
-}
 
 func DefaultAgent() string { return defaultStore.DefaultAgent() }
 

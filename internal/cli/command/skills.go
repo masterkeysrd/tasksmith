@@ -153,21 +153,26 @@ var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdo
 	})
 })
 
-type resourceReload struct{ notice, failure string }
+type resourceReload struct {
+	notice, failure string
+	reloaded        bool
+}
 
-func useWorkspaceReload[T any](
-	kind string,
-	selectRecords func(store.AppState) *[]T,
-) (resourceReload, func()) {
-	st := store.Use()
+func (r resourceReload) message(kind string, count int) string {
+	if r.reloaded {
+		return fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind)
+	}
+
+	return r.notice
+}
+
+func useWorkspaceReload(kind string, refetch func()) (resourceReload, func()) {
 	status, setStatus := kitex.UseState(resourceReload{})
 	mutation := queries.UseReloadWorkspace(func() {
-		count := 0
-		if records := selectRecords(st.GetApp()); records != nil {
-			count = len(*records)
+		if refetch != nil {
+			refetch()
 		}
-		message := fmt.Sprintf("Workspace reloaded via registry.Reload (%d %s available).", count, kind)
-		setStatus(resourceReload{notice: message})
+		setStatus(resourceReload{reloaded: true})
 	}, func(err error) {
 		setStatus(resourceReload{failure: "Failed to reload workspace: " + err.Error()})
 	})
@@ -193,6 +198,7 @@ var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node
 	nav := flight.UseNavigation()
 	sheet := styles.UseCommon()
 	kind := strings.ToLower(p.title)
+	notice := p.reload.message(kind, len(p.options))
 	title := fmt.Sprintf("%s (%d available)", p.title, len(p.options))
 	closeSlot := func() { st.RemoveSlot(p.slotID) }
 
@@ -202,11 +208,11 @@ var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node
 	}, len(p.options) == 0)
 	if len(p.options) == 0 {
 		return uicomponents.Panel(uicomponents.PanelProps{
-			Title: title, Notice: p.reload.notice, Error: p.reload.failure, Bindings: bindings,
+			Title: title, Notice: notice, Error: p.reload.failure, Bindings: bindings,
 		}, kitex.Span.Style(sheet.Secondary, kitex.Text("  No "+kind+" configured in workspace.")))
 	}
 
-	if message := cmp.Or(p.reload.failure, p.reload.notice); message != "" {
+	if message := cmp.Or(p.reload.failure, notice); message != "" {
 		title += " — " + message
 	}
 	inspect := func(opt uicomponents.Option) { nav.Push(p.detail(opt.Value)) }
@@ -319,7 +325,7 @@ func SkillsBrowser(slotID string) kitex.Node {
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
 	records := store.UseApp(selectSkills)
-	reload, onReload := useWorkspaceReload("skills", selectSkills)
+	reload, onReload := useWorkspaceReload("skills", nil)
 	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+10+8+4)
 	c := st.Client()
 	kitex.UseAsyncEffect(func(ctx context.Context) {

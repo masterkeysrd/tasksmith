@@ -93,7 +93,7 @@ var defaultStore = New()
 
 func Default() *Store { return defaultStore }
 
-var storeContext = kitex.CreateContext[*Store](defaultStore)
+var storeContext = kitex.CreateContext(defaultStore)
 
 func Provider(s *Store, children ...kitex.Node) kitex.Node {
 	if s == nil {

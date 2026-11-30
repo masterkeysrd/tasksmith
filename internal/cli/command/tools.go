@@ -1,7 +1,6 @@
 package command
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -362,59 +361,36 @@ var toolsBrowserFC = kitex.FC("ToolsBrowser", func(slotID string) kitex.Node {
 })
 
 var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Node {
-	sheet := styles.Use(newToolsStyles)
 	st := store.Use()
+	cache := queries.UseCache()
 	nav := flight.UseNavigation()
-	winSize := kitex.UseViewportSize()
 	slotID := props.slotID
-	toolsPtr := store.UseApp(func(s store.AppState) *[]api.Tool { return s.Tools })
-	cachedAgent := store.UseApp(func(s store.AppState) string { return s.ToolsAgent })
-	toolsFetched := store.UseApp(func(s store.AppState) bool { return s.ToolsFetched })
 	defaultAgent := store.UseApp(func(s store.AppState) string { return s.DefaultAgent })
 	sessionAgent := store.UseSession(func(s store.SessionState) string { return s.Config.Agent })
-	notice, setNotice := kitex.UseState("")
+	notice, setStatus := kitex.UseState(resourceReload{})
+	setNotice := func(text string) { setStatus(resourceReload{notice: text}) }
 
-	var tools []api.Tool
-	if toolsPtr != nil {
-		tools = *toolsPtr
-	}
-
-	// Statuses are agent-specific, so the effective agent decides whether the
-	// cached listing is still the right one to show.
 	agent := strings.TrimSpace(sessionAgent)
 	if agent == "" {
 		agent = strings.TrimSpace(defaultAgent)
 	}
 
-	// Fetch tools on mount, and whenever the active agent changes, because the
-	// eager/deferred/denied classification differs per agent. The fetched flag
-	// plus the recorded agent form the freshness key, so an empty toolset does
-	// not re-trigger the fetch.
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if toolsFetched && cachedAgent == agent {
-			return
-		}
-
-		if st.Client() == nil {
-			return
-		}
-
-		if _, err := st.RefreshWorkspaceTools(ctx, agent); err != nil && ctx.Err() == nil {
+	toolsQuery := queries.UseTools(agent)
+	tools := toolsQuery.Data
+	kitex.UseEffect(func() {
+		if err := toolsQuery.Error; !toolsQuery.IsFetching &&
+			err != nil &&
+			!errors.Is(err, queries.ErrClientUnavailable) {
 			st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
 		}
-	}, st, agent, cachedAgent, toolsFetched)
+	}, toolsQuery.IsFetching, toolsQuery.Error)
 
+	c := st.Client()
 	reload := queries.UseReloadWorkspace(func() {
-		count := 0
-
-		if records := st.GetApp().Tools; records != nil {
-			for _, tool := range *records {
-				if tool.Enabled {
-					count++
-				}
-			}
+		if c != nil {
+			queries.InvalidateTools(cache, c, agent)
 		}
-		setNotice(fmt.Sprintf("Workspace reloaded via registry.Reload (%d tools available).", count))
+		setStatus(resourceReload{reloaded: true})
 	}, func(err error) {
 		setNotice("Failed to reload workspace: " + err.Error())
 	})
@@ -429,8 +405,7 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	// decides where the change lands: spec.enabled on a writable workspace
 	// manifest, or a WORKSPACE.md tools policy exclusion for inherited and
 	// built-in tools. The PATCH response already reflects the new state, but
-	// statuses are agent-classified, so the store cache is refetched.
-	c := st.Client()
+	// statuses are agent-classified, so the listing is refetched.
 	toggle := queries.UseSetToolEnabled(
 		func(target queries.ToolToggle) {
 			if target.Enabled {
@@ -454,22 +429,23 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 
 		for _, tool := range tools {
 			if tool.Name == opt.Value {
-				toggle.Mutate(queries.ToolToggle{Name: tool.Name, Enabled: !tool.Enabled})
+				toggle.Mutate(queries.ToolToggle{
+					Agent:   agent,
+					Name:    tool.Name,
+					Enabled: !tool.Enabled,
+				})
+
 				return
 			}
 		}
 	}
 
-	if route, ok := props.route.(toolDetailRoute); ok {
-		return toolDetailView.Props(toolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
+	if toolsQuery.IsLoading {
+		return loadingHint.Props("Loading tools...")
 	}
 
-	if len(tools) == 0 {
-		return emptyToolsView.Props(emptyToolsViewProps{
-			slotID:   slotID,
-			notice:   notice(),
-			onReload: doReload,
-		})
+	if route, ok := props.route.(toolDetailRoute); ok {
+		return toolDetailView.Props(toolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
 	}
 
 	enabledCount := 0
@@ -480,19 +456,51 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 		}
 	}
 
+	message := notice().message("tools", enabledCount)
+
+	if len(tools) == 0 {
+		return emptyToolsView.Props(emptyToolsViewProps{
+			slotID:   slotID,
+			notice:   message,
+			onReload: doReload,
+		})
+	}
+
 	title := fmt.Sprintf("Tools (%d available)", enabledCount)
 	if enabledCount < len(tools) {
 		title = fmt.Sprintf("Tools (%d of %d available)", enabledCount, len(tools))
 	}
 
-	if n := notice(); n != "" {
-		title = fmt.Sprintf("%s — %s", title, n)
+	if message != "" {
+		title = fmt.Sprintf("%s — %s", title, message)
 	}
 
-	nameCol, statusCol, scopeCol, annotationCol, availDescWidth := toolColumnWidths(tools, winSize.Width)
+	return toolsListView.Props(toolsListViewProps{
+		slotID:   slotID,
+		title:    title,
+		tools:    tools,
+		onToggle: toggleEnabled,
+		onReload: doReload,
+	})
+})
 
-	opts := make([]uicomponents.Option, len(tools))
-	for i, tl := range tools {
+type toolsListViewProps struct {
+	slotID   string
+	title    string
+	tools    []api.Tool
+	onToggle func(uicomponents.Option)
+	onReload func()
+}
+
+var toolsListView = kitex.FC("ToolsList", func(props toolsListViewProps) kitex.Node {
+	sheet := styles.Use(newToolsStyles)
+	st := store.Use()
+	nav := flight.UseNavigation()
+	winSize := kitex.UseViewportSize()
+	nameCol, statusCol, scopeCol, annotationCol, availDescWidth := toolColumnWidths(props.tools, winSize.Width)
+
+	opts := make([]uicomponents.Option, len(props.tools))
+	for i, tl := range props.tools {
 		statusBadge := toolStatusBadge(tl)
 		scopeBadge := fmt.Sprintf("[%s]", ToolScope(tl))
 		annotations := toolAnnotationBadges(tl)
@@ -516,7 +524,7 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 		nav.Push(toolDetailRoute{Name: opt.Value})
 	}
 
-	pickerProps := components.NewPicker(title, opts, inspect)
+	pickerProps := components.NewPicker(props.title, opts, inspect)
 	pickerProps.Columns = []uicomponents.Column{
 		{Width: nameCol, Align: style.TextAlignLeft},
 		{Width: statusCol, Align: style.TextAlignLeft},
@@ -533,14 +541,14 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 		{Key: "esc", Label: "Close"},
 	}
 	pickerProps.Keys = map[string]func(uicomponents.Option){
-		"space": toggleEnabled,
+		"space": props.onToggle,
 		"r": func(_ uicomponents.Option) {
-			doReload()
+			props.onReload()
 		},
 		"i": inspect,
 	}
 	pickerProps.OnCancel = func() {
-		st.RemoveSlot(slotID)
+		st.RemoveSlot(props.slotID)
 		st.AppendCommandOutput("/tools", "Exited /tools command")
 	}
 

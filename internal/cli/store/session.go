@@ -360,20 +360,6 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 			s.SetWorkspaceSkills(skills)
 		}
 	})
-	catalogs.Go(func() {
-		if rules, err := c.ListRules(subCtx); err == nil {
-			s.SetWorkspaceRules(rules)
-		}
-	})
-
-	toolsNeedAgentValidation := sess == nil && strings.TrimSpace(opts.Agent) != ""
-	if !toolsNeedAgentValidation {
-		agent := strings.TrimSpace(s.GetApp().DefaultAgent)
-		if sess != nil {
-			agent = s.effectiveToolAgent()
-		}
-		catalogs.Go(func() { s.refreshWorkspaceTools(subCtx, c, agent) })
-	}
 
 	var agents []api.Agent
 	if ags, err := c.ListAgents(subCtx); err == nil {
@@ -418,9 +404,6 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 		}
 	}
 
-	if toolsNeedAgentValidation {
-		s.refreshWorkspaceTools(subCtx, c, s.effectiveToolAgent())
-	}
 	catalogs.Wait()
 
 	if sid != "" && sess != nil {

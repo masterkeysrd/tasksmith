@@ -33,7 +33,8 @@ func TestKeyIsolation(t *testing.T) {
 	t.Parallel()
 
 	keys := []any{
-		sessionsKey{}, modelsKey{}, agentsKey{}, permissionsKey{}, sandboxKey{},
+		sessionsKey{}, rulesKey{}, toolsKey{agent: "a"}, toolsKey{agent: "b"},
+		modelsKey{}, agentsKey{}, permissionsKey{}, sandboxKey{},
 		changesListKey{"x"}, changeDiffKey{"x", "a"}, changeDiffKey{"x", "b"},
 		subagentTimelineKey{"x"}, taskOutputKey{"x"}, daemonHealthKey{"x"},
 		workspaceProvidersKey{}, providerPresetsKey{}, providerCatalogKey{}, modelAliasesKey{},
@@ -97,6 +98,109 @@ func testStore(t *testing.T, respond transport) *store.Store {
 	st.SetClient(c)
 
 	return st
+}
+
+func TestWorkspaceListings(t *testing.T) {
+	st := testStore(t, func(req *http.Request) (string, error) {
+		switch req.URL.Path {
+		case "/v1/workspace/rules":
+			return `[{"name":"workspace-rule"}]`, nil
+		case "/v1/workspace/tools":
+			agent := req.URL.Query().Get("agent")
+			switch agent {
+			case "missing":
+				return "", errors.New("unknown agent")
+			case "":
+				return `[{"name":"unclassified"}]`, nil
+			default:
+				return fmt.Sprintf(`[{"name":%q}]`, agent), nil
+			}
+		default:
+			return "", fmt.Errorf("unexpected path %s", req.URL.Path)
+		}
+	})
+	view := kitex.FC("WorkspaceListings", func(kitex.NoProps) kitex.Node {
+		rules := UseRules()
+		main := UseTools("main")
+		reviewer := UseTools("reviewer")
+		missing := UseTools("missing")
+
+		if len(rules.Data) != 1 ||
+			len(main.Data) != 1 ||
+			len(reviewer.Data) != 1 ||
+			len(missing.Data) != 1 {
+			return kitex.Text("waiting")
+		}
+
+		return kitex.Textf("%s %s %s %s",
+			rules.Data[0].Name, main.Data[0].Name, reviewer.Data[0].Name, missing.Data[0].Name)
+	})
+	app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+	app.WaitFor(func(s string) bool { return strings.Contains(s, "workspace-rule main reviewer unclassified") })
+}
+
+func TestSetToolEnabledRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		agent       string
+		failRefresh bool
+		want        string
+	}{
+		{name: "updated cache", agent: "reviewer", want: "enabled=true refreshError=false"},
+		{name: "fallback refresh", agent: "missing", want: "enabled=true refreshError=false"},
+		{name: "listing failed", agent: "reviewer", failRefresh: true, want: "enabled=false refreshError=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var patched atomic.Bool
+			st := testStore(t, func(req *http.Request) (string, error) {
+				switch {
+				case req.Method == http.MethodPatch && req.URL.Path == "/v1/workspace/tools/view/enabled":
+					patched.Store(true)
+					return `[]`, nil
+				case req.URL.Path == "/v1/workspace/tools":
+					agent := req.URL.Query().Get("agent")
+					if agent == "missing" {
+						return "", errors.New("unknown agent")
+					}
+
+					if tc.failRefresh && patched.Load() {
+						return "", errors.New("listing failed")
+					}
+
+					if agent != tc.agent && agent != "" {
+						return "", fmt.Errorf("unexpected agent %q", agent)
+					}
+
+					return fmt.Sprintf(`[{"name":"view","enabled":%t}]`, patched.Load()), nil
+				default:
+					return "", fmt.Errorf("unexpected request: %s %s", req.Method, req.URL)
+				}
+			})
+			view := kitex.FC("ToolToggle", func(kitex.NoProps) kitex.Node {
+				tools := UseTools(tc.agent)
+				save := UseSetToolEnabled(nil, nil)
+				ready := len(tools.Data) == 1
+				kitex.UseEffect(func() {
+					if ready {
+						save.Mutate(ToolToggle{
+							Name:    "view",
+							Agent:   tc.agent,
+							Enabled: true,
+						})
+					}
+				}, ready)
+
+				if !ready {
+					return kitex.Text("waiting")
+				}
+
+				return kitex.Textf("enabled=%t refreshError=%t", tools.Data[0].Enabled,
+					errors.Is(save.Error, ErrToolListingRefresh))
+			})
+			app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+			app.WaitFor(func(s string) bool { return strings.Contains(s, tc.want) })
+		})
+	}
 }
 
 func TestTaskOutputTruncatesStream(t *testing.T) {

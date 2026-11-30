@@ -495,24 +495,12 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 		s.SetWorkspaceSkills(skills)
 	}
 
-	if rules, err := c.ListRules(ctx); err == nil {
-		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
-			return
-		}
-		s.SetWorkspaceRules(rules)
-	}
-
 	if agents, err := c.ListAgents(ctx); err == nil {
 		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
 		s.SetWorkspaceAgents(agents)
 	}
-
-	if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
-		return
-	}
-	s.refreshWorkspaceTools(ctx, c, s.effectiveToolAgent())
 
 	s.sessMu.Lock()
 	sess := s.GetSession().Session

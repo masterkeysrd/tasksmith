@@ -9,8 +9,61 @@ import (
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
+
+type rulesKey struct{ client *client.Client }
+
+func UseRules() wind.Result[[]api.Rule] {
+	c := store.Use().Client()
+	return useTimedClientQuery(c, rulesKey{c}, true, 15*time.Second, c.ListRules)
+}
+
+func InvalidateRules(cache *wind.Client, c *client.Client) {
+	key := rulesKey{c}
+	cache.CancelQueries(key)
+	cache.InvalidateQueries(key)
+}
+
+type toolsKey struct {
+	client *client.Client
+	agent  string
+}
+
+func fetchWorkspaceTools(ctx context.Context, c *client.Client, agent string) ([]api.Tool, error) {
+	list, err := c.ListTools(ctx, agent)
+	if err == nil || agent == "" || ctx.Err() != nil {
+		return list, err
+	}
+
+	fallback, fallbackErr := c.ListTools(ctx, "")
+	if fallbackErr != nil {
+		return nil, err
+	}
+
+	return fallback, nil
+}
+
+func UseTools(agent string) wind.Result[[]api.Tool] {
+	c := store.Use().Client()
+
+	return useTimedClientQuery(
+		c,
+		toolsKey{c, agent},
+		true,
+		15*time.Second,
+		func(ctx context.Context) ([]api.Tool, error) {
+			return fetchWorkspaceTools(ctx, c, agent)
+		},
+	)
+}
+
+func InvalidateTools(cache *wind.Client, c *client.Client, agent string) {
+	key := toolsKey{c, agent}
+	cache.CancelQueries(key)
+	cache.InvalidateQueries(key)
+}
 
 type modelsKey struct{}
 
@@ -139,6 +192,7 @@ func UseReloadWorkspace(success func(), failure func(error)) wind.MutationResult
 var ErrToolListingRefresh = errors.New("refreshing the tool listing failed")
 
 type ToolToggle struct {
+	Agent   string
 	Name    string
 	Enabled bool
 }
@@ -147,24 +201,28 @@ func UseSetToolEnabled(
 	onSuccess func(ToolToggle),
 	onError func(ToolToggle, error),
 ) wind.MutationResult[ToolToggle] {
-	st := store.Use()
-	c := st.Client()
+	c := store.Use().Client()
 
-	return useMutation(c, func(ctx context.Context, target ToolToggle) (struct{}, error) {
+	return useMutation(c, func(ctx context.Context, target ToolToggle) ([]api.Tool, error) {
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 
 		if _, err := c.SetToolEnabled(requestCtx, target.Name, target.Enabled); err != nil {
-			return struct{}{}, err
+			return nil, err
 		}
 
-		if _, err := st.ForceRefreshWorkspaceTools(requestCtx); err != nil {
-			return struct{}{}, fmt.Errorf("%w: %w", ErrToolListingRefresh, err)
+		list, err := fetchWorkspaceTools(requestCtx, c, target.Agent)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrToolListingRefresh, err)
 		}
 
-		return struct{}{}, nil
-	}, wind.MutationOptions[ToolToggle, struct{}]{
-		OnSuccess: func(_ struct{}, target ToolToggle, _ wind.MutationContext) {
+		return list, nil
+	}, wind.MutationOptions[ToolToggle, []api.Tool]{
+		OnSuccess: func(list []api.Tool, target ToolToggle, mc wind.MutationContext) {
+			key := toolsKey{c, target.Agent}
+			mc.Client.CancelQueries(key)
+			wind.SetQueryData(mc.Client, key, list)
+
 			if onSuccess != nil {
 				onSuccess(target)
 			}

@@ -8,8 +8,8 @@ import (
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
-	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestRulesCommandArgsValidation(t *testing.T) {
@@ -136,14 +136,10 @@ func TestRuleTriggersSummary(t *testing.T) {
 }
 
 func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
-	store.ClearSlot()
-	defer store.ClearSlot()
+	_, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
 
-	// 1. Empty state
-	store.SetWorkspaceRules([]api.Rule{})
-
-	out := renderTestNode(t, RulesBrowser("slot-1"))
-	if !strings.Contains(out, "Rules (0 available)") || !strings.Contains(out, "No rules configured") {
+	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "Rules (0 available)") })
+	if !strings.Contains(out, "No rules configured") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
 	}
 
@@ -173,9 +169,8 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 			Triggers:     api.RuleTriggers{Tools: []string{"bash"}},
 		},
 	}
-	store.SetWorkspaceRules(rules)
-
-	out = renderTestNode(t, RulesBrowser("slot-2"))
+	update(rules)
+	out = app.WaitFor(func(out string) bool { return strings.Contains(out, "go-error-handling") })
 
 	if !strings.Contains(out, "Rules (3 available)") {
 		t.Fatalf("expected title to show 3 available, got:\n%s", out)
@@ -201,23 +196,23 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestRulesBrowserNavigation(t *testing.T) {
-	t.Cleanup(func() { store.SetWorkspaceRules(nil) })
+	_, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
 	rule := api.Rule{Name: "go-style", Triggers: api.RuleTriggers{Globs: []string{"*.go"}}}
-	store.SetWorkspaceRules([]api.Rule{rule})
+	update([]api.Rule{rule})
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "go-style") })
 
-	app := testutils.NewApp(t, RulesBrowser("rules"), 100, 30)
 	if out := app.Type("i"); !strings.Contains(out, "Rule: go-style") {
 		t.Fatal(out)
 	}
 	rule.Description = "Updated rule"
-	store.SetWorkspaceRules([]api.Rule{rule})
+	update([]api.Rule{rule})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, rule.Description) })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Rules (1 available)") {
 		t.Fatal(out)
 	}
 	app.Press(key.Key{Code: key.KeyEnter})
-	store.SetWorkspaceRules(nil)
+	update(nil)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Rule no longer available.") })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Rules (0 available)") {
@@ -367,16 +362,8 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 }
 
 func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
-	store.ClearSlot()
-	store.ResetStream()
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.ClearTranscript()
-		store.ResetStream()
-		store.SetWorkspaceRules(nil)
-	})
-
-	store.SetWorkspaceRules([]api.Rule{
+	st, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
+	update([]api.Rule{
 		{
 			Name:        "go-globs",
 			Description: "Go conventions",
@@ -390,7 +377,7 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 			Triggers:    api.RuleTriggers{Keywords: []string{"nothing"}},
 		},
 	})
-	store.ResetTranscript(store.TranscriptItem{
+	st.ResetTranscript(store.TranscriptItem{
 		ID:   "rule-entry",
 		Kind: store.TranscriptKindTimeline,
 		Data: api.TimelineEntry{
@@ -399,7 +386,7 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 		},
 	})
 
-	out := renderTestNode(t, RulesBrowser("slot-loaded"))
+	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "[Loaded]") })
 
 	if !strings.Contains(out, "[Loaded]") {
 		t.Fatalf("expected [Loaded] badge for session-active rule, got:\n%s", out)

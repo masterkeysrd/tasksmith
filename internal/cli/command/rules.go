@@ -1,8 +1,8 @@
 package command
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -194,29 +195,14 @@ type rulesListRoute struct{}
 
 type ruleDetailRoute struct{ Name string }
 
-var ruleDetail = kitex.FC("RuleDetail", func(p resourceDetailProps) kitex.Node {
-	nav := flight.UseNavigation()
-
-	if records := store.UseApp(selectRules); records != nil {
-		for _, rule := range *records {
-			if rule.Name == p.name {
-				return ruleMarkdownViewer.Props(ruleMarkdownProps{slotID: p.slotID, rule: rule, onClose: nav.Pop})
-			}
-		}
-	}
-
-	return missingResource.Props("Rule")
+var ruleDetail = kitex.FC("RuleDetail", func(p ruleMarkdownProps) kitex.Node {
+	p.onClose = flight.UseNavigation().Pop
+	return ruleMarkdownViewer.Props(p)
 })
 
-func selectRules(s store.AppState) *[]api.Rule { return s.Rules }
-
-func ruleOptions(records *[]api.Rule, width int, loaded map[string]bool) []uicomponents.Option {
-	if records == nil {
-		return nil
-	}
-
-	options := make([]uicomponents.Option, 0, len(*records))
-	for _, rule := range *records {
+func ruleOptions(records []api.Rule, width int, loaded map[string]bool) []uicomponents.Option {
+	options := make([]uicomponents.Option, 0, len(records))
+	for _, rule := range records {
 		desc := format.CompactSingleLine(rule.Description, width)
 		tokens := resourceTokens(rule.Tokens, rule.Instructions)
 		status := ruleStatusBadge(rule, loaded)
@@ -241,54 +227,77 @@ func RulesBrowser(slotID string) kitex.Node {
 	return rulesBrowserFC.Props(slotID)
 }
 
+type rulesListViewProps struct {
+	slotID   string
+	rules    []api.Rule
+	loaded   map[string]bool
+	reload   resourceReload
+	onReload func()
+}
+
+var rulesListView = kitex.FC("RulesList", func(p rulesListViewProps) kitex.Node {
+	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+12+10+8+4)
+
+	return resourceList.Props(resourceListProps{
+		slotID:       p.slotID,
+		title:        "Rules",
+		inspectLabel: "Inspect rule",
+		options:      ruleOptions(p.rules, width, p.loaded),
+		columns: []uicomponents.Column{
+			{Width: 30},
+			{Width: 12},
+			{Width: 10},
+			{Width: 8, Align: style.TextAlignRight},
+			{},
+		},
+		reload:   p.reload,
+		onReload: p.onReload,
+		detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
+	})
+})
+
 var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
 	st := store.Use()
-	records := store.UseApp(selectRules)
+	cache := queries.UseCache()
+	rulesQuery := queries.UseRules()
 	transcriptItems := store.UseTranscript(func(s store.TranscriptState) *[]store.TranscriptItem { return s.Items })
 	streamMessages := store.UseStream(func(s store.StreamState) *[]store.Message { return s.Messages })
-	reload, onReload := useWorkspaceReload("rules", selectRules)
-	width := resourceDescriptionWidth(kitex.UseViewportSize().Width, 30+12+10+8+4)
-	c := st.Client()
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if records != nil || c == nil {
-			return
+	reload, onReload := useWorkspaceReload("rules", func() {
+		if c := st.Client(); c != nil {
+			queries.InvalidateRules(cache, c)
 		}
-
-		items, err := c.ListRules(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
+	})
+	kitex.UseEffect(func() {
+		if err := rulesQuery.Error; !rulesQuery.IsFetching &&
+			err != nil &&
+			!errors.Is(err, queries.ErrClientUnavailable) {
 			st.AppendCommandOutput("/rules", "Failed to load workspace rules: "+err.Error())
-			return
 		}
-		st.SetWorkspaceRules(items)
-	}, st, records == nil, c == nil)
+	}, rulesQuery.IsFetching, rulesQuery.Error)
+
+	if rulesQuery.IsLoading {
+		return loadingHint.Props("Loading rules...")
+	}
 
 	return flight.Stack(flight.StackProps{
 		InitialRoute: rulesListRoute{},
 		RenderRoute: func(route flight.Route) kitex.Node {
 			if detail, ok := route.(ruleDetailRoute); ok {
-				return ruleDetail.Props(resourceDetailProps{slotID: slotID, name: detail.Name})
-			}
-			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
+				for _, rule := range rulesQuery.Data {
+					if rule.Name == detail.Name {
+						return ruleDetail.Props(ruleMarkdownProps{slotID: slotID, rule: rule})
+					}
+				}
 
-			return resourceList.Props(resourceListProps{
-				slotID:       slotID,
-				title:        "Rules",
-				inspectLabel: "Inspect rule",
-				options:      ruleOptions(records, width, loaded),
-				columns: []uicomponents.Column{
-					{Width: 30},
-					{Width: 12},
-					{Width: 10},
-					{Width: 8, Align: style.TextAlignRight},
-					{},
-				},
+				return missingResource.Props("Rule")
+			}
+
+			return rulesListView.Props(rulesListViewProps{
+				slotID:   slotID,
+				rules:    rulesQuery.Data,
+				loaded:   loadedRuleNamesFromSession(transcriptItems, streamMessages),
 				reload:   reload,
 				onReload: onReload,
-				detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
 			})
 		},
 	})

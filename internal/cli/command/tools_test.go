@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -269,17 +270,10 @@ func TestToolColumnWidths(t *testing.T) {
 }
 
 func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
-	store.ClearSlot()
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.SetWorkspaceTools(nil, "")
-	})
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
 
-	// 1. Empty state
-	store.SetWorkspaceTools([]api.Tool{}, "")
-
-	out := renderTestNode(t, ToolsBrowser("slot-1"))
-	if !strings.Contains(out, "Tools (0 available)") || !strings.Contains(out, "No tools available") {
+	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "Tools (0 available)") })
+	if !strings.Contains(out, "No tools available") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
 	}
 
@@ -327,9 +321,8 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 			DisabledBy:  api.DisabledByWorkspacePolicy,
 		},
 	}
-	store.SetWorkspaceTools(tools, "main")
-
-	out = renderTestNode(t, ToolsBrowser("slot-2"))
+	update(tools)
+	out = app.WaitFor(func(out string) bool { return strings.Contains(out, "linter") })
 
 	if !strings.Contains(out, "Tools (3 of 4 available)") {
 		t.Fatalf("expected title to show 3 of 4 available, got:\n%s", out)
@@ -369,23 +362,23 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestToolsBrowserNavigation(t *testing.T) {
-	t.Cleanup(func() { store.SetWorkspaceTools(nil, "") })
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
 	tool := api.Tool{Name: "read", Enabled: true, InputSchema: map[string]any{"type": "object"}}
-	store.SetWorkspaceTools([]api.Tool{tool}, "")
+	update([]api.Tool{tool})
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "read") })
 
-	app := testutils.NewApp(t, ToolsBrowser("tools"), 100, 30)
 	if out := app.Type("i"); !strings.Contains(out, "Tool: read") {
 		t.Fatal(out)
 	}
 	tool.Description = "refreshed description"
-	store.SetWorkspaceTools([]api.Tool{tool}, "")
+	update([]api.Tool{tool})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, tool.Description) })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Tools (1 available)") {
 		t.Fatal(out)
 	}
 	app.Press(key.Key{Code: key.KeyEnter})
-	store.SetWorkspaceTools(nil, "")
+	update(nil)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Tool no longer available.") })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Tools (0 available)") {
@@ -473,15 +466,10 @@ func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 }
 
 func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
-	store.ClearSlot()
-	t.Cleanup(func() {
-		store.ClearSlot()
-		store.SetWorkspaceTools(nil, "")
-	})
-
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
 	longDesc := "Runs the project linter over the requested path and reports every diagnostic it finds, " +
 		"including style, correctness, and security findings."
-	store.SetWorkspaceTools([]api.Tool{
+	update([]api.Tool{
 		{
 			Name:        "view",
 			Description: "Read a file from the workspace",
@@ -498,17 +486,9 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 			Annotations: api.ToolAnnotation{IsReadOnly: true, IsDangerous: true, IsOpenWorld: true},
 			Status:      api.ToolStatusDeferred,
 		},
-	}, "main")
-
-	backend := mock.New(100, 24)
-
-	inst, err := trail.New(ToolsBrowser("slot-wrap"), trail.WithBackend(backend))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
-	surf := testutils.SurfaceTextKeepBlanks(backend)
+	})
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "linter") })
+	surf := testutils.SurfaceTextKeepBlanks(app.Backend)
 
 	lines := strings.Split(surf, "\n")
 	linterLineIdx := -1
@@ -531,4 +511,8 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 	if !strings.Contains(surf, "…") {
 		t.Errorf("expected the long description to be ellipsized, got:\n%s", surf)
 	}
+}
+
+func testInvalidateTools(cache *wind.Client, c *client.Client) {
+	queries.InvalidateTools(cache, c, "")
 }
