@@ -2,7 +2,7 @@
 //
 // Two rendering strategies exist because components have different needs:
 //
-//   - [Render] and [NewEnv] run headlessly through testenv and kitex.Render.
+//   - [Render] and [NewEnv] run headlessly through kitextest.
 //     This is the default: fast, deterministic, and enough for anything that only
 //     reads props and kitex state.
 //   - [NewApp] boots a real trail runtime on a mock backend. Use it when the
@@ -23,8 +23,8 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/kite/extras/kitex/kitextest"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -44,8 +44,8 @@ const waitInterval = 5 * time.Millisecond
 // which is what you want when asserting that a state change updated the screen.
 type Env struct {
 	t *testing.T
-	*testenv.Environment
-	container   *element.BoxElement
+	*kitextest.Harness
+	rawEnvironment
 	queryClient *wind.Client
 }
 
@@ -58,16 +58,22 @@ func NewEnv(t *testing.T, width, height int) *Env {
 	queryClient := wind.NewClient()
 	t.Cleanup(queryClient.Close)
 
-	env := testenv.New(t, width, height)
-	container := element.NewBox(env.Document())
-	env.Mount(container)
+	h := kitextest.Render(t, nil, kitextest.WithSize(width, height))
 
 	return &Env{
-		t:           t,
-		Environment: env,
-		container:   container,
-		queryClient: queryClient,
+		t:              t,
+		Harness:        h,
+		rawEnvironment: rawEnvironment{h.Env},
+		queryClient:    queryClient,
 	}
+}
+
+type rawEnvironment struct{ *testenv.Environment }
+
+// Rerender reconciles node inside the environment's wind.Provider and flushes.
+func (e *Env) Rerender(node kitex.Node) {
+	e.t.Helper()
+	e.Harness.Rerender(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node))
 }
 
 // Render mounts or updates node in this environment and returns the visible text.
@@ -78,8 +84,7 @@ func NewEnv(t *testing.T, width, height int) *Env {
 // when trailing padding gets in the way instead.
 func (e *Env) Render(node kitex.Node) string {
 	e.t.Helper()
-	kitex.Render(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node), e.container)
-	e.Flush()
+	e.Rerender(node)
 
 	return e.Text()
 }
@@ -105,8 +110,7 @@ func (e *Env) Press(k key.Key) string {
 func (e *Env) Type(text string) string {
 	e.t.Helper()
 	// Qualified because this method's name shadows the embedded one.
-	e.Environment.Type(text)
-	e.Flush()
+	e.Harness.Type(text)
 
 	return e.Text()
 }
@@ -115,8 +119,7 @@ func (e *Env) Type(text string) string {
 func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 	e.t.Helper()
 	// Qualified because this method's name shadows the embedded one.
-	e.Environment.KeyPress(keyOrChar, mods...)
-	e.Flush()
+	e.Harness.KeyPress(keyOrChar, mods...)
 
 	return e.Text()
 }

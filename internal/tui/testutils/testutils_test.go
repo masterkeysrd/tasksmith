@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 )
@@ -56,6 +57,13 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 	if got := env.Render(label.Props(labelProps{"second"})); got != "second" {
 		t.Fatalf("second render = %q, want the container updated in place", got)
 	}
+}
+
+func TestEnvHarnessQueries(t *testing.T) {
+	env := NewEnv(t, 40, 5)
+	env.Render(label.Props(labelProps{"ready"}))
+	env.Expect(env.GetByText("ready")).ToHaveTextContent("ready")
+	env.ExpectScreen().ToContainText("ready")
 }
 
 func TestEnvPressFlushesBeforeReturning(t *testing.T) {
@@ -249,5 +257,27 @@ func TestRenderIsRepeatable(t *testing.T) {
 	second := Render(t, node, 40, 5)
 	if first != second {
 		t.Fatalf("rendering the same node twice differed: %q vs %q", first, second)
+	}
+}
+
+func TestEnvRerenderKeepsWindProviderAndHookState(t *testing.T) {
+	mounts := 0
+	probe := kitex.FC("RerenderProbe", func(text string) kitex.Node {
+		if wind.UseClient() == nil {
+			t.Fatal("wind client missing inside Env.Rerender")
+		}
+		kitex.UseEffect(func() { mounts++ })
+
+		return kitex.Text(text)
+	})
+
+	env := NewEnv(t, 40, 5)
+	env.Render(probe.Props("first"))
+	env.Rerender(probe.Props("second"))
+
+	env.ExpectScreen().ToContainText("second")
+
+	if mounts != 1 {
+		t.Fatalf("mounts = %d, want 1 (Rerender should reconcile in place)", mounts)
 	}
 }

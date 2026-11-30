@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -81,18 +82,17 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 
 	st.SetModel("local/text")
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if active := st.Slot.Get().Active; active != nil && active.Kind == uistate.SlotKindModelSwitch {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	slotCtx, cancelSlot := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelSlot()
+
+	slot, err := kites.WaitFor(slotCtx, st.Slot, func(s uistate.SlotState) bool {
+		return s.Active != nil && s.Active.Kind == uistate.SlotKindModelSwitch
+	})
+	if err != nil {
+		t.Fatalf("wait for model switch slot: %v", err)
 	}
 
-	active := st.Slot.Get().Active
-	if active == nil || active.Kind != uistate.SlotKindModelSwitch {
-		t.Fatalf("expected SlotKindModelSwitch in slot, got %+v", active)
-	}
+	active := slot.Active
 
 	req, ok := active.Data.(uistate.ModelSwitchRequest)
 	if !ok || req.Model != "local/text" || len(req.MissingModalities) != 2 {
@@ -102,16 +102,14 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 	st.Slot.Reset()
 	st.ForceSetModel("local/text")
 
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if st.Session.Get().Config.Model == "local/text" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	sessionCtx, cancelSession := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelSession()
 
-	if st.Session.Get().Config.Model != "local/text" {
-		t.Fatalf("expected forced model update to local/text, got %q", st.Session.Get().Config.Model)
+	_, err = kites.WaitFor(sessionCtx, st.Session, func(s uistate.SessionState) bool {
+		return s.Config.Model == "local/text"
+	})
+	if err != nil {
+		t.Fatalf("wait for forced model update: %v", err)
 	}
 
 	if len(calls) != 2 || calls[0].Force || !calls[1].Force {
