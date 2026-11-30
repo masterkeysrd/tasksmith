@@ -9,8 +9,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -165,7 +165,7 @@ func TestWarningNoticeStyle(t *testing.T) {
 			container := element.NewBox(env.Document())
 			env.Mount(container)
 			kitex.Render(
-				store.Provider(st, Notice(state.NoticeData{Text: "Warning: example", Severity: tc.severity})),
+				controller.Provider(st, Notice(state.NoticeData{Text: "Warning: example", Severity: tc.severity})),
 				container,
 			)
 			env.Flush()

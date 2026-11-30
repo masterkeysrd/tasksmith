@@ -7,7 +7,8 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -17,7 +18,7 @@ func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		store.Provider(st, renderWizardHeader("/workspace/example", StepTrust, theme.Get())),
+		controller.Provider(st, renderWizardHeader("/workspace/example", StepTrust, theme.Get())),
 		80,
 		24,
 	)
@@ -47,7 +48,7 @@ func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 	st := testStore(t)
 
 	st.StartOnboarding(t.TempDir(), api.WorkspaceStatus{}, false)
-	t.Cleanup(st.CloseOnboarding)
+	t.Cleanup(st.App.Action((*uistate.AppState).CloseOnboarding))
 
 	cli, err := client.New("missing.sock")
 	if err != nil {
@@ -55,7 +56,10 @@ func TestOnboardingTrustFailureStaysOnTrustStep(t *testing.T) {
 	}
 	app := testutils.NewApp(
 		t,
-		store.Provider(st, OnboardingWizard(OnboardingWizardProps{Client: cli, Request: *st.GetApp().Onboarding})),
+		controller.Provider(
+			st,
+			OnboardingWizard(OnboardingWizardProps{Client: cli, Request: *st.App.Get().Onboarding}),
+		),
 		100,
 		40,
 	)
@@ -74,7 +78,7 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 
 	picker := testutils.Render(
 		t,
-		store.Provider(st, renderProviderPickStep(draft, props, OnboardingState{})),
+		controller.Provider(st, renderProviderPickStep(draft, props, OnboardingState{})),
 		100,
 		30,
 	)
@@ -90,7 +94,7 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 		}
 	}
 
-	credentials := testutils.Render(t, store.Provider(st, renderCredentialsStep(draft, props, OnboardingState{
+	credentials := testutils.Render(t, controller.Provider(st, renderCredentialsStep(draft, props, OnboardingState{
 		SelectedProvider: "codex",
 		Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
 			Name: "codex", AuthType: "oauth2", BrowserAuthLabel: "Continue with ChatGPT",
@@ -103,7 +107,7 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 
 	waiting := testutils.Render(
 		t,
-		store.Provider(st, oauthWaiter(oauthWaiterProps{Draft: draft, Provider: "codex"})),
+		controller.Provider(st, oauthWaiter(oauthWaiterProps{Draft: draft, Provider: "codex"})),
 		100,
 		30,
 	)
@@ -117,7 +121,12 @@ func TestOnboardingShowsTypeSafeDisplayName(t *testing.T) {
 	props := OnboardingWizardProps{}
 	draft := onboardingActions{newOnboardingStore(props.Request)}
 
-	app := testutils.NewApp(t, store.Provider(st, renderProviderPickStep(draft, props, OnboardingState{})), 100, 30)
+	app := testutils.NewApp(
+		t,
+		controller.Provider(st, renderProviderPickStep(draft, props, OnboardingState{})),
+		100,
+		30,
+	)
 	for range 8 {
 		app.Press(key.Key{Code: key.KeyDown})
 	}
@@ -125,7 +134,7 @@ func TestOnboardingShowsTypeSafeDisplayName(t *testing.T) {
 
 	credentials := testutils.Render(
 		t,
-		store.Provider(st, renderCredentialsStep(draft, props, OnboardingState{SelectedProvider: "typesafe"})),
+		controller.Provider(st, renderCredentialsStep(draft, props, OnboardingState{SelectedProvider: "typesafe"})),
 		100,
 		30,
 	)
@@ -141,7 +150,7 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 
 	picker := testutils.Render(
 		t,
-		store.Provider(st, renderProviderPickStep(draft, props, OnboardingState{Scope: "workspace"})),
+		controller.Provider(st, renderProviderPickStep(draft, props, OnboardingState{Scope: "workspace"})),
 		100,
 		30,
 	)
@@ -158,7 +167,7 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 
 			credentials := testutils.Render(
 				t,
-				store.Provider(st, renderCredentialsStep(draft, props, OnboardingState{
+				controller.Provider(st, renderCredentialsStep(draft, props, OnboardingState{
 					SelectedProvider: tc.provider,
 					Status: api.WorkspaceStatus{GlobalProviders: []api.ProviderSummary{{
 						Name: tc.provider, AuthType: "oauth2", BrowserAuthLabel: tc.loginLabel,
@@ -177,7 +186,7 @@ func TestOnboardingShowsSubscriptionProviders(t *testing.T) {
 
 			waiting := testutils.Render(
 				t,
-				store.Provider(st, oauthWaiter(oauthWaiterProps{Draft: draft, Provider: tc.provider})),
+				controller.Provider(st, oauthWaiter(oauthWaiterProps{Draft: draft, Provider: tc.provider})),
 				100,
 				30,
 			)

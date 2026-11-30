@@ -8,12 +8,13 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -35,10 +36,10 @@ func (r *Registry) handleRules(args []string) error {
 			strings.TrimPrefix(args[0], "/"),
 		)
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: RulesBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -102,7 +103,7 @@ type ruleMarkdownProps struct {
 }
 
 var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	rule := props.rule
 
 	priority := ""
@@ -126,7 +127,7 @@ var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownP
 		actionLabel:  "Attach rule",
 		onClose:      props.onClose,
 		onAction: func() {
-			st.RemoveSlot(props.slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 			st.Send("@rule:" + rule.Name + " ")
 		},
 	})
@@ -225,7 +226,7 @@ func RulesBrowser(slotID string) kitex.Node {
 }
 
 var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	cache := queries.UseCache()
 	rulesQuery := queries.UseRules()
 	transcriptItems := state.UseTranscript(state.TranscriptState.SelectItems)

@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/dustin/go-humanize"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
@@ -20,7 +21,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/new [model]",
 		Description: "Create and switch to a new session",
 		Handler: func(args []string) error {
-			r.store.NewDraftSession(strings.TrimSpace(strings.Join(args, " ")))
+			r.ctrl.NewDraftSession(strings.TrimSpace(strings.Join(args, " ")))
 			return nil
 		},
 	})
@@ -29,7 +30,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/clear",
 		Description: "Create and switch to a new session",
 		Handler: func(_ []string) error {
-			r.store.NewDraftSession("")
+			r.ctrl.NewDraftSession("")
 			return nil
 		},
 	})
@@ -38,7 +39,7 @@ func (r *Registry) registerSessionCommands() {
 		Usage:       "/fork [title]",
 		Description: "Fork the current session into a new branch and switch to it",
 		Handler: func(args []string) error {
-			r.store.ForkSession("", strings.TrimSpace(strings.Join(args, " ")))
+			r.ctrl.ForkSession("", strings.TrimSpace(strings.Join(args, " ")))
 			return nil
 		},
 	})
@@ -53,14 +54,14 @@ func (r *Registry) registerSessionCommands() {
 
 func (r *Registry) handleSessions(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-		r.store.SwitchSession(strings.TrimSpace(args[0]))
+		r.ctrl.SwitchSession(strings.TrimSpace(args[0]))
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: SessionBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -71,7 +72,7 @@ func SessionBrowser(slotID string) kitex.Node {
 }
 
 var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 
 	result := queries.UseSessions()
@@ -80,7 +81,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 
 			return
@@ -91,10 +92,10 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 		}
 
 		if result.IsError {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", result.Error.Error())
 		} else if len(result.Data) == 0 {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/sessions", "No sessions found.")
 		}
 	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
@@ -111,7 +112,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 		return nil
 	}
 
-	active := st.GetSession().Session
+	active := st.Session.Get().Session
 
 	activeID := ""
 	if active != nil {
@@ -139,7 +140,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 	}
 
 	pickerProps := components.NewPicker("Sessions", opts, func(opt uicomponents.Option) {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.SwitchSession(opt.Value)
 	})
 	pickerProps.Columns = []uicomponents.Column{
@@ -158,12 +159,12 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 	}
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"f3": func(opt uicomponents.Option) {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.ForkSession(opt.Value, "")
 		},
 	}
 	pickerProps.OnCancel = func() {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.AppendCommandOutput("/sessions", "Exited /sessions command")
 	}
 	pickerProps.InputActions = map[string]components.InputAction{

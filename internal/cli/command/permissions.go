@@ -1,12 +1,13 @@
 package command
 
 import (
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func (r *Registry) registerPermissionCommands() {
@@ -20,16 +21,16 @@ func (r *Registry) registerPermissionCommands() {
 }
 
 func (r *Registry) handlePermissions(_ []string) error {
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
-		r.store.AppendNotice("Client unavailable.")
+		r.ctrl.AppendNotice("Client unavailable.")
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: PermissionBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -40,7 +41,7 @@ func PermissionBrowser(slotID string) kitex.Node {
 }
 
 var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
 
@@ -58,7 +59,7 @@ var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kite
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 
 			return
@@ -69,7 +70,7 @@ var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kite
 		}
 
 		if permsQuery.IsError {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", permsQuery.Error.Error())
 		}
 	}, st, c == nil, permsQuery.IsLoading, permsQuery.IsError, permsQuery.Error)
@@ -115,7 +116,7 @@ var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kite
 			setErrMsg("")
 		},
 		OnClose: func() {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/permissions", "Exited /permissions command")
 		},
 	})

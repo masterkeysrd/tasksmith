@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -21,7 +22,7 @@ import (
 func TestRestrictedSessionTrustTransitions(t *testing.T) {
 	st := testStore(t)
 
-	st.CloseOnboarding()
+	st.App.Update((*uistate.AppState).CloseOnboarding)
 
 	var restricted atomic.Bool
 	restricted.Store(true)
@@ -70,14 +71,14 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 	check := func(restricted, prompt bool) {
 		t.Helper()
 
-		active := st.GetSlot().Active
-		if st.GetWorkspace().IsRestricted != restricted ||
+		active := st.Slot.Get().Active
+		if st.Workspace.Get().IsRestricted != restricted ||
 			(active != nil && active.Kind == uistate.SlotKindTrust) != prompt {
-			t.Fatalf("restricted = %t, slot = %+v", st.GetWorkspace().IsRestricted, active)
+			t.Fatalf("restricted = %t, slot = %+v", st.Workspace.Get().IsRestricted, active)
 		}
 	}
 	check(true, true)
-	st.DismissWorkspaceTrust()
+	st.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
 	st.resyncDaemonState(ctx, c, st.activeLifecycle)
 	check(true, false)
 	restricted.Store(false)
@@ -97,7 +98,7 @@ func TestRestrictedSessionTrustTransitions(t *testing.T) {
 	}
 	check(true, true)
 
-	reviewed := st.GetSlot().Active.Data.(api.WorkspaceStatus)
+	reviewed := st.Slot.Get().Active.Data.(api.WorkspaceStatus)
 	if err := st.TrustWorkspace(ctx, c, api.TrustScopeParent, reviewed); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestDiagnosticNotices(t *testing.T) {
 	sess.Diagnostics = append(sess.Diagnostics, sess.Diagnostics[0])
 	st.showSessionDiagnostics(sess, false)
 
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	if len(items) != 1 || items[0].Kind != uistate.TranscriptKindNotice ||
 		items[0].Data.(uistate.NoticeData) != (uistate.NoticeData{
 			Text:     "Warning: Temperature omitted",
@@ -131,13 +132,13 @@ func TestDiagnosticNotices(t *testing.T) {
 	st.ClearScreen()
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; len(items) != 0 {
+	if items := st.Transcript.Get().Items; len(items) != 0 {
 		t.Fatalf("dismissed notice returned: %+v", items)
 	}
 	sess.Config.Model = "other"
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; len(items) != 1 {
+	if items := st.Transcript.Get().Items; len(items) != 1 {
 		t.Fatalf("changed model notice missing: %+v", items)
 	}
 	sess.Diagnostics = nil
@@ -145,7 +146,7 @@ func TestDiagnosticNotices(t *testing.T) {
 	sess.Diagnostics = []api.SessionDiagnostic{{Code: "temperature_unsupported", Message: "Temperature omitted"}}
 	st.showSessionDiagnostics(sess, false)
 
-	if items := st.GetTranscript().Items; len(items) != 2 {
+	if items := st.Transcript.Get().Items; len(items) != 2 {
 		t.Fatalf("reappearing notice missing: %+v", items)
 	}
 }
@@ -153,7 +154,7 @@ func TestDiagnosticNotices(t *testing.T) {
 func TestSessionStoreBasic(t *testing.T) {
 	st := testStore(t)
 
-	s := st.GetSession()
+	s := st.Session.Get()
 	if s.Config.Mode != api.ModeDefault {
 		t.Fatalf("expected ModeDefault initially, got %q", s.Config.Mode)
 	}
@@ -164,13 +165,16 @@ func TestSessionStoreBasic(t *testing.T) {
 
 	st.SetMode(api.ModePlan)
 
-	if st.GetSession().Config.Mode != api.ModePlan {
-		t.Fatalf("expected ModePlan, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModePlan {
+		t.Fatalf("expected ModePlan, got %q", st.Session.Get().Config.Mode)
 	}
 
-	st.SetModelInfo("Claude 3.7", "high")
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetModelInfo, uistate.ModelInfo{
+		Label:    "Claude 3.7",
+		Thinking: "high",
+	}))
 
-	s = st.GetSession()
+	s = st.Session.Get()
 	if s.ModelLabel != "Claude 3.7" || s.Thinking != "high" || !s.Ready {
 		t.Fatalf("unexpected model info: %+v", s)
 	}
@@ -185,7 +189,7 @@ func TestSessionStoreBasic(t *testing.T) {
 	}
 	st.SetSession(sess)
 
-	s = st.GetSession()
+	s = st.Session.Get()
 	if s.Session != sess || s.Config.Mode != api.ModeDefault {
 		t.Fatalf("unexpected session after SetSession: %+v", s)
 	}
@@ -194,13 +198,13 @@ func TestSessionStoreBasic(t *testing.T) {
 	sess.Config.Mode = api.ModeAcceptEdits
 	st.SetSession(sess)
 
-	if st.GetSession().Config.Mode != api.ModeAcceptEdits {
-		t.Fatalf("expected ModeAcceptEdits, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModeAcceptEdits {
+		t.Fatalf("expected ModeAcceptEdits, got %q", st.Session.Get().Config.Mode)
 	}
 
 	st.ResetSession()
 
-	s = st.GetSession()
+	s = st.Session.Get()
 	if s.Config.Mode != api.ModeDefault || s.Session != nil || s.Ready {
 		t.Fatalf("expected clean state after ResetSession, got %+v", s)
 	}
@@ -216,13 +220,13 @@ func TestResolvedSessionModelDisplay(t *testing.T) {
 		},
 	}
 
-	label, thinking := modelDisplay(sess.Model, sess.Config.Thinking)
+	label, thinking := uistate.ModelDisplay(sess.Model, sess.Config.Thinking)
 	if label != "Available model" || thinking != "medium" {
 		t.Fatalf("resolved model display: %q / %q", label, thinking)
 	}
 	sess.Config.Thinking = &api.ThinkingSetting{Type: "effort", Effort: "high"}
 
-	_, thinking = modelDisplay(sess.Model, sess.Config.Thinking)
+	_, thinking = uistate.ModelDisplay(sess.Model, sess.Config.Thinking)
 	if thinking != "high" {
 		t.Fatalf("session override: %q", thinking)
 	}
@@ -251,7 +255,7 @@ func TestModelDisplayThinkingCapabilityFallback(t *testing.T) {
 		}, uistate.ThinkingProviderDefault},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, thinking := modelDisplay(&api.Model{ID: "provider/model", Thinking: tc.thinking}, nil)
+			_, thinking := uistate.ModelDisplay(&api.Model{ID: "provider/model", Thinking: tc.thinking}, nil)
 			if thinking != tc.want {
 				t.Fatalf("thinking = %q, want %q", thinking, tc.want)
 			}
@@ -262,18 +266,18 @@ func TestModelDisplayThinkingCapabilityFallback(t *testing.T) {
 func TestModelDisplayWithoutModel(t *testing.T) {
 	st := testStore(t)
 
-	label, thinking := modelDisplay(nil, nil)
+	label, thinking := uistate.ModelDisplay(nil, nil)
 	if label != "default" || thinking != uistate.ThinkingProviderDefault {
 		t.Fatalf("expected default/provider default, got %q/%q", label, thinking)
 	}
 
-	_, thinking = modelDisplay(nil, &api.ThinkingSetting{Type: "effort", Effort: "auto"})
+	_, thinking = uistate.ModelDisplay(nil, &api.ThinkingSetting{Type: "effort", Effort: "auto"})
 	if thinking != "auto" {
 		t.Fatalf("expected explicit auto effort, got %q", thinking)
 	}
 	st.ApplyThinkingChange(nil)
 
-	if got := st.GetSession(); got.Thinking != uistate.ThinkingProviderDefault || got.Config.Thinking != nil {
+	if got := st.Session.Get(); got.Thinking != uistate.ThinkingProviderDefault || got.Config.Thinking != nil {
 		t.Fatalf("expected provider default after reset, got %+v", got)
 	}
 
@@ -290,7 +294,7 @@ func TestDraftModelUsesDaemonSelection(t *testing.T) {
 	st := testStore(t)
 
 	cfg := api.SessionConfig{Agent: "custom-agent"}
-	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
+	st.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/v1/sessions/preview" || req.Method != http.MethodPost {
 			t.Fatalf("unexpected preview request: %s %s", req.Method, req.URL)
@@ -321,7 +325,7 @@ func TestDraftModelUsesDaemonSelection(t *testing.T) {
 	}
 	st.updateDraftModel(context.Background(), c, cfg)
 
-	if got := st.GetSession(); got.ModelLabel != "Available model" {
+	if got := st.Session.Get(); got.ModelLabel != "Available model" {
 		t.Fatalf("draft model = %q", got.ModelLabel)
 	}
 }
@@ -331,7 +335,7 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	cfg := api.SessionConfig{Agent: "old"}
-	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
+	st.Session.Set(func(s uistate.SessionState) uistate.SessionState { s.Config = cfg; return s })
 	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
 		close(started)
 		<-release
@@ -354,7 +358,7 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 
 	go func() { st.updateDraftModel(context.Background(), c, cfg); close(done) }()
 	<-started
-	st.Stores.Session.Set(
+	st.Session.Set(
 		func(s uistate.SessionState) uistate.SessionState {
 			s.Config.Agent = "new"
 			s.ModelLabel = "new model"
@@ -365,7 +369,7 @@ func TestStaleDraftModelResponseIsIgnored(t *testing.T) {
 	close(release)
 	<-done
 
-	if got := st.GetSession().ModelLabel; got != "new model" {
+	if got := st.Session.Get().ModelLabel; got != "new model" {
 		t.Fatalf("stale preview replaced model: %q", got)
 	}
 }
@@ -420,7 +424,7 @@ func TestRefreshDraftModelPreviewRefreshesDraftBadge(t *testing.T) {
 		t.Fatalf("draft refresh issued %d preview requests, want 1", previewCalls)
 	}
 
-	if got := st.GetSession(); got.ModelLabel != "Fresh model" {
+	if got := st.Session.Get(); got.ModelLabel != "Fresh model" {
 		t.Fatalf("draft badge after refresh = %q, want %q", got.ModelLabel, "Fresh model")
 	}
 
@@ -535,13 +539,15 @@ func TestInitSessionWithWorkspaceWarnings(t *testing.T) {
 		t.Fatalf("expected only sandbox warning in header: %v", got)
 	}
 
-	state := st.GetWorkspace()
+	state := st.Workspace.Get()
 	if warnings := state.CollectWarnings(); len(warnings) != 2 ||
 		warnings[0].Message != "provider warning" ||
 		warnings[1].Message != "sandbox fallback" {
 		t.Fatalf("expected both warnings in warning view: %v", warnings)
 	}
-	t.Cleanup(func() { st.SetWorkspaceWarnings(nil) })
+	t.Cleanup(func() {
+		st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{}))
+	})
 }
 
 func TestInitSessionDraftSandboxBadge(t *testing.T) {
@@ -589,7 +595,7 @@ func TestInitSessionDraftSandboxBadge(t *testing.T) {
 		InitSessionOptions{Agent: "test-agent", Model: "test-model"},
 	)
 
-	if got := st.GetSession().SandboxMode; got != "native" {
+	if got := st.Session.Get().SandboxMode; got != "native" {
 		t.Errorf("draft SandboxMode = %q, want workspace default %q", got, "native")
 	}
 
@@ -599,7 +605,7 @@ func TestInitSessionDraftSandboxBadge(t *testing.T) {
 		InitSessionOptions{Agent: "test-agent", Model: "test-model"},
 	)
 
-	if got := st.GetSession().SandboxMode; got != "local" {
+	if got := st.Session.Get().SandboxMode; got != "local" {
 		t.Errorf("draft SandboxMode = %q, want workspace default %q", got, "local")
 	}
 
@@ -609,7 +615,7 @@ func TestInitSessionDraftSandboxBadge(t *testing.T) {
 		InitSessionOptions{Agent: "test-agent", Model: "test-model", Sandbox: "local"},
 	)
 
-	if got := st.GetSession().SandboxMode; got != "local" {
+	if got := st.Session.Get().SandboxMode; got != "local" {
 		t.Errorf("draft SandboxMode = %q, want explicit request %q", got, "local")
 	}
 }
@@ -629,8 +635,8 @@ func TestNextPermissionMode(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := NextPermissionMode(tt.current); got != tt.want {
-			t.Errorf("NextPermissionMode(%q) = %q, want %q", tt.current, got, tt.want)
+		if got := uistate.NextPermissionMode(tt.current); got != tt.want {
+			t.Errorf("uistate.NextPermissionMode(%q) = %q, want %q", tt.current, got, tt.want)
 		}
 	}
 }
@@ -638,8 +644,8 @@ func TestNextPermissionMode(t *testing.T) {
 func TestCycleMode(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected initial ModeDefault, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected initial ModeDefault, got %q", st.Session.Get().Config.Mode)
 	}
 
 	expectedSequence := []api.PermissionMode{
@@ -656,8 +662,8 @@ func TestCycleMode(t *testing.T) {
 			t.Fatalf("CycleMode() = %q, want %q", got, want)
 		}
 
-		if st.GetSession().Config.Mode != want {
-			t.Fatalf("GetSession().Config.Mode = %q, want %q", st.GetSession().Config.Mode, want)
+		if st.Session.Get().Config.Mode != want {
+			t.Fatalf("GetSession().Config.Mode = %q, want %q", st.Session.Get().Config.Mode, want)
 		}
 	}
 }
@@ -671,13 +677,13 @@ func TestSetSessionMode(t *testing.T) {
 	}
 	st.SetSession(sess)
 
-	st.SetSessionMode(api.ModePlan)
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetMode, api.ModePlan))
 
-	if got := st.GetSession().Config.Mode; got != api.ModePlan {
+	if got := st.Session.Get().Config.Mode; got != api.ModePlan {
 		t.Fatalf("expected ModePlan, got %q", got)
 	}
 
-	if got := st.GetSession().Session.Config.Mode; got != api.ModePlan {
+	if got := st.Session.Get().Session.Config.Mode; got != api.ModePlan {
 		t.Fatalf("expected session.Config.Mode ModePlan, got %q", got)
 	}
 }
@@ -685,11 +691,11 @@ func TestSetSessionMode(t *testing.T) {
 func TestTasksStore(t *testing.T) {
 	st := testStore(t)
 
-	if tasks := st.GetTasks(); len(tasks) != 0 {
+	if tasks := st.Session.Get().Tasks; len(tasks) != 0 {
 		t.Fatalf("expected 0 initial tasks, got %d", len(tasks))
 	}
 
-	if running := st.GetRunningTasks(); len(running) != 0 {
+	if running := st.Session.Get().RunningTasks(); len(running) != 0 {
 		t.Fatalf("expected 0 running tasks, got %d", len(running))
 	}
 
@@ -698,28 +704,28 @@ func TestTasksStore(t *testing.T) {
 		Command: "sleep 10",
 		Status:  api.TaskStatusRunning,
 	}
-	st.UpsertTask(task1)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task1))
 
-	tasks := st.GetTasks()
+	tasks := st.Session.Get().Tasks
 	if len(tasks) != 1 || tasks[0].ID != "t-1" || tasks[0].Status != api.TaskStatusRunning {
 		t.Fatalf("unexpected tasks after UpsertTask: %+v", tasks)
 	}
 
-	running := st.GetRunningTasks()
+	running := st.Session.Get().RunningTasks()
 	if len(running) != 1 || running[0].ID != "t-1" {
 		t.Fatalf("unexpected running tasks: %+v", running)
 	}
 
 	// Update task1 to completed
 	task1.Status = api.TaskStatusCompleted
-	st.UpsertTask(task1)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task1))
 
-	tasks = st.GetTasks()
+	tasks = st.Session.Get().Tasks
 	if len(tasks) != 1 || tasks[0].Status != api.TaskStatusCompleted {
 		t.Fatalf("unexpected tasks after completion update: %+v", tasks)
 	}
 
-	running = st.GetRunningTasks()
+	running = st.Session.Get().RunningTasks()
 	if len(running) != 0 {
 		t.Fatalf("expected 0 running tasks after completion, got %d", len(running))
 	}
@@ -730,14 +736,14 @@ func TestTasksStore(t *testing.T) {
 		Command: "npm run dev",
 		Status:  api.TaskStatusPending,
 	}
-	st.UpsertTask(task2)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task2))
 
-	tasks = st.GetTasks()
+	tasks = st.Session.Get().Tasks
 	if len(tasks) != 2 {
 		t.Fatalf("expected 2 tasks, got %d", len(tasks))
 	}
 
-	running = st.GetRunningTasks()
+	running = st.Session.Get().RunningTasks()
 	if len(running) != 1 || running[0].ID != "t-2" {
 		t.Fatalf("expected 1 running task (t-2), got %+v", running)
 	}
@@ -745,11 +751,11 @@ func TestTasksStore(t *testing.T) {
 	// Verify NewDraftSession clears tasks
 	st.NewDraftSession("")
 
-	if tasks = st.GetTasks(); len(tasks) != 0 {
+	if tasks = st.Session.Get().Tasks; len(tasks) != 0 {
 		t.Fatalf("expected 0 tasks after NewDraftSession, got %d", len(tasks))
 	}
 
-	if running = st.GetRunningTasks(); len(running) != 0 {
+	if running = st.Session.Get().RunningTasks(); len(running) != 0 {
 		t.Fatalf("expected 0 running tasks after NewDraftSession, got %d", len(running))
 	}
 }
@@ -758,18 +764,19 @@ func TestNewDraftSessionClearsUsage(t *testing.T) {
 	st := testStore(t)
 
 	st.SetSession(&api.Session{ID: "s-1", Config: api.SessionConfig{Mode: api.ModeDefault}})
-	st.SetUsage(api.SessionUsage{
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetUsage, api.SessionUsage{
 		SessionID: "s-1",
 		Totals:    api.UsageGroup{Calls: 3, Tokens: api.UsageTokens{Input: 1000, Output: 250}},
-	})
+	}))
 
-	if u := st.GetUsage(); u.Totals.Calls != 3 || u.Totals.Tokens.Input != 1000 {
+	if u := st.Session.Get().Usage; u.Totals.Calls != 3 || u.Totals.Tokens.Input != 1000 {
 		t.Fatalf("expected seeded usage, got %+v", u.Totals)
 	}
 
 	st.NewDraftSession("")
 
-	if u := st.GetUsage(); u.Totals.Calls != 0 || u.Totals.Tokens.Input != 0 || u.Totals.Tokens.Output != 0 {
+	if u := st.Session.Get().Usage; u.Totals.Calls != 0 || u.Totals.Tokens.Input != 0 ||
+		u.Totals.Tokens.Output != 0 {
 		t.Fatalf("expected usage cleared after NewDraftSession, got %+v", u.Totals)
 	}
 }
@@ -891,7 +898,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 				t.Errorf("PATCH called %d times, POST called %d times (want POST=%t)", patches, sends, tt.wantSend)
 			}
 
-			items := st.GetTranscript().Items
+			items := st.Transcript.Get().Items
 			if tt.wantError == "" {
 				if len(items) != 0 {
 					t.Errorf("unexpected transcript output: %+v", items)
@@ -902,7 +909,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 				t.Errorf("transcript error = %+v, want %q", items[0].Data, tt.wantError)
 			}
 
-			if active := st.GetSlot().Active; active == nil || active.ID != permSlotID(selected.ID) {
+			if active := st.Slot.Get().Active; active == nil || active.ID != permSlotID(selected.ID) {
 				t.Fatalf("selected slot dismissed before timeline event: %+v", active)
 			}
 
@@ -923,7 +930,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 					},
 				}})
 
-				if active := st.GetSlot().Active; active == nil || active.ID != permSlotID(other.ID) {
+				if active := st.Slot.Get().Active; active == nil || active.ID != permSlotID(other.ID) {
 					t.Errorf("selected slot not dismissed independently: %+v", active)
 				}
 			}
@@ -1038,14 +1045,14 @@ func TestCycleModeDebounce(t *testing.T) {
 
 	// 1. Rapidly cycle modes: Default -> AcceptEdits -> Plan
 	m1 := st.CycleMode()
-	if m1 != api.ModeAcceptEdits || st.GetSession().Config.Mode != api.ModeAcceptEdits {
-		t.Fatalf("expected immediate mode AcceptEdits, got %q", st.GetSession().Config.Mode)
+	if m1 != api.ModeAcceptEdits || st.Session.Get().Config.Mode != api.ModeAcceptEdits {
+		t.Fatalf("expected immediate mode AcceptEdits, got %q", st.Session.Get().Config.Mode)
 	}
 
 	// Immediate next cycle (within debounce window)
 	m2 := st.CycleMode()
-	if m2 != api.ModePlan || st.GetSession().Config.Mode != api.ModePlan {
-		t.Fatalf("expected immediate mode Plan, got %q", st.GetSession().Config.Mode)
+	if m2 != api.ModePlan || st.Session.Get().Config.Mode != api.ModePlan {
+		t.Fatalf("expected immediate mode Plan, got %q", st.Session.Get().Config.Mode)
 	}
 
 	// Wait before debounce window elapses: no request should have been sent yet
@@ -1089,8 +1096,8 @@ func TestCycleModeDebounce(t *testing.T) {
 		time.Sleep(2 * time.Millisecond) // rapid cycling
 	}
 
-	if st.GetSession().Config.Mode != api.ModePlan {
-		t.Fatalf("expected cycled back to Plan, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModePlan {
+		t.Fatalf("expected cycled back to Plan, got %q", st.Session.Get().Config.Mode)
 	}
 
 	// Wait past debounce window
@@ -1107,7 +1114,7 @@ func TestCycleModeDebounce(t *testing.T) {
 		ID:     "sess-2",
 		Config: api.SessionConfig{Mode: ""},
 	})
-	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState {
+	st.Session.Set(func(s uistate.SessionState) uistate.SessionState {
 		s.Session.Config.Mode = ""
 		return s
 	})
@@ -1118,8 +1125,8 @@ func TestCycleModeDebounce(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	if st.GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected cycled back to Default, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected cycled back to Default, got %q", st.Session.Get().Config.Mode)
 	}
 
 	time.Sleep(60 * time.Millisecond)
@@ -1160,11 +1167,11 @@ func TestRejectedResumeConfigWarns(t *testing.T) {
 		Model:     "unavailable",
 	})
 
-	if st.GetSession().Config.Model != "original" {
-		t.Fatal(st.GetSession().Config)
+	if st.Session.Get().Config.Model != "original" {
+		t.Fatal(st.Session.Get().Config)
 	}
 
-	if items := st.GetTranscript().Items; items != nil {
+	if items := st.Transcript.Get().Items; items != nil {
 		for _, item := range items {
 			if notice, ok := item.Data.(uistate.NoticeData); ok && strings.Contains(notice.Text, "not supported") {
 				return
@@ -1304,7 +1311,7 @@ func TestNewDraftCancelsPendingCreation(t *testing.T) {
 
 	select {
 	case err := <-done:
-		if !errors.Is(err, context.Canceled) || st.GetSession().Session != nil {
+		if !errors.Is(err, context.Canceled) || st.Session.Get().Session != nil {
 			t.Fatalf("stale creation: %v", err)
 		}
 	case <-time.After(time.Second):
@@ -1536,7 +1543,7 @@ func TestSupersededSwitch(t *testing.T) {
 		t.Fatal("first timeline not requested")
 	}
 
-	if st.GetSession().Session != nil {
+	if st.Session.Get().Session != nil {
 		t.Fatal("session installed before snapshot")
 	}
 
@@ -1550,7 +1557,7 @@ func TestSupersededSwitch(t *testing.T) {
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if s := st.GetSession().Session; s != nil && s.ID == "second" {
+		if s := st.Session.Get().Session; s != nil && s.ID == "second" {
 			return
 		}
 		time.Sleep(time.Millisecond)
@@ -1558,7 +1565,7 @@ func TestSupersededSwitch(t *testing.T) {
 	t.Fatal("second session not installed")
 }
 
-func setupNavigationClient(t *testing.T, st *Store, handler func(*http.Request) (*http.Response, error)) {
+func setupNavigationClient(t *testing.T, st *Controller, handler func(*http.Request) (*http.Response, error)) {
 	t.Helper()
 
 	c, err := client.New("daemon.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
@@ -1663,21 +1670,21 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	// Wait for timeline to load
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		tr := st.GetTranscript()
+		tr := st.Transcript.Get()
 		if len(tr.Items) >= 3 { // Header + 2 messages
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	tr := st.GetTranscript()
+	tr := st.Transcript.Get()
 	if len(tr.Items) < 3 {
 		t.Fatalf("expected at least 3 transcript items after first switch, got %+v", tr.Items)
 	}
 
 	// Verify the active session ID is now sess-same-id
-	if st.GetSession().Session == nil || st.GetSession().Session.ID != "sess-same-id" {
-		t.Fatalf("expected active session sess-same-id, got %+v", st.GetSession().Session)
+	if st.Session.Get().Session == nil || st.Session.Get().Session.ID != "sess-same-id" {
+		t.Fatalf("expected active session sess-same-id, got %+v", st.Session.Get().Session)
 	}
 
 	// Now call SwitchSession again with the EXACT SAME session ID (e.g. user re-selects active session in /sessions)
@@ -1687,7 +1694,7 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	deadline = time.Now().Add(time.Second)
 	var reloadedItems []uistate.TranscriptItem
 	for time.Now().Before(deadline) {
-		tr = st.GetTranscript()
+		tr = st.Transcript.Get()
 		if tr.Items != nil {
 			var msgs []uistate.TranscriptItem
 
@@ -1709,7 +1716,7 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 		t.Fatalf(
 			"expected 2 reloaded messages after switching to same session ID, got %d (transcript items: %+v)",
 			len(reloadedItems),
-			st.GetTranscript().Items,
+			st.Transcript.Get().Items,
 		)
 	}
 
@@ -1741,19 +1748,19 @@ func TestSessionContextStateAndHelpers(t *testing.T) {
 	}
 	st.SetSession(sess)
 
-	if st.GetContext().UsedTokens != 15000 {
-		t.Errorf("expected GetContext().UsedTokens = 15000, got %d", st.GetContext().UsedTokens)
+	if st.Session.Get().Context.UsedTokens != 15000 {
+		t.Errorf("expected GetContext().UsedTokens = 15000, got %d", st.Session.Get().Context.UsedTokens)
 	}
 
-	if st.GetContext().MaxTokens != 200000 {
-		t.Errorf("expected GetContext().MaxTokens = 200000, got %d", st.GetContext().MaxTokens)
+	if st.Session.Get().Context.MaxTokens != 200000 {
+		t.Errorf("expected GetContext().MaxTokens = 200000, got %d", st.Session.Get().Context.MaxTokens)
 	}
 
 	// SendCompact in draft mode (no session) appends "Nothing to compact" notice
 	st.ResetSession()
 	st.SendCompact("")
 
-	tr := st.GetTranscript()
+	tr := st.Transcript.Get()
 	if len(tr.Items) == 0 {
 		t.Fatalf("expected transcript item for SendCompact in draft mode")
 	}
@@ -1838,8 +1845,8 @@ func sessionJSONResponse(payload any) (*http.Response, error) {
 func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 	st := testStore(t)
 
-	defer st.SetWorkspaceWarnings(nil)
-	defer st.SetWorkspaceMCPServers(nil)
+	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{}))
+	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, nil))
 
 	handler := &mcpInitHandler{
 		warnings: []string{"provider warning"},
@@ -1868,7 +1875,7 @@ func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 	if warnings := transcriptWarnings(t, st); len(warnings) != 0 {
 		t.Fatalf("passive health must not reach the transcript: %v", warnings)
 	}
-	state := st.GetWorkspace()
+	state := st.Workspace.Get()
 
 	warnings := state.CollectWarnings()
 	if len(warnings) != 3 || warnings[0].Message != "provider warning" ||
@@ -1881,8 +1888,8 @@ func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 	st := testStore(t)
 
-	defer st.SetWorkspaceWarnings(nil)
-	defer st.SetWorkspaceMCPServers(nil)
+	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{}))
+	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, nil))
 
 	origInterval, origTimeout := st.mcpSettleInterval, st.mcpSettleTimeout
 	st.mcpSettleInterval = 50 * time.Millisecond
@@ -1912,7 +1919,7 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if warnings := st.GetWorkspace().CollectWarnings(); len(warnings) == 1 {
+		if warnings := st.Workspace.Get().CollectWarnings(); len(warnings) == 1 {
 			if !strings.Contains(warnings[0].Message, "linear") ||
 				!strings.Contains(warnings[0].Message, "requires authentication") {
 				t.Fatalf("unexpected warning after settling: %v", warnings)
@@ -1936,22 +1943,22 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 func TestActiveModelIDPrefersResolvedModel(t *testing.T) {
 	st := testStore(t)
 
-	if got := st.GetSession().ActiveModelID(); got != "" {
+	if got := st.Session.Get().ActiveModelID(); got != "" {
 		t.Fatalf("unknown active model = %q, want empty", got)
 	}
 
-	st.Stores.Session.Set(func(s uistate.SessionState) uistate.SessionState {
+	st.Session.Set(func(s uistate.SessionState) uistate.SessionState {
 		s.Config = api.SessionConfig{Model: "@fast"}
 		return s
 	})
 
-	if got := st.GetSession().ActiveModelID(); got != "@fast" {
+	if got := st.Session.Get().ActiveModelID(); got != "@fast" {
 		t.Fatalf("draft active model = %q, want the draft setting", got)
 	}
 
 	st.SetSession(&api.Session{Config: api.SessionConfig{Model: "@fast"}})
 
-	if got := st.GetSession().ActiveModelID(); got != "@fast" {
+	if got := st.Session.Get().ActiveModelID(); got != "@fast" {
 		t.Fatalf("session active model = %q, want the configured identifier", got)
 	}
 
@@ -1960,23 +1967,23 @@ func TestActiveModelIDPrefersResolvedModel(t *testing.T) {
 		Model:  &api.Model{ID: "openai/gpt-5.5"},
 	})
 
-	if got := st.GetSession().ActiveModelID(); got != "openai/gpt-5.5" {
+	if got := st.Session.Get().ActiveModelID(); got != "openai/gpt-5.5" {
 		t.Fatalf("session active model = %q, want the resolved model id", got)
 	}
 
 	st.SetSessionModelInfo(&api.Model{ID: "anthropic/claude"}, nil)
 
-	if got := st.GetSession().ActiveModelID(); got != "anthropic/claude" {
+	if got := st.Session.Get().ActiveModelID(); got != "anthropic/claude" {
 		t.Fatalf("previewed active model = %q, want the previewed model id", got)
 	}
 
-	if got := st.GetSession().ModelLabel; got != "anthropic/claude" {
+	if got := st.Session.Get().ModelLabel; got != "anthropic/claude" {
 		t.Fatalf("model label = %q, want the previewed model label", got)
 	}
 
 	st.SetSessionModelInfo(nil, nil)
 
-	if got := st.GetSession().ActiveModelID(); got != "openai/gpt-5.5" {
+	if got := st.Session.Get().ActiveModelID(); got != "openai/gpt-5.5" {
 		t.Fatalf("active model after an empty preview = %q, want the session model kept", got)
 	}
 }
@@ -1985,9 +1992,9 @@ func TestActiveModelIDFollowsResolvedModelChanges(t *testing.T) {
 	st := testStore(t)
 
 	st.SetSession(&api.Session{Config: api.SessionConfig{Model: "openai/gpt-5.5"}})
-	st.SetActiveModelID("anthropic/claude")
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetActiveModelID, "anthropic/claude"))
 
-	if got := st.GetSession().ActiveModelID(); got != "anthropic/claude" {
+	if got := st.Session.Get().ActiveModelID(); got != "anthropic/claude" {
 		t.Fatalf("active model = %q, want the model the session last switched to", got)
 	}
 }
@@ -1998,29 +2005,34 @@ func TestQuotaFollowsModel(t *testing.T) {
 	st.SetSession(&api.Session{ID: "s1"})
 	st.SetSessionModelInfo(&api.Model{ID: "pool/a", Name: "A", QuotaBilled: true}, nil)
 
-	if !st.GetSession().ModelQuotaBilled {
+	if !st.Session.Get().ModelQuotaBilled {
 		t.Fatal("quota-billed model should flag the session")
 	}
 
-	if st.GetQuota() != nil {
-		t.Fatalf("no reading expected yet, got %+v", st.GetQuota())
+	if st.Session.Get().Quota != nil {
+		t.Fatalf("no reading expected yet, got %+v", st.Session.Get().Quota)
 	}
 
 	// A reading for another model must not leak into this session's badge.
-	st.SetQuota(api.ModelQuota{Model: "pool/other", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.5}}})
+	st.Session.Update(
+		kites.Bind(
+			(*uistate.SessionState).SetQuota,
+			api.ModelQuota{Model: "pool/other", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.5}}},
+		),
+	)
 
-	if st.GetQuota() != nil {
+	if st.Session.Get().Quota != nil {
 		t.Fatal("foreign-model reading was accepted")
 	}
 
 	reset := time.Now().Add(time.Hour)
-	st.SetQuota(api.ModelQuota{
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetQuota, api.ModelQuota{
 		Model:    "pool/a",
 		Provider: "pool",
 		Account:  "dev@example.com",
 		Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.94, ResetAt: &reset}},
-	})
-	q := st.GetQuota()
+	}))
+	q := st.Session.Get().Quota
 
 	b, ok := q.Bottleneck()
 	if q == nil || !ok || q.Provider != "pool" || b.RemainingFraction != 0.94 || b.ResetAt == nil ||
@@ -2032,8 +2044,8 @@ func TestQuotaFollowsModel(t *testing.T) {
 	// Switching to a per-token model clears the window entirely.
 	st.SetSessionModelInfo(&api.Model{ID: "openai/gpt", Name: "GPT"}, nil)
 
-	if st.GetSession().ModelQuotaBilled || st.GetQuota() != nil {
-		t.Fatalf("stale quota after switching to a priced model: %+v", st.GetSession().Quota)
+	if st.Session.Get().ModelQuotaBilled || st.Session.Get().Quota != nil {
+		t.Fatalf("stale quota after switching to a priced model: %+v", st.Session.Get().Quota)
 	}
 }
 
@@ -2042,38 +2054,38 @@ func TestQuotaClearedOnActiveSessionModelSwitch(t *testing.T) {
 
 	st.SetSession(&api.Session{ID: "s1"})
 	st.SetSessionModelInfo(&api.Model{ID: "pool/a", Name: "A", QuotaBilled: true}, nil)
-	st.SetQuota(
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetQuota,
 		api.ModelQuota{
 			Model:    "pool/a",
 			Provider: "pool",
 			Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.9}},
 		},
-	)
+	))
 
 	// An update for the same session carrying a different quota-billed model
 	// (as /model or SwitchSession delivers via UpdateSession) must drop the
 	// previous model's window so the new model's prefetch can run.
 	st.SetSession(&api.Session{ID: "s1", Model: &api.Model{ID: "pool/b", Name: "B", QuotaBilled: true}})
 
-	if st.GetQuota() != nil {
-		t.Fatalf("stale pool/a window survived switch to pool/b: %+v", st.GetQuota())
+	if st.Session.Get().Quota != nil {
+		t.Fatalf("stale pool/a window survived switch to pool/b: %+v", st.Session.Get().Quota)
 	}
 
-	if !st.GetSession().ModelQuotaBilled {
+	if !st.Session.Get().ModelQuotaBilled {
 		t.Fatal("new model should stay flagged quota-billed")
 	}
 
 	// Re-applying the same model keeps a settled reading.
-	st.SetQuota(
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetQuota,
 		api.ModelQuota{
 			Model:    "pool/b",
 			Provider: "pool",
 			Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.5}},
 		},
-	)
+	))
 	st.SetSession(&api.Session{ID: "s1", Model: &api.Model{ID: "pool/b", Name: "B", QuotaBilled: true}})
 
-	if st.GetQuota() == nil {
+	if st.Session.Get().Quota == nil {
 		t.Fatal("re-applying the same model dropped its reading")
 	}
 }
@@ -2083,18 +2095,22 @@ func TestDraftSessionClearsQuota(t *testing.T) {
 
 	st.SetSession(&api.Session{ID: "s1"})
 	st.SetSessionModelInfo(&api.Model{ID: "pool/a", Name: "A", QuotaBilled: true}, nil)
-	st.SetQuota(
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetQuota,
 		api.ModelQuota{
 			Model:    "pool/a",
 			Provider: "pool",
 			Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.9}},
 		},
-	)
+	))
 
 	st.NewDraftSession("")
 
-	if st.GetSession().ModelQuotaBilled || st.GetQuota() != nil {
-		t.Fatalf("draft session kept quota state: billed=%v quota=%+v", st.GetSession().ModelQuotaBilled, st.GetQuota())
+	if st.Session.Get().ModelQuotaBilled || st.Session.Get().Quota != nil {
+		t.Fatalf(
+			"draft session kept quota state: billed=%v quota=%+v",
+			st.Session.Get().ModelQuotaBilled,
+			st.Session.Get().Quota,
+		)
 	}
 }
 
@@ -2170,7 +2186,7 @@ func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	var st uistate.StreamState
 	for time.Now().Before(deadline) {
-		st = uiStore.GetStream()
+		st = uiStore.FlushStreamSnapshot()
 		if st.Streaming {
 			break
 		}
@@ -2279,7 +2295,7 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 	deadline := time.Now().Add(2 * time.Second)
 	var st uistate.StreamState
 	for time.Now().Before(deadline) {
-		st = uiStore.GetStream()
+		st = uiStore.FlushStreamSnapshot()
 		if st.Streaming {
 			break
 		}
@@ -2300,16 +2316,16 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 	// Once the child subagent finishes, Delegated clears while the stream
 	// stays in flight for the parent's <subagent_completed> turn, then settles
 	// when EventCompleted arrives on the parent.
-	uiStore.UpsertSubagent(api.Session{
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, api.Session{
 		ID:       "sub-commit",
 		ParentID: "sess-cmd",
 		Title:    "/commit",
 		Status:   api.StatusIdle,
 		Config:   api.SessionConfig{Agent: "main"},
-	})
+	}))
 	uiStore.refreshSubagentState()
 
-	if st := uiStore.GetStream(); st.Delegated || !st.Streaming {
+	if st := uiStore.FlushStreamSnapshot(); st.Delegated || !st.Streaming {
 		t.Fatalf("expected Delegated to clear while parent turn stays in flight, got %+v", st)
 	}
 
@@ -2318,7 +2334,7 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 		Payload: api.CompletedEvent{SessionID: "sess-cmd"},
 	})
 
-	if st := uiStore.GetStream(); st.Streaming || st.Delegated {
+	if st := uiStore.FlushStreamSnapshot(); st.Streaming || st.Delegated {
 		t.Fatalf("expected stream to settle after parent completion, got %+v", st)
 	}
 }
@@ -2416,7 +2432,7 @@ func TestForkSessionSwitchesToFork(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	var loaded *api.Session
 	for time.Now().Before(deadline) {
-		if st := uiStore.GetSession(); st.Session != nil && st.Session.ID == "s2" {
+		if st := uiStore.Session.Get(); st.Session != nil && st.Session.ID == "s2" {
 			loaded = st.Session
 			break
 		}
@@ -2424,7 +2440,7 @@ func TestForkSessionSwitchesToFork(t *testing.T) {
 	}
 
 	if loaded == nil {
-		t.Fatalf("expected switch to forked session s2, got %+v", uiStore.GetSession().Session)
+		t.Fatalf("expected switch to forked session s2, got %+v", uiStore.Session.Get().Session)
 	}
 
 	if loaded.ForkedFrom != "s1" {
@@ -2454,7 +2470,7 @@ func TestForkSessionWithoutActiveSessionWarns(t *testing.T) {
 
 	uiStore.ForkSession("", "")
 
-	st := uiStore.GetTranscript()
+	st := uiStore.Transcript.Get()
 	if st.Items == nil {
 		t.Fatal("expected transcript warning items, got none")
 	}

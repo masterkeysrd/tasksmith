@@ -7,13 +7,13 @@ import (
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 type daemonHealthKey struct{ socket string }
 
 func UseDaemonHealth(socket string) wind.Result[*api.HealthResponse] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useTimedClientQuery(
 		c,
@@ -27,7 +27,7 @@ func UseDaemonHealth(socket string) wind.Result[*api.HealthResponse] {
 }
 
 func UseDaemonAction(socket string) wind.MutationResult[string] {
-	st := store.Use()
+	st := controller.Use()
 	key := daemonHealthKey{socket}
 	runAction := func(ctx context.Context, action string) (*api.HealthResponse, error) {
 		timeout := 10 * time.Second

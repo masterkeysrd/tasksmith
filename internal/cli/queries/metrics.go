@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 type Scope int
@@ -96,7 +96,7 @@ type usageKey struct {
 }
 
 func UseStats(scope Scope, id, period string, since func(time.Time) time.Time) wind.Result[*StatsData] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	key := statsKey{
 		scope:     scope,
 		sessionID: id,
@@ -164,7 +164,7 @@ func UseUsage(
 	period string,
 	since func(time.Time) time.Time,
 ) wind.Result[UsageData] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	key := usageKey{
 		scope:  scope,
 		group:  group,

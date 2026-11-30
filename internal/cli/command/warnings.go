@@ -19,7 +19,7 @@ func (r *Registry) handleWarnings(args []string) error {
 	if len(args) > 0 {
 		return errors.New("/warnings does not accept arguments; use /warnings to inspect current warnings")
 	}
-	components.OpenWarnings(r.store)
+	components.OpenWarnings(r.ctrl)
 
 	return nil
 }

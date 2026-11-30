@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 // mcpAuthState is the observable state of one interactive authorization. It lives in
@@ -25,7 +25,7 @@ type mcpAuthState struct {
 
 // mcpAuthFlow drives one authorization and publishes its progress.
 type mcpAuthFlow struct {
-	store  *store.Store
+	store  *controller.Controller
 	state  *kites.Store[mcpAuthState]
 	server string
 	stop   context.CancelFunc
@@ -40,7 +40,7 @@ func newMCPAuthStore() *kites.Store[mcpAuthState] {
 // a background goroutine. Cancelling the returned flow stops this client from
 // reporting on the authorization; it does not abort it, because the daemon holds the
 // callback open on a timer of its own.
-func startMCPAuth(st *store.Store, server string, state *kites.Store[mcpAuthState]) *mcpAuthFlow {
+func startMCPAuth(st *controller.Controller, server string, state *kites.Store[mcpAuthState]) *mcpAuthFlow {
 	if state == nil {
 		panic("startMCPAuth requires a state store")
 	}
@@ -171,7 +171,7 @@ func (f *mcpAuthFlow) submit(ctx context.Context, callbackURL string) {
 // timeline, where it can still be read and copied after the browser closes. A notice
 // in the browser's title disappears with it, which is no use to someone retrying a
 // failed login.
-func mcpAuthTimelineReport(st *store.Store, state mcpAuthState) {
+func mcpAuthTimelineReport(st *controller.Controller, state mcpAuthState) {
 	if !state.settled {
 		return
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -56,7 +56,7 @@ func TestKeyIsolation(t *testing.T) {
 }
 
 func TestNilClientDisablesHooks(t *testing.T) {
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 	view := kitex.FC("Disabled", func(kitex.NoProps) kitex.Node {
 		models := UseModels()
@@ -67,7 +67,7 @@ func TestNilClientDisablesHooks(t *testing.T) {
 		return kitex.Textf("fetching=%t unavailable=%t", models.IsFetching || output.IsFetching,
 			errors.Is(save.Error, ErrClientUnavailable))
 	})
-	app := testutils.NewApp(t, store.Provider(st, view()), 60, 4)
+	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "fetching=false unavailable=true") })
 }
 
@@ -82,7 +82,7 @@ func (f transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func testStore(t *testing.T, respond transport) *store.Store {
+func testStore(t *testing.T, respond transport) *controller.Controller {
 	t.Helper()
 
 	c, err := client.New(
@@ -94,7 +94,7 @@ func testStore(t *testing.T, respond transport) *store.Store {
 		t.Fatal(err)
 	}
 
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 	st.SetClient(c)
 
@@ -136,7 +136,7 @@ func TestWorkspaceListings(t *testing.T) {
 		return kitex.Textf("%s %s %s %s",
 			rules.Data[0].Name, main.Data[0].Name, reviewer.Data[0].Name, missing.Data[0].Name)
 	})
-	app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "workspace-rule main reviewer unclassified") })
 }
 
@@ -198,7 +198,7 @@ func TestSetToolEnabledRefresh(t *testing.T) {
 				return kitex.Textf("enabled=%t refreshError=%t", tools.Data[0].Enabled,
 					errors.Is(save.Error, ErrToolListingRefresh))
 			})
-			app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+			app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
 			app.WaitFor(func(s string) bool { return strings.Contains(s, tc.want) })
 		})
 	}
@@ -223,7 +223,7 @@ func TestTaskOutputTruncatesStream(t *testing.T) {
 		output := UseTaskOutput("task")
 		return kitex.Textf("matches=%t error=%v", output.Data == want, output.Error)
 	})
-	app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "matches=true") })
 }
 
@@ -264,7 +264,7 @@ func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
 
 		return kitex.Textf("%s %s %s", models.Data[0].ID, aliases.Providers[0].Name, assignments.Data[0].Model)
 	})
-	app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "model-2 updated assigned") })
 
 	if got := aliasReads.Load(); got != 1 {
@@ -340,9 +340,9 @@ func TestProviderMutations(t *testing.T) {
 					return kitex.Text("waiting")
 				}
 
-				return kitex.Textf("%s %s %s", list.Data[0].Name, st.GetWorkspace().DefaultAgent, note())
+				return kitex.Textf("%s %s %s", list.Data[0].Name, st.Workspace.Get().DefaultAgent, note())
 			})
-			app := testutils.NewApp(t, store.Provider(st, view()), 80, 4)
+			app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
 			want := "new reviewer saved"
 			wantReads := int32(1)
 
@@ -386,7 +386,7 @@ func TestMCPRestartSurvivesViewDismissal(t *testing.T) {
 		return kitex.Text("restarting")
 	})
 	env := testutils.NewEnv(t, 80, 4)
-	env.Render(store.Provider(st, view()))
+	env.Render(controller.Provider(st, view()))
 
 	select {
 	case <-started:

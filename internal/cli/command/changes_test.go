@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -41,7 +41,7 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 	st.SetClient(c)
 	st.SetSession(&api.Session{ID: "test"})
 
-	app := testutils.NewApp(t, store.Provider(st, ChangesBrowser("slot-changes")), 100, 24)
+	app := testutils.NewApp(t, controller.Provider(st, ChangesBrowser("slot-changes")), 100, 24)
 	app.WaitFor(func(text string) bool { return strings.Contains(text, "main.go") })
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(text string) bool {

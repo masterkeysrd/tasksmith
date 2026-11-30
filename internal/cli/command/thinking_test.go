@@ -8,8 +8,8 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
@@ -48,7 +48,7 @@ func thinkingResponse(body string) func(*http.Request) (*http.Response, error) {
 
 // thinkingCommandsWithModel starts a draft session whose preview reports the given
 // model description, so a test can state exactly which thinking strategies exist.
-func thinkingCommandsWithModel(t *testing.T, st *store.Store, previewBody string) *Registry {
+func thinkingCommandsWithModel(t *testing.T, st *controller.Controller, previewBody string) *Registry {
 	t.Helper()
 
 	c, err := client.New("test.sock", client.WithCWD("."),
@@ -56,7 +56,7 @@ func thinkingCommandsWithModel(t *testing.T, st *store.Store, previewBody string
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.InitSession(t.Context(), c, store.InitSessionOptions{Model: "test"})
+	st.InitSession(t.Context(), c, controller.InitSessionOptions{Model: "test"})
 
 	return NewRegistry(st)
 }
@@ -66,10 +66,10 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // commandOutputs returns every command result currently in the transcript.
-func commandOutputs(st *store.Store) []string {
+func commandOutputs(st *controller.Controller) []string {
 	var outs []string
 
-	transcript := st.GetTranscript()
+	transcript := st.Transcript.Get()
 	if transcript.Items == nil {
 		return nil
 	}
@@ -88,7 +88,7 @@ func commandOutputs(st *store.Store) []string {
 }
 
 // lastCommandOutput is the most recent command result, or "" when there is none.
-func lastCommandOutput(st *store.Store) string {
+func lastCommandOutput(st *controller.Controller) string {
 	outs := commandOutputs(st)
 	if len(outs) == 0 {
 		return ""
@@ -99,7 +99,7 @@ func lastCommandOutput(st *store.Store) string {
 
 // report runs a command that only reads state and returns what it printed. A
 // command refusing to run is a failure of its own, so it fails the test.
-func report(t *testing.T, st *store.Store, r *Registry, command string) string {
+func report(t *testing.T, st *controller.Controller, r *Registry, command string) string {
 	t.Helper()
 	before := len(commandOutputs(st))
 
@@ -132,7 +132,7 @@ func TestThinkingAdaptive(t *testing.T) {
 		t.Fatalf("adaptive on an adaptive-capable model rejected: %v", err)
 	}
 
-	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
+	if got := st.Session.Get().Config.Thinking; got == nil || got.Type != "adaptive" {
 		t.Fatalf("thinking: %+v", got)
 	}
 
@@ -140,7 +140,7 @@ func TestThinkingAdaptive(t *testing.T) {
 		t.Fatalf("confirmation = %q", got)
 	}
 
-	if err := r.Execute("/thinking default"); err != nil || st.GetSession().Config.Thinking != nil {
+	if err := r.Execute("/thinking default"); err != nil || st.Session.Get().Config.Thinking != nil {
 		t.Fatalf("reset: %v", err)
 	}
 
@@ -238,14 +238,14 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	st.InitSession(ctx, c, store.InitSessionOptions{Model: "test"})
+	st.InitSession(ctx, c, controller.InitSessionOptions{Model: "test"})
 	r := NewRegistry(st)
 
 	if err := r.Execute("/effort"); err != nil {
 		t.Fatal(err)
 	}
 
-	slot := st.GetSlot().Active
+	slot := st.Slot.Get().Active
 	if slot == nil {
 		t.Fatal("expected effort picker")
 	}
@@ -256,7 +256,7 @@ func TestThinkingCommands(t *testing.T) {
 		picker.Options[1].Description != "" {
 		t.Fatalf("unexpected effort picker: %+v", slot.Data)
 	}
-	st.ClearSlot()
+	st.Slot.Reset()
 
 	candidates, err := NewRegistry(st).completeEffort(ctx, autocomplete.Request{})
 	if err != nil || len(candidates) != 4 || candidates[0].Description != "Provider hint" ||
@@ -273,7 +273,7 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := st.GetSession().Config.Thinking; got == nil || got.Effort != "minimal" {
+	if got := st.Session.Get().Config.Thinking; got == nil || got.Effort != "minimal" {
 		t.Fatalf("effort: %+v", got)
 	}
 
@@ -289,7 +289,7 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := st.GetSession().Config.Thinking; got == nil || got.Budget != 500 {
+	if got := st.Session.Get().Config.Thinking; got == nil || got.Budget != 500 {
 		t.Fatalf("budget: %+v", got)
 	}
 
@@ -297,11 +297,11 @@ func TestThinkingCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "toggle" || got.Enabled {
+	if got := st.Session.Get().Config.Thinking; got == nil || got.Type != "toggle" || got.Enabled {
 		t.Fatalf("toggle: %+v", got)
 	}
 
-	if err := r.Execute("/thinking default"); err != nil || st.GetSession().Config.Thinking != nil {
+	if err := r.Execute("/thinking default"); err != nil || st.Session.Get().Config.Thinking != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	st.SetModel("unsupported")
@@ -334,7 +334,7 @@ func TestThinkingOffersEveryStrategyTheModelDeclares(t *testing.T) {
 		t.Fatalf("adaptive on a model supporting both: %v", err)
 	}
 
-	if got := st.GetSession().Config.Thinking; got == nil || got.Type != "adaptive" {
+	if got := st.Session.Get().Config.Thinking; got == nil || got.Type != "adaptive" {
 		t.Fatalf("thinking: %+v", got)
 	}
 

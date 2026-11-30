@@ -1,9 +1,10 @@
-package store
+package controller
 
 import (
 	"slices"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
@@ -368,7 +369,7 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 
 	for _, existing := range acc.permissions {
 		if !slices.ContainsFunc(requests, func(req api.PermissionRequest) bool { return req.ID == existing.ID }) {
-			acc.store.RemoveSlot(permSlotID(existing.ID))
+			acc.store.Slot.Update(kites.Bind((*uistate.SlotState).Remove, permSlotID(existing.ID)))
 		}
 	}
 	acc.permissions = slices.DeleteFunc(acc.permissions, func(existing api.PermissionRequest) bool {
@@ -389,7 +390,7 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 }
 
 // SeedQueue imports initial queue items (e.g. from session state) into the active conversation queue.
-func (s *Store) SeedQueue(items []api.QueueItem) {
+func (s *Controller) SeedQueue(items []api.QueueItem) {
 	s.conversation.SeedQueue(items)
 }
 
@@ -402,7 +403,7 @@ func (acc *conversationAccumulator) SeedQueue(items []api.QueueItem) {
 }
 
 // SeedTodos imports initial todos (e.g. from session state) into the active conversation checklist.
-func (s *Store) SeedTodos(items []api.TodoItem) {
+func (s *Controller) SeedTodos(items []api.TodoItem) {
 	s.conversation.SeedTodos(items)
 }
 
@@ -420,7 +421,7 @@ func (acc *conversationAccumulator) SeedQuestions(requests []api.QuestionRequest
 
 	for _, existing := range acc.questions {
 		if !slices.ContainsFunc(requests, func(r api.QuestionRequest) bool { return r.ID == existing.ID }) {
-			acc.store.RemoveSlot(questionSlotID(existing.ID))
+			acc.store.Slot.Update(kites.Bind((*uistate.SlotState).Remove, questionSlotID(existing.ID)))
 		}
 	}
 
@@ -450,7 +451,7 @@ func (acc *conversationAccumulator) SeedPlanReviews(requests []api.PlanReviewReq
 
 	for _, existing := range acc.planReviews {
 		if !slices.ContainsFunc(requests, func(r api.PlanReviewRequest) bool { return r.ID == existing.ID }) {
-			acc.store.RemoveSlot(planReviewSlotID(existing.ID))
+			acc.store.Slot.Update(kites.Bind((*uistate.SlotState).Remove, planReviewSlotID(existing.ID)))
 		}
 	}
 

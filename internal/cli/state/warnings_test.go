@@ -5,15 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
 func TestWarningsProjection(t *testing.T) {
-	st := New()
+	workspace := NewWorkspace()
+	transcript := NewTranscript()
 
-	st.SetWorkspaceWarnings(nil)
-	st.SetWorkspaceMCPServers(nil)
-	st.ClearTranscript()
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, nil))
+	transcript.Reset()
 
 	auth := api.MCPServer{
 		Name:     "notes",
@@ -23,21 +25,29 @@ func TestWarningsProjection(t *testing.T) {
 	}
 	broken := api.MCPServer{Name: "search", Status: api.MCPStatusError, Error: "connection refused"}
 	const sandboxWarning = "sandbox enforcement unavailable"
-	st.SetWorkspaceWarnings(
-		[]string{"provider warning", "provider warning", "manifest warning", sandboxWarning},
-		sandboxWarning,
-	)
-	st.SetWorkspaceMCPServers([]api.MCPServer{
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{
+		Warnings: []string{"provider warning", "provider warning", "manifest warning", sandboxWarning},
+		Sandbox:  []string{sandboxWarning},
+	}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, []api.MCPServer{
 		auth,
 		{Name: "in-flight", Status: api.MCPStatusConnecting},
 		broken,
 		{Name: "healthy", Status: api.MCPStatusConnected},
 		{Name: "disconnected", Status: api.MCPStatusDisconnected},
+	}))
+	transcript.Update(func(s *TranscriptState) {
+		s.Append(
+			HeaderData{},
+			TranscriptItem{
+				Kind: TranscriptKindNotice,
+				Data: NoticeData{Text: "historical warning", Severity: NoticeSeverityWarning},
+			},
+		)
 	})
-	st.AppendWarning("historical warning")
 
 	snapshot := func() []WarningItem {
-		s := st.GetWorkspace()
+		s := workspace.Get()
 		return s.CollectWarnings()
 	}
 
@@ -53,18 +63,18 @@ func TestWarningsProjection(t *testing.T) {
 	}
 
 	auth.Status = api.MCPStatusConnected
-	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
+	workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, []api.MCPServer{auth}))
 
 	if got := snapshot(); !slices.Equal(got, want[:3]) {
 		t.Fatalf("warnings after MCP recovery/removal = %#v, want %#v", got, want[:3])
 	}
-	st.SetWorkspaceWarnings(nil)
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{}))
 
 	if got := snapshot(); len(got) != 0 {
 		t.Fatalf("historical transcript warnings must not be projected: %#v", got)
 	}
 
-	if got := transcriptWarnings(t, st); !slices.Equal(got, []string{"historical warning"}) {
+	if got := transcriptWarnings(t, transcript); !slices.Equal(got, []string{"historical warning"}) {
 		t.Fatalf("only the explicit warning should reach the transcript, got %q", got)
 	}
 }

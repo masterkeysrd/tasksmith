@@ -5,23 +5,24 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func OpenWarnings(st *store.Store) {
-	st.EnqueueSlot(state.SlotItem{
+func OpenWarnings(st *controller.Controller) {
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "slot-warnings",
 		Kind: state.SlotKindPicker,
 		Data: warningsView,
-	})
+	}))
 }
 
 const warningNavigationKeys = "↑/↓, j/k, Ctrl+P/N"
@@ -115,7 +116,7 @@ func warningsView(slotID string) kitex.Node {
 }
 
 var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sheet := styles.Use(newWarningsStyles)
 	window := kitex.UseViewportSize()
 	warnings := state.UseWarnings()
@@ -139,7 +140,7 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 		case k.MatchString("enter") && len(warnings) > 0:
 			setSelected(warnings[cursor.Index])
 		case k.MatchString("esc", "escape"):
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/warnings", "Exited /warnings command")
 		}
 	}, trail.InputOptions{IsActive: !inspecting})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/clipboard"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
@@ -17,8 +18,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -31,7 +32,7 @@ func isCtrlC(k event.KeyEvent) bool {
 }
 
 var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	app := trail.UseApp()
 	doc := kitex.UseDocument()
 	exitRequested := state.UseApp(func(s state.AppState) bool { return s.ExitRequested })
@@ -61,14 +62,14 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 				Request: *onboardingReq,
 				Client:  st.Client(),
 				OnFinish: func(offerInit bool) {
-					st.CloseOnboarding()
+					st.App.Update((*state.AppState).CloseOnboarding)
 
 					if offerInit {
 						st.AppendNotice("Workspace ready. No AGENTS.md found — generate one with /init.")
 					}
 
-					if st.GetSession().Session == nil && st.Client() != nil {
-						st.InitSession(context.Background(), st.Client(), store.InitSessionOptions{})
+					if st.Session.Get().Session == nil && st.Client() != nil {
+						st.InitSession(context.Background(), st.Client(), controller.InitSessionOptions{})
 					}
 				},
 				OnExit: func() {
@@ -84,7 +85,7 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 })
 
 var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	app := trail.UseApp()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	mode := state.UseSession(state.SessionState.SelectMode)
@@ -115,19 +116,19 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if isCtrlC(k) {
-			if st.GetApp().CtrlCPending {
+			if st.App.Get().CtrlCPending {
 				app.Exit(nil)
 			} else {
-				st.SetCtrlCPending(true)
+				st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, true))
 			}
-		} else if st.GetApp().CtrlCPending {
-			st.SetCtrlCPending(false)
+		} else if st.App.Get().CtrlCPending {
+			st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, false))
 		}
 	})
 
 	kitex.UseTimeout(func() {
-		if st.GetApp().CtrlCPending {
-			st.SetCtrlCPending(false)
+		if st.App.Get().CtrlCPending {
+			st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, false))
 		}
 	}, CtrlCTimeout, st, ctrlCPending)
 
@@ -185,7 +186,8 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 })
 
 type AppProps struct {
-	Store *store.Store
+	Controller *controller.Controller
+	StatusLine *kites.Store[state.StatusLineState]
 }
 
 // App is the root REPL UI component, wrapped in a wind.Provider.
@@ -202,8 +204,16 @@ var appFC = kitex.FC("App", func(props AppProps) kitex.Node {
 	// TerminalStatus mounts beside the app rather than inside it because the
 	// onboarding wizard swaps the whole content subtree, and terminal status
 	// reporting must survive that swap.
-	return store.Provider(props.Store,
+	sl := kitex.UseMemo(func() *kites.Store[state.StatusLineState] {
+		if props.StatusLine != nil {
+			return props.StatusLine
+		}
+
+		return state.NewStatusLine()
+	}, props.StatusLine)
+
+	return state.StatusLineCtx.Provider(sl, controller.Provider(props.Controller,
 		wind.Provider(wind.ProviderProps{Client: queryClient}, appContent()),
 		components.TerminalStatus(),
-	)
+	))
 })

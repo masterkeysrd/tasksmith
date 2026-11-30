@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"context"
@@ -12,14 +12,14 @@ import (
 )
 
 // SetSubagentOpener registers a callback that opens a subagent's live view.
-func (s *Store) SetSubagentOpener(fn func(string)) {
+func (s *Controller) SetSubagentOpener(fn func(string)) {
 	s.subagentOpenerMu.Lock()
 	defer s.subagentOpenerMu.Unlock()
 	s.subagentOpener = fn
 }
 
 // OpenSubagent opens the subagent live view for the specified subagent ID.
-func (s *Store) OpenSubagent(subagentID string) {
+func (s *Controller) OpenSubagent(subagentID string) {
 	s.subagentOpenerMu.RLock()
 	fn := s.subagentOpener
 	s.subagentOpenerMu.RUnlock()
@@ -29,88 +29,8 @@ func (s *Store) OpenSubagent(subagentID string) {
 	}
 }
 
-// GetSubagents returns a snapshot of child subagents for the active session.
-func (s *Store) GetSubagents() []api.Session {
-	return s.GetSession().Subagents
-}
-
-// GetRunningSubagents returns a snapshot of running subagents for the active session.
-func (s *Store) GetRunningSubagents() []api.Session {
-	all := s.GetSubagents()
-	var running []api.Session
-
-	for _, state := range all {
-		if state.Status != "" && state.Status != api.StatusIdle {
-			running = append(running, state)
-		}
-	}
-
-	return running
-}
-
-// GetRunningDelegatedSubagents returns running delegated slash-command subagents
-// (excluding autonomous invoke_agent background subagents).
-func (s *Store) GetRunningDelegatedSubagents() []api.Session {
-	all := s.GetSubagents()
-	var running []api.Session
-
-	for _, state := range all {
-		if state.Status != "" && state.Status != api.StatusIdle && uistate.IsCommandDelegatedSubagent(state) {
-			running = append(running, state)
-		}
-	}
-
-	return running
-}
-
-// GetWaitingSubagents returns a snapshot of subagents waiting for permission or a question.
-func (s *Store) GetWaitingSubagents() []api.Session {
-	all := s.GetSubagents()
-	var waiting []api.Session
-
-	for _, state := range all {
-		if state.Status == api.StatusWaitingPermission || state.Status == api.StatusWaitingQuestion ||
-			state.Status == api.StatusWaitingPlanReview ||
-			len(state.PendingPermissions) > 0 ||
-			len(state.PendingQuestions) > 0 ||
-			len(state.PendingPlanReviews) > 0 {
-			waiting = append(waiting, state)
-		}
-	}
-
-	return waiting
-}
-
-// UpsertSubagent updates an existing child subagent in SessionState by ID, or appends it.
-func (s *Store) UpsertSubagent(sub api.Session) {
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		current := state.Subagents
-		found := false
-
-		for i, existing := range current {
-			if existing.ID == sub.ID {
-				current[i] = sub
-				found = true
-
-				break
-			}
-		}
-
-		if !found {
-			current = append(current, sub)
-		}
-
-		state.Subagents = current
-		if state.Session != nil {
-			state.Session.Subagents = current
-		}
-
-		return state
-	})
-}
-
 // KillSubagent sends a cancel request to terminate an active child subagent.
-func (s *Store) KillSubagent(subagentID string) error {
+func (s *Controller) KillSubagent(subagentID string) error {
 	subagentID = strings.TrimSpace(subagentID)
 	if subagentID == "" {
 		return errors.New("repl: subagent ID must not be empty")
@@ -132,7 +52,11 @@ func (s *Store) KillSubagent(subagentID string) error {
 }
 
 // DecideSubagentPermission submits a user decision on a pending permission request for a child subagent.
-func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRequest, dec api.PermissionDecision) {
+func (s *Controller) DecideSubagentPermission(
+	subagentID string,
+	req api.PermissionRequest,
+	dec api.PermissionDecision,
+) {
 	if req.ID == "" || subagentID == "" {
 		return
 	}
@@ -140,7 +64,7 @@ func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRe
 	dec.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingPermissions in SessionState
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Subagents == nil {
 			return state
 		}
@@ -190,7 +114,7 @@ func (s *Store) DecideSubagentPermission(subagentID string, req api.PermissionRe
 }
 
 // SubmitSubagentQuestion submits a user answer to a pending question for a child subagent.
-func (s *Store) SubmitSubagentQuestion(
+func (s *Controller) SubmitSubagentQuestion(
 	subagentID string,
 	req api.QuestionRequest,
 	resp api.QuestionResponse,
@@ -207,7 +131,7 @@ func (s *Store) SubmitSubagentQuestion(
 	resp.ToolCallID = req.ToolCallID
 
 	// Optimistically remove req.ID from that subagent's PendingQuestions in SessionState
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Subagents == nil {
 			return state
 		}
@@ -260,7 +184,7 @@ func (s *Store) SubmitSubagentQuestion(
 	})
 }
 
-func (s *Store) SubmitSubagentPlanReview(
+func (s *Controller) SubmitSubagentPlanReview(
 	id string,
 	req api.PlanReviewRequest,
 	decision api.PlanReviewDecision,
@@ -282,7 +206,7 @@ func (s *Store) SubmitSubagentPlanReview(
 	lc.goRun(func(ctx context.Context) {
 		err := c.Send(ctx, id, api.SendRequest{PlanReview: &decision})
 		if err == nil && ctx.Err() == nil {
-			s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+			s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 				if state.Subagents == nil {
 					return state
 				}
@@ -344,7 +268,7 @@ type SubagentConversation struct {
 }
 
 // NewSubagentConversation creates an isolated accumulator for tracking a subagent session's live timeline and events.
-func (s *Store) NewSubagentConversation(sessionID string) *SubagentConversation {
+func (s *Controller) NewSubagentConversation(sessionID string) *SubagentConversation {
 	state := &SubagentConversation{acc: s.newIsolatedConversationAccumulator(sessionID)}
 	state.acc.hooks.onTranscript = func(items ...uistate.TranscriptItem) {
 		for _, item := range items {

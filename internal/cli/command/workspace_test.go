@@ -8,8 +8,8 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -61,7 +61,7 @@ func TestWorkspaceReloadWithoutClient(t *testing.T) {
 		t.Fatalf("Execute /workspace reload: %v", err)
 	}
 
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	if len(items) == 0 {
 		t.Fatalf("expected an error transcript item after /workspace reload without a client")
 	}
@@ -87,7 +87,7 @@ func TestWorkspaceNoArgReloads(t *testing.T) {
 		t.Fatalf("Execute /workspace: %v", err)
 	}
 
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	if len(items) == 0 {
 		t.Fatalf("expected an error transcript item after /workspace without a client")
 	}
@@ -116,15 +116,15 @@ func TestWorkspaceCompleter(t *testing.T) {
 	}
 }
 
-func assertWorkspaceReloaded(t *testing.T, st *store.Store, fixture *mcpFixture) {
+func assertWorkspaceReloaded(t *testing.T, st *controller.Controller, fixture *mcpFixture) {
 	t.Helper()
 
 	if !waitFor(t, func() bool { return strings.Contains(transcriptText(st), "Workspace reloaded successfully.") }) {
 		t.Fatalf("reload did not finish: %s", transcriptText(st))
 	}
 
-	if n := len(fixture.pathCalls("/workspace/reload")); n != 1 || st.GetSlot().Active != nil {
-		t.Fatalf("expected one reload and no slot; calls=%d slot=%+v", n, st.GetSlot().Active)
+	if n := len(fixture.pathCalls("/workspace/reload")); n != 1 || st.Slot.Get().Active != nil {
+		t.Fatalf("expected one reload and no slot; calls=%d slot=%+v", n, st.Slot.Get().Active)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestWorkspaceReloadConfirmation(t *testing.T) {
 			if err := NewRegistry(st).Execute("/ws"); err != nil {
 				t.Fatal(err)
 			}
-			app := testutils.NewApp(t, store.Provider(st, components.Slot()), 80, 24)
+			app := testutils.NewApp(t, controller.Provider(st, components.Slot()), 80, 24)
 
 			text := strings.Join(strings.Fields(app.Text()), " ")
 			for _, want := range []string{
@@ -225,7 +225,7 @@ func TestWorkspaceReloadConfirmation(t *testing.T) {
 				app.Press(key.Key{Code: key.KeyEscape})
 			}
 
-			if st.GetSlot().Active != nil || len(fixture.pathCalls("/workspace/reload")) != 0 ||
+			if st.Slot.Get().Active != nil || len(fixture.pathCalls("/workspace/reload")) != 0 ||
 				!strings.Contains(transcriptText(st), "Workspace reload canceled.") {
 				t.Fatalf("expected dismissal without reload: %s", transcriptText(st))
 			}
@@ -242,7 +242,7 @@ func TestWorkspaceReloadConfirmation(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if st.GetSlot().Active == nil {
+		if st.Slot.Get().Active == nil {
 			t.Fatal("expected confirmation slot during active first turn")
 		}
 

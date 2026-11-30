@@ -15,8 +15,8 @@ import (
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -335,7 +335,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Pages:    "1-10",
 		})
 
-		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, controller.Provider(st, ViewToolWidget(ViewToolWidgetProps{
 			Tool: state.ToolPart{
 				ID:     "call-1",
 				Status: state.ToolSucceeded,
@@ -373,7 +373,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Omitted:  true,
 		})
 
-		rendered := testutils.Render(t, store.Provider(st, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, controller.Provider(st, ViewToolWidget(ViewToolWidgetProps{
 			Tool: state.ToolPart{
 				ID:     "call-2",
 				Status: state.ToolSucceeded,
@@ -403,7 +403,7 @@ func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	var forced, canceled bool
 	env := testutils.NewEnv(t, 100, 20)
 
-	out := env.Render(store.Provider(st, ModelSwitchPrompt(ModelSwitchPromptProps{
+	out := env.Render(controller.Provider(st, ModelSwitchPrompt(ModelSwitchPromptProps{
 		Request: state.ModelSwitchRequest{
 			Model:             "local/llama",
 			MissingModalities: []string{"image", "pdf"},

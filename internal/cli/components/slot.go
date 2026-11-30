@@ -1,11 +1,12 @@
 package components
 
 import (
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
@@ -14,7 +15,7 @@ type SlotComponent func(slotID string) kitex.Node
 
 // Slot is the host component that renders the currently active slot item.
 var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	active := state.UseActiveSlot()
 	mode := state.UseMode()
 
@@ -60,7 +61,7 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 		case PickerProps:
 			origSelect := v.OnSelect
 			v.OnSelect = func(opt uicomponents.Option) {
-				st.RemoveSlot(active.ID)
+				st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 
 				if origSelect != nil {
 					origSelect(opt)
@@ -68,7 +69,7 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 			}
 			origCancel := v.OnCancel
 			v.OnCancel = func() {
-				st.RemoveSlot(active.ID)
+				st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 
 				if origCancel != nil {
 					origCancel()
@@ -90,11 +91,11 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 			child = ModelSwitchPrompt(ModelSwitchPromptProps{
 				Request: req,
 				OnForce: func() {
-					st.RemoveSlot(active.ID)
+					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 					st.ForceSetModel(req.Model)
 				},
 				OnCancel: func() {
-					st.RemoveSlot(active.ID)
+					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 					st.AppendCommandOutput("/model "+req.Model, "Canceled model switch")
 				},
 			})
@@ -104,11 +105,11 @@ var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
 			child = ProviderReauthPrompt(ProviderReauthPromptProps{
 				Request: req,
 				OnSignIn: func() {
-					st.RemoveSlot(active.ID)
+					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 					st.LaunchProviderAuth(req.Provider)
 				},
 				OnDismiss: func() {
-					st.RemoveSlot(active.ID)
+					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
 				},
 			})
 		}

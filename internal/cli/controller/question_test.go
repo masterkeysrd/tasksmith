@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -30,23 +31,24 @@ func TestPermissionResyncReconcilesSlots(t *testing.T) {
 	acc.SeedQuestions([]api.QuestionRequest{q})
 	acc.reconcilePermissions([]api.PermissionRequest{current})
 
-	if len(acc.permissions) != 1 || acc.permissions[0].ID != current.ID || !st.GetStream().WaitingPermission {
+	if len(acc.permissions) != 1 || acc.permissions[0].ID != current.ID || !st.FlushStreamSnapshot().WaitingPermission {
 		t.Fatalf("permission resync failed: %+v", acc.permissions)
 	}
 
-	if len(st.GetSlot().Queue) != 2 {
-		t.Fatalf("unexpected queue: %+v", st.GetSlot())
+	if len(st.Slot.Get().Queue) != 2 {
+		t.Fatalf("unexpected queue: %+v", st.Slot.Get())
 	}
 
-	for _, item := range st.GetSlot().Queue {
+	for _, item := range st.Slot.Get().Queue {
 		if item.ID == permSlotID(old.ID) {
 			t.Fatal("stale permission still queued")
 		}
 	}
 	acc.reconcilePermissions(nil)
 
-	if len(acc.permissions) != 0 || st.GetStream().WaitingPermission || !st.GetStream().WaitingQuestion {
-		t.Fatalf("question waiting state lost: %+v", st.GetStream())
+	if len(acc.permissions) != 0 || st.FlushStreamSnapshot().WaitingPermission ||
+		!st.FlushStreamSnapshot().WaitingQuestion {
+		t.Fatalf("question waiting state lost: %+v", st.FlushStreamSnapshot())
 	}
 }
 
@@ -85,14 +87,15 @@ func TestQuestionEventsAndSessionReconciliation(t *testing.T) {
 		},
 	)
 
-	if len(acc.questions) != 1 || len(st.GetSlot().Queue) != 2 {
-		t.Fatalf("unexpected queue: %+v", st.GetSlot())
+	if len(acc.questions) != 1 || len(st.Slot.Get().Queue) != 2 {
+		t.Fatalf("unexpected queue: %+v", st.Slot.Get())
 	}
 	acc.removePermission(p.ID)
-	st.RemoveSlot(permSlotID(p.ID))
+	st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, permSlotID(p.ID)))
 
-	if st.GetSlot().Active == nil || st.GetSlot().Active.ID != questionSlotID(q.ID) || !st.GetStream().WaitingQuestion {
-		t.Fatalf("question not active: %+v", st.GetSlot())
+	if st.Slot.Get().Active == nil || st.Slot.Get().Active.ID != questionSlotID(q.ID) ||
+		!st.FlushStreamSnapshot().WaitingQuestion {
+		t.Fatalf("question not active: %+v", st.Slot.Get())
 	}
 	acc.applyEvent(
 		api.Event{
@@ -108,8 +111,8 @@ func TestQuestionEventsAndSessionReconciliation(t *testing.T) {
 		},
 	)
 
-	if st.GetSlot().Active != nil || len(acc.questions) != 0 {
-		t.Fatalf("resolved question remains: %+v", st.GetSlot())
+	if st.Slot.Get().Active != nil || len(acc.questions) != 0 {
+		t.Fatalf("resolved question remains: %+v", st.Slot.Get())
 	}
 	acc.applyEvent(
 		api.Event{
@@ -118,13 +121,13 @@ func TestQuestionEventsAndSessionReconciliation(t *testing.T) {
 		},
 	)
 
-	if st.GetSlot().Active != nil {
+	if st.Slot.Get().Active != nil {
 		t.Fatal("replayed event restored a resolved question")
 	}
 	acc.SeedQuestions([]api.QuestionRequest{q})
 	acc.SeedQuestions(nil)
 
-	if st.GetSlot().Active != nil || len(acc.questions) != 0 {
+	if st.Slot.Get().Active != nil || len(acc.questions) != 0 {
 		t.Fatal("reconciliation did not remove stale question")
 	}
 }
@@ -158,19 +161,19 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 	acc.setSessionID("session")
 	acc.loadTimeline(entries, []api.QuestionRequest{q2})
 
-	if len(st.GetStream().Messages) != 1 {
-		t.Fatalf("pending tools not in stream: %+v", st.GetStream())
+	if len(st.FlushStreamSnapshot().Messages) != 1 {
+		t.Fatalf("pending tools not in stream: %+v", st.FlushStreamSnapshot())
 	}
 
-	parts := st.GetStream().Messages[0].Parts
+	parts := st.FlushStreamSnapshot().Messages[0].Parts
 	if len(parts) != 2 || parts[0].Tool.Question == nil ||
 		parts[0].Tool.Question.Response.Answers[0].Text != "Because" ||
 		parts[1].Tool.Question != nil {
 		t.Fatalf("question records not paired: %+v", parts)
 	}
 
-	if st.GetTranscript().Items != nil {
-		t.Fatalf("question record duplicated in transcript: %+v", st.GetTranscript().Items)
+	if st.Transcript.Get().Items != nil {
+		t.Fatalf("question record duplicated in transcript: %+v", st.Transcript.Get().Items)
 	}
 	acc.applyEvent(
 		api.Event{
@@ -191,7 +194,7 @@ func TestQuestionRecordsStayWithToolOnReload(t *testing.T) {
 		},
 	)
 
-	if st.GetStream().Messages == nil || st.GetStream().Messages[0].Parts[1].Tool.Question == nil {
+	if st.FlushStreamSnapshot().Messages == nil || st.FlushStreamSnapshot().Messages[0].Parts[1].Tool.Question == nil {
 		t.Fatal("live answer was not paired with its tool")
 	}
 }
@@ -251,7 +254,7 @@ func TestSubmitQuestionSendsStructuredResponse(t *testing.T) {
 		t.Fatalf("unexpected payload: %+v", got.Question)
 	}
 
-	if st.GetSlot().Active != nil {
+	if st.Slot.Get().Active != nil {
 		t.Fatal("successful submission did not remove slot")
 	}
 }
@@ -281,10 +284,14 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		Payload: api.PlanReviewRequestedEvent{SessionID: "session", PlanReviews: []api.PlanReviewRequest{pr}},
 	})
 
-	if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != uistate.SlotKindPlanReview ||
-		!st.GetStream().WaitingPlanReview ||
-		st.GetStream().WaitingQuestion {
-		t.Fatalf("plan review slot/stream mismatch: slot=%+v stream=%+v", st.GetSlot().Active, st.GetStream())
+	if st.Slot.Get().Active == nil || st.Slot.Get().Active.Kind != uistate.SlotKindPlanReview ||
+		!st.FlushStreamSnapshot().WaitingPlanReview ||
+		st.FlushStreamSnapshot().WaitingQuestion {
+		t.Fatalf(
+			"plan review slot/stream mismatch: slot=%+v stream=%+v",
+			st.Slot.Get().Active,
+			st.FlushStreamSnapshot(),
+		)
 	}
 	acc.applyEvent(api.Event{
 		Type: api.EventEntryAdded,
@@ -306,12 +313,16 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		},
 	})
 
-	if st.GetSlot().Active != nil || len(acc.planReviews) != 0 || st.GetStream().WaitingPlanReview {
-		t.Fatalf("resolved plan review remains: slot=%+v stream=%+v", st.GetSlot().Active, st.GetStream())
+	if st.Slot.Get().Active != nil || len(acc.planReviews) != 0 || st.FlushStreamSnapshot().WaitingPlanReview {
+		t.Fatalf(
+			"resolved plan review remains: slot=%+v stream=%+v",
+			st.Slot.Get().Active,
+			st.FlushStreamSnapshot(),
+		)
 	}
 
-	if st.GetTranscript().Items != nil {
-		t.Fatalf("TimelineKindPlanReview should not append to transcript: %+v", st.GetTranscript().Items)
+	if st.Transcript.Get().Items != nil {
+		t.Fatalf("TimelineKindPlanReview should not append to transcript: %+v", st.Transcript.Get().Items)
 	}
 
 	// Verify SubmitPlanReview sends SendRequest{PlanReview: ...}
@@ -362,9 +373,9 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 		got.PlanReview.Mode != api.ModeAuto {
 		t.Fatalf("unexpected payload: %+v", got.PlanReview)
 	}
-	st.UpsertSubagent(
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent,
 		api.Session{ID: "child", Status: api.StatusWaitingPlanReview, PendingPlanReviews: []api.PlanReviewRequest{pr}},
-	)
+	))
 	st.SubmitSubagentPlanReview("child", pr, api.PlanReviewDecision{Approved: true}, func(err error) { done <- err })
 
 	select {
@@ -378,11 +389,11 @@ func TestPlanReviewEventsHydrationAndSubmit(t *testing.T) {
 
 	child := <-payload
 	if child.PlanReview == nil || child.PlanReview.RequestID != pr.ID || child.PlanReview.ToolCallID != pr.ToolCallID ||
-		len(st.GetWaitingSubagents()) != 0 {
+		len(st.Session.Get().WaitingSubagents()) != 0 {
 		t.Fatal(child)
 	}
 
-	if st.GetSlot().Active != nil {
+	if st.Slot.Get().Active != nil {
 		t.Fatal("successful submission did not remove slot")
 	}
 }

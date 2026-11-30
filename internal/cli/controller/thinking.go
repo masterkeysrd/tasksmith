@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"context"
@@ -8,10 +8,10 @@ import (
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
+func (s *Controller) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
 	c := s.Client()
 
-	state := s.GetSession()
+	state := s.Session.Get()
 	if state.Session != nil {
 		if state.Session.Model != nil {
 			return state.Session.Model, nil
@@ -32,8 +32,8 @@ func (s *Store) CurrentThinkingModel(ctx context.Context) (*api.Model, error) {
 	return preview.Model, nil
 }
 
-func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
-	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+func (s *Controller) ApplyThinkingChange(setting *api.ThinkingSetting) {
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		snapshot.Config.Thinking = setting
 		if snapshot.Session != nil {
 			updated := *snapshot.Session
@@ -46,7 +46,7 @@ func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
 	})
 
 	if setting == nil {
-		state := s.GetSession()
+		state := s.Session.Get()
 		if state.Session != nil {
 			s.SetSessionModelInfo(state.Session.Model, nil)
 		} else {
@@ -55,8 +55,8 @@ func (s *Store) ApplyThinkingChange(setting *api.ThinkingSetting) {
 	}
 }
 
-func (s *Store) SetThinking(setting api.ThinkingSetting, command, description string) {
-	state := s.GetSession()
+func (s *Controller) SetThinking(setting api.ThinkingSetting, command, description string) {
+	state := s.Session.Get()
 	if state.Session != nil && state.Session.ID != "" {
 		s.sessMu.Lock()
 		c := s.activeClient
@@ -89,7 +89,7 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 
 		return
 	}
-	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if setting.Type == "default" {
 			snapshot.Config.Thinking = nil
 		} else {
@@ -99,6 +99,6 @@ func (s *Store) SetThinking(setting api.ThinkingSetting, command, description st
 
 		return snapshot
 	})
-	s.updateDraftModel(context.Background(), s.Client(), s.GetSession().Config)
+	s.updateDraftModel(context.Background(), s.Client(), s.Session.Get().Config)
 	s.AppendCommandOutput(command, description)
 }

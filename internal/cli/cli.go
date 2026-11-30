@@ -11,7 +11,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -61,25 +62,26 @@ type RunResult struct {
 
 // Run starts the REPL application using the Kite trail inline engine.
 func Run(ctx context.Context, opts Options) (RunResult, error) {
-	st := store.New()
+	st := controller.New()
 	defer st.Close()
 
 	return runWithStore(ctx, opts, st)
 }
 
-func runWithStore(ctx context.Context, opts Options, st *store.Store) (RunResult, error) {
+func runWithStore(ctx context.Context, opts Options, st *controller.Controller) (RunResult, error) {
 	if err := opts.Validate(); err != nil {
 		return RunResult{}, err
 	}
 
 	theme.SetClient(theme.ClientCLI)
-	st.LoadStatusLine()
+	sl := uistate.NewStatusLine()
+	uistate.LoadStatusLine(sl)
 
 	if opts.Client.CWD() == "" && opts.Workspace != "" {
 		opts.Client = opts.Client.WithCWD(opts.Workspace)
 	}
 
-	st.SetHeaderMeta(opts.Version, opts.Workspace)
+	uistate.SetHeaderMeta(st.App, opts.Version, opts.Workspace)
 	st.SetClient(opts.Client)
 	st.SetProviderAuthLauncher(func(provider string) {
 		command.EnqueueProviderAuthFor(st, provider)
@@ -93,7 +95,7 @@ func runWithStore(ctx context.Context, opts Options, st *store.Store) (RunResult
 	if err == nil && status != nil && status.NeedsOnboarding && opts.SessionID == "" {
 		st.StartOnboarding(opts.Workspace, *status, false)
 	} else {
-		st.InitSession(ctx, opts.Client, store.InitSessionOptions{
+		st.InitSession(ctx, opts.Client, controller.InitSessionOptions{
 			WorkspaceStatus: status,
 			SessionID:       opts.SessionID,
 			Agent:           opts.Agent,
@@ -109,13 +111,14 @@ func runWithStore(ctx context.Context, opts Options, st *store.Store) (RunResult
 		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
 	}
 
-	if err := trail.Run(ctx, App(AppProps{Store: st}), trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
+	root := App(AppProps{Controller: st, StatusLine: sl})
+	if err := trail.Run(ctx, root, trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
 		return RunResult{}, err
 	}
 
 	return RunResult{
-		Session: st.GetSession().Session,
-		Usage:   st.GetUsage(),
-		Quota:   st.GetQuota(),
+		Session: st.Session.Get().Session,
+		Usage:   st.Session.Get().Usage,
+		Quota:   st.Session.Get().Quota,
 	}, nil
 }

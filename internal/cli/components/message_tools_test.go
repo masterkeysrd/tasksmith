@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -44,7 +44,7 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, store.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"●",
 		"Ran",
@@ -99,7 +99,7 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 		},
 	}
 
-	out := testutils.Render(t, store.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"● Ran Build binary (exit 1, 1.2s) [Auto-approved]",
 		"  ├  ",
@@ -137,7 +137,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 
 	outHuman := testutils.Render(
 		t,
-		store.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved})),
+		controller.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved})),
 		100,
 		24,
 	)
@@ -157,7 +157,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 
 	outLegacy := testutils.Render(
 		t,
-		store.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight})),
+		controller.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight})),
 		100,
 		24,
 	)
@@ -197,7 +197,7 @@ func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 	}
 
 	out := strings.TrimRight(
-		testutils.Render(t, store.Provider(st, RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})), 110, 24),
+		testutils.Render(t, controller.Provider(st, RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})), 110, 24),
 		"\n",
 	)
 	if strings.Contains(out, "\n") || strings.Contains(out, "⎿") || strings.Contains(out, "├") {
@@ -235,7 +235,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, store.Provider(st, TimelineEvent(entry)), 100, 10)
+	out := testutils.Render(t, controller.Provider(st, TimelineEvent(entry)), 100, 10)
 	if !strings.Contains(out, "Host access auto-approved · registry.npmjs.org (typesafe/jev-latest)") {
 		t.Fatalf("unexpected net auto-approval notice:\n%s", out)
 	}
@@ -250,7 +250,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	outHuman := testutils.Render(t, store.Provider(st, TimelineEvent(humanEntry)), 100, 10)
+	outHuman := testutils.Render(t, controller.Provider(st, TimelineEvent(humanEntry)), 100, 10)
 	if strings.TrimSpace(outHuman) != "" {
 		t.Fatalf("human permission entry should render empty, got:\n%s", outHuman)
 	}
@@ -287,7 +287,7 @@ func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, store.Provider(st, PlanToolRenderer(tool)), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, PlanToolRenderer(tool)), 120, 24)
 	for _, want := range []string{
 		"Approved plan plans/feat.md [Auto-approved]",
 		"  ⎿  Switched to accept_edits mode",

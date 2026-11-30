@@ -8,6 +8,12 @@ import (
 	"github.com/masterkeysrd/kite/extras/kites"
 )
 
+var SlotCtx = kites.NewContext(SlotState{})
+
+func NewSlot() *kites.Store[SlotState] {
+	return kites.Create(SlotCtx.Default().Initial())
+}
+
 // SlotKind identifies the kind of UI component rendered in the Slot.
 type SlotKind string
 
@@ -66,25 +72,20 @@ type SlotState struct {
 	Queue      []SlotItem
 }
 
-func (state *SlotState) setQueue(items []SlotItem) {
+func (s *SlotState) setQueue(items []SlotItem) {
 	if len(items) == 0 {
-		state.Active = nil
-		state.Queue = nil
+		s.Active = nil
+		s.Queue = nil
 
 		return
 	}
-	state.Queue = items
-	state.Active = &items[0]
+	s.Queue = items
+	s.Active = &items[0]
 }
 
 // UseSlot subscribes a component to a selection from SlotState.
 func UseSlot[U any](selector func(SlotState) U) U {
 	return kites.UseContext(SlotCtx, selector)
-}
-
-// GetSlot returns the current SlotState snapshot.
-func (s *Stores) GetSlot() SlotState {
-	return s.Slot.Get()
 }
 
 // UseActiveSlot returns the currently active SlotItem, or nil if none.
@@ -102,63 +103,38 @@ func UseHasActiveSlot() bool {
 	return UseSlot(SlotState.HasActive)
 }
 
-// EnqueueSlot enqueues an item into the slot queue. If item.ID is empty, a unique
-// non-empty ID is automatically assigned. If an item with the same ID already exists,
-// it is updated in place to prevent duplicates.
-func (s *Stores) EnqueueSlot(item SlotItem) {
-	s.Slot.Update(kites.Bind((*SlotState).Enqueue, item))
-}
-
-func (state *SlotState) Enqueue(item SlotItem) {
+func (s *SlotState) Enqueue(item SlotItem) {
 	if strings.TrimSpace(item.ID) == "" {
-		state.NextSlotID++
-		item.ID = "slot-" + strconv.FormatUint(state.NextSlotID, 10)
+		s.NextSlotID++
+		item.ID = "slot-" + strconv.FormatUint(s.NextSlotID, 10)
 	}
 
-	for i, existing := range state.Queue {
+	for i, existing := range s.Queue {
 		if existing.ID == item.ID {
-			state.Queue[i] = item
-			state.setQueue(state.Queue)
+			s.Queue[i] = item
+			s.setQueue(s.Queue)
 
 			return
 		}
 	}
-	state.setQueue(append(state.Queue, item))
+	s.setQueue(append(s.Queue, item))
 }
 
-// RemoveSlot removes the item with matching ID from the slot queue.
-func (s *Stores) RemoveSlot(id string) {
-	if id == "" {
-		return
-	}
-	s.Slot.Update(kites.Bind((*SlotState).Remove, id))
-}
-
-func (state *SlotState) Remove(id string) {
-	for i, item := range state.Queue {
+func (s *SlotState) Remove(id string) {
+	for i, item := range s.Queue {
 		if item.ID == id {
-			state.setQueue(slices.Delete(state.Queue, i, i+1))
+			s.setQueue(slices.Delete(s.Queue, i, i+1))
 			return
 		}
 	}
 }
 
-// DequeueSlot removes the front item from the slot queue if non-empty.
-func (s *Stores) DequeueSlot() {
-	s.Slot.Update((*SlotState).Dequeue)
-}
-
-func (state *SlotState) Dequeue() {
-	if len(state.Queue) == 0 {
+func (s *SlotState) Dequeue() {
+	if len(s.Queue) == 0 {
 		return
 	}
 
-	state.setQueue(state.Queue[1:])
-}
-
-// ClearSlot resets SlotState to empty.
-func (s *Stores) ClearSlot() {
-	s.Slot.Update(func(state *SlotState) { state.setQueue(nil) })
+	s.setQueue(s.Queue[1:])
 }
 
 func (s SlotState) ActiveItem() *SlotItem { return s.Active }

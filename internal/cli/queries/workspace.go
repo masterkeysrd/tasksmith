@@ -10,13 +10,13 @@ import (
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 type rulesKey struct{ client *client.Client }
 
 func UseRules() wind.Result[[]api.Rule] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	return useTimedClientQuery(c, rulesKey{c}, true, 15*time.Second, c.ListRules)
 }
 
@@ -46,7 +46,7 @@ func fetchWorkspaceTools(ctx context.Context, c *client.Client, agent string) ([
 }
 
 func UseTools(agent string) wind.Result[[]api.Tool] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useTimedClientQuery(
 		c,
@@ -68,14 +68,14 @@ func InvalidateTools(cache *wind.Client, c *client.Client, agent string) {
 type modelsKey struct{}
 
 func UseModels() wind.Result[[]api.Model] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	return useClientQuery(c, modelsKey{}, true, c.ListModels)
 }
 
 type agentsKey struct{}
 
 func UseAgents() wind.Result[[]api.Agent] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	return useClientQuery(c, agentsKey{}, true, c.ListAgents)
 }
 
@@ -84,7 +84,7 @@ func InvalidateModels(cache *wind.Client) { cache.InvalidateQueries(modelsKey{})
 type permissionsKey struct{}
 
 func UsePermissions() wind.Result[api.PermissionsResponse] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useClientQuery(c, permissionsKey{}, true, func(ctx context.Context) (api.PermissionsResponse, error) {
 		resp, err := c.Permissions(ctx)
@@ -99,7 +99,7 @@ func UsePermissions() wind.Result[api.PermissionsResponse] {
 type sandboxKey struct{}
 
 func UseSandbox() wind.Result[api.SandboxResponse] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useClientQuery(c, sandboxKey{}, true, func(ctx context.Context) (api.SandboxResponse, error) {
 		resp, err := c.GetSandbox(ctx)
@@ -118,7 +118,7 @@ type EditPermissionRule struct {
 }
 
 func UseAddPermissionRule(done func(error)) wind.MutationResult[api.PermissionRuleRequest] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, p api.PermissionRuleRequest) (struct{}, error) {
 		_, err := c.AddPermissionRule(ctx, p)
@@ -127,7 +127,7 @@ func UseAddPermissionRule(done func(error)) wind.MutationResult[api.PermissionRu
 }
 
 func UseRemovePermissionRule(done func(error)) wind.MutationResult[api.PermissionRuleRequest] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, p api.PermissionRuleRequest) (struct{}, error) {
 		_, err := c.RemovePermissionRule(ctx, p)
@@ -136,7 +136,7 @@ func UseRemovePermissionRule(done func(error)) wind.MutationResult[api.Permissio
 }
 
 func UseEditPermissionRule(done func(error)) wind.MutationResult[EditPermissionRule] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, p EditPermissionRule) (struct{}, error) {
 		addReq := api.PermissionRuleRequest{
@@ -162,7 +162,7 @@ func UseEditPermissionRule(done func(error)) wind.MutationResult[EditPermissionR
 }
 
 func UseUpdateSandbox(done func(error)) wind.MutationResult[api.UpdateSandboxRequest] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, p api.UpdateSandboxRequest) (struct{}, error) {
 		_, err := c.UpdateSandbox(ctx, p)
@@ -171,7 +171,7 @@ func UseUpdateSandbox(done func(error)) wind.MutationResult[api.UpdateSandboxReq
 }
 
 func UseReloadWorkspace(success func(), failure func(error)) wind.MutationResult[struct{}] {
-	st := store.Use()
+	st := controller.Use()
 	reload := promise.WrapWithProps(func(ctx context.Context, _ struct{}) (struct{}, error) {
 		if st.Client() == nil {
 			return struct{}{}, ErrClientUnavailable
@@ -201,7 +201,7 @@ func UseSetToolEnabled(
 	onSuccess func(ToolToggle),
 	onError func(ToolToggle, error),
 ) wind.MutationResult[ToolToggle] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, target ToolToggle) ([]api.Tool, error) {
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
@@ -18,12 +18,16 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func createQuestionInstance(t *testing.T, st *store.Store, props QuestionPromptProps) (*trail.Instance, *mock.Backend) {
+func createQuestionInstance(
+	t *testing.T,
+	st *controller.Controller,
+	props QuestionPromptProps,
+) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(100, 35)
 	app := kitex.FC("QuestionTest", func(_ kitex.NoProps) kitex.Node { return QuestionPrompt(props) })
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ func TestWarningsCommand(t *testing.T) {
 		t.Fatalf("unexpected error for /warnings extra: %v", err)
 	}
 
-	if active := st.GetSlot().Active; active != nil {
+	if active := st.Slot.Get().Active; active != nil {
 		t.Fatalf("invalid invocation opened a slot: %+v", active)
 	}
 
@@ -29,7 +29,7 @@ func TestWarningsCommand(t *testing.T) {
 		}
 	}
 
-	if q := st.GetSlot().Queue; len(q) != 1 || q[0].ID != "slot-warnings" ||
+	if q := st.Slot.Get().Queue; len(q) != 1 || q[0].ID != "slot-warnings" ||
 		q[0].Kind != state.SlotKindPicker {
 		t.Fatalf("expected one warnings picker, got %v", q)
 	}

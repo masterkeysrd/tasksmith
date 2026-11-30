@@ -2,6 +2,7 @@ package command
 
 import (
 	"encoding/json"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"regexp"
 	"strings"
 	"testing"
@@ -36,14 +37,14 @@ func TestRulesCommandArgsValidation(t *testing.T) {
 	}
 
 	// 3. Without arguments: must succeed and enqueue slot
-	uiStore.ClearSlot()
+	uiStore.Slot.Reset()
 
 	err = reg.Execute("/rules")
 	if err != nil {
 		t.Fatalf("unexpected error running /rules: %v", err)
 	}
 
-	st := uiStore.GetSlot()
+	st := uiStore.Slot.Get()
 	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -393,14 +394,14 @@ func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
 			Triggers:    api.RuleTriggers{Keywords: []string{"nothing"}},
 		},
 	})
-	st.ResetTranscript(state.TranscriptItem{
+	st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, []state.TranscriptItem{{
 		ID:   "rule-entry",
 		Kind: state.TranscriptKindTimeline,
 		Data: api.TimelineEntry{
 			Kind: api.TimelineKindRule,
 			Rule: &api.RuleRecord{Rule: "go-globs", Trigger: "glob", Matched: "main.go"},
 		},
-	})
+	}}))
 
 	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "[Loaded]") })
 

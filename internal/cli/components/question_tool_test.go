@@ -10,8 +10,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -104,7 +104,7 @@ func TestQuestionToolColors(t *testing.T) {
 		return MessageTool(MessageToolProps{Tool: tool})
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -146,7 +146,7 @@ func (r *Registry) completeModels(ctx context.Context, _ autocomplete.Request) (
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -202,7 +202,7 @@ func (r *Registry) completeAgents(ctx context.Context, _ autocomplete.Request) (
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -231,7 +231,7 @@ func (r *Registry) completeRules(ctx context.Context, _ autocomplete.Request) ([
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -262,7 +262,7 @@ func (r *Registry) completeSkills(ctx context.Context, _ autocomplete.Request) (
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -292,13 +292,13 @@ func (r *Registry) completeFiles(ctx context.Context, req autocomplete.Request) 
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
 
 	var sessionID string
-	if sessState := r.store.GetSession(); sessState.Session != nil {
+	if sessState := r.ctrl.Session.Get(); sessState.Session != nil {
 		sessionID = sessState.Session.ID
 	}
 
@@ -359,7 +359,7 @@ func (r *Registry) completeEffort(ctx context.Context, _ autocomplete.Request) (
 		return nil, err
 	}
 
-	model, err := r.store.CurrentThinkingModel(ctx)
+	model, err := r.ctrl.CurrentThinkingModel(ctx)
 	if err != nil {
 		return nil, nil
 	}
@@ -387,7 +387,7 @@ func (r *Registry) completeThinking(ctx context.Context, _ autocomplete.Request)
 		return nil, err
 	}
 
-	model, err := newThinkingModel(r.store, ctx)
+	model, err := newThinkingModel(r.ctrl, ctx)
 	if err != nil {
 		return nil, nil
 	}

@@ -1,23 +1,24 @@
-package store_test
+package controller_test
 
 import (
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestStoreIsolation(t *testing.T) {
 	t.Parallel()
 
-	instances := map[string]*store.Store{
-		"left":  store.New(),
-		"right": store.New(),
+	instances := map[string]*controller.Controller{
+		"left":  controller.New(),
+		"right": controller.New(),
 	}
 
 	var mutations sync.WaitGroup
@@ -25,12 +26,12 @@ func TestStoreIsolation(t *testing.T) {
 	for name, s := range instances {
 		t.Cleanup(s.Close)
 		mutations.Go(func() {
-			s.SetHint(name)
+			s.App.Update(kites.Bind((*state.AppState).SetHint, name))
 			s.SetSession(&api.Session{ID: name})
-			s.UpsertSubagent(api.Session{ID: name + "-child"})
+			s.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{ID: name + "-child"}))
 			s.StartOnboarding(name, api.WorkspaceStatus{}, false)
-			s.SetDefaultAgent(name)
-			s.EnqueueSlot(state.SlotItem{Data: name})
+			s.Workspace.Update(kites.Bind((*state.WorkspaceState).SetDefaultAgent, name))
+			s.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Data: name}))
 			s.AppendNotice(name)
 			s.SeedQueue([]api.QueueItem{{ID: name}})
 
@@ -42,20 +43,20 @@ func TestStoreIsolation(t *testing.T) {
 	mutations.Wait()
 
 	for name, s := range instances {
-		if s.GetApp().Hint != name || s.GetSession().Session.ID != name {
-			t.Errorf("%s: hint %q, session %q", name, s.GetApp().Hint, s.GetSession().Session.ID)
+		if s.App.Get().Hint != name || s.Session.Get().Session.ID != name {
+			t.Errorf("%s: hint %q, session %q", name, s.App.Get().Hint, s.Session.Get().Session.ID)
 		}
 
-		if subs := s.GetSubagents(); len(subs) != 1 || subs[0].ID != name+"-child" {
+		if subs := s.Session.Get().Subagents; len(subs) != 1 || subs[0].ID != name+"-child" {
 			t.Errorf("%s: subagents %v", name, subs)
 		}
 
-		o := s.GetApp().Onboarding
-		if o == nil || o.Workspace != name || s.GetWorkspace().DefaultAgent != name {
-			t.Errorf("%s: onboarding %+v, default agent %q", name, o, s.GetWorkspace().DefaultAgent)
+		o := s.App.Get().Onboarding
+		if o == nil || o.Workspace != name || s.Workspace.Get().DefaultAgent != name {
+			t.Errorf("%s: onboarding %+v, default agent %q", name, o, s.Workspace.Get().DefaultAgent)
 		}
 
-		slot := s.GetSlot()
+		slot := s.Slot.Get()
 		if slot.Active == nil ||
 			slot.Active.ID != "slot-1" ||
 			slot.Active.Data != name ||
@@ -63,12 +64,12 @@ func TestStoreIsolation(t *testing.T) {
 			t.Errorf("%s: unexpected slot %+v", name, slot)
 		}
 
-		items := s.GetTranscript().Items
+		items := s.Transcript.Get().Items
 		if len(items) != 1 || items[0].Data != (state.NoticeData{Text: name}) {
 			t.Errorf("%s: transcript %v", name, items)
 		}
 
-		if q := s.GetStream().Queue; len(q) != 1 || q[0].ID != name {
+		if q := s.FlushStreamSnapshot().Queue; len(q) != 1 || q[0].ID != name {
 			t.Errorf("%s: stream queue %v", name, q)
 		}
 
@@ -81,9 +82,9 @@ func TestStoreIsolation(t *testing.T) {
 func TestStoreProviderSelectors(t *testing.T) {
 	t.Parallel()
 
-	s := store.New()
+	s := controller.New()
 	t.Cleanup(s.Close)
-	s.SetHint("instance-hint")
+	s.App.Update(kites.Bind((*state.AppState).SetHint, "instance-hint"))
 	s.SetSession(&api.Session{ID: "instance-session"})
 	s.SeedQueue([]api.QueueItem{{ID: "instance-queue"}})
 	s.AppendNotice("instance-notice")
@@ -106,9 +107,9 @@ func TestStoreProviderSelectors(t *testing.T) {
 		return kitex.Text(strings.Join(parts, " "))
 	})
 
-	outer := store.New()
+	outer := controller.New()
 	t.Cleanup(outer.Close)
-	out := testutils.Render(t, store.Provider(outer, store.Provider(s, probe())), 100, 5)
+	out := testutils.Render(t, controller.Provider(outer, controller.Provider(s, probe())), 100, 5)
 
 	if out != "instance-hint instance-session instance-queue instance-notice" {
 		t.Fatalf("unexpected provider output: %q", out)
@@ -119,11 +120,11 @@ func TestStoreRequiresProvider(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		probe := kitex.FC("MissingStore", func(_ kitex.NoProps) kitex.Node {
 			defer func() {
-				if got := recover(); got != "store.Use called outside store.Provider" {
+				if got := recover(); got != "controller.Use called outside controller.Provider" {
 					t.Errorf("unexpected panic: %v", got)
 				}
 			}()
-			store.Use()
+			controller.Use()
 
 			return nil
 		})
@@ -131,10 +132,10 @@ func TestStoreRequiresProvider(t *testing.T) {
 	})
 	t.Run("nil", func(t *testing.T) {
 		defer func() {
-			if got := recover(); got != "store.Provider requires a non-nil *store.Store" {
+			if got := recover(); got != "controller.Provider requires a non-nil *controller.Controller" {
 				t.Errorf("unexpected panic: %v", got)
 			}
 		}()
-		store.Provider(nil)
+		controller.Provider(nil)
 	})
 }

@@ -6,10 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -47,17 +48,17 @@ func (r *Registry) handleWorkspace(args []string) error {
 		return fmt.Errorf("unexpected workspace arguments %q; usage: %s", strings.Join(args, " "), workspaceUsage)
 	}
 
-	if force || !workspaceHasHistory(r.store) {
-		triggerWorkspaceReload(r.store)
+	if force || !workspaceHasHistory(r.ctrl) {
+		triggerWorkspaceReload(r.ctrl)
 		return nil
 	}
-	cancel := func() { r.store.AppendCommandOutput("/workspace reload", "Workspace reload canceled.") }
+	cancel := func() { r.ctrl.AppendCommandOutput("/workspace reload", "Workspace reload canceled.") }
 	picker := components.NewPicker("Reload workspace?", []uicomponents.Option{
 		{Value: "cancel", Label: "Cancel"},
 		{Value: "reload", Label: "Reload workspace"},
 	}, func(opt uicomponents.Option) {
 		if opt.Value == "reload" {
-			triggerWorkspaceReload(r.store)
+			triggerWorkspaceReload(r.ctrl)
 		} else {
 			cancel()
 		}
@@ -67,18 +68,20 @@ func (r *Registry) handleWorkspace(args []string) error {
 		"This can invalidate the provider prompt cache. " +
 		"Previously cached input tokens may be billed at the uncached rate on the next turn."
 	picker.OnCancel = cancel
-	r.store.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker, Data: picker})
+	r.ctrl.Slot.Update(
+		kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Kind: state.SlotKindPicker, Data: picker}),
+	)
 
 	return nil
 }
 
-func workspaceHasHistory(st *store.Store) bool {
-	stream := st.GetStream()
+func workspaceHasHistory(st *controller.Controller) bool {
+	stream := st.FlushStreamSnapshot()
 	if len(stream.Messages) > 0 || (stream.Streaming && stream.PendingCommand == "") {
 		return true
 	}
 
-	s := st.GetSession()
+	s := st.Session.Get()
 	if s.Session == nil {
 		return false
 	}
@@ -92,7 +95,7 @@ func workspaceHasHistory(st *store.Store) bool {
 		return true
 	}
 
-	for _, item := range st.GetTranscript().Items {
+	for _, item := range st.Transcript.Get().Items {
 		if item.Kind == state.TranscriptKindMessage {
 			return true
 		}
@@ -105,7 +108,7 @@ func workspaceHasHistory(st *store.Store) bool {
 // disk and refreshes the store's cached agents, skills, commands, and warnings.
 // The reload runs asynchronously so the REPL stays responsive, and the outcome
 // is reported back to the transcript scrollback.
-func triggerWorkspaceReload(st *store.Store) {
+func triggerWorkspaceReload(st *controller.Controller) {
 	if st.Client() == nil {
 		st.AppendError("Error", "Client unavailable.")
 		return

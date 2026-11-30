@@ -11,20 +11,25 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
-func createComposerInstance(t *testing.T, st *store.Store, props ComposerProps) (*trail.Instance, *mock.Backend) {
+func createComposerInstance(
+	t *testing.T,
+	st *controller.Controller,
+	props ComposerProps,
+) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(80, 24)
 	qc := wind.NewClient()
@@ -32,7 +37,7 @@ func createComposerInstance(t *testing.T, st *store.Store, props ComposerProps) 
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -165,23 +170,23 @@ func TestComposerHistoryNavigation(t *testing.T) {
 func TestComposerShiftTabCyclesMode(t *testing.T) {
 	st := testStore(t)
 
-	// 1. Default cycling via store.CycleMode
+	// 1. Default cycling via controller.CycleMode
 	inst, _ := createComposerInstance(t, st, ComposerProps{})
 
-	if st.GetSession().Config.Mode != api.ModeDefault {
-		t.Fatalf("expected initial ModeDefault, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModeDefault {
+		t.Fatalf("expected initial ModeDefault, got %q", st.Session.Get().Config.Mode)
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
 
-	if st.GetSession().Config.Mode != api.ModeAcceptEdits {
-		t.Fatalf("expected ModeAcceptEdits after Shift+Tab, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModeAcceptEdits {
+		t.Fatalf("expected ModeAcceptEdits after Shift+Tab, got %q", st.Session.Get().Config.Mode)
 	}
 
 	pressKey(inst, key.KeyTab, key.ModShift)
 
-	if st.GetSession().Config.Mode != api.ModePlan {
-		t.Fatalf("expected ModePlan after Shift+Tab, got %q", st.GetSession().Config.Mode)
+	if st.Session.Get().Config.Mode != api.ModePlan {
+		t.Fatalf("expected ModePlan after Shift+Tab, got %q", st.Session.Get().Config.Mode)
 	}
 
 	// 2. Custom OnCycleMode override
@@ -228,11 +233,11 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	}
 
 	// Enqueue a slot item that hides the composer (e.g. Permission)
-	st.EnqueueSlot(state.SlotItem{
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "perm-1",
 		Kind: state.SlotKindPermission,
 		Data: "permission data",
-	})
+	}))
 	inst.Frame()
 
 	// Composer should now be hidden (DisplayNone)
@@ -241,7 +246,7 @@ func TestComposerHidesWhenSlotEnqueuedAndRestoresDraft(t *testing.T) {
 	}
 
 	// Dequeue slot -> Composer should reappear with draft intact
-	st.DequeueSlot()
+	st.Slot.Update((*state.SlotState).Dequeue)
 	inst.Frame()
 
 	if !strings.Contains(testutils.SurfaceText(b), "> preserve this draft") {
@@ -261,7 +266,7 @@ func TestComposerCtrlCClearsDraft(t *testing.T) {
 	}
 
 	// Set CtrlCPending -> clears draft
-	st.SetCtrlCPending(true)
+	st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, true))
 	inst.Frame()
 
 	if strings.Contains(testutils.SurfaceText(b), "abandon this draft") {
@@ -491,8 +496,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected initial prompt '>', got:\n%s", testutils.SurfaceText(b))
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 
 	// 1. Press '!' on empty draft -> activates bash mode.
@@ -507,8 +512,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected draft to remain empty in bash mode, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q in bash mode, got %q", BashModeHint, st.GetApp().Hint)
+	if st.App.Get().Hint != BashModeHint {
+		t.Fatalf("expected hint %q in bash mode, got %q", BashModeHint, st.App.Get().Hint)
 	}
 
 	// 2. Press backspace on empty draft in bash mode -> exits bash mode.
@@ -519,15 +524,15 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 
 	// 3. Reactivate with '!' and cancel with esc.
 	typeText(inst, "!")
 
-	if st.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q after reactivating bash mode, got %q", BashModeHint, st.GetApp().Hint)
+	if st.App.Get().Hint != BashModeHint {
+		t.Fatalf("expected hint %q after reactivating bash mode, got %q", BashModeHint, st.App.Get().Hint)
 	}
 	pressKey(inst, key.KeyEscape, 0)
 
@@ -536,8 +541,8 @@ func TestComposerBashModeActivationAndCancellation(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>' after esc, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q after esc, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q after esc, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 }
 
@@ -579,8 +584,8 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 		t.Fatalf("expected prompt restored to '>', got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 
 	// Up arrow should recall "!git status" and put composer back in bash mode
@@ -591,8 +596,8 @@ func TestComposerBashModeSubmitAndHistory(t *testing.T) {
 		t.Fatalf("expected recalled '! git status' on Up, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != BashModeHint {
-		t.Fatalf("expected hint %q when recalling bash command, got %q", BashModeHint, st.GetApp().Hint)
+	if st.App.Get().Hint != BashModeHint {
+		t.Fatalf("expected hint %q when recalling bash command, got %q", BashModeHint, st.App.Get().Hint)
 	}
 }
 
@@ -612,8 +617,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected no indicator before browsing, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 
 	// First Up recalls the most recent entry with its position.
@@ -628,8 +633,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected rule-style indicator, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != HistoryModeHint {
-		t.Fatalf("expected hint %q while browsing, got %q", HistoryModeHint, st.GetApp().Hint)
+	if st.App.Get().Hint != HistoryModeHint {
+		t.Fatalf("expected hint %q while browsing, got %q", HistoryModeHint, st.App.Get().Hint)
 	}
 
 	// Second Up moves to the oldest entry.
@@ -651,8 +656,8 @@ func TestComposerHistoryPositionIndicator(t *testing.T) {
 		t.Fatalf("expected indicator gone after leaving history, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 }
 
@@ -746,8 +751,8 @@ func TestComposerHistoryEscRestoresDraft(t *testing.T) {
 		t.Fatalf("expected indicator gone after esc, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 }
 
@@ -781,8 +786,8 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 		t.Fatalf("expected indicator gone after editing, got:\n%s", out)
 	}
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected hint restored to %q after edit, got %q", state.DefaultHint, st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected hint restored to %q after edit, got %q", state.DefaultHint, st.App.Get().Hint)
 	}
 
 	// Up after editing starts a fresh browse from the end of history.
@@ -808,7 +813,7 @@ func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, m
 	t.Fatalf("timed out waiting for %s", msg)
 }
 
-func newAutocompleteComposer(t *testing.T, st *store.Store, b *mock.Backend) *trail.Instance {
+func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *mock.Backend) *trail.Instance {
 	t.Helper()
 
 	engine := autocomplete.New()
@@ -830,7 +835,7 @@ func newAutocompleteComposer(t *testing.T, st *store.Store, b *mock.Backend) *tr
 		}))
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -967,7 +972,7 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 		}))
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -1055,7 +1060,7 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 		}))
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

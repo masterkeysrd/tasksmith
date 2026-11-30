@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"bytes"
@@ -83,13 +83,13 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if active := st.GetSlot().Active; active != nil && active.Kind == uistate.SlotKindModelSwitch {
+		if active := st.Slot.Get().Active; active != nil && active.Kind == uistate.SlotKindModelSwitch {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	active := st.GetSlot().Active
+	active := st.Slot.Get().Active
 	if active == nil || active.Kind != uistate.SlotKindModelSwitch {
 		t.Fatalf("expected SlotKindModelSwitch in slot, got %+v", active)
 	}
@@ -99,19 +99,19 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		t.Fatalf("unexpected ModelSwitchRequest: %+v", active.Data)
 	}
 
-	st.ClearSlot()
+	st.Slot.Reset()
 	st.ForceSetModel("local/text")
 
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if st.GetSession().Config.Model == "local/text" {
+		if st.Session.Get().Config.Model == "local/text" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if st.GetSession().Config.Model != "local/text" {
-		t.Fatalf("expected forced model update to local/text, got %q", st.GetSession().Config.Model)
+	if st.Session.Get().Config.Model != "local/text" {
+		t.Fatalf("expected forced model update to local/text, got %q", st.Session.Get().Config.Model)
 	}
 
 	if len(calls) != 2 || calls[0].Force || !calls[1].Force {
@@ -150,7 +150,7 @@ func TestConversationProjectsMediaBlocks(t *testing.T) {
 			},
 		},
 	})
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	var all []uistate.Message
 
 	for _, item := range items {

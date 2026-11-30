@@ -7,6 +7,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
+var StreamCtx = kites.NewContext(StreamState{})
+
+func NewStream() *kites.Store[StreamState] {
+	return kites.Create(StreamCtx.Default().Initial())
+}
+
 // Message preserves the order of its parts. ID is a stable view identity;
 // SourceID is the persisted message ID.
 type Message struct {

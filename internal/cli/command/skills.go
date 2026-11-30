@@ -7,13 +7,14 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -36,10 +37,10 @@ func (r *Registry) handleSkills(args []string) error {
 			strings.TrimPrefix(args[0], "/"),
 		)
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: SkillsBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -129,7 +130,7 @@ type skillMarkdownProps struct {
 }
 
 var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdownProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sk := props.skill
 
 	return resourceInspector.Props(resourceInspectorProps{
@@ -147,7 +148,7 @@ var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdo
 		actionLabel:  "Invoke skill",
 		onClose:      props.onClose,
 		onAction: func() {
-			st.RemoveSlot(props.slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 			st.Send("/" + sk.Name)
 		},
 	})
@@ -194,13 +195,13 @@ type resourceListProps struct {
 }
 
 var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	sheet := styles.UseCommon()
 	kind := strings.ToLower(p.title)
 	notice := p.reload.message(kind, len(p.options))
 	title := fmt.Sprintf("%s (%d available)", p.title, len(p.options))
-	closeSlot := func() { st.RemoveSlot(p.slotID) }
+	closeSlot := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, p.slotID)) }
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: p.onReload},
@@ -293,7 +294,7 @@ func SkillsBrowser(slotID string) kitex.Node {
 }
 
 var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	records := state.UseWorkspace(state.WorkspaceState.SelectSkills)
 	reload, onReload := useWorkspaceReload("skills", nil)
 	c := st.Client()
@@ -311,7 +312,7 @@ var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
 			st.AppendCommandOutput("/skills", "Failed to load workspace skills: "+err.Error())
 			return
 		}
-		st.SetWorkspaceSkills(items)
+		st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, items))
 	}, st, records == nil, c == nil)
 
 	return flight.Stack(flight.StackProps{

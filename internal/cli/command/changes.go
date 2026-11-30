@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -35,30 +36,30 @@ func (r *Registry) registerChangesCommands() {
 }
 
 func (r *Registry) handleChanges(_ []string) error {
-	sess := r.store.GetSession().Session
+	sess := r.ctrl.Session.Get().Session
 	if sess == nil || sess.ID == "" {
-		r.store.AppendCommandOutput("/changes", "No active session.")
+		r.ctrl.AppendCommandOutput("/changes", "No active session.")
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: ChangesBrowser,
-	})
+	}))
 
 	return nil
 }
 
 func (r *Registry) handleRevert(args []string) error {
-	sess := r.store.GetSession().Session
+	sess := r.ctrl.Session.Get().Session
 	if sess == nil || sess.ID == "" {
-		r.store.AppendCommandOutput("/revert", "No active session.")
+		r.ctrl.AppendCommandOutput("/revert", "No active session.")
 		return nil
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
-		r.store.AppendNotice("Client unavailable.")
+		r.ctrl.AppendNotice("Client unavailable.")
 		return nil
 	}
 
@@ -77,7 +78,7 @@ func (r *Registry) handleRevert(args []string) error {
 			EntryID: entryID,
 		})
 		if err != nil {
-			r.store.AppendError("Revert Error", err.Error())
+			r.ctrl.AppendError("Revert Error", err.Error())
 			return
 		}
 
@@ -89,7 +90,7 @@ func (r *Registry) handleRevert(args []string) error {
 		if entryID != "" {
 			cmdName += " " + entryID
 		}
-		r.store.AppendCommandOutput(cmdName, "Changes reverted.")
+		r.ctrl.AppendCommandOutput(cmdName, "Changes reverted.")
 	}()
 
 	return nil
@@ -158,7 +159,7 @@ type changeDiffProps struct {
 }
 
 var changeDiffViewer = kitex.FC("ChangeDiffViewer", func(props changeDiffProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
@@ -195,7 +196,7 @@ func ChangesBrowser(slotID string) kitex.Node {
 }
 
 var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sessID := state.UseSession(state.SessionState.SessionID)
 	c := st.Client()
 	changesQuery := queries.UseChanges(sessID)
@@ -208,17 +209,17 @@ var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node
 	kitex.UseEffect(func() {
 		switch {
 		case sessID == "":
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/changes", "No active session.")
 
 			return
 		case c == nil:
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 		case changesQuery.IsLoading || changesQuery.IsFetching:
 			return
 		case changesQuery.Error != nil:
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", changesQuery.Error.Error())
 		}
 	}, st, slotID, sessID, c, changesQuery.IsLoading, changesQuery.IsFetching, changesQuery.Error)
@@ -287,9 +288,9 @@ func newChangesListStyles(s *theme.Scheme) changesListStyles {
 
 var changesList = kitex.FC("ChangesList", func(props changesListProps) kitex.Node {
 	sheet := styles.Use(newChangesListStyles)
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
-	closeList := func() { st.RemoveSlot(props.slotID) }
+	closeList := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) }
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},

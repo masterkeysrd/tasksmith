@@ -15,9 +15,9 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -25,19 +25,19 @@ import (
 )
 
 func (r *Registry) registerSubagentCommands() {
-	r.store.SetSubagentOpener(func(subagentID string) {
-		r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.SetSubagentOpener(func(subagentID string) {
+		r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 			ID:   "subagent-viewer-" + subagentID,
 			Kind: state.SlotKindPicker,
 			Data: func(slotID string) kitex.Node {
 				return SubagentViewer(SubagentViewerProps{
 					SubagentID: subagentID,
 					OnClose: func() {
-						r.store.RemoveSlot(slotID)
+						r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 					},
 				})
 			},
-		})
+		}))
 	})
 	r.Register(Command{
 		Name:        "subagents",
@@ -49,10 +49,10 @@ func (r *Registry) registerSubagentCommands() {
 }
 
 func (r *Registry) handleSubagents(_ []string) error {
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: SubagentsBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -108,7 +108,7 @@ func SubagentViewer(props SubagentViewerProps) kitex.Node {
 }
 
 var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sheet := styles.Use(newSubagentViewerStyles)
 	liveSub := state.UseSession(kites.Select(state.SessionState.SubagentByID, props.SubagentID))
 
@@ -123,7 +123,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		sub = query.Data.Session
 	}
 
-	conv := kitex.UseMemo(func() *store.SubagentConversation {
+	conv := kitex.UseMemo(func() *controller.SubagentConversation {
 		return st.NewSubagentConversation(props.SubagentID)
 	}, st, props.SubagentID)
 
@@ -229,7 +229,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		}
 
 		if sub.WorkDir != "" {
-			mainSess := st.GetSession().Session
+			mainSess := st.Session.Get().Session
 			if mainSess != nil && mainSess.WorkDir != "" && sub.WorkDir != mainSess.WorkDir {
 				isWorktree = true
 			}
@@ -342,10 +342,14 @@ type emptySubagentsViewProps struct {
 }
 
 var emptySubagentsView = kitex.FC("EmptySubagentsView", func(props emptySubagentsViewProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a"}, Label: props.toggleLabel, Disabled: !props.hasAllSubagents, OnPress: props.onToggle},
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
+		{
+			Keys:    []string{"esc", "escape"},
+			Label:   "Close",
+			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
+		},
 	}, true)
 
 	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.emptyMsg, Bindings: bindings})
@@ -389,7 +393,7 @@ var subagentDetailView = kitex.FC("SubagentDetailView", func(id string) kitex.No
 })
 
 var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	scheme := theme.UseTheme()
 	allSubs := state.UseSubagents()
@@ -431,7 +435,7 @@ var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kit
 		})
 	}
 
-	mainSess := st.GetSession().Session
+	mainSess := st.Session.Get().Session
 
 	opts := make([]uicomponents.Option, len(visibleSubs))
 	for i, s := range visibleSubs {
@@ -508,7 +512,7 @@ var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kit
 		},
 	}
 	pickerProps.OnCancel = func() {
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 		st.AppendCommandOutput("/subagents", "Exited /subagents command")
 	}
 	pickerProps.ConfirmActions = map[string]components.ConfirmAction{

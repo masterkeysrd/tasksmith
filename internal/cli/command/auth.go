@@ -12,8 +12,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -38,7 +38,7 @@ func goAuthBackground(fn func()) {
 }
 
 func (r *Registry) registerAuthCommands() {
-	r.store.SetProviderAuthLauncher(func(provider string) { EnqueueProviderAuthFor(r.store, provider) })
+	r.ctrl.SetProviderAuthLauncher(func(provider string) { EnqueueProviderAuthFor(r.ctrl, provider) })
 	r.Register(Command{
 		Name:        "login",
 		Aliases:     []string{"auth", "signin"},
@@ -51,7 +51,7 @@ func (r *Registry) registerAuthCommands() {
 
 func (r *Registry) handleLogin(args []string) error {
 	provider := strings.TrimSpace(strings.Join(args, " "))
-	EnqueueProviderAuthFor(r.store, provider)
+	EnqueueProviderAuthFor(r.ctrl, provider)
 
 	return nil
 }
@@ -66,7 +66,7 @@ func (r *Registry) completeOAuthProviders(
 		return nil, err
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
 		return nil, nil
 	}
@@ -93,16 +93,16 @@ func (r *Registry) completeOAuthProviders(
 
 // EnqueueProviderAuthFor opens the sign-in screen for one provider. An empty name
 // lets the daemon resolve the sole OAuth preset.
-func EnqueueProviderAuthFor(st *store.Store, provider string) {
-	st.EnqueueSlot(state.SlotItem{
-		Kind: state.SlotKindPicker,
+func EnqueueProviderAuthFor(st *controller.Controller, provider string) {
+	st.Slot.Update(kites.Bind((*uistate.SlotState).Enqueue, uistate.SlotItem{
+		Kind: uistate.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return providerAuthView.Props(providerAuthViewProps{
 				slotID:   slotID,
 				provider: provider,
 			})
 		},
-	})
+	}))
 }
 
 // providerAuthState is the observable state of one provider sign-in.
@@ -116,7 +116,7 @@ type providerAuthState struct {
 }
 
 type providerAuthFlow struct {
-	store *store.Store
+	store *controller.Controller
 	state *kites.Store[providerAuthState]
 	stop  context.CancelFunc
 }
@@ -144,7 +144,11 @@ func readProviderAuth(state *kites.Store[providerAuthState]) providerAuthState {
 // progress on a tracked background goroutine. Cancelling the flow only stops
 // this client from reporting: the daemon holds its callback open on a timer of
 // its own, so finishing in the browser still completes the login.
-func startProviderAuthFlow(st *store.Store, provider string, state *kites.Store[providerAuthState]) *providerAuthFlow {
+func startProviderAuthFlow(
+	st *controller.Controller,
+	provider string,
+	state *kites.Store[providerAuthState],
+) *providerAuthFlow {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	flow := &providerAuthFlow{store: st, state: state, stop: cancel}
@@ -190,7 +194,7 @@ type providerAuthOutcome struct {
 
 // soleOAuthProvider resolves an unnamed /login to the only OAuth-capable preset
 // the daemon reports; anything else needs the user to name one.
-func soleOAuthProvider(st *store.Store, ctx context.Context) (string, error) {
+func soleOAuthProvider(st *controller.Controller, ctx context.Context) (string, error) {
 	c := st.Client()
 	if c == nil {
 		return "", errors.New("no daemon connection; cannot sign in")
@@ -225,7 +229,7 @@ func soleOAuthProvider(st *store.Store, ctx context.Context) (string, error) {
 // open. The daemon parks the flow for its own callback, so this returns as soon
 // as there is a URL rather than waiting for the user. An empty provider is
 // resolved to the sole OAuth preset when exactly one exists.
-func providerAuthStart(st *store.Store, ctx context.Context, provider string) providerAuthOutcome {
+func providerAuthStart(st *controller.Controller, ctx context.Context, provider string) providerAuthOutcome {
 	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{message: "No daemon connection; cannot sign in", settled: true, failed: true}
@@ -309,7 +313,7 @@ func (f *providerAuthFlow) watch(ctx context.Context) {
 }
 
 // providerAuthCheck reads the daemon's view of the flow currently in progress.
-func providerAuthCheck(st *store.Store, ctx context.Context, provider string) providerAuthOutcome {
+func providerAuthCheck(st *controller.Controller, ctx context.Context, provider string) providerAuthOutcome {
 	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{
@@ -345,7 +349,11 @@ func providerAuthResult(resp *api.ProviderAuthResponse) providerAuthOutcome {
 
 // providerAuthSubmit hands a pasted redirect URL to the daemon, which exchanges
 // the code synchronously and answers with the final status.
-func providerAuthSubmit(st *store.Store, ctx context.Context, provider, callbackURL string) providerAuthOutcome {
+func providerAuthSubmit(
+	st *controller.Controller,
+	ctx context.Context,
+	provider, callbackURL string,
+) providerAuthOutcome {
 	c := st.Client()
 	if c == nil {
 		return providerAuthOutcome{
@@ -456,7 +464,7 @@ type providerAuthViewProps struct {
 // when no browser appeared, and a field to paste the redirect back when the
 // browser could not reach the daemon's callback listener.
 var providerAuthView = kitex.FC("ProviderAuthView", func(props providerAuthViewProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	reported, setReported := kitex.UseState(false)
 
 	authStore := kitex.UseMemo(newProviderAuthStore)
@@ -507,7 +515,7 @@ var providerAuthView = kitex.FC("ProviderAuthView", func(props providerAuthViewP
 				st.AppendCommandOutput("/login", message)
 			}
 		}
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.slotID))
 	}, st, state.settled, state.report)
 
 	closeView := func() {
@@ -528,7 +536,7 @@ var providerAuthView = kitex.FC("ProviderAuthView", func(props providerAuthViewP
 					"so finishing in the browser still signs you in.",
 			)
 		}
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.slotID))
 	}
 
 	title := "Signing in"

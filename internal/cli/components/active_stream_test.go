@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
@@ -23,8 +24,8 @@ func TestActiveStreamNilWhenIdle(t *testing.T) {
 func TestActiveStreamStreamingAndHint(t *testing.T) {
 	st := testStore(t)
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected DefaultHint initially, got %q", st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected DefaultHint initially, got %q", st.App.Get().Hint)
 	}
 
 	render := renderComponent(t, st, 80)
@@ -32,8 +33,8 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	// Rendering with nothing in flight leaves the default hint alone.
 	render(ActiveStream())
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected DefaultHint while stream idle, got %q", st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected DefaultHint while stream idle, got %q", st.App.Get().Hint)
 	}
 
 	// Trigger streaming prompt via chunk event
@@ -53,8 +54,8 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	// the store hint.
 	txt := render(ActiveStream())
 
-	if st.GetApp().Hint != "streaming • esc to cancel" {
-		t.Fatalf("expected streaming hint, got %q", st.GetApp().Hint)
+	if st.App.Get().Hint != "streaming • esc to cancel" {
+		t.Fatalf("expected streaming hint, got %q", st.App.Get().Hint)
 	}
 
 	if !strings.Contains(txt, "Explain goroutines") {
@@ -72,8 +73,8 @@ func TestActiveStreamStreamingAndHint(t *testing.T) {
 	})
 	render(ActiveStream())
 
-	if st.GetApp().Hint != state.DefaultHint {
-		t.Fatalf("expected DefaultHint restored after streaming reset, got %q", st.GetApp().Hint)
+	if st.App.Get().Hint != state.DefaultHint {
+		t.Fatalf("expected DefaultHint restored after streaming reset, got %q", st.App.Get().Hint)
 	}
 }
 
@@ -386,18 +387,18 @@ func TestActiveStreamHintWording(t *testing.T) {
 	})
 	render(ActiveStream())
 
-	if got := st.GetApp().Hint; got != "streaming • esc to cancel" {
+	if got := st.App.Get().Hint; got != "streaming • esc to cancel" {
 		t.Fatalf("expected streaming hint, got %q", got)
 	}
 
 	st.ResetStream()
-	st.UpsertSubagent(api.Session{
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
 		ID:       "sub-1",
 		ParentID: "sess-1",
 		Title:    "/commit",
 		Status:   api.StatusThinking,
 		Config:   api.SessionConfig{Agent: "main"},
-	})
+	}))
 	st.ApplyEvent(api.Event{
 		Type: api.EventEntryAdded,
 		Payload: api.EntryAddedEvent{
@@ -416,7 +417,7 @@ func TestActiveStreamHintWording(t *testing.T) {
 	})
 	render(ActiveStream())
 
-	if got := st.GetApp().Hint; got != "subagent running • esc to cancel" {
+	if got := st.App.Get().Hint; got != "subagent running • esc to cancel" {
 		t.Fatalf("expected delegated hint, got %q", got)
 	}
 }
@@ -429,14 +430,14 @@ func TestActiveStreamDelegatedSpinnerLabel(t *testing.T) {
 
 	render := renderComponent(t, st, 100)
 
-	st.UpsertSubagent(api.Session{
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
 		ID:       "sub-1",
 		ParentID: "sess-1",
 		Title:    "/commit",
 		Status:   api.StatusThinking,
 		Activity: "Staging changes",
 		Config:   api.SessionConfig{Agent: "main"},
-	})
+	}))
 
 	st.ApplyEvent(api.Event{
 		Type: api.EventEntryAdded,

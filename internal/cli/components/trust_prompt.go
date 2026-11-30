@@ -9,7 +9,9 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
+
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -37,7 +39,7 @@ func inlineTrustPrompt(status api.WorkspaceStatus) kitex.Node {
 }
 
 var inlineTrustPromptFC = kitex.FC("InlineTrustPrompt", func(status api.WorkspaceStatus) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sheet := styles.UseCommon()
 	failure, setFailure := kitex.UseState("")
 
@@ -55,9 +57,9 @@ var inlineTrustPromptFC = kitex.FC("InlineTrustPrompt", func(status api.Workspac
 						setFailure("Could not trust workspace: " + err.Error())
 					}
 				case TrustDecisionRestricted:
-					st.DismissWorkspaceTrust()
+					st.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
 				case TrustDecisionExit:
-					st.RequestExit()
+					st.App.Update((*uistate.AppState).RequestExit)
 				}
 			},
 		}),

@@ -7,20 +7,20 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 type sessionsKey struct{}
 
 func UseSessions() wind.Result[[]api.Session] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	return useClientQuery(c, sessionsKey{}, true, c.ListSessions)
 }
 
 type RenameSession struct{ ID, Title string }
 
 func UseRenameSession() wind.MutationResult[RenameSession] {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 
 	return useMutation(c, func(ctx context.Context, p RenameSession) (*api.Session, error) {
@@ -29,7 +29,7 @@ func UseRenameSession() wind.MutationResult[RenameSession] {
 		OnSuccess: func(s *api.Session, v RenameSession, mc wind.MutationContext) {
 			mc.Client.InvalidateQueries(sessionsKey{})
 
-			if active := st.GetSession().Session; active != nil && active.ID == v.ID {
+			if active := st.Session.Get().Session; active != nil && active.ID == v.ID {
 				st.SetSession(s)
 			}
 		},
@@ -40,7 +40,7 @@ func UseRenameSession() wind.MutationResult[RenameSession] {
 }
 
 func UseDeleteSession() wind.MutationResult[string] {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 
 	return useMutation(
@@ -50,7 +50,7 @@ func UseDeleteSession() wind.MutationResult[string] {
 			OnSuccess: func(_ any, id string, mc wind.MutationContext) {
 				mc.Client.InvalidateQueries(sessionsKey{})
 
-				if active := st.GetSession().Session; active != nil && active.ID == id {
+				if active := st.Session.Get().Session; active != nil && active.ID == id {
 					st.NewDraftSession("")
 				}
 			},
@@ -70,7 +70,7 @@ type SubagentDetail struct {
 }
 
 func UseSubagentDetail(id string) wind.Result[SubagentDetail] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useClientQuery(c, subagentTimelineKey{id}, id != "", func(ctx context.Context) (SubagentDetail, error) {
 		loaded, err := c.GetSession(ctx, id)
@@ -93,7 +93,7 @@ type changeDiffKey struct{ sessionID, path string }
 type changesListKey struct{ sessionID string }
 
 func UseChangeDiff(id, path string) wind.Result[string] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useClientQuery(
 		c,
@@ -104,7 +104,7 @@ func UseChangeDiff(id, path string) wind.Result[string] {
 }
 
 func UseChanges(id string) wind.Result[[]api.FileChange] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useClientQuery(
 		c,
@@ -115,7 +115,7 @@ func UseChanges(id string) wind.Result[[]api.FileChange] {
 }
 
 func UseRevertChange(id string, done func(error)) wind.MutationResult[string] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useMutation(c, func(ctx context.Context, path string) (struct{}, error) {
 		return struct{}{}, c.Revert(ctx, id, api.RevertRequest{Path: path})
@@ -125,7 +125,7 @@ func UseRevertChange(id string, done func(error)) wind.MutationResult[string] {
 type taskOutputKey struct{ taskID string }
 
 func UseTaskOutput(id string) wind.StreamResult[string] {
-	st := store.Use()
+	st := controller.Use()
 
 	return wind.UseStream(taskOutputKey{id}, wind.Stream[string, string]{
 		Enabled: wind.Some(st.Client() != nil && id != ""),

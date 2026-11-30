@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -36,7 +36,7 @@ func TestPermissionPromptRendering(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 			},
 		})
 	})
-	inst1, _ := trail.New(store.Provider(st, app1()), trail.WithBackend(b))
+	inst1, _ := trail.New(controller.Provider(st, app1()), trail.WithBackend(b))
 	inst1.Frame()
 	inst1.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'y', Text: "y"}})
 
@@ -182,7 +182,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 			},
 		})
 	})
-	inst2, _ := trail.New(store.Provider(st, app2()), trail.WithBackend(b2))
+	inst2, _ := trail.New(controller.Provider(st, app2()), trail.WithBackend(b2))
 	inst2.Frame()
 	// Tab to project
 	inst2.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: key.KeyTab}})
@@ -211,7 +211,7 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 			},
 		})
 	})
-	inst3, _ := trail.New(store.Provider(st, app3()), trail.WithBackend(b3))
+	inst3, _ := trail.New(controller.Provider(st, app3()), trail.WithBackend(b3))
 	inst3.Frame()
 	inst3.Engine().ProcessRawEvent(&backend.RawKeyEvent{Key: key.Key{Code: 'n', Text: "n"}})
 
@@ -256,7 +256,7 @@ func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 				}
 			}
 
-			app := testutils.NewApp(t, store.Provider(st, PermissionPrompt(props)), 100, 24)
+			app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt(props)), 100, 24)
 			if out := app.Text(); strings.Contains(out, "Yes, and switch to accept_edits") != tt.enabled {
 				t.Errorf("want accept edits option present=%t, got:\n%s", tt.enabled, out)
 			}
@@ -298,7 +298,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 			},
 		})
 	})
-	inst1, _ := trail.New(store.Provider(st, app1()), trail.WithBackend(b))
+	inst1, _ := trail.New(controller.Provider(st, app1()), trail.WithBackend(b))
 	inst1.Frame()
 
 	// Down from row 0 to row 1 (pattern 1)
@@ -326,7 +326,7 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 			},
 		})
 	})
-	inst2, _ := trail.New(store.Provider(st, app2()), trail.WithBackend(b2))
+	inst2, _ := trail.New(controller.Provider(st, app2()), trail.WithBackend(b2))
 	inst2.Frame()
 
 	// Down 3 times to Deny row (row 3)
@@ -363,7 +363,7 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 			Request: req,
 		})
 	})
-	inst, _ := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, _ := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	inst.Frame()
 
 	// Initially feedback mode is closed
@@ -418,7 +418,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -439,7 +439,7 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 		})
 	})
 
-	inst2, err := trail.New(store.Provider(st, app2()), trail.WithBackend(b2))
+	inst2, err := trail.New(controller.Provider(st, app2()), trail.WithBackend(b2))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -455,7 +455,7 @@ func TestPermissionPromptShowsExactGrant(t *testing.T) {
 	st := testStore(t)
 
 	pattern := "read(" + strings.Repeat("long-directory/", 8) + "specific-file)"
-	app := testutils.NewApp(t, store.Provider(st, PermissionPrompt(PermissionPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt(PermissionPromptProps{
 		Request: api.PermissionRequest{GrantPatterns: []string{pattern}},
 	})), 170, 24)
 	app.Press(key.Key{Code: key.KeyDown})
@@ -510,7 +510,7 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 		})
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

@@ -9,14 +9,15 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -61,7 +62,7 @@ func sandboxResponse() api.SandboxResponse {
 	}
 }
 
-func newSandboxFixture(t *testing.T, st *store.Store) *sandboxFixture {
+func newSandboxFixture(t *testing.T, st *controller.Controller) *sandboxFixture {
 	t.Helper()
 	f := &sandboxFixture{response: sandboxResponse()}
 
@@ -73,7 +74,7 @@ func newSandboxFixture(t *testing.T, st *store.Store) *sandboxFixture {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	st.InitSession(context.Background(), c, store.InitSessionOptions{})
+	st.InitSession(context.Background(), c, controller.InitSessionOptions{})
 
 	return f
 }
@@ -136,13 +137,13 @@ func sandboxJSONResponse(status int, v any) (*http.Response, error) {
 
 // renderSandboxBrowser mounts the view in a running trail loop behind a wind
 // provider, so the async query resolves and repaints on its own.
-func renderSandboxBrowser(t *testing.T, st *store.Store, slotID string) *testutils.App {
+func renderSandboxBrowser(t *testing.T, st *controller.Controller, slotID string) *testutils.App {
 	t.Helper()
 	view := kitex.FC("SandboxTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxBrowser(slotID)
 	})
 	app := testutils.StartApp(t,
-		store.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
+		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
 		100, 30,
 	)
 	t.Cleanup(app.Stop)
@@ -183,7 +184,7 @@ func TestSandboxCommandEnqueuesSlot(t *testing.T) {
 		t.Fatalf("Execute /sandbox: %v", err)
 	}
 
-	st := uiStore.GetSlot()
+	st := uiStore.Slot.Get()
 	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -285,7 +286,12 @@ func TestSandboxBrowserView(t *testing.T) {
 
 	f := newSandboxFixture(t, st)
 
-	st.EnqueueSlot(state.SlotItem{ID: "slot-sandbox", Kind: state.SlotKindPicker, Data: SandboxBrowser})
+	st.Slot.Update(
+		kites.Bind(
+			(*state.SlotState).Enqueue,
+			state.SlotItem{ID: "slot-sandbox", Kind: state.SlotKindPicker, Data: SandboxBrowser},
+		),
+	)
 	app := renderSandboxBrowser(t, st, "slot-sandbox")
 
 	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "scope: [Project] · Global") })
@@ -345,9 +351,9 @@ func TestSandboxBrowserView(t *testing.T) {
 
 	// Escape dismisses the slot and leaves a transcript line behind.
 	app.Press(key.Key{Code: key.KeyEscape})
-	app.WaitFor(func(string) bool { return st.GetSlot().Active == nil })
+	app.WaitFor(func(string) bool { return st.Slot.Get().Active == nil })
 
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	if len(items) == 0 {
 		t.Fatal("expected transcript output after exiting /sandbox")
 	}

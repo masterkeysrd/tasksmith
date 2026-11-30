@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -28,7 +28,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 
 	// Without FilterSafeKeys, "s" fires the bound action and never types.
 	unsafe := testutils.NewEnv(t, 90, 24)
-	unsafe.Render(store.Provider(st, Picker(PickerProps{
+	unsafe.Render(controller.Provider(st, Picker(PickerProps{
 		Title:      "Unsafe",
 		Filterable: true,
 		Options:    options,
@@ -54,7 +54,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 	press := func(code rune, text string, mod key.Mod) string {
 		return env.Press(key.Key{Code: code, Text: text, Mod: mod})
 	}
-	env.Render(store.Provider(st, Picker(PickerProps{
+	env.Render(controller.Provider(st, Picker(PickerProps{
 		Title:          "Safe",
 		Filterable:     true,
 		FilterSafeKeys: true,
@@ -94,7 +94,7 @@ func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 90, 24)
-	env.Render(store.Provider(st, Picker(PickerProps{
+	env.Render(controller.Provider(st, Picker(PickerProps{
 		Title: "Form",
 		Options: []uicomponents.Option{
 			{Value: "name", Label: "Name", Description: "prov"},

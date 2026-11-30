@@ -9,18 +9,20 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderNode(t *testing.T, st *store.Store, node kitex.Node) string {
+func renderNode(t *testing.T, st *controller.Controller, node kitex.Node) string {
 	t.Helper()
-	return testutils.Render(t, store.Provider(st, node), 100, 24)
+	return testutils.Render(t, controller.Provider(st, node), 100, 24)
 }
 
 func TestTasksBrowserEmptyAndToggle(t *testing.T) {
@@ -33,13 +35,13 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 	}
 
 	// 2. When only completed tasks exist (none running)
-	st.UpsertTask(api.Task{
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, api.Task{
 		ID:         "t-1",
 		Command:    "make build",
 		Status:     api.TaskStatusCompleted,
 		StartedAt:  time.Now(),
 		FinishedAt: time.Now(),
-	})
+	}))
 
 	got = renderNode(t, st, TasksBrowser("slot-1"))
 	if !strings.Contains(got, "No running background tasks.") {
@@ -47,13 +49,13 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 	}
 
 	// 3. When running task exists
-	st.UpsertTask(api.Task{
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, api.Task{
 		ID:        "t-2",
 		Title:     "Dev Server",
 		Command:   "go run main.go",
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now(),
-	})
+	}))
 
 	got = renderNode(t, st, TasksBrowser("slot-1"))
 	if !strings.Contains(got, "Dev Server") || !strings.Contains(got, "go run main.go") {
@@ -64,26 +66,26 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	st := testStore(t)
 
-	st.UpsertTask(api.Task{
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, api.Task{
 		ID:         "t-1",
 		Command:    "make build",
 		Status:     api.TaskStatusCompleted,
 		StartedAt:  time.Now(),
 		FinishedAt: time.Now(),
-	})
-	st.UpsertTask(api.Task{
+	}))
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, api.Task{
 		ID:        "t-2",
 		Command:   "npm run dev",
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now(),
-	})
+	}))
 
 	b := mock.New(100, 24)
 	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
 		return TasksBrowser("slot-1")
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -144,7 +146,7 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 		FinishedAt: time.Now(),
 	}
 
-	inst := testutils.NewApp(t, store.Provider(st, taskOutputViewer.Props(taskOutputProps{task: task})), 100, 24)
+	inst := testutils.NewApp(t, controller.Provider(st, taskOutputViewer.Props(taskOutputProps{task: task})), 100, 24)
 	b := inst.Backend
 
 	out := testutils.SurfaceTextKeepBlanks(b)
@@ -190,12 +192,12 @@ func TestTaskOutputViewerEmptyStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 	st.SetClient(c)
 	st.SetSession(&api.Session{ID: "session"})
 	viewer := taskOutputViewer.Props(taskOutputProps{task: api.Task{ID: "empty"}})
-	app := testutils.NewApp(t, store.Provider(st, viewer), 100, 24)
+	app := testutils.NewApp(t, controller.Provider(st, viewer), 100, 24)
 
 	if out := app.Text(); !strings.Contains(out, "Waiting for output...") {
 		t.Fatalf("expected waiting for output before EOF: %s", out)
@@ -215,9 +217,9 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now(),
 	}
-	st.UpsertTask(task)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task))
 
-	inst := testutils.NewApp(t, store.Provider(st, TasksBrowser("slot-1")), 100, 24)
+	inst := testutils.NewApp(t, controller.Provider(st, TasksBrowser("slot-1")), 100, 24)
 	b := inst.Backend
 
 	press := func(k key.Key) string {
@@ -242,7 +244,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	// Task completes in the background (visibleTasks becomes empty since showAll is false)
 	task.Status = api.TaskStatusCompleted
 	task.FinishedAt = time.Now()
-	st.UpsertTask(task)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task))
 	inst.Frame()
 
 	out = testutils.SurfaceTextKeepBlanks(b)

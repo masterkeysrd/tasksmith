@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"cmp"
@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -20,20 +21,20 @@ import (
 // Send sends a user prompt message to the active session. If no session exists yet,
 // one is created lazily.
 // Send sends a prompt to the active session, creating one lazily if needed.
-func (s *Store) Send(text string, attachments ...api.Attachment) {
+func (s *Controller) Send(text string, attachments ...api.Attachment) {
 	s.SendWithUserText(text, text, attachments...)
 }
 
 // SendWithUserText sends text to the active session while scanning only userText
 // (rather than any server-rendered prompt or MCP resource body in text) for
 // structured @-mention reconciliation and 3.4 fallback lookup.
-func (s *Store) SendWithUserText(text, userText string, attachments ...api.Attachment) {
+func (s *Controller) SendWithUserText(text, userText string, attachments ...api.Attachment) {
 	s.sendWithUserText(text, userText, "", attachments...)
 }
 
 // SetModeAndSend switches the session permission mode synchronously (canceling
 // any pending mode debounce) and immediately submits text as a turn in that mode.
-func (s *Store) SetModeAndSend(mode api.PermissionMode, text string, attachments ...api.Attachment) {
+func (s *Controller) SetModeAndSend(mode api.PermissionMode, text string, attachments ...api.Attachment) {
 	if mode == "" {
 		mode = api.ModeDefault
 	}
@@ -41,14 +42,14 @@ func (s *Store) SetModeAndSend(mode api.PermissionMode, text string, attachments
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Mode = mode
 		return state
 	})
 	s.sendWithUserText(text, text, mode, attachments...)
 }
 
-func (s *Store) sendWithUserText(
+func (s *Controller) sendWithUserText(
 	text, userText string,
 	modeOverride api.PermissionMode,
 	attachments ...api.Attachment,
@@ -72,7 +73,7 @@ func (s *Store) sendWithUserText(
 	msgID := uuid.Must(uuid.NewV7()).String()
 	s.conversation.addPendingUser(msgID, text, reconciled)
 
-	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
 		status == uistate.DaemonRestarting {
 		s.conversation.cancelPendingUser(
 			msgID,
@@ -118,7 +119,7 @@ func (s *Store) sendWithUserText(
 			if updated != nil {
 				sess = updated
 			}
-			s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+			s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 				if state.Session != nil && state.Session.ID == sess.ID {
 					state.Session.Config.Mode = modeOverride
 				}
@@ -178,7 +179,7 @@ func (s *Store) sendWithUserText(
 
 // SendCommand executes a direct user shell command (!) in the active session sandbox
 // without triggering an LLM turn. If no session exists yet, one is created lazily.
-func (s *Store) SendCommand(cmd string) {
+func (s *Controller) SendCommand(cmd string) {
 	trimmed := strings.TrimSpace(cmd)
 	if trimmed == "" {
 		return
@@ -189,7 +190,7 @@ func (s *Store) SendCommand(cmd string) {
 	msgID := uuid.Must(uuid.NewV7()).String()
 	s.conversation.addPendingCommand(msgID, trimmed)
 
-	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
 		status == uistate.DaemonRestarting {
 		s.conversation.cancelPendingUser(
 			msgID,
@@ -226,15 +227,15 @@ func (s *Store) SendCommand(cmd string) {
 }
 
 // SendCompact triggers manual context compaction for the active session.
-func (s *Store) SendCompact(focus string) {
-	if status := s.GetApp().DaemonStatus; status == uistate.DaemonDisconnected ||
+func (s *Controller) SendCompact(focus string) {
+	if status := s.App.Get().DaemonStatus; status == uistate.DaemonDisconnected ||
 		status == uistate.DaemonRestarting {
 		s.AppendError("Error", "daemon is not running (run /daemon start or /daemon restart)")
 		return
 	}
 
 	s.sessMu.Lock()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	c := s.activeClient
 	lc := s.ensureLifecycleLocked()
 	s.sessMu.Unlock()
@@ -264,14 +265,14 @@ func (s *Store) SendCompact(focus string) {
 }
 
 // Cancel aborts the active turn if streaming.
-func (s *Store) Cancel() {
-	if !s.GetStream().Streaming {
+func (s *Controller) Cancel() {
+	if !s.FlushStreamSnapshot().Streaming {
 		return
 	}
 	s.sessMu.Lock()
 	c := s.activeClient
 	lc := s.ensureLifecycleLocked()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
@@ -287,10 +288,10 @@ func (s *Store) Cancel() {
 	})
 }
 
-func (s *Store) SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done func(error)) {
+func (s *Controller) SubmitQuestion(req api.QuestionRequest, response api.QuestionResponse, done func(error)) {
 	s.sessMu.Lock()
 	c, lc := s.activeClient, s.ensureLifecycleLocked()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" || req.ID == "" {
@@ -320,10 +321,10 @@ func (s *Store) SubmitQuestion(req api.QuestionRequest, response api.QuestionRes
 }
 
 // SubmitPlanReview submits a user approval or keep-planning decision for a pending plan review.
-func (s *Store) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
+func (s *Controller) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanReviewDecision, done func(error)) {
 	s.sessMu.Lock()
 	c, lc := s.activeClient, s.ensureLifecycleLocked()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" || req.ID == "" {
@@ -353,20 +354,20 @@ func (s *Store) SubmitPlanReview(req api.PlanReviewRequest, decision api.PlanRev
 }
 
 // DecidePermission submits a user decision on a pending permission request.
-func (s *Store) DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
+func (s *Controller) DecidePermission(req api.PermissionRequest, dec api.PermissionDecision) {
 	if req.ID == "" {
 		return
 	}
 	dec.RequestID = req.ID
 	dec.ToolCallID = req.ToolCallID
 
-	s.RemoveSlot("perm-" + req.ID)
+	s.Slot.Update(kites.Bind((*uistate.SlotState).Remove, "perm-"+req.ID))
 	s.conversation.removePermission(req.ID)
 
 	s.sessMu.Lock()
 	c := s.activeClient
 	lc := s.ensureLifecycleLocked()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if c == nil || sess == nil || sess.ID == "" {
@@ -382,9 +383,9 @@ func (s *Store) DecidePermission(req api.PermissionRequest, dec api.PermissionDe
 	})
 }
 
-func (s *Store) ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
+func (s *Controller) ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
 	s.sessMu.Lock()
-	c, lc, sess := s.activeClient, s.ensureLifecycleLocked(), s.GetSession().Session
+	c, lc, sess := s.activeClient, s.ensureLifecycleLocked(), s.Session.Get().Session
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
@@ -397,7 +398,11 @@ func (s *Store) ApprovePermissionAndAcceptEdits(req api.PermissionRequest) {
 	})
 }
 
-func (s *Store) approvePermissionAndAcceptEdits(ctx context.Context, c *client.Client, sessionID, requestID string) {
+func (s *Controller) approvePermissionAndAcceptEdits(
+	ctx context.Context,
+	c *client.Client,
+	sessionID, requestID string,
+) {
 	updated, err := c.UpdateSession(ctx, sessionID, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Mode: api.ModeAcceptEdits},
 	})
@@ -434,14 +439,14 @@ type stagedMediaItem struct {
 
 const maxStagedMediaBytes = 64 << 20
 
-func (s *Store) StagedClipboardBytes() int {
+func (s *Controller) StagedClipboardBytes() int {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
 	return s.stagedClipboardBytesLocked()
 }
 
-func (s *Store) stagedClipboardBytesLocked() int {
+func (s *Controller) stagedClipboardBytesLocked() int {
 	total := 0
 	for _, item := range s.stagedMedia {
 		total += len(item.Data)
@@ -453,7 +458,11 @@ func (s *Store) stagedClipboardBytesLocked() int {
 // StageClipboardMedia buffers pasted media bytes in memory until the turn is
 // submitted (avoiding orphaned session creation or disk writes on canceled
 // drafts) and returns the corresponding Attachment descriptor.
-func (s *Store) StageClipboardMedia(ref string, data []byte, mimeType, displayName string) (api.Attachment, error) {
+func (s *Controller) StageClipboardMedia(
+	ref string,
+	data []byte,
+	mimeType, displayName string,
+) (api.Attachment, error) {
 	sha := hash.SHA256Hex(data)
 
 	s.sessMu.Lock()
@@ -485,7 +494,7 @@ func (s *Store) StageClipboardMedia(ref string, data []byte, mimeType, displayNa
 	}, nil
 }
 
-func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
+func (s *Controller) RetainClipboardMedia(attachments []api.Attachment) func() {
 	s.sessMu.Lock()
 	var held []string
 
@@ -505,7 +514,7 @@ func (s *Store) RetainClipboardMedia(attachments []api.Attachment) func() {
 	})
 }
 
-func (s *Store) ReleaseClipboardMedia(sha string) {
+func (s *Controller) ReleaseClipboardMedia(sha string) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
@@ -519,7 +528,7 @@ func (s *Store) ReleaseClipboardMedia(sha string) {
 	}
 }
 
-func (s *Store) readStagedMedia(sha string) (stagedMediaItem, bool) {
+func (s *Controller) readStagedMedia(sha string) (stagedMediaItem, bool) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	item, ok := s.stagedMedia[sha]

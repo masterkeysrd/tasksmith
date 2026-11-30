@@ -12,6 +12,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
+var StatusLineCtx = kites.NewContext(StatusLineState{Config: defaultStatusLine(false)})
+
+func NewStatusLine() *kites.Store[StatusLineState] {
+	return kites.Create(StatusLineCtx.Default().Initial())
+}
+
 type StatusLineSegmentID string
 
 const (
@@ -40,8 +46,8 @@ type StatusLineConfig struct {
 }
 
 type StatusLineState struct {
-	cfg     StatusLineConfig
-	dropped []string
+	Config  StatusLineConfig
+	Dropped []string
 }
 
 func defaultStatusLine(compact bool) StatusLineConfig {
@@ -89,7 +95,15 @@ func ValidateStatusLineConfig(cfg StatusLineConfig) (StatusLineConfig, []string)
 	return cleaned, dropped
 }
 
-func (s *Stores) LoadStatusLine() {
+func UseStatusLine() StatusLineConfig {
+	return kites.UseContext(StatusLineCtx, func(s StatusLineState) StatusLineConfig { return s.Config })
+}
+
+func (state *StatusLineState) apply(next StatusLineState) {
+	*state = next
+}
+
+func LoadStatusLine(store *kites.Store[StatusLineState]) {
 	path, err := statusLineConfigPath()
 	if err != nil {
 		return
@@ -102,23 +116,16 @@ func (s *Stores) LoadStatusLine() {
 
 	var raw StatusLineConfig
 	if err := json.Unmarshal(data, &raw); err != nil {
-		s.StatusLine.Update(func(state *StatusLineState) {
-			state.dropped = []string{fmt.Sprintf("statusline.json: %v", err)}
+		store.Update(func(state *StatusLineState) {
+			state.Dropped = []string{fmt.Sprintf("statusline.json: %v", err)}
 		})
 
 		return
 	}
-	_, _ = s.ApplyStatusLine(raw)
+	_, _ = ApplyStatusLine(store, raw)
 }
 
-func (s *Stores) ApplyStatusLine(cfg StatusLineConfig) ([]string, error) {
-	cleaned, dropped := ValidateStatusLineConfig(cfg)
-	s.StatusLine.Update(kites.Bind((*StatusLineState).apply, StatusLineState{cfg: cleaned, dropped: dropped}))
-
-	return dropped, nil
-}
-
-func (s *Stores) SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
+func SaveStatusLine(store *kites.Store[StatusLineState], cfg StatusLineConfig) ([]string, error) {
 	cleaned, dropped := ValidateStatusLineConfig(cfg)
 
 	path, err := statusLineConfigPath()
@@ -138,23 +145,14 @@ func (s *Stores) SaveStatusLine(cfg StatusLineConfig) ([]string, error) {
 	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
 		return dropped, err
 	}
-	s.StatusLine.Update(kites.Bind((*StatusLineState).apply, StatusLineState{cfg: cleaned, dropped: dropped}))
+	store.Update(kites.Bind((*StatusLineState).apply, StatusLineState{Config: cleaned, Dropped: dropped}))
 
 	return dropped, nil
 }
 
-func (s *Stores) GetStatusLine() StatusLineConfig {
-	return s.StatusLine.Get().cfg
-}
+func ApplyStatusLine(store *kites.Store[StatusLineState], cfg StatusLineConfig) ([]string, error) {
+	cleaned, dropped := ValidateStatusLineConfig(cfg)
+	store.Update(kites.Bind((*StatusLineState).apply, StatusLineState{Config: cleaned, Dropped: dropped}))
 
-func (s *Stores) GetStatusLineDropped() []string {
-	return s.StatusLine.Get().dropped
-}
-
-func UseStatusLine() StatusLineConfig {
-	return kites.UseContext(StatusLineCtx, func(s StatusLineState) StatusLineConfig { return s.cfg })
-}
-
-func (state *StatusLineState) apply(next StatusLineState) {
-	*state = next
+	return dropped, nil
 }

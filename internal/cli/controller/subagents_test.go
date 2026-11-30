@@ -1,16 +1,18 @@
-package store
+package controller
 
 import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestSubagentsStoreSelectors(t *testing.T) {
 	st := testStore(t)
 
-	if subs := st.GetSubagents(); subs != nil {
+	if subs := st.Session.Get().Subagents; subs != nil {
 		t.Fatalf("expected nil subagents initially, got %v", subs)
 	}
 
@@ -36,31 +38,31 @@ func TestSubagentsStoreSelectors(t *testing.T) {
 		},
 	}
 
-	st.UpsertSubagent(sub1)
-	st.UpsertSubagent(sub2)
-	st.UpsertSubagent(sub3)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, sub1))
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, sub2))
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, sub3))
 
-	all := st.GetSubagents()
+	all := st.Session.Get().Subagents
 	if len(all) != 3 {
 		t.Fatalf("expected 3 subagents, got %d", len(all))
 	}
 
-	running := st.GetRunningSubagents()
+	running := st.Session.Get().RunningSubagents()
 	if len(running) != 2 {
 		t.Fatalf("expected 2 running subagents (executing and waiting), got %d", len(running))
 	}
 
-	waiting := st.GetWaitingSubagents()
+	waiting := st.Session.Get().WaitingSubagents()
 	if len(waiting) != 1 || waiting[0].ID != "sub-3" {
 		t.Fatalf("expected sub-3 waiting, got %v", waiting)
 	}
 
 	// Update sub1 to running
 	sub1.Status = api.StatusThinking
-	st.UpsertSubagent(sub1)
+	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, sub1))
 
-	if len(st.GetRunningSubagents()) != 3 {
-		t.Fatalf("expected 3 running subagents after update, got %d", len(st.GetRunningSubagents()))
+	if len(st.Session.Get().RunningSubagents()) != 3 {
+		t.Fatalf("expected 3 running subagents after update, got %d", len(st.Session.Get().RunningSubagents()))
 	}
 }
 
@@ -173,7 +175,7 @@ func TestSubagentConversationIsolated(t *testing.T) {
 	}
 
 	// Verify global conversation was not touched
-	globalMsgs := st.GetStream().Messages
+	globalMsgs := st.FlushStreamSnapshot().Messages
 	if len(globalMsgs) > 0 {
 		t.Error("globalConversation should not have received subagent chunks")
 	}

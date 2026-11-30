@@ -9,13 +9,14 @@ import (
 	"sync/atomic"
 
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -36,12 +37,12 @@ func (r *Registry) handleProviders(args []string) error {
 			"/providers does not accept arguments (run /providers to browse and manage configured providers)",
 		)
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return providersBrowser.Props(providersBrowserProps{slotID: slotID})
 		},
-	})
+	}))
 
 	return nil
 }
@@ -211,7 +212,7 @@ var providersBrowser = kitex.FC("ProvidersBrowser", func(props providersBrowserP
 })
 
 var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	c := st.Client()
 
@@ -225,7 +226,7 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	clientReady := c != nil
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(props.slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 			st.AppendNotice("Client unavailable.")
 		}
 	}, st, clientReady)
@@ -349,7 +350,7 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 			client: c,
 			onBack: back,
 			onCreated: func(created api.WorkspaceProvider, verdict string) {
-				st.RemoveSlot(props.slotID)
+				st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 				st.AppendCommandOutput(
 					"/providers",
 					"Added provider "+created.Name+" ("+providerStatusLabel(created.Status)+")"+verdict+".",
@@ -411,7 +412,7 @@ var providersScreen = kitex.FC("ProvidersScreen", func(props providersScreenProp
 	}
 
 	closeBrowser := func() {
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 		st.AppendCommandOutput("/providers", "Exited /providers command")
 	}
 

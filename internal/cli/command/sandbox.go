@@ -4,12 +4,13 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 func (r *Registry) registerSandboxCommands() {
@@ -26,16 +27,16 @@ func (r *Registry) handleSandbox(args []string) error {
 		return errors.New("/sandbox does not accept arguments")
 	}
 
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
-		r.store.AppendNotice("Client unavailable.")
+		r.ctrl.AppendNotice("Client unavailable.")
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: SandboxBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -72,7 +73,7 @@ func SandboxBrowser(slotID string) kitex.Node {
 }
 
 var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	errMsg, setErrMsg := kitex.UseState("")
 	saving, setSaving := kitex.UseState(false)
@@ -90,7 +91,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 
 			return
@@ -101,7 +102,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 		}
 
 		if sandboxQuery.IsError {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", sandboxQuery.Error.Error())
 		}
 	}, st, c == nil, sandboxQuery.IsLoading, sandboxQuery.IsError, sandboxQuery.Error)
@@ -208,7 +209,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 			setErrMsg("")
 		},
 		OnClose: func() {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/sandbox", "Exited /sandbox command")
 		},
 	})

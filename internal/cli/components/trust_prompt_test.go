@@ -4,35 +4,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 	st := testStore(t)
 
-	st.SetWorkspaceRestricted(true)
+	st.Workspace.Update(func(w *state.WorkspaceState) { w.SetRestricted(true) })
 
 	c, err := client.New("missing.sock")
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.SetClient(c)
-	st.EnqueueSlot(
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue,
 		state.SlotItem{ID: "workspace-trust", Kind: state.SlotKindTrust, Data: api.WorkspaceStatus{Path: "repo"}},
-	)
-	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 32)
+	))
+	app := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 32)
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(text string) bool { return strings.Contains(text, "Could not trust workspace:") })
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	if st.GetSlot().Active != nil || !st.GetWorkspace().IsRestricted {
+	if st.Slot.Get().Active != nil || !st.Workspace.Get().IsRestricted {
 		t.Fatal("choosing restricted must dismiss only the prompt")
 	}
 }
@@ -40,7 +41,7 @@ func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 func TestTrustPromptRendersDecisionsExecutableLine(t *testing.T) {
 	st := testStore(t)
 
-	out := testutils.Render(t, store.Provider(st, TrustPrompt(TrustPromptProps{
+	out := testutils.Render(t, controller.Provider(st, TrustPrompt(TrustPromptProps{
 		Status: api.TrustStatus{
 			Path: "/workspace/repo",
 			Executables: api.ExecutableConfigSummary{

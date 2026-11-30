@@ -24,7 +24,7 @@ func TestSetupCommandRegistration(t *testing.T) {
 		t.Fatalf("unexpected error from Execute: %v", err)
 	}
 
-	items := st.GetTranscript().Items
+	items := st.Transcript.Get().Items
 	if len(items) == 0 {
 		t.Fatal("expected transcript entry when client unavailable")
 	}

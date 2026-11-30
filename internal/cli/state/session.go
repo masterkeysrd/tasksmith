@@ -10,6 +10,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
+var SessionCtx = kites.NewContext(SessionState{Config: api.SessionConfig{Mode: api.ModeDefault}})
+
+func NewSession() *kites.Store[SessionState] {
+	return kites.Create(SessionCtx.Default().Initial())
+}
+
 // SessionState holds the active session and its configuration, permission mode,
 // display model label, background tasks, and context window state.
 type SessionState struct {
@@ -108,11 +114,6 @@ func UseSession[U any](selector func(SessionState) U) U {
 	return kites.UseContext(SessionCtx, selector)
 }
 
-// GetSession returns the current SessionState snapshot.
-func (s *Stores) GetSession() SessionState {
-	return s.Session.Get()
-}
-
 // UseContext subscribes a component to the active session's ContextState.
 func UseContext() api.ContextState {
 	return UseSession(func(s SessionState) api.ContextState {
@@ -127,36 +128,22 @@ func UseMode() api.PermissionMode {
 	})
 }
 
-func (state *SessionState) UpsertTask(task api.Task) {
-	idx := slices.IndexFunc(state.Tasks, func(t api.Task) bool { return t.ID == task.ID })
+func (s *SessionState) UpsertTask(task api.Task) {
+	idx := slices.IndexFunc(s.Tasks, func(t api.Task) bool { return t.ID == task.ID })
 	if idx < 0 {
-		state.Tasks = append(state.Tasks, task)
+		s.Tasks = append(s.Tasks, task)
 	} else {
-		state.Tasks[idx] = task
+		s.Tasks[idx] = task
 	}
 
-	if state.Session != nil {
-		state.Session.Tasks = state.Tasks
+	if s.Session != nil {
+		s.Session.Tasks = s.Tasks
 	}
 }
 
 // UseTasks subscribes a component to the active session's tasks.
 func UseTasks() []api.Task {
 	return UseSession(SessionState.SelectTasks)
-}
-
-// UseRunningTasks subscribes a component to the active session's running and pending tasks.
-func UseRunningTasks() []api.Task {
-	all := UseTasks()
-	var running []api.Task
-
-	for _, t := range all {
-		if t.Status == api.TaskStatusRunning || t.Status == api.TaskStatusPending {
-			running = append(running, t)
-		}
-	}
-
-	return running
 }
 
 // UsageTotals is the comparable subset of session usage shown in the status line.
@@ -238,16 +225,6 @@ func quotaPercent(fraction float64) int {
 	return min(max(pct, 0), 100)
 }
 
-// SetModelInfo sets the display model label and reasoning effort.
-func (s *Stores) SetModelInfo(label, thinking string) {
-	s.Session.Set(func(state SessionState) SessionState {
-		state.ModelLabel = label
-		state.Thinking = thinking
-		state.Ready = true
-
-		return state
-	})
-}
 func ModelIdentifier(model *api.Model) string {
 	if model == nil {
 		return ""
@@ -265,53 +242,6 @@ func UseSubagents() []api.Session {
 // delegated slash command rather than an autonomous invoke_agent subagent.
 func IsCommandDelegatedSubagent(sub api.Session) bool {
 	return sub.CommandDelegated || strings.HasPrefix(strings.TrimSpace(sub.Title), "/")
-}
-
-// UseRunningSubagents subscribes a component to the active session's running subagents.
-func UseRunningSubagents() []api.Session {
-	all := UseSubagents()
-	var running []api.Session
-
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle {
-			running = append(running, s)
-		}
-	}
-
-	return running
-}
-
-// UseRunningDelegatedSubagents subscribes a component to running delegated
-// slash-command subagents (excluding autonomous invoke_agent background workers).
-func UseRunningDelegatedSubagents() []api.Session {
-	all := UseSubagents()
-	var running []api.Session
-
-	for _, s := range all {
-		if s.Status != "" && s.Status != api.StatusIdle && IsCommandDelegatedSubagent(s) {
-			running = append(running, s)
-		}
-	}
-
-	return running
-}
-
-// UseWaitingSubagents subscribes a component to the active session's subagents waiting for permission or a question.
-func UseWaitingSubagents() []api.Session {
-	all := UseSubagents()
-	var waiting []api.Session
-
-	for _, s := range all {
-		if s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion ||
-			s.Status == api.StatusWaitingPlanReview ||
-			len(s.PendingPermissions) > 0 ||
-			len(s.PendingQuestions) > 0 ||
-			len(s.PendingPlanReviews) > 0 {
-			waiting = append(waiting, s)
-		}
-	}
-
-	return waiting
 }
 
 func (s SessionState) SelectTasks() []api.Task { return s.Tasks }
@@ -340,4 +270,198 @@ func (s SessionState) SessionID() string {
 	}
 
 	return s.Session.ID
+}
+
+type ModelInfo struct{ Label, Thinking string }
+
+func (s *SessionState) SetModelInfo(info ModelInfo) {
+	s.ModelLabel = info.Label
+	s.Thinking = info.Thinking
+	s.Ready = true
+}
+
+// SetUsage stores usage as the active session's usage when it belongs to that session.
+func (s *SessionState) SetUsage(usage api.SessionUsage) {
+	if s.Session != nil && s.Session.ID == usage.SessionID {
+		s.Usage = usage
+	}
+}
+
+// SetQuota records a quota reading for the active session's model. A reading
+// for a different model is ignored, since showing another model's window would
+// be a false fact.
+func (s *SessionState) SetQuota(quota api.ModelQuota) {
+	if id := s.ActiveModelID(); id != "" && quota.Model != "" && id != quota.Model {
+		return
+	}
+	reading := quota
+	s.Quota = &reading
+}
+
+// SetActiveModelID records the identifier of the model the current label refers
+// to, for updates that carry an identifier but no model description.
+func (s *SessionState) SetActiveModelID(id string) {
+	s.ModelID = strings.TrimSpace(id)
+	if ModelIdentifier(s.Model) != s.ModelID {
+		s.Model = nil
+	}
+}
+
+// SetMode updates the permission mode in SessionState without syncing to the daemon.
+func (s *SessionState) SetMode(mode api.PermissionMode) {
+	if mode == "" {
+		mode = api.ModeDefault
+	}
+
+	s.Config.Mode = mode
+	if s.Session != nil {
+		s.Session.Config.Mode = mode
+	}
+}
+
+// SetAgent updates the active agent name in SessionState.
+func (s *SessionState) SetAgent(agent string) {
+	s.Config.Agent = agent
+	if s.Session != nil {
+		s.Session.Config.Agent = agent
+	}
+}
+
+// UpsertSubagent updates an existing child subagent in SessionState by ID, or appends it.
+func (s *SessionState) UpsertSubagent(sub api.Session) {
+	current := s.Subagents
+	found := false
+
+	for i, existing := range current {
+		if existing.ID == sub.ID {
+			current[i] = sub
+			found = true
+
+			break
+		}
+	}
+
+	if !found {
+		current = append(current, sub)
+	}
+
+	s.Subagents = current
+	if s.Session != nil {
+		s.Session.Subagents = current
+	}
+}
+
+// ActiveModelSupports reports whether the active (or draft) session model
+// supports the requested input modality ("image", "pdf", "audio"), returning the
+// model ID for notices when explicitly unsupported. Models with unknown
+// modalities (nil InputModalities) report supported=true.
+func (s SessionState) ActiveModelSupports(mod string) (modelID string, supported bool) {
+	m := s.Model
+	if s.Session != nil && s.Session.Model != nil {
+		m = s.Session.Model
+	}
+
+	if m == nil {
+		return s.ActiveModelID(), true
+	}
+
+	if m.Capabilities.InputModalities != nil && !slices.Contains(m.Capabilities.InputModalities, mod) {
+		return m.ID, false
+	}
+
+	return m.ID, true
+}
+
+// UseRunningTasks subscribes a component to the active session's running and pending tasks.
+func UseRunningTasks() []api.Task {
+	return UseSession(SessionState.RunningTasks)
+}
+
+func (s SessionState) RunningTasks() []api.Task {
+	all := s.Tasks
+	var running []api.Task
+
+	for _, t := range all {
+		if t.Status == api.TaskStatusRunning || t.Status == api.TaskStatusPending {
+			running = append(running, t)
+		}
+	}
+
+	return running
+}
+
+// UseRunningSubagents subscribes a component to the active session's running subagents.
+func UseRunningSubagents() []api.Session {
+	return UseSession(SessionState.RunningSubagents)
+}
+
+func (s SessionState) RunningSubagents() []api.Session {
+	all := s.Subagents
+	var running []api.Session
+
+	for _, s := range all {
+		if s.Status != "" && s.Status != api.StatusIdle {
+			running = append(running, s)
+		}
+	}
+
+	return running
+}
+
+// UseRunningDelegatedSubagents subscribes a component to running delegated
+// slash-command subagents (excluding autonomous invoke_agent background workers).
+func UseRunningDelegatedSubagents() []api.Session {
+	return UseSession(SessionState.RunningDelegatedSubagents)
+}
+
+func (s SessionState) RunningDelegatedSubagents() []api.Session {
+	all := s.Subagents
+	var running []api.Session
+
+	for _, s := range all {
+		if s.Status != "" && s.Status != api.StatusIdle && IsCommandDelegatedSubagent(s) {
+			running = append(running, s)
+		}
+	}
+
+	return running
+}
+
+// UseWaitingSubagents subscribes a component to the active session's subagents waiting for permission or a question.
+func UseWaitingSubagents() []api.Session {
+	return UseSession(SessionState.WaitingSubagents)
+}
+
+func (s SessionState) WaitingSubagents() []api.Session {
+	all := s.Subagents
+	var waiting []api.Session
+
+	for _, s := range all {
+		if s.Status == api.StatusWaitingPermission || s.Status == api.StatusWaitingQuestion ||
+			s.Status == api.StatusWaitingPlanReview ||
+			len(s.PendingPermissions) > 0 ||
+			len(s.PendingQuestions) > 0 ||
+			len(s.PendingPlanReviews) > 0 {
+			waiting = append(waiting, s)
+		}
+	}
+
+	return waiting
+}
+
+// NextPermissionMode returns the next permission mode in the cycle sequence:
+// default -> accept_edits -> plan -> ask -> auto -> default.
+func NextPermissionMode(current api.PermissionMode) api.PermissionMode {
+	switch current {
+	case "", api.ModeDefault:
+		return api.ModeAcceptEdits
+	case api.ModeAcceptEdits:
+		return api.ModePlan
+	case api.ModePlan:
+		return api.ModeAsk
+	case api.ModeAsk:
+		return api.ModeAuto
+	default:
+		return api.ModeDefault
+	}
 }

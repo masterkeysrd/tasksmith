@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 // thinkingModel is the active model together with the thinking strategies it
@@ -18,7 +18,7 @@ type thinkingModel struct {
 	model *api.Model
 }
 
-func newThinkingModel(st *store.Store, ctx context.Context) (thinkingModel, error) {
+func newThinkingModel(st *controller.Controller, ctx context.Context) (thinkingModel, error) {
 	model, err := st.CurrentThinkingModel(ctx)
 	if err != nil {
 		return thinkingModel{}, fmt.Errorf("cannot determine model thinking support: %w", err)
@@ -27,7 +27,7 @@ func newThinkingModel(st *store.Store, ctx context.Context) (thinkingModel, erro
 	return thinkingModel{model: model}, nil
 }
 
-func currentThinkingModel(st *store.Store) (thinkingModel, error) {
+func currentThinkingModel(st *controller.Controller) (thinkingModel, error) {
 	return newThinkingModel(st, context.Background())
 }
 
@@ -56,7 +56,7 @@ func (m thinkingModel) requireCapability(kind string) (api.ThinkingCapability, e
 // defaultThinking reports what the model does with thinking when the session has
 // no override, and whether the model declares any default at all.
 func (m thinkingModel) defaultThinking() (*api.ThinkingSetting, bool) {
-	setting := store.ModelThinkingDefault(m.model)
+	setting := state.ModelThinkingDefault(m.model)
 	return setting, setting != nil
 }
 
@@ -88,8 +88,8 @@ func thinkingValueLabel(setting *api.ThinkingSetting) string {
 
 // effectiveConfig returns the config in force, preferring a live session's over
 // the local draft it was created from.
-func effectiveConfig(st *store.Store) api.SessionConfig {
-	state := st.GetSession()
+func effectiveConfig(st *controller.Controller) api.SessionConfig {
+	state := st.Session.Get()
 	if state.Session != nil {
 		return state.Session.Config
 	}
@@ -98,7 +98,7 @@ func effectiveConfig(st *store.Store) api.SessionConfig {
 }
 
 func (r *Registry) handleBudget(args []string) error {
-	model, err := currentThinkingModel(r.store)
+	model, err := currentThinkingModel(r.ctrl)
 	if err != nil {
 		return err
 	}
@@ -113,15 +113,15 @@ func (r *Registry) handleBudget(args []string) error {
 	}
 
 	if len(args) == 0 {
-		cfg := effectiveConfig(r.store)
+		cfg := effectiveConfig(r.ctrl)
 		if cfg.Thinking != nil && (cfg.Thinking.Type == "budget" || cfg.Thinking.Type == "budget_tokens") {
-			r.store.AppendCommandOutput("/budget", "Thinking budget: "+strconv.Itoa(cfg.Thinking.Budget))
+			r.ctrl.AppendCommandOutput("/budget", "Thinking budget: "+strconv.Itoa(cfg.Thinking.Budget))
 			return nil
 		}
 		// Without an override the model decides, so report its default and the
 		// range it will accept rather than a bare capability default.
 		if def, ok := model.defaultThinking(); ok && (def.Type == "budget" || def.Type == "budget_tokens") {
-			r.store.AppendCommandOutput(
+			r.ctrl.AppendCommandOutput(
 				"/budget",
 				fmt.Sprintf(
 					"Thinking budget: default (%d tokens) — range %d–%d",
@@ -138,13 +138,13 @@ func (r *Registry) handleBudget(args []string) error {
 		if value == "" {
 			value = state.ThinkingProviderDefault
 		}
-		r.store.AppendCommandOutput("/budget", "Thinking budget: "+value)
+		r.ctrl.AppendCommandOutput("/budget", "Thinking budget: "+value)
 
 		return nil
 	}
 
 	if strings.EqualFold(args[0], "default") {
-		r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/budget default", "Thinking reset to default")
+		r.ctrl.SetThinking(api.ThinkingSetting{Type: "default"}, "/budget default", "Thinking reset to default")
 		return nil
 	}
 
@@ -158,7 +158,7 @@ func (r *Registry) handleBudget(args []string) error {
 			capability.Max,
 		)
 	}
-	r.store.SetThinking(
+	r.ctrl.SetThinking(
 		api.ThinkingSetting{Type: "budget", Budget: value},
 		"/budget "+args[0],
 		fmt.Sprintf("Thinking budget set to %d tokens", value),
@@ -172,7 +172,7 @@ func (r *Registry) handleBudget(args []string) error {
 const usageThinking = "/thinking [on|off|adaptive|default]"
 
 func (r *Registry) handleThinking(args []string) error {
-	model, err := currentThinkingModel(r.store)
+	model, err := currentThinkingModel(r.ctrl)
 	if err != nil {
 		return err
 	}
@@ -188,13 +188,13 @@ func (r *Registry) handleThinking(args []string) error {
 	}
 
 	if len(args) == 0 {
-		r.store.AppendCommandOutput("/thinking", "Thinking: "+thinkingState(r.store, model))
+		r.ctrl.AppendCommandOutput("/thinking", "Thinking: "+thinkingState(r.ctrl, model))
 		return nil
 	}
 
 	value := strings.ToLower(args[0])
 	if value == "default" {
-		r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/thinking default", "Thinking reset to default")
+		r.ctrl.SetThinking(api.ThinkingSetting{Type: "default"}, "/thinking default", "Thinking reset to default")
 		return nil
 	}
 
@@ -202,7 +202,7 @@ func (r *Registry) handleThinking(args []string) error {
 		if !hasAdaptive {
 			return fmt.Errorf("adaptive thinking is not supported by model %s", model.model.ID)
 		}
-		r.store.SetThinking(api.ThinkingSetting{Type: "adaptive"}, "/thinking adaptive", "Thinking set to adaptive")
+		r.ctrl.SetThinking(api.ThinkingSetting{Type: "adaptive"}, "/thinking adaptive", "Thinking set to adaptive")
 
 		return nil
 	}
@@ -214,7 +214,7 @@ func (r *Registry) handleThinking(args []string) error {
 	if !hasToggle {
 		return fmt.Errorf("thinking toggle is not supported by model %s", model.model.ID)
 	}
-	r.store.SetThinking(
+	r.ctrl.SetThinking(
 		api.ThinkingSetting{Type: "toggle", Enabled: value == "on"},
 		"/thinking "+value,
 		"Thinking set to "+value,
@@ -226,7 +226,7 @@ func (r *Registry) handleThinking(args []string) error {
 // thinkingState describes what the session will do: the session override when
 // there is one, then the model's own default, then the strategy default, and
 // finally that the provider decides.
-func thinkingState(st *store.Store, model thinkingModel) string {
+func thinkingState(st *controller.Controller, model thinkingModel) string {
 	cfg := effectiveConfig(st)
 	if cfg.Thinking != nil {
 		if label := thinkingValueLabel(cfg.Thinking); label != "" {

@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -41,7 +42,7 @@ type authFixture struct {
 	statusIdx int
 }
 
-func newAuthFixture(t *testing.T, st *store.Store, f *authFixture) {
+func newAuthFixture(t *testing.T, st *controller.Controller, f *authFixture) {
 	t.Helper()
 
 	c, err := client.New(
@@ -52,8 +53,8 @@ func newAuthFixture(t *testing.T, st *store.Store, f *authFixture) {
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
-	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(state.DaemonConnected)
+	st.InitSession(context.Background(), c, controller.InitSessionOptions{})
+	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonConnected))
 	t.Cleanup(authBackground.Wait)
 	st.SetClient(c)
 }
@@ -248,7 +249,7 @@ func TestLoginEnqueuesAuthScreen(t *testing.T) {
 		t.Fatalf("/login: %v", err)
 	}
 
-	slot := st.GetSlot()
+	slot := st.Slot.Get()
 	if slot.Active == nil {
 		t.Fatal("/login did not enqueue the sign-in screen")
 	}
@@ -416,7 +417,7 @@ func TestProviderAuthScreenRendersTheFlow(t *testing.T) {
 	stubAuthBrowser(t)
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
+	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-render",
 		provider: "antigravity",
 	})))
@@ -455,7 +456,7 @@ func TestProviderAuthScreenWaitsForTheURL(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 30)
 
-	out := env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
+	out := env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-wait",
 		provider: "antigravity",
 	})))
@@ -474,7 +475,7 @@ func TestProviderAuthScreenWaitsForChatGPTBrowser(t *testing.T) {
 	opened := stubAuthBrowser(t)
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
+	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-chatgpt",
 		provider: "codex",
 	})))
@@ -507,10 +508,10 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 	}
 	newAuthFixture(t, st, f)
 	stubAuthBrowser(t)
-	st.ClearTranscript()
+	st.Transcript.Reset()
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(store.Provider(st, providerAuthView.Props(providerAuthViewProps{
+	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-submit",
 		provider: "antigravity",
 	})))

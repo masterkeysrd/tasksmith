@@ -39,14 +39,14 @@ func TestToolsCommandArgsValidation(t *testing.T) {
 	}
 
 	// 3. Without arguments: must succeed and enqueue slot
-	uiStore.ClearSlot()
+	uiStore.Slot.Reset()
 
 	err = reg.Execute("/tools")
 	if err != nil {
 		t.Fatalf("unexpected error running /tools: %v", err)
 	}
 
-	st := uiStore.GetSlot()
+	st := uiStore.Slot.Get()
 	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}

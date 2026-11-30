@@ -12,14 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -107,7 +108,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /exit: %v", err)
 		}
 
-		if !st.GetApp().ExitRequested {
+		if !st.App.Get().ExitRequested {
 			t.Errorf("expected ExitRequested=true")
 		}
 	})
@@ -120,8 +121,8 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /mode auto: %v", err)
 		}
 
-		if st.GetSession().Config.Mode != api.ModeAuto {
-			t.Errorf("expected mode to be auto, got %q", st.GetSession().Config.Mode)
+		if st.Session.Get().Config.Mode != api.ModeAuto {
+			t.Errorf("expected mode to be auto, got %q", st.Session.Get().Config.Mode)
 		}
 
 		// Invalid mode returns error
@@ -138,8 +139,8 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /plan: %v", err)
 		}
 
-		if st.GetSession().Config.Mode != api.ModePlan {
-			t.Errorf("expected mode to be plan, got %q", st.GetSession().Config.Mode)
+		if st.Session.Get().Config.Mode != api.ModePlan {
+			t.Errorf("expected mode to be plan, got %q", st.Session.Get().Config.Mode)
 		}
 	})
 
@@ -151,11 +152,11 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /plan <prompt>: %v", err)
 		}
 
-		if st.GetSession().Config.Mode != api.ModePlan {
-			t.Errorf("expected mode to be plan, got %q", st.GetSession().Config.Mode)
+		if st.Session.Get().Config.Mode != api.ModePlan {
+			t.Errorf("expected mode to be plan, got %q", st.Session.Get().Config.Mode)
 		}
 
-		items := st.GetTranscript().Items
+		items := st.Transcript.Get().Items
 		if len(items) == 0 {
 			t.Fatalf("expected pending user prompt in transcript after /plan <prompt>")
 		}
@@ -169,7 +170,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /help: %v", err)
 		}
 
-		if st.GetSlot().Active == nil {
+		if st.Slot.Get().Active == nil {
 			t.Fatalf("expected slot to be enqueued for /help")
 		}
 	})
@@ -182,7 +183,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /permissions without client: %v", err)
 		}
 
-		if st.GetSlot().Active != nil {
+		if st.Slot.Get().Active != nil {
 			t.Errorf("expected no active slot when client is nil")
 		}
 
@@ -193,26 +194,26 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /permissions: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /permissions, got %+v", st.GetSlot().Active)
+		if st.Slot.Get().Active == nil || st.Slot.Get().Active.Kind != state.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /permissions, got %+v", st.Slot.Get().Active)
 		}
-		st.ClearSlot()
+		st.Slot.Reset()
 
 		if err := r.Execute("/perm"); err != nil {
 			t.Fatalf("Execute /perm: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /perm, got %+v", st.GetSlot().Active)
+		if st.Slot.Get().Active == nil || st.Slot.Get().Active.Kind != state.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /perm, got %+v", st.Slot.Get().Active)
 		}
-		st.ClearSlot()
+		st.Slot.Reset()
 
 		if err := r.Execute("/perms"); err != nil {
 			t.Fatalf("Execute /perms: %v", err)
 		}
 
-		if st.GetSlot().Active == nil || st.GetSlot().Active.Kind != state.SlotKindPicker {
-			t.Fatalf("expected SlotKindPicker active slot after /perms, got %+v", st.GetSlot().Active)
+		if st.Slot.Get().Active == nil || st.Slot.Get().Active.Kind != state.SlotKindPicker {
+			t.Fatalf("expected SlotKindPicker active slot after /perms, got %+v", st.Slot.Get().Active)
 		}
 	})
 
@@ -220,26 +221,29 @@ func TestCommandExecute(t *testing.T) {
 		st := testStore(t)
 		r := NewRegistry(st)
 
-		st.SetHeaderMeta("v1.0.0", "/ws")
-		st.SetModelInfo("test-model-1", "auto")
+		state.SetHeaderMeta(st.App, "v1.0.0", "/ws")
+		st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+			Label:    "test-model-1",
+			Thinking: "auto",
+		}))
 
-		epoch0 := st.GetTranscript().Epoch
+		epoch0 := st.Transcript.Get().Epoch
 
 		// 1. /new on clean transcript with same model should NOT increment epoch
 		if err := r.Execute("/new test-model-1"); err != nil {
 			t.Fatalf("Execute /new: %v", err)
 		}
 
-		if st.GetTranscript().Epoch != epoch0 {
+		if st.Transcript.Get().Epoch != epoch0 {
 			t.Errorf(
 				"expected epoch to remain %d on clean transcript with same model, got %d",
 				epoch0,
-				st.GetTranscript().Epoch,
+				st.Transcript.Get().Epoch,
 			)
 		}
 
-		if st.GetSession().Config.Model != "test-model-1" {
-			t.Errorf("expected model test-model-1, got %q", st.GetSession().Config.Model)
+		if st.Session.Get().Config.Model != "test-model-1" {
+			t.Errorf("expected model test-model-1, got %q", st.Session.Get().Config.Model)
 		}
 
 		// 2. /new on draft transcript clears items without incrementing epoch
@@ -249,52 +253,52 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /new on draft transcript: %v", err)
 		}
 
-		if st.GetTranscript().Epoch != epoch0 {
-			t.Errorf("expected epoch to remain %d on draft transcript, got %d", epoch0, st.GetTranscript().Epoch)
+		if st.Transcript.Get().Epoch != epoch0 {
+			t.Errorf("expected epoch to remain %d on draft transcript, got %d", epoch0, st.Transcript.Get().Epoch)
 		}
 
-		if st.GetTranscript().Items != nil {
-			t.Errorf("expected nil items after /new in draft, got %v", st.GetTranscript().Items)
+		if st.Transcript.Get().Items != nil {
+			t.Errorf("expected nil items after /new in draft, got %v", st.Transcript.Get().Items)
 		}
 
 		// 3. /new on frozen transcript increments epoch and transitions to draft
 		st.FreezeTranscript()
 		st.AppendNotice("frozen notice")
-		epochFrozenBefore := st.GetTranscript().Epoch
+		epochFrozenBefore := st.Transcript.Get().Epoch
 
 		if err := r.Execute("/new test-model-1"); err != nil {
 			t.Fatalf("Execute /new on frozen transcript: %v", err)
 		}
 
-		if st.GetTranscript().Epoch != epochFrozenBefore+1 {
+		if st.Transcript.Get().Epoch != epochFrozenBefore+1 {
 			t.Errorf(
 				"expected epoch to increment on frozen transcript, was %d now %d",
 				epochFrozenBefore,
-				st.GetTranscript().Epoch,
+				st.Transcript.Get().Epoch,
 			)
 		}
 
-		if st.GetTranscript().Frozen {
+		if st.Transcript.Get().Frozen {
 			t.Errorf("expected Frozen=false after /new")
 		}
 
-		if st.GetTranscript().Items != nil {
-			t.Errorf("expected nil items after /new, got %v", st.GetTranscript().Items)
+		if st.Transcript.Get().Items != nil {
+			t.Errorf("expected nil items after /new, got %v", st.Transcript.Get().Items)
 		}
 
 		// 4. /new with different model updates live header without incrementing epoch
-		epoch1 := st.GetTranscript().Epoch
+		epoch1 := st.Transcript.Get().Epoch
 
 		if err := r.Execute("/new diff-model"); err != nil {
 			t.Fatalf("Execute /new diff-model: %v", err)
 		}
 
-		if st.GetTranscript().Epoch != epoch1 {
-			t.Errorf("expected epoch to remain %d on clean transcript, got %d", epoch1, st.GetTranscript().Epoch)
+		if st.Transcript.Get().Epoch != epoch1 {
+			t.Errorf("expected epoch to remain %d on clean transcript, got %d", epoch1, st.Transcript.Get().Epoch)
 		}
 
-		if st.GetSession().Config.Model != "diff-model" {
-			t.Errorf("expected model diff-model, got %q", st.GetSession().Config.Model)
+		if st.Session.Get().Config.Model != "diff-model" {
+			t.Errorf("expected model diff-model, got %q", st.Session.Get().Config.Model)
 		}
 
 		if st.CurrentHeaderData().Model != "default" {
@@ -311,7 +315,7 @@ func TestCommandExecute(t *testing.T) {
 			t.Fatalf("Execute /tasks: %v", err)
 		}
 
-		if slot := st.GetSlot().Active; slot == nil || slot.Kind != state.SlotKindPicker {
+		if slot := st.Slot.Get().Active; slot == nil || slot.Kind != state.SlotKindPicker {
 			t.Fatalf("expected SlotKindPicker slot active, got %+v", slot)
 		}
 	})
@@ -330,7 +334,7 @@ func TestNewClearsSessionTodos(t *testing.T) {
 		},
 	)
 
-	if st.GetStream().Todos == nil {
+	if st.FlushStreamSnapshot().Todos == nil {
 		t.Fatal("expected existing checklist")
 	}
 
@@ -338,19 +342,19 @@ func TestNewClearsSessionTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if stream := st.GetStream(); stream.Todos != nil || stream.Streaming || stream.Messages != nil ||
+	if stream := st.FlushStreamSnapshot(); stream.Todos != nil || stream.Streaming || stream.Messages != nil ||
 		stream.Queue != nil {
 		t.Fatalf("previous session stream remained after /new: %+v", stream)
 	}
 
-	if session := st.GetSession(); session.Session != nil || session.Config.Mode != api.ModePlan {
+	if session := st.Session.Get(); session.Session != nil || session.Config.Mode != api.ModePlan {
 		t.Fatalf("expected draft session retaining mode: %+v", session)
 	}
 	st.ApplyEvent(
 		api.Event{Type: api.EventStatusChanged, Payload: api.StatusChangedEvent{Status: api.StatusThinking}},
 	)
 
-	if st.GetStream().Todos != nil {
+	if st.FlushStreamSnapshot().Todos != nil {
 		t.Fatal("previous checklist returned after a new event")
 	}
 }
@@ -477,7 +481,7 @@ func TestCompactAndContextCommands(t *testing.T) {
 			t.Fatalf("Execute /compact: %v", err)
 		}
 
-		tr := st.GetTranscript()
+		tr := st.Transcript.Get()
 		if len(tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /compact in draft mode")
 		}
@@ -500,7 +504,7 @@ func TestCompactAndContextCommands(t *testing.T) {
 			t.Fatalf("Execute /context: %v", err)
 		}
 
-		tr := st.GetTranscript()
+		tr := st.Transcript.Get()
 		if len(tr.Items) == 0 {
 			t.Fatalf("expected transcript item for /context")
 		}
@@ -646,12 +650,12 @@ func TestAgentTriggerDisplayAndRestriction(t *testing.T) {
 
 	// 2. /agent <restricted> is rejected when the agent excludes the human trigger.
 	st.ResetSession()
-	st.ResetApp()
+	st.App.Update((*state.AppState).ResetApp)
 
-	st.SetWorkspaceAgents([]api.Agent{
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetAgents, []api.Agent{
 		{Name: "main", Description: "Default coding persona"},
 		{Name: "explore", Description: "Fast read-only explorer", Triggers: []string{"agent"}},
-	})
+	}))
 
 	r := NewRegistry(st)
 	if err := r.Execute(
@@ -666,8 +670,8 @@ func TestAgentTriggerDisplayAndRestriction(t *testing.T) {
 		t.Fatalf("expected /agent main to succeed, got: %v", err)
 	}
 
-	if st.GetSession().Config.Agent != "main" {
-		t.Errorf("expected agent main to be set, got %q", st.GetSession().Config.Agent)
+	if st.Session.Get().Config.Agent != "main" {
+		t.Errorf("expected agent main to be set, got %q", st.Session.Get().Config.Agent)
 	}
 }
 
@@ -682,7 +686,7 @@ func listingBrowser[T any](
 	kind string,
 	node kitex.Node,
 	invalidate func(*wind.Client, *client.Client),
-) (*store.Store, *testutils.App, func([]T)) {
+) (*controller.Controller, *testutils.App, func([]T)) {
 	t.Helper()
 
 	var body atomic.Value
@@ -706,7 +710,7 @@ func listingBrowser[T any](
 
 		return node
 	})
-	app := testutils.NewApp(t, store.Provider(st, view()), 100, 30)
+	app := testutils.NewApp(t, controller.Provider(st, view()), 100, 30)
 
 	return st, app, func(items []T) {
 		t.Helper()
@@ -720,7 +724,7 @@ func listingBrowser[T any](
 	}
 }
 
-func browserStore(t *testing.T, rt roundTripperFunc) *store.Store {
+func browserStore(t *testing.T, rt roundTripperFunc) *controller.Controller {
 	t.Helper()
 
 	c, err := client.New("test.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{Transport: rt}))
@@ -728,7 +732,7 @@ func browserStore(t *testing.T, rt roundTripperFunc) *store.Store {
 		t.Fatal(err)
 	}
 
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 	st.SetClient(c)
 
@@ -764,12 +768,12 @@ func TestWorkspaceBrowserReload(t *testing.T) {
 
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
-			st.SetDefaultAgent("main")
+			st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetDefaultAgent, "main"))
 
-			app := testutils.NewApp(t, store.Provider(st, tc.browser(tc.kind)), 110, 30)
+			app := testutils.NewApp(t, controller.Provider(st, tc.browser(tc.kind)), 110, 30)
 			if tc.kind == "tools" {
 				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-main") })
-				st.SetSessionAgent("reviewer")
+				st.Session.Update(kites.Bind((*state.SessionState).SetAgent, "reviewer"))
 				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-reviewer") })
 			} else {
 				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-") })
@@ -825,9 +829,9 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 				return tc.browser(tc.kind)
 			})
 
-			app := testutils.NewApp(t, store.Provider(st, host()), 110, 30)
+			app := testutils.NewApp(t, controller.Provider(st, host()), 110, 30)
 			app.WaitFor(func(string) bool {
-				items := st.GetTranscript().Items
+				items := st.Transcript.Get().Items
 				return len(items) == 1
 			})
 
@@ -838,7 +842,7 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 			setOpen(true)
 			app.WaitFor(func(out string) bool { return strings.Contains(out, "recovered-item") })
 
-			items := st.GetTranscript().Items
+			items := st.Transcript.Get().Items
 			if len(items) != 1 {
 				t.Fatalf("expected 1 logged error after reopen recovery, got %v", items)
 			}
@@ -1066,7 +1070,7 @@ func TestRuleAndFileAutocomplete(t *testing.T) {
 		t.Fatalf("expected files view in CompletionViews")
 	}
 
-	rendered := testutils.Render(t, store.Provider(st, fileView(fileRes, 0)), 100, 20)
+	rendered := testutils.Render(t, controller.Provider(st, fileView(fileRes, 0)), 100, 20)
 	for _, want := range []string{"app.go", "internal/cli · recent", "daemon/", "secret.key [Prohibited]"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("expected rendered file completion view to contain %q, got:\n%s", want, rendered)
@@ -1151,17 +1155,17 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 		t.Fatalf("New client: %v", err)
 	}
 	uiStore.SetClient(testClient)
-	uiStore.EnqueueSlot(state.SlotItem{
+	uiStore.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "slot-sessions",
 		Kind: state.SlotKindPicker,
 		Data: SessionBrowser,
-	})
+	}))
 
 	view := kitex.FC("SessionBrowserTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SessionBrowser("slot-sessions")
 	})
 	app := testutils.StartApp(t,
-		store.Provider(uiStore, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
+		controller.Provider(uiStore, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
 		100, 20,
 	)
 	t.Cleanup(app.Stop)
@@ -1177,28 +1181,28 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if st := uiStore.GetSession(); st.Session != nil && st.Session.ID == "sess-fork" {
+		if st := uiStore.Session.Get(); st.Session != nil && st.Session.ID == "sess-fork" {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if uiStore.GetSlot().Active != nil {
-		t.Fatalf("expected slot to close after F3 fork, got %+v", uiStore.GetSlot().Active)
+	if uiStore.Slot.Get().Active != nil {
+		t.Fatalf("expected slot to close after F3 fork, got %+v", uiStore.Slot.Get().Active)
 	}
 
 	if got, _ := forkedID.Load().(string); got != "sess-1" {
 		t.Fatalf("expected F3 to fork sess-1, got %q", got)
 	}
 
-	if st := uiStore.GetSession(); st.Session == nil || st.Session.ID != "sess-fork" {
+	if st := uiStore.Session.Get(); st.Session == nil || st.Session.ID != "sess-fork" {
 		t.Fatalf("expected active session to switch to sess-fork, got %+v", st.Session)
 	}
 }
 
-func testStore(t testing.TB) *store.Store {
+func testStore(t testing.TB) *controller.Controller {
 	t.Helper()
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 
 	return st

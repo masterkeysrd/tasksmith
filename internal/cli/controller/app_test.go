@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"testing"
@@ -6,11 +6,11 @@ import (
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-func transcriptWarnings(t *testing.T, st *Store) []string {
+func transcriptWarnings(t *testing.T, st *Controller) []string {
 	t.Helper()
 	var warnings []string
 
-	state := st.GetTranscript()
+	state := st.Transcript.Get()
 	if state.Items == nil {
 		return nil
 	}
@@ -30,7 +30,7 @@ func transcriptWarnings(t *testing.T, st *Store) []string {
 	return warnings
 }
 
-func testStore(t testing.TB) *Store {
+func testStore(t testing.TB) *Controller {
 	t.Helper()
 	st := New()
 	t.Cleanup(st.Close)

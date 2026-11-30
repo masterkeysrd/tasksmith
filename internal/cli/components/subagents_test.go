@@ -5,18 +5,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestPlanReviewAlert(t *testing.T) {
 	st := testStore(t)
 
-	st.UpsertSubagent(api.Session{ID: "child", Status: api.StatusWaitingPlanReview})
+	st.Session.Update(
+		kites.Bind((*state.SessionState).UpsertSubagent, api.Session{ID: "child", Status: api.StatusWaitingPlanReview}),
+	)
 
-	out := testutils.Render(t, store.Provider(st, SubagentAlert()), 100, 24)
+	out := testutils.Render(t, controller.Provider(st, SubagentAlert()), 100, 24)
 	if !strings.Contains(out, "needs a plan review") || !strings.Contains(out, "ctrl+g") {
 		t.Fatal(out)
 	}
@@ -223,7 +226,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "explore", Model: "test/fast-v2"},
 		Model:     &api.Model{ID: "test/fast-v2", Label: "Fast v2"},
 	}
-	st.UpsertSubagent(sub)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, sub))
 
 	// Task running
 	task := api.Task{
@@ -232,7 +235,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 		Status:    api.TaskStatusRunning,
 		StartedAt: time.Now().Add(-5 * time.Second),
 	}
-	st.UpsertTask(task)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertTask, task))
 
 	got := render(Tasks())
 	if !strings.Contains(got, "Agent(explore: Audit auth middleware) [Fast v2]") {
@@ -248,7 +251,7 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 	}
 
 	sub.Title = strings.Repeat("Long title ", 12)
-	st.UpsertSubagent(sub)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, sub))
 
 	if got := renderComponent(t, st, 48)(Tasks()); !strings.Contains(got, "[Fast v2]") {
 		t.Fatalf("expected resolved model on a narrow activity row, got %q", got)
@@ -280,7 +283,7 @@ func TestSubagentAlert(t *testing.T) {
 			},
 		},
 	}
-	st.UpsertSubagent(subPerm)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, subPerm))
 
 	got := render(SubagentAlert())
 	if !strings.Contains(got, "⚠ Subagent @explore (Install dependencies) requires permission") {
@@ -296,12 +299,12 @@ func TestSubagentAlert(t *testing.T) {
 	}
 
 	// Active slot hides the alert
-	st.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker})
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Kind: state.SlotKindPicker}))
 
 	if got := render(SubagentAlert()); got != "" {
 		t.Fatalf("expected alert hidden when slot active, got %q", got)
 	}
-	st.ClearSlot()
+	st.Slot.Reset()
 
 	// Subagent waiting for question
 	st.ResetSession()
@@ -320,7 +323,7 @@ func TestSubagentAlert(t *testing.T) {
 			},
 		},
 	}
-	st.UpsertSubagent(subQuestion)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, subQuestion))
 
 	got = render(SubagentAlert())
 	if !strings.Contains(got, "⚠ Subagent @general (Configure database) is waiting for an answer") {

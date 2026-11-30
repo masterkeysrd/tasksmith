@@ -20,9 +20,9 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -48,15 +48,15 @@ var mcpAuthScreen = kitex.FC("MCPAuthScreen", func(props mcpAuthScreenProps) kit
 })
 
 // enqueueMCPBrowser opens the server browser with an optional status line.
-func enqueueMCPBrowser(st *store.Store, notice string) {
+func enqueueMCPBrowser(st *controller.Controller, notice string) {
 	enqueueMCPBrowserWithStore(st, notice, nil)
 }
 
 // enqueueMCPBrowserAuth opens the browser directly on the interactive
 // authorization screen for one server. Naming a server in the composer is already
 // the decision to authenticate it, so nothing is asked on the way in.
-func enqueueMCPBrowserAuth(st *store.Store, name string) {
-	st.EnqueueSlot(state.SlotItem{
+func enqueueMCPBrowserAuth(st *controller.Controller, name string) {
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return mcpBrowser.Props(mcpBrowserProps{
@@ -65,11 +65,11 @@ func enqueueMCPBrowserAuth(st *store.Store, name string) {
 				initialAuthServer: name,
 			})
 		},
-	})
+	}))
 }
 
-func enqueueMCPBrowserWithStore(st *store.Store, notice string, noticeStore *kites.Store[string]) {
-	st.EnqueueSlot(state.SlotItem{
+func enqueueMCPBrowserWithStore(st *controller.Controller, notice string, noticeStore *kites.Store[string]) {
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return mcpBrowser.Props(mcpBrowserProps{
@@ -78,7 +78,7 @@ func enqueueMCPBrowserWithStore(st *store.Store, notice string, noticeStore *kit
 				noticeStore:   noticeStore,
 			})
 		},
-	})
+	}))
 }
 
 // mcpScope renders a server's scope badge, falling back to the namespace and
@@ -1096,7 +1096,7 @@ func mcpInspectorHeight(termHeight int) int {
 
 // mcpOptionBPrompt renders the three-choice confirmation for a prohibited item.
 // The default choice is Cancel, so an accidental Enter changes nothing.
-func mcpOptionBPrompt(st *store.Store, target mcpTarget, suffix string) components.PickerProps {
+func mcpOptionBPrompt(st *controller.Controller, target mcpTarget, suffix string) components.PickerProps {
 	message := mcpProhibitedMessage(target)
 	reason := mcpEnableManifestReason(target.server)
 
@@ -1177,7 +1177,7 @@ type mcpArgsPromptProps struct {
 // single-argument prompt accepts a bare value, which is the common case.
 var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kitex.Node {
 	sheet := styles.Use(newMCPPromptStyles)
-	st := store.Use()
+	st := controller.Use()
 	value, setValue := kitex.UseState(mcpPromptArgsTemplate(props.target))
 	inputRef := kitex.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
@@ -1468,10 +1468,10 @@ type mcpActions struct {
 	enableTool      func(api.MCPServer, api.MCPToolSummary)
 }
 
-func useMCPActions(st *store.Store, slotID string, servers []api.MCPServer, ui mcpUI) mcpActions {
+func useMCPActions(st *controller.Controller, slotID string, servers []api.MCPServer, ui mcpUI) mcpActions {
 	reload := queries.UseReloadMCPWorkspace()
 	restart := queries.UseRestartMCPServer(func(name string, server api.MCPServer, err error) {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 
 		if err != nil {
 			message := "Failed to restart " + name + ": " + api.CleanMCPError(err.Error())
@@ -1546,7 +1546,7 @@ func useMCPActions(st *store.Store, slotID string, servers []api.MCPServer, ui m
 	}
 }
 
-func useMCPListing(st *store.Store, servers []api.MCPServer, ui mcpUI) {
+func useMCPListing(st *controller.Controller, servers []api.MCPServer, ui mcpUI) {
 	clientReady := st.Client() != nil
 	connecting := slices.ContainsFunc(
 		servers,
@@ -1577,7 +1577,7 @@ func useMCPListing(st *store.Store, servers []api.MCPServer, ui mcpUI) {
 
 var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	sheet := styles.Use(newMCPViewStyles)
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	winSize := kitex.UseViewportSize()
 	servers := state.UseWorkspace(state.WorkspaceState.SelectMCPServers)
@@ -1616,7 +1616,7 @@ type mcpAuthActions struct {
 
 func useMCPBrowserAuth(
 	props mcpScreenProps,
-	st *store.Store,
+	st *controller.Controller,
 	nav flight.Navigator,
 	servers []api.MCPServer,
 	ui mcpUI,
@@ -1662,7 +1662,7 @@ func useMCPBrowserAuth(
 		// /mcp auth <name> opened this screen directly, so going back means leaving
 		// the browser too; there is nothing behind it to return to.
 		if props.initialAuthServer != "" {
-			st.RemoveSlot(props.slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 			return
 		}
 		nav.Reset(mcpRoute{})
@@ -1677,7 +1677,7 @@ func useMCPBrowserAuth(
 		}
 		ui.change(func(s mcpUIState) mcpUIState { s.authReported = true; return s })
 		mcpAuthTimelineReport(st, authState)
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 	}, st, authState.settled, authState.outcome)
 
 	// /mcp auth <name> names the server to authorize, so the browser opens on that
@@ -1698,7 +1698,7 @@ func useMCPBrowserAuth(
 
 func renderMCPRoute(
 	props mcpScreenProps,
-	st *store.Store,
+	st *controller.Controller,
 	nav flight.Navigator,
 	sheet mcpViewStyles,
 	width int,
@@ -1717,7 +1717,7 @@ func renderMCPRoute(
 			nav.Push(mcpRoute{pane: mcpPaneArgs, server: target.server.Name, item: target.name})
 			return
 		}
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 		confirmMCPSubmission(st, target, "")
 	}
 
@@ -1763,7 +1763,7 @@ func renderMCPRoute(
 			onSubmit: func(args map[string]string) {
 				submission := target
 				submission.args = args
-				st.RemoveSlot(props.slotID)
+				st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 				confirmMCPSubmission(st, submission, "")
 			},
 			onCancel: nav.Pop,
@@ -1842,7 +1842,7 @@ func renderMCPRoute(
 		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
 			title:    "Manage MCP servers (0 configured)",
 			message:  message,
-			action:   func() { st.RemoveSlot(props.slotID) },
+			action:   func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
 			onReload: actions.reload,
 		})
 	}
@@ -1932,7 +1932,7 @@ func renderMCPRoute(
 		"ctrl+r": func(_ uicomponents.Option) { actions.reload() },
 	}
 	pickerProps.OnCancel = func() {
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 		st.AppendCommandOutput("/mcp", "Exited /mcp command")
 	}
 

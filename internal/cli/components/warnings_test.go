@@ -5,10 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -19,16 +20,20 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 
 	first := testStore(t)
 	second := testStore(t)
-	initialSlot := unmounted.GetSlot()
-	initialItems := unmounted.GetTranscript().Items
+	initialSlot := unmounted.Slot.Get()
+	initialItems := unmounted.Transcript.Get().Items
 
-	first.SetWorkspaceWarnings([]string{"first warning"})
-	second.SetWorkspaceWarnings([]string{"second warning"})
+	first.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{"first warning"},
+	}))
+	second.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{"second warning"},
+	}))
 	OpenWarnings(first)
 	OpenWarnings(second)
 
-	firstApp := testutils.NewApp(t, store.Provider(first, Slot()), 80, 24)
-	secondApp := testutils.NewApp(t, store.Provider(second, Slot()), 80, 24)
+	firstApp := testutils.NewApp(t, controller.Provider(first, Slot()), 80, 24)
+	secondApp := testutils.NewApp(t, controller.Provider(second, Slot()), 80, 24)
 
 	firstOut := firstApp.Text()
 	if !strings.Contains(firstOut, "first warning") || strings.Contains(firstOut, "second warning") {
@@ -37,13 +42,13 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 
 	firstApp.Press(key.Key{Code: key.KeyEscape})
 
-	items := first.GetTranscript().Items
+	items := first.Transcript.Get().Items
 
 	want := state.CommandData{
 		Command: "/warnings",
 		Output:  "Exited /warnings command",
 	}
-	if first.GetSlot().Active != nil ||
+	if first.Slot.Get().Active != nil ||
 		items == nil ||
 		len(items) != 1 ||
 		items[0].Data != want {
@@ -55,12 +60,12 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 		t.Fatalf("unexpected warnings in second tree after dismissal:\n%s", secondOut)
 	}
 
-	if second.GetSlot().Active == nil || second.GetTranscript().Items != nil {
+	if second.Slot.Get().Active == nil || second.Transcript.Get().Items != nil {
 		t.Fatal("dismissal changed the second store")
 	}
 
-	if !reflect.DeepEqual(unmounted.GetSlot(), initialSlot) ||
-		!reflect.DeepEqual(unmounted.GetTranscript().Items, initialItems) {
+	if !reflect.DeepEqual(unmounted.Slot.Get(), initialSlot) ||
+		!reflect.DeepEqual(unmounted.Transcript.Get().Items, initialItems) {
 		t.Fatal("warning actions changed the unmounted store")
 	}
 }
@@ -68,18 +73,18 @@ func TestWarningsViewStoreIsolation(t *testing.T) {
 func TestWarningsView(t *testing.T) {
 	st := testStore(t)
 
-	st.SetWorkspaceWarnings(nil)
-	st.SetWorkspaceMCPServers(nil)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{}))
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, nil))
 
 	st.AppendWarning("Old timeline warning")
 	OpenWarnings(st)
 	OpenWarnings(st)
 
-	if q := st.GetSlot().Queue; len(q) != 1 || q[0].Kind != state.SlotKindPicker {
+	if q := st.Slot.Get().Queue; len(q) != 1 || q[0].Kind != state.SlotKindPicker {
 		t.Fatalf("expected one picker after two opens, got %v", q)
 	}
 
-	app := testutils.NewApp(t, store.Provider(st, Slot()), 140, 24)
+	app := testutils.NewApp(t, controller.Provider(st, Slot()), 140, 24)
 	down := key.Key{Code: key.KeyDown}
 	up := key.Key{Code: key.KeyUp}
 	enter := key.Key{Code: key.KeyEnter}
@@ -99,8 +104,10 @@ func TestWarningsView(t *testing.T) {
 		AuthType: api.MCPAuthBearer,
 		Error:    `missing environment variable "NOTES_TOKEN"`,
 	}
-	st.SetWorkspaceWarnings([]string{workspaceWarning, workspaceWarning})
-	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{workspaceWarning, workspaceWarning},
+	}))
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, []api.MCPServer{auth}))
 	app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "2 unresolved") && strings.Contains(out, "❯ ⚠ Provider configuration warning") &&
 			strings.Contains(out, `MCP server "notes"`) && strings.Contains(out, "Fix: /mcp restart notes")
@@ -132,7 +139,7 @@ func TestWarningsView(t *testing.T) {
 	if out := app.Press(
 		escape,
 	); !strings.Contains(out, "❯ ⚠ Provider configuration warning") ||
-		st.GetSlot().Active == nil {
+		st.Slot.Get().Active == nil {
 		t.Fatalf("Escape did not return to the warning list:\n%s", out)
 	}
 
@@ -150,14 +157,14 @@ func TestWarningsView(t *testing.T) {
 	}
 
 	auth.Status = api.MCPStatusConnected
-	st.SetWorkspaceMCPServers([]api.MCPServer{auth})
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, []api.MCPServer{auth}))
 	app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "1 unresolved") && !strings.Contains(out, "Source: MCP") &&
 			!strings.Contains(out, "NOTES_TOKEN")
 	})
 
 	out := app.Press(escape)
-	if st.GetSlot().Active != nil || strings.Contains(out, "unresolved") {
+	if st.Slot.Get().Active != nil || strings.Contains(out, "unresolved") {
 		t.Fatalf("Escape did not dismiss the warning picker:\n%s", out)
 	}
 }
@@ -165,15 +172,17 @@ func TestWarningsView(t *testing.T) {
 func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 	st := testStore(t)
 
-	st.SetWorkspaceWarnings([]string{
-		`provider "openai": missing required environment variable "OPENAI_API_KEY"`,
-		"skill review: .agents/skills/review/SKILL.md has invalid front matter",
-	})
-	st.SetWorkspaceMCPServers(
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{
+			`provider "openai": missing required environment variable "OPENAI_API_KEY"`,
+			"skill review: .agents/skills/review/SKILL.md has invalid front matter",
+		},
+	}))
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers,
 		[]api.MCPServer{{Name: "github", Status: api.MCPStatusAuthRequired, AuthType: api.MCPAuthOAuth2}},
-	)
+	))
 	OpenWarnings(st)
-	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24)
+	app := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 24)
 
 	out := strings.Join(testutils.TrimmedLines(testutils.SurfaceTextKeepBlanks(app.Backend)), "\n")
 	for _, want := range []string{
@@ -198,12 +207,14 @@ func TestWarningsViewShowsExplanationsAndFixes(t *testing.T) {
 func TestWarningsViewWrapsDetailsAtNarrowWidth(t *testing.T) {
 	st := testStore(t)
 
-	st.SetWorkspaceWarnings(
-		[]string{"A long unresolved warning message\nwith an authoritative remediation at the end: review notes."},
-	)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{
+			"A long unresolved warning message\nwith an authoritative remediation at the end: review notes.",
+		},
+	}))
 	OpenWarnings(st)
 
-	app := testutils.NewApp(t, store.Provider(st, Slot()), 32, 16)
+	app := testutils.NewApp(t, controller.Provider(st, Slot()), 32, 16)
 	if out := app.Text(); !strings.Contains(out, "…") || strings.Contains(out, "review notes.") {
 		t.Fatalf("expected a truncated list preview:\n%s", out)
 	}

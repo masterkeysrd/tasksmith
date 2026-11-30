@@ -10,8 +10,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -283,7 +283,7 @@ func planStatusRow(
 }
 
 func renderStatusRow(
-	st *store.Store,
+	st *controller.Controller,
 	sheet *statusLineStyles,
 	width, index int,
 	compact bool,
@@ -343,7 +343,7 @@ func renderStatusRow(
 }
 
 var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sheet := styles.Use(newStatusLineStyles)
 	width := kitex.UseViewportSize().Width
 	cfg := state.UseStatusLine()

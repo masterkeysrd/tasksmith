@@ -15,7 +15,7 @@ func (r *Registry) registerCompactCommand() {
 
 func (r *Registry) handleCompact(args []string) error {
 	focus := strings.TrimSpace(strings.Join(args, " "))
-	r.store.SendCompact(focus)
+	r.ctrl.SendCompact(focus)
 
 	return nil
 }

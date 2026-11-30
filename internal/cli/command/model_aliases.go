@@ -7,8 +7,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 )
 
 type modelAliasEditorSlotProps struct {
@@ -29,7 +29,7 @@ type modelAliasEditorSlotProps struct {
 // loads the workspace-wide alias report, and performs the atomic-move save, so
 // /model and /providers drive one editor and one daemon endpoint.
 var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	aliases := queries.UseModelAliases()
 	saveMutation := queries.UseAssignModelAliases(func(req api.AssignModelAliasesRequest, err error) {
@@ -101,6 +101,6 @@ func aliasSaveMessage(req api.AssignModelAliasesRequest) string {
 // diagnostics and the model badge reflect the patched manifests. With no
 // session yet it refreshes the draft preview instead of skipping it. Callers
 // run it off the render thread (inside a background callback).
-func refreshProviderWorkspaceContext(st *store.Store, ctx context.Context) {
+func refreshProviderWorkspaceContext(st *controller.Controller, ctx context.Context) {
 	queries.RefreshProviderWorkspaceContext(st, ctx)
 }

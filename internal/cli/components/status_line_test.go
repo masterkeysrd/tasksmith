@@ -8,11 +8,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -21,14 +22,19 @@ func TestDefaultStatusLine(t *testing.T) {
 
 	st.SetSession(&api.Session{ID: "status", Context: api.ContextState{UsedTokens: 42800, MaxTokens: 200000}})
 	st.SetMode(api.ModeAcceptEdits)
-	st.SetModelInfo("Claude Sonnet", "high")
-	st.SetUsage(api.SessionUsage{
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "Claude Sonnet",
+		Thinking: "high",
+	}))
+	st.Session.Update(kites.Bind((*state.SessionState).SetUsage, api.SessionUsage{
 		SessionID: "status",
 		Totals:    api.UsageGroup{Calls: 2, CostNano: 40_000_000, Tokens: api.UsageTokens{Input: 18400, Output: 1200}},
-	})
-	st.SetWorkspaceWarnings([]string{"one", "two", "two", "three"})
+	}))
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{"one", "two", "two", "three"},
+	}))
 
-	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 6)
+	out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 6)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], state.DefaultHint) ||
@@ -42,7 +48,7 @@ func TestDefaultStatusLine(t *testing.T) {
 		t.Fatalf("bad bottom row:\n%s", out)
 	}
 
-	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 24, 6)
+	out = testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 24, 6)
 
 	lines = testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.Contains(lines[0], "[edits]") || !strings.HasSuffix(lines[0], "⚠ 3") {
@@ -59,19 +65,27 @@ func TestDefaultStatusLine(t *testing.T) {
 func TestRestrictedStatusLine(t *testing.T) {
 	st := testStore(t)
 
-	st.SetWorkspaceRestricted(true)
+	st.Workspace.Update(func(w *state.WorkspaceState) { w.SetRestricted(true) })
 
 	for _, width := range []int{80, 18} {
-		out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), width, 6)
+		out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), width, 6)
 
 		row := testutils.TrimmedLines(out)[0]
 		if !strings.Contains(row, "⚠ restricted") || (width == 80 && !strings.Contains(row, "/setup")) {
 			t.Fatal(out)
 		}
 	}
-	st.SetWorkspaceRestricted(false)
+	st.Workspace.Update(func(w *state.WorkspaceState) { w.SetRestricted(false) })
 
-	if out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 6); strings.Contains(out, "restricted") {
+	if out := testutils.Render(
+		t,
+		controller.Provider(st, DefaultStatusLine()),
+		80,
+		6,
+	); strings.Contains(
+		out,
+		"restricted",
+	) {
 		t.Fatal(out)
 	}
 }
@@ -95,7 +109,8 @@ func TestStatusLineModelProvider(t *testing.T) {
 
 			st.SetSession(&api.Session{Config: api.SessionConfig{Model: tc.config, Mode: api.ModeAuto}})
 			st.SetSessionModelInfo(&api.Model{ID: tc.id, Provider: tc.provider, Label: tc.label}, nil)
-			_, _ = st.ApplyStatusLine(
+			sl := state.NewStatusLine()
+			_, _ = state.ApplyStatusLine(sl,
 				state.StatusLineConfig{
 					Rows: [][]state.StatusLineSegmentID{
 						{state.StatusLineMode, state.StatusLineModel, state.StatusLineEffort},
@@ -103,7 +118,12 @@ func TestStatusLineModelProvider(t *testing.T) {
 					Compact: tc.compact,
 				},
 			)
-			out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), tc.width, 5)
+			out := testutils.Render(
+				t,
+				controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())),
+				tc.width,
+				5,
+			)
 
 			lines := testutils.TrimmedLines(out)
 			if len(lines) != 1 || strings.Join(strings.Fields(lines[0]), " ") != "[auto] "+tc.want+" default effort" {
@@ -115,30 +135,34 @@ func TestStatusLineModelProvider(t *testing.T) {
 
 func TestStatusLineHintAndCustomRows(t *testing.T) {
 	st := testStore(t)
+	sl := state.NewStatusLine()
 
 	st.SetMode(api.ModePlan)
-	st.SetModelInfo("TestModel", "high")
-	st.SetHint("custom picker hint")
-	st.EnqueueSlot(state.SlotItem{ID: "test", Kind: state.SlotKindPicker})
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "TestModel",
+		Thinking: "high",
+	}))
+	st.App.Update(kites.Bind((*state.AppState).SetHint, "custom picker hint"))
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{ID: "test", Kind: state.SlotKindPicker}))
 
-	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
+	out := testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
 	if strings.Contains(out, "custom picker hint") ||
 		!strings.HasSuffix(strings.TrimSpace(out), "[plan]  TestModel  high") {
 		t.Fatalf("expected hint hidden while a slot is active:\n%s", out)
 	}
-	st.SetCtrlCPending(true)
+	st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, true))
 
-	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
+	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
 	if !strings.Contains(out, state.CtrlCHint) {
 		t.Fatalf("exit confirmation must override slot hint hiding:\n%s", out)
 	}
 
-	_, _ = st.ApplyStatusLine(
+	_, _ = state.ApplyStatusLine(sl,
 		state.StatusLineConfig{
 			Rows: [][]state.StatusLineSegmentID{nil, {state.StatusLineEffort, state.StatusLineMode}},
 		},
 	)
-	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 80, 5)
+	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "high") || !strings.HasSuffix(lines[0], "[plan]") ||
@@ -150,21 +174,25 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 	st := testStore(t)
 
-	st.ClearTranscript()
+	st.Transcript.Reset()
 
 	const routine = "provider not configured"
 	const security = "sandbox enforcement unavailable"
 	const pickerTitle = "Warnings · 2 unresolved"
-	st.SetWorkspaceWarnings([]string{routine, security}, security)
-	_, _ = st.ApplyStatusLine(
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetWarnings, state.WorkspaceWarnings{
+		Warnings: []string{routine, security},
+		Sandbox:  []string{security},
+	}))
+	sl := state.NewStatusLine()
+	_, _ = state.ApplyStatusLine(sl,
 		state.StatusLineConfig{Rows: [][]state.StatusLineSegmentID{{state.StatusLineWarnings}}},
 	)
 
 	app := testutils.NewApp(
 		t,
-		store.Provider(st, kitex.Box.Style(
+		controller.Provider(st, kitex.Box.Style(
 			style.S().FlexDirection(style.FlexColumn),
-			DefaultStatusLine(),
+			state.StatusLineCtx.Provider(sl, DefaultStatusLine()),
 			Transcript(),
 			Slot(),
 		)),
@@ -188,7 +216,7 @@ func TestStatusLineQuota(t *testing.T) {
 
 	st.SetSession(&api.Session{ID: "quota"})
 	st.SetSessionModelInfo(&api.Model{ID: "pool/gemini", Name: "Gemini", QuotaBilled: true}, nil)
-	st.SetUsage(api.SessionUsage{
+	st.Session.Update(kites.Bind((*state.SessionState).SetUsage, api.SessionUsage{
 		SessionID: "quota",
 		Totals: api.UsageGroup{
 			Calls:      4,
@@ -196,20 +224,20 @@ func TestStatusLineQuota(t *testing.T) {
 			QuotaCalls: 4,
 			Tokens:     api.UsageTokens{Input: 2_000_000, Output: 4_900},
 		},
-	})
-	out := testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 5)
+	}))
+	out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || strings.TrimSpace(lines[1]) != "Tokens ↑2.0M ↓4.9k" {
 		t.Fatalf("expected only token usage before a quota reading:\n%s", out)
 	}
 	reset := time.Now().Add(3*time.Hour + 40*time.Minute)
-	st.SetQuota(api.ModelQuota{
+	st.Session.Update(kites.Bind((*state.SessionState).SetQuota, api.ModelQuota{
 		Model:   "pool/gemini",
 		Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.94, ResetAt: &reset}},
-	})
+	}))
 
-	out = testutils.Render(t, store.Provider(st, DefaultStatusLine()), 100, 5)
+	out = testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 5)
 	if strings.Contains(out, "$") || !strings.Contains(out, "Quota 94% (↻ 3h") ||
 		!strings.Contains(out, ") · Tokens ↑2.0M ↓4.9k") {
 		t.Fatalf("expected quota and reset countdown, not dollars:\n%s", out)

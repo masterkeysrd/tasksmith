@@ -14,7 +14,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
 
 type testDaemonState struct {
@@ -353,13 +353,13 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	uiStore.InitSession(ctx, c, store.InitSessionOptions{
+	uiStore.InitSession(ctx, c, controller.InitSessionOptions{
 		Agent: "build",
 		Model: "claude-sonnet-4-6",
 	})
 
 	// Initial state
-	if uiStore.GetStream().Streaming {
+	if uiStore.FlushStreamSnapshot().Streaming {
 		t.Fatal("expected not streaming initially")
 	}
 
@@ -396,7 +396,7 @@ func TestStoreInitSessionAndSendAndCancel(t *testing.T) {
 	}
 
 	// Stream should be streaming
-	if !uiStore.GetStream().Streaming {
+	if !uiStore.FlushStreamSnapshot().Streaming {
 		t.Fatal("expected store stream to be streaming")
 	}
 

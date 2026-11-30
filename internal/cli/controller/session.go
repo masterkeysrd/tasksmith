@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"cmp"
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -23,7 +24,7 @@ type draftCreation struct {
 	err     error
 }
 
-func (s *Store) cancelPendingSwitchLocked() {
+func (s *Controller) cancelPendingSwitchLocked() {
 	s.navigation.switchGen++
 	if s.navigation.cancel != nil {
 		s.navigation.cancel()
@@ -31,7 +32,7 @@ func (s *Store) cancelPendingSwitchLocked() {
 	}
 }
 
-func (s *Store) invalidateNavigationLocked() {
+func (s *Controller) invalidateNavigationLocked() {
 	s.navigation.generation++
 	s.cancelPendingSwitchLocked()
 
@@ -41,7 +42,7 @@ func (s *Store) invalidateNavigationLocked() {
 	}
 }
 
-func (s *Store) navigationGeneration() uint64 {
+func (s *Controller) navigationGeneration() uint64 {
 	s.navigation.Lock()
 	defer s.navigation.Unlock()
 
@@ -104,7 +105,7 @@ func (l *sessionLifecycle) stopAndWait() {
 	l.wg.Wait()
 }
 
-func (s *Store) ensureLifecycleLocked() *sessionLifecycle {
+func (s *Controller) ensureLifecycleLocked() *sessionLifecycle {
 	if s.activeLifecycle != nil {
 		return s.activeLifecycle
 	}
@@ -117,7 +118,7 @@ func (s *Store) ensureLifecycleLocked() *sessionLifecycle {
 	return lc
 }
 
-func (s *Store) isActiveLifecycle(lc *sessionLifecycle) bool {
+func (s *Controller) isActiveLifecycle(lc *sessionLifecycle) bool {
 	s.sessMu.Lock()
 	active := s.activeLifecycle == lc && !lc.isClosed()
 	s.sessMu.Unlock()
@@ -125,7 +126,7 @@ func (s *Store) isActiveLifecycle(lc *sessionLifecycle) bool {
 	return active
 }
 
-func (s *Store) cancelModeDebounceLocked() {
+func (s *Controller) cancelModeDebounceLocked() {
 	if s.modeDebounceTimer != nil {
 		s.modeDebounceTimer.Stop()
 		s.modeDebounceTimer = nil
@@ -149,7 +150,7 @@ type InitSessionOptions struct {
 
 // InitSession initializes or attaches to a session. It starts background watchers
 // for session metadata and stream events.
-func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
+func (s *Controller) InitSession(ctx context.Context, c *client.Client, opts InitSessionOptions) {
 	s.navigation.Lock()
 	s.invalidateNavigationLocked()
 	s.navigation.Unlock()
@@ -240,11 +241,16 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 	if loaded, err := c.GetWorkspace(subCtx); err == nil {
 		ws = loaded
 		s.updateRestriction(subCtx, c, lc, ws.IsRestricted, sess != nil, opts.WorkspaceStatus)
-		s.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{
+			Warnings: ws.Warnings,
+			Sandbox:  ws.SandboxWarnings,
+		}))
 		s.sessMu.Lock()
 		s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
 		s.sessMu.Unlock()
-		s.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+		s.Workspace.Update(
+			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
+		)
 	}
 	// MCP servers connect in the background when the workspace opens, so the
 	// workspace payload fetched above can still describe them as connecting. Cache
@@ -253,29 +259,29 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 	var catalogs sync.WaitGroup
 	catalogs.Go(func() {
 		if servers, err := c.ListMCPs(subCtx); err == nil {
-			s.SetWorkspaceMCPServers(servers)
+			s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, servers))
 			s.watchMCPSettlement(subCtx, c, servers, lc)
 		}
 	})
 	catalogs.Go(func() {
 		if cmds, err := c.ListCommands(subCtx); err == nil {
-			s.SetWorkspaceCommands(cmds)
+			s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetCommands, cmds))
 		}
 	})
 	catalogs.Go(func() {
 		if skills, err := c.ListSkills(subCtx); err == nil {
-			s.SetWorkspaceSkills(skills)
+			s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetSkills, skills))
 		}
 	})
 
 	var agents []api.Agent
 	if ags, err := c.ListAgents(subCtx); err == nil {
 		agents = ags
-		s.SetWorkspaceAgents(ags)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetAgents, ags))
 	}
 
 	if sess == nil {
-		cfg := s.GetSession().Config
+		cfg := s.Session.Get().Config
 
 		cfg.Agent, cfg.Model = opts.Agent, opts.Model
 		if agent := strings.TrimSpace(opts.Agent); agent != "" {
@@ -297,7 +303,7 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 				}
 			}
 		}
-		s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+		s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 			state.Config = cfg
 			state.SandboxMode = s.draftSandboxMode()
 
@@ -341,7 +347,11 @@ func (s *Store) InitSession(ctx context.Context, c *client.Client, opts InitSess
 	s.startSessionsWatcher(lc)
 }
 
-func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, generation uint64) (*api.Session, error) {
+func (s *Controller) getOrCreateSession(
+	ctx context.Context,
+	lc *sessionLifecycle,
+	generation uint64,
+) (*api.Session, error) {
 	s.navigation.Lock()
 	if generation != s.navigation.generation || !s.isActiveLifecycle(lc) {
 		s.navigation.Unlock()
@@ -358,7 +368,7 @@ func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, ge
 			return pending.session, pending.err
 		}
 	}
-	state := s.GetSession()
+	state := s.Session.Get()
 
 	sess := state.Session
 	if sess != nil {
@@ -430,12 +440,7 @@ func (s *Store) getOrCreateSession(ctx context.Context, lc *sessionLifecycle, ge
 	return created, nil
 }
 
-// GetContext returns the current ContextState snapshot.
-func (s *Store) GetContext() api.ContextState {
-	return s.GetSession().Context
-}
-
-func (s *Store) showSessionDiagnostics(sess *api.Session, force bool) {
+func (s *Controller) showSessionDiagnostics(sess *api.Session, force bool) {
 	if sess == nil {
 		return
 	}
@@ -474,12 +479,12 @@ func (s *Store) showSessionDiagnostics(sess *api.Session, force bool) {
 
 // SetSession updates the session and its configuration. If sess is non-nil,
 // Mode defaults to api.ModeDefault if empty.
-func (s *Store) SetSession(sess *api.Session) {
+func (s *Controller) SetSession(sess *api.Session) {
 	s.sessMu.Lock()
 	s.cancelModeDebounceLocked()
 	s.sessMu.Unlock()
 
-	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if sess == nil || snapshot.Session == nil || snapshot.Session.ID != sess.ID {
 			snapshot.Usage = api.SessionUsage{}
 		}
@@ -497,7 +502,7 @@ func (s *Store) SetSession(sess *api.Session) {
 		if sess != nil {
 			snapshot.Model = sess.Model
 			snapshot.ModelID = uistate.ModelIdentifier(sess.Model)
-			snapshot.ModelLabel, snapshot.Thinking = modelDisplay(sess.Model, sess.Config.Thinking)
+			snapshot.ModelLabel, snapshot.Thinking = uistate.ModelDisplay(sess.Model, sess.Config.Thinking)
 			snapshot.SandboxMode = sess.SandboxMode
 			snapshot.Ready = true
 			snapshot.Context = sess.Context
@@ -523,7 +528,7 @@ func (s *Store) SetSession(sess *api.Session) {
 		return snapshot
 	})
 
-	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
 		s.sessMu.Lock()
 		c := s.activeClient
 		s.sessMu.Unlock()
@@ -532,7 +537,7 @@ func (s *Store) SetSession(sess *api.Session) {
 }
 
 // NewDraftSession resets the REPL to a new draft session, preserving mode.
-func (s *Store) NewDraftSession(modelOverride string) {
+func (s *Controller) NewDraftSession(modelOverride string) {
 	s.navigation.Lock()
 	s.invalidateNavigationLocked()
 	s.sessMu.Lock()
@@ -546,7 +551,7 @@ func (s *Store) NewDraftSession(modelOverride string) {
 
 	s.ResetStream()
 
-	currentMode := s.GetSession().Config.Mode
+	currentMode := s.Session.Get().Config.Mode
 	if currentMode == "" {
 		currentMode = api.ModeDefault
 	}
@@ -557,7 +562,7 @@ func (s *Store) NewDraftSession(modelOverride string) {
 		Model: targetModel,
 	}
 
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Session = nil
 		state.Config = cfg
 		state.Tasks = nil
@@ -572,7 +577,7 @@ func (s *Store) NewDraftSession(modelOverride string) {
 		return state
 	})
 
-	s.ResetToDraft()
+	s.Transcript.Update((*uistate.TranscriptState).ResetToDraft)
 	s.navigation.Unlock()
 
 	if ctx == nil || ctx.Err() != nil {
@@ -582,7 +587,7 @@ func (s *Store) NewDraftSession(modelOverride string) {
 }
 
 // SwitchSession loads an existing session and switches to it asynchronously.
-func (s *Store) SwitchSession(sessionID string) {
+func (s *Controller) SwitchSession(sessionID string) {
 	s.sessMu.Lock()
 	s.cancelModeDebounceLocked()
 	c := s.activeClient
@@ -666,7 +671,7 @@ func (s *Store) SwitchSession(sessionID string) {
 // sessionID is empty) into a new top-level session that starts from the same
 // conversation, then switches to it. An empty title derives one from the
 // source session's title.
-func (s *Store) ForkSession(sessionID, title string) {
+func (s *Controller) ForkSession(sessionID, title string) {
 	s.sessMu.Lock()
 	c := s.activeClient
 	lc := s.ensureLifecycleLocked()
@@ -674,7 +679,7 @@ func (s *Store) ForkSession(sessionID, title string) {
 
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
-		if active := s.GetSession().Session; active != nil {
+		if active := s.Session.Get().Session; active != nil {
 			sid = active.ID
 		}
 	}
@@ -704,7 +709,7 @@ func (s *Store) ForkSession(sessionID, title string) {
 // ResetSession resets the session state to its initial default mode, cancels
 // any active watchers or session-scoped background goroutines, and waits for
 // them to exit.
-func (s *Store) ResetSession() {
+func (s *Controller) ResetSession() {
 	s.navigation.Lock()
 	s.invalidateNavigationLocked()
 	s.navigation.Unlock()
@@ -736,9 +741,5 @@ func (s *Store) ResetSession() {
 		prev.stopAndWait()
 	}
 
-	s.Stores.Session.Reset()
-}
-
-func (s *Store) GetSession() uistate.SessionState {
-	return s.Stores.GetSession()
+	s.Session.Reset()
 }

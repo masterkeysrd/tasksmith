@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -56,7 +56,7 @@ func TestHeaderRender(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.1.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -100,7 +100,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 				SandboxMode: tt.mode,
 			}
 
-			out := testutils.Render(t, store.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
+			out := testutils.Render(t, controller.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
 			if !strings.HasSuffix(strings.TrimSpace(out), tt.want) {
 				t.Errorf("expected workspace line ending in %q, got:\n%s", tt.want, out)
 			}
@@ -113,7 +113,7 @@ func TestHeaderRestricted(t *testing.T) {
 
 	data := state.HeaderData{Workspace: "repo", SandboxMode: api.SandboxNative, IsRestricted: true}
 
-	out := testutils.Render(t, store.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
+	out := testutils.Render(t, controller.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
 	if !strings.Contains(out, "native sandbox · restricted (read-only)") {
 		t.Fatal(out)
 	}
@@ -124,7 +124,12 @@ func TestHeaderResolvedProvider(t *testing.T) {
 
 	st.SetSession(&api.Session{Model: &api.Model{Provider: "antigravity", Label: "Gemini 4 Neon"}})
 
-	out := testutils.Render(t, store.Provider(st, Header(HeaderProps{HeaderData: st.CurrentHeaderData()})), 80, 12)
+	out := testutils.Render(
+		t,
+		controller.Provider(st, Header(HeaderProps{HeaderData: st.CurrentHeaderData()})),
+		80,
+		12,
+	)
 	if !strings.Contains(out, "Gemini 4 Neon (antigravity) with default effort") {
 		t.Fatalf("unexpected banner:\n%s", out)
 	}
@@ -134,7 +139,7 @@ func TestHeaderDefaults(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Workspace: "/work",
 	}})))
 
@@ -156,7 +161,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.2.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -226,7 +231,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	text := env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -242,7 +247,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Fatal("expected rendered surface")
 	}
 
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -255,7 +260,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Errorf("expected workspace line with local sandbox suffix, got:\n%s", text)
 	}
 
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "0.3.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -280,7 +285,7 @@ func TestHeaderThemeReactivity(t *testing.T) {
 	testHeaderThemeSwitching(t, st)
 }
 
-func testHeaderThemeSwitching(t *testing.T, st *store.Store) {
+func testHeaderThemeSwitching(t *testing.T, st *controller.Controller) {
 	coretestutils.SetupXDG(t, "tasksmith-header-test")
 
 	origTheme := theme.GetName()
@@ -291,7 +296,7 @@ func testHeaderThemeSwitching(t *testing.T, st *store.Store) {
 	_ = theme.Set("dark")
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",
@@ -380,7 +385,7 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 	}
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(store.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
+	env.Render(controller.Provider(st, Header(HeaderProps{HeaderData: state.HeaderData{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",

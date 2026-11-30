@@ -14,12 +14,13 @@ import (
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/mentions"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -327,7 +328,7 @@ func Composer(props ComposerProps) kitex.Node {
 }
 
 var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	hide := state.UseHideComposer()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	sheet := styles.Use(newComposerStyles)
@@ -475,7 +476,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 			if bashMode() {
 				setBashMode(false)
-				st.SetHint(state.DefaultHint)
+				st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 			}
 
 			if history.Browsing() {
@@ -495,11 +496,11 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		wasBrowsing.Current = browsing
 		switch {
 		case bashMode():
-			st.SetHint(BashModeHint)
+			st.App.Update(kites.Bind((*state.AppState).SetHint, BashModeHint))
 		case browsing:
-			st.SetHint(HistoryModeHint)
+			st.App.Update(kites.Bind((*state.AppState).SetHint, HistoryModeHint))
 		case prev:
-			st.SetHint(state.DefaultHint)
+			st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 		}
 	}, st, browsing, bashMode())
 
@@ -516,14 +517,14 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			e.PreventDefault()
 			e.StopPropagation()
 			setBashMode(true)
-			st.SetHint(BashModeHint)
+			st.App.Update(kites.Bind((*state.AppState).SetHint, BashModeHint))
 
 			return
 		}
 
 		switch {
 		case ke.MatchString("ctrl+y"):
-			waiting := st.GetWaitingSubagents()
+			waiting := st.Session.Get().WaitingSubagents()
 			if len(waiting) > 0 && len(waiting[0].PendingPermissions) > 0 {
 				e.PreventDefault()
 				e.StopPropagation()
@@ -537,7 +538,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			}
 
 		case ke.MatchString("ctrl+g"):
-			waiting := st.GetWaitingSubagents()
+			waiting := st.Session.Get().WaitingSubagents()
 			if len(waiting) > 0 {
 				e.PreventDefault()
 				e.StopPropagation()
@@ -562,7 +563,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 			if bashMode() {
 				setBashMode(false)
-				st.SetHint(state.DefaultHint)
+				st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 
 				return
 			}
@@ -585,7 +586,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				e.PreventDefault()
 				e.StopPropagation()
 				setBashMode(false)
-				st.SetHint(state.DefaultHint)
+				st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 
 				return
 			}
@@ -676,7 +677,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				replaceDraft(DraftEdit{})
 				setAttachments(nil)
 				setBashMode(false)
-				st.SetHint(state.DefaultHint)
+				st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 
 				if text != "" {
 					history.Add(HistoryEntry{Text: "!" + text})
@@ -752,7 +753,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			return
 		}
 
-		if modelID, supported := st.ActiveModelSupports("image"); !supported {
+		if modelID, supported := st.Session.Get().ActiveModelSupports("image"); !supported {
 			st.AppendNotice(
 				fmt.Sprintf("Model %s does not support image input; clipboard image was not attached.", modelID),
 			)

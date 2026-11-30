@@ -7,13 +7,14 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -33,10 +34,10 @@ func (r *Registry) handleTools(args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("/tools does not accept arguments (run /tools to browse the workspace toolset)")
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: ToolsBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -320,10 +321,14 @@ type emptyToolsViewProps struct {
 
 var emptyToolsView = kitex.FC("EmptyToolsView", func(props emptyToolsViewProps) kitex.Node {
 	sheet := styles.Use(newToolsStyles)
-	st := store.Use()
+	st := controller.Use()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: props.onReload},
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
+		{
+			Keys:    []string{"esc", "escape"},
+			Label:   "Close",
+			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
+		},
 	}, true)
 
 	return uicomponents.Panel(uicomponents.PanelProps{
@@ -355,7 +360,7 @@ var toolsBrowserFC = kitex.FC("ToolsBrowser", func(slotID string) kitex.Node {
 })
 
 var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	cache := queries.UseCache()
 	nav := flight.UseNavigation()
 	slotID := props.slotID
@@ -488,7 +493,7 @@ type toolsListViewProps struct {
 
 var toolsListView = kitex.FC("ToolsList", func(props toolsListViewProps) kitex.Node {
 	sheet := styles.Use(newToolsStyles)
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	nameCol, statusCol, scopeCol, annotationCol := toolColumnWidths(props.tools)
 
@@ -541,7 +546,7 @@ var toolsListView = kitex.FC("ToolsList", func(props toolsListViewProps) kitex.N
 		"i": inspect,
 	}
 	pickerProps.OnCancel = func() {
-		st.RemoveSlot(props.slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
 		st.AppendCommandOutput("/tools", "Exited /tools command")
 	}
 

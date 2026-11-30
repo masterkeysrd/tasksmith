@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"slices"
@@ -7,27 +7,28 @@ import (
 	"sync"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-// GetStream returns the current StreamState snapshot.
-func (s *Store) GetStream() uistate.StreamState {
+// FlushStreamSnapshot returns the current StreamState snapshot.
+func (s *Controller) FlushStreamSnapshot() uistate.StreamState {
 	s.conversation.mu.Lock()
 	defer s.conversation.mu.Unlock()
 	s.conversation.flushFrameLocked()
 
-	return s.Stores.Stream.Get()
+	return s.Stream.Get()
 }
 
 // ResetStream resets StreamState to its initial empty state.
-func (s *Store) ResetStream() {
+func (s *Controller) ResetStream() {
 	s.conversation.reset()
-	s.Stores.Stream.Reset()
+	s.Stream.Reset()
 }
 
 // ApplyEvent applies an API SSE event to the active conversation stream.
-func (s *Store) ApplyEvent(event api.Event) {
+func (s *Controller) ApplyEvent(event api.Event) {
 	s.conversation.applyEvent(event)
 }
 
@@ -35,7 +36,7 @@ func (s *Store) ApplyEvent(event api.Event) {
 // the children's status. Subagent updates mutate the session store rather than
 // the conversation accumulator, so without this the spinner would keep reporting
 // a delegation after the last child finished.
-func (s *Store) refreshSubagentState() {
+func (s *Controller) refreshSubagentState() {
 	s.conversation.mu.Lock()
 	defer s.conversation.mu.Unlock()
 	s.conversation.refreshSubagentStateLocked()
@@ -44,7 +45,7 @@ func (s *Store) refreshSubagentState() {
 // refreshSubagentStateLocked republishes when the number of running children has
 // changed since the last publish. It must be called with acc.mu held.
 func (acc *conversationAccumulator) refreshSubagentStateLocked() {
-	if acc.runningSubagents == len(acc.store.GetRunningDelegatedSubagents()) {
+	if acc.runningSubagents == len(acc.store.Session.Get().RunningDelegatedSubagents()) {
 		return
 	}
 	acc.publishLocked()
@@ -75,7 +76,7 @@ type conversationHooks struct {
 // conversationAccumulator folds TimelineEntries and SSE events into view messages,
 // splitting them into a finalized prefix flushed to Transcript and a mutable suffix in StreamState.
 type conversationAccumulator struct {
-	store               *Store
+	store               *Controller
 	mu                  sync.Mutex
 	sessionID           string
 	messages            []conversationMessage
@@ -161,7 +162,7 @@ func (acc *conversationAccumulator) applyTimelineMetadata(entry api.TimelineEntr
 	}
 }
 
-func (s *Store) newConversationAccumulator() *conversationAccumulator {
+func (s *Controller) newConversationAccumulator() *conversationAccumulator {
 	acc := &conversationAccumulator{
 		store:         s,
 		draft:         -1,
@@ -173,15 +174,15 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 	}
 	acc.hooks = conversationHooks{
 		onTranscript:  s.AppendTranscript,
-		onEnqueueSlot: s.EnqueueSlot,
-		onRemoveSlot:  s.RemoveSlot,
+		onEnqueueSlot: kites.Action(s.Slot, (*uistate.SlotState).Enqueue),
+		onRemoveSlot:  kites.Action(s.Slot, (*uistate.SlotState).Remove),
 		onPublishStream: func(state uistate.StreamState) {
-			s.Stores.Stream.Set(func(uistate.StreamState) uistate.StreamState { return state })
+			s.Stream.Set(func(uistate.StreamState) uistate.StreamState { return state })
 		},
-		onUsage: s.SetUsage,
-		onQuota: s.SetQuota,
+		onUsage: kites.Action(s.Session, (*uistate.SessionState).SetUsage),
+		onQuota: kites.Action(s.Session, (*uistate.SessionState).SetQuota),
 		onContext: func(c api.ContextState) {
-			s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+			s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 				snapshot.Context = c
 				if snapshot.Session != nil {
 					snapshot.Session.Context = c
@@ -194,7 +195,7 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 			if acc.sessionID == "" || sess.ID == acc.sessionID {
 				s.SetSession(&sess)
 			} else if sess.ParentID != "" && sess.ParentID == acc.sessionID {
-				s.UpsertSubagent(sess)
+				s.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, sess))
 				acc.refreshSubagentStateLocked()
 			}
 		},
@@ -202,16 +203,19 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 			switch entry.Kind {
 			case api.TimelineKindMode:
 				if entry.Mode != nil && entry.Mode.To != "" {
-					s.SetSessionMode(entry.Mode.To)
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetMode, entry.Mode.To))
 				}
 			case api.TimelineKindModel:
 				if entry.Model != nil && entry.Model.To != "" {
-					s.SetModelInfo(entry.Model.To, s.GetSession().Thinking)
-					s.SetActiveModelID(entry.Model.To)
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetModelInfo, uistate.ModelInfo{
+						Label:    entry.Model.To,
+						Thinking: s.Session.Get().Thinking,
+					}))
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetActiveModelID, entry.Model.To))
 				}
 			case api.TimelineKindAgent:
 				if entry.Agent != nil && entry.Agent.To != "" {
-					s.SetSessionAgent(entry.Agent.To)
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetAgent, entry.Agent.To))
 				}
 			case api.TimelineKindThinking:
 				if entry.Thinking != nil {
@@ -219,11 +223,14 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 				}
 			case api.TimelineKindEffort:
 				if entry.Effort != nil && entry.Effort.To != "" {
-					s.SetModelInfo(s.GetSession().ModelLabel, entry.Effort.To)
+					s.Session.Update(kites.Bind((*uistate.SessionState).SetModelInfo, uistate.ModelInfo{
+						Label:    s.Session.Get().ModelLabel,
+						Thinking: entry.Effort.To,
+					}))
 				}
 			}
 		},
-		onTaskUpdated:     s.UpsertTask,
+		onTaskUpdated:     kites.Action(s.Session, (*uistate.SessionState).UpsertTask),
 		onError:           s.AppendError,
 		onRefreshWarnings: s.RefreshWorkspaceWarnings,
 	}
@@ -231,7 +238,7 @@ func (s *Store) newConversationAccumulator() *conversationAccumulator {
 	return acc
 }
 
-func (s *Store) newIsolatedConversationAccumulator(sessionID string) *conversationAccumulator {
+func (s *Controller) newIsolatedConversationAccumulator(sessionID string) *conversationAccumulator {
 	return &conversationAccumulator{
 		store:         s,
 		sessionID:     sessionID,
@@ -537,6 +544,6 @@ func (acc *conversationAccumulator) cancelTurn() {
 }
 
 // CancelTurn resets the active turn stream state to idle and discards drafts.
-func (s *Store) CancelTurn() {
+func (s *Controller) CancelTurn() {
 	s.conversation.cancelTurn()
 }

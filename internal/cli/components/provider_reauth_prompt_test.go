@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -22,13 +23,13 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		Provider: "codex",
 		Message:  `Authentication for provider "codex" has expired. Run /login codex to sign in again.`,
 	}
-	st.EnqueueSlot(state.SlotItem{
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "reauth-codex",
 		Kind: state.SlotKindProviderReauth,
 		Data: req,
-	})
+	}))
 
-	app := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24)
+	app := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 24)
 
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Codex sign-in required") &&
@@ -45,17 +46,17 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		t.Fatalf("LaunchProviderAuth called with %q, want codex", launched)
 	}
 
-	if st.GetSlot().Active != nil {
-		t.Fatalf("expected slot removed after Enter, got %+v", st.GetSlot().Active)
+	if st.Slot.Get().Active != nil {
+		t.Fatalf("expected slot removed after Enter, got %+v", st.Slot.Get().Active)
 	}
 
 	// Re-enqueue and verify Esc dismisses without launching sign-in.
 	launched = ""
-	st.EnqueueSlot(state.SlotItem{
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "reauth-codex",
 		Kind: state.SlotKindProviderReauth,
 		Data: req,
-	})
+	}))
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "Sign in to Codex now") })
 	app.Press(key.Key{Code: key.KeyEscape})
 
@@ -63,8 +64,8 @@ func TestProviderReauthPromptViaSlot(t *testing.T) {
 		t.Fatalf("Esc should not launch sign-in, got %q", launched)
 	}
 
-	if st.GetSlot().Active != nil {
-		t.Fatalf("expected slot removed after Esc, got %+v", st.GetSlot().Active)
+	if st.Slot.Get().Active != nil {
+		t.Fatalf("expected slot removed after Esc, got %+v", st.Slot.Get().Active)
 	}
 }
 

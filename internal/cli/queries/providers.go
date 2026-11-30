@@ -6,24 +6,31 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-func RefreshProviderWorkspaceContext(st *store.Store, ctx context.Context) {
+func RefreshProviderWorkspaceContext(st *controller.Controller, ctx context.Context) {
 	c := st.Client()
 	if c == nil {
 		return
 	}
 
 	if ws, err := c.GetWorkspace(ctx); err == nil {
-		st.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
-		st.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+		st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{
+			Warnings: ws.Warnings,
+			Sandbox:  ws.SandboxWarnings,
+		}))
+		st.Workspace.Update(
+			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
+		)
 	}
 
-	if state := st.GetSession(); state.Session != nil {
+	if state := st.Session.Get(); state.Session != nil {
 		if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
 			st.SetSession(updated)
 		}
@@ -45,7 +52,7 @@ type ProviderModels struct {
 func useProviderUpdate[P any](
 	run func(*client.Client, context.Context, P) ([]api.WorkspaceProvider, error),
 ) func(P, func(error)) {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	cache := UseCache()
 	mutate := useAction(2*time.Minute, func(ctx context.Context, p P) (struct{}, error) {
@@ -91,7 +98,7 @@ type CreatedProvider struct {
 }
 
 func UseCreateProvider(c *client.Client) func(ProviderCreate, func(CreatedProvider, error)) {
-	st := store.Use()
+	st := controller.Use()
 	cache := UseCache()
 
 	return useAction(2*time.Minute, func(ctx context.Context, p ProviderCreate) (CreatedProvider, error) {
@@ -124,7 +131,7 @@ func UseCreateProvider(c *client.Client) func(ProviderCreate, func(CreatedProvid
 }
 
 func UseRefetchProviders() func() {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	cache := UseCache()
 	refresh := useAction(15*time.Second, func(ctx context.Context, _ struct{}) (struct{}, error) {
@@ -144,7 +151,7 @@ func UseRefetchProviders() func() {
 type workspaceProvidersKey struct{ client *client.Client }
 
 func UseProviders() wind.Result[[]api.WorkspaceProvider] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useTimedClientQuery(
 		c,
@@ -191,7 +198,7 @@ func UseProviderCatalog(c *client.Client, provider string) wind.Result[[]api.Pro
 type aliasAssignmentsKey struct{ client *client.Client }
 
 func UseAliasAssignments() wind.Result[[]api.AliasAssignment] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useTimedClientQuery(c, aliasAssignmentsKey{c}, true, 15*time.Second, c.ListAliasAssignments)
 }
@@ -199,7 +206,7 @@ func UseAliasAssignments() wind.Result[[]api.AliasAssignment] {
 type modelAliasesKey struct{ client *client.Client }
 
 func UseModelAliases() wind.Result[api.AssignModelAliasesResponse] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 
 	return useTimedClientQuery(
 		c,
@@ -236,7 +243,7 @@ func loadAliasEditorContext(
 func UseAssignModelAliases(
 	done func(api.AssignModelAliasesRequest, error),
 ) wind.MutationResult[api.AssignModelAliasesRequest] {
-	c := store.Use().Client()
+	c := controller.Use().Client()
 	key := modelAliasesKey{c}
 
 	return useMutation(

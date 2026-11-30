@@ -9,6 +9,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
+var WorkspaceCtx = kites.NewContext(WorkspaceState{})
+
+func NewWorkspace() *kites.Store[WorkspaceState] {
+	return kites.Create(WorkspaceCtx.Default().Initial())
+}
+
 type WorkspaceState struct {
 	IsRestricted    bool
 	Warnings        []string
@@ -27,27 +33,6 @@ func UseWorkspace[U any](selector func(WorkspaceState) U) U {
 	return kites.UseContext(WorkspaceCtx, selector)
 }
 
-// GetWorkspace returns the current WorkspaceState snapshot.
-func (s *Stores) GetWorkspace() WorkspaceState {
-	return s.Workspace.Get()
-}
-
-func (s *Stores) SetWorkspaceRestricted(restricted bool) bool {
-	var changed bool
-	s.Workspace.Update(func(state *WorkspaceState) {
-		changed = state.SetRestricted(restricted)
-	})
-
-	return changed
-}
-
-// SetWorkspaceWarnings updates the warning view and the sandbox-only header warnings.
-func (s *Stores) SetWorkspaceWarnings(warnings []string, sandboxWarnings ...string) {
-	s.Workspace.Update(func(state *WorkspaceState) {
-		state.SetWarnings(warnings, sandboxWarnings...)
-	})
-}
-
 func uniqueWarnings(warnings []string) []string {
 	if warnings == nil {
 		return nil
@@ -63,46 +48,20 @@ func uniqueWarnings(warnings []string) []string {
 	return unique
 }
 
-// SetWorkspaceAgents updates the workspace agents in WorkspaceState.
-func (s *Stores) SetWorkspaceAgents(agents []api.Agent) {
-	s.Workspace.Update(kites.Bind((*WorkspaceState).SetAgents, agents))
-}
-
 func (state *WorkspaceState) SetAgents(agents []api.Agent) {
 	state.Agents = slices.Clone(agents)
-}
-
-// SetWorkspaceCommands updates the workspace commands in WorkspaceState.
-func (s *Stores) SetWorkspaceCommands(commands []api.Command) {
-	s.Workspace.Update(kites.Bind((*WorkspaceState).SetCommands, commands))
 }
 
 func (state *WorkspaceState) SetCommands(commands []api.Command) {
 	state.Commands = slices.Clone(commands)
 }
 
-// SetWorkspaceSkills updates the workspace skills in WorkspaceState.
-func (s *Stores) SetWorkspaceSkills(skills []api.Skill) {
-	s.Workspace.Update(kites.Bind((*WorkspaceState).SetSkills, skills))
-}
-
 func (state *WorkspaceState) SetSkills(skills []api.Skill) {
 	state.Skills = slices.Clone(skills)
 }
 
-// SetWorkspaceMCPServers replaces the cached listing used by the warnings view and MCP tools.
-func (s *Stores) SetWorkspaceMCPServers(servers []api.MCPServer) {
-	s.Workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, servers))
-}
-
 func (state *WorkspaceState) SetMCPServers(servers []api.MCPServer) {
 	state.MCPServers = slices.Clone(servers)
-}
-
-// SetDefaultAgent records the workspace's default agent name in WorkspaceState. It is
-// the agent used for tool status classification when the session has none.
-func (s *Stores) SetDefaultAgent(agent string) {
-	s.Workspace.Update(kites.Bind((*WorkspaceState).SetDefaultAgent, agent))
 }
 
 func (state *WorkspaceState) SetDefaultAgent(agent string) {
@@ -192,7 +151,9 @@ func (s *WorkspaceState) SetRestricted(restricted bool) bool {
 	return changed
 }
 
-func (s *WorkspaceState) SetWarnings(warnings []string, sandboxWarnings ...string) {
-	s.Warnings = uniqueWarnings(warnings)
-	s.SandboxWarnings = uniqueWarnings(sandboxWarnings)
+type WorkspaceWarnings struct{ Warnings, Sandbox []string }
+
+func (s *WorkspaceState) SetWarnings(w WorkspaceWarnings) {
+	s.Warnings = uniqueWarnings(w.Warnings)
+	s.SandboxWarnings = uniqueWarnings(w.Sandbox)
 }

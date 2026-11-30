@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 // GetSession/Timeline so events published during the snapshot fetch are
 // replayed from the daemon's ring instead of falling into the gap between the
 // fetch and the subscription. An empty since subscribes live-only.
-func (s *Store) stopSessionStreamWatcher() {
+func (s *Controller) stopSessionStreamWatcher() {
 	s.sessMu.Lock()
 	if s.streamCancel != nil {
 		s.streamCancel()
@@ -37,7 +37,7 @@ func (s *Store) stopSessionStreamWatcher() {
 	}
 }
 
-func (s *Store) startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since string) {
+func (s *Controller) startSessionStreamWatcher(lc *sessionLifecycle, sessionID string, since string) {
 	s.sessMu.Lock()
 	if s.activeLifecycle != lc || s.activeClient == nil || sessionID == "" {
 		s.sessMu.Unlock()
@@ -140,7 +140,7 @@ func (s *Store) startSessionStreamWatcher(lc *sessionLifecycle, sessionID string
 	}
 }
 
-func (s *Store) startSessionsWatcher(lc *sessionLifecycle) {
+func (s *Controller) startSessionsWatcher(lc *sessionLifecycle) {
 	s.sessMu.Lock()
 	if s.activeLifecycle != lc || s.activeClient == nil {
 		s.sessMu.Unlock()
@@ -207,7 +207,7 @@ var (
 	daemonReconnectMaxDelay     = 3 * time.Second
 )
 
-func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessionLifecycle) bool {
+func (s *Controller) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessionLifecycle) bool {
 	if !s.daemonOps.TryLock() {
 		return true
 	}
@@ -221,13 +221,17 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 
 	delay := daemonReconnectInitialDelay
 	for attempt := 1; ctx.Err() == nil && s.isActiveLifecycle(lc); attempt++ {
-		st := s.GetStream()
+		st := s.FlushStreamSnapshot()
 		if attempt == 1 && (st.Streaming || st.WaitingPermission || st.WaitingQuestion ||
 			st.WaitingPlanReview || st.PendingCommand != "") {
 			s.CancelTurn()
 		}
 
-		s.SetDaemonReconnectState(uistate.DaemonDisconnected, "", attempt, time.Now().Add(delay))
+		s.App.Update(kites.Bind((*uistate.AppState).SetDaemonReconnectState, uistate.DaemonConnectionState{
+			Status:    uistate.DaemonDisconnected,
+			Attempt:   attempt,
+			NextRetry: time.Now().Add(delay),
+		}))
 		locked = false
 		s.daemonOps.Unlock()
 
@@ -244,11 +248,15 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 			return false
 		}
 
-		if s.GetApp().DaemonStatus == uistate.DaemonConnected {
+		if s.App.Get().DaemonStatus == uistate.DaemonConnected {
 			return true
 		}
 
-		s.SetDaemonReconnectState(uistate.DaemonDisconnected, "Checking daemon connection...", attempt, time.Time{})
+		s.App.Update(kites.Bind((*uistate.AppState).SetDaemonReconnectState, uistate.DaemonConnectionState{
+			Status:  uistate.DaemonDisconnected,
+			Detail:  "Checking daemon connection...",
+			Attempt: attempt,
+		}))
 
 		if isDaemonHealthy(ctx, c) {
 			s.setDaemonPhase("Reconnected — syncing session state...")
@@ -258,7 +266,7 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 				return false
 			}
 
-			s.SetDaemonStatus(uistate.DaemonConnected)
+			s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
 
 			return true
 		}
@@ -269,15 +277,18 @@ func (s *Store) reconnectDaemon(ctx context.Context, c *client.Client, lc *sessi
 	return false
 }
 
-func (s *Store) setDaemonPhase(detail string) {
-	s.SetDaemonReconnectState(uistate.DaemonRestarting, detail, 0, time.Time{})
+func (s *Controller) setDaemonPhase(detail string) {
+	s.App.Update(kites.Bind((*uistate.AppState).SetDaemonReconnectState, uistate.DaemonConnectionState{
+		Status: uistate.DaemonRestarting,
+		Detail: detail,
+	}))
 }
 
-func (s *Store) applySessionUpdate(updated api.Session) bool {
+func (s *Controller) applySessionUpdate(updated api.Session) bool {
 	s.navigation.Lock()
 	defer s.navigation.Unlock()
 
-	current := s.GetSession().Session
+	current := s.Session.Get().Session
 	if current == nil {
 		return false
 	}
@@ -290,39 +301,15 @@ func (s *Store) applySessionUpdate(updated api.Session) bool {
 	}
 
 	if updated.ParentID == current.ID {
-		s.UpsertSubagent(updated)
+		s.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, updated))
 		s.refreshSubagentState()
 	}
 
 	return false
 }
 
-// UpsertTask updates an existing task in SessionState by ID, or appends it.
-func (s *Store) UpsertTask(task api.Task) {
-	s.Stores.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task))
-}
-
-// GetTasks returns a snapshot of background tasks for the active session.
-func (s *Store) GetTasks() []api.Task {
-	return s.GetSession().Tasks
-}
-
-// GetRunningTasks returns a snapshot of active running and pending tasks for the active session.
-func (s *Store) GetRunningTasks() []api.Task {
-	all := s.GetTasks()
-	var running []api.Task
-
-	for _, t := range all {
-		if t.Status == api.TaskStatusRunning || t.Status == api.TaskStatusPending {
-			running = append(running, t)
-		}
-	}
-
-	return running
-}
-
 // KillTask sends a kill request for an active background task in the active session.
-func (s *Store) KillTask(taskID string) error {
+func (s *Controller) KillTask(taskID string) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
 		return errors.New("repl: task ID must not be empty")
@@ -330,7 +317,7 @@ func (s *Store) KillTask(taskID string) error {
 	s.sessMu.Lock()
 	c := s.activeClient
 	ctx := s.activeCtx
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
@@ -345,10 +332,10 @@ func (s *Store) KillTask(taskID string) error {
 }
 
 // StreamTaskOutput streams live output chunks for a background task.
-func (s *Store) StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
+func (s *Controller) StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[string, error] {
 	s.sessMu.Lock()
 	c := s.activeClient
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	s.sessMu.Unlock()
 
 	if sess == nil || sess.ID == "" {
@@ -361,14 +348,14 @@ func (s *Store) StreamTaskOutput(ctx context.Context, taskID string) iter.Seq2[s
 }
 
 // SetClient sets the active daemon client in the session store.
-func (s *Store) SetClient(c *client.Client) {
+func (s *Controller) SetClient(c *client.Client) {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	s.activeClient = c
 }
 
 // Client returns the currently active daemon client, if any.
-func (s *Store) Client() *client.Client {
+func (s *Controller) Client() *client.Client {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
@@ -376,7 +363,7 @@ func (s *Store) Client() *client.Client {
 }
 
 // SocketPath returns the Unix domain socket path of the active client, if any.
-func (s *Store) SocketPath() string {
+func (s *Controller) SocketPath() string {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
@@ -399,7 +386,7 @@ func isDaemonHealthy(ctx context.Context, c *client.Client) bool {
 	return err == nil
 }
 
-func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *sessionLifecycle) {
+func (s *Controller) resyncDaemonState(ctx context.Context, c *client.Client, lc *sessionLifecycle) {
 	if c == nil || ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 		return
 	}
@@ -409,11 +396,16 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 			return
 		}
 		s.updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
-		s.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{
+			Warnings: ws.Warnings,
+			Sandbox:  ws.SandboxWarnings,
+		}))
 		s.sessMu.Lock()
 		s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
 		s.sessMu.Unlock()
-		s.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+		s.Workspace.Update(
+			kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)),
+		)
 	}
 	// A resync follows a daemon restart, so MCP connections are starting over and
 	// the cached health is stale; re-list and keep watching while they settle.
@@ -421,7 +413,7 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		s.SetWorkspaceMCPServers(servers)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, servers))
 		s.watchMCPSettlement(ctx, c, servers, lc)
 	}
 
@@ -429,25 +421,25 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		s.SetWorkspaceCommands(cmds)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetCommands, cmds))
 	}
 
 	if skills, err := c.ListSkills(ctx); err == nil {
 		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		s.SetWorkspaceSkills(skills)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetSkills, skills))
 	}
 
 	if agents, err := c.ListAgents(ctx); err == nil {
 		if ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
 		}
-		s.SetWorkspaceAgents(agents)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetAgents, agents))
 	}
 
 	s.sessMu.Lock()
-	sess := s.GetSession().Session
+	sess := s.Session.Get().Session
 	opts := s.activeOpts
 	s.sessMu.Unlock()
 
@@ -456,9 +448,9 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 	}
 
 	if sess == nil {
-		cfg := s.GetSession().Config
+		cfg := s.Session.Get().Config
 		cfg.Agent, cfg.Model = opts.Agent, opts.Model
-		s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+		s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 			state.Config = cfg
 			state.SandboxMode = s.draftSandboxMode()
 
@@ -483,7 +475,7 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 		s.navigation.Lock()
 		defer s.navigation.Unlock()
 
-		current := s.GetSession().Session
+		current := s.Session.Get().Session
 		if generation != s.navigation.generation || current == nil || current.ID != sess.ID ||
 			ctx.Err() != nil || !s.isActiveLifecycle(lc) {
 			return
@@ -524,7 +516,7 @@ func (s *Store) resyncDaemonState(ctx context.Context, c *client.Client, lc *ses
 
 // watchMCPSettlement refreshes the cached MCP listing in the background until no
 // server is still connecting, the wait expires, or the session context ends.
-func (s *Store) watchMCPSettlement(
+func (s *Controller) watchMCPSettlement(
 	ctx context.Context,
 	c *client.Client,
 	servers []api.MCPServer,
@@ -556,7 +548,7 @@ func (s *Store) watchMCPSettlement(
 			if err != nil || pollCtx.Err() != nil {
 				return
 			}
-			s.SetWorkspaceMCPServers(updated)
+			s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, updated))
 
 			if !hasConnectingMCP(updated) {
 				return
@@ -573,7 +565,7 @@ func hasConnectingMCP(servers []api.MCPServer) bool {
 }
 
 // StartDaemon ensures the background Brain Daemon is running.
-func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+func (s *Controller) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 	s.daemonOps.Lock()
 	defer s.daemonOps.Unlock()
 
@@ -588,14 +580,14 @@ func (s *Store) StartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 	}
 
 	if h, err := c.Health(ctx); err == nil {
-		s.SetDaemonStatus(uistate.DaemonConnected)
+		s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
 		return h, nil
 	}
 
 	return s.startReplacement(ctx, c, starter, lc, 5*time.Second)
 }
 
-func (s *Store) startReplacement(
+func (s *Controller) startReplacement(
 	ctx context.Context,
 	c *client.Client,
 	starter func(context.Context, string) error,
@@ -606,7 +598,7 @@ func (s *Store) startReplacement(
 
 	h, err := waitForDaemonLockOrHealthy(ctx, c)
 	if err != nil {
-		s.SetDaemonStatus(uistate.DaemonDisconnected)
+		s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
 
 		return nil, err
 	}
@@ -616,20 +608,20 @@ func (s *Store) startReplacement(
 
 		spawned, spawnErr := spawnDaemon(c, starter, ctx)
 		if spawnErr != nil {
-			s.SetDaemonStatus(uistate.DaemonDisconnected)
+			s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
 			return nil, fmt.Errorf("spawn daemon: %w", spawnErr)
 		}
 
 		h, err = awaitSpawnedDaemon(ctx, c, spawned, timeout)
 		if err != nil {
-			s.SetDaemonStatus(uistate.DaemonDisconnected)
+			s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
 			return nil, err
 		}
 	}
 
 	s.setDaemonPhase("Syncing session state...")
 	s.resyncDaemonState(ctx, c, lc)
-	s.SetDaemonStatus(uistate.DaemonConnected)
+	s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
 
 	return h, nil
 }
@@ -714,7 +706,7 @@ func waitForDaemonLockRelease(ctx context.Context, c *client.Client) {
 }
 
 // StopDaemon gracefully stops the running Brain Daemon.
-func (s *Store) StopDaemon(ctx context.Context) error {
+func (s *Controller) StopDaemon(ctx context.Context) error {
 	s.daemonOps.Lock()
 	defer s.daemonOps.Unlock()
 
@@ -748,14 +740,14 @@ loop:
 	waitForDaemonLockRelease(ctx, c)
 
 	s.CancelTurn()
-	s.SetDaemonStatus(uistate.DaemonDisconnected)
+	s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
 
 	return nil
 }
 
 // RestartDaemon stops any running daemon, spawns a new background process,
 // waits for it to become healthy, and resyncs state.
-func (s *Store) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
+func (s *Controller) RestartDaemon(ctx context.Context) (*api.HealthResponse, error) {
 	s.daemonOps.Lock()
 	defer s.daemonOps.Unlock()
 

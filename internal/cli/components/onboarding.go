@@ -12,8 +12,8 @@ import (
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -22,7 +22,7 @@ import (
 // OnboardingWizardProps configures the interactive onboarding wizard.
 type OnboardingWizardProps struct {
 	Client   *client.Client
-	Request  state.OnboardingRequest
+	Request  uistate.OnboardingRequest
 	OnFinish func(offerInit bool)
 	OnExit   func()
 }
@@ -34,7 +34,7 @@ func OnboardingWizard(props OnboardingWizardProps) kitex.Node {
 
 var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizardProps) kitex.Node {
 	sheet := styles.Use(newOnboardingStyles)
-	appStore := store.Use()
+	appStore := controller.Use()
 	obStore := kitex.UseMemo(func() *kites.Store[OnboardingState] {
 		return newOnboardingStore(props.Request)
 	}, props.Request)
@@ -138,7 +138,7 @@ func wizardHeader(wsPath string, step OnboardingStep, sheet onboardingStyles) ki
 }
 
 func renderTrustStep(
-	appStore *store.Store,
+	appStore *controller.Controller,
 	st onboardingActions,
 	props OnboardingWizardProps,
 	state OnboardingState,
@@ -161,7 +161,7 @@ func renderTrustStep(
 					return
 				}
 				setError("")
-				nextStepAfterTrust(st, state, appStore.CloseOnboarding)
+				nextStepAfterTrust(st, state, appStore.App.Action((*uistate.AppState).CloseOnboarding))
 			case TrustDecisionRestricted:
 				// Proceed into restricted mode session
 				if props.OnFinish != nil {
@@ -739,7 +739,7 @@ func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state On
 }
 
 func renderReviewStep(
-	appStore *store.Store,
+	appStore *controller.Controller,
 	st onboardingActions,
 	props OnboardingWizardProps,
 	state OnboardingState,

@@ -7,11 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -55,12 +56,12 @@ func (r *Registry) handleUsage(args []string) error {
 			return fmt.Errorf("unknown usage view %q (expected session, workspace, global or quotas)", args[0])
 		}
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return usageBrowser.Props(usageBrowserProps{slotID: slotID, tab: tab})
 		},
-	})
+	}))
 
 	return nil
 }
@@ -87,12 +88,12 @@ var usageBrowser = kitex.FC("UsageBrowser", func(props usageBrowserProps) kitex.
 })
 
 var sessionUsageTab = kitex.FC("SessionUsageTab", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	_ = state.UseUsageTotals()
 
 	lines := []usageLine{{Text: "No active session.", Style: lineDim}}
-	if st.GetSession().Session != nil {
-		lines = sessionLines(st.GetUsage(), time.Now())
+	if st.Session.Get().Session != nil {
+		lines = sessionLines(st.Session.Get().Usage, time.Now())
 	}
 	offset, setOffset := kitex.UseState(0)
 	_, refresh := kitex.UseState(0)
@@ -108,7 +109,7 @@ var sessionUsageTab = kitex.FC("SessionUsageTab", func(_ kitex.NoProps) kitex.No
 })
 
 var quotaUsageTab = kitex.FC("QuotaUsageTab", func(_ kitex.NoProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	_ = state.UseQuota()
 	winSize := kitex.UseViewportSize()
 	showModels, setShowModels := kitex.UseState(false)
@@ -134,8 +135,8 @@ var quotaUsageTab = kitex.FC("QuotaUsageTab", func(_ kitex.NoProps) kitex.Node {
 	default:
 		lines = quotaLines(
 			usageQuery.Data.Quotas,
-			st.GetQuota(),
-			st.GetSession().ActiveModelID(),
+			st.Session.Get().Quota,
+			st.Session.Get().ActiveModelID(),
 			now,
 			quotaOptions{Width: viewWidth, ShowModels: showModels()},
 		)
@@ -236,7 +237,7 @@ type reportPanelProps struct {
 }
 
 var reportPanel = kitex.FC("ReportPanel", func(p reportPanelProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	sheet := styles.Use(newReportPanelStyles)
 
 	return uicomponents.Tabs(
@@ -249,7 +250,11 @@ var reportPanel = kitex.FC("ReportPanel", func(p reportPanelProps) kitex.Node {
 			SwitchHint:    "←/→",
 			SwitchLabel:   "Tab",
 			FooterActions: []uicomponents.KeyAction{
-				{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { st.RemoveSlot(p.slotID) }},
+				{
+					Keys:    []string{"esc", "escape", "q"},
+					Label:   "Close",
+					OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, p.slotID)) },
+				},
 			},
 		},
 	)

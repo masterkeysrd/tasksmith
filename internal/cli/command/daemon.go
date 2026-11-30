@@ -6,11 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -35,26 +36,26 @@ func (r *Registry) handleDaemon(args []string) error {
 
 	switch sub {
 	case "", "status":
-		r.store.EnqueueSlot(state.SlotItem{
+		r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 			Kind: state.SlotKindPicker,
 			Data: DaemonBrowser,
-		})
+		}))
 
 		return nil
 
 	case "restart":
-		r.store.AppendCommandOutput("/daemon restart", "Restarting daemon...")
+		r.ctrl.AppendCommandOutput("/daemon restart", "Restarting daemon...")
 
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			h, err := r.store.RestartDaemon(ctx)
+			h, err := r.ctrl.RestartDaemon(ctx)
 			if err != nil {
-				r.store.AppendError("Error", err.Error())
+				r.ctrl.AppendError("Error", err.Error())
 				return
 			}
-			r.store.AppendOutput(fmt.Sprintf("Daemon restarted (pid=%d).", h.PID))
+			r.ctrl.AppendOutput(fmt.Sprintf("Daemon restarted (pid=%d).", h.PID))
 		}()
 
 		return nil
@@ -64,14 +65,14 @@ func (r *Registry) handleDaemon(args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			c := r.store.Client()
+			c := r.ctrl.Client()
 			if c != nil {
 				pingCtx, pingCancel := context.WithTimeout(ctx, 300*time.Millisecond)
 				h, err := c.Health(pingCtx)
 				pingCancel()
 
 				if err == nil && h != nil {
-					r.store.AppendCommandOutput(
+					r.ctrl.AppendCommandOutput(
 						"/daemon start",
 						fmt.Sprintf("Daemon is already running (pid=%d).", h.PID),
 					)
@@ -79,14 +80,14 @@ func (r *Registry) handleDaemon(args []string) error {
 					return
 				}
 			}
-			r.store.AppendCommandOutput("/daemon start", "Starting daemon...")
+			r.ctrl.AppendCommandOutput("/daemon start", "Starting daemon...")
 
-			h, err := r.store.StartDaemon(ctx)
+			h, err := r.ctrl.StartDaemon(ctx)
 			if err != nil {
-				r.store.AppendError("Error", err.Error())
+				r.ctrl.AppendError("Error", err.Error())
 				return
 			}
-			r.store.AppendOutput(fmt.Sprintf("Daemon started (pid=%d).", h.PID))
+			r.ctrl.AppendOutput(fmt.Sprintf("Daemon started (pid=%d).", h.PID))
 		}()
 
 		return nil
@@ -96,11 +97,11 @@ func (r *Registry) handleDaemon(args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 
-			if err := r.store.StopDaemon(ctx); err != nil {
-				r.store.AppendError("Error", err.Error())
+			if err := r.ctrl.StopDaemon(ctx); err != nil {
+				r.ctrl.AppendError("Error", err.Error())
 				return
 			}
-			r.store.AppendCommandOutput("/daemon stop", "Daemon stopped.")
+			r.ctrl.AppendCommandOutput("/daemon stop", "Daemon stopped.")
 		}()
 
 		return nil
@@ -129,7 +130,7 @@ func DaemonBrowser(slotID string) kitex.Node {
 }
 
 var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	status := state.UseDaemonStatus()
 	c := st.Client()
 
@@ -164,7 +165,11 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 		{Keys: []string{"r"}, Label: "Restart", Disabled: !running || busy, OnPress: doRestart},
 		{Keys: []string{"x"}, Label: "Stop", Disabled: !running || busy, OnPress: doStop},
 		{Keys: []string{"g"}, Label: "Refresh", Disabled: busy, OnPress: refreshHealth},
-		{Keys: []string{"esc", "escape", "q"}, Label: "Close", OnPress: func() { st.RemoveSlot(slotID) }},
+		{
+			Keys:    []string{"esc", "escape", "q"},
+			Label:   "Close",
+			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID)) },
+		},
 	}, true)
 	sheet := styles.UseCommon()
 

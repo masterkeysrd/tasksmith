@@ -7,56 +7,57 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestStoreApp(t *testing.T) {
-	st := New()
+	app := NewApp()
 
-	st.ResetApp()
+	app.Update((*AppState).ResetApp)
 
-	if st.GetApp().CtrlCPending {
+	if app.Get().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be false after ResetApp")
 	}
 
-	if st.GetApp().Hint != DefaultHint {
-		t.Fatalf("expected Hint to be %q after ResetApp, got %q", DefaultHint, st.GetApp().Hint)
+	if app.Get().Hint != DefaultHint {
+		t.Fatalf("expected Hint to be %q after ResetApp, got %q", DefaultHint, app.Get().Hint)
 	}
 
-	st.SetCtrlCPending(true)
+	app.Update(kites.Bind((*AppState).SetCtrlCPending, true))
 
-	if !st.GetApp().CtrlCPending {
+	if !app.Get().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be true after SetCtrlCPending(true)")
 	}
 
-	st.SetCtrlCPending(false)
+	app.Update(kites.Bind((*AppState).SetCtrlCPending, false))
 
-	if st.GetApp().CtrlCPending {
+	if app.Get().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be false after SetCtrlCPending(false)")
 	}
 
-	st.SetHint("custom hint")
+	app.Update(kites.Bind((*AppState).SetHint, "custom hint"))
 
-	if st.GetApp().Hint != "custom hint" {
-		t.Fatalf("expected Hint to be %q, got %q", "custom hint", st.GetApp().Hint)
+	if app.Get().Hint != "custom hint" {
+		t.Fatalf("expected Hint to be %q, got %q", "custom hint", app.Get().Hint)
 	}
 
-	st.SetCtrlCPending(true)
-	st.ResetApp()
+	app.Update(kites.Bind((*AppState).SetCtrlCPending, true))
+	app.Update((*AppState).ResetApp)
 
-	if st.GetApp().CtrlCPending {
+	if app.Get().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be false after ResetApp")
 	}
 
-	if st.GetApp().Hint != DefaultHint {
-		t.Fatalf("expected Hint to reset to %q, got %q", DefaultHint, st.GetApp().Hint)
+	if app.Get().Hint != DefaultHint {
+		t.Fatalf("expected Hint to reset to %q, got %q", DefaultHint, app.Get().Hint)
 	}
 }
 
 func TestHeaderWorkspaceBranch(t *testing.T) {
-	st := New()
+	app := NewApp()
 
 	dir := t.TempDir()
 
@@ -65,10 +66,10 @@ func TestHeaderWorkspaceBranch(t *testing.T) {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
 
-	st.SetHeaderMeta("test", dir)
-	st.ResetApp()
+	SetHeaderMeta(app, "test", dir)
+	app.Update((*AppState).ResetApp)
 
-	if got := st.CurrentHeaderData().Branch; got != "main" {
+	if got := app.Get().Branch; got != "main" {
 		t.Fatalf("branch after reset = %q, want main", got)
 	}
 
@@ -94,103 +95,112 @@ func TestHeaderWorkspaceBranch(t *testing.T) {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	st.SetHeaderMeta("test", dir)
+	SetHeaderMeta(app, "test", dir)
 
-	if got := st.CurrentHeaderData().Branch; !strings.HasPrefix(got, "HEAD@") || len(got) != len("HEAD@")+7 {
+	if got := app.Get().Branch; !strings.HasPrefix(got, "HEAD@") || len(got) != len("HEAD@")+7 {
 		t.Fatalf("detached HEAD branch = %q, want HEAD@<7-char>", got)
 	}
 
-	st.SetHeaderMeta("test", t.TempDir())
+	SetHeaderMeta(app, "test", t.TempDir())
 
-	if got := st.CurrentHeaderData().Branch; got != "" {
+	if got := app.Get().Branch; got != "" {
 		t.Fatalf("non-Git workspace kept branch %q", got)
 	}
 }
 
 func TestStoreAppWarnings(t *testing.T) {
-	st := New()
+	app := NewApp()
+	workspace := NewWorkspace()
 
-	if st.GetWorkspace().Warnings != nil || len(st.CurrentHeaderData().Warnings) != 0 {
+	header := func() HeaderData { return BuildHeaderData(app.Get(), workspace.Get(), SessionState{}) }
+
+	if workspace.Get().Warnings != nil || len(header().Warnings) != 0 {
 		t.Fatal("expected both warning projections to be empty initially")
 	}
 
 	const routine = "provider not configured"
 	const sandbox = "sandbox enforcement unavailable"
-	st.SetWorkspaceWarnings([]string{routine, sandbox, routine}, sandbox, sandbox)
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{
+		Warnings: []string{routine, sandbox, routine},
+		Sandbox:  []string{sandbox, sandbox},
+	}))
 	assertWarnings := func() {
 		t.Helper()
 
-		if got := st.GetWorkspace().Warnings; got == nil || !slices.Equal(got, []string{routine, sandbox}) {
+		if got := workspace.Get().Warnings; got == nil || !slices.Equal(got, []string{routine, sandbox}) {
 			t.Fatalf("expected both workspace warnings once, got %v", got)
 		}
 
-		if got := st.CurrentHeaderData().Warnings; !slices.Equal(got, []string{sandbox}) {
+		if got := header().Warnings; !slices.Equal(got, []string{sandbox}) {
 			t.Fatalf("expected only the sandbox warning once in the header, got %q", got)
 		}
 	}
 	assertWarnings()
 
-	st.ResetApp()
+	app.Update((*AppState).ResetApp)
 	assertWarnings()
 
-	st.SetWorkspaceWarnings([]string{routine})
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{
+		Warnings: []string{routine},
+	}))
 
-	if got := st.CurrentHeaderData().Warnings; len(got) != 0 {
+	if got := header().Warnings; len(got) != 0 {
 		t.Fatalf("routine-only refresh left header warnings: %q", got)
 	}
 
-	st.SetWorkspaceWarnings(nil)
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{}))
 
-	if st.GetWorkspace().Warnings != nil {
+	if workspace.Get().Warnings != nil {
 		t.Fatal("expected Warnings to be nil after SetWorkspaceWarnings(nil)")
 	}
 }
 
 func TestStoreAppAgents(t *testing.T) {
-	st := New()
+	app := NewApp()
+	workspace := NewWorkspace()
 
-	if st.GetWorkspace().Agents != nil {
+	if workspace.Get().Agents != nil {
 		t.Fatal("expected Agents to be nil initially")
 	}
 
-	st.SetWorkspaceAgents([]api.Agent{{Name: "main"}, {Name: "reviewer"}})
+	workspace.Update(kites.Bind((*WorkspaceState).SetAgents, []api.Agent{{Name: "main"}, {Name: "reviewer"}}))
 
-	app := st.GetWorkspace()
-	if len(app.Agents) != 2 || app.Agents[0].Name != "main" ||
-		app.Agents[1].Name != "reviewer" {
-		t.Fatalf("unexpected agents: %v", app.Agents)
+	ws := workspace.Get()
+	if len(ws.Agents) != 2 || ws.Agents[0].Name != "main" ||
+		ws.Agents[1].Name != "reviewer" {
+		t.Fatalf("unexpected agents: %v", ws.Agents)
 	}
 
-	st.ResetApp()
+	app.Update((*AppState).ResetApp)
 
-	if !reflect.DeepEqual(st.GetWorkspace().Agents, app.Agents) {
-		t.Fatalf("expected Agents to survive ResetApp: %v", st.GetWorkspace().Agents)
+	if !reflect.DeepEqual(workspace.Get().Agents, ws.Agents) {
+		t.Fatalf("expected Agents to survive ResetApp: %v", workspace.Get().Agents)
 	}
 
 	// SetWorkspaceAgents(nil) clears agents
-	st.SetWorkspaceAgents([]api.Agent{{Name: "main"}})
-	st.SetWorkspaceAgents(nil)
+	workspace.Update(kites.Bind((*WorkspaceState).SetAgents, []api.Agent{{Name: "main"}}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetAgents, nil))
 
-	if st.GetWorkspace().Agents != nil {
+	if workspace.Get().Agents != nil {
 		t.Fatal("expected Agents to be nil after SetWorkspaceAgents(nil)")
 	}
 }
 
 func TestStoreAppDefaultAgent(t *testing.T) {
-	st := New()
+	workspace := NewWorkspace()
 
-	if st.GetWorkspace().DefaultAgent != "" {
-		t.Fatalf("expected DefaultAgent to be empty initially, got %q", st.GetWorkspace().DefaultAgent)
+	if workspace.Get().DefaultAgent != "" {
+		t.Fatalf("expected DefaultAgent to be empty initially, got %q", workspace.Get().DefaultAgent)
 	}
-	st.SetDefaultAgent("main")
+	workspace.Update(kites.Bind((*WorkspaceState).SetDefaultAgent, "main"))
 
-	if st.GetWorkspace().DefaultAgent != "main" {
-		t.Errorf("DefaultAgent = %q, want main", st.GetWorkspace().DefaultAgent)
+	if workspace.Get().DefaultAgent != "main" {
+		t.Errorf("DefaultAgent = %q, want main", workspace.Get().DefaultAgent)
 	}
 }
 
 func TestUseHintMountUnmount(t *testing.T) {
-	st := New()
+	app := NewApp()
 
 	Child := kitex.FC("Child", func(_ kitex.NoProps) kitex.Node {
 		UseHint("child hint")
@@ -209,35 +219,35 @@ func TestUseHintMountUnmount(t *testing.T) {
 	})
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(Provider(st, Parent()))
+	env.Render(AppCtx.Provider(app, Parent()))
 
-	if st.GetApp().Hint != "child hint" {
-		t.Fatalf("expected hint to be %q while child mounted, got %q", "child hint", st.GetApp().Hint)
+	if app.Get().Hint != "child hint" {
+		t.Fatalf("expected hint to be %q while child mounted, got %q", "child hint", app.Get().Hint)
 	}
 
 	// Trigger unmount of child by changing CtrlCPending
-	st.SetCtrlCPending(true)
+	app.Update(kites.Bind((*AppState).SetCtrlCPending, true))
 	env.Flush()
 
-	if st.GetApp().Hint != DefaultHint {
-		t.Fatalf("expected hint to be restored to %q on child unmount, got %q", DefaultHint, st.GetApp().Hint)
+	if app.Get().Hint != DefaultHint {
+		t.Fatalf("expected hint to be restored to %q on child unmount, got %q", DefaultHint, app.Get().Hint)
 	}
 }
 
 func TestSetWorkspaceMCPServersReplacesCachedRoster(t *testing.T) {
-	st := New()
+	workspace := NewWorkspace()
 
-	st.SetWorkspaceMCPServers(nil)
-	t.Cleanup(func() { st.SetWorkspaceMCPServers(nil) })
+	workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, nil))
+	t.Cleanup(func() { workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, nil)) })
 
 	auth := api.MCPServer{Name: "notes", Status: api.MCPStatusAuthRequired}
 	broken := api.MCPServer{Name: "search", Status: api.MCPStatusError, Error: "connection refused"}
 
 	connected := api.MCPServer{Name: "notes", Status: api.MCPStatusConnected}
 	for _, listing := range [][]api.MCPServer{{auth, broken}, {connected}, nil, {broken}} {
-		st.SetWorkspaceMCPServers(listing)
+		workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, listing))
 
-		cached := st.GetWorkspace().MCPServers
+		cached := workspace.Get().MCPServers
 		if listing == nil {
 			if cached != nil {
 				t.Fatalf("empty roster did not clear the cache: %+v", cached)
@@ -256,11 +266,11 @@ func TestSetWorkspaceMCPServersReplacesCachedRoster(t *testing.T) {
 	}
 }
 
-func transcriptWarnings(t *testing.T, st *Stores) []string {
+func transcriptWarnings(t *testing.T, transcript *kites.Store[TranscriptState]) []string {
 	t.Helper()
 	var warnings []string
 
-	state := st.GetTranscript()
+	state := transcript.Get()
 	if state.Items == nil {
 		return nil
 	}
@@ -281,15 +291,17 @@ func transcriptWarnings(t *testing.T, st *Stores) []string {
 }
 
 func TestFetchedEmptyCaches(t *testing.T) {
-	st := New()
-	st.SetWorkspaceAgents([]api.Agent{})
-	st.SetWorkspaceCommands([]api.Command{})
-	st.SetWorkspaceSkills([]api.Skill{})
-	st.SetWorkspaceWarnings([]string{})
-	st.SetWorkspaceMCPServers([]api.MCPServer{})
-	st.SetDefaultAgent("main")
+	workspace := NewWorkspace()
+	workspace.Update(kites.Bind((*WorkspaceState).SetAgents, []api.Agent{}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetCommands, []api.Command{}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetSkills, []api.Skill{}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{
+		Warnings: []string{},
+	}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetMCPServers, []api.MCPServer{}))
+	workspace.Update(kites.Bind((*WorkspaceState).SetDefaultAgent, "main"))
 
-	ws := st.GetWorkspace()
+	ws := workspace.Get()
 	if ws.Agents == nil ||
 		ws.Commands == nil ||
 		ws.Skills == nil ||

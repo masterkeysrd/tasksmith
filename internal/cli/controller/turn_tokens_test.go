@@ -1,18 +1,19 @@
-package store
+package controller
 
 import (
 	"testing"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // turnTokens returns the spinner's tokens for the current turn the same way
 // the status components compute them.
-func turnTokens(uiStore *Store) (input, output int64) {
-	st := uiStore.GetStream()
+func turnTokens(uiStore *Controller) (input, output int64) {
+	st := uiStore.FlushStreamSnapshot()
 	totals := uistate.UsageTotals{}
-	u := uiStore.GetUsage().Totals
+	u := uiStore.Session.Get().Usage.Totals
 	totals.InputTokens, totals.OutputTokens = u.Tokens.Input, u.Tokens.Output
 	input = max(0, totals.InputTokens-st.BaseInput) + st.CallInput
 	output = max(0, totals.OutputTokens-st.BaseOutput) + st.CallOutput
@@ -29,12 +30,12 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 	st.conversation.setSessionID("sess-1")
 
 	// Earlier turns already used 40k input / 1k output.
-	st.SetUsage(
+	st.Session.Update(kites.Bind((*uistate.SessionState).SetUsage,
 		api.SessionUsage{
 			SessionID: "sess-1",
 			Totals:    api.UsageGroup{Calls: 2, Tokens: api.UsageTokens{Input: 40_000, Output: 1_000}},
 		},
-	)
+	))
 
 	// The turn starts: the user message is pending and the stream is running.
 	st.conversation.applyEvent(
@@ -73,12 +74,12 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 		calls++
 		totalIn += 20_000
 		totalOut += 300
-		st.SetUsage(
+		st.Session.Update(kites.Bind((*uistate.SessionState).SetUsage,
 			api.SessionUsage{
 				SessionID: "sess-1",
 				Totals:    api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}},
 			},
-		)
+		))
 		st.conversation.applyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
 			SessionID: "sess-1",
 			Usage: api.SessionUsage{

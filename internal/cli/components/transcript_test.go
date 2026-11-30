@@ -2,6 +2,7 @@ package components
 
 import (
 	"context"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,17 +15,17 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/geom"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func startTranscript(t *testing.T, st *store.Store, b backend.Backend) func() {
+func startTranscript(t *testing.T, st *controller.Controller, b backend.Backend) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 
-	inst, err := trail.New(store.Provider(st, Transcript()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, Transcript()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	}
 
 	// Reset transcript with a new header, which increments Epoch
-	st.ResetTranscript(state.TranscriptItem{
+	st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, []state.TranscriptItem{{
 		ID:   "header",
 		Kind: state.TranscriptKindHeader,
 		Data: state.HeaderData{
@@ -89,7 +90,7 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 			Thinking:  "high",
 			Workspace: "/workspace/reset",
 		},
-	})
+	}}))
 
 	// Wait for new header to be rendered and committed on remount
 	var postResetText string
@@ -116,7 +117,7 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
 	st := testStore(t)
 
-	app := testutils.NewApp(t, store.Provider(st, Transcript()), 80, 24)
+	app := testutils.NewApp(t, controller.Provider(st, Transcript()), 80, 24)
 	if text := app.Text(); !strings.Contains(text, "◥██████████◣") {
 		t.Fatalf("missing live startup T:\n%s", text)
 	}
@@ -163,8 +164,11 @@ func TestTranscriptPlaceholderKinds(t *testing.T) {
 func TestTranscriptClearReprintHeader(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.0.0", "/workspace/clear-test")
-	st.SetModelInfo("TestModel", "medium")
+	state.SetHeaderMeta(st.App, "1.0.0", "/workspace/clear-test")
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "TestModel",
+		Thinking: "medium",
+	}))
 	st.FreezeTranscript()
 	st.AppendWarning("old message that should be cleared")
 
@@ -220,8 +224,11 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.0.0", "/workspace/live-test")
-	st.SetModelInfo("model-alpha", "low")
+	state.SetHeaderMeta(st.App, "1.0.0", "/workspace/live-test")
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "model-alpha",
+		Thinking: "low",
+	}))
 
 	b := mock.New(80, 24)
 	startTranscript(t, st, b)
@@ -262,7 +269,10 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	}
 
 	// 3. Reactively update model info in place: live header updates even after command outputs
-	st.SetModelInfo("model-beta", "high")
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "model-beta",
+		Thinking: "high",
+	}))
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
@@ -374,7 +384,7 @@ func TestTranscriptResize(t *testing.T) {
 			afterTranscriptResize = clock.schedule
 			t.Cleanup(func() { afterTranscriptResize = old })
 
-			st.SetHeaderMeta("resize", "workspace")
+			state.SetHeaderMeta(st.App, "resize", "workspace")
 			wide := strings.Repeat("123456789 ", 6) + "end"
 			st.AppendNotice(wide)
 
@@ -383,13 +393,13 @@ func TestTranscriptResize(t *testing.T) {
 			}
 
 			if tc.empty {
-				st.ResetTranscript()
+				st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, nil))
 			}
 			b := testutils.NewClearingBackend(mock.New(80, 24))
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 
-			inst, err := trail.New(store.Provider(st, Transcript()), trail.WithBackend(b))
+			inst, err := trail.New(controller.Provider(st, Transcript()), trail.WithBackend(b))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -472,9 +482,9 @@ func TestTranscriptResize(t *testing.T) {
 		afterTranscriptResize = clock.schedule
 		t.Cleanup(func() { afterTranscriptResize = old })
 
-		st.ClearTranscript()
+		st.Transcript.Reset()
 
-		st.SetHeaderMeta("resize", "workspace")
+		state.SetHeaderMeta(st.App, "resize", "workspace")
 		st.AppendNotice("hello")
 		st.FreezeTranscript()
 
@@ -494,7 +504,7 @@ func TestTranscriptResize(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 
-		inst, err := trail.New(store.Provider(st, host()), trail.WithBackend(b))
+		inst, err := trail.New(controller.Provider(st, host()), trail.WithBackend(b))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -543,8 +553,11 @@ func TestTranscriptResize(t *testing.T) {
 func TestTranscriptSessionSwitch(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.0.0", "/workspace/resumed")
-	st.SetModelInfo("resumed-model", "high")
+	state.SetHeaderMeta(st.App, "1.0.0", "/workspace/resumed")
+	st.Session.Update(kites.Bind((*state.SessionState).SetModelInfo, state.ModelInfo{
+		Label:    "resumed-model",
+		Thinking: "high",
+	}))
 
 	b := mock.New(80, 24)
 	startTranscript(t, st, b)

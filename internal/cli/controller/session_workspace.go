@@ -1,4 +1,4 @@
-package store
+package controller
 
 import (
 	"cmp"
@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -20,7 +20,7 @@ import (
 // draftSandboxMode predicts the sandbox backend a draft session will get:
 // an explicit local request is always honored, otherwise the workspace's
 // host default (native when the kernel backend is available).
-func (s *Store) draftSandboxMode() api.SandboxMode {
+func (s *Controller) draftSandboxMode() api.SandboxMode {
 	s.sessMu.Lock()
 	requested := api.SandboxMode(strings.ToLower(strings.TrimSpace(string(s.activeOpts.Sandbox))))
 	wsMode := s.workspaceSandboxMode
@@ -39,7 +39,7 @@ func (s *Store) draftSandboxMode() api.SandboxMode {
 
 // loadSessionUsage fetches the persisted usage of a session so that totals
 // are available before the first usage_updated event arrives.
-func (s *Store) loadSessionUsage(parent context.Context, c *client.Client, sessionID string) {
+func (s *Controller) loadSessionUsage(parent context.Context, c *client.Client, sessionID string) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
@@ -47,14 +47,14 @@ func (s *Store) loadSessionUsage(parent context.Context, c *client.Client, sessi
 	if err != nil || parent.Err() != nil {
 		return
 	}
-	s.SetUsage(usage)
+	s.Session.Update(kites.Bind((*uistate.SessionState).SetUsage, usage))
 }
 
 // refreshQuotaSoon schedules one background quota fetch for a subscription-billed
 // model that has no reading yet. The guard lives inside the goroutine so the
 // caller never holds a lock, and loadModelQuota re-checks the active model so
 // a busy session_updated stream never stacks duplicate requests.
-func (s *Store) refreshQuotaSoon(c *client.Client) {
+func (s *Controller) refreshQuotaSoon(c *client.Client) {
 	if c == nil {
 		return
 	}
@@ -76,14 +76,14 @@ func (s *Store) refreshQuotaSoon(c *client.Client) {
 // read is already in flight (typically for a model the user just switched
 // away from), this waits briefly for it to finish and then fetches for the
 // current model, so a fast model switch never leaves the new window blank.
-func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
+func (s *Controller) loadModelQuota(parent context.Context, c *client.Client) {
 	claimed := false
 	for attempt := 0; attempt < 40 && !claimed; attempt++ {
 		if parent.Err() != nil {
 			return
 		}
 
-		state := s.GetSession()
+		state := s.Session.Get()
 		if !state.ModelQuotaBilled || state.Quota != nil || state.ActiveModelID() == "" {
 			return
 		}
@@ -117,7 +117,7 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 		return
 	}
 
-	state := s.GetSession()
+	state := s.Session.Get()
 	if !state.ModelQuotaBilled || state.Quota != nil {
 		return
 	}
@@ -134,92 +134,24 @@ func (s *Store) loadModelQuota(parent context.Context, c *client.Client) {
 	if err != nil || quota == nil || parent.Err() != nil {
 		return
 	}
-	s.SetQuota(*quota)
-}
-
-// SetUsage stores usage as the active session's usage when it belongs to that session.
-func (s *Store) SetUsage(usage api.SessionUsage) {
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		if state.Session != nil && state.Session.ID == usage.SessionID {
-			state.Usage = usage
-		}
-
-		return state
-	})
-}
-
-// SetQuota records a quota reading for the active session's model. A reading
-// for a different model is ignored, since showing another model's window would
-// be a false fact.
-func (s *Store) SetQuota(quota api.ModelQuota) {
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		if id := state.ActiveModelID(); id != "" && quota.Model != "" && id != quota.Model {
-			return state
-		}
-		reading := quota
-		state.Quota = &reading
-
-		return state
-	})
-}
-
-// GetQuota returns the active model's latest quota reading, or nil.
-func (s *Store) GetQuota() *api.ModelQuota {
-	return s.GetSession().Quota
-}
-
-// GetUsage returns the active session's usage snapshot.
-func (s *Store) GetUsage() api.SessionUsage {
-	return s.GetSession().Usage
-}
-
-// NextPermissionMode returns the next permission mode in the cycle sequence:
-// default -> accept_edits -> plan -> ask -> auto -> default.
-func NextPermissionMode(current api.PermissionMode) api.PermissionMode {
-	switch current {
-	case "", api.ModeDefault:
-		return api.ModeAcceptEdits
-	case api.ModeAcceptEdits:
-		return api.ModePlan
-	case api.ModePlan:
-		return api.ModeAsk
-	case api.ModeAsk:
-		return api.ModeAuto
-	default:
-		return api.ModeDefault
-	}
+	s.Session.Update(kites.Bind((*uistate.SessionState).SetQuota, *quota))
 }
 
 // CycleMode atomically advances to the next permission mode in sequence and returns the new mode.
-func (s *Store) CycleMode() api.PermissionMode {
-	next := NextPermissionMode(s.GetSession().Config.Mode)
+func (s *Controller) CycleMode() api.PermissionMode {
+	next := uistate.NextPermissionMode(s.Session.Get().Config.Mode)
 	s.SetMode(next)
 
 	return next
 }
 
-// SetSessionMode updates the permission mode in SessionState without syncing to the daemon.
-func (s *Store) SetSessionMode(mode api.PermissionMode) {
-	if mode == "" {
-		mode = api.ModeDefault
-	}
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		state.Config.Mode = mode
-		if state.Session != nil {
-			state.Session.Config.Mode = mode
-		}
-
-		return state
-	})
-}
-
 // SetMode updates the active permission mode immediately and debounces syncing to the daemon.
-func (s *Store) SetMode(mode api.PermissionMode) {
+func (s *Controller) SetMode(mode api.PermissionMode) {
 	if mode == "" {
 		mode = api.ModeDefault
 	}
 	var sessID string
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Mode = mode
 		if state.Session != nil {
 			sessID = state.Session.ID
@@ -250,7 +182,7 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 					return
 				}
 
-				current := s.GetSession()
+				current := s.Session.Get()
 				if current.Session == nil || current.Session.ID != targetSessID {
 					return
 				}
@@ -265,7 +197,7 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 					Config: api.SessionConfig{Mode: currentMode},
 				})
 				if err == nil && updated != nil && ctx.Err() == nil {
-					s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+					s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 						if state.Session != nil && state.Session.ID == targetSessID {
 							state.Session.Config.Mode = currentMode
 						}
@@ -281,9 +213,9 @@ func (s *Store) SetMode(mode api.PermissionMode) {
 // SetSessionModelInfo records a resolved model: its identifier, display label,
 // and reasoning effort. The identifier is what lets `/model` highlight the
 // active row even when no model was selected explicitly.
-func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetting) {
-	label, thinking := modelDisplay(model, setting)
-	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+func (s *Controller) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetting) {
+	label, thinking := uistate.ModelDisplay(model, setting)
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		quotaBilled := model != nil && model.QuotaBilled
 		if quotaBilled != snapshot.ModelQuotaBilled ||
 			quotaBilled && uistate.ModelIdentifier(model) != snapshot.ModelID {
@@ -299,7 +231,7 @@ func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetti
 		return snapshot
 	})
 
-	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
 		s.sessMu.Lock()
 		c := s.activeClient
 		s.sessMu.Unlock()
@@ -307,33 +239,8 @@ func (s *Store) SetSessionModelInfo(model *api.Model, setting *api.ThinkingSetti
 	}
 }
 
-// SetActiveModelID records the identifier of the model the current label refers
-// to, for updates that carry an identifier but no model description.
-func (s *Store) SetActiveModelID(id string) {
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		state.ModelID = strings.TrimSpace(id)
-		if uistate.ModelIdentifier(state.Model) != state.ModelID {
-			state.Model = nil
-		}
-
-		return state
-	})
-}
-
-// SetSessionAgent updates the active agent name in SessionState.
-func (s *Store) SetSessionAgent(agent string) {
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
-		state.Config.Agent = agent
-		if state.Session != nil {
-			state.Session.Config.Agent = agent
-		}
-
-		return state
-	})
-}
-
 // DefaultAgent returns the default agent configured at startup.
-func (s *Store) DefaultAgent() string {
+func (s *Controller) DefaultAgent() string {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
@@ -341,49 +248,26 @@ func (s *Store) DefaultAgent() string {
 }
 
 // DefaultModel returns the default model configured at startup.
-func (s *Store) DefaultModel() string {
+func (s *Controller) DefaultModel() string {
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 
 	return s.activeOpts.Model
 }
 
-// ActiveModelSupports reports whether the active (or draft) session model
-// supports the requested input modality ("image", "pdf", "audio"), returning the
-// model ID for notices when explicitly unsupported. Models with unknown
-// modalities (nil InputModalities) report supported=true.
-func (s *Store) ActiveModelSupports(mod string) (modelID string, supported bool) {
-	st := s.GetSession()
-
-	m := st.Model
-	if st.Session != nil && st.Session.Model != nil {
-		m = st.Session.Model
-	}
-
-	if m == nil {
-		return st.ActiveModelID(), true
-	}
-
-	if m.Capabilities.InputModalities != nil && !slices.Contains(m.Capabilities.InputModalities, mod) {
-		return m.ID, false
-	}
-
-	return m.ID, true
-}
-
 // SetModel updates the model for the session, either via daemon API or in draft config.
-func (s *Store) SetModel(modelID string) {
+func (s *Controller) SetModel(modelID string) {
 	s.setModel(modelID, false)
 }
 
 // ForceSetModel updates the model for the session, omitting any unsupported
 // historical media descriptors on future turns when switching drops modalities.
-func (s *Store) ForceSetModel(modelID string) {
+func (s *Controller) ForceSetModel(modelID string) {
 	s.setModel(modelID, true)
 }
 
-func (s *Store) setModel(modelID string, force bool) {
-	st := s.GetSession()
+func (s *Controller) setModel(modelID string, force bool) {
+	st := s.Session.Get()
 	s.sessMu.Lock()
 	c := s.activeClient
 	ctx := s.activeCtx
@@ -406,13 +290,13 @@ func (s *Store) setModel(modelID string, force bool) {
 
 				if apiErr, ok := client.IsCapabilityMismatch(err); ok {
 					model, missing, _ := apiErr.CapabilityMismatch()
-					s.EnqueueSlot(uistate.SlotItem{
+					s.Slot.Update(kites.Bind((*uistate.SlotState).Enqueue, uistate.SlotItem{
 						Kind: uistate.SlotKindModelSwitch,
 						Data: uistate.ModelSwitchRequest{
 							Model:             cmp.Or(model, modelID),
 							MissingModalities: slices.Clone(missing),
 						},
-					})
+					}))
 
 					return
 				}
@@ -434,7 +318,7 @@ func (s *Store) setModel(modelID string, force bool) {
 	if st.Config.Model != modelID && st.Config.Thinking != nil {
 		s.AppendNotice("Thinking override cleared after changing the model.")
 	}
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		if state.Config.Model != modelID && state.Config.Thinking != nil {
 			state.Config.Thinking = nil
 		}
@@ -446,14 +330,14 @@ func (s *Store) setModel(modelID string, force bool) {
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
-	cfg := s.GetSession().Config
+	cfg := s.Session.Get().Config
 	s.updateDraftModel(ctx, c, cfg)
 	s.AppendCommandOutput("/model "+modelID, "Model set to "+modelID)
 }
 
 // SetAgent updates the agent for the session, either via daemon API or in draft config.
-func (s *Store) SetAgent(agentName string) {
-	st := s.GetSession()
+func (s *Controller) SetAgent(agentName string) {
+	st := s.Session.Get()
 	s.sessMu.Lock()
 	c := s.activeClient
 	ctx := s.activeCtx
@@ -486,7 +370,7 @@ func (s *Store) SetAgent(agentName string) {
 		return
 	}
 
-	s.Stores.Session.Set(func(state uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(state uistate.SessionState) uistate.SessionState {
 		state.Config.Agent = agentName
 		return state
 	})
@@ -494,100 +378,24 @@ func (s *Store) SetAgent(agentName string) {
 	if ctx == nil || ctx.Err() != nil {
 		ctx = context.Background()
 	}
-	cfg := s.GetSession().Config
+	cfg := s.Session.Get().Config
 	s.updateDraftModel(ctx, c, cfg)
 	s.AppendCommandOutput("/agent "+agentName, "Agent set to "+agentName)
-}
-
-func modelDisplay(model *api.Model, setting *api.ThinkingSetting) (string, string) {
-	label, thinking := "default", uistate.ThinkingProviderDefault
-	if model != nil {
-		label = cmp.Or(
-			strings.TrimSpace(model.Label),
-			strings.TrimSpace(model.Name),
-			strings.TrimSpace(model.ID),
-			label,
-		)
-		if resolved := ModelThinkingDefault(model); resolved != nil {
-			thinking = uistate.ThinkingDisplay(resolved)
-		}
-	}
-
-	if setting != nil {
-		thinking = uistate.ThinkingDisplay(setting)
-	}
-
-	return label, thinking
-}
-
-// ModelThinkingDefault reports the thinking a model applies without any session
-// or agent override. The daemon resolves this into ThinkingDefault; the scan of
-// declared capabilities keeps the status line correct when it does not.
-func ModelThinkingDefault(model *api.Model) *api.ThinkingSetting {
-	if model.ThinkingDefault != nil {
-		return model.ThinkingDefault
-	}
-
-	for _, option := range model.Thinking {
-		if option.IsDefault {
-			return thinkingCapabilityDefault(option)
-		}
-	}
-
-	for _, option := range model.Thinking {
-		if option.Type == "effort" && option.Default != "" {
-			return &api.ThinkingSetting{Type: "effort", Effort: option.Default}
-		}
-	}
-
-	return nil
-}
-
-func thinkingCapabilityDefault(option api.ThinkingCapability) *api.ThinkingSetting {
-	switch option.Type {
-	case "effort":
-		if option.Default == "" {
-			return nil
-		}
-
-		return &api.ThinkingSetting{Type: "effort", Effort: option.Default}
-	case "budget", "budget_tokens":
-		budget, err := strconv.Atoi(option.Default)
-		if err != nil || budget <= 0 {
-			budget = option.Min
-		}
-
-		if budget <= 0 {
-			return nil
-		}
-
-		return &api.ThinkingSetting{Type: "budget", Budget: budget}
-	case "toggle":
-		if option.Default == "false" {
-			return nil
-		}
-
-		return &api.ThinkingSetting{Type: "toggle", Enabled: true}
-	case "adaptive":
-		return &api.ThinkingSetting{Type: "adaptive"}
-	}
-
-	return nil
 }
 
 // RefreshDraftModelPreview re-resolves the draft session's model preview
 // against the daemon. Callers use it after workspace mutations (providers,
 // aliases) so the composer badge tracks the patched manifests before the
 // first turn creates a real session.
-func (s *Store) RefreshDraftModelPreview(ctx context.Context) {
-	state := s.GetSession()
+func (s *Controller) RefreshDraftModelPreview(ctx context.Context) {
+	state := s.Session.Get()
 	if state.Session != nil {
 		return
 	}
 	s.updateDraftModel(ctx, s.Client(), state.Config)
 }
 
-func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.SessionConfig) {
+func (s *Controller) updateDraftModel(ctx context.Context, c *client.Client, cfg api.SessionConfig) {
 	var model *api.Model
 
 	if c != nil {
@@ -595,9 +403,9 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 			model = preview.Model
 		}
 	}
-	label, thinking := modelDisplay(model, cfg.Thinking)
+	label, thinking := uistate.ModelDisplay(model, cfg.Thinking)
 	quotaBilled := model != nil && model.QuotaBilled
-	s.Stores.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
+	s.Session.Set(func(snapshot uistate.SessionState) uistate.SessionState {
 		if snapshot.Session == nil && snapshot.Config.Agent == cfg.Agent && snapshot.Config.Model == cfg.Model &&
 			reflect.DeepEqual(snapshot.Config.Thinking, cfg.Thinking) {
 			if quotaBilled != snapshot.ModelQuotaBilled ||
@@ -614,14 +422,14 @@ func (s *Store) updateDraftModel(ctx context.Context, c *client.Client, cfg api.
 		return snapshot
 	})
 
-	if state := s.GetSession(); state.ModelQuotaBilled && state.Quota == nil {
+	if state := s.Session.Get(); state.ModelQuotaBilled && state.Quota == nil {
 		s.refreshQuotaSoon(c)
 	}
 }
 
 const workspaceTrustSlot = uistate.WorkspaceTrustSlot
 
-func (s *Store) updateRestriction(
+func (s *Controller) updateRestriction(
 	ctx context.Context,
 	c *client.Client,
 	lc *sessionLifecycle,
@@ -633,10 +441,14 @@ func (s *Store) updateRestriction(
 	}
 
 	if !restricted {
-		s.RemoveSlot(workspaceTrustSlot)
+		s.Slot.Update(kites.Bind((*uistate.SlotState).Remove, workspaceTrustSlot))
 	}
 
-	if !s.SetWorkspaceRestricted(restricted) || !restricted || !prompt || s.GetApp().Onboarding != nil {
+	var changed bool
+	s.Workspace.Update(func(w *uistate.WorkspaceState) { changed = w.SetRestricted(restricted) })
+
+	if !changed || !restricted || !prompt ||
+		s.App.Get().Onboarding != nil {
 		return
 	}
 
@@ -650,16 +462,18 @@ func (s *Store) updateRestriction(
 		}
 	}
 
-	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.GetWorkspace().IsRestricted && s.GetApp().Onboarding == nil {
-		s.EnqueueSlot(uistate.SlotItem{ID: workspaceTrustSlot, Kind: uistate.SlotKindTrust, Data: *status})
+	if ctx.Err() == nil && s.isActiveLifecycle(lc) && s.Workspace.Get().IsRestricted &&
+		s.App.Get().Onboarding == nil {
+		s.Slot.Update(
+			kites.Bind(
+				(*uistate.SlotState).Enqueue,
+				uistate.SlotItem{ID: workspaceTrustSlot, Kind: uistate.SlotKindTrust, Data: *status},
+			),
+		)
 	}
 }
 
-func (s *Store) DismissWorkspaceTrust() {
-	s.Stores.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
-}
-
-func (s *Store) TrustWorkspace(
+func (s *Controller) TrustWorkspace(
 	ctx context.Context,
 	c *client.Client,
 	scope api.TrustScope,
@@ -697,7 +511,7 @@ func (s *Store) TrustWorkspace(
 		return err
 	}
 
-	if s.GetWorkspace().IsRestricted {
+	if s.Workspace.Get().IsRestricted {
 		return errors.New(
 			"workspace is still restricted; review the folder's executable configuration before trusting this folder",
 		)
@@ -706,7 +520,7 @@ func (s *Store) TrustWorkspace(
 	return nil
 }
 
-func (s *Store) RevokeTrust(ctx context.Context) error {
+func (s *Controller) RevokeTrust(ctx context.Context) error {
 	c := s.Client()
 	if err := c.RevokeTrust(ctx); err != nil {
 		return err
@@ -717,7 +531,7 @@ func (s *Store) RevokeTrust(ctx context.Context) error {
 
 // ReloadWorkspace instructs the daemon to reload workspace resources from disk
 // and refreshes AppState with updated skills and commands.
-func (s *Store) ReloadWorkspace(ctx context.Context) error {
+func (s *Controller) ReloadWorkspace(ctx context.Context) error {
 	c := s.Client()
 	if err := c.ReloadWorkspace(ctx); err != nil {
 		return err
@@ -726,21 +540,21 @@ func (s *Store) ReloadWorkspace(ctx context.Context) error {
 	return s.refreshWorkspace(ctx, c)
 }
 
-func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
+func (s *Controller) refreshWorkspace(ctx context.Context, c *client.Client) error {
 	s.sessMu.Lock()
 	lc := s.ensureLifecycleLocked()
 	s.sessMu.Unlock()
 
 	if sks, err := c.ListSkills(ctx); err == nil {
-		s.SetWorkspaceSkills(sks)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetSkills, sks))
 	}
 
 	if ags, err := c.ListAgents(ctx); err == nil {
-		s.SetWorkspaceAgents(ags)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetAgents, ags))
 	}
 
 	if cmds, err := c.ListCommands(ctx); err == nil {
-		s.SetWorkspaceCommands(cmds)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetCommands, cmds))
 	}
 
 	ws, err := c.GetWorkspace(ctx)
@@ -748,18 +562,21 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 		return fmt.Errorf("refresh workspace: %w", err)
 	}
 	s.updateRestriction(ctx, c, lc, ws.IsRestricted, true, nil)
-	s.SetWorkspaceWarnings(ws.Warnings, ws.SandboxWarnings...)
+	s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{
+		Warnings: ws.Warnings,
+		Sandbox:  ws.SandboxWarnings,
+	}))
 	s.sessMu.Lock()
 	s.workspaceSandboxMode = api.SandboxMode(strings.ToLower(strings.TrimSpace(string(ws.SandboxMode))))
 	s.sessMu.Unlock()
-	s.SetDefaultAgent(strings.TrimSpace(ws.DefaultAgent))
+	s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetDefaultAgent, strings.TrimSpace(ws.DefaultAgent)))
 	// A reload re-syncs MCP connections, so health captured before it is stale.
 	if servers, err := c.ListMCPs(ctx); err == nil {
-		s.SetWorkspaceMCPServers(servers)
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, servers))
 		s.watchMCPSettlement(ctx, c, servers, lc)
 	}
 
-	state := s.GetSession()
+	state := s.Session.Get()
 	if state.Session == nil {
 		s.updateDraftModel(ctx, c, state.Config)
 	} else if updated, err := c.GetSession(ctx, state.Session.ID); err == nil && updated != nil {
@@ -769,6 +586,30 @@ func (s *Store) refreshWorkspace(ctx context.Context, c *client.Client) error {
 	return nil
 }
 
-func (s *Store) SetModelInfo(label, thinking string) {
-	s.Stores.SetModelInfo(label, thinking)
+// RefreshWorkspaceWarnings fetches the latest workspace warnings from the
+// daemon on a background goroutine so runtime auth-health diagnostics appear
+// in the statusline immediately.
+func (s *Controller) RefreshWorkspaceWarnings() {
+	s.sessMu.Lock()
+
+	c := s.activeClient
+	if c == nil {
+		s.sessMu.Unlock()
+		return
+	}
+	lc := s.ensureLifecycleLocked()
+	s.sessMu.Unlock()
+	lc.goRun(func(parent context.Context) {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+
+		ws, err := c.GetWorkspace(ctx)
+		if err != nil || ws == nil || parent.Err() != nil || !s.isActiveLifecycle(lc) {
+			return
+		}
+		s.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{
+			Warnings: ws.Warnings,
+			Sandbox:  ws.SandboxWarnings,
+		}))
+	})
 }

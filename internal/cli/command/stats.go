@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
@@ -39,12 +40,12 @@ func (r *Registry) handleStats(args []string) error {
 			return fmt.Errorf("unknown stats view %q (expected session, workspace or global)", args[0])
 		}
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: func(slotID string) kitex.Node {
 			return statsBrowser.Props(statsBrowserProps{slotID: slotID, tab: tab})
 		},
-	})
+	}))
 
 	return nil
 }

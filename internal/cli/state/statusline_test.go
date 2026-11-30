@@ -46,17 +46,17 @@ func TestValidateStatusLineConfig(t *testing.T) {
 }
 
 func TestSaveAndLoadStatusLine(t *testing.T) {
-	st := New()
+	statusline := NewStatusLine()
 
 	testutils.SetupXDG(t, "tasksmith")
-	before := st.GetStatusLine()
-	t.Cleanup(func() { _, _ = st.ApplyStatusLine(before) })
+	before := statusline.Get().Config
+	t.Cleanup(func() { _, _ = ApplyStatusLine(statusline, before) })
 
 	cfg := StatusLineConfig{
 		Rows:    [][]StatusLineSegmentID{{StatusLineMode, StatusLineModel}, {StatusLineTokens}},
 		Compact: true,
 	}
-	if _, err := st.SaveStatusLine(cfg); err != nil {
+	if _, err := SaveStatusLine(statusline, cfg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,20 +78,20 @@ func TestSaveAndLoadStatusLine(t *testing.T) {
 	if len(raw) != 2 || raw["rows"] == nil || raw["compact"] == nil {
 		t.Fatalf("unexpected persisted schema: %s", data)
 	}
-	_, _ = st.ApplyStatusLine(StatusLineConfig{})
-	st.LoadStatusLine()
+	_, _ = ApplyStatusLine(statusline, StatusLineConfig{})
+	LoadStatusLine(statusline)
 
-	if got := st.GetStatusLine(); !reflect.DeepEqual(got, cfg) {
+	if got := statusline.Get().Config; !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("after reload = %+v, want %+v", got, cfg)
 	}
 }
 
 func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
-	st := New()
+	statusline := NewStatusLine()
 
 	testutils.SetupXDG(t, "tasksmith")
-	before := st.GetStatusLine()
-	t.Cleanup(func() { _, _ = st.ApplyStatusLine(before) })
+	before := statusline.Get().Config
+	t.Cleanup(func() { _, _ = ApplyStatusLine(statusline, before) })
 
 	path, err := xdg.SubConfigDir("statusline.json")
 	if err != nil {
@@ -105,9 +105,9 @@ func TestLoadStatusLineMalformedKeepsCurrent(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st.LoadStatusLine()
+	LoadStatusLine(statusline)
 
-	if got := st.GetStatusLine(); !reflect.DeepEqual(got, before) || len(st.GetStatusLineDropped()) == 0 {
-		t.Fatalf("after malformed load = %+v, reported %v", got, st.GetStatusLineDropped())
+	if got := statusline.Get().Config; !reflect.DeepEqual(got, before) || len(statusline.Get().Dropped) == 0 {
+		t.Fatalf("after malformed load = %+v, reported %v", got, statusline.Get().Dropped)
 	}
 }

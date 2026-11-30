@@ -17,8 +17,8 @@ func (r *Registry) registerContextCommand() {
 }
 
 func (r *Registry) handleContext(_ []string) error {
-	ctx := r.store.GetContext()
-	sess := r.store.GetSession()
+	ctx := r.ctrl.Session.Get().Context
+	sess := r.ctrl.Session.Get()
 
 	modelName := sess.ModelLabel
 	if modelName == "" {
@@ -34,7 +34,7 @@ func (r *Registry) handleContext(_ []string) error {
 		modelName = fmt.Sprintf("%s · %s", modelName, cfgModel)
 	}
 
-	r.store.AppendContextUsage(state.ContextUsageData{
+	r.ctrl.AppendContextUsage(state.ContextUsageData{
 		ModelName: modelName,
 		Context:   ctx,
 	})

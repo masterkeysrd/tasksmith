@@ -7,18 +7,19 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderTestNode(t *testing.T, st *store.Store, node kitex.Node) string {
+func renderTestNode(t *testing.T, st *controller.Controller, node kitex.Node) string {
 	t.Helper()
-	return testutils.Render(t, store.Provider(st, node), 100, 24)
+	return testutils.Render(t, controller.Provider(st, node), 100, 24)
 }
 
 func TestSkillsCommandArgsValidation(t *testing.T) {
@@ -43,14 +44,14 @@ func TestSkillsCommandArgsValidation(t *testing.T) {
 	}
 
 	// 3. Without arguments: must succeed and enqueue slot
-	uiStore.ClearSlot()
+	uiStore.Slot.Reset()
 
 	err = reg.Execute("/skills")
 	if err != nil {
 		t.Fatalf("unexpected error running /skills: %v", err)
 	}
 
-	st := uiStore.GetSlot()
+	st := uiStore.Slot.Get()
 	if st.Active == nil || st.Active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot to be enqueued, got %+v", st.Active)
 	}
@@ -84,7 +85,7 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	st := testStore(t)
 
 	// 1. Empty state
-	st.SetWorkspaceSkills([]api.Skill{})
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{}))
 
 	out := renderTestNode(t, st, SkillsBrowser("slot-1"))
 	if !strings.Contains(out, "Skills (0 available)") || !strings.Contains(out, "No skills configured") {
@@ -112,7 +113,7 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 			Instructions: strings.Repeat("Release instructions step. ", 100),
 		},
 	}
-	st.SetWorkspaceSkills(skills)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, skills))
 
 	out = renderTestNode(t, st, SkillsBrowser("slot-2"))
 
@@ -142,23 +143,23 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 func TestSkillsBrowserNavigation(t *testing.T) {
 	st := testStore(t)
 
-	t.Cleanup(func() { st.SetWorkspaceSkills(nil) })
+	t.Cleanup(func() { st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, nil)) })
 	sk := api.Skill{Name: "go-style", Instructions: "First version"}
-	st.SetWorkspaceSkills([]api.Skill{sk})
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{sk}))
 
-	app := testutils.NewApp(t, store.Provider(st, SkillsBrowser("skills")), 100, 30)
+	app := testutils.NewApp(t, controller.Provider(st, SkillsBrowser("skills")), 100, 30)
 	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "Skill: go-style") {
 		t.Fatal(out)
 	}
 	sk.Instructions = "Updated runbook"
-	st.SetWorkspaceSkills([]api.Skill{sk})
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{sk}))
 	app.WaitFor(func(out string) bool { return strings.Contains(out, sk.Instructions) })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (1 available)") {
 		t.Fatal(out)
 	}
 	app.Type("i")
-	st.SetWorkspaceSkills(nil)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, nil))
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Skill no longer available.") })
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (0 available)") {
@@ -239,7 +240,7 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 
 	b := mock.New(100, 24)
 
-	inst, err := trail.New(store.Provider(st, skillMarkdownViewer.Props(skillMarkdownProps{
+	inst, err := trail.New(controller.Provider(st, skillMarkdownViewer.Props(skillMarkdownProps{
 		slotID:  "slot-scroll",
 		skill:   sk,
 		onClose: func() {},
@@ -349,12 +350,12 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 			Instructions: "multiline instructions",
 		},
 	}
-	st.SetWorkspaceSkills(skills)
+	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, skills))
 
 	// 1. In a wide terminal (130 cols), the truncated description and its ellipsis "…" are visible
 	bWide := mock.New(130, 24)
 
-	instWide, err := trail.New(store.Provider(st, SkillsBrowser("slot-trunc-wide")), trail.WithBackend(bWide))
+	instWide, err := trail.New(controller.Provider(st, SkillsBrowser("slot-trunc-wide")), trail.WithBackend(bWide))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -374,7 +375,7 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	// 3. Render in a standard 80x24 terminal and verify line count per row
 	b := mock.New(80, 24)
 
-	inst, err := trail.New(store.Provider(st, SkillsBrowser("slot-trunc-80")), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, SkillsBrowser("slot-trunc-80")), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

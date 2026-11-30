@@ -7,14 +7,15 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/flight"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -31,10 +32,10 @@ func (r *Registry) registerTaskCommands() {
 }
 
 func (r *Registry) handleTasks(_ []string) error {
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: TasksBrowser,
-	})
+	}))
 
 	return nil
 }
@@ -99,7 +100,7 @@ func newTaskOutputStyles(s *theme.Scheme) taskOutputStyles {
 }
 
 var taskOutputViewer = kitex.FC("TaskOutputViewer", func(props taskOutputProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	t := props.task
 	sheet := styles.Use(newTaskOutputStyles)
 	notice, setNotice := kitex.UseState("")
@@ -192,7 +193,7 @@ type tasksListProps struct {
 }
 
 var tasksList = kitex.FC("TasksList", func(props tasksListProps) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	nav := flight.UseNavigation()
 	tasks := state.UseTasks()
 
@@ -212,7 +213,7 @@ var tasksList = kitex.FC("TasksList", func(props tasksListProps) kitex.Node {
 			hasKillable = hasKillable || active
 		}
 	}
-	closeList := func() { st.RemoveSlot(props.slotID) }
+	closeList := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) }
 
 	emptyBindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"a"}, Label: toggleLabel, Disabled: len(tasks) == 0 && !props.showAll, OnPress: props.toggle},

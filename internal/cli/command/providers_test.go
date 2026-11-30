@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/backend"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -36,7 +37,7 @@ type providerFixture struct {
 	assigned  []api.AssignModelAliasesRequest
 }
 
-func newProviderFixture(t *testing.T, st *store.Store, providers []api.WorkspaceProvider) *providerFixture {
+func newProviderFixture(t *testing.T, st *controller.Controller, providers []api.WorkspaceProvider) *providerFixture {
 	t.Helper()
 	f := &providerFixture{
 		t:         t,
@@ -60,8 +61,8 @@ func newProviderFixture(t *testing.T, st *store.Store, providers []api.Workspace
 		t.Fatalf("client.New: %v", err)
 	}
 	t.Cleanup(mcpBackground.Wait)
-	st.InitSession(context.Background(), c, store.InitSessionOptions{})
-	st.SetDaemonStatus(state.DaemonConnected)
+	st.InitSession(context.Background(), c, controller.InitSessionOptions{})
+	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonConnected))
 
 	return f
 }
@@ -267,7 +268,7 @@ func decodeJSONBody(r *http.Request, target any) error {
 
 // mountProvidersCommand runs /providers and mounts whatever slot it enqueued so
 // the browser renders against the fixture client.
-func mountProvidersCommand(t *testing.T, st *store.Store) *providerFixture {
+func mountProvidersCommand(t *testing.T, st *controller.Controller) *providerFixture {
 	t.Helper()
 	f := newProviderFixture(t, st, testWorkspaceProviders())
 
@@ -289,16 +290,16 @@ func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if active := st.GetSlot().Active; active == nil || active.Kind != state.SlotKindPicker {
+	if active := st.Slot.Get().Active; active == nil || active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
-	st.ClearSlot()
+	st.Slot.Reset()
 
 	if err := reg.Execute("/provider"); err != nil {
 		t.Fatalf("alias should work: %v", err)
 	}
 
-	if active := st.GetSlot().Active; active == nil {
+	if active := st.Slot.Get().Active; active == nil {
 		t.Fatal("expected the alias to enqueue the browser slot")
 	}
 }
@@ -353,7 +354,7 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	env.SendKey(key.Key{Code: key.KeyEscape})
 	env.Flush()
 
-	if active := st.GetSlot().Active; active != nil {
+	if active := st.Slot.Get().Active; active != nil {
 		t.Fatalf("slot still active after esc: %+v", active)
 	}
 
@@ -432,7 +433,7 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 		t.Fatalf("esc did not return to the browser:\n%s", text)
 	}
 
-	if st.GetSlot().Active == nil {
+	if st.Slot.Get().Active == nil {
 		t.Fatal("esc from the models pane must keep the command open")
 	}
 }
@@ -833,7 +834,7 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			}
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
-			app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{
+			app := testutils.NewApp(t, controller.Provider(st, providersAddPane.Props(providersAddPaneProps{
 				client:    st.Client(),
 				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 			})), 100, 30)
@@ -911,7 +912,7 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 
 	f := newProviderFixture(t, st, nil)
 	verdicts := make(chan string, 1)
-	app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{
+	app := testutils.NewApp(t, controller.Provider(st, providersAddPane.Props(providersAddPaneProps{
 		client:    st.Client(),
 		onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 	})), 100, 30)
@@ -964,7 +965,10 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 func TestProvidersAddCustomValidation(t *testing.T) {
 	st := testStore(t)
 	f := newProviderFixture(t, st, nil)
-	app := testutils.NewApp(t, store.Provider(st, providersAddPane.Props(providersAddPaneProps{client: st.Client()})),
+	app := testutils.NewApp(t, controller.Provider(
+		st,
+		providersAddPane.Props(providersAddPaneProps{client: st.Client()}),
+	),
 		100, 30)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Custom provider…") })
 	app.Press(key.Key{Code: key.KeyDown})
@@ -1083,7 +1087,7 @@ func TestProvidersBrowserAuthHealthStatusesAndLoginKey(t *testing.T) {
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	app := testutils.NewApp(t, store.Provider(st, components.Slot()), 120, 24)
+	app := testutils.NewApp(t, controller.Provider(st, components.Slot()), 120, 24)
 
 	out := app.WaitFor(func(s string) bool {
 		return strings.Contains(s, "Session expired") && strings.Contains(s, "Invalid key")

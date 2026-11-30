@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
@@ -32,11 +33,11 @@ func TestSlotRender(t *testing.T) {
 	for _, kind := range kinds {
 		t.Run(string(kind), func(t *testing.T) {
 			st := testStore(t)
-			st.EnqueueSlot(state.SlotItem{
+			st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 				ID:   "test-item",
 				Kind: kind,
 				Data: "data",
-			})
+			}))
 
 			n := Slot()
 			if n == nil {
@@ -59,18 +60,18 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 		GrantPatterns: []string{"bash(ls *)"},
 	}
 
-	st.EnqueueSlot(state.SlotItem{
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "perm-p1",
 		Kind: state.SlotKindPermission,
 		Data: req,
-	})
+	}))
 
 	b := mock.New(80, 24)
 	app := kitex.FC("TestSlotApp", func(_ kitex.NoProps) kitex.Node {
 		return Slot()
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -116,8 +117,8 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			st := testStore(t)
 
-			st.SetSessionMode(tt.mode)
-			st.EnqueueSlot(state.SlotItem{
+			st.Session.Update(kites.Bind((*state.SessionState).SetMode, tt.mode))
+			st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 				ID:   "perm-write",
 				Kind: state.SlotKindPermission,
 				Data: api.PermissionRequest{
@@ -127,9 +128,9 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 					Safety:        tt.safety,
 					BypassSandbox: tt.bypass,
 				},
-			})
+			}))
 
-			out := testutils.NewApp(t, store.Provider(st, Slot()), 100, 24).Text()
+			out := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 24).Text()
 			for _, text := range []string{"Yes, and switch to accept_edits", "e Accept edits"} {
 				if strings.Contains(out, text) != tt.want {
 					t.Errorf("want %q present=%t, got:\n%s", text, tt.want, out)
@@ -143,18 +144,18 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 	st := testStore(t)
 
 	req := samplePlanReviewRequest()
-	st.EnqueueSlot(state.SlotItem{
+	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "plan_review-" + req.ID,
 		Kind: state.SlotKindPlanReview,
 		Data: req,
-	})
+	}))
 
 	b := mock.New(90, 30)
 	app := kitex.FC("TestSlotPlanApp", func(_ kitex.NoProps) kitex.Node {
 		return Slot()
 	})
 
-	inst, err := trail.New(store.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}

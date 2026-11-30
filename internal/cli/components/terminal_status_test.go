@@ -11,13 +11,14 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // statusBackend starts TerminalStatus on a mock backend whose capabilities
 // advertise title, progress bar, and program status support, since the engine
 // silently drops every one of those writes when the caps say otherwise.
-func statusBackend(t *testing.T, st *store.Store) (*mock.Backend, *trail.Instance) {
+func statusBackend(t *testing.T, st *controller.Controller) (*mock.Backend, *trail.Instance) {
 	t.Helper()
 	b := mock.NewWithCaps(80, 12, backend.Caps{
 		Title:         true,
@@ -26,7 +27,7 @@ func statusBackend(t *testing.T, st *store.Store) (*mock.Backend, *trail.Instanc
 		ProgramResume: true,
 	})
 
-	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -101,7 +102,7 @@ func TestTerminalTitleTruncatesLongSessionTitle(t *testing.T) {
 func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/home/dev/Projects/tasksmith")
 
 	b, inst := statusBackend(t, st)
 
@@ -129,7 +130,7 @@ func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
 	st := testStore(t)
 
 	workspace := t.TempDir()
-	st.SetHeaderMeta("", "  "+workspace+"/./  ")
+	uistate.SetHeaderMeta(st.App, "", "  "+workspace+"/./  ")
 	b, inst := statusBackend(t, st)
 
 	assertResume := func(id, dir string) {
@@ -165,7 +166,7 @@ func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
 
 	st.SetSession(&api.Session{ID: "second"})
 	assertResume("second", workspace)
-	st.SetHeaderMeta("", "relative/workspace")
+	uistate.SetHeaderMeta(st.App, "", "relative/workspace")
 	assertResume("second", "")
 	st.ResetSession()
 	assertResume("", "")
@@ -174,7 +175,7 @@ func TestTerminalStatusResumeFollowsSessionAndWorkspace(t *testing.T) {
 func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 	st.SetSession(&api.Session{ID: "s-1", Activity: "Reading\n\tfiles\x07 in internal/"})
 	b, inst := statusBackend(t, st)
 
@@ -204,7 +205,7 @@ func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
 func TestTerminalStatusBlockedOnPermission(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 	b, inst := statusBackend(t, st)
 
 	st.ApplyEvent(api.Event{
@@ -263,7 +264,7 @@ func TestTerminalStatusDoneAfterTurnCompletes(t *testing.T) {
 	statusHold = 40 * time.Millisecond
 	t.Cleanup(func() { statusHold = prevHold })
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 	b, inst := statusBackend(t, st)
 
 	st.ApplyEvent(api.Event{
@@ -303,7 +304,7 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 	statusHold = 40 * time.Millisecond
 	t.Cleanup(func() { statusHold = prevHold })
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 	b, inst := statusBackend(t, st)
 
 	st.ApplyEvent(api.Event{
@@ -340,7 +341,7 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/home/dev/Projects/tasksmith")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/home/dev/Projects/tasksmith")
 	b, inst := statusBackend(t, st)
 
 	st.SetSession(&api.Session{ID: "s-1", Title: "Refactor the gateway"})
@@ -356,11 +357,11 @@ func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
 func TestTerminalStatusUnsupportedTerminalsSeeNoWrites(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 
 	b := mock.New(80, 12)
 
-	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -383,13 +384,13 @@ func TestTerminalStatusUnsupportedTerminalsSeeNoWrites(t *testing.T) {
 func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 
 	// A terminal that has not answered the Program Status probe yet: the
 	// engine drops OSC 7501 writes until the confirmation event arrives.
 	b := mock.NewWithCaps(80, 12, backend.Caps{Title: true, ProgressBar: true})
 
-	inst, err := trail.New(store.Provider(st, TerminalStatus()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, TerminalStatus()), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -420,7 +421,7 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 func TestTerminalStatusClearsOnEngineStop(t *testing.T) {
 	st := testStore(t)
 
-	st.SetHeaderMeta("1.2.3", "/w")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 
 	b, inst := statusBackend(t, st)
 	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil }, time.Second)

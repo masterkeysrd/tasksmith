@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -33,7 +33,7 @@ func TestModelAliasEditorRendersStates(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 110, 30)
-	out := env.Render(store.Provider(st, ModelAliasEditor(aliasEditorTestProps())))
+	out := env.Render(controller.Provider(st, ModelAliasEditor(aliasEditorTestProps())))
 
 	for _, want := range []string{
 		"Model aliases · provapi/fast-model",
@@ -60,7 +60,7 @@ func TestModelAliasEditorToggleAndSave(t *testing.T) {
 	var saved []api.AssignModelAliasesRequest
 	props := aliasEditorTestProps()
 	props.OnSave = func(req api.AssignModelAliasesRequest) { saved = append(saved, req) }
-	env.Render(store.Provider(st, ModelAliasEditor(props)))
+	env.Render(controller.Provider(st, ModelAliasEditor(props)))
 
 	// Cursor starts on @default; space stages it, save must request DefaultHere.
 	out := env.Press(key.Key{Code: ' ', Text: " "})
@@ -99,7 +99,7 @@ func TestModelAliasEditorCustomAliasInput(t *testing.T) {
 	env := testutils.NewEnv(t, 110, 30)
 	props := aliasEditorTestProps()
 	props.OnSave = func(api.AssignModelAliasesRequest) {}
-	env.Render(store.Provider(st, ModelAliasEditor(props)))
+	env.Render(controller.Provider(st, ModelAliasEditor(props)))
 
 	env.Press(key.Key{Code: 'n', Text: "n"})
 
@@ -148,7 +148,7 @@ func TestModelAliasEditorDuplicateSemantics(t *testing.T) {
 		OnSave: func(req api.AssignModelAliasesRequest) { saved = append(saved, req) },
 	}
 
-	out := env.Render(store.Provider(st, ModelAliasEditor(props)))
+	out := env.Render(controller.Provider(st, ModelAliasEditor(props)))
 	if !strings.Contains(out, "[x] @dup") {
 		t.Fatalf("duplicate loser not shown as owned here:\\n%s", out)
 	}
@@ -199,7 +199,7 @@ func TestModelAliasEditorWorkspaceOverrideBeatsDuplicate(t *testing.T) {
 			Duplicate: true, Duplicates: []string{"provapi/fast-model"}},
 	}
 	props.OnSave = func(api.AssignModelAliasesRequest) {}
-	out := env.Render(store.Provider(st, ModelAliasEditor(props)))
+	out := env.Render(controller.Provider(st, ModelAliasEditor(props)))
 
 	if !strings.Contains(out, "⚠ WORKSPACE.md overrides @default") {
 		t.Fatalf("missing workspace override warning on @default:\n%s", out)
@@ -237,7 +237,7 @@ func TestModelAliasEditorTypedForeignAliasStagesMove(t *testing.T) {
 	props.Assignments = append(props.Assignments,
 		api.AliasAssignment{Alias: "teamlead", Provider: "other", Model: "o1"})
 	props.OnSave = func(req api.AssignModelAliasesRequest) { saved = append(saved, req) }
-	env.Render(store.Provider(st, ModelAliasEditor(props)))
+	env.Render(controller.Provider(st, ModelAliasEditor(props)))
 
 	env.Press(key.Key{Code: 'n', Text: "n"})
 	env.Type("teamlead")
@@ -270,7 +270,7 @@ func TestModelAliasEditorCustomInputOwnsShortcuts(t *testing.T) {
 	var saves, cancels int
 	props.OnSave = func(api.AssignModelAliasesRequest) { saves++ }
 	props.OnCancel = func() { cancels++ }
-	env.Render(store.Provider(st, ModelAliasEditor(props)))
+	env.Render(controller.Provider(st, ModelAliasEditor(props)))
 	env.KeyPress("n")
 	env.Type("njk12")
 
@@ -302,7 +302,7 @@ func TestModelAliasEditorEscapeCancels(t *testing.T) {
 	canceled := false
 	props := aliasEditorTestProps()
 	props.OnCancel = func() { canceled = true }
-	env.Render(store.Provider(st, ModelAliasEditor(props)))
+	env.Render(controller.Provider(st, ModelAliasEditor(props)))
 
 	env.Press(key.Key{Code: key.KeyEscape})
 
@@ -319,7 +319,7 @@ func TestModelAliasEditorLoadingAndError(t *testing.T) {
 	props.Loading = true
 	props.ErrorMessage = "daemon: connection refused"
 
-	out := env.Render(store.Provider(st, ModelAliasEditor(props)))
+	out := env.Render(controller.Provider(st, ModelAliasEditor(props)))
 	if !strings.Contains(out, "Loading alias assignments") {
 		t.Errorf("missing loading placeholder:\n%s", out)
 	}

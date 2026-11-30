@@ -7,28 +7,30 @@ import (
 	"sync"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // Serialize the cancellation check with publication so a superseded request cannot overwrite a newer result.
 var mcpPublishMu sync.Mutex
 
-func PublishMCPServers(st *store.Store, ctx context.Context, servers []api.MCPServer) error {
+func PublishMCPServers(st *controller.Controller, ctx context.Context, servers []api.MCPServer) error {
 	mcpPublishMu.Lock()
 	defer mcpPublishMu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	st.SetWorkspaceMCPServers(servers)
+	st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, servers))
 
 	return nil
 }
 
-func RefreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, error) {
+func RefreshMCPServers(st *controller.Controller, ctx context.Context) ([]api.MCPServer, error) {
 	c := st.Client()
 	if c == nil {
 		return nil, nil
@@ -45,7 +47,7 @@ func RefreshMCPServers(st *store.Store, ctx context.Context) ([]api.MCPServer, e
 var ErrMCPListingRefresh = errors.New("MCP listing failed")
 
 func UseReloadMCPWorkspace() func(struct{}, func(int, error)) {
-	st := store.Use()
+	st := controller.Use()
 
 	return useAction(2*time.Minute, func(ctx context.Context, _ struct{}) (int, error) {
 		if st.Client() == nil {
@@ -71,7 +73,7 @@ type MCPToggle struct {
 }
 
 func UseSetMCPEnabled() func(MCPToggle, func(string, error)) {
-	st := store.Use()
+	st := controller.Use()
 
 	return useAction(2*time.Minute, func(ctx context.Context, p MCPToggle) (string, error) {
 		c := st.Client()
@@ -103,7 +105,7 @@ type MCPTool struct {
 }
 
 func UseAllowMCPTool() func(MCPTool, func(string, error)) {
-	st := store.Use()
+	st := controller.Use()
 
 	return useAction(2*time.Minute, func(ctx context.Context, p MCPTool) (string, error) {
 		c := st.Client()
@@ -126,7 +128,7 @@ func UseAllowMCPTool() func(MCPTool, func(string, error)) {
 }
 
 func UseRestartMCPServer(report func(string, api.MCPServer, error)) func(string) {
-	st := store.Use()
+	st := controller.Use()
 	run := promise.WrapWithProps(func(ctx context.Context, name string) (api.MCPServer, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()

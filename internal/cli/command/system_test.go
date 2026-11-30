@@ -17,8 +17,8 @@ import (
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -267,7 +267,12 @@ type modelPickerFixture struct {
 
 // mountModelPicker renders ModelPicker against a stub daemon. With no default
 // model the session is a draft that has nothing resolved yet.
-func mountModelPicker(t *testing.T, st *store.Store, models []api.Model, defaultModel *api.Model) *modelPickerFixture {
+func mountModelPicker(
+	t *testing.T,
+	st *controller.Controller,
+	models []api.Model,
+	defaultModel *api.Model,
+) *modelPickerFixture {
 	t.Helper()
 
 	c, err := client.New("test.sock", client.WithCWD("."),
@@ -275,13 +280,13 @@ func mountModelPicker(t *testing.T, st *store.Store, models []api.Model, default
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.InitSession(t.Context(), c, store.InitSessionOptions{})
+	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 
 	app := kitex.FC("ModelPickerTest", func(_ kitex.NoProps) kitex.Node { return ModelPicker("slot-model") })
 	b := mock.New(100, 24)
 
 	inst, err := trail.New(
-		store.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app())),
+		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app())),
 		trail.WithBackend(b),
 	)
 	if err != nil {
@@ -427,10 +432,10 @@ func TestModelPickerNoticesWhenNoChatCapableModels(t *testing.T) {
 }
 
 // noticeTexts returns every notice currently in the transcript scrollback.
-func noticeTexts(st *store.Store) []string {
+func noticeTexts(st *controller.Controller) []string {
 	var texts []string
 
-	transcript := st.GetTranscript()
+	transcript := st.Transcript.Get()
 	if transcript.Items == nil {
 		return nil
 	}

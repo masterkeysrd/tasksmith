@@ -9,7 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -171,7 +171,7 @@ func TestUsageTabBar(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(store.Provider(st, usageBrowser.Props(usageBrowserProps{tab: usageTabWorkspace})))
+	env.Render(controller.Provider(st, usageBrowser.Props(usageBrowserProps{tab: usageTabWorkspace})))
 
 	if got := env.KeyPress("g"); !strings.Contains(got, "group: provider") {
 		t.Fatalf("g did not cycle the group:\n%s", got)
@@ -468,7 +468,10 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 	env := testutils.NewEnv(t, 100, 30)
 
 	out := env.Render(
-		store.Provider(st, usageBrowser.Props(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas})),
+		controller.Provider(
+			st,
+			usageBrowser.Props(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas}),
+		),
 	)
 	if !strings.Contains(out, "[4 Quotas]") {
 		t.Fatalf("expected active Quotas tab:\n%s", out)
@@ -500,7 +503,7 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 		}},
 	}, nil, "antigravity/gemini-4-neon", now, quotaOptions{Width: 96})
 
-	rendered := testutils.Render(t, store.Provider(st, reportPanel.Props(reportPanelProps{
+	rendered := testutils.Render(t, controller.Provider(st, reportPanel.Props(reportPanelProps{
 		Title: "Usage", Tabs: []uicomponents.Tab{{Label: "Quotas", Content: func() kitex.Node {
 			return reportBody.Props(reportBodyProps{Lines: lines})
 		}}},

@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -45,12 +45,12 @@ func healthySandboxResponse() api.SandboxResponse {
 
 // renderSandboxEditor mounts the editor in a running trail loop so key presses
 // repaint on their own and app.WaitFor can observe state transitions.
-func renderSandboxEditor(t *testing.T, st *store.Store, props SandboxConfigEditorProps) *testutils.App {
+func renderSandboxEditor(t *testing.T, st *controller.Controller, props SandboxConfigEditorProps) *testutils.App {
 	t.Helper()
 	editor := kitex.FC("SandboxEditorTestApp", func(_ kitex.NoProps) kitex.Node {
 		return SandboxConfigEditor(props)
 	})
-	app := testutils.StartApp(t, store.Provider(st, editor()), 100, 30)
+	app := testutils.StartApp(t, controller.Provider(st, editor()), 100, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 
@@ -257,7 +257,7 @@ func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
 			SessionMode: api.SandboxNative,
 		})
 	})
-	app := testutils.StartApp(t, store.Provider(st, editor()), 54, 30)
+	app := testutils.StartApp(t, controller.Provider(st, editor()), 54, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 	out := app.Text()
@@ -419,7 +419,7 @@ func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
 			},
 		})
 	})
-	app := testutils.StartApp(t, store.Provider(st, harness()), 100, 30)
+	app := testutils.StartApp(t, controller.Provider(st, harness()), 100, 30)
 	t.Cleanup(app.Stop)
 	app.AwaitFrame(testutils.DefaultWaitTimeout)
 

@@ -10,6 +10,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
 
+var AppCtx = kites.NewContext(AppState{Hint: DefaultHint, DaemonStatus: DaemonConnected})
+
+func NewApp() *kites.Store[AppState] {
+	return kites.Create(AppCtx.Default().Initial())
+}
+
 const (
 	// DefaultHint is the standard shortcut hint shown on the status line.
 	DefaultHint = "Shift+Tab mode · /help"
@@ -47,52 +53,16 @@ func UseApp[U any](selector func(AppState) U) U {
 	return kites.UseContext(AppCtx, selector)
 }
 
-// GetApp returns the current AppState snapshot.
-func (s *Stores) GetApp() AppState {
-	return s.App.Get()
+func (s *AppState) SetCtrlCPending(pending bool) {
+	s.CtrlCPending = pending
 }
 
-// SetHeaderMeta updates the version and workspace metadata in AppState.
-func (s *Stores) SetHeaderMeta(version, workspace string) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	var branch string
-	if info, err := vcs.Inspect(ctx, workspace); err == nil && info.Type != vcs.RepoTypeNone {
-		branch = info.Branch
-		if info.Detached {
-			branch = "HEAD@" + info.Commit[:7]
-		}
-	}
-
-	s.App.Update(func(state *AppState) { state.SetHeaderMeta(version, workspace, branch) })
+func (s *AppState) RequestExit() {
+	s.ExitRequested = true
 }
 
-// SetCtrlCPending updates the Ctrl+C exit confirmation state.
-func (s *Stores) SetCtrlCPending(pending bool) {
-	s.App.Update(kites.Bind((*AppState).SetCtrlCPending, pending))
-}
-
-func (state *AppState) SetCtrlCPending(pending bool) {
-	state.CtrlCPending = pending
-}
-
-// RequestExit requests the REPL application to terminate.
-func (s *Stores) RequestExit() {
-	s.App.Update((*AppState).RequestExit)
-}
-
-func (state *AppState) RequestExit() {
-	state.ExitRequested = true
-}
-
-// SetHint updates the status line hint.
-func (s *Stores) SetHint(hint string) {
-	s.App.Update(kites.Bind((*AppState).SetHint, hint))
-}
-
-func (state *AppState) SetHint(hint string) {
-	state.Hint = hint
+func (s *AppState) SetHint(hint string) {
+	s.Hint = hint
 }
 
 // UseHint sets the status line hint while hint is non-empty and the calling
@@ -114,15 +84,6 @@ func UseHint(hint string) {
 			}
 		}
 	}, appStore, hint)
-}
-
-// SetDaemonStatus updates the daemon connection status in AppState.
-func (s *Stores) SetDaemonStatus(status DaemonStatus) {
-	s.App.Update(kites.Bind((*AppState).SetDaemonStatus, status))
-}
-
-func (s *Stores) SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
-	s.App.Update(func(state *AppState) { state.SetDaemonReconnectState(status, detail, attempt, nextRetry) })
 }
 
 type DaemonConnectionState struct {
@@ -150,19 +111,14 @@ func UseDaemonStatus() DaemonStatus {
 	return UseApp(AppState.SelectDaemonStatus)
 }
 
-// ResetApp resets AppState to its default values while preserving version, workspace, and branch.
-func (s *Stores) ResetApp() {
-	s.App.Update((*AppState).ResetApp)
-}
-
-func (state *AppState) ResetApp() {
-	*state = AppState{
+func (s *AppState) ResetApp() {
+	*s = AppState{
 		Hint:          DefaultHint,
-		Version:       state.Version,
-		Workspace:     state.Workspace,
-		Branch:        state.Branch,
+		Version:       s.Version,
+		Workspace:     s.Workspace,
+		Branch:        s.Branch,
 		DaemonStatus:  DaemonConnected,
-		OnboardingSeq: state.OnboardingSeq,
+		OnboardingSeq: s.OnboardingSeq,
 	}
 }
 
@@ -173,33 +129,49 @@ type OnboardingRequest struct {
 	IsSetupCmd bool
 }
 
-func (state *AppState) StartOnboarding(req OnboardingRequest) {
-	state.OnboardingSeq++
-	req.ID = state.OnboardingSeq
-	state.Onboarding = &req
+func (s *AppState) StartOnboarding(req OnboardingRequest) {
+	s.OnboardingSeq++
+	req.ID = s.OnboardingSeq
+	s.Onboarding = &req
 }
 
-func (state *AppState) CloseOnboarding() {
-	state.Onboarding = nil
+func (s *AppState) CloseOnboarding() {
+	s.Onboarding = nil
 }
 
 func (s AppState) IsCtrlCPending() bool { return s.CtrlCPending }
 
 func (s AppState) SelectDaemonStatus() DaemonStatus { return s.DaemonStatus }
 
-func (state *AppState) SetHeaderMeta(version, workspace, branch string) {
-	state.Version = version
-	state.Workspace = workspace
-	state.Branch = branch
+func (s *AppState) SetHeaderMeta(version, workspace, branch string) {
+	s.Version = version
+	s.Workspace = workspace
+	s.Branch = branch
 }
 
-func (state *AppState) SetDaemonReconnectState(status DaemonStatus, detail string, attempt int, nextRetry time.Time) {
-	state.DaemonStatus = status
-	state.DaemonStatusDetail = detail
-	state.DaemonRetryAttempt = attempt
-	state.DaemonNextRetry = nextRetry
+func (s *AppState) SetDaemonReconnectState(conn DaemonConnectionState) {
+	s.DaemonStatus = conn.Status
+	s.DaemonStatusDetail = conn.Detail
+	s.DaemonRetryAttempt = conn.Attempt
+	s.DaemonNextRetry = conn.NextRetry
 }
 
 func (s *AppState) SetDaemonStatus(status DaemonStatus) {
-	s.SetDaemonReconnectState(status, "", 0, time.Time{})
+	s.SetDaemonReconnectState(DaemonConnectionState{Status: status})
+}
+
+// SetHeaderMeta updates the version and workspace metadata in AppState.
+func SetHeaderMeta(store *kites.Store[AppState], version, workspace string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	var branch string
+	if info, err := vcs.Inspect(ctx, workspace); err == nil && info.Type != vcs.RepoTypeNone {
+		branch = info.Branch
+		if info.Detached {
+			branch = "HEAD@" + info.Commit[:7]
+		}
+	}
+
+	store.Update(func(state *AppState) { state.SetHeaderMeta(version, workspace, branch) })
 }

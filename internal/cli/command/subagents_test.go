@@ -5,25 +5,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestChildPlanReviewPrompt(t *testing.T) {
 	st := testStore(t)
 
-	st.UpsertSubagent(
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent,
 		api.Session{
 			ID:                 "child",
 			Status:             api.StatusWaitingPlanReview,
 			PendingPlanReviews: []api.PlanReviewRequest{{ID: "review", Path: "plans/update.md"}},
 		},
-	)
+	))
 
-	out := testutils.Render(t, store.Provider(st, SubagentViewer(SubagentViewerProps{SubagentID: "child"})), 100, 30)
+	out := testutils.Render(
+		t,
+		controller.Provider(st, SubagentViewer(SubagentViewerProps{SubagentID: "child"})),
+		100,
+		30,
+	)
 	if !strings.Contains(out, "plans/update.md") || !strings.Contains(out, "Keep planning") {
 		t.Fatal(out)
 	}
@@ -65,7 +71,7 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	active := st.GetSlot().Active
+	active := st.Slot.Get().Active
 	if active == nil {
 		t.Fatal("expected active slot item after handleSubagents")
 	}
@@ -76,13 +82,13 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 }
 
 func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
-	st := store.New()
+	st := controller.New()
 	t.Cleanup(st.Close)
 	NewRegistry(st)
 
 	st.OpenSubagent("test-sub-1")
 
-	active := st.GetSlot().Active
+	active := st.Slot.Get().Active
 	if active == nil {
 		t.Fatal("expected active slot item after OpenSubagent")
 	}
@@ -106,14 +112,14 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 	}
 
 	// 2. When only idle subagents exist
-	st.UpsertSubagent(api.Session{
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
 		ID:        "sub-idle",
 		Title:     "Old completed task",
 		Status:    api.StatusIdle,
 		CreatedAt: time.Now().Add(-1 * time.Hour),
 		UpdatedAt: time.Now().Add(-50 * time.Minute),
 		Config:    api.SessionConfig{Agent: "explore"},
-	})
+	}))
 
 	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "No running subagents.") {
@@ -121,14 +127,14 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 	}
 
 	// 3. When active subagent exists
-	st.UpsertSubagent(api.Session{
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
 		ID:        "sub-active",
 		Title:     "Audit auth middleware",
 		Status:    api.StatusExecuting,
 		CreatedAt: time.Now().Add(-2 * time.Minute),
 		Config:    api.SessionConfig{Agent: "explore", Model: "test/fast-v2"},
 		Model:     &api.Model{ID: "test/fast-v2", Label: "Fast v2"},
-	})
+	}))
 
 	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "@explore") || !strings.Contains(got, "Audit auth middleware") ||
@@ -138,13 +144,13 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 	}
 
 	// 4. Waiting permission status formats without raw underscore
-	st.UpsertSubagent(api.Session{
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
 		ID:        "sub-perm",
 		Title:     "Run ollama ls",
 		Status:    api.StatusWaitingPermission,
 		CreatedAt: time.Now().Add(-20 * time.Second),
 		Config:    api.SessionConfig{Agent: "general"},
-	})
+	}))
 
 	got = renderNode(t, st, SubagentsBrowser("slot-1"))
 	if !strings.Contains(got, "Waiting Permission") || strings.Contains(got, "waiting_permission") {
@@ -155,9 +161,11 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 func TestSubagentsBrowserNavigation(t *testing.T) {
 	st := testStore(t)
 
-	st.UpsertSubagent(api.Session{ID: "idle", Status: api.StatusIdle})
+	st.Session.Update(
+		kites.Bind((*state.SessionState).UpsertSubagent, api.Session{ID: "idle", Status: api.StatusIdle}),
+	)
 
-	app := testutils.NewApp(t, store.Provider(st, SubagentsBrowser("subagents")), 100, 30)
+	app := testutils.NewApp(t, controller.Provider(st, SubagentsBrowser("subagents")), 100, 30)
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
 	}
@@ -188,7 +196,7 @@ func TestSubagentViewerRendering(t *testing.T) {
 			},
 		},
 	}
-	st.UpsertSubagent(sub)
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, sub))
 
 	got := renderNode(t, st, SubagentViewer(SubagentViewerProps{
 		SubagentID: "sub-view-1",

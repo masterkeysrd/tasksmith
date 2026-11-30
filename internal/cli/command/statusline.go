@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/event"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -33,10 +34,10 @@ func (r *Registry) handleStatusLine(args []string) error {
 			"statusline.json",
 		)
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: StatusLineEditor,
-	})
+	}))
 
 	return nil
 }
@@ -107,10 +108,11 @@ func newStatusLineEditorStyles(s *theme.Scheme) statusLineEditorStyles {
 
 var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.Node {
 	sheet := styles.Use(newStatusLineEditorStyles)
-	st := store.Use()
+	st := controller.Use()
+	sl := state.StatusLineCtx.Store()
 
-	original := kitex.UseRef(st.GetStatusLine())
-	issues := kitex.UseRef(st.GetStatusLineDropped())
+	original := kitex.UseRef(sl.Get().Config)
+	issues := kitex.UseRef(sl.Get().Dropped)
 	draft, setDraft := kitex.UseState(original.Current)
 	all := statusLineEditorSegments(draft().Rows)
 	cursor := uicomponents.UseCursor(len(all), 0)
@@ -126,11 +128,11 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 
 		switch {
 		case k.MatchString("esc", "escape"):
-			if _, err := st.ApplyStatusLine(original.Current); err != nil {
+			if _, err := state.ApplyStatusLine(sl, original.Current); err != nil {
 				st.AppendError("/statusline", "Failed to restore status line: "+err.Error())
 				return
 			}
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/statusline", "Exited /statusline without saving.")
 
 			return
@@ -170,7 +172,7 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 		case k.MatchString("c"):
 			cfg.Compact = !cfg.Compact
 		case k.MatchString("s"):
-			dropped, err := st.SaveStatusLine(cfg)
+			dropped, err := state.SaveStatusLine(sl, cfg)
 			if err != nil {
 				st.AppendError("/statusline", "Failed to save statusline.json: "+err.Error())
 				return
@@ -180,7 +182,7 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 			if len(dropped) > 0 {
 				msg += " Ignored entries: " + strings.Join(dropped, ", ") + "."
 			}
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendCommandOutput("/statusline", msg)
 
 			return
@@ -188,7 +190,7 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 			return
 		}
 
-		if _, err := st.ApplyStatusLine(cfg); err != nil {
+		if _, err := state.ApplyStatusLine(sl, cfg); err != nil {
 			st.AppendError("/statusline", "Failed to preview status line: "+err.Error())
 			return
 		}

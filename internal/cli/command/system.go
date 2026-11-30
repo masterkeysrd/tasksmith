@@ -9,13 +9,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
-	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -89,7 +90,7 @@ func (r *Registry) registerSystemCommands() {
 		Usage:       "/exit",
 		Description: "Exit the REPL",
 		Handler: func(_ []string) error {
-			r.store.RequestExit()
+			r.ctrl.App.Update((*state.AppState).RequestExit)
 			return nil
 		},
 	})
@@ -119,12 +120,12 @@ func (r *Registry) handleHelp(_ []string) error {
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		r.store.AppendCommandOutput("/help", "Exited /help command")
+		r.ctrl.AppendCommandOutput("/help", "Exited /help command")
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: picker,
-	})
+	}))
 
 	return nil
 }
@@ -165,9 +166,9 @@ func isValidPermissionMode(m api.PermissionMode) bool {
 
 func (r *Registry) handleMode(args []string) error {
 	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
-		activeMode := r.store.GetSession().Config.Mode
-		if r.store.GetSession().Session != nil {
-			activeMode = r.store.GetSession().Session.Config.Mode
+		activeMode := r.ctrl.Session.Get().Config.Mode
+		if r.ctrl.Session.Get().Session != nil {
+			activeMode = r.ctrl.Session.Get().Session.Config.Mode
 		}
 
 		if activeMode == "" {
@@ -178,20 +179,20 @@ func (r *Registry) handleMode(args []string) error {
 			"Select permission mode:",
 			modeOptionsWithActive(activeMode),
 			func(opt uicomponents.Option) {
-				r.store.SetMode(api.PermissionMode(opt.Value))
+				r.ctrl.SetMode(api.PermissionMode(opt.Value))
 
-				if r.store.GetSession().Session == nil {
-					r.store.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
+				if r.ctrl.Session.Get().Session == nil {
+					r.ctrl.AppendCommandOutput("/mode "+opt.Value, fmt.Sprintf("Switched to %s mode.", opt.Value))
 				}
 			},
 		)
 		picker.OnCancel = func() {
-			r.store.AppendCommandOutput("/mode", "Exited /mode command")
+			r.ctrl.AppendCommandOutput("/mode", "Exited /mode command")
 		}
-		r.store.EnqueueSlot(state.SlotItem{
+		r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 			Kind: state.SlotKindPicker,
 			Data: picker,
-		})
+		}))
 
 		return nil
 	}
@@ -200,10 +201,10 @@ func (r *Registry) handleMode(args []string) error {
 	if !isValidPermissionMode(nextMode) {
 		return fmt.Errorf("invalid permission mode %q (valid: default, accept_edits, plan, ask, auto)", nextMode)
 	}
-	r.store.SetMode(nextMode)
+	r.ctrl.SetMode(nextMode)
 
-	if r.store.GetSession().Session == nil {
-		r.store.AppendCommandOutput("/mode "+string(nextMode), fmt.Sprintf("Switched to %s mode.", nextMode))
+	if r.ctrl.Session.Get().Session == nil {
+		r.ctrl.AppendCommandOutput("/mode "+string(nextMode), fmt.Sprintf("Switched to %s mode.", nextMode))
 	}
 
 	return nil
@@ -212,15 +213,15 @@ func (r *Registry) handleMode(args []string) error {
 func (r *Registry) handlePlan(args []string) error {
 	prompt := strings.TrimSpace(strings.Join(args, " "))
 	if prompt == "" {
-		r.store.SetMode(api.ModePlan)
+		r.ctrl.SetMode(api.ModePlan)
 
-		if r.store.GetSession().Session == nil {
-			r.store.AppendCommandOutput("/plan", "Switched to plan mode.")
+		if r.ctrl.Session.Get().Session == nil {
+			r.ctrl.AppendCommandOutput("/plan", "Switched to plan mode.")
 		}
 
 		return nil
 	}
-	r.store.SetModeAndSend(api.ModePlan, prompt)
+	r.ctrl.SetModeAndSend(api.ModePlan, prompt)
 
 	return nil
 }
@@ -247,18 +248,18 @@ func (r *Registry) handleModel(args []string) error {
 
 	if modelID != "" {
 		if force {
-			r.store.ForceSetModel(modelID)
+			r.ctrl.ForceSetModel(modelID)
 		} else {
-			r.store.SetModel(modelID)
+			r.ctrl.SetModel(modelID)
 		}
 
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: ModelPicker,
-	})
+	}))
 
 	return nil
 }
@@ -468,7 +469,7 @@ func ModelPicker(slotID string) kitex.Node {
 }
 
 var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 	currentModel := state.UseSession(state.SessionState.ActiveModelID)
 	result := queries.UseModels()
@@ -480,7 +481,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 
 			return
@@ -492,13 +493,13 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 
 		switch {
 		case result.IsError:
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", result.Error.Error())
 		case len(result.Data) == 0:
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("No models available.")
 		case len(opts) == 0:
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("No chat-capable models available.")
 		}
 	}, st, c == nil, result.IsLoading, result.IsFetching, result.IsError, result.Error, len(result.Data), len(opts))
@@ -535,7 +536,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 	}
 
 	picker := components.NewPicker("Select model:", opts, func(opt uicomponents.Option) {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.SetModel(opt.Value)
 	})
 	picker.Filterable = true
@@ -564,7 +565,7 @@ var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
 		},
 	}
 	picker.OnCancel = func() {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.AppendCommandOutput("/model", "Exited /model command")
 	}
 
@@ -636,7 +637,7 @@ func (r *Registry) handleAgent(args []string) error {
 	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 		agentName := strings.TrimSpace(args[0])
 
-		if agents := r.store.GetWorkspace().Agents; agents != nil {
+		if agents := r.ctrl.Workspace.Get().Agents; agents != nil {
 			for _, a := range agents {
 				if a.Name == agentName {
 					if !a.CanHumanTrigger() {
@@ -651,15 +652,15 @@ func (r *Registry) handleAgent(args []string) error {
 				}
 			}
 		}
-		r.store.SetAgent(agentName)
+		r.ctrl.SetAgent(agentName)
 
 		return nil
 	}
 
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: AgentPicker,
-	})
+	}))
 
 	return nil
 }
@@ -691,14 +692,14 @@ func AgentPicker(slotID string) kitex.Node {
 }
 
 var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
-	st := store.Use()
+	st := controller.Use()
 	c := st.Client()
 
 	result := queries.UseAgents()
 
 	kitex.UseEffect(func() {
 		if c == nil {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
 
 			return
@@ -709,10 +710,10 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 		}
 
 		if result.IsError {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendError("Error", result.Error.Error())
 		} else if len(result.Data) == 0 {
-			st.RemoveSlot(slotID)
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("No agents available.")
 		}
 	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
@@ -729,9 +730,9 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 		return nil
 	}
 
-	currentAgent := st.GetSession().Config.Agent
-	if st.GetSession().Session != nil {
-		currentAgent = st.GetSession().Session.Config.Agent
+	currentAgent := st.Session.Get().Config.Agent
+	if st.Session.Get().Session != nil {
+		currentAgent = st.Session.Get().Session.Config.Agent
 	}
 
 	opts := make([]uicomponents.Option, len(result.Data))
@@ -745,7 +746,7 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 	}
 
 	picker := components.NewPicker("Select agent:", opts, func(opt uicomponents.Option) {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 
 		for _, a := range result.Data {
 			if a.Name == opt.Value {
@@ -769,7 +770,7 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		st.RemoveSlot(slotID)
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.AppendCommandOutput("/agent", "Exited /agent command")
 	}
 
@@ -777,7 +778,7 @@ var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
 })
 
 func (r *Registry) handleEffort(args []string) error {
-	model, err := currentThinkingModel(r.store)
+	model, err := currentThinkingModel(r.ctrl)
 	if err != nil {
 		return err
 	}
@@ -794,7 +795,7 @@ func (r *Registry) handleEffort(args []string) error {
 	if len(args) == 1 {
 		value := strings.ToLower(args[0])
 		if value == "default" {
-			r.store.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
+			r.ctrl.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
 			return nil
 		}
 
@@ -806,7 +807,7 @@ func (r *Registry) handleEffort(args []string) error {
 		if !slices.Contains(values, value) {
 			return fmt.Errorf("unsupported effort %q (available: %s)", value, strings.Join(values, ", "))
 		}
-		r.store.SetThinking(
+		r.ctrl.SetThinking(
 			api.ThinkingSetting{Type: "effort", Effort: value},
 			"/effort "+value,
 			"Thinking effort set to "+value,
@@ -823,18 +824,20 @@ func (r *Registry) handleEffort(args []string) error {
 				Value:       value.Value,
 				Label:       value.Value,
 				Description: value.Description,
-				Current:     strings.EqualFold(value.Value, r.store.GetSession().Thinking),
+				Current:     strings.EqualFold(value.Value, r.ctrl.Session.Get().Thinking),
 			},
 		)
 	}
 	opts = append(opts, uicomponents.Option{Value: "default", Label: "default"})
 	picker := components.NewPicker("Select thinking effort:", opts, func(opt uicomponents.Option) {
 		if err := r.handleEffort([]string{opt.Value}); err != nil {
-			r.store.AppendError("Error", err.Error())
+			r.ctrl.AppendError("Error", err.Error())
 		}
 	})
-	picker.OnCancel = func() { r.store.AppendCommandOutput("/effort", "Exited /effort command") }
-	r.store.EnqueueSlot(state.SlotItem{Kind: state.SlotKindPicker, Data: picker})
+	picker.OnCancel = func() { r.ctrl.AppendCommandOutput("/effort", "Exited /effort command") }
+	r.ctrl.Slot.Update(
+		kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Kind: state.SlotKindPicker, Data: picker}),
+	)
 
 	return nil
 }
@@ -845,7 +848,7 @@ func (r *Registry) handleTheme(args []string) error {
 		if err := theme.Set(themeName); err != nil {
 			return err
 		}
-		r.store.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
+		r.ctrl.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
 
 		return nil
 	}
@@ -864,17 +867,17 @@ func (r *Registry) handleTheme(args []string) error {
 
 	picker := components.NewPicker("Select theme:", opts, func(opt uicomponents.Option) {
 		if err := theme.Set(opt.Value); err == nil {
-			r.store.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
+			r.ctrl.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
 		}
 	})
 	picker.Filterable = true
 	picker.OnCancel = func() {
-		r.store.AppendCommandOutput("/theme", "Exited /theme command")
+		r.ctrl.AppendCommandOutput("/theme", "Exited /theme command")
 	}
-	r.store.EnqueueSlot(state.SlotItem{
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
 		Data: picker,
-	})
+	}))
 
 	return nil
 }

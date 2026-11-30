@@ -15,13 +15,13 @@ func (r *Registry) registerSetupCommands() {
 }
 
 func (r *Registry) handleSetup(args []string) error {
-	c := r.store.Client()
+	c := r.ctrl.Client()
 	if c == nil {
-		r.store.AppendError("Error", "Client unavailable.")
+		r.ctrl.AppendError("Error", "Client unavailable.")
 		return nil
 	}
 
-	wsDir := r.store.GetApp().Workspace
+	wsDir := r.ctrl.App.Get().Workspace
 	if wsDir == "" {
 		wsDir = c.CWD()
 	}
@@ -31,11 +31,11 @@ func (r *Registry) handleSetup(args []string) error {
 
 	status, err := c.GetWorkspaceStatus(ctx)
 	if err != nil {
-		r.store.AppendError("Error", "Failed to retrieve workspace status: "+err.Error())
+		r.ctrl.AppendError("Error", "Failed to retrieve workspace status: "+err.Error())
 		return nil
 	}
 
-	r.store.StartOnboarding(wsDir, *status, true)
+	r.ctrl.StartOnboarding(wsDir, *status, true)
 
 	return nil
 }
