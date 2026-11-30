@@ -128,11 +128,16 @@ func (s *Store) SetHint(hint string) {
 	})
 }
 
-// UseHint sets the status line hint while the calling component is mounted
-// and restores the previous hint when the component unmounts.
+// UseHint sets the status line hint while hint is non-empty and the calling
+// component is mounted, restoring the previous hint when hint clears or the
+// component unmounts.
 func UseHint(hint string) {
 	s := Use()
 	kitex.UseLayoutEffectCleanup(func() func() {
+		if hint == "" {
+			return nil
+		}
+
 		prev := s.GetApp().Hint
 		s.SetHint(hint)
 

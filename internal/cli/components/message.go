@@ -11,8 +11,93 @@ import (
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type messageStyles struct {
+	UserPrefix   style.Style
+	Parts        style.Style
+	Prefix       style.Style
+	Body         style.Style
+	SkillRow     style.Style
+	SkillCommand style.Style
+	SkillLabel   style.Style
+	UserText     style.Style
+	SystemText   style.Style
+	Media        style.Style
+	MediaLabel   style.Style
+	Part         style.Style
+	Error        style.Style
+	UserRow      style.Style
+	SystemRow    style.Style
+}
+
+func newMessageStyles(s *theme.Scheme) *messageStyles {
+	common := styles.NewCommon(s)
+	body := style.S().
+		Display(style.DisplayFlex).
+		FlexDirection(style.FlexColumn).
+		Width(style.Percent(100)).
+		MaxWidth(style.Percent(100)).
+		MinWidth(style.Cells(0)).
+		MarginBottom(1)
+
+	return &messageStyles{
+		UserPrefix: style.S().
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0).
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		Parts: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexColumn).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
+		Prefix: style.S().
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Body:     body,
+		SkillRow: common.Row.AlignItems(style.AlignCenter),
+		SkillCommand: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		SkillLabel: common.Subtitle,
+		UserText: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere).
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		SystemText: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		Media: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			AlignItems(style.AlignCenter).
+			Background(s.Color.Surface.Elevated).
+			PaddingHorizontal(1).
+			Gap(1),
+		MediaLabel: common.Title,
+		Part: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexColumn).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)),
+		Error: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere).
+			Foreground(s.Color.Text.Error),
+		UserRow: body.
+			FlexDirection(style.FlexRow).
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		SystemRow: body.
+			FlexDirection(style.FlexRow).
+			Foreground(s.Color.Text.Secondary),
+	}
+}
 
 type MessageProps struct {
 	Message store.Message
@@ -26,12 +111,10 @@ var messageFC = kitex.FC("Message", func(props MessageProps) kitex.Node {
 	switch props.Message.Role {
 	case api.RoleUser:
 		return UserMessage(props)
-	case api.RoleAssistant:
-		return AssistantMessage(props)
+	case api.RoleAssistant, api.RoleTool:
+		return messageBodyFC.Props(props)
 	case api.RoleSystem:
 		return SystemMessage(props)
-	case api.RoleTool:
-		return messageBody(props.Message)
 	default:
 		return messageError(fmt.Sprintf("Unable to render message: unsupported role %q", props.Message.Role))
 	}
@@ -42,36 +125,27 @@ func UserMessage(props MessageProps) kitex.Node {
 }
 
 var userMessageFC = kitex.FC("UserMessage", func(props MessageProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageStyles)
 
-	parts := messageParts(props.Message)
+	parts := messageParts(props.Message, sheet)
 	if len(parts) == 0 {
 		return nil
 	}
-	rowStyle := messageStyle.FlexDirection(style.FlexRow).Bold(true).Foreground(scheme.Color.Icon.Primary)
 
-	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: rowStyle},
-		kitex.Span.Style(
-			style.S().
-				WhiteSpace(style.WhiteSpaceNoWrap).
-				Flex(0, 0).
-				Bold(true).
-				Foreground(scheme.Color.Icon.Primary), kitex.Text("> ")),
-		kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexColumn).
-				Flex(1, 1).
-				MinWidth(style.Cells(0)), parts...),
+	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: sheet.UserRow},
+		kitex.Span.Style(sheet.UserPrefix, kitex.Text("> ")),
+		kitex.Box.Style(sheet.Parts, parts...),
 	)
 })
 
 func AssistantMessage(props MessageProps) kitex.Node {
-	return assistantMessageFC.Props(props)
+	return messageBodyFC.Props(props)
 }
 
-var assistantMessageFC = kitex.FC("AssistantMessage", func(props MessageProps) kitex.Node {
-	return messageBody(props.Message)
+var messageBodyFC = kitex.FC("MessageBody", func(props MessageProps) kitex.Node {
+	sheet := styles.Use(newMessageStyles)
+
+	return messageBody(props.Message, sheet)
 })
 
 func SystemMessage(props MessageProps) kitex.Node {
@@ -79,46 +153,29 @@ func SystemMessage(props MessageProps) kitex.Node {
 }
 
 var systemMessageFC = kitex.FC("SystemMessage", func(props MessageProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageStyles)
 
-	parts := messageParts(props.Message)
+	parts := messageParts(props.Message, sheet)
 	if len(parts) == 0 {
 		return nil
 	}
-	rowStyle := messageStyle.FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
 
-	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: rowStyle},
-		kitex.Span.Style(
-			style.S().WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0), kitex.Text("[system] ")),
-		kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexColumn).
-				Flex(1, 1).
-				MinWidth(style.Cells(0)), parts...),
+	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: sheet.SystemRow},
+		kitex.Span.Style(sheet.Prefix, kitex.Text("[system] ")),
+		kitex.Box.Style(sheet.Parts, parts...),
 	)
 })
 
-var messageStyle = style.S().
-	Display(style.DisplayFlex).
-	FlexDirection(style.FlexColumn).
-	Width(style.Percent(100)).
-	MaxWidth(style.Percent(100)).
-	MinWidth(style.Cells(0)).
-	MarginBottom(1)
-
-func messageBody(message store.Message) kitex.Node {
-	parts := messageParts(message)
+func messageBody(message store.Message, sheet *messageStyles) kitex.Node {
+	parts := messageParts(message, sheet)
 	if len(parts) == 0 {
 		return nil
 	}
 
-	return kitex.Box(kitex.BoxProps{Key: message.ID, Style: messageStyle}, parts...)
+	return kitex.Box(kitex.BoxProps{Key: message.ID, Style: sheet.Body}, parts...)
 }
 
-func messageParts(message store.Message) []kitex.Node {
-	scheme := theme.UseTheme()
-
+func messageParts(message store.Message, sheet *messageStyles) []kitex.Node {
 	parts := make([]kitex.Node, 0, len(message.Parts))
 	for _, part := range message.Parts {
 		var node kitex.Node
@@ -136,37 +193,24 @@ func messageParts(message store.Message) []kitex.Node {
 					skillName := extractEmbeddedSkillName(text)
 					cmdText := extractEmbeddedSkillCommand(text)
 					node = kitex.Box.Style(
-						style.S().FlexDirection(style.FlexRow).AlignItems(style.AlignCenter),
+						sheet.SkillRow,
+						kitex.Span.Style(sheet.SkillCommand, kitex.Text(cmdText+" ")),
 						kitex.Span.Style(
-							style.S().
-								WhiteSpace(style.WhiteSpacePreWrap).
-								Bold(true).
-								Foreground(scheme.Color.Icon.Primary), kitex.Text(cmdText+" ")),
-						kitex.Span.Style(
-							style.S().Bold(true).Foreground(scheme.Color.Text.Secondary),
+							sheet.SkillLabel,
 							kitex.Textf("[Skill: %s]", skillName)),
 					)
 				} else if len(message.Attachments) > 0 {
 					node = uicomponents.Markdown(uicomponents.MarkdownProps{
 						Source:      text,
 						Attachments: message.Attachments,
-						Style: style.S().
-							WhiteSpace(style.WhiteSpacePreWrap).
-							OverflowWrap(style.OverflowWrapAnywhere).
-							Bold(true).
-							Foreground(scheme.Color.Icon.Primary),
+						Style:       sheet.UserText,
 					})
 				} else {
-					node = kitex.Span.Style(
-						style.S().
-							WhiteSpace(style.WhiteSpacePreWrap).
-							OverflowWrap(style.OverflowWrapAnywhere).
-							Bold(true).
-							Foreground(scheme.Color.Icon.Primary), kitex.Text(part.Text.Text))
+					node = kitex.Span.Style(sheet.UserText, kitex.Text(part.Text.Text))
 				}
 			case api.RoleSystem:
 				node = kitex.Span.Style(
-					style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
+					sheet.SystemText,
 					kitex.Text(part.Text.Text))
 			default:
 				node = MessageText(MessageTextProps{Text: part.Text.Text})
@@ -196,27 +240,16 @@ func messageParts(message store.Message) []kitex.Node {
 				label = fmt.Sprintf("%s (%s)", label, meta)
 			}
 			node = kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow).
-					AlignItems(style.AlignCenter).
-					Background(scheme.Color.Surface.Elevated).
-					PaddingHorizontal(1).
-					Gap(1),
+				sheet.Media,
 				icon.FileIcon(icon.FileIconProps{Path: part.Media.Media.DisplayName}),
-				kitex.Span.Style(
-					style.S().Bold(true).Foreground(scheme.Color.Text.Primary), kitex.Text(label)),
+				kitex.Span.Style(sheet.MediaLabel, kitex.Text(label)),
 			)
 		default:
 			node = messageError(fmt.Sprintf("Unable to render message part: unsupported type %q", part.Type))
 		}
 		parts = append(parts, kitex.Box(kitex.BoxProps{
-			Key: part.ID,
-			Style: style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexColumn).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)),
+			Key:   part.ID,
+			Style: sheet.Part,
 		}, node))
 	}
 
@@ -228,13 +261,9 @@ func messageError(text string) kitex.Node {
 }
 
 var messageErrorFC = kitex.FC("MessageError", func(text string) kitex.Node {
-	scheme := theme.UseTheme()
-	textStyle := style.S().
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere).
-		Foreground(scheme.Color.Text.Error)
+	sheet := styles.Use(newMessageStyles)
 
-	return kitex.Span.Style(textStyle, kitex.Text(text))
+	return kitex.Span.Style(sheet.Error, kitex.Text(text))
 })
 
 func extractEmbeddedSkillName(s string) string {

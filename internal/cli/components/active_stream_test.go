@@ -400,27 +400,55 @@ func TestDelegatedSpinnerText(t *testing.T) {
 	}
 }
 
-func TestStreamingHintDelegatedWording(t *testing.T) {
+func TestActiveStreamHintWording(t *testing.T) {
 	store.ResetApp()
+	store.ResetSession()
+	store.ResetStream()
+
 	defer store.ResetApp()
+	defer store.ResetSession()
+	defer store.ResetStream()
 
 	render := renderComponent(t, 80)
-	render(StreamingHint(StreamingHintProps{Delegated: true}))
 
-	if got := store.GetApp().Hint; got != "subagent running • esc to cancel" {
-		t.Fatalf("expected delegated hint, got %q", got)
-	}
-}
-
-func TestStreamingHintDefaultWording(t *testing.T) {
-	store.ResetApp()
-	defer store.ResetApp()
-
-	render := renderComponent(t, 80)
-	render(StreamingHint(StreamingHintProps{}))
+	store.ApplyEvent(api.Event{
+		Type:    api.EventStatusChanged,
+		Payload: api.StatusChangedEvent{Status: api.StatusThinking},
+	})
+	render(ActiveStream())
 
 	if got := store.GetApp().Hint; got != "streaming • esc to cancel" {
 		t.Fatalf("expected streaming hint, got %q", got)
+	}
+
+	store.ResetStream()
+	store.UpsertSubagent(api.Session{
+		ID:       "sub-1",
+		ParentID: "sess-1",
+		Title:    "/commit",
+		Status:   api.StatusThinking,
+		Config:   api.SessionConfig{Agent: "main"},
+	})
+	store.ApplyEvent(api.Event{
+		Type: api.EventEntryAdded,
+		Payload: api.EntryAddedEvent{
+			SessionID: "sess-1",
+			Entry: api.TimelineEntry{
+				ID:   "entry-1",
+				Kind: api.TimelineKindMessage,
+				Message: &api.Message{
+					ID:        "cmd-msg-1",
+					Role:      api.RoleUser,
+					CreatedAt: time.Now().UTC(),
+					Content:   []api.Block{{Type: api.BlockText, Text: "/commit"}},
+				},
+			},
+		},
+	})
+	render(ActiveStream())
+
+	if got := store.GetApp().Hint; got != "subagent running • esc to cancel" {
+		t.Fatalf("expected delegated hint, got %q", got)
 	}
 }
 

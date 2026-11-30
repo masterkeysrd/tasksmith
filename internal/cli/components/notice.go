@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -19,13 +20,11 @@ func Notice(props store.NoticeData) kitex.Node {
 }
 
 var noticeFC = kitex.FC("Notice", func(props store.NoticeData) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newNoticeStyles)
 
-	s := style.S().FlexDirection(style.FlexRow).MarginBottom(1).Foreground(scheme.Color.Text.Secondary)
+	s := sheet.Normal
 	if props.Severity == store.NoticeSeverityWarning {
-		s = s.PaddingLeft(1).
-			BorderLeft(true, style.SingleBorder(), scheme.Color.Border.Warning).
-			Foreground(scheme.Color.Text.Warning)
+		s = sheet.Warning
 	}
 
 	return kitex.Box.Style(s,
@@ -39,19 +38,17 @@ func ErrorBanner(props store.ErrorData) kitex.Node {
 }
 
 var errorBannerFC = kitex.FC("ErrorBanner", func(props store.ErrorData) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newErrorBannerStyles)
 
 	title := props.Title
 	if title == "" {
 		title = "error"
 	}
-	badgeStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Error)
-	msgStyle := style.S().Foreground(scheme.Color.Text.Error)
 
 	return kitex.Box.Style(
-		style.S().FlexDirection(style.FlexRow).MarginBottom(1),
-		kitex.Span.Style(badgeStyle, kitex.Text(title+": ")),
-		kitex.Span.Style(msgStyle, kitex.Text(props.Message)),
+		sheet.Row,
+		kitex.Span.Style(sheet.Badge, kitex.Text(title+": ")),
+		kitex.Span.Style(sheet.Message, kitex.Text(props.Message)),
 	)
 })
 
@@ -61,18 +58,16 @@ func CommandOutput(props store.CommandData) kitex.Node {
 }
 
 var commandOutputFC = kitex.FC("CommandOutput", func(props store.CommandData) kitex.Node {
-	scheme := theme.UseTheme()
-	promptStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Primary)
-	outStyle := style.S().FlexDirection(style.FlexRow).Foreground(scheme.Color.Text.Secondary)
+	sheet := styles.Use(newCommandOutputStyles)
 
 	return kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).MarginBottom(1),
-		kitex.Box.Style(promptStyle,
-			kitex.Span.Style(style.S().Bold(true), kitex.Text("> ")),
+		sheet.Root,
+		kitex.Box.Style(sheet.Prompt,
+			kitex.Span.Style(sheet.Bold, kitex.Text("> ")),
 			kitex.Span(kitex.SpanProps{}, kitex.Text(props.Command)),
 		),
-		kitex.Box.Style(outStyle,
-			kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text("  ⎿  ")),
+		kitex.Box.Style(sheet.Output,
+			kitex.Span.Style(sheet.Prefix, kitex.Text("  ⎿  ")),
 			kitex.Span(kitex.SpanProps{}, kitex.Text(props.Output)),
 		),
 	)
@@ -84,54 +79,32 @@ func BashCommand(record api.CommandRecord) kitex.Node {
 }
 
 var bashCommandFC = kitex.FC("BashCommand", func(record api.CommandRecord) kitex.Node {
-	scheme := theme.UseTheme()
-
-	bashColor := scheme.Color.Mode.Bash
-	primaryColor := scheme.Color.Text.Primary
-	secondaryColor := scheme.Color.Text.Secondary
-	errorColor := scheme.Color.Text.Error
+	sheet := styles.Use(newBashCommandStyles)
 
 	headerChildren := []kitex.Node{
-		kitex.Span.Style(
-			style.S().Bold(true).Foreground(bashColor).WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0), kitex.Text("! ")),
-		kitex.Span.Style(
-			style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
-			components.HighlightShellSpans(record.Command, scheme, primaryColor)...),
+		kitex.Span.Style(sheet.Marker, kitex.Text("! ")),
+		kitex.Span.Style(sheet.Command,
+			components.HighlightShellSpans(record.Command, sheet.scheme, sheet.scheme.Color.Text.Primary)...),
 	}
 	if record.ExitCode != 0 {
 		headerChildren = append(headerChildren, kitex.Span.Style(
-			style.S().Foreground(errorColor).WhiteSpace(style.WhiteSpacePre),
+			sheet.Exit,
 			kitex.Textf(" (exit %d)", record.ExitCode)))
 	}
 
-	row1 := kitex.Box.Style(
-		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)), headerChildren...)
+	row1 := kitex.Box.Style(sheet.Row, headerChildren...)
 
 	outText := record.Output
 	if strings.TrimSpace(outText) == "" {
 		outText = "(no output)"
 	}
 	row2 := kitex.Box.Style(
-		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).Width(style.Percent(100)),
-		kitex.Span.Style(
-			style.S().Foreground(secondaryColor).WhiteSpace(style.WhiteSpacePre).Flex(0, 0), kitex.Text("  ⎿  ")),
-		kitex.Span.Style(
-			style.S().
-				Foreground(secondaryColor).
-				WhiteSpace(style.WhiteSpacePreWrap).
-				OverflowWrap(style.OverflowWrapAnywhere).
-				Flex(1, 1).
-				MinWidth(style.Cells(0)), kitex.Text(outText)),
+		sheet.Row,
+		kitex.Span.Style(sheet.Prefix, kitex.Text("  ⎿  ")),
+		kitex.Span.Style(sheet.Output, kitex.Text(outText)),
 	)
 
-	return kitex.Box.Style(
-		style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			MarginBottom(1), row1, row2)
+	return kitex.Box.Style(sheet.Root, row1, row2)
 })
 
 // TimelineEvent renders a timeline state change (mode, model, effort) as a notice.
@@ -280,3 +253,91 @@ var timelineEventFC = kitex.FC("TimelineEvent", func(entry api.TimelineEntry) ki
 
 	return Notice(store.NoticeData{Text: text})
 })
+
+type noticeStyles struct {
+	Normal, Warning style.Style
+}
+
+func newNoticeStyles(s *theme.Scheme) noticeStyles {
+	common := styles.NewCommon(s)
+	normal := common.Secondary.
+		FlexDirection(style.FlexRow).
+		MarginBottom(1)
+
+	return noticeStyles{
+		Normal: normal,
+		Warning: normal.
+			PaddingLeft(1).
+			BorderLeft(true, style.SingleBorder(), s.Color.Border.Warning).
+			Foreground(s.Color.Text.Warning),
+	}
+}
+
+type errorBannerStyles struct {
+	Row, Badge, Message style.Style
+}
+
+func newErrorBannerStyles(s *theme.Scheme) errorBannerStyles {
+	common := styles.NewCommon(s)
+
+	return errorBannerStyles{
+		Row:     common.Row.MarginBottom(1),
+		Badge:   common.Error.Bold(true),
+		Message: common.Error,
+	}
+}
+
+type commandOutputStyles struct {
+	Root, Prompt, Output, Bold, Prefix style.Style
+}
+
+func newCommandOutputStyles(s *theme.Scheme) commandOutputStyles {
+	common := styles.NewCommon(s)
+
+	return commandOutputStyles{
+		Root:   common.Column.MarginBottom(1),
+		Prompt: common.Primary.FlexDirection(style.FlexRow),
+		Output: common.Secondary.FlexDirection(style.FlexRow),
+		Bold:   style.S().Bold(true),
+		Prefix: style.S().WhiteSpace(style.WhiteSpacePre),
+	}
+}
+
+type bashCommandStyles struct {
+	scheme                                           *theme.Scheme
+	Marker, Command, Exit, Row, Prefix, Output, Root style.Style
+}
+
+func newBashCommandStyles(s *theme.Scheme) *bashCommandStyles {
+	common := styles.NewCommon(s)
+	wrapped := style.S().
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+
+	return &bashCommandStyles{
+		scheme: s,
+		Marker: style.S().
+			Bold(true).
+			Foreground(s.Color.Mode.Bash).
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Command: wrapped,
+		Exit:    common.Error.WhiteSpace(style.WhiteSpacePre),
+		Row: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)),
+		Prefix: common.Secondary.
+			WhiteSpace(style.WhiteSpacePre).
+			Flex(0, 0),
+		Output: wrapped.
+			Merge(common.Secondary).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
+		Root: common.Column.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			MarginBottom(1),
+	}
+}

@@ -7,8 +7,50 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type questionToolStyles struct {
+	Header   style.Style
+	Question style.Style
+	Answer   style.Style
+	Row      style.Style
+	Prefix   style.Style
+	Column   style.Style
+}
+
+func newQuestionToolStyles(s *theme.Scheme) *questionToolStyles {
+	common := styles.NewCommon(s)
+
+	return &questionToolStyles{
+		Header: style.S().
+			Bold(true).
+			Foreground(s.Color.Text.Accent).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			Flex(0, 1).
+			MinWidth(style.Cells(0)),
+		Question: common.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
+		Answer: common.Title.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)),
+		Row: common.Row.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)),
+		Prefix: style.S().
+			WhiteSpace(style.WhiteSpacePre).
+			Flex(0, 0),
+		Column: common.Column.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)),
+	}
+}
 
 type questionToolProps struct {
 	Tool store.ToolPart
@@ -19,7 +61,8 @@ func questionToolWidget(props questionToolProps) kitex.Node {
 }
 
 var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToolProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newQuestionToolStyles)
+	tools := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := parseToolInput[api.AskQuestionInput](tool.Call)
 	var output api.AskQuestionOutput
@@ -62,30 +105,17 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 		heading = "Questions interrupted:"
 	}
 
-	headerStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Accent).WhiteSpace(style.WhiteSpacePreWrap)
-	questionStyle := style.S().
-		Foreground(scheme.Color.Text.Secondary).
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
-	answerStyle := style.S().
-		Bold(true).
-		Foreground(scheme.Color.Text.Primary).
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
 	row := func(prefix, text string, textStyle style.Style) kitex.Node {
 		return kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-			kitex.Span.Style(
-				style.S().WhiteSpace(style.WhiteSpacePre).Flex(0, 0),
-				kitex.Text(prefix),
-			),
-			kitex.Span.Style(textStyle.Flex(1, 1).MinWidth(style.Cells(0)), kitex.Text(text)),
+			sheet.Row,
+			kitex.Span.Style(sheet.Prefix, kitex.Text(prefix)),
+			kitex.Span.Style(textStyle, kitex.Text(text)),
 		)
 	}
 	headerRow := kitex.Box.Style(
-		style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-		kitex.Span.Style(headerStyle.Flex(0, 1).MinWidth(style.Cells(0)), kitex.Text(heading)),
-		toolAutoApprovedBadge(tool, scheme),
+		sheet.Row,
+		kitex.Span.Style(sheet.Header, kitex.Text(heading)),
+		toolAutoApprovedBadgeView.Props(tool),
 	)
 	children := []kitex.Node{headerRow}
 
@@ -94,26 +124,24 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 			continue
 		}
 
-		children = append(children, row("  ", q.Question, questionStyle))
+		children = append(children, row("  ", q.Question, sheet.Question))
 		if answered && !output.Canceled && i < len(output.Answers) {
 			answer := questionAnswerText(q, output.Answers[i])
 			if answer != "" {
-				children = append(children, row("    > ", answer, answerStyle))
+				children = append(children, row("    > ", answer, sheet.Answer))
 			}
 		}
 	}
 
 	if answered && output.Canceled {
-		children = append(children, row("    > ", "Canceled", answerStyle))
+		children = append(children, row("    > ", "Canceled", sheet.Answer))
 	}
 
-	if err := toolErrorSubline(tool, scheme); err != nil {
-		children = append(children, renderToolSubline(err, toolSublineLastPrefix))
+	if err := toolErrorSubline(tool, tools); err != nil {
+		children = append(children, toolSublineView.Props(toolSublineProps{sub: err, prefix: toolSublineLastPrefix}))
 	}
 
-	return kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)).MinWidth(style.Cells(0)),
-		children...)
+	return kitex.Box.Style(sheet.Column, children...)
 })
 
 func QuestionToolRenderer(tool store.ToolPart) kitex.Node {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -329,7 +331,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 	ctrlCPending := store.UseApp(func(s store.AppState) bool {
 		return s.CtrlCPending
 	})
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newComposerStyles)
 	winSize := kitex.UseViewportSize()
 
 	draft, setDraft := kitex.UseState(DraftEdit{})
@@ -834,35 +836,27 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		return nil
 	})
 
-	borderCol := scheme.Color.Border.Focus
+	frame := sheet.focused
 	if disabled {
-		borderCol = scheme.Color.Border.Default
+		frame = sheet.disabled
 	}
-	border := style.SingleBorder().Top(true).Bottom(!browsing).Left(false).Right(false).Color(borderCol)
 
-	composerStyle := style.S().
-		Border(border).
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexRow).
-		AlignItems(style.AlignStart).
-		Width(style.Percent(100))
-
-	promptStyle := style.S().Bold(true).Margin(0, 1, 0, 0)
+	composerStyle := frame.normal
+	if browsing {
+		composerStyle = frame.history
+	}
 
 	promptIndicator := ">"
+	promptStyle := sheet.prompt
+
 	if bashMode() {
 		promptIndicator = "!"
-		promptStyle = promptStyle.Foreground(scheme.Color.Mode.Bash)
-	} else {
-		promptStyle = promptStyle.Foreground(scheme.Color.Icon.Primary)
+		promptStyle = sheet.bashPrompt
 	}
 
-	outerStyle := style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexColumn).
-		Width(style.Percent(100))
+	outerStyle := sheet.outer
 	if hide {
-		outerStyle = outerStyle.Display(style.DisplayNone)
+		outerStyle = sheet.hidden
 	}
 
 	var stagedMediaPills []api.Attachment
@@ -881,15 +875,10 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			kitex.Span.Style(
 				promptStyle, kitex.Text(promptIndicator)),
 			kitex.TextArea(kitex.TextAreaProps{
-				Ref:      inputRef,
-				Value:    draft().Value,
-				Disabled: disabled,
-				Style: style.S().
-					Flex(1).
-					Width(style.Percent(100)).
-					Height(style.Content).
-					MinHeight(style.Cells(1)).
-					Scrollbar(style.Scrollbar{Y: style.Some(false)}),
+				Ref:           inputRef,
+				Value:         draft().Value,
+				Disabled:      disabled,
+				Style:         sheet.input,
 				OnValueChange: func(string) { syncDraft() },
 			}),
 		),
@@ -907,26 +896,15 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 					name = att.Media.DisplayName
 				}
 				pillNodes = append(pillNodes, kitex.Box.Style(
-					style.S().
-						Display(style.DisplayFlex).
-						FlexDirection(style.FlexRow).
-						AlignItems(style.AlignCenter).
-						Background(scheme.Color.Surface.Elevated).
-						PaddingHorizontal(1).
-						Gap(1),
+					sheet.pill,
 					icon.FileIcon(icon.FileIconProps{Path: name}),
 					kitex.Span.Style(
-						style.S().Foreground(scheme.Color.Text.Primary).Bold(true), kitex.Text(label)),
+						sheet.pillTitle, kitex.Text(label)),
 				))
 			}
 
 			return kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow).
-					FlexWrap(style.FlexWrapOn).
-					Gap(1).
-					MarginTop(0), pillNodes...)
+				sheet.pills, pillNodes...)
 		}),
 		kitex.If(browsing, func() kitex.Node {
 			label := fmt.Sprintf(" history (%d/%d) ", history.HistoryIdx+1, len(history.History))
@@ -939,8 +917,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
 
 			return kitex.Box.Style(
-				style.S().Width(style.Percent(100)), kitex.Span.Style(
-					style.S().Foreground(borderCol).WhiteSpace(style.WhiteSpacePre), kitex.Text(rule)))
+				sheet.ruleRow, kitex.Span.Style(
+					frame.rule, kitex.Text(rule)))
 		}),
 		uicomponents.Autocomplete(uicomponents.AutocompleteProps{
 			State:    auto,
@@ -1024,4 +1002,83 @@ func selectionMatchesQuery(auto uicomponents.AutocompleteState) bool {
 	}
 
 	return false
+}
+
+type composerFrame struct {
+	normal  style.Style
+	history style.Style
+	rule    style.Style
+}
+
+type composerStyles struct {
+	focused    composerFrame
+	disabled   composerFrame
+	outer      style.Style
+	hidden     style.Style
+	prompt     style.Style
+	bashPrompt style.Style
+	input      style.Style
+	pill       style.Style
+	pillTitle  style.Style
+	pills      style.Style
+	ruleRow    style.Style
+}
+
+func newComposerStyles(s *theme.Scheme) composerStyles {
+	c := styles.NewCommon(s)
+	outer := c.Column.
+		Display(style.DisplayFlex).
+		Width(style.Percent(100))
+	prompt := style.S().
+		Bold(true).
+		Margin(0, 1, 0, 0)
+	base := c.Row.
+		Display(style.DisplayFlex).
+		Width(style.Percent(100)).
+		AlignItems(style.AlignStart)
+	frame := func(col color.Color) composerFrame {
+		border := style.SingleBorder().
+			Top(true).
+			Left(false).
+			Right(false).
+			Color(col)
+
+		return composerFrame{
+			normal:  base.Border(border.Bottom(true)),
+			history: base.Border(border.Bottom(false)),
+			rule: style.S().
+				Foreground(col).
+				WhiteSpace(style.WhiteSpacePre),
+		}
+	}
+
+	return composerStyles{
+		focused:    frame(s.Color.Border.Focus),
+		disabled:   frame(s.Color.Border.Default),
+		outer:      outer,
+		hidden:     outer.Display(style.DisplayNone),
+		prompt:     prompt.Foreground(s.Color.Icon.Primary),
+		bashPrompt: prompt.Foreground(s.Color.Mode.Bash),
+		input: style.S().
+			Flex(1).
+			Width(style.Percent(100)).
+			Height(style.Content).
+			MinHeight(style.Cells(1)).
+			Scrollbar(style.Scrollbar{Y: style.Some(false)}),
+		pill: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			AlignItems(style.AlignCenter).
+			Background(s.Color.Surface.Elevated).
+			PaddingHorizontal(1).
+			Gap(1),
+		pillTitle: c.Title,
+		pills: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			FlexWrap(style.FlexWrapOn).
+			Gap(1).
+			MarginTop(0),
+		ruleRow: style.S().Width(style.Percent(100)),
+	}
 }

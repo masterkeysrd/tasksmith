@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -24,10 +25,10 @@ func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) kitex.Node {
 		id = cmp.Or(sub.Model.ID, id, sub.Model.Name)
 	}
 
-	return subagentModelBadge(scheme, label, id)
+	return subagentModelBadge(newMessageToolStyles(scheme), label, id)
 }
 
-func subagentModelBadge(scheme *theme.Scheme, label, id string) kitex.Node {
+func subagentModelBadge(sheet *messageToolStyles, label, id string) kitex.Node {
 	label = format.CompactSingleLine(label, 24)
 	if label == "" {
 		id = strings.TrimSpace(id)
@@ -37,7 +38,7 @@ func subagentModelBadge(scheme *theme.Scheme, label, id string) kitex.Node {
 		label = format.CompactSingleLine(path.Base(id), 24)
 	}
 
-	return renderSuffixSpan(" ["+label+"]", scheme)
+	return kitex.Span.Style(sheet.Secondary, kitex.Text(" ["+label+"]"))
 }
 
 // SubagentColor deterministically picks a palette color for an agent persona.
@@ -46,13 +47,27 @@ func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
 		return nil
 	}
 
+	return subagentPalette(scheme)[subagentIndex(agentName)]
+}
+
+func subagentIndex(agentName string) int {
 	switch strings.ToLower(strings.TrimSpace(agentName)) {
 	case "explore":
-		return scheme.Color.Agent.Subagents.Cyan
+		return 2
 	case "general":
-		return scheme.Color.Agent.Subagents.Purple
+		return 1
 	}
-	palette := []color.Color{
+	var h uint32 = 2166136261
+	for i := 0; i < len(agentName); i++ {
+		h ^= uint32(agentName[i])
+		h *= 16777619
+	}
+
+	return int(h % 8)
+}
+
+func subagentPalette(scheme *theme.Scheme) [8]color.Color {
+	return [8]color.Color{
 		scheme.Color.Agent.Subagents.Blue,
 		scheme.Color.Agent.Subagents.Purple,
 		scheme.Color.Agent.Subagents.Cyan,
@@ -62,13 +77,6 @@ func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
 		scheme.Color.Agent.Subagents.Yellow,
 		scheme.Color.Agent.Subagents.Red,
 	}
-	var h uint32 = 2166136261
-	for i := 0; i < len(agentName); i++ {
-		h ^= uint32(agentName[i])
-		h *= 16777619
-	}
-
-	return palette[int(h)%len(palette)]
 }
 
 type InvokeAgentToolWidgetProps struct {
@@ -80,7 +88,7 @@ func InvokeAgentToolWidget(props InvokeAgentToolWidgetProps) kitex.Node {
 }
 
 var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props InvokeAgentToolWidgetProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
 
@@ -103,32 +111,21 @@ var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props Invok
 	if agentName == "" && output.Agent != "" {
 		agentName = output.Agent
 	}
-	agentColor := SubagentColor(scheme, agentName)
 
 	title := input.Title
 	if title == "" && output.Title != "" {
 		title = output.Title
 	}
 
-	leading := toolHeaderLeading(status, verb, true, scheme)
-	headerNodes := append([]kitex.Node{}, leading...)
+	headerNodes := toolHeaderNodes(sheet, status, verb, true)
 
-	headerNodes = append(headerNodes, kitex.Span.Style(
-		style.S().
-			Flex(0, 0).
-			WhiteSpace(style.WhiteSpacePre).
-			Bold(true).
-			Foreground(agentColor), kitex.Text("@"+agentName)))
-	if badge := subagentModelBadge(scheme, output.ModelLabel, output.Model); badge != nil {
+	headerNodes = append(headerNodes, kitex.Span.Style(sheet.agentStyle(agentName), kitex.Text("@"+agentName)))
+	if badge := subagentModelBadge(sheet, output.ModelLabel, output.Model); badge != nil {
 		headerNodes = append(headerNodes, badge)
 	}
 
 	if title != "" {
-		headerNodes = append(headerNodes, kitex.Span.Style(
-			style.S().
-				Flex(0, 0).
-				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary), kitex.Text(" "+title)))
+		headerNodes = append(headerNodes, kitex.Span.Style(sheet.Primary, kitex.Text(" "+title)))
 	}
 
 	var suffix string
@@ -142,16 +139,16 @@ var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props Invok
 		suffix = " (worktree)"
 	}
 
-	if suffixNode := renderSuffixSpan(suffix, scheme); suffixNode != nil {
-		headerNodes = append(headerNodes, suffixNode)
-	}
+	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
 
-	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil {
-		headerNodes = append(headerNodes, stateSuffix)
-	}
+	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
 
-	return wrapToolWidget(tool, scheme, headerNodes)
+	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
+
+func (sheet *messageToolStyles) agentStyle(name string) style.Style {
+	return sheet.agents[subagentIndex(name)]
+}
 
 func InvokeAgentToolRenderer(tool store.ToolPart) kitex.Node {
 	return InvokeAgentToolWidget(InvokeAgentToolWidgetProps{Tool: tool})
@@ -166,7 +163,7 @@ func ManageAgentsToolWidget(props ManageAgentsToolWidgetProps) kitex.Node {
 }
 
 var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props ManageAgentsToolWidgetProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
 
@@ -258,27 +255,18 @@ var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props Man
 	}
 
 	hasTarget := target != ""
-	leading := toolHeaderLeading(status, verb, hasTarget, scheme)
-	headerNodes := append([]kitex.Node{}, leading...)
+	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		targetSpan := kitex.Span.Style(
-			style.S().
-				Flex(0, 0).
-				WhiteSpace(style.WhiteSpacePre).
-				Foreground(scheme.Color.Text.Primary), kitex.Text(target))
+		targetSpan := kitex.Span.Style(sheet.Primary, kitex.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
-	if suffixNode := renderSuffixSpan(suffix, scheme); suffixNode != nil {
-		headerNodes = append(headerNodes, suffixNode)
-	}
+	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
 
-	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil {
-		headerNodes = append(headerNodes, stateSuffix)
-	}
+	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
 
-	return wrapToolWidget(tool, scheme, headerNodes)
+	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
 })
 
 func ManageAgentsToolRenderer(tool store.ToolPart) kitex.Node {

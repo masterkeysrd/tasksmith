@@ -7,8 +7,38 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type messageThoughtStyles struct {
+	Row     style.Style
+	Label   style.Style
+	Details style.Style
+}
+
+func newMessageThoughtStyles(s *theme.Scheme) *messageThoughtStyles {
+	common := styles.NewCommon(s)
+
+	return &messageThoughtStyles{
+		Row: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Label: common.Secondary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Details: common.Secondary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
+	}
+}
 
 type MessageToolProps struct {
 	Tool store.ToolPart
@@ -96,7 +126,7 @@ func MessageThought(props MessageThoughtProps) kitex.Node {
 }
 
 var messageThoughtFC = kitex.FC("MessageThought", func(props MessageThoughtProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newMessageThoughtStyles)
 
 	text := strings.TrimSpace(props.Text)
 	if text == "" {
@@ -113,26 +143,10 @@ var messageThoughtFC = kitex.FC("MessageThought", func(props MessageThoughtProps
 	if props.Streaming {
 		prefix = "○ Thinking ("
 	}
-	rowStyle := style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexRow).
-		Width(style.Percent(100)).
-		MaxWidth(style.Percent(100)).
-		MinWidth(style.Cells(0)).
-		Overflow(style.OverflowHidden)
 
-	labelStyle := style.S().WhiteSpace(style.WhiteSpaceNoWrap).Flex(0, 0).Foreground(scheme.Color.Text.Secondary)
-	detailsStyle := style.S().
-		WhiteSpace(style.WhiteSpaceNoWrap).
-		Flex(0, 1).
-		MinWidth(style.Cells(0)).
-		Overflow(style.OverflowHidden).
-		TextOverflow(style.TextOverflowEllipsis).
-		Foreground(scheme.Color.Text.Secondary)
-
-	return kitex.Box.Style(rowStyle,
-		kitex.Span.Style(labelStyle, kitex.Text(prefix)),
-		kitex.Span.Style(detailsStyle, kitex.Text(line)),
-		kitex.Span.Style(labelStyle, kitex.Text(")")),
+	return kitex.Box.Style(sheet.Row,
+		kitex.Span.Style(sheet.Label, kitex.Text(prefix)),
+		kitex.Span.Style(sheet.Details, kitex.Text(line)),
+		kitex.Span.Style(sheet.Label, kitex.Text(")")),
 	)
 })

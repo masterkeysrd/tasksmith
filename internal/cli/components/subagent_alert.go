@@ -8,23 +8,22 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 // SubagentAlert renders a non-blocking alert banner above the composer when a child subagent
 // requires user authorization or an answer to a question.
 var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
-	if store.UseHasActiveSlot() {
-		return nil
-	}
-
+	sheet := styles.Use(newSubagentAlertStyles)
+	hasSlot := store.UseHasActiveSlot()
 	waiting := store.UseWaitingSubagents()
-	if len(waiting) == 0 {
+
+	if hasSlot || len(waiting) == 0 {
 		return nil
 	}
 
 	sub := waiting[0]
-	scheme := theme.UseTheme()
 
 	title := strings.TrimSpace(strings.ReplaceAll(sub.Title, "\n", " "))
 	if title == "" {
@@ -35,22 +34,7 @@ var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 	if agentName == "" {
 		agentName = "subagent"
 	}
-	agentColor := SubagentColor(scheme, agentName)
-
-	border := style.SingleBorder().Top(false).Bottom(false).Right(false).Left(true).Color(scheme.Color.Border.Warning)
-	containerStyle := style.S().
-		Border(border).
-		PaddingLeft(1).
-		MarginBottom(1).
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexColumn).
-		Width(style.Percent(100))
-
-	headerStyle := style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexRow).
-		Width(style.Percent(100)).
-		WhiteSpace(style.WhiteSpaceNoWrap)
+	agent := sheet.agent.Foreground(SubagentColor(sheet.scheme, agentName))
 
 	var lines []kitex.Node
 
@@ -62,14 +46,14 @@ var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 	if len(sub.PendingPermissions) > 0 {
 		req := sub.PendingPermissions[0]
 		// Line 1: ⚠ Subagent @<agent> (<title>) requires permission
-		lines = append(lines, kitex.Box.Style(headerStyle,
+		lines = append(lines, kitex.Box.Style(sheet.header,
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+				sheet.warning,
 				kitex.Text("⚠ Subagent ")),
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor), kitex.Text("@"+agentName)),
+				agent, kitex.Text("@"+agentName)),
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				sheet.title,
 				kitex.Textf(" (%s) requires permission", title)),
 		))
 
@@ -87,16 +71,16 @@ var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 		if toolLabel == "" {
 			toolLabel = "tool"
 		}
-		lines = append(lines, kitex.Box.Style(headerStyle,
+		lines = append(lines, kitex.Box.Style(sheet.header,
 			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(toolLabel+" · "+targetOrSummary)),
+				sheet.detail, kitex.Text(toolLabel+" · "+targetOrSummary)),
 		))
 
 		// Line 3: ctrl+y allow once • ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+y allow once • ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, kitex.Box.Style(headerStyle,
+		lines = append(lines, kitex.Box.Style(sheet.header,
 			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(actionHint)),
+				sheet.detail, kitex.Text(actionHint)),
 		))
 	} else if len(sub.PendingQuestions) > 0 ||
 		sub.Status == api.StatusWaitingQuestion ||
@@ -107,25 +91,66 @@ var SubagentAlert = kitex.FC("SubagentAlert", func(_ kitex.NoProps) kitex.Node {
 			message = "needs a plan review"
 		}
 		// Line 1: ⚠ Subagent @<agent> (<title>) is waiting for an answer
-		lines = append(lines, kitex.Box.Style(headerStyle,
+		lines = append(lines, kitex.Box.Style(sheet.header,
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+				sheet.warning,
 				kitex.Text("⚠ Subagent ")),
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor), kitex.Text("@"+agentName)),
+				agent, kitex.Text("@"+agentName)),
 			kitex.Span.Style(
-				style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				sheet.title,
 				kitex.Textf(" (%s) %s", title, message)),
 		))
 
 		// Line 2: ctrl+g manage subagent (+N more waiting)
 		actionHint := "ctrl+g manage subagent" + moreWaiting
-		lines = append(lines, kitex.Box.Style(headerStyle,
+		lines = append(lines, kitex.Box.Style(sheet.header,
 			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Secondary), kitex.Text(actionHint)),
+				sheet.detail, kitex.Text(actionHint)),
 		))
 	}
 
 	return kitex.Box.Style(
-		containerStyle, lines...)
+		sheet.container, lines...)
 })
+
+type subagentAlertStyles struct {
+	scheme    *theme.Scheme
+	container style.Style
+	header    style.Style
+	warning   style.Style
+	title     style.Style
+	agent     style.Style
+	detail    style.Style
+}
+
+func newSubagentAlertStyles(s *theme.Scheme) subagentAlertStyles {
+	c := styles.NewCommon(s)
+	border := style.SingleBorder().
+		Top(false).
+		Bottom(false).
+		Right(false).
+		Left(true).
+		Color(s.Color.Border.Warning)
+	agent := style.S().
+		Bold(true).
+		WhiteSpace(style.WhiteSpacePre)
+
+	return subagentAlertStyles{
+		scheme: s,
+		container: c.Column.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			PaddingLeft(1).
+			MarginBottom(1).
+			Border(border),
+		header: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			WhiteSpace(style.WhiteSpaceNoWrap),
+		warning: agent.Foreground(s.Color.Text.Warning),
+		title:   agent.Foreground(s.Color.Text.Primary),
+		agent:   agent,
+		detail:  c.Secondary,
+	}
+}

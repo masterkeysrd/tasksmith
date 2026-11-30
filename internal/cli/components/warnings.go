@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -73,31 +74,38 @@ func warningPreview(warning store.Warning) (title, body, fix string) {
 	return message, "", ""
 }
 
-func warningPreviewOption(warning store.Warning, width int, selected bool, scheme *theme.Scheme) uicomponents.Option {
+func warningPreviewOption(
+	warning store.Warning,
+	width int,
+	selected bool,
+	sheet *warningsStyles,
+) uicomponents.Option {
 	title, body, fix := warningPreview(warning)
 
-	titleStyle := style.S().Bold(true).
-		Foreground(scheme.Color.Text.Primary).
-		When(selected, style.S().Foreground(scheme.Color.Icon.Primary))
+	titleStyle := sheet.title
+	if selected {
+		titleStyle = sheet.selected
+	}
+
 	line := func(text string, sty style.Style) kitex.Node {
-		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre),
+		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sty,
 			kitex.Text(format.CompactSingleLine(text, width))))
 	}
 
 	lines := []kitex.Node{line(title, titleStyle)}
 	if body != "" {
-		lines = append(lines, line(body, style.S().Foreground(scheme.Color.Text.Secondary)))
+		lines = append(lines, line(body, sheet.body))
 	}
 
 	if fix != "" {
-		lines = append(lines, line("Fix: "+fix, style.S().Foreground(scheme.Color.Text.Accent)))
+		lines = append(lines, line("Fix: "+fix, sheet.fix))
 	}
 
 	return uicomponents.Option{
 		Cells: []string{"", ""},
-		Icon:  kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Warning), kitex.Text("⚠")),
+		Icon:  kitex.Span.Style(sheet.icon, kitex.Text("⚠")),
 		CellNodes: []kitex.Node{nil, kitex.Box.Style(
-			style.S().FlexDirection(style.FlexColumn).MarginBottom(1), lines...)},
+			sheet.preview, lines...)},
 	}
 }
 
@@ -107,7 +115,7 @@ func warningsView(slotID string) kitex.Node {
 
 var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 	st := store.Use()
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newWarningsStyles)
 	window := kitex.UseViewportSize()
 	warnings := store.UseWarnings()
 	cursor := uicomponents.UseCursor(len(warnings), 0)
@@ -136,13 +144,13 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 	}, trail.InputOptions{IsActive: !inspecting})
 
 	title := kitex.Span.Style(
-		style.S().Bold(true).Foreground(scheme.Color.Text.Warning),
+		sheet.heading,
 		kitex.Textf("Warnings · %d unresolved", len(warnings)))
 	if inspecting {
 		return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
 			Header: []kitex.Node{title},
 			Meta: []kitex.Node{kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text("Source: "+detail.Source))},
+				sheet.meta, kitex.Text("Source: "+detail.Source))},
 			MaxHeight: max(1, min(20, window.Height-6)),
 			Bindings: []uicomponents.KeyBinding{
 				{Key: warningNavigationKeys, Label: "Scroll"},
@@ -150,13 +158,13 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 			},
 			OnClose: func() { setSelected(store.Warning{}) },
 		}, kitex.Span.Style(
-			style.S().WhiteSpace(style.WhiteSpacePreWrap).OverflowWrap(style.OverflowWrapAnywhere),
+			sheet.detail,
 			kitex.Text(detail.Message)))
 	}
 
 	options := make([]uicomponents.Option, 0, len(warnings))
 	for i, warning := range warnings {
-		options = append(options, warningPreviewOption(warning, max(1, window.Width-6), i == cursor.Index, scheme))
+		options = append(options, warningPreviewOption(warning, max(1, window.Width-6), i == cursor.Index, sheet))
 	}
 
 	bindings := []uicomponents.KeyBinding{{Key: "esc", Label: "Close"}}
@@ -168,7 +176,7 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 		}
 	}
 
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
+	return kitex.Box.Style(sheet.column,
 		title,
 		uicomponents.OptionList(uicomponents.OptionListProps{
 			Options:    options,
@@ -180,3 +188,36 @@ var warningsViewFC = kitex.FC("Warnings", func(slotID string) kitex.Node {
 		uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{Bindings: bindings}),
 	)
 })
+
+type warningsStyles struct {
+	title    style.Style
+	selected style.Style
+	body     style.Style
+	fix      style.Style
+	icon     style.Style
+	preview  style.Style
+	heading  style.Style
+	meta     style.Style
+	detail   style.Style
+	column   style.Style
+}
+
+func newWarningsStyles(s *theme.Scheme) *warningsStyles {
+	c := styles.NewCommon(s)
+	title := c.Title.WhiteSpace(style.WhiteSpacePre)
+
+	return &warningsStyles{
+		title:    title,
+		selected: title.Foreground(s.Color.Icon.Primary),
+		body:     c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		fix:      c.Accent.WhiteSpace(style.WhiteSpacePre),
+		icon:     c.Warning,
+		preview:  c.Column.MarginBottom(1),
+		heading:  c.Warning.Bold(true),
+		meta:     c.Muted,
+		detail: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		column: c.Column,
+	}
+}

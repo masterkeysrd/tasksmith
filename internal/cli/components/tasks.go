@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -22,7 +23,7 @@ func tasksBar(props tasksBarProps) kitex.Node {
 }
 
 var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newTasksStyles)
 
 	_, setTick := kitex.UseState(0)
 	kitex.UseInterval(func() {
@@ -31,27 +32,10 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 		}
 	}, time.Second, len(props.Subagents))
 
-	dotStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpaceNoWrap).Foreground(scheme.Color.Icon.Primary)
-	timeStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpaceNoWrap).Foreground(scheme.Color.Text.Secondary)
-	summaryStyle := style.S().
-		Flex(1, 1).
-		MinWidth(style.Cells(0)).
-		WhiteSpace(style.WhiteSpaceNoWrap).
-		Overflow(style.OverflowHidden).
-		TextOverflow(style.TextOverflowEllipsis).
-		Foreground(scheme.Color.Text.Primary)
-	statusStyle := style.S().
-		Flex(0, 0).
-		WhiteSpace(style.WhiteSpaceNoWrap).
-		Margin(0, 0, 0, 2).
-		Foreground(scheme.Color.Icon.Primary)
-
-	border := style.SingleBorder().Top(false).Bottom(true).Left(false).Right(false).Color(scheme.Color.Border.Default)
-
 	rows := make([]kitex.Node, 0, len(props.Subagents)+len(props.Tasks))
 
 	for _, sub := range props.Subagents {
-		agentColor := SubagentColor(scheme, sub.Config.Agent)
+		agentColor := SubagentColor(sheet.scheme, sub.Config.Agent)
 
 		title := strings.TrimSpace(strings.ReplaceAll(sub.Title, "\n", " "))
 		if title == "" {
@@ -69,40 +53,28 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 		}
 
 		subagentRow := kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden),
+			sheet.row,
 			kitex.Span.Style(
-				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(agentColor),
+				sheet.agent.Foreground(agentColor),
 				kitex.Text("● "),
 			),
 			kitex.Span.Style(
-				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Primary),
+				sheet.label,
 				kitex.Text("Agent("),
 			),
 			kitex.Span.Style(
-				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Bold(true).Foreground(agentColor),
+				sheet.agentName.Foreground(agentColor),
 				kitex.Text(sub.Config.Agent),
 			),
 			kitex.Span.Style(
-				summaryStyle.Flex(0, 1).WhiteSpace(style.WhiteSpacePre),
+				sheet.title,
 				kitex.Text(": "+title+")"),
 			),
-			SubagentModelBadge(scheme, sub),
+			SubagentModelBadge(sheet.scheme, sub),
 			kitex.Span.Style(
-				style.S().
-					Flex(1, 1).
-					MinWidth(style.Cells(0)).
-					Margin(0, 0, 0, 2).
-					WhiteSpace(style.WhiteSpaceNoWrap).
-					Overflow(style.OverflowHidden).
-					TextOverflow(style.TextOverflowEllipsis).
-					Foreground(scheme.Color.Text.Secondary), kitex.Text(activity)),
+				sheet.activity, kitex.Text(activity)),
 			kitex.Span.Style(
-				style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary),
+				sheet.elapsed,
 				kitex.Text(" · "+elapsed),
 			),
 		)
@@ -130,27 +102,18 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 		}
 
 		rowChildren := []kitex.Node{
-			kitex.Span.Style(dotStyle, kitex.Text("● ")),
-			kitex.Span.Style(timeStyle, kitex.Text("["+timeStr+"] ")),
-			kitex.Span.Style(summaryStyle, kitex.Text(summaryText)),
-			kitex.Span.Style(statusStyle, kitex.Text(string(t.Status))),
+			kitex.Span.Style(sheet.dot, kitex.Text("● ")),
+			kitex.Span.Style(sheet.time, kitex.Text("["+timeStr+"] ")),
+			kitex.Span.Style(sheet.summary, kitex.Text(summaryText)),
+			kitex.Span.Style(sheet.status, kitex.Text(string(t.Status))),
 		}
 
 		rows = append(rows, kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				Width(style.Percent(100)).
-				MinWidth(style.Cells(0)).
-				Overflow(style.OverflowHidden), rowChildren...))
+			sheet.row, rowChildren...))
 	}
 
 	return kitex.Box.Style(
-		style.S().
-			Border(border).
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)), rows...)
+		sheet.container, rows...)
 })
 
 // subagentActivityText describes what a running subagent is doing. The daemon
@@ -196,3 +159,67 @@ var Tasks = kitex.FC("Tasks", func(_ kitex.NoProps) kitex.Node {
 
 	return tasksBar(tasksBarProps{Subagents: runningSubs, Tasks: runningTasks})
 })
+
+type tasksStyles struct {
+	scheme    *theme.Scheme
+	container style.Style
+	row       style.Style
+	dot       style.Style
+	time      style.Style
+	summary   style.Style
+	status    style.Style
+	agent     style.Style
+	agentName style.Style
+	label     style.Style
+	elapsed   style.Style
+	title     style.Style
+	activity  style.Style
+}
+
+func newTasksStyles(s *theme.Scheme) tasksStyles {
+	c := styles.NewCommon(s)
+	fixed := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpaceNoWrap)
+	agent := fixed.WhiteSpace(style.WhiteSpacePre)
+	summary := c.Primary.
+		Flex(1, 1).
+		MinWidth(style.Cells(0)).
+		WhiteSpace(style.WhiteSpaceNoWrap).
+		Overflow(style.OverflowHidden).
+		TextOverflow(style.TextOverflowEllipsis)
+	dot := fixed.Foreground(s.Color.Icon.Primary)
+	border := style.SingleBorder().
+		Top(false).
+		Bottom(true).
+		Left(false).
+		Right(false).
+		Color(s.Color.Border.Default)
+
+	return tasksStyles{
+		scheme: s,
+		container: c.Column.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			Border(border),
+		row: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		dot:       dot,
+		time:      fixed.Foreground(s.Color.Text.Secondary),
+		summary:   summary,
+		status:    dot.Margin(0, 0, 0, 2),
+		agent:     agent,
+		agentName: agent.Bold(true),
+		label:     agent.Foreground(s.Color.Text.Primary),
+		elapsed:   agent.Foreground(s.Color.Text.Secondary),
+		title: summary.
+			Flex(0, 1).
+			WhiteSpace(style.WhiteSpacePre),
+		activity: summary.
+			Margin(0, 0, 0, 2).
+			Foreground(s.Color.Text.Secondary),
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	tsversion "github.com/masterkeysrd/tasksmith/internal/version"
 )
@@ -45,14 +46,14 @@ func ShortenHomePath(path string) string {
 // sandboxBannerSuffix renders the sandbox backend badge shown next to the
 // workspace path in the banner. Native isolation is highlighted, an explicit
 // local fallback is dimmed, and no badge is shown before a session exists.
-func sandboxBannerSuffix(scheme *theme.Scheme, mode api.SandboxMode) (string, style.Style) {
+func (sheet *headerStyles) sandboxBannerSuffix(mode api.SandboxMode) (string, style.Style) {
 	switch api.SandboxMode(strings.ToLower(strings.TrimSpace(string(mode)))) {
 	case api.SandboxNative:
-		return " · native sandbox", style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)
+		return " · native sandbox", sheet.Meta
 	case api.SandboxLocal:
-		return " · local sandbox", style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Muted)
+		return " · local sandbox", sheet.Local
 	default:
-		return "", style.S()
+		return "", style.Style{}
 	}
 }
 
@@ -73,11 +74,7 @@ func Header(props HeaderProps) kitex.Node {
 }
 
 var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
-	scheme := theme.UseTheme()
-
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Agent.Brand)
-	metaStyle := style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)
-	dimStyle := style.S().Foreground(scheme.Color.Text.Secondary)
+	sheet := styles.Use(newHeaderStyles)
 
 	version := NormalizeVersion(props.Version)
 	model := cmp.Or(strings.TrimSpace(props.Model), "default")
@@ -92,15 +89,15 @@ var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
 		modelThinking = fmt.Sprintf("%s · %s", model, thinking)
 	}
 	workspace := ShortenHomePath(props.Workspace)
-	sandboxLabel, sandboxStyle := sandboxBannerSuffix(scheme, props.SandboxMode)
+	sandboxLabel, sandboxStyle := sheet.sandboxBannerSuffix(props.SandboxMode)
 
 	line3 := []kitex.Node{
-		kitex.Span.Style(dimStyle, kitex.Text(workspace)),
+		kitex.Span.Style(sheet.Workspace, kitex.Text(workspace)),
 	}
 
 	if props.Branch != "" {
 		branch, _ := strutils.TruncateLine(props.Branch, 40, "…")
-		line3 = append(line3, kitex.Span.Style(metaStyle, kitex.Text(" · "+branch)))
+		line3 = append(line3, kitex.Span.Style(sheet.Meta, kitex.Text(" · "+branch)))
 	}
 
 	if sandboxLabel != "" {
@@ -109,7 +106,7 @@ var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
 
 	if props.IsRestricted {
 		line3 = append(line3, kitex.Span.Style(
-			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
+			sheet.Warning,
 			kitex.Text(" · restricted (read-only)")))
 	}
 
@@ -120,73 +117,71 @@ var headerFC = kitex.FC("Header", func(props HeaderProps) kitex.Node {
 	bannerContent := []kitex.Node{
 		mascot,
 		kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexColumn),
+			sheet.Column,
 			// Line 1: TaskSmith (bold purple) + <version> (secondary)
 			kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow),
+				sheet.Row,
 				kitex.Span.Style(
-					titleStyle, kitex.Text("TaskSmith")),
+					sheet.Title, kitex.Text("TaskSmith")),
 				kitex.Span.Style(
-					metaStyle, kitex.Text(" "+version)),
+					sheet.Meta, kitex.Text(" "+version)),
 			),
 			// Line 2: <model> with <thinking> effort (secondary)
 			kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow),
+				sheet.Row,
 				kitex.Span.Style(
-					metaStyle, kitex.Text(modelThinking)),
+					sheet.Meta, kitex.Text(modelThinking)),
 			),
 			// Line 3: <shortened workspace path> (tertiary) + sandbox backend
-			kitex.Box.Style(
-				style.S().
-					Display(style.DisplayFlex).
-					FlexDirection(style.FlexRow), line3...),
+			kitex.Box.Style(sheet.Row, line3...),
 		),
 	}
 
 	if len(props.Warnings) == 0 {
-		return kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				MarginTop(1).
-				MarginBottom(1), bannerContent...)
+		return kitex.Box.Style(sheet.Banner, bannerContent...)
 	}
-
-	warningStyle := style.S().
-		Foreground(scheme.Color.Text.Warning).
-		WhiteSpace(style.WhiteSpacePre)
 
 	warningNodes := make([]kitex.Node, 0, len(props.Warnings))
 	for _, w := range props.Warnings {
 		warningNodes = append(warningNodes, kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow),
-			kitex.Span.Style(
-				warningStyle, icon.Warning, kitex.Text(" "+w)),
+			sheet.Row,
+			kitex.Span.Style(sheet.Warning, icon.Warning, kitex.Text(" "+w)),
 		))
 	}
 
 	return kitex.Box.Style(
-		style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			MarginTop(1).
-			MarginBottom(1),
-		kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow), bannerContent...),
-		kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexColumn).
-				MarginTop(1), warningNodes...),
+		sheet.Stack,
+		kitex.Box.Style(sheet.Row, bannerContent...),
+		kitex.Box.Style(sheet.Warnings, warningNodes...),
 	)
 })
+
+type headerStyles struct {
+	Title, Meta, Workspace, Local, Warning style.Style
+	Row, Column, Banner, Stack, Warnings   style.Style
+}
+
+func newHeaderStyles(s *theme.Scheme) *headerStyles {
+	common := styles.NewCommon(s)
+	row := common.Row.Display(style.DisplayFlex)
+	column := common.Column.Display(style.DisplayFlex)
+
+	return &headerStyles{
+		Title: style.S().
+			Bold(true).
+			Foreground(s.Color.Agent.Brand),
+		Meta:      common.Secondary.WhiteSpace(style.WhiteSpacePre),
+		Workspace: common.Secondary,
+		Local:     common.Muted.WhiteSpace(style.WhiteSpacePre),
+		Warning:   common.Warning.WhiteSpace(style.WhiteSpacePre),
+		Row:       row,
+		Column:    column,
+		Banner: row.
+			MarginTop(1).
+			MarginBottom(1),
+		Stack: column.
+			MarginTop(1).
+			MarginBottom(1),
+		Warnings: column.MarginTop(1),
+	}
+}
