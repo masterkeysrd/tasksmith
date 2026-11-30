@@ -23,6 +23,8 @@ and tests on Linux and macOS, so anything below that fails locally fails CI.
 
 | Purpose | Command |
 | :--- | :--- |
+| Install pre-commit and pre-push hooks from `lefthook.yml` | `make hooks` |
+| Apply Go fixes, check formatting, vet, lint, and test | `make check` |
 | Build all packages | `go build ./...` |
 | Build the binary | `go build -o tasksmith ./cmd/tasksmith` |
 | Full test suite | `go test -count=1 ./...` |

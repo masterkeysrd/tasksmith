@@ -1,0 +1,55 @@
+lefthook: go tool lefthook
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: gofmt
+      glob: "*.go"
+      run: |
+        files=$(gofmt -l -- {staged_files}) || exit $?
+        if [ -n "$files" ]; then printf 'Run gofmt on:\n%s\n' "$files"; exit 1; fi
+
+    - name: go-vet
+      glob: "*.go"
+      run: sh scripts/hook-packages.sh vet {staged_files}
+
+    - name: golangci-lint
+      glob: "*.go"
+      run: sh scripts/hook-packages.sh lint {staged_files}
+
+    - name: builtin-sync
+      glob: "internal/daemon/workspace/builtin/**"
+      run: go test -count=1 ./internal/daemon/workspace -run TestBuiltin
+
+    - name: docs-site
+      glob: "{docs/**,site/**}"
+      run: |
+        if [ -d site/node_modules ]; then (cd site && npm run typecheck);
+        else printf '%s\n' 'Skipping typecheck: install dependencies in site/ first.'; fi
+
+    - name: warp-lint
+      glob: "{.agents/**,WORKSPACE.md}"
+      run: |
+        if command -v warp >/dev/null 2>&1; then warp lint;
+        else printf '%s\n' 'Skipping workspace lint: warp not installed.'; fi
+
+    - name: portable-paths
+      glob: "{docs/**,.agents/**,AGENTS.md,README.md,ROADMAP.md,**/*_test.go}"
+      run: |
+        if git --no-pager --literal-pathspecs grep --cached -nI -E '(^|[^[:alnum:]_./~-])(/(Users|home)/[[:alnum:]_]|file:///[[:alnum:]_.])' -- {staged_files}; then
+          printf '%s\n' 'Use a portable path instead.'; exit 1
+        else [ "$?" -eq 1 ]; fi
+
+    - name: no-secrets
+      glob: "{env.sh,.env,.env.*,*.pem,*.key}"
+      run: |
+        printf 'Refusing to commit secret file: %s\n' {staged_files}; exit 1
+
+pre-push:
+  jobs:
+    - name: go-vet
+      run: go vet ./...
+    - name: golangci-lint
+      run: |
+        if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...;
+        else printf '%s\n' 'Skipping lint: golangci-lint not installed.'; fi
