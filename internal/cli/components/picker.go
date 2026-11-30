@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -152,7 +153,7 @@ func Picker(props PickerProps) kitex.Node {
 }
 
 var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newPickerStyles)
 	winSize := kitex.UseViewportSize()
 
 	filter, setFilter := kitex.UseState("")
@@ -299,168 +300,128 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 		}
 	})
 
-	var rows []kitex.Node
-
-	// Title
-	if props.Title != "" {
-		titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-		rows = append(rows, kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow), kitex.Span.Style(
-				titleStyle, kitex.Text(props.Title))))
-	}
-
-	// Subtitle
-	if props.Subtitle != "" {
-		subtitleStyle := style.S().Foreground(scheme.Color.Text.Muted)
-		// A listing with no filter row needs its own breath below the count line.
-		subtitleMargin := style.S().FlexDirection(style.FlexRow)
-		if !props.Filterable {
-			subtitleMargin = subtitleMargin.Margin(0, 0, 1, 0)
-		}
-		rows = append(rows, kitex.Box.Style(
-			subtitleMargin, kitex.Span.Style(
-				subtitleStyle, kitex.Text(props.Subtitle))))
-	}
-
-	// Filter input row
-	if props.Filterable && st.mode == pickerModeBrowse {
-		filterPromptStyle := style.S().
-			Bold(true).
-			Margin(0, 1, 0, 0).
-			Flex(0, 0).
-			WhiteSpace(style.WhiteSpacePre).
-			Foreground(scheme.Color.Text.Primary)
-		rows = append(rows, kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				AlignItems(style.AlignCenter).
-				Width(style.Percent(100)),
-			kitex.Span.Style(
-				filterPromptStyle, kitex.Text("Filter:")),
-			kitex.Input(kitex.InputProps{
-				Ref:   filterInputRef,
-				Value: filter(),
-				Style: style.S().Flex(1),
-				OnValueChange: func(val string) {
-					setFilter(val)
-					cursor.Set(0)
-				},
-				OnKeyDown: func(ke *event.KeyEvent) {
-					if handleBrowseKey(*ke) {
-						ke.PreventDefault()
-						ke.StopPropagation()
-					}
-				},
-			}),
-		))
-	}
-
 	maxVis := props.MaxVisible
 	if maxVis <= 0 {
 		maxVis = components.DefaultPickerMaxVisible
 	}
 
-	optionStyles := &components.OptionListStyles{
-		Option:      style.S().Foreground(scheme.Color.Text.Secondary),
-		Selected:    style.S().Bold(true).Foreground(scheme.Color.Icon.Primary),
-		Description: style.S().Foreground(scheme.Color.Text.Muted),
-	}
-
-	if props.Header != nil {
-		rows = append(rows, props.Header)
-	}
-
-	rows = append(rows, components.OptionList(components.OptionListProps{
-		Options:    filtered,
-		Selected:   cur,
-		EmptyText:  "  No matching options.",
-		MaxVisible: maxVis,
-		Columns:    props.Columns,
-		Styles:     optionStyles,
-		GroupLabel: props.GroupLabel,
-	}))
-
-	if props.Footer != nil && len(filtered) > 0 {
-		if detail := strings.TrimSpace(props.Footer(filtered[cur])); detail != "" {
-			// The footer renders with WhiteSpacePre, so it must be clipped to
-			// the terminal width here or a long detail line would wrap.
-			if winSize.Width > 2 {
-				detail = format.CompactSingleLine(detail, winSize.Width-2)
-			}
-			footerStyle := style.S().Margin(1, 0, 0, 0).Foreground(scheme.Color.Text.Muted)
-			rows = append(rows, kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow), kitex.Span.Style(
-					footerStyle.WhiteSpace(style.WhiteSpacePre), kitex.Text("  "+detail))))
-		}
-	}
-
-	// Inline prompt mode (confirm or input)
-	switch st.mode {
-	case pickerModeConfirm:
-		promptText := ""
-		if st.activeConfirm.Prompt != nil {
-			promptText = st.activeConfirm.Prompt(st.targetOpt)
-		}
-		warnStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary)
-		hintStyle := style.S().Foreground(scheme.Color.Text.Secondary)
-		rows = append(rows, trail.Newline(1), kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow),
-			kitex.Span.Style(
-				warnStyle, kitex.Text("? "+promptText+" ")),
-			kitex.Span.Style(
-				hintStyle, kitex.Text("(y/N)")),
-		))
-
-	case pickerModeInput:
-		infoStyle := style.S().
-			Bold(true).
-			Margin(0, 1, 0, 0).
-			Flex(0, 0).
-			WhiteSpace(style.WhiteSpacePre).
-			Foreground(scheme.Color.Icon.Primary)
-		rows = append(rows, trail.Newline(1), kitex.Box.Style(
-			style.S().
-				Display(style.DisplayFlex).
-				FlexDirection(style.FlexRow).
-				AlignItems(style.AlignCenter).
-				Width(style.Percent(100)),
-			kitex.Span.Style(
-				infoStyle, kitex.Text(st.activeInput.Prompt)),
-			kitex.Input(kitex.InputProps{
-				Ref:   actionInputRef,
-				Value: st.inputVal,
-				Style: style.S().Flex(1),
-				OnValueChange: func(val string) {
-					current := modal()
-					current.inputVal = val
-					setModal(current)
-				},
-				OnKeyDown: func(ke *event.KeyEvent) {
-					switch {
-					case ke.MatchString("enter"):
-						ke.PreventDefault()
-						ke.StopPropagation()
-
-						current := modal()
-						if current.activeInput.OnSubmit != nil {
-							current.activeInput.OnSubmit(current.targetOpt, current.inputVal)
+	return kitex.Box.Style(sheet.panel,
+		kitex.If(props.Title != "", func() kitex.Node {
+			return kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.title, kitex.Text(props.Title)))
+		}),
+		kitex.If(props.Subtitle != "", func() kitex.Node {
+			return kitex.Box.Style(sheet.row.When(!props.Filterable, sheet.subtitleSpacing),
+				kitex.Span.Style(sheet.muted, kitex.Text(props.Subtitle)))
+		}),
+		kitex.If(props.Filterable && st.mode == pickerModeBrowse, func() kitex.Node {
+			return kitex.Box.Style(sheet.inputRow, kitex.Span.Style(sheet.filterLabel, kitex.Text("Filter:")),
+				kitex.Input(kitex.InputProps{
+					Ref:   filterInputRef,
+					Value: filter(),
+					Style: sheet.input,
+					OnValueChange: func(val string) {
+						setFilter(val)
+						cursor.Set(0)
+					},
+					OnKeyDown: func(ke *event.KeyEvent) {
+						if handleBrowseKey(*ke) {
+							ke.PreventDefault()
+							ke.StopPropagation()
 						}
-						setModal(pickerModalState{mode: pickerModeBrowse})
+					},
+				}),
+			)
+		}),
+		props.Header,
+		components.OptionList(components.OptionListProps{
+			Options:    filtered,
+			Selected:   cur,
+			EmptyText:  "  No matching options.",
+			MaxVisible: maxVis,
+			Columns:    props.Columns,
+			Styles: &components.OptionListStyles{
+				Option:      sheet.secondary,
+				Selected:    sheet.highlight,
+				Description: sheet.muted,
+			},
+			GroupLabel: props.GroupLabel,
+		}),
+		pickerFooter(sheet, props, filtered, cur, winSize.Width),
+		kitex.If(st.mode == pickerModeConfirm, func() kitex.Node {
+			return pickerConfirmation(sheet, st)
+		}),
+		kitex.If(st.mode == pickerModeInput, func() kitex.Node {
+			return kitex.Fragment(trail.Newline(1), kitex.Box.Style(sheet.inputRow,
+				kitex.Span.Style(sheet.actionLabel, kitex.Text(st.activeInput.Prompt)),
+				kitex.Input(kitex.InputProps{
+					Ref:   actionInputRef,
+					Value: st.inputVal,
+					Style: sheet.input,
+					OnValueChange: func(val string) {
+						current := modal()
+						current.inputVal = val
+						setModal(current)
+					},
+					OnKeyDown: func(ke *event.KeyEvent) {
+						switch {
+						case ke.MatchString("enter"):
+							ke.PreventDefault()
+							ke.StopPropagation()
 
-					case ke.MatchString("esc", "escape"):
-						ke.PreventDefault()
-						ke.StopPropagation()
-						setModal(pickerModalState{mode: pickerModeBrowse})
-					}
-				},
-			}),
-		))
+							current := modal()
+							if current.activeInput.OnSubmit != nil {
+								current.activeInput.OnSubmit(current.targetOpt, current.inputVal)
+							}
+							setModal(pickerModalState{mode: pickerModeBrowse})
+
+						case ke.MatchString("esc", "escape"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							setModal(pickerModalState{mode: pickerModeBrowse})
+						}
+					},
+				}),
+			))
+		}),
+		kitex.If(notice() != "", func() kitex.Node {
+			return kitex.Span.Style(sheet.notice, kitex.Textf("  %s", notice()))
+		}),
+		components.KeyboardHint(components.KeyboardHintProps{Bindings: pickerBindings(st.mode, props.Bindings)}),
+	)
+})
+
+func pickerConfirmation(sheet pickerStyles, st pickerModalState) kitex.Node {
+	promptText := ""
+	if st.activeConfirm.Prompt != nil {
+		promptText = st.activeConfirm.Prompt(st.targetOpt)
 	}
 
+	return kitex.Fragment(trail.Newline(1), kitex.Box.Style(sheet.row,
+		kitex.Span.Style(sheet.highlight, kitex.Textf("? %s ", promptText)),
+		kitex.Span.Style(sheet.secondary, kitex.Text("(y/N)"))))
+}
+
+func pickerFooter(sheet pickerStyles, props PickerProps, filtered []components.Option, cur, width int) kitex.Node {
+	if props.Footer == nil || len(filtered) == 0 {
+		return nil
+	}
+
+	detail := strings.TrimSpace(props.Footer(filtered[cur]))
+	if detail == "" {
+		return nil
+	}
+
+	if width > 2 {
+		detail = format.CompactSingleLine(detail, width-2)
+	}
+
+	return kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.footer, kitex.Textf("  %s", detail)))
+}
+
+func pickerBindings(mode pickerMode, bindings []components.KeyBinding) []components.KeyBinding {
 	var activeBindings []components.KeyBinding
 
-	switch st.mode {
+	switch mode {
 	case pickerModeConfirm:
 		activeBindings = []components.KeyBinding{
 			{Key: "y/enter", Label: "Confirm"},
@@ -472,26 +433,47 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 			{Key: "esc", Label: "Cancel"},
 		}
 	default:
-		activeBindings = props.Bindings
+		activeBindings = bindings
 		if len(activeBindings) == 0 {
 			activeBindings = DefaultPickerBindings
 		}
 	}
 
-	if n := notice(); n != "" {
-		noticeStyle := style.S().Margin(1, 0, 0, 0).Foreground(scheme.Color.Text.Secondary)
-		rows = append(rows, kitex.Span.Style(noticeStyle, kitex.Text("  "+n)))
+	return activeBindings
+}
+
+type pickerStyles struct {
+	panel, row, title, muted, secondary, highlight, subtitleSpacing style.Style
+	inputRow, filterLabel, actionLabel, input, footer, notice       style.Style
+}
+
+func newPickerStyles(s *theme.Scheme) pickerStyles {
+	c := styles.NewCommon(s)
+	label := c.Title.
+		Margin(0, 1, 0, 0).
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpacePre)
+
+	return pickerStyles{
+		panel:     c.Panel,
+		row:       c.Row,
+		title:     c.Title,
+		muted:     c.Muted,
+		secondary: c.Secondary,
+		highlight: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		subtitleSpacing: style.S().Margin(0, 0, 1, 0),
+		inputRow: c.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			Width(style.Percent(100)),
+		filterLabel: label,
+		actionLabel: label.Foreground(s.Color.Icon.Primary),
+		input:       style.S().Flex(1),
+		footer: c.Muted.
+			Margin(1, 0, 0, 0).
+			WhiteSpace(style.WhiteSpacePre),
+		notice: c.Secondary.Margin(1, 0, 0, 0),
 	}
-
-	rows = append(rows, components.KeyboardHint(components.KeyboardHintProps{
-		Bindings: activeBindings,
-	}))
-
-	border := style.SingleBorder().Top(true).Bottom(false).Left(false).Right(false).Color(scheme.Color.Border.Default)
-
-	return kitex.Box.Style(
-		style.S().
-			Border(border).
-			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn), rows...)
-})
+}

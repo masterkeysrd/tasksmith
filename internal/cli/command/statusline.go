@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -88,9 +89,24 @@ func StatusLineEditor(slotID string) kitex.Node {
 	return statusLineEditorFC.Props(slotID)
 }
 
+type statusLineEditorStyles struct {
+	column, title, warning, compact style.Style
+}
+
+func newStatusLineEditorStyles(s *theme.Scheme) statusLineEditorStyles {
+	common := styles.NewCommon(s)
+
+	return statusLineEditorStyles{
+		column:  common.Column.Width(style.Percent(100)),
+		title:   common.Title,
+		warning: common.Warning.OverflowWrap(style.OverflowWrapAnywhere),
+		compact: style.S().Foreground(s.Color.Mode.Plan),
+	}
+}
+
 var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.Node {
+	sheet := styles.Use(newStatusLineEditorStyles)
 	st := store.Use()
-	scheme := theme.UseTheme()
 
 	original := kitex.UseRef(st.GetStatusLine())
 	issues := kitex.UseRef(st.GetStatusLineDropped())
@@ -190,23 +206,13 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 		})
 	}
 
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-	compactStyle := style.S().Foreground(scheme.Color.Mode.Plan)
-
-	var diagnostics kitex.Node
-	if len(issues.Current) > 0 {
-		diagnostics = kitex.Box(
-			kitex.BoxProps{},
-			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Warning).OverflowWrap(style.OverflowWrapAnywhere),
-				kitex.Text("Ignored entries: "+strings.Join(issues.Current, ", ")),
-			),
-		)
-	}
-
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
-		kitex.Box.Style(titleStyle, kitex.Text("Status line configuration")),
-		diagnostics,
+	return kitex.Box.Style(sheet.column,
+		kitex.Box.Style(sheet.title, kitex.Text("Status line configuration")),
+		kitex.If(len(issues.Current) > 0, func() kitex.Node {
+			return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.warning,
+				kitex.Textf("Ignored entries: %s", strings.Join(issues.Current, ", ")),
+			))
+		}),
 		uicomponents.OptionList(uicomponents.OptionListProps{
 			Options:  options,
 			Selected: cursor.Index,
@@ -220,7 +226,7 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		kitex.Box.Style(compactStyle,
+		kitex.Box.Style(sheet.compact,
 			kitex.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
 		),
 		uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{

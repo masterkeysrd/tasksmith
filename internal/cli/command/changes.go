@@ -299,14 +299,10 @@ func changesStack(props changesListProps) kitex.Node {
 				return missingChange()
 			}
 
-			var content kitex.Node
-			if props.loading {
-				content = loadingHint.Props("Loading changes...")
-			} else {
-				content = changesList.Props(props)
-			}
-
-			return kitex.Box(kitex.BoxProps{}, content)
+			return kitex.Box(kitex.BoxProps{}, kitex.IfElse(props.loading,
+				loadingHint.Props("Loading changes..."),
+				changesList.Props(props),
+			))
 		},
 	})
 }
@@ -334,9 +330,9 @@ func newChangesListStyles(s *theme.Scheme) changesListStyles {
 }
 
 var changesList = kitex.FC("ChangesList", func(props changesListProps) kitex.Node {
+	sheet := styles.Use(newChangesListStyles)
 	st := store.Use()
 	nav := flight.UseNavigation()
-	sheet := styles.Use(newChangesListStyles)
 	closeList := func() { st.RemoveSlot(props.slotID) }
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{

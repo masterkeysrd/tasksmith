@@ -1,6 +1,7 @@
 package components
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -94,7 +96,7 @@ func QuestionPrompt(props QuestionPromptProps) kitex.Node {
 }
 
 var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newQuestionPromptStyles)
 	form, setForm := kitex.UseState(newQuestionForm(props.Request))
 	inputRef := kitex.UseRef[dom.Element](nil)
 	f := form()
@@ -333,127 +335,25 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 		}
 	})
 
-	primary := style.S().
-		Foreground(scheme.Color.Text.Primary).
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
-	secondary := style.S().
-		Foreground(scheme.Color.Text.Secondary).
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
-	answerStyle := primary.Bold(true)
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-	activeTabStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePre)
-	inactiveTabStyle := style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePre)
-	line := func(text string, s style.Style) kitex.Node {
-		return kitex.Box.Style(
-			style.S().Width(style.Percent(100)),
-			kitex.Span.Style(s, kitex.Text(text)),
-		)
-	}
-	var children []kitex.Node
+	review := f.step == len(req.Questions)
 
-	title := req.Title
-	if title == "" {
-		title = "Question"
-	}
-
-	children = append(children, line(title, titleStyle))
-	if req.Description != "" {
-		children = append(children, line(req.Description, secondary))
-	}
-
-	if len(req.Questions) > 1 {
-		var tabs []kitex.Node
-
-		for i, q := range req.Questions {
-			if i > 0 {
-				tabs = append(tabs, kitex.Span.Style(inactiveTabStyle, kitex.Text("  ")))
-			}
-			label := fmt.Sprintf("%d %s", i+1, questionLabel(q))
-			tabStyle := inactiveTabStyle
-
-			if i == f.step {
-				label = "[" + label + "]"
-				tabStyle = activeTabStyle
-			}
-			tabs = append(tabs, kitex.Span.Style(tabStyle, kitex.Text(label)))
-		}
-
-		review, reviewStyle := "Review", inactiveTabStyle
-		if f.step == len(req.Questions) {
-			review, reviewStyle = "[Review]", activeTabStyle
-		}
-		tabs = append(tabs, kitex.Span.Style(inactiveTabStyle, kitex.Text("  ")),
-			kitex.Span.Style(reviewStyle, kitex.Text(review)))
-		children = append(
-			children,
-			kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1),
-				tabs...),
-		)
-	}
-
-	children = append(children, trail.Newline(1))
-	if f.step == len(req.Questions) {
-		children = append(children, line("Review your answers", titleStyle), trail.Newline(1))
-		for i, q := range req.Questions {
-			children = append(
-				children,
-				kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
-					kitex.Span.Style(secondary, kitex.Text(questionLabel(q)+": ")),
-					kitex.Span.Style(answerStyle, kitex.Text(questionAnswerText(q, f.answers[i]))),
-				),
-			)
-		}
-		children = append(children, trail.Newline(1), line("❯ Submit answers", answerStyle))
+	var content kitex.Node
+	if review {
+		content = questionReview(sheet, req.Questions, f.answers)
 	} else {
 		q := req.Questions[f.step]
-
-		children = append(children, line(q.Question, titleStyle), line(q.Description, secondary), trail.Newline(1))
-		if q.Type == string(api.QuestionTypeSingle) || q.Type == string(api.QuestionTypeMulti) ||
-			q.Type == string(api.QuestionTypeConfirm) {
-			options := q.Options
-			if q.Type == string(api.QuestionTypeConfirm) {
-				options = []api.QuestionOption{{Label: "Yes"}, {Label: "No"}}
-			} else {
-				options = append(slices.Clone(options), api.QuestionOption{Label: "Other — type an answer"})
-			}
-
-			for i, opt := range options {
-				prefix := "  "
-				if i == f.cursor {
-					prefix = "❯ "
-				}
-
-				mark := "○ "
-				if q.Type == string(api.QuestionTypeMulti) {
-					mark = "[ ] "
-					if i < len(q.Options) && slices.Contains(f.answers[f.step].Selected, opt.ID) ||
-						i == len(q.Options) && f.answers[f.step].Text != "" {
-						mark = "[x] "
-					}
-				} else if i < len(q.Options) &&
-					slices.Contains(f.answers[f.step].Selected, opt.ID) ||
-					i == len(q.Options) &&
-						q.Type == string(api.QuestionTypeSingle) &&
-						f.answers[f.step].Text != "" {
-					mark = "● "
-				}
-
-				children = append(children, line(prefix+mark+opt.Label, answerStyle))
-				if opt.Description != "" {
-					children = append(children, line("    "+opt.Description, secondary))
-				}
-			}
-		}
-
-		if f.editing && !f.canceling {
-			children = append(
-				children,
-				kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
-					kitex.Span.Style(primary, kitex.Text("Answer: ")),
-					kitex.Input(kitex.InputProps{Ref: inputRef, Value: f.input, Style: answerStyle.Flex(1),
+		content = kitex.Fragment(
+			questionLine(sheet.width, sheet.title, q.Question),
+			questionLine(sheet.width, sheet.secondary, q.Description),
+			trail.Newline(1),
+			questionOptions(sheet, q, f),
+			kitex.If(f.editing && !f.canceling, func() kitex.Node {
+				return kitex.Box.Style(sheet.row,
+					kitex.Span.Style(sheet.primary, kitex.Text("Answer: ")),
+					kitex.Input(kitex.InputProps{
+						Ref:   inputRef,
+						Value: f.input,
+						Style: sheet.input,
 						OnValueChange: func(val string) {
 							n := form()
 							n.input = val
@@ -515,48 +415,164 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 							}
 						},
 					}),
-				),
-			)
-		}
-	}
-
-	if f.canceling {
-		children = append(children, line("Cancel this question? y/enter: yes  n/esc: no", titleStyle))
-	}
-
-	if f.submitting {
-		children = append(children, line("Submitting…", secondary))
-	}
-
-	if f.err != "" {
-		children = append(children, line(f.err, style.S().Foreground(scheme.Color.Text.Error)))
-	}
-
-	if !f.submitting && !f.canceling {
-		bindings := []components.KeyBinding{
-			{Key: "↑/↓", Label: "Navigate"},
-			{Key: "enter", Label: "Next"},
-			{Key: "esc", Label: "Cancel"},
-		}
-		if f.step < len(req.Questions) && req.Questions[f.step].Type == string(api.QuestionTypeMulti) {
-			bindings = append(bindings, components.KeyBinding{Key: "space", Label: "Toggle"})
-		}
-
-		if len(req.Questions) > 1 {
-			backKey := "←/→"
-			if f.editing && req.Questions[f.step].Type == string(api.QuestionTypeText) {
-				backKey = "shift+tab/tab"
-			}
-			bindings = append(bindings, components.KeyBinding{Key: backKey, Label: "Questions"})
-		}
-		children = append(children, components.KeyboardHint(components.KeyboardHintProps{Bindings: bindings}))
+				)
+			}),
+		)
 	}
 
 	return kitex.Box.Style(
-		style.S().
-			Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn),
-		children...)
+		sheet.panel,
+		questionLine(sheet.width, sheet.title, cmp.Or(req.Title, "Question")),
+		kitex.If(
+			req.Description != "",
+			func() kitex.Node { return questionLine(sheet.width, sheet.secondary, req.Description) },
+		),
+		questionTabs(sheet, req.Questions, f.step),
+		trail.Newline(1),
+		content,
+		kitex.If(f.canceling, func() kitex.Node {
+			return questionLine(sheet.width, sheet.title, "Cancel this question? y/enter: yes  n/esc: no")
+		}),
+		kitex.If(f.submitting, func() kitex.Node { return questionLine(sheet.width, sheet.secondary, "Submitting…") }),
+		kitex.If(f.err != "", func() kitex.Node { return questionLine(sheet.width, sheet.error, f.err) }),
+		kitex.If(!f.submitting && !f.canceling, func() kitex.Node {
+			return components.KeyboardHint(components.KeyboardHintProps{Bindings: questionBindings(req, f)})
+		}),
+	)
 })
+
+func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyBinding {
+	bindings := []components.KeyBinding{
+		{Key: "↑/↓", Label: "Navigate"},
+		{Key: "enter", Label: "Next"},
+		{Key: "esc", Label: "Cancel"},
+	}
+	if f.step < len(req.Questions) && req.Questions[f.step].Type == string(api.QuestionTypeMulti) {
+		bindings = append(bindings, components.KeyBinding{Key: "space", Label: "Toggle"})
+	}
+
+	if len(req.Questions) > 1 {
+		backKey := "←/→"
+		if f.editing && req.Questions[f.step].Type == string(api.QuestionTypeText) {
+			backKey = "shift+tab/tab"
+		}
+		bindings = append(bindings, components.KeyBinding{Key: backKey, Label: "Questions"})
+	}
+
+	return bindings
+}
+
+func questionLine(width, face style.Style, text string) kitex.Node {
+	return kitex.Box.Style(width, kitex.Span.Style(face, kitex.Text(text)))
+}
+
+func questionTabs(sheet questionPromptStyles, questions []api.Question, step int) kitex.Node {
+	if len(questions) < 2 {
+		return nil
+	}
+	tab := func(label string, index int) kitex.Node {
+		if index == step {
+			label = "[" + label + "]"
+		}
+
+		return kitex.Fragment(
+			kitex.If(index > 0, func() kitex.Node { return kitex.Span.Style(sheet.inactiveTab, kitex.Text("  ")) }),
+			kitex.Span.Style(sheet.inactiveTab.When(index == step, sheet.activeTab), kitex.Text(label)),
+		)
+	}
+
+	return kitex.Box.Style(sheet.tabRow, kitex.Map(questions, func(q api.Question, i int) kitex.Node {
+		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
+	}), tab("Review", len(questions)))
+}
+
+func questionReview(sheet questionPromptStyles, questions []api.Question, answers []api.QuestionAnswer) kitex.Node {
+	return kitex.Fragment(questionLine(sheet.width, sheet.title, "Review your answers"), trail.Newline(1),
+		kitex.Map(questions, func(q api.Question, i int) kitex.Node {
+			return kitex.Box.Style(sheet.row,
+				kitex.Span.Style(sheet.secondary, kitex.Textf("%s: ", questionLabel(q))),
+				kitex.Span.Style(sheet.answer, kitex.Text(questionAnswerText(q, answers[i]))),
+			)
+		}), trail.Newline(1), questionLine(sheet.width, sheet.answer, "❯ Submit answers"))
+}
+
+func questionOptions(sheet questionPromptStyles, q api.Question, f questionForm) kitex.Node {
+	switch api.QuestionType(q.Type) {
+	case api.QuestionTypeSingle, api.QuestionTypeMulti, api.QuestionTypeConfirm:
+	default:
+		return nil
+	}
+
+	options := q.Options
+	if q.Type == string(api.QuestionTypeConfirm) {
+		options = []api.QuestionOption{{Label: "Yes"}, {Label: "No"}}
+	} else {
+		options = append(slices.Clone(options), api.QuestionOption{Label: "Other — type an answer"})
+	}
+
+	return kitex.Map(options, func(opt api.QuestionOption, i int) kitex.Node {
+		prefix := "  "
+		if i == f.cursor {
+			prefix = "❯ "
+		}
+
+		mark := "○ "
+		if q.Type == string(api.QuestionTypeMulti) {
+			mark = "[ ] "
+			if i < len(q.Options) && slices.Contains(f.answers[f.step].Selected, opt.ID) ||
+				i == len(q.Options) && f.answers[f.step].Text != "" {
+				mark = "[x] "
+			}
+		} else if i < len(q.Options) &&
+			slices.Contains(f.answers[f.step].Selected, opt.ID) ||
+			i == len(q.Options) &&
+				q.Type == string(api.QuestionTypeSingle) &&
+				f.answers[f.step].Text != "" {
+			mark = "● "
+		}
+
+		return kitex.Fragment(
+			questionLine(sheet.width, sheet.answer, prefix+mark+opt.Label),
+			kitex.If(
+				opt.Description != "",
+				func() kitex.Node { return questionLine(sheet.width, sheet.secondary, "    "+opt.Description) },
+			),
+		)
+	})
+}
+
+type questionPromptStyles struct {
+	primary, secondary, answer, input, title, activeTab, inactiveTab, width, row, tabRow, error, panel style.Style
+}
+
+func newQuestionPromptStyles(s *theme.Scheme) questionPromptStyles {
+	c := styles.NewCommon(s)
+	primary := c.Primary.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	answer := primary.Bold(true)
+	highlight := style.S().
+		Bold(true).
+		Foreground(s.Color.Icon.Primary)
+	row := c.Row.Width(style.Percent(100))
+
+	return questionPromptStyles{
+		primary: primary,
+		secondary: c.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		answer:      answer,
+		input:       answer.Flex(1),
+		title:       highlight.WhiteSpace(style.WhiteSpacePreWrap),
+		activeTab:   highlight.WhiteSpace(style.WhiteSpacePre),
+		inactiveTab: c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		width:       style.S().Width(style.Percent(100)),
+		row:         row,
+		tabRow:      row.MarginTop(1),
+		error:       c.Error,
+		panel: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(0, 1).
+			Width(style.Percent(100)),
+	}
+}

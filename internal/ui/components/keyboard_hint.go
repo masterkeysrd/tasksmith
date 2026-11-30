@@ -3,6 +3,7 @@ package components
 import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -25,40 +26,60 @@ func KeyboardHint(props KeyboardHintProps) kitex.Node {
 }
 
 var keyboardHintFC = kitex.FC("KeyboardHint", func(props KeyboardHintProps) kitex.Node {
+	sheet := styles.Use(newKeyboardHintStyles)
+
 	if len(props.Bindings) == 0 {
 		return nil
 	}
 
-	scheme := theme.UseTheme()
+	return kitex.Box.Style(sheet.Bar,
+		kitex.Span.Style(sheet.Prefix, kitex.Text("Keyboard: ")),
+		kitex.Box.Style(sheet.Items,
+			kitex.Map(props.Bindings, func(b KeyBinding, _ int) kitex.Node {
+				return kitex.Box.Style(sheet.Pair,
+					kitex.Span.Style(sheet.Key, kitex.Text(b.Key)),
+					kitex.If(b.Label != "", func() kitex.Node {
+						return kitex.Span.Style(sheet.Label, kitex.Textf(" %s", b.Label))
+					}),
+				)
+			}),
+		),
+	)
+})
 
-	prefixStyle := style.S().Flex(0, 0).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Muted)
-	keyStyle := style.S().Bold(true).WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Icon.Primary)
-	labelStyle := style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Secondary)
-	pairStyle := style.S().Display(style.DisplayFlex).Flex(0, 0).FlexDirection(style.FlexRow)
+type keyboardHintStyles struct {
+	Bar    style.Style
+	Items  style.Style
+	Pair   style.Style
+	Key    style.Style
+	Label  style.Style
+	Prefix style.Style
+}
 
-	items := make([]kitex.Node, 0, len(props.Bindings))
-	for _, b := range props.Bindings {
-		pair := []kitex.Node{
-			kitex.Span.Style(keyStyle, kitex.Text(b.Key)),
-		}
-		if b.Label != "" {
-			pair = append(pair, kitex.Span.Style(labelStyle, kitex.Text(" "+b.Label)))
-		}
-		items = append(items, kitex.Box.Style(pairStyle, pair...))
-	}
+func newKeyboardHintStyles(s *theme.Scheme) keyboardHintStyles {
+	common := styles.NewCommon(s)
 
-	return kitex.Box.Style(style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexRow).
-		Width(style.Percent(100)).
-		MarginTop(1),
-		kitex.Span.Style(prefixStyle, kitex.Text("Keyboard: ")),
-		kitex.Box.Style(style.S().
+	return keyboardHintStyles{
+		Bar: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MarginTop(1),
+		Items: common.Row.
 			Display(style.DisplayFlex).
 			Flex(1).
 			MinWidth(style.Cells(0)).
-			FlexDirection(style.FlexRow).
 			FlexWrap(style.FlexWrapOn).
-			Gap(0, 2), items...),
-	)
-})
+			Gap(0, 2),
+		Pair: common.Row.
+			Display(style.DisplayFlex).
+			Flex(0, 0),
+		Key: style.S().
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre).
+			Foreground(s.Color.Icon.Primary),
+		Label: common.Secondary.WhiteSpace(style.WhiteSpacePre),
+		Prefix: common.Muted.
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre),
+	}
+}

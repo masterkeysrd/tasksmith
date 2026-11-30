@@ -134,21 +134,68 @@ func toolSchemaJSON(schema map[string]any) string {
 	return string(out)
 }
 
-// toolStatusColor maps a tool's status to a theme color for the badge column.
-func toolStatusColor(scheme *theme.Scheme, status api.ToolStatus) style.Style {
-	base := style.S().Bold(true)
+type toolsStyles struct {
+	outer, title, scope, secondary, wrapped, muted, row, section, code style.Style
+	warning, denied, disabled, cell, badge, description, empty         style.Style
+}
 
+func newToolsStyles(s *theme.Scheme) toolsStyles {
+	common := styles.NewCommon(s)
+	border := style.SingleBorder().
+		Top(true).
+		Bottom(false).
+		Left(false).
+		Right(false).
+		Color(s.Color.Border.Default)
+	badge := style.S().
+		WhiteSpace(style.WhiteSpacePre).
+		MinWidth(style.Cells(0)).
+		Overflow(style.OverflowHidden)
+
+	return toolsStyles{
+		outer: style.S().Border(border),
+		title: common.Title,
+		scope: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		secondary: common.Secondary,
+		wrapped:   common.Secondary.WhiteSpace(style.WhiteSpacePreWrap),
+		muted:     common.Muted,
+		row:       common.Row,
+		section:   common.Row.Margin(1, 0, 0, 0),
+		code: style.S().
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Percent(0)),
+		warning:  common.Warning.Bold(true),
+		denied:   common.Error.Bold(true),
+		disabled: common.Muted.Bold(true),
+		cell: common.Row.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		badge: badge,
+		description: badge.
+			Flex(0, 1).
+			Foreground(s.Color.Text.Muted),
+		empty: common.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			MarginBottom(1),
+	}
+}
+
+func (s toolsStyles) status(status api.ToolStatus) style.Style {
 	switch status {
 	case api.ToolStatusEager:
-		return base.Foreground(scheme.Color.Icon.Primary)
+		return s.scope
 	case api.ToolStatusDeferred:
-		return base.Foreground(scheme.Color.Text.Warning)
+		return s.warning
 	case api.ToolStatusDenied:
-		return base.Foreground(scheme.Color.Text.Error)
+		return s.denied
 	case api.ToolStatusDisabled:
-		return base.Foreground(scheme.Color.Text.Muted)
+		return s.disabled
 	default:
-		return style.S().Foreground(scheme.Color.Text.Muted)
+		return s.muted
 	}
 }
 
@@ -197,133 +244,78 @@ type toolInspectorProps struct {
 	onClose func()
 }
 
-var toolInspector = kitex.FC("ToolInspector", func(props toolInspectorProps) kitex.Node {
-	scheme := theme.UseTheme()
-	outerStyle := style.S().Border(
-		style.SingleBorder().Top(true).Bottom(false).Left(false).Right(false).Color(scheme.Color.Border.Default),
-	)
-
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-	scopeBadgeStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary)
-	statusBadgeStyle := toolStatusColor(scheme, props.tool.Status)
-	metaStyle := style.S().Foreground(scheme.Color.Text.Secondary)
-	labelStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Primary)
-	descStyle := style.S().Foreground(scheme.Color.Text.Secondary)
-	codeStyle := style.S().Width(style.Percent(100)).MaxWidth(style.Percent(100)).MinWidth(style.Percent(0))
-
-	// Each logical line needs its own flex-row box; sibling spans inside a
-	// column box collapse onto a single row.
-	line := func(items ...kitex.Node) kitex.Node {
-		return kitex.Box.Style(style.S().FlexDirection(style.FlexRow), items...)
-	}
-	sectionLabel := func(text string) kitex.Node {
-		return kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow).Margin(1, 0, 0, 0),
-			kitex.Span.Style(labelStyle, kitex.Text(text)),
-		)
-	}
-
-	headerItems := []kitex.Node{
-		kitex.Span.Style(titleStyle, kitex.Textf("Tool: %s  ", props.tool.Name)),
-		kitex.Span.Style(scopeBadgeStyle, kitex.Textf("[%s]  ", ToolScope(props.tool))),
-		kitex.Span.Style(statusBadgeStyle, kitex.Text(toolStatusBadge(props.tool)+"  ")),
-		kitex.Span.Style(metaStyle,
-			kitex.Textf("(est. %s tok)", format.Tokens(props.tool.Tokens)),
-		),
-	}
-
-	var meta []kitex.Node
-	if props.tool.DisplayName != "" && props.tool.DisplayName != props.tool.Name {
-		meta = append(
-			meta,
-			line(kitex.Span.Style(metaStyle, kitex.Text("Display name: "+props.tool.DisplayName))),
-		)
-	}
-
-	if props.tool.Description != "" {
-		meta = append(meta, line(kitex.Span.Style(descStyle, kitex.Text(props.tool.Description))))
-	}
-
-	annotationText := toolAnnotationBadges(props.tool)
-	if props.tool.Annotations.IsIdempotent {
+func toolInspectorAnnotations(tool api.Tool) string {
+	annotationText := toolAnnotationBadges(tool)
+	if tool.Annotations.IsIdempotent {
 		if annotationText != "" {
 			annotationText += " "
 		}
 		annotationText += "[Idempotent]"
 	}
 
-	if props.tool.Annotations.UserHint != "" {
+	if tool.Annotations.UserHint != "" {
 		if annotationText != "" {
 			annotationText += "  "
 		}
-		annotationText += "hint: " + props.tool.Annotations.UserHint
+		annotationText += "hint: " + tool.Annotations.UserHint
 	}
 
 	if annotationText == "" {
 		annotationText = "— (no safety annotations declared)"
 	}
 
-	meta = append(
-		meta,
-		sectionLabel("Command"),
-		line(
-			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
-				kitex.Text(toolCommandLine(props.tool)),
-			),
-		),
-		sectionLabel("Annotations"),
-		line(
-			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Secondary).WhiteSpace(style.WhiteSpacePreWrap),
-				kitex.Text(annotationText),
-			),
-		),
-	)
+	return annotationText
+}
 
-	var schemaBlocks []kitex.Node
-	for _, section := range []struct {
-		label  string
-		schema map[string]any
-	}{
-		{label: "inputSchema", schema: props.tool.InputSchema},
-		{label: "outputSchema", schema: props.tool.OutputSchema},
-	} {
-		schemaBlocks = append(schemaBlocks, sectionLabel(section.label))
-		if rendered := toolSchemaJSON(section.schema); rendered != "" {
-			schemaBlocks = append(schemaBlocks, uicomponents.CodeBlock(uicomponents.CodeBlockProps{
-				Code:       rendered,
-				Lang:       "json",
-				HideHeader: true,
-				Compact:    true,
-				Wrap:       true,
-				Style:      codeStyle,
-			}))
-		} else {
-			schemaBlocks = append(
-				schemaBlocks,
-				line(
-					kitex.Span.Style(
-						style.S().Foreground(scheme.Color.Text.Muted),
-						kitex.Text("— (no schema declared)"),
-					),
-				),
-			)
+var toolInspector = kitex.FC("ToolInspector", func(props toolInspectorProps) kitex.Node {
+	sheet := styles.Use(newToolsStyles)
+	tool := props.tool
+	line := func(face style.Style, text string) kitex.Node {
+		return kitex.Box.Style(sheet.row, kitex.Span.Style(face, kitex.Text(text)))
+	}
+	label := func(text string) kitex.Node {
+		return kitex.Box.Style(sheet.section, kitex.Span.Style(sheet.title, kitex.Text(text)))
+	}
+	schema := func(value map[string]any) kitex.Node {
+		rendered := toolSchemaJSON(value)
+		if rendered == "" {
+			return line(sheet.muted, "— (no schema declared)")
 		}
+
+		return uicomponents.CodeBlock(uicomponents.CodeBlockProps{
+			Code:       rendered,
+			Lang:       "json",
+			HideHeader: true,
+			Compact:    true,
+			Wrap:       true,
+			Style:      sheet.code,
+		})
 	}
 
 	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
-		Header:             headerItems,
+		Header: []kitex.Node{
+			kitex.Span.Style(sheet.title, kitex.Textf("Tool: %s  ", tool.Name)),
+			kitex.Span.Style(sheet.scope, kitex.Textf("[%s]  ", ToolScope(tool))),
+			kitex.Span.Style(sheet.status(tool.Status), kitex.Textf("%s  ", toolStatusBadge(tool))),
+			kitex.Span.Style(sheet.secondary, kitex.Textf("(est. %s tok)", format.Tokens(tool.Tokens))),
+		},
 		HeaderMarginBottom: 1,
-		Meta:               meta,
-		OuterStyle:         &outerStyle,
-		OnClose:            props.onClose,
+		Meta: []kitex.Node{
+			kitex.If(tool.DisplayName != "" && tool.DisplayName != tool.Name, func() kitex.Node {
+				return line(sheet.secondary, "Display name: "+tool.DisplayName)
+			}),
+			kitex.If(tool.Description != "", func() kitex.Node { return line(sheet.secondary, tool.Description) }),
+			label("Command"), line(sheet.wrapped, toolCommandLine(tool)),
+			label("Annotations"), line(sheet.wrapped, toolInspectorAnnotations(tool)),
+		},
+		OuterStyle: &sheet.outer,
+		OnClose:    props.onClose,
 		Bindings: []uicomponents.KeyBinding{
 			{Key: "↑/↓ or j/k", Label: "Scroll"},
 			{Key: "pgup/pgdn", Label: "Page"},
 			{Key: "esc", Label: "Return to tools"},
 		},
-	}, schemaBlocks...)
+	}, label("inputSchema"), schema(tool.InputSchema), label("outputSchema"), schema(tool.OutputSchema))
 })
 
 type emptyToolsViewProps struct {
@@ -333,19 +325,16 @@ type emptyToolsViewProps struct {
 }
 
 var emptyToolsView = kitex.FC("EmptyToolsView", func(props emptyToolsViewProps) kitex.Node {
+	sheet := styles.Use(newToolsStyles)
 	st := store.Use()
-	common := styles.UseCommon()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: props.onReload},
 		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: func() { st.RemoveSlot(props.slotID) }},
 	}, true)
-	emptyStyle := common.Secondary.
-		WhiteSpace(style.WhiteSpacePreWrap).
-		MarginBottom(1)
 
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title: "Tools (0 available)", Notice: props.notice, Bindings: bindings,
-	}, kitex.Span.Style(emptyStyle, kitex.Text("  No tools available in workspace.")))
+	}, kitex.Span.Style(sheet.empty, kitex.Text("  No tools available in workspace.")))
 })
 
 type toolsListRoute struct{}
@@ -372,9 +361,9 @@ var toolsBrowserFC = kitex.FC("ToolsBrowser", func(slotID string) kitex.Node {
 })
 
 var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Node {
+	sheet := styles.Use(newToolsStyles)
 	st := store.Use()
 	nav := flight.UseNavigation()
-	scheme := theme.UseTheme()
 	winSize := kitex.UseViewportSize()
 	slotID := props.slotID
 	toolsPtr := store.UseApp(func(s store.AppState) *[]api.Tool { return s.Tools })
@@ -528,25 +517,10 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 		annotations := toolAnnotationBadges(tl)
 		desc := format.CompactSingleLine(tl.Description, availDescWidth)
 
-		statusNode := kitex.Box.Style(style.S().
-			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden), kitex.Span.Style(toolStatusColor(scheme, tl.Status).
-			WhiteSpace(style.WhiteSpacePre).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden), kitex.Text(statusBadge)))
-
-		descNode := kitex.Box.Style(style.S().
-			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden), kitex.Span.Style(style.S().
-			Flex(0, 1).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden).
-			WhiteSpace(style.WhiteSpacePre).
-			Foreground(scheme.Color.Text.Muted), kitex.Text(desc)))
+		statusNode := kitex.Box.Style(sheet.cell,
+			kitex.Span.Style(sheet.status(tl.Status).Merge(sheet.badge), kitex.Text(statusBadge)),
+		)
+		descNode := kitex.Box.Style(sheet.cell, kitex.Span.Style(sheet.description, kitex.Text(desc)))
 
 		opts[i] = uicomponents.Option{
 			Value:       tl.Name,

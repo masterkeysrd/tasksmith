@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -96,7 +97,7 @@ func ActionMenu(props ActionMenuProps) kitex.Node {
 }
 
 var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newActionMenuStyles)
 	cursor := UseCursor(len(props.Items), props.InitialIndex)
 
 	cur := cursor.Index
@@ -162,13 +163,10 @@ var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node
 		return nil
 	}
 
-	selectedStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-
-	unselectedStyle := style.S().Foreground(scheme.Color.Text.Primary).WhiteSpace(style.WhiteSpacePreWrap)
+	unselectedStyle := sheet.Unselected
 	if props.UnselectedStyle != nil {
 		unselectedStyle = *props.UnselectedStyle
 	}
-	defaultBadgeStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePre)
 
 	maxLabelWidth := 0
 
@@ -188,46 +186,56 @@ var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node
 		indentStr = strings.Repeat(" ", props.Indent)
 	}
 
-	rows := make([]kitex.Node, 0, len(props.Items))
-	for i, item := range props.Items {
-		displayLabel := actionMenuDisplayLabel(i, item, props.Numbered)
+	return kitex.Box.Style(sheet.Menu, kitex.Map(props.Items, func(item ActionMenuItem, i int) kitex.Node {
+		label := actionMenuDisplayLabel(i, item, props.Numbered)
 		prefix := "  "
-		rowStyle := unselectedStyle
-		prefixStyle := unselectedStyle.WhiteSpace(style.WhiteSpacePre)
+		row := unselectedStyle
 
 		if i == cur {
 			prefix = "❯ "
-			rowStyle = selectedStyle
-			prefixStyle = selectedStyle.WhiteSpace(style.WhiteSpacePre)
+			row = sheet.Selected
 		}
-
-		var spans []kitex.Node
+		pre := row.WhiteSpace(style.WhiteSpacePre)
 
 		if item.Badge != "" {
-			padLen := max(maxLabelWidth-utf8.RuneCountInString(displayLabel)+3, 1)
-			padding := strings.Repeat(" ", padLen)
-
-			badgeSty := defaultBadgeStyle
-			if item.BadgeStyle != nil {
-				badgeSty = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
-			}
-			spans = append(
-				spans,
-				kitex.Span.Style(prefixStyle, kitex.Text(indentStr+prefix)),
-				kitex.Span.Style(rowStyle.WhiteSpace(style.WhiteSpacePre),
-					kitex.Text(displayLabel+padding),
-				),
-				kitex.Span.Style(badgeSty, kitex.Text(item.Badge)),
-			)
-		} else {
-			spans = append(spans,
-				kitex.Span.Style(prefixStyle, kitex.Text(indentStr+prefix)),
-				kitex.Span.Style(rowStyle, kitex.Text(displayLabel)),
-			)
+			label += strings.Repeat(" ", max(maxLabelWidth-utf8.RuneCountInString(label)+3, 1))
+			row = pre
 		}
 
-		rows = append(rows, kitex.Box.Style(style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)), spans...))
-	}
+		return kitex.Box.Style(sheet.Row,
+			kitex.Span.Style(pre, kitex.Text(indentStr+prefix)),
+			kitex.Span.Style(row, kitex.Text(label)),
+			kitex.If(item.Badge != "", func() kitex.Node {
+				badge := sheet.Badge
+				if item.BadgeStyle != nil {
+					badge = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
+				}
 
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)), rows...)
+				return kitex.Span.Style(badge, kitex.Text(item.Badge))
+			}),
+		)
+	}))
 })
+
+type actionMenuStyles struct {
+	Menu       style.Style
+	Row        style.Style
+	Selected   style.Style
+	Unselected style.Style
+	Badge      style.Style
+}
+
+func newActionMenuStyles(s *theme.Scheme) actionMenuStyles {
+	common := styles.NewCommon(s)
+
+	return actionMenuStyles{
+		Menu: common.Column.Width(style.Percent(100)),
+		Row:  common.Row.Width(style.Percent(100)),
+		Selected: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary).
+			WhiteSpace(style.WhiteSpacePreWrap),
+		Unselected: common.Primary.WhiteSpace(style.WhiteSpacePreWrap),
+		Badge:      common.Muted.WhiteSpace(style.WhiteSpacePre),
+	}
+}

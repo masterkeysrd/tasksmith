@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/store"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -29,19 +30,19 @@ func OnboardingWizard(props OnboardingWizardProps) kitex.Node {
 }
 
 var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizardProps) kitex.Node {
+	sheet := styles.Use(newOnboardingStyles)
 	st := store.Use()
 	_ = store.UseOnboarding(func(s store.OnboardingState) int { return s.Revision })
 	step := store.UseOnboarding(func(s store.OnboardingState) store.OnboardingStep { return s.Step })
 	active := store.UseOnboarding(func(s store.OnboardingState) bool { return s.Active })
 	state := st.GetOnboarding()
 	trustError, setTrustError := kitex.UseState("")
-	scheme := theme.UseTheme()
 
 	if !active {
 		return nil
 	}
 
-	frame := renderWizardHeader(state.Workspace, step, scheme)
+	frame := wizardHeader(state.Workspace, step, sheet)
 
 	var content kitex.Node
 
@@ -50,7 +51,7 @@ var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizar
 		content = renderTrustStep(st, props, state, setTrustError)
 		if trustError() != "" {
 			content = kitex.Fragment(kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Error), kitex.Text(trustError())), content)
+				sheet.error, kitex.Text(trustError())), content)
 		}
 	case store.StepProviderSrc:
 		content = renderProviderSrcStep(st, props)
@@ -63,31 +64,24 @@ var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizar
 	case store.StepTools:
 		content = renderToolsStep(st, props, state)
 	case store.StepReview:
-		content = renderReviewStep(st, props, state, scheme)
+		content = renderReviewStep(st, props, state, sheet)
 	default:
 		content = nil
 	}
 
 	return kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)),
+		sheet.root,
 		frame,
 		content,
 	)
 })
 
 func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.Scheme) kitex.Node {
-	shortPath := ShortenHomePath(wsPath)
+	return wizardHeader(wsPath, step, newOnboardingStyles(scheme))
+}
 
-	stepOrder := []struct {
-		step  store.OnboardingStep
-		label string
-	}{
-		{store.StepTrust, "Trust"},
-		{store.StepProviderPick, "Provider"},
-		{store.StepMode, "Mode"},
-		{store.StepTools, "Tools"},
-		{store.StepReview, "Review"},
-	}
+func wizardHeader(wsPath string, step store.OnboardingStep, sheet onboardingStyles) kitex.Node {
+	shortPath := ShortenHomePath(wsPath)
 
 	stepIndex := 0
 
@@ -104,51 +98,36 @@ func renderWizardHeader(wsPath string, step store.OnboardingStep, scheme *theme.
 		stepIndex = 4
 	}
 
-	var breadcrumbs []kitex.Node
-
-	for i, s := range stepOrder {
-		if i > 0 {
-			breadcrumbs = append(breadcrumbs, kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(" ─ ")))
-		}
+	labels := []string{"Trust", "Provider", "Mode", "Tools", "Review"}
+	breadcrumbs := kitex.Map(labels, func(label string, i int) kitex.Node {
 		dot := "○ "
-		dotColor := scheme.Color.Text.Muted
-
 		if i <= stepIndex {
 			dot = "● "
-			dotColor = scheme.Color.Text.Accent
 		}
-		breadcrumbs = append(breadcrumbs,
-			kitex.Span.Style(
-				style.S().Foreground(dotColor), kitex.Text(dot)),
-			kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Primary), kitex.Text(s.label)),
-		)
-	}
 
+		return kitex.Fragment(
+			kitex.If(i > 0, func() kitex.Node { return kitex.Span.Style(sheet.muted, kitex.Text(" ─ ")) }),
+			kitex.Span.Style(sheet.muted.When(i <= stepIndex, sheet.accent), kitex.Text(dot)),
+			kitex.Span.Style(sheet.primary, kitex.Text(label)),
+		)
+	})
 	titleBar := kitex.Box.Style(
-		style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow).MarginBottom(1),
+		sheet.titleBar,
 		animatedMascot(mascotIdleWait),
 		kitex.Box.Style(
-			style.S().Display(style.DisplayFlex).FlexDirection(style.FlexColumn),
+			sheet.column,
 			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
-				style.S().Bold(true).Foreground(scheme.Color.Text.Primary), kitex.Text("TaskSmith setup"))),
+				sheet.title, kitex.Text("TaskSmith setup"))),
 			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
-				style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(shortPath))),
+				sheet.muted, kitex.Text(shortPath))),
 		),
 	)
 
-	border := style.RoundedBorder().Color(scheme.Color.Border.Default)
-
 	return kitex.Box.Style(
-		style.S().
-			FlexDirection(style.FlexColumn).
-			Border(border).
-			Padding(1).
-			MarginBottom(1),
+		sheet.header,
 		titleBar,
 		kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow), breadcrumbs...),
+			sheet.row, breadcrumbs),
 	)
 }
 
@@ -754,7 +733,7 @@ func renderReviewStep(
 	st *store.Store,
 	props OnboardingWizardProps,
 	state store.OnboardingState,
-	scheme *theme.Scheme,
+	sheet onboardingStyles,
 ) kitex.Node {
 	var changes []string
 	if state.Scope != "user" {
@@ -796,14 +775,9 @@ func renderReviewStep(
 		},
 	}
 
-	var changeSpans []kitex.Node
-	for _, c := range changes {
-		changeSpans = append(changeSpans, kitex.Span.Style(
-			style.S().Foreground(scheme.Color.Text.Primary), kitex.Text("  "+c)))
-	}
-
-	summaryNode := kitex.Box.Style(
-		style.S().FlexDirection(style.FlexColumn).MarginBottom(1), changeSpans...)
+	summaryNode := kitex.Box.Style(sheet.summary, kitex.Map(changes, func(change string, _ int) kitex.Node {
+		return kitex.Span.Style(sheet.primary, kitex.Textf("  %s", change))
+	}))
 
 	return Picker(PickerProps{
 		Title:    "Ready to write",
@@ -851,5 +825,32 @@ func toTrustStatus(s api.WorkspaceStatus) api.TrustStatus {
 		IsTrusted:          s.IsTrusted,
 		FingerprintChanged: s.FingerprintChanged,
 		Executables:        s.Executables,
+	}
+}
+
+type onboardingStyles struct {
+	error, root, titleBar, column, title, muted, accent, primary, header, row, summary style.Style
+}
+
+func newOnboardingStyles(s *theme.Scheme) onboardingStyles {
+	c := styles.NewCommon(s)
+
+	return onboardingStyles{
+		error: c.Error,
+		root:  c.Column.Width(style.Percent(100)),
+		titleBar: c.Row.
+			Display(style.DisplayFlex).
+			MarginBottom(1),
+		column:  c.Column.Display(style.DisplayFlex),
+		title:   c.Title,
+		muted:   c.Muted,
+		accent:  c.Accent,
+		primary: c.Primary,
+		header: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(1).
+			MarginBottom(1),
+		row:     c.Row,
+		summary: c.Column.MarginBottom(1),
 	}
 }

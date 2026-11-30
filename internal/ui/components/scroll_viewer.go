@@ -1,7 +1,6 @@
 package components
 
 import (
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -207,7 +207,7 @@ func ScrollViewer(props ScrollViewerProps, children ...kitex.Node) kitex.Node {
 }
 
 var scrollViewerFC = kitex.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChildren ...kitex.Node) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newScrollViewerStyles)
 	winSize := kitex.UseViewportSize()
 
 	scroll := UseScroll(ScrollOptions{
@@ -251,64 +251,73 @@ var scrollViewerFC = kitex.FCC("ScrollViewer", func(props ScrollViewerProps, bod
 		}
 	}
 
-	var children []kitex.Node
-
-	if len(props.Header) > 0 {
-		headerItems := slices.Clone(props.Header)
-
-		if !scroll.AutoScroll && scroll.Pos > 0 {
-			mutedStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePreWrap)
-			headerItems = append(headerItems, kitex.Span.Style(mutedStyle, kitex.Textf("  •  line +%d", scroll.Pos)))
-		}
-
-		headerStyle := style.S().FlexDirection(style.FlexRow).Width(style.Percent(100))
-		if props.HeaderMarginBottom > 0 {
-			headerStyle = headerStyle.Margin(0, 0, props.HeaderMarginBottom, 0)
-		}
-		children = append(children, kitex.Box.Style(headerStyle, headerItems...))
-	}
-
-	if len(props.Meta) > 0 {
-		children = append(children, props.Meta...)
-	}
-
 	var viewportContent kitex.Node
 
 	switch {
 	case len(bodyChildren) > 0:
-		viewportContent = kitex.Box.Style(style.S().FlexDirection(style.FlexColumn), bodyChildren...)
+		viewportContent = kitex.Box.Style(sheet.Body, bodyChildren...)
 	case strings.TrimSpace(props.Markdown) != "":
 		viewportContent = Markdown(MarkdownProps{Source: props.Markdown})
 	case props.EmptyText != "":
-		viewportContent = kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Muted), kitex.Text(props.EmptyText))
+		viewportContent = kitex.Span.Style(sheet.Empty, kitex.Text(props.EmptyText))
 	}
 
-	viewportStyle := style.S().
-		Width(style.Percent(100)).
-		MaxHeight(style.Cells(maxHeight)).
-		OverflowY(style.OverflowAuto).
-		ScrollbarY(true)
+	viewportStyle := sheet.Viewport.MaxHeight(style.Cells(maxHeight))
 	if props.ViewportStyle != nil {
 		viewportStyle = viewportStyle.Merge(*props.ViewportStyle)
 	}
 
-	children = append(children, kitex.Box(kitex.BoxProps{
-		Ref:   scroll.Ref,
-		Style: viewportStyle,
-	}, viewportContent))
-
-	if len(props.Bindings) > 0 {
-		children = append(children, KeyboardHint(KeyboardHintProps{
-			Bindings: props.Bindings,
-		}))
-	}
-
-	outerStyle := style.S().
-		Width(style.Percent(100)).
-		FlexDirection(style.FlexColumn)
+	outerStyle := sheet.Outer
 	if props.OuterStyle != nil {
 		outerStyle = outerStyle.Merge(*props.OuterStyle)
 	}
 
-	return kitex.Box.Style(outerStyle, children...)
+	return kitex.Box.Style(
+		outerStyle,
+		kitex.If(len(props.Header) > 0, func() kitex.Node {
+			header := sheet.Header
+			if props.HeaderMarginBottom > 0 {
+				header = header.Margin(0, 0, props.HeaderMarginBottom, 0)
+			}
+
+			return kitex.Box.Style(
+				header,
+				kitex.Fragment(props.Header...),
+				kitex.If(!scroll.AutoScroll && scroll.Pos > 0, func() kitex.Node {
+					return kitex.Span.Style(sheet.Position, kitex.Textf("  •  line +%d", scroll.Pos))
+				}),
+			)
+		}),
+		kitex.Fragment(props.Meta...),
+		kitex.Box(kitex.BoxProps{Ref: scroll.Ref, Style: viewportStyle}, viewportContent),
+		kitex.If(
+			len(props.Bindings) > 0,
+			func() kitex.Node { return KeyboardHint(KeyboardHintProps{Bindings: props.Bindings}) },
+		),
+	)
 })
+
+type scrollViewerStyles struct {
+	Outer    style.Style
+	Header   style.Style
+	Position style.Style
+	Body     style.Style
+	Empty    style.Style
+	Viewport style.Style
+}
+
+func newScrollViewerStyles(s *theme.Scheme) scrollViewerStyles {
+	common := styles.NewCommon(s)
+
+	return scrollViewerStyles{
+		Outer:    common.Column.Width(style.Percent(100)),
+		Header:   common.Row.Width(style.Percent(100)),
+		Position: common.Muted.WhiteSpace(style.WhiteSpacePreWrap),
+		Body:     common.Column,
+		Empty:    common.Muted,
+		Viewport: style.S().
+			Width(style.Percent(100)).
+			OverflowY(style.OverflowAuto).
+			ScrollbarY(true),
+	}
+}

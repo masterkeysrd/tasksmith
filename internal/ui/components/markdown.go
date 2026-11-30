@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -49,6 +50,7 @@ func Markdown(props MarkdownProps) kitex.Node {
 }
 
 var markdownFC = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
+	sheet := styles.Use(newMarkdownStyles)
 	t := theme.UseTheme() // *theme.Scheme
 
 	// Only re-parse when Source changes.
@@ -69,401 +71,267 @@ var markdownFC = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
 		pc.Set(attachmentsContextKey, attachmentRefs(attMap))
 		doc := markdownEngine.Parser().Parse(text.NewReader(src), parser.WithContext(pc))
 
-		// renderInline renders inline nodes (Text, Span) inside a block.
-		var renderInline func(n ast.Node) kitex.Node
-		// renderBlock renders block-level nodes (Box).
-		var renderBlock func(n ast.Node) kitex.Node
-		// renderBlockChildren collects block children of a parent.
-		var renderBlockChildren func(parent ast.Node) []kitex.Node
-		// renderInlineChildren collects inline children into nodes, coalescing
-		// consecutive *ast.Text nodes into a single kitex.Text so that embedded
-		// \n characters produce visual line breaks (a single text node with \n
-		// works; separate nodes with \n at the boundary do not).
-		mathSpan := func(seg mathSegment) kitex.Node {
-			s := style.S()
-			if seg.style&mathBold != 0 {
-				s = s.Bold(true)
-			}
-
-			if seg.style&mathMono != 0 {
-				s = s.Foreground(t.Color.Text.Accent).Background(t.Color.Surface.Code)
-			}
-
-			return kitex.Span.Style(s, kitex.Text(seg.text))
-		}
-		var renderInlineChildren = func(parent ast.Node) []kitex.Node {
-			var out []kitex.Node
-			var textBuf strings.Builder
-
-			flushText := func() {
-				if s := textBuf.String(); s != "" {
-					out = append(out, kitex.Text(s))
-					textBuf.Reset()
-				}
-			}
-
-			for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
-				if m, ok := child.(*MathInlineNode); ok {
-					for _, seg := range translateMath(m.Raw) {
-						if seg.style == 0 {
-							textBuf.WriteString(seg.text)
-						} else {
-							flushText()
-							out = append(out, mathSpan(seg))
-						}
-					}
-				} else if tn, ok := child.(*ast.Text); ok {
-					textBuf.WriteString(string(tn.Value(src)))
-
-					if tn.SoftLineBreak() || tn.HardLineBreak() {
-						textBuf.WriteByte('\n')
-					}
-				} else {
-					flushText()
-
-					if n := renderInline(child); n != nil {
-						out = append(out, n)
-					}
-				}
-			}
-			flushText()
-
-			return out
+		r := markdownRenderer{
+			sheet:  &sheet,
+			scheme: t,
+			props:  props,
+			src:    src,
 		}
 
-		renderBlockChildren = func(parent ast.Node) []kitex.Node {
-			var out []kitex.Node
-			for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
-				if n := renderBlock(child); n != nil {
-					out = append(out, n)
-				}
-			}
-
-			return out
-		}
-
-		renderInline = func(n ast.Node) kitex.Node {
-			switch node := n.(type) {
-			case *AttachmentRefNode:
-				return renderAttachmentRefPill(node, t, props.OnAttachmentClick, props.IsDirectory)
-
-			case *ast.Text:
-				// Fallback: normally text is coalesced in renderInlineChildren.
-				val := string(node.Value(src))
-				if val == "" {
-					return nil
-				}
-
-				if node.SoftLineBreak() || node.HardLineBreak() {
-					return kitex.Text(val + "\n")
-				}
-
-				return kitex.Text(val)
-
-			case *ast.CodeSpan:
-				var b strings.Builder
-				for child := node.FirstChild(); child != nil; child = child.NextSibling() {
-					if tn, ok := child.(*ast.Text); ok {
-						b.Write(tn.Value(src))
-					}
-				}
-				spanText := b.String()
-				spanStyle := style.S().
-					Display(style.DisplayInlineBlock).
-					WhiteSpace(style.WhiteSpacePreWrap).
-					OverflowWrap(style.OverflowWrapAnywhere).
-					Background(t.Color.Surface.Code).
-					Foreground(t.Color.Text.Accent)
-
-				return kitex.Span.Style(spanStyle,
-					kitex.Text(spanText),
-				)
-
-			case *ast.Emphasis:
-				children := renderInlineChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-
-				empStyle := style.S()
-				if node.Level == 1 {
-					empStyle = empStyle.Italic(true)
-				} else {
-					empStyle = empStyle.Bold(true)
-				}
-
-				return kitex.Span.Style(empStyle, children...)
-
-			case *ast.Link:
-				children := renderInlineChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-				linkStyle := style.S().Underline(true).Foreground(t.Color.Text.Accent)
-
-				return kitex.Span.Style(linkStyle, children...)
-
-			case *ast.AutoLink:
-				return kitex.Text(string(node.Label(src)))
-
-			case *ast.RawHTML:
-				return kitex.Text(strings.TrimSpace(string(node.Segments.Value(src))))
-
-			case *ast.String:
-				return kitex.Text(strings.TrimSpace(string(node.Value)))
-
-			default:
-				children := renderInlineChildren(node)
-				if len(children) > 0 {
-					return kitex.Fragment(children...)
-				}
-
-				return nil
-			}
-		}
-
-		renderBlock = func(n ast.Node) kitex.Node {
-			switch node := n.(type) {
-			case *ast.Document:
-				docStyle := style.S().
-					Width(style.Percent(100)).
-					MaxWidth(style.Percent(100)).
-					MinWidth(style.Percent(0)).
-					WhiteSpace(style.WhiteSpacePreWrap).
-					OverflowWrap(style.OverflowWrapAnywhere).
-					Foreground(t.Color.Text.Primary).
-					Merge(props.Style)
-
-				return kitex.Box.Style(docStyle,
-					renderBlockChildren(node)...)
-
-			case *MathBlockNode:
-				var children []kitex.Node
-
-				for _, seg := range translateMath(node.Raw) {
-					if seg.style == 0 {
-						children = append(children, kitex.Text(seg.text))
-					} else {
-						children = append(children, mathSpan(seg))
-					}
-				}
-
-				s := style.S().PaddingLeft(2)
-				if node.NextSibling() != nil {
-					s = s.MarginBottom(1)
-				}
-
-				return kitex.Box.Style(s, kitex.Span(kitex.SpanProps{}, children...))
-			case *ast.Paragraph:
-				children := renderInlineChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-				pStyle := style.S().
-					Width(style.Percent(100)).
-					MaxWidth(style.Percent(100)).
-					MinWidth(style.Percent(0))
-				// Paragraphs inside a ListItem have no extra margin — the
-				// list's own spacing is sufficient.
-				_, inListItem := node.Parent().(*ast.ListItem)
-
-				_, inBlockquote := node.Parent().(*ast.Blockquote)
-				if inListItem {
-					// If it is the first block child of the list item, we render it inline
-					// so it doesn't cause a line break next to the bullet/marker.
-					if node.Parent().FirstChild() == node {
-						return kitex.Fragment(children...)
-					}
-					// Subsequent block children of the list item should stack as block boxes
-					pStyle = pStyle.MarginTop(1)
-				} else if inBlockquote {
-					if node.NextSibling() != nil {
-						pStyle = pStyle.MarginBottom(1)
-					}
-				} else {
-					if node.NextSibling() != nil {
-						pStyle = pStyle.MarginBottom(1)
-					}
-				}
-				spanStyle := style.S().
-					WhiteSpace(style.WhiteSpacePreWrap).
-					OverflowWrap(style.OverflowWrapAnywhere)
-
-				return kitex.Box.Style(pStyle,
-					kitex.Span.Style(spanStyle, children...),
-				)
-
-			case *ast.TextBlock:
-				children := renderInlineChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-
-				_, inListItem := node.Parent().(*ast.ListItem)
-				if inListItem {
-					if node.Parent().FirstChild() == node {
-						return kitex.Fragment(children...)
-					}
-				}
-				spanStyle := style.S().
-					WhiteSpace(style.WhiteSpacePreWrap).
-					OverflowWrap(style.OverflowWrapAnywhere)
-
-				return kitex.Box.Style(style.S().
-					Width(style.Percent(100)).
-					MaxWidth(style.Percent(100)).
-					MinWidth(style.Percent(0)), kitex.Span.Style(spanStyle, children...),
-				)
-
-			case *ast.Heading:
-				children := renderInlineChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-
-				marginBottom := 1
-				if node.Level == 1 {
-					marginBottom = 2
-				}
-
-				var hStyle style.Style
-				if node.NextSibling() != nil {
-					hStyle = style.S().MarginBottom(marginBottom)
-				} else {
-					hStyle = style.S()
-				}
-				hStyle = hStyle.
-					Width(style.Percent(100)).
-					MaxWidth(style.Percent(100)).
-					MinWidth(style.Percent(0))
-				spanStyle := style.S().
-					Bold(true).
-					WhiteSpace(style.WhiteSpacePreWrap).
-					OverflowWrap(style.OverflowWrapAnywhere).
-					Foreground(t.Color.Text.Primary)
-
-				return kitex.Box.Style(hStyle,
-					kitex.Span.Style(spanStyle, children...),
-				)
-
-			case *ast.CodeBlock:
-				var b strings.Builder
-				for i := 0; i < node.Lines().Len(); i++ {
-					seg := node.Lines().At(i)
-					b.Write(seg.Value(src))
-				}
-
-				marginBottom := 1
-				if node.NextSibling() == nil {
-					marginBottom = 0
-				}
-				plain := props.PlainCodeBlocks || t.Transparent
-
-				cbStyle := style.S().MarginBottom(marginBottom)
-				if plain {
-					cbStyle = cbStyle.PaddingLeft(2)
-				}
-
-				return CodeBlock(CodeBlockProps{
-					Code:       strings.TrimRight(b.String(), "\n"),
-					Lang:       "code",
-					HideHeader: plain,
-					Compact:    plain,
-					Style:      cbStyle,
-				})
-
-			case *ast.FencedCodeBlock:
-				var b strings.Builder
-				for i := 0; i < node.Lines().Len(); i++ {
-					seg := node.Lines().At(i)
-					b.Write(seg.Value(src))
-				}
-				lang := "code"
-
-				if node.Info != nil {
-					if parts := strings.Fields(string(node.Info.Value(src))); len(parts) > 0 {
-						lang = parts[0]
-					}
-				}
-
-				marginBottom := 1
-				if node.NextSibling() == nil {
-					marginBottom = 0
-				}
-				plain := props.PlainCodeBlocks || t.Transparent
-
-				cbStyle := style.S().MarginBottom(marginBottom)
-				if plain {
-					cbStyle = cbStyle.PaddingLeft(2)
-				}
-
-				return CodeBlock(CodeBlockProps{
-					Code:       strings.TrimRight(b.String(), "\n"),
-					Lang:       lang,
-					HideHeader: plain,
-					Compact:    plain,
-					Style:      cbStyle,
-				})
-
-			case *ast.List:
-				return renderList(node, t, renderBlock)
-
-			case *ast.Blockquote:
-				children := renderBlockChildren(node)
-				if len(children) == 0 {
-					return nil
-				}
-				qStyle := style.S().PaddingLeft(1).
-					BorderLeft(true, style.SingleBorder(), t.Color.Border.Default)
-				innerBox := kitex.Box.Style(qStyle, children...)
-
-				marginBottom := 1
-				if node.NextSibling() == nil {
-					marginBottom = 0
-				}
-
-				return kitex.Box.Style(style.S().MinWidth(style.Percent(0)).MarginBottom(marginBottom),
-					innerBox,
-				)
-
-			case *ast.ThematicBreak:
-				marginBottom := 1
-				if node.NextSibling() == nil {
-					marginBottom = 0
-				}
-				tbStyle := style.S().MarginBottom(marginBottom).
-					Foreground(t.Color.Border.Default).
-					BorderBottom(true, style.SingleBorder(), t.Color.Border.Default)
-
-				return kitex.Box.Style(tbStyle) // kitex.Text(strings.Repeat("─", 40)),
-
-			case *extast.Table:
-				return renderTable(node, t, renderInlineChildren)
-
-			default:
-				// Try block children first; if none, fall back to inline
-				// children. This handles unknown nodes that wrap either
-				// block or inline content (e.g. *ast.TextBlock in some
-				// goldmark extensions).
-				blockChildren := renderBlockChildren(node)
-				if len(blockChildren) > 0 {
-					return kitex.Fragment(blockChildren...)
-				}
-
-				inlineChildren := renderInlineChildren(node)
-				if len(inlineChildren) > 0 {
-					return kitex.Box(kitex.BoxProps{}, inlineChildren...)
-				}
-
-				return nil
-			}
-		}
-
-		return renderBlock(doc)
+		return r.block(doc)
 	}, t, props.Source, props.Style, props.PlainCodeBlocks, props.Attachments)
 
 	return node
 })
+
+type markdownRenderer struct {
+	sheet  *markdownStyles
+	scheme *theme.Scheme
+	props  MarkdownProps
+	src    []byte
+}
+
+func mathSpan(seg mathSegment, sheet *markdownStyles) kitex.Node {
+	s := sheet.Empty.When(seg.style&mathBold != 0, sheet.Bold).When(seg.style&mathMono != 0, sheet.Mono)
+	return kitex.Span.Style(s, kitex.Text(seg.text))
+}
+func (r *markdownRenderer) inlineChildren(parent ast.Node) []kitex.Node {
+	var out []kitex.Node
+	var textBuf strings.Builder
+
+	flushText := func() {
+		if s := textBuf.String(); s != "" {
+			out = append(out, kitex.Text(s))
+			textBuf.Reset()
+		}
+	}
+
+	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+		if m, ok := child.(*MathInlineNode); ok {
+			for _, seg := range translateMath(m.Raw) {
+				if seg.style == 0 {
+					textBuf.WriteString(seg.text)
+				} else {
+					flushText()
+					out = append(out, mathSpan(seg, r.sheet))
+				}
+			}
+		} else if tn, ok := child.(*ast.Text); ok {
+			textBuf.WriteString(string(tn.Value(r.src)))
+
+			if tn.SoftLineBreak() || tn.HardLineBreak() {
+				textBuf.WriteByte('\n')
+			}
+		} else {
+			flushText()
+
+			if n := r.inline(child); n != nil {
+				out = append(out, n)
+			}
+		}
+	}
+	flushText()
+
+	return out
+}
+
+func (r *markdownRenderer) blockChildren(parent ast.Node) []kitex.Node {
+	var out []kitex.Node
+	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+		if n := r.block(child); n != nil {
+			out = append(out, n)
+		}
+	}
+
+	return out
+}
+
+func (r *markdownRenderer) inline(n ast.Node) kitex.Node {
+	sheet := r.sheet
+	switch node := n.(type) {
+	case *AttachmentRefNode:
+		return renderAttachmentRefPill(node, sheet, r.scheme, r.props.OnAttachmentClick, r.props.IsDirectory)
+
+	case *ast.Text:
+		// Fallback: normally text is coalesced in renderInlineChildren.
+		val := string(node.Value(r.src))
+		if val == "" {
+			return nil
+		}
+
+		if node.SoftLineBreak() || node.HardLineBreak() {
+			return kitex.Text(val + "\n")
+		}
+
+		return kitex.Text(val)
+
+	case *ast.CodeSpan:
+		var b strings.Builder
+		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+			if tn, ok := child.(*ast.Text); ok {
+				b.Write(tn.Value(r.src))
+			}
+		}
+		spanText := b.String()
+
+		return kitex.Span.Style(sheet.CodeSpan, kitex.Text(spanText))
+	case *ast.Emphasis:
+		children := r.inlineChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		empStyle := sheet.Bold
+		if node.Level == 1 {
+			empStyle = sheet.Italic
+		}
+
+		return kitex.Span.Style(empStyle, children...)
+
+	case *ast.Link:
+		children := r.inlineChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		return kitex.Span.Style(sheet.Link, children...)
+	case *ast.AutoLink:
+		return kitex.Text(string(node.Label(r.src)))
+
+	case *ast.RawHTML:
+		return kitex.Text(strings.TrimSpace(string(node.Segments.Value(r.src))))
+
+	case *ast.String:
+		return kitex.Text(strings.TrimSpace(string(node.Value)))
+
+	default:
+		children := r.inlineChildren(node)
+		if len(children) > 0 {
+			return kitex.Fragment(children...)
+		}
+
+		return nil
+	}
+}
+
+func (r *markdownRenderer) block(n ast.Node) kitex.Node {
+	sheet := r.sheet
+	switch node := n.(type) {
+	case *ast.Document:
+		return kitex.Box.Style(sheet.Document.Merge(r.props.Style), r.blockChildren(node)...)
+	case *MathBlockNode:
+		children := kitex.Map(translateMath(node.Raw), func(seg mathSegment, _ int) kitex.Node {
+			if seg.style == 0 {
+				return kitex.Text(seg.text)
+			}
+
+			return mathSpan(seg, sheet)
+		})
+
+		return kitex.Box.Style(
+			sheet.Indent.When(node.NextSibling() != nil, sheet.Gap),
+			kitex.Span(kitex.SpanProps{}, children),
+		)
+	case *ast.Paragraph:
+		children := r.inlineChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		_, inList := node.Parent().(*ast.ListItem)
+		if inList && node.Parent().FirstChild() == node {
+			return kitex.Fragment(children...)
+		}
+		paragraph := sheet.Block.When(inList, sheet.TopGap).When(!inList && node.NextSibling() != nil, sheet.Gap)
+
+		return kitex.Box.Style(paragraph, kitex.Span.Style(sheet.Wrap, children...))
+	case *ast.TextBlock:
+		children := r.inlineChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		_, inListItem := node.Parent().(*ast.ListItem)
+		if inListItem {
+			if node.Parent().FirstChild() == node {
+				return kitex.Fragment(children...)
+			}
+		}
+
+		return kitex.Box.Style(sheet.Block, kitex.Span.Style(sheet.Wrap, children...))
+	case *ast.Heading:
+		children := r.inlineChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		gap := sheet.Gap
+		if node.Level == 1 {
+			gap = sheet.TitleGap
+		}
+
+		return kitex.Box.Style(
+			sheet.Block.When(node.NextSibling() != nil, gap),
+			kitex.Span.Style(sheet.Heading, children...),
+		)
+	case *ast.CodeBlock, *ast.FencedCodeBlock:
+		lang := "code"
+
+		if fenced, ok := n.(*ast.FencedCodeBlock); ok && fenced.Info != nil {
+			if parts := strings.Fields(string(fenced.Info.Value(r.src))); len(parts) > 0 {
+				lang = parts[0]
+			}
+		}
+		plain := r.props.PlainCodeBlocks || r.scheme.Transparent
+
+		return CodeBlock(CodeBlockProps{
+			Code:       strings.TrimRight(string(n.Lines().Value(r.src)), "\n"),
+			Lang:       lang,
+			HideHeader: plain,
+			Compact:    plain,
+			Style:      sheet.NoGap.When(n.NextSibling() != nil, sheet.Gap).When(plain, sheet.Indent),
+		})
+	case *ast.List:
+		return renderList(node, sheet, r.block)
+
+	case *ast.Blockquote:
+		children := r.blockChildren(node)
+		if len(children) == 0 {
+			return nil
+		}
+
+		return kitex.Box.Style(sheet.Narrow.MarginBottom(markdownGap(node)), kitex.Box.Style(sheet.Quote, children...))
+	case *ast.ThematicBreak:
+		return kitex.Box.Style(sheet.Divider.MarginBottom(markdownGap(node)))
+	case *extast.Table:
+		return renderTable(node, sheet, r.inlineChildren)
+
+	default:
+		// Try block children first; if none, fall back to inline
+		// children. This handles unknown nodes that wrap either
+		// block or inline content (e.g. *ast.TextBlock in some
+		// goldmark extensions).
+		blockChildren := r.blockChildren(node)
+		if len(blockChildren) > 0 {
+			return kitex.Fragment(blockChildren...)
+		}
+
+		inlineChildren := r.inlineChildren(node)
+		if len(inlineChildren) > 0 {
+			return kitex.Box(kitex.BoxProps{}, inlineChildren...)
+		}
+
+		return nil
+	}
+}
+
+func markdownGap(n ast.Node) int {
+	if n.NextSibling() != nil {
+		return 1
+	}
+
+	return 0
+}
 
 // renderAttachmentRefPill renders an @file:, @sym:, or @skill: token as an
 // inline pill badge matching the style used in fs_widgets.go tool badges:
@@ -472,13 +340,13 @@ var markdownFC = kitex.FC("Markdown", func(props MarkdownProps) kitex.Node {
 // Button; otherwise it is a static box.
 func renderAttachmentRefPill(
 	node *AttachmentRefNode,
+	sheet *markdownStyles,
 	t *theme.Scheme,
 	onAttachmentClick func(refType, rawValue string),
 	isDirectory func(path string) bool,
 ) kitex.Node {
 	var iconNode kitex.Node
 	var labelText string
-	iconColor := t.Color.Text.Secondary
 
 	switch node.RefType {
 	case "file":
@@ -488,51 +356,33 @@ func renderAttachmentRefPill(
 		}
 
 		if isDir {
-			iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Directory)
+			iconNode = kitex.Span.Style(sheet.Directory, icon.Directory)
 		} else {
 			iconNode = icon.FileIcon(icon.FileIconProps{Path: cmp.Or(node.Target, node.Label)})
 		}
 		labelText = node.Label
 	case "sym":
 		if node.SymKind != "" {
-			iconNode, iconColor = icon.LspKindIcon(node.SymKind, t)
+			iconNode, _ = icon.LspKindIcon(node.SymKind, t)
 		} else {
-			iconNode, iconColor = icon.LspKindIcon("function", t)
+			iconNode, _ = icon.LspKindIcon("function", t)
 		}
 		labelText = node.Label
 	case "skill":
-		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Plugin)
+		iconNode = kitex.Span.Style(sheet.Info, icon.Plugin)
 		labelText = node.Label
 	case "rule":
-		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Shield)
+		iconNode = kitex.Span.Style(sheet.Info, icon.Shield)
 		labelText = node.Label
 	case "mcp":
-		iconColor = t.Color.Icon.Info
-		iconNode = kitex.Span.Style(style.S().Foreground(iconColor), icon.Network)
+		iconNode = kitex.Span.Style(sheet.Info, icon.Network)
 		labelText = node.Label
 	case "media":
 		iconNode = icon.FileIcon(icon.FileIconProps{Path: cmp.Or(node.Target, "image.png")})
 		labelText = node.Label
 	}
 
-	_ = iconColor // used for icon coloring above
-
-	bg := t.Color.Surface.Elevated
-
-	pillBoxStyle := style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexRow).
-		AlignItems(style.AlignCenter).
-		Background(bg).
-		PaddingHorizontal(1).
-		Gap(1)
-
-	labelNode := kitex.Span.Style(style.S().
-		Bold(true).
-		Foreground(t.Color.Text.Primary), kitex.Text(labelText))
-
+	labelNode := kitex.Span.Style(sheet.Label, kitex.Text(labelText))
 	var contentNode kitex.Node
 
 	if onAttachmentClick != nil {
@@ -545,25 +395,24 @@ func renderAttachmentRefPill(
 		contentNode = Button(ButtonProps{
 			Variant: ButtonText,
 			Color:   ButtonBase,
-			Style:   pillBoxStyle,
+			Style:   sheet.Pill,
 			OnClick: func() { onAttachmentClick(refType, rawValue) },
 		},
 			iconNode,
 			labelNode,
 		)
 	} else {
-		contentNode = kitex.Box.Style(pillBoxStyle,
+		contentNode = kitex.Box.Style(sheet.Pill,
 			iconNode,
 			labelNode,
 		)
 	}
 
-	return kitex.Span.Style(style.S().Display(style.DisplayInlineBlock), contentNode)
+	return kitex.Span.Style(sheet.Inline, contentNode)
 }
-
 func renderList(
 	list *ast.List,
-	t *theme.Scheme,
+	sheet *markdownStyles,
 	renderBlock func(ast.Node) kitex.Node,
 ) kitex.Node {
 	var items []kitex.Node
@@ -602,15 +451,9 @@ func renderList(
 			continue
 		}
 
-		bulletStyle := style.S().
-			WhiteSpace(style.WhiteSpaceNoWrap).
-			Foreground(t.Color.Text.Accent)
-
-		items = append(items, kitex.Box.Style(style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow),
-			kitex.Box.Style(bulletStyle, kitex.Text(bullet)),
-			kitex.Box.Style(style.S().Flex(1), content...),
+		items = append(items, kitex.Box.Style(sheet.ListRow,
+			kitex.Box.Style(sheet.Bullet, kitex.Text(bullet)),
+			kitex.Box.Style(sheet.ListContent, content...),
 		))
 	}
 
@@ -618,22 +461,11 @@ func renderList(
 		return nil
 	}
 
-	marginBottom := 1
-	if list.NextSibling() == nil {
-		marginBottom = 0
-	}
-
-	return kitex.Box.Style(style.S().
-		Display(style.DisplayFlex).
-		FlexDirection(style.FlexColumn).
-		MarginBottom(marginBottom).
-		PaddingLeft(2).
-		MinWidth(style.Percent(0)), items...)
+	return kitex.Box.Style(sheet.List.MarginBottom(markdownGap(list)), items...)
 }
-
 func renderTable(
 	table *extast.Table,
-	t *theme.Scheme,
+	sheet *markdownStyles,
 	renderInlineChildren func(ast.Node) []kitex.Node,
 ) kitex.Node {
 	var headRows []kitex.Node
@@ -647,7 +479,7 @@ func renderTable(
 			for cellChild := node.FirstChild(); cellChild != nil; cellChild = cellChild.NextSibling() {
 				if cell, ok := cellChild.(*extast.TableCell); ok {
 					tdProps := kitex.TDProps{
-						Style: getHeaderCellStyle(cell.Alignment),
+						Style: markdownCellStyle(sheet.HeaderCell, cell.Alignment),
 					}
 					inlineNodes := renderInlineChildren(cell)
 					cells = append(cells, kitex.TD(tdProps, inlineNodes...))
@@ -655,8 +487,7 @@ func renderTable(
 			}
 
 			if len(cells) > 0 {
-				trStyle := style.S().Background(t.Color.Surface.Elevated)
-				headRows = append(headRows, kitex.TR(kitex.TRProps{Style: trStyle}, cells...))
+				headRows = append(headRows, kitex.TR(kitex.TRProps{Style: sheet.HeaderRow}, cells...))
 			}
 
 		case *extast.TableRow:
@@ -664,7 +495,7 @@ func renderTable(
 			for cellChild := node.FirstChild(); cellChild != nil; cellChild = cellChild.NextSibling() {
 				if cell, ok := cellChild.(*extast.TableCell); ok {
 					tdProps := kitex.TDProps{
-						Style: getBodyCellStyle(cell.Alignment),
+						Style: markdownCellStyle(sheet.BodyCell, cell.Alignment),
 					}
 					inlineNodes := renderInlineChildren(cell)
 					cells = append(cells, kitex.TD(tdProps, inlineNodes...))
@@ -672,41 +503,23 @@ func renderTable(
 			}
 
 			if len(cells) > 0 {
-				trStyle := style.S()
-				if rowIdx%2 == 1 {
-					trStyle = trStyle.Background(t.Color.Surface.Hover)
-				}
+				trStyle := sheet.Empty.When(rowIdx%2 == 1, sheet.Stripe)
 				bodyRows = append(bodyRows, kitex.TR(kitex.TRProps{Style: trStyle}, cells...))
 				rowIdx++
 			}
 		}
 	}
 
-	var tableChildren []kitex.Node
-	if len(headRows) > 0 {
-		tableChildren = append(tableChildren, kitex.THead(kitex.THeadProps{}, headRows...))
-	}
-
-	if len(bodyRows) > 0 {
-		tableChildren = append(tableChildren, kitex.TBody(kitex.TBodyProps{}, bodyRows...))
-	}
-
-	if len(tableChildren) == 0 {
+	if len(headRows) == 0 && len(bodyRows) == 0 {
 		return nil
 	}
 
-	marginBottom := 1
-	if table.NextSibling() == nil {
-		marginBottom = 0
-	}
-	tableStyle := style.S().MarginBottom(marginBottom)
-
-	return kitex.Table(kitex.TableProps{Style: tableStyle.MinWidth(style.Percent(0))}, tableChildren...)
+	return kitex.Table(kitex.TableProps{Style: sheet.Narrow.MarginBottom(markdownGap(table))},
+		kitex.If(len(headRows) > 0, func() kitex.Node { return kitex.THead(kitex.THeadProps{}, headRows...) }),
+		kitex.If(len(bodyRows) > 0, func() kitex.Node { return kitex.TBody(kitex.TBodyProps{}, bodyRows...) }),
+	)
 }
-
-func getHeaderCellStyle(align extast.Alignment) style.Style {
-	s := style.S().Bold(true).PaddingHorizontal(1)
-
+func markdownCellStyle(s style.Style, align extast.Alignment) style.Style {
 	switch align {
 	case extast.AlignLeft:
 		s = s.TextAlign(style.TextAlignLeft)
@@ -719,17 +532,69 @@ func getHeaderCellStyle(align extast.Alignment) style.Style {
 	return s
 }
 
-func getBodyCellStyle(align extast.Alignment) style.Style {
-	s := style.S().PaddingHorizontal(1)
+type markdownStyles struct {
+	Empty, Bold, Italic, Mono, CodeSpan, Link, Document, Block, Wrap, Heading style.Style
+	Indent, TopGap, NoGap, Gap, TitleGap, Narrow, Quote, Divider              style.Style
+	Directory, Info, Pill, Label, Inline, ListRow, Bullet, ListContent, List  style.Style
+	HeaderCell, BodyCell, HeaderRow, Stripe                                   style.Style
+}
 
-	switch align {
-	case extast.AlignLeft:
-		s = s.TextAlign(style.TextAlignLeft)
-	case extast.AlignCenter:
-		s = s.TextAlign(style.TextAlignCenter)
-	case extast.AlignRight:
-		s = s.TextAlign(style.TextAlignRight)
+func newMarkdownStyles(s *theme.Scheme) markdownStyles {
+	common := styles.NewCommon(s)
+	block := style.S().
+		Width(style.Percent(100)).
+		MaxWidth(style.Percent(100)).
+		MinWidth(style.Percent(0))
+	wrap := style.S().
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	mono := common.Accent.Background(s.Color.Surface.Code)
+	cell := style.S().PaddingHorizontal(1)
+
+	return markdownStyles{
+		Bold:   style.S().Bold(true),
+		Italic: style.S().Italic(true),
+		Mono:   mono,
+		CodeSpan: mono.Merge(wrap).
+			Display(style.DisplayInlineBlock),
+		Link: common.Accent.Underline(true),
+		Document: block.Merge(wrap).
+			Merge(common.Primary),
+		Block:    block,
+		Wrap:     wrap,
+		Heading:  common.Title.Merge(wrap),
+		Indent:   style.S().PaddingLeft(2),
+		TopGap:   style.S().MarginTop(1),
+		Gap:      style.S().MarginBottom(1),
+		NoGap:    style.S().MarginBottom(0),
+		TitleGap: style.S().MarginBottom(2),
+		Narrow:   style.S().MinWidth(style.Percent(0)),
+		Quote: style.S().
+			PaddingLeft(1).
+			BorderLeft(true, style.SingleBorder(), s.Color.Border.Default),
+		Divider: style.S().
+			Foreground(s.Color.Border.Default).
+			BorderBottom(true, style.SingleBorder(), s.Color.Border.Default),
+		Directory: common.Secondary,
+		Info:      style.S().Foreground(s.Color.Icon.Info),
+		Pill: common.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			Background(s.Color.Surface.Elevated).
+			PaddingHorizontal(1).
+			Gap(1),
+		Label:       common.Title,
+		Inline:      style.S().Display(style.DisplayInlineBlock),
+		ListRow:     common.Row.Display(style.DisplayFlex),
+		Bullet:      common.Accent.WhiteSpace(style.WhiteSpaceNoWrap),
+		ListContent: style.S().Flex(1),
+		List: common.Column.
+			Display(style.DisplayFlex).
+			PaddingLeft(2).
+			MinWidth(style.Percent(0)),
+		HeaderCell: cell.Bold(true),
+		BodyCell:   cell,
+		HeaderRow:  style.S().Background(s.Color.Surface.Elevated),
+		Stripe:     style.S().Background(s.Color.Surface.Hover),
 	}
-
-	return s
 }

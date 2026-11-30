@@ -7,6 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -89,32 +90,21 @@ func (p OptionListProps) groupOf(opt Option) string {
 // status glyph, and it gets a blank line above it so adjacent groups read as
 // separate blocks. The listing's very first row keeps that line for whatever the
 // caller already printed above the table, such as a title or count.
-func optionSectionRow(label string, numCols int, first bool, sty style.Style) kitex.Node {
-	top := 0
-	if !first {
-		top = 1
-	}
-
+func optionSectionRow(label string, numCols int, first bool, sheet *optionListStyles) kitex.Node {
 	return kitex.TR(kitex.TRProps{}, kitex.TD(kitex.TDProps{
-		Style:   style.S().Padding(top, 0, 0, 2),
+		Style:   sheet.SectionCell.When(!first, sheet.SectionGap),
 		ColSpan: numCols,
-	}, kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre), kitex.Text(label))))
+	}, kitex.Span.Style(sheet.Heading, kitex.Text(label))))
 }
 
 // optionIconRow renders the first cell of a row that carries a status glyph: the
 // cursor gutter, the glyph (already styled by the caller), then the cell's own
 // content, which keeps its row styling.
-func optionIconRow(prefix string, icon kitex.Node, cell string, sty style.Style) kitex.Node {
-	children := []kitex.Node{kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text(prefix))}
-	if icon != nil {
-		children = append(children, icon)
-	}
-
-	if cell != "" {
-		children = append(children, kitex.Span.Style(sty, kitex.Text(" "+cell)))
-	}
-
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexRow).MinWidth(style.Cells(0)), children...)
+func optionIconRow(sheet *optionListStyles, prefix string, icon kitex.Node, cell string, sty style.Style) kitex.Node {
+	return kitex.Box.Style(sheet.IconRow,
+		kitex.Span.Style(sheet.Pre, kitex.Text(prefix)), icon,
+		kitex.If(cell != "", func() kitex.Node { return kitex.Span.Style(sty, kitex.Textf(" %s", cell)) }),
+	)
 }
 
 // OptionList is a functional component rendering a selectable or informational list of options as a table.
@@ -123,20 +113,17 @@ func OptionList(props OptionListProps) kitex.Node {
 }
 
 var optionListFC = kitex.FC("OptionList", func(props OptionListProps) kitex.Node {
+	sheet := styles.Use(newOptionListStyles)
 	offset, setOffset := kitex.UseState(0)
-	scheme := theme.UseTheme()
 
-	styles := OptionListStyles{
-		Option:      style.S().Foreground(scheme.Color.Text.Secondary),
-		Selected:    style.S().Bold(true).Foreground(scheme.Color.Icon.Primary),
-		Description: style.S().Foreground(scheme.Color.Text.Muted),
+	rows := OptionListStyles{
+		Option:      sheet.Option,
+		Selected:    sheet.Selected,
+		Description: sheet.Description,
 	}
 	if props.Styles != nil {
-		styles = *props.Styles
+		rows = *props.Styles
 	}
-	// Group headings read as chrome rather than content, so they always take the
-	// muted heading style no matter which option styles a caller overrode.
-	sectionStyle := style.S().Bold(true).Foreground(scheme.Color.Text.Muted)
 
 	start := 0
 	end := len(props.Options)
@@ -176,14 +163,32 @@ var optionListFC = kitex.FC("OptionList", func(props OptionListProps) kitex.Node
 		}
 
 		return kitex.Box.Style(
-			style.S().FlexDirection(style.FlexRow),
-			kitex.Span.Style(styles.Option.WhiteSpace(style.WhiteSpacePre), kitex.Text(props.EmptyText)),
+			sheet.Row,
+			kitex.Span.Style(rows.Option.WhiteSpace(style.WhiteSpacePre), kitex.Text(props.EmptyText)),
 		)
 	}
 
 	above := start
 	below := len(props.Options) - end
 
+	tableNode := optionTable(&sheet, props, rows, start, end)
+	if above == 0 && below == 0 {
+		return tableNode
+	}
+
+	more := func(count int, arrow string) kitex.Node {
+		return kitex.If(count > 0, func() kitex.Node {
+			return kitex.Box.Style(
+				sheet.Row,
+				kitex.Span.Style(rows.Description.Merge(sheet.Pre), kitex.Textf("  %s %d more", arrow, count)),
+			)
+		})
+	}
+
+	return kitex.Box.Style(sheet.Outer, more(above, "↑"), tableNode, more(below, "↓"))
+})
+
+func optionTable(sheet *optionListStyles, props OptionListProps, rows OptionListStyles, start, end int) kitex.Node {
 	visibleOpts := props.Options[start:end]
 	hasCells := len(visibleOpts[0].Cells) > 0
 	trs := make([]kitex.Node, 0, len(visibleOpts))
@@ -196,136 +201,140 @@ var optionListFC = kitex.FC("OptionList", func(props OptionListProps) kitex.Node
 
 	for relIdx, opt := range visibleOpts {
 		origIdx := start + relIdx
-		rowStyle := styles.Option
+		rowStyle := rows.Option
 		prefix := "  "
 
 		if props.Selected < 0 {
-			rowStyle = styles.Description
+			rowStyle = rows.Description
 		} else if origIdx == props.Selected {
-			rowStyle = styles.Selected
+			rowStyle = rows.Selected
 			prefix = "❯ "
 		}
 
 		group := props.groupOf(opt)
 		if group != "" && group != previousGroup {
-			trs = append(trs, optionSectionRow(group, numCols, len(trs) == 0, sectionStyle))
+			trs = append(trs, optionSectionRow(group, numCols, len(trs) == 0, sheet))
 		}
 		previousGroup = group
 
-		var tds []kitex.Node
-
-		if hasCells && len(opt.Cells) > 0 {
-			cells := slices.Clone(opt.Cells)
-			last := len(cells) - 1
-			cells[last] = withCurrentSuffix(cells[last], opt.Current)
-
-			for colIdx, cell := range cells {
-				tdStyle := style.S().Padding(0, 2, 0, 0)
-				text := cell
-				spanStyle := rowStyle
-
-				if colIdx == 0 {
-					tdStyle = tdStyle.WhiteSpace(style.WhiteSpacePre)
-					text = prefix + cell
-					spanStyle = rowStyle.WhiteSpace(style.WhiteSpacePre)
-				}
-
-				if colIdx < len(props.Columns) {
-					colSpec := props.Columns[colIdx]
-					if colSpec.Width > 0 {
-						tdStyle = tdStyle.Width(style.Cells(colSpec.Width)).
-							MinWidth(style.Cells(colSpec.Width))
-						if colIdx != 0 {
-							tdStyle = tdStyle.WhiteSpace(style.WhiteSpaceNoWrap)
-						}
-					} else {
-						tdStyle = tdStyle.Width(style.Percent(100))
-					}
-
-					if colSpec.Align != 0 {
-						tdStyle = tdStyle.TextAlign(colSpec.Align)
-						if colSpec.Align == style.TextAlignRight {
-							if colIdx == len(cells)-1 {
-								tdStyle = tdStyle.Padding(0, 0, 0, 0)
-							} else {
-								tdStyle = tdStyle.Padding(0, 2, 0, 0)
-							}
-						}
-					}
-
-					if props.Selected != origIdx {
-						spanStyle = rowStyle.Merge(colSpec.Style)
-					}
-				}
-
-				if colIdx == 0 && opt.Icon != nil {
-					tds = append(tds, kitex.TD(kitex.TDProps{
-						Style: tdStyle,
-					}, optionIconRow(prefix, opt.Icon, cell, spanStyle)))
-				} else if colIdx < len(opt.CellNodes) && opt.CellNodes[colIdx] != nil {
-					tds = append(tds, kitex.TD(kitex.TDProps{
-						Style: tdStyle,
-					}, opt.CellNodes[colIdx]))
-				} else {
-					tds = append(tds, kitex.TD(kitex.TDProps{
-						Style: tdStyle,
-					}, kitex.Span.Style(spanStyle, kitex.Text(text))))
-				}
-			}
-		} else {
-			desc := format.CompactSingleLine(opt.Description, 60)
-
-			labelCell := kitex.Span.Style(rowStyle.WhiteSpace(style.WhiteSpacePre), kitex.Text(prefix+opt.Label))
-			if opt.Icon != nil {
-				labelCell = optionIconRow(prefix, opt.Icon, opt.Label, rowStyle.WhiteSpace(style.WhiteSpacePre))
-			}
-			tds = []kitex.Node{
-				kitex.TD(kitex.TDProps{
-					Style: style.S().Padding(0, 2, 0, 0).WhiteSpace(style.WhiteSpacePre),
-				}, labelCell),
-				kitex.TD(kitex.TDProps{
-					Style: style.S(),
-				}, kitex.Span.Style(styles.Description, kitex.Text(withCurrentSuffix(desc, opt.Current)))),
-			}
-		}
-
-		trs = append(trs, kitex.TR(kitex.TRProps{}, tds...))
+		trs = append(trs, optionRow(sheet, props, opt, hasCells, origIdx, prefix, rowStyle, rows.Description))
 	}
 
-	tableStyle := style.S()
-	if len(props.Columns) > 0 {
-		tableStyle = tableStyle.Width(style.Percent(100))
-	}
-	tableNode := kitex.Table(kitex.TableProps{
+	tableStyle := (style.Style{}).When(len(props.Columns) > 0, sheet.Full)
+
+	return kitex.Table(kitex.TableProps{
 		Style: tableStyle,
 	}, kitex.TBody(kitex.TBodyProps{}, trs...))
+}
 
-	if above == 0 && below == 0 {
-		return tableNode
+func optionRow(
+	sheet *optionListStyles,
+	props OptionListProps,
+	opt Option,
+	hasCells bool,
+	origIdx int,
+	prefix string,
+	rowStyle, description style.Style,
+) kitex.Node {
+	var tds []kitex.Node
+
+	if hasCells && len(opt.Cells) > 0 {
+		cells := slices.Clone(opt.Cells)
+		last := len(cells) - 1
+		cells[last] = withCurrentSuffix(cells[last], opt.Current)
+
+		for colIdx, cell := range cells {
+			tdStyle := sheet.Cell
+			text := cell
+			spanStyle := rowStyle
+
+			if colIdx == 0 {
+				tdStyle = tdStyle.WhiteSpace(style.WhiteSpacePre)
+				text = prefix + cell
+				spanStyle = rowStyle.WhiteSpace(style.WhiteSpacePre)
+			}
+
+			if colIdx < len(props.Columns) {
+				colSpec := props.Columns[colIdx]
+				if colSpec.Width > 0 {
+					tdStyle = tdStyle.Width(style.Cells(colSpec.Width)).
+						MinWidth(style.Cells(colSpec.Width))
+					if colIdx != 0 {
+						tdStyle = tdStyle.WhiteSpace(style.WhiteSpaceNoWrap)
+					}
+				} else {
+					tdStyle = tdStyle.Width(style.Percent(100))
+				}
+
+				if colSpec.Align != 0 {
+					tdStyle = tdStyle.TextAlign(colSpec.Align)
+					if colSpec.Align == style.TextAlignRight {
+						if colIdx == len(cells)-1 {
+							tdStyle = tdStyle.Padding(0, 0, 0, 0)
+						} else {
+							tdStyle = tdStyle.Padding(0, 2, 0, 0)
+						}
+					}
+				}
+
+				if props.Selected != origIdx {
+					spanStyle = rowStyle.Merge(colSpec.Style)
+				}
+			}
+
+			var content kitex.Node
+
+			switch {
+			case colIdx == 0 && opt.Icon != nil:
+				content = optionIconRow(sheet, prefix, opt.Icon, cell, spanStyle)
+			case colIdx < len(opt.CellNodes) && opt.CellNodes[colIdx] != nil:
+				content = opt.CellNodes[colIdx]
+			default:
+				content = kitex.Span.Style(spanStyle, kitex.Text(text))
+			}
+			tds = append(tds, kitex.TD(kitex.TDProps{Style: tdStyle}, content))
+		}
+	} else {
+		desc := format.CompactSingleLine(opt.Description, 60)
+
+		labelCell := kitex.Span.Style(rowStyle.WhiteSpace(style.WhiteSpacePre), kitex.Text(prefix+opt.Label))
+		if opt.Icon != nil {
+			labelCell = optionIconRow(sheet, prefix, opt.Icon, opt.Label, rowStyle.WhiteSpace(style.WhiteSpacePre))
+		}
+		tds = []kitex.Node{
+			kitex.TD(kitex.TDProps{
+				Style: sheet.Cell.WhiteSpace(style.WhiteSpacePre),
+			}, labelCell),
+			kitex.TD(kitex.TDProps{}, kitex.Span.Style(description, kitex.Text(withCurrentSuffix(desc, opt.Current)))),
+		}
 	}
 
-	var nodes []kitex.Node
-	if above > 0 {
-		nodes = append(
-			nodes,
-			kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow),
-				kitex.Span.Style(styles.Description.WhiteSpace(style.WhiteSpacePre), kitex.Textf("  ↑ %d more", above)),
-			),
-		)
+	return kitex.TR(kitex.TRProps{}, tds...)
+}
+
+type optionListStyles struct {
+	Option, Selected, Description, Row, IconRow, Heading, SectionCell, SectionGap, Cell, Pre, Full, Outer style.Style
+}
+
+func newOptionListStyles(s *theme.Scheme) optionListStyles {
+	common := styles.NewCommon(s)
+
+	return optionListStyles{
+		Option: common.Secondary,
+		Selected: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		Description: common.Muted,
+		Heading: common.Muted.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		SectionCell: style.S().Padding(0, 0, 0, 2),
+		SectionGap:  style.S().Padding(1, 0, 0, 2),
+		Row:         common.Row,
+		IconRow:     common.Row.MinWidth(style.Cells(0)),
+		Cell:        style.S().Padding(0, 2, 0, 0),
+		Pre:         style.S().WhiteSpace(style.WhiteSpacePre),
+		Full:        style.S().Width(style.Percent(100)),
+		Outer:       common.Column.Width(style.Percent(100)),
 	}
-
-	nodes = append(nodes, tableNode)
-
-	if below > 0 {
-		nodes = append(
-			nodes,
-			kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow),
-				kitex.Span.Style(styles.Description.WhiteSpace(style.WhiteSpacePre), kitex.Textf("  ↓ %d more", below)),
-			),
-		)
-	}
-
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn).Width(style.Percent(100)), nodes...)
-})
+}

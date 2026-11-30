@@ -184,21 +184,62 @@ func mcpStatusIcon(status api.MCPStatus) string {
 	}
 }
 
+type mcpViewStyles struct {
+	success, warning, failure, info, muted, cell, clipped, icon style.Style
+	viewport, heading, title, secondary, scope, disabled        style.Style
+}
+
+func newMCPViewStyles(s *theme.Scheme) mcpViewStyles {
+	common := styles.NewCommon(s)
+	icon := style.S().WhiteSpace(style.WhiteSpacePre)
+
+	return mcpViewStyles{
+		success: common.Success,
+		warning: common.Warning,
+		failure: common.Error,
+		info:    style.S().Foreground(s.Color.Text.Info),
+		muted:   common.Muted,
+		cell: common.Row.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		clipped: icon.
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		icon: icon,
+		viewport: common.Column.
+			Width(style.Percent(100)).
+			OverflowY(style.OverflowAuto).
+			ScrollbarY(true),
+		heading:   common.Row.MarginBottom(1),
+		title:     common.Title,
+		secondary: common.Secondary,
+		scope: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		disabled: common.Muted.Bold(true),
+	}
+}
+
 // mcpStatusIconColor maps a connection state to its icon color: connected is
 // green, authorization pending is yellow, a failure is red, an in-flight
 // connection is cyan, and everything else is muted.
 func mcpStatusIconColor(scheme *theme.Scheme, status api.MCPStatus) style.Style {
+	return newMCPViewStyles(scheme).iconColor(status)
+}
+
+func (s mcpViewStyles) iconColor(status api.MCPStatus) style.Style {
 	switch status {
 	case api.MCPStatusConnected:
-		return style.S().Foreground(scheme.Color.Text.Success)
+		return s.success
 	case api.MCPStatusAuthRequired:
-		return style.S().Foreground(scheme.Color.Text.Warning)
+		return s.warning
 	case api.MCPStatusError:
-		return style.S().Foreground(scheme.Color.Text.Error)
+		return s.failure
 	case api.MCPStatusConnecting:
-		return style.S().Foreground(scheme.Color.Text.Info)
+		return s.info
 	default:
-		return style.S().Foreground(scheme.Color.Text.Muted)
+		return s.muted
 	}
 }
 
@@ -308,11 +349,15 @@ func mcpRowStatus(server api.MCPServer, maxWidth int) string {
 // mcpRowStatusColor styles the status column: everything healthy or neutral is
 // muted, while an unhealthy state keeps the color of its icon.
 func mcpRowStatusColor(scheme *theme.Scheme, status api.MCPStatus) style.Style {
+	return newMCPViewStyles(scheme).rowColor(status)
+}
+
+func (s mcpViewStyles) rowColor(status api.MCPStatus) style.Style {
 	if status == api.MCPStatusConnected || status == api.MCPStatusDisconnected {
-		return style.S().Foreground(scheme.Color.Text.Muted)
+		return s.muted
 	}
 
-	return mcpStatusIconColor(scheme, status)
+	return s.iconColor(status)
 }
 
 // mcpTransport renders the transport name, or an em dash when unknown.
@@ -396,24 +441,6 @@ func mcpWrappedLines(face style.Style, text string, width int) kitex.Node {
 	})
 }
 
-// mcpBadgeNode wraps a badge in a clipping flex row so a narrow column cannot
-// push the rest of the row off screen.
-func mcpBadgeNode(text string, sty style.Style) kitex.Node {
-	return kitex.Box.Style(style.S().
-		FlexDirection(style.FlexRow).
-		Width(style.Percent(100)).
-		MinWidth(style.Cells(0)).
-		Overflow(style.OverflowHidden), kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre).
-		MinWidth(style.Cells(0)).
-		Overflow(style.OverflowHidden), kitex.Text(text)))
-}
-
-// mcpIconNode renders a row's status glyph at its natural width, since it shares
-// the name column with the cursor gutter and the server name.
-func mcpIconNode(text string, sty style.Style) kitex.Node {
-	return kitex.Span.Style(sty.WhiteSpace(style.WhiteSpacePre), kitex.Text(text))
-}
-
 // mcpListColumns sizes the browser's two list columns from the servers actually
 // listed. OptionList renders a fixed-width column as width minus its two-cell
 // right padding, and the name column also carries the two-cell cursor gutter plus
@@ -449,9 +476,11 @@ const minStatusColumn = 18
 
 // mcpDetailLine renders one logical inspector line. Each line needs its own
 // flex-row box because sibling spans inside a column box collapse onto one row.
-func mcpDetailLine(items ...kitex.Node) kitex.Node {
-	return kitex.Box.Style(style.S().FlexDirection(style.FlexRow), items...)
-}
+var mcpDetailLine = kitex.FCC("MCPDetailRow", func(_ kitex.NoProps, items ...kitex.Node) kitex.Node {
+	common := styles.UseCommon()
+
+	return kitex.Box.Style(common.Row, items...)
+})
 
 // blankRow renders the empty line that separates two blocks of a card.
 func blankRow() kitex.Node {
@@ -550,19 +579,22 @@ func mcpWrapText(text string, width, indent int) []string {
 // has no URL, a server with no authentication has no auth row, and a server that
 // connected cleanly has no error row.
 func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponents.KVItem {
-	metaStyle := style.S().Foreground(scheme.Color.Text.Secondary)
-	scopeStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary)
+	return mcpStyledFields(newMCPViewStyles(scheme), server)
+}
+
+func mcpStyledFields(sheet mcpViewStyles, server api.MCPServer) []uicomponents.KVItem {
+	metaStyle := sheet.secondary
 
 	status := mcpStatusIcon(server.Status) + " " + mcpStatusLabel(server.Status)
-	fields := []uicomponents.KVItem{mcpCardTextField("Status", status, mcpStatusIconColor(scheme, server.Status))}
+	fields := []uicomponents.KVItem{mcpCardTextField("Status", status, sheet.iconColor(server.Status))}
 
 	if !server.Enabled {
 		fields = append(fields, mcpCardTextField("Availability", "[Disabled] "+mcpDisabledReason(server),
-			style.S().Bold(true).Foreground(scheme.Color.Text.Muted)))
+			sheet.disabled))
 	}
 
 	if authType := strings.TrimSpace(server.AuthType); authType != "" || server.Status == api.MCPStatusAuthRequired {
-		fields = append(fields, mcpOverviewAuthField(scheme, server, authType))
+		fields = append(fields, mcpOverviewAuthField(sheet, server, authType))
 	}
 
 	if len(server.Command) > 0 {
@@ -586,7 +618,7 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 					kitex.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
 						kitex.Text(location),
 					),
-					kitex.Span.Style(scopeStyle, kitex.Text(" "+mcpScope(server))),
+					kitex.Span.Style(sheet.scope, kitex.Text(" "+mcpScope(server))),
 				),
 			},
 		)
@@ -627,7 +659,7 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 	}
 
 	if reason := strings.TrimSpace(cleanMCPError(server.Error)); reason != "" {
-		fields = append(fields, mcpCardTextField("Error", reason, mcpStatusIconColor(scheme, server.Status)))
+		fields = append(fields, mcpCardTextField("Error", reason, sheet.iconColor(server.Status)))
 	}
 
 	return fields
@@ -637,7 +669,7 @@ func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponent
 // called out with a warning glyph, a satisfied one with a check, and a static
 // scheme just names itself. The caller only asks for this row when there is an
 // auth scheme to report or an authorization still outstanding.
-func mcpOverviewAuthField(scheme *theme.Scheme, server api.MCPServer, authType string) uicomponents.KVItem {
+func mcpOverviewAuthField(sheet mcpViewStyles, server api.MCPServer, authType string) uicomponents.KVItem {
 	switch server.Status {
 	case api.MCPStatusAuthRequired:
 		text := "not authenticated"
@@ -645,15 +677,15 @@ func mcpOverviewAuthField(scheme *theme.Scheme, server api.MCPServer, authType s
 			text += " (" + authType + ")"
 		}
 
-		return mcpCardTextField("Auth", "✘ "+text, mcpStatusIconColor(scheme, api.MCPStatusAuthRequired))
+		return mcpCardTextField("Auth", "✘ "+text, sheet.warning)
 	case api.MCPStatusConnected:
 		return mcpCardTextField(
 			"Auth",
 			"✔ authenticated ("+authType+")",
-			mcpStatusIconColor(scheme, api.MCPStatusConnected),
+			sheet.success,
 		)
 	default:
-		return mcpCardTextField("Auth", authType, style.S().Foreground(scheme.Color.Text.Secondary))
+		return mcpCardTextField("Auth", authType, sheet.secondary)
 	}
 }
 
@@ -698,17 +730,19 @@ func mcpCountSummary(total, allowed int, singular, plural string) string {
 // mcpCardRows renders the overview card: the server title, its description when
 // it declares one, and the aligned metadata rows.
 func mcpCardRows(scheme *theme.Scheme, server api.MCPServer) []kitex.Node {
-	common := styles.NewCommon(scheme)
+	return mcpStyledCardRows(newMCPViewStyles(scheme), server)
+}
 
+func mcpStyledCardRows(sheet mcpViewStyles, server api.MCPServer) []kitex.Node {
 	return []kitex.Node{
-		kitex.Box.Style(common.Row.MarginBottom(1),
-			kitex.Span.Style(common.Title, kitex.Text(mcpServerName(server)+" MCP Server")),
+		kitex.Box.Style(sheet.heading,
+			kitex.Span.Style(sheet.title, kitex.Text(mcpServerName(server)+" MCP Server")),
 		),
 		kitex.If(strings.TrimSpace(server.Description) != "", func() kitex.Node {
-			return sectionHeading(common.Muted, "  "+server.Description)
+			return sectionHeading(sheet.muted, "  "+server.Description)
 		}),
 		uicomponents.KVList(uicomponents.KVListProps{
-			Items:         mcpOverviewFields(scheme, server),
+			Items:         mcpStyledFields(sheet, server),
 			Indent:        mcpCardIndent,
 			MinLabelWidth: mcpCardLabelWidth - 2,
 		}),
@@ -870,24 +904,10 @@ type mcpInspectorProps struct {
 	onToggle    func()
 }
 
-type mcpInspectorStyles struct {
-	styles.Common
-	viewport style.Style
-}
-
-func newMCPInspectorStyles(s *theme.Scheme) mcpInspectorStyles {
-	common := styles.NewCommon(s)
-
-	return mcpInspectorStyles{Common: common, viewport: common.Column.
-		Width(style.Percent(100)).
-		OverflowY(style.OverflowAuto).
-		ScrollbarY(true)}
-}
-
 // mcpInspector renders one server's metadata and everything discovered on it.
 var mcpInspector = kitex.FC("MCPServerInspector", func(props mcpInspectorProps) kitex.Node {
+	st := styles.Use(newMCPViewStyles)
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{PageOnly: true})
-	scheme := theme.UseTheme()
 	winSize := kitex.UseViewportSize()
 
 	actions := mcpMenuActions{
@@ -918,8 +938,6 @@ var mcpInspector = kitex.FC("MCPServerInspector", func(props mcpInspectorProps) 
 		scroll.HandleKey(input, k)
 	})
 
-	st := styles.Use(newMCPInspectorStyles)
-
 	return uicomponents.Panel(
 		uicomponents.PanelProps{},
 		kitex.Box(
@@ -927,10 +945,10 @@ var mcpInspector = kitex.FC("MCPServerInspector", func(props mcpInspectorProps) 
 				Ref:   scroll.Ref,
 				Style: st.viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
 			},
-			kitex.Fragment(mcpCardRows(scheme, props.server)...),
+			kitex.Fragment(mcpStyledCardRows(st, props.server)...),
 			blankRow(),
 			uicomponents.ActionMenu(uicomponents.ActionMenuProps{
-				Items: menuItems, Numbered: true, Indent: mcpCardIndent, UnselectedStyle: &st.Secondary,
+				Items: menuItems, Numbered: true, Indent: mcpCardIndent, UnselectedStyle: &st.secondary,
 				OnSelect: func(index int, _ uicomponents.ActionMenuItem) {
 					if index >= 0 && index < len(items) {
 						actions.run(items[index].Action)
@@ -1118,14 +1136,33 @@ func mcpOptionBPrompt(st *store.Store, target mcpTarget, suffix string) componen
 		st.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
 	}
 
-	scheme := theme.Get()
-	props.Header = kitex.Box.Style(
-		style.S().FlexDirection(style.FlexRow).Margin(0, 0, 1, 0),
-		kitex.Span.Style(style.S().Bold(true).Foreground(scheme.Color.Text.Warning), kitex.Text(message)),
-	)
+	props.Header = mcpProhibitedHeader.Props(message)
 
 	return props
 }
+
+type mcpPromptStyles struct {
+	row, header, warning, secondary, muted, input style.Style
+}
+
+func newMCPPromptStyles(s *theme.Scheme) mcpPromptStyles {
+	common := styles.NewCommon(s)
+
+	return mcpPromptStyles{
+		row:       common.Row,
+		header:    common.Row.Margin(0, 0, 1, 0),
+		warning:   common.Warning.Bold(true),
+		secondary: common.Secondary,
+		muted:     common.Muted,
+		input:     style.S().Flex(1),
+	}
+}
+
+var mcpProhibitedHeader = kitex.FC("MCPProhibitedHeader", func(message string) kitex.Node {
+	sheet := styles.Use(newMCPPromptStyles)
+
+	return kitex.Box.Style(sheet.header, kitex.Span.Style(sheet.warning, kitex.Text(message)))
+})
 
 type mcpArgsPromptProps struct {
 	target   mcpTarget
@@ -1136,12 +1173,12 @@ type mcpArgsPromptProps struct {
 // mcpArgsPrompt collects a prompt's arguments as a JSON object. A
 // single-argument prompt accepts a bare value, which is the common case.
 var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kitex.Node {
+	sheet := styles.Use(newMCPPromptStyles)
 	st := store.Use()
 	value, setValue := kitex.UseState(mcpPromptArgsTemplate(props.target))
 	inputRef := kitex.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 
-	common := styles.UseCommon()
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Keys: []string{"enter"}, Label: "Run prompt", OnPress: func() {
 			args, err := parseMCPPromptArgs(props.target, value())
@@ -1159,16 +1196,16 @@ var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kit
 
 	return uicomponents.Panel(
 		uicomponents.PanelProps{Title: "Arguments for " + props.target.ref(), Bindings: bindings},
-		kitex.Box.Style(common.Row,
-			kitex.Span.Style(common.Secondary, kitex.Text("> ")),
+		kitex.Box.Style(sheet.row,
+			kitex.Span.Style(sheet.secondary, kitex.Text("> ")),
 			kitex.Input(kitex.InputProps{
 				Ref:           inputRef,
 				Value:         value(),
-				Style:         style.S().Flex(1),
+				Style:         sheet.input,
 				OnValueChange: setValue,
 			}),
 		),
-		sectionHeading(common.Muted, "  "+mcpPromptArgsDescription(props.target)),
+		sectionHeading(sheet.muted, "  "+mcpPromptArgsDescription(props.target)),
 	)
 })
 
@@ -1376,6 +1413,7 @@ var mcpBrowser = kitex.FC("MCPBrowser", func(props mcpBrowserProps) kitex.Node {
 })
 
 var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
+	sheet := styles.Use(newMCPViewStyles)
 	st := store.Use()
 	nav := flight.UseNavigation()
 	current := props.route
@@ -1401,7 +1439,6 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 	// authReported records that a finished authorization already wrote its outcome to
 	// the timeline, so no re-render can write it a second time.
 	authReported, setAuthReported := kitex.UseState(false)
-	scheme := theme.UseTheme()
 	winSize := kitex.UseViewportSize()
 
 	// One authorization flow per browser instance, surviving the pane that shows it
@@ -1774,10 +1811,14 @@ var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
 			Label:       mcpServerName(server),
 			Description: status,
 			Cells:       []string{mcpServerName(server), status},
-			Icon:        mcpIconNode(mcpStatusIcon(server.Status), mcpStatusIconColor(scheme, server.Status)),
+			Icon: kitex.Span.Style(sheet.iconColor(server.Status).Merge(sheet.icon),
+				kitex.Text(mcpStatusIcon(server.Status)),
+			),
 			CellNodes: []kitex.Node{
 				nil,
-				mcpBadgeNode(status, mcpRowStatusColor(scheme, server.Status)),
+				kitex.Box.Style(sheet.cell,
+					kitex.Span.Style(sheet.rowColor(server.Status).Merge(sheet.clipped), kitex.Text(status)),
+				),
 			},
 		}
 	}

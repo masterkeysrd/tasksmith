@@ -36,21 +36,23 @@ const (
 )
 
 type permissionEditorStyles struct {
-	styles.Common
-	selected, normal style.Style
+	row, secondary, input style.Style
+	selected, normal      style.Style
 }
 
 func newPermissionEditorStyles(s *theme.Scheme) permissionEditorStyles {
 	c := styles.NewCommon(s)
 
 	return permissionEditorStyles{
-		Common:   c,
-		selected: c.Title.WhiteSpace(style.WhiteSpacePre),
-		normal:   c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		row:       c.Row,
+		secondary: c.Secondary,
+		input:     style.S().Flex(1),
+		selected:  c.Title.WhiteSpace(style.WhiteSpacePre),
+		normal:    c.Secondary.WhiteSpace(style.WhiteSpacePre),
 	}
 }
 
-func (s permissionEditorStyles) list(items []string, cursor int) kitex.Node {
+func permissionEditorList(s permissionEditorStyles, items []string, cursor int) kitex.Node {
 	return kitex.Map(items, func(item string, i int) kitex.Node {
 		face, prefix := s.normal, "  "
 		if i == cursor {
@@ -58,7 +60,7 @@ func (s permissionEditorStyles) list(items []string, cursor int) kitex.Node {
 		}
 
 		return kitex.Box.Style(
-			s.Row,
+			s.row,
 			kitex.Span.Style(face, kitex.Text(prefix+item)),
 		)
 	})
@@ -195,8 +197,8 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 				Notice:   notice,
 				Bindings: bindings,
 			},
-			kitex.Span.Style(sheet.Secondary, kitex.Text("Select a config scope to edit:")),
-			sheet.list([]string{"Project", "Global"}, scopeIndex()),
+			kitex.Span.Style(sheet.secondary, kitex.Text("Select a config scope to edit:")),
+			permissionEditorList(sheet, []string{"Project", "Global"}, scopeIndex()),
 		)
 	case stepRules:
 		return uicomponents.Panel(
@@ -212,9 +214,9 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 				MarginBottom: 1,
 			}),
 			kitex.If(len(rules) == 0, func() kitex.Node {
-				return kitex.Span.Style(sheet.Secondary, kitex.Text("No "+listName+" rules."))
+				return kitex.Span.Style(sheet.secondary, kitex.Text("No "+listName+" rules."))
 			}),
-			sheet.list(rules, cursor.Index),
+			permissionEditorList(sheet, rules, cursor.Index),
 		)
 	default:
 		verb := "Add"
@@ -232,13 +234,13 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 					{Key: "esc", Label: "Cancel"},
 				},
 			},
-			kitex.Span.Style(sheet.Secondary, kitex.Text("Enter a permission rule:")),
-			kitex.Box.Style(sheet.Row,
+			kitex.Span.Style(sheet.secondary, kitex.Text("Enter a permission rule:")),
+			kitex.Box.Style(sheet.row,
 				kitex.Span.Style(sheet.selected, kitex.Text("❯ ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
-					Style: style.S().Flex(1),
+					Style: sheet.input,
 					OnValueChange: func(val string) {
 						setInputText(val)
 

@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -49,7 +50,7 @@ func PlanReviewPrompt(props PlanReviewPromptProps) kitex.Node {
 }
 
 var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromptProps) kitex.Node {
-	scheme := theme.UseTheme()
+	sheet := styles.Use(newPlanReviewStyles)
 	state, setState := kitex.UseState(planReviewState{})
 	feedbackRef := kitex.UseRef[dom.Element](nil)
 
@@ -109,36 +110,21 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 		}
 	}, trail.InputOptions{IsActive: !s.submitting && !s.editing && !s.viewing})
 
-	titleStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-	pathStyle := style.S().
-		Foreground(scheme.Color.Text.Secondary).
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
-	selectedStyle := style.S().Bold(true).Foreground(scheme.Color.Icon.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-	optionStyle := style.S().Foreground(scheme.Color.Text.Primary).WhiteSpace(style.WhiteSpacePreWrap)
-	mutedStyle := style.S().Foreground(scheme.Color.Text.Muted).WhiteSpace(style.WhiteSpacePreWrap)
-
 	planPath := req.Path
 	planContent := req.Content
 	hasContent := strings.TrimSpace(planContent) != ""
 
-	headerNodes := []kitex.Node{
-		kitex.Span.Style(titleStyle, kitex.Text("Plan review")),
-	}
-	if planPath != "" {
-		headerNodes = append(headerNodes,
-			kitex.Span.Style(pathStyle, kitex.Text(" · "+planPath)),
-		)
-	}
-
-	if hasContent {
-		lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
-		headerNodes = append(headerNodes,
-			kitex.Span.Style(mutedStyle, kitex.Textf("  (%d lines)", lineCount)),
-		)
-	}
-
-	var children []kitex.Node
+	header := kitex.Fragment(
+		kitex.Span.Style(sheet.title, kitex.Text("Plan review")),
+		kitex.If(
+			planPath != "",
+			func() kitex.Node { return kitex.Span.Style(sheet.path, kitex.Textf(" · %s", planPath)) },
+		),
+		kitex.If(hasContent, func() kitex.Node {
+			lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
+			return kitex.Span.Style(sheet.muted, kitex.Textf("  (%d lines)", lineCount))
+		}),
+	)
 
 	if s.viewing {
 		closeViewer := func() {
@@ -146,15 +132,9 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 			cur.viewing = false
 			setState(cur)
 		}
-		previewBorder := style.SingleBorder().
-			Top(true).
-			Bottom(true).
-			Left(false).
-			Right(false).
-			Color(scheme.Color.Border.Default)
-		viewportStyle := style.S().Border(previewBorder).Margin(1, 0)
-		children = append(children, components.ScrollViewer(components.ScrollViewerProps{
-			Header:        headerNodes,
+
+		return kitex.Box.Style(sheet.panel, components.ScrollViewer(components.ScrollViewerProps{
+			Header:        []kitex.Node{header},
 			Markdown:      planContent,
 			EmptyText:     "(empty plan file)",
 			InitialScroll: s.scrollPos,
@@ -163,7 +143,7 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 				cur.scrollPos = pos
 				setState(cur)
 			},
-			ViewportStyle: &viewportStyle,
+			ViewportStyle: &sheet.viewport,
 			Disabled:      s.submitting,
 			OnClose:       closeViewer,
 			Actions: []components.ScrollViewerAction{
@@ -176,31 +156,27 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 				{Key: "p/esc", Label: "Back to review"},
 			},
 		}))
-	} else {
-		children = append(
-			children,
-			kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)),
-				headerNodes...),
-			kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).Margin(1, 0),
-				kitex.Span.Style(optionStyle, kitex.Text("Approve implementation plan?")),
-				kitex.Span.Style(mutedStyle, kitex.Text("  (press p to view full plan)")),
-			),
-		)
+	}
 
-		menuItems := make([]components.ActionMenuItem, len(planReviewOptions))
-		for i, opt := range planReviewOptions {
-			item := components.ActionMenuItem{
-				ID:    opt.id,
-				Label: opt.label,
-			}
-			if opt.id == "keep_planning" {
-				item.Shortcut = "r"
-			}
-			menuItems[i] = item
+	menuItems := make([]components.ActionMenuItem, len(planReviewOptions))
+	for i, opt := range planReviewOptions {
+		item := components.ActionMenuItem{
+			ID:    opt.id,
+			Label: opt.label,
 		}
-		children = append(children, components.ActionMenu(components.ActionMenuProps{
+		if opt.id == "keep_planning" {
+			item.Shortcut = "r"
+		}
+		menuItems[i] = item
+	}
+
+	return kitex.Box.Style(sheet.panel,
+		kitex.Box.Style(sheet.row, header),
+		kitex.Box.Style(sheet.promptRow,
+			kitex.Span.Style(sheet.option, kitex.Text("Approve implementation plan?")),
+			kitex.Span.Style(sheet.muted, kitex.Text("  (press p to view full plan)")),
+		),
+		components.ActionMenu(components.ActionMenuProps{
 			Items:    menuItems,
 			Selected: &s.cursor,
 			Numbered: true,
@@ -221,16 +197,14 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 				}
 				submit(item.ID, "", false)
 			},
-		}))
-
-		if s.editing {
-			children = append(children, kitex.Box.Style(
-				style.S().FlexDirection(style.FlexRow).Width(style.Percent(100)).MarginTop(1),
-				kitex.Span.Style(selectedStyle, kitex.Text("Feedback (optional): ")),
+		}),
+		kitex.If(s.editing, func() kitex.Node {
+			return kitex.Box.Style(sheet.feedbackRow,
+				kitex.Span.Style(sheet.title, kitex.Text("Feedback (optional): ")),
 				kitex.Input(kitex.InputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
-					Style: optionStyle.Flex(1),
+					Style: sheet.input,
 					OnValueChange: func(val string) {
 						cur := state()
 						cur.feedback = val
@@ -252,25 +226,15 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 						}
 					},
 				}),
-			))
-		}
-
-		if s.submitting {
-			children = append(
-				children,
-				kitex.Box.Style(style.S().Width(style.Percent(100)).MarginTop(1),
-					kitex.Span.Style(mutedStyle, kitex.Text("Submitting…")),
-				),
 			)
-		}
-
-		if s.err != "" {
-			children = append(children, kitex.Box.Style(style.S().Width(style.Percent(100)),
-				kitex.Span.Style(style.S().Foreground(scheme.Color.Text.Error), kitex.Text(s.err)),
-			))
-		}
-
-		if !s.submitting {
+		}),
+		kitex.If(s.submitting, func() kitex.Node {
+			return kitex.Box.Style(sheet.status, kitex.Span.Style(sheet.muted, kitex.Text("Submitting…")))
+		}),
+		kitex.If(s.err != "", func() kitex.Node {
+			return kitex.Box.Style(sheet.fullWidth, kitex.Span.Style(sheet.error, kitex.Text(s.err)))
+		}),
+		kitex.If(!s.submitting, func() kitex.Node {
 			var bindings []components.KeyBinding
 			if s.editing {
 				bindings = []components.KeyBinding{
@@ -286,14 +250,52 @@ var planReviewPromptFC = kitex.FC("PlanReviewPrompt", func(props PlanReviewPromp
 					{Key: "esc", Label: "Cancel"},
 				}
 			}
-			children = append(children, components.KeyboardHint(components.KeyboardHintProps{Bindings: bindings}))
-		}
-	}
 
-	return kitex.Box.Style(
-		style.S().
-			Border(style.RoundedBorder().Color(scheme.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Percent(100)).
-			FlexDirection(style.FlexColumn), children...)
+			return components.KeyboardHint(components.KeyboardHintProps{Bindings: bindings})
+		}),
+	)
 })
+
+type planReviewStyles struct {
+	title, path, muted, option, input, error                        style.Style
+	viewport, row, promptRow, feedbackRow, status, fullWidth, panel style.Style
+}
+
+func newPlanReviewStyles(s *theme.Scheme) planReviewStyles {
+	c := styles.NewCommon(s)
+	row := c.Row.Width(style.Percent(100))
+	width := style.S().Width(style.Percent(100))
+	option := c.Primary.WhiteSpace(style.WhiteSpacePreWrap)
+	border := style.SingleBorder().
+		Top(true).
+		Bottom(true).
+		Left(false).
+		Right(false).
+		Color(s.Color.Border.Default)
+
+	return planReviewStyles{
+		title: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary).
+			WhiteSpace(style.WhiteSpacePreWrap),
+		path: c.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		muted:  c.Muted.WhiteSpace(style.WhiteSpacePreWrap),
+		option: option,
+		input:  option.Flex(1),
+		viewport: style.S().
+			Border(border).
+			Margin(1, 0),
+		row:         row,
+		promptRow:   row.Margin(1, 0),
+		feedbackRow: row.MarginTop(1),
+		status:      width.MarginTop(1),
+		fullWidth:   width,
+		error:       c.Error,
+		panel: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(0, 1).
+			Width(style.Percent(100)),
+	}
+}
