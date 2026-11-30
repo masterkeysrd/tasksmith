@@ -2452,8 +2452,7 @@ func TestConversationChunkFrames(t *testing.T) {
 		if !slices.Equal(leading, []string{"x"}) {
 			t.Fatalf("leading frames: %v", leading)
 		}
-		time.Sleep(acc.frame)
-		synctest.Wait()
+		synctest.Sleep(acc.frame)
 
 		if !slices.Equal(frames, []string{"x", "xxx"}) {
 			t.Fatalf("trailing frames: %v", frames)

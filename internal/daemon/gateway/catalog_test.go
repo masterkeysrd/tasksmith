@@ -118,7 +118,7 @@ func TestProfileDiscoveryCachesCatalog(t *testing.T) {
 		if p, ok := d.find(ctx, "first"); !ok || p.ID != "first" || calls != 1 {
 			t.Fatalf("cached profile = %v, found = %v, calls = %d", p.ID, ok, calls)
 		}
-		time.Sleep(modelDiscoveryTTL)
+		synctest.Sleep(modelDiscoveryTTL)
 
 		for range 2 {
 			if _, ok := d.find(ctx, "first"); ok || calls != 2 {
@@ -147,7 +147,7 @@ func TestProfileDiscoveryBacksOffAfterError(t *testing.T) {
 				t.Fatalf("backoff error = %v, calls = %d", err, calls)
 			}
 		}
-		time.Sleep(modelDiscoveryTimeout)
+		synctest.Sleep(modelDiscoveryTimeout)
 
 		if _, ok := d.find(ctx, "recovered"); !ok || calls != 2 {
 			t.Fatalf("discovery retry found profile = %v, calls = %d", ok, calls)

@@ -24,14 +24,14 @@ func captureTransport(
 	t.Helper()
 
 	var got http.Header
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
 
-	transport := BuildHTTPTransport(nil, auth, token, custom, providerType)
+	transport := BuildHTTPTransport(srv.Client().Transport, auth, token, custom, providerType)
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
@@ -275,7 +275,7 @@ func TestTransportNoneSendsNoAuth(t *testing.T) {
 // The transport is the last layer before the wire, so a configured auth header
 // must beat whatever the provider SDK attached.
 func TestTransportOverridesSDKAuthHeader(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get("Authorization"); v != "Basic "+base64.StdEncoding.EncodeToString([]byte("user:pass")) {
 			t.Errorf("Authorization = %q, want gateway basic credentials", v)
 		}
@@ -284,7 +284,7 @@ func TestTransportOverridesSDKAuthHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	transport := BuildHTTPTransport(nil, &Config{Type: TypeBasic}, "user:pass", nil, "openai")
+	transport := BuildHTTPTransport(srv.Client().Transport, &Config{Type: TypeBasic}, "user:pass", nil, "openai")
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
@@ -349,7 +349,7 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got http.Header
 
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got = r.Header.Clone()
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{}`))
@@ -360,7 +360,7 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 			if tc.emptyToken {
 				token = ""
 			}
-			transport := BuildHTTPTransport(nil, tc.auth, token, nil, tc.providerType)
+			transport := BuildHTTPTransport(srv.Client().Transport, tc.auth, token, nil, tc.providerType)
 
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 			if err != nil {
