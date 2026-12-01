@@ -10,9 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/api"
 )
 
 type FakeOpenAI struct {
+	URL       string
 	mu        sync.Mutex
 	turns     []turn
 	requests  []string
@@ -21,6 +24,7 @@ type FakeOpenAI struct {
 
 type TurnBuilder struct{ server *FakeOpenAI }
 type turn struct {
+	thought   string
 	chunks    []string
 	tool      string
 	callID    string
@@ -36,6 +40,7 @@ func WithFakeOpenAI() Option {
 		f := &FakeOpenAI{}
 		s := httptest.NewServer(http.HandlerFunc(f.serve))
 		t.Cleanup(s.Close)
+		f.URL = s.URL
 		e.ai = f
 		e.ws.WithManifest(`---
 apiVersion: warp/v1alpha1
@@ -61,17 +66,37 @@ spec:
   defaultModels:
     completion: test
   auth:
-    type: bearer
-    token: test
+    type: none
   config:
-    apiMode: chat_completions
+    apiMode: responses
   models:
     - id: test
       name: test
       capabilities:
         completion: true
-`, s.URL))
+`, f.URL))
 	}
+}
+
+func (d *Driver) SetupFakeProvider(t testing.TB) error {
+	t.Helper()
+
+	if d.env.ai == nil {
+		WithFakeOpenAI()(t, d.env)
+	}
+
+	c, err := d.daemon.Client(t)
+	if err != nil {
+		return err
+	}
+
+	if _, err := c.Health(t.Context()); err != nil {
+		if _, err := d.daemon.Serve(t); err != nil {
+			return err
+		}
+	}
+
+	return c.TrustWorkspace(t.Context(), api.TrustScopeFolder)
 }
 
 func (f *FakeOpenAI) NextTurn() TurnBuilder { return TurnBuilder{server: f} }
@@ -80,6 +105,10 @@ func (b TurnBuilder) enqueue(v turn) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.turns = append(f.turns, v)
+}
+
+func (b TurnBuilder) ThinkAndReply(thought, text string) {
+	b.enqueue(turn{thought: thought, chunks: []string{text}})
 }
 
 func (b TurnBuilder) Reply(text string)              { b.StreamText(text) }
@@ -105,6 +134,10 @@ func (f *FakeOpenAI) pop(body []byte) turn {
 	defer f.mu.Unlock()
 
 	f.requests = append(f.requests, string(body))
+	if strings.Contains(string(body), "You will generate a short title based on the first message") {
+		return turn{chunks: []string{"Test session"}}
+	}
+
 	if len(f.turns) == 0 {
 		return turn{status: 500, msg: "no scripted turn"}
 	}
@@ -120,7 +153,15 @@ func (f *FakeOpenAI) pop(body []byte) turn {
 }
 
 func (f *FakeOpenAI) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(object{"object": "list", "data": []object{{"id": "test", "object": "model"}}})
+
+		return
+	}
+
+	completion := r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses"
+	if r.Method != http.MethodPost || !completion {
 		http.NotFound(w, r)
 		return
 	}
@@ -147,6 +188,11 @@ func (f *FakeOpenAI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(v.status)
 		_ = enc.Encode(object{"error": object{"code": v.code, "message": v.msg}})
 
+		return
+	}
+
+	if r.URL.Path == "/v1/responses" {
+		v.respond(w, req.Model, req.Stream)
 		return
 	}
 	msg := object{"role": "assistant"}
@@ -197,4 +243,73 @@ func (f *FakeOpenAI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	send(object{}, reason)
 	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func (v turn) respond(w http.ResponseWriter, model string, stream bool) {
+	response := object{"id": "resp_test", "object": "response", "model": model, "status": "completed"}
+
+	var output []object
+	if v.thought != "" {
+		output = append(
+			output,
+			object{
+				"type":    "reasoning",
+				"id":      "rs_test",
+				"summary": []object{{"type": "summary_text", "text": v.thought}},
+			},
+		)
+	}
+
+	item := object{
+		"type":    "message",
+		"id":      "msg_test",
+		"role":    "assistant",
+		"content": []object{{"type": "output_text", "text": strings.Join(v.chunks, "")}},
+	}
+	if v.tool != "" {
+		args, err := json.Marshal(v.args)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		item = object{
+			"type":      "function_call",
+			"id":        "fc_test",
+			"call_id":   v.callID,
+			"name":      v.tool,
+			"arguments": string(args),
+		}
+	}
+
+	response["output"] = append(output, item)
+	if !stream {
+		_ = json.NewEncoder(w).Encode(response)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	send := func(kind string, data object) {
+		data["type"] = kind
+		b, _ := json.Marshal(data)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, b)
+		w.(http.Flusher).Flush()
+	}
+	send("response.created", object{"response": object{"id": "resp_test", "status": "in_progress"}})
+
+	if v.thought != "" {
+		send("response.reasoning_text.delta", object{"item_id": "rs_test", "delta": v.thought})
+	}
+	send("response.output_item.added", object{"item": item, "output_index": len(output)})
+
+	if v.tool != "" {
+		send(
+			"response.function_call_arguments.delta",
+			object{"item_id": item["id"], "output_index": len(output), "delta": item["arguments"]},
+		)
+	}
+
+	for _, text := range v.chunks {
+		send("response.output_text.delta", object{"item_id": item["id"], "delta": text})
+	}
+	send("response.output_item.done", object{"item": item, "output_index": len(output)})
+	send("response.completed", object{"response": response})
 }

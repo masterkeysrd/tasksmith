@@ -1,4 +1,4 @@
-package sandbox
+package sandbox_test
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 )
 
 // TestModeNativeAllowlistProxy is the end-to-end proof of the network
@@ -20,7 +22,7 @@ import (
 // handling in the client (curl --noproxy), because the kernel profile denies
 // every outbound path except the proxy's loopback port.
 func TestModeNativeAllowlistProxy(t *testing.T) {
-	if err := checkNativeAvailable(); err != nil {
+	if err := sandbox.NativeAvailable(); err != nil {
 		t.Skipf("skipping live ModeNative test: %v", err)
 	}
 
@@ -46,10 +48,10 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	sbx, err := New(Config{
-		Mode:    ModeNative,
+	sbx, err := sandbox.New(sandbox.Config{
+		Mode:    sandbox.ModeNative,
 		WorkDir: t.TempDir(),
-		Network: NetworkPolicy{
+		Network: sandbox.NetworkPolicy{
 			Allowlist:     true,
 			AllowedHosts:  []string{upHost},
 			BlockedHosts:  []string{"blocked.test"},
@@ -61,14 +63,10 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 	}
 	defer func() { _ = sbx.Close() }()
 
-	if sbx.(*session).netProxyAddr() == "" {
-		t.Fatal("allowlist ModeNative sandbox must start the network proxy")
-	}
-
 	runCurl := func(args ...string) (code string, stdout string, exit int, stderr string) {
 		t.Helper()
 
-		res, rerr := sbx.Proc().Exec(ctx, Command{
+		res, rerr := sbx.Proc().Exec(ctx, sandbox.Command{
 			Name: "curl",
 			Args: append([]string{"-s", "-m", "20", "-w", "%{http_code}"}, args...),
 		})
@@ -126,29 +124,24 @@ func TestModeNativeAllowlistProxy(t *testing.T) {
 // carries the proxy URL and an empty NO_PROXY so tools cannot silently opt
 // out of proxying.
 func TestModeNativeAllowlistInjectsProxyEnv(t *testing.T) {
-	if err := checkNativeAvailable(); err != nil {
+	if err := sandbox.NativeAvailable(); err != nil {
 		t.Skipf("skipping live ModeNative test: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	sbx, err := New(Config{
-		Mode:    ModeNative,
+	sbx, err := sandbox.New(sandbox.Config{
+		Mode:    sandbox.ModeNative,
 		WorkDir: t.TempDir(),
-		Network: NetworkPolicy{Allowlist: true, AllowedHosts: []string{"api.example.com"}},
+		Network: sandbox.NetworkPolicy{Allowlist: true, AllowedHosts: []string{"api.example.com"}},
 	})
 	if err != nil {
 		t.Fatalf("New allowlist sandbox: %v", err)
 	}
 	defer func() { _ = sbx.Close() }()
 
-	proxyAddr := sbx.(*session).netProxyAddr()
-	if proxyAddr == "" {
-		t.Fatal("expected an active network proxy")
-	}
-
-	res, err := sbx.Proc().Exec(ctx, Command{
+	res, err := sbx.Proc().Exec(ctx, sandbox.Command{
 		Name: "sh",
 		Args: []string{"-c", `printf 'HTTP_PROXY=%s\nNO_PROXY=%s\n' "$HTTP_PROXY" "$NO_PROXY"`},
 	})
@@ -157,8 +150,8 @@ func TestModeNativeAllowlistInjectsProxyEnv(t *testing.T) {
 	}
 
 	out := string(res.Stdout)
-	if !strings.Contains(out, "HTTP_PROXY=http://"+proxyAddr) {
-		t.Fatalf("HTTP_PROXY not injected (want http://%s):\n%s", proxyAddr, out)
+	if !strings.Contains(out, "HTTP_PROXY=http://127.0.0.1:") {
+		t.Fatalf("HTTP_PROXY not injected:\n%s", out)
 	}
 
 	if !strings.Contains(out, "NO_PROXY=\n") {

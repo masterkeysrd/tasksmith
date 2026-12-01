@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -77,5 +78,29 @@ func TestScriptedChatCompletions(t *testing.T) {
 				t.Errorf("unexpected requests: %q", got)
 			}
 		})
+	}
+}
+
+func TestModelDiscovery(t *testing.T) {
+	f := &FakeOpenAI{}
+	f.NextTurn().Reply("still queued")
+	w := httptest.NewRecorder()
+	f.serve(w, httptest.NewRequest("GET", "/v1/models", nil))
+
+	var list struct{ Data []struct{ ID string } }
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+
+	if w.Code != 200 ||
+		len(list.Data) != 1 ||
+		list.Data[0].ID != "test" {
+		t.Fatalf("models: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	f.serve(w, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"test"}`)))
+
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "still queued") {
+		t.Fatalf("response: %d %s", w.Code, w.Body.String())
 	}
 }

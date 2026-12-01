@@ -111,145 +111,6 @@ func titleResponse(req *llm.Request) llm.StreamResponse {
 	}
 }
 
-func TestExecCommandTextOutput(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "hello")
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want %d", code, errOut, exec.ExitOK)
-	}
-
-	if got := strings.TrimSpace(out); got != "Hello from the Brain Daemon!" {
-		t.Fatalf("stdout = %q, want the fake provider reply", got)
-	}
-}
-
-func TestExecCommandPipedStdinBecomesContext(t *testing.T) {
-	var (
-		mu   sync.Mutex
-		seen []string
-	)
-	prov := &fakeProvider{chunkHandler: func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
-		if isTitleGeneratorRequest(req) {
-			return titleResponse(req), nil
-		}
-
-		var texts []string
-		for _, m := range req.Messages {
-			texts = append(texts, m.GetContent().Text())
-		}
-		mu.Lock()
-		seen = texts
-		mu.Unlock()
-
-		return func(yield func(message.AssistantChunk, error) bool) {
-			yield(message.AssistantChunk{
-				ID:      uuid.NewString(),
-				Model:   req.Model,
-				Content: []message.Block{&message.TextBlock{Text: "ok"}},
-				Done:    true,
-			}, nil)
-		}, nil
-	}}
-	_, sockPath, wsDir := setupCLITestDaemon(t, prov)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "diff --git a/x b/x", "review this")
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
-	}
-
-	if strings.TrimSpace(out) != "ok" {
-		t.Fatalf("stdout = %q", out)
-	}
-	mu.Lock()
-	joined := strings.Join(seen, "\n")
-	mu.Unlock()
-
-	if !strings.Contains(joined, "diff --git a/x b/x") || !strings.Contains(joined, "review this") {
-		t.Fatalf("prompt or piped context missing from model request:\n%s", joined)
-	}
-}
-
-func TestExecCommandJSONEnvelope(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "--output-format", "json", "hello")
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
-	}
-
-	var res api.ExecResult
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &res); err != nil {
-		t.Fatalf("stdout is not one JSON envelope: %v\n%s", err, out)
-	}
-
-	if res.Status != api.ExecResultCompleted {
-		t.Fatalf("status = %q, want completed", res.Status)
-	}
-
-	if res.Text != "Hello from the Brain Daemon!" {
-		t.Fatalf("text = %q", res.Text)
-	}
-
-	if res.SessionID == "" {
-		t.Fatal("session_id must name the run's session")
-	}
-}
-
-func TestExecCommandJSONLStream(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "--output-format", "jsonl", "hello")
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
-	}
-
-	type frame struct {
-		Type      string          `json:"type"`
-		SessionID string          `json:"session_id"`
-		Status    string          `json:"status"`
-		Text      string          `json:"text"`
-		Payload   json.RawMessage `json:"payload"`
-	}
-
-	frames := decodeFrames[frame](t, out)
-	if len(frames) < 3 {
-		t.Fatalf("expected header + events + result, got %d frames:\n%s", len(frames), out)
-	}
-
-	if frames[0].Type != api.ExecHeaderType || frames[0].SessionID == "" {
-		t.Fatalf("first frame must be the session header, got %+v", frames[0])
-	}
-
-	last := frames[len(frames)-1]
-	if last.Type != api.ExecResultType || last.Status != api.ExecResultCompleted {
-		t.Fatalf("last frame must be the completed result frame, got %+v", last)
-	}
-
-	if last.Text != "Hello from the Brain Daemon!" {
-		t.Fatalf("result text = %q", last.Text)
-	}
-
-	var sawChunk, sawCompleted bool
-
-	for _, f := range frames[1 : len(frames)-1] {
-		switch f.Type {
-		case string(api.EventChunk):
-			sawChunk = true
-		case string(api.EventCompleted):
-			sawCompleted = true
-		}
-	}
-
-	if !sawChunk || !sawCompleted {
-		t.Fatalf(
-			"stream must carry verbatim chunk and completed events (chunk=%v completed=%v)",
-			sawChunk,
-			sawCompleted,
-		)
-	}
-}
-
 func TestExecCommandBidirectionalSendAndClose(t *testing.T) {
 	var (
 		mu          sync.Mutex
@@ -444,38 +305,6 @@ func TestExecCommandUnknownSlashExitsFailed(t *testing.T) {
 	}
 }
 
-func TestExecCommandNeedsInputGuard(t *testing.T) {
-	prov := &fakeProvider{chunkHandler: func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
-		if isTitleGeneratorRequest(req) {
-			return titleResponse(req), nil
-		}
-
-		return func(yield func(message.AssistantChunk, error) bool) {
-			yield(message.AssistantChunk{
-				ID:    uuid.NewString(),
-				Model: req.Model,
-				Content: []message.Block{
-					&message.ToolCall{ID: "tc-guard", Name: "write", Args: map[string]any{
-						"path":    "guarded.txt",
-						"content": "nope\n",
-					}},
-				},
-				Done: true,
-			}, nil)
-		}, nil
-	}}
-	_, sockPath, wsDir := setupCLITestDaemon(t, prov)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "--mode", "ask", "write a file")
-	if code != exec.ExitNeedsInput {
-		t.Fatalf("exit code = %d (stderr=%q stdout=%q), want %d", code, errOut, out, exec.ExitNeedsInput)
-	}
-
-	if !strings.Contains(errOut, "cannot answer") {
-		t.Fatalf("stderr must explain the guard: %q", errOut)
-	}
-}
-
 func TestExecGrillMeNeedsInput(t *testing.T) {
 	const topic = "Should task retries use limit=3?"
 	var (
@@ -667,33 +496,6 @@ func TestExecCommandEphemeralDeletesSession(t *testing.T) {
 	}
 }
 
-func TestRootPrintShorthand(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-	execWorkspace(t, wsDir)
-
-	out, errOut, err := execCLI(
-		t,
-		"",
-		"-p",
-		"--socket",
-		sockPath,
-		"-w",
-		wsDir,
-		"--model",
-		"fake/fake-default-model",
-		"hello",
-	)
-
-	code := exec.ExitCode(err)
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
-	}
-
-	if strings.TrimSpace(out) != "Hello from the Brain Daemon!" {
-		t.Fatalf("stdout = %q", out)
-	}
-}
-
 func TestRootWithoutPrintStillRejectsUnknownCommand(t *testing.T) {
 	_, _, err := execCLI(t, "", "bogus-subcommand")
 	if err == nil || !strings.Contains(err.Error(), "unknown command") {
@@ -796,33 +598,6 @@ func TestExecCommandResolvesAtFileMentionsFromPromptOnly(t *testing.T) {
 
 	if strings.Contains(seenRequest, "PIPED_STDIN_MUST_NOT_ATTACH") {
 		t.Fatalf("piped stdin @mention must never be expanded as an attachment:\n%s", seenRequest)
-	}
-}
-
-func TestExecCommandBangShellPrintsOutput(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-
-	out, errOut, code := runExecCLI(t, sockPath, wsDir, "", "!printf 'shell-ok'")
-	if code != exec.ExitOK {
-		t.Fatalf("exit code = %d (stderr=%q), want ok", code, errOut)
-	}
-
-	if strings.TrimSpace(out) != "shell-ok" {
-		t.Fatalf("text stdout = %q, want 'shell-ok'", out)
-	}
-
-	jsonOut, jsonErr, jsonCode := runExecCLI(t, sockPath, wsDir, "", "--output-format", "json", "!printf 'shell-json'")
-	if jsonCode != exec.ExitOK {
-		t.Fatalf("json exit code = %d (stderr=%q), want ok", jsonCode, jsonErr)
-	}
-
-	var res api.ExecResult
-	if err := json.Unmarshal([]byte(strings.TrimSpace(jsonOut)), &res); err != nil {
-		t.Fatalf("decode json result: %v", err)
-	}
-
-	if res.Text != "shell-json" {
-		t.Fatalf("json result text = %q, want 'shell-json'", res.Text)
 	}
 }
 

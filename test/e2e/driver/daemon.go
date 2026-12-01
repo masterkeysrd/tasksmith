@@ -73,20 +73,8 @@ func (d *Daemon) Run(t testing.TB, args ...string) (CmdResult, error) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	cmd := d.command(ctx, args)
-	var out, stderr bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	res := CmdResult{
-		Args:     args,
-		Stdout:   out.String(),
-		Stderr:   stderr.String(),
-		ExitCode: cmd.ProcessState.ExitCode(),
-	}
-	d.driver.history.add(res)
 
-	return res, err
+	return capture(d.driver, d.command(ctx, args))
 }
 
 func (d *Daemon) Serve(t testing.TB, extraArgs ...string) (*DaemonProc, error) {
