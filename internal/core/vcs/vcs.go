@@ -65,7 +65,7 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 		return nil, err
 	}
 
-	if !IsGitAvailable() {
+	if !mayContainRepository(absDir) || !IsGitAvailable() {
 		return &RepoInfo{
 			Type:      RepoTypeNone,
 			RootDir:   absDir,
@@ -402,6 +402,30 @@ func resolveDir(dir string) (string, error) {
 	}
 
 	return filepath.Clean(absDir), nil
+}
+
+func mayContainRepository(dir string) bool {
+	if os.Getenv("GIT_DIR") != "" {
+		return true
+	}
+
+	if _, err := os.Lstat(filepath.Join(dir, ".bare")); !errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+
+	for {
+		for _, marker := range []string{".git", "HEAD"} {
+			if _, err := os.Lstat(filepath.Join(dir, marker)); !errors.Is(err, os.ErrNotExist) {
+				return true
+			}
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 func resolvePath(baseDir, p string) string {

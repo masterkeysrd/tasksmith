@@ -35,6 +35,8 @@ func newACPCmd(opts *rootOptions) *cobra.Command {
 				return err
 			}
 
+			defer c.CloseIdleConnections()
+
 			return acp.Serve(cmd.Context(), c.WithCWD(cwd), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

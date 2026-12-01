@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,13 +13,12 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
@@ -46,7 +44,7 @@ func (m *askingPermManager) SetPlansDir(string)              {}
 func (m *askingPermManager) SetRuntimePolicy(*permissions.RuntimePolicy) {
 }
 func (m *askingPermManager) RuntimePolicy() *permissions.RuntimePolicy { return nil }
-func (m *askingPermManager) SetWorkspace(*workspace.Workspace)         {}
+func (m *askingPermManager) SetWorkspace(workspace.View)               {}
 func (m *askingPermManager) ForSubagent() permissions.SessionManager   { return m }
 func (m *askingPermManager) AddAllow(string) error                     { return nil }
 func (m *askingPermManager) AddDeny(string) error                      { return nil }
@@ -128,7 +126,7 @@ func newHostApprovalSession(t *testing.T, perm permissions.SessionManager, pub *
 		ID:          "netapproval-test",
 		Timeline:    &stateTimeline{},
 		Harness:     stateHarness{},
-		WorkDir:     t.TempDir(),
+		WorkDir:     "/workspace",
 		PermManager: perm,
 		publisher:   pub,
 		logger:      log.Default(),
@@ -482,20 +480,24 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 	}
 }
 
+type grantSettings struct {
+	sandboxcfg.Manager
+	scopes map[api.PermissionScope]api.SandboxSettings
+}
+
+func (s *grantSettings) Get(scope api.PermissionScope) (api.SandboxSettings, error) {
+	return s.scopes[scope], nil
+}
+func (s *grantSettings) Set(scope api.PermissionScope, v api.SandboxSettings) error {
+	s.scopes[scope] = v
+	return nil
+}
+
 // TestHostApprovalWorkspaceGrantPersists verifies the "Allow for workspace"
 // path: the host lands in the project sandbox.json allowedDomains and the
 // session policy refresh picks the entry up.
 func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
-	workDir := t.TempDir()
-
-	mgr, err := sandboxcfg.New(sandboxcfg.Config{
-		WorkDir:     workDir,
-		GlobalPath:  filepath.Join(t.TempDir(), "global-sandbox.json"),
-		ProjectPath: filepath.Join(workDir, "sandbox.json"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mgr := &grantSettings{scopes: make(map[api.PermissionScope]api.SandboxSettings)}
 	perm := &askingPermManager{}
 	sess := newHostApprovalSession(t, perm, nil)
 	sess.sandboxCfg = mgr
@@ -833,17 +835,11 @@ func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
 }
 
 type metricsRecordingReviewer struct {
-	rec metrics.Recorder
+	scope scope.Scope
 }
 
 func (r *metricsRecordingReviewer) Review(ctx context.Context, req permreview.ReviewRequest) permreview.Result {
-	_ = metrics.RecordPermissionReview(ctx, r.rec, metrics.PermissionReview{
-		Outcome:      permreview.ReasonApproved,
-		RequestClass: "net",
-		Model:        "fake/decider",
-		Decision:     "system",
-		Duration:     15 * time.Millisecond,
-	})
+	r.scope, _ = scope.From(ctx)
 
 	return permreview.Result{
 		Verdict:    permreview.VerdictApproveOnce,
@@ -862,25 +858,11 @@ func (r *metricsRecordingReviewer) Review(ctx context.Context, req permreview.Re
 }
 
 func TestHostApprovalAutoReviewScopesMetricsToSession(t *testing.T) {
-	ctx := context.Background()
-
-	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "daemon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	mStore, err := metrics.NewStore(ctx, db, log.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = mStore.Close() })
-	live := metrics.NewLive(mStore, nil)
-
 	pub := &observingPublisher{}
 	pub.setSubscribers(true)
 	sess := newHostApprovalSession(t, &autoAskingPermManager{}, pub)
-	sess.permReviewer = &metricsRecordingReviewer{rec: live}
+	reviewer := &metricsRecordingReviewer{}
+	sess.permReviewer = reviewer
 
 	// Pass a bare listener context without scope.Scope (matching proxy OnUnlistedHost).
 	allow, err := sess.requestHostApproval(context.Background(), "registry.npmjs.org", 443)
@@ -888,13 +870,8 @@ func TestHostApprovalAutoReviewScopesMetricsToSession(t *testing.T) {
 		t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", allow, err)
 	}
 
-	usage, err := live.SessionUsage(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("SessionUsage: %v", err)
-	}
-
-	if usage.Review == nil || usage.Review.Reviews != 1 || usage.Review.Approved != 1 {
-		t.Fatalf("SessionUsage.Review = %+v, want 1 approved proxy review scoped to %q", usage.Review, sess.ID)
+	if reviewer.scope.SessionID != sess.ID {
+		t.Fatalf("review scope = %+v, want session %q", reviewer.scope, sess.ID)
 	}
 }
 

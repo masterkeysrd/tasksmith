@@ -14,7 +14,7 @@ import (
 
 type loadSkillTool struct {
 	skills      map[string]*warp.Skill
-	ws          *workspace.Workspace
+	ws          workspace.View
 	agentName   string
 	agent       *warp.Agent
 	deferredSet map[string]bool
@@ -22,7 +22,7 @@ type loadSkillTool struct {
 
 func newLoadSkillTool(
 	skills []warp.Skill,
-	ws *workspace.Workspace,
+	ws workspace.View,
 	agentName string,
 	agent *warp.Agent,
 	deferredTools []string,

@@ -59,7 +59,7 @@ func TestWaitForDaemonLockReleaseWaitsForHolder(t *testing.T) {
 	}
 
 	go func() {
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 		_ = sys.ReleaseLock(held)
 	}()
 
@@ -81,7 +81,7 @@ func TestWaitForDaemonLockReleaseTimesOut(t *testing.T) {
 		_ = sys.ReleaseLock(held)
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 
 	err = client.WaitForSocketLockRelease(ctx, sock)
@@ -128,15 +128,9 @@ func TestWaitForDaemonReadyIsBounded(t *testing.T) {
 		t.Fatalf("client.New: %v", err)
 	}
 
-	prev := client.SpawnWaitTimeout
-	client.SpawnWaitTimeout = 400 * time.Millisecond
-	t.Cleanup(func() {
-		client.SpawnWaitTimeout = prev
-	})
-
 	start := time.Now()
 
-	_, err = client.WaitForSocketHealthy(context.Background(), sock, nil, client.SpawnWaitTimeout, c.Health)
+	_, err = client.WaitForSocketHealthy(context.Background(), sock, nil, 60*time.Millisecond, c.Health)
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("WaitForSocketHealthy error = %v, want bounded deadline error", err)
 	}

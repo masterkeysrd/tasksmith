@@ -653,7 +653,7 @@ func slashCommandUserIntent(rawInvocation, description string) string {
 
 // mcpManifestLabel renders a manifest path for an error message, falling back
 // to a generic phrase when the definition has no path (embedded definitions).
-func mcpManifestLabel(ws *workspace.Workspace, path string) string {
+func mcpManifestLabel(ws workspace.View, path string) string {
 	if strings.TrimSpace(path) == "" {
 		return "the server manifest"
 	}
@@ -708,19 +708,6 @@ func (s *Session) resolveCommandModel(modelRefs []string) string {
 	}
 
 	return ""
-}
-
-func (s *Session) resolveSlashCommand(msg message.Message) (message.Message, error) {
-	exec, err := s.resolveCommandExecution(msg)
-	if err != nil {
-		return msg, err
-	}
-
-	if exec == nil {
-		return msg, nil
-	}
-
-	return exec.Message, nil
 }
 
 func (s *Session) generateTitle(userText string) {

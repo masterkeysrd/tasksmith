@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,14 +69,18 @@ func TestClaudeAccount(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cli := fakeVendorAuthCLI(t, "CLAUDE_CONFIG_DIR", fmt.Sprintf(`
-[ "$#" = 3 ] && [ "$1" = auth ] && [ "$2" = status ] && [ "$3" = --json ] || exit 99
-printf '%%s\n' '%s'
-printf '%%s\n' fixture-secret >&2
-exit %d
-`, tt.json, tt.code))
+			cli := vendorCommandFixture("CLAUDE_CONFIG_DIR")
+			output := func(cmd *exec.Cmd) ([]byte, error) {
+				checkVendorCommand(t, cli, cmd, []string{"auth", "status", "--json"})
 
-			account, ok, err := claudeAccount(t.Context(), cli)
+				if tt.code != 0 {
+					return []byte(tt.json), vendorExit(tt.code)
+				}
+
+				return []byte(tt.json), nil
+			}
+
+			account, ok, err := claudeAccountWithOutput(t.Context(), cli, output)
 			if account != tt.want || ok != (tt.want != "") || (err != nil) != tt.fail {
 				t.Fatalf(
 					"claudeAccount = (%q, %t, %v), want (%q, %t, fail=%t)",
@@ -124,28 +130,41 @@ func TestVendorAuthLoginCommands(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		profile string
-		args    string
-		login   func(context.Context, auth.VendorCLI) error
+		args    []string
+		command vendorLogin
 	}{
-		{"Claude", "CLAUDE_CONFIG_DIR", "auth login --claudeai", claudeLogin},
-		{"Copilot", "COPILOT_HOME", "--no-auto-update login --web-flow", copilotLogin},
+		{"Claude", "CLAUDE_CONFIG_DIR", []string{"auth", "login", "--claudeai"}, claudeLoginCommand},
+		{"Copilot", "COPILOT_HOME", []string{"--no-auto-update", "login", "--web-flow"}, copilotLoginCommand},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			command := fmt.Sprintf("[ \"$*\" = '%s' ] || exit 99\n", tt.args)
+			cli := vendorCommandFixture(tt.profile)
+			var result error
+			calls := 0
+			run := func(cmd *exec.Cmd) error {
+				calls++
+				checkVendorCommand(t, cli, cmd, tt.args)
 
-			cli := fakeVendorAuthCLI(t, tt.profile, command)
-			if err := tt.login(t.Context(), cli); err != nil {
+				return result
+			}
+
+			if err := tt.command.run(t.Context(), cli, run); err != nil {
 				t.Fatal(err)
 			}
 
-			failing := fakeVendorAuthCLI(t, tt.profile, command+"printf '%s' fixture-secret >&2; exit 1\n")
-			if err := tt.login(t.Context(), failing); err == nil || strings.Contains(err.Error(), "fixture-secret") {
+			result = errors.New("fixture-secret")
+
+			err := tt.command.run(t.Context(), cli, run)
+			if err == nil || strings.Contains(err.Error(), "fixture-secret") {
 				t.Fatalf("want redacted login error, got %v", err)
+			}
+
+			if calls != 2 {
+				t.Fatalf("ran %d commands, want 2", calls)
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
-			if err := tt.login(ctx, cli); !errors.Is(err, context.Canceled) {
+			if err := tt.command.login(ctx, cli); !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled login error = %v", err)
 			}
 		})
@@ -217,6 +236,32 @@ func TestCopilotAccountIdentity(t *testing.T) {
 				t.Fatal("auth error exposed vendor output")
 			}
 		})
+	}
+}
+
+type vendorExit int
+
+func (vendorExit) Error() string { return "fixture-secret" }
+
+func (e vendorExit) ExitCode() int { return int(e) }
+
+func vendorCommandFixture(profile string) auth.VendorCLI {
+	return auth.VendorCLI{
+		Executable: "./fixture-vendor",
+		WorkDir:    "fixture-work",
+		ProfileDir: "fixture-profile",
+		Env:        []string{profile + "=fixture-profile"},
+	}
+}
+
+func checkVendorCommand(t *testing.T, cli auth.VendorCLI, cmd *exec.Cmd, args []string) {
+	t.Helper()
+
+	if cmd.Path != cli.Executable ||
+		cmd.Dir != cli.WorkDir ||
+		!slices.Equal(cmd.Env, cli.Env) ||
+		!slices.Equal(cmd.Args, append([]string{cli.Executable}, args...)) {
+		t.Fatalf("unexpected command: %q, dir %q, env %q", cmd.Args, cmd.Dir, cmd.Env)
 	}
 }
 

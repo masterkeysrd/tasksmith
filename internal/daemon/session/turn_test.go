@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/loom/llm"
-	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
@@ -46,7 +44,8 @@ func turnEntries(t *testing.T, s *Session) []timeline.Entry {
 }
 
 func TestFinishTurnWritesSummaryEntry(t *testing.T) {
-	_, _, _, pub, mgr := setupTestEnv(t, nil)
+	mgr := stateCoordinator(t)
+	pub := mgr.cfg.Publisher.(*testPublisher)
 
 	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "turns"})
 	if err != nil {
@@ -98,7 +97,7 @@ func TestFinishTurnWritesSummaryEntry(t *testing.T) {
 }
 
 func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
-	_, _, _, _, mgr := setupTestEnv(t, nil)
+	mgr := stateCoordinator(t)
 
 	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "short"})
 	if err != nil {
@@ -130,12 +129,11 @@ func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
 func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 	ctx := context.Background()
 
-	prov := &fakeProvider{
-		handler: func(context.Context, *llm.Request) ([]string, string, error) {
-			return nil, "", fmt.Errorf("antigravity: acquire token: %w", context.Canceled)
-		},
+	mgr := stateCoordinator(t)
+	pub := mgr.cfg.Publisher.(*testPublisher)
+	mgr.cfg.Harness = streamHarness{
+		run: func(context.Context) error { return fmt.Errorf("antigravity: acquire token: %w", context.Canceled) },
 	}
-	_, _, _, pub, mgr := setupTestEnv(t, prov)
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "upstream-canceled"})
 	if err != nil {
@@ -203,15 +201,9 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 	ctx := context.Background()
 
 	streamStarted := make(chan struct{})
-	prov := &fakeProvider{
-		chunkHandler: func(turnCtx context.Context, req *llm.Request) ([]message.AssistantChunk, error) {
-			close(streamStarted)
-			<-turnCtx.Done()
-
-			return nil, turnCtx.Err()
-		},
-	}
-	_, _, _, pub, mgr := setupTestEnv(t, prov)
+	mgr := stateCoordinator(t)
+	pub := mgr.cfg.Publisher.(*testPublisher)
+	mgr.cfg.Harness = cancellationHarness{started: streamStarted}
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "user-cancel"})
 	if err != nil {
@@ -260,8 +252,8 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 }
 
 func TestThoughtPreview(t *testing.T) {
-	_, ws, _, pub, mgr := setupTestEnv(t, nil)
-	defer closeTestResource(t, mgr)
+	ws := newStateWorkspace()
+	pub := &testPublisher{}
 
 	newChild := func() *Session {
 		return &Session{

@@ -64,6 +64,7 @@ type Config struct {
 	Title    string
 	ParentID string
 	WorkDir  string
+	Root     string
 	Parent   *Session
 	// CommandDelegated marks a child session spawned for a user-invoked
 	// delegated slash command rather than an autonomous invoke_agent subagent.
@@ -80,7 +81,7 @@ type Config struct {
 	Tasks              tasks.Store
 	Harness            harness.Harness
 	MediaStore         MediaStore
-	Workspace          *workspace.Workspace
+	Workspace          workspace.View
 	Gateway            func() gateway.Gateway
 	Catalog            func() ModelCatalog
 	Permissions        permissions.Manager
@@ -170,15 +171,18 @@ func (c *Config) applyDefaults() error {
 }
 
 func initSession(ctx context.Context, sess *Session, cfg Config) error {
-	dir, err := SessionDir(cfg.Workspace.RootDir(), sess.ID)
-	if err != nil {
-		return err
+	if cfg.Root == "" {
+		dir, err := SessionDir(cfg.Workspace.RootDir(), sess.ID)
+		if err != nil {
+			return err
+		}
+		cfg.Root = dir
 	}
 	sess.State = NewState()
 	sess.lastAccess = time.Now()
 	sess.permRoot = cfg.Permissions
 	sess.sandboxCfg = cfg.SandboxSettings
-	sess.Root = dir
+	sess.Root = cfg.Root
 	sess.workspace = cfg.Workspace
 	sess.gateway = cfg.Gateway
 	sess.catalog = cfg.Catalog
@@ -367,6 +371,10 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 }
 
 func (s *Session) finishOpen(ctx context.Context) (*Session, error) {
+	if s.externallyManagedHarness {
+		return s, nil
+	}
+
 	if err := s.configureHarness(ctx); err != nil && s.Tools == nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -422,21 +430,23 @@ type Session struct {
 	autoAllowBash      bool
 	excludedCommands   []string
 
-	Root        string          `json:"-"` // Path to <WorkspaceDir>/sessions/<id>
-	Sandbox     sandbox.Sandbox `json:"-"`
-	sbxPolicy   sandbox.FilesystemPolicy
-	sbxNetwork  sandbox.NetworkPolicy
-	Timeline    timeline.Timeline `json:"-"`
-	Journal     journal.Journal   `json:"-"`
-	Tools       tools.Container   `json:"-"`
-	Tasks       tasks.Store       `json:"-"`
-	Harness     harness.Harness   `json:"-"`
-	Std         *std.Std          `json:"-"`
-	FileIndex   *std.FileIndex    `json:"-"`
-	mediaStore  MediaStore
-	attachments *harness.AttachmentResolver
-	spiller     tools.Spiller `json:"-"`
-	harnessErr  error
+	Root                     string          `json:"-"` // Path to <WorkspaceDir>/sessions/<id>
+	Sandbox                  sandbox.Sandbox `json:"-"`
+	sandboxFloor             func() sandbox.FilesystemPolicy
+	sbxPolicy                sandbox.FilesystemPolicy
+	sbxNetwork               sandbox.NetworkPolicy
+	Timeline                 timeline.Timeline `json:"-"`
+	Journal                  journal.Journal   `json:"-"`
+	Tools                    tools.Container   `json:"-"`
+	Tasks                    tasks.Store       `json:"-"`
+	Harness                  harness.Harness   `json:"-"`
+	Std                      *std.Std          `json:"-"`
+	FileIndex                *std.FileIndex    `json:"-"`
+	mediaStore               MediaStore
+	attachments              *harness.AttachmentResolver
+	spiller                  tools.Spiller `json:"-"`
+	externallyManagedHarness bool
+	harnessErr               error
 
 	// turnIDs and turnStart track the turn in progress: the user messages that
 	// started it and when the first of them was recorded. Guarded by the
@@ -448,7 +458,7 @@ type Session struct {
 	// refresh and the rate-limit refresh cannot publish duplicate events.
 	quotaInFlight atomic.Bool
 
-	workspace *workspace.Workspace   `json:"-"`
+	workspace workspace.View         `json:"-"`
 	gateway   func() gateway.Gateway `json:"-"`
 	catalog   func() ModelCatalog    `json:"-"`
 	metrics   metrics.Service        `json:"-"`
@@ -486,46 +496,48 @@ func (s *Session) Clone() *Session {
 	cpConfig.Thinking = ptr.Clone(s.Config.Thinking)
 
 	cp := &Session{
-		ID:                 s.ID,
-		Title:              s.Title,
-		Config:             cpConfig,
-		ParentID:           s.ParentID,
-		ForkedFrom:         s.ForkedFrom,
-		WorkDir:            s.WorkDir,
-		parent:             s.parent,
-		children:           slices.Clone(s.children),
-		commandDelegated:   s.commandDelegated,
-		db:                 s.db,
-		Diagnostics:        slices.Clone(s.Diagnostics),
-		sandboxDiagnostics: slices.Clone(s.sandboxDiagnostics),
-		CreatedAt:          s.CreatedAt,
-		UpdatedAt:          s.UpdatedAt,
-		Permissions:        s.Permissions.Clone(),
-		PermManager:        s.PermManager,
-		permRoot:           s.permRoot,
-		sandboxCfg:         s.sandboxCfg,
-		Root:               s.Root,
-		Sandbox:            s.Sandbox,
-		sbxPolicy:          s.sbxPolicy,
-		sbxNetwork:         s.sbxNetwork,
-		Timeline:           s.Timeline,
-		Journal:            s.Journal,
-		Tools:              s.Tools,
-		Tasks:              s.Tasks,
-		Harness:            s.Harness,
-		Std:                s.Std,
-		mediaStore:         s.mediaStore,
-		spiller:            s.spiller,
-		workspace:          s.workspace,
-		gateway:            s.gateway,
-		catalog:            s.catalog,
-		metrics:            s.metrics,
-		reloadLock:         s.reloadLock,
-		publisher:          s.publisher,
-		logger:             s.logger,
-		bgCtx:              s.bgCtx,
-		wg:                 s.wg,
-		onUpdate:           s.onUpdate,
+		ID:                       s.ID,
+		Title:                    s.Title,
+		Config:                   cpConfig,
+		ParentID:                 s.ParentID,
+		ForkedFrom:               s.ForkedFrom,
+		WorkDir:                  s.WorkDir,
+		parent:                   s.parent,
+		children:                 slices.Clone(s.children),
+		commandDelegated:         s.commandDelegated,
+		db:                       s.db,
+		Diagnostics:              slices.Clone(s.Diagnostics),
+		sandboxDiagnostics:       slices.Clone(s.sandboxDiagnostics),
+		CreatedAt:                s.CreatedAt,
+		UpdatedAt:                s.UpdatedAt,
+		Permissions:              s.Permissions.Clone(),
+		PermManager:              s.PermManager,
+		permRoot:                 s.permRoot,
+		sandboxCfg:               s.sandboxCfg,
+		Root:                     s.Root,
+		Sandbox:                  s.Sandbox,
+		sandboxFloor:             s.sandboxFloor,
+		externallyManagedHarness: s.externallyManagedHarness,
+		sbxPolicy:                s.sbxPolicy,
+		sbxNetwork:               s.sbxNetwork,
+		Timeline:                 s.Timeline,
+		Journal:                  s.Journal,
+		Tools:                    s.Tools,
+		Tasks:                    s.Tasks,
+		Harness:                  s.Harness,
+		Std:                      s.Std,
+		mediaStore:               s.mediaStore,
+		spiller:                  s.spiller,
+		workspace:                s.workspace,
+		gateway:                  s.gateway,
+		catalog:                  s.catalog,
+		metrics:                  s.metrics,
+		reloadLock:               s.reloadLock,
+		publisher:                s.publisher,
+		logger:                   s.logger,
+		bgCtx:                    s.bgCtx,
+		wg:                       s.wg,
+		onUpdate:                 s.onUpdate,
 	}
 	if s.State != nil {
 		cp.State = s.State.Clone()
@@ -654,10 +666,6 @@ func (s *Session) sandboxSnapshot() sandbox.Sandbox {
 // readOnly policy blocks all side effects while the session still runs in
 // `default` mode.
 func (s *Session) effectiveReadOnlyPolicy(parentReadOnly bool) bool {
-	if s.workspace == nil {
-		return false
-	}
-
 	if s.workspace.IsRestricted() {
 		return true
 	}
@@ -836,35 +844,42 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		sandboxEff = &eff
 	}
 
-	mode := sandbox.ResolveMode(s.Config.Sandbox)
+	s.sandboxFloor = func() sandbox.FilesystemPolicy { return sandboxFilesystemPolicy(s.WorkDir) }
 
-	var parentSandbox sandbox.Sandbox
-	if s.parent != nil {
-		parentSandbox = s.parent.sandboxSnapshot()
+	if cfg.Sandbox != nil && cfg.Harness != nil {
+		floor := cfg.Sandbox.Filesystem()
+		s.sandboxFloor = floor.Clone
 	}
+	sbPolicy := s.sandboxFloor()
 
-	if parentSandbox != nil {
-		// A subagent inherits its parent's enforced isolation backend.
-		mode = parentSandbox.Mode()
-	} else if sandboxEff != nil {
-		// A top-level session resolves its backend through the workspace's
-		// sandbox.json settings: the request still wins, then the configured
-		// default, and failIfUnavailable turns native-unavailable into a hard
-		// session-creation error instead of a silent local fallback.
-		resolved, err := sandboxEff.ResolveMode(s.Config.Sandbox)
-		if err != nil {
-			return err
-		}
-		mode = resolved
-	}
-
-	sbPolicy := sandboxFilesystemPolicy(s.WorkDir)
 	if sandboxEff != nil {
 		sbPolicy = sandboxEff.Overlay(sbPolicy)
 	}
 
 	s.Sandbox = cfg.Sandbox
 	if s.Sandbox == nil {
+		mode := sandbox.ResolveMode(s.Config.Sandbox)
+
+		var parentSandbox sandbox.Sandbox
+		if s.parent != nil {
+			parentSandbox = s.parent.sandboxSnapshot()
+		}
+
+		if parentSandbox != nil {
+			// A subagent inherits its parent's enforced isolation backend.
+			mode = parentSandbox.Mode()
+		} else if sandboxEff != nil {
+			// A top-level session resolves its backend through the workspace's
+			// sandbox.json settings: the request still wins, then the configured
+			// default, and failIfUnavailable turns native-unavailable into a hard
+			// session-creation error instead of a silent local fallback.
+			resolved, err := sandboxEff.ResolveMode(s.Config.Sandbox)
+			if err != nil {
+				return err
+			}
+			mode = resolved
+		}
+
 		sb, err := sandbox.New(sandbox.Config{
 			ID:               s.ID,
 			WorkDir:          s.WorkDir,
@@ -896,6 +911,28 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		})
 	}
 
+	if s.parent != nil {
+		s.PermManager = s.parent.PermManager.ForSubagent()
+	} else {
+		s.PermManager = s.permRoot.Attach(s.Config.Mode, s.Permissions, func(p api.Permissions) error {
+			s.Lock()
+			s.Permissions = p.Clone()
+			s.Unlock()
+
+			return s.checkpoint(s.bgCtx)
+		})
+		s.PermManager.SetWorkspace(s.workspace)
+	}
+	s.PermManager.SetPlansDir(s.plansDir())
+	s.pushRuntimePolicy()
+
+	if cfg.Harness != nil {
+		s.externallyManagedHarness = true
+		s.Harness = cfg.Harness
+
+		return nil
+	}
+
 	stdInst, err := std.New(std.Config{
 		Sandbox: s.Sandbox,
 		Tracker: s.Journal,
@@ -912,21 +949,6 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 	}
 	s.spiller = sp
 
-	if s.parent != nil && s.parent.PermManager != nil {
-		s.PermManager = s.parent.PermManager.ForSubagent()
-	} else {
-		s.PermManager = s.permRoot.Attach(s.Config.Mode, s.Permissions, func(p api.Permissions) error {
-			s.Lock()
-			s.Permissions = p.Clone()
-			s.Unlock()
-
-			return s.checkpoint(s.bgCtx)
-		})
-		s.PermManager.SetWorkspace(s.workspace)
-	}
-	s.PermManager.SetPlansDir(s.plansDir())
-	s.pushRuntimePolicy()
-
 	s.permReviewer = permreview.New(permreview.Deps{
 		Permissions: s.PermManager,
 		Workspace:   s.workspace,
@@ -937,24 +959,21 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		Logger:      s.logger,
 	})
 
-	s.Harness = cfg.Harness
-	if s.Harness == nil {
-		h, err := harness.New(harness.Config{
-			ID:          s.ID,
-			DB:          cfg.DB,
-			Bash:        commandBashRunner{session: s},
-			Spiller:     s.spiller,
-			Permissions: s.PermManager,
-			Queue:       s,
-			Logger:      s.logger,
-			Metrics:     s.metrics,
-			Reviewer:    s.permReviewer,
-		})
-		if err != nil {
-			return fmt.Errorf("session: initialize harness: %w", err)
-		}
-		s.Harness = h
+	h, err := harness.New(harness.Config{
+		ID:          s.ID,
+		DB:          cfg.DB,
+		Bash:        commandBashRunner{session: s},
+		Spiller:     s.spiller,
+		Permissions: s.PermManager,
+		Queue:       s,
+		Logger:      s.logger,
+		Metrics:     s.metrics,
+		Reviewer:    s.permReviewer,
+	})
+	if err != nil {
+		return fmt.Errorf("session: initialize harness: %w", err)
 	}
+	s.Harness = h
 
 	return nil
 }
@@ -1038,7 +1057,7 @@ func (s *Session) refreshSandboxPolicy(_ context.Context) {
 	if sbx == nil {
 		return
 	}
-	policy := sandboxFilesystemPolicy(workDir)
+	policy := s.sandboxFloor()
 	var eff *sandboxcfg.Effective
 
 	if cfgMgr != nil {
@@ -1342,7 +1361,7 @@ func (s *Session) IsCommandDelegated() bool {
 }
 
 // Workspace returns the workspace configuration snapshot bound to this session.
-func (s *Session) Workspace() *workspace.Workspace {
+func (s *Session) Workspace() workspace.View {
 	return s.workspace
 }
 
@@ -1475,13 +1494,13 @@ func (s *Session) GetFileIndex() (*std.FileIndex, error) {
 	}
 
 	if s.FileIndex != nil {
-		s.FileIndex.SetAllowExec(s.workspace != nil && !s.workspace.IsRestricted())
+		s.FileIndex.SetAllowExec(!s.workspace.IsRestricted())
 		return s.FileIndex, nil
 	}
 
 	idx, err := std.NewFileIndex(std.FileIndexOptions{
 		Std:       s.Std,
-		AllowExec: s.workspace != nil && !s.workspace.IsRestricted(),
+		AllowExec: !s.workspace.IsRestricted(),
 		Lifecycle: s.bgCtx,
 	})
 	if err != nil {
@@ -1538,15 +1557,17 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	config.Model = cmp.Or(s.turnOverride, config.Model)
 	s.Unlock()
 
-	if sbx != nil && s.workspace != nil {
-		sbx.SetEnv(s.workspace.SubprocessEnv())
-		sbx.SetFilesystemPolicy(policy)
+	sbx.SetEnv(s.workspace.SubprocessEnv())
+	sbx.SetFilesystemPolicy(policy)
 
-		if err := sbx.SetNetworkPolicy(network); err != nil {
-			s.logger.Warn("session: re-apply network policy failed",
-				log.String("session", s.ID), log.String("error", err.Error()))
-		}
-		s.applyReadOnlyPolicy()
+	if err := sbx.SetNetworkPolicy(network); err != nil {
+		s.logger.Warn("session: re-apply network policy failed",
+			log.String("session", s.ID), log.String("error", err.Error()))
+	}
+	s.applyReadOnlyPolicy()
+
+	if s.externallyManagedHarness {
+		return nil
 	}
 
 	agentName := config.Agent
@@ -1590,45 +1611,43 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 	// ceiling unconditionally so that stale policies from a previously active
 	// agent cannot leak across agent changes when ResolveAgent fails or returns
 	// no agent.
-	if s.PermManager != nil {
-		var agentPolicies *warp.Policies
-		var hasDeferred bool
-		var hasConditionalRules bool
-		var hasMCPResources bool
+	var agentPolicies *warp.Policies
+	var hasDeferred bool
+	var hasConditionalRules bool
+	var hasMCPResources bool
 
-		if resolved != nil {
-			agentPolicies = resolved.Agent.Spec.Policies
-			if partition := cat.PartitionAgentTools(resolved); len(partition.Deferred) > 0 {
-				hasDeferred = true
-			}
-			hasConditionalRules = cat.HasConditionalRules(resolved)
-			hasMCPResources = cat.HasAllowedMCPResources()
+	if resolved != nil {
+		agentPolicies = resolved.Agent.Spec.Policies
+		if partition := cat.PartitionAgentTools(resolved); len(partition.Deferred) > 0 {
+			hasDeferred = true
 		}
-		// When deferred tools exist, tool_search is auto-activated as an eager
-		// tool, and when conditional rules exist, load_rule is auto-activated as
-		// an eager tool. Ensure the agent's policy ceiling permits each so the
-		// permission gate allows them when the agent restricts tools via include.
-		if agentPolicies != nil && agentPolicies.Tools != nil && len(agentPolicies.Tools.Include) > 0 {
-			var sysTools []string
-			if hasDeferred {
-				sysTools = append(sysTools, builtin.ToolToolSearch)
-			}
-
-			if hasConditionalRules {
-				sysTools = append(sysTools, builtin.ToolLoadRule)
-			}
-			// read_mcp_resource is likewise activated by the catalog once a server
-			// offers a readable resource, which no agent author anticipated.
-			if hasMCPResources {
-				sysTools = append(sysTools, builtin.ToolReadMCPResource)
-			}
-
-			if len(sysTools) > 0 {
-				agentPolicies = ensureSystemToolsAllowed(agentPolicies, sysTools...)
-			}
-		}
-		s.PermManager.SetAgentPolicies(agentPolicies)
+		hasConditionalRules = cat.HasConditionalRules(resolved)
+		hasMCPResources = cat.HasAllowedMCPResources()
 	}
+	// When deferred tools exist, tool_search is auto-activated as an eager
+	// tool, and when conditional rules exist, load_rule is auto-activated as
+	// an eager tool. Ensure the agent's policy ceiling permits each so the
+	// permission gate allows them when the agent restricts tools via include.
+	if agentPolicies != nil && agentPolicies.Tools != nil && len(agentPolicies.Tools.Include) > 0 {
+		var sysTools []string
+		if hasDeferred {
+			sysTools = append(sysTools, builtin.ToolToolSearch)
+		}
+
+		if hasConditionalRules {
+			sysTools = append(sysTools, builtin.ToolLoadRule)
+		}
+		// read_mcp_resource is likewise activated by the catalog once a server
+		// offers a readable resource, which no agent author anticipated.
+		if hasMCPResources {
+			sysTools = append(sysTools, builtin.ToolReadMCPResource)
+		}
+
+		if len(sysTools) > 0 {
+			agentPolicies = ensureSystemToolsAllowed(agentPolicies, sysTools...)
+		}
+	}
+	s.PermManager.SetAgentPolicies(agentPolicies)
 
 	attachmentResolver, err := harness.NewAttachmentResolver(harness.AttachmentResolverConfig{
 		AgentName:        agentName,

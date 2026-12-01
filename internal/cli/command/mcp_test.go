@@ -2911,6 +2911,8 @@ func TestMCPAuthCommandOpensTheAuthScreen(t *testing.T) {
 	// The flow starts when its screen renders, so mounting the slot is part of
 	// running the command the way the app does.
 	env := mcpMountActiveSlot(t, st)
+	defer env.SendKey(key.Key{Code: key.KeyEscape})
+
 	if _, ok := waitForRender(t, env, "Authenticating with sentry…"); !ok {
 		t.Fatalf("expected the authorization screen, got:\n%s", env.DumpText())
 	}
@@ -3797,6 +3799,7 @@ func TestMCPAuthScreenShowsTheURLAndThePasteField(t *testing.T) {
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
 	})
+	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
 	out, ok := waitForRender(t, env,
 		"Authenticating with sentry…",
@@ -3852,6 +3855,7 @@ func TestMCPAuthScreenCopyPutsTheURLOnTheClipboard(t *testing.T) {
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
 	})
+	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
 	copied := mcpStubClipboard(t, env)
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
@@ -3881,6 +3885,7 @@ func TestMCPAuthScreenTypesCIntoEmptyField(t *testing.T) {
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
 	})
+	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
 	copied := mcpStubClipboard(t, env)
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
@@ -4010,6 +4015,8 @@ func TestMCPAuthScreenEnterWithoutAPasteDoesNothing(t *testing.T) {
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
 	})
+	defer env.SendKey(key.Key{Code: key.KeyEscape})
+
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the paste field never appeared:\n%s", env.DumpText())
 	}

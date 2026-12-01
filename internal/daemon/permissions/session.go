@@ -36,7 +36,7 @@ type SessionManager interface {
 	// RuntimePolicy returns the live sandbox posture, or nil when unset.
 	RuntimePolicy() *RuntimePolicy
 	// SetWorkspace binds permission and restriction checks to ws.
-	SetWorkspace(ws *workspace.Workspace)
+	SetWorkspace(ws workspace.View)
 	ForSubagent() SessionManager
 	AddAllow(rule string) error
 	AddDeny(rule string) error
@@ -62,7 +62,7 @@ type sessionState struct {
 	mutationMu  sync.Mutex
 	mu          sync.RWMutex
 	manager     Manager
-	ws          *workspace.Workspace
+	ws          workspace.View
 	plansDir    string
 	mode        api.PermissionMode
 	permissions api.Permissions
@@ -231,13 +231,13 @@ func (s *sessionManager) RuntimePolicy() *RuntimePolicy {
 }
 
 // SetWorkspace binds permission and restriction checks to ws.
-func (s *sessionManager) SetWorkspace(ws *workspace.Workspace) {
+func (s *sessionManager) SetWorkspace(ws workspace.View) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ws = ws
 }
 
-func (s *sessionState) workspace() *workspace.Workspace {
+func (s *sessionState) workspace() workspace.View {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -621,7 +621,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 func EvaluatePolicy(
 	plan *tools.Plan,
 	wsPolicies, agentPolicies *warp.Policies,
-	ws *workspace.Workspace,
+	ws workspace.View,
 ) warp.ToolPolicyAction {
 	return evaluatePolicy(plan, wsPolicies, agentPolicies, ws)
 }
@@ -629,7 +629,7 @@ func EvaluatePolicy(
 func evaluatePolicy(
 	plan *tools.Plan,
 	wsPolicies, agentPolicies *warp.Policies,
-	ws *workspace.Workspace,
+	ws workspace.View,
 ) warp.ToolPolicyAction {
 	var wsTool *warp.Tool
 

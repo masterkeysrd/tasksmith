@@ -112,6 +112,19 @@ func TestInspect_ValidationAndNone(t *testing.T) {
 	}
 }
 
+func TestInspectExplicitGitDirectory(t *testing.T) {
+	repo := evalTempDir(t)
+	initNormalRepo(t, repo, "main")
+	work := evalTempDir(t)
+	t.Setenv("GIT_DIR", filepath.Join(repo, ".git"))
+	t.Setenv("GIT_WORK_TREE", work)
+
+	info, err := Inspect(t.Context(), work)
+	if err != nil || info.Type != RepoTypeNormal || info.CommonDir != filepath.Join(repo, ".git") {
+		t.Fatalf("Inspect with explicit GIT_DIR = %+v, %v", info, err)
+	}
+}
+
 func TestInspect_GitUnavailable(t *testing.T) {
 	t.Setenv("PATH", "")
 

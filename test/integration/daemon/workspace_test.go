@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/integration/driver"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
+	"github.com/masterkeysrd/warp"
 )
 
 func TestSubdirectorySharesCanonicalWorkspaceRuntime(t *testing.T) {
@@ -1714,5 +1716,191 @@ func checkClose(t *testing.T, closer io.Closer) {
 
 	if err := closer.Close(); err != nil {
 		t.Errorf("close %T: %v", closer, err)
+	}
+}
+
+func TestPresetInstallationPreservesAliasOwners(t *testing.T) {
+	for _, installer := range []string{"setup", "providers"} {
+		for _, scenario := range []string{"fresh", "workspace", "user"} {
+			t.Run(installer+"/"+scenario, func(t *testing.T) {
+				d := driver.New(t, testEnv)
+				cli := d.Daemon().Client()
+				dir := cli.CWD()
+				ctx := t.Context()
+				scope := "workspace"
+				var ownerPath string
+				var before []byte
+				wantSkipped := map[string]api.SkippedPresetAlias{}
+
+				if scenario != "fresh" {
+					const ownerManifest = `apiVersion: warp/v1alpha1
+kind: ModelProvider
+metadata:
+  name: existing
+spec:
+  type: openai
+  auth:
+    type: none
+  models:
+    - id: existing-model
+      name: existing-model
+      aliases: [smart]
+`
+					var err error
+
+					ownerPath, err = xdg.SubConfigDir("agents", "providers", "existing.provider.yaml")
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					if err := os.MkdirAll(filepath.Dir(ownerPath), 0o755); err != nil {
+						t.Fatal(err)
+					}
+
+					before = []byte(ownerManifest)
+					if err := os.WriteFile(ownerPath, before, 0o644); err != nil {
+						t.Fatal(err)
+					}
+					wantSkipped["@smart"] = api.SkippedPresetAlias{
+						Alias:   "@smart",
+						ModelID: "openai/gpt-6.2-sol",
+						Owner:   "existing/existing-model",
+					}
+				}
+
+				if scenario == "workspace" {
+					const ws = `---
+apiVersion: warp/v1alpha1
+kind: Workspace
+metadata:
+  name: test
+spec:
+  projects: ['.']
+  modelAliases:
+    fast: existing/existing-model
+---
+`
+					if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(ws), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					wantSkipped["@fast"] = api.SkippedPresetAlias{
+						Alias:             "@fast",
+						ModelID:           "openai/gpt-6-luna",
+						Owner:             "existing/existing-model",
+						WorkspaceOverride: true,
+					}
+				}
+
+				if scenario == "user" {
+					scope = "user"
+					d.Env().Workspace().WithProvider("existing", "apiVersion: warp/v1alpha1\nkind: ModelProvider\n"+
+						"metadata:\n  name: existing\nspec:\n  type: openai\n  enabled: false\n")
+				}
+
+				var skipped []api.SkippedPresetAlias
+
+				if installer == "setup" {
+					result, err := cli.InitWorkspaceWithResult(
+						ctx,
+						api.InitWorkspaceRequest{CWD: dir, Scope: scope, Provider: "openai"},
+					)
+					if err != nil {
+						t.Fatal(err)
+					}
+					skipped = result.SkippedPresetAliases
+				} else {
+					result, err := cli.CreateProvider(ctx, api.CreateProviderRequest{Scope: scope, Name: "openai"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					skipped = result.SkippedPresetAliases
+				}
+
+				if len(skipped) != len(wantSkipped) {
+					t.Fatalf("skipped = %+v, want %+v", skipped, wantSkipped)
+				}
+
+				for _, warning := range skipped {
+					if warning != wantSkipped[warning.Alias] {
+						t.Errorf("unexpected warning: %+v", warning)
+					}
+				}
+
+				providers, err := cli.ListWorkspaceProviders(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				index := slices.IndexFunc(providers, func(p api.WorkspaceProvider) bool { return p.Name == "openai" })
+				if index < 0 {
+					t.Fatal("missing installed openai provider")
+				}
+				installed := providers[index]
+
+				presets := workspace.Presets()
+
+				index = slices.IndexFunc(presets, func(p *warp.ModelProvider) bool {
+					return p.Metadata.Name == "openai"
+				})
+				if index < 0 {
+					t.Fatal("missing openai preset")
+				}
+				preset := presets[index]
+
+				if len(installed.Models) != len(preset.Spec.Models) {
+					t.Fatalf("installed provider = %+v; want all preset models", installed)
+				}
+
+				for i, model := range installed.Models {
+					original := preset.Spec.Models[i]
+
+					want := slices.DeleteFunc(slices.Clone(original.Aliases), func(alias string) bool {
+						_, skip := wantSkipped["@"+alias]
+						return skip
+					})
+					if model.ID != original.ID || !slices.Equal(model.Aliases, want) {
+						t.Errorf("installed model = %+v; want ID %q with aliases %v", model, original.ID, want)
+					}
+				}
+
+				if ownerPath != "" {
+					after, err := os.ReadFile(ownerPath)
+					if err != nil || !bytes.Equal(after, before) {
+						t.Fatalf("existing provider manifest changed: %v", err)
+					}
+				}
+
+				if scenario == "workspace" {
+					assignments, err := cli.ListAliasAssignments(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					for _, alias := range []string{"smart", "fast"} {
+						if !slices.ContainsFunc(assignments, func(a api.AliasAssignment) bool {
+							return a.Alias == alias && a.Provider == "existing" && a.Model == "existing-model" &&
+								!a.Duplicate &&
+								a.WorkspaceDefault == (alias == "fast")
+						}) {
+							t.Errorf("alias %q lost its owner: %+v", alias, assignments)
+						}
+					}
+
+					models, err := cli.ListModels(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					for _, id := range []string{"existing/existing-model", "openai/gpt-6.2-sol"} {
+						if !slices.ContainsFunc(
+							models,
+							func(m api.Model) bool { return m.ID == id && m.Capabilities.SupportsCompletion() },
+						) {
+							t.Errorf("model %q is not selectable by ID", id)
+						}
+					}
+				}
+			})
+		}
 	}
 }

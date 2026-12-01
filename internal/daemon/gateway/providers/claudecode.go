@@ -22,7 +22,7 @@ var claudeCodeOAuth = auth.NewCLISessionStore(auth.CLISessionConfig[*loomclaudec
 	Provider: ClaudeCodeName,
 	Label:    "Continue with Claude",
 	NewCLI:   newClaudeCLI,
-	Login:    claudeLogin,
+	Login:    claudeLoginCommand.login,
 	Account:  claudeAccount,
 	Logout:   claudeLogout,
 	Build:    newClaudeBackend,
@@ -68,16 +68,33 @@ func (s claudeAuthStatus) subscription() bool {
 	return s.LoggedIn != nil && *s.LoggedIn && s.AuthMethod == "claude.ai" && s.APIProvider == "firstParty"
 }
 
-func claudeLogin(ctx context.Context, cli auth.VendorCLI) error {
-	if err := cli.Command(ctx, "auth", "login", "--claudeai").Run(); err != nil {
-		return auth.VendorAuthError(ctx, "Claude Code", "login")
+type vendorLogin struct {
+	name string
+	args []string
+}
+
+var claudeLoginCommand = vendorLogin{"Claude Code", []string{"auth", "login", "--claudeai"}}
+
+func (login vendorLogin) login(ctx context.Context, cli auth.VendorCLI) error {
+	return login.run(ctx, cli, (*exec.Cmd).Run)
+}
+
+func (login vendorLogin) run(ctx context.Context, cli auth.VendorCLI, run func(*exec.Cmd) error) error {
+	if err := run(cli.Command(ctx, login.args...)); err != nil {
+		return auth.VendorAuthError(ctx, login.name, "login")
 	}
 
 	return nil
 }
 
 func claudeAccount(ctx context.Context, cli auth.VendorCLI) (string, bool, error) {
-	status, err := readClaudeAuthStatus(ctx, cli)
+	return claudeAccountWithOutput(ctx, cli, (*exec.Cmd).Output)
+}
+
+func claudeAccountWithOutput(
+	ctx context.Context, cli auth.VendorCLI, output func(*exec.Cmd) ([]byte, error),
+) (string, bool, error) {
+	status, err := readClaudeAuthStatus(ctx, cli, output)
 	if err != nil || !status.subscription() {
 		return "", false, err
 	}
@@ -92,7 +109,7 @@ func claudeAccount(ctx context.Context, cli auth.VendorCLI) (string, bool, error
 }
 
 func claudeLogout(ctx context.Context, cli auth.VendorCLI) (bool, error) {
-	status, err := readClaudeAuthStatus(ctx, cli)
+	status, err := readClaudeAuthStatus(ctx, cli, (*exec.Cmd).Output)
 	if err != nil || !status.subscription() {
 		return false, err
 	}
@@ -104,10 +121,12 @@ func claudeLogout(ctx context.Context, cli auth.VendorCLI) (bool, error) {
 	return true, nil
 }
 
-func readClaudeAuthStatus(ctx context.Context, cli auth.VendorCLI) (claudeAuthStatus, error) {
-	output, err := cli.Command(ctx, "auth", "status", "--json").Output()
+func readClaudeAuthStatus(
+	ctx context.Context, cli auth.VendorCLI, run func(*exec.Cmd) ([]byte, error),
+) (claudeAuthStatus, error) {
+	output, err := run(cli.Command(ctx, "auth", "status", "--json"))
 	if err != nil {
-		var exit *exec.ExitError
+		var exit interface{ ExitCode() int }
 		if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			return claudeAuthStatus{}, auth.VendorAuthError(ctx, "Claude Code", "auth status")
 		}

@@ -30,7 +30,7 @@ type AttachmentMedia interface {
 // AttachmentResolverConfig configures a unified [AttachmentResolver] for user messages.
 type AttachmentResolverConfig struct {
 	AgentName        string
-	Workspace        *workspace.Workspace
+	Workspace        workspace.View
 	Tools            tools.Container
 	Rules            *RuleMatcher
 	Std              *std.Std
@@ -69,7 +69,7 @@ func (c AttachmentResolverConfig) Validate() error {
 // suggestions into a single <system_reminders> block.
 type AttachmentResolver struct {
 	agentName        string
-	workspace        *workspace.Workspace
+	workspace        workspace.View
 	tools            tools.Container
 	rules            *RuleMatcher
 	std              *std.Std

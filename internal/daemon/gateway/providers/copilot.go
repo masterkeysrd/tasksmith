@@ -84,12 +84,10 @@ func copilotLoginCompatible(ctx context.Context, cli auth.VendorCLI) error {
 	return copilotLogin(ctx, cli)
 }
 
-func copilotLogin(ctx context.Context, cli auth.VendorCLI) error {
-	if err := cli.Command(ctx, "--no-auto-update", "login", "--web-flow").Run(); err != nil {
-		return auth.VendorAuthError(ctx, "GitHub Copilot", "login")
-	}
+var copilotLoginCommand = vendorLogin{"GitHub Copilot", []string{"--no-auto-update", "login", "--web-flow"}}
 
-	return nil
+func copilotLogin(ctx context.Context, cli auth.VendorCLI) error {
+	return copilotLoginCommand.login(ctx, cli)
 }
 
 func copilotAccount(ctx context.Context, cli auth.VendorCLI) (string, bool, error) {

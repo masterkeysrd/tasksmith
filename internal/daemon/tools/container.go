@@ -31,7 +31,7 @@ type CommandRunner interface {
 type Config struct {
 	Tools        []Tool
 	Sandbox      sandbox.Sandbox
-	Workspace    *workspace.Workspace
+	Workspace    workspace.View
 	Logger       log.Interface
 	Spiller      Spiller
 	AllowedTools []string
@@ -109,7 +109,7 @@ type Container interface {
 
 type container struct {
 	sandbox       sandbox.Sandbox
-	workspace     *workspace.Workspace
+	workspace     workspace.View
 	agent         *warp.Agent
 	logger        log.Interface
 	spiller       Spiller

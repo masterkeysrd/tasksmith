@@ -1,4 +1,4 @@
-package session
+package session_test
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -71,7 +73,7 @@ spec:
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
-	mgr.cfg.Catalog = func() ModelCatalog { return rebuilt }
+	mgr.cfg.Catalog = func() session.ModelCatalog { return rebuilt }
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title:  "Media session",
@@ -141,12 +143,12 @@ spec:
 	}
 	defer func() { _ = forked.Close() }()
 
-	srcInfo, err := os.Stat(filepath.Join(sess.mediaDir(), uploaded.SHA256))
+	srcInfo, err := os.Stat(filepath.Join(sess.Root, "media", uploaded.SHA256))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	dstInfo, err := os.Stat(filepath.Join(forked.mediaDir(), uploaded.SHA256))
+	dstInfo, err := os.Stat(filepath.Join(forked.Root, "media", uploaded.SHA256))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +161,7 @@ spec:
 	err = sess.Update(ctx, api.UpdateSessionRequest{
 		Config: api.SessionConfig{Model: "fake/text-model"},
 	})
-	if !errors.Is(err, ErrCapabilityMismatch) {
+	if !errors.Is(err, session.ErrCapabilityMismatch) {
 		t.Fatalf("Update without Force = %v, want ErrCapabilityMismatch", err)
 	}
 	details := errs.DetailsOf(err)
@@ -252,12 +254,12 @@ func TestContextForkCommandLinksParentMediaStore(t *testing.T) {
 		t.Fatalf("Wait child: %v", err)
 	}
 
-	parentInfo, err := os.Stat(filepath.Join(sess.mediaDir(), uploaded.SHA256))
+	parentInfo, err := os.Stat(filepath.Join(sess.Root, "media", uploaded.SHA256))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	childInfo, err := os.Stat(filepath.Join(child.mediaDir(), uploaded.SHA256))
+	childInfo, err := os.Stat(filepath.Join(child.Root, "media", uploaded.SHA256))
 	if err != nil {
 		t.Fatalf("expected child media blob to be linked: %v", err)
 	}

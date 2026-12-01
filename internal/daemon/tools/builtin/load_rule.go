@@ -15,11 +15,11 @@ import (
 
 type loadRuleTool struct {
 	rules map[string]*warp.Rule
-	ws    *workspace.Workspace
+	ws    workspace.View
 	agent *warp.Agent
 }
 
-func newLoadRuleTool(rules []warp.Rule, ws *workspace.Workspace, agent *warp.Agent) *loadRuleTool {
+func newLoadRuleTool(rules []warp.Rule, ws workspace.View, agent *warp.Agent) *loadRuleTool {
 	allowed := make(map[string]*warp.Rule, len(rules)*3)
 	for i := range rules {
 		rl := &rules[i]

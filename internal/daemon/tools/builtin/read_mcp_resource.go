@@ -20,13 +20,13 @@ import (
 // container's spiller so a bulky document becomes a preview plus a path rather than
 // a context overflow.
 type readMCPResourceTool struct {
-	workspace  *workspace.Workspace
+	workspace  workspace.View
 	caller     tools.MCPCaller
 	annotation tool.Annotation
 }
 
 func newReadMCPResourceTool(
-	ws *workspace.Workspace,
+	ws workspace.View,
 	caller tools.MCPCaller,
 	annotation tool.Annotation,
 ) *readMCPResourceTool {

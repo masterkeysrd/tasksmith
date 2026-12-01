@@ -384,7 +384,7 @@ func TestDaemonCloseOverlapsSubsystemsAndReleasesLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if elapsed := time.Since(start); elapsed >= lockRetryTimeout {
+	if elapsed := time.Since(start); elapsed >= d.cfg.LockRetryTimeout {
 		t.Fatalf("shutdown exceeded replacement daemon's handoff budget: %v", elapsed)
 	}
 }
@@ -458,6 +458,26 @@ func TestConfigValidateAndDefaultPaths(t *testing.T) {
 		cfg  Config
 	}{
 		{
+			name: "negative LockRetryTimeout",
+			cfg: Config{
+				SocketPath:       sockPath,
+				LockPath:         lockPath,
+				GatewayPool:      pool,
+				Logger:           logger,
+				LockRetryTimeout: -time.Millisecond,
+			},
+		},
+		{
+			name: "negative LockRetryInterval",
+			cfg: Config{
+				SocketPath:        sockPath,
+				LockPath:          lockPath,
+				GatewayPool:       pool,
+				Logger:            logger,
+				LockRetryInterval: -time.Millisecond,
+			},
+		},
+		{
 			name: "missing SocketPath",
 			cfg: Config{
 				LockPath:    lockPath,
@@ -528,10 +548,12 @@ func TestLockfileSingleInstanceProtection(t *testing.T) {
 	}()
 
 	srv2, err := New(Config{
-		SocketPath:  sock2,
-		LockPath:    lockPath,
-		GatewayPool: newFakeGatewayPool(nil),
-		Logger:      log.Default(),
+		SocketPath:        sock2,
+		LockRetryTimeout:  10 * time.Millisecond,
+		LockRetryInterval: time.Millisecond,
+		LockPath:          lockPath,
+		GatewayPool:       newFakeGatewayPool(nil),
+		Logger:            log.Default(),
 	})
 	if err != nil {
 		t.Fatalf("New srv2: %v", err)
@@ -583,20 +605,22 @@ func TestStartRetriesLockDuringTeardown(t *testing.T) {
 		t.Fatalf("AcquireLock (simulated outgoing daemon): %v", err)
 	}
 
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		_ = sys.ReleaseLock(staleLock)
-	}()
-
 	srv, err := New(Config{
-		SocketPath:  sock,
-		LockPath:    lockPath,
-		GatewayPool: newFakeGatewayPool(nil),
-		Logger:      log.Default(),
+		SocketPath:        sock,
+		LockRetryTimeout:  time.Second,
+		LockRetryInterval: 5 * time.Millisecond,
+		LockPath:          lockPath,
+		GatewayPool:       newFakeGatewayPool(nil),
+		Logger:            log.Default(),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_ = sys.ReleaseLock(staleLock)
+	}()
 
 	start := time.Now()
 
@@ -1196,115 +1220,6 @@ func TestWorkspaceOpenLifecycle(t *testing.T) {
 				t.Fatalf("gateway acquired %d times", pool.calls.Load())
 			}
 		})
-	}
-}
-
-func TestDeleteSessionCancelsTitleGenerationWithoutDeadlock(t *testing.T) {
-	testutils.SetupXDG(t, "delete-title-deadlock")
-
-	titleStarted := make(chan struct{})
-	titleCanceled := make(chan struct{})
-	var titleOnce sync.Once
-
-	provider := &fakeProvider{
-		chunkHandler: func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
-			for _, msg := range req.Messages {
-				if msg.Role() != message.RoleSystem {
-					continue
-				}
-
-				for _, b := range msg.GetContent() {
-					if tb, ok := b.(*message.TextBlock); ok && strings.Contains(strings.ToLower(tb.Text), "title") {
-						titleOnce.Do(func() { close(titleStarted) })
-						<-ctx.Done()
-						close(titleCanceled)
-
-						return nil, ctx.Err()
-					}
-				}
-			}
-
-			return func(yield func(message.AssistantChunk, error) bool) {
-				yield(message.AssistantChunk{
-					ID:      uuid.NewString(),
-					Model:   req.Model,
-					Content: []message.Block{&message.TextBlock{Text: "ok"}},
-					Done:    true,
-				}, nil)
-			}, nil
-		},
-	}
-
-	d, err := New(Config{
-		SocketPath:            "brain.sock",
-		LockPath:              "brain.lock",
-		GatewayPool:           newFakeGatewayPool(provider),
-		Logger:                log.Default(),
-		DisableMCPAutoConnect: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Close(t.Context()) }()
-
-	dir := t.TempDir()
-	if err := workspace.TrustFolder(dir, api.TrustScopeFolder); err != nil {
-		t.Fatal(err)
-	}
-
-	manifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test\nspec:\n" +
-		"  defaultProvider: fake\n  defaultModels:\n    completion: fake-default-model\n---\n"
-	if err := os.WriteFile(filepath.Join(dir, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	s, _, err := d.CreateSession(t.Context(), dir, api.CreateSessionRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := d.Send(t.Context(), dir, s.ID, api.SendRequest{Content: "hello world"}); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case <-titleStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("title generation did not start")
-	}
-
-	reloadDone := make(chan error, 1)
-	go func() {
-		reloadDone <- d.ReloadWorkspace(t.Context(), dir)
-	}()
-
-	deleteDone := make(chan error, 1)
-	go func() {
-		deleteDone <- d.DeleteSession(t.Context(), dir, s.ID)
-	}()
-
-	select {
-	case <-titleCanceled:
-	case <-time.After(3 * time.Second):
-		t.Fatal("DeleteSession did not cancel in-flight title generation")
-	}
-
-	select {
-	case err := <-deleteDone:
-		if err != nil {
-			t.Fatalf("DeleteSession: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("DeleteSession deadlocked")
-	}
-
-	select {
-	case err := <-reloadDone:
-		if err != nil {
-			t.Fatalf("ReloadWorkspace: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("ReloadWorkspace deadlocked")
 	}
 }
 

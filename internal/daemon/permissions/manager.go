@@ -18,7 +18,7 @@ import (
 
 // Config configures the root permission [Manager].
 type Config struct {
-	Workspace  *workspace.Workspace
+	Workspace  workspace.View
 	GlobalPath string // optional override for tests; defaults to filepath.Join(xdg.ConfigDir(), "permissions.json")
 }
 
@@ -34,7 +34,7 @@ type Manager interface {
 }
 
 type manager struct {
-	ws          *workspace.Workspace
+	ws          workspace.View
 	globalPath  string
 	projectPath string
 }

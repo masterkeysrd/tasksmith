@@ -820,7 +820,7 @@ func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([
 	var sessPerms permissions.SessionManager
 
 	workDir := rt.Dir()
-	checkWS := rt.Workspace()
+	var checkWS workspace.View = rt.Workspace()
 
 	if strings.TrimSpace(req.SessionID) != "" {
 		sess, err := rt.getLiveSession(ctx, req.SessionID)

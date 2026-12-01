@@ -6,13 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 	"github.com/masterkeysrd/warp"
@@ -25,7 +21,7 @@ type quotaProfiles struct{}
 func (quotaProfiles) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
 func (quotaProfiles) QuotaCapable(m models.Model) bool          { return m.ID.Provider() == "pool" }
 
-func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() ModelCatalog {
+func quotaTestCatalog(t *testing.T, ws workspace.View) func() ModelCatalog {
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 	p := &warp.ModelProvider{
@@ -50,40 +46,19 @@ func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() ModelCatalog
 // model (pool/free) and whose gateway answers quota reads with resp.
 func setupQuotaEnv(
 	t *testing.T,
-	prov *fakeProvider,
+	run func(context.Context) error,
 	resp *api.ModelQuota,
 ) (*fakeGateway, *testPublisher, *testCoordinator) {
 	t.Helper()
 
-	if prov == nil {
-		mgr := stateCoordinator(t)
-		gw := mgr.cfg.Gateway().(*fakeGateway)
-		gw.setQuota(resp, nil)
-
-		return gw, mgr.cfg.Publisher.(*testPublisher), mgr
+	mgr := stateCoordinator(t)
+	if run != nil {
+		mgr.cfg.Harness = streamHarness{run: run}
 	}
-	db, ws, gw, pub, _ := setupTestEnv(t, prov)
+	gw := mgr.cfg.Gateway().(*fakeGateway)
 	gw.setQuota(resp, nil)
 
-	permMgr, err := permissions.New(permissions.Config{Workspace: ws})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mgr, err := newTestCoordinator(Config{
-		DB:          db,
-		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
-		Publisher:   pub,
-		Logger:      log.Default(),
-		Permissions: permMgr,
-		Catalog:     quotaTestCatalog(t, ws),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return gw, pub, mgr
+	return gw, mgr.cfg.Publisher.(*testPublisher), mgr
 }
 
 func quotaBilledSession(t *testing.T, mgr *testCoordinator) *Session {
@@ -199,14 +174,9 @@ func TestPublishQuotaAfterLongCompletedTurn(t *testing.T) {
 }
 
 func TestRateLimitedTurnPublishesQuotaOnce(t *testing.T) {
-	prov := &fakeProvider{
-		handler: func(context.Context, *llm.Request) ([]string, string, error) {
-			return nil, "", errors.New("status 429: rate limit exceeded")
-		},
-	}
 	gw, pub, mgr := setupQuotaEnv(
 		t,
-		prov,
+		func(context.Context) error { return errors.New("status 429: rate limit exceeded") },
 		&api.ModelQuota{Model: "pool/free", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.03}}},
 	)
 	t.Cleanup(func() { _ = mgr.Close() })

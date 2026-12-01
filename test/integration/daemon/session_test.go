@@ -1238,3 +1238,89 @@ func TestCreateSessionIDErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteSessionCancelsTitleGenerationWithoutDeadlock(t *testing.T) {
+	titleStarted := make(chan struct{})
+	titleCanceled := make(chan struct{})
+	var titleOnce sync.Once
+
+	provider := &driver.FakeLLM{
+		Handler: func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
+			for _, msg := range req.Messages {
+				if msg.Role() != message.RoleSystem {
+					continue
+				}
+
+				for _, b := range msg.GetContent() {
+					if tb, ok := b.(*message.TextBlock); ok && strings.Contains(strings.ToLower(tb.Text), "title") {
+						titleOnce.Do(func() { close(titleStarted) })
+						<-ctx.Done()
+						close(titleCanceled)
+
+						return nil, ctx.Err()
+					}
+				}
+			}
+
+			return func(yield func(message.AssistantChunk, error) bool) {
+				yield(message.AssistantChunk{
+					ID:      uuid.NewString(),
+					Model:   req.Model,
+					Content: []message.Block{&message.TextBlock{Text: "ok"}},
+					Done:    true,
+				}, nil)
+			}, nil
+		},
+	}
+
+	d := driver.New(t, testEnv, driver.WithGatewayPool(provider)).Daemon().Client()
+
+	s, err := d.CreateSession(t.Context(), api.CreateSessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.Send(t.Context(), s.ID, api.SendRequest{Content: "hello world"}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-titleStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("title generation did not start")
+	}
+
+	reloadDone := make(chan error, 1)
+	go func() {
+		reloadDone <- d.ReloadWorkspace(t.Context())
+	}()
+
+	deleteDone := make(chan error, 1)
+	go func() {
+		deleteDone <- d.DeleteSession(t.Context(), s.ID)
+	}()
+
+	select {
+	case <-titleCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DeleteSession did not cancel in-flight title generation")
+	}
+
+	select {
+	case err := <-deleteDone:
+		if err != nil {
+			t.Fatalf("DeleteSession: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("DeleteSession deadlocked")
+	}
+
+	select {
+	case err := <-reloadDone:
+		if err != nil {
+			t.Fatalf("ReloadWorkspace: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ReloadWorkspace deadlocked")
+	}
+}

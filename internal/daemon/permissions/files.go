@@ -18,7 +18,7 @@ import (
 // directory read checks.
 type FileAccessConfig struct {
 	WorkDir   string
-	Workspace *workspace.Workspace
+	Workspace workspace.View
 	Manager   Manager
 	Session   SessionManager
 }
@@ -34,7 +34,7 @@ type FileAccessChecker struct {
 	denyRules     []string
 	wsPolicies    *warp.Policies
 	agentPolicies *warp.Policies
-	ws            *workspace.Workspace
+	ws            workspace.View
 }
 
 // NewFileAccessChecker constructs a reusable [FileAccessChecker] from cfg,

@@ -1051,12 +1051,11 @@ func (t *trackingRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 }
 
 func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
+	synctest.Test(t, testTimelineKindModeDoesNotTriggerUpdateSession)
+}
+
+func testTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	st := testStore(t)
-
-	origDelay := st.modeDebounceDelay
-
-	st.modeDebounceDelay = 30 * time.Millisecond
-	defer func() { st.modeDebounceDelay = origDelay }()
 
 	rt := &trackingRoundTripper{}
 
@@ -1104,7 +1103,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 	}
 
 	// Give any async goroutines time to run
-	time.Sleep(50 * time.Millisecond)
+	synctest.Sleep(st.modeDebounceDelay)
 
 	if count := rt.updateSessionCount.Load(); count != 0 {
 		t.Fatalf("expected 0 UpdateSession calls from applyEvent TimelineKindMode, got %d", count)
@@ -1123,7 +1122,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		t.Fatalf("expected mode updated to ModeAcceptEdits by loadTimeline, got %q", got)
 	}
 
-	time.Sleep(50 * time.Millisecond)
+	synctest.Sleep(st.modeDebounceDelay)
 
 	if count := rt.updateSessionCount.Load(); count != 0 {
 		t.Fatalf("expected 0 UpdateSession calls from loadTimeline TimelineKindMode, got %d", count)
@@ -1136,13 +1135,7 @@ func TestTimelineKindModeDoesNotTriggerUpdateSession(t *testing.T) {
 		t.Fatalf("expected mode updated to ModeAuto by SetMode, got %q", got)
 	}
 
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if rt.updateSessionCount.Load() > 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Sleep(st.modeDebounceDelay)
 
 	if count := rt.updateSessionCount.Load(); count != 1 {
 		t.Fatalf("expected 1 UpdateSession call from SetMode, got %d", count)

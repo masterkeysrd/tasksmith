@@ -10,6 +10,15 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
+type View interface {
+	Catalog() *Catalog
+	RootDir() string
+	CWD() string
+	PortablePath(string) string
+	IsRestricted() bool
+	SubprocessEnv() map[string]string
+}
+
 // AgentSnapshot pairs an API Agent presentation with its defining warp.Agent
 // and resolved inheritance tree.
 type AgentSnapshot struct {

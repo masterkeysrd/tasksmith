@@ -43,7 +43,7 @@ type Config struct {
 	Sandbox      sandbox.Sandbox
 	Guard        *shellguard.Guard
 	Tasks        tasks.Store
-	Workspace    *workspace.Workspace
+	Workspace    workspace.View
 	AllowedTools []string
 	Skills       []warp.Skill
 	Rules        []warp.Rule

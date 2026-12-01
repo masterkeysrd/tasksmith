@@ -7,14 +7,11 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/warp"
 )
 
 func TestResolveConfigRejectsNonCompletionModel(t *testing.T) {
-	_, ws, _, _, _ := setupTestEnv(t, nil)
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws,
 		warp.ProviderModel{ID: "chat-model"},
@@ -43,7 +40,7 @@ func TestResolveConfigRejectsNonCompletionModel(t *testing.T) {
 }
 
 func TestResolveConfigKeepsUnreportedCompletionCapability(t *testing.T) {
-	_, ws, _, _, _ := setupTestEnv(t, nil)
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws, warp.ProviderModel{ID: "silent-model"})
 
@@ -54,7 +51,7 @@ func TestResolveConfigKeepsUnreportedCompletionCapability(t *testing.T) {
 
 func TestPreviewRejectsNonCompletionModel(t *testing.T) {
 	ctx := context.Background()
-	_, ws, _, _, _ := setupTestEnv(t, nil)
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws,
 		warp.ProviderModel{ID: "embed-model", Capabilities: &warp.ProviderModelCapabilities{Completion: new(false)}},
@@ -68,7 +65,7 @@ func TestPreviewRejectsNonCompletionModel(t *testing.T) {
 }
 
 func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
-	_, ws, _, _, _ := setupTestEnv(t, nil)
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(
 		t,
@@ -94,12 +91,8 @@ func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
 
 func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 	ctx := context.Background()
-	db, ws, gw, pub, _ := setupTestEnv(t, nil)
-
-	perms, err := permissions.New(permissions.Config{Workspace: ws})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mgr := stateCoordinator(t)
+	ws := mgr.cfg.Workspace
 
 	catalog := testCatalog(t, ws,
 		warp.ProviderModel{ID: "chat-model"},
@@ -109,20 +102,7 @@ func TestSessionUpdateRejectsNonCompletionModel(t *testing.T) {
 		}},
 	)
 
-	mgr, err := newTestCoordinator(Config{
-		DB:          db,
-		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
-		Publisher:   pub,
-		Logger:      log.Default(),
-		Permissions: perms,
-		Catalog:     catalog,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = mgr.Close() }()
+	mgr.cfg.Catalog = catalog
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title:  "test",

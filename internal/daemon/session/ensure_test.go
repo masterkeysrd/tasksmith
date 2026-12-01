@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
@@ -20,8 +20,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/warp"
 )
 
 type stateMetadata struct {
@@ -50,6 +50,7 @@ func (m stateMetadata) TouchUpdatedAt(context.Context, string, time.Time) error 
 
 type stateSandbox struct{ sandbox.Sandbox }
 
+func (stateSandbox) Filesystem() sandbox.FilesystemPolicy            { return sandbox.FilesystemPolicy{} }
 func (stateSandbox) Mode() sandbox.Mode                              { return sandbox.ModeLocal }
 func (stateSandbox) SetReadOnly(bool)                                {}
 func (stateSandbox) ReadOnly() bool                                  { return false }
@@ -78,6 +79,10 @@ type stateTimeline struct {
 func (m *stateTimeline) Append(_ context.Context, e *timeline.Entry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if e.Message != nil && e.Message.GetID() == "" {
+		e.Message.SetID(uuid.NewString())
+	}
 	m.entries = append(m.entries, *e)
 
 	return nil
@@ -90,22 +95,52 @@ func (m *stateTimeline) List(context.Context) ([]timeline.Entry, error) {
 	return slices.Clone(m.entries), nil
 }
 
+type stateWorkspace struct{ catalog *workspace.Catalog }
+
+func newStateWorkspace() stateWorkspace {
+	return stateWorkspace{catalog: workspace.NewCatalog(warp.NewRegistry(nil), "/workspace", "/workspace")}
+}
+
+func (w stateWorkspace) Catalog() *workspace.Catalog    { return w.catalog }
+func (stateWorkspace) RootDir() string                  { return "/workspace" }
+func (stateWorkspace) CWD() string                      { return "/workspace" }
+func (stateWorkspace) IsRestricted() bool               { return false }
+func (stateWorkspace) SubprocessEnv() map[string]string { return nil }
+func (stateWorkspace) PortablePath(path string) string  { return path }
+
+type statePermissions struct{ permissions.Manager }
+
+func (statePermissions) Effective() (api.Permissions, error) { return api.Permissions{}, nil }
+
+func (statePermissions) Attach(
+	api.PermissionMode,
+	api.Permissions,
+	func(api.Permissions) error,
+) permissions.SessionManager {
+	return &askingPermManager{}
+}
+
+func (m *stateTimeline) Messages(context.Context) (message.MessageList, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var msgs []message.Message
+
+	for _, e := range m.entries {
+		if e.Message != nil {
+			msgs = append(msgs, e.Message)
+		}
+	}
+
+	return msgs, nil
+}
+
 func stateCoordinator(t *testing.T) *testCoordinator {
 	t.Helper()
-	testutils.SetupXDG(t, "session-state")
-
-	ws, err := workspace.Open(t.Context(), t.TempDir(), workspace.WithBuiltinFS(builtin.FS()))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	perms, err := permissions.New(permissions.Config{Workspace: ws})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gw := newFakeGateway(nil)
+	ws := newStateWorkspace()
+	gw := newFakeGateway()
 	store := stateMetadata{rows: memdb.New(func(s *Session) string { return s.ID })}
 	cfg := Config{
+		Root:        "/session",
 		Workspace:   ws,
 		Gateway:     func() gateway.Gateway { return gw },
 		Catalog:     quotaTestCatalog(t, ws),
@@ -115,7 +150,7 @@ func stateCoordinator(t *testing.T) *testCoordinator {
 		MediaStore:  struct{ MediaStore }{},
 		Journal:     struct{ journal.Journal }{},
 		Harness:     stateHarness{},
-		Permissions: perms,
+		Permissions: statePermissions{},
 		Publisher:   &testPublisher{},
 		Logger:      log.Default(),
 		OnDiscard: func(_ context.Context, id string) error {
@@ -155,6 +190,10 @@ func TestInjectedStoresOpenWithoutDatabase(t *testing.T) {
 	}
 
 	for _, s := range []*Session{sess, restored} {
+		if s.Root != cfg.Root || s.Std != nil || s.Tools != nil || s.spiller != nil || s.permReviewer != nil {
+			t.Fatal("injected harness unexpectedly initialized production dependencies")
+		}
+
 		if s.Timeline != cfg.Timeline ||
 			s.Journal != cfg.Journal ||
 			s.Harness != cfg.Harness ||

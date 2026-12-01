@@ -86,39 +86,7 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 		return nil, fmt.Errorf("%w: session harness is unavailable: %v", ErrInvalidConfig, s.harnessErr)
 	}
 
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = forkTitle(s.Title)
-	}
-	// The fork keeps the parent's effective sandbox backend rather than
-	// re-resolving a (possibly different) host default, and inherits the
-	// parent's session-scoped permission grants.
-	sessionCfg := s.Config
-	sessionCfg.Sandbox = s.Sandbox.Mode()
-	cfg := Config{
-		Title:              title,
-		WorkDir:            s.WorkDir,
-		Session:            sessionCfg,
-		InitialPermissions: s.Permissions.Clone(),
-		DB:                 s.db,
-		Workspace:          s.workspace,
-		Gateway:            s.gateway,
-		Catalog:            s.catalog,
-		// The fork attaches to the root permissions manager (not the parent's
-		// session manager) because it is an independent top-level thread,
-		// mirroring how fork-context commands spawn children.
-		Permissions:     s.permRoot,
-		SandboxSettings: s.sandboxCfg,
-		Publisher:       s.publisher,
-		Logger:          s.logger,
-		Metrics:         s.metrics,
-		ReloadLock:      s.reloadLock,
-		Context:         s.bgCtx,
-		WaitGroup:       s.wg,
-		MCPCaller:       s.mcpCaller,
-		OnUpdate:        s.onUpdate,
-		OnDiscard:       s.onDiscard,
-	}
+	cfg := s.forkConfigLocked(title)
 	sourceID := s.ID
 	sourceTimeline := s.Timeline
 	sourceTitle := s.Title
@@ -180,6 +148,43 @@ func (s *Session) Fork(ctx context.Context, title string) (*Session, error) {
 	})
 
 	return child, nil
+}
+
+func (s *Session) forkConfigLocked(title string) Config {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = forkTitle(s.Title)
+	}
+	// The fork keeps the parent's effective sandbox backend rather than
+	// re-resolving a (possibly different) host default, and inherits the
+	// parent's session-scoped permission grants.
+	sessionCfg := s.Config
+	sessionCfg.Sandbox = s.Sandbox.Mode()
+
+	return Config{
+		Title:              title,
+		WorkDir:            s.WorkDir,
+		Session:            sessionCfg,
+		InitialPermissions: s.Permissions.Clone(),
+		DB:                 s.db,
+		Workspace:          s.workspace,
+		Gateway:            s.gateway,
+		Catalog:            s.catalog,
+		// The fork attaches to the root permissions manager (not the parent's
+		// session manager) because it is an independent top-level thread,
+		// mirroring how fork-context commands spawn children.
+		Permissions:     s.permRoot,
+		SandboxSettings: s.sandboxCfg,
+		Publisher:       s.publisher,
+		Logger:          s.logger,
+		Metrics:         s.metrics,
+		ReloadLock:      s.reloadLock,
+		Context:         s.bgCtx,
+		WaitGroup:       s.wg,
+		MCPCaller:       s.mcpCaller,
+		OnUpdate:        s.onUpdate,
+		OnDiscard:       s.onDiscard,
+	}
 }
 
 func cleanupFailedFork(ctx context.Context, child *Session) {

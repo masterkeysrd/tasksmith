@@ -1,7 +1,6 @@
 package components
 
 import (
-	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,31 +17,18 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
-	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
-func startTranscript(t *testing.T, st *controller.Controller, b backend.Backend) func() {
+func mountTranscript(t *testing.T, node kitex.Node, b backend.Backend) *trail.Instance {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
 
-	inst, err := trail.New(controller.Provider(st, Transcript()), trail.WithBackend(b))
+	inst, err := trail.New(node, trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(inst.Unmount)
 
-	go func() {
-		defer close(done)
-		defer inst.Unmount()
-		_ = inst.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
-
-	return stop
+	return inst
 }
 
 func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
@@ -57,17 +43,11 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	st.FreezeTranscript()
 
 	b := mock.New(80, 24)
-	startTranscript(t, st, b)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Wait for header to be committed to InsertedAbove static scrollback
-	var initialText string
-
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		initialText = testutils.ScrollbackText(b)
-		return strings.Contains(initialText, "TaskSmith v1.0.0")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
+	initialText := testutils.ScrollbackText(b)
 
 	for _, want := range []string{
 		"TaskSmith v1.0.0",
@@ -93,14 +73,8 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 	}}))
 
 	// Wait for new header to be rendered and committed on remount
-	var postResetText string
-
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		postResetText = testutils.ScrollbackText(b)
-		return strings.Contains(postResetText, "TaskSmith v2.0.0")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
+	postResetText := testutils.ScrollbackText(b)
 
 	for _, want := range []string{
 		"TaskSmith v2.0.0",
@@ -122,7 +96,7 @@ func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
 	}
 
 	st.FreezeTranscript()
-	app.WaitFor(func(string) bool { return strings.Contains(testutils.ScrollbackText(app.Backend), "█▜▛█") })
+	app.Frame()
 
 	got := testutils.ScrollbackText(app.Backend)
 	if strings.Count(got, "█▜▛█") != 1 || strings.Contains(got, "◥██████████◣") {
@@ -144,13 +118,9 @@ func TestTranscriptPlaceholderKinds(t *testing.T) {
 	st.AppendCommandOutput("/cmd", "output")
 
 	b := mock.New(80, 24)
-	startTranscript(t, st, b)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return b.LastFrame().Surface != nil
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	// Verify nothing broke and surface is clean
 	if b.LastFrame().Surface == nil {
@@ -170,19 +140,11 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	st.AppendWarning("old message that should be cleared")
 
 	b := testutils.NewClearingBackend(mock.New(80, 24))
-	startTranscript(t, st, b)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Wait for initial header and notice to be committed to scrollback
-	var initialText string
-
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		initialText = b.ScrollbackText()
-
-		return strings.Contains(initialText, "TaskSmith v1.0.0") &&
-			strings.Contains(initialText, "old message that should be cleared")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", b.AllText())
-	}
+	inst.Frame()
+	initialText := b.ScrollbackText()
 
 	if !strings.Contains(initialText, "TaskSmith v1.0.0") ||
 		!strings.Contains(initialText, "old message that should be cleared") {
@@ -193,20 +155,8 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	st.ClearScreen()
 
 	// Wait for clear to take effect and snapshot header to be reprinted in scrollback
-	var postClearText string
-
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		if b.ClearCount() > 0 {
-			postClearText = b.AllText()
-			if strings.Contains(postClearText, "TaskSmith v1.0.0") {
-				return true
-			}
-		}
-
-		return false
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", b.AllText())
-	}
+	inst.Frame()
+	postClearText := b.AllText()
 
 	if b.ClearCount() < 1 {
 		t.Fatalf("expected backend Clear() to have been called at least once, got %d", b.ClearCount())
@@ -231,14 +181,10 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	}))
 
 	b := mock.New(80, 24)
-	startTranscript(t, st, b)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// 1. Initial render: Header is live on surface, scrollback (InsertedAbove) is empty
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	if !strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort") {
 		t.Fatalf("expected live header on surface, got:\n%s", testutils.SurfaceText(b))
@@ -251,11 +197,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	// 2. Append command output in draft mode: remains live on surface, NOT in InsertedAbove
 	st.AppendCommandOutput("/model model-alpha", "Model set to model-alpha")
 
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	if !strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha") {
 		t.Fatalf("expected command output live on surface, got:\n%s", testutils.SurfaceText(b))
@@ -271,11 +213,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		Thinking: "high",
 	}))
 
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return strings.Contains(testutils.SurfaceText(b), "model-beta with high effort")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	if !strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
 		t.Fatalf("expected live header to update model info in place, got:\n%s", testutils.SurfaceText(b))
@@ -288,11 +226,7 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	// 4. Freeze transcript (e.g. on first prompt send): freezes snapshot header and draft items into InsertedAbove
 	st.FreezeTranscript()
 
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return strings.Contains(testutils.ScrollbackText(b), "Model set to model-alpha")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	aboveText := testutils.ScrollbackText(b)
 	if !strings.Contains(aboveText, "model-beta with high effort") {
@@ -333,23 +267,12 @@ func (c *fakeResizeClock) snapshot() []*fakeResizeTimer {
 }
 
 func TestTranscriptResize(t *testing.T) {
-	wait := func(t *testing.T, b *testutils.ClearingBackend, ready func() bool) {
+	checkFrame := func(t *testing.T, inst *trail.Instance, b *testutils.ClearingBackend, ready func() bool) {
 		t.Helper()
+		inst.Frame()
 
-		if !testutil.WaitUntil(testutils.DefaultWaitTimeout, ready) {
-			t.Fatalf("timed out waiting for condition:\n%s", b.AllText())
-		}
-	}
-
-	syncEngine := func(t *testing.T, inst *trail.Instance) {
-		t.Helper()
-		done := make(chan struct{})
-		inst.Engine().Post(func() { close(done) })
-
-		select {
-		case <-done:
-		case <-time.After(testutils.DefaultWaitTimeout):
-			t.Fatal("timed out synchronizing with engine")
+		if !ready() {
+			t.Fatalf("unexpected transcript frame:\n%s", b.AllText())
 		}
 	}
 
@@ -388,33 +311,21 @@ func TestTranscriptResize(t *testing.T) {
 				st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, nil))
 			}
 			b := testutils.NewClearingBackend(mock.New(80, 24))
-			ctx, cancel := context.WithCancel(t.Context())
-			done := make(chan struct{})
+			inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
-			inst, err := trail.New(controller.Provider(st, Transcript()), trail.WithBackend(b))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			go func() {
-				defer close(done)
-				defer inst.Unmount()
-				_ = inst.Run(ctx)
-			}()
-			t.Cleanup(func() {
-				cancel()
-				<-done
+			checkFrame(t, inst, b, func() bool {
+				return b.FrameCount() > 0 && (tc.empty || strings.Contains(b.AllText(), wide))
 			})
-
-			wait(t, b, func() bool { return b.FrameCount() > 0 && (tc.empty || strings.Contains(b.AllText(), wide)) })
 
 			for i, w := range tc.widths {
 				size := geom.Size{Width: w, Height: 25 + i}
 				frames := b.FrameCount()
 				b.Resize(size)
-				b.PostEvent(&backend.RawResizeEvent{Width: w, Height: size.Height})
-				wait(t, b, func() bool { return b.FrameCount() > frames && b.LastFrame().Surface.Width == w })
-				syncEngine(t, inst)
+				inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: w, Height: size.Height})
+				checkFrame(t, inst, b, func() bool {
+					return b.FrameCount() > frames && b.LastFrame().Surface.Width == w
+				})
+				inst.Frame()
 			}
 
 			if got := b.ClearCount(); got != 0 {
@@ -423,8 +334,10 @@ func TestTranscriptResize(t *testing.T) {
 
 			if tc.reset {
 				st.ResetForSessionSwitch()
-				wait(t, b, func() bool { return b.ClearCount() == 1 })
-				syncEngine(t, inst)
+				checkFrame(t, inst, b, func() bool {
+					return b.ClearCount() == 1
+				})
+				inst.Frame()
 			}
 
 			timers := clock.snapshot()
@@ -441,7 +354,7 @@ func TestTranscriptResize(t *testing.T) {
 						t.Fatalf("timer %d was not stopped", i)
 					}
 					timer.fn()
-					syncEngine(t, inst)
+					inst.Frame()
 				}
 			}
 
@@ -452,14 +365,14 @@ func TestTranscriptResize(t *testing.T) {
 				}
 				wrapped := strings.TrimSpace(strings.Repeat("123456789 ", 5)) + "\n123456789 end"
 				last.fn()
-				wait(t, b, func() bool {
+				checkFrame(t, inst, b, func() bool {
 					return b.ClearCount() == 1 &&
 						strings.Contains(b.ScrollbackText(), "TaskSmith vresize") &&
 						strings.Contains(b.ScrollbackText(), wrapped)
 				})
 			}
 
-			syncEngine(t, inst)
+			inst.Frame()
 
 			if got := b.ClearCount(); got != tc.clears {
 				t.Fatalf("got %d clears, want %d:\n%s", got, tc.clears, b.AllText())
@@ -493,31 +406,19 @@ func TestTranscriptResize(t *testing.T) {
 		})
 
 		b := testutils.NewClearingBackend(mock.New(80, 24))
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan struct{})
+		inst := mountTranscript(t, controller.Provider(st, host()), b)
 
-		inst, err := trail.New(controller.Provider(st, host()), trail.WithBackend(b))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		go func() {
-			defer close(done)
-			defer inst.Unmount()
-			_ = inst.Run(ctx)
-		}()
-		t.Cleanup(func() {
-			cancel()
-			<-done
+		checkFrame(t, inst, b, func() bool {
+			return b.FrameCount() > 0 && strings.Contains(b.AllText(), "hello")
 		})
-
-		wait(t, b, func() bool { return b.FrameCount() > 0 && strings.Contains(b.AllText(), "hello") })
 
 		frames := b.FrameCount()
 		b.Resize(geom.Size{Width: 60, Height: 24})
-		b.PostEvent(&backend.RawResizeEvent{Width: 60, Height: 24})
-		wait(t, b, func() bool { return b.FrameCount() > frames && b.LastFrame().Surface.Width == 60 })
-		syncEngine(t, inst)
+		inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: 60, Height: 24})
+		checkFrame(t, inst, b, func() bool {
+			return b.FrameCount() > frames && b.LastFrame().Surface.Width == 60
+		})
+		inst.Frame()
 
 		timers := clock.snapshot()
 		if len(timers) != 1 {
@@ -526,15 +427,17 @@ func TestTranscriptResize(t *testing.T) {
 
 		// Unmount Transcript while keeping the engine running.
 		inst.Engine().Post(func() { setShow(false) })
-		wait(t, b, func() bool { return strings.Contains(testutils.SurfaceText(b.Backend), "unmounted") })
-		syncEngine(t, inst)
+		checkFrame(t, inst, b, func() bool {
+			return strings.Contains(testutils.SurfaceText(b.Backend), "unmounted")
+		})
+		inst.Frame()
 
 		if !timers[0].stopped.Load() {
 			t.Fatal("pending resize timer was not stopped on unmount")
 		}
 		// Fire the stale callback while the engine is still running; it must be a no-op.
 		timers[0].fn()
-		syncEngine(t, inst)
+		inst.Frame()
 
 		if got := b.ClearCount(); got != 0 {
 			t.Fatalf("stale callback after unmount triggered %d clears", got)
@@ -552,7 +455,7 @@ func TestTranscriptSessionSwitch(t *testing.T) {
 	}))
 
 	b := mock.New(80, 24)
-	startTranscript(t, st, b)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Switch session: snapshot header and enter frozen mode
 	st.ResetForSessionSwitch()
@@ -561,11 +464,7 @@ func TestTranscriptSessionSwitch(t *testing.T) {
 		SessionID: "s-resumed",
 	})
 
-	if !testutil.WaitUntil(2*time.Second, func() bool {
-		return strings.Contains(testutils.ScrollbackText(b), "resumed-model with high effort")
-	}) {
-		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
-	}
+	inst.Frame()
 
 	aboveText := testutils.ScrollbackText(b)
 	if !strings.Contains(aboveText, "TaskSmith v1.0.0") ||

@@ -61,10 +61,11 @@ func TestMascotMark(t *testing.T) {
 }
 
 func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
+	fastMascotAnimation(t)
 	st := testStore(t)
 
 	app := testutils.NewApp(t, controller.Provider(st, kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
-		animatedMascot(100*time.Millisecond), kitex.Input(kitex.InputProps{ID: "prompt"}),
+		animatedMascot(10*time.Millisecond), kitex.Input(kitex.InputProps{ID: "prompt"}),
 	)), 80, 24)
 	doc := app.Engine().Document()
 	doc.Focus(doc.GetElementByID("prompt"))
@@ -76,7 +77,7 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 		})
 	}
 
-	if text := app.Text(); !strings.Contains(text, "◥██████████◣") {
+	if text := testutils.SurfaceText(app.Backend); !strings.Contains(text, "◥██████████◣") {
 		t.Fatalf("missing startup T:\n%s", text)
 	}
 	waitFor("█▜▛█")
@@ -96,5 +97,15 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 
 	if text := app.Text(); !strings.Contains(text, "█▜▛█") || !strings.Contains(text, "apasted") {
 		t.Fatalf("paste did not reset the mascot and reach the prompt:\n%s", text)
+	}
+}
+
+func fastMascotAnimation(t *testing.T) {
+	t.Helper()
+	original := mascotAnimation
+	t.Cleanup(func() { mascotAnimation = original })
+
+	for i := range mascotAnimation {
+		mascotAnimation[i].delay = 10 * time.Millisecond
 	}
 }

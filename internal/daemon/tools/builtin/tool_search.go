@@ -23,7 +23,7 @@ import (
 // <how_it_works> / <when_to_use> instructions and safety annotations are used as
 // the tool description passed to the LLM, matching the built-in tool wiring in
 // [New]. The built-in defaults are used when the catalog has no entry.
-func NewToolSearch(defs []tool.Definition, ws *workspace.Workspace) tools.Tool {
+func NewToolSearch(defs []tool.Definition, ws workspace.View) tools.Tool {
 	loomTools := make([]*tool.Tool, 0, len(defs))
 	for i := range defs {
 		loomTools = append(loomTools, &tool.Tool{Definition: defs[i]})

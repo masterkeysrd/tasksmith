@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
@@ -988,24 +989,20 @@ func TestAcceptEditsPermissionCancelsModeDebounce(t *testing.T) {
 }
 
 func TestCycleModeDebounce(t *testing.T) {
+	synctest.Test(t, testCycleModeDebounce)
+}
+
+func testCycleModeDebounce(t *testing.T) {
 	st := testStore(t)
 
-	origDelay := st.modeDebounceDelay
-
-	st.modeDebounceDelay = 40 * time.Millisecond
-	defer func() { st.modeDebounceDelay = origDelay }()
-
-	var updateRequests []api.UpdateSessionRequest
-	var mu sync.Mutex
+	updateRequests := make(chan api.UpdateSessionRequest, 2)
 
 	rt := &mockSessionRoundTripper{
 		handler: func(req *http.Request) (*http.Response, error) {
 			if req.Method == http.MethodPatch && strings.Contains(req.URL.Path, "/sessions/") {
 				var upReq api.UpdateSessionRequest
 				_ = json.NewDecoder(req.Body).Decode(&upReq)
-				mu.Lock()
-				updateRequests = append(updateRequests, upReq)
-				mu.Unlock()
+				updateRequests <- upReq
 				resp := &http.Response{
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader(`{"id":"sess-1","config":{"mode":"plan"}}`)),
@@ -1056,44 +1053,26 @@ func TestCycleModeDebounce(t *testing.T) {
 	}
 
 	// Wait before debounce window elapses: no request should have been sent yet
-	time.Sleep(15 * time.Millisecond)
-	mu.Lock()
+	synctest.Sleep(st.modeDebounceDelay - time.Nanosecond)
+
 	if len(updateRequests) != 0 {
-		mu.Unlock()
 		t.Fatalf("expected 0 requests before debounce expires, got %d", len(updateRequests))
 	}
-	mu.Unlock()
 
-	// Wait for debounce timer to fire (delay is 40ms, total elapsed > 40ms)
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		count := len(updateRequests)
-		mu.Unlock()
+	synctest.Sleep(time.Nanosecond)
 
-		if count > 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	mu.Lock()
 	if len(updateRequests) != 1 {
-		mu.Unlock()
 		t.Fatalf("expected exactly 1 UpdateSession request after debounce, got %d", len(updateRequests))
 	}
 
-	if updateRequests[0].Config.Mode != api.ModePlan {
-		mu.Unlock()
-		t.Fatalf("expected persisted mode to be Plan, got %q", updateRequests[0].Config.Mode)
+	if got := (<-updateRequests).Config.Mode; got != api.ModePlan {
+		t.Fatalf("expected persisted mode to be Plan, got %q", got)
 	}
-	updateRequests = nil
-	mu.Unlock()
 
 	// 2. Cycle full-circle back to the persisted mode: Plan -> Ask -> Auto -> Default -> AcceptEdits -> Plan
 	for range 5 {
 		st.CycleMode()
-		time.Sleep(2 * time.Millisecond) // rapid cycling
+		synctest.Sleep(time.Millisecond) // rapid cycling
 	}
 
 	if st.Session.Get().Config.Mode != api.ModePlan {
@@ -1101,13 +1080,11 @@ func TestCycleModeDebounce(t *testing.T) {
 	}
 
 	// Wait past debounce window
-	time.Sleep(60 * time.Millisecond)
-	mu.Lock()
+	synctest.Sleep(st.modeDebounceDelay)
+
 	if len(updateRequests) != 0 {
-		mu.Unlock()
 		t.Fatalf("expected 0 requests when cycled full-circle back to persisted mode, got %d", len(updateRequests))
 	}
-	mu.Unlock()
 
 	// 3. Test with a brand-new session whose Session.Config.Mode is "" (empty string)
 	st.SetSession(&api.Session{
@@ -1122,23 +1099,21 @@ func TestCycleModeDebounce(t *testing.T) {
 	// Cycle full-circle back to ModeDefault: Default -> AcceptEdits -> Plan -> Ask -> Auto -> Default
 	for range 5 {
 		st.CycleMode()
-		time.Sleep(2 * time.Millisecond)
+		synctest.Sleep(time.Millisecond)
 	}
 
 	if st.Session.Get().Config.Mode != api.ModeDefault {
 		t.Fatalf("expected cycled back to Default, got %q", st.Session.Get().Config.Mode)
 	}
 
-	time.Sleep(60 * time.Millisecond)
-	mu.Lock()
+	synctest.Sleep(st.modeDebounceDelay)
+
 	if len(updateRequests) != 0 {
-		mu.Unlock()
 		t.Fatalf(
 			"expected 0 requests when cycling back to default with empty persisted mode, got %d",
 			len(updateRequests),
 		)
 	}
-	mu.Unlock()
 }
 
 func TestRejectedResumeConfigWarns(t *testing.T) {
@@ -1392,6 +1367,10 @@ func TestStaleDraftCreationDeletesOrphan(t *testing.T) {
 }
 
 func TestFailedSwitchPreservesPendingSend(t *testing.T) {
+	synctest.Test(t, testFailedSwitchPreservesPendingSend)
+}
+
+func testFailedSwitchPreservesPendingSend(t *testing.T) {
 	st := testStore(t)
 
 	createEntered := make(chan struct{})
@@ -1438,7 +1417,7 @@ func TestFailedSwitchPreservesPendingSend(t *testing.T) {
 
 	// A failing switch must not cancel or wedge the in-flight draft send.
 	st.SwitchSession("missing")
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait()
 	close(createRelease)
 
 	select {
@@ -1509,6 +1488,10 @@ func TestConcurrentDraftSends(t *testing.T) {
 }
 
 func TestSupersededSwitch(t *testing.T) {
+	synctest.Test(t, testSupersededSwitch)
+}
+
+func testSupersededSwitch(t *testing.T) {
 	st := testStore(t)
 
 	entered := make(chan struct{})
@@ -1555,14 +1538,11 @@ func TestSupersededSwitch(t *testing.T) {
 		t.Fatal("previous switch still running")
 	}
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if s := st.Session.Get().Session; s != nil && s.ID == "second" {
-			return
-		}
-		time.Sleep(time.Millisecond)
+	synctest.Wait()
+
+	if s := st.Session.Get().Session; s == nil || s.ID != "second" {
+		t.Fatal("second session not installed")
 	}
-	t.Fatal("second session not installed")
 }
 
 func setupNavigationClient(t *testing.T, st *Controller, handler func(*http.Request) (*http.Response, error)) {
@@ -1582,6 +1562,10 @@ func setupNavigationClient(t *testing.T, st *Controller, handler func(*http.Requ
 }
 
 func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
+	synctest.Test(t, testSwitchSessionSameIDReloadsTranscript)
+}
+
+func testSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	st := testStore(t)
 
 	st.FreezeTranscript()
@@ -1668,14 +1652,7 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	st.SwitchSession("sess-same-id")
 
 	// Wait for timeline to load
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		tr := st.Transcript.Get()
-		if len(tr.Items) >= 3 { // Header + 2 messages
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Wait()
 
 	tr := st.Transcript.Get()
 	if len(tr.Items) < 3 {
@@ -1691,25 +1668,13 @@ func TestSwitchSessionSameIDReloadsTranscript(t *testing.T) {
 	st.SwitchSession("sess-same-id")
 
 	// Wait for reload
-	deadline = time.Now().Add(time.Second)
+	synctest.Wait()
 	var reloadedItems []uistate.TranscriptItem
-	for time.Now().Before(deadline) {
-		tr = st.Transcript.Get()
-		if tr.Items != nil {
-			var msgs []uistate.TranscriptItem
 
-			for _, it := range tr.Items {
-				if it.Kind == uistate.TranscriptKindMessage {
-					msgs = append(msgs, it)
-				}
-			}
-
-			if len(msgs) == 2 {
-				reloadedItems = msgs
-				break
-			}
+	for _, it := range st.Transcript.Get().Items {
+		if it.Kind == uistate.TranscriptKindMessage {
+			reloadedItems = append(reloadedItems, it)
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 
 	if len(reloadedItems) != 2 {
@@ -1886,18 +1851,14 @@ func TestInitSessionCollectsMCPServerWarnings(t *testing.T) {
 }
 
 func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
+	synctest.Test(t, testInitSessionCollectsWarningsAfterMCPServersSettle)
+}
+
+func testInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 	st := testStore(t)
 
 	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetWarnings, uistate.WorkspaceWarnings{}))
 	defer st.Workspace.Update(kites.Bind((*uistate.WorkspaceState).SetMCPServers, nil))
-
-	origInterval, origTimeout := st.mcpSettleInterval, st.mcpSettleTimeout
-	st.mcpSettleInterval = 50 * time.Millisecond
-	st.mcpSettleTimeout = 2 * time.Second
-	t.Cleanup(func() {
-		st.mcpSettleInterval = origInterval
-		st.mcpSettleTimeout = origTimeout
-	})
 
 	handler := &mcpInitHandler{
 		startConnecting: true,
@@ -1917,27 +1878,26 @@ func TestInitSessionCollectsWarningsAfterMCPServersSettle(t *testing.T) {
 
 	st.InitSession(t.Context(), c, InitSessionOptions{Agent: "test-agent", Model: "test-model"})
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if warnings := st.Workspace.Get().CollectWarnings(); len(warnings) == 1 {
-			if !strings.Contains(warnings[0].Message, "linear") ||
-				!strings.Contains(warnings[0].Message, "requires authentication") {
-				t.Fatalf("unexpected warning after settling: %v", warnings)
-			}
+	synctest.Wait()
+	synctest.Sleep(st.mcpSettleInterval)
 
-			if header := st.CurrentHeaderData().Warnings; len(header) != 0 {
-				t.Fatalf("MCP health must never reach the header, got %v", header)
-			}
-
-			if notices := transcriptWarnings(t, st); len(notices) != 0 {
-				t.Fatalf("passive MCP health must not reach the transcript: %v", notices)
-			}
-
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	warnings := st.Workspace.Get().CollectWarnings()
+	if len(warnings) != 1 {
+		t.Fatalf("expected one warning after settling, got %v", warnings)
 	}
-	t.Fatal("warning never became available after the server settled")
+
+	if !strings.Contains(warnings[0].Message, "linear") ||
+		!strings.Contains(warnings[0].Message, "requires authentication") {
+		t.Fatalf("unexpected warning after settling: %v", warnings)
+	}
+
+	if header := st.CurrentHeaderData().Warnings; len(header) != 0 {
+		t.Fatalf("MCP health must never reach the header, got %v", header)
+	}
+
+	if notices := transcriptWarnings(t, st); len(notices) != 0 {
+		t.Fatalf("passive MCP health must not reach the transcript: %v", notices)
+	}
 }
 
 func TestActiveModelIDPrefersResolvedModel(t *testing.T) {
@@ -2118,6 +2078,10 @@ func TestDraftSessionClearsQuota(t *testing.T) {
 // switching to a session the daemon reports as running publishes the running
 // spinner and status on the first frame, without waiting for a live SSE event.
 func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
+	synctest.Test(t, testSwitchSessionRunningSessionSeedsSpinnerImmediately)
+}
+
+func testSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 	uiStore := testStore(t)
 
 	uiStore.FreezeTranscript()
@@ -2183,15 +2147,8 @@ func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 
 	uiStore.SwitchSession("sess-run")
 
-	deadline := time.Now().Add(2 * time.Second)
-	var st uistate.StreamState
-	for time.Now().Before(deadline) {
-		st = uiStore.FlushStreamSnapshot()
-		if st.Streaming {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Wait()
+	st := uiStore.FlushStreamSnapshot()
 
 	if !st.Streaming {
 		t.Fatalf("expected Streaming immediately after switching to a running session, got %+v", st)
@@ -2207,6 +2164,10 @@ func TestSwitchSessionRunningSessionSeedsSpinnerImmediately(t *testing.T) {
 // is idle while its child subagent runs) immediately surfaces the delegated
 // in-progress spinner and clears it once the subagent goes idle.
 func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) {
+	synctest.Test(t, testSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles)
+}
+
+func testSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) {
 	uiStore := testStore(t)
 
 	uiStore.FreezeTranscript()
@@ -2292,15 +2253,8 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 
 	uiStore.SwitchSession("sess-cmd")
 
-	deadline := time.Now().Add(2 * time.Second)
-	var st uistate.StreamState
-	for time.Now().Before(deadline) {
-		st = uiStore.FlushStreamSnapshot()
-		if st.Streaming {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Wait()
+	st := uiStore.FlushStreamSnapshot()
 
 	if !st.Streaming || !st.Delegated {
 		t.Fatalf(
@@ -2342,6 +2296,10 @@ func TestSwitchSessionDelegatedSlashCommandSeedsSpinnerAndSettles(t *testing.T) 
 // TestForkSessionSwitchesToFork verifies forking the active session posts the
 // fork request against the active session, then switches to the new session.
 func TestForkSessionSwitchesToFork(t *testing.T) {
+	synctest.Test(t, testForkSessionSwitchesToFork)
+}
+
+func testForkSessionSwitchesToFork(t *testing.T) {
 	uiStore := testStore(t)
 
 	var forked atomic.Bool
@@ -2429,17 +2387,10 @@ func TestForkSessionSwitchesToFork(t *testing.T) {
 
 	uiStore.ForkSession("", "")
 
-	deadline := time.Now().Add(2 * time.Second)
-	var loaded *api.Session
-	for time.Now().Before(deadline) {
-		if st := uiStore.Session.Get(); st.Session != nil && st.Session.ID == "s2" {
-			loaded = st.Session
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Wait()
 
-	if loaded == nil {
+	loaded := uiStore.Session.Get().Session
+	if loaded == nil || loaded.ID != "s2" {
 		t.Fatalf("expected switch to forked session s2, got %+v", uiStore.Session.Get().Session)
 	}
 

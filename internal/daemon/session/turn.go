@@ -187,13 +187,23 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 	attResolver := s.attachments
 	s.Unlock()
 
-	normalizedAtts, err := attResolver.Validate(ctx, req.Attachments)
-	if err != nil {
-		if errors.Is(err, harness.ErrInvalidConfig) {
-			return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+	var normalizedAtts []api.Attachment
+
+	if len(req.Attachments) > 0 {
+		if attResolver == nil {
+			return errors.New("session: attachment resolver is unavailable")
 		}
 
-		return err
+		var err error
+
+		normalizedAtts, err = attResolver.Validate(ctx, req.Attachments)
+		if err != nil {
+			if errors.Is(err, harness.ErrInvalidConfig) {
+				return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+			}
+
+			return err
+		}
 	}
 
 	if len(normalizedAtts) > 0 {

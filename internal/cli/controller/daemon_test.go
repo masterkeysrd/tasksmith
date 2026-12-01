@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
@@ -120,6 +121,10 @@ func TestFailFastWhenOffline(t *testing.T) {
 }
 
 func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
+	synctest.Test(t, testStartStopRestartDaemonWithMockStarter)
+}
+
+func testStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	st := testStore(t)
 
 	var healthy atomic.Bool
@@ -278,6 +283,10 @@ func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 }
 
 func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
+	synctest.Test(t, testDisconnectDetectionInSessionsWatcher)
+}
+
+func testDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	st := testStore(t)
 
 	var healthy atomic.Bool
@@ -333,45 +342,22 @@ func TestDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	// Daemon is connected initially
 	st.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
 
-	// Make daemon unhealthy
+	synctest.Wait()
 	healthy.Store(false)
+	synctest.Sleep(100 * time.Millisecond)
 
-	// Wait for watcher to detect disconnect
-	deadline := time.Now().Add(2 * time.Second)
-	disconnected := false
-	for time.Now().Before(deadline) {
-		state := st.App.Get()
-		if state.DaemonStatus == uistate.DaemonDisconnected && state.DaemonRetryAttempt == 1 &&
-			!state.DaemonNextRetry.IsZero() &&
-			state.DaemonStatusDetail == "" {
-			disconnected = true
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	state := st.App.Get()
+	if state.DaemonStatus != uistate.DaemonDisconnected ||
+		state.DaemonRetryAttempt != 1 ||
+		state.DaemonNextRetry.IsZero() ||
+		state.DaemonStatusDetail != "" {
+		t.Fatalf("unexpected disconnect state: %+v", state)
 	}
 
-	if !disconnected {
-		t.Fatalf(
-			"expected watcher to detect disconnect and set DaemonDisconnected, got %v",
-			st.App.Get().DaemonStatus,
-		)
-	}
-
-	// Now make daemon healthy again
 	healthy.Store(true)
+	synctest.Sleep(time.Until(state.DaemonNextRetry))
 
-	// Wait for passive reconnection
-	deadline = time.Now().Add(2 * time.Second)
-	reconnected := false
-	for time.Now().Before(deadline) {
-		if st.App.Get().DaemonStatus == uistate.DaemonConnected {
-			reconnected = true
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	if !reconnected {
+	if st.App.Get().DaemonStatus != uistate.DaemonConnected {
 		t.Fatalf(
 			"expected watcher to passively reconnect and set DaemonConnected, got %v",
 			st.App.Get().DaemonStatus,

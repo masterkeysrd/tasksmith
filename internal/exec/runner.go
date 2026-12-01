@@ -53,6 +53,7 @@ type run struct {
 	interrupt   chan struct{}
 	quit        chan struct{}
 	watchMu     sync.Mutex
+	bgWG        sync.WaitGroup
 	resync      chan snapshotRequest
 	started     time.Time
 	seenEntries map[string]bool
@@ -136,7 +137,14 @@ func newRun(ctx context.Context, opts *Options) (*run, error) {
 // execute drives the full lifecycle: connect, session, watch-before-send, the
 // serialized event/input loop, and the terminal result.
 func (r *run) execute() error {
-	defer r.cancel()
+	defer func() {
+		r.cancel()
+		r.bgWG.Wait()
+
+		if r.c != nil {
+			r.c.CloseIdleConnections()
+		}
+	}()
 
 	if err := r.connect(); err != nil {
 		return r.fail(err)
@@ -333,7 +341,9 @@ func (r *run) rebindMainWatch() {
 	watchCtx, cancel := context.WithCancel(r.ctx)
 
 	r.watchCancel = cancel
-	go r.watch(watchCtx, sessionID, r.startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
+	r.bgWG.Go(func() {
+		r.watch(watchCtx, sessionID, r.startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
+	})
 }
 
 type subWatcher struct {
@@ -373,7 +383,9 @@ func (r *run) ensureSubagentWatcher(sub *api.Session) {
 	since := max(r.startCursor, r.subCursors[subID])
 	r.watchMu.Unlock()
 
-	go r.watch(r.ctx, subID, since, api.SessionStreamTopic(subID))
+	r.bgWG.Go(func() {
+		r.watch(r.ctx, subID, since, api.SessionStreamTopic(subID))
+	})
 }
 
 type snapshotRequest struct {
@@ -1303,14 +1315,14 @@ func (r *run) requestCancel() {
 	r.cancelPending = true
 
 	sessionID := r.sess.ID
-	go func() {
+	r.bgWG.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
 		defer cancel()
 
 		if err := r.c.Cancel(ctx, sessionID); err != nil && !errors.Is(err, context.Canceled) {
 			r.warn(fmt.Sprintf("cancel: %v", err))
 		}
-	}()
+	})
 }
 
 // settleNeedsInput records the non-interactive guard outcome: the turn is

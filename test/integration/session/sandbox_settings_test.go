@@ -1,4 +1,4 @@
-package session
+package session_test
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
@@ -30,7 +32,7 @@ func policyContains(paths []string, want string) bool {
 
 // newSandboxSettingsSession creates a top-level session whose work directory
 // is the workspace root, wired with the given sandboxcfg manager.
-func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *Session {
+func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *session.Session {
 	t.Helper()
 	db, ws, gw, pub, _ := setupTestEnv(t, nil)
 
@@ -44,13 +46,13 @@ func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *Session {
 		t.Fatal(err)
 	}
 
-	sess, err := New(context.Background(), Config{
+	sess, err := session.New(context.Background(), session.Config{
 		Title:           "Sandbox Settings",
 		Session:         api.SessionConfig{Agent: "main", Model: "fake/fake-default-model"},
 		DB:              db,
 		Workspace:       ws,
 		Gateway:         func() gateway.Gateway { return gw },
-		Catalog:         func() ModelCatalog { return catalog },
+		Catalog:         func() session.ModelCatalog { return catalog },
 		Permissions:     permMgr,
 		SandboxSettings: mgr,
 		Publisher:       pub,
@@ -126,13 +128,13 @@ func TestSessionFailIfUnavailableBlocksCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = New(context.Background(), Config{
+	_, err = session.New(context.Background(), session.Config{
 		Title:           "Must fail",
 		Session:         api.SessionConfig{Agent: "main", Model: "fake/fake-default-model"},
 		DB:              db,
 		Workspace:       ws,
 		Gateway:         func() gateway.Gateway { return gw },
-		Catalog:         func() ModelCatalog { return catalog },
+		Catalog:         func() session.ModelCatalog { return catalog },
 		Permissions:     permMgr,
 		SandboxSettings: mgr,
 		Publisher:       pub,
@@ -144,7 +146,8 @@ func TestSessionFailIfUnavailableBlocksCreation(t *testing.T) {
 }
 
 func TestSessionRefreshAppliesSandboxSettingsLive(t *testing.T) {
-	sess := newSandboxSettingsSession(t, nil)
+	mgr := settingsManager(t, t.TempDir())
+	sess := newSandboxSettingsSession(t, mgr)
 	workDir := sess.WorkDir
 
 	denyDir := filepath.Join(workDir, "vendor")
@@ -156,7 +159,6 @@ func TestSessionRefreshAppliesSandboxSettingsLive(t *testing.T) {
 		}
 	}
 
-	mgr := settingsManager(t, workDir)
 	if err := mgr.Set(api.ScopeProject, api.SandboxSettings{
 		Filesystem: api.SandboxFilesystemSettings{
 			DenyWrite:  []string{denyDir},
@@ -165,11 +167,6 @@ func TestSessionRefreshAppliesSandboxSettingsLive(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Re-point the live session at the manager so Refresh picks the settings
-	// up, mirroring a workspace runtime that gained sandbox.json support.
-	sess.Lock()
-	sess.sandboxCfg = mgr
-	sess.Unlock()
 
 	before := sess.Sandbox.Filesystem()
 	if policyContains(before.DeniedWritePaths, denyDir) {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestOnboardingHeaderAnimatesMascotAndShowsWorkspace(t *testing.T) {
+	fastMascotAnimation(t)
 	st := testStore(t)
 
 	app := testutils.NewApp(

@@ -78,7 +78,7 @@ func (r mcpServerResolver) resolve(name string) (*warp.MCP, bool) {
 
 // mcpServerFor returns a resolver over a workspace catalog, or nil when the
 // workspace carries no catalog.
-func mcpServerFor(ws *workspace.Workspace) mcpServerResolver {
+func mcpServerFor(ws workspace.View) mcpServerResolver {
 	if ws == nil {
 		return nil
 	}
@@ -95,7 +95,7 @@ func mcpServerFor(ws *workspace.Workspace) mcpServerResolver {
 
 // portablePath renders path relative to the workspace root (or home) when the
 // workspace can, so a policy error never leaks an absolute machine path.
-func portablePath(ws *workspace.Workspace, path string) string {
+func portablePath(ws workspace.View, path string) string {
 	if ws == nil {
 		return strings.TrimSpace(path)
 	}
@@ -116,7 +116,7 @@ type mcpTool struct {
 	resolvedInputSchema *jsonschema.Resolved
 	serverName          string
 	rawName             string
-	ws                  *workspace.Workspace
+	ws                  workspace.View
 	caller              MCPCaller
 	resolve             mcpServerResolver
 }
@@ -325,7 +325,7 @@ func aggregateMCPStream(ctx context.Context, stream tool.ToolStream) (message.Co
 // warp.Tool supplies display metadata, schema, and the effective annotation; the
 // workspace supplies the live MCP definition used for policy enforcement and the
 // manifest path named in a policy rejection.
-func buildMCPTool(wsTool *warp.Tool, ws *workspace.Workspace, caller MCPCaller) (Tool, error) {
+func buildMCPTool(wsTool *warp.Tool, ws workspace.View, caller MCPCaller) (Tool, error) {
 	if wsTool == nil {
 		return nil, errors.New("tools: MCP tool definition is nil")
 	}
@@ -479,7 +479,7 @@ func nameAllowed(allowed []string, name string) bool {
 // current spec.policies.resources filter. It returns nil when ws or the server is
 // unresolved so Prepare can defer unknown-server diagnostics to Execute while
 // blocking prohibited resources before permission prompts.
-func CheckMCPResourceAllowed(ws *workspace.Workspace, serverName, uri string) error {
+func CheckMCPResourceAllowed(ws workspace.View, serverName, uri string) error {
 	if ws == nil {
 		return nil
 	}
@@ -515,7 +515,7 @@ func CheckMCPResourceAllowed(ws *workspace.Workspace, serverName, uri string) er
 // a descriptive error.
 func ReadMCPResource(
 	ctx context.Context,
-	ws *workspace.Workspace,
+	ws workspace.View,
 	caller MCPCaller,
 	serverName, uri string,
 	allowProhibited bool,

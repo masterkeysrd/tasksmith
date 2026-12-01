@@ -150,7 +150,7 @@ type DecisionCatalog interface {
 type Deps struct {
 	// Permissions supplies the live permission mode gate and runtime sandbox posture.
 	Permissions permissions.SessionManager
-	Workspace   *workspace.Workspace
+	Workspace   workspace.View
 	// Sandbox supplies confined, symlink-safe filesystem access rooted at the
 	// session's working directory for bounded script previews.
 	Sandbox sandbox.Sandbox

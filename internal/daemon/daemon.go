@@ -78,6 +78,18 @@ type Config struct {
 	// commands or reach the endpoints a workspace's manifests declare.
 	DisableMCPAutoConnect bool
 	IdleSessionTTL        time.Duration
+	LockRetryTimeout      time.Duration
+	LockRetryInterval     time.Duration
+}
+
+func (c *Config) applyDefaults() {
+	if c.LockRetryTimeout == 0 {
+		c.LockRetryTimeout = defaultLockRetryTimeout
+	}
+
+	if c.LockRetryInterval == 0 {
+		c.LockRetryInterval = defaultLockRetryInterval
+	}
 }
 
 // Validate checks that all required fields in [Config] are provided with zero
@@ -89,6 +101,10 @@ func (c Config) Validate() error {
 
 	if strings.TrimSpace(c.LockPath) == "" {
 		return fmt.Errorf("%w: lock path is required", ErrInvalidConfig)
+	}
+
+	if c.LockRetryTimeout < 0 || c.LockRetryInterval < 0 {
+		return fmt.Errorf("%w: lock retry durations cannot be negative", ErrInvalidConfig)
 	}
 
 	if c.GatewayPool == nil {
@@ -135,6 +151,8 @@ var _ server.Backend = (*Daemon)(nil)
 // New validates cfg, initializes internal subsystems, creates the HTTP multiplexer,
 // and constructs a new [Daemon].
 func New(cfg Config) (*Daemon, error) {
+	cfg.applyDefaults()
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -229,11 +247,9 @@ func (d *Daemon) SocketPath() string {
 // the daemon lock is already held.
 const lockProbeTimeout = 300 * time.Millisecond
 
-// lockRetryTimeout and lockRetryInterval bound the graceful lock retry performed
-// when a previous daemon is still tearing down (socket closed, lock not yet released).
 const (
-	lockRetryTimeout  = 6 * time.Second
-	lockRetryInterval = 100 * time.Millisecond
+	defaultLockRetryTimeout  = 6 * time.Second
+	defaultLockRetryInterval = 100 * time.Millisecond
 )
 
 // socketAlive reports whether a daemon is still accepting connections on the
@@ -270,7 +286,7 @@ func (d *Daemon) acquireLock(ctx context.Context) (*os.File, error) {
 		log.String("lock", d.cfg.LockPath),
 		log.String("socket", d.cfg.SocketPath))
 
-	lockFile, err = sys.AcquireLockWithRetry(ctx, d.cfg.LockPath, lockRetryTimeout, lockRetryInterval)
+	lockFile, err = sys.AcquireLockWithRetry(ctx, d.cfg.LockPath, d.cfg.LockRetryTimeout, d.cfg.LockRetryInterval)
 	if err != nil {
 		if errors.Is(err, sys.ErrLocked) {
 			return nil, alreadyRunningErr(d.cfg.LockPath)

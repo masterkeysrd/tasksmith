@@ -46,7 +46,7 @@ type customTool struct {
 	runner              CommandRunner
 	tasks               tasks.Store
 	wsTool              *warp.Tool
-	workspace           *workspace.Workspace
+	workspace           workspace.View
 	agent               *warp.Agent
 }
 
