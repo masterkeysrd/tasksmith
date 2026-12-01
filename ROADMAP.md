@@ -4,7 +4,20 @@ High-level overview of TaskSmith's direction and release milestones. Plans and p
 
 ---
 
-## 0.0.5 — "Workspace Intelligence"
+## 0.0.5 — "Hardening & TUI Modernization"
+
+Stabilization, security hardening, and architectural cleanup of the `0.0.4` daemon and reactive CLI ahead of major new workspace features.
+
+- **Security, trust & sandbox hardening**: executable-config trust binding, fail-closed permission policies, explicit grant inspection before persistent rules, stricter sandbox path and `shellguard` checks, and origin-confined provider credentials
+- **Daemon reliability & runtime architecture**: extracted workspace runtime management, explicit service interfaces, hardened concurrent session lifecycles, restart-safe shutdown handoffs, and opt-in Unix-socket profiling (`daemon serve --pprof`)
+- **Structured errors & multi-client resilience**: unified API error envelopes across daemon, TUI, `exec`, and ACP, resilient SSE replay and stream-gap recovery, and subagent plan reviews in `/subagents`
+- **Reactive TUI & Kite overhaul**: decoupled UI state, cached query hooks, and daemon coordination; shared stylesheets, stateful tab views (`/usage`, `/stats`, `/permissions`, `/sandbox`), form-based `/providers` creation, and improved narrow-terminal and clipboard/scroll handling
+- **Three-tier verification & Go 1.27**: dedicated unit, in-process integration, and compiled-binary E2E test suites, Go 1.27 stdlib adoption, and managed verification hooks (`make check`, `lefthook`)
+- **Provider & daemon diagnostics**: structured upstream provider API errors with live OAuth credential reload, and stuck `brain.lock` holder diagnostics and recovery
+
+---
+
+## 0.0.6 — "Workspace Intelligence"
 
 - **Lifecycle hooks**: deterministic `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, and `SubagentStop` hooks gated by repository trust
 - **LSP diagnostics & code intelligence**: automatic post-edit compiler/typecheck feedback, symbol navigation tools, and live `@sym:` mention resolution
@@ -13,8 +26,8 @@ High-level overview of TaskSmith's direction and release milestones. Plans and p
 - **Plugin lifecycle & lockfile hardening**: `tasksmith plugin` CLI subcommands, interactive `/plugins` browser, and strict `warp.lock` digest verification
 - **Configurable commit & PR attribution**: workspace and global preferences for git trailers
 - **Dynamic capability discovery**: host and sandbox tool probes (`git`, `rg`, `gh`) exposed to WARP prompt and tool templates
-- **Programmatic tool orchestration ("Code Mode")**: embedded, zero-ambient-authority JavaScript tool-chaining runtime (`goja`) in the daemon so any provider/model can batch, filter, and loop across built-in and MCP tools in a single turn while enforcing per-call permissions, file journaling, and multi-client (`TUI`, `exec`, `acp`) event streaming
-- **Memory footprint & idle eviction**: cold-session `ListSessions` projection, idle session unloading, sandbox/worktree-isolated lazy file indexing, and CLI scrollback memory trimming
+- **Programmatic tool orchestration ("Code Mode")**: embedded pure-Go JavaScript runtime (`goja`) in the daemon for single-turn tool chaining with full permission, journaling, and multi-client streaming parity
+- **Multimodal & TUI ergonomics**: true PDF page slicing with non-PDF model fallbacks, editable queued messages, contextual/idle CLI tips, scrollable `/changes` diffs, quota error diagnostics, Mermaid terminal diagrams, and CLI scrollback memory trimming
 
 ---
 
