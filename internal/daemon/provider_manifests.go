@@ -22,6 +22,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
@@ -911,104 +912,50 @@ func (d *Daemon) ListProviderCatalog(ctx context.Context, rawWS, name string) ([
 		}
 	}
 
-	if !available {
-		if preset := findPreset(cmp.Or(rec.Def.Spec.Type, name)); preset != nil {
-			for _, m := range preset.Spec.Models {
-				profiles = append(profiles, profile.Profile{
-					ID:     m.ID,
-					Name:   cmp.Or(m.Label, m.Name, m.ID),
-					Limits: profile.Limits{Context: m.Limits.Context, Output: m.Limits.Output},
-				})
-			}
-		}
-	}
-
 	declared := make(map[string]bool)
 	for _, m := range rec.Def.Spec.Models {
 		declared[m.ID] = true
 	}
 
-	out := make([]api.ProviderCatalogEntry, 0, len(profiles))
-	for _, p := range profiles {
-		out = append(out, api.ProviderCatalogEntry{
-			ID:           p.ID,
-			Name:         cmp.Or(p.Name, p.ID),
-			Description:  p.Description,
-			ContextLimit: p.Limits.Context,
-			OutputLimit:  p.Limits.Output,
-			Capabilities: catalogCapabilities(p),
-			Pricing:      catalogPricing(p),
-			Listed:       declared[p.ID],
-		})
+	providerType := cmp.Or(rec.Def.Spec.Type, name)
+
+	var out []api.ProviderCatalogEntry
+
+	if available {
+		out = make([]api.ProviderCatalogEntry, 0, len(profiles))
+		for _, p := range profiles {
+			projected := models.Merge(models.Normalize(name, p.ID), providerType, nil, &p).ToAPI()
+			out = append(out, api.ProviderCatalogEntry{
+				ID:           p.ID,
+				Name:         cmp.Or(p.Name, p.ID),
+				Description:  projected.Description,
+				ContextLimit: p.Limits.Context,
+				OutputLimit:  p.Limits.Output,
+				Capabilities: projected.Capabilities,
+				Pricing:      projected.Pricing,
+				Listed:       declared[p.ID],
+			})
+		}
+	} else if preset := findPreset(providerType); preset != nil {
+		out = make([]api.ProviderCatalogEntry, 0, len(preset.Spec.Models))
+		for _, m := range preset.Spec.Models {
+			projected := models.Merge(models.Normalize(name, m.ID), providerType, &m, nil).ToAPI()
+			out = append(out, api.ProviderCatalogEntry{
+				ID:           m.ID,
+				Name:         cmp.Or(m.Label, m.Name, m.ID),
+				Description:  projected.Description,
+				ContextLimit: m.Limits.Context,
+				OutputLimit:  m.Limits.Output,
+				Capabilities: projected.Capabilities,
+				Pricing:      projected.Pricing,
+				Listed:       declared[m.ID],
+			})
+		}
 	}
+
 	slices.SortFunc(out, func(a, b api.ProviderCatalogEntry) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
 
 	return out, nil
-}
-
-func boolTrue() *bool {
-	t := true
-	return &t
-}
-
-func catalogCapabilities(p profile.Profile) api.ModelCapabilities {
-	c := api.ModelCapabilities{}
-	if p.Capabilities.Completion {
-		c.Completion = boolTrue()
-	}
-
-	if p.Capabilities.Decision {
-		c.Decision = boolTrue()
-	}
-
-	if p.Capabilities.Embedding {
-		c.Embedding = boolTrue()
-	}
-
-	if p.Capabilities.ToolCall {
-		c.Tools = boolTrue()
-	}
-
-	if p.Capabilities.Attachment {
-		c.Attachment = boolTrue()
-	}
-
-	for _, m := range p.Modalities.Inputs {
-		c.InputModalities = append(c.InputModalities, string(m))
-	}
-
-	for _, m := range p.Modalities.Outputs {
-		c.OutputModalities = append(c.OutputModalities, string(m))
-	}
-
-	return c
-}
-
-func catalogPricing(p profile.Profile) *api.ModelPricing {
-	if p.Pricing.IsZero() {
-		return nil
-	}
-
-	out := &api.ModelPricing{
-		Input:      p.Pricing.Input,
-		Output:     p.Pricing.Output,
-		CacheRead:  p.Pricing.CacheRead,
-		CacheWrite: p.Pricing.CacheWrite,
-		Reasoning:  p.Pricing.Reasoning,
-	}
-	for _, tier := range p.Pricing.TieredLimits {
-		out.Tiers = append(out.Tiers, api.ModelPricingTier{
-			Label:         tier.Label,
-			ConditionType: string(tier.Condition.Type),
-			ConditionSize: tier.Condition.Size,
-			Input:         tier.Input,
-			Output:        tier.Output,
-			CacheRead:     tier.CacheRead,
-			CacheWrite:    tier.CacheWrite,
-		})
-	}
-
-	return out
 }

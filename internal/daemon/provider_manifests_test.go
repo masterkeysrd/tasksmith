@@ -493,13 +493,213 @@ func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
 	}
 
 	entries, err := cli.ListProviderCatalog(t.Context(), "live-provider")
-	if err != nil || len(entries) != 1 || entries[0].ID != "endpoint-model" || entries[0].ContextLimit != 256000 {
-		t.Fatalf("catalog = %+v, %v, want only the configured provider's model", entries, err)
+	if err != nil ||
+		len(entries) != 1 ||
+		entries[0].ID != "endpoint-model" ||
+		entries[0].ContextLimit != 256000 ||
+		entries[0].OutputLimit != 0 {
+		t.Fatalf("catalog = %+v, %v, want only configured model with zero output limit", entries, err)
 	}
 
 	entries, err = cli.ListProviderCatalog(t.Context(), "empty-provider")
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("empty catalog = %+v, %v", entries, err)
+	}
+}
+
+func TestProviderCatalogPreservesTierReasoningAndExplicitCapabilities(t *testing.T) {
+	d, cli, wsDir := setupDaemonTest(t, nil)
+	d.cfg.GatewayPool.(*fakeGatewayPool).gw.models = map[string][]profile.Profile{
+		"live-provider": {
+			{
+				ID:          "reasoning-model",
+				Name:        "Reasoning Model",
+				Description: "Long-context reasoning model",
+				Limits: profile.Limits{
+					Context: 256000,
+					Output:  32768,
+				},
+				Capabilities: profile.Capabilities{
+					Completion:  true,
+					Decision:    false,
+					Embedding:   false,
+					ToolCall:    true,
+					Attachment:  false,
+					Temperature: true,
+				},
+				Modalities: profile.Modalities{
+					Inputs:  []profile.Modality{"text", "image"},
+					Outputs: []profile.Modality{"text"},
+				},
+				Pricing: profile.Pricing{
+					Input:      3.0,
+					Output:     15.0,
+					CacheRead:  0.3,
+					CacheWrite: 3.75,
+					Reasoning:  20.0,
+					TieredLimits: []profile.TierPricing{
+						{
+							Label: "long-context",
+							Condition: profile.TierCondition{
+								Type: profile.TierConditionContext,
+								Size: 200000,
+							},
+							Input:      6.0,
+							Output:     22.5,
+							CacheRead:  0.6,
+							CacheWrite: 7.5,
+							Reasoning:  30.0,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	seedWorkspaceProvider(t, wsDir, "live-provider", daemonTestProviderSpec)
+
+	entries, err := cli.ListProviderCatalog(t.Context(), "live-provider")
+	if err != nil {
+		t.Fatalf("ListProviderCatalog: %v", err)
+	}
+
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d, want 1", len(entries))
+	}
+
+	got := entries[0]
+	if got.ID != "reasoning-model" ||
+		got.Name != "Reasoning Model" ||
+		got.Description != "Long-context reasoning model" {
+		t.Fatalf("identity = %+v", got)
+	}
+
+	if got.ContextLimit != 256000 || got.OutputLimit != 32768 {
+		t.Fatalf("limits = (%d, %d), want (256000, 32768)", got.ContextLimit, got.OutputLimit)
+	}
+
+	assertBoolPtr := func(field string, ptr *bool, want bool) {
+		t.Helper()
+
+		if ptr == nil {
+			t.Errorf("Capabilities.%s = nil, want %v", field, want)
+			return
+		}
+
+		if *ptr != want {
+			t.Errorf("Capabilities.%s = %v, want %v", field, *ptr, want)
+		}
+	}
+
+	assertBoolPtr("Completion", got.Capabilities.Completion, true)
+	assertBoolPtr("Decision", got.Capabilities.Decision, false)
+	assertBoolPtr("Embedding", got.Capabilities.Embedding, false)
+	assertBoolPtr("Tools", got.Capabilities.Tools, true)
+	assertBoolPtr("Attachment", got.Capabilities.Attachment, false)
+	assertBoolPtr("Temperature", got.Capabilities.Temperature, true)
+
+	if len(got.Capabilities.InputModalities) != 2 ||
+		got.Capabilities.InputModalities[0] != "text" ||
+		got.Capabilities.InputModalities[1] != "image" {
+		t.Errorf("InputModalities = %v, want [text image]", got.Capabilities.InputModalities)
+	}
+
+	if len(got.Capabilities.OutputModalities) != 1 || got.Capabilities.OutputModalities[0] != "text" {
+		t.Errorf("OutputModalities = %v, want [text]", got.Capabilities.OutputModalities)
+	}
+
+	if got.Pricing == nil {
+		t.Fatal("Pricing = nil, want non-nil")
+	}
+
+	if got.Pricing.Input != 3.0 ||
+		got.Pricing.Output != 15.0 ||
+		got.Pricing.CacheRead != 0.3 ||
+		got.Pricing.CacheWrite != 3.75 ||
+		got.Pricing.Reasoning != 20.0 {
+		t.Fatalf("base pricing = %+v", got.Pricing)
+	}
+
+	if len(got.Pricing.Tiers) != 1 {
+		t.Fatalf("len(Pricing.Tiers) = %d, want 1", len(got.Pricing.Tiers))
+	}
+
+	tier := got.Pricing.Tiers[0]
+	if tier.Label != "long-context" ||
+		tier.ConditionType != string(profile.TierConditionContext) ||
+		tier.ConditionSize != 200000 ||
+		tier.Input != 6.0 ||
+		tier.Output != 22.5 ||
+		tier.CacheRead != 0.6 ||
+		tier.CacheWrite != 7.5 ||
+		tier.Reasoning != 30.0 {
+		t.Fatalf("tier pricing = %+v", tier)
+	}
+}
+
+func TestProviderCatalogPreservesUnreportedLimitsAndPresetCapabilities(t *testing.T) {
+	d, cli, wsDir := setupDaemonTest(t, nil)
+	d.cfg.GatewayPool.(*fakeGatewayPool).gw.models = map[string][]profile.Profile{
+		"unreported-limits": {
+			{
+				ID:   "minimal-model",
+				Name: "Minimal Model",
+			},
+		},
+	}
+
+	seedWorkspaceProvider(t, wsDir, "unreported-limits", daemonTestProviderSpec)
+	seedWorkspaceProvider(t, wsDir, "ollama-fallback", `  type: ollama
+  models:
+    - id: qwen3.8
+      name: qwen3.8
+`)
+
+	liveEntries, err := cli.ListProviderCatalog(t.Context(), "unreported-limits")
+	if err != nil {
+		t.Fatalf("ListProviderCatalog(unreported-limits): %v", err)
+	}
+
+	if len(liveEntries) != 1 {
+		t.Fatalf("len(liveEntries) = %d, want 1", len(liveEntries))
+	}
+
+	if liveEntries[0].ContextLimit != 0 || liveEntries[0].OutputLimit != 0 {
+		t.Fatalf(
+			"live unreported limits = (%d, %d), want (0, 0)",
+			liveEntries[0].ContextLimit,
+			liveEntries[0].OutputLimit,
+		)
+	}
+
+	fallbackEntries, err := cli.ListProviderCatalog(t.Context(), "ollama-fallback")
+	if err != nil {
+		t.Fatalf("ListProviderCatalog(ollama-fallback): %v", err)
+	}
+
+	var nimble *api.ProviderCatalogEntry
+
+	for i := range fallbackEntries {
+		if fallbackEntries[i].ID == "nimble-v3" {
+			nimble = &fallbackEntries[i]
+			break
+		}
+	}
+
+	if nimble == nil {
+		t.Fatalf("expected ollama preset fallback to include nimble-v3, got %+v", fallbackEntries)
+	}
+
+	if nimble.Capabilities.Decision == nil || !*nimble.Capabilities.Decision {
+		t.Errorf("nimble.Capabilities.Decision = %v, want *true", nimble.Capabilities.Decision)
+	}
+
+	if nimble.Capabilities.Tools != nil {
+		t.Errorf("nimble.Capabilities.Tools = %v, want nil (unset in preset)", *nimble.Capabilities.Tools)
+	}
+
+	if nimble.OutputLimit != 0 {
+		t.Errorf("nimble.OutputLimit = %d, want 0 (unset in preset)", nimble.OutputLimit)
 	}
 }
 
