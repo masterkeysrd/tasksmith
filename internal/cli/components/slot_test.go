@@ -4,10 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -66,19 +63,7 @@ func TestSlotRendersPermissionPrompt(t *testing.T) {
 		Data: req,
 	}))
 
-	b := mock.New(80, 24)
-	app := kitex.FC("TestSlotApp", func(_ kitex.NoProps) kitex.Node {
-		return Slot()
-	})
-
-	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
-
-	out := testutils.SurfaceText(b)
+	out := testutils.Render(t, controller.Provider(st, Slot()), 80, 24)
 	if !strings.Contains(out, "Permission required") {
 		t.Errorf("expected 'Permission required' in rendered Slot output, got:\n%s", out)
 	}
@@ -130,7 +115,7 @@ func TestSlotAcceptEditsOption(t *testing.T) {
 				},
 			}))
 
-			out := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 24).Text()
+			out := testutils.Render(t, controller.Provider(st, Slot()), 100, 24)
 			for _, text := range []string{"Yes, and switch to accept_edits", "e Accept edits"} {
 				if strings.Contains(out, text) != tt.want {
 					t.Errorf("want %q present=%t, got:\n%s", text, tt.want, out)
@@ -150,19 +135,7 @@ func TestSlotRendersPlanReviewPrompt(t *testing.T) {
 		Data: req,
 	}))
 
-	b := mock.New(90, 30)
-	app := kitex.FC("TestSlotPlanApp", func(_ kitex.NoProps) kitex.Node {
-		return Slot()
-	})
-
-	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
-
-	out := testutils.SurfaceText(b)
+	out := testutils.Render(t, controller.Provider(st, Slot()), 90, 30)
 	if !strings.Contains(out, "Plan review · plans/feature.md") ||
 		!strings.Contains(out, "Approve & auto-accept edits") {
 		t.Errorf("expected PlanReviewPrompt in rendered Slot output, got:\n%s", out)

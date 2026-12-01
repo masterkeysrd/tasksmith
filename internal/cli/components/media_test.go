@@ -20,6 +20,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/hash"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 type stubImageClipboard struct {
@@ -101,19 +102,18 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	// Ctrl+V with both image/png and text/plain on the clipboard pastes only [Image #1].
 	pressKey(inst, 'v', key.ModCtrl)
 	waitForSurface := func(substr string) string {
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
+		var surf string
+		if !testutil.WaitUntil(2*time.Second, func() bool {
 			inst.Frame()
 
-			surf := testutils.SurfaceText(b)
-			if strings.Contains(surf, substr) {
-				return surf
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, testutils.SurfaceText(b))
+			surf = testutils.SurfaceText(b)
 
-		return ""
+			return strings.Contains(surf, substr)
+		}) {
+			t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, surf)
+		}
+
+		return surf
 	}
 
 	surf := waitForSurface("[Image #1]")
@@ -220,20 +220,19 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 	})
 
 	waitForSurface := func(substr string) string {
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
+		var surf string
+		if !testutil.WaitUntil(2*time.Second, func() bool {
 			inst.Frame()
-			surf := testutils.SurfaceText(b)
+			surf = testutils.SurfaceText(b)
 
 			flat := strings.ReplaceAll(surf, "\n  ", "")
-			if strings.Contains(surf, substr) || strings.Contains(flat, substr) {
-				return surf
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, testutils.SurfaceText(b))
 
-		return ""
+			return strings.Contains(surf, substr) || strings.Contains(flat, substr)
+		}) {
+			t.Fatalf("timed out waiting for %q on surface, got:\n%s", substr, surf)
+		}
+
+		return surf
 	}
 
 	// 1. Finder copy of a non-image file: text/uri-list + Finder icon image/png + text/plain.

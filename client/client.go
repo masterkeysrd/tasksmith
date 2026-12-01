@@ -111,6 +111,8 @@ type Client struct {
 	sseIdleTimeout time.Duration
 }
 
+func (c *Client) CloseIdleConnections() { c.httpClient.CloseIdleConnections() }
+
 // New constructs a new [Client] connected to socketPath.
 func New(socketPath string, opts ...Option) (*Client, error) {
 	socketPath = strings.TrimSpace(socketPath)

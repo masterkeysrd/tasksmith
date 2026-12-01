@@ -13,12 +13,14 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 // providerFixture serves the daemon's workspace-provider endpoints from memory
@@ -280,6 +282,17 @@ func mountProvidersCommand(t *testing.T, st *controller.Controller) *providerFix
 	return f
 }
 
+func mountProviderList(t *testing.T, st *controller.Controller, row string) *testenv.Environment {
+	t.Helper()
+
+	env := mcpMountActiveSlot(t, st)
+	if text, ok := waitForRender(t, env, "Manage model providers", row); !ok {
+		t.Fatalf("provider list did not load:\n%s", text)
+	}
+
+	return env
+}
+
 func TestProvidersCommandEnqueuesBrowserSlot(t *testing.T) {
 	st := testStore(t)
 
@@ -308,7 +321,7 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	st := testStore(t)
 
 	f := mountProvidersCommand(t, st)
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 
 	frame := env.DumpText()
 	if !strings.Contains(frame, "Workspace · ~/proj/.agents/providers") ||
@@ -344,7 +357,7 @@ func TestProvidersBrowserListsGroupsAndToggles(t *testing.T) {
 	}); !ok {
 		t.Logf("toggle confirmation notice not visible in frame")
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	if enabled, status := f.enabledState("prova"); enabled || status != "disabled" {
 		t.Fatalf("fixture state after space = enabled:%v status:%q, want disabled", enabled, status)
@@ -368,24 +381,22 @@ func waitForText(env interface {
 	Flush()
 	DumpText() string
 }, timeout time.Duration, cond func(string) bool) (string, bool) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	var text string
+	ok := testutil.WaitUntil(timeout, func() bool {
 		env.Flush()
+		text = env.DumpText()
 
-		if text := env.DumpText(); cond(text) {
-			return text, true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return cond(text)
+	})
 
-	return env.DumpText(), false
+	return text, ok
 }
 
 func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 	st := testStore(t)
 
 	mountProvidersCommand(t, st)
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
 
@@ -442,7 +453,7 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 	st := testStore(t)
 
 	f := mountProvidersCommand(t, st)
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
 	if _, ok := waitForText(
@@ -461,17 +472,16 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 		t.Fatalf("space did not mark the model:\n%s", text)
 	}
 	env.SendKey(key.Key{Code: 's', Text: "s"})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mcpSettle(env)
 
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		env.Flush()
 		_, models := fixtureModels(f, "prova")
-		if len(models) == 1 && models[0].ID == "a-mid" {
-			return
-		}
+
+		return len(models) == 1 && models[0].ID == "a-mid"
+	}) {
+		_, models := fixtureModels(f, "prova")
+		t.Fatalf("save did not remove the marked model: %+v", models)
 	}
-	_, models := fixtureModels(f, "prova")
-	t.Fatalf("save did not remove the marked model: %+v", models)
 }
 
 func fixtureModels(f *providerFixture, name string) (bool, []api.ProviderModelInfo) {
@@ -491,7 +501,7 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	st := testStore(t)
 
 	f := mountProvidersCommand(t, st)
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
 
@@ -544,7 +554,7 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	); !ok {
 		t.Fatalf("Esc did not return from the preset picker:\n%s", text)
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	if len(f.created) != 0 {
 		t.Fatalf("no provider should have been created yet: %+v", f.created)
@@ -570,7 +580,7 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
 	if _, ok := waitForText(
@@ -617,24 +627,19 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		t.Fatalf("enter did not toggle the catalog entry:\\n%s", text)
 	}
 	env.SendKey(key.Key{Code: 's', Mod: key.ModCtrl})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mcpSettle(env)
 
-		_, models := fixtureModels(f, "prova")
-		for _, m := range models {
-			if m.ID == "claude-sonnet-5" {
-				if _, ok := waitForText(env, time.Second, func(s string) bool {
-					return strings.Contains(s, "Models · prova") && strings.Contains(s, "Added 1 model(s) to prova")
-				}); !ok {
-					t.Fatal("catalog add never landed back on the models pane with its notice")
-				}
+	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova") && strings.Contains(s, "Added 1 model(s) to prova")
+	}); !ok {
+		t.Fatal("catalog add never landed back on the models pane with its notice")
+	}
 
-				return
-			}
+	_, models := fixtureModels(f, "prova")
+	for _, m := range models {
+		if m.ID == "claude-sonnet-5" {
+			return
 		}
 	}
-	_, models := fixtureModels(f, "prova")
 	t.Fatalf("ctrl+s never added the selected model: %+v", models)
 }
 
@@ -642,7 +647,7 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 	st := testStore(t)
 
 	f := mountProvidersCommand(t, st)
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 
 	// prova -> models pane -> f2 on the highlighted model opens the editor.
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
@@ -683,39 +688,36 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 	env.SendKey(key.Key{Code: ' ', Text: " "})
 	env.Flush()
 	env.SendKey(key.Key{Code: key.KeyEnter})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if calls := f.assignCalls(); len(calls) > 0 {
-			call := calls[len(calls)-1]
-			if call.Provider != "prova" || call.Model != "a-fast" {
-				t.Fatalf("assign request = %+v, want prova/a-fast", call)
-			}
 
-			if !call.DefaultHere {
-				t.Fatalf("assign request = %+v, want DefaultHere", call)
-			}
-
-			if strings.Join(call.Aliases, ",") != "fast" {
-				t.Fatalf("assign aliases = %v, want [fast]", call.Aliases)
-			}
-			// A successful save must dismiss the editor back to the models
-			// pane so the confirmation notice is actually visible.
-			text, ok = waitForText(env, 2*time.Second, func(s string) bool {
-				return strings.Contains(s, "Models · prova") && strings.Contains(s, "Saved aliases on prova/a-fast")
-			})
-			if !ok {
-				t.Fatalf("editor stayed open after save:\\n%s", text)
-			}
-
-			if strings.Contains(text, "Model aliases ·") {
-				t.Fatalf("alias editor still rendered after save:\\n%s", text)
-			}
-
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !waitFor(t, func() bool { return len(f.assignCalls()) > 0 }) {
+		t.Fatal("alias editor save never reached the daemon")
 	}
-	t.Fatal("alias editor save never reached the daemon")
+	calls := f.assignCalls()
+
+	call := calls[len(calls)-1]
+	if call.Provider != "prova" || call.Model != "a-fast" {
+		t.Fatalf("assign request = %+v, want prova/a-fast", call)
+	}
+
+	if !call.DefaultHere {
+		t.Fatalf("assign request = %+v, want DefaultHere", call)
+	}
+
+	if strings.Join(call.Aliases, ",") != "fast" {
+		t.Fatalf("assign aliases = %v, want [fast]", call.Aliases)
+	}
+	// A successful save must dismiss the editor back to the models
+	// pane so the confirmation notice is actually visible.
+	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova") && strings.Contains(s, "Saved aliases on prova/a-fast")
+	})
+	if !ok {
+		t.Fatalf("editor stayed open after save:\\n%s", text)
+	}
+
+	if strings.Contains(text, "Model aliases ·") {
+		t.Fatalf("alias editor still rendered after save:\\n%s", text)
+	}
 }
 
 // TestProvidersEmptyStateOpensAddPane proves the first-run experience: with no
@@ -788,12 +790,8 @@ func TestModelPickerAliasEditorOpensOnF2(t *testing.T) {
 	picker := mountModelPicker(t, st, modelListing(), &api.Model{ID: "local/plain", Name: "Plain"})
 	picker.awaitText(func(s string) bool { return strings.Contains(s, "GPT-5.5") })
 
-	// A person cannot press keys in the same tick a frame paints, so each key
-	// here is followed by a settle beat like the mcp view tests do.
 	// The provider-less local model must not open the editor.
 	picker.inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyF2})
-	picker.inst.Frame()
-	time.Sleep(20 * time.Millisecond)
 	picker.inst.Frame()
 
 	if strings.Contains(testutils.SurfaceText(picker.b), "Model aliases ·") {
@@ -1042,7 +1040,7 @@ func TestProvidersBrowserRendersInvalidConfigStatus(t *testing.T) {
 	if err := reg.Execute("/providers"); err != nil {
 		t.Fatalf("Execute(/providers): %v", err)
 	}
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "broken")
 	frame := env.DumpText()
 	wantRow := "❯ ⚠ broken Invalid config 1 model"
 	found := false
@@ -1139,7 +1137,7 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	if err := NewRegistry(st).handleProviders(nil); err != nil {
 		t.Fatal(err)
 	}
-	env := mcpMountActiveSlot(t, st)
+	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'l', Text: "l"})
 
 	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, f.authURL) }); !ok {

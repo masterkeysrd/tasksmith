@@ -3,26 +3,19 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/loom/decision"
 	"github.com/masterkeysrd/loom/embedding"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/client"
-	"github.com/masterkeysrd/tasksmith/internal/cli"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	coretestutils "github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -30,9 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
-	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/version"
-	"github.com/spf13/cobra"
 )
 
 type fakeProvider struct {
@@ -270,229 +261,4 @@ func execCLI(t *testing.T, stdin string, args ...string) (string, string, error)
 	err := cmd.ExecuteContext(ctx)
 
 	return outBuf.String(), errBuf.String(), err
-}
-
-func waitForMockCondition(ctx context.Context, cond func() bool) bool {
-	if cond() {
-		return true
-	}
-
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-ticker.C:
-			if cond() {
-				return true
-			}
-		}
-	}
-}
-
-func composerText(surface string) string {
-	lines := strings.Split(surface, "\n")
-	bottom := -1
-
-	for i, line := range slices.Backward(lines) {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "───") && strings.Trim(trimmed, "─") == "" {
-			if bottom == -1 {
-				bottom = i
-				continue
-			}
-
-			return strings.Join(lines[i+1:bottom], "\n")
-		}
-	}
-
-	return ""
-}
-
-func feedMockREPLInput(ctx context.Context, b *mock.Backend, lines ...string) {
-	go func() {
-		// Wait until the REPL renders its initial frame so UseEffect has
-		// attached composer focus and key listeners before events arrive.
-		if !waitForMockCondition(ctx, func() bool {
-			return b.LastFrame().Surface != nil && strings.Contains(composerText(testutils.SurfaceText(b)), ">")
-		}) {
-			return
-		}
-
-		for _, line := range lines {
-			for _, r := range line {
-				b.PostEvent(&backend.RawKeyEvent{
-					Code: r, Text: string(r),
-				})
-			}
-
-			if !waitForMockCondition(ctx, func() bool {
-				_, _, restore, _ := b.Counts()
-				return restore > 0 || strings.Contains(composerText(testutils.SurfaceText(b)), line)
-			}) {
-				return
-			}
-
-			// Retry Enter if the async slash-command completion query was
-			// still in flight and swallowed the key press.
-			for {
-				b.PostEvent(&backend.RawKeyEvent{
-					Code: key.KeyEnter,
-				})
-				attemptCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-				submitted := waitForMockCondition(attemptCtx, func() bool {
-					_, _, restore, _ := b.Counts()
-					return restore > 0 || !strings.Contains(composerText(testutils.SurfaceText(b)), line)
-				})
-				cancel()
-
-				if submitted {
-					break
-				}
-
-				if ctx.Err() != nil {
-					return
-				}
-			}
-		}
-	}()
-}
-
-func TestREPLPromptAndSlashCommands(t *testing.T) {
-	_, sockPath, wsDir := setupCLITestDaemon(t, nil)
-
-	c, err := client.New(sockPath, client.WithCWD(wsDir))
-	if err != nil {
-		t.Fatalf("client.New: %v", err)
-	}
-
-	// 1. Verify starting REPL and running slash commands without sending a prompt creates 0 sessions
-	ctx1, cancel1 := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel1()
-	b1 := mock.New(80, 24)
-	feedMockREPLInput(ctx1, b1,
-		"/mode plan",
-		"/new claude-opus-4-6",
-		"/exit",
-	)
-
-	res, err := cli.Run(ctx1, cli.Options{
-		Client:    c,
-		Workspace: wsDir,
-		Backend:   b1,
-	})
-	if err != nil {
-		t.Fatalf("repl no-prompt run failed: %v", err)
-	}
-
-	if sess := res.Session; sess != nil {
-		t.Errorf("expected nil result session after exiting draft REPL, got %+v", sess)
-	}
-
-	initialSessions, err := c.ListSessions(context.Background())
-	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
-	}
-
-	if len(initialSessions) != 0 {
-		t.Fatalf("expected 0 sessions before first user prompt, got %d", len(initialSessions))
-	}
-
-	// 2. Create a session via client, then resume and mutate it via repl.Options
-	sess, err := c.CreateSession(context.Background(), api.CreateSessionRequest{
-		Title: "Initial Session",
-		Config: api.SessionConfig{
-			Model: "claude-sonnet-4-6",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CreateSession: %v", err)
-	}
-
-	ctx2, cancel2 := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel2()
-	b2 := mock.New(80, 24)
-	feedMockREPLInput(ctx2, b2, "/exit")
-
-	res, err = cli.Run(ctx2, cli.Options{
-		Client:    c,
-		Workspace: wsDir,
-		SessionID: sess.ID,
-		Title:     "Resumed Mutated Session",
-		Model:     "claude-haiku-4-5",
-		Backend:   b2,
-	})
-	if err != nil {
-		t.Fatalf("repl resume failed: %v", err)
-	}
-
-	if b2.InsertedAboveCount() == 0 {
-		t.Errorf("resumed session missing header banner in scrollback")
-	}
-
-	// Verify model and title were mutated on resume
-	resumedSess, err := c.GetSession(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("GetSession sess.ID: %v", err)
-	}
-
-	if resumedSess.Config.Model != "claude-haiku-4-5" {
-		t.Errorf("resumed session model = %q, want 'claude-haiku-4-5'", resumedSess.Config.Model)
-	}
-
-	if resumedSess.Title != "Resumed Mutated Session" {
-		t.Errorf("resumed session title = %q, want 'Resumed Mutated Session'", resumedSess.Title)
-	}
-
-	if active := res.Session; active == nil || active.ID != sess.ID {
-		t.Errorf("expected result session ID = %q, got %+v", sess.ID, active)
-	}
-
-	// 3. Verify runREPL prints resume command summary on exit of active session and prints nothing on draft exit
-	rootOpts := &rootOptions{
-		workspace: wsDir,
-		socket:    sockPath,
-	}
-
-	ctx3, cancel3 := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel3()
-	var bufActive bytes.Buffer
-	cmdActive := &cobra.Command{}
-	cmdActive.SetOut(&bufActive)
-	cmdActive.SetContext(ctx3)
-	b3 := mock.New(80, 24)
-	feedMockREPLInput(ctx3, b3, "/exit")
-
-	if err := runREPL(cmdActive, rootOpts, &replOptions{sessionID: sess.ID, backend: b3}); err != nil {
-		t.Fatalf("runREPL active session: %v", err)
-	}
-
-	exitOut := bufActive.String()
-	if !strings.Contains(exitOut, fmt.Sprintf("tasksmith --session %s", sess.ID)) {
-		t.Errorf("expected exit summary to contain resume command, got:\n%s", exitOut)
-	}
-
-	for _, row := range []string{"Changes", "Cost", "Tokens", "Resume"} {
-		if !strings.Contains(exitOut, row) {
-			t.Errorf("expected exit summary to contain %q row, got:\n%s", row, exitOut)
-		}
-	}
-
-	ctx4, cancel4 := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel4()
-	var bufDraft bytes.Buffer
-	cmdDraft := &cobra.Command{}
-	cmdDraft.SetOut(&bufDraft)
-	cmdDraft.SetContext(ctx4)
-	b4 := mock.New(80, 24)
-	feedMockREPLInput(ctx4, b4, "/exit")
-
-	if err := runREPL(cmdDraft, rootOpts, &replOptions{backend: b4}); err != nil {
-		t.Fatalf("runREPL draft session: %v", err)
-	}
-
-	if strings.Contains(bufDraft.String(), "tasksmith --session") {
-		t.Errorf("expected no resume message on draft session exit, got:\n%s", bufDraft.String())
-	}
 }

@@ -2,7 +2,6 @@ package components
 
 import (
 	"context"
-	"github.com/masterkeysrd/kite/extras/kites"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/geom"
@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func startTranscript(t *testing.T, st *controller.Controller, b backend.Backend) func() {
@@ -60,13 +61,12 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 
 	// Wait for header to be committed to InsertedAbove static scrollback
 	var initialText string
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		initialText = testutils.ScrollbackText(b)
-		if strings.Contains(initialText, "TaskSmith v1.0.0") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+		return strings.Contains(initialText, "TaskSmith v1.0.0")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	for _, want := range []string{
@@ -94,13 +94,12 @@ func TestTranscriptRendersHeaderAndRemountsOnReset(t *testing.T) {
 
 	// Wait for new header to be rendered and committed on remount
 	var postResetText string
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		postResetText = testutils.ScrollbackText(b)
-		if strings.Contains(postResetText, "TaskSmith v2.0.0") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+		return strings.Contains(postResetText, "TaskSmith v2.0.0")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	for _, want := range []string{
@@ -147,12 +146,10 @@ func TestTranscriptPlaceholderKinds(t *testing.T) {
 	b := mock.New(80, 24)
 	startTranscript(t, st, b)
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if b.LastFrame().Surface != nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return b.LastFrame().Surface != nil
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	// Verify nothing broke and surface is clean
@@ -177,14 +174,14 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 
 	// Wait for initial header and notice to be committed to scrollback
 	var initialText string
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		initialText = b.ScrollbackText()
-		if strings.Contains(initialText, "TaskSmith v1.0.0") &&
-			strings.Contains(initialText, "old message that should be cleared") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+
+		return strings.Contains(initialText, "TaskSmith v1.0.0") &&
+			strings.Contains(initialText, "old message that should be cleared")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", b.AllText())
 	}
 
 	if !strings.Contains(initialText, "TaskSmith v1.0.0") ||
@@ -197,15 +194,18 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 
 	// Wait for clear to take effect and snapshot header to be reprinted in scrollback
 	var postClearText string
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		if b.ClearCount() > 0 {
 			postClearText = b.AllText()
 			if strings.Contains(postClearText, "TaskSmith v1.0.0") {
-				break
+				return true
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
+
+		return false
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", b.AllText())
 	}
 
 	if b.ClearCount() < 1 {
@@ -234,12 +234,10 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 	startTranscript(t, st, b)
 
 	// 1. Initial render: Header is live on surface, scrollback (InsertedAbove) is empty
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	if !strings.Contains(testutils.SurfaceText(b), "model-alpha with low effort") {
@@ -252,12 +250,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 
 	// 2. Append command output in draft mode: remains live on surface, NOT in InsertedAbove
 	st.AppendCommandOutput("/model model-alpha", "Model set to model-alpha")
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	if !strings.Contains(testutils.SurfaceText(b), "Model set to model-alpha") {
@@ -273,12 +270,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 		Label:    "model-beta",
 		Thinking: "high",
 	}))
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return strings.Contains(testutils.SurfaceText(b), "model-beta with high effort")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	if !strings.Contains(testutils.SurfaceText(b), "model-beta with high effort") {
@@ -291,12 +287,11 @@ func TestTranscriptLiveDraftAndFreezeOnSubmit(t *testing.T) {
 
 	// 4. Freeze transcript (e.g. on first prompt send): freezes snapshot header and draft items into InsertedAbove
 	st.FreezeTranscript()
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(testutils.ScrollbackText(b), "Model set to model-alpha") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return strings.Contains(testutils.ScrollbackText(b), "Model set to model-alpha")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	aboveText := testutils.ScrollbackText(b)
@@ -340,12 +335,9 @@ func (c *fakeResizeClock) snapshot() []*fakeResizeTimer {
 func TestTranscriptResize(t *testing.T) {
 	wait := func(t *testing.T, b *testutils.ClearingBackend, ready func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(testutils.DefaultWaitTimeout)
-		for !ready() {
-			if time.Now().After(deadline) {
-				t.Fatalf("timed out waiting for condition:\n%s", b.AllText())
-			}
-			time.Sleep(time.Millisecond)
+
+		if !testutil.WaitUntil(testutils.DefaultWaitTimeout, ready) {
+			t.Fatalf("timed out waiting for condition:\n%s", b.AllText())
 		}
 	}
 
@@ -569,12 +561,10 @@ func TestTranscriptSessionSwitch(t *testing.T) {
 		SessionID: "s-resumed",
 	})
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(testutils.ScrollbackText(b), "resumed-model with high effort") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return strings.Contains(testutils.ScrollbackText(b), "resumed-model with high effort")
+	}) {
+		t.Fatalf("transcript did not reach expected state: %s", testutils.AllText(b))
 	}
 
 	aboveText := testutils.ScrollbackText(b)

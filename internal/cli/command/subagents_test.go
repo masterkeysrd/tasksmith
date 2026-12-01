@@ -165,7 +165,9 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 		kites.Bind((*state.SessionState).UpsertSubagent, api.Session{ID: "idle", Status: api.StatusIdle}),
 	)
 
-	app := testutils.NewApp(t, controller.Provider(st, SubagentsBrowser("subagents")), 100, 30)
+	app := testutils.NewEnv(t, 100, 30)
+	app.Render(controller.Provider(st, SubagentsBrowser("subagents")))
+
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
 	}

@@ -62,8 +62,8 @@ func bindREPLFlags(cmd *cobra.Command, opts *replOptions) {
 	)
 }
 
-func newREPLCmd(rootOpts *rootOptions) *cobra.Command {
-	opts := &replOptions{}
+func newREPLCmd(rootOpts *rootOptions, b backend.Backend) *cobra.Command {
+	opts := &replOptions{backend: b}
 	cmd := &cobra.Command{
 		Use:   "repl",
 		Short: "Start an interactive REPL session attached to the Brain Daemon",
@@ -102,6 +102,7 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 	if err != nil {
 		return fmt.Errorf("connect to daemon: %w", err)
 	}
+	defer c.CloseIdleConnections()
 
 	sessionID := strings.TrimSpace(opts.sessionID)
 	if opts.continueLast && sessionID == "" {

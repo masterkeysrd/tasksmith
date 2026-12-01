@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 // statusBackend starts TerminalStatus on a mock backend whose capabilities
@@ -47,17 +48,13 @@ func waitForStatus(
 	cond func(*terminal.ProgramStatus) bool,
 	timeout time.Duration,
 ) *terminal.ProgramStatus {
-	deadline := time.Now().Add(timeout)
 	var last *terminal.ProgramStatus
-	for time.Now().Before(deadline) {
+	testutil.WaitUntil(timeout, func() bool {
 		inst.Frame()
-
 		last = b.CurrentProgramStatus()
-		if cond(last) {
-			return last
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+
+		return cond(last)
+	})
 
 	return last
 }
@@ -72,10 +69,10 @@ func TestTerminalTitleText(t *testing.T) {
 		{
 			"session title wins",
 			"Fix the flaky status line test",
-			"/home/dev/Projects/tasksmith",
+			"/workspace/tasksmith",
 			"Fix the flaky status line test",
 		},
-		{"workspace basename fallback", "", "/home/dev/Projects/tasksmith", "tasksmith"},
+		{"workspace basename fallback", "", "/workspace/tasksmith", "tasksmith"},
 		{"control characters collapse", "bad\n\ttitle\b", "/w", "bad title"},
 		{"empty everything", "", "", "TaskSmith"},
 	}
@@ -102,7 +99,7 @@ func TestTerminalTitleTruncatesLongSessionTitle(t *testing.T) {
 func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 	st := testStore(t)
 
-	uistate.SetHeaderMeta(st.App, "1.2.3", "/home/dev/Projects/tasksmith")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/workspace/tasksmith")
 
 	b, inst := statusBackend(t, st)
 
@@ -241,7 +238,7 @@ func TestTerminalStatusBlockedOnPermission(t *testing.T) {
 func TestTerminalStatusBlockedOnAuthDuringOnboarding(t *testing.T) {
 	st := testStore(t)
 
-	st.StartOnboarding("/home/dev/Projects/tasksmith", api.WorkspaceStatus{NeedsOnboarding: true}, false)
+	st.StartOnboarding("/workspace/tasksmith", api.WorkspaceStatus{NeedsOnboarding: true}, false)
 
 	b, inst := statusBackend(t, st)
 
@@ -341,7 +338,7 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
 	st := testStore(t)
 
-	uistate.SetHeaderMeta(st.App, "1.2.3", "/home/dev/Projects/tasksmith")
+	uistate.SetHeaderMeta(st.App, "1.2.3", "/workspace/tasksmith")
 	b, inst := statusBackend(t, st)
 
 	st.SetSession(&api.Session{ID: "s-1", Title: "Refactor the gateway"})
@@ -402,16 +399,7 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 	}
 
 	inst.Engine().ProcessRawEvent(&backend.RawProgramStatusSupportEvent{})
-	var ps *terminal.ProgramStatus
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		inst.Frame()
-
-		if ps = b.CurrentProgramStatus(); ps != nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil }, time.Second)
 
 	if ps == nil || ps.State != terminal.ProgramStateIdle {
 		t.Fatalf("expected the idle record to be re-reported after the support probe, got %+v", ps)

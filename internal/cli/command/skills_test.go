@@ -5,11 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -147,20 +144,30 @@ func TestSkillsBrowserNavigation(t *testing.T) {
 	sk := api.Skill{Name: "go-style", Instructions: "First version"}
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{sk}))
 
-	app := testutils.NewApp(t, controller.Provider(st, SkillsBrowser("skills")), 100, 30)
+	app := testutils.NewEnv(t, 100, 30)
+	app.Render(controller.Provider(st, SkillsBrowser("skills")))
+
 	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "Skill: go-style") {
 		t.Fatal(out)
 	}
 	sk.Instructions = "Updated runbook"
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{sk}))
-	app.WaitFor(func(out string) bool { return strings.Contains(out, sk.Instructions) })
+	app.Flush()
+
+	if out := app.Text(); !strings.Contains(out, sk.Instructions) {
+		t.Fatal(out)
+	}
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (1 available)") {
 		t.Fatal(out)
 	}
 	app.Type("i")
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, nil))
-	app.WaitFor(func(out string) bool { return strings.Contains(out, "Skill no longer available.") })
+	app.Flush()
+
+	if out := app.Text(); !strings.Contains(out, "Skill no longer available.") {
+		t.Fatal(out)
+	}
 
 	if out := app.Press(key.Key{Code: key.KeyEscape}); !strings.Contains(out, "Skills (0 available)") {
 		t.Fatal(out)
@@ -238,89 +245,59 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 		Instructions: strings.Join(lines, "\n\n"),
 	}
 
-	b := mock.New(100, 24)
+	env := testutils.NewEnv(t, 100, 24)
 
-	inst, err := trail.New(controller.Provider(st, skillMarkdownViewer.Props(skillMarkdownProps{
+	initial := env.Render(controller.Provider(st, skillMarkdownViewer.Props(skillMarkdownProps{
 		slotID:  "slot-scroll",
 		skill:   sk,
 		onClose: func() {},
-	})), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
-
-	// Initial render
-	initial := testutils.SurfaceTextKeepBlanks(b)
+	})))
 	if !strings.Contains(initial, "Skill: long-runbook") {
 		t.Fatalf("expected header in surface, got:\n%s", initial)
 	}
 
 	// 1. Scroll down 1 line with 'j'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'j', Text: "j"})
-	inst.Frame()
-
-	afterJ := testutils.SurfaceTextKeepBlanks(b)
+	afterJ := env.Press(key.Key{Code: 'j', Text: "j"})
 	if !strings.Contains(afterJ, "line +1") {
 		t.Fatalf("expected 'line +1' after pressing j, got:\n%s", afterJ)
 	}
 
 	// 2. Scroll down 8 lines with pgdown
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyPgDown})
-	inst.Frame()
-
-	afterPgDown := testutils.SurfaceTextKeepBlanks(b)
+	afterPgDown := env.Press(key.Key{Code: key.KeyPgDown})
 	if !strings.Contains(afterPgDown, "line +9") {
 		t.Fatalf("expected 'line +9' after pressing pgdown, got:\n%s", afterPgDown)
 	}
 
 	// 3. Scroll up 1 line with 'k'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'k', Text: "k"})
-	inst.Frame()
-
-	afterK := testutils.SurfaceTextKeepBlanks(b)
+	afterK := env.Press(key.Key{Code: 'k', Text: "k"})
 	if !strings.Contains(afterK, "line +8") {
 		t.Fatalf("expected 'line +8' after pressing k, got:\n%s", afterK)
 	}
 
 	// 4. Scroll to top with 'home'
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyHome})
-	inst.Frame()
-
-	afterHome := testutils.SurfaceTextKeepBlanks(b)
+	afterHome := env.Press(key.Key{Code: key.KeyHome})
 	if strings.Contains(afterHome, "line +") {
 		t.Fatalf("expected scroll indicator to disappear at top, got:\n%s", afterHome)
 	}
 
 	// 5. Ctrl+N and Ctrl+P mirror 'j' and 'k' so scrolling stays on the home row.
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'n', Text: "n", Mod: key.ModCtrl})
-	inst.Frame()
-
-	afterCtrlN := testutils.SurfaceTextKeepBlanks(b)
+	afterCtrlN := env.Press(key.Key{Code: 'n', Text: "n", Mod: key.ModCtrl})
 	if !strings.Contains(afterCtrlN, "line +1") {
 		t.Fatalf("expected 'line +1' after pressing ctrl+n, got:\n%s", afterCtrlN)
 	}
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'p', Text: "p", Mod: key.ModCtrl})
-	inst.Frame()
 
-	afterCtrlP := testutils.SurfaceTextKeepBlanks(b)
+	afterCtrlP := env.Press(key.Key{Code: 'p', Text: "p", Mod: key.ModCtrl})
 	if strings.Contains(afterCtrlP, "line +") {
 		t.Fatalf("expected ctrl+p to scroll back to the top, got:\n%s", afterCtrlP)
 	}
 
 	// 6. Ctrl+F and Ctrl+B mirror PgDn and PgUp.
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'f', Text: "f", Mod: key.ModCtrl})
-	inst.Frame()
-
-	afterCtrlF := testutils.SurfaceTextKeepBlanks(b)
+	afterCtrlF := env.Press(key.Key{Code: 'f', Text: "f", Mod: key.ModCtrl})
 	if !strings.Contains(afterCtrlF, "line +8") {
 		t.Fatalf("expected 'line +8' after pressing ctrl+f, got:\n%s", afterCtrlF)
 	}
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: 'b', Text: "b", Mod: key.ModCtrl})
-	inst.Frame()
 
-	afterCtrlB := testutils.SurfaceTextKeepBlanks(b)
+	afterCtrlB := env.Press(key.Key{Code: 'b', Text: "b", Mod: key.ModCtrl})
 	if strings.Contains(afterCtrlB, "line +") {
 		t.Fatalf("expected ctrl+b to scroll back to the top, got:\n%s", afterCtrlB)
 	}
@@ -353,16 +330,7 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, skills))
 
 	// 1. In a wide terminal (130 cols), the truncated description and its ellipsis "…" are visible
-	bWide := mock.New(130, 24)
-
-	instWide, err := trail.New(controller.Provider(st, SkillsBrowser("slot-trunc-wide")), trail.WithBackend(bWide))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer instWide.Unmount()
-	instWide.Frame()
-
-	surfWide := testutils.SurfaceTextKeepBlanks(bWide)
+	surfWide := testutils.Render(t, controller.Provider(st, SkillsBrowser("slot-trunc-wide")), 130, 24)
 	if !strings.Contains(surfWide, "…") {
 		t.Fatalf("expected ellipsis '…' in 130-col surface, got:\n%s", surfWide)
 	}
@@ -373,15 +341,7 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	}
 
 	// 3. Render in a standard 80x24 terminal and verify line count per row
-	b := mock.New(80, 24)
-
-	inst, err := trail.New(controller.Provider(st, SkillsBrowser("slot-trunc-80")), trail.WithBackend(b))
-	if err != nil {
-		t.Fatalf("trail.New: %v", err)
-	}
-	defer inst.Unmount()
-	inst.Frame()
-	surf := testutils.SurfaceTextKeepBlanks(b)
+	surf := testutils.Render(t, controller.Provider(st, SkillsBrowser("slot-trunc-80")), 80, 24)
 
 	// Ensure each skill name appears on its own line and neither wraps onto subsequent lines
 	lines := strings.Split(surf, "\n")

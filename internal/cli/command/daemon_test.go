@@ -6,9 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -107,17 +105,8 @@ func TestDaemonSubcommands(t *testing.T) {
 	if err := r.Execute("/daemon restart"); err != nil {
 		t.Fatalf("Execute /daemon restart: %v", err)
 	}
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		items := st.Transcript.Get().Items
-		if len(items) >= 2 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 
-	items := st.Transcript.Get().Items
-	if len(items) < 2 {
+	if !waitFor(t, func() bool { return len(st.Transcript.Get().Items) >= 2 }) {
 		t.Fatal("expected transcript items after /daemon restart")
 	}
 
@@ -127,16 +116,8 @@ func TestDaemonSubcommands(t *testing.T) {
 	if err := r.Execute("/daemon start"); err != nil {
 		t.Fatalf("Execute /daemon start: %v", err)
 	}
-	deadline = time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		items = st.Transcript.Get().Items
-		if len(items) >= 2 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 
-	if len(items) < 2 {
+	if !waitFor(t, func() bool { return len(st.Transcript.Get().Items) >= 2 }) {
 		t.Fatal("expected transcript items after /daemon start")
 	}
 
@@ -146,16 +127,8 @@ func TestDaemonSubcommands(t *testing.T) {
 	if err := r.Execute("/daemon stop"); err != nil {
 		t.Fatalf("Execute /daemon stop: %v", err)
 	}
-	deadline = time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		items = st.Transcript.Get().Items
-		if len(items) > 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 
-	if len(items) == 0 {
+	if !waitFor(t, func() bool { return len(st.Transcript.Get().Items) > 0 }) {
 		t.Fatal("expected transcript item after /daemon stop")
 	}
 }
@@ -236,9 +209,14 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 	st.InitSession(context.Background(), c, controller.InitSessionOptions{})
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonConnected))
 
-	app := testutils.NewApp(t, controller.Provider(st, DaemonBrowser("slot-3")), 100, 40)
+	env := testutils.NewEnv(t, 100, 40)
+	env.Render(controller.Provider(st, DaemonBrowser("slot-3")))
 
-	out := app.WaitFor(func(text string) bool { return strings.Contains(text, "4242") })
+	out, ok := waitForRender(t, env.Environment, "4242")
+	if !ok {
+		t.Fatalf("missing daemon PID:\n%s", out)
+	}
+
 	if !strings.Contains(out, "Brain Daemon") {
 		t.Fatalf("expected Brain Daemon title, got:\n%s", out)
 	}
@@ -281,15 +259,14 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 		t.Fatal("expected slot active")
 	}
 
-	inst := testutils.NewApp(t, controller.Provider(st, DaemonBrowser("slot-close-test")), 100, 24)
-	b := inst.Backend
+	env := testutils.NewEnv(t, 100, 24)
+	out := env.Render(controller.Provider(st, DaemonBrowser("slot-close-test")))
 
-	if !strings.Contains(testutils.SurfaceTextKeepBlanks(b), "Brain Daemon") {
-		t.Fatalf("expected daemon browser to render:\n%s", testutils.SurfaceTextKeepBlanks(b))
+	if !strings.Contains(out, "Brain Daemon") {
+		t.Fatalf("expected daemon browser to render:\n%s", out)
 	}
 
-	inst.Engine().ProcessRawEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
-	inst.Frame()
+	env.Press(key.Key{Code: key.KeyEscape})
 
 	if st.Slot.Get().Active != nil {
 		t.Fatal("expected slot removed after Escape")

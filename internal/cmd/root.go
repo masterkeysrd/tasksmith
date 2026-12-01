@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/version"
@@ -53,8 +54,12 @@ func (o *rootOptions) socketExplicit() bool {
 // NewRootCmd constructs the root `tasksmith` Cobra command and attaches all
 // subcommands (`repl`, `exec`, `daemon`).
 func NewRootCmd() *cobra.Command {
+	return NewRootCmdWithBackend(nil)
+}
+
+func NewRootCmdWithBackend(b backend.Backend) *cobra.Command {
 	rootOpts := &rootOptions{}
-	replOpts := &replOptions{}
+	replOpts := &replOptions{backend: b}
 	printMode := &printOptions{}
 
 	cmd := &cobra.Command{
@@ -91,7 +96,7 @@ func NewRootCmd() *cobra.Command {
 	printMode.bind(cmd)
 
 	cmd.AddCommand(
-		newREPLCmd(rootOpts),
+		newREPLCmd(rootOpts, b),
 		newExecCmd(rootOpts),
 		newACPCmd(rootOpts),
 		newDaemonCmd(rootOpts),

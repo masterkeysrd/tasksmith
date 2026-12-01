@@ -32,6 +32,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 // mcpFixture serves the daemon's MCP endpoints from memory so the CLI layer can
@@ -382,15 +383,7 @@ func (f *mcpFixture) pathCalls(substring string) []mcpRequest {
 // CLI issues daemon calls on goroutines.
 func waitFor(t *testing.T, condition func() bool) bool {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if condition() {
-			return true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	return condition()
+	return testutil.WaitUntil(3*time.Second, condition)
 }
 
 // waitForRender polls the rendered screen until it shows every want string or the
@@ -398,19 +391,16 @@ func waitFor(t *testing.T, condition func() bool) bool {
 // changed the store.
 func waitForRender(t *testing.T, env *testenv.Environment, want ...string) (string, bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
 	var out string
-	for time.Now().Before(deadline) {
+	ok := waitFor(t, func() bool {
 		env.Flush()
 
 		out = strings.TrimSpace(env.DumpText())
-		if allContain(out, want) {
-			return out, true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	return out, false
+		return allContain(out, want)
+	})
+
+	return out, ok
 }
 
 // allContain reports whether text holds every needle.
@@ -2314,14 +2304,14 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 	container := element.NewBox(env.Document())
 	env.Mount(container)
 	kitex.Render(controller.Provider(st, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-tools-drill"})), container)
-	env.Flush()
-	// Keys arriving in the same tick as the mount effects can be dropped, so let
-	// the browser settle before driving it.
-	mcpSettle(env)
+
+	if _, ok := waitForRender(t, env, "notes", "sentry"); !ok {
+		t.Fatal(env.DumpText())
+	}
 
 	// Screen 1 -> Screen 2: enter opens the first listed server (notes).
 	env.SendKey(key.Key{Code: key.KeyEnter})
-	mcpSettle(env)
+	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "notes MCP Server") {
 		t.Fatalf("expected the overview after enter, got:\n%s", out)
@@ -2329,7 +2319,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	// Screen 2 -> Screen 3: the first menu entry is "View tools".
 	env.SendKey(key.Key{Code: '1', Text: "1"})
-	mcpSettle(env)
+	env.Flush()
 
 	out := strings.TrimSpace(env.DumpText())
 	for _, want := range []string{"notes — tools (2)", "echo", "purge"} {
@@ -2340,7 +2330,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	// Screen 3 -> tool detail: enter opens the highlighted tool.
 	env.SendKey(key.Key{Code: key.KeyEnter})
-	mcpSettle(env)
+	env.Flush()
 
 	out = strings.TrimSpace(env.DumpText())
 	for _, want := range []string{"Tool name:  echo", "Full name:  notes__echo"} {
@@ -2351,19 +2341,19 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	// Esc steps back one screen at a time rather than jumping to the list.
 	env.SendKey(key.Key{Code: key.KeyEscape})
-	mcpSettle(env)
+	env.Flush()
 
 	if out = strings.TrimSpace(env.DumpText()); !strings.Contains(out, "notes — tools (2)") {
 		t.Errorf("expected the tool list after esc from the detail, got:\n%s", out)
 	}
 	env.SendKey(key.Key{Code: key.KeyEscape})
-	mcpSettle(env)
+	env.Flush()
 
 	if out = strings.TrimSpace(env.DumpText()); !strings.Contains(out, "notes MCP Server") {
 		t.Errorf("expected the overview after esc from the tool list, got:\n%s", out)
 	}
 	env.SendKey(key.Key{Code: key.KeyEscape})
-	mcpSettle(env)
+	env.Flush()
 
 	if out = strings.TrimSpace(env.DumpText()); !strings.Contains(out, "Manage MCP servers") {
 		t.Errorf("expected the server list after esc from the overview, got:\n%s", out)
@@ -3397,7 +3387,6 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	env.Mount(container)
 	kitex.Render(controller.Provider(st, mcpBrowser.Props(mcpBrowserProps{slotID: "slot-switch"})), container)
 	env.Flush()
-	mcpSettle(env)
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
 		t.Fatalf("expected the empty notice before servers arrive, got:\n%s", out)
@@ -3411,7 +3400,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	if _, err := refreshMCPServers(st, context.Background()); err != nil {
 		t.Fatalf("refreshMCPServers: %v", err)
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	out := strings.TrimSpace(env.DumpText())
 	for _, want := range []string{"Manage MCP servers", "2 servers", "notes", "sentry"} {
@@ -3421,7 +3410,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	}
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
-	mcpSettle(env)
+	env.Flush()
 
 	out = strings.TrimSpace(env.DumpText())
 	if !strings.Contains(out, "notes MCP Server") {
@@ -3429,7 +3418,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	}
 
 	env.SendKey(key.Key{Code: key.KeyEscape})
-	mcpSettle(env)
+	env.Flush()
 
 	out = strings.TrimSpace(env.DumpText())
 	if !strings.Contains(out, "Manage MCP servers") {
@@ -3732,19 +3721,16 @@ func waitForTranscript(
 	want ...string,
 ) (string, bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
 	var out string
-	for time.Now().Before(deadline) {
+	ok := waitFor(t, func() bool {
 		env.Flush()
 
 		out = transcriptText(st)
-		if allContain(out, want) {
-			return out, true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	return out, false
+		return allContain(out, want)
+	})
+
+	return out, ok
 }
 
 // mcpMountBrowser renders the MCP browser in a test terminal and registers the slot
@@ -3793,38 +3779,8 @@ func mcpMountActiveSlot(t *testing.T, st *controller.Controller) *testenv.Enviro
 	env.Mount(container)
 	kitex.Render(controller.Provider(st, wind.Provider(wind.ProviderProps{Client: cache}, render(item.ID))), container)
 	env.Flush()
-	mcpSettle(env)
 
 	return env
-}
-
-// mcpSettle gives a mounted pane the moment it needs to finish its mount effects,
-// including focusing a field and settling its first listing. A person cannot press
-// a key in the same tick a screen appears, and the test terminal drops a key sent
-// that early, so waiting for a fixed beat is not enough on a loaded machine: the
-// frame is only safe to drive once it stops changing.
-func mcpSettle(env *testenv.Environment) {
-	const (
-		beat    = 10 * time.Millisecond
-		steady  = 3
-		maxWait = 2 * time.Second
-	)
-	deadline := time.Now().Add(maxWait)
-	previous := env.DumpText()
-	unchanged := 0
-	for time.Now().Before(deadline) && unchanged < steady {
-		time.Sleep(beat)
-		env.Flush()
-
-		current := env.DumpText()
-		if current == previous {
-			unchanged++
-			continue
-		}
-		unchanged = 0
-		previous = current
-	}
-	env.Flush()
 }
 
 // TestMCPAuthScreenShowsTheURLAndThePasteField pins the authorization screen's
@@ -3959,7 +3915,7 @@ func TestMCPAuthScreenPasteCompletesTheAuthorization(t *testing.T) {
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the paste field never appeared:\n%s", env.DumpText())
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	pasted := "http://localhost:56014/callback?code=abc123&state=xyz"
 	env.Type(pasted)
@@ -4012,7 +3968,7 @@ func TestMCPAuthScreenReportsARejectedCallback(t *testing.T) {
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the paste field never appeared:\n%s", env.DumpText())
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	env.Type("?code=expired")
 	env.Flush()
@@ -4057,10 +4013,9 @@ func TestMCPAuthScreenEnterWithoutAPasteDoesNothing(t *testing.T) {
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the paste field never appeared:\n%s", env.DumpText())
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter, Text: "\r"})
-	time.Sleep(50 * time.Millisecond)
 	env.Flush()
 
 	if calls := fixture.pathCalls("/auth/callback"); len(calls) != 0 {
@@ -4094,7 +4049,7 @@ func TestMCPAuthScreenEscapeReturnsToTheServerList(t *testing.T) {
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the authorization screen never opened:\n%s", env.DumpText())
 	}
-	mcpSettle(env)
+	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEscape, Text: "\x1b"})
 
@@ -4130,7 +4085,7 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 	if _, ok := waitForRender(t, env, "URL >"); !ok {
 		t.Fatalf("the authorization screen never opened:\n%s", env.DumpText())
 	}
-	mcpSettle(env)
+	env.Flush()
 	env.SendKey(key.Key{Code: key.KeyEscape, Text: "\x1b"})
 
 	if !waitFor(t, func() bool {
@@ -4264,7 +4219,7 @@ func TestMCPBrowserRestartPreservesFailureReason(t *testing.T) {
 		slotID:    "slot-restart-failure",
 		authStore: newMCPAuthStore(),
 	})
-	mcpSettle(env)
+	env.Flush()
 
 	env.SendKey(key.Key{Code: 'r', Text: "r"})
 

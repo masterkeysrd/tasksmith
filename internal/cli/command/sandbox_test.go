@@ -9,10 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -24,14 +20,7 @@ import (
 
 type sandboxFixture struct {
 	mu       sync.Mutex
-	requests []sandboxFixtureRequest
 	response api.SandboxResponse
-}
-
-type sandboxFixtureRequest struct {
-	method string
-	path   string
-	body   api.UpdateSandboxRequest
 }
 
 func sandboxResponse() api.SandboxResponse {
@@ -92,16 +81,6 @@ func (f *sandboxFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		f.mu.Unlock()
 
 		return sandboxJSONResponse(http.StatusOK, resp)
-	case req.Method == http.MethodPut && req.URL.Path == "/v1/sandbox":
-		raw, _ := io.ReadAll(req.Body)
-		var body api.UpdateSandboxRequest
-		_ = json.Unmarshal(raw, &body)
-		f.mu.Lock()
-		f.requests = append(f.requests, sandboxFixtureRequest{method: req.Method, path: req.URL.Path, body: body})
-		resp := f.response
-		f.mu.Unlock()
-
-		return sandboxJSONResponse(http.StatusOK, resp)
 	}
 
 	return sandboxJSONResponse(http.StatusNotFound, map[string]string{"error": "not found"})
@@ -111,15 +90,6 @@ func (f *sandboxFixture) setResponse(resp api.SandboxResponse) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.response = resp
-}
-
-func (f *sandboxFixture) putRequests() []sandboxFixtureRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]sandboxFixtureRequest, len(f.requests))
-	copy(out, f.requests)
-
-	return out
 }
 
 func sandboxJSONResponse(status int, v any) (*http.Response, error) {
@@ -133,22 +103,6 @@ func sandboxJSONResponse(status int, v any) (*http.Response, error) {
 		Body:       io.NopCloser(strings.NewReader(string(raw))),
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
 	}, nil
-}
-
-// renderSandboxBrowser mounts the view in a running trail loop behind a wind
-// provider, so the async query resolves and repaints on its own.
-func renderSandboxBrowser(t *testing.T, st *controller.Controller, slotID string) *testutils.App {
-	t.Helper()
-	view := kitex.FC("SandboxTestApp", func(_ kitex.NoProps) kitex.Node {
-		return SandboxBrowser(slotID)
-	})
-	app := testutils.StartApp(t,
-		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
-		100, 30,
-	)
-	t.Cleanup(app.Stop)
-
-	return app
 }
 
 func TestSandboxCommandArgsValidation(t *testing.T) {
@@ -279,86 +233,6 @@ func TestSandboxLockedKnobs(t *testing.T) {
 	}
 }
 
-func TestSandboxBrowserView(t *testing.T) {
-	st := testStore(t)
-
-	coretestutils.SetupXDG(t, "tasksmith")
-
-	f := newSandboxFixture(t, st)
-
-	st.Slot.Update(
-		kites.Bind(
-			(*state.SlotState).Enqueue,
-			state.SlotItem{ID: "slot-sandbox", Kind: state.SlotKindPicker, Data: SandboxBrowser},
-		),
-	)
-	app := renderSandboxBrowser(t, st, "slot-sandbox")
-
-	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "scope: [Project] · Global") })
-	for _, want := range []string{"Host backend:      ✔ seatbelt available", "● native", "Fail if unavailable"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("expected %q in view:\n%s", want, text)
-		}
-	}
-
-	// Enter on the mode row switches native -> local, which must PUT the
-	// merged project settings to the daemon.
-	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(string) bool { return len(f.putRequests()) == 1 })
-
-	puts := f.putRequests()
-	if puts[0].body.Scope != api.ScopeProject || puts[0].body.Settings.Mode != api.SandboxLocal {
-		t.Fatalf(
-			"expected project-scope local mode PUT, got scope=%q mode=%q",
-			puts[0].body.Scope,
-			puts[0].body.Settings.Mode,
-		)
-	}
-
-	if puts[0].body.Settings.FailIfUnavailable == nil || *puts[0].body.Settings.FailIfUnavailable {
-		t.Fatal("expected PUT to preserve existing failIfUnavailable=false")
-	}
-
-	// Tab to the excluded-commands tab, add a pattern, and check the second
-	// PUT carries the merged exclusion list.
-	app.Press(key.Key{Code: key.KeyTab})
-	app.WaitFor(func(s string) bool { return strings.Contains(s, "Excluded commands") })
-	app.Press(key.Key{Code: 'a', Text: "a"})
-	app.WaitFor(func(s string) bool { return strings.Contains(s, "Examples: git commit *") })
-	app.Type("docker *")
-	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(s string) bool { return len(f.putRequests()) == 2 && strings.Contains(s, "e Edit") })
-	puts = f.putRequests()
-
-	joined := strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
-	if !strings.Contains(joined, "git commit *") || !strings.Contains(joined, "docker *") {
-		t.Fatalf("expected PUT to keep existing and new exclusions, got %q", joined)
-	}
-
-	// e edits the selected pattern in place: the PUT must replace it rather
-	// than append.
-	app.Press(key.Key{Code: 'e', Text: "e"})
-	app.WaitFor(func(s string) bool { return strings.Contains(s, "Edit excluded command pattern (Project):") })
-	app.Type("x")
-	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(s string) bool { return len(f.putRequests()) == 3 && strings.Contains(s, "esc Close") })
-	puts = f.putRequests()
-
-	joined = strings.Join(puts[len(puts)-1].body.Settings.ExcludedCommands, ",")
-	if joined != "git commit *x" {
-		t.Fatalf("expected in-place edit PUT with only the edited pattern, got %q", joined)
-	}
-
-	// Escape dismisses the slot and leaves a transcript line behind.
-	app.Press(key.Key{Code: key.KeyEscape})
-	app.WaitFor(func(string) bool { return st.Slot.Get().Active == nil })
-
-	items := st.Transcript.Get().Items
-	if len(items) == 0 {
-		t.Fatal("expected transcript output after exiting /sandbox")
-	}
-}
-
 func TestSandboxBrowserViewUnavailable(t *testing.T) {
 	st := testStore(t)
 
@@ -374,8 +248,13 @@ func TestSandboxBrowserViewUnavailable(t *testing.T) {
 	}
 	f.setResponse(resp)
 
-	app := renderSandboxBrowser(t, st, "slot-sandbox-ua")
-	text := app.WaitFor(func(s string) bool { return strings.Contains(s, "bubblewrap unavailable") })
+	env := testutils.NewEnv(t, 100, 30)
+	env.Render(controller.Provider(st, SandboxBrowser("slot-sandbox-ua")))
+
+	text, ok := waitForRender(t, env.Environment, "bubblewrap unavailable")
+	if !ok {
+		t.Fatalf("missing unavailable backend:\n%s", text)
+	}
 
 	wrapped := strings.Join(testutils.TrimmedLines(text), " ")
 	if !strings.Contains(wrapped, "Fix: on Ubuntu 24.04 run: sudo sysctl") {

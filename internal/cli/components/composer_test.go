@@ -23,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func createComposerInstance(
@@ -801,16 +802,13 @@ func TestComposerHistoryEditExitsBrowsing(t *testing.T) {
 // waitForAutocomplete drives frames until cond holds or the deadline elapses.
 func waitForAutocomplete(t *testing.T, inst *trail.Instance, cond func() bool, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		inst.Frame()
 
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	if !testutil.WaitUntil(3*time.Second, func() bool {
+		inst.Frame()
+		return cond()
+	}) {
+		t.Fatalf("timed out waiting for %s", msg)
 	}
-	t.Fatalf("timed out waiting for %s", msg)
 }
 
 func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *mock.Backend) *trail.Instance {

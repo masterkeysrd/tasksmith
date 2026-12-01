@@ -22,6 +22,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 // modelsTransport answers the daemon endpoints the model picker touches, so the
@@ -300,17 +301,13 @@ func mountModelPicker(
 // awaitText paints frames until cond accepts the screen, since the model listing
 // arrives asynchronously. It never fails, so callers assert with their own message.
 func (f *modelPickerFixture) awaitText(cond func(string) bool) string {
-	deadline := time.Now().Add(3 * time.Second)
-	text := testutils.SurfaceText(f.b)
-	for time.Now().Before(deadline) {
+	var text string
+	testutil.WaitUntil(3*time.Second, func() bool {
 		f.inst.Frame()
-
 		text = testutils.SurfaceText(f.b)
-		if cond(text) {
-			return text
-		}
-		time.Sleep(time.Millisecond)
-	}
+
+		return cond(text)
+	})
 
 	return text
 }

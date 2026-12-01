@@ -26,9 +26,12 @@ func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue,
 		state.SlotItem{ID: "workspace-trust", Kind: state.SlotKindTrust, Data: api.WorkspaceStatus{Path: "repo"}},
 	))
-	app := testutils.NewApp(t, controller.Provider(st, Slot()), 100, 32)
-	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(text string) bool { return strings.Contains(text, "Could not trust workspace:") })
+	app := testutils.NewEnv(t, 100, 32)
+	app.Render(controller.Provider(st, Slot()))
+
+	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "Could not trust workspace:") {
+		t.Fatal(out)
+	}
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyEnter})

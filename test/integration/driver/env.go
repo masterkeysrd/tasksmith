@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -52,9 +53,24 @@ type options struct {
 	ws          *testutil.Workspace
 	trusted     bool
 	existingXDG bool
+	observe     func(*http.Request)
 }
 
 type Option func(*options)
+
+func WithRequestObserver(observe func(*http.Request)) Option {
+	return func(o *options) { o.observe = observe }
+}
+
+type observingTransport struct {
+	*http.Transport
+	observe func(*http.Request)
+}
+
+func (tr observingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	tr.observe(req)
+	return tr.Transport.RoundTrip(req)
+}
 
 func WithPprof(v bool) Option { return func(o *options) { o.cfg.EnablePprof = v } }
 
@@ -122,6 +138,9 @@ func New(t testing.TB, shared *Environment, opts ...Option) *Driver {
 	})
 
 	httpClient := unixHTTPClient(path)
+	if o.observe != nil {
+		httpClient.Transport = observingTransport{httpClient.Transport.(*http.Transport), o.observe}
+	}
 
 	cli, err := client.New(path, client.WithCWD(o.ws.Dir()), client.WithHTTPClient(httpClient))
 	if err != nil {

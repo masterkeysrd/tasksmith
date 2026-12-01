@@ -1179,13 +1179,10 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 
 	app.Press(key.Key{Code: key.KeyF3})
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if st := uiStore.Session.Get(); st.Session != nil && st.Session.ID == "sess-fork" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	app.WaitFor(func(string) bool {
+		sess := uiStore.Session.Get().Session
+		return sess != nil && sess.ID == "sess-fork"
+	})
 
 	if uiStore.Slot.Get().Active != nil {
 		t.Fatalf("expected slot to close after F3 fork, got %+v", uiStore.Slot.Get().Active)
