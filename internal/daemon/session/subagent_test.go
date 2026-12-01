@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
@@ -227,7 +227,7 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 		})
 	}
 
-	cfg := Config{Workspace: ws, Gateway: func() gateway.Gateway { return newFakeGateway() }}
+	cfg := Config{Workspace: ws, Gateway: func() Gateway { return newFakeGateway() }}
 	if err := cfg.applyDefaults(); err != nil || cfg.Catalog == nil {
 		t.Fatalf("missing catalog getter was not defaulted: %v", err)
 	}

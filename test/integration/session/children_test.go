@@ -13,7 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 )
 
@@ -27,7 +27,7 @@ func TestSessionChildManagement(t *testing.T) {
 		Title:       "Parent",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -42,7 +42,7 @@ func TestSessionChildManagement(t *testing.T) {
 		Parent:      parent,
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -213,7 +213,7 @@ func TestUserIntentPreservedAcrossSlashCommandAndSubagent(t *testing.T) {
 		Session:     api.SessionConfig{Mode: api.ModeAuto},
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),

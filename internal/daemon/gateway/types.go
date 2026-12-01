@@ -63,6 +63,7 @@ type Gateway interface {
 	ListModels(ctx context.Context, provider string) ([]profile.Profile, bool, error)
 
 	GetProfile(id string) (profile.Profile, bool)
+	GetProfileContext(ctx context.Context, id string) (profile.Profile, bool)
 
 	// Quota returns the remaining quota buckets for a quota-billed model, or
 	// (nil, nil) when the model's provider does not report quotas or has no

@@ -16,7 +16,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
@@ -115,7 +115,7 @@ func TestWaitingForInteractionLocked(t *testing.T) {
 }
 
 type fakeGateway struct {
-	gateway.Gateway
+	Gateway
 	mu         sync.Mutex
 	quotaCalls int
 	quotaResp  *api.ModelQuota
@@ -228,7 +228,9 @@ func coordinatorWithStore(cfg Config, st Store) (*testCoordinator, error) {
 	}
 
 	if cfg.Catalog == nil {
-		catalog, err := models.Build(cfg.Workspace.Catalog(), cfg.Gateway())
+		profiles, _ := cfg.Gateway().(profile.Provider)
+
+		catalog, err := models.Build(cfg.Workspace.Catalog(), profiles)
 		if err != nil {
 			return nil, fmt.Errorf("session: build model catalog: %w", err)
 		}
@@ -446,7 +448,7 @@ func TestConfigValidate(t *testing.T) {
 	pub := &testPublisher{}
 	logger := log.Default()
 	permMgr := statePermissions{}
-	gwFunc := func() gateway.Gateway { return newFakeGateway() }
+	gwFunc := func() Gateway { return newFakeGateway() }
 	tests := []struct {
 		name string
 		cfg  Config

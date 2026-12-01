@@ -19,6 +19,25 @@ func (g *poolTestGateway) Close() error {
 	return g.closeErr
 }
 
+func TestPoolPreservesObserversOnCacheHit(t *testing.T) {
+	rec := &captureRecorder{}
+	obs := &recordingAuthObserver{}
+	pool := NewPool(WithMetrics(rec), WithAuthObserver(obs))
+	t.Cleanup(func() { _ = pool.Close() })
+
+	for range 2 {
+		gw, err := pool.Acquire(t.Context(), Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		impl := gw.(*gatewayImpl)
+		if impl.metrics != rec || impl.authObserver != obs {
+			t.Fatal("pooled gateway lost its observers")
+		}
+	}
+}
+
 func TestFinalReleaseClosesGateway(t *testing.T) {
 	pool := NewPool()
 	acquire := func() Gateway {

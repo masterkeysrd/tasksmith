@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/masterkeysrd/loom/llm"
+	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/loom/tool"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
@@ -22,7 +24,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
@@ -43,6 +45,12 @@ import (
 
 type WorkspaceView interface {
 	Catalog() *workspace.Catalog
+}
+
+type Gateway interface {
+	permreview.DecisionGateway
+	LLM(ctx context.Context, model models.Model, cfg llm.ModelConfig) (*llm.Model, error)
+	Quota(ctx context.Context, model models.Model) (*api.ModelQuota, error)
 }
 
 type ModelCatalog interface {
@@ -82,7 +90,7 @@ type Config struct {
 	Harness            harness.Harness
 	MediaStore         MediaStore
 	Workspace          workspace.View
-	Gateway            func() gateway.Gateway
+	Gateway            func() Gateway
 	Catalog            func() ModelCatalog
 	Permissions        permissions.Manager
 	// SandboxSettings optionally carries the workspace's sandbox.json manager
@@ -148,7 +156,9 @@ func (c *Config) applyDefaults() error {
 	}
 
 	if c.Catalog == nil {
-		catalog, err := models.Build(c.Workspace.Catalog(), c.Gateway())
+		profiles, _ := c.Gateway().(profile.Provider)
+
+		catalog, err := models.Build(c.Workspace.Catalog(), profiles)
 		if err != nil {
 			return fmt.Errorf("session: build model catalog: %w", err)
 		}
@@ -458,10 +468,10 @@ type Session struct {
 	// refresh and the rate-limit refresh cannot publish duplicate events.
 	quotaInFlight atomic.Bool
 
-	workspace workspace.View         `json:"-"`
-	gateway   func() gateway.Gateway `json:"-"`
-	catalog   func() ModelCatalog    `json:"-"`
-	metrics   metrics.Service        `json:"-"`
+	workspace workspace.View      `json:"-"`
+	gateway   func() Gateway      `json:"-"`
+	catalog   func() ModelCatalog `json:"-"`
+	metrics   metrics.Service     `json:"-"`
 	// permReviewer evaluates risky auto-mode permission cards once before
 	// interrupting the human (harness tool calls and sandbox net approvals).
 	permReviewer permreview.Reviewer    `json:"-"`
@@ -954,7 +964,7 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		Workspace:   s.workspace,
 		Sandbox:     s.Sandbox,
 		Catalog:     func() permreview.DecisionCatalog { return s.catalog() },
-		Gateway:     s.gateway,
+		Gateway:     func() permreview.DecisionGateway { return s.gateway() },
 		Metrics:     s.metrics,
 		Logger:      s.logger,
 	})

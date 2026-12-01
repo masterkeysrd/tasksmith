@@ -13,10 +13,10 @@ var oauthCallbackHTML string
 
 var oauthCallbackTemplate = template.Must(template.New("oauth_callback").Parse(oauthCallbackHTML))
 
-// ParseCallbackInput extracts the authorization code and optional state from a
+// parseCallbackInput extracts the authorization code and optional state from a
 // callback URL pasted by hand. It accepts a full callback URL, a query string,
 // a fragment parameter list, or a bare authorization code.
-func ParseCallbackInput(raw string) (code, state string, err error) {
+func parseCallbackInput(raw string) (code, state string, err error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
 		return "", "", fmt.Errorf("%w: callback url is required", ErrInvalidCallback)

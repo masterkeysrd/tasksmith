@@ -189,6 +189,10 @@ func (g *FakeLLM) ListModels(_ context.Context, provider string) ([]profile.Prof
 	return models, ok, nil
 }
 
+func (g *FakeLLM) GetProfileContext(_ context.Context, id string) (profile.Profile, bool) {
+	return g.GetProfile(id)
+}
+
 func (g *FakeLLM) GetProfile(qualifiedID string) (profile.Profile, bool) {
 	id := models.ID(qualifiedID)
 	if prof, found := g.profile(id.Name()); found {

@@ -13,7 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -142,7 +142,7 @@ func stateCoordinator(t *testing.T) *testCoordinator {
 	cfg := Config{
 		Root:        "/session",
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() Gateway { return gw },
 		Catalog:     quotaTestCatalog(t, ws),
 		Timeline:    &stateTimeline{},
 		Sandbox:     stateSandbox{},

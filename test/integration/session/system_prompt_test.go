@@ -13,7 +13,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 )
 
 func TestRenderSystemPromptSubagentContext(t *testing.T) {
@@ -26,7 +25,7 @@ func TestRenderSystemPromptSubagentContext(t *testing.T) {
 		Title:       "Root",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -46,7 +45,7 @@ func TestRenderSystemPromptSubagentContext(t *testing.T) {
 		Parent:      rootSess,
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -91,7 +90,7 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 		Title:       "Root",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -106,7 +105,7 @@ func TestRenderSystemPromptExploreProjectContext(t *testing.T) {
 		Parent:      rootSess,
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -268,7 +267,7 @@ All-eager agent.
 		Title:       "Deferred Tools",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -400,7 +399,7 @@ Rules agent.
 		Title:       "Rules",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -463,7 +462,7 @@ func TestSessionRenderSystemPromptNoRules(t *testing.T) {
 		Title:       "NoRules",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),

@@ -16,19 +16,37 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
+type options struct {
+	metrics      metrics.Recorder
+	authObserver AuthObserver
+}
+
+type Option func(*options)
+
+func WithMetrics(rec metrics.Recorder) Option {
+	return func(o *options) { o.metrics = rec }
+}
+
+func WithAuthObserver(obs AuthObserver) Option {
+	return func(o *options) { o.authObserver = obs }
+}
+
 type gatewayImpl struct {
-	cfg       Config
-	providers map[string]*providerInstance
-	bgCancel  context.CancelFunc
-	mu        sync.RWMutex
-	closed    bool
+	metrics      metrics.Recorder
+	authObserver AuthObserver
+	cfg          Config
+	providers    map[string]*providerInstance
+	bgCancel     context.CancelFunc
+	mu           sync.RWMutex
+	closed       bool
 }
 
 // New constructs and initializes a new Gateway from the provided configuration.
-func New(ctx context.Context, cfg Config) (Gateway, error) {
+func New(ctx context.Context, cfg Config, opts ...Option) (Gateway, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -55,10 +73,17 @@ func New(ctx context.Context, cfg Config) (Gateway, error) {
 		providers[pCfg.Name] = inst
 	}
 
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	return &gatewayImpl{
-		cfg:       cfg,
-		providers: providers,
-		bgCancel:  bgCancel,
+		metrics:      o.metrics,
+		authObserver: o.authObserver,
+		cfg:          cfg,
+		providers:    providers,
+		bgCancel:     bgCancel,
 	}, nil
 }
 
@@ -319,7 +344,7 @@ func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConf
 	p := m.Profile()
 	model = model.WithProfile(&p)
 
-	model = model.WithMiddleware(errorEnrichingLLMMiddleware(g.quotaReaderFor(m), inst, g.cfg.AuthObserver))
+	model = model.WithMiddleware(errorEnrichingLLMMiddleware(g.quotaReaderFor(m), inst, g.authObserver))
 	if mw := openAIResponsesOptionsMiddleware(inst.openaiResponsesOpts); mw != nil {
 		model = model.WithMiddleware(mw)
 	}
@@ -333,7 +358,7 @@ func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConf
 		model = model.WithMiddleware(providers.OpenAIStrictResponseSchemaMiddleware())
 	}
 	model = model.WithMiddleware(llm.DeferredToolsMiddleware(nil), llm.InlineToolsMiddleware(nil))
-	model = model.WithMiddleware(metricsLLMMiddleware(m, g.cfg.Metrics, inst.quotaBilled(m)))
+	model = model.WithMiddleware(metricsLLMMiddleware(m, g.metrics, inst.quotaBilled(m)))
 
 	return model, nil
 }
@@ -379,8 +404,8 @@ func (g *gatewayImpl) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 
 		return model.WithProfile(&p).
 			WithMiddleware(
-				errorEnrichingDecisionMiddleware(inst, g.cfg.AuthObserver),
-				metricsDecisionMiddleware(m, g.cfg.Metrics, inst.quotaBilled(m)),
+				errorEnrichingDecisionMiddleware(inst, g.authObserver),
+				metricsDecisionMiddleware(m, g.metrics, inst.quotaBilled(m)),
 			), nil
 	}
 
@@ -394,7 +419,7 @@ func (g *gatewayImpl) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 		return nil, fmt.Errorf("gateway: failed to adapt completion model: %w", err)
 	}
 
-	return model.WithMiddleware(errorEnrichingDecisionMiddleware(inst, g.cfg.AuthObserver)), nil
+	return model.WithMiddleware(errorEnrichingDecisionMiddleware(inst, g.authObserver)), nil
 }
 
 func (g *gatewayImpl) Embedding(ctx context.Context, m models.Model) (*embedding.Model, error) {
@@ -428,13 +453,13 @@ func (g *gatewayImpl) Embedding(ctx context.Context, m models.Model) (*embedding
 	}
 	p := m.Profile()
 
-	return model.WithProfile(&p).WithMiddleware(errorEnrichingEmbeddingMiddleware(inst, g.cfg.AuthObserver)), nil
+	return model.WithProfile(&p).WithMiddleware(errorEnrichingEmbeddingMiddleware(inst, g.authObserver)), nil
 }
 
 func (g *gatewayImpl) wrapInitAuthError(inst *providerInstance) error {
 	if !errors.Is(inst.authErr, ErrInvalidConfig) &&
 		(errors.Is(inst.authErr, ErrMissingCredential) || errors.Is(inst.authErr, loomauth.ErrAuthRequired)) {
-		return wrapProviderAuthError(inst, g.cfg.AuthObserver, inst.authErr)
+		return wrapProviderAuthError(inst, g.authObserver, inst.authErr)
 	}
 
 	return inst.authErr

@@ -196,6 +196,10 @@ func (reloadProvider) GetProfile(string) (profile.Profile, bool) { return profil
 
 type reloadGateway struct{ gateway.Gateway }
 
+func (g reloadGateway) GetProfileContext(_ context.Context, id string) (profile.Profile, bool) {
+	return g.GetProfile(id)
+}
+
 func (reloadGateway) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
 func (reloadGateway) QuotaCapable(models.Model) bool            { return false }
 func (reloadGateway) LLM(_ context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {

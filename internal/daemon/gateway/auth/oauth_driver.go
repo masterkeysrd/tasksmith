@@ -128,8 +128,8 @@ func GetOAuthDriver(provider string) (OAuthDriver, bool) {
 	return d, ok
 }
 
-// HasOAuthDriver reports whether an OAuth driver is registered for a provider.
-func HasOAuthDriver(provider string) bool {
+// hasOAuthDriver reports whether an OAuth driver is registered for a provider.
+func hasOAuthDriver(provider string) bool {
 	if _, ok := GetBrowserOAuthDriver(provider); ok {
 		return true
 	}

@@ -337,7 +337,9 @@ func coordinatorWithStore(cfg session.Config, st session.Store) (*testCoordinato
 	}
 
 	if cfg.Catalog == nil {
-		catalog, err := models.Build(cfg.Workspace.Catalog(), cfg.Gateway())
+		profiles, _ := cfg.Gateway().(profile.Provider)
+
+		catalog, err := models.Build(cfg.Workspace.Catalog(), profiles)
 		if err != nil {
 			return nil, fmt.Errorf("session: build model catalog: %w", err)
 		}
@@ -640,7 +642,7 @@ func setupTestEnv(
 	mgr, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      logger,
 		Permissions: permMgr,
@@ -962,7 +964,7 @@ func newSandboxPolicyCoordinator(t *testing.T, wsPolicies string, restricted boo
 	mgr, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return newFakeGateway(&fakeProvider{}) },
+		Gateway:     func() session.Gateway { return newFakeGateway(&fakeProvider{}) },
 		Publisher:   &testPublisher{},
 		Logger:      log.Default(),
 		Permissions: permMgr,

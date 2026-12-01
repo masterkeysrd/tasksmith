@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/integration/driver"
@@ -512,14 +513,13 @@ func (d *healthTestBrowserDriver) Authorize(context.Context) (func() (string, er
 	}, nil
 }
 
-// authFailingGateway wraps a real gateway or fake provider to inject a
-// ProviderAuthError and notify cfg.AuthObserver just like gateway middleware.
 type authFailingPool struct {
-	prov *driver.FakeLLM
+	observer gateway.AuthObserver
+	prov     *driver.FakeLLM
 }
 
-func (p *authFailingPool) Acquire(_ context.Context, cfg gateway.Config) (gateway.Gateway, error) {
-	return &authFailingGateway{prov: p.prov, observer: cfg.AuthObserver}, nil
+func (p *authFailingPool) Acquire(context.Context, gateway.Config) (gateway.Gateway, error) {
+	return &authFailingGateway{prov: p.prov, observer: p.observer}, nil
 }
 
 func (p *authFailingPool) Release(gateway.Gateway) error { return nil }
@@ -580,7 +580,9 @@ func TestDaemonLiveAuthHealthTurnFailureAndReloginRecovery(t *testing.T) {
 		driver.WithWorkspace(ws),
 		isolated,
 		driver.WithTrustedWorkspace(false),
-		driver.WithGatewayPool(&authFailingPool{prov: &driver.FakeLLM{}}),
+		driver.WithGatewayPoolFactory(func(_ metrics.Recorder, obs gateway.AuthObserver) gateway.Pool {
+			return &authFailingPool{prov: &driver.FakeLLM{}, observer: obs}
+		}),
 		driver.WithDisableMCPAutoConnect(true),
 	)
 
@@ -763,9 +765,6 @@ func TestDaemonInvalidAPIKeyReportedInProvidersAndWarnings(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "sk-bad-key")
 
-	pool := gateway.NewPool()
-	t.Cleanup(func() { _ = pool.Close() })
-
 	ws := testutil.NewWorkspace(t)
 	d := driver.New(
 		t,
@@ -773,7 +772,7 @@ func TestDaemonInvalidAPIKeyReportedInProvidersAndWarnings(t *testing.T) {
 		driver.WithWorkspace(ws),
 		isolated,
 		driver.WithTrustedWorkspace(false),
-		driver.WithGatewayPool(pool),
+		driver.WithGatewayPool(nil),
 		driver.WithDisableMCPAutoConnect(true),
 	)
 

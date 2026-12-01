@@ -268,7 +268,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 			provider := &schemaRecordingProvider{name: providerType}
 			recorder := &captureRecorder{}
 			gw := &gatewayImpl{
-				cfg: Config{Metrics: recorder},
+				metrics: recorder,
 				providers: map[string]*providerInstance{
 					providerName: {
 						cfg:     ProviderConfig{Name: providerName, Type: providerType},

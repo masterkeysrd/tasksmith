@@ -188,7 +188,7 @@ func TestExtractEmailFromToken(t *testing.T) {
 }
 
 func TestOAuthDriverRegistry(t *testing.T) {
-	if !HasOAuthDriver("antigravity") {
+	if !hasOAuthDriver("antigravity") {
 		t.Fatal("expected antigravity oauth driver to be registered by default")
 	}
 

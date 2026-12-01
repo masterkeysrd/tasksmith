@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -85,6 +86,13 @@ func WithDisableMCPAutoConnect(v bool) Option {
 func WithIdleSessionTTL(v time.Duration) Option { return func(o *options) { o.cfg.IdleSessionTTL = v } }
 
 func WithGatewayPool(p gateway.Pool) Option { return func(o *options) { o.cfg.GatewayPool = p } }
+
+func WithGatewayPoolFactory(fn func(metrics.Recorder, gateway.AuthObserver) gateway.Pool) Option {
+	return func(o *options) {
+		o.cfg.GatewayPool = nil
+		o.cfg.NewGatewayPool = fn
+	}
+}
 
 func IsolateXDG(t testing.TB) Option {
 	t.Helper()

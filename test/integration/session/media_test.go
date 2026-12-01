@@ -30,7 +30,7 @@ func TestSessionMediaUploadForkAndCapabilityGate(t *testing.T) {
 		},
 	}
 
-	_, ws, _, _, mgr := setupTestEnv(t, prov)
+	_, ws, gw, _, mgr := setupTestEnv(t, prov)
 	defer func() { _ = mgr.Close() }()
 
 	// Declare a vision-capable model and a text-only model in workspace providers.
@@ -69,7 +69,7 @@ spec:
 		t.Fatalf("ws.Reload: %v", err)
 	}
 
-	rebuilt, err := models.Build(ws.Catalog(), mgr.cfg.Gateway())
+	rebuilt, err := models.Build(ws.Catalog(), gw)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}

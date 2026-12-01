@@ -15,7 +15,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/spf13/cobra"
 )
 
@@ -163,7 +162,6 @@ func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride stri
 		EnablePprof: enablePprof,
 		SocketPath:  sockPath,
 		LockPath:    lockPath,
-		GatewayPool: gateway.NewPool(),
 		Logger:      logger,
 	})
 	if err != nil {

@@ -46,6 +46,10 @@ type Catalog struct {
 	fold map[string]ID
 }
 
+type ProfileSource interface {
+	GetProfileContext(ctx context.Context, id string) (profile.Profile, bool)
+}
+
 // QuotaCapability is an optional interface a profile source may implement to
 // report whether a model's provider bills against a subscription window. The
 // gateway implements it, which lets the catalog label models without any
@@ -121,9 +125,7 @@ func (c *Catalog) lookupProfile(ctx context.Context, id ID) *profile.Profile {
 	}
 
 	lookup := c.profiles.GetProfile
-	if p, ok := c.profiles.(interface {
-		GetProfileContext(context.Context, string) (profile.Profile, bool)
-	}); ok {
+	if p, ok := c.profiles.(ProfileSource); ok {
 		lookup = func(id string) (profile.Profile, bool) { return p.GetProfileContext(ctx, id) }
 	}
 

@@ -13,13 +13,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/loom/decision"
-	"github.com/masterkeysrd/loom/embedding"
+
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -232,19 +232,11 @@ func (p *fakeLLMProvider) SearchProfiles(string) []profile.Profile { return nil 
 
 func (p *fakeLLMProvider) OverrideProfile(string, profile.Profile) {}
 
-// fakeGateway implements gateway.Gateway, serving decision models backed by
+// fakeGateway implements DecisionGateway, serving decision models backed by
 // the scripted providers.
 type fakeGateway struct {
 	native *fakeDecisionProvider
 	llm    *fakeLLMProvider
-}
-
-func (g *fakeGateway) LLM(ctx context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
-	if g.llm == nil {
-		return nil, errors.New("no llm configured")
-	}
-
-	return llm.NewModel(g.llm, string(m.ID), nil)
 }
 
 func (g *fakeGateway) Decision(ctx context.Context, m models.Model, cfg llm.ModelConfig) (*decision.Model, error) {
@@ -263,30 +255,6 @@ func (g *fakeGateway) Decision(ctx context.Context, m models.Model, cfg llm.Mode
 
 	return decision.NewFromLLM(lm, nil)
 }
-
-func (g *fakeGateway) Embedding(ctx context.Context, m models.Model) (*embedding.Model, error) {
-	return nil, errors.New("unsupported")
-}
-
-func (g *fakeGateway) ListProviders() []gateway.ProviderInfo { return nil }
-
-func (g *fakeGateway) ListModels(ctx context.Context, provider string) ([]profile.Profile, bool, error) {
-	return nil, false, nil
-}
-
-func (g *fakeGateway) GetProfile(id string) (profile.Profile, bool) { return profile.Profile{}, false }
-
-func (g *fakeGateway) Quota(ctx context.Context, m models.Model) (*api.ModelQuota, error) {
-	return nil, nil
-}
-
-func (g *fakeGateway) QuotaSnapshots(ctx context.Context) (*api.QuotaSnapshotResponse, error) {
-	return nil, nil
-}
-
-func (g *fakeGateway) QuotaCapable(m models.Model) bool { return false }
-
-func (g *fakeGateway) Close() error { return nil }
 
 // metricsRecorder captures permission_review outcome records.
 type metricsRecorder struct {
@@ -380,7 +348,7 @@ func newTestService(
 		},
 	}
 
-	cat, err := models.Build(ws.Catalog(), gw)
+	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
@@ -398,7 +366,7 @@ func newTestService(
 		Workspace:   ws,
 		Sandbox:     sbx,
 		Catalog:     func() DecisionCatalog { return cat },
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() DecisionGateway { return gw },
 		Metrics:     rec,
 	})
 
@@ -895,7 +863,7 @@ func TestReviewNoModelWarns(t *testing.T) {
 	}
 	gw := &fakeGateway{}
 
-	cat, err := models.Build(ws.Catalog(), gw)
+	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -903,7 +871,7 @@ func TestReviewNoModelWarns(t *testing.T) {
 		Permissions: permissions.NewSession(api.ModeAuto, api.Permissions{}, nil),
 		Workspace:   ws,
 		Catalog:     func() DecisionCatalog { return cat },
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() DecisionGateway { return gw },
 	})
 
 	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})

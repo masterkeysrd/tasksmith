@@ -122,6 +122,29 @@ func TestUnknownAuthSchemeIsolatedPerProvider(t *testing.T) {
 	}
 }
 
+func TestImplicitOAuthFingerprintTracksCredentialRotation(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-test")
+
+	cfg := Config{Providers: []ProviderConfig{
+		{Name: "account", Type: "antigravity"},
+	}}
+	before := cfg.Fingerprint()
+
+	for _, refresh := range []string{"first", "rotated"} {
+		tok := &oauth2.Token{AccessToken: "access", RefreshToken: refresh}
+		if err := auth.SaveProviderToken("account", tok, "alice@example.com"); err != nil {
+			t.Fatal(err)
+		}
+
+		after := cfg.Fingerprint()
+		if after == before {
+			t.Fatalf("unchanged fingerprint after saving %s credential", refresh)
+		}
+
+		before = after
+	}
+}
+
 func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-test")
 

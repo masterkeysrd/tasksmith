@@ -74,17 +74,17 @@ func TestParseCallbackInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			code, _, err := ParseCallbackInput(tt.raw)
+			code, _, err := parseCallbackInput(tt.raw)
 			if tt.wantErr {
 				if !errors.Is(err, ErrInvalidCallback) {
-					t.Fatalf("ParseCallbackInput(%q) = (%q, %v), want ErrInvalidCallback", tt.raw, code, err)
+					t.Fatalf("parseCallbackInput(%q) = (%q, %v), want ErrInvalidCallback", tt.raw, code, err)
 				}
 
 				return
 			}
 
 			if err != nil {
-				t.Fatalf("ParseCallbackInput(%q): %v", tt.raw, err)
+				t.Fatalf("parseCallbackInput(%q): %v", tt.raw, err)
 			}
 
 			if tt.name == "bare code" && code != "abc" {

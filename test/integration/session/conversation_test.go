@@ -19,7 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
@@ -390,7 +390,7 @@ func TestTargetedSessionFixes(t *testing.T) {
 	mgr2, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: permMgr,
@@ -912,7 +912,7 @@ func TestDirectSessionPackageAPIs(t *testing.T) {
 		Session:     api.SessionConfig{Agent: "main", Model: "fake/fake-default-model"},
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Catalog:     func() session.ModelCatalog { return catalog },
 		Permissions: permMgr,
 		Publisher:   pub,
@@ -984,7 +984,7 @@ func TestDirectSessionPackageAPIs(t *testing.T) {
 	opened, err := session.Open(ctx, dbSess, session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Catalog:     func() session.ModelCatalog { return catalog },
 		Permissions: permMgr,
 		Publisher:   pub,
@@ -1263,7 +1263,7 @@ func TestSessionSendFileMentionAccess(t *testing.T) {
 	mgr2, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: permMgr,

@@ -128,6 +128,10 @@ func (g *fakeGateway) ListModels(_ context.Context, provider string) ([]profile.
 	return models, ok, nil
 }
 
+func (g *fakeGateway) GetProfileContext(_ context.Context, id string) (profile.Profile, bool) {
+	return g.GetProfile(id)
+}
+
 func (g *fakeGateway) GetProfile(qualifiedID string) (profile.Profile, bool) {
 	id := models.ID(qualifiedID)
 	if g.provider != nil {
@@ -491,14 +495,6 @@ func TestConfigValidateAndDefaultPaths(t *testing.T) {
 				SocketPath:  sockPath,
 				GatewayPool: pool,
 				Logger:      logger,
-			},
-		},
-		{
-			name: "missing GatewayPool",
-			cfg: Config{
-				SocketPath: sockPath,
-				LockPath:   lockPath,
-				Logger:     logger,
 			},
 		},
 		{

@@ -23,7 +23,6 @@ import (
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -92,7 +91,6 @@ type Workspace struct {
 	gw           *gatewaySlot
 	catalog      *catalogSlot
 	pool         gateway.Pool
-	authObserver gateway.AuthObserver
 	metrics      SessionMetrics
 	perms        permissions.Manager
 	sandboxCfg   sandboxcfg.Manager
@@ -254,7 +252,7 @@ func (r *Workspace) prepareReload(ctx context.Context) (commit, release func(), 
 		return nil, nil, err
 	}
 
-	gw, err := r.pool.Acquire(ctx, buildGatewayConfig(next, recorderOf(r.metrics), r.authObserver))
+	gw, err := r.pool.Acquire(ctx, buildGatewayConfig(next))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -510,7 +508,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		reloadMu = existing.reloadMu
 	}
 
-	gwCfg := buildGatewayConfig(ws, recorderOf(m.cfg.Metrics), m.cfg.AuthObserver)
+	gwCfg := buildGatewayConfig(ws)
 
 	gw, err := m.cfg.GatewayPool.Acquire(ctx, gwCfg)
 	if err != nil {
@@ -602,7 +600,6 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		owner.publisher = m.cfg.Publisher
 		owner.logger = m.cfg.Logger
 		owner.metrics = m.cfg.Metrics
-		owner.authObserver = m.cfg.AuthObserver
 
 		// The manager begins connecting in the background so opening a workspace is
 		// never blocked by a slow or unreachable MCP server.
@@ -652,7 +649,6 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 			reloadMu:         reloadMu,
 			gw:               gwSlot,
 			pool:             m.cfg.GatewayPool,
-			authObserver:     m.cfg.AuthObserver,
 			metrics:          m.cfg.Metrics,
 			perms:            permMgr,
 			sandboxCfg:       sandboxMgr,
@@ -668,7 +664,6 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		rt.reloadMu = reloadMu
 		rt.gw = gwSlot
 		rt.pool = m.cfg.GatewayPool
-		rt.authObserver = m.cfg.AuthObserver
 		rt.metrics = m.cfg.Metrics
 		rt.perms = permMgr
 		rt.sandboxCfg = sandboxMgr
@@ -704,11 +699,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 	return rt, nil
 }
 
-func buildGatewayConfig(
-	ws *workspace.Workspace,
-	rec metrics.Recorder,
-	authObserver gateway.AuthObserver,
-) gateway.Config {
+func buildGatewayConfig(ws *workspace.Workspace) gateway.Config {
 	wsEnv := ws.Env()
 	wsProviders := ws.Catalog().Providers()
 	providers := make([]gateway.ProviderConfig, 0, len(wsProviders))
@@ -732,10 +723,8 @@ func buildGatewayConfig(
 	}
 
 	return gateway.Config{
-		Providers:    providers,
-		Env:          wsEnv,
-		Metrics:      rec,
-		AuthObserver: authObserver,
+		Providers: providers,
+		Env:       wsEnv,
 	}
 }
 
@@ -799,14 +788,6 @@ func resolveCredentialFilePath(file, providerDir string) string {
 	}
 
 	return fsutils.ResolveConfigPath(file, providerDir)
-}
-
-func recorderOf(s metrics.Service) metrics.Recorder {
-	if s == nil {
-		return nil
-	}
-
-	return s
 }
 
 func (rt *Workspace) ListFiles(ctx context.Context, req api.ListFilesRequest) ([]api.WorkspaceFile, error) {

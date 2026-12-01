@@ -2,12 +2,12 @@
 // interfaces for LLM completions, probabilistic decision models, and dense
 // vector embeddings.
 //
-// The gateway is completely decoupled from configuration manifest formats (such as
-// Warp). It operates purely on strongly-typed in-memory domain configurations
+// The gateway operates on strongly-typed in-memory domain configurations
 // ([Config]), leaving manifest parsing, inheritance, and disk watching to the
-// workspace layer.
-// Provider adapters live in the providers subpackage. The auth subpackage
-// manages credentials, authentication transports, and OAuth sessions.
+// workspace layer. For System One consumers, [DecisionQuestions] bridges WARP
+// decision rubrics into Loom [github.com/masterkeysrd/loom/decision.Question]
+// values. Provider adapters live in the providers subpackage. The auth
+// subpackage manages credentials, authentication transports, and OAuth sessions.
 //
 // # Content-Addressable Gateway Pool
 //
@@ -37,16 +37,18 @@
 //     [github.com/masterkeysrd/loom/embedding.Model], supporting similarity search,
 //     retrieval-augmented generation (RAG), and semantic indexing.
 //
-// # Authentication Guarantees
+// # Authentication & Fault Isolation
 //
-// In TaskSmith v2, security and deterministic behavior are paramount. The gateway
-// enforces strict authentication invariants:
+// Credential resolution and provider initialization follow explicit, predictable
+// rules:
 //
-//   - Zero Implicit Fallbacks: The gateway never inspects process-level environment
-//     variables (via os.Getenv) or searches the local filesystem for dot-env files.
-//   - Explicit Credential Injection: All environment credentials must be passed via
-//     the injected in-memory map on [Config.Env]. If a required credential key is missing
-//     or empty, initialization fails immediately with a descriptive error.
+//   - Environment Credentials: Named environment credentials read the injected
+//     [Config.Env] map first and fall back to host [os.Getenv] when a key is
+//     absent or empty. The gateway never searches the local filesystem for
+//     dot-env files.
 //   - File Authentication: If a credential file path is specified, it must point to
 //     an explicit, readable file.
+//   - Per-Provider Fault Isolation: Per-provider credential and configuration
+//     errors are isolated to the affected provider and surfaced on
+//     [ProviderInfo.Warning] rather than failing [New] for healthy peer providers.
 package gateway

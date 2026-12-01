@@ -37,7 +37,6 @@ type ManagerConfig struct {
 	Publisher             session.Publisher
 	Logger                log.Interface
 	Metrics               SessionMetrics
-	AuthObserver          gateway.AuthObserver
 	DisableMCPAutoConnect bool
 	IdleSessionTTL        time.Duration
 }

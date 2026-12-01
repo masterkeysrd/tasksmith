@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -20,6 +21,7 @@ type Pool interface {
 }
 
 type poolImpl struct {
+	opts     []Option
 	mu       sync.Mutex
 	leases   map[Gateway]*lease
 	gateways map[string]Gateway
@@ -32,8 +34,9 @@ type lease struct {
 }
 
 // NewPool creates an empty, content-addressable Gateway Pool.
-func NewPool() Pool {
+func NewPool(opts ...Option) Pool {
 	return &poolImpl{
+		opts:     slices.Clone(opts),
 		gateways: make(map[string]Gateway),
 		leases:   make(map[Gateway]*lease),
 	}
@@ -58,7 +61,7 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 		return gw, nil
 	}
 
-	gw, err := New(ctx, cfg)
+	gw, err := New(ctx, cfg, p.opts...)
 	if err != nil {
 		return nil, fmt.Errorf("pool: failed to initialize gateway: %w", err)
 	}

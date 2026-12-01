@@ -428,7 +428,7 @@ func (m *Manager) Complete(ctx context.Context, provider, callbackInput string) 
 		)
 	}
 
-	code, state, err := ParseCallbackInput(callbackInput)
+	code, state, err := parseCallbackInput(callbackInput)
 	if err != nil {
 		return nil, err
 	}
@@ -451,9 +451,9 @@ func (m *Manager) Complete(ctx context.Context, provider, callbackInput string) 
 	return &snap, nil
 }
 
-// FlowStatus returns the current snapshot of an active or settled flow for
+// flowStatus returns the current snapshot of an active or settled flow for
 // provider if one is tracked.
-func (m *Manager) FlowStatus(provider string) (*FlowSnapshot, bool) {
+func (m *Manager) flowStatus(provider string) (*FlowSnapshot, bool) {
 	prov := strings.TrimSpace(strings.ToLower(provider))
 	m.mu.Lock()
 	flow, ok := m.flows[prov]
@@ -479,7 +479,7 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
 
-	if snap, ok := m.FlowStatus(prov); ok {
+	if snap, ok := m.flowStatus(prov); ok {
 		if snap.Status == "authorizing" || snap.Status == "error" {
 			return snap, nil
 		}

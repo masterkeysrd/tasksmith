@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 )
 
 // Config represents the complete in-memory configuration passed to the Gateway.
@@ -21,14 +20,6 @@ type Config struct {
 	// Env contains injected environment variables strictly keyed by name.
 	// The gateway will only read variables explicitly referenced by a provider's Auth.Env.
 	Env map[string]string `json:"env,omitempty"`
-
-	// Metrics receives a record for every LLM call. It is not part of the
-	// configuration fingerprint. A nil recorder disables LLM call metrics.
-	Metrics metrics.Recorder `json:"-"`
-
-	// AuthObserver receives live authentication failure and recovery signals.
-	// It is not part of the configuration fingerprint. Optional.
-	AuthObserver AuthObserver `json:"-"`
 }
 
 // Fingerprint returns a canonical SHA-256 hex fingerprint of the effective configuration.
@@ -48,13 +39,12 @@ func (c *Config) Fingerprint() string {
 	relevantOAuth := make(map[string]string)
 
 	for _, p := range c.Providers {
-		if p.Auth == nil {
-			continue
+		if p.Auth != nil {
+			collectSourceFingerprint(p.Name, p.Auth.Token, c.Env, relevantEnv, relevantFiles)
+			collectSourceFingerprint(p.Name+":password", p.Auth.Password, c.Env, relevantEnv, relevantFiles)
 		}
-		collectSourceFingerprint(p.Name, p.Auth.Token, c.Env, relevantEnv, relevantFiles)
-		collectSourceFingerprint(p.Name+":password", p.Auth.Password, c.Env, relevantEnv, relevantFiles)
 
-		if p.Auth.Scheme() == auth.TypeOAuth2 {
+		if (p.Auth != nil && p.Auth.Scheme() == auth.TypeOAuth2) || auth.HasOAuth(p.Type) {
 			relevantOAuth[p.Name] = auth.CredentialRevision(p.Type, p.Name)
 		}
 	}

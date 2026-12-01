@@ -20,7 +20,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -47,7 +47,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 		WorkDir:     ws.RootDir(),
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Catalog:     nil,
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
@@ -69,7 +69,7 @@ func TestSessionParentChildPersistenceAndScan(t *testing.T) {
 		Parent:      rootSess,
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -151,7 +151,7 @@ func TestInvokeSubagentAndManageSubagents(t *testing.T) {
 		Title:       "Parent Session",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -263,7 +263,7 @@ func TestChildTurnCompletionNotification(t *testing.T) {
 		Title:       "Parent Session",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -376,7 +376,7 @@ func TestParentCancelPreservesInvokeAgentSubagents(t *testing.T) {
 		Title:       "Parent Session",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -473,7 +473,7 @@ func TestChildTurnErrorNotification(t *testing.T) {
 		Title:       "Parent Session",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -573,7 +573,7 @@ func TestInvokeSubagentWorktree(t *testing.T) {
 		Title:       "Parent Session",
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -697,7 +697,7 @@ func TestInvokeSubagentDoesNotLeakAgentPoliciesToParent(t *testing.T) {
 		Session:     api.SessionConfig{Agent: "main", Mode: api.ModeAuto},
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -829,7 +829,7 @@ func TestInvokeSubagentAppliesResolvedModel(t *testing.T) {
 		Session:     api.SessionConfig{Agent: "main", Model: "fake/fake-balanced-model"},
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Catalog:     func() session.ModelCatalog { return cat },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,

@@ -12,7 +12,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -51,7 +51,7 @@ func newSandboxSettingsSession(t *testing.T, mgr sandboxcfg.Manager) *session.Se
 		Session:         api.SessionConfig{Agent: "main", Model: "fake/fake-default-model"},
 		DB:              db,
 		Workspace:       ws,
-		Gateway:         func() gateway.Gateway { return gw },
+		Gateway:         func() session.Gateway { return gw },
 		Catalog:         func() session.ModelCatalog { return catalog },
 		Permissions:     permMgr,
 		SandboxSettings: mgr,
@@ -133,7 +133,7 @@ func TestSessionFailIfUnavailableBlocksCreation(t *testing.T) {
 		Session:         api.SessionConfig{Agent: "main", Model: "fake/fake-default-model"},
 		DB:              db,
 		Workspace:       ws,
-		Gateway:         func() gateway.Gateway { return gw },
+		Gateway:         func() session.Gateway { return gw },
 		Catalog:         func() session.ModelCatalog { return catalog },
 		Permissions:     permMgr,
 		SandboxSettings: mgr,

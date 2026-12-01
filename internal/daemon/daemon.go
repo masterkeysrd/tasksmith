@@ -68,11 +68,12 @@ func LockPathForSocket(socketPath string) string {
 
 // Config holds the mandatory configuration parameters for starting a [Daemon].
 type Config struct {
-	EnablePprof bool
-	SocketPath  string
-	LockPath    string
-	GatewayPool gateway.Pool
-	Logger      log.Interface
+	EnablePprof    bool
+	SocketPath     string
+	LockPath       string
+	GatewayPool    gateway.Pool
+	NewGatewayPool func(metrics.Recorder, gateway.AuthObserver) gateway.Pool
+	Logger         log.Interface
 	// DisableMCPAutoConnect keeps a workspace's MCP servers disconnected until an
 	// MCP operation asks for them. It exists for tests, which must not launch the
 	// commands or reach the endpoints a workspace's manifests declare.
@@ -105,10 +106,6 @@ func (c Config) Validate() error {
 
 	if c.LockRetryTimeout < 0 || c.LockRetryInterval < 0 {
 		return fmt.Errorf("%w: lock retry durations cannot be negative", ErrInvalidConfig)
-	}
-
-	if c.GatewayPool == nil {
-		return fmt.Errorf("%w: gateway pool is required", ErrInvalidConfig)
 	}
 
 	if c.Logger == nil {
@@ -206,14 +203,22 @@ func New(cfg Config) (*Daemon, error) {
 		shutdownCh:   make(chan struct{}),
 		serveErrCh:   make(chan error, 1),
 	}
+
 	d.auth = auth.NewManager(auth.ManagerConfig{
 		OnAuthenticated: d.reloadAllWorkspaces,
 	})
+	if d.cfg.GatewayPool == nil {
+		if d.cfg.NewGatewayPool != nil {
+			d.cfg.GatewayPool = d.cfg.NewGatewayPool(usage, d.auth)
+		} else {
+			d.cfg.GatewayPool = gateway.NewPool(gateway.WithMetrics(usage), gateway.WithAuthObserver(d.auth))
+		}
+	}
+
 	d.runtimes = runtime.NewManager(runtime.ManagerConfig{
-		GatewayPool:           cfg.GatewayPool,
+		GatewayPool:           d.cfg.GatewayPool,
 		Logger:                daemonLogger,
 		Metrics:               usage,
-		AuthObserver:          d.auth,
 		Publisher:             b,
 		DisableMCPAutoConnect: cfg.DisableMCPAutoConnect,
 		IdleSessionTTL:        cfg.IdleSessionTTL,

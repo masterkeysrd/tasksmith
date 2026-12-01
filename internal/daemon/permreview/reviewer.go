@@ -140,6 +140,10 @@ type Reviewer interface {
 	Review(ctx context.Context, req ReviewRequest) Result
 }
 
+type DecisionGateway interface {
+	Decision(ctx context.Context, model models.Model, cfg llm.ModelConfig) (*decision.Model, error)
+}
+
 type DecisionCatalog interface {
 	ResolveDecisionCandidates(context.Context, ...string) []models.Model
 }
@@ -156,7 +160,7 @@ type Deps struct {
 	Sandbox sandbox.Sandbox
 	// Catalog resolves models through workspace role/alias rules.
 	Catalog func() DecisionCatalog
-	Gateway func() gateway.Gateway
+	Gateway func() DecisionGateway
 	// Metrics receives permission_review outcome records. Nil disables them.
 	Metrics metrics.Recorder
 	Logger  log.Interface

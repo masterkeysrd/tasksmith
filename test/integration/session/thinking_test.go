@@ -68,7 +68,7 @@ func TestSessionModelDefaultThinkingReachesProvider(t *testing.T) {
 	mgr, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: perms,
@@ -186,7 +186,7 @@ func TestSessionThinkingEndToEnd(t *testing.T) {
 	mgr, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: perms,

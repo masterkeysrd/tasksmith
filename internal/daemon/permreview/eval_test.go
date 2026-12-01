@@ -1513,7 +1513,7 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 		Workspace:   ws,
 		Sandbox:     sbx,
 		Catalog:     func() DecisionCatalog { return cat },
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() DecisionGateway { return gw },
 	})
 
 	g := shellguard.New(shellguard.Config{WorkspaceDir: ws.RootDir()})

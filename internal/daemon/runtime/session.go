@@ -121,7 +121,7 @@ func (r *Workspace) loadOrCacheSession(
 	cfg := session.Config{
 		DB:              owner.db,
 		Workspace:       sessionRT.ws,
-		Gateway:         sessionRT.Gateway,
+		Gateway:         func() session.Gateway { return sessionRT.Gateway() },
 		Catalog:         func() session.ModelCatalog { return sessionRT.Catalog() },
 		Permissions:     owner.perms,
 		SandboxSettings: sessionRT.SandboxConfig(),
@@ -223,7 +223,7 @@ func (r *Workspace) CreateSession(ctx context.Context, req api.CreateSessionRequ
 		Session:         req.Config,
 		DB:              owner.db,
 		Workspace:       r.ws,
-		Gateway:         r.Gateway,
+		Gateway:         func() session.Gateway { return r.Gateway() },
 		Catalog:         func() session.ModelCatalog { return r.Catalog() },
 		Permissions:     owner.perms,
 		SandboxSettings: r.SandboxConfig(),

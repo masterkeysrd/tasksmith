@@ -19,7 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -290,7 +290,7 @@ OVERRIDE_AGENT_PROMPT_MARKER {{ if call .HasTool "shell" }}HAS_SHELL_TOOL{{ end 
 	mgr, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: permMgr,
@@ -499,7 +499,7 @@ func TestSessionPermissionsPersistence(t *testing.T) {
 	mgr2, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: permMgr,
@@ -641,7 +641,7 @@ func TestSessionTodosRestoreOnLoad(t *testing.T) {
 	mgr2, err := newTestCoordinator(session.Config{
 		DB:          db,
 		Workspace:   ws,
-		Gateway:     func() gateway.Gateway { return gw },
+		Gateway:     func() session.Gateway { return gw },
 		Publisher:   pub,
 		Logger:      log.Default(),
 		Permissions: permMgr,
