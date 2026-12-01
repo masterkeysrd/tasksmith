@@ -73,3 +73,6 @@ Validate invariants once at construction boundaries (`New`, `Open`, `Validate`, 
    - Never export internal state or helpers solely to make `package <pkg>_test` compile; if a behavior is awkward to test through the exported API, treat that as a signal to improve the seam or constructor options.
    - Reserve same-package white-box tests for genuinely internal algorithms or invariants that do not belong on the public contract, and isolate them in an explicitly named `<file>_internal_test.go` (`package <pkg>`).
    - Migrate existing white-box `*_test.go` files incrementally as you touch them rather than doing mechanical renames that leak internals.
+7. **Pause on architectural blockers rather than working around them**:
+   - If making code or tests work requires exporting internal state/helpers for tests, adding a runtime type assertion across a package boundary, leaking internal cleanup resources through a return tuple, crossing a layer boundary (for example, `session` formatting upstream provider SDK errors), or mutating package globals, **do not ship the workaround**.
+   - Stop, explain the structural blocker, and present 2–3 concrete design options for discussion before implementing. When running as an autonomous subagent, report the blocker clearly instead of introducing the workaround.

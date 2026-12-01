@@ -86,6 +86,10 @@ Go programs consume.
 - Security boundaries are invariants, not suggestions: filesystem access stays confined to the
   workspace root, and shell commands pass `shellguard` AST inspection before execution. Do not
   loosen path guards, sandbox capabilities, or permission defaults to make a test pass.
+- Surface architectural blockers instead of shipping workarounds: when a clean fix is blocked by a
+  missing seam, wrong package boundary, or test-only export, stop and propose concrete options (or
+  flag it explicitly when running as a subagent) rather than smuggling in runtime type assertions,
+  leaked return tuples, or test-only public APIs.
 
 ## Documentation & Workspace Resources
 
