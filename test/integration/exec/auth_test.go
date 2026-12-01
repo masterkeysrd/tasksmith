@@ -2,6 +2,7 @@ package exec_test
 
 import (
 	"encoding/json"
+	"github.com/masterkeysrd/tasksmith/test/integration/driver"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,7 +69,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 		RefreshToken: "cli-refresh",
 		Expiry:       time.Now().Add(time.Hour).UTC(),
 	}
-	if err := auth.SaveProviderToken("antigravity", tok, "dev@example.com"); err != nil {
+	if err := auth.NewCredentialStore("").SaveProviderToken("antigravity", tok, "dev@example.com"); err != nil {
 		t.Fatalf("SaveProviderToken: %v", err)
 	}
 
@@ -91,7 +92,7 @@ func TestAuthStatusAndLogoutCommands(t *testing.T) {
 		t.Fatalf("logout output = %q", out)
 	}
 
-	if auth.HasProviderToken("antigravity") {
+	if auth.NewCredentialStore("").HasProviderToken("antigravity") {
 		t.Error("credentials survived `auth logout`")
 	}
 
@@ -146,7 +147,7 @@ func TestAuthLogoutRequiresNameWithMultiplePresets(t *testing.T) {
 	sockPath, wsDir := execDaemon(t, nil)
 
 	tok := &oauth2.Token{AccessToken: "a", RefreshToken: "r", Expiry: time.Now().Add(time.Hour).UTC()}
-	if err := auth.SaveProviderToken("antigravity", tok, "solo@example.com"); err != nil {
+	if err := auth.NewCredentialStore("").SaveProviderToken("antigravity", tok, "solo@example.com"); err != nil {
 		t.Fatalf("SaveProviderToken: %v", err)
 	}
 
@@ -156,7 +157,7 @@ func TestAuthLogoutRequiresNameWithMultiplePresets(t *testing.T) {
 		t.Fatalf("unnamed auth logout should list both candidates, got %v", err)
 	}
 
-	if !auth.HasProviderToken("antigravity") {
+	if !auth.NewCredentialStore("").HasProviderToken("antigravity") {
 		t.Fatal("ambiguous logout deleted a provider credential")
 	}
 }
@@ -172,9 +173,18 @@ func TestAuthLoginPasteSurfacesDaemonRejections(t *testing.T) {
 	defer tokenSrv.Close()
 
 	const prov = "cliauth"
-	auth.RegisterOAuthDriver(prov, cliFakeOAuthDriver{tokenURL: tokenSrv.URL, account: "pasted@example.com"})
-
-	sockPath, wsDir := execDaemon(t, nil)
+	d := driver.New(
+		t,
+		testEnv,
+		driver.WithAuthConfig(
+			auth.ManagerConfig{
+				OAuthDrivers: map[string]auth.OAuthDriver{
+					prov: cliFakeOAuthDriver{tokenURL: tokenSrv.URL, account: "pasted@example.com"},
+				},
+			},
+		),
+	)
+	sockPath, wsDir := d.Daemon().SocketPath(), d.Env().Workspace().Dir()
 
 	out, _, err := execCLI(t, "http://localhost:0/callback?code=cli-code&state=MISMATCH\n",
 		"--socket", sockPath, "-w", wsDir, "auth", "login", prov, "--paste", "--no-browser")

@@ -116,7 +116,7 @@ func TestAntigravityOAuthEndpointsAndStatus(t *testing.T) {
 		TokenType:    "Bearer",
 		Expiry:       time.Now().Add(1 * time.Hour),
 	}
-	if err := auth.SaveProviderToken("antigravity", tok, "developer@google.com"); err != nil {
+	if err := auth.NewCredentialStore("").SaveProviderToken("antigravity", tok, "developer@google.com"); err != nil {
 		t.Fatalf("SaveAntigravityToken error: %v", err)
 	}
 
@@ -219,12 +219,11 @@ func (fakeBrowserAuthDriver) CredentialRevision() string { return "" }
 
 func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 	const provider = "stale-browser-flow"
-	d := driver.New(t, testEnv)
-	cli := d.Daemon().Client()
+
 	release := make(chan struct{})
 	authorizeDone := make(chan struct{})
 	committed := false
-	auth.RegisterBrowserOAuthDriver(provider, fakeBrowserAuthDriver{
+	fake := fakeBrowserAuthDriver{
 		authorize: func(context.Context) (func() (string, error), error) {
 			defer close(authorizeDone)
 			<-release
@@ -235,7 +234,13 @@ func TestBrowserProviderAuthDiscardsResultAfterLogout(t *testing.T) {
 			}, nil
 		},
 		logout: func() (bool, error) { return false, nil },
-	})
+	}
+	d := driver.New(
+		t,
+		testEnv,
+		driver.WithAuthConfig(auth.ManagerConfig{BrowserDrivers: map[string]auth.BrowserOAuthDriver{provider: fake}}),
+	)
+	cli := d.Daemon().Client()
 
 	resp, err := cli.StartProviderAuth(t.Context(), provider)
 	if err != nil {
@@ -303,9 +308,17 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	defer tokenSrv.Close()
 
 	const prov = "authtest"
-	auth.RegisterOAuthDriver(prov, fakeOAuthDriver{tokenURL: tokenSrv.URL, account: "dev@example.com"})
-
-	d := driver.New(t, testEnv)
+	d := driver.New(
+		t,
+		testEnv,
+		driver.WithAuthConfig(
+			auth.ManagerConfig{
+				OAuthDrivers: map[string]auth.OAuthDriver{
+					prov: fakeOAuthDriver{tokenURL: tokenSrv.URL, account: "dev@example.com"},
+				},
+			},
+		),
+	)
 	cli := d.Daemon().Client()
 	ctx := context.Background()
 
@@ -362,7 +375,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 	}
 
 	// The token landed on disk and the status endpoint now reports it.
-	tok, email, err := auth.LoadProviderToken(prov)
+	tok, email, err := auth.NewCredentialStore("").LoadProviderToken(prov)
 	if err != nil {
 		t.Fatalf("LoadProviderToken after completion: %v", err)
 	}
@@ -381,7 +394,7 @@ func TestProviderAuthCallbackCompletesFlowEndToEnd(t *testing.T) {
 		t.Fatalf("logout status = %q, want signed-out", out.Status)
 	}
 
-	if auth.HasProviderToken(prov) {
+	if auth.NewCredentialStore("").HasProviderToken(prov) {
 		t.Error("credentials survived logout")
 	}
 
@@ -514,7 +527,7 @@ func (d *healthTestBrowserDriver) Authorize(context.Context) (func() (string, er
 }
 
 type authFailingPool struct {
-	observer gateway.AuthObserver
+	observer *auth.Manager
 	prov     *driver.FakeLLM
 }
 
@@ -529,16 +542,16 @@ func (p *authFailingPool) Close() error { return nil }
 type authFailingGateway struct {
 	driver.FakeLLM
 	prov     *driver.FakeLLM
-	observer gateway.AuthObserver
+	observer *auth.Manager
 }
 
 func (g *authFailingGateway) LLM(_ context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
 	if g.observer != nil && m.ID.Provider() == providers.CodexName {
-		rev := auth.CredentialRevision(providers.CodexName, providers.CodexName)
+		ref := auth.ProviderRef{Name: providers.CodexName, Type: providers.CodexName}
+
+		rev := g.observer.CredentialRevision(ref)
 		if rev == "rev-initial" {
-			g.observer.RecordAuthFailure(
-				providers.CodexName,
-				providers.CodexName,
+			g.observer.RecordAuthFailure(ref,
 				auth.HealthExpired,
 				rev,
 				"token expired",
@@ -560,18 +573,11 @@ func (g *authFailingGateway) LLM(_ context.Context, m models.Model, cfg llm.Mode
 func TestDaemonLiveAuthHealthTurnFailureAndReloginRecovery(t *testing.T) {
 	isolated := driver.IsolateXDG(t)
 
-	origCodex, hadCodex := auth.GetBrowserOAuthDriver(providers.CodexName)
 	browser := &healthTestBrowserDriver{
 		account:  "dev@example.test",
 		signedIn: true,
 		revision: "rev-initial",
 	}
-	auth.RegisterBrowserOAuthDriver(providers.CodexName, browser)
-	t.Cleanup(func() {
-		if hadCodex {
-			auth.RegisterBrowserOAuthDriver(providers.CodexName, origCodex)
-		}
-	})
 
 	ws := testutil.NewWorkspace(t)
 	d := driver.New(
@@ -580,7 +586,10 @@ func TestDaemonLiveAuthHealthTurnFailureAndReloginRecovery(t *testing.T) {
 		driver.WithWorkspace(ws),
 		isolated,
 		driver.WithTrustedWorkspace(false),
-		driver.WithGatewayPoolFactory(func(_ metrics.Recorder, obs gateway.AuthObserver) gateway.Pool {
+		driver.WithAuthConfig(
+			auth.ManagerConfig{BrowserDrivers: map[string]auth.BrowserOAuthDriver{providers.CodexName: browser}},
+		),
+		driver.WithGatewayPoolFactory(func(_ metrics.Recorder, obs *auth.Manager) gateway.Pool {
 			return &authFailingPool{prov: &driver.FakeLLM{}, observer: obs}
 		}),
 		driver.WithDisableMCPAutoConnect(true),
@@ -915,4 +924,12 @@ func sendAndAwaitErrorEvent(t *testing.T, cli *client.Client, sessionID, content
 	}
 
 	return api.ErrorEvent{}
+}
+
+func (fakeBrowserAuthDriver) OpenClient() (auth.BrowserLease, error) {
+	return auth.BrowserLease{}, auth.ErrMissingCredential
+}
+
+func (*healthTestBrowserDriver) OpenClient() (auth.BrowserLease, error) {
+	return auth.BrowserLease{}, auth.ErrMissingCredential
 }

@@ -17,6 +17,7 @@ import (
 )
 
 func TestFingerprintTracksCredentialFileRotation(t *testing.T) {
+	manager := testAuthManager()
 	dir := t.TempDir()
 
 	file := filepath.Join(dir, "token")
@@ -34,12 +35,12 @@ func TestFingerprintTracksCredentialFileRotation(t *testing.T) {
 	}
 	cfg := Config{Providers: providers}
 
-	before := cfg.Fingerprint()
+	before := cfg.Fingerprint(manager)
 
 	if err := os.WriteFile(file, []byte("token-v2"), 0o600); err != nil {
 		t.Fatalf("rotate token: %v", err)
 	}
-	after := cfg.Fingerprint()
+	after := cfg.Fingerprint(manager)
 
 	if before == after {
 		t.Fatal("expected fingerprint to change after rotating the credential file")
@@ -52,6 +53,7 @@ func TestFingerprintTracksCredentialFileRotation(t *testing.T) {
 }
 
 func TestFingerprintChangesWhenCredentialFileAppears(t *testing.T) {
+	manager := testAuthManager()
 	file := filepath.Join(t.TempDir(), "token")
 	cfg := Config{Providers: []ProviderConfig{
 		{
@@ -61,18 +63,20 @@ func TestFingerprintChangesWhenCredentialFileAppears(t *testing.T) {
 		},
 	}}
 
-	before := cfg.Fingerprint()
+	before := cfg.Fingerprint(manager)
 
 	if err := os.WriteFile(file, []byte("token-v1"), 0o600); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
 
-	if cfg.Fingerprint() == before {
+	if cfg.Fingerprint(manager) == before {
 		t.Fatal("expected fingerprint to change once the credential file exists")
 	}
 }
 
 func TestFingerprintStableForSameCredential(t *testing.T) {
+	manager := testAuthManager()
+
 	file := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(file, []byte("token-v1\n"), 0o600); err != nil {
 		t.Fatalf("write token: %v", err)
@@ -82,7 +86,7 @@ func TestFingerprintStableForSameCredential(t *testing.T) {
 	cfgA := Config{Providers: []ProviderConfig{{Name: "a", Type: "openai", Auth: credentials}}}
 	cfgB := Config{Providers: []ProviderConfig{{Name: "a", Type: "openai", Auth: credentials}}}
 
-	if cfgA.Fingerprint() != cfgB.Fingerprint() {
+	if cfgA.Fingerprint(manager) != cfgB.Fingerprint(manager) {
 		t.Fatal("expected identical fingerprints for identical credential files")
 	}
 }
@@ -123,20 +127,21 @@ func TestUnknownAuthSchemeIsolatedPerProvider(t *testing.T) {
 }
 
 func TestImplicitOAuthFingerprintTracksCredentialRotation(t *testing.T) {
+	manager := testAuthManager()
 	testutils.SetupXDG(t, "tasksmith-test")
 
 	cfg := Config{Providers: []ProviderConfig{
 		{Name: "account", Type: "antigravity"},
 	}}
-	before := cfg.Fingerprint()
+	before := cfg.Fingerprint(manager)
 
 	for _, refresh := range []string{"first", "rotated"} {
 		tok := &oauth2.Token{AccessToken: "access", RefreshToken: refresh}
-		if err := auth.SaveProviderToken("account", tok, "alice@example.com"); err != nil {
+		if err := auth.NewCredentialStore("").SaveProviderToken("account", tok, "alice@example.com"); err != nil {
 			t.Fatal(err)
 		}
 
-		after := cfg.Fingerprint()
+		after := cfg.Fingerprint(manager)
 		if after == before {
 			t.Fatalf("unchanged fingerprint after saving %s credential", refresh)
 		}
@@ -146,6 +151,8 @@ func TestImplicitOAuthFingerprintTracksCredentialRotation(t *testing.T) {
 }
 
 func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
+	store := auth.NewCredentialStore("")
+	manager := testAuthManager()
 	testutils.SetupXDG(t, "tasksmith-test")
 
 	gwCfg := Config{
@@ -156,18 +163,18 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 		}},
 	}
 
-	fpMissing := gwCfg.Fingerprint()
+	fpMissing := gwCfg.Fingerprint(manager)
 
 	tokAlice := &oauth2.Token{
 		AccessToken:  "access-v1",
 		RefreshToken: "refresh-alice",
 		Expiry:       time.Now().Add(time.Hour).UTC(),
 	}
-	if err := auth.SaveProviderToken("antigravity", tokAlice, "alice@example.com"); err != nil {
+	if err := store.SaveProviderToken("antigravity", tokAlice, "alice@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(alice): %v", err)
 	}
 
-	fpAliceV1 := gwCfg.Fingerprint()
+	fpAliceV1 := gwCfg.Fingerprint(manager)
 	if fpAliceV1 == fpMissing {
 		t.Fatal("expected fingerprint to change after initial OAuth sign-in")
 	}
@@ -179,11 +186,11 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 		RefreshToken: "refresh-alice",
 		Expiry:       time.Now().Add(2 * time.Hour).UTC(),
 	}
-	if err := auth.SaveProviderToken("antigravity", tokAliceRefreshed, "alice@example.com"); err != nil {
+	if err := store.SaveProviderToken("antigravity", tokAliceRefreshed, "alice@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(alice refreshed): %v", err)
 	}
 
-	if fpAliceV2 := gwCfg.Fingerprint(); fpAliceV2 != fpAliceV1 {
+	if fpAliceV2 := gwCfg.Fingerprint(manager); fpAliceV2 != fpAliceV1 {
 		t.Fatalf("expected fingerprint to stay stable across access-token refresh: %s != %s", fpAliceV2, fpAliceV1)
 	}
 
@@ -193,20 +200,20 @@ func TestOAuthConfigFingerprintTracksAccountIdentity(t *testing.T) {
 		RefreshToken: "refresh-bob",
 		Expiry:       time.Now().Add(time.Hour).UTC(),
 	}
-	if err := auth.SaveProviderToken("antigravity", tokBob, "bob@example.com"); err != nil {
+	if err := store.SaveProviderToken("antigravity", tokBob, "bob@example.com"); err != nil {
 		t.Fatalf("auth.SaveProviderToken(bob): %v", err)
 	}
 
-	fpBob := gwCfg.Fingerprint()
+	fpBob := gwCfg.Fingerprint(manager)
 	if fpBob == fpAliceV1 {
 		t.Fatal("expected fingerprint to change when active OAuth account changes")
 	}
 
-	if err := auth.SwitchProviderAccount("antigravity", "alice@example.com"); err != nil {
+	if err := store.SwitchProviderAccount("antigravity", "alice@example.com"); err != nil {
 		t.Fatalf("auth.SwitchProviderAccount(alice): %v", err)
 	}
 
-	if fpSwitched := gwCfg.Fingerprint(); fpSwitched != fpAliceV1 {
+	if fpSwitched := gwCfg.Fingerprint(manager); fpSwitched != fpAliceV1 {
 		t.Fatalf(
 			"expected fingerprint after switching back to alice to match alice's fingerprint: %s != %s",
 			fpSwitched,

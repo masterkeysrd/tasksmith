@@ -14,22 +14,18 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	loomcodex "github.com/masterkeysrd/loom/providers/codex"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
-	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
 // CodexName identifies the ChatGPT plan provider and its shared registration.
 const CodexName = "codex"
 
-var codexOAuth = newCodexDriver()
-
-func init() {
-	auth.RegisterBrowserOAuthDriver(CodexName, codexOAuth)
-}
-
-func newCodexDriver() *codexDriver {
+func newCodexDriver(dir auth.CredentialsDir) *codexDriver {
 	return &codexDriver{
+		dir: dir,
 		BrowserSessionStore: auth.NewBrowserSessionStore(
+			dir,
 			CodexName,
 			func(account loomcodex.Credentials) string { return account.Email },
 			loomcodex.NewTokenSource,
@@ -46,6 +42,7 @@ func newCodexDriver() *codexDriver {
 // codexDriver manages the daemon's ChatGPT registration.
 type codexDriver struct {
 	*auth.BrowserSessionStore[loomcodex.Credentials]
+	dir    auth.CredentialsDir
 	hostMu sync.Mutex
 }
 
@@ -78,7 +75,7 @@ func (d *codexDriver) hostID() (string, error) {
 	d.hostMu.Lock()
 	defer d.hostMu.Unlock()
 
-	path, err := xdg.SubDataDir("credentials", CodexName, "host-id")
+	path, err := d.dir.Path(CodexName, "host-id")
 	if err != nil {
 		return "", err
 	}
@@ -123,12 +120,8 @@ func (p *codexProvider) Close() error {
 }
 
 // newCodex builds a Loom client using the active ChatGPT registration.
-func newCodex(name string, credentials *auth.Config, hasOverrides bool) (*codexProvider, error) {
-	if err := requireBrowserOAuth(CodexName, name, credentials, hasOverrides); err != nil {
-		return nil, err
-	}
-
-	source, err := codexOAuth.TokenSource()
+func (d *codexDriver) newCodex() (*codexProvider, error) {
+	source, err := d.TokenSource()
 	if err != nil {
 		return nil, err
 	}
@@ -163,14 +156,18 @@ func codexBaseTransport(base http.RoundTripper) http.RoundTripper {
 
 func openCodex(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
-		CredRevision:   auth.CredentialRevision(spec.Type, spec.Name),
+		CredRevision:   spec.Manager.CredentialRevision(spec.ref()),
 		LLMMiddlewares: []llm.Middleware{openAIStrictResponseSchemaMiddleware()},
 	}
 
-	client, err := newCodex(spec.Name, spec.Auth, spec.hasOverrides())
-	if client != nil {
-		inst.Cleanup = func() { _ = client.Close() }
+	return inst.openBrowser(spec, CodexName)
+}
+
+func (d *codexDriver) OpenClient() (auth.BrowserLease, error) {
+	client, err := d.newCodex()
+	if err != nil {
+		return auth.BrowserLease{}, err
 	}
 
-	return inst.finishBrowser(spec, client, err)
+	return auth.BrowserLease{Client: client, Release: func() { _ = client.Close() }}, nil
 }

@@ -67,18 +67,20 @@ type FlowSnapshot struct {
 	Error    string
 }
 
+type ProviderRef struct {
+	Name string
+	Type string
+}
+
 // ManagerConfig configures an instance-owned provider authentication Manager.
 type ManagerConfig struct {
+	CredentialsDir CredentialsDir
+
 	// OnAuthenticated is invoked after credentials are persisted so callers
 	// (such as the daemon) can reload active workspaces. Optional.
 	OnAuthenticated func(context.Context)
 
-	// OAuthDrivers overrides the package-registered PKCE OAuthDriver map when
-	// non-nil, allowing tests to run isolated managers without mutating globals.
-	OAuthDrivers map[string]OAuthDriver
-
-	// BrowserDrivers overrides the package-registered BrowserOAuthDriver map
-	// when non-nil, allowing tests to run isolated managers without mutating globals.
+	OAuthDrivers   map[string]OAuthDriver
 	BrowserDrivers map[string]BrowserOAuthDriver
 }
 
@@ -86,6 +88,8 @@ type ManagerConfig struct {
 // manual callback completion, and provider-owned browser sign-in commits) and
 // provides uniform credential queries across both OAuth driver styles.
 type Manager struct {
+	store *CredentialStore
+
 	closeTimeout    time.Duration
 	onAuthenticated func(context.Context)
 	oauthDrivers    map[string]OAuthDriver
@@ -99,21 +103,12 @@ type Manager struct {
 
 // NewManager constructs a provider authentication Manager.
 func NewManager(cfg ManagerConfig) *Manager {
-	var oauthDrivers map[string]OAuthDriver
-	if cfg.OAuthDrivers != nil {
-		oauthDrivers = maps.Clone(cfg.OAuthDrivers)
-	}
-
-	var browserDrivers map[string]BrowserOAuthDriver
-	if cfg.BrowserDrivers != nil {
-		browserDrivers = maps.Clone(cfg.BrowserDrivers)
-	}
-
 	return &Manager{
 		closeTimeout:       driverCloseTimeout,
 		onAuthenticated:    cfg.OnAuthenticated,
-		oauthDrivers:       oauthDrivers,
-		browserDrivers:     browserDrivers,
+		store:              NewCredentialStore(cfg.CredentialsDir),
+		oauthDrivers:       maps.Clone(cfg.OAuthDrivers),
+		browserDrivers:     maps.Clone(cfg.BrowserDrivers),
 		flows:              make(map[string]*authFlow),
 		browserAuthWriteMu: make(map[string]*sync.Mutex),
 		health:             make(map[string]map[string]HealthStatus),
@@ -172,22 +167,16 @@ func (f *authFlow) snapshot() FlowSnapshot {
 
 func (m *Manager) browserDriver(providerType string) (BrowserOAuthDriver, bool) {
 	key := strings.TrimSpace(strings.ToLower(providerType))
-	if m.browserDrivers != nil {
-		d, ok := m.browserDrivers[key]
-		return d, ok
-	}
+	d, ok := m.browserDrivers[key]
 
-	return GetBrowserOAuthDriver(key)
+	return d, ok
 }
 
 func (m *Manager) oauthDriver(providerType string) (OAuthDriver, bool) {
 	key := strings.TrimSpace(strings.ToLower(providerType))
-	if m.oauthDrivers != nil {
-		d, ok := m.oauthDrivers[key]
-		return d, ok
-	}
+	d, ok := m.oauthDrivers[key]
 
-	return GetOAuthDriver(key)
+	return d, ok
 }
 
 func (m *Manager) browserWriteLock(provider string) *sync.Mutex {
@@ -260,7 +249,7 @@ func (m *Manager) Start(_ context.Context, provider string) (*FlowSnapshot, erro
 }
 
 func (m *Manager) beginPKCEFlow(prov string, driver OAuthDriver) (*FlowSnapshot, error) {
-	fence := fenceFor(prov)
+	fence := m.store.fenceFor(prov)
 	fence.mu.Lock()
 	fence.flowGeneration++
 	flowCtx, flow := m.registerFlow(prov)
@@ -314,7 +303,7 @@ func (m *Manager) finishPKCEFlow(ctx context.Context, flow *authFlow, driver OAu
 	}
 
 	account := driver.ExtractAccount(tok)
-	fence := fenceFor(flow.provider)
+	fence := m.store.fenceFor(flow.provider)
 	fence.mu.Lock()
 	m.mu.Lock()
 	current := m.flows[flow.provider] == flow && fence.flowGeneration == flow.generation
@@ -327,7 +316,7 @@ func (m *Manager) finishPKCEFlow(ctx context.Context, flow *authFlow, driver OAu
 		return
 	}
 
-	if err := SaveProviderToken(flow.provider, tok, account); err != nil {
+	if err := m.store.SaveProviderToken(flow.provider, tok, account); err != nil {
 		fence.mu.Unlock()
 		flow.settle("error", "", err.Error())
 
@@ -484,10 +473,10 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 			return snap, nil
 		}
 
-		if h, expired := m.OAuthHealth(prov, prov); expired && h.State == HealthExpired {
+		if h, expired := m.OAuthHealth(ProviderRef{Name: prov, Type: prov}); expired && h.State == HealthExpired {
 			account := snap.Account
 			if account == "" {
-				account, _ = m.Account(prov, prov)
+				account, _ = m.Account(ProviderRef{Name: prov, Type: prov})
 			}
 
 			return &FlowSnapshot{
@@ -501,8 +490,8 @@ func (m *Manager) Status(provider string) (*FlowSnapshot, error) {
 		return snap, nil
 	}
 
-	if email, ok := m.Account(prov, prov); ok {
-		if h, expired := m.OAuthHealth(prov, prov); expired && h.State == HealthExpired {
+	if email, ok := m.Account(ProviderRef{Name: prov, Type: prov}); ok {
+		if h, expired := m.OAuthHealth(ProviderRef{Name: prov, Type: prov}); expired && h.State == HealthExpired {
 			return &FlowSnapshot{
 				Provider: prov,
 				Status:   string(HealthExpired),
@@ -546,11 +535,11 @@ func (m *Manager) RecordFailure(providerName string, state HealthState, revision
 
 // RecordAuthFailure records a runtime authentication failure, mirroring it to
 // the canonical browser provider key when a manifest uses a browser-only type.
-func (m *Manager) RecordAuthFailure(providerName, providerType string, state HealthState, revision, reason string) {
-	m.RecordFailure(providerName, state, revision, reason)
-	provType := strings.TrimSpace(strings.ToLower(providerType))
+func (m *Manager) RecordAuthFailure(ref ProviderRef, state HealthState, revision, reason string) {
+	m.RecordFailure(ref.Name, state, revision, reason)
+	provType := strings.TrimSpace(strings.ToLower(ref.Type))
 
-	provName := strings.TrimSpace(strings.ToLower(providerName))
+	provName := strings.TrimSpace(strings.ToLower(ref.Name))
 	if provType != "" && provType != provName && m.IsCanonicalBrowserOnly(provType) {
 		m.RecordFailure(provType, state, revision, reason)
 	}
@@ -558,13 +547,13 @@ func (m *Manager) RecordAuthFailure(providerName, providerType string, state Hea
 
 // RecordAuthSuccess clears any recorded runtime authentication failure for
 // providerName.
-func (m *Manager) RecordAuthSuccess(providerName, providerType, revision string) {
+func (m *Manager) RecordAuthSuccess(ref ProviderRef, revision string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.health[strings.ToLower(providerName)], revision)
+	delete(m.health[strings.ToLower(ref.Name)], revision)
 
-	if m.IsCanonicalBrowserOnly(providerType) {
-		delete(m.health[strings.ToLower(providerType)], revision)
+	if m.IsCanonicalBrowserOnly(ref.Type) {
+		delete(m.health[strings.ToLower(ref.Type)], revision)
 	}
 }
 
@@ -594,10 +583,10 @@ func (m *Manager) Health(providerName, currentRevision string) (HealthStatus, bo
 
 // OAuthHealth reports whether the named OAuth provider has a runtime auth
 // failure or statically expired unrefreshable credentials on disk.
-func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, bool) {
-	provType := strings.TrimSpace(strings.ToLower(providerType))
+func (m *Manager) OAuthHealth(ref ProviderRef) (HealthStatus, bool) {
+	provType := strings.TrimSpace(strings.ToLower(ref.Type))
 
-	provName := strings.TrimSpace(strings.ToLower(providerName))
+	provName := strings.TrimSpace(strings.ToLower(ref.Name))
 	if provName == "" {
 		provName = provType
 	}
@@ -610,7 +599,7 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 		return HealthStatus{}, false
 	}
 
-	rev := m.CredentialRevision(provType, provName)
+	rev := m.CredentialRevision(ProviderRef{Name: provName, Type: provType})
 	if h, ok := m.Health(provName, rev); ok {
 		return h, true
 	}
@@ -632,7 +621,7 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 		return HealthStatus{}, false
 	}
 
-	if tok, _, err := LoadProviderToken(provName); err == nil && tok != nil &&
+	if tok, _, err := m.store.LoadProviderToken(provName); err == nil && tok != nil &&
 		!tok.Expiry.IsZero() && tok.Expiry.Before(time.Now()) && tok.RefreshToken == "" {
 		return HealthStatus{
 			State:  HealthExpired,
@@ -645,10 +634,10 @@ func (m *Manager) OAuthHealth(providerType, providerName string) (HealthStatus, 
 
 // Logout cancels any in-flight OAuth flow and deletes stored credentials for
 // the provider, reporting whether any credential material was removed.
-func (m *Manager) Logout(providerType, providerName string) (bool, error) {
-	provType := strings.TrimSpace(strings.ToLower(providerType))
+func (m *Manager) Logout(ref ProviderRef) (bool, error) {
+	provType := strings.TrimSpace(strings.ToLower(ref.Type))
 
-	provName := strings.TrimSpace(strings.ToLower(providerName))
+	provName := strings.TrimSpace(strings.ToLower(ref.Name))
 	if provName == "" {
 		provName = provType
 	}
@@ -665,7 +654,7 @@ func (m *Manager) Logout(providerType, providerName string) (bool, error) {
 		return m.logoutBrowser(provType, driver)
 	}
 
-	fence := fenceFor(provName)
+	fence := m.store.fenceFor(provName)
 	fence.mu.Lock()
 	defer fence.mu.Unlock()
 	fence.generation++
@@ -681,7 +670,7 @@ func (m *Manager) Logout(providerType, providerName string) (bool, error) {
 	delete(m.health, provType)
 	m.mu.Unlock()
 
-	return DeleteProviderToken(provName, "")
+	return m.store.DeleteProviderToken(provName, "")
 }
 
 func (m *Manager) logoutBrowser(provider string, driver BrowserOAuthDriver) (bool, error) {
@@ -725,15 +714,15 @@ func (m *Manager) Close() error {
 
 // Account returns the active account identifier and whether credentials exist
 // for the given provider type and manifest name.
-func (m *Manager) Account(providerType, providerName string) (string, bool) {
-	if driver, ok := m.browserDriver(providerType); ok {
+func (m *Manager) Account(ref ProviderRef) (string, bool) {
+	if driver, ok := m.browserDriver(ref.Type); ok {
 		return driver.Account()
 	}
 
-	if providerName == "" {
-		providerName = providerType
+	if ref.Name == "" {
+		ref.Name = ref.Type
 	}
-	tok, email, err := LoadProviderToken(providerName)
+	tok, email, err := m.store.LoadProviderToken(ref.Name)
 
 	return email, err == nil && tok != nil
 }
@@ -741,19 +730,19 @@ func (m *Manager) Account(providerType, providerName string) (string, bool) {
 // CredentialRevision returns a stable identity digest/revision for the
 // provider's OAuth credentials so configuration fingerprints detect sign-in,
 // sign-out, and account switches.
-func (m *Manager) CredentialRevision(providerType, providerName string) string {
-	if driver, ok := m.browserDriver(providerType); ok {
+func (m *Manager) CredentialRevision(ref ProviderRef) string {
+	if driver, ok := m.browserDriver(ref.Type); ok {
 		return driver.CredentialRevision()
 	}
 
-	if providerName == "" {
-		providerName = providerType
+	if ref.Name == "" {
+		ref.Name = ref.Type
 	}
-	fence := fenceFor(providerName)
+	fence := m.store.fenceFor(ref.Name)
 	fence.mu.Lock()
 	defer fence.mu.Unlock()
 
-	return fence.credentialRevision(providerName)
+	return fence.credentialRevision(ref.Name)
 }
 
 // LoginLabel returns the browser sign-in button label for browser-only drivers,
@@ -782,32 +771,4 @@ func (m *Manager) HasOAuth(providerType string) bool {
 func (m *Manager) IsCanonicalBrowserOnly(providerType string) bool {
 	_, ok := m.browserDriver(providerType)
 	return ok
-}
-
-var defaultQueryManager = NewManager(ManagerConfig{})
-
-// Account queries the active OAuth account using the package-registered drivers.
-func Account(providerType, providerName string) (string, bool) {
-	return defaultQueryManager.Account(providerType, providerName)
-}
-
-// CredentialRevision queries the OAuth credential revision using the
-// package-registered drivers.
-func CredentialRevision(providerType, providerName string) string {
-	return defaultQueryManager.CredentialRevision(providerType, providerName)
-}
-
-// LoginLabel queries the browser sign-in label using the package-registered drivers.
-func LoginLabel(providerType string) string {
-	return defaultQueryManager.LoginLabel(providerType)
-}
-
-// HasOAuth reports whether an OAuth driver is registered for providerType.
-func HasOAuth(providerType string) bool {
-	return defaultQueryManager.HasOAuth(providerType)
-}
-
-// IsCanonicalBrowserOnly reports whether providerType uses a browser-only driver.
-func IsCanonicalBrowserOnly(providerType string) bool {
-	return defaultQueryManager.IsCanonicalBrowserOnly(providerType)
 }

@@ -46,7 +46,7 @@ func errorEnrichingLLMMiddleware(readQuota quotaReader, inst *providerInstance, 
 				}
 
 				if !hadError && ctx.Err() == nil && observer != nil && inst != nil {
-					observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
+					observer.RecordAuthSuccess(inst.cfg.ref(), inst.credRevision)
 				}
 			}
 
@@ -64,7 +64,7 @@ func errorEnrichingDecisionMiddleware(inst *providerInstance, observer AuthObser
 			}
 
 			if observer != nil && inst != nil {
-				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
+				observer.RecordAuthSuccess(inst.cfg.ref(), inst.credRevision)
 			}
 
 			return resp, nil
@@ -81,7 +81,7 @@ func errorEnrichingEmbeddingMiddleware(inst *providerInstance, observer AuthObse
 			}
 
 			if observer != nil && inst != nil {
-				observer.RecordAuthSuccess(inst.cfg.Name, inst.cfg.Type, inst.credRevision)
+				observer.RecordAuthSuccess(inst.cfg.ref(), inst.credRevision)
 			}
 
 			return resp, nil

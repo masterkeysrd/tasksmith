@@ -654,15 +654,15 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	origDriver, _ := auth.GetOAuthDriver("antigravity")
-	auth.RegisterOAuthDriver("antigravity", testOAuthDriver{tokenURL: srv.URL + "/token"})
-	t.Cleanup(func() {
-		auth.RegisterOAuthDriver("antigravity", origDriver)
-	})
+	manager := auth.NewManager(
+		auth.ManagerConfig{
+			OAuthDrivers: map[string]auth.OAuthDriver{"antigravity": testOAuthDriver{tokenURL: srv.URL + "/token"}},
+		},
+	)
 
 	// Persist an already-expired access token on disk so the first turn after
 	// gateway initialization must refresh against /token.
-	if err := auth.SaveProviderToken("antigravity", &oauth2.Token{
+	if err := auth.NewCredentialStore("").SaveProviderToken("antigravity", &oauth2.Token{
 		AccessToken:  "expired-access-token",
 		RefreshToken: "refresh-token-123",
 		TokenType:    "Bearer",
@@ -683,7 +683,7 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 			Auth:     &auth.Config{Type: auth.TypeOAuth2},
 			Config:   map[string]any{"companionProject": "companion-proj-123"},
 		}},
-	})
+	}, WithAuthManager(manager))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

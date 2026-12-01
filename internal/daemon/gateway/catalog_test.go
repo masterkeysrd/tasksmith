@@ -82,7 +82,7 @@ func (*profileCatalogProvider) ListProfiles() []profile.Profile {
 
 func TestListModelsUsesProfilesWhenProviderHasNoLiveListing(t *testing.T) {
 	gw := &gatewayImpl{providers: map[string]*providerInstance{
-		"profiles": {llmProv: &profileCatalogProvider{}},
+		"profiles": {manager: testAuthManager(), llmProv: &profileCatalogProvider{}},
 	}}
 
 	profiles, available, err := gw.ListModels(t.Context(), "profiles")
@@ -204,17 +204,18 @@ func (f codexTestTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 func TestCodexCatalogInferenceAndLogout(t *testing.T) {
+	manager := testAuthManager()
 	testutils.SetupXDG(t, "tasksmith-codex-test")
 	ctx := t.Context()
 	cfg := Config{Providers: []ProviderConfig{{
 		Name: providers.CodexName, Type: providers.CodexName, Auth: &auth.Config{Type: auth.TypeOAuth2},
 	}}}
-	unsigned := cfg.Fingerprint()
+	unsigned := cfg.Fingerprint(manager)
 	modelID := models.Normalize(providers.CodexName, "gpt-6.2-sol")
 	connect := func() Gateway {
 		t.Helper()
 
-		gw, err := New(ctx, cfg)
+		gw, err := New(ctx, cfg, WithAuthManager(manager))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -253,7 +254,7 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 		Token:  oauth2.Token{AccessToken: "fixture-access", Expiry: time.Now().Add(time.Hour)},
 	})
 
-	if cfg.Fingerprint() == unsigned {
+	if cfg.Fingerprint(manager) == unsigned {
 		t.Error("gateway fingerprint did not change on login")
 	}
 
@@ -342,16 +343,14 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 		t.Fatalf("response = %q, want Hello", got)
 	}
 
-	driver, ok := auth.GetBrowserOAuthDriver(providers.CodexName)
-	if !ok {
-		t.Fatal("Codex browser OAuth driver is missing")
-	}
-
-	if deleted, err := driver.Logout(); err != nil || !deleted {
+	if deleted, err := manager.Logout(
+		auth.ProviderRef{Name: providers.CodexName, Type: providers.CodexName},
+	); err != nil ||
+		!deleted {
 		t.Fatalf("Logout() = %v, %v", deleted, err)
 	}
 
-	if cfg.Fingerprint() != unsigned {
+	if cfg.Fingerprint(manager) != unsigned {
 		t.Error("gateway fingerprint did not return to unsigned value on logout")
 	}
 

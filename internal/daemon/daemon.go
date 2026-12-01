@@ -27,6 +27,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -71,8 +72,9 @@ type Config struct {
 	EnablePprof    bool
 	SocketPath     string
 	LockPath       string
+	AuthConfig     auth.ManagerConfig
 	GatewayPool    gateway.Pool
-	NewGatewayPool func(metrics.Recorder, gateway.AuthObserver) gateway.Pool
+	NewGatewayPool func(metrics.Recorder, *auth.Manager) gateway.Pool
 	Logger         log.Interface
 	// DisableMCPAutoConnect keeps a workspace's MCP servers disconnected until an
 	// MCP operation asks for them. It exists for tests, which must not launch the
@@ -172,6 +174,12 @@ func New(cfg Config) (*Daemon, error) {
 		return 128
 	}))
 
+	root, err := cfg.AuthConfig.CredentialsDir.Path()
+	if err != nil {
+		return nil, fmt.Errorf("daemon: resolve credential root: %w", err)
+	}
+	cfg.AuthConfig.CredentialsDir = auth.CredentialsDir(root)
+
 	dbPath, err := xdg.SubDataDir("daemon.db")
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve database path: %w", err)
@@ -204,14 +212,15 @@ func New(cfg Config) (*Daemon, error) {
 		serveErrCh:   make(chan error, 1),
 	}
 
-	d.auth = auth.NewManager(auth.ManagerConfig{
-		OnAuthenticated: d.reloadAllWorkspaces,
-	})
+	authConfig := d.cfg.AuthConfig
+	authConfig.OnAuthenticated = d.reloadAllWorkspaces
+
+	d.auth = providers.NewAuthManager(authConfig)
 	if d.cfg.GatewayPool == nil {
 		if d.cfg.NewGatewayPool != nil {
 			d.cfg.GatewayPool = d.cfg.NewGatewayPool(usage, d.auth)
 		} else {
-			d.cfg.GatewayPool = gateway.NewPool(gateway.WithMetrics(usage), gateway.WithAuthObserver(d.auth))
+			d.cfg.GatewayPool = gateway.NewPool(gateway.WithMetrics(usage), gateway.WithAuthManager(d.auth))
 		}
 	}
 

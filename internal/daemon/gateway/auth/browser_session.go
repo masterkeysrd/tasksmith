@@ -15,7 +15,7 @@ import (
 	loomauth "github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+
 	"golang.org/x/oauth2"
 )
 
@@ -48,6 +48,7 @@ func WithBrowserSessionExpiredCheck[C any](fn func(C) bool) BrowserSessionOption
 // BrowserSessionStore keeps one rotating source per active registration. Its
 // lock serializes token refresh with sign-in and sign-out.
 type BrowserSessionStore[C any] struct {
+	dir             CredentialsDir
 	provider        string
 	accountName     func(C) string
 	newSource       func(context.Context, *C, func(C) error) (oauth2.TokenSource, error)
@@ -61,12 +62,14 @@ type BrowserSessionStore[C any] struct {
 // NewBrowserSessionStore manages registrations for a provider. The token source
 // must save refreshed credentials synchronously during Token.
 func NewBrowserSessionStore[C any](
+	dir CredentialsDir,
 	provider string,
 	accountName func(C) string,
 	newSource func(context.Context, *C, func(C) error) (oauth2.TokenSource, error),
 	opts ...BrowserSessionOption[C],
 ) *BrowserSessionStore[C] {
 	s := &BrowserSessionStore[C]{
+		dir:         dir,
 		provider:    provider,
 		accountName: accountName,
 		newSource:   newSource,
@@ -82,7 +85,7 @@ func NewBrowserSessionStore[C any](
 }
 
 func (s *BrowserSessionStore[C]) path() (string, error) {
-	return xdg.SubDataDir("credentials", s.provider, "registration.json")
+	return s.dir.Path(s.provider, "registration.json")
 }
 
 func (s *BrowserSessionStore[C]) load() (string, browserRegistration[C], error) {

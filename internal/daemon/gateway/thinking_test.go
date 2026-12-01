@@ -65,7 +65,11 @@ func TestThinkingCapabilitiesPreserved(t *testing.T) {
 						},
 					}
 				}
-				inst := &providerInstance{cfg: ProviderConfig{Name: "test", Type: providerType}, llmProv: provider}
+				inst := &providerInstance{
+					manager: testAuthManager(),
+					cfg:     ProviderConfig{Name: "test", Type: providerType},
+					llmProv: provider,
+				}
 				gw := &gatewayImpl{providers: map[string]*providerInstance{"test": inst}}
 				base, found := gw.GetProfile("test/model")
 
@@ -111,7 +115,11 @@ func TestThinkingProfileAndRequest(t *testing.T) {
 		t.Fatalf("workspace thinking override: %+v", got)
 	}
 	provider := &thinkingTestProvider{}
-	inst := &providerInstance{cfg: ProviderConfig{Name: "test", Type: "ollama"}, llmProv: provider}
+	inst := &providerInstance{
+		manager: testAuthManager(),
+		cfg:     ProviderConfig{Name: "test", Type: "ollama"},
+		llmProv: provider,
+	}
 	gw := &gatewayImpl{providers: map[string]*providerInstance{"test": inst}}
 
 	model, err := gw.LLM(

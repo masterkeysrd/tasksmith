@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
-	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 
 const cliProfilePrefix = "account-"
@@ -107,13 +106,14 @@ func VendorAuthError(ctx context.Context, vendor, action string) error {
 // CLISessionConfig wires provider-specific CLI operations into a generic
 // CLISessionStore.
 type CLISessionConfig[R io.Closer] struct {
-	Provider string
-	Label    string
-	NewCLI   func(dir string) (VendorCLI, error)
-	Login    func(context.Context, VendorCLI) error
-	Account  func(context.Context, VendorCLI) (string, bool, error)
-	Logout   func(context.Context, VendorCLI) (bool, error)
-	Build    func(VendorCLI) (R, error)
+	CredentialsDir CredentialsDir
+	Provider       string
+	Label          string
+	NewCLI         func(dir string) (VendorCLI, error)
+	Login          func(context.Context, VendorCLI) error
+	Account        func(context.Context, VendorCLI) (string, bool, error)
+	Logout         func(context.Context, VendorCLI) (bool, error)
+	Build          func(VendorCLI) (R, error)
 }
 
 // CLISessionStore manages isolated per-account profile directories, atomic
@@ -153,7 +153,7 @@ func (r *cliSessionRuntime[R]) close() error {
 func (s *CLISessionStore[R]) LoginLabel() string { return s.cfg.Label }
 
 func (s *CLISessionStore[R]) registrationPath() (string, error) {
-	return xdg.SubDataDir("credentials", s.cfg.Provider, "active.json")
+	return s.cfg.CredentialsDir.Path(s.cfg.Provider, "active.json")
 }
 
 func readCLIRegistration(path string) (cliRegistration, error) {

@@ -139,7 +139,11 @@ func TestEnrichRateLimit(t *testing.T) {
 
 func TestProviderInstanceQuotaBilled(t *testing.T) {
 	prov := &quotaCapableProvider{found: true}
-	inst := &providerInstance{cfg: ProviderConfig{Name: "pool", Type: "antigravity"}, llmProv: prov}
+	inst := &providerInstance{
+		manager: testAuthManager(),
+		cfg:     ProviderConfig{Name: "pool", Type: "antigravity"},
+		llmProv: prov,
+	}
 
 	if !inst.quotaBilled(models.Model{}) {
 		t.Fatal("nil-pricing model on a quota provider should be quota-billed")

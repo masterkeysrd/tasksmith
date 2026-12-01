@@ -15,13 +15,17 @@ import (
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
 type options struct {
-	metrics      metrics.Recorder
-	authObserver AuthObserver
+	manager         *auth.Manager
+	owned           bool
+	metrics         metrics.Recorder
+	authObserver    AuthObserver
+	authObserverSet bool
 }
 
 type Option func(*options)
@@ -31,10 +35,36 @@ func WithMetrics(rec metrics.Recorder) Option {
 }
 
 func WithAuthObserver(obs AuthObserver) Option {
-	return func(o *options) { o.authObserver = obs }
+	return func(o *options) {
+		o.authObserver = obs
+		o.authObserverSet = true
+	}
+}
+
+func WithAuthManager(manager *auth.Manager) Option {
+	return func(o *options) { o.manager = manager }
+}
+
+func resolveOptions(opts []Option) options {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	if o.manager == nil {
+		o.manager = providers.NewAuthManager(auth.ManagerConfig{})
+		o.owned = true
+	}
+
+	if !o.authObserverSet {
+		o.authObserver = o.manager
+	}
+
+	return o
 }
 
 type gatewayImpl struct {
+	ownedManager *auth.Manager
 	metrics      metrics.Recorder
 	authObserver AuthObserver
 	cfg          Config
@@ -46,6 +76,10 @@ type gatewayImpl struct {
 
 // New constructs and initializes a new Gateway from the provided configuration.
 func New(ctx context.Context, cfg Config, opts ...Option) (Gateway, error) {
+	return newGateway(ctx, cfg, resolveOptions(opts))
+}
+
+func newGateway(ctx context.Context, cfg Config, o options) (Gateway, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -61,9 +95,10 @@ func New(ctx context.Context, cfg Config, opts ...Option) (Gateway, error) {
 	providers := make(map[string]*providerInstance, len(cfg.Providers))
 
 	for _, pCfg := range cfg.Providers {
-		inst, err := initProvider(bgCtx, pCfg, cfg.Env)
+		inst, err := initProvider(bgCtx, pCfg, cfg.Env, o.manager)
 		if err != nil {
 			inst = &providerInstance{
+				manager: o.manager,
 				cfg:     pCfg,
 				authErr: err,
 				warning: fmt.Sprintf("provider %q disabled: %v", pCfg.Name, err),
@@ -72,12 +107,13 @@ func New(ctx context.Context, cfg Config, opts ...Option) (Gateway, error) {
 		providers[pCfg.Name] = inst
 	}
 
-	var o options
-	for _, opt := range opts {
-		opt(&o)
+	var owned *auth.Manager
+	if o.owned {
+		owned = o.manager
 	}
 
 	return &gatewayImpl{
+		ownedManager: owned,
 		metrics:      o.metrics,
 		authObserver: o.authObserver,
 		cfg:          cfg,
@@ -103,6 +139,10 @@ func (g *gatewayImpl) Close() error {
 		if provider.cleanup != nil {
 			provider.cleanup()
 		}
+	}
+
+	if g.ownedManager != nil {
+		return g.ownedManager.Close()
 	}
 
 	return nil
@@ -180,7 +220,7 @@ func (g *gatewayImpl) Quota(ctx context.Context, m models.Model) (*api.ModelQuot
 }
 
 func (inst *providerInstance) quotaAccount() string {
-	account, _ := auth.Account(inst.cfg.Type, inst.cfg.Name)
+	account, _ := inst.manager.Account(inst.cfg.ref())
 	return account
 }
 

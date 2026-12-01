@@ -37,30 +37,31 @@ type recordedAuthFailure struct {
 }
 
 func (r *recordingAuthObserver) RecordAuthFailure(
-	providerName, providerType string,
+	ref auth.ProviderRef,
 	state auth.HealthState,
 	revision, reason string,
 ) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failures = append(r.failures, recordedAuthFailure{
-		providerName: providerName,
-		providerType: providerType,
+		providerName: ref.Name,
+		providerType: ref.Type,
 		state:        state,
 		revision:     revision,
 		reason:       reason,
 	})
 }
 
-func (r *recordingAuthObserver) RecordAuthSuccess(providerName, providerType, revision string) {
+func (r *recordingAuthObserver) RecordAuthSuccess(ref auth.ProviderRef, revision string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.successes = append(r.successes, providerName)
+	r.successes = append(r.successes, ref.Name)
 }
 
 func TestLateAuthResultsPreserveReplacementHealth(t *testing.T) {
 	mgr := auth.NewManager(auth.ManagerConfig{})
 	inst := &providerInstance{
+		manager:      testAuthManager(),
 		cfg:          ProviderConfig{Name: "codex", Type: "codex"},
 		credRevision: "old-registration",
 	}
@@ -125,6 +126,7 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 	t.Run("codex_401_attributed_to_codex_not_openai", func(t *testing.T) {
 		obs := &recordingAuthObserver{}
 		inst := &providerInstance{
+			manager: testAuthManager(),
 			cfg: ProviderConfig{
 				Name: "codex",
 				Type: "codex",
@@ -184,7 +186,11 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				obs := &recordingAuthObserver{}
-				inst := &providerInstance{cfg: tc.prov, credRevision: auth.SecretRevision("bad-key")}
+				inst := &providerInstance{
+					manager:      testAuthManager(),
+					cfg:          tc.prov,
+					credRevision: auth.SecretRevision("bad-key"),
+				}
 				wrapped := wrapProviderAuthError(inst, obs, tc.err)
 
 				pae, ok := ClassifyAuthError(wrapped)
@@ -207,7 +213,12 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 	t.Run("missing_credential_preserves_unwrap_and_does_not_mark_expired", func(t *testing.T) {
 		obs := &recordingAuthObserver{}
 		inst := &providerInstance{
-			cfg: ProviderConfig{Name: "codex", Type: "codex", Auth: &auth.Config{Type: auth.TypeOAuth2}},
+			manager: testAuthManager(),
+			cfg: ProviderConfig{
+				Name: "codex",
+				Type: "codex",
+				Auth: &auth.Config{Type: auth.TypeOAuth2},
+			},
 		}
 		missing := fmt.Errorf("%w: run tasksmith auth login codex", ErrMissingCredential)
 
@@ -236,7 +247,12 @@ func TestClassifyAuthErrorAndProviderAuthError(t *testing.T) {
 	t.Run("middleware_records_auth_failure_and_success", func(t *testing.T) {
 		obs := &recordingAuthObserver{}
 		inst := &providerInstance{
-			cfg: ProviderConfig{Name: "codex", Type: "codex", Auth: &auth.Config{Type: auth.TypeOAuth2}},
+			manager: testAuthManager(),
+			cfg: ProviderConfig{
+				Name: "codex",
+				Type: "codex",
+				Auth: &auth.Config{Type: auth.TypeOAuth2},
+			},
 		}
 		mw := errorEnrichingLLMMiddleware(nil, inst, obs)
 

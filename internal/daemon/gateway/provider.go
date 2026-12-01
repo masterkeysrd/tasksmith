@@ -13,6 +13,7 @@ import (
 )
 
 type providerInstance struct {
+	manager          *auth.Manager
 	cfg              ProviderConfig
 	cleanup          func()
 	llmProv          llm.Provider
@@ -27,15 +28,21 @@ type providerInstance struct {
 }
 
 func (inst *providerInstance) isOAuth() bool {
-	return (inst.cfg.Auth != nil && inst.cfg.Auth.Scheme() == auth.TypeOAuth2) || auth.HasOAuth(inst.cfg.Type)
+	return (inst.cfg.Auth != nil && inst.cfg.Auth.Scheme() == auth.TypeOAuth2) || inst.manager.HasOAuth(inst.cfg.Type)
 }
 
 func (inst *providerInstance) clients() [3]any {
 	return [3]any{inst.llmProv, inst.decisionProv, inst.embeddingProv}
 }
 
-func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string) (*providerInstance, error) {
+func initProvider(
+	ctx context.Context,
+	cfg ProviderConfig,
+	env map[string]string,
+	manager *auth.Manager,
+) (*providerInstance, error) {
 	p, err := providers.Open(ctx, providers.Spec{
+		Manager:  manager,
 		Name:     cfg.Name,
 		Type:     cfg.Type,
 		Endpoint: cfg.Endpoint,
@@ -49,6 +56,7 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 	}
 
 	inst := &providerInstance{
+		manager:         manager,
 		cfg:             cfg,
 		llmProv:         p.LLM,
 		decisionProv:    p.Decision,
@@ -66,3 +74,5 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 
 	return inst, nil
 }
+
+func (c ProviderConfig) ref() auth.ProviderRef { return auth.ProviderRef{Name: c.Name, Type: c.Type} }

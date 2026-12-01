@@ -19,7 +19,6 @@ import (
 	loomcodex "github.com/masterkeysrd/loom/providers/codex"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"golang.org/x/oauth2"
 )
 
@@ -40,7 +39,7 @@ func TestCodexBaseTransportClonesDefault(t *testing.T) {
 
 func TestCodexRegistrationAndHostID(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-codex-test")
-	driver := newCodexDriver()
+	driver := newCodexDriver("")
 
 	hostID, err := driver.hostID()
 	if err != nil {
@@ -84,6 +83,7 @@ func (f codexRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error)
 
 func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-codex-401-test")
+	codexOAuth := newCodexDriver("")
 	t.Cleanup(func() { _, _ = codexOAuth.Logout() })
 
 	var rejectRefresh atomic.Bool
@@ -169,7 +169,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prov, err := newCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
+	prov, err := codexOAuth.newCodex()
 	if err != nil {
 		t.Fatalf("newCodex: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prov2, err := newCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
+	prov2, err := codexOAuth.newCodex()
 	if err != nil {
 		t.Fatalf("newCodex 2: %v", err)
 	}

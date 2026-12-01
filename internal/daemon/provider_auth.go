@@ -58,8 +58,10 @@ func (d *Daemon) resolvePresetAuth(
 
 	if p.Spec.Auth != nil && p.Spec.Auth.Type == warp.AuthTypeOAuth2 {
 		provType := cmp.Or(p.Spec.Type, p.Metadata.Name)
-		if email, ok := d.auth.Account(provType, p.Metadata.Name); ok {
-			if _, expired := d.auth.OAuthHealth(provType, p.Metadata.Name); expired {
+		if email, ok := d.auth.Account(providerauth.ProviderRef{Name: p.Metadata.Name, Type: provType}); ok {
+			if _, expired := d.auth.OAuthHealth(
+				providerauth.ProviderRef{Name: p.Metadata.Name, Type: provType},
+			); expired {
 				if email != "" {
 					return false, email, fmt.Sprintf("%s (session expired)", email)
 				}
@@ -219,7 +221,7 @@ func (d *Daemon) GetProviderAuthStatus(_ context.Context, provider string) (*api
 func (d *Daemon) LogoutProviderAuth(ctx context.Context, provider string) (*api.ProviderAuthResponse, error) {
 	prov := strings.TrimSpace(strings.ToLower(provider))
 
-	deleted, err := d.auth.Logout(prov, prov)
+	deleted, err := d.auth.Logout(providerauth.ProviderRef{Name: prov, Type: prov})
 	if err != nil {
 		return nil, providerAuthAPIError(err)
 	}

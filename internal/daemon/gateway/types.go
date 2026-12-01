@@ -47,8 +47,8 @@ type ProviderInfo struct {
 // AuthObserver receives live authentication failure and recovery notifications
 // from provider calls. Optional; nil disables runtime health tracking.
 type AuthObserver interface {
-	RecordAuthFailure(providerName, providerType string, state auth.HealthState, revision, reason string)
-	RecordAuthSuccess(providerName, providerType, revision string)
+	RecordAuthFailure(ref auth.ProviderRef, state auth.HealthState, revision, reason string)
+	RecordAuthSuccess(ref auth.ProviderRef, revision string)
 }
 
 // Gateway provides access to initialized AI models across providers.

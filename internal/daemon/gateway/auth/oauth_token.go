@@ -18,7 +18,36 @@ import (
 	"golang.org/x/oauth2"
 )
 
-var tokenStoreMu sync.RWMutex
+type CredentialsDir string
+
+func (d CredentialsDir) Path(parts ...string) (string, error) {
+	root := string(d)
+	if root == "" {
+		var err error
+
+		root, err = xdg.SubDataDir("credentials")
+		if err != nil {
+			return "", err
+		}
+	}
+
+	for _, part := range parts {
+		if !filepath.IsLocal(part) || filepath.Base(part) != part || part == "." {
+			return "", errors.New("invalid credential path component")
+		}
+		root = filepath.Join(root, part)
+	}
+
+	return root, nil
+}
+
+type CredentialStore struct {
+	dir    CredentialsDir
+	mu     sync.RWMutex
+	fences sync.Map
+}
+
+func NewCredentialStore(dir CredentialsDir) *CredentialStore { return &CredentialStore{dir: dir} }
 
 // OAuthToken encapsulates persisted OAuth2 token details, the active account email,
 // and any previously authorized accounts for a provider.
@@ -41,8 +70,8 @@ type OAuthAccount struct {
 }
 
 // ProviderTokenPath returns the absolute path to ~/.local/share/tasksmith/credentials/<provider>.json.
-func ProviderTokenPath(provider string) (string, error) {
-	dir, err := xdg.SubDataDir("credentials")
+func (s *CredentialStore) ProviderTokenPath(provider string) (string, error) {
+	dir, err := s.dir.Path()
 	if err != nil {
 		return "", fmt.Errorf("resolve credentials dir: %w", err)
 	}
@@ -57,18 +86,18 @@ func ProviderTokenPath(provider string) (string, error) {
 
 // SaveProviderToken persists an OAuth2 token and associates it with the active account.
 // It also records the account in the multi-account registry.
-func SaveProviderToken(provider string, tok *oauth2.Token, account string) error {
+func (s *CredentialStore) SaveProviderToken(provider string, tok *oauth2.Token, account string) error {
 	if tok == nil {
 		return fmt.Errorf("gateway: token cannot be nil for provider %q", provider)
 	}
 
-	tokenPath, err := ProviderTokenPath(provider)
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return err
 	}
 
-	tokenStoreMu.Lock()
-	defer tokenStoreMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	var existing OAuthToken
 	if data, rErr := os.ReadFile(tokenPath); rErr == nil {
@@ -127,14 +156,14 @@ func SaveProviderToken(provider string, tok *oauth2.Token, account string) error
 }
 
 // LoadProviderToken reads the persisted OAuth2 token and active account email.
-func LoadProviderToken(provider string) (*oauth2.Token, string, error) {
-	tokenPath, err := ProviderTokenPath(provider)
+func (s *CredentialStore) LoadProviderToken(provider string) (*oauth2.Token, string, error) {
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return nil, "", err
 	}
 
-	tokenStoreMu.RLock()
-	defer tokenStoreMu.RUnlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	data, err := os.ReadFile(tokenPath)
 	if err != nil {
@@ -157,14 +186,14 @@ func LoadProviderToken(provider string) (*oauth2.Token, string, error) {
 }
 
 // ListProviderAccounts returns all stored accounts and the active email.
-func ListProviderAccounts(provider string) ([]OAuthAccount, string, error) {
-	tokenPath, err := ProviderTokenPath(provider)
+func (s *CredentialStore) ListProviderAccounts(provider string) ([]OAuthAccount, string, error) {
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return nil, "", err
 	}
 
-	tokenStoreMu.RLock()
-	defer tokenStoreMu.RUnlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	data, err := os.ReadFile(tokenPath)
 	if err != nil {
@@ -189,14 +218,14 @@ func ListProviderAccounts(provider string) ([]OAuthAccount, string, error) {
 }
 
 // SwitchProviderAccount switches the active token to a previously authorized account.
-func SwitchProviderAccount(provider string, account string) error {
-	tokenPath, err := ProviderTokenPath(provider)
+func (s *CredentialStore) SwitchProviderAccount(provider string, account string) error {
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return err
 	}
 
-	tokenStoreMu.Lock()
-	defer tokenStoreMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	data, err := os.ReadFile(tokenPath)
 	if err != nil {
@@ -224,8 +253,8 @@ func SwitchProviderAccount(provider string, account string) error {
 }
 
 // HasProviderToken reports whether an on-disk OAuth token exists for provider.
-func HasProviderToken(provider string) bool {
-	tok, _, err := LoadProviderToken(provider)
+func (s *CredentialStore) HasProviderToken(provider string) bool {
+	tok, _, err := s.LoadProviderToken(provider)
 	return err == nil && tok != nil && (tok.AccessToken != "" || tok.RefreshToken != "")
 }
 
@@ -234,14 +263,14 @@ func HasProviderToken(provider string) bool {
 // multi-account registry (and the active token when it was the active
 // account); otherwise the entire credential file is removed. It reports
 // whether any credential material was actually deleted.
-func DeleteProviderToken(provider string, account string) (bool, error) {
-	tokenPath, err := ProviderTokenPath(provider)
+func (s *CredentialStore) DeleteProviderToken(provider string, account string) (bool, error) {
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return false, err
 	}
 
-	tokenStoreMu.Lock()
-	defer tokenStoreMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	data, err := os.ReadFile(tokenPath)
 	if err != nil {
@@ -311,15 +340,15 @@ func DeleteProviderToken(provider string, account string) (bool, error) {
 // OAuthCredentialDigest returns a stable hex digest of the stored OAuth identity
 // for provider so Config.Fingerprint changes on sign-in, sign-out, or account
 // switch without rebuilding pooled gateways on routine access-token refreshes.
-func OAuthCredentialDigest(provider string) string {
-	tokenPath, err := ProviderTokenPath(provider)
+func (s *CredentialStore) OAuthCredentialDigest(provider string) string {
+	tokenPath, err := s.ProviderTokenPath(provider)
 	if err != nil {
 		return "invalid-provider"
 	}
 
-	tokenStoreMu.RLock()
+	s.mu.RLock()
 	data, err := os.ReadFile(tokenPath)
-	tokenStoreMu.RUnlock()
+	s.mu.RUnlock()
 
 	if err != nil {
 		if os.IsNotExist(err) {

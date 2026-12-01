@@ -274,9 +274,10 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 			recorder := &captureRecorder{}
 
 			policy, err := providers.Open(t.Context(), providers.Spec{
-				Name: providerType,
-				Type: providerType,
-				Auth: &auth.Config{Type: auth.TypeOAuth2},
+				Manager: testAuthManager(),
+				Name:    providerType,
+				Type:    providerType,
+				Auth:    &auth.Config{Type: auth.TypeOAuth2},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -290,6 +291,7 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 				metrics: recorder,
 				providers: map[string]*providerInstance{
 					providerName: {
+						manager:        testAuthManager(),
 						cfg:            ProviderConfig{Name: providerName, Type: providerType},
 						llmProv:        provider,
 						llmMiddlewares: policy.LLMMiddlewares,

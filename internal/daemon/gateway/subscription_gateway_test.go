@@ -61,24 +61,26 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			ctx := t.Context()
 
 			cfg := ProviderConfig{Name: tc.name, Type: tc.name, Auth: &auth.Config{Type: auth.TypeOAuth2}}
-			if _, ok := auth.GetBrowserOAuthDriver(tc.name); !ok {
+
+			manager := testAuthManager()
+			if !manager.HasOAuth(tc.name) {
 				t.Fatal("browser OAuth driver not registered")
 			}
 
-			unauthenticated, err := initProvider(ctx, cfg, nil)
+			unauthenticated, err := initProvider(ctx, cfg, nil, manager)
 			if err != nil || !errors.Is(unauthenticated.authErr, ErrMissingCredential) {
 				t.Fatalf("missing registration: %+v, %v", unauthenticated, err)
 			}
 			invalid := cfg
 
 			invalid.Endpoint = "custom"
-			if inst, err := initProvider(ctx, invalid, nil); !errors.Is(err, ErrInvalidConfig) {
+			if inst, err := initProvider(ctx, invalid, nil, manager); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("endpoint override: inst=%+v, err=%v", inst, err)
 			}
 			invalid = cfg
 
 			invalid.Auth = &auth.Config{Type: auth.TypeOAuth2, Token: &auth.CredentialSource{Env: "FIXTURE_TOKEN"}}
-			if inst, err := initProvider(ctx, invalid, nil); !errors.Is(err, ErrInvalidConfig) {
+			if inst, err := initProvider(ctx, invalid, nil, manager); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("credential override: inst=%+v, err=%v", inst, err)
 			}
 
@@ -113,11 +115,11 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := auth.CloseBrowserOAuthDrivers(); err != nil {
+				if err := manager.Close(); err != nil {
 					t.Error(err)
 				}
 			})
-			pool, peerPool := NewPool(), NewPool()
+			pool, peerPool := NewPool(WithAuthManager(manager)), NewPool(WithAuthManager(manager))
 			t.Cleanup(func() {
 				if err := errors.Join(pool.Close(), peerPool.Close()); err != nil {
 					t.Error(err)
@@ -227,7 +229,7 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 				t.Fatalf("peer ListModels after first pool close = %+v, %v, %v", listed, available, err)
 			}
 
-			if err := auth.CloseBrowserOAuthDrivers(); err != nil {
+			if err := manager.Close(); err != nil {
 				t.Fatal(err)
 			}
 
@@ -296,9 +298,10 @@ func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
 			}
 
 			policy, err := providers.Open(t.Context(), providers.Spec{
-				Name: tc.providerType,
-				Type: tc.providerType,
-				Auth: &auth.Config{Type: auth.TypeOAuth2},
+				Manager: testAuthManager(),
+				Name:    tc.providerType,
+				Type:    tc.providerType,
+				Auth:    &auth.Config{Type: auth.TypeOAuth2},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -308,6 +311,7 @@ func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
 				t.Cleanup(policy.Cleanup)
 			}
 			inst := &providerInstance{
+				manager:          testAuthManager(),
 				sanitizeProfile:  policy.SanitizeProfile,
 				cfg:              ProviderConfig{Name: tc.name, Type: tc.providerType},
 				llmProv:          live,
@@ -418,22 +422,27 @@ func TestGatewayQuotaAccountSources(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.registration {
 				saveCodexRegistration(t, loomcodex.Credentials{Email: browserAccount})
-				driver, _ := auth.GetBrowserOAuthDriver(providers.CodexName)
+				manager := testAuthManager()
 				t.Cleanup(func() {
-					if _, err := driver.Logout(); err != nil {
+					if _, err := manager.Logout(auth.ProviderRef{Name: tc.name, Type: tc.providerType}); err != nil {
 						t.Error(err)
 					}
 				})
 			}
 
-			if err := auth.SaveProviderToken(tc.name, &oauth2.Token{AccessToken: "fixture"}, tokenAccount); err != nil {
+			if err := auth.NewCredentialStore("").
+				SaveProviderToken(tc.name, &oauth2.Token{AccessToken: "fixture"}, tokenAccount); err != nil {
 				t.Fatal(err)
 			}
 			gw := &gatewayImpl{providers: map[string]*providerInstance{
 				tc.name: {
-					cfg: ProviderConfig{Name: tc.name, Type: tc.providerType},
+					manager: testAuthManager(),
+					cfg:     ProviderConfig{Name: tc.name, Type: tc.providerType},
 					llmProv: &quotaCapableProvider{
-						quota: llm.QuotaBuckets{{ID: "fixture"}}, found: true,
+						quota: llm.QuotaBuckets{
+							{ID: "fixture"},
+						},
+						found: true,
 					},
 				},
 			}}

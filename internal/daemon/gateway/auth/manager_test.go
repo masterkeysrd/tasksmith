@@ -175,11 +175,11 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 		t.Fatal("unexpected LoginLabel results")
 	}
 
-	if acct, ok := mgr.Account("browser", "browser"); !ok || acct != "browser@example.test" {
+	if acct, ok := mgr.Account(ProviderRef{Name: "browser", Type: "browser"}); !ok || acct != "browser@example.test" {
 		t.Fatalf("browser Account = (%q, %t)", acct, ok)
 	}
 
-	if rev := mgr.CredentialRevision("browser", "browser"); rev != "rev-1" {
+	if rev := mgr.CredentialRevision(ProviderRef{Name: "browser", Type: "browser"}); rev != "rev-1" {
 		t.Fatalf("browser CredentialRevision = %q", rev)
 	}
 
@@ -212,20 +212,20 @@ func TestManagerPKCELifecycleAndQueries(t *testing.T) {
 		t.Fatalf("OnAuthenticated calls = %d, want 1", authHooks.Load())
 	}
 
-	if acct, ok := mgr.Account("pkce", "pkce"); !ok || acct != "pkce@example.test" {
+	if acct, ok := mgr.Account(ProviderRef{Name: "pkce", Type: "pkce"}); !ok || acct != "pkce@example.test" {
 		t.Fatalf("pkce Account after Complete = (%q, %t)", acct, ok)
 	}
 
-	if rev := mgr.CredentialRevision("pkce", "pkce"); rev == "" || rev == "missing" {
+	if rev := mgr.CredentialRevision(ProviderRef{Name: "pkce", Type: "pkce"}); rev == "" || rev == "missing" {
 		t.Fatalf("pkce CredentialRevision after Complete = %q", rev)
 	}
 
-	deleted, err := mgr.Logout("pkce", "pkce")
+	deleted, err := mgr.Logout(ProviderRef{Name: "pkce", Type: "pkce"})
 	if err != nil || !deleted {
 		t.Fatalf("Logout(pkce) = (%t, %v), want (true, nil)", deleted, err)
 	}
 
-	if _, ok := mgr.Account("pkce", "pkce"); ok {
+	if _, ok := mgr.Account(ProviderRef{Name: "pkce", Type: "pkce"}); ok {
 		t.Fatal("pkce account still present after Logout")
 	}
 
@@ -277,7 +277,7 @@ func TestManagerFlowCancellationKeepsOutcome(t *testing.T) {
 		t.Fatalf("flow after late listener failure = %+v, want authenticated/keep@example.com", got)
 	}
 
-	deleted, err := mgr.Logout("keepoutcome", "keepoutcome")
+	deleted, err := mgr.Logout(ProviderRef{Name: "keepoutcome", Type: "keepoutcome"})
 	if err != nil || !deleted {
 		t.Fatalf("Logout = (%t, %v), want (true, nil)", deleted, err)
 	}
@@ -315,12 +315,17 @@ func TestLogoutDuringManualExchange(t *testing.T) {
 
 	awaitChannel(t, entered, "manual exchange")
 
-	if _, err := mgr.Logout("pkce", "pkce"); err != nil {
+	if _, err := mgr.Logout(ProviderRef{Name: "pkce", Type: "pkce"}); err != nil {
 		t.Fatal(err)
 	}
 	unblock()
 
-	if err := awaitChannel(t, done, "manual completion"); err == nil || HasProviderToken("pkce") {
+	if err := awaitChannel(
+		t,
+		done,
+		"manual completion",
+	); err == nil ||
+		NewCredentialStore("").HasProviderToken("pkce") {
 		t.Fatal("stale manual exchange survived logout", err)
 	}
 }
@@ -399,7 +404,7 @@ func TestManagerBrowserAuthBlockedCommit(t *testing.T) {
 		t.Fatalf("Status(other) = %+v, %v", snap, err)
 	}
 
-	if deleted, err := mgr.Logout(other, other); err != nil || !deleted {
+	if deleted, err := mgr.Logout(ProviderRef{Name: other, Type: other}); err != nil || !deleted {
 		t.Fatalf("Logout(other) = %t, %v", deleted, err)
 	}
 
@@ -462,7 +467,7 @@ func TestManagerBrowserAuthStartDuringLogout(t *testing.T) {
 	logoutDone := make(chan error, 1)
 
 	go func() {
-		_, err := mgr.Logout(provider, provider)
+		_, err := mgr.Logout(ProviderRef{Name: provider, Type: provider})
 		logoutDone <- err
 	}()
 	awaitChannel(t, logoutEntered, "logout entry")
@@ -524,7 +529,7 @@ func TestManagerBrowserAuthDiscardsResultAfterLogout(t *testing.T) {
 	flow := mgr.flows[provider]
 	mgr.mu.Unlock()
 
-	deleted, err := mgr.Logout(provider, provider)
+	deleted, err := mgr.Logout(ProviderRef{Name: provider, Type: provider})
 	close(release)
 	awaitChannel(t, flow.settled, "canceled flow settlement")
 
@@ -535,4 +540,8 @@ func TestManagerBrowserAuthDiscardsResultAfterLogout(t *testing.T) {
 	if committed {
 		t.Fatal("a canceled browser flow committed the registration")
 	}
+}
+
+func (*managerFakeBrowserDriver) OpenClient() (BrowserLease, error) {
+	return BrowserLease{}, ErrMissingCredential
 }

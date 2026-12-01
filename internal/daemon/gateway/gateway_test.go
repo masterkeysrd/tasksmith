@@ -23,6 +23,7 @@ import (
 )
 
 func TestConfigFingerprint(t *testing.T) {
+	manager := testAuthManager()
 	cfg1 := Config{
 		Providers: []ProviderConfig{
 			{
@@ -67,8 +68,8 @@ func TestConfigFingerprint(t *testing.T) {
 		},
 	}
 
-	fp1 := cfg1.Fingerprint()
-	fp2 := cfg2.Fingerprint()
+	fp1 := cfg1.Fingerprint(manager)
+	fp2 := cfg2.Fingerprint(manager)
 
 	if fp1 != fp2 {
 		t.Fatalf("expected identical fingerprints for equivalent configs, got %q vs %q", fp1, fp2)
@@ -80,12 +81,13 @@ func TestConfigFingerprint(t *testing.T) {
 	cfg3.Env = map[string]string{
 		"ANTHROPIC_API_KEY": "sk-ant-ROTATED",
 	}
-	if cfg3.Fingerprint() == fp1 {
+	if cfg3.Fingerprint(manager) == fp1 {
 		t.Fatalf("expected fingerprint to change when ANTHROPIC_API_KEY changes")
 	}
 }
 
 func TestStrictAuthValidation(t *testing.T) {
+	manager := testAuthManager()
 	ctx := context.Background()
 
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -211,7 +213,7 @@ func TestStrictAuthValidation(t *testing.T) {
 				},
 			},
 		},
-	}).Fingerprint()
+	}).Fingerprint(manager)
 	if fp == "" || fp == "nil" {
 		t.Fatalf("expected valid fingerprint with os.Getenv fallback, got %q", fp)
 	}
@@ -441,6 +443,7 @@ func TestOpenAIErrorEnrichment(t *testing.T) {
 	gw := &gatewayImpl{
 		providers: map[string]*providerInstance{
 			"mock": {
+				manager: testAuthManager(),
 				cfg:     ProviderConfig{Name: "mock", Type: "openai"},
 				llmProv: mockProv,
 			},
@@ -490,7 +493,8 @@ func TestAnthropicErrorEnrichment(t *testing.T) {
 	gw := &gatewayImpl{
 		providers: map[string]*providerInstance{
 			"mock": {
-				cfg: ProviderConfig{Name: "mock", Type: "anthropic"},
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "mock", Type: "anthropic"},
 				llmProv: &mockStreamProvider{
 					streamErr: fmt.Errorf("provider failure: %w", &anthropicErr),
 				},
@@ -885,7 +889,11 @@ func TestGatewayQuota(t *testing.T) {
 			found: true,
 		}
 		gw := &gatewayImpl{providers: map[string]*providerInstance{
-			"antigravity": {cfg: ProviderConfig{Name: "antigravity", Type: "antigravity"}, llmProv: prov},
+			"antigravity": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "antigravity", Type: "antigravity"},
+				llmProv: prov,
+			},
 		}}
 
 		q, err := gw.Quota(ctx, models.Model{ID: "antigravity/gemini-pro"})
@@ -917,7 +925,11 @@ func TestGatewayQuota(t *testing.T) {
 			found: true,
 		}
 		gw := &gatewayImpl{providers: map[string]*providerInstance{
-			"antigravity": {cfg: ProviderConfig{Name: "antigravity", Type: "antigravity"}, llmProv: prov},
+			"antigravity": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "antigravity", Type: "antigravity"},
+				llmProv: prov,
+			},
 		}}
 
 		q, err := gw.Quota(ctx, models.Model{ID: "antigravity/gemini-pro"})
@@ -945,8 +957,12 @@ func TestGatewayQuota(t *testing.T) {
 			found: true,
 		}
 		gw := &gatewayImpl{providers: map[string]*providerInstance{
-			"antigravity": {cfg: ProviderConfig{Name: "antigravity", Type: "antigravity"}, llmProv: prov},
-			"openai":      {cfg: ProviderConfig{Name: "openai", Type: "openai"}, llmProv: &capturingProvider{}},
+			"antigravity": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "antigravity", Type: "antigravity"},
+				llmProv: prov,
+			},
+			"openai": {cfg: ProviderConfig{Name: "openai", Type: "openai"}, llmProv: &capturingProvider{}},
 		}}
 
 		snapResp, err := gw.QuotaSnapshots(ctx)
@@ -971,7 +987,11 @@ func TestGatewayQuota(t *testing.T) {
 
 	t.Run("non-quota provider yields nil", func(t *testing.T) {
 		gw := &gatewayImpl{providers: map[string]*providerInstance{
-			"openai": {cfg: ProviderConfig{Name: "openai", Type: "openai"}, llmProv: &capturingProvider{}},
+			"openai": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "openai", Type: "openai"},
+				llmProv: &capturingProvider{},
+			},
 		}}
 
 		q, err := gw.Quota(ctx, models.Model{ID: "openai/gpt-5.5"})
@@ -1002,7 +1022,11 @@ func TestGatewayDeferredAndInlineToolMiddleware(t *testing.T) {
 	prov := &capturingProvider{}
 	gw := &gatewayImpl{
 		providers: map[string]*providerInstance{
-			"cap": {cfg: ProviderConfig{Name: "cap", Type: "openai"}, llmProv: prov},
+			"cap": {
+				manager: testAuthManager(),
+				cfg:     ProviderConfig{Name: "cap", Type: "openai"},
+				llmProv: prov,
+			},
 		},
 	}
 

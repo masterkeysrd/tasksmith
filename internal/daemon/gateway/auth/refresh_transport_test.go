@@ -185,7 +185,7 @@ func TestBrowserSessionStoreForceRefreshConcurrentDedupAndExpiry(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-browser-force-refresh-test")
 
 	var exchanges atomic.Int32
-	store := NewBrowserSessionStore(
+	store := NewBrowserSessionStore("",
 		"dedup-provider",
 		func(c testBrowserCreds) string { return c.Email },
 		func(_ context.Context, c *testBrowserCreds, save func(testBrowserCreds) error) (oauth2.TokenSource, error) {
@@ -423,7 +423,7 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	}
 
 	// Static unrefreshable PKCE token reports expired_auth.
-	if err := SaveProviderToken("pkce", &oauth2.Token{
+	if err := NewCredentialStore("").SaveProviderToken("pkce", &oauth2.Token{
 		AccessToken: "old-access",
 		Expiry:      time.Now().Add(-time.Hour),
 	}, "pkce@example.test"); err != nil {
@@ -442,7 +442,7 @@ func TestManagerAuthHealthLifecycle(t *testing.T) {
 	// Logout clears health.
 	m.RecordFailure("codex", HealthExpired, browserDriver.revision, "expired")
 
-	if _, err := m.Logout("codex", "codex"); err != nil {
+	if _, err := m.Logout(ProviderRef{Name: "codex", Type: "codex"}); err != nil {
 		t.Fatalf("Logout(codex): %v", err)
 	}
 

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/masterkeysrd/loom/llm"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -14,7 +14,7 @@ import (
 	"time"
 
 	loomauth "github.com/masterkeysrd/loom/auth"
-	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
+
 	"golang.org/x/oauth2"
 )
 
@@ -26,6 +26,7 @@ type OAuthDriver interface {
 
 // BrowserOAuthDriver handles a provider-owned browser callback and credential store.
 type BrowserOAuthDriver interface {
+	OpenClient() (BrowserLease, error)
 	LoginLabel() string
 	Authorize(context.Context) (commit func() (account string, err error), err error)
 	Account() (string, bool)
@@ -40,41 +41,9 @@ type ExpiryChecker interface {
 	IsExpired() bool
 }
 
-var (
-	oauthDriversMu      sync.RWMutex
-	oauthDrivers        = make(map[string]OAuthDriver)
-	browserOAuthDrivers = make(map[string]BrowserOAuthDriver)
-)
-
-// RegisterBrowserOAuthDriver registers a driver for a provider name.
-func RegisterBrowserOAuthDriver(provider string, driver BrowserOAuthDriver) {
-	oauthDriversMu.Lock()
-	defer oauthDriversMu.Unlock()
-	browserOAuthDrivers[provider] = driver
-}
-
-// GetBrowserOAuthDriver looks up a driver that owns its browser callback.
-func GetBrowserOAuthDriver(provider string) (BrowserOAuthDriver, bool) {
-	oauthDriversMu.RLock()
-	defer oauthDriversMu.RUnlock()
-	driver, ok := browserOAuthDrivers[provider]
-
-	return driver, ok
-}
-
 const driverCloseTimeout = 3 * time.Second
 
-func CloseBrowserOAuthDrivers() error {
-	return closeBrowserDrivers(nil, driverCloseTimeout)
-}
-
 func closeBrowserDrivers(drivers map[string]BrowserOAuthDriver, timeout time.Duration) error {
-	if drivers == nil {
-		oauthDriversMu.RLock()
-		drivers = maps.Clone(browserOAuthDrivers)
-		oauthDriversMu.RUnlock()
-	}
-
 	results := make(chan error, len(drivers))
 	pending := 0
 
@@ -112,68 +81,32 @@ func closeBrowserDrivers(drivers map[string]BrowserOAuthDriver, timeout time.Dur
 	return errors.Join(errs...)
 }
 
-// RegisterOAuthDriver registers an OAuth driver for a provider name.
-func RegisterOAuthDriver(provider string, driver OAuthDriver) {
-	oauthDriversMu.Lock()
-	defer oauthDriversMu.Unlock()
-	oauthDrivers[provider] = driver
-}
-
-// GetOAuthDriver looks up the OAuth driver for a provider name.
-func GetOAuthDriver(provider string) (OAuthDriver, bool) {
-	oauthDriversMu.RLock()
-	defer oauthDriversMu.RUnlock()
-	d, ok := oauthDrivers[provider]
-
-	return d, ok
-}
-
-// hasOAuthDriver reports whether an OAuth driver is registered for a provider.
-func hasOAuthDriver(provider string) bool {
-	if _, ok := GetBrowserOAuthDriver(provider); ok {
-		return true
-	}
-	_, ok := GetOAuthDriver(provider)
-
-	return ok
-}
-
-// antigravityOAuthDriver implements OAuthDriver for Antigravity (Google Cloud Code).
-type antigravityOAuthDriver struct{}
-
-func (d antigravityOAuthDriver) OAuthConfig() *oauth2.Config {
-	return loomantigravity.NewOAuthConfig(loomantigravity.OAuthOptions{})
-}
-
-func (d antigravityOAuthDriver) ExtractAccount(tok *oauth2.Token) string {
-	return ExtractEmailFromToken(tok)
-}
-
-func init() {
-	RegisterOAuthDriver("antigravity", antigravityOAuthDriver{})
-}
-
 // ProviderTokenSource uses an explicit token or builds a source that refreshes
 // stored OAuth credentials. The boolean indicates whether credentials exist.
-func ProviderTokenSource(ctx context.Context, provider, providerType, token string) (oauth2.TokenSource, bool, error) {
+func (m *Manager) ProviderTokenSource(
+	ctx context.Context,
+	ref ProviderRef,
+	token string,
+) (oauth2.TokenSource, bool, error) {
 	if strings.TrimSpace(token) != "" {
 		return loomauth.StaticTokenSource(token), true, nil
 	}
 
-	driver, ok := GetOAuthDriver(providerType)
+	driver, ok := m.oauthDriver(ref.Type)
 	if !ok {
-		return nil, false, fmt.Errorf("gateway: no oauth driver registered for %q", providerType)
+		return nil, false, fmt.Errorf("gateway: no oauth driver registered for %q", ref.Type)
 	}
 
 	if driver == nil {
-		return nil, false, fmt.Errorf("gateway: nil oauth driver for provider %q", provider)
+		return nil, false, fmt.Errorf("gateway: nil oauth driver for provider %q", ref.Name)
 	}
-	source := newRefreshableOAuthTokenSource(ctx, provider, driver)
+	source := m.store.newRefreshableOAuthTokenSource(ctx, ref.Name, driver)
 
-	return source, HasProviderToken(provider), nil
+	return source, m.store.HasProviderToken(ref.Name), nil
 }
 
 type registrationFence struct {
+	store             *CredentialStore
 	mu                sync.Mutex
 	flowGeneration    uint64
 	generation        uint64
@@ -182,7 +115,7 @@ type registrationFence struct {
 }
 
 func (f *registrationFence) credentialRevision(provider string) string {
-	digest := OAuthCredentialDigest(provider)
+	digest := f.store.OAuthCredentialDigest(provider)
 	if digest == f.refreshedDigest {
 		return f.refreshedRevision
 	}
@@ -190,11 +123,9 @@ func (f *registrationFence) credentialRevision(provider string) string {
 	return fmt.Sprintf("%d:%s", f.generation, digest)
 }
 
-var registrationFences sync.Map
-
-func fenceFor(provider string) *registrationFence {
+func (store *CredentialStore) fenceFor(provider string) *registrationFence {
 	key := strings.ToLower(strings.TrimSpace(provider))
-	fence, _ := registrationFences.LoadOrStore(key, new(registrationFence))
+	fence, _ := store.fences.LoadOrStore(key, &registrationFence{store: store})
 
 	return fence.(*registrationFence)
 }
@@ -213,12 +144,12 @@ type refreshableOAuthTokenSource struct {
 
 var _ RefreshableTokenSource = (*refreshableOAuthTokenSource)(nil)
 
-func newRefreshableOAuthTokenSource(
+func (store *CredentialStore) newRefreshableOAuthTokenSource(
 	ctx context.Context,
 	provider string,
 	driver OAuthDriver,
 ) *refreshableOAuthTokenSource {
-	fence := fenceFor(provider)
+	fence := store.fenceFor(provider)
 	fence.mu.Lock()
 	generation := fence.generation
 	revision := fence.credentialRevision(provider)
@@ -249,7 +180,7 @@ func (s *refreshableOAuthTokenSource) load() (*oauth2.Token, string, error) {
 		return nil, "", loomauth.ErrAuthRequired
 	}
 
-	return LoadProviderToken(s.provider)
+	return s.fence.store.LoadProviderToken(s.provider)
 }
 
 func (s *refreshableOAuthTokenSource) save(tok *oauth2.Token, account string) error {
@@ -260,11 +191,11 @@ func (s *refreshableOAuthTokenSource) save(tok *oauth2.Token, account string) er
 		return loomauth.ErrAuthRequired
 	}
 
-	if err := SaveProviderToken(s.provider, tok, account); err != nil {
+	if err := s.fence.store.SaveProviderToken(s.provider, tok, account); err != nil {
 		return err
 	}
 
-	s.fence.refreshedDigest = OAuthCredentialDigest(s.provider)
+	s.fence.refreshedDigest = s.fence.store.OAuthCredentialDigest(s.provider)
 	s.fence.refreshedRevision = s.revision
 
 	return nil
@@ -370,4 +301,23 @@ func (s *refreshableOAuthTokenSource) ForceRefresh(
 	s.inner = s.buildInner()
 
 	return tok, nil
+}
+
+type BrowserClient interface {
+	llm.Provider
+	llm.ModelLister
+}
+
+type BrowserLease struct {
+	Client  BrowserClient
+	Release func()
+}
+
+func (m *Manager) OpenBrowserClient(kind string) (BrowserLease, error) {
+	driver, ok := m.browserDriver(kind)
+	if !ok {
+		return BrowserLease{}, fmt.Errorf("%w: no browser runtime for %q", ErrMissingCredential, kind)
+	}
+
+	return driver.OpenClient()
 }

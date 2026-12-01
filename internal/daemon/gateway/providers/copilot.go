@@ -27,26 +27,17 @@ func newCopilotCLI(dir string) (auth.VendorCLI, error) {
 	)
 }
 
-var copilotOAuth = auth.NewCLISessionStore(auth.CLISessionConfig[*loomcopilot.Provider]{
-	Provider: GitHubCopilotName,
-	Label:    "Continue with GitHub",
-	NewCLI:   newCopilotCLI,
-	Login:    copilotLoginCompatible,
-	Account:  copilotAccount,
-	Logout:   copilotLogout,
-	Build:    newCopilotBackend,
-})
-
-func init() {
-	auth.RegisterBrowserOAuthDriver(GitHubCopilotName, copilotOAuth)
-}
-
-func newCopilot(name string, credentials *auth.Config, hasOverrides bool) (*loomcopilot.Provider, error) {
-	if err := requireBrowserOAuth(GitHubCopilotName, name, credentials, hasOverrides); err != nil {
-		return nil, err
-	}
-
-	return copilotOAuth.SharedRuntime()
+func newCopilotDriver(dir auth.CredentialsDir) auth.BrowserOAuthDriver {
+	return cliDriver[*loomcopilot.Provider]{auth.NewCLISessionStore(auth.CLISessionConfig[*loomcopilot.Provider]{
+		CredentialsDir: dir,
+		Provider:       GitHubCopilotName,
+		Label:          "Continue with GitHub",
+		NewCLI:         newCopilotCLI,
+		Login:          copilotLoginCompatible,
+		Account:        copilotAccount,
+		Logout:         copilotLogout,
+		Build:          newCopilotBackend,
+	})}
 }
 
 func copilotRuntime(cli auth.VendorCLI) copilot.SpawnedStdioConnection {
@@ -195,10 +186,9 @@ func validCopilotAccountHost(host string) bool {
 
 func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
-		CredRevision:    auth.CredentialRevision(spec.Type, spec.Name),
+		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
 	}
-	client, err := newCopilot(spec.Name, spec.Auth, spec.hasOverrides())
 
-	return inst.finishBrowser(spec, client, err)
+	return inst.openBrowser(spec, GitHubCopilotName)
 }

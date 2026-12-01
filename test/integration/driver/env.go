@@ -13,6 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
@@ -87,7 +88,11 @@ func WithIdleSessionTTL(v time.Duration) Option { return func(o *options) { o.cf
 
 func WithGatewayPool(p gateway.Pool) Option { return func(o *options) { o.cfg.GatewayPool = p } }
 
-func WithGatewayPoolFactory(fn func(metrics.Recorder, gateway.AuthObserver) gateway.Pool) Option {
+func WithAuthConfig(cfg auth.ManagerConfig) Option {
+	return func(o *options) { o.cfg.AuthConfig = cfg }
+}
+
+func WithGatewayPoolFactory(fn func(metrics.Recorder, *auth.Manager) gateway.Pool) Option {
 	return func(o *options) {
 		o.cfg.GatewayPool = nil
 		o.cfg.NewGatewayPool = fn

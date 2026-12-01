@@ -43,7 +43,11 @@ func TestEffectiveTemperatureConfig(t *testing.T) {
 			effective := models.Merge("provider/model", "ollama", spec, tc.base)
 			g := &gatewayImpl{
 				providers: map[string]*providerInstance{
-					"provider": {cfg: ProviderConfig{Name: "provider", Type: "ollama"}, llmProv: p},
+					"provider": {
+						manager: testAuthManager(),
+						cfg:     ProviderConfig{Name: "provider", Type: "ollama"},
+						llmProv: p,
+					},
 				},
 			}
 			zero := float32(0)

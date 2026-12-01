@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+
 	"sync"
 )
 
@@ -21,7 +21,7 @@ type Pool interface {
 }
 
 type poolImpl struct {
-	opts     []Option
+	opts     options
 	mu       sync.Mutex
 	leases   map[Gateway]*lease
 	gateways map[string]Gateway
@@ -36,7 +36,7 @@ type lease struct {
 // NewPool creates an empty, content-addressable Gateway Pool.
 func NewPool(opts ...Option) Pool {
 	return &poolImpl{
-		opts:     slices.Clone(opts),
+		opts:     resolveOptions(opts),
 		gateways: make(map[string]Gateway),
 		leases:   make(map[Gateway]*lease),
 	}
@@ -47,7 +47,7 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 		return nil, err
 	}
 
-	key := cfg.Fingerprint()
+	key := cfg.Fingerprint(p.opts.manager)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -61,7 +61,10 @@ func (p *poolImpl) Acquire(ctx context.Context, cfg Config) (Gateway, error) {
 		return gw, nil
 	}
 
-	gw, err := New(ctx, cfg, p.opts...)
+	o := p.opts
+	o.owned = false
+
+	gw, err := newGateway(ctx, cfg, o)
 	if err != nil {
 		return nil, fmt.Errorf("pool: failed to initialize gateway: %w", err)
 	}
@@ -108,6 +111,10 @@ func (p *poolImpl) Close() error {
 			errs = append(errs, err)
 		}
 		delete(p.gateways, key)
+	}
+
+	if p.opts.owned {
+		errs = append(errs, p.opts.manager.Close())
 	}
 
 	return errors.Join(errs...)

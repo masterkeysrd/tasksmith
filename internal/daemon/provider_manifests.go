@@ -87,8 +87,8 @@ func providerStatusFor(
 
 	if auth != nil && auth.Type == warp.AuthTypeOAuth2 {
 		provType := cmp.Or(rec.Def.Spec.Type, rec.Name)
-		if email, ok := authMgr.Account(provType, rec.Name); ok {
-			if _, expired := authMgr.OAuthHealth(provType, rec.Name); expired {
+		if email, ok := authMgr.Account(providerauth.ProviderRef{Name: rec.Name, Type: provType}); ok {
+			if _, expired := authMgr.OAuthHealth(providerauth.ProviderRef{Name: rec.Name, Type: provType}); expired {
 				return string(providerauth.HealthExpired), false, email
 			}
 

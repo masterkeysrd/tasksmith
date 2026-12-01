@@ -25,7 +25,8 @@ type Config struct {
 // Fingerprint returns a canonical SHA-256 hex fingerprint of the effective configuration.
 // It normalizes provider ordering and isolates only the environment variables
 // that are actually referenced by provider authentication configurations.
-func (c *Config) Fingerprint() string {
+// The manager must be non-nil.
+func (c *Config) Fingerprint(manager *auth.Manager) string {
 	if c == nil {
 		return "nil"
 	}
@@ -44,8 +45,8 @@ func (c *Config) Fingerprint() string {
 			collectSourceFingerprint(p.Name+":password", p.Auth.Password, c.Env, relevantEnv, relevantFiles)
 		}
 
-		if (p.Auth != nil && p.Auth.Scheme() == auth.TypeOAuth2) || auth.HasOAuth(p.Type) {
-			relevantOAuth[p.Name] = auth.CredentialRevision(p.Type, p.Name)
+		if (p.Auth != nil && p.Auth.Scheme() == auth.TypeOAuth2) || manager.HasOAuth(p.Type) {
+			relevantOAuth[p.Name] = manager.CredentialRevision(p.ref())
 		}
 	}
 

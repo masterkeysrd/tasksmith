@@ -14,7 +14,7 @@ type browserTestTokenSource func() (*oauth2.Token, error)
 func (f browserTestTokenSource) Token() (*oauth2.Token, error) { return f() }
 
 func TestBrowserSessionReloadsExternalRotation(t *testing.T) {
-	testutils.SetupXDG(t, "browser-rotation")
+	root := CredentialsDir(t.TempDir())
 
 	built := 0
 	factory := func(_ context.Context, account *string, _ func(string) error) (oauth2.TokenSource, error) {
@@ -23,8 +23,8 @@ func TestBrowserSessionReloadsExternalRotation(t *testing.T) {
 		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: *account}), nil
 	}
 	name := func(s string) string { return s }
-	store := NewBrowserSessionStore("test", name, factory)
-	external := NewBrowserSessionStore("test", name, factory)
+	store := NewBrowserSessionStore(root, "test", name, factory)
+	external := NewBrowserSessionStore(root, "test", name, factory)
 
 	if err := external.Save("first"); err != nil {
 		t.Fatal(err)
@@ -60,16 +60,16 @@ func TestBrowserSessionReloadsExternalRotation(t *testing.T) {
 }
 
 func TestForceRefreshUsesExternalToken(t *testing.T) {
-	testutils.SetupXDG(t, "browser-refresh")
+	root := CredentialsDir(t.TempDir())
 
 	name := func(s string) string { return s }
 	factory := func(_ context.Context, account *string, _ func(string) error) (oauth2.TokenSource, error) {
 		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: *account}), nil
 	}
-	store := NewBrowserSessionStore("test", name, factory, WithBrowserSessionExpire(func(*string) {
+	store := NewBrowserSessionStore(root, "test", name, factory, WithBrowserSessionExpire(func(*string) {
 		t.Fatal("unexpected forced expiry")
 	}))
-	peer := NewBrowserSessionStore(
+	peer := NewBrowserSessionStore(root,
 		"test",
 		name,
 		func(_ context.Context, account *string, save func(string) error) (oauth2.TokenSource, error) {
@@ -133,7 +133,7 @@ func TestForceRefreshUsesExternalToken(t *testing.T) {
 func TestBrowserSessionSharesRefreshAndRevokesOldSources(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-browser-session-test")
 
-	store := NewBrowserSessionStore(
+	store := NewBrowserSessionStore("",
 		"test-provider",
 		func(account string) string { return account },
 		func(_ context.Context, account *string, save func(string) error) (oauth2.TokenSource, error) {

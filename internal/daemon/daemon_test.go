@@ -396,17 +396,7 @@ func TestDaemonCloseOverlapsSubsystemsAndReleasesLock(t *testing.T) {
 func TestDaemonCloseAggregatesPoolAndOAuthDriverErrors(t *testing.T) {
 	const provider = providers.ClaudeCodeName
 
-	original, ok := auth.GetBrowserOAuthDriver(provider)
-	if !ok {
-		t.Fatalf("browser OAuth driver %q not registered", provider)
-	}
-	driver := &closeTestOAuthDriver{
-		BrowserOAuthDriver: original,
-		closeErr:           errors.New("browser OAuth driver close failed"),
-	}
-	auth.RegisterBrowserOAuthDriver(provider, driver)
-	t.Cleanup(func() { auth.RegisterBrowserOAuthDriver(provider, original) })
-
+	driver := &closeTestOAuthDriver{closeErr: errors.New("browser OAuth driver close failed")}
 	dir := t.TempDir()
 	t.Cleanup(xdg.ClearCache)
 	t.Setenv("XDG_DATA_HOME", dir)
@@ -416,6 +406,7 @@ func TestDaemonCloseAggregatesPoolAndOAuthDriverErrors(t *testing.T) {
 	pool.closeErr = errors.New("gateway pool close failed")
 
 	d, err := New(Config{
+		AuthConfig:  auth.ManagerConfig{BrowserDrivers: map[string]auth.BrowserOAuthDriver{provider: driver}},
 		SocketPath:  filepath.Join(dir, "daemon.sock"),
 		LockPath:    filepath.Join(dir, "daemon.lock"),
 		GatewayPool: pool,

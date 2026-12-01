@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -16,6 +18,7 @@ import (
 )
 
 type Spec struct {
+	Manager  *auth.Manager
 	Name     string
 	Type     string
 	Endpoint string
@@ -24,6 +27,8 @@ type Spec struct {
 	Config   map[string]any
 	Env      map[string]string
 }
+
+func (s Spec) ref() auth.ProviderRef { return auth.ProviderRef{Name: s.Name, Type: s.Type} }
 
 func (s Spec) hasOverrides() bool {
 	return s.Endpoint != "" || len(s.Headers) != 0 || len(s.Config) != 0
@@ -78,12 +83,16 @@ func Open(ctx context.Context, spec Spec) (*Instance, error) {
 		)
 	}
 
+	if spec.Manager == nil {
+		return nil, fmt.Errorf("%w: provider %q is missing an auth manager", ErrInvalidConfig, spec.Name)
+	}
+
 	return driver(ctx, spec)
 }
 
 func (inst *Instance) httpClient(spec Spec, sdkHeaders []string) (*http.Client, string) {
-	if spec.Auth.Scheme() == auth.TypeOAuth2 || auth.HasOAuth(spec.Type) {
-		inst.CredRevision = auth.CredentialRevision(spec.Type, spec.Name)
+	if spec.Auth.Scheme() == auth.TypeOAuth2 || spec.Manager.HasOAuth(spec.Type) {
+		inst.CredRevision = spec.Manager.CredentialRevision(spec.ref())
 	}
 
 	token, err := auth.ResolveCredential(spec.Auth, spec.Env)
@@ -123,13 +132,15 @@ func (inst *Instance) httpClient(spec Spec, sdkHeaders []string) (*http.Client, 
 	}, token
 }
 
-type browserClient interface {
-	llm.Provider
-	llm.ModelLister
-}
+func (inst *Instance) openBrowser(spec Spec, kind string) (*Instance, error) {
+	if err := requireBrowserOAuth(kind, spec.Name, spec.Auth, spec.hasOverrides()); err != nil {
+		return nil, err
+	}
+	lease, err := spec.Manager.OpenBrowserClient(kind)
+	inst.Cleanup = lease.Release
+	client := lease.Client
 
-func (inst *Instance) finishBrowser(spec Spec, client browserClient, err error) (*Instance, error) {
-	if err == nil && inst.CredRevision != auth.CredentialRevision(spec.Type, spec.Name) {
+	if err == nil && inst.CredRevision != spec.Manager.CredentialRevision(spec.ref()) {
 		err = fmt.Errorf("%w: registration changed while initializing %q", auth.ErrMissingCredential, spec.Name)
 	}
 
@@ -168,4 +179,33 @@ func getMapValue(m map[string]any, camel, snake string) (any, bool) {
 	v, ok := m[snake]
 
 	return v, ok
+}
+
+func NewAuthManager(cfg auth.ManagerConfig) *auth.Manager {
+	oauthDrivers := map[string]auth.OAuthDriver{"antigravity": antigravityOAuthDriver{}}
+	maps.Copy(oauthDrivers, cfg.OAuthDrivers)
+	cfg.OAuthDrivers = oauthDrivers
+	drivers := map[string]auth.BrowserOAuthDriver{
+		ClaudeCodeName:    newClaudeCodeDriver(cfg.CredentialsDir),
+		GitHubCopilotName: newCopilotDriver(cfg.CredentialsDir),
+		CodexName:         newCodexDriver(cfg.CredentialsDir),
+	}
+	maps.Copy(drivers, cfg.BrowserDrivers)
+	cfg.BrowserDrivers = drivers
+
+	return auth.NewManager(cfg)
+}
+
+type cliDriver[C interface {
+	auth.BrowserClient
+	io.Closer
+}] struct{ *auth.CLISessionStore[C] }
+
+func (d cliDriver[C]) OpenClient() (auth.BrowserLease, error) {
+	client, err := d.SharedRuntime()
+	if err != nil {
+		return auth.BrowserLease{}, err
+	}
+
+	return auth.BrowserLease{Client: client}, nil
 }

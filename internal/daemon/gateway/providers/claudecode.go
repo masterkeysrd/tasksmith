@@ -18,26 +18,17 @@ func newClaudeCLI(dir string) (auth.VendorCLI, error) {
 	return auth.NewVendorCLI("claude", "CLAUDE_CONFIG_DIR", dir)
 }
 
-var claudeCodeOAuth = auth.NewCLISessionStore(auth.CLISessionConfig[*loomclaudecode.Provider]{
-	Provider: ClaudeCodeName,
-	Label:    "Continue with Claude",
-	NewCLI:   newClaudeCLI,
-	Login:    claudeLoginCommand.login,
-	Account:  claudeAccount,
-	Logout:   claudeLogout,
-	Build:    newClaudeBackend,
-})
-
-func init() {
-	auth.RegisterBrowserOAuthDriver(ClaudeCodeName, claudeCodeOAuth)
-}
-
-func newClaudeCode(name string, credentials *auth.Config, hasOverrides bool) (*loomclaudecode.Provider, error) {
-	if err := requireBrowserOAuth(ClaudeCodeName, name, credentials, hasOverrides); err != nil {
-		return nil, err
-	}
-
-	return claudeCodeOAuth.SharedRuntime()
+func newClaudeCodeDriver(dir auth.CredentialsDir) auth.BrowserOAuthDriver {
+	return cliDriver[*loomclaudecode.Provider]{auth.NewCLISessionStore(auth.CLISessionConfig[*loomclaudecode.Provider]{
+		CredentialsDir: dir,
+		Provider:       ClaudeCodeName,
+		Label:          "Continue with Claude",
+		NewCLI:         newClaudeCLI,
+		Login:          claudeLoginCommand.login,
+		Account:        claudeAccount,
+		Logout:         claudeLogout,
+		Build:          newClaudeBackend,
+	})}
 }
 
 func claudeRuntime(cli auth.VendorCLI) loomclaudecode.SpawnedStdio {
@@ -147,10 +138,9 @@ func parseClaudeAuthStatus(output []byte, signedOutExit bool) (claudeAuthStatus,
 
 func openClaudeCode(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
-		CredRevision:    auth.CredentialRevision(spec.Type, spec.Name),
+		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
 	}
-	client, err := newClaudeCode(spec.Name, spec.Auth, spec.hasOverrides())
 
-	return inst.finishBrowser(spec, client, err)
+	return inst.openBrowser(spec, ClaudeCodeName)
 }

@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"fmt"
+	"golang.org/x/oauth2"
 	"maps"
 	"net/http"
 	"strings"
@@ -28,7 +29,7 @@ func openAntigravity(ctx context.Context, cfg Spec) (*Instance, error) {
 		return inst, nil
 	}
 
-	ts, hasCredentials, err := auth.ProviderTokenSource(ctx, cfg.Name, cfg.Type, token)
+	ts, hasCredentials, err := cfg.Manager.ProviderTokenSource(ctx, cfg.ref(), token)
 	if err != nil {
 		inst.AuthErr = err
 		inst.Warning = err.Error()
@@ -223,4 +224,14 @@ func antigravitySessionMiddleware() llm.Middleware {
 			return next(ctx, req)
 		}
 	}
+}
+
+type antigravityOAuthDriver struct{}
+
+func (antigravityOAuthDriver) OAuthConfig() *oauth2.Config {
+	return loomantigravity.NewOAuthConfig(loomantigravity.OAuthOptions{})
+}
+
+func (antigravityOAuthDriver) ExtractAccount(tok *oauth2.Token) string {
+	return auth.ExtractEmailFromToken(tok)
 }

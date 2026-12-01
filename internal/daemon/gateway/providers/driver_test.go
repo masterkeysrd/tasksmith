@@ -22,6 +22,8 @@ import (
 func initialized(t *testing.T, spec providers.Spec) *providers.Instance {
 	t.Helper()
 
+	spec.Manager = providers.NewAuthManager(auth.ManagerConfig{})
+
 	inst, err := providers.Open(t.Context(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -173,11 +175,22 @@ func TestGenAIRequestPath(t *testing.T) {
 }
 
 func TestOpenInvalidConfig(t *testing.T) {
+	manager := auth.NewManager(auth.ManagerConfig{})
+
 	for _, spec := range []providers.Spec{
-		{},
-		{Type: "unknown"},
-		{Type: "openai", Auth: &auth.Config{Type: "unknown"}},
-		{Type: "ollama", Endpoint: "%"},
+		{Manager: manager},
+		{Manager: manager, Type: "unknown"},
+		{
+			Manager: manager,
+			Type:    "openai",
+			Auth:    &auth.Config{Type: "unknown"},
+		},
+		{
+			Manager:  manager,
+			Type:     "ollama",
+			Endpoint: "%",
+		},
+		{Manager: nil, Type: "openai"},
 	} {
 		if _, err := providers.Open(t.Context(), spec); !errors.Is(err, providers.ErrInvalidConfig) {
 			t.Errorf("Open(%+v): %v", spec, err)
@@ -215,5 +228,12 @@ func TestProbeOllama(t *testing.T) {
 	); err == nil ||
 		err.Error() != "Ollama probe returned 302 Found" {
 		t.Fatalf("redirect: %v", err)
+	}
+}
+
+func TestDefaultAntigravityDriver(t *testing.T) {
+	mgr := providers.NewAuthManager(auth.ManagerConfig{})
+	if !mgr.HasOAuth("antigravity") {
+		t.Fatal("missing Antigravity driver")
 	}
 }
