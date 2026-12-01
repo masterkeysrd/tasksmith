@@ -4,7 +4,7 @@ kind: Rule
 metadata:
   name: go-code-conventions
   displayName: Go Code Conventions & Readability
-  description: Enforces invariant hygiene (no redundant nil/zero guards), readable Go vertical formatting, and cohesive file/test layout
+  description: Enforces invariant hygiene (no redundant nil/zero guards), readable Go vertical formatting, cohesive file/test layout, and external package_test behavioral testing
   labels:
     category: quality
 spec:
@@ -68,3 +68,8 @@ Validate invariants once at construction boundaries (`New`, `Open`, `Validate`, 
 5. **Cohesive file layout and paired tests**:
    - Keep related types and helpers together in cohesive, domain-owning `.go` files rather than splitting every small helper or feature into its own tiny detached file.
    - Pair test files with the code files they cover (e.g., `foo.go` ↔ `foo_test.go`, or the existing package `<pkg>_test.go`). Add new regression tests to the existing paired `*_test.go` file instead of creating standalone one-off `*_test.go` files.
+6. **Behavioral tests in external `package <pkg>_test` by default**:
+   - Write new and refactored unit tests in external `package <pkg>_test` so the compiler enforces testing through the exported API and observable outcomes (returned values, events, wire requests, persisted state) rather than poking private fields, locks, timers, or unexported helpers.
+   - Never export internal state or helpers solely to make `package <pkg>_test` compile; if a behavior is awkward to test through the exported API, treat that as a signal to improve the seam or constructor options.
+   - Reserve same-package white-box tests for genuinely internal algorithms or invariants that do not belong on the public contract, and isolate them in an explicitly named `<file>_internal_test.go` (`package <pkg>`).
+   - Migrate existing white-box `*_test.go` files incrementally as you touch them rather than doing mechanical renames that leak internals.
