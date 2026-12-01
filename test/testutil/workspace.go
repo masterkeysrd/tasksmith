@@ -13,8 +13,17 @@ type Workspace struct {
 	dir string
 }
 
-func NewWorkspace(t testing.TB) *Workspace { return &Workspace{t: t, dir: t.TempDir()} }
-func (w *Workspace) Dir() string           { return w.dir }
+func NewWorkspace(t testing.TB) *Workspace {
+	t.Helper()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &Workspace{t: t, dir: dir}
+}
+func (w *Workspace) Dir() string { return w.dir }
 
 // WithFile writes a workspace-relative fixture, creating missing parent directories.
 func (w *Workspace) WithFile(rel, content string) *Workspace {

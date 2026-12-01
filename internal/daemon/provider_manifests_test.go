@@ -313,7 +313,10 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 	if created.HasKey || created.Status != "missing_auth" {
 		t.Fatal("new .env was loaded before reapproval")
 	}
-	approveTestWorkspace(t, cli)
+
+	if err := cli.TrustWorkspace(t.Context(), api.TrustScopeFolder); err != nil {
+		t.Fatal(err)
+	}
 
 	providers, err := cli.ListWorkspaceProviders(ctx)
 	if err != nil {

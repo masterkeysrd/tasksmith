@@ -28,6 +28,7 @@ and tests on Linux and macOS, so anything below that fails locally fails CI.
 | Build all packages | `go build ./...` |
 | Build the binary | `go build -o tasksmith ./cmd/tasksmith` |
 | Unit tests | `make test` (or `make test-unit`) |
+| In-process integration tests with race detection | `make test-integration` |
 | Compiled-binary E2E tests with race detection | `make test-e2e` |
 | Full test suite | `make test-all` |
 | Targeted tests | `go test -count=1 ./internal/daemon/harness/...` |
@@ -62,7 +63,8 @@ and tests on Linux and macOS, so anything below that fails locally fails CI.
 | `internal/daemon/` | Daemon subsystems: `server`, `broker` (SSE), `gateway` (providers), `harness` (agent graph), `session`, `journal` (SQLite), `timeline` (snapshots/revert), `tools` + `mcp`, `permissions`, `sandbox`/`sandboxcfg`, `workspace` (WARP loading, embedded built-ins). |
 | `internal/core/` | Shared, dependency-light utilities: `guard` (path confinement), `shellguard` (shell AST classifier), `xdg` (portable paths), `diff`, `sqlite`, `vcs`, `strutils`. |
 | `test/testutil/` | Shared test fixtures with no daemon or TUI dependencies. |
-| `test/e2e/` | Compiled-binary tests grouped by domain (currently `daemon/`), with a shared out-of-process driver in `driver/`. |
+| `test/integration/` | In-process daemon and Unix-socket client tests, with a shared driver in `driver/`. |
+| `test/e2e/` | Compiled-binary and native sandbox tests grouped by domain, with an out-of-process driver in `driver/`. |
 | `tools/toolgen/` | Code generator for built-in tool schemas. |
 | `.agents/` | Repository WARP resources: `rules/`, `skills/`, `commands/`, `providers/`. |
 | `docs/` | Public docs: `guides/` (workflows), `architecture/` (subsystem specs), `reference/` (schemas). |

@@ -1,4 +1,4 @@
-package daemon
+package daemon_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/test/integration/driver"
 )
 
 func approveTestWorkspace(t *testing.T, cli *client.Client) {
@@ -79,12 +80,13 @@ func findAPIMCPServer(list []api.MCPServer, name string) (api.MCPServer, bool) {
 }
 
 func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := cli.CWD()
 	path := seedWorkspaceTool(t, wsDir, "linter")
 	approveTestWorkspace(t, cli)
 
-	list, err := cli.ListTools(ctx, "")
+	list, err := d.Workspaces().ListTools(t, wsDir)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
@@ -98,7 +100,7 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 		t.Error("linter enabled = false, want true (spec.enabled omitted defaults true)")
 	}
 
-	list, err = cli.SetToolEnabled(ctx, "linter", false)
+	list, err = d.Workspaces().SetToolEnabled(t, wsDir, "linter", false)
 	if err != nil {
 		t.Fatalf("SetToolEnabled(false): %v", err)
 	}
@@ -108,7 +110,7 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 	}
 	approveTestWorkspace(t, cli)
 
-	list, err = cli.ListTools(ctx, "")
+	list, err = d.Workspaces().ListTools(t, wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 		t.Fatalf("manifest not patched:\n%s", data)
 	}
 
-	if _, err := cli.SetToolEnabled(ctx, "ghosttool", false); err == nil {
+	if _, err := d.Workspaces().SetToolEnabled(t, wsDir, "ghosttool", false); err == nil {
 		t.Fatal("expected error for unknown tool")
 	} else {
 		var apiErr *api.Error
@@ -136,7 +138,7 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 		}
 	}
 
-	list, err = cli.SetToolEnabled(ctx, "linter", true)
+	list, err = d.Workspaces().SetToolEnabled(t, wsDir, "linter", true)
 	if err != nil {
 		t.Fatalf("SetToolEnabled(true): %v", err)
 	}
@@ -146,7 +148,7 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 	}
 	approveTestWorkspace(t, cli)
 
-	list, err = cli.ListTools(ctx, "")
+	list, err = d.Workspaces().ListTools(t, wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,10 +167,11 @@ func TestWorkspaceToolsAPIListsAndToggles(t *testing.T) {
 // no workspace-writable manifest lands as a WORKSPACE.md exclusion rather than
 // patching a global or embedded file.
 func TestWorkspaceToolsAPIBuiltInDisableUsesPolicy(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := cli.CWD()
 
-	list, err := cli.SetToolEnabled(ctx, "web_search", false)
+	list, err := d.Workspaces().SetToolEnabled(t, wsDir, "web_search", false)
 	if err != nil {
 		t.Fatalf("SetToolEnabled(web_search, false): %v", err)
 	}
@@ -195,7 +198,7 @@ func TestWorkspaceToolsAPIBuiltInDisableUsesPolicy(t *testing.T) {
 		t.Fatalf("WORKSPACE.md missing exclusion:\n%s", data)
 	}
 
-	if _, err := cli.SetToolEnabled(ctx, "web_search", true); err != nil {
+	if _, err := d.Workspaces().SetToolEnabled(t, wsDir, "web_search", true); err != nil {
 		t.Fatalf("SetToolEnabled(web_search, true): %v", err)
 	}
 
@@ -206,12 +209,14 @@ func TestWorkspaceToolsAPIBuiltInDisableUsesPolicy(t *testing.T) {
 }
 
 func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := cli.CWD()
 	ctx := context.Background()
 	path := seedWorkspaceMCP(t, wsDir, "notes")
 	approveTestWorkspace(t, cli)
 
-	list, err := cli.ListMCPs(ctx)
+	list, err := d.Workspaces().ListMCP(t, wsDir)
 	if err != nil {
 		t.Fatalf("ListMCPs: %v", err)
 	}
@@ -225,7 +230,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		t.Error("notes enabled = false, want true")
 	}
 
-	list, err = cli.SetMCPEnabled(ctx, "notes", false)
+	list, err = d.Workspaces().SetMCPEnabled(t, wsDir, "notes", false)
 	if err != nil {
 		t.Fatalf("SetMCPEnabled(false): %v", err)
 	}
@@ -235,7 +240,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 	}
 	approveTestWorkspace(t, cli)
 
-	list, err = cli.ListMCPs(ctx)
+	list, err = d.Workspaces().ListMCP(t, wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +265,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 
 	// A follow-up plain listing must still surface the disabled server so the
 	// UI can offer re-enabling it.
-	list, err = cli.ListMCPs(ctx)
+	list, err = d.Workspaces().ListMCP(t, wsDir)
 	if err != nil {
 		t.Fatalf("ListMCPs after disable: %v", err)
 	}
@@ -278,7 +283,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		}
 	}
 
-	if _, err := cli.SetMCPEnabled(ctx, "ghostserver", false); err == nil {
+	if _, err := d.Workspaces().SetMCPEnabled(t, wsDir, "ghostserver", false); err == nil {
 		t.Fatal("expected error for unknown MCP server")
 	} else {
 		var apiErr *api.Error
@@ -287,7 +292,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		}
 	}
 
-	if _, err := cli.SetMCPEnabled(ctx, "notes", true); err != nil {
+	if _, err := d.Workspaces().SetMCPEnabled(t, wsDir, "notes", true); err != nil {
 		t.Fatalf("SetMCPEnabled(true): %v", err)
 	}
 

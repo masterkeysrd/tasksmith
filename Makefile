@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-run build test test-unit test-e2e test-all fmt vet lint check generate
+.PHONY: help hooks hooks-run build test test-unit test-integration test-e2e test-all fmt vet lint check generate
 
 help: ## Show available targets
-	@awk 'BEGIN { print "Targets:" } /^[a-z0-9-]+:.*## / { sub(/:[^#]*## /, "|"); split($$0, a, /\|/); printf "  %-12s %s\n", a[1], a[2] }' $(MAKEFILE_LIST)
+	@awk 'BEGIN { print "Targets:" } /^[a-z0-9-]+:.*## / { sub(/:[^#]*## /, "|"); split($$0, a, /\|/); printf "  %-17s %s\n", a[1], a[2] }' $(MAKEFILE_LIST)
 
 hooks: ## Install Git hooks using the module-pinned Lefthook
 	go tool lefthook install
@@ -17,6 +17,9 @@ test: test-unit ## Run unit tests without caching
 
 test-unit: ## Run the unit tier
 	go test -count=1 ./api/... ./client/... ./internal/... ./tools/... ./test/testutil/...
+
+test-integration: ## Run in-process integration tests with race detection
+	go test -race -count=1 ./test/integration/...
 
 test-e2e: ## Run compiled-binary tests with race detection
 	go test -race -count=1 ./test/e2e/...

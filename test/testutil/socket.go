@@ -14,7 +14,11 @@ func ShortSocketPath(t testing.TB, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove socket directory: %v", err)
+		}
+	})
 
 	path := filepath.Join(dir, name)
 	if filepath.Base(name) != name || !filepath.IsLocal(name) || len(path) >= 104 {
