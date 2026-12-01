@@ -61,33 +61,41 @@ var drivers = map[string]func(context.Context, Spec) (*Instance, error){
 	GitHubCopilotName: openCopilot,
 }
 
+func ValidateSpec(spec Spec) error {
+	kind := strings.TrimSpace(spec.Type)
+	if kind == "" {
+		return fmt.Errorf("%w: provider %q is missing a type", ErrInvalidConfig, spec.Name)
+	}
+
+	if _, ok := drivers[kind]; !ok {
+		return fmt.Errorf("%w: unknown provider type %q", ErrInvalidConfig, kind)
+	}
+
+	if err := spec.Auth.Validate(); err != nil {
+		return fmt.Errorf("%w: provider %q: %w", ErrInvalidConfig, spec.Name, err)
+	}
+
+	for _, identity := range []string{spec.Name, kind} {
+		switch identity {
+		case ClaudeCodeName, CodexName, GitHubCopilotName:
+			return requireBrowserOAuth(identity, spec.Name, spec.Auth, kind != identity || spec.hasOverrides())
+		}
+	}
+
+	return nil
+}
+
 func Open(ctx context.Context, spec Spec) (*Instance, error) {
 	spec.Type = strings.TrimSpace(spec.Type)
-	if spec.Type == "" {
-		return nil, fmt.Errorf("%w: provider %q is missing a type", ErrInvalidConfig, spec.Name)
-	}
-
-	driver, ok := drivers[spec.Type]
-	if !ok {
-		return nil, fmt.Errorf("%w: unknown provider type %q", ErrInvalidConfig, spec.Type)
-	}
-
-	switch spec.Auth.Scheme() {
-	case auth.TypeBearer, auth.TypeAPIKey, auth.TypeBasic, auth.TypeNone, auth.TypeOAuth2:
-	default:
-		return nil, fmt.Errorf(
-			"%w: provider %q has unknown auth type %q (expected bearer, api-key, basic, none, or oauth2)",
-			ErrInvalidConfig,
-			spec.Name,
-			spec.Auth.Type,
-		)
+	if err := ValidateSpec(spec); err != nil {
+		return nil, err
 	}
 
 	if spec.Manager == nil {
 		return nil, fmt.Errorf("%w: provider %q is missing an auth manager", ErrInvalidConfig, spec.Name)
 	}
 
-	return driver(ctx, spec)
+	return drivers[spec.Type](ctx, spec)
 }
 
 func (inst *Instance) httpClient(spec Spec, sdkHeaders []string) (*http.Client, string) {
@@ -133,9 +141,6 @@ func (inst *Instance) httpClient(spec Spec, sdkHeaders []string) (*http.Client, 
 }
 
 func (inst *Instance) openBrowser(spec Spec, kind string) (*Instance, error) {
-	if err := requireBrowserOAuth(kind, spec.Name, spec.Auth, spec.hasOverrides()); err != nil {
-		return nil, err
-	}
 	lease, err := spec.Manager.OpenBrowserClient(kind)
 	inst.Cleanup = lease.Release
 	client := lease.Client

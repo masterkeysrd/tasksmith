@@ -22,6 +22,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -31,24 +32,18 @@ import (
 // isInvalidProviderManifest checks static manifest fields (provider type and
 // auth scheme) that would prevent the gateway from initializing this provider.
 func isInvalidProviderManifest(def *warp.ModelProvider) bool {
-	if def == nil || strings.TrimSpace(def.Spec.Type) == "" {
+	if def == nil {
 		return true
 	}
 
-	if def.Spec.Auth != nil {
-		cfg := providerauth.Config{Type: providerauth.Type(def.Spec.Auth.Type)}
-		switch cfg.Scheme() {
-		case providerauth.TypeBearer,
-			providerauth.TypeAPIKey,
-			providerauth.TypeBasic,
-			providerauth.TypeNone,
-			providerauth.TypeOAuth2:
-		default:
-			return true
-		}
-	}
-
-	return false
+	return providers.ValidateSpec(providers.Spec{
+		Name:     def.Metadata.Name,
+		Type:     def.Spec.Type,
+		Auth:     runtime.GatewayAuth(def.Spec.Auth, def.GetDir()),
+		Endpoint: def.Spec.Endpoint,
+		Headers:  def.Spec.Headers,
+		Config:   def.Spec.Config,
+	}) != nil
 }
 
 // providerStatusFor resolves the browser-facing status of one configured
@@ -69,53 +64,19 @@ func providerStatusFor(
 	if gwInvalid || isInvalidProviderManifest(rec.Def) {
 		return "invalid_config", false, ""
 	}
-	auth := rec.Def.Spec.Auth
+	ref := providerauth.ProviderRef{Name: rec.Name, Type: rec.Def.Spec.Type}
 
-	available := "active"
-	if isLocalEndpoint(rec.Def) || rec.Name == "ollama" {
-		available = "local"
-	}
-
-	revision := providerSecretRevision(auth, wsEnv, rec.Def.GetDir())
-	if revision != "" {
-		if h, failed := authMgr.Health(rec.Name, revision); failed {
-			return string(h.State), false, ""
-		}
-
-		return available, true, ""
-	}
-
-	if auth != nil && auth.Type == warp.AuthTypeOAuth2 {
-		provType := cmp.Or(rec.Def.Spec.Type, rec.Name)
-		if email, ok := authMgr.Account(providerauth.ProviderRef{Name: rec.Name, Type: provType}); ok {
-			if _, expired := authMgr.OAuthHealth(providerauth.ProviderRef{Name: rec.Name, Type: provType}); expired {
-				return string(providerauth.HealthExpired), false, email
-			}
-
-			return "active", true, email
-		}
-
+	facts := authMgr.EvaluateStatus(ref, runtime.GatewayAuth(rec.Def.Spec.Auth, rec.Def.GetDir()), wsEnv)
+	switch {
+	case facts.Health != providerauth.HealthOK:
+		return string(facts.Health), false, facts.Account
+	case !facts.Available():
 		return "missing_auth", false, ""
+	case !facts.ManagedOAuth && (isLocalEndpoint(rec.Def) || rec.Name == "ollama"):
+		return "local", true, ""
+	default:
+		return "active", true, facts.Account
 	}
-
-	if auth == nil || auth.Type == warp.AuthTypeNone {
-		return available, true, ""
-	}
-
-	return "missing_auth", false, ""
-}
-
-func providerSecretRevision(pa *warp.ProviderAuth, wsEnv map[string]string, providerDir string) string {
-	if pa == nil {
-		return ""
-	}
-
-	secret, err := providerauth.ResolveCredential(runtime.GatewayAuth(pa, providerDir), wsEnv)
-	if err != nil || strings.TrimSpace(secret) == "" {
-		return ""
-	}
-
-	return providerauth.SecretRevision(secret)
 }
 
 func isLocalEndpoint(def *warp.ModelProvider) bool {
@@ -553,26 +514,6 @@ func (d *Daemon) CreateProvider(
 	apiKey := strings.TrimSpace(req.APIKey)
 	authType := strings.ToLower(strings.TrimSpace(req.AuthType))
 
-	for _, kind := range []string{name, provType} {
-		if !d.auth.IsCanonicalBrowserOnly(kind) {
-			continue
-		}
-
-		if name != kind || provType != kind || endpoint != "" || authEnv != "" || apiKey != "" ||
-			(authType != "" && authType != warp.AuthTypeOAuth2) {
-			return nil, errs.E(
-				errs.Invalid,
-				api.ErrCodeBadRequest,
-				fmt.Sprintf(
-					"%s requires the provider name and type %q and browser OAuth without endpoint,"+
-						" auth env var, or API key overrides",
-					kind,
-					kind,
-				),
-			)
-		}
-	}
-
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
 		return nil, err
@@ -714,6 +655,25 @@ func (d *Daemon) CreateProvider(
 			auth.Header = spec.Auth.Header
 		}
 		spec.Auth = auth
+	}
+
+	requestedAuth := runtime.GatewayAuth(spec.Auth, "")
+	if authType != "" {
+		if requestedAuth == nil {
+			requestedAuth = &providerauth.Config{}
+		}
+		requestedAuth.Type = providerauth.Type(authType)
+	}
+
+	if err := providers.ValidateSpec(providers.Spec{
+		Name:     name,
+		Type:     provType,
+		Endpoint: spec.Endpoint,
+		Headers:  spec.Headers,
+		Config:   spec.Config,
+		Auth:     requestedAuth,
+	}); err != nil {
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, err)
 	}
 
 	dir := filepath.Join(ws.RootDir(), warp.DefaultAgentsDir, "providers")

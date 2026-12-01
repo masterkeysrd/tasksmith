@@ -19,6 +19,38 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 )
 
+func TestValidateSpec(t *testing.T) {
+	for _, kind := range []string{providers.CodexName, providers.ClaudeCodeName, providers.GitHubCopilotName} {
+		spec := providers.Spec{
+			Name: kind,
+			Type: kind,
+			Auth: &auth.Config{Type: auth.TypeOAuth2},
+		}
+		if err := providers.ValidateSpec(spec); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, override := range map[string]func(*providers.Spec){
+			"alias":      func(s *providers.Spec) { s.Name = "alias" },
+			"type":       func(s *providers.Spec) { s.Type = "openai" },
+			"scheme":     func(s *providers.Spec) { s.Auth = nil },
+			"endpoint":   func(s *providers.Spec) { s.Endpoint = "override" },
+			"header":     func(s *providers.Spec) { s.Headers = map[string]string{"custom": "header"} },
+			"config":     func(s *providers.Spec) { s.Config = map[string]any{"custom": true} },
+			"credential": func(s *providers.Spec) { s.Auth.Token = &auth.CredentialSource{Env: "TOKEN"} },
+		} {
+			s := spec
+			cfg := *spec.Auth
+			s.Auth = &cfg
+			override(&s)
+
+			if err := providers.ValidateSpec(s); !errors.Is(err, providers.ErrInvalidConfig) {
+				t.Errorf("%s %s override: got %v", kind, name, err)
+			}
+		}
+	}
+}
+
 func initialized(t *testing.T, spec providers.Spec) *providers.Instance {
 	t.Helper()
 

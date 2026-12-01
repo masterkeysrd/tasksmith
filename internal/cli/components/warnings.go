@@ -50,6 +50,16 @@ func warningPreview(warning state.WarningItem) (title, body, fix string) {
 		return first, rest, ""
 	}
 
+	if summary, action, ok := strings.CutLast(message, ". "); ok {
+		switch {
+		case strings.HasPrefix(action, "Run /login ") &&
+			(strings.HasPrefix(summary, `Authentication for provider "`) || strings.HasPrefix(summary, `Provider "`)):
+			return "Provider sign-in", summary + ".", action
+		case action == "Check its API key or run /providers.", action == "Update its credential or run /providers.":
+			return "Provider API credential", summary + ".", action
+		}
+	}
+
 	if subject, reason, ok := strings.Cut(message, ": "); ok {
 		switch {
 		case strings.HasPrefix(subject, `provider "`) &&

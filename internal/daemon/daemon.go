@@ -672,24 +672,12 @@ func (d *Daemon) GetWorkspace(ctx context.Context, rawWS string) (*api.Workspace
 		}
 
 		status, _, _ := providerStatusFor(rec, wsEnv, invalidByName[rec.Name], d.auth)
-		switch status {
-		case string(auth.HealthExpired):
-			warnings = append(
-				warnings,
-				fmt.Sprintf(
-					"provider %q: authentication session expired — run /login %s to re-authenticate",
-					rec.Name,
-					rec.Name,
-				),
-			)
-		case string(auth.HealthInvalid):
-			warnings = append(
-				warnings,
-				fmt.Sprintf(
-					"provider %q: API credential rejected (401 Unauthorized) — update your key or check /providers",
-					rec.Name,
-				),
-			)
+		if status == string(auth.HealthExpired) || status == string(auth.HealthInvalid) {
+			failure := gateway.ProviderAuthError{
+				Provider: rec.Name,
+				OAuth:    status == string(auth.HealthExpired),
+			}
+			warnings = append(warnings, failure.UserMessage())
 		}
 	}
 

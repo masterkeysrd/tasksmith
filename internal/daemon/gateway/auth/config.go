@@ -1,6 +1,18 @@
 package auth
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
+
+func (a *Config) Validate() error {
+	switch a.Scheme() {
+	case TypeBearer, TypeAPIKey, TypeBasic, TypeNone, TypeOAuth2:
+		return nil
+	default:
+		return fmt.Errorf("unknown auth type %q (expected bearer, api-key, basic, none, or oauth2)", a.Type)
+	}
+}
 
 // Type describes the HTTP authentication scheme.
 type Type string

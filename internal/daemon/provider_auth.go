@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -39,45 +40,42 @@ func loadUserEnv() map[string]string {
 	return userEnv
 }
 
-func (d *Daemon) resolvePresetAuth(
-	p *warp.ModelProvider,
-	layer map[string]string,
-) (hasKey bool, account, status string) {
-	if p == nil {
-		return false, "", ""
+func (d *Daemon) presetCredentials(p *warp.ModelProvider, layer map[string]string) providerauth.CredentialStatus {
+	ref := providerauth.ProviderRef{
+		Name: p.Metadata.Name,
+		Type: cmp.Or(p.Spec.Type, p.Metadata.Name),
 	}
 
-	if revision := providerSecretRevision(p.Spec.Auth, layer, p.GetDir()); revision != "" {
-		label := cmp.Or(workspace.ProviderAuthPrimaryEnv(p.Spec.Auth), "credential")
-		if _, failed := d.auth.Health(p.Metadata.Name, revision); failed {
-			return false, "", fmt.Sprintf("%s rejected (invalid key)", label)
+	return d.auth.EvaluateStatus(ref, runtime.GatewayAuth(p.Spec.Auth, p.GetDir()), layer)
+}
+
+func presetAuthMessage(s providerauth.CredentialStatus, envName string) string {
+	if !s.Present {
+		return ""
+	}
+
+	if s.Health == providerauth.HealthExpired {
+		if s.Account != "" {
+			return s.Account + " (session expired)"
 		}
 
-		return true, "", fmt.Sprintf("%s detected", label)
+		return "session expired"
 	}
 
-	if p.Spec.Auth != nil && p.Spec.Auth.Type == warp.AuthTypeOAuth2 {
-		provType := cmp.Or(p.Spec.Type, p.Metadata.Name)
-		if email, ok := d.auth.Account(providerauth.ProviderRef{Name: p.Metadata.Name, Type: provType}); ok {
-			if _, expired := d.auth.OAuthHealth(
-				providerauth.ProviderRef{Name: p.Metadata.Name, Type: provType},
-			); expired {
-				if email != "" {
-					return false, email, fmt.Sprintf("%s (session expired)", email)
-				}
+	label := cmp.Or(envName, "credential")
+	if s.Health == providerauth.HealthInvalid {
+		return label + " rejected (invalid key)"
+	}
 
-				return false, "", "session expired"
-			}
-
-			if email != "" {
-				return true, email, fmt.Sprintf("%s (OAuth)", email)
-			}
-
-			return true, "", "OAuth authenticated"
+	if s.ManagedOAuth {
+		if s.Account != "" {
+			return s.Account + " (OAuth)"
 		}
+
+		return "OAuth authenticated"
 	}
 
-	return false, "", ""
+	return label + " detected"
 }
 
 func flowSnapshotToAPI(snap *providerauth.FlowSnapshot) *api.ProviderAuthResponse {
@@ -156,7 +154,7 @@ func (d *Daemon) VerifyProvider(
 		case !d.auth.IsCanonicalBrowserOnly(foundPreset.Spec.Type) && (req.AuthEnv != "" || apiKey != ""):
 			hasKey = apiKey != ""
 		default:
-			hasKey, _, _ = d.resolvePresetAuth(foundPreset, userEnv)
+			hasKey = d.presetCredentials(foundPreset, userEnv).Available()
 		}
 
 		if foundPreset.Spec.Auth.Type == warp.AuthTypeOAuth2 {
@@ -253,9 +251,9 @@ func (d *Daemon) scanGlobalProviders() []api.ProviderSummary {
 		if p.Spec.Auth != nil && p.Spec.Auth.Type != "" {
 			authType = p.Spec.Auth.Type
 		}
-		loginLabel := d.auth.LoginLabel(cmp.Or(p.Spec.Type, p.Metadata.Name))
+		facts := d.presetCredentials(p, userEnv)
 
-		hasKey, account, status := d.resolvePresetAuth(p, userEnv)
+		status := presetAuthMessage(facts, authEnv)
 		if p.Metadata.Name == "ollama" {
 			status = "local"
 		}
@@ -274,11 +272,11 @@ func (d *Daemon) scanGlobalProviders() []api.ProviderSummary {
 			Name:             p.Metadata.Name,
 			DisplayName:      p.Metadata.Name,
 			Status:           status,
-			HasKey:           hasKey,
+			HasKey:           facts.Present && facts.Available(),
 			AuthType:         authType,
 			AuthEnv:          authEnv,
-			BrowserAuthLabel: loginLabel,
-			Account:          account,
+			BrowserAuthLabel: facts.LoginLabel,
+			Account:          facts.Account,
 			DefaultModel:     defaultModel,
 			Models:           modelNames,
 			Scope:            "system",
@@ -315,7 +313,7 @@ func (d *Daemon) checkMissingCredentials(cleanDir string) []string {
 		return missing
 	}
 
-	if hasKey, _, _ := d.resolvePresetAuth(p, env.Merge(userEnv, localEnv)); !hasKey {
+	if !d.presetCredentials(p, env.Merge(userEnv, localEnv)).Available() {
 		if envVar := workspace.ProviderAuthPrimaryEnv(p.Spec.Auth); envVar != "" {
 			missing = append(missing, envVar)
 		}

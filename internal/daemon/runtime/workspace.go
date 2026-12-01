@@ -729,33 +729,28 @@ func buildGatewayConfig(ws *workspace.Workspace) gateway.Config {
 }
 
 func toGatewayProvider(p *warp.ModelProvider) gateway.ProviderConfig {
-	var auth *providerauth.Config
-	if p.Spec.Auth != nil {
-		auth = GatewayAuth(p.Spec.Auth, p.GetDir())
-	}
-
 	return gateway.ProviderConfig{
 		Name:     p.Metadata.Name,
 		Type:     p.Spec.Type,
 		Endpoint: p.Spec.Endpoint,
-		Auth:     auth,
+		Auth:     GatewayAuth(p.Spec.Auth, p.GetDir()),
 		Headers:  p.Spec.Headers,
 		Config:   p.Spec.Config,
 	}
 }
 
 func GatewayAuth(pa *warp.ProviderAuth, providerDir string) *providerauth.Config {
-	auth := &providerauth.Config{
-		Type:   providerauth.Type(pa.Type),
-		Header: pa.Header,
-		Token:  parseCredentialSource(pa.Token, providerDir),
-	}
-	if strings.EqualFold(strings.TrimSpace(pa.Type), warp.AuthTypeBasic) && pa.Token == "" {
-		auth.Username = strings.TrimSpace(pa.Username)
-		auth.Password = parseCredentialSource(pa.Password, providerDir)
+	if pa == nil {
+		return nil
 	}
 
-	return auth
+	return &providerauth.Config{
+		Type:     providerauth.Type(pa.Type),
+		Header:   pa.Header,
+		Token:    parseCredentialSource(pa.Token, providerDir),
+		Username: strings.TrimSpace(pa.Username),
+		Password: parseCredentialSource(pa.Password, providerDir),
+	}
 }
 
 func parseCredentialSource(rawExpr, providerDir string) *providerauth.CredentialSource {
