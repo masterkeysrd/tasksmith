@@ -11,13 +11,17 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
+type MediaReader interface {
+	Read(string) ([]byte, error)
+}
+
 // hydrateMessagesForLLM builds a transient copy of msgs for an LLM invocation,
 // hydrating lightweight media descriptors from store, degrading unsupported or
 // missing blobs to text placeholders, annotating PDF page ranges, and promoting
 // tool-result media to a trailing user message for providers whose adapters do
 // not preserve media inside role: tool. The checkpointed State.Messages slice
 // is never mutated.
-func hydrateMessagesForLLM(store *media.Store, model models.Model, msgs []message.Message) []message.Message {
+func hydrateMessagesForLLM(store MediaReader, model models.Model, msgs []message.Message) []message.Message {
 	if !messagesHaveMediaBlocks(msgs) {
 		return msgs
 	}

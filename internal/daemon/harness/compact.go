@@ -555,7 +555,7 @@ type CompactionNode struct {
 	systemPrompt string
 	limits       models.Limits
 	static       StaticContext
-	media        *media.Store
+	media        MediaReader
 	logger       log.Interface
 }
 

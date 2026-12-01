@@ -41,6 +41,23 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
+type WorkspaceView interface {
+	Catalog() *workspace.Catalog
+}
+
+type ModelCatalog interface {
+	permreview.DecisionCatalog
+	Resolve(models.Role, ...string) (models.Model, bool)
+	Get(models.ID) (models.Model, bool)
+	List() []models.Model
+}
+
+type MediaStore interface {
+	harness.AttachmentMedia
+	harness.MediaReader
+	LinkAllFrom(string) error
+}
+
 // Config holds runtime dependencies and parameters for initializing a [Session].
 type Config struct {
 	ID       string
@@ -57,9 +74,15 @@ type Config struct {
 	// approvals the source session already earned.
 	InitialPermissions api.Permissions
 	DB                 *sql.DB
+	Timeline           timeline.Timeline
+	Journal            journal.Journal
+	Sandbox            sandbox.Sandbox
+	Tasks              tasks.Store
+	Harness            harness.Harness
+	MediaStore         MediaStore
 	Workspace          *workspace.Workspace
 	Gateway            func() gateway.Gateway
-	Catalog            func() *models.Catalog
+	Catalog            func() ModelCatalog
 	Permissions        permissions.Manager
 	// SandboxSettings optionally carries the workspace's sandbox.json manager
 	// (nil keeps the built-in defaults: DefaultMode backend and the built-in
@@ -84,8 +107,15 @@ type Config struct {
 
 // Validate checks that all required configuration dependencies are non-nil.
 func (c Config) Validate() error {
-	if c.DB == nil {
+	needsDatabase := c.Timeline == nil ||
+		c.Journal == nil ||
+		c.Harness == nil
+	if c.DB == nil && needsDatabase {
 		return fmt.Errorf("%w: database is required", ErrInvalidConfig)
+	}
+
+	if c.DB == nil && c.OnUpdate != nil && c.OnDiscard == nil {
+		return fmt.Errorf("%w: metadata updates without a database require a discard callback", ErrInvalidConfig)
 	}
 
 	if c.Workspace == nil {
@@ -121,14 +151,14 @@ func (c *Config) applyDefaults() error {
 		if err != nil {
 			return fmt.Errorf("session: build model catalog: %w", err)
 		}
-		c.Catalog = func() *models.Catalog { return catalog }
+		c.Catalog = func() ModelCatalog { return catalog }
 	}
 
 	if c.Context == nil {
 		c.Context = context.Background()
 	}
 
-	if c.OnDiscard == nil {
+	if c.OnDiscard == nil && c.DB != nil {
 		c.OnDiscard = (&sqliteStore{db: c.DB}).Delete
 	}
 
@@ -176,7 +206,7 @@ func initSession(ctx context.Context, sess *Session, cfg Config) error {
 	}
 
 	sess.Diagnostics = sess.modelDiagnostics(sess.Config)
-	if err := sess.initSubsystems(ctx, cfg.DB); err != nil {
+	if err := sess.initSubsystems(ctx, cfg); err != nil {
 		return errors.Join(err, sess.Close())
 	}
 
@@ -202,7 +232,7 @@ func New(ctx context.Context, cfg Config) (*Session, error) {
 		return nil, err
 	}
 
-	if cfg.Session.Mode == "" && cfg.Permissions != nil {
+	if cfg.Session.Mode == "" {
 		if eff, err := cfg.Permissions.Effective(); err == nil && eff.DefaultMode != "" {
 			cfg.Session.Mode = eff.DefaultMode
 		}
@@ -403,7 +433,7 @@ type Session struct {
 	Harness     harness.Harness   `json:"-"`
 	Std         *std.Std          `json:"-"`
 	FileIndex   *std.FileIndex    `json:"-"`
-	mediaStore  *media.Store
+	mediaStore  MediaStore
 	attachments *harness.AttachmentResolver
 	spiller     tools.Spiller `json:"-"`
 	harnessErr  error
@@ -420,7 +450,7 @@ type Session struct {
 
 	workspace *workspace.Workspace   `json:"-"`
 	gateway   func() gateway.Gateway `json:"-"`
-	catalog   func() *models.Catalog `json:"-"`
+	catalog   func() ModelCatalog    `json:"-"`
 	metrics   metrics.Service        `json:"-"`
 	// permReviewer evaluates risky auto-mode permission cards once before
 	// interrupting the human (harness tool calls and sandbox net approvals).
@@ -762,26 +792,35 @@ func (r commandBashRunner) Bash(ctx context.Context, req std.BashRequest) (*std.
 	return r.session.Std.Bash(ctx, req)
 }
 
-func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
-	tl, err := timeline.New(ctx, db, s.ID)
-	if err != nil {
-		return fmt.Errorf("session: initialize timeline: %w", err)
+func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
+	s.Timeline = cfg.Timeline
+	if s.Timeline == nil {
+		tl, err := timeline.New(ctx, cfg.DB, s.ID)
+		if err != nil {
+			return fmt.Errorf("session: initialize timeline: %w", err)
+		}
+		s.Timeline = tl
 	}
-	s.Timeline = tl
 
-	blobsDir := filepath.Join(s.Root, "blobs")
+	s.Journal = cfg.Journal
+	if s.Journal == nil {
+		blobsDir := filepath.Join(s.Root, "blobs")
 
-	jr, err := journal.New(ctx, db, s.ID, blobsDir, journal.WithMetrics(s.metrics))
-	if err != nil {
-		return fmt.Errorf("session: initialize journal: %w", err)
+		jr, err := journal.New(ctx, cfg.DB, s.ID, blobsDir, journal.WithMetrics(s.metrics))
+		if err != nil {
+			return fmt.Errorf("session: initialize journal: %w", err)
+		}
+		s.Journal = jr
 	}
-	s.Journal = jr
 
-	ms, err := media.NewStore(s.mediaDir())
-	if err != nil {
-		return fmt.Errorf("session: initialize media store: %w", err)
+	s.mediaStore = cfg.MediaStore
+	if s.mediaStore == nil {
+		ms, err := media.NewStore(s.mediaDir())
+		if err != nil {
+			return fmt.Errorf("session: initialize media store: %w", err)
+		}
+		s.mediaStore = ms
 	}
-	s.mediaStore = ms
 
 	// The effective posture resolves project-relative rules and the built-in
 	// floor against this session's own work directory (a subagent's worktree
@@ -824,32 +863,38 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 		sbPolicy = sandboxEff.Overlay(sbPolicy)
 	}
 
-	sb, err := sandbox.New(sandbox.Config{
-		ID:               s.ID,
-		WorkDir:          s.WorkDir,
-		Mode:             mode,
-		Env:              s.workspace.SubprocessEnv(),
-		Filesystem:       sbPolicy,
-		SessionWriteDirs: []string{s.plansDir()},
-		Network:          sandboxNetworkPolicy(sandboxEff),
-		OnUnlistedHost: func(ctx context.Context, host string, port int) (bool, error) {
-			return s.requestHostApproval(ctx, host, port)
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("session: initialize sandbox: %w", err)
+	s.Sandbox = cfg.Sandbox
+	if s.Sandbox == nil {
+		sb, err := sandbox.New(sandbox.Config{
+			ID:               s.ID,
+			WorkDir:          s.WorkDir,
+			Mode:             mode,
+			Env:              s.workspace.SubprocessEnv(),
+			Filesystem:       sbPolicy,
+			SessionWriteDirs: []string{s.plansDir()},
+			Network:          sandboxNetworkPolicy(sandboxEff),
+			OnUnlistedHost: func(ctx context.Context, host string, port int) (bool, error) {
+				return s.requestHostApproval(ctx, host, port)
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("session: initialize sandbox: %w", err)
+		}
+		s.Sandbox = sb
 	}
-	s.Sandbox = sb
 	s.sbxPolicy = sbPolicy
 	s.sbxNetwork = sandboxNetworkPolicy(sandboxEff)
-	s.publishSandboxPosture(mode, sandboxEff)
+	s.publishSandboxPosture(s.Sandbox.Mode(), sandboxEff)
 	s.applyReadOnlyPolicy()
 
-	s.Tasks = tasks.New(tasks.Config{
-		Context:    s.bgCtx,
-		OutputsDir: s.outputsDir(),
-		OnUpdate:   s.onTaskUpdate,
-	})
+	s.Tasks = cfg.Tasks
+	if s.Tasks == nil {
+		s.Tasks = tasks.New(tasks.Config{
+			Context:    s.bgCtx,
+			OutputsDir: s.outputsDir(),
+			OnUpdate:   s.onTaskUpdate,
+		})
+	}
 
 	stdInst, err := std.New(std.Config{
 		Sandbox: s.Sandbox,
@@ -886,27 +931,30 @@ func (s *Session) initSubsystems(ctx context.Context, db *sql.DB) error {
 		Permissions: s.PermManager,
 		Workspace:   s.workspace,
 		Sandbox:     s.Sandbox,
-		Catalog:     s.catalog,
+		Catalog:     func() permreview.DecisionCatalog { return s.catalog() },
 		Gateway:     s.gateway,
 		Metrics:     s.metrics,
 		Logger:      s.logger,
 	})
 
-	h, err := harness.New(harness.Config{
-		ID:          s.ID,
-		DB:          db,
-		Bash:        commandBashRunner{session: s},
-		Spiller:     s.spiller,
-		Permissions: s.PermManager,
-		Queue:       s,
-		Logger:      s.logger,
-		Metrics:     s.metrics,
-		Reviewer:    s.permReviewer,
-	})
-	if err != nil {
-		return fmt.Errorf("session: initialize harness: %w", err)
+	s.Harness = cfg.Harness
+	if s.Harness == nil {
+		h, err := harness.New(harness.Config{
+			ID:          s.ID,
+			DB:          cfg.DB,
+			Bash:        commandBashRunner{session: s},
+			Spiller:     s.spiller,
+			Permissions: s.PermManager,
+			Queue:       s,
+			Logger:      s.logger,
+			Metrics:     s.metrics,
+			Reviewer:    s.permReviewer,
+		})
+		if err != nil {
+			return fmt.Errorf("session: initialize harness: %w", err)
+		}
+		s.Harness = h
 	}
-	s.Harness = h
 
 	return nil
 }

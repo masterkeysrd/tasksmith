@@ -266,16 +266,14 @@ func (s *Session) tryAutoHostReview(
 		return true, false, wrapErr
 	}
 
-	if s.Timeline != nil {
-		entry := timeline.NewPermissionEntry(api.PermissionRecord{
-			Request:  req,
-			Decision: dec,
-			Review:   receipt,
-		})
-		if tlErr := s.appendTimeline(s.bgCtx, entry); tlErr != nil {
-			s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: tlErr})
-			return true, false, tlErr
-		}
+	entry := timeline.NewPermissionEntry(api.PermissionRecord{
+		Request:  req,
+		Decision: dec,
+		Review:   receipt,
+	})
+	if tlErr := s.appendTimeline(s.bgCtx, entry); tlErr != nil {
+		s.finishHostReviewFlight(key, flight, hostReviewOutcome{err: tlErr})
+		return true, false, tlErr
 	}
 	s.finishHostReviewFlight(key, flight, hostReviewOutcome{approved: true})
 
@@ -356,10 +354,6 @@ func (s *Session) reviewHostApproval(
 // lastTurnUserIntent returns the initiating user prompt text of the active
 // turn from the harness checkpoint, for the reviewer's user_intent field.
 func (s *Session) lastTurnUserIntent() string {
-	if s.Harness == nil {
-		return ""
-	}
-
 	state, err := s.Harness.LoadState(s.bgCtx)
 	if err != nil {
 		return ""
@@ -526,7 +520,7 @@ func (s *Session) finishHostApproval(w *hostApproval, outcome hostApprovalOutcom
 			outcome = hostApprovalOutcome{err: err}
 		}
 
-		if outcome.err == nil && s.Timeline != nil {
+		if outcome.err == nil {
 			entry := timeline.NewPermissionEntry(api.PermissionRecord{
 				Request:  w.request,
 				Decision: outcome.decision,

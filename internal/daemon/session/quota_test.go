@@ -8,14 +8,14 @@ import (
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
-	"github.com/masterkeysrd/warp"
-
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
+	"github.com/masterkeysrd/warp"
 )
 
 // quotaProfiles answers the catalog's quota capability check for the "pool"
@@ -25,7 +25,7 @@ type quotaProfiles struct{}
 func (quotaProfiles) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
 func (quotaProfiles) QuotaCapable(m models.Model) bool          { return m.ID.Provider() == "pool" }
 
-func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() *models.Catalog {
+func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() ModelCatalog {
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 	p := &warp.ModelProvider{
@@ -43,7 +43,7 @@ func quotaTestCatalog(t *testing.T, ws *workspace.Workspace) func() *models.Cata
 		t.Fatal(err)
 	}
 
-	return func() *models.Catalog { return catalog }
+	return func() ModelCatalog { return catalog }
 }
 
 // setupQuotaEnv wires a session coordinator whose catalog has one quota-billed
@@ -54,6 +54,14 @@ func setupQuotaEnv(
 	resp *api.ModelQuota,
 ) (*fakeGateway, *testPublisher, *testCoordinator) {
 	t.Helper()
+
+	if prov == nil {
+		mgr := stateCoordinator(t)
+		gw := mgr.cfg.Gateway().(*fakeGateway)
+		gw.setQuota(resp, nil)
+
+		return gw, mgr.cfg.Publisher.(*testPublisher), mgr
+	}
 	db, ws, gw, pub, _ := setupTestEnv(t, prov)
 	gw.setQuota(resp, nil)
 
@@ -114,29 +122,23 @@ func quotaEvents(t *testing.T, pub *testPublisher, sess *Session) []api.QuotaUpd
 	return out
 }
 
-// waitForQuotaEvents polls until want events landed (or fails on timeout).
-// settle > 0 adds quiet time to catch extra late publishes.
-func waitForQuotaEvents(t *testing.T, pub *testPublisher, sess *Session, want int, settle time.Duration) {
+func waitForQuotaRead(t *testing.T, sess *Session) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		got := quotaEvents(t, pub, sess)
-		if len(got) >= want {
-			if settle > 0 {
-				time.Sleep(settle)
-
-				if extra := len(quotaEvents(t, pub, sess)) - want; extra > 0 {
-					t.Fatalf("got %d extra quota_updated events", extra)
-				}
-			}
-
-			return
+	testutil.Eventually(t, 3*time.Second, "quota read completed", func() error {
+		if sess.quotaInFlight.Load() {
+			return errors.New("quota read in flight")
 		}
 
-		if time.Now().After(deadline) {
-			t.Fatalf("quota_updated events = %d, want %d", len(got), want)
-		}
-		time.Sleep(10 * time.Millisecond)
+		return nil
+	})
+}
+
+func assertQuotaEvents(t *testing.T, pub *testPublisher, sess *Session, want int) {
+	t.Helper()
+	waitForQuotaRead(t, sess)
+
+	if got := len(quotaEvents(t, pub, sess)); got != want {
+		t.Fatalf("quota_updated events = %d, want %d", got, want)
 	}
 }
 
@@ -161,7 +163,7 @@ func TestPublishQuotaAfterFastCompletedTurn(t *testing.T) {
 	if got := len(turnEntries(t, sess)); got != 0 {
 		t.Fatalf("fast turn wrote %d timeline entries", got)
 	}
-	waitForQuotaEvents(t, pub, sess, 1, 50*time.Millisecond)
+	assertQuotaEvents(t, pub, sess, 1)
 
 	ev := quotaEvents(t, pub, sess)[0]
 	if ev.SessionID != sess.ID || ev.Quota.Model != "pool/free" || len(ev.Quota.Buckets) != 1 ||
@@ -189,7 +191,7 @@ func TestPublishQuotaAfterLongCompletedTurn(t *testing.T) {
 	if got := len(turnEntries(t, sess)); got != 1 {
 		t.Fatalf("long turn wrote %d timeline entries, want 1", got)
 	}
-	waitForQuotaEvents(t, pub, sess, 1, 50*time.Millisecond)
+	assertQuotaEvents(t, pub, sess, 1)
 
 	if n := gw.quotaCallCount(); n != 1 {
 		t.Fatalf("quota reads = %d, want 1", n)
@@ -209,7 +211,8 @@ func TestRateLimitedTurnPublishesQuotaOnce(t *testing.T) {
 	)
 	t.Cleanup(func() { _ = mgr.Close() })
 	gw.mu.Lock()
-	gw.quotaDelay = 80 * time.Millisecond
+	gate := make(chan struct{})
+	gw.quotaGate = gate
 	gw.mu.Unlock()
 	sess := quotaBilledSession(t, mgr)
 
@@ -221,9 +224,12 @@ func TestRateLimitedTurnPublishesQuotaOnce(t *testing.T) {
 		t.Fatal("expected rate-limit error from Wait")
 	}
 
+	sess.localWG.Wait()
+	close(gate)
+
 	// handleAsyncError starts the refresh and the deferred finishTurn would
 	// start a second; exactly one read and one event must survive.
-	waitForQuotaEvents(t, pub, sess, 1, 200*time.Millisecond)
+	assertQuotaEvents(t, pub, sess, 1)
 
 	if n := gw.quotaCallCount(); n != 1 {
 		t.Fatalf("quota reads = %d, want 1", n)
@@ -243,7 +249,7 @@ func TestPublishQuotaSkipsNonQuotaModel(t *testing.T) {
 	}
 	sess.beginTurn("m1", time.Now().Add(-8*time.Second))
 	sess.finishTurn(api.TurnStatusDone)
-	time.Sleep(50 * time.Millisecond)
+	waitForQuotaRead(t, sess)
 
 	if n := gw.quotaCallCount(); n != 0 {
 		t.Fatalf("quota reads = %d, want 0 for a per-token model", n)
@@ -254,7 +260,7 @@ func TestPublishQuotaStopsWithSessionContext(t *testing.T) {
 	gw, pub, mgr := setupQuotaEnv(t, nil, &api.ModelQuota{Model: "pool/free"})
 	t.Cleanup(func() { _ = mgr.Close() })
 	gw.mu.Lock()
-	gw.quotaDelay = 300 * time.Millisecond
+	gw.quotaGate = make(chan struct{})
 	gw.mu.Unlock()
 	sess := quotaBilledSession(t, mgr)
 
@@ -263,7 +269,7 @@ func TestPublishQuotaStopsWithSessionContext(t *testing.T) {
 	sess.bgCtx = ctx
 
 	sess.publishQuota()
-	time.Sleep(150 * time.Millisecond)
+	waitForQuotaRead(t, sess)
 
 	if got := quotaEvents(t, pub, sess); len(got) != 0 {
 		t.Fatalf("published %+v after session context closed", got)
@@ -271,7 +277,7 @@ func TestPublishQuotaStopsWithSessionContext(t *testing.T) {
 }
 
 func TestTurnCompletedRecordQuotaBilled(t *testing.T) {
-	_, _, _, _, mgr := setupTestEnv(t, nil)
+	mgr := stateCoordinator(t)
 	t.Cleanup(func() { _ = mgr.Close() })
 
 	sess, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "rec"})

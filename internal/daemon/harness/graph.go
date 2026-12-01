@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -42,7 +41,7 @@ type NodeOptions struct {
 	Attachments *AttachmentResolver
 	// Media, when non-nil, provides the session's content-addressed media store
 	// for hydrating media descriptors before invoking the LLM.
-	Media *media.Store
+	Media MediaReader
 	// ModelInfo carries the resolved model's modality and provider metadata so
 	// the harness can hydrate or degrade media blocks before calling the model.
 	ModelInfo models.Model
@@ -117,7 +116,7 @@ func snapshotNode[T any, P interface {
 	*T
 	Node
 }](options *atomic.Pointer[NodeOptions], template P) graph.Node[State] {
-	return graph.NodeFunc[State](func(ctx context.Context, state State) (graph.Command[State], error) {
+	return graph.NodeFunc(func(ctx context.Context, state State) (graph.Command[State], error) {
 		step := *template
 		node := P(&step)
 		node.Configure(*options.Load())
@@ -374,7 +373,7 @@ type AgentNode struct {
 	isSubagent   bool
 	limits       models.Limits
 	static       StaticContext
-	media        *media.Store
+	media        MediaReader
 	logger       log.Interface
 }
 

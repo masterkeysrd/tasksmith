@@ -71,7 +71,7 @@ spec:
 	if err != nil {
 		t.Fatalf("models.Build: %v", err)
 	}
-	mgr.cfg.Catalog = func() *models.Catalog { return rebuilt }
+	mgr.cfg.Catalog = func() ModelCatalog { return rebuilt }
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
 		Title:  "Media session",

@@ -76,6 +76,14 @@ func (s *gatewaySlot) set(gw gateway.Gateway) gateway.Gateway {
 	return old
 }
 
+type mcpLifecycle interface {
+	workspace.MCPService
+	Sync(context.Context)
+	SyncTo(mcp.Syncer) error
+	SetRuntimeContext(map[string]string, warp.MCPRenderOptions)
+	Close() error
+}
+
 type Workspace struct {
 	dir          string
 	ws           *workspace.Workspace
@@ -85,7 +93,7 @@ type Workspace struct {
 	catalog      *catalogSlot
 	pool         gateway.Pool
 	authObserver gateway.AuthObserver
-	metrics      *metrics.Live
+	metrics      SessionMetrics
 	perms        permissions.Manager
 	sandboxCfg   sandboxcfg.Manager
 	sessionStore session.Store
@@ -100,7 +108,8 @@ type Workspace struct {
 	// mcpManager owns the workspace's live MCP connections. It is created once per
 	// workspace root and shared with sibling worktrees, which resolve MCP servers
 	// through the root workspace that the manager is attached to.
-	mcpManager       *mcp.Manager
+	mcpManager       mcpLifecycle
+	toolCaller       tools.MCPCaller
 	siblingsMu       sync.RWMutex
 	siblings         []*Workspace
 	resolveWorkspace func(ctx context.Context, dir string) (*Workspace, error)
@@ -131,8 +140,7 @@ func (r *Workspace) MCPRuntime() workspace.MCPService {
 
 // mcpCaller returns this workspace's MCP manager as the narrow contract a session's
 // tool container needs to invoke MCP tools and read resources, or nil when no
-// manager is attached. The nil check is explicit because a typed nil *mcp.Manager
-// would otherwise satisfy the interface and fail only when something calls it.
+// manager is attached.
 func (r *Workspace) mcpCaller() tools.MCPCaller {
 	if r == nil {
 		return nil
@@ -143,12 +151,7 @@ func (r *Workspace) mcpCaller() tools.MCPCaller {
 		owner = r
 	}
 
-	caller := mcp.NewToolRuntime(owner.mcpManager)
-	if caller == nil {
-		return nil
-	}
-
-	return caller
+	return owner.toolCaller
 }
 
 // RootWorkspace returns the workspace at the repository root. Requests that
@@ -579,7 +582,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 			return nil, fmt.Errorf("daemon: initialize sandbox settings manager for %q: %w", rootDir, err)
 		}
 
-		sessionStore, err := session.NewStore(ctx, db)
+		sessionStore, err := m.cfg.NewSessionStore(ctx, db)
 		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("daemon: initialize session store for %q: %w", rootDir, err)
@@ -629,6 +632,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 			return nil, fmt.Errorf("daemon: initialize MCP manager for %q: %w", rootDir, err)
 		}
 		owner.mcpManager = mgr
+		owner.toolCaller = mcp.NewToolRuntime(mgr)
 		ws.SetMCPService(mgr)
 		justStartedMCP = true
 	} else {

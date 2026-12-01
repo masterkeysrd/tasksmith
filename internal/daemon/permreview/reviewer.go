@@ -140,6 +140,10 @@ type Reviewer interface {
 	Review(ctx context.Context, req ReviewRequest) Result
 }
 
+type DecisionCatalog interface {
+	ResolveDecisionCandidates(context.Context, ...string) []models.Model
+}
+
 // Deps wires the reviewer to the live session dependencies it queries per
 // review, so /workspace reload, /model, .agents/decisions edits, and alias
 // changes apply immediately.
@@ -151,7 +155,7 @@ type Deps struct {
 	// session's working directory for bounded script previews.
 	Sandbox sandbox.Sandbox
 	// Catalog resolves models through workspace role/alias rules.
-	Catalog func() *models.Catalog
+	Catalog func() DecisionCatalog
 	Gateway func() gateway.Gateway
 	// Metrics receives permission_review outcome records. Nil disables them.
 	Metrics metrics.Recorder

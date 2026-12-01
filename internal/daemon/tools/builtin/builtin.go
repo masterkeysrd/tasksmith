@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -31,6 +32,10 @@ func FS() fs.FS {
 
 // ErrInvalidConfig is returned when [New] receives an invalid [Config].
 var ErrInvalidConfig = tools.ErrInvalidConfig
+
+type MediaWriter interface {
+	Put(context.Context, []byte) (string, int64, error)
+}
 
 // Config holds the required dependencies for constructing the built-in system tools.
 type Config struct {
@@ -65,7 +70,7 @@ type Config struct {
 	MCPCaller tools.MCPCaller
 	// MediaStore snapshots viewed media files into <session-dir>/media/<sha256>
 	// so historical tool turns stay immutable and lightweight.
-	MediaStore *media.Store
+	MediaStore MediaWriter
 	// SupportsModality reports whether the active session model supports mod,
 	// returning its model ID for diagnostic messages when unsupported.
 	SupportsModality func(mod media.Modality) (modelID string, supported bool)

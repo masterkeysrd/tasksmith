@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -124,6 +126,8 @@ func newHostApprovalSession(t *testing.T, perm permissions.SessionManager, pub *
 	return &Session{
 		State:       NewState(),
 		ID:          "netapproval-test",
+		Timeline:    &stateTimeline{},
+		Harness:     stateHarness{},
 		WorkDir:     t.TempDir(),
 		PermManager: perm,
 		publisher:   pub,
@@ -138,6 +142,23 @@ func permissionRequested(ev broker.Event) (*api.PermissionRequestedEvent, bool) 
 	}
 
 	return nil, false
+}
+
+func publishedRequestID(t *testing.T, pub *observingPublisher) string {
+	t.Helper()
+	var id string
+	testutil.Eventually(t, 2*time.Second, "permission request", func() error {
+		for _, ev := range pub.recorded() {
+			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 && e.Permissions[0].ID != "" {
+				id = e.Permissions[0].ID
+				return nil
+			}
+		}
+
+		return errors.New("no permission request published")
+	})
+
+	return id
 }
 
 func TestHostApprovalPromptAllowOnce(t *testing.T) {
@@ -157,20 +178,7 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 		result <- verdict{allow, err}
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no PermissionRequestedEvent published for unlisted host")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	// While pending, the prompt must be visible to reconnecting clients.
 	pending := sess.Clone().PendingPermissions
@@ -337,20 +345,7 @@ func TestHostApprovalKeepsTurnRunning(t *testing.T) {
 		result <- err
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no prompt published")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	sess.Lock()
 	running := sess.Running
@@ -429,20 +424,7 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 		result <- err
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no prompt published")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	// The turn ends: mimic the turn goroutine defer, which keeps a waiting
 	// status intact and clears done.
@@ -462,21 +444,16 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 		t.Fatalf("requestHostApproval: %v", err)
 	}
 
-	deadline = time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	testutil.Eventually(t, time.Second, "approval settles idle", func() error {
 		sess.Lock()
-		status := sess.Status
-		sess.Unlock()
+		defer sess.Unlock()
 
-		if status == api.StatusIdle {
-			return
+		if sess.Status != api.StatusIdle {
+			return fmt.Errorf("status = %s", sess.Status)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	sess.Lock()
-	status := sess.Status
-	sess.Unlock()
-	t.Fatalf("status after turn ended + approval resolved = %s, want idle", status)
+
+		return nil
+	})
 }
 
 func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
@@ -491,20 +468,7 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 		result <- err
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no prompt published")
-	}
+	publishedRequestID(t, pub)
 
 	_ = sess.Close()
 
@@ -543,21 +507,8 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 		result <- err
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
 	pub := sess.publisher.(*observingPublisher)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no prompt published")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	handled, err := sess.resolveHostApproval(api.PermissionDecision{
 		RequestID: reqID,
@@ -611,20 +562,7 @@ func TestHostApprovalInvalidDecisionSurfaces(t *testing.T) {
 	}()
 
 	pub := sess.publisher.(*observingPublisher)
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("no prompt published")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	_, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowSession})
 	if err == nil || !strings.Contains(err.Error(), "apply boom") {
@@ -756,20 +694,7 @@ func TestHostApprovalAutoReviewerDefersPromptsHuman(t *testing.T) {
 		result <- verdict{allow, err}
 	}()
 
-	var reqID string
-	deadline := time.Now().Add(2 * time.Second)
-	for reqID == "" && time.Now().Before(deadline) {
-		for _, ev := range pub.recorded() {
-			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 {
-				reqID = e.Permissions[0].ID
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if reqID == "" {
-		t.Fatal("deferred review must fall through to a human prompt")
-	}
+	reqID := publishedRequestID(t, pub)
 
 	if _, err := sess.resolveHostApproval(
 		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce},
@@ -883,10 +808,13 @@ func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
 		result <- err
 	}()
 
-	deadline := time.Now().Add(time.Second)
-	for rev.count() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Eventually(t, time.Second, "review started", func() error {
+		if rev.count() == 0 {
+			return errors.New("no review calls")
+		}
+
+		return nil
+	})
 	cancel()
 	close(rev.gate)
 

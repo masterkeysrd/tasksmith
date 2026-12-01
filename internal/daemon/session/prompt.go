@@ -699,7 +699,7 @@ func validateCommandContext(mode warp.CommandContextMode) (warp.CommandContextMo
 // command's model preferences. It returns "" when no preference is declared or
 // none resolves, signalling that the session's current model should be kept.
 func (s *Session) resolveCommandModel(modelRefs []string) string {
-	if len(modelRefs) == 0 || s.catalog == nil {
+	if len(modelRefs) == 0 {
 		return ""
 	}
 
@@ -885,7 +885,7 @@ func (s *Session) generateTitle(userText string) {
 	})
 }
 
-func modelSettings(ws *workspace.Workspace, config api.SessionConfig) models.Settings {
+func modelSettings(ws WorkspaceView, config api.SessionConfig) models.Settings {
 	settings := models.Settings{
 		Thinking:       config.Thinking,
 		StrictThinking: config.Thinking != nil,
@@ -912,8 +912,8 @@ func (s *Session) modelSettings(config api.SessionConfig) models.Settings {
 }
 
 func resolveModelConfig(
-	ws *workspace.Workspace,
-	catalog *models.Catalog,
+	ws WorkspaceView,
+	catalog ModelCatalog,
 	config api.SessionConfig,
 ) (llm.ModelConfig, []api.SessionDiagnostic, error) {
 	if catalog == nil {
@@ -929,17 +929,12 @@ func resolveModelConfig(
 }
 
 func (s *Session) resolveModelConfig(config api.SessionConfig) (llm.ModelConfig, []api.SessionDiagnostic, error) {
-	var cat *models.Catalog
-	if s.catalog != nil {
-		cat = s.catalog()
-	}
-
-	return resolveModelConfig(s.workspace, cat, config)
+	return resolveModelConfig(s.workspace, s.catalog(), config)
 }
 
 func modelDiagnostics(
-	ws *workspace.Workspace,
-	catalog *models.Catalog,
+	ws WorkspaceView,
+	catalog ModelCatalog,
 	config api.SessionConfig,
 ) []api.SessionDiagnostic {
 	_, diagnostics, err := resolveModelConfig(ws, catalog, config)
@@ -1004,12 +999,7 @@ func modelDiagnostics(
 }
 
 func (s *Session) modelDiagnostics(config api.SessionConfig) []api.SessionDiagnostic {
-	var cat *models.Catalog
-	if s.catalog != nil {
-		cat = s.catalog()
-	}
-
-	return modelDiagnostics(s.workspace, cat, config)
+	return modelDiagnostics(s.workspace, s.catalog(), config)
 }
 
 // SessionDir returns the session data directory for the given workspace root and session ID.
@@ -1024,8 +1014,8 @@ func SessionDir(workspaceRoot, sessionID string) (string, error) {
 
 // resolveAgentModel resolves the effective agent name and model ID given the workspace and catalog.
 func resolveAgentModel(
-	ws *workspace.Workspace,
-	catalog *models.Catalog,
+	ws WorkspaceView,
+	catalog ModelCatalog,
 	agent string,
 	model models.ID,
 ) (string, models.ID) {
@@ -1076,7 +1066,7 @@ func resolveAgentModel(
 }
 
 // validateCompletionModel verifies that the resolved model supports chat completion.
-func validateCompletionModel(catalog *models.Catalog, modelID models.ID) error {
+func validateCompletionModel(catalog ModelCatalog, modelID models.ID) error {
 	if modelID.Valid() && catalog != nil {
 		if resolved, ok := catalog.Get(modelID); ok && !resolved.SupportsCompletion() {
 			return fmt.Errorf("%w: model %q does not support chat completion", ErrInvalidConfig, modelID)
@@ -1087,7 +1077,7 @@ func validateCompletionModel(catalog *models.Catalog, modelID models.ID) error {
 }
 
 // validateThinking validates that the model supports the given thinking settings.
-func validateThinking(catalog *models.Catalog, model models.ID, setting *api.ThinkingSetting) error {
+func validateThinking(catalog ModelCatalog, model models.ID, setting *api.ThinkingSetting) error {
 	if catalog == nil {
 		return fmt.Errorf("%w: catalog unavailable", ErrInvalidConfig)
 	}
@@ -1104,8 +1094,8 @@ func validateThinking(catalog *models.Catalog, model models.ID, setting *api.Thi
 // resolveConfig validates config and resolves its agent and model, defaulting
 // the permission mode. A "default" thinking setting is normalized to nil.
 func resolveConfig(
-	ws *workspace.Workspace,
-	catalog *models.Catalog,
+	ws WorkspaceView,
+	catalog ModelCatalog,
 	config api.SessionConfig,
 ) (api.SessionConfig, error) {
 	mode := cmp.Or(config.Mode, api.ModeDefault)
@@ -1164,8 +1154,8 @@ func resolveConfig(
 // for a proposed session configuration without creating a session.
 func Preview(
 	ctx context.Context,
-	ws *workspace.Workspace,
-	catalog *models.Catalog,
+	ws WorkspaceView,
+	catalog ModelCatalog,
 	config api.SessionConfig,
 ) (api.SessionConfig, models.Model, []api.SessionDiagnostic, bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -1197,7 +1187,7 @@ func Preview(
 // validateHumanAgentTrigger returns an error when a top-level human session
 // attempts to use an agent whose triggers exclude "human". Subagent sessions
 // (which set a Parent or ParentID) are not subject to this check.
-func validateHumanAgentTrigger(ws *workspace.Workspace, agentName string) error {
+func validateHumanAgentTrigger(ws WorkspaceView, agentName string) error {
 	if ws == nil || ws.Catalog() == nil || strings.TrimSpace(agentName) == "" {
 		return nil
 	}

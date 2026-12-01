@@ -22,6 +22,11 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
+type AttachmentMedia interface {
+	Put(context.Context, []byte) (string, int64, error)
+	Exists(string) bool
+}
+
 // AttachmentResolverConfig configures a unified [AttachmentResolver] for user messages.
 type AttachmentResolverConfig struct {
 	AgentName        string
@@ -33,7 +38,7 @@ type AttachmentResolverConfig struct {
 	Permissions      permissions.SessionManager
 	WorkDir          string
 	MCPCaller        func() tools.MCPCaller
-	MediaStore       *media.Store
+	MediaStore       AttachmentMedia
 	SupportsModality func(media.Modality) (modelID string, supported bool)
 	Logger           log.Interface
 }
@@ -72,7 +77,7 @@ type AttachmentResolver struct {
 	perms            permissions.SessionManager
 	workDir          string
 	mcpCaller        func() tools.MCPCaller
-	mediaStore       *media.Store
+	mediaStore       AttachmentMedia
 	supportsModality func(media.Modality) (string, bool)
 	logger           log.Interface
 }
@@ -95,7 +100,7 @@ func NewAttachmentResolver(cfg AttachmentResolverConfig) (*AttachmentResolver, e
 		mcpCaller:        cfg.MCPCaller,
 		mediaStore:       cfg.MediaStore,
 		supportsModality: cfg.SupportsModality,
-		logger:           cmp.Or[log.Interface](cfg.Logger, log.Default()),
+		logger:           cmp.Or(cfg.Logger, log.Default()),
 	}, nil
 }
 

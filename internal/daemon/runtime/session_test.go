@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -11,10 +12,12 @@ import (
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 type gatedSessionStore struct {
@@ -38,8 +41,28 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 	for _, tree := range []bool{false, true} {
 		t.Run(fmt.Sprintf("tree=%t", tree), func(t *testing.T) {
 			testutils.SetupXDG(t, "delete-restore")
-			srv, dir := testManager(t, gateway.NewPool()), t.TempDir()
 			ctx := t.Context()
+
+			gatedCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			gate := &gatedSessionStore{
+				ctx:    gatedCtx,
+				read:   make(chan struct{}),
+				resume: make(chan struct{}),
+			}
+
+			srv := testManager(t, gateway.NewPool(), func(cfg *ManagerConfig) {
+				cfg.NewSessionStore = func(ctx context.Context, db *sql.DB) (session.Store, error) {
+					store, err := session.NewStore(ctx, db)
+					if err != nil {
+						return nil, err
+					}
+					gate.Store = store
+
+					return gate, nil
+				}
+			})
+			dir := t.TempDir()
 
 			rt, err := srv.Open(ctx, dir)
 			if err != nil {
@@ -88,15 +111,6 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			gatedCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			gate := &gatedSessionStore{
-				Store:  rt.sessionStore,
-				ctx:    gatedCtx,
-				read:   make(chan struct{}),
-				resume: make(chan struct{}),
-			}
-			rt.sessionStore = gate
 			done := make(chan error, 1)
 
 			go func() {
@@ -118,10 +132,14 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 					rt.reloadMu.Unlock()
 					close(writer)
 				}()
-				for rt.reloadMu.TryRLock() {
+				testutil.Eventually(t, 5*time.Second, "reload writer queued", func() error {
+					if !rt.reloadMu.TryRLock() {
+						return nil
+					}
 					rt.reloadMu.RUnlock()
-					time.Sleep(time.Millisecond)
-				}
+
+					return errors.New("reload lock still accepts readers")
+				})
 				close(gate.resume)
 
 				select {
@@ -170,6 +188,45 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type evictionMetrics struct {
+	SessionMetrics
+	ids []string
+}
+
+func (m *evictionMetrics) Evict(id string) { m.ids = append(m.ids, id) }
+
+func TestSweepIdleEvictsMetricsOnlyForExpiredSessions(t *testing.T) {
+	metrics := &evictionMetrics{}
+	rt := &Workspace{
+		metrics:  metrics,
+		sessions: memdb.New(func(s *session.Session) string { return s.ID }),
+	}
+	cutoff := time.Unix(100, 0)
+	idle := &session.Session{ID: "idle", State: session.NewState()}
+	recent := &session.Session{
+		ID:        "recent",
+		State:     session.NewState(),
+		UpdatedAt: cutoff,
+	}
+	rt.sessions.Save(idle)
+	rt.sessions.Save(recent)
+
+	rt.sweepIdle(cutoff)
+	rt.sweepIdle(cutoff)
+
+	if len(metrics.ids) != 1 || metrics.ids[0] != idle.ID {
+		t.Fatalf("evicted metrics = %v; want [idle]", metrics.ids)
+	}
+
+	if resident := rt.sessions.Snapshot().All(); len(resident) != 1 || resident[0] != recent {
+		t.Fatalf("resident sessions = %v; want only recent", resident)
+	}
+
+	if !idle.IsClosing() || recent.IsClosing() {
+		t.Fatal("only the expired session should have closed")
 	}
 }
 

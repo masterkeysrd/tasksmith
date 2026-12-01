@@ -330,7 +330,7 @@ func (s *Session) resolveSubagentModel(agentName, requested string) (string, err
 		return requested, nil
 	}
 
-	modelsCat := s.modelCatalog()
+	modelsCat := s.catalog()
 	normalize := func(id string) string {
 		if modelsCat == nil || id == "" {
 			return id
@@ -427,14 +427,6 @@ func (r parentProviderResolver) ResolveModels(role warp.ModelRole, refs ...strin
 	slices.SortStableFunc(ordered, func(a, b warp.ResolvedModel) int { return cmp.Compare(priority(a), priority(b)) })
 
 	return ordered
-}
-
-func (s *Session) modelCatalog() *models.Catalog {
-	if s.catalog == nil {
-		return nil
-	}
-
-	return s.catalog()
 }
 
 func canonicalizeListedRequest(listed []models.Model, requested string) string {
@@ -839,7 +831,7 @@ func (s *Session) listSubagentModels(in api.ManageAgentsInput) (api.ManageAgents
 	}
 
 	var listed []models.Model
-	if modelsCat := s.modelCatalog(); modelsCat != nil {
+	if modelsCat := s.catalog(); modelsCat != nil {
 		listed = modelsCat.List()
 	}
 

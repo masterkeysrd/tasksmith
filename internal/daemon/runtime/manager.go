@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,11 +26,17 @@ var (
 	ErrClosed         = errs.E(errs.Internal, "daemon: server is closed")
 )
 
+type SessionMetrics interface {
+	metrics.Service
+	Evict(string)
+}
+
 type ManagerConfig struct {
+	NewSessionStore       func(context.Context, *sql.DB) (session.Store, error)
 	GatewayPool           gateway.Pool
 	Publisher             session.Publisher
 	Logger                log.Interface
-	Metrics               *metrics.Live
+	Metrics               SessionMetrics
 	AuthObserver          gateway.AuthObserver
 	DisableMCPAutoConnect bool
 	IdleSessionTTL        time.Duration
@@ -49,6 +56,10 @@ type Manager struct {
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
+	if cfg.NewSessionStore == nil {
+		cfg.NewSessionStore = session.NewStore
+	}
+
 	if cfg.IdleSessionTTL <= 0 {
 		cfg.IdleSessionTTL = 15 * time.Minute
 	}

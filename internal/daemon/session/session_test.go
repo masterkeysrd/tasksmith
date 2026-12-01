@@ -48,6 +48,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -67,7 +68,7 @@ func testAppendMessage(ctx context.Context, sess *Session, msg message.Message) 
 	return sess.appendTimeline(ctx, timeline.NewMessageEntry(msg))
 }
 
-func testCatalog(t *testing.T, ws *workspace.Workspace, entries ...warp.ProviderModel) func() *models.Catalog {
+func testCatalog(t *testing.T, ws *workspace.Workspace, entries ...warp.ProviderModel) func() ModelCatalog {
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 	p := &warp.ModelProvider{
@@ -88,7 +89,7 @@ func testCatalog(t *testing.T, ws *workspace.Workspace, entries ...warp.Provider
 		t.Fatal(err)
 	}
 
-	return func() *models.Catalog { return catalog }
+	return func() ModelCatalog { return catalog }
 }
 
 func TestSessionModelDiagnosticsAndRequests(t *testing.T) {
@@ -526,9 +527,9 @@ type fakeGateway struct {
 	quotaCalls int
 	quotaResp  *api.ModelQuota
 	quotaErr   error
-	// quotaDelay holds a quota read open so tests can make the turn-end and
+	// quotaGate holds a quota read open so tests can make the turn-end and
 	// rate-limit refreshes overlap.
-	quotaDelay time.Duration
+	quotaGate <-chan struct{}
 }
 
 func newFakeGateway(p *fakeProvider) *fakeGateway {
@@ -580,13 +581,13 @@ func (g *fakeGateway) GetProfile(qualifiedID string) (profile.Profile, bool) {
 
 func (g *fakeGateway) Quota(ctx context.Context, _ models.Model) (*api.ModelQuota, error) {
 	g.mu.Lock()
-	delay, resp, err := g.quotaDelay, g.quotaResp, g.quotaErr
+	gate, resp, err := g.quotaGate, g.quotaResp, g.quotaErr
 	g.quotaCalls++
 	g.mu.Unlock()
 
-	if delay > 0 {
+	if gate != nil {
 		select {
-		case <-time.After(delay):
+		case <-gate:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -713,6 +714,10 @@ func newTestCoordinator(cfg Config) (*testCoordinator, error) {
 		return nil, err
 	}
 
+	return coordinatorWithStore(cfg, st)
+}
+
+func coordinatorWithStore(cfg Config, st Store) (*testCoordinator, error) {
 	if cfg.ReloadLock == nil {
 		cfg.ReloadLock = &sync.RWMutex{}
 	}
@@ -722,7 +727,7 @@ func newTestCoordinator(cfg Config) (*testCoordinator, error) {
 		if err != nil {
 			return nil, fmt.Errorf("session: build model catalog: %w", err)
 		}
-		cfg.Catalog = func() *models.Catalog { return catalog }
+		cfg.Catalog = func() ModelCatalog { return catalog }
 	}
 
 	var cancel context.CancelFunc
@@ -4044,29 +4049,18 @@ func TestSessionAutoGenerateTitle(t *testing.T) {
 	}
 
 	// Wait for background title generator to complete
-	deadline := time.Now().Add(3 * time.Second)
+	sess.localWG.Wait()
 	var foundUpdatedEvent bool
-	for time.Now().Before(deadline) {
-		sess.Lock()
-		curTitle := sess.Title
-		sess.Unlock()
 
-		if curTitle != "" {
-			for _, r := range pub.recordedRecords() {
-				if r.topic == api.TopicSessions {
-					if uev, ok := r.event.(api.SessionUpdatedEvent); ok && uev.Session.ID == sess.ID &&
-						uev.Session.Title == "Database Refactoring" {
-						foundUpdatedEvent = true
-						break
-					}
-				}
-			}
-
-			if foundUpdatedEvent {
-				break
-			}
+	for _, r := range pub.recordedRecords() {
+		uev, ok := r.event.(api.SessionUpdatedEvent)
+		if ok &&
+			r.topic == api.TopicSessions &&
+			uev.Session.ID == sess.ID &&
+			uev.Session.Title == "Database Refactoring" {
+			foundUpdatedEvent = true
+			break
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 
 	// 3. Verify sess.Title updated in memory and sanitized
@@ -4108,7 +4102,7 @@ func TestSessionAutoGenerateTitle(t *testing.T) {
 	if err := sess.Wait(ctx); err != nil {
 		t.Fatalf("sess.Wait follow-up: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	sess.localWG.Wait()
 	sess.Lock()
 	titleAfterFollowUp := sess.Title
 	sess.Unlock()
@@ -4133,7 +4127,7 @@ func TestSessionAutoGenerateTitle(t *testing.T) {
 	if err := sessManual.Wait(ctx); err != nil {
 		t.Fatalf("sessManual.Wait: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	sessManual.localWG.Wait()
 	sessManual.Lock()
 	manualTitle := sessManual.Title
 	sessManual.Unlock()
@@ -4219,24 +4213,18 @@ func TestSessionTitleRetriesAfterFailure(t *testing.T) {
 
 	// Wait for the first (failed) attempt to fully settle, including the latch
 	// release, so the next message is guaranteed to retry.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		ran := titleGenAttempts >= 1
-		mu.Unlock()
-		sess.Lock()
-		untitled := sess.Title == ""
-		latchReleased := !sess.titleGenerating
-		sess.Unlock()
-
-		if ran && untitled && latchReleased {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	sess.localWG.Wait()
 	sess.Lock()
 	gotTitle := sess.Title
+	generating := sess.titleGenerating
 	sess.Unlock()
+	mu.Lock()
+	attempts := titleGenAttempts
+	mu.Unlock()
+
+	if attempts != 1 || generating {
+		t.Fatalf("first title attempt: attempts=%d generating=%t", attempts, generating)
+	}
 
 	if gotTitle != "" {
 		t.Fatalf("expected empty title after failed generation, got %q", gotTitle)
@@ -4252,17 +4240,7 @@ func TestSessionTitleRetriesAfterFailure(t *testing.T) {
 		t.Fatalf("sess.Wait (2): %v", err)
 	}
 
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		sess.Lock()
-		cur := sess.Title
-		sess.Unlock()
-
-		if cur != "" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	sess.localWG.Wait()
 	sess.Lock()
 	gotTitle = sess.Title
 	sess.Unlock()
@@ -4503,16 +4481,17 @@ func TestSessionEnqueueCommandWhileRunning(t *testing.T) {
 	}
 
 	// Wait until command begins executing (and has been popped from the queue)
-	for range 100 {
+	testutil.Eventually(t, time.Second, "first command running", func() error {
 		sess.Lock()
 		running := sess.Running
 		sess.Unlock()
 
 		if running && len(sess.VisibleQueue()) == 0 {
-			break
+			return nil
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
+
+		return errors.New("first command not dequeued")
+	})
 
 	// 2. While running, enqueue second and third commands
 	if err := sess.Send(ctx, api.SendRequest{Command: "echo second"}); err != nil {
@@ -7017,7 +6996,7 @@ func TestDirectSessionPackageAPIs(t *testing.T) {
 		DB:          db,
 		Workspace:   ws,
 		Gateway:     func() gateway.Gateway { return gw },
-		Catalog:     func() *models.Catalog { return catalog },
+		Catalog:     func() ModelCatalog { return catalog },
 		Permissions: permMgr,
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -7084,7 +7063,7 @@ func TestDirectSessionPackageAPIs(t *testing.T) {
 		DB:          db,
 		Workspace:   ws,
 		Gateway:     func() gateway.Gateway { return gw },
-		Catalog:     func() *models.Catalog { return catalog },
+		Catalog:     func() ModelCatalog { return catalog },
 		Permissions: permMgr,
 		Publisher:   pub,
 		Logger:      log.Default(),

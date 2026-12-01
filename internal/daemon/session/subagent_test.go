@@ -1193,7 +1193,7 @@ spec:
 func TestResolveSubagentModelTiers(t *testing.T) {
 	ws, cat := setupTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	parent.Config.Model = "fake/fake-balanced-model"
 
 	tests := []struct {
@@ -1266,8 +1266,12 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 		})
 	}
 
-	// Missing catalog getter must degrade cleanly without panicking.
-	bareParent := &Session{workspace: ws}
+	cfg := Config{Workspace: ws, Gateway: func() gateway.Gateway { return newFakeGateway(nil) }}
+	if err := cfg.applyDefaults(); err != nil || cfg.Catalog == nil {
+		t.Fatalf("missing catalog getter was not defaulted: %v", err)
+	}
+
+	bareParent := &Session{workspace: ws, catalog: func() ModelCatalog { return nil }}
 	bareParent.Config.Model = "fake/fake-balanced-model"
 
 	got, err := bareParent.resolveSubagentModel("explore", "@fast")
@@ -1300,7 +1304,7 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	parent.Config.Model = "fake/fake-balanced-model"
 
 	if _, err := parent.resolveSubagentModel("fastonly", "@inherit"); !errors.Is(err, ErrInvalidConfig) {
@@ -1360,7 +1364,7 @@ func TestInvokeSubagentAppliesResolvedModel(t *testing.T) {
 		DB:          db,
 		Workspace:   ws,
 		Gateway:     func() gateway.Gateway { return gw },
-		Catalog:     func() *models.Catalog { return cat },
+		Catalog:     func() ModelCatalog { return cat },
 		Permissions: wsPermManager(t, ws),
 		Publisher:   pub,
 		Logger:      log.Default(),
@@ -1684,7 +1688,7 @@ spec:
 func TestResolveSubagentModelMultiProvider(t *testing.T) {
 	ws, cat := setupMultiTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	parent.Config.Model = "beta/beta-balanced-model"
 
 	tests := []struct {
@@ -1790,7 +1794,7 @@ func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 		t.Fatalf("models.Build: %v", err)
 	}
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	parent.Config.Model = "plain/plain-model"
 
 	if _, err := parent.resolveSubagentModel("explore", "@fast"); !errors.Is(err, ErrInvalidConfig) {
@@ -1815,7 +1819,7 @@ func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 func TestManageSubagentsModelsDiscovery(t *testing.T) {
 	ws, cat := setupMultiTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	parent.Config.Model = "beta/beta-balanced-model"
 
 	modelIDs := func(out api.ManageAgentsOutput) map[string]bool {
@@ -2100,7 +2104,7 @@ local coder
 		t.Fatalf("models.Build: %v", err)
 	}
 
-	parent := &Session{workspace: ws, catalog: func() *models.Catalog { return cat }}
+	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
 	// Parent is on a non-default model; general must inherit it when model is omitted.
 	parent.Config.Model = "alpha/alpha-fast"
 

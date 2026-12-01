@@ -38,7 +38,7 @@ type viewTool struct {
 	std              *std.Std
 	sandbox          sandbox.Sandbox
 	guard            *shellguard.Guard
-	mediaStore       *media.Store
+	mediaStore       MediaWriter
 	supportsModality func(media.Modality) (string, bool)
 }
 

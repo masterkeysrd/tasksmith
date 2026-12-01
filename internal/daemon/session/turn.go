@@ -151,7 +151,7 @@ func (s *Session) sendWithUserIntent(ctx context.Context, req api.SendRequest, u
 				return fmt.Errorf("%w: invalid or unsupported block %d of type %q", ErrInvalidConfig, i, b.Type)
 			}
 
-			if s.mediaStore != nil && !s.mediaStore.Exists(b.Media.SHA256) {
+			if !s.mediaStore.Exists(b.Media.SHA256) {
 				return fmt.Errorf(
 					"%w: block %d media blob %s not found in session store",
 					ErrInvalidConfig,
@@ -863,9 +863,6 @@ func (s *Session) backgroundWaitActivityLocked() string {
 }
 
 func (s *Session) killActiveTasks(ctx context.Context) {
-	if s.Tasks == nil {
-		return
-	}
 	var canceled []*tasks.Task
 
 	for _, snap := range s.Tasks.List() {
@@ -1039,9 +1036,7 @@ func (s *Session) enqueueWithPendingRelease(msg message.Message, releasePending 
 func (s *Session) onTaskUpdate(snap api.Task) {
 	willNotify := snap.Status == api.TaskStatusCompleted || snap.Status == api.TaskStatusFailed
 	s.Lock()
-	if s.Tasks != nil {
-		s.State.Tasks = s.Tasks.List()
-	}
+	s.State.Tasks = s.Tasks.List()
 
 	if willNotify {
 		s.pendingDeliveries++
@@ -1056,10 +1051,8 @@ func (s *Session) onTaskUpdate(snap api.Task) {
 	if willNotify {
 		var tail string
 
-		if s.Tasks != nil {
-			if t, ok := s.Tasks.Get(snap.ID); ok {
-				tail, _ = t.Tail(100)
-			}
+		if t, ok := s.Tasks.Get(snap.ID); ok {
+			tail, _ = t.Tail(100)
 		}
 		text := fmt.Sprintf(
 			"<background_task_completed task_id=%q kind=%q title=%q status=%q exit_code=\"%d\" "+

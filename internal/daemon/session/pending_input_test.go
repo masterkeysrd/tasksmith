@@ -205,12 +205,19 @@ func TestPendingInteractionDefersQueuedWork(t *testing.T) {
 }
 
 func TestWaitingStatusProtectsResponseHandoff(t *testing.T) {
+	mgr := stateCoordinator(t)
+
+	s, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{Title: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, status := range []api.SessionStatus{
 		api.StatusWaitingPermission,
 		api.StatusWaitingQuestion,
 		api.StatusWaitingPlanReview,
 	} {
-		s := &Session{State: &State{Status: status}}
+		s.Status = status
 		if err := s.startTurn(harness.Input{Compact: &api.CompactRequest{}}); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("status %s: compact error %v", status, err)
 		}

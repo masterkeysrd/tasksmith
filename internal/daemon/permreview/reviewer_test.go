@@ -397,7 +397,7 @@ func newTestService(
 		Permissions: sess,
 		Workspace:   ws,
 		Sandbox:     sbx,
-		Catalog:     func() *models.Catalog { return cat },
+		Catalog:     func() DecisionCatalog { return cat },
 		Gateway:     func() gateway.Gateway { return gw },
 		Metrics:     rec,
 	})
@@ -902,7 +902,7 @@ func TestReviewNoModelWarns(t *testing.T) {
 	svc := New(Deps{
 		Permissions: permissions.NewSession(api.ModeAuto, api.Permissions{}, nil),
 		Workspace:   ws,
-		Catalog:     func() *models.Catalog { return cat },
+		Catalog:     func() DecisionCatalog { return cat },
 		Gateway:     func() gateway.Gateway { return gw },
 	})
 

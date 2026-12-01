@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"iter"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -140,8 +142,12 @@ func TestManagerStartTurnAndCancel(t *testing.T) {
 func TestManagerConcurrentTurnRejection(t *testing.T) {
 	ctx := context.Background()
 	releaseTurn := make(chan struct{})
+	started := make(chan struct{})
+	notify := sync.OnceFunc(func() { close(started) })
 	prov := &fakeProvider{
 		handler: func(ctx context.Context, req *llm.Request) ([]string, string, error) {
+			notify()
+
 			select {
 			case <-releaseTurn:
 				return []string{"Done"}, uuid.NewString(), nil
@@ -166,7 +172,7 @@ func TestManagerConcurrentTurnRejection(t *testing.T) {
 	}
 
 	// Verify session is now Running
-	time.Sleep(10 * time.Millisecond)
+	<-started
 
 	got, err := mgr.Get(ctx, sess.ID)
 	if err != nil {
@@ -339,24 +345,29 @@ func TestManagerTurnErrorLogging(t *testing.T) {
 	}
 }
 
-func TestManagerCancelTurn(t *testing.T) {
-	ctx := context.Background()
-	hanging := make(chan struct{})
-	prov := &fakeProvider{
-		handler: func(ctx context.Context, _ *llm.Request) ([]string, string, error) {
-			select {
-			case <-hanging:
-				return []string{"Finished"}, uuid.NewString(), nil
-			case <-ctx.Done():
-				return nil, "", ctx.Err()
-			}
-		},
+type cancellationHarness struct {
+	stateHarness
+	started chan struct{}
+}
+
+func (h cancellationHarness) Stream(ctx context.Context, _ harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		close(h.started)
+		<-ctx.Done()
+		yield(nil, ctx.Err())
 	}
+}
 
-	_, _, _, _, mgr := setupTestEnv(t, prov)
-	defer closeTestResource(t, mgr)
+func TestManagerCancelTurn(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	mgr := stateCoordinator(t)
+	mgr.cfg.Harness = cancellationHarness{started: started}
 
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Cancel Test"})
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Cancel Test",
+		Config: api.SessionConfig{Model: "pool/free"},
+	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -366,7 +377,7 @@ func TestManagerCancelTurn(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 
-	time.Sleep(10 * time.Millisecond)
+	<-started
 
 	// Cancel the turn
 	cancelCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -375,8 +386,6 @@ func TestManagerCancelTurn(t *testing.T) {
 	if err := sess.Cancel(cancelCtx); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-
-	close(hanging)
 
 	got, err := mgr.Get(ctx, sess.ID)
 	if err != nil {

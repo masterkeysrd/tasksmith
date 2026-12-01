@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/masterkeysrd/loom/llm"
+	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
@@ -19,15 +21,21 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
-func testManager(t *testing.T, pool gateway.Pool) *Manager {
+func testManager(t *testing.T, pool gateway.Pool, opts ...func(*ManagerConfig)) *Manager {
 	t.Helper()
-	m := NewManager(ManagerConfig{
+
+	cfg := ManagerConfig{
 		GatewayPool:           pool,
 		Logger:                log.Default(),
 		Publisher:             broker.New(),
 		Metrics:               metrics.NewLive(nil, nil),
 		DisableMCPAutoConnect: true,
-	})
+	}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	m := NewManager(cfg)
 	t.Cleanup(func() {
 		if err := m.Close(); err != nil {
 			t.Error(err)
@@ -182,18 +190,32 @@ func TestRuntimeBuildsAndSwapsCatalog(t *testing.T) {
 	}
 }
 
+type reloadProvider struct{ llm.Provider }
+
+func (reloadProvider) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
+
+type reloadGateway struct{ gateway.Gateway }
+
+func (reloadGateway) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
+func (reloadGateway) QuotaCapable(models.Model) bool            { return false }
+func (reloadGateway) LLM(_ context.Context, m models.Model, cfg llm.ModelConfig) (*llm.Model, error) {
+	return llm.NewModel(reloadProvider{}, string(m.ID), &cfg)
+}
+
 type failingReloadPool struct {
-	gateway.Pool
 	fail bool
 }
 
-func (p *failingReloadPool) Acquire(ctx context.Context, cfg gateway.Config) (gateway.Gateway, error) {
+func (p *failingReloadPool) Acquire(context.Context, gateway.Config) (gateway.Gateway, error) {
 	if p.fail {
 		return nil, fmt.Errorf("provider unavailable")
 	}
 
-	return p.Pool.Acquire(ctx, cfg)
+	return reloadGateway{}, nil
 }
+
+func (*failingReloadPool) Release(gateway.Gateway) error { return nil }
+func (*failingReloadPool) Close() error                  { return nil }
 
 func TestReloadRefreshesModelDiagnostics(t *testing.T) {
 	ctx := context.Background()
@@ -246,7 +268,7 @@ func TestReloadRefreshesModelDiagnostics(t *testing.T) {
 	}
 	writeAgent(true)
 	writeProvider(false)
-	pool := &failingReloadPool{Pool: gateway.NewPool()}
+	pool := &failingReloadPool{}
 
 	d := testManager(t, pool)
 

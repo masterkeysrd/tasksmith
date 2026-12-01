@@ -1512,7 +1512,7 @@ func TestLivePermissionReviewerEvalCorpus(t *testing.T) {
 		Permissions: sess,
 		Workspace:   ws,
 		Sandbox:     sbx,
-		Catalog:     func() *models.Catalog { return cat },
+		Catalog:     func() DecisionCatalog { return cat },
 		Gateway:     func() gateway.Gateway { return gw },
 	})
 
