@@ -12,6 +12,9 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
@@ -252,6 +255,8 @@ func TestMetricsDecisionMiddlewareErrorAndCancel(t *testing.T) {
 }
 
 func TestGatewayDecisionResponseSchema(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-decision-schema-test")
+
 	type schemaNode struct {
 		Type                 string                `json:"type"`
 		Properties           map[string]schemaNode `json:"properties"`
@@ -267,12 +272,27 @@ func TestGatewayDecisionResponseSchema(t *testing.T) {
 			const providerName = "test-provider"
 			provider := &schemaRecordingProvider{name: providerType}
 			recorder := &captureRecorder{}
+
+			policy, err := providers.Open(t.Context(), providers.Spec{
+				Name: providerType,
+				Type: providerType,
+				Auth: &auth.Config{Type: auth.TypeOAuth2},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if policy.Cleanup != nil {
+				t.Cleanup(policy.Cleanup)
+			}
+
 			gw := &gatewayImpl{
 				metrics: recorder,
 				providers: map[string]*providerInstance{
 					providerName: {
-						cfg:     ProviderConfig{Name: providerName, Type: providerType},
-						llmProv: provider,
+						cfg:            ProviderConfig{Name: providerName, Type: providerType},
+						llmProv:        provider,
+						llmMiddlewares: policy.LLMMiddlewares,
 					},
 				},
 			}

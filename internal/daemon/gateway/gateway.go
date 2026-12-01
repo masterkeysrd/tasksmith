@@ -15,7 +15,6 @@ import (
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
@@ -345,17 +344,8 @@ func (g *gatewayImpl) LLM(ctx context.Context, m models.Model, cfg llm.ModelConf
 	model = model.WithProfile(&p)
 
 	model = model.WithMiddleware(errorEnrichingLLMMiddleware(g.quotaReaderFor(m), inst, g.authObserver))
-	if mw := openAIResponsesOptionsMiddleware(inst.openaiResponsesOpts); mw != nil {
+	for _, mw := range inst.llmMiddlewares {
 		model = model.WithMiddleware(mw)
-	}
-
-	switch inst.cfg.Type {
-	case "antigravity":
-		model = model.WithMiddleware(antigravitySessionMiddleware())
-	case "anthropic":
-		model = model.WithMiddleware(anthropicCachingMiddleware())
-	case "openai", providers.CodexName:
-		model = model.WithMiddleware(providers.OpenAIStrictResponseSchemaMiddleware())
 	}
 	model = model.WithMiddleware(llm.DeferredToolsMiddleware(nil), llm.InlineToolsMiddleware(nil))
 	model = model.WithMiddleware(metricsLLMMiddleware(m, g.metrics, inst.quotaBilled(m)))
@@ -465,15 +455,9 @@ func (g *gatewayImpl) wrapInitAuthError(inst *providerInstance) error {
 	return inst.authErr
 }
 
-func (inst *providerInstance) isSubscriptionCLI() bool {
-	return inst.cfg.Type == providers.ClaudeCodeName || inst.cfg.Type == providers.GitHubCopilotName
-}
-
 func (inst *providerInstance) catalogProfile(prof profile.Profile) profile.Profile {
-	if inst.isSubscriptionCLI() {
-		prof.Pricing = profile.Pricing{}
-		prof.Capabilities.Decision = false
-		prof.Capabilities.Embedding = false
+	if inst.sanitizeProfile != nil {
+		return inst.sanitizeProfile(prof)
 	}
 
 	return prof

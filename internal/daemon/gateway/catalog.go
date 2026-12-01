@@ -128,10 +128,10 @@ func (g *gatewayImpl) ListModels(ctx context.Context, provider string) ([]profil
 }
 
 func (inst *providerInstance) catalogProfiles(profiles []profile.Profile) []profile.Profile {
-	if inst.isSubscriptionCLI() {
+	if inst.sanitizeProfile != nil {
 		profiles = slices.Clone(profiles)
 		for i := range profiles {
-			profiles[i] = inst.catalogProfile(profiles[i])
+			profiles[i] = inst.sanitizeProfile(profiles[i])
 		}
 	}
 

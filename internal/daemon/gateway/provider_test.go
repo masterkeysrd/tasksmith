@@ -715,43 +715,6 @@ func TestAntigravityOAuthRefreshOutlivesInitContext(t *testing.T) {
 	}
 }
 
-func TestSplitGenAIEndpoint(t *testing.T) {
-	tests := []struct {
-		endpoint   string
-		wantBase   string
-		wantAPIVer string
-	}{
-		{endpoint: "", wantBase: "", wantAPIVer: ""},
-		{endpoint: "   ", wantBase: "", wantAPIVer: ""},
-		{
-			endpoint:   "https://generativelanguage.googleapis.com/v1beta",
-			wantBase:   "https://generativelanguage.googleapis.com",
-			wantAPIVer: "v1beta",
-		},
-		{
-			endpoint:   "https://generativelanguage.googleapis.com/v1beta/",
-			wantBase:   "https://generativelanguage.googleapis.com",
-			wantAPIVer: "v1beta",
-		},
-		{endpoint: "https://proxy.example.com/v1", wantBase: "https://proxy.example.com", wantAPIVer: "v1"},
-		{endpoint: "https://proxy.example.com/v1alpha", wantBase: "https://proxy.example.com", wantAPIVer: "v1alpha"},
-		{endpoint: "https://proxy.example.com", wantBase: "https://proxy.example.com", wantAPIVer: ""},
-		{endpoint: "https://proxy.example.com/relay", wantBase: "https://proxy.example.com/relay", wantAPIVer: ""},
-		// "rev1" ends in "v1" but is not a version segment.
-		{endpoint: "https://proxy.example.com/rev1", wantBase: "https://proxy.example.com/rev1", wantAPIVer: ""},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.endpoint, func(t *testing.T) {
-			base, apiVersion := splitGenAIEndpoint(tc.endpoint)
-			if base != tc.wantBase || apiVersion != tc.wantAPIVer {
-				t.Fatalf("splitGenAIEndpoint(%q) = (%q, %q), want (%q, %q)",
-					tc.endpoint, base, apiVersion, tc.wantBase, tc.wantAPIVer)
-			}
-		})
-	}
-}
-
 func TestInitProviderGenAIUsesCustomEndpoint(t *testing.T) {
 	ctx := context.Background()
 

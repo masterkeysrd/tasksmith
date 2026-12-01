@@ -142,27 +142,12 @@ func (a *Config) Scheme() Type {
 // transport deletes the header it produces, so it never leaves the process.
 const PlaceholderSDKCredential = "auth-none"
 
-// sdkAuthHeaders lists the authentication headers a provider SDK attaches on its
-// own, before the gateway transport runs.
-func sdkAuthHeaders(providerType string) []string {
-	switch providerType {
-	case "openai", "ollama", "typesafe", "antigravity":
-		return []string{"Authorization"}
-	case "anthropic":
-		return []string{"X-Api-Key", "Authorization"}
-	case "genai", "google-genai", "gemini":
-		return []string{"x-goog-api-key", "Authorization"}
-	default:
-		return nil
-	}
-}
-
 // redundantSDKAuthHeaders reports which SDK-native auth headers to strip from
 // every request. Because configured auth and custom headers are placed into the
 // transport header map, any SDK header not present in configured is dropped so
 // conflicting headers do not both reach upstream. Managed OAuth2 providers with
 // no custom header rely on the SDK's own token source and keep all SDK headers.
-func redundantSDKAuthHeaders(auth *Config, providerType string, configured map[string]string) []string {
+func redundantSDKAuthHeaders(auth *Config, sdkHeaders []string, configured map[string]string) []string {
 	if auth == nil {
 		return nil
 	}
@@ -176,7 +161,7 @@ func redundantSDKAuthHeaders(auth *Config, providerType string, configured map[s
 
 	var drop []string
 
-	for _, name := range sdkAuthHeaders(providerType) {
+	for _, name := range sdkHeaders {
 		if _, ok := configured[http.CanonicalHeaderKey(name)]; ok {
 			continue
 		}
@@ -194,7 +179,7 @@ func BuildHTTPTransport(
 	auth *Config,
 	token string,
 	customHeaders map[string]string,
-	providerType string,
+	sdkHeaders []string,
 ) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
@@ -220,7 +205,7 @@ func BuildHTTPTransport(
 		}
 	}
 
-	drop := redundantSDKAuthHeaders(auth, providerType, headers)
+	drop := redundantSDKAuthHeaders(auth, sdkHeaders, headers)
 
 	if len(headers) == 0 && len(drop) == 0 {
 		return base

@@ -1,25 +1,28 @@
-package auth
+package auth_test
 
 import (
 	"context"
 	"encoding/base64"
-	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	authpkg "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
 )
 
 // captureTransport runs one request through the gateway transport on top of a
 // server that records the headers it actually received.
 func captureTransport(
 	t *testing.T,
-	auth *Config,
+	auth *authpkg.Config,
 	token string,
 	custom map[string]string,
-	providerType string,
+	headerNames []string,
 ) http.Header {
 	t.Helper()
 
@@ -31,7 +34,7 @@ func captureTransport(
 	}))
 	t.Cleanup(srv.Close)
 
-	transport := BuildHTTPTransport(srv.Client().Transport, auth, token, custom, providerType)
+	transport := authpkg.BuildHTTPTransport(srv.Client().Transport, auth, token, custom, headerNames)
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
@@ -68,7 +71,13 @@ func TestProviderRedirectOrigins(t *testing.T) {
 	}))
 	defer origin.Close()
 	client := &http.Client{
-		Transport:     BuildHTTPTransport(nil, &Config{Type: TypeBearer}, "test", nil, "openai"),
+		Transport: authpkg.BuildHTTPTransport(
+			nil,
+			&authpkg.Config{Type: authpkg.TypeBearer},
+			"test",
+			nil,
+			[]string{"Authorization"},
+		),
 		CheckRedirect: netutils.CheckSameOriginRedirect,
 	}
 
@@ -99,11 +108,14 @@ func TestResolveCredentialNoneSkipsSources(t *testing.T) {
 		t.Fatalf("write token file: %v", err)
 	}
 
-	auth := &Config{Type: TypeNone, Token: &CredentialSource{Env: "GATEWAY_NONE_KEY", File: file}}
+	auth := &authpkg.Config{
+		Type:  authpkg.TypeNone,
+		Token: &authpkg.CredentialSource{Env: "GATEWAY_NONE_KEY", File: file},
+	}
 
-	token, err := ResolveCredential(auth, nil)
+	token, err := authpkg.ResolveCredential(auth, nil)
 	if err != nil {
-		t.Fatalf("ResolveCredential: %v", err)
+		t.Fatalf("authpkg.ResolveCredential: %v", err)
 	}
 
 	if token != "" {
@@ -127,12 +139,12 @@ func TestResolveCredentialExpandsHomePath(t *testing.T) {
 		t.Fatalf("write token: %v", err)
 	}
 
-	token, err := ResolveCredential(
-		&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/.config/tasksmith/token"}},
+	token, err := authpkg.ResolveCredential(
+		&authpkg.Config{Type: authpkg.TypeBearer, Token: &authpkg.CredentialSource{File: "~/.config/tasksmith/token"}},
 		nil,
 	)
 	if err != nil {
-		t.Fatalf("ResolveCredential: %v", err)
+		t.Fatalf("authpkg.ResolveCredential: %v", err)
 	}
 
 	if token != "tilde-token" {
@@ -141,8 +153,11 @@ func TestResolveCredentialExpandsHomePath(t *testing.T) {
 }
 
 func TestResolveCredentialMissingFile(t *testing.T) {
-	_, err := ResolveCredential(
-		&Config{Type: TypeBearer, Token: &CredentialSource{File: "~/definitely-not-here/token"}},
+	_, err := authpkg.ResolveCredential(
+		&authpkg.Config{
+			Type:  authpkg.TypeBearer,
+			Token: &authpkg.CredentialSource{File: "~/definitely-not-here/token"},
+		},
 		nil,
 	)
 	if err == nil {
@@ -162,26 +177,26 @@ func TestResolveCredentialBasicPasswordSource(t *testing.T) {
 		t.Fatalf("write pw: %v", err)
 	}
 
-	gotFile, err := ResolveCredential(&Config{
-		Type:     TypeBasic,
+	gotFile, err := authpkg.ResolveCredential(&authpkg.Config{
+		Type:     authpkg.TypeBasic,
 		Username: "alice",
-		Password: &CredentialSource{File: pwFile},
+		Password: &authpkg.CredentialSource{File: pwFile},
 	}, nil)
 	if err != nil {
-		t.Fatalf("ResolveCredential(basic file): %v", err)
+		t.Fatalf("authpkg.ResolveCredential(basic file): %v", err)
 	}
 
 	if gotFile != "alice:secret-from-file" {
 		t.Fatalf("got %q, want %q", gotFile, "alice:secret-from-file")
 	}
 
-	gotEnv, err := ResolveCredential(&Config{
-		Type:     TypeBasic,
+	gotEnv, err := authpkg.ResolveCredential(&authpkg.Config{
+		Type:     authpkg.TypeBasic,
 		Username: "alice",
-		Password: &CredentialSource{Env: "BASIC_PASS"},
+		Password: &authpkg.CredentialSource{Env: "BASIC_PASS"},
 	}, map[string]string{"BASIC_PASS": "env-pass"})
 	if err != nil {
-		t.Fatalf("ResolveCredential(basic env): %v", err)
+		t.Fatalf("authpkg.ResolveCredential(basic env): %v", err)
 	}
 
 	if gotEnv != "alice:env-pass" {
@@ -192,63 +207,63 @@ func TestResolveCredentialBasicPasswordSource(t *testing.T) {
 func TestTransportAuthSchemes(t *testing.T) {
 	tests := []struct {
 		name       string
-		auth       *Config
+		auth       *authpkg.Config
 		token      string
 		wantHeader string
 		wantValue  string
 	}{
 		{
 			name:       "omitted type defaults to bearer authorization",
-			auth:       &Config{},
+			auth:       &authpkg.Config{},
 			token:      "tok",
 			wantHeader: "Authorization",
 			wantValue:  "Bearer tok",
 		},
 		{
 			name:       "bearer",
-			auth:       &Config{Type: TypeBearer},
+			auth:       &authpkg.Config{Type: authpkg.TypeBearer},
 			token:      "tok",
 			wantHeader: "Authorization",
 			wantValue:  "Bearer tok",
 		},
 		{
 			name:       "bearer with custom header",
-			auth:       &Config{Type: TypeBearer, Header: "Proxy-Authorization"},
+			auth:       &authpkg.Config{Type: authpkg.TypeBearer, Header: "Proxy-Authorization"},
 			token:      "tok",
 			wantHeader: "Proxy-Authorization",
 			wantValue:  "Bearer tok",
 		},
 		{
 			name:       "api-key sends raw token",
-			auth:       &Config{Type: TypeAPIKey},
+			auth:       &authpkg.Config{Type: authpkg.TypeAPIKey},
 			token:      "tok",
 			wantHeader: "Authorization",
 			wantValue:  "tok",
 		},
 		{
 			name:       "api-key with custom header",
-			auth:       &Config{Type: TypeAPIKey, Header: "X-Api-Key"},
+			auth:       &authpkg.Config{Type: authpkg.TypeAPIKey, Header: "X-Api-Key"},
 			token:      "tok",
 			wantHeader: "X-Api-Key",
 			wantValue:  "tok",
 		},
 		{
 			name:       "basic encodes credentials",
-			auth:       &Config{Type: TypeBasic},
+			auth:       &authpkg.Config{Type: authpkg.TypeBasic},
 			token:      "user:pass",
 			wantHeader: "Authorization",
 			wantValue:  "Basic " + base64.StdEncoding.EncodeToString([]byte("user:pass")),
 		},
 		{
 			name:       "uppercase scheme is normalized",
-			auth:       &Config{Type: "  BEARER "},
+			auth:       &authpkg.Config{Type: "  BEARER "},
 			token:      "tok",
 			wantHeader: "Authorization",
 			wantValue:  "Bearer tok",
 		},
 		{
 			name:       "oauth2 with explicit token defaults to bearer authorization",
-			auth:       &Config{Type: TypeOAuth2},
+			auth:       &authpkg.Config{Type: authpkg.TypeOAuth2},
 			token:      "tok",
 			wantHeader: "Authorization",
 			wantValue:  "Bearer tok",
@@ -257,7 +272,7 @@ func TestTransportAuthSchemes(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := captureTransport(t, tc.auth, tc.token, nil, "openai")
+			got := captureTransport(t, tc.auth, tc.token, nil, []string{"Authorization"})
 			if v := got.Get(tc.wantHeader); v != tc.wantValue {
 				t.Fatalf("header %s = %q, want %q", tc.wantHeader, v, tc.wantValue)
 			}
@@ -266,7 +281,7 @@ func TestTransportAuthSchemes(t *testing.T) {
 }
 
 func TestTransportNoneSendsNoAuth(t *testing.T) {
-	got := captureTransport(t, &Config{Type: TypeNone}, "ignored", nil, "openai")
+	got := captureTransport(t, &authpkg.Config{Type: authpkg.TypeNone}, "ignored", nil, []string{"Authorization"})
 	if v := got.Get("Authorization"); v != "" {
 		t.Fatalf("expected no Authorization header, got %q", v)
 	}
@@ -284,7 +299,13 @@ func TestTransportOverridesSDKAuthHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	transport := BuildHTTPTransport(srv.Client().Transport, &Config{Type: TypeBasic}, "user:pass", nil, "openai")
+	transport := authpkg.BuildHTTPTransport(
+		srv.Client().Transport,
+		&authpkg.Config{Type: authpkg.TypeBasic},
+		"user:pass",
+		nil,
+		[]string{"Authorization"},
+	)
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 	if err != nil {
@@ -302,46 +323,46 @@ func TestTransportOverridesSDKAuthHeader(t *testing.T) {
 
 func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 	tests := []struct {
-		name         string
-		auth         *Config
-		emptyToken   bool
-		providerType string
-		sdkHeaders   map[string]string
-		wantKept     []string
-		wantDropped  []string
+		name        string
+		auth        *authpkg.Config
+		emptyToken  bool
+		headerNames []string
+		sdkHeaders  map[string]string
+		wantKept    []string
+		wantDropped []string
 	}{
 		{
-			name:         "api-key keeps configured vendor header and drops conflicting SDK header",
-			auth:         &Config{Type: TypeAPIKey, Header: "X-Api-Key"},
-			providerType: "anthropic",
-			sdkHeaders:   map[string]string{"X-Api-Key": "tok", "Authorization": "Bearer stale"},
-			wantKept:     []string{"X-Api-Key"},
-			wantDropped:  []string{"Authorization"},
+			name:        "api-key keeps configured vendor header and drops conflicting SDK header",
+			auth:        &authpkg.Config{Type: authpkg.TypeAPIKey, Header: "X-Api-Key"},
+			headerNames: []string{"X-Api-Key", "Authorization"},
+			sdkHeaders:  map[string]string{"X-Api-Key": "tok", "Authorization": "Bearer stale"},
+			wantKept:    []string{"X-Api-Key"},
+			wantDropped: []string{"Authorization"},
 		},
 		{
-			name:         "custom header removes vendor credential header",
-			auth:         &Config{Type: TypeBearer, Header: "X-Auth"},
-			providerType: "anthropic",
-			sdkHeaders:   map[string]string{"X-Api-Key": "tok", "Authorization": "Bearer stale"},
-			wantKept:     nil,
-			wantDropped:  []string{"X-Api-Key"},
+			name:        "custom header removes vendor credential header",
+			auth:        &authpkg.Config{Type: authpkg.TypeBearer, Header: "X-Auth"},
+			headerNames: []string{"X-Api-Key", "Authorization"},
+			sdkHeaders:  map[string]string{"X-Api-Key": "tok", "Authorization": "Bearer stale"},
+			wantKept:    nil,
+			wantDropped: []string{"X-Api-Key"},
 		},
 		{
-			name:         "none removes the google key header",
-			auth:         &Config{Type: TypeNone},
-			providerType: "google-genai",
-			sdkHeaders:   map[string]string{"x-goog-api-key": "auth-none"},
-			wantKept:     nil,
-			wantDropped:  []string{"x-goog-api-key"},
+			name:        "none removes the google key header",
+			auth:        &authpkg.Config{Type: authpkg.TypeNone},
+			headerNames: []string{"x-goog-api-key", "Authorization"},
+			sdkHeaders:  map[string]string{"x-goog-api-key": "auth-none"},
+			wantKept:    nil,
+			wantDropped: []string{"x-goog-api-key"},
 		},
 		{
-			name:         "oauth2 keeps sdk bearer authorization header",
-			auth:         &Config{Type: TypeOAuth2},
-			emptyToken:   true,
-			providerType: "antigravity",
-			sdkHeaders:   map[string]string{"Authorization": "Bearer dynamic-oauth-token"},
-			wantKept:     []string{"Authorization"},
-			wantDropped:  nil,
+			name:        "oauth2 keeps sdk bearer authorization header",
+			auth:        &authpkg.Config{Type: authpkg.TypeOAuth2},
+			emptyToken:  true,
+			headerNames: []string{"Authorization"},
+			sdkHeaders:  map[string]string{"Authorization": "Bearer dynamic-oauth-token"},
+			wantKept:    []string{"Authorization"},
+			wantDropped: nil,
 		},
 	}
 
@@ -360,7 +381,7 @@ func TestTransportDropsRedundantSDKHeaders(t *testing.T) {
 			if tc.emptyToken {
 				token = ""
 			}
-			transport := BuildHTTPTransport(srv.Client().Transport, tc.auth, token, nil, tc.providerType)
+			transport := authpkg.BuildHTTPTransport(srv.Client().Transport, tc.auth, token, nil, tc.headerNames)
 
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
 			if err != nil {

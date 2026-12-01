@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/masterkeysrd/loom/llm"
 	loomcodex "github.com/masterkeysrd/loom/providers/codex"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -105,15 +106,15 @@ func (d *codexDriver) hostID() (string, error) {
 	return id, nil
 }
 
-// CodexProvider wraps a Loom Codex client together with its cloned HTTP
+// codexProvider wraps a Loom Codex client together with its cloned HTTP
 // transport so closing the provider releases idle connections.
-type CodexProvider struct {
+type codexProvider struct {
 	*loomcodex.Provider
 	transport *http.Transport
 }
 
 // Close releases idle connections on the provider's cloned HTTP transport.
-func (p *CodexProvider) Close() error {
+func (p *codexProvider) Close() error {
 	if p != nil && p.transport != nil {
 		p.transport.CloseIdleConnections()
 	}
@@ -121,8 +122,8 @@ func (p *CodexProvider) Close() error {
 	return nil
 }
 
-// NewCodex builds a Loom client using the active ChatGPT registration.
-func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*CodexProvider, error) {
+// newCodex builds a Loom client using the active ChatGPT registration.
+func newCodex(name string, credentials *auth.Config, hasOverrides bool) (*codexProvider, error) {
 	if err := requireBrowserOAuth(CodexName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
@@ -142,7 +143,7 @@ func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*CodexP
 
 	owned, _ := base.(*http.Transport)
 
-	return &CodexProvider{
+	return &codexProvider{
 		Provider:  provider,
 		transport: owned,
 	}, nil
@@ -158,4 +159,18 @@ func codexBaseTransport(base http.RoundTripper) http.RoundTripper {
 	}
 
 	return base
+}
+
+func openCodex(_ context.Context, spec Spec) (*Instance, error) {
+	inst := &Instance{
+		CredRevision:   auth.CredentialRevision(spec.Type, spec.Name),
+		LLMMiddlewares: []llm.Middleware{openAIStrictResponseSchemaMiddleware()},
+	}
+
+	client, err := newCodex(spec.Name, spec.Auth, spec.hasOverrides())
+	if client != nil {
+		inst.Cleanup = func() { _ = client.Close() }
+	}
+
+	return inst.finishBrowser(spec, client, err)
 }

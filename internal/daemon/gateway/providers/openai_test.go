@@ -42,7 +42,7 @@ func TestOpenAIStrictResponseSchemaMiddleware(t *testing.T) {
 	}
 	req := &llm.Request{Model: "test-model", ResponseSchema: schema}
 
-	stream := OpenAIStrictResponseSchemaMiddleware()(
+	stream := openAIStrictResponseSchemaMiddleware()(
 		func(_ context.Context, got *llm.Request) (llm.StreamResponse, error) {
 			if got == req || got.ResponseSchema == schema || got.Model != req.Model {
 				t.Fatal("expected a cloned request and schema with the original model")
@@ -107,7 +107,7 @@ func TestOpenAIStrictResponseSchemaMiddleware(t *testing.T) {
 
 func TestOpenAIStrictResponseSchemaMiddlewarePassThrough(t *testing.T) {
 	for _, req := range []*llm.Request{nil, {Model: "test-model"}} {
-		stream := OpenAIStrictResponseSchemaMiddleware()(
+		stream := openAIStrictResponseSchemaMiddleware()(
 			func(_ context.Context, got *llm.Request) (llm.StreamResponse, error) {
 				if got != req {
 					t.Fatal("request without a response schema should pass through unchanged")

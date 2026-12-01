@@ -5,18 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/env"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	providerauth "github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -134,38 +132,8 @@ func (d *Daemon) VerifyProvider(
 	}
 
 	if provName == "ollama" {
-		endpoint := req.Endpoint
-		if endpoint == "" {
-			endpoint = "http://localhost:11434"
-		}
-
-		u, err := url.Parse(endpoint)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
-			return &api.VerifyProviderResponse{ErrorMessage: "invalid Ollama endpoint"}, nil
-		}
-		u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
-
-		probe, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath("/api/tags").String(), nil)
-		if err != nil {
-			return &api.VerifyProviderResponse{ErrorMessage: "invalid Ollama request"}, nil
-		}
-
-		client := &http.Client{
-			Timeout:       3 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-
-		resp, err := client.Do(probe)
-		if err != nil {
-			return &api.VerifyProviderResponse{
-				Valid:        false,
-				ErrorMessage: fmt.Sprintf("failed to reach Ollama at %s: %v", endpoint, err),
-			}, nil
-		}
-
-		_ = resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return &api.VerifyProviderResponse{ErrorMessage: "Ollama probe returned " + resp.Status}, nil
+		if err := providers.ProbeOllama(ctx, req.Endpoint); err != nil {
+			return &api.VerifyProviderResponse{ErrorMessage: err.Error()}, nil
 		}
 
 		return &api.VerifyProviderResponse{

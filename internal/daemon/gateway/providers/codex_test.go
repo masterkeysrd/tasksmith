@@ -169,9 +169,9 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prov, err := NewCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
+	prov, err := newCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
 	if err != nil {
-		t.Fatalf("NewCodex: %v", err)
+		t.Fatalf("newCodex: %v", err)
 	}
 	defer func() { _ = prov.Close() }()
 
@@ -215,9 +215,9 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prov2, err := NewCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
+	prov2, err := newCodex(CodexName, &auth.Config{Type: auth.TypeOAuth2}, false)
 	if err != nil {
-		t.Fatalf("NewCodex 2: %v", err)
+		t.Fatalf("newCodex 2: %v", err)
 	}
 	defer func() { _ = prov2.Close() }()
 

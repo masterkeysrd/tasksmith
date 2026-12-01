@@ -41,7 +41,7 @@ func init() {
 	auth.RegisterBrowserOAuthDriver(GitHubCopilotName, copilotOAuth)
 }
 
-func NewCopilot(name string, credentials *auth.Config, hasOverrides bool) (*loomcopilot.Provider, error) {
+func newCopilot(name string, credentials *auth.Config, hasOverrides bool) (*loomcopilot.Provider, error) {
 	if err := requireBrowserOAuth(GitHubCopilotName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
@@ -191,4 +191,14 @@ func validCopilotAccountHost(host string) bool {
 
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil &&
 		(u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == ""
+}
+
+func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
+	inst := &Instance{
+		CredRevision:    auth.CredentialRevision(spec.Type, spec.Name),
+		SanitizeProfile: subscriptionProfile,
+	}
+	client, err := newCopilot(spec.Name, spec.Auth, spec.hasOverrides())
+
+	return inst.finishBrowser(spec, client, err)
 }

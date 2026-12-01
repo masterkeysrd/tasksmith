@@ -72,13 +72,13 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 			invalid := cfg
 
 			invalid.Endpoint = "custom"
-			if inst, err := initProvider(ctx, invalid, nil); err != nil || !errors.Is(inst.authErr, ErrInvalidConfig) {
+			if inst, err := initProvider(ctx, invalid, nil); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("endpoint override: inst=%+v, err=%v", inst, err)
 			}
 			invalid = cfg
 
 			invalid.Auth = &auth.Config{Type: auth.TypeOAuth2, Token: &auth.CredentialSource{Env: "FIXTURE_TOKEN"}}
-			if inst, err := initProvider(ctx, invalid, nil); err != nil || !errors.Is(inst.authErr, ErrInvalidConfig) {
+			if inst, err := initProvider(ctx, invalid, nil); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("credential override: inst=%+v, err=%v", inst, err)
 			}
 
@@ -240,6 +240,8 @@ func TestSubscriptionGatewayProviders(t *testing.T) {
 }
 
 func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-subscription-profiles-test")
+
 	pricing := profile.Pricing{
 		Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, Reasoning: 5,
 		TieredLimits: []profile.TierPricing{{Label: "Fixture Tier", Input: 6, Output: 7}},
@@ -292,7 +294,21 @@ func TestSubscriptionGatewayNormalizesProfiles(t *testing.T) {
 					newProfile("another", "Another Model"),
 				},
 			}
+
+			policy, err := providers.Open(t.Context(), providers.Spec{
+				Name: tc.providerType,
+				Type: tc.providerType,
+				Auth: &auth.Config{Type: auth.TypeOAuth2},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if policy.Cleanup != nil {
+				t.Cleanup(policy.Cleanup)
+			}
 			inst := &providerInstance{
+				sanitizeProfile:  policy.SanitizeProfile,
 				cfg:              ProviderConfig{Name: tc.name, Type: tc.providerType},
 				llmProv:          live,
 				profileDiscovery: &profileDiscovery{lister: live},

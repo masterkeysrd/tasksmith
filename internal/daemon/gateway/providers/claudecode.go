@@ -32,7 +32,7 @@ func init() {
 	auth.RegisterBrowserOAuthDriver(ClaudeCodeName, claudeCodeOAuth)
 }
 
-func NewClaudeCode(name string, credentials *auth.Config, hasOverrides bool) (*loomclaudecode.Provider, error) {
+func newClaudeCode(name string, credentials *auth.Config, hasOverrides bool) (*loomclaudecode.Provider, error) {
 	if err := requireBrowserOAuth(ClaudeCodeName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
@@ -143,4 +143,14 @@ func parseClaudeAuthStatus(output []byte, signedOutExit bool) (claudeAuthStatus,
 	}
 
 	return status, nil
+}
+
+func openClaudeCode(_ context.Context, spec Spec) (*Instance, error) {
+	inst := &Instance{
+		CredRevision:    auth.CredentialRevision(spec.Type, spec.Name),
+		SanitizeProfile: subscriptionProfile,
+	}
+	client, err := newClaudeCode(spec.Name, spec.Auth, spec.hasOverrides())
+
+	return inst.finishBrowser(spec, client, err)
 }
