@@ -13,6 +13,123 @@ type browserTestTokenSource func() (*oauth2.Token, error)
 
 func (f browserTestTokenSource) Token() (*oauth2.Token, error) { return f() }
 
+func TestBrowserSessionReloadsExternalRotation(t *testing.T) {
+	testutils.SetupXDG(t, "browser-rotation")
+
+	built := 0
+	factory := func(_ context.Context, account *string, _ func(string) error) (oauth2.TokenSource, error) {
+		built++
+
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: *account}), nil
+	}
+	name := func(s string) string { return s }
+	store := NewBrowserSessionStore("test", name, factory)
+	external := NewBrowserSessionStore("test", name, factory)
+
+	if err := external.Save("first"); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := store.TokenSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := external.Save("second"); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		token, err := source.Token()
+		if err != nil || token.AccessToken != "second" {
+			t.Fatalf("rotated token: %v, %v", token, err)
+		}
+	}
+
+	if built != 2 {
+		t.Fatalf("built %d sources, want 2", built)
+	}
+
+	if _, err := external.Logout(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := source.Token(); !errors.Is(err, ErrMissingCredential) {
+		t.Fatalf("external logout: %v", err)
+	}
+}
+
+func TestForceRefreshUsesExternalToken(t *testing.T) {
+	testutils.SetupXDG(t, "browser-refresh")
+
+	name := func(s string) string { return s }
+	factory := func(_ context.Context, account *string, _ func(string) error) (oauth2.TokenSource, error) {
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: *account}), nil
+	}
+	store := NewBrowserSessionStore("test", name, factory, WithBrowserSessionExpire(func(*string) {
+		t.Fatal("unexpected forced expiry")
+	}))
+	peer := NewBrowserSessionStore(
+		"test",
+		name,
+		func(_ context.Context, account *string, save func(string) error) (oauth2.TokenSource, error) {
+			return browserTestTokenSource(func() (*oauth2.Token, error) {
+				if *account == "expired" {
+					*account = "refreshed"
+					if err := save(*account); err != nil {
+						return nil, err
+					}
+				}
+
+				return &oauth2.Token{AccessToken: *account}, nil
+			}), nil
+		},
+		WithBrowserSessionExpire(func(account *string) {
+			*account = "expired"
+		}),
+	)
+
+	if err := store.Save("initial"); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := store.TokenSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	initial, err := source.Token()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := peer.Save("replacement"); err != nil {
+		t.Fatal(err)
+	}
+
+	replacement, err := source.ForceRefresh(t.Context(), initial.AccessToken)
+	if err != nil || replacement.AccessToken != "replacement" {
+		t.Fatalf("after external Save: %v, %v", replacement, err)
+	}
+
+	peerSource, err := peer.TokenSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if peerRefreshed, err := peerSource.ForceRefresh(
+		t.Context(),
+		replacement.AccessToken,
+	); err != nil || peerRefreshed.AccessToken != "refreshed" {
+		t.Fatalf("peer ForceRefresh: %v, %v", peerRefreshed, err)
+	}
+
+	refreshed, err := source.ForceRefresh(t.Context(), replacement.AccessToken)
+	if err != nil || refreshed.AccessToken != "refreshed" {
+		t.Fatalf("after peer refresh: %v, %v", refreshed, err)
+	}
+}
+
 func TestBrowserSessionSharesRefreshAndRevokesOldSources(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-browser-session-test")
 
@@ -69,6 +186,10 @@ func TestBrowserSessionSharesRefreshAndRevokesOldSources(t *testing.T) {
 		t.Fatalf("old source after reauthorization: %v", err)
 	}
 
+	if _, err := first.ForceRefresh(t.Context(), savedAccount); !errors.Is(err, ErrMissingCredential) {
+		t.Fatalf("old source refresh after reauthorization: %v", err)
+	}
+
 	replacement, err := store.TokenSource()
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +197,10 @@ func TestBrowserSessionSharesRefreshAndRevokesOldSources(t *testing.T) {
 
 	if deleted, err := store.Logout(); err != nil || !deleted {
 		t.Fatalf("logout returned %v, %v", deleted, err)
+	}
+
+	if _, err := replacement.ForceRefresh(t.Context(), "replacement"); !errors.Is(err, ErrMissingCredential) {
+		t.Fatalf("replacement source refresh after sign-out: %v", err)
 	}
 
 	if _, err := replacement.Token(); !errors.Is(err, ErrMissingCredential) {

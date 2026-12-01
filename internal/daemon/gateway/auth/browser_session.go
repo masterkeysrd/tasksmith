@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 )
 
 type browserRegistration[C any] struct {
+	digest   [sha256.Size]byte
 	Revision string `json:"revision"`
 	Account  C      `json:"account"`
 }
@@ -84,6 +86,10 @@ func (s *BrowserSessionStore[C]) path() (string, error) {
 }
 
 func (s *BrowserSessionStore[C]) load() (string, browserRegistration[C], error) {
+	return s.loadCached(nil)
+}
+
+func (s *BrowserSessionStore[C]) loadCached(cached *browserRegistration[C]) (string, browserRegistration[C], error) {
 	var record browserRegistration[C]
 
 	path, err := s.path()
@@ -94,6 +100,11 @@ func (s *BrowserSessionStore[C]) load() (string, browserRegistration[C], error) 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return path, record, err
+	}
+
+	record.digest = sha256.Sum256(data)
+	if cached != nil && cached.digest == record.digest {
+		return path, *cached, nil
 	}
 
 	if err := json.Unmarshal(data, &record); err != nil {
@@ -128,7 +139,7 @@ func (s *BrowserSessionStore[C]) Save(account C) error {
 	}
 
 	record := browserRegistration[C]{Revision: uuid.NewString(), Account: account}
-	if err := writeBrowserRegistration(path, record); err != nil {
+	if err := writeBrowserRegistration(path, &record); err != nil {
 		return err
 	}
 	s.active = nil
@@ -136,7 +147,7 @@ func (s *BrowserSessionStore[C]) Save(account C) error {
 	return nil
 }
 
-func writeBrowserRegistration[C any](path string, record browserRegistration[C]) error {
+func writeBrowserRegistration[C any](path string, record *browserRegistration[C]) error {
 	data, err := json.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("encode browser registration: %w", err)
@@ -145,6 +156,8 @@ func writeBrowserRegistration[C any](path string, record browserRegistration[C])
 	if err := fsutils.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("save browser registration: %w", err)
 	}
+
+	record.digest = sha256.Sum256(data)
 
 	return nil
 }
@@ -202,24 +215,42 @@ func (s *BrowserSessionStore[C]) TokenSource() (RefreshableTokenSource, error) {
 		return nil, err
 	}
 
-	if active := s.active; active != nil && active.path == path && active.revision == record.Revision {
-		return active, nil
+	session := s.active
+	if session == nil || session.path != path {
+		session = &browserSession[C]{store: s, path: path}
 	}
 
+	if err := session.reloadLocked(record); err != nil {
+		return nil, err
+	}
+
+	s.active = session
+
+	return session, nil
+}
+
+func (session *browserSession[C]) reloadLocked(record browserRegistration[C]) error {
+	if session.record != nil && session.record.digest == record.digest {
+		return nil
+	}
+
+	s := session.store
 	// Refresh is shared, so its HTTP deadline is independent of any inference
 	// request or gateway lifetime.
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, browserRefreshHTTPClient())
 
 	source, err := s.newSource(ctx, &record.Account, func(account C) error {
 		record.Account = account
-		return writeBrowserRegistration(path, record)
+		return writeBrowserRegistration(session.path, &record)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("load browser registration for %s: %w", s.provider, err)
+		return fmt.Errorf("load browser registration for %s: %w", s.provider, err)
 	}
-	s.active = &browserSession[C]{store: s, path: path, revision: record.Revision, source: source}
+	session.record = &record
+	session.source = source
+	session.lastAccessToken = ""
 
-	return s.active, nil
+	return nil
 }
 
 // IsExpired reports whether stored credentials on disk are statically expired
@@ -256,11 +287,31 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 		return nil, err
 	}
 
-	if session != s.active || session.path != path || session.revision != record.Revision {
+	if session != s.active || session.path != path {
 		return nil, s.signInRequired()
 	}
 
-	if failedAccessToken != "" && session.lastAccessToken != "" && session.lastAccessToken != failedAccessToken {
+	if session.record == nil || session.record.digest != record.digest {
+		if err := session.reloadLocked(record); err != nil {
+			return nil, err
+		}
+
+		tok, err := session.tokenLocked()
+		if err != nil {
+			return nil, err
+		}
+
+		if failedAccessToken != "" &&
+			tok != nil &&
+			tok.AccessToken != "" &&
+			tok.AccessToken != failedAccessToken {
+			return tok, nil
+		}
+
+		record = *session.record
+	} else if failedAccessToken != "" &&
+		session.lastAccessToken != "" &&
+		session.lastAccessToken != failedAccessToken {
 		return session.tokenLocked()
 	}
 
@@ -275,7 +326,7 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 
 	source, err := s.newSource(refreshCtx, &expired, func(account C) error {
 		record.Account = account
-		return writeBrowserRegistration(path, record)
+		return writeBrowserRegistration(session.path, &record)
 	})
 	if err != nil {
 		return nil, err
@@ -285,6 +336,8 @@ func (session *browserSession[C]) ForceRefresh(ctx context.Context, failedAccess
 	if err != nil {
 		return nil, err
 	}
+
+	session.record = &record
 
 	session.source = source
 	if tok != nil {
@@ -310,7 +363,7 @@ func browserRefreshHTTPClient() *http.Client {
 type browserSession[C any] struct {
 	store           *BrowserSessionStore[C]
 	path            string
-	revision        string
+	record          *browserRegistration[C]
 	source          oauth2.TokenSource
 	lastAccessToken string
 }
@@ -321,6 +374,23 @@ func (s *browserSession[C]) Token() (*oauth2.Token, error) {
 
 	if s.store.active != s {
 		return nil, s.store.signInRequired()
+	}
+
+	path, record, err := s.store.loadCached(s.record)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, s.store.signInRequired()
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if path != s.path {
+		return nil, s.store.signInRequired()
+	}
+
+	if err := s.reloadLocked(record); err != nil {
+		return nil, err
 	}
 
 	return s.tokenLocked()
