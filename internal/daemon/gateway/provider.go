@@ -329,7 +329,11 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 			} else {
 				inst.authErr = fmt.Errorf("%w: provider %q requires OAuth login", ErrMissingCredential, cfg.Name)
 			}
-			inst.warning = fmt.Sprintf("provider %q: authentication required (run /setup to log in)", cfg.Name)
+			inst.warning = fmt.Sprintf(
+				"provider %q: authentication required (run /login %s to sign in)",
+				cfg.Name,
+				cfg.Name,
+			)
 		}
 
 		agCfg, err := parseAntigravityConfig(cfg.Name, cfg.Config, cfg.Headers)

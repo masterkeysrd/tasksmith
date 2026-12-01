@@ -80,21 +80,111 @@ func containsSensitiveHeaderValue(value string, headers http.Header) bool {
 	return false
 }
 
-func sdkValue[T error, P interface {
-	*T
-	error
-}](err error) (T, bool) {
-	if v, ok := errors.AsType[T](err); ok {
-		return v, true
+type UpstreamError struct {
+	Provider     string
+	StatusCode   int
+	AuthRejected bool
+	RateLimited  bool
+}
+
+type sdkError struct {
+	UpstreamError
+	code, kind, param, message string
+	request                    *http.Request
+}
+
+func InspectError(err error) (UpstreamError, bool) {
+	d, ok := extractError(err)
+
+	return d.UpstreamError, ok
+}
+
+func extractError(err error) (sdkError, bool) {
+	var d sdkError
+
+	for err != nil {
+		switch e := err.(type) {
+		case *openai.Error:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			d.Provider, d.StatusCode, d.request = "OpenAI", e.StatusCode, e.Request
+			d.code, d.kind, d.param, d.message = e.Code, e.Type, e.Param, e.Message
+		case *anthropic.Error:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			d.Provider, d.StatusCode, d.request = "Anthropic", e.StatusCode, e.Request
+
+			var payload struct {
+				Error   struct{ Message string }
+				Message string
+			}
+			if json.Unmarshal([]byte(e.RawJSON()), &payload) == nil {
+				d.kind, d.message = string(e.Type()), payload.Error.Message
+				if d.message == "" {
+					d.message = payload.Message
+				}
+			}
+		case *genai.APIError:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			err = *e
+
+			continue
+		case genai.APIError:
+			d.Provider, d.StatusCode = "Gemini", e.Code
+			if !strings.HasPrefix(e.Status, strconv.Itoa(e.Code)) {
+				d.kind, d.message = e.Status, e.Message
+			}
+		case *ollama.StatusError:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			err = *e
+
+			continue
+		case ollama.StatusError:
+			d.Provider, d.StatusCode = "Ollama", e.StatusCode
+		case *ollama.AuthorizationError:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			err = *e
+
+			continue
+		case ollama.AuthorizationError:
+			d.Provider, d.StatusCode = "Ollama", e.StatusCode
+			d.AuthRejected = true
+
+			return d, true
+		case interface{ Unwrap() []error }:
+			for _, child := range e.Unwrap() {
+				if found, ok := extractError(child); ok {
+					return found, true
+				}
+			}
+
+			return sdkError{}, false
+		default:
+			err = errors.Unwrap(err)
+
+			continue
+		}
+
+		d.AuthRejected = d.StatusCode == http.StatusUnauthorized
+		d.RateLimited = d.StatusCode == http.StatusTooManyRequests
+
+		return d, true
 	}
 
-	if ptr, ok := errors.AsType[P](err); ok && ptr != nil {
-		return *ptr, true
-	}
-
-	var zero T
-
-	return zero, false
+	return sdkError{}, false
 }
 
 // FormatError unwraps known upstream provider SDK error types into a
@@ -109,82 +199,12 @@ func FormatError(err error) error {
 		return err
 	}
 
-	var (
-		provider, code, kind, param, message string
-		status                               int
-		request                              *http.Request
-	)
-
-	switch {
-	case func() bool {
-		e, ok := errors.AsType[*openai.Error](err)
-		if !ok || e == nil {
-			return false
-		}
-
-		provider, status, request = "OpenAI", e.StatusCode, e.Request
-		code, kind, param, message = e.Code, e.Type, e.Param, e.Message
-
-		return true
-	}():
-	case func() bool {
-		e, ok := errors.AsType[*anthropic.Error](err)
-		if !ok || e == nil {
-			return false
-		}
-
-		provider, status, request = "Anthropic", e.StatusCode, e.Request
-
-		var payload struct {
-			Error   struct{ Message string }
-			Message string
-		}
-		if json.Unmarshal([]byte(e.RawJSON()), &payload) == nil {
-			kind, message = string(e.Type()), payload.Error.Message
-			if message == "" {
-				message = payload.Message
-			}
-		}
-
-		return true
-	}():
-	case func() bool {
-		e, ok := sdkValue[genai.APIError](err)
-		if !ok {
-			return false
-		}
-
-		provider, status = "Gemini", e.Code
-		if !strings.HasPrefix(e.Status, strconv.Itoa(e.Code)) {
-			kind, message = e.Status, e.Message
-		}
-
-		return true
-	}():
-	case func() bool {
-		e, ok := sdkValue[ollama.StatusError](err)
-		if !ok {
-			return false
-		}
-
-		provider, status = "Ollama", e.StatusCode
-
-		return true
-	}():
-	case func() bool {
-		e, ok := sdkValue[ollama.AuthorizationError](err)
-		if !ok {
-			return false
-		}
-
-		provider, status = "Ollama", e.StatusCode
-
-		return true
-	}():
-	default:
+	d, ok := extractError(err)
+	if !ok {
 		return err
 	}
 
+	provider, status := d.Provider, d.StatusCode
 	header := fmt.Sprintf("%s API error", provider)
 
 	if status > 0 {
@@ -198,12 +218,12 @@ func FormatError(err error) error {
 	parts := []string{header}
 
 	for _, field := range [][2]string{
-		{"code", code},
-		{"type", kind},
-		{"param", param},
-		{"message", message},
+		{"code", d.code},
+		{"type", d.kind},
+		{"param", d.param},
+		{"message", d.message},
 	} {
-		if text := safeDetail(field[1], request); text != "" {
+		if text := safeDetail(field[1], d.request); text != "" {
 			parts = append(parts, field[0]+": "+text)
 		}
 	}

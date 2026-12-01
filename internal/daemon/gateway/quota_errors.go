@@ -2,16 +2,12 @@ package gateway
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/openai/openai-go/v3"
-
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
@@ -46,13 +42,7 @@ func IsRateLimited(err error) bool {
 		return false
 	}
 
-	var openaiErr *openai.Error
-	if errors.As(err, &openaiErr) && openaiErr != nil && openaiErr.StatusCode == http.StatusTooManyRequests {
-		return true
-	}
-
-	var anthropicErr *anthropic.Error
-	if errors.As(err, &anthropicErr) && anthropicErr != nil && anthropicErr.StatusCode == http.StatusTooManyRequests {
+	if u, ok := providers.InspectError(err); ok && u.RateLimited {
 		return true
 	}
 

@@ -14,7 +14,9 @@ import (
 	loomauth "github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
+	ollama "github.com/ollama/ollama/api"
 	"github.com/openai/openai-go/v3"
+	"google.golang.org/genai"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
@@ -97,6 +99,25 @@ func TestLateAuthResultsPreserveReplacementHealth(t *testing.T) {
 
 	if h, ok := mgr.Health("codex", "new-registration"); !ok || h.Reason != "new failure" {
 		t.Fatal("late success cleared newer failure", h)
+	}
+}
+
+type maskedUpstreamError struct{ cause error }
+
+func (e maskedUpstreamError) Error() string { return "request failed" }
+func (e maskedUpstreamError) Unwrap() error { return e.cause }
+
+func TestClassifyAuthErrorFromSDK(t *testing.T) {
+	for _, cause := range []error{
+		ollama.AuthorizationError{StatusCode: http.StatusForbidden},
+		genai.APIError{Code: http.StatusUnauthorized},
+	} {
+		err := maskedUpstreamError{cause}
+		got, ok := ClassifyAuthError(err)
+
+		if !ok || got.Kind != AuthErrorInvalid || got.OAuth {
+			t.Errorf("ClassifyAuthError(%T) = %v, %t; want invalid auth", cause, got, ok)
+		}
 	}
 }
 

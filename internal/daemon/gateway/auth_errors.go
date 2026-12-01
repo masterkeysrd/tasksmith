@@ -7,14 +7,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go"
 	loomauth "github.com/masterkeysrd/loom/auth"
-	"github.com/openai/openai-go/v3"
 	"golang.org/x/oauth2"
-	"google.golang.org/genai"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/providers"
 )
 
 // AuthErrorKind classifies structured authentication failures reported to
@@ -151,23 +149,7 @@ func ClassifyAuthError(err error) (*ProviderAuthError, bool) {
 }
 
 func classifyRawAuthError(err error) (oauth bool, ok bool) {
-	var openaiErr *openai.Error
-	if errors.As(err, &openaiErr) && openaiErr != nil && openaiErr.StatusCode == http.StatusUnauthorized {
-		return false, true
-	}
-
-	var anthropicErr *anthropic.Error
-	if errors.As(err, &anthropicErr) && anthropicErr != nil && anthropicErr.StatusCode == http.StatusUnauthorized {
-		return false, true
-	}
-
-	var genaiErr genai.APIError
-	if errors.As(err, &genaiErr) && genaiErr.Code == http.StatusUnauthorized {
-		return false, true
-	}
-
-	var genaiErrPtr *genai.APIError
-	if errors.As(err, &genaiErrPtr) && genaiErrPtr != nil && genaiErrPtr.Code == http.StatusUnauthorized {
+	if u, ok := providers.InspectError(err); ok && u.AuthRejected {
 		return false, true
 	}
 

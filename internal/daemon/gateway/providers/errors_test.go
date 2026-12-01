@@ -14,6 +14,55 @@ import (
 	"google.golang.org/genai"
 )
 
+func TestInspectError(t *testing.T) {
+	for _, status := range []int{401, 429, 500} {
+		for _, tc := range []struct {
+			provider string
+			err      error
+		}{
+			{"OpenAI", &openai.Error{StatusCode: status}},
+			{"Anthropic", &anthropic.Error{StatusCode: status}},
+			{"Gemini", genai.APIError{Code: status}},
+			{"Gemini", &genai.APIError{Code: status}},
+			{"Ollama", ollama.StatusError{StatusCode: status}},
+			{"Ollama", &ollama.StatusError{StatusCode: status}},
+		} {
+			want := UpstreamError{
+				Provider:     tc.provider,
+				StatusCode:   status,
+				AuthRejected: status == 401,
+				RateLimited:  status == 429,
+			}
+
+			got, ok := InspectError(errors.Join(errors.New("request failed"), tc.err))
+			if !ok || got != want {
+				t.Errorf("InspectError(%T, %d) = %+v, %t; want %+v", tc.err, status, got, ok, want)
+			}
+		}
+	}
+
+	for _, err := range []error{
+		ollama.AuthorizationError{StatusCode: 429},
+		&ollama.AuthorizationError{StatusCode: 429},
+	} {
+		want := UpstreamError{
+			Provider:     "Ollama",
+			StatusCode:   429,
+			AuthRejected: true,
+		}
+
+		if got, ok := InspectError(err); !ok || got != want {
+			t.Errorf("InspectError(%T) = %+v, %t; want %+v", err, got, ok, want)
+		}
+	}
+
+	for _, err := range []error{nil, errors.New("401 Unauthorized")} {
+		if got, ok := InspectError(err); ok || got != (UpstreamError{}) {
+			t.Errorf("InspectError(%v) = %+v, %t; want zero, false", err, got, ok)
+		}
+	}
+}
+
 func TestFormatErrorTokenPrefixRedaction(t *testing.T) {
 	for _, detail := range []string{"task-1", "task-runner", "ask-user", "disk-0", "mask-1", "keyJson"} {
 		got := FormatError(&openai.Error{StatusCode: 400, Message: detail}).Error()

@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	ollama "github.com/ollama/ollama/api"
+	"google.golang.org/genai"
+
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
@@ -17,6 +20,8 @@ func TestIsRateLimited(t *testing.T) {
 		want bool
 	}{
 		{nil, false},
+		{maskedUpstreamError{genai.APIError{Code: 429}}, true},
+		{maskedUpstreamError{ollama.StatusError{StatusCode: 429}}, true},
 		{errors.New("context deadline exceeded"), false},
 		{errors.New("antigravity: API error (status 429): quota exhausted"), true},
 		{errors.New("RESOURCE_EXHAUSTED: quota exceeded for project"), true},
