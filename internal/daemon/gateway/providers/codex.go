@@ -105,8 +105,24 @@ func (d *codexDriver) hostID() (string, error) {
 	return id, nil
 }
 
+// CodexProvider wraps a Loom Codex client together with its cloned HTTP
+// transport so closing the provider releases idle connections.
+type CodexProvider struct {
+	*loomcodex.Provider
+	transport *http.Transport
+}
+
+// Close releases idle connections on the provider's cloned HTTP transport.
+func (p *CodexProvider) Close() error {
+	if p != nil && p.transport != nil {
+		p.transport.CloseIdleConnections()
+	}
+
+	return nil
+}
+
 // NewCodex builds a Loom client using the active ChatGPT registration.
-func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*loomcodex.Provider, error) {
+func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*CodexProvider, error) {
 	if err := requireBrowserOAuth(CodexName, name, credentials, hasOverrides); err != nil {
 		return nil, err
 	}
@@ -116,12 +132,30 @@ func NewCodex(name string, credentials *auth.Config, hasOverrides bool) (*loomco
 		return nil, err
 	}
 	baseClient := *http.DefaultClient
-	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(baseClient.Transport, source.ForceRefresh)
+	base := codexBaseTransport(baseClient.Transport)
+	baseClient.Transport = auth.NewRefreshOnUnauthorizedTransport(base, source.ForceRefresh)
 
 	provider, err := loomcodex.NewProvider(source, &baseClient)
 	if err != nil {
 		return nil, fmt.Errorf("%w: initialize Codex: %w", ErrInvalidConfig, err)
 	}
 
-	return provider, nil
+	owned, _ := base.(*http.Transport)
+
+	return &CodexProvider{
+		Provider:  provider,
+		transport: owned,
+	}, nil
+}
+
+func codexBaseTransport(base http.RoundTripper) http.RoundTripper {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+
+	if transport, ok := base.(*http.Transport); ok {
+		return transport.Clone()
+	}
+
+	return base
 }

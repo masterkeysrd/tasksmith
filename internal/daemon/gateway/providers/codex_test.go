@@ -23,6 +23,21 @@ import (
 	"golang.org/x/oauth2"
 )
 
+func TestCodexBaseTransportClonesDefault(t *testing.T) {
+	global := http.DefaultTransport.(*http.Transport)
+	clone := codexBaseTransport(nil).(*http.Transport)
+
+	if clone == global || clone.IdleConnTimeout != global.IdleConnTimeout {
+		t.Fatal("Codex did not clone the default transport")
+	}
+
+	clone.IdleConnTimeout++
+
+	if global.IdleConnTimeout == clone.IdleConnTimeout {
+		t.Fatal("changed global transport")
+	}
+}
+
 func TestCodexRegistrationAndHostID(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-codex-test")
 	driver := newCodexDriver()
@@ -158,6 +173,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCodex: %v", err)
 	}
+	defer func() { _ = prov.Close() }()
 
 	model, err := llm.NewModel(prov, "gpt-5.3-codex", &llm.ModelConfig{})
 	if err != nil {
@@ -203,6 +219,7 @@ func TestCodex401RefreshesOnceAndReplaysStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCodex 2: %v", err)
 	}
+	defer func() { _ = prov2.Close() }()
 
 	model2, err := llm.NewModel(prov2, "gpt-5.3-codex", &llm.ModelConfig{})
 	if err != nil {

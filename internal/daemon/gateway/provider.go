@@ -34,7 +34,7 @@ import (
 
 type providerInstance struct {
 	cfg                 ProviderConfig
-	transport           *http.Transport
+	cleanup             func()
 	llmProv             llm.Provider
 	decisionProv        decision.Provider
 	embeddingProv       embedding.Provider
@@ -122,7 +122,12 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 	case providers.GitHubCopilotName:
 		return inst.initBrowserCompletion(providers.NewCopilot(cfg.Name, cfg.Auth, overrides))
 	case providers.CodexName:
-		return inst.initBrowserCompletion(providers.NewCodex(cfg.Name, cfg.Auth, overrides))
+		client, err := providers.NewCodex(cfg.Name, cfg.Auth, overrides)
+		if client != nil {
+			inst.cleanup = func() { _ = client.Close() }
+		}
+
+		return inst.initBrowserCompletion(client, err)
 	case "ollama":
 		endpoint := cfg.Endpoint
 		if endpoint == "" {
@@ -182,8 +187,9 @@ func initProvider(ctx context.Context, cfg ProviderConfig, env map[string]string
 
 	base := http.DefaultTransport
 	if t, ok := base.(*http.Transport); ok {
-		inst.transport = t.Clone()
-		base = inst.transport
+		cloned := t.Clone()
+		inst.cleanup = cloned.CloseIdleConnections
+		base = cloned
 	}
 	transport := auth.BuildHTTPTransport(base, cfg.Auth, token, cfg.Headers, pType)
 	httpClient := &http.Client{Transport: transport, CheckRedirect: netutils.CheckSameOriginRedirect}

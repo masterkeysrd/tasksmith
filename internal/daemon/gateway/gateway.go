@@ -76,8 +76,8 @@ func (g *gatewayImpl) Close() error {
 	}
 
 	for _, provider := range g.providers {
-		if provider.transport != nil {
-			provider.transport.CloseIdleConnections()
+		if provider.cleanup != nil {
+			provider.cleanup()
 		}
 	}
 

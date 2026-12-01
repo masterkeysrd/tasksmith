@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -356,6 +357,69 @@ func TestCodexCatalogInferenceAndLogout(t *testing.T) {
 
 	if _, err := model.Invoke(ctx, history); !errors.Is(err, ErrMissingCredential) {
 		t.Fatalf("existing model continued to use signed-out credentials: %v", err)
+	}
+}
+
+func TestGatewayCloseClosesCodexIdleConnection(t *testing.T) {
+	testutils.SetupXDG(t, "codex-close")
+	saveCodexRegistration(t, loomcodex.Credentials{
+		HostID:   loomcodex.NewHostID(),
+		ClientID: "test-client",
+		Subject:  "test-subject",
+		Scopes:   []string{"chatgpt.tokens.use.direct"},
+		Token:    oauth2.Token{AccessToken: "fixture-access", Expiry: time.Now().Add(time.Hour)},
+	})
+
+	closed := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"models":[]}`)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+		}
+	}
+
+	server.StartTLS()
+	defer server.Close()
+
+	base := server.Client().Transport.(*http.Transport).Clone()
+	base.TLSClientConfig.ServerName = server.Certificate().DNSNames[0]
+	base.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	original := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: base}
+	t.Cleanup(func() { http.DefaultClient = original })
+
+	gw, err := New(t.Context(), Config{Providers: []ProviderConfig{{
+		Name: providers.CodexName,
+		Type: providers.CodexName,
+		Auth: &auth.Config{Type: auth.TypeOAuth2},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, available, err := gw.ListModels(t.Context(), providers.CodexName); err != nil || !available {
+		t.Fatalf("ListModels: available=%v, err=%v", available, err)
+	}
+
+	select {
+	case <-closed:
+		t.Fatal("Codex connection closed before gateway shutdown")
+	default:
+	}
+
+	checkClose(t, gw)
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("gateway shutdown left the Codex connection idle")
 	}
 }
 
