@@ -482,6 +482,7 @@ func TestOpenAIErrorEnrichment(t *testing.T) {
 }
 
 func TestAnthropicErrorEnrichment(t *testing.T) {
+	ctx := context.Background()
 	rawJSON := `{"type":"error","error":{"type":"invalid_request_error","message":"model not found: claude-custom-4"}}`
 
 	var anthropicErr anthropic.Error
@@ -489,15 +490,33 @@ func TestAnthropicErrorEnrichment(t *testing.T) {
 		t.Fatalf("json.Unmarshal anthropic.Error: %v", err)
 	}
 
-	wrapped := fmt.Errorf("provider failure: %w", &anthropicErr)
-	enriched := formatProviderError(wrapped)
+	gw := &gatewayImpl{
+		providers: map[string]*providerInstance{
+			"mock": {
+				cfg: ProviderConfig{Name: "mock", Type: "anthropic"},
+				llmProv: &mockStreamProvider{
+					streamErr: fmt.Errorf("provider failure: %w", &anthropicErr),
+				},
+			},
+		},
+	}
 
-	if !strings.Contains(enriched.Error(), "model not found: claude-custom-4") {
-		t.Errorf("expected enriched anthropic error to contain message, got: %q", enriched.Error())
+	model, err := gw.LLM(ctx, models.Model{ID: "mock/claude-custom-4", ProviderType: "anthropic"}, llm.ModelConfig{})
+	if err != nil {
+		t.Fatalf("ResolveLLM failed: %v", err)
+	}
+
+	_, err = model.Invoke(ctx, []message.Message{message.NewUserText("Hello")})
+	if err == nil {
+		t.Fatal("expected error from model.Invoke, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "model not found: claude-custom-4") {
+		t.Errorf("expected enriched anthropic error to contain message, got: %q", err.Error())
 	}
 
 	var target *anthropic.Error
-	if !errors.As(enriched, &target) || target == nil {
+	if !errors.As(err, &target) || target == nil {
 		t.Fatalf("expected errors.As for *anthropic.Error to succeed")
 	}
 }

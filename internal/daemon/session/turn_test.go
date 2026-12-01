@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 )
@@ -41,6 +43,35 @@ func turnEntries(t *testing.T, s *Session) []timeline.Entry {
 	}
 
 	return out
+}
+
+func TestHandleAsyncErrorPropagatesErrorDetails(t *testing.T) {
+	mgr := stateCoordinator(t)
+	defer closeTestResource(t, mgr)
+
+	s, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{Title: "diagnostics"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var logs bytes.Buffer
+	s.logger = log.New(&logs, log.LevelError)
+	want := "OpenAI API error: 400 Bad Request; code: invalid_model; param: model; message: Unknown model"
+	s.handleAsyncError(t.Context(), errors.New(want))
+
+	var event string
+
+	for _, e := range mgr.cfg.Publisher.(*testPublisher).recorded() {
+		if failure, ok := e.(api.ErrorEvent); ok {
+			event = failure.Error
+		}
+	}
+
+	for _, output := range []string{s.Error, event, logs.String()} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in %q", want, output)
+		}
+	}
 }
 
 func TestFinishTurnWritesSummaryEntry(t *testing.T) {

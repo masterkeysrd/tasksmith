@@ -1,0 +1,143 @@
+package providers
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/anthropics/anthropic-sdk-go"
+	ollama "github.com/ollama/ollama/api"
+	"github.com/openai/openai-go/v3"
+	"google.golang.org/genai"
+)
+
+func TestFormatErrorTokenPrefixRedaction(t *testing.T) {
+	for _, detail := range []string{"task-1", "task-runner", "ask-user", "disk-0", "mask-1", "keyJson"} {
+		got := FormatError(&openai.Error{StatusCode: 400, Message: detail}).Error()
+		want := "message: " + detail
+
+		if !strings.Contains(got, want) {
+			t.Errorf("FormatError(%q) = %q, want substring %q", detail, got, want)
+		}
+	}
+
+	for _, detail := range []string{"sk-proj123", "AIzaSyTest", "ghp_secret", "ghp_fixture", "eyJhbGciOi"} {
+		got := FormatError(&openai.Error{StatusCode: 400, Message: detail}).Error()
+
+		if !strings.Contains(got, "message: [redacted]") || strings.Contains(got, detail) {
+			t.Errorf("FormatError(%q) = %q, want redacted message", detail, got)
+		}
+	}
+}
+
+func TestFormatErrorExcludesUnsafeDetails(t *testing.T) {
+	req := httptest.NewRequest("POST", "/", nil)
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("Cookie", "session=private-cookie")
+	req.Header.Set("X-Api-Key", "private-key")
+
+	var anthropicErr anthropic.Error
+
+	raw := `{"unknown":"private-body","error":{"type":"invalid_request_error","message":"unsupported model"}}`
+	if err := json.Unmarshal([]byte(raw), &anthropicErr); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{
+			err:  &anthropicErr,
+			want: "type: invalid_request_error; message: unsupported model",
+		},
+		{
+			err: &openai.Error{
+				StatusCode: 400,
+				Request:    req,
+				Code:       "invalid_request_error",
+				Type:       "invalid_request_error",
+				Param:      "response_format",
+				Message:    "Invalid json schema",
+			},
+			want: "OpenAI API error: 400 Bad Request; code: invalid_request_error; " +
+				"type: invalid_request_error; param: response_format; message: Invalid json schema",
+		},
+		{
+			err:  &openai.Error{Request: req, Message: "incorrect value private-key"},
+			want: "message: [redacted]",
+		},
+		{
+			err:  &openai.Error{Request: req, Code: "private-cookie"},
+			want: "code: [redacted]",
+		},
+		{
+			err:  &openai.Error{Message: "Bearer private-token", Code: "invalid_api_key"},
+			want: "code: invalid_api_key; message: [redacted]",
+		},
+		{
+			err: genai.APIError{
+				Code:    400,
+				Status:  "400 Bad Request",
+				Message: "private-body",
+			},
+			want: "400 Bad Request",
+		},
+		{
+			err:  &genai.APIError{Status: "INVALID_ARGUMENT", Message: "unknown model"},
+			want: "type: INVALID_ARGUMENT; message: unknown model",
+		},
+		{
+			err:  ollama.StatusError{StatusCode: 403, ErrorMessage: "private-body"},
+			want: "403 Forbidden",
+		},
+		{
+			err:  ollama.AuthorizationError{StatusCode: 401, SigninURL: "private-url"},
+			want: "401 Unauthorized",
+		},
+	}
+
+	for _, tc := range cases {
+		got := FormatError(tc.err).Error()
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "private-") {
+			t.Errorf("%T: unexpected diagnostic %q (want substring %q)", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestFormatErrorPreservesUnwrapAndIdempotency(t *testing.T) {
+	rawJSON := `{"type":"error","error":{"type":"invalid_request_error","message":"model not found: claude-custom-4"}}`
+
+	var anthropicErr anthropic.Error
+	if err := json.Unmarshal([]byte(rawJSON), &anthropicErr); err != nil {
+		t.Fatalf("json.Unmarshal anthropic.Error: %v", err)
+	}
+
+	wrapped := fmt.Errorf("provider failure: %w", &anthropicErr)
+	enriched := FormatError(wrapped)
+
+	if !strings.Contains(enriched.Error(), "model not found: claude-custom-4") {
+		t.Errorf("expected enriched anthropic error to contain message, got: %q", enriched.Error())
+	}
+
+	if FormatError(enriched) != enriched {
+		t.Errorf("expected FormatError to be idempotent on *DiagnosticError")
+	}
+
+	var target *anthropic.Error
+	if !errors.As(enriched, &target) || target == nil {
+		t.Fatalf("expected errors.As for *anthropic.Error to succeed")
+	}
+
+	plain := errors.New("plain error")
+	if FormatError(plain) != plain {
+		t.Errorf("expected unknown error to be returned unchanged")
+	}
+
+	if FormatError(nil) != nil {
+		t.Errorf("expected nil error to return nil")
+	}
+}
