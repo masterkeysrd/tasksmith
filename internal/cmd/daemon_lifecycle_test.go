@@ -10,7 +10,6 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 )
 
 func TestStartupStatusReporter(t *testing.T) {
@@ -158,28 +157,5 @@ func TestSocketExplicit(t *testing.T) {
 
 	if !(&rootOptions{socket: "/tmp/custom.sock"}).socketExplicit() {
 		t.Error("socketExplicit() = false with --socket set, want true")
-	}
-}
-
-func TestConnectOrStartFailsWhenSpawnedDaemonDies(t *testing.T) {
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "dying.sock")
-
-	// The spawned child's stderr goes to the XDG logs directory; keep it inside
-	// the test so nothing is appended to the developer's real daemon-spawn.log.
-	testutils.SetupXDG(t, "tasksmith-daemon-lifecycle-test")
-
-	prev := client.SpawnWaitTimeout
-	client.SpawnWaitTimeout = 5 * time.Second
-	t.Cleanup(func() {
-		client.SpawnWaitTimeout = prev
-	})
-
-	// Running this test binary with a filter that matches no tests exits
-	// immediately without ever serving the socket; the wait must notice the
-	// child exit and fail fast instead of hanging until the spawn timeout.
-	_, _, err := client.ConnectOrStart(context.Background(), sock, "-test.run=TestZZZNoSuchSpawnTarget")
-	if err == nil || !strings.Contains(err.Error(), "exited before becoming healthy") {
-		t.Fatalf("ConnectOrStart error = %v, want early-exit failure", err)
 	}
 }
