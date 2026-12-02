@@ -60,7 +60,7 @@ Tool endpoints act on the workspace resolved from the `X-TaskSmith-CWD` header.
 
 ## MCP HTTP Endpoints
 
-MCP endpoints act on the workspace resolved from the `X-TaskSmith-CWD` header. Servers are addressed by manifest name, or by qualified name (`<slug>/MCP/<name>`) when a global and a project server share a name. Every endpoint returns `404` `not_found` for an unknown server, and `503` `mcp_unavailable` for operations needing a live connection while the workspace has no MCP runtime attached.
+MCP endpoints act on the workspace resolved from the `X-TaskSmith-CWD` header. Servers are addressed by manifest name, or by qualified name (`<slug>/MCP/<name>`) when a global and a project server share a name. Operations on an unknown server return `404` `not_found`. A disconnected server remains visible in the workspace MCP listing.
 
 | Method | Path | Description |
 | :--- | :--- | :--- |

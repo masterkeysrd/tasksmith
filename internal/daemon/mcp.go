@@ -25,21 +25,6 @@ var mcpPolicySections = map[string]string{
 	api.MCPAllowPolicyKindResource: "spec.policies.resources",
 }
 
-// mcpRuntime returns the MCP runtime connected to the workspace's root, or a
-// structured 503 error explaining that the workspace's MCP servers are not
-// connected. Sibling worktrees share their root's runtime, because MCP tools are
-// registered against the root's tool registry.
-func mcpRuntime(rt *runtime.Workspace) (workspace.MCPService, error) {
-	if srv := rt.MCPRuntime(); srv != nil {
-		return srv, nil
-	}
-
-	return nil, errs.E(
-		errs.Unavailable, api.ErrCodeMCPUnavailable,
-		"workspace has no MCP runtime attached; MCP servers are discovered from manifests but not connected",
-	)
-}
-
 // mcpServerNotFound builds the 404 error for an unknown MCP server name.
 func mcpServerNotFound(name string) error {
 	return errs.E(errs.NotFound, api.ErrCodeNotFound, fmt.Sprintf("MCP server %q not found in workspace", name))
@@ -91,11 +76,7 @@ func (d *Daemon) resolveMCP(ctx context.Context, rawWS, name string) (*runtime.W
 }
 
 // ListMCPs returns every MCP server configured in the workspace sorted by name,
-// including servers disabled via spec.enabled or WORKSPACE.md policies. When an
-// MCP runtime is attached, its live connection state and discovered tools,
-// prompts, and resources are reported for running servers; servers the runtime
-// does not track (disabled ones never spawn) are reported from their manifests
-// with a disconnected status and Enabled false.
+// including servers disabled via spec.enabled or WORKSPACE.md policies.
 func (d *Daemon) ListMCPs(ctx context.Context, rawWS string) ([]api.MCPServer, error) {
 	rt, err := d.workspace(ctx, rawWS)
 	if err != nil {
@@ -108,16 +89,14 @@ func (d *Daemon) ListMCPs(ctx context.Context, rawWS string) ([]api.MCPServer, e
 	out := make([]api.MCPServer, 0, len(snapshots))
 	live := make(map[string]bool)
 
-	if srv := rt.MCPRuntime(); srv != nil {
-		for _, server := range srv.ListMCPs(ctx) {
-			if !cat.IsMCPServerAvailable(server.Name) {
-				continue
-			}
-			server.Path = ws.PortablePath(server.Path)
-			server.Enabled = true
-			live[server.Name] = true
-			out = append(out, server)
+	for _, server := range rt.MCPRuntime().ListMCPs(ctx) {
+		if !cat.IsMCPServerAvailable(server.Name) {
+			continue
 		}
+		server.Path = ws.PortablePath(server.Path)
+		server.Enabled = true
+		live[server.Name] = true
+		out = append(out, server)
 	}
 
 	for _, snap := range snapshots {
@@ -143,12 +122,7 @@ func (d *Daemon) RestartMCP(ctx context.Context, rawWS, name string) (api.MCPSer
 		return api.MCPServer{}, err
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return api.MCPServer{}, err
-	}
-
-	server, err := srv.RestartMCP(ctx, def.Metadata.Name)
+	server, err := rt.MCPRuntime().RestartMCP(ctx, def.Metadata.Name)
 	if err != nil {
 		return api.MCPServer{}, err
 	}
@@ -165,12 +139,7 @@ func (d *Daemon) AuthenticateMCP(ctx context.Context, rawWS, name string) (api.M
 		return api.MCPAuthResponse{}, err
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return api.MCPAuthResponse{}, err
-	}
-
-	return srv.AuthenticateMCP(ctx, def.Metadata.Name)
+	return rt.MCPRuntime().AuthenticateMCP(ctx, def.Metadata.Name)
 }
 
 // CompleteMCPAuth feeds a redirect URL the user pasted to the authorization flow
@@ -188,12 +157,7 @@ func (d *Daemon) CompleteMCPAuth(ctx context.Context, rawWS, name string, req ap
 		return errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP callback URL must not be empty")
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return err
-	}
-
-	return srv.SubmitMCPAuthCallback(ctx, def.Metadata.Name, callbackURL)
+	return rt.MCPRuntime().SubmitMCPAuthCallback(ctx, def.Metadata.Name, callbackURL)
 }
 
 // GetMCPPrompt renders a prompt discovered on the named MCP server. A prompt
@@ -219,12 +183,7 @@ func (d *Daemon) GetMCPPrompt(
 		return api.MCPPromptResponse{}, mcpPolicyBlocked(ws, api.MCPAllowPolicyKindPrompt, prompt, def.GetPath())
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return api.MCPPromptResponse{}, err
-	}
-
-	return srv.GetMCPPrompt(ctx, def.Metadata.Name, prompt, req.Args, req.AllowProhibited)
+	return rt.MCPRuntime().GetMCPPrompt(ctx, def.Metadata.Name, prompt, req.Args, req.AllowProhibited)
 }
 
 // ReadMCPResource reads a resource URI from the named MCP server. A resource
@@ -254,12 +213,7 @@ func (d *Daemon) ReadMCPResource(
 		return api.MCPResourceResponse{}, mcpPolicyBlocked(ws, api.MCPAllowPolicyKindResource, uri, def.GetPath())
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return api.MCPResourceResponse{}, err
-	}
-
-	return srv.ReadMCPResource(ctx, def.Metadata.Name, req)
+	return rt.MCPRuntime().ReadMCPResource(ctx, def.Metadata.Name, req)
 }
 
 // AllowMCPPolicy updates the named server's writable manifest on disk so
@@ -290,12 +244,7 @@ func (d *Daemon) AllowMCPPolicy(
 		return api.MCPServer{}, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP policy value must not be empty")
 	}
 
-	srv, err := mcpRuntime(rt)
-	if err != nil {
-		return api.MCPServer{}, err
-	}
-
-	server, err := srv.AllowPolicyItem(ctx, def.Metadata.Name, req)
+	server, err := rt.MCPRuntime().AllowPolicyItem(ctx, def.Metadata.Name, req)
 	if err != nil {
 		return api.MCPServer{}, err
 	}

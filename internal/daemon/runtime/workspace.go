@@ -125,15 +125,8 @@ func (r *Workspace) Permissions() permissions.Manager  { return r.perms }
 func (r *Workspace) SandboxConfig() sandboxcfg.Manager { return r.sandboxCfg }
 func (r *Workspace) SessionRuntime() *Workspace        { return r.sessionOwner }
 
-// MCPRuntime returns the MCP runtime connected to this workspace's root, or nil
-// when the root declares no MCP servers. Sibling worktrees share the root's
-// manager because agent tools are registered against the root's tool registry.
 func (r *Workspace) MCPRuntime() workspace.MCPService {
-	if root := r.RootWorkspace(); root != nil {
-		return root.MCP()
-	}
-
-	return nil
+	return r.sessionOwner.mcpManager
 }
 
 // mcpCaller returns this workspace's MCP manager as the narrow contract a session's
@@ -388,10 +381,6 @@ func (r *Workspace) close() error {
 			if gw := sib.gw.set(nil); gw != nil {
 				sib.releaseGateway(gw)
 			}
-		}
-
-		if sib.ws != nil {
-			sib.ws.SetMCPService(nil)
 		}
 
 		sib.invalidateFileIndex()

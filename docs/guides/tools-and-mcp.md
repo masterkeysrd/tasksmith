@@ -154,8 +154,8 @@ correct one tool. Don't mark a whole server read-only if it can write.
 
 Open `/mcp`. Servers are grouped by scope; `connecting` is normal while
 background discovery runs. `connected` means discovery succeeded. `error`
-has failure details; `disconnected` means no connection was attempted or the
-workspace has no MCP runtime. `auth_required` needs attention (see below).
+has failure details; `disconnected` means no connection has been established
+yet or the server is disabled. `auth_required` needs attention (see below).
 Programmatic clients can inspect `GET /v1/workspace/mcps`.
 
 Tools become available to open sessions on the next turn after connection.

@@ -1,41 +1,43 @@
-package daemon
+package daemon_test
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
-	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
-func newTestDaemon(t *testing.T, pool gateway.Pool) *Daemon {
-	t.Helper()
-	runDir := shortTempDir(t)
-	sockPath := filepath.Join(runDir, "b.sock")
-	lockPath := filepath.Join(runDir, "b.lock")
+func TestGetWorkspaceExcludesMCPWarnings(t *testing.T) {
+	d, dir := setupPolicyWorkspace(t)
+	ctx := t.Context()
 
-	d, err := New(Config{
-		SocketPath:  sockPath,
-		LockPath:    lockPath,
-		GatewayPool: pool,
-		Logger:      log.Default(),
-	})
-	if err != nil {
-		t.Fatalf("daemon.New: %v", err)
+	if _, err := d.RestartMCP(ctx, dir, "github"); err == nil {
+		t.Fatal("missing MCP executable unexpectedly started")
 	}
-	t.Cleanup(func() {
-		_ = d.Close(context.Background())
-	})
 
-	return d
+	servers, err := d.ListMCPs(ctx, dir)
+	if err != nil || len(servers) != 1 || servers[0].Status != api.MCPStatusError || servers[0].Error == "" {
+		t.Fatalf("expected server health error: %+v, %v", servers, err)
+	}
+
+	ws, err := d.GetWorkspace(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, warning := range ws.Warnings {
+		if strings.Contains(warning, "github") || strings.Contains(warning, servers[0].Error) {
+			t.Errorf("MCP health leaked into workspace warnings: %q", warning)
+		}
+	}
 }
 
 func TestResidentWorkspaceTrustTransitions(t *testing.T) {
@@ -46,26 +48,31 @@ func TestResidentWorkspaceTrustTransitions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "WORKSPACE.md"), []byte("# Workspace\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := newTestDaemon(t, gateway.NewPool())
-	var residents []*runtime.Workspace
+	d := newTestDaemon(t)
+	var residents []string
 
 	for _, dir := range []string{filepath.Join(root, "sibling"), child} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 
-		rt, err := d.workspace(t.Context(), dir)
+		_, err := d.GetWorkspace(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		residents = append(residents, rt)
+		residents = append(residents, dir)
 	}
 	check := func(want bool) {
 		t.Helper()
 
-		for _, rt := range residents {
-			if rt.Workspace().IsRestricted() != want {
-				t.Fatalf("%s restricted: want %v", rt.Dir(), want)
+		for _, dir := range residents {
+			ws, err := d.GetWorkspace(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if ws.IsRestricted != want {
+				t.Fatalf("%s restricted: want %v", dir, want)
 			}
 		}
 	}
@@ -105,8 +112,8 @@ func TestTrustWorkspaceRollsBackTrustOnReloadFailure(t *testing.T) {
 
 	dir := t.TempDir()
 
-	d := newTestDaemon(t, gateway.NewPool())
-	if _, err := d.workspace(t.Context(), dir); err != nil {
+	d := newTestDaemon(t)
+	if _, err := d.GetWorkspace(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,8 +149,8 @@ func TestTrustWorkspaceRollsBackTrustOnReloadFailure(t *testing.T) {
 func TestTrustWorkspaceParentRollbackRestrictsResidentSibling(t *testing.T) {
 	testutils.SetupXDG(t, "parent-trust-rollback")
 	parent := t.TempDir()
-	d := newTestDaemon(t, gateway.NewPool())
-	openChild := func(name string) *runtime.Workspace {
+	d := newTestDaemon(t)
+	openChild := func(name string) string {
 		t.Helper()
 
 		dir := filepath.Join(parent, name)
@@ -151,17 +158,17 @@ func TestTrustWorkspaceParentRollbackRestrictsResidentSibling(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		rt, err := d.workspace(t.Context(), dir)
+		_, err := d.GetWorkspace(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		return rt
+		return dir
 	}
 	good := openChild("good")
 
 	broken := openChild("broken")
-	if err := os.WriteFile(filepath.Join(broken.Dir(), ".env"), []byte("BROKEN=\"unterminated\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(broken, ".env"), []byte("BROKEN=\"unterminated\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,7 +181,53 @@ func TestTrustWorkspaceParentRollbackRestrictsResidentSibling(t *testing.T) {
 		t.Errorf("persisted parent trust: found=%v err=%v, want false and nil", found, err)
 	}
 
-	if !good.Workspace().IsRestricted() {
+	ws, err := d.GetWorkspace(t.Context(), good)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !ws.IsRestricted {
 		t.Error("healthy resident sibling remained unrestricted after rollback")
+	}
+}
+
+func TestScanGlobalMCPsIncludesHomeAgents(t *testing.T) {
+	home := t.TempDir()
+	xdgCfg := filepath.Join(home, "xdg-config")
+	t.Cleanup(xdg.ClearCache)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", xdgCfg)
+	t.Setenv("TASKSMITH_APPNAME", "tasksmith")
+	xdg.ClearCache()
+
+	xdgMCPDir := filepath.Join(xdgCfg, "tasksmith", "agents", "mcps")
+
+	homeMCPDir := filepath.Join(home, ".agents", "mcps")
+	for _, dir := range []string{xdgMCPDir, homeMCPDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, path := range []string{
+		filepath.Join(xdgMCPDir, "alpha.mcp.yaml"),
+		filepath.Join(xdgMCPDir, "shared.mcp.yaml"),
+		filepath.Join(homeMCPDir, "shared.mcp.yaml"),
+		filepath.Join(homeMCPDir, "beta.yaml"),
+	} {
+		if err := os.WriteFile(path, []byte("name: test\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	status, err := newTestDaemon(t).GetWorkspaceStatus(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := status.GlobalMCPs
+
+	want := []string{"alpha", "beta", "shared"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("scanGlobalMCPs() = %v, want %v", got, want)
 	}
 }
