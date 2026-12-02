@@ -303,3 +303,32 @@ func (d *Daemon) AllowMCPPolicy(
 
 	return server, nil
 }
+
+// SetMCPEnabled patches availability for the named MCP server and hot-reloads
+// the workspace. The reload's MCP sync closes a newly disabled server (and
+// unregisters its tools), while re-enabling spawns and connects it.
+func (d *Daemon) SetMCPEnabled(ctx context.Context, rawWS, name string, enabled bool) ([]api.MCPServer, error) {
+	rt, err := d.workspace(ctx, rawWS)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(name) == "" {
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "MCP server name is required")
+	}
+	var result []api.MCPServer
+	err = rt.ApplyReload(ctx, func(reload func() error) error {
+		if err := resourceAPIError(rt.RootWorkspace().SetMCPEnabled(name, enabled)); err != nil {
+			return err
+		}
+
+		if err := reload(); err != nil {
+			return fmt.Errorf("daemon: reload workspace after MCP update: %w", err)
+		}
+		result, err = d.ListMCPs(ctx, rawWS)
+
+		return err
+	})
+
+	return result, err
+}
