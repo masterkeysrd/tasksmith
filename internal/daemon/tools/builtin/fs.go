@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -19,11 +20,17 @@ import (
 
 func resolveReadTarget(sb sandbox.Sandbox, g *shellguard.Guard, rawPath string) (string, api.SafetyLevel, error) {
 	resolved, safety := g.EvaluatePath(rawPath, api.ActionRead)
-	if rel, err := sb.FS().ResolvePath(resolved); err == nil {
-		return rel, safety, nil
+
+	rel, err := sb.FS().ResolvePath(resolved)
+	if errors.Is(err, sandbox.ErrPathEscape) {
+		return filepath.ToSlash(resolved), safety, nil
 	}
 
-	return filepath.ToSlash(resolved), safety, nil
+	if err != nil {
+		return "", safety, fmt.Errorf("resolve read target %q: %w", rawPath, err)
+	}
+
+	return rel, safety, nil
 }
 
 func withPathPosture(g *shellguard.Guard, p *tools.Plan, target string) *tools.Plan {

@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,36 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
+
+type resolutionFailureFS struct {
+	sandbox.FS
+}
+
+func (resolutionFailureFS) ResolvePath(string) (string, error) {
+	return "", os.ErrPermission
+}
+
+type resolutionFailureSandbox struct {
+	sandbox.Sandbox
+}
+
+func (resolutionFailureSandbox) FS() sandbox.FS { return resolutionFailureFS{} }
+
+func TestExitPlanModePropagatesResolutionFailure(t *testing.T) {
+	tool := exitPlanModeTool{
+		sandbox: resolutionFailureSandbox{},
+		guard:   shellguard.New(shellguard.Config{WorkspaceDir: t.TempDir()}),
+	}
+	input := api.ExitPlanModeInput{Path: "plan.md"}
+
+	if _, err := tool.Prepare(t.Context(), input); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Prepare: got %v, want permission error", err)
+	}
+
+	if _, err := tool.Execute(t.Context(), input); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Execute: got %v, want permission error", err)
+	}
+}
 
 type fakePlanController struct {
 	plansDir string

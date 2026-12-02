@@ -147,8 +147,8 @@ func (t *exitPlanModeTool) Prepare(ctx context.Context, in api.ExitPlanModeInput
 
 func (t *exitPlanModeTool) Execute(ctx context.Context, in api.ExitPlanModeInput) (api.ExitPlanModeOutput, error) {
 	target, _, err := resolveReadTarget(t.sandbox, t.guard, in.Path)
-	if err != nil || target == "" {
-		target = strings.TrimSpace(in.Path)
+	if err != nil {
+		return api.ExitPlanModeOutput{}, err
 	}
 
 	outcome, ok := tools.PlanReviewOutcomeFromContext(ctx)
