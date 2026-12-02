@@ -107,29 +107,6 @@ func estimateBlockTokens(b message.Block) int {
 	}
 }
 
-// estimateMessageTokens estimates total tokens for a conversation message.
-func estimateMessageTokens(msg message.Message) int {
-	if msg == nil {
-		return 0
-	}
-
-	total := 0
-	for _, b := range msg.GetContent() {
-		total += estimateBlockTokens(b)
-	}
-
-	if toolMsg, ok := msg.(*message.Tool); ok {
-		total += estimateTokens(toolMsg.Name)
-		if toolMsg.StructuredContent != nil {
-			if data, err := toolMsg.CanonicalStructuredContent(); err == nil {
-				total += estimateTokens(string(data))
-			}
-		}
-	}
-
-	return total
-}
-
 // CompactionTriggerTokens calculates the safety reserve and auto-compaction trigger
 // threshold per compaction.md Section 2.4.
 func CompactionTriggerTokens(limits models.Limits) (reserveTokens, triggerTokens int) {
@@ -263,13 +240,6 @@ func (s *State) recalculateContext(static StaticContext, limits models.Limits) {
 	}
 	s.estimates = estimates
 	s.Context = contextFromEstimates(static, *s, limits)
-}
-
-// computeContextState computes the context window token usage and calibrated breakdown
-// according to compaction.md Section 2.3.
-func computeContextState(static StaticContext, state State, limits models.Limits) api.ContextState {
-	state.recalculateContext(static, limits)
-	return state.Context
 }
 
 func contextFromEstimates(static StaticContext, state State, limits models.Limits) api.ContextState {

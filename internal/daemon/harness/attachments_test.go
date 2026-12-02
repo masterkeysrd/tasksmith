@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
@@ -56,7 +57,7 @@ func (s *stubAttachmentMCPCaller) GetMCPPrompt(
 	return api.MCPPromptResponse{}, errors.New("not implemented")
 }
 
-func setupAttachmentTestEnv(t *testing.T) (*AttachmentResolver, *workspace.Workspace, tools.Container) {
+func setupAttachmentTestEnv(t *testing.T) harness.AttachmentResolverConfig {
 	t.Helper()
 	testutils.SetupXDG(t, "tasksmith-attachments-test")
 
@@ -145,10 +146,10 @@ func setupAttachmentTestEnv(t *testing.T) (*AttachmentResolver, *workspace.Works
 	partition := cat.PartitionAgentTools(resolved)
 
 	container, err := tools.NewContainer(tools.Config{
-		Sandbox:       baseResolver.sandbox,
+		Sandbox:       baseResolver.Sandbox,
 		Workspace:     ws,
 		Logger:        log.Default(),
-		CommandRunner: baseResolver.std,
+		CommandRunner: baseResolver.Std,
 		Tasks:         tasks.New(tasks.Config{Context: context.Background()}),
 		Agent:         resolved.Agent,
 		AllowedTools:  cat.ToolNames(),
@@ -158,7 +159,7 @@ func setupAttachmentTestEnv(t *testing.T) (*AttachmentResolver, *workspace.Works
 		t.Fatalf("tools.NewContainer: %v", err)
 	}
 
-	rules := NewRuleMatcher(resolved, cat.WorkspaceSpec(), cat.Project(), cat.AgentRenderGlobals(resolved))
+	rules := harness.NewRuleMatcher(resolved, cat.WorkspaceSpec(), cat.Project(), cat.AgentRenderGlobals(resolved))
 
 	caller := &stubAttachmentMCPCaller{
 		bodies: map[string]api.MCPResourceResponse{
@@ -175,27 +176,22 @@ func setupAttachmentTestEnv(t *testing.T) (*AttachmentResolver, *workspace.Works
 		},
 	}
 
-	resolver, err := NewAttachmentResolver(AttachmentResolverConfig{
+	return harness.AttachmentResolverConfig{
 		AgentName:   "minimal",
 		Workspace:   ws,
 		Tools:       container,
 		Rules:       rules,
-		Std:         baseResolver.std,
-		Sandbox:     baseResolver.sandbox,
-		Permissions: baseResolver.perms,
+		Std:         baseResolver.Std,
+		Sandbox:     baseResolver.Sandbox,
+		Permissions: baseResolver.Permissions,
 		WorkDir:     dir,
 		MCPCaller:   func() tools.MCPCaller { return caller },
 		Logger:      log.Default(),
-	})
-	if err != nil {
-		t.Fatalf("NewAttachmentResolver: %v", err)
 	}
-
-	return resolver, ws, container
 }
 
 func TestAttachmentResolverValidate(t *testing.T) {
-	resolver, _, _ := setupAttachmentTestEnv(t)
+	resolver := attachmentResolver(t, setupAttachmentTestEnv(t))
 	ctx := context.Background()
 
 	// 1. Valid file, rule, skill, and allowed MCP resource pass and normalize swapped lines
@@ -266,33 +262,21 @@ func TestAttachmentResolverValidate(t *testing.T) {
 }
 
 func TestAttachmentResolverRuleAndSkillResolution(t *testing.T) {
-	base, ws, container := setupAttachmentTestEnv(t)
+	cfg := setupAttachmentTestEnv(t)
+	cfg.Rules = nil
+	resolver := attachmentResolver(t, cfg)
 	ctx := context.Background()
-
-	// Construct a resolver with Rules == nil (simulating a rule-free agent) to prove
-	// AttachmentResolver resolves workspace rules and skills directly from the catalog.
-	resolver, err := NewAttachmentResolver(AttachmentResolverConfig{
-		AgentName:   "minimal",
-		Workspace:   ws,
-		Tools:       container,
-		Std:         base.std,
-		Sandbox:     base.sandbox,
-		Permissions: base.perms,
-	})
-	if err != nil {
-		t.Fatalf("NewAttachmentResolver: %v", err)
-	}
 
 	// 1. Explicit AttachmentRule + AttachmentSkill (prose without structured attachment is ignored)
 	msg := message.NewUserText(
 		"Apply @rule:catalog-only-rule and @skill:release-runbook.\n```\n@rule:other @skill:other\n```",
 	)
-	SetAttachments(msg, []api.Attachment{
+	harness.SetAttachments(msg, []api.Attachment{
 		{Kind: api.AttachmentRule, Ref: "@rule:catalog-only-rule", Target: "catalog-only-rule"},
 		{Kind: api.AttachmentSkill, Ref: "@skill:release-runbook", Target: "release-runbook"},
 	})
 
-	state1, reminder, loaded := resolver.ResolveUserMessage(ctx, msg, State{})
+	state1, reminder, loaded := resolver.ResolveUserMessage(ctx, msg, harness.State{})
 	if reminder == nil {
 		t.Fatal("expected <system_reminders> message for rule and skill attachments")
 	}
@@ -362,21 +346,21 @@ func TestAttachmentResolverRuleAndSkillResolution(t *testing.T) {
 }
 
 func TestAttachmentResolverSingleReminderCombinesAllKinds(t *testing.T) {
-	resolver, _, _ := setupAttachmentTestEnv(t)
+	resolver := attachmentResolver(t, setupAttachmentTestEnv(t))
 	ctx := context.Background()
 
 	msg := message.NewUserText(
 		"Please verify @main.go with @rule:catalog-only-rule, @skill:release-runbook, and " +
 			"@mcp:notes:notes://specs/spec-1",
 	)
-	SetAttachments(msg, []api.Attachment{
+	harness.SetAttachments(msg, []api.Attachment{
 		{Kind: api.AttachmentRule, Ref: "@rule:catalog-only-rule", Target: "catalog-only-rule"},
 		{Kind: api.AttachmentSkill, Ref: "@skill:release-runbook", Target: "release-runbook"},
 		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "main.go"},
 		{Kind: api.AttachmentMCP, Ref: "@mcp:notes:notes://specs/spec-1", Target: "notes:notes://specs/spec-1"},
 	})
 
-	nextState, reminder, loaded := resolver.ResolveUserMessage(ctx, msg, State{})
+	nextState, reminder, loaded := resolver.ResolveUserMessage(ctx, msg, harness.State{})
 	if reminder == nil {
 		t.Fatal("expected synthesized <system_reminders> message")
 	}

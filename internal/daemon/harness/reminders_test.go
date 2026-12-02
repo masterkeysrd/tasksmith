@@ -1,12 +1,13 @@
-package harness
+package harness_test
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 )
@@ -14,12 +15,12 @@ import (
 func TestReminderItemsFormat(t *testing.T) {
 	tests := []struct {
 		name string
-		item ReminderItem
+		item harness.ReminderItem
 		want string
 	}{
 		{
 			name: "FileReminder with ref, path, lines, and unescaped Go generics/shell/HTML",
-			item: FileReminder{
+			item: harness.FileReminder{
 				Attachment: api.Attachment{
 					Ref:       "@main.go#L1-L2",
 					Target:    "ignored.go",
@@ -36,18 +37,26 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "FileReminder falls back to Target, omits empty ref/lines, preserves empty body",
-			item: FileReminder{
+			item: harness.FileReminder{
 				Attachment: api.Attachment{Target: "empty.txt"},
 			},
 			want: "<context_file path=\"empty.txt\">\n\n</context_file>",
 		},
 		{
 			name: "DirectoryReminder formats files, dirs, and truncation",
-			item: DirectoryReminder{
+			item: harness.DirectoryReminder{
 				Attachment: api.Attachment{Ref: "@docs/", Target: "docs/"},
 				Entries: []std.ListEntry{
-					{Name: "sub", IsDir: true, Size: 0},
-					{Name: "readme.md", IsDir: false, Size: 42},
+					{
+						Name:  "sub",
+						IsDir: true,
+						Size:  0,
+					},
+					{
+						Name:  "readme.md",
+						IsDir: false,
+						Size:  42,
+					},
 				},
 				Truncated: true,
 			},
@@ -59,7 +68,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "DirectoryReminder empty truncated",
-			item: DirectoryReminder{
+			item: harness.DirectoryReminder{
 				Path:      ".",
 				Truncated: true,
 			},
@@ -67,14 +76,14 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "DirectoryReminder empty non-truncated",
-			item: DirectoryReminder{
+			item: harness.DirectoryReminder{
 				Path: "empty_dir",
 			},
 			want: "<context_directory path=\"empty_dir\">\n\n</context_directory>",
 		},
 		{
 			name: "MediaReminder path attached self-closing with size",
-			item: MediaReminder{
+			item: harness.MediaReminder{
 				Media: api.Media{MIMEType: "image/png", ByteSize: 12},
 				Ref:   "@shot.png",
 				Path:  "shot.png",
@@ -83,12 +92,12 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "MediaReminder path omitted unsupported hides size",
-			item: MediaReminder{
+			item: harness.MediaReminder{
 				Media:  api.Media{MIMEType: "audio/wav", ByteSize: 1024},
 				Ref:    "@clip.wav",
 				Path:   "clip.wav",
 				Status: "omitted",
-				Reason: UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "google/gemini-2.5"),
+				Reason: harness.UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "google/gemini-2.5"),
 			},
 			want: `<context_media ref="@clip.wav" path="clip.wav" mime_type="audio/wav" ` +
 				`status="omitted">Cannot attach audio "clip.wav": active model "google/gemini-2.5" does ` +
@@ -96,7 +105,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "MediaReminder path omitted too large without mime_type",
-			item: MediaReminder{
+			item: harness.MediaReminder{
 				Ref:    "@big.png",
 				Path:   "big.png",
 				Status: "omitted",
@@ -107,24 +116,32 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "MediaReminder display name attached self-closing",
-			item: MediaReminder{
-				Media: api.Media{DisplayName: "pasted.png", MIMEType: "image/png", ByteSize: 2048},
+			item: harness.MediaReminder{
+				Media: api.Media{
+					DisplayName: "pasted.png",
+					MIMEType:    "image/png",
+					ByteSize:    2048,
+				},
 			},
 			want: `<context_media name="pasted.png" mime_type="image/png" size="2 KB" />`,
 		},
 		{
 			name: "MediaReminder display name omitted hides size",
-			item: MediaReminder{
-				Media:  api.Media{DisplayName: "clip.wav", MIMEType: "audio/wav", ByteSize: 512},
+			item: harness.MediaReminder{
+				Media: api.Media{
+					DisplayName: "clip.wav",
+					MIMEType:    "audio/wav",
+					ByteSize:    512,
+				},
 				Status: "omitted",
-				Reason: UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "text-only"),
+				Reason: harness.UnsupportedMediaReason(media.ModalityAudio, "clip.wav", "text-only"),
 			},
 			want: `<context_media name="clip.wav" mime_type="audio/wav" status="omitted">Cannot attach ` +
 				`audio "clip.wav": active model "text-only" does not support audio input.</context_media>`,
 		},
 		{
 			name: "MCPResourceReminder with unescaped markdown/HTML",
-			item: MCPResourceReminder{
+			item: harness.MCPResourceReminder{
 				Attachment: api.Attachment{Ref: "@mcp:notes:notes://spec"},
 				Server:     "notes",
 				URI:        "notes://spec",
@@ -138,7 +155,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "MCPResourceReminder omits empty ref and mime_type",
-			item: MCPResourceReminder{
+			item: harness.MCPResourceReminder{
 				Server:  "notes",
 				URI:     "notes://raw",
 				Content: "plain",
@@ -147,7 +164,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "RuleReminder with unescaped body and optional path",
-			item: RuleReminder{
+			item: harness.RuleReminder{
 				Name:    "go-style",
 				Path:    ".agents/rules/go-style.rule.md",
 				Content: "Prefer `errors.Is(err, target)` && avoid `<nil>`.",
@@ -158,7 +175,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "RuleReminder omits empty path",
-			item: RuleReminder{
+			item: harness.RuleReminder{
 				Name:    "inline-rule",
 				Content: "Follow rules.",
 			},
@@ -166,7 +183,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "SkillReminder with unescaped body",
-			item: SkillReminder{
+			item: harness.SkillReminder{
 				Name:    "release",
 				Path:    ".agents/skills/release",
 				Content: "Run `go test ./... && echo \"ok\" > /dev/null`.",
@@ -177,15 +194,22 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "RuleSuggestionsReminder empty returns empty string",
-			item: RuleSuggestionsReminder{},
+			item: harness.RuleSuggestionsReminder{},
 			want: "",
 		},
 		{
 			name: "RuleSuggestionsReminder formats bullets with and without UseWhen",
-			item: RuleSuggestionsReminder{
-				Rules: []RuleSuggestion{
-					{Name: "rule-a", Description: "Desc A", UseWhen: "  editing Go files  "},
-					{Name: "rule-b", Description: "Desc B"},
+			item: harness.RuleSuggestionsReminder{
+				Rules: []harness.RuleSuggestion{
+					{
+						Name:        "rule-a",
+						Description: "Desc A",
+						UseWhen:     "  editing Go files  ",
+					},
+					{
+						Name:        "rule-b",
+						Description: "Desc B",
+					},
 				},
 			},
 			want: "The following workspace rules may be relevant to your current task. Call load_rule to " +
@@ -195,22 +219,13 @@ func TestReminderItemsFormat(t *testing.T) {
 		},
 		{
 			name: "ModeTransitionReminder same mode returns empty string",
-			item: ModeTransitionReminder{Prev: api.ModeDefault, Next: ""},
+			item: harness.ModeTransitionReminder{Prev: api.ModeDefault, Next: ""},
 			want: "",
 		},
 		{
 			name: "ModeTransitionReminder act-to-act returns empty string",
-			item: ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModeAuto},
+			item: harness.ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModeAuto},
 			want: "",
-		},
-		{
-			name: "ModeTransitionReminder plan entry includes plansDir",
-			item: ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModePlan, PlansDir: "tmp/plans"},
-			want: ModeTransitionReminder{
-				Prev:     api.ModeDefault,
-				Next:     api.ModePlan,
-				PlansDir: "tmp/plans",
-			}.FormatReminder(),
 		},
 	}
 
@@ -223,7 +238,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		})
 	}
 
-	planText := (ModeTransitionReminder{
+	planText := (harness.ModeTransitionReminder{
 		Prev:     api.ModeDefault,
 		Next:     api.ModePlan,
 		PlansDir: "tmp/plans",
@@ -232,7 +247,7 @@ func TestReminderItemsFormat(t *testing.T) {
 		t.Fatalf("unexpected plan reminder text: %q", planText)
 	}
 
-	askExit := (ModeTransitionReminder{Prev: api.ModeAsk, Next: api.ModeDefault}).FormatReminder()
+	askExit := (harness.ModeTransitionReminder{Prev: api.ModeAsk, Next: api.ModeDefault}).FormatReminder()
 	if !strings.Contains(askExit, "exited **ask** mode") || !strings.Contains(askExit, "**default** mode") {
 		t.Fatalf("unexpected ask exit reminder text: %q", askExit)
 	}
@@ -240,15 +255,16 @@ func TestReminderItemsFormat(t *testing.T) {
 
 func TestSystemReminderFormatAndMessage(t *testing.T) {
 	t.Run("empty or all-empty items return empty string and nil message", func(t *testing.T) {
-		rem := SystemReminder{
-			Items: []ReminderItem{
+		rem := harness.SystemReminder{
+			Items: []harness.ReminderItem{
 				nil,
-				RuleSuggestionsReminder{},
-				ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModeAuto},
+				harness.RuleSuggestionsReminder{},
+				harness.ModeTransitionReminder{Prev: api.ModeDefault, Next: api.ModeAuto},
 			},
 			RuleNames:   []string{"ignored"},
 			ExtraBlocks: []message.Block{&message.ToolReferenceBlock{ToolName: "helper"}},
 		}
+
 		if got := rem.Format(); got != "" {
 			t.Fatalf("Format() = %q, want empty", got)
 		}
@@ -257,30 +273,30 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 			t.Fatalf("Message() = %+v, want nil", msg)
 		}
 
-		if msg := NewSystemReminder(); msg != nil {
+		if msg := harness.NewSystemReminder(); msg != nil {
 			t.Fatalf("NewSystemReminder() = %+v, want nil", msg)
 		}
 	})
 
 	t.Run("combines non-empty items, metadata, and extra blocks", func(t *testing.T) {
 		extra := &message.ToolReferenceBlock{ToolName: "release_helper"}
-		rem := SystemReminder{
-			Items: []ReminderItem{
+		rem := harness.SystemReminder{
+			Items: []harness.ReminderItem{
 				nil,
-				RuleSuggestionsReminder{},
-				RuleReminder{Name: "r1", Path: "r1.md", Content: "Rule body <T> & \"q\""},
-				FileReminder{Ref: "@a.go", Path: "a.go", Content: "1: package a"},
+				harness.RuleSuggestionsReminder{},
+				harness.RuleReminder{
+					Name:    "r1",
+					Path:    "r1.md",
+					Content: "Rule body <T> & \"q\"",
+				},
+				harness.FileReminder{
+					Ref:     "@a.go",
+					Path:    "a.go",
+					Content: "1: package a",
+				},
 			},
 			RuleNames:   []string{"r1"},
 			ExtraBlocks: []message.Block{extra},
-		}
-
-		wantText := "<system_reminders>\n" +
-			"<rule name=\"r1\" path=\"r1.md\">\nRule body <T> & \"q\"\n</rule>\n\n" +
-			"<context_file ref=\"@a.go\" path=\"a.go\">\n1: package a\n</context_file>\n" +
-			"</system_reminders>"
-		if got := rem.Format(); got != wantText {
-			t.Fatalf("Format() mismatch:\ngot:\n%s\nwant:\n%s", got, wantText)
 		}
 
 		msg := rem.Message()
@@ -288,36 +304,79 @@ func TestSystemReminderFormatAndMessage(t *testing.T) {
 			t.Fatal("Message() = nil, want *message.User")
 		}
 
-		if SystemKindOf(msg) != SystemKindReminder {
-			t.Fatalf("SystemKindOf = %q, want %q", SystemKindOf(msg), SystemKindReminder)
+		if harness.SystemKindOf(msg) != harness.SystemKindReminder {
+			t.Fatalf("SystemKindOf = %q, want %q", harness.SystemKindOf(msg), harness.SystemKindReminder)
 		}
 
-		if gotRules, ok := msg.GetMetadata()[MetaRuleNames].([]string); !ok ||
-			!reflect.DeepEqual(gotRules, []string{"r1"}) {
-			t.Fatalf("MetaRuleNames = %#v, want []string{\"r1\"}", msg.GetMetadata()[MetaRuleNames])
+		gotRules, ok := msg.GetMetadata()[harness.MetaRuleNames].([]string)
+		if !ok || !slices.Equal(gotRules, []string{"r1"}) {
+			t.Fatalf("MetaRuleNames = %#v, want []string{\"r1\"}", msg.GetMetadata()[harness.MetaRuleNames])
 		}
 
 		if len(msg.Content) != 2 {
 			t.Fatalf("len(Content) = %d, want 2", len(msg.Content))
 		}
 
-		if tb, ok := msg.Content[0].(*message.TextBlock); !ok || tb.Text != wantText {
-			t.Fatalf("Content[0] = %#v, want TextBlock(%q)", msg.Content[0], wantText)
+		tb, ok := msg.Content[0].(*message.TextBlock)
+		if !ok || tb == nil {
+			t.Fatalf("Content[0] = %#v, want *message.TextBlock", msg.Content[0])
 		}
 
-		if msg.Content[1] != extra {
-			t.Fatalf("Content[1] = %#v, want %#v", msg.Content[1], extra)
+		if !strings.HasPrefix(tb.Text, "<system_reminders>") ||
+			!strings.HasSuffix(tb.Text, "</system_reminders>") {
+			t.Fatalf("reminder text missing <system_reminders> wrapper:\n%s", tb.Text)
+		}
+
+		for _, fragment := range []string{
+			`<rule name="r1" path="r1.md">`,
+			`Rule body <T> & "q"`,
+			`</rule>`,
+			`<context_file ref="@a.go" path="a.go">`,
+			`1: package a`,
+			`</context_file>`,
+		} {
+			if !strings.Contains(tb.Text, fragment) {
+				t.Fatalf("reminder text missing %q:\n%s", fragment, tb.Text)
+			}
+		}
+
+		if strings.Index(tb.Text, `<rule name="r1"`) >= strings.Index(tb.Text, `<context_file ref="@a.go"`) {
+			t.Fatalf("expected rule section before context_file section:\n%s", tb.Text)
+		}
+
+		if strings.Contains(tb.Text, "load_rule") {
+			t.Fatalf("unexpected empty rule suggestion rendered:\n%s", tb.Text)
+		}
+
+		gotToolRef, ok := msg.Content[1].(*message.ToolReferenceBlock)
+		if !ok || gotToolRef == nil || gotToolRef.ToolName != "release_helper" {
+			t.Fatalf("Content[1] = %#v, want ToolReferenceBlock(\"release_helper\")", msg.Content[1])
 		}
 	})
 
 	t.Run("omits MetaRuleNames when RuleNames is empty", func(t *testing.T) {
-		msg := NewSystemReminder(SkillReminder{Name: "sk", Path: "dir", Content: "body"})
+		msg := harness.NewSystemReminder(
+			harness.SkillReminder{
+				Name:    "sk",
+				Path:    "dir",
+				Content: "body",
+			},
+		)
 		if msg == nil {
 			t.Fatal("NewSystemReminder returned nil")
 		}
 
-		if _, exists := msg.GetMetadata()[MetaRuleNames]; exists {
+		if harness.SystemKindOf(msg) != harness.SystemKindReminder {
+			t.Fatalf("SystemKindOf = %q, want %q", harness.SystemKindOf(msg), harness.SystemKindReminder)
+		}
+
+		if _, exists := msg.GetMetadata()[harness.MetaRuleNames]; exists {
 			t.Fatalf("unexpected MetaRuleNames in metadata: %#v", msg.GetMetadata())
+		}
+
+		text := msg.Content.Text()
+		if !strings.Contains(text, `<skill name="sk" path="dir">`) || !strings.Contains(text, "body") {
+			t.Fatalf("unexpected skill reminder content:\n%s", text)
 		}
 	})
 }

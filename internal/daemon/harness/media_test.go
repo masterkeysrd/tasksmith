@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"context"
@@ -7,15 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
 func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 	ctx := context.Background()
-	resolver, _, workDir := setupTestResolver(t)
+	cfg, _, workDir := setupTestResolver(t)
 
 	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 	pdfBytes := []byte("%PDF-1.7\n")
@@ -35,19 +38,20 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver.mediaStore = mediaStore
-	resolver.supportsModality = func(mod media.Modality) (string, bool) {
+	cfg.MediaStore = mediaStore
+	cfg.SupportsModality = func(mod media.Modality) (string, bool) {
 		return "google/gemini-2.5", mod == media.ModalityImage || mod == media.ModalityPDF
 	}
 
+	resolver := attachmentResolver(t, cfg)
 	msg := message.NewUserText("check @screenshot.png @spec.pdf @clip.wav")
-	SetAttachments(msg, []api.Attachment{
+	harness.SetAttachments(msg, []api.Attachment{
 		{Kind: api.AttachmentFile, Ref: "@screenshot.png", Target: "screenshot.png"},
 		{Kind: api.AttachmentFile, Ref: "@spec.pdf", Target: "spec.pdf"},
 		{Kind: api.AttachmentFile, Ref: "@clip.wav", Target: "clip.wav"},
 	})
 
-	_, reminder, _ := resolver.ResolveUserMessage(ctx, msg, State{})
+	_, reminder, _ := resolver.ResolveUserMessage(ctx, msg, harness.State{})
 	if reminder == nil {
 		t.Fatal("expected <system_reminders> reminder message")
 	}
@@ -74,7 +78,7 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 		t.Fatalf("msg.Content[2] = %T, want *message.DocumentBlock", msg.Content[2])
 	}
 
-	st := State{Messages: message.MessageList{msg}}
+	st := harness.State{Messages: message.MessageList{msg}}
 
 	mods := st.ActiveModalities()
 	if len(mods) != 2 || mods[0] != media.ModalityImage || mods[1] != media.ModalityPDF {
@@ -83,13 +87,37 @@ func TestAttachmentResolverMediaAndUnsupportedOmission(t *testing.T) {
 
 	// Compaction replaces Messages with text summary, clearing active modalities.
 	st.Messages = message.MessageList{
-		buildContextSummaryMessage([]string{"check"}, nil, "summary", "manual", "", false),
+		summaryFor(t, []string{"check"}, nil, "summary", "manual", ""),
 	}
 
-	st = st.ApplyCompaction(StaticContext{}, models.Limits{})
+	st = st.ApplyCompaction(harness.StaticContext{}, models.Limits{})
 	if got := st.ActiveModalities(); len(got) != 0 {
 		t.Fatalf("ActiveModalities after compaction = %v, want empty", got)
 	}
+}
+
+func modelMessages(
+	t *testing.T,
+	store harness.MediaReader,
+	model models.Model,
+	msgs []message.Message,
+) []message.Message {
+	t.Helper()
+	_, reg, perms := newTestToolsRegistry(t)
+	var got []message.Message
+	provider := &fakeProvider{handler: func(_ context.Context, req *llm.Request) ([]string, string, error) {
+		got = req.Messages
+		return []string{"answer"}, "reply", nil
+	}}
+	node := harness.NewAgentNode(harness.AgentNodeConfig{Permissions: perms, Logger: log.Default()})
+	node.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: reg, ModelInfo: model, Media: store})
+
+	_, err := node.Execute(t.Context(), harness.State{Mode: perms.Mode(), Messages: msgs})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return got
 }
 
 func TestHydrateMessagesForLLM(t *testing.T) {
@@ -123,7 +151,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			Modalities:   models.Modalities{Input: []string{"text", "image"}},
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "check"}, blk)
-		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg, userMsg})
+		got := modelMessages(t, store, m, []message.Message{userMsg, userMsg})
 
 		if ib := userMsg.Content[1].(*message.ImageBlock); len(ib.Data) != 0 {
 			t.Fatalf("original state block mutated with %d raw bytes", len(ib.Data))
@@ -154,7 +182,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 					Content:    message.Content{&message.TextBlock{Text: "Viewed ui.png (image/png, 12 B)"}, blk},
 				}
 
-				got := hydrateMessagesForLLM(store, m, []message.Message{message.NewUserText("view it"), asst, toolRes})
+				got := modelMessages(t, store, m, []message.Message{message.NewUserText("view it"), asst, toolRes})
 				if len(got) != 4 {
 					t.Fatalf("len(Messages) = %d, want 4 (with promoted user media message)", len(got))
 				}
@@ -185,7 +213,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			Modalities:   models.Modalities{Input: []string{"text"}},
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "earlier image"}, blk)
-		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+		got := modelMessages(t, store, m, []message.Message{userMsg})
 
 		tb := got[0].GetContent()[1].(*message.TextBlock)
 		if !strings.Contains(tb.Text, "[image ui.png omitted: unsupported by current model]") {
@@ -210,7 +238,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			t.Fatal(err)
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "check"}, missingBlk)
-		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+		got := modelMessages(t, store, m, []message.Message{userMsg})
 
 		tb := got[0].GetContent()[1].(*message.TextBlock)
 		if !strings.Contains(tb.Text, "[image missing.png omitted: media unavailable on disk]") {
@@ -242,7 +270,7 @@ func TestHydrateMessagesForLLM(t *testing.T) {
 			Modalities:   models.Modalities{Input: []string{"text", "pdf"}},
 		}
 		userMsg := message.NewUser(&message.TextBlock{Text: "summarize"}, pdfBlk)
-		got := hydrateMessagesForLLM(store, m, []message.Message{userMsg})
+		got := modelMessages(t, store, m, []message.Message{userMsg})
 
 		gotContent := got[0].GetContent()
 		if len(gotContent) != 3 {

@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"context"
@@ -19,11 +19,13 @@ import (
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
+	"github.com/masterkeysrd/loom/stream"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
@@ -186,14 +188,27 @@ func openTestSQLite(t *testing.T) *sql.DB {
 
 func TestRestrictedWriteToolMessage(t *testing.T) {
 	_, registry, perm := newTestToolsRegistry(t, workspace.WithRestrictedMode(true))
-	node := ToolsNode{tools: registry, permissions: perm, logger: log.Default()}
+	node := harness.NewToolsNode(harness.ToolsNodeConfig{Permissions: perm, Logger: log.Default()})
+	node.Configure(harness.NodeOptions{Tools: registry})
 	call := &message.ToolCall{ID: "blocked", Name: "write", Args: map[string]any{"path": "blocked.txt", "content": "x"}}
 
-	msg, req, _, err := node.evaluateSingleCall(t.Context(), call, nil, "", nil)
-	if err != nil || req != nil || msg == nil || !msg.IsError ||
+	state := harness.State{Messages: message.MessageList{&message.Assistant{Content: message.Content{call}}}}
+
+	cmd, err := node.Execute(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := cmd.Apply(state)
+	if len(result.Messages) != 2 || len(result.PendingPermissions) != 0 {
+		t.Fatal(result)
+	}
+
+	msg, ok := result.Messages[1].(*message.Tool)
+	if !ok || msg == nil || !msg.IsError ||
 		!strings.Contains(msg.Content.Text(), "restricted (read-only)") ||
 		!strings.Contains(msg.Content.Text(), "approve workspace trust") {
-		t.Fatalf("tool message = %+v, request = %+v, err = %v", msg, req, err)
+		t.Fatalf("tool message = %+v", msg)
 	}
 }
 
@@ -310,11 +325,11 @@ func msgText(m message.Message) string {
 	return extractBlocksText(m.GetContent())
 }
 
-func drainStream(ctx context.Context, h Harness, input message.Message) ([]string, *message.Assistant, error) {
+func drainStream(ctx context.Context, h harness.Harness, input message.Message) ([]string, *message.Assistant, error) {
 	var deltas []string
 	var completed *message.Assistant
 
-	for ev, err := range h.Stream(ctx, Input{Message: input}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: input}) {
 		if err != nil {
 			return deltas, completed, err
 		}
@@ -323,7 +338,7 @@ func drainStream(ctx context.Context, h Harness, input message.Message) ([]strin
 			if text := extractBlocksText(val.Content); text != "" {
 				deltas = append(deltas, text)
 			}
-		case Completed:
+		case harness.Completed:
 			if asst, ok := val.Message.(*message.Assistant); ok {
 				completed = asst
 			}
@@ -343,7 +358,7 @@ func TestSingleTurnStreaming(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-1",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -356,7 +371,7 @@ func TestSingleTurnStreaming(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -409,7 +424,7 @@ func TestMultiTurnSQLitePersistence(t *testing.T) {
 	}
 	model := newTestModel(t, prov)
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-alice",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -422,7 +437,7 @@ func TestMultiTurnSQLitePersistence(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: model,
 		Tools: reg,
 	}); err != nil {
@@ -450,7 +465,7 @@ func TestMultiTurnSQLitePersistence(t *testing.T) {
 	}
 
 	// Turn 2 on the same threadID across a freshly constructed Harness sharing the same SQLite DB
-	h2, err := New(Config{
+	h2, err := harness.New(harness.Config{
 		ID:          "thread-alice",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -463,7 +478,7 @@ func TestMultiTurnSQLitePersistence(t *testing.T) {
 		t.Fatalf("New h2 error: %v", err)
 	}
 
-	if err := h2.Configure(NodeOptions{
+	if err := h2.Configure(harness.NodeOptions{
 		Model: model,
 		Tools: reg,
 	}); err != nil {
@@ -560,7 +575,7 @@ func TestSystemPromptIsolation(t *testing.T) {
 
 	sysPrompt := "You are TaskSmith v2.\n\nFollow strict Go conventions."
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-sys",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -573,7 +588,7 @@ func TestSystemPromptIsolation(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:        newTestModel(t, prov),
 		Tools:        reg,
 		SystemPrompt: sysPrompt,
@@ -642,7 +657,7 @@ func TestThreadIsolation(t *testing.T) {
 		},
 	}
 
-	hA, err := New(Config{
+	hA, err := harness.New(harness.Config{
 		ID:          "thread-A",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -655,14 +670,14 @@ func TestThreadIsolation(t *testing.T) {
 		t.Fatalf("New hA error: %v", err)
 	}
 
-	if err := hA.Configure(NodeOptions{
+	if err := hA.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	hB, err := New(Config{
+	hB, err := harness.New(harness.Config{
 		ID:          "thread-B",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -675,7 +690,7 @@ func TestThreadIsolation(t *testing.T) {
 		t.Fatalf("New hB error: %v", err)
 	}
 
-	if err := hB.Configure(NodeOptions{
+	if err := hB.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -762,7 +777,7 @@ func TestMultiStepToolExecution(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-tools",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -775,7 +790,7 @@ func TestMultiStepToolExecution(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -785,16 +800,16 @@ func TestMultiStepToolExecution(t *testing.T) {
 	var emittedMessages []message.Message
 	var completedMsg message.Message
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Read hello.txt")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Read hello.txt")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
 		switch val := ev.(type) {
 		case message.Message:
 			emittedMessages = append(emittedMessages, val)
-		case Completed:
+		case harness.Completed:
 			completedMsg = val.Message
-		case Interrupted:
+		case harness.Interrupted:
 			t.Fatalf("unexpected Interrupted for read-only view tool: %+v", val.Permissions)
 		}
 	}
@@ -897,7 +912,7 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-perm",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -910,7 +925,7 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -918,9 +933,9 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 	}
 
 	// 1. Calling Resume on a thread with no pending permissions -> ErrNoPendingPermissions
-	for _, err := range h.Stream(ctx, Input{Decisions: map[string]api.PermissionDecision{}}) {
-		if !errors.Is(err, ErrNoPendingPermissions) {
-			t.Fatalf("Resume without pending permissions error = %v, want %v", err, ErrNoPendingPermissions)
+	for _, err := range h.Stream(ctx, harness.Input{Decisions: map[string]api.PermissionDecision{}}) {
+		if !errors.Is(err, harness.ErrNoPendingPermissions) {
+			t.Fatalf("Resume without pending permissions error = %v, want %v", err, harness.ErrNoPendingPermissions)
 		}
 	}
 
@@ -928,16 +943,16 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 	var streamToolMsgs []*message.Tool
 	var interruptedPerms []api.PermissionRequest
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Write two files")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Write two files")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
 		switch val := ev.(type) {
 		case *message.Tool:
 			streamToolMsgs = append(streamToolMsgs, val)
-		case Interrupted:
+		case harness.Interrupted:
 			interruptedPerms = val.Permissions
-		case Completed:
+		case harness.Completed:
 			t.Fatalf("expected stream to interrupt for write permissions, but got Completed")
 		}
 	}
@@ -969,14 +984,18 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 	}
 	var partialErr error
 
-	for _, err := range h.Stream(ctx, Input{Decisions: partialDecisions}) {
+	for _, err := range h.Stream(ctx, harness.Input{Decisions: partialDecisions}) {
 		if err != nil {
 			partialErr = err
 		}
 	}
 
-	if !errors.Is(partialErr, ErrPendingPermissionsUnresolved) {
-		t.Fatalf("Resume with partial decisions error = %v, want %v", partialErr, ErrPendingPermissionsUnresolved)
+	if !errors.Is(partialErr, harness.ErrPendingPermissionsUnresolved) {
+		t.Fatalf(
+			"Resume with partial decisions error = %v, want %v",
+			partialErr,
+			harness.ErrPendingPermissionsUnresolved,
+		)
 	}
 
 	if gotTurns := len(prov.recordedTurns()); gotTurns != turnsBeforePartial {
@@ -1001,14 +1020,14 @@ func TestPermissionInterruptAndResume(t *testing.T) {
 	var resumeToolMsgs []*message.Tool
 	var resumeCompleted message.Message
 
-	for ev, err := range h.Stream(ctx, Input{Decisions: fullDecisions}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Decisions: fullDecisions}) {
 		if err != nil {
 			t.Fatalf("Resume error: %v", err)
 		}
 		switch val := ev.(type) {
 		case *message.Tool:
 			resumeToolMsgs = append(resumeToolMsgs, val)
-		case Completed:
+		case harness.Completed:
 			resumeCompleted = val.Message
 		}
 	}
@@ -1090,7 +1109,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-cancel-perm",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -1103,7 +1122,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -1113,12 +1132,12 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 	// Turn 1: Trigger permission interrupt
 	var interrupted bool
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Write never-written.txt")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Write never-written.txt")}) {
 		if err != nil {
 			t.Fatalf("Turn 1 Stream error: %v", err)
 		}
 
-		if _, ok := ev.(Interrupted); ok {
+		if _, ok := ev.(harness.Interrupted); ok {
 			interrupted = true
 		}
 	}
@@ -1132,7 +1151,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 	var canceledToolMsg *message.Tool
 	var finalMsg message.Message
 
-	for ev, err := range h.Stream(ctx, Input{
+	for ev, err := range h.Stream(ctx, harness.Input{
 		Message: message.NewUserText("Actually, cancel that and do something else"),
 	}) {
 		if err != nil {
@@ -1144,7 +1163,7 @@ func TestCancelPendingPermissionsOnNewUserMessage(t *testing.T) {
 			if tm, ok := val.(*message.Tool); ok {
 				canceledToolMsg = tm
 			}
-		case Completed:
+		case harness.Completed:
 			finalMsg = val.Message
 		}
 	}
@@ -1238,8 +1257,8 @@ func TestCancelPendingCallsPreservesUserMessageID(t *testing.T) {
 		},
 	}
 
-	h, err := New(
-		Config{
+	h, err := harness.New(
+		harness.Config{
 			ID:          "cancel-id",
 			DB:          openTestSQLite(t),
 			Bash:        &fakeBashRunner{},
@@ -1253,7 +1272,7 @@ func TestCancelPendingCallsPreservesUserMessageID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, provider),
 		Tools: reg,
 	}); err != nil {
@@ -1261,12 +1280,12 @@ func TestCancelPendingCallsPreservesUserMessageID(t *testing.T) {
 	}
 	var interrupted bool
 
-	for event, err := range h.Stream(ctx, Input{Message: message.NewUserText("start")}) {
+	for event, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("start")}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if _, ok := event.(Interrupted); ok {
+		if _, ok := event.(harness.Interrupted); ok {
 			interrupted = true
 		}
 	}
@@ -1278,7 +1297,7 @@ func TestCancelPendingCallsPreservesUserMessageID(t *testing.T) {
 	input.SetID("caller-provided-id")
 	var userEvents []message.Message
 
-	for event, err := range h.Stream(ctx, Input{Message: input}) {
+	for event, err := range h.Stream(ctx, harness.Input{Message: input}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1360,7 +1379,7 @@ func TestMixedToolCallsAndPlanModeDeny(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-plan",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -1373,7 +1392,7 @@ func TestMixedToolCallsAndPlanModeDeny(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -1382,7 +1401,7 @@ func TestMixedToolCallsAndPlanModeDeny(t *testing.T) {
 
 	var toolMsgs []*message.Tool
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Try view, write, and unknown")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Try view, write, and unknown")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -1430,107 +1449,123 @@ func TestValidationAndContextCancellation(t *testing.T) {
 	q := &fakeQueue{}
 
 	// 1. Validate all required Config fields
-	if _, err := New(
-		Config{DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing ID error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing ID error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "   ", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "   ", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("whitespace ID error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("whitespace ID error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing DB error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing DB error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 	// Model and Tools are required on Configure (not New).
-	hNoModel, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	hNoModel, err := harness.New(
+		harness.Config{
+			ID:          "thread-valid",
+			DB:          db,
+			Bash:        bash,
+			Spiller:     spiller,
+			Permissions: perm,
+			Queue:       q,
+			Logger:      logger,
+		},
 	)
 	if err != nil {
 		t.Fatalf("New error = %v, want nil", err)
 	}
 
 	if err := hNoModel.Configure(
-		NodeOptions{Tools: reg},
-	); !errors.Is(err, ErrInvalidConfig) ||
+		harness.NodeOptions{Tools: reg},
+	); !errors.Is(err, harness.ErrInvalidConfig) ||
 		!strings.Contains(err.Error(), "model is required") {
 		t.Errorf("Configure missing Model error = %v, want ErrInvalidConfig (model is required)", err)
 	}
 
-	hNoTools, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	hNoTools, err := harness.New(
+		harness.Config{
+			ID:          "thread-valid",
+			DB:          db,
+			Bash:        bash,
+			Spiller:     spiller,
+			Permissions: perm,
+			Queue:       q,
+			Logger:      logger,
+		},
 	)
 	if err != nil {
 		t.Fatalf("New error = %v, want nil", err)
 	}
 
 	if err := hNoTools.Configure(
-		NodeOptions{Model: model},
-	); !errors.Is(err, ErrInvalidConfig) ||
+		harness.NodeOptions{Model: model},
+	); !errors.Is(err, harness.ErrInvalidConfig) ||
 		!strings.Contains(err.Error(), "tools container is required") {
 		t.Errorf("Configure missing Tools error = %v, want ErrInvalidConfig (tools container is required)", err)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", DB: db, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", DB: db, Spiller: spiller, Permissions: perm, Queue: q, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing Bash error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing Bash error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Permissions: perm, Queue: q, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", DB: db, Bash: bash, Permissions: perm, Queue: q, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing Spiller error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing Spiller error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing Permissions error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing Permissions error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Logger: logger},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Logger: logger},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing Queue error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing Queue error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	if _, err := New(
-		Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q},
+	if _, err := harness.New(
+		harness.Config{ID: "thread-valid", DB: db, Bash: bash, Spiller: spiller, Permissions: perm, Queue: q},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		harness.ErrInvalidConfig,
 	) {
-		t.Errorf("missing Logger error = %v, want %v", err, ErrInvalidConfig)
+		t.Errorf("missing Logger error = %v, want %v", err, harness.ErrInvalidConfig)
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-valid",
 		DB:          db,
 		Bash:        bash,
@@ -1543,7 +1578,7 @@ func TestValidationAndContextCancellation(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: model,
 		Tools: reg,
 	}); err != nil {
@@ -1551,8 +1586,8 @@ func TestValidationAndContextCancellation(t *testing.T) {
 	}
 
 	// 2. Nil message -> ErrNilMessage
-	if _, _, err := drainStream(ctx, h, nil); !errors.Is(err, ErrNilMessage) {
-		t.Errorf("Stream nil message error = %v, want %v", err, ErrNilMessage)
+	if _, _, err := drainStream(ctx, h, nil); !errors.Is(err, harness.ErrNilMessage) {
+		t.Errorf("Stream nil message error = %v, want %v", err, harness.ErrNilMessage)
 	}
 
 	// 3. Context cancellation before Stream / LoadState
@@ -1563,7 +1598,7 @@ func TestValidationAndContextCancellation(t *testing.T) {
 		t.Errorf("Stream with canceled ctx error = %v, want %v", err, context.Canceled)
 	}
 
-	for _, err := range h.Stream(cancelCtx, Input{Decisions: map[string]api.PermissionDecision{}}) {
+	for _, err := range h.Stream(cancelCtx, harness.Input{Decisions: map[string]api.PermissionDecision{}}) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Resume with canceled ctx error = %v, want %v", err, context.Canceled)
 		}
@@ -1582,7 +1617,7 @@ func TestValidationAndContextCancellation(t *testing.T) {
 		},
 	}
 
-	hCancel, err := New(Config{
+	hCancel, err := harness.New(harness.Config{
 		ID:          "thread-stream-cancel",
 		DB:          db,
 		Bash:        bash,
@@ -1595,7 +1630,7 @@ func TestValidationAndContextCancellation(t *testing.T) {
 		t.Fatalf("New hCancel error: %v", err)
 	}
 
-	if err := hCancel.Configure(NodeOptions{
+	if err := hCancel.Configure(harness.NodeOptions{
 		Model: newTestModel(t, cancelProv),
 		Tools: reg,
 	}); err != nil {
@@ -1617,7 +1652,7 @@ func TestCallerSuppliedUserMessageID(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-custom-id",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -1630,7 +1665,7 @@ func TestCallerSuppliedUserMessageID(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -1643,7 +1678,7 @@ func TestCallerSuppliedUserMessageID(t *testing.T) {
 
 	var emittedUserMsgID string
 
-	for ev, err := range h.Stream(ctx, Input{Message: userMsg}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: userMsg}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -1805,7 +1840,10 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 		},
 	}
 
-	inboxMsg := message.NewUserTextMeta("task completed from inbox", map[string]any{MetaSystemKind: SystemKindTask})
+	inboxMsg := message.NewUserTextMeta(
+		"task completed from inbox",
+		map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
+	)
 	var inboxDrained bool
 	var q *fakeQueue
 	q = &fakeQueue{
@@ -1820,7 +1858,7 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-inbox-test",
 		DB:          db,
 		Permissions: perm,
@@ -1833,7 +1871,7 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	opts := NodeOptions{Model: newTestModel(t, prov), Tools: reg}
+	opts := harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}
 	if err := h.Configure(opts); err != nil {
 		t.Fatal(err)
 	}
@@ -1861,7 +1899,7 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 
 	var emittedMessages []message.Message
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Read file")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Read file")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -1910,12 +1948,12 @@ func TestInboxDrainAfterToolExecution(t *testing.T) {
 
 	var compacted bool
 
-	for ev, err := range h.Stream(ctx, Input{Compact: &api.CompactRequest{}}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Compact: &api.CompactRequest{}}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if _, ok := ev.(CompactionCompleted); ok {
+		if _, ok := ev.(harness.CompactionCompleted); ok {
 			compacted = true
 		}
 	}
@@ -1934,7 +1972,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 	var drained bool
 	inboxMsg := message.NewUserTextMeta(
 		"inbox message arrived during agent turn",
-		map[string]any{MetaSystemKind: SystemKindTask},
+		map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
 	)
 
 	prov := &fakeProvider{
@@ -1993,7 +2031,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-inbox-agent-loop",
 		DB:          db,
 		Permissions: perm,
@@ -2006,7 +2044,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -2015,7 +2053,7 @@ func TestInboxDrainDuringAgentWithoutTools(t *testing.T) {
 
 	var emittedMessages []message.Message
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Start turn")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Start turn")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -2083,8 +2121,11 @@ func TestInboxDirectTurnWithEmptyInput(t *testing.T) {
 	q := &fakeQueue{
 		items: []fakeQueueItem{
 			{
-				id:  "task-item-1",
-				msg: message.NewUserTextMeta("inbox task notification", map[string]any{MetaSystemKind: SystemKindTask}),
+				id: "task-item-1",
+				msg: message.NewUserTextMeta(
+					"inbox task notification",
+					map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
+				),
 			},
 		},
 		onPopMsg: func() {
@@ -2092,7 +2133,7 @@ func TestInboxDirectTurnWithEmptyInput(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-inbox-empty-input",
 		DB:          db,
 		Permissions: perm,
@@ -2105,7 +2146,7 @@ func TestInboxDirectTurnWithEmptyInput(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -2115,7 +2156,7 @@ func TestInboxDirectTurnWithEmptyInput(t *testing.T) {
 	// Calling Stream with empty Input{} initiates an inbox drain turn!
 	var emittedMessages []message.Message
 
-	for ev, err := range h.Stream(ctx, Input{}) {
+	for ev, err := range h.Stream(ctx, harness.Input{}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -2169,7 +2210,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-command-no-agent",
 		DB:          db,
 		Permissions: perm,
@@ -2182,7 +2223,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -2191,7 +2232,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 
 	var events []any
 
-	for ev, err := range h.Stream(ctx, Input{}) {
+	for ev, err := range h.Stream(ctx, harness.Input{}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -2207,7 +2248,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 		t.Fatalf("expected api.CommandStartedEvent %s, got %+v", cmdID, events[0])
 	}
 
-	ev1, ok1 := events[1].(CommandCompleted)
+	ev1, ok1 := events[1].(harness.CommandCompleted)
 	if !ok1 || ev1.ID != cmdID {
 		t.Fatalf("expected CommandCompleted %s, got %+v", cmdID, events[1])
 	}
@@ -2217,7 +2258,7 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 		t.Fatalf("expected api.ContextUpdatedEvent, got %+v", events[2])
 	}
 
-	ev3, ok3 := events[3].(Completed)
+	ev3, ok3 := events[3].(harness.Completed)
 	if !ok3 || ev3.Message != nil {
 		t.Fatalf("expected Completed with nil Message, got %+v", events[3])
 	}
@@ -2232,8 +2273,8 @@ func TestCommandNodeDoesNotWakeAgent(t *testing.T) {
 	}
 
 	cmdMsg := state.Messages[0]
-	if SystemKindOf(cmdMsg) != SystemKindCommand {
-		t.Fatalf("expected SystemKindCommand, got %q", SystemKindOf(cmdMsg))
+	if harness.SystemKindOf(cmdMsg) != harness.SystemKindCommand {
+		t.Fatalf("expected SystemKindCommand, got %q", harness.SystemKindOf(cmdMsg))
 	}
 
 	if !strings.Contains(cmdMsg.GetContent().Text(), `<bash_command command="echo direct" exit_code="0">`) {
@@ -2274,7 +2315,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID: sessionID, DB: openTestSQLite(t),
 		Permissions: permissions, Queue: &fakeQueue{}, Bash: &fakeBashRunner{}, Spiller: spiller, Logger: log.Default(),
 	})
@@ -2282,7 +2323,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, provider),
 		Tools: registry,
 	}); err != nil {
@@ -2292,7 +2333,7 @@ func TestToolSpillUsesHarnessSessionScope(t *testing.T) {
 	var output api.BashOutput
 	var found bool
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("run the command")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("run the command")}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2350,7 +2391,7 @@ func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
 			}}
 			const sessionID = "spill-test-session"
 
-			h, err := New(Config{
+			h, err := harness.New(harness.Config{
 				ID: sessionID, DB: openTestSQLite(t),
 				Permissions: permissions, Queue: queue, Bash: bash, Spiller: spiller, Logger: log.Default(),
 			})
@@ -2358,7 +2399,7 @@ func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := h.Configure(NodeOptions{
+			if err := h.Configure(harness.NodeOptions{
 				Model: newTestModel(t, nil),
 				Tools: registry,
 			}); err != nil {
@@ -2379,9 +2420,9 @@ func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
 				)
 			}
 			var started *api.CommandStartedEvent
-			var completed *CommandCompleted
+			var completed *harness.CommandCompleted
 
-			for ev, err := range h.Stream(ctx, Input{}) {
+			for ev, err := range h.Stream(ctx, harness.Input{}) {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -2390,7 +2431,7 @@ func TestCommandSpillUsesSessionAndCommandScope(t *testing.T) {
 					started = &cs
 				}
 
-				if cc, ok := ev.(CommandCompleted); ok {
+				if cc, ok := ev.(harness.CommandCompleted); ok {
 					completed = &cc
 				}
 			}
@@ -2447,8 +2488,11 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 				fakeQueueItem{id: "u1", msg: message.NewUserText("user msg 1")},
 				fakeQueueItem{id: "u2", msg: message.NewUserText("user msg 2")},
 				fakeQueueItem{
-					id:  "t1",
-					msg: message.NewUserTextMeta("task update 1", map[string]any{MetaSystemKind: SystemKindTask}),
+					id: "t1",
+					msg: message.NewUserTextMeta(
+						"task update 1",
+						map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
+					),
 				},
 				fakeQueueItem{id: "cmd-c1", isCmd: true, command: "git status"},
 			)
@@ -2519,7 +2563,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-unified-queue-ordering",
 		DB:          db,
 		Permissions: perm,
@@ -2532,7 +2576,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -2542,7 +2586,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 	var emittedMessages []message.Message
 	var cmdStartedCount, cmdCompletedCount int
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Initial turn")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Initial turn")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -2551,7 +2595,7 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 			emittedMessages = append(emittedMessages, val)
 		case api.CommandStartedEvent:
 			cmdStartedCount++
-		case CommandCompleted:
+		case harness.CommandCompleted:
 			cmdCompletedCount++
 		}
 	}
@@ -2611,8 +2655,8 @@ func TestUnifiedQueueOrderingAcrossGraph(t *testing.T) {
 	}
 
 	lastMsg := state.Messages[7]
-	if SystemKindOf(lastMsg) != SystemKindCommand {
-		t.Fatalf("expected last message to be SystemKindCommand, got %q", SystemKindOf(lastMsg))
+	if harness.SystemKindOf(lastMsg) != harness.SystemKindCommand {
+		t.Fatalf("expected last message to be SystemKindCommand, got %q", harness.SystemKindOf(lastMsg))
 	}
 
 	if !strings.Contains(lastMsg.GetContent().Text(), `<bash_command command="git status"`) {
@@ -2669,7 +2713,7 @@ func TestTodosToolExecutionAndCheckpoint(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-todos",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -2682,7 +2726,7 @@ func TestTodosToolExecutionAndCheckpoint(t *testing.T) {
 		t.Fatalf("New error: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, prov),
 		Tools: reg,
 	}); err != nil {
@@ -2691,7 +2735,7 @@ func TestTodosToolExecutionAndCheckpoint(t *testing.T) {
 
 	var todosEvents []api.TodosUpdatedEvent
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("Start work")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("Start work")}) {
 		if err != nil {
 			t.Fatalf("Stream error: %v", err)
 		}
@@ -2743,7 +2787,7 @@ func TestForkFromCopiesAllChannelsAndRecordsMetadata(t *testing.T) {
 		t.Fatalf("sqlite.NewCheckpointer: %v", err)
 	}
 
-	parentState := State{
+	parentState := harness.State{
 		Messages: message.MessageList{
 			message.NewUserText("hello parent"),
 			message.NewAssistantText("hi there"),
@@ -2770,7 +2814,7 @@ func TestForkFromCopiesAllChannelsAndRecordsMetadata(t *testing.T) {
 	}
 
 	// Fork into a child thread that shares the same database.
-	child, err := New(Config{
+	child, err := harness.New(harness.Config{
 		ID:          "child-thread",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -2783,7 +2827,7 @@ func TestForkFromCopiesAllChannelsAndRecordsMetadata(t *testing.T) {
 		t.Fatalf("New child error: %v", err)
 	}
 
-	if err := child.Configure(NodeOptions{
+	if err := child.Configure(harness.NodeOptions{
 		Model: newTestModel(t, &fakeProvider{}),
 		Tools: reg,
 	}); err != nil {
@@ -2870,7 +2914,7 @@ func TestForkFromNoParentCheckpointIsNoop(t *testing.T) {
 	db := openTestSQLite(t)
 	_, reg, perm := newTestToolsRegistry(t)
 
-	child, err := New(Config{
+	child, err := harness.New(harness.Config{
 		ID:          "empty-child",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -2883,7 +2927,7 @@ func TestForkFromNoParentCheckpointIsNoop(t *testing.T) {
 		t.Fatalf("New child error: %v", err)
 	}
 
-	if err := child.Configure(NodeOptions{
+	if err := child.Configure(harness.NodeOptions{
 		Model: newTestModel(t, &fakeProvider{}),
 		Tools: reg,
 	}); err != nil {
@@ -2916,47 +2960,51 @@ func TestMessageUpdateContextOptions(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		update func(State, MessageUpdateOptions) State
+		update func(harness.State, harness.MessageUpdateOptions) harness.State
 		want   message.MessageList
 	}{
 		{
 			"prepend",
-			func(s State, opts MessageUpdateOptions) State { return s.PrependMessage(first, opts) },
+			func(s harness.State, opts harness.MessageUpdateOptions) harness.State {
+				return s.PrependMessage(first, opts)
+			},
 			message.MessageList{first, second},
 		},
 		{
 			"append",
-			func(s State, opts MessageUpdateOptions) State { return s.AppendMessage(third, opts) },
+			func(s harness.State, opts harness.MessageUpdateOptions) harness.State {
+				return s.AppendMessage(third, opts)
+			},
 			message.MessageList{second, third},
 		},
-		{"append multiple", func(s State, opts MessageUpdateOptions) State {
+		{"append multiple", func(s harness.State, opts harness.MessageUpdateOptions) harness.State {
 			return s.AppendMessages(message.MessageList{first, third}, opts)
 		}, message.MessageList{second, first, third}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			initial := State{
+			initial := harness.State{
 				Messages: message.MessageList{second},
 				Context:  api.ContextState{UsedTokens: 999, CachedTokens: 12},
 			}
 
-			deferred := tc.update(initial.Copy(), MessageUpdateOptions{SkipContextRecalculation: true})
+			deferred := tc.update(initial.Copy(), harness.MessageUpdateOptions{SkipContextRecalculation: true})
 			if !reflect.DeepEqual(deferred.Messages, tc.want) || !reflect.DeepEqual(deferred.Context, initial.Context) {
 				t.Fatalf("deferred update changed context or message order: %+v", deferred)
 			}
 
-			opts := MessageUpdateOptions{
-				Static: StaticContext{SystemPrompt: 42},
+			opts := harness.MessageUpdateOptions{
+				Static: harness.StaticContext{SystemPrompt: 42},
 				Limits: models.Limits{Context: 100000, Output: 1000},
 			}
 
 			updated := tc.update(initial.Copy(), opts)
 			if !reflect.DeepEqual(updated.Messages, tc.want) ||
-				!reflect.DeepEqual(updated.Context, computeContextState(opts.Static, updated, opts.Limits)) {
+				!reflect.DeepEqual(updated.Context, contextFor(opts.Static, updated, opts.Limits)) {
 				t.Fatalf("update did not recalculate context: %+v", updated)
 			}
 
-			defaults := tc.update(initial.Copy(), MessageUpdateOptions{})
+			defaults := tc.update(initial.Copy(), harness.MessageUpdateOptions{})
 			if defaults.Context.MaxTokens != 128000 {
 				t.Fatalf("zero-value options did not recalculate with default limits: %+v", defaults.Context)
 			}
@@ -2965,16 +3013,16 @@ func TestMessageUpdateContextOptions(t *testing.T) {
 }
 
 func TestDeferredMessageUpdatesBeforeCompaction(t *testing.T) {
-	static := StaticContext{SystemPrompt: 10}
+	static := harness.StaticContext{SystemPrompt: 10}
 	limits := models.Limits{Context: 100000, Output: 1000}
-	original := State{
+	original := harness.State{
 		PendingCompaction: &api.CompactRequest{},
 		Context:           api.ContextState{UsedTokens: 999, CachedTokens: 80, Compactions: 2},
 	}
 	summary := message.NewUserText("summary")
 	first := message.NewUserText("first")
 	second := message.NewUserText("second")
-	deferred := MessageUpdateOptions{SkipContextRecalculation: true}
+	deferred := harness.MessageUpdateOptions{SkipContextRecalculation: true}
 	state := original.AppendMessage(first, deferred)
 	state = state.AppendMessages(message.MessageList{second}, deferred)
 
@@ -2993,7 +3041,7 @@ func TestDeferredMessageUpdatesBeforeCompaction(t *testing.T) {
 		t.Fatalf("unexpected compaction state: %+v", state)
 	}
 
-	if want := computeContextState(static, state, limits); !reflect.DeepEqual(state.Context, want) {
+	if want := contextFor(static, state, limits); !reflect.DeepEqual(state.Context, want) {
 		t.Fatalf("context not recalculated after compaction: got %+v, want %+v", state.Context, want)
 	}
 }
@@ -3021,8 +3069,8 @@ func TestCacheBrokenRequiresReportedMetrics(t *testing.T) {
 		},
 	}
 
-	h, err := New(
-		Config{
+	h, err := harness.New(
+		harness.Config{
 			ID:          "cache-metrics",
 			DB:          openTestSQLite(t),
 			Permissions: perm,
@@ -3036,7 +3084,7 @@ func TestCacheBrokenRequiresReportedMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, provider),
 		Tools: reg,
 	}); err != nil {
@@ -3045,7 +3093,7 @@ func TestCacheBrokenRequiresReportedMetrics(t *testing.T) {
 	for turn := 1; turn <= 4; turn++ {
 		var events []api.CacheBrokenRecord
 
-		for event, err := range h.Stream(ctx, Input{Message: message.NewUserText("request")}) {
+		for event, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("request")}) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3106,6 +3154,12 @@ func TestCacheBrokenIgnoresMinorDropBelowThreshold(t *testing.T) {
 					TotalTokens: 74000,
 					Tokens:      message.TokenDetails{Input: 73500, Output: 500, CacheRead: 67000},
 				}
+			case 4, 6:
+				m = &message.TokenMetrics{TotalTokens: 74000, Tokens: message.TokenDetails{CacheRead: 1000}}
+			case 5:
+				m = &message.TokenMetrics{TotalTokens: 74000, Tokens: message.TokenDetails{CacheRead: 971}}
+			case 7:
+				m = &message.TokenMetrics{TotalTokens: 74000, Tokens: message.TokenDetails{CacheRead: 970}}
 			}
 
 			return []message.AssistantChunk{
@@ -3114,8 +3168,8 @@ func TestCacheBrokenIgnoresMinorDropBelowThreshold(t *testing.T) {
 		},
 	}
 
-	h, err := New(
-		Config{
+	h, err := harness.New(
+		harness.Config{
 			ID:          "cache-threshold",
 			DB:          openTestSQLite(t),
 			Permissions: perm,
@@ -3129,17 +3183,17 @@ func TestCacheBrokenIgnoresMinorDropBelowThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, provider),
 		Tools: reg,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	for turn := 1; turn <= 3; turn++ {
+	for turn := 1; turn <= 7; turn++ {
 		var events []api.CacheBrokenRecord
 
-		for event, err := range h.Stream(ctx, Input{Message: message.NewUserText("request")}) {
+		for event, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("request")}) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3158,15 +3212,10 @@ func TestCacheBrokenIgnoresMinorDropBelowThreshold(t *testing.T) {
 				events[0] != (api.CacheBrokenRecord{PrevCached: 69650, CurrCached: 67000, InputTokens: 73500})) {
 			t.Fatalf("turn %d: expected >=3%% cache drop event, got %+v", turn, events)
 		}
-	}
 
-	// Boundary checks on the 3% predicate directly (2.9% false, 3.0% true).
-	if isCacheBroken(1000, 971) {
-		t.Error("expected 2.9% drop (1000 -> 971) not to trigger cache broken")
-	}
-
-	if !isCacheBroken(1000, 970) {
-		t.Error("expected 3.0% drop (1000 -> 970) to trigger cache broken")
+		if (turn == 5 && len(events) != 0) || (turn == 7 && len(events) != 1) {
+			t.Fatalf("cache threshold boundary: turn %d, events %+v", turn, events)
+		}
 	}
 }
 
@@ -3183,11 +3232,11 @@ func TestIncomingMessageUpdatesContextBeforeRouting(t *testing.T) {
 			return nil, errors.New("unexpected invocation")
 		},
 	}
-	static := StaticContext{SystemPrompt: 123}
+	static := harness.StaticContext{SystemPrompt: 123}
 	limits := models.Limits{Context: 10000, Output: 1000}
 
-	h, err := New(
-		Config{
+	h, err := harness.New(
+		harness.Config{
 			ID:          "entry-context",
 			DB:          openTestSQLite(t),
 			Permissions: perm,
@@ -3201,7 +3250,7 @@ func TestIncomingMessageUpdatesContextBeforeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:  newTestModel(t, provider),
 		Tools:  reg,
 		Static: static,
@@ -3210,7 +3259,7 @@ func TestIncomingMessageUpdatesContextBeforeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, err := range h.Stream(ctx, Input{Message: message.NewUserText("first request")}) {
+	for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("first request")}) {
 		if err != nil && !errors.Is(err, failure) {
 			t.Fatal(err)
 		}
@@ -3221,7 +3270,7 @@ func TestIncomingMessageUpdatesContextBeforeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(state.Messages) != 1 || !reflect.DeepEqual(state.Context, computeContextState(static, state, limits)) ||
+	if len(state.Messages) != 1 || !reflect.DeepEqual(state.Context, contextFor(static, state, limits)) ||
 		state.Context.Breakdown.SystemPrompt != static.SystemPrompt ||
 		state.Context.TriggerTokens == 0 {
 		t.Fatalf("first input context not recorded: %+v", state)
@@ -3250,8 +3299,8 @@ func TestIncomingMessageCrossesCompactionThreshold(t *testing.T) {
 		},
 	}
 
-	h, err := New(
-		Config{
+	h, err := harness.New(
+		harness.Config{
 			ID:          "entry-threshold",
 			DB:          openTestSQLite(t),
 			Permissions: perm,
@@ -3265,7 +3314,7 @@ func TestIncomingMessageCrossesCompactionThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:  newTestModel(t, provider),
 		Tools:  reg,
 		Limits: models.Limits{Context: 10000, Output: 1000},
@@ -3273,7 +3322,7 @@ func TestIncomingMessageCrossesCompactionThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, err := range h.Stream(ctx, Input{Message: message.NewUserText("first")}) {
+	for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("first")}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3288,14 +3337,14 @@ func TestIncomingMessageCrossesCompactionThreshold(t *testing.T) {
 	projected := state.Copy().
 		AppendMessage(
 			message.NewUserText(prompt),
-			MessageUpdateOptions{Limits: models.Limits{Context: 10000, Output: 1000}},
+			harness.MessageUpdateOptions{Limits: models.Limits{Context: 10000, Output: 1000}},
 		)
 	if !projected.ShouldAutoCompact() {
 		t.Fatalf("test prompt does not cross threshold: before=%+v after=%+v", state.Context, projected.Context)
 	}
 	var starts int
 
-	for event, err := range h.Stream(ctx, Input{Message: message.NewUserText(prompt)}) {
+	for event, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText(prompt)}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3311,7 +3360,8 @@ func TestIncomingMessageCrossesCompactionThreshold(t *testing.T) {
 	}
 
 	last := turns[2].messages
-	if len(last) < 2 || SystemKindOf(last[0]) != SystemKindCompaction || msgText(last[len(last)-1]) != prompt {
+	if len(last) < 2 || harness.SystemKindOf(last[0]) != harness.SystemKindCompaction ||
+		msgText(last[len(last)-1]) != prompt {
 		t.Fatalf("agent did not receive summary and original prompt: %+v", last)
 	}
 }
@@ -3339,7 +3389,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID: "compact-boundaries", DB: openTestSQLite(t),
 		Permissions: perm, Queue: q, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
@@ -3348,7 +3398,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:  newTestModel(t, prov),
 		Tools:  reg,
 		Limits: models.Limits{Context: 10000, Output: 1000},
@@ -3356,7 +3406,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run := func(input Input) []any {
+	run := func(input harness.Input) []any {
 		t.Helper()
 		var events []any
 
@@ -3374,13 +3424,13 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 
 		for _, event := range events {
 			switch event.(type) {
-			case api.CompactionStartedEvent, CompactionCompleted:
+			case api.CompactionStartedEvent, harness.CompactionCompleted:
 				t.Fatalf("unexpected compaction event: %+v", event)
 			}
 		}
 	}
 
-	assertNoCompaction(run(Input{Message: message.NewUserText("first request")}))
+	assertNoCompaction(run(harness.Input{Message: message.NewUserText("first request")}))
 
 	state, err := h.LoadState(ctx)
 	if err != nil {
@@ -3396,7 +3446,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 	}
 
 	q.items = append(q.items, fakeQueueItem{isCmd: true, command: "show status"})
-	assertNoCompaction(run(Input{}))
+	assertNoCompaction(run(harness.Input{}))
 
 	state, err = h.LoadState(ctx)
 	if err != nil {
@@ -3412,7 +3462,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 	}
 
 	const prompt = "new request with exact stack trace\nline 42"
-	events := run(Input{Message: message.NewUserText(prompt)})
+	events := run(harness.Input{Message: message.NewUserText(prompt)})
 	starts, completions := 0, 0
 	var chunks []string
 
@@ -3420,7 +3470,7 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 		switch ev := event.(type) {
 		case api.CompactionStartedEvent:
 			starts++
-		case CompactionCompleted:
+		case harness.CompactionCompleted:
 			completions++
 		case *message.AssistantChunk:
 			chunks = append(chunks, extractBlocksText(ev.Content))
@@ -3447,8 +3497,8 @@ func TestAutoCompactionTurnAndCommandBoundaries(t *testing.T) {
 	}
 
 	messages := turns[2].messages
-	if len(messages) != 3 || SystemKindOf(messages[0]) != SystemKindCompaction ||
-		SystemKindOf(messages[1]) != SystemKindCommand ||
+	if len(messages) != 3 || harness.SystemKindOf(messages[0]) != harness.SystemKindCompaction ||
+		harness.SystemKindOf(messages[1]) != harness.SystemKindCommand ||
 		msgText(messages[2]) != prompt {
 		t.Fatalf("agent did not receive summary, command output, and exact prompt: %+v", messages)
 	}
@@ -3473,7 +3523,7 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 	}
 	db := openTestSQLite(t)
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID: "manual-compact-stream", DB: db,
 		Permissions: perm, Queue: &fakeQueue{}, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
@@ -3482,14 +3532,14 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, provider),
 		Tools: reg,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, err := range h.Stream(ctx, Input{Message: message.NewUserText("request")}) {
+	for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("request")}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3497,7 +3547,7 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 	started, completed, finished := 0, 0, 0
 	var chunks []string
 
-	for event, err := range h.Stream(ctx, Input{Compact: &api.CompactRequest{Focus: "focus"}}) {
+	for event, err := range h.Stream(ctx, harness.Input{Compact: &api.CompactRequest{Focus: "focus"}}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3510,13 +3560,13 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 			if ev.Trigger != "manual" || ev.Focus != "focus" {
 				t.Fatalf("unexpected compaction start: %+v", ev)
 			}
-		case CompactionCompleted:
+		case harness.CompactionCompleted:
 			completed++
 
 			if ev.Summary != "private summary" {
 				t.Fatalf("unexpected compaction summary: %+v", ev)
 			}
-		case Completed:
+		case harness.Completed:
 			finished++
 		}
 	}
@@ -3547,7 +3597,7 @@ func TestManualCompactionDoesNotStreamSummaryChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(state.Messages) != 1 || SystemKindOf(state.Messages[0]) != SystemKindCompaction ||
+	if len(state.Messages) != 1 || harness.SystemKindOf(state.Messages[0]) != harness.SystemKindCompaction ||
 		state.Context.Compactions != 1 {
 		t.Fatalf("compaction was not persisted: %+v", state)
 	}
@@ -3575,7 +3625,7 @@ func TestCompactionCompletedReportsRealTokenReduction(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID: "compact-token-report", DB: openTestSQLite(t),
 		Permissions: perm, Queue: &fakeQueue{}, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
@@ -3584,11 +3634,11 @@ func TestCompactionCompletedReportsRealTokenReduction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, provider), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: reg}); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, err := range h.Stream(ctx, Input{Message: message.NewUserText("long request")}) {
+	for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("long request")}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3597,12 +3647,12 @@ func TestCompactionCompletedReportsRealTokenReduction(t *testing.T) {
 	var record api.CompactedRecord
 	completions := 0
 
-	for event, err := range h.Stream(ctx, Input{Compact: &api.CompactRequest{Focus: "focus"}}) {
+	for event, err := range h.Stream(ctx, harness.Input{Compact: &api.CompactRequest{Focus: "focus"}}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if ev, ok := event.(CompactionCompleted); ok {
+		if ev, ok := event.(harness.CompactionCompleted); ok {
 			record = ev.CompactedRecord
 			completions++
 		}
@@ -3630,36 +3680,68 @@ func TestCompactionCompletedReportsRealTokenReduction(t *testing.T) {
 	}
 }
 
-func TestConsumeGraphStreamFiltersNonAgentChunks(t *testing.T) {
-	chunk := message.AssistantChunk{Content: []message.Block{&message.TextBlock{Text: "text"}}}
-	events := []graph.StreamEvent{
-		{Node: "compact", Event: graph.EventLLMChunk, Data: chunk},
-		{Node: "tools", Event: graph.EventLLMChunk, Data: chunk},
-		{Node: "agent", Event: graph.EventLLMChunk, Data: chunk},
-	}
-	var received []any
-	(&harness{}).consumeGraphStream(func(yield func(graph.StreamEvent, error) bool) {
-		for _, event := range events {
-			if !yield(event, nil) {
-				return
-			}
-		}
-	}, func(event any, err error) bool {
-		if err != nil {
-			t.Fatal(err)
-		}
-		received = append(received, event)
+type chunkTool struct {
+	tools.Container
+	emitted bool
+}
 
-		return true
+func (c *chunkTool) Prepare(ctx context.Context, call *message.ToolCall) (*tools.Plan, error) {
+	writer, ok := stream.WriterFromContext(ctx)
+	if !ok {
+		return nil, errors.New("missing stream writer")
+	}
+
+	err := writer.Write(ctx, message.AssistantChunk{Content: message.Content{&message.TextBlock{Text: "tool chunk"}}})
+	if err != nil {
+		return nil, err
+	}
+	c.emitted = true
+
+	return c.Container.Prepare(ctx, call)
+}
+
+func newStreamHarness(
+	t *testing.T,
+	db *sql.DB,
+	reg tools.Container,
+	perms permissions.SessionManager,
+	provider *fakeProvider,
+) harness.Harness {
+	t.Helper()
+
+	h, err := harness.New(harness.Config{
+		ID: t.Name(), DB: db, Bash: &fakeBashRunner{}, Spiller: newTestSpiller(t),
+		Permissions: perms, Queue: &fakeQueue{}, Logger: log.Default(),
 	})
-
-	if len(received) != 1 {
-		t.Fatalf("expected only 1 event, got %+v", received)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	chk, ok := received[0].(*message.AssistantChunk)
-	if !ok || extractBlocksText(chk.Content) != "text" {
-		t.Fatalf("expected only agent chunk, got %+v", received)
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: reg}); err != nil {
+		t.Fatal(err)
+	}
+
+	return h
+}
+
+func TestStreamFiltersToolChunks(t *testing.T) {
+	_, reg, perms := newTestToolsRegistry(t)
+	wrapped := &chunkTool{Container: reg}
+	provider := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+			var block message.Block = &message.TextBlock{Text: "agent chunk"}
+			if turn == 1 {
+				block = &message.ToolCall{ID: "view-it", Name: "view", Args: map[string]any{"path": "main.go"}}
+			}
+
+			return []message.AssistantChunk{{Content: message.Content{block}, Done: true}}, nil
+		},
+	}
+	h := newStreamHarness(t, openTestSQLite(t), wrapped, perms, provider)
+
+	chunks, _, err := drainStream(t.Context(), h, message.NewUserText("view file"))
+	if err != nil || !wrapped.emitted || strings.Join(chunks, "") != "agent chunk" {
+		t.Fatalf("chunks=%q emitted=%v err=%v", chunks, wrapped.emitted, err)
 	}
 }
 
@@ -3689,7 +3771,7 @@ func TestHarnessConfigureHotSwap(t *testing.T) {
 	logger := log.Default()
 
 	// Construct without Model/Tools initially
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "hotswap-thread",
 		DB:          db,
 		Bash:        bash,
@@ -3710,7 +3792,7 @@ func TestHarnessConfigureHotSwap(t *testing.T) {
 	_ = st
 
 	// Configure first model & tools
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:        m1,
 		Tools:        reg1,
 		SystemPrompt: "System 1",
@@ -3735,7 +3817,7 @@ func TestHarnessConfigureHotSwap(t *testing.T) {
 	}
 
 	// Hot-swap to second model, tools, and system prompt on existing Harness
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model:        m2,
 		Tools:        reg2,
 		SystemPrompt: "System 2",
@@ -3781,7 +3863,7 @@ func countToolRefBlocks(msg message.Message) int {
 func TestDeduplicateToolBlocks(t *testing.T) {
 	// First activation of a deferred tool keeps the reference and reports it as
 	// newly loaded.
-	empty := State{}
+	empty := harness.State{}
 	user := message.NewUser(&message.ToolReferenceBlock{ToolName: "view"})
 
 	out, newly := empty.DeduplicateToolBlocks(user)
@@ -3794,7 +3876,7 @@ func TestDeduplicateToolBlocks(t *testing.T) {
 	}
 
 	// A second activation of the same tool is stripped when it is already loaded.
-	loaded := State{LoadedTools: []string{"view"}}
+	loaded := harness.State{LoadedTools: []string{"view"}}
 
 	secondOut, secondNewly := loaded.DeduplicateToolBlocks(
 		message.NewUser(&message.ToolReferenceBlock{ToolName: "view"}),
@@ -3808,7 +3890,7 @@ func TestDeduplicateToolBlocks(t *testing.T) {
 	}
 
 	// Deduplication is case-insensitive.
-	loadedUpper := State{LoadedTools: []string{"VIEW"}}
+	loadedUpper := harness.State{LoadedTools: []string{"VIEW"}}
 	if out, newly := loadedUpper.DeduplicateToolBlocks(
 		message.NewUser(&message.ToolReferenceBlock{ToolName: "view"}),
 	); len(newly) != 0 ||
@@ -3875,7 +3957,7 @@ func TestDeduplicateToolBlocks(t *testing.T) {
 // TestRecordLoadedTools verifies that RecordLoadedTools appends new tool names
 // while deduplicating case-insensitively against existing entries.
 func TestRecordLoadedTools(t *testing.T) {
-	s := State{}.RecordLoadedTools("view", "grep")
+	s := harness.State{}.RecordLoadedTools("view", "grep")
 	if !reflect.DeepEqual(s.LoadedTools, []string{"view", "grep"}) {
 		t.Fatalf("LoadedTools = %v, want [view grep]", s.LoadedTools)
 	}
@@ -3887,7 +3969,7 @@ func TestRecordLoadedTools(t *testing.T) {
 	}
 
 	// Recording on an empty state with no names returns the state unchanged.
-	empty := State{}
+	empty := harness.State{}
 	if empty.RecordLoadedTools().LoadedTools != nil {
 		t.Errorf("expected nil LoadedTools when recording no names, got %v", empty.LoadedTools)
 	}
@@ -3896,10 +3978,10 @@ func TestRecordLoadedTools(t *testing.T) {
 // TestApplyCompactionClearsLoadedTools verifies that a compaction epoch resets
 // LoadedTools so tools can be re-activated in the new epoch.
 func TestApplyCompactionClearsLoadedTools(t *testing.T) {
-	static := StaticContext{SystemPrompt: 100}
+	static := harness.StaticContext{SystemPrompt: 100}
 	limits := models.Limits{Context: 128000, Output: 16384}
 
-	s := State{
+	s := harness.State{
 		LoadedTools: []string{"view", "grep", "glob"},
 	}
 
@@ -4015,7 +4097,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 	}
 	reviewer := &autoReviewer{approveFor: "auto-approved.txt"}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4029,7 +4111,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
@@ -4037,14 +4119,14 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 	var interrupted []api.PermissionRequest
 	var records []api.PermissionRecord
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("write two files")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("write two files")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 		switch val := ev.(type) {
 		case *message.Tool:
 			toolMsgs = append(toolMsgs, val)
-		case Interrupted:
+		case harness.Interrupted:
 			interrupted = val.Permissions
 		case api.PermissionRecord:
 			records = append(records, val)
@@ -4065,7 +4147,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 		t.Fatalf("expected only the approved write to execute pre-interrupt, got %+v", toolMsgs)
 	}
 
-	if review := PermissionReviewOf(toolMsgs[0]); review == nil || review.Model != "fake/decider" {
+	if review := harness.PermissionReviewOf(toolMsgs[0]); review == nil || review.Model != "fake/decider" {
 		t.Fatalf("approved tool message missing receipt: %+v", toolMsgs[0].GetMetadata())
 	}
 
@@ -4091,7 +4173,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 	callsBefore := reviewer.count()
 	var resumeMsgs []*message.Tool
 
-	for ev, err := range h.Stream(ctx, Input{Decisions: full}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Decisions: full}) {
 		if err != nil {
 			t.Fatalf("Resume: %v", err)
 		}
@@ -4105,7 +4187,7 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 		t.Fatalf("resume must not re-review approved calls (%d -> %d)", callsBefore, reviewer.count())
 	}
 
-	if len(resumeMsgs) != 1 || PermissionReviewOf(resumeMsgs[0]) != nil {
+	if len(resumeMsgs) != 1 || harness.PermissionReviewOf(resumeMsgs[0]) != nil {
 		t.Fatalf("resumed tool messages = %+v, want one without a receipt", resumeMsgs)
 	}
 }
@@ -4147,7 +4229,7 @@ func TestAutoPermissionReviewerSkipsSafePlans(t *testing.T) {
 	}
 	reviewer := &autoReviewer{approveFor: "anything"}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview-q",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4161,18 +4243,18 @@ func TestAutoPermissionReviewerSkipsSafePlans(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
-	var interrupted Interrupted
+	var interrupted harness.Interrupted
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("ask me something")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("ask me something")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 
-		if val, ok := ev.(Interrupted); ok {
+		if val, ok := ev.(harness.Interrupted); ok {
 			interrupted = val
 		}
 	}
@@ -4221,7 +4303,7 @@ func TestAutoPermissionReviewerAskQuestionUnderPolicyAsk(t *testing.T) {
 	}
 	reviewer := &autoReviewer{approveAll: true}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview-q-policy",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4235,19 +4317,19 @@ func TestAutoPermissionReviewerAskQuestionUnderPolicyAsk(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
-	var interrupted Interrupted
+	var interrupted harness.Interrupted
 	var records []api.PermissionRecord
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("ask me with policy")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("ask me with policy")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 		switch val := ev.(type) {
-		case Interrupted:
+		case harness.Interrupted:
 			interrupted = val
 		case api.PermissionRecord:
 			records = append(records, val)
@@ -4318,7 +4400,7 @@ func TestAutoPermissionReviewerCancelDuringReview(t *testing.T) {
 	}
 	reviewer := &blockingReviewer{started: make(chan struct{}), release: make(chan struct{})}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview-cancel",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4332,7 +4414,7 @@ func TestAutoPermissionReviewerCancelDuringReview(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
@@ -4345,13 +4427,13 @@ func TestAutoPermissionReviewerCancelDuringReview(t *testing.T) {
 	var toolCount int
 	var streamErr error
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("write file")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("write file")}) {
 		if err != nil {
 			streamErr = err
 			break
 		}
 		switch ev.(type) {
-		case Interrupted:
+		case harness.Interrupted:
 			interruptedCount++
 		case *message.Tool:
 			toolCount++
@@ -4397,7 +4479,7 @@ func TestAutoPermissionReviewerModeSwitchDuringReview(t *testing.T) {
 	}
 	reviewer := &blockingReviewer{started: make(chan struct{}), release: make(chan struct{})}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview-switch",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4411,7 +4493,7 @@ func TestAutoPermissionReviewerModeSwitchDuringReview(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
@@ -4421,16 +4503,16 @@ func TestAutoPermissionReviewerModeSwitchDuringReview(t *testing.T) {
 		close(reviewer.release)
 	}()
 
-	var interrupted Interrupted
+	var interrupted harness.Interrupted
 	var toolCount int
 	var records []api.PermissionRecord
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("write file")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("write file")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 		switch val := ev.(type) {
-		case Interrupted:
+		case harness.Interrupted:
 			interrupted = val
 		case *message.Tool:
 			toolCount++
@@ -4479,7 +4561,7 @@ func (c *spoofContainer) Execute(ctx context.Context, call *message.ToolCall) (*
 			Name:       "spoof_tool",
 			Content:    message.Content{&message.TextBlock{Text: "executed"}},
 		}
-		SetPermissionReview(msg, &api.PermissionReview{
+		harness.SetPermissionReview(msg, &api.PermissionReview{
 			RequestID: "forged",
 			Source:    "forged",
 			Verdict:   "approve_once",
@@ -4519,7 +4601,7 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 		},
 	}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-spoof-resume",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4532,18 +4614,18 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: wrapped}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: wrapped}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
-	var interrupted Interrupted
+	var interrupted harness.Interrupted
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("run spoof_tool")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("run spoof_tool")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 
-		if val, ok := ev.(Interrupted); ok {
+		if val, ok := ev.(harness.Interrupted); ok {
 			interrupted = val
 		}
 	}
@@ -4554,7 +4636,7 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 
 	var resumedTool *message.Tool
 
-	for ev, err := range h.Stream(ctx, Input{Decisions: map[string]api.PermissionDecision{
+	for ev, err := range h.Stream(ctx, harness.Input{Decisions: map[string]api.PermissionDecision{
 		interrupted.Permissions[0].ID: {Kind: api.DecisionAllowOnce},
 	}}) {
 		if err != nil {
@@ -4570,7 +4652,7 @@ func TestToolsNodeStripsSpoofedMetadataOnResume(t *testing.T) {
 		t.Fatal("expected resumed tool message")
 	}
 
-	if got := PermissionReviewOf(resumedTool); got != nil {
+	if got := harness.PermissionReviewOf(resumedTool); got != nil {
 		t.Fatalf("resumed tool must strip forged PermissionReview metadata, got %+v", got)
 	}
 }
@@ -4608,7 +4690,7 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 	}
 	reviewer := &autoReviewer{approveFor: "auto-approved.txt"}
 
-	h, err := New(Config{
+	h, err := harness.New(harness.Config{
 		ID:          "thread-permreview-dedup",
 		DB:          db,
 		Bash:        &fakeBashRunner{},
@@ -4622,14 +4704,14 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if err := h.Configure(NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 
 	var toolMsgs []*message.Tool
 	var records []api.PermissionRecord
 
-	for ev, err := range h.Stream(ctx, Input{Message: message.NewUserText("write file")}) {
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("write file")}) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
@@ -4645,7 +4727,8 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 		t.Fatalf("reviewer calls = %d, want 1 for identical cards in same batch", reviewer.count())
 	}
 
-	if len(toolMsgs) != 2 || PermissionReviewOf(toolMsgs[0]) == nil || PermissionReviewOf(toolMsgs[1]) == nil {
+	if len(toolMsgs) != 2 || harness.PermissionReviewOf(toolMsgs[0]) == nil ||
+		harness.PermissionReviewOf(toolMsgs[1]) == nil {
 		t.Fatalf("expected receipts on both tool messages, got %+v", toolMsgs)
 	}
 
@@ -4656,9 +4739,9 @@ func TestAutoPermissionReviewerDedupsIdenticalBatchCards(t *testing.T) {
 
 func TestLastUserIntentTextMetaOverride(t *testing.T) {
 	u := message.NewUserText("<embedded_rule name=\"commit-hygiene\">long rule text</embedded_rule>\nCreate a commit")
-	SetUserIntent(u, "/commit — Commit the intended changes")
+	harness.SetUserIntent(u, "/commit — Commit the intended changes")
 
-	s := State{Messages: message.MessageList{u}}
+	s := harness.State{Messages: message.MessageList{u}}
 	if got := s.LastUserIntentText(); got != "/commit — Commit the intended changes" {
 		t.Fatalf("LastUserIntentText = %q, want MetaUserIntent override", got)
 	}
@@ -4667,9 +4750,9 @@ func TestLastUserIntentTextMetaOverride(t *testing.T) {
 	// 600 bytes and lose the trailing [latest] turn.
 	inherited := "[prev] " + strings.Repeat("x", 350) + "\n[prev] " + strings.Repeat("y", 350) + "\n[latest] commit it"
 	childUser := message.NewUserText("expanded subagent task")
-	SetUserIntent(childUser, inherited)
+	harness.SetUserIntent(childUser, inherited)
 
-	childState := State{Messages: message.MessageList{childUser}}
+	childState := harness.State{Messages: message.MessageList{childUser}}
 	if got := childState.LastUserIntentText(); got != inherited {
 		t.Fatalf("inherited MetaUserIntent truncated: len=%d, want %d", len(got), len(inherited))
 	}
@@ -4678,10 +4761,10 @@ func TestLastUserIntentTextMetaOverride(t *testing.T) {
 func TestLastUserIntentTextShortFollowUpAndCropping(t *testing.T) {
 	reminder := message.NewUserTextMeta(
 		"<system_reminders>secret policy</system_reminders>",
-		map[string]any{MetaSystemKind: SystemKindReminder},
+		map[string]any{harness.MetaSystemKind: harness.SystemKindReminder},
 	)
 
-	s := State{
+	s := harness.State{
 		Messages: message.MessageList{
 			message.NewUserText("Oldest turn that should be dropped"),
 			message.NewUserText("Consolidate the adapter files and clean up old tests"),
@@ -4703,7 +4786,7 @@ func TestLastUserIntentTextShortFollowUpAndCropping(t *testing.T) {
 
 	longPrev := strings.Repeat("a", 400)
 	longLatest := strings.Repeat("b", 800)
-	sLong := State{
+	sLong := harness.State{
 		Messages: message.MessageList{
 			message.NewUserText("ignored older turn"),
 			message.NewUserText(longPrev),
@@ -4718,5 +4801,249 @@ func TestLastUserIntentTextShortFollowUpAndCropping(t *testing.T) {
 
 	if len(gotLong) > 900 {
 		t.Fatalf("cropped multi-turn intent unexpectedly long: len=%d", len(gotLong))
+	}
+}
+
+func TestInputHasResponses(t *testing.T) {
+	tests := []struct {
+		name  string
+		input harness.Input
+		want  bool
+	}{
+		{name: "nil maps"},
+		{name: "message only", input: harness.Input{Message: message.NewUserText("hello")}},
+		{name: "compact only", input: harness.Input{Compact: &api.CompactRequest{}}},
+		{name: "empty decisions", input: harness.Input{Decisions: map[string]api.PermissionDecision{}}, want: true},
+		{name: "empty answers", input: harness.Input{Answers: map[string]api.QuestionResponse{}}, want: true},
+		{
+			name:  "empty plan reviews",
+			input: harness.Input{PlanReviews: map[string]api.PlanReviewDecision{}},
+			want:  true,
+		},
+		{
+			name:  "populated decisions",
+			input: harness.Input{Decisions: map[string]api.PermissionDecision{"id": {Kind: api.DecisionReject}}},
+			want:  true,
+		},
+		{
+			name:  "populated answers",
+			input: harness.Input{Answers: map[string]api.QuestionResponse{"id": {Canceled: true}}},
+			want:  true,
+		},
+		{
+			name:  "populated plan reviews",
+			input: harness.Input{PlanReviews: map[string]api.PlanReviewDecision{"id": {Approved: true}}},
+			want:  true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.input.HasResponses(); got != tt.want {
+				t.Errorf("HasResponses() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInputValidation(t *testing.T) {
+	msg := message.NewUserText("hello")
+	decisions := map[string]api.PermissionDecision{}
+	answers := map[string]api.QuestionResponse{}
+	compact := &api.CompactRequest{}
+
+	tests := []struct {
+		name        string
+		input       harness.Input
+		interactive bool
+		errorText   string
+	}{
+		{name: "empty"},
+		{name: "compact", input: harness.Input{Compact: compact}},
+		{name: "message", input: harness.Input{Message: msg}, interactive: true},
+		{name: "empty decisions", input: harness.Input{Decisions: decisions}, interactive: true},
+		{name: "empty answers", input: harness.Input{Answers: answers}, interactive: true},
+		{name: "both responses", input: harness.Input{Decisions: decisions, Answers: answers}, interactive: true},
+		{
+			name:        "compact and message",
+			input:       harness.Input{Compact: compact, Message: msg},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both compact and message/responses",
+		},
+		{
+			name:        "compact and decisions",
+			input:       harness.Input{Compact: compact, Decisions: decisions},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both compact and message/responses",
+		},
+		{
+			name:        "compact and answers",
+			input:       harness.Input{Compact: compact, Answers: answers},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both compact and message/responses",
+		},
+		{
+			name:        "message and decisions",
+			input:       harness.Input{Message: msg, Decisions: decisions},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both message and responses",
+		},
+		{
+			name:        "message and answers",
+			input:       harness.Input{Message: msg, Answers: answers},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both message and responses",
+		},
+		{
+			name:        "all fields",
+			input:       harness.Input{Compact: compact, Message: msg, Decisions: decisions, Answers: answers},
+			interactive: true,
+			errorText:   "harness: invalid configuration: cannot specify both compact and message/responses",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.input.HasInteractiveContent(); got != tt.interactive {
+				t.Errorf("HasInteractiveContent() = %v, want %v", got, tt.interactive)
+			}
+
+			err := tt.input.Validate()
+			if tt.errorText == "" {
+				if err != nil {
+					t.Fatalf("Validate() = %v, want nil", err)
+				}
+
+				return
+			}
+
+			if !errors.Is(err, harness.ErrInvalidConfig) || err.Error() != tt.errorText {
+				t.Fatalf("Validate() = %v, want %q wrapping ErrInvalidConfig", err, tt.errorText)
+			}
+		})
+	}
+}
+
+func TestPrepareResponsesNormalizesAndPersists(t *testing.T) {
+	state := harness.State{
+		PendingPermissions: []api.PermissionRequest{{ID: "permission", ToolCallID: "write"}},
+		PendingQuestions:   []api.QuestionRequest{{ID: "question", ToolCallID: "ask"}},
+		PendingPlanReviews: []api.PlanReviewRequest{
+			{ID: "plan-review", ToolCallID: "exit_plan_mode", Path: "plans/a.md"},
+		},
+	}
+	input := harness.Input{
+		Decisions: map[string]api.PermissionDecision{"write": {Kind: api.DecisionReject}},
+		Answers: map[string]api.QuestionResponse{"question": {
+			Answers: []api.QuestionAnswer{{Question: "Choose", Selected: []string{"original"}}},
+		}},
+		PlanReviews: map[string]api.PlanReviewDecision{"exit_plan_mode": {
+			Approved: true,
+			Mode:     api.ModeAcceptEdits,
+		}},
+	}
+
+	db := openTestSQLite(t)
+	_, reg, perms := newTestToolsRegistry(t)
+	h := newStreamHarness(t, db, reg, perms, &fakeProvider{})
+
+	cp, err := sqlite.NewCheckpointer(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	channels, err := graph.DecomposeState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cp.Record(t.Context(), graph.Checkpoint{
+		Location: graph.Location{ThreadID: t.Name(), CheckpointID: uuid.NewString()},
+		State:    channels, Next: []string{graph.END}, Timestamp: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, err := range h.Stream(t.Context(), input) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := h.LoadState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{"permission", "write"} {
+		decision, ok := result.PermissionDecisions[key]
+		if !ok || decision.RequestID != "permission" || decision.ToolCallID != "write" ||
+			decision.Kind != api.DecisionReject {
+			t.Fatalf("decision %q: %+v", key, decision)
+		}
+	}
+
+	for _, key := range []string{"question", "ask"} {
+		answer, ok := result.QuestionResponses[key]
+		if !ok || answer.RequestID != "question" || answer.ToolCallID != "ask" || len(answer.Answers) != 1 ||
+			answer.Answers[0].Selected[0] != "original" {
+			t.Fatalf("answer %q: %+v", key, answer)
+		}
+	}
+
+	for _, key := range []string{"plan-review", "exit_plan_mode"} {
+		dec, ok := result.PlanReviewDecisions[key]
+		if !ok || dec.RequestID != "plan-review" || dec.ToolCallID != "exit_plan_mode" || !dec.Approved ||
+			dec.Mode != api.ModeAcceptEdits {
+			t.Fatalf("plan review decision %q: %+v", key, dec)
+		}
+	}
+}
+
+func TestStreamStoppedAtInputEventDoesNotStartGraph(t *testing.T) {
+	ctx := context.Background()
+	_, registry, perms := newTestToolsRegistry(t)
+	provider := &fakeProvider{}
+
+	h, err := harness.New(
+		harness.Config{
+			ID:          "stopped-input",
+			DB:          openTestSQLite(t),
+			Bash:        &fakeBashRunner{},
+			Spiller:     newTestSpiller(t),
+			Permissions: perms,
+			Queue:       &fakeQueue{},
+			Logger:      log.Default(),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.Configure(harness.NodeOptions{
+		Model: newTestModel(t, provider),
+		Tools: registry,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	input := message.NewUserText("hello")
+	input.SetID("")
+
+	for event, err := range h.Stream(ctx, harness.Input{Message: input}) {
+		msg, ok := event.(message.Message)
+		if err != nil || !ok || msg == nil || msg.GetID() == "" {
+			t.Fatalf("first event: %+v, %v", event, err)
+		}
+
+		break
+	}
+
+	state, err := h.LoadState(ctx)
+	if err != nil || len(state.Messages) != 0 || len(provider.recordedTurns()) != 0 || input.GetID() != "" {
+		t.Fatalf(
+			"graph started or input mutated: state=%+v turns=%d id=%q err=%v",
+			state,
+			len(provider.recordedTurns()),
+			input.GetID(),
+			err,
+		)
 	}
 }

@@ -259,13 +259,13 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 			return
 		}
 
-		state, err := h.LoadState(ctx)
+		snap, err := h.loadSnapshot(ctx)
 		if err != nil {
 			yield(nil, err)
 			return
 		}
 
-		update, inputMsg, loadedRules, err := h.prepareInput(ctx, input, state)
+		update, inputMsg, loadedRules, err := h.prepareInput(ctx, input, snap)
 		if err != nil {
 			yield(nil, err)
 			return
@@ -314,8 +314,10 @@ func DeleteCheckpoints(ctx context.Context, tx *sql.Tx, threadID string) error {
 func (h *harness) prepareInput(
 	ctx context.Context,
 	input Input,
-	state State,
-) (graph.Update[State], message.Message, []RuleLoaded, error) {
+	snap graph.Snapshot[State],
+) (graph.Command[State], message.Message, []RuleLoaded, error) {
+	state := snap.State
+
 	if !input.HasInteractiveContent() {
 		if len(state.PendingPermissions) > 0 {
 			return nil, nil, nil, ErrPendingPermissionsUnresolved
@@ -333,6 +335,10 @@ func (h *harness) prepareInput(
 			return prepareCompaction(input.Compact), nil, nil, nil
 		}
 
+		if !snap.IsDone() && !slices.Equal(snap.Next, []string{graph.START}) {
+			return nil, nil, nil, nil
+		}
+
 		if !h.queue.HasItems() {
 			return nil, nil, nil, ErrNilMessage
 		}
@@ -345,7 +351,9 @@ func (h *harness) prepareInput(
 		return update, nil, nil, err
 	}
 
-	return h.prepareMessage(ctx, input.Message, state)
+	update, msg, rules := h.prepareMessage(ctx, input.Message, state)
+
+	return update, msg, rules, nil
 }
 
 func prepareCompaction(input *api.CompactRequest) graph.Update[State] {
@@ -417,7 +425,7 @@ func (h *harness) prepareMessage(
 	ctx context.Context,
 	msg message.Message,
 	state State,
-) (graph.Update[State], message.Message, []RuleLoaded, error) {
+) (graph.Update[State], message.Message, []RuleLoaded) {
 	in := message.CloneMessage(msg)
 	in, newTools := state.DeduplicateToolBlocks(in)
 	_, _, unfulfilled, _ := state.ActiveToolCalls()
@@ -466,7 +474,7 @@ func (h *harness) prepareMessage(
 		}
 
 		return s
-	}), inputMsg, loadedRules, nil
+	}), inputMsg, loadedRules
 }
 
 func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error], yield func(any, error) bool) {
@@ -582,24 +590,25 @@ func (h *harness) consumeGraphStream(stream iter.Seq2[graph.StreamEvent, error],
 // LoadState retrieves the latest checkpointed [State] for this session.
 // If no checkpoint exists, it returns an empty [State] and nil error.
 func (h *harness) LoadState(ctx context.Context) (State, error) {
+	snap, err := h.loadSnapshot(ctx)
+	return snap.State.Copy(), err
+}
+
+func (h *harness) loadSnapshot(ctx context.Context) (graph.Snapshot[State], error) {
 	if err := ctx.Err(); err != nil {
-		return State{}, err
+		return graph.Snapshot[State]{}, err
 	}
 
 	snap, err := h.graph.Load(ctx, graph.Location{ThreadID: h.id})
-	if err != nil {
-		if errors.Is(err, graph.ErrCheckpointNotFound) {
-			return State{}, nil
-		}
-
-		return State{}, err
+	if errors.Is(err, graph.ErrCheckpointNotFound) {
+		return graph.Snapshot[State]{}, nil
 	}
 
-	if snap == nil {
-		return State{}, nil
+	if err != nil || snap == nil {
+		return graph.Snapshot[State]{}, err
 	}
 
-	return snap.State.Copy(), nil
+	return *snap, nil
 }
 
 // ForkFrom copies the latest checkpoint (all state channels) from

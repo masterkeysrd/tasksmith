@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"strings"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/warp"
@@ -26,7 +27,7 @@ func mkTestRule(name string, priority int, trig warp.RuleTriggers, instructions 
 // newTestMatcher builds a RuleMatcher over a resolved agent holding the given
 // rules, with no workspace/project/globals (rendering falls back to raw
 // instructions).
-func newTestMatcher(t *testing.T, rules ...*warp.Rule) *RuleMatcher {
+func newTestMatcher(t *testing.T, rules ...*warp.Rule) *harness.RuleMatcher {
 	t.Helper()
 
 	rs := make([]warp.Rule, 0, len(rules))
@@ -41,31 +42,31 @@ func newTestMatcher(t *testing.T, rules ...*warp.Rule) *RuleMatcher {
 		Rules: rs,
 	}
 
-	return NewRuleMatcher(resolved, nil, nil, nil)
+	return harness.NewRuleMatcher(resolved, nil, nil, nil)
 }
 
 func TestRuleMatcherNilIsNoOp(t *testing.T) {
-	var m *RuleMatcher
+	var m *harness.RuleMatcher
 	if rem, suggested := m.SuggestUserRules(
 		message.NewUserText("hello"),
-		State{},
+		harness.State{},
 	); rem.FormatReminder() != "" ||
 		suggested != nil {
 		t.Error("nil matcher should return empty suggestions")
 	}
 
-	if _, loaded := m.MatchToolBatch(nil, nil, nil, State{}); loaded != nil {
+	if _, loaded := m.MatchToolBatch(nil, nil, nil, harness.State{}); loaded != nil {
 		t.Error("nil matcher should return nil loaded")
 	}
 }
 
 func TestRuleMatcherNewRuleMatcherRuleFreeIsNil(t *testing.T) {
 	resolved := &warp.ResolvedAgent{Agent: &warp.Agent{}}
-	if NewRuleMatcher(resolved, nil, nil, nil) != nil {
+	if harness.NewRuleMatcher(resolved, nil, nil, nil) != nil {
 		t.Error("rule-free agent should yield a nil matcher")
 	}
 
-	if NewRuleMatcher(nil, nil, nil, nil) != nil {
+	if harness.NewRuleMatcher(nil, nil, nil, nil) != nil {
 		t.Error("nil resolved agent should yield a nil matcher")
 	}
 }
@@ -78,7 +79,7 @@ func TestRuleMatcherUserMessageKeywordSuggests(t *testing.T) {
 	m := newTestMatcher(t, rule)
 
 	// "error" appears as a whole word; keyword matching is case-insensitive.
-	rem, suggested := m.SuggestUserRules(message.NewUserText("I need to fix the ERROR handling here."), State{})
+	rem, suggested := m.SuggestUserRules(message.NewUserText("I need to fix the ERROR handling here."), harness.State{})
 
 	section := rem.FormatReminder()
 	if section == "" {
@@ -102,7 +103,7 @@ func TestRuleMatcherKeywordWordBoundary(t *testing.T) {
 
 	// "error" is a substring of "errorless" but not a whole word, so it must
 	// not match.
-	_, suggested := m.SuggestUserRules(message.NewUserText("This is an errorless design."), State{})
+	_, suggested := m.SuggestUserRules(message.NewUserText("This is an errorless design."), harness.State{})
 	if len(suggested) != 0 {
 		t.Errorf("substring should not match on word boundary; got %v", suggested)
 	}
@@ -123,7 +124,7 @@ func TestRuleMatcherToolTrigger(t *testing.T) {
 		StructuredContent: api.BashOutput{Output: "ok"},
 	}}
 
-	reminder, loaded := m.MatchToolBatch(calls, nil, results, State{})
+	reminder, loaded := m.MatchToolBatch(calls, nil, results, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected a reminder for tool trigger")
 	}
@@ -154,7 +155,7 @@ func TestRuleMatcherPathTriggerFromPlanPaths(t *testing.T) {
 		StructuredContent: api.BashOutput{Output: "ok"},
 	}}
 
-	reminder, loaded := m.MatchToolBatch(calls, map[string]*tools.Plan{"c1": plan}, results, State{})
+	reminder, loaded := m.MatchToolBatch(calls, map[string]*tools.Plan{"c1": plan}, results, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected a reminder for path trigger via plan.Paths")
 	}
@@ -180,7 +181,7 @@ func TestRuleMatcherPathTriggerFromStructuredOutput(t *testing.T) {
 		StructuredContent: api.GrepOutput{Matches: []api.GrepMatch{{Path: "internal/foo.go", Line: 1}}},
 	}}
 
-	reminder, loaded := m.MatchToolBatch(calls, nil, results, State{})
+	reminder, loaded := m.MatchToolBatch(calls, nil, results, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected a reminder for path trigger via grep output")
 	}
@@ -205,7 +206,7 @@ func TestRuleMatcherGlobOutputTrigger(t *testing.T) {
 		StructuredContent: api.GlobOutput{Matches: []string{"src/a.go"}},
 	}}
 
-	reminder, loaded := m.MatchToolBatch(calls, nil, results, State{})
+	reminder, loaded := m.MatchToolBatch(calls, nil, results, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected a reminder for path trigger via glob output")
 	}
@@ -231,14 +232,14 @@ func TestRuleMatcherDedupAcrossTurns(t *testing.T) {
 	}}
 
 	// First turn loads the rule.
-	_, loaded := m.MatchToolBatch(calls, nil, results, State{})
+	_, loaded := m.MatchToolBatch(calls, nil, results, harness.State{})
 	if len(loaded) != 1 {
 		t.Fatalf("first turn should load the rule, got %+v", loaded)
 	}
 
 	// Second turn: the rule is already loaded, so nothing new is loaded and no
 	// reminder is emitted.
-	state := State{}
+	state := harness.State{}
 	state = state.RecordLoadedRules(loaded[0].Rule)
 
 	reminder, loaded2 := m.MatchToolBatch(calls, nil, results, state)
@@ -267,7 +268,7 @@ func TestRuleMatcherLoadRuleMarksWithoutReminder(t *testing.T) {
 		StructuredContent: api.LoadRuleOutput{Rule: "go-error-handling", Path: "rules/go-error-handling.rule.md"},
 	}}
 
-	reminder, loaded := m.MatchToolBatch(nil, nil, results, State{})
+	reminder, loaded := m.MatchToolBatch(nil, nil, results, harness.State{})
 	if reminder != nil {
 		t.Errorf("load_rule result should not emit a duplicate reminder, got:\n%s", reminder.GetContent().Text())
 	}
@@ -294,7 +295,7 @@ func TestRuleMatcherLoadRuleMarksWithoutReminder(t *testing.T) {
 		"Always wrap and propagate errors in Go.",
 	)
 	m2 := newTestMatcher(t, globRule)
-	state := State{}
+	state := harness.State{}
 	state = state.RecordLoadedRules("go-error-handling")
 
 	reminder2, loaded2 := m2.MatchToolBatch(calls, nil, results2, state)
@@ -308,13 +309,13 @@ func TestRuleMatcherLoadRuleMarksWithoutReminder(t *testing.T) {
 }
 
 func TestRuleMatcherCompactionResetsRules(t *testing.T) {
-	state := State{
+	state := harness.State{
 		LoadedRules:    []string{"go-error-handling"},
 		LoadedSkills:   []string{"release-runbook"},
 		SuggestedRules: []string{"bash-guard"},
 	}
 
-	reset := state.ApplyCompaction(StaticContext{}, models.Limits{})
+	reset := state.ApplyCompaction(harness.StaticContext{}, models.Limits{})
 	if reset.LoadedRules != nil {
 		t.Errorf("compaction should reset LoadedRules, got %v", reset.LoadedRules)
 	}
@@ -329,7 +330,7 @@ func TestRuleMatcherCompactionResetsRules(t *testing.T) {
 }
 
 func TestRuleMatcherStateCopyClonesRuleSlices(t *testing.T) {
-	state := State{
+	state := harness.State{
 		LoadedRules:    []string{"go-error-handling"},
 		SuggestedRules: []string{"bash-guard"},
 	}
@@ -347,7 +348,7 @@ func TestRuleMatcherStateCopyClonesRuleSlices(t *testing.T) {
 }
 
 func TestRuleMatcherRecordDedupCaseInsensitive(t *testing.T) {
-	state := State{}
+	state := harness.State{}
 	state = state.RecordLoadedRules("Go-Error-Handling")
 
 	state = state.RecordLoadedRules("go-error-handling")
@@ -359,7 +360,7 @@ func TestRuleMatcherRecordDedupCaseInsensitive(t *testing.T) {
 		t.Error("HasLoadedRule should be case-insensitive")
 	}
 
-	state2 := State{}
+	state2 := harness.State{}
 	state2 = state2.RecordSuggestedRules("bash-guard")
 
 	state2 = state2.RecordSuggestedRules("BASH-GUARD")
@@ -386,7 +387,7 @@ func TestRuleMatcherPriorityOrdering(t *testing.T) {
 		StructuredContent: api.BashOutput{Output: "ok"},
 	}}
 
-	reminder, _ := m.MatchToolBatch(calls, nil, results, State{})
+	reminder, _ := m.MatchToolBatch(calls, nil, results, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected a reminder")
 	}
@@ -408,14 +409,14 @@ func TestRuleMatcherGenuineUserOnly(t *testing.T) {
 	m := newTestMatcher(t, rule)
 
 	// A synthetic reminder message (SystemKindOf != "") must be ignored.
-	reminder := message.NewUserTextMeta("error", map[string]any{MetaSystemKind: SystemKindReminder})
-	if rem, _ := m.SuggestUserRules(reminder, State{}); rem.FormatReminder() != "" {
+	reminder := message.NewUserTextMeta("error", map[string]any{harness.MetaSystemKind: harness.SystemKindReminder})
+	if rem, _ := m.SuggestUserRules(reminder, harness.State{}); rem.FormatReminder() != "" {
 		t.Error("synthetic reminder should not be re-matched")
 	}
 	// A non-user message must be ignored.
 	if rem, _ := m.SuggestUserRules(
 		&message.Assistant{Content: message.Content{&message.TextBlock{Text: "error"}}},
-		State{},
+		harness.State{},
 	); rem.FormatReminder() != "" {
 		t.Error("non-user message should not be matched")
 	}

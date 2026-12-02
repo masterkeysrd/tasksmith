@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
@@ -19,7 +20,7 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
-func setupTestResolver(t *testing.T) (*AttachmentResolver, *std.MemoryTracker, string) {
+func setupTestResolver(t *testing.T) (harness.AttachmentResolverConfig, *std.MemoryTracker, string) {
 	t.Helper()
 	testutils.SetupXDG(t, "tasksmith-files-test")
 
@@ -78,47 +79,56 @@ func setupTestResolver(t *testing.T) (*AttachmentResolver, *std.MemoryTracker, s
 
 	pm := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
 
-	resolver, err := NewAttachmentResolver(AttachmentResolverConfig{
+	cfg := harness.AttachmentResolverConfig{
 		Workspace:   ws,
 		Std:         stdLib,
 		Sandbox:     sb,
 		Permissions: pm,
 		WorkDir:     dir,
 		Logger:      log.Default(),
-	})
-	if err != nil {
-		t.Fatalf("NewAttachmentResolver: %v", err)
 	}
 
-	return resolver, tracker, dir
+	return cfg, tracker, dir
+}
+
+func attachmentResolver(t *testing.T, cfg harness.AttachmentResolverConfig) *harness.AttachmentResolver {
+	t.Helper()
+
+	resolver, err := harness.NewAttachmentResolver(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resolver
 }
 
 func TestCheckAccess(t *testing.T) {
-	resolver, _, dir := setupTestResolver(t)
+	cfg, _, dir := setupTestResolver(t)
+	resolver := attachmentResolver(t, cfg)
 	ctx := context.Background()
 
 	// 1. Allowed file
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "main.go"}); err != nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "main.go"}); err != nil {
 		t.Errorf("main.go expected allowed, got error: %v", err)
 	}
 
 	// 2. Allowed directory
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "docs/", IsDir: true}); err != nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "docs/", IsDir: true}); err != nil {
 		t.Errorf("docs/ expected allowed, got error: %v", err)
 	}
 
 	// 3. Allowed .env.example
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: ".env.example"}); err != nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: ".env.example"}); err != nil {
 		t.Errorf(".env.example expected allowed, got error: %v", err)
 	}
 
 	// 4. Secret .env file rejected
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: ".env"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: ".env"}); err == nil {
 		t.Errorf(".env expected error, got nil")
 	}
 
 	// 5. Escaping path rejected
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "../escaping.txt"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "../escaping.txt"}); err == nil {
 		t.Errorf("../escaping.txt expected error, got nil")
 	}
 
@@ -134,7 +144,7 @@ func TestCheckAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "escape_link.txt"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "escape_link.txt"}); err == nil {
 		t.Errorf("symlink outside workspace expected error, got nil")
 	}
 
@@ -143,12 +153,12 @@ func TestCheckAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "innocent.txt"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "innocent.txt"}); err == nil {
 		t.Errorf("symlink to .env expected error, got nil")
 	}
 
 	// 8. Internal repo dir rejected
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: ".git/config"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: ".git/config"}); err == nil {
 		t.Errorf(".git/config expected error, got nil")
 	}
 
@@ -157,51 +167,52 @@ func TestCheckAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := resolver.perms.AddDeny("view(main.go)"); err != nil {
+	if err := cfg.Permissions.AddDeny("view(main.go)"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "main.go"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "main.go"}); err == nil {
 		t.Errorf("denied main.go expected error, got nil")
 	}
 
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "alias_main.go"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "alias_main.go"}); err == nil {
 		t.Errorf("symlink to denied main.go expected error, got nil")
 	}
 
 	// 10. Policy ceiling rejected
-	resolver.perms.SetPolicies(&warp.Policies{
+	cfg.Permissions.SetPolicies(&warp.Policies{
 		Tools: &warp.ToolPolicies{
 			Exclude: []string{"view"},
 		},
 	})
 
-	if err := resolver.CheckFileAccess(ctx, FileMention{Path: "docs/readme.md"}); err == nil {
+	if err := resolver.CheckFileAccess(ctx, harness.FileMention{Path: "docs/readme.md"}); err == nil {
 		t.Errorf("policy-excluded view expected error, got nil")
 	}
 }
 
 func TestResolveUserMessage(t *testing.T) {
-	resolver, tracker, _ := setupTestResolver(t)
+	cfg, tracker, _ := setupTestResolver(t)
+	resolver := attachmentResolver(t, cfg)
 	ctx := context.Background()
 
 	// 1. Text containing @file:.env without Attachments does NOT parse or inject
 	plainMsg := message.NewUserText("Please review @file:.env")
 
-	_, plainReminder, _ := resolver.ResolveUserMessage(ctx, plainMsg, State{})
+	_, plainReminder, _ := resolver.ResolveUserMessage(ctx, plainMsg, harness.State{})
 	if plainReminder != nil {
 		t.Fatalf("expected nil reminder when message has no attachments, got: %+v", plainReminder)
 	}
 
 	// 2. Structured attachments: single file with ref, directory with ref, root dir without ref
 	msg := message.NewUserText("Please review @main.go#L1-L2, @docs/, and root ./")
-	SetAttachments(msg, []api.Attachment{
+	harness.SetAttachments(msg, []api.Attachment{
 		{Kind: api.AttachmentFile, Ref: "@main.go#L1-L2", Target: "main.go", StartLine: 1, EndLine: 2},
 		{Kind: api.AttachmentFile, Ref: "@docs/", Target: "docs/"},
 		{Kind: api.AttachmentFile, Target: "./"},
 	})
 
-	_, reminder, _ := resolver.ResolveUserMessage(ctx, msg, State{})
+	_, reminder, _ := resolver.ResolveUserMessage(ctx, msg, harness.State{})
 	if reminder == nil {
 		t.Fatalf("expected non-nil reminder")
 	}
@@ -244,12 +255,12 @@ func TestResolveUserMessage(t *testing.T) {
 
 	// 3. Deduplication: mentioning same file & range twice only injects once
 	dedupMsg := message.NewUserText("Compare @main.go and @main.go")
-	SetAttachments(dedupMsg, []api.Attachment{
+	harness.SetAttachments(dedupMsg, []api.Attachment{
 		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "main.go"},
 		{Kind: api.AttachmentFile, Ref: "@main.go", Target: "main.go"},
 	})
 
-	_, dedupReminder, _ := resolver.ResolveUserMessage(ctx, dedupMsg, State{})
+	_, dedupReminder, _ := resolver.ResolveUserMessage(ctx, dedupMsg, harness.State{})
 	if dedupReminder == nil {
 		t.Fatalf("expected non-nil dedup reminder")
 	}
@@ -261,12 +272,12 @@ func TestResolveUserMessage(t *testing.T) {
 
 	// 4. Two different line slices of the same file inject both slices
 	multiSliceMsg := message.NewUserText("Compare @main.go#L1-L1 and @main.go#L2-L2")
-	SetAttachments(multiSliceMsg, []api.Attachment{
+	harness.SetAttachments(multiSliceMsg, []api.Attachment{
 		{Kind: api.AttachmentFile, Ref: "@main.go#L1-L1", Target: "main.go", StartLine: 1, EndLine: 1},
 		{Kind: api.AttachmentFile, Ref: "@main.go#L2-L2", Target: "main.go", StartLine: 2, EndLine: 2},
 	})
 
-	_, multiReminder, _ := resolver.ResolveUserMessage(ctx, multiSliceMsg, State{})
+	_, multiReminder, _ := resolver.ResolveUserMessage(ctx, multiSliceMsg, harness.State{})
 	if multiReminder == nil {
 		t.Fatalf("expected non-nil multiReminder")
 	}

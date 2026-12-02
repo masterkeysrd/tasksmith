@@ -1,4 +1,4 @@
-package harness
+package harness_test
 
 import (
 	"context"
@@ -11,11 +11,12 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
 func TestStaticContext(t *testing.T) {
-	sc := StaticContext{
+	sc := harness.StaticContext{
 		SystemPrompt: 100,
 		ContextFiles: 200,
 		SystemTools:  300,
@@ -35,10 +36,63 @@ func TestStaticContext(t *testing.T) {
 		t.Errorf("sc.Breakdown() = %+v, unexpected fields", bd)
 	}
 
-	roundtrip := StaticContextFromBreakdown(bd)
+	roundtrip := harness.StaticContextFromBreakdown(bd)
 	if roundtrip != sc {
 		t.Errorf("StaticContextFromBreakdown roundtrip = %+v, want %+v", roundtrip, sc)
 	}
+}
+
+func contextFor(static harness.StaticContext, state harness.State, limits models.Limits) api.ContextState {
+	fresh := harness.State{Context: state.Context}
+	return fresh.AppendMessages(state.Messages, harness.MessageUpdateOptions{Static: static, Limits: limits}).Context
+}
+
+func messageCost(msg message.Message) int {
+	return harness.State{}.AppendMessage(msg, harness.MessageUpdateOptions{}).Context.UsedTokens
+}
+
+func compactHistory(t *testing.T, state harness.State, summary string) message.Message {
+	t.Helper()
+	_, registry, _ := newTestToolsRegistry(t)
+	provider := &fakeProvider{handler: func(context.Context, *llm.Request) ([]string, string, error) {
+		return []string{summary}, "summary", nil
+	}}
+	node := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+	node.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: registry})
+
+	cmd, err := node.Execute(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cmd.Apply(state).Messages[0]
+}
+
+func summaryFor(t *testing.T, requests []string, todos []api.TodoItem, summary, trigger, focus string) message.Message {
+	t.Helper()
+
+	state := harness.State{Todos: todos}
+	for _, request := range requests {
+		state.Messages = append(state.Messages, message.NewUserText(request))
+	}
+
+	if trigger == "manual" {
+		state.PendingCompaction = &api.CompactRequest{Focus: focus}
+	}
+
+	return compactHistory(t, state, summary)
+}
+
+func compactedRequests(t *testing.T, msgs message.MessageList) []string {
+	t.Helper()
+	summary := compactHistory(t, harness.State{Messages: msgs, PendingCompaction: &api.CompactRequest{}}, "summary")
+
+	got, ok := summary.GetMetadata()[harness.MetaCompactionRequests].([]string)
+	if !ok {
+		t.Fatalf("unexpected summary metadata: %+v", summary.GetMetadata())
+	}
+
+	return got
 }
 
 func TestEstimateTokens(t *testing.T) {
@@ -54,39 +108,39 @@ func TestEstimateTokens(t *testing.T) {
 		{"123456789", 3},
 	}
 	for _, tc := range tests {
-		if got := estimateTokens(tc.input); got != tc.want {
+		if got := messageCost(message.NewUserText(tc.input)); got != tc.want {
 			t.Errorf("estimateTokens(%q) = %d, want %d", tc.input, got, tc.want)
 		}
 	}
 
 	// estimateBlockTokens
-	if got := estimateBlockTokens(nil); got != 0 {
-		t.Errorf("estimateBlockTokens(nil) = %d, want 0", got)
+	if got := messageCost(message.NewUser(nil)); got != 0 {
+		t.Errorf("messageCost(message.NewUser(nil)) = %d, want 0", got)
 	}
 
 	tb := &message.TextBlock{Text: "12345678"}
-	if got := estimateBlockTokens(tb); got != 3 {
+	if got := messageCost(message.NewUser(tb)); got != 3 {
 		t.Errorf("estimateBlockTokens(TextBlock) = %d, want 3", got)
 	}
 
 	thb := &message.ThinkingBlock{Thinking: "1234"}
-	if got := estimateBlockTokens(thb); got != 2 {
+	if got := messageCost(message.NewUser(thb)); got != 2 {
 		t.Errorf("estimateBlockTokens(ThinkingBlock) = %d, want 2", got)
 	}
 
 	tcb := &message.ToolCall{Name: "bash", Args: map[string]any{"cmd": "ls"}}
-	if got := estimateBlockTokens(tcb); got <= 0 {
+	if got := messageCost(message.NewUser(tcb)); got <= 0 {
 		t.Errorf("estimateBlockTokens(ToolCall) = %d, want > 0", got)
 	}
 
 	// estimateMessageTokens
-	if got := estimateMessageTokens(nil); got != 0 {
-		t.Errorf("estimateMessageTokens(nil) = %d, want 0", got)
+	if got := messageCost(nil); got != 0 {
+		t.Errorf("messageCost(nil) = %d, want 0", got)
 	}
 
 	u := message.NewUserText("Hello world!")
-	if got := estimateMessageTokens(u); got <= 0 {
-		t.Errorf("estimateMessageTokens(User) = %d, want > 0", got)
+	if got := messageCost(u); got <= 0 {
+		t.Errorf("messageCost(User) = %d, want > 0", got)
 	}
 
 	toolMsg := &message.Tool{
@@ -96,8 +150,8 @@ func TestEstimateTokens(t *testing.T) {
 		Content:           message.Content{&message.TextBlock{Text: "file contents"}},
 		StructuredContent: map[string]any{"lines": 10},
 	}
-	if got := estimateMessageTokens(toolMsg); got <= 0 {
-		t.Errorf("estimateMessageTokens(Tool) = %d, want > 0", got)
+	if got := messageCost(toolMsg); got <= 0 {
+		t.Errorf("messageCost(Tool) = %d, want > 0", got)
 	}
 }
 
@@ -148,7 +202,7 @@ func TestCompactionTriggerTokens(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			reserve, trigger := CompactionTriggerTokens(tc.limits)
+			reserve, trigger := harness.CompactionTriggerTokens(tc.limits)
 			if reserve != tc.wantReserve {
 				t.Errorf("reserve = %d, want %d", reserve, tc.wantReserve)
 			}
@@ -161,7 +215,7 @@ func TestCompactionTriggerTokens(t *testing.T) {
 }
 
 func TestComputeContextState(t *testing.T) {
-	static := StaticContext{
+	static := harness.StaticContext{
 		SystemPrompt: 500,
 		ContextFiles: 500,
 		SystemTools:  1000,
@@ -173,11 +227,11 @@ func TestComputeContextState(t *testing.T) {
 	userMsg := message.NewUserText("User question 12345678")         // 22 chars -> 6 tokens
 	asstMsg := message.NewAssistantText("Assistant answer 12345678") // 26 chars -> 7 tokens
 
-	state := State{
+	state := harness.State{
 		Messages: message.MessageList{userMsg, asstMsg},
 	}
 
-	ctxState := computeContextState(static, state, limits)
+	ctxState := contextFor(static, state, limits)
 	if ctxState.MaxTokens != 100000 {
 		t.Errorf("MaxTokens = %d, want 100000", ctxState.MaxTokens)
 	}
@@ -205,13 +259,13 @@ func TestComputeContextState(t *testing.T) {
 		},
 	}
 	trailingUser := message.NewUserText("Follow-up") // 9 chars -> 3 tokens
-	stateWithMetrics := State{
+	stateWithMetrics := harness.State{
 		Messages: message.MessageList{userMsg, asstWithMetrics, trailingUser},
 	}
 
-	ctxState2 := computeContextState(static, stateWithMetrics, limits)
+	ctxState2 := contextFor(static, stateWithMetrics, limits)
 
-	expectedUsed := 5000 + estimateMessageTokens(trailingUser)
+	expectedUsed := 5000 + messageCost(trailingUser)
 	if ctxState2.UsedTokens != expectedUsed {
 		t.Errorf("ctxState2.UsedTokens = %d, want %d", ctxState2.UsedTokens, expectedUsed)
 	}
@@ -223,13 +277,13 @@ func TestComputeContextState(t *testing.T) {
 
 func TestShouldAutoCompact(t *testing.T) {
 	limits := models.Limits{Context: 100000, Output: 10000}
-	_, trigger := CompactionTriggerTokens(limits)
+	_, trigger := harness.CompactionTriggerTokens(limits)
 
 	u1 := message.NewUserText("User 1")
 	a1 := message.NewAssistantText("Assistant 1")
 
 	// 1. Used tokens below trigger -> false
-	state := State{
+	state := harness.State{
 		Messages: message.MessageList{u1, a1},
 		Context: api.ContextState{
 			UsedTokens:    trigger - 100,
@@ -248,7 +302,7 @@ func TestShouldAutoCompact(t *testing.T) {
 		},
 	}
 
-	stateTool := State{
+	stateTool := harness.State{
 		Messages: message.MessageList{u1, aWithPendingTool},
 		Context: api.ContextState{
 			UsedTokens:    trigger + 10,
@@ -260,7 +314,7 @@ func TestShouldAutoCompact(t *testing.T) {
 	}
 
 	// 3. Used tokens >= trigger, fewer than 2 messages -> false
-	stateFewMsgs := State{
+	stateFewMsgs := harness.State{
 		Messages: message.MessageList{u1},
 		Context: api.ContextState{
 			UsedTokens:    trigger + 10,
@@ -273,10 +327,10 @@ func TestShouldAutoCompact(t *testing.T) {
 
 	// 4. Used tokens >= trigger, but last message is already a compaction message -> false
 	compactMsg := message.NewUserTextMeta("<context_summary>...</context_summary>", map[string]any{
-		MetaSystemKind: SystemKindCompaction,
+		harness.MetaSystemKind: harness.SystemKindCompaction,
 	})
 
-	stateAlreadyCompacted := State{
+	stateAlreadyCompacted := harness.State{
 		Messages: message.MessageList{u1, compactMsg},
 		Context: api.ContextState{
 			UsedTokens:    trigger + 10,
@@ -288,7 +342,7 @@ func TestShouldAutoCompact(t *testing.T) {
 	}
 
 	// 5. Normal qualification -> true
-	stateValid := State{
+	stateValid := harness.State{
 		Messages: message.MessageList{u1, a1},
 		Context: api.ContextState{
 			UsedTokens:    trigger,
@@ -306,19 +360,19 @@ func TestExtractUserRequests(t *testing.T) {
 		"<context_summary>\n# User Requests (Chronological)\n1. First task\n2. Second task\n\n"+
 			"# Active Todos\n- (none)\n</context_summary>",
 		map[string]any{
-			MetaSystemKind:         SystemKindCompaction,
-			MetaCompactionRequests: []string{"First task", "Second task"},
+			harness.MetaSystemKind:         harness.SystemKindCompaction,
+			harness.MetaCompactionRequests: []string{"First task", "Second task"},
 		},
 	)
 	u3 := message.NewUserText("Third task")
 	a3 := message.NewAssistantText("Working on it")
 	cmdResult := message.NewUserTextMeta("command executed", map[string]any{
-		MetaSystemKind: "command",
+		harness.MetaSystemKind: "command",
 	})
 	u4 := message.NewUserText("Fourth task")
 
 	msgs := message.MessageList{earlierCompaction, u3, a3, cmdResult, u4}
-	requests := extractUserRequests(msgs)
+	requests := compactedRequests(t, msgs)
 
 	want := []string{"First task", "Second task", "Third task", "Fourth task"}
 	if len(requests) != len(want) {
@@ -337,7 +391,7 @@ func TestExtractUserRequests(t *testing.T) {
 		longMsgs = append(longMsgs, message.NewUserText(strings.Repeat("req", 1)+"-"+string(rune('A'+i-1))))
 	}
 
-	truncated := extractUserRequests(longMsgs)
+	truncated := compactedRequests(t, longMsgs)
 	if len(truncated) != 10 {
 		t.Fatalf("expected 10 truncated requests, got %d", len(truncated))
 	}
@@ -350,24 +404,24 @@ func TestExtractUserRequests(t *testing.T) {
 func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	_, registry, permissions := newTestToolsRegistry(t)
-	cfg := Config{
+	cfg := harness.Config{
 		ID: "compaction-requests", DB: openTestSQLite(t),
 		Permissions: permissions, Queue: &fakeQueue{}, Bash: &fakeBashRunner{},
 		Spiller: newTestSpiller(t), Logger: log.Default(),
 	}
 
-	h, err := New(cfg)
+	h, err := harness.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, nil),
 		Tools: registry,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run := func(input Input) {
+	run := func(input harness.Input) {
 		t.Helper()
 
 		for _, err := range h.Stream(ctx, input) {
@@ -378,15 +432,15 @@ func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 	}
 	first := "Implement these changes:\n1. First item\n2. Second item\n# Details\nKeep all lines."
 	second := "Another request\nwith multiple lines"
-	run(Input{Message: message.NewUserText(first)})
-	run(Input{Compact: &api.CompactRequest{}})
+	run(harness.Input{Message: message.NewUserText(first)})
+	run(harness.Input{Compact: &api.CompactRequest{}})
 
-	h, err = New(cfg)
+	h, err = harness.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.Configure(NodeOptions{
+	if err := h.Configure(harness.NodeOptions{
 		Model: newTestModel(t, nil),
 		Tools: registry,
 	}); err != nil {
@@ -398,29 +452,29 @@ func TestCompactionRequestsSurviveCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := extractUserRequests(state.Messages); !slices.Equal(got, []string{first}) {
+	if got := compactedRequests(t, state.Messages); !slices.Equal(got, []string{first}) {
 		t.Fatalf("requests after checkpoint = %q, want %q", got, []string{first})
 	}
-	run(Input{Message: message.NewUserText(second)})
-	run(Input{Compact: &api.CompactRequest{}})
-	run(Input{Compact: &api.CompactRequest{}})
+	run(harness.Input{Message: message.NewUserText(second)})
+	run(harness.Input{Compact: &api.CompactRequest{}})
+	run(harness.Input{Compact: &api.CompactRequest{}})
 
 	state, err = h.LoadState(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := extractUserRequests(state.Messages); !slices.Equal(got, []string{first, second}) {
+	if got := compactedRequests(t, state.Messages); !slices.Equal(got, []string{first, second}) {
 		t.Fatalf("requests after repeated compactions = %q, want %q", got, []string{first, second})
 	}
 }
 
 func TestCompactionRequestMetadataIsolation(t *testing.T) {
 	requests := []string{"first\n1. nested", "second\n# heading"}
-	summary := buildContextSummaryMessage(requests, nil, "summary", "manual", "", false)
+	summary := summaryFor(t, requests, nil, "summary", "manual", "")
 	requests[0] = "modified"
 
-	if got := extractUserRequests(
+	if got := compactedRequests(t,
 		message.MessageList{summary},
 	); !slices.Equal(
 		got,
@@ -435,9 +489,9 @@ func TestCompactionRequestMetadataIsolation(t *testing.T) {
 	}
 	restored := message.NewUserTextMeta(
 		"summary",
-		map[string]any{MetaSystemKind: SystemKindCompaction, MetaCompactionRequests: values},
+		map[string]any{harness.MetaSystemKind: harness.SystemKindCompaction, harness.MetaCompactionRequests: values},
 	)
-	got := extractUserRequests(message.MessageList{restored, message.NewUserText("latest")})
+	got := compactedRequests(t, message.MessageList{restored, message.NewUserText("latest")})
 
 	want := []string{"C", "D", "E", "F", "G", "H", "I", "J", "K", "latest"}
 	if !slices.Equal(got, want) {
@@ -448,17 +502,17 @@ func TestCompactionRequestMetadataIsolation(t *testing.T) {
 func TestExtractUserRequestsIgnoresLegacySummaryText(t *testing.T) {
 	old := message.NewUserTextMeta(
 		"<context_summary>\n# User Requests (Chronological)\n1. Old request\n</context_summary>",
-		map[string]any{MetaSystemKind: SystemKindCompaction},
+		map[string]any{harness.MetaSystemKind: harness.SystemKindCompaction},
 	)
 
-	got := extractUserRequests(message.MessageList{old, message.NewUserText("New request")})
+	got := compactedRequests(t, message.MessageList{old, message.NewUserText("New request")})
 	if !slices.Equal(got, []string{"New request"}) {
 		t.Fatalf("requests = %q, want only the new request", got)
 	}
 }
 
 func TestFormatTodos(t *testing.T) {
-	if got := formatTodos(nil); got != "- (none)" {
+	if got := summaryFor(t, nil, nil, "summary", "manual", "").GetContent().Text(); !strings.Contains(got, "- (none)") {
 		t.Errorf("formatTodos(nil) = %q, want %q", got, "- (none)")
 	}
 	todos := []api.TodoItem{
@@ -467,7 +521,7 @@ func TestFormatTodos(t *testing.T) {
 	}
 
 	want := "- [in_progress] Task 1\n- [completed] Task 2"
-	if got := formatTodos(todos); got != want {
+	if got := summaryFor(t, nil, todos, "summary", "manual", "").GetContent().Text(); !strings.Contains(got, want) {
 		t.Errorf("formatTodos(todos) = %q, want %q", got, want)
 	}
 }
@@ -478,7 +532,7 @@ func TestBuildContextSummaryMessage(t *testing.T) {
 	summary := "Refactored the core logic and verified test suite."
 
 	// Auto trigger should include continuation directive
-	msgAuto := buildContextSummaryMessage(userRequests, todos, summary, "auto", "", false)
+	msgAuto := summaryFor(t, userRequests, todos, summary, "auto", "")
 	textAuto := msgAuto.GetContent().Text()
 
 	if !strings.Contains(textAuto, "<context_summary>") || !strings.Contains(textAuto, "</context_summary>") {
@@ -501,26 +555,26 @@ func TestBuildContextSummaryMessage(t *testing.T) {
 		t.Errorf("msgAuto missing auto continuation directive: %s", textAuto)
 	}
 
-	if SystemKindOf(msgAuto) != SystemKindCompaction {
-		t.Errorf("msgAuto SystemKindOf = %q, want %q", SystemKindOf(msgAuto), SystemKindCompaction)
+	if harness.SystemKindOf(msgAuto) != harness.SystemKindCompaction {
+		t.Errorf("msgAuto SystemKindOf = %q, want %q", harness.SystemKindOf(msgAuto), harness.SystemKindCompaction)
 	}
 
-	if msgAuto.GetMetadata()[MetaCompactionTrigger] != "auto" {
-		t.Errorf("msgAuto MetaCompactionTrigger = %v, want auto", msgAuto.GetMetadata()[MetaCompactionTrigger])
+	if msgAuto.GetMetadata()[harness.MetaCompactionTrigger] != "auto" {
+		t.Errorf("msgAuto MetaCompactionTrigger = %v, want auto", msgAuto.GetMetadata()[harness.MetaCompactionTrigger])
 	}
 
 	// Manual trigger with focus
-	msgManual := buildContextSummaryMessage(userRequests, todos, summary, "manual", "memory optimization", false)
+	msgManual := summaryFor(t, userRequests, todos, summary, "manual", "memory optimization")
 
 	textManual := msgManual.GetContent().Text()
 	if strings.Contains(textManual, "Continue working on the latest user request above") {
 		t.Errorf("msgManual should not have auto continuation directive: %s", textManual)
 	}
 
-	if msgManual.GetMetadata()[MetaCompactionFocus] != "memory optimization" {
+	if msgManual.GetMetadata()[harness.MetaCompactionFocus] != "memory optimization" {
 		t.Errorf(
 			"msgManual MetaCompactionFocus = %v, want 'memory optimization'",
-			msgManual.GetMetadata()[MetaCompactionFocus],
+			msgManual.GetMetadata()[harness.MetaCompactionFocus],
 		)
 	}
 }
@@ -537,12 +591,12 @@ func TestCompactionNodeExecute(t *testing.T) {
 	}
 	model := newTestModel(t, prov)
 	limits := models.Limits{Context: 128000, Output: 16384}
-	static := StaticContext{SystemPrompt: 100, SystemTools: 500}
+	static := harness.StaticContext{SystemPrompt: 100, SystemTools: 500}
 
-	node := NewCompactionNode(CompactionNodeConfig{
+	node := harness.NewCompactionNode(harness.CompactionNodeConfig{
 		Logger: log.Default(),
 	})
-	node.Configure(NodeOptions{
+	node.Configure(harness.NodeOptions{
 		Model:        model,
 		Tools:        reg,
 		SystemPrompt: "You are a test agent",
@@ -550,7 +604,7 @@ func TestCompactionNodeExecute(t *testing.T) {
 		Static:       static,
 	})
 
-	initState := State{
+	initState := harness.State{
 		PendingCompaction: &api.CompactRequest{
 			Focus: "database migrations",
 		},
@@ -575,16 +629,16 @@ func TestCompactionNodeExecute(t *testing.T) {
 	}
 
 	compMsg := newState.Messages[0]
-	if SystemKindOf(compMsg) != SystemKindCompaction {
-		t.Errorf("compMsg SystemKindOf = %q, want %q", SystemKindOf(compMsg), SystemKindCompaction)
+	if harness.SystemKindOf(compMsg) != harness.SystemKindCompaction {
+		t.Errorf("compMsg SystemKindOf = %q, want %q", harness.SystemKindOf(compMsg), harness.SystemKindCompaction)
 	}
 
-	if compMsg.GetMetadata()[MetaCompactionTrigger] != "manual" {
-		t.Errorf("compMsg trigger = %v, want manual", compMsg.GetMetadata()[MetaCompactionTrigger])
+	if compMsg.GetMetadata()[harness.MetaCompactionTrigger] != "manual" {
+		t.Errorf("compMsg trigger = %v, want manual", compMsg.GetMetadata()[harness.MetaCompactionTrigger])
 	}
 
-	if compMsg.GetMetadata()[MetaCompactionFocus] != "database migrations" {
-		t.Errorf("compMsg focus = %v, want 'database migrations'", compMsg.GetMetadata()[MetaCompactionFocus])
+	if compMsg.GetMetadata()[harness.MetaCompactionFocus] != "database migrations" {
+		t.Errorf("compMsg focus = %v, want 'database migrations'", compMsg.GetMetadata()[harness.MetaCompactionFocus])
 	}
 
 	if newState.Context.Compactions != 1 {
@@ -608,10 +662,10 @@ func TestCompactionNodeExecute(t *testing.T) {
 			return nil, "", providerErr
 		},
 	}
-	nodeErr := NewCompactionNode(CompactionNodeConfig{
+	nodeErr := harness.NewCompactionNode(harness.CompactionNodeConfig{
 		Logger: log.Default(),
 	})
-	nodeErr.Configure(NodeOptions{
+	nodeErr.Configure(harness.NodeOptions{
 		Model:  newTestModel(t, provErr),
 		Tools:  reg,
 		Limits: limits,
@@ -629,11 +683,11 @@ func TestCompactionNodeExecute(t *testing.T) {
 }
 
 func TestStateMethodsAndMutators(t *testing.T) {
-	static := StaticContext{SystemPrompt: 100}
+	static := harness.StaticContext{SystemPrompt: 100}
 	limits := models.Limits{Context: 128000, Output: 16384}
-	opts := MessageUpdateOptions{Static: static, Limits: limits}
+	opts := harness.MessageUpdateOptions{Static: static, Limits: limits}
 
-	s := State{}
+	s := harness.State{}
 	if s.HasLeadingCompact() {
 		t.Errorf("empty state HasLeadingCompact should be false")
 	}
@@ -667,7 +721,7 @@ func TestStateMethodsAndMutators(t *testing.T) {
 		t.Errorf("ShouldWakeAgent with assistant message should be false")
 	}
 
-	cmdMsg := message.NewUserTextMeta("cmd output", map[string]any{MetaSystemKind: SystemKindCommand})
+	cmdMsg := message.NewUserTextMeta("cmd output", map[string]any{harness.MetaSystemKind: harness.SystemKindCommand})
 
 	s = s.AppendMessage(cmdMsg, opts)
 	if s.ShouldWakeAgent() {
@@ -683,16 +737,15 @@ func TestStateMethodsAndMutators(t *testing.T) {
 	}
 
 	// ApplyCompaction
-	summary := buildContextSummaryMessage(
+	summary := summaryFor(t,
 		[]string{"User prompt 1", "User prompt 2"},
 		nil,
 		"Summary text",
 		"auto",
 		"",
-		false,
 	)
 	s.Messages = nil
-	s = s.PrependMessage(summary, MessageUpdateOptions{SkipContextRecalculation: true})
+	s = s.PrependMessage(summary, harness.MessageUpdateOptions{SkipContextRecalculation: true})
 
 	s = s.ApplyCompaction(static, limits)
 	if len(s.Messages) != 1 {
@@ -718,11 +771,11 @@ func TestStateMethodsAndMutators(t *testing.T) {
 // token metrics, so UsedTokens must be recomputed from the surviving messages
 // instead of being held at the pre-compaction value.
 func TestApplyCompactionRecomputesUsedTokens(t *testing.T) {
-	static := StaticContext{SystemPrompt: 100, SystemTools: 500}
+	static := harness.StaticContext{SystemPrompt: 100, SystemTools: 500}
 	limits := models.Limits{Context: 128000, Output: 16384}
 
 	before := 50000
-	s := State{
+	s := harness.State{
 		Messages: message.MessageList{
 			message.NewUserText("long conversation that filled the window"),
 			message.NewAssistantText("long reply that filled the window"),
@@ -730,12 +783,12 @@ func TestApplyCompactionRecomputesUsedTokens(t *testing.T) {
 		Context: api.ContextState{UsedTokens: before, CachedTokens: before - 1000},
 	}
 
-	summary := buildContextSummaryMessage([]string{"prompt one"}, nil, "Summary text", "auto", "", false)
+	summary := summaryFor(t, []string{"prompt one"}, nil, "Summary text", "auto", "")
 	s.Messages = message.MessageList{}
-	s = s.PrependMessage(summary, MessageUpdateOptions{SkipContextRecalculation: true})
+	s = s.PrependMessage(summary, harness.MessageUpdateOptions{SkipContextRecalculation: true})
 	s = s.ApplyCompaction(static, limits)
 
-	want := static.Total() + estimateMessageTokens(summary)
+	want := static.Total() + messageCost(summary)
 	if s.Context.UsedTokens != want {
 		t.Errorf(
 			"UsedTokens after compaction = %d, want %d (static %d + summary estimate); stale "+
@@ -758,7 +811,7 @@ func TestApplyCompactionRecomputesUsedTokens(t *testing.T) {
 
 func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 	limits := models.Limits{Context: 262144, Output: 32768}
-	_, trigger := CompactionTriggerTokens(limits) // 222144
+	_, trigger := harness.CompactionTriggerTokens(limits) // 222144
 
 	u1 := message.NewUserText("Please edit files")
 	asst := &message.Assistant{
@@ -779,7 +832,7 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 		DoneReason: "tool_calls",
 	}
 
-	state := State{
+	state := harness.State{
 		Messages: message.MessageList{u1, asst},
 	}
 
@@ -805,8 +858,8 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 		Name:       "edit",
 		Content:    message.Content{&message.TextBlock{Text: "ok"}},
 	}
-	static := StaticContext{}
-	updated := cloned.AppendMessage(toolMsg, MessageUpdateOptions{Static: static, Limits: limits})
+	static := harness.StaticContext{}
+	updated := cloned.AppendMessage(toolMsg, harness.MessageUpdateOptions{Static: static, Limits: limits})
 
 	// 3. Verify that UsedTokens is calibrated using Assistant metrics and exceeds trigger tokens.
 	if updated.Context.UsedTokens < trigger {
@@ -829,19 +882,227 @@ func TestStateCopyPreservesAssistantMetricsAndCompactionTrigger(t *testing.T) {
 
 func TestContextEstimateMutationAndCompaction(t *testing.T) {
 	tool := &message.Tool{Name: "view", StructuredContent: map[string]any{"result": "old"}}
-	s := State{}.AppendMessage(tool, MessageUpdateOptions{})
+	s := harness.State{}.AppendMessage(tool, harness.MessageUpdateOptions{})
 	tool.StructuredContent.(map[string]any)["result"] = strings.Repeat("changed", 100)
-	s = s.AppendMessage(message.NewUserText("next"), MessageUpdateOptions{})
+	s = s.AppendMessage(message.NewUserText("next"), harness.MessageUpdateOptions{})
 
-	want := estimateMessageTokens(tool) + estimateMessageTokens(s.Messages[1])
+	want := messageCost(tool) + messageCost(s.Messages[1])
 	if s.Context.UsedTokens != want {
 		t.Fatalf("tokens=%d, want %d", s.Context.UsedTokens, want)
 	}
 	s = s.Copy()
 	s.Messages = message.MessageList{message.NewUserText("summary")}
 
-	s = s.ApplyCompaction(StaticContext{}, models.Limits{})
-	if s.Context.UsedTokens != estimateMessageTokens(s.Messages[0]) {
+	s = s.ApplyCompaction(harness.StaticContext{}, models.Limits{})
+	if s.Context.UsedTokens != messageCost(s.Messages[0]) {
 		t.Fatal(s.Context)
+	}
+}
+
+func TestCompactionNodeFailureCases(t *testing.T) {
+	_, reg, _ := newTestToolsRegistry(t)
+	state := harness.State{
+		PendingCompaction: &api.CompactRequest{Focus: "focus"},
+		Messages:          message.MessageList{message.NewUserText("request")},
+	}
+	provider := &fakeProvider{handler: func(context.Context, *llm.Request) ([]string, string, error) {
+		return []string{"  \n "}, "response", nil
+	}}
+	node := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+	node.Configure(harness.NodeOptions{Model: newTestModel(t, provider), Tools: reg})
+
+	cmd, err := node.Execute(context.Background(), state)
+	if cmd != nil || err == nil || !strings.Contains(err.Error(), "compaction returned empty summary") {
+		t.Fatalf("empty summary: command=%v error=%v", cmd, err)
+	}
+
+	if state.PendingCompaction == nil || len(state.Messages) != 1 {
+		t.Fatalf("state changed after empty summary: %+v", state)
+	}
+
+	turns := provider.recordedTurns()
+	if len(turns) != 1 || len(turns[0].messages) != 2 {
+		t.Fatalf("unexpected compaction request: %+v", turns)
+	}
+
+	prompt := msgText(turns[0].messages[1])
+	if msgText(turns[0].messages[0]) != "request" || !strings.Contains(prompt, "## Current State") ||
+		!strings.Contains(prompt, "Additional focus requested by user: focus") {
+		t.Fatalf("unexpected rendered compaction prompt: %q", prompt)
+	}
+}
+
+func TestCompactionFailurePreservesCheckpointAndResumes(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		name := "manual"
+		if auto {
+			name = "auto"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			_, reg, perm := newTestToolsRegistry(t)
+			failure := errors.New("summary provider unavailable")
+			provider := &fakeProvider{
+				stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+					switch turn {
+					case 1:
+						return []message.AssistantChunk{
+							{
+								Content: []message.Block{&message.TextBlock{Text: strings.Repeat("a", 4000)}},
+								Metrics: &message.TokenMetrics{TotalTokens: 1000},
+								Done:    true,
+							},
+						}, nil
+					case 2:
+						return nil, failure
+					case 3:
+						return []message.AssistantChunk{
+							{Content: []message.Block{&message.TextBlock{Text: "recovered summary"}}, Done: true},
+						}, nil
+					default:
+						return []message.AssistantChunk{
+							{Content: []message.Block{&message.TextBlock{Text: "answer"}}, Done: true},
+						}, nil
+					}
+				},
+			}
+
+			h, err := harness.New(
+				harness.Config{
+					ID:          "compact-failure-" + name,
+					DB:          openTestSQLite(t),
+					Permissions: perm,
+					Queue:       &fakeQueue{},
+					Bash:        &fakeBashRunner{},
+					Spiller:     newTestSpiller(t),
+					Logger:      log.Default(),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := h.Configure(harness.NodeOptions{
+				Model: newTestModel(t, provider),
+				Tools: reg,
+				Limits: models.Limits{
+					Context: 10000,
+					Output:  1000,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("first request")}) {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			input := harness.Input{Compact: &api.CompactRequest{Focus: "focus"}}
+			if auto {
+				input = harness.Input{Message: message.NewUserText("new request")}
+			}
+			var streamErr error
+			var events []any
+
+			for ev, err := range h.Stream(ctx, input) {
+				if err != nil {
+					streamErr = err
+				} else {
+					events = append(events, ev)
+				}
+			}
+
+			if !errors.Is(streamErr, failure) {
+				t.Fatalf("expected provider error, got %v", streamErr)
+			}
+
+			for _, ev := range events {
+				switch ev.(type) {
+				case harness.Completed, harness.CompactionCompleted:
+					t.Fatalf("unexpected completion after failure: %+v", ev)
+				}
+			}
+
+			if len(provider.recordedTurns()) != 2 {
+				t.Fatalf("agent ran after failure: calls=%d", len(provider.recordedTurns()))
+			}
+
+			state, err := h.LoadState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			wantHistory := []string{"first request", strings.Repeat("a", 4000)}
+			if auto {
+				wantHistory = append(wantHistory, "new request")
+			}
+
+			if state.Context.Compactions != 0 || len(state.Messages) != len(wantHistory) {
+				t.Fatalf("history changed after failure: %+v", state)
+			}
+
+			for i, want := range wantHistory {
+				if got := msgText(state.Messages[i]); got != want {
+					t.Fatalf("history[%d] = %q, want %q", i, got, want)
+				}
+			}
+
+			retry := input
+			if auto {
+				retry = harness.Input{}
+			} else if state.PendingCompaction == nil || state.PendingCompaction.Focus != "focus" {
+				t.Fatalf("manual request lost: %+v", state.PendingCompaction)
+			}
+
+			var summaries []string
+
+			for ev, err := range h.Stream(ctx, retry) {
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if compacted, ok := ev.(harness.CompactionCompleted); ok {
+					summaries = append(summaries, compacted.Summary)
+				}
+			}
+
+			if !slices.Equal(summaries, []string{"recovered summary"}) {
+				t.Fatalf("retry emitted summaries %q", summaries)
+			}
+
+			resumed, err := h.LoadState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if resumed.Context.Compactions != 1 ||
+				len(resumed.Messages) == 0 ||
+				harness.SystemKindOf(resumed.Messages[0]) != harness.SystemKindCompaction {
+				t.Fatalf("resume did not compact: %+v", resumed)
+			}
+
+			wantCalls := 3
+			if auto {
+				wantCalls = 4
+			}
+
+			if len(provider.recordedTurns()) != wantCalls {
+				t.Fatalf("unexpected resumed model calls: got %d want %d", len(provider.recordedTurns()), wantCalls)
+			}
+			var idleErr error
+
+			for event, err := range h.Stream(ctx, harness.Input{}) {
+				if event != nil {
+					t.Fatalf("idle stream produced event %+v", event)
+				}
+				idleErr = err
+			}
+
+			if !errors.Is(idleErr, harness.ErrNilMessage) || len(provider.recordedTurns()) != wantCalls {
+				t.Fatalf("idle stream: error=%v calls=%d", idleErr, len(provider.recordedTurns()))
+			}
+		})
 	}
 }
