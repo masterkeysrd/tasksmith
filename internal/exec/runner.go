@@ -338,11 +338,12 @@ func (r *run) rebindMainWatch() {
 		r.watchCancel()
 	}
 	sessionID := r.sess.ID
+	startCursor := r.startCursor
 	watchCtx, cancel := context.WithCancel(r.ctx)
 
 	r.watchCancel = cancel
 	r.bgWG.Go(func() {
-		r.watch(watchCtx, sessionID, r.startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
+		r.watch(watchCtx, sessionID, startCursor, api.SessionStreamTopic(sessionID), api.TopicSessions)
 	})
 }
 
@@ -722,14 +723,6 @@ func (r *run) emitSingleSessionPendingElicitations(sess *api.Session) {
 			Payload: api.PlanReviewRequestedEvent{SessionID: sess.ID, PlanReviews: reviews},
 		})
 	}
-}
-
-func (r *run) isWatchedSubagent(id string) bool {
-	r.watchMu.Lock()
-	_, ok := r.watchedSubs[id]
-	r.watchMu.Unlock()
-
-	return ok
 }
 
 func (r *run) isKnownSubagent(id string) bool {

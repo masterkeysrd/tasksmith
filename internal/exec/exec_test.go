@@ -1,313 +1,486 @@
-package exec
+package exec_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/exec"
+	"github.com/masterkeysrd/tasksmith/internal/version"
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
-func TestRejectedControlFrameOnStdout(t *testing.T) {
-	var output bytes.Buffer
+type daemon struct {
+	socket string
+	routes *http.ServeMux
+}
 
-	r, err := newRun(t.Context(), &Options{InputFormat: InputJSONL, OutputFormat: OutputJSONL, Stdout: &output})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.cancel()
-	r.actions <- api.ExecInputFrame{Type: api.ExecInputConfig}
-	r.actions <- api.ExecInputFrame{Type: api.ExecInputClose}
-
-	if code := r.loop(); code != ExitOK {
-		t.Fatal(code)
-	}
-
-	frame, err := api.NewExecFrameReader(&output).NextOutputFrame()
-	if err != nil ||
-		frame.CommandResult == nil ||
-		frame.CommandResult.OK ||
-		frame.CommandResult.Command != "config" ||
-		frame.CommandResult.Error == "" {
-		t.Fatalf("%+v: %v", frame, err)
+func respond(body any) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(body)
 	}
 }
 
-func TestJSONCommandText(t *testing.T) {
-	var output bytes.Buffer
+func session(id string) api.Session { return api.Session{ID: id, Status: api.StatusIdle} }
 
-	w := &jsonWriter{out: &output}
-	if err := w.commandResult(api.ExecCommandResultFrame{OK: true, Output: "available models"}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := w.finish(api.ExecResult{}); err != nil {
-		t.Fatal(err)
-	}
-
-	var result api.ExecResult
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Text != "available models" {
-		t.Fatalf("%+v: %v", result, err)
-	}
-}
-
-func TestRelativeWorkspace(t *testing.T) {
-	opts := Options{Workspace: "./dir/../child"}
-
-	r, err := newRun(t.Context(), &opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.cancel()
-
-	want, err := filepath.Abs("child")
-	if err != nil || opts.Workspace != want {
-		t.Fatalf("workspace = %q, want %q (%v)", opts.Workspace, want, err)
-	}
-}
-
-func TestChildWatcherLifecycle(t *testing.T) {
-	closed := make(chan struct{})
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		reader, writer := io.Pipe()
-
-		go func() {
-			defer close(closed)
-			_, _ = io.WriteString(
-				writer,
-				`data: {"type":"completed","topic":"sessions.child.stream","payload":{"session_id":"child"}}`+"\n\n",
-			)
-			<-req.Context().Done()
-			_ = writer.Close()
-		}()
-
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: reader}, nil
+func newDaemon(t *testing.T) *daemon {
+	t.Helper()
+	d := &daemon{socket: testutil.ShortSocketPath(t, "exec.sock"), routes: http.NewServeMux()}
+	defaults := http.NewServeMux()
+	defaults.HandleFunc("GET /v1/health", respond(api.HealthResponse{Version: version.Get()}))
+	defaults.HandleFunc("POST /v1/sessions", respond(session("fresh-1")))
+	defaults.HandleFunc(
+		"GET /v1/sessions/{id}",
+		func(w http.ResponseWriter, r *http.Request) { respond(session(r.PathValue("id")))(w, r) },
+	)
+	defaults.HandleFunc("GET /v1/sessions/{id}/usage", respond(api.SessionUsage{}))
+	defaults.HandleFunc("GET /v1/sessions/{id}/changes", respond([]api.FileChange{}))
+	defaults.HandleFunc("POST /v1/sessions/{id}/cancel", respond(struct{}{}))
+	defaults.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	})
 
-	r := newExecRun(t, &Options{}, rt)
-	r.sess = &api.Session{ID: "root"}
-
-	child := api.Session{ID: "child", ParentID: "root", Status: api.StatusIdle}
-	r.ensureSubagentWatcher(&child)
-
-	if r.isWatchedSubagent(child.ID) {
-		t.Fatal("started a watcher for an idle child")
+	ln, err := net.Listen("unix", d.socket)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	if !r.isKnownSubagent(child.ID) {
-		t.Fatal("idle child was not recorded in knownSubs for SessionDeletedEvent")
-	}
-
-	child.Status = api.StatusExecuting
-	r.ensureSubagentWatcher(&child)
-
-	select {
-	case event := <-r.events:
-		if event.Type != api.EventCompleted {
-			t.Fatal(event)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := d.routes.Handler(r); pattern != "" {
+			d.routes.ServeHTTP(w, r)
+			return
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("missing completion event")
+
+		if _, pattern := defaults.Handler(r); pattern == "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		defaults.ServeHTTP(w, r)
+	}))
+	_ = srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	return d
+}
+
+func (d *daemon) run(t *testing.T, opts exec.Options, code int) string {
+	t.Helper()
+	var out, diag bytes.Buffer
+
+	opts.Socket = d.socket
+	if opts.Workspace == "" {
+		opts.Workspace = "."
+	}
+	opts.Stdout = &out
+
+	opts.Stderr = &diag
+	if opts.Stdin == nil {
+		opts.Stdin = strings.NewReader("")
 	}
 
-	select {
-	case <-closed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("child transport stayed open after completion")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	err := exec.Run(ctx, opts)
+	if ctx.Err() != nil || exec.ExitCode(err) != code {
+		t.Fatalf("Run returned %v, want code %d; stdout=%s stderr=%s", err, code, &out, &diag)
 	}
 
-	// Idle/completed child deletion must still be recognized as belonging to root.
-	var deletedOut bytes.Buffer
-	r.w = &jsonlWriter{out: &deletedOut}
-	r.handleSessionLifecycleEvent(api.Event{
-		Type: api.EventSessionDeleted,
-		Payload: api.SessionDeletedEvent{
-			SessionID: child.ID,
-		},
-	})
+	if code != exec.ExitOK && out.Len() == 0 {
+		return diag.String()
+	}
 
-	if !strings.Contains(deletedOut.String(), `"session_deleted"`) {
-		t.Fatalf("expected session_deleted frame for completed child, got %q", deletedOut.String())
+	return out.String()
+}
+
+func frames(t *testing.T, output string) []api.ExecOutputFrame {
+	t.Helper()
+	reader := api.NewExecFrameReader(strings.NewReader(output))
+	var got []api.ExecOutputFrame
+	for {
+		f, err := reader.NextOutputFrame()
+		if errors.Is(err, io.EOF) {
+			return got
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, f)
 	}
 }
 
-func TestChildWatcherSurvivesReplayedCompletedAndRearm(t *testing.T) {
-	closed := make(chan struct{})
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		reader, writer := io.Pipe()
+func completed(id string) api.Event {
+	return api.Event{
+		Type:    api.EventCompleted,
+		Topic:   api.SessionStreamTopic(id),
+		Payload: api.CompletedEvent{SessionID: id},
+	}
+}
 
-		go func() {
-			defer close(closed)
-			_, _ = io.WriteString(
-				writer,
-				`data: {"id":"1","type":"completed","topic":"sessions.child.stream",`+
-					`"payload":{"session_id":"child"}}`+"\n\n",
-			)
-			_, _ = io.WriteString(
-				writer,
-				`data: {"id":"2","type":"status_changed","topic":"sessions.child.stream",`+
-					`"payload":{"session_id":"child","status":"thinking"}}`+"\n\n",
-			)
-			_, _ = io.WriteString(
-				writer,
-				`data: {"id":"3","type":"completed","topic":"sessions.child.stream",`+
-					`"payload":{"session_id":"child"}}`+"\n\n",
-			)
-			<-req.Context().Done()
-			_ = writer.Close()
-		}()
+func subscription(t *testing.T, id string, observed chan<- struct{}) http.HandlerFunc {
+	t.Helper()
 
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: reader}, nil
-	})
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req api.SubscriptionRequest
 
-	r := newExecRun(t, &Options{}, rt)
-	r.sess = &api.Session{ID: "root"}
+		err := json.NewDecoder(r.Body).Decode(&req)
+		if err != nil || !slices.Equal(req.Topics, []string{api.SessionStreamTopic(id)}) {
+			t.Errorf("%s subscription = %+v, %v", r.URL, req, err)
+		}
 
-	child := api.Session{ID: "child", ParentID: "root", Status: api.StatusThinking}
-	r.ensureSubagentWatcher(&child)
-
-	var got []api.EventType
-
-	for range 3 {
 		select {
-		case ev := <-r.events:
-			got = append(got, ev.Type)
-		case <-time.After(3 * time.Second):
-			t.Fatalf("timed out waiting for replayed + turn 2 events; got %v", got)
+		case observed <- struct{}{}:
+		default:
+			t.Error("duplicate subscription change")
 		}
-	}
-
-	if got[0] != api.EventCompleted || got[1] != api.EventStatusChanged || got[2] != api.EventCompleted {
-		t.Fatalf("unexpected event sequence: %v", got)
-	}
-
-	select {
-	case <-closed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("child watcher did not close after final completion")
+		respond(api.SubscriptionResponse{})(w, r)
 	}
 }
 
-func TestNeedSyncSnapshot(t *testing.T) {
-	for _, tc := range []struct {
-		name, session string
-		code          int
-	}{
-		{"completed", `{"id":"s","status":"idle"}`, ExitOK},
-		{
-			"permission",
-			`{"id":"s","status":"waiting_permission","pending_permissions":[{"id":"p","tool_name":"write"}]}`,
-			ExitNeedsInput,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				body := tc.session
-				status := http.StatusOK
+func stream(w http.ResponseWriter, events ...api.Event) {
+	w.Header().Set(api.HeaderSubscriberID, "exec-subscriber")
+	w.Header().Set("Content-Type", "text/event-stream")
 
-				switch req.URL.Path {
-				case "/v1/events":
-					status = http.StatusConflict
-					body = `{"code":"need_sync","message":"evicted"}`
-				case "/v1/sessions/s/timeline":
-					body = `[{"id":"entry","kind":"message","message":{"id":"answer","role":"assistant",` +
-						`"content":[{"type":"text","text":"restored"}]}}]`
-				}
-
-				return &http.Response{
-					StatusCode: status,
-					Body:       io.NopCloser(strings.NewReader(body)),
-					Header:     make(http.Header),
-				}, nil
-			})
-			r := newExecRun(t, &Options{OutputFormat: OutputJSON}, rt)
-			r.sess = &api.Session{ID: "s"}
-			r.pendingSends = 1
-
-			ctx, cancel := context.WithTimeout(r.ctx, time.Second)
-			defer cancel()
-			r.ctx = ctx
-			r.rebindMainWatch()
-
-			if code := r.loop(); code != tc.code || r.tracker.Text() != "restored" {
-				t.Fatalf("code=%d text=%q error=%q", code, r.tracker.Text(), r.lastError)
-			}
-		})
+	for _, ev := range events {
+		raw, err := json.Marshal(ev)
+		if err != nil {
+			panic(err)
+		}
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
 	}
+	w.(http.Flusher).Flush()
+}
 
-	if sessionQuiescent(&api.Session{Status: api.StatusIdle, Queue: []api.QueueItem{{ID: "queued"}}}) {
-		t.Fatal("queued session considered quiescent")
+func (d *daemon) events(events ...api.Event) {
+	d.routes.HandleFunc(
+		"GET /v1/events",
+		func(w http.ResponseWriter, r *http.Request) { stream(w, events...); <-r.Context().Done() },
+	)
+}
+
+func (d *daemon) sends(t *testing.T, id string) <-chan api.SendRequest {
+	t.Helper()
+	got := make(chan api.SendRequest, 16)
+	d.routes.HandleFunc("POST /v1/sessions/"+id+"/send", func(w http.ResponseWriter, r *http.Request) {
+		var req api.SendRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		got <- req
+		respond(struct{}{})(w, r)
+	})
+
+	return got
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+
+	select {
+	case v := <-ch:
+		return v
+	default:
+		t.Fatal("missing expected request")
+		var zero T
+
+		return zero
 	}
 }
 
 func TestParseFormats(t *testing.T) {
-	inTests := []struct {
-		raw     string
-		want    InputFormat
-		wantErr bool
-	}{
-		{"", InputText, false},
-		{"text", InputText, false},
-		{"TEXT", InputText, false},
-		{"jsonl", InputJSONL, false},
-		{"  JSONL  ", InputJSONL, false},
-		{"json", "", true},
-	}
-	for _, tt := range inTests {
-		got, err := ParseInputFormat(tt.raw)
-		if (err != nil) != tt.wantErr {
-			t.Fatalf("ParseInputFormat(%q) err = %v, wantErr %v", tt.raw, err, tt.wantErr)
-		}
-
-		if got != tt.want {
-			t.Fatalf("ParseInputFormat(%q) = %q, want %q", tt.raw, got, tt.want)
+	for raw, want := range map[string]exec.InputFormat{
+		"":          exec.InputText,
+		"text":      exec.InputText,
+		"TEXT":      exec.InputText,
+		"jsonl":     exec.InputJSONL,
+		"  JSONL  ": exec.InputJSONL,
+		"json":      "",
+	} {
+		got, err := exec.ParseInputFormat(raw)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("input %q: got %q, %v; want %q", raw, got, err, want)
 		}
 	}
 
-	outTests := []struct {
-		raw     string
-		want    OutputFormat
-		wantErr bool
-	}{
-		{"", OutputText, false},
-		{"text", OutputText, false},
-		{"json", OutputJSON, false},
-		{"jsonl", OutputJSONL, false},
-		{"yaml", "", true},
-	}
-	for _, tt := range outTests {
-		got, err := ParseOutputFormat(tt.raw)
-		if (err != nil) != tt.wantErr {
-			t.Fatalf("ParseOutputFormat(%q) err = %v, wantErr %v", tt.raw, err, tt.wantErr)
-		}
-
-		if got != tt.want {
-			t.Fatalf("ParseOutputFormat(%q) = %q, want %q", tt.raw, got, tt.want)
+	for raw, want := range map[string]exec.OutputFormat{
+		"":      exec.OutputText,
+		"text":  exec.OutputText,
+		"json":  exec.OutputJSON,
+		"jsonl": exec.OutputJSONL,
+		"yaml":  "",
+	} {
+		got, err := exec.ParseOutputFormat(raw)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("output %q: got %q, %v; want %q", raw, got, err, want)
 		}
 	}
 }
 
-// Non-slash prompts that happen to start with local command names ("help ...",
-// "model ...", "usage ...", "compact ...", "exit ...") must never be hijacked
-// as local slash commands.
-func TestLocalCommandRequiresLeadingSlash(t *testing.T) {
-	var out bytes.Buffer
-	r := &run{
-		opts: &Options{Stdout: &out, Stderr: &bytes.Buffer{}},
-		w:    newTextWriter(&out, OutputText, true),
-		sess: &api.Session{ID: "s-1"},
-		quit: make(chan struct{}, 1),
+func bidi() exec.Options {
+	return exec.Options{InputFormat: exec.InputJSONL, OutputFormat: exec.OutputJSONL}
+}
+
+func TestRejectedControlFrameOnStdout(t *testing.T) {
+	opts := bidi()
+	opts.Stdin = strings.NewReader("{\"type\":\"config\"}\n{\"type\":\"close\"}\n")
+
+	got := frames(t, newDaemon(t).run(t, opts, exec.ExitOK))
+	if len(got) != 3 {
+		t.Fatalf("frames: %+v", got)
 	}
 
-	plainPrompts := []string{
+	cmd := got[1].CommandResult
+	if cmd == nil || cmd.OK || cmd.Command != "config" || cmd.Error == "" {
+		t.Fatalf("command result: %+v", cmd)
+	}
+}
+
+func TestJSONCommandText(t *testing.T) {
+	d := newDaemon(t)
+	got := d.run(t, exec.Options{Prompt: "/mode", OutputFormat: exec.OutputJSON}, exec.ExitOK)
+
+	var res api.ExecResult
+	if err := json.Unmarshal([]byte(got), &res); err != nil || res.Text != "mode: default" {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+}
+
+func TestRelativeWorkspace(t *testing.T) {
+	opts := bidi()
+	opts.Workspace = "./dir/../child"
+
+	want, err := filepath.Abs("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := frames(t, newDaemon(t).run(t, opts, exec.ExitOK))[0].Session
+	if h.Workspace != want {
+		t.Fatalf("workspace = %q, want %q", h.Workspace, want)
+	}
+}
+
+func TestResolveSessionContinueResumesLatest(t *testing.T) {
+	d := newDaemon(t)
+	d.routes.HandleFunc("GET /v1/sessions/latest", respond(session("latest-1")))
+	opts := bidi()
+
+	opts.Continue = true
+	if h := frames(t, d.run(t, opts, exec.ExitOK))[0].Session; h.SessionID != "latest-1" {
+		t.Fatal(h)
+	}
+}
+
+func TestResolveSessionContinueWithoutSessionsCreatesFresh(t *testing.T) {
+	d := newDaemon(t)
+	d.routes.HandleFunc("GET /v1/sessions/latest", http.NotFound)
+	opts := bidi()
+
+	opts.Continue = true
+	if h := frames(t, d.run(t, opts, exec.ExitOK))[0].Session; h.SessionID != "fresh-1" {
+		t.Fatal(h)
+	}
+}
+
+func TestResolveSessionExplicitSessionBeatsContinue(t *testing.T) {
+	d := newDaemon(t)
+	d.routes.HandleFunc(
+		"GET /v1/sessions/latest",
+		func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected latest lookup"); http.NotFound(w, r) },
+	)
+	opts := bidi()
+	opts.Continue = true
+
+	opts.SessionID = "explicit"
+	if h := frames(t, d.run(t, opts, exec.ExitOK))[0].Session; h.SessionID != "explicit" {
+		t.Fatal(h)
+	}
+}
+
+func TestResolveSessionForkBranchesResumedSession(t *testing.T) {
+	d := newDaemon(t)
+	d.routes.HandleFunc("GET /v1/sessions/latest", respond(session("latest-1")))
+	d.routes.HandleFunc("POST /v1/sessions/latest-1/fork", func(w http.ResponseWriter, r *http.Request) {
+		var req api.ForkSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Title != "my branch" {
+			t.Errorf("fork: %+v, %v", req, err)
+		}
+		respond(session("fork-1"))(w, r)
+	})
+	d.routes.HandleFunc("PATCH /v1/sessions/fork-1", func(w http.ResponseWriter, r *http.Request) {
+		var req api.UpdateSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Config.Mode != api.ModeAuto {
+			t.Errorf("patch: %+v, %v", req, err)
+		}
+		s := session("fork-1")
+		s.Config = req.Config
+		respond(s)(w, r)
+	})
+	opts := bidi()
+	opts.Continue = true
+	opts.Fork = true
+	opts.Title = "my branch"
+
+	opts.Config.Mode = api.ModeAuto
+	if h := frames(t, d.run(t, opts, exec.ExitOK))[0].Session; h.SessionID != "fork-1" ||
+		h.Config.Mode != api.ModeAuto {
+		t.Fatal(h)
+	}
+}
+
+func TestResolveSessionForkWithoutSessionIsUsageError(t *testing.T) {
+	got := newDaemon(t).run(t, exec.Options{Fork: true}, exec.ExitUsage)
+	if !strings.Contains(got, "--fork needs a session") {
+		t.Fatal(got)
+	}
+}
+
+func TestCmdForkRebindsRunSession(t *testing.T) {
+	d := newDaemon(t)
+	fork := session("fork-1")
+	fork.Title = "Source (fork)"
+	d.routes.HandleFunc("POST /v1/sessions/fresh-1/fork", respond(fork))
+	sent := d.sends(t, "fork-1")
+	d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		if slices.Contains(r.URL.Query()["topic"], api.SessionStreamTopic("fork-1")) {
+			if r.URL.Query().Get("since") == "" {
+				t.Error("missing fork cursor")
+			}
+
+			select {
+			case req := <-sent:
+				if req.Content != "hi" {
+					t.Errorf("fork send: %+v", req)
+				}
+				stream(w, completed("fork-1"))
+			case <-r.Context().Done():
+				return
+			}
+		}
+		<-r.Context().Done()
+	})
+	opts := bidi()
+	opts.Prompt = "/fork my branch"
+	opts.Stdin = strings.NewReader(`{"type":"send","content":"hi"}`)
+
+	got := frames(t, d.run(t, opts, exec.ExitOK))
+	if cmd := got[1].CommandResult; cmd == nil || !cmd.OK ||
+		!strings.Contains(cmd.Output, `forked session fork-1 as "Source (fork)"`) {
+		t.Fatal(cmd)
+	}
+
+	if res := got[len(got)-1].Result; res.SessionID != "fork-1" {
+		t.Fatal(res)
+	}
+}
+
+func TestCmdForkRunningSessionSurfacesConflict(t *testing.T) {
+	d := newDaemon(t)
+	d.routes.HandleFunc("POST /v1/sessions/fresh-1/fork", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"code":"conflict","message":"session is running"}`, http.StatusConflict)
+	})
+
+	got := d.run(t, exec.Options{Prompt: "/fork"}, exec.ExitError)
+	if !strings.Contains(got, "session is running") {
+		t.Fatal(got)
+	}
+}
+
+func TestCmdLoginPointsToAuthSubcommand(t *testing.T) {
+	d := newDaemon(t)
+	for cmd, want := range map[string]string{
+		"/login":             "tasksmith auth login",
+		"/login antigravity": "tasksmith auth login antigravity",
+		"/auth antigravity":  "tasksmith auth login antigravity",
+		"/signin":            "tasksmith auth login",
+	} {
+		got := d.run(t, exec.Options{Prompt: cmd}, exec.ExitError)
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+}
+
+func modelDaemon(t *testing.T) (*daemon, <-chan bool) {
+	t.Helper()
+	d := newDaemon(t)
+	flags := make(chan bool, 2)
+	d.routes.HandleFunc("GET /v1/sessions/latest", respond(session("s1")))
+	d.routes.HandleFunc("PATCH /v1/sessions/s1", func(w http.ResponseWriter, r *http.Request) {
+		var req api.UpdateSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Config.Model != "local/text" {
+			t.Errorf("patch: %+v, %v", req, err)
+		}
+		flags <- req.Force
+
+		if !req.Force {
+			w.WriteHeader(http.StatusConflict)
+			respond(api.Error{Code: api.ErrCodeCapabilityMismatch, Message: "image unsupported"})(w, r)
+
+			return
+		}
+		s := session("s1")
+		s.Config = req.Config
+		respond(s)(w, r)
+	})
+
+	return d, flags
+}
+
+func TestCmdModelCapabilityMismatchRequiresForce(t *testing.T) {
+	d, flags := modelDaemon(t)
+
+	opts := exec.Options{SessionID: "s1", Prompt: "/model local/text"}
+	if got := d.run(t, opts, exec.ExitError); !strings.Contains(got, "/model --force local/text") {
+		t.Fatal(got)
+	}
+	opts.Prompt = "/model --force local/text"
+	d.run(t, opts, exec.ExitOK)
+
+	if receive(t, flags) || !receive(t, flags) {
+		t.Fatal("want false then true force flags")
+	}
+}
+
+func TestResolveSessionModelCapabilityMismatchHintAndForce(t *testing.T) {
+	d, flags := modelDaemon(t)
+	opts := bidi()
+	opts.Continue = true
+
+	opts.Config.Model = "local/text"
+	if got := d.run(t, opts, exec.ExitError); !strings.Contains(got, "pass --force") {
+		t.Fatal(got)
+	}
+	opts.Force = true
+	d.run(t, opts, exec.ExitOK)
+
+	if receive(t, flags) || !receive(t, flags) {
+		t.Fatal("want false then true force flags")
+	}
+}
+
+func TestLocalCommandRequiresLeadingSlash(t *testing.T) {
+	d := newDaemon(t)
+	sent := d.sends(t, "fresh-1")
+	d.events(completed("fresh-1"))
+
+	for _, prompt := range []string{
 		"help me fix this bug",
 		"model the database schema",
 		"models should be immutable",
@@ -319,773 +492,542 @@ func TestLocalCommandRequiresLeadingSlash(t *testing.T) {
 		"exit early when nil",
 		"quit the loop on EOF",
 		"/",
-	}
-	for _, prompt := range plainPrompts {
-		handled, err := r.localCommand(prompt)
-		if handled || err != nil {
-			t.Fatalf("localCommand(%q) = (%v, %v), want (false, nil)", prompt, handled, err)
+	} {
+		d.run(t, exec.Options{Prompt: prompt}, exec.ExitOK)
+
+		if req := receive(t, sent); req.Content != prompt {
+			t.Fatalf("sent %q, want %q", req.Content, prompt)
 		}
 	}
 
-	handled, err := r.localCommand("/help")
-	if !handled || err != nil {
-		t.Fatalf("localCommand(\"/help\") = (%v, %v), want (true, nil)", handled, err)
-	}
-
-	if !strings.Contains(out.String(), "exec local commands:") {
-		t.Fatalf("expected /help output, got %q", out.String())
-	}
-}
-
-func TestTextWriterSeparatesDistinctAssistantMessages(t *testing.T) {
-	var buf bytes.Buffer
-	w := newTextWriter(&buf, OutputText, true)
-
-	if err := w.delta("msg-1", "Let me inspect the file."); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := w.delta("msg-1", " Reading now."); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := w.delta("msg-2", "Found the root cause."); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := w.finish(api.ExecResult{Status: api.ExecResultCompleted}); err != nil {
-		t.Fatal(err)
-	}
-
-	want := "Let me inspect the file. Reading now.\n\nFound the root cause.\n"
-	if buf.String() != want {
-		t.Fatalf("textWriter output = %q, want %q", buf.String(), want)
-	}
-}
-
-func TestJSONLWriterStampsResultFrameType(t *testing.T) {
-	var buf bytes.Buffer
-	w := newTextWriter(&buf, OutputJSONL, false)
-
-	if err := w.finish(api.ExecResult{
-		SessionID: "sess-1",
-		Status:    api.ExecResultCompleted,
-		Text:      "done",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	var frame map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &frame); err != nil {
-		t.Fatalf("decode terminal frame: %v", err)
-	}
-
-	if frame["type"] != api.ExecResultType {
-		t.Fatalf("terminal jsonl frame type = %v, want %q", frame["type"], api.ExecResultType)
-	}
-}
-
-// execTransport routes daemon API calls to canned session responses so
-// resolveSession can be exercised without a live daemon.
-type execTransport struct {
-	latestBody string
-	forkStatus int
-}
-
-func (tr execTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	body := "{}"
-	status := http.StatusOK
-
-	switch {
-	case req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/latest":
-		if tr.latestBody == "" {
-			return &http.Response{
-				StatusCode: http.StatusNotFound,
-				Body:       io.NopCloser(strings.NewReader(`{"code":"not_found","message":"no sessions"}`)),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-			}, nil
-		}
-		body = tr.latestBody
-	case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/fork"):
-		if tr.forkStatus != 0 && tr.forkStatus != http.StatusOK {
-			status = tr.forkStatus
-			body = `{"code":"conflict","message":"session is running"}`
-
-			break
-		}
-		body = `{"id":"fork-1","title":"Source (fork)","forked_from":"latest-1",` +
-			`"status":"idle","config":{"mode":"default"}}`
-	case req.Method == http.MethodGet && strings.HasPrefix(req.URL.Path, "/v1/sessions/"):
-		body = `{"id":"latest-1","status":"idle","config":{"mode":"default"}}`
-	case req.Method == http.MethodPost && req.URL.Path == "/v1/sessions":
-		body = `{"id":"fresh-1","status":"idle","config":{"mode":"default"}}`
-	}
-
-	return &http.Response{
-		StatusCode: status,
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
-	}, nil
-}
-
-func newExecRun(t *testing.T, opts *Options, rt http.RoundTripper) *run {
-	t.Helper()
-
-	c, err := client.New(
-		"/tmp/dummy.sock",
-		client.WithCWD("/workspace"),
-		client.WithHTTPClient(&http.Client{Transport: rt}),
-	)
-	if err != nil {
-		t.Fatalf("client.New: %v", err)
-	}
-
-	r, err := newRun(context.Background(), opts)
-	if err != nil {
-		t.Fatalf("newRun: %v", err)
-	}
-	t.Cleanup(r.cancel)
-	r.c = c
-
-	return r
-}
-
-func TestResolveSessionContinueResumesLatest(t *testing.T) {
-	r := newExecRun(t, &Options{Continue: true}, execTransport{
-		latestBody: `{"id":"latest-1","status":"idle","config":{"mode":"default"}}`,
-	})
-	if err := r.resolveSession(); err != nil {
-		t.Fatalf("resolveSession: %v", err)
-	}
-
-	if r.sess == nil || r.sess.ID != "latest-1" {
-		t.Fatalf("session = %+v, want latest-1", r.sess)
-	}
-}
-
-func TestResolveSessionContinueWithoutSessionsCreatesFresh(t *testing.T) {
-	r := newExecRun(t, &Options{Continue: true}, execTransport{})
-	if err := r.resolveSession(); err != nil {
-		t.Fatalf("resolveSession: %v", err)
-	}
-
-	if r.sess == nil || r.sess.ID != "fresh-1" {
-		t.Fatalf("session = %+v, want fresh-1 fallback", r.sess)
-	}
-}
-
-func TestResolveSessionExplicitSessionBeatsContinue(t *testing.T) {
-	var sawLatest bool
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/latest" {
-			sawLatest = true
-		}
-
-		return execTransport{latestBody: `{"id":"latest-1"}`}.RoundTrip(req)
-	})
-
-	r := newExecRun(t, &Options{SessionID: "latest-1", Continue: true}, rt)
-	if err := r.resolveSession(); err != nil {
-		t.Fatalf("resolveSession: %v", err)
-	}
-
-	if sawLatest {
-		t.Error("--session should short-circuit the -c latest lookup")
-	}
-
-	if r.sess == nil || r.sess.ID != "latest-1" {
-		t.Fatalf("session = %+v, want latest-1", r.sess)
-	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestResolveSessionForkBranchesResumedSession(t *testing.T) {
-	var patchedID string
-	var patchedMode api.PermissionMode
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPatch && strings.HasPrefix(req.URL.Path, "/v1/sessions/") {
-			patchedID = strings.TrimPrefix(req.URL.Path, "/v1/sessions/")
-			var body api.UpdateSessionRequest
-			_ = json.NewDecoder(req.Body).Decode(&body)
-			patchedMode = body.Config.Mode
-
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Body: io.NopCloser(
-					strings.NewReader(
-						`{"id":"fork-1","title":"Source (fork)","forked_from":"latest-1",` +
-							`"status":"idle","config":{"mode":"auto"}}`,
-					),
-				),
-				Header: http.Header{"Content-Type": []string{"application/json"}},
-			}, nil
-		}
-
-		return execTransport{
-			latestBody: `{"id":"latest-1","status":"idle","config":{"mode":"default"}}`,
-		}.RoundTrip(req)
-	})
-
-	r := newExecRun(t, &Options{
-		Continue: true,
-		Fork:     true,
-		Title:    "my branch",
-		Config:   api.SessionConfig{Mode: api.ModeAuto},
-	}, rt)
-	if err := r.resolveSession(); err != nil {
-		t.Fatalf("resolveSession: %v", err)
-	}
-
-	if r.sess == nil || r.sess.ID != "fork-1" {
-		t.Fatalf("session = %+v, want fork-1", r.sess)
-	}
-
-	if r.sess.ForkedFrom != "latest-1" {
-		t.Fatalf("forked_from = %q, want latest-1", r.sess.ForkedFrom)
-	}
-
-	if patchedID != "fork-1" || patchedMode != api.ModeAuto || r.sess.Config.Mode != api.ModeAuto {
-		t.Fatalf("patched = (%q, %q) mode=%q, want fork-1 with auto mode", patchedID, patchedMode, r.sess.Config.Mode)
-	}
-}
-
-func TestResolveSessionForkWithoutSessionIsUsageError(t *testing.T) {
-	r := newExecRun(t, &Options{Fork: true}, execTransport{})
-
-	err := r.resolveSession()
-	if _, ok := errors.AsType[*usageError](err); !ok {
-		t.Fatalf("resolveSession error = %v, want usage error", err)
-	}
-
-	if !strings.Contains(err.Error(), "--fork needs a session") {
-		t.Fatalf("usage error message = %q, want it to name --fork", err.Error())
-	}
-}
-
-func TestCmdForkRebindsRunSession(t *testing.T) {
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{Stdout: &out, Stderr: &bytes.Buffer{}}, execTransport{})
-	r.sess = &api.Session{ID: "latest-1", Title: "Source", Status: api.StatusIdle}
-
-	handled, err := r.localCommand("/fork my branch")
-	if !handled {
-		t.Fatal("localCommand(\"/fork\") not handled")
-	}
-
-	if err != nil {
-		t.Fatalf("localCommand(\"/fork\"): %v", err)
-	}
-
-	if r.sess.ID != "fork-1" {
-		t.Fatalf("run session = %q, want fork-1", r.sess.ID)
-	}
-
-	if !strings.Contains(out.String(), `forked session fork-1 as "Source (fork)"`) {
-		t.Fatalf("command output = %q, want fork confirmation", out.String())
-	}
-
-	if r.startCursor == "" {
-		t.Fatal("expected cmdFork to advance startCursor")
-	}
-}
-
-func TestCmdForkRunningSessionSurfacesConflict(t *testing.T) {
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{Stdout: &out, Stderr: &bytes.Buffer{}}, execTransport{forkStatus: http.StatusConflict})
-
-	r.sess = &api.Session{ID: "latest-1", Status: api.StatusIdle}
-	if err := r.cmdFork(nil); err == nil {
-		t.Fatal("cmdFork on a running source session should fail")
-	}
-}
-
-func TestCmdLoginPointsToAuthSubcommand(t *testing.T) {
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{Stdout: &out, Stderr: &bytes.Buffer{}}, execTransport{})
-	r.sess = &api.Session{ID: "s1", Status: api.StatusIdle}
-
-	cases := []struct {
-		command string
-		want    string
-	}{
-		{command: "/login", want: "tasksmith auth login"},
-		{command: "/login antigravity", want: "tasksmith auth login antigravity"},
-		{command: "/auth antigravity", want: "tasksmith auth login antigravity"},
-		{command: "/signin", want: "tasksmith auth login"},
-	}
-	for _, tt := range cases {
-		handled, err := r.localCommand(tt.command)
-		if !handled {
-			t.Fatalf("localCommand(%q) not handled", tt.command)
-		}
-
-		if err == nil {
-			t.Fatalf("localCommand(%q) = nil error, want the auth subcommand pointer", tt.command)
-		}
-
-		if !strings.Contains(err.Error(), tt.want) {
-			t.Fatalf("localCommand(%q) error = %q, want it to name %q", tt.command, err, tt.want)
-		}
-	}
-}
-
-func TestCmdModelCapabilityMismatchRequiresForce(t *testing.T) {
-	var sawForce []bool
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPatch && req.URL.Path == "/v1/sessions/s1" {
-			var body api.UpdateSessionRequest
-			_ = json.NewDecoder(req.Body).Decode(&body)
-
-			sawForce = append(sawForce, body.Force)
-			if !body.Force {
-				raw, _ := json.Marshal(api.Error{
-					Code:    api.ErrCodeCapabilityMismatch,
-					Message: `model "local/text" does not support image used in this session`,
-					Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image"}},
-				})
-
-				return &http.Response{
-					StatusCode: http.StatusConflict,
-					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body:       io.NopCloser(bytes.NewReader(raw)),
-				}, nil
-			}
-			raw, _ := json.Marshal(api.Session{
-				ID:     "s1",
-				Config: api.SessionConfig{Model: "local/text"},
-				Model:  &api.Model{ID: "local/text", Name: "Text"},
-			})
-
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(bytes.NewReader(raw)),
-			}, nil
-		}
-
-		return execTransport{}.RoundTrip(req)
-	})
-
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{Stdout: &out, Stderr: &bytes.Buffer{}}, rt)
-	r.sess = &api.Session{ID: "s1", Status: api.StatusIdle, Config: api.SessionConfig{Model: "anthropic/claude"}}
-
-	if handled, err := r.localCommand("/model local/text"); !handled || err == nil {
-		t.Fatalf("expected /model without --force to fail, got handled=%v err=%v", handled, err)
-	} else if !strings.Contains(err.Error(), "/model --force local/text") {
-		t.Fatalf("expected --force hint in error, got %v", err)
-	}
-
-	if handled, err := r.localCommand("/model --force local/text"); !handled || err != nil {
-		t.Fatalf("expected /model --force to succeed, got handled=%v err=%v", handled, err)
-	}
-
-	if len(sawForce) != 2 || sawForce[0] || !sawForce[1] {
-		t.Fatalf("sawForce = %v, want [false true]", sawForce)
-	}
-}
-
-func TestResolveSessionModelCapabilityMismatchHintAndForce(t *testing.T) {
-	var sawForce []bool
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPatch && req.URL.Path == "/v1/sessions/latest-1" {
-			var body api.UpdateSessionRequest
-			_ = json.NewDecoder(req.Body).Decode(&body)
-
-			sawForce = append(sawForce, body.Force)
-			if !body.Force {
-				raw, _ := json.Marshal(api.Error{
-					Code:    api.ErrCodeCapabilityMismatch,
-					Message: `model "local/text" does not support image used in this session`,
-					Details: map[string]any{"model": "local/text", "missing_modalities": []string{"image"}},
-				})
-
-				return &http.Response{
-					StatusCode: http.StatusConflict,
-					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body:       io.NopCloser(bytes.NewReader(raw)),
-				}, nil
-			}
-			raw, _ := json.Marshal(api.Session{
-				ID:     "latest-1",
-				Config: api.SessionConfig{Model: "local/text"},
-				Model:  &api.Model{ID: "local/text", Name: "Text"},
-			})
-
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(bytes.NewReader(raw)),
-			}, nil
-		}
-
-		return execTransport{
-			latestBody: `{"id":"latest-1","status":"idle","config":{"mode":"default","model":"anthropic/claude"}}`,
-		}.RoundTrip(req)
-	})
-
-	r := newExecRun(t, &Options{
-		Continue: true,
-		Config:   api.SessionConfig{Model: "local/text"},
-	}, rt)
-
-	err := r.resolveSession()
-	if err == nil || !strings.Contains(err.Error(), "pass --force") {
-		t.Fatalf("resolveSession without Force = %v, want --force hint", err)
-	}
-
-	rForce := newExecRun(t, &Options{
-		Continue: true,
-		Force:    true,
-		Config:   api.SessionConfig{Model: "local/text"},
-	}, rt)
-	if err := rForce.resolveSession(); err != nil {
-		t.Fatalf("resolveSession with Force: %v", err)
-	}
-
-	if len(sawForce) != 2 || sawForce[0] || !sawForce[1] {
-		t.Fatalf("sawForce = %v, want [false true]", sawForce)
+	if got := d.run(
+		t,
+		exec.Options{Prompt: "/help"},
+		exec.ExitOK,
+	); !strings.Contains(got, "exec local commands:") ||
+		len(sent) != 0 {
+		t.Fatal(got)
 	}
 }
 
 func TestCmdPlanSwitchesModeAndSubmitsPrompt(t *testing.T) {
-	var modes []api.PermissionMode
-	var sent []string
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		switch {
-		case req.Method == http.MethodPatch && req.URL.Path == "/v1/sessions/s1":
-			var body api.UpdateSessionRequest
-			_ = json.NewDecoder(req.Body).Decode(&body)
-			modes = append(modes, body.Config.Mode)
-			raw, _ := json.Marshal(api.Session{
-				ID:     "s1",
-				Config: api.SessionConfig{Mode: body.Config.Mode},
-			})
-
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(bytes.NewReader(raw)),
-			}, nil
-		case req.Method == http.MethodPost && req.URL.Path == "/v1/sessions/s1/send":
-			var body api.SendRequest
-			_ = json.NewDecoder(req.Body).Decode(&body)
-			sent = append(sent, body.Content)
-
-			return &http.Response{
-				StatusCode: http.StatusAccepted,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{}`)),
-			}, nil
+	d := newDaemon(t)
+	sent := d.sends(t, "fresh-1")
+	d.events(completed("fresh-1"))
+	modes := make(chan api.PermissionMode, 2)
+	d.routes.HandleFunc("PATCH /v1/sessions/fresh-1", func(w http.ResponseWriter, r *http.Request) {
+		var req api.UpdateSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
 		}
-
-		return execTransport{}.RoundTrip(req)
+		modes <- req.Config.Mode
+		s := session("fresh-1")
+		s.Config = req.Config
+		respond(s)(w, r)
 	})
+	d.run(t, exec.Options{Prompt: "/plan"}, exec.ExitOK)
 
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{Stdout: &out, Stderr: &bytes.Buffer{}}, rt)
-	r.sess = &api.Session{ID: "s1", Status: api.StatusIdle, Config: api.SessionConfig{Mode: api.ModeDefault}}
-
-	if handled, err := r.localCommand("/plan"); !handled || err != nil {
-		t.Fatalf("/plan failed: handled=%v err=%v", handled, err)
+	if receive(t, modes) != api.ModePlan || len(sent) != 0 {
+		t.Fatal("/plan should only switch mode")
 	}
+	d.run(t, exec.Options{Prompt: "/plan refactor auth"}, exec.ExitOK)
 
-	if r.sess.Config.Mode != api.ModePlan || len(sent) != 0 {
-		t.Fatalf("after /plan: mode=%q sent=%v", r.sess.Config.Mode, sent)
-	}
-
-	r.sess.Config.Mode = api.ModeDefault
-	if handled, err := r.localCommand("/plan refactor auth"); !handled || err != nil {
-		t.Fatalf("/plan <prompt> failed: handled=%v err=%v", handled, err)
-	}
-
-	if r.sess.Config.Mode != api.ModePlan || len(sent) != 1 || sent[0] != "refactor auth" {
-		t.Fatalf("after /plan <prompt>: mode=%q sent=%v", r.sess.Config.Mode, sent)
-	}
-
-	if len(modes) != 2 || modes[0] != api.ModePlan || modes[1] != api.ModePlan {
-		t.Fatalf("modes = %v, want [plan plan]", modes)
-	}
-
-	summary := planReviewSummary([]api.PlanReviewRequest{{
-		ID:         "pr-1",
-		ToolCallID: "tc-1",
-		Path:       "plans/auth.md",
-	}})
-	if !strings.Contains(summary, "Review plan: plans/auth.md") {
-		t.Fatalf("planReviewSummary = %q", summary)
-	}
-}
-
-func TestExecPlanReviewRoutingAndNonInteractiveGuard(t *testing.T) {
-	var sentSession string
-	var sentReq api.SendRequest
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(req.URL.Path, "/send") && req.Method == http.MethodPost {
-			parts := strings.Split(strings.TrimPrefix(req.URL.Path, "/v1/sessions/"), "/")
-			sentSession = parts[0]
-
-			if err := json.NewDecoder(req.Body).Decode(&sentReq); err != nil {
-				return nil, err
-			}
-
-			return &http.Response{
-				StatusCode: http.StatusAccepted,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{}`)),
-			}, nil
-		}
-
-		return execTransport{}.RoundTrip(req)
-	})
-
-	r := newExecRun(
-		t,
-		&Options{InputFormat: InputJSONL, OutputFormat: OutputJSONL, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}},
-		rt,
-	)
-	r.sess = &api.Session{ID: "root-sess", Status: api.StatusIdle}
-
-	// Register plan review owner on a subagent session via EventPlanReviewRequested.
-	r.handleEvent(api.Event{
-		Type:  api.EventPlanReviewRequested,
-		Topic: api.SessionStreamTopic("sub-sess"),
-		Payload: api.PlanReviewRequestedEvent{
-			SessionID: "sub-sess",
-			PlanReviews: []api.PlanReviewRequest{{
-				ID:         "pr-sub",
-				ToolCallID: "tc-sub",
-				Path:       "plans/sub.md",
-			}},
-		},
-	})
-
-	if err := r.applyFrame(api.ExecInputFrame{
-		Type: api.ExecInputPlanReview,
-		PlanReview: &api.PlanReviewDecision{
-			RequestID: "pr-sub",
-			Approved:  true,
-			Mode:      api.ModeAcceptEdits,
-		},
-	}); err != nil {
-		t.Fatalf("applyFrame(plan_review): %v", err)
-	}
-
-	if sentSession != "sub-sess" || sentReq.PlanReview == nil || sentReq.PlanReview.RequestID != "pr-sub" ||
-		!sentReq.PlanReview.Approved {
-		t.Fatalf("plan_review routing mismatch: session=%q req=%+v", sentSession, sentReq.PlanReview)
-	}
-
-	// Non-interactive text mode triggers needs_input guard on EventPlanReviewRequested.
-	nonInt := newExecRun(
-		t,
-		&Options{InputFormat: InputText, OutputFormat: OutputText, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}},
-		rt,
-	)
-	nonInt.sess = &api.Session{ID: "root-sess", Status: api.StatusIdle}
-
-	stop := nonInt.handleEvent(api.Event{
-		Type:  api.EventPlanReviewRequested,
-		Topic: api.SessionStreamTopic("root-sess"),
-		Payload: api.PlanReviewRequestedEvent{
-			SessionID: "root-sess",
-			PlanReviews: []api.PlanReviewRequest{{
-				ID:         "pr-root",
-				ToolCallID: "tc-root",
-				Path:       "plans/root.md",
-			}},
-		},
-	})
-	if !stop || nonInt.lastStatus != api.ExecResultNeedsInput ||
-		!strings.Contains(nonInt.guardReason, "Review plan: plans/root.md") {
-		t.Fatalf(
-			"non-interactive guard mismatch: stop=%v status=%q reason=%q",
-			stop,
-			nonInt.lastStatus,
-			nonInt.guardReason,
-		)
+	if receive(t, modes) != api.ModePlan || receive(t, sent).Content != "refactor auth" || len(sent) != 0 {
+		t.Fatal("/plan should switch mode and send one prompt")
 	}
 }
 
 func TestExecUsageIncludesPermissionReview(t *testing.T) {
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(req.URL.Path, "/usage") && req.Method == http.MethodGet {
-			body, err := json.Marshal(api.SessionUsage{
-				SessionID: "root-sess",
-				Totals: api.UsageGroup{
-					Calls:    4,
-					CostNano: 50_000_000,
-					Tokens:   api.UsageTokens{Input: 2000, Output: 200},
-				},
-				Purposes: []api.UsageGroup{
-					{
-						Key:      "permission_review",
-						Calls:    2,
-						CostNano: 10_000_000,
-						Tokens:   api.UsageTokens{Input: 800, Output: 50},
-					},
-				},
-				Review: &api.UsagePermissionReview{
-					Reviews:  3,
-					Approved: 2,
-					Deferred: 1,
-				},
-			})
-			if err != nil {
-				return nil, err
-			}
-
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(bytes.NewReader(body)),
-			}, nil
-		}
-
-		return execTransport{}.RoundTrip(req)
-	})
-
-	var outBuf bytes.Buffer
-	r := newExecRun(
-		t,
-		&Options{InputFormat: InputText, OutputFormat: OutputText, Stdout: &outBuf, Stderr: &bytes.Buffer{}},
-		rt,
-	)
-	r.sess = &api.Session{ID: "root-sess", Status: api.StatusIdle}
-
-	if err := r.cmdUsage(); err != nil {
-		t.Fatalf("cmdUsage: %v", err)
+	d := newDaemon(t)
+	usage := api.SessionUsage{
+		SessionID: "fresh-1",
+		Totals: api.UsageGroup{
+			Calls:    4,
+			CostNano: 50_000_000,
+			Tokens:   api.UsageTokens{Input: 2000, Output: 200},
+		},
+		Purposes: []api.UsageGroup{{
+			Key:      "permission_review",
+			Calls:    2,
+			CostNano: 10_000_000,
+			Tokens:   api.UsageTokens{Input: 800, Output: 50},
+		}},
+		Review: &api.UsagePermissionReview{
+			Reviews:  3,
+			Approved: 2,
+			Deferred: 1,
+		},
 	}
+	d.routes.HandleFunc("GET /v1/sessions/fresh-1/usage", respond(usage))
 
-	got := outBuf.String()
+	got := d.run(t, exec.Options{Prompt: "/usage"}, exec.ExitOK)
 	for _, want := range []string{
 		"permission reviews: 3 (2 approved, 1 deferred)",
 		"review inference: 2 calls, 850 tokens, $0.01",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q in exec /usage output:\n%s", want, got)
+			t.Errorf("missing %q in %s", want, got)
 		}
 	}
 }
 
-func TestReconcileInteractiveEmitsMissedElicitationsAndSettlement(t *testing.T) {
-	now := time.Now()
-	var sessPayload api.Session
-	var timelinePayload []api.TimelineEntry
+func chunk(id, text string) api.Event {
+	return api.Event{
+		Type:  api.EventChunk,
+		Topic: api.SessionStreamTopic("fresh-1"),
+		Payload: api.ChunkEvent{
+			SessionID: "fresh-1",
+			Chunk:     api.Chunk{ID: id, Content: []api.Block{{Type: api.BlockText, Text: text}}},
+		},
+	}
+}
 
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		var body []byte
-		var err error
+type conversation struct {
+	input  *io.PipeWriter
+	output *api.ExecFrameReader
+	done   <-chan error
+}
 
-		switch {
-		case req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/root-sess":
-			body, err = json.Marshal(sessPayload)
-		case req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/root-sess/timeline":
-			body, err = json.Marshal(timelinePayload)
-		default:
-			return execTransport{}.RoundTrip(req)
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(bytes.NewReader(body)),
-		}, nil
+func (d *daemon) open(t *testing.T, prompt string) conversation {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	in, send := io.Pipe()
+	out, write := io.Pipe()
+	done := make(chan error, 1)
+	opts := exec.Options{
+		Socket:       d.socket,
+		Workspace:    ".",
+		Prompt:       prompt,
+		InputFormat:  exec.InputJSONL,
+		OutputFormat: exec.OutputJSONL,
+		Stdin:        in,
+		Stdout:       write,
+		Stderr:       io.Discard,
+	}
+	stop := context.AfterFunc(ctx, func() {
+		_ = send.CloseWithError(ctx.Err())
+		_ = out.CloseWithError(ctx.Err())
 	})
 
-	var out bytes.Buffer
-	r := newExecRun(t, &Options{
-		InputFormat:  InputJSONL,
-		OutputFormat: OutputJSONL,
-		Stdout:       &out,
-		Stderr:       &bytes.Buffer{},
-	}, rt)
-	r.started = now.Add(-time.Minute)
-	r.sess = &api.Session{ID: "root-sess", Status: api.StatusThinking}
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
 
-	// Case 1: Missed permission on root + plan review on child emitted once during interactive reconcile.
-	sessPayload = api.Session{
-		ID:     "root-sess",
-		Status: api.StatusWaitingPermission,
-		PendingPermissions: []api.PermissionRequest{{
-			ID:         "perm-missed",
-			ToolCallID: "tc-1",
-			ToolName:   "bash",
-		}},
-		Subagents: []api.Session{{
-			ID:       "sub-1",
-			ParentID: "root-sess",
-			Status:   api.StatusWaitingPlanReview,
-			PendingPlanReviews: []api.PlanReviewRequest{{
-				ID:   "pr-missed",
-				Path: "plans/sub.md",
-			}},
-		}},
+		err := exec.Run(ctx, opts)
+		_ = write.CloseWithError(err)
+		done <- err
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = send.Close()
+		_ = out.Close()
+		<-exited
+		stop()
+	})
+
+	c := conversation{
+		input:  send,
+		output: api.NewExecFrameReader(out),
+		done:   done,
+	}
+	c.next(t, api.ExecHeaderType)
+
+	return c
+}
+
+func (c conversation) next(t *testing.T, kind string) api.ExecOutputFrame {
+	t.Helper()
+
+	f, err := c.output.NextOutputFrame()
+	if err != nil || f.Type != kind {
+		t.Fatalf("frame = %+v, %v; want %q", f, err, kind)
 	}
 
-	if stop, err := r.reconcile("root-sess"); err != nil || stop {
-		t.Fatalf("reconcile(elicitations) = (%v, %v), want (false, nil)", stop, err)
+	return f
+}
+
+func (c conversation) finish(t *testing.T, code int, status string) {
+	t.Helper()
+
+	if err := c.input.Close(); err != nil {
+		t.Fatal(err)
 	}
 
-	got := out.String()
-	if !strings.Contains(got, `"type":"permission_requested"`) || !strings.Contains(got, `"perm-missed"`) {
-		t.Fatalf("expected missed permission_requested in JSONL output:\n%s", got)
+	f := c.next(t, api.ExecResultType)
+	if f.Result.Status != status {
+		t.Fatal(f.Result)
 	}
 
-	if !strings.Contains(got, `"type":"plan_review_requested"`) || !strings.Contains(got, `"pr-missed"`) {
-		t.Fatalf("expected missed subagent plan_review_requested in JSONL output:\n%s", got)
+	if err := <-c.done; exec.ExitCode(err) != code {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+func updated(s api.Session) api.Event {
+	return api.Event{
+		Type:    api.EventSessionUpdated,
+		Topic:   api.TopicSessions,
+		Payload: api.SessionUpdatedEvent{Session: s},
+	}
+}
+
+func deleted(id string) api.Event {
+	return api.Event{
+		Type:    api.EventSessionDeleted,
+		Topic:   api.TopicSessions,
+		Payload: api.SessionDeletedEvent{SessionID: id},
+	}
+}
+
+func childWatcher(t *testing.T, replay bool) {
+	t.Helper()
+	d := newDaemon(t)
+	joined := make(chan struct{}, 1)
+	left := make(chan struct{}, 1)
+	d.routes.HandleFunc("POST /v1/events/subscribe", subscription(t, "child", joined))
+	d.routes.HandleFunc("POST /v1/events/unsubscribe", subscription(t, "child", left))
+	idle := session("idle-child")
+	idle.ParentID = "fresh-1"
+	active := session("child")
+	active.ParentID = "fresh-1"
+	active.Status = api.StatusExecuting
+	d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		stream(w, updated(idle), deleted(idle.ID), updated(active))
+
+		select {
+		case <-joined:
+		case <-r.Context().Done():
+			return
+		}
+		first := completed("child")
+		first.ID = "1"
+
+		if replay {
+			last := completed("child")
+			last.ID = "3"
+			stream(
+				w,
+				first,
+				api.Event{
+					ID:      "2",
+					Type:    api.EventStatusChanged,
+					Topic:   first.Topic,
+					Payload: api.StatusChangedEvent{SessionID: "child", Status: api.StatusThinking},
+				},
+				last,
+			)
+		} else {
+			stream(w, first)
+		}
+
+		select {
+		case <-left:
+			stream(w, deleted(active.ID))
+		case <-r.Context().Done():
+			return
+		}
+		<-r.Context().Done()
+	})
+	c := d.open(t, "")
+	c.next(t, string(api.EventSessionUpdated))
+	c.next(t, string(api.EventSessionDeleted))
+	c.next(t, string(api.EventSessionUpdated))
+	c.next(t, string(api.EventCompleted))
+
+	if replay {
+		c.next(t, string(api.EventStatusChanged))
+		c.next(t, string(api.EventCompleted))
 	}
 
-	// Case 2: Already-seen failed TurnCompleted from Turn 1 must not poison Turn 2 completion.
-	out.Reset()
-	r.seenEntries["e-turn1-fail"] = true
-	r.pendingSends = 1
-	sessPayload = api.Session{ID: "root-sess", Status: api.StatusIdle}
-	timelinePayload = []api.TimelineEntry{{
-		ID:            "e-turn1-fail",
-		Kind:          api.TimelineKindTurnCompleted,
-		CreatedAt:     now,
-		TurnCompleted: &api.TurnCompletedRecord{Status: api.TurnStatusFailed},
-	}}
-
-	if stop, err := r.reconcile("root-sess"); err != nil || stop {
-		t.Fatalf("reconcile(completed) = (%v, %v), want (false, nil)", stop, err)
+	f := c.next(t, string(api.EventSessionDeleted))
+	if f.Event.Payload.(api.SessionDeletedEvent).SessionID != "child" {
+		t.Fatal(f.Event)
 	}
+	c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+}
 
-	if r.lastStatus != api.ExecResultCompleted {
-		t.Fatalf("lastStatus = %q, want %q", r.lastStatus, api.ExecResultCompleted)
+func TestChildWatcherLifecycle(t *testing.T)                         { childWatcher(t, false) }
+func TestChildWatcherSurvivesReplayedCompletedAndRearm(t *testing.T) { childWatcher(t, true) }
+
+func evicted(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(api.Error{Code: "need_sync", Message: "evicted"})
+}
+
+func TestNeedSyncSnapshot(t *testing.T) {
+	for _, name := range []string{"completed", "permission", "queued"} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.sends(t, "fresh-1")
+			var snapshots atomic.Int32
+			d.routes.HandleFunc("GET /v1/events", evicted)
+			d.routes.HandleFunc("GET /v1/sessions/fresh-1", func(w http.ResponseWriter, r *http.Request) {
+				s := session("fresh-1")
+				n := snapshots.Add(1)
+
+				if name == "permission" {
+					s.Status = api.StatusWaitingPermission
+					s.PendingPermissions = []api.PermissionRequest{{ID: "p", ToolName: "write"}}
+				}
+
+				if name == "queued" && n == 1 {
+					s.Queue = []api.QueueItem{{ID: "queued"}}
+				}
+				respond(s)(w, r)
+			})
+			d.routes.HandleFunc("GET /v1/sessions/fresh-1/timeline", func(w http.ResponseWriter, r *http.Request) {
+				respond(
+					[]api.TimelineEntry{
+						{
+							ID:        "entry",
+							Kind:      api.TimelineKindMessage,
+							CreatedAt: time.Now(),
+							Message: &api.Message{
+								ID:      "answer",
+								Role:    api.RoleAssistant,
+								Content: []api.Block{{Type: api.BlockText, Text: "restored"}},
+							},
+						},
+					},
+				)(
+					w,
+					r,
+				)
+			})
+
+			code := exec.ExitOK
+			if name == "permission" {
+				code = exec.ExitNeedsInput
+			}
+			got := d.run(t, exec.Options{Prompt: "go", OutputFormat: exec.OutputJSON}, code)
+
+			var result api.ExecResult
+			if err := json.Unmarshal([]byte(got), &result); err != nil || result.Text != "restored" {
+				t.Fatalf("snapshot: %s, %v", got, err)
+			}
+
+			if name == "queued" && snapshots.Load() != 2 {
+				t.Fatalf("queued session settled after %d snapshots", snapshots.Load())
+			}
+		})
 	}
+}
 
-	if !strings.Contains(out.String(), `"type":"completed"`) {
-		t.Fatalf("expected completed event in JSONL output:\n%s", out.String())
+func review(id, path string) api.Event {
+	return api.Event{
+		Topic: api.SessionStreamTopic(id),
+		Type:  api.EventPlanReviewRequested,
+		Payload: api.PlanReviewRequestedEvent{
+			SessionID:   id,
+			PlanReviews: []api.PlanReviewRequest{{ID: "pr", Path: path}},
+		},
 	}
+}
 
-	// Case 3: Unseen TimelineKindInterrupted settles as canceled and emits idle status.
-	out.Reset()
-	r.pendingSends = 1
-	timelinePayload = []api.TimelineEntry{{
-		ID:        "e-turn3-interrupted",
-		Kind:      api.TimelineKindInterrupted,
-		CreatedAt: now,
-	}}
+func TestExecPlanReviewRoutingAndNonInteractiveGuard(t *testing.T) {
+	t.Run("child decision", func(t *testing.T) {
+		d := newDaemon(t)
+		s := session("fresh-1")
+		child := session("child")
+		child.ParentID = s.ID
+		child.Status = api.StatusThinking
+		joined := make(chan struct{}, 1)
+		d.routes.HandleFunc("POST /v1/events/subscribe", subscription(t, child.ID, joined))
+		d.routes.HandleFunc("POST /v1/events/unsubscribe", respond(api.SubscriptionResponse{}))
+		sent := d.sends(t, "child")
+		d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+			stream(w, updated(child))
 
-	if stop, err := r.reconcile("root-sess"); err != nil || stop {
-		t.Fatalf("reconcile(interrupted) = (%v, %v), want (false, nil)", stop, err)
+			select {
+			case <-joined:
+				stream(w, review("child", "plans/sub.md"))
+			case <-r.Context().Done():
+				return
+			}
+			<-r.Context().Done()
+		})
+		c := d.open(t, "")
+		c.next(t, string(api.EventSessionUpdated))
+		c.next(t, string(api.EventPlanReviewRequested))
+
+		err := json.NewEncoder(c.input).Encode(api.ExecInputFrame{
+			Type: api.ExecInputPlanReview,
+			PlanReview: &api.PlanReviewDecision{
+				RequestID: "pr",
+				Approved:  true,
+				Mode:      api.ModeAcceptEdits,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+
+		req := receive(t, sent)
+		if req.PlanReview == nil || req.PlanReview.RequestID != "pr" || !req.PlanReview.Approved ||
+			req.PlanReview.Mode != api.ModeAcceptEdits {
+			t.Fatal(req)
+		}
+	})
+
+	for _, path := range []string{"plans/root.md", "plans/auth.md"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDaemon(t)
+			d.sends(t, "fresh-1")
+			d.events(review("fresh-1", path))
+			got := d.run(t, exec.Options{Prompt: "go", OutputFormat: exec.OutputJSON}, exec.ExitNeedsInput)
+
+			var res api.ExecResult
+			if err := json.Unmarshal(
+				[]byte(got),
+				&res,
+			); err != nil || res.Status != api.ExecResultNeedsInput ||
+				!strings.Contains(res.Error, "Review plan: "+path) {
+				t.Fatal(got)
+			}
+		})
 	}
+}
 
-	if r.lastStatus != api.ExecResultCanceled {
-		t.Fatalf("lastStatus = %q, want %q", r.lastStatus, api.ExecResultCanceled)
+func TestReconcileInteractiveEmitsMissedElicitationsAndSettlement(t *testing.T) {
+	t.Run("elicitations", func(t *testing.T) {
+		d := newDaemon(t)
+		var snapshots, evictions atomic.Int32
+
+		d.routes.HandleFunc("POST /v1/events/subscribe", func(w http.ResponseWriter, r *http.Request) {
+			if evictions.Add(1) <= 2 {
+				evicted(w, r)
+				return
+			}
+
+			respond(api.SubscriptionResponse{})(w, r)
+		})
+		d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("topic") == api.SessionStreamTopic("fresh-1") && evictions.Add(1) <= 2 {
+				evicted(w, r)
+				return
+			}
+			stream(w)
+			<-r.Context().Done()
+		})
+		s := session("fresh-1")
+		s.Status = api.StatusWaitingPermission
+		s.PendingPermissions = []api.PermissionRequest{{ID: "perm-missed", ToolName: "bash"}}
+		child := session("sub-1")
+		child.ParentID = s.ID
+		child.Status = api.StatusWaitingPlanReview
+		child.PendingPlanReviews = []api.PlanReviewRequest{{ID: "pr-missed", Path: "plans/sub.md"}}
+		s.Subagents = []api.Session{child}
+		d.routes.HandleFunc(
+			"GET /v1/sessions/fresh-1",
+			func(w http.ResponseWriter, r *http.Request) { snapshots.Add(1); respond(s)(w, r) },
+		)
+		d.routes.HandleFunc("GET /v1/sessions/fresh-1/timeline", respond([]api.TimelineEntry{}))
+		c := d.open(t, "")
+
+		p := c.next(t, string(api.EventPermissionRequested)).Event.Payload.(api.PermissionRequestedEvent)
+		if p.SessionID != s.ID || p.Permissions[0].ID != "perm-missed" {
+			t.Fatal(p)
+		}
+
+		pr := c.next(t, string(api.EventPlanReviewRequested)).Event.Payload.(api.PlanReviewRequestedEvent)
+		if pr.SessionID != child.ID || pr.PlanReviews[0].ID != "pr-missed" {
+			t.Fatal(pr)
+		}
+		c.next(t, string(api.EventSessionUpdated))
+		c.next(t, string(api.EventSessionUpdated))
+
+		if snapshots.Load() != 2 {
+			t.Fatal("expected two snapshots")
+		}
+		c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+	})
+
+	for _, name := range []string{"already seen failure", "unseen interruption"} {
+		t.Run(name, func(t *testing.T) {
+			d := newDaemon(t)
+			d.sends(t, "fresh-1")
+			var calls atomic.Int32
+
+			entry := api.TimelineEntry{
+				ID:        "terminal",
+				Kind:      api.TimelineKindInterrupted,
+				CreatedAt: time.Now().Add(time.Hour),
+			}
+
+			evictOn := int32(1)
+			if name == "already seen failure" {
+				evictOn = 2
+				entry.Kind = api.TimelineKindTurnCompleted
+				entry.TurnCompleted = &api.TurnCompletedRecord{Status: api.TurnStatusFailed}
+			}
+
+			d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if n < evictOn {
+					stream(
+						w,
+						api.Event{
+							Topic:   api.SessionStreamTopic("fresh-1"),
+							Type:    api.EventEntryAdded,
+							Payload: api.EntryAddedEvent{SessionID: "fresh-1", Entry: entry},
+						},
+					)
+
+					return
+				}
+
+				if n == evictOn {
+					evicted(w, r)
+					return
+				}
+
+				stream(w)
+				<-r.Context().Done()
+			})
+			d.routes.HandleFunc("GET /v1/sessions/fresh-1/timeline", respond([]api.TimelineEntry{entry}))
+			c := d.open(t, "go")
+			c.next(t, string(api.EventEntryAdded))
+			c.next(t, string(api.EventSessionUpdated))
+
+			if name == "already seen failure" {
+				c.next(t, string(api.EventCompleted))
+				c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+			} else {
+				ev := c.next(t, string(api.EventStatusChanged)).Event
+				if ev.Payload.(api.StatusChangedEvent).Status != api.StatusIdle {
+					t.Fatal(ev)
+				}
+				c.finish(t, exec.ExitCanceled, api.ExecResultCanceled)
+			}
+		})
 	}
+}
 
-	if !strings.Contains(out.String(), `"type":"status_changed"`) ||
-		!strings.Contains(out.String(), `"status":"idle"`) {
-		t.Fatalf("expected idle status_changed event in JSONL output:\n%s", out.String())
+func TestTextWriterSeparatesDistinctAssistantMessages(t *testing.T) {
+	d := newDaemon(t)
+	d.sends(t, "fresh-1")
+	d.events(
+		chunk("msg-1", "Let me inspect the file."),
+		chunk("msg-1", " Reading now."),
+		chunk("msg-2", "Found the root cause."),
+		completed("fresh-1"),
+	)
+
+	got := d.run(t, exec.Options{Prompt: "inspect"}, exec.ExitOK)
+	if got != "Let me inspect the file. Reading now.\n\nFound the root cause.\n" {
+		t.Fatalf("text: %q", got)
+	}
+}
+
+func TestJSONLWriterStampsResultFrameType(t *testing.T) {
+	d := newDaemon(t)
+	d.sends(t, "fresh-1")
+	d.events(chunk("msg", "done"), completed("fresh-1"))
+	got := frames(t, d.run(t, exec.Options{Prompt: "go", OutputFormat: exec.OutputJSONL}, exec.ExitOK))
+
+	last := got[len(got)-1]
+	if last.Type != api.ExecResultType || last.Result.Text != "done" || last.Result.Status != api.ExecResultCompleted {
+		t.Fatal(last)
 	}
 }
