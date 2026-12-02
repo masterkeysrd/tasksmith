@@ -41,9 +41,9 @@ func TestAppSwitchesBetweenShellAndOnboarding(t *testing.T) {
 	})
 }
 
-func waitFor(t *testing.T, condition func() bool, timeout time.Duration, msg string) {
+func waitFor(t *testing.T, condition func() bool, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if condition() {
 			return
@@ -232,7 +232,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil
-	}, 2*time.Second, "initial frame render")
+	}, "initial frame render")
 
 	if ui.App.Get().CtrlCPending {
 		t.Fatal("expected CtrlCPending to be false initially")
@@ -247,7 +247,7 @@ func TestRunCtrlCDoublePressExits(t *testing.T) {
 	waitFor(t, func() bool {
 		return ui.App.Get().CtrlCPending &&
 			strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
-	}, 2*time.Second, "CtrlCPending and screen update on first Ctrl+C")
+	}, "CtrlCPending and screen update on first Ctrl+C")
 
 	// Verify Run is still running
 	select {
@@ -288,7 +288,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil
-	}, 2*time.Second, "initial frame render")
+	}, "initial frame render")
 
 	// 1. Send first Ctrl+C
 	b.PostEvent(&backend.RawKeyEvent{
@@ -297,7 +297,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return ui.App.Get().CtrlCPending
-	}, 2*time.Second, "CtrlCPending to become true")
+	}, "CtrlCPending to become true")
 
 	// 2. Send 'a'
 	b.PostEvent(&backend.RawKeyEvent{
@@ -307,7 +307,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	waitFor(t, func() bool {
 		return !ui.App.Get().CtrlCPending &&
 			!strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
-	}, 2*time.Second, "CtrlCPending to be disarmed by other key")
+	}, "CtrlCPending to be disarmed by other key")
 
 	// 3. Send third Ctrl+C (only re-arms)
 	b.PostEvent(&backend.RawKeyEvent{
@@ -317,7 +317,7 @@ func TestRunCtrlCDisarmedByOtherKey(t *testing.T) {
 	waitFor(t, func() bool {
 		return ui.App.Get().CtrlCPending &&
 			strings.Contains(testutils.SurfaceText(b), "Press Ctrl+C again to exit")
-	}, 2*time.Second, "CtrlCPending to re-arm")
+	}, "CtrlCPending to re-arm")
 
 	// Verify Run is still running
 	select {
@@ -361,7 +361,7 @@ func TestRunContextCanceled(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil
-	}, 2*time.Second, "initial frame render")
+	}, "initial frame render")
 
 	cancel()
 
@@ -397,7 +397,7 @@ func TestRunWithCWD(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil
-	}, 2*time.Second, "initial frame render")
+	}, "initial frame render")
 
 	cancel()
 
@@ -429,7 +429,7 @@ func TestRunStartupHeader(t *testing.T) {
 		return strings.Contains(testutils.SurfaceText(b), "TaskSmith v0.2.0") &&
 			strings.Contains(testutils.SurfaceText(b), "default with default effort") &&
 			strings.Contains(testutils.SurfaceText(b), "/tmp/ws")
-	}, 2*time.Second, "live startup banner on screen surface")
+	}, "live startup banner on screen surface")
 
 	if b.InsertedAboveCount() != 0 {
 		t.Fatalf("expected 0 scrollback buffers while transcript is clean, got %d", b.InsertedAboveCount())
@@ -437,7 +437,7 @@ func TestRunStartupHeader(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return strings.Contains(testutils.SurfaceText(b), state.DefaultHint)
-	}, 2*time.Second, "default hint on status line")
+	}, "default hint on status line")
 }
 
 func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
@@ -467,7 +467,7 @@ func TestRunStartupNoticesRenderAsWarnings(t *testing.T) {
 
 		return strings.Contains(frame, "Daemon version v0.0.1 differs from TaskSmith v0.0.3") &&
 			strings.Contains(frame, "tasksmith daemon stop")
-	}, 2*time.Second, "startup skew warning notice on screen")
+	}, "startup skew warning notice on screen")
 }
 
 func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
@@ -491,7 +491,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	waitFor(t, func() bool {
 		frame := testutils.SurfaceText(b)
 		return strings.Contains(frame, ">") && strings.Contains(frame, "[default]")
-	}, 2*time.Second, "initial composer render with default mode")
+	}, "initial composer render with default mode")
 
 	if ui.Session.Get().Config.Mode != api.ModeDefault {
 		t.Fatalf("expected ModeDefault initially, got %q", ui.Session.Get().Config.Mode)
@@ -505,7 +505,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	waitFor(t, func() bool {
 		return ui.Session.Get().Config.Mode == api.ModeAcceptEdits &&
 			strings.Contains(testutils.SurfaceText(b), "[accept edits]")
-	}, 2*time.Second, "status line to show accept edits mode")
+	}, "status line to show accept edits mode")
 
 	// Press Shift+Tab again -> cycles to plan
 	b.PostEvent(&backend.RawKeyEvent{
@@ -515,7 +515,7 @@ func TestRunShiftTabCyclesPermissionMode(t *testing.T) {
 	waitFor(t, func() bool {
 		return ui.Session.Get().Config.Mode == api.ModePlan &&
 			strings.Contains(testutils.SurfaceText(b), "[plan]")
-	}, 2*time.Second, "status line to show plan mode")
+	}, "status line to show plan mode")
 }
 
 func TestRunSubmitPromptAndActiveStream(t *testing.T) {
@@ -534,7 +534,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "initial composer render")
+	}, "initial composer render")
 
 	// Type "Hello Tasksmith" into Composer
 	for _, ch := range "Hello Tasksmith" {
@@ -545,7 +545,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return strings.Contains(testutils.SurfaceText(b), "Hello Tasksmith")
-	}, 2*time.Second, "typed text in composer")
+	}, "typed text in composer")
 
 	// Press Enter
 	b.PostEvent(&backend.RawKeyEvent{
@@ -563,7 +563,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 		return sentCount > 0 &&
 			strings.Contains(txt, "Hello Tasksmith") &&
 			(strings.Contains(txt, "Thinking...") || strings.Contains(txt, "streaming • esc to cancel"))
-	}, 2*time.Second, "active stream prompt submission and hint")
+	}, "active stream prompt submission and hint")
 
 	// Verify client-supplied message ID was generated (UUIDv7)
 	st.mu.Lock()
@@ -592,7 +592,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 		defer st.mu.Unlock()
 
 		return len(st.cancels) > 0
-	}, 2*time.Second, "cancel request delivered to daemon")
+	}, "cancel request delivered to daemon")
 
 	waitFor(t, func() bool {
 		txt := testutils.SurfaceText(b)
@@ -601,7 +601,7 @@ func TestRunSubmitPromptAndActiveStream(t *testing.T) {
 			!strings.Contains(txt, "Thinking...") &&
 			!strings.Contains(txt, "streaming • esc to cancel") &&
 			strings.Contains(txt, state.DefaultHint)
-	}, 2*time.Second, "UI state reset on cancel")
+	}, "UI state reset on cancel")
 }
 
 func TestRunSlashCommandModeAndExit(t *testing.T) {
@@ -620,7 +620,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "initial composer render")
+	}, "initial composer render")
 
 	// Type "/mode auto"
 	for _, ch := range "/mode auto" {
@@ -632,7 +632,7 @@ func TestRunSlashCommandModeAndExit(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return ui.Session.Get().Config.Mode == api.ModeAuto
-	}, 2*time.Second, "mode to switch to auto")
+	}, "mode to switch to auto")
 
 	// Type "/exit"
 	for _, ch := range "/exit" {
@@ -668,7 +668,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "initial composer render")
+	}, "initial composer render")
 
 	ui.Workspace.Update(
 		kites.Bind(
@@ -692,7 +692,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 		return ui.Slot.Get().Active != nil &&
 			strings.Contains(txt, "Available commands:") &&
 			strings.Contains(txt, "Filter:")
-	}, 2*time.Second, "help picker to open in slot")
+	}, "help picker to open in slot")
 
 	// 2. Press Esc while /help picker is open
 	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
@@ -703,7 +703,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 		return ui.Slot.Get().Active == nil &&
 			strings.Contains(txt, "Exited /help command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "help picker to close and exit notice to appear")
+	}, "help picker to close and exit notice to appear")
 
 	// 3. Immediately type "/mode" and press Enter
 	for _, ch := range "/mode" {
@@ -718,7 +718,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 
 		return ui.Slot.Get().Active != nil &&
 			strings.Contains(txt, "Select permission mode:")
-	}, 2*time.Second, "mode picker to open in slot")
+	}, "mode picker to open in slot")
 
 	// 4. Press Esc on /mode picker
 	b.PostEvent(&backend.RawKeyEvent{Code: key.KeyEscape})
@@ -729,7 +729,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 		return ui.Slot.Get().Active == nil &&
 			strings.Contains(txt, "Exited /mode command") &&
 			strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "mode picker to close and exit notice to appear")
+	}, "mode picker to close and exit notice to appear")
 
 	// 5. Verify Composer can be typed into again
 	for _, ch := range "echo test" {
@@ -739,7 +739,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	}
 	waitFor(t, func() bool {
 		return strings.Contains(testutils.SurfaceText(b), "echo test")
-	}, 2*time.Second, "typed text in composer after mode picker closed")
+	}, "typed text in composer after mode picker closed")
 
 	// 5. Verify Composer can be typed into again
 	for _, ch := range "echo test" {
@@ -749,7 +749,7 @@ func TestAppSlashCommandHelpAndEscapeRestoresComposerFocus(t *testing.T) {
 	}
 	waitFor(t, func() bool {
 		return strings.Contains(testutils.SurfaceText(b), "echo test")
-	}, 2*time.Second, "typed text in composer after mode picker closed")
+	}, "typed text in composer after mode picker closed")
 }
 
 func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
@@ -796,12 +796,12 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
-	}, 2*time.Second, "initial composer render")
+	}, "initial composer render")
 
 	waitFor(t, func() bool {
 		items := ui.Transcript.Get().Items
 		return len(items) >= 3
-	}, 2*time.Second, "transcript to load header and timeline entries")
+	}, "transcript to load header and timeline entries")
 
 	items := ui.Transcript.Get().Items
 	if items[0].Kind != state.TranscriptKindHeader {
@@ -836,19 +836,19 @@ func TestRunClearReprintHeader(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b.Backend), ">")
-	}, 2*time.Second, "initial composer render")
+	}, "initial composer render")
 
 	// Wait for initial header to be printed into InsertedAbove
 	waitFor(t, func() bool {
 		return strings.Contains(b.AllText(), "TaskSmith v0.1.0")
-	}, 2*time.Second, "initial header in InsertedAbove")
+	}, "initial header in InsertedAbove")
 
 	// Append a notice to make transcript dirty
 	ui.AppendNotice("old notice that must be cleared")
 
 	waitFor(t, func() bool {
 		return strings.Contains(b.AllText(), "old notice that must be cleared")
-	}, 2*time.Second, "dirty notice in InsertedAbove")
+	}, "dirty notice in InsertedAbove")
 
 	// Type /clear in draft mode: clears draft items from surface without calling Clear()
 	for _, ch := range "/clear" {
@@ -863,7 +863,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 	waitFor(t, func() bool {
 		return !strings.Contains(testutils.SurfaceText(b.Backend), "old notice that must be cleared") &&
 			strings.Contains(testutils.SurfaceText(b.Backend), "TaskSmith v0.1.0")
-	}, 2*time.Second, "draft notice cleared from surface")
+	}, "draft notice cleared from surface")
 
 	// Now test frozen mode: freeze transcript, append notice, and /clear should wipe backend
 	ui.FreezeTranscript()
@@ -871,7 +871,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 
 	waitFor(t, func() bool {
 		return strings.Contains(b.AllText(), "frozen notice to be cleared")
-	}, 2*time.Second, "frozen notice in scrollback")
+	}, "frozen notice in scrollback")
 
 	for _, ch := range "/clear" {
 		b.PostEvent(&backend.RawKeyEvent{
@@ -885,7 +885,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 	// Wait for /clear to execute in frozen mode, clearing backend and reprinting Header
 	waitFor(t, func() bool {
 		return b.ClearCount() >= 1 && strings.Contains(b.AllText(), "TaskSmith v0.1.0")
-	}, 2*time.Second, "Clear() called and header reprinted")
+	}, "Clear() called and header reprinted")
 
 	txt := b.AllText()
 	if !strings.Contains(txt, "TaskSmith v0.1.0") {

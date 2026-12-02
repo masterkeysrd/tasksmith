@@ -54,15 +54,15 @@ func (c *Catalog) resolveByKind(kind warp.Kind, name string) (warp.Resource, boo
 	return nil, false
 }
 
-func (c *Catalog) resolveWarpAgent(name string) (*warp.Agent, *warp.ResolvedAgent, bool) {
+func (c *Catalog) resolveWarpAgent(name string) (*warp.Agent, *warp.ResolvedAgent) {
 	res, ok := c.resolveByKind(warp.KindAgent, name)
 	if !ok {
-		return nil, nil, false
+		return nil, nil
 	}
 
 	baseAgent, ok := res.(*warp.Agent)
 	if !ok {
-		return nil, nil, false
+		return nil, nil
 	}
 
 	resolver := c.resolver()
@@ -75,10 +75,10 @@ func (c *Catalog) resolveWarpAgent(name string) (*warp.Agent, *warp.ResolvedAgen
 	}
 
 	if resolved != nil && resolved.Agent != nil {
-		return resolved.Agent, resolved, true
+		return resolved.Agent, resolved
 	}
 
-	return baseAgent, nil, true
+	return baseAgent, nil
 }
 
 // Agents returns all effective agent snapshots in scope, sorted by metadata name.
@@ -101,7 +101,7 @@ func (c *Catalog) GetAgent(name string) (AgentSnapshot, bool) {
 
 		if res, ok := c.resolveByKind(warp.KindAgent, name); ok {
 			if ag, ok := res.(*warp.Agent); ok {
-				baseAgent, resolved, _ := c.resolveWarpAgent(ag.QualifiedName())
+				baseAgent, resolved := c.resolveWarpAgent(ag.QualifiedName())
 				if baseAgent == nil {
 					baseAgent = ag
 				}

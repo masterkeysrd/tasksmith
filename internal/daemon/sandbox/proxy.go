@@ -608,7 +608,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Port() == "" {
-		r.URL.Host = r.URL.Host + ":80"
+		r.URL.Host += ":80"
 	}
 
 	// The absolute-URI authority is the routing decision the policy was

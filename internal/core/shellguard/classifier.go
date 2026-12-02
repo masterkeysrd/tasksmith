@@ -583,13 +583,14 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 		}
 	}
 
-	if hasEval || hasSubst {
+	switch {
+	case hasEval || hasSubst:
 		action = api.ActionExec
-	} else if strings.Contains(effectiveExec, "/") {
+	case strings.Contains(effectiveExec, "/"):
 		action = api.ActionExec
-	} else if hasRule {
+	case hasRule:
 		action = matchRule(rule, effectiveArgs)
-	} else {
+	default:
 		action = g.policy.DefaultCategory
 	}
 
@@ -659,20 +660,22 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 
 	if len(checks) == 0 {
 		safety := api.SafetySafe
-		if action == api.ActionDelete {
+
+		switch {
+		case action == api.ActionDelete:
 			safety = api.SafetyUnsafe
-		} else if action == api.ActionNet {
+		case action == api.ActionNet:
 			safety = api.SafetyUnknown
 			if !state.isCWDUnknown {
 				if s := g.evaluatePath(state.virtualCWD, action); s.Severity() > safety.Severity() {
 					safety = s
 				}
 			}
-		} else if action == api.ActionExec && (hasEval || hasSubst) {
+		case action == api.ActionExec && (hasEval || hasSubst):
 			safety = api.SafetyUnknown
-		} else if state.isCWDUnknown {
+		case state.isCWDUnknown:
 			safety = api.SafetyUnknown
-		} else {
+		default:
 			pathToCheck := state.virtualCWD
 			if action == api.ActionExec && strings.Contains(effectiveExec, "/") {
 				pathToCheck = g.resolveTarget(effectiveExec, state.virtualCWD)
@@ -704,7 +707,9 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 			var resolved string
 
 			var safety api.SafetyLevel
-			if action == api.ActionDelete {
+
+			switch {
+			case action == api.ActionDelete:
 				safety = api.SafetyUnsafe
 
 				if !state.isCWDUnknown && !check.isDynamic && check.path != "" {
@@ -713,10 +718,10 @@ func (g *Guard) determineOperation(cmd ParsedCommand, state *trackerState) Opera
 						safety = api.SafetySafe
 					}
 				}
-			} else if state.isCWDUnknown || check.isDynamic || check.path == "" ||
-				((check.path == "~" || strings.HasPrefix(check.path, "~/")) && g.homeDir == "") {
+			case state.isCWDUnknown || check.isDynamic || check.path == "" ||
+				((check.path == "~" || strings.HasPrefix(check.path, "~/")) && g.homeDir == ""):
 				safety = api.SafetyUnknown
-			} else {
+			default:
 				resolved = g.resolveTarget(check.path, state.virtualCWD)
 				safety = g.evaluatePath(resolved, check.forAction)
 			}
@@ -899,7 +904,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 		}
 	}
 
-	positional := append(beforeDash, afterDash...)
+	positional := slices.Concat(beforeDash, afterDash)
 
 	switch mode {
 	case TargetsNone:
@@ -919,7 +924,7 @@ func extractTargets(rule CommandRule, hasRule bool, cmd ParsedCommand) []TargetA
 
 		return targets
 	default: // TargetsAll
-		out := append(targets, positional...)
+		out := slices.Concat(targets, positional)
 		if !hasRule {
 			filtered := out[:0]
 			for _, t := range out {

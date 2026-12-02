@@ -184,11 +184,12 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 					acc.removeSlot(permSlotID(reqID))
 
 					if len(acc.permissions) == 0 && acc.status == uistate.StreamWaitingPermission {
-						if len(acc.questions) > 0 {
+						switch {
+						case len(acc.questions) > 0:
 							acc.status, acc.sessionStatus = uistate.StreamWaitingQuestion, api.StatusWaitingQuestion
-						} else if len(acc.planReviews) > 0 {
+						case len(acc.planReviews) > 0:
 							acc.status, acc.sessionStatus = uistate.StreamWaitingPlanReview, api.StatusWaitingPlanReview
-						} else {
+						default:
 							acc.status = uistate.StreamRunning
 						}
 					}
@@ -225,7 +226,8 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		})
 
 		_ = acc.addMessageLocked(msg)
-		if msg.Role == api.RoleUser {
+		switch msg.Role {
+		case api.RoleUser:
 			// A delegated command echoes its invocation after the turn that carried
 			// it may already have ended, so a late confirmation must not restart the
 			// spinner or discard the turn's outcome.
@@ -233,7 +235,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 				acc.status, acc.err = uistate.StreamRunning, nil
 				acc.sessionStatus = api.StatusThinking
 			}
-		} else if msg.Role == api.RoleAssistant {
+		case api.RoleAssistant:
 			acc.markParentTurnLocked()
 			hasToolCall := false
 
@@ -247,7 +249,7 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			if hasToolCall {
 				acc.sessionStatus = api.StatusExecuting
 			}
-		} else if msg.Role == api.RoleTool {
+		case api.RoleTool:
 			acc.markParentTurnLocked()
 
 			acc.sessionStatus = api.StatusThinking
@@ -292,11 +294,12 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 		}
 
 		previousStatus := acc.sessionStatus
-		if hasGenerating {
+		switch {
+		case hasGenerating:
 			acc.sessionStatus = api.StatusGenerating
-		} else if hasThinking {
+		case hasThinking:
 			acc.sessionStatus = api.StatusThinking
-		} else if acc.sessionStatus == "" || acc.sessionStatus == api.StatusIdle {
+		case acc.sessionStatus == "" || acc.sessionStatus == api.StatusIdle:
 			acc.sessionStatus = api.StatusGenerating
 		}
 
@@ -315,7 +318,8 @@ func (acc *conversationAccumulator) applyEvent(event api.Event) {
 			return
 		}
 
-		_ = acc.addPermissionsLocked(p.Permissions)
+		acc.addPermissionsLocked(p.Permissions)
+
 		if len(acc.permissions) > 0 {
 			acc.status, acc.err = uistate.StreamWaitingPermission, nil
 			acc.sessionStatus = api.StatusWaitingPermission

@@ -13,7 +13,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 )
 
-func setupTestStdWithIndex(t *testing.T) (*std.Std, *std.FileIndex, string) {
+func setupTestFileIndex(t *testing.T) (*std.FileIndex, string) {
 	t.Helper()
 	dir := t.TempDir()
 
@@ -44,12 +44,11 @@ func setupTestStdWithIndex(t *testing.T) (*std.Std, *std.FileIndex, string) {
 	}
 	t.Cleanup(func() { _ = idx.Close() })
 
-	return s, idx, dir
+	return idx, dir
 }
 
 func TestFileIndex_DiscoveryAndFiltering(t *testing.T) {
-	s, idx, dir := setupTestStdWithIndex(t)
-	_ = s
+	idx, dir := setupTestFileIndex(t)
 
 	// Create a variety of files
 	_ = os.MkdirAll(filepath.Join(dir, "internal", "cli"), 0o755)
@@ -125,7 +124,7 @@ func TestFileIndex_DiscoveryAndFiltering(t *testing.T) {
 }
 
 func TestFileIndex_SearchAndRanking(t *testing.T) {
-	_, idx, dir := setupTestStdWithIndex(t)
+	idx, dir := setupTestFileIndex(t)
 
 	_ = os.MkdirAll(filepath.Join(dir, "internal", "cli"), 0o755)
 	_ = os.MkdirAll(filepath.Join(dir, "internal", "daemon"), 0o755)
@@ -272,7 +271,7 @@ func TestFileIndex_LiveWatcherDebounce(t *testing.T) {
 }
 
 func TestFileIndex_ShortPath(t *testing.T) {
-	_, idx, dir := setupTestStdWithIndex(t)
+	idx, dir := setupTestFileIndex(t)
 
 	// Create structure with unique files, colliding files at depth 2 and depth 4, and colliding dirs
 	_ = os.MkdirAll(filepath.Join(dir, "internal", "cli", "components"), 0o755)

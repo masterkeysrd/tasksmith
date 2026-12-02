@@ -13,11 +13,10 @@ import (
 func waitForEvent(
 	t *testing.T,
 	w sandbox.Watcher,
-	timeout time.Duration,
 	predicate func(ev sandbox.WatchEvent) bool,
-) sandbox.WatchEvent {
+) {
 	t.Helper()
-	deadline := time.After(timeout)
+	deadline := time.After(3 * time.Second)
 	for {
 		select {
 		case ev, ok := <-w.Events():
@@ -26,7 +25,7 @@ func waitForEvent(
 			}
 
 			if predicate(ev) {
-				return ev
+				return
 			}
 		case err, ok := <-w.Errors():
 			if ok && err != nil {
@@ -68,7 +67,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 		t.Fatalf("WriteFile failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "test.txt" && ev.Op&sandbox.WatchCreate != 0
 	})
 
@@ -77,7 +76,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 		t.Fatalf("WriteFile modify failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "modify.txt" && ev.Op&sandbox.WatchWrite != 0
 	})
 
@@ -87,7 +86,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 		t.Fatalf("Rename failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "rename.txt" && ev.Op&sandbox.WatchRename != 0
 	})
 
@@ -96,7 +95,7 @@ func TestWatcher_CreateWriteRemoveRename(t *testing.T) {
 		t.Fatalf("Remove failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "remove.txt" && ev.Op&sandbox.WatchRemove != 0
 	})
 }
@@ -125,7 +124,7 @@ func TestWatcher_RecursiveSubdirectory(t *testing.T) {
 		t.Fatalf("Mkdir failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "subdir" && ev.Op&sandbox.WatchCreate != 0
 	})
 
@@ -135,7 +134,7 @@ func TestWatcher_RecursiveSubdirectory(t *testing.T) {
 		t.Fatalf("WriteFile in child failed: %v", err)
 	}
 
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "subdir/child.go" && ev.Op&sandbox.WatchCreate != 0
 	})
 }
@@ -227,7 +226,7 @@ func TestWatcher_IgnoreDirs(t *testing.T) {
 	_ = os.WriteFile(allowedFile, []byte("valid"), 0o644)
 
 	// We should receive the event for valid.txt
-	waitForEvent(t, w, 3*time.Second, func(ev sandbox.WatchEvent) bool {
+	waitForEvent(t, w, func(ev sandbox.WatchEvent) bool {
 		return ev.Path == "valid.txt"
 	})
 

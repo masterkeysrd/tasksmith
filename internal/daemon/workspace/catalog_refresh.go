@@ -246,7 +246,7 @@ func (c *Catalog) populate() {
 	})
 	for _, r := range rawAgents {
 		if ag, ok := r.(*warp.Agent); ok {
-			baseAgent, resolved, _ := c.resolveWarpAgent(ag.Metadata.Name)
+			baseAgent, resolved := c.resolveWarpAgent(ag.Metadata.Name)
 			if baseAgent == nil {
 				baseAgent = ag
 			}

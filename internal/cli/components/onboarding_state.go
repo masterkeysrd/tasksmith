@@ -63,11 +63,13 @@ func newOnboardingStore(req state.OnboardingRequest) *kites.Store[OnboardingStat
 	}
 
 	firstStep := StepProviderPick
-	if !status.IsTrusted || status.FingerprintChanged {
+
+	switch {
+	case !status.IsTrusted || status.FingerprintChanged:
 		firstStep = StepTrust
-	} else if status.IsConfigured && len(status.MissingCredentials) > 0 {
+	case status.IsConfigured && len(status.MissingCredentials) > 0:
 		firstStep = StepCredentials
-	} else if len(status.GlobalProviders) > 0 {
+	case len(status.GlobalProviders) > 0:
 		firstStep = StepProviderSrc
 	}
 

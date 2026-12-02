@@ -46,13 +46,12 @@ const searchResultsHTML = `
 </html>
 `
 
-func newSearchTestStd(t *testing.T, allowLoopback bool, endpoint string) *Std {
+func newSearchTestStd(t *testing.T, endpoint string) *Std {
 	t.Helper()
 
 	sb, err := sandbox.New(sandbox.Config{
 		Mode:           sandbox.ModeLocal,
 		WorkDir:        t.TempDir(),
-		Network:        sandbox.NetworkPolicy{AllowLoopback: allowLoopback},
 		DefaultTimeout: 10 * time.Second,
 	})
 	if err != nil {
@@ -88,7 +87,7 @@ func TestSearchParsesAndFiltersResults(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL+"/html/")
+	s := newSearchTestStd(t, srv.URL+"/html/")
 
 	res, err := s.Search(context.Background(), SearchRequest{Query: "  go   language  "})
 	if err != nil {
@@ -158,7 +157,7 @@ func TestSearchLimitReportsTruncation(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 
 	res, err := s.Search(context.Background(), SearchRequest{Query: "many", Limit: 5})
 	if err != nil {
@@ -205,7 +204,7 @@ func TestSearchDomainFilters(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 	ctx := context.Background()
 
 	t.Run("AllowedDomains", func(t *testing.T) {
@@ -282,7 +281,7 @@ func TestSearchRejectsBotChallenge(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 
 	_, err := s.Search(context.Background(), SearchRequest{Query: "blocked"})
 	if err == nil || !strings.Contains(err.Error(), "bot protection") {
@@ -296,7 +295,7 @@ func TestSearchSurfaceValidationAndStatusErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 	ctx := context.Background()
 
 	if _, err := s.Search(ctx, SearchRequest{Query: "   "}); !errors.Is(err, ErrInvalidArgument) {
@@ -340,7 +339,7 @@ func TestSearchRunsOnTheHostDespiteSandboxNetworkPolicy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 
 	if _, err := s.Fetch(
 		context.Background(),
@@ -371,7 +370,7 @@ func TestSearchDryRunValidatesWithoutRequest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 
 	res, err := s.Search(context.Background(), SearchRequest{Query: "planned", DryRun: true})
 	if err != nil {
@@ -417,7 +416,7 @@ func TestSearchEndpointDefaultsAndOverrides(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL+"/configured")
+	s := newSearchTestStd(t, srv.URL+"/configured")
 	if _, err := s.Search(context.Background(), SearchRequest{Query: "a"}); err != nil {
 		t.Fatalf("Search via configured endpoint: %v", err)
 	}
@@ -450,7 +449,7 @@ func TestSearchTruncatesLongSnippets(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 
 	res, err := s.Search(context.Background(), SearchRequest{Query: "long"})
 	if err != nil {
@@ -483,7 +482,7 @@ func TestSearchRejectsOversizedResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newSearchTestStd(t, false, srv.URL)
+	s := newSearchTestStd(t, srv.URL)
 	if _, err := s.Search(
 		context.Background(),
 		SearchRequest{Query: "huge"},

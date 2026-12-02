@@ -475,26 +475,26 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 
 	if !testutil.WaitUntil(2*time.Second, func() bool {
 		env.Flush()
-		_, models := fixtureModels(f, "prova")
+		models := provaModels(f)
 
 		return len(models) == 1 && models[0].ID == "a-mid"
 	}) {
-		_, models := fixtureModels(f, "prova")
+		models := provaModels(f)
 		t.Fatalf("save did not remove the marked model: %+v", models)
 	}
 }
 
-func fixtureModels(f *providerFixture, name string) (bool, []api.ProviderModelInfo) {
+func provaModels(f *providerFixture) []api.ProviderModelInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	for _, p := range f.providers {
-		if p.Name == name {
-			return true, append([]api.ProviderModelInfo(nil), p.Models...)
+		if p.Name == "prova" {
+			return append([]api.ProviderModelInfo(nil), p.Models...)
 		}
 	}
 
-	return false, nil
+	return nil
 }
 
 func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
@@ -634,7 +634,7 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		t.Fatal("catalog add never landed back on the models pane with its notice")
 	}
 
-	_, models := fixtureModels(f, "prova")
+	models := provaModels(f)
 	for _, m := range models {
 		if m.ID == "claude-sonnet-5" {
 			return

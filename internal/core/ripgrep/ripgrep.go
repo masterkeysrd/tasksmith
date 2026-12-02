@@ -304,11 +304,12 @@ func (r *Runner) Search(ctx context.Context, searchPath, pattern string, opts ..
 		return nil, false, decodeErr
 	}
 
-	if errors.Is(scanErr, bufio.ErrTooLong) {
+	switch {
+	case errors.Is(scanErr, bufio.ErrTooLong):
 		collector.Truncated = true
-	} else if scanErr != nil {
+	case scanErr != nil:
 		return nil, false, scanErr
-	} else if !collector.Truncated && execErr != nil {
+	case !collector.Truncated && execErr != nil:
 		return nil, false, execErr
 	}
 

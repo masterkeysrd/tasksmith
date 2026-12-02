@@ -8,7 +8,7 @@ import (
 )
 
 func TestRuleRecordRoundTrip(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "rules")
+	tl, ctx := openTestTimeline(t, "rules")
 	record := api.RuleRecord{
 		Rule:    "go-error-handling",
 		Trigger: "manual",
@@ -42,7 +42,7 @@ func TestRuleRecordRoundTrip(t *testing.T) {
 }
 
 func TestRuleRecordList(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "rules-list")
+	tl, ctx := openTestTimeline(t, "rules-list")
 
 	entries := []*Entry{
 		NewRuleEntry(
@@ -82,7 +82,7 @@ func TestRuleRecordList(t *testing.T) {
 }
 
 func TestRuleRecordInvalidEntry(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "rules-invalid")
+	tl, ctx := openTestTimeline(t, "rules-invalid")
 
 	entry := &Entry{
 		Kind: api.TimelineKindRule,

@@ -196,9 +196,7 @@ func App(props AppProps) kitex.Node {
 }
 
 var appFC = kitex.FC("App", func(props AppProps) kitex.Node {
-	queryClient := kitex.UseMemo(func() *wind.Client {
-		return wind.NewClient()
-	})
+	queryClient := kitex.UseMemo(wind.NewClient)
 	kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)
 
 	// TerminalStatus mounts beside the app rather than inside it because the

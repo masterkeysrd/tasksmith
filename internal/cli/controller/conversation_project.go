@@ -124,15 +124,16 @@ func (acc *conversationAccumulator) publishLocked() {
 
 	sessionStatus := acc.sessionStatus
 	if sessionStatus == "" {
-		if isWaiting {
+		switch {
+		case isWaiting:
 			sessionStatus = api.StatusWaitingPermission
-		} else if isWaitingQuestion {
+		case isWaitingQuestion:
 			sessionStatus = api.StatusWaitingQuestion
-		} else if isWaitingPlanReview {
+		case isWaitingPlanReview:
 			sessionStatus = api.StatusWaitingPlanReview
-		} else if isStreaming {
+		case isStreaming:
 			sessionStatus = api.StatusThinking
-		} else {
+		default:
 			sessionStatus = api.StatusIdle
 		}
 	} else if !isStreaming && !isWaiting && !isWaitingQuestion && !isWaitingPlanReview {

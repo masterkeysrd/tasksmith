@@ -174,7 +174,7 @@ func Inspect(ctx context.Context, dir string) (*RepoInfo, error) {
 
 // ListWorktrees returns all worktrees registered with the repository at dir.
 func ListWorktrees(ctx context.Context, dir string) ([]Worktree, error) {
-	execDir, _, err := gitExecDir(ctx, dir)
+	execDir, err := gitExecDir(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func ListWorktrees(ctx context.Context, dir string) ([]Worktree, error) {
 
 // ListBranches returns the short names of all local branches (refs/heads/) in the repository at dir.
 func ListBranches(ctx context.Context, dir string) ([]string, error) {
-	execDir, _, err := gitExecDir(ctx, dir)
+	execDir, err := gitExecDir(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func AddWorktree(ctx context.Context, dir, worktreePath, branch string, createBr
 		return errors.New("vcs: branch name must not start with a dash")
 	}
 
-	execDir, _, err := gitExecDir(ctx, dir)
+	execDir, err := gitExecDir(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -269,7 +269,7 @@ func RemoveWorktree(ctx context.Context, dir, worktreePath string, force bool) e
 		return errors.New("vcs: worktree path must not be empty")
 	}
 
-	execDir, _, err := gitExecDir(ctx, dir)
+	execDir, err := gitExecDir(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -477,19 +477,19 @@ func inspectHead(ctx context.Context, execDir string) (branch, commit string, de
 	return branch, commit, detached
 }
 
-func gitExecDir(ctx context.Context, dir string) (string, *RepoInfo, error) {
+func gitExecDir(ctx context.Context, dir string) (string, error) {
 	info, err := Inspect(ctx, dir)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 
 	switch info.Type {
 	case RepoTypeNone:
-		return "", nil, fmt.Errorf("%w: %s", ErrNotGitRepo, dir)
+		return "", fmt.Errorf("%w: %s", ErrNotGitRepo, dir)
 	case RepoTypeBare:
-		return info.CommonDir, info, nil
+		return info.CommonDir, nil
 	default:
-		return info.RootDir, info, nil
+		return info.RootDir, nil
 	}
 }
 

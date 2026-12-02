@@ -38,10 +38,8 @@ func errorEnrichingLLMMiddleware(readQuota quotaReader, inst *providerInstance, 
 						if !yield(chunk, enriched) {
 							return
 						}
-					} else {
-						if !yield(chunk, nil) {
-							return
-						}
+					} else if !yield(chunk, nil) {
+						return
 					}
 				}
 

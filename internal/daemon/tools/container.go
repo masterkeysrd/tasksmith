@@ -168,9 +168,7 @@ func NewContainer(cfg Config) (Container, error) {
 		return nil, err
 	}
 
-	if err := c.applyDeferredLoading(cfg); err != nil {
-		return nil, err
-	}
+	c.applyDeferredLoading(cfg)
 
 	return c, nil
 }
@@ -179,9 +177,9 @@ func NewContainer(cfg Config) (Container, error) {
 // and, when at least one deferred tool exists, constructs and registers the
 // built-in tool_search tool (DeferLoading: false) so the deferred tools can be
 // discovered and loaded into the active toolset.
-func (c *container) applyDeferredLoading(cfg Config) error {
+func (c *container) applyDeferredLoading(cfg Config) {
 	if len(cfg.DeferredTools) == 0 {
-		return nil
+		return
 	}
 
 	var deferred []tool.Definition
@@ -199,11 +197,11 @@ func (c *container) applyDeferredLoading(cfg Config) error {
 	}
 
 	if len(deferred) == 0 {
-		return nil
+		return
 	}
 
 	if cfg.ToolSearchFactory == nil {
-		return nil
+		return
 	}
 
 	searchTool := cfg.ToolSearchFactory(deferred)
@@ -211,8 +209,6 @@ func (c *container) applyDeferredLoading(cfg Config) error {
 		searchTool.SetDeferLoading(false)
 		c.addTool(searchTool)
 	}
-
-	return nil
 }
 
 func (c *container) addTool(t Tool) {

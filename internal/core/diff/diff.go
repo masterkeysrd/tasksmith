@@ -379,15 +379,16 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 			insA := left[prevA+1 : currA]
 			insC := right[prevC+1 : currC]
 
-			if len(insA) > 0 && len(insC) > 0 {
+			switch {
+			case len(insA) > 0 && len(insC) > 0:
 				if equalSlices(insA, insC) {
 					result = append(result, insA...)
 				} else {
 					hasConflict = true
 				}
-			} else if len(insA) > 0 {
+			case len(insA) > 0:
 				result = append(result, insA...)
-			} else if len(insC) > 0 {
+			case len(insC) > 0:
 				result = append(result, insC...)
 			}
 
@@ -420,17 +421,18 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 			leftChanged := !equalSlices(hunkAncestor, hunkLeft)
 			rightChanged := !equalSlices(hunkAncestor, hunkRight)
 
-			if leftChanged && rightChanged {
+			switch {
+			case leftChanged && rightChanged:
 				if equalSlices(hunkLeft, hunkRight) {
 					result = append(result, hunkLeft...)
 				} else {
 					hasConflict = true
 				}
-			} else if leftChanged {
+			case leftChanged:
 				result = append(result, hunkLeft...)
-			} else if rightChanged {
+			case rightChanged:
 				result = append(result, hunkRight...)
-			} else {
+			default:
 				result = append(result, hunkAncestor...)
 			}
 
@@ -442,15 +444,16 @@ func Merge3(ancestor, left, right []string) ([]string, bool) {
 	insA := left[prevA+1:]
 
 	insC := right[prevC+1:]
-	if len(insA) > 0 && len(insC) > 0 {
+	switch {
+	case len(insA) > 0 && len(insC) > 0:
 		if equalSlices(insA, insC) {
 			result = append(result, insA...)
 		} else {
 			hasConflict = true
 		}
-	} else if len(insA) > 0 {
+	case len(insA) > 0:
 		result = append(result, insA...)
-	} else if len(insC) > 0 {
+	case len(insC) > 0:
 		result = append(result, insC...)
 	}
 

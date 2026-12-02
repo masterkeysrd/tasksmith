@@ -111,7 +111,7 @@ func wrapRootError(err error) error {
 	return err
 }
 
-func (f *sandboxFS) checkPreconditions(ctx context.Context, writeOp bool) error {
+func (f *sandboxFS) checkPreconditions(ctx context.Context) error {
 	if f.s.isClosed() {
 		return ErrSandboxClosed
 	}
@@ -120,15 +120,11 @@ func (f *sandboxFS) checkPreconditions(ctx context.Context, writeOp bool) error 
 		return err
 	}
 
-	if writeOp && f.s.readOnly.Load() {
-		return ErrReadOnly
-	}
-
 	return nil
 }
 
 func (f *sandboxFS) checkWriteTarget(ctx context.Context, target targetPathInfo) error {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return err
 	}
 
@@ -167,7 +163,7 @@ func (f *sandboxFS) resolveTarget(path string) (targetPathInfo, error) {
 
 // Open implements io/fs.FS for read-only standard library compatibility.
 func (f *sandboxFS) Open(name string) (fs.File, error) {
-	if err := f.checkPreconditions(context.Background(), false); err != nil {
+	if err := f.checkPreconditions(context.Background()); err != nil {
 		return nil, err
 	}
 
@@ -197,7 +193,7 @@ func (f *sandboxFS) Open(name string) (fs.File, error) {
 // symlinks at any path component and without blocking on special files such as
 // FIFOs.
 func (f *sandboxFS) OpenNoFollow(ctx context.Context, path string) (fs.File, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -254,7 +250,7 @@ func (f *sandboxFS) OpenNoFollow(ctx context.Context, path string) (fs.File, err
 }
 
 func (f *sandboxFS) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -304,7 +300,7 @@ func (f *sandboxFS) OpenFile(ctx context.Context, path string, flag int, perm fs
 		if err := f.checkWriteTarget(ctx, target); err != nil {
 			return nil, err
 		}
-	} else if err := f.checkPreconditions(ctx, false); err != nil {
+	} else if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -327,7 +323,7 @@ func (f *sandboxFS) OpenFile(ctx context.Context, path string, flag int, perm fs
 }
 
 func (f *sandboxFS) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -349,7 +345,7 @@ func (f *sandboxFS) Stat(ctx context.Context, path string) (fs.FileInfo, error) 
 }
 
 func (f *sandboxFS) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 
@@ -371,7 +367,7 @@ func (f *sandboxFS) Lstat(ctx context.Context, path string) (fs.FileInfo, error)
 }
 
 func (f *sandboxFS) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 

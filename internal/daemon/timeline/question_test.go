@@ -8,7 +8,7 @@ import (
 )
 
 func TestQuestionRecordRoundTrip(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "questions")
+	tl, ctx := openTestTimeline(t, "questions")
 	record := api.QuestionRecord{
 		Request: api.QuestionRequest{
 			ID:         "req",

@@ -2,7 +2,6 @@ package timeline
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
-func openTestTimeline(t *testing.T, sessionID string) (Timeline, *sql.DB, context.Context) {
+func openTestTimeline(t *testing.T, sessionID string) (Timeline, context.Context) {
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "timeline_test.db")
@@ -31,7 +30,7 @@ func openTestTimeline(t *testing.T, sessionID string) (Timeline, *sql.DB, contex
 		t.Fatalf("timeline.New: %v", err)
 	}
 
-	return tl, db, ctx
+	return tl, ctx
 }
 
 func TestNew(t *testing.T) {
@@ -82,7 +81,7 @@ func TestNew(t *testing.T) {
 
 func TestAppendAndGet_AllKinds(t *testing.T) {
 	sessionID := "session-all-kinds"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	tests := []struct {
 		name      string
@@ -413,7 +412,7 @@ func TestAppendAndGet_AllKinds(t *testing.T) {
 
 func TestAppend_MessageHandling(t *testing.T) {
 	sessionID := "session-append-msg"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	// 1. Message without an existing ID
 	userMsg := message.NewUserText("User question")
@@ -468,7 +467,7 @@ func TestAppend_MessageHandling(t *testing.T) {
 
 func TestChronologicalUUIDv7Ordering(t *testing.T) {
 	sessionID := "session-ordering"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	var appendedIDs []string
 
@@ -606,7 +605,7 @@ func TestList(t *testing.T) {
 
 func TestMessages(t *testing.T) {
 	sessionID := "session-messages-test"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	// Append mix of message and non-message entries
 	if err := tl.Append(ctx, NewModelEntry(api.ModelChange{From: "m1", To: "m2"})); err != nil {
@@ -713,7 +712,7 @@ func TestDelete(t *testing.T) {
 
 func TestErrorCases(t *testing.T) {
 	validSession := "valid-session"
-	tl, _, ctx := openTestTimeline(t, validSession)
+	tl, ctx := openTestTimeline(t, validSession)
 
 	// 1. Append nil entry
 	if err := tl.Append(ctx, nil); !errors.Is(err, ErrInvalidEntry) {
@@ -866,7 +865,7 @@ func TestErrorCases(t *testing.T) {
 
 func TestInterruptedEntry(t *testing.T) {
 	sessionID := "sess-interrupted"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	entry := NewInterruptedEntry()
 	if entry.Kind != api.TimelineKindInterrupted {
@@ -906,7 +905,7 @@ func TestInterruptedEntry(t *testing.T) {
 
 func TestCompactedAndCacheBrokenEntries(t *testing.T) {
 	sessionID := "sess-comp-cb"
-	tl, _, ctx := openTestTimeline(t, sessionID)
+	tl, ctx := openTestTimeline(t, sessionID)
 
 	// 1. Compacted Entry
 	compactRec := api.CompactedRecord{
@@ -1104,7 +1103,7 @@ func checkClose(t *testing.T, closer io.Closer) {
 }
 
 func TestLastAssistantMessage(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "child")
+	tl, ctx := openTestTimeline(t, "child")
 	if got, err := tl.LastAssistantMessage(ctx); err != nil || got != nil {
 		t.Fatalf("empty: %v, %v", got, err)
 	}

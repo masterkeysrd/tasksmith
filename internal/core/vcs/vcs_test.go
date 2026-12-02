@@ -41,9 +41,9 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func initNormalRepo(t *testing.T, dir string, initialBranch string) {
+func initNormalRepo(t *testing.T, dir string) {
 	t.Helper()
-	runTestGit(t, dir, "init", "-b", initialBranch)
+	runTestGit(t, dir, "init", "-b", "main")
 	runTestGit(t, dir, "config", "user.name", "Test User")
 	runTestGit(t, dir, "config", "user.email", "test@example.com")
 }
@@ -114,7 +114,7 @@ func TestInspect_ValidationAndNone(t *testing.T) {
 
 func TestInspectExplicitGitDirectory(t *testing.T) {
 	repo := evalTempDir(t)
-	initNormalRepo(t, repo, "main")
+	initNormalRepo(t, repo)
 	work := evalTempDir(t)
 	t.Setenv("GIT_DIR", filepath.Join(repo, ".git"))
 	t.Setenv("GIT_WORK_TREE", work)
@@ -151,7 +151,7 @@ func TestInspect_GitUnavailable(t *testing.T) {
 func TestInspect_NormalRepoAndDetachedHead(t *testing.T) {
 	ctx := context.Background()
 	repoDir := evalTempDir(t)
-	initNormalRepo(t, repoDir, "main")
+	initNormalRepo(t, repoDir)
 
 	// 1. Unborn branch (before first commit)
 	unbornInfo, err := Inspect(ctx, repoDir)
@@ -255,7 +255,7 @@ func TestWorktreeLifecycleAndInspect(t *testing.T) {
 		t.Fatalf("mkdir primary: %v", err)
 	}
 
-	initNormalRepo(t, primaryDir, "main")
+	initNormalRepo(t, primaryDir)
 	sha := commitFile(t, primaryDir, "README.md", "# Primary\n", "initial")
 
 	wtDir := filepath.Join(parent, "wt-feature")
@@ -505,7 +505,7 @@ func TestSwitchBranch_Diff_Status(t *testing.T) {
 	}
 
 	// Initialize normal repo and commit a file
-	initNormalRepo(t, repoDir, "main")
+	initNormalRepo(t, repoDir)
 	commitFile(t, repoDir, "app.txt", "line 1\n", "initial commit")
 
 	// SwitchBranch (create=true)

@@ -74,8 +74,7 @@ func (f *sandboxFixture) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, req.Context().Err()
 	}
 
-	switch {
-	case req.Method == http.MethodGet && req.URL.Path == "/v1/sandbox":
+	if req.Method == http.MethodGet && req.URL.Path == "/v1/sandbox" {
 		f.mu.Lock()
 		resp := f.response
 		f.mu.Unlock()

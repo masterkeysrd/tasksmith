@@ -1742,11 +1742,13 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 			}
 
 			nextStatus := api.StatusWaitingQuestion
-			if len(perms) > 0 {
+
+			switch {
+			case len(perms) > 0:
 				nextStatus = api.StatusWaitingPermission
-			} else if len(questions) > 0 {
+			case len(questions) > 0:
 				nextStatus = api.StatusWaitingQuestion
-			} else if len(planReviews) > 0 {
+			case len(planReviews) > 0:
 				nextStatus = api.StatusWaitingPlanReview
 			}
 			s.interactionMu.Lock()

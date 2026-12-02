@@ -326,39 +326,47 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 			var rule string
 
 			if raw == "" {
-				if len(req.GrantPatterns) > 0 {
+				switch {
+				case len(req.GrantPatterns) > 0:
 					rule = req.GrantPatterns[0]
-				} else if req.Target != "" {
+				case req.Target != "":
 					rule = FormatRule(grantTool, req.Target)
-				} else {
+				default:
 					rule = FormatRule(grantTool, "*")
 				}
-			} else if toolName, pattern, err := ParseRule(raw); err != nil {
-				rule = FormatRule(grantTool, raw)
-			} else if req.BypassSandbox {
-				// A bypass grant must never widen the sandboxed namespace:
-				// keep wildcard/unsandboxed rules verbatim, re-key plain
-				// same-tool rules into the unsandboxed namespace, and reject
-				// patterns for unrelated tools.
-				switch toolName {
-				case "*", UnsandboxedToolName(req.ToolName):
-					rule = raw
-				case req.ToolName:
-					rule = FormatRule(grantTool, pattern)
-				default:
+			} else {
+				switch toolName, pattern, err := ParseRule(raw); {
+				case err != nil:
+					rule = FormatRule(grantTool, raw)
+				case req.BypassSandbox:
+					// A bypass grant must never widen the sandboxed namespace:
+					// keep wildcard/unsandboxed rules verbatim, re-key plain
+					// same-tool rules into the unsandboxed namespace, and reject
+					// patterns for unrelated tools.
+					switch toolName {
+					case "*", UnsandboxedToolName(req.ToolName):
+						rule = raw
+					case req.ToolName:
+						rule = FormatRule(grantTool, pattern)
+					default:
+						return fmt.Errorf(
+							"%w: grant pattern %q does not apply to unsandboxed %s requests",
+							ErrInvalidRule,
+							raw,
+							req.ToolName,
+						)
+					}
+				case IsUnsandboxedToolName(toolName):
+					// A sandboxed or excludedCommands request must never mint an
+					// unsandboxed-namespace rule behind the user's back.
 					return fmt.Errorf(
-						"%w: grant pattern %q does not apply to unsandboxed %s requests",
+						"%w: grant pattern %q requires an unsandboxed bypass request",
 						ErrInvalidRule,
 						raw,
-						req.ToolName,
 					)
+				default:
+					rule = raw
 				}
-			} else if IsUnsandboxedToolName(toolName) {
-				// A sandboxed or excludedCommands request must never mint an
-				// unsandboxed-namespace rule behind the user's back.
-				return fmt.Errorf("%w: grant pattern %q requires an unsandboxed bypass request", ErrInvalidRule, raw)
-			} else {
-				rule = raw
 			}
 
 			scope := api.PermissionScope(strings.TrimSpace(string(decision.Scope)))
@@ -534,9 +542,10 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 
 	// A policy "ask" ceiling forces user confirmation unless the mode is auto or
 	// an explicit allow rule already matches the plan.
-	if policyAction == warp.ToolPolicyAsk && mode != api.ModeAuto && !hasMatchingAllow(plan) {
+	switch {
+	case policyAction == warp.ToolPolicyAsk && mode != api.ModeAuto && !hasMatchingAllow(plan):
 		// Fall through to minting an AccessAsk request.
-	} else if plan.BypassSandbox {
+	case plan.BypassSandbox:
 		// An unsandboxed bypass retry lives in its own rule namespace: only a
 		// matching bash_unsandboxed(...) (or wildcard) allow rule can approve
 		// it, and every other mode — including auto and accept_edits — still
@@ -544,7 +553,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		if hasMatchingAllow(plan) {
 			return tools.AccessAllow, nil, nil
 		}
-	} else if plan.Action == api.ActionNet && plan.ToolName == "net" {
+	case plan.Action == api.ActionNet && plan.ToolName == "net":
 		// A synthetic host-approval plan from the sandbox network proxy:
 		// sandbox.json's allowlist is the boundary, so no permission mode,
 		// including auto, may silently open an unlisted host. Only an explicit
@@ -553,7 +562,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		if hasMatchingAllow(plan) {
 			return tools.AccessAllow, nil, nil
 		}
-	} else {
+	default:
 		switch mode {
 		case api.ModeAuto:
 			// Auto mode auto-allows plans the deterministic engine can vouch for:

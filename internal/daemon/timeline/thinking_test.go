@@ -7,7 +7,7 @@ import (
 )
 
 func TestThinkingEventPersistence(t *testing.T) {
-	tl, _, ctx := openTestTimeline(t, "thinking-session")
+	tl, ctx := openTestTimeline(t, "thinking-session")
 
 	entry := NewThinkingEntry(api.ThinkingChange{To: &api.ThinkingSetting{Type: "toggle", Enabled: false}})
 	if err := tl.Append(ctx, entry); err != nil {

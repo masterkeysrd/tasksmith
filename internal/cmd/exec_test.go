@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func TestPrintForceFlag(t *testing.T) {
 }
 
 func TestRootWithoutPrintStillRejectsUnknownCommand(t *testing.T) {
-	_, _, err := execCLI(t, "", "bogus-subcommand")
+	_, err := execCLI(t, "bogus-subcommand")
 	if err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Fatalf("root with unknown args error = %v, want unknown command", err)
 	}
@@ -50,13 +51,13 @@ func TestExecExitCodeErrorUnwrap(t *testing.T) {
 	}
 }
 
-func execCLI(t *testing.T, stdin string, args ...string) (string, string, error) {
+func execCLI(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	cmd := NewRootCmd()
-	var outBuf, errBuf bytes.Buffer
-	cmd.SetIn(strings.NewReader(stdin))
+	var outBuf bytes.Buffer
+	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&outBuf)
-	cmd.SetErr(&errBuf)
+	cmd.SetErr(io.Discard)
 	cmd.SetArgs(args)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -64,5 +65,5 @@ func execCLI(t *testing.T, stdin string, args ...string) (string, string, error)
 
 	err := cmd.ExecuteContext(ctx)
 
-	return outBuf.String(), errBuf.String(), err
+	return outBuf.String(), err
 }

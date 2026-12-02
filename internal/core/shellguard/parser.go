@@ -47,19 +47,21 @@ func parseStmt(stmt *syntax.Stmt) (CommandChain, error) {
 	var chain CommandChain
 
 	var err error
-	if stmt.Cmd != nil {
+
+	switch {
+	case stmt.Cmd != nil:
 		chain, err = parseCmd(stmt.Cmd)
 		if err != nil {
 			return CommandChain{}, err
 		}
-	} else if len(stmt.Redirs) > 0 {
+	case len(stmt.Redirs) > 0:
 		// Bare redirection statement (e.g., "> file.txt")
 		chain = CommandChain{
 			Pipelines: []Pipeline{{
 				Commands: []ParsedCommand{{}},
 			}},
 		}
-	} else {
+	default:
 		return CommandChain{}, nil
 	}
 
@@ -482,11 +484,12 @@ func countChainCommands(chain CommandChain) int {
 
 	for _, p := range chain.Pipelines {
 		for _, c := range p.Commands {
-			if c.group != nil {
+			switch {
+			case c.group != nil:
 				count += countChainCommands(*c.group)
-			} else if c.Subshell != nil {
+			case c.Subshell != nil:
 				count += countChainCommands(*c.Subshell)
-			} else {
+			default:
 				count++
 			}
 		}

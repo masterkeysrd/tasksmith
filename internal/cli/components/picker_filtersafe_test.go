@@ -51,9 +51,6 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 	// With FilterSafeKeys the same keystrokes type into the filter, and only
 	// the ctrl chord runs the commit action.
 	env := testutils.NewEnv(t, 90, 24)
-	press := func(code rune, text string, mod key.Mod) string {
-		return env.Press(key.Key{Code: code, Text: text, Mod: mod})
-	}
 	env.Render(controller.Provider(st, Picker(PickerProps{
 		Title:          "Safe",
 		Filterable:     true,
@@ -76,12 +73,12 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 		t.Fatalf("printable keys must not fire actions (selected=%v committed=%d)", selected, committed)
 	}
 
-	press(key.KeyEnter, "", 0)
+	env.Press(key.Key{Code: key.KeyEnter})
 
 	if len(selected) != 1 || selected[0] != "sonnet" {
 		t.Fatalf("enter select = %v, want [sonnet]", selected)
 	}
-	press('s', "", key.ModCtrl)
+	env.Press(key.Key{Code: 's', Mod: key.ModCtrl})
 
 	if committed != 1 {
 		t.Fatalf("ctrl+s commits = %d, want 1", committed)

@@ -1201,7 +1201,7 @@ func TestStringMethods(t *testing.T) {
 func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 	guard := New(Config{
 		WorkspaceDir: "/tmp/workspace",
-		HomeDir:      "/Users/tester",
+		HomeDir:      t.TempDir(),
 	})
 
 	cases := []struct {
@@ -1353,7 +1353,6 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 			op := ops[0]
 			if len(ops) > 1 {
 				op = collapseOperations(ops, tc.command)
-				op.IsCompound = false
 			}
 
 			if op.Action != tc.wantAction {

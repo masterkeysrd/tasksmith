@@ -116,13 +116,14 @@ func highlightedCode(sheet *codeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	}
 
 	for tok := iterator(); tok != chroma.EOF; tok = iterator() {
-		if !hasPending {
+		switch {
+		case !hasPending:
 			currentType = tok.Type
 			currentText.WriteString(tok.Value)
 			hasPending = true
-		} else if tok.Type == currentType {
+		case tok.Type == currentType:
 			currentText.WriteString(tok.Value)
-		} else {
+		default:
 			flushCurrent()
 			currentType = tok.Type
 			currentText.WriteString(tok.Value)
@@ -195,9 +196,10 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 
 	var styled style.Style
 
-	if tokType.InCategory(chroma.Comment) {
+	switch {
+	case tokType.InCategory(chroma.Comment):
 		styled = styled.Foreground(themeMuted)
-	} else if tokType.InCategory(chroma.Keyword) {
+	case tokType.InCategory(chroma.Keyword):
 		if tokType == chroma.KeywordType {
 			styled = styled.Foreground(themeType)
 		} else {
@@ -207,7 +209,7 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 		if tokType == chroma.Keyword || tokType == chroma.KeywordNamespace {
 			styled = styled.Bold(true)
 		}
-	} else if tokType.InCategory(chroma.Name) {
+	case tokType.InCategory(chroma.Name):
 		switch tokType {
 		case chroma.NameFunction, chroma.NameBuiltin:
 			styled = styled.Foreground(themeFunction)
@@ -222,19 +224,20 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 		default:
 			styled = styled.Foreground(themeText)
 		}
-	} else if tokType.InCategory(chroma.Literal) {
-		if tokType.InSubCategory(chroma.LiteralString) {
+	case tokType.InCategory(chroma.Literal):
+		switch {
+		case tokType.InSubCategory(chroma.LiteralString):
 			styled = styled.Foreground(themeString)
-		} else if tokType.InSubCategory(chroma.LiteralNumber) {
+		case tokType.InSubCategory(chroma.LiteralNumber):
 			styled = styled.Foreground(themeNumber)
-		} else {
+		default:
 			styled = styled.Foreground(themeText)
 		}
-	} else if tokType.InCategory(chroma.Operator) {
+	case tokType.InCategory(chroma.Operator):
 		styled = styled.Foreground(themeOperator)
-	} else if tokType.InCategory(chroma.Punctuation) {
+	case tokType.InCategory(chroma.Punctuation):
 		styled = styled.Foreground(themePunctuation)
-	} else if tokType.InCategory(chroma.Generic) {
+	case tokType.InCategory(chroma.Generic):
 		switch tokType {
 		case chroma.GenericInserted:
 			styled = styled.Foreground(themeString)
@@ -247,7 +250,7 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 		default:
 			styled = styled.Foreground(themeText)
 		}
-	} else {
+	default:
 		styled = styled.Foreground(themeText)
 	}
 

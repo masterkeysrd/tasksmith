@@ -71,21 +71,24 @@ func (m Model) Configure(s Settings) (llm.ModelConfig, []api.SessionDiagnostic, 
 	}
 
 	if cfg.Temperature != nil {
-		if m.ProviderType == "anthropic" && cfg.Thinking != nil && (cfg.Thinking.Budget > 0 || cfg.Thinking.Adaptive) {
+		switch {
+		case m.ProviderType == "anthropic" &&
+			cfg.Thinking != nil &&
+			(cfg.Thinking.Budget > 0 || cfg.Thinking.Adaptive):
 			diags = append(diags, api.SessionDiagnostic{
 				Code:    "temperature_thinking_conflict",
 				Setting: "temperature",
 				Message: "Temperature cannot be combined with Anthropic extended thinking and will be omitted.",
 			})
 			cfg.Temperature = nil
-		} else if m.Capabilities.Temperature == nil {
+		case m.Capabilities.Temperature == nil:
 			diags = append(diags, api.SessionDiagnostic{
 				Code:    "temperature_unknown",
 				Setting: "temperature",
 				Message: "Temperature support is unknown; the configured value will be sent and may be " +
 					"rejected by the provider.",
 			})
-		} else if !*m.Capabilities.Temperature {
+		case !*m.Capabilities.Temperature:
 			diags = append(diags, api.SessionDiagnostic{
 				Code:    "temperature_unsupported",
 				Setting: "temperature",

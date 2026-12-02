@@ -77,8 +77,7 @@ func (w *eventWatcher) tryDeliver(res eventResult) bool {
 }
 
 type connectResult struct {
-	subID string
-	err   error
+	err error
 }
 
 var errOverlappingReplay = errors.New("replay requires a separate subscriber")
@@ -128,10 +127,10 @@ func (c *Client) Watch(ctx context.Context, since string, topics ...string) iter
 
 		mux := c.mux
 
-		_, err := mux.attach(ctx, c, watcher, since, cleanTopics)
+		err := mux.attach(ctx, c, watcher, since, cleanTopics)
 		if errors.Is(err, errOverlappingReplay) {
 			mux = newEventMux()
-			_, err = mux.attach(ctx, c, watcher, since, cleanTopics)
+			err = mux.attach(ctx, c, watcher, since, cleanTopics)
 		}
 
 		if err != nil {
@@ -173,7 +172,7 @@ func (m *eventMux) attach(
 	watcher *eventWatcher,
 	since string,
 	topics []string,
-) (string, error) {
+) error {
 	m.mu.Lock()
 
 	for {
@@ -203,13 +202,13 @@ func (m *eventMux) attach(
 			select {
 			case <-ctx.Done():
 				m.detach(c, watcher)
-				return "", ctx.Err()
+				return ctx.Err()
 			case <-connectWait:
 				if result.err != nil {
 					m.detach(c, watcher)
 				}
 
-				return result.subID, result.err
+				return result.err
 			}
 		}
 
@@ -219,7 +218,7 @@ func (m *eventMux) attach(
 
 			select {
 			case <-ctx.Done():
-				return "", ctx.Err()
+				return ctx.Err()
 			case <-connectWait:
 				m.mu.Lock()
 				continue
@@ -229,7 +228,7 @@ func (m *eventMux) attach(
 		subID := m.subID
 		if since != "" && slices.ContainsFunc(topics, func(t string) bool { return m.topicRefs[t] > 0 }) {
 			m.mu.Unlock()
-			return "", errOverlappingReplay
+			return errOverlappingReplay
 		}
 		var needed []string
 
@@ -263,16 +262,16 @@ func (m *eventMux) attach(
 				m.mu.Unlock()
 
 				if IsNeedSync(err) {
-					return "", fmt.Errorf("%w: %w", ErrNeedSync, err)
+					return fmt.Errorf("%w: %w", ErrNeedSync, err)
 				}
 
-				return "", fmt.Errorf("client: subscribe additional topics: %w", err)
+				return fmt.Errorf("client: subscribe additional topics: %w", err)
 			}
 		}
 
 		m.mu.Unlock()
 
-		return subID, nil
+		return nil
 	}
 }
 
@@ -296,7 +295,6 @@ func (m *eventMux) runStream(
 		if !notifiedConnect {
 			notifiedConnect = true
 			m.connectResult.err = err
-			m.connectResult.subID = m.subID
 			m.connectWait = nil
 			close(connectWait)
 		}

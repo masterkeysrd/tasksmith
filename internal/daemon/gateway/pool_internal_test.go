@@ -130,6 +130,10 @@ func TestPoolCloseLeavesOtherPoolsAndOAuthDriversOpen(t *testing.T) {
 		)
 	}
 
+	if err := other.Close(); err != nil || peer.closes != 1 {
+		t.Fatalf("closing peer pool: err = %v, close count = %d; want nil, 1", err, peer.closes)
+	}
+
 	if driver.closes != 0 {
 		t.Errorf("driver close count = %d, want 0", driver.closes)
 	}

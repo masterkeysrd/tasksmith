@@ -439,15 +439,18 @@ func (s *Session) finishHostApprovalPrompt(prior api.SessionStatus, turnToken ch
 	}
 
 	next := prior
-	if next == api.StatusWaitingPermission || next == api.StatusWaitingQuestion || next == api.StatusWaitingPlanReview {
+	switch {
+	case next == api.StatusWaitingPermission ||
+		next == api.StatusWaitingQuestion ||
+		next == api.StatusWaitingPlanReview:
 		// Another prompt predates ours; leave the waiting posture intact.
-	} else if len(s.hostApprovals) > 0 || len(s.PendingPermissions) > 0 {
+	case len(s.hostApprovals) > 0 || len(s.PendingPermissions) > 0:
 		next = api.StatusWaitingPermission
-	} else if len(s.PendingQuestions) > 0 {
+	case len(s.PendingQuestions) > 0:
 		next = api.StatusWaitingQuestion
-	} else if len(s.PendingPlanReviews) > 0 {
+	case len(s.PendingPlanReviews) > 0:
 		next = api.StatusWaitingPlanReview
-	} else if turnToken == nil || turnToken != s.done {
+	case turnToken == nil || turnToken != s.done:
 		// The prompting turn ended (its teardown preserved the waiting
 		// status); settle the session back to idle.
 		next = api.StatusIdle

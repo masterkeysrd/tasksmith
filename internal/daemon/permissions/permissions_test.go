@@ -325,12 +325,12 @@ func attachTestSession(t *testing.T, mode api.PermissionMode) permissions.Sessio
 	return mgr.Attach(mode, api.Permissions{}, nil)
 }
 
-func bypassBashPlan(target string) *tools.Plan {
+func bypassBashPlan() *tools.Plan {
 	return &tools.Plan{
 		ToolName:      "bash",
 		Action:        api.ActionExec,
 		Safety:        api.SafetyUnsafe,
-		Target:        target,
+		Target:        "git commit -m x",
 		ReadOnly:      false,
 		Unsandboxed:   true,
 		BypassSandbox: true,
@@ -352,7 +352,7 @@ func sandboxedBashPlan(target string) *tools.Plan {
 }
 
 func TestMatchRuleUnsandboxedNamespace(t *testing.T) {
-	bypass := bypassBashPlan("git commit -m x")
+	bypass := bypassBashPlan()
 	sandboxed := sandboxedBashPlan("git commit -m x")
 
 	cases := []struct {
@@ -868,7 +868,7 @@ func TestSessionManagerUnsandboxedDeniesSpanNamespaces(t *testing.T) {
 	// A plain bash(git *) deny covers sandboxed, bypass, and excluded plans.
 	for _, plan := range []*tools.Plan{
 		sandboxedBashPlan("git commit -m x"),
-		bypassBashPlan("git commit -m x"),
+		bypassBashPlan(),
 		excludedBashPlan("git commit -m x"),
 	} {
 		sess := attachTestSession(t, api.ModeAuto)
@@ -892,7 +892,7 @@ func TestSessionManagerUnsandboxedDeniesSpanNamespaces(t *testing.T) {
 		t.Fatalf("AddDeny: %v", err)
 	}
 
-	if dec, _, _ := sess.Evaluate(bypassBashPlan("git commit -m x")); dec != tools.AccessDeny {
+	if dec, _, _ := sess.Evaluate(bypassBashPlan()); dec != tools.AccessDeny {
 		t.Errorf("expected bash_unsandboxed deny to cover bypass plan, got %s", dec)
 	}
 
@@ -912,7 +912,7 @@ func TestSessionManagerBypassSandboxEvaluation(t *testing.T) {
 			t.Fatalf("AddAllow: %v", err)
 		}
 
-		dec, req, err := sess.Evaluate(bypassBashPlan("git commit -m x"))
+		dec, req, err := sess.Evaluate(bypassBashPlan())
 		if err != nil {
 			t.Fatalf("Evaluate(%s): %v", mode, err)
 		}
@@ -939,7 +939,7 @@ func TestSessionManagerBypassSandboxEvaluation(t *testing.T) {
 			t.Fatalf("ApplyDecision: %v", err)
 		}
 
-		if dec, _, _ := sess.Evaluate(bypassBashPlan("git commit -m x")); dec != tools.AccessAllow {
+		if dec, _, _ := sess.Evaluate(bypassBashPlan()); dec != tools.AccessAllow {
 			t.Errorf("mode %s: expected AccessAllow after bash_unsandboxed grant, got %s", mode, dec)
 		}
 		// A sandboxed plan is unaffected by the unsandboxed grant: it keeps
@@ -959,7 +959,7 @@ func TestSessionManagerBypassSandboxEvaluation(t *testing.T) {
 
 	// Plan mode prompts for bypass plans (shares default gate, does not auto-allow).
 	sess := attachTestSession(t, api.ModePlan)
-	if dec, _, _ := sess.Evaluate(bypassBashPlan("git commit -m x")); dec != tools.AccessAsk {
+	if dec, _, _ := sess.Evaluate(bypassBashPlan()); dec != tools.AccessAsk {
 		t.Errorf("expected plan mode to ask for bypass plan without grant, got %s", dec)
 	}
 
@@ -967,7 +967,7 @@ func TestSessionManagerBypassSandboxEvaluation(t *testing.T) {
 		t.Fatalf("AddAllow: %v", err)
 	}
 
-	if dec, _, _ := sess.Evaluate(bypassBashPlan("git commit -m x")); dec != tools.AccessAllow {
+	if dec, _, _ := sess.Evaluate(bypassBashPlan()); dec != tools.AccessAllow {
 		t.Errorf("expected plan mode with bypass grant to allow, got %s", dec)
 	}
 }
@@ -1270,7 +1270,7 @@ func TestApplyDecisionUnsandboxedGrantNamespaces(t *testing.T) {
 		t.Fatalf("ApplyDecision(bypass, plain pattern): %v", err)
 	}
 
-	if dec, _, _ := sess.Evaluate(bypassBashPlan("git commit -m x")); dec != tools.AccessAllow {
+	if dec, _, _ := sess.Evaluate(bypassBashPlan()); dec != tools.AccessAllow {
 		t.Errorf("expected re-keyed bash_unsandboxed(git *) grant to approve bypass plan, got %s", dec)
 	}
 

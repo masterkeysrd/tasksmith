@@ -570,14 +570,15 @@ func (t *Task) Run(ctx context.Context) error {
 		t.exitCode = exitCode
 		t.err = fnErr
 
-		if t.canceled || (taskCtx.Err() != nil && errors.Is(fnErr, context.Canceled)) {
+		switch {
+		case t.canceled || (taskCtx.Err() != nil && errors.Is(fnErr, context.Canceled)):
 			t.status = api.TaskStatusCanceled
 			if t.err == nil {
 				t.err = context.Canceled
 			}
-		} else if fnErr != nil || exitCode != 0 {
+		case fnErr != nil || exitCode != 0:
 			t.status = api.TaskStatusFailed
-		} else {
+		default:
 			t.status = api.TaskStatusCompleted
 		}
 

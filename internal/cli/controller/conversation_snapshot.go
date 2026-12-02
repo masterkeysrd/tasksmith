@@ -116,7 +116,7 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(
 	if sess != nil && (sess.ID == "" || acc.sessionID == "" || sess.ID == acc.sessionID) && acc.pendingUser == nil &&
 		acc.pendingCommand == "" {
 		if len(sess.PendingPermissions) > 0 {
-			_ = acc.addPermissionsLocked(sess.PendingPermissions)
+			acc.addPermissionsLocked(sess.PendingPermissions)
 		}
 
 		if len(sess.PendingPlanReviews) > 0 {
@@ -167,7 +167,8 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(
 	// Pass 2: Flush in exact chronological timeline order
 	items := make([]uistate.TranscriptItem, 0, len(entries))
 	for _, entry := range entries {
-		if entry.Kind == api.TimelineKindMessage {
+		switch {
+		case entry.Kind == api.TimelineKindMessage:
 			if entry.Message != nil {
 				if h, ok := historyBySourceID[entry.Message.ID]; ok && !acc.flushedIDs[h.ID] {
 					acc.markFlushedLocked(h)
@@ -178,18 +179,18 @@ func (acc *conversationAccumulator) loadTimelineSnapshot(
 					})
 				}
 			}
-		} else if entry.Kind == api.TimelineKindPermission && entry.Permission != nil &&
-			entry.Permission.Request.ToolName == "net" && entry.Permission.Review != nil {
+		case entry.Kind == api.TimelineKindPermission && entry.Permission != nil &&
+			entry.Permission.Request.ToolName == "net" && entry.Permission.Review != nil:
 			items = append(items, uistate.TranscriptItem{
 				ID:   entry.ID,
 				Kind: uistate.TranscriptKindTimeline,
 				Data: entry,
 			})
-		} else if entry.Kind == api.TimelineKindCompacted ||
+		case entry.Kind == api.TimelineKindCompacted ||
 			entry.Kind == api.TimelineKindCacheBroken ||
 			(entry.Kind != api.TimelineKindPermission &&
 				entry.Kind != api.TimelineKindQuestion &&
-				entry.Kind != api.TimelineKindPlanReview) {
+				entry.Kind != api.TimelineKindPlanReview):
 			items = append(items, uistate.TranscriptItem{
 				ID:   entry.ID,
 				Kind: uistate.TranscriptKindTimeline,
@@ -356,7 +357,8 @@ func (acc *conversationAccumulator) SeedPermissions(requests []api.PermissionReq
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
 
-	_ = acc.addPermissionsLocked(requests)
+	acc.addPermissionsLocked(requests)
+
 	if len(acc.permissions) > 0 {
 		acc.status, acc.err = uistate.StreamWaitingPermission, nil
 	}
@@ -376,14 +378,16 @@ func (acc *conversationAccumulator) reconcilePermissions(requests []api.Permissi
 		return !slices.ContainsFunc(requests, func(req api.PermissionRequest) bool { return req.ID == existing.ID })
 	})
 
-	_ = acc.addPermissionsLocked(requests)
-	if len(acc.permissions) > 0 {
+	acc.addPermissionsLocked(requests)
+
+	switch {
+	case len(acc.permissions) > 0:
 		acc.status, acc.sessionStatus, acc.err = uistate.StreamWaitingPermission, api.StatusWaitingPermission, nil
-	} else if len(acc.questions) > 0 {
+	case len(acc.questions) > 0:
 		acc.status, acc.sessionStatus = uistate.StreamWaitingQuestion, api.StatusWaitingQuestion
-	} else if len(acc.planReviews) > 0 {
+	case len(acc.planReviews) > 0:
 		acc.status, acc.sessionStatus = uistate.StreamWaitingPlanReview, api.StatusWaitingPlanReview
-	} else if acc.status == uistate.StreamWaitingPermission {
+	case acc.status == uistate.StreamWaitingPermission:
 		acc.status, acc.sessionStatus = uistate.StreamRunning, api.StatusThinking
 	}
 	acc.publishLocked()
@@ -570,18 +574,19 @@ func (acc *conversationAccumulator) removePermission(reqID string) {
 	acc.removeSlot(permSlotID(reqID))
 
 	if len(acc.permissions) == 0 && acc.status == uistate.StreamWaitingPermission {
-		if len(acc.questions) > 0 {
+		switch {
+		case len(acc.questions) > 0:
 			acc.status, acc.sessionStatus = uistate.StreamWaitingQuestion, api.StatusWaitingQuestion
-		} else if len(acc.planReviews) > 0 {
+		case len(acc.planReviews) > 0:
 			acc.status, acc.sessionStatus = uistate.StreamWaitingPlanReview, api.StatusWaitingPlanReview
-		} else {
+		default:
 			acc.status = uistate.StreamRunning
 		}
 	}
 	acc.publishLocked()
 }
 
-func (acc *conversationAccumulator) addPermissionsLocked(requests []api.PermissionRequest) error {
+func (acc *conversationAccumulator) addPermissionsLocked(requests []api.PermissionRequest) {
 	for _, request := range requests {
 		if request.ID == "" || request.ToolCallID == "" {
 			continue
@@ -606,6 +611,4 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 			Data: request,
 		})
 	}
-
-	return nil
 }

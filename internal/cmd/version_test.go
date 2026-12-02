@@ -25,7 +25,7 @@ func TestRelativeWorkspace(t *testing.T) {
 }
 
 func TestRootVersionFlag(t *testing.T) {
-	out, _, err := execCLI(t, "", "--version")
+	out, err := execCLI(t, "--version")
 	if err != nil {
 		t.Fatalf("--version error: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestVersionCommandWithoutDaemon(t *testing.T) {
 	shortTmp := t.TempDir()
 	missingSock := shortTmp + "/none.sock"
 
-	out, _, err := execCLI(t, "", "version", "--socket", missingSock)
+	out, err := execCLI(t, "version", "--socket", missingSock)
 	if err != nil {
 		t.Fatalf("version error: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestHasActiveSessions(t *testing.T) {
 }
 
 func TestDaemonCommandsRejectSandboxFlag(t *testing.T) {
-	_, _, err := execCLI(t, "", "daemon", "serve", "--sandbox", "local")
+	_, err := execCLI(t, "daemon", "serve", "--sandbox", "local")
 	if err == nil || !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("daemon serve --sandbox error = %v, want unknown flag rejection", err)
 	}

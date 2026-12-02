@@ -55,17 +55,18 @@ func ToAPISession(sess *Session) api.Session {
 	}
 
 	activity := sess.Activity
-	if status == api.StatusWaitingPermission {
+	switch {
+	case status == api.StatusWaitingPermission:
 		activity = "Waiting for permission"
-	} else if status == api.StatusWaitingQuestion {
+	case status == api.StatusWaitingQuestion:
 		activity = "Waiting for answer"
-	} else if status == api.StatusWaitingPlanReview {
+	case status == api.StatusWaitingPlanReview:
 		activity = "Waiting for plan review"
-	} else if status == api.StatusIdle {
+	case status == api.StatusIdle:
 		activity = ""
-	} else if status == api.StatusThinking && activity == "" {
+	case status == api.StatusThinking && activity == "":
 		activity = "Thinking..."
-	} else if status == api.StatusGenerating && activity == "" {
+	case status == api.StatusGenerating && activity == "":
 		activity = "Generating"
 	}
 

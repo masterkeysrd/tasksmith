@@ -118,7 +118,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
 
-		if want := filepath.Join("/user/home/.config/tasksmith/settings"); cfg != want {
+		if want := "/user/home/.config/tasksmith/settings"; cfg != want {
 			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
 		}
 
@@ -127,7 +127,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
 
-		if want := filepath.Join("/user/home/.local/share/tasksmith/db"); data != want {
+		if want := "/user/home/.local/share/tasksmith/db"; data != want {
 			t.Errorf("SubDataDir: want %q, got %q", want, data)
 		}
 
@@ -136,7 +136,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
 
-		if want := filepath.Join("/user/home/.local/state/tasksmith/sessions"); state != want {
+		if want := "/user/home/.local/state/tasksmith/sessions"; state != want {
 			t.Errorf("SubStateDir: want %q, got %q", want, state)
 		}
 
@@ -145,7 +145,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
 
-		if want := filepath.Join("/user/home/.cache/tasksmith/http"); cache != want {
+		if want := "/user/home/.cache/tasksmith/http"; cache != want {
 			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
 		}
 
@@ -155,7 +155,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
 
-		if want := filepath.Join("/user/home/.local/state/tasksmith/run/brain.sock"); rt != want {
+		if want := "/user/home/.local/state/tasksmith/run/brain.sock"; rt != want {
 			t.Errorf("SubRuntimeDir (unset fallback): want %q, got %q", want, rt)
 		}
 	})
@@ -174,7 +174,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubConfigDir error: %v", err)
 		}
 
-		if want := filepath.Join("/custom/config/custom-app/init.toml"); cfg != want {
+		if want := "/custom/config/custom-app/init.toml"; cfg != want {
 			t.Errorf("SubConfigDir: want %q, got %q", want, cfg)
 		}
 
@@ -183,7 +183,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubDataDir error: %v", err)
 		}
 
-		if want := filepath.Join("/custom/data/custom-app/store"); data != want {
+		if want := "/custom/data/custom-app/store"; data != want {
 			t.Errorf("SubDataDir: want %q, got %q", want, data)
 		}
 
@@ -192,7 +192,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubStateDir error: %v", err)
 		}
 
-		if want := filepath.Join("/custom/state/custom-app/history"); state != want {
+		if want := "/custom/state/custom-app/history"; state != want {
 			t.Errorf("SubStateDir: want %q, got %q", want, state)
 		}
 
@@ -201,7 +201,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubCacheDir error: %v", err)
 		}
 
-		if want := filepath.Join("/custom/cache/custom-app/blobs"); cache != want {
+		if want := "/custom/cache/custom-app/blobs"; cache != want {
 			t.Errorf("SubCacheDir: want %q, got %q", want, cache)
 		}
 
@@ -210,7 +210,7 @@ func TestDirectories(t *testing.T) {
 			t.Fatalf("SubRuntimeDir error: %v", err)
 		}
 
-		if want := filepath.Join("/custom/run/user/1000/custom-app/brain.sock"); rt != want {
+		if want := "/custom/run/user/1000/custom-app/brain.sock"; rt != want {
 			t.Errorf("SubRuntimeDir (set): want %q, got %q", want, rt)
 		}
 	})
@@ -319,11 +319,8 @@ func TestConcurrentAccess(t *testing.T) {
 	testutils.SetupXDG(t, "tasksmith-race")
 
 	var wg sync.WaitGroup
-	for i := range 32 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-
+	for range 32 {
+		wg.Go(func() {
 			for j := range 50 {
 				if j%15 == 0 {
 					xdg.ClearCache()
@@ -339,7 +336,7 @@ func TestConcurrentAccess(t *testing.T) {
 				_, _ = xdg.SocketPath("brain.sock")
 				_, _ = xdg.HistoryFilePath("repl.jsonl")
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 }

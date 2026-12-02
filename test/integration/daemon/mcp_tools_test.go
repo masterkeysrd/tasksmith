@@ -69,9 +69,9 @@ func findAPITool(list []api.Tool, name string) (api.Tool, bool) {
 	return api.Tool{}, false
 }
 
-func findAPIMCPServer(list []api.MCPServer, name string) (api.MCPServer, bool) {
+func findNotesServer(list []api.MCPServer) (api.MCPServer, bool) {
 	for _, server := range list {
-		if server.Name == name {
+		if server.Name == "notes" {
 			return server, true
 		}
 	}
@@ -221,7 +221,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		t.Fatalf("ListMCPs: %v", err)
 	}
 
-	server, ok := findAPIMCPServer(list, "notes")
+	server, ok := findNotesServer(list)
 	if !ok {
 		t.Fatalf("notes missing from listing: %+v", list)
 	}
@@ -235,7 +235,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		t.Fatalf("SetMCPEnabled(false): %v", err)
 	}
 
-	if _, ok := findAPIMCPServer(list, "notes"); ok {
+	if _, ok := findNotesServer(list); ok {
 		t.Fatal("changed manifest visible before reapproval")
 	}
 	approveTestWorkspace(t, cli)
@@ -245,7 +245,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server, _ = findAPIMCPServer(list, "notes")
+	server, _ = findNotesServer(list)
 	if server.Enabled {
 		t.Error("after disable: enabled = true, want false")
 	}
@@ -270,7 +270,7 @@ func TestWorkspaceMCPsAPITogglesAndMergesDisabled(t *testing.T) {
 		t.Fatalf("ListMCPs after disable: %v", err)
 	}
 
-	if server, ok := findAPIMCPServer(list, "notes"); !ok || server.Enabled {
+	if server, ok := findNotesServer(list); !ok || server.Enabled {
 		t.Fatalf("disabled server missing or still enabled in plain listing: %+v ok=%v", server, ok)
 	}
 

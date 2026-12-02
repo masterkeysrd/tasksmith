@@ -547,7 +547,8 @@ func mcpWrapText(text string, width, indent int) []string {
 			// Start a new line when the current one has no room left for a separator,
 			// or when the word would fit on a line of its own and so should move down
 			// whole instead of being split across two lines.
-			if !empty && (room < 2 || (room-1 < len(runes) && len(runes) <= width-len(pad))) {
+			moveWholeWord := room <= len(runes) && len(runes) <= width-len(pad)
+			if !empty && (room < 2 || moveWholeWord) {
 				flush()
 			}
 
@@ -806,8 +807,7 @@ func mcpMenuFor(server api.MCPServer) []mcpMenuItem {
 		return items
 	}
 
-	switch server.Status {
-	case api.MCPStatusAuthRequired:
+	if server.Status == api.MCPStatusAuthRequired {
 		items = append(items, mcpMenuItem{Label: "Authenticate", Action: mcpMenuAuth, Key: "a"})
 		items = append(items, mcpMenuItem{Label: "Reconnect", Action: mcpMenuReconnect, Key: "r"})
 		items = append(items, mcpMenuItem{Label: "Disable server", Action: mcpMenuToggle, Key: "e"})

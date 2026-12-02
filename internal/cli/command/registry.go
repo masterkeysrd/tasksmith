@@ -148,11 +148,12 @@ func formatUsageFromArguments(prefix string, args []api.Argument) string {
 	parts := []string{prefix}
 
 	for _, a := range args {
-		if a.Required && a.Default == "" {
+		switch {
+		case a.Required && a.Default == "":
 			parts = append(parts, "<"+a.Name+">")
-		} else if a.Default != "" {
+		case a.Default != "":
 			parts = append(parts, "["+a.Name+"="+a.Default+"]")
-		} else {
+		default:
 			parts = append(parts, "["+a.Name+"]")
 		}
 	}

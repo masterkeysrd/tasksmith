@@ -11,7 +11,7 @@ func TestAuthCommandsRequireRunningDaemon(t *testing.T) {
 	shortTmp := t.TempDir()
 	missingSock := shortTmp + "/none.sock"
 
-	_, _, err := execCLI(t, "", "auth", "status", "--socket", missingSock)
+	_, err := execCLI(t, "auth", "status", "--socket", missingSock)
 	if err == nil || !strings.Contains(err.Error(), "daemon not running") {
 		t.Fatalf("auth status against a stopped daemon = %v, want the not-running error", err)
 	}

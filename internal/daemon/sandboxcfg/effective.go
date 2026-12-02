@@ -261,9 +261,7 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 		excluded = nil
 	}
 
-	allowWrite, err := m.expandUnion(
-		api.ScopeGlobal,
-		api.ScopeProject,
+	allowWrite, err := expandUnion(
 		global.Filesystem.AllowWrite,
 		project.Filesystem.AllowWrite,
 		workDir,
@@ -272,9 +270,7 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 		return Effective{}, err
 	}
 
-	userDenyWrite, err := m.expandUnion(
-		api.ScopeGlobal,
-		api.ScopeProject,
+	userDenyWrite, err := expandUnion(
 		global.Filesystem.DenyWrite,
 		project.Filesystem.DenyWrite,
 		workDir,
@@ -283,9 +279,7 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 		return Effective{}, err
 	}
 
-	userDenyRead, err := m.expandUnion(
-		api.ScopeGlobal,
-		api.ScopeProject,
+	userDenyRead, err := expandUnion(
 		global.Filesystem.DenyRead,
 		project.Filesystem.DenyRead,
 		workDir,
@@ -294,9 +288,7 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 		return Effective{}, err
 	}
 
-	userAllowRead, err := m.expandUnion(
-		api.ScopeGlobal,
-		api.ScopeProject,
+	userAllowRead, err := expandUnion(
 		global.Filesystem.AllowRead,
 		project.Filesystem.AllowRead,
 		workDir,
@@ -368,15 +360,14 @@ func (m *manager) effective(global, project api.SandboxSettings, restricted bool
 // project entry against project scope rules (anchored on workDir), then unions
 // the canonical paths. Global entries are absolute or ~/... so the anchor is
 // irrelevant to them.
-func (m *manager) expandUnion(
-	globalScope, projectScope api.PermissionScope,
+func expandUnion(
 	globalPaths, projectPaths []string,
 	workDir string,
 ) ([]string, error) {
 	var out []string
 
 	for _, p := range globalPaths {
-		resolved, err := ResolveUserPath(globalScope, p, workDir)
+		resolved, err := ResolveUserPath(api.ScopeGlobal, p, workDir)
 		if err != nil {
 			return nil, fmt.Errorf("global %w", err)
 		}
@@ -384,7 +375,7 @@ func (m *manager) expandUnion(
 	}
 
 	for _, p := range projectPaths {
-		resolved, err := ResolveUserPath(projectScope, p, workDir)
+		resolved, err := ResolveUserPath(api.ScopeProject, p, workDir)
 		if err != nil {
 			return nil, fmt.Errorf("project %w", err)
 		}

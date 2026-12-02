@@ -55,7 +55,7 @@ func (w *sandboxWatcher) Close() error {
 
 // Watch monitors the directory at path (relative to WorkDir) for filesystem changes.
 func (f *sandboxFS) Watch(ctx context.Context, path string, opts WatchOptions) (Watcher, error) {
-	if err := f.checkPreconditions(ctx, false); err != nil {
+	if err := f.checkPreconditions(ctx); err != nil {
 		return nil, err
 	}
 

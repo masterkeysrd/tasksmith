@@ -1591,15 +1591,15 @@ func TestDraftFirstMessagePreservesPendingUser(t *testing.T) {
 	}
 }
 
-func runningSubagent(id, agent string) api.Session {
+func runningSubagent() api.Session {
 	return api.Session{
-		ID:        id,
+		ID:        "sub-1",
 		ParentID:  "sess-1",
 		Title:     "/commit",
 		Status:    api.StatusThinking,
 		Activity:  "Staging changes",
 		CreatedAt: time.Now(),
-		Config:    api.SessionConfig{Agent: agent},
+		Config:    api.SessionConfig{Agent: "main"},
 	}
 }
 
@@ -1611,7 +1611,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 
 	// A delegated command starts a child session and never starts a turn on this
 	// one, so the spinner must report the delegation rather than local thinking.
-	acc.applyEvent(childUpdated(runningSubagent("sub-1", "main")))
+	acc.applyEvent(childUpdated(runningSubagent()))
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
@@ -1621,7 +1621,7 @@ func TestConversationDelegatedWhileWaitingOnSubagent(t *testing.T) {
 
 	// Once the last child settles, the delegation label must go away even though
 	// the parent still has a turn in flight to report the result.
-	idle := runningSubagent("sub-1", "main")
+	idle := runningSubagent()
 	idle.Status = api.StatusIdle
 	idle.Activity = ""
 	acc.applyEvent(childUpdated(idle))
@@ -1648,7 +1648,7 @@ func TestRefreshSubagentStateClearsDelegated(t *testing.T) {
 	uiStore := testStore(t)
 
 	uiStore.conversation.setSessionID("sess-1")
-	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent("sub-1", "main")))
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent()))
 	uiStore.conversation.addPendingUser("cmd-msg-1", "/commit")
 
 	if st := uiStore.FlushStreamSnapshot(); !st.Delegated {
@@ -1725,7 +1725,7 @@ func TestConversationParentTurnClearsDelegated(t *testing.T) {
 	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
 
-	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent("sub-1", "main")))
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent()))
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
 	if st := uiStore.FlushStreamSnapshot(); !st.Delegated {
@@ -1754,7 +1754,7 @@ func TestConversationDelegatedEchoDoesNotMarkParentTurn(t *testing.T) {
 	acc.setSessionID("sess-1")
 
 	acc.addPendingUser("cmd-msg-1", "/commit")
-	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent("sub-1", "main")))
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent()))
 
 	// The daemon records the invocation on the parent timeline before the child
 	// starts, so echoing it back must not be read as the parent doing work.
@@ -1811,7 +1811,7 @@ func TestConversationResumeHistoryDoesNotMarkParentTurn(t *testing.T) {
 
 	// Now delegate a command the way /commit does: a child starts, and the
 	// invoking message is recorded without a parent turn.
-	acc.applyEvent(childUpdated(runningSubagent("sub-1", "main")))
+	acc.applyEvent(childUpdated(runningSubagent()))
 	acc.addPendingUser("cmd-msg-1", "/commit")
 
 	if st := uiStore.FlushStreamSnapshot(); !st.Delegated {
@@ -2060,7 +2060,7 @@ func TestLoadTimelineSnapshotRunningSnapshotIsNotDelegated(t *testing.T) {
 
 	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
-	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent("sub-1", "main")))
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent()))
 
 	acc.loadTimelineSnapshot(&api.Session{ID: "sess-1", Status: api.StatusExecuting}, snapshotTimeline(), nil)
 
@@ -2077,7 +2077,7 @@ func TestReconcileStreamStatusRunningSeedsParentTurnActive(t *testing.T) {
 
 	acc := uiStore.newConversationAccumulator()
 	acc.setSessionID("sess-1")
-	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent("sub-1", "main")))
+	uiStore.Session.Update(kites.Bind((*uistate.SessionState).UpsertSubagent, runningSubagent()))
 
 	acc.ReconcileStreamStatus(&api.Session{ID: "sess-1", Status: api.StatusExecuting})
 

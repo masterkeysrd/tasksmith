@@ -75,9 +75,13 @@ func (r *run) localCommand(text string) (bool, error) {
 
 	switch name {
 	case "help":
-		return true, r.cmdHelp()
+		r.cmdHelp()
+
+		return true, nil
 	case "exit", "quit":
-		return true, r.cmdExit()
+		r.cmdExit()
+
+		return true, nil
 	case "model":
 		return true, r.cmdModel(args)
 	case "models":
@@ -109,23 +113,19 @@ func (r *run) localCommand(text string) (bool, error) {
 	}
 }
 
-func (r *run) cmdHelp() error {
+func (r *run) cmdHelp() {
 	out := "exec local commands: " + strings.Join(localCommands, ", ") +
 		"\nanything else (/name, !cmd, /mcp:<server>:<prompt>) runs on the daemon."
 	r.reportCommand("/help", out, nil)
-
-	return nil
 }
 
 // cmdExit ends the run: in a bidirectional session pending work drains first;
 // in one-shot mode the loop settles with the current status.
-func (r *run) cmdExit() error {
+func (r *run) cmdExit() {
 	select {
 	case r.quit <- struct{}{}:
 	default:
 	}
-
-	return nil
 }
 
 // cmdModel shows or sets the session model, delegating ID and @alias resolution

@@ -39,19 +39,20 @@ func Compile(pattern string) (*Glob, error) {
 	sb.WriteString("^")
 	i := 0
 	for i < len(norm) {
-		if strings.HasPrefix(norm[i:], "**/") {
+		switch {
+		case strings.HasPrefix(norm[i:], "**/"):
 			sb.WriteString("(?:.*/)?")
 			i += 3
-		} else if strings.HasPrefix(norm[i:], "**") {
+		case strings.HasPrefix(norm[i:], "**"):
 			sb.WriteString(".*")
 			i += 2
-		} else if norm[i] == '*' {
+		case norm[i] == '*':
 			sb.WriteString("[^/]*")
 			i++
-		} else if norm[i] == '?' {
+		case norm[i] == '?':
 			sb.WriteString("[^/]")
 			i++
-		} else if norm[i] == '[' {
+		case norm[i] == '[':
 			j := i + 1
 			if j < len(norm) && (norm[j] == '!' || norm[j] == '^') {
 				j++
@@ -74,7 +75,7 @@ func Compile(pattern string) (*Glob, error) {
 			}
 			sb.WriteString(class)
 			i = j + 1
-		} else {
+		default:
 			sb.WriteString(regexp.QuoteMeta(string(norm[i])))
 			i++
 		}

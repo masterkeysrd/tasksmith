@@ -189,10 +189,8 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	for i := range 16 {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+	for range 16 {
+		wg.Go(func() {
 			ch := FileChange{
 				Path:          "dir/file.txt",
 				Source:        api.SourceAgent,
@@ -209,7 +207,7 @@ func TestMemoryTrackerConcurrencyAndCloning(t *testing.T) {
 			_ = tracker.TrackedPaths()
 			_ = tracker.Changes()
 			_ = tracker.ChangesForPath("dir/file.txt")
-		}(i)
+		})
 	}
 	wg.Wait()
 

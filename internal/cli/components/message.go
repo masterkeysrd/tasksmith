@@ -189,7 +189,8 @@ func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 			switch message.Role {
 			case api.RoleUser:
 				text := part.Text.Text
-				if strings.Contains(text, "<embedded_skill") {
+				switch {
+				case strings.Contains(text, "<embedded_skill"):
 					skillName := extractEmbeddedSkillName(text)
 					cmdText := extractEmbeddedSkillCommand(text)
 					node = kitex.Box.Style(
@@ -199,13 +200,13 @@ func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 							sheet.SkillLabel,
 							kitex.Textf("[Skill: %s]", skillName)),
 					)
-				} else if len(message.Attachments) > 0 {
+				case len(message.Attachments) > 0:
 					node = uicomponents.Markdown(uicomponents.MarkdownProps{
 						Source:      text,
 						Attachments: message.Attachments,
 						Style:       sheet.UserText,
 					})
-				} else {
+				default:
 					node = kitex.Span.Style(sheet.UserText, kitex.Text(part.Text.Text))
 				}
 			case api.RoleSystem:

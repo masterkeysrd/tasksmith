@@ -33,13 +33,15 @@ func TestQuestionPermissionEvaluation(t *testing.T) {
 			ctx := context.Background()
 
 			_, registry, perms := newTestToolsRegistry(t)
-			if tc.policy {
+
+			switch {
+			case tc.policy:
 				perms.SetPolicies(&warp.Policies{Tools: &warp.ToolPolicies{Exclude: []string{"ask_question"}}})
-			} else if tc.deny {
+			case tc.deny:
 				if err := perms.AddDeny("ask_question(*)"); err != nil {
 					t.Fatal(err)
 				}
-			} else {
+			default:
 				perms.SetPolicies(&warp.Policies{Tools: &warp.ToolPolicies{Ask: []string{"ask_question"}}})
 			}
 			provider := &fakeProvider{

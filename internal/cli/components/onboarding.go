@@ -182,15 +182,16 @@ func renderTrustStep(
 }
 
 func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard func()) {
-	if state.Status.IsConfigured {
+	switch {
+	case state.Status.IsConfigured:
 		if len(state.Status.MissingCredentials) > 0 {
 			st.GoToStep(StepCredentials)
 		} else {
 			closeWizard()
 		}
-	} else if len(state.Status.GlobalProviders) > 0 {
+	case len(state.Status.GlobalProviders) > 0:
 		st.GoToStep(StepProviderSrc)
-	} else {
+	default:
 		st.GoToStep(StepProviderPick)
 	}
 }
