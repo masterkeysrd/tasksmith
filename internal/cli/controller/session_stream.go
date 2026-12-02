@@ -635,11 +635,7 @@ func waitForDaemonLockOrHealthy(ctx context.Context, c *client.Client) (*api.Hea
 	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
+	for waitCtx.Err() == nil {
 		err := sys.WaitForLockRelease(waitCtx, lockPath, 200*time.Millisecond, 50*time.Millisecond)
 		if err == nil {
 			return nil, nil
@@ -653,14 +649,18 @@ func waitForDaemonLockOrHealthy(ctx context.Context, c *client.Client) (*api.Hea
 			return h, nil
 		}
 
-		if !errors.Is(err, sys.ErrLocked) {
-			if errors.Is(ctx.Err(), context.Canceled) {
-				return nil, ctx.Err()
-			}
-
-			return nil, fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lockPath, err)
+		if !errors.Is(err, sys.ErrLocked) && !errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
 		}
 	}
+
+	err := waitCtx.Err()
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("timed out waiting for previous daemon to release %q: %w; %s",
+			lockPath, err, sys.LockRecoveryHint(lockPath))
+	}
+
+	return nil, err
 }
 
 // spawnDaemon starts a daemon through the injected starter when present,
@@ -696,15 +696,6 @@ func awaitSpawnedDaemon(
 	return client.WaitForSocketHealthy(ctx, c.SocketPath(), spawned, waitTimeout, c.Health)
 }
 
-// waitForDaemonLockRelease blocks until the lock paired with the client's socket
-// is free. A stopping daemon closes its socket long before teardown finishes
-// (workspaces, MCP children, and the lock are released last), so health failing
-// alone does not mean a respawn can acquire the lock yet. A timeout is non-fatal:
-// the spawned daemon retries lock acquisition itself for a short window.
-func waitForDaemonLockRelease(ctx context.Context, c *client.Client) {
-	_ = client.WaitForSocketLockRelease(ctx, c.SocketPath())
-}
-
 // StopDaemon gracefully stops the running Brain Daemon.
 func (s *Controller) StopDaemon(ctx context.Context) error {
 	s.daemonOps.Lock()
@@ -737,12 +728,12 @@ loop:
 	}
 
 	s.setDaemonPhase("Waiting for previous daemon to finish shutting down...")
-	waitForDaemonLockRelease(ctx, c)
+	err := client.WaitForSocketLockRelease(ctx, c.SocketPath())
 
 	s.CancelTurn()
 	s.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
 
-	return nil
+	return err
 }
 
 // RestartDaemon stops any running daemon, spawns a new background process,

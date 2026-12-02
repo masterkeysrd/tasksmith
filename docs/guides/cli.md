@@ -23,6 +23,10 @@ model in the banner before sending a prompt. Press `Enter` to send; `Shift+Enter
 built-ins. Filter by typing; arrows or `Ctrl+P`/`Ctrl+N` move, and `Tab` inserts.
 Use `/help` to browse commands without submitting one.
 
+To manage the daemon from this session, open `/daemon`. If a stop, start, or restart
+reports a lock timeout, follow the holder-verification guidance in the
+[slash-command reference](../reference/cli/slash-commands.md#daemon-browser-daemon).
+
 <a id="headless-execution--ci"></a>
 
 If you want an answer on stdout instead of the terminal UI, use the

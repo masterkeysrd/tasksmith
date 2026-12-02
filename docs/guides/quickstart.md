@@ -130,6 +130,10 @@ The clients share one local daemon. It connects to providers, runs tools, and ke
 the session journal. The CLI connects on `$XDG_RUNTIME_DIR/tasksmith/brain.sock`
 and starts a detached `tasksmith daemon serve` when needed. Closing the terminal UI
 doesn't discard your session or stop background tasks managed by the daemon.
+To stop the daemon itself, run `tasksmith daemon stop`. It waits for shutdown to release
+its lock before reporting success. If it times out, follow the recovery guidance in the
+[CLI subcommand reference](../reference/cli/flags-and-subcommands.md#subcommands).
+
 To profile a foreground daemon, start it with `tasksmith daemon serve --pprof`.
 Profiling is off by default and uses the existing Unix socket, not a TCP port.
 

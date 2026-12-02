@@ -327,6 +327,9 @@ With no `[provider]` argument, the command resolves automatically when exactly o
 
 The connected view reports Status, Version (daemon build; `unknown` for daemons that predate version reporting), PID, Uptime, Socket, and open Workspaces. When a client launches against a daemon built from a different version, the daemon is restarted automatically only when every session is confirmed idle; otherwise the REPL opens with a warning notice telling the user how to restart the daemon (`tasksmith daemon stop` or `/daemon` → `r`) when it is safe, and plain commands print the same warning to stderr. The session sandbox backend is per-session state rather than daemon state: the REPL header shows the active session's backend next to the workspace path (`· native sandbox` / `· local sandbox`), and a workspace warning appears when kernel sandboxing is unavailable on the host and new sessions fall back to `local` isolation.
 
+- `/daemon stop` requests graceful shutdown and waits for `brain.lock` to be released. The stop action has a 15-second deadline and reports a lock-release error instead of `Daemon stopped.` if the wait fails.
+- `/daemon start` and `/daemon restart` wait for the previous daemon to release its lock before spawning a replacement. If the lock-release wait times out during stop, start, or restart, the error shows the recorded PID and liveness when available. Use `lsof` to verify the holder is the intended TaskSmith daemon before terminating it; do not delete the lockfile.
+
 ## Rules Browser (`/rules`)
 
 Columns are Name, Status (`[Always]`, `[Loaded]`, or `[Standby]`), Scope (`[Workspace]`, `[Project]`, `[User]`, or `[Builtin]`), estimated tokens, and description. `[Loaded]` reflects rules injected in the current session, including `load_rule` calls.

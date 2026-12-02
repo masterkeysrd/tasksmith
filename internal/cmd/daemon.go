@@ -163,6 +163,10 @@ func runDaemonServe(cmd *cobra.Command, rootOpts *rootOptions, lockOverride stri
 		SocketPath:  sockPath,
 		LockPath:    lockPath,
 		Logger:      logger,
+		OnShutdownTimeout: func() {
+			logger.Error("daemon: shutdown timed out; forcing exit")
+			os.Exit(1)
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("initialize daemon server: %w", err)
@@ -219,7 +223,7 @@ func runDaemonStop(cmd *cobra.Command, rootOpts *rootOptions) error {
 	}
 
 	if err := client.WaitForSocketLockRelease(cmd.Context(), sockPath); err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", err)
+		return fmt.Errorf("stop daemon: %w", err)
 	}
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Daemon stopped.")
 

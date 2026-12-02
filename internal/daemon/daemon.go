@@ -81,6 +81,7 @@ type Config struct {
 	// commands or reach the endpoints a workspace's manifests declare.
 	DisableMCPAutoConnect bool
 	IdleSessionTTL        time.Duration
+	OnShutdownTimeout     func()
 	LockRetryTimeout      time.Duration
 	LockRetryInterval     time.Duration
 }
@@ -303,7 +304,8 @@ func (d *Daemon) acquireLock(ctx context.Context) (*os.File, error) {
 	lockFile, err = sys.AcquireLockWithRetry(ctx, d.cfg.LockPath, d.cfg.LockRetryTimeout, d.cfg.LockRetryInterval)
 	if err != nil {
 		if errors.Is(err, sys.ErrLocked) {
-			return nil, alreadyRunningErr(d.cfg.LockPath)
+			hint := sys.LockRecoveryHint(d.cfg.LockPath)
+			return nil, fmt.Errorf("%w: lock %q: %s", ErrAlreadyRunning, d.cfg.LockPath, hint)
 		}
 
 		return nil, err
@@ -398,6 +400,11 @@ func (d *Daemon) signalShutdown() {
 func (d *Daemon) Close(ctx context.Context) error {
 	d.signalShutdown()
 	d.closeOnce.Do(func() {
+		if d.cfg.OnShutdownTimeout != nil {
+			watchdog := time.AfterFunc(8*time.Second, d.cfg.OnShutdownTimeout)
+			defer watchdog.Stop()
+		}
+
 		start := time.Now()
 
 		d.mu.Lock()
@@ -415,7 +422,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		if ln != nil {
 			shutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			if err := d.httpServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				errs = append(errs, err)
+				errs = append(errs, err, d.httpServer.Close())
 			}
 			cancel()
 			_ = os.Remove(d.cfg.SocketPath)

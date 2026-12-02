@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
 
 func TestDaemonStatusDefaultsAndSetters(t *testing.T) {
@@ -279,6 +281,62 @@ func testStartStopRestartDaemonWithMockStarter(t *testing.T) {
 
 	if st.App.Get().DaemonStatus != uistate.DaemonConnected {
 		t.Fatalf("expected DaemonConnected after restart, got %v", st.App.Get().DaemonStatus)
+	}
+}
+
+func TestStartDaemonReportsLockRecoveryHint(t *testing.T) {
+	tests := []struct {
+		name    string
+		timeout time.Duration
+	}{
+		{name: "expired caller deadline", timeout: -time.Second},
+		{name: "caller deadline while waiting", timeout: time.Second},
+		{name: "internal wait deadline", timeout: 20 * time.Second},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				st := testStore(t)
+				socket := filepath.Join(t.TempDir(), "brain.sock")
+				lockPath := client.LockPathForSocket(socket)
+
+				held, err := sys.AcquireLock(lockPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				t.Cleanup(func() { _ = sys.ReleaseLock(held) })
+
+				rt := &mockSessionRoundTripper{
+					handler: func(req *http.Request) (*http.Response, error) {
+						if req.URL.Path == "/v1/events" {
+							<-req.Context().Done()
+
+							return nil, req.Context().Err()
+						}
+
+						return nil, errors.New("connection refused")
+					},
+				}
+
+				c, err := client.New(socket, client.WithHTTPClient(&http.Client{Transport: rt}))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				st.InitSession(t.Context(), c, InitSessionOptions{})
+
+				ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
+				defer cancel()
+
+				_, err = st.StartDaemon(ctx)
+				if !errors.Is(err, context.DeadlineExceeded) ||
+					!strings.Contains(err.Error(), sys.LockRecoveryHint(lockPath)) {
+					t.Fatalf("StartDaemon error = %v, want deadline exceeded with lock recovery hint", err)
+				}
+			})
+		})
 	}
 }
 

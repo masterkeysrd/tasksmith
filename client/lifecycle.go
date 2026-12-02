@@ -282,7 +282,12 @@ func waitForSocketLockRelease(ctx context.Context, socketPath string, status fun
 				return ctx.Err()
 			}
 
-			return fmt.Errorf("timed out waiting for previous daemon to release %q: %w", lock, err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				return fmt.Errorf("timed out waiting for previous daemon to release %q: %w; %s",
+					lock, err, sys.LockRecoveryHint(lock))
+			}
+
+			return err
 		}
 
 		if !time.Now().Before(nextUpdate) {

@@ -87,8 +87,12 @@ The daemon provides detailed diagnostics without polluting user terminal outputs
 - Session turn failures and LLM error messages are enriched with vendor diagnostics for rapid troubleshooting.
 
 ### 7. Single-Instance Lifecycle & Startup Handoff
-Exactly one daemon serves a given socket, enforced by an exclusive `flock` on a lockfile paired with the socket (default `$XDG_RUNTIME_DIR/tasksmith/brain.lock`; a custom `--socket` path gets the same base name with a `.lock` extension). The holder records its PID in the lockfile so a rejected second startup can report `already running (held by pid=…)`.
+Exactly one daemon serves a given socket. It takes an exclusive lock on `$XDG_RUNTIME_DIR/tasksmith/brain.lock` by default (fallback `~/.local/state/tasksmith/run/brain.lock`). A custom `--socket` path gets a paired lockfile with a `.lock` extension unless `--lock` overrides it. The lockfile is opened close-on-exec so child processes cannot inherit the lock. The daemon records its PID there for recovery diagnostics.
 
-Teardown closes the HTTP socket first and releases the lock last, after workspace runtimes, MCP child processes, and the database close. Clients treat health failing alone as *not yet stopped*: `daemon stop`, version-skew restarts, and REPL `/daemon` restarts wait for the lock to be released before respawning. A replacement daemon that still finds the lock held while nothing answers on the socket retries acquisition briefly (a few seconds) before failing, which makes an upgrade or restart immediately after `daemon stop` a clean handoff instead of a silent startup exit.
+Shutdown stops accepting HTTP connections first and force-closes any that remain if graceful HTTP shutdown times out. Workspace runtimes (including MCP child processes), provider connections, and authentication shut down concurrently. Queued metrics are then flushed before the database closes. The daemon holds `brain.lock` until cleanup finishes or the process exits, so a replacement cannot race the old daemon's disk writes.
+
+The standalone CLI daemon has an 8-second shutdown watchdog. If teardown stalls, it logs `daemon: shutdown timed out; forcing exit` and exits with status `1`. Process exit releases the lock, so a stuck subsystem cannot block a replacement indefinitely.
+
+An unresponsive socket does not mean shutdown is complete: stop commands wait for lock release before reporting success, and clients performing a restart wait for the handoff before spawning a replacement. A new daemon that still finds the lock held and the socket unresponsive retries briefly before reporting the recorded PID and its liveness, if available.
 
 Client-side spawn waits are bounded (with a short startup timeout, plus early detection when the spawned child process exits before serving), and a detached daemon's stderr is captured in the daemon log directory so failed startups leave a diagnosable trace instead of vanishing.

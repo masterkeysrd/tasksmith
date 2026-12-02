@@ -43,7 +43,7 @@ func tryLock(lockPath string) (*os.File, error) {
 		return nil, fmt.Errorf("sys: create lock directory: %w", err)
 	}
 
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("sys: open lock file %q: %w", lockPath, err)
 	}
@@ -150,6 +150,27 @@ func LockHolderPID(lockPath string) (int, bool) {
 	}
 
 	return pid, true
+}
+
+func LockRecoveryHint(lockPath string) string {
+	const inspect = "inspect the lock with lsof and verify the holder is the intended TaskSmith daemon " +
+		"before terminating it; do not delete the lockfile"
+
+	pid, ok := LockHolderPID(lockPath)
+	if !ok {
+		return "no valid recorded PID; " + inspect
+	}
+
+	state := "has unknown status"
+
+	switch err := syscall.Kill(pid, 0); {
+	case err == nil, errors.Is(err, syscall.EPERM):
+		state = "is alive"
+	case errors.Is(err, syscall.ESRCH):
+		state = "no longer exists"
+	}
+
+	return fmt.Sprintf("recorded pid=%d %s; %s", pid, state, inspect)
 }
 
 // WaitForLockRelease blocks until the lock at lockPath is free, timeout elapses,

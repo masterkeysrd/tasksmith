@@ -32,7 +32,7 @@ func UseDaemonAction(socket string) wind.MutationResult[string] {
 	runAction := func(ctx context.Context, action string) (*api.HealthResponse, error) {
 		timeout := 10 * time.Second
 		if action == "stop" {
-			timeout = 5 * time.Second
+			timeout = 15 * time.Second
 		}
 
 		// Detach unmount cancellation so closing /daemon mid-restart never aborts

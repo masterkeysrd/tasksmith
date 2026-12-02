@@ -2,16 +2,21 @@ package command
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -131,6 +136,79 @@ func TestDaemonSubcommands(t *testing.T) {
 	if !waitFor(t, func() bool { return len(st.Transcript.Get().Items) > 0 }) {
 		t.Fatal("expected transcript item after /daemon stop")
 	}
+}
+
+func TestDaemonStopReportsLockReleaseTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := testStore(t)
+		socket := filepath.Join(t.TempDir(), "brain.sock")
+		lockPath := client.LockPathForSocket(socket)
+
+		held, err := sys.AcquireLock(lockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = sys.ReleaseLock(held) })
+
+		rt := &mockDaemonRoundTripper{
+			handler: func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/v1/events":
+					<-req.Context().Done()
+
+					return nil, req.Context().Err()
+				case "/v1/shutdown":
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{}`)),
+						Header:     make(http.Header),
+					}, nil
+				default:
+					return nil, errors.New("connection refused")
+				}
+			},
+		}
+
+		c, err := client.New(socket, client.WithHTTPClient(&http.Client{Transport: rt}))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		st.InitSession(t.Context(), c, controller.InitSessionOptions{})
+
+		if err := NewRegistry(st).Execute("/daemon stop"); err != nil {
+			t.Fatal(err)
+		}
+
+		synctest.Sleep(6 * time.Second)
+		synctest.Wait()
+
+		if items := st.Transcript.Get().Items; len(items) != 0 {
+			t.Fatalf("/daemon stop reported a result before the lock wait expired: %+v", items)
+		}
+
+		synctest.Sleep(5 * time.Second)
+		synctest.Wait()
+
+		var reportedTimeout bool
+
+		for _, item := range st.Transcript.Get().Items {
+			switch data := item.Data.(type) {
+			case state.CommandData:
+				if data.Output == "Daemon stopped." {
+					t.Fatalf("/daemon stop reported success while %q was still held", lockPath)
+				}
+			case state.ErrorData:
+				reportedTimeout = strings.Contains(data.Message, "timed out waiting for previous daemon") &&
+					strings.Contains(data.Message, sys.LockRecoveryHint(lockPath))
+			}
+		}
+
+		if !reportedTimeout {
+			t.Fatalf("/daemon stop did not report the lock-release timeout: %+v", st.Transcript.Get().Items)
+		}
+	})
 }
 
 func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
