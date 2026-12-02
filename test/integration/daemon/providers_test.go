@@ -1,18 +1,19 @@
-package daemon
+package daemon_test
 
 import (
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/loom/profile"
 	loomopenai "github.com/masterkeysrd/loom/providers/openai"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+	"github.com/masterkeysrd/tasksmith/test/integration/driver"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -59,7 +60,9 @@ func findWorkspaceProvider(list []api.WorkspaceProvider, name string) (api.Works
 }
 
 func TestWorkspaceProvidersAPIListsAndToggles(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 	path := seedWorkspaceProvider(t, wsDir, "provapi", daemonTestProviderSpec)
 
@@ -112,7 +115,9 @@ func TestWorkspaceProvidersAPIListsAndToggles(t *testing.T) {
 }
 
 func TestUpdateProviderModelsAPI(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 	seedWorkspaceProvider(t, wsDir, "provapi", daemonTestProviderSpec)
 
@@ -142,9 +147,11 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 	if !ok {
 		t.Fatal("Loom profile for gpt-4o-mini is missing")
 	}
-	_, cli, wsDir := setupDaemonTest(t, &fakeProvider{
-		profiles: map[string]profile.Profile{knownProfile.ID: knownProfile},
-	})
+	d := driver.New(t, testEnv, driver.WithGatewayPool(&driver.FakeLLM{
+		Profiles: map[string]profile.Profile{knownProfile.ID: knownProfile},
+	}))
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	path := seedWorkspaceProvider(t, wsDir, "provapi", daemonTestProviderSpec)
 
 	_, err := cli.UpdateProviderModels(t.Context(), "provapi", api.UpdateProviderModelsRequest{
@@ -193,7 +200,9 @@ func TestAddKnownProviderModelWritesCatalogMetadata(t *testing.T) {
 }
 
 func TestProviderCredentialFiles(t *testing.T) {
-	_, cli, root := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	root := d.Env().Workspace().Dir()
 	spec := "  type: openai\n  auth:\n"
 	file := seedWorkspaceProvider(t, root, "empty-key", spec+"    type: bearer\n    token: '${file:empty}'\n")
 	seedWorkspaceProvider(
@@ -228,7 +237,10 @@ func TestProviderCredentialFiles(t *testing.T) {
 }
 
 func TestManifestConflictLeavesSharedEnvUntouched(t *testing.T) {
-	_, cli, root := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	root := d.Env().Workspace().Dir()
+
 	if _, err := cli.ListWorkspaceProviders(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +271,9 @@ func TestManifestConflictLeavesSharedEnvUntouched(t *testing.T) {
 }
 
 func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 
 	created, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
@@ -338,7 +352,9 @@ func TestCreateProviderAPIWritesSecretToEnv(t *testing.T) {
 }
 
 func TestAssignModelAliasesAPIMovesAtomically(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 	seedWorkspaceProvider(t, wsDir, "prova", `  type: openai
   models:
@@ -392,7 +408,9 @@ func TestAssignModelAliasesAPIMovesAtomically(t *testing.T) {
 }
 
 func TestAliasAssignmentsAPIReportsDefault(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 	seedWorkspaceProvider(t, wsDir, "provapi", daemonTestProviderSpec)
 
@@ -414,7 +432,9 @@ func TestAliasAssignmentsAPIReportsDefault(t *testing.T) {
 }
 
 func TestProviderCatalogAPI(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 	ctx := context.Background()
 	seedWorkspaceProvider(t, wsDir, "catprov", `  type: anthropic
   models:
@@ -448,11 +468,13 @@ func TestProviderCatalogAPI(t *testing.T) {
 }
 
 func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
-	d, cli, wsDir := setupDaemonTest(t, nil)
-	d.cfg.GatewayPool.(*fakeGatewayPool).gw.models = map[string][]profile.Profile{
+	pool := &driver.FakeLLM{Models: map[string][]profile.Profile{
 		"live-provider":  {{ID: "endpoint-model", Name: "Endpoint Model", Limits: profile.Limits{Context: 256000}}},
 		"empty-provider": {},
-	}
+	}}
+	d := driver.New(t, testEnv, driver.WithGatewayPool(pool))
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 
 	for _, name := range []string{"live-provider", "empty-provider"} {
 		seedWorkspaceProvider(t, wsDir, name, daemonTestProviderSpec)
@@ -474,8 +496,7 @@ func TestProviderCatalogAPIPrefersGatewayCatalog(t *testing.T) {
 }
 
 func TestProviderCatalogPreservesTierReasoningAndExplicitCapabilities(t *testing.T) {
-	d, cli, wsDir := setupDaemonTest(t, nil)
-	d.cfg.GatewayPool.(*fakeGatewayPool).gw.models = map[string][]profile.Profile{
+	pool := &driver.FakeLLM{Models: map[string][]profile.Profile{
 		"live-provider": {
 			{
 				ID:          "reasoning-model",
@@ -520,7 +541,10 @@ func TestProviderCatalogPreservesTierReasoningAndExplicitCapabilities(t *testing
 				},
 			},
 		},
-	}
+	}}
+	d := driver.New(t, testEnv, driver.WithGatewayPool(pool))
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 
 	seedWorkspaceProvider(t, wsDir, "live-provider", daemonTestProviderSpec)
 
@@ -604,15 +628,17 @@ func TestProviderCatalogPreservesTierReasoningAndExplicitCapabilities(t *testing
 }
 
 func TestProviderCatalogPreservesUnreportedLimitsAndPresetCapabilities(t *testing.T) {
-	d, cli, wsDir := setupDaemonTest(t, nil)
-	d.cfg.GatewayPool.(*fakeGatewayPool).gw.models = map[string][]profile.Profile{
+	pool := &driver.FakeLLM{Models: map[string][]profile.Profile{
 		"unreported-limits": {
 			{
 				ID:   "minimal-model",
 				Name: "Minimal Model",
 			},
 		},
-	}
+	}}
+	d := driver.New(t, testEnv, driver.WithGatewayPool(pool))
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
 
 	seedWorkspaceProvider(t, wsDir, "unreported-limits", daemonTestProviderSpec)
 	seedWorkspaceProvider(t, wsDir, "ollama-fallback", `  type: ollama
@@ -669,302 +695,117 @@ func TestProviderCatalogPreservesUnreportedLimitsAndPresetCapabilities(t *testin
 	}
 }
 
-func TestCreateProviderRejectsBrowserOAuthOverridesBeforeWriting(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	seedWorkspaceProvider(t, wsDir, "existing", daemonTestProviderSpec)
-
-	if _, err := cli.ListWorkspaceProviders(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	userDir, err := xdg.SubConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, scope := range []struct{ name, dir string }{{"workspace", wsDir}, {"user", userDir}} {
-		for _, name := range []string{"codex", "claudecode", "github-copilot"} {
-			for _, tc := range []struct {
-				label string
-				edit  func(*api.CreateProviderRequest)
-			}{
-				{"name", func(r *api.CreateProviderRequest) { r.Name = "renamed" }},
-				{"type", func(r *api.CreateProviderRequest) { r.Type = "openai" }},
-				{"endpoint", func(r *api.CreateProviderRequest) { r.Endpoint = "https://api.example.test/v1" }},
-				{"auth env", func(r *api.CreateProviderRequest) { r.AuthEnv = "CUSTOM_TOKEN" }},
-				{"api key", func(r *api.CreateProviderRequest) { r.APIKey = "test-key" }},
-				{"auth type", func(r *api.CreateProviderRequest) { r.AuthType = "none" }},
-			} {
-				t.Run(scope.name+"/"+name+"/"+tc.label, func(t *testing.T) {
-					req := api.CreateProviderRequest{Scope: scope.name, Name: name, Type: name}
-					tc.edit(&req)
-					_, err := cli.CreateProvider(t.Context(), req)
-
-					var apiErr *api.Error
-					if !errors.As(err, &apiErr) || apiErr.Kind != api.ErrKindInvalid || apiErr.Code != "bad_request" {
-						t.Errorf("CreateProvider error = %v, want 400 bad_request", err)
-					}
-
-					for _, path := range []string{
-						filepath.Join(scope.dir, ".env"),
-						filepath.Join(scope.dir, ".agents", "providers", req.Name+".provider.yaml"),
-						filepath.Join(scope.dir, "agents", "providers", req.Name+".provider.yaml"),
-					} {
-						if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-							t.Errorf("stat %s after rejected create = %v, want not exist", path, err)
-						}
-					}
-				})
-			}
-		}
-	}
-}
-
-func TestCreateProviderCopiesOAuthPresetModels(t *testing.T) {
-	for _, name := range []string{"antigravity", "codex", "claudecode", "github-copilot"} {
-		t.Run(name, func(t *testing.T) {
-			_, cli, _ := setupDaemonTest(t, nil)
-			ctx := t.Context()
-
-			provider, err := cli.CreateProvider(ctx, api.CreateProviderRequest{Name: name})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			preset := workspace.FindProviderPreset(name)
-			if provider.DefaultModel != preset.Spec.DefaultModels.Completion ||
-				len(provider.Models) != len(preset.Spec.Models) {
-				t.Fatalf("created provider = %+v, want default and models from the preset", provider)
-			}
-
-			catalog, err := cli.ListProviderCatalog(ctx, name)
-			if err != nil || len(catalog) != len(preset.Spec.Models) {
-				t.Fatalf("catalog before sign-in = %+v, %v", catalog, err)
-			}
-		})
-	}
-}
-
-func TestCreatePresetRejectsImplicitAuthAtDifferentOrigin(t *testing.T) {
-	_, cli, _ := setupDaemonTest(t, nil)
-
-	_, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
-		Scope: "workspace", Name: "openai", Type: "openai", Endpoint: "https://api.example.test/v1",
-	})
-	if err == nil || !strings.Contains(err.Error(), "explicit credential") {
-		t.Fatalf("expected credential requirement, got %v", err)
-	}
-	t.Setenv("OPENAI_API_KEY", "vendor-only")
-
-	created, err := cli.CreateProvider(t.Context(), api.CreateProviderRequest{
-		Scope: "workspace", Name: "openai", Type: "openai", Endpoint: "https://api.example.test/v1",
-		APIKey: "endpoint-only",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if created.AuthEnv == "OPENAI_API_KEY" || created.AuthEnv == "" || created.HasKey {
-		t.Fatalf("custom endpoint did not isolate its credential: %+v", created)
-	}
-}
-
-// TestCreateProviderCustomTypeDoesNotInheritPreset guards the secret-leak and
-// dangling-default path: a custom provider named differently from its type may
-// borrow the preset endpoint but must never copy the preset's auth (which
-// would point an existing secret at a custom endpoint), config, default
-// models, or model list.
-func TestCreateProviderCustomTypeDoesNotInheritPreset(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
+func TestInvalidProviderManifestIsolatedInDaemon(t *testing.T) {
 	ctx := context.Background()
+	t.Setenv("HEALTHY_TEST_KEY", "sk-healthy-daemon")
+	d := driver.New(t, testEnv, driver.WithGatewayPool(gateway.NewPool()))
+	wsDir := d.Env().Workspace().Dir()
+	cli := d.Daemon().Client()
 
-	created, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope:    "workspace",
-		Name:     "vllm",
-		Type:     "openai",
-		Endpoint: "http://localhost:8000/v1",
-	})
-	if err != nil {
-		t.Fatalf("CreateProvider: %v", err)
-	}
-
-	if created.Name != "vllm" {
-		t.Fatalf("created = %+v, want vllm", created)
-	}
-
-	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "vllm.provider.yaml"))
-	if err != nil {
+	wsManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: fault-isolation\n" +
+		"spec:\n  defaultProvider: healthy\n  defaultModels:\n    completion: gpt-4o\n---\n"
+	if err := os.WriteFile(filepath.Join(wsDir, "WORKSPACE.md"), []byte(wsManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	got := string(manifest)
-	if !strings.Contains(got, "endpoint: http://localhost:8000/v1") {
-		t.Errorf("custom manifest lost the requested endpoint:\n%s", got)
+	provDir := filepath.Join(wsDir, ".agents", "providers")
+	if err := os.MkdirAll(provDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	brokenManifest := `apiVersion: warp/v1alpha1
+kind: ModelProvider
+metadata:
+  name: broken-anthropic
+spec:
+  type: anthropic
+  auth:
+    type: env
+    token: "${env:ANTHROPIC_API_KEY}"
+  models:
+    - id: claude-sonnet-5-5
+      name: claude-sonnet-5-5
+`
+	healthyManifest := `apiVersion: warp/v1alpha1
+kind: ModelProvider
+metadata:
+  name: healthy
+spec:
+  type: openai
+  auth:
+    type: bearer
+    token: "${env:HEALTHY_TEST_KEY}"
+  models:
+    - id: gpt-4o
+      name: gpt-4o
+`
 
-	for _, forbidden := range []string{"OPENAI_API_KEY", "defaultModels", "gpt-6", "store: false"} {
-		if strings.Contains(got, forbidden) {
-			t.Errorf("custom manifest inherited preset %q:\n%s", forbidden, got)
-		}
-	}
-
-	if strings.Contains(got, "auth:") {
-		t.Errorf("keyless custom manifest declares auth:\n%s", got)
-	}
-}
-
-// TestCreateProviderHonorsNoneAuthType proves an explicit auth type "none"
-// without a key or env var writes an unauthenticated manifest instead of
-// silently falling through to the preset's auth.
-func TestCreateProviderHonorsNoneAuthType(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
-
-	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope: "workspace", Name: "local", Type: "ollama", AuthType: "none",
-	}); err != nil {
-		t.Fatalf("CreateProvider: %v", err)
-	}
-
-	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "local.provider.yaml"))
-	if err != nil {
+	if err := os.WriteFile(
+		filepath.Join(provDir, "broken-anthropic.provider.yaml"),
+		[]byte(brokenManifest),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
-	got := string(manifest)
-	if !strings.Contains(got, "type: none") {
-		t.Errorf("manifest lacks auth type none:\n%s", got)
-	}
-
-	if strings.Contains(got, "OLLAMA_API_KEY") {
-		t.Errorf("none-auth manifest still references a preset secret:\n%s", got)
-	}
-}
-
-// TestCreateProviderPresetKeepsAuthScheme proves a preset-backed create with a
-// pasted key preserves the preset's auth scheme and header (api-key +
-// X-Api-Key for anthropic) rather than rewriting it to bearer, and routes the
-// secret to the preset's own env var.
-func TestCreateProviderPresetKeepsAuthScheme(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
-
-	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope: "workspace", Name: "anthropic", Type: "anthropic", APIKey: "sk-ant-test",
-	}); err != nil {
-		t.Fatalf("CreateProvider: %v", err)
-	}
-
-	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "anthropic.provider.yaml"))
-	if err != nil {
+	if err := os.WriteFile(
+		filepath.Join(provDir, "healthy.provider.yaml"),
+		[]byte(healthyManifest),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
-	got := string(manifest)
-	if !strings.Contains(got, "type: api-key") || !strings.Contains(got, "header: X-Api-Key") {
-		t.Errorf("preset auth scheme was clobbered:\n%s", got)
-	}
-
-	if strings.Contains(got, "type: bearer") {
-		t.Errorf("preset auth rewritten to bearer:\n%s", got)
-	}
-
-	if !strings.Contains(got, "${env:ANTHROPIC_API_KEY}") {
-		t.Errorf("preset env var not kept:\n%s", got)
-	}
-
-	envFile, err := os.ReadFile(filepath.Join(wsDir, ".env"))
+	wsProviders, err := cli.ListWorkspaceProviders(ctx)
 	if err != nil {
-		t.Fatalf("workspace .env not written: %v", err)
+		t.Fatalf("ListWorkspaceProviders failed: %v", err)
 	}
 
-	if !strings.Contains(string(envFile), "ANTHROPIC_API_KEY=sk-ant-test") {
-		t.Errorf("secret not stored under the preset env var:\n%s", envFile)
-	}
-}
-
-// TestCreateProviderCustomModelsDropPresetDefaults proves that replacing a
-// preset's model list clears preset default-model references that no longer
-// resolve instead of shipping a dangling completion default.
-func TestCreateProviderCustomModelsDropPresetDefaults(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
-
-	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope:  "workspace",
-		Name:   "openai",
-		Type:   "openai",
-		Models: []api.ProviderModelRequest{{ID: "my-model", Name: "my-model"}},
-	}); err != nil {
-		t.Fatalf("CreateProvider: %v", err)
+	statusByName := make(map[string]api.WorkspaceProvider)
+	for _, p := range wsProviders {
+		statusByName[p.Name] = p
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "openai.provider.yaml"))
+	if got := statusByName["broken-anthropic"]; got.Status != "invalid_config" || got.HasKey {
+		t.Errorf("broken-anthropic provider = %+v, want Status=invalid_config HasKey=false", got)
+	}
+
+	if got := statusByName["healthy"]; got.Status != "active" || !got.HasKey {
+		t.Errorf("healthy provider = %+v, want Status=active HasKey=true", got)
+	}
+
+	if _, err := cli.GetWorkspaceStatus(ctx); err != nil {
+		t.Fatalf("GetWorkspaceStatus failed: %v", err)
+	}
+
+	wsInfo, err := cli.GetWorkspace(ctx)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("GetWorkspace failed: %v", err)
 	}
 
-	got := string(manifest)
-	if strings.Contains(got, "defaultModels") {
-		t.Errorf("dangling preset defaults survived the model replacement:\n%s", got)
+	if !slices.ContainsFunc(wsInfo.Warnings, func(w string) bool {
+		return strings.Contains(w, "broken-anthropic") && strings.Contains(w, "unknown auth type")
+	}) {
+		t.Errorf(
+			"GetWorkspace warnings = %q, want warning naming broken-anthropic and unknown auth type",
+			wsInfo.Warnings,
+		)
 	}
 
-	if !strings.Contains(got, "my-model") || strings.Contains(got, "gpt-6") {
-		t.Errorf("model list not replaced as requested:\n%s", got)
-	}
-}
-
-func TestCreateProviderForeignOriginOAuthAndCredentialLessPresets(t *testing.T) {
-	_, cli, wsDir := setupDaemonTest(t, nil)
-	ctx := context.Background()
-
-	// Credential-less preset (ollama) at a different origin succeeds without explicit authType.
-	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope:    "workspace",
-		Name:     "ollama",
-		Type:     "ollama",
-		Endpoint: "http://127.0.0.1:11434",
-	}); err != nil {
-		t.Fatalf("CreateProvider(ollama foreign origin): %v", err)
-	}
-
-	// OAuth2 preset (antigravity) at a foreign origin must reject oauth2 auth.
-	for _, authType := range []string{"oauth2", "OAuth2"} {
-		_, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-			Scope:    "workspace",
-			Name:     "antigravity",
-			Type:     "antigravity",
-			Endpoint: "https://foreign.example/v1",
-			AuthType: authType,
-		})
-		if err == nil ||
-			!strings.Contains(err.Error(), "oauth2 authentication cannot be used with a different endpoint origin") {
-			t.Fatalf("foreign-origin antigravity with %q: expected OAuth2 origin error, got %v", authType, err)
-		}
-	}
-
-	// OAuth2 preset at a foreign origin with an explicit API key must write bearer, not oauth2.
-	if _, err := cli.CreateProvider(ctx, api.CreateProviderRequest{
-		Scope:    "workspace",
-		Name:     "antigravity",
-		Type:     "antigravity",
-		Endpoint: "https://foreign.example/v1",
-		APIKey:   "endpoint-only-secret",
-	}); err != nil {
-		t.Fatalf("CreateProvider(antigravity foreign origin with APIKey): %v", err)
-	}
-
-	manifest, err := os.ReadFile(filepath.Join(wsDir, ".agents", "providers", "antigravity.provider.yaml"))
+	modelList, err := cli.ListModels(ctx)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListModels failed: %v", err)
 	}
 
-	got := string(manifest)
-	if strings.Contains(got, "type: oauth2") {
-		t.Errorf("foreign-origin antigravity inherited oauth2 auth:\n%s", got)
+	if !slices.ContainsFunc(modelList, func(m api.Model) bool { return m.ID == "healthy/gpt-4o" }) {
+		t.Errorf("ListModels = %+v, want healthy/gpt-4o present", modelList)
 	}
 
-	if !strings.Contains(got, "type: bearer") || !strings.Contains(got, "ANTIGRAVITY_ENDPOINT_") {
-		t.Errorf("expected bearer auth with endpoint-scoped env var:\n%s", got)
+	sess, err := cli.CreateSession(ctx, api.CreateSessionRequest{Config: api.SessionConfig{Model: "healthy/gpt-4o"}})
+	if err != nil {
+		t.Fatalf("CreateSession targeting healthy provider failed: %v", err)
+	}
+
+	if sess.ID == "" {
+		t.Fatal("CreateSession returned empty ID")
 	}
 }

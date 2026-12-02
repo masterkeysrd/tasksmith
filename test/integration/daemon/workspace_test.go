@@ -1904,3 +1904,100 @@ spec:
 		}
 	}
 }
+
+func TestSubprojectSandboxTrustIsolation(t *testing.T) {
+	ctx := context.Background()
+	d := driver.New(t, testEnv)
+	cli := d.Daemon().Client()
+	wsDir := d.Env().Workspace().Dir()
+
+	untrustedSubDir := filepath.Join(wsDir, "packages", "untrusted")
+	if err := os.MkdirAll(untrustedSubDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(wsDir, "WORKSPACE.md"),
+		[]byte(
+			"---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: trust-iso\nspec:\n"+
+				"  projects: [\".\", \"packages/untrusted\"]\n---\n",
+		),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open the UNTRUSTED subproject FIRST to ensure it does not taint the trusted root,
+	// and trusted root does not taint the untrusted subproject.
+	subCLI := cli.WithCWD(untrustedSubDir)
+	rootCLI := cli.WithCWD(wsDir)
+
+	subWS, err := subCLI.GetWorkspace(ctx)
+	if err != nil {
+		t.Fatalf("subCLI.GetWorkspace: %v", err)
+	}
+
+	if !subWS.IsRestricted {
+		t.Fatalf("expected untrusted subproject IsRestricted=true, got false")
+	}
+
+	subSbx, err := subCLI.GetSandbox(ctx)
+	if err != nil {
+		t.Fatalf("subCLI.GetSandbox: %v", err)
+	}
+
+	if !subSbx.Restricted {
+		t.Fatalf("expected untrusted subproject Sandbox.Restricted=true, got false")
+	}
+
+	rootWS, err := rootCLI.GetWorkspace(ctx)
+	if err != nil {
+		t.Fatalf("rootCLI.GetWorkspace: %v", err)
+	}
+
+	if rootWS.IsRestricted {
+		t.Fatalf("expected trusted root IsRestricted=false even after untrusted subproject opened first")
+	}
+
+	rootSbx, err := rootCLI.GetSandbox(ctx)
+	if err != nil {
+		t.Fatalf("rootCLI.GetSandbox: %v", err)
+	}
+
+	if rootSbx.Restricted {
+		t.Fatalf("expected trusted root Sandbox.Restricted=false even after untrusted subproject opened first")
+	}
+
+	// Update sandbox settings with allowUnsandboxed=true on trusted root:
+	// trusted root keeps allowUnsandboxed=true, untrusted subproject keeps it forced false.
+	trueVal := true
+	if _, err := rootCLI.UpdateSandbox(ctx, api.UpdateSandboxRequest{
+		Scope:    api.ScopeProject,
+		Settings: api.SandboxSettings{AllowUnsandboxed: &trueVal},
+	}); err != nil {
+		t.Fatalf("rootCLI.UpdateSandbox: %v", err)
+	}
+
+	_, err = subCLI.CreateSession(ctx, api.CreateSessionRequest{Title: "untrusted-sub"})
+	if err != nil {
+		t.Fatalf("subCLI.CreateSession: %v", err)
+	}
+
+	_, err = rootCLI.CreateSession(ctx, api.CreateSessionRequest{Title: "trusted-root"})
+	if err != nil {
+		t.Fatalf("rootCLI.CreateSession: %v", err)
+	}
+
+	// Reloading root must leave root unrestricted and untrusted subproject restricted.
+	if err := rootCLI.ReloadWorkspace(ctx); err != nil {
+		t.Fatalf("rootCLI.ReloadWorkspace: %v", err)
+	}
+
+	if sbxNow, err := rootCLI.GetSandbox(ctx); err != nil || sbxNow.Restricted {
+		t.Fatalf("rootCLI.GetSandbox = (%+v, %v), want Restricted=false", sbxNow, err)
+	}
+
+	if subSbxNow, err := subCLI.GetSandbox(ctx); err != nil || !subSbxNow.Restricted {
+		t.Fatalf("subCLI.GetSandbox = (%+v, %v), want Restricted=true", subSbxNow, err)
+	}
+}
