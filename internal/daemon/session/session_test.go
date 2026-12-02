@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
+	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
@@ -629,8 +630,20 @@ func (m *stateTimeline) Append(_ context.Context, e *timeline.Entry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = time.Now().UTC()
+	}
+
+	if e.ID == "" && e.Message != nil {
+		e.ID = e.Message.GetID()
+	}
+
+	if e.ID == "" {
+		e.ID = uuid.NewString()
+	}
+
 	if e.Message != nil && e.Message.GetID() == "" {
-		e.Message.SetID(uuid.NewString())
+		e.Message.SetID(e.ID)
 	}
 
 	m.entries = append(m.entries, *e)
@@ -673,11 +686,14 @@ func (stateWorkspace) IsRestricted() bool               { return false }
 func (stateWorkspace) SubprocessEnv() map[string]string { return nil }
 func (stateWorkspace) PortablePath(path string) string  { return path }
 
-type stateSessionPermissions struct{}
+type stateSessionPermissions struct {
+	grants   api.Permissions
+	onChange func(api.Permissions) error
+}
 
 func (*stateSessionPermissions) Mode() api.PermissionMode                    { return api.ModeDefault }
 func (*stateSessionPermissions) SetMode(api.PermissionMode)                  {}
-func (*stateSessionPermissions) Permissions() api.Permissions                { return api.Permissions{} }
+func (p *stateSessionPermissions) Permissions() api.Permissions              { return p.grants.Clone() }
 func (*stateSessionPermissions) Policies() *warp.Policies                    { return nil }
 func (*stateSessionPermissions) SetPolicies(*warp.Policies)                  {}
 func (*stateSessionPermissions) AgentPolicies() *warp.Policies               { return nil }
@@ -689,7 +705,12 @@ func (*stateSessionPermissions) SetWorkspace(workspace.View)                 {}
 func (p *stateSessionPermissions) ForSubagent() permissions.SessionManager   { return p }
 func (*stateSessionPermissions) AddAllow(string) error                       { return nil }
 func (*stateSessionPermissions) AddDeny(string) error                        { return nil }
-func (*stateSessionPermissions) Clear() error                                { return nil }
+
+func (p *stateSessionPermissions) Clear() error {
+	p.grants = api.Permissions{}
+
+	return p.onChange(p.grants)
+}
 
 func (*stateSessionPermissions) ApplyDecision(*api.PermissionRequest, api.PermissionDecision) error {
 	return nil
@@ -704,38 +725,63 @@ type statePermissions struct{ permissions.Manager }
 func (statePermissions) Effective() (api.Permissions, error) { return api.Permissions{}, nil }
 
 func (statePermissions) Attach(
-	api.PermissionMode,
-	api.Permissions,
-	func(api.Permissions) error,
+	_ api.PermissionMode,
+	grants api.Permissions,
+	onChange func(api.Permissions) error,
 ) permissions.SessionManager {
-	return &stateSessionPermissions{}
+	return &stateSessionPermissions{grants: grants.Clone(), onChange: onChange}
+}
+
+func childSessionDB(t *testing.T) *sql.DB {
+	t.Helper()
+
+	db, err := sqlite.Open(t.Context(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	return db
+}
+
+func sessionConfig(t *testing.T) session.Config {
+	t.Helper()
+
+	ws := newStateWorkspace()
+
+	return session.Config{
+		Title:       "Test session",
+		Workspace:   ws,
+		WorkDir:     ws.CWD(),
+		Permissions: statePermissions{},
+		Gateway:     func() session.Gateway { return nil },
+		Logger:      log.Default(),
+		Reviewer:    &scriptedReviewer{},
+		Publisher:   discardPublisher{},
+		Session:     api.SessionConfig{Sandbox: api.SandboxLocal},
+		Timeline:    &stateTimeline{},
+		Journal:     struct{ journal.Journal }{},
+		Harness:     stateHarness{},
+		Sandbox:     stateSandbox{},
+		Tasks:       stateTasks{},
+		MediaStore:  struct{ session.MediaStore }{},
+	}
 }
 
 func stateCoordinator(t *testing.T) *testCoordinator {
 	t.Helper()
 
-	ws := newStateWorkspace()
 	gw := newFakeGateway()
 	store := stateMetadata{rows: memdb.New(func(s *session.Session) string { return s.ID })}
-	cfg := session.Config{
-		Root:        "/session",
-		Workspace:   ws,
-		Gateway:     func() session.Gateway { return gw },
-		Catalog:     quotaTestCatalog(t, ws),
-		Timeline:    &stateTimeline{},
-		Sandbox:     stateSandbox{},
-		Tasks:       stateTasks{},
-		MediaStore:  struct{ session.MediaStore }{},
-		Journal:     struct{ journal.Journal }{},
-		Harness:     stateHarness{},
-		Permissions: statePermissions{},
-		Publisher:   &testPublisher{},
-		Logger:      log.Default(),
-		OnDiscard: func(_ context.Context, id string) error {
-			store.rows.Delete(id)
+	cfg := sessionConfig(t)
+	cfg.Root = "/session"
+	cfg.Gateway = func() session.Gateway { return gw }
+	cfg.Catalog = quotaTestCatalog(t, cfg.Workspace)
+	cfg.Publisher = &testPublisher{}
+	cfg.OnDiscard = func(_ context.Context, id string) error {
+		store.rows.Delete(id)
 
-			return nil
-		},
+		return nil
 	}
 
 	mgr, err := coordinatorWithStore(cfg, store)

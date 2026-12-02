@@ -49,7 +49,7 @@ func testCatalog(t *testing.T, ws workspace.View, entries ...warp.ProviderModel)
 }
 
 func TestResolveConfigRejectsNonCompletionModel(t *testing.T) {
-	ws := sessionConfig(t).Workspace
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws,
 		warp.ProviderModel{ID: "chat-model"},
@@ -80,7 +80,7 @@ func TestResolveConfigRejectsNonCompletionModel(t *testing.T) {
 }
 
 func TestResolveConfigKeepsUnreportedCompletionCapability(t *testing.T) {
-	ws := sessionConfig(t).Workspace
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws, warp.ProviderModel{ID: "silent-model"})
 
@@ -92,7 +92,7 @@ func TestResolveConfigKeepsUnreportedCompletionCapability(t *testing.T) {
 
 func TestPreviewRejectsNonCompletionModel(t *testing.T) {
 	ctx := context.Background()
-	ws := sessionConfig(t).Workspace
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(t, ws,
 		warp.ProviderModel{ID: "embed-model", Capabilities: &warp.ProviderModelCapabilities{Completion: new(false)}},
@@ -107,7 +107,7 @@ func TestPreviewRejectsNonCompletionModel(t *testing.T) {
 }
 
 func TestResolveConfigRejectsNonCompletionDefaultFromAgent(t *testing.T) {
-	ws := sessionConfig(t).Workspace
+	ws := newStateWorkspace()
 
 	catalog := testCatalog(
 		t,

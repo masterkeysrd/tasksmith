@@ -95,6 +95,9 @@ func TestSessionForkRejectsWaitingSession(t *testing.T) {
 
 func TestForkCopiesTitleAndPermissions(t *testing.T) {
 	cfg := sessionConfig(t)
+	cfg.DB = childSessionDB(t)
+	cfg.WorkDir = t.TempDir()
+	cfg.Timeline = nil
 	cfg.Title = "Source"
 	cfg.InitialPermissions.Allow = []string{"bash:git status"}
 	s := openSession(t, cfg)
@@ -112,6 +115,10 @@ func TestForkCopiesTitleAndPermissions(t *testing.T) {
 
 		if err := child.PermManager.Clear(); err != nil {
 			t.Fatal(err)
+		}
+
+		if len(child.Permissions.Allow) != 0 {
+			t.Fatalf("cleared fork grants = %v", child.Permissions.Allow)
 		}
 
 		if !slices.Equal(s.Permissions.Allow, []string{"bash:git status"}) {

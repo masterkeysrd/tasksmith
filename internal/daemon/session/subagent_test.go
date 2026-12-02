@@ -126,11 +126,17 @@ func modelParent(t *testing.T, ws workspace.View, cat *models.Catalog, model str
 	t.Helper()
 
 	cfg := sessionConfig(t)
+	cfg.DB = childSessionDB(t)
+	cfg.WorkDir = t.TempDir()
 	cfg.Workspace = ws
 	cfg.Catalog = func() session.ModelCatalog { return cat }
 	cfg.Session.Model = model
 	cfg.Gateway = func() session.Gateway { return childGateway{} }
-	cfg.Harness = scriptedHarness{}
+	cfg.Harness = scriptedHarness{
+		stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+			return func(func(any, error) bool) {}
+		},
+	}
 
 	return openSession(t, cfg)
 }
@@ -194,7 +200,7 @@ func modelWorkspace(t *testing.T, providers map[string][]warp.ProviderModel) (ca
 		}
 		reg.Set(prov.QualifiedName(), prov)
 	}
-	base := sessionConfig(t).Workspace
+	base := newStateWorkspace()
 	ws := catalogWorkspace{View: base, catalog: workspace.NewCatalog(reg, base.RootDir(), base.CWD())}
 
 	cat, err := models.Build(ws.Catalog(), nil)
