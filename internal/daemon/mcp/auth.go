@@ -1024,6 +1024,7 @@ type callbackReceiver struct {
 	codes      chan callbackResult
 	url        string
 	started    bool
+	accepted   bool
 	closed     bool
 }
 
@@ -1058,25 +1059,29 @@ func (r *callbackReceiver) start() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, req *http.Request) {
 		query := req.URL.Query()
-		if failure := query.Get("error"); failure != "" {
-			select {
-			case r.codes <- callbackResult{err: requireAuth(fmt.Errorf("authorization was rejected: %s", failure))}:
-			default:
-			}
+		result := callbackResult{code: query.Get("code"), state: query.Get("state"), iss: query.Get("iss")}
+
+		failure := query.Get("error")
+		if failure != "" {
+			result.err = requireAuth(fmt.Errorf("authorization was rejected: %s", failure))
+		}
+
+		if err := r.accept(result); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+
+		if failure != "" {
 			writeCallbackPage(
 				w,
 				http.StatusBadRequest,
-				callbackErrorHTML(r.name(), failure, query.Get("error_description")),
+				callbackErrorHTML(r.serverName, failure, query.Get("error_description")),
 			)
 
 			return
 		}
 
-		select {
-		case r.codes <- callbackResult{code: query.Get("code"), state: query.Get("state"), iss: query.Get("iss")}:
-		default:
-		}
-		writeCallbackPage(w, http.StatusOK, callbackSuccessHTML(r.name()))
+		writeCallbackPage(w, http.StatusOK, callbackSuccessHTML(r.serverName))
 	})
 
 	r.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -1084,22 +1089,11 @@ func (r *callbackReceiver) start() error {
 	r.started = true
 	go func() {
 		if serveErr := r.server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-			select {
-			case r.codes <- callbackResult{err: serveErr}:
-			default:
-			}
+			_ = r.accept(callbackResult{err: serveErr})
 		}
 	}()
 
 	return nil
-}
-
-// name returns the server name the receiver shows on its branded pages.
-func (r *callbackReceiver) name() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return r.serverName
 }
 
 // redirectURL returns the callback URL, binding the listener if needed.
@@ -1149,20 +1143,26 @@ func (r *callbackReceiver) SubmitCallbackURL(raw string) error {
 	if err != nil {
 		return err
 	}
+
+	return r.accept(result)
+}
+
+func (r *callbackReceiver) accept(result callbackResult) error {
 	r.mu.Lock()
-	closed := r.closed
-	r.mu.Unlock()
+	defer r.mu.Unlock()
 
-	if closed {
-		return fmt.Errorf("MCP authorization for %s is no longer waiting for a callback", r.name())
+	if r.accepted {
+		return fmt.Errorf("MCP authorization for %s already received a callback", r.serverName)
 	}
 
-	select {
-	case r.codes <- result:
-		return nil
-	default:
-		return fmt.Errorf("MCP authorization for %s already received a callback", r.name())
+	if r.closed {
+		return fmt.Errorf("MCP authorization for %s is no longer waiting for a callback", r.serverName)
 	}
+
+	r.accepted = true
+	r.codes <- result
+
+	return nil
 }
 
 // parseCallbackSubmission decodes whatever the user pasted into a callback result.
@@ -1222,22 +1222,25 @@ func parseCallbackSubmission(raw string) (callbackResult, error) {
 // close stops the listener.
 func (r *callbackReceiver) close() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
 	if r.closed {
+		r.mu.Unlock()
 		return
 	}
 
 	r.closed = true
-	if r.server != nil {
+	server, listener := r.server, r.listener
+	r.mu.Unlock()
+
+	if server != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = r.server.Shutdown(shutdownCtx)
-		_ = r.server.Close()
+		_ = server.Shutdown(shutdownCtx)
+		_ = server.Close()
 	}
 
-	if r.listener != nil {
-		_ = r.listener.Close()
+	if listener != nil {
+		_ = listener.Close()
 	}
 }
 
@@ -1248,6 +1251,8 @@ type trackingHandler struct {
 	receiver *callbackReceiver
 	onURL    func(string)
 	onDone   func()
+	mu       sync.Mutex
+	failure  error
 }
 
 func (t *trackingHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
@@ -1255,22 +1260,35 @@ func (t *trackingHandler) TokenSource(ctx context.Context) (oauth2.TokenSource, 
 }
 
 func (t *trackingHandler) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.failure != nil {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+
+		return t.failure
+	}
+
 	err := t.inner.Authorize(ctx, req, resp)
+	if err != nil && strings.Contains(err.Error(), "no configured client registration methods are supported") {
+		err = requireAuth(
+			errors.New(
+				"server does not support OAuth dynamic client registration; set spec.auth.oauth.clientId " +
+					"to a pre-registered OAuth client ID or use spec.auth.type: bearer",
+			),
+		)
+	}
+
+	t.failure = err
+
 	if t.receiver != nil {
 		t.receiver.close()
 	}
 
 	if t.onDone != nil {
 		t.onDone()
-	}
-
-	if err != nil && strings.Contains(err.Error(), "no configured client registration methods are supported") {
-		return requireAuth(
-			errors.New(
-				"server does not support OAuth dynamic client registration; set spec.auth.oauth.clientId " +
-					"to a pre-registered OAuth client ID or use spec.auth.type: bearer",
-			),
-		)
 	}
 
 	return err

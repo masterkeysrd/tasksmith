@@ -1,4 +1,4 @@
-package mcp
+package mcp_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -22,15 +23,7 @@ func writeManifest(t *testing.T, name, content string) *warp.MCP {
 		t.Fatal(err)
 	}
 
-	result, err := warp.Parse(path, content)
-	if err != nil {
-		t.Fatalf("warp.Parse(%s): %v", name, err)
-	}
-
-	def, ok := result.Resource.(*warp.MCP)
-	if !ok {
-		t.Fatalf("parsed resource is %T, want *warp.MCP", result.Resource)
-	}
+	def := parsedManifest(t, path, content)
 	def.Path = path
 	def.Directory = dir
 
@@ -56,7 +49,7 @@ spec:
 func TestAllowPolicyItemRemovesExactExclude(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 
-	change, err := AllowPolicyItem(def, "tool", "delete_issue")
+	change, err := mcp.AllowPolicyItem(def, "tool", "delete_issue")
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
@@ -82,10 +75,7 @@ func TestAllowPolicyItemRemovesExactExclude(t *testing.T) {
 		t.Errorf("edited manifest must preserve comments:\n%s", updated)
 	}
 
-	reloaded, err := parseManifest(def.GetPath(), updated)
-	if err != nil {
-		t.Fatalf("re-parse edited manifest: %v", err)
-	}
+	reloaded := parsedManifest(t, def.GetPath(), updated)
 
 	if !reloaded.AllowsTool("delete_issue") {
 		t.Error("delete_issue must be allowed after the edit")
@@ -113,7 +103,7 @@ spec:
 func TestAllowPolicyItemAddsToActiveIncludeList(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsIncludeManifest)
 
-	change, err := AllowPolicyItem(def, "tool", "write_issue")
+	change, err := mcp.AllowPolicyItem(def, "tool", "write_issue")
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
@@ -127,10 +117,7 @@ func TestAllowPolicyItemAddsToActiveIncludeList(t *testing.T) {
 		t.Errorf("edited manifest must keep the existing include entry:\n%s", updated)
 	}
 
-	reloaded, err := parseManifest(def.GetPath(), updated)
-	if err != nil {
-		t.Fatalf("re-parse edited manifest: %v", err)
-	}
+	reloaded := parsedManifest(t, def.GetPath(), updated)
 
 	if !reloaded.AllowsTool("write_issue") {
 		t.Error("write_issue must be allowed after the edit")
@@ -156,7 +143,7 @@ spec:
 `
 	def := writeManifest(t, "postgres.mcp.yaml", manifest)
 
-	change, err := AllowPolicyItem(def, "tool", "write_query")
+	change, err := mcp.AllowPolicyItem(def, "tool", "write_query")
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
@@ -165,10 +152,7 @@ spec:
 		t.Errorf("change = %+v, want RemovedExclude=write_query and Included=true", change)
 	}
 
-	reloaded, err := parseManifest(def.GetPath(), readFile(t, def.GetPath()))
-	if err != nil {
-		t.Fatalf("re-parse edited manifest: %v", err)
-	}
+	reloaded := parsedManifest(t, def.GetPath(), readFile(t, def.GetPath()))
 
 	if !reloaded.AllowsTool("write_query") {
 		t.Error("write_query must be allowed after removing from exclude and adding to include")
@@ -196,8 +180,8 @@ spec:
 	def := writeManifest(t, "github.mcp.yaml", manifest)
 	before := readFile(t, def.GetPath())
 
-	_, err := AllowPolicyItem(def, "tool", "delete_issue")
-	if !errors.Is(err, ErrNoSafePolicyEdit) {
+	_, err := mcp.AllowPolicyItem(def, "tool", "delete_issue")
+	if !errors.Is(err, mcp.ErrNoSafePolicyEdit) {
 		t.Fatalf("AllowPolicyItem: got %v, want ErrNoSafePolicyEdit", err)
 	}
 
@@ -214,7 +198,7 @@ func TestAllowPolicyItemAlreadyAllowedIsUnchanged(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 	before := readFile(t, def.GetPath())
 
-	change, err := AllowPolicyItem(def, "tool", "read_issue")
+	change, err := mcp.AllowPolicyItem(def, "tool", "read_issue")
 	if err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
@@ -248,7 +232,7 @@ Read the instructions below.
 `
 	def := writeManifest(t, "docs.mcp.md", content)
 
-	if _, err := AllowPolicyItem(def, "prompt", "danger"); err != nil {
+	if _, err := mcp.AllowPolicyItem(def, "prompt", "danger"); err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
 
@@ -265,10 +249,7 @@ Read the instructions below.
 		t.Errorf("edited manifest must keep the markdown body:\n%s", updated)
 	}
 
-	reloaded, err := parseManifest(def.GetPath(), updated)
-	if err != nil {
-		t.Fatalf("re-parse edited manifest: %v", err)
-	}
+	reloaded := parsedManifest(t, def.GetPath(), updated)
 
 	if !reloaded.AllowsPrompt("danger") {
 		t.Error("danger prompt must be allowed after the edit")
@@ -279,21 +260,21 @@ func TestAllowPolicyItemRejectsReadOnlyManifests(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 
 	def.Namespace = warp.NamespaceSystem
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, mcp.ErrManifestReadOnly) {
 		t.Errorf("built-in namespace: got %v, want ErrManifestReadOnly", err)
 	}
 
 	def = writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 
 	def.Path = ""
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, mcp.ErrManifestReadOnly) {
 		t.Errorf("missing path: got %v, want ErrManifestReadOnly", err)
 	}
 
 	def = writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
 
 	def.Path = "relative/github.mcp.yaml"
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, mcp.ErrManifestReadOnly) {
 		t.Errorf("relative path: got %v, want ErrManifestReadOnly", err)
 	}
 
@@ -305,7 +286,7 @@ func TestAllowPolicyItemRejectsReadOnlyManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, mcp.ErrManifestReadOnly) {
 		t.Errorf("unsupported extension: got %v, want ErrManifestReadOnly", err)
 	}
 }
@@ -317,14 +298,14 @@ func TestAllowPolicyItemRejectsUnwritableFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(def.GetPath(), 0o644) })
 
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, ErrManifestReadOnly) {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); !errors.Is(err, mcp.ErrManifestReadOnly) {
 		t.Errorf("read-only file: got %v, want ErrManifestReadOnly", err)
 	}
 }
 
 func TestAllowPolicyItemRejectsUnknownKind(t *testing.T) {
 	def := writeManifest(t, "github.mcp.yaml", toolsExcludeManifest)
-	if _, err := AllowPolicyItem(def, "widget", "x"); err == nil {
+	if _, err := mcp.AllowPolicyItem(def, "widget", "x"); err == nil {
 		t.Fatal("expected an error for an unknown policy kind")
 	}
 }
@@ -335,7 +316,7 @@ func TestAllowPolicyItemPreservesFileMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := AllowPolicyItem(def, "tool", "delete_issue"); err != nil {
+	if _, err := mcp.AllowPolicyItem(def, "tool", "delete_issue"); err != nil {
 		t.Fatalf("AllowPolicyItem: %v", err)
 	}
 
@@ -350,21 +331,34 @@ func TestAllowPolicyItemPreservesFileMode(t *testing.T) {
 }
 
 func TestPolicySectionNames(t *testing.T) {
-	for kind, want := range map[string]string{
-		"tool":     "tools",
-		"prompt":   "prompts",
-		"resource": "resources",
-	} {
-		got, err := policySection(kind)
-		if err != nil {
-			t.Errorf("policySection(%q): %v", kind, err)
-			continue
-		}
+	for kind, section := range map[string]string{"tool": "tools", "prompt": "prompts", "resource": "resources"} {
+		def := writeManifest(
+			t,
+			"github.mcp.yaml",
+			strings.Replace(toolsExcludeManifest, "    tools:", "    "+section+":", 1),
+		)
 
-		if got != want {
-			t.Errorf("policySection(%q) = %q, want %q", kind, got, want)
+		change, err := mcp.AllowPolicyItem(def, kind, "delete_issue")
+		if err != nil || change.RemovedExclude != "delete_issue" {
+			t.Fatalf("%s: %+v, %v", kind, change, err)
 		}
 	}
+}
+
+func parsedManifest(t *testing.T, path, content string) *warp.MCP {
+	t.Helper()
+
+	result, err := warp.Parse(path, content)
+	if err != nil {
+		t.Fatalf("warp.Parse(%s): %v", path, err)
+	}
+
+	def, ok := result.Resource.(*warp.MCP)
+	if !ok {
+		t.Fatalf("parsed resource is %T, want *warp.MCP", result.Resource)
+	}
+
+	return def
 }
 
 func readFile(t *testing.T, path string) string {

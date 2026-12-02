@@ -628,7 +628,7 @@ func (m *Manager) AuthenticateMCP(ctx context.Context, name string) (api.MCPAuth
 		return api.MCPAuthResponse{}, err
 	}
 
-	if def.Spec.Auth == nil || !isOAuthScheme(def.Spec.Auth.Type) {
+	if def.Spec.Auth == nil || !strings.EqualFold(strings.TrimSpace(def.Spec.Auth.Type), authTypeOAuth2) {
 		env, _ := m.runtimeContext()
 		if instruction, ok := staticAuthInstruction(def, env); ok {
 			return api.MCPAuthResponse{}, errs.E(errs.Invalid, api.ErrCodeMCPAuthStatic, instruction)
@@ -1095,6 +1095,7 @@ func (m *Manager) attemptWithOptions(ctx context.Context, state *serverState, in
 
 	if err != nil {
 		state.status = status
+		state.authURL = ""
 		state.lastErr = err.Error()
 	}
 	state.mu.Unlock()

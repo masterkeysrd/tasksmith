@@ -1,25 +1,180 @@
-package mcp
+package mcp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/mcp"
 	"github.com/masterkeysrd/warp"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/oauth2"
 )
+
+type definition struct{ server *warp.MCP }
+
+func (d definition) MCPDefinitions() []*warp.MCP { return []*warp.MCP{d.server} }
+
+func (d definition) MCPDef(name string) (*warp.MCP, bool) {
+	return d.server, name == d.server.Metadata.Name
+}
+
+func newManager(t *testing.T, endpoint string, auth *warp.ProviderAuth) *mcp.Manager {
+	t.Helper()
+
+	def := &warp.MCP{
+		Metadata: warp.Metadata{Name: "notes"},
+		Spec: warp.MCPSpec{
+			Type:     warp.MCPTransportStreamableHTTP,
+			Endpoint: endpoint,
+			Auth:     auth,
+		},
+	}
+
+	mgr, err := mcp.New(mcp.Options{
+		Definer:     definition{server: def},
+		Credentials: mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	return mgr
+}
+
+const resourceURI = "mcp://notes/readme"
+
+func resourceHandler() http.Handler {
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "notes", Version: "1"}, nil)
+	server.AddResource(&sdkmcp.Resource{URI: resourceURI, Name: "readme"},
+		func(context.Context, *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			return &sdkmcp.ReadResourceResult{
+				Contents: []*sdkmcp.ResourceContents{{
+					URI:  resourceURI,
+					Text: "readme contents",
+				}},
+			}, nil
+		})
+
+	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
+}
+
+func TestReadMCPResourceWaitsForInitialConnection(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	openGate := sync.OnceFunc(func() { close(release) })
+	var requests atomic.Int32
+
+	handler := resourceHandler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		default:
+			if requests.Add(1) == 1 {
+				close(entered)
+			} else {
+				t.Error("another request reached the server before initial connection completed")
+			}
+
+			<-release
+		}
+
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	mgr := newManager(t, server.URL, nil)
+
+	defer openGate()
+
+	read := func(ctx context.Context) <-chan error {
+		done := make(chan error, 1)
+
+		go func() {
+			resp, err := mgr.ReadMCPResource(ctx, "notes", api.MCPResourceRequest{URI: resourceURI})
+			if err == nil && resp.Text != "readme contents" {
+				t.Errorf("resource text = %q, want readme contents", resp.Text)
+			}
+
+			done <- err
+		}()
+
+		return done
+	}
+
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	first := read(ctx)
+
+	select {
+	case <-entered:
+	case err := <-first:
+		t.Fatalf("read returned before connecting: %v", err)
+	case <-ctx.Done():
+		t.Fatal("connection did not reach server")
+	}
+
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	second := read(waitCtx)
+
+	select {
+	case err := <-second:
+		t.Fatalf("concurrent read returned before cancellation: %v", err)
+	case <-time.After(50 * time.Millisecond):
+		cancel()
+	}
+
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("concurrent read = %v, want cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("concurrent read did not honor cancellation while connection was blocked")
+	}
+
+	third := read(ctx)
+
+	select {
+	case err := <-third:
+		t.Fatalf("waiting read returned before initial connection completed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	openGate()
+
+	select {
+	case err := <-first:
+		if err != nil {
+			t.Fatalf("original read: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("original read did not finish")
+	}
+
+	select {
+	case err := <-third:
+		if err != nil {
+			t.Fatalf("waiting read: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("waiting read did not finish")
+	}
+}
 
 // testServer is a real, in-process MCP server served over streamable HTTP, so
 // tests exercise the same protocol path the daemon uses in production. It also
@@ -32,46 +187,70 @@ type testServer struct {
 }
 
 func TestCloseDrainsDiscovery(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
-		calls := 0
-		m, _, _ := newManager(t)
-		m.opts.OnDiscover = func() {
-			calls++
+	ts := newTestServer(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var calls atomic.Int32
+
+	m, err := mcp.New(mcp.Options{
+		Definer: definition{server: remoteDef("notes", ts.endpoint, nil)}, AutoConnect: true,
+		OnDiscover: func() {
+			if calls.Add(1) == 1 {
+				close(entered)
+			}
 			<-release
-		}
-		m.notifyDiscovery()
-		synctest.Wait()
-		done := make(chan struct{})
-
-		go func() { _ = m.Close(); close(done) }()
-		synctest.Wait()
-
-		select {
-		case <-done:
-			t.Fatal("Close returned with discovery in flight")
-		default:
-		}
-		m.notifyDiscovery()
-		close(release)
-		<-done
-		synctest.Wait()
-
-		if calls != 1 {
-			t.Fatalf("got %d callbacks, want 1", calls)
-		}
+		},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Sync(t.Context())
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no discovery")
+	}
+	done := make(chan struct{})
+
+	go func() { _ = m.Close(); close(done) }()
+
+	select {
+	case <-done:
+		t.Fatal("Close returned during discovery")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unblock()
+	<-done
+	m.Sync(t.Context())
+
+	if calls.Load() != 1 {
+		t.Fatalf("discovery calls: %d", calls.Load())
+	}
 }
 
 func TestCloseCancelsBackgroundConnect(t *testing.T) {
 	started := make(chan struct{})
+	signalStarted := sync.OnceFunc(func() { close(started) })
+	canceled := make(chan struct{})
+	signalCanceled := sync.OnceFunc(func() { close(canceled) })
 	release := make(chan struct{})
 
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		close(started)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Method string }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Method != "initialize" {
+			http.Error(w, "unsupported request", http.StatusNotFound)
+			return
+		}
+
+		signalStarted()
 
 		select {
 		case <-r.Context().Done():
+			signalCanceled()
 		case <-release:
 		}
 	}))
@@ -79,7 +258,7 @@ func TestCloseCancelsBackgroundConnect(t *testing.T) {
 	defer close(release)
 
 	def := remoteDef("slow", srv.URL, nil)
-	m, _, _ := newManager(t, def)
+	m, _, _ := workspaceManager(t, def)
 	m.Sync(t.Context())
 
 	select {
@@ -88,11 +267,6 @@ func TestCloseCancelsBackgroundConnect(t *testing.T) {
 		t.Fatal("connect did not start")
 	}
 
-	state := m.state(def)
-	state.mu.Lock()
-	attempt := state.inflight
-	state.mu.Unlock()
-
 	start := time.Now()
 
 	if err := m.Close(); err != nil {
@@ -100,10 +274,7 @@ func TestCloseCancelsBackgroundConnect(t *testing.T) {
 	}
 
 	select {
-	case <-attempt.done:
-		if !errors.Is(attempt.err, context.Canceled) {
-			t.Fatalf("connect returned %v, want cancellation", attempt.err)
-		}
+	case <-canceled:
 	case <-time.After(time.Second):
 		t.Fatal("connect still running after shutdown")
 	}
@@ -130,8 +301,7 @@ func TestCloseBoundsConcurrentServers(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	m, _, _ := newManager(t, remoteDef("first", srv.URL, nil), remoteDef("second", srv.URL, nil))
-	m.closeTimeout = 50 * time.Millisecond
+	m, _, _ := workspaceManager(t, remoteDef("first", srv.URL, nil), remoteDef("second", srv.URL, nil))
 	m.Sync(t.Context())
 	waitForStatus(t, m, "first", api.MCPStatusConnected)
 	waitForStatus(t, m, "second", api.MCPStatusConnected)
@@ -140,7 +310,7 @@ func TestCloseBoundsConcurrentServers(t *testing.T) {
 
 	go func() { done <- m.Close() }()
 
-	deadline := time.After(time.Second)
+	deadline := time.After(5 * time.Second)
 
 	for range 2 {
 		select {
@@ -317,18 +487,18 @@ func remoteDef(name, endpoint string, mutate func(*warp.MCP)) *warp.MCP {
 	return def
 }
 
-func newManager(t *testing.T, defs ...*warp.MCP) (*Manager, *definer, *recorder) {
+func workspaceManager(t *testing.T, defs ...*warp.MCP) (*mcp.Manager, *definer, *recorder) {
 	t.Helper()
 	d := &definer{defs: defs}
 	rec := &recorder{}
 
-	mgr, err := New(Options{
+	mgr, err := mcp.New(mcp.Options{
 		Definer:        d,
 		Syncer:         rec,
 		Env:            map[string]string{},
 		RenderOptions:  warp.MCPRenderOptions{},
 		ConnectTimeout: 15 * time.Second,
-		Credentials:    NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
+		Credentials:    mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
 		AutoConnect:    true,
 	})
 	if err != nil {
@@ -339,7 +509,7 @@ func newManager(t *testing.T, defs ...*warp.MCP) (*Manager, *definer, *recorder)
 	return mgr, d, rec
 }
 
-func waitForStatus(t *testing.T, mgr *Manager, name string, want api.MCPStatus) api.MCPServer {
+func waitForStatus(t *testing.T, mgr *mcp.Manager, name string, want api.MCPStatus) api.MCPServer {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -364,7 +534,7 @@ func TestSyncConnectsAndDiscovers(t *testing.T) {
 			Resources: &warp.ResourceFilter{Exclude: []string{"mcp://notes/.env"}},
 		}
 	})
-	mgr, _, rec := newManager(t, def)
+	mgr, _, rec := workspaceManager(t, def)
 
 	mgr.Sync(context.Background())
 	server := waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
@@ -433,6 +603,10 @@ func TestSyncConnectsAndDiscovers(t *testing.T) {
 	}
 
 	for _, tool := range last.tools {
+		if tool.Metadata.Name == "notes__echo" && tool.Spec.InputSchema["type"] != "object" {
+			t.Errorf("schema: %v", tool.Spec.InputSchema)
+		}
+
 		if !strings.HasPrefix(tool.Metadata.Name, "notes__") {
 			t.Errorf("published tool must carry the materialized name, got %q", tool.Metadata.Name)
 		}
@@ -444,7 +618,7 @@ func TestCallMCPToolAndPolicyBlock(t *testing.T) {
 	def := remoteDef("notes", ts.endpoint, func(d *warp.MCP) {
 		d.Spec.Policies = &warp.MCPPolicies{Tools: &warp.ResourceFilter{Exclude: []string{"delete_*"}}}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 	waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
 
@@ -486,7 +660,7 @@ func TestReadMCPResourceAndPrompt(t *testing.T) {
 			Resources: &warp.ResourceFilter{Exclude: []string{"mcp://notes/.env"}},
 		}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 	waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
 
@@ -518,6 +692,10 @@ func TestReadMCPResourceAndPrompt(t *testing.T) {
 		t.Fatalf("GetMCPPrompt: %v", err)
 	}
 
+	if prompt.Description != "Summarize a target" {
+		t.Errorf("description = %q", prompt.Description)
+	}
+
 	if len(prompt.Messages) != 1 || prompt.Messages[0].Role != api.RoleUser {
 		t.Errorf("prompt messages = %+v", prompt.Messages)
 	}
@@ -530,7 +708,7 @@ func TestReadMCPResourceAndPrompt(t *testing.T) {
 func TestHasAllowedMCPResources(t *testing.T) {
 	ts := newTestServer(t)
 
-	mgr, defs, _ := newManager(t)
+	mgr, defs, _ := workspaceManager(t)
 	if mgr.HasAllowedMCPResources() {
 		t.Error("a manager with no servers must not report resources")
 	}
@@ -561,7 +739,7 @@ func TestHasAllowedMCPResources(t *testing.T) {
 func TestRestartReconnectsAndReportsError(t *testing.T) {
 	ts := newTestServer(t)
 	def := remoteDef("notes", ts.endpoint, nil)
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 
 	restarted, err := mgr.RestartMCP(context.Background(), "notes")
 	if err != nil {
@@ -583,7 +761,7 @@ func TestRestartReconnectsAndReportsError(t *testing.T) {
 
 func TestUnreachableServerReportsError(t *testing.T) {
 	def := remoteDef("down", "http://127.0.0.1:1/mcp", nil)
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 
 	server := waitForStatus(t, mgr, "down", api.MCPStatusError)
@@ -591,103 +769,21 @@ func TestUnreachableServerReportsError(t *testing.T) {
 		t.Error("a failed connection must report why")
 	}
 }
-
-func TestBuildConfigTransportMapping(t *testing.T) {
-	mgr, _, _ := newManager(t)
-
-	cases := []struct {
-		transport warp.MCPTransport
-		wantSSE   bool
-	}{
-		{warp.MCPTransportHTTP, true},
-		{warp.MCPTransportStreamableHTTP, true},
-		{warp.MCPTransportSSE, false},
-	}
-	for _, tc := range cases {
-		def := remoteDef("svc", "https://example.invalid/mcp", func(d *warp.MCP) {
-			d.Spec.Type = tc.transport
-		})
-
-		cfg, provider, err := mgr.buildConfig(def, map[string]string{}, warp.MCPRenderOptions{})
-		if err != nil {
-			t.Fatalf("%s: buildConfig: %v", tc.transport, err)
-		}
-
-		if cfg.Transport != "http" {
-			t.Errorf("%s: transport = %q, want http", tc.transport, cfg.Transport)
-		}
-
-		if cfg.DisableStandaloneSSE != tc.wantSSE {
-			t.Errorf("%s: DisableStandaloneSSE = %v, want %v", tc.transport, cfg.DisableStandaloneSSE, tc.wantSSE)
-		}
-
-		if provider != nil {
-			t.Errorf("%s: unexpected OAuth provider", tc.transport)
-		}
-	}
-
-	stdio := &warp.MCP{
-		Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "local"},
-		Spec: warp.MCPSpec{
-			Type:    warp.MCPTransportStdio,
-			Command: []string{"server", "--stdio"},
-			Env:     map[string]string{"TOKEN": "$TOKEN_VALUE"},
-		},
-	}
-
-	cfg, provider, err := mgr.buildConfig(stdio, map[string]string{"TOKEN_VALUE": "secret"}, warp.MCPRenderOptions{})
-	if err != nil {
-		t.Fatalf("stdio buildConfig: %v", err)
-	}
-
-	if provider != nil {
-		t.Error("stdio must not attach an OAuth provider")
-	}
-
-	if cfg.Transport != "stdio" || cfg.Command != "server" || strings.Join(cfg.Args, " ") != "--stdio" {
-		t.Errorf("stdio config = %+v", cfg)
-	}
-
-	if cfg.Env["TOKEN"] != "secret" {
-		t.Errorf("stdio env expansion = %q, want secret", cfg.Env["TOKEN"])
-	}
-}
-
 func TestUnsupportedTransportFails(t *testing.T) {
-	mgr, _, _ := newManager(t)
-
 	def := &warp.MCP{
 		Kind: warp.KindMCP, Metadata: warp.Metadata{Name: "odd"},
 		Spec: warp.MCPSpec{Type: warp.MCPTransport("carrier-pigeon")},
 	}
-	if _, _, err := mgr.buildConfig(def, nil, warp.MCPRenderOptions{}); err == nil {
+
+	mgr, _, _ := workspaceManager(t, def)
+	if _, err := mgr.RestartMCP(t.Context(), "odd"); err == nil {
 		t.Fatal("expected an error for an unsupported transport")
-	}
-}
-
-func TestEnvironmentExpansionOnlyForReferencedNames(t *testing.T) {
-	t.Setenv("TASKSMCP_TEST_REFERENCED", "from-process")
-
-	got := expandPlaceholders("${TASKSMCP_TEST_REFERENCED}-${TASKSMCP_TEST_UNSET}", map[string]string{})
-	if !strings.Contains(got, "from-process") {
-		t.Errorf("referenced variable must fall back to the process environment, got %q", got)
-	}
-
-	if !strings.Contains(got, "${TASKSMCP_TEST_UNSET}") {
-		t.Errorf("unset variable must stay literal, got %q", got)
-	}
-
-	isolated := expandPlaceholders(
-		"${TASKSMCP_TEST_REFERENCED}",
-		map[string]string{"TASKSMCP_TEST_REFERENCED": "from-workspace"},
-	)
-	if isolated != "from-workspace" {
-		t.Errorf("workspace environment must win, got %q", isolated)
 	}
 }
 
 func TestExpandPlaceholdersEdgeCases(t *testing.T) {
 	t.Setenv("TASKSMCP_TEST_EMPTY", "")
+	t.Setenv("TASKSMCP_TEST_REFERENCED", "from-process")
 
 	cases := []struct {
 		name string
@@ -711,6 +807,18 @@ func TestExpandPlaceholdersEdgeCases(t *testing.T) {
 		{"adjacent references", "${A}${B}", map[string]string{"A": "1", "B": "2"}, "12"},
 		{"missing closing brace stays verbatim", "${TASKSMCP_TEST_UNSET", map[string]string{}, "${TASKSMCP_TEST_UNSET"},
 		{
+			"referenced variable falls back to process env and unset stays literal",
+			"${TASKSMCP_TEST_REFERENCED}-${TASKSMCP_TEST_UNSET}",
+			map[string]string{},
+			"from-process-${TASKSMCP_TEST_UNSET}",
+		},
+		{
+			"workspace env overrides process env",
+			"${TASKSMCP_TEST_REFERENCED}",
+			map[string]string{"TASKSMCP_TEST_REFERENCED": "from-workspace"},
+			"from-workspace",
+		},
+		{
 			"explicitly empty in workspace env",
 			"v=${TASKSMCP_TEST_BLANK}",
 			map[string]string{"TASKSMCP_TEST_BLANK": ""},
@@ -723,56 +831,27 @@ func TestExpandPlaceholdersEdgeCases(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := expandPlaceholders(tc.in, tc.env); got != tc.want {
+			if got := observedHeader(t, tc.in, tc.env); got != tc.want {
 				t.Errorf("expandPlaceholders(%q, %v) = %q, want %q", tc.in, tc.env, got, tc.want)
 			}
 		})
 	}
 }
 
-func TestStaticAuthHeaders(t *testing.T) {
-	t.Setenv("TASKSMCP_TEST_TOKEN", "tok-123")
-
-	def := remoteDef("svc", "https://example.invalid/mcp", func(d *warp.MCP) {
-		d.Spec.Auth = &warp.ProviderAuth{Type: "bearer", Token: "${env:TASKSMCP_TEST_TOKEN}"}
-		d.Spec.Headers = map[string]string{"X-Workspace": "${TASKSMCP_TEST_TOKEN}"}
-	})
-
-	headers, err := staticAuthHeaders(def, map[string]string{})
-	if err != nil {
-		t.Fatalf("staticAuthHeaders: %v", err)
-	}
-
-	if headers["Authorization"] != "Bearer tok-123" {
-		t.Errorf("Authorization = %q, want %q", headers["Authorization"], "Bearer tok-123")
-	}
-
-	if headers["X-Workspace"] != "tok-123" {
-		t.Errorf("custom header = %q, want the expanded credential", headers["X-Workspace"])
-	}
-
-	def.Spec.Auth = &warp.ProviderAuth{Type: "api-key", Header: "X-Api-Key", Token: "${env:TASKSMCP_TEST_TOKEN}"}
-
-	headers, err = staticAuthHeaders(def, map[string]string{})
-	if err != nil {
-		t.Fatalf("staticAuthHeaders (api-key): %v", err)
-	}
-
-	if headers["X-Api-Key"] != "tok-123" {
-		t.Errorf("X-Api-Key = %q, want tok-123", headers["X-Api-Key"])
-	}
-}
-
 func TestCredentialStorePersistsWithPrivatePermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "credentials.json")
-	store := NewCredentialStoreAt(path)
-	key := serverKey("notes", "https://mcp.example.invalid/mcp")
+	store := mcp.NewCredentialStoreAt(path)
+	key := "test-server"
 
-	if _, ok := store.Get(key); ok {
+	entry, ok := store.Get(key)
+	if ok {
 		t.Error("an empty store must not report credentials")
 	}
 
-	entry := storedServer{ClientID: "client-1", ClientSecret: "secret-1", Issuer: "https://auth.example.invalid"}
+	entry.ClientID = "client-1"
+	entry.ClientSecret = "secret-1"
+
+	entry.Issuer = "https://auth.example.invalid"
 	if err := store.Put(key, entry); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
@@ -787,7 +866,7 @@ func TestCredentialStorePersistsWithPrivatePermissions(t *testing.T) {
 	}
 
 	// A fresh store reads the same file, proving the token survived a daemon restart.
-	reloaded := NewCredentialStoreAt(path)
+	reloaded := mcp.NewCredentialStoreAt(path)
 
 	got, ok := reloaded.Get(key)
 	if !ok {
@@ -802,21 +881,8 @@ func TestCredentialStorePersistsWithPrivatePermissions(t *testing.T) {
 		t.Fatalf("Forget: %v", err)
 	}
 
-	if _, ok := NewCredentialStoreAt(path).Get(key); ok {
+	if _, ok := mcp.NewCredentialStoreAt(path).Get(key); ok {
 		t.Error("Forget must remove the stored entry")
-	}
-}
-
-func TestServerKeySeparatesEndpoints(t *testing.T) {
-	first := serverKey("notes", "https://a.example.invalid/mcp")
-
-	second := serverKey("notes", "https://b.example.invalid/mcp")
-	if first == second {
-		t.Error("different endpoints must not share credentials")
-	}
-
-	if first != serverKey("notes", "https://a.example.invalid/mcp") {
-		t.Error("the same server must resolve to a stable key")
 	}
 }
 
@@ -825,7 +891,7 @@ func TestServerKeySeparatesEndpoints(t *testing.T) {
 func TestSyncReconnectsWhenDefinitionChanges(t *testing.T) {
 	ts := newTestServer(t)
 	def := remoteDef("notes", "http://127.0.0.1:1/mcp", nil)
-	mgr, defs, rec := newManager(t, def)
+	mgr, defs, rec := workspaceManager(t, def)
 
 	mgr.Sync(context.Background())
 	waitForStatus(t, mgr, "notes", api.MCPStatusError)
@@ -843,40 +909,10 @@ func TestSyncReconnectsWhenDefinitionChanges(t *testing.T) {
 	}
 }
 
-// A reload that only changes the workspace environment must still reach the next
-// connection, since credentials and headers are expanded from it.
-func TestSetRuntimeContextFeedsHeaderExpansion(t *testing.T) {
-	def := remoteDef("svc", "https://example.invalid/mcp", func(d *warp.MCP) {
-		d.Spec.Headers = map[string]string{"X-Api-Key": "${SVC_TOKEN}"}
-	})
-	mgr, _, _ := newManager(t, def)
-
-	cfg, _, err := mgr.buildConfig(def, map[string]string{}, warp.MCPRenderOptions{})
-	if err != nil {
-		t.Fatalf("buildConfig: %v", err)
-	}
-
-	if cfg.Headers["X-Api-Key"] != "${SVC_TOKEN}" {
-		t.Errorf("unresolved header = %q", cfg.Headers["X-Api-Key"])
-	}
-
-	mgr.SetRuntimeContext(map[string]string{"SVC_TOKEN": "tok-9"}, warp.MCPRenderOptions{})
-	env, _ := mgr.runtimeContext()
-
-	cfg, _, err = mgr.buildConfig(def, env, warp.MCPRenderOptions{})
-	if err != nil {
-		t.Fatalf("buildConfig after reload: %v", err)
-	}
-
-	if cfg.Headers["X-Api-Key"] != "tok-9" {
-		t.Errorf("header after reload = %q, want tok-9", cfg.Headers["X-Api-Key"])
-	}
-}
-
 func TestSyncUnregistersRemovedServer(t *testing.T) {
 	ts := newTestServer(t)
 	def := remoteDef("notes", ts.endpoint, nil)
-	mgr, defs, rec := newManager(t, def)
+	mgr, defs, rec := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 	waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
 
@@ -919,7 +955,7 @@ func TestAllowPolicyItemReloadsWorkspace(t *testing.T) {
 	d := &definer{defs: []*warp.MCP{def}}
 	reloads := 0
 
-	mgr, err := New(Options{
+	mgr, err := mcp.New(mcp.Options{
 		Definer: d,
 		// A real reload re-reads manifests from disk, so the in-memory definition
 		// loses the exclude entry the edit just removed.
@@ -929,7 +965,7 @@ func TestAllowPolicyItemReloadsWorkspace(t *testing.T) {
 
 			return nil
 		},
-		Credentials: NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
+		Credentials: mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -963,26 +999,9 @@ func TestAllowPolicyItemReloadsWorkspace(t *testing.T) {
 		}
 	}
 }
-
-func TestPromptDescriptionAndResourceMIMEFromDiscovery(t *testing.T) {
-	ts := newTestServer(t)
-	def := remoteDef("notes", ts.endpoint, nil)
-	mgr, _, _ := newManager(t, def)
-	mgr.Sync(context.Background())
-	waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
-
-	if got := mgr.promptDescription(def, "summary"); got != "Summarize a target" {
-		t.Errorf("prompt description = %q, want %q", got, "Summarize a target")
-	}
-
-	if got := mgr.resourceMIMEType(def, "mcp://notes/readme.md"); got != "text/markdown" {
-		t.Errorf("resource mime = %q, want text/markdown", got)
-	}
-}
-
 func TestCloseRejectsFurtherUse(t *testing.T) {
 	ts := newTestServer(t)
-	mgr, _, _ := newManager(t, remoteDef("notes", ts.endpoint, nil))
+	mgr, _, _ := workspaceManager(t, remoteDef("notes", ts.endpoint, nil))
 	mgr.Sync(context.Background())
 	waitForStatus(t, mgr, "notes", api.MCPStatusConnected)
 
@@ -1004,31 +1023,6 @@ func TestCloseRejectsFurtherUse(t *testing.T) {
 		t.Errorf("Sync after Close must not reconnect, got %+v", servers)
 	}
 }
-
-func TestRawToolsCarryMaterializedNames(t *testing.T) {
-	summaries := []api.MCPToolSummary{
-		{
-			Name:        "notes__echo",
-			RawName:     "echo",
-			Description: "Echo text back",
-			InputSchema: map[string]any{"type": "object"},
-		},
-	}
-
-	raw := rawTools(summaries)
-	if len(raw) != 1 {
-		t.Fatalf("expected 1 raw tool, got %d", len(raw))
-	}
-
-	if raw[0].Metadata.Name != "notes__echo" {
-		t.Errorf("raw name = %q, want notes__echo", raw[0].Metadata.Name)
-	}
-
-	if raw[0].Spec.InputSchema["type"] != "object" {
-		t.Errorf("input schema not carried: %+v", raw[0].Spec.InputSchema)
-	}
-}
-
 func TestEffectiveAnnotationPrecedence(t *testing.T) {
 	def := remoteDef("notes", "https://example.invalid/mcp", func(d *warp.MCP) {
 		d.Spec.Annotations = &warp.ToolAnnotation{IsReadOnly: true, UserHint: "manifest default"}
@@ -1055,7 +1049,7 @@ func TestEffectiveAnnotationPrecedence(t *testing.T) {
 // It connects over SSE, the transport that carries server-to-client notifications.
 func TestListChangeNotificationResyncs(t *testing.T) {
 	ts := newTestServer(t)
-	mgr, _, rec := newManager(t, remoteDef("notes", ts.sseEndpoint, func(d *warp.MCP) {
+	mgr, _, rec := workspaceManager(t, remoteDef("notes", ts.sseEndpoint, func(d *warp.MCP) {
 		d.Spec.Type = warp.MCPTransportSSE
 	}))
 	mgr.Sync(context.Background())
@@ -1100,7 +1094,7 @@ func toolNamedPublished(tools []*warp.Tool, name string) bool {
 }
 
 // statusOf returns the current listing for one server, or nil when it is absent.
-func statusOf(mgr *Manager, name string) *api.MCPServer {
+func statusOf(mgr *mcp.Manager, name string) *api.MCPServer {
 	for _, server := range mgr.ListMCPs(context.Background()) {
 		if server.Name == name {
 			return &server
@@ -1110,64 +1104,11 @@ func statusOf(mgr *Manager, name string) *api.MCPServer {
 	return nil
 }
 
-// TestAuthorizeURLParksServerInAuthRequired verifies the callback wired into an
-// OAuth provider parks the server in auth_required with its authorization URL,
-// and that a connection failing while authorization is pending reports
-// auth_required rather than a plain error, so callers can offer the login link.
-func TestAuthorizeURLParksServerInAuthRequired(t *testing.T) {
-	def := remoteDef("secure", "https://mcp.example.invalid/mcp", func(d *warp.MCP) {
-		d.Spec.Auth = &warp.ProviderAuth{Type: "oauth2"}
-	})
-	mgr, _, _ := newManager(t, def)
-
-	cfg, provider, err := mgr.buildConfig(def, map[string]string{}, warp.MCPRenderOptions{})
-	if err != nil {
-		t.Fatalf("buildConfig: %v", err)
-	}
-
-	if provider == nil {
-		t.Fatal("an oauth2 server must attach an OAuth provider")
-	}
-
-	if cfg.Auth == nil {
-		t.Error("the OAuth provider must be handed to the transport")
-	}
-
-	if provider.events.onAuthorize == nil {
-		t.Fatal("the provider must report the authorization URL back to the manager")
-	}
-
-	provider.events.onAuthorize("https://auth.example.invalid/authorize?state=abc")
-
-	state := mgr.state(def)
-
-	status, authorizeURL := state.view()
-	if status != api.MCPStatusAuthRequired {
-		t.Errorf("status = %q, want %q", status, api.MCPStatusAuthRequired)
-	}
-
-	if authorizeURL != "https://auth.example.invalid/authorize?state=abc" {
-		t.Errorf("authURL = %q, want the pending authorization URL", authorizeURL)
-	}
-
-	if got := mgr.failureStatus(state, errors.New("connect failed")); got != api.MCPStatusAuthRequired {
-		t.Errorf("failure status with pending authorization = %q, want %q", got, api.MCPStatusAuthRequired)
-	}
-	// With no authorization pending, the same failure is a plain error.
-	state.mu.Lock()
-	state.authURL = ""
-	state.mu.Unlock()
-
-	if got := mgr.failureStatus(state, errors.New("connect failed")); got != api.MCPStatusError {
-		t.Errorf("failure status without pending authorization = %q, want %q", got, api.MCPStatusError)
-	}
-}
-
 // TestAuthenticateMCPRejectsNonOAuthServers verifies an interactive authorization
 // request for a server that does not use one fails with an explanation instead of
 // returning an empty authorization URL.
 func TestAuthenticateMCPRejectsNonOAuthServers(t *testing.T) {
-	mgr, _, _ := newManager(t, remoteDef("plain", "https://mcp.example.invalid/mcp", nil))
+	mgr, _, _ := workspaceManager(t, remoteDef("plain", "https://mcp.example.invalid/mcp", nil))
 
 	_, err := mgr.AuthenticateMCP(context.Background(), "plain")
 	if err == nil || !strings.Contains(err.Error(), "interactive authorization") {
@@ -1197,10 +1138,10 @@ func TestAllowPolicyItemOnConnectedServerWithAutoConnectAndSync(t *testing.T) {
 
 	d := &definer{defs: []*warp.MCP{def}}
 	rec := &recorder{}
-	var mgr *Manager
+	var mgr *mcp.Manager
 	var err error
 
-	mgr, err = New(Options{
+	mgr, err = mcp.New(mcp.Options{
 		Definer: d,
 		Syncer:  rec,
 		ReloadWorkspace: func(ctx context.Context) error {
@@ -1209,7 +1150,7 @@ func TestAllowPolicyItemOnConnectedServerWithAutoConnectAndSync(t *testing.T) {
 
 			return nil
 		},
-		Credentials: NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
+		Credentials: mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
 		AutoConnect: true,
 	})
 	if err != nil {
@@ -1251,7 +1192,7 @@ func TestStaticCredentialFailureReportsAuthRequired(t *testing.T) {
 	def := remoteDef("github", ts.endpoint, func(d *warp.MCP) {
 		d.Spec.Auth = &warp.ProviderAuth{Type: "bearer", Token: "${env:" + envName + "}"}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 
 	server := waitForStatus(t, mgr, "github", api.MCPStatusAuthRequired)
@@ -1270,7 +1211,7 @@ func TestAPIKeyCredentialFailureReportsAuthRequired(t *testing.T) {
 	def := remoteDef("search", ts.endpoint, func(d *warp.MCP) {
 		d.Spec.Auth = &warp.ProviderAuth{Type: "api-key", Header: "X-Api-Key", Token: "${env:" + envName + "}"}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 
 	if _, err := mgr.RestartMCP(context.Background(), "search"); err == nil {
 		t.Fatal("expected the connection to fail without a credential")
@@ -1296,7 +1237,7 @@ func TestUnauthorizedRemoteReportsAuthRequired(t *testing.T) {
 		}))
 
 		def := remoteDef("secure", srv.URL, nil)
-		mgr, _, _ := newManager(t, def)
+		mgr, _, _ := workspaceManager(t, def)
 		mgr.Sync(context.Background())
 
 		want := api.MCPStatusAuthRequired
@@ -1309,31 +1250,6 @@ func TestUnauthorizedRemoteReportsAuthRequired(t *testing.T) {
 	}
 }
 
-// TestStoredTokenRejectionReportsAuthRequired verifies a stored OAuth token the
-// server rejects counts as needing authentication rather than a broken server.
-func TestStoredTokenRejectionReportsAuthRequired(t *testing.T) {
-	def := remoteDef("secure", "https://mcp.example.invalid/mcp", func(d *warp.MCP) {
-		d.Spec.Auth = &warp.ProviderAuth{Type: "oauth2"}
-	})
-	mgr, _, _ := newManager(t, def)
-	state := mgr.state(def)
-
-	handler := &staticTokenHandler{token: &oauth2.Token{AccessToken: "expired"}}
-
-	err := handler.Authorize(
-		context.Background(),
-		httptest.NewRequest(http.MethodPost, "https://mcp.example.invalid/mcp", nil),
-		nil,
-	)
-	if err == nil {
-		t.Fatal("a rejected stored credential must fail")
-	}
-
-	if got := mgr.failureStatus(state, err); got != api.MCPStatusAuthRequired {
-		t.Errorf("failure status = %q, want %q", got, api.MCPStatusAuthRequired)
-	}
-}
-
 // TestUnexpandedPlaceholderFailureReportsAuthRequired verifies a header whose
 // variable resolves nowhere is reported as needing authentication once the
 // connection fails, while the same server connecting successfully is unaffected.
@@ -1341,28 +1257,10 @@ func TestUnexpandedPlaceholderFailureReportsAuthRequired(t *testing.T) {
 	def := remoteDef("headers", "http://127.0.0.1:1/mcp", func(d *warp.MCP) {
 		d.Spec.Headers = map[string]string{"Authorization": "Bearer ${TASKSMITH_MCP_TEST_UNSET_HEADER_VAR}"}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 	mgr.Sync(context.Background())
 
 	waitForStatus(t, mgr, "headers", api.MCPStatusAuthRequired)
-}
-
-// TestPlainConnectionFailureStaysError guards against over-classifying: a server
-// with no authentication whose endpoint is unreachable must stay an error, so the
-// user is not sent looking for a credential that would not help.
-func TestPlainConnectionFailureStaysError(t *testing.T) {
-	def := remoteDef("down", "http://127.0.0.1:1/mcp", nil)
-	mgr, _, _ := newManager(t, def)
-	state := mgr.state(def)
-
-	if got := mgr.failureStatus(
-		state,
-		errors.New(
-			`connect MCP server "down": sending "initialize": dial tcp 127.0.0.1:1: connect: connection refused`,
-		),
-	); got != api.MCPStatusError {
-		t.Errorf("failure status = %q, want %q", got, api.MCPStatusError)
-	}
 }
 
 // TestAuthenticateMCPExplainsStaticCredentials verifies asking a static-credential
@@ -1372,7 +1270,7 @@ func TestAuthenticateMCPExplainsStaticCredentials(t *testing.T) {
 	def := remoteDef("github", "https://mcp.example.invalid/mcp", func(d *warp.MCP) {
 		d.Spec.Auth = &warp.ProviderAuth{Type: "bearer", Token: "${env:GITHUB_TOKEN}"}
 	})
-	mgr, _, _ := newManager(t, def)
+	mgr, _, _ := workspaceManager(t, def)
 
 	_, err := mgr.AuthenticateMCP(context.Background(), "github")
 	if err == nil {
@@ -1403,7 +1301,7 @@ func TestAuthenticateMCPExplainsStaticCredentials(t *testing.T) {
 // authentication configured still explains that no interactive flow applies, since
 // there is no credential the manifest could be waiting on.
 func TestAuthenticateMCPFallsBackWithoutAuthConfig(t *testing.T) {
-	mgr, _, _ := newManager(t, remoteDef("plain", "https://mcp.example.invalid/mcp", nil))
+	mgr, _, _ := workspaceManager(t, remoteDef("plain", "https://mcp.example.invalid/mcp", nil))
 
 	_, err := mgr.AuthenticateMCP(context.Background(), "plain")
 	if err == nil || !strings.Contains(err.Error(), "interactive authorization") {
@@ -1438,6 +1336,11 @@ func TestStaticAuthInstructionCoversCredentialShapes(t *testing.T) {
 			want: []string{"client credentials", "CLIENT_ID"},
 		},
 		{
+			name: "client credentials without source",
+			auth: &warp.ProviderAuth{Type: "client-credentials"},
+			want: []string{"client credentials", "spec.auth.oauth.clientId", "/mcp restart github"},
+		},
+		{
 			name: "no source configured",
 			auth: &warp.ProviderAuth{Type: "bearer"},
 			want: []string{"spec.auth.token"},
@@ -1454,11 +1357,19 @@ func TestStaticAuthInstructionCoversCredentialShapes(t *testing.T) {
 				d.Spec.Auth = tc.auth
 			})
 
-			message, ok := staticAuthInstruction(def)
-			if !ok {
+			mgr, _, _ := workspaceManager(t, def)
+
+			_, err := mgr.AuthenticateMCP(t.Context(), "github")
+			if err == nil {
 				t.Fatal("expected actionable guidance")
 			}
 
+			var apiErr *errs.Error
+			if !errors.As(err, &apiErr) || apiErr.Code != api.ErrCodeMCPAuthStatic {
+				t.Fatalf("error = %T (%v), want structured %q", err, err, api.ErrCodeMCPAuthStatic)
+			}
+
+			message := apiErr.Error()
 			for _, want := range tc.want {
 				if !strings.Contains(message, want) {
 					t.Errorf("message %q must mention %q", message, want)
@@ -1466,99 +1377,406 @@ func TestStaticAuthInstructionCoversCredentialShapes(t *testing.T) {
 			}
 		})
 	}
+}
 
-	if _, ok := staticAuthInstruction(remoteDef("github", "https://x.invalid", nil)); ok {
-		t.Error("a server with no spec.auth has no credential to name")
+func TestTransportMapping(t *testing.T) {
+	cases := []struct {
+		transport warp.MCPTransport
+		wantGET   bool
+	}{
+		{transport: warp.MCPTransportHTTP, wantGET: false},
+		{transport: warp.MCPTransportStreamableHTTP, wantGET: false},
+		{transport: warp.MCPTransportSSE, wantGET: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.transport), func(t *testing.T) {
+			var sawGET atomic.Bool
+
+			handler := resourceHandler()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					sawGET.Store(true)
+				}
+
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			def := remoteDef("svc", srv.URL, func(d *warp.MCP) {
+				d.Spec.Type = tc.transport
+			})
+
+			mgr, _, _ := workspaceManager(t, def)
+			if _, err := mgr.RestartMCP(t.Context(), "svc"); err != nil {
+				t.Fatalf("%s: RestartMCP: %v", tc.transport, err)
+			}
+
+			if tc.wantGET {
+				deadline := time.Now().Add(2 * time.Second)
+				for time.Now().Before(deadline) && !sawGET.Load() {
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+
+			if sawGET.Load() != tc.wantGET {
+				t.Errorf("%s: standalone GET stream = %v, want %v", tc.transport, sawGET.Load(), tc.wantGET)
+			}
+		})
+	}
+
+	t.Run("stdio", func(t *testing.T) {
+		stdioDef := &warp.MCP{
+			APIVersion: warp.APIVersion,
+			Kind:       warp.KindMCP,
+			Metadata:   warp.Metadata{Name: "local"},
+			Namespace:  warp.NamespaceWorkspace,
+			Spec: warp.MCPSpec{
+				Type:    warp.MCPTransportStdio,
+				Command: []string{os.Args[0], "--stdio"},
+				Env: map[string]string{
+					stdioHelperEnv: "1",
+					"TOKEN":        "$TOKEN_VALUE",
+				},
+			},
+		}
+
+		mgr, _, _ := workspaceManager(t, stdioDef)
+		mgr.SetRuntimeContext(map[string]string{"TOKEN_VALUE": "secret"}, warp.MCPRenderOptions{})
+
+		server, err := mgr.RestartMCP(t.Context(), "local")
+		if err != nil {
+			t.Fatalf("stdio RestartMCP: %v", err)
+		}
+
+		if server.Transport != string(warp.MCPTransportStdio) {
+			t.Errorf("transport = %q, want stdio", server.Transport)
+		}
+
+		stream, err := mgr.CallMCPTool(t.Context(), "local", "inspect", nil)
+		if err != nil {
+			t.Fatalf("CallMCPTool: %v", err)
+		}
+
+		var gotToken, gotArgs string
+
+		for chunk, chunkErr := range stream {
+			if chunkErr != nil {
+				t.Fatalf("tool stream: %v", chunkErr)
+			}
+
+			if structured, ok := chunk.StructuredContent.(map[string]any); ok {
+				if v, ok := structured["token"].(string); ok {
+					gotToken = v
+				}
+
+				if v, ok := structured["args"].(string); ok {
+					gotArgs = v
+				}
+			}
+		}
+
+		if gotToken != "secret" {
+			t.Errorf("stdio expanded TOKEN = %q, want secret", gotToken)
+		}
+
+		if gotArgs != "--stdio" {
+			t.Errorf("stdio args = %q, want --stdio", gotArgs)
+		}
+	})
+}
+
+func TestStaticAuthHeaders(t *testing.T) {
+	t.Setenv("TASKSMCP_TEST_TOKEN", "tok-123")
+
+	var mu sync.Mutex
+	var lastHeaders http.Header
+
+	handler := resourceHandler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		lastHeaders = r.Header.Clone()
+		mu.Unlock()
+
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	def := remoteDef("svc", srv.URL, func(d *warp.MCP) {
+		d.Spec.Auth = &warp.ProviderAuth{Type: "bearer", Token: "${env:TASKSMCP_TEST_TOKEN}"}
+		d.Spec.Headers = map[string]string{"X-Workspace": "${TASKSMCP_TEST_TOKEN}"}
+	})
+
+	mgr, defs, _ := workspaceManager(t, def)
+	if _, err := mgr.RestartMCP(t.Context(), "svc"); err != nil {
+		t.Fatalf("bearer RestartMCP: %v", err)
+	}
+
+	mu.Lock()
+	gotAuth := lastHeaders.Get("Authorization")
+	gotCustom := lastHeaders.Get("X-Workspace")
+	mu.Unlock()
+
+	if gotAuth != "Bearer tok-123" {
+		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer tok-123")
+	}
+
+	if gotCustom != "tok-123" {
+		t.Errorf("X-Workspace = %q, want tok-123", gotCustom)
+	}
+
+	defs.defs = []*warp.MCP{
+		remoteDef("svc", srv.URL, func(d *warp.MCP) {
+			d.Spec.Auth = &warp.ProviderAuth{
+				Type:   "api-key",
+				Header: "X-Api-Key",
+				Token:  "${env:TASKSMCP_TEST_TOKEN}",
+			}
+		}),
+	}
+
+	if _, err := mgr.RestartMCP(t.Context(), "svc"); err != nil {
+		t.Fatalf("api-key RestartMCP: %v", err)
+	}
+
+	mu.Lock()
+	gotAPIKey := lastHeaders.Get("X-Api-Key")
+	mu.Unlock()
+
+	if gotAPIKey != "tok-123" {
+		t.Errorf("X-Api-Key = %q, want tok-123", gotAPIKey)
+	}
+}
+
+func TestSetRuntimeContextFeedsHeaderExpansion(t *testing.T) {
+	var seen atomic.Value
+
+	handler := resourceHandler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(r.Header.Get("X-Api-Key"))
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	def := remoteDef("svc", srv.URL, func(d *warp.MCP) {
+		d.Spec.Headers = map[string]string{"X-Api-Key": "${SVC_TOKEN}"}
+	})
+
+	mgr, _, _ := workspaceManager(t, def)
+	if _, err := mgr.RestartMCP(t.Context(), "svc"); err != nil {
+		t.Fatalf("initial RestartMCP: %v", err)
+	}
+
+	if got, _ := seen.Load().(string); got != "${SVC_TOKEN}" {
+		t.Errorf("unresolved header = %q, want ${SVC_TOKEN}", got)
+	}
+
+	mgr.SetRuntimeContext(map[string]string{"SVC_TOKEN": "tok-9"}, warp.MCPRenderOptions{})
+
+	if _, err := mgr.RestartMCP(t.Context(), "svc"); err != nil {
+		t.Fatalf("RestartMCP after SetRuntimeContext: %v", err)
+	}
+
+	if got, _ := seen.Load().(string); got != "tok-9" {
+		t.Errorf("header after SetRuntimeContext = %q, want tok-9", got)
+	}
+}
+
+func completeOAuthFlow(t *testing.T, mgr *mcp.Manager, name string) {
+	t.Helper()
+
+	flow, err := mgr.AuthenticateMCP(t.Context(), name)
+	if err != nil || flow.Status != api.MCPStatusAuthRequired || flow.AuthURL == "" {
+		t.Fatalf("AuthenticateMCP = %+v, %v", flow, err)
+	}
+
+	parsed, err := url.Parse(flow.AuthURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paste := "code=pasted-code&state=" + url.QueryEscape(parsed.Query().Get("state"))
+	if err := mgr.SubmitMCPAuthCallback(t.Context(), name, paste); err != nil {
+		t.Fatalf("SubmitMCPAuthCallback: %v", err)
+	}
+
+	waitForStatus(t, mgr, name, api.MCPStatusConnected)
+}
+
+func TestServerKeySeparatesEndpoints(t *testing.T) {
+	store := mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json"))
+	srvA := newOAuthTestServer(t, false)
+	srvB := newOAuthTestServer(t, false)
+
+	makeManager := func(endpoint string) *mcp.Manager {
+		def := remoteDef("notes", endpoint, func(d *warp.MCP) {
+			d.Spec.Auth = &warp.ProviderAuth{
+				Type:  "oauth2",
+				OAuth: &warp.ProviderAuthOAuth{ClientID: "test-client"},
+			}
+		})
+
+		mgr, err := mcp.New(mcp.Options{
+			Definer:        &definer{defs: []*warp.MCP{def}},
+			ConnectTimeout: 15 * time.Second,
+			Credentials:    store,
+			AutoConnect:    true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = mgr.Close() })
+
+		return mgr
+	}
+
+	first := makeManager(srvA.endpoint)
+	completeOAuthFlow(t, first, "notes")
+
+	// A fresh manager for the same endpoint reuses the persisted token without a new login.
+	sameEndpoint := makeManager(srvA.endpoint)
+	sameEndpoint.Sync(t.Context())
+	waitForStatus(t, sameEndpoint, "notes", api.MCPStatusConnected)
+
+	// Moving the same server name to a different endpoint must not send endpoint A's token.
+	otherEndpoint := makeManager(srvB.endpoint)
+	otherEndpoint.Sync(t.Context())
+	waitForStatus(t, otherEndpoint, "notes", api.MCPStatusAuthRequired)
+
+	if got, _ := srvB.lastAuth.Load().(string); got != "" {
+		t.Errorf("endpoint B received Authorization header %q, want none", got)
+	}
+}
+
+func TestStoredTokenRejectionReportsAuthRequired(t *testing.T) {
+	store := mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json"))
+	ts := newOAuthTestServer(t, false)
+
+	def := remoteDef("secure", ts.endpoint, func(d *warp.MCP) {
+		d.Spec.Auth = &warp.ProviderAuth{
+			Type:  "oauth2",
+			OAuth: &warp.ProviderAuthOAuth{ClientID: "test-client"},
+		}
+	})
+
+	mgr, err := mcp.New(mcp.Options{
+		Definer:        &definer{defs: []*warp.MCP{def}},
+		ConnectTimeout: 15 * time.Second,
+		Credentials:    store,
+		AutoConnect:    true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	completeOAuthFlow(t, mgr, "secure")
+
+	ts.rejectToken.Store(true)
+
+	if _, err := mgr.RestartMCP(t.Context(), "secure"); err == nil {
+		t.Fatal("expected rejected stored token to fail reconnect")
+	}
+
+	server := statusOf(mgr, "secure")
+	if server == nil || server.Status != api.MCPStatusAuthRequired {
+		t.Fatalf("status after stored token rejection = %+v, want %q", server, api.MCPStatusAuthRequired)
+	}
+
+	// Clearing the rejected token lets a subsequent AuthenticateMCP start a fresh browser flow.
+	ts.rejectToken.Store(false)
+
+	flow, err := mgr.AuthenticateMCP(t.Context(), "secure")
+	if err != nil || flow.Status != api.MCPStatusAuthRequired || flow.AuthURL == "" {
+		t.Fatalf("fresh AuthenticateMCP after rejection = %+v, %v", flow, err)
+	}
+}
+
+func TestNonInteractiveOAuthSyncParksInAuthRequired(t *testing.T) {
+	ts := newOAuthTestServer(t, false)
+	def := remoteDef("secure", ts.endpoint, func(d *warp.MCP) {
+		d.Spec.Auth = &warp.ProviderAuth{
+			Type:  "oauth2",
+			OAuth: &warp.ProviderAuthOAuth{ClientID: "test-client"},
+		}
+	})
+
+	mgr, _, _ := workspaceManager(t, def)
+	mgr.Sync(t.Context())
+
+	server := waitForStatus(t, mgr, "secure", api.MCPStatusAuthRequired)
+	if server.AuthURL != "" {
+		t.Errorf("non-interactive sync must not publish an interactive AuthURL, got %q", server.AuthURL)
 	}
 }
 
 func TestRawToolNameCanonical(t *testing.T) {
-	cases := []struct {
-		server     string
-		discovered string
-		want       string
-	}{
-		{server: "notes", discovered: "echo", want: "echo"},
-		{server: "notes", discovered: "notes__echo", want: "echo"},
-		{server: "notes", discovered: "mcp__notes__echo", want: "mcp__notes__echo"},
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "notes", Version: "1.0.0"}, nil)
+	for _, name := range []string{"echo", "notes__prefixed", "mcp__notes__other"} {
+		sdkmcp.AddTool(
+			srv,
+			&sdkmcp.Tool{Name: name},
+			func(_ context.Context, _ *sdkmcp.CallToolRequest, _ any) (*sdkmcp.CallToolResult, any, error) {
+				return nil, nil, nil
+			},
+		)
 	}
-	for _, tc := range cases {
-		if got := rawToolName(tc.server, tc.discovered); got != tc.want {
-			t.Errorf("rawToolName(%q, %q) = %q, want %q", tc.server, tc.discovered, got, tc.want)
+
+	httpSrv := httptest.NewServer(
+		sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return srv }, nil),
+	)
+	t.Cleanup(httpSrv.Close)
+
+	mgr, _, _ := workspaceManager(t, remoteDef("notes", httpSrv.URL, nil))
+
+	server, err := mgr.RestartMCP(t.Context(), "notes")
+	if err != nil {
+		t.Fatalf("RestartMCP: %v", err)
+	}
+
+	got := map[string]string{}
+	for _, tool := range server.Tools {
+		got[tool.Name] = tool.RawName
+	}
+
+	want := map[string]string{
+		"notes__echo":              "echo",
+		"notes__prefixed":          "prefixed",
+		"notes__mcp__notes__other": "mcp__notes__other",
+	}
+
+	for name, wantRaw := range want {
+		if got[name] != wantRaw {
+			t.Errorf("tool %q raw name = %q, want %q (all: %+v)", name, got[name], wantRaw, got)
 		}
 	}
 }
 
-type gatedSyncer struct {
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (s *gatedSyncer) SyncMCPTools(_ *warp.MCP, _ []*warp.Tool) error {
-	close(s.entered)
-	<-s.release
-
-	return nil
-}
-
-type waitContext struct {
-	context.Context
-	waiting chan struct{}
-	once    sync.Once
-}
-
-func (c *waitContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.waiting) })
-	return c.Context.Done()
-}
-
-func TestClientForWaitsForInitialConnection(t *testing.T) {
-	srv := newTestServer(t)
-	def := remoteDef("notes", srv.endpoint, nil)
-	mgr, _, _ := newManager(t, def)
-	gate := &gatedSyncer{entered: make(chan struct{}), release: make(chan struct{})}
-	mgr.opts.Syncer = gate
-
-	release := sync.OnceFunc(func() { close(gate.release) })
-	defer release()
-	first := make(chan error, 1)
-
-	go func() { _, err := mgr.clientFor(t.Context(), def); first <- err }()
-
-	select {
-	case <-gate.entered:
-	case err := <-first:
-		t.Fatalf("connection returned before publish: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	if _, err := mgr.clientFor(ctx, def); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled waiter: %v", err)
-	}
-	waiting := &waitContext{Context: t.Context(), waiting: make(chan struct{})}
-	second := make(chan error, 1)
-
-	go func() {
-		client, err := mgr.clientFor(waiting, def)
-		if err == nil && client == nil {
-			err = errors.New("nil client")
+func observedHeader(t *testing.T, value string, env map[string]string) string {
+	t.Helper()
+	headers := make(chan string, 1)
+	handler := resourceHandler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case headers <- r.Header.Get("X-Value"):
+		default:
 		}
-		second <- err
-	}()
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	def := remoteDef(
+		"headers",
+		srv.URL,
+		func(d *warp.MCP) { d.Spec.Headers = map[string]string{"X-Value": "[" + value + "]"} },
+	)
+	mgr, _, _ := workspaceManager(t, def)
+	mgr.SetRuntimeContext(env, warp.MCPRenderOptions{})
 
-	select {
-	case <-waiting.waiting:
-	case err := <-second:
-		t.Fatalf("second caller returned before publish: %v", err)
-	}
-	release()
-
-	if err := <-first; err != nil {
+	if _, err := mgr.RestartMCP(t.Context(), "headers"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := <-second; err != nil {
-		t.Fatal(err)
-	}
+	return strings.TrimSuffix(strings.TrimPrefix(<-headers, "["), "]")
 }
