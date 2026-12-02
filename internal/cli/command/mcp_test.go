@@ -4093,6 +4093,11 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 		t.Fatalf("the authorization screen never opened:\n%s", env.DumpText())
 	}
 	env.Flush()
+
+	if !waitFor(t, func() bool { return len(fixture.pathCalls("/auth")) > 0 }) {
+		t.Fatal("expected /mcp auth to start the authorization before Esc")
+	}
+
 	env.SendKey(key.Key{Code: key.KeyEscape, Text: "\x1b"})
 
 	if !waitFor(t, func() bool {
@@ -4100,10 +4105,6 @@ func TestMCPAuthScreenEscapeFromTheComposerClosesTheBrowser(t *testing.T) {
 		return len(remaining.Queue) == 0
 	}) {
 		t.Fatal("expected Esc to close the browser opened by /mcp auth")
-	}
-
-	if len(fixture.pathCalls("/auth")) == 0 {
-		t.Error("expected /mcp auth to start the authorization before Esc")
 	}
 }
 
