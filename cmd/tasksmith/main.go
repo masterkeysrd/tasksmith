@@ -13,6 +13,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -20,9 +24,12 @@ func main() {
 		// A headless run reports its own diagnostics and exit code; anything
 		// else falls back to the generic failure contract.
 		if exitErr, ok := errors.AsType[*exec.ExitCodeError](err); ok {
-			os.Exit(exitErr.Code)
+			return exitErr.Code
 		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+
+		return 1
 	}
+
+	return 0
 }
