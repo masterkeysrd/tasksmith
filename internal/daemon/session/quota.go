@@ -23,7 +23,7 @@ const quotaPublishTimeout = 8 * time.Second
 // dropped rather than publishing a duplicate event.
 func (s *Session) publishQuota() {
 	model, ok := s.quotaBilledModel()
-	if !ok || s.publisher == nil || s.bgCtx == nil {
+	if !ok {
 		return
 	}
 
@@ -32,20 +32,29 @@ func (s *Session) publishQuota() {
 		return
 	}
 
-	if !s.quotaInFlight.CompareAndSwap(false, true) {
+	s.Lock()
+	if s.closing || !s.quotaInFlight.CompareAndSwap(false, true) {
+		s.Unlock()
 		return
 	}
 
+	s.wg.Add(1)
+	s.localWG.Add(1)
+	s.Unlock()
+
 	go func() {
+		defer s.wg.Done()
+		defer s.localWG.Done()
 		defer s.quotaInFlight.Store(false)
 
-		ctx, cancel := context.WithTimeout(s.bgCtx, quotaPublishTimeout)
+		ctx, cancel := context.WithTimeout(s.lifeCtx, quotaPublishTimeout)
 		defer cancel()
 
 		quota, err := gw.Quota(ctx, model)
 		if err != nil || quota == nil {
 			return
 		}
+
 		s.publisher.Publish(api.SessionStreamTopic(s.ID), api.QuotaUpdatedEvent{
 			SessionID: s.ID,
 			Quota:     *quota,
@@ -57,7 +66,7 @@ func (s *Session) publishQuota() {
 // is billed against a subscription window.
 func (s *Session) quotaBilledModel() (models.Model, bool) {
 	m, _, ok := s.ResolvedModel()
-	if !ok || !m.QuotaBilled || s.gateway() == nil {
+	if !ok || !m.QuotaBilled {
 		return models.Model{}, false
 	}
 

@@ -1,280 +1,217 @@
-package session
+package session_test
 
 import (
 	"context"
 	"errors"
+	"iter"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
-	"github.com/masterkeysrd/tasksmith/test/testutil"
 	"github.com/masterkeysrd/warp"
 )
 
-// quotaProfiles answers the catalog's quota capability check for the "pool"
-// provider so built models come out subscription-billed.
-type quotaProfiles struct{}
+type recordingPublisher struct {
+	discardPublisher
+	mu    sync.Mutex
+	quota []api.QuotaUpdatedEvent
+}
 
-func (quotaProfiles) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
-func (quotaProfiles) QuotaCapable(m models.Model) bool          { return m.ID.Provider() == "pool" }
+func (p *recordingPublisher) Publish(topic string, event broker.Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
-func quotaTestCatalog(t *testing.T, ws workspace.View) func() ModelCatalog {
+	if e, ok := event.(api.QuotaUpdatedEvent); ok && topic == api.SessionStreamTopic(e.SessionID) {
+		p.quota = append(p.quota, e)
+	}
+}
+
+type quotaGateway struct {
+	session.Gateway
+	reads    int
+	gate     chan struct{}
+	canceled bool
+}
+
+func (g *quotaGateway) Quota(ctx context.Context, _ models.Model) (*api.ModelQuota, error) {
+	g.reads++
+	if g.gate != nil {
+		select {
+		case <-ctx.Done():
+			g.canceled = true
+			return nil, ctx.Err()
+		case <-g.gate:
+		}
+	}
+
+	return &api.ModelQuota{
+		Model:    "pool/free",
+		Provider: "pool",
+		Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.92}},
+	}, nil
+}
+
+type quotaProfile struct{}
+
+func (quotaProfile) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
+func (quotaProfile) QuotaCapable(m models.Model) bool          { return m.ID.Name() == "free" }
+
+func quotaConfig(t *testing.T, model string, gw *quotaGateway, pub *recordingPublisher) session.Config {
 	t.Helper()
+	cfg := sessionConfig(t)
 	reg := warp.NewRegistry(nil)
-	p := &warp.ModelProvider{
+	provider := &warp.ModelProvider{
 		APIVersion: warp.APIVersion,
 		Kind:       warp.KindModelProvider,
 		Namespace:  warp.NamespaceWorkspace,
 		Metadata:   warp.Metadata{Name: "pool"},
-		Spec:       warp.ModelProviderSpec{Type: "fake", Models: []warp.ProviderModel{{ID: "free"}}},
+		Spec:       warp.ModelProviderSpec{Type: "fake", Models: []warp.ProviderModel{{ID: "free"}, {ID: "priced"}}},
 	}
-	reg.Set(p.QualifiedName(), p)
-	cat := workspace.NewCatalog(reg, ws.RootDir(), ws.CWD())
+	reg.Set(provider.QualifiedName(), provider)
 
-	catalog, err := models.Build(cat, quotaProfiles{})
+	cat, err := models.Build(workspace.NewCatalog(reg, cfg.WorkDir, cfg.WorkDir), quotaProfile{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Catalog = func() session.ModelCatalog { return cat }
+	cfg.Session.Model = model
+	cfg.Gateway = func() session.Gateway { return gw }
+	cfg.Publisher = pub
 
-	return func() ModelCatalog { return catalog }
+	return cfg
 }
 
-// setupQuotaEnv wires a session coordinator whose catalog has one quota-billed
-// model (pool/free) and whose gateway answers quota reads with resp.
-func setupQuotaEnv(
-	t *testing.T,
-	run func(context.Context) error,
-	resp *api.ModelQuota,
-) (*fakeGateway, *testPublisher, *testCoordinator) {
-	t.Helper()
-
-	mgr := stateCoordinator(t)
-	if run != nil {
-		mgr.cfg.Harness = streamHarness{run: run}
-	}
-	gw := mgr.cfg.Gateway().(*fakeGateway)
-	gw.setQuota(resp, nil)
-
-	return gw, mgr.cfg.Publisher.(*testPublisher), mgr
+type quotaMetrics struct {
+	metrics.Service
+	usage api.UsageGroup
 }
 
-func quotaBilledSession(t *testing.T, mgr *testCoordinator) *Session {
-	t.Helper()
-
-	sess, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{
-		Title:  "quota",
-		Config: api.SessionConfig{Model: "pool/free"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, ok := sess.quotaBilledModel(); !ok {
-		t.Fatal("pool/free should resolve as quota-billed")
-	}
-
-	return sess
+func (m *quotaMetrics) TurnUsage(context.Context, ...string) (api.UsageGroup, error) {
+	return m.usage, nil
 }
+func (m *quotaMetrics) Record(context.Context, metrics.Record) error { return nil }
 
-func quotaEvents(t *testing.T, pub *testPublisher, sess *Session) []api.QuotaUpdatedEvent {
-	t.Helper()
-	topic := api.SessionStreamTopic(sess.ID)
-	var out []api.QuotaUpdatedEvent
+func TestSessionQuotaOnTurnCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		model        string
+		duration     time.Duration
+		fail         bool
+		cancel       bool
+		closeSession bool
+		calls        int
+		summaries    int
+		allQuota     bool
+	}{
+		{name: "fast", model: "pool/free", calls: 1},
+		{name: "long all quota", model: "pool/free", duration: 8 * time.Second, calls: 1, summaries: 1, allQuota: true},
+		{name: "long mixed", model: "pool/free", duration: 8 * time.Second, calls: 1, summaries: 1},
+		{name: "priced", model: "pool/priced", duration: 8 * time.Second, summaries: 1},
+		{name: "rate limited", model: "pool/free", fail: true, calls: 1, summaries: 1},
+		{name: "context canceled during read", model: "pool/free", cancel: true, calls: 1},
+		{name: "close during read", model: "pool/free", cancel: true, closeSession: true, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gw := &quotaGateway{gate: make(chan struct{})}
+				pub := &recordingPublisher{}
+				cfg := quotaConfig(t, tc.model, gw, pub)
 
-	for _, rec := range pub.recordedRecords() {
-		if rec.topic != topic {
-			continue
-		}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				cfg.Context = ctx
 
-		if ev, ok := rec.event.(api.QuotaUpdatedEvent); ok {
-			out = append(out, ev)
-		}
-	}
+				usage := api.UsageGroup{Calls: 2, QuotaCalls: 1}
+				if tc.allQuota {
+					usage.QuotaCalls = usage.Calls
+				}
+				cfg.Metrics = &quotaMetrics{usage: usage}
+				cfg.Harness = scriptedHarness{stream: func(_ context.Context, in harness.Input) iter.Seq2[any, error] {
+					return func(yield func(any, error) bool) {
+						if !yield(in.Message, nil) {
+							return
+						}
+						time.Sleep(tc.duration)
 
-	return out
-}
+						if tc.fail {
+							yield(nil, errors.New("status 429: rate limit exceeded"))
+							return
+						}
+						yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+					}
+				}}
 
-func waitForQuotaRead(t *testing.T, sess *Session) {
-	t.Helper()
-	testutil.Eventually(t, 3*time.Second, "quota read completed", func() error {
-		if sess.quotaInFlight.Load() {
-			return errors.New("quota read in flight")
-		}
+				s := openSession(t, cfg)
+				if err := s.Send(t.Context(), api.SendRequest{Content: "hello"}); err != nil {
+					t.Fatal(err)
+				}
 
-		return nil
-	})
-}
+				if err := s.Wait(t.Context()); (err != nil) != tc.fail {
+					t.Fatalf("Wait = %v", err)
+				}
+				synctest.Wait()
 
-func assertQuotaEvents(t *testing.T, pub *testPublisher, sess *Session, want int) {
-	t.Helper()
-	waitForQuotaRead(t, sess)
+				if tc.closeSession {
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+				} else if tc.cancel {
+					cancel()
+				}
+				synctest.Wait()
+				close(gw.gate)
+				synctest.Wait()
 
-	if got := len(quotaEvents(t, pub, sess)); got != want {
-		t.Fatalf("quota_updated events = %d, want %d", got, want)
-	}
-}
+				if gw.reads != tc.calls || gw.canceled != tc.cancel {
+					t.Fatalf("reads=%d canceled=%t", gw.reads, gw.canceled)
+				}
 
-func TestPublishQuotaAfterFastCompletedTurn(t *testing.T) {
-	gw, pub, mgr := setupQuotaEnv(
-		t,
-		nil,
-		&api.ModelQuota{
-			Model:    "pool/free",
-			Provider: "pool",
-			Buckets:  []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.92}},
-		},
-	)
-	t.Cleanup(func() { _ = mgr.Close() })
-	sess := quotaBilledSession(t, mgr)
+				expected := tc.calls
+				if tc.cancel {
+					expected = 0
+				}
 
-	// A sub-5s completed turn skips the timeline summary but must still
-	// refresh the quota window.
-	sess.beginTurn("m1", time.Now().Add(-time.Second))
-	sess.finishTurn(api.TurnStatusDone)
+				if len(pub.quota) != expected {
+					t.Fatalf("quota events = %v, want %d", pub.quota, expected)
+				}
 
-	if got := len(turnEntries(t, sess)); got != 0 {
-		t.Fatalf("fast turn wrote %d timeline entries", got)
-	}
-	assertQuotaEvents(t, pub, sess, 1)
+				for _, e := range pub.quota {
+					if e.SessionID != s.ID || e.Quota.Model != tc.model || len(e.Quota.Buckets) != 1 ||
+						e.Quota.Buckets[0].RemainingFraction != 0.92 {
+						t.Fatalf("quota event = %+v", e)
+					}
+				}
 
-	ev := quotaEvents(t, pub, sess)[0]
-	if ev.SessionID != sess.ID || ev.Quota.Model != "pool/free" || len(ev.Quota.Buckets) != 1 ||
-		ev.Quota.Buckets[0].RemainingFraction != 0.92 {
-		t.Fatalf("event = %+v", ev)
-	}
+				entries, err := s.Timeline.List(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				count := 0
 
-	if n := gw.quotaCallCount(); n != 1 {
-		t.Fatalf("quota reads = %d, want 1", n)
-	}
-}
+				for _, e := range entries {
+					if e.TurnCompleted != nil {
+						count++
 
-func TestPublishQuotaAfterLongCompletedTurn(t *testing.T) {
-	gw, pub, mgr := setupQuotaEnv(
-		t,
-		nil,
-		&api.ModelQuota{Model: "pool/free", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.5}}},
-	)
-	t.Cleanup(func() { _ = mgr.Close() })
-	sess := quotaBilledSession(t, mgr)
+						if e.TurnCompleted.QuotaBilled != tc.allQuota {
+							t.Fatalf("summary = %+v", e.TurnCompleted)
+						}
+					}
+				}
 
-	sess.beginTurn("m1", time.Now().Add(-8*time.Second))
-	sess.finishTurn(api.TurnStatusDone)
-
-	if got := len(turnEntries(t, sess)); got != 1 {
-		t.Fatalf("long turn wrote %d timeline entries, want 1", got)
-	}
-	assertQuotaEvents(t, pub, sess, 1)
-
-	if n := gw.quotaCallCount(); n != 1 {
-		t.Fatalf("quota reads = %d, want 1", n)
-	}
-}
-
-func TestRateLimitedTurnPublishesQuotaOnce(t *testing.T) {
-	gw, pub, mgr := setupQuotaEnv(
-		t,
-		func(context.Context) error { return errors.New("status 429: rate limit exceeded") },
-		&api.ModelQuota{Model: "pool/free", Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.03}}},
-	)
-	t.Cleanup(func() { _ = mgr.Close() })
-	gw.mu.Lock()
-	gate := make(chan struct{})
-	gw.quotaGate = gate
-	gw.mu.Unlock()
-	sess := quotaBilledSession(t, mgr)
-
-	if err := sess.Send(context.Background(), api.SendRequest{Content: "hi"}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := sess.Wait(context.Background()); err == nil {
-		t.Fatal("expected rate-limit error from Wait")
-	}
-
-	sess.localWG.Wait()
-	close(gate)
-
-	// handleAsyncError starts the refresh and the deferred finishTurn would
-	// start a second; exactly one read and one event must survive.
-	assertQuotaEvents(t, pub, sess, 1)
-
-	if n := gw.quotaCallCount(); n != 1 {
-		t.Fatalf("quota reads = %d, want 1", n)
-	}
-}
-
-func TestPublishQuotaSkipsNonQuotaModel(t *testing.T) {
-	gw, _, mgr := setupQuotaEnv(t, nil, &api.ModelQuota{Model: "pool/free"})
-	t.Cleanup(func() { _ = mgr.Close() })
-
-	sess, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{
-		Title:  "priced",
-		Config: api.SessionConfig{Model: "fake/fake-default-model"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sess.beginTurn("m1", time.Now().Add(-8*time.Second))
-	sess.finishTurn(api.TurnStatusDone)
-	waitForQuotaRead(t, sess)
-
-	if n := gw.quotaCallCount(); n != 0 {
-		t.Fatalf("quota reads = %d, want 0 for a per-token model", n)
-	}
-}
-
-func TestPublishQuotaStopsWithSessionContext(t *testing.T) {
-	gw, pub, mgr := setupQuotaEnv(t, nil, &api.ModelQuota{Model: "pool/free"})
-	t.Cleanup(func() { _ = mgr.Close() })
-	gw.mu.Lock()
-	gw.quotaGate = make(chan struct{})
-	gw.mu.Unlock()
-	sess := quotaBilledSession(t, mgr)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	sess.bgCtx = ctx
-
-	sess.publishQuota()
-	waitForQuotaRead(t, sess)
-
-	if got := quotaEvents(t, pub, sess); len(got) != 0 {
-		t.Fatalf("published %+v after session context closed", got)
-	}
-}
-
-func TestTurnCompletedRecordQuotaBilled(t *testing.T) {
-	mgr := stateCoordinator(t)
-	t.Cleanup(func() { _ = mgr.Close() })
-
-	sess, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "rec"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sess.metrics = &fakeTurnMetrics{
-		usage: api.UsageGroup{Calls: 2, QuotaCalls: 2, Tokens: api.UsageTokens{Input: 10, Output: 5}},
-	}
-	sess.beginTurn("q1", time.Now().Add(-8*time.Second))
-	sess.finishTurn(api.TurnStatusDone)
-
-	sess.metrics = &fakeTurnMetrics{usage: api.UsageGroup{Calls: 2, QuotaCalls: 1}}
-	sess.beginTurn("m2", time.Now().Add(-8*time.Second))
-	sess.finishTurn(api.TurnStatusDone)
-
-	entries := turnEntries(t, sess)
-	if len(entries) != 2 {
-		t.Fatalf("entries = %d, want 2", len(entries))
-	}
-
-	if !entries[0].TurnCompleted.QuotaBilled {
-		t.Fatalf("all-quota turn not flagged: %+v", entries[0].TurnCompleted)
-	}
-
-	if entries[1].TurnCompleted.QuotaBilled {
-		t.Fatalf("mixed turn flagged as quota-billed: %+v", entries[1].TurnCompleted)
+				if count != tc.summaries {
+					t.Errorf("turn summaries = %d, want %d", count, tc.summaries)
+				}
+			})
+		})
 	}
 }

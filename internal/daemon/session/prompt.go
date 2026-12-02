@@ -915,10 +915,6 @@ func resolveModelConfig(
 	return model.Configure(modelSettings(ws, config))
 }
 
-func (s *Session) resolveModelConfig(config api.SessionConfig) (llm.ModelConfig, []api.SessionDiagnostic, error) {
-	return resolveModelConfig(s.workspace, s.catalog(), config)
-}
-
 func modelDiagnostics(
 	ws WorkspaceView,
 	catalog ModelCatalog,

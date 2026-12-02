@@ -86,6 +86,8 @@ type Config struct {
 	Timeline           timeline.Timeline
 	Journal            journal.Journal
 	Sandbox            sandbox.Sandbox
+	SandboxFactory     func(sandbox.Config) (sandbox.Sandbox, error)
+	Reviewer           permreview.Reviewer
 	Tasks              tasks.Store
 	Harness            harness.Harness
 	MediaStore         MediaStore
@@ -162,7 +164,10 @@ func (c *Config) applyDefaults() error {
 		if err != nil {
 			return fmt.Errorf("session: build model catalog: %w", err)
 		}
+
 		c.Catalog = func() ModelCatalog { return catalog }
+	} else if c.Catalog() == nil {
+		return fmt.Errorf("%w: catalog getter returned nil", ErrInvalidConfig)
 	}
 
 	if c.Context == nil {
@@ -890,7 +895,12 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 			mode = resolved
 		}
 
-		sb, err := sandbox.New(sandbox.Config{
+		factory := cfg.SandboxFactory
+		if factory == nil {
+			factory = sandbox.New
+		}
+
+		sb, err := factory(sandbox.Config{
 			ID:               s.ID,
 			WorkDir:          s.WorkDir,
 			Mode:             mode,
@@ -936,6 +946,19 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 	s.PermManager.SetPlansDir(s.plansDir())
 	s.pushRuntimePolicy()
 
+	s.permReviewer = cfg.Reviewer
+	if s.permReviewer == nil {
+		s.permReviewer = permreview.New(permreview.Deps{
+			Permissions: s.PermManager,
+			Workspace:   s.workspace,
+			Sandbox:     s.Sandbox,
+			Catalog:     func() permreview.DecisionCatalog { return s.catalog() },
+			Gateway:     func() permreview.DecisionGateway { return s.gateway() },
+			Metrics:     s.metrics,
+			Logger:      s.logger,
+		})
+	}
+
 	if cfg.Harness != nil {
 		s.externallyManagedHarness = true
 		s.Harness = cfg.Harness
@@ -958,16 +981,6 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("session: initialize spiller: %w", err)
 	}
 	s.spiller = sp
-
-	s.permReviewer = permreview.New(permreview.Deps{
-		Permissions: s.PermManager,
-		Workspace:   s.workspace,
-		Sandbox:     s.Sandbox,
-		Catalog:     func() permreview.DecisionCatalog { return s.catalog() },
-		Gateway:     func() permreview.DecisionGateway { return s.gateway() },
-		Metrics:     s.metrics,
-		Logger:      s.logger,
-	})
 
 	h, err := harness.New(harness.Config{
 		ID:          s.ID,

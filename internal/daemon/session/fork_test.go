@@ -1,87 +1,121 @@
-package session
+package session_test
 
 import (
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 )
 
-func TestSessionForkRejectsRunningSession(t *testing.T) {
-	ctx := context.Background()
-	blocked := make(chan struct{})
-	release := make(chan struct{})
-	mgr := stateCoordinator(t)
+type scriptedHarness struct {
+	harness.Harness
+	stream func(context.Context, harness.Input) iter.Seq2[any, error]
+}
 
-	mgr.cfg.Harness = streamHarness{run: func(context.Context) error { close(blocked); <-release; return nil }}
-	defer func() { _ = mgr.Close() }()
-	defer close(release)
+func (h scriptedHarness) Stream(ctx context.Context, in harness.Input) iter.Seq2[any, error] {
+	return h.stream(ctx, in)
+}
 
-	source, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Busy"})
+func (scriptedHarness) LoadState(context.Context) (harness.State, error) { return harness.State{}, nil }
+
+func openSession(t *testing.T, cfg session.Config) *session.Session {
+	t.Helper()
+
+	s, err := session.New(t.Context(), cfg)
 	if err != nil {
-		t.Fatalf("Create: %v", err)
+		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
-	if err := source.Send(ctx, api.SendRequest{Content: "start"}); err != nil {
-		t.Fatalf("Send: %v", err)
+	return s
+}
+
+func TestSessionForkRejectsRunningSession(t *testing.T) {
+	cfg := sessionConfig(t)
+	started := make(chan struct{})
+	cfg.Harness = scriptedHarness{stream: func(ctx context.Context, _ harness.Input) iter.Seq2[any, error] {
+		return func(yield func(any, error) bool) {
+			close(started)
+			<-ctx.Done()
+			yield(nil, ctx.Err())
+		}
+	}}
+	s := openSession(t, cfg)
+
+	if err := s.Send(t.Context(), api.SendRequest{Content: "start"}); err != nil {
+		t.Fatal(err)
 	}
-	<-blocked
+	<-started
 
-	if _, err := source.Fork(ctx, ""); !errors.Is(err, ErrSessionRunning) {
-		t.Fatalf("Fork while running = %v, want ErrSessionRunning", err)
+	if _, err := s.Fork(t.Context(), ""); !errors.Is(err, session.ErrSessionRunning) {
+		t.Fatalf("Fork while running = %v", err)
 	}
 }
 
 func TestSessionForkRejectsWaitingSession(t *testing.T) {
-	ctx := context.Background()
-
-	mgr := stateCoordinator(t)
-	defer func() { _ = mgr.Close() }()
-
-	source, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Waiting"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	for _, status := range []api.SessionStatus{
-		api.StatusWaitingPermission,
-		api.StatusWaitingQuestion,
-		api.StatusWaitingPlanReview,
+	for status, event := range map[api.SessionStatus]harness.Interrupted{
+		api.StatusWaitingPermission: {Permissions: []api.PermissionRequest{{ID: "permission"}}},
+		api.StatusWaitingQuestion:   {Questions: []api.QuestionRequest{{ID: "question"}}},
+		api.StatusWaitingPlanReview: {PlanReviews: []api.PlanReviewRequest{{ID: "plan"}}},
 	} {
-		source.Lock()
-		source.Status = status
-		source.Unlock()
+		t.Run(string(status), func(t *testing.T) {
+			cfg := sessionConfig(t)
+			cfg.Harness = scriptedHarness{stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+				return func(yield func(any, error) bool) { yield(event, nil) }
+			}}
+			s := openSession(t, cfg)
 
-		if _, err := source.Fork(ctx, ""); !errors.Is(err, ErrSessionRunning) {
-			t.Fatalf("Fork in status %s = %v, want ErrSessionRunning", status, err)
-		}
+			if err := s.Send(t.Context(), api.SendRequest{Content: "start"}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := s.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := s.Clone().Status; got != status {
+				t.Fatalf("status = %s, want %s", got, status)
+			}
+
+			if _, err := s.Fork(t.Context(), ""); !errors.Is(err, session.ErrSessionRunning) {
+				t.Fatalf("Fork while waiting = %v", err)
+			}
+		})
 	}
 }
 
-func TestForkConfigCopiesTitleAndPermissions(t *testing.T) {
-	mgr := stateCoordinator(t)
+func TestForkCopiesTitleAndPermissions(t *testing.T) {
+	cfg := sessionConfig(t)
+	cfg.Title = "Source"
+	cfg.InitialPermissions.Allow = []string{"bash:git status"}
+	s := openSession(t, cfg)
 
-	s, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{Title: "Source"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Lock()
-	defer s.Unlock()
-	s.Permissions.Allow = []string{"bash:git status"}
+	for title, want := range map[string]string{"  Exploration branch  ": "Exploration branch", "": "Source (fork)"} {
+		child, err := s.Fork(t.Context(), title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = child.Close() })
 
-	cfg := s.forkConfigLocked("  Exploration branch  ")
-	if cfg.Title != "Exploration branch" || !slices.Equal(cfg.InitialPermissions.Allow, s.Permissions.Allow) {
-		t.Fatalf("fork title %q or grants %v", cfg.Title, cfg.InitialPermissions)
-	}
+		if child.Title != want || !slices.Equal(child.Permissions.Allow, cfg.InitialPermissions.Allow) {
+			t.Fatalf("fork title %q or grants %v", child.Title, child.Permissions.Allow)
+		}
 
-	cfg.InitialPermissions.Allow[0] = "changed"
-	if s.Permissions.Allow[0] != "bash:git status" {
-		t.Fatal("fork mutated source grant")
-	}
+		if err := child.PermManager.Clear(); err != nil {
+			t.Fatal(err)
+		}
 
-	if got := s.forkConfigLocked("").Title; got != "Source (fork)" {
-		t.Fatalf("default title = %q", got)
+		if !slices.Equal(s.Permissions.Allow, []string{"bash:git status"}) {
+			t.Fatalf("fork changed source grants: %v", s.Permissions.Allow)
+		}
 	}
 }

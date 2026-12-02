@@ -15,7 +15,6 @@ var (
 	ErrInvalidConfig        = errs.E(errs.Invalid, "session: invalid configuration")
 	ErrSessionNotFound      = errs.E(errs.NotFound, "session: session not found")
 	ErrEmptySessionID       = errs.E(errs.Invalid, "session: session ID must not be empty")
-	ErrNilMessage           = errs.E(errs.Invalid, "session: message must not be nil")
 	ErrJournalNotFound      = journal.ErrNotFound
 	ErrEntryNotFound        = journal.ErrEntryNotFound
 	ErrBlobNotFound         = journal.ErrBlobNotFound

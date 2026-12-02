@@ -1,4 +1,4 @@
-package session
+package session_test
 
 import (
 	"context"
@@ -6,20 +6,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
-
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -32,197 +41,29 @@ func closeTestResource(t *testing.T, closer io.Closer) {
 	}
 }
 
-func testAppendMessage(ctx context.Context, sess *Session, msg message.Message) error {
-	if msg == nil {
-		return ErrNilMessage
-	}
+type fakeGateway struct{ session.Gateway }
 
-	return sess.appendTimeline(ctx, timeline.NewMessageEntry(msg))
-}
+func newFakeGateway() *fakeGateway                                                { return &fakeGateway{} }
+func (*fakeGateway) GetProfile(string) (profile.Profile, bool)                    { return profile.Profile{}, false }
+func (*fakeGateway) Quota(context.Context, models.Model) (*api.ModelQuota, error) { return nil, nil }
+func (*fakeGateway) QuotaCapable(models.Model) bool                               { return false }
 
-func testCatalog(t *testing.T, ws workspace.View, entries ...warp.ProviderModel) func() ModelCatalog {
-	t.Helper()
-	reg := warp.NewRegistry(nil)
-	p := &warp.ModelProvider{
-		APIVersion: warp.APIVersion,
-		Kind:       warp.KindModelProvider,
-		Namespace:  warp.NamespaceWorkspace,
-		Metadata:   warp.Metadata{Name: "local"},
-		Spec: warp.ModelProviderSpec{
-			Type:   "ollama",
-			Models: entries,
-		},
-	}
-	reg.Set(p.QualifiedName(), p)
-	cat := workspace.NewCatalog(reg, ws.RootDir(), ws.CWD())
-
-	catalog, err := models.Build(cat, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return func() ModelCatalog { return catalog }
-}
-
-func TestWaitingForInteractionLocked(t *testing.T) {
-	tests := []struct {
-		name        string
-		status      api.SessionStatus
-		perms       []api.PermissionRequest
-		questions   []api.QuestionRequest
-		planReviews []api.PlanReviewRequest
-		want        bool
-	}{
-		{name: "idle", status: api.StatusIdle},
-		{name: "pending permissions", status: api.StatusIdle, perms: []api.PermissionRequest{{ID: "p1"}}, want: true},
-		{name: "pending questions", status: api.StatusIdle, questions: []api.QuestionRequest{{ID: "q1"}}, want: true},
-		{
-			name:        "pending plan reviews",
-			status:      api.StatusIdle,
-			planReviews: []api.PlanReviewRequest{{ID: "pr1"}},
-			want:        true,
-		},
-		{name: "permission handoff", status: api.StatusWaitingPermission, want: true},
-		{name: "question handoff", status: api.StatusWaitingQuestion, want: true},
-		{name: "plan review handoff", status: api.StatusWaitingPlanReview, want: true},
-		{
-			name:      "both pending",
-			status:    api.StatusWaitingPermission,
-			perms:     []api.PermissionRequest{{ID: "p1"}},
-			questions: []api.QuestionRequest{{ID: "q1"}},
-			want:      true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := &Session{
-				State: &State{
-					Status:             tt.status,
-					PendingPermissions: tt.perms,
-					PendingQuestions:   tt.questions,
-					PendingPlanReviews: tt.planReviews,
-				},
-			}
-			s.Lock()
-			got := s.waitingForInteractionLocked()
-			s.Unlock()
-
-			if got != tt.want {
-				t.Errorf("waitingForInteractionLocked() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-type fakeGateway struct {
-	Gateway
-	mu         sync.Mutex
-	quotaCalls int
-	quotaResp  *api.ModelQuota
-	quotaErr   error
-	quotaGate  <-chan struct{}
-}
-
-func newFakeGateway() *fakeGateway                             { return &fakeGateway{} }
-func (*fakeGateway) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
-func (g *fakeGateway) Quota(ctx context.Context, _ models.Model) (*api.ModelQuota, error) {
-	g.mu.Lock()
-	gate, resp, err := g.quotaGate, g.quotaResp, g.quotaErr
-	g.quotaCalls++
-	g.mu.Unlock()
-
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-
-	return resp, err
-}
-
-func (g *fakeGateway) quotaCallCount() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-
-	return g.quotaCalls
-}
-
-func (g *fakeGateway) setQuota(resp *api.ModelQuota, err error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.quotaResp, g.quotaErr = resp, err
-}
-
-func (g *fakeGateway) QuotaCapable(models.Model) bool { return false }
-
-func (g *fakeGateway) QuotaSnapshots(context.Context) (*api.QuotaSnapshotResponse, error) {
+func (*fakeGateway) QuotaSnapshots(context.Context) (*api.QuotaSnapshotResponse, error) {
 	return &api.QuotaSnapshotResponse{}, nil
 }
 
-func (g *fakeGateway) Close() error {
-	return nil
-}
-
-type pubRecord struct {
-	topic string
-	event broker.Event
-}
-
-type testPublisher struct {
-	mu      sync.Mutex
-	events  []broker.Event
-	records []pubRecord
-}
-
-func (p *testPublisher) Publish(topic string, ev broker.Event) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if _, ok := ev.(api.EventPayload); ok {
-		p.events = append(p.events, ev)
-		p.records = append(p.records, pubRecord{topic: topic, event: ev})
-	}
-}
-
-func (p *testPublisher) DeleteTopic(_ string) {}
-
-func (p *testPublisher) recorded() []broker.Event {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := make([]broker.Event, len(p.events))
-	copy(out, p.events)
-
-	return out
-}
-
-func (p *testPublisher) recordedRecords() []pubRecord {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := make([]pubRecord, len(p.records))
-	copy(out, p.records)
-
-	return out
-}
-
-func (p *testPublisher) reset() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.events = nil
-	p.records = nil
-}
+func (*fakeGateway) Close() error { return nil }
 
 type testCoordinator struct {
-	cfg      Config
-	store    Store
-	sessions *memdb.DB[*Session]
+	cfg      session.Config
+	store    session.Store
+	sessions *memdb.DB[*session.Session]
 	loadMu   sync.Mutex
 	createMu sync.Mutex
 	bgCancel context.CancelFunc
 }
 
-func coordinatorWithStore(cfg Config, st Store) (*testCoordinator, error) {
+func coordinatorWithStore(cfg session.Config, st session.Store) (*testCoordinator, error) {
 	if cfg.ReloadLock == nil {
 		cfg.ReloadLock = &sync.RWMutex{}
 	}
@@ -234,7 +75,8 @@ func coordinatorWithStore(cfg Config, st Store) (*testCoordinator, error) {
 		if err != nil {
 			return nil, fmt.Errorf("session: build model catalog: %w", err)
 		}
-		cfg.Catalog = func() ModelCatalog { return catalog }
+
+		cfg.Catalog = func() session.ModelCatalog { return catalog }
 	}
 
 	var cancel context.CancelFunc
@@ -249,12 +91,12 @@ func coordinatorWithStore(cfg Config, st Store) (*testCoordinator, error) {
 	return &testCoordinator{
 		cfg:      cfg,
 		store:    st,
-		sessions: memdb.New(func(s *Session) string { return s.ID }),
+		sessions: memdb.New(func(s *session.Session) string { return s.ID }),
 		bgCancel: cancel,
 	}, nil
 }
 
-func (c *testCoordinator) getLive(ctx context.Context, id string) (*Session, error) {
+func (c *testCoordinator) getLive(ctx context.Context, id string) (*session.Session, error) {
 	if sess, ok := c.sessions.Snapshot().Get(id); ok {
 		return sess, nil
 	}
@@ -265,11 +107,11 @@ func (c *testCoordinator) getLive(ctx context.Context, id string) (*Session, err
 	}
 
 	cfg := c.cfg
-	cfg.OnUpdate = func(ctx context.Context, s *Session) error {
+	cfg.OnUpdate = func(ctx context.Context, s *session.Session) error {
 		return s.CheckpointTo(ctx, c.store)
 	}
 
-	sess, err := Open(ctx, dbSess, cfg)
+	sess, err := session.Open(ctx, dbSess, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -281,13 +123,17 @@ func (c *testCoordinator) getLive(ctx context.Context, id string) (*Session, err
 
 		return existing, nil
 	}
+
 	c.sessions.Save(sess)
 	c.loadMu.Unlock()
 
 	return sess, nil
 }
 
-func (c *testCoordinator) Create(ctx context.Context, req api.CreateSessionRequest) (*Session, bool, error) {
+func (c *testCoordinator) Create(
+	ctx context.Context,
+	req api.CreateSessionRequest,
+) (*session.Session, bool, error) {
 	c.cfg.ReloadLock.RLock()
 	defer c.cfg.ReloadLock.RUnlock()
 
@@ -308,7 +154,7 @@ func (c *testCoordinator) Create(ctx context.Context, req api.CreateSessionReque
 			}
 
 			return existing, false, nil
-		case !errors.Is(err, ErrSessionNotFound):
+		case !errors.Is(err, session.ErrSessionNotFound):
 			return nil, false, err
 		}
 	}
@@ -317,17 +163,18 @@ func (c *testCoordinator) Create(ctx context.Context, req api.CreateSessionReque
 	cfg.ID = id
 	cfg.Title = req.Title
 	cfg.Session = req.Config
-	cfg.OnUpdate = func(ctx context.Context, s *Session) error {
+	cfg.OnUpdate = func(ctx context.Context, s *session.Session) error {
 		return s.CheckpointTo(ctx, c.store)
 	}
 
-	newSession, err := New(ctx, cfg)
+	newSession, err := session.New(ctx, cfg)
 	if err != nil {
 		return nil, false, err
 	}
 
 	if err := newSession.CheckpointTo(ctx, c.store); err != nil {
 		_ = newSession.Close()
+
 		return nil, false, err
 	}
 
@@ -335,19 +182,19 @@ func (c *testCoordinator) Create(ctx context.Context, req api.CreateSessionReque
 
 	c.cfg.Publisher.Publish(api.TopicSessions, api.SessionCreatedEvent{
 		Workspace: c.cfg.Workspace.RootDir(),
-		Session:   ToAPISession(newSession),
+		Session:   session.ToAPISession(newSession),
 	})
 
 	return newSession, true, nil
 }
 
-func (c *testCoordinator) Get(ctx context.Context, id string) (*Session, error) {
+func (c *testCoordinator) Get(ctx context.Context, id string) (*session.Session, error) {
 	c.cfg.ReloadLock.RLock()
 	defer c.cfg.ReloadLock.RUnlock()
 
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, ErrEmptySessionID
+		return nil, session.ErrEmptySessionID
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -357,32 +204,11 @@ func (c *testCoordinator) Get(ctx context.Context, id string) (*Session, error) 
 	return c.getLive(ctx, id)
 }
 
-func (c *testCoordinator) List(ctx context.Context) ([]*Session, error) {
-	c.cfg.ReloadLock.RLock()
-	defer c.cfg.ReloadLock.RUnlock()
-
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	list, err := c.store.List(ctx, ListFilter{})
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]*Session, len(list))
-	for i, dbSess := range list {
-		live, err := c.getLive(ctx, dbSess.ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = live
-	}
-
-	return out, nil
-}
-
-func (c *testCoordinator) Update(ctx context.Context, id string, req api.UpdateSessionRequest) (*Session, error) {
+func (c *testCoordinator) Update(
+	ctx context.Context,
+	id string,
+	req api.UpdateSessionRequest,
+) (*session.Session, error) {
 	sess, err := c.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -393,17 +219,6 @@ func (c *testCoordinator) Update(ctx context.Context, id string, req api.UpdateS
 	}
 
 	return sess, nil
-}
-
-func (c *testCoordinator) Refresh() {
-	ctx := c.cfg.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	for _, sess := range c.sessions.Snapshot().All() {
-		sess.Refresh(ctx)
-	}
 }
 
 func (c *testCoordinator) Close() error {
@@ -448,14 +263,15 @@ func TestConfigValidate(t *testing.T) {
 	pub := &testPublisher{}
 	logger := log.Default()
 	permMgr := statePermissions{}
-	gwFunc := func() Gateway { return newFakeGateway() }
+	gwFunc := func() session.Gateway { return newFakeGateway() }
+
 	tests := []struct {
 		name string
-		cfg  Config
+		cfg  session.Config
 	}{
 		{
 			name: "missing DB",
-			cfg: Config{
+			cfg: session.Config{
 				Workspace:   ws,
 				Gateway:     gwFunc,
 				Publisher:   pub,
@@ -465,7 +281,7 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name: "missing Workspace",
-			cfg: Config{
+			cfg: session.Config{
 				DB:          db,
 				Gateway:     gwFunc,
 				Publisher:   pub,
@@ -475,7 +291,7 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name: "missing Gateway",
-			cfg: Config{
+			cfg: session.Config{
 				DB:          db,
 				Workspace:   ws,
 				Publisher:   pub,
@@ -485,7 +301,7 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name: "missing Publisher",
-			cfg: Config{
+			cfg: session.Config{
 				DB:          db,
 				Workspace:   ws,
 				Gateway:     gwFunc,
@@ -495,7 +311,7 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name: "missing Logger",
-			cfg: Config{
+			cfg: session.Config{
 				DB:          db,
 				Workspace:   ws,
 				Gateway:     gwFunc,
@@ -505,7 +321,7 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name: "missing Permissions",
-			cfg: Config{
+			cfg: session.Config{
 				DB:        db,
 				Workspace: ws,
 				Gateway:   gwFunc,
@@ -517,22 +333,22 @@ func TestConfigValidate(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := tc.cfg.Validate(); !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("Validate() error = %v, want %v", err, ErrInvalidConfig)
+			if err := tc.cfg.Validate(); !errors.Is(err, session.ErrInvalidConfig) {
+				t.Errorf("Validate() error = %v, want %v", err, session.ErrInvalidConfig)
 			}
 
-			if _, err := New(context.Background(), tc.cfg); !errors.Is(err, ErrInvalidConfig) {
-				t.Errorf("New() error = %v, want %v", err, ErrInvalidConfig)
+			if _, err := session.New(context.Background(), tc.cfg); !errors.Is(err, session.ErrInvalidConfig) {
+				t.Errorf("New() error = %v, want %v", err, session.ErrInvalidConfig)
 			}
 		})
 	}
 }
 
-func TestAppendMessageIsolationFromHarnessCheckpoints(t *testing.T) {
+func TestTurnTimelineIsolationFromHarnessCheckpoints(t *testing.T) {
 	ctx := context.Background()
 	mgr := stateCoordinator(t)
 	pub := mgr.cfg.Publisher.(*testPublisher)
-	h := &conversationHarness{reply: "Assistant reply"}
+	h := &conversationHarness{reply: "Assistant reply", notice: "Notice from system"}
 	mgr.cfg.Harness = h
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "System Notice Thread"})
@@ -540,12 +356,6 @@ func TestAppendMessageIsolationFromHarnessCheckpoints(t *testing.T) {
 		t.Fatalf("Create error: %v", err)
 	}
 
-	// Validation checks on appendMessage
-	if err := testAppendMessage(ctx, sess, nil); !errors.Is(err, ErrNilMessage) {
-		t.Errorf("appendMessage nil message error = %v, want %v", err, ErrNilMessage)
-	}
-
-	// 1. Run a conversational turn via Send
 	if err := sess.Send(ctx, api.SendRequest{Content: "Hello agent"}); err != nil {
 		t.Fatalf("Send error: %v", err)
 	}
@@ -554,26 +364,21 @@ func TestAppendMessageIsolationFromHarnessCheckpoints(t *testing.T) {
 		t.Fatalf("Wait error: %v", err)
 	}
 
-	pub.reset()
+	var published []string
 
-	// 2. Append a chat-only system message via appendMessage
-	if err := testAppendMessage(ctx, sess, message.NewSystemText("Notice from system")); err != nil {
-		t.Fatalf("appendMessage error: %v", err)
+	for _, record := range pub.recordedRecords() {
+		event, ok := record.event.(api.EntryAddedEvent)
+		if !ok || event.Entry.Message == nil || event.Entry.Message.Role != api.RoleSystem {
+			continue
+		}
+
+		if record.topic != api.SessionStreamTopic(sess.ID) || event.Entry.Kind != api.TimelineKindMessage {
+			t.Fatalf("unexpected notice publication on %s: %+v", record.topic, event)
+		}
+
+		published = append(published, event.Entry.Message.ID)
 	}
 
-	// Verify Publisher received EventEntryAdded for the appended system message
-	appendedEvents := pub.recorded()
-	if len(appendedEvents) != 1 {
-		t.Fatalf("expected 1 event, got %d", len(appendedEvents))
-	}
-
-	appEv, ok := appendedEvents[0].(api.EntryAddedEvent)
-	if !ok || appEv.Entry.Kind != api.TimelineKindMessage || appEv.Entry.Message == nil ||
-		appEv.Entry.Message.Role != api.RoleSystem {
-		t.Fatalf("expected 1 EntryAddedEvent for system message, got %+v", appendedEvents)
-	}
-
-	// 3. Verify the RoleSystem message appears in session.History (messages table)
 	history, err := sess.Timeline.Messages(ctx)
 	if err != nil {
 		t.Fatalf("History error: %v", err)
@@ -595,11 +400,10 @@ func TestAppendMessageIsolationFromHarnessCheckpoints(t *testing.T) {
 		t.Errorf("history[2] = (%s, %q), want (system, \"Notice from system\")", history[2].Role(), msgText(history[2]))
 	}
 
-	if history[2].GetID() == "" {
-		t.Errorf("expected generated UUID on appended system message")
+	if history[2].GetID() == "" || !slices.Equal(published, []string{history[2].GetID()}) {
+		t.Errorf("published notice IDs %v, stored ID %q", published, history[2].GetID())
 	}
 
-	// 4. Verify harness.LoadState (checkpoints table) is NOT polluted with the chat-only system message
 	state, err := sess.Harness.LoadState(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -621,21 +425,18 @@ func TestQueueKindTaskFilteredAndNoEvent(t *testing.T) {
 	mgr := stateCoordinator(t)
 	pub := mgr.cfg.Publisher.(*testPublisher)
 
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
-		Title: "Task Queue Filter Test",
+	var received []message.Message
+
+	sess, release := startCoordinatorGatedTurn(t, mgr, func(s *session.Session) error {
+		received = s.PopMessages()
+
+		return nil
 	})
-	if err != nil {
-		t.Fatalf("mgr.Create: %v", err)
-	}
 
-	sess.Running = true
-
-	// 2. Enqueue a user message while running -> should emit QueueUpdatedEvent
 	if err := sess.Send(ctx, api.SendRequest{Content: "Queued user message"}); err != nil {
 		t.Fatalf("sess.Send queued: %v", err)
 	}
 
-	// Verify QueueUpdatedEvent was published for the user message
 	var queueUpdatedCountBefore int
 
 	for _, ev := range pub.recorded() {
@@ -652,14 +453,13 @@ func TestQueueKindTaskFilteredAndNoEvent(t *testing.T) {
 		t.Fatal("expected QueueUpdatedEvent for queued user message")
 	}
 
-	// 3. Enqueue a task message -> should NOT emit QueueUpdatedEvent and should NOT be in VisibleQueue
 	taskMsg := message.NewUserTextMeta(
 		"task complete background",
 		map[string]any{harness.MetaSystemKind: harness.SystemKindTask},
 	)
+	eventCount := len(pub.recorded())
 	sess.Enqueue(taskMsg)
 
-	// Verify task item is NOT in VisibleQueue
 	vis := sess.VisibleQueue()
 	if len(vis) != 1 {
 		t.Fatalf("expected VisibleQueue to have only 1 item, got %d: %+v", len(vis), vis)
@@ -669,37 +469,29 @@ func TestQueueKindTaskFilteredAndNoEvent(t *testing.T) {
 		t.Fatalf("expected VisibleQueue[0] to be QueueKindMessage, got %s", vis[0].Kind)
 	}
 
-	// Verify internal queue has 2 items: 1 message + 1 task
-	sess.Lock()
-	qLen := len(sess.queue)
-	var hasTaskKind bool
-
-	for _, it := range sess.queue {
-		if it.Kind == api.QueueKindTask {
-			hasTaskKind = true
-		}
-	}
-	sess.Unlock()
-
-	if qLen != 2 || !hasTaskKind {
-		t.Fatalf("expected 2 items in internal queue with QueueKindTask, got qLen=%d hasTaskKind=%v", qLen, hasTaskKind)
-	}
-
-	// Verify NO additional QueueUpdatedEvent was published for the task enqueue
-	var queueUpdatedCountAfter int
-
-	for _, ev := range pub.recorded() {
-		if _, ok := ev.(api.QueueUpdatedEvent); ok {
-			queueUpdatedCountAfter++
+	for _, ev := range pub.recorded()[eventCount:] {
+		if q, ok := ev.(api.QueueUpdatedEvent); ok {
+			t.Fatalf("task enqueue published a queue update: %+v", q)
 		}
 	}
 
-	if queueUpdatedCountAfter != queueUpdatedCountBefore {
-		t.Fatalf(
-			"unexpected QueueUpdatedEvent received for QueueKindTask (before=%d, after=%d)",
-			queueUpdatedCountBefore,
-			queueUpdatedCountAfter,
-		)
+	release()
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(received) != 2 {
+		t.Fatalf("harness received %d messages, want 2", len(received))
+	}
+
+	if got := msgText(received[0]); got != "Queued user message" {
+		t.Errorf("first message = %q", got)
+	}
+
+	kind := harness.SystemKindOf(received[1])
+	if got := msgText(received[1]); got != msgText(taskMsg) || kind != harness.SystemKindTask {
+		t.Errorf("second message = %q (%s), want task notification", got, kind)
 	}
 }
 
@@ -707,38 +499,49 @@ func TestSessionRuleTimelineEntry(t *testing.T) {
 	ctx := context.Background()
 	mgr := stateCoordinator(t)
 	pub := mgr.cfg.Publisher.(*testPublisher)
-	t.Cleanup(func() { _ = mgr.Close() })
+	mgr.cfg.Harness = scriptedHarness{
+		stream: func(_ context.Context, _ harness.Input) iter.Seq2[any, error] {
+			return func(yield func(any, error) bool) {
+				if !yield(harness.RuleLoaded{
+					Rule:    "go-error-handling",
+					Trigger: "manual",
+					Matched: "@rule:go-error-handling",
+					Path:    ".agents/rules/go-error-handling.rule.md",
+				}, nil) {
+					return
+				}
+
+				yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+			}
+		},
+	}
 
 	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Rule Timeline"})
 	if err != nil {
 		t.Fatalf("mgr.Create: %v", err)
 	}
-	defer func() { _ = sess.Close() }()
 
 	pub.reset()
 
-	record := api.RuleRecord{
-		Rule:    "go-error-handling",
-		Trigger: "manual",
-		Matched: "@rule:go-error-handling",
-		Path:    ".agents/rules/go-error-handling.rule.md",
+	if err := sess.Send(ctx, api.SendRequest{Content: "apply rule"}); err != nil {
+		t.Fatalf("Send: %v", err)
 	}
 
-	entry := timeline.NewRuleEntry(record)
-	if err := sess.appendTimeline(ctx, entry); err != nil {
-		t.Fatalf("appendTimeline: %v", err)
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait: %v", err)
 	}
 
-	// Verify the timeline contains the entry.
 	entries, err := sess.Timeline.List(ctx)
 	if err != nil {
 		t.Fatalf("sess.Timeline.List: %v", err)
 	}
+
 	var found *timeline.Entry
 
 	for i := range entries {
 		if entries[i].Kind == api.TimelineKindRule {
 			found = &entries[i]
+
 			break
 		}
 	}
@@ -747,12 +550,13 @@ func TestSessionRuleTimelineEntry(t *testing.T) {
 		t.Fatalf("expected a TimelineKindRule entry in the timeline, got %+v", entries)
 	}
 
-	if found.Rule == nil || found.Rule.Rule != "go-error-handling" || found.Rule.Trigger != "manual" ||
+	if found.Rule == nil ||
+		found.Rule.Rule != "go-error-handling" ||
+		found.Rule.Trigger != "manual" ||
 		found.Rule.Matched != "@rule:go-error-handling" {
 		t.Fatalf("unexpected rule record: %+v", found.Rule)
 	}
 
-	// Verify the published EntryAddedEvent carries the Rule field.
 	var publishedRule *api.RuleRecord
 
 	for _, ev := range pub.recorded() {
@@ -761,32 +565,937 @@ func TestSessionRuleTimelineEntry(t *testing.T) {
 		}
 	}
 
-	if publishedRule == nil || publishedRule.Rule != "go-error-handling" || publishedRule.Trigger != "manual" {
+	if publishedRule == nil ||
+		publishedRule.Rule != "go-error-handling" ||
+		publishedRule.Trigger != "manual" {
 		t.Fatalf("expected a published EntryAddedEvent with Rule, got %+v", publishedRule)
 	}
 }
 
-func TestAsyncErrorPublishesQueueWipe(t *testing.T) {
-	mgr := stateCoordinator(t)
+type stateMetadata struct {
+	session.Store
+	rows *memdb.DB[*session.Session]
+}
 
-	pub := mgr.cfg.Publisher.(*testPublisher)
-	defer closeTestResource(t, mgr)
+func (m stateMetadata) Save(_ context.Context, s *session.Session) error {
+	m.rows.Save(s.Clone())
 
-	s, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{Title: "queue"})
+	return nil
+}
+
+func (m stateMetadata) Get(_ context.Context, id string) (*session.Session, error) {
+	if s, ok := m.rows.Snapshot().Get(id); ok {
+		return s, nil
+	}
+
+	return nil, session.ErrSessionNotFound
+}
+
+func (m stateMetadata) List(context.Context, session.ListFilter) ([]*session.Session, error) {
+	return m.rows.Snapshot().All(), nil
+}
+
+func (m stateMetadata) TouchUpdatedAt(context.Context, string, time.Time) error { return nil }
+
+type stateSandbox struct{ sandbox.Sandbox }
+
+func (stateSandbox) Filesystem() sandbox.FilesystemPolicy            { return sandbox.FilesystemPolicy{} }
+func (stateSandbox) Mode() sandbox.Mode                              { return sandbox.ModeLocal }
+func (stateSandbox) SetReadOnly(bool)                                {}
+func (stateSandbox) ReadOnly() bool                                  { return false }
+func (stateSandbox) UnenforceablePaths() []sandbox.UnenforceableRule { return nil }
+func (stateSandbox) SetEnv(map[string]string)                        {}
+func (stateSandbox) SetFilesystemPolicy(sandbox.FilesystemPolicy)    {}
+func (stateSandbox) SetNetworkPolicy(sandbox.NetworkPolicy) error    { return nil }
+func (stateSandbox) Close() error                                    { return nil }
+
+type stateTasks struct{ tasks.Store }
+
+func (stateTasks) List() []api.Task { return nil }
+func (stateTasks) Close() error     { return nil }
+
+type stateHarness struct{ harness.Harness }
+
+func (stateHarness) Configure(harness.NodeOptions) error              { return nil }
+func (stateHarness) LoadState(context.Context) (harness.State, error) { return harness.State{}, nil }
+
+type stateTimeline struct {
+	timeline.Timeline
+	mu      sync.Mutex
+	entries []timeline.Entry
+}
+
+func (m *stateTimeline) Append(_ context.Context, e *timeline.Entry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if e.Message != nil && e.Message.GetID() == "" {
+		e.Message.SetID(uuid.NewString())
+	}
+
+	m.entries = append(m.entries, *e)
+
+	return nil
+}
+
+func (m *stateTimeline) List(context.Context) ([]timeline.Entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.entries), nil
+}
+
+func (m *stateTimeline) Messages(context.Context) (message.MessageList, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var msgs []message.Message
+
+	for _, e := range m.entries {
+		if e.Message != nil {
+			msgs = append(msgs, e.Message)
+		}
+	}
+
+	return msgs, nil
+}
+
+type stateWorkspace struct{ catalog *workspace.Catalog }
+
+func newStateWorkspace() stateWorkspace {
+	return stateWorkspace{catalog: workspace.NewCatalog(warp.NewRegistry(nil), "/workspace", "/workspace")}
+}
+
+func (w stateWorkspace) Catalog() *workspace.Catalog    { return w.catalog }
+func (stateWorkspace) RootDir() string                  { return "/workspace" }
+func (stateWorkspace) CWD() string                      { return "/workspace" }
+func (stateWorkspace) IsRestricted() bool               { return false }
+func (stateWorkspace) SubprocessEnv() map[string]string { return nil }
+func (stateWorkspace) PortablePath(path string) string  { return path }
+
+type stateSessionPermissions struct{}
+
+func (*stateSessionPermissions) Mode() api.PermissionMode                    { return api.ModeDefault }
+func (*stateSessionPermissions) SetMode(api.PermissionMode)                  {}
+func (*stateSessionPermissions) Permissions() api.Permissions                { return api.Permissions{} }
+func (*stateSessionPermissions) Policies() *warp.Policies                    { return nil }
+func (*stateSessionPermissions) SetPolicies(*warp.Policies)                  {}
+func (*stateSessionPermissions) AgentPolicies() *warp.Policies               { return nil }
+func (*stateSessionPermissions) SetAgentPolicies(*warp.Policies)             {}
+func (*stateSessionPermissions) SetPlansDir(string)                          {}
+func (*stateSessionPermissions) SetRuntimePolicy(*permissions.RuntimePolicy) {}
+func (*stateSessionPermissions) RuntimePolicy() *permissions.RuntimePolicy   { return nil }
+func (*stateSessionPermissions) SetWorkspace(workspace.View)                 {}
+func (p *stateSessionPermissions) ForSubagent() permissions.SessionManager   { return p }
+func (*stateSessionPermissions) AddAllow(string) error                       { return nil }
+func (*stateSessionPermissions) AddDeny(string) error                        { return nil }
+func (*stateSessionPermissions) Clear() error                                { return nil }
+
+func (*stateSessionPermissions) ApplyDecision(*api.PermissionRequest, api.PermissionDecision) error {
+	return nil
+}
+
+func (*stateSessionPermissions) Evaluate(*tools.Plan) (tools.AccessDecision, *api.PermissionRequest, error) {
+	return tools.AccessAllow, nil, nil
+}
+
+type statePermissions struct{ permissions.Manager }
+
+func (statePermissions) Effective() (api.Permissions, error) { return api.Permissions{}, nil }
+
+func (statePermissions) Attach(
+	api.PermissionMode,
+	api.Permissions,
+	func(api.Permissions) error,
+) permissions.SessionManager {
+	return &stateSessionPermissions{}
+}
+
+func stateCoordinator(t *testing.T) *testCoordinator {
+	t.Helper()
+
+	ws := newStateWorkspace()
+	gw := newFakeGateway()
+	store := stateMetadata{rows: memdb.New(func(s *session.Session) string { return s.ID })}
+	cfg := session.Config{
+		Root:        "/session",
+		Workspace:   ws,
+		Gateway:     func() session.Gateway { return gw },
+		Catalog:     quotaTestCatalog(t, ws),
+		Timeline:    &stateTimeline{},
+		Sandbox:     stateSandbox{},
+		Tasks:       stateTasks{},
+		MediaStore:  struct{ session.MediaStore }{},
+		Journal:     struct{ journal.Journal }{},
+		Harness:     stateHarness{},
+		Permissions: statePermissions{},
+		Publisher:   &testPublisher{},
+		Logger:      log.Default(),
+		OnDiscard: func(_ context.Context, id string) error {
+			store.rows.Delete(id)
+
+			return nil
+		},
+	}
+
+	mgr, err := coordinatorWithStore(cfg, store)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.enqueueItem(queueItem{Kind: api.QueueKindCommand, Command: "pwd"}); err != nil {
+	t.Cleanup(func() { closeTestResource(t, mgr) })
+
+	return mgr
+}
+
+func TestInjectedStoresOpenWithoutDatabase(t *testing.T) {
+	mgr := stateCoordinator(t)
+	cfg := mgr.cfg
+	cfg.OnDiscard = nil
+
+	sess, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, sess)
+
+	restored, err := session.Open(t.Context(), sess, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, restored)
+
+	if restored.ID != sess.ID {
+		t.Fatalf("restored ID = %q, want %q", restored.ID, sess.ID)
+	}
+
+	for _, s := range []*session.Session{sess, restored} {
+		if s.Root != cfg.Root || s.Std != nil || s.Tools != nil {
+			t.Fatal("injected harness unexpectedly initialized production dependencies")
+		}
+
+		if s.Timeline != cfg.Timeline ||
+			s.Journal != cfg.Journal ||
+			s.Harness != cfg.Harness ||
+			s.Tasks != cfg.Tasks ||
+			s.Sandbox != cfg.Sandbox {
+			t.Fatal("session did not use injected subsystems")
+		}
+	}
+
+	for name, omit := range map[string]func(*session.Config){
+		"discard": func(c *session.Config) {
+			c.OnUpdate = func(context.Context, *session.Session) error { return nil }
+		},
+		"journal":  func(c *session.Config) { c.Journal = nil },
+		"timeline": func(c *session.Config) { c.Timeline = nil },
+		"harness":  func(c *session.Config) { c.Harness = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			partial := cfg
+			omit(&partial)
+
+			if err := partial.Validate(); !errors.Is(err, session.ErrInvalidConfig) {
+				t.Fatalf("missing %s: %v", name, err)
+			}
+		})
+	}
+}
+
+func TestSessionIDAndMatches(t *testing.T) {
+	cfg := stateCoordinator(t).cfg
+	cfg.ID = uuid.NewString()
+	cfg.Title = "Draft"
+
+	s, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, s)
+
+	if s.ID != cfg.ID || s.Title != cfg.Title || s.CreatedAt.IsZero() {
+		t.Fatalf("unexpected session metadata: id=%q title=%q created=%v", s.ID, s.Title, s.CreatedAt)
+	}
+
+	for _, req := range []api.CreateSessionRequest{{ID: cfg.ID}, {ID: cfg.ID, Title: cfg.Title}} {
+		if err := s.Matches(req); err != nil {
+			t.Errorf("Matches(%+v): %v", req, err)
+		}
+	}
+
+	for _, req := range []api.CreateSessionRequest{
+		{Title: "Other"},
+		{Config: api.SessionConfig{Agent: "some-other-agent"}},
+	} {
+		if err := s.Matches(req); !errors.Is(err, session.ErrSessionConflict) {
+			t.Errorf("Matches(%+v) = %v, want conflict", req, err)
+		}
+	}
+
+	if s.Title != cfg.Title {
+		t.Errorf("Matches changed title to %q", s.Title)
+	}
+}
+
+func TestNewValidatesSessionID(t *testing.T) {
+	cfg := stateCoordinator(t).cfg
+
+	for _, id := range []string{
+		"not-a-uuid",
+		"../../etc/passwd",
+		"550e8400-e29b-41d4-a716-446655440000",
+		"01234567-89AB-7CDE-8000-000000000000",
+	} {
+		cfg.ID = id
+		if _, err := session.New(t.Context(), cfg); !errors.Is(err, session.ErrInvalidSessionID) {
+			t.Errorf("New with id %q: %v, want invalid session id", id, err)
+		}
+	}
+
+	cfg.ID = ""
+
+	s, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, s)
+
+	if !uuid.Validate(s.ID) {
+		t.Errorf("generated id %q is not a canonical UUIDv7", s.ID)
+	}
+}
+
+func TestStateAndSessionClone(t *testing.T) {
+	st := session.NewState()
+	if st.Status != api.StatusIdle {
+		t.Fatalf("NewState().Status = %q, want %q", st.Status, api.StatusIdle)
+	}
+
+	if st.Running || len(st.PendingPermissions) > 0 {
+		t.Fatalf("expected NewState not running, got running=%v waiting=%v", st.Running, len(st.PendingPermissions) > 0)
+	}
+
+	st.Status = api.StatusThinking
+	st.Running = true
+	st.StartedAt = time.Now().UTC()
+	st.Error = "some error"
+
+	clonedSt := st.Clone()
+	if clonedSt.Status != api.StatusThinking || !clonedSt.Running || clonedSt.Error != "some error" {
+		t.Fatalf("clonedSt mismatch: %+v", clonedSt)
+	}
+
+	emptySt := &session.State{}
+	if emptySt.Clone().Status != api.StatusIdle {
+		t.Errorf("emptySt.Clone().Status = %q, want %q", emptySt.Clone().Status, api.StatusIdle)
+	}
+
+	now := time.Now().UTC()
+	sess := &session.Session{
+		State: st,
+		ID:    "01931f7a-8b83-7182-8924-a7192ba87123",
+		Title: "Test Session",
+		Config: api.SessionConfig{
+			Agent: "test-agent",
+			Model: "test-model",
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+		Root:      "/tmp/session-dir",
+	}
+
+	clonedSess := sess.Clone()
+	if clonedSess.ID != sess.ID || clonedSess.Title != sess.Title || clonedSess.Status != api.StatusThinking {
+		t.Fatalf("clonedSess mismatch: %+v", clonedSess)
+	}
+
+	clonedSess.Lock()
+	clonedSess.Status = api.StatusIdle
+	clonedSess.Running = false
+	clonedSess.Title = "Mutated"
+	clonedSess.Unlock()
+
+	sess.Lock()
+	defer sess.Unlock()
+
+	if sess.Status != api.StatusThinking || !sess.Running || sess.Title != "Test Session" {
+		t.Errorf("original sess modified after mutating clone: %+v", sess)
+	}
+}
+
+func TestManagerStartTurnAndCancel(t *testing.T) {
+	ctx := context.Background()
+	mgr := stateCoordinator(t)
+	pub := mgr.cfg.Publisher.(*testPublisher)
+
+	mgr.cfg.Harness = streamHarness{run: func(context.Context) error { return nil }}
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Async Turn Test"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{}); !errors.Is(err, session.ErrEmptyMessage) {
+		t.Errorf("Send empty message err = %v, want %v", err, session.ErrEmptyMessage)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "Hi"}); err != nil {
+		t.Fatalf("Send error: %v", err)
+	}
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait error: %v", err)
+	}
+
+	got, err := mgr.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Status != api.StatusIdle || got.Running {
+		t.Errorf("got.Status = %q, Running = %v; want StatusIdle and not running", got.Status, got.Running)
+	}
+
+	var foundCompleted bool
+
+	for _, ev := range pub.recorded() {
+		if cev, ok := ev.(api.CompletedEvent); ok && cev.SessionID == sess.ID {
+			foundCompleted = true
+
+			break
+		}
+	}
+
+	if !foundCompleted {
+		t.Errorf("expected CompletedEvent to be published")
+	}
+}
+
+func TestManagerConcurrentTurnRejection(t *testing.T) {
+	ctx := context.Background()
+	releaseTurn := make(chan struct{})
+	started := make(chan struct{})
+	notify := sync.OnceFunc(func() { close(started) })
+	mgr := stateCoordinator(t)
+
+	mgr.cfg.Harness = streamHarness{run: func(ctx context.Context) error {
+		notify()
+
+		select {
+		case <-releaseTurn:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Concurrency Test"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "First"}); err != nil {
+		t.Fatalf("Send error: %v", err)
+	}
+
+	<-started
+
+	got, err := mgr.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Status != api.StatusThinking || !got.Running {
+		t.Errorf("got.Status = %q, Running = %v; want StatusThinking and Running=true", got.Status, got.Running)
+	}
+
+	err = sess.Send(ctx, api.SendRequest{Decision: &api.PermissionDecision{Kind: api.DecisionAllowOnce}})
+	if !errors.Is(err, session.ErrSessionRunning) {
+		t.Errorf("concurrent Send decision err = %v, want %v", err, session.ErrSessionRunning)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "Second"}); err != nil {
+		t.Errorf("concurrent Send message err = %v, want nil", err)
+	}
+
+	if len(sess.VisibleQueue()) != 1 {
+		t.Errorf("expected 1 queued message in VisibleQueue, got %d", len(sess.VisibleQueue()))
+	}
+
+	queued := sess.PopMessages()
+	if len(queued) != 1 || msgText(queued[0]) != "Second" {
+		t.Fatalf("harness received queued messages %v", queued)
+	}
+
+	close(releaseTurn)
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("sess.Wait error: %v", err)
+	}
+
+	got, err = mgr.Get(ctx, sess.ID)
+	if err != nil || got.Status != api.StatusIdle || got.Running {
+		t.Fatalf("session failed to return to StatusIdle: %+v", got)
+	}
+}
+
+func TestManagerTurnErrorPublishing(t *testing.T) {
+	ctx := context.Background()
+	mgr := stateCoordinator(t)
+	pub := mgr.cfg.Publisher.(*testPublisher)
+
+	mgr.cfg.Harness = streamHarness{run: func(context.Context) error { return errors.New("simulated llm failure") }}
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Error Turn Test"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "Fail please"}); err != nil {
+		t.Fatalf("Send error: %v", err)
+	}
+
+	if err := sess.Wait(ctx); err == nil {
+		t.Fatalf("expected error from sess.Wait")
+	}
+
+	got, err := mgr.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Status != api.StatusIdle || got.Running {
+		t.Errorf("got.Status = %q, Running = %v; want StatusIdle and not running", got.Status, got.Running)
+	}
+
+	if got.Error == "" {
+		t.Errorf("expected non-empty got.Error")
+	}
+
+	var foundErrorEvent bool
+
+	for _, ev := range pub.recorded() {
+		if eev, ok := ev.(api.ErrorEvent); ok && eev.SessionID == sess.ID {
+			foundErrorEvent = true
+
+			break
+		}
+	}
+
+	if !foundErrorEvent {
+		t.Errorf("expected ErrorEvent to be published: %+v", pub.recorded())
+	}
+}
+
+func TestManagerCancelTurn(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	mgr := stateCoordinator(t)
+	mgr.cfg.Harness = cancellationHarness{started: started}
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Cancel Test",
+		Config: api.SessionConfig{Model: "pool/free"},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "Hang"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	<-started
+
+	cancelCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	if err := sess.Cancel(cancelCtx); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+
+	got, err := mgr.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Status != api.StatusIdle || got.Running {
+		t.Errorf("after Cancel: got.Status = %q, Running = %v", got.Status, got.Running)
+	}
+}
+
+func TestManagerUpdateInvalidatesHarness(t *testing.T) {
+	ctx := context.Background()
+	mgr := stateCoordinator(t)
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Harness Invalidation"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	h1 := sess.Harness
+	if h1 == nil {
+		t.Fatalf("expected sess.Harness to be initialized")
+	}
+
+	if _, err := mgr.Update(ctx, sess.ID, api.UpdateSessionRequest{Title: "New Title"}); err != nil {
+		t.Fatalf("Update title: %v", err)
+	}
+
+	if sess.Harness == nil {
+		t.Fatalf("expected sess.Harness to remain non-nil after title update")
+	}
+
+	if _, err := mgr.Update(
+		ctx,
+		sess.ID,
+		api.UpdateSessionRequest{Config: api.SessionConfig{Model: "custom-model"}},
+	); err != nil {
+		t.Fatalf("Update model: %v", err)
+	}
+
+	if sess.Harness == nil || sess.Harness != h1 {
+		t.Errorf("expected sess.Harness to remain the same instance, got %v", sess.Harness)
+	}
+}
+
+func TestSessionEnqueueAndInbox(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("while running", func(t *testing.T) {
+		mgr := stateCoordinator(t)
+
+		sess, release := startCoordinatorGatedTurn(t, mgr, func(*session.Session) error { return nil })
+		defer release()
+
+		sess.Enqueue(message.NewUserText("msg1"))
+		sess.Enqueue(message.NewUserText("msg2"))
+
+		queued := sess.PopMessages()
+		if len(queued) != 2 {
+			t.Fatalf("expected 2 messages in inbox, got %d", len(queued))
+		}
+
+		if msgText(queued[0]) != "msg1" || msgText(queued[1]) != "msg2" {
+			t.Fatalf("unexpected messages in inbox: %+v", queued)
+		}
+
+		if after := sess.PopMessages(); len(after) != 0 {
+			t.Fatalf("expected empty inbox after pop, got %d", len(after))
+		}
+	})
+
+	t.Run("while waiting permission", func(t *testing.T) {
+		mgr := stateCoordinator(t)
+		mgr.cfg.Harness = scriptedHarness{
+			stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+				return func(yield func(any, error) bool) {
+					yield(harness.Interrupted{
+						Permissions: []api.PermissionRequest{{ID: "perm-1"}},
+					}, nil)
+				}
+			},
+		}
+
+		sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Waiting Permission"})
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+
+		if err := sess.Send(ctx, api.SendRequest{Content: "trigger"}); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+
+		if err := sess.Wait(ctx); err != nil {
+			t.Fatalf("Wait: %v", err)
+		}
+
+		sess.Enqueue(message.NewUserText("msg3"))
+
+		queued := sess.PopMessages()
+		if len(queued) != 1 || msgText(queued[0]) != "msg3" {
+			t.Fatalf("expected msg3 in inbox when waiting permission, got %+v", queued)
+		}
+	})
+}
+
+type taskDeliveryGatePublisher struct {
+	*testPublisher
+	targetSessionID string
+	hitOnce         sync.Once
+	hit             chan struct{}
+	release         chan struct{}
+}
+
+func (p *taskDeliveryGatePublisher) Publish(topic string, ev broker.Event) {
+	p.testPublisher.Publish(topic, ev)
+
+	if tu, ok := ev.(api.TaskUpdatedEvent); ok &&
+		tu.SessionID == p.targetSessionID &&
+		tu.Task.Status == api.TaskStatusCompleted {
+		p.hitOnce.Do(func() {
+			close(p.hit)
+			<-p.release
+		})
+	}
+}
+
+func TestSubagentPendingDeliveryBlocksPrematureSettlement(t *testing.T) {
+	ctx := context.Background()
+	parentNotifications := make(chan string, 4)
+	mgr := stateCoordinator(t)
+	basePub := &testPublisher{}
+	gatePub := &taskDeliveryGatePublisher{
+		testPublisher: basePub,
+		hit:           make(chan struct{}),
+		release:       make(chan struct{}),
+	}
+	mgr.cfg.Publisher = gatePub
+	mgr.cfg.Root = t.TempDir()
+
+	parentH := &conversationHarness{reply: "Ack.", observed: parentNotifications}
+	mgr.cfg.Harness = parentH
+
+	parentMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Parent"})
+	if err != nil {
+		t.Fatalf("Create parent: %v", err)
+	}
+
+	parent, _ := mgr.Get(ctx, parentMeta.ID)
+
+	mgr.cfg.Harness = &conversationHarness{reply: "Final turn after delivery."}
+	mgr.cfg.Tasks = nil
+	mgr.cfg.Root = t.TempDir()
+
+	childMeta, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Worker"})
+	if err != nil {
+		t.Fatalf("Create child: %v", err)
+	}
+
+	child, _ := mgr.Get(ctx, childMeta.ID)
+	gatePub.targetSessionID = child.ID
+	parentH.queue = parent
+	child.Harness.(*conversationHarness).queue = child
+	child.SetParent(parent)
+	parent.AddChild(child)
+
+	finishTask := make(chan struct{})
+	task := &tasks.Task{
+		ID:    "t-1",
+		Kind:  "bash",
+		Title: "bg",
+		Fn: func(_ context.Context, out io.Writer, _ io.Reader) (int, error) {
+			<-finishTask
+			_, _ = io.WriteString(out, "ok")
+
+			return 0, nil
+		},
+	}
+
+	if err := child.Tasks.Add(task); err != nil {
+		t.Fatalf("child.Tasks.Add: %v", err)
+	}
+
+	if err := task.Run(ctx); err != nil {
+		t.Fatalf("task.Run: %v", err)
+	}
+
+	close(finishTask)
+
+	select {
+	case <-gatePub.hit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for task completion delivery window")
+	}
+
+	if err := child.Send(ctx, api.SendRequest{Content: "turn 1"}); err != nil {
+		close(gatePub.release)
+		t.Fatalf("child.Send: %v", err)
+	}
+
+	if err := child.Wait(ctx); err != nil {
+		close(gatePub.release)
+		t.Fatalf("child.Wait turn 1: %v", err)
+	}
+
+	if got := session.ToAPISession(child).Status; got == api.StatusIdle {
+		close(gatePub.release)
+		t.Fatalf("child settled to idle while pending delivery was in flight")
+	}
+
+	select {
+	case premature := <-parentNotifications:
+		close(gatePub.release)
+		t.Fatalf("premature completion sent during pending delivery gap: %q", premature)
+	default:
+	}
+
+	close(gatePub.release)
+
+	select {
+	case msg := <-parentNotifications:
+		if !strings.Contains(msg, "Final turn after delivery.") {
+			t.Fatalf("unexpected final notification: %q", msg)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for single final notification")
+	}
+
+	if err := parent.Wait(ctx); err != nil {
+		t.Fatalf("parent.Wait: %v", err)
+	}
+
+	if got := session.ToAPISession(child).Status; got != api.StatusIdle {
+		t.Fatalf("child final status = %q, want idle", got)
+	}
+
+	var lastChildStatus api.SessionStatus
+	var completedCount int
+
+	for _, ev := range basePub.recorded() {
+		switch e := ev.(type) {
+		case api.StatusChangedEvent:
+			if e.SessionID == child.ID {
+				lastChildStatus = e.Status
+			}
+		case api.CompletedEvent:
+			if e.SessionID == child.ID {
+				completedCount++
+			}
+		}
+	}
+
+	if lastChildStatus != api.StatusIdle {
+		t.Fatalf("last StatusChangedEvent = %q, want idle", lastChildStatus)
+	}
+
+	if completedCount != 1 {
+		t.Fatalf("CompletedEvent count = %d, want 1", completedCount)
+	}
+}
+
+type conversationHarness struct {
+	stateHarness
+	reply    string
+	notice   string
+	queue    *session.Session
+	observed chan string
+	messages []message.Message
+}
+
+func (h *conversationHarness) LoadState(context.Context) (harness.State, error) {
+	return harness.State{Messages: slices.Clone(h.messages)}, nil
+}
+
+func (h *conversationHarness) Stream(_ context.Context, in harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		var msgs []message.Message
+		if in.Message != nil {
+			msgs = append(msgs, in.Message)
+		}
+
+		if h.queue != nil {
+			msgs = append(msgs, h.queue.PopMessages()...)
+		}
+
+		for _, m := range msgs {
+			h.messages = append(h.messages, m)
+			if h.observed != nil {
+				h.observed <- msgText(m)
+			}
+
+			if !yield(m, nil) {
+				return
+			}
+		}
+
+		reply := message.NewAssistantText(h.reply)
+		h.messages = append(h.messages, reply)
+
+		if !yield(reply, nil) {
+			return
+		}
+
+		if h.notice != "" && !yield(message.NewSystemText(h.notice), nil) {
+			return
+		}
+
+		yield(harness.Completed{Message: reply}, nil)
+	}
+}
+
+// quotaProfiles answers the catalog's quota capability check for the "pool"
+// provider so built models come out subscription-billed.
+type quotaProfiles struct{}
+
+func (quotaProfiles) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
+func (quotaProfiles) QuotaCapable(m models.Model) bool          { return m.ID.Provider() == "pool" }
+
+func quotaTestCatalog(t *testing.T, ws workspace.View) func() session.ModelCatalog {
+	t.Helper()
+
+	reg := warp.NewRegistry(nil)
+	p := &warp.ModelProvider{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "pool"},
+		Spec: warp.ModelProviderSpec{
+			Type:   "fake",
+			Models: []warp.ProviderModel{{ID: "free"}},
+		},
+	}
+	reg.Set(p.QualifiedName(), p)
+	cat := workspace.NewCatalog(reg, ws.RootDir(), ws.CWD())
+
+	catalog, err := models.Build(cat, quotaProfiles{})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	s.handleAsyncError(t.Context(), errors.New("turn failed"))
+	return func() session.ModelCatalog { return catalog }
+}
 
-	for _, e := range pub.recorded() {
-		if q, ok := e.(api.QueueUpdatedEvent); ok && q.SessionID == s.ID && len(q.Queue) == 0 {
-			return
+func startCoordinatorGatedTurn(
+	t *testing.T,
+	mgr *testCoordinator,
+	run func(*session.Session) error,
+) (*session.Session, func()) {
+	t.Helper()
+
+	started := make(chan struct{}, 1)
+	gate := make(chan struct{})
+
+	var sess *session.Session
+
+	mgr.cfg.Harness = streamHarness{run: func(ctx context.Context) error {
+		select {
+		case started <- struct{}{}:
+		default:
 		}
+
+		select {
+		case <-gate:
+			return run(sess)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+
+	sess, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("missing queue wipe event")
+
+	if err := sess.Send(t.Context(), api.SendRequest{Content: "Start turn"}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("harness did not start")
+	}
+
+	return sess, func() { close(gate) }
 }

@@ -1,17 +1,26 @@
-package session
+package session_test
 
 import (
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 )
 
@@ -27,7 +36,7 @@ func (f *fakeTurnMetrics) TurnUsage(_ context.Context, ids ...string) (api.Usage
 	return f.usage, nil
 }
 
-func turnEntries(t *testing.T, s *Session) []timeline.Entry {
+func turnEntries(t *testing.T, s *session.Session) []timeline.Entry {
 	t.Helper()
 
 	entries, err := s.Timeline.List(context.Background())
@@ -45,112 +54,296 @@ func turnEntries(t *testing.T, s *Session) []timeline.Entry {
 	return out
 }
 
-func TestHandleAsyncErrorPropagatesErrorDetails(t *testing.T) {
-	mgr := stateCoordinator(t)
-	defer closeTestResource(t, mgr)
+type pubRecord struct {
+	topic string
+	event broker.Event
+}
 
-	s, _, err := mgr.Create(t.Context(), api.CreateSessionRequest{Title: "diagnostics"})
-	if err != nil {
+type testPublisher struct {
+	mu      sync.Mutex
+	events  []broker.Event
+	records []pubRecord
+}
+
+func (p *testPublisher) Publish(topic string, ev broker.Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if _, ok := ev.(api.EventPayload); ok {
+		p.events = append(p.events, ev)
+		p.records = append(p.records, pubRecord{topic: topic, event: ev})
+	}
+}
+
+func (p *testPublisher) DeleteTopic(_ string) {}
+
+func (p *testPublisher) recorded() []broker.Event {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]broker.Event, len(p.events))
+	copy(out, p.events)
+
+	return out
+}
+
+func (p *testPublisher) recordedRecords() []pubRecord {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]pubRecord, len(p.records))
+	copy(out, p.records)
+
+	return out
+}
+
+func (p *testPublisher) reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.events = nil
+	p.records = nil
+}
+
+type streamHarness struct {
+	scriptedHarness
+	run func(context.Context) error
+}
+
+func (h streamHarness) Stream(ctx context.Context, input harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		if input.Message != nil && !yield(input.Message, nil) {
+			return
+		}
+
+		if err := h.run(ctx); err != nil {
+			yield(nil, err)
+			return
+		}
+		yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+	}
+}
+
+type cancellationHarness struct {
+	scriptedHarness
+	started chan struct{}
+}
+
+func (h cancellationHarness) Stream(ctx context.Context, _ harness.Input) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		close(h.started)
+		<-ctx.Done()
+		yield(nil, ctx.Err())
+	}
+}
+
+func startGatedTurn(t *testing.T, cfg session.Config, run func(*session.Session) error) (*session.Session, func()) {
+	t.Helper()
+
+	started := make(chan struct{}, 1)
+	gate := make(chan struct{})
+	var sess *session.Session
+
+	cfg.Harness = streamHarness{run: func(ctx context.Context) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+
+		select {
+		case <-gate:
+			return run(sess)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+
+	sess = openSession(t, cfg)
+
+	if err := sess.Send(t.Context(), api.SendRequest{Content: "Start turn"}); err != nil {
 		t.Fatal(err)
 	}
 
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("harness did not start")
+	}
+
+	return sess, func() { close(gate) }
+}
+
+func TestFailedTurnClearsQueueAndReportsError(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+	pub := &testPublisher{}
+	cfg.Publisher = pub
+
 	var logs bytes.Buffer
-	s.logger = log.New(&logs, log.LevelError)
-	want := "OpenAI API error: 400 Bad Request; code: invalid_model; param: model; message: Unknown model"
-	s.handleAsyncError(t.Context(), errors.New(want))
+	cfg.Logger = log.New(&logs, log.LevelError)
+	failure := errors.New("400 Bad Request; code: invalid_model; param: model; message: Unknown model")
+	s, release := startGatedTurn(t, cfg, func(*session.Session) error { return failure })
+
+	if err := s.Send(ctx, api.SendRequest{Content: "Follow up"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := s.VisibleQueue(); len(got) != 1 {
+		t.Fatalf("queue before failure = %+v, want one message", got)
+	}
+
+	pub.reset()
+	release()
+
+	if err := s.Wait(ctx); !errors.Is(err, failure) {
+		t.Fatalf("Wait = %v, want %v", err, failure)
+	}
+
+	if got := s.VisibleQueue(); len(got) != 0 {
+		t.Errorf("queue after failure = %+v, want empty", got)
+	}
 
 	var event string
+	var cleared bool
 
-	for _, e := range mgr.cfg.Publisher.(*testPublisher).recorded() {
-		if failure, ok := e.(api.ErrorEvent); ok {
-			event = failure.Error
+	for _, e := range pub.recorded() {
+		switch e := e.(type) {
+		case api.ErrorEvent:
+			if e.SessionID == s.ID {
+				event = e.Error
+			}
+		case api.QueueUpdatedEvent:
+			if e.SessionID == s.ID && len(e.Queue) == 0 {
+				cleared = true
+			}
 		}
 	}
 
-	for _, output := range []string{s.Error, event, logs.String()} {
-		if !strings.Contains(output, want) {
-			t.Errorf("missing %q in %q", want, output)
+	if !cleared {
+		t.Error("missing queue-cleared event after turn failure")
+	}
+
+	for name, output := range map[string]string{"session": s.Error, "event": event, "log": logs.String()} {
+		if !strings.Contains(output, failure.Error()) {
+			t.Errorf("%s: missing %q in %q", name, failure, output)
 		}
 	}
 }
 
 func TestFinishTurnWritesSummaryEntry(t *testing.T) {
-	mgr := stateCoordinator(t)
-	pub := mgr.cfg.Publisher.(*testPublisher)
+	synctest.Test(t, func(t *testing.T) {
+		cfg := sessionConfig(t)
+		pub := &testPublisher{}
+		cfg.Publisher = pub
 
-	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "turns"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fm := &fakeTurnMetrics{usage: api.UsageGroup{
-		Calls: 2, UnpricedCalls: 1, CostNano: 42_000_000,
-		Tokens: api.UsageTokens{Input: 1200, Output: 300},
-	}}
-	s.metrics = fm
-
-	// Two user messages joined the same turn; the turn started 8s ago.
-	s.beginTurn("m1", time.Now().Add(-8*time.Second))
-	s.beginTurn("m2", time.Now())
-	s.finishTurn(api.TurnStatusDone)
-
-	entries := turnEntries(t, s)
-	if len(entries) != 1 {
-		t.Fatalf("entries = %d", len(entries))
-	}
-
-	rec := entries[0].TurnCompleted
-	if rec.Status != api.TurnStatusDone || rec.TurnID != "m2" || rec.ElapsedMs < 8000 ||
-		rec.InputTokens != 1200 || rec.OutputTokens != 300 || rec.CostNano != 42_000_000 || !rec.Unpriced {
-		t.Fatalf("record = %+v", rec)
-	}
-
-	if len(fm.ids) != 2 || fm.ids[0] != "m1" || fm.ids[1] != "m2" {
-		t.Fatalf("usage queried for %v", fm.ids)
-	}
-	published := false
-
-	for _, ev := range pub.recorded() {
-		if e, ok := ev.(api.EntryAddedEvent); ok && e.Entry.Kind == api.TimelineKindTurnCompleted {
-			published = true
+		fm := &fakeTurnMetrics{
+			usage: api.UsageGroup{
+				Calls:         2,
+				UnpricedCalls: 1,
+				CostNano:      42_000_000,
+				Tokens:        api.UsageTokens{Input: 1200, Output: 300},
+			},
 		}
-	}
+		cfg.Metrics = fm
 
-	if !published {
-		t.Fatal("turn summary entry was not published")
-	}
+		ids := []string{uuid.NewString(), uuid.NewString()}
+		cfg.Harness = scriptedHarness{stream: func(_ context.Context, in harness.Input) iter.Seq2[any, error] {
+			return func(yield func(any, error) bool) {
+				if !yield(in.Message, nil) {
+					return
+				}
+				time.Sleep(8 * time.Second)
+				m := message.NewUserText("follow up")
+				m.SetID(ids[1])
 
-	// State is cleared: finishing again writes nothing.
-	s.finishTurn(api.TurnStatusDone)
+				if !yield(m, nil) {
+					return
+				}
 
-	if got := len(turnEntries(t, s)); got != 1 {
-		t.Fatalf("entries after second finish = %d", got)
-	}
+				yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+			}
+		}}
+
+		s := openSession(t, cfg)
+		if err := s.Send(t.Context(), api.SendRequest{ID: ids[0], Content: "start"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		entries := turnEntries(t, s)
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d", len(entries))
+		}
+
+		rec := entries[0].TurnCompleted
+		if rec.Status != api.TurnStatusDone || rec.TurnID != ids[1] || rec.ElapsedMs < 8000 ||
+			rec.InputTokens != 1200 || rec.OutputTokens != 300 || rec.CostNano != 42_000_000 || !rec.Unpriced {
+			t.Fatalf("record = %+v", rec)
+		}
+
+		if len(fm.ids) != 2 || fm.ids[0] != ids[0] || fm.ids[1] != ids[1] {
+			t.Fatalf("usage queried for %v", fm.ids)
+		}
+
+		published := false
+
+		for _, ev := range pub.recorded() {
+			if e, ok := ev.(api.EntryAddedEvent); ok && e.Entry.Kind == api.TimelineKindTurnCompleted {
+				published = true
+			}
+		}
+
+		if !published {
+			t.Fatal("turn summary entry was not published")
+		}
+
+		if err := s.Cancel(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := len(turnEntries(t, s)); got != 1 {
+			t.Fatalf("entries after idle cancellation = %d", got)
+		}
+	})
 }
 
 func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
-	mgr := stateCoordinator(t)
+	cfg := sessionConfig(t)
 
-	s, _, err := mgr.Create(context.Background(), api.CreateSessionRequest{Title: "short"})
-	if err != nil {
-		t.Fatal(err)
+	var fail bool
+
+	cfg.Harness = streamHarness{run: func(context.Context) error {
+		if fail {
+			return errors.New("failed")
+		}
+
+		return nil
+	}}
+
+	s := openSession(t, cfg)
+
+	for _, fail = range []bool{false, true} {
+		if err := s.Send(t.Context(), api.SendRequest{Content: "test"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Wait(t.Context()); (err != nil) != fail {
+			t.Fatalf("Wait = %v", err)
+		}
+
+		if !fail && len(turnEntries(t, s)) != 0 {
+			t.Fatal("short done turn wrote summary")
+		}
 	}
-
-	s.beginTurn("m1", time.Now().Add(-time.Second))
-	s.finishTurn(api.TurnStatusDone)
-
-	if got := len(turnEntries(t, s)); got != 0 {
-		t.Fatalf("short done turn wrote %d entries", got)
-	}
-
-	s.beginTurn("m2", time.Now().Add(-time.Second))
-	s.finishTurn(api.TurnStatusFailed)
 
 	entries := turnEntries(t, s)
 	if len(entries) != 1 || entries[0].TurnCompleted.Status != api.TurnStatusFailed {
 		t.Fatalf("entries = %+v", entries)
 	}
 
-	s.finishTurn(api.TurnStatusCanceled) // no turn in progress
+	if err := s.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := len(turnEntries(t, s)); got != 1 {
 		t.Fatalf("entries = %d", got)
@@ -160,16 +353,14 @@ func TestFinishTurnSkipsShortDoneTurnsButNotFailures(t *testing.T) {
 func TestUpstreamContextCanceledReportsFailureNotUserInterrupt(t *testing.T) {
 	ctx := context.Background()
 
-	mgr := stateCoordinator(t)
-	pub := mgr.cfg.Publisher.(*testPublisher)
-	mgr.cfg.Harness = streamHarness{
+	cfg := sessionConfig(t)
+	pub := &testPublisher{}
+	cfg.Publisher = pub
+	cfg.Harness = streamHarness{
 		run: func(context.Context) error { return fmt.Errorf("antigravity: acquire token: %w", context.Canceled) },
 	}
 
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "upstream-canceled"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	sess := openSession(t, cfg)
 
 	if err := sess.Send(ctx, api.SendRequest{Content: "Start the task"}); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -232,14 +423,12 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 	ctx := context.Background()
 
 	streamStarted := make(chan struct{})
-	mgr := stateCoordinator(t)
-	pub := mgr.cfg.Publisher.(*testPublisher)
-	mgr.cfg.Harness = cancellationHarness{started: streamStarted}
+	cfg := sessionConfig(t)
+	pub := &testPublisher{}
+	cfg.Publisher = pub
+	cfg.Harness = cancellationHarness{started: streamStarted}
 
-	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "user-cancel"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	sess := openSession(t, cfg)
 
 	if err := sess.Send(ctx, api.SendRequest{Content: "Start the task"}); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -283,18 +472,6 @@ func TestUserCancelRecordsInterruptedEntryWithoutErrorEvent(t *testing.T) {
 }
 
 func TestThoughtPreview(t *testing.T) {
-	ws := newStateWorkspace()
-	pub := &testPublisher{}
-
-	newChild := func() *Session {
-		return &Session{
-			State:     NewState(),
-			ParentID:  "parent-1",
-			workspace: ws,
-			publisher: pub,
-		}
-	}
-
 	for _, tc := range []struct {
 		name   string
 		chunks []string
@@ -322,46 +499,107 @@ func TestThoughtPreview(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newChild()
+			chunks := slices.Concat(tc.chunks, []string{"ignored"})
 
-			var preview thoughtPreview
-			for _, chunk := range tc.chunks {
-				if raw := preview.add("t1", chunk); raw != "" {
-					s.updateActivityFromThought(raw)
+			activities := thinkingActivities(t, chunks, nil)
+			for _, got := range activities[len(activities)-2:] {
+				if got != tc.want {
+					t.Fatalf("activity = %q, want %q", got, tc.want)
 				}
 			}
 
-			if preview.add("t1", "ignored") != "" {
-				t.Fatal("expected completed preview to ignore trailing deltas")
-			}
-
-			if s.Activity != tc.want {
-				t.Fatalf("activity = %q, want %q", s.Activity, tc.want)
-			}
-
-			if strings.Contains(s.Activity, "\r") || strings.Contains(s.Activity, "....") {
-				t.Fatalf("malformed activity %q", s.Activity)
+			activity := activities[len(activities)-1]
+			if strings.Contains(activity, "\r") || strings.Contains(activity, "....") {
+				t.Fatalf("malformed activity %q", activity)
 			}
 		})
 	}
 
 	// Switching to a distinct ThinkingBlock ID resets the preview for the new reasoning item.
-	s := newChild()
+	activities := thinkingActivities(t, []string{"first thought\nmore", "second thought\nmore"}, []string{"t1", "t2"})
+	if activities[0] != "first thought..." || activities[1] != "second thought..." {
+		t.Fatalf("activities = %q", activities)
+	}
+}
 
-	var preview thoughtPreview
-	if raw := preview.add("t1", "first thought\nmore"); raw != "" {
-		s.updateActivityFromThought(raw)
+func thinkingActivities(t *testing.T, chunks, ids []string) []string {
+	t.Helper()
+
+	cfg := sessionConfig(t)
+	cfg.ParentID = "parent"
+
+	var activities []string
+	var s *session.Session
+
+	cfg.Harness = scriptedHarness{stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+		return func(yield func(any, error) bool) {
+			for i, text := range chunks {
+				id := "t1"
+				if ids != nil {
+					id = ids[i]
+				}
+
+				chunk := &message.AssistantChunk{
+					Content: message.Content{&message.ThinkingBlock{ID: id, Thinking: text}},
+				}
+				if !yield(chunk, nil) {
+					return
+				}
+
+				activities = append(activities, s.Clone().Activity)
+			}
+
+			yield(harness.Completed{Message: message.NewAssistantText("done")}, nil)
+		}
+	}}
+	s = openSession(t, cfg)
+
+	if err := s.Send(t.Context(), api.SendRequest{Content: "test"}); err != nil {
+		t.Fatal(err)
 	}
 
-	if s.Activity != "first thought..." {
-		t.Fatalf("first activity = %q", s.Activity)
+	if err := s.Wait(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 
-	if raw := preview.add("t2", "second thought\nmore"); raw != "" {
-		s.updateActivityFromThought(raw)
+	return activities
+}
+
+func TestWaitingStatusProtectsResponseHandoff(t *testing.T) {
+	cases := map[api.SessionStatus]harness.Interrupted{
+		api.StatusWaitingQuestion:   {Questions: []api.QuestionRequest{{ID: "question"}}},
+		api.StatusWaitingPermission: {Permissions: []api.PermissionRequest{{ID: "permission"}}},
+		api.StatusWaitingPlanReview: {PlanReviews: []api.PlanReviewRequest{{ID: "plan"}}},
 	}
 
-	if s.Activity != "second thought..." {
-		t.Fatalf("second activity = %q, want second thought...", s.Activity)
+	for status, event := range cases {
+		t.Run(string(status), func(t *testing.T) {
+			cfg := sessionConfig(t)
+			cfg.Harness = scriptedHarness{stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+				return func(yield func(any, error) bool) { yield(event, nil) }
+			}}
+			s := openSession(t, cfg)
+
+			if err := s.Send(t.Context(), api.SendRequest{Content: "test"}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := s.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			err := s.Send(t.Context(), api.SendRequest{Compact: &api.CompactRequest{}})
+			if !errors.Is(err, session.ErrInvalidConfig) {
+				t.Fatalf("compact = %v", err)
+			}
+
+			if err := s.Send(t.Context(), api.SendRequest{Command: "pwd"}); err != nil {
+				t.Fatal(err)
+			}
+
+			if state := s.Clone(); state.Running || state.Status != status {
+				t.Fatalf("command started over pending interaction: %s", state.Status)
+			}
+		})
 	}
 }

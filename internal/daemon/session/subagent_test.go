@@ -1,23 +1,28 @@
-package session
+package session_test
 
 import (
 	"context"
 	"errors"
+	"iter"
 	"strings"
 	"testing"
 
+	"github.com/masterkeysrd/loom/llm"
+	"github.com/masterkeysrd/loom/message"
+	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
-
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
 func TestToAPISessionSubagents(t *testing.T) {
 	ctx := context.Background()
-	cfg := stateCoordinator(t).cfg
+	cfg := sessionConfig(t)
 
-	parent, err := New(ctx, cfg)
+	parent, err := session.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("New parent failed: %v", err)
 	}
@@ -25,13 +30,13 @@ func TestToAPISessionSubagents(t *testing.T) {
 
 	cfg.Parent = parent
 
-	child, err := New(ctx, cfg)
+	child, err := session.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("New child failed: %v", err)
 	}
 	parent.AddChild(child)
 
-	apiParent := ToAPISession(parent)
+	apiParent := session.ToAPISession(parent)
 	if len(apiParent.Subagents) != 1 {
 		t.Fatalf("expected 1 subagent in API session, got %d", len(apiParent.Subagents))
 	}
@@ -46,56 +51,118 @@ func TestToAPISessionSubagents(t *testing.T) {
 }
 
 func TestUpdateActivityFromThoughtAndGenerating(t *testing.T) {
-	ctx := context.Background()
-	cfg := stateCoordinator(t).cfg
+	cases := []struct {
+		parentID   string
+		thought    string
+		generating string
+	}{
+		{parentID: "", thought: "", generating: "Generating"},
+		{parentID: "parent", thought: "Inspecting store schema...", generating: "Generating"},
+	}
 
-	root, err := New(ctx, cfg)
+	for _, tc := range cases {
+		cfg := sessionConfig(t)
+		cfg.ParentID = tc.parentID
+
+		var s *session.Session
+		var thought, generating string
+
+		cfg.Harness = scriptedHarness{stream: func(context.Context, harness.Input) iter.Seq2[any, error] {
+			return func(yield func(any, error) bool) {
+				thinkChunk := &message.AssistantChunk{
+					Content: message.Content{
+						&message.ThinkingBlock{Thinking: "Inspecting store schema.\nSecond line of thought"},
+					},
+				}
+				if !yield(thinkChunk, nil) {
+					return
+				}
+
+				thought = s.Clone().Activity
+
+				textChunk := &message.AssistantChunk{
+					Content: message.Content{&message.TextBlock{Text: "response"}},
+				}
+				if !yield(textChunk, nil) {
+					return
+				}
+
+				generating = s.Clone().Activity
+				yield(harness.Completed{}, nil)
+			}
+		}}
+		s = openSession(t, cfg)
+
+		if err := s.Send(t.Context(), api.SendRequest{Content: "start"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if thought != tc.thought || generating != tc.generating {
+			t.Errorf("activity = %q, %q, want %q, %q", thought, generating, tc.thought, tc.generating)
+		}
+	}
+}
+
+type waitingProvider struct{ llm.Provider }
+
+func (waitingProvider) Name() string                              { return "fake" }
+func (waitingProvider) ListProfiles() []profile.Profile           { return nil }
+func (waitingProvider) GetProfile(string) (profile.Profile, bool) { return profile.Profile{}, false }
+func (waitingProvider) Stream(ctx context.Context, _ *llm.Request) (llm.StreamResponse, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+type childGateway struct{ session.Gateway }
+
+func (childGateway) LLM(_ context.Context, m models.Model, c llm.ModelConfig) (*llm.Model, error) {
+	return llm.NewModel(waitingProvider{}, string(m.ID), &c)
+}
+func modelParent(t *testing.T, ws workspace.View, cat *models.Catalog, model string) *session.Session {
+	t.Helper()
+
+	cfg := sessionConfig(t)
+	cfg.Workspace = ws
+	cfg.Catalog = func() session.ModelCatalog { return cat }
+	cfg.Session.Model = model
+	cfg.Gateway = func() session.Gateway { return childGateway{} }
+	cfg.Harness = scriptedHarness{}
+
+	return openSession(t, cfg)
+}
+
+func invokeModel(t *testing.T, parent *session.Session, agent, model string) (string, error) {
+	t.Helper()
+
+	out, err := parent.InvokeSubagent(t.Context(), api.InvokeAgentInput{
+		Title:  "Test child",
+		Prompt: "test",
+		Agent:  agent,
+		Model:  model,
+	})
 	if err != nil {
-		t.Fatalf("New root failed: %v", err)
-	}
-	defer closeTestResource(t, root)
-
-	// Root session should immediately return without setting Activity
-	root.updateActivityFromThought("Thinking about steps...")
-
-	if root.Activity != "" {
-		t.Fatalf("expected root session Activity to remain empty, got %q", root.Activity)
+		return "", err
 	}
 
-	cfg.Parent = root
-
-	child, err := New(ctx, cfg)
-	if err != nil {
-		t.Fatalf("New child failed: %v", err)
+	for _, child := range parent.Children() {
+		if child.ID == out.SessionID {
+			return child.Clone().Config.Model, nil
+		}
 	}
-	defer closeTestResource(t, child)
+	t.Fatalf("invoked child %s is missing", out.SessionID)
 
-	// Only the first line (with ... if multiline) is kept for thought activity
-	child.updateActivityFromThought("Inspecting store schema.\nSecond line of thought")
-	child.Lock()
-	act := child.Activity
-	child.Unlock()
-
-	if act != "Inspecting store schema..." {
-		t.Fatalf("expected child Activity 'Inspecting store schema...', got %q", act)
-	}
-
-	// Transitioning to StatusGenerating sets Activity to "Generating"
-	child.setStatus(api.StatusGenerating)
-	child.Lock()
-	genAct := child.Activity
-	child.Unlock()
-
-	if genAct != "Generating" {
-		t.Fatalf("expected child Activity 'Generating', got %q", genAct)
-	}
+	return "", nil
 }
 
 // setupTierTestEnv builds a workspace whose fake provider declares the
 // standard tier aliases (@fast, @balanced) plus a project subagent with a
 // narrow spec.models allowlist, alongside the built-in explore (@fast,
 // @inherit) and general (@inherit, *) subagents.
-func modelWorkspace(t *testing.T, providers map[string][]warp.ProviderModel) (stateWorkspace, *models.Catalog) {
+func modelWorkspace(t *testing.T, providers map[string][]warp.ProviderModel) (catalogWorkspace, *models.Catalog) {
 	t.Helper()
 	reg := warp.NewRegistry(nil)
 
@@ -127,7 +194,8 @@ func modelWorkspace(t *testing.T, providers map[string][]warp.ProviderModel) (st
 		}
 		reg.Set(prov.QualifiedName(), prov)
 	}
-	ws := stateWorkspace{catalog: workspace.NewCatalog(reg, "/workspace", "/workspace")}
+	base := sessionConfig(t).Workspace
+	ws := catalogWorkspace{View: base, catalog: workspace.NewCatalog(reg, base.RootDir(), base.CWD())}
 
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
@@ -137,7 +205,7 @@ func modelWorkspace(t *testing.T, providers map[string][]warp.ProviderModel) (st
 	return ws, cat
 }
 
-func setupTierTestEnv(t *testing.T) (stateWorkspace, *models.Catalog) {
+func setupTierTestEnv(t *testing.T) (catalogWorkspace, *models.Catalog) {
 	t.Helper()
 
 	return modelWorkspace(
@@ -154,8 +222,7 @@ func setupTierTestEnv(t *testing.T) (stateWorkspace, *models.Catalog) {
 func TestResolveSubagentModelTiers(t *testing.T) {
 	ws, cat := setupTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
-	parent.Config.Model = "fake/fake-balanced-model"
+	parent := modelParent(t, ws, cat, "fake/fake-balanced-model")
 
 	tests := []struct {
 		name      string
@@ -203,11 +270,11 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parent.resolveSubagentModel(tc.agent, tc.requested)
+			got, err := invokeModel(t, parent, tc.agent, tc.requested)
 			if tc.wantErr {
-				if !errors.Is(err, ErrInvalidConfig) {
+				if !errors.Is(err, session.ErrInvalidConfig) {
 					t.Fatalf(
-						"resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig",
+						"resolveSubagentModel(%q, %q) err = %v, want session.ErrInvalidConfig",
 						tc.agent,
 						tc.requested,
 						err,
@@ -226,55 +293,94 @@ func TestResolveSubagentModelTiers(t *testing.T) {
 			}
 		})
 	}
+}
 
-	cfg := Config{Workspace: ws, Gateway: func() Gateway { return newFakeGateway() }}
-	if err := cfg.applyDefaults(); err != nil || cfg.Catalog == nil {
-		t.Fatalf("missing catalog getter was not defaulted: %v", err)
+func TestNewValidatesCatalogGetter(t *testing.T) {
+	cfg := sessionConfig(t)
+	ws, _ := setupTierTestEnv(t)
+	cfg.Workspace = ws
+	cfg.Session.Model = "fake/fake-fast-model"
+	cfg.Catalog = func() session.ModelCatalog { return nil }
+
+	if s, err := session.New(t.Context(), cfg); s != nil || !errors.Is(err, session.ErrInvalidConfig) ||
+		!strings.Contains(err.Error(), "catalog getter returned nil") {
+		t.Fatalf("New with nil catalog result = (%v, %v)", s, err)
 	}
 
-	bareParent := &Session{workspace: ws, catalog: func() ModelCatalog { return nil }}
-	bareParent.Config.Model = "fake/fake-balanced-model"
+	cfg.Catalog = nil
 
-	got, err := bareParent.resolveSubagentModel("explore", "@fast")
-	if err != nil || got != "fake/fake-fast-model" {
-		t.Fatalf("bareParent resolveSubagentModel(@fast) = (%q, %v), want (%q, nil)", got, err, "fake/fake-fast-model")
+	s, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, s)
+
+	if model, _, ok := s.ResolvedModel(); !ok || string(model.ID) != cfg.Session.Model {
+		t.Errorf("default catalog resolved (%q, %t), want %q", model.ID, ok, cfg.Session.Model)
+	}
+}
+
+func TestOpenValidatesCatalogGetter(t *testing.T) {
+	cfg := sessionConfig(t)
+	ws, _ := setupTierTestEnv(t)
+	cfg.Workspace = ws
+	cfg.Session.Model = "fake/fake-fast-model"
+
+	s, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestResource(t, s)
+
+	badCfg := cfg
+	badCfg.Catalog = func() session.ModelCatalog { return nil }
+
+	opened, err := session.Open(t.Context(), s, badCfg)
+	if opened != nil ||
+		!errors.Is(err, session.ErrInvalidConfig) ||
+		!strings.Contains(err.Error(), "catalog getter returned nil") {
+		t.Fatalf("Open with nil catalog result = (%v, %v)", opened, err)
 	}
 }
 
 func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 	ws, cat := setupTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
-	parent.Config.Model = "fake/fake-balanced-model"
+	parent := modelParent(t, ws, cat, "fake/fake-balanced-model")
 
-	if _, err := parent.resolveSubagentModel("fastonly", "@inherit"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("@inherit on allowlist without @inherit entry: err = %v, want ErrInvalidConfig", err)
+	if _, err := invokeModel(t, parent, "fastonly", "@inherit"); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Fatalf("@inherit on allowlist without @inherit entry: err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	if _, err := parent.resolveSubagentModel("fastonly", "@fast"); err != nil {
+	if _, err := invokeModel(t, parent, "fastonly", "@fast"); err != nil {
 		t.Fatalf("@fast on fastonly: unexpected err: %v", err)
 	}
 	// The parent's own model must never widen the allowlist: running the
 	// parent on an allowed model does not make disallowed requests legal.
-	parent.Config.Model = "fake/fake-fast-model"
-	if _, err := parent.resolveSubagentModel("fastonly", "@balanced"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("@balanced on fastonly with parent on allowed model: err = %v, want ErrInvalidConfig", err)
+	parent = modelParent(t, ws, cat, "fake/fake-fast-model")
+	if _, err := invokeModel(t, parent, "fastonly", "@balanced"); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Fatalf("@balanced on fastonly with parent on allowed model: err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	if _, err := parent.resolveSubagentModel("explore", "@balanced"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("@balanced on explore with parent on allowed model: err = %v, want ErrInvalidConfig", err)
+	if _, err := invokeModel(t, parent, "explore", "@balanced"); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Fatalf("@balanced on explore with parent on allowed model: err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	if _, err := parent.resolveSubagentModel("explore", "fake/fake-balanced-model"); !errors.Is(err, ErrInvalidConfig) {
+	if _, err := invokeModel(
+		t,
+		parent,
+		"explore",
+		"fake/fake-balanced-model",
+	); !errors.Is(err, session.ErrInvalidConfig) {
 		t.Fatalf(
 			"disallowed provider/model on explore with parent on allowed model: err = %v, want ErrInvalidConfig",
 			err,
 		)
 	}
-	parent.Config.Model = "fake/fake-balanced-model"
+	parent = modelParent(t, ws, cat, "fake/fake-balanced-model")
 	// @inherit as the leading spec.models entry makes the parent's model the
 	// default even without an explicit request.
-	got, err := parent.resolveSubagentModel("inheritfirst", "")
+	got, err := invokeModel(t, parent, "inheritfirst", "")
 	if err != nil {
 		t.Fatalf("inheritfirst default: unexpected err: %v", err)
 	}
@@ -288,7 +394,7 @@ func TestResolveSubagentModelInheritRejectedWhenNotAllowed(t *testing.T) {
 // declare the standard tier aliases, so a bare "@fast" resolves once per
 // provider and provider-scoped references must match allowlist entries across
 // both providers.
-func setupMultiTierTestEnv(t *testing.T) (stateWorkspace, *models.Catalog) {
+func setupMultiTierTestEnv(t *testing.T) (catalogWorkspace, *models.Catalog) {
 	t.Helper()
 
 	return modelWorkspace(t, map[string][]warp.ProviderModel{
@@ -310,8 +416,7 @@ func setupMultiTierTestEnv(t *testing.T) (stateWorkspace, *models.Catalog) {
 func TestResolveSubagentModelMultiProvider(t *testing.T) {
 	ws, cat := setupMultiTierTestEnv(t)
 
-	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
-	parent.Config.Model = "beta/beta-balanced-model"
+	parent := modelParent(t, ws, cat, "beta/beta-balanced-model")
 
 	tests := []struct {
 		name      string
@@ -356,11 +461,11 @@ func TestResolveSubagentModelMultiProvider(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parent.resolveSubagentModel(tc.agent, tc.requested)
+			got, err := invokeModel(t, parent, tc.agent, tc.requested)
 			if tc.wantErr {
-				if !errors.Is(err, ErrInvalidConfig) {
+				if !errors.Is(err, session.ErrInvalidConfig) {
 					t.Fatalf(
-						"resolveSubagentModel(%q, %q) err = %v, want ErrInvalidConfig",
+						"resolveSubagentModel(%q, %q) err = %v, want session.ErrInvalidConfig",
 						tc.agent,
 						tc.requested,
 						err,
@@ -383,18 +488,17 @@ func TestResolveSubagentModelMultiProvider(t *testing.T) {
 
 // TestResolveSubagentModelUnresolvableAliasRejected verifies that requesting a
 // tier alias the workspace cannot resolve fails synchronously with
-// ErrInvalidConfig instead of spawning a child bound to a literal "@fast".
+// session.ErrInvalidConfig instead of spawning a child bound to a literal "@fast".
 func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 	ws, cat := modelWorkspace(t, map[string][]warp.ProviderModel{"plain": {{ID: "plain-model"}}})
-	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
-	parent.Config.Model = "plain/plain-model"
+	parent := modelParent(t, ws, cat, "plain/plain-model")
 
-	if _, err := parent.resolveSubagentModel("explore", "@fast"); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("explicit @fast with no fast alias: err = %v, want ErrInvalidConfig", err)
+	if _, err := invokeModel(t, parent, "explore", "@fast"); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Fatalf("explicit @fast with no fast alias: err = %v, want session.ErrInvalidConfig", err)
 	}
 	// With nothing resolvable in the allowlist, the default falls back to the
 	// empty string so the child uses workspace defaults, never a literal alias.
-	got, err := parent.resolveSubagentModel("explore", "")
+	got, err := invokeModel(t, parent, "explore", "")
 	if err != nil {
 		t.Fatalf("explore default: unexpected err: %v", err)
 	}
@@ -408,7 +512,7 @@ func TestResolveSubagentModelUnresolvableAliasRejected(t *testing.T) {
 // - general defaults to @inherit (parent's active model) when model is omitted,
 // - general accepts non-tiered models via "*",
 // - provider-scoped globs ("ollama/*") permit matching models and reject others,
-// - unknown/typo model requests return ErrInvalidConfig with up to 3 "did you mean" hints.
+// - unknown/typo model requests return session.ErrInvalidConfig with up to 3 "did you mean" hints.
 func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 	ws, cat := modelWorkspace(
 		t,
@@ -420,11 +524,9 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 			"ollama": {{ID: "qwen3.8"}, {ID: "mimo-v2.6"}, {ID: "nemotron-3.5"}},
 		},
 	)
-	parent := &Session{workspace: ws, catalog: func() ModelCatalog { return cat }}
-	// Parent is on a non-default model; general must inherit it when model is omitted.
-	parent.Config.Model = "alpha/alpha-fast"
+	parent := modelParent(t, ws, cat, "alpha/alpha-fast")
 
-	got, err := parent.resolveSubagentModel("general", "")
+	got, err := invokeModel(t, parent, "general", "")
 	if err != nil {
 		t.Fatalf("general default: unexpected err: %v", err)
 	}
@@ -434,7 +536,7 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 	}
 
 	// general accepts arbitrary non-tiered models via "*".
-	got, err = parent.resolveSubagentModel("general", "ollama/mimo-v2.6")
+	got, err = invokeModel(t, parent, "general", "ollama/mimo-v2.6")
 	if err != nil {
 		t.Fatalf("general non-tiered override: unexpected err: %v", err)
 	}
@@ -444,7 +546,7 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 	}
 
 	// Provider-scoped glob "ollama/*" accepts matching models and rejects others/negated ones.
-	got, err = parent.resolveSubagentModel("localcoder", "ollama/qwen3.8")
+	got, err = invokeModel(t, parent, "localcoder", "ollama/qwen3.8")
 	if err != nil {
 		t.Fatalf("localcoder ollama/qwen3.8: unexpected err: %v", err)
 	}
@@ -453,15 +555,20 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 		t.Errorf("localcoder = %q, want ollama/qwen3.8", got)
 	}
 
-	if _, err := parent.resolveSubagentModel("localcoder", "alpha/alpha-fast"); !errors.Is(err, ErrInvalidConfig) {
-		t.Errorf("localcoder alpha/alpha-fast err = %v, want ErrInvalidConfig", err)
+	if _, err := invokeModel(t, parent, "localcoder", "alpha/alpha-fast"); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Errorf("localcoder alpha/alpha-fast err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	if _, err := parent.resolveSubagentModel("localcoder", "ollama/nemotron-3.5"); !errors.Is(err, ErrInvalidConfig) {
-		t.Errorf("localcoder negated model err = %v, want ErrInvalidConfig", err)
+	if _, err := invokeModel(
+		t,
+		parent,
+		"localcoder",
+		"ollama/nemotron-3.5",
+	); !errors.Is(err, session.ErrInvalidConfig) {
+		t.Errorf("localcoder negated model err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	// Unknown / typo requests return ErrInvalidConfig with "did you mean" hints (<= 3).
+	// Unknown / typo requests return session.ErrInvalidConfig with "did you mean" hints (<= 3).
 	for _, tc := range []struct {
 		req      string
 		wantHint string
@@ -470,9 +577,9 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 		{req: "qwen3", wantHint: "ollama/qwen3.8"},
 		{req: "ollam/mimo-v2.6", wantHint: "ollama/mimo-v2.6"},
 	} {
-		_, err := parent.resolveSubagentModel("general", tc.req)
-		if !errors.Is(err, ErrInvalidConfig) {
-			t.Fatalf("resolveSubagentModel(general, %q) err = %v, want ErrInvalidConfig", tc.req, err)
+		_, err := invokeModel(t, parent, "general", tc.req)
+		if !errors.Is(err, session.ErrInvalidConfig) {
+			t.Fatalf("resolveSubagentModel(general, %q) err = %v, want session.ErrInvalidConfig", tc.req, err)
 		}
 
 		if !strings.Contains(err.Error(), "did you mean") || !strings.Contains(err.Error(), tc.wantHint) {
@@ -491,26 +598,27 @@ func TestResolveSubagentModelWildcardsAndFuzzyHints(t *testing.T) {
 func TestResolveConfigRejectsInherit(t *testing.T) {
 	ws, cat := setupTierTestEnv(t)
 
-	if _, err := resolveConfig(
-		ws,
-		cat,
-		api.SessionConfig{Agent: "main", Model: workspace.ModelAliasInherit},
-	); !errors.Is(
+	cfg := sessionConfig(t)
+	cfg.Workspace = ws
+	cfg.Catalog = func() session.ModelCatalog { return cat }
+
+	cfg.Session.Model = workspace.ModelAliasInherit
+	if _, err := session.New(t.Context(), cfg); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		session.ErrInvalidConfig,
 	) {
-		t.Fatalf("resolveConfig(@inherit) err = %v, want ErrInvalidConfig", err)
+		t.Fatalf("resolveConfig(@inherit) err = %v, want session.ErrInvalidConfig", err)
 	}
 
-	if _, _, _, _, err := Preview(
+	if _, _, _, _, err := session.Preview(
 		context.Background(),
 		ws,
 		cat,
 		api.SessionConfig{Agent: "main", Model: "@inherit"},
 	); !errors.Is(
 		err,
-		ErrInvalidConfig,
+		session.ErrInvalidConfig,
 	) {
-		t.Fatalf("Preview(@inherit) err = %v, want ErrInvalidConfig", err)
+		t.Fatalf("Preview(@inherit) err = %v, want session.ErrInvalidConfig", err)
 	}
 }

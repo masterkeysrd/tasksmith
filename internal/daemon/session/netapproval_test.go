@@ -1,58 +1,49 @@
-package session
+package session_test
 
 import (
 	"context"
 	"errors"
-	"fmt"
+	"iter"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandboxcfg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
-	"github.com/masterkeysrd/warp"
 )
 
 // askingPermManager always returns a genuine ask so host approvals reach the
 // interactive prompt path.
 type askingPermManager struct {
+	*stateSessionPermissions
 	mu       sync.Mutex
 	applied  []api.PermissionDecision
 	requests []*api.PermissionRequest
 }
 
-func (m *askingPermManager) Mode() api.PermissionMode        { return api.ModeDefault }
-func (m *askingPermManager) SetMode(api.PermissionMode)      {}
-func (m *askingPermManager) Permissions() api.Permissions    { return api.Permissions{} }
-func (m *askingPermManager) Policies() *warp.Policies        { return nil }
-func (m *askingPermManager) SetPolicies(*warp.Policies)      {}
-func (m *askingPermManager) AgentPolicies() *warp.Policies   { return nil }
-func (m *askingPermManager) SetAgentPolicies(*warp.Policies) {}
-func (m *askingPermManager) SetPlansDir(string)              {}
-func (m *askingPermManager) SetRuntimePolicy(*permissions.RuntimePolicy) {
+func newAskingPermManager() *askingPermManager {
+	return &askingPermManager{stateSessionPermissions: &stateSessionPermissions{}}
 }
-func (m *askingPermManager) RuntimePolicy() *permissions.RuntimePolicy { return nil }
-func (m *askingPermManager) SetWorkspace(workspace.View)               {}
-func (m *askingPermManager) ForSubagent() permissions.SessionManager   { return m }
-func (m *askingPermManager) AddAllow(string) error                     { return nil }
-func (m *askingPermManager) AddDeny(string) error                      { return nil }
-func (m *askingPermManager) Clear() error                              { return nil }
 
 func (m *askingPermManager) ApplyDecision(req *api.PermissionRequest, decision api.PermissionDecision) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	m.applied = append(m.applied, decision)
 	m.requests = append(m.requests, req)
 
@@ -62,6 +53,7 @@ func (m *askingPermManager) ApplyDecision(req *api.PermissionRequest, decision a
 func (m *askingPermManager) appliedDecisions() []api.PermissionDecision {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	out := make([]api.PermissionDecision, len(m.applied))
 	copy(out, m.applied)
 
@@ -79,19 +71,67 @@ func (m *askingPermManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *a
 
 // denyingPermManager silently denies every plan.
 type denyingPermManager struct {
-	askingPermManager
+	*askingPermManager
 }
 
-func (m *denyingPermManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.PermissionRequest, error) {
+func newDenyingPermManager() *denyingPermManager {
+	return &denyingPermManager{askingPermManager: newAskingPermManager()}
+}
+
+func (m *denyingPermManager) Evaluate(*tools.Plan) (tools.AccessDecision, *api.PermissionRequest, error) {
 	return tools.AccessDeny, nil, nil
 }
 
-// observingPublisher records events and controls subscriber presence so the
-// interactive() gate can be exercised.
+// failingApplyPermManager asks, then fails to persist the decision.
+type failingApplyPermManager struct {
+	*askingPermManager
+}
+
+func newFailingApplyPermManager() *failingApplyPermManager {
+	return &failingApplyPermManager{askingPermManager: newAskingPermManager()}
+}
+
+func (m *failingApplyPermManager) ApplyDecision(*api.PermissionRequest, api.PermissionDecision) error {
+	return errors.New("apply boom")
+}
+
+// autoAskingPermManager is askingPermManager in auto mode.
+type autoAskingPermManager struct {
+	*askingPermManager
+}
+
+func newAutoAskingPermManager() *autoAskingPermManager {
+	return &autoAskingPermManager{askingPermManager: newAskingPermManager()}
+}
+
+func (m *autoAskingPermManager) Mode() api.PermissionMode { return api.ModeAuto }
+
+type hostApprovalPerms struct {
+	statePermissions
+	session permissions.SessionManager
+}
+
+func (p hostApprovalPerms) Attach(
+	api.PermissionMode,
+	api.Permissions,
+	func(api.Permissions) error,
+) permissions.SessionManager {
+	return p.session
+}
+
+// observingPublisher wraps testPublisher and controls subscriber presence so
+// the interactive() gate can be exercised.
 type observingPublisher struct {
-	testPublisher
+	*testPublisher
 	mu          sync.Mutex
 	subscribers bool
+}
+
+func newObservingPublisher(subscribers bool) *observingPublisher {
+	return &observingPublisher{
+		testPublisher: &testPublisher{},
+		subscribers:   subscribers,
+	}
 }
 
 func (p *observingPublisher) HasSubscribers(string) bool {
@@ -101,37 +141,68 @@ func (p *observingPublisher) HasSubscribers(string) bool {
 	return p.subscribers
 }
 
-func (p *observingPublisher) setSubscribers(v bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.subscribers = v
-}
-
-// newHostApprovalSession builds a minimal session (no LLM, DB, or sandbox)
-// sufficient to drive the host-approval code path.
-func newHostApprovalSession(t *testing.T, perm permissions.SessionManager, pub *observingPublisher) *Session {
+// newHostApprovalSession constructs a Session via session.New with an optional
+// custom permission session manager, publisher, and config overrides, returning
+// the session alongside the sandbox.Config.OnUnlistedHost callback captured via
+// SandboxFactory.
+func newHostApprovalSession(
+	t *testing.T,
+	perm permissions.SessionManager,
+	pub *observingPublisher,
+	opts ...func(*session.Config),
+) (*session.Session, sandbox.HostApprovalFunc) {
 	t.Helper()
 
 	if pub == nil {
-		pub = &observingPublisher{}
-		pub.setSubscribers(true)
+		pub = newObservingPublisher(true)
 	}
 
 	if perm == nil {
-		perm = &askingPermManager{}
+		perm = newAskingPermManager()
 	}
 
-	return &Session{
-		State:       NewState(),
-		ID:          "netapproval-test",
-		Timeline:    &stateTimeline{},
+	ws := newStateWorkspace()
+	gw := newFakeGateway()
+
+	var onUnlisted sandbox.HostApprovalFunc
+
+	cfg := session.Config{
+		ID:        uuid.NewString(),
+		Root:      "/session",
+		WorkDir:   ws.RootDir(),
+		Workspace: ws,
+		Gateway:   func() session.Gateway { return gw },
+		Catalog:   quotaTestCatalog(t, ws),
+		Timeline:  &stateTimeline{},
+		SandboxFactory: func(sbCfg sandbox.Config) (sandbox.Sandbox, error) {
+			onUnlisted = sbCfg.OnUnlistedHost
+			return stateSandbox{}, nil
+		},
+		Tasks:       stateTasks{},
+		MediaStore:  struct{ session.MediaStore }{},
+		Journal:     struct{ journal.Journal }{},
 		Harness:     stateHarness{},
-		WorkDir:     "/workspace",
-		PermManager: perm,
-		publisher:   pub,
-		logger:      log.Default(),
-		bgCtx:       context.Background(),
+		Permissions: hostApprovalPerms{session: perm},
+		Publisher:   pub,
+		Logger:      log.Default(),
 	}
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	userFactory := cfg.SandboxFactory
+	cfg.SandboxFactory = func(sbCfg sandbox.Config) (sandbox.Sandbox, error) {
+		onUnlisted = sbCfg.OnUnlistedHost
+		return userFactory(sbCfg)
+	}
+
+	sess := openSession(t, cfg)
+	if onUnlisted == nil {
+		t.Fatal("SandboxFactory did not receive OnUnlistedHost callback")
+	}
+
+	return sess, onUnlisted
 }
 
 func permissionRequested(ev broker.Event) (*api.PermissionRequestedEvent, bool) {
@@ -142,9 +213,21 @@ func permissionRequested(ev broker.Event) (*api.PermissionRequestedEvent, bool) 
 	return nil, false
 }
 
+func firstPermissionRequested(pub *observingPublisher) *api.PermissionRequestedEvent {
+	for _, ev := range pub.recorded() {
+		if e, ok := permissionRequested(ev); ok {
+			return e
+		}
+	}
+
+	return nil
+}
+
 func publishedRequestID(t *testing.T, pub *observingPublisher) string {
 	t.Helper()
+
 	var id string
+
 	testutil.Eventually(t, 2*time.Second, "permission request", func() error {
 		for _, ev := range pub.recorded() {
 			if e, ok := permissionRequested(ev); ok && len(e.Permissions) > 0 && e.Permissions[0].ID != "" {
@@ -160,20 +243,20 @@ func publishedRequestID(t *testing.T, pub *observingPublisher) string {
 }
 
 func TestHostApprovalPromptAllowOnce(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	perm := &askingPermManager{}
-	sess := newHostApprovalSession(t, perm, pub)
+	pub := newObservingPublisher(true)
+	perm := newAskingPermManager()
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub)
 
 	type verdict struct {
 		allow bool
 		err   error
 	}
+
 	result := make(chan verdict, 1)
 
 	go func() {
-		allow, err := sess.requestHostApproval(context.Background(), "api.example.com", 443)
-		result <- verdict{allow, err}
+		allow, err := onUnlisted(context.Background(), "api.example.com", 443)
+		result <- verdict{allow: allow, err: err}
 	}()
 
 	reqID := publishedRequestID(t, pub)
@@ -184,58 +267,55 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 		t.Fatalf("Clone PendingPermissions = %+v, want the host prompt", pending)
 	}
 
-	handled, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce})
-	if !handled {
-		t.Fatal("resolveHostApproval did not handle the host decision")
+	dec := api.PermissionDecision{
+		RequestID: reqID,
+		Kind:      api.DecisionAllowOnce,
 	}
-
-	if err != nil {
-		t.Fatalf("resolveHostApproval: %v", err)
+	if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+		t.Fatalf("Send decision: %v", err)
 	}
 
 	select {
 	case v := <-result:
 		if v.err != nil || !v.allow {
-			t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", v.allow, v.err)
+			t.Fatalf("OnUnlistedHost = (%v, %v), want (true, nil)", v.allow, v.err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("requestHostApproval did not return after decision")
+		t.Fatal("OnUnlistedHost did not return after decision")
 	}
 
 	applied := perm.appliedDecisions()
 	if len(applied) != 1 || applied[0].Kind != api.DecisionAllowOnce {
 		t.Fatalf("ApplyDecision calls = %+v, want one AllowOnce", applied)
 	}
-	sess.Lock()
-	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
-	status := sess.Status
-	sess.Unlock()
 
-	if leftover != 0 {
-		t.Fatalf("pending host approvals after resolve = %d, want 0", leftover)
+	state := sess.Clone()
+	if len(state.PendingPermissions) != 0 {
+		t.Fatalf("pending host approvals after resolve = %d, want 0", len(state.PendingPermissions))
 	}
 
-	if status != api.StatusIdle {
-		t.Fatalf("status after resolve = %s, want idle", status)
+	if state.Status != api.StatusIdle {
+		t.Fatalf("status after resolve = %s, want idle", state.Status)
 	}
 }
 
 func TestHostApprovalSingleFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pub := &observingPublisher{}
-		pub.setSubscribers(true)
-		sess := newHostApprovalSession(t, &askingPermManager{}, pub)
+		pub := newObservingPublisher(true)
+		sess, onUnlisted := newHostApprovalSession(t, newAskingPermManager(), pub)
 
 		const racers = 4
 
 		results := make(chan bool, racers)
+
 		for range racers {
 			go func() {
-				allow, err := sess.requestHostApproval(context.Background(), "shared.example.com", 443)
+				allow, err := onUnlisted(context.Background(), "shared.example.com", 443)
 				if err != nil {
 					results <- false
 					return
 				}
+
 				results <- allow
 			}()
 		}
@@ -245,6 +325,7 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 		synctest.Wait()
 
 		var reqID string
+
 		prompts := 0
 
 		for _, ev := range pub.recorded() {
@@ -258,10 +339,12 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 			t.Fatalf("expected exactly 1 prompt before resolution, got prompts=%d reqID=%q", prompts, reqID)
 		}
 
-		if _, err := sess.resolveHostApproval(
-			api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowSession},
-		); err != nil {
-			t.Fatalf("resolveHostApproval: %v", err)
+		dec := api.PermissionDecision{
+			RequestID: reqID,
+			Kind:      api.DecisionAllowSession,
+		}
+		if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+			t.Fatalf("Send decision: %v", err)
 		}
 
 		synctest.Wait()
@@ -292,162 +375,195 @@ func TestHostApprovalSingleFlight(t *testing.T) {
 }
 
 func TestHostApprovalNonInteractiveRefuses(t *testing.T) {
-	pub := &observingPublisher{} // no subscribers
-	sess := newHostApprovalSession(t, &askingPermManager{}, pub)
+	pub := newObservingPublisher(false)
+	sess, onUnlisted := newHostApprovalSession(t, newAskingPermManager(), pub)
 
-	allow, err := sess.requestHostApproval(context.Background(), "quiet.example.com", 443)
+	allow, err := onUnlisted(context.Background(), "quiet.example.com", 443)
 	if allow || err == nil {
-		t.Fatalf("requestHostApproval = (%v, %v), want refusal with error", allow, err)
+		t.Fatalf("OnUnlistedHost = (%v, %v), want refusal with error", allow, err)
 	}
 
 	if !strings.Contains(err.Error(), "no client is attached") {
 		t.Fatalf("error = %v, want no-client-attached refusal", err)
 	}
-	sess.Lock()
-	pending := len(sess.hostApprovals)
-	sess.Unlock()
 
-	if pending != 0 {
+	if pending := len(sess.Clone().PendingPermissions); pending != 0 {
 		t.Fatalf("pending approvals = %d, want 0", pending)
 	}
 }
 
 func TestHostApprovalSilentDeny(t *testing.T) {
-	sess := newHostApprovalSession(t, &denyingPermManager{}, nil)
+	_, onUnlisted := newHostApprovalSession(t, newDenyingPermManager(), nil)
 
-	allow, err := sess.requestHostApproval(context.Background(), "blocked.example.com", 443)
+	allow, err := onUnlisted(context.Background(), "blocked.example.com", 443)
 	if allow || err != nil {
-		t.Fatalf("requestHostApproval = (%v, %v), want (false, nil) silent deny", allow, err)
+		t.Fatalf("OnUnlistedHost = (%v, %v), want (false, nil) silent deny", allow, err)
 	}
+}
+
+func startExecutingTurn(
+	t *testing.T,
+	perm permissions.SessionManager,
+	pub *observingPublisher,
+) (*session.Session, sandbox.HostApprovalFunc, func()) {
+	t.Helper()
+
+	executing := make(chan struct{})
+	release := make(chan struct{})
+
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.Harness = scriptedHarness{
+			stream: func(ctx context.Context, _ harness.Input) iter.Seq2[any, error] {
+				return func(yield func(any, error) bool) {
+					if !yield(api.CommandStartedEvent{}, nil) {
+						return
+					}
+
+					close(executing)
+
+					select {
+					case <-release:
+					case <-ctx.Done():
+						yield(nil, ctx.Err())
+						return
+					}
+
+					yield(harness.Completed{}, nil)
+				}
+			},
+		}
+	})
+
+	if err := sess.Send(t.Context(), api.SendRequest{Content: "Start turn"}); err != nil {
+		t.Fatalf("Send start: %v", err)
+	}
+
+	select {
+	case <-executing:
+	case <-time.After(2 * time.Second):
+		t.Fatal("turn did not enter executing state")
+	}
+
+	var releaseOnce sync.Once
+
+	return sess, onUnlisted, func() { releaseOnce.Do(func() { close(release) }) }
 }
 
 // TestHostApprovalKeepsTurnRunning proves the mid-turn prompt never clears
 // Running, blocks starting a second turn, and restores the executing posture
 // once answered.
 func TestHostApprovalKeepsTurnRunning(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	sess := newHostApprovalSession(t, &askingPermManager{}, pub)
+	pub := newObservingPublisher(true)
 
-	sess.Lock()
-	sess.Status = api.StatusExecuting
-	sess.Running = true
-	done := make(chan struct{})
-	sess.done = done
-	sess.Unlock()
+	sess, onUnlisted, releaseTurn := startExecutingTurn(t, newAskingPermManager(), pub)
+	defer releaseTurn()
 
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(context.Background(), "turn.example.com", 443)
+		_, err := onUnlisted(context.Background(), "turn.example.com", 443)
 		result <- err
 	}()
 
 	reqID := publishedRequestID(t, pub)
 
-	sess.Lock()
-	running := sess.Running
-	status := sess.Status
-	waiting := sess.waitingForInteractionLocked()
-	sess.Unlock()
-
-	if !running {
+	state := sess.Clone()
+	if !state.Running {
 		t.Fatal("Running cleared while host approval pending mid-turn")
 	}
 
-	if status != api.StatusWaitingPermission {
-		t.Fatalf("status during prompt = %s, want waiting_permission", status)
+	if state.Status != api.StatusWaitingPermission {
+		t.Fatalf("status during prompt = %s, want waiting_permission", state.Status)
 	}
 
-	if !waiting {
-		t.Fatal("waitingForInteractionLocked false while host approval pending")
-	}
-	// A plain user turn must not start on top of the pending approval.
-	if startErr := sess.startTurn(
-		harness.Input{Message: message.NewUser(&message.TextBlock{Text: "hello"})},
-	); startErr == nil {
-		t.Fatal("startTurn accepted a new user turn while a host approval is pending")
+	if len(state.PendingPermissions) != 1 || state.PendingPermissions[0].ID != reqID {
+		t.Fatalf("PendingPermissions = %+v, want host prompt %q", state.PendingPermissions, reqID)
 	}
 
-	if _, err := sess.resolveHostApproval(
-		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce},
-	); err != nil {
-		t.Fatalf("resolveHostApproval: %v", err)
+	// A new turn must not start on top of the pending approval.
+	if err := sess.Send(t.Context(), api.SendRequest{Compact: &api.CompactRequest{}}); !errors.Is(
+		err,
+		session.ErrSessionRunning,
+	) {
+		t.Fatalf("Send compact during mid-turn host approval = %v, want ErrSessionRunning", err)
+	}
+
+	dec := api.PermissionDecision{
+		RequestID: reqID,
+		Kind:      api.DecisionAllowOnce,
+	}
+	if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+		t.Fatalf("Send decision: %v", err)
 	}
 
 	if err := <-result; err != nil {
-		t.Fatalf("requestHostApproval: %v", err)
+		t.Fatalf("OnUnlistedHost: %v", err)
 	}
 
-	sess.Lock()
-	running = sess.Running
-	status = sess.Status
-	sess.Unlock()
-
-	if !running {
+	state = sess.Clone()
+	if !state.Running {
 		t.Fatal("Running cleared after resolving a mid-turn approval")
 	}
 
-	if status != api.StatusExecuting {
-		t.Fatalf("status after resolve = %s, want executing (prompting turn still live)", status)
+	if state.Status != api.StatusExecuting {
+		t.Fatalf("status after resolve = %s, want executing (prompting turn still live)", state.Status)
 	}
 
-	// Simulate the turn goroutine finishing while nothing else is pending:
-	// teardown preserves non-idle statuses, so it must land on idle itself.
-	sess.Lock()
-	sess.done = nil
-	sess.Running = false
-	sess.Unlock()
+	releaseTurn()
+
+	if err := sess.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	if final := sess.Clone(); final.Running || final.Status != api.StatusIdle {
+		t.Fatalf("final state = (running=%v, status=%s), want (false, idle)", final.Running, final.Status)
+	}
 }
 
 // TestHostApprovalSettlesIdleWhenTurnEnded covers the interleaving where the
 // prompting turn ends before the user answers: teardown keeps the waiting
 // status, and the last approval must settle the session to idle.
 func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	sess := newHostApprovalSession(t, &askingPermManager{}, pub)
+	pub := newObservingPublisher(true)
 
-	sess.Lock()
-	sess.Status = api.StatusExecuting
-	sess.Running = true
-	done := make(chan struct{})
-	sess.done = done
-	sess.Unlock()
+	sess, onUnlisted, releaseTurn := startExecutingTurn(t, newAskingPermManager(), pub)
+	defer releaseTurn()
 
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(context.Background(), "ended.example.com", 443)
+		_, err := onUnlisted(context.Background(), "ended.example.com", 443)
 		result <- err
 	}()
 
 	reqID := publishedRequestID(t, pub)
 
-	// The turn ends: mimic the turn goroutine defer, which keeps a waiting
-	// status intact and clears done.
-	sess.Lock()
-	sess.Running = false
-	sess.done = nil
-	sess.Unlock()
-	close(done)
+	// End the turn before the user answers: teardown preserves waiting status.
+	releaseTurn()
 
-	if _, err := sess.resolveHostApproval(
-		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionReject},
-	); err != nil {
-		t.Fatalf("resolveHostApproval: %v", err)
+	if err := sess.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+
+	if mid := sess.Clone(); mid.Running || mid.Status != api.StatusWaitingPermission {
+		t.Fatalf("mid state = (running=%v, status=%s), want (false, waiting_permission)", mid.Running, mid.Status)
+	}
+
+	dec := api.PermissionDecision{
+		RequestID: reqID,
+		Kind:      api.DecisionReject,
+	}
+	if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+		t.Fatalf("Send decision: %v", err)
 	}
 
 	if err := <-result; err != nil {
-		t.Fatalf("requestHostApproval: %v", err)
+		t.Fatalf("OnUnlistedHost: %v", err)
 	}
 
 	testutil.Eventually(t, time.Second, "approval settles idle", func() error {
-		sess.Lock()
-		defer sess.Unlock()
-
-		if sess.Status != api.StatusIdle {
-			return fmt.Errorf("status = %s", sess.Status)
+		if status := sess.Clone().Status; status != api.StatusIdle {
+			return errors.New("status = " + string(status))
 		}
 
 		return nil
@@ -455,14 +571,13 @@ func TestHostApprovalSettlesIdleWhenTurnEnded(t *testing.T) {
 }
 
 func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	sess := newHostApprovalSession(t, &askingPermManager{}, pub)
+	pub := newObservingPublisher(true)
+	sess, onUnlisted := newHostApprovalSession(t, newAskingPermManager(), pub)
 
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(context.Background(), "closing.example.com", 443)
+		_, err := onUnlisted(context.Background(), "closing.example.com", 443)
 		result <- err
 	}()
 
@@ -473,7 +588,7 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 	select {
 	case err := <-result:
 		if err == nil {
-			t.Fatal("requestHostApproval returned success after Close")
+			t.Fatal("OnUnlistedHost returned success after Close")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Close did not release the pending host approval")
@@ -482,15 +597,44 @@ func TestHostApprovalCloseReleasesWaiters(t *testing.T) {
 
 type grantSettings struct {
 	sandboxcfg.Manager
+	mu     sync.Mutex
 	scopes map[api.PermissionScope]api.SandboxSettings
 }
 
 func (s *grantSettings) Get(scope api.PermissionScope) (api.SandboxSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	return s.scopes[scope], nil
 }
+
 func (s *grantSettings) Set(scope api.PermissionScope, v api.SandboxSettings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.scopes[scope] = v
+
 	return nil
+}
+
+func (s *grantSettings) Effective() (sandboxcfg.Effective, error) {
+	return s.EffectiveFor("")
+}
+
+func (s *grantSettings) EffectiveFor(string) (sandboxcfg.Effective, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var eff sandboxcfg.Effective
+
+	proj := s.scopes[api.ScopeProject]
+	eff.Network = proj.Network
+
+	if len(eff.Network.AllowedDomains) > 0 && eff.Network.Mode == "" {
+		eff.Network.Mode = api.SandboxNetworkAllowlist
+	}
+
+	return eff, nil
 }
 
 // TestHostApprovalWorkspaceGrantPersists verifies the "Allow for workspace"
@@ -498,51 +642,50 @@ func (s *grantSettings) Set(scope api.PermissionScope, v api.SandboxSettings) er
 // session policy refresh picks the entry up.
 func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 	mgr := &grantSettings{scopes: make(map[api.PermissionScope]api.SandboxSettings)}
-	perm := &askingPermManager{}
-	sess := newHostApprovalSession(t, perm, nil)
-	sess.sandboxCfg = mgr
+	sb := &recordingSandbox{Sandbox: stateSandbox{}}
+	pub := newObservingPublisher(true)
+	perm := newAskingPermManager()
+
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.SandboxSettings = mgr
+		cfg.SandboxFactory = func(sandbox.Config) (sandbox.Sandbox, error) {
+			return sb, nil
+		}
+	})
 
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(context.Background(), "grant.example.com", 443)
+		_, err := onUnlisted(context.Background(), "grant.example.com", 443)
 		result <- err
 	}()
 
-	pub := sess.publisher.(*observingPublisher)
 	reqID := publishedRequestID(t, pub)
 
-	handled, err := sess.resolveHostApproval(api.PermissionDecision{
+	dec := api.PermissionDecision{
 		RequestID: reqID,
 		Kind:      api.DecisionAllowSession,
 		Scope:     api.ScopeProject,
-	})
-	if !handled {
-		t.Fatal("decision not routed to host approval")
 	}
-
-	if err != nil {
-		t.Fatalf("resolveHostApproval: %v", err)
+	if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+		t.Fatalf("Send decision: %v", err)
 	}
 
 	if err := <-result; err != nil {
-		t.Fatalf("requestHostApproval: %v", err)
+		t.Fatalf("OnUnlistedHost: %v", err)
 	}
 
 	got, err := mgr.Get(api.ScopeProject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
 
-	for _, d := range got.Network.AllowedDomains {
-		if d == "grant.example.com" {
-			found = true
-		}
+	if !slices.Contains(got.Network.AllowedDomains, "grant.example.com") {
+		t.Fatalf("project sandbox.json allowedDomains = %v, want grant.example.com", got.Network.AllowedDomains)
 	}
 
-	if !found {
-		t.Fatalf("project sandbox.json allowedDomains = %v, want grant.example.com", got.Network.AllowedDomains)
+	if !slices.Contains(sb.policy.AllowedHosts, "grant.example.com") {
+		t.Fatalf("refreshed sandbox allowedHosts = %v, want grant.example.com", sb.policy.AllowedHosts)
 	}
 
 	// The permission engine must NOT receive the workspace grant (it went to
@@ -553,44 +696,33 @@ func TestHostApprovalWorkspaceGrantPersists(t *testing.T) {
 }
 
 func TestHostApprovalInvalidDecisionSurfaces(t *testing.T) {
-	perm := &failingApplyPermManager{}
-	sess := newHostApprovalSession(t, perm, nil)
+	pub := newObservingPublisher(true)
+	perm := newFailingApplyPermManager()
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub)
 
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(context.Background(), "fail.example.com", 443)
+		_, err := onUnlisted(context.Background(), "fail.example.com", 443)
 		result <- err
 	}()
 
-	pub := sess.publisher.(*observingPublisher)
 	reqID := publishedRequestID(t, pub)
 
-	_, err := sess.resolveHostApproval(api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowSession})
+	dec := api.PermissionDecision{
+		RequestID: reqID,
+		Kind:      api.DecisionAllowSession,
+	}
+
+	err := sess.Send(t.Context(), api.SendRequest{Decision: &dec})
 	if err == nil || !strings.Contains(err.Error(), "apply boom") {
-		t.Fatalf("resolveHostApproval error = %v, want wrapped ApplyDecision failure", err)
+		t.Fatalf("Send decision error = %v, want wrapped ApplyDecision failure", err)
 	}
 
 	if proxyErr := <-result; proxyErr == nil || !strings.Contains(proxyErr.Error(), "apply boom") {
 		t.Fatalf("proxy callback error = %v, want wrapped ApplyDecision failure", proxyErr)
 	}
 }
-
-// failingApplyPermManager asks, then fails to persist the decision.
-type failingApplyPermManager struct {
-	askingPermManager
-}
-
-func (m *failingApplyPermManager) ApplyDecision(req *api.PermissionRequest, decision api.PermissionDecision) error {
-	return errors.New("apply boom")
-}
-
-// autoAskingPermManager is askingPermManager in auto mode.
-type autoAskingPermManager struct {
-	askingPermManager
-}
-
-func (m *autoAskingPermManager) Mode() api.PermissionMode { return api.ModeAuto }
 
 // scriptedReviewer answers every review with a fixed verdict.
 type scriptedReviewer struct {
@@ -603,7 +735,7 @@ type scriptedReviewer struct {
 	gateOnce sync.Once
 }
 
-func (r *scriptedReviewer) Review(ctx context.Context, req permreview.ReviewRequest) permreview.Result {
+func (r *scriptedReviewer) Review(_ context.Context, req permreview.ReviewRequest) permreview.Result {
 	r.mu.Lock()
 	r.calls++
 	first := r.calls == 1
@@ -616,7 +748,10 @@ func (r *scriptedReviewer) Review(ctx context.Context, req permreview.ReviewRequ
 	}
 
 	if !r.approve {
-		return permreview.Result{Verdict: permreview.VerdictDefer, ReasonCode: permreview.ReasonDeferred}
+		return permreview.Result{
+			Verdict:    permreview.VerdictDefer,
+			ReasonCode: permreview.ReasonDeferred,
+		}
 	}
 
 	return permreview.Result{
@@ -640,35 +775,32 @@ func (r *scriptedReviewer) count() int {
 }
 
 func TestHostApprovalAutoReviewerApproves(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	perm := &autoAskingPermManager{}
-	sess := newHostApprovalSession(t, perm, pub)
+	pub := newObservingPublisher(true)
+	perm := newAutoAskingPermManager()
 	rev := &scriptedReviewer{approve: true}
-	sess.permReviewer = rev
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.Reviewer = rev
+	})
 
-	allow, err := sess.requestHostApproval(context.Background(), "registry.example.com", 443)
+	allow, err := onUnlisted(context.Background(), "registry.example.com", 443)
 	if err != nil || !allow {
-		t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", allow, err)
+		t.Fatalf("OnUnlistedHost = (%v, %v), want (true, nil)", allow, err)
 	}
 
 	if rev.count() != 1 {
 		t.Fatalf("reviewer calls = %d, want 1", rev.count())
 	}
 
-	if _, ok := permissionRequested(firstEvent(pub, permissionRequested)); ok {
-		t.Fatal("reviewer approval must not publish PermissionRequestedEvent")
-	}
-	sess.Lock()
-	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
-	status := sess.Status
-	sess.Unlock()
-
-	if leftover != 0 {
-		t.Fatalf("pending host approvals after auto-approve = %d, want 0", leftover)
+	if ev := firstPermissionRequested(pub); ev != nil {
+		t.Fatalf("reviewer approval must not publish PermissionRequestedEvent: %+v", ev)
 	}
 
-	if status == api.StatusWaitingPermission {
+	state := sess.Clone()
+	if len(state.PendingPermissions) != 0 {
+		t.Fatalf("pending host approvals after auto-approve = %d, want 0", len(state.PendingPermissions))
+	}
+
+	if state.Status == api.StatusWaitingPermission {
 		t.Fatal("auto-approve must never flip status to waiting-permission")
 	}
 
@@ -679,63 +811,72 @@ func TestHostApprovalAutoReviewerApproves(t *testing.T) {
 }
 
 func TestHostApprovalAutoReviewerDefersPromptsHuman(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	perm := &autoAskingPermManager{}
-	sess := newHostApprovalSession(t, perm, pub)
-	sess.permReviewer = &scriptedReviewer{approve: false}
+	pub := newObservingPublisher(true)
+	perm := newAutoAskingPermManager()
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.Reviewer = &scriptedReviewer{approve: false}
+	})
 
 	type verdict struct {
 		allow bool
 		err   error
 	}
+
 	result := make(chan verdict, 1)
 
 	go func() {
-		allow, err := sess.requestHostApproval(context.Background(), "exfil.example.com", 443)
-		result <- verdict{allow, err}
+		allow, err := onUnlisted(context.Background(), "exfil.example.com", 443)
+		result <- verdict{allow: allow, err: err}
 	}()
 
 	reqID := publishedRequestID(t, pub)
 
-	if _, err := sess.resolveHostApproval(
-		api.PermissionDecision{RequestID: reqID, Kind: api.DecisionAllowOnce},
-	); err != nil {
-		t.Fatalf("resolveHostApproval: %v", err)
+	dec := api.PermissionDecision{
+		RequestID: reqID,
+		Kind:      api.DecisionAllowOnce,
+	}
+	if err := sess.Send(t.Context(), api.SendRequest{Decision: &dec}); err != nil {
+		t.Fatalf("Send decision: %v", err)
 	}
 
 	select {
 	case v := <-result:
 		if v.err != nil || !v.allow {
-			t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", v.allow, v.err)
+			t.Fatalf("OnUnlistedHost = (%v, %v), want (true, nil)", v.allow, v.err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("requestHostApproval did not return after human decision")
+		t.Fatal("OnUnlistedHost did not return after human decision")
 	}
 }
 
 func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pub := &observingPublisher{}
-		pub.setSubscribers(true)
-		perm := &autoAskingPermManager{}
-		sess := newHostApprovalSession(t, perm, pub)
-		rev := &scriptedReviewer{approve: true, gate: make(chan struct{})}
-		sess.permReviewer = rev
+		pub := newObservingPublisher(true)
+		perm := newAutoAskingPermManager()
+		rev := &scriptedReviewer{
+			approve: true,
+			gate:    make(chan struct{}),
+		}
+		sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+			cfg.Reviewer = rev
+		})
 
 		const burst = 5
+
 		type hostVerdict struct {
 			allow bool
 			err   error
 		}
 
 		results := make(chan hostVerdict, burst)
+
 		for range burst {
 			go func() {
-				allow, err := sess.requestHostApproval(context.Background(), "burst.example.com", 443)
-				results <- hostVerdict{allow, err}
+				allow, err := onUnlisted(context.Background(), "burst.example.com", 443)
+				results <- hostVerdict{allow: allow, err: err}
 			}()
 		}
+
 		// Wait until the owner is blocked on rev.gate and all burst connections
 		// have coalesced onto the shared waiter, and verify State.Clone hides silent reviews.
 		synctest.Wait()
@@ -743,6 +884,7 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 		if cloned := sess.Clone().PendingPermissions; len(cloned) != 0 {
 			t.Fatalf("State.Clone leaked silent Phase-1 host review into PendingPermissions: %+v", cloned)
 		}
+
 		close(rev.gate)
 		synctest.Wait()
 
@@ -750,7 +892,7 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 			select {
 			case v := <-results:
 				if v.err != nil || !v.allow {
-					t.Fatalf("burst requestHostApproval = (%v, %v), want (true, nil)", v.allow, v.err)
+					t.Fatalf("burst OnUnlistedHost = (%v, %v), want (true, nil)", v.allow, v.err)
 				}
 			default:
 				t.Fatal("burst request did not finish")
@@ -760,53 +902,50 @@ func TestHostApprovalAutoBurstSingleFlight(t *testing.T) {
 		if got := rev.count(); got != 1 {
 			t.Fatalf("reviewer calls = %d, want single-flight 1", got)
 		}
-		sess.Lock()
-		leftover := len(sess.hostApprovals) + sess.hostApprovalActive
-		sess.Unlock()
 
-		if leftover != 0 {
-			t.Fatalf("pending host approvals after burst = %d, want 0", leftover)
+		if pending := len(sess.Clone().PendingPermissions); pending != 0 {
+			t.Fatalf("pending host approvals after burst = %d, want 0", pending)
 		}
 	})
 }
 
 func TestHostApprovalAutoDeferHeadlessRefuses(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(false)
-	perm := &autoAskingPermManager{}
-	sess := newHostApprovalSession(t, perm, pub)
-	sess.permReviewer = &scriptedReviewer{approve: false}
+	pub := newObservingPublisher(false)
+	perm := newAutoAskingPermManager()
+	sess, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.Reviewer = &scriptedReviewer{approve: false}
+	})
 
-	allow, err := sess.requestHostApproval(context.Background(), "headless.example.com", 443)
+	allow, err := onUnlisted(context.Background(), "headless.example.com", 443)
 	if allow || err == nil {
-		t.Fatalf("requestHostApproval = (%v, %v), want refusal with error", allow, err)
+		t.Fatalf("OnUnlistedHost = (%v, %v), want refusal with error", allow, err)
 	}
 
 	if !strings.Contains(err.Error(), "no client is attached") {
 		t.Fatalf("error = %v, want no-client refusal", err)
 	}
-	sess.Lock()
-	leftover := len(sess.hostApprovals) + sess.hostApprovalActive
-	sess.Unlock()
 
-	if leftover != 0 {
-		t.Fatalf("pending host approvals after headless refusal = %d, want 0", leftover)
+	if pending := len(sess.Clone().PendingPermissions); pending != 0 {
+		t.Fatalf("pending host approvals after headless refusal = %d, want 0", pending)
 	}
 }
 
 func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	perm := &autoAskingPermManager{}
-	sess := newHostApprovalSession(t, perm, pub)
-	rev := &scriptedReviewer{approve: true, gate: make(chan struct{})}
-	sess.permReviewer = rev
+	pub := newObservingPublisher(true)
+	perm := newAutoAskingPermManager()
+	rev := &scriptedReviewer{
+		approve: true,
+		gate:    make(chan struct{}),
+	}
+	_, onUnlisted := newHostApprovalSession(t, perm, pub, func(cfg *session.Config) {
+		cfg.Reviewer = rev
+	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 
 	go func() {
-		_, err := sess.requestHostApproval(ctx, "cancel.example.com", 443)
+		_, err := onUnlisted(ctx, "cancel.example.com", 443)
 		result <- err
 	}()
 
@@ -817,20 +956,21 @@ func TestHostApprovalAutoCancelDuringReviewNoLatePrompt(t *testing.T) {
 
 		return nil
 	})
+
 	cancel()
 	close(rev.gate)
 
 	select {
 	case err := <-result:
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("requestHostApproval err = %v, want context.Canceled", err)
+			t.Fatalf("OnUnlistedHost err = %v, want context.Canceled", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("requestHostApproval did not exit on cancel")
+		t.Fatal("OnUnlistedHost did not exit on cancel")
 	}
 
-	if _, ok := permissionRequested(firstEvent(pub, permissionRequested)); ok {
-		t.Fatal("canceled review must not publish a late PermissionRequestedEvent")
+	if ev := firstPermissionRequested(pub); ev != nil {
+		t.Fatalf("canceled review must not publish a late PermissionRequestedEvent: %+v", ev)
 	}
 }
 
@@ -858,29 +998,19 @@ func (r *metricsRecordingReviewer) Review(ctx context.Context, req permreview.Re
 }
 
 func TestHostApprovalAutoReviewScopesMetricsToSession(t *testing.T) {
-	pub := &observingPublisher{}
-	pub.setSubscribers(true)
-	sess := newHostApprovalSession(t, &autoAskingPermManager{}, pub)
+	pub := newObservingPublisher(true)
 	reviewer := &metricsRecordingReviewer{}
-	sess.permReviewer = reviewer
+	sess, onUnlisted := newHostApprovalSession(t, newAutoAskingPermManager(), pub, func(cfg *session.Config) {
+		cfg.Reviewer = reviewer
+	})
 
 	// Pass a bare listener context without scope.Scope (matching proxy OnUnlistedHost).
-	allow, err := sess.requestHostApproval(context.Background(), "registry.npmjs.org", 443)
+	allow, err := onUnlisted(context.Background(), "registry.npmjs.org", 443)
 	if err != nil || !allow {
-		t.Fatalf("requestHostApproval = (%v, %v), want (true, nil)", allow, err)
+		t.Fatalf("OnUnlistedHost = (%v, %v), want (true, nil)", allow, err)
 	}
 
 	if reviewer.scope.SessionID != sess.ID {
 		t.Fatalf("review scope = %+v, want session %q", reviewer.scope, sess.ID)
 	}
-}
-
-func firstEvent(pub *observingPublisher, match func(broker.Event) (*api.PermissionRequestedEvent, bool)) broker.Event {
-	for _, ev := range pub.recorded() {
-		if _, ok := match(ev); ok {
-			return ev
-		}
-	}
-
-	return nil
 }
