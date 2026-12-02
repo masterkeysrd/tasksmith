@@ -29,7 +29,7 @@ func TestPresetsAreIndependent(t *testing.T) {
 	name := first.Metadata.Name
 
 	first.Metadata.Name = "modified"
-	if Presets()[0].Metadata.Name != name || findWarpPreset(name) == nil {
+	if Presets()[0].Metadata.Name != name || FindProviderPreset(name) == nil {
 		t.Fatal("modifying a preset changed the embedded cache")
 	}
 }
@@ -2722,7 +2722,7 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 		},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
-			p := findWarpPreset(tc.provider)
+			p := FindProviderPreset(tc.provider)
 			if p == nil {
 				t.Fatal("missing provider preset")
 			}
@@ -2788,7 +2788,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
-			p := findWarpPreset(tc.provider)
+			p := FindProviderPreset(tc.provider)
 			if p == nil {
 				t.Fatal("missing provider preset")
 			}

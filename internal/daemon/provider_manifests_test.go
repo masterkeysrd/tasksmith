@@ -12,6 +12,7 @@ import (
 	loomopenai "github.com/masterkeysrd/loom/providers/openai"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -223,41 +224,6 @@ func TestProviderCredentialFiles(t *testing.T) {
 	basic, ok := findWorkspaceProvider(list, "basic-key")
 	if !ok || basic.Status != "active" || !basic.HasKey {
 		t.Fatal("relative password file unavailable", basic)
-	}
-}
-
-func TestPublicationFailureRestoresEnv(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		path := filepath.Join(t.TempDir(), ".env")
-
-		const prior = "# preserve formatting\nSHARED=original\n"
-		if existing {
-			if err := os.WriteFile(path, []byte(prior), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		failed := errors.New("manifest publication failed")
-
-		err := publishWithSecret(path, "SHARED", "new", func() error {
-			data, err := os.ReadFile(path)
-			if err != nil || !strings.Contains(string(data), "SHARED=new") {
-				t.Fatal("secret not staged", err)
-			}
-
-			return failed
-		})
-		if !errors.Is(err, failed) {
-			t.Fatal(err)
-		}
-
-		data, err := os.ReadFile(path)
-		if existing && (err != nil || string(data) != prior) {
-			t.Fatal("shared variable not restored", err)
-		}
-
-		if !existing && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("new env file survived failure", err)
-		}
 	}
 }
 
@@ -765,7 +731,7 @@ func TestCreateProviderCopiesOAuthPresetModels(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			preset := findPreset(name)
+			preset := workspace.FindProviderPreset(name)
 			if provider.DefaultModel != preset.Spec.DefaultModels.Completion ||
 				len(provider.Models) != len(preset.Spec.Models) {
 				t.Fatalf("created provider = %+v, want default and models from the preset", provider)

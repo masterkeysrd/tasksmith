@@ -9,8 +9,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/env"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/hash"
+	"github.com/masterkeysrd/tasksmith/internal/core/netutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/warp"
 )
@@ -1147,4 +1151,372 @@ func removeAliases(aliases, drop []string) []string {
 	}
 
 	return out
+}
+
+// providerEnvPath resolves the .env file a scope's secrets land in: the user
+// config file for the user scope, the workspace root .env otherwise.
+func providerEnvPath(scope, rootDir string) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(scope), "user") {
+		return xdg.SubConfigDir(".env")
+	}
+
+	return filepath.Join(rootDir, ".env"), nil
+}
+
+type PlannedProviderManifest struct {
+	Manifest             *warp.ModelProvider
+	SkippedPresetAliases []api.SkippedPresetAlias
+	scope                string
+	root                 string
+	path                 string
+	data                 []byte
+	envPath              string
+	envKey               string
+	envValue             string
+}
+
+func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*PlannedProviderManifest, error) {
+	name := strings.TrimSpace(req.Name)
+	provType := strings.TrimSpace(req.Type)
+
+	scope := strings.ToLower(strings.TrimSpace(req.Scope))
+	if scope == "" {
+		scope = "workspace"
+	}
+
+	if scope != "user" && scope != "workspace" {
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, `scope must be "user" or "workspace"`)
+	}
+
+	if name == "" {
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider name is required")
+	}
+
+	if !isValidProviderName(name) {
+		return nil, errs.E(
+			errs.Invalid, api.ErrCodeBadRequest,
+			fmt.Sprintf("provider name %q must be a lowercase slug (letters, digits, '-' or '_')", name),
+		)
+	}
+
+	preset := FindProviderPreset(name)
+	if provType == "" && preset != nil {
+		provType = preset.Spec.Type
+	}
+
+	if provType == "" {
+		return nil, errs.E(errs.Invalid, api.ErrCodeBadRequest, "provider type is required")
+	}
+	endpoint := strings.TrimSpace(req.Endpoint)
+	authEnv := strings.TrimSpace(req.AuthEnv)
+	apiKey := strings.TrimSpace(req.APIKey)
+	authType := strings.ToLower(strings.TrimSpace(req.AuthType))
+
+	if _, exists := ws.ProviderRecord(name); exists {
+		return nil, errs.E(
+			errs.Conflict, api.ErrCodeAlreadyExists,
+			fmt.Sprintf("provider %q is already configured for this workspace", name),
+		)
+	}
+
+	spec := warp.ModelProviderSpec{Type: provType, Endpoint: endpoint}
+	if preset == nil {
+		preset = FindProviderPreset(provType)
+	}
+	// Only a preset-backed creation (name matches the preset) inherits the
+	// preset manifest. A custom provider borrows just the endpoint, so it can
+	// never silently adopt the preset's auth (which would leak an existing
+	// secret toward a custom endpoint), config, defaults, or model list.
+	isPreset := preset != nil && preset.Metadata.Name == name
+	if isPreset {
+		spec = *preset.Spec.DeepCopy()
+
+		spec.Enabled = nil
+		if endpoint != "" {
+			if !netutils.SameOrigin(spec.Endpoint, endpoint) {
+				if authType == warp.AuthTypeOAuth2 {
+					return nil, errs.E(
+						errs.Invalid, api.ErrCodeBadRequest,
+						"oauth2 authentication cannot be used with a different endpoint origin",
+					)
+				}
+
+				hasCredentialedAuth := spec.Auth != nil && spec.Auth.Type != "" && spec.Auth.Type != warp.AuthTypeNone
+				if hasCredentialedAuth {
+					if spec.Auth.Type == warp.AuthTypeOAuth2 {
+						spec.Auth = nil
+					}
+
+					switch {
+					case apiKey != "" && authEnv == "":
+						prefix := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+						authEnv = prefix + "_ENDPOINT_" + hash.SHA256String(endpoint)[:32] + "_API_KEY"
+					case apiKey == "" && authEnv == "" && authType != warp.AuthTypeNone:
+						return nil, errs.E(
+							errs.Invalid, api.ErrCodeBadRequest,
+							"a new endpoint origin requires an explicit credential or auth type none",
+						)
+					}
+				}
+			}
+			spec.Endpoint = endpoint
+		}
+	} else if preset != nil && spec.Endpoint == "" {
+		spec.Endpoint = strings.TrimSpace(preset.Spec.Endpoint)
+	}
+
+	if len(req.Models) > 0 {
+		spec.Models = nil
+		for _, m := range req.Models {
+			pm := warp.ProviderModel{
+				ID:      strings.TrimSpace(m.ID),
+				Name:    cmp.Or(strings.TrimSpace(m.Name), strings.TrimSpace(m.ID)),
+				Label:   strings.TrimSpace(m.Label),
+				Aliases: slices.Clone(m.Aliases),
+			}
+			if m.Context > 0 || m.Output > 0 {
+				pm.Limits = warp.ProviderModelLimits{Context: m.Context, Output: m.Output}
+			}
+			spec.Models = append(spec.Models, pm)
+		}
+	}
+
+	if dm := strings.TrimSpace(req.DefaultModel); dm != "" {
+		if spec.DefaultModels == nil {
+			spec.DefaultModels = &warp.ModelDefaults{}
+		}
+		spec.DefaultModels.Completion = dm
+	}
+	// Replacing the preset's model list invalidates any preset default that no
+	// longer resolves, so the manifest never ships a dangling reference.
+	if len(req.Models) > 0 && spec.DefaultModels != nil {
+		for _, role := range []warp.ModelRole{
+			warp.ModelRoleCompletion,
+			warp.ModelRoleDecision,
+			warp.ModelRoleEmbedding,
+		} {
+			ref := spec.DefaultModels.ForRole(role)
+			if ref == "" || modelRefDeclared(spec.Models, ref) {
+				continue
+			}
+
+			switch role {
+			case warp.ModelRoleCompletion:
+				spec.DefaultModels.Completion = ""
+			case warp.ModelRoleDecision:
+				spec.DefaultModels.Decision = ""
+			case warp.ModelRoleEmbedding:
+				spec.DefaultModels.Embedding = ""
+			}
+		}
+
+		if *spec.DefaultModels == (warp.ModelDefaults{}) {
+			spec.DefaultModels = nil
+		}
+	}
+
+	var skipped []api.SkippedPresetAlias
+	if isPreset && len(req.Models) == 0 {
+		skipped = ws.FilterPresetAliases(name, scope, &spec, nil)
+	}
+
+	if authType == warp.AuthTypeNone && apiKey == "" && authEnv == "" {
+		spec.Auth = &warp.ProviderAuth{Type: warp.AuthTypeNone}
+	} else if apiKey != "" || authEnv != "" {
+		if authEnv == "" {
+			// A preset-backed provider keeps its preset secret variable (e.g.
+			// GOOGLE_API_KEY); a custom one derives <NAME>_API_KEY.
+			if isPreset {
+				authEnv = ProviderAuthPrimaryEnv(spec.Auth)
+			}
+
+			if authEnv == "" {
+				authEnv = strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_API_KEY"
+			}
+		}
+
+		if authType == "" {
+			authType = warp.AuthTypeBearer
+			if spec.Auth != nil && spec.Auth.Type != "" {
+				authType = spec.Auth.Type
+			}
+		}
+		auth := &warp.ProviderAuth{Type: authType, Token: fmt.Sprintf("${env:%s}", authEnv)}
+		// The preset's header (e.g. X-Api-Key) only pairs with its own scheme.
+		if spec.Auth != nil && spec.Auth.Header != "" && spec.Auth.Type == authType {
+			auth.Header = spec.Auth.Header
+		}
+		spec.Auth = auth
+	}
+
+	dir := providerManifestDir(ws.RootDir())
+	if scope == "user" {
+		userDir, dirErr := xdg.SubConfigDir("agents", "providers")
+		if dirErr != nil {
+			return nil, fmt.Errorf("workspace: resolve user providers dir: %w", dirErr)
+		}
+		dir = userDir
+	} else if !fsutils.IsConfinedInsideDir(dir, ws.RootDir()) {
+		return nil, fmt.Errorf("workspace: providers directory escapes workspace")
+	}
+
+	manifest := &warp.ModelProvider{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindModelProvider,
+		Metadata:   warp.Metadata{Name: name},
+		Spec:       spec,
+	}
+
+	data, err := warp.Format(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("workspace: format provider manifest: %w", err)
+	}
+
+	if _, err := warp.Parse(name+".provider.yaml", string(data)); err != nil {
+		return nil, fmt.Errorf("workspace: new provider manifest is invalid: %w", err)
+	}
+
+	path := filepath.Join(dir, name+".provider.yaml")
+	if _, err := os.Lstat(path); err == nil {
+		return nil, errs.E(
+			errs.Conflict, api.ErrCodeAlreadyExists,
+			"provider manifest already exists: "+fsutils.PortablePath(path, ws.RootDir(), os.Getenv("HOME")),
+		)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("workspace: inspect manifest destination: %w", err)
+	}
+
+	var envPath string
+	if apiKey != "" {
+		envPath, err = providerEnvPath(scope, ws.RootDir())
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &PlannedProviderManifest{
+		Manifest:             manifest,
+		SkippedPresetAliases: skipped,
+		scope:                scope,
+		root:                 ws.RootDir(),
+		path:                 path,
+		data:                 data,
+		envPath:              envPath,
+		envKey:               authEnv,
+		envValue:             apiKey,
+	}, nil
+}
+
+func (p *PlannedProviderManifest) Scope() string { return p.scope }
+
+func (p *PlannedProviderManifest) Publish() error {
+	if p.scope == "workspace" && !fsutils.IsConfinedInsideDir(filepath.Dir(p.path), p.root) {
+		return errors.New("workspace: providers directory escapes workspace")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(p.path), 0o755); err != nil {
+		return fmt.Errorf("workspace: create providers directory: %w", err)
+	}
+
+	publish := func() error { return fsutils.WriteFileAtomic(p.path, p.data, 0o644) }
+
+	var err error
+	if p.envValue == "" {
+		err = publish()
+	} else {
+		if p.scope == "workspace" {
+			if err := EnsureGitignoreEntry(p.root, ".env"); err != nil {
+				return fmt.Errorf("workspace: keep .env out of git: %w", err)
+			}
+		}
+		err = publishWithSecret(p.envPath, p.envKey, p.envValue, publish)
+	}
+
+	if err != nil {
+		return fmt.Errorf("workspace: publish provider: %w", err)
+	}
+
+	return nil
+}
+
+func publishWithSecret(path, key, value string, publish func() error) error {
+	info, err := os.Lstat(path)
+	missing := errors.Is(err, os.ErrNotExist)
+	var prior []byte
+
+	if !missing {
+		if err != nil {
+			return err
+		}
+
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("workspace: not a regular env file: %s", path)
+		}
+
+		prior, err = os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := env.SetInFile(path, key, value); err != nil {
+		return err
+	}
+
+	if err := publish(); err != nil {
+		if missing {
+			return errors.Join(err, os.Remove(path))
+		}
+
+		return errors.Join(err, fsutils.WriteFileAtomic(path, prior, info.Mode().Perm()))
+	}
+
+	return nil
+}
+
+// modelRefDeclared reports whether a defaultModels reference (raw id, model
+// name, or "@alias") resolves against the given manifest model list.
+func modelRefDeclared(models []warp.ProviderModel, ref string) bool {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return false
+	}
+
+	if alias, isAlias := strings.CutPrefix(ref, "@"); isAlias {
+		alias = strings.TrimSpace(alias)
+
+		for _, m := range models {
+			for _, a := range m.Aliases {
+				if strings.EqualFold(strings.TrimPrefix(a, "@"), alias) {
+					return true
+				}
+			}
+		}
+
+		return false
+	}
+
+	for _, m := range models {
+		if m.ID == ref || (m.Name != "" && m.Name == ref) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isValidProviderName(name string) bool {
+	if name == "" || name != strings.ToLower(name) {
+		return false
+	}
+
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+
+	return true
 }

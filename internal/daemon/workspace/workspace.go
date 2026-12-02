@@ -139,7 +139,7 @@ var loadWarpPresets = sync.OnceValue(func() []*warp.ModelProvider {
 	return providers
 })
 
-func findWarpPreset(name string) *warp.ModelProvider {
+func FindProviderPreset(name string) *warp.ModelProvider {
 	if name == "" {
 		return nil
 	}

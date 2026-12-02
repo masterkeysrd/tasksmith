@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
@@ -16,7 +17,7 @@ func TestVerifyPresetFromUserEnv(t *testing.T) {
 	testutils.SetupXDG(t, "verify-preset")
 	t.Setenv("OPENAI_API_KEY", "")
 
-	path, err := providerEnvPath("user", "")
+	path, err := xdg.SubConfigDir(".env")
 	if err != nil {
 		t.Fatal(err)
 	}

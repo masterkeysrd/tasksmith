@@ -208,7 +208,7 @@ func Initialize(ctx context.Context, dir string, opts InitOptions) ([]api.Skippe
 		return nil, fmt.Errorf("workspace: write %s: %w", WorkspaceMetadataFile, err)
 	}
 
-	baseProvider := findWarpPreset(provName)
+	baseProvider := FindProviderPreset(provName)
 	var destination *Workspace
 
 	modelAliases := maps.Clone(opts.ModelAliases)

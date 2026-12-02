@@ -20,16 +20,6 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
-func findPreset(name string) *warp.ModelProvider {
-	for _, p := range workspace.Presets() {
-		if p.Metadata.Name == name {
-			return p
-		}
-	}
-
-	return nil
-}
-
 func loadUserEnv() map[string]string {
 	cfgDir, err := xdg.SubConfigDir()
 	if err != nil {
@@ -122,7 +112,7 @@ func (d *Daemon) VerifyProvider(
 		}, nil
 	}
 
-	foundPreset := findPreset(provName)
+	foundPreset := workspace.FindProviderPreset(provName)
 
 	userEnv := loadUserEnv()
 
@@ -308,7 +298,7 @@ func (d *Daemon) checkMissingCredentials(cleanDir string) []string {
 		return missing
 	}
 
-	p := findPreset(wsDef.Spec.DefaultProvider)
+	p := workspace.FindProviderPreset(wsDef.Spec.DefaultProvider)
 	if p == nil {
 		return missing
 	}
