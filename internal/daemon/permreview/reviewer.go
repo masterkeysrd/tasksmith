@@ -87,9 +87,7 @@ type requiredQuestionSpec struct {
 }
 
 var (
-	// defaultModelRefs mirrors the built-in manifest's spec.models preference
-	// order: a dedicated reviewer alias, the workspace decision-role default,
-	// then the fast completion tier (adapted through the gateway).
+	// Overrides with no spec.models also try the fast completion tier.
 	defaultModelRefs      = []string{"@permission-reviewer", "@default", "@fast"}
 	actionOptionValues    = []string{"read", "write", "delete", "exec", "net"}
 	safetyOptionValues    = []string{"safe", "outside", "unsafe"}

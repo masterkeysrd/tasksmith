@@ -8,7 +8,7 @@ metadata:
     evaluator for grey-zone auto-mode cards using semantic action, safety,
     and user-request classification.
 spec:
-  models: ["@permission-reviewer", "@default", "@fast"]
+  models: ["@permission-reviewer", "@default"]
   questions:
     - name: action
       type: choice

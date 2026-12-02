@@ -114,7 +114,8 @@ Routine deterministic approvals aren't evidence that your reviewer was called.
 ## Pin the reviewer model with @permission-reviewer
 
 The built-in policy tries `@permission-reviewer`, then `@default` **for the
-decision role** (`spec.defaultModels.decision`), then `@fast`. A completion
+decision role** (`spec.defaultModels.decision`). If you override the reviewer
+and leave `spec.models` empty, the runtime also tries `@fast` last. A completion
 model can be adapted for review. Candidates are tried during resolution;
 a failed inference is not retried with a second provider.
 

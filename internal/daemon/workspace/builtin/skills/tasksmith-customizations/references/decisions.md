@@ -8,7 +8,7 @@ Decision manifests are commonly stored in `.agents/decisions/<name>.decision.md`
 
 TaskSmith evaluates the built-in `permission-reviewer` Decision at runtime when a session is in `auto` mode (`internal/daemon/permreview`):
 - It must expose three `choice` questions—`action` (`read`, `write`, `delete`, `exec`, `net`), `safety` (`safe`, `outside`, `unsafe`), and `requested` (`yes`, `no`)—emulating the static permission evaluator.
-- `spec.models` defaults to `["@permission-reviewer", "@default", "@fast"]` (`@default` resolves strictly against the `decision` role; non-`@default` entries try `decision` then `completion` adapted via `LLMAdapter`).
+- The built-in manifest lists `@permission-reviewer`, then `@default`. For overrides with an empty `spec.models`, the runtime also tries `@fast` last (`@default` resolves strictly against the `decision` role; non-`@default` entries try `decision` then `completion` adapted via `LLMAdapter`).
 - `permission-reviewer.decision.md` is the single source of truth for calibration: Go validates that each question's `threshold` is in `(0, 1]` (inheriting the built-in manifest's `0.85` defaults when a higher-tier override omits a threshold) and maps `(action, safety, requested)` deterministically to `approve_once` or `defer_to_user` across both native `decision.Provider` and adapted `LLMAdapter` models.
 - General user-defined `Decision` triggers on `Rule` manifests are still not evaluated at runtime.
 

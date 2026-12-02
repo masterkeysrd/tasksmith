@@ -322,8 +322,8 @@ func (c *Catalog) populate() {
 // alias ("@fast", "@balanced", "@smart", "@flagship") is tolerated; for the
 // built-in permission-reviewer Decision, any alias-resolution failure on its
 // spec.models references is tolerated (an unmatched "@permission-reviewer"
-// alias, or "@default"/"@fast" in workspaces without decision models or tier
-// aliases). Both cases intentionally fall back to subsequent spec.models
+// alias, or "@default" in workspaces without a decision model).
+// Both cases intentionally fall back to subsequent spec.models
 // entries — the permission reviewer degrades to a local defer with a warning
 // instead of surfacing spurious startup noise — while user-authored resources
 // keep strict validation.

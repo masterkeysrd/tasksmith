@@ -43,6 +43,58 @@ func writeProviderFile(t *testing.T, dir, name, spec string) string {
 	return path
 }
 
+func TestBuiltinReviewerWithCompletionOnlyFastAlias(t *testing.T) {
+	testutils.SetupXDG(t, "tasksmith-test")
+	root := t.TempDir()
+
+	manifest := `---
+apiVersion: warp/v1alpha1
+kind: Workspace
+metadata:
+  name: reviewer-test
+spec:
+  defaultProvider: testprov
+  defaultModels:
+    decision: testprov/classifier
+  modelAliases:
+    permission-reviewer: testprov/classifier
+    fast: testprov/chat
+---
+`
+	if err := os.WriteFile(filepath.Join(root, "WORKSPACE.md"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeProviderFile(t, filepath.Join(root, ".agents", "providers"), "testprov", `  type: openai
+  models:
+    - id: classifier
+      name: classifier
+      capabilities:
+        decision: true
+    - id: chat
+      name: chat
+      capabilities:
+        completion: true
+        decision: false
+`)
+
+	ws, err := workspace.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := ws.Catalog()
+	if snap, ok := catalog.GetDecision(workspace.PermissionReviewerDecisionName); !ok || snap.Scope != "system" {
+		t.Fatal("system permission reviewer not loaded")
+	}
+
+	for _, warning := range catalog.Warnings() {
+		if strings.Contains(warning, "system/Decision/permission-reviewer") {
+			t.Errorf("unexpected permission reviewer warning: %s", warning)
+		}
+	}
+}
+
 const testProviderSpec = `  type: openai
   endpoint: https://api.example.test/v1
   auth:
