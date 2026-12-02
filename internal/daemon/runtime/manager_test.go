@@ -23,15 +23,21 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
-func newManager(t *testing.T, pool gateway.Pool) *runtime.Manager {
+func newManager(t *testing.T, pool gateway.Pool, options ...func(*runtime.ManagerConfig)) *runtime.Manager {
 	t.Helper()
-	m := runtime.NewManager(runtime.ManagerConfig{
+
+	cfg := runtime.ManagerConfig{
 		GatewayPool:           pool,
 		Logger:                log.Default(),
 		Publisher:             broker.New(),
 		Metrics:               metrics.NewLive(nil, nil),
 		DisableMCPAutoConnect: true,
-	})
+	}
+	for _, option := range options {
+		option(&cfg)
+	}
+
+	m := runtime.NewManager(cfg)
 	t.Cleanup(func() {
 		if err := m.Close(); err != nil {
 			t.Error(err)
@@ -69,8 +75,6 @@ func (p *pausedGatewayPool) Acquire(ctx context.Context, cfg gateway.Config) (ga
 func TestWorkspaceOpenLifecycle(t *testing.T) {
 	for _, shutdown := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shutdown=%t", shutdown), func(t *testing.T) {
-			testutils.SetupXDG(t, "open-lifecycle")
-
 			pool := &pausedGatewayPool{
 				Pool:    gateway.NewPool(),
 				entered: make(chan struct{}),
@@ -214,7 +218,6 @@ func TestWorkspaceOpenLifecycle(t *testing.T) {
 }
 
 func TestManagerSnapshotsAndClose(t *testing.T) {
-	testutils.SetupXDG(t, "manager-snapshot")
 	m := newManager(t, gateway.NewPool())
 	ctx := t.Context()
 

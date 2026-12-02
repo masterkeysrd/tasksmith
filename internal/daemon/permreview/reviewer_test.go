@@ -1,4 +1,4 @@
-package permreview
+package permreview_test
 
 import (
 	"context"
@@ -9,29 +9,39 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/loom/decision"
-
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
-
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/permreview"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/warp"
 )
+
+const (
+	maxCardEvidenceBytes = 16384
+	maxUserIntentBytes   = 1200
+)
+
+type recordedCall struct {
+	questions []decision.Question
+	state     json.RawMessage
+}
 
 // fakeDecisionProvider is a scripted decision.Provider capturing every
 // outbound request so tests can assert the exact wire payload.
 type fakeDecisionProvider struct {
 	mu       sync.Mutex
-	calls    []*decision.Request
+	calls    []recordedCall
 	resp     *decision.Response
 	err      error
 	errAfter int  // fail on call index errAfter (0 = never)
@@ -44,8 +54,14 @@ func (p *fakeDecisionProvider) Evaluate(ctx context.Context, req *decision.Reque
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
+	raw, err := json.Marshal(req.Input.State)
+	if err != nil {
+		return nil, err
+	}
+
 	p.mu.Lock()
-	p.calls = append(p.calls, req)
+	p.calls = append(p.calls, recordedCall{questions: req.Questions, state: raw})
 	wait := p.waitCtx
 	p.mu.Unlock()
 
@@ -69,6 +85,18 @@ func (p *fakeDecisionProvider) Evaluate(ctx context.Context, req *decision.Reque
 	}
 
 	return cannedResponse(0.97, false), nil
+}
+
+func (p *fakeDecisionProvider) lastCall(t *testing.T, calls int) recordedCall {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if len(p.calls) != calls {
+		t.Fatalf("model calls = %d, want %d", len(p.calls), calls)
+	}
+
+	return p.calls[calls-1]
 }
 
 func (p *fakeDecisionProvider) count() int {
@@ -109,8 +137,8 @@ func cannedClassification(
 	return &decision.Response{
 		Model: "fakedec-model",
 		Answers: map[string]decision.Answer{
-			actionQuestionName: {
-				Name:    actionQuestionName,
+			"action": {
+				Name:    "action",
 				Type:    decision.QuestionChoice,
 				Refused: refused,
 				Choice:  action,
@@ -120,8 +148,8 @@ func cannedClassification(
 				},
 				Confidence: 2*probAction - 1,
 			},
-			safetyQuestionName: {
-				Name:    safetyQuestionName,
+			"safety": {
+				Name:    "safety",
 				Type:    decision.QuestionChoice,
 				Refused: refused,
 				Choice:  safety,
@@ -131,8 +159,8 @@ func cannedClassification(
 				},
 				Confidence: 2*probSafety - 1,
 			},
-			requestedQuestionName: {
-				Name:    requestedQuestionName,
+			"requested": {
+				Name:    "requested",
 				Type:    decision.QuestionChoice,
 				Refused: refused,
 				Choice:  requested,
@@ -232,7 +260,7 @@ func (p *fakeLLMProvider) SearchProfiles(string) []profile.Profile { return nil 
 
 func (p *fakeLLMProvider) OverrideProfile(string, profile.Profile) {}
 
-// fakeGateway implements DecisionGateway, serving decision models backed by
+// fakeGateway implements permreview.DecisionGateway, serving decision models backed by
 // the scripted providers.
 type fakeGateway struct {
 	native *fakeDecisionProvider
@@ -295,49 +323,52 @@ func testCard() api.PermissionRequest {
 	}
 }
 
-// newTestService builds a Service wired to an isolated XDG home, a temp-dir
-// workspace, a scripted gateway, and a real permissions.SessionManager.
-// wsDir may carry .agents overrides; providerManifest selects the workspace
-// provider model list.
+type testWorkspace struct {
+	workspace.View
+	catalog *workspace.Catalog
+}
+
+func (w testWorkspace) Catalog() *workspace.Catalog { return w.catalog }
+
 func newTestService(
 	t *testing.T,
 	mode api.PermissionMode,
 	wsDir string,
 	decisionCaps bool,
-) (*Service, *fakeGateway, permissions.SessionManager, *metricsRecorder) {
+	overrides ...string,
+) (permreview.Reviewer, *fakeGateway, permissions.SessionManager, *metricsRecorder) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-permreview-test")
 
-	if wsDir == "" {
-		wsDir = t.TempDir()
+	repo := fstest.MapFS{}
+	if len(overrides) > 0 {
+		repo["decisions/permission-reviewer.decision.md"] = &fstest.MapFile{Data: []byte(overrides[0])}
 	}
 
-	provDir := wsDir + "/.agents/providers"
-	if err := mkdirAll(provDir); err != nil {
-		t.Fatal(err)
-	}
-
-	decisionCap := "false"
-	if decisionCaps {
-		decisionCap = "true"
-	}
-
-	prov := fmt.Sprintf(
-		"apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: fake\nspec:\n  type: ollama\n"+
-			"  models:\n    - id: decider\n      capabilities:\n        completion: true\n"+
-			"        decision: %s\n        structuredOutput: true\n---\n",
-		decisionCap,
-	)
-	if err := writeFile(provDir+"/fake.provider.yaml", prov); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := context.Background()
-
-	ws, err := workspace.Open(ctx, wsDir)
+	reg, err := warp.Assemble(t.Context(), []warp.NamespacedProvider{
+		warp.NewNamespacedFSProvider(os.DirFS("../workspace/builtin/decisions"), ".", "system", 0),
+		warp.NewNamespacedFSProvider(repo, ".", warp.NamespaceWorkspace, 1),
+	})
 	if err != nil {
-		t.Fatalf("workspace.Open: %v", err)
+		t.Fatal(err)
 	}
+	provider := &warp.ModelProvider{
+		Kind:      warp.KindModelProvider,
+		Namespace: warp.NamespaceWorkspace,
+		Metadata:  warp.Metadata{Name: "fake"},
+		Spec: warp.ModelProviderSpec{
+			Type: "ollama",
+			Models: []warp.ProviderModel{{
+				ID: "decider",
+				Capabilities: &warp.ProviderModelCapabilities{
+					Completion:       new(true),
+					Decision:         new(decisionCaps),
+					StructuredOutput: new(true),
+				},
+			}},
+		},
+	}
+	reg.Set(provider.QualifiedName(), provider)
+	ws := testWorkspace{catalog: workspace.NewCatalog(reg, wsDir, wsDir)}
 	gw := &fakeGateway{
 		native: &fakeDecisionProvider{},
 		llm: &fakeLLMProvider{
@@ -353,20 +384,22 @@ func newTestService(
 		t.Fatalf("models.Build: %v", err)
 	}
 
-	sbx, err := sandbox.New(sandbox.Config{WorkDir: ws.RootDir()})
-	if err != nil {
-		t.Fatalf("sandbox.New: %v", err)
+	var sbx sandbox.Sandbox
+	if wsDir != "" {
+		sbx, err = sandbox.New(sandbox.Config{WorkDir: wsDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = sbx.Close() })
 	}
-	t.Cleanup(func() { _ = sbx.Close() })
-
 	rec := &metricsRecorder{}
 	sess := permissions.NewSession(mode, api.Permissions{}, nil)
-	svc := New(Deps{
+	svc := permreview.New(permreview.Deps{
 		Permissions: sess,
 		Workspace:   ws,
 		Sandbox:     sbx,
-		Catalog:     func() DecisionCatalog { return cat },
-		Gateway:     func() DecisionGateway { return gw },
+		Catalog:     func() permreview.DecisionCatalog { return cat },
+		Gateway:     func() permreview.DecisionGateway { return gw },
 		Metrics:     rec,
 	})
 
@@ -376,8 +409,8 @@ func newTestService(
 func TestReviewDefersOutsideAutoMode(t *testing.T) {
 	svc, gw, _, rec := newTestService(t, api.ModeDefault, "", true)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean the build"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonDeferred {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean the build"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonDeferred {
 		t.Fatalf("verdict = %s/%s, want defer/deferred", res.Verdict, res.ReasonCode)
 	}
 
@@ -393,8 +426,11 @@ func TestReviewDefersOutsideAutoMode(t *testing.T) {
 func TestReviewApproveOnceNative(t *testing.T) {
 	svc, gw, _, rec := newTestService(t, api.ModeAuto, "", true)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean the build directory"})
-	if res.Verdict != VerdictApproveOnce || res.ReasonCode != ReasonApproved {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{
+		Request:    testCard(),
+		UserIntent: "clean the build directory",
+	})
+	if res.Verdict != permreview.VerdictApproveOnce || res.ReasonCode != permreview.ReasonApproved {
 		t.Fatalf("verdict = %s/%s, want approve_once/approved", res.Verdict, res.ReasonCode)
 	}
 
@@ -402,7 +438,8 @@ func TestReviewApproveOnceNative(t *testing.T) {
 		t.Fatal("missing receipt on approval")
 	}
 
-	if res.Receipt.Source != DecisionReviewSource || res.Receipt.Verdict != string(VerdictApproveOnce) {
+	if res.Receipt.Source != permreview.DecisionReviewSource ||
+		res.Receipt.Verdict != string(permreview.VerdictApproveOnce) {
 		t.Fatalf("receipt = %+v", res.Receipt)
 	}
 
@@ -428,8 +465,8 @@ func TestReviewBelowThreshold(t *testing.T) {
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true)
 	gw.native.resp = cannedResponse(0.80, false)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonBelowThreshold {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonBelowThreshold {
 		t.Fatalf("verdict = %s/%s, want defer/below_threshold", res.Verdict, res.ReasonCode)
 	}
 
@@ -442,8 +479,8 @@ func TestReviewRefusedDefers(t *testing.T) {
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true)
 	gw.native.resp = cannedResponse(0.99, true)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonDeferred {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonDeferred {
 		t.Fatalf("verdict = %s/%s, want defer/deferred", res.Verdict, res.ReasonCode)
 	}
 }
@@ -463,30 +500,20 @@ func TestReviewManifestThresholdIsSourceOfTruth(t *testing.T) {
 		{"", 0.80, false, 0},
 	} {
 		t.Run(fmt.Sprintf("spec=%q_p=%.2f", strings.TrimSpace(tc.manifestThreshold), tc.prob), func(t *testing.T) {
-			wsDir := t.TempDir()
-
-			decDir := wsDir + "/.agents/decisions"
-			if err := mkdirAll(decDir); err != nil {
-				t.Fatal(err)
-			}
-
 			manifest := testClassifierManifest(tc.manifestThreshold)
-			if err := writeFile(decDir+"/permission-reviewer.decision.md", manifest); err != nil {
-				t.Fatal(err)
-			}
-			svc, gw, _, _ := newTestService(t, api.ModeAuto, wsDir, true)
+			svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true, manifest)
 			gw.native.resp = cannedResponse(tc.prob, false)
 
-			res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
+			res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
 			if tc.wantApproved {
-				if res.Verdict != VerdictApproveOnce {
+				if res.Verdict != permreview.VerdictApproveOnce {
 					t.Fatalf("verdict = %s (%s), want approve_once", res.Verdict, res.ReasonCode)
 				}
 
 				if res.Receipt.Threshold != tc.wantThreshold {
 					t.Fatalf("effective threshold = %v, want %v", res.Receipt.Threshold, tc.wantThreshold)
 				}
-			} else if res.Verdict != VerdictDefer {
+			} else if res.Verdict != permreview.VerdictDefer {
 				t.Fatalf("verdict = %s, want defer", res.Verdict)
 			}
 		})
@@ -494,25 +521,15 @@ func TestReviewManifestThresholdIsSourceOfTruth(t *testing.T) {
 }
 
 func TestReviewAdaptedUsesSameManifestThreshold(t *testing.T) {
-	wsDir := t.TempDir()
-
-	decDir := wsDir + "/.agents/decisions"
-	if err := mkdirAll(decDir); err != nil {
-		t.Fatal(err)
-	}
-
 	manifest := testClassifierManifest("")
-	if err := writeFile(decDir+"/permission-reviewer.decision.md", manifest); err != nil {
-		t.Fatal(err)
-	}
-	svc, gw, _, _ := newTestService(t, api.ModeAuto, wsDir, false)
+	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", false, manifest)
 	gw.llm.raw = `{"answers":{` +
 		`"action":{"choice":"exec","probabilities":{"exec":0.95,"read":0.05}},` +
 		`"safety":{"choice":"safe","probabilities":{"safe":0.80,"unsafe":0.20}},` +
 		`"requested":{"choice":"yes","probabilities":{"yes":0.95,"no":0.05}}}}`
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer {
 		t.Fatalf("verdict = %s, want defer below 0.85 manifest threshold", res.Verdict)
 	}
 
@@ -524,8 +541,8 @@ func TestReviewAdaptedUsesSameManifestThreshold(t *testing.T) {
 		`"safety":{"choice":"safe","probabilities":{"safe":0.88,"unsafe":0.12}},` +
 		`"requested":{"choice":"yes","probabilities":{"yes":0.95,"no":0.05}}}}`
 
-	res = svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictApproveOnce {
+	res = svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictApproveOnce {
 		t.Fatalf("verdict = %s (%s), want approve_once at 0.88 using manifest threshold", res.Verdict, res.ReasonCode)
 	}
 
@@ -536,21 +553,11 @@ func TestReviewAdaptedUsesSameManifestThreshold(t *testing.T) {
 
 func TestReviewInvalidThresholdDefers(t *testing.T) {
 	for _, bad := range []string{"0", "-0.2", "1.5"} {
-		wsDir := t.TempDir()
-
-		decDir := wsDir + "/.agents/decisions"
-		if err := mkdirAll(decDir); err != nil {
-			t.Fatal(err)
-		}
-
 		manifest := testClassifierManifest(fmt.Sprintf("threshold: %s\n", bad))
-		if err := writeFile(decDir+"/permission-reviewer.decision.md", manifest); err != nil {
-			t.Fatal(err)
-		}
-		svc, gw, _, _ := newTestService(t, api.ModeAuto, wsDir, true)
+		svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true, manifest)
 
-		res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-		if res.Verdict != VerdictDefer || res.ReasonCode != ReasonInvalidManifest {
+		res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+		if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonInvalidManifest {
 			t.Fatalf("threshold %s: verdict = %s/%s, want defer/invalid_manifest", bad, res.Verdict, res.ReasonCode)
 		}
 
@@ -561,24 +568,14 @@ func TestReviewInvalidThresholdDefers(t *testing.T) {
 }
 
 func TestReviewMalformedManifestDefers(t *testing.T) {
-	wsDir := t.TempDir()
-
-	decDir := wsDir + "/.agents/decisions"
-	if err := mkdirAll(decDir); err != nil {
-		t.Fatal(err)
-	}
-
 	manifest := "---\napiVersion: warp/v1alpha1\nkind: Decision\nmetadata:\n  name: permission-reviewer\n" +
 		"spec:\n  models: [\"fake/decider\"]\n  questions:\n    - name: verdict\n      type: choice\n" +
 		"      options:\n        - value: approve_forever\n          description: bad\n" +
 		"        - value: defer_to_user\n          description: ask human\n---\nrubric\n"
-	if err := writeFile(decDir+"/permission-reviewer.decision.md", manifest); err != nil {
-		t.Fatal(err)
-	}
-	svc, gw, _, rec := newTestService(t, api.ModeAuto, wsDir, true)
+	svc, gw, _, rec := newTestService(t, api.ModeAuto, "", true, manifest)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonInvalidManifest {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonInvalidManifest {
 		t.Fatalf("verdict = %s/%s, want defer/invalid_manifest", res.Verdict, res.ReasonCode)
 	}
 
@@ -590,7 +587,7 @@ func TestReviewMalformedManifestDefers(t *testing.T) {
 		t.Fatalf("malformed manifest must not call the model, got %d calls", gw.native.count())
 	}
 
-	res2 := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	res2 := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
 	if res2.WarnOnce != "" {
 		t.Fatalf("warning must dedupe per session, got %q", res2.WarnOnce)
 	}
@@ -606,8 +603,8 @@ func TestReviewOversizeDefersWithoutCalls(t *testing.T) {
 	req := testCard()
 	req.Diff = strings.Repeat("x", maxCardEvidenceBytes+1)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: req, UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonOversize {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: req, UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonOversize {
 		t.Fatalf("verdict = %s/%s, want defer/oversize", res.Verdict, res.ReasonCode)
 	}
 
@@ -620,22 +617,20 @@ func TestReviewPayloadAllowlist(t *testing.T) {
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true)
 	intent := strings.Repeat("p", maxUserIntentBytes+500)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: intent})
-	if res.Verdict != VerdictApproveOnce {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: intent})
+	if res.Verdict != permreview.VerdictApproveOnce {
 		t.Fatalf("verdict = %s, want approve_once", res.Verdict)
 	}
-	gw.native.mu.Lock()
-	defer gw.native.mu.Unlock()
 
-	req := gw.native.calls[0]
-	if len(req.Questions) != 3 ||
-		req.Questions[0].Name != actionQuestionName ||
-		req.Questions[1].Name != safetyQuestionName ||
-		req.Questions[2].Name != requestedQuestionName {
-		t.Fatalf("questions = %+v", req.Questions)
+	call := gw.native.lastCall(t, 1)
+	if len(call.questions) != 3 ||
+		call.questions[0].Name != "action" ||
+		call.questions[1].Name != "safety" ||
+		call.questions[2].Name != "requested" {
+		t.Fatalf("questions = %+v", call.questions)
 	}
 
-	qSafety := req.Questions[1]
+	qSafety := call.questions[1]
 	if !strings.Contains(qSafety.Instructions, "calibrated permission classifier") ||
 		!strings.Contains(qSafety.Instructions, "Classify the real harm") {
 		t.Fatalf("safety instructions missing rendered rubric or question instructions:\n%s", qSafety.Instructions)
@@ -645,13 +640,8 @@ func TestReviewPayloadAllowlist(t *testing.T) {
 		t.Fatalf("instructions missing untrusted data framing:\n%s", qSafety.Instructions)
 	}
 
-	raw, err := json.Marshal(req.Input.State)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	var decoded map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := json.Unmarshal(call.state, &decoded); err != nil {
 		t.Fatal(err)
 	}
 
@@ -716,21 +706,15 @@ func TestReviewPayloadSandboxPostureAndScriptPreview(t *testing.T) {
 		Summary:  "Format Go files",
 	}
 
-	res := svc.Review(context.Background(), ReviewRequest{
+	res := svc.Review(t.Context(), permreview.ReviewRequest{
 		Request:     card,
 		ScriptPaths: []string{"./scripts/format.sh"},
 		UserIntent:  "fix formatting",
 	})
-	if res.Verdict != VerdictApproveOnce {
+	if res.Verdict != permreview.VerdictApproveOnce {
 		t.Fatalf("verdict = %s (%s), want approve_once", res.Verdict, res.ReasonCode)
 	}
-	gw.native.mu.Lock()
-	raw, err := json.Marshal(gw.native.calls[len(gw.native.calls)-1].Input.State)
-	gw.native.mu.Unlock()
-
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := gw.native.lastCall(t, 1).state
 
 	var payload struct {
 		Card struct {
@@ -762,18 +746,23 @@ func TestReviewPayloadSandboxPostureAndScriptPreview(t *testing.T) {
 		BypassSandbox: true,
 	}
 
-	blocked := svc.Review(context.Background(), ReviewRequest{
+	blocked := svc.Review(t.Context(), permreview.ReviewRequest{
 		Request:       envCard,
 		ProtectedPath: true,
 		ScriptPaths:   []string{".env"},
 		UserIntent:    "run",
 	})
-	if blocked.Verdict != VerdictDefer || len(gw.native.calls) != 1 {
+	if blocked.Verdict != permreview.VerdictDefer || gw.native.count() != 1 {
 		t.Fatal("protected script evidence must defer before a model call")
 	}
 
-	bypassed, _ := svc.buildPayload(t.Context(), ReviewRequest{Request: envCard})
-	if bypassed.Card.SandboxEnforced {
+	svc.Review(t.Context(), permreview.ReviewRequest{Request: envCard})
+
+	if err := json.Unmarshal(gw.native.lastCall(t, 2).state, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if payload.Card.SandboxEnforced {
 		t.Fatal("bypassed command reported as sandboxed")
 	}
 
@@ -796,36 +785,22 @@ func TestReviewPayloadSandboxPostureAndScriptPreview(t *testing.T) {
 		"../script",
 		"large",
 	} {
-		preview, reason := extractWorkspaceScriptPreview(
-			t.Context(),
-			svc.deps.Sandbox,
-			[]string{name},
-			maxCardEvidenceBytes,
-		)
-		if reason == "" || preview != "" {
-			t.Errorf("unexpected evidence for %q", name)
+		res := svc.Review(t.Context(), permreview.ReviewRequest{Request: card, ScriptPaths: []string{name}})
+		if res.Verdict != permreview.VerdictDefer || gw.native.count() != 2 {
+			t.Errorf("unexpected evidence for %q: %s/%s", name, res.Verdict, res.ReasonCode)
 		}
 	}
 }
 
 func TestReviewPayloadUserIntentUTF8Truncation(t *testing.T) {
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true)
-	// Place a 4-byte emoji ("🚀") straddling byte maxUserIntentBytes (4096):
-	// 4094 ASCII bytes + "🚀" (bytes 4094..4097) + trailing text.
 	intent := strings.Repeat("a", maxUserIntentBytes-2) + "🚀" + strings.Repeat("b", 200)
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: intent})
-	if res.Verdict != VerdictApproveOnce {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: intent})
+	if res.Verdict != permreview.VerdictApproveOnce {
 		t.Fatalf("verdict = %s, want approve_once", res.Verdict)
 	}
-	gw.native.mu.Lock()
-	req := gw.native.calls[0]
-	gw.native.mu.Unlock()
-
-	raw, err := json.Marshal(req.Input.State)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := gw.native.lastCall(t, 1).state
 
 	var decoded struct {
 		UserIntent string `json:"user_intent"`
@@ -854,28 +829,28 @@ func TestReviewPayloadUserIntentUTF8Truncation(t *testing.T) {
 }
 
 func TestReviewNoModelWarns(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-permreview-test")
-	wsDir := t.TempDir()
-
-	ws, err := workspace.Open(context.Background(), wsDir)
+	reg, err := warp.Assemble(t.Context(), []warp.NamespacedProvider{
+		warp.NewNamespacedFSProvider(os.DirFS("../workspace/builtin/decisions"), ".", "system", 0),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	ws := testWorkspace{catalog: workspace.NewCatalog(reg, "", "")}
 	gw := &fakeGateway{}
 
 	cat, err := models.Build(ws.Catalog(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := New(Deps{
+	svc := permreview.New(permreview.Deps{
 		Permissions: permissions.NewSession(api.ModeAuto, api.Permissions{}, nil),
 		Workspace:   ws,
-		Catalog:     func() DecisionCatalog { return cat },
-		Gateway:     func() DecisionGateway { return gw },
+		Catalog:     func() permreview.DecisionCatalog { return cat },
+		Gateway:     func() permreview.DecisionGateway { return gw },
 	})
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonNoModel {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonNoModel {
 		t.Fatalf("verdict = %s/%s, want defer/no_model", res.Verdict, res.ReasonCode)
 	}
 
@@ -888,8 +863,8 @@ func TestReviewModelFailureDefers(t *testing.T) {
 	svc, gw, _, _ := newTestService(t, api.ModeAuto, "", true)
 	gw.native.err = errors.New("boom")
 
-	res := svc.Review(context.Background(), ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonError {
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonError {
 		t.Fatalf("verdict = %s/%s, want defer/error", res.Verdict, res.ReasonCode)
 	}
 
@@ -903,15 +878,15 @@ func TestReviewCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	gw.native.waitCtx = true
 
-	done := make(chan Result, 1)
+	done := make(chan permreview.Result, 1)
 	go func() {
-		done <- svc.Review(ctx, ReviewRequest{Request: testCard(), UserIntent: "clean"})
+		done <- svc.Review(ctx, permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
 	}()
 	time.Sleep(30 * time.Millisecond)
 	cancel()
 
 	res := <-done
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonCanceled {
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonCanceled {
 		t.Fatalf("verdict = %s/%s, want defer/canceled", res.Verdict, res.ReasonCode)
 	}
 }
@@ -924,8 +899,8 @@ func TestReviewTimeoutReason(t *testing.T) {
 	gw.native.errAfter = 1
 	gw.native.err = context.DeadlineExceeded
 
-	res := svc.Review(ctx, ReviewRequest{Request: testCard(), UserIntent: "clean"})
-	if res.Verdict != VerdictDefer || res.ReasonCode != ReasonTimeout {
+	res := svc.Review(ctx, permreview.ReviewRequest{Request: testCard(), UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictDefer || res.ReasonCode != permreview.ReasonTimeout {
 		t.Fatalf("verdict = %s/%s, want defer/timeout", res.Verdict, res.ReasonCode)
 	}
 }

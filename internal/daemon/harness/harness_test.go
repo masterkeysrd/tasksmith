@@ -23,6 +23,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
+	coresqlite "github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
@@ -39,6 +40,73 @@ import (
 	"github.com/masterkeysrd/warp"
 	_ "modernc.org/sqlite"
 )
+
+func TestDeleteCheckpointsRemovesThreadTables(t *testing.T) {
+	ctx := t.Context()
+
+	db, err := coresqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	cp, err := sqlite.NewCheckpointer(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"target", "untouched"} {
+		if err := cp.Record(ctx, graph.Checkpoint{
+			Location: graph.Location{ThreadID: id, CheckpointID: "seed"},
+			State:    graph.StateMap{"channel": []byte(`"seed"`)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertRows := func(target int) {
+		t.Helper()
+
+		for _, table := range []string{"checkpoints", "checkpoint_writes", "checkpoint_blobs"} {
+			for id, want := range map[string]int{"target": target, "untouched": 1} {
+				var got int
+
+				query := "SELECT count(*) FROM " + table + " WHERE thread_id = ?"
+				if err := db.QueryRowContext(ctx, query, id).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+
+				if got != want {
+					t.Fatalf("%s rows for %s = %d, want %d", table, id, got, want)
+				}
+			}
+		}
+	}
+	assertRows(1)
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			t.Error(err)
+		}
+	}()
+
+	if err := harness.DeleteCheckpoints(ctx, tx, "target"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	assertRows(0)
+}
 
 type capturedTurn struct {
 	model    string

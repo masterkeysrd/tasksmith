@@ -1,4 +1,4 @@
-package runtime
+package runtime_test
 
 import (
 	"context"
@@ -6,57 +6,26 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
-	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/warp"
 )
 
-func testManager(t *testing.T, pool gateway.Pool, opts ...func(*ManagerConfig)) *Manager {
-	t.Helper()
-
-	cfg := ManagerConfig{
-		GatewayPool:           pool,
-		Logger:                log.Default(),
-		Publisher:             broker.New(),
-		Metrics:               metrics.NewLive(nil, nil),
-		DisableMCPAutoConnect: true,
-	}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-
-	m := NewManager(cfg)
-	t.Cleanup(func() {
-		if err := m.Close(); err != nil {
-			t.Error(err)
-		}
-
-		if err := pool.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-
-	return m
-}
-
 func TestRuntimeSharesGatewayAcrossModelOverrides(t *testing.T) {
 	ctx := context.Background()
-	testutils.SetupXDG(t, "tasksmith-catalog-pool-test")
 	pool := gateway.NewPool()
 
-	d := testManager(t, pool)
+	d := newManager(t, pool)
 
-	var runtimes []*Workspace
+	var runtimes []*runtime.Workspace
 
 	for _, limit := range []int{8000, 16000} {
 		root := t.TempDir()
@@ -93,7 +62,7 @@ func TestRuntimeSharesGatewayAcrossModelOverrides(t *testing.T) {
 	}
 
 	for i, rt := range runtimes {
-		manifest := filepath.Join(rt.dir, ".agents", "local.provider.yaml")
+		manifest := filepath.Join(rt.Dir(), ".agents", "local.provider.yaml")
 		if err := os.Remove(manifest); err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +84,6 @@ func TestRuntimeSharesGatewayAcrossModelOverrides(t *testing.T) {
 
 func TestRuntimeBuildsAndSwapsCatalog(t *testing.T) {
 	ctx := context.Background()
-	testutils.SetupXDG(t, "tasksmith-catalog-test")
 	root := t.TempDir()
 
 	workspaceManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n" +
@@ -146,7 +114,7 @@ func TestRuntimeBuildsAndSwapsCatalog(t *testing.T) {
 
 	pool := gateway.NewPool()
 
-	d := testManager(t, pool)
+	d := newManager(t, pool)
 
 	rt, err := d.Open(ctx, root)
 	if err != nil {
@@ -223,7 +191,6 @@ func (*failingReloadPool) Close() error                  { return nil }
 
 func TestReloadRefreshesModelDiagnostics(t *testing.T) {
 	ctx := context.Background()
-	testutils.SetupXDG(t, "tasksmith-runtime-test")
 	root := t.TempDir()
 
 	workspaceManifest := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: reload-test\n" +
@@ -274,7 +241,7 @@ func TestReloadRefreshesModelDiagnostics(t *testing.T) {
 	writeProvider(false)
 	pool := &failingReloadPool{}
 
-	d := testManager(t, pool)
+	d := newManager(t, pool)
 
 	rt, err := d.Open(ctx, root)
 	if err != nil {
@@ -382,94 +349,115 @@ func TestReloadRefreshesModelDiagnostics(t *testing.T) {
 	}
 }
 
-func TestToGatewayProviderExpandsCredentialFilePath(t *testing.T) {
+type providerConfigPool struct {
+	failingReloadPool
+	config gateway.Config
+}
+
+func (p *providerConfigPool) Acquire(ctx context.Context, cfg gateway.Config) (gateway.Gateway, error) {
+	p.config = cfg
+	return p.failingReloadPool.Acquire(ctx, cfg)
+}
+
+func TestWorkspaceProviderAuth(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	providerDir := filepath.Join(home, "projects", "app", ".agents", "providers")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	provider := &warp.ModelProvider{
-		Spec: warp.ModelProviderSpec{
-			Type: "openai",
-			Auth: &warp.ProviderAuth{Type: "bearer", Token: "${file:~/secrets/token}"},
+	dir := filepath.Join(root, ".agents", "providers")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absolute := filepath.Join(t.TempDir(), "token")
+
+	cases := []struct {
+		name   string
+		driver string
+		kind   auth.Type
+		token  string
+		want   *auth.CredentialSource
+	}{
+		{
+			name:   "home",
+			driver: "openai",
+			kind:   auth.TypeBearer,
+			token:  "${file:~/token}",
+			want:   &auth.CredentialSource{File: filepath.Join(home, "token")},
+		},
+		{
+			name:   "relative",
+			driver: "openai",
+			kind:   auth.TypeBearer,
+			token:  "${file:./tokens/upstream}",
+			want:   &auth.CredentialSource{File: filepath.Join(dir, "tokens", "upstream")},
+		},
+		{
+			name:   "absolute",
+			driver: "openai",
+			kind:   auth.TypeBearer,
+			token:  "${file:" + absolute + "}",
+			want:   &auth.CredentialSource{File: absolute},
+		},
+		{
+			name:   "oauth",
+			driver: "antigravity",
+			kind:   auth.TypeOAuth2,
+		},
+		{
+			name:   "bearer",
+			driver: "antigravity",
+			kind:   auth.TypeBearer,
+			token:  "${env:ANTIGRAVITY_TOKEN}",
+			want:   &auth.CredentialSource{Env: "ANTIGRAVITY_TOKEN"},
 		},
 	}
-	provider.Directory = providerDir
+	for _, tc := range cases {
+		manifest := fmt.Sprintf("apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: %s\nspec:\n"+
+			"  type: %s\n  auth:\n    type: %s\n", tc.name, tc.driver, tc.kind)
+		if tc.token != "" {
+			manifest += fmt.Sprintf("    token: %q\n", tc.token)
+		}
 
-	got := toGatewayProvider(provider)
-	if got.Auth == nil || got.Auth.Token == nil {
-		t.Fatal("expected auth token config to be carried over")
+		if err := os.WriteFile(filepath.Join(dir, tc.name+".provider.yaml"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	want := filepath.Join(home, "secrets", "token")
-	if got.Auth.Token.File != want {
-		t.Fatalf("auth file = %q, want %q", got.Auth.Token.File, want)
+	pool := &providerConfigPool{}
+	if _, err := newManager(t, pool).Open(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, provider := range pool.config.Providers {
+				if provider.Name != tc.name {
+					continue
+				}
+
+				got := provider.Auth
+				if got == nil {
+					t.Fatal("gateway provider missing auth configuration")
+				}
+
+				if got.Type != tc.kind || !reflect.DeepEqual(got.Token, tc.want) {
+					t.Fatalf("auth = %s %+v, want %s %+v", got.Type, got.Token, tc.kind, tc.want)
+				}
+
+				return
+			}
+			t.Fatal("provider missing from gateway configuration")
+		})
 	}
 }
 
-func TestToGatewayProviderResolvesRelativeCredentialFileNextToManifest(t *testing.T) {
-	providerDir := filepath.Join(string(filepath.Separator), "workspace", "app", ".agents", "providers")
-
-	provider := &warp.ModelProvider{
-		Spec: warp.ModelProviderSpec{
-			Type: "openai",
-			Auth: &warp.ProviderAuth{Type: "bearer", Token: "${file:./tokens/upstream}"},
-		},
-	}
-	provider.Directory = providerDir
-
-	got := toGatewayProvider(provider)
-
-	want := filepath.Join(providerDir, "tokens", "upstream")
-	if got.Auth == nil || got.Auth.Token == nil || got.Auth.Token.File != want {
-		t.Fatalf("auth token = %+v, want file %q", got.Auth, want)
-	}
-}
-
-func TestToGatewayProviderKeepsAbsolutePathAndEmptyFile(t *testing.T) {
-	absolute := filepath.Join(string(filepath.Separator), "etc", "tasksmith", "token")
-
-	provider := &warp.ModelProvider{
-		Spec: warp.ModelProviderSpec{
-			Type: "openai",
-			Auth: &warp.ProviderAuth{Type: "bearer", Token: "${file:" + absolute + "}"},
-		},
-	}
-	provider.Directory = "/workspace/app/.agents/providers"
-
-	if got := toGatewayProvider(provider); got.Auth == nil || got.Auth.Token == nil || got.Auth.Token.File != absolute {
-		t.Fatalf("absolute auth file was rewritten: %+v", got.Auth)
-	}
-
-	provider.Spec.Auth.Token = "   "
-	if got := toGatewayProvider(provider); got.Auth.Token != nil {
-		t.Fatalf("blank auth token = %+v, want nil", got.Auth.Token)
-	}
-}
-
-func TestToGatewayProviderOAuth2DoesNotInjectAntigravityToken(t *testing.T) {
-	oauthProv := &warp.ModelProvider{
-		Spec: warp.ModelProviderSpec{
-			Type: "antigravity",
-			Auth: &warp.ProviderAuth{Type: warp.AuthTypeOAuth2},
-		},
-	}
-
-	gotOAuth := toGatewayProvider(oauthProv)
-	if gotOAuth.Auth == nil || gotOAuth.Auth.Type != auth.TypeOAuth2 || gotOAuth.Auth.Token != nil {
-		t.Fatalf("expected oauth2 auth with nil Token, got %+v", gotOAuth.Auth)
-	}
-
-	bearerProv := &warp.ModelProvider{
-		Spec: warp.ModelProviderSpec{
-			Type: "antigravity",
-			Auth: &warp.ProviderAuth{Type: warp.AuthTypeBearer, Token: "${env:ANTIGRAVITY_TOKEN}"},
-		},
-	}
-
-	gotBearer := toGatewayProvider(bearerProv)
-	if gotBearer.Auth == nil || gotBearer.Auth.Type != auth.TypeBearer || gotBearer.Auth.Token == nil ||
-		gotBearer.Auth.Token.Env != "ANTIGRAVITY_TOKEN" {
-		t.Fatalf("expected bearer auth with Token.Env=ANTIGRAVITY_TOKEN, got %+v", gotBearer.Auth)
+func TestGatewayAuthBlankToken(t *testing.T) {
+	got := runtime.GatewayAuth(&warp.ProviderAuth{Type: warp.AuthTypeBearer, Token: "   "}, t.TempDir())
+	if got == nil || got.Type != auth.TypeBearer || got.Token != nil {
+		t.Fatalf("blank bearer credential: %+v", got)
 	}
 }

@@ -1,4 +1,4 @@
-package permreview
+package permreview_test
 
 import (
 	"os"

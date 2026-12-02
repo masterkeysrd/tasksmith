@@ -1,10 +1,13 @@
-package runtime
+package runtime_test
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -12,10 +15,9 @@ import (
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -31,235 +33,320 @@ type gatedSessionStore struct {
 func (s *gatedSessionStore) Get(ctx context.Context, id string) (*session.Session, error) {
 	sess, err := s.Store.Get(ctx, id)
 	if ctx == s.ctx {
-		s.once.Do(func() { close(s.read); <-s.resume })
+		s.once.Do(func() {
+			close(s.read)
+			<-s.resume
+		})
 	}
 
 	return sess, err
 }
 
 func TestSessionDeleteDuringRestore(t *testing.T) {
-	for _, tree := range []bool{false, true} {
-		t.Run(fmt.Sprintf("tree=%t", tree), func(t *testing.T) {
-			testutils.SetupXDG(t, "delete-restore")
-			ctx := t.Context()
+	var dbHandle *sql.DB
+	ctx := t.Context()
 
-			gatedCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			gate := &gatedSessionStore{
-				ctx:    gatedCtx,
-				read:   make(chan struct{}),
-				resume: make(chan struct{}),
-			}
-
-			srv := testManager(t, gateway.NewPool(), func(cfg *ManagerConfig) {
-				cfg.NewSessionStore = func(ctx context.Context, db *sql.DB) (session.Store, error) {
-					store, err := session.NewStore(ctx, db)
-					if err != nil {
-						return nil, err
-					}
-					gate.Store = store
-
-					return gate, nil
-				}
-			})
-			dir := t.TempDir()
-
-			rt, err := srv.Open(ctx, dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			parent, _, err := rt.CreateSession(ctx, api.CreateSessionRequest{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var childID string
-
-			if tree {
-				child, _, err := rt.CreateSession(ctx, api.CreateSessionRequest{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				child.ParentID = parent.ID
-
-				childID = child.ID
-				if err := child.CheckpointTo(ctx, rt.sessionStore); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			cp, err := sqlite.NewCheckpointer(rt.db)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			for _, id := range []string{parent.ID, childID, "untouched"} {
-				if id == "" {
-					continue
-				}
-
-				if err := cp.Record(ctx, graph.Checkpoint{
-					Location: graph.Location{ThreadID: id, CheckpointNS: "test", CheckpointID: "seed"},
-					State:    graph.StateMap{"channel": []byte(`"seed"`)},
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			rt.sessions.Delete(parent.ID)
-
-			if err := parent.Close(); err != nil {
-				t.Fatal(err)
-			}
-
-			done := make(chan error, 1)
-
-			go func() {
-				if tree {
-					done <- rt.DeleteSession(gatedCtx, parent.ID)
-					return
-				}
-				_, err := rt.GetSession(gatedCtx, parent.ID)
-				done <- err
-			}()
-			<-gate.read
-
-			if tree {
-				writer := make(chan struct{})
-
-				go func() {
-					rt.reloadMu.Lock()
-					rt.refreshSessions()
-					rt.reloadMu.Unlock()
-					close(writer)
-				}()
-				testutil.Eventually(t, 5*time.Second, "reload writer queued", func() error {
-					if !rt.reloadMu.TryRLock() {
-						return nil
-					}
-					rt.reloadMu.RUnlock()
-
-					return errors.New("reload lock still accepts readers")
-				})
-				close(gate.resume)
-
-				select {
-				case <-writer:
-				case <-time.After(5 * time.Second):
-					t.Fatal("reload blocked by recursive deletion")
-				}
-			} else {
-				err := rt.DeleteSession(ctx, parent.ID)
-				close(gate.resume)
-
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			err = <-done
-			if tree && err != nil || !tree && !errors.Is(err, session.ErrSessionNotFound) {
-				t.Fatalf("unexpected result: %v", err)
-			}
-
-			for _, table := range []string{"checkpoints", "checkpoint_writes", "checkpoint_blobs"} {
-				var remaining, untouched int
-
-				query := "SELECT count(*), count(*) FILTER (WHERE thread_id = 'untouched') FROM " + table
-				if err := rt.db.QueryRowContext(ctx, query).Scan(&remaining, &untouched); err != nil {
-					t.Fatal(err)
-				}
-
-				if remaining != 1 || untouched != 1 {
-					t.Fatalf("%s: %d remaining, %d untouched", table, remaining, untouched)
-				}
-			}
-
-			for _, id := range []string{parent.ID, childID} {
-				if id == "" {
-					continue
-				}
-
-				if _, ok := rt.sessions.Snapshot().Get(id); ok {
-					t.Fatalf("cached deleted session %s", id)
-				}
-
-				if _, err := rt.sessionStore.Get(ctx, id); !errors.Is(err, session.ErrSessionNotFound) {
-					t.Fatalf("deleted session %s: %v", id, err)
-				}
-			}
-		})
+	gatedCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	gate := &gatedSessionStore{
+		ctx:    gatedCtx,
+		read:   make(chan struct{}),
+		resume: make(chan struct{}),
 	}
+
+	srv := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
+		cfg.IdleSessionTTL = testTTL
+		cfg.NewSessionStore = func(ctx context.Context, db *sql.DB) (session.Store, error) {
+			dbHandle = db
+
+			store, err := session.NewStore(ctx, db)
+			if err != nil {
+				return nil, err
+			}
+			gate.Store = store
+
+			return gate, nil
+		}
+	})
+	dir := t.TempDir()
+
+	rt, err := srv.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parent, _, err := rt.CreateSession(ctx, api.CreateSessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cp, err := sqlite.NewCheckpointer(dbHandle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{parent.ID, "untouched"} {
+		if err := cp.Record(ctx, graph.Checkpoint{
+			Location: graph.Location{
+				ThreadID:     id,
+				CheckpointNS: "test",
+				CheckpointID: "seed",
+			},
+			State: graph.StateMap{"channel": []byte(`"seed"`)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitForEviction(t, parent)
+
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := rt.GetSession(gatedCtx, parent.ID)
+		done <- err
+	}()
+
+	select {
+	case <-gate.read:
+	case <-time.After(5 * time.Second):
+		close(gate.resume)
+		t.Fatal("restore did not read the cold session")
+	}
+
+	err = rt.DeleteSession(ctx, parent.ID)
+	close(gate.resume)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("session operation did not complete")
+	}
+
+	if !errors.Is(err, session.ErrSessionNotFound) {
+		t.Fatalf("unexpected result: %v", err)
+	}
+
+	for _, id := range []string{parent.ID, "untouched"} {
+		point, err := cp.Load(ctx, graph.Location{
+			ThreadID:     id,
+			CheckpointNS: "test",
+			CheckpointID: "seed",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if id == "untouched" {
+			if point == nil || string(point.State["channel"]) != `"seed"` {
+				t.Fatal("lost unrelated checkpoint")
+			}
+
+			continue
+		}
+
+		if point != nil {
+			t.Fatalf("deleted checkpoint still loadable for %s", id)
+		}
+
+		if _, err := rt.GetSession(ctx, id); !errors.Is(err, session.ErrSessionNotFound) {
+			t.Fatalf("deleted session %s: %v", id, err)
+		}
+	}
+
+	rows, err := rt.ListSessions(ctx)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("remaining sessions = %v, err = %v", rows, err)
+	}
+}
+
+const testTTL = 100 * time.Millisecond
+
+func waitForEviction(t *testing.T, s *session.Session) {
+	t.Helper()
+	testutil.Eventually(t, 5*time.Second, "idle session evicted", func() error {
+		if s.IsClosing() {
+			return nil
+		}
+
+		return fmt.Errorf("session %s remains open", s.ID)
+	})
+}
+
+func createSession(t *testing.T, rt *runtime.Workspace, title string) *session.Session {
+	t.Helper()
+
+	s, created, err := rt.CreateSession(t.Context(), api.CreateSessionRequest{Title: title})
+	if err != nil || !created {
+		t.Fatalf("create %s: created=%t, err=%v", title, created, err)
+	}
+
+	return s
 }
 
 type evictionMetrics struct {
-	SessionMetrics
+	runtime.SessionMetrics
+	mu  sync.Mutex
 	ids []string
 }
 
-func (m *evictionMetrics) Evict(id string) { m.ids = append(m.ids, id) }
+func (m *evictionMetrics) Evict(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ids = append(m.ids, id)
+	m.SessionMetrics.Evict(id)
+}
 
 func TestSweepIdleEvictsMetricsOnlyForExpiredSessions(t *testing.T) {
 	metrics := &evictionMetrics{}
-	rt := &Workspace{
-		metrics:  metrics,
-		sessions: memdb.New(func(s *session.Session) string { return s.ID }),
-	}
-	cutoff := time.Unix(100, 0)
-	idle := &session.Session{ID: "idle", State: session.NewState()}
-	recent := &session.Session{
-		ID:        "recent",
-		State:     session.NewState(),
-		UpdatedAt: cutoff,
-	}
-	rt.sessions.Save(idle)
-	rt.sessions.Save(recent)
+	m := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
+		metrics.SessionMetrics = cfg.Metrics
+		cfg.Metrics = metrics
+		cfg.IdleSessionTTL = testTTL
+	})
 
-	rt.sweepIdle(cutoff)
-	rt.sweepIdle(cutoff)
+	rt, err := m.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent := createSession(t, rt, "recent")
+	recent.Lock()
+	recent.UpdatedAt = time.Now().Add(time.Hour)
+	recent.Unlock()
+	idle := createSession(t, rt, "idle")
+	waitForEviction(t, idle)
+	next := createSession(t, rt, "next sweep")
+	waitForEviction(t, next)
 
-	if len(metrics.ids) != 1 || metrics.ids[0] != idle.ID {
-		t.Fatalf("evicted metrics = %v; want [idle]", metrics.ids)
+	got, err := rt.GetSession(t.Context(), recent.ID)
+	if err != nil || got != recent || recent.IsClosing() {
+		t.Fatalf("recent session did not remain resident: %v", err)
+	}
+	testutil.Eventually(t, 5*time.Second, "only expired metrics evicted", func() error {
+		metrics.mu.Lock()
+		defer metrics.mu.Unlock()
+
+		if !slices.Equal(metrics.ids, []string{idle.ID, next.ID}) {
+			return fmt.Errorf("evicted metrics: %v", metrics.ids)
+		}
+
+		return nil
+	})
+}
+
+func TestConcurrentCreateSessionSameID(t *testing.T) {
+	ctx := t.Context()
+
+	rt, err := newManager(t, gateway.NewPool()).Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := api.CreateSessionRequest{ID: uuid.NewString(), Title: "shared"}
+	type result struct {
+		session *session.Session
+		created bool
+		err     error
+	}
+	results := make(chan result, 2)
+	ready := make(chan struct{}, 2)
+	start := make(chan struct{})
+
+	for range 2 {
+		go func() {
+			ready <- struct{}{}
+			<-start
+			s, created, err := rt.CreateSession(ctx, req)
+			results <- result{
+				session: s,
+				created: created,
+				err:     err,
+			}
+		}()
+	}
+	<-ready
+	<-ready
+	close(start)
+	first := <-results
+
+	second := <-results
+	if first.err != nil || second.err != nil {
+		t.Fatalf("create errors: %v, %v", first.err, second.err)
 	}
 
-	if resident := rt.sessions.Snapshot().All(); len(resident) != 1 || resident[0] != recent {
-		t.Fatalf("resident sessions = %v; want only recent", resident)
+	if first.created == second.created || first.session != second.session || first.session.ID != req.ID {
+		t.Fatalf("unexpected results: %+v, %+v", first, second)
 	}
 
-	if !idle.IsClosing() || recent.IsClosing() {
-		t.Fatal("only the expired session should have closed")
+	rows, err := rt.ListSessions(ctx)
+	if err != nil || len(rows) != 1 || rows[0].ID != req.ID {
+		t.Fatalf("sessions: %v, err: %v", rows, err)
+	}
+}
+
+func writeIndexMarker(t *testing.T, dir, name string) {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertIndexed(t *testing.T, rt *runtime.Workspace, id, name string) {
+	t.Helper()
+
+	files, err := rt.ListFiles(t.Context(), api.ListFilesRequest{SessionID: id, Query: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.ContainsFunc(files, func(file api.WorkspaceFile) bool { return file.Path == name }) {
+		t.Fatalf("file %q missing from %s: %v", name, id, files)
 	}
 }
 
 func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
-	testutils.SetupXDG(t, "cold-session-projection")
-	d := testManager(t, gateway.NewPool())
+	var store session.Store
+	d := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
+		cfg.IdleSessionTTL = testTTL
+		cfg.NewSessionStore = func(ctx context.Context, db *sql.DB) (session.Store, error) {
+			st, err := session.NewStore(ctx, db)
+			store = st
+
+			return st, err
+		}
+	})
 	ctx := t.Context()
 
 	rt, err := d.Open(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	create := func(title string) *session.Session {
-		t.Helper()
+	active := createSession(t, rt, "original")
+	active.Lock()
+	active.Title = "live"
+	active.Status = api.StatusThinking
+	active.Running = true
+	active.Unlock()
 
-		s, _, err := rt.CreateSession(ctx, api.CreateSessionRequest{Title: title})
-		if err != nil {
-			t.Fatal(err)
-		}
+	waiting := createSession(t, rt, "waiting")
+	waiting.Lock()
+	waiting.Status = api.StatusWaitingQuestion
+	waiting.Unlock()
 
-		return s
-	}
-
-	cold := create("cold")
-	active := create("original")
-	waiting := create("waiting")
+	cold := createSession(t, rt, "cold")
+	writeIndexMarker(t, rt.Dir(), "root.txt")
 
 	for _, s := range []*session.Session{cold, active} {
-		if _, err := rt.ListFiles(ctx, api.ListFilesRequest{SessionID: s.ID}); err != nil {
-			t.Fatal(err)
-		}
+		assertIndexed(t, rt, s.ID, "root.txt")
 
-		if s.FileIndex != nil || rt.fileIndex == nil {
+		s.Lock()
+		hasIndex := s.FileIndex != nil
+		s.Unlock()
+
+		if hasIndex {
 			t.Fatal("same-workspace session did not reuse the runtime index")
 		}
 	}
@@ -271,31 +358,16 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	writeIndexMarker(t, rt.Dir(), "refreshed.txt")
 	d.RefreshSandbox(rt, api.ScopeProject)
 
-	if rt.fileIndex != nil {
-		t.Fatal("UpdateSandbox left stale runtime fileIndex open")
-	}
+	assertIndexed(t, rt, active.ID, "refreshed.txt")
 
-	if _, err := rt.ListFiles(ctx, api.ListFilesRequest{SessionID: active.ID}); err != nil {
-		t.Fatal(err)
-	}
-
-	if active.FileIndex != nil || rt.fileIndex == nil {
+	if active.FileIndex != nil {
 		t.Fatal("session did not share refreshed runtime index after UpdateSandbox")
 	}
 
-	active.Lock()
-	active.Title = "live"
-	active.Status = api.StatusThinking
-	active.Running = true
-	active.Unlock()
-
-	waiting.Lock()
-	waiting.Status = api.StatusWaitingQuestion
-	waiting.Unlock()
-
-	rt.sweepIdle(time.Now().Add(time.Hour))
+	waitForEviction(t, cold)
 
 	if !cold.IsClosing() || active.IsClosing() || waiting.IsClosing() {
 		t.Fatal("unexpected eviction of running or waiting session, or idle session retained")
@@ -307,7 +379,7 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		Title:    "tree",
 		WorkDir:  t.TempDir(),
 	}
-	if err := rt.sessionStore.Save(ctx, child); err != nil {
+	if err := store.Save(ctx, child); err != nil {
 		t.Fatal(err)
 	}
 
@@ -344,8 +416,13 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		}
 	}
 
-	if n := len(rt.sessions.Snapshot().All()); n != 2 {
-		t.Fatalf("metadata reads left %d sessions resident; want 2", n)
+	child.Title = "updated while cold"
+	if err := store.Save(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.TouchUpdatedAt(ctx, cold.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
 	}
 
 	reopened, err := rt.GetSession(ctx, cold.ID)
@@ -353,19 +430,28 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		t.Fatalf("idle session did not reopen: %v", err)
 	}
 
-	if _, err := rt.ListFiles(ctx, api.ListFilesRequest{SessionID: child.ID}); err != nil {
-		t.Fatal(err)
-	}
-
 	tree, ok := reopened.Child(child.ID)
-	if !ok || tree.FileIndex == nil || tree.FileIndex == rt.fileIndex {
-		t.Fatal("distinct working directory did not get a separate file index")
+	if !ok || tree.Title != child.Title {
+		t.Fatal("restored tree is missing the updated child")
 	}
-
 	tree.Lock()
 	tree.Running = true
 	tree.Unlock()
-	rt.sweepIdle(time.Now().Add(time.Hour))
+	reopened.Lock()
+	reopened.UpdatedAt = time.Now().Add(-testTTL)
+	reopened.Unlock()
+
+	writeIndexMarker(t, child.WorkDir, "child.txt")
+	assertIndexed(t, rt, child.ID, "child.txt")
+
+	tree.Lock()
+	hasIndex := tree.FileIndex != nil
+	tree.Unlock()
+
+	if !hasIndex {
+		t.Fatal("distinct working directory did not get a separate file index")
+	}
+	waitForEviction(t, createSession(t, rt, "sweep witness"))
 
 	if reopened.IsClosing() || tree.IsClosing() {
 		t.Fatal("active child did not protect its session tree")
@@ -374,13 +460,14 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 	tree.Lock()
 	tree.Running = false
 	tree.Unlock()
-	rt.sweepIdle(time.Now().Add(time.Hour))
+	waitForEviction(t, reopened)
 
 	if !reopened.IsClosing() || !tree.IsClosing() {
 		t.Fatal("idle session tree was not closed")
 	}
 
-	if _, ok := rt.sessions.Snapshot().Get(tree.ID); ok {
-		t.Fatal("evicted child remained in the resident map")
+	restored, err := rt.GetSession(ctx, tree.ID)
+	if err != nil || restored == tree || restored.IsClosing() {
+		t.Fatalf("evicted child did not reopen: %v", err)
 	}
 }
