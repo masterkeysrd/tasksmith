@@ -22,7 +22,6 @@ func initWorkspaceTier(t *testing.T, root string) {
 }
 
 func TestAssignModelAliasesRestoresSourceOnWriteFailure(t *testing.T) {
-	setupTestXDG(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 

@@ -42,6 +42,20 @@ func SetupXDG(tb testing.TB, appName string) string {
 	return baseDir
 }
 
+func IsolateUserConfig(tb testing.TB) string {
+	tb.Helper()
+	tb.Cleanup(xdg.ClearCache)
+	tb.Setenv("XDG_CONFIG_HOME", tb.TempDir())
+	xdg.ClearCache()
+
+	dir, err := xdg.SubConfigDir()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return dir
+}
+
 func RunWithXDG(m *testing.M, appName string) int {
 	baseDir, err := os.MkdirTemp("", "xdg-*")
 	if err != nil {

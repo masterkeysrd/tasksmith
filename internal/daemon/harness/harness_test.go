@@ -21,10 +21,10 @@ import (
 	"github.com/masterkeysrd/loom/profile"
 	"github.com/masterkeysrd/loom/stream"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	coresqlite "github.com/masterkeysrd/tasksmith/internal/core/sqlite"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
@@ -255,7 +255,13 @@ func openTestSQLite(t *testing.T) *sql.DB {
 }
 
 func TestRestrictedWriteToolMessage(t *testing.T) {
-	_, registry, perm := newTestToolsRegistry(t, workspace.WithRestrictedMode(true))
+	ws, err := workspace.Open(t.Context(), t.TempDir(),
+		workspace.WithRestrictedMode(true), workspace.WithBuiltinFS(builtin.FS()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	registry, perm := testToolsForWorkspace(t, ws)
 	node := harness.NewToolsNode(harness.ToolsNodeConfig{Permissions: perm, Logger: log.Default()})
 	node.Configure(harness.NodeOptions{Tools: registry})
 	call := &message.ToolCall{ID: "blocked", Name: "write", Args: map[string]any{"path": "blocked.txt", "content": "x"}}
@@ -280,24 +286,45 @@ func TestRestrictedWriteToolMessage(t *testing.T) {
 	}
 }
 
-func newTestToolsRegistry(
-	t *testing.T,
-	options ...workspace.Option,
-) (string, tools.Container, permissions.SessionManager) {
+type testWorkspace struct {
+	dir     string
+	catalog *workspace.Catalog
+}
+
+func (w testWorkspace) Catalog() *workspace.Catalog    { return w.catalog }
+func (w testWorkspace) RootDir() string                { return w.dir }
+func (w testWorkspace) CWD() string                    { return w.dir }
+func (testWorkspace) IsRestricted() bool               { return false }
+func (testWorkspace) SubprocessEnv() map[string]string { return nil }
+func (w testWorkspace) PortablePath(path string) string {
+	return fsutils.PortablePath(path, w.dir, os.Getenv("HOME"))
+}
+
+func newTestToolsRegistry(t *testing.T) (string, tools.Container, permissions.SessionManager) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-harness-test")
 
-	dir := t.TempDir()
-	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = realDir
-	}
-
-	options = append(options, workspace.WithBuiltinFS(builtin.FS()))
-
-	ws, err := workspace.Open(context.Background(), dir, options...)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
-		t.Fatalf("workspace.Open: %v", err)
+		t.Fatal(err)
 	}
+
+	provider := warp.NewNamespacedFSProvider(builtin.FS(), "", warp.NamespaceSystem, 0)
+
+	reg, err := warp.Assemble(t.Context(), []warp.NamespacedProvider{provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ws := testWorkspace{dir: dir, catalog: workspace.NewCatalog(reg, dir, dir)}
+	container, perm := testToolsForWorkspace(t, ws)
+
+	return dir, container, perm
+}
+
+func testToolsForWorkspace(t *testing.T, ws workspace.View) (tools.Container, permissions.SessionManager) {
+	t.Helper()
+
+	dir := ws.RootDir()
 
 	sb, err := sandbox.New(sandbox.Config{
 		Mode:    sandbox.ModeLocal,
@@ -359,7 +386,7 @@ func newTestToolsRegistry(
 	}
 	sessPerm := permMgr.Attach(api.ModeDefault, api.Permissions{}, nil)
 
-	return dir, container, sessPerm
+	return container, sessPerm
 }
 
 func newTestSpiller(t *testing.T) tools.Spiller {

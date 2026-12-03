@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/warp"
 )
@@ -98,7 +99,7 @@ func workspaceManifestWithToolExcludes(names ...string) string {
 }
 
 func TestSetToolEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	toolPath := writeToggleToolManifest(t, root)
@@ -161,7 +162,7 @@ func TestSetToolEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
 }
 
 func TestSetToolEnabledBuiltInUsesWorkspacePolicy(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	ws := openToggleTestWorkspace(t, root)
@@ -219,7 +220,7 @@ func TestSetToolEnabledBuiltInUsesWorkspacePolicy(t *testing.T) {
 }
 
 func TestSetToolEnabledUnknownName(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 
@@ -377,7 +378,7 @@ func TestSetMCPEnabledPolicyExclusionRoundTrip(t *testing.T) {
 }
 
 func TestSetMCPEnabledUnknown(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 
@@ -391,7 +392,7 @@ func TestSetMCPEnabledUnknown(t *testing.T) {
 // is instructions-only: the policy edit rewrites it as a full workspace
 // definition that keeps the instructions.
 func TestSetWorkspaceExclusionRewritesInferredDoc(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	wsPath := filepath.Join(root, "WORKSPACE.md")
 	writeTestFile(t, wsPath, "# My project\n\nBuild with make.\n")
@@ -418,7 +419,7 @@ func TestSetWorkspaceExclusionRewritesInferredDoc(t *testing.T) {
 // TestSetWorkspaceExclusionCreatesMissingDoc verifies WORKSPACE.md is created
 // when a repo has none at all.
 func TestSetWorkspaceExclusionCreatesMissingDoc(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 
 	ws := openToggleTestWorkspace(t, root)
@@ -436,7 +437,7 @@ func TestSetWorkspaceExclusionCreatesMissingDoc(t *testing.T) {
 // still covered by a broader pattern fails loudly instead of appearing to
 // succeed.
 func TestSetToolEnabledKeepsMatchingGlob(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "WORKSPACE.md"), workspaceManifestWithToolExcludes("web*"))
 
@@ -459,7 +460,7 @@ func TestSetToolEnabledKeepsMatchingGlob(t *testing.T) {
 // for the identities a WORKSPACE.md exclusion pattern is tried against: short,
 // namespace-qualified, and fully qualified names.
 func TestAvailabilityPolicyPatterns(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	cases := []struct {
 		pattern  string
@@ -508,7 +509,7 @@ func TestAvailabilityPolicyPatterns(t *testing.T) {
 // policy-excluded tools surface through ToolStatuses as disabled rather than
 // falling through to inactive/denied.
 func TestToolStatusesClassifiesDisabled(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "WORKSPACE.md"), workspaceManifestWithToolExcludes("web_search"))
 
@@ -548,7 +549,7 @@ Body.
 // TestInitializeWritesPolicyExclusions verifies onboarding-time tool and MCP
 // choices land in WORKSPACE.md policies rather than permissions.json.
 func TestInitializeWritesPolicyExclusions(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	root := t.TempDir()
 	if _, err := Initialize(context.Background(), root, InitOptions{
@@ -570,7 +571,7 @@ func TestInitializeWritesPolicyExclusions(t *testing.T) {
 }
 
 func TestDisabledToolSearchHidesDeferredTools(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "WORKSPACE.md"), workspaceManifestWithToolExcludes("tool_search"))
 	ws := openToggleTestWorkspace(t, root)
@@ -592,7 +593,7 @@ func TestDisabledToolSearchHidesDeferredTools(t *testing.T) {
 }
 
 func TestUserToolToggleIsScopedToWorkspace(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	userTools, err := xdg.SubConfigDir("agents", "tools")
 	if err != nil {

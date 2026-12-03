@@ -301,16 +301,32 @@ func TestCloseBoundsConcurrentServers(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	m, _, _ := workspaceManager(t, remoteDef("first", srv.URL, nil), remoteDef("second", srv.URL, nil))
+	const closeTimeout = 150 * time.Millisecond
+
+	defs := []*warp.MCP{remoteDef("first", srv.URL, nil), remoteDef("second", srv.URL, nil)}
+
+	m, err := mcp.New(mcp.Options{
+		Definer:      &definer{defs: defs},
+		AutoConnect:  true,
+		CloseTimeout: closeTimeout,
+		Credentials:  mcp.NewCredentialStoreAt(filepath.Join(t.TempDir(), "credentials.json")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = m.Close() })
+
 	m.Sync(t.Context())
 	waitForStatus(t, m, "first", api.MCPStatusConnected)
 	waitForStatus(t, m, "second", api.MCPStatusConnected)
 
 	done := make(chan error, 1)
 
-	go func() { done <- m.Close() }()
+	start := time.Now()
+	deadline := time.After(5 * closeTimeout)
 
-	deadline := time.After(5 * time.Second)
+	go func() { done <- m.Close() }()
 
 	for range 2 {
 		select {
@@ -324,6 +340,10 @@ func TestCloseBoundsConcurrentServers(t *testing.T) {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
+		}
+
+		if elapsed := time.Since(start); elapsed < closeTimeout {
+			t.Fatalf("Close returned after %v with both requests blocked, want at least %v", elapsed, closeTimeout)
 		}
 	case <-deadline:
 		t.Fatal("Close did not respect the shutdown budget")

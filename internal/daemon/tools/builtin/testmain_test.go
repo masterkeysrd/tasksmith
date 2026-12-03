@@ -1,4 +1,4 @@
-package builtin
+package builtin_test
 
 import (
 	"os"
@@ -8,5 +8,5 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(testutils.RunWithXDG(m, "tasksmith"))
+	os.Exit(testutils.RunWithXDG(m, "builtin-test"))
 }

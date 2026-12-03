@@ -1216,7 +1216,6 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 }
 
 func TestCatalogKeepsValidationWarningsDuringRefresh(t *testing.T) {
-	setupTestXDG(t)
 	dir := t.TempDir()
 
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata: {name: test}\n" +

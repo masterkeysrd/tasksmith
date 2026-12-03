@@ -89,7 +89,19 @@ func TestEnsureMetadata(t *testing.T) {
 	}
 }
 
+func preserveMigrations(t *testing.T) {
+	t.Helper()
+	saved := RegisteredMigrations()
+	t.Cleanup(func() {
+		migrationsMu.Lock()
+		defer migrationsMu.Unlock()
+
+		migrations = saved
+	})
+}
+
 func TestRunMigrationsAscendingAndFailure(t *testing.T) {
+	preserveMigrations(t)
 	wsDir := t.TempDir()
 
 	// Initial version v1.0.0
@@ -191,6 +203,7 @@ func TestRunMigrationsDowngradeAndDev(t *testing.T) {
 }
 
 func TestRunMigrationsFailureStopsAtLastApplied(t *testing.T) {
+	preserveMigrations(t)
 	wsDir := t.TempDir()
 	_ = WriteMetadata(wsDir, Metadata{Schema: 1, Version: "v1.0.0"})
 
@@ -224,7 +237,6 @@ func TestRunMigrationsFailureStopsAtLastApplied(t *testing.T) {
 }
 
 func TestMetadataWritesDoNotShareTemporaryPath(t *testing.T) {
-	setupTestXDG(t)
 	dir := t.TempDir()
 
 	path, err := MetadataPath(dir)

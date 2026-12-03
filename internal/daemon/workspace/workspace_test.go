@@ -19,9 +19,8 @@ import (
 
 func setupTestXDG(t *testing.T) string {
 	t.Helper()
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
 
-	return xdgRoot
+	return testutils.SetupXDG(t, "tasksmith-test")
 }
 
 func TestPresetsAreIndependent(t *testing.T) {
@@ -35,7 +34,7 @@ func TestPresetsAreIndependent(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	presets := Presets()
 	if len(presets) < 6 {
@@ -103,7 +102,7 @@ func TestPresets(t *testing.T) {
 }
 
 func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -277,7 +276,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 }
 
 func TestFourTierResolutionPriority(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	// Inject a builtin tool manifest and custom system agent via WithBuiltinFS
@@ -498,7 +497,7 @@ Local project tier instructions.
 }
 
 func TestIsolatedEnvManagement(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	// 0. Set host environment variables to test host fallback and precedence
@@ -564,7 +563,7 @@ func TestIsolatedEnvManagement(t *testing.T) {
 }
 
 func TestResolveModels(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
@@ -721,7 +720,7 @@ spec:
 }
 
 func TestResourcesAndTemplateRendering(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
@@ -1016,7 +1015,7 @@ var builtinToolNames = []string{
 // are surfaced as non-fatal diagnostic warnings via Catalog.Warnings() instead
 // of crashing workspace.Open.
 func TestCatalogValidationWarnings(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	// 1. A valid workspace produces zero warnings.
@@ -1338,7 +1337,7 @@ spec:
 // provider/@alias shorthands resolve through ws.Catalog().ResolveModels as well
 // as through models.Catalog.Get and models.Catalog.Resolve.
 func TestModelAliasesResolution(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
@@ -1419,7 +1418,7 @@ spec:
 // does not synthesize an unlisted model from an unknown bare ID, while declared
 // models and aliases still canonicalize to the provider/model-id.
 func TestModelCatalogUnknownBareID(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	wsDir := t.TempDir()
@@ -1496,7 +1495,7 @@ spec:
 // TestInitializeModelAliases verifies that InitOptions.ModelAliases is scaffolded
 // into WORKSPACE.md and resolves end-to-end after opening the workspace.
 func TestInitializeModelAliases(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -1542,7 +1541,7 @@ func TestInitializeModelAliases(t *testing.T) {
 // sorted by name and that Catalog.Project() resolves the cwd-scoped project
 // from the same set.
 func TestCatalogProjects(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	rootDir := t.TempDir()
@@ -1692,7 +1691,7 @@ func TestParseThinkingAdaptive(t *testing.T) {
 }
 
 func TestDenyAllAgentResolvesZeroTools(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	// Inject a builtin tool manifest so the catalog has a tool to deny.
@@ -2235,7 +2234,7 @@ func TestCatalogResolveCommand(t *testing.T) {
 // directory, and that AgentRenderGlobals exposes HasTool("tool_search") and the
 // DeferredTools directory.
 func TestBuildDeferredToolsCatalog(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -2453,7 +2452,7 @@ All-eager agent.
 }
 
 func TestSubprocessEnvProvenanceIsolation(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	userEnvPath, err := xdg.SubConfigDir(".env")
@@ -2659,7 +2658,7 @@ spec:
 // @fast/@balanced/@smart/@flagship tier aliases so subagent spec.models
 // allowlists resolve against stock presets.
 func TestPresetTierAliases(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	tierProviders := map[string]bool{
 		"anthropic":    true,
@@ -2762,7 +2761,7 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 }
 
 func TestSubscriptionProviderPresets(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	tiers := []string{"fast", "balanced", "smart", "flagship"}
 	type presetModel struct {
 		id      string
@@ -2900,7 +2899,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 // model alias never surfaces as a registry validation warning and does not
 // mask genuine cross-reference problems reported after it.
 func TestInheritAliasPassesValidation(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -2959,7 +2958,7 @@ func TestInheritAliasPassesValidation(t *testing.T) {
 // warnings despite the built-in system agents listing @fast/@inherit/@default,
 // while a genuine unresolvable alias in a workspace agent still surfaces.
 func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -3046,7 +3045,7 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 // while keeping root .agents/ in NamespaceWorkspace and subproject .agents/ in
 // NamespaceLocal.
 func TestUndeclaredSubprojectAutoDiscovery(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 	ctx := context.Background()
 
 	rootDir := t.TempDir()
@@ -3116,7 +3115,7 @@ func TestInitializeRejectsUnsafeProviderNames(t *testing.T) {
 }
 
 func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
-	setupTestXDG(t)
+	testutils.IsolateUserConfig(t)
 
 	opts := InitOptions{Provider: "openai", Scope: "user", AuthEnv: "CUSTOM_TOKEN", APIKey: "test-value"}
 	if _, err := Initialize(t.Context(), t.TempDir(), opts); err != nil {

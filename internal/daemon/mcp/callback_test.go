@@ -131,6 +131,8 @@ func callbackFlow(t *testing.T, name string) (*mcp.Manager, url.Values, string) 
 func TestCallbackPastes(t *testing.T) {
 	for _, form := range []string{"full", "issuer", "query", "parameters", "fragment", "bare", "denied"} {
 		t.Run(form, func(t *testing.T) {
+			t.Parallel()
+
 			name := "notes"
 			if form == "issuer" {
 				name = "issuer"
@@ -287,6 +289,8 @@ func TestBrowserCallback(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			mgr, q, _ := callbackFlow(t, tc.serverName)
 
 			params := url.Values{

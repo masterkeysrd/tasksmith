@@ -16,7 +16,6 @@ import (
 // blocks delete_* tools, and opens it.
 func openMCPSandbox(t *testing.T, policies string) *Workspace {
 	t.Helper()
-	setupTestXDG(t)
 
 	dir := t.TempDir()
 

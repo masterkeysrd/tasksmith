@@ -13,7 +13,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
@@ -59,7 +58,6 @@ func (s *stubAttachmentMCPCaller) GetMCPPrompt(
 
 func setupAttachmentTestEnv(t *testing.T) harness.AttachmentResolverConfig {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-attachments-test")
 
 	baseResolver, _, dir := setupTestResolver(t)
 	rulesDir := filepath.Join(dir, ".agents", "rules")

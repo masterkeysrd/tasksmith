@@ -44,7 +44,7 @@ func writeProviderFile(t *testing.T, dir, name, spec string) string {
 }
 
 func TestBuiltinReviewerWithCompletionOnlyFastAlias(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-test")
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 
 	manifest := `---
@@ -116,8 +116,7 @@ const testProviderSpec = `  type: openai
 // manifest path.
 func openProviderTestWorkspace(t *testing.T) (*workspace.Workspace, string, string) {
 	t.Helper()
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
-	userDir := filepath.Join(xdgRoot, "config", "tasksmith-test", "agents", "providers")
+	userDir := filepath.Join(testutils.IsolateUserConfig(t), "agents", "providers")
 	userPath := writeProviderFile(t, userDir, "testprov", testProviderSpec)
 
 	root := t.TempDir()
@@ -166,7 +165,7 @@ func TestFilterPresetAliasesNormalizesWhitespace(t *testing.T) {
 }
 
 func TestHomeProviderEditConfinement(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-test")
+	testutils.IsolateUserConfig(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".agents", "providers")
@@ -234,7 +233,7 @@ func TestProviderRecordsListsUserTier(t *testing.T) {
 }
 
 func TestSetProviderEnabledPatchesOwnWorkspaceManifest(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-test")
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 	initWorkspaceTier(t, root)
 	wsDir := filepath.Join(root, ".agents", "providers")
@@ -355,8 +354,7 @@ func TestSetProviderEnabledMutesUserTierViaShadow(t *testing.T) {
 // not a mute-only shadow. Disabling and re-enabling it must patch the flag in
 // place and must never delete the file.
 func TestSetProviderEnabledFullOverrideNeverDeleted(t *testing.T) {
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
-	userDir := filepath.Join(xdgRoot, "config", "tasksmith-test", "agents", "providers")
+	userDir := filepath.Join(testutils.IsolateUserConfig(t), "agents", "providers")
 	writeProviderFile(t, userDir, "testprov", testProviderSpec)
 
 	root := t.TempDir()
@@ -430,8 +428,7 @@ func TestSetProviderEnabledFullOverrideNeverDeleted(t *testing.T) {
 // shadow must be replaced by a full copy of the inherited definition (a shadow
 // can mute but never un-mute), not by an empty {type, enabled} stub.
 func TestSetProviderEnabledPromotesDisabledInheritedTier(t *testing.T) {
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
-	userDir := filepath.Join(xdgRoot, "config", "tasksmith-test", "agents", "providers")
+	userDir := filepath.Join(testutils.IsolateUserConfig(t), "agents", "providers")
 	writeProviderFile(t, userDir, "testprov", `  enabled: false
   type: openai
   endpoint: https://api.example.test/v1
@@ -773,8 +770,7 @@ func TestAssignModelAliasesRejectsReservedInherit(t *testing.T) {
 // of the report: a user-tier manifest disabled in its own file, and one muted
 // by a workspace shadow, must not contribute aliases or own @default.
 func TestAliasAssignmentsHonorsEffectiveListing(t *testing.T) {
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
-	userDir := filepath.Join(xdgRoot, "config", "tasksmith-test", "agents", "providers")
+	userDir := filepath.Join(testutils.IsolateUserConfig(t), "agents", "providers")
 	writeProviderFile(t, userDir, "offprov", `  type: openai
   enabled: false
   models:
@@ -831,7 +827,7 @@ func TestAliasAssignmentsHonorsEffectiveListing(t *testing.T) {
 // Workspace set), its target resolves, and spec.defaultModels.completion
 // overrides per-provider completion defaults for @default.
 func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-test")
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test-ws\n" +
@@ -889,7 +885,7 @@ func TestAliasAssignmentsHonorsWorkspaceSpec(t *testing.T) {
 // report names the winning WORKSPACE.md target (not the shadowed manifest
 // owner) and marks the assignment workspace-owned without a duplicate flag.
 func TestAliasAssignmentsWorkspaceShadowsManifestAlias(t *testing.T) {
-	testutils.SetupXDG(t, "tasksmith-test")
+	testutils.IsolateUserConfig(t)
 	root := t.TempDir()
 
 	body := "---\napiVersion: warp/v1alpha1\nkind: Workspace\nmetadata:\n  name: test-ws\n" +
@@ -979,8 +975,7 @@ func TestAliasAssignmentsReportsDuplicates(t *testing.T) {
 // auth must stay out of SubprocessEnv (agent bash and custom tools), because
 // the provider can be re-enabled at any time.
 func TestProviderAuthEnvScrubsDisabledProviders(t *testing.T) {
-	xdgRoot := testutils.SetupXDG(t, "tasksmith-test")
-	userDir := filepath.Join(xdgRoot, "config", "tasksmith-test", "agents", "providers")
+	userDir := filepath.Join(testutils.IsolateUserConfig(t), "agents", "providers")
 	writeProviderFile(t, userDir, "offprov", `  type: openai
   enabled: false
   auth:
@@ -1046,7 +1041,7 @@ func TestProviderAuthEnvNames(t *testing.T) {
 
 func openAuthoringWorkspace(t *testing.T) *workspace.Workspace {
 	t.Helper()
-	testutils.SetupXDG(t, "provider-authoring")
+	testutils.IsolateUserConfig(t)
 
 	ws, err := workspace.Open(t.Context(), t.TempDir())
 	if err != nil {

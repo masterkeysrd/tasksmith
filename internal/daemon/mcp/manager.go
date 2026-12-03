@@ -64,6 +64,9 @@ type Options struct {
 	// ConnectTimeout bounds one connection and discovery attempt. Defaults to
 	// [DefaultConnectTimeout].
 	ConnectTimeout time.Duration
+	// CloseTimeout bounds how long Close waits for all servers and discovery to finish.
+	// A nonpositive value uses the default of three seconds.
+	CloseTimeout time.Duration
 	// Credentials overrides the OAuth credential store, mainly for tests.
 	Credentials *CredentialStore
 	// AutoConnect starts background connections on [Manager.Sync]. When false,
@@ -161,6 +164,10 @@ func New(opts Options) (*Manager, error) {
 		opts.ConnectTimeout = DefaultConnectTimeout
 	}
 
+	if opts.CloseTimeout <= 0 {
+		opts.CloseTimeout = 3 * time.Second
+	}
+
 	creds := opts.Credentials
 	if creds == nil {
 		store, err := NewCredentialStore()
@@ -175,7 +182,7 @@ func New(opts Options) (*Manager, error) {
 	return &Manager{
 		lifeCtx:      lifeCtx,
 		lifeCancel:   lifeCancel,
-		closeTimeout: 3 * time.Second,
+		closeTimeout: opts.CloseTimeout,
 		opts:         opts,
 		servers:      make(map[string]*serverState),
 		creds:        creds,

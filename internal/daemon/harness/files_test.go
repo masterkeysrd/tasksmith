@@ -11,7 +11,6 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
@@ -22,7 +21,6 @@ import (
 
 func setupTestResolver(t *testing.T) (harness.AttachmentResolverConfig, *std.MemoryTracker, string) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-files-test")
 
 	dir := t.TempDir()
 
@@ -72,10 +70,7 @@ func setupTestResolver(t *testing.T) (harness.AttachmentResolverConfig, *std.Mem
 		t.Fatalf("std.New: %v", err)
 	}
 
-	ws, err := workspace.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("workspace.Open: %v", err)
-	}
+	ws := testWorkspace{dir: dir, catalog: workspace.NewCatalog(warp.NewRegistry(nil), dir, dir)}
 
 	pm := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
 

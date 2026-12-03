@@ -8,5 +8,5 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(testutils.RunWithXDG(m, "tasksmith"))
+	os.Exit(testutils.RunWithXDG(m, "workspace-test"))
 }

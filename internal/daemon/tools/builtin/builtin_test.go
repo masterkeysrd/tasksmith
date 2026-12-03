@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -48,7 +47,7 @@ func setupBuiltinEnvSearch(
 	searchEndpoint string,
 ) (string, tools.Container, *std.Std, sandbox.Sandbox, *workspace.Workspace) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-builtin-test")
+
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -1527,6 +1526,7 @@ func TestBashBackgroundAndTasksManagement(t *testing.T) {
 		Args: map[string]any{
 			"command":           "echo 'server started' && read line && echo \"got: $line\"",
 			"run_in_background": true,
+			"wait_ms":           50,
 		},
 	}
 
@@ -1635,16 +1635,40 @@ func TestBashBackgroundAndTasksManagement(t *testing.T) {
 		t.Fatalf("Execute(tasks send_input) failed: err=%v, res=%+v", err, inputRes)
 	}
 
-	// Wait briefly for command to read stdin and finish
-	time.Sleep(100 * time.Millisecond)
+	waitForTaskStatus := func(taskID, want string) api.TasksOutput {
+		t.Helper()
 
-	// 5. Verify status again after completion
-	statusRes2, err := container.Execute(ctx, statusCall)
-	if err != nil || statusRes2.IsError {
-		t.Fatalf("Execute(tasks status 2) failed: err=%v, res=%+v", err, statusRes2)
+		call := &message.ToolCall{
+			ID:   "call-status-" + taskID,
+			Name: builtin.ToolTasks,
+			Args: map[string]any{
+				"action":  "status",
+				"task_id": taskID,
+			},
+		}
+
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			res, err := container.Execute(ctx, call)
+			if err != nil || res.IsError {
+				t.Fatalf("Execute(tasks status %s) failed: err=%v, res=%+v", taskID, err, res)
+			}
+
+			out, ok := res.StructuredContent.(api.TasksOutput)
+			if !ok {
+				t.Fatalf("expected api.TasksOutput, got %T", res.StructuredContent)
+			}
+
+			if out.Status == want || !time.Now().Before(deadline) {
+				return out
+			}
+
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 
-	statusOut2 := statusRes2.StructuredContent.(api.TasksOutput)
+	// 5. Verify status again after completion
+	statusOut2 := waitForTaskStatus(taskID, "completed")
 	if statusOut2.Status != "completed" {
 		t.Fatalf("expected task status 'completed', got %q", statusOut2.Status)
 	}
@@ -1660,6 +1684,7 @@ func TestBashBackgroundAndTasksManagement(t *testing.T) {
 		Args: map[string]any{
 			"command":           "sleep 60",
 			"run_in_background": true,
+			"wait_ms":           50,
 		},
 	}
 
@@ -1683,24 +1708,8 @@ func TestBashBackgroundAndTasksManagement(t *testing.T) {
 		t.Fatalf("Execute(tasks kill) failed: err=%v, res=%+v", err, killRes)
 	}
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Verify status is canceled
-	statusHangCall := &message.ToolCall{
-		ID:   "call-tasks-status-hang",
-		Name: builtin.ToolTasks,
-		Args: map[string]any{
-			"action":  "status",
-			"task_id": hangTaskID,
-		},
-	}
-
-	statusHangRes, err := container.Execute(ctx, statusHangCall)
-	if err != nil || statusHangRes.IsError {
-		t.Fatalf("Execute(tasks status hang) failed: err=%v, res=%+v", err, statusHangRes)
-	}
-
-	statusHangOut := statusHangRes.StructuredContent.(api.TasksOutput)
+	statusHangOut := waitForTaskStatus(hangTaskID, "canceled")
 	if statusHangOut.Status != "canceled" {
 		t.Fatalf("expected status 'canceled', got %q", statusHangOut.Status)
 	}
@@ -1714,7 +1723,7 @@ func setupUnsandboxedEnv(
 	restricted bool,
 ) (tools.Container, sandbox.Sandbox) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-unsandboxed-test")
+
 	ctx := context.Background()
 
 	dir := t.TempDir()

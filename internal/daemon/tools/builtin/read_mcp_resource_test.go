@@ -13,7 +13,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
-	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
@@ -72,7 +71,6 @@ func (s *stubResourceReader) GetMCPPrompt(
 // one resource, then wires the built-in tools with a stub MCP runtime.
 func readResourceEnv(t *testing.T, reader tools.MCPCaller) (tools.Container, *workspace.Workspace) {
 	t.Helper()
-	testutils.SetupXDG(t, "tasksmith-read-mcp-resource-test")
 
 	dir := t.TempDir()
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
@@ -108,7 +106,7 @@ spec:
   policies:
     resources:
       exclude:
-        - "file:///notes/.env"
+        - "mcp://notes/.env"
 `
 	if err := os.WriteFile(filepath.Join(agentsDir, "notes.mcp.yaml"), []byte(mcpManifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -185,7 +183,7 @@ func TestReadMCPResourceTool(t *testing.T) {
 	plan, err := c.Prepare(context.Background(), &message.ToolCall{
 		ID:   "p1",
 		Name: builtin.ToolReadMCPResource,
-		Args: map[string]any{"server": "notes", "uri": "file:///notes/readme.md"},
+		Args: map[string]any{"server": "notes", "uri": "mcp://notes/readme.md"},
 	})
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
@@ -195,18 +193,18 @@ func TestReadMCPResourceTool(t *testing.T) {
 		t.Errorf("plan = %+v, want a read-only read action from the manifest annotations", plan)
 	}
 
-	if plan.Target != "notes/file:///notes/readme.md" {
+	if plan.Target != "notes/mcp://notes/readme.md" {
 		t.Errorf("Target = %q, want it scoped to the server and URI", plan.Target)
 	}
 
-	if !strings.Contains(plan.Summary, "file:///notes/readme.md") {
+	if !strings.Contains(plan.Summary, "mcp://notes/readme.md") {
 		t.Errorf("Summary = %q, want the userHint to name the resource", plan.Summary)
 	}
 
 	res, err := c.Execute(context.Background(), &message.ToolCall{
 		ID:   "e1",
 		Name: builtin.ToolReadMCPResource,
-		Args: map[string]any{"server": "notes", "uri": "file:///notes/readme.md"},
+		Args: map[string]any{"server": "notes", "uri": "mcp://notes/readme.md"},
 	})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -243,7 +241,7 @@ func TestReadMCPResourceTool(t *testing.T) {
 	if _, err := c.Prepare(context.Background(), &message.ToolCall{
 		ID:   "p2",
 		Name: builtin.ToolReadMCPResource,
-		Args: map[string]any{"server": "notes", "uri": "file:///notes/.env"},
+		Args: map[string]any{"server": "notes", "uri": "mcp://notes/.env"},
 	}); err == nil || !strings.Contains(err.Error(), "spec.policies.resources") {
 		t.Errorf("Prepare(prohibited) error = %v, want hard block naming spec.policies.resources", err)
 	}
@@ -252,7 +250,7 @@ func TestReadMCPResourceTool(t *testing.T) {
 	prohibited, err := c.Execute(context.Background(), &message.ToolCall{
 		ID:   "e2",
 		Name: builtin.ToolReadMCPResource,
-		Args: map[string]any{"server": "notes", "uri": "file:///notes/.env"},
+		Args: map[string]any{"server": "notes", "uri": "mcp://notes/.env"},
 	})
 	if err != nil {
 		t.Fatalf("Execute(prohibited): %v", err)
@@ -288,7 +286,7 @@ func TestReadMCPResourceToolSpillsLargeResource(t *testing.T) {
 	res, err := c.Execute(context.Background(), &message.ToolCall{
 		ID:   "e1",
 		Name: builtin.ToolReadMCPResource,
-		Args: map[string]any{"server": "notes", "uri": "file:///notes/big.md"},
+		Args: map[string]any{"server": "notes", "uri": "mcp://notes/big.md"},
 	})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
