@@ -113,7 +113,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	defer cancel()
 
 	ws := t.TempDir()
-	events := make(chan api.EventPayload, 32)
+	streams := make(chan chan<- api.EventPayload)
 	sends := make(chan api.SendRequest, 10)
 	cancelled := make(chan struct{}, 1)
 	childCancelled := make(chan struct{}, 2)
@@ -207,6 +207,13 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		case "/v1/events":
 			if r.URL.Query().Get("since") != "" {
 				t.Error("new subscription should be live-only")
+			}
+
+			events := make(chan api.EventPayload, 32)
+			select {
+			case streams <- events:
+			case <-r.Context().Done():
+				return
 			}
 
 			w.Header().Set(api.HeaderSubscriberID, "sub")
@@ -417,7 +424,9 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 	assertRPCCode(t, err, -32602)
 
 	result := make(chan sdk.PromptResponse, 1)
-	start := func(text string) {
+	start := func(text string) chan<- api.EventPayload {
+		t.Helper()
+
 		go func() {
 			res, e := peer.Prompt(ctx, sdk.PromptRequest{
 				SessionId: "s",
@@ -428,6 +437,8 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			}
 			result <- res
 		}()
+
+		return receive(t, ctx, streams)
 	}
 
 	next := func() api.SendRequest {
@@ -455,7 +466,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 		}
 	}
 
-	start("/review HEAD")
+	events := start("/review HEAD")
 
 	if next().Content != "/review HEAD" {
 		t.Fatal("slash command changed")
@@ -676,9 +687,9 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 			api.QuestionRequestedEvent{},
 			api.PlanReviewRequestedEvent{},
 		} {
-			start("requires input")
+			turnEvents := start("requires input")
 			next()
-			events <- request
+			turnEvents <- request
 			stop(sdk.StopReasonCancelled)
 			<-cancelled
 		}
