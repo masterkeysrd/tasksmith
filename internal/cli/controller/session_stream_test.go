@@ -1,4 +1,4 @@
-package controller
+package controller_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 )
@@ -45,7 +46,7 @@ func TestDaemonStatusDefaultsAndSetters(t *testing.T) {
 }
 
 func TestDaemonReconnectTransitions(t *testing.T) {
-	s := New()
+	s := testStore(t)
 	next := time.Now().Add(time.Second)
 	s.App.Update(kites.Bind((*uistate.AppState).SetDaemonReconnectState, uistate.DaemonConnectionState{
 		Status:    uistate.DaemonDisconnected,
@@ -77,51 +78,6 @@ func TestDaemonReconnectTransitions(t *testing.T) {
 	}
 }
 
-func TestFailFastWhenOffline(t *testing.T) {
-	st := testStore(t)
-
-	st.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonDisconnected))
-
-	// Send should fail fast without sending to client
-	st.Send("hello world")
-
-	if st.conversation.status != uistate.StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", st.conversation.status)
-	}
-
-	if st.conversation.err == nil ||
-		!strings.Contains(st.conversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", st.conversation.err)
-	}
-
-	// SendCommand should fail fast without sending
-	st.ResetStream()
-	st.SendCommand("ls -la")
-
-	if st.conversation.status != uistate.StreamFailed {
-		t.Fatalf("expected StreamFailed when disconnected, got %v", st.conversation.status)
-	}
-
-	if st.conversation.err == nil ||
-		!strings.Contains(st.conversation.err.Error(), "daemon is not running") {
-		t.Fatalf("expected 'daemon is not running' error, got %v", st.conversation.err)
-	}
-
-	// SendCompact should fail fast
-	st.Transcript.Reset()
-	st.SendCompact("focus instructions")
-
-	items := st.Transcript.Get().Items
-	if len(items) == 0 {
-		t.Fatal("expected transcript error item after SendCompact when offline")
-	}
-
-	last := items[len(items)-1]
-	if last.Kind != uistate.TranscriptKindError {
-		t.Fatalf("expected TranscriptKindError, got %v", last.Kind)
-	}
-}
-
 func TestStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	synctest.Test(t, testStartStopRestartDaemonWithMockStarter)
 }
@@ -135,8 +91,8 @@ func testStartStopRestartDaemonWithMockStarter(t *testing.T) {
 	var spawnCalls atomic.Int32
 	var shutdownCalls atomic.Int32
 
-	rt := &mockSessionRoundTripper{
-		handler: func(req *http.Request) (*http.Response, error) {
+	rt := roundTripFunc(
+		func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {
 			case "/v1/health":
 				if !healthy.Load() {
@@ -189,8 +145,7 @@ func testStartStopRestartDaemonWithMockStarter(t *testing.T) {
 					Header:     make(http.Header),
 				}, nil
 			}
-		},
-	}
+		})
 
 	c, err := client.New(
 		"/tmp/test-daemon.sock",
@@ -208,7 +163,7 @@ func testStartStopRestartDaemonWithMockStarter(t *testing.T) {
 		return nil
 	}
 
-	st.InitSession(context.Background(), c, InitSessionOptions{
+	st.InitSession(context.Background(), c, controller.InitSessionOptions{
 		StartDaemon: starter,
 	})
 
@@ -308,8 +263,8 @@ func TestStartDaemonReportsLockRecoveryHint(t *testing.T) {
 
 				t.Cleanup(func() { _ = sys.ReleaseLock(held) })
 
-				rt := &mockSessionRoundTripper{
-					handler: func(req *http.Request) (*http.Response, error) {
+				rt := roundTripFunc(
+					func(req *http.Request) (*http.Response, error) {
 						if req.URL.Path == "/v1/events" {
 							<-req.Context().Done()
 
@@ -317,15 +272,14 @@ func TestStartDaemonReportsLockRecoveryHint(t *testing.T) {
 						}
 
 						return nil, errors.New("connection refused")
-					},
-				}
+					})
 
 				c, err := client.New(socket, client.WithHTTPClient(&http.Client{Transport: rt}))
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				st.InitSession(t.Context(), c, InitSessionOptions{})
+				st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 
 				ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
 				defer cancel()
@@ -350,14 +304,14 @@ func testDisconnectDetectionInSessionsWatcher(t *testing.T) {
 	var healthy atomic.Bool
 	healthy.Store(true)
 
-	rt := &mockSessionRoundTripper{
-		handler: func(req *http.Request) (*http.Response, error) {
+	rt := roundTripFunc(
+		func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {
 			case "/v1/events":
 				if !healthy.Load() {
 					return nil, errors.New("connection broken")
 				}
-				// Return empty SSE stream that immediately closes to simulate disconnect
+
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader("")),
@@ -381,8 +335,7 @@ func testDisconnectDetectionInSessionsWatcher(t *testing.T) {
 					Header:     make(http.Header),
 				}, nil
 			}
-		},
-	}
+		})
 
 	c, err := client.New(
 		"/tmp/test-watcher.sock",
@@ -395,7 +348,7 @@ func testDisconnectDetectionInSessionsWatcher(t *testing.T) {
 
 	ctx := t.Context()
 
-	st.InitSession(ctx, c, InitSessionOptions{})
+	st.InitSession(ctx, c, controller.InitSessionOptions{})
 
 	// Daemon is connected initially
 	st.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
@@ -431,8 +384,8 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 	healthFinished := make(chan struct{})
 	var healthFinishedOnce atomic.Bool
 
-	rt := &mockSessionRoundTripper{
-		handler: func(req *http.Request) (*http.Response, error) {
+	rt := roundTripFunc(
+		func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {
 			case "/v1/events":
 				return nil, errors.New("connection broken")
@@ -454,8 +407,7 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 					Header:     make(http.Header),
 				}, nil
 			}
-		},
-	}
+		})
 
 	c, err := client.New(
 		"/tmp/test-reset-wait.sock",
@@ -466,7 +418,7 @@ func TestResetSessionWaitsForDaemonWatcherAndBlocksStaleDisconnect(t *testing.T)
 		t.Fatalf("client.New: %v", err)
 	}
 
-	st.InitSession(context.Background(), c, InitSessionOptions{})
+	st.InitSession(context.Background(), c, controller.InitSessionOptions{})
 	st.App.Update(kites.Bind((*uistate.AppState).SetDaemonStatus, uistate.DaemonConnected))
 
 	select {

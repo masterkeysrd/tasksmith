@@ -1,16 +1,17 @@
-package controller
+package controller_test
 
 import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 // turnTokens returns the spinner's tokens for the current turn the same way
 // the status components compute them.
-func turnTokens(uiStore *Controller) (input, output int64) {
+func turnTokens(uiStore *controller.Controller) (input, output int64) {
 	st := uiStore.FlushStreamSnapshot()
 	totals := uistate.UsageTotals{}
 	u := uiStore.Session.Get().Usage.Totals
@@ -27,7 +28,6 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 	st := testStore(t)
 
 	st.SetSession(&api.Session{ID: "sess-1"})
-	st.conversation.setSessionID("sess-1")
 
 	// Earlier turns already used 40k input / 1k output.
 	st.Session.Update(kites.Bind((*uistate.SessionState).SetUsage,
@@ -38,7 +38,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 	))
 
 	// The turn starts: the user message is pending and the stream is running.
-	st.conversation.applyEvent(
+	st.ApplyEvent(
 		api.Event{
 			Type:    api.EventStatusChanged,
 			Payload: api.StatusChangedEvent{SessionID: "sess-1", Status: api.StatusThinking},
@@ -54,7 +54,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 		id := "asst-" + string(rune('0'+i))
 		// Mid-call chunks carry the call's cumulative usage.
 		for _, outSoFar := range []int{100, 300} {
-			st.conversation.applyEvent(api.Event{Type: api.EventChunk, Payload: api.ChunkEvent{
+			st.ApplyEvent(api.Event{Type: api.EventChunk, Payload: api.ChunkEvent{
 				SessionID: "sess-1",
 				Chunk: api.Chunk{
 					ID:      id,
@@ -80,7 +80,7 @@ func TestTurnTokensSumFullInputOfEveryCall(t *testing.T) {
 				Totals:    api.UsageGroup{Calls: calls, Tokens: api.UsageTokens{Input: totalIn, Output: totalOut}},
 			},
 		))
-		st.conversation.applyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
+		st.ApplyEvent(api.Event{Type: api.EventUsageUpdated, Payload: api.UsageUpdatedEvent{
 			SessionID: "sess-1",
 			Usage: api.SessionUsage{
 				SessionID: "sess-1",

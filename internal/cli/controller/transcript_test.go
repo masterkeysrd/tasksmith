@@ -1,10 +1,11 @@
-package controller
+package controller_test
 
 import (
 	"slices"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
 func TestSkippedPresetAliasNotices(t *testing.T) {
@@ -21,7 +22,18 @@ func TestSkippedPresetAliasNotices(t *testing.T) {
 		"Skipped preset alias @fast for new/small; WORKSPACE.md already points it to existing/small. " +
 			"Edit spec.modelAliases in WORKSPACE.md to change it.",
 	}
-	if got := transcriptWarnings(t, st); !slices.Equal(got, want) {
+	var got []string
+
+	for _, item := range st.Transcript.Get().Items {
+		notice, ok := item.Data.(uistate.NoticeData)
+		if item.Kind != uistate.TranscriptKindNotice || !ok || notice.Severity != uistate.NoticeSeverityWarning {
+			t.Fatalf("unexpected transcript item: %+v", item)
+		}
+
+		got = append(got, notice.Text)
+	}
+
+	if !slices.Equal(got, want) {
 		t.Fatalf("warnings = %q, want %q", got, want)
 	}
 }

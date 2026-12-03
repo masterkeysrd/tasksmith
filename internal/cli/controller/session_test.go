@@ -20,6 +20,38 @@ import (
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
+func transcriptWarnings(t *testing.T, st *Controller) []string {
+	t.Helper()
+	var warnings []string
+
+	state := st.Transcript.Get()
+	if state.Items == nil {
+		return nil
+	}
+
+	for _, item := range state.Items {
+		if item.Kind != uistate.TranscriptKindNotice {
+			continue
+		}
+
+		notice, ok := item.Data.(uistate.NoticeData)
+		if !ok || notice.Severity != uistate.NoticeSeverityWarning {
+			continue
+		}
+		warnings = append(warnings, notice.Text)
+	}
+
+	return warnings
+}
+
+func testStore(t testing.TB) *Controller {
+	t.Helper()
+	st := New()
+	t.Cleanup(st.Close)
+
+	return st
+}
+
 func TestRestrictedSessionTrustTransitions(t *testing.T) {
 	st := testStore(t)
 
@@ -940,52 +972,71 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 }
 
 func TestAcceptEditsPermissionCancelsModeDebounce(t *testing.T) {
-	st := testStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		st := testStore(t)
+		var modes []api.PermissionMode
 
-	called := make(chan api.PermissionMode, 1)
-	rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
-		var update api.UpdateSessionRequest
-		if err := json.NewDecoder(req.Body).Decode(&update); err != nil {
-			return nil, err
+		rt := &mockSessionRoundTripper{handler: func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case "/v1/events":
+				<-req.Context().Done()
+
+				return nil, req.Context().Err()
+			case "/v1/sessions/session":
+				sess := api.Session{
+					ID:     "session",
+					Config: api.SessionConfig{Mode: api.ModeAcceptEdits},
+				}
+
+				if req.Method == http.MethodPatch {
+					var update api.UpdateSessionRequest
+					if err := json.NewDecoder(req.Body).Decode(&update); err != nil {
+						return nil, err
+					}
+
+					modes = append(modes, update.Config.Mode)
+					sess.Config.Mode = update.Config.Mode
+				}
+
+				return sessionJSONResponse(sess)
+			default:
+				return sessionJSONResponse(nil)
+			}
+		}}
+
+		c, err := client.New(
+			"daemon.sock",
+			client.WithCWD(t.TempDir()),
+			client.WithHTTPClient(&http.Client{Transport: rt}),
+		)
+		if err != nil {
+			t.Fatal(err)
 		}
-		called <- update.Config.Mode
 
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(strings.NewReader(`{"id":"session","config":{"mode":"accept_edits"}}`)),
-		}, nil
-	}}
+		st.InitSession(t.Context(), c, InitSessionOptions{SessionID: "session"})
 
-	c, err := client.New("daemon.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{Transport: rt}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.SetSession(&api.Session{ID: "session", Config: api.SessionConfig{Mode: api.ModeDefault}})
-	st.sessMu.Lock()
-	st.activeClient, st.activeCtx = c, t.Context()
-	st.modeDebounceTimer = time.NewTimer(time.Hour)
-	st.sessMu.Unlock()
-
-	st.ApprovePermissionAndAcceptEdits(
-		api.PermissionRequest{ID: "selected", Action: api.ActionWrite, Safety: api.SafetySafe},
-	)
-
-	st.sessMu.Lock()
-	debounced := st.modeDebounceTimer != nil
-	st.sessMu.Unlock()
-
-	if debounced {
-		t.Fatal("pending debounce not canceled synchronously")
-	}
-
-	select {
-	case mode := <-called:
-		if mode != api.ModeAcceptEdits {
-			t.Errorf("requested mode %q, want accept_edits", mode)
+		if mode := st.CycleMode(); mode != api.ModePlan {
+			t.Fatalf("cycled mode = %q, want plan", mode)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no immediate mode update")
-	}
+
+		st.ApprovePermissionAndAcceptEdits(api.PermissionRequest{
+			ID:     "selected",
+			Action: api.ActionWrite,
+			Safety: api.SafetySafe,
+		})
+		synctest.Wait()
+
+		if len(modes) != 1 || modes[0] != api.ModeAcceptEdits {
+			t.Fatalf("immediate mode updates = %v, want [accept_edits]", modes)
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		if len(modes) != 1 {
+			t.Fatalf("unexpected delayed mode updates: %v", modes[1:])
+		}
+	})
 }
 
 func TestCycleModeDebounce(t *testing.T) {

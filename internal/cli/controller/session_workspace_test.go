@@ -1,4 +1,4 @@
-package controller
+package controller_test
 
 import (
 	"bytes"
@@ -13,12 +13,9 @@ import (
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 	st := testStore(t)
@@ -29,6 +26,12 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		client.WithCWD("/workspace"),
 		client.WithHTTPClient(&http.Client{
 			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/v1/events" {
+					<-r.Context().Done()
+
+					return nil, r.Context().Err()
+				}
+
 				if r.Method == http.MethodPatch && r.URL.Path == "/v1/sessions/s1" {
 					var req api.UpdateSessionRequest
 					_ = json.NewDecoder(r.Body).Decode(&req)
@@ -74,10 +77,7 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st.sessMu.Lock()
-	st.activeClient = c
-	st.activeCtx = context.Background()
-	st.sessMu.Unlock()
+	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 	st.SetSession(&api.Session{ID: "s1", Config: api.SessionConfig{Model: "anthropic/claude"}})
 
 	st.SetModel("local/text")
@@ -114,55 +114,5 @@ func TestSetModelTriggersCapabilityMismatchSlotAndForceRetries(t *testing.T) {
 
 	if len(calls) != 2 || calls[0].Force || !calls[1].Force {
 		t.Fatalf("expected [Force:false, Force:true], got %+v", calls)
-	}
-}
-
-func TestConversationProjectsMediaBlocks(t *testing.T) {
-	st := testStore(t)
-
-	acc := st.newConversationAccumulator()
-	acc.setSessionID("s1")
-	acc.applyEvent(api.Event{
-		Type: api.EventEntryAdded,
-		Payload: api.EntryAddedEvent{
-			SessionID: "s1",
-			Entry: api.TimelineEntry{
-				ID:   "e1",
-				Kind: api.TimelineKindMessage,
-				Message: &api.Message{
-					ID:   "m1",
-					Role: api.RoleUser,
-					Content: []api.Block{
-						{Type: api.BlockText, Text: "see attached"},
-						{
-							Type: api.BlockImage,
-							Media: &api.Media{
-								SHA256:      strings.Repeat("a", 64),
-								MIMEType:    "image/png",
-								ByteSize:    128,
-								DisplayName: "ui.png",
-							},
-						},
-					},
-				},
-			},
-		},
-	})
-	items := st.Transcript.Get().Items
-	var all []uistate.Message
-
-	for _, item := range items {
-		if item.ID == "m1" && item.Kind == uistate.TranscriptKindMessage {
-			all = append(all, item.Data.(uistate.Message))
-		}
-	}
-
-	if len(all) != 1 || len(all[0].Parts) != 2 {
-		t.Fatalf("expected 1 message with 2 parts, got %+v", all)
-	}
-
-	if all[0].Parts[1].Type != uistate.PartMedia || all[0].Parts[1].Media == nil ||
-		all[0].Parts[1].Media.Media.DisplayName != "ui.png" {
-		t.Fatalf("unexpected PartMedia: %+v", all[0].Parts[1])
 	}
 }

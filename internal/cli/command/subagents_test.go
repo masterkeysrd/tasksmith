@@ -1,4 +1,4 @@
-package command
+package command_test
 
 import (
 	"strings"
@@ -8,13 +8,16 @@ import (
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/cli/command"
+	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 func TestChildPlanReviewPrompt(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent,
 		api.Session{
@@ -26,7 +29,7 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 
 	out := testutils.Render(
 		t,
-		controller.Provider(st, SubagentViewer(SubagentViewerProps{SubagentID: "child"})),
+		controller.Provider(st, command.SubagentViewer(command.SubagentViewerProps{SubagentID: "child"})),
 		100,
 		30,
 	)
@@ -40,9 +43,10 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 }
 
 func TestSubagentCommandRegistration(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
-	reg := NewRegistry(st)
+	reg := command.NewRegistry(st)
 
 	cmd, ok := reg.Lookup("/subagents")
 	if !ok {
@@ -64,9 +68,10 @@ func TestSubagentCommandRegistration(t *testing.T) {
 }
 
 func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
-	err := NewRegistry(st).handleSubagents(nil)
+	err := command.NewRegistry(st).Execute("/subagents")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -79,14 +84,33 @@ func TestHandleSubagentsEnqueuesSlot(t *testing.T) {
 	if active.Kind != state.SlotKindPicker {
 		t.Fatalf("expected SlotKindPicker, got %s", active.Kind)
 	}
+
+	env := testutils.NewEnv(t, 100, 30)
+
+	out := env.Render(controller.Provider(st, components.Slot()))
+	if !strings.Contains(out, "Subagents") || !strings.Contains(out, "No subagents.") {
+		t.Fatalf("expected the empty subagents browser:\n%s", out)
+	}
+
+	env.Press(key.Key{Code: key.KeyEscape})
+
+	if st.Slot.Get().Active != nil {
+		t.Fatal("Escape did not close the browser")
+	}
 }
 
 func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 	st := controller.New()
 	t.Cleanup(st.Close)
-	NewRegistry(st)
+	command.NewRegistry(st)
 
-	st.OpenSubagent("test-sub-1")
+	child := api.Session{
+		ID:     "test-sub-1",
+		Title:  "Review changes",
+		Status: api.StatusExecuting,
+	}
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, child))
+	st.OpenSubagent(child.ID)
 
 	active := st.Slot.Get().Active
 	if active == nil {
@@ -100,13 +124,30 @@ func TestOpenSubagentEnqueuesViewerSlot(t *testing.T) {
 	if !strings.Contains(active.ID, "subagent-viewer-test-sub-1") {
 		t.Fatalf("expected active.ID to contain subagent-viewer-test-sub-1, got %s", active.ID)
 	}
+
+	env := testutils.NewEnv(t, 100, 30)
+
+	out := env.Render(controller.Provider(st, components.Slot()))
+	if !strings.Contains(out, child.Title) || !strings.Contains(out, "esc Return") {
+		t.Fatalf("expected the viewer for %s:\n%s", child.ID, out)
+	}
+
+	env.Press(key.Key{Code: key.KeyEscape})
+
+	if st.Slot.Get().Active != nil {
+		t.Fatal("Escape did not close the viewer")
+	}
 }
 
 func TestSubagentsBrowserRendering(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
 	// 1. When no subagents at all
-	got := renderNode(t, st, SubagentsBrowser("slot-1"))
+	env := testutils.NewEnv(t, 100, 24)
+	browser := controller.Provider(st, command.SubagentsBrowser("slot-1"))
+
+	got := env.Render(browser)
 	if !strings.Contains(got, "Subagents") || !strings.Contains(got, "No subagents.") {
 		t.Fatalf("expected empty subagents message, got %q", got)
 	}
@@ -121,7 +162,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "explore"},
 	}))
 
-	got = renderNode(t, st, SubagentsBrowser("slot-1"))
+	got = env.Render(browser)
 	if !strings.Contains(got, "No running subagents.") {
 		t.Fatalf("expected 'No running subagents.' message, got %q", got)
 	}
@@ -136,7 +177,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Model:     &api.Model{ID: "test/fast-v2", Label: "Fast v2"},
 	}))
 
-	got = renderNode(t, st, SubagentsBrowser("slot-1"))
+	got = env.Render(browser)
 	if !strings.Contains(got, "@explore") || !strings.Contains(got, "Audit auth middleware") ||
 		!strings.Contains(got, "executing") ||
 		!strings.Contains(got, "[Fast v2]") {
@@ -152,21 +193,22 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 		Config:    api.SessionConfig{Agent: "general"},
 	}))
 
-	got = renderNode(t, st, SubagentsBrowser("slot-1"))
+	got = env.Render(browser)
 	if !strings.Contains(got, "Waiting Permission") || strings.Contains(got, "waiting_permission") {
 		t.Fatalf("expected 'waiting permission' without raw underscore, got %q", got)
 	}
 }
 
 func TestSubagentsBrowserNavigation(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
 	st.Session.Update(
 		kites.Bind((*state.SessionState).UpsertSubagent, api.Session{ID: "idle", Status: api.StatusIdle}),
 	)
 
 	app := testutils.NewEnv(t, 100, 30)
-	app.Render(controller.Provider(st, SubagentsBrowser("subagents")))
+	app.Render(controller.Provider(st, command.SubagentsBrowser("subagents")))
 
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
@@ -182,7 +224,8 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 }
 
 func TestSubagentViewerRendering(t *testing.T) {
-	st := testStore(t)
+	st := controller.New()
+	t.Cleanup(st.Close)
 
 	sub := api.Session{
 		ID:        "sub-view-1",
@@ -200,9 +243,8 @@ func TestSubagentViewerRendering(t *testing.T) {
 	}
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, sub))
 
-	got := renderNode(t, st, SubagentViewer(SubagentViewerProps{
-		SubagentID: "sub-view-1",
-	}))
+	viewer := command.SubagentViewer(command.SubagentViewerProps{SubagentID: sub.ID})
+	got := testutils.Render(t, controller.Provider(st, viewer), 100, 24)
 
 	// Header
 	if !strings.Contains(got, "@explore [fast-v2]") || !strings.Contains(got, "Audit auth middleware") ||

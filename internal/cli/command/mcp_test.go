@@ -2520,21 +2520,12 @@ func TestMCPOptionBUseOnceSendsAllowProhibited(t *testing.T) {
 	// a successful render proves the flag reached the wire.
 	confirmMCPSubmission(st, target, "and list the fallout")
 
-	active := st.Slot.Get().Active
-	if active == nil {
-		t.Fatal("expected the Option B confirmation to be enqueued")
-	}
+	env := mountMCPConfirmation(t, st)
+	env.Press(key.Key{Code: key.KeyDown})
+	env.Press(key.Key{Code: key.KeyEnter})
 
-	props, ok := active.Data.(components.PickerProps)
-	if !ok {
-		t.Fatalf("expected PickerProps, got %T", active.Data)
-	}
-	st.Slot.Reset()
-
-	for _, opt := range props.Options {
-		if opt.Value == "once" {
-			props.OnSelect(opt)
-		}
+	if st.Slot.Get().Active != nil {
+		t.Fatal("Use once did not close the confirmation")
 	}
 
 	if !waitFor(t, func() bool { return len(fixture.pathCalls("/prompts/danger")) > 0 }) {
@@ -2547,27 +2538,46 @@ func TestMCPOptionBUseOnceSendsAllowProhibited(t *testing.T) {
 	}
 }
 
-func TestMCPOptionBCancelChangesNothing(t *testing.T) {
-	st := testStore(t)
+func mountMCPConfirmation(t *testing.T, st *controller.Controller) *testutils.Env {
+	t.Helper()
 
-	fixture := newMCPFixture(t, st, mcpTestServers())
-	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, mcpTestServers()))
+	env := testutils.NewEnv(t, 100, 40)
+	out := env.Render(controller.Provider(st, components.Slot()))
 
-	servers := mcpTestServers()
-	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
-	confirmMCPSubmission(st, target, "")
-
-	props, ok := st.Slot.Get().Active.Data.(components.PickerProps)
-	if !ok {
-		t.Fatalf("expected PickerProps, got %T", st.Slot.Get().Active.Data)
+	for _, want := range []string{"Prohibited MCP item", "Cancel", "Use once", "Enable in manifest"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("confirmation missing %q:\n%s", want, out)
+		}
 	}
-	st.Slot.Reset()
 
-	props.OnSelect(props.Options[0])
-	props.OnCancel()
+	return env
+}
 
-	if got := len(fixture.pathCalls("/prompts/")); got != 0 {
-		t.Fatalf("cancel must not call the daemon, saw %d prompt calls", got)
+func TestMCPOptionBCancelChangesNothing(t *testing.T) {
+	for _, press := range []string{"enter", "esc"} {
+		t.Run(press, func(t *testing.T) {
+			st := testStore(t)
+			servers := mcpTestServers()
+			fixture := newMCPFixture(t, st, servers)
+			st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetMCPServers, servers))
+
+			target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
+			confirmMCPSubmission(st, target, "")
+			env := mountMCPConfirmation(t, st)
+			env.KeyPress(press)
+
+			if st.Slot.Get().Active != nil {
+				t.Fatal("cancel did not close the confirmation")
+			}
+
+			mcpBackground.Wait()
+
+			for _, path := range []string{"/prompts/", "/policies/allow"} {
+				if got := len(fixture.pathCalls(path)); got != 0 {
+					t.Fatalf("cancel sent %d calls to %s", got, path)
+				}
+			}
+		})
 	}
 }
 
@@ -2581,23 +2591,13 @@ func TestMCPOptionBEnableInManifest(t *testing.T) {
 	target, _ := mcpTargetFor(servers, "notes", mcpTargetPrompt, "danger")
 	confirmMCPSubmission(st, target, "")
 
-	props, ok := st.Slot.Get().Active.Data.(components.PickerProps)
-	if !ok {
-		t.Fatalf("expected PickerProps, got %T", st.Slot.Get().Active.Data)
-	}
-	st.Slot.Reset()
+	env := mountMCPConfirmation(t, st)
+	env.Press(key.Key{Code: key.KeyDown})
+	env.Press(key.Key{Code: key.KeyDown})
+	env.Press(key.Key{Code: key.KeyEnter})
 
-	chosen := false
-
-	for _, opt := range props.Options {
-		if opt.Value == "manifest" {
-			props.OnSelect(opt)
-			chosen = true
-		}
-	}
-
-	if !chosen {
-		t.Fatal("expected an Enable in manifest choice")
+	if st.Slot.Get().Active != nil {
+		t.Fatal("Enable in manifest did not close the confirmation")
 	}
 
 	if !waitFor(t, func() bool { return len(fixture.pathCalls("/policies/allow")) > 0 }) {

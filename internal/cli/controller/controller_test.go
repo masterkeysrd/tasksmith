@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,19 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func testStore(t *testing.T) *controller.Controller {
+	t.Helper()
+
+	st := controller.New()
+	t.Cleanup(st.Close)
+
+	return st
+}
 
 func TestStoreIsolation(t *testing.T) {
 	t.Parallel()
