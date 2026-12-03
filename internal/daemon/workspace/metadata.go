@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -41,28 +40,6 @@ type MigrationAction struct {
 	Description      string
 	TouchesCommitted bool // If true, skipped on automatic open and requires review via /setup
 	Apply            func(ctx context.Context, wsDir string) error
-}
-
-var (
-	migrationsMu sync.RWMutex
-	migrations   []MigrationAction
-)
-
-// RegisterMigration registers a version migration action.
-func RegisterMigration(action MigrationAction) {
-	migrationsMu.Lock()
-	defer migrationsMu.Unlock()
-	migrations = append(migrations, action)
-}
-
-// RegisteredMigrations returns a copy of all registered migration actions.
-func RegisteredMigrations() []MigrationAction {
-	migrationsMu.RLock()
-	defer migrationsMu.RUnlock()
-	out := make([]MigrationAction, len(migrations))
-	copy(out, migrations)
-
-	return out
 }
 
 // MetadataPath returns the absolute path to workspace.json for dir.
@@ -199,13 +176,13 @@ func isDevVersion(v string) bool {
 //
 // Rules matching §2.2:
 //  1. On workspace open, compare stored version with running version.
-//  2. If older, run every registered migration action whose target version is in (stored, running],
+//  2. If older, run every supplied migration action whose target version is in (stored, running],
 //     in ascending semver order. Actions touching committed files are skipped for automatic execution.
 //  3. After all succeed, write running version to workspace.json. If one fails, stop, keep
 //     the last successfully applied version, and return the error.
 //  4. If stored is newer than running (downgrade), run nothing, leave the file untouched, and warn.
 //  5. Development builds skip migrations.
-func RunMigrations(ctx context.Context, dir string, runningVersion string) error {
+func RunMigrations(ctx context.Context, dir string, runningVersion string, actions ...MigrationAction) error {
 	cleanDir, err := fsutils.CleanPath(dir)
 	if err != nil {
 		return err
@@ -260,16 +237,14 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 	}
 
 	// cmp < 0: stored is older than running -> migrations needed
-	migrationsMu.RLock()
 	var applicable []MigrationAction
 
-	for _, action := range migrations {
+	for _, action := range actions {
 		target := version.Normalize(action.TargetVersion)
 		if semver.Compare(target, stored) > 0 && semver.Compare(target, running) <= 0 {
 			applicable = append(applicable, action)
 		}
 	}
-	migrationsMu.RUnlock()
 
 	// Sort ascending by semver
 	sort.SliceStable(applicable, func(i, j int) bool {
@@ -318,9 +293,9 @@ func RunMigrations(ctx context.Context, dir string, runningVersion string) error
 	return WriteMetadata(cleanDir, *meta)
 }
 
-// PendingUpgrades returns any registered migration actions that touch committed
-// files and are applicable for the current workspace.
-func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, error) {
+// PendingUpgrades returns the supplied actions that touch committed files and are
+// eligible for review, in ascending target version order.
+func PendingUpgrades(dir string, runningVersion string, actions ...MigrationAction) ([]MigrationAction, error) {
 	cleanDir, err := fsutils.CleanPath(dir)
 	if err != nil {
 		return nil, err
@@ -346,12 +321,9 @@ func PendingUpgrades(dir string, runningVersion string) ([]MigrationAction, erro
 		return nil, nil
 	}
 
-	migrationsMu.RLock()
-	defer migrationsMu.RUnlock()
-
 	var pending []MigrationAction
 
-	for _, action := range migrations {
+	for _, action := range actions {
 		if !action.TouchesCommitted {
 			continue
 		}
