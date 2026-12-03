@@ -1,15 +1,16 @@
-package shellguard
+package shellguard_test
 
 import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 )
 
 func TestCdEffects(t *testing.T) {
 	root := t.TempDir()
 
-	g := New(Config{WorkspaceDir: root})
+	g := shellguard.New(shellguard.Config{WorkspaceDir: root})
 	for _, tc := range []struct {
 		cd         string
 		action     api.ActionType
@@ -44,9 +45,9 @@ func TestCdEffects(t *testing.T) {
 }
 
 func TestVirtualCWDTracker(t *testing.T) {
-	guard := New(Config{
+	guard := shellguard.New(shellguard.Config{
 		WorkspaceDir: "/tmp/workspace",
-		HomeDir:      "/Users/tester",
+		HomeDir:      t.TempDir(),
 	})
 
 	tests := []struct {

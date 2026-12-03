@@ -1,4 +1,4 @@
-package shellguard
+package shellguard_test
 
 import (
 	"os"

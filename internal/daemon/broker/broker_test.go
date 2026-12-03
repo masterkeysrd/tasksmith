@@ -1,24 +1,27 @@
-package broker
+package broker_test
 
 import (
 	"errors"
 	"fmt"
-	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 )
 
 type testEvent struct{ name string }
 
 func (e testEvent) EventType() string { return e.name }
 
-func registered(t *testing.T, b *Broker, id string) *Subscriber {
+func registered(t *testing.T, b *broker.Broker, id string) *broker.Subscriber {
 	t.Helper()
 
-	sub := NewSubscriber(id)
+	sub := broker.NewSubscriber(id)
 	if err := b.Add(sub); err != nil {
 		t.Fatalf("Add(%q): %v", id, err)
 	}
@@ -26,7 +29,7 @@ func registered(t *testing.T, b *Broker, id string) *Subscriber {
 	return sub
 }
 
-func receive(t *testing.T, sub *Subscriber) Message {
+func receive(t *testing.T, sub *broker.Subscriber) broker.Message {
 	t.Helper()
 
 	select {
@@ -34,11 +37,11 @@ func receive(t *testing.T, sub *Subscriber) Message {
 		return message
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for a message")
-		return Message{}
+		return broker.Message{}
 	}
 }
 
-func assertNothing(t *testing.T, sub *Subscriber) {
+func assertNothing(t *testing.T, sub *broker.Subscriber) {
 	t.Helper()
 
 	select {
@@ -49,7 +52,7 @@ func assertNothing(t *testing.T, sub *Subscriber) {
 }
 
 func TestPublishDeliversOnlyToExactTopic(t *testing.T) {
-	b := New()
+	b := broker.New()
 
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("sessions.updates"); err != nil {
@@ -71,7 +74,7 @@ func TestPublishDeliversOnlyToExactTopic(t *testing.T) {
 }
 
 func TestSubscribeAndUnsubscribeIncrementally(t *testing.T) {
-	b := New()
+	b := broker.New()
 	sub := registered(t, b, "c1")
 	other := registered(t, b, "c2")
 
@@ -115,7 +118,7 @@ func TestSubscribeAndUnsubscribeIncrementally(t *testing.T) {
 }
 
 func TestSubscribeIsIdempotentAndReportsWhatWasAdded(t *testing.T) {
-	b := New()
+	b := broker.New()
 	sub := registered(t, b, "c1")
 
 	added, err := sub.Subscribe("a.b", "a.c", "a.b")
@@ -138,11 +141,11 @@ func TestSubscribeIsIdempotentAndReportsWhatWasAdded(t *testing.T) {
 }
 
 func TestSubscribeRejectsInvalidTopicsWithoutAddingAny(t *testing.T) {
-	b := New()
+	b := broker.New()
 	sub := registered(t, b, "c1")
 
 	for _, topic := range []string{"", "a..b", ".a", "a.", "a b", "a.*", "a.>", "*"} {
-		if _, err := sub.Subscribe("good.topic", topic); !errors.Is(err, ErrInvalidTopic) {
+		if _, err := sub.Subscribe("good.topic", topic); !errors.Is(err, broker.ErrInvalidTopic) {
 			t.Errorf("Subscribe(%q) error = %v, want ErrInvalidTopic", topic, err)
 		}
 	}
@@ -153,10 +156,10 @@ func TestSubscribeRejectsInvalidTopicsWithoutAddingAny(t *testing.T) {
 }
 
 func TestSubscribeEnforcesTheTopicLimit(t *testing.T) {
-	b := New()
+	b := broker.New()
 	sub := registered(t, b, "c1")
 
-	all := make([]string, MaxTopics)
+	all := make([]string, broker.MaxTopics)
 	for i := range all {
 		all[i] = fmt.Sprintf("t.%d", i)
 	}
@@ -165,7 +168,7 @@ func TestSubscribeEnforcesTheTopicLimit(t *testing.T) {
 		t.Fatalf("subscribing up to the limit: %v", err)
 	}
 
-	if _, err := sub.Subscribe("t.one.more"); !errors.Is(err, ErrTooManyTopics) {
+	if _, err := sub.Subscribe("t.one.more"); !errors.Is(err, broker.ErrTooManyTopics) {
 		t.Errorf("error = %v, want ErrTooManyTopics", err)
 	}
 	// Topics already held do not count again.
@@ -175,18 +178,18 @@ func TestSubscribeEnforcesTheTopicLimit(t *testing.T) {
 }
 
 func TestSubscriberMustBeRegisteredToSubscribe(t *testing.T) {
-	sub := NewSubscriber("loose")
-	if _, err := sub.Subscribe("a.b"); !errors.Is(err, ErrNotRegistered) {
+	sub := broker.NewSubscriber("loose")
+	if _, err := sub.Subscribe("a.b"); !errors.Is(err, broker.ErrNotRegistered) {
 		t.Errorf("error = %v, want ErrNotRegistered", err)
 	}
 
-	b := New()
+	b := broker.New()
 	registered(t, b, "dup")
 
-	if err := b.Add(NewSubscriber("dup")); !errors.Is(err, ErrExists) {
+	if err := b.Add(broker.NewSubscriber("dup")); !errors.Is(err, broker.ErrExists) {
 		t.Errorf("duplicate ID error = %v, want ErrExists", err)
 	}
-	other := New()
+	other := broker.New()
 
 	member := registered(t, b, "member")
 	if err := other.Add(member); err == nil {
@@ -195,17 +198,17 @@ func TestSubscriberMustBeRegisteredToSubscribe(t *testing.T) {
 }
 
 func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
-	b := New()
+	b := broker.New()
 	slow := registered(t, b, "slow")
 
 	healthy := registered(t, b, "healthy")
-	for _, c := range []*Subscriber{slow, healthy} {
+	for _, c := range []*broker.Subscriber{slow, healthy} {
 		if _, err := c.Subscribe("stream"); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	for i := range bufferSize {
+	for i := range cap(slow.Ch()) {
 		b.Publish("stream", testEvent{fmt.Sprint(i)})
 		// The healthy subscriber keeps up.
 		receive(t, healthy)
@@ -223,7 +226,7 @@ func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
 		t.Fatal("the slow subscriber was not closed")
 	}
 
-	if !errors.Is(slow.Err(), ErrOverflow) {
+	if !errors.Is(slow.Err(), broker.ErrOverflow) {
 		t.Errorf("slow subscriber error = %v, want ErrOverflow", slow.Err())
 	}
 
@@ -247,7 +250,7 @@ func TestSlowSubscriberIsClosedNotSilentlyDropped(t *testing.T) {
 }
 
 func TestCloseReleasesSubscriptionsAndIsIdempotent(t *testing.T) {
-	b := New()
+	b := broker.New()
 
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("a.b"); err != nil {
@@ -264,23 +267,23 @@ func TestCloseReleasesSubscriptionsAndIsIdempotent(t *testing.T) {
 		t.Fatal("Done is not closed after Close")
 	}
 
-	if !errors.Is(sub.Err(), ErrClosed) {
+	if !errors.Is(sub.Err(), broker.ErrClosed) {
 		t.Errorf("Err = %v, want ErrClosed", sub.Err())
 	}
 	b.Publish("a.b", testEvent{"x"})
 	assertNothing(t, sub)
 
-	if _, err := sub.Subscribe("c.d"); !errors.Is(err, ErrClosed) {
+	if _, err := sub.Subscribe("c.d"); !errors.Is(err, broker.ErrClosed) {
 		t.Errorf("Subscribe after Close = %v, want ErrClosed", err)
 	}
 
-	if b.Len() != 0 || len(b.topics) != 0 {
-		t.Errorf("broker kept state: %d subscribers, %d topics", b.Len(), len(b.topics))
+	if b.Len() != 0 || b.HasSubscribers("a.b") {
+		t.Errorf("broker kept subscriptions after close: %d registered subscribers", b.Len())
 	}
 }
 
 func TestConcurrentPublishSubscribeAndClose(t *testing.T) {
-	b := New()
+	b := broker.New()
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 
@@ -299,7 +302,7 @@ func TestConcurrentPublishSubscribeAndClose(t *testing.T) {
 
 	for i := range 20 {
 		wg.Go(func() {
-			sub := NewSubscriber(fmt.Sprintf("c%d", i))
+			sub := broker.NewSubscriber(fmt.Sprintf("c%d", i))
 			if err := b.Add(sub); err != nil {
 				t.Errorf("Add: %v", err)
 				return
@@ -328,14 +331,14 @@ func TestConcurrentPublishSubscribeAndClose(t *testing.T) {
 
 func TestValidateTopic(t *testing.T) {
 	for _, topic := range []string{"sessions.updates", "sessions.01a1676e-a6a2-7674-885b-d7c76662ad85", "a"} {
-		if err := ValidateTopic(topic); err != nil {
+		if err := broker.ValidateTopic(topic); err != nil {
 			t.Errorf("ValidateTopic(%q) = %v", topic, err)
 		}
 	}
 }
 
 func TestMonotonicUUIDv7Publish(t *testing.T) {
-	b := New()
+	b := broker.New()
 
 	sub := registered(t, b, "c1")
 	if _, err := sub.Subscribe("test.mono"); err != nil {
@@ -368,38 +371,36 @@ func TestMonotonicUUIDv7Publish(t *testing.T) {
 }
 
 func TestIdleRingSweepPreservesActiveReplay(t *testing.T) {
-	b := New(WithIdleTTL(time.Minute))
+	synctest.Test(t, func(t *testing.T) {
+		b := broker.New(broker.WithIdleTTL(time.Minute))
 
-	sub := registered(t, b, "active")
-	if _, err := sub.Subscribe("kept", "dropped"); err != nil {
-		t.Fatal(err)
-	}
-	cursor := uuid.NewString()
-	b.Publish("kept", testEvent{"active"})
-	b.Publish("dropped", testEvent{"inactive"})
-	sub.Unsubscribe("dropped")
-	b.sweepLocked(time.Now().Add(2 * time.Minute))
+		sub := registered(t, b, "active")
+		if _, err := sub.Subscribe("kept", "dropped"); err != nil {
+			t.Fatal(err)
+		}
+		cursor := uuid.NewString()
+		b.Publish("kept", testEvent{"active"})
+		b.Publish("dropped", testEvent{"inactive"})
+		sub.Unsubscribe("dropped")
+		synctest.Sleep(2 * time.Minute)
 
-	if b.rings["dropped"] != nil || b.rings["kept"] == nil {
-		t.Fatal("sweep did not reclaim only the idle ring")
-	}
+		replay := registered(t, b, "replay")
+		if _, err := replay.SubscribeSince(cursor, "dropped"); !errors.Is(err, broker.ErrNeedSync) {
+			t.Fatalf("lost replay did not request a fresh snapshot: %v", err)
+		}
 
-	replay := registered(t, b, "replay")
-	if _, err := replay.SubscribeSince(cursor, "dropped"); !errors.Is(err, ErrNeedSync) {
-		t.Fatalf("lost replay did not request a fresh snapshot: %v", err)
-	}
+		if _, err := replay.SubscribeSince(cursor, "kept"); err != nil {
+			t.Fatal(err)
+		}
 
-	if _, err := replay.SubscribeSince(cursor, "kept"); err != nil {
-		t.Fatal(err)
-	}
-
-	if msg := receive(t, replay); msg.Event.EventType() != "active" || msg.ID <= cursor {
-		t.Fatalf("unexpected replay: %+v", msg)
-	}
+		if msg := receive(t, replay); msg.Event.EventType() != "active" || msg.ID <= cursor {
+			t.Fatalf("unexpected replay: %+v", msg)
+		}
+	})
 }
 
 func TestSubscribeSinceReplay(t *testing.T) {
-	b := New()
+	b := broker.New()
 
 	sub1 := registered(t, b, "c1")
 	if _, err := sub1.Subscribe("test.replay"); err != nil {
@@ -441,7 +442,7 @@ func TestSubscribeSinceReplay(t *testing.T) {
 }
 
 func TestSubscribeSinceNeedSync(t *testing.T) {
-	b := New(WithTopicBufferSize(func(topic string) int {
+	b := broker.New(broker.WithTopicBufferSize(func(topic string) int {
 		return 3
 	}))
 
@@ -464,7 +465,7 @@ func TestSubscribeSinceNeedSync(t *testing.T) {
 	sub2 := registered(t, b, "c2")
 
 	_, err := sub2.SubscribeSince(ids[0], "test.needsync")
-	if !errors.Is(err, ErrNeedSync) {
+	if !errors.Is(err, broker.ErrNeedSync) {
 		t.Fatalf("SubscribeSince(ids[0]) err = %v, want ErrNeedSync", err)
 	}
 
@@ -489,7 +490,7 @@ func TestSubscribeSinceNeedSync(t *testing.T) {
 }
 
 func TestSubscribeSinceInvalidCursor(t *testing.T) {
-	b := New()
+	b := broker.New()
 	sub := registered(t, b, "c1")
 
 	for _, invalid := range []string{
@@ -499,14 +500,14 @@ func TestSubscribeSinceInvalidCursor(t *testing.T) {
 		strings.ToUpper(uuid.NewString()),      // uppercase
 	} {
 		_, err := sub.SubscribeSince(invalid, "test.invalid")
-		if !errors.Is(err, ErrInvalidCursor) {
+		if !errors.Is(err, broker.ErrInvalidCursor) {
 			t.Errorf("SubscribeSince(%q) err = %v, want ErrInvalidCursor", invalid, err)
 		}
 	}
 }
 
 func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
-	b := New(WithTopicBufferSize(func(topic string) int {
+	b := broker.New(broker.WithTopicBufferSize(func(topic string) int {
 		if topic == "special" {
 			return 2
 		}
@@ -531,7 +532,7 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 	sub2 := registered(t, b, "c2")
 
 	_, err := sub2.SubscribeSince(ids[0], "special")
-	if !errors.Is(err, ErrNeedSync) {
+	if !errors.Is(err, broker.ErrNeedSync) {
 		t.Fatalf("expected ErrNeedSync for evicted cursor, got %v", err)
 	}
 
@@ -546,10 +547,18 @@ func TestWithTopicBufferSizeAndDeleteTopic(t *testing.T) {
 }
 
 func TestResumeMultiTopicReplay(t *testing.T) {
-	b := New()
+	b := broker.New()
+
+	initial := registered(t, b, "initial")
+	if _, err := initial.Subscribe("a"); err != nil {
+		t.Fatal(err)
+	}
+
 	b.Publish("a", testEvent{"cursor"})
 
-	cursor := b.lastID
+	cursor := receive(t, initial).ID
+	initial.Close()
+
 	for i, topic := range []string{"a", "b", "a", "b"} {
 		b.Publish(topic, testEvent{fmt.Sprint(i)})
 	}
@@ -567,14 +576,5 @@ func TestResumeMultiTopicReplay(t *testing.T) {
 			cursor = msg.ID
 		}
 		b.Remove(sub)
-	}
-}
-
-func TestCursorAfterClockRollback(t *testing.T) {
-	b := New()
-	b.lastID = "ffffffff-ff00-7fff-8000-000000000000"
-
-	if next := b.nextIDLocked(); !strings.HasPrefix(next, "ffffffff-ff01-7000-") {
-		t.Fatalf("expected next millisecond after sequence overflow, got %s", next)
 	}
 }

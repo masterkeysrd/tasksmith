@@ -1,6 +1,10 @@
-package shellguard
+package shellguard_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
+)
 
 func TestMatchExcludedCommand(t *testing.T) {
 	cases := []struct {
@@ -303,7 +307,7 @@ func TestMatchExcludedCommand(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := MatchExcludedCommand(tc.command, tc.patterns); got != tc.want {
+			if got := shellguard.MatchExcludedCommand(tc.command, tc.patterns); got != tc.want {
 				t.Errorf("MatchExcludedCommand(%q, %v) = %v, want %v", tc.command, tc.patterns, got, tc.want)
 			}
 		})

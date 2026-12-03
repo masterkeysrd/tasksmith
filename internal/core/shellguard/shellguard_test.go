@@ -1,4 +1,4 @@
-package shellguard
+package shellguard_test
 
 import (
 	"fmt"
@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 )
 
 func TestBasicCommand(t *testing.T) {
-	chain, err := Parse("go test -v")
+	chain, err := shellguard.Parse("go test -v")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -36,7 +37,7 @@ func TestBasicCommand(t *testing.T) {
 }
 
 func TestEnvVarsPrefixingCommand(t *testing.T) {
-	chain, err := Parse("DEBUG=1 node app.js")
+	chain, err := shellguard.Parse("DEBUG=1 node app.js")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -65,7 +66,7 @@ func TestEnvVarsPrefixingCommand(t *testing.T) {
 }
 
 func TestLogicalChaining(t *testing.T) {
-	chain, err := Parse("go build && ./main")
+	chain, err := shellguard.Parse("go build && ./main")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestLogicalChaining(t *testing.T) {
 }
 
 func TestPiping(t *testing.T) {
-	chain, err := Parse("./main | grep error")
+	chain, err := shellguard.Parse("./main | grep error")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestPiping(t *testing.T) {
 }
 
 func TestCombinedChainingAndPiping(t *testing.T) {
-	chain, err := Parse("go build && ./main | grep error")
+	chain, err := shellguard.Parse("go build && ./main | grep error")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -141,7 +142,7 @@ func TestCombinedChainingAndPiping(t *testing.T) {
 }
 
 func TestOutputRedirection(t *testing.T) {
-	chain, err := Parse(`echo "hello" > test.txt`)
+	chain, err := shellguard.Parse(`echo "hello" > test.txt`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestOutputRedirection(t *testing.T) {
 }
 
 func TestInputRedirection(t *testing.T) {
-	chain, err := Parse("cat < input.json")
+	chain, err := shellguard.Parse("cat < input.json")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -191,7 +192,7 @@ func TestInputRedirection(t *testing.T) {
 }
 
 func TestSudoWrapper(t *testing.T) {
-	chain, err := Parse("sudo rm -rf tmp")
+	chain, err := shellguard.Parse("sudo rm -rf tmp")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -216,7 +217,7 @@ func TestSudoWrapper(t *testing.T) {
 }
 
 func TestNpxWrapper(t *testing.T) {
-	chain, err := Parse("npx eslint --fix")
+	chain, err := shellguard.Parse("npx eslint --fix")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -241,7 +242,7 @@ func TestNpxWrapper(t *testing.T) {
 }
 
 func TestBashCWrapper(t *testing.T) {
-	chain, err := Parse(`bash -c "go build && rm -rf out"`)
+	chain, err := shellguard.Parse(`bash -c "go build && rm -rf out"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -261,7 +262,7 @@ func TestBashCWrapper(t *testing.T) {
 }
 
 func TestStaticClassifications(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 	tests := []struct {
 		command        string
 		expectedAction api.ActionType
@@ -332,7 +333,7 @@ func TestStaticClassifications(t *testing.T) {
 }
 
 func TestGitConditionals(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 	tests := []struct {
 		command        string
 		expectedAction api.ActionType
@@ -391,7 +392,7 @@ func TestGitConditionals(t *testing.T) {
 }
 
 func TestOutputRedirections(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	t.Run("redirect inside workspace", func(t *testing.T) {
 		cmd := "echo 'hi' > inside.txt"
@@ -439,7 +440,7 @@ func TestOutputRedirections(t *testing.T) {
 }
 
 func TestNestedWrapperResolution(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 	tests := []struct {
 		command        string
 		expectedAction api.ActionType
@@ -474,7 +475,7 @@ func TestNestedWrapperResolution(t *testing.T) {
 }
 
 func TestMatchParsedCommand(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 	tests := []struct {
 		name        string
 		grantTarget string
@@ -528,7 +529,7 @@ func TestMatchParsedCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			chain, err := Parse(tt.commandStr)
+			chain, err := shellguard.Parse(tt.commandStr)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
@@ -550,7 +551,7 @@ func TestMatchParsedCommand(t *testing.T) {
 }
 
 func TestAnalyzeBubbling(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	ops, err := guard.Analyze("git status && rm -rf tmp")
 	if err != nil {
@@ -571,7 +572,7 @@ func TestAnalyzeBubbling(t *testing.T) {
 }
 
 func TestDynamicStatePreEvaluation(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	t.Run("variable in output target", func(t *testing.T) {
 		cmd := "echo hello > $FILE"
@@ -641,7 +642,7 @@ func TestDynamicStatePreEvaluation(t *testing.T) {
 }
 
 func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	tests := []struct {
 		name           string
@@ -782,7 +783,7 @@ func TestCommandAwareArgumentTargetExtraction(t *testing.T) {
 }
 
 func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	tests := []struct {
 		name           string
@@ -852,7 +853,7 @@ func TestSubshellsBlocksAndCmdSubst(t *testing.T) {
 
 func TestSubshellCWDIsolation(t *testing.T) {
 	workspaceDir := "/tmp/workspace"
-	guard := New(Config{WorkspaceDir: workspaceDir})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: workspaceDir})
 
 	ops, err := guard.Analyze("(cd /tmp && pwd); ls")
 	if err != nil {
@@ -887,7 +888,7 @@ func TestSubshellCWDIsolation(t *testing.T) {
 }
 
 func TestCompoundCollapsing(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	t.Run("more than 3 operations collapses into single compound operation", func(t *testing.T) {
 		cmd := "ls && pwd && cat a.txt && rm /etc/passwd"
@@ -987,7 +988,7 @@ func TestCompoundCollapsing(t *testing.T) {
 }
 
 func TestProtectedDirectories(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	tests := []struct {
 		name           string
@@ -1081,7 +1082,7 @@ func TestProtectedDirectories(t *testing.T) {
 
 func TestGuardDependencyInjection(t *testing.T) {
 	t.Run("custom HomeDir inside workspace makes cd ~ safe", func(t *testing.T) {
-		guard := New(Config{
+		guard := shellguard.New(shellguard.Config{
 			WorkspaceDir: "/tmp/workspace",
 			HomeDir:      "/tmp/workspace/home",
 		})
@@ -1105,7 +1106,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 	})
 
 	t.Run("custom ProtectedDirs", func(t *testing.T) {
-		guard := New(Config{
+		guard := shellguard.New(shellguard.Config{
 			WorkspaceDir:  "/tmp/workspace",
 			ProtectedDirs: []string{".vault"},
 		})
@@ -1121,7 +1122,7 @@ func TestGuardDependencyInjection(t *testing.T) {
 	})
 
 	t.Run("custom MaxOperations threshold", func(t *testing.T) {
-		guard := New(Config{
+		guard := shellguard.New(shellguard.Config{
 			WorkspaceDir:  "/tmp/workspace",
 			MaxOperations: 1,
 		})
@@ -1137,13 +1138,13 @@ func TestGuardDependencyInjection(t *testing.T) {
 	})
 
 	t.Run("custom Policy with declarative CommandRule", func(t *testing.T) {
-		policy := DefaultPolicy()
-		policy.Rules["mytool"] = CommandRule{
+		policy := shellguard.DefaultPolicy()
+		policy.Rules["mytool"] = shellguard.CommandRule{
 			DefaultCategory: api.ActionWrite,
-			TargetMode:      TargetsSkipFirst,
+			TargetMode:      shellguard.TargetsSkipFirst,
 			ValueFlags:      []string{"--tag"},
 		}
-		guard := New(Config{
+		guard := shellguard.New(shellguard.Config{
 			WorkspaceDir: "/tmp/workspace",
 			Policy:       &policy,
 		})
@@ -1199,10 +1200,14 @@ func TestStringMethods(t *testing.T) {
 }
 
 func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
-	guard := New(Config{
+	cfg := shellguard.Config{
 		WorkspaceDir: "/tmp/workspace",
 		HomeDir:      t.TempDir(),
-	})
+	}
+	guard := shellguard.New(cfg)
+
+	cfg.MaxOperations = 1
+	summaryGuard := shellguard.New(cfg)
 
 	cases := []struct {
 		name       string
@@ -1349,11 +1354,17 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 			if len(ops) == 0 {
 				t.Fatalf("Analyze(%q) returned 0 operations", tc.command)
 			}
-			// Pick worst op if not collapsed
-			op := ops[0]
-			if len(ops) > 1 {
-				op = collapseOperations(ops, tc.command)
+
+			summary, err := summaryGuard.Analyze(tc.command)
+			if err != nil {
+				t.Fatalf("summarizing %q: %v", tc.command, err)
 			}
+
+			if len(summary) != 1 {
+				t.Fatalf("expected one summary for %q, got %d", tc.command, len(summary))
+			}
+
+			op := summary[0]
 
 			if op.Action != tc.wantAction {
 				t.Errorf("Analyze(%q) action = %s, want %s", tc.command, op.Action, tc.wantAction)
@@ -1370,20 +1381,23 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 	}
 
 	t.Run("Match edge cases: wildcard, empty, exact compound Raw, git -C subcommand", func(t *testing.T) {
-		if guard.Match("", "prefix", ParsedCommand{Executable: "ls"}) {
+		if guard.Match("", "prefix", shellguard.ParsedCommand{Executable: "ls"}) {
 			t.Error("expected empty grant target not to match")
 		}
 
-		if !guard.Match("*", "prefix", ParsedCommand{Executable: "rm"}) {
+		if !guard.Match("*", "prefix", shellguard.ParsedCommand{Executable: "rm"}) {
 			t.Error("expected '*' wildcard to match any command")
 		}
 
-		compoundCmd := ParsedCommand{Executable: "python3", Raw: `python3 -c "print(1)"`}
+		compoundCmd := shellguard.ParsedCommand{Executable: "python3", Raw: `python3 -c "print(1)"`}
 		if !guard.Match(`python3 -c "print(1)"`, "exact", compoundCmd) {
 			t.Error("expected exact match on compound Raw command")
 		}
 
-		gitWithGlobalFlag := ParsedCommand{Executable: "git", Args: []string{"-C", "subpkg", "commit", "-m", "init"}}
+		gitWithGlobalFlag := shellguard.ParsedCommand{
+			Executable: "git",
+			Args:       []string{"-C", "subpkg", "commit", "-m", "init"},
+		}
 		if !guard.Match("git commit", "prefix", gitWithGlobalFlag) {
 			t.Error("expected 'git commit' grant to match 'git -C subpkg commit'")
 		}
@@ -1391,7 +1405,7 @@ func TestCompoundASTConstructsAndEdgeCases(t *testing.T) {
 }
 
 func TestIsProtectedPath(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	tests := []struct {
 		path string
@@ -1419,7 +1433,7 @@ func TestIsProtectedPath(t *testing.T) {
 		}
 	}
 
-	customGuard := New(Config{
+	customGuard := shellguard.New(shellguard.Config{
 		WorkspaceDir:  "/tmp/workspace",
 		ProtectedDirs: []string{".secrets", ".private"},
 	})
@@ -1437,7 +1451,7 @@ func TestIsProtectedPath(t *testing.T) {
 }
 
 func TestNetworkCommands(t *testing.T) {
-	guard := New(Config{WorkspaceDir: "/tmp/workspace"})
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: "/tmp/workspace"})
 
 	tests := []struct {
 		command        string
@@ -1490,7 +1504,7 @@ func TestNetworkCommands(t *testing.T) {
 func TestPipelineAndConditionalCWD(t *testing.T) {
 	work := t.TempDir()
 
-	g := New(Config{WorkspaceDir: work})
+	g := shellguard.New(shellguard.Config{WorkspaceDir: work})
 	for _, tc := range []struct {
 		command string
 		unknown bool
@@ -1555,7 +1569,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 	readDir := "/tmp/test-readonly-outputs"
 	writeDir := "/tmp/test-scratch-writable"
 
-	g := New(Config{
+	g := shellguard.New(shellguard.Config{
 		WorkspaceDir: wsDir,
 		ReadDirs:     []string{readDir},
 		WriteDirs:    []string{writeDir},
@@ -1587,7 +1601,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 
 	overlap := filepath.Join(wsDir, "builtin")
 
-	overlapGuard := New(Config{WorkspaceDir: wsDir, ReadDirs: []string{overlap}})
+	overlapGuard := shellguard.New(shellguard.Config{WorkspaceDir: wsDir, ReadDirs: []string{overlap}})
 	for _, action := range []api.ActionType{api.ActionWrite, api.ActionDelete} {
 		if _, safety := overlapGuard.EvaluatePath(filepath.Join(overlap, "file"), action); safety != api.SafetyUnsafe {
 			t.Errorf("read-only workspace overlap: action %s got %s", action, safety)
@@ -1650,7 +1664,7 @@ func TestGuardReadDirsAndWriteDirs(t *testing.T) {
 func TestStaticHeredocDevNullHomeAndUnknownTargets(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator), "mock", "home", "tester")
 	ws := "/tmp/workspace"
-	g := New(Config{
+	g := shellguard.New(shellguard.Config{
 		WorkspaceDir: ws,
 		HomeDir:      home,
 		ReadDirs:     []string{filepath.Join(home, ".local", "state", "logs")},

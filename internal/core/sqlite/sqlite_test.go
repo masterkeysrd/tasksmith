@@ -1,4 +1,4 @@
-package sqlite
+package sqlite_test
 
 import (
 	"context"
@@ -7,25 +7,27 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/masterkeysrd/tasksmith/internal/core/sqlite"
 )
 
 func TestOpen(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Reject empty or whitespace paths
-	if _, err := Open(ctx, ""); !errors.Is(err, ErrInvalidPath) {
-		t.Errorf("Open empty path error = %v, want %v", err, ErrInvalidPath)
+	if _, err := sqlite.Open(ctx, ""); !errors.Is(err, sqlite.ErrInvalidPath) {
+		t.Errorf("Open empty path error = %v, want %v", err, sqlite.ErrInvalidPath)
 	}
 
-	if _, err := Open(ctx, "   "); !errors.Is(err, ErrInvalidPath) {
-		t.Errorf("Open whitespace path error = %v, want %v", err, ErrInvalidPath)
+	if _, err := sqlite.Open(ctx, "   "); !errors.Is(err, sqlite.ErrInvalidPath) {
+		t.Errorf("Open whitespace path error = %v, want %v", err, sqlite.ErrInvalidPath)
 	}
 
 	// 2. Open file path in a nested directory that does not exist yet
 	nestedDir := filepath.Join(t.TempDir(), "nested", "sub")
 	dbPath := filepath.Join(nestedDir, "test.db")
 
-	db, err := Open(ctx, dbPath)
+	db, err := sqlite.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("Open(%q) error: %v", dbPath, err)
 	}
@@ -60,7 +62,7 @@ func TestOpen(t *testing.T) {
 	}
 
 	// 3. Open :memory: and verify ON DELETE CASCADE works automatically
-	memDB, err := Open(ctx, ":memory:")
+	memDB, err := sqlite.Open(ctx, ":memory:")
 	if err != nil {
 		t.Fatalf("Open(:memory:) error: %v", err)
 	}
@@ -99,7 +101,7 @@ INSERT INTO children (id, parent_id) VALUES ('c1', 'p1'), ('c2', 'p1');
 func TestMigrate(t *testing.T) {
 	ctx := context.Background()
 
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "migrate.db"))
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "migrate.db"))
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -108,13 +110,13 @@ func TestMigrate(t *testing.T) {
 	})
 
 	// 1. Validation errors
-	if err := Migrate(ctx, nil, "session", nil); !errors.Is(err, ErrNilDB) {
-		t.Errorf("Migrate nil DB error = %v, want %v", err, ErrNilDB)
+	if err := sqlite.Migrate(ctx, nil, "session", nil); !errors.Is(err, sqlite.ErrNilDB) {
+		t.Errorf("Migrate nil DB error = %v, want %v", err, sqlite.ErrNilDB)
 	}
 
 	for _, invalidScope := range []string{"", "   ", "bad-scope", "bad.scope", "bad;DROP TABLE x;", "scope$"} {
-		if err := Migrate(ctx, db, invalidScope, nil); !errors.Is(err, ErrInvalidScope) {
-			t.Errorf("Migrate(%q) error = %v, want %v", invalidScope, err, ErrInvalidScope)
+		if err := sqlite.Migrate(ctx, db, invalidScope, nil); !errors.Is(err, sqlite.ErrInvalidScope) {
+			t.Errorf("Migrate(%q) error = %v, want %v", invalidScope, err, sqlite.ErrInvalidScope)
 		}
 	}
 
@@ -123,12 +125,12 @@ func TestMigrate(t *testing.T) {
 		`CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT NOT NULL);`,
 		`CREATE INDEX idx_items_name ON items(name);`,
 	}
-	if err := Migrate(ctx, db, "items_scope", v1Migrations); err != nil {
+	if err := sqlite.Migrate(ctx, db, "items_scope", v1Migrations); err != nil {
 		t.Fatalf("initial Migrate error: %v", err)
 	}
 
 	// 3. Idempotency on second run with identical slice
-	if err := Migrate(ctx, db, "items_scope", v1Migrations); err != nil {
+	if err := sqlite.Migrate(ctx, db, "items_scope", v1Migrations); err != nil {
 		t.Fatalf("idempotent Migrate error: %v", err)
 	}
 
@@ -145,7 +147,7 @@ func TestMigrate(t *testing.T) {
 	v2Migrations := append([]string{}, v1Migrations...)
 	v2Migrations = append(v2Migrations, `ALTER TABLE items ADD COLUMN tag TEXT NOT NULL DEFAULT 'default';`)
 
-	if err := Migrate(ctx, db, "items_scope", v2Migrations); err != nil {
+	if err := sqlite.Migrate(ctx, db, "items_scope", v2Migrations); err != nil {
 		t.Fatalf("incremental Migrate error: %v", err)
 	}
 
@@ -160,7 +162,7 @@ func TestMigrate(t *testing.T) {
 INSERT INTO items (id, name, tag) VALUES ('temp', 'should-rollback', 'bad');
 THIS IS INVALID SQL SYNTAX;
 `)
-	if err := Migrate(ctx, db, "items_scope", brokenMigrations); err == nil {
+	if err := sqlite.Migrate(ctx, db, "items_scope", brokenMigrations); err == nil {
 		t.Fatal("expected error from broken SQL migration, got nil")
 	}
 
@@ -186,7 +188,7 @@ THIS IS INVALID SQL SYNTAX;
 	otherScopeMigrations := []string{
 		`CREATE TABLE logs (seq INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL);`,
 	}
-	if err := Migrate(ctx, db, "audit_scope", otherScopeMigrations); err != nil {
+	if err := sqlite.Migrate(ctx, db, "audit_scope", otherScopeMigrations); err != nil {
 		t.Fatalf("Migrate second scope error: %v", err)
 	}
 

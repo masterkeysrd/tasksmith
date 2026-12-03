@@ -1,4 +1,4 @@
-package client
+package client_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 )
 
@@ -25,7 +26,7 @@ func TestQualifiedResourcePaths(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}
 
-	c, err := New("daemon.sock", WithCWD(t.TempDir()), WithHTTPClient(hc))
+	c, err := client.New("daemon.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +45,16 @@ func TestQualifiedResourcePaths(t *testing.T) {
 }
 
 func TestNewAndValidation(t *testing.T) {
-	if _, err := New("   "); !errors.Is(err, ErrInvalidSocketPath) {
-		t.Fatalf("New empty socketPath error = %v, want %v", err, ErrInvalidSocketPath)
+	if _, err := client.New("   "); !errors.Is(err, client.ErrInvalidSocketPath) {
+		t.Fatalf("New empty socketPath error = %v, want %v", err, client.ErrInvalidSocketPath)
 	}
 
-	customHC := &http.Client{}
+	transportErr := errors.New("custom transport")
+	customHC := &http.Client{Transport: streamTransport(func(*http.Request) (*http.Response, error) {
+		return nil, transportErr
+	})}
 
-	c, err := New("/tmp/brain.sock", WithHTTPClient(customHC), WithCWD("/tmp/init-ws"))
+	c, err := client.New("/tmp/brain.sock", client.WithHTTPClient(customHC), client.WithCWD("/tmp/init-ws"))
 	if err != nil {
 		t.Fatalf("New error: %v", err)
 	}
@@ -63,8 +67,8 @@ func TestNewAndValidation(t *testing.T) {
 		t.Errorf("CWD() = %q, want \"/tmp/init-ws\"", c.CWD())
 	}
 
-	if c.httpClient != customHC {
-		t.Errorf("expected custom HTTP client to be set")
+	if _, err := c.Health(t.Context()); !errors.Is(err, transportErr) {
+		t.Errorf("Health error = %v, want %v", err, transportErr)
 	}
 
 	switched := c.WithCWD("/tmp/switched-ws")
@@ -77,38 +81,38 @@ func TestNewAndValidation(t *testing.T) {
 	}
 
 	// Empty CWD client validation
-	emptyCWDClient, err := New("/tmp/brain.sock")
+	emptyCWDClient, err := client.New("/tmp/brain.sock")
 	if err != nil {
 		t.Fatalf("New emptyCWDClient error: %v", err)
 	}
 	ctx := context.Background()
 
-	if _, err := emptyCWDClient.GetWorkspace(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("GetWorkspace empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.GetWorkspace(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("GetWorkspace empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.ListAgents(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("ListAgents empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.ListAgents(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("ListAgents empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.GetAgent(ctx, "dev"); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("GetAgent empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.GetAgent(ctx, "dev"); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("GetAgent empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.ListModels(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("ListModels empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.ListModels(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("ListModels empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.ListMCPs(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("ListMCPs empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.ListMCPs(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("ListMCPs empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.RestartMCP(ctx, "github"); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("RestartMCP empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.RestartMCP(ctx, "github"); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("RestartMCP empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.AuthenticateMCP(ctx, "github"); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("AuthenticateMCP empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.AuthenticateMCP(ctx, "github"); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("AuthenticateMCP empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	if err := emptyCWDClient.CompleteMCPAuth(
@@ -117,9 +121,9 @@ func TestNewAndValidation(t *testing.T) {
 		api.MCPAuthCallbackRequest{CallbackURL: "code=abc"},
 	); !errors.Is(
 		err,
-		ErrEmptyWorkspace,
+		client.ErrEmptyWorkspace,
 	) {
-		t.Errorf("CompleteMCPAuth empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+		t.Errorf("CompleteMCPAuth empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	if _, err := emptyCWDClient.ReadMCPResource(
@@ -128,9 +132,9 @@ func TestNewAndValidation(t *testing.T) {
 		api.MCPResourceRequest{URI: "file://a"},
 	); !errors.Is(
 		err,
-		ErrEmptyWorkspace,
+		client.ErrEmptyWorkspace,
 	) {
-		t.Errorf("ReadMCPResource empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+		t.Errorf("ReadMCPResource empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	if _, err := emptyCWDClient.AllowMCPPolicy(
@@ -139,17 +143,17 @@ func TestNewAndValidation(t *testing.T) {
 		api.MCPAllowPolicyRequest{},
 	); !errors.Is(
 		err,
-		ErrEmptyWorkspace,
+		client.ErrEmptyWorkspace,
 	) {
-		t.Errorf("AllowMCPPolicy empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+		t.Errorf("AllowMCPPolicy empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.GetModel(ctx, "m1"); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("GetModel empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.GetModel(ctx, "m1"); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("GetModel empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.Permissions(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("Permissions empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.Permissions(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("Permissions empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	if _, err := emptyCWDClient.AddPermissionRule(
@@ -157,9 +161,9 @@ func TestNewAndValidation(t *testing.T) {
 		api.PermissionRuleRequest{},
 	); !errors.Is(
 		err,
-		ErrEmptyWorkspace,
+		client.ErrEmptyWorkspace,
 	) {
-		t.Errorf("AddPermissionRule empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+		t.Errorf("AddPermissionRule empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	if _, err := emptyCWDClient.RemovePermissionRule(
@@ -167,25 +171,37 @@ func TestNewAndValidation(t *testing.T) {
 		api.PermissionRuleRequest{},
 	); !errors.Is(
 		err,
-		ErrEmptyWorkspace,
+		client.ErrEmptyWorkspace,
 	) {
-		t.Errorf("RemovePermissionRule empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+		t.Errorf("RemovePermissionRule empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.GetSandbox(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("GetSandbox empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.GetSandbox(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("GetSandbox empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.UpdateSandbox(ctx, api.UpdateSandboxRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("UpdateSandbox empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.UpdateSandbox(
+		ctx,
+		api.UpdateSandboxRequest{},
+	); !errors.Is(
+		err,
+		client.ErrEmptyWorkspace,
+	) {
+		t.Errorf("UpdateSandbox empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.CreateSession(ctx, api.CreateSessionRequest{}); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("CreateSession empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.CreateSession(
+		ctx,
+		api.CreateSessionRequest{},
+	); !errors.Is(
+		err,
+		client.ErrEmptyWorkspace,
+	) {
+		t.Errorf("CreateSession empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
-	if _, err := emptyCWDClient.ListSessions(ctx); !errors.Is(err, ErrEmptyWorkspace) {
-		t.Errorf("ListSessions empty CWD error = %v, want %v", err, ErrEmptyWorkspace)
+	if _, err := emptyCWDClient.ListSessions(ctx); !errors.Is(err, client.ErrEmptyWorkspace) {
+		t.Errorf("ListSessions empty CWD error = %v, want %v", err, client.ErrEmptyWorkspace)
 	}
 
 	// With CWD configured, test empty parameter checks
@@ -206,44 +222,44 @@ func TestNewAndValidation(t *testing.T) {
 		t.Errorf("GetMCPPrompt empty prompt name expected error, got nil")
 	}
 
-	if _, err := withCWD.GetSession(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("GetSession empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if _, err := withCWD.GetSession(ctx, ""); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("GetSession empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if err := withCWD.DeleteSession(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("DeleteSession empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if err := withCWD.DeleteSession(ctx, ""); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("DeleteSession empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if _, err := withCWD.Timeline(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("Timeline empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if _, err := withCWD.Timeline(ctx, ""); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("Timeline empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if _, err := withCWD.Subscribe(ctx, "", ""); !errors.Is(err, ErrEmptySubscriberID) {
-		t.Errorf("Subscribe empty subscriberID error = %v, want %v", err, ErrEmptySubscriberID)
+	if _, err := withCWD.Subscribe(ctx, "", ""); !errors.Is(err, client.ErrEmptySubscriberID) {
+		t.Errorf("Subscribe empty subscriberID error = %v, want %v", err, client.ErrEmptySubscriberID)
 	}
 
-	if _, err := withCWD.Unsubscribe(ctx, ""); !errors.Is(err, ErrEmptySubscriberID) {
-		t.Errorf("Unsubscribe empty subscriberID error = %v, want %v", err, ErrEmptySubscriberID)
+	if _, err := withCWD.Unsubscribe(ctx, ""); !errors.Is(err, client.ErrEmptySubscriberID) {
+		t.Errorf("Unsubscribe empty subscriberID error = %v, want %v", err, client.ErrEmptySubscriberID)
 	}
 
-	if err := withCWD.Send(ctx, "", api.SendRequest{}); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("Send empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if err := withCWD.Send(ctx, "", api.SendRequest{}); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("Send empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if err := withCWD.Cancel(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("Cancel empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if err := withCWD.Cancel(ctx, ""); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("Cancel empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if _, err := withCWD.Changes(ctx, ""); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("Changes empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if _, err := withCWD.Changes(ctx, ""); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("Changes empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if _, err := withCWD.DiffChange(ctx, "", "a.go", "e1"); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("DiffChange empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if _, err := withCWD.DiffChange(ctx, "", "a.go", "e1"); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("DiffChange empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 
-	if err := withCWD.Revert(ctx, "", api.RevertRequest{}); !errors.Is(err, ErrEmptySessionID) {
-		t.Errorf("Revert empty sessionID error = %v, want %v", err, ErrEmptySessionID)
+	if err := withCWD.Revert(ctx, "", api.RevertRequest{}); !errors.Is(err, client.ErrEmptySessionID) {
+		t.Errorf("Revert empty sessionID error = %v, want %v", err, client.ErrEmptySessionID)
 	}
 }
 
@@ -260,15 +276,23 @@ func TestStreamSSEParsing(t *testing.T) {
 		"",
 	}, "\n")
 
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, sseInput)
+	}))
+
+	c, err := client.New("daemon.sock", client.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	var events []api.Event
-	streamSSE(context.Background(), strings.NewReader(sseInput), func(ev api.Event, err error) bool {
+
+	for ev, err := range c.Events(t.Context(), "", "") {
 		if err != nil {
 			t.Fatalf("unexpected streamSSE error: %v", err)
 		}
 		events = append(events, ev)
-
-		return true
-	})
+	}
 
 	if len(events) != 2 {
 		t.Fatalf("expected 2 SSE events, got %d: %+v", len(events), events)
@@ -335,7 +359,7 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 			return resp, nil
 		})
 
-		c, err := New("dummy.sock", WithHTTPClient(&http.Client{Transport: rt}))
+		c, err := client.New("dummy.sock", client.WithHTTPClient(&http.Client{Transport: rt}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -416,7 +440,7 @@ func TestWatchConcurrentTransitions(t *testing.T) {
 }
 
 func TestNeedSyncAndCursorHelpers(t *testing.T) {
-	cur := NewCursor()
+	cur := client.NewCursor()
 	if cur == "" {
 		t.Fatal("NewCursor returned empty")
 	}
@@ -425,21 +449,21 @@ func TestNeedSyncAndCursorHelpers(t *testing.T) {
 		t.Fatalf("NewCursor invalid UUIDv7: %q", cur)
 	}
 
-	if IsNeedSync(nil) {
+	if client.IsNeedSync(nil) {
 		t.Error("IsNeedSync(nil) = true, want false")
 	}
 
-	if !IsNeedSync(ErrNeedSync) {
+	if !client.IsNeedSync(client.ErrNeedSync) {
 		t.Error("IsNeedSync(ErrNeedSync) = false, want true")
 	}
 
-	wrapped := fmt.Errorf("outer: %w", ErrNeedSync)
-	if !IsNeedSync(wrapped) {
+	wrapped := fmt.Errorf("outer: %w", client.ErrNeedSync)
+	if !client.IsNeedSync(wrapped) {
 		t.Error("IsNeedSync(wrapped) = false, want true")
 	}
 
 	apiErr := &api.Error{Kind: api.ErrKindConflict, Code: api.ErrCodeNeedSync}
-	if !IsNeedSync(apiErr) {
+	if !client.IsNeedSync(apiErr) {
 		t.Error("IsNeedSync(apiErr) = false, want true")
 	}
 }
@@ -477,11 +501,6 @@ func newWatchTestServer(t *testing.T, eventCh <-chan string) *httptest.Server {
 // consumer catches up, so the status event behind a chunk burst still arrives.
 func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		orig := watcherBufferSize
-
-		watcherBufferSize = 4
-		defer func() { watcherBufferSize = orig }()
-
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
@@ -490,7 +509,7 @@ func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 		srv := newWatchTestServer(t, eventCh)
 		defer srv.Close()
 
-		c, err := New("dummy.sock", WithHTTPClient(srv.Client()), WithCWD("/test"))
+		c, err := client.New("dummy.sock", client.WithHTTPClient(srv.Client()), client.WithCWD("/test"))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -523,7 +542,7 @@ func TestSlowWatcherBackpressureNoDrop(t *testing.T) {
 			}
 		}()
 
-		for i := range 40 {
+		for i := range 512 {
 			eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.bp",`+
 				`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
 		}
@@ -549,7 +568,11 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 		srv := newWatchTestServer(t, nil)
 		defer srv.Close()
 
-		c, err := New("dummy.sock", WithHTTPClient(srv.Client()), WithSSEIdleTimeout(200*time.Millisecond))
+		c, err := client.New(
+			"dummy.sock",
+			client.WithHTTPClient(srv.Client()),
+			client.WithSSEIdleTimeout(200*time.Millisecond),
+		)
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -571,7 +594,7 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 			t.Fatal("expected idle stream to fail with ErrSSEIdle, got clean exit")
 		}
 
-		if !errors.Is(streamErr, ErrSSEIdle) {
+		if !errors.Is(streamErr, client.ErrSSEIdle) {
 			t.Fatalf("idle stream error = %v, want ErrSSEIdle", streamErr)
 		}
 	})
@@ -584,13 +607,7 @@ func TestSSEIdleWatchdogReconnects(t *testing.T) {
 // silently skipping the events published after its watermark.
 func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		origBuf, origStall := watcherBufferSize, watcherStallTimeout
-		watcherBufferSize = 2
-
-		watcherStallTimeout = 50 * time.Millisecond
-		defer func() { watcherBufferSize, watcherStallTimeout = origBuf, origStall }()
-
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
 		eventCh := make(chan string, 512)
@@ -598,7 +615,7 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 		srv := newWatchTestServer(t, eventCh)
 		defer srv.Close()
 
-		c, err := New("dummy.sock", WithHTTPClient(srv.Client()), WithCWD("/test"))
+		c, err := client.New("dummy.sock", client.WithHTTPClient(srv.Client()), client.WithCWD("/test"))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -625,7 +642,7 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 			for _, err := range c.Watch(wCtx, "", "topic.wedge") {
 				if first {
 					first = false
-					synctest.Sleep(600 * time.Millisecond)
+					synctest.Sleep(45 * time.Second)
 				}
 
 				if err != nil {
@@ -639,7 +656,7 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 
 		synctest.Wait()
 
-		for i := range 8 {
+		for i := range 512 {
 			eventCh <- fmt.Sprintf(`data: {"id":"%d","type":"chunk","topic":"topic.wedge",`+
 				`"payload":{"session_id":"s1","chunk":{"id":"c1","content":[{"type":"text","text":"x"}]}}}`+"\n\n", i)
 		}
@@ -653,10 +670,10 @@ func TestWedgedWatcherReapDeliversNeedSync(t *testing.T) {
 				)
 			}
 
-			if !errors.Is(res.err, ErrNeedSync) {
+			if !errors.Is(res.err, client.ErrNeedSync) {
 				t.Fatalf("wedged watcher error = %v, want ErrNeedSync", res.err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("wedged watcher never finished draining after reap")
 		}
 	})
