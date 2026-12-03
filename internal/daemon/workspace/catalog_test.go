@@ -1,13 +1,15 @@
-package workspace
+package workspace_test
 
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -87,7 +89,7 @@ func TestCatalogRules(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. Rules() returns all effective rules sorted by name with the full schema.
 	rules := cat.Rules()
@@ -256,7 +258,7 @@ func TestCatalogToolSnapshots(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. ToolSnapshots() returns every effective tool sorted by name.
 	snaps := cat.ToolSnapshots()
@@ -405,7 +407,7 @@ func TestCatalogToolStatuses(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. An agentless workspace loads every effective tool eagerly.
 	if statuses := cat.ToolStatuses(nil); len(statuses) != 4 {
@@ -536,7 +538,7 @@ func TestPartitionAgentToolsLoadRule(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. Conditional rules => load_rule auto-activated as eager even though the
 	// agent omits it from spec.tools, and it is never deferred.
@@ -634,7 +636,7 @@ func TestConditionalTemplateRules(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. ConditionalTemplateRules excludes always rules and sorts by priority
 	//    descending, then name ascending.
@@ -669,8 +671,8 @@ func TestConditionalTemplateRules(t *testing.T) {
 		t.Fatal("AgentRenderGlobals missing ConditionalRules key")
 	}
 
-	if _, ok := cr.([]templateRule); !ok {
-		t.Errorf("ConditionalRules = %T, want []templateRule", cr)
+	if !reflect.DeepEqual(cr, cond) {
+		t.Errorf("ConditionalRules = %#v, want %#v", cr, cond)
 	}
 
 	// 3. Nil resolved returns nil.
@@ -734,7 +736,7 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "/ws", "/ws")
+	cat := workspace.NewCatalog(reg, "/ws", "/ws")
 
 	snaps := cat.MCPs()
 	if len(snaps) != 2 {
@@ -818,7 +820,7 @@ func TestCatalogMCPSnapshots(t *testing.T) {
 // workspace tool, and agents exercising MCP tool loading, then simulates runtime
 // discovery so the catalog holds the server's materialized tools.
 type mcpCatalogFixture struct {
-	catalog *Catalog
+	catalog *workspace.Catalog
 	mcp     *warp.MCP
 	echo    *warp.Tool
 	blocked *warp.Tool
@@ -900,7 +902,7 @@ func newMCPCatalog(t *testing.T, policies *warp.MCPPolicies, agentTools ...[]str
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "/ws", "/ws")
+	cat := workspace.NewCatalog(reg, "/ws", "/ws")
 	if err := cat.Refresh(); err != nil {
 		t.Fatalf("catalog refresh: %v", err)
 	}
@@ -1149,7 +1151,7 @@ func TestPartitionAgentToolsReadMCPResource(t *testing.T) {
 	if err := reg.Validate(); err != nil {
 		t.Fatalf("registry validation failed: %v", err)
 	}
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. No runtime probe installed: a workspace without an MCP runtime must not
 	// spend context on a tool with nothing to read.
@@ -1224,7 +1226,7 @@ func TestCatalogKeepsValidationWarningsDuringRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(t.Context(), dir)
+	ws, err := workspace.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,11 @@ func TestAssignModelAliasesRestoresSourceOnWriteFailure(t *testing.T) {
 	for _, name := range []string{"prova", "provb"} {
 		body := "apiVersion: warp/v1alpha1\nkind: ModelProvider\nmetadata:\n  name: " + name +
 			"\nspec:\n  type: openai\n  models:\n    - id: model\n      name: model\n      aliases: [fast]\n"
-		writeTestFile(t, filepath.Join(dir, name+".provider.yaml"), body)
+
+		path := filepath.Join(dir, name+".provider.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	w, err := Open(t.Context(), root)

@@ -1175,7 +1175,7 @@ type PlannedProviderManifest struct {
 	envValue             string
 }
 
-func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*PlannedProviderManifest, error) {
+func (w *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*PlannedProviderManifest, error) {
 	name := strings.TrimSpace(req.Name)
 	provType := strings.TrimSpace(req.Type)
 
@@ -1212,7 +1212,7 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 	apiKey := strings.TrimSpace(req.APIKey)
 	authType := strings.ToLower(strings.TrimSpace(req.AuthType))
 
-	if _, exists := ws.ProviderRecord(name); exists {
+	if _, exists := w.ProviderRecord(name); exists {
 		return nil, errs.E(
 			errs.Conflict, api.ErrCodeAlreadyExists,
 			fmt.Sprintf("provider %q is already configured for this workspace", name),
@@ -1317,7 +1317,7 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 
 	var skipped []api.SkippedPresetAlias
 	if isPreset && len(req.Models) == 0 {
-		skipped = ws.FilterPresetAliases(name, scope, &spec, nil)
+		skipped = w.FilterPresetAliases(name, scope, &spec, nil)
 	}
 
 	if authType == warp.AuthTypeNone && apiKey == "" && authEnv == "" {
@@ -1349,14 +1349,14 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 		spec.Auth = auth
 	}
 
-	dir := providerManifestDir(ws.RootDir())
+	dir := providerManifestDir(w.RootDir())
 	if scope == "user" {
 		userDir, dirErr := xdg.SubConfigDir("agents", "providers")
 		if dirErr != nil {
 			return nil, fmt.Errorf("workspace: resolve user providers dir: %w", dirErr)
 		}
 		dir = userDir
-	} else if !fsutils.IsConfinedInsideDir(dir, ws.RootDir()) {
+	} else if !fsutils.IsConfinedInsideDir(dir, w.RootDir()) {
 		return nil, fmt.Errorf("workspace: providers directory escapes workspace")
 	}
 
@@ -1380,7 +1380,7 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 	if _, err := os.Lstat(path); err == nil {
 		return nil, errs.E(
 			errs.Conflict, api.ErrCodeAlreadyExists,
-			"provider manifest already exists: "+fsutils.PortablePath(path, ws.RootDir(), os.Getenv("HOME")),
+			"provider manifest already exists: "+fsutils.PortablePath(path, w.RootDir(), os.Getenv("HOME")),
 		)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("workspace: inspect manifest destination: %w", err)
@@ -1388,7 +1388,7 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 
 	var envPath string
 	if apiKey != "" {
-		envPath, err = providerEnvPath(scope, ws.RootDir())
+		envPath, err = providerEnvPath(scope, w.RootDir())
 		if err != nil {
 			return nil, err
 		}
@@ -1398,7 +1398,7 @@ func (ws *Workspace) PrepareProviderManifest(req api.CreateProviderRequest) (*Pl
 		Manifest:             manifest,
 		SkippedPresetAliases: skipped,
 		scope:                scope,
-		root:                 ws.RootDir(),
+		root:                 w.RootDir(),
 		path:                 path,
 		data:                 data,
 		envPath:              envPath,

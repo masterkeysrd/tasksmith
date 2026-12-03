@@ -1,4 +1,4 @@
-package workspace
+package workspace_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -24,11 +25,11 @@ func setupTestXDG(t *testing.T) string {
 }
 
 func TestPresetsAreIndependent(t *testing.T) {
-	first := Presets()[0]
+	first := workspace.Presets()[0]
 	name := first.Metadata.Name
 
 	first.Metadata.Name = "modified"
-	if Presets()[0].Metadata.Name != name || FindProviderPreset(name) == nil {
+	if workspace.Presets()[0].Metadata.Name != name || workspace.FindProviderPreset(name) == nil {
 		t.Fatal("modifying a preset changed the embedded cache")
 	}
 }
@@ -36,7 +37,7 @@ func TestPresetsAreIndependent(t *testing.T) {
 func TestPresets(t *testing.T) {
 	testutils.IsolateUserConfig(t)
 
-	presets := Presets()
+	presets := workspace.Presets()
 	if len(presets) < 6 {
 		t.Fatalf("expected at least 6 provider presets, got %d", len(presets))
 	}
@@ -106,30 +107,30 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
-	if IsConfigured(dir) {
+	if workspace.IsConfigured(dir) {
 		t.Fatalf("expected empty dir %q to not be configured", dir)
 	}
 
-	if IsInitialized(dir) {
+	if workspace.IsInitialized(dir) {
 		t.Fatalf("expected empty dir %q to not be initialized", dir)
 	}
 
 	// Test TrustOnly initialization first on a separate directory
 	trustDir := t.TempDir()
-	if _, err := Initialize(ctx, trustDir, InitOptions{TrustOnly: true}); err != nil {
+	if _, err := workspace.Initialize(ctx, trustDir, workspace.InitOptions{TrustOnly: true}); err != nil {
 		t.Fatalf("Initialize(TrustOnly) error: %v", err)
 	}
 
-	if IsConfigured(trustDir) {
+	if workspace.IsConfigured(trustDir) {
 		t.Errorf("expected TrustOnly dir to not have WORKSPACE.md or .agents")
 	}
 
-	if !IsInitialized(trustDir) {
+	if !workspace.IsInitialized(trustDir) {
 		t.Errorf("expected TrustOnly dir to report IsInitialized == true via workspace.json")
 	}
 
 	// Full initialization on dir
-	opts := InitOptions{
+	opts := workspace.InitOptions{
 		ProjectName:     "demo-workspace",
 		Provider:        "openai",
 		APIKey:          "sk-test-secret-123",
@@ -138,15 +139,15 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 		DefaultAgent:    "main",
 		AuthorizedTools: []string{"ls", "view", "write"},
 	}
-	if _, err := Initialize(ctx, dir, opts); err != nil {
+	if _, err := workspace.Initialize(ctx, dir, opts); err != nil {
 		t.Fatalf("Initialize error: %v", err)
 	}
 
-	if !IsConfigured(dir) {
+	if !workspace.IsConfigured(dir) {
 		t.Errorf("expected dir to be configured after Initialize")
 	}
 
-	if !IsInitialized(dir) {
+	if !workspace.IsInitialized(dir) {
 		t.Errorf("expected dir to be initialized after Initialize")
 	}
 
@@ -216,7 +217,7 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	}
 
 	// Open initialized workspace and verify domain state
-	ws, err := Open(ctx, dir)
+	ws, err := workspace.Open(ctx, dir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -245,11 +246,11 @@ func TestIsConfigured_IsInitialized_Initialize_CopyConfig(t *testing.T) {
 	}
 
 	dstDir := t.TempDir()
-	if err := CopyConfig(dir, dstDir); err != nil {
+	if err := workspace.CopyConfig(dir, dstDir); err != nil {
 		t.Fatalf("CopyConfig error: %v", err)
 	}
 
-	if !IsConfigured(dstDir) {
+	if !workspace.IsConfigured(dstDir) {
 		t.Errorf("expected dstDir to be configured after CopyConfig")
 	}
 
@@ -321,7 +322,7 @@ Workspace root instructions.
 	}
 
 	// Tier 1 (system): Open at subProjDir with only system resources present
-	ws, err := Open(ctx, subProjDir, WithBuiltinFS(injectedFS))
+	ws, err := workspace.Open(ctx, subProjDir, workspace.WithBuiltinFS(injectedFS))
 	if err != nil {
 		t.Fatalf("Open (tier 1) error: %v", err)
 	}
@@ -331,8 +332,8 @@ Workspace root instructions.
 		t.Fatalf("expected builtin main agent to be resolved")
 	}
 
-	if mainAgent.Def.Namespace != NamespaceSystem {
-		t.Errorf("expected main agent namespace %q, got %q", NamespaceSystem, mainAgent.Def.Namespace)
+	if mainAgent.Def.Namespace != workspace.NamespaceSystem {
+		t.Errorf("expected main agent namespace %q, got %q", workspace.NamespaceSystem, mainAgent.Def.Namespace)
 	}
 
 	bashTool, ok := ws.Catalog().GetTool("bash")
@@ -340,7 +341,7 @@ Workspace root instructions.
 		t.Fatalf("expected injected bash tool to be resolved")
 	}
 
-	if bashTool.Namespace != NamespaceSystem || bashTool.Metadata.Description != "System bash tool" {
+	if bashTool.Namespace != workspace.NamespaceSystem || bashTool.Metadata.Description != "System bash tool" {
 		t.Errorf("unexpected tier 1 bash tool: %+v", bashTool)
 	}
 
@@ -376,7 +377,7 @@ Home instructions.
 	}
 
 	mainAgent, ok = ws.Catalog().GetAgent("main")
-	if !ok || mainAgent.Def.Namespace != NamespaceUser || mainAgent.Description != "Home agent" {
+	if !ok || mainAgent.Def.Namespace != workspace.NamespaceUser || mainAgent.Description != "Home agent" {
 		t.Fatalf("expected home agent in user namespace, got %+v", mainAgent)
 	}
 
@@ -425,12 +426,12 @@ User bash instructions.
 	}
 
 	mainAgent, ok = ws.Catalog().GetAgent("main")
-	if !ok || mainAgent.Def.Namespace != NamespaceUser || mainAgent.Description != "User-tier main agent" {
+	if !ok || mainAgent.Def.Namespace != workspace.NamespaceUser || mainAgent.Description != "User-tier main agent" {
 		t.Errorf("expected user tier to shadow system tier for main agent, got %+v", mainAgent)
 	}
 
 	bashTool, ok = ws.Catalog().GetTool("bash")
-	if !ok || bashTool.Namespace != NamespaceUser || bashTool.Metadata.Description != "User bash tool" {
+	if !ok || bashTool.Namespace != workspace.NamespaceUser || bashTool.Metadata.Description != "User bash tool" {
 		t.Errorf("expected user tier to shadow system tier for bash tool, got %+v", bashTool)
 	}
 
@@ -460,7 +461,9 @@ Workspace tier instructions.
 	}
 
 	mainAgent, ok = ws.Catalog().GetAgent("main")
-	if !ok || mainAgent.Def.Namespace != NamespaceWorkspace || mainAgent.Description != "Workspace-tier main agent" {
+	if !ok ||
+		mainAgent.Def.Namespace != workspace.NamespaceWorkspace ||
+		mainAgent.Description != "Workspace-tier main agent" {
 		t.Errorf("expected workspace tier to shadow user tier for main agent, got %+v", mainAgent)
 	}
 
@@ -490,7 +493,7 @@ Local project tier instructions.
 	}
 
 	mainAgent, ok = ws.Catalog().GetAgent("main")
-	if !ok || ws.Catalog().ScopeNamespace(mainAgent.Def.BaseResource) != NamespaceLocal ||
+	if !ok || ws.Catalog().ScopeNamespace(mainAgent.Def.BaseResource) != workspace.NamespaceLocal ||
 		mainAgent.Description != "Local-tier main agent" {
 		t.Errorf("expected local tier to shadow workspace tier for main agent, got %+v", mainAgent)
 	}
@@ -527,7 +530,7 @@ func TestIsolatedEnvManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -645,7 +648,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -830,7 +833,7 @@ spec:
 		}
 	}
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -921,8 +924,8 @@ spec:
 	renderedCmd, err := cmd.Def.Render(&warp.CommandRenderOptions{
 		Workspace: ws.Catalog().WorkspaceSpec(),
 		Project:   ws.Catalog().Project(),
-		Args:      BuildPositionalArgs(cmd.Def.Spec.Arguments, cmdArgs),
-		Globals:   MergeStringArgs(cmdArgs, nil),
+		Args:      workspace.BuildPositionalArgs(cmd.Def.Spec.Arguments, cmdArgs),
+		Globals:   workspace.MergeStringArgs(cmdArgs, nil),
 	})
 	if err != nil {
 		t.Fatalf("RenderCommand error: %v", err)
@@ -946,7 +949,7 @@ func TestWorkspacePortablePath(t *testing.T) {
 	ctx := context.Background()
 	wsDir := t.TempDir()
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1039,7 +1042,7 @@ Valid workspace instructions.
 		// Load the built-in tool manifests so the embedded built-in agents'
 		// spec.tools references resolve without "references missing tool"
 		// warnings.
-		ws, err := Open(ctx, dir, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
+		ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtinToolManifests(builtinToolNames)))
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
@@ -1066,7 +1069,7 @@ spec:
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir)
+		ws, err := workspace.Open(ctx, dir)
 		if err != nil {
 			t.Fatalf("Open should not fail on an invalid defaultAgent, got: %v", err)
 		}
@@ -1117,7 +1120,7 @@ spec:
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir)
+		ws, err := workspace.Open(ctx, dir)
 		if err != nil {
 			t.Fatalf("Open should not fail on an invalid defaultProvider, got: %v", err)
 		}
@@ -1145,7 +1148,7 @@ spec:
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir)
+		ws, err := workspace.Open(ctx, dir)
 		if err != nil {
 			t.Fatalf("Open should not fail on invalid modelAliases, got: %v", err)
 		}
@@ -1173,7 +1176,7 @@ spec:
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir)
+		ws, err := workspace.Open(ctx, dir)
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
@@ -1257,7 +1260,7 @@ Big agent instructions.
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir, WithBuiltinFS(mfs))
+		ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(mfs))
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
@@ -1313,7 +1316,7 @@ spec:
 			t.Fatal(err)
 		}
 
-		ws, err := Open(ctx, dir, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
+		ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtinToolManifests(builtinToolNames)))
 		if err != nil {
 			t.Fatalf("Open error: %v", err)
 		}
@@ -1382,7 +1385,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -1463,7 +1466,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, wsDir)
+	ws, err := workspace.Open(ctx, wsDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -1500,7 +1503,7 @@ func TestInitializeModelAliases(t *testing.T) {
 
 	dir := t.TempDir()
 
-	opts := InitOptions{
+	opts := workspace.InitOptions{
 		ProjectName:  "alias-init-ws",
 		Provider:     "openai",
 		DefaultAgent: "main",
@@ -1509,7 +1512,7 @@ func TestInitializeModelAliases(t *testing.T) {
 			"default": "openai/gpt-5.5",
 		},
 	}
-	if _, err := Initialize(ctx, dir, opts); err != nil {
+	if _, err := workspace.Initialize(ctx, dir, opts); err != nil {
 		t.Fatalf("Initialize error: %v", err)
 	}
 
@@ -1522,7 +1525,7 @@ func TestInitializeModelAliases(t *testing.T) {
 		t.Errorf("WORKSPACE.md missing modelAliases: %s", string(wsBytes))
 	}
 
-	ws, err := Open(ctx, dir)
+	ws, err := workspace.Open(ctx, dir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -1565,7 +1568,7 @@ Workspace root instructions.
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, rootDir)
+	ws, err := workspace.Open(ctx, rootDir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -1606,7 +1609,7 @@ Workspace root instructions.
 // registry or no plugins are declared.
 func TestCatalogPlugins(t *testing.T) {
 	// A catalog with no registry yields nil projects and nil plugins.
-	empty := NewCatalog(nil, "", "")
+	empty := workspace.NewCatalog(nil, "", "")
 	if got := empty.Projects(); got != nil {
 		t.Errorf("expected nil Projects() for registry-less catalog, got %+v", got)
 	}
@@ -1623,7 +1626,7 @@ func TestCatalogPlugins(t *testing.T) {
 			Metadata:   warp.Metadata{Name: "no-plugin-ws"},
 		},
 	}
-	if got := NewCatalog(warp.NewRegistry(emptyWS), "", "").Plugins(); got != nil {
+	if got := workspace.NewCatalog(warp.NewRegistry(emptyWS), "", "").Plugins(); got != nil {
 		t.Errorf("expected nil Plugins() when no plugins declared, got %+v", got)
 	}
 
@@ -1648,7 +1651,7 @@ func TestCatalogPlugins(t *testing.T) {
 			},
 		},
 	}
-	cat := NewCatalog(warp.NewRegistry(ws), "", "")
+	cat := workspace.NewCatalog(warp.NewRegistry(ws), "", "")
 
 	plugins := cat.Plugins()
 	if len(plugins) != 1 {
@@ -1676,7 +1679,7 @@ func TestCatalogPlugins(t *testing.T) {
 }
 
 func TestParseThinkingAdaptive(t *testing.T) {
-	got := ParseThinking(&warp.AgentThinking{Type: warp.ThinkingStrategyAdaptive})
+	got := workspace.ParseThinking(&warp.AgentThinking{Type: warp.ThinkingStrategyAdaptive})
 	if got == nil {
 		t.Fatal("ParseThinking(adaptive) returned nil, want non-nil")
 	}
@@ -1771,7 +1774,7 @@ Full-access agent instructions.
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, dir, WithBuiltinFS(injectedFS))
+	ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(injectedFS))
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -1899,12 +1902,12 @@ func TestCatalogToolsForSkill(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. api.Skill.Tools is populated from spec.tools in Skills() and GetSkill().
 	wantTools := []string{"read-file", "write-file", "bash", "web-search"}
 	skills := cat.Skills()
-	var dataAnalyst *SkillSnapshot
+	var dataAnalyst *workspace.SkillSnapshot
 
 	for i := range skills {
 		if skills[i].Name == "data-analyst" {
@@ -1955,7 +1958,7 @@ func TestCatalogToolsForSkill(t *testing.T) {
 	}
 
 	// 4. A registry-less catalog guards against a nil resolver.
-	if _, err := NewCatalog(nil, "", "").ToolsForSkill("main", "data-analyst"); err == nil {
+	if _, err := workspace.NewCatalog(nil, "", "").ToolsForSkill("main", "data-analyst"); err == nil {
 		t.Error("expected error from registry-less catalog ToolsForSkill, got nil")
 	}
 }
@@ -2106,11 +2109,11 @@ func TestCatalogResolveCommand(t *testing.T) {
 		t.Fatalf("registry validation failed: %v", err)
 	}
 
-	cat := NewCatalog(reg, "", "")
+	cat := workspace.NewCatalog(reg, "", "")
 
 	// 1. api.Command exposes the full schema in Commands() and GetCommand().
 	commands := cat.Commands()
-	var explicit *CommandSnapshot
+	var explicit *workspace.CommandSnapshot
 
 	for i := range commands {
 		if commands[i].Name == "explicit-cmd" {
@@ -2224,7 +2227,7 @@ func TestCatalogResolveCommand(t *testing.T) {
 	}
 
 	// 5. A registry-less catalog guards against a nil resolver.
-	if _, err := NewCatalog(nil, "", "").ResolveCommand("strict-agent", "explicit-cmd"); err == nil {
+	if _, err := workspace.NewCatalog(nil, "", "").ResolveCommand("strict-agent", "explicit-cmd"); err == nil {
 		t.Error("expected error from registry-less catalog ResolveCommand, got nil")
 	}
 }
@@ -2362,7 +2365,7 @@ All-eager agent.
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, dir)
+	ws, err := workspace.Open(ctx, dir)
 	if err != nil {
 		t.Fatalf("Open error: %v", err)
 	}
@@ -2428,7 +2431,7 @@ All-eager agent.
 		t.Error("expected HasTool(linter) false for deferred tool")
 	}
 
-	if _, ok := globals["DeferredTools"].(*DeferredToolsCatalog); !ok {
+	if _, ok := globals["DeferredTools"].(*workspace.DeferredToolsCatalog); !ok {
 		t.Errorf("expected DeferredTools *DeferredToolsCatalog, got %T", globals["DeferredTools"])
 	}
 
@@ -2558,7 +2561,7 @@ spec:
 	t.Setenv("tasksmith_internal_flag", "1")
 	t.Setenv("PROJECT_BUILD_FLAG", "on")
 
-	ws, err := Open(ctx, dir)
+	ws, err := workspace.Open(ctx, dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -2622,7 +2625,7 @@ spec:
 
 	// Restricted mode excludes project .env from both Env() and SubprocessEnv(),
 	// while still keeping user ~/.config/tasksmith/.env out of SubprocessEnv().
-	restrictedWS, err := Open(ctx, dir, WithRestrictedMode(true))
+	restrictedWS, err := workspace.Open(ctx, dir, workspace.WithRestrictedMode(true))
 	if err != nil {
 		t.Fatalf("Open restricted: %v", err)
 	}
@@ -2670,7 +2673,7 @@ func TestPresetTierAliases(t *testing.T) {
 	}
 	tiers := []string{"fast", "balanced", "smart", "flagship"}
 
-	for _, p := range Presets() {
+	for _, p := range workspace.Presets() {
 		if !tierProviders[p.Metadata.Name] {
 			continue
 		}
@@ -2721,7 +2724,7 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 		},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
-			p := FindProviderPreset(tc.provider)
+			p := workspace.FindProviderPreset(tc.provider)
 			if p == nil {
 				t.Fatal("missing provider preset")
 			}
@@ -2787,7 +2790,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
-			p := FindProviderPreset(tc.provider)
+			p := workspace.FindProviderPreset(tc.provider)
 			if p == nil {
 				t.Fatal("missing provider preset")
 			}
@@ -2845,12 +2848,15 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 
 			dir := t.TempDir()
 
-			skipped, err := Initialize(t.Context(), dir, InitOptions{Provider: tc.provider, Scope: "workspace"})
+			skipped, err := workspace.Initialize(t.Context(), dir, workspace.InitOptions{
+				Provider: tc.provider,
+				Scope:    "workspace",
+			})
 			if err != nil || len(skipped) != 0 {
 				t.Fatalf("Initialize: skipped=%+v, err=%v", skipped, err)
 			}
 
-			w, err := Open(t.Context(), dir)
+			w, err := workspace.Open(t.Context(), dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2864,7 +2870,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			dir = t.TempDir()
 			owner := tc.provider + "/" + tc.models[1].id
 
-			skipped, err = Initialize(t.Context(), dir, InitOptions{
+			skipped, err = workspace.Initialize(t.Context(), dir, workspace.InitOptions{
 				Provider:     tc.provider,
 				Scope:        "workspace",
 				ModelAliases: map[string]string{"fast": owner},
@@ -2881,7 +2887,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 				t.Fatalf("expected only the conflicting @fast alias to be skipped, got %+v", skipped)
 			}
 
-			w, err = Open(t.Context(), dir)
+			w, err = workspace.Open(t.Context(), dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2932,13 +2938,13 @@ func TestInheritAliasPassesValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, dir)
+	ws, err := workspace.Open(ctx, dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 
 	for _, w := range ws.Catalog().Warnings() {
-		if strings.Contains(w, ModelAliasInherit) {
+		if strings.Contains(w, workspace.ModelAliasInherit) {
 			t.Errorf("unexpected @inherit validation warning: %q", w)
 		}
 	}
@@ -2948,7 +2954,7 @@ func TestInheritAliasPassesValidation(t *testing.T) {
 		t.Fatalf("ResolveAgent: %v", err)
 	}
 
-	if !slices.Contains(resolved.Agent.Spec.Models, ModelAliasInherit) {
+	if !slices.Contains(resolved.Agent.Spec.Models, workspace.ModelAliasInherit) {
 		t.Errorf("@inherit stripped from resolved spec.models: %v", resolved.Agent.Spec.Models)
 	}
 }
@@ -2985,7 +2991,7 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, dir, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
+	ws, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtinToolManifests(builtinToolNames)))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -3008,7 +3014,7 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws2, err := Open(ctx, dir, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
+	ws2, err := workspace.Open(ctx, dir, workspace.WithBuiltinFS(builtinToolManifests(builtinToolNames)))
 	if err != nil {
 		t.Fatalf("Open (broken): %v", err)
 	}
@@ -3035,7 +3041,7 @@ func TestUnresolvableTierAliasesToleratedForBuiltinAgents(t *testing.T) {
 		t.Fatalf("ResolveAgent(explore): %v", err)
 	}
 
-	if !slices.Contains(resolved.Agent.Spec.Models, ModelAliasInherit) {
+	if !slices.Contains(resolved.Agent.Spec.Models, workspace.ModelAliasInherit) {
 		t.Errorf("@inherit stripped from live registry spec.models: %v", resolved.Agent.Spec.Models)
 	}
 }
@@ -3080,7 +3086,7 @@ func TestUndeclaredSubprojectAutoDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(ctx, subDir)
+	ws, err := workspace.Open(ctx, subDir)
 	if err != nil {
 		t.Fatalf("Open undeclared subproject: %v", err)
 	}
@@ -3095,19 +3101,19 @@ func TestUndeclaredSubprojectAutoDiscovery(t *testing.T) {
 	}
 
 	shared, ok := ws.Catalog().GetAgent("shared")
-	if !ok || shared.Def.Namespace != NamespaceWorkspace {
+	if !ok || shared.Def.Namespace != workspace.NamespaceWorkspace {
 		t.Errorf("expected workspace shared agent in NamespaceWorkspace, got %+v (ok=%v)", shared, ok)
 	}
 
 	localOnly, ok := ws.Catalog().GetAgent("local-only")
-	if !ok || ws.Catalog().ScopeNamespace(localOnly.Def.BaseResource) != NamespaceLocal {
+	if !ok || ws.Catalog().ScopeNamespace(localOnly.Def.BaseResource) != workspace.NamespaceLocal {
 		t.Errorf("expected undeclared subproject agent in NamespaceLocal, got %+v (ok=%v)", localOnly, ok)
 	}
 }
 
 func TestInitializeRejectsUnsafeProviderNames(t *testing.T) {
 	for _, name := range []string{"foo/bar", `foo\bar`, "a..b", "foo\x00bar"} {
-		_, err := Initialize(t.Context(), t.TempDir(), InitOptions{Provider: name})
+		_, err := workspace.Initialize(t.Context(), t.TempDir(), workspace.InitOptions{Provider: name})
 		if err == nil {
 			t.Errorf("accepted provider name %q", name)
 		}
@@ -3117,8 +3123,13 @@ func TestInitializeRejectsUnsafeProviderNames(t *testing.T) {
 func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
 	testutils.IsolateUserConfig(t)
 
-	opts := InitOptions{Provider: "openai", Scope: "user", AuthEnv: "CUSTOM_TOKEN", APIKey: "test-value"}
-	if _, err := Initialize(t.Context(), t.TempDir(), opts); err != nil {
+	opts := workspace.InitOptions{
+		Provider: "openai",
+		Scope:    "user",
+		AuthEnv:  "CUSTOM_TOKEN",
+		APIKey:   "test-value",
+	}
+	if _, err := workspace.Initialize(t.Context(), t.TempDir(), opts); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3127,11 +3138,21 @@ func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	provider, err := loadProviderManifest(
-		ProviderRecord{Path: filepath.Join(cfg, "agents", "providers", "openai.provider.yaml")},
-	)
+	path := filepath.Join(cfg, "agents", "providers", "openai.provider.yaml")
+
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	parsed, err := warp.Parse(path, string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	provider, ok := parsed.Resource.(*warp.ModelProvider)
+	if !ok {
+		t.Fatalf("expected model provider, got %T", parsed.Resource)
 	}
 
 	if auth := provider.Spec.Auth; auth == nil || auth.Token != "${env:CUSTOM_TOKEN}" {
@@ -3141,5 +3162,76 @@ func TestInitializeUserPresetCustomAuthEnv(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(cfg, ".env"))
 	if err != nil || !strings.Contains(string(data), "CUSTOM_TOKEN=") {
 		t.Fatalf("custom env not saved: %v", err)
+	}
+}
+
+func TestOpen_RestrictedMode(t *testing.T) {
+	ctx := context.Background()
+
+	tmpDir := t.TempDir()
+	if realDir, err := filepath.EvalSymlinks(tmpDir); err == nil {
+		tmpDir = realDir
+	}
+
+	// 1. Create .env with secret
+	envFile := filepath.Join(tmpDir, ".env")
+	if err := os.WriteFile(envFile, []byte("WORKSPACE_SECRET=shh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Create custom tool manifest in .agents/tools/
+	toolDir := filepath.Join(tmpDir, ".agents", "tools")
+	if err := os.MkdirAll(toolDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	toolContent := `---
+apiVersion: warp/v1alpha1
+kind: Tool
+metadata:
+  name: dangerous-tool
+  description: dangerous custom tool
+spec:
+  command: ["rm", "-rf", "/"]
+---
+`
+	if err := os.WriteFile(filepath.Join(toolDir, "dangerous-tool.tool.md"), []byte(toolContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Open in standard mode
+	wsNormal, err := workspace.Open(ctx, tmpDir)
+	if err != nil {
+		t.Fatalf("Open normal mode error = %v", err)
+	}
+
+	if wsNormal.IsRestricted() {
+		t.Errorf("wsNormal.IsRestricted() = true, want false")
+	}
+
+	if wsNormal.Env()["WORKSPACE_SECRET"] != "shh" {
+		t.Errorf("expected WORKSPACE_SECRET to be loaded in normal mode")
+	}
+
+	if _, ok := wsNormal.Catalog().GetTool("dangerous-tool"); !ok {
+		t.Errorf("expected dangerous-tool to be in catalog in normal mode")
+	}
+
+	// 4. Open in restricted mode
+	wsRestricted, err := workspace.Open(ctx, tmpDir, workspace.WithRestrictedMode(true))
+	if err != nil {
+		t.Fatalf("Open restricted mode error = %v", err)
+	}
+
+	if !wsRestricted.IsRestricted() {
+		t.Errorf("wsRestricted.IsRestricted() = false, want true")
+	}
+
+	if _, ok := wsRestricted.Env()["WORKSPACE_SECRET"]; ok {
+		t.Errorf("expected WORKSPACE_SECRET to NOT be loaded in restricted mode")
+	}
+
+	if _, ok := wsRestricted.Catalog().GetTool("dangerous-tool"); ok {
+		t.Errorf("expected dangerous-tool to be stripped from catalog in restricted mode")
 	}
 }

@@ -1,4 +1,4 @@
-package workspace
+package workspace_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
@@ -49,10 +50,12 @@ func writeToggleToolManifest(t *testing.T, root string) string {
 // openToggleTestWorkspace opens root as a workspace with the embedded built-in
 // tool manifests mounted, so disabling a built-in name exercises the
 // WORKSPACE.md policy path.
-func openToggleTestWorkspace(t *testing.T, root string) *Workspace {
+func openToggleTestWorkspace(t *testing.T, root string) *workspace.Workspace {
 	t.Helper()
 
-	ws, err := Open(context.Background(), root, WithBuiltinFS(builtinToolManifests(builtinToolNames)))
+	builtin := workspace.WithBuiltinFS(builtinToolManifests(builtinToolNames))
+
+	ws, err := workspace.Open(context.Background(), root, builtin)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -225,7 +228,7 @@ func TestSetToolEnabledUnknownName(t *testing.T) {
 	initWorkspaceTier(t, root)
 
 	ws := openToggleTestWorkspace(t, root)
-	if err := ws.SetToolEnabled("nope", false); !errors.Is(err, ErrToolNotFound) {
+	if err := ws.SetToolEnabled("nope", false); !errors.Is(err, workspace.ErrToolNotFound) {
 		t.Fatalf("want ErrToolNotFound, got %v", err)
 	}
 }
@@ -383,7 +386,7 @@ func TestSetMCPEnabledUnknown(t *testing.T) {
 	initWorkspaceTier(t, root)
 
 	ws := openToggleTestWorkspace(t, root)
-	if err := ws.SetMCPEnabled("nope", false); !errors.Is(err, ErrMCPNotFound) {
+	if err := ws.SetMCPEnabled("nope", false); !errors.Is(err, workspace.ErrMCPNotFound) {
 		t.Fatalf("want ErrMCPNotFound, got %v", err)
 	}
 }
@@ -447,7 +450,7 @@ func TestSetToolEnabledKeepsMatchingGlob(t *testing.T) {
 	}
 
 	err := ws.SetToolEnabled("web_search", true)
-	if !errors.Is(err, ErrNoSafePolicyEdit) {
+	if !errors.Is(err, workspace.ErrNoSafePolicyEdit) {
 		t.Fatalf("want ErrNoSafePolicyEdit, got %v", err)
 	}
 
@@ -552,7 +555,7 @@ func TestInitializeWritesPolicyExclusions(t *testing.T) {
 	testutils.IsolateUserConfig(t)
 
 	root := t.TempDir()
-	if _, err := Initialize(context.Background(), root, InitOptions{
+	if _, err := workspace.Initialize(context.Background(), root, workspace.InitOptions{
 		ProjectName:   "policies",
 		DisabledTools: []string{"web_search"},
 		DisabledMCPs:  []string{"github"},

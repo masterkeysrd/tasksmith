@@ -1,4 +1,4 @@
-package workspace
+package workspace_test
 
 import (
 	"os"
@@ -9,12 +9,13 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
 func TestTrustStore_SaveAndLoad(t *testing.T) {
 	tmpDir := testutils.SetupXDG(t, "tasksmith-test")
 
-	store, err := LoadTrustStore()
+	store, err := workspace.LoadTrustStore()
 	if err != nil {
 		t.Fatalf("LoadTrustStore() error = %v", err)
 	}
@@ -32,11 +33,11 @@ func TestTrustStore_SaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := TrustFolder(testFolder, api.TrustScopeFolder); err != nil {
+	if err := workspace.TrustFolder(testFolder, api.TrustScopeFolder); err != nil {
 		t.Fatalf("TrustFolder error = %v", err)
 	}
 
-	trusted, fpChanged, err := IsTrusted(testFolder)
+	trusted, fpChanged, err := workspace.IsTrusted(testFolder)
 	if err != nil {
 		t.Fatalf("IsTrusted error = %v", err)
 	}
@@ -50,11 +51,11 @@ func TestTrustStore_SaveAndLoad(t *testing.T) {
 	}
 
 	// Revoke
-	if err := RevokeTrust(testFolder); err != nil {
+	if err := workspace.RevokeTrust(testFolder); err != nil {
 		t.Fatalf("RevokeTrust error = %v", err)
 	}
 
-	trusted, _, err = IsTrusted(testFolder)
+	trusted, _, err = workspace.IsTrusted(testFolder)
 	if err != nil {
 		t.Fatalf("IsTrusted after revoke error = %v", err)
 	}
@@ -68,7 +69,7 @@ func TestTrustRejectsNonRegularWorkspaceManifest(t *testing.T) {
 	testutils.SetupXDG(t, "trust-manifest")
 
 	dir := t.TempDir()
-	if err := TrustFolder(dir, api.TrustScopeFolder); err != nil {
+	if err := workspace.TrustFolder(dir, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,11 +77,11 @@ func TestTrustRejectsNonRegularWorkspaceManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if trusted, _, err := IsTrusted(dir); err == nil || trusted {
+	if trusted, _, err := workspace.IsTrusted(dir); err == nil || trusted {
 		t.Errorf("IsTrusted: trusted=%v err=%v, want false and an error", trusted, err)
 	}
 
-	if _, err := ScanExecutableConfig(dir); err == nil {
+	if _, err := workspace.ScanExecutableConfig(dir); err == nil {
 		t.Error("ScanExecutableConfig accepted a non-regular workspace manifest")
 	}
 }
@@ -100,7 +101,7 @@ func TestTrustTracksEffectiveExecutableSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := TrustFolder(child, api.TrustScopeFolder); err != nil {
+	if err := workspace.TrustFolder(child, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,13 +117,13 @@ func TestTrustTracksEffectiveExecutableSet(t *testing.T) {
 	checkChanged := func() {
 		t.Helper()
 
-		if trusted, changed, err := IsTrusted(child); err != nil || !trusted || !changed {
+		if trusted, changed, err := workspace.IsTrusted(child); err != nil || !trusted || !changed {
 			t.Fatalf("trust: %v changed: %v err: %v", trusted, changed, err)
 		}
 	}
 	checkChanged()
 
-	if err := TrustFolder(child, api.TrustScopeFolder); err != nil {
+	if err := workspace.TrustFolder(child, api.TrustScopeFolder); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,11 +136,11 @@ func TestTrustTracksEffectiveExecutableSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if trusted, _, err := IsTrusted(child); err == nil || trusted {
+	if trusted, _, err := workspace.IsTrusted(child); err == nil || trusted {
 		t.Fatal("incomplete scan accepted")
 	}
 
-	if err := TrustFolder(child, api.TrustScopeFolder); err == nil {
+	if err := workspace.TrustFolder(child, api.TrustScopeFolder); err == nil {
 		t.Fatal("incomplete baseline recorded")
 	}
 }
@@ -158,11 +159,11 @@ func TestTrustScopeParentAllowsChildExecutablesAndExactFolderPrecedence(t *testi
 		t.Fatal(err)
 	}
 
-	if err := TrustFolder(parent, api.TrustScopeParent); err != nil {
+	if err := workspace.TrustFolder(parent, api.TrustScopeParent); err != nil {
 		t.Fatalf("TrustFolder(parent): %v", err)
 	}
 
-	trusted, changed, err := IsTrusted(child)
+	trusted, changed, err := workspace.IsTrusted(child)
 	if err != nil || !trusted || changed {
 		t.Fatalf(
 			"child under trusted parent: got trusted=%v changed=%v err=%v, want true/false/nil",
@@ -177,17 +178,17 @@ func TestTrustScopeParentAllowsChildExecutablesAndExactFolderPrecedence(t *testi
 		t.Fatal(err)
 	}
 
-	trusted, changed, err = IsTrusted(child)
+	trusted, changed, err = workspace.IsTrusted(child)
 	if err != nil || !trusted || !changed {
 		t.Fatalf("after parent .env added: got trusted=%v changed=%v err=%v, want true/true/nil", trusted, changed, err)
 	}
 
 	// Explicitly trusting the child folder takes precedence over the earlier parent entry.
-	if err := TrustFolder(child, api.TrustScopeFolder); err != nil {
+	if err := workspace.TrustFolder(child, api.TrustScopeFolder); err != nil {
 		t.Fatalf("TrustFolder(child): %v", err)
 	}
 
-	trusted, changed, err = IsTrusted(child)
+	trusted, changed, err = workspace.IsTrusted(child)
 	if err != nil || !trusted || changed {
 		t.Fatalf(
 			"after explicit child trust: got trusted=%v changed=%v err=%v, want true/false/nil",
@@ -197,7 +198,7 @@ func TestTrustScopeParentAllowsChildExecutablesAndExactFolderPrecedence(t *testi
 		)
 	}
 
-	if err := TrustFolder(child, api.TrustScope("bogus")); err == nil {
+	if err := workspace.TrustFolder(child, api.TrustScope("bogus")); err == nil {
 		t.Fatal("expected TrustFolder to reject unknown trust scope")
 	}
 }
@@ -213,11 +214,11 @@ func TestTrustStore_ParentScope(t *testing.T) {
 	}
 
 	// Trust parent
-	if err := TrustFolder(parentDir, api.TrustScopeParent); err != nil {
+	if err := workspace.TrustFolder(parentDir, api.TrustScopeParent); err != nil {
 		t.Fatalf("TrustFolder(parent) error = %v", err)
 	}
 
-	trusted, _, err := IsTrusted(childDir)
+	trusted, _, err := workspace.IsTrusted(childDir)
 	if err != nil {
 		t.Fatalf("IsTrusted(childDir) error = %v", err)
 	}
@@ -228,7 +229,7 @@ func TestTrustStore_ParentScope(t *testing.T) {
 
 	outsideDir := filepath.Join(tmpDir, "other-repo")
 
-	trusted, _, err = IsTrusted(outsideDir)
+	trusted, _, err = workspace.IsTrusted(outsideDir)
 	if err != nil {
 		t.Fatalf("IsTrusted(outsideDir) error = %v", err)
 	}
@@ -241,7 +242,7 @@ func TestTrustStore_ParentScope(t *testing.T) {
 func TestScanExecutableConfigAndFingerprint(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	summary, err := ScanExecutableConfig(tmpDir)
+	summary, err := workspace.ScanExecutableConfig(tmpDir)
 	if err != nil {
 		t.Fatalf("ScanExecutableConfig error = %v", err)
 	}
@@ -257,7 +258,7 @@ func TestScanExecutableConfigAndFingerprint(t *testing.T) {
 	_ = os.MkdirAll(mcpsDir, 0o755)
 	_ = os.WriteFile(filepath.Join(mcpsDir, "gh.mcp.yaml"), []byte("name: gh\n"), 0o644)
 
-	summary, err = ScanExecutableConfig(tmpDir)
+	summary, err = workspace.ScanExecutableConfig(tmpDir)
 	if err != nil {
 		t.Fatalf("ScanExecutableConfig error = %v", err)
 	}
@@ -270,7 +271,7 @@ func TestScanExecutableConfigAndFingerprint(t *testing.T) {
 		t.Errorf("expected 1 MCP server, got %d", len(summary.MCPServers))
 	}
 
-	fp1, err := ComputeExecutableFingerprint(tmpDir)
+	fp1, err := workspace.ComputeExecutableFingerprint(tmpDir)
 	if err != nil {
 		t.Fatalf("ComputeExecutableFingerprint error = %v", err)
 	}
@@ -283,7 +284,7 @@ func TestScanExecutableConfigAndFingerprint(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	_ = os.WriteFile(filepath.Join(mcpsDir, "gh.mcp.yaml"), []byte("name: gh-modified\n"), 0o644)
 
-	fp2, err := ComputeExecutableFingerprint(tmpDir)
+	fp2, err := workspace.ComputeExecutableFingerprint(tmpDir)
 	if err != nil {
 		t.Fatalf("ComputeExecutableFingerprint 2 error = %v", err)
 	}
@@ -311,7 +312,7 @@ func TestScanExecutableConfigIncludesDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	summary, err := ScanExecutableConfig(tmpDir)
+	summary, err := workspace.ScanExecutableConfig(tmpDir)
 	if err != nil {
 		t.Fatalf("ScanExecutableConfig error = %v", err)
 	}
@@ -325,7 +326,7 @@ func TestScanExecutableConfigIncludesDecisions(t *testing.T) {
 		t.Errorf("expected HasExecutables true with a repo Decision override present")
 	}
 
-	fp1, err := ComputeExecutableFingerprint(tmpDir)
+	fp1, err := workspace.ComputeExecutableFingerprint(tmpDir)
 	if err != nil {
 		t.Fatalf("ComputeExecutableFingerprint error = %v", err)
 	}
@@ -342,7 +343,7 @@ func TestScanExecutableConfigIncludesDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fp2, err := ComputeExecutableFingerprint(tmpDir)
+	fp2, err := workspace.ComputeExecutableFingerprint(tmpDir)
 	if err != nil {
 		t.Fatalf("ComputeExecutableFingerprint 2 error = %v", err)
 	}

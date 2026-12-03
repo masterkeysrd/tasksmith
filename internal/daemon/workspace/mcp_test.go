@@ -1,4 +1,4 @@
-package workspace
+package workspace_test
 
 import (
 	"context"
@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
 // openMCPSandbox writes a workspace declaring one MCP server with a policy that
 // blocks delete_* tools, and opens it.
-func openMCPSandbox(t *testing.T, policies string) *Workspace {
+func openMCPSandbox(t *testing.T, policies string) *workspace.Workspace {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -51,7 +52,7 @@ spec:
 		t.Fatal(err)
 	}
 
-	ws, err := Open(context.Background(), dir)
+	ws, err := workspace.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

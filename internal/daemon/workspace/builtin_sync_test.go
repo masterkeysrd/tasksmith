@@ -1,96 +1,25 @@
-package workspace
+package workspace_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
-	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
 
-func TestBuiltinSync(t *testing.T) {
-	dir := t.TempDir()
-	source := fstest.MapFS{
-		"skills/demo/SKILL.md":    {Data: []byte("first")},
-		"skills/demo/scripts/run": {Data: []byte("script")},
-		"obsolete/old.md":         {Data: []byte("old")},
-	}
-
-	manifest, err := makeBuiltinManifest(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if manifest.Files["skills/demo/scripts/run"].Mode != 0755 {
-		t.Fatal("script mode")
-	}
-
-	if err := syncBuiltinDir(dir, source, manifest); err != nil {
-		t.Fatal(err)
-	}
-	manifestPath := filepath.Join(dir, ".manifest.json")
-
-	stamp := time.Unix(1000000000, 0)
-	if err := os.Chtimes(manifestPath, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := syncBuiltinDir(dir, source, manifest); err != nil {
-		t.Fatal(err)
-	}
-
-	info, err := os.Stat(manifestPath)
-	if err != nil || !info.ModTime().Equal(stamp) {
-		t.Fatalf("unchanged manifest was rewritten: %v", err)
-	}
-
-	file := filepath.Join(dir, "skills", "demo", "SKILL.md")
-	if err := os.WriteFile(file, []byte("other"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	delete(source, "obsolete/old.md")
-
-	next, err := makeBuiltinManifest(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := syncBuiltinDir(dir, source, next); err != nil {
-		t.Fatal(err)
-	}
-
-	data, err := os.ReadFile(file)
-	if err != nil || string(data) != "first" {
-		t.Fatalf("tampering not repaired: %q %v", data, err)
-	}
-
-	if _, err := os.Stat(filepath.Join(dir, "obsolete")); !os.IsNotExist(err) {
-		t.Fatalf("stale directory remains: %v", err)
-	}
-
-	if err := os.Chmod(file, 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := syncBuiltinDir(dir, source, next); err != nil {
-		t.Fatal(err)
-	}
-
-	info, err = os.Stat(file)
-	if err != nil || info.Mode().Perm() != 0644 {
-		t.Fatalf("mode not repaired: %v %v", info, err)
-	}
-}
-
 func TestBuiltinSyncRejectsStaleTraversal(t *testing.T) {
-	dir := t.TempDir()
+	setupTestXDG(t)
+
+	dir, err := workspace.EnsureBuiltinDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	outside := filepath.Join(filepath.Dir(dir), "outside-marker")
 	if err := os.WriteFile(outside, []byte("safe"), 0600); err != nil {
@@ -101,24 +30,13 @@ func TestBuiltinSyncRejectsStaleTraversal(t *testing.T) {
 			t.Errorf("remove marker: %v", err)
 		}
 	})
-	previous := builtinManifest{Version: 1, Files: map[string]builtinFile{"../outside-marker": {}}}
-
-	data, err := json.Marshal(previous)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := []byte(`{"version":1,"files":{"../outside-marker":{}}}`)
 
 	if err := os.WriteFile(filepath.Join(dir, ".manifest.json"), data, 0644); err != nil {
 		t.Fatal(err)
 	}
-	source := fstest.MapFS{"example": {Data: []byte("example")}}
 
-	manifest, err := makeBuiltinManifest(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := syncBuiltinDir(dir, source, manifest); err != nil {
+	if _, err := workspace.EnsureBuiltinDir(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,12 +48,12 @@ func TestBuiltinSyncRejectsStaleTraversal(t *testing.T) {
 func TestBuiltinDiscoveryIgnoresUntrackedAgent(t *testing.T) {
 	setupTestXDG(t)
 
-	dir, err := EnsureBuiltinDir()
+	dir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	data, err := builtinFS.ReadFile("builtin/agents/main.agent.md")
+	data, err := os.ReadFile("builtin/agents/main.agent.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +68,7 @@ func TestBuiltinDiscoveryIgnoresUntrackedAgent(t *testing.T) {
 	}
 
 	for _, restricted := range []bool{false, true} {
-		ws, err := Open(t.Context(), t.TempDir(), WithRestrictedMode(restricted))
+		ws, err := workspace.Open(t.Context(), t.TempDir(), workspace.WithRestrictedMode(restricted))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +82,7 @@ func TestBuiltinDiscoveryIgnoresUntrackedAgent(t *testing.T) {
 func TestBuiltinSkillDiscoveryAndFallback(t *testing.T) {
 	root := setupTestXDG(t)
 
-	ws, err := Open(context.Background(), t.TempDir())
+	ws, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +140,7 @@ func TestBuiltinSkillDiscoveryAndFallback(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	xdg.ClearCache()
 
-	fallback, err := Open(context.Background(), t.TempDir())
+	fallback, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +165,7 @@ func TestBuiltinSkillDiscoveryAndFallback(t *testing.T) {
 func TestBuiltinInitCommandResolves(t *testing.T) {
 	setupTestXDG(t)
 
-	ws, err := Open(context.Background(), t.TempDir())
+	ws, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +225,7 @@ func TestBuiltinInitCommandResolves(t *testing.T) {
 		t.Fatal("init command missing empty/config-only pre-flight guard")
 	}
 
-	builtinDir, err := EnsureBuiltinDir()
+	builtinDir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatalf("EnsureBuiltinDir: %v", err)
 	}
@@ -327,7 +245,7 @@ func TestBuiltinInitCommandResolves(t *testing.T) {
 func TestBuiltinReviewBundle(t *testing.T) {
 	setupTestXDG(t)
 
-	dir, err := EnsureBuiltinDir()
+	dir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +262,7 @@ func TestBuiltinReviewBundle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		embedded, err := builtinFS.ReadFile("builtin/" + file)
+		embedded, err := os.ReadFile("builtin/" + file)
 		if err != nil || string(mirrored) != string(embedded) {
 			t.Fatalf("mirror mismatch for %s: %v", file, err)
 		}
@@ -372,7 +290,7 @@ func TestBuiltinReviewBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ws, err := Open(t.Context(), wsDir)
+	ws, err := workspace.Open(t.Context(), wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +367,7 @@ func TestBuiltinGrillMeCommandResolves(t *testing.T) {
 	const name = "grill-me"
 	const path = "commands/grill-me.command.md"
 
-	builtinDir, err := EnsureBuiltinDir()
+	builtinDir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +377,7 @@ func TestBuiltinGrillMeCommandResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	embedded, err := builtinFS.ReadFile("builtin/" + path)
+	embedded, err := os.ReadFile("builtin/" + path)
 	if err != nil || string(mirrored) != string(embedded) {
 		t.Fatalf("mirrored command differs from embedded source: %v", err)
 	}
@@ -476,7 +394,7 @@ func TestBuiltinGrillMeCommandResolves(t *testing.T) {
 				xdg.ClearCache()
 			}
 
-			ws, err := Open(ctx, root)
+			ws, err := workspace.Open(ctx, root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -507,7 +425,7 @@ func TestBuiltinGrillMeCommandResolves(t *testing.T) {
 				t.Fatalf("tools = %v, want %v", cmd.Def.Spec.Tools, wantTools)
 			}
 
-			if !slices.ContainsFunc(cat.Commands(), func(c CommandSnapshot) bool { return c.Name == name }) {
+			if !slices.ContainsFunc(cat.Commands(), func(c workspace.CommandSnapshot) bool { return c.Name == name }) {
 				t.Fatalf("%s command not listed for client registration", name)
 			}
 
@@ -537,7 +455,7 @@ func TestBuiltinGrillMeCommandResolves(t *testing.T) {
 func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 	setupTestXDG(t)
 
-	ws, err := Open(context.Background(), t.TempDir())
+	ws, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +477,7 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 		}
 	}
 
-	builtinDir, err := EnsureBuiltinDir()
+	builtinDir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatalf("EnsureBuiltinDir: %v", err)
 	}
@@ -713,7 +631,7 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	xdg.ClearCache()
 
-	fallback, err := Open(context.Background(), t.TempDir())
+	fallback, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,12 +676,12 @@ func TestBuiltinSandboxPermissionReferences(t *testing.T) {
 func TestBuiltinPermissionReviewerDecisionSync(t *testing.T) {
 	setupTestXDG(t)
 
-	ws, err := Open(context.Background(), t.TempDir())
+	ws, err := workspace.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	snap, ok := ws.Catalog().GetDecision(PermissionReviewerDecisionName)
+	snap, ok := ws.Catalog().GetDecision(workspace.PermissionReviewerDecisionName)
 	if !ok {
 		t.Fatal("built-in permission-reviewer decision missing")
 	}
@@ -772,7 +690,7 @@ func TestBuiltinPermissionReviewerDecisionSync(t *testing.T) {
 		t.Fatalf("permission-reviewer scope = %q, want system", snap.Scope)
 	}
 
-	builtinDir, err := EnsureBuiltinDir()
+	builtinDir, err := workspace.EnsureBuiltinDir()
 	if err != nil {
 		t.Fatalf("EnsureBuiltinDir: %v", err)
 	}
@@ -862,12 +780,12 @@ stricter repo rubric
 		t.Fatal(err)
 	}
 
-	ws2, err := Open(context.Background(), wsDir)
+	ws2, err := workspace.Open(context.Background(), wsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	snap2, ok := ws2.Catalog().GetDecision(PermissionReviewerDecisionName)
+	snap2, ok := ws2.Catalog().GetDecision(workspace.PermissionReviewerDecisionName)
 	if !ok {
 		t.Fatal("workspace decision override missing")
 	}
