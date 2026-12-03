@@ -1,4 +1,4 @@
-package acp
+package acp_test
 
 import (
 	"bytes"
@@ -21,6 +21,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
+	"github.com/masterkeysrd/tasksmith/internal/acp"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -31,6 +32,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 type editor struct {
 	sdk.Client
+	commands   chan struct{}
 	childScope sdk.SessionId
 	choices    chan sdk.PermissionOptionId
 	forms      chan sdk.CreateElicitationRequest
@@ -55,7 +57,11 @@ func (e editor) CreateElicitation(
 	}
 }
 
-func (e editor) SessionUpdate(context.Context, sdk.SessionNotification) error {
+func (e editor) SessionUpdate(_ context.Context, n sdk.SessionNotification) error {
+	if e.commands != nil && n.Update.AvailableCommandsUpdate != nil {
+		e.commands <- struct{}{}
+	}
+
 	return nil
 }
 
@@ -292,7 +298,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, c, in, io.MultiWriter(&frames, recv))
+		done <- acp.Serve(ctx, c, in, io.MultiWriter(&frames, recv))
 	}()
 
 	ed := editor{
@@ -828,7 +834,6 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 }
 
 func TestListPagesAndMissingSessions(t *testing.T) {
-	ws := t.TempDir()
 	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	sessions := make([]api.Session, 51)
@@ -842,21 +847,12 @@ func TestListPagesAndMissingSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := client.New("test", client.WithCWD(ws), client.WithHTTPClient(&http.Client{
-		Transport: transport(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Path == "/v1/sessions" {
-				return jsonResponse(200, string(body)), nil
-			}
-
-			return jsonResponse(404, `{"message":"missing"}`), nil
-		}),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	a := &agent{base: c}
-	ctx := t.Context()
+	f := newFixture(t, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) })
+	})
+	a := f.peer
+	ws := f.cwd
+	ctx := f.ctx
 
 	first, err := a.ListSessions(ctx, sdk.ListSessionsRequest{})
 	if err != nil || len(first.Sessions) != 50 || first.NextCursor == nil ||
@@ -882,26 +878,41 @@ func TestListPagesAndMissingSessions(t *testing.T) {
 	_, err = a.Initialize(ctx, sdk.InitializeRequest{})
 	assertRPCCode(t, err, -32602)
 	_, err = a.LoadSession(ctx, sdk.LoadSessionRequest{
-		SessionId: "missing",
-		Cwd:       ws,
+		SessionId:  "missing",
+		McpServers: []sdk.McpServer{},
+		Cwd:        ws,
 	})
 	assertRPCCode(t, err, -32002)
 	_, err = a.ResumeSession(ctx, sdk.ResumeSessionRequest{
-		SessionId: "missing",
-		Cwd:       ws,
+		SessionId:  "missing",
+		McpServers: []sdk.McpServer{},
+		Cwd:        ws,
 	})
 	assertRPCCode(t, err, -32002)
 	_, err = a.DeleteSession(ctx, sdk.DeleteSessionRequest{SessionId: "missing"})
 	assertRPCCode(t, err, -32002)
-	assertRPCCode(t, a.Cancel(ctx, sdk.CancelNotification{SessionId: "missing"}), -32002)
+
+	if err := a.Cancel(ctx, sdk.CancelNotification{SessionId: "missing"}); err != nil {
+		t.Fatal(err)
+	}
+	f.open(sdk.ClientCapabilities{})
+	s, done := f.start()
+	f.finish(s, done)
+
+	select {
+	case path := <-f.cancelled:
+		t.Fatalf("unexpected daemon cancel %s", path)
+	default:
+	}
 	_, err = a.SetSessionMode(ctx, sdk.SetSessionModeRequest{
 		SessionId: "missing",
 		ModeId:    "ask",
 	})
 	assertRPCCode(t, err, -32002)
 	_, err = a.ResumeSession(ctx, sdk.ResumeSessionRequest{
-		SessionId: "missing",
-		Cwd:       "relative",
+		SessionId:  "missing",
+		McpServers: []sdk.McpServer{},
+		Cwd:        "relative",
 	})
 	assertRPCCode(t, err, -32602)
 	_, err = a.ResumeSession(ctx, sdk.ResumeSessionRequest{
@@ -1071,399 +1082,6 @@ func testForms(
 	}
 }
 
-func jsonResponse(status int, data string) *http.Response {
-	return &http.Response{
-		StatusCode: status,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(data)),
-	}
-}
-
-func TestChildTerminalReason(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		event  api.EventPayload
-		reason string
-	}{
-		{
-			"failed",
-			api.ErrorEvent{Error: "provider failed"},
-			"error",
-		},
-		{
-			"interrupted",
-			api.EntryAddedEvent{
-				Entry: api.TimelineEntry{Kind: api.TimelineKindInterrupted},
-			},
-			"cancelled",
-		},
-		{
-			"finished",
-			api.CompletedEvent{},
-			"end_turn",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			child := newTranslation(t.TempDir())
-			child.childID = "child"
-
-			first := child.finish(tc.event)
-			if first == nil || child.finish(api.CompletedEvent{}) != nil {
-				t.Fatal("missing or overwritten terminal state")
-			}
-
-			idle := child.announcement(&api.Session{
-				ID:     "child",
-				Status: api.StatusIdle,
-			})
-			for _, update := range []sdk.SessionUpdate{
-				*first,
-				idle,
-			} {
-				data, err := json.Marshal(update)
-				if err != nil || !strings.Contains(string(data), `"stopReason":"`+tc.reason+`"`) {
-					t.Fatalf("terminal update: %s, %v", data, err)
-				}
-			}
-		})
-	}
-}
-
-func TestModeChangeReplay(t *testing.T) {
-	tr := newTranslation(t.TempDir())
-
-	e := api.TimelineEntry{
-		Mode: &api.ModeChange{
-			From: "ask",
-			To:   "plan",
-		},
-	}
-	if got := tr.entry(e, true); len(got) != 0 {
-		t.Fatalf("replayed mode change: %+v", got)
-	}
-
-	if got := tr.entry(e, false); len(got) != 1 || got[0].CurrentModeUpdate.CurrentModeId != "plan" {
-		t.Fatalf("missing live mode change: %+v", got)
-	}
-}
-
-func TestRecoverMixedInteractions(t *testing.T) {
-	c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
-		Transport: transport(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Path == "/v1/sessions/s/timeline" {
-				return jsonResponse(200, `[]`), nil
-			}
-
-			return jsonResponse(200, `{"id":"s","status":"idle",`+
-				`"pending_permissions":[{"id":"permission"}],"pending_questions":[{"id":"question"}],`+
-				`"pending_plan_reviews":[{"id":"plan"}]}`), nil
-		}),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s := turnStream{
-		client:   c,
-		id:       "s",
-		children: make(map[string]*translation),
-	}
-	want := []api.EventType{
-		api.EventPermissionRequested,
-		api.EventQuestionRequested,
-		api.EventPlanReviewRequested,
-	}
-	for stop := 0; stop <= len(want); stop++ {
-		var got []api.EventType
-
-		err, stopped := s.recover(t.Context(), func(e api.Event, err error) bool {
-			if err != nil {
-				t.Fatal(err)
-			}
-			got = append(got, e.Type)
-
-			return len(got) != stop
-		})
-		if err != nil {
-			t.Fatalf("stop=%d: err=%v", stop, err)
-		}
-
-		n := stop
-		if n == 0 {
-			n = len(want)
-		}
-
-		if stopped != (stop != 0) || !slices.Equal(got, want[:n]) {
-			t.Fatalf("stop=%d: got %v, stopped=%t", stop, got, stopped)
-		}
-	}
-}
-
-func TestRecoverActiveDelegatedChild(t *testing.T) {
-	var subscribed atomic.Int32
-
-	c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
-		Transport: transport(func(r *http.Request) (*http.Response, error) {
-			switch r.URL.Path {
-			case "/v1/sessions/s/timeline":
-				return jsonResponse(200, `[]`), nil
-			case "/v1/sessions/s":
-				return jsonResponse(200, `{"id":"s","status":"idle","subagents":[`+
-					`{"id":"child","parent_id":"s","status":"running","command_delegated":true}]}`), nil
-			case "/v1/sessions/child":
-				return jsonResponse(200, `{"id":"child","parent_id":"s","status":"waiting_permission",`+
-					`"pending_permissions":[{"id":"child-perm"}]}`), nil
-			case "/v1/events/subscribe":
-				subscribed.Add(1)
-				return jsonResponse(200, `{}`), nil
-			default:
-				return jsonResponse(404, `{}`), nil
-			}
-		}),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s := turnStream{
-		client:     c,
-		id:         "s",
-		subscriber: "sub-1",
-		children:   make(map[string]*translation),
-	}
-
-	var got []api.EventType
-
-	err, stopped := s.recover(t.Context(), func(e api.Event, err error) bool {
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, e.Type)
-
-		return true
-	})
-	if err != nil || stopped {
-		t.Fatalf("recover = (%v, %t), want (nil, false)", err, stopped)
-	}
-
-	if subscribed.Load() != 1 {
-		t.Fatalf("child subscriptions = %d, want 1", subscribed.Load())
-	}
-
-	want := []api.EventType{
-		api.EventSessionUpdated,
-		api.EventPermissionRequested,
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("events = %v, want %v", got, want)
-	}
-
-	if s.children[api.SessionStreamTopic("child")] == nil {
-		t.Fatal("child topic was not tracked after recovery")
-	}
-}
-
-func TestChildSubscriptionRecovery(t *testing.T) {
-	for _, code := range []int{
-		404,
-		409,
-	} {
-		t.Run(fmt.Sprint(code), func(t *testing.T) {
-			const cursor = "00000000-0000-7000-8000-000000000001"
-			const created = `data: {"id":"` + cursor + `","type":"session_created",` +
-				`"payload":{"session":{"id":"child","parent_id":"s"}}}` + "\n\n"
-			const done = `data: {"type":"completed","payload":{"session_id":"s"}}` + "\n\n"
-			var connections, subscriptions, sends atomic.Int32
-			hc := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/v1/events":
-					body := done
-					if connections.Add(1) == 1 {
-						body = created + done
-					} else if !strings.Contains(r.URL.RawQuery, api.SessionStreamTopic("child")) {
-						t.Error("reconnect lost child topic")
-					}
-					resp := jsonResponse(200, body)
-					resp.Header.Set(api.HeaderSubscriberID, "subscriber")
-
-					return resp, nil
-				case "/v1/sessions/s/send":
-					sends.Add(1)
-					return jsonResponse(200, ""), nil
-				case "/v1/events/subscribe":
-					var req api.SubscriptionRequest
-					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-						return nil, err
-					}
-
-					if subscriptions.Add(1) == 1 {
-						if req.Since != cursor {
-							t.Errorf("wrong subscription cursor %q", req.Since)
-						}
-
-						if code == 409 {
-							return jsonResponse(409, `{"code":"need_sync"}`), nil
-						}
-
-						return jsonResponse(404, `{"message":"subscriber not found"}`), nil
-					}
-
-					if req.Since != "" || code != 409 {
-						t.Error("unexpected subscription retry")
-					}
-
-					return jsonResponse(200, `{}`), nil
-				case "/v1/sessions/child":
-					return jsonResponse(200, `{"id":"child","pending_questions":[{"id":"q"}]}`), nil
-				}
-
-				return nil, fmt.Errorf("unexpected request %s", r.URL)
-			})}
-
-			c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(hc))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			s := turnStream{
-				client: c,
-				id:     "s",
-			}
-			var pending, finished bool
-
-			for e, err := range s.events(t.Context()) {
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if e.Type == api.EventQuestionRequested && e.Topic == api.SessionStreamTopic("child") {
-					pending = true
-				}
-
-				if e.Type == api.EventCompleted {
-					finished = true
-					break
-				}
-			}
-
-			if !pending || !finished || sends.Load() != 1 {
-				t.Fatalf("pending=%t finished=%t sends=%d", pending, finished, sends.Load())
-			}
-		})
-	}
-}
-
-func TestStreamReconnect(t *testing.T) {
-	for _, stale := range []bool{
-		false,
-		true,
-	} {
-		t.Run(fmt.Sprint("stale=", stale), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-
-			var connections, sends atomic.Int32
-			var request api.SendRequest
-			const cursor = "00000000-0000-7000-8000-000000000001"
-
-			c, err := client.New("test", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
-				Transport: transport(func(r *http.Request) (*http.Response, error) {
-					switch r.URL.Path {
-					case "/v1/events":
-						n := connections.Add(1)
-						since := r.URL.Query().Get("since")
-
-						switch n {
-						case 1:
-							if since != "" {
-								t.Error("expected live subscription")
-							}
-
-							return jsonResponse(
-								200,
-								`data: {"id":"`+cursor+`","type":"chunk","payload":{"chunk":{"content":[]}}}`+"\n\n",
-							), nil
-						case 2:
-							if since != cursor {
-								t.Errorf("reconnect cursor %q", since)
-							}
-
-							if stale {
-								return jsonResponse(409, `{"code":"need_sync","error":"stale"}`), nil
-							}
-
-							return jsonResponse(
-								200,
-								`data: {"type":"completed","payload":{"session_id":"s"}}`+"\n\n",
-							), nil
-						case 3:
-							if since != "" {
-								t.Error("snapshot subscription reused stale cursor")
-							}
-
-							return jsonResponse(200, ""), nil
-						}
-					case "/v1/sessions/s/send":
-						if connections.Load() != 1 {
-							t.Errorf("send before ready")
-						}
-						sends.Add(1)
-
-						if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-							return nil, err
-						}
-
-						return jsonResponse(200, ""), nil
-					case "/v1/sessions/s":
-						return jsonResponse(200, `{"id":"s","status":"idle"}`), nil
-					case "/v1/sessions/s/timeline":
-						return jsonResponse(
-							200,
-							`[{"id":"past","message":{"id":"old","role":"assistant"}},`+
-								`{"id":"anchor","message":{"role":"user","id":"`+request.ID+
-								`"}},{"id":"missing","message":{"role":"assistant","id":"final"}}]`,
-						), nil
-					}
-
-					return nil, fmt.Errorf("unexpected %s", r.URL)
-				}),
-			}))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			s := turnStream{
-				client:  c,
-				id:      "s",
-				request: api.SendRequest{Content: "input"},
-			}
-			completed, recovered := false, false
-
-			for e, err := range s.events(ctx) {
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if p, ok := e.Payload.(api.EntryAddedEvent); ok {
-					if p.Entry.ID != "missing" {
-						t.Fatal(p.Entry.ID)
-					}
-					recovered = true
-				}
-
-				if e.Type == api.EventCompleted {
-					completed = true
-					break
-				}
-			}
-
-			if !completed || recovered != stale || sends.Load() != 1 {
-				t.Fatalf("completed=%t recovered=%t sends=%d", completed, recovered, sends.Load())
-			}
-		})
-	}
-}
-
 type failUpdates struct {
 	io.Writer
 	once             sync.Once
@@ -1506,36 +1124,47 @@ func TestTurnCleanup(t *testing.T) {
 			cancelled := make(chan struct{}, 2)
 			var connected atomic.Bool
 
-			rd, feed := io.Pipe()
-			defer func() {
-				_ = feed.Close()
-				_ = rd.Close()
-			}()
+			feed := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/sessions":
+					_, _ = fmt.Fprint(w, `{"id":"s","config":{"model":"one"}}`)
+				case "/v1/models", "/v1/commands", "/v1/agents":
+					_, _ = fmt.Fprint(w, "[]")
+				case "/v1/events":
+					connected.Store(true)
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.(http.Flusher).Flush()
 
-			c, err := client.New("test", client.WithHTTPClient(&http.Client{
-				Transport: transport(func(r *http.Request) (*http.Response, error) {
-					switch r.URL.Path {
-					case "/v1/sessions":
-						return jsonResponse(200, `{"id":"s","config":{"model":"one"}}`), nil
-					case "/v1/models", "/v1/commands", "/v1/agents":
-						return jsonResponse(200, "[]"), nil
-					case "/v1/events":
-						connected.Store(true)
-						resp := jsonResponse(200, "")
-						resp.Body = rd
-						context.AfterFunc(r.Context(), func() {
-							_ = rd.Close()
-						})
+					select {
+					case data := <-feed:
+						_, _ = fmt.Fprint(w, data)
+						w.(http.Flusher).Flush()
+						<-r.Context().Done()
+					case <-r.Context().Done():
+					}
+				case "/v1/sessions/s/send":
+					if !connected.Load() {
+						t.Error("send before subscription")
+					}
+					close(sent)
+				case "/v1/sessions/s/cancel":
+					cancelled <- struct{}{}
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
 
-						return resp, nil
-					case "/v1/sessions/s/send":
-						if !connected.Load() {
-							t.Error("send before subscription")
-						}
-						close(sent)
+			u, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-						return jsonResponse(200, ""), nil
-					case "/v1/sessions/s/cancel":
+			c, err := client.New(
+				"test",
+				client.WithHTTPClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/v1/sessions/s/cancel" {
 						if r.Context().Err() != nil {
 							t.Error("cleanup context expired")
 						}
@@ -1543,14 +1172,12 @@ func TestTurnCleanup(t *testing.T) {
 						if _, ok := r.Context().Deadline(); !ok {
 							t.Error("unbounded cleanup")
 						}
-						cancelled <- struct{}{}
-
-						return jsonResponse(200, ""), nil
 					}
+					r.URL.Host = u.Host
 
-					return nil, fmt.Errorf("unexpected %s", r.URL.Path)
-				}),
-			}))
+					return server.Client().Transport.RoundTrip(r)
+				})}),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1569,7 +1196,7 @@ func TestTurnCleanup(t *testing.T) {
 
 			done := make(chan error, 1)
 			go func() {
-				done <- Serve(running, c, in, wire)
+				done <- acp.Serve(running, c, in, wire)
 			}()
 
 			ed := editor{choices: make(chan sdk.PermissionOptionId, 1)}
@@ -1609,26 +1236,16 @@ func TestTurnCleanup(t *testing.T) {
 				stopPrompt()
 			case "permission":
 				ed.choices <- ""
-				_, err = fmt.Fprint(
-					feed,
-					`data: {"type":"permission_requested","payload":{"session_id":"s",`+
-						`"permissions":[{"id":"req","tool_name":"edit","tool_call_id":"call"}]}}`+"\n\n",
-				)
+				feed <- `data: {"type":"permission_requested","payload":{"session_id":"s",` +
+					`"permissions":[{"id":"req","tool_name":"edit","tool_call_id":"call"}]}}` + "\n\n"
 			case "notify", "blocked":
 				if cause == "blocked" {
 					wire.blocked = make(chan struct{})
 					wire.release = make(chan struct{})
 				}
 				wire.fail.Store(true)
-				_, err = fmt.Fprint(
-					feed,
-					`data: {"type":"chunk","payload":{"session_id":"s",`+
-						`"chunk":{"content":[{"type":"text","text":"hello"}]}}}`+"\n\n",
-				)
-			}
-
-			if err != nil {
-				t.Fatal(err)
+				feed <- `data: {"type":"chunk","payload":{"session_id":"s",` +
+					`"chunk":{"content":[{"type":"text","text":"hello"}]}}}` + "\n\n"
 			}
 
 			if cause == "blocked" {
@@ -1674,246 +1291,1034 @@ func TestTurnCleanup(t *testing.T) {
 	}
 }
 
-func TestStreamBuffersDuringReview(t *testing.T) {
-	c, err := client.New(
-		"test",
-		client.WithHTTPClient(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			resp := jsonResponse(http.StatusOK, strings.Repeat("data: {\"type\":\"completed\",\"payload\":{}}\n\n", 3))
-			resp.Header = http.Header{}
-			resp.Header.Set(api.HeaderSubscriberID, "sub")
-			resp.Header.Set("Content-Type", "text/event-stream")
-
-			return resp, nil
-		})}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch := subscribe(t.Context(), c, "", []string{api.SessionStreamTopic("s")})
-	deadline := time.Now().Add(time.Second)
-	for len(ch) < 4 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-
-	if len(ch) < 4 {
-		t.Fatalf("only %d items buffered before consumer resumed", len(ch))
-	}
+type frames struct {
+	sync.Mutex
+	bytes.Buffer
 }
 
-func TestPromptCommandsAndMentions(t *testing.T) {
-	prompt := func(text string) api.SendRequest {
-		t.Helper()
+func (f *frames) Write(p []byte) (int, error) {
+	f.Lock()
+	defer f.Unlock()
 
-		req, err := promptInput(t.Context(), nil, sdk.PromptRequest{
-			Prompt: []sdk.ContentBlock{sdk.TextBlock(text)},
-		})
-		if err != nil {
+	return f.Buffer.Write(p)
+}
+
+func (f *frames) updates(t *testing.T) []sdk.SessionNotification {
+	t.Helper()
+	f.Lock()
+	defer f.Unlock()
+	var out []sdk.SessionNotification
+
+	for line := range strings.SplitSeq(strings.TrimSpace(f.String()), "\n") {
+		if line == "" {
+			continue
+		}
+
+		var msg struct {
+			Method string
+			Params json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
 			t.Fatal(err)
 		}
 
-		return req
+		if msg.Method == sdk.ClientMethodSessionUpdate {
+			var n sdk.SessionNotification
+			if err := json.Unmarshal(msg.Params, &n); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, n)
+		}
 	}
+	f.Reset()
 
-	if req := prompt("!pwd"); req.Command != "pwd" || req.Content != "" {
-		t.Fatal(req)
-	}
+	return out
+}
 
-	req := prompt("@file:test.go#L2 @rule:style @skill:review @mcp:docs:index")
-	if len(req.Attachments) != 4 || req.Attachments[0].StartLine != 2 {
-		t.Fatal(req.Attachments)
-	}
+type stream struct {
+	query  url.Values
+	events chan api.Event
+	done   chan struct{}
+}
 
-	if got := thoughtValue(&api.ThinkingSetting{Type: "budget_tokens", Budget: 128}); got != "budget:128" {
-		t.Fatal(got)
-	}
+type daemonSend struct {
+	session string
+	api.SendRequest
+}
 
-	updates := newTranslation("").entry(api.TimelineEntry{
-		Kind: api.TimelineKindCommand,
-		Command: &api.CommandRecord{
-			Command: "pwd",
-			Output:  "project",
-		},
-	}, true)
-	if len(updates) != 2 || updates[0].UserMessageChunk == nil || updates[1].AgentMessageChunk == nil {
-		t.Fatal(updates)
+type fixture struct {
+	t         *testing.T
+	ctx       context.Context
+	cwd       string
+	peer      *sdk.ClientSideConnection
+	editor    editor
+	wire      frames
+	streams   chan stream
+	sends     chan daemonSend
+	cancelled chan string
+}
+
+func receive[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
+	t.Helper()
+
+	select {
+	case v := <-ch:
+		return v
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		var zero T
+
+		return zero
 	}
 }
 
-func TestPromptResourcesAndMedia(t *testing.T) {
-	fail := false
-
-	c, err := client.New("test.sock", client.WithCWD(t.TempDir()), client.WithHTTPClient(&http.Client{
-		Transport: transport(func(r *http.Request) (*http.Response, error) {
-			if fail {
-				return nil, errors.New("media unavailable")
-			}
-
-			data, err := io.ReadAll(r.Body)
-			if r.Header.Get("Content-Type") == "audio/wav" && string(data) == "audio" {
-				return jsonResponse(200, `{"sha256":"audio-hash","mime_type":"audio/wav"}`), nil
-			}
-
-			if err != nil ||
-				string(data) != "img" ||
-				r.Header.Get("Content-Type") != "image/png" ||
-				r.URL.Path != "/v1/sessions/s/media" {
-				t.Fatalf("upload: %s %v", data, err)
-			}
-
-			return &http.Response{
-				StatusCode: 200,
-				Body:       io.NopCloser(strings.NewReader(`{"sha256":"image-hash","mime_type":"image/png"}`)),
-			}, nil
-		}),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r := sdk.PromptRequest{
-		SessionId: "s",
-		Prompt: []sdk.ContentBlock{
-			sdk.TextBlock("Inspect"),
-			sdk.ResourceLinkBlock("notes", "test:notes"),
-			sdk.ResourceBlock(sdk.EmbeddedResourceResource{
-				TextResourceContents: &sdk.TextResourceContents{
-					Uri:  "test:context",
-					Text: "contents",
-				},
-			}),
-			sdk.ImageBlock("aW1n", "image/png"),
-			sdk.AudioBlock("YXVkaW8=", "audio/wav"),
+func newFixture(t *testing.T, setup func(*http.ServeMux)) *fixture {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	t.Cleanup(cancel)
+	f := &fixture{
+		t:         t,
+		ctx:       ctx,
+		cwd:       t.TempDir(),
+		streams:   make(chan stream, 8),
+		sends:     make(chan daemonSend, 16),
+		cancelled: make(chan string, 8),
+		editor: editor{
+			commands:   make(chan struct{}, 8),
+			choices:    make(chan sdk.PermissionOptionId, 4),
+			forms:      make(chan sdk.CreateElicitationRequest, 4),
+			responses:  make(chan sdk.CreateElicitationResponse, 4),
+			childScope: "child",
 		},
 	}
 
-	req, err := promptInput(t.Context(), c, r)
-	if err != nil ||
-		len(req.Attachments) != 2 ||
-		req.Attachments[1].Target != "audio-hash" ||
-		req.Attachments[0].Target != "image-hash" ||
-		req.Content != "Inspect\nnotes: test:notes\ntest:context\ncontents\n[Image #1]\n[Audio #2]" {
-		t.Fatalf("input: %+v %v", req, err)
+	mux := http.NewServeMux()
+	if setup != nil {
+		setup(mux)
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/sessions", "/v1/sessions/s":
+			_, _ = fmt.Fprint(w, `{"id":"s","status":"idle","config":{"model":"one"}}`)
+		case "/v1/models", "/v1/commands", "/v1/agents", "/v1/sessions/s/timeline":
+			_, _ = fmt.Fprint(w, "[]")
+		case "/v1/events/subscribe":
+			_, _ = fmt.Fprint(w, "{}")
+		case "/v1/sessions/s/send", "/v1/sessions/child/send":
+			var req api.SendRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			f.sends <- daemonSend{strings.Split(r.URL.Path, "/")[3], req}
+		case "/v1/events":
+			w.Header().Set(api.HeaderSubscriberID, "subscriber")
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.(http.Flusher).Flush()
+
+			s := stream{
+				query:  r.URL.Query(),
+				events: make(chan api.Event),
+				done:   make(chan struct{}),
+			}
+			defer close(s.done)
+			f.streams <- s
+			for {
+				select {
+				case e, ok := <-s.events:
+					if !ok {
+						return
+					}
+
+					b, err := json.Marshal(e)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+					w.(http.Flusher).Flush()
+				case <-r.Context().Done():
+					return
+				}
+			}
+		default:
+			if strings.HasSuffix(r.URL.Path, "/cancel") {
+				f.cancelled <- r.URL.Path
+				return
+			}
+			http.NotFound(w, r)
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		r.URL.Host = u.Host
+		return server.Client().Transport.RoundTrip(r)
+	})}
+
+	c, err := client.New("test", client.WithCWD(f.cwd), client.WithHTTPClient(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, send := io.Pipe()
+	out, recv := io.Pipe()
+
+	done := make(chan error, 1)
+	go func() { done <- acp.Serve(ctx, c, in, io.MultiWriter(&f.wire, recv)) }()
+	f.peer = sdk.NewClientSideConnection(f.editor, send, out)
+	t.Cleanup(func() {
+		_ = send.Close()
+		_ = in.Close()
+		_ = recv.Close()
+		_ = out.Close()
+		cancel()
+
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+
+	return f
+}
+
+func (f *fixture) open(caps sdk.ClientCapabilities) sdk.NewSessionResponse {
+	f.t.Helper()
+
+	_, err := f.peer.Initialize(f.ctx, sdk.InitializeRequest{ProtocolVersion: 1, ClientCapabilities: caps})
+	if err != nil {
+		f.t.Fatal(err)
 	}
 
-	fail = true
+	res, err := f.peer.NewSession(f.ctx, sdk.NewSessionRequest{
+		Cwd:        f.cwd,
+		McpServers: []sdk.McpServer{},
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	receive(f.t, f.ctx, f.editor.commands)
+	f.wire.updates(f.t)
 
-	if _, err = promptInput(context.Background(), c, r); err == nil {
-		t.Fatal("missing media upload error")
+	return res
+}
+
+func (f *fixture) load() {
+	f.t.Helper()
+
+	_, err := f.peer.LoadSession(
+		f.ctx,
+		sdk.LoadSessionRequest{
+			SessionId:  "s",
+			Cwd:        f.cwd,
+			McpServers: []sdk.McpServer{},
+		},
+	)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+type outcome struct {
+	sdk.PromptResponse
+	err error
+}
+
+func (f *fixture) prompt(blocks ...sdk.ContentBlock) <-chan outcome {
+	ch := make(chan outcome, 1)
+
+	go func() {
+		r, err := f.peer.Prompt(f.ctx, sdk.PromptRequest{SessionId: "s", Prompt: blocks})
+		ch <- outcome{r, err}
+	}()
+
+	return ch
+}
+
+func (f *fixture) nextStream() stream {
+	f.t.Helper()
+	return receive(f.t, f.ctx, f.streams)
+}
+
+func (f *fixture) nextSend() daemonSend {
+	f.t.Helper()
+	return receive(f.t, f.ctx, f.sends)
+}
+
+func (f *fixture) emit(s stream, topic, id string, p api.EventPayload) {
+	f.t.Helper()
+
+	select {
+	case s.events <- api.Event{
+		Type:    api.EventType(p.EventType()),
+		Topic:   topic,
+		ID:      id,
+		Payload: p,
+	}:
+	case <-s.done:
+		f.t.Fatal("stream closed")
+	case <-f.ctx.Done():
+		f.t.Fatal(f.ctx.Err())
+	}
+}
+
+func (f *fixture) event(s stream, p api.EventPayload) {
+	f.t.Helper()
+	f.emit(s, api.SessionStreamTopic("s"), client.NewCursor(), p)
+}
+
+func (f *fixture) finish(s stream, ch <-chan outcome) {
+	f.t.Helper()
+	f.event(s, api.CompletedEvent{SessionID: "s"})
+	f.ended(ch)
+}
+
+func (f *fixture) ended(ch <-chan outcome) {
+	f.t.Helper()
+
+	r := receive(f.t, f.ctx, ch)
+	if r.err != nil || r.StopReason != sdk.StopReasonEndTurn {
+		f.t.Fatalf("prompt = %+v", r)
+	}
+}
+
+func (f *fixture) start() (stream, <-chan outcome) {
+	f.t.Helper()
+	ch := f.prompt(sdk.TextBlock("input"))
+
+	s := f.nextStream()
+	if req := f.nextSend(); req.Content != "input" {
+		f.t.Fatal(req)
+	}
+
+	return s, ch
+}
+
+func (f *fixture) chunks(want ...string) {
+	f.t.Helper()
+	var got []string
+
+	for _, n := range f.wire.updates(f.t) {
+		u := n.Update
+		switch {
+		case u.AgentMessageChunk != nil:
+			got = append(got, "text:"+u.AgentMessageChunk.Content.Text.Text)
+		case u.AgentThoughtChunk != nil:
+			got = append(got, "thought:"+u.AgentThoughtChunk.Content.Text.Text)
+		case u.UserMessageChunk != nil:
+			got = append(got, "user:"+u.UserMessageChunk.Content.Text.Text)
+		}
+	}
+
+	if !slices.Equal(got, want) {
+		f.t.Fatalf("chunks = %q, want %q", got, want)
+	}
+}
+
+func chunk(blocks ...api.Block) api.ChunkEvent {
+	return api.ChunkEvent{
+		Chunk: api.Chunk{ID: "provider", Content: blocks},
+	}
+}
+
+func message(role api.Role, blocks ...api.Block) api.TimelineEntry {
+	return api.TimelineEntry{
+		Message: &api.Message{
+			ID:      "journal",
+			Role:    role,
+			Content: blocks,
+		},
+	}
+}
+
+func added(entry api.TimelineEntry) api.EntryAddedEvent { return api.EntryAddedEvent{Entry: entry} }
+
+func serveJSON(mux *http.ServeMux, path string, value any) {
+	mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(value) })
+}
+
+func TestChunkFinalization(t *testing.T) {
+	text := api.Block{Type: api.BlockText, Text: "answer"}
+	thought := api.Block{Type: api.BlockReasoning, Text: "thought"}
+
+	entry := message(api.RoleAssistant, text, thought)
+	for _, first := range []api.Block{text, thought} {
+		t.Run(string(first.Type), func(t *testing.T) {
+			f := newFixture(
+				t,
+				func(mux *http.ServeMux) { serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry}) },
+			)
+			f.open(sdk.ClientCapabilities{})
+			s, done := f.start()
+			f.event(s, chunk(first))
+			f.event(s, added(message(api.RoleUser)))
+			f.event(s, added(entry))
+			f.event(s, added(entry))
+			f.event(s, chunk(text, thought))
+			f.finish(s, done)
+
+			want := []string{"text:answer", "thought:thought"}
+			if first.Type == api.BlockReasoning {
+				slices.Reverse(want)
+			}
+			f.chunks(append(want, "text:answer", "thought:thought", "text:answer", "thought:thought")...)
+			f.load()
+			f.chunks("text:answer", "thought:thought")
+		})
 	}
 }
 
 func TestPartialChunkRecovery(t *testing.T) {
-	tr := newTranslation(t.TempDir())
-	tr.chunk(api.Chunk{
-		Content: []api.Block{
-			{
-				Type: api.BlockText,
-				Text: "an",
-			},
-			{
-				Type: api.BlockReasoning,
-				Text: "th",
-			},
-		},
+	anchor := make(chan string, 1)
+	f := newFixture(t, func(mux *http.ServeMux) {
+		mux.HandleFunc("/v1/sessions/s/timeline", func(w http.ResponseWriter, _ *http.Request) {
+			user := message(api.RoleUser)
+			user.Message.ID = <-anchor
+			entry := message(
+				api.RoleAssistant,
+				api.Block{Type: api.BlockText, Text: "answer"},
+				api.Block{Type: api.BlockReasoning, Text: "thought"},
+			)
+			entry.ID = "final"
+			_ = json.NewEncoder(w).Encode([]api.TimelineEntry{user, entry})
+		})
 	})
+	f.open(sdk.ClientCapabilities{})
+	done := f.prompt(sdk.TextBlock("input"))
+	s := f.nextStream()
+	anchor <- f.nextSend().ID
+	f.emit(
+		s,
+		api.SessionStreamTopic("s"),
+		"",
+		chunk(api.Block{Type: api.BlockText, Text: "an"}, api.Block{Type: api.BlockReasoning, Text: "th"}),
+	)
+	close(s.events)
+	f.nextStream()
+	f.ended(done)
+	f.chunks("text:an", "thought:th", "text:swer", "thought:ought")
+}
 
-	tr.journalOnly = true
-	got := tr.entry(api.TimelineEntry{
-		Message: &api.Message{
-			Role: api.RoleAssistant,
-			Content: []api.Block{
-				{
-					Type: api.BlockText,
-					Text: "answer",
-				},
-				{
-					Type: api.BlockReasoning,
-					Text: "thought",
-				},
-			},
-		},
-	}, false)
+func TestModeChangeReplay(t *testing.T) {
+	entry := api.TimelineEntry{
+		Mode: &api.ModeChange{From: "ask", To: "plan"},
+	}
+	f := newFixture(
+		t,
+		func(mux *http.ServeMux) { serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry}) },
+	)
+	f.open(sdk.ClientCapabilities{})
+	f.load()
 
-	if len(got) != 2 ||
-		got[0].AgentMessageChunk.Content.Text.Text != "swer" ||
-		got[1].AgentThoughtChunk.Content.Text.Text != "ought" {
-		t.Fatalf("partial recovery: %+v", got)
+	for _, n := range f.wire.updates(t) {
+		if n.Update.CurrentModeUpdate != nil {
+			t.Fatal(n)
+		}
+	}
+	s, done := f.start()
+	f.event(s, added(entry))
+	f.finish(s, done)
+	var modes []sdk.SessionModeId
+
+	for _, n := range f.wire.updates(t) {
+		if u := n.Update.CurrentModeUpdate; u != nil {
+			modes = append(modes, u.CurrentModeId)
+		}
+	}
+
+	if !slices.Equal(modes, []sdk.SessionModeId{"plan"}) {
+		t.Fatal(modes)
 	}
 }
 
-func TestChunkFinalization(t *testing.T) {
-	for _, kind := range []api.BlockType{
-		api.BlockText,
-		api.BlockReasoning,
-	} {
-		t.Run(string(kind), func(t *testing.T) {
-			tr := newTranslation(t.TempDir())
-			blocks := []api.Block{
+func TestPromptCommandsAndMentions(t *testing.T) {
+	f := newFixture(t, func(mux *http.ServeMux) {
+		mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, `{"id":"s","config":{"model":"one","thinking":{"type":"budget_tokens","budget":128}}}`)
+		})
+		serveJSON(
+			mux,
+			"/v1/sessions/s/timeline",
+			[]api.TimelineEntry{
 				{
-					Type: api.BlockText,
-					Text: "answer",
+					Kind:    api.TimelineKindCommand,
+					Command: &api.CommandRecord{Command: "pwd", Output: "project"},
 				},
-				{
-					Type: api.BlockReasoning,
-					Text: "thought",
-				},
-			}
-			entry := api.TimelineEntry{
-				Message: &api.Message{
-					Role:    api.RoleAssistant,
-					ID:      "journal",
-					Content: blocks,
-				},
+			},
+		)
+	})
+	res := f.open(sdk.ClientCapabilities{})
+
+	data, _ := json.Marshal(res.ConfigOptions)
+	if !strings.Contains(string(data), `"currentValue":"budget:128"`) {
+		t.Fatal(string(data))
+	}
+	done := f.prompt(sdk.TextBlock("!pwd"))
+
+	s := f.nextStream()
+	if req := f.nextSend(); req.Command != "pwd" || req.Content != "" {
+		t.Fatal(req)
+	}
+	f.finish(s, done)
+	done = f.prompt(sdk.TextBlock("@file:test.go#L2 @rule:style @skill:review @mcp:docs:index"))
+
+	s = f.nextStream()
+	if req := f.nextSend(); len(req.Attachments) != 4 || req.Attachments[0].StartLine != 2 {
+		t.Fatal(req)
+	}
+	f.finish(s, done)
+	f.wire.updates(t)
+	f.load()
+	f.chunks("user:!pwd", "text:project\n(exit 0)")
+}
+
+func TestPromptResourcesAndMedia(t *testing.T) {
+	var fail atomic.Bool
+	f := newFixture(t, func(mux *http.ServeMux) {
+		mux.HandleFunc("/v1/sessions/s/media", func(w http.ResponseWriter, r *http.Request) {
+			if fail.Load() {
+				http.Error(w, "media unavailable", 500)
+				return
 			}
 
-			for _, b := range blocks {
-				if b.Type == kind {
-					if got := tr.chunk(api.Chunk{
-						ID:      "provider",
-						Content: []api.Block{b},
-					}); len(got) != 1 {
-						t.Fatalf("chunk updates: %+v", got)
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+
+			mime := r.Header.Get("Content-Type")
+			switch {
+			case mime == "image/png" && string(data) == "img":
+				_, _ = fmt.Fprint(w, `{"sha256":"image-hash","mime_type":"image/png"}`)
+			case mime == "audio/wav" && string(data) == "audio":
+				_, _ = fmt.Fprint(w, `{"sha256":"audio-hash","mime_type":"audio/wav"}`)
+			default:
+				t.Errorf("upload: %s %q", mime, data)
+			}
+		})
+	})
+	f.open(sdk.ClientCapabilities{})
+	blocks := []sdk.ContentBlock{
+		sdk.TextBlock("Inspect"),
+		sdk.ResourceLinkBlock("notes", "test:notes"),
+		sdk.ResourceBlock(
+			sdk.EmbeddedResourceResource{
+				TextResourceContents: &sdk.TextResourceContents{Uri: "test:context", Text: "contents"},
+			},
+		),
+		sdk.ImageBlock("aW1n", "image/png"),
+		sdk.AudioBlock("YXVkaW8=", "audio/wav"),
+	}
+	done := f.prompt(blocks...)
+	s := f.nextStream()
+
+	req := f.nextSend()
+	if len(req.Attachments) != 2 || req.Attachments[0].Target != "image-hash" ||
+		req.Attachments[1].Target != "audio-hash" ||
+		req.Content != "Inspect\nnotes: test:notes\ntest:context\ncontents\n[Image #1]\n[Audio #2]" {
+		t.Fatal(req)
+	}
+	f.finish(s, done)
+	fail.Store(true)
+
+	if r := receive(t, f.ctx, f.prompt(blocks...)); r.err == nil {
+		t.Fatal("missing media error")
+	}
+}
+
+func TestHunkContent(t *testing.T) {
+	patch := "--- a/notes\n+++ b/notes\n@@ -1,2 +1,2 @@\n context\n-original\n+replacement\n" +
+		"@@ -8 +8 @@\n-second\n+last\n"
+	raw, _ := json.Marshal(api.WriteOutput{Path: "notes", Diff: patch})
+	call := message(
+		api.RoleAssistant,
+		api.Block{
+			Type: api.BlockToolCall,
+			ToolCall: &api.ToolCall{
+				ID:   "call",
+				Name: "edit",
+				Args: map[string]any{"path": "notes"},
+			},
+		},
+	)
+	result := api.TimelineEntry{
+		Message: &api.Message{
+			Role:              api.RoleTool,
+			ToolCallID:        "call",
+			StructuredContent: raw,
+		},
+	}
+	f := newFixture(t, nil)
+	f.open(sdk.ClientCapabilities{})
+	s, done := f.start()
+	f.event(s, added(call))
+	f.event(s, added(result))
+	f.finish(s, done)
+	var changes []sdk.ToolCallContent
+
+	for _, n := range f.wire.updates(t) {
+		if u := n.Update.ToolCallUpdate; u != nil {
+			content, _ := u.Content.Value()
+			changes = append(changes, content...)
+		}
+	}
+
+	if len(changes) != 2 || *changes[0].Diff.OldText != "context\noriginal\n" ||
+		changes[0].Diff.NewText != "context\nreplacement\n" ||
+		changes[1].Diff.NewText != "last\n" {
+		t.Fatal(changes)
+	}
+}
+
+func formCaps() sdk.ClientCapabilities {
+	return sdk.ClientCapabilities{
+		Elicitation: &sdk.ElicitationCapabilities{
+			Form: &sdk.ElicitationFormCapabilities{},
+		},
+	}
+}
+
+func TestStreamBuffersDuringReview(t *testing.T) {
+	f := newFixture(t, nil)
+	f.open(formCaps())
+	s, done := f.start()
+	f.event(s, api.PlanReviewRequestedEvent{
+		PlanReviews: []api.PlanReviewRequest{
+			{ID: "review", Path: "plan"},
+		},
+	})
+	receive(t, f.ctx, f.editor.forms)
+
+	for _, v := range []string{"one", "two", "three"} {
+		f.event(s, chunk(api.Block{Type: api.BlockText, Text: v}))
+	}
+	f.event(s, api.CompletedEvent{})
+	close(s.events)
+	receive(t, f.ctx, s.done)
+
+	if updates := f.wire.updates(t); len(updates) != 0 {
+		t.Fatalf("updates before review resolved: %+v", updates)
+	}
+
+	f.editor.responses <- sdk.CreateElicitationResponse{
+		Decline: &sdk.CreateElicitationDecline{},
+	}
+
+	if req := f.nextSend(); req.PlanReview == nil || req.PlanReview.RequestID != "review" {
+		t.Fatal(req)
+	}
+	f.ended(done)
+
+	updates := f.wire.updates(t)
+
+	want := []string{"one", "two", "three"}
+	if len(updates) != len(want) {
+		t.Fatalf("received %d updates after review, want %d", len(updates), len(want))
+	}
+
+	for i, n := range updates {
+		chunk := n.Update.AgentMessageChunk
+		if n.SessionId != "s" || chunk == nil || chunk.Content.Text.Text != want[i] {
+			t.Fatalf("update %d = %+v, want message %q on s", i, n, want[i])
+		}
+	}
+}
+
+func TestChildTerminalReason(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		event  api.EventPayload
+		reason string
+	}{
+		{
+			"failed",
+			api.ErrorEvent{Error: "provider failed"},
+			"error",
+		},
+		{
+			"interrupted",
+			added(api.TimelineEntry{Kind: api.TimelineKindInterrupted}),
+			"cancelled",
+		},
+		{
+			"finished",
+			api.CompletedEvent{},
+			"end_turn",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.open(sdk.ClientCapabilities{
+				Subagents: &sdk.SubagentCapabilities{},
+			})
+			s, done := f.start()
+			child := api.Session{
+				ID:       "child",
+				ParentID: "s",
+				Status:   api.StatusExecuting,
+			}
+			f.event(s, api.SessionCreatedEvent{Session: child})
+			topic := api.SessionStreamTopic("child")
+			f.emit(s, topic, client.NewCursor(), tc.event)
+			f.emit(s, topic, client.NewCursor(), api.CompletedEvent{})
+			child.Status = api.StatusIdle
+			f.event(s, api.SessionUpdatedEvent{Session: child})
+			f.finish(s, done)
+			var reasons []string
+
+			for _, n := range f.wire.updates(t) {
+				if u := n.Update.SubagentUpdate; u != nil {
+					var data struct{ State struct{ StopReason string } }
+
+					b, _ := json.Marshal(u)
+					if err := json.Unmarshal(b, &data); err != nil {
+						t.Fatal(err)
+					}
+
+					if data.State.StopReason != "" {
+						reasons = append(reasons, data.State.StopReason)
 					}
 				}
 			}
 
-			tr.entry(api.TimelineEntry{
-				Message: &api.Message{Role: api.RoleUser},
-			}, false)
-
-			got := tr.entry(entry, false)
-			if len(got) != 1 ||
-				(kind == api.BlockText && got[0].AgentThoughtChunk == nil) ||
-				(kind == api.BlockReasoning && got[0].AgentMessageChunk == nil) {
-				t.Fatalf("final updates: %+v", got)
-			}
-
-			if got := tr.entry(entry, false); len(got) != 2 {
-				t.Fatal("stream state carried into next message")
-			}
-
-			tr.chunk(api.Chunk{Content: blocks})
-
-			if got := tr.entry(entry, true); len(got) != 2 {
-				t.Fatal("replay was suppressed")
+			if !slices.Equal(reasons, []string{tc.reason, tc.reason}) {
+				t.Fatal(reasons)
 			}
 		})
 	}
 }
 
-func TestHunkContent(t *testing.T) {
-	changes := hunkContent(
-		"notes",
-		"--- a/notes\n+++ b/notes\n"+
-			"@@ -1,2 +1,2 @@\n context\n-original\n+replacement\n"+
-			"@@ -8 +8 @@\n-second\n+last\n",
-		false,
-	)
+func TestRecoverMixedInteractions(t *testing.T) {
+	for stop := 0; stop <= 3; stop++ {
+		t.Run(fmt.Sprintf("stop=%d", stop), func(t *testing.T) {
+			var calls atomic.Int32
+			got := make(chan string, 4)
+			f := newFixture(t, func(mux *http.ServeMux) {
+				serveJSON(
+					mux,
+					"GET /v1/sessions/s",
+					api.Session{
+						ID:     "s",
+						Status: api.StatusIdle,
+						PendingPermissions: []api.PermissionRequest{
+							{
+								ID:         "permission",
+								ToolName:   "edit",
+								ToolCallID: "edit",
+							},
+						},
+						PendingQuestions: []api.QuestionRequest{
+							{ID: "question", ToolCallID: "ask"},
+						},
+						PendingPlanReviews: []api.PlanReviewRequest{
+							{
+								ID:         "plan",
+								Path:       "plan",
+								ToolCallID: "review",
+							},
+						},
+					},
+				)
+				mux.HandleFunc("/v1/sessions/s/send", func(w http.ResponseWriter, r *http.Request) {
+					var req api.SendRequest
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						t.Error(err)
+						return
+					}
 
-	if len(changes) != 2 ||
-		*changes[0].Diff.OldText != "context\noriginal\n" ||
-		changes[0].Diff.NewText != "context\nreplacement\n" ||
-		changes[1].Diff.NewText != "last\n" {
-		t.Fatalf("unexpected hunks: %+v", changes)
+					switch {
+					case req.Decision != nil:
+						got <- req.Decision.RequestID
+					case req.Question != nil:
+						got <- req.Question.RequestID
+					case req.PlanReview != nil:
+						got <- req.PlanReview.RequestID
+					default:
+						got <- req.Content
+						return
+					}
+
+					if int(calls.Add(1)) == stop {
+						http.Error(w, `{"message":"decision refused"}`, 400)
+					}
+				})
+			})
+			f.open(formCaps())
+			done := f.prompt(sdk.TextBlock("input"))
+
+			s := f.nextStream()
+			if v := receive(t, f.ctx, got); v != "input" {
+				t.Fatal(v)
+			}
+			close(s.events)
+			s = f.nextStream()
+			f.editor.choices <- "allow_once"
+
+			n := stop
+			if n == 0 {
+				n = 3
+			}
+
+			for i, want := range []string{"permission", "question", "plan"}[:n] {
+				if i > 0 {
+					form := receive(t, f.ctx, f.editor.forms)
+					if form.Form == nil || form.Form.Session.SessionId != "s" {
+						t.Fatal(form)
+					}
+					f.editor.responses <- sdk.CreateElicitationResponse{
+						Decline: &sdk.CreateElicitationDecline{},
+					}
+				}
+
+				if actual := receive(t, f.ctx, got); actual != want {
+					t.Fatalf("got %q, want %q", actual, want)
+				}
+			}
+
+			if stop == 0 {
+				f.finish(s, done)
+			} else if r := receive(t, f.ctx, done); r.err == nil {
+				t.Fatal("missing rejected interaction error")
+			}
+
+			if int(calls.Load()) != n {
+				t.Fatal(calls.Load())
+			}
+		})
+	}
+}
+
+func TestRecoverActiveDelegatedChild(t *testing.T) {
+	var snapshots, subscriptions atomic.Int32
+	f := newFixture(t, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /v1/sessions/s", func(w http.ResponseWriter, _ *http.Request) {
+			if snapshots.Add(1) == 1 {
+				_, _ = fmt.Fprint(w, `{"id":"s"}`)
+				return
+			}
+			_, _ = fmt.Fprint(
+				w,
+				`{"id":"s","status":"idle","subagents":[
+ {"id":"child","parent_id":"s","status":"running","command_delegated":true}]}`,
+			)
+		})
+		mux.HandleFunc("/v1/events/subscribe", func(w http.ResponseWriter, r *http.Request) {
+			var req api.SubscriptionRequest
+			if err := json.NewDecoder(r.Body).
+				Decode(&req); err != nil ||
+				!slices.Equal(req.Topics, []string{api.SessionStreamTopic("child")}) {
+				t.Error(req, err)
+			}
+			subscriptions.Add(1)
+			_, _ = fmt.Fprint(w, "{}")
+		})
+		mux.HandleFunc("GET /v1/sessions/child", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(
+				w,
+				`{"id":"child","pending_permissions":[
+ {"id":"child-perm","tool_call_id":"child-perm","tool_name":"edit"}]}`,
+			)
+		})
+	})
+	f.open(sdk.ClientCapabilities{
+		Subagents: &sdk.SubagentCapabilities{},
+	})
+	s, done := f.start()
+	close(s.events)
+	s = f.nextStream()
+	f.editor.choices <- "allow_once"
+
+	if req := f.nextSend(); req.session != "child" || req.Decision == nil || req.Decision.RequestID != "child-perm" {
+		t.Fatal(req)
+	}
+	f.emit(
+		s,
+		api.SessionStreamTopic("child"),
+		client.NewCursor(),
+		chunk(api.Block{Type: api.BlockText, Text: "child reply"}),
+	)
+	f.finish(s, done)
+	var observed []string
+
+	for _, n := range f.wire.updates(t) {
+		switch {
+		case n.Update.SubagentUpdate != nil:
+			if len(observed) == 0 {
+				observed = append(observed, string(n.SessionId)+":announcement")
+			}
+		case n.Update.AgentMessageChunk != nil:
+			observed = append(observed, string(n.SessionId)+":"+n.Update.AgentMessageChunk.Content.Text.Text)
+		}
+	}
+
+	if subscriptions.Load() != 1 || !slices.Equal(observed, []string{"s:announcement", "child:child reply"}) {
+		t.Fatal(subscriptions.Load(), observed)
+	}
+}
+
+func TestChildSubscriptionRecovery(t *testing.T) {
+	for _, code := range []int{404, 409} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			cursor := client.NewCursor()
+			topic := api.SessionStreamTopic("child")
+			var calls atomic.Int32
+			f := newFixture(t, func(mux *http.ServeMux) {
+				mux.HandleFunc("/v1/events/subscribe", func(w http.ResponseWriter, r *http.Request) {
+					var req api.SubscriptionRequest
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						t.Error(err)
+					}
+
+					if calls.Add(1) == 1 {
+						if req.Since != cursor {
+							t.Error(req.Since)
+						}
+
+						if code == 404 {
+							http.Error(w, `{"message":"subscriber not found"}`, code)
+							return
+						}
+						http.Error(w, `{"code":"need_sync"}`, code)
+
+						return
+					}
+
+					if req.Since != "" || code != 409 {
+						t.Error(req)
+					}
+					_, _ = fmt.Fprint(w, "{}")
+				})
+				mux.HandleFunc("/v1/sessions/child", func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprint(w, `{"id":"child","pending_questions":[{"id":"q","tool_call_id":"ask"}]}`)
+				})
+			})
+			f.open(formCaps())
+			s, done := f.start()
+			f.emit(
+				s,
+				api.TopicSessions,
+				cursor,
+				api.SessionCreatedEvent{
+					Session: api.Session{ID: "child", ParentID: "s"},
+				},
+			)
+
+			if code == 404 {
+				s = f.nextStream()
+				if !slices.Contains(s.query["topic"], topic) {
+					t.Fatal(s.query)
+				}
+			}
+
+			form := receive(t, f.ctx, f.editor.forms)
+			if form.Form == nil {
+				t.Fatal(form)
+			}
+			f.editor.responses <- sdk.CreateElicitationResponse{
+				Decline: &sdk.CreateElicitationDecline{},
+			}
+
+			if req := f.nextSend(); req.session != "child" || req.Question == nil || req.Question.RequestID != "q" {
+				t.Fatal(req)
+			}
+			f.finish(s, done)
+
+			want := int32(1)
+			if code == 409 {
+				want = 2
+			}
+
+			if calls.Load() != want || len(f.sends) != 0 {
+				t.Fatal(calls.Load(), len(f.sends))
+			}
+		})
+	}
+}
+
+func TestStreamReconnect(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		t.Run(fmt.Sprint("stale=", stale), func(t *testing.T) {
+			cursor := client.NewCursor()
+			var connections atomic.Int32
+			sent := make(chan struct{})
+			anchor := make(chan string, 1)
+			f := newFixture(t, func(mux *http.ServeMux) {
+				mux.HandleFunc("/v1/events", func(w http.ResponseWriter, r *http.Request) {
+					n := connections.Add(1)
+
+					since := r.URL.Query().Get("since")
+					if (n == 2 && since != cursor) || (n != 2 && since != "") {
+						t.Errorf("connection %d cursor = %q", n, since)
+					}
+
+					if n == 2 && stale {
+						http.Error(w, `{"code":"need_sync"}`, http.StatusConflict)
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.Header().Set(api.HeaderSubscriberID, "sub")
+					w.(http.Flusher).Flush()
+
+					switch n {
+					case 1:
+						select {
+						case <-sent:
+						case <-r.Context().Done():
+							return
+						}
+						_, _ = fmt.Fprintf(
+							w,
+							"data: {\"id\":%q,\"type\":\"chunk\",\"payload\":{\"chunk\":{\"content\":[]}}}\n\n",
+							cursor,
+						)
+					case 2:
+						_, _ = fmt.Fprint(w, "data: {\"type\":\"completed\",\"payload\":{}}\n\n")
+					case 3:
+						<-r.Context().Done()
+					default:
+						t.Error(n)
+					}
+				})
+				mux.HandleFunc("/v1/sessions/s/timeline", func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprintf(
+						w,
+						`[
+ {"id":"past","message":{"role":"assistant","content":[{"type":"text","text":"old"}]}},
+ {"id":"anchor","message":{"role":"user","id":%q}},
+ {"id":"missing","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}]`,
+						<-anchor,
+					)
+				})
+			})
+			f.open(sdk.ClientCapabilities{})
+			done := f.prompt(sdk.TextBlock("input"))
+
+			req := f.nextSend()
+			if connections.Load() != 1 || req.Content != "input" || req.ID == "" {
+				t.Fatal(req)
+			}
+			anchor <- req.ID
+			close(sent)
+			f.ended(done)
+
+			if stale {
+				f.chunks("text:final")
+			} else {
+				f.chunks()
+			}
+
+			want := int32(2)
+			if stale {
+				want = 3
+			}
+
+			if connections.Load() != want || len(f.sends) != 0 {
+				t.Fatal(connections.Load(), len(f.sends))
+			}
+		})
 	}
 }
