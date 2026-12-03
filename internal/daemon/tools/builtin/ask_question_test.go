@@ -1,82 +1,93 @@
-package builtin
+package builtin_test
 
 import (
-	"context"
+	"maps"
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/loom/message"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 )
 
 func TestAskQuestionValidation(t *testing.T) {
-	options := []api.QuestionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}
+	_, container, _, _, _ := setupBuiltinEnv(t, false)
+	prepare := func(questions []any) error {
+		_, err := container.Prepare(t.Context(), &message.ToolCall{
+			Name: builtin.ToolAskQuestion,
+			Args: map[string]any{"questions": questions},
+		})
 
-	valid := api.Question{Type: "single", Question: "Choose?", Description: "Choose an option.", Options: options}
+		return err
+	}
+
+	option := func(id string) map[string]any {
+		return map[string]any{"id": id, "label": strings.ToUpper(id)}
+	}
+	options := []any{option("a"), option("b")}
+	valid := map[string]any{
+		"type":        "single",
+		"question":    "Choose?",
+		"description": "Choose an option.",
+		"options":     options,
+	}
+
 	for _, kind := range []string{"single", "multi", "text", "confirm"} {
-		q := valid
+		q := maps.Clone(valid)
+		q["type"] = kind
 
-		q.Type = kind
 		if kind == "text" || kind == "confirm" {
-			q.Options = nil
+			delete(q, "options")
 		}
 
-		if _, err := (&askQuestionTool{}).Prepare(
-			context.Background(),
-			api.AskQuestionInput{Questions: []api.Question{q}},
-		); err != nil {
+		if err := prepare([]any{q}); err != nil {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}
 
-	cases := map[string][]api.Question{
-		"empty":               nil,
-		"too many":            {valid, valid, valid, valid, valid, valid},
-		"missing description": {{Type: "text", Question: "Why?"}},
-		"long description":    {{Type: "text", Question: "Why?", Description: strings.Repeat("é", 301)}},
-		"too few options":     {{Type: "single", Question: "Why?", Description: "Details", Options: options[:1]}},
-		"too many options": {
-			{
-				Type:        "multi",
-				Question:    "Why?",
-				Description: "Details",
-				Options: []api.QuestionOption{
-					{ID: "a", Label: "A"},
-					{ID: "b", Label: "B"},
-					{ID: "c", Label: "C"},
-					{ID: "d", Label: "D"},
-					{ID: "e", Label: "E"},
-					{ID: "f", Label: "F"},
-				},
-			},
-		},
-		"duplicate": {
-			{
-				Type:        "single",
-				Question:    "Why?",
-				Description: "Details",
-				Options:     []api.QuestionOption{{ID: "a", Label: "A"}, {ID: "a", Label: "B"}},
-			},
-		},
-		"long option": {
-			{
-				Type:        "single",
-				Question:    "Why?",
-				Description: "Details",
-				Options: []api.QuestionOption{
-					{ID: "a", Label: "A", Description: strings.Repeat("é", 101)},
-					{ID: "b", Label: "B"},
-				},
-			},
-		},
-		"confirm options": {{Type: "confirm", Question: "Why?", Description: "Details", Options: options}},
-		"invalid type":    {{Type: "other", Question: "Why?", Description: "Details"}},
+	choice := func(kind string, options []any) map[string]any {
+		q := maps.Clone(valid)
+		q["type"] = kind
+		q["options"] = options
+
+		return q
 	}
+	longOption := option("a")
+	longOption["description"] = strings.Repeat("é", 101)
+	duplicate := option("b")
+	duplicate["id"] = "a"
+
+	cases := map[string][]any{
+		"empty":               {},
+		"too many":            {valid, valid, valid, valid, valid, valid},
+		"missing description": {map[string]any{"type": "text", "question": "Why?"}},
+		"blank description": {map[string]any{
+			"type":        "text",
+			"question":    "Why?",
+			"description": "   ",
+		}},
+		"blank question": {map[string]any{
+			"type":        "text",
+			"question":    "   ",
+			"description": "Details",
+		}},
+		"long description": {map[string]any{
+			"type":        "text",
+			"question":    "Why?",
+			"description": strings.Repeat("é", 301),
+		}},
+		"too few options": {choice("single", options[:1])},
+		"too many options": {
+			choice("multi", []any{option("a"), option("b"), option("c"), option("d"), option("e"), option("f")}),
+		},
+		"duplicate":       {choice("single", []any{option("a"), duplicate})},
+		"long option":     {choice("single", []any{longOption, option("b")})},
+		"confirm options": {choice("confirm", options)},
+		"invalid type":    {map[string]any{"type": "other", "question": "Why?", "description": "Details"}},
+	}
+
 	for name, questions := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := (&askQuestionTool{}).Prepare(
-				context.Background(),
-				api.AskQuestionInput{Questions: questions},
-			); err == nil {
+			if err := prepare(questions); err == nil {
 				t.Fatal("expected validation error")
 			}
 		})
