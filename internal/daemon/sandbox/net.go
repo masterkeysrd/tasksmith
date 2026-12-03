@@ -114,7 +114,7 @@ func (n *sandboxNet) ValidateURL(rawURL string) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: missing host", ErrInvalidURL)
 	}
 
-	policy, _ := n.s.networkPosture()
+	policy := n.s.networkPolicy()
 	if err := checkHostPolicy(policy, rawHost, normalizedHost); err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func (n *sandboxNet) DialContext(ctx context.Context, network, addr string) (net
 		return nil, err
 	}
 
-	policy, _ := n.s.networkPosture()
+	policy := n.s.networkPolicy()
 	if policy.Disabled {
 		return nil, ErrNetworkDisabled
 	}

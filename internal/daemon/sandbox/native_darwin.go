@@ -69,7 +69,7 @@ func wrapNativeCommand(
 		policy = *p
 	}
 
-	network, proxyPort := s.networkPosture()
+	network, proxyPort := s.networkPostureLocked()
 	if network.Allowlist && !network.Disabled && proxyPort == 0 {
 		return "", nil, fmt.Errorf(
 			"%w: network allowlist is active but the sandbox network proxy is not running",

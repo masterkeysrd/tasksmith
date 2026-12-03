@@ -391,9 +391,9 @@ func (d *Daemon) signalShutdown() {
 func (d *Daemon) Close(ctx context.Context) error {
 	d.signalShutdown()
 	d.closeOnce.Do(func() {
+		var watchdog *time.Timer
 		if d.cfg.OnShutdownTimeout != nil {
-			watchdog := time.AfterFunc(8*time.Second, d.cfg.OnShutdownTimeout)
-			defer watchdog.Stop()
+			watchdog = time.AfterFunc(8*time.Second, d.cfg.OnShutdownTimeout)
 		}
 
 		start := time.Now()
@@ -421,7 +421,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 
 		httpElapsed := time.Since(start)
 		subsystemsStart := time.Now()
-		closers := [...]func() error{d.runtimes.Close, d.cfg.GatewayPool.Close, d.auth.Close}
+		closers := [...]func() error{d.runtimes.Stop, d.cfg.GatewayPool.Close, d.auth.Close}
 		results := make([]error, len(closers))
 
 		var wg sync.WaitGroup
@@ -454,6 +454,13 @@ func (d *Daemon) Close(ctx context.Context) error {
 			}
 		}
 
+		if watchdog != nil {
+			watchdog.Stop()
+		}
+
+		cleanupStart := time.Now()
+		errs = append(errs, d.runtimes.Close())
+		cleanupElapsed := time.Since(cleanupStart)
 		d.closeErr = errors.Join(errs...)
 
 		if total := time.Since(start); total > time.Second {
@@ -462,6 +469,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 				log.Duration("subsystems", subsystemsElapsed),
 				log.Duration("metrics", metricsElapsed),
 				log.Duration("db", dbElapsed),
+				log.Duration("cleanup", cleanupElapsed),
 				log.Duration("total", total),
 			)
 		}

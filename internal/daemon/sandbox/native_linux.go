@@ -127,7 +127,7 @@ func wrapNativeCommand(
 	if p != nil {
 		policy = *p
 	}
-	network, proxyPort := s.networkPosture()
+	network, proxyPort := s.networkPostureLocked()
 
 	allowlist := network.Allowlist && !network.Disabled
 	if allowlist && proxyPort == 0 {

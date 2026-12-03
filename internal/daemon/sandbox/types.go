@@ -112,6 +112,8 @@ type UnenforceableRule struct {
 // Sandbox represents an isolated OS execution environment exposing confined
 // filesystem, process, and network capabilities.
 type Sandbox interface {
+	ReleaseIdle() error
+
 	// ID returns the unique identifier of the sandbox instance.
 	ID() string
 

@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 )
 
@@ -42,6 +43,7 @@ type ManagerConfig struct {
 }
 
 type Manager struct {
+	tempScope  *sandbox.TempScope
 	cfg        ManagerConfig
 	mu         sync.Mutex
 	workspaces map[string]*Workspace
@@ -49,9 +51,11 @@ type Manager struct {
 	roots      map[string]*workspaceRoot
 	openCtx    context.Context
 	openCancel context.CancelFunc
+	stopped    atomic.Bool
 	closed     atomic.Bool
 	names      atomic.Pointer[[]string]
-	close      func() error
+	stop       func() error
+	cleanup    func() error
 }
 
 func NewManager(cfg ManagerConfig) *Manager {
@@ -65,6 +69,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		cfg:        cfg,
+		tempScope:  sandbox.NewTempScope(),
 		openCtx:    ctx,
 		openCancel: cancel,
 		workspaces: make(map[string]*Workspace),
@@ -72,7 +77,8 @@ func NewManager(cfg ManagerConfig) *Manager {
 		roots:      make(map[string]*workspaceRoot),
 	}
 	m.publishWorkspacesLocked()
-	m.close = sync.OnceValue(m.closeWorkspaces)
+	m.stop = sync.OnceValue(m.closeWorkspaces)
+	m.cleanup = sync.OnceValue(m.tempScope.Cleanup)
 
 	return m
 }
@@ -82,9 +88,19 @@ func (m *Manager) StopOpening() {
 	m.openCancel()
 }
 
-func (m *Manager) Close() error {
+func (m *Manager) Stop() error {
+	m.tempScope.DeferRemoval()
 	m.StopOpening()
-	return m.close()
+
+	return m.stop()
+}
+
+func (m *Manager) Close() error {
+	if m.stopped.Load() {
+		return m.cleanup()
+	}
+
+	return errors.Join(m.Stop(), m.cleanup())
 }
 
 func (m *Manager) all() []*Workspace {
@@ -245,6 +261,7 @@ func (m *Manager) closeWorkspaces() error {
 	}
 
 	wg.Wait()
+	m.stopped.Store(true)
 
 	return errors.Join(errs...)
 }

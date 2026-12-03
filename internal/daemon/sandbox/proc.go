@@ -57,10 +57,8 @@ func (p *sandboxProc) resolveWorkDir(dir string) (string, error) {
 // An unsandboxed command runs directly on the host, so it keeps host HOME and
 // temp/cache semantics like ModeLocal instead of the confined sandbox temp dir.
 func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandboxed bool) ([]string, string) {
-	p.s.envMu.RLock()
 	merged := make(map[string]string, len(p.s.cfg.Env)+len(cmdEnv)+8)
 	maps.Copy(merged, p.s.cfg.Env)
-	p.s.envMu.RUnlock()
 	maps.Copy(merged, cmdEnv)
 
 	if _, ok := merged["PATH"]; !ok {
@@ -107,7 +105,7 @@ func (p *sandboxProc) buildEnv(cmdEnv map[string]string, workDir string, unsandb
 		// tool must be pointed at it. NO_PROXY stays empty: nothing may
 		// bypass the proxy, and the proxy itself can still reach explicitly
 		// allowed loopback targets.
-		if addr := p.s.netProxyAddr(); addr != "" {
+		if addr := p.s.netProxyAddrLocked(); addr != "" {
 			proxyURL := "http://" + addr
 			merged["HTTP_PROXY"] = proxyURL
 			merged["HTTPS_PROXY"] = proxyURL
@@ -187,6 +185,19 @@ func (p *sandboxProc) prepareExecCmd(cmd Command) (*exec.Cmd, error) {
 		return nil, err
 	}
 
+	p.s.envMu.Lock()
+	defer p.s.envMu.Unlock()
+
+	if p.s.mode == ModeNative && !cmd.Unsandboxed {
+		if err := p.s.ensureTempDirLocked(); err != nil {
+			return nil, err
+		}
+
+		if err := p.s.ensureNetProxyLocked(); err != nil {
+			return nil, err
+		}
+	}
+
 	envSlice, pathEnv := p.buildEnv(cmd.Env, targetDir, cmd.Unsandboxed)
 
 	resolvedBin, err := resolveExecutable(cmd.Name, pathEnv, targetDir)
@@ -236,44 +247,14 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 		defer cancel()
 	}
 
-	execCmd, err := p.prepareExecCmd(cmd)
+	var stdoutBuf, stderrBuf bytes.Buffer
+
+	procHandle, err := p.startExec(cmd, &stdoutBuf, &stderrBuf)
 	if err != nil {
 		return nil, err
 	}
 
-	var stdoutBuf, stderrBuf bytes.Buffer
-
-	if cmd.Stdout != nil {
-		execCmd.Stdout = cmd.Stdout
-	} else {
-		execCmd.Stdout = &stdoutBuf
-	}
-
-	if cmd.Stderr != nil {
-		execCmd.Stderr = cmd.Stderr
-	} else {
-		execCmd.Stderr = &stderrBuf
-	}
-
-	if cmd.Stdin != nil {
-		execCmd.Stdin = cmd.Stdin
-	}
-
-	start := time.Now()
-
-	if err := execCmd.Start(); err != nil {
-		return nil, err
-	}
-
-	pid := execCmd.Process.Pid
-	procHandle := &sandboxProcess{
-		p:     p,
-		cmd:   execCmd,
-		pid:   pid,
-		start: start,
-		done:  make(chan struct{}),
-	}
-	p.register(procHandle)
+	pid := procHandle.pid
 
 	// Watch context cancellation while process runs.
 	watchDone := make(chan struct{})
@@ -286,15 +267,15 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 		}
 	}()
 
-	waitErr := execCmd.Wait()
+	waitErr := procHandle.cmd.Wait()
 	close(watchDone)
 	close(procHandle.done)
-	p.unregister(pid)
 
 	// Reap any leftover child processes in the process group.
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	p.unregister(pid)
 
-	duration := time.Since(start)
+	duration := time.Since(procHandle.start)
 
 	var resStdout, resStderr []byte
 	if cmd.Stdout == nil {
@@ -332,6 +313,50 @@ func (p *sandboxProc) Exec(ctx context.Context, cmd Command) (*ExecResult, error
 	}, nil
 }
 
+func (p *sandboxProc) startExec(cmd Command, stdoutBuf, stderrBuf *bytes.Buffer) (*sandboxProcess, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	execCmd, err := p.prepareExecCmd(cmd)
+	if err != nil {
+		return nil, err
+	}
+
+	if cmd.Stdout != nil {
+		execCmd.Stdout = cmd.Stdout
+	} else {
+		execCmd.Stdout = stdoutBuf
+	}
+
+	if cmd.Stderr != nil {
+		execCmd.Stderr = cmd.Stderr
+	} else {
+		execCmd.Stderr = stderrBuf
+	}
+
+	if cmd.Stdin != nil {
+		execCmd.Stdin = cmd.Stdin
+	}
+
+	start := time.Now()
+
+	if err := execCmd.Start(); err != nil {
+		return nil, err
+	}
+
+	pid := execCmd.Process.Pid
+	procHandle := &sandboxProcess{
+		p:     p,
+		cmd:   execCmd,
+		pid:   pid,
+		start: start,
+		done:  make(chan struct{}),
+	}
+	p.active[pid] = procHandle
+
+	return procHandle, nil
+}
+
 func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	if p.s.isClosed() {
 		return nil, ErrSandboxClosed
@@ -340,6 +365,9 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
 	execCmd, err := p.prepareExecCmd(cmd)
 	if err != nil {
@@ -386,7 +414,7 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 		stderr: stderrPipe,
 		done:   make(chan struct{}),
 	}
-	p.register(procHandle)
+	p.active[pid] = procHandle
 
 	go func() {
 		select {
@@ -397,17 +425,6 @@ func (p *sandboxProc) Start(ctx context.Context, cmd Command) (Process, error) {
 	}()
 
 	return procHandle, nil
-}
-
-func (p *sandboxProc) register(proc *sandboxProcess) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.s.isClosed() {
-		_ = syscall.Kill(-proc.pid, syscall.SIGKILL)
-		return
-	}
-	p.active[proc.pid] = proc
 }
 
 func (p *sandboxProc) unregister(pid int) {
@@ -471,8 +488,8 @@ func (sp *sandboxProcess) Wait() (*ExecResult, error) {
 	sp.waitOnce.Do(func() {
 		waitErr := sp.cmd.Wait()
 		close(sp.done)
-		sp.p.unregister(sp.pid)
 		_ = syscall.Kill(-sp.pid, syscall.SIGKILL)
+		sp.p.unregister(sp.pid)
 
 		duration := time.Since(sp.start)
 		exitCode := 0

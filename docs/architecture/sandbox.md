@@ -135,7 +135,9 @@ Tools given the `FS` capability can never reference paths outside the sandbox ro
 ### 11. Per-Session Lifecycle & Deterministic Teardown
 Each active session owns its Sandbox instance:
 - All background and streaming processes started through `Proc` are tracked in an active session registry under isolated process groups.
-- When the session finishes or is canceled, closing the sandbox terminates all active process trees, closes idle network connections, and releases underlying filesystem handles—guaranteeing zero leaked background processes across turns.
+- In `native` mode, per-session scratch directories (`TMPDIR`, `GOCACHE`, `XDG_CACHE_HOME`, and `HOME`) are created lazily on first confined command execution (or Linux allowlist proxy startup), so sessions and subagents that never spawn confined commands allocate no scratch directory.
+- When a finished subagent becomes idle (no active turn, pending tasks, attached stream subscribers, or running child processes), the runtime releases its reclaimable idle resources (such as its file index and scratch directory) while keeping the subagent visible in its parent session tree and transparently re-creating scratch state if resumed later.
+- When a session closes, the sandbox terminates all active process trees, stops watchers, closes proxy listeners and idle network connections, and releases underlying filesystem handles—guaranteeing zero leaked background processes across turns. Scratch directory removal attempts a single-pass delete first and only repairs directory permissions (`0700`, without following symlinks) if removal encounters a permission error. During daemon shutdown, live resources close before `brain.lock` is released, and each daemon's scoped scratch root is then removed in one sequential pass after lock handoff.
 
 ### 12. Trust Boundary & Restricted Execution
 When a workspace operates in **Restricted Mode** (untrusted repository or unconfirmed trust prompt), the sandbox tightens capability boundaries:

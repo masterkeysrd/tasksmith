@@ -113,6 +113,7 @@ type Workspace struct {
 	resolveWorkspace func(ctx context.Context, dir string) (*Workspace, error)
 	fileIndexMu      sync.Mutex
 	fileIndex        *std.FileIndex
+	sandboxFactory   func(sandbox.Config) (sandbox.Sandbox, error)
 	indexSbx         sandbox.Sandbox
 	indexPolicy      sandbox.FilesystemPolicy
 }
@@ -285,11 +286,13 @@ func (r *Workspace) reloadMCP(ctx context.Context, rootWorkspace *workspace.Work
 
 func (r *Workspace) sweepIdle(cutoff time.Time) {
 	owner := r.sessionOwnerOrSelf()
+	var retained []*session.Session
 	var roots []*session.Session
 	owner.createMu.Lock()
 	for _, sess := range owner.sessions.Snapshot().All() {
 		tree := sess.ClaimIdleTree(cutoff)
 		if len(tree) == 0 {
+			retained = append(retained, sess)
 			continue
 		}
 
@@ -300,6 +303,10 @@ func (r *Workspace) sweepIdle(cutoff time.Time) {
 		roots = append(roots, sess)
 	}
 	owner.createMu.Unlock()
+
+	for _, sess := range retained {
+		sess.ReclaimIdleSubagents(cutoff)
+	}
 
 	for _, sess := range roots {
 		_ = sess.Close()
@@ -429,7 +436,7 @@ func (r *Workspace) getFileIndex(sess *session.Session) (*std.FileIndex, error) 
 		return sess.GetFileIndex()
 	}
 
-	sbx, err := sandbox.New(sandbox.Config{
+	sbx, err := r.sessionOwnerOrSelf().sandboxFactory(sandbox.Config{
 		WorkDir:    r.dir,
 		Mode:       sandbox.DefaultMode(),
 		ReadOnly:   true,
@@ -586,6 +593,7 @@ func (m *Manager) openWorkspace(ctx context.Context, cleanDir string) (*Workspac
 		owner.perms = permMgr
 		owner.sandboxCfg = sandboxMgr
 		owner.reloadMu = reloadMu
+		owner.sandboxFactory = m.tempScope.New
 		owner.publisher = m.cfg.Publisher
 		owner.logger = m.cfg.Logger
 		owner.metrics = m.cfg.Metrics

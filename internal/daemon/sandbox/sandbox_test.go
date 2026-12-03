@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
 func TestConfigValidateAndFingerprint(t *testing.T) {
@@ -1163,5 +1165,169 @@ func checkClose(t *testing.T, closer io.Closer) {
 
 	if err := closer.Close(); err != nil {
 		t.Errorf("close %T: %v", closer, err)
+	}
+}
+
+func TestRemoveTempDir(t *testing.T) {
+	for _, mode := range []os.FileMode{0o700, 0o500} {
+		t.Run(mode.String(), func(t *testing.T) {
+			dir := t.TempDir()
+
+			nested := filepath.Join(dir, "cache")
+			if err := os.Mkdir(nested, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(nested, "entry"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Chmod(nested, mode); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := removeTempDirTree(dir); err != nil {
+				t.Fatal(err)
+			}
+			requireRemoved(t, dir)
+		})
+	}
+}
+
+func requireRemoved(t *testing.T, dir string) {
+	t.Helper()
+
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat %q: %v, want not found", dir, err)
+	}
+}
+
+func TestReclaimNativeTemp(t *testing.T) {
+	if err := NativeAvailable(); err != nil {
+		t.Skipf("native backend unavailable: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		policy NetworkPolicy
+	}{
+		{"disabled", NetworkPolicy{Disabled: true}},
+		{"allowlist", NetworkPolicy{Allowlist: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testReclaimNativeTemp(t, tc.policy)
+		})
+	}
+}
+
+func testReclaimNativeTemp(t *testing.T, policy NetworkPolicy) {
+	t.Helper()
+
+	tmp := filepath.Dir(testutil.ShortSocketPath(t, "unused"))
+	t.Setenv("TMPDIR", tmp)
+	scope := NewTempScope()
+	t.Cleanup(func() {
+		if err := scope.Cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	cfg := Config{
+		WorkDir: t.TempDir(),
+		Mode:    ModeNative,
+		Network: policy,
+	}
+
+	sb, err := scope.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		if err := sb.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	matches, err := filepath.Glob(filepath.Join(tmp, "ts-sbx-*"))
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("unused sandbox allocated temp dir: %v, %v", matches, err)
+	}
+	run := func(sb Sandbox) string {
+		res, err := sb.Proc().Exec(t.Context(), Command{
+			Name: "/bin/sh",
+			Args: []string{"-c", `printf '%s' "$TMPDIR"`},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if res.ExitCode != 0 {
+			t.Fatalf("native command failed: %s", res.Stderr)
+		}
+
+		return filepath.Dir(string(res.Stdout))
+	}
+	first := run(sb)
+
+	p, err := sb.Proc().Start(t.Context(), Command{Name: "/bin/cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := sb.ReleaseIdle(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("active sandbox lost temp directory: %v", err)
+	}
+
+	if err := p.Stdin().Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := sb.ReleaseIdle(); err != nil {
+		t.Fatal(err)
+	}
+
+	requireRemoved(t, first)
+
+	next := run(sb)
+	if next == first {
+		t.Fatalf("reused reclaimed directory: %s", next)
+	}
+
+	other, err := scope.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkClose(t, other)
+
+	deferred := run(other)
+
+	root := filepath.Dir(deferred)
+	if root != filepath.Dir(next) || filepath.Dir(root) != tmp {
+		t.Fatalf("directories %q and %q do not share a scope in %q", next, deferred, tmp)
+	}
+
+	checkClose(t, sb)
+	requireRemoved(t, next)
+	scope.DeferRemoval()
+	checkClose(t, other)
+
+	if _, err := os.Stat(deferred); err != nil {
+		t.Fatalf("deferred directory: %v", err)
+	}
+
+	for range 2 {
+		if err := scope.Cleanup(); err != nil {
+			t.Fatal(err)
+		}
+		requireRemoved(t, root)
 	}
 }

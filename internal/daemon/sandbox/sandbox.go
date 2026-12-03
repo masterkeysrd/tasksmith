@@ -15,6 +15,52 @@ import (
 	"sync/atomic"
 )
 
+type TempScope struct {
+	mu           sync.Mutex
+	dir          string
+	shuttingDown atomic.Bool
+	cleaned      bool
+}
+
+func NewTempScope() *TempScope { return &TempScope{} }
+
+func (ts *TempScope) New(cfg Config) (Sandbox, error) {
+	cfg.tempScope = ts
+	return New(cfg)
+}
+
+func (ts *TempScope) DeferRemoval() { ts.shuttingDown.Store(true) }
+
+func (ts *TempScope) Cleanup() error {
+	ts.mu.Lock()
+	dir := ts.dir
+	ts.dir = ""
+	ts.cleaned = true
+	ts.mu.Unlock()
+
+	return removeTempDirTree(dir)
+}
+
+func (ts *TempScope) createSubdir(id string) (string, error) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+
+	if ts.cleaned {
+		return "", ErrSandboxClosed
+	}
+
+	if ts.dir == "" {
+		dir, err := os.MkdirTemp("", "ts-sbx-")
+		if err != nil {
+			return "", err
+		}
+
+		ts.dir = dir
+	}
+
+	return os.MkdirTemp(ts.dir, id[:min(len(id), 6)]+"-")
+}
+
 // session is the concrete implementation of the Sandbox interface.
 type session struct {
 	id               string
@@ -69,35 +115,14 @@ func New(cfg Config) (Sandbox, error) {
 		}
 	}
 
-	var tempDir, realTempDir string
-
 	if mode == ModeNative {
 		if err := NativeAvailable(); err != nil {
 			return nil, err
 		}
-
-		td, err := os.MkdirTemp("", "tasksmith-sbx-"+id+"-")
-		if err != nil {
-			return nil, fmt.Errorf("sandbox: failed to create temp dir: %w", err)
-		}
-		tempDir = filepath.Clean(td)
-
-		realTempDir = tempDir
-		if resolved, err := filepath.EvalSymlinks(tempDir); err == nil {
-			realTempDir = filepath.Clean(resolved)
-		}
-		_ = os.MkdirAll(filepath.Join(tempDir, "tmp"), 0o755)
-		_ = os.MkdirAll(filepath.Join(tempDir, "cache"), 0o755)
-		_ = os.MkdirAll(filepath.Join(tempDir, "gocache"), 0o755)
-		_ = os.MkdirAll(filepath.Join(tempDir, "home"), 0o755)
 	}
 
 	root, err := os.OpenRoot(cleanWorkDir)
 	if err != nil {
-		if tempDir != "" {
-			_ = os.RemoveAll(tempDir)
-		}
-
 		return nil, fmt.Errorf("%w: failed to open root %q: %v", ErrInvalidConfig, cleanWorkDir, err)
 	}
 
@@ -122,8 +147,6 @@ func New(cfg Config) (Sandbox, error) {
 		mode:             mode,
 		workDir:          cleanWorkDir,
 		realWorkDir:      realWorkDir,
-		tempDir:          tempDir,
-		realTempDir:      realTempDir,
 		sessionWriteDirs: sessionWriteDirs,
 		cfg:              cfg,
 		root:             root,
@@ -138,24 +161,61 @@ func New(cfg Config) (Sandbox, error) {
 	s.netCap = newSandboxNet(s)
 
 	if mode == ModeNative && cfg.Network.Allowlist && !cfg.Network.Disabled {
-		if err := s.startNetProxy(); err != nil {
-			_ = root.Close()
-
-			if tempDir != "" {
-				_ = os.RemoveAll(tempDir)
-			}
-
-			return nil, err
+		if err := s.ensureNetProxyLocked(); err != nil {
+			return nil, errors.Join(err, root.Close())
 		}
 	}
 
 	return s, nil
 }
 
-// startNetProxy binds the domain-allowlist proxy for this sandbox. The unix
+func (s *session) ensureTempDirLocked() error {
+	if s.tempDir != "" {
+		return nil
+	}
+
+	var dir string
+	var err error
+
+	if ts := s.cfg.tempScope; ts != nil {
+		dir, err = ts.createSubdir(s.id)
+	} else {
+		dir, err = os.MkdirTemp("", "tasksmith-sbx-"+s.id+"-")
+	}
+
+	if err != nil {
+		return fmt.Errorf("sandbox: create temp dir: %w", err)
+	}
+
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return errors.Join(err, removeTempDirTree(dir))
+	}
+
+	for _, name := range []string{"tmp", "cache", "gocache", "home"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			return errors.Join(err, removeTempDirTree(dir))
+		}
+	}
+
+	s.tempDir = dir
+	s.realTempDir = realDir
+
+	return nil
+}
+
+// ensureNetProxyLocked binds the domain-allowlist proxy for this sandbox. The unix
 // socket lives inside the sandbox temp dir so network-namespaced children can
 // reach the proxy over the bind-mounted filesystem.
-func (s *session) startNetProxy() error {
+func (s *session) ensureNetProxyLocked() error {
+	if s.netProxy != nil || !s.cfg.Network.Allowlist || s.cfg.Network.Disabled {
+		return nil
+	}
+
+	if runtime.GOOS == "linux" && s.tempDir == "" {
+		return nil
+	}
+
 	cfg := s.netProxyConfig(s.cfg.Network)
 
 	p, err := NewProxy(cfg)
@@ -193,12 +253,9 @@ func (s *session) netProxySocketPath() string {
 	return ""
 }
 
-// netProxyAddr returns the proxy's loopback address, or "" when no proxy is
+// netProxyAddrLocked returns the proxy's loopback address, or "" when no proxy is
 // active.
-func (s *session) netProxyAddr() string {
-	s.envMu.RLock()
-	defer s.envMu.RUnlock()
-
+func (s *session) netProxyAddrLocked() string {
 	if s.netProxy == nil {
 		return ""
 	}
@@ -206,13 +263,14 @@ func (s *session) netProxyAddr() string {
 	return s.netProxy.Addr()
 }
 
-// networkPosture snapshots the live network policy and the allowlist proxy
-// port (0 when no proxy is active) under the environment lock, for the
-// platform command wrappers.
-func (s *session) networkPosture() (NetworkPolicy, int) {
+func (s *session) networkPolicy() NetworkPolicy {
 	s.envMu.RLock()
 	defer s.envMu.RUnlock()
 
+	return s.cfg.Network
+}
+
+func (s *session) networkPostureLocked() (NetworkPolicy, int) {
 	port := 0
 	if s.netProxy != nil {
 		port = s.netProxy.Port()
@@ -245,7 +303,7 @@ func (s *session) SetNetworkPolicy(policy NetworkPolicy) error {
 
 		return nil
 	case policy.Allowlist && !policy.Disabled && s.mode == ModeNative:
-		return s.startNetProxy()
+		return s.ensureNetProxyLocked()
 	}
 
 	return nil
@@ -404,6 +462,10 @@ func (s *session) UnenforceablePaths() []UnenforceableRule {
 	if runtime.GOOS != "linux" || s.mode != ModeNative {
 		return nil
 	}
+
+	s.envMu.RLock()
+	defer s.envMu.RUnlock()
+
 	_, warnings := planMountSteps(mountPlanInput{
 		WorkDir:     s.workDir,
 		RealWorkDir: s.realWorkDir,
@@ -682,28 +744,74 @@ func (s *session) Close() error {
 
 	s.closeWatchers()
 	s.netCap.closeIdleConnections()
+	procErr := s.procCap.closeAll()
+	rootErr := s.root.Close()
+
 	s.envMu.Lock()
-	if s.netProxy != nil {
+	dir := s.detachTempLocked(true)
+	s.envMu.Unlock()
+
+	return errors.Join(procErr, rootErr, s.removeTempDir(dir))
+}
+
+func (s *session) detachTempLocked(closing bool) string {
+	if s.netProxy != nil && (closing || runtime.GOOS == "linux") {
 		_ = s.netProxy.Close()
 		s.netProxy = nil
 	}
-	s.envMu.Unlock()
-	procErr := s.procCap.closeAll()
-	rootErr := s.root.Close()
-	var tempErr error
 
-	if s.tempDir != "" {
-		_ = filepath.Walk(s.tempDir, func(path string, info os.FileInfo, err error) error {
-			if err == nil && info.IsDir() {
-				_ = os.Chmod(path, 0o777)
-			}
+	dir := s.tempDir
+	s.tempDir = ""
+	s.realTempDir = ""
 
-			return nil
-		})
-		tempErr = os.RemoveAll(s.tempDir)
+	return dir
+}
+
+func (s *session) ReleaseIdle() error {
+	s.procCap.mu.Lock()
+	if s.closed.Load() || len(s.procCap.active) != 0 {
+		s.procCap.mu.Unlock()
+		return nil
 	}
 
-	return errors.Join(procErr, rootErr, tempErr)
+	s.envMu.Lock()
+	dir := s.detachTempLocked(false)
+	s.envMu.Unlock()
+	s.procCap.mu.Unlock()
+
+	return s.removeTempDir(dir)
+}
+
+func (s *session) removeTempDir(dir string) error {
+	if ts := s.cfg.tempScope; ts != nil && ts.shuttingDown.Load() {
+		return nil
+	}
+
+	return removeTempDirTree(dir)
+}
+
+func removeTempDirTree(dir string) error {
+	if dir == "" {
+		return nil
+	}
+
+	if err := os.RemoveAll(dir); !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+
+	walkErr := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+
+		return os.Chmod(path, 0o700)
+	})
+
+	if err := os.RemoveAll(dir); err != nil {
+		return errors.Join(walkErr, err)
+	}
+
+	return nil
 }
 
 func (s *session) registerWatcher(w *sandboxWatcher) bool {

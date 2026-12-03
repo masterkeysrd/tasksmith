@@ -600,6 +600,8 @@ func (m stateMetadata) TouchUpdatedAt(context.Context, string, time.Time) error 
 
 type stateSandbox struct{ sandbox.Sandbox }
 
+func (stateSandbox) ReleaseIdle() error { return nil }
+
 func (stateSandbox) Filesystem() sandbox.FilesystemPolicy            { return sandbox.FilesystemPolicy{} }
 func (stateSandbox) Mode() sandbox.Mode                              { return sandbox.ModeLocal }
 func (stateSandbox) SetReadOnly(bool)                                {}

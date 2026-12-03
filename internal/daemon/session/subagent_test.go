@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -13,7 +15,9 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
 )
@@ -47,6 +51,125 @@ func TestToAPISessionSubagents(t *testing.T) {
 
 	if apiParent.Subagents[0].ParentID != parent.ID {
 		t.Errorf("apiParent.Subagents[0].ParentID = %q, want %q", apiParent.Subagents[0].ParentID, parent.ID)
+	}
+}
+
+type reclaimSandbox struct {
+	stateSandbox
+	reclaimed int
+}
+
+func (s *reclaimSandbox) ReleaseIdle() error {
+	s.reclaimed++
+	return nil
+}
+
+func TestReclaimIdleSubagents(t *testing.T) {
+	cfg := sessionConfig(t)
+	parent := openSession(t, cfg)
+	childSandbox := &reclaimSandbox{}
+	cfg.Sandbox = childSandbox
+	cfg.Parent = parent
+
+	child, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent.AddChild(child)
+	cutoff := time.Now().Add(time.Minute)
+	child.Running = true
+	parent.ReclaimIdleSubagents(cutoff)
+	child.Running = false
+	child.State.Tasks = []api.Task{{Status: api.TaskStatusRunning}}
+	parent.ReclaimIdleSubagents(cutoff)
+
+	if childSandbox.reclaimed != 0 {
+		t.Fatal("reclaimed sandbox while busy")
+	}
+	child.State.Tasks = nil
+	parent.ReclaimIdleSubagents(cutoff)
+
+	if childSandbox.reclaimed != 1 {
+		t.Fatal("did not reclaim idle sandbox")
+	}
+
+	agents := session.ToAPISession(parent).Subagents
+	if len(agents) != 1 || agents[0].ID != child.ID {
+		t.Fatalf("lost subagent after reclamation: %v", agents)
+	}
+}
+
+func TestReclaimIdleSubagentsDuringRefresh(t *testing.T) {
+	cfg := sessionConfig(t)
+	cfg.Catalog = quotaTestCatalog(t, cfg.Workspace)
+	parent := openSession(t, cfg)
+	cfg.Parent = parent
+	cfg.WorkDir = t.TempDir()
+
+	sbx, err := sandbox.New(sandbox.Config{WorkDir: cfg.WorkDir, Mode: sandbox.ModeLocal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Sandbox = sbx
+
+	child, err := session.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent.AddChild(child)
+
+	child.Std, err = std.New(std.Config{
+		Sandbox: sbx,
+		Tracker: cfg.Journal,
+		Logger:  cfg.Logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	getIndex := func() *std.FileIndex {
+		t.Helper()
+
+		idx, err := child.GetFileIndex()
+		if err != nil || idx == nil {
+			t.Fatalf("GetFileIndex() = %p, %v", idx, err)
+		}
+
+		return idx
+	}
+	cutoff := time.Now().Add(time.Hour)
+	first := getIndex()
+	parent.ReclaimIdleSubagents(cutoff)
+
+	if getIndex() == first {
+		t.Fatal("idle sweep retained the child's file index")
+	}
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				parent.ReclaimIdleSubagents(cutoff)
+				runtime.Gosched()
+			}
+		}
+	}()
+
+	defer func() {
+		close(stop)
+		<-done
+	}()
+
+	for range 32 {
+		child.Refresh(t.Context())
+		getIndex()
 	}
 }
 

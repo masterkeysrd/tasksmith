@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -457,9 +459,52 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		t.Fatal("active child did not protect its session tree")
 	}
 
+	var tempDir string
+
+	if tree.Sandbox.Mode() == sandbox.ModeNative {
+		res, err := tree.Sandbox.Proc().Exec(ctx, sandbox.Command{Name: "/usr/bin/printenv", Args: []string{"TMPDIR"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if res.ExitCode != 0 {
+			t.Fatalf("native command: %s", res.Stderr)
+		}
+
+		tempDir = filepath.Dir(strings.TrimSpace(string(res.Stdout)))
+		if _, err := os.Stat(tempDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened.Lock()
+	reopened.Running = true
+	reopened.Unlock()
 	tree.Lock()
 	tree.Running = false
 	tree.Unlock()
+	testutil.Eventually(t, 5*time.Second, "idle child index reclaimed", func() error {
+		tree.Lock()
+		defer tree.Unlock()
+
+		if tree.FileIndex != nil {
+			return errors.New("child index remains open")
+		}
+
+		if tempDir != "" {
+			if _, err := os.Stat(tempDir); !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("child temp directory still present: %s: %v", tempDir, err)
+			}
+		}
+
+		return nil
+	})
+
+	if child, ok := reopened.Child(tree.ID); !ok || child != tree || tree.IsClosing() {
+		t.Fatal("reclaimed child no longer available")
+	}
+	reopened.Lock()
+	reopened.Running = false
+	reopened.Unlock()
 	waitForEviction(t, reopened)
 
 	if !reopened.IsClosing() || !tree.IsClosing() {
@@ -469,5 +514,26 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 	restored, err := rt.GetSession(ctx, tree.ID)
 	if err != nil || restored == tree || restored.IsClosing() {
 		t.Fatalf("evicted child did not reopen: %v", err)
+	}
+
+	if err := d.Stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	if tempDir != "" {
+		if _, err := os.Stat(filepath.Dir(tempDir)); err != nil {
+			t.Fatalf("scope root after manager stop: %v", err)
+		}
+	}
+
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if tempDir != "" {
+		root := filepath.Dir(tempDir)
+		if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("scope root %q after manager close: %v, want not found", root, err)
+		}
 	}
 }

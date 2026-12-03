@@ -203,6 +203,7 @@ func initSession(ctx context.Context, sess *Session, cfg Config) error {
 	sess.catalog = cfg.Catalog
 	sess.metrics = cfg.Metrics
 	sess.reloadLock = cfg.ReloadLock
+	sess.sandboxFactory = cfg.SandboxFactory
 	sess.publisher = cfg.Publisher
 	sess.logger = cfg.Logger
 	sess.bgCtx = cfg.Context
@@ -479,15 +480,16 @@ type Session struct {
 	metrics   metrics.Service     `json:"-"`
 	// permReviewer evaluates risky auto-mode permission cards once before
 	// interrupting the human (harness tool calls and sandbox net approvals).
-	permReviewer permreview.Reviewer    `json:"-"`
-	mcpCaller    func() tools.MCPCaller `json:"-"`
-	reloadLock   *sync.RWMutex          `json:"-"`
-	publisher    Publisher              `json:"-"`
-	logger       log.Interface          `json:"-"`
-	bgCtx        context.Context        `json:"-"`
-	lifeCtx      context.Context        `json:"-"`
-	lifeCancel   context.CancelFunc     `json:"-"`
-	wg           *sync.WaitGroup        `json:"-"`
+	permReviewer   permreview.Reviewer    `json:"-"`
+	mcpCaller      func() tools.MCPCaller `json:"-"`
+	reloadLock     *sync.RWMutex          `json:"-"`
+	sandboxFactory func(sandbox.Config) (sandbox.Sandbox, error)
+	publisher      Publisher          `json:"-"`
+	logger         log.Interface      `json:"-"`
+	bgCtx          context.Context    `json:"-"`
+	lifeCtx        context.Context    `json:"-"`
+	lifeCancel     context.CancelFunc `json:"-"`
+	wg             *sync.WaitGroup    `json:"-"`
 
 	interactionMu sync.Mutex
 	modeUpdateMu  sync.Mutex
@@ -549,6 +551,7 @@ func (s *Session) Clone() *Session {
 		metrics:                  s.metrics,
 		reloadLock:               s.reloadLock,
 		publisher:                s.publisher,
+		sandboxFactory:           s.sandboxFactory,
 		logger:                   s.logger,
 		bgCtx:                    s.bgCtx,
 		wg:                       s.wg,
@@ -1400,6 +1403,88 @@ func (s *Session) Touch() bool {
 	return true
 }
 
+func (s *Session) idleLocked(cutoff time.Time) bool {
+	if s.closing || s.Running || s.done != nil || s.titleGenerating ||
+		s.waitingForInteractionLocked() || s.waitingForBackground || s.pendingDeliveries > 0 ||
+		len(s.queue) != 0 || !s.lastAccess.Before(cutoff) || !s.UpdatedAt.Before(cutoff) {
+		return false
+	}
+
+	if observer, ok := s.publisher.(topicObserver); ok &&
+		observer.HasSubscribers(api.SessionStreamTopic(s.ID)) {
+		s.lastAccess = time.Now()
+		return false
+	}
+
+	for _, task := range s.State.Tasks {
+		if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (s *Session) ReclaimIdleSubagents(cutoff time.Time) {
+	if !s.TryLock() {
+		return
+	}
+	if s.ParentID != "" || s.closing {
+		s.Unlock()
+		return
+	}
+	children := slices.Clone(s.children)
+	s.Unlock()
+
+	for _, child := range children {
+		child.reclaimIdleSubtree(cutoff)
+	}
+}
+
+func (s *Session) reclaimIdleSubtree(cutoff time.Time) {
+	if !s.reconfigureMu.TryLock() {
+		return
+	}
+
+	if !s.TryLock() {
+		s.reconfigureMu.Unlock()
+		return
+	}
+
+	if s.ParentID == "" || s.closing {
+		s.Unlock()
+		s.reconfigureMu.Unlock()
+
+		return
+	}
+
+	children := slices.Clone(s.children)
+	var idx *std.FileIndex
+	var sbx sandbox.Sandbox
+
+	if s.idleLocked(cutoff) {
+		idx = s.FileIndex
+		s.FileIndex = nil
+		sbx = s.Sandbox
+	}
+	s.Unlock()
+	s.reconfigureMu.Unlock()
+
+	if idx != nil {
+		_ = idx.Close()
+	}
+
+	if sbx != nil {
+		if err := sbx.ReleaseIdle(); err != nil {
+			s.logger.Warn("sandbox: release idle resources", log.String("error", err.Error()))
+		}
+	}
+
+	for _, child := range children {
+		child.reclaimIdleSubtree(cutoff)
+	}
+}
+
 func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 	var locked []*Session
 	defer func() {
@@ -1415,22 +1500,8 @@ func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 		}
 
 		locked = append(locked, node)
-		if node.closing || node.Running || node.done != nil || node.titleGenerating ||
-			node.waitingForInteractionLocked() || node.waitingForBackground || node.pendingDeliveries > 0 ||
-			len(node.queue) != 0 || !node.lastAccess.Before(cutoff) || !node.UpdatedAt.Before(cutoff) {
+		if !node.idleLocked(cutoff) {
 			return false
-		}
-
-		if observer, ok := node.publisher.(topicObserver); ok &&
-			observer.HasSubscribers(api.SessionStreamTopic(node.ID)) {
-			node.lastAccess = time.Now()
-			return false
-		}
-
-		for _, task := range node.State.Tasks {
-			if task.Status == api.TaskStatusPending || task.Status == api.TaskStatusRunning {
-				return false
-			}
 		}
 
 		for _, child := range node.children {

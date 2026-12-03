@@ -14,12 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/sys"
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/test/integration/driver"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
@@ -132,6 +134,40 @@ func TestDaemonShutdownGoroutineLeaks(t *testing.T) {
 
 	if strings.Contains(leaks.String(), `"daemon-cycle":"`+t.Name()+`"`) {
 		t.Fatalf("goroutines leaked by daemon cycle:\n%s", leaks.String())
+	}
+}
+
+func TestDaemonCleanupDrainsNativeIndex(t *testing.T) {
+	if err := sandbox.NativeAvailable(); err != nil {
+		t.Skipf("native backend unavailable: %v", err)
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	d := driver.New(t, testEnv)
+
+	ws, err := d.Workspaces().CreateTrusted(t, testutil.NewWorkspace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw := d.Daemon().Raw()
+	if _, err := raw.ListWorkspaceFiles(t.Context(), ws.Dir(), api.ListFilesRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	dirs, err := filepath.Glob(filepath.Join(tmp, "ts-sbx-*"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("no native index temp directory: %v, %v", dirs, err)
+	}
+
+	if err := raw.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dir := range dirs {
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("temp dir after shutdown: %s: %v", dir, err)
+		}
 	}
 }
 
@@ -259,19 +295,43 @@ func TestLockfileSingleInstanceProtection(t *testing.T) {
 	_ = srv2.Close(context.Background())
 }
 
-// TestStartRetriesLockDuringTeardown simulates the version-upgrade handoff: the
-// previous daemon already closed its socket but still holds brain.lock while it
-// finishes teardown. A replacement daemon must wait briefly for the lock and
-// then start cleanly instead of exiting with daemon.ErrAlreadyRunning.
+type handoffPool struct {
+	gateway.Pool
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (p handoffPool) Close() error {
+	close(p.closing)
+	<-p.release
+
+	return p.Pool.Close()
+}
+
 func TestStartRetriesLockDuringTeardown(t *testing.T) {
 	testutils.SetupXDG(t, "lock-test")
 	runDir := filepath.Dir(testutil.ShortSocketPath(t, "brain.sock"))
 	sock := filepath.Join(runDir, "handoff.sock")
 	lockPath := filepath.Join(runDir, "handoff.lock")
 
-	staleLock, err := sys.AcquireLock(lockPath)
+	pool := handoffPool{
+		Pool:    gateway.NewPool(),
+		closing: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	old, err := daemon.New(daemon.Config{
+		SocketPath:  sock,
+		LockPath:    lockPath,
+		GatewayPool: pool,
+		Logger:      log.Default(),
+	})
 	if err != nil {
-		t.Fatalf("AcquireLock (simulated outgoing daemon): %v", err)
+		t.Fatal(err)
+	}
+
+	if err := old.Start(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 
 	srv, err := daemon.New(daemon.Config{
@@ -286,21 +346,36 @@ func TestStartRetriesLockDuringTeardown(t *testing.T) {
 		t.Fatalf("daemon.New: %v", err)
 	}
 
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		_ = sys.ReleaseLock(staleLock)
-	}()
+	closed := make(chan error, 1)
+	go func() { closed <- old.Close(t.Context()) }()
+	<-pool.closing
+	lockErr := sys.WaitForLockRelease(t.Context(), lockPath, 0, 0)
+	_, socketErr := os.Stat(sock)
 
+	time.AfterFunc(300*time.Millisecond, func() { close(pool.release) })
 	start := time.Now()
+	startErr := srv.Start(t.Context())
+	elapsed := time.Since(start)
 
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("Start during teardown handoff: %v", err)
+	if err := <-closed; err != nil {
+		t.Fatal(err)
 	}
 
-	if elapsed := time.Since(start); elapsed < 200*time.Millisecond {
-		t.Errorf("Start returned after %v, expected it to wait for the lock handoff", elapsed)
+	if startErr != nil {
+		t.Fatalf("replacement daemon: %v", startErr)
 	}
-	_ = srv.Close(context.Background())
+
+	if err := srv.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if elapsed < 200*time.Millisecond {
+		t.Errorf("replacement started before lock release: %v", elapsed)
+	}
+
+	if !errors.Is(lockErr, sys.ErrLocked) || !errors.Is(socketErr, os.ErrNotExist) {
+		t.Fatalf("during subsystem shutdown: lock = %v, socket = %v", lockErr, socketErr)
+	}
 }
 
 // TestStartFailsFastWhenSocketAlive verifies that when a daemon is both holding

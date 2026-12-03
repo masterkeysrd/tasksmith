@@ -61,6 +61,8 @@ func (p FilesystemPolicy) Clone() FilesystemPolicy {
 
 // Config defines the configuration for instantiating a [Sandbox].
 type Config struct {
+	tempScope *TempScope
+
 	// ID is an optional identifier for the sandbox. If empty, a deterministic
 	// prefix of the configuration fingerprint is used.
 	ID string `json:"id,omitempty"`

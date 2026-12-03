@@ -176,6 +176,7 @@ func (s *Session) forkConfigLocked(title string) Config {
 		Permissions:     s.permRoot,
 		SandboxSettings: s.sandboxCfg,
 		Publisher:       s.publisher,
+		SandboxFactory:  s.sandboxFactory,
 		Logger:          s.logger,
 		Metrics:         s.metrics,
 		ReloadLock:      s.reloadLock,
