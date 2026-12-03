@@ -1,4 +1,4 @@
-package auth
+package auth_test
 
 import (
 	"encoding/base64"
@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"golang.org/x/oauth2"
 )
 
 func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "tasksmith-test")
 	prov := "testoauth"
 
@@ -90,7 +91,7 @@ func TestProviderTokenLifecycleAndMultiAccount(t *testing.T) {
 }
 
 func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "registry")
 
 	tok := &oauth2.Token{AccessToken: "first"}
@@ -139,7 +140,7 @@ func TestRegistryReplacementIsPrivateAndPreservesCorruption(t *testing.T) {
 }
 
 func TestProviderTokenDoesNotCrossAccounts(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "account-test")
 
 	if err := store.SaveProviderToken(
@@ -162,13 +163,13 @@ func TestProviderTokenDoesNotCrossAccounts(t *testing.T) {
 
 func TestExtractEmailFromToken(t *testing.T) {
 	// 1. Nil token
-	if got := ExtractEmailFromToken(nil); got != "" {
+	if got := auth.ExtractEmailFromToken(nil); got != "" {
 		t.Fatalf("expected empty for nil, got %q", got)
 	}
 
 	// 2. Token without id_token
 	tokWithoutID := &oauth2.Token{AccessToken: "abc"}
-	if got := ExtractEmailFromToken(tokWithoutID); got != "" {
+	if got := auth.ExtractEmailFromToken(tokWithoutID); got != "" {
 		t.Fatalf("expected empty for missing id_token, got %q", got)
 	}
 
@@ -185,13 +186,13 @@ func TestExtractEmailFromToken(t *testing.T) {
 		"id_token": fakeJWT,
 	})
 
-	if got := ExtractEmailFromToken(tokWithID); got != "developer@example.com" {
+	if got := auth.ExtractEmailFromToken(tokWithID); got != "developer@example.com" {
 		t.Fatalf("expected developer@example.com, got %q", got)
 	}
 }
 
 func TestDeleteProviderToken(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	t.Run("MissingFileReportsNothingDeleted", func(t *testing.T) {
 		testutils.SetupXDG(t, "tasksmith-test")
 

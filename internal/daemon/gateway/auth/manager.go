@@ -353,10 +353,24 @@ func (m *Manager) beginBrowserFlow(
 			m.failFlow(flow, err)
 			return
 		}
-		m.ClearHealth(provider)
+		m.mu.Lock()
+
+		accepted := m.flows[provider] == flow && ctx.Err() == nil
+		if accepted {
+			delete(m.health, provider)
+		} else {
+			m.failFlow(flow, context.Canceled)
+		}
+		m.mu.Unlock()
+
+		if !accepted {
+			return
+		}
+
 		m.notifyAuthenticated(ctx)
 
 		m.mu.Lock()
+
 		if m.flows[provider] == flow && ctx.Err() == nil {
 			flow.settle("authenticated", account, "")
 		} else {

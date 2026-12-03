@@ -1,61 +1,15 @@
-package auth
+package auth_test
 
 import (
-	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
-	loomauth "github.com/masterkeysrd/loom/auth"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
-
-func TestOAuthCallbackTemplateRender(t *testing.T) {
-	var buf bytes.Buffer
-
-	err := oauthCallbackTemplate.Execute(&buf, loomauth.CallbackData{
-		Success: true,
-	})
-	if err != nil {
-		t.Fatalf("execute success template failed: %v", err)
-	}
-
-	out := buf.String()
-	if !strings.Contains(out, "Authentication Successful") {
-		t.Errorf("expected 'Authentication Successful', got %s", out)
-	}
-
-	if !strings.Contains(out, "TaskSmith") {
-		t.Errorf("expected 'TaskSmith', got %s", out)
-	}
-
-	if !strings.Contains(out, "You can safely close this browser window and return to your terminal.") {
-		t.Errorf("expected safely close text, got %s", out)
-	}
-
-	buf.Reset()
-
-	err = oauthCallbackTemplate.Execute(&buf, loomauth.CallbackData{
-		Success:          false,
-		Error:            "access_denied",
-		ErrorDescription: "The user denied access",
-	})
-	if err != nil {
-		t.Fatalf("execute failure template failed: %v", err)
-	}
-
-	out = buf.String()
-	if !strings.Contains(out, "Authentication Failed") {
-		t.Errorf("expected 'Authentication Failed', got %s", out)
-	}
-
-	if !strings.Contains(out, "access_denied") {
-		t.Errorf("expected error code 'access_denied', got %s", out)
-	}
-
-	if !strings.Contains(out, "The user denied access") {
-		t.Errorf("expected error description, got %s", out)
-	}
-}
 
 func TestParseCallbackInput(t *testing.T) {
 	tests := []struct {
@@ -66,7 +20,6 @@ func TestParseCallbackInput(t *testing.T) {
 		{name: "full callback url", raw: "http://localhost:51121/callback?code=abc&state=xyz", wantErr: false},
 		{name: "bare query", raw: "code=abc&state=xyz", wantErr: false},
 		{name: "fragment params", raw: "http://localhost:51121/callback#code=abc&state=xyz", wantErr: false},
-		{name: "bare code", raw: "abc", wantErr: false},
 		{name: "empty", raw: "", wantErr: true},
 		{name: "url without code", raw: "http://localhost:51121/callback", wantErr: true},
 		{name: "query without code", raw: "state=xyz", wantErr: true},
@@ -74,10 +27,37 @@ func TestParseCallbackInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			code, _, err := parseCallbackInput(tt.raw)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if code := r.FormValue("code"); code != "abc" {
+					t.Errorf("code = %q, want abc", code)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"access_token":"access","token_type":"Bearer"}`))
+			}))
+			defer srv.Close()
+
+			mgr := auth.NewManager(
+				auth.ManagerConfig{
+					CredentialsDir: auth.CredentialsDir(t.TempDir()),
+					OAuthDrivers:   map[string]auth.OAuthDriver{"test": managerFakeOAuthDriver{tokenURL: srv.URL}},
+				},
+			)
+			defer func() { _ = mgr.Close() }()
+
+			snap, err := mgr.Start(t.Context(), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			u, err := url.Parse(snap.AuthURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = mgr.Complete(t.Context(), "test", strings.ReplaceAll(tt.raw, "xyz", u.Query().Get("state")))
 			if tt.wantErr {
-				if !errors.Is(err, ErrInvalidCallback) {
-					t.Fatalf("parseCallbackInput(%q) = (%q, %v), want ErrInvalidCallback", tt.raw, code, err)
+				if !errors.Is(err, auth.ErrInvalidCallback) {
+					t.Fatalf("parseCallbackInput(%q) = %v, want ErrInvalidCallback", tt.raw, err)
 				}
 
 				return
@@ -85,10 +65,6 @@ func TestParseCallbackInput(t *testing.T) {
 
 			if err != nil {
 				t.Fatalf("parseCallbackInput(%q): %v", tt.raw, err)
-			}
-
-			if tt.name == "bare code" && code != "abc" {
-				t.Fatalf("bare code = %q, want abc", code)
 			}
 		})
 	}

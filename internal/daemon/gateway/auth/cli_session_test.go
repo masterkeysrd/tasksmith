@@ -1,4 +1,4 @@
-package auth
+package auth_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
 type cliFixtureRuntime struct {
@@ -50,19 +51,19 @@ func TestCLISessionAccountReplacementAndLogout(t *testing.T) {
 	var created []*cliFixtureRuntime
 	loggedOut := make(chan string, 4)
 
-	store := NewCLISessionStore(CLISessionConfig[*cliFixtureRuntime]{
+	store := auth.NewCLISessionStore(auth.CLISessionConfig[*cliFixtureRuntime]{
 		Provider: "vendor-sub",
 		Label:    "Continue with Vendor",
-		NewCLI: func(dir string) (VendorCLI, error) {
-			return NewVendorCLI("vendorcli", "VENDOR_CONFIG_DIR", dir)
+		NewCLI: func(dir string) (auth.VendorCLI, error) {
+			return auth.NewVendorCLI("vendorcli", "VENDOR_CONFIG_DIR", dir)
 		},
-		Login:   func(context.Context, VendorCLI) error { return nil },
-		Account: func(context.Context, VendorCLI) (string, bool, error) { return "fixture", true, nil },
-		Logout: func(_ context.Context, cli VendorCLI) (bool, error) {
+		Login:   func(context.Context, auth.VendorCLI) error { return nil },
+		Account: func(context.Context, auth.VendorCLI) (string, bool, error) { return "fixture", true, nil },
+		Logout: func(_ context.Context, cli auth.VendorCLI) (bool, error) {
 			loggedOut <- filepath.Base(cli.ProfileDir)
 			return true, nil
 		},
-		Build: func(VendorCLI) (*cliFixtureRuntime, error) {
+		Build: func(auth.VendorCLI) (*cliFixtureRuntime, error) {
 			r := &cliFixtureRuntime{}
 			created = append(created, r)
 
@@ -191,12 +192,12 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 	isolateCLISessionData(t)
 	var builtProfiles []string
 	var startParallelOpen func()
-	store := NewCLISessionStore(CLISessionConfig[*cliFixtureRuntime]{
+	store := auth.NewCLISessionStore(auth.CLISessionConfig[*cliFixtureRuntime]{
 		Provider: "vendor-ext",
-		NewCLI: func(dir string) (VendorCLI, error) {
-			return VendorCLI{ProfileDir: dir}, nil
+		NewCLI: func(dir string) (auth.VendorCLI, error) {
+			return auth.VendorCLI{ProfileDir: dir}, nil
 		},
-		Build: func(cli VendorCLI) (*cliFixtureRuntime, error) {
+		Build: func(cli auth.VendorCLI) (*cliFixtureRuntime, error) {
 			builtProfiles = append(builtProfiles, filepath.Base(cli.ProfileDir))
 
 			if startParallelOpen != nil {
@@ -206,13 +207,13 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 
 			return &cliFixtureRuntime{}, nil
 		},
-		Logout: func(_ context.Context, cli VendorCLI) (bool, error) {
+		Logout: func(_ context.Context, cli auth.VendorCLI) (bool, error) {
 			t.Errorf("unexpected vendor sign-out of %q", cli.ProfileDir)
 			return true, nil
 		},
 	})
 
-	path, err := store.registrationPath()
+	path, err := auth.CredentialsDir("").Path("vendor-ext", "active.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,10 +241,12 @@ func TestCLISessionSharedRuntimeReplacesExternallyChangedRegistration(t *testing
 	assertUnlocked := func() {
 		t.Helper()
 
-		if !store.mu.TryLock() {
-			t.Fatal("runtime close ran under the store mutex")
+		done := make(chan error, 1)
+		go func() { done <- store.Close() }()
+
+		if err := awaitChannel(t, done, "reentrant Close"); err != nil {
+			t.Fatal(err)
 		}
-		store.mu.Unlock()
 	}
 
 	register("account-original")
@@ -333,19 +336,19 @@ func TestCLISessionLogoutClearsRegistrationOnVendorFailure(t *testing.T) {
 			fakeCLIBinary(t, "vendorcli", "exit 0")
 			rt := &cliFixtureRuntime{}
 			attempted := false
-			store := NewCLISessionStore(CLISessionConfig[*cliFixtureRuntime]{
+			store := auth.NewCLISessionStore(auth.CLISessionConfig[*cliFixtureRuntime]{
 				Provider: "vendor-fail",
-				NewCLI: func(dir string) (VendorCLI, error) {
-					return NewVendorCLI("vendorcli", "VENDOR_CONFIG_DIR", dir)
+				NewCLI: func(dir string) (auth.VendorCLI, error) {
+					return auth.NewVendorCLI("vendorcli", "VENDOR_CONFIG_DIR", dir)
 				},
-				Build: func(VendorCLI) (*cliFixtureRuntime, error) { return rt, nil },
-				Logout: func(context.Context, VendorCLI) (bool, error) {
+				Build: func(auth.VendorCLI) (*cliFixtureRuntime, error) { return rt, nil },
+				Logout: func(context.Context, auth.VendorCLI) (bool, error) {
 					attempted = true
 					return false, errors.New("incompatible fixture runtime")
 				},
 			})
 
-			path, err := store.registrationPath()
+			path, err := auth.CredentialsDir("").Path("vendor-fail", "active.json")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -380,7 +383,7 @@ func TestCLISessionLogoutClearsRegistrationOnVendorFailure(t *testing.T) {
 				t.Fatalf("retired profile still present: %v", err)
 			}
 
-			if _, err := store.SharedRuntime(); !errors.Is(err, ErrMissingCredential) {
+			if _, err := store.SharedRuntime(); !errors.Is(err, auth.ErrMissingCredential) {
 				t.Fatalf("store can still use signed-out registration: %v", err)
 			}
 

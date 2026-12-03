@@ -1,7 +1,6 @@
-package auth
+package auth_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,11 +10,19 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	"golang.org/x/oauth2"
 )
 
+type browserRegistrationProbe struct {
+	auth.BrowserOAuthDriver
+	label string
+}
+
+func (p browserRegistrationProbe) LoginLabel() string { return p.label }
+
 type browserOAuthTestCloser struct {
-	BrowserOAuthDriver
+	browserRegistrationProbe
 	closeFunc func() error
 }
 
@@ -28,22 +35,25 @@ func TestCloseBrowserOAuthDrivers(t *testing.T) {
 
 	calls := make(map[error]int)
 	newCloser := func(err error) *browserOAuthTestCloser {
-		return &browserOAuthTestCloser{closeFunc: func() error {
-			probeMu.Lock()
-			defer probeMu.Unlock()
+		return &browserOAuthTestCloser{
+			label: err.Error(),
+			closeFunc: func() error {
+				probeMu.Lock()
+				defer probeMu.Unlock()
 
-			calls[err]++
+				calls[err]++
 
-			return err
-		}}
+				return err
+			},
+		}
 	}
 
-	drivers := map[string]BrowserOAuthDriver{
+	drivers := map[string]auth.BrowserOAuthDriver{
 		"first":  newCloser(firstErr),
 		"second": newCloser(secondErr),
-		"plain":  struct{ BrowserOAuthDriver }{},
+		"plain":  browserRegistrationProbe{label: "plain"},
 	}
-	mgr := NewManager(ManagerConfig{BrowserDrivers: drivers})
+	mgr := auth.NewManager(auth.ManagerConfig{BrowserDrivers: drivers})
 
 	err := mgr.Close()
 	for _, want := range []error{firstErr, secondErr} {
@@ -53,7 +63,7 @@ func TestCloseBrowserOAuthDrivers(t *testing.T) {
 	}
 
 	for name, want := range drivers {
-		if got, ok := mgr.browserDriver(name); !ok || got != want {
+		if got := mgr.LoginLabel(name); got != want.LoginLabel() {
 			t.Errorf("registration %q changed after shutdown", name)
 		}
 	}
@@ -77,7 +87,7 @@ func (d refreshOAuthTestDriver) AuthCodeOptions() []oauth2.AuthCodeOption { retu
 func (d refreshOAuthTestDriver) ExtractAccount(*oauth2.Token) string      { return "" }
 
 func TestForcedRefreshAfterReplacement(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "refresh-race")
 	const provider = "refresh-race"
 	entered := make(chan struct{})
@@ -99,18 +109,24 @@ func TestForcedRefreshAfterReplacement(t *testing.T) {
 	if err := store.SaveProviderToken(provider, old, "old"); err != nil {
 		t.Fatal(err)
 	}
-	mgr := NewManager(ManagerConfig{})
-	source := mgr.store.newRefreshableOAuthTokenSource(t.Context(), provider, refreshOAuthTestDriver{tokenURL: srv.URL})
+	driver := refreshOAuthTestDriver{tokenURL: srv.URL}
+	mgr, source := storedOAuthSource(t, provider, driver)
+
+	refreshable, ok := source.(auth.RefreshableTokenSource)
+	if !ok {
+		t.Fatalf("stored token source %T cannot force refresh", source)
+	}
+
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := source.ForceRefresh(t.Context(), "old")
+		_, err := refreshable.ForceRefresh(t.Context(), "old")
 		done <- err
 	}()
 
 	awaitChannel(t, entered, "forced refresh")
 
-	if _, err := mgr.Logout(ProviderRef{Name: provider, Type: provider}); err != nil {
+	if _, err := mgr.Logout(auth.ProviderRef{Name: provider, Type: provider}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +146,7 @@ func TestForcedRefreshAfterReplacement(t *testing.T) {
 }
 
 func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "refresh-pkce-start")
 	const provider = "refresh-pkce-start"
 
@@ -164,8 +180,7 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 	}
 
 	driver := refreshOAuthTestDriver{tokenURL: srv.URL}
-	mgr := NewManager(ManagerConfig{})
-	source := mgr.store.newRefreshableOAuthTokenSource(t.Context(), provider, driver)
+	mgr, source := storedOAuthSource(t, provider, driver)
 
 	type result struct {
 		tok *oauth2.Token
@@ -184,7 +199,7 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 	// abort an active refresh for the current registration.
 	t.Cleanup(func() { _ = mgr.Close() })
 
-	if _, err := mgr.beginPKCEFlow(provider, driver); err != nil {
+	if _, err := mgr.Start(t.Context(), provider); err != nil {
 		t.Fatalf("beginPKCEFlow: %v", err)
 	}
 
@@ -210,7 +225,7 @@ func TestRefreshSurvivesConcurrentPKCEStart(t *testing.T) {
 }
 
 func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testing.T) {
-	store := NewCredentialStore("")
+	store := auth.NewCredentialStore("")
 	testutils.SetupXDG(t, "oauth-refresh-account")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -235,11 +250,7 @@ func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testin
 		t.Fatalf("SaveProviderToken: %v", err)
 	}
 
-	ts := store.newRefreshableOAuthTokenSource(
-		context.Background(),
-		provider,
-		refreshOAuthTestDriver{tokenURL: srv.URL},
-	)
+	_, ts := storedOAuthSource(t, provider, refreshOAuthTestDriver{tokenURL: srv.URL})
 
 	gotTok, err := ts.Token()
 	if err != nil {
@@ -262,4 +273,16 @@ func TestRefreshableOAuthTokenSourcePreservesAccountWhenIDTokenOmitted(t *testin
 	if reloaded.AccessToken != "fresh-access-token" || reloaded.RefreshToken != "keep-refresh-token" {
 		t.Fatalf("unexpected reloaded token: %+v", reloaded)
 	}
+}
+
+func storedOAuthSource(t *testing.T, provider string, driver auth.OAuthDriver) (*auth.Manager, oauth2.TokenSource) {
+	t.Helper()
+	mgr := auth.NewManager(auth.ManagerConfig{OAuthDrivers: map[string]auth.OAuthDriver{provider: driver}})
+
+	src, ok, err := mgr.ProviderTokenSource(t.Context(), auth.ProviderRef{Name: provider, Type: provider}, "")
+	if !ok || err != nil {
+		t.Fatalf("ProviderTokenSource: exists=%v err=%v", ok, err)
+	}
+
+	return mgr, src
 }
