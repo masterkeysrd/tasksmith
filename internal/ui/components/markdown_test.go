@@ -9,6 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func TestMarkdownRenderMath(t *testing.T) {
@@ -245,6 +246,126 @@ func firstCellIndex(line, needle string) int {
 	}
 
 	return utf8.RuneCountInString(before)
+}
+
+func TestMarkdownTablePathsAndProse(t *testing.T) {
+	paths := []string{
+		"term/element/", "term/style/", "term/backend/mock/", "term/backend/uv/", "term/error_boundary_test.go",
+		"term/scheduler_lifecycle_test.go",
+	}
+	prose := strings.Repeat("The renderer should preserve readable paths alongside a long explanation. ", 4)
+
+	source := "| Path | Description |\n| --- | --- |\n"
+	for _, path := range paths {
+		source += "| `" + path + "` | " + prose + "`style_test.go`: Optional checks. |\n"
+	}
+
+	for _, width := range []int{100, 120} {
+		out := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{Source: source}), width, 60)
+		for _, path := range paths {
+			if !strings.Contains(out, " "+path+" ") {
+				t.Errorf("broken path %q at width %d:\n%s", path, width, out)
+			}
+		}
+
+		lines := nonEmptyLines(out)
+		if len(lines) < 3 || strings.Count(lines[1], "─") != width-1 || strings.Count(lines[1], "┼") != 1 {
+			t.Fatalf("expected one full-width header divider:\n%s", out)
+		}
+
+		if strings.ContainsAny(out, "┌┐└┘├┤┬┴") || strings.Count(out, "style_test.go:") != len(paths) {
+			t.Fatalf("unexpected border or broken punctuation:\n%s", out)
+		}
+
+		for i, line := range lines {
+			if i == 1 {
+				continue
+			}
+
+			left, right, ok := strings.Cut(strings.TrimSpace(line), "│")
+			if !ok || strings.Contains(right, "│") || right == "" || utf8.RuneCountInString(line) > width {
+				t.Fatalf("invalid column divider at width %d: %q", width, line)
+			}
+
+			if i == 0 && left == "" {
+				t.Fatalf("unexpected left border: %q", line)
+			}
+		}
+	}
+}
+
+func TestMarkdownTableAlignment(t *testing.T) {
+	source := "| Lefty | Middle | Right |\n| :--- | :---: | ---: |\n| L | CC | R |"
+
+	out := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{Source: source}), 70, 8)
+
+	want := "Lefty │ Middle │ Right\n───────┼────────┼───────\n L     │   CC   │     R"
+	if testutils.TrimmedLinesText(out) != want {
+		t.Fatalf("misaligned cells:\n%s", out)
+	}
+}
+
+func TestMarkdownTableLongTokenSharesWidth(t *testing.T) {
+	token := strings.Repeat("x", 105)
+	source := "| File | Notes |\n| --- | --- |\n| `" + token + "` | Keeps the prose readable on multiple lines. |\n" +
+		"| short | Next row |"
+	env := renderMarkdownEnv(t, 48, 16, source)
+	out := env.DumpText()
+
+	if strings.Count(out, "x") != len(token)+1 || !strings.Contains(out, "Keeps the prose") {
+		t.Fatalf("token clipped or prose crushed:\n%s", out)
+	}
+
+	var nextRow int
+
+	for i, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "Next row") {
+			nextRow = i
+		}
+	}
+
+	surface := env.Backend.LastFrame().Surface
+	header := surface.CellAt(1, 0)
+	divider := surface.CellAt(1, 1)
+
+	if header.Bg != nil || divider.Fg != theme.Get().Color.Text.Muted {
+		t.Fatalf("unexpected header background %v or divider foreground %v", header.Bg, divider.Fg)
+	}
+
+	code := surface.CellAt(1, 2)
+	if code.Bg != nil || code.Fg != theme.Get().Color.Text.Accent {
+		t.Fatalf("table code should have only an accent foreground: %+v", code)
+	}
+
+	dividerX := firstCellIndex(strings.Split(out, "\n")[0], "│")
+	if dividerX < 0 || surface.CellAt(dividerX, 0).Fg != divider.Fg || surface.CellAt(dividerX, 2).Fg != divider.Fg {
+		t.Fatalf("expected muted vertical dividers in header and body:\n%s", out)
+	}
+
+	if nextRow <= 3 || header.Style&backend.CellBold == 0 || surface.CellAt(1, nextRow).Bg != nil {
+		t.Fatalf("expected bold header and unfilled body row: row=%d header=%+v:\n%s", nextRow, header, out)
+	}
+}
+
+func TestMarkdownTableCards(t *testing.T) {
+	source := "| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| A | B | C | D | E |\n| F | G | H | I | J |"
+	node := components.Markdown.Props(components.MarkdownProps{Source: source})
+
+	out := testutils.Render(t, node, 45, 30)
+	for _, entry := range []string{"One: A", "Two: B", "Three: C", "Four: D", "Five: E", "One: F", "Five: J"} {
+		if !strings.Contains(out, entry) {
+			t.Fatalf("missing card entry %q:\n%s", entry, out)
+		}
+	}
+
+	if strings.ContainsAny(out, "│─┌┐└┘") || !strings.Contains(testutils.TrimmedLinesText(out), "Five: E\n\n") {
+		t.Fatalf("expected two spaced cards:\n%s", out)
+	}
+
+	wide := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{Source: source}), 60, 20)
+	if !strings.Contains(wide, "───") || strings.Contains(wide, "One: A") {
+		t.Fatalf("expected grid at breakpoint:\n%s", wide)
+	}
 }
 
 func TestMarkdownAttachmentContext(t *testing.T) {
