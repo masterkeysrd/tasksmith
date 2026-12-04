@@ -16,29 +16,29 @@ transcripts, or the daemon belongs in `cli/components`.
 
 | Component | Kind | Props that matter |
 | --- | --- | --- |
-| `Panel` | `kitex.FCC` | `Title`, `Subtitle`, `Header`, `Notice`, `Error`, `Bindings`, variadic `children` |
-| `KVList` | `kitex.FC` | `Indent`, `Items []KVItem` (`Label`, `Value`, `ValueNode`, `Tone`, `OmitEmpty`) |
-| `Badge` | `kitex.FC` | `Icon`, `Label`, `Tone` (`ToneMuted`, `ToneAccent`, `ToneSuccess`, `ToneWarning`, `ToneError`, `ToneInfo`) |
-| `Tabs` | `kitex.FC` | `Tabs []Tab`, `DefaultActive` or controlled `Active`/`OnChange`, `FooterActions`; only the selected `Content` mounts |
-| `TabBar` | `kitex.FC` | Pure visual strip: `Tabs []TabItem`, `Active int`, `Numbered`, `Meta` or `MetaNode` |
-| `OptionList` | `kitex.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
-| `ActionMenu` | `kitex.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
-| `ScrollViewer` | `kitex.FCC` | `Header []kitex.Node`, `HeaderMarginBottom`, `Meta []kitex.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `children` |
-| `Autocomplete` | `kitex.FC` | `State AutocompleteState`, `Views map[string]AutocompleteView`, `Bindings []KeyBinding` |
-| `OAuthPrompt` | `kitex.FC` | `Title`, `AuthURL`, `Status`, `BrowserOnly`, `EscLabel`, `OnCopy`, `OnSubmit`, `OnClose`; handles clipboard and callback input without owning the flow |
-| `KeyboardHint` | `kitex.FC` | `Bindings []KeyBinding`; renders `nil` when empty |
-| `Markdown` | `kitex.FC` | `Source`, `Style`, `PlainCodeBlocks`, `OnAttachmentClick func(refType, rawValue string)`, `IsDirectory func(path string) bool` |
-| `CodeBlock` | `kitex.FC` | `Code`, `Lang`, `Style`, `HideHeader`, `ShowLineNumbers`, `StartLine`, `Compact`, `Wrap`, `GutterMinWidth` |
-| `Button` | `kitex.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick`, `Style`, `HoverStyle`, `ActiveStyle`, `StartIcon`, `EndIcon`, variadic `children` (uses declarative `style.Hover`/`Focus`/`Disabled` + `OnPress`) |
+| `Panel` | `kx.FCC` | `Title`, `Subtitle`, `Header`, `Notice`, `Error`, `Bindings`, variadic `children` |
+| `KVList` | `kx.FC` | `Indent`, `Items []KVItem` (`Label`, `Value`, `ValueNode`, `Tone`, `OmitEmpty`) |
+| `Badge` | `kx.FC` | `Icon`, `Label`, `Tone` (`ToneMuted`, `ToneAccent`, `ToneSuccess`, `ToneWarning`, `ToneError`, `ToneInfo`) |
+| `Tabs` | `kx.FC` | `Tabs []Tab`, `DefaultActive` or controlled `Active`/`OnChange`, `FooterActions`; only the selected `Content` mounts |
+| `TabBar` | `kx.FC` | Pure visual strip: `Tabs []TabItem`, `Active int`, `Numbered`, `Meta` or `MetaNode` |
+| `OptionList` | `kx.FC` | `Options []Option`, `Selected int`, `MaxVisible`, `Columns []Column`, `EmptyText`, `Styles *OptionListStyles`, `GroupLabel func(Option) string` |
+| `ActionMenu` | `kx.FC` | `Items []ActionMenuItem` (`ID`, `Label`, `Shortcut`, `Badge`, `BadgeStyle`), `InitialIndex`, `Selected *int`, `Numbered`, `Indent`, `Disabled`, `UnselectedStyle`, `OnChange`, `OnSelect` |
+| `ScrollViewer` | `kx.FCC` | `Header []kx.Node`, `HeaderMarginBottom`, `Meta []kx.Node`, `Markdown`, `EmptyText`, `InitialScroll`, `OnScroll`, `MaxHeight`, `OuterStyle`, `ViewportStyle`, `Disabled`, `FollowTail`, `ExtraDeps`, `Actions []ScrollViewerAction`, `Bindings`, `OnClose`, variadic `children` |
+| `Autocomplete` | `kx.FC` | `State AutocompleteState`, `Views map[string]AutocompleteView`, `Bindings []KeyBinding` |
+| `OAuthPrompt` | `kx.FC` | `Title`, `AuthURL`, `Status`, `BrowserOnly`, `EscLabel`, `OnCopy`, `OnSubmit`, `OnClose`; handles clipboard and callback input without owning the flow |
+| `KeyboardHint` | `kx.FC` | `Bindings []KeyBinding`; renders `nil` when empty |
+| `Markdown` | `kx.FC` | `Source`, `Style`, `PlainCodeBlocks`, `OnAttachmentClick func(refType, rawValue string)`, `IsDirectory func(path string) bool` |
+| `CodeBlock` | `kx.FC` | `Code`, `Lang`, `Style`, `HideHeader`, `ShowLineNumbers`, `StartLine`, `Compact`, `Wrap`, `GutterMinWidth` |
+| `Button` | `kx.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick`, `Style`, `HoverStyle`, `ActiveStyle`, `StartIcon`, `EndIcon`, variadic `children` (uses declarative `style.Hover`/`Focus`/`Disabled` + `OnPress`) |
 
-For multi-field editors, use `kite/extras/form.Use[T]` (`Ref: f.Ref`, `Mode: form.ValidateOnBlur`, `HandleSubmitAsync` + `f.State().IsSubmitting`) and bind it to `kitex.Form`. Name each `kitex.Input` and each `kitex.Radio` in its group; the form collects the checked radio. Associate field headings with `kitex.Label(kitex.LabelProps{For: id}, ...)` + matching `ID`, use `kitex.InputProps{Password: true}` for masked secret fields, and use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
+For multi-field editors, use `kite/extras/form.Use[T]` (`Ref: f.Ref`, `Mode: form.ValidateOnBlur`, `HandleSubmitAsync` + `f.State().IsSubmitting`) and bind it to `kx.Form`. Name each `kx.Input` and each `kx.Radio` in its group; the form collects the checked radio. Associate field headings with `kx.Label(kx.LabelProps{For: id}, ...)` + matching `ID`, use `kx.InputProps{Password: true}` for masked secret fields, and use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
 
 Compose a top-bordered status panel without padding labels or duplicating shortcuts:
 
 ```go
-return uicomponents.Panel(uicomponents.PanelProps{Title: "Daemon", Bindings: bindings},
-	uicomponents.KVList(uicomponents.KVListProps{Indent: 2, Items: []uicomponents.KVItem{
-		{Label: "Status", ValueNode: uicomponents.Badge(uicomponents.BadgeProps{
+return uicomponents.Panel.Props(uicomponents.PanelProps{Title: "Daemon", Bindings: bindings},
+	uicomponents.KVList.Props(uicomponents.KVListProps{Indent: 2, Items: []uicomponents.KVItem{
+		{Label: "Status", ValueNode: uicomponents.Badge.Props(uicomponents.BadgeProps{
 			Icon: "●", Label: "Running", Tone: uicomponents.ToneSuccess,
 		})},
 		{Label: "Version", Value: version, OmitEmpty: true},
@@ -74,9 +74,9 @@ type Option struct {
 	Label       string
 	Description string
 	Cells       []string     // one entry per Column
-	CellNodes   []kitex.Node // per-cell node override; nil entry falls back to Cells[i]
+	CellNodes   []kx.Node // per-cell node override; nil entry falls back to Cells[i]
 	Current     bool         // marks the active item (" • current")
-	Icon        kitex.Node   // status glyph in the cursor gutter, costs no column
+	Icon        kx.Node   // status glyph in the cursor gutter, costs no column
 }
 
 type KeyBinding struct {
@@ -102,7 +102,7 @@ Notes that save time:
   `OnAttachmentClick` is set.
 - Reach for `ActionMenu` for embedded numbered/shortcut menus with aligned badges (instead of
   looping rows + `UseInput` manually), and `ScrollViewer` (passing custom body nodes as variadic
-  children since it is `kitex.FCC`) for scrollable Markdown/inspector views. For custom composite
+  children since it is `kx.FCC`) for scrollable Markdown/inspector views. For custom composite
   scroll panes that also host prompts or menus, use `UseScroll` (`PageOnly: true` or `FollowTail: true`)
   and `UseCursor`.
 
@@ -126,12 +126,12 @@ Composed screen regions, mostly driven by domain selectors (`state.UseSession`, 
   `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `InvokeAgentToolWidget`,
   `ManageAgentsToolWidget`, `QuestionToolWidget`, `EnterPlanToolWidget`, `ExitPlanToolWidget`,
   `LoadSkillToolWidget`, `LoadRuleToolWidget`, `ToolSearchToolWidget`, `ToolDefaultWidget` —
-  all PascalCase `kitex.FC` components taking `MessageToolProps` (invoked directly via `.Props(...)`
+  all PascalCase `kx.FC` components taking `MessageToolProps` (invoked directly via `.Props(...)`
   from `MessageTool` without intermediate `<Tool>Renderer` wrappers) and composing `ToolWidgetFrame`
-  (`kitex.FCC`).
+  (`kx.FCC`).
 - **Diff**: `DiffView`.
 
-Adding a tool widget means adding the PascalCase `kitex.FC` taking `MessageToolProps` and wiring it
+Adding a tool widget means adding the PascalCase `kx.FC` taking `MessageToolProps` and wiring it
 into `MessageTool`'s switch — `ToolDefaultWidget` exists so an unmapped tool still renders sanely.
 
 ## `Picker` — the interactive-list default
@@ -218,8 +218,8 @@ built-in themes rather than inlining a hex value.
   Note: Kite evaluates `Hover`/`Focus`/`Disabled` pseudo-rules **on top of** the base style
   (including anything merged with `When`), so if an active style must win over hover/focus, merge
   it onto the hover/focus style too, and omit `.Hover`/`.Focus` when `props.Disabled` is true.
-- Use `kitex.Box.Style(s, children...)` / `kitex.Span.Style(s, children...)` for style-only
-  wrappers, and `kitex.Textf("%d items", n)` instead of `kitex.Text(fmt.Sprintf(...))`.
+- Use `kx.Box.Style(s, children...)` / `kx.Span.Style(s, children...)` for style-only
+  wrappers, and `kx.Textf("%d items", n)` instead of `kx.Text(fmt.Sprintf(...))`.
 - `style.WhiteSpace(style.WhiteSpacePre)` is required for any string with meaningful leading
   spaces or alignment padding, otherwise the layout collapses it.
 - `style.Cells(n)` is the cell unit for widths and min/max constraints.
@@ -230,10 +230,10 @@ built-in themes rather than inlining a hex value.
 
 Kite controls expose typed callbacks — never type-assert `event.Event` on intrinsic props:
 
-- **`kitex.Input` / `kitex.TextArea`**: use `OnValueChange func(string)` for user text edits
+- **`kx.Input` / `kx.TextArea`**: use `OnValueChange func(string)` for user text edits
   (fires only on user edits, never on programmatic `Value` updates) and `OnKeyDown func(*event.KeyEvent)`.
-- **`kitex.Checkbox`**: use `OnCheckedChange func(bool)`.
-- **`kitex.Button`**: use `OnPress func()` for zero-arg activation (mouse click + Enter/Space) or
+- **`kx.Checkbox`**: use `OnCheckedChange func(bool)`.
+- **`kx.Button`**: use `OnPress func()` for zero-arg activation (mouse click + Enter/Space) or
   `OnClick func(*event.MouseEvent)`.
-- **`kitex.Box` / `kitex.Span`**: `OnClick func(*event.MouseEvent)`, `OnKeyDown func(*event.KeyEvent)`,
+- **`kx.Box` / `kx.Span`**: `OnClick func(*event.MouseEvent)`, `OnKeyDown func(*event.KeyEvent)`,
   `OnFocus`/`OnBlur func(*event.FocusEvent)`.

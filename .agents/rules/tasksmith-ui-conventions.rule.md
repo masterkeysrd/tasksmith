@@ -24,11 +24,14 @@ spec:
 
 For examples, load the `tasksmith-tui` skill.
 
-1. **Use `kitex.FC`/`kitex.FCC` returning `kitex.Node`.** Zero-prop renders take `kitex.NoProps`;
-   expose `func Name(props NameProps) kitex.Node` delegating to `.Props(props)` (forward variadic children for FCC).
-   State, effects, elements and viewport hooks belong to `kitex`. Use `trail` for `Run`, `UseApp`,
-   `UseInput`, `UseFocus`, `Static`, `Spacer` and `Newline`. Never import `kite/internal/**`.
-2. **Never call `kitex.Render` outside `_test.go`.** Mount the app once with `trail.Run`.
+1. **Import `kite/extras/kitex` as `kx` and use `kx.FC`/`kx.FCC` directly without wrapper functions.**
+   Declare components directly as PascalCase `var Name = kx.FC("Name", func(props NameProps) kx.Node { ... })`
+   (or `kx.FCC` for containers) and call them via `Name.Props(NameProps{...})` (`Name()` for `kx.NoProps`).
+   Keep `style` unaliased (do not alias `style` to `st`). Components, `<Name>Props` (and all fields), and
+   `<Name>Styles` (and all fields) must be **PascalCase**. State, effects, elements and viewport hooks
+   belong to `kx`; use `trail` for `Run`, `UseApp`, `UseInput`, `UseFocus`, `Static`, `Spacer` and
+   `Newline`. Never import `kite/internal/**`.
+2. **Never call `kx.Render` outside `_test.go`.** Mount the app once with `trail.Run`.
    In a component, capture `state.SlotCtx.Store()` and enqueue from a handler instead of starting a runtime.
 3. **Colors come from `theme.UseTheme()`**; verify scheme fields rather than inventing roles or inlining hex.
    Style `:hover`, `:focus` and `:disabled` via `style.Style` methods `Hover`, `Focus` and `Disabled`;
@@ -43,11 +46,15 @@ For examples, load the `tasksmith-tui` skill.
    directly into an unconditional hook call (for example `state.UseHint("")` or `UseKeyMap(..., isActive)`).
 6. **Test every new or changed component** with `internal/tui/testutils` (`Render`/`NewEnv`, or `NewApp`
    for the live runtime). Assert on rendered text or key-driven effects. Do not redefine the helper.
-7. **Colocate pure component stylesheets.** Use `styles.Use(new<Component>Styles)` with `styles.NewCommon(s)`
-   for `s *theme.Scheme`, or `styles.UseCommon()` for shared primitives. Format chained setters vertically.
-   Keep `*Styles` structs pure: they hold `style.Style` values and style-lookup helpers returning
-   `style.Style`, never `kitex.Node`-rendering methods or domain logic. Tiny one- or two-style helpers
-   need not define a stylesheet.
+7. **Organize every component file as `Styles → Props → Components` with pure PascalCase stylesheets.**
+   Use `styles.Use(New<Component>Styles)` returning `<Component>Styles` (PascalCase constructor, struct,
+   and fields) built from `styles.NewCommon(s)` for `s *theme.Scheme`, or `styles.UseCommon()` for shared
+   primitives. Format chained setters vertically and keep `*Styles` pure (only `style.Style` fields and
+   style-lookup helpers, never `kx.Node` methods or domain logic). In multi-component files: (a) when
+   subcomponents share one stylesheet, put Shared Styles at top → Primary (`Props` → `var Primary = kx.FC(...)`)
+   → Subcomponents (each `Props` → `var Sub = kx.FC(...)` in top-down order) → pure helpers at bottom
+   (with slash-command registration/handler above Styles in `internal/cli/command/`); (b) when peer siblings
+   own independent stylesheets, keep each peer self-contained as `Styles → Props → Component`.
 8. **Declare shortcuts once.** Pass `uicomponents.UseKeyMap` bindings to `KeyboardHint`; disable actions or
    deactivate the map when a child owns input. Give every picker `Keys` entry a `KeyBinding`. Keep
    [keybindings](../../docs/reference/cli/keybindings.md) and [slash commands](../../docs/reference/cli/slash-commands.md) in sync.

@@ -32,7 +32,7 @@ written against: interior lines keep their right padding so column-aligned outpu
 That behavior is pinned by `TestRenderKeepsInteriorPadding`; use `testutils.TrimmedLinesText` or
 `testutils.TrimmedLines` when trailing padding gets in the way.
 
-`kitex.Render` is legitimate **only** inside this package. Production code mounts through
+`kx.Render` is legitimate **only** inside this package. Production code mounts through
 `trail.Run`. `NewEnv`, `NewApp`, and `StartApp` automatically wrap the rendered tree in a
 `wind.Provider` (closed on `t.Cleanup`), so views using `wind.Use`, `wind.UseMutation`, and
 `wind.UseStream` work out of the box in standalone tests.

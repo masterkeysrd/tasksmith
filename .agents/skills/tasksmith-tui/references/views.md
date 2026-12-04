@@ -32,7 +32,7 @@ func (r *Registry) handleSkills(args []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: SkillsBrowser,
+		Data: slotView(SkillsBrowser),
 	}))
 
 	return nil
@@ -46,7 +46,7 @@ Return an `error` rather than printing; the caller renders it. Use the domain st
 
 | Kind | `Data` accepted | Composer hidden | Use for |
 | --- | --- | --- | --- |
-| `SlotKindPicker` | `PickerProps`, `SlotComponent`, `func(slotID string) kitex.Node`, `kitex.Node` | yes | listings, browsers, inspectors |
+| `SlotKindPicker` | `PickerProps`, `SlotComponent`, `func(slotID string) kx.Node`, `kx.Node` | yes | listings, browsers, inspectors |
 | `SlotKindPermission` | `PermissionPromptProps` or `api.PermissionRequest` | yes | tool approval |
 | `SlotKindQuestion` | `QuestionPromptProps` or `api.QuestionRequest` | yes | structured user questions |
 | `SlotKindPlanReview` | `PlanReviewPromptProps` or `api.PlanReviewRequest` | yes | plan approval |
@@ -64,17 +64,13 @@ duplicate, which is what you want for a view that can be re-rendered by a backgr
 
 ```go
 // SkillsBrowser renders an interactive skills list and markdown inspector inside <Slot/>.
-func SkillsBrowser(slotID string) kitex.Node {
-	return skillsBrowserFC.Props(slotID)
-}
-
-var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
+var SkillsBrowser = kx.FC("SkillsBrowser", func(props SlotProps) kx.Node {
 	st := controller.Use()
-	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, slotID))
+	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, props.SlotID))
 	skills := state.UseWorkspace(state.WorkspaceState.SelectSkills)
-	scrollPos, setScrollPos := kitex.UseState(0)
+	scrollPos, setScrollPos := kx.UseState(0)
 
-	kitex.UseAsyncEffect(func(ctx context.Context) {
+	kx.UseAsyncEffect(func(ctx context.Context) {
 		if skills != nil {
 			return
 		}
@@ -119,7 +115,7 @@ Rules that matter here:
 - Reuse `Picker`/`OptionList` before hand-rolling navigation; hand-rolled key handling should still
   match the bindings shown by `KeyboardHint`.
 - Keep presentation in helpers. A browser typically splits into pure functions — status icon,
-  color, badge, cell text — each taking `*theme.Scheme` and returning `kitex.Node`, so the
+  color, badge, cell text — each taking `*theme.Scheme` and returning `kx.Node`, so the
   component body stays about behavior.
 
 ## 4. Two-pane browsers
@@ -134,7 +130,7 @@ type subagentDetailRoute struct{ ID string }
 
 return flight.Stack(flight.StackProps{
 	InitialRoute: subagentsListRoute{},
-	RenderRoute: func(route flight.Route) kitex.Node {
+	RenderRoute: func(route flight.Route) kx.Node {
 		if detail, ok := route.(subagentDetailRoute); ok {
 			return subagentDetailView(detail.ID)
 		}
@@ -151,16 +147,16 @@ returns to the list and only closing at the root removes the slot. A directly mo
 accept another `OnClose` without depending on a navigator.
 
 When a routed screen swaps between conditional branches (for example, an empty/loading state and a
-`Filterable: true` `Picker`), wrap both branches in a stable outer `kitex.Box` so `flight.Stack`'s
+`Filterable: true` `Picker`), wrap both branches in a stable outer `kx.Box` so `flight.Stack`'s
 focus scope stays anchored to a mounted root element.
 
 ## 5. Async, `wind` queries, and long operations
 
-Prefer `kitex.UseAsyncEffect(func(ctx context.Context), deps...)` or `wind.Use` / `wind.UseMutation`
+Prefer `kx.UseAsyncEffect(func(ctx context.Context), deps...)` or `wind.Use` / `wind.UseMutation`
 / `wind.UseStream` over hand-rolled `context.WithCancel` + `go func()` blocks. Never block a render
 or an input handler on a network call:
 
-- **With `kitex.UseAsyncEffect`**: pass the effect's `ctx` to daemon calls, guard every state write
+- **With `kx.UseAsyncEffect`**: pass the effect's `ctx` to daemon calls, guard every state write
   with `ctx.Err() == nil` so unmounted or superseded fetches cannot publish stale results, and use
   `StateSetter.Update` when bumping refresh counters.
 - **With `internal/cli/queries` (`wind`)**: keep daemon queries, mutations, streams, cache keys,
@@ -171,7 +167,7 @@ or an input handler on a network call:
   `wind.MutationOptions{OnSettled}` for unified completion callbacks, and typed predicate helpers
   `wind.InvalidateQueriesOf` / `wind.CancelQueriesOf` for multi-key cache invalidation. The app root
   (`internal/cli/app.go`) owns the shared `wind.Client` and closes it on unmount via
-  `kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)` — child views
+  `kx.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)` — child views
   must never close the shared client.
 - For an operation that can take a while, set a local `isReloading` / `busy` state to render a
   `Spinner`, and clear it when the call returns. Surface failure in the view or with
@@ -180,10 +176,10 @@ or an input handler on a network call:
 ## 6. Checklist for a new interactive command
 
 1. `Command` registered with `Name`/`Usage`/`Description` and argument validation.
-2. Handler enqueues a slot on `r.ctrl.Slot`; view is a `kitex.FC` in the same `internal/cli/command/` package.
+2. Handler enqueues a slot on `r.ctrl.Slot`; view is a `kx.FC` in the same `internal/cli/command/` package.
 3. `PickerProps.Columns`, `Bindings`, and `Keys` set; every key has a binding.
 4. `esc` dismisses via a slot removal action (or `nav.Pop()` in nested views); closing appends command output.
-5. Data read via domain selectors / `wind.Use`, fetched in `kitex.UseAsyncEffect` or `wind.Use` with explicit variadic deps.
+5. Data read via domain selectors / `wind.Use`, fetched in `kx.UseAsyncEffect` or `wind.Use` with explicit variadic deps.
 6. Colors from `theme.UseTheme()` / `styles.Use(...)`; text truncated; numbers via `internal/ui/format`.
 7. Test renders the view against an isolated `controller.New()` and drives it with `env.Press` / `app.Press` — see `references/testing.md`.
 8. `docs/reference/cli/keybindings.md` and `docs/reference/cli/slash-commands.md` updated with the
