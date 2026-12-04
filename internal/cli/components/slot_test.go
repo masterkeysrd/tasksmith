@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
+	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -39,6 +40,51 @@ func TestSlotRender(t *testing.T) {
 			n := Slot()
 			if n == nil {
 				t.Fatalf("expected Slot() component node to not be nil for kind %s", kind)
+			}
+		})
+	}
+}
+
+func TestSlotCrashRecovery(t *testing.T) {
+	for _, action := range []string{"retry", "close"} {
+		t.Run(action, func(t *testing.T) {
+			recovered := false
+			view := kitex.FC("UnstableView", func(_ string) kitex.Node {
+				if !recovered {
+					panic("view unavailable")
+				}
+
+				return kitex.Text("Recovered view")
+			})
+
+			st := testStore(t)
+			st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
+				ID:   "unstable",
+				Kind: state.SlotKindPicker,
+				Data: SlotComponent(func(id string) kitex.Node { return view.Props(id) }),
+			}))
+
+			env := testutils.NewEnv(t, 80, 24)
+
+			out := env.Render(controller.Provider(st, Slot()))
+			for _, want := range []string{"View crashed", "view unavailable", "Retry", "Close"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in fallback:\n%s", want, out)
+				}
+			}
+
+			if action == "retry" {
+				recovered = true
+
+				out := env.KeyPress("r")
+				if !strings.Contains(out, "Recovered view") || strings.Contains(out, "View crashed") {
+					t.Fatalf("retry did not replace fallback:\n%s", out)
+				}
+			} else {
+				out := env.KeyPress("esc")
+				if st.Slot.Get().Active != nil || strings.Contains(out, "View crashed") {
+					t.Fatalf("escape did not dismiss slot:\n%s", out)
+				}
 			}
 		})
 	}

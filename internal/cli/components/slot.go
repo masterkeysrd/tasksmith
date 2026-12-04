@@ -1,6 +1,8 @@
 package components
 
 import (
+	"fmt"
+
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
@@ -15,13 +17,55 @@ type SlotComponent func(slotID string) kitex.Node
 
 // Slot is the host component that renders the currently active slot item.
 var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
-	st := controller.Use()
 	active := state.UseActiveSlot()
-	mode := state.UseMode()
-
 	if active == nil {
 		return nil
 	}
+
+	return kitex.ErrorBoundary(kitex.ErrorBoundaryProps{
+		Key:       active.ID,
+		ResetKeys: []any{active.ID},
+		Fallback: func(err any, reset func()) kitex.Node {
+			return slotErrorFallback.Props(slotErrorProps{
+				slotID:  active.ID,
+				message: fmt.Sprint(err),
+				reset:   reset,
+			})
+		},
+	}, slotContent.Props(active))
+})
+
+type slotErrorProps struct {
+	slotID  string
+	message string
+	reset   func()
+}
+
+var slotErrorFallback = kitex.FC("SlotErrorFallback", func(props slotErrorProps) kitex.Node {
+	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, props.slotID))
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{
+			Keys:    []string{"r"},
+			Label:   "Retry",
+			OnPress: props.reset,
+		},
+		{
+			Keys:    []string{"esc", "escape"},
+			Label:   "Close",
+			OnPress: closeSlot,
+		},
+	}, true)
+
+	return uicomponents.Panel(uicomponents.PanelProps{
+		Title:    "View crashed",
+		Error:    props.message,
+		Bindings: bindings,
+	})
+})
+
+var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Node {
+	st := controller.Use()
+	mode := state.UseMode()
 
 	var child kitex.Node
 

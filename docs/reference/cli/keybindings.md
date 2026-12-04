@@ -274,7 +274,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
-| `Tab` / `Shift+Tab` | Add Provider form | Moves to the next or previous control. Type directly in a focused text field. |
+| `Tab` / `Shift+Tab` | Add Provider form | Moves to the next or previous control (validates touched fields on blur). Type directly in a focused text field. |
 | Arrow keys / `Space` | Scope options | Arrows move and select; Space selects the focused scope. |
 | `Enter` | Text field or `Create provider` | Validates the form and creates the provider if valid. |
 | `Esc` | Add Provider | Returns to the preset list, then to the browser. |
@@ -337,6 +337,15 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `t` | Cycle the range: today, last 7 days, last 30 days, all time (default today). |
 | `r` | Refresh. |
 | `Esc` / `q` | Close. |
+
+## Crashed View Recovery
+
+If an interactive slot view panics while rendering, TaskSmith isolates it in a **View crashed** fallback panel so the session stays open:
+
+| Key | Action |
+| :--- | :--- |
+| `r` | Retry rendering the view. |
+| `Esc` | Close the crashed view and return to the composer. |
 
 ## See Also
 
