@@ -19,6 +19,110 @@ import (
 	"github.com/masterkeysrd/warp"
 )
 
+func TestReactiveOverflow(t *testing.T) {
+	failure := errors.New(`stream error: received error while streaming: ` +
+		`{"message":"Your input exceeds the context window of this model. Please adjust your input and try again.",` +
+		`"type":"invalid_request_error","param":"input","code":"context_length_exceeded"}`)
+
+	for _, name := range []string{"recover", "retry cap"} {
+		t.Run(name, func(t *testing.T) {
+			_, reg, perms := newTestToolsRegistry(t)
+			provider := &fakeProvider{
+				stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+					if turn == 2 || (turn == 4 && name == "retry cap") {
+						return nil, failure
+					}
+
+					return []message.AssistantChunk{
+						{Content: message.Content{&message.TextBlock{Text: "answer"}}, Done: true},
+					}, nil
+				},
+			}
+			h := newStreamHarness(t, openTestSQLite(t), reg, perms, provider)
+
+			opts := harness.NodeOptions{
+				Model:     newTestModel(t, provider),
+				ModelInfo: models.Model{ID: "test/first"},
+				Limits:    models.Limits{Context: 128000, Output: 2048},
+				Static:    harness.StaticContext{SystemPrompt: 40000},
+				Tools:     reg,
+			}
+			if err := h.Configure(opts); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := drainStream(t.Context(), h, message.NewUserText("original request")); err != nil {
+				t.Fatal(err)
+			}
+
+			var events []string
+			var streamErr error
+
+			for ev, err := range h.Stream(t.Context(), harness.Input{Message: message.NewUserText("next request")}) {
+				switch ev.(type) {
+				case api.CompactionStartedEvent:
+					events = append(events, "started")
+				case harness.CompactionCompleted:
+					events = append(events, "completed")
+				}
+				streamErr = err
+			}
+
+			if !slices.Equal(events, []string{"started", "completed"}) {
+				t.Fatalf("compaction events: %v", events)
+			}
+
+			turns := provider.recordedTurns()
+			if len(turns) != 4 {
+				t.Fatalf("got %d model calls, want 4", len(turns))
+			}
+
+			retry := turns[3].messages
+			if len(retry) < 2 || !strings.HasPrefix(msgText(retry[0]), "<context_summary>") ||
+				msgText(retry[1]) != "next request" {
+				t.Fatalf("unexpected retry messages: %v", retry)
+			}
+
+			if name == "retry cap" {
+				if !errors.Is(streamErr, failure) {
+					t.Fatalf("retry error: %v", streamErr)
+				}
+
+				return
+			}
+
+			if streamErr != nil {
+				t.Fatal(streamErr)
+			}
+
+			state, err := h.LoadState(t.Context())
+			if err != nil || state.EffectiveMaxModel != "test/first" || state.EffectiveMaxTokens < 40000 ||
+				state.Context.TriggerTokens >= state.EffectiveMaxTokens ||
+				state.Context.MaxTokens != opts.Limits.Context {
+				t.Fatalf("learned ceiling: %+v, %v", state, err)
+			}
+
+			opts.ModelInfo.ID = "test/second"
+			if err := h.Configure(opts); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := drainStream(t.Context(), h, message.NewUserText("switch")); err != nil {
+				t.Fatal(err)
+			}
+
+			state, err = h.LoadState(t.Context())
+
+			_, trigger := harness.CompactionTriggerTokens(opts.Limits)
+			if err != nil || state.EffectiveMaxTokens != 0 || state.EffectiveMaxModel != "" ||
+				state.Context.TriggerTokens != trigger ||
+				state.Context.Compactions != 1 {
+				t.Fatalf("stale ceiling on new model: %+v, %v", state, err)
+			}
+		})
+	}
+}
+
 func permissionRequestIDs(reqs []api.PermissionRequest) []string {
 	ids := make([]string, len(reqs))
 	for i, req := range reqs {

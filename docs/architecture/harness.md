@@ -14,6 +14,7 @@ flowchart LR
     Inbox -->|Queue Drained| End(["Turn End"])
 
     Agent -->|Tool Calls| Tools["tools\nSandbox Execution"]
+    Agent -.->|Context Overflow| Compact
     Agent -.->|Drain Next| Cmd
 
     Tools -.->|Feedback| Inbox
@@ -91,14 +92,15 @@ Context utilization is measured through a **hybrid ground-truth + delta accounti
 - **Monotonic Non-Decrease**: Absent compaction, a recomputed conversation total is never allowed to fall below the previously reported `UsedTokens`, so a transient estimation dip can never mask real context growth and delay compaction.
 
 #### 4. Execution Lifecycle & Trigger Paths
-The harness supports two primary compaction entry points:
+The harness supports three compaction entry points:
 
 | Trigger Mode | Activation Source | Graph Routing & Behavior |
 | :--- | :--- | :--- |
 | **Autonomous Compaction** | Context utilization reaches or exceeds `TriggerTokens` post-tool or on turn entry. | The harness autonomously routes through the `compact` node before continuing execution. Following summarization, the harness routes directly to `agent`, allowing the agent to continue solving the active objective uninterrupted. |
+| **Reactive Overflow Recovery** | Provider rejects an `agent` call with a context-length-exceeded error (for example when a subscription or endpoint enforces a lower effective window than the declared profile limit). | The harness records the observed ceiling for the active model (lowering `TriggerTokens` on future turns while preserving declared `MaxTokens`, and clearing on model switch), routes `agent → compact → agent` once per step, and retries the turn on the compacted summary. |
 | **Manual Compaction** | Explicit compaction request received via daemon API. | The harness executes the `compact` node with optional user-supplied focus guidelines. Following summarization, the session transitions cleanly to `idle`. |
 
-If prompt rendering or model invocation fails, or the model returns an empty summary, the turn fails without replacing the conversation. The checkpoint remains at `compact`, so graph resumption retries compaction before continuing.
+When a compaction call itself exceeds the provider's context window, `compact` extracts chronological user requests from the full history up front, then falls back cleanly: first dropping tool definitions and pruning media/oversized tool outputs, and if still oversized, progressively trimming the oldest message groups without splitting tool calls from their tool results. If prompt rendering or model invocation still fails, or the model returns an empty summary, the turn fails without replacing the conversation and the checkpoint remains at `compact`.
 
 #### 5. Structured Summary Anatomy
 When compaction executes, the harness distills history into a standardized context summary message:

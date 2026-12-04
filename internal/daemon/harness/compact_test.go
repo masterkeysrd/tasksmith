@@ -15,6 +15,179 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 )
 
+func TestCompactionOverflowFallbacks(t *testing.T) {
+	for _, name := range []string{"prune", "trim"} {
+		t.Run(name, func(t *testing.T) {
+			_, reg, _ := newTestToolsRegistry(t)
+			first := message.NewUserText("old request")
+			first.Content = append(
+				first.Content,
+				&message.ImageBlock{},
+				&message.AudioBlock{},
+				&message.DocumentBlock{},
+			)
+			call := &message.Assistant{Content: message.Content{&message.ToolCall{ID: "id", Name: "view"}}}
+			large := strings.Repeat("北", 1200) + strings.Repeat("南", 1200)
+			result := &message.Tool{
+				ToolCallID:        "id",
+				Name:              "view",
+				Content:           message.Content{&message.TextBlock{Text: large}},
+				StructuredContent: map[string]any{"value": large},
+			}
+			state := harness.State{
+				Messages: message.MessageList{
+					first,
+					call,
+					result,
+					message.NewUserText("new request"),
+					message.NewAssistantText("ok"),
+				},
+				PendingCompaction: &api.CompactRequest{},
+			}
+			calls := 0
+			provider := &fakeProvider{handler: func(_ context.Context, req *llm.Request) ([]string, string, error) {
+				calls++
+				switch calls {
+				case 1:
+					if len(req.Tools) == 0 || msgText(req.Messages[3]) != large {
+						t.Error("first attempt did not include tools and full tool output")
+					}
+
+					return nil, "", errors.New("context_length_exceeded")
+				case 2:
+					want := strings.Repeat("北", 500) + "\n[... omitted for compaction ...]\n" + strings.Repeat("南", 500)
+
+					tool := req.Messages[3].(*message.Tool)
+					if len(req.Tools) != 0 || msgText(tool) != want || tool.StructuredContent != nil ||
+						strings.Count(msgText(req.Messages[1]), "[media omitted for compaction]") != 3 {
+						t.Error("pruned request retained heavy payloads or lost head/tail")
+					}
+
+					if name == "trim" {
+						return nil, "", errors.New("context_length_exceeded")
+					}
+				case 3:
+					if len(req.Tools) != 0 || msgText(req.Messages[1]) != "new request" || len(req.Messages) != 4 {
+						t.Error("trim did not remove oldest user and complete tool group")
+					}
+				default:
+					t.Errorf("unexpected attempt %d", calls)
+				}
+
+				return []string{"summary"}, "summary", nil
+			}}
+			node := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+			node.Configure(harness.NodeOptions{
+				Tools:        reg,
+				Model:        newTestModel(t, provider),
+				SystemPrompt: "system",
+			})
+
+			cmd, err := node.Execute(t.Context(), state)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			summary := msgText(cmd.Apply(state).Messages[0])
+			if !strings.Contains(summary, "1. old request\n2. new request") || msgText(result) != large {
+				t.Fatalf("fallback changed original history or lost user requests: %s", summary)
+			}
+		})
+	}
+}
+
+func TestCompactionTrimsSingleToolChain(t *testing.T) {
+	_, reg, _ := newTestToolsRegistry(t)
+	user := message.NewUserText("inspect these files")
+	user.Content = append(user.Content,
+		&message.ToolReferenceBlock{ToolName: "view"},
+		&message.ToolDefinitionBlock{Name: "view"},
+	)
+	history := message.MessageList{user}
+
+	for _, id := range []string{"one", "two", "three"} {
+		call := &message.ToolCall{ID: id, Name: "view"}
+		history = append(history, &message.Assistant{Content: message.Content{call}}, &message.Tool{
+			ToolCallID:        id,
+			Name:              "view",
+			StructuredContent: map[string]any{"value": strings.Repeat("北", 2400)},
+		})
+	}
+
+	failure := errors.New("context_length_exceeded")
+	provider := &fakeProvider{handler: func(context.Context, *llm.Request) ([]string, string, error) {
+		return nil, "", failure
+	}}
+	node := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+	node.Configure(harness.NodeOptions{Tools: reg, Model: newTestModel(t, provider)})
+
+	_, err := node.Execute(t.Context(), harness.State{Messages: history})
+	if !errors.Is(err, failure) {
+		t.Fatalf("exhausted trim: %v", err)
+	}
+
+	turns := provider.recordedTurns()
+	if len(turns) != 4 {
+		t.Fatalf("expected full, pruned and two shrinking retries; got %d", len(turns))
+	}
+
+	pruned := turns[1].messages
+	if strings.Count(msgText(pruned[0]), "[tool definition omitted for compaction]") != 2 {
+		t.Fatalf("tool schema or reference not replaced: %v", pruned[0])
+	}
+
+	result := pruned[2].(*message.Tool)
+
+	preview := `{"value":"` + strings.Repeat(
+		"北",
+		490,
+	) + "\n[... omitted for compaction ...]\n" + strings.Repeat(
+		"北",
+		498,
+	) + `"}`
+	if result.StructuredContent != nil || msgText(result) != preview {
+		t.Fatalf("unexpected structured result preview: %q", msgText(result))
+	}
+
+	for i, turn := range turns[2:] {
+		msgs := turn.messages[:len(turn.messages)-1]
+		if _, ok := msgs[0].(*message.User); !ok || len(msgs) != 5-2*i {
+			t.Fatalf("trim %d: malformed first message or group count: %v", i, msgs)
+		}
+
+		for j := 1; j < len(msgs); j += 2 {
+			assistant, ok := msgs[j].(*message.Assistant)
+
+			tool, paired := msgs[j+1].(*message.Tool)
+			if !ok || !paired || assistant.Content[0].(*message.ToolCall).ID != tool.ToolCallID {
+				t.Fatalf("trim %d: unpaired messages at %d: %v", i, j, msgs)
+			}
+		}
+	}
+}
+
+func TestFlagshipEffectiveContextHeadroom(t *testing.T) {
+	limits := models.Limits{Context: 1_000_000, Output: 128_000}
+	static := harness.StaticContext{SystemPrompt: 24_000}
+
+	for _, observed := range []int{36_000, 250_000} {
+		state := harness.State{EffectiveMaxTokens: observed}
+		state = state.AppendMessage(
+			message.NewUserText("continue"),
+			harness.MessageUpdateOptions{Static: static, Limits: limits},
+		)
+
+		trigger := state.Context.TriggerTokens
+		if trigger <= static.Total() || trigger >= observed || state.ShouldAutoCompact() {
+			t.Fatalf("observed %d: trigger %d, static %d", observed, trigger, static.Total())
+		}
+
+		if trigger+state.Context.ReserveTokens != observed || state.Context.MaxTokens != limits.Context {
+			t.Fatalf("inconsistent effective reserve or declared window: %+v", state.Context)
+		}
+	}
+}
+
 func TestStaticContext(t *testing.T) {
 	sc := harness.StaticContext{
 		SystemPrompt: 100,

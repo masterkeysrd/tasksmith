@@ -93,7 +93,11 @@ When a long investigation crowds out the implementation discussion, compact with
 Without a focus, `/compact` requests a general summary. This frees space for the next
 turn; it doesn't revert file edits. Resolve pending permissions and questions first:
 commands and background notifications remain queued while an interaction is outstanding.
-If compaction fails, the existing conversation is preserved rather than replaced with a partial summary.
+If a provider rejects a turn for exceeding its context window (even below a model's declared limit),
+TaskSmith automatically compacts once and retries the turn—pruning bulky media/tool payloads or
+oldest history groups during compaction when needed—and lowers the proactive compaction threshold
+for that model on subsequent turns. If compaction still fails, the existing conversation is preserved
+rather than replaced with a partial summary.
 
 ## Monitor background tasks (`/tasks`)
 

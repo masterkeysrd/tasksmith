@@ -206,6 +206,10 @@ func SystemKindOf(msg message.Message) string {
 // State holds the checkpointed conversation and permission state for a thread.
 // It implements [github.com/masterkeysrd/loom/graph.State].
 type State struct {
+	OverflowCompaction  bool   `json:"overflow_compaction,omitempty"`
+	OverflowRetries     int    `json:"-"`
+	EffectiveMaxTokens  int    `json:"effective_max_tokens,omitempty"`
+	EffectiveMaxModel   string `json:"effective_max_model,omitempty"`
 	estimates           []messageEstimate
 	Messages            message.MessageList               `json:"messages"`
 	PendingCompaction   *api.CompactRequest               `json:"pending_compaction,omitempty"`
@@ -301,6 +305,10 @@ func (s State) Copy() State {
 	}
 
 	return State{
+		OverflowCompaction:  s.OverflowCompaction,
+		OverflowRetries:     s.OverflowRetries,
+		EffectiveMaxTokens:  s.EffectiveMaxTokens,
+		EffectiveMaxModel:   s.EffectiveMaxModel,
 		Messages:            msgs,
 		estimates:           s.estimates,
 		PendingCompaction:   pendingCompact,
@@ -498,7 +506,19 @@ type MessageUpdateOptions struct {
 	SkipContextRecalculation bool
 }
 
+func (s State) needsCompaction() bool {
+	return s.HasLeadingCompact() || s.OverflowCompaction
+}
+
+func (s *State) clearStaleCeiling(model string) {
+	if model != "" && s.EffectiveMaxModel != "" && model != s.EffectiveMaxModel {
+		s.EffectiveMaxTokens = 0
+		s.EffectiveMaxModel = ""
+	}
+}
+
 func (s State) ApplyCompaction(static StaticContext, limits models.Limits) State {
+	s.OverflowCompaction = false
 	s.PendingCompaction = nil
 	// The messages these counts describe were just replaced by the summary, so
 	// drop them: context accounting treats a higher tracked count as evidence it

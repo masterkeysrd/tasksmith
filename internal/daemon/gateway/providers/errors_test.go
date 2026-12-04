@@ -73,6 +73,45 @@ func TestInspectError(t *testing.T) {
 	}
 }
 
+func TestInspectContextExceeded(t *testing.T) {
+	var anthropicErr anthropic.Error
+
+	raw := `{"error":{"type":"invalid_request_error","message":"Prompt is too long"}}`
+	if err := json.Unmarshal([]byte(raw), &anthropicErr); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{&anthropicErr, true},
+		{&openai.Error{Code: "CONTEXT_LENGTH_EXCEEDED"}, true},
+		{&openai.Error{Code: "string_above_max_length", Param: "input"}, true},
+		{&openai.Error{Code: "string_above_max_length", Param: "name"}, false},
+		{&openai.Error{Message: "Your input exceeds the context window"}, true},
+		{&openai.Error{StatusCode: 400, Message: "prompt is too long"}, true},
+		{&openai.Error{StatusCode: 400, Message: "context window exceeded"}, true},
+		{&openai.Error{StatusCode: 413, Message: "request too large for model"}, true},
+		{&openai.Error{StatusCode: 422, Message: "exceeds the maximum number of tokens"}, true},
+		{&openai.Error{StatusCode: 500, Code: "context_length_exceeded"}, false},
+		{&openai.Error{StatusCode: 500, Message: "maximum context length"}, false},
+		{genai.APIError{Code: 400, Message: "input token count exceeds 1000"}, true},
+		{&genaiapierrors.APIError{StatusCode: 422, Body: `{"error":{"message":"token count exceeds limit"}}`}, true},
+		{&loomantigravity.APIError{Status: "INVALID_ARGUMENT", Message: "maximum context length"}, true},
+		{ollama.StatusError{StatusCode: 413, ErrorMessage: "input is too long"}, true},
+		{&openai.Error{StatusCode: 401, Code: "context_length_exceeded"}, false},
+		{&openai.Error{StatusCode: 429, Code: "context_length_exceeded"}, false},
+		{genai.APIError{Code: 500, Message: "maximum context length"}, false},
+		{genai.APIError{Code: 400, Message: "invalid model name"}, false},
+	} {
+		got, ok := InspectError(tc.err)
+		if !ok || got.ContextExceeded != tc.want {
+			t.Errorf("InspectError(%T) = %+v, %t; want ContextExceeded=%t", tc.err, got, ok, tc.want)
+		}
+	}
+}
+
 func TestFormatGenAIDecisionError(t *testing.T) {
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Header.Set("X-Goog-Api-Key", "fixture-value")

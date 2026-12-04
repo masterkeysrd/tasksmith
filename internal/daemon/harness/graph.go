@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/metrics"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
@@ -166,12 +167,12 @@ func buildGraph(options *atomic.Pointer[NodeOptions], cfg GraphConfig) (*graph.G
 		AddNode("tools", snapshotNode(options, toolsNode)).
 		AddNode("compact", snapshotNode(options, compactNode)).
 		// START routing:
-		AddConditionalEdge(graph.START, "compact", State.HasLeadingCompact).
+		AddConditionalEdge(graph.START, "compact", State.needsCompaction).
 		AddConditionalEdge(graph.START, "tools", func(s State) bool {
-			return !s.HasLeadingCompact() && s.HasPendingToolCalls()
+			return !s.needsCompaction() && s.HasPendingToolCalls()
 		}).
 		AddConditionalEdge(graph.START, "command", func(s State) bool {
-			return !s.HasLeadingCompact() && !s.HasPendingToolCalls()
+			return !s.needsCompaction() && !s.HasPendingToolCalls()
 		}).
 		// Command routing:
 		AddConditionalEdge("command", "command", hasLeadingCommand).
@@ -180,21 +181,21 @@ func buildGraph(options *atomic.Pointer[NodeOptions], cfg GraphConfig) (*graph.G
 		}).
 		// Inbox routing:
 		AddConditionalEdge("inbox", "compact", func(s State) bool {
-			return s.HasLeadingCompact() || (s.ShouldWakeAgent() && s.ShouldAutoCompact())
+			return s.needsCompaction() || (s.ShouldWakeAgent() && s.ShouldAutoCompact())
 		}).
 		AddConditionalEdge("inbox", "agent", func(s State) bool {
-			return !s.HasLeadingCompact() && !s.ShouldAutoCompact() && s.ShouldWakeAgent()
+			return !s.needsCompaction() && !s.ShouldAutoCompact() && s.ShouldWakeAgent()
 		}).
 		AddConditionalEdge("inbox", graph.END, func(s State) bool {
-			return !s.HasLeadingCompact() && !s.ShouldWakeAgent()
+			return !s.needsCompaction() && !s.ShouldWakeAgent()
 		}).
 		// Agent routing:
 		AddConditionalEdge("agent", "tools", State.HasPendingToolCalls).
 		AddConditionalEdge("agent", "compact", func(s State) bool {
-			return !s.HasPendingToolCalls() && s.HasLeadingCompact()
+			return !s.HasPendingToolCalls() && s.needsCompaction()
 		}).
 		AddConditionalEdge("agent", "command", func(s State) bool {
-			return !s.HasPendingToolCalls() && !s.HasLeadingCompact()
+			return !s.HasPendingToolCalls() && !s.needsCompaction()
 		}).
 		// Tools routing:
 		AddConditionalEdge("tools", "compact", State.ShouldAutoCompact).
@@ -377,6 +378,11 @@ type AgentNode struct {
 	logger       log.Interface
 }
 
+const (
+	maxOverflowCompactionRetries = 1
+	minEffectiveContextTokens    = 32000
+)
+
 var _ Node = (*AgentNode)(nil)
 
 func (n *AgentNode) Configure(opts NodeOptions) {
@@ -452,6 +458,29 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 
 	resp, err := boundModel.Invoke(callCtx, llmMessages)
 	if err != nil {
+		if gateway.IsContextLengthExceeded(err) &&
+			state.OverflowRetries < maxOverflowCompactionRetries &&
+			len(state.Messages) > 0 {
+			n.logger.Warn("context window exceeded; compacting before retry", log.String("error", err.Error()))
+
+			return graph.Update[State](func(s State) State {
+				model := n.modelInfo.ID.String()
+				s.clearStaleCeiling(model)
+				s.OverflowCompaction = true
+				s.OverflowRetries++
+
+				if observed := s.Context.UsedTokens; observed > 0 && observed < n.limits.Context {
+					ceiling := max(minEffectiveContextTokens, observed)
+					if s.EffectiveMaxTokens == 0 || ceiling < s.EffectiveMaxTokens {
+						s.EffectiveMaxTokens = ceiling
+						s.EffectiveMaxModel = model
+					}
+				}
+
+				return s
+			}), nil
+		}
+
 		return nil, fmt.Errorf("harness: invoke llm: %w", err)
 	}
 
@@ -472,6 +501,10 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	}
 
 	return graph.Update[State](func(s State) State {
+		s.OverflowCompaction = false
+		s.OverflowRetries = 0
+		s.clearStaleCeiling(n.modelInfo.ID.String())
+
 		if modeReminder != nil {
 			s = s.AppendMessage(
 				modeReminder,
@@ -502,6 +535,7 @@ func isCacheBroken(prevCached, currCached int) bool {
 // InboxNode drains messages from the session queue and injects them into the conversation state.
 // It implements [github.com/masterkeysrd/loom/graph.Node].
 type InboxNode struct {
+	modelID     string
 	queue       Queue
 	limits      models.Limits
 	static      StaticContext
@@ -512,6 +546,7 @@ type InboxNode struct {
 var _ Node = (*InboxNode)(nil)
 
 func (n *InboxNode) Configure(opts NodeOptions) {
+	n.modelID = opts.ModelInfo.ID.String()
 	n.limits = opts.Limits
 	n.static = opts.Static
 	n.attachments = opts.Attachments
@@ -569,6 +604,8 @@ func (n *InboxNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 	}
 
 	return graph.Update[State](func(s State) State {
+		s.clearStaleCeiling(n.modelID)
+		s.OverflowRetries = 0
 		s = s.RecordLoadedTools(tempState.LoadedTools...)
 		s = s.RecordLoadedRules(tempState.LoadedRules...)
 		s = s.RecordLoadedSkills(tempState.LoadedSkills...)

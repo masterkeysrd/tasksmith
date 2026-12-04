@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,10 +84,11 @@ func containsSensitiveHeaderValue(value string, headers http.Header) bool {
 }
 
 type UpstreamError struct {
-	Provider     string
-	StatusCode   int
-	AuthRejected bool
-	RateLimited  bool
+	Provider        string
+	StatusCode      int
+	AuthRejected    bool
+	RateLimited     bool
+	ContextExceeded bool
 }
 
 type sdkError struct {
@@ -97,8 +99,42 @@ type sdkError struct {
 
 func InspectError(err error) (UpstreamError, bool) {
 	d, ok := extractError(err)
+	if d.ContextExceeded && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		d.ContextExceeded = false
+	}
 
 	return d.UpstreamError, ok
+}
+
+func containsMarker(message string, markers ...string) bool {
+	lower := strings.ToLower(message)
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isOverflowStatus(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return true
+	default:
+		return false
+	}
+}
+
+func tokenOverflow(status int, kind, message string) bool {
+	return (isOverflowStatus(status) || strings.EqualFold(kind, "INVALID_ARGUMENT")) &&
+		hasContextOverflowMarker(message)
+}
+
+func hasContextOverflowMarker(message string) bool {
+	return containsMarker(message, "exceeds the maximum number of tokens", "input token count", "token count exceeds",
+		"maximum context length", "context_length_exceeded", "exceeds the context window", "context window exceeded",
+		"context length exceeded", "input is too long", "prompt is too long", "request too large for model")
 }
 
 func extractError(err error) (sdkError, bool) {
@@ -113,6 +149,12 @@ func extractError(err error) (sdkError, bool) {
 
 			d.Provider, d.StatusCode, d.request = "OpenAI", e.StatusCode, e.Request
 			d.code, d.kind, d.param, d.message = e.Code, e.Type, e.Param, e.Message
+
+			if e.StatusCode == 0 || isOverflowStatus(e.StatusCode) {
+				d.ContextExceeded = strings.EqualFold(d.code, "context_length_exceeded") ||
+					(strings.EqualFold(d.code, "string_above_max_length") && d.param == "input") ||
+					hasContextOverflowMarker(d.message)
+			}
 		case *anthropic.Error:
 			if e == nil {
 				return sdkError{}, false
@@ -130,6 +172,9 @@ func extractError(err error) (sdkError, bool) {
 					d.message = payload.Message
 				}
 			}
+
+			d.ContextExceeded = strings.EqualFold(d.kind, "invalid_request_error") &&
+				containsMarker(d.message, "prompt is too long", "input is too long", "exceeds the context window")
 		case *loomantigravity.APIError:
 			if e == nil {
 				return sdkError{}, false
@@ -137,6 +182,7 @@ func extractError(err error) (sdkError, bool) {
 
 			d.Provider, d.StatusCode = "Antigravity", e.StatusCode
 			d.code, d.kind, d.message = e.Reason, e.Status, e.Message
+			d.ContextExceeded = tokenOverflow(d.StatusCode, d.kind, d.message)
 		case *genaiapierrors.APIError:
 			if e == nil {
 				return sdkError{}, false
@@ -157,6 +203,8 @@ func extractError(err error) (sdkError, bool) {
 					d.message = payload.Message
 				}
 			}
+
+			d.ContextExceeded = tokenOverflow(d.StatusCode, d.kind, d.message)
 		case *genai.APIError:
 			if e == nil {
 				return sdkError{}, false
@@ -167,6 +215,8 @@ func extractError(err error) (sdkError, bool) {
 			continue
 		case genai.APIError:
 			d.Provider, d.StatusCode = "Gemini", e.Code
+			d.ContextExceeded = tokenOverflow(e.Code, e.Status, e.Message)
+
 			if !strings.HasPrefix(e.Status, strconv.Itoa(e.Code)) {
 				d.kind, d.message = e.Status, e.Message
 			}
@@ -180,6 +230,7 @@ func extractError(err error) (sdkError, bool) {
 			continue
 		case ollama.StatusError:
 			d.Provider, d.StatusCode = "Ollama", e.StatusCode
+			d.ContextExceeded = tokenOverflow(e.StatusCode, "", e.ErrorMessage)
 		case *ollama.AuthorizationError:
 			if e == nil {
 				return sdkError{}, false
@@ -209,6 +260,10 @@ func extractError(err error) (sdkError, bool) {
 
 		d.AuthRejected = d.StatusCode == http.StatusUnauthorized
 		d.RateLimited = d.StatusCode == http.StatusTooManyRequests
+
+		if d.AuthRejected || d.RateLimited {
+			d.ContextExceeded = false
+		}
 
 		return d, true
 	}

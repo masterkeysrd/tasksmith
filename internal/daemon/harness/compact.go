@@ -12,6 +12,8 @@ import (
 	"text/template"
 	"time"
 
+	"unicode/utf8"
+
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -19,6 +21,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/tokenizer"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
@@ -253,7 +256,22 @@ func contextFromEstimates(static StaticContext, state State, limits models.Limit
 	if outputLimit <= 0 {
 		outputLimit = 16384
 	}
+
 	reserveTokens, triggerTokens := CompactionTriggerTokens(limits)
+	const minConversationHeadroom = 4096
+
+	if ceiling := state.EffectiveMaxTokens; ceiling > static.Total()+1 && ceiling < contextLimit {
+		effectiveLimits := limits
+		effectiveLimits.Context = ceiling
+		effectiveLimits.Output = min(outputLimit, ceiling/4)
+		_, trigger := CompactionTriggerTokens(effectiveLimits)
+		trigger = min(ceiling-1, max(trigger, static.Total()+minConversationHeadroom))
+
+		if trigger < triggerTokens {
+			triggerTokens = trigger
+			reserveTokens = ceiling - trigger
+		}
+	}
 
 	rawSummary := 0
 	rawUser := 0
@@ -513,6 +531,91 @@ func buildContextSummaryMessage(
 	return message.NewUserTextMeta(sb.String(), meta)
 }
 
+const maxCompactionTrimAttempts = 4
+
+func pruneCompactionHistory(history message.MessageList) message.MessageList {
+	pruned := make(message.MessageList, len(history))
+	for i, original := range history {
+		msg := message.CloneMessage(original)
+		tool, isTool := msg.(*message.Tool)
+		content := msg.GetContent()
+
+		for j, block := range content {
+			switch b := block.(type) {
+			case *message.ImageBlock, *message.DocumentBlock, *message.AudioBlock:
+				content[j] = &message.TextBlock{Text: "[media omitted for compaction]"}
+			case *message.ToolReferenceBlock, *message.ToolDefinitionBlock:
+				content[j] = &message.TextBlock{Text: "[tool definition omitted for compaction]"}
+			case *message.TextBlock:
+				if isTool && utf8.RuneCountInString(b.Text) > 2000 {
+					content[j] = compactionPreview(b.Text)
+				}
+			}
+		}
+
+		if isTool && tool.StructuredContent != nil {
+			data, err := tool.CanonicalStructuredContent()
+			if err != nil || utf8.RuneCount(data) > 2000 {
+				tool.StructuredContent = nil
+				if len(tool.Content) == 0 {
+					preview := &message.TextBlock{Text: "[tool output omitted for compaction]"}
+					if err == nil {
+						preview = compactionPreview(string(data))
+					}
+					tool.Content = message.Content{preview}
+				}
+			}
+		}
+		pruned[i] = msg
+	}
+
+	return pruned
+}
+
+func compactionPreview(text string) *message.TextBlock {
+	runes := []rune(text)
+
+	return &message.TextBlock{Text: string(runes[:500]) +
+		"\n[... omitted for compaction ...]\n" + string(runes[len(runes)-500:])}
+}
+
+func trimCompactionHistory(history message.MessageList) message.MessageList {
+	const anchorKind = "compaction_trim_anchor"
+	var starts []int
+
+	for i, msg := range history {
+		if i == 0 && SystemKindOf(msg) == anchorKind {
+			continue
+		}
+
+		if _, isTool := msg.(*message.Tool); !isTool {
+			starts = append(starts, i)
+		}
+	}
+
+	if len(starts) < 2 {
+		return nil
+	}
+
+	cut := (len(starts)*3 + 9) / 10
+	for _, start := range starts[cut:min(cut+2, len(starts))] {
+		if _, ok := history[start].(*message.User); ok {
+			return history[start:]
+		}
+	}
+
+	trimmed := history[starts[cut]:]
+	if _, ok := trimmed[0].(*message.Assistant); ok {
+		anchor := message.NewUserTextMeta("[earlier conversation omitted for compaction]", map[string]any{
+			MetaSystemKind: anchorKind,
+		})
+
+		return append(message.MessageList{anchor}, trimmed...)
+	}
+
+	return trimmed
+}
+
 //go:embed prompts/summarize.md
 var summarizePromptTemplate string
 
@@ -570,13 +673,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 	startTime := time.Now()
 	beforeTokens := state.Context.UsedTokens
 	history, trailing := splitEntryCompactionMessages(state.Messages, trigger)
-
-	// Clone history into a temporary slice for the summarization prompt.
-	messages := make([]message.Message, 0, len(history)+2)
-	if n.systemPrompt != "" {
-		messages = append(messages, message.NewSystemText(n.systemPrompt))
-	}
-	messages = append(messages, history...)
+	userRequests := extractUserRequests(history)
 
 	var buf strings.Builder
 
@@ -586,7 +683,7 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 	if err := summarizeTemplate.Execute(&buf, compactCtx); err != nil {
 		return nil, fmt.Errorf("harness: execute compaction prompt template: %w", err)
 	}
-	messages = append(messages, message.NewUserText(buf.String()))
+	prompt := message.NewUserText(buf.String())
 
 	model := n.model
 	if defs := n.tools.Definitions(); len(defs) > 0 {
@@ -597,9 +694,35 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 		TurnID:  state.LastUserMessageID(),
 		Purpose: api.PurposeCompaction,
 	})
-	messages = hydrateMessagesForLLM(n.media, n.modelInfo, messages)
+	invoke := func(model *llm.Model, history message.MessageList) (*message.Assistant, error) {
+		messages := make(message.MessageList, 0, len(history)+2)
+		if n.systemPrompt != "" {
+			messages = append(messages, message.NewSystemText(n.systemPrompt))
+		}
+		messages = append(messages, history...)
+		messages = append(messages, prompt)
 
-	resp, err := model.Invoke(compactCtxScope, messages)
+		return model.Invoke(compactCtxScope, hydrateMessagesForLLM(n.media, n.modelInfo, messages))
+	}
+
+	resp, err := invoke(model, history)
+	if gateway.IsContextLengthExceeded(err) {
+		pruned := pruneCompactionHistory(history)
+		resp, err = invoke(n.model, pruned)
+
+		for range maxCompactionTrimAttempts {
+			if !gateway.IsContextLengthExceeded(err) {
+				break
+			}
+
+			pruned = trimCompactionHistory(pruned)
+			if len(pruned) == 0 {
+				break
+			}
+			resp, err = invoke(n.model, pruned)
+		}
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("harness: invoke compaction llm: %w", err)
 	}
@@ -613,12 +736,12 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 		return nil, fmt.Errorf("harness: compaction returned empty summary")
 	}
 
-	userRequests := extractUserRequests(history)
 	hasTrailing := len(trailing) > 0
 	summaryMsg := buildContextSummaryMessage(userRequests, state.Todos, summaryText, trigger, focus, hasTrailing)
 	summaryMsg.SetID(compactID)
 
 	return graph.Update[State](func(s State) State {
+		s.clearStaleCeiling(n.modelInfo.ID.String())
 		s.Messages = slices.Clone(trailing)
 		s = s.PrependMessage(summaryMsg, MessageUpdateOptions{SkipContextRecalculation: true})
 		s = s.ApplyCompaction(n.static, n.limits)
