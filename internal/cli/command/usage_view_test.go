@@ -2,7 +2,10 @@ package command
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -460,6 +463,39 @@ func TestQuotaResetText(t *testing.T) {
 	if got := quotaResetText(&twoWeeks, now); got != "resets in 14d (Jan 16 10:00)" {
 		t.Errorf("two-week reset = %q", got)
 	}
+}
+
+func TestUsageBrowserKeepsDataWhileRangeLoads(t *testing.T) {
+	var reads atomic.Int32
+	release := make(chan struct{})
+	st := browserStore(t, func(req *http.Request) (*http.Response, error) {
+		calls := reads.Add(1)
+		if calls > 1 {
+			select {
+			case <-release:
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+		}
+
+		body := fmt.Sprintf(`{"totals":{"calls":%d}}`, calls)
+
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	view := usageBrowser.Props(usageBrowserProps{slotID: "usage", tab: usageTabGlobal})
+	app := testutils.NewApp(t, controller.Provider(st, view), 100, 30)
+	app.WaitFor(func(out string) bool { return strings.Contains(out, "1 LLM call") })
+	app.Press(key.Key{Code: 't', Text: "t"})
+
+	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "refreshing…") })
+	if !strings.Contains(out, "1 LLM call") || strings.Contains(out, "Loading usage...") {
+		t.Fatalf("previous usage missing while fetching:\n%s", out)
+	}
+
+	close(release)
+	app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "2 LLM calls") && !strings.Contains(out, "refreshing…")
+	})
 }
 
 func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {

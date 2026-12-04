@@ -95,7 +95,12 @@ type usageKey struct {
 	period string
 }
 
-func UseStats(scope Scope, id, period string, since func(time.Time) time.Time) wind.Result[*StatsData] {
+func UseStats(
+	scope Scope,
+	id, period string,
+	since func(time.Time) time.Time,
+	refetchInterval ...time.Duration,
+) wind.Result[*StatsData] {
 	c := controller.Use().Client()
 	key := statsKey{
 		scope:     scope,
@@ -103,7 +108,15 @@ func UseStats(scope Scope, id, period string, since func(time.Time) time.Time) w
 		period:    period,
 	}
 
-	return useClientQuery(c, key, scope != ScopeSession || id != "", func(ctx context.Context) (*StatsData, error) {
+	enabled := scope != ScopeSession || id != ""
+
+	opts := wind.Options{KeepPreviousData: true}
+
+	if len(refetchInterval) > 0 && refetchInterval[0] > 0 {
+		opts.RefetchInterval = refetchInterval[0]
+	}
+
+	return useClientQueryWithOptions(c, key, enabled, opts, func(ctx context.Context) (*StatsData, error) {
 		now := time.Now()
 		// Chat calls only: compaction re-reads a whole context and title
 		// generation is a tiny call, so both would distort prompt speed.
@@ -171,7 +184,9 @@ func UseUsage(
 		period: period,
 	}
 
-	return useClientQuery(c, key, scope != ScopeSession, func(ctx context.Context) (UsageData, error) {
+	opts := wind.Options{KeepPreviousData: true}
+
+	return useClientQueryWithOptions(c, key, scope != ScopeSession, opts, func(ctx context.Context) (UsageData, error) {
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 

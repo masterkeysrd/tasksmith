@@ -122,7 +122,7 @@ var quotaUsageTab = kitex.FC("QuotaUsageTab", func(_ kitex.NoProps) kitex.Node {
 	period := usageRanges[2]
 	usageQuery := queries.UseUsage(usageTabQuotas, usageGroupKeys[0].By, period.Key, period.since)
 	failure := queryErrorMessage(usageQuery.Error)
-	loading := usageQuery.IsLoading || usageQuery.IsFetching
+	loading := usageQuery.IsLoading
 
 	var lines []usageLine
 	now := time.Now()
@@ -175,7 +175,7 @@ var summaryUsageTab = kitex.FC("SummaryUsageTab", func(scope usageTab) kitex.Nod
 	usageQuery := queries.UseUsage(scope, group, period.Key, period.since)
 
 	failure := queryErrorMessage(usageQuery.Error)
-	loading := usageQuery.IsLoading || usageQuery.IsFetching
+	loading := usageQuery.IsLoading
 
 	var lines []usageLine
 
@@ -188,7 +188,12 @@ var summaryUsageTab = kitex.FC("SummaryUsageTab", func(scope usageTab) kitex.Nod
 		lines = summaryLines(usageQuery.Data.Summary, usageRanges[rangeIdx()].Label)
 	}
 	var actions []uicomponents.KeyAction
-	meta := fmt.Sprintf("group: %s · range: %s", group, usageRanges[rangeIdx()].Key)
+
+	meta := fmt.Sprintf("group: %s · range: %s", group, period.Key)
+	if usageQuery.IsFetching && !loading {
+		meta += " · refreshing…"
+	}
+
 	selectGroup := func(i int) {
 		setGroup(i)
 		setOffset(0)

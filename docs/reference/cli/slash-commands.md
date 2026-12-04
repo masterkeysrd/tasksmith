@@ -296,7 +296,7 @@ New entries inherit available limits, capabilities, supported reasoning settings
 
 ### Adding a Provider
 
-`a` / `n` first lists the built-in presets (with auth and model count) plus `Custom provider…`; `Esc` returns to the browser. Regular providers show a field form — `Scope` (Workspace or User), `Name`, `Type` (custom only), `Endpoint`, `Auth env var`, `API key`, and `Create provider`. Tab between fields and type directly; Enter in a text field submits the form.
+`a` / `n` first lists the built-in presets (with auth and model count) plus `Custom provider…`; `Esc` returns to the browser. Regular providers show a field form — `Scope` (Workspace or User), `Name`, `Type` (custom only), `Endpoint`, `Auth env var`, `API key` (masked as `•` while preserving the raw value for submission), and `Create provider`. Tab between fields and type directly; touched fields validate inline when focus leaves them as well as on submit, and Enter in a text field submits the form.
 
 [Keyboard shortcuts](./keybindings.md#adding-a-provider).
 
@@ -415,6 +415,8 @@ The view does not rewrite previously printed scrollback. See the [CLI guide](../
 
 [Keyboard shortcuts](./keybindings.md#usage-browser-usage).
 
+Switching ranges or groupings, or refreshing with `r`, keeps the previous results on screen with a `refreshing…` indicator until the new data loads.
+
 Input tokens are shown as uncached, cache read and cache write, which do not overlap. A cost prefixed with `≥` is a lower bound because some calls had no pricing. Subscription-billed calls never count as unpriced: they are reported separately (`N of M calls were subscription-billed`). Insights (large-context share, cache write share, cache misses, compaction share, idle sessions, unpriced models, subscription-billed calls, provider failure rates, tool error, denial and slow-tool rates, spend trend) appear only when a fixed threshold is met. A cache miss is a drop in cache read versus the previous chat call; calls after a compaction are counted as expected rebuilds. The cause of a miss is not guessed: the view shows the time since the previous call.
 
 ## Stats Browser (`/stats`)
@@ -429,7 +431,7 @@ Input tokens are shown as uncached, cache read and cache write, which do not ove
 
 [Keyboard shortcuts](./keybindings.md#stats-browser-stats).
 
-The Session tab re-reads its own metrics every 15 seconds while it is open; Workspace and Global are scanned on demand with `r`, because those ranges grow with history and gain nothing from a background query.
+The Session tab re-reads its own metrics every 15 seconds while it is open; Workspace and Global are scanned on demand with `r`, because those ranges grow with history and gain nothing from a background query. Changing ranges or refreshing keeps the previous table visible with a `refreshing…` indicator while the next query runs.
 
 **Reported vs inferred speeds.** Only providers that return a per-call timing split (Ollama reports prompt-eval and eval durations) let `/stats` divide tokens by the exact phase that moved them. Providers speaking the OpenAI protocol return no such split, so both speeds are derived from the timings that do exist and are prefixed with `~`: prompt processing uses time to first token, since no token can arrive before the prompt has been read, and token generation uses total duration minus time to first token. Because time to first token also carries queueing and network overhead, the derived prompt speed is a floor rather than an estimate of the true rate. Deriving generation requires both timings to cover the same calls; when they do not, the figure stays `—` rather than inventing a number. A speed whose timing covers fewer calls than the range contains is also marked `~`, because it divides every call's tokens by part of the time. The footnote names whichever speeds were inferred.
 

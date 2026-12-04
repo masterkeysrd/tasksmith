@@ -82,29 +82,27 @@ var sessionStatsTab = kitex.FC("SessionStatsTab", func(_ kitex.NoProps) kitex.No
 	if session != nil {
 		id = session.ID
 	}
-	body := useStatsBody(usageTabSession, id)
-	kitex.UseInterval(body.Refresh, statsAutoRefresh, id, body.Meta)
 
-	return reportBody.Props(body)
+	return reportBody.Props(useStatsBody(usageTabSession, id, statsAutoRefresh))
 })
 
 var statsScopeTab = kitex.FC("StatsScopeTab", func(scope usageTab) kitex.Node {
 	return reportBody.Props(useStatsBody(scope, ""))
 })
 
-func useStatsBody(scope usageTab, id string) reportBodyProps {
+func useStatsBody(scope usageTab, id string, interval ...time.Duration) reportBodyProps {
 	rangeIdx, setRangeIdx := kitex.UseState(0)
 	offset, setOffset := kitex.UseState(0)
 
 	period := statsRanges[rangeIdx()]
-	statsQuery := queries.UseStats(scope, id, period.Key, period.since)
+	statsQuery := queries.UseStats(scope, id, period.Key, period.since, interval...)
 
 	var lines []usageLine
 
 	switch {
 	case scope == usageTabSession && id == "":
 		lines = []usageLine{{Text: "No active session.", Style: lineDim}}
-	case statsQuery.IsLoading || statsQuery.IsFetching:
+	case statsQuery.IsLoading:
 		lines = []usageLine{{Text: "Loading stats...", Style: lineDim}}
 	case statsQuery.IsError:
 		lines = []usageLine{{Text: "Could not load stats: " + queryErrorMessage(statsQuery.Error), Style: lineWarn}}
@@ -115,8 +113,13 @@ func useStatsBody(scope usageTab, id string) reportBodyProps {
 		lines = statsLines(buildStats(d.Summary, d.Counts, d.Maxes), period.Label)
 	}
 
+	meta := "range: " + period.Key
+	if statsQuery.IsFetching && !statsQuery.IsLoading {
+		meta += " · refreshing…"
+	}
+
 	return reportBodyProps{
-		Meta:      "range: " + statsRanges[rangeIdx()].Key,
+		Meta:      meta,
 		Lines:     lines,
 		Offset:    offset(),
 		SetOffset: setOffset,
