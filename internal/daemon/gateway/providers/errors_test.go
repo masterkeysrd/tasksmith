@@ -4,14 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go"
+	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
 	ollama "github.com/ollama/ollama/api"
 	"github.com/openai/openai-go/v3"
 	"google.golang.org/genai"
+	genaiapierrors "google.golang.org/genai/interactions/models/apierrors"
 )
 
 func TestInspectError(t *testing.T) {
@@ -22,7 +25,9 @@ func TestInspectError(t *testing.T) {
 		}{
 			{"OpenAI", &openai.Error{StatusCode: status}},
 			{"Anthropic", &anthropic.Error{StatusCode: status}},
+			{"Antigravity", &loomantigravity.APIError{StatusCode: status}},
 			{"Gemini", genai.APIError{Code: status}},
+			{"Gemini", &genaiapierrors.APIError{StatusCode: status}},
 			{"Gemini", &genai.APIError{Code: status}},
 			{"Ollama", ollama.StatusError{StatusCode: status}},
 			{"Ollama", &ollama.StatusError{StatusCode: status}},
@@ -56,9 +61,68 @@ func TestInspectError(t *testing.T) {
 		}
 	}
 
-	for _, err := range []error{nil, errors.New("401 Unauthorized")} {
+	for _, err := range []error{
+		nil,
+		(*genaiapierrors.APIError)(nil),
+		(*loomantigravity.APIError)(nil),
+		errors.New("401 Unauthorized"),
+	} {
 		if got, ok := InspectError(err); ok || got != (UpstreamError{}) {
 			t.Errorf("InspectError(%v) = %+v, %t; want zero, false", err, got, ok)
+		}
+	}
+}
+
+func TestFormatGenAIDecisionError(t *testing.T) {
+	req := httptest.NewRequest("POST", "/", nil)
+	req.Header.Set("X-Goog-Api-Key", "fixture-value")
+
+	for _, tc := range []struct{ body, detail string }{
+		{
+			`{"error":{"status":"INVALID_ARGUMENT","message":"unknown model"},"message":"ignored"}`,
+			"; type: INVALID_ARGUMENT; message: unknown model",
+		},
+		{`{"message":"invalid input"}`, "; message: invalid input"},
+		{`{"error":{"message":"unexpected fixture-value"}}`, "; message: [redacted]"},
+		{`{"message":"Bearer private-token"}`, "; message: [redacted]"},
+		{`<html>private-body</html>`, ""},
+		{`{"debug":"private-body"}`, ""},
+	} {
+		cause := genaiapierrors.NewAPIError("private-sdk-message", 400, tc.body, &http.Response{Request: req})
+		got := FormatError(cause)
+
+		if want := "Gemini API error: 400 Bad Request" + tc.detail; got.Error() != want {
+			t.Errorf("FormatError(%q) = %q, want %q", tc.body, got, want)
+		}
+
+		if !errors.Is(got, cause) {
+			t.Error("formatted diagnostic lost the original SDK error")
+		}
+	}
+}
+
+func TestFormatAntigravityError(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{"try later", "try later"},
+		{"Bearer private-token", "[redacted]"},
+	} {
+		cause := &loomantigravity.APIError{
+			StatusCode: 429,
+			Reason:     "QUOTA_LIMIT",
+			Status:     "RESOURCE_EXHAUSTED",
+			Message:    tc.message,
+		}
+
+		formatted := FormatError(fmt.Errorf("stream failed: %w", cause))
+		want := "Antigravity API error: 429 Too Many Requests; code: QUOTA_LIMIT; " +
+			"type: RESOURCE_EXHAUSTED; message: " + tc.want
+
+		if formatted.Error() != want {
+			t.Errorf("diagnostic = %q, want %q", formatted, want)
+		}
+
+		if got, ok := errors.AsType[*loomantigravity.APIError](formatted); !ok || got != cause {
+			t.Fatal("formatted diagnostic lost the original Antigravity error")
 		}
 	}
 }

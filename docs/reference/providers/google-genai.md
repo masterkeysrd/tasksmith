@@ -8,7 +8,7 @@ The **Google GenAI** provider connects TaskSmith to Google's Gemini family of mo
 
 Google GenAI models offer 1M+ token context windows, native multimodal inputs, and high-speed vector embeddings:
 - **Completion (`completion` — System 2)**: Conversational reasoning and tool execution with Gemini models. The preset includes `gemini-4-neon` with its Loom model profile.
-- **Decision (`decision` — System 1)**: Evaluates structured decision prompts via TaskSmith's completion fallback adapter.
+- **Decision (`decision` — System 1)**: Supports Google GenAI's native Decisions API for models declaring `capabilities.decision: true`, and falls back to TaskSmith's completion adapter for other models.
 - **Embedding (`embedding` — System 3)**: Fast semantic vector generation using `text-embedding-004` (768 dimensions).
 - **Type Aliases**: TaskSmith accepts `type: google-genai`, `type: genai`, and `type: gemini` as equivalent aliases in manifests.
 

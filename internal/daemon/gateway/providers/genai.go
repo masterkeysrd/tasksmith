@@ -51,6 +51,7 @@ func openGenAI(ctx context.Context, cfg Spec) (*Instance, error) {
 	}
 	inst.LLM = genaiProv
 	inst.Embedding = genaiProv
+	inst.Decision = genaiProv
 
 	return inst, nil
 }

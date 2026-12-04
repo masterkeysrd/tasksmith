@@ -10,9 +10,11 @@ import (
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
+	loomantigravity "github.com/masterkeysrd/loom/providers/antigravity"
 	ollama "github.com/ollama/ollama/api"
 	"github.com/openai/openai-go/v3"
 	"google.golang.org/genai"
+	genaiapierrors "google.golang.org/genai/interactions/models/apierrors"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
@@ -124,6 +126,33 @@ func extractError(err error) (sdkError, bool) {
 			}
 			if json.Unmarshal([]byte(e.RawJSON()), &payload) == nil {
 				d.kind, d.message = string(e.Type()), payload.Error.Message
+				if d.message == "" {
+					d.message = payload.Message
+				}
+			}
+		case *loomantigravity.APIError:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			d.Provider, d.StatusCode = "Antigravity", e.StatusCode
+			d.code, d.kind, d.message = e.Reason, e.Status, e.Message
+		case *genaiapierrors.APIError:
+			if e == nil {
+				return sdkError{}, false
+			}
+
+			d.Provider, d.StatusCode = "Gemini", e.StatusCode
+			if e.RawResponse != nil {
+				d.request = e.RawResponse.Request
+			}
+
+			var payload struct {
+				Error   struct{ Status, Message string }
+				Message string
+			}
+			if json.Unmarshal([]byte(e.Body), &payload) == nil {
+				d.kind, d.message = payload.Error.Status, payload.Error.Message
 				if d.message == "" {
 					d.message = payload.Message
 				}

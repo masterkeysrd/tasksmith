@@ -3,11 +3,13 @@ package providers
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/masterkeysrd/loom/llm"
 	loomcopilot "github.com/masterkeysrd/loom/providers/copilot"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -188,7 +190,40 @@ func openCopilot(_ context.Context, spec Spec) (*Instance, error) {
 	inst := &Instance{
 		CredRevision:    spec.Manager.CredentialRevision(spec.ref()),
 		SanitizeProfile: subscriptionProfile,
+		LLMMiddlewares:  []llm.Middleware{copilotSessionMiddleware()},
 	}
 
 	return inst.openBrowser(spec, GitHubCopilotName)
+}
+
+func copilotSessionMiddleware() llm.Middleware {
+	return func(next llm.Streamer) llm.Streamer {
+		return func(ctx context.Context, req *llm.Request) (llm.StreamResponse, error) {
+			if req == nil {
+				return next(ctx, nil)
+			}
+
+			extensions := make(map[string]llm.Extension, len(req.Extensions)+1)
+			maps.Copy(extensions, req.Extensions)
+
+			var sess loomcopilot.Session
+
+			switch v := extensions[loomcopilot.SessionExtensionID].(type) {
+			case loomcopilot.Session:
+				sess = v
+			case *loomcopilot.Session:
+				if v != nil {
+					sess = *v
+				}
+			}
+
+			sess.SkipLargeOutputProcessing = true
+			extensions[loomcopilot.SessionExtensionID] = sess
+
+			reqCopy := *req
+			reqCopy.Extensions = extensions
+
+			return next(ctx, &reqCopy)
+		}
+	}
 }

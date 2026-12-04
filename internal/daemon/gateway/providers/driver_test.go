@@ -75,10 +75,20 @@ func initialized(t *testing.T, spec providers.Spec) *providers.Instance {
 func capture(t *testing.T, ctx context.Context, inst *providers.Instance) *llm.Request {
 	t.Helper()
 
+	return captureRequest(t, ctx, inst, &llm.Request{})
+}
+
+func captureRequest(t *testing.T, ctx context.Context, inst *providers.Instance, input *llm.Request) *llm.Request {
+	t.Helper()
+
 	var captured *llm.Request
 
+	called := false
+
 	var next llm.Streamer = func(_ context.Context, req *llm.Request) (llm.StreamResponse, error) {
+		called = true
 		captured = req
+
 		return nil, nil
 	}
 
@@ -86,8 +96,12 @@ func capture(t *testing.T, ctx context.Context, inst *providers.Instance) *llm.R
 		next = mw(next)
 	}
 
-	if _, err := next(ctx, &llm.Request{}); err != nil {
+	if _, err := next(ctx, input); err != nil {
 		t.Fatal(err)
+	}
+
+	if !called {
+		t.Fatal("middleware did not forward the request")
 	}
 
 	return captured
@@ -169,6 +183,16 @@ func TestAnthropicCaching(t *testing.T) {
 	ctx := scope.With(t.Context(), scope.Scope{Purpose: api.PurposeTitle})
 	if _, ok := capture(t, ctx, inst).Extensions[key]; ok {
 		t.Fatal("unexpected title cache options")
+	}
+}
+
+func TestGenAIDecision(t *testing.T) {
+	inst := initialized(t, providers.Spec{
+		Type: "google-genai",
+		Auth: &auth.Config{Type: auth.TypeNone},
+	})
+	if inst.Decision == nil {
+		t.Fatal("google-genai opened without a decision provider")
 	}
 }
 
