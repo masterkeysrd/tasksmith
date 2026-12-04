@@ -385,7 +385,7 @@ var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Nod
 	c := st.Client()
 	reload := queries.UseReloadWorkspace(func() {
 		if c != nil {
-			queries.InvalidateTools(cache, c, agent)
+			queries.InvalidateTools(cache, c)
 		}
 		setStatus(resourceReload{reloaded: true})
 	}, func(err error) {

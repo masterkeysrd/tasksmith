@@ -1,4 +1,4 @@
-package components
+package components_test
 
 import (
 	"strings"
@@ -7,6 +7,7 @@ import (
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -31,9 +32,9 @@ func trimmedLines(out string) []string {
 
 func TestOptionListFlexibleColumnEllipsis(t *testing.T) {
 	desc := strings.Repeat("wide 界 ", 7) + "end"
-	list := OptionList(OptionListProps{
-		Options: []Option{{Cells: []string{"label", desc}}},
-		Columns: []Column{{Width: 12}, {}},
+	list := components.OptionList(components.OptionListProps{
+		Options: []components.Option{{Cells: []string{"label", desc}}},
+		Columns: []components.Column{{Width: 12}, {}},
 	})
 
 	narrow := testutils.Render(t, list, 32, 10)
@@ -47,6 +48,52 @@ func TestOptionListFlexibleColumnEllipsis(t *testing.T) {
 	}
 }
 
+func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
+	const label = "abcdefghijklmnopqrstuvwxyz"
+
+	for _, tc := range []struct {
+		name   string
+		option components.Option
+		narrow string
+		wide   string
+	}{
+		{
+			name: "icon",
+			option: components.Option{
+				Cells: []string{label, "$2"},
+				Icon:  kitex.Span(kitex.SpanProps{}, kitex.Text("✔")),
+			},
+			narrow: "❯ ✔ abcdefgh…     $2",
+			wide:   "❯ ✔ " + label,
+		},
+		{
+			name: "cell node",
+			option: components.Option{
+				Cells:     []string{"", "$2"},
+				CellNodes: []kitex.Node{kitex.Span(kitex.SpanProps{}, kitex.Text(label))},
+			},
+			narrow: "abcdefghijkl…     $2",
+			wide:   label,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			list := components.OptionList(components.OptionListProps{
+				Options: []components.Option{tc.option},
+				Columns: []components.Column{{}, {Width: 5, Align: style.TextAlignRight}},
+			})
+
+			if got := testutils.Render(t, list, 20, 3); got != tc.narrow {
+				t.Errorf("narrow: got %q, want %q", got, tc.narrow)
+			}
+
+			want := tc.wide + strings.Repeat(" ", 48-len([]rune(tc.wide))) + "$2"
+			if got := testutils.Render(t, list, 50, 3); got != want {
+				t.Errorf("wide: got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestOptionListGroupsAndIcons(t *testing.T) {
 	scheme := theme.Get()
 	icon := func(text string) kitex.Node {
@@ -55,18 +102,18 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 			kitex.Text(text),
 		)
 	}
-	options := []Option{
+	options := []components.Option{
 		{Value: "a", Label: "alpha", Cells: []string{"alpha", "2 tools"}, Icon: icon("✔")},
 		{Value: "b", Label: "beta", Cells: []string{"beta", "1 tool"}, Icon: icon("✔")},
 		{Value: "c", Label: "gamma", Cells: []string{"gamma", "idle"}},
 	}
 	groups := map[string]string{"a": "Workspace MCPs", "b": "Workspace MCPs", "c": "User MCPs"}
 
-	out := renderOptionList(t, OptionList(OptionListProps{
+	out := renderOptionList(t, components.OptionList(components.OptionListProps{
 		Options:  options,
 		Selected: 0,
-		Columns:  []Column{{Width: 20}, {Width: 0}},
-		GroupLabel: func(opt Option) string {
+		Columns:  []components.Column{{Width: 20}, {Width: 0}},
+		GroupLabel: func(opt components.Option) string {
 			return groups[opt.Value]
 		},
 	}))
@@ -118,14 +165,14 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 }
 
 func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
-	options := []Option{
+	options := []components.Option{
 		{Value: "a", Label: "alpha", Cells: []string{"alpha", "ready"}},
 		{Value: "b", Label: "beta", Cells: []string{"beta", "ready"}},
 	}
 
-	out := renderOptionList(t, OptionList(OptionListProps{
+	out := renderOptionList(t, components.OptionList(components.OptionListProps{
 		Options: options,
-		Columns: []Column{{Width: 20}, {Width: 0}},
+		Columns: []components.Column{{Width: 20}, {Width: 0}},
 	}))
 	for _, unwanted := range []string{"MCPs", "✔"} {
 		if strings.Contains(out, unwanted) {
@@ -145,8 +192,8 @@ func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 	scheme := theme.Get()
 
-	out := renderOptionList(t, OptionList(OptionListProps{
-		Options: []Option{
+	out := renderOptionList(t, components.OptionList(components.OptionListProps{
+		Options: []components.Option{
 			{
 				Value:       "a",
 				Label:       "alpha",

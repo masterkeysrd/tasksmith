@@ -18,7 +18,6 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
@@ -3703,16 +3702,6 @@ func (c *mcpRecordingClipboard) WriteText(text string) *promise.Promise[struct{}
 	return promise.Resolved(struct{}{})
 }
 
-// mcpStubClipboard installs a recording clipboard provider on env's document so
-// tests capture copied authorization URLs without touching the host clipboard.
-func mcpStubClipboard(t *testing.T, env *testenv.Environment) *mcpOpenedURLs {
-	t.Helper()
-	opened := &mcpOpenedURLs{}
-	env.Document().SetClipboardProvider(&mcpRecordingClipboard{recorded: opened})
-
-	return opened
-}
-
 // waitForTranscript pumps the render loop until the conversation timeline shows
 // every needle. Timeline writes happen in a render effect, so a test that only
 // sleeps would keep reading a transcript that has had no chance to update.
@@ -3738,7 +3727,12 @@ func waitForTranscript(
 // mcpMountBrowser renders the MCP browser in a test terminal and registers the slot
 // it would occupy in production, so a view that closes itself can be observed doing
 // it. It returns the environment so a test can send keys and read frames.
-func mcpMountBrowser(t *testing.T, st *controller.Controller, props mcpBrowserProps) *testenv.Environment {
+func mcpMountBrowser(
+	t *testing.T,
+	st *controller.Controller,
+	props mcpBrowserProps,
+	opts ...testutils.EnvOption,
+) *testenv.Environment {
 	t.Helper()
 
 	if props.slotID == "" {
@@ -3750,13 +3744,13 @@ func mcpMountBrowser(t *testing.T, st *controller.Controller, props mcpBrowserPr
 		Data: func(slotID string) kitex.Node { return mcpBrowser.Props(props) },
 	}))
 
-	return mcpMountActiveSlot(t, st)
+	return mcpMountActiveSlot(t, st, opts...)
 }
 
 // mcpMountActiveSlot renders whichever browser the slot queue is holding, which is
 // how the app shows it. An authorization only starts once its screen renders, so a
 // test of a composer command has to mount what the command enqueued.
-func mcpMountActiveSlot(t *testing.T, st *controller.Controller) *testenv.Environment {
+func mcpMountActiveSlot(t *testing.T, st *controller.Controller, opts ...testutils.EnvOption) *testenv.Environment {
 	t.Helper()
 
 	item := st.Slot.Get().Active
@@ -3769,20 +3763,11 @@ func mcpMountActiveSlot(t *testing.T, st *controller.Controller) *testenv.Enviro
 		t.Fatalf("slot data = %T, want a renderer function", item.Data)
 	}
 
-	cache := wind.NewClient()
-	t.Cleanup(cache.Close)
+	env := testutils.NewEnv(t, 100, 40, opts...)
+	t.Cleanup(mcpBackground.Wait)
+	env.Rerender(controller.Provider(st, render(item.ID)))
 
-	env := testenv.New(t, 100, 40)
-	t.Cleanup(func() {
-		mcpBackground.Wait()
-		env.Close()
-	})
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-	kitex.Render(controller.Provider(st, wind.Provider(wind.ProviderProps{Client: cache}, render(item.ID))), container)
-	env.Flush()
-
-	return env
+	return env.Environment
 }
 
 // TestMCPAuthScreenShowsTheURLAndThePasteField pins the authorization screen's
@@ -3850,14 +3835,15 @@ func TestMCPAuthScreenCopyPutsTheURLOnTheClipboard(t *testing.T) {
 	newMCPFixture(t, st, mcpTestServers())
 	mcpStubAuthFlow(t)
 
+	copied := &mcpOpenedURLs{}
+
 	env := mcpMountBrowser(t, st, mcpBrowserProps{
 		slotID:            "slot-auth-copy",
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
-	})
+	}, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
 	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
-	copied := mcpStubClipboard(t, env)
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
 		t.Fatalf("the authorization URL never reached the screen:\n%s", env.DumpText())
 	}
@@ -3880,14 +3866,15 @@ func TestMCPAuthScreenTypesCIntoEmptyField(t *testing.T) {
 	newMCPFixture(t, st, mcpTestServers())
 	mcpStubAuthFlow(t)
 
+	copied := &mcpOpenedURLs{}
+
 	env := mcpMountBrowser(t, st, mcpBrowserProps{
 		slotID:            "slot-auth-copy-key",
 		authStore:         newMCPAuthStore(),
 		initialAuthServer: "sentry",
-	})
+	}, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
 	defer env.SendKey(key.Key{Code: key.KeyEscape})
 
-	copied := mcpStubClipboard(t, env)
 	if _, ok := waitForRender(t, env, "https://example.com/authorize?server=sentry"); !ok {
 		t.Fatalf("the authorization URL never reached the screen:\n%s", env.DumpText())
 	}

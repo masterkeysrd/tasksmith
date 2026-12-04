@@ -77,7 +77,10 @@ func TestQuestionToolWidget(t *testing.T) {
 		t.Fatalf("recorded answer widget = %q", got)
 	}
 
-	tool.Question.Response.Canceled = true
+	canceled := *tool.Question
+	canceled.Response.Canceled = true
+	tool.Question = &canceled
+
 	if got = render(MessageTool(MessageToolProps{Tool: tool})); got != "Question asked:\n  Proceed?\n    > Canceled" {
 		t.Fatalf("canceled widget = %q", got)
 	}

@@ -54,7 +54,7 @@ func OAuthPrompt(props OAuthPromptProps) kitex.Node {
 
 var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.Node {
 	st := styles.Use(newOAuthPromptStyles)
-	doc := kitex.UseDocument()
+	term := kitex.UseTerminal()
 	input := kitex.UseRef[dom.Element](nil)
 	value, setValue := kitex.UseState("")
 	copyNotice, setCopyNotice := kitex.UseState("")
@@ -80,7 +80,7 @@ var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.N
 				stopWrite()
 				setCopyNotice("")
 
-				write := clipboard.WriteText(doc(), props.AuthURL)
+				write := clipboard.WriteText(term(), props.AuthURL)
 				if write == nil {
 					setCopyNotice("Clipboard unavailable.")
 					return

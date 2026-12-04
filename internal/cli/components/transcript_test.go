@@ -139,12 +139,12 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 	st.FreezeTranscript()
 	st.AppendWarning("old message that should be cleared")
 
-	b := testutils.NewClearingBackend(mock.New(80, 24))
+	b := mock.New(80, 24)
 	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 	// Wait for initial header and notice to be committed to scrollback
 	inst.Frame()
-	initialText := b.ScrollbackText()
+	initialText := testutils.ScrollbackText(b)
 
 	if !strings.Contains(initialText, "TaskSmith v1.0.0") ||
 		!strings.Contains(initialText, "old message that should be cleared") {
@@ -156,10 +156,10 @@ func TestTranscriptClearReprintHeader(t *testing.T) {
 
 	// Wait for clear to take effect and snapshot header to be reprinted in scrollback
 	inst.Frame()
-	postClearText := b.AllText()
+	postClearText := testutils.AllText(b)
 
-	if b.ClearCount() < 1 {
-		t.Fatalf("expected backend Clear() to have been called at least once, got %d", b.ClearCount())
+	if testutils.ClearCount(b) < 1 {
+		t.Fatalf("expected backend Clear() to have been called at least once, got %d", testutils.ClearCount(b))
 	}
 
 	if !strings.Contains(postClearText, "TaskSmith v1.0.0") {
@@ -267,12 +267,12 @@ func (c *fakeResizeClock) snapshot() []*fakeResizeTimer {
 }
 
 func TestTranscriptResize(t *testing.T) {
-	checkFrame := func(t *testing.T, inst *trail.Instance, b *testutils.ClearingBackend, ready func() bool) {
+	checkFrame := func(t *testing.T, inst *trail.Instance, b *mock.Backend, ready func() bool) {
 		t.Helper()
 		inst.Frame()
 
 		if !ready() {
-			t.Fatalf("unexpected transcript frame:\n%s", b.AllText())
+			t.Fatalf("unexpected transcript frame:\n%s", testutils.AllText(b))
 		}
 	}
 
@@ -310,11 +310,11 @@ func TestTranscriptResize(t *testing.T) {
 			if tc.empty {
 				st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, nil))
 			}
-			b := testutils.NewClearingBackend(mock.New(80, 24))
+			b := mock.New(80, 24)
 			inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
 
 			checkFrame(t, inst, b, func() bool {
-				return b.FrameCount() > 0 && (tc.empty || strings.Contains(b.AllText(), wide))
+				return b.FrameCount() > 0 && (tc.empty || strings.Contains(testutils.AllText(b), wide))
 			})
 
 			for i, w := range tc.widths {
@@ -328,14 +328,14 @@ func TestTranscriptResize(t *testing.T) {
 				inst.Frame()
 			}
 
-			if got := b.ClearCount(); got != 0 {
+			if got := testutils.ClearCount(b); got != 0 {
 				t.Fatalf("cleared before debounce settled: %d", got)
 			}
 
 			if tc.reset {
 				st.ResetForSessionSwitch()
 				checkFrame(t, inst, b, func() bool {
-					return b.ClearCount() == 1
+					return testutils.ClearCount(b) == 1
 				})
 				inst.Frame()
 			}
@@ -366,16 +366,16 @@ func TestTranscriptResize(t *testing.T) {
 				wrapped := strings.TrimSpace(strings.Repeat("123456789 ", 5)) + "\n123456789 end"
 				last.fn()
 				checkFrame(t, inst, b, func() bool {
-					return b.ClearCount() == 1 &&
-						strings.Contains(b.ScrollbackText(), "TaskSmith vresize") &&
-						strings.Contains(b.ScrollbackText(), wrapped)
+					return testutils.ClearCount(b) == 1 &&
+						strings.Contains(testutils.ScrollbackText(b), "TaskSmith vresize") &&
+						strings.Contains(testutils.ScrollbackText(b), wrapped)
 				})
 			}
 
 			inst.Frame()
 
-			if got := b.ClearCount(); got != tc.clears {
-				t.Fatalf("got %d clears, want %d:\n%s", got, tc.clears, b.AllText())
+			if got := testutils.ClearCount(b); got != tc.clears {
+				t.Fatalf("got %d clears, want %d:\n%s", got, tc.clears, testutils.AllText(b))
 			}
 		})
 	}
@@ -405,11 +405,11 @@ func TestTranscriptResize(t *testing.T) {
 			return Transcript()
 		})
 
-		b := testutils.NewClearingBackend(mock.New(80, 24))
+		b := mock.New(80, 24)
 		inst := mountTranscript(t, controller.Provider(st, host()), b)
 
 		checkFrame(t, inst, b, func() bool {
-			return b.FrameCount() > 0 && strings.Contains(b.AllText(), "hello")
+			return b.FrameCount() > 0 && strings.Contains(testutils.AllText(b), "hello")
 		})
 
 		frames := b.FrameCount()
@@ -428,7 +428,7 @@ func TestTranscriptResize(t *testing.T) {
 		// Unmount Transcript while keeping the engine running.
 		inst.Engine().Post(func() { setShow(false) })
 		checkFrame(t, inst, b, func() bool {
-			return strings.Contains(testutils.SurfaceText(b.Backend), "unmounted")
+			return strings.Contains(testutils.SurfaceText(b), "unmounted")
 		})
 		inst.Frame()
 
@@ -439,7 +439,7 @@ func TestTranscriptResize(t *testing.T) {
 		timers[0].fn()
 		inst.Frame()
 
-		if got := b.ClearCount(); got != 0 {
+		if got := testutils.ClearCount(b); got != 0 {
 			t.Fatalf("stale callback after unmount triggered %d clears", got)
 		}
 	})

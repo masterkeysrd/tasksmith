@@ -9,7 +9,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -129,8 +128,8 @@ func UseAllowMCPTool() func(MCPTool, func(string, error)) {
 
 func UseRestartMCPServer(report func(string, api.MCPServer, error)) func(string) {
 	st := controller.Use()
-	run := promise.WrapWithProps(func(ctx context.Context, name string) (api.MCPServer, error) {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	mutation := wind.UseMutation(func(viewCtx context.Context, name string) (api.MCPServer, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(viewCtx), 2*time.Minute)
 		defer cancel()
 
 		c := st.Client()
@@ -144,9 +143,6 @@ func UseRestartMCPServer(report func(string, api.MCPServer, error)) func(string)
 		report(name, server, err)
 
 		return server, err
-	})
-	mutation := wind.UseMutation(func(viewCtx context.Context, name string) *promise.Promise[api.MCPServer] {
-		return run(context.WithoutCancel(viewCtx), name)
 	})
 
 	return mutation.Mutate

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -59,10 +58,10 @@ func UseTools(agent string) wind.Result[[]api.Tool] {
 	)
 }
 
-func InvalidateTools(cache *wind.Client, c *client.Client, agent string) {
-	key := toolsKey{c, agent}
-	cache.CancelQueries(key)
-	cache.InvalidateQueries(key)
+func InvalidateTools(cache *wind.Client, c *client.Client) {
+	match := func(k toolsKey) bool { return k.client == c }
+	wind.CancelQueriesOf(cache, match)
+	wind.InvalidateQueriesOf(cache, match)
 }
 
 type modelsKey struct{}
@@ -172,7 +171,7 @@ func UseUpdateSandbox(done func(error)) wind.MutationResult[api.UpdateSandboxReq
 
 func UseReloadWorkspace(success func(), failure func(error)) wind.MutationResult[struct{}] {
 	st := controller.Use()
-	reload := promise.WrapWithProps(func(ctx context.Context, _ struct{}) (struct{}, error) {
+	reload := func(ctx context.Context, _ struct{}) (struct{}, error) {
 		if st.Client() == nil {
 			return struct{}{}, ErrClientUnavailable
 		}
@@ -181,7 +180,7 @@ func UseReloadWorkspace(success func(), failure func(error)) wind.MutationResult
 		defer cancel()
 
 		return struct{}{}, st.ReloadWorkspace(requestCtx)
-	})
+	}
 
 	return wind.UseMutation(reload, wind.MutationOptions[struct{}, struct{}]{
 		OnSuccess: func(_, _ struct{}, _ wind.MutationContext) { success() },

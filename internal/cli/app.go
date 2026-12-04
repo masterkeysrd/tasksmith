@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/clipboard"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
@@ -34,14 +33,7 @@ func isCtrlC(k event.KeyEvent) bool {
 var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 	st := controller.Use()
 	app := trail.UseApp()
-	doc := kitex.UseDocument()
 	exitRequested := state.UseApp(func(s state.AppState) bool { return s.ExitRequested })
-
-	kitex.UseEffect(func() {
-		if d := doc(); d != nil {
-			d.SetClipboardProvider(clipboard.New())
-		}
-	})
 
 	kitex.UseLayoutEffect(func() {
 		if exitRequested && app != nil {

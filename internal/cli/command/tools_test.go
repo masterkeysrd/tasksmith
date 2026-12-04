@@ -7,10 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
-	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -252,7 +250,7 @@ func TestToolColumnWidths(t *testing.T) {
 }
 
 func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
 
 	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "Tools (0 available)") })
 	if !strings.Contains(out, "No tools available") {
@@ -344,7 +342,7 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestToolsBrowserNavigation(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
 	tool := api.Tool{Name: "read", Enabled: true, InputSchema: map[string]any{"type": "object"}}
 	update([]api.Tool{tool})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "read") })
@@ -452,7 +450,7 @@ func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 }
 
 func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), testInvalidateTools)
+	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
 	longDesc := "Runs the project linter over the requested path and reports every diagnostic it finds, " +
 		"including style, correctness, and security findings."
 	update([]api.Tool{
@@ -498,8 +496,4 @@ func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
 	if !strings.HasSuffix(strings.TrimSpace(lines[linterLineIdx]), "…") {
 		t.Errorf("expected the long description to be ellipsized, got:\n%s", surf)
 	}
-}
-
-func testInvalidateTools(cache *wind.Client, c *client.Client) {
-	queries.InvalidateTools(cache, c, "")
 }

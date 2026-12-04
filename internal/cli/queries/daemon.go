@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )
@@ -58,5 +57,5 @@ func UseDaemonAction(socket string) wind.MutationResult[string] {
 		},
 	}
 
-	return wind.UseMutation(promise.WrapWithProps(runAction), actionOptions)
+	return wind.UseMutation(runAction, actionOptions)
 }

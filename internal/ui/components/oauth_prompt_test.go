@@ -1,4 +1,4 @@
-package components
+package components_test
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 type oauthClipboard struct {
@@ -28,19 +29,18 @@ func (c *oauthClipboard) WriteText(text string) *promise.Promise[struct{}] {
 }
 
 func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
-	env := testutils.NewEnv(t, 100, 30)
 	clip := &oauthClipboard{}
-	env.Document().SetClipboardProvider(clip)
+	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(clip))
 	var copies, closes int
 	var submissions []string
-	props := OAuthPromptProps{
+	props := components.OAuthPromptProps{
 		Title: "Sign in", Status: "Waiting", AuthURL: "https://example.com/authorize",
 		OnCopy:   func() { copies++ },
 		OnSubmit: func(url string) { submissions = append(submissions, url) },
 		OnClose:  func() { closes++ },
 	}
 
-	out := env.Render(OAuthPrompt(props))
+	out := env.Render(components.OAuthPrompt(props))
 	for _, want := range []string{props.Title, props.Status, props.AuthURL, "ctrl+y", "Copy URL", "Back"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
@@ -54,7 +54,7 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 	}
 	props.Status = "Retry the callback"
 
-	out = env.Render(OAuthPrompt(props))
+	out = env.Render(components.OAuthPrompt(props))
 	if strings.Contains(out, "Copied authorization URL") || !strings.Contains(out, props.Status) {
 		t.Fatalf("status did not refresh:\n%s", out)
 	}
@@ -83,18 +83,17 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 }
 
 func TestOAuthPromptBrowserOnly(t *testing.T) {
-	env := testutils.NewEnv(t, 100, 30)
 	clip := &oauthClipboard{}
-	env.Document().SetClipboardProvider(clip)
+	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(clip))
 	closed := false
-	props := OAuthPromptProps{
+	props := components.OAuthPromptProps{
 		BrowserOnly: true, AuthURL: "https://example.com/authorize", EscLabel: "Close",
 		Status:   "Continue in your browser",
 		OnSubmit: func(string) { t.Error("unexpected callback") },
 		OnClose:  func() { closed = true },
 	}
 
-	out := env.Render(OAuthPrompt(props))
+	out := env.Render(components.OAuthPrompt(props))
 	for _, hidden := range []string{props.AuthURL, "Copy URL", "Submit pasted URL", "URL >"} {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("browser-only screen shows %q:\n%s", hidden, out)

@@ -1,4 +1,4 @@
-package testutils
+package testutils_test
 
 import (
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 type labelProps struct{ Text string }
@@ -42,14 +44,14 @@ var keyEcho = kitex.FC("KeyEcho", func(props keyProps) kitex.Node {
 })
 
 func TestRenderShowsComponentText(t *testing.T) {
-	got := Render(t, label.Props(labelProps{"hello"}), 40, 5)
+	got := testutils.Render(t, label.Props(labelProps{"hello"}), 40, 5)
 	if got != "hello" {
-		t.Fatalf("Render() = %q, want %q", got, "hello")
+		t.Fatalf("testutils.Render() = %q, want %q", got, "hello")
 	}
 }
 
 func TestEnvReRendersSameContainer(t *testing.T) {
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	if got := env.Render(label.Props(labelProps{"first"})); got != "first" {
 		t.Fatalf("first render = %q", got)
 	}
@@ -59,8 +61,33 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 	}
 }
 
+func TestEnvWithClipboard(t *testing.T) {
+	cb := &struct{ terminal.Clipboard }{}
+	env := testutils.NewEnv(t, 40, 5, testutils.WithClipboard(cb))
+
+	if env.Document().Terminal().Clipboard() != cb {
+		t.Fatal("terminal did not expose the supplied clipboard")
+	}
+}
+
+func TestScrollbackTextSinceClear(t *testing.T) {
+	b := mock.New(10, 5)
+	b.InsertAbove(drawFrame(t, "before").LastFrame().Surface)
+
+	if got := testutils.ScrollbackText(b); got != "before\n" {
+		t.Fatalf("before clear: got %q", got)
+	}
+
+	b.Clear()
+	b.InsertAbove(drawFrame(t, "after").LastFrame().Surface)
+
+	if got := testutils.ScrollbackText(b); got != "after\n" {
+		t.Fatalf("after clear: got %q", got)
+	}
+}
+
 func TestEnvHarnessQueries(t *testing.T) {
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	env.Render(label.Props(labelProps{"ready"}))
 	env.Expect(env.GetByText("ready")).ToHaveTextContent("ready")
 	env.ExpectScreen().ToContainText("ready")
@@ -69,7 +96,7 @@ func TestEnvHarnessQueries(t *testing.T) {
 func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 	var fired int
 
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	if got := env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }})); got != "idle" {
 		t.Fatalf("initial render = %q, want %q", got, "idle")
 	}
@@ -85,7 +112,7 @@ func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 
 func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 	var fired int
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }}))
 
 	if got := env.Press(key.Key{Code: 'z', Text: "z"}); got != "idle" {
@@ -100,7 +127,7 @@ func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 func TestAppRendersAndAcceptsKeys(t *testing.T) {
 	var fired int
 
-	app := NewApp(t, keyEcho.Props(keyProps{onX: func() { fired++ }}), 40, 5)
+	app := testutils.NewApp(t, keyEcho.Props(keyProps{onX: func() { fired++ }}), 40, 5)
 	if got := app.Text(); got != "idle" {
 		t.Fatalf("App.Text() = %q, want %q", got, "idle")
 	}
@@ -115,7 +142,7 @@ func TestAppRendersAndAcceptsKeys(t *testing.T) {
 }
 
 func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
-	app := NewApp(t, label.Props(labelProps{"eventually"}), 40, 5)
+	app := testutils.NewApp(t, label.Props(labelProps{"eventually"}), 40, 5)
 
 	got := app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "eventually")
@@ -138,7 +165,7 @@ func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
 		return label.Props(labelProps{text()})
 	})
 
-	app := NewApp(t, asyncLabel(), 40, 5)
+	app := testutils.NewApp(t, asyncLabel(), 40, 5)
 	if got := app.Text(); !strings.Contains(got, "pending") {
 		t.Fatalf("initial Text() = %q, want pending", got)
 	}
@@ -181,16 +208,16 @@ func drawFrame(t *testing.T, rows ...string) *mock.Backend {
 
 func TestSurfaceTextOnEmptyBackend(t *testing.T) {
 	b := mock.New(10, 5)
-	if got := SurfaceText(b); got != "" {
-		t.Fatalf("SurfaceText with no frames = %q, want empty", got)
+	if got := testutils.SurfaceText(b); got != "" {
+		t.Fatalf("testutils.SurfaceText with no frames = %q, want empty", got)
 	}
 
-	if got := SurfaceTextKeepBlanks(b); got != "" {
-		t.Fatalf("SurfaceTextKeepBlanks with no frames = %q, want empty", got)
+	if got := testutils.SurfaceTextKeepBlanks(b); got != "" {
+		t.Fatalf("testutils.SurfaceTextKeepBlanks with no frames = %q, want empty", got)
 	}
 
-	if got := SurfaceLines(b); len(got) != 0 {
-		t.Fatalf("SurfaceLines with no frames = %q, want empty", got)
+	if got := testutils.SurfaceLines(b); len(got) != 0 {
+		t.Fatalf("testutils.SurfaceLines with no frames = %q, want empty", got)
 	}
 }
 
@@ -200,19 +227,19 @@ func TestSurfaceTextOnEmptyBackend(t *testing.T) {
 func TestSurfaceTextVariantsDifferOnBlankLines(t *testing.T) {
 	b := drawFrame(t, "top", "", "bottom")
 
-	collapsed := SurfaceText(b)
-	kept := SurfaceTextKeepBlanks(b)
+	collapsed := testutils.SurfaceText(b)
+	kept := testutils.SurfaceTextKeepBlanks(b)
 
 	if want := "top\nbottom\n"; collapsed != want {
-		t.Errorf("SurfaceText() = %q, want %q (blank row should be dropped)", collapsed, want)
+		t.Errorf("testutils.SurfaceText() = %q, want %q (blank row should be dropped)", collapsed, want)
 	}
 
 	if want := "top\n\nbottom\n"; kept != want {
-		t.Errorf("SurfaceTextKeepBlanks() = %q, want %q (blank row should be kept)", kept, want)
+		t.Errorf("testutils.SurfaceTextKeepBlanks() = %q, want %q (blank row should be kept)", kept, want)
 	}
 
-	if got := SurfaceLines(b); len(got) != 2 || got[0] != "top" || got[1] != "bottom" {
-		t.Errorf("SurfaceLines() = %q, want [top bottom]", got)
+	if got := testutils.SurfaceLines(b); len(got) != 2 || got[0] != "top" || got[1] != "bottom" {
+		t.Errorf("testutils.SurfaceLines() = %q, want [top bottom]", got)
 	}
 }
 
@@ -222,29 +249,29 @@ func TestSurfaceTextVariantsDifferOnBlankLines(t *testing.T) {
 // column-aligned output stays aligned. A helper that trimmed each line instead
 // would silently change what an existing assertion matches.
 func TestRenderKeepsInteriorPadding(t *testing.T) {
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	got := env.Render(label.Props(labelProps{"alpha\nbeta"}))
 
 	if want := "alpha                                   \nbeta"; got != want {
-		t.Fatalf("Render() = %q, want %q", got, want)
+		t.Fatalf("testutils.Render() = %q, want %q", got, want)
 	}
 	// The per-line trimmed variant is available when trailing padding is unwanted.
-	if want := "alpha\nbeta"; TrimmedLinesText(env.DumpText()) != want {
-		t.Fatalf("TrimmedLinesText() = %q, want %q", TrimmedLinesText(env.DumpText()), want)
+	if want := "alpha\nbeta"; testutils.TrimmedLinesText(env.DumpText()) != want {
+		t.Fatalf("testutils.TrimmedLinesText() = %q, want %q", testutils.TrimmedLinesText(env.DumpText()), want)
 	}
 }
 
 func TestLineHelpers(t *testing.T) {
-	if got := TrimmedLines("a  \nb"); len(got) != 2 || got[0] != "a" {
-		t.Fatalf("TrimmedLines = %q", got)
+	if got := testutils.TrimmedLines("a  \nb"); len(got) != 2 || got[0] != "a" {
+		t.Fatalf("testutils.TrimmedLines = %q", got)
 	}
 
-	if got := TrimmedLinesText("  a  \n  \n"); got != "a" {
-		t.Fatalf("TrimmedLinesText = %q, want %q", got, "a")
+	if got := testutils.TrimmedLinesText("  a  \n  \n"); got != "a" {
+		t.Fatalf("testutils.TrimmedLinesText = %q, want %q", got, "a")
 	}
 
-	if got := Lines("a\nb"); len(got) != 2 {
-		t.Fatalf("Lines = %q", got)
+	if got := testutils.Lines("a\nb"); len(got) != 2 {
+		t.Fatalf("testutils.Lines = %q", got)
 	}
 }
 
@@ -252,9 +279,9 @@ func TestLineHelpers(t *testing.T) {
 // not written anywhere shared.
 func TestRenderIsRepeatable(t *testing.T) {
 	node := label.Props(labelProps{"same"})
-	first := Render(t, node, 40, 5)
+	first := testutils.Render(t, node, 40, 5)
 
-	second := Render(t, node, 40, 5)
+	second := testutils.Render(t, node, 40, 5)
 	if first != second {
 		t.Fatalf("rendering the same node twice differed: %q vs %q", first, second)
 	}
@@ -271,7 +298,7 @@ func TestEnvRerenderKeepsWindProviderAndHookState(t *testing.T) {
 		return kitex.Text(text)
 	})
 
-	env := NewEnv(t, 40, 5)
+	env := testutils.NewEnv(t, 40, 5)
 	env.Render(probe.Props("first"))
 	env.Rerender(probe.Props("second"))
 

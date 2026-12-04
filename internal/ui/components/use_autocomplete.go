@@ -8,7 +8,6 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 
@@ -169,17 +168,16 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		}
 	}, key)
 
-	query := wind.Use(queryKey, func(ctx context.Context, key completionQueryKey) *promise.Promise[completionResponse] {
-		return promise.Wrap(func(ctx context.Context) (completionResponse, error) {
-			ctx, cancel := context.WithCancel(ctx)
+	query := wind.Use(queryKey, func(ctx context.Context, key completionQueryKey) (completionResponse, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
 
-			stop := context.AfterFunc(scope.Context, cancel)
-			defer stop()
-			defer cancel()
-			result, err := opts.Engine.Complete(ctx, key.Value, key.Cursor)
+		stop := context.AfterFunc(scope.Context, cancel)
+		defer stop()
 
-			return completionResponse{Key: key, Result: result}, err
-		})(ctx)
+		result, err := opts.Engine.Complete(ctx, key.Value, key.Cursor)
+
+		return completionResponse{Key: key, Result: result}, err
 	}, wind.Options{Enabled: wind.Some(enabled), StaleTime: autocompleteCacheStaleTime})
 
 	loading := enabled && (query.IsLoading || query.IsFetching || query.Data.Key != queryKey && query.Error == nil)

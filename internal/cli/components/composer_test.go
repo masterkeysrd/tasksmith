@@ -11,6 +11,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
+	"github.com/masterkeysrd/kite/engine"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
@@ -30,6 +31,7 @@ func createComposerInstance(
 	t *testing.T,
 	st *controller.Controller,
 	props ComposerProps,
+	opts ...trail.Option,
 ) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(80, 24)
@@ -38,7 +40,7 @@ func createComposerInstance(
 		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
 	})
 
-	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app()), append([]trail.Option{trail.WithBackend(b)}, opts...)...)
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -365,9 +367,8 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 
 	coretestutils.SetupXDG(t, "tasksmith")
 
-	inst, b := createComposerInstance(t, st, ComposerProps{})
 	cb := &staticMapClipboard{items: map[string][]byte{"image/png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1}}}
-	inst.Engine().Document().SetClipboardProvider(cb)
+	inst, b := createComposerInstance(t, st, ComposerProps{}, trail.WithEngineOptions(engine.Options{Clipboard: cb}))
 	pressKey(inst, 'v', key.ModCtrl)
 	deadline := time.Now().Add(time.Second)
 	for !strings.Contains(testutils.SurfaceText(b), "Image #1 ·") {

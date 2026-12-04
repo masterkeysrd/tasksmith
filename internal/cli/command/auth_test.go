@@ -510,7 +510,8 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 	stubAuthBrowser(t)
 	st.Transcript.Reset()
 
-	env := testutils.NewEnv(t, 100, 30)
+	copied := &mcpOpenedURLs{}
+	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
 	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
 		slotID:   "slot-submit",
 		provider: "antigravity",
@@ -520,7 +521,6 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 		t.Fatalf("the authorization URL never reached the screen:\n%s", env.DumpText())
 	}
 
-	copied := mcpStubClipboard(t, env.Environment)
 	env.Press(key.Key{Code: 'y', Mod: key.ModCtrl})
 
 	if urls := copied.all(); len(urls) != 1 || urls[0] != "https://authorize.example/x" {

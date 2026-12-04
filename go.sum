@@ -228,6 +228,8 @@ github.com/mailru/easyjson v0.9.2 h1:dX8U45hQsZpxd80nLvDGihsQ/OxlvTkVUXH2r/8cb2M
 github.com/mailru/easyjson v0.9.2/go.mod h1:1+xMtQp2MRNVL/V1bOzuP3aP8VNwRW55fQUto+XFtTU=
 github.com/masterkeysrd/kite v0.0.7-0.20261130193011-c8b79fb4f559 h1:c+NWz2dIbcwWtG1f7jfdN5URT99QpH4kjbLG9XM0cL8=
 github.com/masterkeysrd/kite v0.0.7-0.20261130193011-c8b79fb4f559/go.mod h1:bDLsx0RVgwg8JovDxjhWR0qrh2uqMWjgSGfu15v5/6Q=
+github.com/masterkeysrd/kite v0.0.7 h1:uhTOd0k3LryPfGXmhEftVYxb5sm2+Ih3CF4JwYoxZ0Q=
+github.com/masterkeysrd/kite v0.0.7/go.mod h1:lkc/f/lT056t23cEJkqEoTzLtbT9ZGQdAaFmY4J0BNI=
 github.com/masterkeysrd/loom v0.0.11-0.20261123163531-c16a26373267 h1:/RZRMEXuT+CVVOb9UaZ7tdjs3ybssiodfzrlxDZ8SEI=
 github.com/masterkeysrd/loom v0.0.11-0.20261123163531-c16a26373267/go.mod h1:oN6ABFSYkuib7mV0LDXmO1EtqLw0QpgJ50vdgXg4Eyc=
 github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4 h1:Iq+ffgdmuk/2P1Rea18BcR4LZDiE/IFR9AdajskBqfY=

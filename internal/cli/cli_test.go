@@ -822,7 +822,7 @@ func TestRunResumeSessionHeaderIsItem0(t *testing.T) {
 }
 
 func TestRunClearReprintHeader(t *testing.T) {
-	b := testutils.NewClearingBackend(mock.New(80, 24))
+	b := mock.New(80, 24)
 	c, _ := startTestUnixDaemon(t)
 
 	opts := Options{
@@ -835,19 +835,19 @@ func TestRunClearReprintHeader(t *testing.T) {
 	ui, _, _ := startRun(t, opts)
 
 	waitFor(t, func() bool {
-		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b.Backend), ">")
+		return b.LastFrame().Surface != nil && strings.Contains(testutils.SurfaceText(b), ">")
 	}, "initial composer render")
 
 	// Wait for initial header to be printed into InsertedAbove
 	waitFor(t, func() bool {
-		return strings.Contains(b.AllText(), "TaskSmith v0.1.0")
+		return strings.Contains(testutils.AllText(b), "TaskSmith v0.1.0")
 	}, "initial header in InsertedAbove")
 
 	// Append a notice to make transcript dirty
 	ui.AppendNotice("old notice that must be cleared")
 
 	waitFor(t, func() bool {
-		return strings.Contains(b.AllText(), "old notice that must be cleared")
+		return strings.Contains(testutils.AllText(b), "old notice that must be cleared")
 	}, "dirty notice in InsertedAbove")
 
 	// Type /clear in draft mode: clears draft items from surface without calling Clear()
@@ -861,8 +861,8 @@ func TestRunClearReprintHeader(t *testing.T) {
 	})
 
 	waitFor(t, func() bool {
-		return !strings.Contains(testutils.SurfaceText(b.Backend), "old notice that must be cleared") &&
-			strings.Contains(testutils.SurfaceText(b.Backend), "TaskSmith v0.1.0")
+		return !strings.Contains(testutils.SurfaceText(b), "old notice that must be cleared") &&
+			strings.Contains(testutils.SurfaceText(b), "TaskSmith v0.1.0")
 	}, "draft notice cleared from surface")
 
 	// Now test frozen mode: freeze transcript, append notice, and /clear should wipe backend
@@ -870,7 +870,7 @@ func TestRunClearReprintHeader(t *testing.T) {
 	ui.AppendNotice("frozen notice to be cleared")
 
 	waitFor(t, func() bool {
-		return strings.Contains(b.AllText(), "frozen notice to be cleared")
+		return strings.Contains(testutils.AllText(b), "frozen notice to be cleared")
 	}, "frozen notice in scrollback")
 
 	for _, ch := range "/clear" {
@@ -884,10 +884,10 @@ func TestRunClearReprintHeader(t *testing.T) {
 
 	// Wait for /clear to execute in frozen mode, clearing backend and reprinting Header
 	waitFor(t, func() bool {
-		return b.ClearCount() >= 1 && strings.Contains(b.AllText(), "TaskSmith v0.1.0")
+		return testutils.ClearCount(b) >= 1 && strings.Contains(testutils.AllText(b), "TaskSmith v0.1.0")
 	}, "Clear() called and header reprinted")
 
-	txt := b.AllText()
+	txt := testutils.AllText(b)
 	if !strings.Contains(txt, "TaskSmith v0.1.0") {
 		t.Fatalf("expected header to be reprinted after /clear, got:\n%s", txt)
 	}

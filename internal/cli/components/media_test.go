@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/backend"
+	"github.com/masterkeysrd/kite/engine"
+	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/kite/terminal"
@@ -85,6 +87,11 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	pngBytes1 := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 	pngBytes2 := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 5, 6, 7, 8}
 
+	cbStub := &stubImageClipboard{
+		images: [][]byte{pngBytes1, pngBytes2},
+		text:   "tail-text",
+	}
+
 	var submittedText string
 	var submittedAtts []api.Attachment
 	inst, b := createComposerInstance(t, st, ComposerProps{
@@ -92,12 +99,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	})
-	cbStub := &stubImageClipboard{
-		images: [][]byte{pngBytes1, pngBytes2},
-		text:   "tail-text",
-	}
-	inst.Engine().Document().SetClipboardProvider(cbStub)
+	}, trail.WithEngineOptions(engine.Options{Clipboard: cbStub}))
 
 	// Ctrl+V with both image/png and text/plain on the clipboard pastes only [Image #1].
 	pressKey(inst, 'v', key.ModCtrl)
@@ -212,12 +214,13 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 
 	var submittedText string
 	var submittedAtts []api.Attachment
+	cb := &staticMapClipboard{}
 	inst, b := createComposerInstance(t, st, ComposerProps{
 		OnSubmit: func(text string, atts []api.Attachment) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	})
+	}, trail.WithEngineOptions(engine.Options{Clipboard: cb}))
 
 	waitForSurface := func(substr string) string {
 		var surf string
@@ -237,14 +240,11 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 
 	// 1. Finder copy of a non-image file: text/uri-list + Finder icon image/png + text/plain.
 	// Must NOT attach Finder's icon PNG; must paste "notes.txt" as text.
-	cb := &staticMapClipboard{
-		items: map[string][]byte{
-			"text/uri-list": []byte((&url.URL{Scheme: "file", Path: notesPath}).String()),
-			"image/png":     finderIconBytes,
-			"text/plain":    []byte("notes.txt"),
-		},
+	cb.items = map[string][]byte{
+		"text/uri-list": []byte((&url.URL{Scheme: "file", Path: notesPath}).String()),
+		"image/png":     finderIconBytes,
+		"text/plain":    []byte("notes.txt"),
 	}
-	inst.Engine().Document().SetClipboardProvider(cb)
 	pressKey(inst, 'v', key.ModCtrl)
 
 	surf := waitForSurface("notes.txt")

@@ -439,11 +439,11 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		}
 	}
 	replaceDraft := func(next DraftEdit) {
+		navValue.Current = next.Value
 		if input, ok := inputRef.Current.(*element.TextAreaElement); ok {
 			input.SetValue(next.Value)
 			input.SetSelectionRange(next.Cursor, next.Cursor)
 		}
-		navValue.Current = next.Value
 		setDraft(next)
 	}
 	// recall renders a history entry, entering or leaving bash mode to match
@@ -504,9 +504,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		}
 	}, st, browsing, bashMode())
 
-	handleKeyDown := func(e event.Event) {
-		ke, ok := e.(*event.KeyEvent)
-		if !ok || disabled {
+	handleKeyDown := func(ke *event.KeyEvent) {
+		if disabled {
 			return
 		}
 		kitex.PostMacro(syncDraft)
@@ -514,8 +513,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		isCurrent := current.Value == auto.Result.Input && current.Cursor == auto.Result.Cursor
 
 		if !bashMode() && current.Value == "" && (ke.Text == "!" || ke.MatchString("!")) {
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 			setBashMode(true)
 			st.App.Update(kites.Bind((*state.AppState).SetHint, BashModeHint))
 
@@ -526,8 +525,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		case ke.MatchString("ctrl+y"):
 			waiting := st.Session.Get().WaitingSubagents()
 			if len(waiting) > 0 && len(waiting[0].PendingPermissions) > 0 {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 				st.DecideSubagentPermission(
 					waiting[0].ID,
 					waiting[0].PendingPermissions[0],
@@ -540,16 +539,16 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		case ke.MatchString("ctrl+g"):
 			waiting := st.Session.Get().WaitingSubagents()
 			if len(waiting) > 0 {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 				st.OpenSubagent(waiting[0].ID)
 
 				return
 			}
 
 		case ke.MatchString("shift+tab"):
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			if props.OnCycleMode != nil {
 				props.OnCycleMode()
@@ -558,8 +557,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			}
 
 		case ke.MatchString("esc", "escape"):
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			if bashMode() {
 				setBashMode(false)
@@ -583,8 +582,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 		case ke.MatchString("backspace"):
 			if bashMode() && current.Value == "" {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 				setBashMode(false)
 				st.App.Update(kites.Bind((*state.AppState).SetHint, state.DefaultHint))
 
@@ -593,8 +592,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 		case ke.MatchString("tab"):
 			if isCurrent && auto.IsOpen {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 
 				if !auto.IsLoading && auto.Error == nil && len(auto.Result.Candidates) > 0 {
 					candIdx := auto.Selected
@@ -607,19 +606,19 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 		case ke.MatchString("up", "ctrl+p"):
 			if !browsing && isCurrent && auto.Up() {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 
 				return
 			}
 
 			if txa, ok := inputRef.Current.(*element.TextAreaElement); ok {
-				if txa.CursorState().Y > 0 {
+				if txa.CaretPosition().Y > 0 {
 					return
 				}
 			}
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			valToPass := current.Value
 			if bashMode() && current.Value != "" {
@@ -636,28 +635,28 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 		case ke.MatchString("down", "ctrl+n"):
 			if !browsing && isCurrent && auto.Down() {
-				e.PreventDefault()
-				e.StopPropagation()
+				ke.PreventDefault()
+				ke.StopPropagation()
 
 				return
 			}
 
 			if txa, ok := inputRef.Current.(*element.TextAreaElement); ok {
 				lineCount := strings.Count(txa.TextContent(), "\n") + 1
-				if txa.CursorState().Y < lineCount-1 {
+				if txa.CaretPosition().Y < lineCount-1 {
 					return
 				}
 			}
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			if nextEntry, ok := history.Down(); ok {
 				recall(nextEntry)
 			}
 
 		case ke.MatchString("shift+enter", "alt+enter"):
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			start, end := current.Cursor, current.Cursor
 			if input, ok := inputRef.Current.(*element.TextAreaElement); ok && input.SelectedText() != "" {
@@ -669,8 +668,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			})
 
 		case ke.MatchString("enter"):
-			e.PreventDefault()
-			e.StopPropagation()
+			ke.PreventDefault()
+			ke.StopPropagation()
 
 			if bashMode() {
 				text := strings.TrimSpace(current.Value)
@@ -719,9 +718,10 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		}
 	}
 
-	handlePaste := func(e event.Event) {
-		ce, ok := e.(*event.ClipboardEvent)
-		if !ok || disabled || bashMode() || len(ce.Items) == 0 {
+	handlePaste := func(ce *event.ClipboardEvent) {
+		if disabled ||
+			bashMode() ||
+			len(ce.Items) == 0 {
 			return
 		}
 
@@ -729,8 +729,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		if len(candidates) == 0 {
 			return
 		}
-		e.PreventDefault()
-		e.StopPropagation()
+		ce.PreventDefault()
+		ce.StopPropagation()
 
 		var valid []clipboard.ImageCandidate
 
@@ -804,34 +804,6 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		})
 	}
 
-	keyHandler := kitex.UseRef[event.Listener](nil)
-	keyHandler.Current = handleKeyDown
-	pasteHandler := kitex.UseRef[event.Listener](nil)
-	pasteHandler.Current = handlePaste
-	kitex.UseEffectCleanup(func() func() {
-		if input := inputRef.Current; input != nil {
-			selection := input.AddEventListener(event.EventSelectionChange, func(event.Event) { syncDraft() })
-			keys := input.AddEventListener(
-				event.EventKeyDown,
-				func(e event.Event) { keyHandler.Current(e) },
-				event.Capture(),
-			)
-			paste := input.AddEventListener(
-				event.EventPaste,
-				func(e event.Event) { pasteHandler.Current(e) },
-				event.Capture(),
-			)
-
-			return func() {
-				selection.Cancel()
-				keys.Cancel()
-				paste.Cancel()
-			}
-		}
-
-		return nil
-	})
-
 	frame := sheet.focused
 	if disabled {
 		frame = sheet.disabled
@@ -871,13 +843,16 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			kitex.Span.Style(
 				promptStyle, kitex.Text(promptIndicator)),
 			kitex.TextArea(kitex.TextAreaProps{
-				Ref:           inputRef,
-				Value:         draft().Value,
-				Disabled:      disabled,
-				Style:         sheet.input,
-				OnMouseDown:   func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
-				OnDrag:        func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
-				OnValueChange: func(string) { syncDraft() },
+				Ref:               inputRef,
+				Value:             draft().Value,
+				Disabled:          disabled,
+				Style:             sheet.input,
+				OnMouseDown:       func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
+				OnDrag:            func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
+				OnValueChange:     func(string) { syncDraft() },
+				OnSelectionChange: func(*event.SelectionChangeEvent) { syncDraft() },
+				OnKeyDownCapture:  handleKeyDown,
+				OnPasteCapture:    handlePaste,
 			}),
 		),
 		kitex.If(len(stagedMediaPills) > 0, func() kitex.Node {

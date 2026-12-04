@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/promise"
 	"github.com/masterkeysrd/tasksmith/client"
 )
 
@@ -20,14 +19,25 @@ func useClientQuery[K comparable, T any](
 	enabled bool,
 	fetch func(context.Context) (T, error),
 ) wind.Result[T] {
-	res := wind.Use(key, promise.WrapWithProps(func(ctx context.Context, _ K) (T, error) {
+	return useClientQueryWithOptions(c, key, enabled, wind.Options{}, fetch)
+}
+
+func useClientQueryWithOptions[K comparable, T any](
+	c *client.Client,
+	key K,
+	enabled bool,
+	opts wind.Options,
+	fetch func(context.Context) (T, error),
+) wind.Result[T] {
+	opts.Enabled = wind.Some(c != nil && enabled)
+	res := wind.Use(key, func(ctx context.Context, _ K) (T, error) {
 		if c == nil {
 			var zero T
 			return zero, ErrClientUnavailable
 		}
 
 		return fetch(ctx)
-	}), wind.Options{Enabled: wind.Some(c != nil && enabled)})
+	}, opts)
 
 	if !enabled {
 		res.Refetch = func() {}
@@ -47,14 +57,14 @@ func useMutation[P, R any](
 	run func(context.Context, P) (R, error),
 	opts wind.MutationOptions[P, R],
 ) wind.MutationResult[P] {
-	return wind.UseMutation(promise.WrapWithProps(func(ctx context.Context, p P) (R, error) {
+	return wind.UseMutation(func(ctx context.Context, p P) (R, error) {
 		if c == nil {
 			var zero R
 			return zero, ErrClientUnavailable
 		}
 
 		return run(ctx, p)
-	}), opts)
+	}, opts)
 }
 
 type action[P, R any] struct {
@@ -63,16 +73,14 @@ type action[P, R any] struct {
 }
 
 func useAction[P, R any](timeout time.Duration, run func(context.Context, P) (R, error)) func(P, func(R, error)) {
-	mutation := wind.UseMutation(promise.WrapWithProps(func(ctx context.Context, a action[P, R]) (R, error) {
+	mutation := wind.UseMutation(func(ctx context.Context, a action[P, R]) (R, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 
 		return run(ctx, a.params)
-	}), wind.MutationOptions[action[P, R], R]{
-		OnSuccess: func(result R, a action[P, R], _ wind.MutationContext) { a.done(result, nil) },
-		OnError: func(err error, a action[P, R], _ wind.MutationContext) {
-			var zero R
-			a.done(zero, err)
+	}, wind.MutationOptions[action[P, R], R]{
+		OnSettled: func(result R, err error, a action[P, R], _ wind.MutationContext) {
+			a.done(result, err)
 		},
 	})
 
