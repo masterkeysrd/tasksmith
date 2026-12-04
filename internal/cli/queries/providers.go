@@ -97,11 +97,14 @@ type CreatedProvider struct {
 	Verdict  string
 }
 
-func UseCreateProvider(c *client.Client) func(ProviderCreate, func(CreatedProvider, error)) {
+func UseCreateProvider(c *client.Client) func(context.Context, ProviderCreate) (CreatedProvider, error) {
 	st := controller.Use()
 	cache := UseCache()
 
-	return useAction(2*time.Minute, func(ctx context.Context, p ProviderCreate) (CreatedProvider, error) {
+	return func(ctx context.Context, p ProviderCreate) (CreatedProvider, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+
 		if c == nil {
 			return CreatedProvider{}, ErrClientUnavailable
 		}
@@ -127,7 +130,7 @@ func UseCreateProvider(c *client.Client) func(ProviderCreate, func(CreatedProvid
 		RefreshProviderWorkspaceContext(st, ctx)
 
 		return CreatedProvider{Provider: created, Verdict: verdict}, nil
-	})
+	}
 }
 
 func UseRefetchProviders() func() {

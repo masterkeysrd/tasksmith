@@ -52,6 +52,30 @@ func first[T any](items []T) T {
 	return items[0]
 }
 
+func TestInvalidateToolsAcrossAgents(t *testing.T) {
+	var generation atomic.Int32
+	st := testStore(t, func(req *http.Request) (string, error) {
+		agent := req.URL.Query().Get("agent")
+		return fmt.Sprintf(`[{"name":"%s-%d"}]`, agent, generation.Load()), nil
+	})
+	view := kitex.FC("Tools", func(kitex.NoProps) kitex.Node {
+		cache := queries.UseCache()
+		a := first(queries.UseTools("a").Data).Name
+		b := first(queries.UseTools("b").Data).Name
+		ready := a == "a-0" && b == "b-0"
+		kitex.UseEffect(func() {
+			if ready {
+				generation.Store(1)
+				queries.InvalidateTools(cache, st.Client())
+			}
+		}, ready)
+
+		return kitex.Textf("%s %s", a, b)
+	})
+	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app.WaitFor(func(s string) bool { return strings.Contains(s, "a-1 b-1") })
+}
+
 func TestKeyIsolation(t *testing.T) {
 	responses := map[string]string{
 		"/v1/models":                        `[{"id":"model"}]`,
@@ -152,6 +176,26 @@ func TestKeyIsolation(t *testing.T) {
 			strings.Contains(s, "provider preset catalog provider alias alias") &&
 			strings.Contains(s, "stats=7 usage=global")
 	})
+}
+
+func TestStatsRefetchInterval(t *testing.T) {
+	var requests atomic.Int32
+
+	st := testStore(t, func(*http.Request) (string, error) {
+		return fmt.Sprintf(`{"rows":[{"count":%d}]}`, requests.Add(1)), nil
+	})
+	view := kitex.FC("PollingStats", func(kitex.NoProps) kitex.Node {
+		since := func(time.Time) time.Time { return time.Time{} }
+
+		stats := queries.UseStats(queries.ScopeGlobal, "", "all", since, 20*time.Millisecond)
+		if stats.Data == nil {
+			return kitex.Text("waiting")
+		}
+
+		return kitex.Textf("refetched=%t", first(stats.Data.Summary.Rows).Count > 1)
+	})
+	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app.WaitFor(func(s string) bool { return strings.Contains(s, "refetched=true") })
 }
 
 func TestNilClientDisablesHooks(t *testing.T) {
@@ -420,16 +464,15 @@ func TestProviderMutations(t *testing.T) {
 					case "models":
 						update(queries.ProviderModels{Name: "old"}, done)
 					case "create":
-						create(
-							queries.ProviderCreate{Request: api.CreateProviderRequest{Name: "new"}},
-							func(r queries.CreatedProvider, err error) {
-								if err != nil {
-									setNote(err.Error())
-									return
-								}
-								setNote(r.Provider.Name + r.Verdict)
-							},
-						)
+						p := queries.ProviderCreate{Request: api.CreateProviderRequest{Name: "new"}}
+
+						r, err := create(t.Context(), p)
+						if err != nil {
+							setNote(err.Error())
+							return
+						}
+
+						setNote(r.Provider.Name + r.Verdict)
 					}
 				}, ready)
 

@@ -400,7 +400,9 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
 
-	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Models · prova") })
+	text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova")
+	})
 	if !ok {
 		t.Fatalf("enter did not open the models pane:\n%s", text)
 	}
@@ -416,31 +418,25 @@ func TestProvidersBrowserEnterOpensModelsPane(t *testing.T) {
 	}
 	env.SendKey(key.Key{Code: key.KeyDown})
 
-	if frame, moved := waitForText(
-		env,
-		time.Second,
-		func(s string) bool { return strings.Contains(s, "❯ a-mid") },
-	); !moved {
+	if frame, moved := waitForText(env, time.Second, func(s string) bool {
+		return strings.Contains(s, "❯ a-mid")
+	}); !moved {
 		t.Fatalf("cursor did not move to the second model:\n%s", frame)
 	}
 	env.SendKey(key.Key{Code: 'd', Text: "d"})
 
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "a-mid (default)") && !strings.Contains(s, "Fast model (default)")
-	})
-	if !ok {
+	}); !ok {
 		t.Fatalf("staged default marker did not move:\n%s", text)
 	}
 
 	// Esc returns to the browser rather than closing the whole command.
 	env.SendKey(key.Key{Code: key.KeyEscape})
 
-	text, ok = waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Manage model providers") },
-	)
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Manage model providers")
+	}); !ok {
 		t.Fatalf("esc did not return to the browser:\n%s", text)
 	}
 
@@ -456,18 +452,18 @@ func TestProvidersModelsPaneMarksAndSaves(t *testing.T) {
 	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
-	if _, ok := waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Models · prova") },
-	); !ok {
+	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova")
+	}); !ok {
 		t.Fatal("models pane did not open")
 	}
 
 	// space marks the highlighted model (a-fast) for removal; s commits.
 	env.SendKey(key.Key{Code: ' ', Text: " "})
 
-	text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, "will remove") })
+	text, ok := waitForText(env, time.Second, func(s string) bool {
+		return strings.Contains(s, "will remove")
+	})
 	if !ok {
 		t.Fatalf("space did not mark the model:\n%s", text)
 	}
@@ -505,7 +501,9 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
 
-	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Custom provider") })
+	text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Custom provider")
+	})
 	if !ok {
 		t.Fatalf("add pane preset list missing:\n%s", text)
 	}
@@ -520,7 +518,9 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	env.SendKey(key.Key{Code: key.KeyEnter})
 	env.Flush()
 
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Create provider") })
+	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Create provider")
+	})
 	if !ok {
 		t.Fatalf("enter on a preset did not open the field form:\\n%s", text)
 	}
@@ -547,11 +547,9 @@ func TestProvidersBrowserAddPaneWalksPresetAndForm(t *testing.T) {
 	env.SendKey(key.Key{Code: key.KeyEscape})
 	env.Flush()
 
-	if text, ok := waitForText(
-		env,
-		time.Second,
-		func(s string) bool { return strings.Contains(s, "Manage model providers") },
-	); !ok {
+	if text, ok := waitForText(env, time.Second, func(s string) bool {
+		return strings.Contains(s, "Manage model providers")
+	}); !ok {
 		t.Fatalf("Esc did not return from the preset picker:\n%s", text)
 	}
 	env.Flush()
@@ -583,17 +581,16 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
-	if _, ok := waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Models · prova") },
-	); !ok {
+	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova")
+	}); !ok {
 		t.Fatal("models pane did not open")
 	}
 	env.SendKey(key.Key{Code: 'c', Text: "c"})
 
-	text, ok := waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Catalog · prova") })
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Catalog · prova")
+	}); !ok {
 		t.Fatalf("catalog pane did not open:\\n%s", text)
 	}
 
@@ -604,7 +601,7 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		env.Flush()
 	}
 
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
+	text, ok := waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "Claude Sonnet 5") && !strings.Contains(s, "Claude Opus 5")
 	})
 	if !ok {
@@ -618,12 +615,9 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 	// enter toggles the highlighted entry, ctrl+s adds it to the manifest.
 	env.SendKey(key.Key{Code: key.KeyEnter})
 
-	text, ok = waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "1 selected (ctrl+s adds)") },
-	)
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "1 selected (ctrl+s adds)")
+	}); !ok {
 		t.Fatalf("enter did not toggle the catalog entry:\\n%s", text)
 	}
 	env.SendKey(key.Key{Code: 's', Mod: key.ModCtrl})
@@ -652,30 +646,22 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 	// prova -> models pane -> f2 on the highlighted model opens the editor.
 	env.SendKey(key.Key{Code: 'm', Text: "m"})
 
-	if _, ok := waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Models · prova") },
-	); !ok {
+	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova")
+	}); !ok {
 		t.Fatal("models pane did not open")
 	}
 	env.SendKey(key.Key{Code: key.KeyF2})
 
-	text, ok := waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Model aliases · prova/Fast model") },
-	)
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Model aliases · prova/Fast model")
+	}); !ok {
 		t.Fatalf("alias editor did not open:\n%s", text)
 	}
 
-	text, ok = waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "currently provb/b-fast") },
-	)
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "currently provb/b-fast")
+	}); !ok {
 		t.Fatalf("live alias state missing from editor:\n%s", text)
 	}
 
@@ -708,7 +694,7 @@ func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
 	}
 	// A successful save must dismiss the editor back to the models
 	// pane so the confirmation notice is actually visible.
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool {
+	text, ok := waitForText(env, 2*time.Second, func(s string) bool {
 		return strings.Contains(s, "Models · prova") && strings.Contains(s, "Saved aliases on prova/a-fast")
 	})
 	if !ok {
@@ -734,19 +720,17 @@ func TestProvidersEmptyStateOpensAddPane(t *testing.T) {
 	}
 	env := mcpMountActiveSlot(t, st)
 
-	text, ok := waitForText(
-		env,
-		2*time.Second,
-		func(s string) bool { return strings.Contains(s, "Press a to add one") },
-	)
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Press a to add one")
+	}); !ok {
 		t.Fatalf("empty-state notice missing:\\n%s", text)
 	}
 
 	env.SendKey(key.Key{Code: 'a', Text: "a"})
 
-	text, ok = waitForText(env, 2*time.Second, func(s string) bool { return strings.Contains(s, "Custom provider") })
-	if !ok {
+	if text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Custom provider")
+	}); !ok {
 		t.Fatalf("a did not open the add pane from the empty state:\\n%s", text)
 	}
 }
@@ -836,10 +820,14 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 				client:    st.Client(),
 				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 			})), 100, 30)
-			app.WaitFor(func(out string) bool { return strings.Contains(out, tc.label) })
+			app.WaitFor(func(out string) bool {
+				return strings.Contains(out, tc.label)
+			})
 			app.Press(key.Key{Code: key.KeyEnter})
 
-			frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Fixed browser OAuth preset") })
+			frame := app.WaitFor(func(out string) bool {
+				return strings.Contains(out, "Fixed browser OAuth preset")
+			})
 			for _, want := range []string{
 				"Add provider · " + tc.label,
 				"/login " + tc.name,
@@ -869,12 +857,18 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 				}
 			}
 			app.Press(key.Key{Code: key.KeyEscape})
-			app.WaitFor(func(out string) bool { return strings.Contains(out, "Pick a built-in preset") })
+			app.WaitFor(func(out string) bool {
+				return strings.Contains(out, "Pick a built-in preset")
+			})
 			app.Press(key.Key{Code: key.KeyEnter})
-			app.WaitFor(func(out string) bool { return strings.Contains(out, "(•) User") })
+			app.WaitFor(func(out string) bool {
+				return strings.Contains(out, "(•) User")
+			})
 			app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
 			app.Press(key.Key{Code: key.KeyEnter})
-			app.WaitFor(func(string) bool { return len(verdicts) > 0 })
+			app.WaitFor(func(string) bool {
+				return len(verdicts) > 0
+			})
 
 			select {
 			case verdict := <-verdicts:
@@ -914,10 +908,14 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 		client:    st.Client(),
 		onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 	})), 100, 30)
-	app.WaitFor(func(out string) bool { return strings.Contains(out, "OpenAI") })
+	app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "OpenAI")
+	})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Create provider") })
+	frame := app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "Create provider")
+	})
 	for _, want := range []string{"Name", "Endpoint", "Auth env var", "API key", "OPENAI_API_KEY",
 		"leave empty to use the preset endpoint", "stored only in the scope .env, never in YAML"} {
 		if !strings.Contains(frame, want) {
@@ -933,12 +931,20 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 	app.Press(key.Key{Code: key.KeyTab})
 	app.Press(key.Key{Code: key.KeyTab})
 
-	frame = app.Press(key.Key{Code: 's', Text: "secret"})
+	const secret = "secret👩‍💻"
+
+	frame = app.Press(key.Key{Code: 's', Text: secret})
 	if strings.Contains(frame, "secret") {
 		t.Fatal("API key was visible in the form")
 	}
+
+	if !strings.Contains(frame, "•••••••") || strings.Contains(frame, "••••••••") {
+		t.Fatal("expected one mask per API key grapheme")
+	}
 	app.Press(key.Key{Code: key.KeyEnter})
-	app.WaitFor(func(string) bool { return len(verdicts) > 0 })
+	app.WaitFor(func(string) bool {
+		return len(verdicts) > 0
+	})
 
 	if got := <-verdicts; got != " · 2 catalog models visible" {
 		t.Fatalf("unexpected verdict: %q", got)
@@ -953,7 +959,7 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 		Type:     "openai",
 		Endpoint: "endpoint",
 		AuthEnv:  "OPENAI_API_KEY",
-		APIKey:   "secret",
+		APIKey:   secret,
 	}
 	if !reflect.DeepEqual(f.created, []api.CreateProviderRequest{want}) {
 		t.Fatalf("unexpected create requests: %+v", f.created)
@@ -968,12 +974,16 @@ func TestProvidersAddCustomValidation(t *testing.T) {
 		providersAddPane.Props(providersAddPaneProps{client: st.Client()}),
 	),
 		100, 30)
-	app.WaitFor(func(out string) bool { return strings.Contains(out, "Custom provider…") })
+	app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "Custom provider…")
+	})
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	frame := app.WaitFor(func(out string) bool { return strings.Contains(out, "Add provider · custom") })
+	frame := app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "Add provider · custom")
+	})
 	for _, hint := range []string{
 		"lowercase slug; the manifest file name",
 		"anthropic, openai, google-genai, ollama, …",
@@ -984,10 +994,17 @@ func TestProvidersAddCustomValidation(t *testing.T) {
 		}
 	}
 
-	app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
+	app.Press(key.Key{Code: key.KeyRight})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.Press(key.Key{Code: key.KeyTab})
+	app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "A provider name is required")
+	})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	frame = app.WaitFor(func(out string) bool { return strings.Contains(out, "A provider name is required") })
+	frame = app.WaitFor(func(out string) bool {
+		return strings.Contains(out, "A provider name is required")
+	})
 	if !strings.Contains(frame, "A provider type is required") {
 		t.Fatalf("missing type error:\n%s", frame)
 	}
@@ -1140,7 +1157,9 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 	env := mountProviderList(t, st, "prova")
 	env.SendKey(key.Key{Code: 'l', Text: "l"})
 
-	if text, ok := waitForText(env, time.Second, func(s string) bool { return strings.Contains(s, f.authURL) }); !ok {
+	if text, ok := waitForText(env, time.Second, func(s string) bool {
+		return strings.Contains(s, f.authURL)
+	}); !ok {
 		t.Fatalf("authorization URL missing:\n%s", text)
 	}
 
@@ -1160,11 +1179,9 @@ func TestProvidersAuthRouteAcceptsCallbackText(t *testing.T) {
 		t.Fatalf("callback not submitted:\n%s", env.DumpText())
 	}
 
-	if text, ok := waitForText(
-		env,
-		time.Second,
-		func(s string) bool { return strings.Contains(s, "Manage model providers") },
-	); !ok {
+	if text, ok := waitForText(env, time.Second, func(s string) bool {
+		return strings.Contains(s, "Manage model providers")
+	}); !ok {
 		t.Fatalf("completing sign-in did not restore the provider list:\n%s", text)
 	}
 }

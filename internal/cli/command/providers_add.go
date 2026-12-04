@@ -1,11 +1,11 @@
 package command
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/form"
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
@@ -127,29 +127,44 @@ func validateProviderAdd(d providerAddFormData) map[string]string {
 
 type providersAddStyles struct {
 	styles.Common
-	Control   style.Style
-	Input     style.Style
-	Concealed style.Style
+	Control style.Style
+	Input   style.Style
 }
 
 func newProvidersAddStyles(s *theme.Scheme) providersAddStyles {
 	common := styles.NewCommon(s)
 	common.Column = common.Column.Display(style.DisplayFlex).Width(style.Percent(100))
-	common.Row = common.Row.Display(style.DisplayFlex).Width(style.Percent(100)).Height(style.Cells(1))
 	control := common.Primary.Focus(common.Selected)
 
 	return providersAddStyles{
-		Common:    common,
-		Control:   control,
-		Input:     control.Height(style.Cells(1)).Width(style.Percent(100)),
-		Concealed: style.S().Width(style.Cells(0)).MaxWidth(style.Cells(0)).Overflow(style.OverflowHidden),
+		Common:  common,
+		Control: control,
+		Input:   control.Height(style.Cells(1)).Width(style.Percent(100)),
 	}
 }
 
 var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProps) kitex.Node {
 	sheet := styles.Use(newProvidersAddStyles)
-	f := form.Use(form.Options[providerAddFormData]{Validate: validateProviderAdd})
-	saving, setSaving := kitex.UseState(false)
+	f := form.Use(form.Options[providerAddFormData]{
+		InitialValues: providerAddFormData{
+			Scope: props.scope,
+			Name:  props.preset.Name,
+			Type:  props.preset.Name,
+		},
+		Mode: form.ValidateOnBlur,
+		Validate: func(d providerAddFormData) map[string]string {
+			if props.preset.Name != "" {
+				d.Type = props.preset.Name
+			}
+
+			if props.preset.BrowserAuthLabel != "" {
+				d.Name = props.preset.Name
+			}
+
+			return validateProviderAdd(d)
+		},
+	})
+	saving := f.State().IsSubmitting
 	create := queries.UseCreateProvider(props.client)
 	first := kitex.UseRef[dom.Element](nil)
 	trail.UseFocus(first, trail.FocusOptions{AutoFocus: true, IsActive: true})
@@ -158,12 +173,10 @@ var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProp
 		{Hint: "tab/shift+tab", Label: "Next/previous field"},
 		{Hint: "←/→", Label: "Scope"},
 		{Hint: "enter", Label: "Submit"},
-		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.onBack, Disabled: saving()},
+		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.onBack, Disabled: saving},
 	}, true)
 
-	submit := f.HandleSubmit(func(d providerAddFormData) error {
-		setSaving(true)
-
+	submit := f.HandleSubmitAsync(func(ctx context.Context, d providerAddFormData) error {
 		req := api.CreateProviderRequest{
 			Scope: d.Scope,
 			Name:  strings.TrimSpace(d.Name),
@@ -174,24 +187,20 @@ var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProp
 			req.AuthEnv = strings.ToUpper(strings.TrimSpace(d.AuthEnv))
 			req.APIKey = strings.TrimSpace(d.APIKey)
 		}
-		action := queries.ProviderCreate{Request: req, BrowserOnly: browserOnly}
-		create(action, func(result queries.CreatedProvider, err error) {
-			setSaving(false)
 
-			if err != nil {
-				f.SetError("root", "Failed to create provider: "+err.Error())
-				return
-			}
+		result, err := create(ctx, queries.ProviderCreate{Request: req, BrowserOnly: browserOnly})
+		if err != nil {
+			return err
+		}
 
-			if props.onCreated != nil {
-				props.onCreated(result.Provider, result.Verdict)
-			}
-		})
+		if props.onCreated != nil && ctx.Err() == nil {
+			props.onCreated(result.Provider, result.Verdict)
+		}
 
 		return nil
 	})
 	onSubmit := func(raw map[string]any) {
-		if saving() || props.busy || props.client == nil {
+		if saving || props.busy || props.client == nil {
 			return
 		}
 
@@ -212,11 +221,20 @@ var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProp
 		subtitle = "Fixed browser OAuth preset · sign in via /login " + props.preset.Name + " after creating"
 	}
 
+	rootError := f.State().Errors["root"]
+	if rootError != "" {
+		rootError = "Failed to create provider: " + rootError
+	}
+
 	return uicomponents.Panel(uicomponents.PanelProps{
 		Title:    "Add provider · " + title,
-		Error:    f.State().Errors["root"],
+		Error:    rootError,
 		Bindings: bindings,
-	}, kitex.Form(kitex.FormProps{Style: sheet.Column, OnSubmit: onSubmit},
+	}, kitex.Form(kitex.FormProps{
+		Ref:      f.Ref,
+		Style:    sheet.Column,
+		OnSubmit: onSubmit,
+	},
 		kitex.If(browserOnly, func() kitex.Node { return kitex.Span.Style(sheet.Muted, kitex.Text(subtitle)) }),
 		kitex.Text("Scope"),
 		kitex.RadioGroup(kitex.RadioGroupProps{Value: props.scope, OnValueChange: props.onScope, Style: sheet.Column},
@@ -239,7 +257,7 @@ var providerAddForm = kitex.FC("ProviderAddForm", func(props providerAddFormProp
 		kitex.If(!browserOnly, func() kitex.Node { return providerAddFields(props.preset, sheet, f.State().Errors) }),
 		uicomponents.Button(uicomponents.ButtonProps{
 			Type:     "submit",
-			Disabled: saving() || props.busy,
+			Disabled: saving || props.busy,
 			Variant:  uicomponents.ButtonText,
 		}, kitex.Text("Create provider")),
 	))
@@ -275,34 +293,20 @@ type providerAddFieldProps struct {
 
 var providerAddField = kitex.FC("ProviderAddField", func(p providerAddFieldProps) kitex.Node {
 	value, setValue := kitex.UseState(p.initial)
-	ref := kitex.UseRef[dom.Element](nil)
-	focused := kitex.UseFocus(ref)
-	masked := p.name == "api_key" && value() != ""
-	rowStyle := p.sheet.Row.When(masked && focused, p.sheet.Selected)
-	input := kitex.Input(kitex.InputProps{
-		Name:             p.name,
-		Ref:              ref,
-		Value:            value(),
-		OnValueChange:    setValue,
-		Placeholder:      p.hint,
-		PlaceholderStyle: p.sheet.Muted,
-		Style:            p.sheet.Input.When(masked, p.sheet.Concealed),
-	})
+	id := "provider-add-" + p.name
 
 	return kitex.Box.Style(p.sheet.Column,
-		kitex.Text(p.label),
-		kitex.Box(kitex.BoxProps{
-			Style: rowStyle,
-			OnClick: func(*event.MouseEvent) {
-				if masked && ref.Current != nil {
-					ref.Current.Focus()
-				}
-			},
-		}, input, kitex.If(masked, func() kitex.Node {
-			return kitex.Span(kitex.SpanProps{},
-				kitex.Text(strings.Repeat("•", min(len(value()), 24))),
-			)
-		})),
+		kitex.Label(kitex.LabelProps{For: id}, kitex.Text(p.label)),
+		kitex.Input(kitex.InputProps{
+			ID:               id,
+			Name:             p.name,
+			Password:         p.name == "api_key",
+			Value:            value(),
+			OnValueChange:    setValue,
+			Placeholder:      p.hint,
+			PlaceholderStyle: p.sheet.Muted,
+			Style:            p.sheet.Input,
+		}),
 		kitex.If(p.err != "", func() kitex.Node { return kitex.Span.Style(p.sheet.Error, kitex.Text(p.err)) }),
 	)
 })
