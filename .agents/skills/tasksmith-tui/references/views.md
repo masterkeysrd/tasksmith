@@ -165,7 +165,11 @@ or an input handler on a network call:
   `StateSetter.Update` when bumping refresh counters.
 - **With `internal/cli/queries` (`wind`)**: keep daemon queries, mutations, streams, cache keys,
   and invalidation in `internal/cli/queries` (`queries.Use*`) so views stay pure UI without
-  repeating `promise.Wrap*` or `wind.Options{Enabled: wind.Some(c != nil)}` plumbing. The app root
+  repeating `wind.Options{Enabled: wind.Some(c != nil)}` plumbing. `wind.Use` and `wind.UseMutation`
+  accept plain Go `func(context.Context, K) (T, error)` functions directly, support
+  `wind.Options{RefetchInterval, KeepPreviousData}` for flicker-free polling and range switches,
+  `wind.MutationOptions{OnSettled}` for unified completion callbacks, and typed predicate helpers
+  `wind.InvalidateQueriesOf` / `wind.CancelQueriesOf` for multi-key cache invalidation. The app root
   (`internal/cli/app.go`) owns the shared `wind.Client` and closes it on unmount via
   `kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)` — child views
   must never close the shared client.

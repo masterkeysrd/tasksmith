@@ -43,16 +43,24 @@ Three layers sit under `github.com/masterkeysrd/kite`. Use the one that matches 
   - Zero-prop components take `kitex.NoProps` (`var Foo = kitex.FC("Foo", func(_ kitex.NoProps) kitex.Node { ... })`) and are invoked as `Foo()`.
   - Exported props-taking components expose a thin wrapper function delegating to `.Props(...)` (same idiom Kite's `flight.Stack` and `wind.Provider` use) so cross-package callers stay concise (`uicomponents.Panel(props, children...)`, `components.Spinner(props)`).
   - `kitex.FCC` passes variadic `children ...kitex.Node` directly as the second parameter — do not put `Children` in props structs on new components.
-- **State, effect, element, and viewport hooks come from `kitex`.** `UseState`, `UseRef`,
+- **State, effect, element, and viewport hooks come from `kitex`.** `UseState`, `UseStateFunc`
+  (lazy mount-only initializer for maps/slices/derived structs/clocks), `UseRef`,
   `UseMemo`, `UseCallback`, `UseEffect`, `UseEffectCleanup`, `UseEffectEveryRender`,
   `UseAsyncEffect`, `UseLayoutEffect`, `UseLayoutEffectCleanup`, `UseInterval`, `UseTimeout`,
   `UseViewportSize`, `UseTitle`, `UseProgressBar`, `UseProgramResume`, `UseDocument`, `UseTerminal`.
+  Wrap crash-isolated subtrees (such as the active `<Slot />` view) in `kitex.ErrorBoundary`.
 - **Inline runtime, input, focus, and scrollback come from `trail`.** `trail.Run`, `trail.New`,
   `trail.UseApp`, `trail.UseInput`, `trail.UseFocus`, `trail.UseFocusManager`, `trail.UseStdout`,
   `trail.Static`, `trail.Spacer`, `trail.Newline`.
 - **Elements come from `kitex`.** `kitex.Box`, `kitex.Span`, `kitex.Text`, `kitex.Textf`,
-  `kitex.Button`, `kitex.Input`, `kitex.TextArea`, `kitex.Table`/`TR`/`TD`. Prefer
-  `kitex.Box.Style(s, children...)` and `kitex.Span.Style(s, children...)` when only `Style` is set.
+  `kitex.Button`, `kitex.Input` (with native `Password`/`Mask`), `kitex.Label` (`For` + control
+  `ID`), `kitex.TextArea`, `kitex.Table`/`TR`/`TD`. Prefer `kitex.Box.Style(s, children...)` and
+  `kitex.Span.Style(s, children...)` when only `Style` is set. Use typed capture-phase and
+  selection props (`OnKeyDownCapture`, `OnPasteCapture`, `OnSelectionChange`) instead of
+  imperative `AddEventListener` effects.
+- **Props must be immutable.** Kite `v0.0.7` auto-memoizes complex components and short-circuits
+  pointer/slice/map equality by identity — replace pointers/slices instead of mutating them in
+  place.
 - **Never call `kitex.Render` in application code.** The app mounts once via `trail.Run`
   (`internal/cli/cli.go`). The only allowed call site is `internal/tui/testutils`; everything else
   renders through it.

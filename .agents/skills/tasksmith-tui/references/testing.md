@@ -187,15 +187,15 @@ test about the contract the view exposes.
 ## Reading a mock backend that a live loop is writing
 
 When a test asserts against a backend an engine goroutine is still writing, read it only through the
-mock's accessors — `LastFrame()`, `AllInsertedAbove()`, `InsertedAboveCount()`, `Counts()`,
-`CurrentProgramStatus()`, `CurrentProgramResume()` — never its exported fields.
-`testutils.ScrollbackText` / `testutils.AllText` already do this, so prefer them over hand-rolling
-a buffer-to-text loop.
+mock's accessors — `LastFrame()`, `AllInsertedAbove()`, `InsertedAboveSinceClear()`,
+`InsertedAboveCount()`, `Counts()`, `CurrentProgramStatus()`, `CurrentProgramResume()` — never its
+exported fields. `testutils.ScrollbackText` and `testutils.AllText` read `InsertedAboveSinceClear()`
+directly (returning all scrollback before any `Clear()` and only post-clear scrollback afterward),
+and `testutils.ClearCount(b)` reports how many times `Clear()` ran.
 
-For an app that clears the screen and redraws, wrap the backend in `testutils.NewClearingBackend`
-instead of writing your own fake. `Clear` only wipes the live viewport, so scrollback committed before
-it would otherwise keep satisfying assertions against output the app no longer shows; the wrapper
-reports only what was committed after the last clear.
+For clipboard-dependent component tests, inject a stub provider at environment construction via
+`testutils.NewEnv(t, w, h, testutils.WithClipboard(cb))` (or `trail.WithEngineOptions(engine.Options{Clipboard: cb})`
+on a live `trail.Instance`) rather than mutating the document after mount.
 
 ## What to cover for any UI change
 

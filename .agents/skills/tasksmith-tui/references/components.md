@@ -31,7 +31,7 @@ transcripts, or the daemon belongs in `cli/components`.
 | `CodeBlock` | `kitex.FC` | `Code`, `Lang`, `Style`, `HideHeader`, `ShowLineNumbers`, `StartLine`, `Compact`, `Wrap`, `GutterMinWidth` |
 | `Button` | `kitex.FCC` | `Key`, `Variant`, `Color`, `Disabled`, `Active`, `OnClick`, `Style`, `HoverStyle`, `ActiveStyle`, `StartIcon`, `EndIcon`, variadic `children` (uses declarative `style.Hover`/`Focus`/`Disabled` + `OnPress`) |
 
-For multi-field editors, use `kite/extras/form.Use[T]` for validation and bind `HandleSubmit` to `kitex.Form`. Name each `kitex.Input` and each `kitex.Radio` in its group; the form collects the checked radio. Use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
+For multi-field editors, use `kite/extras/form.Use[T]` (`Ref: f.Ref`, `Mode: form.ValidateOnBlur`, `HandleSubmitAsync` + `f.State().IsSubmitting`) and bind it to `kitex.Form`. Name each `kitex.Input` and each `kitex.Radio` in its group; the form collects the checked radio. Associate field headings with `kitex.Label(kitex.LabelProps{For: id}, ...)` + matching `ID`, use `kitex.InputProps{Password: true}` for masked secret fields, and use `uicomponents.Button` with `ButtonProps{Type: "submit"}` instead of a separate save shortcut.
 
 Compose a top-bordered status panel without padding labels or duplicating shortcuts:
 
