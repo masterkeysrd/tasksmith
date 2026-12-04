@@ -122,7 +122,9 @@ func ModelAliasEditor(props ModelAliasEditorProps) kitex.Node {
 
 var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEditorProps) kitex.Node {
 	sheet := styles.Use(newModelAliasEditorStyles)
-	staged, setStaged := kitex.UseState(aliasEditorStaged{toggles: map[string]bool{}})
+	staged, setStaged := kitex.UseStateFunc(func() aliasEditorStaged {
+		return aliasEditorStaged{toggles: map[string]bool{}}
+	})
 	cursor, setCursor := kitex.UseState(0)
 	inputRef := kitex.UseRef[dom.Element](nil)
 

@@ -18,7 +18,7 @@ func retryCountdown(conn state.DaemonConnectionState) kitex.Node {
 }
 
 var retryCountdownFC = kitex.FC("DaemonRetryCountdown", func(conn state.DaemonConnectionState) kitex.Node {
-	now, setNow := kitex.UseState(time.Now())
+	now, setNow := kitex.UseStateFunc(time.Now)
 	kitex.UseInterval(func() {
 		setNow(time.Now())
 	}, 500*time.Millisecond)

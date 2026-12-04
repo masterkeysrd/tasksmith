@@ -15,7 +15,7 @@ const quotaClockInterval = 30 * time.Second
 // Countdowns derived from it keep ticking between daemon events, which only
 // arrive after a turn ends.
 func useQuotaClock() time.Time {
-	now, setNow := kitex.UseState(time.Now())
+	now, setNow := kitex.UseStateFunc(time.Now)
 	kitex.UseInterval(func() {
 		setNow(time.Now())
 	}, quotaClockInterval)

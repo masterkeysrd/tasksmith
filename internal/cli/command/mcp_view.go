@@ -1178,7 +1178,9 @@ type mcpArgsPromptProps struct {
 var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kitex.Node {
 	sheet := styles.Use(newMCPPromptStyles)
 	st := controller.Use()
-	value, setValue := kitex.UseState(mcpPromptArgsTemplate(props.target))
+	value, setValue := kitex.UseStateFunc(func() string {
+		return mcpPromptArgsTemplate(props.target)
+	})
 	inputRef := kitex.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 

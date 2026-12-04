@@ -97,11 +97,16 @@ func QuestionPrompt(props QuestionPromptProps) kitex.Node {
 
 var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps) kitex.Node {
 	sheet := styles.Use(newQuestionPromptStyles)
-	form, setForm := kitex.UseState(newQuestionForm(props.Request))
+	form, setForm := kitex.UseStateFunc(func() questionForm {
+		return newQuestionForm(props.Request)
+	})
 	inputRef := kitex.UseRef[dom.Element](nil)
 	f := form()
 	req := props.Request
-	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: f.editing && !f.canceling && !f.submitting})
+	trail.UseFocus(inputRef, trail.FocusOptions{
+		AutoFocus: true,
+		IsActive:  f.editing && !f.canceling && !f.submitting,
+	})
 
 	if len(req.Questions) == 0 {
 		return nil

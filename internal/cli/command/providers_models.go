@@ -40,7 +40,9 @@ type modelsPaneStaged struct {
 // id prompt (n), catalog browsing (c), and saving (s).
 var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersModelsPaneProps) kitex.Node {
 	width := kitex.UseViewportSize().Width
-	staged, setStaged := kitex.UseState(modelsPaneStaged{remove: map[string]bool{}})
+	staged, setStaged := kitex.UseStateFunc(func() modelsPaneStaged {
+		return modelsPaneStaged{remove: map[string]bool{}}
+	})
 
 	provider := props.provider
 	writable := provider.Writable
