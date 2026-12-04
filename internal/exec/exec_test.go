@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1029,5 +1030,376 @@ func TestJSONLWriterStampsResultFrameType(t *testing.T) {
 	last := got[len(got)-1]
 	if last.Type != api.ExecResultType || last.Result.Text != "done" || last.Result.Status != api.ExecResultCompleted {
 		t.Fatal(last)
+	}
+}
+
+func chunkBlocks(id string, blocks ...api.Block) api.Event {
+	return api.Event{
+		Type:  api.EventChunk,
+		Topic: api.SessionStreamTopic("fresh-1"),
+		Payload: api.ChunkEvent{
+			SessionID: "fresh-1",
+			Chunk: api.Chunk{
+				ID:      id,
+				Content: blocks,
+			},
+		},
+	}
+}
+
+func assistantEntry(entryID, msgID string, blocks ...api.Block) api.Event {
+	return api.Event{
+		Type:  api.EventEntryAdded,
+		Topic: api.SessionStreamTopic("fresh-1"),
+		Payload: api.EntryAddedEvent{
+			SessionID: "fresh-1",
+			Entry: api.TimelineEntry{
+				ID:        entryID,
+				Kind:      api.TimelineKindMessage,
+				CreatedAt: time.Now(),
+				Message: &api.Message{
+					ID:      msgID,
+					Role:    api.RoleAssistant,
+					Content: blocks,
+				},
+			},
+		},
+	}
+}
+
+func TestTextWriterCitationsFooter(t *testing.T) {
+	t.Run("live streaming with deduplicated citations", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			chunk("msg-1", "See the docs."),
+			chunkBlocks("msg-1", api.Block{
+				Type: api.BlockText,
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://go.dev"},
+				},
+			}),
+			assistantEntry("e-1", "msg-1", api.Block{
+				Type: api.BlockText,
+				Text: "See the docs.",
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://go.dev"},
+					{Type: api.AnnotationCitation, URL: "https://go.dev", Title: "Go"},
+				},
+			}),
+			chunk("msg-2", "And packages."),
+			chunkBlocks("msg-2", api.Block{
+				Type: api.BlockText,
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://pkg.go.dev", Title: "https://pkg.go.dev"},
+				},
+			}),
+			assistantEntry("e-2", "msg-2", api.Block{
+				Type: api.BlockText,
+				Text: "And packages.",
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://pkg.go.dev", Title: "https://pkg.go.dev"},
+				},
+			}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "docs", OutputFormat: exec.OutputText}, exec.ExitOK)
+		want := "See the docs.\n\nAnd packages.\n\nSources:\n[1] Go - https://go.dev\n[2] https://pkg.go.dev\n"
+
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("buffered entry without chunks prints citations footer", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			assistantEntry("e-1", "msg-1", api.Block{
+				Type: api.BlockText,
+				Text: "Buffered answer.",
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://example.com/spec", Title: "Spec"},
+					{Type: api.AnnotationCitation, URL: "https://example.org"},
+				},
+			}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "spec", OutputFormat: exec.OutputText}, exec.ExitOK)
+		want := "Buffered answer.\n\nSources:\n[1] Spec - https://example.com/spec\n[2] https://example.org\n"
+
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("citations without text omit leading blank line", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			chunkBlocks("msg-1", api.Block{
+				Type: api.BlockText,
+				Annotations: []api.Annotation{
+					{Type: api.AnnotationCitation, URL: "https://go.dev", Title: "Go"},
+				},
+			}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "cite", OutputFormat: exec.OutputText}, exec.ExitOK)
+		want := "Sources:\n[1] Go - https://go.dev\n"
+
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("no citations prints no sources footer", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			chunk("msg-1", "Plain reply."),
+			assistantEntry("e-1", "msg-1", api.Block{Type: api.BlockText, Text: "Plain reply."}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "plain", OutputFormat: exec.OutputText}, exec.ExitOK)
+		if got != "Plain reply.\n" {
+			t.Fatalf("got %q, want %q", got, "Plain reply.\n")
+		}
+	})
+}
+
+func TestJSONOutputAnnotations(t *testing.T) {
+	t.Run("carries citations with span and title", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+
+		wantAnns := []api.Annotation{
+			{
+				Type:  api.AnnotationCitation,
+				URL:   "https://go.dev/doc",
+				Title: "Go Documentation",
+				Span:  &api.CitationSpan{StartByte: 4, EndByte: 12},
+			},
+		}
+
+		d.events(
+			chunk("msg-1", "See Go docs."),
+			assistantEntry("e-1", "msg-1", api.Block{
+				Type:        api.BlockText,
+				Text:        "See Go docs.",
+				Annotations: wantAnns,
+			}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "docs", OutputFormat: exec.OutputJSON}, exec.ExitOK)
+
+		var res api.ExecResult
+		if err := json.Unmarshal([]byte(got), &res); err != nil {
+			t.Fatalf("unmarshal result: %v (%s)", err, got)
+		}
+
+		if res.Text != "See Go docs." || !reflect.DeepEqual(res.Annotations, wantAnns) {
+			t.Fatalf("result = %+v, want annotations %+v", res, wantAnns)
+		}
+	})
+
+	t.Run("canceled unconfirmed turn preserves text annotation chunks", func(t *testing.T) {
+		d := newDaemon(t)
+		sent := d.sends(t, "fresh-1")
+		canceled := make(chan struct{}, 1)
+		d.routes.HandleFunc("POST /v1/sessions/fresh-1/cancel", func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case canceled <- struct{}{}:
+			default:
+			}
+			respond(struct{}{})(w, r)
+		})
+
+		wantAnns := []api.Annotation{
+			{
+				Type:  api.AnnotationCitation,
+				URL:   "https://go.dev",
+				Title: "Go",
+				Span:  &api.CitationSpan{StartByte: 0, EndByte: 7},
+			},
+		}
+
+		d.routes.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+			stream(
+				w,
+				chunk("msg-1", "Partial"),
+				chunkBlocks("msg-1", api.Block{
+					Type:        api.BlockText,
+					Annotations: wantAnns,
+				}),
+			)
+
+			select {
+			case <-canceled:
+				stream(w, api.Event{
+					Type:    api.EventStatusChanged,
+					Topic:   api.SessionStreamTopic("fresh-1"),
+					Payload: api.StatusChangedEvent{SessionID: "fresh-1", Status: api.StatusIdle},
+				})
+			case <-r.Context().Done():
+				return
+			}
+			<-r.Context().Done()
+		})
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		in, inWriter := io.Pipe()
+		var out, diag bytes.Buffer
+		done := make(chan error, 1)
+
+		go func() {
+			done <- exec.Run(ctx, exec.Options{
+				Socket:       d.socket,
+				Workspace:    ".",
+				InputFormat:  exec.InputJSONL,
+				OutputFormat: exec.OutputJSON,
+				Stdin:        in,
+				Stdout:       &out,
+				Stderr:       &diag,
+			})
+		}()
+
+		if err := json.NewEncoder(inWriter).Encode(api.ExecInputFrame{
+			Type:    api.ExecInputSend,
+			Content: "go",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		select {
+		case <-sent:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for send")
+		}
+
+		if err := json.NewEncoder(inWriter).Encode(api.ExecInputFrame{Type: api.ExecInputCancel}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := json.NewEncoder(inWriter).Encode(api.ExecInputFrame{Type: api.ExecInputClose}); err != nil {
+			t.Fatal(err)
+		}
+		_ = inWriter.Close()
+
+		err := <-done
+		if exec.ExitCode(err) != exec.ExitCanceled {
+			t.Fatalf("Run returned %v, want ExitCanceled; stdout=%s stderr=%s", err, &out, &diag)
+		}
+
+		var res api.ExecResult
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal result: %v (%s)", err, out.String())
+		}
+
+		if res.Status != api.ExecResultCanceled ||
+			res.Text != "Partial" ||
+			!reflect.DeepEqual(res.Annotations, wantAnns) {
+			t.Fatalf("result = %+v, want text=%q annotations=%+v", res, "Partial", wantAnns)
+		}
+	})
+
+	t.Run("omits annotations field when none exist", func(t *testing.T) {
+		d := newDaemon(t)
+		d.sends(t, "fresh-1")
+		d.events(
+			chunk("msg-1", "No citations."),
+			assistantEntry("e-1", "msg-1", api.Block{Type: api.BlockText, Text: "No citations."}),
+			completed("fresh-1"),
+		)
+
+		got := d.run(t, exec.Options{Prompt: "plain", OutputFormat: exec.OutputJSON}, exec.ExitOK)
+
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(got), &raw); err != nil {
+			t.Fatalf("unmarshal raw json: %v (%s)", err, got)
+		}
+
+		if _, exists := raw["annotations"]; exists {
+			t.Fatalf("expected annotations to be omitted, got %s", got)
+		}
+	})
+}
+
+func TestJSONLOutputPreservesBlockAnnotations(t *testing.T) {
+	d := newDaemon(t)
+	d.sends(t, "fresh-1")
+
+	chunkAnns := []api.Annotation{
+		{
+			Type:  api.AnnotationCitation,
+			URL:   "https://go.dev",
+			Title: "Go",
+			Span:  &api.CitationSpan{StartByte: 0, EndByte: 4},
+		},
+	}
+	entryAnns := []api.Annotation{
+		{
+			Type:  api.AnnotationCitation,
+			URL:   "https://go.dev",
+			Title: "Go",
+			Span:  &api.CitationSpan{StartByte: 0, EndByte: 4},
+		},
+		{
+			Type:  api.AnnotationCitation,
+			URL:   "https://pkg.go.dev",
+			Title: "Go Packages",
+		},
+	}
+
+	chunkEv := chunkBlocks("msg-1", api.Block{
+		Type:        api.BlockText,
+		Text:        "Docs",
+		Annotations: chunkAnns,
+	})
+	entryEv := assistantEntry("e-1", "msg-1", api.Block{
+		Type:        api.BlockText,
+		Text:        "Docs and packages.",
+		Annotations: entryAnns,
+	})
+
+	d.events(chunkEv, entryEv, completed("fresh-1"))
+
+	got := d.run(t, exec.Options{Prompt: "docs", OutputFormat: exec.OutputJSONL}, exec.ExitOK)
+
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("lines (%d): %s", len(lines), got)
+	}
+
+	wantChunkJSON, err := json.Marshal(chunkEv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantEntryJSON, err := json.Marshal(entryEv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if lines[1] != string(wantChunkJSON) {
+		t.Fatalf("chunk frame mismatch:\n got: %s\nwant: %s", lines[1], wantChunkJSON)
+	}
+
+	if lines[2] != string(wantEntryJSON) {
+		t.Fatalf("entry_added frame mismatch:\n got: %s\nwant: %s", lines[2], wantEntryJSON)
+	}
+
+	parsed := frames(t, got)
+	res := parsed[len(parsed)-1].Result
+
+	if res == nil || !reflect.DeepEqual(res.Annotations, entryAnns) {
+		t.Fatalf("result annotations = %+v, want %+v", res, entryAnns)
 	}
 }

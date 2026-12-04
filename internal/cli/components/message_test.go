@@ -11,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -36,8 +37,149 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 					},
 				},
 			}
-			if got := render(Message(MessageProps{Message: message})); got != test.expected {
+			if got := render(MessageView.Props(MessageProps{Message: message})); got != test.expected {
 				t.Fatalf("message = %q, want %q", got, test.expected)
+			}
+		})
+	}
+}
+
+func TestMessageReordersKeyedParts(t *testing.T) {
+	render := renderComponent(t, testStore(t), 32)
+	text := state.MessagePart{
+		ID:   "answer",
+		Type: state.PartText,
+		Text: &state.TextPart{Text: "Answer"},
+	}
+	thought := state.MessagePart{
+		ID:      "thought",
+		Type:    state.PartThought,
+		Thought: &state.ThoughtPart{Text: "checking"},
+	}
+	message := state.Message{
+		ID:    "message",
+		Role:  api.RoleAssistant,
+		Parts: []state.MessagePart{thought, text},
+	}
+
+	first := render(MessageView.Props(MessageProps{Message: message}))
+	if got := testutils.TrimmedLinesText(first); got != "● Thought (checking)\nAnswer" {
+		t.Fatalf("unexpected initial parts: %q", got)
+	}
+
+	message.Parts = []state.MessagePart{text, thought}
+
+	second := render(MessageView.Props(MessageProps{Message: message}))
+	if got := testutils.TrimmedLinesText(second); got != "Answer\n● Thought (checking)" {
+		t.Fatalf("unexpected reordered parts: %q", got)
+	}
+}
+
+func TestMessageSkipsEmptyTextWithoutRenderableCitations(t *testing.T) {
+	citation := api.Annotation{Type: api.AnnotationCitation, URL: "https://example.com"}
+
+	for _, tc := range []struct {
+		name string
+		role api.Role
+		ann  api.Annotation
+	}{
+		{
+			name: "assistant generic annotation",
+			role: api.RoleAssistant,
+			ann:  api.Annotation{Type: "generic", URL: citation.URL},
+		},
+		{
+			name: "assistant blank citation URL",
+			role: api.RoleAssistant,
+			ann:  api.Annotation{Type: api.AnnotationCitation, URL: " "},
+		},
+		{
+			name: "user citation",
+			role: api.RoleUser,
+			ann:  citation,
+		},
+		{
+			name: "system citation",
+			role: api.RoleSystem,
+			ann:  citation,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			message := state.Message{
+				Role: tc.role,
+				Parts: []state.MessagePart{{
+					Type: state.PartText,
+					Text: &state.TextPart{Annotations: []api.Annotation{tc.ann}},
+				}},
+			}
+
+			if got := testutils.Render(t, MessageView.Props(MessageProps{Message: message}), 80, 24); got != "" {
+				t.Fatalf("rendered %q, want empty output", got)
+			}
+		})
+	}
+}
+
+func TestMessageAssistantCitations(t *testing.T) {
+	const source = "https://example.com"
+
+	longURL := source + "/" + strings.Repeat("abcdef", 12)
+	for _, tc := range []struct {
+		name        string
+		width       int
+		text        string
+		annotations []api.Annotation
+		want        string
+	}{
+		{
+			name:  "no citations",
+			width: 80,
+			text:  "**Answer**",
+			want:  "Answer",
+		},
+		{
+			name:  "deduplicated with upgraded title",
+			width: 80,
+			text:  "**Answer**",
+			annotations: []api.Annotation{
+				{Type: api.AnnotationCitation, URL: source},
+				{Type: api.AnnotationCitation, URL: source + "/other"},
+				{
+					Type:  api.AnnotationCitation,
+					URL:   source,
+					Title: "Reference",
+				},
+			},
+			want: "Answer\nSources\n[1] Reference · " + source + "\n[2] " + source + "/other",
+		},
+		{
+			name:  "annotation only at narrow width",
+			width: 18,
+			annotations: []api.Annotation{{
+				Type:  api.AnnotationCitation,
+				URL:   longURL,
+				Title: longURL,
+			}},
+			want: "Sources[1]" + longURL,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			message := state.Message{
+				Role: api.RoleAssistant,
+				Parts: []state.MessagePart{{
+					Type: state.PartText,
+					Text: &state.TextPart{Text: tc.text, Annotations: tc.annotations},
+				}},
+			}
+			out := testutils.Render(t, MessageView.Props(MessageProps{Message: message}), tc.width, 24)
+			got := testutils.TrimmedLinesText(out)
+
+			if tc.text == "" {
+				got = strings.Join(strings.Fields(got), "")
+			}
+
+			if got != tc.want {
+				t.Fatalf("unexpected render:\n%s\nwant: %q", out, tc.want)
 			}
 		})
 	}
@@ -84,7 +226,7 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := render(Message(MessageProps{Message: message}))
+	got := render(MessageView.Props(MessageProps{Message: message}))
 
 	end := 0
 	for _, expected := range []string{
@@ -312,7 +454,9 @@ func TestViewToolWidgetSucceededAndNarrowTruncation(t *testing.T) {
 	// 2. Narrow render (width 60): directory prefix truncated with ellipsis, filename & suffix intact
 	renderNarrow := renderComponent(t, testStore(t), 60)
 
-	gotNarrow := renderNarrow(MessageTool(MessageToolProps{Tool: tool}))
+	gotNarrow := renderNarrow(MessageTool(MessageToolProps{
+		Tool: tool,
+	}))
 	if !strings.Contains(gotNarrow, "● Read") {
 		t.Fatalf("expected '● Read', got %q", gotNarrow)
 	}
@@ -382,6 +526,20 @@ func TestLsToolWidgetRunningAndSucceeded(t *testing.T) {
 	}
 }
 
+func updatedToolResponse(t *testing.T, previous *api.Message, output any) *api.Message {
+	t.Helper()
+
+	data, err := json.Marshal(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := *previous
+	response.StructuredContent = data
+
+	return &response
+}
+
 func TestGlobToolWidget(t *testing.T) {
 	globOut := api.GlobOutput{
 		Matches: []string{"a.go", "b.go", "c.go"},
@@ -418,7 +576,7 @@ func TestGlobToolWidget(t *testing.T) {
 
 	// Single file match
 	globOutSingle := api.GlobOutput{Matches: []string{"a.go"}}
-	tool.Response.StructuredContent, _ = json.Marshal(globOutSingle)
+	tool.Response = updatedToolResponse(t, tool.Response, globOutSingle)
 
 	got = render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "(1 file)") {
@@ -463,7 +621,7 @@ func TestGrepToolWidget(t *testing.T) {
 
 	// 0 matches
 	grepOutZero := api.GrepOutput{Matches: []api.GrepMatch{}}
-	tool.Response.StructuredContent, _ = json.Marshal(grepOutZero)
+	tool.Response = updatedToolResponse(t, tool.Response, grepOutZero)
 
 	got = render(MessageTool(MessageToolProps{Tool: tool}))
 	if !strings.Contains(got, "(0 matches)") {
@@ -553,7 +711,7 @@ func TestWriteToolWidget(t *testing.T) {
 
 	// Succeeded additions only (+42)
 	outAdd := api.WriteOutput{Path: "pkg/newfile.go", Additions: 42}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outAdd)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outAdd)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(+42)") {
@@ -562,7 +720,7 @@ func TestWriteToolWidget(t *testing.T) {
 
 	// Succeeded deletions only (-7)
 	outDel := api.WriteOutput{Path: "pkg/newfile.go", Deletions: 7}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outDel)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outDel)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(-7)") {
@@ -623,7 +781,7 @@ func TestEditToolWidget(t *testing.T) {
 		Additions:    10,
 		Deletions:    5,
 	}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outMulti)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outMulti)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(+10 -5, 4 replacements)") {
@@ -635,7 +793,7 @@ func TestEditToolWidget(t *testing.T) {
 		Path:         "src/main.go",
 		Replacements: 3,
 	}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outReplOnly)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outReplOnly)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(3 replacements)") {
@@ -745,7 +903,7 @@ func TestBashToolWidget(t *testing.T) {
 		ExitCode:   1,
 		Status:     "failed",
 	}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outFail)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outFail)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(exit 1, 250ms)") {
@@ -757,7 +915,7 @@ func TestBashToolWidget(t *testing.T) {
 		TaskID: "task-bg-123",
 		Status: "running",
 	}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outBg)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outBg)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "○ Running Run frontend tests") || !strings.Contains(got, "(background: task-bg-123)") {
@@ -834,7 +992,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 
 	// Status code only
 	outCodeOnly := api.WebFetchOutput{StatusCode: 204}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outCodeOnly)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outCodeOnly)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(204)") {
@@ -843,7 +1001,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 
 	// HTTP 404 (error status)
 	outErr := api.WebFetchOutput{StatusCode: 404}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outErr)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outErr)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(404)") {
@@ -855,7 +1013,7 @@ func TestWebFetchToolWidget(t *testing.T) {
 		StatusCode:  200,
 		ContentType: "text/html; charset=utf-8",
 	}
-	toolSucceeded.Response.StructuredContent, _ = json.Marshal(outCharset)
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, outCharset)
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(200, text/html)") {
@@ -914,8 +1072,7 @@ func TestWebSearchToolWidget(t *testing.T) {
 	}
 
 	// Empty result set
-	emptyOut, _ := json.Marshal(api.WebSearchOutput{Query: "go generics"})
-	toolSucceeded.Response.StructuredContent = emptyOut
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, api.WebSearchOutput{Query: "go generics"})
 
 	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
 	if !strings.Contains(got, "(0 results)") {
@@ -1235,7 +1392,7 @@ func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
 		},
 	}
 
-	got := render(Message(MessageProps{Message: msg}))
+	got := render(MessageView.Props(MessageProps{Message: msg}))
 	if !strings.Contains(got, "composer.go") {
 		t.Fatalf("expected rendered attachment pill label 'composer.go', got %q", got)
 	}

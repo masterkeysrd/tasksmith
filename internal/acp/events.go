@@ -332,10 +332,10 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 			case api.BlockReasoning:
 				b.Text = t.remaining(b.Text, &t.streamedReasoning)
 			}
+		}
 
-			if b.Text == "" {
-				continue
-			}
+		if b.Text == "" {
+			continue
 		}
 
 		switch {
@@ -349,6 +349,23 @@ func (t *translation) entry(e api.TimelineEntry, replay bool) (out []sdk.Session
 	}
 
 	if m.Role == api.RoleAssistant {
+		var annotations []api.Annotation
+
+		for _, b := range m.Content {
+			if b.Type == api.BlockText {
+				annotations = append(annotations, b.Annotations...)
+			}
+		}
+
+		for _, c := range api.UniqueCitations(annotations) {
+			name := c.Title
+			if name == "" {
+				name = c.URL
+			}
+
+			out = append(out, sdk.UpdateAgentMessage(sdk.ResourceLinkBlock(name, c.URL)))
+		}
+
 		t.streamedText = 0
 		t.streamedReasoning = 0
 	}

@@ -21,8 +21,8 @@ func TestShellSurfaces(t *testing.T) {
 	c := theme.Get().Color
 
 	widget := func(cmd string) kitex.Node {
-		return BashToolWidget(
-			BashToolWidgetProps{
+		return MessageTool(
+			MessageToolProps{
 				Tool: state.ToolPart{
 					Call: &api.ToolCall{Name: "bash", Args: map[string]any{"command": cmd, "description": "Clean"}},
 				},

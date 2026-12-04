@@ -3,6 +3,7 @@ package session_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,64 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 )
+
+func TestAnnotationConversion(t *testing.T) {
+	linked := message.Citation{
+		URL:   "source",
+		Title: "title",
+		Span:  &message.CitationSpan{StartByte: 1, EndByte: 6},
+	}
+	bare := message.Citation{URL: "whole"}
+	custom := message.GenericAnnotation{Type: "note", Fields: map[string]any{"label": "value"}}
+	other := message.GenericAnnotation{Type: "other"}
+	anns := message.Annotations{linked, &bare, custom, &other}
+	want := []api.Annotation{
+		{
+			Type:  api.AnnotationCitation,
+			URL:   "source",
+			Title: "title",
+			Span:  &api.CitationSpan{StartByte: 1, EndByte: 6},
+		},
+		{Type: api.AnnotationCitation, URL: "whole"},
+		{Type: "note", Fields: custom.Fields},
+		{Type: "other"},
+	}
+
+	for _, test := range []struct {
+		block message.Block
+		text  string
+	}{
+		{&message.TextBlock{Text: "sample", Annotations: anns}, "sample"},
+		{&message.TextAnnotationChunk{Annotations: anns}, ""},
+	} {
+		wire, ok := session.ToAPIBlock(test.block)
+		if !ok || wire.Type != api.BlockText || wire.Text != test.text || !reflect.DeepEqual(wire.Annotations, want) {
+			t.Fatalf("%T converted to %#v", test.block, wire)
+		}
+
+		expected := &message.TextBlock{
+			Text:        test.text,
+			Annotations: message.Annotations{&linked, &bare, &custom, &other},
+		}
+
+		block, ok := session.FromAPIBlock(wire)
+		if !ok || !reflect.DeepEqual(block, expected) {
+			t.Fatalf("restored %#v, want %#v", block, expected)
+		}
+	}
+
+	if block, ok := session.ToAPIBlock(&message.TextAnnotationChunk{}); ok || !reflect.DeepEqual(block, api.Block{}) {
+		t.Fatalf("empty annotation chunk converted to %#v", block)
+	}
+
+	invalid := api.Block{
+		Type:        api.BlockText,
+		Annotations: []api.Annotation{{}},
+	}
+	if block, ok := session.FromAPIBlock(invalid); block != nil || ok {
+		t.Fatalf("invalid annotation-only block returned (%#v, %t), want (nil, false)", block, ok)
+	}
+}
 
 func TestSessionDiagnosticsConversion(t *testing.T) {
 	sess := &session.Session{

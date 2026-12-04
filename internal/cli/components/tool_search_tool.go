@@ -11,19 +11,11 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type ToolSearchToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
 // ToolSearchToolWidget reports how many deferred tools a tool_search call
 // loaded, so a productive search is distinguishable from an empty one. The
 // matched names ride along because a timeline row is immutable once it reaches
 // scrollback, so there is no later view in which to expand them.
-func ToolSearchToolWidget(props ToolSearchToolWidgetProps) kitex.Node {
-	return toolSearchToolWidgetFC.Props(props)
-}
-
-var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSearchToolWidgetProps) kitex.Node {
+var ToolSearchToolWidget = kitex.FC("ToolSearchToolWidget", func(props MessageToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
@@ -81,9 +73,5 @@ var toolSearchToolWidgetFC = kitex.FC("ToolSearchToolWidget", func(props ToolSea
 		headerNodes = append(headerNodes, stateSuffix)
 	}
 
-	return wrapToolWidget(tool, scheme, headerNodes)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
-
-func ToolSearchToolRenderer(tool state.ToolPart) kitex.Node {
-	return ToolSearchToolWidget(ToolSearchToolWidgetProps{Tool: tool})
-}

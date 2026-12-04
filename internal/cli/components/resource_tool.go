@@ -9,31 +9,32 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type loadResourceProps struct {
-	tool                        state.ToolPart
-	kind, inputName, outputName string
-	truncated                   bool
+type LoadResourceToolWidgetProps struct {
+	Key                         string
+	Tool                        state.ToolPart
+	Kind, InputName, OutputName string
+	Truncated                   bool
 }
 
-var loadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p loadResourceProps) kitex.Node {
+var LoadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p LoadResourceToolWidgetProps) kitex.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
-	tool := p.tool
+	tool := p.Tool
 
-	name := strings.TrimSpace(p.inputName)
-	if tool.Response != nil && !tool.Response.IsError && strings.TrimSpace(p.outputName) != "" {
-		name = strings.TrimSpace(p.outputName)
+	name := strings.TrimSpace(p.InputName)
+	if tool.Response != nil && !tool.Response.IsError && strings.TrimSpace(p.OutputName) != "" {
+		name = strings.TrimSpace(p.OutputName)
 	}
 
 	failed := tool.Status == state.ToolFailed || (tool.Response != nil && tool.Response.IsError)
 	status := tool.Status
-	verb := "Loading " + p.kind
+	verb := "Loading " + p.Kind
 
 	if failed {
 		status = state.ToolFailed
-		verb = "Failed to load " + p.kind
+		verb = "Failed to load " + p.Kind
 	} else if status == state.ToolSucceeded {
-		verb = "Loaded " + p.kind
+		verb = "Loaded " + p.Kind
 	}
 
 	headerNodes := toolTargetHeader(sheet, status, verb, name, sheet.TargetName)
@@ -42,17 +43,20 @@ var loadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p loadResou
 		headerNodes = append(headerNodes, stateSuffix)
 	}
 
-	var warnSubline *toolSubline
-	if !failed && p.truncated {
-		warnSubline = &toolSubline{
-			prefixColor: scheme.Color.Text.Warning,
-			nodes: []kitex.Node{
+	var warnSubline *ToolSublineData
+	if !failed && p.Truncated {
+		warnSubline = &ToolSublineData{
+			PrefixColor: scheme.Color.Text.Warning,
+			Nodes: []kitex.Node{
 				kitex.Span.Style(
 					sheet.WarningDetail,
-					kitex.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.kind)),
+					kitex.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
 			},
 		}
 	}
 
-	return wrapToolWidget(tool, scheme, headerNodes, warnSubline)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{
+		Tool:     tool,
+		Sublines: []*ToolSublineData{warnSubline},
+	}, headerNodes...)
 })

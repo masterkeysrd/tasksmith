@@ -98,7 +98,7 @@ In `text` input mode nothing can answer a permission, question, or plan review p
 
 ### `text` (default)
 
-Assistant reply (or `!command` shell output) streamed to stdout. Diagnostics and daemon notices go to stderr, so `tasksmith -p "..." > out.txt` captures clean output.
+Assistant reply (or `!command` shell output) streamed to stdout. When an assistant reply includes provider citations, a deduplicated `Sources:` section (`[1] Title - URL`) is appended after the text. Diagnostics and daemon notices go to stderr, so `tasksmith -p "..." > out.txt` captures clean output.
 
 ### `json`
 
@@ -124,6 +124,7 @@ Exactly one `api.ExecResult` envelope on stdout:
 | `type` | Absent in `--output-format json`; carries `"result"` when the same envelope terminates a `jsonl` stream. |
 | `status` | `completed` · `failed` · `canceled` · `needs_input`. |
 | `text` | Merged assistant text of the run's turns. |
+| `annotations` | Structured text-block annotations (such as `citation` entries with `url`, optional `title`, and optional byte `span`). Omitted when none were emitted. |
 | `usage` | Full `api.SessionUsage`: `totals` (calls, `tokens.input/output/...`, `cost_nano` in nano-USD) plus per-model/tier/tool breakdowns. Omitted when unavailable. |
 | `changes` | File mutations tracked for the session (`path`, `kind` = `created`/`modified`/`deleted`, `additions`, `deletions`, ...). |
 | `error` | Present only on failure. |
@@ -147,7 +148,7 @@ Event frames share the SSE envelope: `{"id":..., "type":..., "topic":..., "paylo
 
 | `type` | Payload | When it fires |
 | :--- | :--- | :--- |
-| `chunk` | `chunk` (streaming delta: `id`, `content[]` blocks, `done`, cumulative `usage`) | Assistant text/reasoning/tool-call tokens stream in. |
+| `chunk` | `chunk` (streaming delta: `id`, `content[]` blocks with optional `annotations[]`, `done`, cumulative `usage`) | Assistant text/reasoning/tool-call tokens and streaming citation annotations arrive. |
 | `entry_added` | `entry` (persisted conversation entry) | A message or tool result was persisted; its text supersedes streamed chunks. |
 | `status_changed` | session status (`thinking`, `executing`, `waiting_permission`, `idle`, ...) | Turn progress; `idle` also confirms a cancel finished. |
 | `permission_requested` | `permissions[]` (`id`, `tool_call_id`, `tool_name`, `summary`, `diff`, `grant_patterns`, `unsandboxed`) | Tool call awaiting a decision — answer with a `permission` frame. |

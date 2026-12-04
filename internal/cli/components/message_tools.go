@@ -83,8 +83,6 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 	}
 }
 
-type ToolRenderer func(tool state.ToolPart) kitex.Node
-
 func toolHeaderNodes(
 	sheet *messageToolStyles,
 	status state.ToolStatus,
@@ -155,39 +153,39 @@ const (
 	toolSublineLastPrefix = "  ⎿  "
 )
 
-type toolSubline struct {
-	prefixColor color.Color
-	nodes       []kitex.Node
-	wrap        bool
+type ToolSublineData struct {
+	PrefixColor color.Color
+	Nodes       []kitex.Node
+	Wrap        bool
 }
 
-type toolSublineProps struct {
-	sub    *toolSubline
-	prefix string
+type ToolSublineProps struct {
+	Subline *ToolSublineData
+	Prefix  string
 }
 
-var toolSublineView = kitex.FC("ToolSubline", func(props toolSublineProps) kitex.Node {
+var ToolSubline = kitex.FC("ToolSubline", func(props ToolSublineProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
-	sub := props.sub
+	sub := props.Subline
 
 	prefixStyle := sheet.Secondary
-	if sub.prefixColor != nil {
-		prefixStyle = sheet.Fixed.Foreground(sub.prefixColor)
+	if sub.PrefixColor != nil {
+		prefixStyle = sheet.Fixed.Foreground(sub.PrefixColor)
 	}
 
 	rowStyle := sheet.ClippedRow
-	if sub.wrap {
+	if sub.Wrap {
 		rowStyle = sheet.Row
 	}
-	children := make([]kitex.Node, 0, len(sub.nodes)+1)
+	children := make([]kitex.Node, 0, len(sub.Nodes)+1)
 	children = append(children, kitex.Span.Style(
-		prefixStyle, kitex.Text(props.prefix)))
-	children = append(children, sub.nodes...)
+		prefixStyle, kitex.Text(props.Prefix)))
+	children = append(children, sub.Nodes...)
 
 	return kitex.Box.Style(rowStyle, children...)
 })
 
-func toolErrorSubline(tool state.ToolPart, sheet *messageToolStyles) *toolSubline {
+func toolErrorSubline(tool state.ToolPart, sheet *messageToolStyles) *ToolSublineData {
 	if tool.Response == nil || !tool.Response.IsError {
 		return nil
 	}
@@ -211,9 +209,8 @@ func toolErrorSubline(tool state.ToolPart, sheet *messageToolStyles) *toolSublin
 		return nil
 	}
 
-	return &toolSubline{
-
-		nodes: []kitex.Node{
+	return &ToolSublineData{
+		Nodes: []kitex.Node{
 			kitex.Span.Style(sheet.ErrorDetail, kitex.Text("✗ "+firstLine)),
 		},
 	}
@@ -249,51 +246,55 @@ func toolPathNodes(sheet *messageToolStyles, rawPath string, isDir bool) []kitex
 	return nodes
 }
 
-var toolSuffixView = kitex.FC("ToolSuffix", func(text string) kitex.Node {
+type ToolSuffixProps struct {
+	Text string
+}
+
+var ToolSuffix = kitex.FC("ToolSuffix", func(props ToolSuffixProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 
-	if text == "" {
+	if props.Text == "" {
 		return nil
 	}
 
-	return kitex.Span.Style(sheet.Secondary, kitex.Text(text))
+	return kitex.Span.Style(sheet.Secondary, kitex.Text(props.Text))
 })
 
-type toolDiffStatsProps struct {
-	additions    int
-	deletions    int
-	replacements int
+type ToolDiffStatsProps struct {
+	Additions    int
+	Deletions    int
+	Replacements int
 }
 
-var toolDiffStatsView = kitex.FC("ToolDiffStats", func(props toolDiffStatsProps) kitex.Node {
+var ToolDiffStats = kitex.FC("ToolDiffStats", func(props ToolDiffStatsProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 
-	hasLines := props.additions > 0 || props.deletions > 0
+	hasLines := props.Additions > 0 || props.Deletions > 0
 
-	hasRepl := props.replacements > 1
+	hasRepl := props.Replacements > 1
 	if !hasLines && !hasRepl {
 		return nil
 	}
 
-	showAdd := props.additions > 0 || (props.deletions > 0 && props.replacements > 0)
-	showDel := props.deletions > 0 || (props.additions > 0 && props.replacements > 0)
+	showAdd := props.Additions > 0 || (props.Deletions > 0 && props.Replacements > 0)
+	showDel := props.Deletions > 0 || (props.Additions > 0 && props.Replacements > 0)
 
 	return kitex.Fragment(
 		kitex.Span.Style(sheet.Secondary, kitex.Text(" (")),
 		kitex.If(showAdd, func() kitex.Node {
-			return kitex.Span.Style(sheet.Added, kitex.Textf("+%d", props.additions))
+			return kitex.Span.Style(sheet.Added, kitex.Textf("+%d", props.Additions))
 		}),
 		kitex.If(showAdd && showDel, func() kitex.Node {
 			return kitex.Span.Style(sheet.Secondary, kitex.Text(" "))
 		}),
 		kitex.If(showDel, func() kitex.Node {
-			return kitex.Span.Style(sheet.Removed, kitex.Textf("-%d", props.deletions))
+			return kitex.Span.Style(sheet.Removed, kitex.Textf("-%d", props.Deletions))
 		}),
 		kitex.If(hasLines && hasRepl, func() kitex.Node {
 			return kitex.Span.Style(sheet.Secondary, kitex.Text(", "))
 		}),
 		kitex.If(hasRepl, func() kitex.Node {
-			return kitex.Span.Style(sheet.Secondary, kitex.Textf("%d replacements", props.replacements))
+			return kitex.Span.Style(sheet.Secondary, kitex.Textf("%d replacements", props.Replacements))
 		}),
 		kitex.Span.Style(sheet.Secondary, kitex.Text(")")),
 	)
@@ -311,35 +312,38 @@ func toolPermissionReview(tool state.ToolPart) *api.PermissionReview {
 	return nil
 }
 
-var toolAutoApprovedBadgeView = kitex.FC("ToolAutoApprovedBadge", func(tool state.ToolPart) kitex.Node {
+var ToolAutoApprovedBadge = kitex.FC("ToolAutoApprovedBadge", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 
-	if toolPermissionReview(tool) == nil {
+	if toolPermissionReview(props.Tool) == nil {
 		return nil
 	}
 
 	return kitex.Span.Style(sheet.Info, kitex.Text(" [Auto-approved]"))
 })
 
-type toolFrameProps struct {
-	tool     state.ToolPart
-	sublines []*toolSubline
+type ToolWidgetFrameProps struct {
+	Tool     state.ToolPart
+	Sublines []*ToolSublineData
 }
 
-var toolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(props toolFrameProps, headerNodes ...kitex.Node) kitex.Node {
+var ToolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(
+	props ToolWidgetFrameProps,
+	headerNodes ...kitex.Node,
+) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
-	headerNodes = append(headerNodes, toolAutoApprovedBadgeView.Props(props.tool))
+	headerNodes = append(headerNodes, ToolAutoApprovedBadge.Props(MessageToolProps{Tool: props.Tool}))
 	headerRow := kitex.Box.Style(sheet.ClippedRow, headerNodes...)
 
-	var activeSubs []*toolSubline
+	var activeSubs []*ToolSublineData
 
-	for _, sub := range props.sublines {
-		if sub != nil && len(sub.nodes) > 0 {
+	for _, sub := range props.Sublines {
+		if sub != nil && len(sub.Nodes) > 0 {
 			activeSubs = append(activeSubs, sub)
 		}
 	}
 
-	if errSubline := toolErrorSubline(props.tool, sheet); errSubline != nil {
+	if errSubline := toolErrorSubline(props.Tool, sheet); errSubline != nil {
 		activeSubs = append(activeSubs, errSubline)
 	}
 
@@ -355,21 +359,13 @@ var toolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(props toolFrameProps, he
 		if i == len(activeSubs)-1 {
 			prefix = toolSublineLastPrefix
 		}
-		rows = append(rows, toolSublineView.Props(toolSublineProps{sub: sub, prefix: prefix}))
+		rows = append(rows, ToolSubline.Props(ToolSublineProps{Subline: sub, Prefix: prefix}))
 	}
 
 	return kitex.Box.Style(sheet.Column, rows...)
 })
 
-type ViewToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func ViewToolWidget(props ViewToolWidgetProps) kitex.Node {
-	return viewToolWidgetFC.Props(props)
-}
-
-var viewToolWidgetFC = kitex.FC("ViewToolWidget", func(props ViewToolWidgetProps) kitex.Node {
+var ViewToolWidget = kitex.FC("ViewToolWidget", func(props MessageToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
@@ -432,36 +428,27 @@ var viewToolWidgetFC = kitex.FC("ViewToolWidget", func(props ViewToolWidgetProps
 		suffix = fmt.Sprintf(" (%d lines)", output.TotalLines)
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	var warnSubline *toolSubline
+	var warnSubline *ToolSublineData
 	if toolErrorSubline(tool, sheet) == nil && output.Omitted && output.Content != "" {
-		warnSubline = &toolSubline{
-			prefixColor: scheme.Color.Text.Warning,
-			nodes: []kitex.Node{
+		warnSubline = &ToolSublineData{
+			PrefixColor: scheme.Color.Text.Warning,
+			Nodes: []kitex.Node{
 				kitex.Span.Style(sheet.WarningDetail, kitex.Text(output.Content)),
 			},
 		}
 	}
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool, sublines: []*toolSubline{warnSubline}}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{
+		Tool:     tool,
+		Sublines: []*ToolSublineData{warnSubline},
+	}, headerNodes...)
 })
 
-func ViewToolRenderer(tool state.ToolPart) kitex.Node {
-	return ViewToolWidget(ViewToolWidgetProps{Tool: tool})
-}
-
-type LsToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func LsToolWidget(props LsToolWidgetProps) kitex.Node {
-	return lsToolWidgetFC.Props(props)
-}
-
-var lsToolWidgetFC = kitex.FC("LsToolWidget", func(props LsToolWidgetProps) kitex.Node {
+var LsToolWidget = kitex.FC("LsToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.LsInput]()
@@ -514,30 +501,14 @@ var lsToolWidgetFC = kitex.FC("LsToolWidget", func(props LsToolWidgetProps) kite
 		suffix = " (recursive)"
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func LsToolRenderer(tool state.ToolPart) kitex.Node {
-	return LsToolWidget(LsToolWidgetProps{Tool: tool})
-}
-
-func LsRenderer(tool state.ToolPart) kitex.Node {
-	return LsToolRenderer(tool)
-}
-
-type GlobToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func GlobToolWidget(props GlobToolWidgetProps) kitex.Node {
-	return globToolWidgetFC.Props(props)
-}
-
-var globToolWidgetFC = kitex.FC("GlobToolWidget", func(props GlobToolWidgetProps) kitex.Node {
+var GlobToolWidget = kitex.FC("GlobToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.GlobInput]()
@@ -585,26 +556,14 @@ var globToolWidgetFC = kitex.FC("GlobToolWidget", func(props GlobToolWidgetProps
 		suffix = " (" + fileStr + ")"
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func GlobToolRenderer(tool state.ToolPart) kitex.Node {
-	return GlobToolWidget(GlobToolWidgetProps{Tool: tool})
-}
-
-type GrepToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func GrepToolWidget(props GrepToolWidgetProps) kitex.Node {
-	return grepToolWidgetFC.Props(props)
-}
-
-var grepToolWidgetFC = kitex.FC("GrepToolWidget", func(props GrepToolWidgetProps) kitex.Node {
+var GrepToolWidget = kitex.FC("GrepToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.GrepInput]()
@@ -658,16 +617,12 @@ var grepToolWidgetFC = kitex.FC("GrepToolWidget", func(props GrepToolWidgetProps
 		suffix = " (" + matchStr + ")"
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
-
-func GrepToolRenderer(tool state.ToolPart) kitex.Node {
-	return GrepToolWidget(GrepToolWidgetProps{Tool: tool})
-}
 
 func toolPrimaryArg(call *api.ToolCall) string {
 	if call == nil || call.Args == nil {
@@ -684,15 +639,7 @@ func toolPrimaryArg(call *api.ToolCall) string {
 	return ""
 }
 
-type ToolDefaultWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func ToolDefaultWidget(props ToolDefaultWidgetProps) kitex.Node {
-	return toolDefaultWidgetFC.Props(props)
-}
-
-var toolDefaultWidgetFC = kitex.FC("ToolDefaultWidget", func(props ToolDefaultWidgetProps) kitex.Node {
+var ToolDefaultWidget = kitex.FC("ToolDefaultWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 
@@ -726,24 +673,12 @@ var toolDefaultWidgetFC = kitex.FC("ToolDefaultWidget", func(props ToolDefaultWi
 		headerNodes = append(headerNodes, argSpan)
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func DefaultToolRenderer(tool state.ToolPart) kitex.Node {
-	return ToolDefaultWidget(ToolDefaultWidgetProps{Tool: tool})
-}
-
-type WriteToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func WriteToolWidget(props WriteToolWidgetProps) kitex.Node {
-	return writeToolWidgetFC.Props(props)
-}
-
-var writeToolWidgetFC = kitex.FC("WriteToolWidget", func(props WriteToolWidgetProps) kitex.Node {
+var WriteToolWidget = kitex.FC("WriteToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WriteInput]()
@@ -774,30 +709,18 @@ var writeToolWidgetFC = kitex.FC("WriteToolWidget", func(props WriteToolWidgetPr
 	}
 
 	if tool.Response != nil && !tool.Response.IsError {
-		headerNodes = append(headerNodes, toolDiffStatsView.Props(toolDiffStatsProps{
-			additions: output.Additions,
-			deletions: output.Deletions,
+		headerNodes = append(headerNodes, ToolDiffStats.Props(ToolDiffStatsProps{
+			Additions: output.Additions,
+			Deletions: output.Deletions,
 		}))
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func WriteToolRenderer(tool state.ToolPart) kitex.Node {
-	return WriteToolWidget(WriteToolWidgetProps{Tool: tool})
-}
-
-type EditToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func EditToolWidget(props EditToolWidgetProps) kitex.Node {
-	return editToolWidgetFC.Props(props)
-}
-
-var editToolWidgetFC = kitex.FC("EditToolWidget", func(props EditToolWidgetProps) kitex.Node {
+var EditToolWidget = kitex.FC("EditToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.EditInput]()
@@ -828,31 +751,19 @@ var editToolWidgetFC = kitex.FC("EditToolWidget", func(props EditToolWidgetProps
 	}
 
 	if tool.Response != nil && !tool.Response.IsError {
-		headerNodes = append(headerNodes, toolDiffStatsView.Props(toolDiffStatsProps{
-			additions:    output.Additions,
-			deletions:    output.Deletions,
-			replacements: output.Replacements,
+		headerNodes = append(headerNodes, ToolDiffStats.Props(ToolDiffStatsProps{
+			Additions:    output.Additions,
+			Deletions:    output.Deletions,
+			Replacements: output.Replacements,
 		}))
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func EditToolRenderer(tool state.ToolPart) kitex.Node {
-	return EditToolWidget(EditToolWidgetProps{Tool: tool})
-}
-
-type RemoveToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func RemoveToolWidget(props RemoveToolWidgetProps) kitex.Node {
-	return removeToolWidgetFC.Props(props)
-}
-
-var removeToolWidgetFC = kitex.FC("RemoveToolWidget", func(props RemoveToolWidgetProps) kitex.Node {
+var RemoveToolWidget = kitex.FC("RemoveToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.RemoveInput]()
@@ -883,29 +794,17 @@ var removeToolWidgetFC = kitex.FC("RemoveToolWidget", func(props RemoveToolWidge
 	}
 
 	if tool.Response != nil && !tool.Response.IsError {
-		headerNodes = append(headerNodes, toolDiffStatsView.Props(toolDiffStatsProps{
-			deletions: output.Deletions,
+		headerNodes = append(headerNodes, ToolDiffStats.Props(ToolDiffStatsProps{
+			Deletions: output.Deletions,
 		}))
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func RemoveToolRenderer(tool state.ToolPart) kitex.Node {
-	return RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})
-}
-
-type BashToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func BashToolWidget(props BashToolWidgetProps) kitex.Node {
-	return bashToolWidgetFC.Props(props)
-}
-
-var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps) kitex.Node {
+var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
@@ -938,7 +837,8 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 	}
 
 	if output.TaskID != "" && (output.Status == "running" || tool.Status == state.ToolRunning) {
-		headerNodes = append(headerNodes, toolSuffixView.Props(fmt.Sprintf(" (background: %s)", output.TaskID)))
+		suffix := fmt.Sprintf(" (background: %s)", output.TaskID)
+		headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 	} else if tool.Response != nil {
 		durStr := ""
 		if output.DurationMs > 0 {
@@ -962,14 +862,14 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 				kitex.Span.Style(secStyle, kitex.Text(")")),
 			)
 		} else if durStr != "" {
-			headerNodes = append(headerNodes, toolSuffixView.Props(" ("+durStr+")"))
+			headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: " (" + durStr + ")"}))
 		}
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
 	cmd := strings.TrimSpace(strings.ReplaceAll(input.Command, "\n", " "))
-	var cmdSubline *toolSubline
+	var cmdSubline *ToolSublineData
 
 	if cmd != "" {
 		line2Nodes := []kitex.Node{
@@ -981,28 +881,19 @@ var bashToolWidgetFC = kitex.FC("BashToolWidget", func(props BashToolWidgetProps
 		if input.Dir != "" && input.Dir != "." {
 			line2Nodes = append(line2Nodes, kitex.Span.Style(sheet.Secondary, kitex.Text(" (in "+input.Dir+")")))
 		}
-		cmdSubline = &toolSubline{
+		cmdSubline = &ToolSublineData{
 
-			nodes: line2Nodes,
+			Nodes: line2Nodes,
 		}
 	}
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool, sublines: []*toolSubline{cmdSubline}}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{
+		Tool:     tool,
+		Sublines: []*ToolSublineData{cmdSubline},
+	}, headerNodes...)
 })
 
-func BashToolRenderer(tool state.ToolPart) kitex.Node {
-	return BashToolWidget(BashToolWidgetProps{Tool: tool})
-}
-
-type WebFetchToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func WebFetchToolWidget(props WebFetchToolWidgetProps) kitex.Node {
-	return webFetchToolWidgetFC.Props(props)
-}
-
-var webFetchToolWidgetFC = kitex.FC("WebFetchToolWidget", func(props WebFetchToolWidgetProps) kitex.Node {
+var WebFetchToolWidget = kitex.FC("WebFetchToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WebFetchInput]()
@@ -1051,26 +942,14 @@ var webFetchToolWidgetFC = kitex.FC("WebFetchToolWidget", func(props WebFetchToo
 		}
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func WebFetchToolRenderer(tool state.ToolPart) kitex.Node {
-	return WebFetchToolWidget(WebFetchToolWidgetProps{Tool: tool})
-}
-
-type WebSearchToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func WebSearchToolWidget(props WebSearchToolWidgetProps) kitex.Node {
-	return webSearchToolWidgetFC.Props(props)
-}
-
-var webSearchToolWidgetFC = kitex.FC("WebSearchToolWidget", func(props WebSearchToolWidgetProps) kitex.Node {
+var WebSearchToolWidget = kitex.FC("WebSearchToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WebSearchInput]()
@@ -1109,26 +988,14 @@ var webSearchToolWidgetFC = kitex.FC("WebSearchToolWidget", func(props WebSearch
 		suffix = fmt.Sprintf("(%d results)", len(output.Results))
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func WebSearchToolRenderer(tool state.ToolPart) kitex.Node {
-	return WebSearchToolWidget(WebSearchToolWidgetProps{Tool: tool})
-}
-
-type DownloadToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func DownloadToolWidget(props DownloadToolWidgetProps) kitex.Node {
-	return downloadToolWidgetFC.Props(props)
-}
-
-var downloadToolWidgetFC = kitex.FC("DownloadToolWidget", func(props DownloadToolWidgetProps) kitex.Node {
+var DownloadToolWidget = kitex.FC("DownloadToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.DownloadInput]()
@@ -1164,26 +1031,14 @@ var downloadToolWidgetFC = kitex.FC("DownloadToolWidget", func(props DownloadToo
 		suffix = fmt.Sprintf(" (%s)", format.Bytes(int64(output.BytesWritten)))
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func DownloadToolRenderer(tool state.ToolPart) kitex.Node {
-	return DownloadToolWidget(DownloadToolWidgetProps{Tool: tool})
-}
-
-type TasksToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func TasksToolWidget(props TasksToolWidgetProps) kitex.Node {
-	return tasksToolWidgetFC.Props(props)
-}
-
-var tasksToolWidgetFC = kitex.FC("TasksToolWidget", func(props TasksToolWidgetProps) kitex.Node {
+var TasksToolWidget = kitex.FC("TasksToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.TasksInput]()
@@ -1261,26 +1116,14 @@ var tasksToolWidgetFC = kitex.FC("TasksToolWidget", func(props TasksToolWidgetPr
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func TasksToolRenderer(tool state.ToolPart) kitex.Node {
-	return TasksToolWidget(TasksToolWidgetProps{Tool: tool})
-}
-
-type TodosToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func TodosToolWidget(props TodosToolWidgetProps) kitex.Node {
-	return todosToolWidgetFC.Props(props)
-}
-
-var todosToolWidgetFC = kitex.FC("TodosToolWidget", func(props TodosToolWidgetProps) kitex.Node {
+var TodosToolWidget = kitex.FC("TodosToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
@@ -1318,20 +1161,12 @@ var todosToolWidgetFC = kitex.FC("TodosToolWidget", func(props TodosToolWidgetPr
 
 	headerNodes := toolHeaderNodes(sheet, status, verb, false)
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
-
-func TodosToolRenderer(tool state.ToolPart) kitex.Node {
-	return TodosToolWidget(TodosToolWidgetProps{Tool: tool})
-}
-
-func toolHeaderLeading(status state.ToolStatus, verb string, hasTarget bool, scheme *theme.Scheme) []kitex.Node {
-	return toolHeaderNodes(newMessageToolStyles(scheme), status, verb, hasTarget)
-}
 
 func toolStateSuffix(status state.ToolStatus, scheme *theme.Scheme) kitex.Node {
 	return renderSuffixSpan(stateSuffixText(status), scheme)
@@ -1342,14 +1177,5 @@ func renderSuffixSpan(text string, _ *theme.Scheme) kitex.Node {
 		return nil
 	}
 
-	return toolSuffixView.Props(text)
-}
-
-func wrapToolWidget(
-	tool state.ToolPart,
-	_ *theme.Scheme,
-	headerNodes []kitex.Node,
-	sublines ...*toolSubline,
-) kitex.Node {
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool, sublines: sublines}, headerNodes...)
+	return ToolSuffix.Props(ToolSuffixProps{Text: text})
 }

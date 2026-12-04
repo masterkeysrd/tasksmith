@@ -62,7 +62,9 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 	var children []kitex.Node
 
 	for _, msg := range msgs {
-		children = append(children, Message(MessageProps{Message: msg}))
+		children = append(children, MessageView.Props(MessageProps{
+			Message: msg,
+		}))
 	}
 
 	if pendingCmd != "" {

@@ -79,15 +79,7 @@ func subagentPalette(scheme *theme.Scheme) [8]color.Color {
 	}
 }
 
-type InvokeAgentToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func InvokeAgentToolWidget(props InvokeAgentToolWidgetProps) kitex.Node {
-	return invokeAgentToolWidgetFC.Props(props)
-}
-
-var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props InvokeAgentToolWidgetProps) kitex.Node {
+var InvokeAgentToolWidget = kitex.FC("InvokeAgentToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
@@ -139,30 +131,18 @@ var invokeAgentToolWidgetFC = kitex.FC("InvokeAgentToolWidget", func(props Invok
 		suffix = " (worktree)"
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
 func (sheet *messageToolStyles) agentStyle(name string) style.Style {
 	return sheet.agents[subagentIndex(name)]
 }
 
-func InvokeAgentToolRenderer(tool state.ToolPart) kitex.Node {
-	return InvokeAgentToolWidget(InvokeAgentToolWidgetProps{Tool: tool})
-}
-
-type ManageAgentsToolWidgetProps struct {
-	Tool state.ToolPart
-}
-
-func ManageAgentsToolWidget(props ManageAgentsToolWidgetProps) kitex.Node {
-	return manageAgentsToolWidgetFC.Props(props)
-}
-
-var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props ManageAgentsToolWidgetProps) kitex.Node {
+var ManageAgentsToolWidget = kitex.FC("ManageAgentsToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
@@ -262,13 +242,9 @@ var manageAgentsToolWidgetFC = kitex.FC("ManageAgentsToolWidget", func(props Man
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(suffix))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	headerNodes = append(headerNodes, toolSuffixView.Props(stateSuffixText(tool.Status)))
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	return toolWidgetFrame.Props(toolFrameProps{tool: tool}, headerNodes...)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
-
-func ManageAgentsToolRenderer(tool state.ToolPart) kitex.Node {
-	return ManageAgentsToolWidget(ManageAgentsToolWidgetProps{Tool: tool})
-}

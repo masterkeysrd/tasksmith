@@ -1653,7 +1653,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 
 				for _, b := range ev.Content {
 					switch block := b.(type) {
-					case *message.TextBlock, *message.ToolCall, *message.ToolCallChunk:
+					case *message.TextBlock, *message.TextAnnotationChunk, *message.ToolCall, *message.ToolCallChunk:
 						status = api.StatusGenerating
 						preview = thoughtPreview{}
 					case *message.ThinkingBlock:

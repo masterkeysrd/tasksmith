@@ -87,7 +87,7 @@ require("avante").setup({
 | --- | --- |
 | Continue a conversation | Browse paginated sessions. **Load** replays history; **resume** attaches without replay. |
 | Leave or remove a session | **Close** cancels its active turn but keeps the journal. **Delete** removes the session and history. |
-| Guide a turn | Send text, images, audio, or embedded context. Use the available selectors for mode, model, thought level, and agent. |
+| Guide a turn | Send text, images, audio, or embedded context. Use the available selectors for mode, model, thought level, and agent. Provider citations are emitted as native `resource_link` blocks after assistant text (both live and on replay). |
 | Manage context | Run workspace slash commands on the daemon, or send `/compact` with optional focus instructions. |
 | Monitor a run | Watch context usage, priced usage in USD, session title, and activity time. |
 

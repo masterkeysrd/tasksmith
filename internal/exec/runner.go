@@ -1352,10 +1352,11 @@ func (r *run) exitCode() int {
 // result, and applies --ephemeral cleanup.
 func (r *run) finish(code int) error {
 	res := api.ExecResult{
-		SessionID: r.sess.ID,
-		Status:    r.lastStatus,
-		Text:      r.tracker.Text(),
-		Error:     r.lastError,
+		SessionID:   r.sess.ID,
+		Status:      r.lastStatus,
+		Text:        r.tracker.Text(),
+		Annotations: r.tracker.Annotations(),
+		Error:       r.lastError,
 	}
 	if r.guardReason != "" && r.lastStatus == api.ExecResultNeedsInput {
 		res.Error = r.guardReason
@@ -1414,10 +1415,11 @@ func (r *run) fail(err error) error {
 
 	if (r.opts.OutputFormat == OutputJSON || r.opts.OutputFormat == OutputJSONL) && r.c != nil && r.sess != nil {
 		_ = r.w.finish(api.ExecResult{
-			SessionID: r.sess.ID,
-			Status:    api.ExecResultFailed,
-			Text:      r.tracker.Text(),
-			Error:     err.Error(),
+			SessionID:   r.sess.ID,
+			Status:      api.ExecResultFailed,
+			Text:        r.tracker.Text(),
+			Annotations: r.tracker.Annotations(),
+			Error:       err.Error(),
 		})
 	}
 	r.warn(err.Error())

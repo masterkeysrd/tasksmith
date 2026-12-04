@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -365,13 +367,107 @@ type ToolCall struct {
 	Args map[string]any `json:"args,omitempty"`
 }
 
+type AnnotationKind string
+
+const AnnotationCitation AnnotationKind = "citation"
+
+type CitationSpan struct {
+	StartByte int `json:"start_byte"`
+	EndByte   int `json:"end_byte"`
+}
+
+type Annotation struct {
+	Type   AnnotationKind `json:"type"`
+	URL    string         `json:"url,omitempty"`
+	Title  string         `json:"title,omitempty"`
+	Span   *CitationSpan  `json:"span,omitempty"`
+	Fields map[string]any `json:"fields,omitempty"`
+}
+
+func CloneAnnotations(anns []Annotation) []Annotation {
+	out := slices.Clone(anns)
+	for i, ann := range anns {
+		if ann.Span != nil {
+			span := *ann.Span
+			out[i].Span = &span
+		}
+
+		if ann.Fields != nil {
+			out[i].Fields, _ = reflect.TypeAssert[map[string]any](cloneFieldValue(reflect.ValueOf(ann.Fields)))
+		}
+	}
+
+	return out
+}
+
+func cloneFieldValue(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Interface:
+		if !v.IsNil() {
+			return cloneFieldValue(v.Elem())
+		}
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for it := v.MapRange(); it.Next(); {
+			out.SetMapIndex(it.Key(), cloneFieldValue(it.Value()))
+		}
+
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := range v.Len() {
+			out.Index(i).Set(cloneFieldValue(v.Index(i)))
+		}
+
+		return out
+	}
+
+	return v
+}
+
+func UniqueCitations(anns []Annotation) []Annotation {
+	var out []Annotation
+
+	seen := make(map[string]int)
+
+	for _, ann := range anns {
+		ann.URL = strings.TrimSpace(ann.URL)
+		if ann.Type != AnnotationCitation || ann.URL == "" {
+			continue
+		}
+
+		ann.Title = strings.TrimSpace(ann.Title)
+		if i, ok := seen[ann.URL]; ok {
+			if out[i].Title == "" {
+				out[i].Title = ann.Title
+			}
+
+			continue
+		}
+
+		seen[ann.URL] = len(out)
+		out = append(out, ann)
+	}
+
+	return CloneAnnotations(out)
+}
+
 // Block represents a single typed unit of message content.
 type Block struct {
-	Type      BlockType `json:"type"`
-	Text      string    `json:"text,omitempty"`
-	Signature string    `json:"signature,omitempty"`
-	ToolCall  *ToolCall `json:"tool_call,omitempty"`
-	Media     *Media    `json:"media,omitempty"`
+	Annotations []Annotation `json:"annotations,omitempty"`
+	Type        BlockType    `json:"type"`
+	Text        string       `json:"text,omitempty"`
+	Signature   string       `json:"signature,omitempty"`
+	ToolCall    *ToolCall    `json:"tool_call,omitempty"`
+	Media       *Media       `json:"media,omitempty"`
 }
 
 // Message represents a persisted turn in a session's UI conversation history.

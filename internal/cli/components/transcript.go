@@ -19,7 +19,7 @@ func renderTranscriptItem(item state.TranscriptItem, _ int) kitex.Node {
 		}
 	case state.TranscriptKindMessage:
 		if m, ok := item.Data.(state.Message); ok {
-			return Message(MessageProps{Message: m})
+			return MessageView.Props(MessageProps{Message: m})
 		}
 	case state.TranscriptKindTimeline:
 		if e, ok := item.Data.(api.TimelineEntry); ok {

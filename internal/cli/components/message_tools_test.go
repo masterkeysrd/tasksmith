@@ -44,7 +44,7 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, controller.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"●",
 		"Ran",
@@ -99,7 +99,7 @@ func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *test
 		},
 	}
 
-	out := testutils.Render(t, controller.Provider(st, BashToolWidget(BashToolWidgetProps{Tool: tool})), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"● Ran Build binary (exit 1, 1.2s) [Auto-approved]",
 		"  ├  ",
@@ -137,7 +137,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 
 	outHuman := testutils.Render(
 		t,
-		controller.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: humanApproved})),
+		controller.Provider(st, MessageTool(MessageToolProps{Tool: humanApproved})),
 		100,
 		24,
 	)
@@ -157,7 +157,7 @@ func TestToolCardHumanApprovedAndLegacyOmitBadge(t *testing.T) {
 
 	outLegacy := testutils.Render(
 		t,
-		controller.Provider(st, WriteToolWidget(WriteToolWidgetProps{Tool: legacyInFlight})),
+		controller.Provider(st, MessageTool(MessageToolProps{Tool: legacyInFlight})),
 		100,
 		24,
 	)
@@ -197,7 +197,7 @@ func TestToolCardAutoApprovedFileToolSingleLine(t *testing.T) {
 	}
 
 	out := strings.TrimRight(
-		testutils.Render(t, controller.Provider(st, RemoveToolWidget(RemoveToolWidgetProps{Tool: tool})), 110, 24),
+		testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{Tool: tool})), 110, 24),
 		"\n",
 	)
 	if strings.Contains(out, "\n") || strings.Contains(out, "⎿") || strings.Contains(out, "├") {
@@ -287,17 +287,17 @@ func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, controller.Provider(st, PlanToolRenderer(tool)), 120, 24)
+	out := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{Tool: tool})), 120, 24)
 	for _, want := range []string{
 		"Approved plan plans/feat.md [Auto-approved]",
 		"  ⎿  Switched to accept_edits mode",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q in PlanToolRenderer output:\n%s", want, out)
+			t.Fatalf("missing %q in plan tool output:\n%s", want, out)
 		}
 	}
 
 	if strings.Contains(out, "Reviewer:") {
-		t.Fatalf("PlanToolRenderer must not render separate Reviewer subline:\n%s", out)
+		t.Fatalf("plan tool must not render separate Reviewer subline:\n%s", out)
 	}
 }

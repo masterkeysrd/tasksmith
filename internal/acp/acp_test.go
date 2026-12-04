@@ -1616,6 +1616,9 @@ func (f *fixture) chunks(want ...string) {
 	for _, n := range f.wire.updates(f.t) {
 		u := n.Update
 		switch {
+		case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.ResourceLink != nil:
+			link := u.AgentMessageChunk.Content.ResourceLink
+			got = append(got, "link:"+link.Name+" "+link.Uri)
 		case u.AgentMessageChunk != nil:
 			got = append(got, "text:"+u.AgentMessageChunk.Content.Text.Text)
 		case u.AgentThoughtChunk != nil:
@@ -1681,6 +1684,61 @@ func TestChunkFinalization(t *testing.T) {
 			f.chunks("text:answer", "thought:thought")
 		})
 	}
+}
+
+func TestAssistantCitations(t *testing.T) {
+	named := api.Annotation{
+		Type:  api.AnnotationCitation,
+		URL:   "https://example.org/first",
+		Title: "First source",
+	}
+	untitled := api.Annotation{Type: api.AnnotationCitation, URL: "https://example.org/second"}
+	entry := message(api.RoleAssistant, api.Block{
+		Type:        api.BlockText,
+		Text:        "first",
+		Annotations: []api.Annotation{named},
+	}, api.Block{
+		Type:        api.BlockText,
+		Text:        " second",
+		Annotations: []api.Annotation{named, untitled},
+	})
+	f := newFixture(t, func(mux *http.ServeMux) {
+		serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry})
+	})
+	f.open(sdk.ClientCapabilities{})
+
+	s, done := f.start()
+	f.event(s, chunk(api.Block{Type: api.BlockText, Text: "first"}))
+	f.event(s, chunk(api.Block{Type: api.BlockText, Annotations: []api.Annotation{named, untitled}}))
+	f.event(s, chunk(api.Block{Type: api.BlockText, Text: " second"}))
+	f.event(s, added(entry))
+	f.finish(s, done)
+
+	want := []string{
+		"text:first",
+		"text: second",
+		"link:" + named.Title + " " + named.URL,
+		"link:" + untitled.URL + " " + untitled.URL,
+	}
+	f.chunks(want...)
+
+	f.load()
+	f.chunks(want...)
+}
+
+func TestAnnotationOnlyReplay(t *testing.T) {
+	citation := api.Annotation{Type: api.AnnotationCitation, URL: "https://example.org/first"}
+	entry := message(api.RoleAssistant, api.Block{
+		Type:        api.BlockText,
+		Annotations: []api.Annotation{citation},
+	})
+	f := newFixture(t, func(mux *http.ServeMux) {
+		serveJSON(mux, "/v1/sessions/s/timeline", []api.TimelineEntry{entry})
+	})
+	f.open(sdk.ClientCapabilities{})
+
+	f.load()
+	f.chunks("link:" + citation.URL + " " + citation.URL)
 }
 
 func TestPartialChunkRecovery(t *testing.T) {

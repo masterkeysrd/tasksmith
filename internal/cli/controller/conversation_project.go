@@ -198,7 +198,10 @@ func (acc *conversationAccumulator) projectLocked() (history []uistate.Message, 
 
 				switch block.Type {
 				case api.BlockText:
-					part.Type, part.Text = uistate.PartText, &uistate.TextPart{Text: block.Text}
+					part.Type, part.Text = uistate.PartText, &uistate.TextPart{
+						Text:        block.Text,
+						Annotations: api.CloneAnnotations(block.Annotations),
+					}
 				case api.BlockReasoning:
 					part.Type, part.Thought = uistate.PartThought, &uistate.ThoughtPart{
 						Text:      block.Text,
@@ -389,6 +392,10 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 		}
 	}
 
+	if block.Type == api.BlockText {
+		block.Annotations = api.CloneAnnotations(block.Annotations)
+	}
+
 	if len(blocks) > 0 {
 		last := &blocks[len(blocks)-1]
 		if last.Type == block.Type {
@@ -398,6 +405,10 @@ func (acc *conversationAccumulator) appendConversationBlock(blocks []api.Block, 
 				acc.signatureBuilder.WriteString(block.Signature)
 				last.Text = acc.textBuilder.String()
 				last.Signature = acc.signatureBuilder.String()
+
+				if block.Type == api.BlockText {
+					last.Annotations = append(last.Annotations, block.Annotations...)
+				}
 
 				return blocks
 			}
@@ -428,6 +439,8 @@ func cloneConversationMessage(message api.Message) api.Message {
 	}
 
 	for i := range message.Content {
+		message.Content[i].Annotations = api.CloneAnnotations(message.Content[i].Annotations)
+
 		if call := message.Content[i].ToolCall; call != nil {
 			cloned := *call
 			cloned.Args = maps.Clone(call.Args)

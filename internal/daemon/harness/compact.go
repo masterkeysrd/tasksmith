@@ -202,8 +202,9 @@ func estimateFor(msg message.Message, prior messageEstimate) messageEstimate {
 			continue
 		case *message.TextBlock:
 			next.content[i] = &message.TextBlock{
-				Text:   b.Text,
-				Extras: b.Extras,
+				Text:        b.Text,
+				Annotations: b.Annotations.Clone(),
+				Extras:      b.Extras,
 			}
 		case *message.ThinkingBlock:
 			next.content[i] = &message.ThinkingBlock{

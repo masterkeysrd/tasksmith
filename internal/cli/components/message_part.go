@@ -5,6 +5,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -41,14 +42,11 @@ func newMessageThoughtStyles(s *theme.Scheme) *messageThoughtStyles {
 }
 
 type MessageToolProps struct {
+	Key  string
 	Tool state.ToolPart
 }
 
 func MessageTool(props MessageToolProps) kitex.Node {
-	return messageToolFC.Props(props)
-}
-
-var messageToolFC = kitex.FC("MessageTool", func(props MessageToolProps) kitex.Node {
 	var name string
 	if props.Tool.Call != nil {
 		name = props.Tool.Call.Name
@@ -60,72 +58,106 @@ var messageToolFC = kitex.FC("MessageTool", func(props MessageToolProps) kitex.N
 
 	switch name {
 	case "view":
-		return ViewToolRenderer(props.Tool)
+		return ViewToolWidget.Props(props)
 	case "ls":
-		return LsToolRenderer(props.Tool)
+		return LsToolWidget.Props(props)
 	case "glob":
-		return GlobToolRenderer(props.Tool)
+		return GlobToolWidget.Props(props)
 	case "grep":
-		return GrepToolRenderer(props.Tool)
+		return GrepToolWidget.Props(props)
 	case "load_skill":
-		return LoadSkillToolWidget(LoadSkillToolWidgetProps(props))
+		return LoadSkillToolWidget(props)
 	case "load_rule":
-		return LoadRuleToolWidget(LoadRuleToolWidgetProps(props))
+		return LoadRuleToolWidget(props)
 	case "write":
-		return WriteToolRenderer(props.Tool)
+		return WriteToolWidget.Props(props)
 	case "edit":
-		return EditToolRenderer(props.Tool)
+		return EditToolWidget.Props(props)
 	case "remove":
-		return RemoveToolRenderer(props.Tool)
+		return RemoveToolWidget.Props(props)
 	case "bash":
-		return BashToolRenderer(props.Tool)
+		return BashToolWidget.Props(props)
 	case "web_fetch":
-		return WebFetchToolRenderer(props.Tool)
+		return WebFetchToolWidget.Props(props)
 	case "web_search":
-		return WebSearchToolRenderer(props.Tool)
+		return WebSearchToolWidget.Props(props)
 	case "download":
-		return DownloadToolRenderer(props.Tool)
+		return DownloadToolWidget.Props(props)
 	case "tasks":
-		return TasksToolRenderer(props.Tool)
+		return TasksToolWidget.Props(props)
 	case "invoke_agent":
-		return InvokeAgentToolRenderer(props.Tool)
+		return InvokeAgentToolWidget.Props(props)
 	case "manage_agents":
-		return ManageAgentsToolRenderer(props.Tool)
+		return ManageAgentsToolWidget.Props(props)
 	case "todos":
-		return TodosToolRenderer(props.Tool)
+		return TodosToolWidget.Props(props)
 	case "ask_question":
-		return QuestionToolRenderer(props.Tool)
-	case "enter_plan_mode", "exit_plan_mode":
-		return PlanToolRenderer(props.Tool)
+		return QuestionToolWidget.Props(props)
+	case "enter_plan_mode":
+		return EnterPlanToolWidget.Props(props)
+	case "exit_plan_mode":
+		return ExitPlanToolWidget.Props(props)
 	case "tool_search":
-		return ToolSearchToolRenderer(props.Tool)
+		return ToolSearchToolWidget.Props(props)
 	default:
-		return DefaultToolRenderer(props.Tool)
+		return ToolDefaultWidget.Props(props)
 	}
-})
+}
 
 type MessageTextProps struct {
-	Text string
+	Key         string
+	Text        string
+	Annotations []api.Annotation
 }
 
 func MessageText(props MessageTextProps) kitex.Node {
-	return messageTextFC.Props(props)
+	citations := api.UniqueCitations(props.Annotations)
+	if len(citations) == 0 {
+		return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
+	}
+
+	return MessageSources.Props(MessageSourcesProps{
+		Key:       props.Key,
+		Text:      props.Text,
+		Citations: citations,
+	})
 }
 
-var messageTextFC = kitex.FC("MessageText", func(props MessageTextProps) kitex.Node {
-	return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
+type MessageSourcesProps struct {
+	Key       string
+	Text      string
+	Citations []api.Annotation
+}
+
+var MessageSources = kitex.FC("MessageSources", func(props MessageSourcesProps) kitex.Node {
+	common := styles.UseCommon()
+	source := common.Muted.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+
+	return kitex.Box.Style(common.Column.Display(style.DisplayFlex),
+		kitex.If(strings.TrimSpace(props.Text) != "", func() kitex.Node {
+			return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
+		}),
+		kitex.Span.Style(common.Muted, kitex.Text("Sources")),
+		kitex.Map(props.Citations, func(citation api.Annotation, i int) kitex.Node {
+			label := citation.URL
+			if citation.Title != "" && citation.Title != citation.URL {
+				label = citation.Title + " · " + citation.URL
+			}
+
+			return kitex.Span.Style(source, kitex.Textf("[%d] %s", i+1, label))
+		}),
+	)
 })
 
 type MessageThoughtProps struct {
+	Key       string
 	Text      string
 	Streaming bool
 }
 
-func MessageThought(props MessageThoughtProps) kitex.Node {
-	return messageThoughtFC.Props(props)
-}
-
-var messageThoughtFC = kitex.FC("MessageThought", func(props MessageThoughtProps) kitex.Node {
+var MessageThought = kitex.FC("MessageThought", func(props MessageThoughtProps) kitex.Node {
 	sheet := styles.Use(newMessageThoughtStyles)
 
 	text := strings.TrimSpace(props.Text)

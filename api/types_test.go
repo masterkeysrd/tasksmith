@@ -9,6 +9,78 @@ import (
 	"time"
 )
 
+func TestBlockAnnotationJSON(t *testing.T) {
+	source := Annotation{
+		Type:  AnnotationCitation,
+		URL:   "source",
+		Title: "title",
+		Span:  &CitationSpan{StartByte: 1, EndByte: 5},
+	}
+	for _, block := range []Block{{Type: BlockText}, {Type: BlockText, Annotations: []Annotation{source}}} {
+		data, err := json.Marshal(block)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(string(data), `"annotations"`) != (len(block.Annotations) != 0) {
+			t.Fatalf("unexpected annotations field: %s", data)
+		}
+
+		var out Block
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+
+		if !reflect.DeepEqual(out, block) {
+			t.Fatalf("block = %#v, want %#v", out, block)
+		}
+	}
+}
+
+func TestCloneAnnotations(t *testing.T) {
+	labels := []string{"original"}
+	fields := map[string]any{"items": []any{map[string][]string{"labels": labels}, nil}}
+	anns := []Annotation{{Span: &CitationSpan{EndByte: 4}, Fields: fields}}
+
+	out := CloneAnnotations(anns)
+	out[0].Span.EndByte = 9
+	out[0].Fields["items"].([]any)[0].(map[string][]string)["labels"][0] = "changed"
+	delete(out[0].Fields, "items")
+
+	if anns[0].Span.EndByte != 4 || labels[0] != "original" || fields["items"] == nil {
+		t.Fatalf("mutating clone changed original: %#v", anns)
+	}
+}
+
+func TestUniqueCitations(t *testing.T) {
+	first := Annotation{
+		Type: AnnotationCitation,
+		URL:  " source ",
+		Span: &CitationSpan{EndByte: 3},
+	}
+	anns := []Annotation{
+		first,
+		{Type: "other", URL: "ignored"},
+		{Type: AnnotationCitation, URL: "  "},
+		{Type: AnnotationCitation, URL: "second"},
+		{Type: AnnotationCitation, URL: "source", Title: " Title "},
+		{Type: AnnotationCitation, URL: "source", Title: "later"},
+	}
+	want := []Annotation{first, anns[3]}
+	want[0].URL = "source"
+	want[0].Title = "Title"
+
+	got := UniqueCitations(anns)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("citations = %#v, want %#v", got, want)
+	}
+
+	got[0].Span.EndByte = 10
+	if anns[0].Title != "" || anns[0].Span.EndByte != 3 || anns[0].URL != " source " {
+		t.Fatalf("input modified: %#v", anns[0])
+	}
+}
+
 func TestMessageStructuredContentJSONRoundTrip(t *testing.T) {
 	for _, test := range []struct {
 		name string

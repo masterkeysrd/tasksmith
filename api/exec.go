@@ -131,13 +131,14 @@ const (
 // It summarizes the settled turn: final assistant text, session usage, file
 // mutations, and any terminal error.
 type ExecResult struct {
-	Type      string        `json:"type,omitempty"`
-	SessionID string        `json:"session_id"`
-	Status    string        `json:"status"`
-	Text      string        `json:"text"`
-	Usage     *SessionUsage `json:"usage,omitempty"`
-	Changes   []FileChange  `json:"changes,omitempty"`
-	Error     string        `json:"error,omitempty"`
+	Type        string        `json:"type,omitempty"`
+	SessionID   string        `json:"session_id"`
+	Status      string        `json:"status"`
+	Text        string        `json:"text"`
+	Annotations []Annotation  `json:"annotations,omitempty"`
+	Usage       *SessionUsage `json:"usage,omitempty"`
+	Changes     []FileChange  `json:"changes,omitempty"`
+	Error       string        `json:"error,omitempty"`
 }
 
 // WriteNDJSON marshals v as a single NDJSON frame.

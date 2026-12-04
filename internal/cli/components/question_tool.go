@@ -52,15 +52,7 @@ func newQuestionToolStyles(s *theme.Scheme) *questionToolStyles {
 	}
 }
 
-type questionToolProps struct {
-	Tool state.ToolPart
-}
-
-func questionToolWidget(props questionToolProps) kitex.Node {
-	return questionToolWidgetFC.Props(props)
-}
-
-var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToolProps) kitex.Node {
+var QuestionToolWidget = kitex.FC("QuestionToolWidget", func(props MessageToolProps) kitex.Node {
 	sheet := styles.Use(newQuestionToolStyles)
 	tools := styles.Use(newMessageToolStyles)
 	tool := props.Tool
@@ -115,7 +107,7 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 	headerRow := kitex.Box.Style(
 		sheet.Row,
 		kitex.Span.Style(sheet.Header, kitex.Text(heading)),
-		toolAutoApprovedBadgeView.Props(tool),
+		ToolAutoApprovedBadge.Props(MessageToolProps{Tool: tool}),
 	)
 	children := []kitex.Node{headerRow}
 
@@ -138,12 +130,8 @@ var questionToolWidgetFC = kitex.FC("QuestionToolWidget", func(props questionToo
 	}
 
 	if err := toolErrorSubline(tool, tools); err != nil {
-		children = append(children, toolSublineView.Props(toolSublineProps{sub: err, prefix: toolSublineLastPrefix}))
+		children = append(children, ToolSubline.Props(ToolSublineProps{Subline: err, Prefix: toolSublineLastPrefix}))
 	}
 
 	return kitex.Box.Style(sheet.Column, children...)
 })
-
-func QuestionToolRenderer(tool state.ToolPart) kitex.Node {
-	return questionToolWidget(questionToolProps{Tool: tool})
-}

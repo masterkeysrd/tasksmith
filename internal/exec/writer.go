@@ -16,17 +16,24 @@ import (
 type turnTracker struct {
 	// streamed holds the merged text of still-streaming assistant drafts.
 	streamed map[string]*strings.Builder
+	// streamedAnns holds annotations accumulated on still-streaming drafts.
+	streamedAnns map[string][]api.Annotation
 	// order preserves the order drafts first appeared.
 	order []string
 	// texts collects the persisted text of every assistant message of the
 	// run, in order (a turn with tool calls produces several).
 	texts []string
-	// sawAssistant marks that at least one assistant message was observed.
-	sawAssistant bool
+	// confirmed marks that at least one persisted assistant message was observed.
+	confirmed bool
+	// annotations collects confirmed annotations from persisted assistant messages.
+	annotations []api.Annotation
 }
 
 func newTurnTracker() *turnTracker {
-	return &turnTracker{streamed: make(map[string]*strings.Builder)}
+	return &turnTracker{
+		streamed:     make(map[string]*strings.Builder),
+		streamedAnns: make(map[string][]api.Annotation),
+	}
 }
 
 // observe folds one daemon event into the tracker.
@@ -52,11 +59,16 @@ func (t *turnTracker) observe(ev api.Event) {
 			return
 		}
 
-		t.sawAssistant = true
+		t.confirmed = true
 		if text := messageText(msg); text != "" {
 			t.texts = append(t.texts, text)
 		}
+
+		if anns := messageAnnotations(msg); len(anns) > 0 {
+			t.annotations = append(t.annotations, anns...)
+		}
 		delete(t.streamed, msg.ID)
+		delete(t.streamedAnns, msg.ID)
 		t.order = slices.DeleteFunc(t.order, func(id string) bool { return id == msg.ID })
 	}
 }
@@ -64,7 +76,11 @@ func (t *turnTracker) observe(ev api.Event) {
 // addChunk merges an incremental assistant delta into its draft.
 func (t *turnTracker) addChunk(chunk api.Chunk) {
 	for _, b := range chunk.Content {
-		if b.Type != api.BlockText || b.Text == "" {
+		if b.Type != api.BlockText {
+			continue
+		}
+
+		if b.Text == "" && len(b.Annotations) == 0 {
 			continue
 		}
 
@@ -74,8 +90,14 @@ func (t *turnTracker) addChunk(chunk api.Chunk) {
 			t.streamed[chunk.ID] = sb
 			t.order = append(t.order, chunk.ID)
 		}
-		sb.WriteString(b.Text)
-		t.sawAssistant = true
+
+		if b.Text != "" {
+			sb.WriteString(b.Text)
+		}
+
+		if len(b.Annotations) > 0 {
+			t.streamedAnns[chunk.ID] = append(t.streamedAnns[chunk.ID], api.CloneAnnotations(b.Annotations)...)
+		}
 	}
 }
 
@@ -103,6 +125,22 @@ func (t *turnTracker) Text() string {
 	return out.String()
 }
 
+// Annotations returns the run's assistant annotations: the confirmed ones when
+// persisted assistant messages were observed, otherwise whatever streamed
+// without confirmation.
+func (t *turnTracker) Annotations() []api.Annotation {
+	if t.confirmed {
+		return api.CloneAnnotations(t.annotations)
+	}
+	var out []api.Annotation
+
+	for _, id := range t.order {
+		out = append(out, t.streamedAnns[id]...)
+	}
+
+	return api.CloneAnnotations(out)
+}
+
 // messageText joins the text blocks of a persisted message.
 func messageText(msg *api.Message) string {
 	var b strings.Builder
@@ -115,6 +153,20 @@ func messageText(msg *api.Message) string {
 	}
 
 	return b.String()
+}
+
+// messageAnnotations collects annotations from the text blocks of a persisted message.
+func messageAnnotations(msg *api.Message) []api.Annotation {
+	var out []api.Annotation
+
+	for _, block := range msg.Content {
+		if block.Type != api.BlockText || len(block.Annotations) == 0 {
+			continue
+		}
+		out = append(out, api.CloneAnnotations(block.Annotations)...)
+	}
+
+	return out
 }
 
 // writer renders a run's output. Implementations own their framing; the runner
@@ -200,26 +252,58 @@ func (w *textWriter) delta(chunkID, text string) error {
 
 func (w *textWriter) finish(res api.ExecResult) error {
 	w.result = res
-
 	w.fin = true
-	if !w.live {
+
+	switch {
+	case !w.live:
 		if res.Text != "" {
 			if err := writeLine(w.out, res.Text); err != nil {
 				return err
 			}
 			w.wrote = true
 		}
+	case w.wrote:
+		// Live streaming already printed the reply; close the line once.
+		if _, err := io.WriteString(w.out, "\n"); err != nil {
+			return err
+		}
+	case res.Text != "":
+		if err := writeLine(w.out, res.Text); err != nil {
+			return err
+		}
+		w.wrote = true
+	}
 
+	citations := api.UniqueCitations(res.Annotations)
+	if len(citations) == 0 {
 		return nil
 	}
-	// Live streaming already printed the reply; close the line once.
-	if w.wrote {
-		_, err := io.WriteString(w.out, "\n")
+
+	return writeSources(w.out, citations, w.wrote)
+}
+
+func writeSources(w io.Writer, citations []api.Annotation, leadingBlank bool) error {
+	if leadingBlank {
+		if _, err := io.WriteString(w, "\n"); err != nil {
+			return err
+		}
+	}
+
+	if _, err := io.WriteString(w, "Sources:\n"); err != nil {
 		return err
 	}
 
-	if res.Text != "" {
-		return writeLine(w.out, res.Text)
+	for i, c := range citations {
+		var err error
+		if c.Title == "" || c.Title == c.URL {
+			_, err = fmt.Fprintf(w, "[%d] %s\n", i+1, c.URL)
+		} else {
+			_, err = fmt.Fprintf(w, "[%d] %s - %s\n", i+1, c.Title, c.URL)
+		}
+
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil

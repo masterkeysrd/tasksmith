@@ -95,6 +95,52 @@ func compactedRequests(t *testing.T, msgs message.MessageList) []string {
 	return got
 }
 
+type contentReadCounter struct {
+	*message.Assistant
+	reads int
+}
+
+func (m *contentReadCounter) GetContent() message.Content {
+	m.reads++
+
+	return m.Assistant.GetContent()
+}
+
+func TestContextEstimateReusesAnnotatedText(t *testing.T) {
+	citation := &message.Citation{
+		URL:   "https://example.com",
+		Title: "Example",
+		Span:  &message.CitationSpan{StartByte: 0, EndByte: 5},
+	}
+	block := &message.TextBlock{
+		Text:        "Hello",
+		Annotations: message.Annotations{citation},
+	}
+	assistant := &message.Assistant{Content: message.Content{block}}
+	msg := &contentReadCounter{Assistant: assistant}
+	opts := harness.MessageUpdateOptions{}
+	state := harness.State{}.AppendMessage(msg, opts)
+
+	msg.reads = 0
+	cached := state.AppendMessages(nil, opts)
+
+	if msg.reads != 1 {
+		t.Fatalf("unchanged message content read %d times, want one cache comparison", msg.reads)
+	}
+
+	if cached.Context.UsedTokens != state.Context.UsedTokens {
+		t.Fatalf("cached estimate = %d, initial estimate = %d", cached.Context.UsedTokens, state.Context.UsedTokens)
+	}
+
+	citation.Span.EndByte = 4
+	msg.reads = 0
+	cached.AppendMessages(nil, opts)
+
+	if msg.reads <= 1 {
+		t.Fatal("changing the original citation span did not invalidate the cached estimate")
+	}
+}
+
 func TestEstimateTokens(t *testing.T) {
 	tests := []struct {
 		input string

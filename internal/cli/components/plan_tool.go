@@ -10,15 +10,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type planToolProps struct {
-	Tool state.ToolPart
-}
-
-func enterPlanToolWidget(props planToolProps) kitex.Node {
-	return enterPlanToolWidgetFC.Props(props)
-}
-
-var enterPlanToolWidgetFC = kitex.FC("EnterPlanToolWidget", func(props planToolProps) kitex.Node {
+var EnterPlanToolWidget = kitex.FC("EnterPlanToolWidget", func(props MessageToolProps) kitex.Node {
+	sheet := styles.Use(newMessageToolStyles)
 	scheme := theme.UseTheme()
 	tool := props.Tool
 
@@ -31,19 +24,15 @@ var enterPlanToolWidgetFC = kitex.FC("EnterPlanToolWidget", func(props planToolP
 		verb = "Enter plan mode"
 	}
 
-	headerNodes := toolHeaderLeading(tool.Status, verb, false, scheme)
+	headerNodes := toolHeaderNodes(sheet, tool.Status, verb, false)
 	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
 		headerNodes = append(headerNodes, suffix)
 	}
 
-	return wrapToolWidget(tool, scheme, headerNodes)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func exitPlanToolWidget(props planToolProps) kitex.Node {
-	return exitPlanToolWidgetFC.Props(props)
-}
-
-var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolProps) kitex.Node {
+var ExitPlanToolWidget = kitex.FC("ExitPlanToolWidget", func(props MessageToolProps) kitex.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(newMessageToolStyles)
 	tool := props.Tool
@@ -87,35 +76,20 @@ var exitPlanToolWidgetFC = kitex.FC("ExitPlanToolWidget", func(props planToolPro
 		headerNodes = append(headerNodes, suffix)
 	}
 
-	var planSubline *toolSubline
+	var planSubline *ToolSublineData
 	if subline != "" {
-		planSubline = &toolSubline{
-			prefixColor: scheme.Color.Text.Secondary,
-			wrap:        true,
-			nodes: []kitex.Node{
+		planSubline = &ToolSublineData{
+			PrefixColor: scheme.Color.Text.Secondary,
+			Wrap:        true,
+			Nodes: []kitex.Node{
 				kitex.Span.Style(
 					sheet.WrappedDetail, kitex.Text(subline)),
 			},
 		}
 	}
 
-	return wrapToolWidget(tool, scheme, headerNodes, planSubline)
+	return ToolWidgetFrame.Props(ToolWidgetFrameProps{
+		Tool:     tool,
+		Sublines: []*ToolSublineData{planSubline},
+	}, headerNodes...)
 })
-
-// PlanToolRenderer renders enter_plan_mode and exit_plan_mode tool invocations.
-func PlanToolRenderer(tool state.ToolPart) kitex.Node {
-	var name string
-	if tool.Call != nil {
-		name = tool.Call.Name
-	}
-
-	if name == "" && tool.Response != nil {
-		name = tool.Response.Name
-	}
-
-	if name == "enter_plan_mode" {
-		return enterPlanToolWidget(planToolProps{Tool: tool})
-	}
-
-	return exitPlanToolWidget(planToolProps{Tool: tool})
-}

@@ -136,11 +136,15 @@ func toAPIQueueItem(it queueItem) (api.QueueItem, bool) {
 func FromAPIBlock(b api.Block) (message.Block, bool) {
 	switch b.Type {
 	case api.BlockText:
-		if b.Text == "" {
+		anns := fromAPIAnnotations(b.Annotations)
+		if b.Text == "" && len(anns) == 0 {
 			return nil, false
 		}
 
-		return &message.TextBlock{Text: b.Text}, true
+		return &message.TextBlock{
+			Text:        b.Text,
+			Annotations: anns,
+		}, true
 
 	case api.BlockReasoning:
 		if b.Text == "" {
@@ -252,9 +256,18 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 	switch v := b.(type) {
 	case *message.TextBlock:
 		return api.Block{
-			Type: api.BlockText,
-			Text: v.Text,
+			Type:        api.BlockText,
+			Text:        v.Text,
+			Annotations: toAPIAnnotations(v.Annotations),
 		}, true
+
+	case *message.TextAnnotationChunk:
+		anns := toAPIAnnotations(v.Annotations)
+		if len(anns) == 0 {
+			return api.Block{}, false
+		}
+
+		return api.Block{Type: api.BlockText, Annotations: anns}, true
 
 	case *message.ThinkingBlock:
 		sig, _ := v.Extras["signature"].(string)
@@ -316,6 +329,69 @@ func ToAPIBlock(b message.Block) (api.Block, bool) {
 	default:
 		return api.Block{}, false
 	}
+}
+
+func toAPIAnnotations(anns message.Annotations) []api.Annotation {
+	var out []api.Annotation
+
+	for _, ann := range anns {
+		var a api.Annotation
+
+		switch v := ann.(type) {
+		case message.Citation:
+			a = toAPICitation(v)
+		case *message.Citation:
+			if v == nil {
+				continue
+			}
+
+			a = toAPICitation(*v)
+		case message.GenericAnnotation:
+			a = api.Annotation{Type: api.AnnotationKind(v.Type), Fields: v.Fields}
+		case *message.GenericAnnotation:
+			if v == nil {
+				continue
+			}
+
+			a = api.Annotation{Type: api.AnnotationKind(v.Type), Fields: v.Fields}
+		default:
+			continue
+		}
+
+		out = append(out, a)
+	}
+
+	return api.CloneAnnotations(out)
+}
+
+func toAPICitation(c message.Citation) api.Annotation {
+	return api.Annotation{
+		Type:  api.AnnotationCitation,
+		URL:   c.URL,
+		Title: c.Title,
+		Span:  (*api.CitationSpan)(c.Span),
+	}
+}
+
+func fromAPIAnnotations(anns []api.Annotation) message.Annotations {
+	var out message.Annotations
+
+	for _, a := range api.CloneAnnotations(anns) {
+		switch a.Type {
+		case api.AnnotationCitation:
+			out = append(out, &message.Citation{
+				URL:   a.URL,
+				Title: a.Title,
+				Span:  (*message.CitationSpan)(a.Span),
+			})
+		case "":
+			continue
+		default:
+			out = append(out, &message.GenericAnnotation{Type: message.AnnotationKind(a.Type), Fields: a.Fields})
+		}
+	}
+
+	return out
 }
 
 func toAPIChunk(ch *message.AssistantChunk) *api.Chunk {

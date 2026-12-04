@@ -57,7 +57,8 @@ type ThoughtPart struct {
 }
 
 type TextPart struct {
-	Text string
+	Text        string
+	Annotations []api.Annotation
 }
 
 type ToolStatus string

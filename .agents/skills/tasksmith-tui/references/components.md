@@ -123,13 +123,16 @@ Composed screen regions, mostly driven by domain selectors (`state.UseSession`, 
   `SandboxEditor`, `ModelAliasEditor`.
 - **Per-tool widgets**: `ViewToolWidget`, `LsToolWidget`, `GlobToolWidget`, `GrepToolWidget`,
   `WriteToolWidget`, `EditToolWidget`, `RemoveToolWidget`, `BashToolWidget`, `WebFetchToolWidget`,
-  `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `SubagentToolWidget`,
-  `QuestionToolWidget`, `PlanToolWidget`, `SkillToolWidget`, `RuleToolWidget`,
-  `ToolSearchToolWidget`, `ToolDefaultWidget`, plus matching `<Tool>Renderer(tool state.ToolPart) kitex.Node` functions.
+  `DownloadToolWidget`, `TasksToolWidget`, `TodosToolWidget`, `InvokeAgentToolWidget`,
+  `ManageAgentsToolWidget`, `QuestionToolWidget`, `EnterPlanToolWidget`, `ExitPlanToolWidget`,
+  `LoadSkillToolWidget`, `LoadRuleToolWidget`, `ToolSearchToolWidget`, `ToolDefaultWidget` —
+  all PascalCase `kitex.FC` components taking `MessageToolProps` (invoked directly via `.Props(...)`
+  from `MessageTool` without intermediate `<Tool>Renderer` wrappers) and composing `ToolWidgetFrame`
+  (`kitex.FCC`).
 - **Diff**: `DiffView`.
 
-Adding a tool widget means adding both the `kitex.FC` and its `Renderer`, and wiring it into the
-renderer dispatch — the default widget exists so an unmapped tool still renders sanely.
+Adding a tool widget means adding the PascalCase `kitex.FC` taking `MessageToolProps` and wiring it
+into `MessageTool`'s switch — `ToolDefaultWidget` exists so an unmapped tool still renders sanely.
 
 ## `Picker` — the interactive-list default
 

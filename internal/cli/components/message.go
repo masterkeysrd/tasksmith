@@ -103,77 +103,40 @@ type MessageProps struct {
 	Message state.Message
 }
 
-func Message(props MessageProps) kitex.Node {
-	return messageFC.Props(props)
-}
+var Message = MessageView.Props
 
-var messageFC = kitex.FC("Message", func(props MessageProps) kitex.Node {
-	switch props.Message.Role {
+var MessageView = kitex.FC("MessageView", func(props MessageProps) kitex.Node {
+	sheet := styles.Use(newMessageStyles)
+	message := props.Message
+	var row, prefixStyle style.Style
+	var prefix string
+
+	switch message.Role {
 	case api.RoleUser:
-		return UserMessage(props)
-	case api.RoleAssistant, api.RoleTool:
-		return messageBodyFC.Props(props)
+		row, prefixStyle, prefix = sheet.UserRow, sheet.UserPrefix, "> "
 	case api.RoleSystem:
-		return SystemMessage(props)
+		row, prefixStyle, prefix = sheet.SystemRow, sheet.Prefix, "[system] "
+	case api.RoleAssistant, api.RoleTool:
+		row = sheet.Body
 	default:
-		return messageError(fmt.Sprintf("Unable to render message: unsupported role %q", props.Message.Role))
-	}
-})
-
-func UserMessage(props MessageProps) kitex.Node {
-	return userMessageFC.Props(props)
-}
-
-var userMessageFC = kitex.FC("UserMessage", func(props MessageProps) kitex.Node {
-	sheet := styles.Use(newMessageStyles)
-
-	parts := messageParts(props.Message, sheet)
-	if len(parts) == 0 {
-		return nil
+		return kitex.Span.Style(sheet.Error, kitex.Textf("Unable to render message: unsupported role %q", message.Role))
 	}
 
-	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: sheet.UserRow},
-		kitex.Span.Style(sheet.UserPrefix, kitex.Text("> ")),
-		kitex.Box.Style(sheet.Parts, parts...),
-	)
-})
-
-func AssistantMessage(props MessageProps) kitex.Node {
-	return messageBodyFC.Props(props)
-}
-
-var messageBodyFC = kitex.FC("MessageBody", func(props MessageProps) kitex.Node {
-	sheet := styles.Use(newMessageStyles)
-
-	return messageBody(props.Message, sheet)
-})
-
-func SystemMessage(props MessageProps) kitex.Node {
-	return systemMessageFC.Props(props)
-}
-
-var systemMessageFC = kitex.FC("SystemMessage", func(props MessageProps) kitex.Node {
-	sheet := styles.Use(newMessageStyles)
-
-	parts := messageParts(props.Message, sheet)
-	if len(parts) == 0 {
-		return nil
-	}
-
-	return kitex.Box(kitex.BoxProps{Key: props.Message.ID, Style: sheet.SystemRow},
-		kitex.Span.Style(sheet.Prefix, kitex.Text("[system] ")),
-		kitex.Box.Style(sheet.Parts, parts...),
-	)
-})
-
-func messageBody(message state.Message, sheet *messageStyles) kitex.Node {
 	parts := messageParts(message, sheet)
 	if len(parts) == 0 {
 		return nil
 	}
 
-	return kitex.Box(kitex.BoxProps{Key: message.ID, Style: sheet.Body}, parts...)
-}
+	box := kitex.BoxProps{Key: message.ID, Style: row}
+	if prefix == "" {
+		return kitex.Box(box, parts...)
+	}
+
+	return kitex.Box(box,
+		kitex.Span.Style(prefixStyle, kitex.Text(prefix)),
+		kitex.Box.Style(sheet.Parts, parts...),
+	)
+})
 
 func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 	parts := make([]kitex.Node, 0, len(message.Parts))
@@ -182,7 +145,10 @@ func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 
 		switch part.Type {
 		case state.PartText:
-			if strings.TrimSpace(part.Text.Text) == "" {
+			hasCitations := message.Role != api.RoleUser &&
+				message.Role != api.RoleSystem &&
+				len(api.UniqueCitations(part.Text.Annotations)) > 0
+			if strings.TrimSpace(part.Text.Text) == "" && !hasCitations {
 				continue
 			}
 
@@ -193,36 +159,49 @@ func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 				case strings.Contains(text, "<embedded_skill"):
 					skillName := extractEmbeddedSkillName(text)
 					cmdText := extractEmbeddedSkillCommand(text)
-					node = kitex.Box.Style(
-						sheet.SkillRow,
+					node = kitex.Box(kitex.BoxProps{Key: part.ID, Style: sheet.SkillRow},
 						kitex.Span.Style(sheet.SkillCommand, kitex.Text(cmdText+" ")),
 						kitex.Span.Style(
 							sheet.SkillLabel,
 							kitex.Textf("[Skill: %s]", skillName)),
 					)
 				case len(message.Attachments) > 0:
-					node = uicomponents.Markdown(uicomponents.MarkdownProps{
+					markdown := uicomponents.Markdown(uicomponents.MarkdownProps{
 						Source:      text,
 						Attachments: message.Attachments,
 						Style:       sheet.UserText,
 					})
+					node = kitex.Box(kitex.BoxProps{Key: part.ID, Style: sheet.Part}, markdown)
 				default:
-					node = kitex.Span.Style(sheet.UserText, kitex.Text(part.Text.Text))
+					node = kitex.Span(kitex.SpanProps{Key: part.ID, Style: sheet.UserText}, kitex.Text(part.Text.Text))
 				}
 			case api.RoleSystem:
-				node = kitex.Span.Style(
-					sheet.SystemText,
+				node = kitex.Span(kitex.SpanProps{Key: part.ID, Style: sheet.SystemText},
 					kitex.Text(part.Text.Text))
 			default:
-				node = MessageText(MessageTextProps{Text: part.Text.Text})
+				node = MessageText(MessageTextProps{
+					Key:         part.ID,
+					Text:        part.Text.Text,
+					Annotations: part.Text.Annotations,
+				})
+				if !hasCitations {
+					node = kitex.Box(kitex.BoxProps{Key: part.ID, Style: sheet.Part}, node)
+				}
 			}
 		case state.PartThought:
 			if strings.TrimSpace(part.Thought.Text) == "" {
 				continue
 			}
-			node = MessageThought(MessageThoughtProps{Text: part.Thought.Text, Streaming: part.Thought.Streaming})
+			node = MessageThought.Props(MessageThoughtProps{
+				Key:       part.ID,
+				Text:      part.Thought.Text,
+				Streaming: part.Thought.Streaming,
+			})
 		case state.PartTool:
-			node = MessageTool(MessageToolProps{Tool: *part.Tool})
+			node = MessageTool(MessageToolProps{
+				Key:  part.ID,
+				Tool: *part.Tool,
+			})
 		case state.PartMedia:
 			if part.Media == nil {
 				continue
@@ -240,32 +219,19 @@ func messageParts(message state.Message, sheet *messageStyles) []kitex.Node {
 				}
 				label = fmt.Sprintf("%s (%s)", label, meta)
 			}
-			node = kitex.Box.Style(
-				sheet.Media,
+			node = kitex.Box(kitex.BoxProps{Key: part.ID, Style: sheet.Media},
 				icon.FileIcon(icon.FileIconProps{Path: part.Media.Media.DisplayName}),
 				kitex.Span.Style(sheet.MediaLabel, kitex.Text(label)),
 			)
 		default:
-			node = messageError(fmt.Sprintf("Unable to render message part: unsupported type %q", part.Type))
+			node = kitex.Span(kitex.SpanProps{Key: part.ID, Style: sheet.Error},
+				kitex.Textf("Unable to render message part: unsupported type %q", part.Type))
 		}
-		parts = append(parts, kitex.Box(kitex.BoxProps{
-			Key:   part.ID,
-			Style: sheet.Part,
-		}, node))
+		parts = append(parts, node)
 	}
 
 	return parts
 }
-
-func messageError(text string) kitex.Node {
-	return messageErrorFC.Props(text)
-}
-
-var messageErrorFC = kitex.FC("MessageError", func(text string) kitex.Node {
-	sheet := styles.Use(newMessageStyles)
-
-	return kitex.Span.Style(sheet.Error, kitex.Text(text))
-})
 
 func extractEmbeddedSkillName(s string) string {
 	idx := strings.Index(s, "<embedded_skill name=\"")

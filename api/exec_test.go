@@ -6,9 +6,34 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestExecResultAnnotations(t *testing.T) {
+	for _, anns := range [][]Annotation{nil, {{Type: AnnotationCitation, URL: "source"}}} {
+		in := ExecResult{Annotations: anns}
+
+		data, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if bytes.Contains(data, []byte(`"annotations"`)) != (len(anns) != 0) {
+			t.Fatalf("unexpected annotations field: %s", data)
+		}
+
+		var out ExecResult
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+
+		if !reflect.DeepEqual(out.Annotations, anns) {
+			t.Fatalf("annotations = %#v, want %#v", out.Annotations, anns)
+		}
+	}
+}
 
 func TestNextOutputFrame(t *testing.T) {
 	r := NewExecFrameReader(strings.NewReader(`{"type":"session","session_id":"s"}

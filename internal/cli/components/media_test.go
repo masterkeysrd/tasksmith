@@ -334,7 +334,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Pages:    "1-10",
 		})
 
-		rendered := testutils.Render(t, controller.Provider(st, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{
 			Tool: state.ToolPart{
 				ID:     "call-1",
 				Status: state.ToolSucceeded,
@@ -372,7 +372,7 @@ func TestViewToolWidgetMediaAndOmitted(t *testing.T) {
 			Omitted:  true,
 		})
 
-		rendered := testutils.Render(t, controller.Provider(st, ViewToolWidget(ViewToolWidgetProps{
+		rendered := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{
 			Tool: state.ToolPart{
 				ID:     "call-2",
 				Status: state.ToolSucceeded,
