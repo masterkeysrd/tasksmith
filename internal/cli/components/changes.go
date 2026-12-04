@@ -8,13 +8,86 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/core/diff"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type DiffLineStyles struct {
+	Background                         color.Color
+	Gutter, Separator, Space, Fallback style.Style
+}
+
+func (line *DiffLineStyles) withBackground(base style.Style) style.Style {
+	if line.Background != nil {
+		return base.Background(line.Background)
+	}
+
+	return base
+}
+
+type DiffStyles struct {
+	Root, Gutter, Separator, Code, Header style.Style
+	Equal, Added, Removed, Hunk           DiffLineStyles
+}
+
+func (sheet *DiffStyles) line(row AlignedRow) *DiffLineStyles {
+	switch {
+	case row.IsHeader:
+		return &sheet.Hunk
+	case row.Op == diff.OpDelete:
+		return &sheet.Removed
+	case row.Op == diff.OpInsert:
+		return &sheet.Added
+	default:
+		return &sheet.Equal
+	}
+}
+
+func NewDiffStyles(s *theme.Scheme) *DiffStyles {
+	common := styles.NewCommon(s)
+	pre := style.S().WhiteSpace(style.WhiteSpacePre)
+	line := func(bg color.Color) DiffLineStyles {
+		row := DiffLineStyles{Background: bg}
+		row.Gutter = row.withBackground(pre.Merge(common.Muted))
+		row.Separator = row.withBackground(pre.Foreground(s.Color.Border.Default))
+		row.Space = row.withBackground(pre)
+		row.Fallback = row.withBackground(pre.Merge(common.Primary))
+
+		return row
+	}
+	fixed := func(width int) style.Style {
+		return style.S().
+			Width(style.Cells(width)).
+			MinWidth(style.Cells(width)).
+			MaxWidth(style.Cells(width)).
+			Flex(0, 0)
+	}
+	hunk := line(s.Color.Diff.HunkBg)
+
+	return &DiffStyles{
+		Root: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)),
+		Gutter:    fixed(12),
+		Separator: fixed(1),
+		Code: style.S().
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Header: hunk.Space.
+			Bold(true).
+			Foreground(s.Color.Diff.HunkText),
+		Equal:   line(nil),
+		Added:   line(s.Color.Diff.AddedBg),
+		Removed: line(s.Color.Diff.RemovedBg),
+		Hunk:    hunk,
+	}
+}
 
 // DiffProps defines the properties for rendering a unified diff.
 type DiffProps struct {
@@ -23,6 +96,121 @@ type DiffProps struct {
 	Lang  string
 	Style style.Style
 }
+
+// DiffView is a trail functional component rendering unified diff lines with syntax highlighting
+// and theme-aware colors in a 3-column layout (gutter, separator, code).
+var DiffView = kx.FC("DiffView", func(props DiffProps) kx.Node {
+	sheet := styles.Use(NewDiffStyles)
+	scheme := theme.UseTheme()
+
+	diffText := strings.TrimSpace(props.Text)
+	if diffText == "" {
+		return nil
+	}
+
+	rows, extractedPath := parseUnifiedDiff(props.Text)
+	if len(rows) == 0 {
+		return nil
+	}
+
+	targetPath := props.Path
+	if targetPath == "" {
+		targetPath = extractedPath
+	}
+
+	var lexer chroma.Lexer
+	if props.Lang != "" {
+		lexer = lexers.Get(props.Lang)
+	}
+
+	if lexer == nil && targetPath != "" {
+		lexer = lexers.Match(targetPath)
+	}
+
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	lexer = chroma.Coalesce(lexer)
+
+	var gutterSpans []kx.Node
+	var sepSpans []kx.Node
+	var codeSpans []kx.Node
+
+	for _, row := range rows {
+		line := sheet.line(row)
+
+		var gutterText string
+		if row.IsHeader {
+			gutterText = fmt.Sprintf("%12s\n", "")
+		} else {
+			numAStr := ""
+			if row.NumA > 0 {
+				numAStr = strconv.Itoa(row.NumA)
+			}
+
+			numBStr := ""
+			if row.NumB > 0 {
+				numBStr = strconv.Itoa(row.NumB)
+			}
+			sign := " "
+
+			switch row.Op {
+			case diff.OpDelete:
+				sign = "-"
+			case diff.OpInsert:
+				sign = "+"
+			}
+			gutterText = fmt.Sprintf("%5s%5s %s\n", numAStr, numBStr, sign)
+		}
+
+		gutterSpans = append(gutterSpans, kx.Span.Style(line.Gutter, kx.Text(gutterText)))
+		sepSpans = append(sepSpans, kx.Span.Style(line.Separator, kx.Text("│\n")))
+
+		if row.IsHeader {
+			codeSpans = append(codeSpans, kx.Span.Style(sheet.Header, kx.Text(row.HeaderText)))
+			if line.Background != nil {
+				if paddingLength := 500 - len(row.HeaderText); paddingLength > 0 {
+					codeSpans = append(codeSpans, kx.Span.Style(
+						line.Space,
+						kx.Text(strings.Repeat(" ", paddingLength)),
+					))
+				}
+			}
+
+			codeSpans = append(codeSpans, kx.Span.Style(line.Space, kx.Text("\n")))
+		} else {
+			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
+
+			iterator, err := lexer.Tokenise(nil, codeLine)
+			if err != nil {
+				codeSpans = append(codeSpans, kx.Span.Style(line.Fallback, kx.Text(codeLine)))
+			} else {
+				for tok := iterator(); tok != chroma.EOF; tok = iterator() {
+					tokStyle := line.withBackground(uicomponents.ResolveTokenStyle(scheme, tok.Type))
+					codeSpans = append(codeSpans, kx.Span.Style(
+						tokStyle, kx.Text(tok.Value)))
+				}
+			}
+
+			if line.Background != nil {
+				if paddingLength := 500 - len(codeLine); paddingLength > 0 {
+					codeSpans = append(codeSpans, kx.Span.Style(
+						line.Space,
+						kx.Text(strings.Repeat(" ", paddingLength)),
+					))
+				}
+			}
+
+			codeSpans = append(codeSpans, kx.Span.Style(line.Space, kx.Text("\n")))
+		}
+	}
+
+	return kx.Box.Style(sheet.Root.Merge(props.Style),
+		kx.Box.Style(sheet.Gutter, gutterSpans...),
+		kx.Box.Style(sheet.Separator, sepSpans...),
+		kx.Box.Style(sheet.Code, codeSpans...),
+	)
+})
 
 // AlignedRow represents a single line in a unified diff layout.
 type AlignedRow struct {
@@ -155,197 +343,4 @@ func parseUnifiedDiff(diffStr string) ([]AlignedRow, string) {
 	}
 
 	return rows, extractedPath
-}
-
-// DiffView is a trail functional component rendering unified diff lines with syntax highlighting
-// and theme-aware colors in a 3-column layout (gutter, separator, code).
-func DiffView(props DiffProps) kitex.Node {
-	return diffViewFC.Props(props)
-}
-
-var diffViewFC = kitex.FC("DiffView", func(props DiffProps) kitex.Node {
-	sheet := styles.Use(newDiffViewStyles)
-
-	diffText := strings.TrimSpace(props.Text)
-	if diffText == "" {
-		return nil
-	}
-
-	rows, extractedPath := parseUnifiedDiff(props.Text)
-	if len(rows) == 0 {
-		return nil
-	}
-
-	targetPath := props.Path
-	if targetPath == "" {
-		targetPath = extractedPath
-	}
-
-	var lexer chroma.Lexer
-	if props.Lang != "" {
-		lexer = lexers.Get(props.Lang)
-	}
-
-	if lexer == nil && targetPath != "" {
-		lexer = lexers.Match(targetPath)
-	}
-
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
-	lexer = chroma.Coalesce(lexer)
-
-	var gutterSpans []kitex.Node
-	var sepSpans []kitex.Node
-	var codeSpans []kitex.Node
-
-	for _, row := range rows {
-		line := sheet.line(row)
-
-		var gutterText string
-		if row.IsHeader {
-			gutterText = fmt.Sprintf("%12s\n", "")
-		} else {
-			numAStr := ""
-			if row.NumA > 0 {
-				numAStr = strconv.Itoa(row.NumA)
-			}
-
-			numBStr := ""
-			if row.NumB > 0 {
-				numBStr = strconv.Itoa(row.NumB)
-			}
-			sign := " "
-
-			switch row.Op {
-			case diff.OpDelete:
-				sign = "-"
-			case diff.OpInsert:
-				sign = "+"
-			}
-			gutterText = fmt.Sprintf("%5s%5s %s\n", numAStr, numBStr, sign)
-		}
-
-		gutterSpans = append(gutterSpans, kitex.Span.Style(line.Gutter, kitex.Text(gutterText)))
-		sepSpans = append(sepSpans, kitex.Span.Style(line.Separator, kitex.Text("│\n")))
-
-		if row.IsHeader {
-			codeSpans = append(codeSpans, kitex.Span.Style(sheet.Header, kitex.Text(row.HeaderText)))
-			if line.bg != nil {
-				if paddingLength := 500 - len(row.HeaderText); paddingLength > 0 {
-					codeSpans = append(codeSpans, kitex.Span.Style(
-						line.Space,
-						kitex.Text(strings.Repeat(" ", paddingLength)),
-					))
-				}
-			}
-
-			codeSpans = append(codeSpans, kitex.Span.Style(line.Space, kitex.Text("\n")))
-		} else {
-			codeLine := strings.ReplaceAll(row.Text, "\t", "    ")
-
-			iterator, err := lexer.Tokenise(nil, codeLine)
-			if err != nil {
-				codeSpans = append(codeSpans, kitex.Span.Style(line.Fallback, kitex.Text(codeLine)))
-			} else {
-				for tok := iterator(); tok != chroma.EOF; tok = iterator() {
-					tokStyle := line.withBackground(uicomponents.ResolveTokenStyle(sheet.scheme, tok.Type))
-					codeSpans = append(codeSpans, kitex.Span.Style(
-						tokStyle, kitex.Text(tok.Value)))
-				}
-			}
-
-			if line.bg != nil {
-				if paddingLength := 500 - len(codeLine); paddingLength > 0 {
-					codeSpans = append(codeSpans, kitex.Span.Style(
-						line.Space,
-						kitex.Text(strings.Repeat(" ", paddingLength)),
-					))
-				}
-			}
-
-			codeSpans = append(codeSpans, kitex.Span.Style(line.Space, kitex.Text("\n")))
-		}
-	}
-
-	return kitex.Box.Style(sheet.Root.Merge(props.Style),
-		kitex.Box.Style(sheet.Gutter, gutterSpans...),
-		kitex.Box.Style(sheet.Separator, sepSpans...),
-		kitex.Box.Style(sheet.Code, codeSpans...),
-	)
-})
-
-type diffLineStyles struct {
-	bg                                 color.Color
-	Gutter, Separator, Space, Fallback style.Style
-}
-
-func (line *diffLineStyles) withBackground(base style.Style) style.Style {
-	if line.bg != nil {
-		return base.Background(line.bg)
-	}
-
-	return base
-}
-
-type diffViewStyles struct {
-	scheme                                *theme.Scheme
-	Root, Gutter, Separator, Code, Header style.Style
-	Equal, Added, Removed, Hunk           diffLineStyles
-}
-
-func (sheet *diffViewStyles) line(row AlignedRow) *diffLineStyles {
-	switch {
-	case row.IsHeader:
-		return &sheet.Hunk
-	case row.Op == diff.OpDelete:
-		return &sheet.Removed
-	case row.Op == diff.OpInsert:
-		return &sheet.Added
-	default:
-		return &sheet.Equal
-	}
-}
-
-func newDiffViewStyles(s *theme.Scheme) *diffViewStyles {
-	common := styles.NewCommon(s)
-	pre := style.S().WhiteSpace(style.WhiteSpacePre)
-	line := func(bg color.Color) diffLineStyles {
-		row := diffLineStyles{bg: bg}
-		row.Gutter = row.withBackground(pre.Merge(common.Muted))
-		row.Separator = row.withBackground(pre.Foreground(s.Color.Border.Default))
-		row.Space = row.withBackground(pre)
-		row.Fallback = row.withBackground(pre.Merge(common.Primary))
-
-		return row
-	}
-	fixed := func(width int) style.Style {
-		return style.S().
-			Width(style.Cells(width)).
-			MinWidth(style.Cells(width)).
-			MaxWidth(style.Cells(width)).
-			Flex(0, 0)
-	}
-	hunk := line(s.Color.Diff.HunkBg)
-
-	return &diffViewStyles{
-		scheme: s,
-		Root: common.Row.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)),
-		Gutter:    fixed(12),
-		Separator: fixed(1),
-		Code: style.S().
-			Flex(1, 1).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		Header: hunk.Space.
-			Bold(true).
-			Foreground(s.Color.Diff.HunkText),
-		Equal:   line(nil),
-		Added:   line(s.Color.Diff.AddedBg),
-		Removed: line(s.Color.Diff.RemovedBg),
-		Hunk:    hunk,
-	}
 }

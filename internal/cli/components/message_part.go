@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -12,41 +12,12 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type messageThoughtStyles struct {
-	Row     style.Style
-	Label   style.Style
-	Details style.Style
-}
-
-func newMessageThoughtStyles(s *theme.Scheme) *messageThoughtStyles {
-	common := styles.NewCommon(s)
-
-	return &messageThoughtStyles{
-		Row: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		Label: common.Secondary.
-			WhiteSpace(style.WhiteSpaceNoWrap).
-			Flex(0, 0),
-		Details: common.Secondary.
-			WhiteSpace(style.WhiteSpaceNoWrap).
-			Flex(0, 1).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden).
-			TextOverflow(style.TextOverflowEllipsis),
-	}
-}
-
 type MessageToolProps struct {
 	Key  string
 	Tool state.ToolPart
 }
 
-func MessageTool(props MessageToolProps) kitex.Node {
+func MessageTool(props MessageToolProps) kx.Node {
 	var name string
 	if props.Tool.Call != nil {
 		name = props.Tool.Call.Name
@@ -66,9 +37,9 @@ func MessageTool(props MessageToolProps) kitex.Node {
 	case "grep":
 		return GrepToolWidget.Props(props)
 	case "load_skill":
-		return LoadSkillToolWidget(props)
+		return LoadSkillToolWidget.Props(props)
 	case "load_rule":
-		return LoadRuleToolWidget(props)
+		return LoadRuleToolWidget.Props(props)
 	case "write":
 		return WriteToolWidget.Props(props)
 	case "edit":
@@ -110,10 +81,10 @@ type MessageTextProps struct {
 	Annotations []api.Annotation
 }
 
-func MessageText(props MessageTextProps) kitex.Node {
+func MessageText(props MessageTextProps) kx.Node {
 	citations := api.UniqueCitations(props.Annotations)
 	if len(citations) == 0 {
-		return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
+		return uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: props.Text})
 	}
 
 	return MessageSources.Props(MessageSourcesProps{
@@ -129,27 +100,56 @@ type MessageSourcesProps struct {
 	Citations []api.Annotation
 }
 
-var MessageSources = kitex.FC("MessageSources", func(props MessageSourcesProps) kitex.Node {
+var MessageSources = kx.FC("MessageSources", func(props MessageSourcesProps) kx.Node {
 	common := styles.UseCommon()
 	source := common.Muted.
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
 
-	return kitex.Box.Style(common.Column.Display(style.DisplayFlex),
-		kitex.If(strings.TrimSpace(props.Text) != "", func() kitex.Node {
-			return uicomponents.Markdown(uicomponents.MarkdownProps{Source: props.Text})
+	return kx.Box.Style(common.Column.Display(style.DisplayFlex),
+		kx.If(strings.TrimSpace(props.Text) != "", func() kx.Node {
+			return uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: props.Text})
 		}),
-		kitex.Span.Style(common.Muted, kitex.Text("Sources")),
-		kitex.Map(props.Citations, func(citation api.Annotation, i int) kitex.Node {
+		kx.Span.Style(common.Muted, kx.Text("Sources")),
+		kx.Map(props.Citations, func(citation api.Annotation, i int) kx.Node {
 			label := citation.URL
 			if citation.Title != "" && citation.Title != citation.URL {
 				label = citation.Title + " · " + citation.URL
 			}
 
-			return kitex.Span.Style(source, kitex.Textf("[%d] %s", i+1, label))
+			return kx.Span.Style(source, kx.Textf("[%d] %s", i+1, label))
 		}),
 	)
 })
+
+type MessageThoughtStyles struct {
+	Row     style.Style
+	Label   style.Style
+	Details style.Style
+}
+
+func NewMessageThoughtStyles(s *theme.Scheme) *MessageThoughtStyles {
+	common := styles.NewCommon(s)
+
+	return &MessageThoughtStyles{
+		Row: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Label: common.Secondary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Details: common.Secondary.
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
+	}
+}
 
 type MessageThoughtProps struct {
 	Key       string
@@ -157,8 +157,8 @@ type MessageThoughtProps struct {
 	Streaming bool
 }
 
-var MessageThought = kitex.FC("MessageThought", func(props MessageThoughtProps) kitex.Node {
-	sheet := styles.Use(newMessageThoughtStyles)
+var MessageThought = kx.FC("MessageThought", func(props MessageThoughtProps) kx.Node {
+	sheet := styles.Use(NewMessageThoughtStyles)
 
 	text := strings.TrimSpace(props.Text)
 	if text == "" {
@@ -176,9 +176,9 @@ var MessageThought = kitex.FC("MessageThought", func(props MessageThoughtProps) 
 		prefix = "○ Thinking ("
 	}
 
-	return kitex.Box.Style(sheet.Row,
-		kitex.Span.Style(sheet.Label, kitex.Text(prefix)),
-		kitex.Span.Style(sheet.Details, kitex.Text(line)),
-		kitex.Span.Style(sheet.Label, kitex.Text(")")),
+	return kx.Box.Style(sheet.Row,
+		kx.Span.Style(sheet.Label, kx.Text(prefix)),
+		kx.Span.Style(sheet.Details, kx.Text(line)),
+		kx.Span.Style(sheet.Label, kx.Text(")")),
 	)
 })

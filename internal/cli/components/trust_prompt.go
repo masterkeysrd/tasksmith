@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -17,15 +17,19 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// TrustDecision represents the user's selected trust action.
-type TrustDecision string
+type TrustPromptStyles struct {
+	styles.Common
+	Section style.Style
+}
 
-const (
-	TrustDecisionFolder     TrustDecision = "folder"
-	TrustDecisionParent     TrustDecision = "parent"
-	TrustDecisionRestricted TrustDecision = "restricted"
-	TrustDecisionExit       TrustDecision = "exit"
-)
+func NewTrustPromptStyles(s *theme.Scheme) TrustPromptStyles {
+	common := styles.NewCommon(s)
+
+	return TrustPromptStyles{
+		Common:  common,
+		Section: common.Column.MarginBottom(1),
+	}
+}
 
 // TrustPromptProps configures the interactive TrustPrompt component.
 type TrustPromptProps struct {
@@ -34,85 +38,35 @@ type TrustPromptProps struct {
 	OnCancel func()
 }
 
-func inlineTrustPrompt(status api.WorkspaceStatus) kitex.Node {
-	return inlineTrustPromptFC.Props(status)
-}
-
-var inlineTrustPromptFC = kitex.FC("InlineTrustPrompt", func(status api.WorkspaceStatus) kitex.Node {
-	st := controller.Use()
-	sheet := styles.UseCommon()
-	failure, setFailure := kitex.UseState("")
-
-	return kitex.Fragment(
-		kitex.If(failure() != "", func() kitex.Node {
-			return kitex.Span.Style(sheet.Error, kitex.Text(failure()))
-		}),
-		TrustPrompt(TrustPromptProps{
-			Status: toTrustStatus(status),
-			OnSelect: func(decision TrustDecision) {
-				switch decision {
-				case TrustDecisionFolder, TrustDecisionParent:
-					scope := api.TrustScope(decision)
-					if err := st.TrustWorkspace(context.Background(), st.Client(), scope, status); err != nil {
-						setFailure("Could not trust workspace: " + err.Error())
-					}
-				case TrustDecisionRestricted:
-					st.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
-				case TrustDecisionExit:
-					st.App.Update((*uistate.AppState).RequestExit)
-				}
-			},
-		}),
-	)
-})
-
-type trustPromptStyles struct {
-	styles.Common
-	section style.Style
-}
-
-func newTrustPromptStyles(s *theme.Scheme) trustPromptStyles {
-	common := styles.NewCommon(s)
-
-	return trustPromptStyles{
-		Common:  common,
-		section: common.Column.MarginBottom(1),
-	}
-}
-
 // TrustPrompt renders the interactive repository trust gate matching section 4.1.
-func TrustPrompt(props TrustPromptProps) kitex.Node {
-	return trustPromptFC.Props(props)
-}
-
-var trustPromptFC = kitex.FC("TrustPrompt", func(props TrustPromptProps) kitex.Node {
-	sheet := styles.Use(newTrustPromptStyles)
+var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
+	sheet := styles.Use(NewTrustPromptStyles)
 
 	folderPath := props.Status.Path
 	parentPath := filepath.Dir(folderPath)
 
-	headerNodes := []kitex.Node{
-		kitex.Box.Style(
-			sheet.section,
-			kitex.Box.Style(
+	headerNodes := []kx.Node{
+		kx.Box.Style(
+			sheet.Section,
+			kx.Box.Style(
 				sheet.Row,
-				kitex.Span.Style(
-					sheet.Title, kitex.Text(folderPath)),
+				kx.Span.Style(
+					sheet.Title, kx.Text(folderPath)),
 			),
 		),
 	}
 
 	if props.Status.FingerprintChanged {
-		headerNodes = append(headerNodes, kitex.Span.Style(
+		headerNodes = append(headerNodes, kx.Span.Style(
 			sheet.Warning,
-			kitex.Text("Executable configuration changed since approval. Review it before trusting again.")))
+			kx.Text("Executable configuration changed since approval. Review it before trusting again.")))
 	}
 
 	execs := props.Status.Executables
 	if len(execs.MCPServers) > 0 || len(execs.CustomTools) > 0 || len(execs.Decisions) > 0 || execs.HasEnv {
-		var execLines []kitex.Node
-		execLines = append(execLines, kitex.Span.Style(
-			sheet.Secondary, kitex.Text("This project ships executable configuration:")))
+		var execLines []kx.Node
+		execLines = append(execLines, kx.Span.Style(
+			sheet.Secondary, kx.Text("This project ships executable configuration:")))
 
 		if len(execs.MCPServers) > 0 {
 			label := fmt.Sprintf(
@@ -120,8 +74,8 @@ var trustPromptFC = kitex.FC("TrustPrompt", func(props TrustPromptProps) kitex.N
 				len(execs.MCPServers),
 				strings.Join(execs.MCPServers, ", "),
 			)
-			execLines = append(execLines, kitex.Span.Style(
-				sheet.Muted, kitex.Text(label)))
+			execLines = append(execLines, kx.Span.Style(
+				sheet.Muted, kx.Text(label)))
 		}
 
 		if len(execs.CustomTools) > 0 {
@@ -130,32 +84,32 @@ var trustPromptFC = kitex.FC("TrustPrompt", func(props TrustPromptProps) kitex.N
 				len(execs.CustomTools),
 				strings.Join(execs.CustomTools, ", "),
 			)
-			execLines = append(execLines, kitex.Span.Style(
-				sheet.Muted, kitex.Text(label)))
+			execLines = append(execLines, kx.Span.Style(
+				sheet.Muted, kx.Text(label)))
 		}
 
 		if len(execs.Decisions) > 0 {
 			label := fmt.Sprintf("  ▸ %d decision(s)   %s", len(execs.Decisions), strings.Join(execs.Decisions, ", "))
-			execLines = append(execLines, kitex.Span.Style(
-				sheet.Muted, kitex.Text(label)))
+			execLines = append(execLines, kx.Span.Style(
+				sheet.Muted, kx.Text(label)))
 		}
 
 		if execs.HasEnv {
-			execLines = append(execLines, kitex.Span.Style(
-				sheet.Muted, kitex.Text("  ▸ .env               loaded into tool environments")))
+			execLines = append(execLines, kx.Span.Style(
+				sheet.Muted, kx.Text("  ▸ .env               loaded into tool environments")))
 		}
 
-		headerNodes = append(headerNodes, kitex.Box.Style(
-			sheet.section, execLines...))
+		headerNodes = append(headerNodes, kx.Box.Style(
+			sheet.Section, execLines...))
 	} else {
-		headerNodes = append(headerNodes, kitex.Box.Style(
-			sheet.section,
-			kitex.Span.Style(
-				sheet.Muted, kitex.Text("No project tools or MCP servers found.")),
+		headerNodes = append(headerNodes, kx.Box.Style(
+			sheet.Section,
+			kx.Span.Style(
+				sheet.Muted, kx.Text("No project tools or MCP servers found.")),
 		))
 	}
 
-	header := kitex.Box.Style(
+	header := kx.Box.Style(
 		sheet.Column, headerNodes...)
 
 	options := []uicomponents.Option{
@@ -204,5 +158,46 @@ var trustPromptFC = kitex.FC("TrustPrompt", func(props TrustPromptProps) kitex.N
 		},
 	}
 
-	return Picker(pickerProps)
+	return Picker.Props(pickerProps)
 })
+
+type InlineTrustPromptProps struct{ Status api.WorkspaceStatus }
+
+var InlineTrustPrompt = kx.FC("InlineTrustPrompt", func(props InlineTrustPromptProps) kx.Node {
+	status := props.Status
+	st := controller.Use()
+	sheet := styles.UseCommon()
+	failure, setFailure := kx.UseState("")
+
+	return kx.Fragment(
+		kx.If(failure() != "", func() kx.Node {
+			return kx.Span.Style(sheet.Error, kx.Text(failure()))
+		}),
+		TrustPrompt.Props(TrustPromptProps{
+			Status: toTrustStatus(status),
+			OnSelect: func(decision TrustDecision) {
+				switch decision {
+				case TrustDecisionFolder, TrustDecisionParent:
+					scope := api.TrustScope(decision)
+					if err := st.TrustWorkspace(context.Background(), st.Client(), scope, status); err != nil {
+						setFailure("Could not trust workspace: " + err.Error())
+					}
+				case TrustDecisionRestricted:
+					st.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
+				case TrustDecisionExit:
+					st.App.Update((*uistate.AppState).RequestExit)
+				}
+			},
+		}),
+	)
+})
+
+// TrustDecision represents the user's selected trust action.
+type TrustDecision string
+
+const (
+	TrustDecisionFolder     TrustDecision = "folder"
+	TrustDecisionParent     TrustDecision = "parent"
+	TrustDecisionRestricted TrustDecision = "restricted"
+	TrustDecisionExit       TrustDecision = "exit"
+)

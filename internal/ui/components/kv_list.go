@@ -2,27 +2,13 @@ package components
 
 import (
 	"github.com/charmbracelet/x/ansi"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type KVItem struct {
-	Label     string
-	Value     string
-	ValueNode kitex.Node
-	Tone      Tone
-	OmitEmpty bool
-}
-
-type KVListProps struct {
-	Items         []KVItem
-	Indent        int
-	MinLabelWidth int
-}
-
-type kvListStyles struct {
+type KVListStyles struct {
 	Common styles.Common
 	List   style.Style
 	Row    style.Style
@@ -30,10 +16,10 @@ type kvListStyles struct {
 	Value  style.Style
 }
 
-func newKVListStyles(s *theme.Scheme) kvListStyles {
+func NewKVListStyles(s *theme.Scheme) KVListStyles {
 	common := styles.NewCommon(s)
 
-	return kvListStyles{
+	return KVListStyles{
 		Common: common,
 		List:   common.Column,
 		Row: common.Row.
@@ -48,13 +34,23 @@ func newKVListStyles(s *theme.Scheme) kvListStyles {
 	}
 }
 
-func KVList(props KVListProps) kitex.Node {
-	return kvListFC.Props(props)
+type KVItem struct {
+	Label     string
+	Value     string
+	ValueNode kx.Node
+	Tone      Tone
+	OmitEmpty bool
 }
 
-var kvListFC = kitex.FC("KVList", func(props KVListProps) kitex.Node {
-	st := styles.Use(newKVListStyles)
-	winSize := kitex.UseViewportSize()
+type KVListProps struct {
+	Items         []KVItem
+	Indent        int
+	MinLabelWidth int
+}
+
+var KVList = kx.FC("KVList", func(props KVListProps) kx.Node {
+	st := styles.Use(NewKVListStyles)
+	winSize := kx.UseViewportSize()
 	width := props.MinLabelWidth
 	hasLabels := props.MinLabelWidth > 0
 	var visible []KVItem
@@ -80,12 +76,12 @@ var kvListFC = kitex.FC("KVList", func(props KVListProps) kitex.Node {
 	}
 	labelStyle := st.Label.Width(style.Cells(labelWidth))
 
-	return kitex.Box.Style(st.List.PaddingLeft(props.Indent),
-		kitex.Map(visible, func(item KVItem, _ int) kitex.Node {
+	return kx.Box.Style(st.List.PaddingLeft(props.Indent),
+		kx.Map(visible, func(item KVItem, _ int) kx.Node {
 			value := item.ValueNode
 			if value == nil {
 				face := item.Tone.textStyle(st.Common).WhiteSpace(style.WhiteSpacePreWrap)
-				value = kitex.Span.Style(face, kitex.Text(item.Value))
+				value = kx.Span.Style(face, kx.Text(item.Value))
 			}
 
 			labelText := ""
@@ -93,11 +89,11 @@ var kvListFC = kitex.FC("KVList", func(props KVListProps) kitex.Node {
 				labelText = item.Label + ":"
 			}
 
-			return kitex.Box.Style(st.Row,
-				kitex.If(hasLabels, func() kitex.Node {
-					return kitex.Span.Style(labelStyle, kitex.Text(labelText))
+			return kx.Box.Style(st.Row,
+				kx.If(hasLabels, func() kx.Node {
+					return kx.Span.Style(labelStyle, kx.Text(labelText))
 				}),
-				kitex.Box.Style(st.Value, value),
+				kx.Box.Style(st.Value, value),
 			)
 		}),
 	)

@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -16,71 +16,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-func SubagentModelBadge(scheme *theme.Scheme, sub api.Session) kitex.Node {
-	id := sub.Config.Model
-
-	var label string
-	if sub.Model != nil {
-		label = sub.Model.Label
-		id = cmp.Or(sub.Model.ID, id, sub.Model.Name)
-	}
-
-	return subagentModelBadge(newMessageToolStyles(scheme), label, id)
-}
-
-func subagentModelBadge(sheet *messageToolStyles, label, id string) kitex.Node {
-	label = format.CompactSingleLine(label, 24)
-	if label == "" {
-		id = strings.TrimSpace(id)
-		if id == "" || strings.HasPrefix(id, "@") {
-			return nil
-		}
-		label = format.CompactSingleLine(path.Base(id), 24)
-	}
-
-	return kitex.Span.Style(sheet.Secondary, kitex.Text(" ["+label+"]"))
-}
-
-// SubagentColor deterministically picks a palette color for an agent persona.
-func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
-	if scheme == nil {
-		return nil
-	}
-
-	return subagentPalette(scheme)[subagentIndex(agentName)]
-}
-
-func subagentIndex(agentName string) int {
-	switch strings.ToLower(strings.TrimSpace(agentName)) {
-	case "explore":
-		return 2
-	case "general":
-		return 1
-	}
-	var h uint32 = 2166136261
-	for i := 0; i < len(agentName); i++ {
-		h ^= uint32(agentName[i])
-		h *= 16777619
-	}
-
-	return int(h % 8)
-}
-
-func subagentPalette(scheme *theme.Scheme) [8]color.Color {
-	return [8]color.Color{
-		scheme.Color.Agent.Subagents.Blue,
-		scheme.Color.Agent.Subagents.Purple,
-		scheme.Color.Agent.Subagents.Cyan,
-		scheme.Color.Agent.Subagents.Green,
-		scheme.Color.Agent.Subagents.Orange,
-		scheme.Color.Agent.Subagents.Pink,
-		scheme.Color.Agent.Subagents.Yellow,
-		scheme.Color.Agent.Subagents.Red,
-	}
-}
-
-var InvokeAgentToolWidget = kitex.FC("InvokeAgentToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var InvokeAgentToolWidget = kx.FC("InvokeAgentToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
 
@@ -111,13 +48,13 @@ var InvokeAgentToolWidget = kitex.FC("InvokeAgentToolWidget", func(props Message
 
 	headerNodes := toolHeaderNodes(sheet, status, verb, true)
 
-	headerNodes = append(headerNodes, kitex.Span.Style(sheet.agentStyle(agentName), kitex.Text("@"+agentName)))
+	headerNodes = append(headerNodes, kx.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)))
 	if badge := subagentModelBadge(sheet, output.ModelLabel, output.Model); badge != nil {
 		headerNodes = append(headerNodes, badge)
 	}
 
 	if title != "" {
-		headerNodes = append(headerNodes, kitex.Span.Style(sheet.Primary, kitex.Text(" "+title)))
+		headerNodes = append(headerNodes, kx.Span.Style(sheet.Primary, kx.Text(" "+title)))
 	}
 
 	var suffix string
@@ -138,12 +75,8 @@ var InvokeAgentToolWidget = kitex.FC("InvokeAgentToolWidget", func(props Message
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func (sheet *messageToolStyles) agentStyle(name string) style.Style {
-	return sheet.agents[subagentIndex(name)]
-}
-
-var ManageAgentsToolWidget = kitex.FC("ManageAgentsToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var ManageAgentsToolWidget = kx.FC("ManageAgentsToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
 
@@ -238,7 +171,7 @@ var ManageAgentsToolWidget = kitex.FC("ManageAgentsToolWidget", func(props Messa
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		targetSpan := kitex.Span.Style(sheet.Primary, kitex.Text(target))
+		targetSpan := kx.Span.Style(sheet.Primary, kx.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
@@ -248,3 +181,76 @@ var ManageAgentsToolWidget = kitex.FC("ManageAgentsToolWidget", func(props Messa
 
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
+
+type SubagentModelBadgeProps struct {
+	Session api.Session
+}
+
+var SubagentModelBadge = kx.FC("SubagentModelBadge", func(props SubagentModelBadgeProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+	sub := props.Session
+	id := sub.Config.Model
+
+	var label string
+	if sub.Model != nil {
+		label = sub.Model.Label
+		id = cmp.Or(sub.Model.ID, id, sub.Model.Name)
+	}
+
+	return subagentModelBadge(sheet, label, id)
+})
+
+func (sheet *MessageToolStyles) agentStyle(name string) style.Style {
+	return sheet.Agents[subagentIndex(name)]
+}
+
+func subagentModelBadge(sheet *MessageToolStyles, label, id string) kx.Node {
+	label = format.CompactSingleLine(label, 24)
+	if label == "" {
+		id = strings.TrimSpace(id)
+		if id == "" || strings.HasPrefix(id, "@") {
+			return nil
+		}
+		label = format.CompactSingleLine(path.Base(id), 24)
+	}
+
+	return kx.Span.Style(sheet.Secondary, kx.Text(" ["+label+"]"))
+}
+
+// SubagentColor deterministically picks a palette color for an agent persona.
+func SubagentColor(scheme *theme.Scheme, agentName string) color.Color {
+	if scheme == nil {
+		return nil
+	}
+
+	return subagentPalette(scheme)[subagentIndex(agentName)]
+}
+
+func subagentIndex(agentName string) int {
+	switch strings.ToLower(strings.TrimSpace(agentName)) {
+	case "explore":
+		return 2
+	case "general":
+		return 1
+	}
+	var h uint32 = 2166136261
+	for i := 0; i < len(agentName); i++ {
+		h ^= uint32(agentName[i])
+		h *= 16777619
+	}
+
+	return int(h % 8)
+}
+
+func subagentPalette(scheme *theme.Scheme) [8]color.Color {
+	return [8]color.Color{
+		scheme.Color.Agent.Subagents.Blue,
+		scheme.Color.Agent.Subagents.Purple,
+		scheme.Color.Agent.Subagents.Cyan,
+		scheme.Color.Agent.Subagents.Green,
+		scheme.Color.Agent.Subagents.Orange,
+		scheme.Color.Agent.Subagents.Pink,
+		scheme.Color.Agent.Subagents.Yellow,
+		scheme.Color.Agent.Subagents.Red,
+	}
+}

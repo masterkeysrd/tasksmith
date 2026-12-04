@@ -1,23 +1,13 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type PanelProps struct {
-	Title      string
-	Subtitle   string
-	Header     kitex.Node
-	Notice     string
-	Error      string
-	Bindings   []KeyBinding
-	OuterStyle *style.Style
-}
-
-type panelStyles struct {
+type PanelStyles struct {
 	Outer    style.Style
 	Header   style.Style
 	Title    style.Style
@@ -27,10 +17,10 @@ type panelStyles struct {
 	Error    style.Style
 }
 
-func newPanelStyles(s *theme.Scheme) panelStyles {
+func NewPanelStyles(s *theme.Scheme) PanelStyles {
 	common := styles.NewCommon(s)
 
-	return panelStyles{
+	return PanelStyles{
 		Outer: common.Panel,
 		Header: common.Row.
 			Display(style.DisplayFlex).
@@ -46,12 +36,18 @@ func newPanelStyles(s *theme.Scheme) panelStyles {
 	}
 }
 
-func Panel(props PanelProps, children ...kitex.Node) kitex.Node {
-	return panelFC.Props(props, children...)
+type PanelProps struct {
+	Title      string
+	Subtitle   string
+	Header     kx.Node
+	Notice     string
+	Error      string
+	Bindings   []KeyBinding
+	OuterStyle *style.Style
 }
 
-var panelFC = kitex.FCC("Panel", func(props PanelProps, children ...kitex.Node) kitex.Node {
-	st := styles.Use(newPanelStyles)
+var Panel = kx.FCC("Panel", func(props PanelProps, children ...kx.Node) kx.Node {
+	st := styles.Use(NewPanelStyles)
 
 	outer := st.Outer
 	if props.OuterStyle != nil {
@@ -60,33 +56,35 @@ var panelFC = kitex.FCC("Panel", func(props PanelProps, children ...kitex.Node) 
 
 	header := props.Header
 	if header == nil {
-		header = kitex.If(props.Title != "" || props.Subtitle != "", func() kitex.Node {
-			return kitex.Box.Style(st.Header,
-				kitex.If(props.Title != "", func() kitex.Node {
-					return kitex.Span.Style(st.Title, kitex.Text(props.Title))
+		header = kx.If(props.Title != "" || props.Subtitle != "", func() kx.Node {
+			return kx.Box.Style(st.Header,
+				kx.If(props.Title != "", func() kx.Node {
+					return kx.Span.Style(st.Title, kx.Text(props.Title))
 				}),
-				kitex.If(props.Subtitle != "", func() kitex.Node {
-					return kitex.Span.Style(st.Subtitle, kitex.Text(props.Subtitle))
+				kx.If(props.Subtitle != "", func() kx.Node {
+					return kx.Span.Style(st.Subtitle, kx.Text(props.Subtitle))
 				}),
 			)
 		})
 	}
 
-	return kitex.Box.Style(outer,
+	return kx.Box.Style(outer,
 		header,
-		kitex.Fragment(children...),
-		kitex.If(props.Notice != "", func() kitex.Node {
-			return kitex.Box.Style(st.Row,
-				kitex.Span.Style(st.Notice, kitex.Text(props.Notice)),
+		kx.Fragment(children...),
+		kx.If(props.Notice != "", func() kx.Node {
+			return kx.Box.Style(st.Row,
+				kx.Span.Style(st.Notice, kx.Text(props.Notice)),
 			)
 		}),
-		kitex.If(props.Error != "", func() kitex.Node {
-			return kitex.Box.Style(st.Row,
-				kitex.Span.Style(st.Error, kitex.Text(props.Error)),
+		kx.If(props.Error != "", func() kx.Node {
+			return kx.Box.Style(st.Row,
+				kx.Span.Style(st.Error, kx.Text(props.Error)),
 			)
 		}),
-		kitex.If(len(props.Bindings) > 0, func() kitex.Node {
-			return KeyboardHint(KeyboardHintProps{Bindings: props.Bindings})
+		kx.If(len(props.Bindings) > 0, func() kx.Node {
+			return KeyboardHint.Props(KeyboardHintProps{
+				Bindings: props.Bindings,
+			})
 		}),
 	)
 })

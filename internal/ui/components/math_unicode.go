@@ -326,7 +326,9 @@ func parseMath(s string, style mathStyle, depth int, emit func(string, mathStyle
 						if exp, ok := mathScript(index, true); ok {
 							buf.WriteString(exp)
 						} else {
-							buf.WriteString("[" + index + "]")
+							buf.WriteString("[")
+							buf.WriteString(index)
+							buf.WriteString("]")
 						}
 						buf.WriteRune('√')
 						flush()
@@ -350,7 +352,8 @@ func parseMath(s string, style mathStyle, depth int, emit func(string, mathStyle
 				buf.WriteString(name)
 				continue
 			}
-			buf.WriteString(`\` + name)
+			buf.WriteString(`\`)
+			buf.WriteString(name)
 		default:
 			i := strings.IndexAny(s, "{^_\\")
 			if i < 0 {

@@ -1,11 +1,11 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-func LoadSkillToolWidget(props MessageToolProps) kitex.Node {
+var LoadSkillToolWidget = kx.FC("LoadSkillToolWidget", func(props MessageToolProps) kx.Node {
 	tool := props.Tool
 	input := tool.Input[api.LoadSkillInput]()
 	output := tool.Output[api.LoadSkillOutput]()
@@ -18,4 +18,4 @@ func LoadSkillToolWidget(props MessageToolProps) kitex.Node {
 		OutputName: output.Skill,
 		Truncated:  output.Truncated,
 	})
-}
+})

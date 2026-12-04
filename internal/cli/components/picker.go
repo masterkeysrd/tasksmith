@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -16,52 +16,47 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// DefaultPickerBindings defines the default keyboard shortcuts displayed on the picker.
-var DefaultPickerBindings = []components.KeyBinding{
-	{Key: "↑/↓", Label: "Navigate"},
-	{Key: "enter", Label: "Confirm"},
-	{Key: "esc", Label: "Cancel"},
+type PickerStyles struct {
+	Panel, Row, Title, Muted, Secondary, Highlight, SubtitleSpacing style.Style
+	InputRow, FilterLabel, ActionLabel, Input, Footer, Notice       style.Style
 }
 
-// ConfirmAction defines an inline confirmation prompt triggered by a custom key.
-type ConfirmAction struct {
-	Prompt         func(opt components.Option) string
-	DisabledReason func(opt components.Option) string
-	OnConfirm      func(opt components.Option)
-}
+func NewPickerStyles(s *theme.Scheme) PickerStyles {
+	c := styles.NewCommon(s)
+	label := c.Title.
+		Margin(0, 1, 0, 0).
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpacePre)
 
-// InputAction defines an inline text input prompt triggered by a custom key.
-type InputAction struct {
-	Prompt       string
-	InitialValue func(opt components.Option) string
-	// DisabledReason optionally explains, per option, why the prompt must not
-	// open (e.g. the highlighted row is not editable). A non-empty reason
-	// surfaces as an inline notice instead of the input modal.
-	DisabledReason func(opt components.Option) string
-	OnSubmit       func(opt components.Option, value string)
-}
-
-type pickerMode int
-
-const (
-	pickerModeBrowse pickerMode = iota
-	pickerModeConfirm
-	pickerModeInput
-)
-
-type pickerModalState struct {
-	mode          pickerMode
-	targetOpt     components.Option
-	activeConfirm ConfirmAction
-	activeInput   InputAction
-	inputVal      string
+	return PickerStyles{
+		Panel:     c.Panel,
+		Row:       c.Row,
+		Title:     c.Title,
+		Muted:     c.Muted,
+		Secondary: c.Secondary,
+		Highlight: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		SubtitleSpacing: style.S().Margin(0, 0, 1, 0),
+		InputRow: c.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			Width(style.Percent(100)),
+		FilterLabel: label,
+		ActionLabel: label.Foreground(s.Color.Icon.Primary),
+		Input:       style.S().Flex(1),
+		Footer: c.Muted.
+			Margin(1, 0, 0, 0).
+			WhiteSpace(style.WhiteSpacePre),
+		Notice: c.Secondary.Margin(1, 0, 0, 0),
+	}
 }
 
 // PickerProps defines the properties for the interactive Picker component.
 type PickerProps struct {
 	Title    string
 	Subtitle string // Optional muted line under the title (e.g. an item count)
-	Header   kitex.Node
+	Header   kx.Node
 	Options  []components.Option
 	// MaxVisible limits options before scrolling (defaults to components.DefaultPickerMaxVisible).
 	MaxVisible int
@@ -87,83 +82,20 @@ type PickerProps struct {
 	OnCancel       func()
 }
 
-// NewPicker constructs an initialized PickerProps with default bindings and cursor at current.
-func NewPicker(title string, opts []components.Option, onSelect func(opt components.Option)) PickerProps {
-	return PickerProps{
-		Title:    title,
-		Options:  opts,
-		Bindings: DefaultPickerBindings,
-		OnSelect: onSelect,
-	}
-}
-
-// isFilterTypedKey reports whether the event is a plain unmodified printable
-// keystroke destined for a filter input (Text is set for printable characters
-// only, and chords like ctrl+s keep their modifier bits).
-func isFilterTypedKey(ke event.KeyEvent) bool {
-	return ke.Text != "" && ke.Mod == 0
-}
-
-func initialCursor(opts []components.Option) int {
-	for i, opt := range opts {
-		if opt.Current {
-			return i
-		}
-	}
-
-	return 0
-}
-
-func filterOptions(opts []components.Option, query string) []components.Option {
-	q := strings.TrimSpace(strings.ToLower(query))
-	if q == "" {
-		return opts
-	}
-	var res []components.Option
-
-	for _, opt := range opts {
-		if strings.Contains(strings.ToLower(opt.Label), q) ||
-			strings.Contains(strings.ToLower(opt.Description), q) ||
-			strings.Contains(strings.ToLower(opt.Value), q) ||
-			strings.Contains(strings.ToLower(opt.Search), q) {
-			res = append(res, opt)
-			continue
-		}
-		match := false
-
-		for _, cell := range opt.Cells {
-			if strings.Contains(strings.ToLower(cell), q) {
-				match = true
-				break
-			}
-		}
-
-		if match {
-			res = append(res, opt)
-		}
-	}
-
-	return res
-}
-
 // Picker is a trail functional component managing interactive item selection,
 // filtering, custom actions, and keyboard navigation.
-func Picker(props PickerProps) kitex.Node {
-	return pickerFC.Props(props)
-}
+var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
+	sheet := styles.Use(NewPickerStyles)
+	winSize := kx.UseViewportSize()
 
-var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
-	sheet := styles.Use(newPickerStyles)
-	winSize := kitex.UseViewportSize()
+	filter, setFilter := kx.UseState("")
+	modal, setModal := kx.UseState(pickerModalState{mode: pickerModeBrowse})
+	notice, setNotice := kx.UseState("")
 
-	filter, setFilter := kitex.UseState("")
-	modal, setModal := kitex.UseState(pickerModalState{mode: pickerModeBrowse})
-	notice, setNotice := kitex.UseState("")
+	filterInputRef := kx.UseRef[dom.Element](nil)
+	actionInputRef := kx.UseRef[dom.Element](nil)
 
-	filterInputRef := kitex.UseRef[dom.Element](nil)
-	actionInputRef := kitex.UseRef[dom.Element](nil)
-
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if props.OnOpen != nil {
 			props.OnOpen()
 		}
@@ -179,7 +111,7 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 		IsActive:  st.mode == pickerModeInput,
 	})
 
-	filtered := kitex.UseMemo(func() []components.Option {
+	filtered := kx.UseMemo(func() []components.Option {
 		return filterOptions(props.Options, filter())
 	}, props.Options, filter())
 
@@ -305,20 +237,20 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 		maxVis = components.DefaultPickerMaxVisible
 	}
 
-	return kitex.Box.Style(sheet.panel,
-		kitex.If(props.Title != "", func() kitex.Node {
-			return kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.title, kitex.Text(props.Title)))
+	return kx.Box.Style(sheet.Panel,
+		kx.If(props.Title != "", func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text(props.Title)))
 		}),
-		kitex.If(props.Subtitle != "", func() kitex.Node {
-			return kitex.Box.Style(sheet.row.When(!props.Filterable, sheet.subtitleSpacing),
-				kitex.Span.Style(sheet.muted, kitex.Text(props.Subtitle)))
+		kx.If(props.Subtitle != "", func() kx.Node {
+			return kx.Box.Style(sheet.Row.When(!props.Filterable, sheet.SubtitleSpacing),
+				kx.Span.Style(sheet.Muted, kx.Text(props.Subtitle)))
 		}),
-		kitex.If(props.Filterable && st.mode == pickerModeBrowse, func() kitex.Node {
-			return kitex.Box.Style(sheet.inputRow, kitex.Span.Style(sheet.filterLabel, kitex.Text("Filter:")),
-				kitex.Input(kitex.InputProps{
+		kx.If(props.Filterable && st.mode == pickerModeBrowse, func() kx.Node {
+			return kx.Box.Style(sheet.InputRow, kx.Span.Style(sheet.FilterLabel, kx.Text("Filter:")),
+				kx.Input(kx.InputProps{
 					Ref:   filterInputRef,
 					Value: filter(),
-					Style: sheet.input,
+					Style: sheet.Input,
 					OnValueChange: func(val string) {
 						setFilter(val)
 						cursor.Set(0)
@@ -333,30 +265,37 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 			)
 		}),
 		props.Header,
-		components.OptionList(components.OptionListProps{
+		components.OptionList.Props(components.OptionListProps{
 			Options:    filtered,
 			Selected:   cur,
 			EmptyText:  "  No matching options.",
 			MaxVisible: maxVis,
 			Columns:    props.Columns,
 			Styles: &components.OptionListStyles{
-				Option:      sheet.secondary,
-				Selected:    sheet.highlight,
-				Description: sheet.muted,
+				Option:      sheet.Secondary,
+				Selected:    sheet.Highlight,
+				Description: sheet.Muted,
 			},
 			GroupLabel: props.GroupLabel,
 		}),
-		pickerFooter(sheet, props, filtered, cur, winSize.Width),
-		kitex.If(st.mode == pickerModeConfirm, func() kitex.Node {
-			return pickerConfirmation(sheet, st)
+		PickerFooter.Props(PickerFooterProps{
+			Footer:   props.Footer,
+			Filtered: filtered,
+			Cursor:   cur,
+			Width:    winSize.Width,
 		}),
-		kitex.If(st.mode == pickerModeInput, func() kitex.Node {
-			return kitex.Fragment(trail.Newline(1), kitex.Box.Style(sheet.inputRow,
-				kitex.Span.Style(sheet.actionLabel, kitex.Text(st.activeInput.Prompt)),
-				kitex.Input(kitex.InputProps{
+		kx.If(st.mode == pickerModeConfirm, func() kx.Node {
+			return PickerConfirmation.Props(PickerConfirmationProps{
+				Modal: st,
+			})
+		}),
+		kx.If(st.mode == pickerModeInput, func() kx.Node {
+			return kx.Fragment(trail.Newline(1), kx.Box.Style(sheet.InputRow,
+				kx.Span.Style(sheet.ActionLabel, kx.Text(st.activeInput.Prompt)),
+				kx.Input(kx.InputProps{
 					Ref:   actionInputRef,
 					Value: st.inputVal,
-					Style: sheet.input,
+					Style: sheet.Input,
 					OnValueChange: func(val string) {
 						current := modal()
 						current.inputVal = val
@@ -383,39 +322,154 @@ var pickerFC = kitex.FC("Picker", func(props PickerProps) kitex.Node {
 				}),
 			))
 		}),
-		kitex.If(notice() != "", func() kitex.Node {
-			return kitex.Span.Style(sheet.notice, kitex.Textf("  %s", notice()))
+		kx.If(notice() != "", func() kx.Node {
+			return kx.Span.Style(sheet.Notice, kx.Textf("  %s", notice()))
 		}),
-		components.KeyboardHint(components.KeyboardHintProps{Bindings: pickerBindings(st.mode, props.Bindings)}),
+		components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: pickerBindings(st.mode, props.Bindings)}),
 	)
 })
 
-func pickerConfirmation(sheet pickerStyles, st pickerModalState) kitex.Node {
-	promptText := ""
-	if st.activeConfirm.Prompt != nil {
-		promptText = st.activeConfirm.Prompt(st.targetOpt)
-	}
-
-	return kitex.Fragment(trail.Newline(1), kitex.Box.Style(sheet.row,
-		kitex.Span.Style(sheet.highlight, kitex.Textf("? %s ", promptText)),
-		kitex.Span.Style(sheet.secondary, kitex.Text("(y/N)"))))
+type PickerConfirmationProps struct {
+	Modal pickerModalState
 }
 
-func pickerFooter(sheet pickerStyles, props PickerProps, filtered []components.Option, cur, width int) kitex.Node {
-	if props.Footer == nil || len(filtered) == 0 {
+var PickerConfirmation = kx.FC("PickerConfirmation", func(props PickerConfirmationProps) kx.Node {
+	sheet := styles.Use(NewPickerStyles)
+
+	promptText := ""
+	if props.Modal.activeConfirm.Prompt != nil {
+		promptText = props.Modal.activeConfirm.Prompt(props.Modal.targetOpt)
+	}
+
+	return kx.Fragment(trail.Newline(1), kx.Box.Style(sheet.Row,
+		kx.Span.Style(sheet.Highlight, kx.Textf("? %s ", promptText)),
+		kx.Span.Style(sheet.Secondary, kx.Text("(y/N)"))))
+})
+
+type PickerFooterProps struct {
+	Footer   func(components.Option) string
+	Filtered []components.Option
+	Cursor   int
+	Width    int
+}
+
+var PickerFooter = kx.FC("PickerFooter", func(props PickerFooterProps) kx.Node {
+	sheet := styles.Use(NewPickerStyles)
+
+	if props.Footer == nil || len(props.Filtered) == 0 {
 		return nil
 	}
 
-	detail := strings.TrimSpace(props.Footer(filtered[cur]))
+	detail := strings.TrimSpace(props.Footer(props.Filtered[props.Cursor]))
 	if detail == "" {
 		return nil
 	}
 
-	if width > 2 {
-		detail = format.CompactSingleLine(detail, width-2)
+	if props.Width > 2 {
+		detail = format.CompactSingleLine(detail, props.Width-2)
 	}
 
-	return kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.footer, kitex.Textf("  %s", detail)))
+	return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Footer, kx.Textf("  %s", detail)))
+})
+
+// DefaultPickerBindings defines the default keyboard shortcuts displayed on the picker.
+var DefaultPickerBindings = []components.KeyBinding{
+	{Key: "↑/↓", Label: "Navigate"},
+	{Key: "enter", Label: "Confirm"},
+	{Key: "esc", Label: "Cancel"},
+}
+
+// ConfirmAction defines an inline confirmation prompt triggered by a custom key.
+type ConfirmAction struct {
+	Prompt         func(opt components.Option) string
+	DisabledReason func(opt components.Option) string
+	OnConfirm      func(opt components.Option)
+}
+
+// InputAction defines an inline text input prompt triggered by a custom key.
+type InputAction struct {
+	Prompt       string
+	InitialValue func(opt components.Option) string
+	// DisabledReason optionally explains, per option, why the prompt must not
+	// open (e.g. the highlighted row is not editable). A non-empty reason
+	// surfaces as an inline notice instead of the input modal.
+	DisabledReason func(opt components.Option) string
+	OnSubmit       func(opt components.Option, value string)
+}
+
+type pickerMode int
+
+const (
+	pickerModeBrowse pickerMode = iota
+	pickerModeConfirm
+	pickerModeInput
+)
+
+type pickerModalState struct {
+	mode          pickerMode
+	targetOpt     components.Option
+	activeConfirm ConfirmAction
+	activeInput   InputAction
+	inputVal      string
+}
+
+// NewPicker constructs an initialized PickerProps with default bindings and cursor at current.
+func NewPicker(title string, opts []components.Option, onSelect func(opt components.Option)) PickerProps {
+	return PickerProps{
+		Title:    title,
+		Options:  opts,
+		Bindings: DefaultPickerBindings,
+		OnSelect: onSelect,
+	}
+}
+
+// isFilterTypedKey reports whether the event is a plain unmodified printable
+// keystroke destined for a filter input (Text is set for printable characters
+// only, and chords like ctrl+s keep their modifier bits).
+func isFilterTypedKey(ke event.KeyEvent) bool {
+	return ke.Text != "" && ke.Mod == 0
+}
+
+func initialCursor(opts []components.Option) int {
+	for i, opt := range opts {
+		if opt.Current {
+			return i
+		}
+	}
+
+	return 0
+}
+
+func filterOptions(opts []components.Option, query string) []components.Option {
+	q := strings.TrimSpace(strings.ToLower(query))
+	if q == "" {
+		return opts
+	}
+	var res []components.Option
+
+	for _, opt := range opts {
+		if strings.Contains(strings.ToLower(opt.Label), q) ||
+			strings.Contains(strings.ToLower(opt.Description), q) ||
+			strings.Contains(strings.ToLower(opt.Value), q) ||
+			strings.Contains(strings.ToLower(opt.Search), q) {
+			res = append(res, opt)
+			continue
+		}
+		match := false
+
+		for _, cell := range opt.Cells {
+			if strings.Contains(strings.ToLower(cell), q) {
+				match = true
+				break
+			}
+		}
+
+		if match {
+			res = append(res, opt)
+		}
+	}
+
+	return res
 }
 
 func pickerBindings(mode pickerMode, bindings []components.KeyBinding) []components.KeyBinding {
@@ -440,40 +494,4 @@ func pickerBindings(mode pickerMode, bindings []components.KeyBinding) []compone
 	}
 
 	return activeBindings
-}
-
-type pickerStyles struct {
-	panel, row, title, muted, secondary, highlight, subtitleSpacing style.Style
-	inputRow, filterLabel, actionLabel, input, footer, notice       style.Style
-}
-
-func newPickerStyles(s *theme.Scheme) pickerStyles {
-	c := styles.NewCommon(s)
-	label := c.Title.
-		Margin(0, 1, 0, 0).
-		Flex(0, 0).
-		WhiteSpace(style.WhiteSpacePre)
-
-	return pickerStyles{
-		panel:     c.Panel,
-		row:       c.Row,
-		title:     c.Title,
-		muted:     c.Muted,
-		secondary: c.Secondary,
-		highlight: style.S().
-			Bold(true).
-			Foreground(s.Color.Icon.Primary),
-		subtitleSpacing: style.S().Margin(0, 0, 1, 0),
-		inputRow: c.Row.
-			Display(style.DisplayFlex).
-			AlignItems(style.AlignCenter).
-			Width(style.Percent(100)),
-		filterLabel: label,
-		actionLabel: label.Foreground(s.Color.Icon.Primary),
-		input:       style.S().Flex(1),
-		footer: c.Muted.
-			Margin(1, 0, 0, 0).
-			WhiteSpace(style.WhiteSpacePre),
-		notice: c.Secondary.Margin(1, 0, 0, 0),
-	}
 }

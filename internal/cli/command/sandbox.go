@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -35,48 +35,19 @@ func (r *Registry) handleSandbox(args []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: SandboxBrowser,
+		Data: slotView(SandboxBrowser),
 	}))
 
 	return nil
 }
 
-// sandboxLockedKnobs derives, per scope, which posture knobs the user cannot
-// change from that scope because the opposite scope (or the workspace trust
-// floor) already pins them via the monotonic merge rules. A scope never locks
-// itself — the scope that wrote a lock must always be able to undo it — and
-// the Global scope is never locked, since editing user-wide settings must stay
-// possible even when a project or trust posture pins the effective value.
-func sandboxLockedKnobs(resp api.SandboxResponse) map[api.PermissionScope]map[components.SandboxPolicyKnob]string {
-	locked := map[api.PermissionScope]map[components.SandboxPolicyKnob]string{
-		api.ScopeProject: {},
-		api.ScopeGlobal:  {},
-	}
-
-	if resp.Global.FailIfUnavailable != nil && *resp.Global.FailIfUnavailable {
-		locked[api.ScopeProject][components.KnobFailIfUnavailable] = "global scope pins it on"
-	}
-
-	globalAU := resp.Global.AllowUnsandboxed
-	if resp.Restricted {
-		locked[api.ScopeProject][components.KnobAllowUnsandboxed] = "forced off by workspace trust posture"
-	} else if globalAU != nil && !*globalAU {
-		locked[api.ScopeProject][components.KnobAllowUnsandboxed] = "global scope pins it off"
-	}
-
-	return locked
-}
-
 // SandboxBrowser renders an interactive sandbox configuration editor inside <Slot />.
-func SandboxBrowser(slotID string) kitex.Node {
-	return sandboxBrowserFC.Props(slotID)
-}
-
-var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node {
+var SandboxBrowser = kx.FC("SandboxBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
 	st := controller.Use()
 	c := st.Client()
-	errMsg, setErrMsg := kitex.UseState("")
-	saving, setSaving := kitex.UseState(false)
+	errMsg, setErrMsg := kx.UseState("")
+	saving, setSaving := kx.UseState(false)
 
 	sandboxQuery := queries.UseSandbox()
 	updateMutation := queries.UseUpdateSandbox(func(err error) {
@@ -89,7 +60,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 		setErrMsg("")
 	})
 
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if c == nil {
 			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
@@ -114,7 +85,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 	}
 
 	if sandboxQuery.IsLoading {
-		return loadingHint.Props("Loading sandbox settings...")
+		return LoadingHint.Props("Loading sandbox settings...")
 	}
 
 	if sandboxQuery.IsError {
@@ -133,7 +104,7 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 		return resp.Project.Clone()
 	}
 
-	return components.SandboxConfigEditor(components.SandboxConfigEditorProps{
+	return components.SandboxConfigEditor.Props(components.SandboxConfigEditorProps{
 		Response:     resp,
 		SessionMode:  sessionMode,
 		LockedKnobs:  sandboxLockedKnobs(resp),
@@ -214,3 +185,29 @@ var sandboxBrowserFC = kitex.FC("SandboxBrowser", func(slotID string) kitex.Node
 		},
 	})
 })
+
+// sandboxLockedKnobs derives, per scope, which posture knobs the user cannot
+// change from that scope because the opposite scope (or the workspace trust
+// floor) already pins them via the monotonic merge rules. A scope never locks
+// itself — the scope that wrote a lock must always be able to undo it — and
+// the Global scope is never locked, since editing user-wide settings must stay
+// possible even when a project or trust posture pins the effective value.
+func sandboxLockedKnobs(resp api.SandboxResponse) map[api.PermissionScope]map[components.SandboxPolicyKnob]string {
+	locked := map[api.PermissionScope]map[components.SandboxPolicyKnob]string{
+		api.ScopeProject: {},
+		api.ScopeGlobal:  {},
+	}
+
+	if resp.Global.FailIfUnavailable != nil && *resp.Global.FailIfUnavailable {
+		locked[api.ScopeProject][components.KnobFailIfUnavailable] = "global scope pins it on"
+	}
+
+	globalAU := resp.Global.AllowUnsandboxed
+	if resp.Restricted {
+		locked[api.ScopeProject][components.KnobAllowUnsandboxed] = "forced off by workspace trust posture"
+	} else if globalAU != nil && !*globalAU {
+		locked[api.ScopeProject][components.KnobAllowUnsandboxed] = "global scope pins it off"
+	}
+
+	return locked
+}

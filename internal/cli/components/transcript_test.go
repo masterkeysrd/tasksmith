@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/geom"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -19,7 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func mountTranscript(t *testing.T, node kitex.Node, b backend.Backend) *trail.Instance {
+func mountTranscript(t *testing.T, node kx.Node, b backend.Backend) *trail.Instance {
 	t.Helper()
 
 	inst, err := trail.New(node, trail.WithBackend(b))
@@ -394,12 +394,12 @@ func TestTranscriptResize(t *testing.T) {
 		st.FreezeTranscript()
 
 		var setShow func(bool)
-		host := kitex.FC("ResizeHost", func(_ kitex.NoProps) kitex.Node {
-			show, update := kitex.UseState(true)
+		host := kx.FC("ResizeHost", func(_ kx.NoProps) kx.Node {
+			show, update := kx.UseState(true)
 			setShow = update
 
 			if !show() {
-				return kitex.Text("unmounted")
+				return kx.Text("unmounted")
 			}
 
 			return Transcript()

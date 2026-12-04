@@ -4,20 +4,18 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
-	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 // ToolSearchToolWidget reports how many deferred tools a tool_search call
 // loaded, so a productive search is distinguishable from an empty one. The
 // matched names ride along because a timeline row is immutable once it reaches
 // scrollback, so there is no later view in which to expand them.
-var ToolSearchToolWidget = kitex.FC("ToolSearchToolWidget", func(props MessageToolProps) kitex.Node {
-	scheme := theme.UseTheme()
-	sheet := styles.Use(newMessageToolStyles)
+var ToolSearchToolWidget = kx.FC("ToolSearchToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.ToolSearchInput]()
 	output := tool.Output[api.ToolSearchOutput]()
@@ -65,12 +63,10 @@ var ToolSearchToolWidget = kitex.FC("ToolSearchToolWidget", func(props MessageTo
 		suffix = " (" + toolWord + ": " + strings.Join(output.Tools, ", ") + ")"
 	}
 
-	if suffixNode := renderSuffixSpan(suffix, scheme); suffixNode != nil {
-		headerNodes = append(headerNodes, suffixNode)
-	}
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
 
-	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
-		headerNodes = append(headerNodes, stateSuffix)
+	if !failed {
+		headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 	}
 
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)

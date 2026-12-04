@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -17,8 +17,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type messageToolStyles struct {
-	agents                                            [8]style.Style
+type MessageToolStyles struct {
+	Agents                                            [8]style.Style
 	Fixed, Verb, Primary, Secondary, Info             style.Style
 	Success, Running, Error, Added, Removed           style.Style
 	ErrorDetail, WarningDetail, TargetDetail, Command style.Style
@@ -26,7 +26,7 @@ type messageToolStyles struct {
 	Row, ClippedRow, Column                           style.Style
 }
 
-func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
+func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
 	common := styles.NewCommon(s)
 	fixed := style.S().
 		Flex(0, 0).
@@ -52,8 +52,8 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 		agents[i] = verb.Foreground(c)
 	}
 
-	return &messageToolStyles{
-		agents:        agents,
+	return &MessageToolStyles{
+		Agents:        agents,
 		Fixed:         fixed,
 		Verb:          verb,
 		Primary:       fixed.Foreground(s.Color.Text.Primary),
@@ -83,257 +83,18 @@ func newMessageToolStyles(s *theme.Scheme) *messageToolStyles {
 	}
 }
 
-func toolHeaderNodes(
-	sheet *messageToolStyles,
-	status state.ToolStatus,
-	verb string,
-	hasTarget bool,
-) []kitex.Node {
-	var (
-		dotChar  string
-		dotStyle style.Style
-	)
-
-	switch status {
-	case state.ToolSucceeded:
-		dotChar = "●"
-		dotStyle = sheet.Success
-	case state.ToolRunning, state.ToolReceiving:
-		dotChar = "○"
-		dotStyle = sheet.Running
-	case state.ToolFailed:
-		dotChar = "●"
-		dotStyle = sheet.Error
-	case state.ToolPending, state.ToolWaitingPermission, state.ToolInterrupted:
-		fallthrough
-	default:
-		dotChar = "○"
-		dotStyle = sheet.Secondary
-	}
-
-	verbText := verb
-	if hasTarget {
-		verbText += " "
-	}
-
-	dotNode := kitex.Span.Style(dotStyle, kitex.Text(dotChar+" "))
-
-	verbNode := kitex.Span.Style(sheet.Verb, kitex.Text(verbText))
-
-	return []kitex.Node{dotNode, verbNode}
-}
-
-func toolTargetHeader(
-	sheet *messageToolStyles,
-	status state.ToolStatus,
-	verb, target string,
-	face style.Style,
-) []kitex.Node {
-	nodes := toolHeaderNodes(sheet, status, verb, target != "")
-	if target != "" {
-		nodes = append(nodes, kitex.Span.Style(face, kitex.Text(target)))
-	}
-
-	return nodes
-}
-
-func stateSuffixText(status state.ToolStatus) string {
-	switch status {
-	case state.ToolWaitingPermission:
-		return " (waiting for permission)"
-	case state.ToolInterrupted:
-		return " (interrupted)"
-	default:
-		return ""
-	}
-}
-
-const (
-	toolSublineMidPrefix  = "  ├  "
-	toolSublineLastPrefix = "  ⎿  "
-)
-
-type ToolSublineData struct {
-	PrefixColor color.Color
-	Nodes       []kitex.Node
-	Wrap        bool
-}
-
-type ToolSublineProps struct {
-	Subline *ToolSublineData
-	Prefix  string
-}
-
-var ToolSubline = kitex.FC("ToolSubline", func(props ToolSublineProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
-	sub := props.Subline
-
-	prefixStyle := sheet.Secondary
-	if sub.PrefixColor != nil {
-		prefixStyle = sheet.Fixed.Foreground(sub.PrefixColor)
-	}
-
-	rowStyle := sheet.ClippedRow
-	if sub.Wrap {
-		rowStyle = sheet.Row
-	}
-	children := make([]kitex.Node, 0, len(sub.Nodes)+1)
-	children = append(children, kitex.Span.Style(
-		prefixStyle, kitex.Text(props.Prefix)))
-	children = append(children, sub.Nodes...)
-
-	return kitex.Box.Style(rowStyle, children...)
-})
-
-func toolErrorSubline(tool state.ToolPart, sheet *messageToolStyles) *ToolSublineData {
-	if tool.Response == nil || !tool.Response.IsError {
-		return nil
-	}
-	firstLine := ""
-
-	for _, b := range tool.Response.Content {
-		for line := range strings.SplitSeq(b.Text, "\n") {
-			line = strings.TrimSpace(line)
-			if line != "" {
-				firstLine = line
-				break
-			}
-		}
-
-		if firstLine != "" {
-			break
-		}
-	}
-
-	if firstLine == "" {
-		return nil
-	}
-
-	return &ToolSublineData{
-		Nodes: []kitex.Node{
-			kitex.Span.Style(sheet.ErrorDetail, kitex.Text("✗ "+firstLine)),
-		},
-	}
-}
-
-func toolPathNodes(sheet *messageToolStyles, rawPath string, isDir bool) []kitex.Node {
-	trimmed := strings.TrimSpace(rawPath)
-	if trimmed == "" {
-		return nil
-	}
-	clean := filepath.Clean(trimmed)
-
-	iconBox := kitex.Span.Style(
-		sheet.Fixed,
-		icon.FileIcon(icon.FileIconProps{Path: clean, IsDir: isDir}),
-		kitex.Text(" "))
-
-	nodes := []kitex.Node{iconBox}
-
-	dir := filepath.Dir(clean)
-	if dir != "." && dir != "/" {
-		dirSpan := kitex.Span.Style(sheet.TargetDetail, kitex.Text(dir))
-
-		baseSpan := kitex.Span.Style(sheet.Primary, kitex.Text("/"+filepath.Base(clean)))
-
-		nodes = append(nodes, dirSpan, baseSpan)
-	} else {
-		fileSpan := kitex.Span.Style(sheet.Primary, kitex.Text(clean))
-
-		nodes = append(nodes, fileSpan)
-	}
-
-	return nodes
-}
-
-type ToolSuffixProps struct {
-	Text string
-}
-
-var ToolSuffix = kitex.FC("ToolSuffix", func(props ToolSuffixProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
-
-	if props.Text == "" {
-		return nil
-	}
-
-	return kitex.Span.Style(sheet.Secondary, kitex.Text(props.Text))
-})
-
-type ToolDiffStatsProps struct {
-	Additions    int
-	Deletions    int
-	Replacements int
-}
-
-var ToolDiffStats = kitex.FC("ToolDiffStats", func(props ToolDiffStatsProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
-
-	hasLines := props.Additions > 0 || props.Deletions > 0
-
-	hasRepl := props.Replacements > 1
-	if !hasLines && !hasRepl {
-		return nil
-	}
-
-	showAdd := props.Additions > 0 || (props.Deletions > 0 && props.Replacements > 0)
-	showDel := props.Deletions > 0 || (props.Additions > 0 && props.Replacements > 0)
-
-	return kitex.Fragment(
-		kitex.Span.Style(sheet.Secondary, kitex.Text(" (")),
-		kitex.If(showAdd, func() kitex.Node {
-			return kitex.Span.Style(sheet.Added, kitex.Textf("+%d", props.Additions))
-		}),
-		kitex.If(showAdd && showDel, func() kitex.Node {
-			return kitex.Span.Style(sheet.Secondary, kitex.Text(" "))
-		}),
-		kitex.If(showDel, func() kitex.Node {
-			return kitex.Span.Style(sheet.Removed, kitex.Textf("-%d", props.Deletions))
-		}),
-		kitex.If(hasLines && hasRepl, func() kitex.Node {
-			return kitex.Span.Style(sheet.Secondary, kitex.Text(", "))
-		}),
-		kitex.If(hasRepl, func() kitex.Node {
-			return kitex.Span.Style(sheet.Secondary, kitex.Textf("%d replacements", props.Replacements))
-		}),
-		kitex.Span.Style(sheet.Secondary, kitex.Text(")")),
-	)
-})
-
-func toolPermissionReview(tool state.ToolPart) *api.PermissionReview {
-	if tool.PermissionReview != nil {
-		return tool.PermissionReview
-	}
-
-	if tool.Response != nil {
-		return tool.Response.PermissionReview
-	}
-
-	return nil
-}
-
-var ToolAutoApprovedBadge = kitex.FC("ToolAutoApprovedBadge", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
-
-	if toolPermissionReview(props.Tool) == nil {
-		return nil
-	}
-
-	return kitex.Span.Style(sheet.Info, kitex.Text(" [Auto-approved]"))
-})
-
 type ToolWidgetFrameProps struct {
 	Tool     state.ToolPart
 	Sublines []*ToolSublineData
 }
 
-var ToolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(
+var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 	props ToolWidgetFrameProps,
-	headerNodes ...kitex.Node,
-) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+	headerNodes ...kx.Node,
+) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	headerNodes = append(headerNodes, ToolAutoApprovedBadge.Props(MessageToolProps{Tool: props.Tool}))
-	headerRow := kitex.Box.Style(sheet.ClippedRow, headerNodes...)
+	headerRow := kx.Box.Style(sheet.ClippedRow, headerNodes...)
 
 	var activeSubs []*ToolSublineData
 
@@ -351,7 +112,7 @@ var ToolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(
 		return headerRow
 	}
 
-	rows := make([]kitex.Node, 0, len(activeSubs)+1)
+	rows := make([]kx.Node, 0, len(activeSubs)+1)
 	rows = append(rows, headerRow)
 
 	for i, sub := range activeSubs {
@@ -362,12 +123,113 @@ var ToolWidgetFrame = kitex.FCC("ToolWidgetFrame", func(
 		rows = append(rows, ToolSubline.Props(ToolSublineProps{Subline: sub, Prefix: prefix}))
 	}
 
-	return kitex.Box.Style(sheet.Column, rows...)
+	return kx.Box.Style(sheet.Column, rows...)
 })
 
-var ViewToolWidget = kitex.FC("ViewToolWidget", func(props MessageToolProps) kitex.Node {
+const (
+	toolSublineMidPrefix  = "  ├  "
+	toolSublineLastPrefix = "  ⎿  "
+)
+
+type ToolSublineData struct {
+	PrefixColor color.Color
+	Nodes       []kx.Node
+	Wrap        bool
+}
+
+type ToolSublineProps struct {
+	Subline *ToolSublineData
+	Prefix  string
+}
+
+var ToolSubline = kx.FC("ToolSubline", func(props ToolSublineProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+	sub := props.Subline
+
+	prefixStyle := sheet.Secondary
+	if sub.PrefixColor != nil {
+		prefixStyle = sheet.Fixed.Foreground(sub.PrefixColor)
+	}
+
+	rowStyle := sheet.ClippedRow
+	if sub.Wrap {
+		rowStyle = sheet.Row
+	}
+	children := make([]kx.Node, 0, len(sub.Nodes)+1)
+	children = append(children, kx.Span.Style(
+		prefixStyle, kx.Text(props.Prefix)))
+	children = append(children, sub.Nodes...)
+
+	return kx.Box.Style(rowStyle, children...)
+})
+
+type ToolSuffixProps struct {
+	Text string
+}
+
+var ToolSuffix = kx.FC("ToolSuffix", func(props ToolSuffixProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+
+	if props.Text == "" {
+		return nil
+	}
+
+	return kx.Span.Style(sheet.Secondary, kx.Text(props.Text))
+})
+
+type ToolDiffStatsProps struct {
+	Additions    int
+	Deletions    int
+	Replacements int
+}
+
+var ToolDiffStats = kx.FC("ToolDiffStats", func(props ToolDiffStatsProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+
+	hasLines := props.Additions > 0 || props.Deletions > 0
+
+	hasRepl := props.Replacements > 1
+	if !hasLines && !hasRepl {
+		return nil
+	}
+
+	showAdd := props.Additions > 0 || (props.Deletions > 0 && props.Replacements > 0)
+	showDel := props.Deletions > 0 || (props.Additions > 0 && props.Replacements > 0)
+
+	return kx.Fragment(
+		kx.Span.Style(sheet.Secondary, kx.Text(" (")),
+		kx.If(showAdd, func() kx.Node {
+			return kx.Span.Style(sheet.Added, kx.Textf("+%d", props.Additions))
+		}),
+		kx.If(showAdd && showDel, func() kx.Node {
+			return kx.Span.Style(sheet.Secondary, kx.Text(" "))
+		}),
+		kx.If(showDel, func() kx.Node {
+			return kx.Span.Style(sheet.Removed, kx.Textf("-%d", props.Deletions))
+		}),
+		kx.If(hasLines && hasRepl, func() kx.Node {
+			return kx.Span.Style(sheet.Secondary, kx.Text(", "))
+		}),
+		kx.If(hasRepl, func() kx.Node {
+			return kx.Span.Style(sheet.Secondary, kx.Textf("%d replacements", props.Replacements))
+		}),
+		kx.Span.Style(sheet.Secondary, kx.Text(")")),
+	)
+})
+
+var ToolAutoApprovedBadge = kx.FC("ToolAutoApprovedBadge", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
+
+	if toolPermissionReview(props.Tool) == nil {
+		return nil
+	}
+
+	return kx.Span.Style(sheet.Info, kx.Text(" [Auto-approved]"))
+})
+
+var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Node {
 	scheme := theme.UseTheme()
-	sheet := styles.Use(newMessageToolStyles)
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.ViewInput]()
 	output := tool.Output[api.ViewOutput]()
@@ -436,8 +298,8 @@ var ViewToolWidget = kitex.FC("ViewToolWidget", func(props MessageToolProps) kit
 	if toolErrorSubline(tool, sheet) == nil && output.Omitted && output.Content != "" {
 		warnSubline = &ToolSublineData{
 			PrefixColor: scheme.Color.Text.Warning,
-			Nodes: []kitex.Node{
-				kitex.Span.Style(sheet.WarningDetail, kitex.Text(output.Content)),
+			Nodes: []kx.Node{
+				kx.Span.Style(sheet.WarningDetail, kx.Text(output.Content)),
 			},
 		}
 	}
@@ -448,8 +310,8 @@ var ViewToolWidget = kitex.FC("ViewToolWidget", func(props MessageToolProps) kit
 	}, headerNodes...)
 })
 
-var LsToolWidget = kitex.FC("LsToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var LsToolWidget = kx.FC("LsToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.LsInput]()
 	output := tool.Output[api.LsOutput]()
@@ -508,8 +370,8 @@ var LsToolWidget = kitex.FC("LsToolWidget", func(props MessageToolProps) kitex.N
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var GlobToolWidget = kitex.FC("GlobToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var GlobToolWidget = kx.FC("GlobToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.GlobInput]()
 	output := tool.Output[api.GlobOutput]()
@@ -530,12 +392,12 @@ var GlobToolWidget = kitex.FC("GlobToolWidget", func(props MessageToolProps) kit
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if input.Pattern != "" {
-		patternSpan := kitex.Span.Style(sheet.Primary, kitex.Text(input.Pattern))
+		patternSpan := kx.Span.Style(sheet.Primary, kx.Text(input.Pattern))
 		headerNodes = append(headerNodes, patternSpan)
 	}
 
 	if input.Path != "" && input.Path != "." {
-		inSpan := kitex.Span.Style(sheet.Secondary, kitex.Text(" in "))
+		inSpan := kx.Span.Style(sheet.Secondary, kx.Text(" in "))
 		headerNodes = append(headerNodes, inSpan)
 		headerNodes = append(headerNodes, toolPathNodes(sheet, input.Path, true)...)
 	}
@@ -563,8 +425,8 @@ var GlobToolWidget = kitex.FC("GlobToolWidget", func(props MessageToolProps) kit
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var GrepToolWidget = kitex.FC("GrepToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var GrepToolWidget = kx.FC("GrepToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.GrepInput]()
 	output := tool.Output[api.GrepOutput]()
@@ -586,17 +448,17 @@ var GrepToolWidget = kitex.FC("GrepToolWidget", func(props MessageToolProps) kit
 
 	if input.Pattern != "" {
 		quotedPattern := fmt.Sprintf("%q", input.Pattern)
-		patternSpan := kitex.Span.Style(sheet.Primary, kitex.Text(quotedPattern))
+		patternSpan := kx.Span.Style(sheet.Primary, kx.Text(quotedPattern))
 		headerNodes = append(headerNodes, patternSpan)
 	}
 
 	if input.Include != "" {
-		includeSpan := kitex.Span.Style(sheet.Secondary, kitex.Text(" ("+input.Include+")"))
+		includeSpan := kx.Span.Style(sheet.Secondary, kx.Text(" ("+input.Include+")"))
 		headerNodes = append(headerNodes, includeSpan)
 	}
 
 	if input.Path != "" && input.Path != "." {
-		inSpan := kitex.Span.Style(sheet.Secondary, kitex.Text(" in "))
+		inSpan := kx.Span.Style(sheet.Secondary, kx.Text(" in "))
 		headerNodes = append(headerNodes, inSpan)
 		headerNodes = append(headerNodes, toolPathNodes(sheet, input.Path, true)...)
 	}
@@ -624,23 +486,8 @@ var GrepToolWidget = kitex.FC("GrepToolWidget", func(props MessageToolProps) kit
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func toolPrimaryArg(call *api.ToolCall) string {
-	if call == nil || call.Args == nil {
-		return ""
-	}
-
-	keys := []string{"path", "pattern", "command", "url", "query", "name"}
-	for _, key := range keys {
-		if v, ok := call.Args[key].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(strings.ReplaceAll(v, "\n", " "))
-		}
-	}
-
-	return ""
-}
-
-var ToolDefaultWidget = kitex.FC("ToolDefaultWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var ToolDefaultWidget = kx.FC("ToolDefaultWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 
 	name := tool.ID
@@ -669,7 +516,7 @@ var ToolDefaultWidget = kitex.FC("ToolDefaultWidget", func(props MessageToolProp
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasArg)
 
 	if hasArg {
-		argSpan := kitex.Span.Style(sheet.Secondary, kitex.Text("("+arg+")"))
+		argSpan := kx.Span.Style(sheet.Secondary, kx.Text("("+arg+")"))
 		headerNodes = append(headerNodes, argSpan)
 	}
 
@@ -678,8 +525,8 @@ var ToolDefaultWidget = kitex.FC("ToolDefaultWidget", func(props MessageToolProp
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var WriteToolWidget = kitex.FC("WriteToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var WriteToolWidget = kx.FC("WriteToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WriteInput]()
 	output := tool.Output[api.WriteOutput]()
@@ -720,8 +567,8 @@ var WriteToolWidget = kitex.FC("WriteToolWidget", func(props MessageToolProps) k
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var EditToolWidget = kitex.FC("EditToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var EditToolWidget = kx.FC("EditToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.EditInput]()
 	output := tool.Output[api.EditOutput]()
@@ -763,8 +610,8 @@ var EditToolWidget = kitex.FC("EditToolWidget", func(props MessageToolProps) kit
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var RemoveToolWidget = kitex.FC("RemoveToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var RemoveToolWidget = kx.FC("RemoveToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.RemoveInput]()
 	output := tool.Output[api.RemoveOutput]()
@@ -804,9 +651,9 @@ var RemoveToolWidget = kitex.FC("RemoveToolWidget", func(props MessageToolProps)
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kitex.Node {
+var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Node {
 	scheme := theme.UseTheme()
-	sheet := styles.Use(newMessageToolStyles)
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.BashInput]()
 	output := tool.Output[api.BashOutput]()
@@ -832,7 +679,7 @@ var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kit
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		descSpan := kitex.Span.Style(sheet.TargetDetail, kitex.Text(desc))
+		descSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(desc))
 		headerNodes = append(headerNodes, descSpan)
 	}
 
@@ -850,16 +697,16 @@ var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kit
 			errStyle := sheet.Error
 
 			headerNodes = append(headerNodes,
-				kitex.Span.Style(secStyle, kitex.Text(" (")),
-				kitex.Span.Style(errStyle, kitex.Textf("exit %d", output.ExitCode)),
+				kx.Span.Style(secStyle, kx.Text(" (")),
+				kx.Span.Style(errStyle, kx.Textf("exit %d", output.ExitCode)),
 			)
 			if durStr != "" {
 				headerNodes = append(headerNodes,
-					kitex.Span.Style(secStyle, kitex.Text(", "+durStr)),
+					kx.Span.Style(secStyle, kx.Text(", "+durStr)),
 				)
 			}
 			headerNodes = append(headerNodes,
-				kitex.Span.Style(secStyle, kitex.Text(")")),
+				kx.Span.Style(secStyle, kx.Text(")")),
 			)
 		} else if durStr != "" {
 			headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: " (" + durStr + ")"}))
@@ -872,14 +719,14 @@ var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kit
 	var cmdSubline *ToolSublineData
 
 	if cmd != "" {
-		line2Nodes := []kitex.Node{
-			kitex.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal, kitex.Text(" ")),
-			kitex.Span.Style(
+		line2Nodes := []kx.Node{
+			kx.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal, kx.Text(" ")),
+			kx.Span.Style(
 				sheet.Command,
 				components.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...),
 		}
 		if input.Dir != "" && input.Dir != "." {
-			line2Nodes = append(line2Nodes, kitex.Span.Style(sheet.Secondary, kitex.Text(" (in "+input.Dir+")")))
+			line2Nodes = append(line2Nodes, kx.Span.Style(sheet.Secondary, kx.Text(" (in "+input.Dir+")")))
 		}
 		cmdSubline = &ToolSublineData{
 
@@ -893,8 +740,8 @@ var BashToolWidget = kitex.FC("BashToolWidget", func(props MessageToolProps) kit
 	}, headerNodes...)
 })
 
-var WebFetchToolWidget = kitex.FC("WebFetchToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var WebFetchToolWidget = kx.FC("WebFetchToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WebFetchInput]()
 	output := tool.Output[api.WebFetchOutput]()
@@ -922,9 +769,9 @@ var WebFetchToolWidget = kitex.FC("WebFetchToolWidget", func(props MessageToolPr
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := kitex.Span.Style(sheet.Fixed, icon.Globe, kitex.Text(" "))
+		iconBox := kx.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
 
-		urlSpan := kitex.Span.Style(sheet.TargetDetail, kitex.Text(rawURL))
+		urlSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(rawURL))
 
 		headerNodes = append(headerNodes, iconBox, urlSpan)
 	}
@@ -949,8 +796,8 @@ var WebFetchToolWidget = kitex.FC("WebFetchToolWidget", func(props MessageToolPr
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var WebSearchToolWidget = kitex.FC("WebSearchToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var WebSearchToolWidget = kx.FC("WebSearchToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.WebSearchInput]()
 	output := tool.Output[api.WebSearchOutput]()
@@ -976,9 +823,9 @@ var WebSearchToolWidget = kitex.FC("WebSearchToolWidget", func(props MessageTool
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := kitex.Span.Style(sheet.Fixed, icon.Globe, kitex.Text(" "))
+		iconBox := kx.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
 
-		querySpan := kitex.Span.Style(sheet.TargetDetail, kitex.Text(query))
+		querySpan := kx.Span.Style(sheet.TargetDetail, kx.Text(query))
 
 		headerNodes = append(headerNodes, iconBox, querySpan)
 	}
@@ -995,8 +842,8 @@ var WebSearchToolWidget = kitex.FC("WebSearchToolWidget", func(props MessageTool
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var DownloadToolWidget = kitex.FC("DownloadToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var DownloadToolWidget = kx.FC("DownloadToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.DownloadInput]()
 	output := tool.Output[api.DownloadOutput]()
@@ -1038,8 +885,8 @@ var DownloadToolWidget = kitex.FC("DownloadToolWidget", func(props MessageToolPr
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var TasksToolWidget = kitex.FC("TasksToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var TasksToolWidget = kx.FC("TasksToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.TasksInput]()
 	output := tool.Output[api.TasksOutput]()
@@ -1112,7 +959,7 @@ var TasksToolWidget = kitex.FC("TasksToolWidget", func(props MessageToolProps) k
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		targetSpan := kitex.Span.Style(sheet.Primary, kitex.Text(target))
+		targetSpan := kx.Span.Style(sheet.Primary, kx.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
@@ -1123,8 +970,8 @@ var TasksToolWidget = kitex.FC("TasksToolWidget", func(props MessageToolProps) k
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var TodosToolWidget = kitex.FC("TodosToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
+var TodosToolWidget = kx.FC("TodosToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	status := tool.Status
 	isDone := status == state.ToolSucceeded || status == state.ToolFailed
@@ -1168,14 +1015,155 @@ var TodosToolWidget = kitex.FC("TodosToolWidget", func(props MessageToolProps) k
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-func toolStateSuffix(status state.ToolStatus, scheme *theme.Scheme) kitex.Node {
-	return renderSuffixSpan(stateSuffixText(status), scheme)
+func toolHeaderNodes(
+	sheet *MessageToolStyles,
+	status state.ToolStatus,
+	verb string,
+	hasTarget bool,
+) []kx.Node {
+	var (
+		dotChar  string
+		dotStyle style.Style
+	)
+
+	switch status {
+	case state.ToolSucceeded:
+		dotChar = "●"
+		dotStyle = sheet.Success
+	case state.ToolRunning, state.ToolReceiving:
+		dotChar = "○"
+		dotStyle = sheet.Running
+	case state.ToolFailed:
+		dotChar = "●"
+		dotStyle = sheet.Error
+	case state.ToolPending, state.ToolWaitingPermission, state.ToolInterrupted:
+		fallthrough
+	default:
+		dotChar = "○"
+		dotStyle = sheet.Secondary
+	}
+
+	verbText := verb
+	if hasTarget {
+		verbText += " "
+	}
+
+	dotNode := kx.Span.Style(dotStyle, kx.Text(dotChar+" "))
+
+	verbNode := kx.Span.Style(sheet.Verb, kx.Text(verbText))
+
+	return []kx.Node{dotNode, verbNode}
 }
 
-func renderSuffixSpan(text string, _ *theme.Scheme) kitex.Node {
-	if text == "" {
+func toolTargetHeader(
+	sheet *MessageToolStyles,
+	status state.ToolStatus,
+	verb, target string,
+	face style.Style,
+) []kx.Node {
+	nodes := toolHeaderNodes(sheet, status, verb, target != "")
+	if target != "" {
+		nodes = append(nodes, kx.Span.Style(face, kx.Text(target)))
+	}
+
+	return nodes
+}
+
+func stateSuffixText(status state.ToolStatus) string {
+	switch status {
+	case state.ToolWaitingPermission:
+		return " (waiting for permission)"
+	case state.ToolInterrupted:
+		return " (interrupted)"
+	default:
+		return ""
+	}
+}
+
+func toolErrorSubline(tool state.ToolPart, sheet *MessageToolStyles) *ToolSublineData {
+	if tool.Response == nil || !tool.Response.IsError {
+		return nil
+	}
+	firstLine := ""
+
+	for _, b := range tool.Response.Content {
+		for line := range strings.SplitSeq(b.Text, "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				firstLine = line
+				break
+			}
+		}
+
+		if firstLine != "" {
+			break
+		}
+	}
+
+	if firstLine == "" {
 		return nil
 	}
 
-	return ToolSuffix.Props(ToolSuffixProps{Text: text})
+	return &ToolSublineData{
+		Nodes: []kx.Node{
+			kx.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+firstLine)),
+		},
+	}
+}
+
+func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.Node {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" {
+		return nil
+	}
+	clean := filepath.Clean(trimmed)
+
+	iconBox := kx.Span.Style(
+		sheet.Fixed,
+		icon.FileIcon.Props(icon.FileIconProps{Path: clean, IsDir: isDir}),
+		kx.Text(" "))
+
+	nodes := []kx.Node{iconBox}
+
+	dir := filepath.Dir(clean)
+	if dir != "." && dir != "/" {
+		dirSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(dir))
+
+		baseSpan := kx.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(clean)))
+
+		nodes = append(nodes, dirSpan, baseSpan)
+	} else {
+		fileSpan := kx.Span.Style(sheet.Primary, kx.Text(clean))
+
+		nodes = append(nodes, fileSpan)
+	}
+
+	return nodes
+}
+
+func toolPermissionReview(tool state.ToolPart) *api.PermissionReview {
+	if tool.PermissionReview != nil {
+		return tool.PermissionReview
+	}
+
+	if tool.Response != nil {
+		return tool.Response.PermissionReview
+	}
+
+	return nil
+}
+
+func toolPrimaryArg(call *api.ToolCall) string {
+	if call == nil || call.Args == nil {
+		return ""
+	}
+
+	keys := []string{"path", "pattern", "command", "url", "query", "name"}
+	for _, key := range keys {
+		if v, ok := call.Args[key].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(strings.ReplaceAll(v, "\n", " "))
+		}
+	}
+
+	return ""
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -17,90 +17,53 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type QuestionPromptStyles struct {
+	Primary, Secondary, Answer, Input, Title, ActiveTab, InactiveTab, Width, Row, TabRow, Error, Panel style.Style
+}
+
+func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
+	c := styles.NewCommon(s)
+	primary := c.Primary.
+		WhiteSpace(style.WhiteSpacePreWrap).
+		OverflowWrap(style.OverflowWrapAnywhere)
+	answer := primary.Bold(true)
+	highlight := style.S().
+		Bold(true).
+		Foreground(s.Color.Icon.Primary)
+	row := c.Row.Width(style.Percent(100))
+
+	return QuestionPromptStyles{
+		Primary: primary,
+		Secondary: c.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		Answer:      answer,
+		Input:       answer.Flex(1),
+		Title:       highlight.WhiteSpace(style.WhiteSpacePreWrap),
+		ActiveTab:   highlight.WhiteSpace(style.WhiteSpacePre),
+		InactiveTab: c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		Width:       style.S().Width(style.Percent(100)),
+		Row:         row,
+		TabRow:      row.MarginTop(1),
+		Error:       c.Error,
+		Panel: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(0, 1).
+			Width(style.Percent(100)),
+	}
+}
+
 type QuestionPromptProps struct {
 	Request  api.QuestionRequest
 	OnSubmit func(api.QuestionRequest, api.QuestionResponse, func(error))
 }
 
-type questionForm struct {
-	step       int
-	cursor     int
-	answers    []api.QuestionAnswer
-	answered   []bool
-	editing    bool
-	input      string
-	canceling  bool
-	submitting bool
-	err        string
-}
-
-func newQuestionForm(req api.QuestionRequest) questionForm {
-	f := questionForm{
-		answers:  make([]api.QuestionAnswer, len(req.Questions)),
-		answered: make([]bool, len(req.Questions)),
-	}
-	for i, q := range req.Questions {
-		f.answers[i].Question = q.Question
-	}
-
-	if len(req.Questions) > 0 && req.Questions[0].Type == string(api.QuestionTypeText) {
-		f.editing = true
-	}
-
-	return f
-}
-
-func questionLabel(q api.Question) string {
-	if strings.TrimSpace(q.Label) != "" {
-		return q.Label
-	}
-
-	words := strings.Fields(q.Question)
-	if len(words) > 3 {
-		words = words[:3]
-	}
-
-	return strings.Join(words, " ")
-}
-
-func questionAnswerText(q api.Question, answer api.QuestionAnswer) string {
-	if q.Type == string(api.QuestionTypeConfirm) {
-		if answer.Confirmed != nil && *answer.Confirmed {
-			return "Yes"
-		}
-
-		return "No"
-	}
-	var parts []string
-
-	for _, id := range answer.Selected {
-		label := id
-		for _, opt := range q.Options {
-			if opt.ID == id {
-				label = opt.Label
-				break
-			}
-		}
-		parts = append(parts, label)
-	}
-
-	if strings.TrimSpace(answer.Text) != "" {
-		parts = append(parts, answer.Text)
-	}
-
-	return strings.Join(parts, ", ")
-}
-
-func QuestionPrompt(props QuestionPromptProps) kitex.Node {
-	return questionPromptFC.Props(props)
-}
-
-var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps) kitex.Node {
-	sheet := styles.Use(newQuestionPromptStyles)
-	form, setForm := kitex.UseStateFunc(func() questionForm {
+var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.Node {
+	sheet := styles.Use(NewQuestionPromptStyles)
+	form, setForm := kx.UseStateFunc(func() questionForm {
 		return newQuestionForm(props.Request)
 	})
-	inputRef := kitex.UseRef[dom.Element](nil)
+	inputRef := kx.UseRef[dom.Element](nil)
 	f := form()
 	req := props.Request
 	trail.UseFocus(inputRef, trail.FocusOptions{
@@ -342,23 +305,29 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 
 	review := f.step == len(req.Questions)
 
-	var content kitex.Node
+	var content kx.Node
 	if review {
-		content = questionReview(sheet, req.Questions, f.answers)
+		content = QuestionReview.Props(QuestionReviewProps{
+			Questions: req.Questions,
+			Answers:   f.answers,
+		})
 	} else {
 		q := req.Questions[f.step]
-		content = kitex.Fragment(
-			questionLine(sheet.width, sheet.title, q.Question),
-			questionLine(sheet.width, sheet.secondary, q.Description),
+		content = kx.Fragment(
+			questionLine(sheet.Width, sheet.Title, q.Question),
+			questionLine(sheet.Width, sheet.Secondary, q.Description),
 			trail.Newline(1),
-			questionOptions(sheet, q, f),
-			kitex.If(f.editing && !f.canceling, func() kitex.Node {
-				return kitex.Box.Style(sheet.row,
-					kitex.Span.Style(sheet.primary, kitex.Text("Answer: ")),
-					kitex.Input(kitex.InputProps{
+			QuestionOptions.Props(QuestionOptionsProps{
+				Question: q,
+				Form:     f,
+			}),
+			kx.If(f.editing && !f.canceling, func() kx.Node {
+				return kx.Box.Style(sheet.Row,
+					kx.Span.Style(sheet.Primary, kx.Text("Answer: ")),
+					kx.Input(kx.InputProps{
 						Ref:   inputRef,
 						Value: f.input,
-						Style: sheet.input,
+						Style: sheet.Input,
 						OnValueChange: func(val string) {
 							n := form()
 							n.input = val
@@ -425,26 +394,195 @@ var questionPromptFC = kitex.FC("QuestionPrompt", func(props QuestionPromptProps
 		)
 	}
 
-	return kitex.Box.Style(
-		sheet.panel,
-		questionLine(sheet.width, sheet.title, cmp.Or(req.Title, "Question")),
-		kitex.If(
+	return kx.Box.Style(
+		sheet.Panel,
+		questionLine(sheet.Width, sheet.Title, cmp.Or(req.Title, "Question")),
+		kx.If(
 			req.Description != "",
-			func() kitex.Node { return questionLine(sheet.width, sheet.secondary, req.Description) },
+			func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, req.Description) },
 		),
-		questionTabs(sheet, req.Questions, f.step),
+		QuestionTabs.Props(QuestionTabsProps{
+			Questions: req.Questions,
+			Step:      f.step,
+		}),
 		trail.Newline(1),
 		content,
-		kitex.If(f.canceling, func() kitex.Node {
-			return questionLine(sheet.width, sheet.title, "Cancel this question? y/enter: yes  n/esc: no")
+		kx.If(f.canceling, func() kx.Node {
+			return questionLine(sheet.Width, sheet.Title, "Cancel this question? y/enter: yes  n/esc: no")
 		}),
-		kitex.If(f.submitting, func() kitex.Node { return questionLine(sheet.width, sheet.secondary, "Submitting…") }),
-		kitex.If(f.err != "", func() kitex.Node { return questionLine(sheet.width, sheet.error, f.err) }),
-		kitex.If(!f.submitting && !f.canceling, func() kitex.Node {
-			return components.KeyboardHint(components.KeyboardHintProps{Bindings: questionBindings(req, f)})
+		kx.If(f.submitting, func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, "Submitting…") }),
+		kx.If(f.err != "", func() kx.Node { return questionLine(sheet.Width, sheet.Error, f.err) }),
+		kx.If(!f.submitting && !f.canceling, func() kx.Node {
+			return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: questionBindings(req, f)})
 		}),
 	)
 })
+
+type QuestionTabsProps struct {
+	Questions []api.Question
+	Step      int
+}
+
+var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
+	sheet := styles.Use(NewQuestionPromptStyles)
+
+	if len(props.Questions) < 2 {
+		return nil
+	}
+	tab := func(label string, index int) kx.Node {
+		if index == props.Step {
+			label = "[" + label + "]"
+		}
+
+		return kx.Fragment(
+			kx.If(index > 0, func() kx.Node { return kx.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
+			kx.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
+		)
+	}
+
+	return kx.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
+		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
+	}), tab("Review", len(props.Questions)))
+})
+
+type QuestionReviewProps struct {
+	Questions []api.Question
+	Answers   []api.QuestionAnswer
+}
+
+var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.Node {
+	sheet := styles.Use(NewQuestionPromptStyles)
+
+	return kx.Fragment(questionLine(sheet.Width, sheet.Title, "Review your answers"), trail.Newline(1),
+		kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
+			return kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
+				kx.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
+			)
+		}), trail.Newline(1), questionLine(sheet.Width, sheet.Answer, "❯ Submit answers"))
+})
+
+type QuestionOptionsProps struct {
+	Question api.Question
+	Form     questionForm
+}
+
+var QuestionOptions = kx.FC("QuestionOptions", func(props QuestionOptionsProps) kx.Node {
+	sheet := styles.Use(NewQuestionPromptStyles)
+
+	switch api.QuestionType(props.Question.Type) {
+	case api.QuestionTypeSingle, api.QuestionTypeMulti, api.QuestionTypeConfirm:
+	default:
+		return nil
+	}
+
+	options := props.Question.Options
+	if props.Question.Type == string(api.QuestionTypeConfirm) {
+		options = []api.QuestionOption{{Label: "Yes"}, {Label: "No"}}
+	} else {
+		options = append(slices.Clone(options), api.QuestionOption{Label: "Other — type an answer"})
+	}
+
+	return kx.Map(options, func(opt api.QuestionOption, i int) kx.Node {
+		prefix := "  "
+		if i == props.Form.cursor {
+			prefix = "❯ "
+		}
+
+		mark := "○ "
+		if props.Question.Type == string(api.QuestionTypeMulti) {
+			mark = "[ ] "
+			if i < len(props.Question.Options) &&
+				slices.Contains(props.Form.answers[props.Form.step].Selected, opt.ID) ||
+				i == len(props.Question.Options) && props.Form.answers[props.Form.step].Text != "" {
+				mark = "[x] "
+			}
+		} else if i < len(props.Question.Options) &&
+			slices.Contains(props.Form.answers[props.Form.step].Selected, opt.ID) ||
+			i == len(props.Question.Options) &&
+				props.Question.Type == string(api.QuestionTypeSingle) &&
+				props.Form.answers[props.Form.step].Text != "" {
+			mark = "● "
+		}
+
+		return kx.Fragment(
+			questionLine(sheet.Width, sheet.Answer, prefix+mark+opt.Label),
+			kx.If(
+				opt.Description != "",
+				func() kx.Node { return questionLine(sheet.Width, sheet.Secondary, "    "+opt.Description) },
+			),
+		)
+	})
+})
+
+type questionForm struct {
+	step       int
+	cursor     int
+	answers    []api.QuestionAnswer
+	answered   []bool
+	editing    bool
+	input      string
+	canceling  bool
+	submitting bool
+	err        string
+}
+
+func newQuestionForm(req api.QuestionRequest) questionForm {
+	f := questionForm{
+		answers:  make([]api.QuestionAnswer, len(req.Questions)),
+		answered: make([]bool, len(req.Questions)),
+	}
+	for i, q := range req.Questions {
+		f.answers[i].Question = q.Question
+	}
+
+	if len(req.Questions) > 0 && req.Questions[0].Type == string(api.QuestionTypeText) {
+		f.editing = true
+	}
+
+	return f
+}
+
+func questionLabel(q api.Question) string {
+	if strings.TrimSpace(q.Label) != "" {
+		return q.Label
+	}
+
+	words := strings.Fields(q.Question)
+	if len(words) > 3 {
+		words = words[:3]
+	}
+
+	return strings.Join(words, " ")
+}
+
+func questionAnswerText(q api.Question, answer api.QuestionAnswer) string {
+	if q.Type == string(api.QuestionTypeConfirm) {
+		if answer.Confirmed != nil && *answer.Confirmed {
+			return "Yes"
+		}
+
+		return "No"
+	}
+	var parts []string
+
+	for _, id := range answer.Selected {
+		label := id
+		for _, opt := range q.Options {
+			if opt.ID == id {
+				label = opt.Label
+				break
+			}
+		}
+		parts = append(parts, label)
+	}
+
+	if strings.TrimSpace(answer.Text) != "" {
+		parts = append(parts, answer.Text)
+	}
+
+	return strings.Join(parts, ", ")
+}
 
 func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyBinding {
 	bindings := []components.KeyBinding{
@@ -467,117 +605,6 @@ func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyB
 	return bindings
 }
 
-func questionLine(width, face style.Style, text string) kitex.Node {
-	return kitex.Box.Style(width, kitex.Span.Style(face, kitex.Text(text)))
-}
-
-func questionTabs(sheet questionPromptStyles, questions []api.Question, step int) kitex.Node {
-	if len(questions) < 2 {
-		return nil
-	}
-	tab := func(label string, index int) kitex.Node {
-		if index == step {
-			label = "[" + label + "]"
-		}
-
-		return kitex.Fragment(
-			kitex.If(index > 0, func() kitex.Node { return kitex.Span.Style(sheet.inactiveTab, kitex.Text("  ")) }),
-			kitex.Span.Style(sheet.inactiveTab.When(index == step, sheet.activeTab), kitex.Text(label)),
-		)
-	}
-
-	return kitex.Box.Style(sheet.tabRow, kitex.Map(questions, func(q api.Question, i int) kitex.Node {
-		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
-	}), tab("Review", len(questions)))
-}
-
-func questionReview(sheet questionPromptStyles, questions []api.Question, answers []api.QuestionAnswer) kitex.Node {
-	return kitex.Fragment(questionLine(sheet.width, sheet.title, "Review your answers"), trail.Newline(1),
-		kitex.Map(questions, func(q api.Question, i int) kitex.Node {
-			return kitex.Box.Style(sheet.row,
-				kitex.Span.Style(sheet.secondary, kitex.Textf("%s: ", questionLabel(q))),
-				kitex.Span.Style(sheet.answer, kitex.Text(questionAnswerText(q, answers[i]))),
-			)
-		}), trail.Newline(1), questionLine(sheet.width, sheet.answer, "❯ Submit answers"))
-}
-
-func questionOptions(sheet questionPromptStyles, q api.Question, f questionForm) kitex.Node {
-	switch api.QuestionType(q.Type) {
-	case api.QuestionTypeSingle, api.QuestionTypeMulti, api.QuestionTypeConfirm:
-	default:
-		return nil
-	}
-
-	options := q.Options
-	if q.Type == string(api.QuestionTypeConfirm) {
-		options = []api.QuestionOption{{Label: "Yes"}, {Label: "No"}}
-	} else {
-		options = append(slices.Clone(options), api.QuestionOption{Label: "Other — type an answer"})
-	}
-
-	return kitex.Map(options, func(opt api.QuestionOption, i int) kitex.Node {
-		prefix := "  "
-		if i == f.cursor {
-			prefix = "❯ "
-		}
-
-		mark := "○ "
-		if q.Type == string(api.QuestionTypeMulti) {
-			mark = "[ ] "
-			if i < len(q.Options) && slices.Contains(f.answers[f.step].Selected, opt.ID) ||
-				i == len(q.Options) && f.answers[f.step].Text != "" {
-				mark = "[x] "
-			}
-		} else if i < len(q.Options) &&
-			slices.Contains(f.answers[f.step].Selected, opt.ID) ||
-			i == len(q.Options) &&
-				q.Type == string(api.QuestionTypeSingle) &&
-				f.answers[f.step].Text != "" {
-			mark = "● "
-		}
-
-		return kitex.Fragment(
-			questionLine(sheet.width, sheet.answer, prefix+mark+opt.Label),
-			kitex.If(
-				opt.Description != "",
-				func() kitex.Node { return questionLine(sheet.width, sheet.secondary, "    "+opt.Description) },
-			),
-		)
-	})
-}
-
-type questionPromptStyles struct {
-	primary, secondary, answer, input, title, activeTab, inactiveTab, width, row, tabRow, error, panel style.Style
-}
-
-func newQuestionPromptStyles(s *theme.Scheme) questionPromptStyles {
-	c := styles.NewCommon(s)
-	primary := c.Primary.
-		WhiteSpace(style.WhiteSpacePreWrap).
-		OverflowWrap(style.OverflowWrapAnywhere)
-	answer := primary.Bold(true)
-	highlight := style.S().
-		Bold(true).
-		Foreground(s.Color.Icon.Primary)
-	row := c.Row.Width(style.Percent(100))
-
-	return questionPromptStyles{
-		primary: primary,
-		secondary: c.Secondary.
-			WhiteSpace(style.WhiteSpacePreWrap).
-			OverflowWrap(style.OverflowWrapAnywhere),
-		answer:      answer,
-		input:       answer.Flex(1),
-		title:       highlight.WhiteSpace(style.WhiteSpacePreWrap),
-		activeTab:   highlight.WhiteSpace(style.WhiteSpacePre),
-		inactiveTab: c.Secondary.WhiteSpace(style.WhiteSpacePre),
-		width:       style.S().Width(style.Percent(100)),
-		row:         row,
-		tabRow:      row.MarginTop(1),
-		error:       c.Error,
-		panel: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Percent(100)),
-	}
+func questionLine(width, face style.Style, text string) kx.Node {
+	return kx.Box.Style(width, kx.Span.Style(face, kx.Text(text)))
 }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -36,84 +36,39 @@ func (r *Registry) handleStatusLine(args []string) error {
 	}
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: StatusLineEditor,
+		Data: slotView(StatusLineEditor),
 	}))
 
 	return nil
 }
 
-type statusLineSegmentLabel struct {
-	id          state.StatusLineSegmentID
-	description string
+type StatusLineEditorStyles struct {
+	Column, Title, Warning, Compact style.Style
 }
 
-// statusLineSegmentLabels describes every known segment for the editor view.
-var statusLineSegmentLabels = []statusLineSegmentLabel{
-	{state.StatusLineHint, "shortcut hint / cancel prompt"},
-	{state.StatusLineMode, "permission mode badge"},
-	{state.StatusLineModel, "active model"},
-	{state.StatusLineEffort, "thinking effort"},
-	{state.StatusLineWarnings, "status warnings"},
-	{state.StatusLineContext, "context window usage"},
-	{state.StatusLineCost, "session cost or remaining quota"},
-	{state.StatusLineTokens, "session input and output tokens"},
-}
+func NewStatusLineEditorStyles(s *theme.Scheme) StatusLineEditorStyles {
+	common := styles.NewCommon(s)
 
-func statusLineEditorSegments(rows [][]state.StatusLineSegmentID) []state.StatusLineSegmentID {
-	segments := make([]state.StatusLineSegmentID, 0, len(statusLineSegmentLabels))
-	for _, row := range rows {
-		segments = append(segments, row...)
+	return StatusLineEditorStyles{
+		Column:  common.Column.Width(style.Percent(100)),
+		Title:   common.Title,
+		Warning: common.Warning.OverflowWrap(style.OverflowWrapAnywhere),
+		Compact: style.S().Foreground(s.Color.Mode.Plan),
 	}
-
-	for _, segment := range statusLineSegmentLabels {
-		if !slices.Contains(segments, segment.id) {
-			segments = append(segments, segment.id)
-		}
-	}
-
-	return segments
-}
-
-func statusLineSegmentPosition(rows [][]state.StatusLineSegmentID, id state.StatusLineSegmentID) (row, index int) {
-	for r, segments := range rows {
-		if i := slices.Index(segments, id); i >= 0 {
-			return r, i
-		}
-	}
-
-	return -1, -1
 }
 
 // StatusLineEditor renders an interactive status line configuration view
 // inside <Slot />. Edits apply live (the rendered status line below previews
 // them); s saves to statusline.json, esc discards and restores.
-func StatusLineEditor(slotID string) kitex.Node {
-	return statusLineEditorFC.Props(slotID)
-}
-
-type statusLineEditorStyles struct {
-	column, title, warning, compact style.Style
-}
-
-func newStatusLineEditorStyles(s *theme.Scheme) statusLineEditorStyles {
-	common := styles.NewCommon(s)
-
-	return statusLineEditorStyles{
-		column:  common.Column.Width(style.Percent(100)),
-		title:   common.Title,
-		warning: common.Warning.OverflowWrap(style.OverflowWrapAnywhere),
-		compact: style.S().Foreground(s.Color.Mode.Plan),
-	}
-}
-
-var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.Node {
-	sheet := styles.Use(newStatusLineEditorStyles)
+var StatusLineEditor = kx.FC("StatusLineEditor", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	sheet := styles.Use(NewStatusLineEditorStyles)
 	st := controller.Use()
 	sl := state.StatusLineCtx.Store()
 
-	original := kitex.UseRef(sl.Get().Config)
-	issues := kitex.UseRef(sl.Get().Dropped)
-	draft, setDraft := kitex.UseState(original.Current)
+	original := kx.UseRef(sl.Get().Config)
+	issues := kx.UseRef(sl.Get().Dropped)
+	draft, setDraft := kx.UseState(original.Current)
 	all := statusLineEditorSegments(draft().Rows)
 	cursor := uicomponents.UseCursor(len(all), 0)
 
@@ -209,14 +164,14 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 		})
 	}
 
-	return kitex.Box.Style(sheet.column,
-		kitex.Box.Style(sheet.title, kitex.Text("Status line configuration")),
-		kitex.If(len(issues.Current) > 0, func() kitex.Node {
-			return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.warning,
-				kitex.Textf("Ignored entries: %s", strings.Join(issues.Current, ", ")),
+	return kx.Box.Style(sheet.Column,
+		kx.Box.Style(sheet.Title, kx.Text("Status line configuration")),
+		kx.If(len(issues.Current) > 0, func() kx.Node {
+			return kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.Warning,
+				kx.Textf("Ignored entries: %s", strings.Join(issues.Current, ", ")),
 			))
 		}),
-		uicomponents.OptionList(uicomponents.OptionListProps{
+		uicomponents.OptionList.Props(uicomponents.OptionListProps{
 			Options:  options,
 			Selected: cursor.Index,
 			Columns:  []uicomponents.Column{{Width: 12}, {}},
@@ -229,10 +184,10 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		kitex.Box.Style(sheet.compact,
-			kitex.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
+		kx.Box.Style(sheet.Compact,
+			kx.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
 		),
-		uicomponents.KeyboardHint(uicomponents.KeyboardHintProps{
+		uicomponents.KeyboardHint.Props(uicomponents.KeyboardHintProps{
 			Bindings: []uicomponents.KeyBinding{
 				{Key: "↑/↓", Label: "Select"},
 				{Key: "Space", Label: "Toggle segment"},
@@ -245,6 +200,48 @@ var statusLineEditorFC = kitex.FC("StatusLineEditor", func(slotID string) kitex.
 		}),
 	)
 })
+
+type statusLineSegmentLabel struct {
+	id          state.StatusLineSegmentID
+	description string
+}
+
+// statusLineSegmentLabels describes every known segment for the editor view.
+var statusLineSegmentLabels = []statusLineSegmentLabel{
+	{state.StatusLineHint, "shortcut hint / cancel prompt"},
+	{state.StatusLineMode, "permission mode badge"},
+	{state.StatusLineModel, "active model"},
+	{state.StatusLineEffort, "thinking effort"},
+	{state.StatusLineWarnings, "status warnings"},
+	{state.StatusLineContext, "context window usage"},
+	{state.StatusLineCost, "session cost or remaining quota"},
+	{state.StatusLineTokens, "session input and output tokens"},
+}
+
+func statusLineEditorSegments(rows [][]state.StatusLineSegmentID) []state.StatusLineSegmentID {
+	segments := make([]state.StatusLineSegmentID, 0, len(statusLineSegmentLabels))
+	for _, row := range rows {
+		segments = append(segments, row...)
+	}
+
+	for _, segment := range statusLineSegmentLabels {
+		if !slices.Contains(segments, segment.id) {
+			segments = append(segments, segment.id)
+		}
+	}
+
+	return segments
+}
+
+func statusLineSegmentPosition(rows [][]state.StatusLineSegmentID, id state.StatusLineSegmentID) (row, index int) {
+	for r, segments := range rows {
+		if i := slices.Index(segments, id); i >= 0 {
+			return r, i
+		}
+	}
+
+	return -1, -1
+}
 
 func onOff(v bool) string {
 	if v {

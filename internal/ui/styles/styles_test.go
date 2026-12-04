@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -38,7 +38,7 @@ func TestStylesFollowScheme(t *testing.T) {
 	}
 	load("#ff0000")
 	builds := 0
-	probe := kitex.FC("StylesProbe", func(frame int) kitex.Node {
+	StylesProbe := kx.FC("StylesProbe", func(frame int) kx.Node {
 		name := styles.Use(func(s *theme.Scheme) string {
 			builds++
 			return s.Name
@@ -46,19 +46,19 @@ func TestStylesFollowScheme(t *testing.T) {
 		color := styles.UseCommon().Primary.ForegroundOpt().Value()
 		r, g, b, _ := color.RGBA()
 
-		return kitex.Textf("%s %d %04x%04x%04x", name, frame, r, g, b)
+		return kx.Textf("%s %d %04x%04x%04x", name, frame, r, g, b)
 	})
 	env := testutils.NewEnv(t, 80, 10)
 
 	for frame := range 2 {
 		want := fmt.Sprintf("custom %d ffff00000000", frame)
-		if got := env.Render(probe.Props(frame)); got != want || builds != 1 {
+		if got := env.Render(StylesProbe.Props(frame)); got != want || builds != 1 {
 			t.Fatalf("frame %d: got %q, builds %d; want %q, one build", frame, got, builds, want)
 		}
 	}
 	load("#0000ff")
 
-	if got := env.Render(probe.Props(2)); got != "custom 2 00000000ffff" || builds != 2 {
+	if got := env.Render(StylesProbe.Props(2)); got != "custom 2 00000000ffff" || builds != 2 {
 		t.Fatalf("after same-name reload: got %q, builds %d", got, builds)
 	}
 }

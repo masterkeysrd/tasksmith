@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -11,16 +11,44 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type QueueStyles struct {
+	Container style.Style
+	Row       style.Style
+	Prefix    style.Style
+	Text      style.Style
+}
+
+func NewQueueStyles(s *theme.Scheme) QueueStyles {
+	c := styles.NewCommon(s)
+	text := style.S().Foreground(s.Color.Transcript.QueuedText)
+
+	return QueueStyles{
+		Container: c.Column.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MarginBottom(1),
+		Row: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			Foreground(s.Color.Transcript.QueuedText),
+		Prefix: text.
+			Bold(true).
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Text: text,
+	}
+}
+
 // Queue renders the list of queued user messages and commands pending execution.
-var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
-	sheet := styles.Use(newQueueStyles)
+var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
+	sheet := styles.Use(NewQueueStyles)
 
 	items := state.UseStream(state.StreamState.SelectQueue)
 	if len(items) == 0 {
 		return nil
 	}
 
-	rows := make([]kitex.Node, 0, len(items))
+	rows := make([]kx.Node, 0, len(items))
 	for _, item := range items {
 		if item.Kind == api.QueueKindTask || item.Kind == api.QueueKindSubagent {
 			continue
@@ -36,12 +64,12 @@ var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
 			prefix = "! "
 		}
 
-		rows = append(rows, kitex.Box(kitex.BoxProps{
-			Style: sheet.row,
+		rows = append(rows, kx.Box(kx.BoxProps{
+			Style: sheet.Row,
 			Key:   item.ID,
 		},
-			kitex.Span.Style(sheet.prefix, kitex.Text(prefix)),
-			kitex.Span.Style(sheet.text, kitex.Text(txt)),
+			kx.Span.Style(sheet.Prefix, kx.Text(prefix)),
+			kx.Span.Style(sheet.Text, kx.Text(txt)),
 		))
 	}
 
@@ -49,8 +77,8 @@ var Queue = kitex.FC("Queue", func(_ kitex.NoProps) kitex.Node {
 		return nil
 	}
 
-	return kitex.Box.Style(
-		sheet.container, rows...)
+	return kx.Box.Style(
+		sheet.Container, rows...)
 })
 
 func queueItemText(item api.QueueItem) string {
@@ -78,33 +106,5 @@ func queueItemText(item api.QueueItem) string {
 		return ""
 	default:
 		return ""
-	}
-}
-
-type queueStyles struct {
-	container style.Style
-	row       style.Style
-	prefix    style.Style
-	text      style.Style
-}
-
-func newQueueStyles(s *theme.Scheme) queueStyles {
-	c := styles.NewCommon(s)
-	text := style.S().Foreground(s.Color.Transcript.QueuedText)
-
-	return queueStyles{
-		container: c.Column.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MarginBottom(1),
-		row: c.Row.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			Foreground(s.Color.Transcript.QueuedText),
-		prefix: text.
-			Bold(true).
-			WhiteSpace(style.WhiteSpaceNoWrap).
-			Flex(0, 0),
-		text: text,
 	}
 }

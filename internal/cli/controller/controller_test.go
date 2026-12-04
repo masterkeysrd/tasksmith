@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -103,7 +103,7 @@ func TestStoreProviderSelectors(t *testing.T) {
 	s.SeedQueue([]api.QueueItem{{ID: "instance-queue"}})
 	s.AppendNotice("instance-notice")
 
-	probe := kitex.FC("StoreProbe", func(_ kitex.NoProps) kitex.Node {
+	StoreProbe := kx.FC("StoreProbe", func(_ kx.NoProps) kx.Node {
 		hint := state.UseApp(func(state state.AppState) string { return state.Hint })
 		sess := state.UseSession(func(state state.SessionState) *api.Session { return state.Session })
 		queue := state.UseStream(func(state state.StreamState) []api.QueueItem {
@@ -112,18 +112,18 @@ func TestStoreProviderSelectors(t *testing.T) {
 		items := state.UseTranscript(func(state state.TranscriptState) []state.TranscriptItem { return state.Items })
 
 		if sess == nil || len(queue) == 0 || len(items) == 0 {
-			return kitex.Text("missing instance state")
+			return kx.Text("missing instance state")
 		}
 
 		notice, _ := items[0].Data.(state.NoticeData)
 		parts := []string{hint, sess.ID, queue[0].ID, notice.Text}
 
-		return kitex.Text(strings.Join(parts, " "))
+		return kx.Text(strings.Join(parts, " "))
 	})
 
 	outer := controller.New()
 	t.Cleanup(outer.Close)
-	out := testutils.Render(t, controller.Provider(outer, controller.Provider(s, probe())), 100, 5)
+	out := testutils.Render(t, controller.Provider(outer, controller.Provider(s, StoreProbe())), 100, 5)
 
 	if out != "instance-hint instance-session instance-queue instance-notice" {
 		t.Fatalf("unexpected provider output: %q", out)
@@ -132,7 +132,7 @@ func TestStoreProviderSelectors(t *testing.T) {
 
 func TestStoreRequiresProvider(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
-		probe := kitex.FC("MissingStore", func(_ kitex.NoProps) kitex.Node {
+		MissingStore := kx.FC("MissingStore", func(_ kx.NoProps) kx.Node {
 			defer func() {
 				if got := recover(); got != "controller.Use called outside controller.Provider" {
 					t.Errorf("unexpected panic: %v", got)
@@ -142,7 +142,7 @@ func TestStoreRequiresProvider(t *testing.T) {
 
 			return nil
 		})
-		testutils.Render(t, probe(), 40, 5)
+		testutils.Render(t, MissingStore(), 40, 5)
 	})
 	t.Run("nil", func(t *testing.T) {
 		defer func() {

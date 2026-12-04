@@ -4,28 +4,13 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// TabItem describes a single tab entry in [TabBar].
-type TabItem struct {
-	Label string
-}
-
-// TabBarProps configures the [TabBar] component.
-type TabBarProps struct {
-	Tabs         []TabItem
-	Active       int
-	Numbered     bool
-	Meta         string
-	MetaNode     kitex.Node
-	MarginBottom int
-}
-
-type tabBarStyles struct {
+type TabBarStyles struct {
 	Bar      style.Style
 	Group    style.Style
 	Active   style.Style
@@ -33,10 +18,10 @@ type tabBarStyles struct {
 	Meta     style.Style
 }
 
-func newTabBarStyles(s *theme.Scheme) tabBarStyles {
+func NewTabBarStyles(s *theme.Scheme) TabBarStyles {
 	common := styles.NewCommon(s)
 
-	return tabBarStyles{
+	return TabBarStyles{
 		Bar: common.Row.
 			Display(style.DisplayFlex).
 			FlexWrap(style.FlexWrapOn).
@@ -55,17 +40,28 @@ func newTabBarStyles(s *theme.Scheme) tabBarStyles {
 	}
 }
 
-// TabBar renders a wrapping horizontal tab strip with the active tab
-// highlighted in accent brackets and an optional muted metadata suffix.
-func TabBar(props TabBarProps) kitex.Node {
-	return tabBarFC.Props(props)
+// TabItem describes a single tab entry in [TabBar].
+type TabItem struct {
+	Label string
 }
 
-var tabBarFC = kitex.FC("TabBar", func(props TabBarProps) kitex.Node {
-	st := styles.Use(newTabBarStyles)
+// TabBarProps configures the [TabBar] component.
+type TabBarProps struct {
+	Tabs         []TabItem
+	Active       int
+	Numbered     bool
+	Meta         string
+	MetaNode     kx.Node
+	MarginBottom int
+}
+
+// TabBar renders a wrapping horizontal tab strip with the active tab
+// highlighted in accent brackets and an optional muted metadata suffix.
+var TabBar = kx.FC("TabBar", func(props TabBarProps) kx.Node {
+	st := styles.Use(NewTabBarStyles)
 
 	if len(props.Tabs) == 0 {
-		return kitex.Empty()
+		return kx.Empty()
 	}
 
 	barStyle := st.Bar
@@ -75,25 +71,25 @@ var tabBarFC = kitex.FC("TabBar", func(props TabBarProps) kitex.Node {
 
 	meta := props.MetaNode
 	if meta == nil && props.Meta != "" {
-		meta = kitex.Span.Style(st.Meta, kitex.Text(props.Meta))
+		meta = kx.Span.Style(st.Meta, kx.Text(props.Meta))
 	}
 
-	return kitex.Box.Style(barStyle,
-		kitex.Box.Style(st.Group,
-			kitex.Map(props.Tabs, func(tab TabItem, i int) kitex.Node {
+	return kx.Box.Style(barStyle,
+		kx.Box.Style(st.Group,
+			kx.Map(props.Tabs, func(tab TabItem, i int) kx.Node {
 				label := tab.Label
 				if props.Numbered {
 					label = fmt.Sprintf("%d %s", i+1, label)
 				}
 
 				if i == props.Active {
-					return kitex.Span.Style(st.Active, kitex.Text("["+label+"]"))
+					return kx.Span.Style(st.Active, kx.Text("["+label+"]"))
 				}
 
-				return kitex.Span.Style(st.Inactive, kitex.Text(label))
+				return kx.Span.Style(st.Inactive, kx.Text(label))
 			}),
 		),
-		kitex.If(meta != nil, func() kitex.Node {
+		kx.If(meta != nil, func() kx.Node {
 			return meta
 		}),
 	)

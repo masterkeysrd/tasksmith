@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -14,8 +14,22 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// SpinnerFrames defines the braille spinner glyph animation cycle.
-var SpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+type SpinnerStyles struct {
+	Thinking, Generating, Executing, Label, Stats style.Style
+}
+
+func NewSpinnerStyles(s *theme.Scheme) SpinnerStyles {
+	common := styles.NewCommon(s)
+	glyph := style.S().Bold(true)
+
+	return SpinnerStyles{
+		Thinking:   glyph.Foreground(s.Color.Agent.Thinking),
+		Generating: glyph.Foreground(s.Color.Agent.Generating),
+		Executing:  glyph.Foreground(s.Color.Agent.Executing),
+		Label:      common.Secondary,
+		Stats:      common.Muted,
+	}
+}
 
 // SpinnerProps defines the properties for the animated thinking spinner.
 type SpinnerProps struct {
@@ -30,33 +44,11 @@ type SpinnerProps struct {
 	Output    int64
 }
 
-// Spinner is a trail functional component rendering an animated braille spinner and status text.
-func Spinner(props SpinnerProps) kitex.Node {
-	return spinnerFC.Props(props)
-}
+var Spinner = kx.FC("Spinner", func(props SpinnerProps) kx.Node {
+	sheet := styles.Use(NewSpinnerStyles)
+	frame, setFrame := kx.UseState(0)
 
-type spinnerStyles struct {
-	thinking, generating, executing, label, stats style.Style
-}
-
-func newSpinnerStyles(s *theme.Scheme) spinnerStyles {
-	common := styles.NewCommon(s)
-	glyph := style.S().Bold(true)
-
-	return spinnerStyles{
-		thinking:   glyph.Foreground(s.Color.Agent.Thinking),
-		generating: glyph.Foreground(s.Color.Agent.Generating),
-		executing:  glyph.Foreground(s.Color.Agent.Executing),
-		label:      common.Secondary,
-		stats:      common.Muted,
-	}
-}
-
-var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
-	sheet := styles.Use(newSpinnerStyles)
-	frame, setFrame := kitex.UseState(0)
-
-	kitex.UseInterval(func() {
+	kx.UseInterval(func() {
 		setFrame.Update(func(frame int) int { return (frame + 1) % len(SpinnerFrames) })
 	}, 80*time.Millisecond)
 
@@ -67,16 +59,16 @@ var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 
 	switch props.Status {
 	case api.StatusCompacting:
-		glyph = sheet.thinking
+		glyph = sheet.Thinking
 		baseVerb = "Compacting"
 	case api.StatusGenerating:
-		glyph = sheet.generating
+		glyph = sheet.Generating
 		baseVerb = "Generating"
 	case api.StatusExecuting:
-		glyph = sheet.executing
+		glyph = sheet.Executing
 		baseVerb = "Executing"
 	default:
-		glyph = sheet.thinking
+		glyph = sheet.Thinking
 		baseVerb = "Thinking"
 	}
 
@@ -90,19 +82,22 @@ var spinnerFC = kitex.FC("Spinner", func(props SpinnerProps) kitex.Node {
 	frameGlyph := SpinnerFrames[frame()%len(SpinnerFrames)]
 	text := cmp.Or(props.Text, defaultText)
 
-	children := []kitex.Node{
-		kitex.Span.Style(
-			glyph, kitex.Text(frameGlyph+" ")),
-		kitex.Span.Style(
-			sheet.label, kitex.Text(text)),
+	children := []kx.Node{
+		kx.Span.Style(
+			glyph, kx.Text(frameGlyph+" ")),
+		kx.Span.Style(
+			sheet.Label, kx.Text(text)),
 	}
 	if stats := SpinnerStats(props.StartedAt, props.Input, props.Output, time.Now()); stats != "" {
-		children = append(children, kitex.Span.Style(
-			sheet.stats, kitex.Text("  "+stats)))
+		children = append(children, kx.Span.Style(
+			sheet.Stats, kx.Text("  "+stats)))
 	}
 
-	return kitex.Box(kitex.BoxProps{}, children...)
+	return kx.Box(kx.BoxProps{}, children...)
 })
+
+// SpinnerFrames defines the braille spinner glyph animation cycle.
+var SpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // SpinnerStats renders the elapsed time and token counts shown next to the
 // spinner, for example "(12s · ↑12.4k ↓1.8k)". input and output are the tokens

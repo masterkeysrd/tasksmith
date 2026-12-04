@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -44,7 +44,7 @@ func (r *Registry) handleChanges(_ []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: ChangesBrowser,
+		Data: slotView(ChangesBrowser),
 	}))
 
 	return nil
@@ -95,6 +95,187 @@ func (r *Registry) handleRevert(args []string) error {
 
 	return nil
 }
+
+type ChangesListStyles struct {
+	Stats, Added, Removed, Separator style.Style
+}
+
+func NewChangesListStyles(s *theme.Scheme) ChangesListStyles {
+	common := styles.NewCommon(s)
+
+	return ChangesListStyles{
+		Stats:     style.S().WhiteSpace(style.WhiteSpacePre),
+		Added:     style.S().Foreground(s.Color.Diff.AddedText),
+		Removed:   style.S().Foreground(s.Color.Diff.RemovedText),
+		Separator: common.Secondary,
+	}
+}
+
+// ChangesBrowser renders an interactive changes list and inline diff viewer inside <Slot />.
+var ChangesBrowser = kx.FC("ChangesBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	st := controller.Use()
+	sessID := state.UseSession(state.SessionState.SessionID)
+	c := st.Client()
+	changesQuery := queries.UseChanges(sessID)
+	revert := queries.UseRevertChange(sessID, func(err error) {
+		if err != nil {
+			st.AppendError("Revert Error", err.Error())
+		}
+	})
+
+	kx.UseEffect(func() {
+		switch {
+		case sessID == "":
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendCommandOutput("/changes", "No active session.")
+
+			return
+		case c == nil:
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("Client unavailable.")
+		case changesQuery.IsLoading || changesQuery.IsFetching:
+			return
+		case changesQuery.Error != nil:
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendError("Error", changesQuery.Error.Error())
+		}
+	}, st, slotID, sessID, c, changesQuery.IsLoading, changesQuery.IsFetching, changesQuery.Error)
+
+	return ChangesStack.Props(ChangesListProps{
+		SlotID:    slotID,
+		SessionID: sessID,
+		Changes:   aggregateFileChanges(changesQuery.Data),
+		Loading:   changesQuery.IsLoading || changesQuery.IsFetching,
+		Revert:    revert.Mutate,
+	})
+})
+
+type ChangesListProps struct {
+	SlotID, SessionID string
+	Changes           []api.FileChange
+	Loading           bool
+	Revert            func(string)
+}
+
+var ChangesStack = kx.FC("ChangesStack", func(props ChangesListProps) kx.Node {
+	return flight.Stack(flight.StackProps{
+		InitialRoute: changesListRoute{},
+		RenderRoute: func(route flight.Route) kx.Node {
+			if detail, ok := route.(changeDiffRoute); ok {
+				for _, ch := range props.Changes {
+					if ch.Path == detail.Path {
+						return ChangeDiffViewer.Props(
+							ChangeDiffViewerProps{SessionID: props.SessionID, Path: ch.Path, Kind: ch.Kind},
+						)
+					}
+				}
+
+				return MissingChange()
+			}
+
+			return kx.Box(kx.BoxProps{}, kx.IfElse(props.Loading,
+				LoadingHint.Props("Loading changes..."),
+				ChangesList.Props(props),
+			))
+		},
+	})
+})
+
+var ChangesList = kx.FC("ChangesList", func(props ChangesListProps) kx.Node {
+	sheet := styles.Use(NewChangesListStyles)
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	closeList := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID)) }
+
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},
+	}, len(props.Changes) == 0)
+	if len(props.Changes) == 0 {
+		return uicomponents.Panel.Props(uicomponents.PanelProps{
+			Title: "Tracked Changes", Notice: "  No tracked file changes.", Bindings: bindings,
+		})
+	}
+
+	opts := make([]uicomponents.Option, len(props.Changes))
+	for i, ch := range props.Changes {
+		added, removed := "+"+format.Tokens(ch.Additions), "-"+format.Tokens(ch.Deletions)
+		stats := kx.Span.Style(sheet.Stats,
+			kx.Span.Style(sheet.Added, kx.Text(added)),
+			kx.Span.Style(sheet.Separator, kx.Text("/")),
+			kx.Span.Style(sheet.Removed, kx.Text(removed)),
+		)
+		opts[i] = uicomponents.Option{
+			Value: ch.Path, Label: ch.Path,
+			Cells:     []string{ch.Path, string(ch.Kind), added + "/" + removed},
+			CellNodes: []kx.Node{nil, nil, stats},
+		}
+	}
+	picker := components.NewPicker("Tracked Changes", opts, func(opt uicomponents.Option) {
+		nav.Push(changeDiffRoute{Path: opt.Value})
+	})
+	picker.Columns = []uicomponents.Column{{}, {Width: 16}, {Width: 16, Align: style.TextAlignRight}}
+	picker.Filterable = true
+	picker.Bindings = []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "enter", Label: "View diff"},
+		{Key: "r", Label: "Revert"},
+		{Key: "esc", Label: "Close"},
+	}
+	picker.OnCancel = closeList
+	picker.ConfirmActions = map[string]components.ConfirmAction{
+		"r": {
+			Prompt:    func(opt uicomponents.Option) string { return "Revert changes to " + opt.Label + "?" },
+			OnConfirm: func(opt uicomponents.Option) { props.Revert(opt.Value) },
+		},
+	}
+
+	return components.Picker.Props(picker)
+})
+
+type ChangeDiffViewerProps struct {
+	SessionID string
+	Path      string
+	Kind      api.ChangeKind
+}
+
+var ChangeDiffViewer = kx.FC("ChangeDiffViewer", func(props ChangeDiffViewerProps) kx.Node {
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
+	}, true)
+	c := st.Client()
+	diff := queries.UseChangeDiff(props.SessionID, props.Path)
+
+	panel := uicomponents.PanelProps{
+		Title:    fmt.Sprintf("Diff for %s (%s):", props.Path, props.Kind),
+		Bindings: bindings,
+	}
+
+	switch {
+	case c == nil:
+		panel.Error = "Error loading diff: client unavailable"
+	case diff.Error != nil:
+		panel.Error = "Error loading diff: " + diff.Error.Error()
+	case diff.IsLoading:
+		panel.Notice = "Loading diff..."
+	default:
+		return uicomponents.Panel.Props(panel, components.DiffView.Props(components.DiffProps{
+			Text: diff.Data,
+			Path: props.Path,
+		}))
+	}
+
+	return uicomponents.Panel.Props(panel)
+})
+
+var MissingChange = kx.FC("MissingChange", func(_ kx.NoProps) kx.Node {
+	nav := flight.UseNavigation()
+	kx.UseEffect(nav.Pop)
+
+	return kx.Box(kx.BoxProps{})
+})
 
 func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 	type group struct {
@@ -152,187 +333,6 @@ func aggregateFileChanges(entries []api.FileChange) []api.FileChange {
 	return result
 }
 
-type changeDiffProps struct {
-	sessionID string
-	path      string
-	kind      api.ChangeKind
-}
-
-var changeDiffViewer = kitex.FC("ChangeDiffViewer", func(props changeDiffProps) kitex.Node {
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
-	}, true)
-	c := st.Client()
-	diff := queries.UseChangeDiff(props.sessionID, props.path)
-
-	panel := uicomponents.PanelProps{
-		Title:    fmt.Sprintf("Diff for %s (%s):", props.path, props.kind),
-		Bindings: bindings,
-	}
-
-	switch {
-	case c == nil:
-		panel.Error = "Error loading diff: client unavailable"
-	case diff.Error != nil:
-		panel.Error = "Error loading diff: " + diff.Error.Error()
-	case diff.IsLoading:
-		panel.Notice = "Loading diff..."
-	default:
-		return uicomponents.Panel(panel, components.DiffView(components.DiffProps{Text: diff.Data, Path: props.path}))
-	}
-
-	return uicomponents.Panel(panel)
-})
-
 type changesListRoute struct{}
 
 type changeDiffRoute struct{ Path string }
-
-// ChangesBrowser renders an interactive changes list and inline diff viewer inside <Slot />.
-func ChangesBrowser(slotID string) kitex.Node {
-	return changesBrowserFC.Props(slotID)
-}
-
-var changesBrowserFC = kitex.FC("ChangesBrowser", func(slotID string) kitex.Node {
-	st := controller.Use()
-	sessID := state.UseSession(state.SessionState.SessionID)
-	c := st.Client()
-	changesQuery := queries.UseChanges(sessID)
-	revert := queries.UseRevertChange(sessID, func(err error) {
-		if err != nil {
-			st.AppendError("Revert Error", err.Error())
-		}
-	})
-
-	kitex.UseEffect(func() {
-		switch {
-		case sessID == "":
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendCommandOutput("/changes", "No active session.")
-
-			return
-		case c == nil:
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("Client unavailable.")
-		case changesQuery.IsLoading || changesQuery.IsFetching:
-			return
-		case changesQuery.Error != nil:
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendError("Error", changesQuery.Error.Error())
-		}
-	}, st, slotID, sessID, c, changesQuery.IsLoading, changesQuery.IsFetching, changesQuery.Error)
-
-	return changesStack(changesListProps{
-		slotID:    slotID,
-		sessionID: sessID,
-		changes:   aggregateFileChanges(changesQuery.Data),
-		loading:   changesQuery.IsLoading || changesQuery.IsFetching,
-		revert:    revert.Mutate,
-	})
-})
-
-type changesListProps struct {
-	slotID, sessionID string
-	changes           []api.FileChange
-	loading           bool
-	revert            func(string)
-}
-
-func changesStack(props changesListProps) kitex.Node {
-	return flight.Stack(flight.StackProps{
-		InitialRoute: changesListRoute{},
-		RenderRoute: func(route flight.Route) kitex.Node {
-			if detail, ok := route.(changeDiffRoute); ok {
-				for _, ch := range props.changes {
-					if ch.Path == detail.Path {
-						return changeDiffViewer.Props(
-							changeDiffProps{sessionID: props.sessionID, path: ch.Path, kind: ch.Kind},
-						)
-					}
-				}
-
-				return missingChange()
-			}
-
-			return kitex.Box(kitex.BoxProps{}, kitex.IfElse(props.loading,
-				loadingHint.Props("Loading changes..."),
-				changesList.Props(props),
-			))
-		},
-	})
-}
-
-var missingChange = kitex.FC("MissingChange", func(_ kitex.NoProps) kitex.Node {
-	nav := flight.UseNavigation()
-	kitex.UseEffect(nav.Pop)
-
-	return kitex.Box(kitex.BoxProps{})
-})
-
-type changesListStyles struct {
-	stats, added, removed, separator style.Style
-}
-
-func newChangesListStyles(s *theme.Scheme) changesListStyles {
-	common := styles.NewCommon(s)
-
-	return changesListStyles{
-		stats:     style.S().WhiteSpace(style.WhiteSpacePre),
-		added:     style.S().Foreground(s.Color.Diff.AddedText),
-		removed:   style.S().Foreground(s.Color.Diff.RemovedText),
-		separator: common.Secondary,
-	}
-}
-
-var changesList = kitex.FC("ChangesList", func(props changesListProps) kitex.Node {
-	sheet := styles.Use(newChangesListStyles)
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	closeList := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) }
-
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeList},
-	}, len(props.changes) == 0)
-	if len(props.changes) == 0 {
-		return uicomponents.Panel(uicomponents.PanelProps{
-			Title: "Tracked Changes", Notice: "  No tracked file changes.", Bindings: bindings,
-		})
-	}
-
-	opts := make([]uicomponents.Option, len(props.changes))
-	for i, ch := range props.changes {
-		added, removed := "+"+format.Tokens(ch.Additions), "-"+format.Tokens(ch.Deletions)
-		stats := kitex.Span.Style(sheet.stats,
-			kitex.Span.Style(sheet.added, kitex.Text(added)),
-			kitex.Span.Style(sheet.separator, kitex.Text("/")),
-			kitex.Span.Style(sheet.removed, kitex.Text(removed)),
-		)
-		opts[i] = uicomponents.Option{
-			Value: ch.Path, Label: ch.Path,
-			Cells:     []string{ch.Path, string(ch.Kind), added + "/" + removed},
-			CellNodes: []kitex.Node{nil, nil, stats},
-		}
-	}
-	picker := components.NewPicker("Tracked Changes", opts, func(opt uicomponents.Option) {
-		nav.Push(changeDiffRoute{Path: opt.Value})
-	})
-	picker.Columns = []uicomponents.Column{{}, {Width: 16}, {Width: 16, Align: style.TextAlignRight}}
-	picker.Filterable = true
-	picker.Bindings = []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter", Label: "View diff"},
-		{Key: "r", Label: "Revert"},
-		{Key: "esc", Label: "Close"},
-	}
-	picker.OnCancel = closeList
-	picker.ConfirmActions = map[string]components.ConfirmAction{
-		"r": {
-			Prompt:    func(opt uicomponents.Option) string { return "Revert changes to " + opt.Label + "?" },
-			OnConfirm: func(opt uicomponents.Option) { props.revert(opt.Value) },
-		},
-	}
-
-	return components.Picker(picker)
-})

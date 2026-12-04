@@ -9,7 +9,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -38,11 +38,111 @@ func (r *Registry) handleRules(args []string) error {
 	}
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: RulesBrowser,
+		Data: slotView(RulesBrowser),
 	}))
 
 	return nil
 }
+
+type RuleMarkdownViewerProps struct {
+	SlotID  string
+	Rule    api.Rule
+	OnClose func()
+}
+
+// RulesBrowser renders an interactive rules list and markdown inspector inside <Slot />.
+var RulesBrowser = kx.FC("RulesBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	st := controller.Use()
+	cache := queries.UseCache()
+	rulesQuery := queries.UseRules()
+	transcriptItems := state.UseTranscript(state.TranscriptState.SelectItems)
+	streamMessages := state.UseStream(state.StreamState.SelectMessages)
+	reload, onReload := useWorkspaceReload("rules", func() {
+		if c := st.Client(); c != nil {
+			queries.InvalidateRules(cache, c)
+		}
+	})
+	kx.UseEffect(func() {
+		if err := rulesQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
+			st.AppendCommandOutput("/rules", "Failed to load workspace rules: "+err.Error())
+		}
+	}, rulesQuery.Error)
+
+	if rulesQuery.IsLoading {
+		return LoadingHint.Props("Loading rules...")
+	}
+
+	return flight.Stack(flight.StackProps{
+		InitialRoute: rulesListRoute{},
+		RenderRoute: func(route flight.Route) kx.Node {
+			if detail, ok := route.(ruleDetailRoute); ok {
+				for _, rule := range rulesQuery.Data {
+					if rule.Name == detail.Name {
+						return RuleDetail.Props(RuleMarkdownViewerProps{SlotID: slotID, Rule: rule})
+					}
+				}
+
+				return MissingResource.Props("Rule")
+			}
+
+			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
+
+			return ResourceList.Props(ResourceListProps{
+				SlotID:       slotID,
+				Title:        "Rules",
+				InspectLabel: "Inspect rule",
+				Options:      ruleOptions(rulesQuery.Data, loaded),
+				Columns: []uicomponents.Column{
+					{Width: 30},
+					{Width: 12},
+					{Width: 10},
+					{Width: 8, Align: style.TextAlignRight},
+					{},
+				},
+				Reload:   reload,
+				OnReload: onReload,
+				Detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
+			})
+		},
+	})
+})
+
+var RuleDetail = kx.FC("RuleDetail", func(p RuleMarkdownViewerProps) kx.Node {
+	p.OnClose = flight.UseNavigation().Pop
+	return RuleMarkdownViewer.Props(p)
+})
+
+var RuleMarkdownViewer = kx.FC("RuleMarkdownViewer", func(props RuleMarkdownViewerProps) kx.Node {
+	st := controller.Use()
+	rule := props.Rule
+
+	priority := ""
+	if rule.Priority != 0 {
+		priority = strconv.Itoa(rule.Priority)
+	}
+
+	return ResourceInspector.Props(ResourceInspectorProps{
+		Title:       "Rule: " + rule.Name,
+		Scope:       RuleScope(rule),
+		Tokens:      resourceTokens(rule.Tokens, rule.Instructions),
+		Description: rule.Description,
+		Metadata: []uicomponents.KVItem{
+			{Label: "Priority", Value: priority, OmitEmpty: true},
+			{Label: "Triggers", Value: ruleTriggersSummary(rule)},
+			{Label: "When to use", Value: rule.Triggers.UseWhen, OmitEmpty: true},
+		},
+		Instructions: rule.Instructions,
+		EmptyText:    "(no instructions defined for this rule)",
+		BackLabel:    "Return to rules",
+		ActionLabel:  "Attach rule",
+		OnClose:      props.OnClose,
+		OnAction: func() {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+			st.Send("@rule:" + rule.Name + " ")
+		},
+	})
+})
 
 // RuleScope returns the canonical scope string for a rule:
 // [Workspace], [Project], [User], or [Builtin] (System and Builtin are treated as Builtin).
@@ -95,43 +195,6 @@ func ruleTriggersSummary(rule api.Rule) string {
 
 	return strings.Join(parts, ", ")
 }
-
-type ruleMarkdownProps struct {
-	slotID  string
-	rule    api.Rule
-	onClose func()
-}
-
-var ruleMarkdownViewer = kitex.FC("RuleMarkdownViewer", func(props ruleMarkdownProps) kitex.Node {
-	st := controller.Use()
-	rule := props.rule
-
-	priority := ""
-	if rule.Priority != 0 {
-		priority = strconv.Itoa(rule.Priority)
-	}
-
-	return resourceInspector.Props(resourceInspectorProps{
-		title:       "Rule: " + rule.Name,
-		scope:       RuleScope(rule),
-		tokens:      resourceTokens(rule.Tokens, rule.Instructions),
-		description: rule.Description,
-		metadata: []uicomponents.KVItem{
-			{Label: "Priority", Value: priority, OmitEmpty: true},
-			{Label: "Triggers", Value: ruleTriggersSummary(rule)},
-			{Label: "When to use", Value: rule.Triggers.UseWhen, OmitEmpty: true},
-		},
-		instructions: rule.Instructions,
-		emptyText:    "(no instructions defined for this rule)",
-		backLabel:    "Return to rules",
-		actionLabel:  "Attach rule",
-		onClose:      props.onClose,
-		onAction: func() {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-			st.Send("@rule:" + rule.Name + " ")
-		},
-	})
-})
 
 // loadedRuleNamesFromSession collects the rules active in the current session:
 // rules surfaced by TimelineKindRule transcript entries and rules loaded on
@@ -193,11 +256,6 @@ type rulesListRoute struct{}
 
 type ruleDetailRoute struct{ Name string }
 
-var ruleDetail = kitex.FC("RuleDetail", func(p ruleMarkdownProps) kitex.Node {
-	p.onClose = flight.UseNavigation().Pop
-	return ruleMarkdownViewer.Props(p)
-})
-
 func ruleOptions(records []api.Rule, loaded map[string]bool) []uicomponents.Option {
 	options := make([]uicomponents.Option, 0, len(records))
 	for _, rule := range records {
@@ -209,74 +267,13 @@ func ruleOptions(records []api.Rule, loaded map[string]bool) []uicomponents.Opti
 		if status == "[Standby]" {
 			tone = uicomponents.ToneMuted
 		}
-		badge := uicomponents.Badge(uicomponents.BadgeProps{Label: status, Tone: tone})
+		badge := uicomponents.Badge.Props(uicomponents.BadgeProps{Label: status, Tone: tone})
 		options = append(options, uicomponents.Option{
 			Value: rule.Name, Label: rule.Name, Description: desc,
 			Cells:     []string{rule.Name, status, "[" + RuleScope(rule) + "]", tokens, desc},
-			CellNodes: []kitex.Node{nil, badge, nil, nil, resourceDescription.Props(desc)},
+			CellNodes: []kx.Node{nil, badge, nil, nil, ResourceDescription.Props(desc)},
 		})
 	}
 
 	return options
 }
-
-// RulesBrowser renders an interactive rules list and markdown inspector inside <Slot />.
-func RulesBrowser(slotID string) kitex.Node {
-	return rulesBrowserFC.Props(slotID)
-}
-
-var rulesBrowserFC = kitex.FC("RulesBrowser", func(slotID string) kitex.Node {
-	st := controller.Use()
-	cache := queries.UseCache()
-	rulesQuery := queries.UseRules()
-	transcriptItems := state.UseTranscript(state.TranscriptState.SelectItems)
-	streamMessages := state.UseStream(state.StreamState.SelectMessages)
-	reload, onReload := useWorkspaceReload("rules", func() {
-		if c := st.Client(); c != nil {
-			queries.InvalidateRules(cache, c)
-		}
-	})
-	kitex.UseEffect(func() {
-		if err := rulesQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
-			st.AppendCommandOutput("/rules", "Failed to load workspace rules: "+err.Error())
-		}
-	}, rulesQuery.Error)
-
-	if rulesQuery.IsLoading {
-		return loadingHint.Props("Loading rules...")
-	}
-
-	return flight.Stack(flight.StackProps{
-		InitialRoute: rulesListRoute{},
-		RenderRoute: func(route flight.Route) kitex.Node {
-			if detail, ok := route.(ruleDetailRoute); ok {
-				for _, rule := range rulesQuery.Data {
-					if rule.Name == detail.Name {
-						return ruleDetail.Props(ruleMarkdownProps{slotID: slotID, rule: rule})
-					}
-				}
-
-				return missingResource.Props("Rule")
-			}
-
-			loaded := loadedRuleNamesFromSession(transcriptItems, streamMessages)
-
-			return resourceList.Props(resourceListProps{
-				slotID:       slotID,
-				title:        "Rules",
-				inspectLabel: "Inspect rule",
-				options:      ruleOptions(rulesQuery.Data, loaded),
-				columns: []uicomponents.Column{
-					{Width: 30},
-					{Width: 12},
-					{Width: 10},
-					{Width: 8, Align: style.TextAlignRight},
-					{},
-				},
-				reload:   reload,
-				onReload: onReload,
-				detail:   func(name string) flight.Route { return ruleDetailRoute{Name: name} },
-			})
-		},
-	})
-})

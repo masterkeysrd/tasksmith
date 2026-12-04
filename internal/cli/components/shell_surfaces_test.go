@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -20,7 +20,7 @@ func TestShellSurfaces(t *testing.T) {
 	const cmd = "rm -rf build"
 	c := theme.Get().Color
 
-	widget := func(cmd string) kitex.Node {
+	widget := func(cmd string) kx.Node {
 		return MessageTool(
 			MessageToolProps{
 				Tool: state.ToolPart{
@@ -31,15 +31,17 @@ func TestShellSurfaces(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		node kitex.Node
+		node kx.Node
 		base color.Color
 	}{
 		{
 			"permission",
-			PermissionPrompt(PermissionPromptProps{Request: api.PermissionRequest{ToolName: "bash", Target: cmd}}),
+			PermissionPrompt.Props(PermissionPromptProps{
+				Request: api.PermissionRequest{ToolName: "bash", Target: cmd},
+			}),
 			c.Text.Primary,
 		},
-		{"transcript", BashCommand(api.CommandRecord{Command: cmd}), c.Text.Primary},
+		{"transcript", BashCommand.Props(api.CommandRecord{Command: cmd}), c.Text.Primary},
 		{"widget", widget(cmd), c.Text.Secondary},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +71,7 @@ func TestShellSurfaces(t *testing.T) {
 		}
 	})
 	t.Run("narrow container and tabs stay single line", func(t *testing.T) {
-		boxed := kitex.Box.Style(
+		boxed := kx.Box.Style(
 			style.S().Width(style.Cells(28)),
 			widget("git commit -m \"hello\t"+strings.Repeat("world ", 10)+"\""),
 		)

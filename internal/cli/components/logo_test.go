@@ -9,7 +9,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
 	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -37,8 +37,8 @@ func TestMascotMark(t *testing.T) {
 		{mascotRight, [3]string{"▜████████▛", "█▛█▜", "▟▛▀▀▜▙"}},
 	} {
 		text := env.Render(
-			controller.Provider(st, kitex.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
-				mascotMark(tt.pose), kitex.Span(kitex.SpanProps{}, kitex.Text("TaskSmith")),
+			controller.Provider(st, kx.Box.Style(style.S().Display(style.DisplayFlex).FlexDirection(style.FlexRow),
+				MascotMark.Props(MascotMarkProps{Pose: tt.pose}), kx.Span(kx.SpanProps{}, kx.Text("TaskSmith")),
 			)),
 		)
 
@@ -64,8 +64,9 @@ func TestAnimatedMascotRespondsToPromptInput(t *testing.T) {
 	fastMascotAnimation(t)
 	st := testStore(t)
 
-	app := testutils.NewApp(t, controller.Provider(st, kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
-		animatedMascot(10*time.Millisecond), kitex.Input(kitex.InputProps{ID: "prompt"}),
+	app := testutils.NewApp(t, controller.Provider(st, kx.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: 10 * time.Millisecond}),
+		kx.Input(kx.InputProps{ID: "prompt"}),
 	)), 80, 24)
 	doc := app.Engine().Document()
 	doc.Focus(doc.GetElementByID("prompt"))

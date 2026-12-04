@@ -1,37 +1,18 @@
-package components
+package components_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/element"
-	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
-
-func TestLabelFromValueRule(t *testing.T) {
-	label, symKind := labelFromValue("rule", "go-error-handling")
-	if label != "go-error-handling" {
-		t.Errorf("label = %q, want %q", label, "go-error-handling")
-	}
-
-	if symKind != "" {
-		t.Errorf("symKind = %q, want empty for rule refs", symKind)
-	}
-}
-
-func TestKnownPrefixesIncludesRule(t *testing.T) {
-	if got := knownPrefixes["@rule:"]; got != "rule" {
-		t.Errorf("knownPrefixes[@rule:] = %q, want %q", got, "rule")
-	}
-}
 
 func TestMarkdownRender_RulePill(t *testing.T) {
 	const ruleName = "go-error-handling"
 
 	env := renderMarkdownEnv(t, 80, 6, "Refactor the handler following @rule:"+ruleName)
-	defer env.Close()
 
 	lines := nonEmptyLines(env.DumpText())
 	if len(lines) == 0 {
@@ -61,13 +42,10 @@ func TestMarkdownRender_RulePill(t *testing.T) {
 }
 
 func TestMarkdownRender_StructuredAttachments(t *testing.T) {
-	env := testenv.New(t, 80, 6)
-	defer env.Close()
-	container := element.NewBox(env.Document())
-	env.Mount(container)
+	env := testutils.NewEnv(t, 80, 6)
 
-	kitex.Render(
-		Markdown(MarkdownProps{
+	env.Render(
+		components.Markdown.Props(components.MarkdownProps{
 			Source: "Please check @composer.go, @rule:go-gate, @skill:release-runbook, and @mcp:notes:notes://spec-1.",
 			Attachments: []api.Attachment{
 				{
@@ -92,9 +70,7 @@ func TestMarkdownRender_StructuredAttachments(t *testing.T) {
 				},
 			},
 		}),
-		container,
 	)
-	env.Flush()
 
 	lines := nonEmptyLines(env.DumpText())
 	if len(lines) == 0 {

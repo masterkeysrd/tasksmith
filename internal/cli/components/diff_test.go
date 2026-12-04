@@ -9,7 +9,7 @@ func TestDiffView(t *testing.T) {
 	render := renderComponent(t, testStore(t), 80)
 
 	// Empty diff renders empty
-	gotEmpty := render(DiffView(DiffProps{Text: ""}))
+	gotEmpty := render(DiffView.Props(DiffProps{Text: ""}))
 	if gotEmpty != "" {
 		t.Fatalf("expected empty string for empty diff, got %q", gotEmpty)
 	}
@@ -24,7 +24,7 @@ func TestDiffView(t *testing.T) {
  func main() {}
 `
 
-	got := render(DiffView(DiffProps{Text: diffText, Path: "main.go"}))
+	got := render(DiffView.Props(DiffProps{Text: diffText, Path: "main.go"}))
 	if !strings.Contains(got, "@@ -1,3 +1,3 @@") {
 		t.Fatalf("expected hunk header, got: %q", got)
 	}
@@ -38,7 +38,7 @@ func TestDiffView(t *testing.T) {
 	}
 
 	// Automatic language extraction from +++ b/...
-	gotAuto := render(DiffView(DiffProps{Text: diffText}))
+	gotAuto := render(DiffView.Props(DiffProps{Text: diffText}))
 	if !strings.Contains(gotAuto, "import \"fmt\"") {
 		t.Fatalf("expected diff lines with auto-extracted path, got: %q", gotAuto)
 	}

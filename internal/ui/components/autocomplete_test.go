@@ -1,4 +1,4 @@
-package components
+package components_test
 
 import (
 	"context"
@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func completionEngine(t *testing.T, complete autocomplete.Completer) *autocomplete.Engine {
@@ -28,23 +29,23 @@ func completionEngine(t *testing.T, complete autocomplete.Completer) *autocomple
 
 func mountAutocomplete(
 	t *testing.T,
-	initial AutocompleteOptions,
-) (*trail.Instance, func() AutocompleteState, func(AutocompleteOptions)) {
+	initial components.AutocompleteOptions,
+) (*trail.Instance, func() components.AutocompleteState, func(components.AutocompleteOptions)) {
 	t.Helper()
-	var latest AutocompleteState
-	var update func(AutocompleteOptions)
-	component := kitex.FC("CompletionTest", func(_ kitex.NoProps) kitex.Node {
-		opts, setOpts := kitex.UseState(initial)
+	var latest components.AutocompleteState
+	var update func(components.AutocompleteOptions)
+	CompletionTest := kx.FC("CompletionTest", func(_ kx.NoProps) kx.Node {
+		opts, setOpts := kx.UseState(initial)
 		update = setOpts
-		latest = UseAutocomplete(opts())
+		latest = components.UseAutocomplete(opts())
 
-		return Autocomplete(AutocompleteProps{State: latest})
+		return components.Autocomplete.Props(components.AutocompleteProps{State: latest})
 	})
 	cache := wind.NewClient()
 	cache.GcTime = time.Millisecond
 
 	inst, err := trail.New(
-		wind.Provider(wind.ProviderProps{Client: cache}, component()),
+		wind.Provider(wind.ProviderProps{Client: cache}, CompletionTest()),
 		trail.WithBackend(mock.New(80, 24)),
 	)
 	if err != nil {
@@ -53,7 +54,9 @@ func mountAutocomplete(
 	t.Cleanup(inst.Unmount)
 	inst.Frame()
 
-	return inst, func() AutocompleteState { return latest }, func(opts AutocompleteOptions) { update(opts) }
+	return inst, func() components.AutocompleteState { return latest }, func(opts components.AutocompleteOptions) {
+		update(opts)
+	}
 }
 
 func awaitCompletion(t *testing.T, inst *trail.Instance, ready func() bool) {
@@ -75,7 +78,7 @@ func TestUseAutocompleteSelectionAndDismissal(t *testing.T) {
 		autocomplete.Candidate{Value: "alpha"},
 		autocomplete.Candidate{Value: "alpine"},
 	))
-	opts := AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2}
+	opts := components.AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2}
 	inst, latest, update := mountAutocomplete(t, opts)
 	awaitCompletion(t, inst, func() bool { return latest().IsOpen && !latest().IsLoading })
 
@@ -154,7 +157,7 @@ func TestUseAutocompleteCancelsOutdatedWork(t *testing.T) {
 			close(release)
 		}
 	})
-	opts := AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2}
+	opts := components.AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2}
 	inst, latest, update := mountAutocomplete(t, opts)
 	var oldContext context.Context
 	awaitCompletion(t, inst, func() bool {
@@ -209,7 +212,7 @@ func TestUseAutocompleteErrorsAndInactiveInput(t *testing.T) {
 		calls.Add(1)
 		return nil, wantErr
 	})
-	opts := AutocompleteOptions{Engine: engine, Value: "ordinary text", Cursor: len("ordinary text")}
+	opts := components.AutocompleteOptions{Engine: engine, Value: "ordinary text", Cursor: len("ordinary text")}
 
 	inst, latest, update := mountAutocomplete(t, opts)
 	if latest().IsOpen || calls.Load() != 0 {
@@ -258,7 +261,7 @@ func TestUseAutocompleteUnmountCancellation(t *testing.T) {
 
 		return nil, ctx.Err()
 	})
-	inst, _, _ := mountAutocomplete(t, AutocompleteOptions{Engine: engine, Value: "@", Cursor: 1})
+	inst, _, _ := mountAutocomplete(t, components.AutocompleteOptions{Engine: engine, Value: "@", Cursor: 1})
 	var requestContext context.Context
 	awaitCompletion(t, inst, func() bool {
 		select {
@@ -281,25 +284,25 @@ func TestAutocompletePresentation(t *testing.T) {
 	type fileData struct{ Prefix, Kind, Path string }
 	for _, test := range []struct {
 		name  string
-		state AutocompleteState
+		state components.AutocompleteState
 		want  string
 	}{
 		{name: "closed", want: ""},
-		{name: "loading", state: AutocompleteState{IsOpen: true, IsLoading: true}, want: "Completing..."},
+		{name: "loading", state: components.AutocompleteState{IsOpen: true, IsLoading: true}, want: "Completing..."},
 		{
 			name:  "error",
-			state: AutocompleteState{IsOpen: true, Error: errors.New("source unavailable")},
+			state: components.AutocompleteState{IsOpen: true, Error: errors.New("source unavailable")},
 			want:  "source unavailable",
 		},
 		{
 			name: "default", want: "fallback-label",
-			state: AutocompleteState{IsOpen: true, Result: autocomplete.Result{
+			state: components.AutocompleteState{IsOpen: true, Result: autocomplete.Result{
 				Candidates: []autocomplete.Candidate{{Value: "fallback-label"}},
 			}},
 		},
 		{
 			name: "columns", want: "source.go",
-			state: AutocompleteState{IsOpen: true, Result: autocomplete.Result{
+			state: components.AutocompleteState{IsOpen: true, Result: autocomplete.Result{
 				Request: autocomplete.Request{Source: "files"},
 				Candidates: []autocomplete.Candidate{{
 					Value: "source.go", Data: fileData{Prefix: "src", Kind: "Go", Path: "source.go"},
@@ -309,23 +312,23 @@ func TestAutocompletePresentation(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			backend := mock.New(80, 24)
-			component := kitex.FC("PresentationTest", func(_ kitex.NoProps) kitex.Node {
-				return Autocomplete(AutocompleteProps{
+			PresentationTest := kx.FC("PresentationTest", func(_ kx.NoProps) kx.Node {
+				return components.Autocomplete.Props(components.AutocompleteProps{
 					State: test.state,
-					Views: map[string]AutocompleteView{
-						"files": func(result autocomplete.Result, selected int) kitex.Node {
+					Views: map[string]components.AutocompleteView{
+						"files": func(result autocomplete.Result, selected int) kx.Node {
 							data := result.Candidates[0].Data.(fileData)
 
-							return OptionList(OptionListProps{
-								Options: []Option{{Cells: []string{data.Prefix, data.Kind, data.Path}}},
-								Columns: []Column{{Width: 8}, {Width: 8}, {}}, Selected: selected,
+							return components.OptionList.Props(components.OptionListProps{
+								Options: []components.Option{{Cells: []string{data.Prefix, data.Kind, data.Path}}},
+								Columns: []components.Column{{Width: 8}, {Width: 8}, {}}, Selected: selected,
 							})
 						},
 					},
 				})
 			})
 
-			inst, err := trail.New(component(), trail.WithBackend(backend))
+			inst, err := trail.New(PresentationTest(), trail.WithBackend(backend))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -395,21 +398,21 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	})
 
 	var renders atomic.Int32
-	var latest AutocompleteState
-	var update func(AutocompleteOptions)
+	var latest components.AutocompleteState
+	var update func(components.AutocompleteOptions)
 	backend := mock.New(80, 24)
-	component := kitex.FC("NoFlickerTest", func(_ kitex.NoProps) kitex.Node {
+	NoFlickerTest := kx.FC("NoFlickerTest", func(_ kx.NoProps) kx.Node {
 		renders.Add(1)
-		opts, setOpts := kitex.UseState(AutocompleteOptions{Engine: engine, Value: "h", Cursor: 1})
+		opts, setOpts := kx.UseState(components.AutocompleteOptions{Engine: engine, Value: "h", Cursor: 1})
 		update = setOpts
-		latest = UseAutocomplete(opts())
+		latest = components.UseAutocomplete(opts())
 
-		return Autocomplete(AutocompleteProps{State: latest})
+		return components.Autocomplete.Props(components.AutocompleteProps{State: latest})
 	})
 	cache := wind.NewClient()
 
 	inst, err := trail.New(
-		wind.Provider(wind.ProviderProps{Client: cache}, component()),
+		wind.Provider(wind.ProviderProps{Client: cache}, NoFlickerTest()),
 		trail.WithBackend(backend),
 	)
 	if err != nil {
@@ -435,7 +438,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 
 	// 1. Typing ordinary text triggers a single render per edit with no extra effect re-render.
 	before := renders.Load()
-	update(AutocompleteOptions{Engine: engine, Value: "he", Cursor: 2})
+	update(components.AutocompleteOptions{Engine: engine, Value: "he", Cursor: 2})
 	inst.Frame()
 
 	if got := renders.Load() - before; got != 1 {
@@ -443,7 +446,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	}
 
 	// 2. Resolve "@a" first so candidates are visible.
-	update(AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2})
+	update(components.AutocompleteOptions{Engine: engine, Value: "@a", Cursor: 2})
 	awaitCompletion(t, inst, func() bool { return latest.IsOpen && !latest.IsLoading })
 
 	if s := surfaceString(); !strings.Contains(s, "alpha.go") {
@@ -451,7 +454,7 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	}
 
 	// 3. Refine to "@ap" (blocked in flight): previous candidates stay mounted with no "Completing..." flash.
-	update(AutocompleteOptions{Engine: engine, Value: "@ap", Cursor: 3})
+	update(components.AutocompleteOptions{Engine: engine, Value: "@ap", Cursor: 3})
 	awaitCompletion(t, inst, func() bool { return len(inFlight) > 0 })
 	<-inFlight
 	inst.Frame()
@@ -476,14 +479,14 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 
 	// 4. After "@z" resolves to 0 matches (closed), typing "@zz" stays closed while in flight.
 	gate = make(chan struct{})
-	update(AutocompleteOptions{Engine: engine, Value: "@z", Cursor: 2})
+	update(components.AutocompleteOptions{Engine: engine, Value: "@z", Cursor: 2})
 	awaitCompletion(t, inst, func() bool { return !latest.IsLoading })
 
 	if latest.IsOpen {
 		t.Fatalf("expected @z with 0 matches to close autocomplete")
 	}
 
-	update(AutocompleteOptions{Engine: engine, Value: "@zz", Cursor: 3})
+	update(components.AutocompleteOptions{Engine: engine, Value: "@zz", Cursor: 3})
 	awaitCompletion(t, inst, func() bool { return len(inFlight) > 0 })
 	<-inFlight
 	inst.Frame()

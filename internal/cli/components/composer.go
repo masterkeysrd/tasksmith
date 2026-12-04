@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/element"
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -33,20 +33,83 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// maxHistoryEntries is the maximum number of entries kept in prompt history.
-const maxHistoryEntries = 500
+type ComposerFrameStyles struct {
+	Normal  style.Style
+	History style.Style
+	Rule    style.Style
+}
 
-// BashModeHint is the status line hint shown when interactive bash mode is active.
-const BashModeHint = "activated bash mode · esc to cancel"
+type ComposerStyles struct {
+	Focused    ComposerFrameStyles
+	Disabled   ComposerFrameStyles
+	Outer      style.Style
+	Hidden     style.Style
+	Prompt     style.Style
+	BashPrompt style.Style
+	Input      style.Style
+	Pill       style.Style
+	PillTitle  style.Style
+	Pills      style.Style
+	RuleRow    style.Style
+}
 
-// HistoryModeHint is the status line hint shown while browsing prompt history.
-const HistoryModeHint = "prompt history · enter to send · esc to cancel"
+func NewComposerStyles(s *theme.Scheme) ComposerStyles {
+	c := styles.NewCommon(s)
+	outer := c.Column.
+		Display(style.DisplayFlex).
+		Width(style.Percent(100))
+	prompt := style.S().
+		Bold(true).
+		Margin(0, 1, 0, 0)
+	base := c.Row.
+		Display(style.DisplayFlex).
+		Width(style.Percent(100)).
+		AlignItems(style.AlignStart)
+	frame := func(col color.Color) ComposerFrameStyles {
+		border := style.SingleBorder().
+			Top(true).
+			Left(false).
+			Right(false).
+			Color(col)
 
-var composerAutocompleteBindings = []uicomponents.KeyBinding{
-	{Key: "↑/↓", Label: "Navigate"},
-	{Key: "Ctrl+P/Ctrl+N", Label: "Navigate"},
-	{Key: "Tab", Label: "Select"},
-	{Key: "Esc", Label: "Dismiss"},
+		return ComposerFrameStyles{
+			Normal:  base.Border(border.Bottom(true)),
+			History: base.Border(border.Bottom(false)),
+			Rule: style.S().
+				Foreground(col).
+				WhiteSpace(style.WhiteSpacePre),
+		}
+	}
+
+	return ComposerStyles{
+		Focused:    frame(s.Color.Border.Focus),
+		Disabled:   frame(s.Color.Border.Default),
+		Outer:      outer,
+		Hidden:     outer.Display(style.DisplayNone),
+		Prompt:     prompt.Foreground(s.Color.Icon.Primary),
+		BashPrompt: prompt.Foreground(s.Color.Mode.Bash),
+		Input: style.S().
+			Flex(1).
+			Width(style.Percent(100)).
+			Height(style.Content).
+			MinHeight(style.Cells(1)).
+			Scrollbar(style.Scrollbar{Y: style.Some(false)}),
+		Pill: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			AlignItems(style.AlignCenter).
+			Background(s.Color.Surface.Elevated).
+			PaddingHorizontal(1).
+			Gap(1),
+		PillTitle: c.Title,
+		Pills: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			FlexWrap(style.FlexWrapOn).
+			Gap(1).
+			MarginTop(0),
+		RuleRow: style.S().Width(style.Percent(100)),
+	}
 }
 
 // ComposerProps defines the properties for the Composer functional component.
@@ -59,295 +122,29 @@ type ComposerProps struct {
 	CompletionViews map[string]uicomponents.AutocompleteView
 }
 
-// DraftEdit holds the current draft value and cursor offset.
-type DraftEdit = uicomponents.AutocompleteEdit
-
-// HistoryEntry holds a prompt's text and its structured attachments.
-type HistoryEntry struct {
-	Text        string           `json:"text"`
-	Attachments []api.Attachment `json:"attachments,omitempty"`
-}
-
-// UnmarshalJSON unmarshals either a rich HistoryEntry object or a legacy JSON string.
-func (h *HistoryEntry) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) > 0 && trimmed[0] == '"' {
-		var s string
-		if err := json.Unmarshal(trimmed, &s); err != nil {
-			return err
-		}
-		h.Text = s
-		h.Attachments = nil
-
-		return nil
-	}
-	type rawEntry HistoryEntry
-
-	var raw rawEntry
-	if err := json.Unmarshal(trimmed, &raw); err != nil {
-		return err
-	}
-	*h = HistoryEntry(raw)
-
-	return nil
-}
-
-// PromptHistory holds state and operations for traversing input prompt history.
-type PromptHistory struct {
-	History    []HistoryEntry
-	HistoryIdx int
-	Draft      HistoryEntry
-	Browsing   func() bool
-	Up         func(current HistoryEntry) (HistoryEntry, bool)
-	Down       func() (HistoryEntry, bool)
-	Add        func(entry HistoryEntry)
-	Cancel     func() HistoryEntry
-	Exit       func(entry HistoryEntry)
-}
-
-// usePromptHistory manages input prompt history navigation, draft preservation,
-// and disk persistence of submitted prompts.
-func usePromptHistory() PromptHistory {
-	history, setHistory := kitex.UseState([]HistoryEntry(nil))
-	historyIdx, setHistoryIdx := kitex.UseState(0)
-	draft, setDraft := kitex.UseState(HistoryEntry{})
-	browsing, setBrowsing := kitex.UseState(false)
-
-	// Load persisted history from disk on first mount.
-	kitex.UseLayoutEffect(func() {
-		if entries := loadHistoryFromFile(); entries != nil {
-			setHistory(entries)
-			setHistoryIdx(len(entries))
-		}
-	})
-
-	up := func(current HistoryEntry) (HistoryEntry, bool) {
-		hist := history()
-		if len(hist) == 0 {
-			return HistoryEntry{}, false
-		}
-
-		hIdx := historyIdx()
-		if hIdx >= len(hist) {
-			setDraft(current)
-			newIdx := len(hist) - 1
-			setHistoryIdx(newIdx)
-			setBrowsing(true)
-
-			return hist[newIdx], true
-		} else if hIdx > 0 {
-			newIdx := hIdx - 1
-			setHistoryIdx(newIdx)
-			setBrowsing(true)
-
-			return hist[newIdx], true
-		}
-
-		return HistoryEntry{}, false
-	}
-
-	down := func() (HistoryEntry, bool) {
-		hist := history()
-		if len(hist) == 0 {
-			return HistoryEntry{}, false
-		}
-
-		hIdx := historyIdx()
-		if hIdx < len(hist)-1 {
-			newIdx := hIdx + 1
-			setHistoryIdx(newIdx)
-			setBrowsing(true)
-
-			return hist[newIdx], true
-		} else if hIdx == len(hist)-1 {
-			setHistoryIdx(len(hist))
-			setBrowsing(false)
-
-			return draft(), true
-		}
-
-		return HistoryEntry{}, false
-	}
-
-	add := func(entry HistoryEntry) {
-		hist, err := appendHistory(entry)
-		if err != nil {
-			hist = mergeHistory(history(), entry)
-		}
-		setHistory(hist)
-		setHistoryIdx(len(hist))
-		setDraft(HistoryEntry{})
-		setBrowsing(false)
-	}
-
-	// cancel abandons browsing and restores the pre-navigation draft.
-	cancel := func() HistoryEntry {
-		restored := draft()
-		setHistoryIdx(len(history()))
-		setBrowsing(false)
-
-		return restored
-	}
-
-	// exit leaves browsing mode after active editing, adopting the edited
-	// entry as the new working draft.
-	exit := func(entry HistoryEntry) {
-		setHistoryIdx(len(history()))
-		setDraft(entry)
-		setBrowsing(false)
-	}
-
-	return PromptHistory{
-		History:    history(),
-		HistoryIdx: historyIdx(),
-		Draft:      draft(),
-		Browsing:   browsing,
-		Up:         up,
-		Down:       down,
-		Add:        add,
-		Cancel:     cancel,
-		Exit:       exit,
-	}
-}
-
-// loadHistoryFromFile reads persisted prompt history from disk.
-// Returns nil on any error (including missing file).
-func loadHistoryFromFile() []HistoryEntry {
-	path, err := xdg.HistoryFilePath("repl.jsonl")
-	if err != nil {
-		return nil
-	}
-	entries, _ := readHistory(path)
-
-	return entries
-}
-
-func readHistory(path string) ([]HistoryEntry, error) {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-
-	if err != nil {
-		return nil, err
-	}
-	var entries []HistoryEntry
-
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		var entry HistoryEntry
-		if err := json.Unmarshal([]byte(line), &entry); err == nil {
-			entries = append(entries, entry)
-		}
-	}
-
-	if len(entries) > maxHistoryEntries {
-		entries = entries[len(entries)-maxHistoryEntries:]
-	}
-
-	return entries, nil
-}
-
-func mergeHistory(entries []HistoryEntry, entry HistoryEntry) []HistoryEntry {
-	if len(entries) == 0 || entries[len(entries)-1].Text != entry.Text {
-		entries = append(entries, entry)
-	}
-
-	return entries[max(0, len(entries)-maxHistoryEntries):]
-}
-
-func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
-	path, err := xdg.HistoryFilePath("repl.jsonl")
-	if err != nil {
-		return nil, err
-	}
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = lock.Close() }()
-	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
-		if err != syscall.EINTR {
-			break
-		}
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	entries, err := readHistory(path)
-	if err != nil {
-		return nil, err
-	}
-	entries = mergeHistory(entries, entry)
-
-	return entries, persistHistory(entries)
-}
-
-// persistHistory writes the given entries to the history file in JSONL format.
-// Each entry is encoded as a JSON object on its own line.
-func persistHistory(entries []HistoryEntry) error {
-	path, err := xdg.HistoryFilePath("repl.jsonl")
-	if err != nil {
-		return err
-	}
-
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-
-	var data bytes.Buffer
-
-	encoder := json.NewEncoder(&data)
-	for _, entry := range entries {
-		if err := encoder.Encode(entry); err != nil {
-			return err
-		}
-	}
-
-	return fsutils.WriteFileAtomic(path, data.Bytes(), 0o600)
-}
-
 // Composer is a trail functional component managing multi-line user prompt drafting,
 // autocomplete, prompt history navigation, and mode cycling.
-func Composer(props ComposerProps) kitex.Node {
-	return composerFC.Props(props)
-}
-
-var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
+var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	st := controller.Use()
 	hide := state.UseHideComposer()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
-	sheet := styles.Use(newComposerStyles)
-	winSize := kitex.UseViewportSize()
+	sheet := styles.Use(NewComposerStyles)
+	winSize := kx.UseViewportSize()
 
-	draft, setDraft := kitex.UseState(DraftEdit{})
-	attachments, setAttachments := kitex.UseState([]api.Attachment(nil))
-	bashMode, setBashMode := kitex.UseState(false)
+	draft, setDraft := kx.UseState(DraftEdit{})
+	attachments, setAttachments := kx.UseState([]api.Attachment(nil))
+	bashMode, setBashMode := kx.UseState(false)
 	history := usePromptHistory()
-	nextImageNum := kitex.UseRef(1)
-	attachmentsRef := kitex.UseRef[[]api.Attachment](nil)
-	ownedMedia := kitex.UseRef(make(map[string]string))
+	nextImageNum := kx.UseRef(1)
+	attachmentsRef := kx.UseRef[[]api.Attachment](nil)
+	ownedMedia := kx.UseRef(make(map[string]string))
 	visible := draft().Value
 
 	saved := ""
 	if history.Browsing() {
 		saved = history.Draft.Text
 	}
-	kitex.UseLayoutEffect(func() {
+	kx.UseLayoutEffect(func() {
 		for ref, sha := range ownedMedia.Current {
 			if !strings.Contains(visible, ref) && !strings.Contains(saved, ref) {
 				st.ReleaseClipboardMedia(sha)
@@ -363,7 +160,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			setAttachments(slices.DeleteFunc(slices.Clone(current), missing))
 		}
 	}, st, visible, saved)
-	kitex.UseEffectCleanup(func() func() {
+	kx.UseEffectCleanup(func() func() {
 		return func() {
 			for ref, sha := range ownedMedia.Current {
 				st.ReleaseClipboardMedia(sha)
@@ -382,13 +179,13 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		Disabled: disabled || bashMode() || browsing,
 	})
 
-	inputRef := kitex.UseRef[dom.Element](nil)
+	inputRef := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{
 		AutoFocus: true,
 		IsActive:  !disabled,
 	})
 
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if inputRef.Current != nil {
 			if !disabled {
 				inputRef.Current.Focus()
@@ -427,7 +224,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 
 		return draft()
 	}
-	navValue := kitex.UseRef("")
+	navValue := kx.UseRef("")
 	syncDraft := func() {
 		next := readDraft()
 		if history.Browsing() && next.Value != navValue.Current {
@@ -469,7 +266,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 	}
 
 	// First Ctrl+C clears the current input
-	kitex.UseLayoutEffect(func() {
+	kx.UseLayoutEffect(func() {
 		if ctrlCPending {
 			replaceDraft(DraftEdit{})
 			setAttachments(nil)
@@ -489,8 +286,8 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 	// the default hint unless another mode (bash) owns it. Bash mode keeps
 	// its own hint even while browsing. The first run is skipped so mounting
 	// never overwrites a slot view's hint.
-	wasBrowsing := kitex.UseRef(false)
-	kitex.UseEffect(func() {
+	wasBrowsing := kx.UseRef(false)
+	kx.UseEffect(func() {
 		prev := wasBrowsing.Current
 
 		wasBrowsing.Current = browsing
@@ -508,7 +305,7 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		if disabled {
 			return
 		}
-		kitex.PostMacro(syncDraft)
+		kx.PostMacro(syncDraft)
 		current := readDraft()
 		isCurrent := current.Value == auto.Result.Input && current.Cursor == auto.Result.Cursor
 
@@ -804,27 +601,27 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		})
 	}
 
-	frame := sheet.focused
+	frame := sheet.Focused
 	if disabled {
-		frame = sheet.disabled
+		frame = sheet.Disabled
 	}
 
-	composerStyle := frame.normal
+	composerStyle := frame.Normal
 	if browsing {
-		composerStyle = frame.history
+		composerStyle = frame.History
 	}
 
 	promptIndicator := ">"
-	promptStyle := sheet.prompt
+	promptStyle := sheet.Prompt
 
 	if bashMode() {
 		promptIndicator = "!"
-		promptStyle = sheet.bashPrompt
+		promptStyle = sheet.BashPrompt
 	}
 
-	outerStyle := sheet.outer
+	outerStyle := sheet.Outer
 	if hide {
-		outerStyle = sheet.hidden
+		outerStyle = sheet.Hidden
 	}
 
 	var stagedMediaPills []api.Attachment
@@ -836,27 +633,27 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 		}
 	}
 
-	return kitex.Box.Style(
+	return kx.Box.Style(
 		outerStyle,
-		kitex.Box.Style(
+		kx.Box.Style(
 			composerStyle,
-			kitex.Span.Style(
-				promptStyle, kitex.Text(promptIndicator)),
-			kitex.TextArea(kitex.TextAreaProps{
+			kx.Span.Style(
+				promptStyle, kx.Text(promptIndicator)),
+			kx.TextArea(kx.TextAreaProps{
 				Ref:               inputRef,
 				Value:             draft().Value,
 				Disabled:          disabled,
-				Style:             sheet.input,
-				OnMouseDown:       func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
-				OnDrag:            func(*event.MouseEvent) { kitex.PostMacro(syncDraft) },
+				Style:             sheet.Input,
+				OnMouseDown:       func(*event.MouseEvent) { kx.PostMacro(syncDraft) },
+				OnDrag:            func(*event.MouseEvent) { kx.PostMacro(syncDraft) },
 				OnValueChange:     func(string) { syncDraft() },
 				OnSelectionChange: func(*event.SelectionChangeEvent) { syncDraft() },
 				OnKeyDownCapture:  handleKeyDown,
 				OnPasteCapture:    handlePaste,
 			}),
 		),
-		kitex.If(len(stagedMediaPills) > 0, func() kitex.Node {
-			var pillNodes []kitex.Node
+		kx.If(len(stagedMediaPills) > 0, func() kx.Node {
+			var pillNodes []kx.Node
 
 			for _, att := range stagedMediaPills {
 				label := strings.Trim(att.Ref, "[]")
@@ -868,18 +665,18 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 				if att.Media != nil && att.Media.DisplayName != "" {
 					name = att.Media.DisplayName
 				}
-				pillNodes = append(pillNodes, kitex.Box.Style(
-					sheet.pill,
-					icon.FileIcon(icon.FileIconProps{Path: name}),
-					kitex.Span.Style(
-						sheet.pillTitle, kitex.Text(label)),
+				pillNodes = append(pillNodes, kx.Box.Style(
+					sheet.Pill,
+					icon.FileIcon.Props(icon.FileIconProps{Path: name}),
+					kx.Span.Style(
+						sheet.PillTitle, kx.Text(label)),
 				))
 			}
 
-			return kitex.Box.Style(
-				sheet.pills, pillNodes...)
+			return kx.Box.Style(
+				sheet.Pills, pillNodes...)
 		}),
-		kitex.If(browsing, func() kitex.Node {
+		kx.If(browsing, func() kx.Node {
 			label := fmt.Sprintf(" history (%d/%d) ", history.HistoryIdx+1, len(history.History))
 
 			width := winSize.Width
@@ -889,17 +686,295 @@ var composerFC = kitex.FC("Composer", func(props ComposerProps) kitex.Node {
 			side := max(1, (width-len(label))/2)
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
 
-			return kitex.Box.Style(
-				sheet.ruleRow, kitex.Span.Style(
-					frame.rule, kitex.Text(rule)))
+			return kx.Box.Style(
+				sheet.RuleRow, kx.Span.Style(
+					frame.Rule, kx.Text(rule)))
 		}),
-		uicomponents.Autocomplete(uicomponents.AutocompleteProps{
+		uicomponents.Autocomplete.Props(uicomponents.AutocompleteProps{
 			State:    auto,
 			Views:    props.CompletionViews,
 			Bindings: composerAutocompleteBindings,
 		}),
 	)
 })
+
+// maxHistoryEntries is the maximum number of entries kept in prompt history.
+const maxHistoryEntries = 500
+
+// BashModeHint is the status line hint shown when interactive bash mode is active.
+const BashModeHint = "activated bash mode · esc to cancel"
+
+// HistoryModeHint is the status line hint shown while browsing prompt history.
+const HistoryModeHint = "prompt history · enter to send · esc to cancel"
+
+var composerAutocompleteBindings = []uicomponents.KeyBinding{
+	{Key: "↑/↓", Label: "Navigate"},
+	{Key: "Ctrl+P/Ctrl+N", Label: "Navigate"},
+	{Key: "Tab", Label: "Select"},
+	{Key: "Esc", Label: "Dismiss"},
+}
+
+// DraftEdit holds the current draft value and cursor offset.
+type DraftEdit = uicomponents.AutocompleteEdit
+
+// HistoryEntry holds a prompt's text and its structured attachments.
+type HistoryEntry struct {
+	Text        string           `json:"text"`
+	Attachments []api.Attachment `json:"attachments,omitempty"`
+}
+
+// UnmarshalJSON unmarshals either a rich HistoryEntry object or a legacy JSON string.
+func (h *HistoryEntry) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+		h.Text = s
+		h.Attachments = nil
+
+		return nil
+	}
+	type rawEntry HistoryEntry
+
+	var raw rawEntry
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return err
+	}
+	*h = HistoryEntry(raw)
+
+	return nil
+}
+
+// PromptHistory holds state and operations for traversing input prompt history.
+type PromptHistory struct {
+	History    []HistoryEntry
+	HistoryIdx int
+	Draft      HistoryEntry
+	Browsing   func() bool
+	Up         func(current HistoryEntry) (HistoryEntry, bool)
+	Down       func() (HistoryEntry, bool)
+	Add        func(entry HistoryEntry)
+	Cancel     func() HistoryEntry
+	Exit       func(entry HistoryEntry)
+}
+
+// usePromptHistory manages input prompt history navigation, draft preservation,
+// and disk persistence of submitted prompts.
+func usePromptHistory() PromptHistory {
+	history, setHistory := kx.UseState([]HistoryEntry(nil))
+	historyIdx, setHistoryIdx := kx.UseState(0)
+	draft, setDraft := kx.UseState(HistoryEntry{})
+	browsing, setBrowsing := kx.UseState(false)
+
+	// Load persisted history from disk on first mount.
+	kx.UseLayoutEffect(func() {
+		if entries := loadHistoryFromFile(); entries != nil {
+			setHistory(entries)
+			setHistoryIdx(len(entries))
+		}
+	})
+
+	up := func(current HistoryEntry) (HistoryEntry, bool) {
+		hist := history()
+		if len(hist) == 0 {
+			return HistoryEntry{}, false
+		}
+
+		hIdx := historyIdx()
+		if hIdx >= len(hist) {
+			setDraft(current)
+			newIdx := len(hist) - 1
+			setHistoryIdx(newIdx)
+			setBrowsing(true)
+
+			return hist[newIdx], true
+		} else if hIdx > 0 {
+			newIdx := hIdx - 1
+			setHistoryIdx(newIdx)
+			setBrowsing(true)
+
+			return hist[newIdx], true
+		}
+
+		return HistoryEntry{}, false
+	}
+
+	down := func() (HistoryEntry, bool) {
+		hist := history()
+		if len(hist) == 0 {
+			return HistoryEntry{}, false
+		}
+
+		hIdx := historyIdx()
+		if hIdx < len(hist)-1 {
+			newIdx := hIdx + 1
+			setHistoryIdx(newIdx)
+			setBrowsing(true)
+
+			return hist[newIdx], true
+		} else if hIdx == len(hist)-1 {
+			setHistoryIdx(len(hist))
+			setBrowsing(false)
+
+			return draft(), true
+		}
+
+		return HistoryEntry{}, false
+	}
+
+	add := func(entry HistoryEntry) {
+		hist, err := appendHistory(entry)
+		if err != nil {
+			hist = mergeHistory(history(), entry)
+		}
+		setHistory(hist)
+		setHistoryIdx(len(hist))
+		setDraft(HistoryEntry{})
+		setBrowsing(false)
+	}
+
+	// cancel abandons browsing and restores the pre-navigation draft.
+	cancel := func() HistoryEntry {
+		restored := draft()
+		setHistoryIdx(len(history()))
+		setBrowsing(false)
+
+		return restored
+	}
+
+	// exit leaves browsing mode after active editing, adopting the edited
+	// entry as the new working draft.
+	exit := func(entry HistoryEntry) {
+		setHistoryIdx(len(history()))
+		setDraft(entry)
+		setBrowsing(false)
+	}
+
+	return PromptHistory{
+		History:    history(),
+		HistoryIdx: historyIdx(),
+		Draft:      draft(),
+		Browsing:   browsing,
+		Up:         up,
+		Down:       down,
+		Add:        add,
+		Cancel:     cancel,
+		Exit:       exit,
+	}
+}
+
+// loadHistoryFromFile reads persisted prompt history from disk.
+// Returns nil on any error (including missing file).
+func loadHistoryFromFile() []HistoryEntry {
+	path, err := xdg.HistoryFilePath("repl.jsonl")
+	if err != nil {
+		return nil
+	}
+	entries, _ := readHistory(path)
+
+	return entries
+}
+
+func readHistory(path string) ([]HistoryEntry, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+	var entries []HistoryEntry
+
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		var entry HistoryEntry
+		if err := json.Unmarshal([]byte(line), &entry); err == nil {
+			entries = append(entries, entry)
+		}
+	}
+
+	if len(entries) > maxHistoryEntries {
+		entries = entries[len(entries)-maxHistoryEntries:]
+	}
+
+	return entries, nil
+}
+
+func mergeHistory(entries []HistoryEntry, entry HistoryEntry) []HistoryEntry {
+	if len(entries) == 0 || entries[len(entries)-1].Text != entry.Text {
+		entries = append(entries, entry)
+	}
+
+	return entries[max(0, len(entries)-maxHistoryEntries):]
+}
+
+func appendHistory(entry HistoryEntry) ([]HistoryEntry, error) {
+	path, err := xdg.HistoryFilePath("repl.jsonl")
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = lock.Close() }()
+	for {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := readHistory(path)
+	if err != nil {
+		return nil, err
+	}
+	entries = mergeHistory(entries, entry)
+
+	return entries, persistHistory(entries)
+}
+
+// persistHistory writes the given entries to the history file in JSONL format.
+// Each entry is encoded as a JSON object on its own line.
+func persistHistory(entries []HistoryEntry) error {
+	path, err := xdg.HistoryFilePath("repl.jsonl")
+	if err != nil {
+		return err
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+
+	var data bytes.Buffer
+
+	encoder := json.NewEncoder(&data)
+	for _, entry := range entries {
+		if err := encoder.Encode(entry); err != nil {
+			return err
+		}
+	}
+
+	return fsutils.WriteFileAtomic(path, data.Bytes(), 0o600)
+}
 
 func candidateAttachment(cand autocomplete.Candidate) (api.Attachment, bool) {
 	switch data := cand.Data.(type) {
@@ -975,83 +1050,4 @@ func selectionMatchesQuery(auto uicomponents.AutocompleteState) bool {
 	}
 
 	return false
-}
-
-type composerFrame struct {
-	normal  style.Style
-	history style.Style
-	rule    style.Style
-}
-
-type composerStyles struct {
-	focused    composerFrame
-	disabled   composerFrame
-	outer      style.Style
-	hidden     style.Style
-	prompt     style.Style
-	bashPrompt style.Style
-	input      style.Style
-	pill       style.Style
-	pillTitle  style.Style
-	pills      style.Style
-	ruleRow    style.Style
-}
-
-func newComposerStyles(s *theme.Scheme) composerStyles {
-	c := styles.NewCommon(s)
-	outer := c.Column.
-		Display(style.DisplayFlex).
-		Width(style.Percent(100))
-	prompt := style.S().
-		Bold(true).
-		Margin(0, 1, 0, 0)
-	base := c.Row.
-		Display(style.DisplayFlex).
-		Width(style.Percent(100)).
-		AlignItems(style.AlignStart)
-	frame := func(col color.Color) composerFrame {
-		border := style.SingleBorder().
-			Top(true).
-			Left(false).
-			Right(false).
-			Color(col)
-
-		return composerFrame{
-			normal:  base.Border(border.Bottom(true)),
-			history: base.Border(border.Bottom(false)),
-			rule: style.S().
-				Foreground(col).
-				WhiteSpace(style.WhiteSpacePre),
-		}
-	}
-
-	return composerStyles{
-		focused:    frame(s.Color.Border.Focus),
-		disabled:   frame(s.Color.Border.Default),
-		outer:      outer,
-		hidden:     outer.Display(style.DisplayNone),
-		prompt:     prompt.Foreground(s.Color.Icon.Primary),
-		bashPrompt: prompt.Foreground(s.Color.Mode.Bash),
-		input: style.S().
-			Flex(1).
-			Width(style.Percent(100)).
-			Height(style.Content).
-			MinHeight(style.Cells(1)).
-			Scrollbar(style.Scrollbar{Y: style.Some(false)}),
-		pill: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow).
-			AlignItems(style.AlignCenter).
-			Background(s.Color.Surface.Elevated).
-			PaddingHorizontal(1).
-			Gap(1),
-		pillTitle: c.Title,
-		pills: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow).
-			FlexWrap(style.FlexWrapOn).
-			Gap(1).
-			MarginTop(0),
-		ruleRow: style.S().Width(style.Percent(100)),
-	}
 }

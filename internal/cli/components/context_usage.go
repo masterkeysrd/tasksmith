@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -14,20 +14,54 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type categoryItem struct {
-	*contextMeterCell
-	label string
-	count int
+type ContextMeterCell struct {
+	Glyph string
+	Color color.Color
+	Style style.Style
 }
+
+type ContextUsageStyles struct {
+	CommandOutputStyles
+	Row, Column, CategoryRow, Body, Title, Secondary, Grid style.Style
+	Static, Conversation, Free, Reserve                    ContextMeterCell
+}
+
+func NewContextUsageStyles(s *theme.Scheme) *ContextUsageStyles {
+	common := styles.NewCommon(s)
+	row := common.Row.Display(style.DisplayFlex)
+	column := common.Column.Display(style.DisplayFlex)
+	cell := func(glyph string, col color.Color) ContextMeterCell {
+		return ContextMeterCell{
+			Glyph: glyph,
+			Color: col,
+			Style: style.S().
+				Foreground(col).
+				WhiteSpace(style.WhiteSpacePre),
+		}
+	}
+
+	return &ContextUsageStyles{
+		CommandOutputStyles: NewCommandOutputStyles(s),
+		Row:                 row,
+		Column:              column,
+		CategoryRow:         row.MarginTop(1),
+		Body:                row.MarginLeft(5),
+		Title:               common.Title,
+		Secondary:           common.Secondary,
+		Grid:                column.MarginRight(3),
+		Static:              cell("⛁", s.Color.Agent.Thinking),
+		Conversation:        cell("◉", s.Color.Agent.Generating),
+		Free:                cell("⛶", s.Color.Text.Secondary),
+		Reserve:             cell("⛝", s.Color.Text.Warning),
+	}
+}
+
+type ContextUsageProps = state.ContextUsageData
 
 // ContextUsage is a trail functional component rendering a visual token usage grid
 // and category breakdown table for /context.
-func ContextUsage(props state.ContextUsageData) kitex.Node {
-	return contextUsageFC.Props(props)
-}
-
-var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData) kitex.Node {
-	sheet := styles.Use(newContextUsageStyles)
+var ContextUsage = kx.FC("ContextUsage", func(props ContextUsageProps) kx.Node {
+	sheet := styles.Use(NewContextUsageStyles)
 	ctx := props.Context
 
 	staticTokens := ctx.Breakdown.SystemPrompt + ctx.Breakdown.ContextFiles +
@@ -74,7 +108,7 @@ var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData)
 		freeCells = max(totalCells-staticCells-convCells-reserveCells, 0)
 	}
 
-	cells := make([]*contextMeterCell, totalCells)
+	cells := make([]*ContextMeterCell, totalCells)
 	for i := range totalCells {
 		if i < staticCells {
 			cells[i] = &sheet.Static
@@ -87,21 +121,21 @@ var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData)
 		}
 	}
 
-	gridRowNodes := make([]kitex.Node, gridRows)
+	gridRowNodes := make([]kx.Node, gridRows)
 	for r := range gridRows {
 		start := r * gridCols
 		end := start + gridCols
 
-		var spans []kitex.Node
+		var spans []kx.Node
 		var currentRun strings.Builder
 		current := cells[start]
 
 		for i := start; i < end; i++ {
 			c := cells[i]
-			if c.col != current.col {
-				spans = append(spans, kitex.Span.Style(
-					current.style,
-					kitex.Text(currentRun.String())))
+			if c.Color != current.Color {
+				spans = append(spans, kx.Span.Style(
+					current.Style,
+					kx.Text(currentRun.String())))
 				currentRun.Reset()
 				current = c
 			}
@@ -109,18 +143,18 @@ var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData)
 			if i > start {
 				currentRun.WriteString(" ")
 			}
-			currentRun.WriteString(c.glyph)
+			currentRun.WriteString(c.Glyph)
 		}
 
 		if currentRun.Len() > 0 {
-			spans = append(spans, kitex.Span.Style(
-				current.style, kitex.Text(currentRun.String())))
+			spans = append(spans, kx.Span.Style(
+				current.Style, kx.Text(currentRun.String())))
 		}
 
-		gridRowNodes[r] = kitex.Box.Style(sheet.Row, spans...)
+		gridRowNodes[r] = kx.Box.Style(sheet.Row, spans...)
 	}
 
-	gridBox := kitex.Box.Style(sheet.Grid, gridRowNodes...)
+	gridBox := kx.Box.Style(sheet.Grid, gridRowNodes...)
 
 	// Right side: model name and token breakdown
 	modelName := cmp.Or(strings.TrimSpace(props.ModelName), "default")
@@ -215,14 +249,14 @@ var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData)
 		},
 	}
 
-	infoNodes := make([]kitex.Node, 0, len(items)+2)
+	infoNodes := make([]kx.Node, 0, len(items)+2)
 	infoNodes = append(infoNodes,
-		kitex.Box.Style(sheet.Row,
-			kitex.Span.Style(sheet.Title, kitex.Text(modelHeader)),
+		kx.Box.Style(sheet.Row,
+			kx.Span.Style(sheet.Title, kx.Text(modelHeader)),
 		),
-		kitex.Box.Style(
+		kx.Box.Style(
 			sheet.CategoryRow,
-			kitex.Span.Style(sheet.Title, kitex.Text(categoryHeader)),
+			kx.Span.Style(sheet.Title, kx.Text(categoryHeader)),
 		),
 	)
 
@@ -236,67 +270,31 @@ var contextUsageFC = kitex.FC("ContextUsage", func(props state.ContextUsageData)
 			pct = float64(item.count) / float64(ctx.MaxTokens) * 100.0
 		}
 		rowText := fmt.Sprintf("%s: %s tokens (%.1f%%)", item.label, format.Tokens(item.count), pct)
-		infoNodes = append(infoNodes, kitex.Box.Style(
+		infoNodes = append(infoNodes, kx.Box.Style(
 			sheet.Row,
-			kitex.Span.Style(item.style, kitex.Text(item.glyph+" ")),
-			kitex.Span.Style(sheet.Secondary, kitex.Text(rowText)),
+			kx.Span.Style(item.Style, kx.Text(item.Glyph+" ")),
+			kx.Span.Style(sheet.Secondary, kx.Text(rowText)),
 		))
 	}
 
-	infoBox := kitex.Box.Style(sheet.Column, infoNodes...)
+	infoBox := kx.Box.Style(sheet.Column, infoNodes...)
 
-	return kitex.Box.Style(
+	return kx.Box.Style(
 		sheet.Root,
-		kitex.Box.Style(sheet.Prompt,
-			kitex.Span.Style(sheet.Bold, kitex.Text("> ")),
-			kitex.Span(kitex.SpanProps{}, kitex.Text("/context")),
+		kx.Box.Style(sheet.Prompt,
+			kx.Span.Style(sheet.Bold, kx.Text("> ")),
+			kx.Span(kx.SpanProps{}, kx.Text("/context")),
 		),
-		kitex.Box.Style(sheet.Output,
-			kitex.Span.Style(sheet.Prefix, kitex.Text("  ⎿  ")),
-			kitex.Span.Style(sheet.Bold, kitex.Text("Context Usage")),
+		kx.Box.Style(sheet.Output,
+			kx.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+			kx.Span.Style(sheet.Bold, kx.Text("Context Usage")),
 		),
-		kitex.Box.Style(sheet.Body, gridBox, infoBox),
+		kx.Box.Style(sheet.Body, gridBox, infoBox),
 	)
 })
 
-type contextMeterCell struct {
-	glyph string
-	col   color.Color
-	style style.Style
-}
-
-type contextUsageStyles struct {
-	commandOutputStyles
-	Row, Column, CategoryRow, Body, Title, Secondary, Grid style.Style
-	Static, Conversation, Free, Reserve                    contextMeterCell
-}
-
-func newContextUsageStyles(s *theme.Scheme) *contextUsageStyles {
-	common := styles.NewCommon(s)
-	row := common.Row.Display(style.DisplayFlex)
-	column := common.Column.Display(style.DisplayFlex)
-	cell := func(glyph string, col color.Color) contextMeterCell {
-		return contextMeterCell{
-			glyph: glyph,
-			col:   col,
-			style: style.S().
-				Foreground(col).
-				WhiteSpace(style.WhiteSpacePre),
-		}
-	}
-
-	return &contextUsageStyles{
-		commandOutputStyles: newCommandOutputStyles(s),
-		Row:                 row,
-		Column:              column,
-		CategoryRow:         row.MarginTop(1),
-		Body:                row.MarginLeft(5),
-		Title:               common.Title,
-		Secondary:           common.Secondary,
-		Grid:                column.MarginRight(3),
-		Static:              cell("⛁", s.Color.Agent.Thinking),
-		Conversation:        cell("◉", s.Color.Agent.Generating),
-		Free:                cell("⛶", s.Color.Text.Secondary),
-		Reserve:             cell("⛝", s.Color.Text.Warning),
-	}
+type categoryItem struct {
+	*ContextMeterCell
+	label string
+	count int
 }

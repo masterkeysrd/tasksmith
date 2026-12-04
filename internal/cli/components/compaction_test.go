@@ -46,7 +46,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		},
 	}
 
-	text := testutils.Render(t, controller.Provider(st, TimelineEvent(compEntry)), 80, 24)
+	text := testutils.Render(t, controller.Provider(st, TimelineEvent.Props(compEntry)), 80, 24)
 	if !strings.Contains(text, "Context compacted (148.2k → 3.4k)") {
 		t.Fatalf("expected compacted notice text with tokens, got:\n%s", text)
 	}
@@ -57,7 +57,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		Kind: api.TimelineKindCompacted,
 	}
 
-	text = testutils.Render(t, controller.Provider(st, TimelineEvent(compEntryNoTokens)), 80, 24)
+	text = testutils.Render(t, controller.Provider(st, TimelineEvent.Props(compEntryNoTokens)), 80, 24)
 	if !strings.Contains(text, "Context compacted") {
 		t.Fatalf("expected compacted notice text, got:\n%s", text)
 	}
@@ -72,7 +72,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		},
 	}
 
-	text = testutils.Render(t, controller.Provider(st, TimelineEvent(cbEntry)), 80, 24)
+	text = testutils.Render(t, controller.Provider(st, TimelineEvent.Props(cbEntry)), 80, 24)
 	if !strings.Contains(text, "Prompt cache miss (94.2k → 0 cached tokens)") {
 		t.Fatalf("expected cache broken notice text with tokens, got:\n%s", text)
 	}
@@ -83,7 +83,7 @@ func TestTimelineEventCompactedAndCacheBroken(t *testing.T) {
 		Kind: api.TimelineKindCacheBroken,
 	}
 
-	text = testutils.Render(t, controller.Provider(st, TimelineEvent(cbEntryNoTokens)), 80, 24)
+	text = testutils.Render(t, controller.Provider(st, TimelineEvent.Props(cbEntryNoTokens)), 80, 24)
 	if !strings.Contains(text, "Prompt cache miss") {
 		t.Fatalf("expected cache broken notice text, got:\n%s", text)
 	}
@@ -94,7 +94,9 @@ func TestSpinnerCompacting(t *testing.T) {
 
 	// The assertion is on the rendered status label, not the animation frame,
 	// which has no scheduler in a headless environment.
-	text := testutils.Render(t, controller.Provider(st, Spinner(SpinnerProps{Status: api.StatusCompacting})), 80, 24)
+	spinner := Spinner.Props(SpinnerProps{Status: api.StatusCompacting})
+
+	text := testutils.Render(t, controller.Provider(st, spinner), 80, 24)
 	if !strings.Contains(text, "Compacting...") {
 		t.Fatalf("expected Compacting... in spinner, got:\n%s", text)
 	}
@@ -125,7 +127,7 @@ func TestContextUsageRender(t *testing.T) {
 		},
 	}
 
-	text := testutils.Render(t, controller.Provider(st, ContextUsage(data)), 120, 30)
+	text := testutils.Render(t, controller.Provider(st, ContextUsage.Props(data)), 120, 30)
 
 	// Ensure no adjacent glyphs are jammed together without whitespace.
 	for _, bad := range []string{"⛁◉", "◉⛶", "⛶⛝", "⛁⛶", "◉⛝"} {
@@ -170,7 +172,7 @@ func TestContextUsageEstimatedHeader(t *testing.T) {
 		},
 	}
 
-	text := testutils.Render(t, controller.Provider(st, ContextUsage(data)), 120, 30)
+	text := testutils.Render(t, controller.Provider(st, ContextUsage.Props(data)), 120, 30)
 	if !strings.Contains(text, "Estimated usage by category (awaiting generation)") {
 		t.Fatalf("expected estimated header, got:\n%s", text)
 	}

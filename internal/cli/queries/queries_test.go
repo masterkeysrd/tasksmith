@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -28,18 +28,18 @@ func TestFetchQuotaSnapshots(t *testing.T) {
 		return `{"providers":[{"provider":"pool","models":{"pool/a":["5h"]},
 			"buckets":{"5h":{"id":"5h","remaining_fraction":0.5}}}]}`, nil
 	})
-	view := kitex.FC("Quotas", func(kitex.NoProps) kitex.Node {
+	Quotas := kx.FC("Quotas", func(kx.NoProps) kx.Node {
 		snap := queries.UseUsage(queries.ScopeQuotas, "", "", nil).Data.Quotas
 		if snap == nil || len(snap.Providers) != 1 {
-			return kitex.Text("waiting")
+			return kx.Text("waiting")
 		}
 
 		provider := snap.Providers[0]
 		bucket := provider.Buckets[first(provider.Models["pool/a"])]
 
-		return kitex.Textf("%s %s %.1f", provider.Provider, bucket.ID, bucket.RemainingFraction)
+		return kx.Textf("%s %s %.1f", provider.Provider, bucket.ID, bucket.RemainingFraction)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app := testutils.NewApp(t, controller.Provider(st, Quotas()), 60, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "pool 5h 0.5") })
 }
 
@@ -58,21 +58,21 @@ func TestInvalidateToolsAcrossAgents(t *testing.T) {
 		agent := req.URL.Query().Get("agent")
 		return fmt.Sprintf(`[{"name":"%s-%d"}]`, agent, generation.Load()), nil
 	})
-	view := kitex.FC("Tools", func(kitex.NoProps) kitex.Node {
+	Tools := kx.FC("Tools", func(kx.NoProps) kx.Node {
 		cache := queries.UseCache()
 		a := first(queries.UseTools("a").Data).Name
 		b := first(queries.UseTools("b").Data).Name
 		ready := a == "a-0" && b == "b-0"
-		kitex.UseEffect(func() {
+		kx.UseEffect(func() {
 			if ready {
 				generation.Store(1)
 				queries.InvalidateTools(cache, st.Client())
 			}
 		}, ready)
 
-		return kitex.Textf("%s %s", a, b)
+		return kx.Textf("%s %s", a, b)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app := testutils.NewApp(t, controller.Provider(st, Tools()), 60, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "a-1 b-1") })
 }
 
@@ -112,7 +112,7 @@ func TestKeyIsolation(t *testing.T) {
 		return body, nil
 	})
 	st.SetSession(&api.Session{ID: "x"})
-	workspace := kitex.FC("Workspace", func(kitex.NoProps) kitex.Node {
+	Workspace := kx.FC("Workspace", func(kx.NoProps) kx.Node {
 		models := queries.UseModels()
 		agents := queries.UseAgents()
 		sessions := queries.UseSessions()
@@ -122,11 +122,11 @@ func TestKeyIsolation(t *testing.T) {
 		permissions := queries.UsePermissions()
 		sandbox := queries.UseSandbox()
 
-		return kitex.Textf("%s %s %s %s %s %s %s restricted=%t", first(models.Data).ID, first(agents.Data).Name,
+		return kx.Textf("%s %s %s %s %s %s %s restricted=%t", first(models.Data).ID, first(agents.Data).Name,
 			first(sessions.Data).ID, first(rules.Data).Name, first(a.Data).Name, first(b.Data).Name,
 			first(permissions.Data.Project.Allow), sandbox.Data.Restricted)
 	})
-	session := kitex.FC("Session", func(kitex.NoProps) kitex.Node {
+	Session := kx.FC("Session", func(kx.NoProps) kx.Node {
 		changes := queries.UseChanges("x")
 		a := queries.UseChangeDiff("x", "a")
 		b := queries.UseChangeDiff("x", "b")
@@ -135,39 +135,39 @@ func TestKeyIsolation(t *testing.T) {
 		health := queries.UseDaemonHealth("x")
 
 		if detail.Data.Session == nil || health.Data == nil {
-			return kitex.Text("waiting for session")
+			return kx.Text("waiting for session")
 		}
 
-		return kitex.Textf("%s %s %s %s %s %s", first(changes.Data).Path, a.Data, b.Data,
+		return kx.Textf("%s %s %s %s %s %s", first(changes.Data).Path, a.Data, b.Data,
 			detail.Data.Session.ID, output.Data, health.Data.Version)
 	})
-	providers := kitex.FC("Providers", func(kitex.NoProps) kitex.Node {
+	Providers := kx.FC("Providers", func(kx.NoProps) kx.Node {
 		list := queries.UseProviders()
 		presets := queries.UseProviderPresets(st.Client())
 		catalog := queries.UseProviderCatalog(st.Client(), "x")
 		editor := queries.UseModelAliases()
 		assignments := queries.UseAliasAssignments()
 
-		return kitex.Textf("%s %s %s %s %s %s", first(list.Data).Name, first(presets.Data).Name,
+		return kx.Textf("%s %s %s %s %s %s", first(list.Data).Name, first(presets.Data).Name,
 			first(catalog.Data).ID, first(editor.Data.Providers).Name, first(editor.Data.Aliases).Model,
 			first(assignments.Data).Model)
 	})
-	metrics := kitex.FC("Metrics", func(kitex.NoProps) kitex.Node {
+	Metrics := kx.FC("Metrics", func(kx.NoProps) kx.Node {
 		since := func(time.Time) time.Time { return time.Time{} }
 		stats := queries.UseStats(queries.ScopeGlobal, "", "all", since)
 		usage := queries.UseUsage(queries.ScopeGlobal, api.UsageGroupByModel, "all", since)
 
 		if stats.Data == nil {
-			return kitex.Text("waiting for stats")
+			return kx.Text("waiting for stats")
 		}
 
-		return kitex.Textf("stats=%d usage=%s", first(stats.Data.Summary.Rows).Count, usage.Data.Summary.Scope)
+		return kx.Textf("stats=%d usage=%s", first(stats.Data.Summary.Rows).Count, usage.Data.Summary.Scope)
 	})
-	view := kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
-		kitex.Box(kitex.BoxProps{}, workspace()),
-		kitex.Box(kitex.BoxProps{}, session()),
-		kitex.Box(kitex.BoxProps{}, providers()),
-		kitex.Box(kitex.BoxProps{}, metrics()),
+	view := kx.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		kx.Box(kx.BoxProps{}, Workspace()),
+		kx.Box(kx.BoxProps{}, Session()),
+		kx.Box(kx.BoxProps{}, Providers()),
+		kx.Box(kx.BoxProps{}, Metrics()),
 	)
 	app := testutils.NewApp(t, controller.Provider(st, view), 100, 8)
 	app.WaitFor(func(s string) bool {
@@ -184,33 +184,33 @@ func TestStatsRefetchInterval(t *testing.T) {
 	st := testStore(t, func(*http.Request) (string, error) {
 		return fmt.Sprintf(`{"rows":[{"count":%d}]}`, requests.Add(1)), nil
 	})
-	view := kitex.FC("PollingStats", func(kitex.NoProps) kitex.Node {
+	PollingStats := kx.FC("PollingStats", func(kx.NoProps) kx.Node {
 		since := func(time.Time) time.Time { return time.Time{} }
 
 		stats := queries.UseStats(queries.ScopeGlobal, "", "all", since, 20*time.Millisecond)
 		if stats.Data == nil {
-			return kitex.Text("waiting")
+			return kx.Text("waiting")
 		}
 
-		return kitex.Textf("refetched=%t", first(stats.Data.Summary.Rows).Count > 1)
+		return kx.Textf("refetched=%t", first(stats.Data.Summary.Rows).Count > 1)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app := testutils.NewApp(t, controller.Provider(st, PollingStats()), 60, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "refetched=true") })
 }
 
 func TestNilClientDisablesHooks(t *testing.T) {
 	st := controller.New()
 	t.Cleanup(st.Close)
-	view := kitex.FC("Disabled", func(kitex.NoProps) kitex.Node {
+	Disabled := kx.FC("Disabled", func(kx.NoProps) kx.Node {
 		models := queries.UseModels()
 		output := queries.UseTaskOutput("task")
 		save := queries.UseDeleteSession()
-		kitex.UseEffect(func() { save.Mutate("session") })
+		kx.UseEffect(func() { save.Mutate("session") })
 
-		return kitex.Textf("fetching=%t unavailable=%t", models.IsFetching || output.IsFetching,
+		return kx.Textf("fetching=%t unavailable=%t", models.IsFetching || output.IsFetching,
 			errors.Is(save.Error, queries.ErrClientUnavailable))
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 60, 4)
+	app := testutils.NewApp(t, controller.Provider(st, Disabled()), 60, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "fetching=false unavailable=true") })
 }
 
@@ -263,7 +263,7 @@ func TestWorkspaceListings(t *testing.T) {
 			return "", fmt.Errorf("unexpected path %s", req.URL.Path)
 		}
 	})
-	view := kitex.FC("WorkspaceListings", func(kitex.NoProps) kitex.Node {
+	WorkspaceListings := kx.FC("WorkspaceListings", func(kx.NoProps) kx.Node {
 		rules := queries.UseRules()
 		main := queries.UseTools("main")
 		reviewer := queries.UseTools("reviewer")
@@ -273,13 +273,13 @@ func TestWorkspaceListings(t *testing.T) {
 			len(main.Data) != 1 ||
 			len(reviewer.Data) != 1 ||
 			len(missing.Data) != 1 {
-			return kitex.Text("waiting")
+			return kx.Text("waiting")
 		}
 
-		return kitex.Textf("%s %s %s %s",
+		return kx.Textf("%s %s %s %s",
 			rules.Data[0].Name, main.Data[0].Name, reviewer.Data[0].Name, missing.Data[0].Name)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, WorkspaceListings()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "workspace-rule main reviewer unclassified") })
 }
 
@@ -320,11 +320,11 @@ func TestSetToolEnabledRefresh(t *testing.T) {
 					return "", fmt.Errorf("unexpected request: %s %s", req.Method, req.URL)
 				}
 			})
-			view := kitex.FC("ToolToggle", func(kitex.NoProps) kitex.Node {
+			ToolToggle := kx.FC("ToolToggle", func(kx.NoProps) kx.Node {
 				tools := queries.UseTools(tc.agent)
 				save := queries.UseSetToolEnabled(nil, nil)
 				ready := len(tools.Data) == 1
-				kitex.UseEffect(func() {
+				kx.UseEffect(func() {
 					if ready {
 						save.Mutate(queries.ToolToggle{
 							Name:    "view",
@@ -335,13 +335,13 @@ func TestSetToolEnabledRefresh(t *testing.T) {
 				}, ready)
 
 				if !ready {
-					return kitex.Text("waiting")
+					return kx.Text("waiting")
 				}
 
-				return kitex.Textf("enabled=%t refreshError=%t", tools.Data[0].Enabled,
+				return kx.Textf("enabled=%t refreshError=%t", tools.Data[0].Enabled,
 					errors.Is(save.Error, queries.ErrToolListingRefresh))
 			})
-			app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
+			app := testutils.NewApp(t, controller.Provider(st, ToolToggle()), 80, 4)
 			app.WaitFor(func(s string) bool { return strings.Contains(s, tc.want) })
 		})
 	}
@@ -362,11 +362,11 @@ func TestTaskOutputTruncatesStream(t *testing.T) {
 	})
 	st.SetSession(&api.Session{ID: "session"})
 	want := strings.Join(lines[len(lines)-50:], "\n")
-	view := kitex.FC("Output", func(kitex.NoProps) kitex.Node {
+	Output := kx.FC("Output", func(kx.NoProps) kx.Node {
 		output := queries.UseTaskOutput("task")
-		return kitex.Textf("matches=%t error=%v", output.Data == want, output.Error)
+		return kx.Textf("matches=%t error=%v", output.Data == want, output.Error)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, Output()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "matches=true") })
 }
 
@@ -387,25 +387,25 @@ func TestAssignUpdatesAliasesAndInvalidatesModels(t *testing.T) {
 			return "", fmt.Errorf("unexpected path %s", req.URL.Path)
 		}
 	})
-	view := kitex.FC("Mutation", func(kitex.NoProps) kitex.Node {
+	Mutation := kx.FC("Mutation", func(kx.NoProps) kx.Node {
 		aliases := queries.UseModelAliases()
 		models := queries.UseModels()
 		assignments := queries.UseAliasAssignments()
 		save := queries.UseAssignModelAliases(func(api.AssignModelAliasesRequest, error) {})
 		ready := len(models.Data) != 0 && len(assignments.Data) == 1 && len(aliases.Data.Providers) == 1
-		kitex.UseEffect(func() {
+		kx.UseEffect(func() {
 			if ready {
 				save.Mutate(api.AssignModelAliasesRequest{Provider: "updated"})
 			}
 		}, ready)
 
 		if !ready {
-			return kitex.Text("waiting")
+			return kx.Text("waiting")
 		}
 
-		return kitex.Textf("%s %s %s", models.Data[0].ID, aliases.Data.Providers[0].Name, assignments.Data[0].Model)
+		return kx.Textf("%s %s %s", models.Data[0].ID, aliases.Data.Providers[0].Name, assignments.Data[0].Model)
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
+	app := testutils.NewApp(t, controller.Provider(st, Mutation()), 80, 4)
 	app.WaitFor(func(s string) bool { return strings.Contains(s, "model-2 updated assigned") })
 
 	if got := aliasReads.Load(); got != 2 {
@@ -439,14 +439,14 @@ func TestProviderMutations(t *testing.T) {
 					return "", fmt.Errorf("unexpected path %s", req.URL.Path)
 				}
 			})
-			view := kitex.FC("ProviderMutation", func(kitex.NoProps) kitex.Node {
+			ProviderMutation := kx.FC("ProviderMutation", func(kx.NoProps) kx.Node {
 				list := queries.UseProviders()
 				toggle := queries.UseSetProviderEnabled()
 				update := queries.UseUpdateProviderModels()
 				create := queries.UseCreateProvider(st.Client())
-				note, setNote := kitex.UseState("")
+				note, setNote := kx.UseState("")
 				ready := len(list.Data) == 1 && list.Data[0].Name == "old"
-				kitex.UseEffect(func() {
+				kx.UseEffect(func() {
 					if !ready {
 						return
 					}
@@ -477,12 +477,12 @@ func TestProviderMutations(t *testing.T) {
 				}, ready)
 
 				if len(list.Data) == 0 {
-					return kitex.Text("waiting")
+					return kx.Text("waiting")
 				}
 
-				return kitex.Textf("%s %s %s", list.Data[0].Name, st.Workspace.Get().DefaultAgent, note())
+				return kx.Textf("%s %s %s", list.Data[0].Name, st.Workspace.Get().DefaultAgent, note())
 			})
-			app := testutils.NewApp(t, controller.Provider(st, view()), 80, 4)
+			app := testutils.NewApp(t, controller.Provider(st, ProviderMutation()), 80, 4)
 			want := "new reviewer saved"
 			wantReads := int32(1)
 
@@ -517,23 +517,23 @@ func TestMCPRestartSurvivesViewDismissal(t *testing.T) {
 
 		return `[{"name":"notes"}]`, nil
 	})
-	view := kitex.FC("Restart", func(kitex.NoProps) kitex.Node {
+	Restart := kx.FC("Restart", func(kx.NoProps) kx.Node {
 		restart := queries.UseRestartMCPServer(func(name string, server api.MCPServer, err error) {
 			results <- fmt.Sprintf("%s:%s:%v", name, server.Name, err)
 		})
-		kitex.UseEffect(func() { restart("notes") })
+		kx.UseEffect(func() { restart("notes") })
 
-		return kitex.Text("restarting")
+		return kx.Text("restarting")
 	})
 	env := testutils.NewEnv(t, 80, 4)
-	env.Render(controller.Provider(st, view()))
+	env.Render(controller.Provider(st, Restart()))
 
 	select {
 	case <-started:
 	case <-time.After(time.Second):
 		t.Fatal("restart not started")
 	}
-	env.Render(kitex.Text("closed"))
+	env.Render(kx.Text("closed"))
 	close(release)
 
 	select {

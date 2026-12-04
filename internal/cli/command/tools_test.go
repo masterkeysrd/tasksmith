@@ -250,7 +250,8 @@ func TestToolColumnWidths(t *testing.T) {
 }
 
 func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
+	browser := ToolsBrowser.Props(SlotProps{SlotID: "tools"})
+	_, app, update := listingBrowser[api.Tool](t, "tools", browser, queries.InvalidateTools)
 
 	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "Tools (0 available)") })
 	if !strings.Contains(out, "No tools available") {
@@ -342,7 +343,8 @@ func TestToolsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestToolsBrowserNavigation(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
+	browser := ToolsBrowser.Props(SlotProps{SlotID: "tools"})
+	_, app, update := listingBrowser[api.Tool](t, "tools", browser, queries.InvalidateTools)
 	tool := api.Tool{Name: "read", Enabled: true, InputSchema: map[string]any{"type": "object"}}
 	update([]api.Tool{tool})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "read") })
@@ -383,9 +385,9 @@ func TestToolInspectorRendering(t *testing.T) {
 		Status:       api.ToolStatusDeferred,
 	}
 
-	out := renderTestNode(t, st, toolInspector.Props(toolInspectorProps{
-		tool:    tool,
-		onClose: func() {},
+	out := renderTestNode(t, st, ToolInspector.Props(ToolInspectorProps{
+		Tool:    tool,
+		OnClose: func() {},
 	}))
 
 	if !strings.Contains(out, "Tool: linter") {
@@ -428,8 +430,8 @@ func TestToolInspectorRendering(t *testing.T) {
 func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 	st := testStore(t)
 
-	out := renderTestNode(t, st, toolInspector.Props(toolInspectorProps{
-		tool: api.Tool{
+	out := renderTestNode(t, st, ToolInspector.Props(ToolInspectorProps{
+		Tool: api.Tool{
 			Name:        "view",
 			Description: "Read a file",
 			Namespace:   "system",
@@ -437,7 +439,7 @@ func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 			Annotations: api.ToolAnnotation{IsReadOnly: true},
 			Status:      api.ToolStatusEager,
 		},
-		onClose: func() {},
+		OnClose: func() {},
 	}))
 
 	if !strings.Contains(out, "—") {
@@ -450,7 +452,8 @@ func TestToolInspectorWithoutSchemaOrCommand(t *testing.T) {
 }
 
 func TestToolsBrowserRowsDoNotWrap(t *testing.T) {
-	_, app, update := listingBrowser[api.Tool](t, "tools", ToolsBrowser("tools"), queries.InvalidateTools)
+	browser := ToolsBrowser.Props(SlotProps{SlotID: "tools"})
+	_, app, update := listingBrowser[api.Tool](t, "tools", browser, queries.InvalidateTools)
 	longDesc := "Runs the project linter over the requested path and reports every diagnostic it finds, " +
 		"including style, correctness, and security findings."
 	update([]api.Tool{

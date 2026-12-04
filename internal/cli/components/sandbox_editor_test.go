@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -47,8 +47,8 @@ func healthySandboxResponse() api.SandboxResponse {
 // repaint on their own and app.WaitFor can observe state transitions.
 func renderSandboxEditor(t *testing.T, st *controller.Controller, props SandboxConfigEditorProps) *testutils.App {
 	t.Helper()
-	editor := kitex.FC("SandboxEditorTestApp", func(_ kitex.NoProps) kitex.Node {
-		return SandboxConfigEditor(props)
+	editor := kx.FC("SandboxEditorTestApp", func(_ kx.NoProps) kx.Node {
+		return SandboxConfigEditor.Props(props)
 	})
 	app := testutils.StartApp(t, controller.Provider(st, editor()), 100, 30)
 	t.Cleanup(app.Stop)
@@ -251,8 +251,8 @@ func TestSandboxConfigEditorPolicyTabHealthy(t *testing.T) {
 func TestSandboxConfigEditorNarrowScreenWrapsChromeAndHint(t *testing.T) {
 	st := testStore(t)
 
-	editor := kitex.FC("SandboxEditorNarrowApp", func(_ kitex.NoProps) kitex.Node {
-		return SandboxConfigEditor(SandboxConfigEditorProps{
+	editor := kx.FC("SandboxEditorNarrowApp", func(_ kx.NoProps) kx.Node {
+		return SandboxConfigEditor.Props(SandboxConfigEditorProps{
 			Response:    healthySandboxResponse(),
 			SessionMode: api.SandboxNative,
 		})
@@ -406,12 +406,12 @@ func TestSandboxConfigEditorModeCyclesThreeStates(t *testing.T) {
 	// view where a successful PUT re-renders with the stored mode. This
 	// harness applies each OnSetMode call back into the response.
 	resp := healthySandboxResponse()
-	harness := kitex.FC("SandboxEditorModeCycleApp", func(_ kitex.NoProps) kitex.Node {
-		mode, setMode := kitex.UseState(resp.Project.Mode)
+	harness := kx.FC("SandboxEditorModeCycleApp", func(_ kx.NoProps) kx.Node {
+		mode, setMode := kx.UseState(resp.Project.Mode)
 		current := resp
 		current.Project.Mode = mode()
 
-		return SandboxConfigEditor(SandboxConfigEditorProps{
+		return SandboxConfigEditor.Props(SandboxConfigEditorProps{
 			Response: current,
 			OnSetMode: func(_ api.PermissionScope, next api.SandboxMode) {
 				rec.mode(api.ScopeProject, next)

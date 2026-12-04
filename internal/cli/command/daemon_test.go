@@ -217,7 +217,7 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 	// 1. Disconnected state
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonDisconnected))
 
-	out := renderTestNode(t, st, DaemonBrowser("slot-1"))
+	out := renderTestNode(t, st, DaemonBrowser.Props(SlotProps{SlotID: "slot-1"}))
 	if !strings.Contains(out, "Brain Daemon") {
 		t.Fatalf("expected Brain Daemon title, got:\n%s", out)
 	}
@@ -237,7 +237,7 @@ func TestDaemonBrowserRenderingOfflineAndRestarting(t *testing.T) {
 	// 2. Restarting state
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonRestarting))
 
-	out = renderTestNode(t, st, DaemonBrowser("slot-2"))
+	out = renderTestNode(t, st, DaemonBrowser.Props(SlotProps{SlotID: "slot-2"}))
 	if !strings.Contains(out, "↻ Restarting...") {
 		t.Fatalf("expected ↻ Restarting... status, got:\n%s", out)
 	}
@@ -288,7 +288,7 @@ func TestDaemonBrowserRenderingRunning(t *testing.T) {
 	st.App.Update(kites.Bind((*state.AppState).SetDaemonStatus, state.DaemonConnected))
 
 	env := testutils.NewEnv(t, 100, 40)
-	env.Render(controller.Provider(st, DaemonBrowser("slot-3")))
+	env.Render(controller.Provider(st, DaemonBrowser.Props(SlotProps{SlotID: "slot-3"})))
 
 	out, ok := waitForRender(t, env.Environment, "4242")
 	if !ok {
@@ -330,7 +330,7 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "slot-close-test",
 		Kind: state.SlotKindPicker,
-		Data: DaemonBrowser,
+		Data: slotView(DaemonBrowser),
 	}))
 
 	if st.Slot.Get().Active == nil {
@@ -338,7 +338,7 @@ func TestDaemonBrowserKeybindingsClose(t *testing.T) {
 	}
 
 	env := testutils.NewEnv(t, 100, 24)
-	out := env.Render(controller.Provider(st, DaemonBrowser("slot-close-test")))
+	out := env.Render(controller.Provider(st, DaemonBrowser.Props(SlotProps{SlotID: "slot-close-test"})))
 
 	if !strings.Contains(out, "Brain Daemon") {
 		t.Fatalf("expected daemon browser to render:\n%s", out)

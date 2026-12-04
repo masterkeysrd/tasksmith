@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 func TestAppSwitchesBetweenShellAndOnboarding(t *testing.T) {
 	st := controller.New()
 	t.Cleanup(st.Close)
-	app := testutils.NewApp(t, App(AppProps{Controller: st}), 100, 40)
+	app := testutils.NewApp(t, App.Props(AppProps{Controller: st}), 100, 40)
 
 	st.StartOnboarding(t.TempDir(), api.WorkspaceStatus{IsTrusted: true}, true)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "Choose a provider") })
@@ -84,7 +84,7 @@ func TestBuiltinSkillAutocomplete(t *testing.T) {
 	))
 	b := mock.New(100, 24)
 
-	inst, err := trail.New(App(AppProps{Controller: st}), trail.WithBackend(b))
+	inst, err := trail.New(App.Props(AppProps{Controller: st}), trail.WithBackend(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,8 +119,8 @@ func TestAppStoreIsolation(t *testing.T) {
 	initialTranscript := st.Transcript.Get()
 	initialSlot := st.Slot.Get().Active
 
-	a := testutils.NewApp(t, App(AppProps{Controller: first}), 100, 40)
-	b := testutils.NewApp(t, App(AppProps{Controller: second}), 100, 40)
+	a := testutils.NewApp(t, App.Props(AppProps{Controller: first}), 100, 40)
+	b := testutils.NewApp(t, App.Props(AppProps{Controller: second}), 100, 40)
 
 	state.SetHeaderMeta(first.App, "first-only", t.TempDir())
 	first.AppendHeader(first.CurrentHeaderData())
@@ -924,7 +924,7 @@ func TestStatusLineCommandDoesNotCorruptLayoutOrSegments(t *testing.T) {
 		},
 	}))
 
-	app := testutils.NewApp(t, App(AppProps{Controller: st, StatusLine: state.NewStatusLine()}), 100, 30)
+	app := testutils.NewApp(t, App.Props(AppProps{Controller: st, StatusLine: state.NewStatusLine()}), 100, 30)
 
 	checkRows := func(text string, hintVisible bool) {
 		t.Helper()

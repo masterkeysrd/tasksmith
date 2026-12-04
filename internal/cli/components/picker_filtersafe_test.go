@@ -28,7 +28,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 
 	// Without FilterSafeKeys, "s" fires the bound action and never types.
 	unsafe := testutils.NewEnv(t, 90, 24)
-	unsafe.Render(controller.Provider(st, Picker(PickerProps{
+	unsafe.Render(controller.Provider(st, Picker.Props(PickerProps{
 		Title:      "Unsafe",
 		Filterable: true,
 		Options:    options,
@@ -51,7 +51,7 @@ func TestPickerFilterSafeKeysKeepsPrintableKeysInFilter(t *testing.T) {
 	// With FilterSafeKeys the same keystrokes type into the filter, and only
 	// the ctrl chord runs the commit action.
 	env := testutils.NewEnv(t, 90, 24)
-	env.Render(controller.Provider(st, Picker(PickerProps{
+	env.Render(controller.Provider(st, Picker.Props(PickerProps{
 		Title:          "Safe",
 		Filterable:     true,
 		FilterSafeKeys: true,
@@ -91,7 +91,7 @@ func TestPickerInputActionDisabledReasonNotices(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 90, 24)
-	env.Render(controller.Provider(st, Picker(PickerProps{
+	env.Render(controller.Provider(st, Picker.Props(PickerProps{
 		Title: "Form",
 		Options: []uicomponents.Option{
 			{Value: "name", Label: "Name", Description: "prov"},

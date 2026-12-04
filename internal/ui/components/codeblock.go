@@ -7,11 +7,75 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type CodeBlockStyles struct {
+	Title, Wrapper, Frame, Background, WrapWrapper          style.Style
+	Code, CodeBox, WrapCode, Token, WrapToken               style.Style
+	Row, Gutter, Separator, Compact, CompactY, CompactSides style.Style
+}
+
+func NewCodeBlockStyles(s *theme.Scheme) CodeBlockStyles {
+	common := styles.NewCommon(s)
+	sized := style.S().
+		Width(style.Percent(100)).
+		MaxWidth(style.Percent(100)).
+		MinWidth(style.Percent(0))
+	code := sized.Merge(common.Secondary).
+		WhiteSpace(style.WhiteSpacePre).
+		OverflowX(style.OverflowAuto)
+	background := style.S().Background(s.Color.Surface.Code)
+
+	return CodeBlockStyles{
+		Title: common.Title.
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			JustifyContent(style.JustifyBetween).
+			PaddingHorizontal(1).
+			Background(s.Color.Surface.Code).
+			BorderBottom(true, style.SingleBorder(), s.Color.Border.Default),
+		Wrapper: sized.Display(style.DisplayFlex).
+			FlexDirection(style.FlexColumn).
+			WhiteSpace(style.WhiteSpacePre),
+		WrapWrapper: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			Overflow(style.OverflowHidden).
+			OverflowWrap(style.OverflowWrapBreakWord),
+		Background: background,
+		Frame: background.MarginBottom(1).
+			Border(true, style.SingleBorder(), s.Color.Border.Default),
+		Code: code.Padding(1),
+		CodeBox: code.Padding(1).
+			Flex(1, 1, style.Cells(0)).
+			MinHeight(style.Cells(0)),
+		WrapCode: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowX(style.OverflowHidden).
+			OverflowWrap(style.OverflowWrapBreakWord),
+		Token: style.S().WhiteSpace(style.WhiteSpacePre),
+		WrapToken: style.S().
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapBreakWord).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Percent(0)),
+		Row: sized.Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow),
+		Gutter: common.Muted.
+			Padding(1).
+			TextAlign(style.TextAlignRight).
+			WhiteSpace(style.WhiteSpacePre),
+		Separator: style.S().
+			PaddingVertical(1).
+			Foreground(s.Color.Border.Default),
+		Compact:      style.S().Padding(0),
+		CompactY:     style.S().PaddingVertical(0),
+		CompactSides: style.S().Padding(0, 1, 0, 1),
+	}
+}
 
 // CodeBlockProps defines properties for the CodeBlock rendering component.
 type CodeBlockProps struct {
@@ -28,15 +92,11 @@ type CodeBlockProps struct {
 
 // CodeBlock renders a syntax-highlighted code block using chroma, fully styled
 // using the active TUI theme.
-func CodeBlock(props CodeBlockProps) kitex.Node {
-	return codeBlockFC.Props(props)
-}
-
-var codeBlockFC = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
-	sheet := styles.Use(newCodeBlockStyles)
+var CodeBlock = kx.FC("CodeBlock", func(props CodeBlockProps) kx.Node {
+	sheet := styles.Use(NewCodeBlockStyles)
 	t := theme.UseTheme()
 
-	return kitex.UseMemo(func() kitex.Node {
+	return kx.UseMemo(func() kx.Node {
 		codeStr := strings.ReplaceAll(props.Code, "\t", "    ")
 		lang := props.Lang
 
@@ -55,16 +115,20 @@ var codeBlockFC = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 		content := highlightedCode(&sheet, t, lang, codeStr, props.Wrap)
 		code := sheet.Code.When(props.Wrap, sheet.WrapCode).When(props.Compact, sheet.Compact)
 
-		codeContainer := kitex.Box.Style(code, content...)
+		codeContainer := kx.Box.Style(code, content...)
 		if props.ShowLineNumbers {
-			codeContainer = numberedCode(&sheet, props, codeStr, content)
+			codeContainer = NumberedCode.Props(NumberedCodeProps{
+				Sheet: &sheet,
+				Block: props,
+				Code:  codeStr,
+			}, content...)
 		}
 
-		return kitex.Box.Style(wrapper,
-			kitex.If(!props.HideHeader, func() kitex.Node {
-				return kitex.Box.Style(sheet.Title,
-					kitex.Span(kitex.SpanProps{}, kitex.Text(strings.ToUpper(lang))),
-					kitex.Span(kitex.SpanProps{}, kitex.Text("READONLY")),
+		return kx.Box.Style(wrapper,
+			kx.If(!props.HideHeader, func() kx.Node {
+				return kx.Box.Style(sheet.Title,
+					kx.Span(kx.SpanProps{}, kx.Text(strings.ToUpper(lang))),
+					kx.Span(kx.SpanProps{}, kx.Text("READONLY")),
 				)
 			}),
 			codeContainer,
@@ -83,8 +147,57 @@ var codeBlockFC = kitex.FC("CodeBlock", func(props CodeBlockProps) kitex.Node {
 	)
 })
 
-func highlightedCode(sheet *codeBlockStyles, t *theme.Scheme, lang, codeStr string, wrap bool) []kitex.Node {
-	var contentNodes []kitex.Node
+type NumberedCodeProps struct {
+	Sheet *CodeBlockStyles
+	Block CodeBlockProps
+	Code  string
+}
+
+var NumberedCode = kx.FCC("NumberedCode", func(p NumberedCodeProps, contentNodes ...kx.Node) kx.Node {
+	gutterStyle := p.Sheet.Gutter.When(p.Block.Compact, p.Sheet.CompactSides)
+	if p.Block.GutterMinWidth > 0 {
+		gutterStyle = gutterStyle.MinWidth(style.Cells(p.Block.GutterMinWidth))
+	}
+	separatorStyle := p.Sheet.Separator.When(p.Block.Compact, p.Sheet.CompactY)
+	codeBoxStyle := p.Sheet.CodeBox.When(p.Block.Wrap, p.Sheet.WrapCode).When(p.Block.Compact, p.Sheet.CompactSides)
+
+	start := p.Block.StartLine
+	if start <= 0 {
+		start = 1
+	}
+
+	lineCount := 0
+	if p.Code != "" {
+		lineCount = strings.Count(p.Code, "\n") + 1
+	}
+	var gutterBuilder strings.Builder
+	var sepBuilder strings.Builder
+	for i := 0; i < lineCount; i++ {
+		if i > 0 {
+			gutterBuilder.WriteByte('\n')
+			sepBuilder.WriteByte('\n')
+		}
+		fmt.Fprintf(&gutterBuilder, "%d", start+i)
+		sepBuilder.WriteString("│")
+	}
+	gutterText := gutterBuilder.String()
+	separatorText := sepBuilder.String()
+
+	return kx.Box.Style(p.Sheet.Row,
+		kx.Box.Style(gutterStyle,
+			kx.Text(gutterText),
+		),
+		kx.Box.Style(separatorStyle,
+			kx.Text(separatorText),
+		),
+		kx.Box.Style(codeBoxStyle,
+			contentNodes...,
+		),
+	)
+})
+
+func highlightedCode(sheet *CodeBlockStyles, t *theme.Scheme, lang, codeStr string, wrap bool) []kx.Node {
+	var contentNodes []kx.Node
 
 	// Fetch and coalesce lexer
 	lexer := lexers.Get(lang)
@@ -97,7 +210,7 @@ func highlightedCode(sheet *codeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	iterator, err := lexer.Tokenise(nil, codeStr)
 
 	if err != nil {
-		return []kitex.Node{kitex.Span.Style(sheet.Token.When(wrap, sheet.WrapToken), kitex.Text(codeStr))}
+		return []kx.Node{kx.Span.Style(sheet.Token.When(wrap, sheet.WrapToken), kx.Text(codeStr))}
 	}
 	token := sheet.Token.When(wrap, sheet.WrapToken)
 	var currentType chroma.TokenType
@@ -107,8 +220,8 @@ func highlightedCode(sheet *codeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	flushCurrent := func() {
 		if hasPending {
 			tokenStyle := token.Merge(resolveTokenStyle(t, currentType, t.Color.Text.Primary))
-			contentNodes = append(contentNodes, kitex.Span.Style(tokenStyle,
-				kitex.Text(currentText.String()),
+			contentNodes = append(contentNodes, kx.Span.Style(tokenStyle,
+				kx.Text(currentText.String()),
 			))
 			currentText.Reset()
 			hasPending = false
@@ -133,49 +246,6 @@ func highlightedCode(sheet *codeBlockStyles, t *theme.Scheme, lang, codeStr stri
 	flushCurrent()
 
 	return contentNodes
-}
-
-func numberedCode(sheet *codeBlockStyles, props CodeBlockProps, codeStr string, contentNodes []kitex.Node) kitex.Node {
-	gutterStyle := sheet.Gutter.When(props.Compact, sheet.CompactSides)
-	if props.GutterMinWidth > 0 {
-		gutterStyle = gutterStyle.MinWidth(style.Cells(props.GutterMinWidth))
-	}
-	separatorStyle := sheet.Separator.When(props.Compact, sheet.CompactY)
-	codeBoxStyle := sheet.CodeBox.When(props.Wrap, sheet.WrapCode).When(props.Compact, sheet.CompactSides)
-
-	start := props.StartLine
-	if start <= 0 {
-		start = 1
-	}
-
-	lineCount := 0
-	if codeStr != "" {
-		lineCount = strings.Count(codeStr, "\n") + 1
-	}
-	var gutterBuilder strings.Builder
-	var sepBuilder strings.Builder
-	for i := 0; i < lineCount; i++ {
-		if i > 0 {
-			gutterBuilder.WriteByte('\n')
-			sepBuilder.WriteByte('\n')
-		}
-		fmt.Fprintf(&gutterBuilder, "%d", start+i)
-		sepBuilder.WriteString("│")
-	}
-	gutterText := gutterBuilder.String()
-	separatorText := sepBuilder.String()
-
-	return kitex.Box.Style(sheet.Row,
-		kitex.Box.Style(gutterStyle,
-			kitex.Text(gutterText),
-		),
-		kitex.Box.Style(separatorStyle,
-			kitex.Text(separatorText),
-		),
-		kitex.Box.Style(codeBoxStyle,
-			contentNodes...,
-		),
-	)
 }
 
 // ResolveTokenStyle maps a chroma.TokenType to an editor color dynamically from the active theme.
@@ -255,68 +325,4 @@ func resolveTokenStyle(t *theme.Scheme, tokType chroma.TokenType, themeText colo
 	}
 
 	return styled
-}
-
-type codeBlockStyles struct {
-	Title, Wrapper, Frame, Background, WrapWrapper          style.Style
-	Code, CodeBox, WrapCode, Token, WrapToken               style.Style
-	Row, Gutter, Separator, Compact, CompactY, CompactSides style.Style
-}
-
-func newCodeBlockStyles(s *theme.Scheme) codeBlockStyles {
-	common := styles.NewCommon(s)
-	sized := style.S().
-		Width(style.Percent(100)).
-		MaxWidth(style.Percent(100)).
-		MinWidth(style.Percent(0))
-	code := sized.Merge(common.Secondary).
-		WhiteSpace(style.WhiteSpacePre).
-		OverflowX(style.OverflowAuto)
-	background := style.S().Background(s.Color.Surface.Code)
-
-	return codeBlockStyles{
-		Title: common.Title.
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow).
-			JustifyContent(style.JustifyBetween).
-			PaddingHorizontal(1).
-			Background(s.Color.Surface.Code).
-			BorderBottom(true, style.SingleBorder(), s.Color.Border.Default),
-		Wrapper: sized.Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			WhiteSpace(style.WhiteSpacePre),
-		WrapWrapper: style.S().
-			WhiteSpace(style.WhiteSpacePreWrap).
-			Overflow(style.OverflowHidden).
-			OverflowWrap(style.OverflowWrapBreakWord),
-		Background: background,
-		Frame: background.MarginBottom(1).
-			Border(true, style.SingleBorder(), s.Color.Border.Default),
-		Code: code.Padding(1),
-		CodeBox: code.Padding(1).
-			Flex(1, 1, style.Cells(0)).
-			MinHeight(style.Cells(0)),
-		WrapCode: style.S().
-			WhiteSpace(style.WhiteSpacePreWrap).
-			OverflowX(style.OverflowHidden).
-			OverflowWrap(style.OverflowWrapBreakWord),
-		Token: style.S().WhiteSpace(style.WhiteSpacePre),
-		WrapToken: style.S().
-			WhiteSpace(style.WhiteSpacePreWrap).
-			OverflowWrap(style.OverflowWrapBreakWord).
-			MaxWidth(style.Percent(100)).
-			MinWidth(style.Percent(0)),
-		Row: sized.Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow),
-		Gutter: common.Muted.
-			Padding(1).
-			TextAlign(style.TextAlignRight).
-			WhiteSpace(style.WhiteSpacePre),
-		Separator: style.S().
-			PaddingVertical(1).
-			Foreground(s.Color.Border.Default),
-		Compact:      style.S().Padding(0),
-		CompactY:     style.S().PaddingVertical(0),
-		CompactSides: style.S().Padding(0, 1, 0, 1),
-	}
 }

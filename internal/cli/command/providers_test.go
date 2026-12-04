@@ -816,9 +816,9 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			}
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
-			app := testutils.NewApp(t, controller.Provider(st, providersAddPane.Props(providersAddPaneProps{
-				client:    st.Client(),
-				onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
+			app := testutils.NewApp(t, controller.Provider(st, ProvidersAddPane.Props(ProvidersAddPaneProps{
+				Client:    st.Client(),
+				OnCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 			})), 100, 30)
 			app.WaitFor(func(out string) bool {
 				return strings.Contains(out, tc.label)
@@ -904,9 +904,9 @@ func TestProvidersAddRegularPresetKeepsEditing(t *testing.T) {
 
 	f := newProviderFixture(t, st, nil)
 	verdicts := make(chan string, 1)
-	app := testutils.NewApp(t, controller.Provider(st, providersAddPane.Props(providersAddPaneProps{
-		client:    st.Client(),
-		onCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
+	app := testutils.NewApp(t, controller.Provider(st, ProvidersAddPane.Props(ProvidersAddPaneProps{
+		Client:    st.Client(),
+		OnCreated: func(_ api.WorkspaceProvider, verdict string) { verdicts <- verdict },
 	})), 100, 30)
 	app.WaitFor(func(out string) bool {
 		return strings.Contains(out, "OpenAI")
@@ -971,7 +971,7 @@ func TestProvidersAddCustomValidation(t *testing.T) {
 	f := newProviderFixture(t, st, nil)
 	app := testutils.NewApp(t, controller.Provider(
 		st,
-		providersAddPane.Props(providersAddPaneProps{client: st.Client()}),
+		ProvidersAddPane.Props(ProvidersAddPaneProps{Client: st.Client()}),
 	),
 		100, 30)
 	app.WaitFor(func(out string) bool {

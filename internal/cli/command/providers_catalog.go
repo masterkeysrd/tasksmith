@@ -5,7 +5,7 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -15,22 +15,22 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
-type providersCatalogPaneProps struct {
-	client   *client.Client
-	provider api.WorkspaceProvider
-	onBack   func()
+type ProvidersCatalogPaneProps struct {
+	Client   *client.Client
+	Provider api.WorkspaceProvider
+	OnBack   func()
 	// onAdd commits the picked entries as one manifest write.
-	onAdd func(entries []api.ProviderModelRequest, message string)
+	OnAdd func(entries []api.ProviderModelRequest, message string)
 }
 
-// providersCatalogPane browses the provider type's model catalog (loom
+// ProvidersCatalogPane browses the provider type's model catalog (loom
 // models.dev metadata, or ollama's live endpoint) and adds the checked
 // entries to the manifest.
-var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providersCatalogPaneProps) kitex.Node {
-	winSize := kitex.UseViewportSize()
-	picked, setPicked := kitex.UseState[map[string]bool](nil)
-	provider := props.provider
-	catalog := queries.UseProviderCatalog(props.client, provider.Name)
+var ProvidersCatalogPane = kx.FC("ProvidersCatalogPane", func(props ProvidersCatalogPaneProps) kx.Node {
+	winSize := kx.UseViewportSize()
+	picked, setPicked := kx.UseState[map[string]bool](nil)
+	provider := props.Provider
+	catalog := queries.UseProviderCatalog(props.Client, provider.Name)
 
 	loadErr := ""
 	if catalog.Error != nil {
@@ -61,14 +61,14 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 		}
 		message := fmt.Sprintf("Added %d model(s) to %s.", len(reqs), provider.Name)
 		setPicked(map[string]bool{})
-		props.onAdd(reqs, message)
+		props.OnAdd(reqs, message)
 	}
 
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.onBack},
+		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.OnBack},
 	}, !catalog.IsLoading && len(catalog.Data) == 0)
 	if catalog.IsLoading {
-		return uicomponents.Panel(uicomponents.PanelProps{Title: "Loading " + provider.Type + " catalog…"})
+		return uicomponents.Panel.Props(uicomponents.PanelProps{Title: "Loading " + provider.Type + " catalog…"})
 	}
 
 	title := "Catalog · " + provider.Name
@@ -124,13 +124,13 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 			Description: strings.Join(parts, " · "),
 			Search:      e.ID + " " + e.Description,
 			Cells:       []string{label, strings.Join(parts, " · ")},
-			Icon:        uicomponents.Badge(badge),
+			Icon:        uicomponents.Badge.Props(badge),
 			Current:     false,
 		})
 	}
 
 	if len(options) == 0 {
-		return uicomponents.Panel(uicomponents.PanelProps{
+		return uicomponents.Panel.Props(uicomponents.PanelProps{
 			Title:    title,
 			Subtitle: provider.Type,
 			Error:    loadErr,
@@ -175,7 +175,7 @@ var providersCatalogPane = kitex.FC("ProvidersCatalogPane", func(props providers
 	pickerProps.Keys = map[string]func(uicomponents.Option){
 		"ctrl+s": func(_ uicomponents.Option) { commit() },
 	}
-	pickerProps.OnCancel = props.onBack
+	pickerProps.OnCancel = props.OnBack
 
-	return components.Picker(pickerProps)
+	return components.Picker.Props(pickerProps)
 })

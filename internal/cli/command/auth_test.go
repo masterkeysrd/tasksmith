@@ -417,9 +417,9 @@ func TestProviderAuthScreenRendersTheFlow(t *testing.T) {
 	stubAuthBrowser(t)
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
-		slotID:   "slot-render",
-		provider: "antigravity",
+	env.Render(controller.Provider(st, ProviderAuthView.Props(ProviderAuthViewProps{
+		SlotID:   "slot-render",
+		Provider: "antigravity",
 	})))
 
 	out, ok := waitForRender(t, env.Environment, authURL)
@@ -456,9 +456,9 @@ func TestProviderAuthScreenWaitsForTheURL(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 30)
 
-	out := env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
-		slotID:   "slot-wait",
-		provider: "antigravity",
+	out := env.Render(controller.Provider(st, ProviderAuthView.Props(ProviderAuthViewProps{
+		SlotID:   "slot-wait",
+		Provider: "antigravity",
 	})))
 	if !strings.Contains(out, "Waiting for the authorization URL…") {
 		t.Fatalf("expected the waiting notice, got:\n%s", out)
@@ -475,9 +475,9 @@ func TestProviderAuthScreenWaitsForChatGPTBrowser(t *testing.T) {
 	opened := stubAuthBrowser(t)
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
-		slotID:   "slot-chatgpt",
-		provider: "codex",
+	env.Render(controller.Provider(st, ProviderAuthView.Props(ProviderAuthViewProps{
+		SlotID:   "slot-chatgpt",
+		Provider: "codex",
 	})))
 
 	out, ok := waitForRender(t, env.Environment, "Continue sign-in in the browser on the daemon host.")
@@ -512,9 +512,9 @@ func TestProviderAuthScreenSubmitsPastedURL(t *testing.T) {
 
 	copied := &mcpOpenedURLs{}
 	env := testutils.NewEnv(t, 100, 30, testutils.WithClipboard(&mcpRecordingClipboard{recorded: copied}))
-	env.Render(controller.Provider(st, providerAuthView.Props(providerAuthViewProps{
-		slotID:   "slot-submit",
-		provider: "antigravity",
+	env.Render(controller.Provider(st, ProviderAuthView.Props(ProviderAuthViewProps{
+		SlotID:   "slot-submit",
+		Provider: "antigravity",
 	})))
 
 	if _, ok := waitForRender(t, env.Environment, "https://authorize.example/x"); !ok {

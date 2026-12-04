@@ -1,41 +1,41 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
-type warningConfirmProps struct {
-	title, message      string
-	confirm, cancel     uicomponents.Option
-	onConfirm, onCancel func()
+type WarningPromptProps struct {
+	Title, Message      string
+	Confirm, Cancel     uicomponents.Option
+	OnConfirm, OnCancel func()
 }
 
-var warningConfirmPrompt = kitex.FC("WarningConfirmPrompt", func(p warningConfirmProps) kitex.Node {
+var WarningPrompt = kx.FC("WarningPrompt", func(p WarningPromptProps) kx.Node {
 	common := styles.UseCommon()
 
-	return Picker(PickerProps{
-		Title: p.title,
-		Header: kitex.Box.Style(common.Column.MarginBottom(1),
-			kitex.Span.Style(common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(p.message))),
+	return Picker.Props(PickerProps{
+		Title: p.Title,
+		Header: kx.Box.Style(common.Column.MarginBottom(1),
+			kx.Span.Style(common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(p.Message))),
 		Bindings: []uicomponents.KeyBinding{
 			{Key: "↑/↓", Label: "navigate"},
 			{Key: "enter", Label: "select"},
-			{Key: "esc", Label: p.cancel.Value},
+			{Key: "esc", Label: p.Cancel.Value},
 		},
-		Options: []uicomponents.Option{p.confirm, p.cancel},
+		Options: []uicomponents.Option{p.Confirm, p.Cancel},
 		OnSelect: func(opt uicomponents.Option) {
-			action := p.onCancel
-			if opt.Value == p.confirm.Value {
-				action = p.onConfirm
+			action := p.OnCancel
+			if opt.Value == p.Confirm.Value {
+				action = p.OnConfirm
 			}
 
 			if action != nil {
 				action()
 			}
 		},
-		OnCancel: p.onCancel,
+		OnCancel: p.OnCancel,
 	})
 })

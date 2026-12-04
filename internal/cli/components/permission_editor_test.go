@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -19,8 +19,8 @@ func TestPermissionConfigEditorScreen1Scope(t *testing.T) {
 
 	var closed bool
 	b := mock.New(100, 24)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionConfigEditor(PermissionConfigEditorProps{
+	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
+		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{Allow: []string{"bash(go *)"}},
 				Global:  api.Permissions{Deny: []string{"bash(rm *)"}},
@@ -100,8 +100,8 @@ func TestPermissionConfigEditorScreen2RulesAndTabs(t *testing.T) {
 	var removedEffect api.PermissionEffect
 
 	b := mock.New(100, 24)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionConfigEditor(PermissionConfigEditorProps{
+	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
+		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{
 					Allow: []string{"bash(go *)", "edit(internal/**)"},
@@ -199,8 +199,8 @@ func TestPermissionConfigEditorScreen3AddAndEditRule(t *testing.T) {
 	var editedOldRule, editedNewRule string
 
 	b := mock.New(100, 24)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionConfigEditor(PermissionConfigEditorProps{
+	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
+		return PermissionConfigEditor.Props(PermissionConfigEditorProps{
 			Permissions: api.PermissionsResponse{
 				Project: api.Permissions{
 					Allow: []string{"bash(go *)"},

@@ -23,7 +23,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/engine"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/kitex/kitextest"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
@@ -95,7 +95,7 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 type rawEnvironment struct{ *testenv.Environment }
 
 // Rerender reconciles node inside the environment's wind.Provider and flushes.
-func (e *Env) Rerender(node kitex.Node) {
+func (e *Env) Rerender(node kx.Node) {
 	e.t.Helper()
 	e.Harness.Rerender(wind.Provider(wind.ProviderProps{Client: e.queryClient}, node))
 }
@@ -106,7 +106,7 @@ func (e *Env) Rerender(node kitex.Node) {
 // what the repo's tests have always asserted against: interior lines keep their
 // right padding, so column-aligned output still lines up. Use [TrimmedLinesText]
 // when trailing padding gets in the way instead.
-func (e *Env) Render(node kitex.Node) string {
+func (e *Env) Render(node kx.Node) string {
 	e.t.Helper()
 	e.Rerender(node)
 
@@ -150,7 +150,7 @@ func (e *Env) KeyPress(keyOrChar string, mods ...key.Mod) string {
 
 // Render mounts node in a fresh headless terminal of the given size and returns
 // the visible text. Use [NewEnv] instead when a test renders more than once.
-func Render(t *testing.T, node kitex.Node, width, height int) string {
+func Render(t *testing.T, node kx.Node, width, height int) string {
 	t.Helper()
 	return NewEnv(t, width, height).Render(node)
 }
@@ -169,7 +169,7 @@ type App struct {
 
 // NewApp boots node in a trail instance of the given size, renders one frame, and
 // unmounts with the test.
-func NewApp(t *testing.T, node kitex.Node, width, height int) *App {
+func NewApp(t *testing.T, node kx.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
 	queryClient := wind.NewClient()
@@ -234,7 +234,7 @@ func (a *App) Type(text string) string {
 //
 // It returns immediately; the first frame may not be painted yet. Use [App.AwaitFrame]
 // or [App.WaitUntil] before asserting.
-func StartApp(t *testing.T, node kitex.Node, width, height int) *App {
+func StartApp(t *testing.T, node kx.Node, width, height int) *App {
 	t.Helper()
 	b := mock.New(width, height)
 	queryClient := wind.NewClient()

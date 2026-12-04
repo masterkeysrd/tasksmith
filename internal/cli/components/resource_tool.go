@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -16,9 +16,9 @@ type LoadResourceToolWidgetProps struct {
 	Truncated                   bool
 }
 
-var LoadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p LoadResourceToolWidgetProps) kitex.Node {
+var LoadResourceToolWidget = kx.FC("LoadResourceToolWidget", func(p LoadResourceToolWidgetProps) kx.Node {
 	scheme := theme.UseTheme()
-	sheet := styles.Use(newMessageToolStyles)
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := p.Tool
 
 	name := strings.TrimSpace(p.InputName)
@@ -39,18 +39,18 @@ var LoadResourceToolWidget = kitex.FC("LoadResourceToolWidget", func(p LoadResou
 
 	headerNodes := toolTargetHeader(sheet, status, verb, name, sheet.TargetName)
 
-	if stateSuffix := toolStateSuffix(tool.Status, scheme); stateSuffix != nil && !failed {
-		headerNodes = append(headerNodes, stateSuffix)
+	if !failed {
+		headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 	}
 
 	var warnSubline *ToolSublineData
 	if !failed && p.Truncated {
 		warnSubline = &ToolSublineData{
 			PrefixColor: scheme.Color.Text.Warning,
-			Nodes: []kitex.Node{
-				kitex.Span.Style(
+			Nodes: []kx.Node{
+				kx.Span.Style(
 					sheet.WarningDetail,
-					kitex.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
+					kx.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
 			},
 		}
 	}

@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -12,42 +12,39 @@ import (
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
-// SlotComponent is a functional slot node generator parameterized by slotID.
-type SlotComponent func(slotID string) kitex.Node
-
 // Slot is the host component that renders the currently active slot item.
-var Slot = kitex.FC("Slot", func(_ kitex.NoProps) kitex.Node {
+var Slot = kx.FC("Slot", func(_ kx.NoProps) kx.Node {
 	active := state.UseActiveSlot()
 	if active == nil {
 		return nil
 	}
 
-	return kitex.ErrorBoundary(kitex.ErrorBoundaryProps{
+	return kx.ErrorBoundary(kx.ErrorBoundaryProps{
 		Key:       active.ID,
 		ResetKeys: []any{active.ID},
-		Fallback: func(err any, reset func()) kitex.Node {
-			return slotErrorFallback.Props(slotErrorProps{
-				slotID:  active.ID,
-				message: fmt.Sprint(err),
-				reset:   reset,
+		Fallback: func(err any, reset func()) kx.Node {
+			return SlotErrorFallback.Props(SlotErrorFallbackProps{
+				SlotID:  active.ID,
+				Message: fmt.Sprint(err),
+				Reset:   reset,
 			})
 		},
-	}, slotContent.Props(active))
+	}, SlotContent.Props(SlotContentProps{Active: active}))
 })
 
-type slotErrorProps struct {
-	slotID  string
-	message string
-	reset   func()
+type SlotErrorFallbackProps struct {
+	SlotID  string
+	Message string
+	Reset   func()
 }
 
-var slotErrorFallback = kitex.FC("SlotErrorFallback", func(props slotErrorProps) kitex.Node {
-	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, props.slotID))
+var SlotErrorFallback = kx.FC("SlotErrorFallback", func(props SlotErrorFallbackProps) kx.Node {
+	closeSlot := state.SlotCtx.Action(kites.Bind((*state.SlotState).Remove, props.SlotID))
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{
 			Keys:    []string{"r"},
 			Label:   "Retry",
-			OnPress: props.reset,
+			OnPress: props.Reset,
 		},
 		{
 			Keys:    []string{"esc", "escape"},
@@ -56,27 +53,30 @@ var slotErrorFallback = kitex.FC("SlotErrorFallback", func(props slotErrorProps)
 		},
 	}, true)
 
-	return uicomponents.Panel(uicomponents.PanelProps{
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
 		Title:    "View crashed",
-		Error:    props.message,
+		Error:    props.Message,
 		Bindings: bindings,
 	})
 })
 
-var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Node {
+type SlotContentProps struct{ Active *state.SlotItem }
+
+var SlotContent = kx.FC("SlotContent", func(props SlotContentProps) kx.Node {
+	active := props.Active
 	st := controller.Use()
 	mode := state.UseMode()
 
-	var child kitex.Node
+	var child kx.Node
 
 	switch active.Kind {
 	case state.SlotKindTrust:
 		if status, ok := active.Data.(api.WorkspaceStatus); ok {
-			child = inlineTrustPrompt(status)
+			child = InlineTrustPrompt.Props(InlineTrustPromptProps{Status: status})
 		}
 	case state.SlotKindPermission:
 		if p, ok := active.Data.(PermissionPromptProps); ok {
-			child = PermissionPrompt(p)
+			child = PermissionPrompt.Props(p)
 		} else if req, ok := active.Data.(api.PermissionRequest); ok {
 			props := PermissionPromptProps{
 				Request:    req,
@@ -86,19 +86,19 @@ var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Nod
 				mode != api.ModeAcceptEdits && mode != api.ModeAuto {
 				props.OnAcceptEdits = st.ApprovePermissionAndAcceptEdits
 			}
-			child = PermissionPrompt(props)
+			child = PermissionPrompt.Props(props)
 		}
 	case state.SlotKindQuestion:
 		if props, ok := active.Data.(QuestionPromptProps); ok {
-			child = QuestionPrompt(props)
+			child = QuestionPrompt.Props(props)
 		} else if req, ok := active.Data.(api.QuestionRequest); ok {
-			child = QuestionPrompt(QuestionPromptProps{Request: req, OnSubmit: st.SubmitQuestion})
+			child = QuestionPrompt.Props(QuestionPromptProps{Request: req, OnSubmit: st.SubmitQuestion})
 		}
 	case state.SlotKindPlanReview:
 		if props, ok := active.Data.(PlanReviewPromptProps); ok {
-			child = PlanReviewPrompt(props)
+			child = PlanReviewPrompt.Props(props)
 		} else if req, ok := active.Data.(api.PlanReviewRequest); ok {
-			child = PlanReviewPrompt(PlanReviewPromptProps{Request: req, OnSubmit: st.SubmitPlanReview})
+			child = PlanReviewPrompt.Props(PlanReviewPromptProps{Request: req, OnSubmit: st.SubmitPlanReview})
 		}
 	case state.SlotKindPicker:
 		switch v := active.Data.(type) {
@@ -119,12 +119,12 @@ var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Nod
 					origCancel()
 				}
 			}
-			child = Picker(v)
+			child = Picker.Props(v)
 		case SlotComponent:
 			child = v(active.ID)
-		case func(slotID string) kitex.Node:
+		case func(slotID string) kx.Node:
 			child = v(active.ID)
-		case kitex.Node:
+		case kx.Node:
 			child = v
 		}
 	case state.SlotKindAutocomplete:
@@ -132,7 +132,7 @@ var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Nod
 		child = nil
 	case state.SlotKindModelSwitch:
 		if req, ok := active.Data.(state.ModelSwitchRequest); ok {
-			child = ModelSwitchPrompt(ModelSwitchPromptProps{
+			child = ModelSwitchPrompt.Props(ModelSwitchPromptProps{
 				Request: req,
 				OnForce: func() {
 					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
@@ -146,7 +146,7 @@ var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Nod
 		}
 	case state.SlotKindProviderReauth:
 		if req, ok := active.Data.(state.ProviderReauthRequest); ok {
-			child = ProviderReauthPrompt(ProviderReauthPromptProps{
+			child = ProviderReauthPrompt.Props(ProviderReauthPromptProps{
 				Request: req,
 				OnSignIn: func() {
 					st.Slot.Update(kites.Bind((*state.SlotState).Remove, active.ID))
@@ -165,10 +165,13 @@ var slotContent = kitex.FC("SlotContent", func(active *state.SlotItem) kitex.Nod
 		return nil
 	}
 
-	return kitex.Box(kitex.BoxProps{
+	return kx.Box(kx.BoxProps{
 		Key: active.ID,
 		Style: style.S().
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)),
 	}, child)
 })
+
+// SlotComponent is a functional slot node generator parameterized by slotID.
+type SlotComponent func(slotID string) kx.Node

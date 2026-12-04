@@ -13,7 +13,7 @@ import (
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/engine"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -36,8 +36,8 @@ func createComposerInstance(
 	t.Helper()
 	b := mock.New(80, 24)
 	qc := wind.NewClient()
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(props))
+	app := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
+		return wind.Provider(wind.ProviderProps{Client: qc}, Composer.Props(props))
 	})
 
 	inst, err := trail.New(controller.Provider(st, app()), append([]trail.Option{trail.WithBackend(b)}, opts...)...)
@@ -828,8 +828,8 @@ func newAutocompleteComposer(t *testing.T, st *controller.Controller, b *mock.Ba
 		t.Fatal(err)
 	}
 	qc := wind.NewClient()
-	app := kitex.FC("AutocompleteComposerTest", func(_ kitex.NoProps) kitex.Node {
-		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
+	app := kx.FC("AutocompleteComposerTest", func(_ kx.NoProps) kx.Node {
+		return wind.Provider(wind.ProviderProps{Client: qc}, Composer.Props(ComposerProps{
 			Autocomplete: engine,
 		}))
 	})
@@ -961,8 +961,8 @@ func TestComposerAutocompleteAttachmentTrackingAndHistory(t *testing.T) {
 	var submittedAtts []api.Attachment
 
 	qc := wind.NewClient()
-	app := kitex.FC("ComposerAttachmentTest", func(_ kitex.NoProps) kitex.Node {
-		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
+	app := kx.FC("ComposerAttachmentTest", func(_ kx.NoProps) kx.Node {
+		return wind.Provider(wind.ProviderProps{Client: qc}, Composer.Props(ComposerProps{
 			Autocomplete: engine,
 			OnSubmit: func(text string, atts []api.Attachment) {
 				submittedText = text
@@ -1050,8 +1050,8 @@ func TestComposerEnterSubmitsWhileAutocompleteLoading(t *testing.T) {
 	b := mock.New(80, 24)
 	var submittedText string
 	qc := wind.NewClient()
-	app := kitex.FC("ComposerLoadingSubmitTest", func(_ kitex.NoProps) kitex.Node {
-		return wind.Provider(wind.ProviderProps{Client: qc}, Composer(ComposerProps{
+	app := kx.FC("ComposerLoadingSubmitTest", func(_ kx.NoProps) kx.Node {
+		return wind.Provider(wind.ProviderProps{Client: qc}, Composer.Props(ComposerProps{
 			Autocomplete: engine,
 			OnSubmit: func(text string, _ []api.Attachment) {
 				submittedText = text

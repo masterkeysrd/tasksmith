@@ -1,11 +1,11 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 )
 
-func LoadRuleToolWidget(props MessageToolProps) kitex.Node {
+var LoadRuleToolWidget = kx.FC("LoadRuleToolWidget", func(props MessageToolProps) kx.Node {
 	tool := props.Tool
 	input := tool.Input[api.LoadRuleInput]()
 	output := tool.Output[api.LoadRuleOutput]()
@@ -18,4 +18,4 @@ func LoadRuleToolWidget(props MessageToolProps) kitex.Node {
 		OutputName: output.Rule,
 		Truncated:  output.Truncated,
 	})
-}
+})

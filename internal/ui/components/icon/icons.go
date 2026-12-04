@@ -1,82 +1,82 @@
 package icon
 
-import "github.com/masterkeysrd/kite/extras/kitex"
+import kx "github.com/masterkeysrd/kite/extras/kitex"
 
 var (
 	// Check is a success icon (✔).
-	Check = kitex.Text("✔")
+	Check = kx.Text("✔")
 	// Info is an information icon (ℹ).
-	Info = kitex.Text("ℹ")
+	Info = kx.Text("ℹ")
 	// Warning is a warning icon (⚠).
-	Warning = kitex.Text("⚠")
+	Warning = kx.Text("⚠")
 	// Error is an error icon (✖).
-	Error = kitex.Text("✖")
+	Error = kx.Text("✖")
 	// ChevronRight is a right-pointing chevron (▶).
-	ChevronRight = kitex.Text("▶")
+	ChevronRight = kx.Text("▶")
 	// ChevronDown is a down-pointing chevron (▼).
-	ChevronDown = kitex.Text("▼")
+	ChevronDown = kx.Text("▼")
 	// Calendar is a calendar icon (󰃭).
-	Calendar = kitex.Text("󰃭")
+	Calendar = kx.Text("󰃭")
 	// History is a history clock icon (󰑮).
-	History = kitex.Text("󰑮")
+	History = kx.Text("󰑮")
 	// Robot is a robot icon (󰚩).
-	Robot = kitex.Text("󰚩")
+	Robot = kx.Text("󰚩")
 	// Pencil is a pencil/ruler icon (󰅩).
-	Pencil = kitex.Text("󰅩")
+	Pencil = kx.Text("󰅩")
 	// File is a default file/document icon (󰈔).
-	File = kitex.Text("󰈔")
+	File = kx.Text("󰈔")
 	// Wrench is a wrench/hammer icon (󰦌).
-	Wrench = kitex.Text("󰦌")
+	Wrench = kx.Text("󰦌")
 	// Package is a package/box icon (󰏗).
-	Package = kitex.Text("󰏗")
+	Package = kx.Text("󰏗")
 	// Network is a network node / MCP icon (󰚯).
-	Network = kitex.Text("󰚯")
+	Network = kx.Text("󰚯")
 	// Folder is a folder/project icon (󰉋).
-	Folder = kitex.Text("󰉋")
+	Folder = kx.Text("󰉋")
 	// AppleKeyboardCommand is a terminal/command icon (󰘳).
-	AppleKeyboardCommand = kitex.Text("󰘳")
+	AppleKeyboardCommand = kx.Text("󰘳")
 	// Plugin is a plugin/puzzle icon (󰚰).
-	Plugin = kitex.Text("󰚰")
+	Plugin = kx.Text("󰚰")
 	// Cog is a settings gear icon (󰒓).
-	Cog = kitex.Text("󰒓")
+	Cog = kx.Text("󰒓")
 	// Shield is a shield/security icon (󰒃).
-	Shield = kitex.Text("󰒃")
+	Shield = kx.Text("󰒃")
 	// Lock is a lock/strict icon (󰌆).
-	Lock = kitex.Text("󰌆")
+	Lock = kx.Text("󰌆")
 	// Fire is an analytics/fire icon (󰈸).
-	Fire = kitex.Text("󰈸")
+	Fire = kx.Text("󰈸")
 	// Exit is an exit/quit icon (󰗼).
-	Exit = kitex.Text("󰗼")
+	Exit = kx.Text("󰗼")
 	// Checkmark is a Nerd Font checkmark icon (󰄬).
-	Checkmark = kitex.Text("󰄬")
+	Checkmark = kx.Text("󰄬")
 	// Alert is a Nerd Font alert icon (󰀦).
-	Alert = kitex.Text("󰀦")
+	Alert = kx.Text("󰀦")
 	// Database is a database/provider icon (󰒋).
-	Database = kitex.Text("󰒋")
+	Database = kx.Text("󰒋")
 	// GitBranch is a git branch icon ().
-	GitBranch = kitex.Text("")
+	GitBranch = kx.Text("")
 	// Server is a server icon (󰟀).
-	Server = kitex.Text("󰟀")
+	Server = kx.Text("󰟀")
 	// CPU is a cpu icon (󰍛).
-	CPU = kitex.Text("󰍛")
+	CPU = kx.Text("󰍛")
 	// User is a user/profile icon ().
-	User = kitex.Text("")
+	User = kx.Text("")
 	// MoveDown is an input/download arrow icon (↓).
-	MoveDown = kitex.Text("↓")
+	MoveDown = kx.Text("↓")
 	// MoveUp is an output/upload arrow icon (↑).
-	MoveUp = kitex.Text("↑")
+	MoveUp = kx.Text("↑")
 	// Lightning is a lightning/fast icon (󱐋).
-	Lightning = kitex.Text("󱐋")
+	Lightning = kx.Text("󱐋")
 	// Plus is an add/plus icon (  ).
-	Plus = kitex.Text("")
+	Plus = kx.Text("")
 	// Search is a search/magnifying glass icon ().
-	Search = kitex.Text("")
+	Search = kx.Text("")
 	// Directory is a directory/folder icon ().
-	Directory = kitex.Text("")
+	Directory = kx.Text("")
 	// DirectoryOpen is an open directory/folder icon ().
-	DirectoryOpen = kitex.Text("")
+	DirectoryOpen = kx.Text("")
 	// FontAwesomeTerminal ().
-	FontAwesomeTerminal = kitex.Text("")
+	FontAwesomeTerminal = kx.Text("")
 	// Globe is a globe/web/internet icon (󰖟).
-	Globe = kitex.Text("󰖟")
+	Globe = kx.Text("󰖟")
 )

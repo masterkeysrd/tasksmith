@@ -5,9 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/element"
-	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -37,7 +34,7 @@ func TestMessageUserAndSystemLayouts(t *testing.T) {
 					},
 				},
 			}
-			if got := render(MessageView.Props(MessageProps{Message: message})); got != test.expected {
+			if got := render(Message.Props(MessageProps{Message: message})); got != test.expected {
 				t.Fatalf("message = %q, want %q", got, test.expected)
 			}
 		})
@@ -62,14 +59,14 @@ func TestMessageReordersKeyedParts(t *testing.T) {
 		Parts: []state.MessagePart{thought, text},
 	}
 
-	first := render(MessageView.Props(MessageProps{Message: message}))
+	first := render(Message.Props(MessageProps{Message: message}))
 	if got := testutils.TrimmedLinesText(first); got != "● Thought (checking)\nAnswer" {
 		t.Fatalf("unexpected initial parts: %q", got)
 	}
 
 	message.Parts = []state.MessagePart{text, thought}
 
-	second := render(MessageView.Props(MessageProps{Message: message}))
+	second := render(Message.Props(MessageProps{Message: message}))
 	if got := testutils.TrimmedLinesText(second); got != "Answer\n● Thought (checking)" {
 		t.Fatalf("unexpected reordered parts: %q", got)
 	}
@@ -113,7 +110,7 @@ func TestMessageSkipsEmptyTextWithoutRenderableCitations(t *testing.T) {
 				}},
 			}
 
-			if got := testutils.Render(t, MessageView.Props(MessageProps{Message: message}), 80, 24); got != "" {
+			if got := testutils.Render(t, Message.Props(MessageProps{Message: message}), 80, 24); got != "" {
 				t.Fatalf("rendered %q, want empty output", got)
 			}
 		})
@@ -171,7 +168,7 @@ func TestMessageAssistantCitations(t *testing.T) {
 					Text: &state.TextPart{Text: tc.text, Annotations: tc.annotations},
 				}},
 			}
-			out := testutils.Render(t, MessageView.Props(MessageProps{Message: message}), tc.width, 24)
+			out := testutils.Render(t, Message.Props(MessageProps{Message: message}), tc.width, 24)
 			got := testutils.TrimmedLinesText(out)
 
 			if tc.text == "" {
@@ -226,7 +223,7 @@ func TestMessageAssistantPreservesPartOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := render(MessageView.Props(MessageProps{Message: message}))
+	got := render(Message.Props(MessageProps{Message: message}))
 
 	end := 0
 	for _, expected := range []string{
@@ -302,15 +299,10 @@ func TestWarningNoticeStyle(t *testing.T) {
 		{name: "notice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := testenv.New(t, 40, 12)
-			defer env.Close()
-			container := element.NewBox(env.Document())
-			env.Mount(container)
-			kitex.Render(
-				controller.Provider(st, Notice(state.NoticeData{Text: "Warning: example", Severity: tc.severity})),
-				container,
-			)
-			env.Flush()
+			env := testutils.NewEnv(t, 40, 12)
+			env.Render(controller.Provider(st, Notice.Props(NoticeProps{
+				Text: "Warning: example", Severity: tc.severity,
+			})))
 
 			frame := env.Backend.LastFrame().Surface
 			if frame == nil || !strings.Contains(env.DumpText(), "Warning: example") {
@@ -341,7 +333,7 @@ func TestWarningNoticeWraps(t *testing.T) {
 	render := renderComponent(t, testStore(t), 24)
 
 	got := render(
-		Notice(
+		Notice.Props(
 			state.NoticeData{
 				Text:     "Warning: temperature is unsupported by this model",
 				Severity: state.NoticeSeverityWarning,
@@ -363,25 +355,25 @@ func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
 	render := renderComponent(t, testStore(t), 100)
 
 	// Notice
-	got := render(Notice(state.NoticeData{Text: "Switched workspace"}))
+	got := render(Notice.Props(state.NoticeData{Text: "Switched workspace"}))
 	if !strings.Contains(got, "Switched workspace") {
 		t.Fatalf("unexpected notice output: %q", got)
 	}
 
 	// ErrorBanner
-	got = render(ErrorBanner(state.ErrorData{Title: "Failure", Message: "Something broke"}))
+	got = render(ErrorBanner.Props(state.ErrorData{Title: "Failure", Message: "Something broke"}))
 	if !strings.Contains(got, "Failure: Something broke") {
 		t.Fatalf("unexpected error banner output: %q", got)
 	}
 
 	// CommandOutput
-	got = render(CommandOutput(state.CommandData{Command: "/mode", Output: "Switched to plan"}))
+	got = render(CommandOutput.Props(state.CommandData{Command: "/mode", Output: "Switched to plan"}))
 	if !strings.Contains(got, "> /mode") || !strings.Contains(got, "⎿") || !strings.Contains(got, "Switched to plan") {
 		t.Fatalf("unexpected command output: %q", got)
 	}
 
 	// TimelineEvent
-	got = render(TimelineEvent(api.TimelineEntry{
+	got = render(TimelineEvent.Props(api.TimelineEntry{
 		Kind: api.TimelineKindMode,
 		Mode: &api.ModeChange{From: api.ModeDefault, To: api.ModePlan},
 	}))
@@ -389,7 +381,7 @@ func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
 		t.Fatalf("unexpected timeline event output: %q", got)
 	}
 
-	got = render(TimelineEvent(api.TimelineEntry{
+	got = render(TimelineEvent.Props(api.TimelineEntry{
 		Kind:  api.TimelineKindAgent,
 		Agent: &api.AgentChange{To: "coder"},
 	}))
@@ -397,7 +389,7 @@ func TestNoticeAndErrorBannerAndCommandOutput(t *testing.T) {
 		t.Fatalf("unexpected agent timeline event output: %q", got)
 	}
 
-	got = render(TimelineEvent(api.TimelineEntry{
+	got = render(TimelineEvent.Props(api.TimelineEntry{
 		Kind: api.TimelineKindInterrupted,
 	}))
 	if !strings.Contains(got, "Interrupted by user") {
@@ -1312,7 +1304,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 			},
 		}
 
-		got := render(TimelineEvent(entry))
+		got := render(TimelineEvent.Props(entry))
 		if !strings.Contains(got, "! echo hello") {
 			t.Fatalf("expected header '! echo hello', got %q", got)
 		}
@@ -1338,7 +1330,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 			},
 		}
 
-		got := render(TimelineEvent(entry))
+		got := render(TimelineEvent.Props(entry))
 		if !strings.Contains(got, "! ls /nonexistent (exit 1)") {
 			t.Fatalf("expected header '! ls /nonexistent (exit 1)', got %q", got)
 		}
@@ -1360,7 +1352,7 @@ func TestTimelineEventBashCommand(t *testing.T) {
 			},
 		}
 
-		got := render(TimelineEvent(entry))
+		got := render(TimelineEvent.Props(entry))
 		if !strings.Contains(got, "! false (exit 1)") {
 			t.Fatalf("expected header '! false (exit 1)', got %q", got)
 		}
@@ -1392,7 +1384,7 @@ func TestMessageUserWithAttachmentsRendersPills(t *testing.T) {
 		},
 	}
 
-	got := render(MessageView.Props(MessageProps{Message: msg}))
+	got := render(Message.Props(MessageProps{Message: msg}))
 	if !strings.Contains(got, "composer.go") {
 		t.Fatalf("expected rendered attachment pill label 'composer.go', got %q", got)
 	}

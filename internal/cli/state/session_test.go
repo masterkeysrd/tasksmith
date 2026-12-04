@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -16,7 +16,7 @@ func TestProviderScopesLookups(t *testing.T) {
 		s.Subagents = []api.Session{{ID: "child", Title: "Scout"}}
 	})
 
-	probe := kitex.FC("StateProbe", func(expectFound bool) kitex.Node {
+	StateProbe := kx.FC("StateProbe", func(expectFound bool) kx.Node {
 		child := UseSession(kites.Select(SessionState.SubagentByID, "child"))
 		if !expectFound {
 			if child.ID != "" {
@@ -30,10 +30,10 @@ func TestProviderScopesLookups(t *testing.T) {
 			t.Fatalf("missing inner provider data: %+v", child)
 		}
 
-		return kitex.Textf("%s %s", child.ID, child.Title)
+		return kx.Textf("%s %s", child.ID, child.Title)
 	})
 
-	tree := SessionCtx.Provider(outer, probe.Props(false), SessionCtx.Provider(inner, probe.Props(true)))
+	tree := SessionCtx.Provider(outer, StateProbe.Props(false), SessionCtx.Provider(inner, StateProbe.Props(true)))
 	if got := testutils.Render(t, tree, 40, 5); got != "child Scout" {
 		t.Fatalf("selected record: %q", got)
 	}
@@ -46,14 +46,14 @@ func TestSubagentByIDSkipsUnrelatedRerenders(t *testing.T) {
 	})
 
 	renders := 0
-	viewer := kitex.FC("SubagentProbe", func(kitex.NoProps) kitex.Node {
+	SubagentProbe := kx.FC("SubagentProbe", func(kx.NoProps) kx.Node {
 		renders++
 		child := UseSession(kites.Select(SessionState.SubagentByID, "child"))
 
-		return kitex.Text(child.Title)
+		return kx.Text(child.Title)
 	})
 
-	app := testutils.NewApp(t, SessionCtx.Provider(sess, viewer()), 40, 5)
+	app := testutils.NewApp(t, SessionCtx.Provider(sess, SubagentProbe()), 40, 5)
 	if renders != 1 {
 		t.Fatalf("initial renders = %d, want 1", renders)
 	}

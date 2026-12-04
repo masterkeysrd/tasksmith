@@ -1,22 +1,23 @@
-package components
+package components_test
 
 import (
 	"testing"
 
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestBadge(t *testing.T) {
 	for _, tc := range []struct {
-		props BadgeProps
+		props components.BadgeProps
 		want  string
 	}{
-		{BadgeProps{Icon: "●", Label: "Ready", Tone: ToneSuccess}, "● Ready"},
-		{BadgeProps{Icon: "○"}, "○"},
-		{BadgeProps{Label: "Offline"}, "Offline"},
-		{BadgeProps{}, ""},
+		{components.BadgeProps{Icon: "●", Label: "Ready", Tone: components.ToneSuccess}, "● Ready"},
+		{components.BadgeProps{Icon: "○"}, "○"},
+		{components.BadgeProps{Label: "Offline"}, "Offline"},
+		{components.BadgeProps{}, ""},
 	} {
-		if got := testutils.Render(t, Badge(tc.props), 24, 3); got != tc.want {
+		if got := testutils.Render(t, components.Badge.Props(tc.props), 24, 3); got != tc.want {
 			t.Errorf("rendered %q, want %q", got, tc.want)
 		}
 	}

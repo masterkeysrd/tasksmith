@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -13,29 +13,101 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type tasksBarProps struct {
+type TasksBarStyles struct {
+	Container style.Style
+	Row       style.Style
+	Dot       style.Style
+	Time      style.Style
+	Summary   style.Style
+	Status    style.Style
+	Agent     style.Style
+	AgentName style.Style
+	Label     style.Style
+	Elapsed   style.Style
+	Title     style.Style
+	Activity  style.Style
+}
+
+func NewTasksBarStyles(s *theme.Scheme) TasksBarStyles {
+	c := styles.NewCommon(s)
+	fixed := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpaceNoWrap)
+	agent := fixed.WhiteSpace(style.WhiteSpacePre)
+	summary := c.Primary.
+		Flex(1, 1).
+		MinWidth(style.Cells(0)).
+		WhiteSpace(style.WhiteSpaceNoWrap).
+		Overflow(style.OverflowHidden).
+		TextOverflow(style.TextOverflowEllipsis)
+	dot := fixed.Foreground(s.Color.Icon.Primary)
+	border := style.SingleBorder().
+		Top(false).
+		Bottom(true).
+		Left(false).
+		Right(false).
+		Color(s.Color.Border.Default)
+
+	return TasksBarStyles{
+		Container: c.Column.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			Border(border),
+		Row: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Dot:       dot,
+		Time:      fixed.Foreground(s.Color.Text.Secondary),
+		Summary:   summary,
+		Status:    dot.Margin(0, 0, 0, 2),
+		Agent:     agent,
+		AgentName: agent.Bold(true),
+		Label:     agent.Foreground(s.Color.Text.Primary),
+		Elapsed:   agent.Foreground(s.Color.Text.Secondary),
+		Title: summary.
+			Flex(0, 1).
+			WhiteSpace(style.WhiteSpacePre),
+		Activity: summary.
+			Margin(0, 0, 0, 2).
+			Foreground(s.Color.Text.Secondary),
+	}
+}
+
+// Tasks renders an indicator list of active background tasks and running subagents.
+var Tasks = kx.FC("Tasks", func(_ kx.NoProps) kx.Node {
+	hasActiveSlot := state.UseHasActiveSlot()
+	runningSubs := state.UseRunningSubagents()
+
+	runningTasks := state.UseRunningTasks()
+	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
+		return nil
+	}
+
+	return TasksBar.Props(TasksBarProps{Subagents: runningSubs, Tasks: runningTasks})
+})
+
+type TasksBarProps struct {
 	Subagents []api.Session
 	Tasks     []api.Task
 }
 
-func tasksBar(props tasksBarProps) kitex.Node {
-	return tasksBarFC.Props(props)
-}
+var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
+	sheet := styles.Use(NewTasksBarStyles)
+	scheme := theme.UseTheme()
 
-var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
-	sheet := styles.Use(newTasksStyles)
-
-	_, setTick := kitex.UseState(0)
-	kitex.UseInterval(func() {
+	_, setTick := kx.UseState(0)
+	kx.UseInterval(func() {
 		if len(props.Subagents) > 0 {
 			setTick.Update(func(tick int) int { return tick + 1 })
 		}
 	}, time.Second, len(props.Subagents))
 
-	rows := make([]kitex.Node, 0, len(props.Subagents)+len(props.Tasks))
+	rows := make([]kx.Node, 0, len(props.Subagents)+len(props.Tasks))
 
 	for _, sub := range props.Subagents {
-		agentColor := SubagentColor(sheet.scheme, sub.Config.Agent)
+		agentColor := SubagentColor(scheme, sub.Config.Agent)
 
 		title := strings.TrimSpace(strings.ReplaceAll(sub.Title, "\n", " "))
 		if title == "" {
@@ -52,30 +124,30 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := kitex.Box.Style(
-			sheet.row,
-			kitex.Span.Style(
-				sheet.agent.Foreground(agentColor),
-				kitex.Text("● "),
+		subagentRow := kx.Box.Style(
+			sheet.Row,
+			kx.Span.Style(
+				sheet.Agent.Foreground(agentColor),
+				kx.Text("● "),
 			),
-			kitex.Span.Style(
-				sheet.label,
-				kitex.Text("Agent("),
+			kx.Span.Style(
+				sheet.Label,
+				kx.Text("Agent("),
 			),
-			kitex.Span.Style(
-				sheet.agentName.Foreground(agentColor),
-				kitex.Text(sub.Config.Agent),
+			kx.Span.Style(
+				sheet.AgentName.Foreground(agentColor),
+				kx.Text(sub.Config.Agent),
 			),
-			kitex.Span.Style(
-				sheet.title,
-				kitex.Text(": "+title+")"),
+			kx.Span.Style(
+				sheet.Title,
+				kx.Text(": "+title+")"),
 			),
-			SubagentModelBadge(sheet.scheme, sub),
-			kitex.Span.Style(
-				sheet.activity, kitex.Text(activity)),
-			kitex.Span.Style(
-				sheet.elapsed,
-				kitex.Text(" · "+elapsed),
+			SubagentModelBadge.Props(SubagentModelBadgeProps{Session: sub}),
+			kx.Span.Style(
+				sheet.Activity, kx.Text(activity)),
+			kx.Span.Style(
+				sheet.Elapsed,
+				kx.Text(" · "+elapsed),
 			),
 		)
 		rows = append(rows, subagentRow)
@@ -101,19 +173,19 @@ var tasksBarFC = kitex.FC("TasksBar", func(props tasksBarProps) kitex.Node {
 			summaryText = t.ID
 		}
 
-		rowChildren := []kitex.Node{
-			kitex.Span.Style(sheet.dot, kitex.Text("● ")),
-			kitex.Span.Style(sheet.time, kitex.Text("["+timeStr+"] ")),
-			kitex.Span.Style(sheet.summary, kitex.Text(summaryText)),
-			kitex.Span.Style(sheet.status, kitex.Text(string(t.Status))),
+		rowChildren := []kx.Node{
+			kx.Span.Style(sheet.Dot, kx.Text("● ")),
+			kx.Span.Style(sheet.Time, kx.Text("["+timeStr+"] ")),
+			kx.Span.Style(sheet.Summary, kx.Text(summaryText)),
+			kx.Span.Style(sheet.Status, kx.Text(string(t.Status))),
 		}
 
-		rows = append(rows, kitex.Box.Style(
-			sheet.row, rowChildren...))
+		rows = append(rows, kx.Box.Style(
+			sheet.Row, rowChildren...))
 	}
 
-	return kitex.Box.Style(
-		sheet.container, rows...)
+	return kx.Box.Style(
+		sheet.Container, rows...)
 })
 
 // subagentActivityText describes what a running subagent is doing. The daemon
@@ -144,82 +216,5 @@ func subagentActivityText(sub api.Session) string {
 		return ""
 	default:
 		return string(sub.Status)
-	}
-}
-
-// Tasks renders an indicator list of active background tasks and running subagents.
-var Tasks = kitex.FC("Tasks", func(_ kitex.NoProps) kitex.Node {
-	hasActiveSlot := state.UseHasActiveSlot()
-	runningSubs := state.UseRunningSubagents()
-
-	runningTasks := state.UseRunningTasks()
-	if hasActiveSlot || (len(runningSubs) == 0 && len(runningTasks) == 0) {
-		return nil
-	}
-
-	return tasksBar(tasksBarProps{Subagents: runningSubs, Tasks: runningTasks})
-})
-
-type tasksStyles struct {
-	scheme    *theme.Scheme
-	container style.Style
-	row       style.Style
-	dot       style.Style
-	time      style.Style
-	summary   style.Style
-	status    style.Style
-	agent     style.Style
-	agentName style.Style
-	label     style.Style
-	elapsed   style.Style
-	title     style.Style
-	activity  style.Style
-}
-
-func newTasksStyles(s *theme.Scheme) tasksStyles {
-	c := styles.NewCommon(s)
-	fixed := style.S().
-		Flex(0, 0).
-		WhiteSpace(style.WhiteSpaceNoWrap)
-	agent := fixed.WhiteSpace(style.WhiteSpacePre)
-	summary := c.Primary.
-		Flex(1, 1).
-		MinWidth(style.Cells(0)).
-		WhiteSpace(style.WhiteSpaceNoWrap).
-		Overflow(style.OverflowHidden).
-		TextOverflow(style.TextOverflowEllipsis)
-	dot := fixed.Foreground(s.Color.Icon.Primary)
-	border := style.SingleBorder().
-		Top(false).
-		Bottom(true).
-		Left(false).
-		Right(false).
-		Color(s.Color.Border.Default)
-
-	return tasksStyles{
-		scheme: s,
-		container: c.Column.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			Border(border),
-		row: c.Row.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		dot:       dot,
-		time:      fixed.Foreground(s.Color.Text.Secondary),
-		summary:   summary,
-		status:    dot.Margin(0, 0, 0, 2),
-		agent:     agent,
-		agentName: agent.Bold(true),
-		label:     agent.Foreground(s.Color.Text.Primary),
-		elapsed:   agent.Foreground(s.Color.Text.Secondary),
-		title: summary.
-			Flex(0, 1).
-			WhiteSpace(style.WhiteSpacePre),
-		activity: summary.
-			Margin(0, 0, 0, 2).
-			Foreground(s.Color.Text.Secondary),
 	}
 }

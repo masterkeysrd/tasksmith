@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -373,9 +373,9 @@ func TestUseHeaderData(t *testing.T) {
 	workspace.Update(kites.Bind((*WorkspaceState).SetWarnings, WorkspaceWarnings{}))
 
 	var lastHeader HeaderData
-	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
+	Comp := kx.FC("Comp", func(_ kx.NoProps) kx.Node {
 		lastHeader = UseHeaderData()
-		return kitex.Text("ok")
+		return kx.Text("ok")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)
@@ -553,12 +553,12 @@ func TestUseTranscript(t *testing.T) {
 	transcript := NewTranscript()
 
 	var renderedEpoch int
-	Comp := kitex.FC("Comp", func(_ kitex.NoProps) kitex.Node {
+	Comp := kx.FC("Comp", func(_ kx.NoProps) kx.Node {
 		renderedEpoch = UseTranscript(func(s TranscriptState) int {
 			return s.Epoch
 		})
 
-		return kitex.Text("ok")
+		return kx.Text("ok")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)

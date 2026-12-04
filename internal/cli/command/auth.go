@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -17,25 +17,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
-
-// authPollInterval and authPollTimeout bound how long the /login screen waits
-// for the daemon to report a finished sign-in. They are variables so a test can
-// exercise the whole flow without waiting out a human-sized budget.
-var (
-	authPollInterval = 500 * time.Millisecond
-	authPollTimeout  = 5 * time.Minute
-)
-
-// authLaunchURL is the seam through which the provider login page is opened.
-var authLaunchURL = openMCPAuthURL
-
-// authBackground tracks the goroutines /login actions run on so a test can wait
-// for them before tearing the store down, mirroring mcpBackground.
-var authBackground sync.WaitGroup
-
-func goAuthBackground(fn func()) {
-	authBackground.Go(fn)
-}
 
 func (r *Registry) registerAuthCommands() {
 	r.ctrl.SetProviderAuthLauncher(func(provider string) { EnqueueProviderAuthFor(r.ctrl, provider) })
@@ -96,13 +77,139 @@ func (r *Registry) completeOAuthProviders(
 func EnqueueProviderAuthFor(st *controller.Controller, provider string) {
 	st.Slot.Update(kites.Bind((*uistate.SlotState).Enqueue, uistate.SlotItem{
 		Kind: uistate.SlotKindPicker,
-		Data: func(slotID string) kitex.Node {
-			return providerAuthView.Props(providerAuthViewProps{
-				slotID:   slotID,
-				provider: provider,
+		Data: func(slotID string) kx.Node {
+			return ProviderAuthView.Props(ProviderAuthViewProps{
+				SlotID:   slotID,
+				Provider: provider,
 			})
 		},
 	}))
+}
+
+type ProviderAuthViewProps struct {
+	SlotID    string
+	Provider  string
+	OnSettled func(failed bool, message string)
+	OnCancel  func(inFlight bool)
+}
+
+// ProviderAuthView is the /login screen: the page to open, a way to copy it
+// when no browser appeared, and a field to paste the redirect back when the
+// browser could not reach the daemon's callback listener.
+var ProviderAuthView = kx.FC("ProviderAuthView", func(props ProviderAuthViewProps) kx.Node {
+	st := controller.Use()
+	reported, setReported := kx.UseState(false)
+
+	authStore := kx.UseMemo(newProviderAuthStore)
+	state := kites.Use(authStore, func(s providerAuthState) providerAuthState { return s })
+
+	provider := strings.TrimSpace(props.Provider)
+	if provider == "" {
+		provider = state.provider
+	}
+
+	flowRef := kx.UseRef[*providerAuthFlow](nil)
+	kx.UseEffectCleanup(func() func() {
+		flowRef.Current = startProviderAuthFlow(st, provider, authStore)
+		return flowRef.Current.cancel
+	}, st)
+
+	// A sign-in that finishes while the screen is open reports itself once in
+	// the timeline (or hands off to the hosting pane) so the outcome is
+	// immediately visible and workspace warnings refresh.
+	kx.UseEffect(func() {
+		if !state.settled || reported() {
+			return
+		}
+		setReported(true)
+
+		message := strings.TrimSpace(state.report)
+		if !state.failed {
+			goAuthBackground(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				refreshProviderWorkspaceContext(st, ctx)
+			})
+		}
+
+		if flowRef.Current != nil {
+			flowRef.Current.cancel()
+		}
+
+		if props.OnSettled != nil {
+			props.OnSettled(state.failed, message)
+			return
+		}
+
+		if message != "" {
+			if state.failed {
+				st.AppendError("Auth", message)
+			} else {
+				st.AppendCommandOutput("/login", message)
+			}
+		}
+		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.SlotID))
+	}, st, state.settled, state.report)
+
+	closeView := func() {
+		if flowRef.Current != nil {
+			flowRef.Current.cancel()
+		}
+
+		inFlight := !state.settled && (state.authURL != "" || state.browserOnly)
+		if props.OnCancel != nil {
+			props.OnCancel(inFlight)
+			return
+		}
+
+		if inFlight {
+			st.AppendCommandOutput(
+				"/login",
+				"Left the sign-in screen. The daemon keeps the flow open for five more minutes, "+
+					"so finishing in the browser still signs you in.",
+			)
+		}
+		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.SlotID))
+	}
+
+	title := "Signing in"
+	if provider != "" {
+		title += " to " + provider
+	}
+
+	escLabel := "Close"
+	if props.OnCancel != nil {
+		escLabel = "Back"
+	}
+
+	return uicomponents.OAuthPrompt.Props(uicomponents.OAuthPromptProps{
+		Title:       title + "…",
+		AuthURL:     state.authURL,
+		Status:      state.report,
+		BrowserOnly: state.browserOnly,
+		EscLabel:    escLabel,
+		OnSubmit:    func(callbackURL string) { flowRef.Current.submit(context.Background(), callbackURL) },
+		OnClose:     closeView,
+	})
+})
+
+// authPollInterval and authPollTimeout bound how long the /login screen waits
+// for the daemon to report a finished sign-in. They are variables so a test can
+// exercise the whole flow without waiting out a human-sized budget.
+var (
+	authPollInterval = 500 * time.Millisecond
+	authPollTimeout  = 5 * time.Minute
+)
+
+// authLaunchURL is the seam through which the provider login page is opened.
+var authLaunchURL = openMCPAuthURL
+
+// authBackground tracks the goroutines /login actions run on so a test can wait
+// for them before tearing the store down, mirroring mcpBackground.
+var authBackground sync.WaitGroup
+
+func goAuthBackground(fn func()) {
+	authBackground.Go(fn)
 }
 
 // providerAuthState is the observable state of one provider sign-in.
@@ -452,110 +559,3 @@ func (f *providerAuthFlow) submit(ctx context.Context, callbackURL string) {
 		}
 	})
 }
-
-type providerAuthViewProps struct {
-	slotID    string
-	provider  string
-	onSettled func(failed bool, message string)
-	onCancel  func(inFlight bool)
-}
-
-// providerAuthView is the /login screen: the page to open, a way to copy it
-// when no browser appeared, and a field to paste the redirect back when the
-// browser could not reach the daemon's callback listener.
-var providerAuthView = kitex.FC("ProviderAuthView", func(props providerAuthViewProps) kitex.Node {
-	st := controller.Use()
-	reported, setReported := kitex.UseState(false)
-
-	authStore := kitex.UseMemo(newProviderAuthStore)
-	state := kites.Use(authStore, func(s providerAuthState) providerAuthState { return s })
-
-	provider := strings.TrimSpace(props.provider)
-	if provider == "" {
-		provider = state.provider
-	}
-
-	flowRef := kitex.UseRef[*providerAuthFlow](nil)
-	kitex.UseEffectCleanup(func() func() {
-		flowRef.Current = startProviderAuthFlow(st, provider, authStore)
-		return flowRef.Current.cancel
-	}, st)
-
-	// A sign-in that finishes while the screen is open reports itself once in
-	// the timeline (or hands off to the hosting pane) so the outcome is
-	// immediately visible and workspace warnings refresh.
-	kitex.UseEffect(func() {
-		if !state.settled || reported() {
-			return
-		}
-		setReported(true)
-
-		message := strings.TrimSpace(state.report)
-		if !state.failed {
-			goAuthBackground(func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				refreshProviderWorkspaceContext(st, ctx)
-			})
-		}
-
-		if flowRef.Current != nil {
-			flowRef.Current.cancel()
-		}
-
-		if props.onSettled != nil {
-			props.onSettled(state.failed, message)
-			return
-		}
-
-		if message != "" {
-			if state.failed {
-				st.AppendError("Auth", message)
-			} else {
-				st.AppendCommandOutput("/login", message)
-			}
-		}
-		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.slotID))
-	}, st, state.settled, state.report)
-
-	closeView := func() {
-		if flowRef.Current != nil {
-			flowRef.Current.cancel()
-		}
-
-		inFlight := !state.settled && (state.authURL != "" || state.browserOnly)
-		if props.onCancel != nil {
-			props.onCancel(inFlight)
-			return
-		}
-
-		if inFlight {
-			st.AppendCommandOutput(
-				"/login",
-				"Left the sign-in screen. The daemon keeps the flow open for five more minutes, "+
-					"so finishing in the browser still signs you in.",
-			)
-		}
-		st.Slot.Update(kites.Bind((*uistate.SlotState).Remove, props.slotID))
-	}
-
-	title := "Signing in"
-	if provider != "" {
-		title += " to " + provider
-	}
-
-	escLabel := "Close"
-	if props.onCancel != nil {
-		escLabel = "Back"
-	}
-
-	return uicomponents.OAuthPrompt(uicomponents.OAuthPromptProps{
-		Title:       title + "…",
-		AuthURL:     state.authURL,
-		Status:      state.report,
-		BrowserOnly: state.browserOnly,
-		EscLabel:    escLabel,
-		OnSubmit:    func(callbackURL string) { flowRef.Current.submit(context.Background(), callbackURL) },
-		OnClose:     closeView,
-	})
-})

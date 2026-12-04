@@ -116,7 +116,7 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))
 	}
 
-	root := App(AppProps{Controller: st, StatusLine: sl})
+	root := App.Props(AppProps{Controller: st, StatusLine: sl})
 	if err := trail.Run(ctx, root, trailOpts...); err != nil && !errors.Is(err, context.Canceled) {
 		return RunResult{}, err
 	}

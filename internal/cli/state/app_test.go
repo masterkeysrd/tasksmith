@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
@@ -202,12 +202,12 @@ func TestStoreAppDefaultAgent(t *testing.T) {
 func TestUseHintMountUnmount(t *testing.T) {
 	app := NewApp()
 
-	Child := kitex.FC("Child", func(_ kitex.NoProps) kitex.Node {
+	Child := kx.FC("Child", func(_ kx.NoProps) kx.Node {
 		UseHint("child hint")
-		return kitex.Text("child")
+		return kx.Text("child")
 	})
 
-	Parent := kitex.FC("Parent", func(_ kitex.NoProps) kitex.Node {
+	Parent := kx.FC("Parent", func(_ kx.NoProps) kx.Node {
 		ctrlC := UseApp(func(s AppState) bool {
 			return s.CtrlCPending
 		})
@@ -215,7 +215,7 @@ func TestUseHintMountUnmount(t *testing.T) {
 			return Child()
 		}
 
-		return kitex.Text("no child")
+		return kx.Text("no child")
 	})
 
 	env := testutils.NewEnv(t, 80, 24)

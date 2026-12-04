@@ -24,7 +24,7 @@ func TestPlanReviewPromptRenderAndApprove(t *testing.T) {
 	st := testStore(t)
 
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec
@@ -78,7 +78,7 @@ func TestPlanReviewPromptViewerToggleScrollAndReturn(t *testing.T) {
 	}
 	req.Content = strings.Join(lines, "\n") + "\n"
 
-	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
 		Request: req,
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			submitted = true
@@ -157,7 +157,7 @@ func TestPlanReviewPromptNumberShortcutsAndFeedback(t *testing.T) {
 	st := testStore(t)
 
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec
@@ -181,7 +181,7 @@ func TestPlanReviewPromptEscCancels(t *testing.T) {
 	st := testStore(t)
 
 	var got api.PlanReviewDecision
-	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt(PlanReviewPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
 		Request: samplePlanReviewRequest(),
 		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
 			got = dec

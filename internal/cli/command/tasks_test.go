@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -20,7 +20,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderNode(t *testing.T, st *controller.Controller, node kitex.Node) string {
+func renderNode(t *testing.T, st *controller.Controller, node kx.Node) string {
 	t.Helper()
 	return testutils.Render(t, controller.Provider(st, node), 100, 24)
 }
@@ -29,7 +29,7 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 	st := testStore(t)
 
 	// 1. When no tasks at all
-	got := renderNode(t, st, TasksBrowser("slot-1"))
+	got := renderNode(t, st, TasksBrowser.Props(SlotProps{SlotID: "slot-1"}))
 	if !strings.Contains(got, "Background Tasks") || !strings.Contains(got, "No background tasks.") {
 		t.Fatalf("expected empty background tasks message, got %q", got)
 	}
@@ -43,7 +43,7 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 		FinishedAt: time.Now(),
 	}))
 
-	got = renderNode(t, st, TasksBrowser("slot-1"))
+	got = renderNode(t, st, TasksBrowser.Props(SlotProps{SlotID: "slot-1"}))
 	if !strings.Contains(got, "No running background tasks.") {
 		t.Fatalf("expected 'No running background tasks.' message, got %q", got)
 	}
@@ -57,7 +57,7 @@ func TestTasksBrowserEmptyAndToggle(t *testing.T) {
 		StartedAt: time.Now(),
 	}))
 
-	got = renderNode(t, st, TasksBrowser("slot-1"))
+	got = renderNode(t, st, TasksBrowser.Props(SlotProps{SlotID: "slot-1"}))
 	if !strings.Contains(got, "Dev Server") || !strings.Contains(got, "go run main.go") {
 		t.Fatalf("expected running task in picker, got %q", got)
 	}
@@ -81,11 +81,9 @@ func TestTasksBrowserKillCompletedTaskNotice(t *testing.T) {
 	}))
 
 	b := mock.New(100, 24)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return TasksBrowser("slot-1")
-	})
+	app := TasksBrowser.Props(SlotProps{SlotID: "slot-1"})
 
-	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
+	inst, err := trail.New(controller.Provider(st, app), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -146,7 +144,8 @@ func TestTaskOutputViewerKillCompletedNotice(t *testing.T) {
 		FinishedAt: time.Now(),
 	}
 
-	inst := testutils.NewApp(t, controller.Provider(st, taskOutputViewer.Props(taskOutputProps{task: task})), 100, 24)
+	viewer := TaskOutputViewer.Props(TaskOutputViewerProps{Task: task})
+	inst := testutils.NewApp(t, controller.Provider(st, viewer), 100, 24)
 	b := inst.Backend
 
 	out := testutils.SurfaceTextKeepBlanks(b)
@@ -196,7 +195,7 @@ func TestTaskOutputViewerEmptyStream(t *testing.T) {
 	t.Cleanup(st.Close)
 	st.SetClient(c)
 	st.SetSession(&api.Session{ID: "session"})
-	viewer := taskOutputViewer.Props(taskOutputProps{task: api.Task{ID: "empty"}})
+	viewer := TaskOutputViewer.Props(TaskOutputViewerProps{Task: api.Task{ID: "empty"}})
 	app := testutils.NewApp(t, controller.Provider(st, viewer), 100, 24)
 
 	if out := app.Text(); !strings.Contains(out, "Waiting for output...") {
@@ -219,7 +218,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	}
 	st.Session.Update(kites.Bind((*uistate.SessionState).UpsertTask, task))
 
-	inst := testutils.NewApp(t, controller.Provider(st, TasksBrowser("slot-1")), 100, 24)
+	inst := testutils.NewApp(t, controller.Provider(st, TasksBrowser.Props(SlotProps{SlotID: "slot-1"})), 100, 24)
 	b := inst.Backend
 
 	press := func(k key.Key) string {
@@ -238,7 +237,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 	// Press enter to view output
 	out = press(key.Key{Code: key.KeyEnter})
 	if !strings.Contains(out, "Build Job (running):") {
-		t.Fatalf("expected taskOutputViewer to open: %s", out)
+		t.Fatalf("expected TaskOutputViewer to open: %s", out)
 	}
 
 	// Task completes in the background (visibleTasks becomes empty since showAll is false)
@@ -249,7 +248,7 @@ func TestTasksBrowserViewerStaysOpenWhenTaskCompletes(t *testing.T) {
 
 	out = testutils.SurfaceTextKeepBlanks(b)
 	if !strings.Contains(out, "Build Job (completed):") {
-		t.Fatalf("expected taskOutputViewer to stay open when task finishes: %s", out)
+		t.Fatalf("expected TaskOutputViewer to stay open when task finishes: %s", out)
 	}
 
 	if strings.Contains(out, "No running background tasks.") {

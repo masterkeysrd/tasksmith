@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -174,7 +174,7 @@ func TestUsageTabBar(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(controller.Provider(st, usageBrowser.Props(usageBrowserProps{tab: usageTabWorkspace})))
+	env.Render(controller.Provider(st, UsageBrowser.Props(UsageBrowserProps{Tab: usageTabWorkspace})))
 
 	if got := env.KeyPress("g"); !strings.Contains(got, "group: provider") {
 		t.Fatalf("g did not cycle the group:\n%s", got)
@@ -482,7 +482,7 @@ func TestUsageBrowserKeepsDataWhileRangeLoads(t *testing.T) {
 
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	view := usageBrowser.Props(usageBrowserProps{slotID: "usage", tab: usageTabGlobal})
+	view := UsageBrowser.Props(UsageBrowserProps{SlotID: "usage", Tab: usageTabGlobal})
 	app := testutils.NewApp(t, controller.Provider(st, view), 100, 30)
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "1 LLM call") })
 	app.Press(key.Key{Code: 't', Text: "t"})
@@ -506,7 +506,7 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 	out := env.Render(
 		controller.Provider(
 			st,
-			usageBrowser.Props(usageBrowserProps{slotID: "slot-usage-quotas", tab: usageTabQuotas}),
+			UsageBrowser.Props(UsageBrowserProps{SlotID: "slot-usage-quotas", Tab: usageTabQuotas}),
 		),
 	)
 	if !strings.Contains(out, "[4 Quotas]") {
@@ -539,9 +539,9 @@ func TestUsageBrowserQuotasRenderAndModelsToggle(t *testing.T) {
 		}},
 	}, nil, "antigravity/gemini-4-neon", now, quotaOptions{Width: 96})
 
-	rendered := testutils.Render(t, controller.Provider(st, reportPanel.Props(reportPanelProps{
-		Title: "Usage", Tabs: []uicomponents.Tab{{Label: "Quotas", Content: func() kitex.Node {
-			return reportBody.Props(reportBodyProps{Lines: lines})
+	rendered := testutils.Render(t, controller.Provider(st, ReportPanel.Props(ReportPanelProps{
+		Title: "Usage", Tabs: []uicomponents.Tab{{Label: "Quotas", Content: func() kx.Node {
+			return ReportBody.Props(ReportBodyProps{Lines: lines})
 		}}},
 	})), 96, 20)
 	for _, want := range []string{

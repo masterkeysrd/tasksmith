@@ -248,7 +248,7 @@ func TestSandboxBrowserViewUnavailable(t *testing.T) {
 	f.setResponse(resp)
 
 	env := testutils.NewEnv(t, 100, 30)
-	env.Render(controller.Provider(st, SandboxBrowser("slot-sandbox-ua")))
+	env.Render(controller.Provider(st, SandboxBrowser.Props(SlotProps{SlotID: "slot-sandbox-ua"})))
 
 	text, ok := waitForRender(t, env.Environment, "bubblewrap unavailable")
 	if !ok {

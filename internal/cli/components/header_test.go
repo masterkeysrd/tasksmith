@@ -56,7 +56,7 @@ func TestHeaderRender(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{
+	text := env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "0.1.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -99,7 +99,7 @@ func TestHeaderWorkspaceLine(t *testing.T) {
 				SandboxMode: tt.mode,
 			}
 
-			out := testutils.Render(t, controller.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
+			out := testutils.Render(t, controller.Provider(st, Header.Props(HeaderProps{HeaderData: data})), 80, 12)
 			if !strings.HasSuffix(strings.TrimSpace(out), tt.want) {
 				t.Errorf("expected workspace line ending in %q, got:\n%s", tt.want, out)
 			}
@@ -112,7 +112,7 @@ func TestHeaderRestricted(t *testing.T) {
 
 	data := state.HeaderData{Workspace: "repo", SandboxMode: api.SandboxNative, IsRestricted: true}
 
-	out := testutils.Render(t, controller.Provider(st, Header(HeaderProps{HeaderData: data})), 80, 12)
+	out := testutils.Render(t, controller.Provider(st, Header.Props(HeaderProps{HeaderData: data})), 80, 12)
 	if !strings.Contains(out, "native sandbox · restricted (read-only)") {
 		t.Fatal(out)
 	}
@@ -125,7 +125,7 @@ func TestHeaderResolvedProvider(t *testing.T) {
 
 	out := testutils.Render(
 		t,
-		controller.Provider(st, Header(HeaderProps{HeaderData: st.CurrentHeaderData()})),
+		controller.Provider(st, Header.Props(HeaderProps{HeaderData: st.CurrentHeaderData()})),
 		80,
 		12,
 	)
@@ -138,7 +138,7 @@ func TestHeaderDefaults(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{
+	text := env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Workspace: "/work"})))
 
 	for _, want := range []string{
@@ -159,7 +159,7 @@ func TestHeaderWithWarnings(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{
+	text := env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "0.2.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -228,7 +228,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 80, 24)
-	text := env.Render(controller.Provider(st, Header(HeaderProps{
+	text := env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -243,7 +243,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Fatal("expected rendered surface")
 	}
 
-	env.Render(controller.Provider(st, Header(HeaderProps{
+	env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:     "0.3.0",
 		Model:       "Claude 3.7 Sonnet",
 		Thinking:    "high",
@@ -255,7 +255,7 @@ func TestHeaderSandboxModeSuffix(t *testing.T) {
 		t.Errorf("expected workspace line with local sandbox suffix, got:\n%s", text)
 	}
 
-	env.Render(controller.Provider(st, Header(HeaderProps{
+	env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "0.3.0",
 		Model:     "Claude 3.7 Sonnet",
 		Thinking:  "high",
@@ -290,7 +290,7 @@ func testHeaderThemeSwitching(t *testing.T, st *controller.Controller) {
 	_ = theme.Set("dark")
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(controller.Provider(st, Header(HeaderProps{
+	env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",
@@ -378,7 +378,7 @@ func TestHeaderCustomRegisteredTheme(t *testing.T) {
 	}
 
 	env := testutils.NewEnv(t, 80, 24)
-	env.Render(controller.Provider(st, Header(HeaderProps{
+	env.Render(controller.Provider(st, Header.Props(HeaderProps{
 		Version:   "1.0.0",
 		Model:     "default",
 		Thinking:  "auto",

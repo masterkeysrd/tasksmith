@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -86,14 +86,14 @@ func (s *Controller) Close() {
 	s.SetSubagentOpener(nil)
 }
 
-var controllerContext = kitex.CreateContext[*Controller](nil)
+var controllerContext = kx.CreateContext[*Controller](nil)
 
-func Provider(s *Controller, children ...kitex.Node) kitex.Node {
+func Provider(s *Controller, children ...kx.Node) kx.Node {
 	if s == nil {
 		panic("controller.Provider requires a non-nil *controller.Controller")
 	}
 
-	var node kitex.Node = controllerContext.Provider(s, children...)
+	var node kx.Node = controllerContext.Provider(s, children...)
 	node = uistate.TranscriptCtx.Provider(s.Transcript, node)
 	node = uistate.SlotCtx.Provider(s.Slot, node)
 	node = uistate.SessionCtx.Provider(s.Session, node)
@@ -104,7 +104,7 @@ func Provider(s *Controller, children ...kitex.Node) kitex.Node {
 }
 
 func Use() *Controller {
-	if s := kitex.UseContext(controllerContext); s != nil {
+	if s := kx.UseContext(controllerContext); s != nil {
 		return s
 	}
 

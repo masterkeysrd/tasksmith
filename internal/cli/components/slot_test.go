@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -49,19 +49,19 @@ func TestSlotCrashRecovery(t *testing.T) {
 	for _, action := range []string{"retry", "close"} {
 		t.Run(action, func(t *testing.T) {
 			recovered := false
-			view := kitex.FC("UnstableView", func(_ string) kitex.Node {
+			view := kx.FC("UnstableView", func(_ string) kx.Node {
 				if !recovered {
 					panic("view unavailable")
 				}
 
-				return kitex.Text("Recovered view")
+				return kx.Text("Recovered view")
 			})
 
 			st := testStore(t)
 			st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 				ID:   "unstable",
 				Kind: state.SlotKindPicker,
-				Data: SlotComponent(func(id string) kitex.Node { return view.Props(id) }),
+				Data: SlotComponent(func(id string) kx.Node { return view.Props(id) }),
 			}))
 
 			env := testutils.NewEnv(t, 80, 24)

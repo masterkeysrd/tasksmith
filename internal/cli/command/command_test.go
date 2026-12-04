@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -684,7 +684,7 @@ func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 func listingBrowser[T any](
 	t *testing.T,
 	kind string,
-	node kitex.Node,
+	node kx.Node,
 	invalidate func(*wind.Client, *client.Client),
 ) (*controller.Controller, *testutils.App, func([]T)) {
 	t.Helper()
@@ -705,12 +705,12 @@ func listingBrowser[T any](
 	st := browserStore(t, rt)
 
 	var cache *wind.Client
-	view := kitex.FC("ListingBrowser", func(kitex.NoProps) kitex.Node {
+	var ListingBrowser = kx.FC("ListingBrowser", func(kx.NoProps) kx.Node {
 		cache = queries.UseCache()
 
 		return node
 	})
-	app := testutils.NewApp(t, controller.Provider(st, view()), 100, 30)
+	app := testutils.NewApp(t, controller.Provider(st, ListingBrowser()), 100, 30)
 
 	return st, app, func(items []T) {
 		t.Helper()
@@ -742,7 +742,7 @@ func browserStore(t *testing.T, rt roundTripperFunc) *controller.Controller {
 func TestWorkspaceBrowserReload(t *testing.T) {
 	for _, tc := range []struct {
 		kind    string
-		browser func(string) kitex.Node
+		browser kx.Component[SlotProps]
 	}{
 		{"rules", RulesBrowser},
 		{"tools", ToolsBrowser},
@@ -770,7 +770,7 @@ func TestWorkspaceBrowserReload(t *testing.T) {
 			})
 			st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetDefaultAgent, "main"))
 
-			app := testutils.NewApp(t, controller.Provider(st, tc.browser(tc.kind)), 110, 30)
+			app := testutils.NewApp(t, controller.Provider(st, tc.browser.Props(SlotProps{SlotID: tc.kind})), 110, 30)
 			if tc.kind == "tools" {
 				app.WaitFor(func(out string) bool { return strings.Contains(out, "original-main") })
 				st.Session.Update(kites.Bind((*state.SessionState).SetAgent, "reviewer"))
@@ -791,7 +791,7 @@ func TestWorkspaceBrowserReload(t *testing.T) {
 func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 	for _, tc := range []struct {
 		kind    string
-		browser func(string) kitex.Node
+		browser kx.Component[SlotProps]
 	}{
 		{"rules", RulesBrowser},
 		{"tools", ToolsBrowser},
@@ -818,18 +818,18 @@ func TestWorkspaceBrowserReopenAfterError(t *testing.T) {
 			})
 
 			var setOpen func(bool)
-			host := kitex.FC("ReopenHost", func(kitex.NoProps) kitex.Node {
-				open, updateOpen := kitex.UseState(true)
+			var ReopenHost = kx.FC("ReopenHost", func(kx.NoProps) kx.Node {
+				open, updateOpen := kx.UseState(true)
 				setOpen = updateOpen
 
 				if !open() {
-					return kitex.Text("closed")
+					return kx.Text("closed")
 				}
 
-				return tc.browser(tc.kind)
+				return tc.browser.Props(SlotProps{SlotID: tc.kind})
 			})
 
-			app := testutils.NewApp(t, controller.Provider(st, host()), 110, 30)
+			app := testutils.NewApp(t, controller.Provider(st, ReopenHost()), 110, 30)
 			app.WaitFor(func(string) bool {
 				items := st.Transcript.Get().Items
 				return len(items) == 1
@@ -1158,14 +1158,12 @@ func TestSessionBrowserRenderAndForkKeybinding(t *testing.T) {
 	uiStore.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		ID:   "slot-sessions",
 		Kind: state.SlotKindPicker,
-		Data: SessionBrowser,
+		Data: slotView(SessionBrowser),
 	}))
 
-	view := kitex.FC("SessionBrowserTestApp", func(_ kitex.NoProps) kitex.Node {
-		return SessionBrowser("slot-sessions")
-	})
+	view := SessionBrowser.Props(SlotProps{SlotID: "slot-sessions"})
 	app := testutils.StartApp(t,
-		controller.Provider(uiStore, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view())),
+		controller.Provider(uiStore, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, view)),
 		100, 20,
 	)
 	t.Cleanup(app.Stop)

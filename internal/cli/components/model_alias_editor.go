@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -16,26 +16,32 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// StandardModelAlias is one built-in alias tier the editor always renders.
-type StandardModelAlias struct {
-	Name string
-	Role string
+type ModelAliasEditorStyles struct {
+	styles.Common
+	ChecklistRow, Gutter, Name, State, Warning, Input style.Style
 }
 
-// StandardModelAliases are the built-in tiers listed in display order.
-var StandardModelAliases = []StandardModelAlias{
-	{"default", "Primary session & main agent model"},
-	{"fast", "Fast subagents: explore, title-generator"},
-	{"balanced", "General coding & subagent tier"},
-	{"smart", "Stronger reasoning, review & planning"},
-	{"flagship", "Frontier reasoning ceiling"},
-}
+func NewModelAliasEditorStyles(s *theme.Scheme) ModelAliasEditorStyles {
+	c := styles.NewCommon(s)
 
-var customAliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-
-// IsStandardModelAlias reports whether alias names one built-in tier.
-func IsStandardModelAlias(alias string) bool {
-	return slices.ContainsFunc(StandardModelAliases, func(s StandardModelAlias) bool { return s.Name == alias })
+	return ModelAliasEditorStyles{
+		Common: c,
+		Input:  style.S().Flex(1),
+		ChecklistRow: c.Row.Width(style.Percent(100)).
+			Overflow(style.OverflowHidden),
+		Gutter: c.Muted.WhiteSpace(style.WhiteSpacePre).
+			Flex(0, 0),
+		Name: c.Primary.WhiteSpace(style.WhiteSpacePre).
+			Flex(1, 1).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Warning: c.Warning.Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre).
+			Overflow(style.OverflowHidden),
+		State: c.Muted.Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre).
+			Overflow(style.OverflowHidden),
+	}
 }
 
 // ModelAliasEditorProps describes the target model whose aliases are edited.
@@ -65,68 +71,16 @@ type ModelAliasEditorProps struct {
 	OnCancel     func()
 }
 
-// aliasEditorRow is one staged checklist row.
-type aliasEditorRow struct {
-	alias   string // bare alias, no "@"
-	role    string // standard-alias role text shown beside the name
-	state   string // live assignment state text
-	warn    bool   // state renders as a warning
-	checked bool   // staged: alias will be owned by this model after save
-}
-
-// aliasEditorStaged holds the user's toggles before save. A present alias
-// overrides the live ownership with the staged checkbox; addedNames are
-// freshly typed custom aliases that have no live owner yet.
-type aliasEditorStaged struct {
-	toggles   map[string]bool
-	added     []string
-	inputOpen bool
-	inputVal  string
-	notice    string
-}
-
-type modelAliasEditorStyles struct {
-	styles.Common
-	row, gutter, name, state, warning, input style.Style
-}
-
-func newModelAliasEditorStyles(s *theme.Scheme) modelAliasEditorStyles {
-	c := styles.NewCommon(s)
-
-	return modelAliasEditorStyles{
-		Common: c,
-		input:  style.S().Flex(1),
-		row: c.Row.Width(style.Percent(100)).
-			Overflow(style.OverflowHidden),
-		gutter: c.Muted.WhiteSpace(style.WhiteSpacePre).
-			Flex(0, 0),
-		name: c.Primary.WhiteSpace(style.WhiteSpacePre).
-			Flex(1, 1).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		warning: c.Warning.Flex(0, 0).
-			WhiteSpace(style.WhiteSpacePre).
-			Overflow(style.OverflowHidden),
-		state: c.Muted.Flex(0, 0).
-			WhiteSpace(style.WhiteSpacePre).
-			Overflow(style.OverflowHidden),
-	}
-}
-
 // ModelAliasEditor renders the inline alias checklist card shared by /model
 // and /providers. Space toggles a row, n adds a custom alias, Enter saves the
 // staged set to the owning manifest, Esc cancels.
-func ModelAliasEditor(props ModelAliasEditorProps) kitex.Node {
-	return modelAliasEditorFC.Props(props)
-}
-
-var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEditorProps) kitex.Node {
-	sheet := styles.Use(newModelAliasEditorStyles)
-	staged, setStaged := kitex.UseStateFunc(func() aliasEditorStaged {
+var ModelAliasEditor = kx.FC("ModelAliasEditor", func(props ModelAliasEditorProps) kx.Node {
+	sheet := styles.Use(NewModelAliasEditorStyles)
+	staged, setStaged := kx.UseStateFunc(func() aliasEditorStaged {
 		return aliasEditorStaged{toggles: map[string]bool{}}
 	})
-	cursor, setCursor := kitex.UseState(0)
-	inputRef := kitex.UseRef[dom.Element](nil)
+	cursor, setCursor := kx.UseState(0)
+	inputRef := kx.UseRef[dom.Element](nil)
 
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: staged().inputOpen})
 
@@ -416,45 +370,48 @@ var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEdito
 		tone = uicomponents.ToneAccent
 	}
 
-	return uicomponents.Panel(uicomponents.PanelProps{
-		Header: kitex.Box.Style(
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
+		Header: kx.Box.Style(
 			sheet.Row.Gap(0, 1),
-			kitex.Span.Style(
+			kx.Span.Style(
 				sheet.Title,
-				kitex.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
+				kx.Text("Model aliases · "+props.Provider+"/"+props.ModelName),
 			),
-			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + props.Scope + "]", Tone: tone}),
+			uicomponents.Badge.Props(uicomponents.BadgeProps{Label: "[" + props.Scope + "]", Tone: tone}),
 		),
 		Error:    props.ErrorMessage,
 		Notice:   staged().notice,
 		Bindings: bindings,
 	},
-		uicomponents.KVList(uicomponents.KVListProps{Items: []uicomponents.KVItem{
+		uicomponents.KVList.Props(uicomponents.KVListProps{Items: []uicomponents.KVItem{
 			{Label: "Manifest", Value: props.ManifestPath, Tone: uicomponents.ToneMuted, OmitEmpty: true},
 		}}),
-		kitex.If(props.Loading, func() kitex.Node {
-			return kitex.Span.Style(sheet.Muted, kitex.Text("Loading alias assignments…"))
+		kx.If(props.Loading, func() kx.Node {
+			return kx.Span.Style(sheet.Muted, kx.Text("Loading alias assignments…"))
 		}),
-		kitex.If(!props.Loading, func() kitex.Node {
-			return kitex.Fragment(
-				aliasChecklistSection(sheet, "Standard aliases", rows[:len(StandardModelAliases)], cur),
-				aliasChecklistSection(
-					sheet,
-					"Custom aliases",
-					rows[len(StandardModelAliases):],
-					cur-len(StandardModelAliases),
-				),
-				kitex.If(staged().inputOpen, func() kitex.Node {
-					return kitex.Box.Style(
+		kx.If(!props.Loading, func() kx.Node {
+			return kx.Fragment(
+				AliasChecklistSection.Props(AliasChecklistSectionProps{
+					Title:  "Standard aliases",
+					Rows:   rows[:len(StandardModelAliases)],
+					Cursor: cur,
+				}),
+				AliasChecklistSection.Props(AliasChecklistSectionProps{
+					Title:  "Custom aliases",
+					Rows:   rows[len(StandardModelAliases):],
+					Cursor: cur - len(StandardModelAliases),
+				}),
+				kx.If(staged().inputOpen, func() kx.Node {
+					return kx.Box.Style(
 						sheet.Row,
-						kitex.Span.Style(
+						kx.Span.Style(
 							sheet.Title.WhiteSpace(style.WhiteSpacePre),
-							kitex.Text("  @"),
+							kx.Text("  @"),
 						),
-						kitex.Input(kitex.InputProps{
+						kx.Input(kx.InputProps{
 							Ref:   inputRef,
 							Value: staged().inputVal,
-							Style: sheet.input,
+							Style: sheet.Input,
 							OnValueChange: func(val string) {
 								next := staged()
 								next.inputVal = val
@@ -465,16 +422,24 @@ var modelAliasEditorFC = kitex.FC("ModelAliasEditor", func(props ModelAliasEdito
 				}),
 			)
 		}),
-		kitex.If(props.Saving, func() kitex.Node {
-			return kitex.Span.Style(sheet.Muted, kitex.Text("Saving…"))
+		kx.If(props.Saving, func() kx.Node {
+			return kx.Span.Style(sheet.Muted, kx.Text("Saving…"))
 		}),
 	)
 })
 
-func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasEditorRow, cursor int) kitex.Node {
-	return kitex.Box.Style(s.Column.MarginTop(1),
-		kitex.Span.Style(s.Subtitle, kitex.Text(title)),
-		kitex.Map(rows, func(row aliasEditorRow, i int) kitex.Node {
+type AliasChecklistSectionProps struct {
+	Title  string
+	Rows   []aliasEditorRow
+	Cursor int
+}
+
+var AliasChecklistSection = kx.FC("AliasChecklistSection", func(props AliasChecklistSectionProps) kx.Node {
+	s := styles.Use(NewModelAliasEditorStyles)
+
+	return kx.Box.Style(s.Column.MarginTop(1),
+		kx.Span.Style(s.Subtitle, kx.Text(props.Title)),
+		kx.Map(props.Rows, func(row aliasEditorRow, i int) kx.Node {
 			mark := "[ ]"
 			if row.checked {
 				mark = "[x]"
@@ -486,24 +451,66 @@ func aliasChecklistSection(s modelAliasEditorStyles, title string, rows []aliasE
 			}
 
 			gutter := "  "
-			if i == cursor {
+			if i == props.Cursor {
 				gutter = "▸ "
 			}
 
-			state := s.state
+			state := s.State
 			if row.warn {
-				state = s.warning
+				state = s.Warning
 			}
 
-			return kitex.Box.Style(s.row,
-				kitex.Span.Style(s.gutter, kitex.Text(gutter)),
-				kitex.Span.Style(s.name.Bold(i == cursor), kitex.Text(label)),
-				kitex.Span.Style(s.gutter, kitex.Text("  ")),
-				kitex.Span.Style(state, kitex.Text(row.state)),
+			return kx.Box.Style(s.ChecklistRow,
+				kx.Span.Style(s.Gutter, kx.Text(gutter)),
+				kx.Span.Style(s.Name.Bold(i == props.Cursor), kx.Text(label)),
+				kx.Span.Style(s.Gutter, kx.Text("  ")),
+				kx.Span.Style(state, kx.Text(row.state)),
 			)
 		}),
-		kitex.If(len(rows) == 0, func() kitex.Node {
-			return kitex.Span.Style(s.Muted, kitex.Text("  none"))
+		kx.If(len(props.Rows) == 0, func() kx.Node {
+			return kx.Span.Style(s.Muted, kx.Text("  none"))
 		}),
 	)
+})
+
+// StandardModelAlias is one built-in alias tier the editor always renders.
+type StandardModelAlias struct {
+	Name string
+	Role string
+}
+
+// StandardModelAliases are the built-in tiers listed in display order.
+var StandardModelAliases = []StandardModelAlias{
+	{"default", "Primary session & main agent model"},
+	{"fast", "Fast subagents: explore, title-generator"},
+	{"balanced", "General coding & subagent tier"},
+	{"smart", "Stronger reasoning, review & planning"},
+	{"flagship", "Frontier reasoning ceiling"},
+}
+
+var customAliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// IsStandardModelAlias reports whether alias names one built-in tier.
+func IsStandardModelAlias(alias string) bool {
+	return slices.ContainsFunc(StandardModelAliases, func(s StandardModelAlias) bool { return s.Name == alias })
+}
+
+// aliasEditorRow is one staged checklist row.
+type aliasEditorRow struct {
+	alias   string // bare alias, no "@"
+	role    string // standard-alias role text shown beside the name
+	state   string // live assignment state text
+	warn    bool   // state renders as a warning
+	checked bool   // staged: alias will be owned by this model after save
+}
+
+// aliasEditorStaged holds the user's toggles before save. A present alias
+// overrides the live ownership with the staged checkbox; addedNames are
+// freshly typed custom aliases that have no live owner yet.
+type aliasEditorStaged struct {
+	toggles   map[string]bool
+	added     []string
+	inputOpen bool
+	inputVal  string
+	notice    string
 }

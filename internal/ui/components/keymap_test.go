@@ -1,11 +1,12 @@
-package components
+package components_test
 
 import (
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestUseKeyMap(t *testing.T) {
@@ -21,7 +22,7 @@ func TestUseKeyMap(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := ""
 			record := func(s string) func() { return func() { calls += s } }
-			actions := []KeyAction{
+			actions := []components.KeyAction{
 				{Keys: []string{"esc", "escape"}, Hint: "esc", Label: "Return", OnPress: record("e")},
 				{Keys: []string{"a"}, Label: "Accept", OnPress: record("a")},
 				{Keys: []string{"a"}, OnPress: record("duplicate")},
@@ -32,18 +33,18 @@ func TestUseKeyMap(t *testing.T) {
 				{Label: "no hint"},
 			}
 
-			probe := kitex.FC("KeyMapProbe", func(_ kitex.NoProps) kitex.Node {
-				bindings := UseKeyMap(actions, tc.active)
+			KeyMapProbe := kx.FC("KeyMapProbe", func(_ kx.NoProps) kx.Node {
+				bindings := components.UseKeyMap(actions, tc.active)
 				if !tc.active && bindings != nil {
 					t.Errorf("inactive bindings = %#v, want nil", bindings)
 				}
 
-				return KeyboardHint(KeyboardHintProps{Bindings: bindings})
+				return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: bindings})
 			})
-			if got := testutils.Render(t, probe(), 100, 10); got != tc.wantHints {
+			if got := testutils.Render(t, KeyMapProbe(), 100, 10); got != tc.wantHints {
 				t.Fatalf("got hints %q, want %q", got, tc.wantHints)
 			}
-			app := testutils.NewApp(t, probe(), 100, 10)
+			app := testutils.NewApp(t, KeyMapProbe(), 100, 10)
 			app.Press(key.Key{Code: key.KeyEscape})
 			app.Type("adh?z")
 

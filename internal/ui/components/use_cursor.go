@@ -2,7 +2,7 @@ package components
 
 import (
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 )
 
 // Cursor holds the clamped index and movement helpers returned by [UseCursor].
@@ -47,7 +47,7 @@ func StepCursor(cur, count int, k event.KeyEvent) (next int, handled bool) {
 
 // UseCursor manages a bounded list cursor inside a kitex/trail component.
 func UseCursor(count, initial int) Cursor {
-	raw, setRaw := kitex.UseState(initial)
+	raw, setRaw := kx.UseState(initial)
 	idx := ClampCursor(raw(), count)
 
 	set := func(i int) {

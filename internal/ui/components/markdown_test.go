@@ -1,4 +1,4 @@
-package components
+package components_test
 
 import (
 	"strings"
@@ -6,11 +6,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/element"
-	"github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/testenv"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestMarkdownRenderMath(t *testing.T) {
@@ -35,7 +33,12 @@ func TestMarkdownRenderMath(t *testing.T) {
 		"```\n$\\rightarrow$\n```":               `$\rightarrow$`,
 	} {
 		out := testutils.TrimmedLinesText(
-			testutils.Render(t, Markdown(MarkdownProps{Source: source, PlainCodeBlocks: true}), 80, 12),
+			testutils.Render(
+				t,
+				components.Markdown.Props(components.MarkdownProps{Source: source, PlainCodeBlocks: true}),
+				80,
+				12,
+			),
 		)
 		if !strings.Contains(out, want) {
 			t.Errorf("%q: got %q, want %q", source, out, want)
@@ -43,7 +46,7 @@ func TestMarkdownRenderMath(t *testing.T) {
 	}
 	env := testutils.NewEnv(t, 50, 4)
 
-	out := env.Render(Markdown(MarkdownProps{Source: `a$\mathbf{B}\mathtt{C}$ d`}))
+	out := env.Render(components.Markdown.Props(components.MarkdownProps{Source: `a$\mathbf{B}\mathtt{C}$ d`}))
 	if out != "aBC d" {
 		t.Fatalf("styled output: %q", out)
 	}
@@ -56,7 +59,7 @@ func TestMarkdownRenderMath(t *testing.T) {
 }
 
 func TestMarkdownRenderInlineLeaves(t *testing.T) {
-	out := testutils.Render(t, Markdown(MarkdownProps{
+	out := testutils.Render(t, components.Markdown.Props(components.MarkdownProps{
 		Source: "Email <user@example.org> and `literal` <i>tag</i>.",
 	}), 80, 4)
 
@@ -67,7 +70,7 @@ func TestMarkdownRenderInlineLeaves(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	t.Run("BasicParagraph", func(t *testing.T) {
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: "Hello, world! This is markdown.",
 		})
 		if node == nil {
@@ -78,7 +81,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("Headers", func(t *testing.T) {
 		source := "# Header 1\n## Header 2\n### Header 3"
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -89,7 +92,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("StyledText", func(t *testing.T) {
 		source := "This is **bold** and *italic* text."
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -100,7 +103,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("UnorderedList", func(t *testing.T) {
 		source := "- Item 1\n- Item 2\n- Item 3"
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -111,7 +114,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("OrderedList", func(t *testing.T) {
 		source := "1. First\n2. Second\n3. Third"
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -122,7 +125,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("CodeBlocks", func(t *testing.T) {
 		source := "Inline `code` here.\n\n```go\nfmt.Println(\"Hello\")\n```"
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -133,7 +136,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("BlockquoteAndBreak", func(t *testing.T) {
 		source := "> To be or not to be\n\n---\nDone."
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -144,7 +147,7 @@ func TestMarkdown(t *testing.T) {
 	t.Run("Table", func(t *testing.T) {
 		source := "| Header 1 | Header 2 |\n|---|---|\n| Row 1 Col 1 | Row 1 Col 2 |\n| Row 2 Col 1 | Row 2 Col 2 |"
 
-		node := Markdown(MarkdownProps{
+		node := components.Markdown.Props(components.MarkdownProps{
 			Source: source,
 		})
 		if node == nil {
@@ -155,7 +158,6 @@ func TestMarkdown(t *testing.T) {
 
 func TestMarkdownRender_ListPreservesInlineContent(t *testing.T) {
 	env := renderMarkdownEnv(t, 80, 8, "- 📁 `internal/tui/components/markdown.go`\n- plain text")
-	defer env.Close()
 
 	lines := nonEmptyLines(env.DumpText())
 	if len(lines) < 2 {
@@ -177,7 +179,6 @@ func TestMarkdownRender_ListCodeSpanKeepsInlineStyling(t *testing.T) {
 	const codeText = "tasksmith.lock"
 
 	env := renderMarkdownEnv(t, 80, 6, "- prefix `tasksmith.lock` suffix")
-	defer env.Close()
 
 	lines := nonEmptyLines(env.DumpText())
 	if len(lines) == 0 {
@@ -206,7 +207,6 @@ func TestMarkdownRender_LongUnbreakableWordWraps(t *testing.T) {
 	longWord := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 	env := renderMarkdownEnv(t, 20, 8, longWord)
-	defer env.Close()
 
 	text := env.DumpText()
 
@@ -216,18 +216,11 @@ func TestMarkdownRender_LongUnbreakableWordWraps(t *testing.T) {
 	}
 }
 
-func renderMarkdownEnv(t *testing.T, width, height int, source string) *testenv.Environment {
+func renderMarkdownEnv(t *testing.T, width, height int, source string) *testutils.Env {
 	t.Helper()
 
-	env := testenv.New(t, width, height)
-	container := element.NewBox(env.Document())
-	env.Mount(container)
-
-	kitex.Render(
-		Markdown(MarkdownProps{Source: source}),
-		container,
-	)
-	env.Flush()
+	env := testutils.NewEnv(t, width, height)
+	env.Render(components.Markdown.Props(components.MarkdownProps{Source: source}))
 
 	return env
 }
@@ -257,7 +250,7 @@ func firstCellIndex(line, needle string) int {
 func TestMarkdownAttachmentContext(t *testing.T) {
 	env := testutils.NewEnv(t, 60, 4)
 	for _, label := range []string{"first", "second", "first"} {
-		out := env.Render(Markdown(MarkdownProps{
+		out := env.Render(components.Markdown.Props(components.MarkdownProps{
 			Source:      "@ref",
 			Attachments: []api.Attachment{{Kind: api.AttachmentSkill, Ref: "@ref", Target: label}},
 		}))

@@ -44,7 +44,7 @@ func TestInlineTrustFailureAndRestrictedChoice(t *testing.T) {
 func TestTrustPromptRendersDecisionsExecutableLine(t *testing.T) {
 	st := testStore(t)
 
-	out := testutils.Render(t, controller.Provider(st, TrustPrompt(TrustPromptProps{
+	out := testutils.Render(t, controller.Provider(st, TrustPrompt.Props(TrustPromptProps{
 		Status: api.TrustStatus{
 			Path: "/workspace/repo",
 			Executables: api.ExecutableConfigSummary{

@@ -4,14 +4,14 @@ import (
 	"context"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 )
 
-type modelAliasEditorSlotProps struct {
+type ModelAliasEditorSlotProps struct {
 	// ProviderName is the WARP provider name and ModelID the raw manifest
 	// model id; the slot resolves the owning manifest itself so /model (which
 	// only knows the qualified "provider/model" id) and /providers share it.
@@ -20,28 +20,28 @@ type modelAliasEditorSlotProps struct {
 	ModelName    string
 	// OnDone reports the save outcome (or a load/save failure via err) so the
 	// parent refreshes its listing and surfaces the message.
-	onDone   func(message string, err error)
-	onCancel func()
+	OnDone   func(message string, err error)
+	OnCancel func()
 }
 
-// modelAliasEditorSlot is the data-fetching wrapper around the shared
+// ModelAliasEditorSlot is the data-fetching wrapper around the shared
 // components.ModelAliasEditor card. It resolves the owning provider manifest,
 // loads the workspace-wide alias report, and performs the atomic-move save, so
 // /model and /providers drive one editor and one daemon endpoint.
-var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAliasEditorSlotProps) kitex.Node {
+var ModelAliasEditorSlot = kx.FC("ModelAliasEditorSlot", func(props ModelAliasEditorSlotProps) kx.Node {
 	st := controller.Use()
 	c := st.Client()
 	aliases := queries.UseModelAliases()
 	saveMutation := queries.UseAssignModelAliases(func(req api.AssignModelAliasesRequest, err error) {
-		if props.onDone == nil {
+		if props.OnDone == nil {
 			return
 		}
 
 		if err != nil {
-			props.onDone("", err)
+			props.OnDone("", err)
 			return
 		}
-		props.onDone(aliasSaveMessage(req), nil)
+		props.OnDone(aliasSaveMessage(req), nil)
 	})
 
 	errorMessage := ""
@@ -57,7 +57,7 @@ var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAlia
 
 	provider := providerByName(aliases.Data.Providers, props.ProviderName)
 
-	return components.ModelAliasEditor(components.ModelAliasEditorProps{
+	return components.ModelAliasEditor.Props(components.ModelAliasEditorProps{
 		Provider:     props.ProviderName,
 		ModelID:      props.ModelID,
 		ModelName:    firstNonEmpty(props.ModelName, props.ModelID),
@@ -74,8 +74,8 @@ var modelAliasEditorSlot = kitex.FC("ModelAliasEditorSlot", func(props modelAlia
 			}
 		},
 		OnCancel: func() {
-			if props.onCancel != nil {
-				props.onCancel()
+			if props.OnCancel != nil {
+				props.OnCancel()
 			}
 		},
 	})

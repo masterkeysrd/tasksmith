@@ -1,15 +1,24 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type AutocompleteStyles struct {
+	Column, Failure style.Style
+}
+
+func NewAutocompleteStyles(s *theme.Scheme) AutocompleteStyles {
+	common := styles.NewCommon(s)
+	return AutocompleteStyles{Column: common.Column.Width(style.Percent(100)), Failure: common.Error}
+}
+
 // AutocompleteView renders a source's candidates without changing their order.
-type AutocompleteView func(autocomplete.Result, int) kitex.Node
+type AutocompleteView func(autocomplete.Result, int) kx.Node
 
 // defaultAutocompleteBindings are shown when a consumer does not supply its own.
 var defaultAutocompleteBindings = []KeyBinding{
@@ -26,21 +35,8 @@ type AutocompleteProps struct {
 }
 
 // Autocomplete renders suggestions without resolving or executing them.
-func Autocomplete(props AutocompleteProps) kitex.Node {
-	return autocompleteFC.Props(props)
-}
-
-type autocompleteStyles struct {
-	column, failure style.Style
-}
-
-func newAutocompleteStyles(s *theme.Scheme) autocompleteStyles {
-	common := styles.NewCommon(s)
-	return autocompleteStyles{column: common.Column.Width(style.Percent(100)), failure: common.Error}
-}
-
-var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kitex.Node {
-	sheet := styles.Use(newAutocompleteStyles)
+var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
+	sheet := styles.Use(NewAutocompleteStyles)
 
 	state := props.State
 	if !state.IsOpen {
@@ -48,17 +44,17 @@ var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kite
 	}
 
 	if state.Error != nil {
-		return kitex.Span.Style(
-			sheet.failure,
-			kitex.Textf("Autocomplete: %v", state.Error),
+		return kx.Span.Style(
+			sheet.Failure,
+			kx.Textf("Autocomplete: %v", state.Error),
 		)
 	}
 
 	if state.IsLoading && len(state.Result.Candidates) == 0 {
-		return kitex.Text("Completing...")
+		return kx.Text("Completing...")
 	}
 
-	var content kitex.Node
+	var content kx.Node
 	if view := props.Views[state.Result.Source]; view != nil {
 		content = view(state.Result, state.Selected)
 	} else {
@@ -72,7 +68,7 @@ var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kite
 				Value: candidate.Value, Label: label, Description: candidate.Description,
 			}
 		}
-		content = OptionList(OptionListProps{
+		content = OptionList.Props(OptionListProps{
 			Options: options, Selected: state.Selected, MaxVisible: DefaultAutocompleteMaxVisible,
 		})
 	}
@@ -87,9 +83,9 @@ var autocompleteFC = kitex.FC("Autocomplete", func(props AutocompleteProps) kite
 		bindings = defaultAutocompleteBindings
 	}
 
-	return kitex.Box.Style(
-		sheet.column,
+	return kx.Box.Style(
+		sheet.Column,
 		content,
-		KeyboardHint(KeyboardHintProps{Bindings: bindings}),
+		KeyboardHint.Props(KeyboardHintProps{Bindings: bindings}),
 	)
 })

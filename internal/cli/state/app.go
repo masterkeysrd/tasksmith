@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/vcs"
 )
@@ -70,7 +70,7 @@ func (s *AppState) SetHint(hint string) {
 // component unmounts.
 func UseHint(hint string) {
 	appStore := AppCtx.Store()
-	kitex.UseLayoutEffectCleanup(func() func() {
+	kx.UseLayoutEffectCleanup(func() func() {
 		if hint == "" {
 			return nil
 		}

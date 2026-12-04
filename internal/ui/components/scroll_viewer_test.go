@@ -1,4 +1,4 @@
-package components
+package components_test
 
 import (
 	"fmt"
@@ -6,16 +6,21 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
-	harness := kitex.FC("ScrollHarness", func(pageOnly bool) kitex.Node {
-		scroll := UseScroll(ScrollOptions{
+	type ScrollHarnessProps struct{ PageOnly bool }
+
+	ScrollHarness := kx.FC("ScrollHarness", func(p ScrollHarnessProps) kx.Node {
+		pageOnly := p.PageOnly
+
+		scroll := components.UseScroll(components.ScrollOptions{
 			FollowTail: true,
 			PageOnly:   pageOnly,
 		})
@@ -23,20 +28,20 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 			scroll.HandleKey(input, k)
 		})
 
-		return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
-			kitex.Textf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll),
-			kitex.Box(kitex.BoxProps{
+		return kx.Box.Style(style.S().FlexDirection(style.FlexColumn),
+			kx.Textf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll),
+			kx.Box(kx.BoxProps{
 				Ref: scroll.Ref,
 				Style: style.S().
 					MaxHeight(style.Cells(5)).
 					OverflowY(style.OverflowAuto),
-			}, kitex.Text("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8")),
+			}, kx.Text("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8")),
 		)
 	})
 
 	env := testutils.NewEnv(t, 60, 12)
 
-	out := env.Render(harness.Props(true))
+	out := env.Render(ScrollHarness.Props(ScrollHarnessProps{PageOnly: true}))
 	if !strings.Contains(out, "pos=3 auto=true") {
 		t.Fatalf("expected initial FollowTail state, got:\n%s", out)
 	}
@@ -67,8 +72,8 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 
 func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 	// Empty state renders EmptyText.
-	emptyOut := testutils.Render(t, ScrollViewer(ScrollViewerProps{
-		Header:    []kitex.Node{kitex.Text("Inspector")},
+	emptyOut := testutils.Render(t, components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header:    []kx.Node{kx.Text("Inspector")},
 		EmptyText: "(nothing to display)",
 	}), 80, 20)
 	if !strings.Contains(emptyOut, "Inspector") || !strings.Contains(emptyOut, "(nothing to display)") {
@@ -83,19 +88,19 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 	var scrollPositions []int
 
 	env := testutils.NewEnv(t, 80, 20)
-	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:             []kitex.Node{kitex.Text("Doc Viewer")},
+	env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header:             []kx.Node{kx.Text("Doc Viewer")},
 		HeaderMarginBottom: 1,
-		Meta:               []kitex.Node{kitex.Text("Meta: v1")},
+		Meta:               []kx.Node{kx.Text("Meta: v1")},
 		Markdown:           strings.Join(lines, "\n\n"),
 		OnScroll: func(pos int) {
 			scrollPositions = append(scrollPositions, pos)
 		},
 		OnClose: func() { closed++ },
-		Actions: []ScrollViewerAction{
+		Actions: []components.ScrollViewerAction{
 			{Keys: []string{"e"}, Handler: func() { actionFired++ }},
 		},
-		Bindings: []KeyBinding{
+		Bindings: []components.KeyBinding{
 			{Key: "e", Label: "Edit"},
 			{Key: "esc", Label: "Close"},
 		},
@@ -151,9 +156,9 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 func TestScrollViewerLongDocumentEnd(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 10)
-	body := kitex.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kitex.Text(strings.Repeat("x\n", 10010)+"end"))
-	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:    []kitex.Node{kitex.Text("Header")},
+	body := kx.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(strings.Repeat("x\n", 10010)+"end"))
+	env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header:    []kx.Node{kx.Text("Header")},
 		MaxHeight: 5,
 	}, body))
 
@@ -163,8 +168,8 @@ func TestScrollViewerLongDocumentEnd(t *testing.T) {
 
 func TestScrollViewerShortContentClampsAtTop(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 10)
-	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:   []kitex.Node{kitex.Text("Header")},
+	env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header:   []kx.Node{kx.Text("Header")},
 		Markdown: "Short",
 	}))
 
@@ -177,12 +182,12 @@ func TestScrollViewerShortContentClampsAtTop(t *testing.T) {
 func TestScrollViewerDisabledIgnoresInput(t *testing.T) {
 	var closed, actionFired int
 	env := testutils.NewEnv(t, 80, 16)
-	env.Render(ScrollViewer(ScrollViewerProps{
-		Header:   []kitex.Node{kitex.Text("Locked")},
+	env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header:   []kx.Node{kx.Text("Locked")},
 		Markdown: "Line 1\n\nLine 2\n\nLine 3",
 		Disabled: true,
 		OnClose:  func() { closed++ },
-		Actions: []ScrollViewerAction{
+		Actions: []components.ScrollViewerAction{
 			{Keys: []string{"p"}, Handler: func() { actionFired++ }},
 		},
 	}))
@@ -198,11 +203,11 @@ func TestScrollViewerDisabledIgnoresInput(t *testing.T) {
 }
 
 func TestScrollViewerCustomChildren(t *testing.T) {
-	out := testutils.Render(t, ScrollViewer(ScrollViewerProps{
-		Header: []kitex.Node{kitex.Text("Custom Body")},
+	out := testutils.Render(t, components.ScrollViewer.Props(components.ScrollViewerProps{
+		Header: []kx.Node{kx.Text("Custom Body")},
 	},
-		kitex.Box.Style(style.S().FlexDirection(style.FlexRow), kitex.Text("Child row 1")),
-		kitex.Box.Style(style.S().FlexDirection(style.FlexRow), kitex.Text("Child row 2")),
+		kx.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 1")),
+		kx.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 2")),
 	), 80, 16)
 
 	for _, want := range []string{"Custom Body", "Child row 1", "Child row 2"} {
@@ -217,18 +222,18 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 
 	t.Run("shrink re-clamps stale offset", func(t *testing.T) {
 		env := testutils.NewEnv(t, 40, 10)
-		longBody := kitex.Span.Style(pre, kitex.Text(strings.Repeat("x\n", 20)+"end"))
-		env.Render(ScrollViewer(ScrollViewerProps{
-			Header:    []kitex.Node{kitex.Text("Header")},
+		longBody := kx.Span.Style(pre, kx.Text(strings.Repeat("x\n", 20)+"end"))
+		env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header:    []kx.Node{kx.Text("Header")},
 			MaxHeight: 5,
 		}, longBody))
 
 		env.KeyPress("end")
 		env.ExpectScreen().ToContainText("line +16")
 
-		shortBody := kitex.Span.Style(pre, kitex.Text("short"))
-		env.Rerender(ScrollViewer(ScrollViewerProps{
-			Header:    []kitex.Node{kitex.Text("Header")},
+		shortBody := kx.Span.Style(pre, kx.Text("short"))
+		env.Rerender(components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header:    []kx.Node{kx.Text("Header")},
 			MaxHeight: 5,
 		}, shortBody))
 
@@ -237,17 +242,17 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 
 	t.Run("follow-tail tracks growth without ExtraDeps", func(t *testing.T) {
 		env := testutils.NewEnv(t, 40, 10)
-		first := kitex.Span.Style(pre, kitex.Text(strings.Repeat("a\n", 8)+"tail-1"))
-		env.Render(ScrollViewer(ScrollViewerProps{
-			Header:     []kitex.Node{kitex.Text("Log")},
+		first := kx.Span.Style(pre, kx.Text(strings.Repeat("a\n", 8)+"tail-1"))
+		env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header:     []kx.Node{kx.Text("Log")},
 			MaxHeight:  4,
 			FollowTail: true,
 		}, first))
 		env.ExpectScreen().ToContainText("tail-1")
 
-		grown := kitex.Span.Style(pre, kitex.Text(strings.Repeat("a\n", 14)+"tail-2"))
-		env.Rerender(ScrollViewer(ScrollViewerProps{
-			Header:     []kitex.Node{kitex.Text("Log")},
+		grown := kx.Span.Style(pre, kx.Text(strings.Repeat("a\n", 14)+"tail-2"))
+		env.Rerender(components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header:     []kx.Node{kx.Text("Log")},
 			MaxHeight:  4,
 			FollowTail: true,
 		}, grown))

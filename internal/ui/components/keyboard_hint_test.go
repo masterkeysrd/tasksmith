@@ -1,23 +1,24 @@
-package components
+package components_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestKeyboardHint(t *testing.T) {
 	// Empty bindings should render nil
 	bEmpty := mock.New(80, 5)
-	appEmpty := kitex.FC("TestEmpty", func(_ kitex.NoProps) kitex.Node {
-		return KeyboardHint(KeyboardHintProps{Bindings: nil})
+	TestEmpty := kx.FC("TestEmpty", func(_ kx.NoProps) kx.Node {
+		return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: nil})
 	})
 
-	instEmpty, err := trail.New(appEmpty(), trail.WithBackend(bEmpty))
+	instEmpty, err := trail.New(TestEmpty(), trail.WithBackend(bEmpty))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -29,18 +30,18 @@ func TestKeyboardHint(t *testing.T) {
 		t.Fatalf("expected empty render for nil bindings, got %q", outEmpty)
 	}
 
-	bindings := []KeyBinding{
+	bindings := []components.KeyBinding{
 		{Key: "↑/↓", Label: "Navigate"},
 		{Key: "tab", Label: "Scope"},
 		{Key: "enter", Label: "Confirm"},
 	}
 
 	b := mock.New(80, 5)
-	app := kitex.FC("TestApp", func(_ kitex.NoProps) kitex.Node {
-		return KeyboardHint(KeyboardHintProps{Bindings: bindings})
+	TestApp := kx.FC("TestApp", func(_ kx.NoProps) kx.Node {
+		return components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: bindings})
 	})
 
-	inst, err := trail.New(app(), trail.WithBackend(b))
+	inst, err := trail.New(TestApp(), trail.WithBackend(b))
 	if err != nil {
 		t.Fatalf("trail.New: %v", err)
 	}
@@ -67,7 +68,7 @@ func TestKeyboardHint(t *testing.T) {
 }
 
 func TestKeyboardHintWrapsWholePairsOnNarrowWidth(t *testing.T) {
-	bindings := []KeyBinding{
+	bindings := []components.KeyBinding{
 		{Key: "←/→", Label: "Tab"},
 		{Key: "s", Label: "Scope"},
 		{Key: "↑/↓", Label: "Move"},
@@ -77,7 +78,7 @@ func TestKeyboardHintWrapsWholePairsOnNarrowWidth(t *testing.T) {
 	}
 
 	// Wide enough for a single line (80 cols): renders on one row.
-	wide := testutils.Render(t, KeyboardHint(KeyboardHintProps{Bindings: bindings}), 80, 6)
+	wide := testutils.Render(t, components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: bindings}), 80, 6)
 
 	wideLines := nonEmptyLines(wide)
 	if len(wideLines) != 1 {
@@ -91,7 +92,12 @@ func TestKeyboardHintWrapsWholePairsOnNarrowWidth(t *testing.T) {
 
 	// Narrow split pane (42 cols): wraps whole key/label pairs without splitting
 	// a key from its label, indenting continuation lines under the first key.
-	narrow := testutils.Render(t, KeyboardHint(KeyboardHintProps{Bindings: bindings}), 42, 6)
+	narrow := testutils.Render(
+		t,
+		components.KeyboardHint.Props(components.KeyboardHintProps{Bindings: bindings}),
+		42,
+		6,
+	)
 
 	narrowLines := nonEmptyLines(narrow)
 	if len(narrowLines) < 2 {

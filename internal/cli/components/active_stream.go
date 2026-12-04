@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -13,10 +13,47 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type ActiveStreamStyles struct {
+	styles.Common
+	Root, Row, CommandRow, CommandMarker, Block style.Style
+	PendingMarker, ActiveMarker, DoneMarker     style.Style
+}
+
+func NewActiveStreamStyles(s *theme.Scheme) *ActiveStreamStyles {
+	common := styles.NewCommon(s)
+	row := common.Row.
+		Display(style.DisplayFlex).
+		Width(style.Percent(100))
+	column := common.Column.Display(style.DisplayFlex)
+	marker := style.S().
+		Flex(0, 0).
+		WhiteSpace(style.WhiteSpacePre)
+
+	return &ActiveStreamStyles{
+		Common: common,
+		Root: column.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)),
+		Row:        row,
+		CommandRow: row.MarginBottom(1),
+		CommandMarker: style.S().
+			Bold(true).
+			Foreground(s.Color.Mode.Bash).
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Flex(0, 0),
+		Block:         column.MarginBottom(1),
+		PendingMarker: marker.Merge(common.Secondary),
+		ActiveMarker: marker.
+			Merge(common.Accent).
+			Bold(true),
+		DoneMarker: marker.Merge(common.Success),
+	}
+}
+
 // ActiveStream renders the in-flight conversation messages, animated spinner,
 // and pinned task checklist for the current active LLM turn.
-var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
-	sheet := styles.Use(newActiveStreamStyles)
+var ActiveStream = kx.FC("ActiveStream", func(_ kx.NoProps) kx.Node {
+	sheet := styles.Use(NewActiveStreamStyles)
 
 	msgs := state.UseStream(state.StreamState.SelectMessages)
 	streaming := state.UseStream(state.StreamState.IsActive)
@@ -59,18 +96,18 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 		return nil
 	}
 
-	var children []kitex.Node
+	var children []kx.Node
 
 	for _, msg := range msgs {
-		children = append(children, MessageView.Props(MessageProps{
+		children = append(children, Message.Props(MessageProps{
 			Message: msg,
 		}))
 	}
 
 	if pendingCmd != "" {
-		children = append(children, kitex.Box.Style(sheet.CommandRow,
-			kitex.Span.Style(sheet.CommandMarker, kitex.Text("! ")),
-			kitex.Span.Style(sheet.Primary, kitex.Text(pendingCmd)),
+		children = append(children, kx.Box.Style(sheet.CommandRow,
+			kx.Span.Style(sheet.CommandMarker, kx.Text("! ")),
+			kx.Span.Style(sheet.Primary, kx.Text(pendingCmd)),
 		))
 	}
 
@@ -81,8 +118,8 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 		if delegated {
 			spinnerText = delegatedSpinnerText(runningSubs, activeText)
 		}
-		spinnerBlock := []kitex.Node{
-			Spinner(
+		spinnerBlock := []kx.Node{
+			Spinner.Props(
 				SpinnerProps{
 					Text:       spinnerText,
 					Status:     status,
@@ -100,10 +137,10 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 				if i == 0 {
 					prefix = "  ⎿  "
 				}
-				spinnerBlock = append(spinnerBlock, renderChecklistRow(item, prefix, sheet))
+				spinnerBlock = append(spinnerBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 			}
 		}
-		children = append(children, kitex.Box.Style(sheet.Block, spinnerBlock...))
+		children = append(children, kx.Box.Style(sheet.Block, spinnerBlock...))
 	} else if hasIncomplete {
 		var done, inProgress, pending int
 
@@ -124,22 +161,51 @@ var ActiveStream = kitex.FC("ActiveStream", func(_ kitex.NoProps) kitex.Node {
 			inProgress,
 			pending,
 		)
-		headerNode := kitex.Box.Style(sheet.Row,
-			kitex.Span.Style(sheet.Secondary, kitex.Text(headerText)))
+		headerNode := kx.Box.Style(sheet.Row,
+			kx.Span.Style(sheet.Secondary, kx.Text(headerText)))
 
-		checklistBlock := []kitex.Node{headerNode}
+		checklistBlock := []kx.Node{headerNode}
 
 		for i, item := range todos {
 			prefix := "     "
 			if i == 0 {
 				prefix = "  ⎿  "
 			}
-			checklistBlock = append(checklistBlock, renderChecklistRow(item, prefix, sheet))
+			checklistBlock = append(checklistBlock, ChecklistRow.Props(ChecklistRowProps{Item: item, Prefix: prefix}))
 		}
-		children = append(children, kitex.Box.Style(sheet.Block, checklistBlock...))
+		children = append(children, kx.Box.Style(sheet.Block, checklistBlock...))
 	}
 
-	return kitex.Box.Style(sheet.Root, children...)
+	return kx.Box.Style(sheet.Root, children...)
+})
+
+type ChecklistRowProps struct {
+	Item   api.TodoItem
+	Prefix string
+}
+
+var ChecklistRow = kx.FC("ChecklistRow", func(props ChecklistRowProps) kx.Node {
+	sheet := styles.Use(NewActiveStreamStyles)
+	marker := "◻ "
+	markerStyle := sheet.PendingMarker
+	contentStyle := sheet.Secondary
+
+	switch props.Item.Status {
+	case "in_progress":
+		marker = "◼ "
+		markerStyle = sheet.ActiveMarker
+		contentStyle = sheet.Title
+	case "completed":
+		marker = "✔ "
+		markerStyle = sheet.DoneMarker
+		contentStyle = sheet.Muted
+	}
+
+	return kx.Box.Style(sheet.Row,
+		kx.Span.Style(sheet.PendingMarker, kx.Text(props.Prefix)),
+		kx.Span.Style(markerStyle, kx.Text(marker)),
+		kx.Span.Style(contentStyle, kx.Text(props.Item.Content)),
+	)
 })
 
 // delegatedSpinnerText labels the spinner while the session waits on its
@@ -211,29 +277,6 @@ func activeTodoText(todos []api.TodoItem) string {
 	return ""
 }
 
-func renderChecklistRow(item api.TodoItem, prefix string, sheet *activeStreamStyles) kitex.Node {
-	marker := "◻ "
-	markerStyle := sheet.PendingMarker
-	contentStyle := sheet.Secondary
-
-	switch item.Status {
-	case "in_progress":
-		marker = "◼ "
-		markerStyle = sheet.ActiveMarker
-		contentStyle = sheet.Title
-	case "completed":
-		marker = "✔ "
-		markerStyle = sheet.DoneMarker
-		contentStyle = sheet.Muted
-	}
-
-	return kitex.Box.Style(sheet.Row,
-		kitex.Span.Style(sheet.PendingMarker, kitex.Text(prefix)),
-		kitex.Span.Style(markerStyle, kitex.Text(marker)),
-		kitex.Span.Style(contentStyle, kitex.Text(item.Content)),
-	)
-}
-
 // turnStats are the spinner statistics of the current turn. The tokens used so
 // far are the session's token growth since the turn started plus the running
 // totals of the LLM call in flight.
@@ -251,41 +294,4 @@ func (t turnStats) input(totals state.UsageTotals) int64 {
 
 func (t turnStats) output(totals state.UsageTotals) int64 {
 	return max(0, totals.OutputTokens-t.BaseOutput) + t.CallOutput
-}
-
-type activeStreamStyles struct {
-	styles.Common
-	Root, Row, CommandRow, CommandMarker, Block style.Style
-	PendingMarker, ActiveMarker, DoneMarker     style.Style
-}
-
-func newActiveStreamStyles(s *theme.Scheme) *activeStreamStyles {
-	common := styles.NewCommon(s)
-	row := common.Row.
-		Display(style.DisplayFlex).
-		Width(style.Percent(100))
-	column := common.Column.Display(style.DisplayFlex)
-	marker := style.S().
-		Flex(0, 0).
-		WhiteSpace(style.WhiteSpacePre)
-
-	return &activeStreamStyles{
-		Common: common,
-		Root: column.
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)),
-		Row:        row,
-		CommandRow: row.MarginBottom(1),
-		CommandMarker: style.S().
-			Bold(true).
-			Foreground(s.Color.Mode.Bash).
-			WhiteSpace(style.WhiteSpaceNoWrap).
-			Flex(0, 0),
-		Block:         column.MarginBottom(1),
-		PendingMarker: marker.Merge(common.Secondary),
-		ActiveMarker: marker.
-			Merge(common.Accent).
-			Bold(true),
-		DoneMarker: marker.Merge(common.Success),
-	}
 }

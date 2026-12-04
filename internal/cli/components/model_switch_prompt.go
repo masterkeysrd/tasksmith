@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -19,33 +19,29 @@ type ModelSwitchPromptProps struct {
 
 // ModelSwitchPrompt asks the user whether to proceed with a model switch that
 // omits incompatible attachments on future turns or keep the current model.
-func ModelSwitchPrompt(props ModelSwitchPromptProps) kitex.Node {
-	return modelSwitchPromptFC.Props(props)
-}
-
-var modelSwitchPromptFC = kitex.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) kitex.Node {
+var ModelSwitchPrompt = kx.FC("ModelSwitchPrompt", func(props ModelSwitchPromptProps) kx.Node {
 	missing := strings.Join(props.Request.MissingModalities, ", ")
 	if missing == "" {
 		missing = "media"
 	}
 
-	return warningConfirmPrompt.Props(warningConfirmProps{
-		title: "Switch model?",
-		message: fmt.Sprintf(
+	return WarningPrompt.Props(WarningPromptProps{
+		Title: "Switch model?",
+		Message: fmt.Sprintf(
 			"%s does not support %s used in this session; those attachments will be omitted on future turns.",
 			props.Request.Model, missing,
 		),
-		confirm: uicomponents.Option{
+		Confirm: uicomponents.Option{
 			Value:       "force",
 			Label:       "Switch anyway",
 			Description: "Omit unsupported attachments on future turns",
 		},
-		cancel: uicomponents.Option{
+		Cancel: uicomponents.Option{
 			Value:       "cancel",
 			Label:       "Cancel",
 			Description: "Keep the current model",
 		},
-		onConfirm: props.OnForce,
-		onCancel:  props.OnCancel,
+		OnConfirm: props.OnForce,
+		OnCancel:  props.OnCancel,
 	})
 })

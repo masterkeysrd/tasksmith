@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
@@ -105,11 +105,11 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 	// mutable engine locks and cancellation contexts.
 	engineID := reflect.ValueOf(opts.Engine).Pointer()
 	key := completionKey{Engine: engineID, Value: opts.Value, Cursor: opts.Cursor}
-	selection, setSelection := kitex.UseState(completionSelection{})
-	dismissal, setDismissal := kitex.UseState(completionDismissal{})
-	applyError, setApplyError := kitex.UseState(completionError{})
-	sessionRef := kitex.UseRef(activeCompletionSession{})
-	lastResolved := kitex.UseRef(lastCompletion{})
+	selection, setSelection := kx.UseState(completionSelection{})
+	dismissal, setDismissal := kx.UseState(completionDismissal{})
+	applyError, setApplyError := kx.UseState(completionError{})
+	sessionRef := kx.UseRef(activeCompletionSession{})
+	lastResolved := kx.UseRef(lastCompletion{})
 
 	var request autocomplete.Request
 
@@ -144,7 +144,7 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		lastResolved.Current = lastCompletion{}
 	}
 
-	scope := kitex.UseMemo(func() *completionScope {
+	scope := kx.UseMemo(func() *completionScope {
 		ctx, cancel := context.WithCancel(context.Background())
 
 		return &completionScope{
@@ -154,11 +154,11 @@ func UseAutocomplete(opts AutocompleteOptions) AutocompleteState {
 		}
 	}, activeKey, enabled)
 
-	kitex.UseEffectCleanup(func() func() {
+	kx.UseEffectCleanup(func() func() {
 		return scope.Cancel
 	}, scope.ID)
 
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if selection().Index != 0 && selection().Key != key {
 			setSelection(completionSelection{})
 		}

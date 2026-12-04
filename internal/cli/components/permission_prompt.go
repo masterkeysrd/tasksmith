@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -16,6 +16,43 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type PermissionPromptStyles struct {
+	Row, Panel, Title, Scope, Warning, Tool, Secondary, Shell, Inspection, FeedbackRow, FeedbackLabel, Input style.Style
+}
+
+func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
+	c := styles.NewCommon(s)
+	scope := style.S().Foreground(s.Color.Agent.Permission)
+
+	return PermissionPromptStyles{
+		Row: c.Row,
+		Panel: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(0, 1).
+			Width(style.Percent(100)),
+		Title: scope.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		Scope: scope.WhiteSpace(style.WhiteSpacePre),
+		Warning: c.Error.
+			Bold(true).
+			WhiteSpace(style.WhiteSpacePre),
+		Tool:      c.Title.WhiteSpace(style.WhiteSpacePre),
+		Secondary: c.Secondary.WhiteSpace(style.WhiteSpacePre),
+		Shell:     style.S().WhiteSpace(style.WhiteSpacePreWrap),
+		Inspection: c.Primary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
+		FeedbackRow: c.Row.
+			Display(style.DisplayFlex).
+			AlignItems(style.AlignCenter).
+			MarginTop(1).
+			Width(style.Percent(100)),
+		FeedbackLabel: scope.Bold(true),
+		Input:         style.S().Flex(1),
+	}
+}
+
 // PermissionPromptProps defines the properties for the interactive PermissionPrompt component.
 type PermissionPromptProps struct {
 	Request       api.PermissionRequest
@@ -23,23 +60,14 @@ type PermissionPromptProps struct {
 	OnAcceptEdits func(req api.PermissionRequest)
 }
 
-func compactSingleLine(s string, maxRunes int) string {
-	return format.CompactSingleLine(s, maxRunes)
-}
-
 // PermissionPrompt is a trail functional component rendering a tool authorization request.
-func PermissionPrompt(props PermissionPromptProps) kitex.Node {
-	return permissionPromptFC.Props(props)
-}
+var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProps) kx.Node {
+	sheet := styles.Use(NewPermissionPromptStyles)
+	scope, setScope := kx.UseState(api.ScopeSession)
+	feedbackMode, setFeedbackMode := kx.UseState(false)
+	feedbackText, setFeedbackText := kx.UseState("")
 
-var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromptProps) kitex.Node {
-	sheet := styles.Use(newPermissionPromptStyles)
-	scheme := theme.UseTheme()
-	scope, setScope := kitex.UseState(api.ScopeSession)
-	feedbackMode, setFeedbackMode := kitex.UseState(false)
-	feedbackText, setFeedbackText := kitex.UseState("")
-
-	feedbackInputRef := kitex.UseRef[dom.Element](nil)
+	feedbackInputRef := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(feedbackInputRef, trail.FocusOptions{
 		AutoFocus: true,
 		IsActive:  feedbackMode(),
@@ -113,7 +141,7 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 			ID:         "allow_scope:" + pat,
 			Label:      "Always allow " + compactSingleLine(pat, 60),
 			Badge:      scopeTag,
-			BadgeStyle: &sheet.scope,
+			BadgeStyle: &sheet.Scope,
 		})
 	}
 
@@ -132,25 +160,27 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 
 	perm := props.Request
 
-	return kitex.Box.Style(
-		sheet.panel,
-		kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.title, kitex.Text("Permission required"))),
-		kitex.If(perm.Unsandboxed, func() kitex.Node {
-			return kitex.Box.Style(sheet.row, kitex.Span.Style(sheet.warning,
-				kitex.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox")))
+	return kx.Box.Style(
+		sheet.Panel,
+		kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text("Permission required"))),
+		kx.If(perm.Unsandboxed, func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
+				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox")))
 		}),
-		permissionSubtitle(sheet, scheme, perm),
-		kitex.If(perm.Diff != "", func() kitex.Node {
-			return kitex.Fragment(trail.Newline(1), DiffView(DiffProps{
+		PermissionSubtitle.Props(PermissionSubtitleProps{
+			Request: perm,
+		}),
+		kx.If(perm.Diff != "", func() kx.Node {
+			return kx.Fragment(trail.Newline(1), DiffView.Props(DiffProps{
 				Text: strings.TrimRight(perm.Diff, "\n"), Path: perm.Target,
 			}))
 		}),
 		trail.Newline(1),
-		components.ActionMenu(components.ActionMenuProps{
+		components.ActionMenu.Props(components.ActionMenuProps{
 			Items:           menuItems,
 			Selected:        &cursor.Index,
 			Disabled:        feedbackMode(),
-			UnselectedStyle: &sheet.secondary,
+			UnselectedStyle: &sheet.Secondary,
 			OnChange:        cursor.Set,
 			OnSelect: func(index int, item components.ActionMenuItem) {
 				switch item.ID {
@@ -169,15 +199,15 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 				}
 			},
 		}),
-		kitex.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kitex.Node {
-			return kitex.Span.Style(sheet.inspection, kitex.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]))
+		kx.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kx.Node {
+			return kx.Span.Style(sheet.Inspection, kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]))
 		}),
-		kitex.If(feedbackMode(), func() kitex.Node {
-			return kitex.Box.Style(sheet.feedbackRow, kitex.Span.Style(sheet.feedbackLabel, kitex.Text("Feedback: ")),
-				kitex.Input(kitex.InputProps{
+		kx.If(feedbackMode(), func() kx.Node {
+			return kx.Box.Style(sheet.FeedbackRow, kx.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
+				kx.Input(kx.InputProps{
 					Ref:   feedbackInputRef,
 					Value: feedbackText(),
-					Style: sheet.input,
+					Style: sheet.Input,
 					OnValueChange: func(val string) {
 						setFeedbackText(val)
 					},
@@ -199,11 +229,54 @@ var permissionPromptFC = kitex.FC("PermissionPrompt", func(props PermissionPromp
 				}),
 			)
 		}),
-		components.KeyboardHint(
+		components.KeyboardHint.Props(
 			components.KeyboardHintProps{Bindings: permissionBindings(feedbackMode(), props.OnAcceptEdits != nil)},
 		),
 	)
 })
+
+type PermissionSubtitleProps struct {
+	Request api.PermissionRequest
+}
+
+var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtitleProps) kx.Node {
+	sheet := styles.Use(NewPermissionPromptStyles)
+	scheme := theme.UseTheme()
+
+	targetText := strings.TrimSpace(props.Request.Target)
+	if targetText == "" {
+		targetText = strings.TrimSpace(props.Request.Summary)
+	}
+	targetText = compactSingleLine(targetText, 80)
+
+	if targetText == "" && props.Request.ToolName == "" {
+		return nil
+	}
+
+	return kx.Box.Style(
+		sheet.Row,
+		kx.If(
+			props.Request.ToolName != "",
+			func() kx.Node { return kx.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
+		),
+		kx.If(
+			props.Request.ToolName != "" && targetText != "",
+			func() kx.Node { return kx.Span.Style(sheet.Secondary, kx.Text(" · ")) },
+		),
+		kx.If(targetText != "", func() kx.Node {
+			if props.Request.ToolName == "bash" {
+				return kx.Span.Style(sheet.Shell,
+					components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
+			}
+
+			return kx.Span.Style(sheet.Secondary, kx.Text(targetText))
+		}),
+	)
+})
+
+func compactSingleLine(s string, maxRunes int) string {
+	return format.CompactSingleLine(s, maxRunes)
+}
 
 func permissionBindings(feedback, acceptEdits bool) []components.KeyBinding {
 	if feedback {
@@ -224,73 +297,4 @@ func permissionBindings(feedback, acceptEdits bool) []components.KeyBinding {
 	}
 
 	return bindings
-}
-
-func permissionSubtitle(sheet permissionPromptStyles, scheme *theme.Scheme, perm api.PermissionRequest) kitex.Node {
-	targetText := strings.TrimSpace(perm.Target)
-	if targetText == "" {
-		targetText = strings.TrimSpace(perm.Summary)
-	}
-	targetText = compactSingleLine(targetText, 80)
-
-	if targetText == "" && perm.ToolName == "" {
-		return nil
-	}
-
-	return kitex.Box.Style(
-		sheet.row,
-		kitex.If(
-			perm.ToolName != "",
-			func() kitex.Node { return kitex.Span.Style(sheet.tool, kitex.Text(perm.ToolName)) },
-		),
-		kitex.If(
-			perm.ToolName != "" && targetText != "",
-			func() kitex.Node { return kitex.Span.Style(sheet.secondary, kitex.Text(" · ")) },
-		),
-		kitex.If(targetText != "", func() kitex.Node {
-			if perm.ToolName == "bash" {
-				return kitex.Span.Style(sheet.shell,
-					components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
-			}
-
-			return kitex.Span.Style(sheet.secondary, kitex.Text(targetText))
-		}),
-	)
-}
-
-type permissionPromptStyles struct {
-	row, panel, title, scope, warning, tool, secondary, shell, inspection, feedbackRow, feedbackLabel, input style.Style
-}
-
-func newPermissionPromptStyles(s *theme.Scheme) permissionPromptStyles {
-	c := styles.NewCommon(s)
-	scope := style.S().Foreground(s.Color.Agent.Permission)
-
-	return permissionPromptStyles{
-		row: c.Row,
-		panel: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(0, 1).
-			Width(style.Percent(100)),
-		title: scope.
-			Bold(true).
-			WhiteSpace(style.WhiteSpacePre),
-		scope: scope.WhiteSpace(style.WhiteSpacePre),
-		warning: c.Error.
-			Bold(true).
-			WhiteSpace(style.WhiteSpacePre),
-		tool:      c.Title.WhiteSpace(style.WhiteSpacePre),
-		secondary: c.Secondary.WhiteSpace(style.WhiteSpacePre),
-		shell:     style.S().WhiteSpace(style.WhiteSpacePreWrap),
-		inspection: c.Primary.
-			WhiteSpace(style.WhiteSpacePreWrap).
-			OverflowWrap(style.OverflowWrapAnywhere),
-		feedbackRow: c.Row.
-			Display(style.DisplayFlex).
-			AlignItems(style.AlignCenter).
-			MarginTop(1).
-			Width(style.Percent(100)),
-		feedbackLabel: scope.Bold(true),
-		input:         style.S().Flex(1),
-	}
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -42,35 +42,32 @@ func (r *Registry) handleStats(args []string) error {
 	}
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: func(slotID string) kitex.Node {
-			return statsBrowser.Props(statsBrowserProps{slotID: slotID, tab: tab})
+		Data: func(slotID string) kx.Node {
+			return StatsBrowser.Props(StatsBrowserProps{SlotID: slotID, Tab: tab})
 		},
 	}))
 
 	return nil
 }
 
-type statsBrowserProps struct {
-	slotID string
-	tab    usageTab
+type StatsBrowserProps struct {
+	SlotID string
+	Tab    usageTab
 }
 
-// statsAutoRefresh is how often a live Session view re-reads its own metrics.
-const statsAutoRefresh = 15 * time.Second
-
-// statsBrowser renders the /stats slot: throughput headline numbers and a
+// StatsBrowser renders the /stats slot: throughput headline numbers and a
 // per-model speed table over a selectable scope and range.
-var statsBrowser = kitex.FC("StatsBrowser", func(props statsBrowserProps) kitex.Node {
+var StatsBrowser = kx.FC("StatsBrowser", func(props StatsBrowserProps) kx.Node {
 	tabs := []uicomponents.Tab{
-		{Label: "Session", Content: sessionStatsTab},
-		{Label: "Workspace", Content: func() kitex.Node { return statsScopeTab.Props(usageTabWorkspace) }},
-		{Label: "Global", Content: func() kitex.Node { return statsScopeTab.Props(usageTabGlobal) }},
+		{Label: "Session", Content: SessionStatsTab},
+		{Label: "Workspace", Content: func() kx.Node { return StatsScopeTab.Props(usageTabWorkspace) }},
+		{Label: "Global", Content: func() kx.Node { return StatsScopeTab.Props(usageTabGlobal) }},
 	}
 
-	return reportPanel.Props(reportPanelProps{Title: "Stats", Tabs: tabs, Active: props.tab, slotID: props.slotID})
+	return ReportPanel.Props(ReportPanelProps{Title: "Stats", Tabs: tabs, Active: props.Tab, SlotID: props.SlotID})
 })
 
-var sessionStatsTab = kitex.FC("SessionStatsTab", func(_ kitex.NoProps) kitex.Node {
+var SessionStatsTab = kx.FC("SessionStatsTab", func(_ kx.NoProps) kx.Node {
 	// Subscribing to the live totals re-renders the Session tab on every
 	// usage_updated event, so a running session updates without waiting for
 	// the refresh interval.
@@ -83,16 +80,19 @@ var sessionStatsTab = kitex.FC("SessionStatsTab", func(_ kitex.NoProps) kitex.No
 		id = session.ID
 	}
 
-	return reportBody.Props(useStatsBody(usageTabSession, id, statsAutoRefresh))
+	return ReportBody.Props(useStatsBody(usageTabSession, id, statsAutoRefresh))
 })
 
-var statsScopeTab = kitex.FC("StatsScopeTab", func(scope usageTab) kitex.Node {
-	return reportBody.Props(useStatsBody(scope, ""))
+var StatsScopeTab = kx.FC("StatsScopeTab", func(scope usageTab) kx.Node {
+	return ReportBody.Props(useStatsBody(scope, ""))
 })
 
-func useStatsBody(scope usageTab, id string, interval ...time.Duration) reportBodyProps {
-	rangeIdx, setRangeIdx := kitex.UseState(0)
-	offset, setOffset := kitex.UseState(0)
+// statsAutoRefresh is how often a live Session view re-reads its own metrics.
+const statsAutoRefresh = 15 * time.Second
+
+func useStatsBody(scope usageTab, id string, interval ...time.Duration) ReportBodyProps {
+	rangeIdx, setRangeIdx := kx.UseState(0)
+	offset, setOffset := kx.UseState(0)
 
 	period := statsRanges[rangeIdx()]
 	statsQuery := queries.UseStats(scope, id, period.Key, period.since, interval...)
@@ -118,7 +118,7 @@ func useStatsBody(scope usageTab, id string, interval ...time.Duration) reportBo
 		meta += " · refreshing…"
 	}
 
-	return reportBodyProps{
+	return ReportBodyProps{
 		Meta:      meta,
 		Lines:     lines,
 		Offset:    offset(),

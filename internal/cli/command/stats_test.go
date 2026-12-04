@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -46,7 +46,7 @@ func TestStatsCommandArgs(t *testing.T) {
 		t.Fatalf("expected picker slot, got %+v", active)
 	}
 
-	if _, ok := active.Data.(func(string) kitex.Node); !ok {
+	if _, ok := active.Data.(func(string) kx.Node); !ok {
 		t.Errorf("expected a slot view constructor, got %T", active.Data)
 	}
 	st.Slot.Reset()
@@ -73,7 +73,7 @@ func TestStatsTabBar(t *testing.T) {
 	st := testStore(t)
 
 	env := testutils.NewEnv(t, 100, 20)
-	env.Render(controller.Provider(st, statsBrowser.Props(statsBrowserProps{tab: usageTabWorkspace})))
+	env.Render(controller.Provider(st, StatsBrowser.Props(StatsBrowserProps{Tab: usageTabWorkspace})))
 
 	bar := env.KeyPress("t")
 	if !strings.Contains(bar, "[2 Workspace]") {
@@ -111,7 +111,7 @@ func TestStatsBrowserChromeAndUnavailableClient(t *testing.T) {
 		t,
 		controller.Provider(
 			st,
-			statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-render", tab: usageTabWorkspace}),
+			StatsBrowser.Props(StatsBrowserProps{SlotID: "slot-stats-render", Tab: usageTabWorkspace}),
 		),
 		100,
 		40,
@@ -145,7 +145,7 @@ func TestStatsBrowserNoSession(t *testing.T) {
 		t,
 		controller.Provider(
 			st,
-			statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-nosession", tab: usageTabSession}),
+			StatsBrowser.Props(StatsBrowserProps{SlotID: "slot-stats-nosession", Tab: usageTabSession}),
 		),
 		100,
 		30,
@@ -168,7 +168,7 @@ func TestStatsBrowserKeys(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 40)
 	env.Render(
-		controller.Provider(st, statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-keys", tab: usageTabSession})),
+		controller.Provider(st, StatsBrowser.Props(StatsBrowserProps{SlotID: "slot-stats-keys", Tab: usageTabSession})),
 	)
 
 	// t cycles the range, and the tab bar reports it.
@@ -230,7 +230,7 @@ func TestStatsBrowserScrollStaysInBounds(t *testing.T) {
 	first := env.Render(
 		controller.Provider(
 			st,
-			statsBrowser.Props(statsBrowserProps{slotID: "slot-stats-scroll", tab: usageTabSession}),
+			StatsBrowser.Props(StatsBrowserProps{SlotID: "slot-stats-scroll", Tab: usageTabSession}),
 		),
 	)
 

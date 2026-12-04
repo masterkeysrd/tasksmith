@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -130,40 +130,6 @@ func (r *Registry) handleHelp(_ []string) error {
 	return nil
 }
 
-func modeOptionsWithActive(active api.PermissionMode) []uicomponents.Option {
-	modes := []struct {
-		mode api.PermissionMode
-		desc string
-	}{
-		{api.ModeDefault, "Read tools run; edits, shell and network ask"},
-		{api.ModeAcceptEdits, "Auto-approve workspace file edits; shell and network ask"},
-		{api.ModePlan, "Investigate and draft plans without editing code; mutations ask"},
-		{api.ModeAsk, "Answer questions without modifying code; mutations ask"},
-		{api.ModeAuto, "Auto-approve all allowed actions without prompts"},
-	}
-
-	opts := make([]uicomponents.Option, len(modes))
-	for i, m := range modes {
-		opts[i] = uicomponents.Option{
-			Value:       string(m.mode),
-			Label:       string(m.mode),
-			Description: m.desc,
-			Current:     m.mode == active,
-		}
-	}
-
-	return opts
-}
-
-func isValidPermissionMode(m api.PermissionMode) bool {
-	switch m {
-	case api.ModeDefault, api.ModeAcceptEdits, api.ModePlan, api.ModeAsk, api.ModeAuto:
-		return true
-	default:
-		return false
-	}
-}
-
 func (r *Registry) handleMode(args []string) error {
 	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
 		activeMode := r.ctrl.Session.Get().Config.Mode
@@ -258,16 +224,395 @@ func (r *Registry) handleModel(args []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: ModelPicker,
+		Data: slotView(ModelPicker),
 	}))
 
 	return nil
 }
 
-var loadingHint = kitex.FC("LoadingHint", func(text string) kitex.Node {
+func (r *Registry) handleAgent(args []string) error {
+	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+		agentName := strings.TrimSpace(args[0])
+
+		if agents := r.ctrl.Workspace.Get().Agents; agents != nil {
+			for _, a := range agents {
+				if a.Name == agentName {
+					if !a.CanHumanTrigger() {
+						return fmt.Errorf(
+							"agent %q cannot be triggered by human (triggers: %s)",
+							a.Name,
+							strings.Join(a.Triggers, ", "),
+						)
+					}
+
+					break
+				}
+			}
+		}
+		r.ctrl.SetAgent(agentName)
+
+		return nil
+	}
+
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
+		Kind: state.SlotKindPicker,
+		Data: slotView(AgentPicker),
+	}))
+
+	return nil
+}
+
+func (r *Registry) handleEffort(args []string) error {
+	model, err := currentThinkingModel(r.ctrl)
+	if err != nil {
+		return err
+	}
+
+	capability, err := model.requireCapability("effort")
+	if err != nil {
+		return err
+	}
+
+	if len(args) > 1 {
+		return fmt.Errorf("usage: /effort [level|default]")
+	}
+
+	if len(args) == 1 {
+		value := strings.ToLower(args[0])
+		if value == "default" {
+			r.ctrl.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
+			return nil
+		}
+
+		values := make([]string, 0, len(capability.Values))
+		for _, option := range capability.Values {
+			values = append(values, option.Value)
+		}
+
+		if !slices.Contains(values, value) {
+			return fmt.Errorf("unsupported effort %q (available: %s)", value, strings.Join(values, ", "))
+		}
+		r.ctrl.SetThinking(
+			api.ThinkingSetting{Type: "effort", Effort: value},
+			"/effort "+value,
+			"Thinking effort set to "+value,
+		)
+
+		return nil
+	}
+
+	opts := make([]uicomponents.Option, 0, len(capability.Values)+1)
+	for _, value := range capability.Values {
+		opts = append(
+			opts,
+			uicomponents.Option{
+				Value:       value.Value,
+				Label:       value.Value,
+				Description: value.Description,
+				Current:     strings.EqualFold(value.Value, r.ctrl.Session.Get().Thinking),
+			},
+		)
+	}
+	opts = append(opts, uicomponents.Option{Value: "default", Label: "default"})
+	picker := components.NewPicker("Select thinking effort:", opts, func(opt uicomponents.Option) {
+		if err := r.handleEffort([]string{opt.Value}); err != nil {
+			r.ctrl.AppendError("Error", err.Error())
+		}
+	})
+	picker.OnCancel = func() { r.ctrl.AppendCommandOutput("/effort", "Exited /effort command") }
+	r.ctrl.Slot.Update(
+		kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Kind: state.SlotKindPicker, Data: picker}),
+	)
+
+	return nil
+}
+
+func (r *Registry) handleTheme(args []string) error {
+	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+		themeName := strings.TrimSpace(args[0])
+		if err := theme.Set(themeName); err != nil {
+			return err
+		}
+		r.ctrl.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
+
+		return nil
+	}
+
+	themes := theme.List()
+	current := theme.GetName()
+
+	opts := make([]uicomponents.Option, len(themes))
+	for i, name := range themes {
+		opts[i] = uicomponents.Option{
+			Value:   name,
+			Label:   name,
+			Current: name == current,
+		}
+	}
+
+	picker := components.NewPicker("Select theme:", opts, func(opt uicomponents.Option) {
+		if err := theme.Set(opt.Value); err == nil {
+			r.ctrl.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
+		}
+	})
+	picker.Filterable = true
+	picker.OnCancel = func() {
+		r.ctrl.AppendCommandOutput("/theme", "Exited /theme command")
+	}
+	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
+		Kind: state.SlotKindPicker,
+		Data: picker,
+	}))
+
+	return nil
+}
+
+type ModelPickerViewProps struct {
+	Picker  components.PickerProps
+	Aliases []api.AliasAssignment
+}
+
+// ModelPicker renders an interactive model picker querying daemon models via wind.
+var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	st := controller.Use()
+	c := st.Client()
+	currentModel := state.UseSession(state.SessionState.ActiveModelID)
+	result := queries.UseModels()
+	aliases := queries.UseAliasAssignments()
+	showEditor, setShowEditor := kx.UseState(false)
+	editorTarget := kx.UseRef(api.Model{})
+
+	opts := modelPickerOptions(result.Data, currentModel)
+
+	kx.UseEffect(func() {
+		if c == nil {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("Client unavailable.")
+
+			return
+		}
+
+		if result.IsLoading || result.IsFetching {
+			return
+		}
+
+		switch {
+		case result.IsError:
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendError("Error", result.Error.Error())
+		case len(result.Data) == 0:
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("No models available.")
+		case len(opts) == 0:
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("No chat-capable models available.")
+		}
+	}, st, c == nil, result.IsLoading, result.IsFetching, result.IsError, result.Error, len(result.Data), len(opts))
+
+	if c == nil {
+		return nil
+	}
+
+	if result.IsLoading {
+		return LoadingHint.Props("Loading models...")
+	}
+
+	if result.IsError || len(result.Data) == 0 || len(opts) == 0 {
+		return nil
+	}
+
+	if showEditor() && editorTarget.Current.Provider != "" {
+		return ModelAliasEditorSlot.Props(ModelAliasEditorSlotProps{
+			ProviderName: editorTarget.Current.Provider,
+			ModelID:      modelIDPart(editorTarget.Current.ID),
+			ModelName:    firstNonEmpty(editorTarget.Current.Label, editorTarget.Current.Name),
+			OnDone: func(message string, err error) {
+				setShowEditor(false)
+
+				if err != nil {
+					st.AppendError("Alias editor", err.Error())
+					return
+				}
+				st.AppendCommandOutput("/model", message)
+				refreshProviderWorkspaceContext(st, context.Background())
+			},
+			OnCancel: func() { setShowEditor(false) },
+		})
+	}
+
+	picker := components.NewPicker("Select model:", opts, func(opt uicomponents.Option) {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+		st.SetModel(opt.Value)
+	})
+	picker.Filterable = true
+	picker.GroupLabel = modelPickerGroupLabel(result.Data)
+	picker.Footer = modelPickerFooter(result.Data)
+	picker.Bindings = append(slices.Clone(components.DefaultPickerBindings),
+		uicomponents.KeyBinding{Key: "f2", Label: "Edit aliases"},
+	)
+	picker.Keys = map[string]func(uicomponents.Option){
+		// F2 matches /sessions' rename chord: function keys reach the picker
+		// even while the filter input owns printable characters, and Enter
+		// stays a strictly ephemeral session model switch.
+		"f2": func(opt uicomponents.Option) {
+			editorTarget.Current = api.Model{}
+
+			for _, m := range result.Data {
+				if m.ID == opt.Value {
+					editorTarget.Current = m
+					break
+				}
+			}
+
+			if editorTarget.Current.Provider != "" {
+				setShowEditor(true)
+			}
+		},
+	}
+	picker.OnCancel = func() {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+		st.AppendCommandOutput("/model", "Exited /model command")
+	}
+
+	return ModelPickerView.Props(ModelPickerViewProps{Picker: picker, Aliases: aliases.Data})
+})
+
+var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) kx.Node {
+	width := kx.UseViewportSize().Width
+	picker := props.Picker
+	picker.Subtitle = modelAliasStatusLine(props.Aliases, width)
+	picker.Columns = modelPickerColumns(picker.Options, width)
+
+	return components.Picker.Props(picker)
+})
+
+// AgentPicker renders an interactive agent picker querying daemon agents via wind.
+var AgentPicker = kx.FC("AgentPicker", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	st := controller.Use()
+	c := st.Client()
+
+	result := queries.UseAgents()
+
+	kx.UseEffect(func() {
+		if c == nil {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("Client unavailable.")
+
+			return
+		}
+
+		if result.IsLoading {
+			return
+		}
+
+		if result.IsError {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendError("Error", result.Error.Error())
+		} else if len(result.Data) == 0 {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+			st.AppendNotice("No agents available.")
+		}
+	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
+
+	if c == nil {
+		return nil
+	}
+
+	if result.IsLoading {
+		return LoadingHint.Props("Loading agents...")
+	}
+
+	if result.IsError || len(result.Data) == 0 {
+		return nil
+	}
+
+	currentAgent := st.Session.Get().Config.Agent
+	if st.Session.Get().Session != nil {
+		currentAgent = st.Session.Get().Session.Config.Agent
+	}
+
+	opts := make([]uicomponents.Option, len(result.Data))
+	for i, a := range result.Data {
+		opts[i] = uicomponents.Option{
+			Value:       a.Name,
+			Label:       a.Name,
+			Description: agentDescription(a),
+			Current:     a.Name == currentAgent,
+		}
+	}
+
+	picker := components.NewPicker("Select agent:", opts, func(opt uicomponents.Option) {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+
+		for _, a := range result.Data {
+			if a.Name == opt.Value {
+				if !a.CanHumanTrigger() {
+					st.AppendError(
+						"Error",
+						fmt.Sprintf(
+							"Agent %q cannot be triggered by human (triggers: %s)",
+							a.Name,
+							strings.Join(a.Triggers, ", "),
+						),
+					)
+
+					return
+				}
+
+				break
+			}
+		}
+		st.SetAgent(opt.Value)
+	})
+	picker.Filterable = true
+	picker.OnCancel = func() {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+		st.AppendCommandOutput("/agent", "Exited /agent command")
+	}
+
+	return components.Picker.Props(picker)
+})
+
+var LoadingHint = kx.FC("LoadingHint", func(text string) kx.Node {
 	state.UseHint(text)
 	return nil
 })
+
+func modeOptionsWithActive(active api.PermissionMode) []uicomponents.Option {
+	modes := []struct {
+		mode api.PermissionMode
+		desc string
+	}{
+		{api.ModeDefault, "Read tools run; edits, shell and network ask"},
+		{api.ModeAcceptEdits, "Auto-approve workspace file edits; shell and network ask"},
+		{api.ModePlan, "Investigate and draft plans without editing code; mutations ask"},
+		{api.ModeAsk, "Answer questions without modifying code; mutations ask"},
+		{api.ModeAuto, "Auto-approve all allowed actions without prompts"},
+	}
+
+	opts := make([]uicomponents.Option, len(modes))
+	for i, m := range modes {
+		opts[i] = uicomponents.Option{
+			Value:       string(m.mode),
+			Label:       string(m.mode),
+			Description: m.desc,
+			Current:     m.mode == active,
+		}
+	}
+
+	return opts
+}
+
+func isValidPermissionMode(m api.PermissionMode) bool {
+	switch m {
+	case api.ModeDefault, api.ModeAcceptEdits, api.ModePlan, api.ModeAsk, api.ModeAuto:
+		return true
+	default:
+		return false
+	}
+}
 
 // modelPickerOptions builds the /model rows from the daemon's model listing.
 // Only models that can serve chat completion are offered, since a session cannot
@@ -463,129 +808,6 @@ func modelAliasRefs(aliases []string) []string {
 	return refs
 }
 
-// ModelPicker renders an interactive model picker querying daemon models via wind.
-func ModelPicker(slotID string) kitex.Node {
-	return modelPickerFC.Props(slotID)
-}
-
-var modelPickerFC = kitex.FC("ModelPicker", func(slotID string) kitex.Node {
-	st := controller.Use()
-	c := st.Client()
-	currentModel := state.UseSession(state.SessionState.ActiveModelID)
-	result := queries.UseModels()
-	aliases := queries.UseAliasAssignments()
-	showEditor, setShowEditor := kitex.UseState(false)
-	editorTarget := kitex.UseRef(api.Model{})
-
-	opts := modelPickerOptions(result.Data, currentModel)
-
-	kitex.UseEffect(func() {
-		if c == nil {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("Client unavailable.")
-
-			return
-		}
-
-		if result.IsLoading || result.IsFetching {
-			return
-		}
-
-		switch {
-		case result.IsError:
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendError("Error", result.Error.Error())
-		case len(result.Data) == 0:
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("No models available.")
-		case len(opts) == 0:
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("No chat-capable models available.")
-		}
-	}, st, c == nil, result.IsLoading, result.IsFetching, result.IsError, result.Error, len(result.Data), len(opts))
-
-	if c == nil {
-		return nil
-	}
-
-	if result.IsLoading {
-		return loadingHint.Props("Loading models...")
-	}
-
-	if result.IsError || len(result.Data) == 0 || len(opts) == 0 {
-		return nil
-	}
-
-	if showEditor() && editorTarget.Current.Provider != "" {
-		return modelAliasEditorSlot.Props(modelAliasEditorSlotProps{
-			ProviderName: editorTarget.Current.Provider,
-			ModelID:      modelIDPart(editorTarget.Current.ID),
-			ModelName:    firstNonEmpty(editorTarget.Current.Label, editorTarget.Current.Name),
-			onDone: func(message string, err error) {
-				setShowEditor(false)
-
-				if err != nil {
-					st.AppendError("Alias editor", err.Error())
-					return
-				}
-				st.AppendCommandOutput("/model", message)
-				refreshProviderWorkspaceContext(st, context.Background())
-			},
-			onCancel: func() { setShowEditor(false) },
-		})
-	}
-
-	picker := components.NewPicker("Select model:", opts, func(opt uicomponents.Option) {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-		st.SetModel(opt.Value)
-	})
-	picker.Filterable = true
-	picker.GroupLabel = modelPickerGroupLabel(result.Data)
-	picker.Footer = modelPickerFooter(result.Data)
-	picker.Bindings = append(slices.Clone(components.DefaultPickerBindings),
-		uicomponents.KeyBinding{Key: "f2", Label: "Edit aliases"},
-	)
-	picker.Keys = map[string]func(uicomponents.Option){
-		// F2 matches /sessions' rename chord: function keys reach the picker
-		// even while the filter input owns printable characters, and Enter
-		// stays a strictly ephemeral session model switch.
-		"f2": func(opt uicomponents.Option) {
-			editorTarget.Current = api.Model{}
-
-			for _, m := range result.Data {
-				if m.ID == opt.Value {
-					editorTarget.Current = m
-					break
-				}
-			}
-
-			if editorTarget.Current.Provider != "" {
-				setShowEditor(true)
-			}
-		},
-	}
-	picker.OnCancel = func() {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-		st.AppendCommandOutput("/model", "Exited /model command")
-	}
-
-	return modelPickerView.Props(modelPickerViewProps{picker: picker, aliases: aliases.Data})
-})
-
-type modelPickerViewProps struct {
-	picker  components.PickerProps
-	aliases []api.AliasAssignment
-}
-
-var modelPickerView = kitex.FC("ModelPickerView", func(props modelPickerViewProps) kitex.Node {
-	width := kitex.UseViewportSize().Width
-	picker := props.picker
-	picker.Subtitle = modelAliasStatusLine(props.aliases, width)
-	picker.Columns = modelPickerColumns(picker.Options, width)
-
-	return components.Picker(picker)
-})
-
 // modelIDPart strips the "provider/" prefix from a qualified model id.
 func modelIDPart(id string) string {
 	if _, after, ok := strings.Cut(id, "/"); ok {
@@ -633,38 +855,6 @@ func modelAliasStatusLine(assignments []api.AliasAssignment, width int) string {
 	return line
 }
 
-func (r *Registry) handleAgent(args []string) error {
-	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-		agentName := strings.TrimSpace(args[0])
-
-		if agents := r.ctrl.Workspace.Get().Agents; agents != nil {
-			for _, a := range agents {
-				if a.Name == agentName {
-					if !a.CanHumanTrigger() {
-						return fmt.Errorf(
-							"agent %q cannot be triggered by human (triggers: %s)",
-							a.Name,
-							strings.Join(a.Triggers, ", "),
-						)
-					}
-
-					break
-				}
-			}
-		}
-		r.ctrl.SetAgent(agentName)
-
-		return nil
-	}
-
-	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
-		Kind: state.SlotKindPicker,
-		Data: AgentPicker,
-	}))
-
-	return nil
-}
-
 // triggerBadge formats the trigger badge shown alongside an agent so the picker
 // and autocomplete surface which caller types may invoke it. An empty trigger
 // list means the agent is unrestricted.
@@ -684,200 +874,4 @@ func agentDescription(a api.Agent) string {
 	}
 
 	return "[" + badge + "]"
-}
-
-// AgentPicker renders an interactive agent picker querying daemon agents via wind.
-func AgentPicker(slotID string) kitex.Node {
-	return agentPickerFC.Props(slotID)
-}
-
-var agentPickerFC = kitex.FC("AgentPicker", func(slotID string) kitex.Node {
-	st := controller.Use()
-	c := st.Client()
-
-	result := queries.UseAgents()
-
-	kitex.UseEffect(func() {
-		if c == nil {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("Client unavailable.")
-
-			return
-		}
-
-		if result.IsLoading {
-			return
-		}
-
-		if result.IsError {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendError("Error", result.Error.Error())
-		} else if len(result.Data) == 0 {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-			st.AppendNotice("No agents available.")
-		}
-	}, st, c == nil, result.IsLoading, result.IsError, result.Error, len(result.Data))
-
-	if c == nil {
-		return nil
-	}
-
-	if result.IsLoading {
-		return loadingHint.Props("Loading agents...")
-	}
-
-	if result.IsError || len(result.Data) == 0 {
-		return nil
-	}
-
-	currentAgent := st.Session.Get().Config.Agent
-	if st.Session.Get().Session != nil {
-		currentAgent = st.Session.Get().Session.Config.Agent
-	}
-
-	opts := make([]uicomponents.Option, len(result.Data))
-	for i, a := range result.Data {
-		opts[i] = uicomponents.Option{
-			Value:       a.Name,
-			Label:       a.Name,
-			Description: agentDescription(a),
-			Current:     a.Name == currentAgent,
-		}
-	}
-
-	picker := components.NewPicker("Select agent:", opts, func(opt uicomponents.Option) {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-
-		for _, a := range result.Data {
-			if a.Name == opt.Value {
-				if !a.CanHumanTrigger() {
-					st.AppendError(
-						"Error",
-						fmt.Sprintf(
-							"Agent %q cannot be triggered by human (triggers: %s)",
-							a.Name,
-							strings.Join(a.Triggers, ", "),
-						),
-					)
-
-					return
-				}
-
-				break
-			}
-		}
-		st.SetAgent(opt.Value)
-	})
-	picker.Filterable = true
-	picker.OnCancel = func() {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
-		st.AppendCommandOutput("/agent", "Exited /agent command")
-	}
-
-	return components.Picker(picker)
-})
-
-func (r *Registry) handleEffort(args []string) error {
-	model, err := currentThinkingModel(r.ctrl)
-	if err != nil {
-		return err
-	}
-
-	capability, err := model.requireCapability("effort")
-	if err != nil {
-		return err
-	}
-
-	if len(args) > 1 {
-		return fmt.Errorf("usage: /effort [level|default]")
-	}
-
-	if len(args) == 1 {
-		value := strings.ToLower(args[0])
-		if value == "default" {
-			r.ctrl.SetThinking(api.ThinkingSetting{Type: "default"}, "/effort default", "Thinking reset to default")
-			return nil
-		}
-
-		values := make([]string, 0, len(capability.Values))
-		for _, option := range capability.Values {
-			values = append(values, option.Value)
-		}
-
-		if !slices.Contains(values, value) {
-			return fmt.Errorf("unsupported effort %q (available: %s)", value, strings.Join(values, ", "))
-		}
-		r.ctrl.SetThinking(
-			api.ThinkingSetting{Type: "effort", Effort: value},
-			"/effort "+value,
-			"Thinking effort set to "+value,
-		)
-
-		return nil
-	}
-
-	opts := make([]uicomponents.Option, 0, len(capability.Values)+1)
-	for _, value := range capability.Values {
-		opts = append(
-			opts,
-			uicomponents.Option{
-				Value:       value.Value,
-				Label:       value.Value,
-				Description: value.Description,
-				Current:     strings.EqualFold(value.Value, r.ctrl.Session.Get().Thinking),
-			},
-		)
-	}
-	opts = append(opts, uicomponents.Option{Value: "default", Label: "default"})
-	picker := components.NewPicker("Select thinking effort:", opts, func(opt uicomponents.Option) {
-		if err := r.handleEffort([]string{opt.Value}); err != nil {
-			r.ctrl.AppendError("Error", err.Error())
-		}
-	})
-	picker.OnCancel = func() { r.ctrl.AppendCommandOutput("/effort", "Exited /effort command") }
-	r.ctrl.Slot.Update(
-		kites.Bind((*state.SlotState).Enqueue, state.SlotItem{Kind: state.SlotKindPicker, Data: picker}),
-	)
-
-	return nil
-}
-
-func (r *Registry) handleTheme(args []string) error {
-	if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-		themeName := strings.TrimSpace(args[0])
-		if err := theme.Set(themeName); err != nil {
-			return err
-		}
-		r.ctrl.AppendCommandOutput("/theme "+themeName, fmt.Sprintf("Theme set to %s.", themeName))
-
-		return nil
-	}
-
-	themes := theme.List()
-	current := theme.GetName()
-
-	opts := make([]uicomponents.Option, len(themes))
-	for i, name := range themes {
-		opts[i] = uicomponents.Option{
-			Value:   name,
-			Label:   name,
-			Current: name == current,
-		}
-	}
-
-	picker := components.NewPicker("Select theme:", opts, func(opt uicomponents.Option) {
-		if err := theme.Set(opt.Value); err == nil {
-			r.ctrl.AppendCommandOutput("/theme "+opt.Value, fmt.Sprintf("Theme set to %s.", opt.Value))
-		}
-	})
-	picker.Filterable = true
-	picker.OnCancel = func() {
-		r.ctrl.AppendCommandOutput("/theme", "Exited /theme command")
-	}
-	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
-		Kind: state.SlotKindPicker,
-		Data: picker,
-	}))
-
-	return nil
 }

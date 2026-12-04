@@ -10,7 +10,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -25,7 +25,7 @@ func createQuestionInstance(
 ) (*trail.Instance, *mock.Backend) {
 	t.Helper()
 	b := mock.New(100, 35)
-	app := kitex.FC("QuestionTest", func(_ kitex.NoProps) kitex.Node { return QuestionPrompt(props) })
+	app := kx.FC("QuestionTest", func(_ kx.NoProps) kx.Node { return QuestionPrompt.Props(props) })
 
 	inst, err := trail.New(controller.Provider(st, app()), trail.WithBackend(b))
 	if err != nil {

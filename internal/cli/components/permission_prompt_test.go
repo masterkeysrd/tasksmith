@@ -6,7 +6,7 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -30,8 +30,8 @@ func TestPermissionPromptRendering(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})
@@ -94,8 +94,8 @@ func TestPermissionPromptTabScopeCycle(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})
@@ -154,8 +154,8 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 1. Press 'y' -> DecisionAllowOnce
 	var dec1 api.PermissionDecision
 	b := mock.New(80, 24)
-	app1 := kitex.FC("App1", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app1 := kx.FC("App1", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
 				dec1 = dec
@@ -174,8 +174,8 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 2. Cycle to project scope, press 'a' -> DecisionAllowSession with scope project
 	var dec2 api.PermissionDecision
 	b2 := mock.New(80, 24)
-	app2 := kitex.FC("App2", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app2 := kx.FC("App2", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
 				dec2 = dec
@@ -203,8 +203,8 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 	// 3. Press 'n' -> DecisionReject
 	var dec3 api.PermissionDecision
 	b3 := mock.New(80, 24)
-	app3 := kitex.FC("App3", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app3 := kx.FC("App3", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
 				dec3 = dec
@@ -256,7 +256,7 @@ func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 				}
 			}
 
-			app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt(props)), 100, 24)
+			app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(props)), 100, 24)
 			if out := app.Text(); strings.Contains(out, "Yes, and switch to accept_edits") != tt.enabled {
 				t.Errorf("want accept edits option present=%t, got:\n%s", tt.enabled, out)
 			}
@@ -290,8 +290,8 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	// 1. Navigate down to second pattern row and press Enter
 	var dec1 api.PermissionDecision
 	b := mock.New(80, 24)
-	app1 := kitex.FC("App1", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app1 := kx.FC("App1", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
 				dec1 = dec
@@ -318,8 +318,8 @@ func TestPermissionPromptNavigationAndEnter(t *testing.T) {
 	// 2. Navigate down to Deny row and press Enter
 	var dec2 api.PermissionDecision
 	b2 := mock.New(80, 24)
-	app2 := kitex.FC("App2", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app2 := kx.FC("App2", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 			OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
 				dec2 = dec
@@ -358,8 +358,8 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 
 	b := mock.New(80, 24)
-	app := kitex.FC("App", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app := kx.FC("App", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})
@@ -412,8 +412,8 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	}
 
 	b := mock.New(100, 24)
-	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})
@@ -433,8 +433,8 @@ func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	// A sandboxed request must not show the badge.
 	req.Unsandboxed = false
 	b2 := mock.New(100, 24)
-	app2 := kitex.FC("TestPromptApp2", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app2 := kx.FC("TestPromptApp2", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})
@@ -455,7 +455,7 @@ func TestPermissionPromptShowsExactGrant(t *testing.T) {
 	st := testStore(t)
 
 	pattern := "read(" + strings.Repeat("long-directory/", 8) + "specific-file)"
-	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt(PermissionPromptProps{
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
 		Request: api.PermissionRequest{GrantPatterns: []string{pattern}},
 	})), 170, 24)
 	app.Press(key.Key{Code: key.KeyDown})
@@ -504,8 +504,8 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 	}
 
 	b := mock.New(120, 24)
-	app := kitex.FC("TestPromptApp", func(_ kitex.NoProps) kitex.Node {
-		return PermissionPrompt(PermissionPromptProps{
+	app := kx.FC("TestPromptApp", func(_ kx.NoProps) kx.Node {
+		return PermissionPrompt.Props(PermissionPromptProps{
 			Request: req,
 		})
 	})

@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -11,7 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type questionToolStyles struct {
+type QuestionToolStyles struct {
 	Header   style.Style
 	Question style.Style
 	Answer   style.Style
@@ -20,10 +20,10 @@ type questionToolStyles struct {
 	Column   style.Style
 }
 
-func newQuestionToolStyles(s *theme.Scheme) *questionToolStyles {
+func NewQuestionToolStyles(s *theme.Scheme) *QuestionToolStyles {
 	common := styles.NewCommon(s)
 
-	return &questionToolStyles{
+	return &QuestionToolStyles{
 		Header: style.S().
 			Bold(true).
 			Foreground(s.Color.Text.Accent).
@@ -52,9 +52,9 @@ func newQuestionToolStyles(s *theme.Scheme) *questionToolStyles {
 	}
 }
 
-var QuestionToolWidget = kitex.FC("QuestionToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newQuestionToolStyles)
-	tools := styles.Use(newMessageToolStyles)
+var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewQuestionToolStyles)
+	tools := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 	input := tool.Input[api.AskQuestionInput]()
 	var output api.AskQuestionOutput
@@ -97,19 +97,19 @@ var QuestionToolWidget = kitex.FC("QuestionToolWidget", func(props MessageToolPr
 		heading = "Questions interrupted:"
 	}
 
-	row := func(prefix, text string, textStyle style.Style) kitex.Node {
-		return kitex.Box.Style(
+	row := func(prefix, text string, textStyle style.Style) kx.Node {
+		return kx.Box.Style(
 			sheet.Row,
-			kitex.Span.Style(sheet.Prefix, kitex.Text(prefix)),
-			kitex.Span.Style(textStyle, kitex.Text(text)),
+			kx.Span.Style(sheet.Prefix, kx.Text(prefix)),
+			kx.Span.Style(textStyle, kx.Text(text)),
 		)
 	}
-	headerRow := kitex.Box.Style(
+	headerRow := kx.Box.Style(
 		sheet.Row,
-		kitex.Span.Style(sheet.Header, kitex.Text(heading)),
+		kx.Span.Style(sheet.Header, kx.Text(heading)),
 		ToolAutoApprovedBadge.Props(MessageToolProps{Tool: tool}),
 	)
-	children := []kitex.Node{headerRow}
+	children := []kx.Node{headerRow}
 
 	for i, q := range input.Questions {
 		if strings.TrimSpace(q.Question) == "" {
@@ -133,5 +133,5 @@ var QuestionToolWidget = kitex.FC("QuestionToolWidget", func(props MessageToolPr
 		children = append(children, ToolSubline.Props(ToolSublineProps{Subline: err, Prefix: toolSublineLastPrefix}))
 	}
 
-	return kitex.Box.Style(sheet.Column, children...)
+	return kx.Box.Style(sheet.Column, children...)
 })

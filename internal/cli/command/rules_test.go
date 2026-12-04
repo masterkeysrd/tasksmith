@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -140,7 +140,8 @@ func TestRuleTriggersSummary(t *testing.T) {
 }
 
 func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
-	_, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
+	browser := RulesBrowser.Props(SlotProps{SlotID: "rules"})
+	_, app, update := listingBrowser[api.Rule](t, "rules", browser, queries.InvalidateRules)
 
 	out := app.WaitFor(func(out string) bool { return strings.Contains(out, "Rules (0 available)") })
 	if !strings.Contains(out, "No rules configured") {
@@ -200,7 +201,7 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestRulesBrowserNarrowDescriptions(t *testing.T) {
-	view := kitex.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser("rules"))
+	view := kx.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser.Props(SlotProps{SlotID: "rules"}))
 	_, app, update := listingBrowser[api.Rule](t, "rules", view, queries.InvalidateRules)
 	update([]api.Rule{
 		{Name: "first-rule", Description: strings.Repeat("rule text ", 12)},
@@ -214,7 +215,8 @@ func TestRulesBrowserNarrowDescriptions(t *testing.T) {
 }
 
 func TestRulesBrowserNavigation(t *testing.T) {
-	_, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
+	browser := RulesBrowser.Props(SlotProps{SlotID: "rules"})
+	_, app, update := listingBrowser[api.Rule](t, "rules", browser, queries.InvalidateRules)
 	rule := api.Rule{Name: "go-style", Triggers: api.RuleTriggers{Globs: []string{"*.go"}}}
 	update([]api.Rule{rule})
 	app.WaitFor(func(out string) bool { return strings.Contains(out, "go-style") })
@@ -254,10 +256,10 @@ func TestRuleMarkdownViewerRendering(t *testing.T) {
 		Instructions: "# Go Errors\n\n- Wrap errors with fmt.Errorf",
 	}
 
-	out := renderTestNode(t, st, ruleMarkdownViewer.Props(ruleMarkdownProps{
-		slotID:  "slot-3",
-		rule:    rl,
-		onClose: func() {},
+	out := renderTestNode(t, st, RuleMarkdownViewer.Props(RuleMarkdownViewerProps{
+		SlotID:  "slot-3",
+		Rule:    rl,
+		OnClose: func() {},
 	}))
 
 	if !strings.Contains(out, "Rule: go-error-handling") {
@@ -379,7 +381,8 @@ func TestLoadedRuleNamesFromSession(t *testing.T) {
 }
 
 func TestRulesBrowserShowsLoadedBadgeFromSession(t *testing.T) {
-	st, app, update := listingBrowser[api.Rule](t, "rules", RulesBrowser("rules"), queries.InvalidateRules)
+	browser := RulesBrowser.Props(SlotProps{SlotID: "rules"})
+	st, app, update := listingBrowser[api.Rule](t, "rules", browser, queries.InvalidateRules)
 	update([]api.Rule{
 		{
 			Name:        "go-globs",

@@ -3,7 +3,7 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -18,6 +18,20 @@ const (
 	ToneWarning
 	ToneError
 )
+
+type BadgeProps struct {
+	Icon  string
+	Label string
+	Tone  Tone
+}
+
+var Badge = kx.FC("Badge", func(props BadgeProps) kx.Node {
+	s := styles.UseCommon()
+
+	return kx.Span.Style(props.Tone.textStyle(s),
+		kx.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
+	)
+})
 
 func (t Tone) textStyle(s styles.Common) style.Style {
 	switch t {
@@ -35,21 +49,3 @@ func (t Tone) textStyle(s styles.Common) style.Style {
 		return s.Primary
 	}
 }
-
-type BadgeProps struct {
-	Icon  string
-	Label string
-	Tone  Tone
-}
-
-func Badge(props BadgeProps) kitex.Node {
-	return badgeFC.Props(props)
-}
-
-var badgeFC = kitex.FC("Badge", func(props BadgeProps) kitex.Node {
-	s := styles.UseCommon()
-
-	return kitex.Span.Style(props.Tone.textStyle(s),
-		kitex.Text(strings.TrimSpace(props.Icon+" "+props.Label)),
-	)
-})

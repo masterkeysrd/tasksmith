@@ -15,7 +15,7 @@ import (
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -29,24 +29,6 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type mcpAuthScreenProps struct {
-	state    *kites.Store[mcpAuthState]
-	onSubmit func(string)
-	onClose  func()
-}
-
-var mcpAuthScreen = kitex.FC("MCPAuthScreen", func(props mcpAuthScreenProps) kitex.Node {
-	state := kites.Use(props.state, func(s mcpAuthState) mcpAuthState { return s })
-
-	return uicomponents.OAuthPrompt(uicomponents.OAuthPromptProps{
-		Title:    "Authenticating with " + state.server + "…",
-		AuthURL:  state.authURL,
-		Status:   state.status,
-		OnSubmit: props.onSubmit,
-		OnClose:  props.onClose,
-	})
-})
-
 // enqueueMCPBrowser opens the server browser with an optional status line.
 func enqueueMCPBrowser(st *controller.Controller, notice string) {
 	enqueueMCPBrowserWithStore(st, notice, nil)
@@ -58,11 +40,11 @@ func enqueueMCPBrowser(st *controller.Controller, notice string) {
 func enqueueMCPBrowserAuth(st *controller.Controller, name string) {
 	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: func(slotID string) kitex.Node {
-			return mcpBrowser.Props(mcpBrowserProps{
-				slotID:            slotID,
-				authStore:         newMCPAuthStore(),
-				initialAuthServer: name,
+		Data: func(slotID string) kx.Node {
+			return MCPBrowser.Props(MCPBrowserProps{
+				SlotID:            slotID,
+				AuthStore:         newMCPAuthStore(),
+				InitialAuthServer: name,
 			})
 		},
 	}))
@@ -71,15 +53,810 @@ func enqueueMCPBrowserAuth(st *controller.Controller, name string) {
 func enqueueMCPBrowserWithStore(st *controller.Controller, notice string, noticeStore *kites.Store[string]) {
 	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: func(slotID string) kitex.Node {
-			return mcpBrowser.Props(mcpBrowserProps{
-				slotID:        slotID,
-				initialNotice: notice,
-				noticeStore:   noticeStore,
+		Data: func(slotID string) kx.Node {
+			return MCPBrowser.Props(MCPBrowserProps{
+				SlotID:        slotID,
+				InitialNotice: notice,
+				NoticeStore:   noticeStore,
 			})
 		},
 	}))
 }
+
+type MCPViewStyles struct {
+	Success, Warning, Failure, Info, Muted, Cell, Clipped, Icon style.Style
+	Viewport, Heading, Title, Secondary, Scope, Disabled        style.Style
+}
+
+func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
+	common := styles.NewCommon(s)
+	icon := style.S().WhiteSpace(style.WhiteSpacePre)
+
+	return MCPViewStyles{
+		Success: common.Success,
+		Warning: common.Warning,
+		Failure: common.Error,
+		Info:    style.S().Foreground(s.Color.Text.Info),
+		Muted:   common.Muted,
+		Cell: common.Row.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Clipped: icon.
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Icon: icon,
+		Viewport: common.Column.
+			Width(style.Percent(100)).
+			OverflowY(style.OverflowAuto).
+			ScrollbarY(true),
+		Heading:   common.Row.MarginBottom(1),
+		Title:     common.Title,
+		Secondary: common.Secondary,
+		Scope: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		Disabled: common.Muted.Bold(true),
+	}
+}
+
+func (s MCPViewStyles) iconColor(status api.MCPStatus) style.Style {
+	switch status {
+	case api.MCPStatusConnected:
+		return s.Success
+	case api.MCPStatusAuthRequired:
+		return s.Warning
+	case api.MCPStatusError:
+		return s.Failure
+	case api.MCPStatusConnecting:
+		return s.Info
+	default:
+		return s.Muted
+	}
+}
+
+func (s MCPViewStyles) rowColor(status api.MCPStatus) style.Style {
+	if status == api.MCPStatusConnected || status == api.MCPStatusDisconnected {
+		return s.Muted
+	}
+
+	return s.iconColor(status)
+}
+
+type MCPPromptStyles struct {
+	Row, Header, Warning, Secondary, Muted, Input style.Style
+}
+
+func NewMCPPromptStyles(s *theme.Scheme) MCPPromptStyles {
+	common := styles.NewCommon(s)
+
+	return MCPPromptStyles{
+		Row:       common.Row,
+		Header:    common.Row.Margin(0, 0, 1, 0),
+		Warning:   common.Warning.Bold(true),
+		Secondary: common.Secondary,
+		Muted:     common.Muted,
+		Input:     style.S().Flex(1),
+	}
+}
+
+// LivePaneProps is embedded in the props of every browser pane that renders the live
+// MCP listing. Kitex memoizes a component whose subtree is large enough once its
+// props compare equal, and it compares them by reflection at a bounded depth, which
+// can judge two genuinely different servers or tools equal. A pane whose whole job is
+// to report what the daemon just discovered would then keep painting the snapshot
+// taken when it opened, so these panes decline memoization: re-rendering one small
+// view is a far cheaper failure than showing a stale policy verdict.
+type LivePaneProps struct{}
+
+// Equal reports live pane props as never equal, which disables automatic memoization.
+func (LivePaneProps) Equal(any) bool { return false }
+
+type MCPBrowserProps struct {
+	SlotID        string
+	InitialNotice string
+	NoticeStore   *kites.Store[string]
+	// authStore carries an interactive authorization in progress. It is supplied
+	// when the browser opens straight onto the authorization screen, so the flow
+	// outlives the pane showing it.
+	AuthStore *kites.Store[mcpAuthState]
+	// initialAuthServer names the server to authorize as soon as the browser opens.
+	InitialAuthServer string
+}
+
+// MCPBrowser renders the interactive MCP server browser inside <Slot />.
+var MCPBrowser = kx.FC("MCPBrowser", func(props MCPBrowserProps) kx.Node {
+	common := styles.UseCommon()
+
+	return flight.Stack(flight.StackProps{
+		InitialRoute: mcpRoute{},
+		RenderRoute: func(r flight.Route) kx.Node {
+			return kx.Box.Style(common.Column, MCPScreen.Props(MCPScreenProps{props, r.(mcpRoute)}))
+		},
+	})
+})
+
+type MCPScreenProps struct {
+	MCPBrowserProps
+	Route mcpRoute
+}
+
+var MCPScreen = kx.FC("MCPScreen", func(props MCPScreenProps) kx.Node {
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	servers := state.UseWorkspace(state.WorkspaceState.SelectMCPServers)
+	read, set := kx.UseState(mcpUIState{notice: props.InitialNotice})
+	ui := mcpUI{read: read, change: set.Update}
+
+	activeNoticeStore := props.NoticeStore
+	if activeNoticeStore == nil {
+		activeNoticeStore = emptyMCPNoticeStore
+	}
+	sharedNotice := kites.Use(activeNoticeStore, func(s string) string { return s })
+
+	actions := useMCPActions(st, props.SlotID, servers, ui)
+	auth := useMCPBrowserAuth(props, st, nav, servers, ui)
+	useMCPListing(st, servers, ui)
+
+	notice := firstNonEmpty(read().notice, sharedNotice)
+
+	return MCPRouteView.Props(MCPRouteViewProps{
+		MCPScreenProps: props,
+		Servers:        servers,
+		Actions:        actions,
+		Auth:           auth,
+		UI:             ui,
+		Notice:         notice,
+		ToolNotice:     read().toolNotice,
+	})
+})
+
+type MCPRouteViewProps struct {
+	LivePaneProps
+	MCPScreenProps
+	Servers    []api.MCPServer
+	Actions    mcpActions
+	Auth       mcpAuthActions
+	UI         mcpUI
+	Notice     string
+	ToolNotice string
+}
+
+var MCPRouteView = kx.FC("MCPRouteView", func(props MCPRouteViewProps) kx.Node {
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	actions := props.Actions
+	auth := props.Auth
+	servers := props.Servers
+	ui := props.UI
+	current := props.Route
+	// useTarget runs a chosen prompt or resource, collecting arguments first when
+	// the prompt declares any. The browser hides the composer while open, so it
+	// closes before the turn is submitted.
+	useTarget := func(target mcpTarget) {
+		if target.kind == mcpTargetPrompt && mcpPromptNeedsArgs(target) {
+			nav.Push(mcpRoute{pane: mcpPaneArgs, server: target.server.Name, item: target.name})
+			return
+		}
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+		confirmMCPSubmission(st, target, "")
+	}
+
+	server, found := findMCPServer(servers, current.server)
+	if current.server != "" && !found && (current.pane != mcpPaneAuth || props.InitialAuthServer == "") {
+		back := func() { nav.Reset(mcpRoute{}) }
+		if current.pane == mcpPaneAuth {
+			back = auth.leave
+		}
+
+		return MCPEmptyNotice.Props(MCPEmptyNoticeProps{
+			Title:   current.server,
+			Message: "This server is no longer configured.",
+			Action:  back,
+		})
+	}
+
+	open := func(pane mcpPane) {
+		ui.setNotice("")
+		nav.Push(mcpRoute{pane: pane, server: current.server})
+	}
+	switch current.pane {
+	case mcpPaneAuth:
+		return MCPAuthScreen.Props(MCPAuthScreenProps{
+			State:    auth.state,
+			OnSubmit: auth.submit,
+			OnClose:  auth.leave,
+		})
+	case mcpPaneArgs:
+		target, found := mcpTargetFor(servers, current.server, mcpTargetPrompt, current.item)
+		if !found {
+			return MCPEmptyNotice.Props(
+				MCPEmptyNoticeProps{
+					Title:   current.item,
+					Message: "This prompt is no longer available.",
+					Action:  nav.Pop,
+				},
+			)
+		}
+
+		return MCPArgsPrompt.Props(MCPArgsPromptProps{
+			Target: target,
+			OnSubmit: func(args map[string]string) {
+				submission := target
+				submission.args = args
+				st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+				confirmMCPSubmission(st, submission, "")
+			},
+			OnCancel: nav.Pop,
+		})
+	case mcpPanePrompts, mcpPaneResources:
+		kind := mcpTargetPrompt
+		if current.pane == mcpPaneResources {
+			kind = mcpTargetResource
+		}
+
+		return MCPItemPicker.Props(MCPItemPickerProps{
+			Server: server,
+			Kind:   kind,
+			OnBack: nav.Pop,
+			// Routing through useTarget lets a prompt that declares arguments
+			// collect them before it runs.
+			OnSelect: useTarget,
+		})
+	case mcpPaneTools:
+		return MCPToolList.Props(MCPToolListProps{
+			Server: server,
+			OnBack: nav.Pop,
+			OnSelect: func(tool api.MCPToolSummary) {
+				// A notice left over from another tool must not follow the user in here.
+				ui.setToolNotice("")
+				nav.Push(mcpRoute{pane: mcpPaneToolDetail, server: current.server, item: tool.Name})
+			},
+		})
+	case mcpPaneToolDetail:
+		idx := slices.IndexFunc(server.Tools, func(tool api.MCPToolSummary) bool { return tool.Name == current.item })
+		if idx < 0 {
+			return MCPEmptyNotice.Props(
+				MCPEmptyNoticeProps{Title: current.item, Message: "This tool is no longer available.", Action: nav.Pop},
+			)
+		}
+		tool := server.Tools[idx]
+		// A prohibited tool can be permitted only where the manifest can be rewritten,
+		// so the shortcut appears exactly when pressing it would do something.
+		var onEnable func()
+		if !tool.Allowed && mcpEnableManifestReason(server) == "" {
+			onEnable = func() { actions.enableTool(server, tool) }
+		}
+
+		return MCPToolDetail.Props(MCPToolDetailProps{
+			Server:   server,
+			Tool:     tool,
+			Notice:   props.ToolNotice,
+			OnEnable: onEnable,
+			OnBack: func() {
+				ui.setToolNotice("")
+				nav.Pop()
+			},
+		})
+	case mcpPaneInspector:
+		return MCPServerInspector.Props(MCPServerInspectorProps{
+			Server: server,
+			OnBack: func() {
+				ui.setNotice("")
+				nav.Reset(mcpRoute{})
+			},
+			OnTools:     func() { open(mcpPaneTools) },
+			OnPrompts:   func() { open(mcpPanePrompts) },
+			OnResources: func() { open(mcpPaneResources) },
+			OnAuth:      func() { auth.open(server.Name) },
+			OnRestart:   func() { actions.restart(server.Name) },
+			OnToggle:    func() { actions.toggle(server.Name) },
+		})
+	}
+
+	return MCPServerList.Props(MCPServerListProps{
+		SlotID:    props.SlotID,
+		Servers:   servers,
+		Notice:    props.Notice,
+		Actions:   actions,
+		OpenAuth:  auth.open,
+		SetNotice: ui.setNotice,
+	})
+})
+
+type MCPServerListProps struct {
+	LivePaneProps
+	SlotID    string
+	Servers   []api.MCPServer
+	Notice    string
+	Actions   mcpActions
+	OpenAuth  func(string)
+	SetNotice func(string)
+}
+
+var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Node {
+	sheet := styles.Use(NewMCPViewStyles)
+	size := kx.UseViewportSize()
+	st := controller.Use()
+	nav := flight.UseNavigation()
+
+	if len(props.Servers) == 0 {
+		message := "No MCP servers configured. Add one at .agents/mcps/<name>.mcp.yaml."
+		if note := props.Notice; note != "" {
+			message = note
+		}
+
+		return MCPEmptyNotice.Props(MCPEmptyNoticeProps{
+			Title:    "Manage MCP servers (0 configured)",
+			Message:  message,
+			Action:   func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID)) },
+			OnReload: props.Actions.reload,
+		})
+	}
+
+	listed := mcpGroupServers(props.Servers)
+	nameCol, statusCol := mcpListColumns(listed, size.Width)
+
+	// Each scope group is named once, from the first server listed in it, because
+	// the manifest path that reveals where the group lives is per-server.
+	headings := make(map[string]string, len(mcpScopeOrder))
+
+	options := make([]uicomponents.Option, len(listed))
+	for i, server := range listed {
+		scope := mcpScopeName(server)
+		if _, seen := headings[scope]; !seen {
+			headings[scope] = mcpScopeHeading(server)
+		}
+		status := mcpRowStatus(server, statusCol)
+		options[i] = uicomponents.Option{
+			Value:       server.Name,
+			Label:       mcpServerName(server),
+			Description: status,
+			Cells:       []string{mcpServerName(server), status},
+			Icon: kx.Span.Style(sheet.iconColor(server.Status).Merge(sheet.Icon),
+				kx.Text(mcpStatusIcon(server.Status)),
+			),
+			CellNodes: []kx.Node{
+				nil,
+				kx.Box.Style(sheet.Cell,
+					kx.Span.Style(sheet.rowColor(server.Status).Merge(sheet.Clipped), kx.Text(status)),
+				),
+			},
+		}
+	}
+
+	inspect := func(opt uicomponents.Option) {
+		props.SetNotice("")
+		nav.Push(mcpRoute{pane: mcpPaneInspector, server: opt.Value})
+	}
+
+	title := "Manage MCP servers"
+
+	subtitle := mcpServerCountSubtitle(len(listed))
+	if disabled := countDisabledMCPServers(listed); disabled > 0 {
+		subtitle += fmt.Sprintf(" · %d disabled", disabled)
+	}
+
+	if note := strings.TrimSpace(props.Notice); note != "" {
+		subtitle = subtitle + " · " + note
+	}
+
+	pickerProps := components.NewPicker(title, options, inspect)
+	pickerProps.Subtitle = subtitle
+	pickerProps.Columns = []uicomponents.Column{
+		{Width: nameCol, Align: style.TextAlignLeft},
+		{Width: statusCol, Align: style.TextAlignLeft},
+	}
+	pickerProps.GroupLabel = func(opt uicomponents.Option) string {
+		for _, server := range listed {
+			if server.Name == opt.Value {
+				return headings[mcpScopeName(server)]
+			}
+		}
+
+		return ""
+	}
+	// Screen 1 stays unfiltered on purpose: a filter input would swallow the
+	// printable keys this screen advertises, and every action is reachable from
+	// the server card that Enter opens.
+	pickerProps.Bindings = []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "enter", Label: "Open"},
+		{Key: "e", Label: "Toggle"},
+		{Key: "a", Label: "Auth"},
+		{Key: "r", Label: "Restart"},
+		{Key: "esc", Label: "Close"},
+	}
+	pickerProps.Keys = map[string]func(uicomponents.Option){
+		"i":     inspect,
+		"space": func(opt uicomponents.Option) { props.Actions.toggle(opt.Value) },
+		"e":     func(opt uicomponents.Option) { props.Actions.toggle(opt.Value) },
+		"a":     func(opt uicomponents.Option) { props.OpenAuth(opt.Value) },
+		"r":     func(opt uicomponents.Option) { props.Actions.restart(opt.Value) },
+		// Reload keeps R and its chord: the hint row is exactly full at the
+		// narrowest supported width, so the toggle takes the advertised slot.
+		"R":      func(_ uicomponents.Option) { props.Actions.reload() },
+		"ctrl+r": func(_ uicomponents.Option) { props.Actions.reload() },
+	}
+	pickerProps.OnCancel = func() {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+		st.AppendCommandOutput("/mcp", "Exited /mcp command")
+	}
+
+	return components.Picker.Props(pickerProps)
+})
+
+type MCPServerInspectorProps struct {
+	LivePaneProps
+	Server      api.MCPServer
+	OnBack      func()
+	OnTools     func()
+	OnPrompts   func()
+	OnResources func()
+	OnAuth      func()
+	OnRestart   func()
+	OnToggle    func()
+}
+
+// MCPServerInspector renders one server's metadata and everything discovered on it.
+var MCPServerInspector = kx.FC("MCPServerInspector", func(props MCPServerInspectorProps) kx.Node {
+	st := styles.Use(NewMCPViewStyles)
+	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{PageOnly: true})
+	winSize := kx.UseViewportSize()
+
+	actions := mcpMenuActions{
+		onBack:      props.OnBack,
+		onTools:     props.OnTools,
+		onPrompts:   props.OnPrompts,
+		onResources: props.OnResources,
+		onAuth:      props.OnAuth,
+		onRestart:   props.OnRestart,
+		onToggle:    props.OnToggle,
+	}
+	items := mcpMenuFor(props.Server)
+
+	menuItems := make([]uicomponents.ActionMenuItem, len(items))
+	for i, item := range items {
+		menuItems[i] = uicomponents.ActionMenuItem{
+			ID:       fmt.Sprintf("%d", i),
+			Label:    item.Label,
+			Shortcut: item.Key,
+		}
+	}
+
+	trail.UseInput(func(input string, k event.KeyEvent) {
+		if k.MatchString("esc", "escape") {
+			actions.run(mcpMenuBack)
+			return
+		}
+		scroll.HandleKey(input, k)
+	})
+
+	return uicomponents.Panel.Props(
+		uicomponents.PanelProps{},
+		kx.Box(
+			kx.BoxProps{
+				Ref:   scroll.Ref,
+				Style: st.Viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
+			},
+			MCPOverviewCard.Props(MCPOverviewCardProps{Server: props.Server}),
+			MCPBlankRow(),
+			uicomponents.ActionMenu.Props(uicomponents.ActionMenuProps{
+				Items: menuItems, Numbered: true, Indent: mcpCardIndent, UnselectedStyle: &st.Secondary,
+				OnSelect: func(index int, _ uicomponents.ActionMenuItem) {
+					if index >= 0 && index < len(items) {
+						actions.run(items[index].Action)
+					}
+				},
+			}),
+			uicomponents.KeyboardHint.Props(
+				uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, winSize.Width)},
+			),
+		),
+	)
+})
+
+type MCPOverviewCardProps struct {
+	LivePaneProps
+	Server api.MCPServer
+}
+
+// MCPOverviewCard renders the overview card: the server title, its description when
+// it declares one, and the aligned metadata rows.
+var MCPOverviewCard = kx.FC("MCPOverviewCard", func(props MCPOverviewCardProps) kx.Node {
+	sheet := styles.Use(NewMCPViewStyles)
+	server := props.Server
+
+	return kx.Fragment(
+		kx.Box.Style(sheet.Heading,
+			kx.Span.Style(sheet.Title, kx.Text(mcpServerName(server)+" MCP Server")),
+		),
+		kx.If(strings.TrimSpace(server.Description) != "", func() kx.Node {
+			return MCPSectionHeading.Props(MCPSectionHeadingProps{
+				Style: sheet.Muted,
+				Text:  "  " + server.Description,
+			})
+		}),
+		uicomponents.KVList.Props(uicomponents.KVListProps{
+			Items:         mcpStyledFields(sheet, server),
+			Indent:        mcpCardIndent,
+			MinLabelWidth: mcpCardLabelWidth - 2,
+		}),
+	)
+})
+
+type MCPItemPickerProps struct {
+	LivePaneProps
+	Server api.MCPServer
+	Kind   mcpTargetKind
+	OnBack func()
+	// onSelect decides what happens to a chosen item. The browser routes it
+	// through its own state machine so a prompt that declares arguments collects
+	// them before running.
+	OnSelect func(target mcpTarget)
+}
+
+// MCPItemPicker lists one server's prompts or resources and uses the selected
+// one, routing prohibited items through the Option B confirmation. It is
+// searchable, which is what makes a server with dozens of items usable.
+var MCPItemPicker = kx.FC("MCPItemPicker", func(props MCPItemPickerProps) kx.Node {
+	noun := "prompts"
+	if props.Kind == mcpTargetResource {
+		noun = "resources"
+	}
+
+	var items []mcpTarget
+	descriptions := make(map[string]string)
+
+	switch props.Kind {
+	case mcpTargetPrompt:
+		for _, prompt := range props.Server.Prompts {
+			items = append(items, mcpTarget{
+				server:  props.Server,
+				kind:    mcpTargetPrompt,
+				name:    prompt.Name,
+				allowed: prompt.Allowed,
+			})
+			descriptions["prompt:"+prompt.Name] = prompt.Description
+		}
+	case mcpTargetResource:
+		for _, resource := range props.Server.Resources {
+			items = append(items, mcpTarget{
+				server:  props.Server,
+				kind:    mcpTargetResource,
+				name:    resource.Name,
+				uri:     resource.URI,
+				allowed: resource.Allowed,
+			})
+
+			description := resource.URI
+			if resource.Description != "" {
+				description = resource.Description + " · " + resource.URI
+			}
+			descriptions["resource:"+resource.URI] = description
+		}
+	}
+
+	if len(items) == 0 {
+		return MCPEmptyNotice.Props(MCPEmptyNoticeProps{
+			Title:   props.Server.Name + " — " + noun,
+			Message: "No " + noun + " discovered on this server yet.",
+			Action:  props.OnBack,
+		})
+	}
+
+	options := make([]uicomponents.Option, len(items))
+	for i, target := range items {
+		key := string(target.kind) + ":"
+		if target.kind == mcpTargetResource {
+			key += target.uri
+		} else {
+			key += target.name
+		}
+		badge := mcpItemBadge(target.allowed)
+		options[i] = uicomponents.Option{
+			Value:       target.slotValue(),
+			Label:       target.label(),
+			Description: descriptions[key],
+			Cells:       []string{mcpItemCell(target), badge},
+			CellNodes: []kx.Node{nil, MCPPolicyBadge.Props(MCPPolicyBadgeProps{
+				Label:   badge,
+				Allowed: target.allowed,
+			})},
+		}
+	}
+
+	pickerProps := components.NewPicker(
+		fmt.Sprintf("%s — %s (%d)", props.Server.Name, noun, len(items)),
+		options,
+		func(opt uicomponents.Option) {
+			serverName, kind, item, ok := parseMCPSlotValue(opt.Value)
+			if !ok {
+				return
+			}
+
+			target, found := mcpTargetFor([]api.MCPServer{props.Server}, serverName, kind, item)
+			if !found {
+				return
+			}
+
+			if props.OnSelect != nil {
+				props.OnSelect(target)
+			}
+		},
+	)
+	pickerProps.Columns = []uicomponents.Column{
+		{Width: 0, Align: style.TextAlignLeft},
+		{Width: len("[Prohibited]") + 3, Align: style.TextAlignLeft},
+	}
+	pickerProps.Filterable = true
+	pickerProps.Bindings = []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "type", Label: "Filter"},
+		{Key: "enter", Label: "Use item"},
+		{Key: "esc", Label: "Back"},
+	}
+	pickerProps.OnCancel = func() {
+		if props.OnBack != nil {
+			props.OnBack()
+		}
+	}
+
+	return components.Picker.Props(pickerProps)
+})
+
+type MCPArgsPromptProps struct {
+	Target   mcpTarget
+	OnSubmit func(args map[string]string)
+	OnCancel func()
+}
+
+// MCPArgsPrompt collects a prompt's arguments as a JSON object. A
+// single-argument prompt accepts a bare value, which is the common case.
+var MCPArgsPrompt = kx.FC("MCPArgsPrompt", func(props MCPArgsPromptProps) kx.Node {
+	sheet := styles.Use(NewMCPPromptStyles)
+	st := controller.Use()
+	value, setValue := kx.UseStateFunc(func() string {
+		return mcpPromptArgsTemplate(props.Target)
+	})
+	inputRef := kx.UseRef[dom.Element](nil)
+	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
+
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"enter"}, Label: "Run prompt", OnPress: func() {
+			args, err := parseMCPPromptArgs(props.Target, value())
+			if err != nil {
+				st.AppendError("MCP", err.Error())
+				return
+			}
+
+			if props.OnSubmit != nil {
+				props.OnSubmit(args)
+			}
+		}},
+		{Keys: []string{"esc", "escape"}, Label: "Cancel", OnPress: props.OnCancel},
+	}, true)
+
+	return uicomponents.Panel.Props(
+		uicomponents.PanelProps{Title: "Arguments for " + props.Target.ref(), Bindings: bindings},
+		kx.Box.Style(sheet.Row,
+			kx.Span.Style(sheet.Secondary, kx.Text("> ")),
+			kx.Input(kx.InputProps{
+				Ref:           inputRef,
+				Value:         value(),
+				Style:         sheet.Input,
+				OnValueChange: setValue,
+			}),
+		),
+		MCPSectionHeading.Props(MCPSectionHeadingProps{
+			Style: sheet.Muted,
+			Text:  "  " + mcpPromptArgsDescription(props.Target),
+		}),
+	)
+})
+
+type MCPAuthScreenProps struct {
+	State    *kites.Store[mcpAuthState]
+	OnSubmit func(string)
+	OnClose  func()
+}
+
+var MCPAuthScreen = kx.FC("MCPAuthScreen", func(props MCPAuthScreenProps) kx.Node {
+	state := kites.Use(props.State, func(s mcpAuthState) mcpAuthState { return s })
+
+	return uicomponents.OAuthPrompt.Props(uicomponents.OAuthPromptProps{
+		Title:    "Authenticating with " + state.server + "…",
+		AuthURL:  state.authURL,
+		Status:   state.status,
+		OnSubmit: props.OnSubmit,
+		OnClose:  props.OnClose,
+	})
+})
+
+type MCPEmptyNoticeProps struct {
+	Title   string
+	Message string
+	Action  func()
+	// onReload optionally offers a workspace reload, which is what a user needs
+	// right after adding a manifest that has not been discovered yet.
+	OnReload func()
+	// onAdd optionally offers the view's own add flow, so an empty listing can
+	// bootstrap its first entry instead of dead-ending on esc.
+	OnAdd    func()
+	AddLabel string
+}
+
+// MCPEmptyNotice reports an empty list with a way back.
+var MCPEmptyNotice = kx.FC("MCPEmptyNotice", func(props MCPEmptyNoticeProps) kx.Node {
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{
+			Keys:     []string{"R", "ctrl+r"},
+			Hint:     "R / ctrl+r",
+			Label:    "Reload workspace",
+			Disabled: props.OnReload == nil,
+			OnPress:  props.OnReload,
+		},
+		{
+			Keys:     []string{"a", "n"},
+			Label:    cmp.Or(props.AddLabel, "Add"),
+			Disabled: props.OnAdd == nil,
+			OnPress:  props.OnAdd,
+		},
+		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.Action},
+	}, true)
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
+		Title:    props.Title,
+		Notice:   props.Message,
+		Bindings: bindings,
+	})
+})
+
+type MCPProhibitedHeaderProps struct{ Message string }
+
+var MCPProhibitedHeader = kx.FC("MCPProhibitedHeader", func(props MCPProhibitedHeaderProps) kx.Node {
+	sheet := styles.Use(NewMCPPromptStyles)
+
+	return kx.Box.Style(sheet.Header, kx.Span.Style(sheet.Warning, kx.Text(props.Message)))
+})
+
+type MCPWrappedLinesProps struct {
+	Face  style.Style
+	Text  string
+	Width int
+}
+
+var MCPWrappedLines = kx.FC("MCPWrappedLines", func(props MCPWrappedLinesProps) kx.Node {
+	return kx.Map(mcpWrapText(props.Text, props.Width, 0), func(line string, _ int) kx.Node {
+		return MCPSectionHeading.Props(MCPSectionHeadingProps{
+			Style: props.Face.WhiteSpace(style.WhiteSpacePre),
+			Text:  line,
+		})
+	})
+})
+
+// sectionHeading renders the title of a card section, such as `Parameters:`.
+type MCPSectionHeadingProps struct {
+	Style style.Style
+	Text  string
+}
+
+var MCPSectionHeading = kx.FC("MCPSectionHeading", func(props MCPSectionHeadingProps) kx.Node {
+	return MCPDetailRow(kx.Span.Style(props.Style, kx.Text(props.Text)))
+})
+
+// blankRow renders the empty line that separates two blocks of a card.
+var MCPBlankRow = kx.FC("MCPBlankRow", func(_ kx.NoProps) kx.Node {
+	return MCPDetailRow(kx.Span(kx.SpanProps{}, kx.Text("")))
+})
+
+// MCPDetailRow renders one logical inspector line. Each line needs its own
+// flex-row box because sibling spans inside a column box collapse onto one row.
+var MCPDetailRow = kx.FCC("MCPDetailRow", func(_ kx.NoProps, items ...kx.Node) kx.Node {
+	common := styles.UseCommon()
+
+	return kx.Box.Style(common.Row, items...)
+})
 
 // mcpScope renders a server's scope badge, falling back to the namespace and
 // then to Workspace, where an unscoped project manifest lives.
@@ -187,63 +964,11 @@ func mcpStatusIcon(status api.MCPStatus) string {
 	}
 }
 
-type mcpViewStyles struct {
-	success, warning, failure, info, muted, cell, clipped, icon style.Style
-	viewport, heading, title, secondary, scope, disabled        style.Style
-}
-
-func newMCPViewStyles(s *theme.Scheme) mcpViewStyles {
-	common := styles.NewCommon(s)
-	icon := style.S().WhiteSpace(style.WhiteSpacePre)
-
-	return mcpViewStyles{
-		success: common.Success,
-		warning: common.Warning,
-		failure: common.Error,
-		info:    style.S().Foreground(s.Color.Text.Info),
-		muted:   common.Muted,
-		cell: common.Row.
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		clipped: icon.
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		icon: icon,
-		viewport: common.Column.
-			Width(style.Percent(100)).
-			OverflowY(style.OverflowAuto).
-			ScrollbarY(true),
-		heading:   common.Row.MarginBottom(1),
-		title:     common.Title,
-		secondary: common.Secondary,
-		scope: style.S().
-			Bold(true).
-			Foreground(s.Color.Icon.Primary),
-		disabled: common.Muted.Bold(true),
-	}
-}
-
 // mcpStatusIconColor maps a connection state to its icon color: connected is
 // green, authorization pending is yellow, a failure is red, an in-flight
 // connection is cyan, and everything else is muted.
 func mcpStatusIconColor(scheme *theme.Scheme, status api.MCPStatus) style.Style {
-	return newMCPViewStyles(scheme).iconColor(status)
-}
-
-func (s mcpViewStyles) iconColor(status api.MCPStatus) style.Style {
-	switch status {
-	case api.MCPStatusConnected:
-		return s.success
-	case api.MCPStatusAuthRequired:
-		return s.warning
-	case api.MCPStatusError:
-		return s.failure
-	case api.MCPStatusConnecting:
-		return s.info
-	default:
-		return s.muted
-	}
+	return NewMCPViewStyles(scheme).iconColor(status)
 }
 
 // mcpCapabilitySummary renders what a connected server offers, e.g.
@@ -352,15 +1077,7 @@ func mcpRowStatus(server api.MCPServer, maxWidth int) string {
 // mcpRowStatusColor styles the status column: everything healthy or neutral is
 // muted, while an unhealthy state keeps the color of its icon.
 func mcpRowStatusColor(scheme *theme.Scheme, status api.MCPStatus) style.Style {
-	return newMCPViewStyles(scheme).rowColor(status)
-}
-
-func (s mcpViewStyles) rowColor(status api.MCPStatus) style.Style {
-	if status == api.MCPStatusConnected || status == api.MCPStatusDisconnected {
-		return s.muted
-	}
-
-	return s.iconColor(status)
+	return NewMCPViewStyles(scheme).rowColor(status)
 }
 
 // mcpTransport renders the transport name, or an em dash when unknown.
@@ -438,12 +1155,6 @@ func mcpItemCell(target mcpTarget) string {
 	return target.label()
 }
 
-func mcpWrappedLines(face style.Style, text string, width int) kitex.Node {
-	return kitex.Map(mcpWrapText(text, width, 0), func(line string, _ int) kitex.Node {
-		return sectionHeading(face.WhiteSpace(style.WhiteSpacePre), line)
-	})
-}
-
 // mcpListColumns sizes the browser's two list columns from the servers actually
 // listed. OptionList renders a fixed-width column as width minus its two-cell
 // right padding, and the name column also carries the two-cell cursor gutter plus
@@ -477,24 +1188,6 @@ func mcpListColumns(servers []api.MCPServer, termWidth int) (name, status int) {
 // before the browser starts squeezing the reason into an ellipsis.
 const minStatusColumn = 18
 
-// mcpDetailLine renders one logical inspector line. Each line needs its own
-// flex-row box because sibling spans inside a column box collapse onto one row.
-var mcpDetailLine = kitex.FCC("MCPDetailRow", func(_ kitex.NoProps, items ...kitex.Node) kitex.Node {
-	common := styles.UseCommon()
-
-	return kitex.Box.Style(common.Row, items...)
-})
-
-// blankRow renders the empty line that separates two blocks of a card.
-func blankRow() kitex.Node {
-	return mcpDetailLine(kitex.Span(kitex.SpanProps{}, kitex.Text("")))
-}
-
-// sectionHeading renders the title of a card section, such as `Parameters:`.
-func sectionHeading(sty style.Style, text string) kitex.Node {
-	return mcpDetailLine(kitex.Span.Style(sty, kitex.Text(text)))
-}
-
 // The overview card lays its values out as an aligned table: a fixed indent,
 // then a label column wide enough for the longest label.
 const (
@@ -506,7 +1199,7 @@ func mcpCardTextField(label, text string, face style.Style) uicomponents.KVItem 
 	return uicomponents.KVItem{
 		Label:     label,
 		Value:     text,
-		ValueNode: kitex.Span.Style(face.WhiteSpace(style.WhiteSpacePreWrap), kitex.Text(text)),
+		ValueNode: kx.Span.Style(face.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(text)),
 	}
 }
 
@@ -583,18 +1276,18 @@ func mcpWrapText(text string, width, indent int) []string {
 // has no URL, a server with no authentication has no auth row, and a server that
 // connected cleanly has no error row.
 func mcpOverviewFields(scheme *theme.Scheme, server api.MCPServer) []uicomponents.KVItem {
-	return mcpStyledFields(newMCPViewStyles(scheme), server)
+	return mcpStyledFields(NewMCPViewStyles(scheme), server)
 }
 
-func mcpStyledFields(sheet mcpViewStyles, server api.MCPServer) []uicomponents.KVItem {
-	metaStyle := sheet.secondary
+func mcpStyledFields(sheet MCPViewStyles, server api.MCPServer) []uicomponents.KVItem {
+	metaStyle := sheet.Secondary
 
 	status := mcpStatusIcon(server.Status) + " " + mcpStatusLabel(server.Status)
 	fields := []uicomponents.KVItem{mcpCardTextField("Status", status, sheet.iconColor(server.Status))}
 
 	if !server.Enabled {
 		fields = append(fields, mcpCardTextField("Availability", "[Disabled] "+mcpDisabledReason(server),
-			sheet.disabled))
+			sheet.Disabled))
 	}
 
 	if authType := strings.TrimSpace(server.AuthType); authType != "" || server.Status == api.MCPStatusAuthRequired {
@@ -618,11 +1311,11 @@ func mcpStyledFields(sheet mcpViewStyles, server api.MCPServer) []uicomponents.K
 			uicomponents.KVItem{
 				Label: "Config location",
 				Value: location + " " + mcpScope(server),
-				ValueNode: mcpDetailLine(
-					kitex.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
-						kitex.Text(location),
+				ValueNode: MCPDetailRow(
+					kx.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
+						kx.Text(location),
 					),
-					kitex.Span.Style(sheet.scope, kitex.Text(" "+mcpScope(server))),
+					kx.Span.Style(sheet.Scope, kx.Text(" "+mcpScope(server))),
 				),
 			},
 		)
@@ -673,7 +1366,7 @@ func mcpStyledFields(sheet mcpViewStyles, server api.MCPServer) []uicomponents.K
 // called out with a warning glyph, a satisfied one with a check, and a static
 // scheme just names itself. The caller only asks for this row when there is an
 // auth scheme to report or an authorization still outstanding.
-func mcpOverviewAuthField(sheet mcpViewStyles, server api.MCPServer, authType string) uicomponents.KVItem {
+func mcpOverviewAuthField(sheet MCPViewStyles, server api.MCPServer, authType string) uicomponents.KVItem {
 	switch server.Status {
 	case api.MCPStatusAuthRequired:
 		text := "not authenticated"
@@ -681,15 +1374,15 @@ func mcpOverviewAuthField(sheet mcpViewStyles, server api.MCPServer, authType st
 			text += " (" + authType + ")"
 		}
 
-		return mcpCardTextField("Auth", "✘ "+text, sheet.warning)
+		return mcpCardTextField("Auth", "✘ "+text, sheet.Warning)
 	case api.MCPStatusConnected:
 		return mcpCardTextField(
 			"Auth",
 			"✔ authenticated ("+authType+")",
-			sheet.success,
+			sheet.Success,
 		)
 	default:
-		return mcpCardTextField("Auth", authType, sheet.secondary)
+		return mcpCardTextField("Auth", authType, sheet.Secondary)
 	}
 }
 
@@ -729,28 +1422,6 @@ func mcpCountSummary(total, allowed int, singular, plural string) string {
 	}
 
 	return fmt.Sprintf("%d %s (%d allowed, %d prohibited)", total, noun, allowed, total-allowed)
-}
-
-// mcpCardRows renders the overview card: the server title, its description when
-// it declares one, and the aligned metadata rows.
-func mcpCardRows(scheme *theme.Scheme, server api.MCPServer) []kitex.Node {
-	return mcpStyledCardRows(newMCPViewStyles(scheme), server)
-}
-
-func mcpStyledCardRows(sheet mcpViewStyles, server api.MCPServer) []kitex.Node {
-	return []kitex.Node{
-		kitex.Box.Style(sheet.heading,
-			kitex.Span.Style(sheet.title, kitex.Text(mcpServerName(server)+" MCP Server")),
-		),
-		kitex.If(strings.TrimSpace(server.Description) != "", func() kitex.Node {
-			return sectionHeading(sheet.muted, "  "+server.Description)
-		}),
-		uicomponents.KVList(uicomponents.KVListProps{
-			Items:         mcpStyledFields(sheet, server),
-			Indent:        mcpCardIndent,
-			MinLabelWidth: mcpCardLabelWidth - 2,
-		}),
-	}
 }
 
 // mcpMenuAction is what selecting a menu entry does.
@@ -882,88 +1553,6 @@ func (a mcpMenuActions) run(action mcpMenuAction) {
 		}
 	}
 }
-
-// livePaneProps is embedded in the props of every browser pane that renders the live
-// MCP listing. Kitex memoizes a component whose subtree is large enough once its
-// props compare equal, and it compares them by reflection at a bounded depth, which
-// can judge two genuinely different servers or tools equal. A pane whose whole job is
-// to report what the daemon just discovered would then keep painting the snapshot
-// taken when it opened, so these panes decline memoization: re-rendering one small
-// view is a far cheaper failure than showing a stale policy verdict.
-type livePaneProps struct{}
-
-// Equal reports live pane props as never equal, which disables automatic memoization.
-func (livePaneProps) Equal(any) bool { return false }
-
-type mcpInspectorProps struct {
-	livePaneProps
-	server      api.MCPServer
-	onBack      func()
-	onTools     func()
-	onPrompts   func()
-	onResources func()
-	onAuth      func()
-	onRestart   func()
-	onToggle    func()
-}
-
-// mcpInspector renders one server's metadata and everything discovered on it.
-var mcpInspector = kitex.FC("MCPServerInspector", func(props mcpInspectorProps) kitex.Node {
-	st := styles.Use(newMCPViewStyles)
-	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{PageOnly: true})
-	winSize := kitex.UseViewportSize()
-
-	actions := mcpMenuActions{
-		onBack:      props.onBack,
-		onTools:     props.onTools,
-		onPrompts:   props.onPrompts,
-		onResources: props.onResources,
-		onAuth:      props.onAuth,
-		onRestart:   props.onRestart,
-		onToggle:    props.onToggle,
-	}
-	items := mcpMenuFor(props.server)
-
-	menuItems := make([]uicomponents.ActionMenuItem, len(items))
-	for i, item := range items {
-		menuItems[i] = uicomponents.ActionMenuItem{
-			ID:       fmt.Sprintf("%d", i),
-			Label:    item.Label,
-			Shortcut: item.Key,
-		}
-	}
-
-	trail.UseInput(func(input string, k event.KeyEvent) {
-		if k.MatchString("esc", "escape") {
-			actions.run(mcpMenuBack)
-			return
-		}
-		scroll.HandleKey(input, k)
-	})
-
-	return uicomponents.Panel(
-		uicomponents.PanelProps{},
-		kitex.Box(
-			kitex.BoxProps{
-				Ref:   scroll.Ref,
-				Style: st.viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
-			},
-			kitex.Fragment(mcpStyledCardRows(st, props.server)...),
-			blankRow(),
-			uicomponents.ActionMenu(uicomponents.ActionMenuProps{
-				Items: menuItems, Numbered: true, Indent: mcpCardIndent, UnselectedStyle: &st.secondary,
-				OnSelect: func(index int, _ uicomponents.ActionMenuItem) {
-					if index >= 0 && index < len(items) {
-						actions.run(items[index].Action)
-					}
-				},
-			}),
-			uicomponents.KeyboardHint(
-				uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, winSize.Width)},
-			),
-		),
-	)
-})
 
 // mcpMenuHint names a menu action for the shortcut hint row, where the full menu
 // label ("Attach resource (3)") would be too wide to sit beside the other keys.
@@ -1139,243 +1728,9 @@ func mcpOptionBPrompt(st *controller.Controller, target mcpTarget, suffix string
 		st.AppendCommandOutput("/mcp", "Cancelled "+target.ref()+".")
 	}
 
-	props.Header = mcpProhibitedHeader.Props(message)
+	props.Header = MCPProhibitedHeader.Props(MCPProhibitedHeaderProps{Message: message})
 
 	return props
-}
-
-type mcpPromptStyles struct {
-	row, header, warning, secondary, muted, input style.Style
-}
-
-func newMCPPromptStyles(s *theme.Scheme) mcpPromptStyles {
-	common := styles.NewCommon(s)
-
-	return mcpPromptStyles{
-		row:       common.Row,
-		header:    common.Row.Margin(0, 0, 1, 0),
-		warning:   common.Warning.Bold(true),
-		secondary: common.Secondary,
-		muted:     common.Muted,
-		input:     style.S().Flex(1),
-	}
-}
-
-var mcpProhibitedHeader = kitex.FC("MCPProhibitedHeader", func(message string) kitex.Node {
-	sheet := styles.Use(newMCPPromptStyles)
-
-	return kitex.Box.Style(sheet.header, kitex.Span.Style(sheet.warning, kitex.Text(message)))
-})
-
-type mcpArgsPromptProps struct {
-	target   mcpTarget
-	onSubmit func(args map[string]string)
-	onCancel func()
-}
-
-// mcpArgsPrompt collects a prompt's arguments as a JSON object. A
-// single-argument prompt accepts a bare value, which is the common case.
-var mcpArgsPrompt = kitex.FC("mcpArgsPrompt", func(props mcpArgsPromptProps) kitex.Node {
-	sheet := styles.Use(newMCPPromptStyles)
-	st := controller.Use()
-	value, setValue := kitex.UseStateFunc(func() string {
-		return mcpPromptArgsTemplate(props.target)
-	})
-	inputRef := kitex.UseRef[dom.Element](nil)
-	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
-
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"enter"}, Label: "Run prompt", OnPress: func() {
-			args, err := parseMCPPromptArgs(props.target, value())
-			if err != nil {
-				st.AppendError("MCP", err.Error())
-				return
-			}
-
-			if props.onSubmit != nil {
-				props.onSubmit(args)
-			}
-		}},
-		{Keys: []string{"esc", "escape"}, Label: "Cancel", OnPress: props.onCancel},
-	}, true)
-
-	return uicomponents.Panel(
-		uicomponents.PanelProps{Title: "Arguments for " + props.target.ref(), Bindings: bindings},
-		kitex.Box.Style(sheet.row,
-			kitex.Span.Style(sheet.secondary, kitex.Text("> ")),
-			kitex.Input(kitex.InputProps{
-				Ref:           inputRef,
-				Value:         value(),
-				Style:         sheet.input,
-				OnValueChange: setValue,
-			}),
-		),
-		sectionHeading(sheet.muted, "  "+mcpPromptArgsDescription(props.target)),
-	)
-})
-
-type mcpItemPickerProps struct {
-	livePaneProps
-	server api.MCPServer
-	kind   mcpTargetKind
-	onBack func()
-	// onSelect decides what happens to a chosen item. The browser routes it
-	// through its own state machine so a prompt that declares arguments collects
-	// them before running.
-	onSelect func(target mcpTarget)
-}
-
-// mcpItemPicker lists one server's prompts or resources and uses the selected
-// one, routing prohibited items through the Option B confirmation. It is
-// searchable, which is what makes a server with dozens of items usable.
-var mcpItemPicker = kitex.FC("mcpItemPicker", func(props mcpItemPickerProps) kitex.Node {
-	noun := "prompts"
-	if props.kind == mcpTargetResource {
-		noun = "resources"
-	}
-
-	var items []mcpTarget
-	descriptions := make(map[string]string)
-
-	switch props.kind {
-	case mcpTargetPrompt:
-		for _, prompt := range props.server.Prompts {
-			items = append(items, mcpTarget{
-				server:  props.server,
-				kind:    mcpTargetPrompt,
-				name:    prompt.Name,
-				allowed: prompt.Allowed,
-			})
-			descriptions["prompt:"+prompt.Name] = prompt.Description
-		}
-	case mcpTargetResource:
-		for _, resource := range props.server.Resources {
-			items = append(items, mcpTarget{
-				server:  props.server,
-				kind:    mcpTargetResource,
-				name:    resource.Name,
-				uri:     resource.URI,
-				allowed: resource.Allowed,
-			})
-
-			description := resource.URI
-			if resource.Description != "" {
-				description = resource.Description + " · " + resource.URI
-			}
-			descriptions["resource:"+resource.URI] = description
-		}
-	}
-
-	if len(items) == 0 {
-		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
-			title:   props.server.Name + " — " + noun,
-			message: "No " + noun + " discovered on this server yet.",
-			action:  props.onBack,
-		})
-	}
-
-	options := make([]uicomponents.Option, len(items))
-	for i, target := range items {
-		key := string(target.kind) + ":"
-		if target.kind == mcpTargetResource {
-			key += target.uri
-		} else {
-			key += target.name
-		}
-		badge := mcpItemBadge(target.allowed)
-		options[i] = uicomponents.Option{
-			Value:       target.slotValue(),
-			Label:       target.label(),
-			Description: descriptions[key],
-			Cells:       []string{mcpItemCell(target), badge},
-			CellNodes:   []kitex.Node{nil, mcpPolicyBadge(badge, target.allowed)},
-		}
-	}
-
-	pickerProps := components.NewPicker(
-		fmt.Sprintf("%s — %s (%d)", props.server.Name, noun, len(items)),
-		options,
-		func(opt uicomponents.Option) {
-			serverName, kind, item, ok := parseMCPSlotValue(opt.Value)
-			if !ok {
-				return
-			}
-
-			target, found := mcpTargetFor([]api.MCPServer{props.server}, serverName, kind, item)
-			if !found {
-				return
-			}
-
-			if props.onSelect != nil {
-				props.onSelect(target)
-			}
-		},
-	)
-	pickerProps.Columns = []uicomponents.Column{
-		{Width: 0, Align: style.TextAlignLeft},
-		{Width: len("[Prohibited]") + 3, Align: style.TextAlignLeft},
-	}
-	pickerProps.Filterable = true
-	pickerProps.Bindings = []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "type", Label: "Filter"},
-		{Key: "enter", Label: "Use item"},
-		{Key: "esc", Label: "Back"},
-	}
-	pickerProps.OnCancel = func() {
-		if props.onBack != nil {
-			props.onBack()
-		}
-	}
-
-	return components.Picker(pickerProps)
-})
-
-type mcpEmptyNoticeProps struct {
-	title   string
-	message string
-	action  func()
-	// onReload optionally offers a workspace reload, which is what a user needs
-	// right after adding a manifest that has not been discovered yet.
-	onReload func()
-	// onAdd optionally offers the view's own add flow, so an empty listing can
-	// bootstrap its first entry instead of dead-ending on esc.
-	onAdd    func()
-	addLabel string
-}
-
-// mcpEmptyNotice reports an empty list with a way back.
-var mcpEmptyNotice = kitex.FC("mcpEmptyNotice", func(props mcpEmptyNoticeProps) kitex.Node {
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{
-			Keys:     []string{"R", "ctrl+r"},
-			Hint:     "R / ctrl+r",
-			Label:    "Reload workspace",
-			Disabled: props.onReload == nil,
-			OnPress:  props.onReload,
-		},
-		{
-			Keys:     []string{"a", "n"},
-			Label:    cmp.Or(props.addLabel, "Add"),
-			Disabled: props.onAdd == nil,
-			OnPress:  props.onAdd,
-		},
-		{Keys: []string{"esc", "escape"}, Label: "Back", OnPress: props.action},
-	}, true)
-
-	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.message, Bindings: bindings})
-})
-
-type mcpBrowserProps struct {
-	slotID        string
-	initialNotice string
-	noticeStore   *kites.Store[string]
-	// authStore carries an interactive authorization in progress. It is supplied
-	// when the browser opens straight onto the authorization screen, so the flow
-	// outlives the pane showing it.
-	authStore *kites.Store[mcpAuthState]
-	// initialAuthServer names the server to authorize as soon as the browser opens.
-	initialAuthServer string
 }
 
 // mcpPane selects which view the browser shows.
@@ -1398,24 +1753,7 @@ type mcpRoute struct {
 	item   string
 }
 
-type mcpScreenProps struct {
-	mcpBrowserProps
-	route mcpRoute
-}
-
 var emptyMCPNoticeStore = kites.Create("")
-
-// mcpBrowser renders the interactive MCP server browser inside <Slot />.
-var mcpBrowser = kitex.FC("MCPBrowser", func(props mcpBrowserProps) kitex.Node {
-	common := styles.UseCommon()
-
-	return flight.Stack(flight.StackProps{
-		InitialRoute: mcpRoute{},
-		RenderRoute: func(r flight.Route) kitex.Node {
-			return kitex.Box.Style(common.Column, mcpScreen.Props(mcpScreenProps{props, r.(mcpRoute)}))
-		},
-	})
-})
 
 type mcpUIState struct {
 	notice, toolNotice string
@@ -1554,12 +1892,12 @@ func useMCPListing(st *controller.Controller, servers []api.MCPServer, ui mcpUI)
 		servers,
 		func(s api.MCPServer) bool { return s.Status == api.MCPStatusConnecting },
 	)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
+	kx.UseAsyncEffect(func(ctx context.Context) {
 		if _, err := queries.RefreshMCPServers(st, ctx); err != nil && ctx.Err() == nil {
 			ui.setNotice("Failed to load MCP servers: " + err.Error())
 		}
 	}, st, clientReady)
-	kitex.UseAsyncEffect(func(ctx context.Context) {
+	kx.UseAsyncEffect(func(ctx context.Context) {
 		if !clientReady || !connecting {
 			return
 		}
@@ -1577,39 +1915,6 @@ func useMCPListing(st *controller.Controller, servers []api.MCPServer, ui mcpUI)
 	}, st, clientReady, connecting)
 }
 
-var mcpScreen = kitex.FC("MCPScreen", func(props mcpScreenProps) kitex.Node {
-	sheet := styles.Use(newMCPViewStyles)
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	winSize := kitex.UseViewportSize()
-	servers := state.UseWorkspace(state.WorkspaceState.SelectMCPServers)
-	read, set := kitex.UseState(mcpUIState{notice: props.initialNotice})
-	ui := mcpUI{read: read, change: set.Update}
-
-	activeNoticeStore := props.noticeStore
-	if activeNoticeStore == nil {
-		activeNoticeStore = emptyMCPNoticeStore
-	}
-	sharedNotice := kites.Use(activeNoticeStore, func(s string) string { return s })
-
-	actions := useMCPActions(st, props.slotID, servers, ui)
-	auth := useMCPBrowserAuth(props, st, nav, servers, ui)
-	useMCPListing(st, servers, ui)
-
-	return renderMCPRoute(
-		props,
-		st,
-		nav,
-		sheet,
-		winSize.Width,
-		servers,
-		ui,
-		firstNonEmpty(read().notice, sharedNotice),
-		actions,
-		auth,
-	)
-})
-
 type mcpAuthActions struct {
 	state        *kites.Store[mcpAuthState]
 	open, submit func(string)
@@ -1617,7 +1922,7 @@ type mcpAuthActions struct {
 }
 
 func useMCPBrowserAuth(
-	props mcpScreenProps,
+	props MCPScreenProps,
 	st *controller.Controller,
 	nav flight.Navigator,
 	servers []api.MCPServer,
@@ -1625,14 +1930,14 @@ func useMCPBrowserAuth(
 ) mcpAuthActions {
 	// One authorization flow per browser instance, surviving the pane that shows it
 	// so leaving and re-entering the screen does not restart the browser flow.
-	authStoreRef := kitex.UseRef[*kites.Store[mcpAuthState]](nil)
-	if props.authStore != nil {
-		authStoreRef.Current = props.authStore
+	authStoreRef := kx.UseRef[*kites.Store[mcpAuthState]](nil)
+	if props.AuthStore != nil {
+		authStoreRef.Current = props.AuthStore
 	} else if authStoreRef.Current == nil {
 		authStoreRef.Current = newMCPAuthStore()
 	}
 	authStore := authStoreRef.Current
-	flowRef := kitex.UseRef[*mcpAuthFlow](nil)
+	flowRef := kx.UseRef[*mcpAuthFlow](nil)
 	authState := kites.Use(authStore, func(s mcpAuthState) mcpAuthState { return s })
 
 	// doAuth opens the authorization screen and starts the browser flow behind it.
@@ -1663,8 +1968,8 @@ func useMCPBrowserAuth(
 		}
 		// /mcp auth <name> opened this screen directly, so going back means leaving
 		// the browser too; there is nothing behind it to return to.
-		if props.initialAuthServer != "" {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
+		if props.InitialAuthServer != "" {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
 			return
 		}
 		nav.Reset(mcpRoute{})
@@ -1673,272 +1978,29 @@ func useMCPBrowserAuth(
 	// An authorization that finishes while the browser is open reports itself once in
 	// the timeline and closes the browser slot so the outcome is immediately visible.
 	// authReported guards the write so a re-render cannot record the same outcome twice.
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if !authState.settled || ui.read().authReported {
 			return
 		}
 		ui.change(func(s mcpUIState) mcpUIState { s.authReported = true; return s })
 		mcpAuthTimelineReport(st, authState)
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
 	}, st, authState.settled, authState.outcome)
 
 	// /mcp auth <name> names the server to authorize, so the browser opens on that
 	// flow rather than on a list the user has already decided they did not want.
-	kitex.UseEffect(func() {
-		if props.initialAuthServer == "" {
+	kx.UseEffect(func() {
+		if props.InitialAuthServer == "" {
 			return
 		}
-		doAuth(props.initialAuthServer)
-	}, st, props.initialAuthServer)
+		doAuth(props.InitialAuthServer)
+	}, st, props.InitialAuthServer)
 
 	return mcpAuthActions{state: authStore, open: doAuth, leave: leaveAuth, submit: func(url string) {
 		if flowRef.Current != nil {
 			flowRef.Current.submit(context.Background(), url)
 		}
 	}}
-}
-
-func renderMCPRoute(
-	props mcpScreenProps,
-	st *controller.Controller,
-	nav flight.Navigator,
-	sheet mcpViewStyles,
-	width int,
-	servers []api.MCPServer,
-	ui mcpUI,
-	notice string,
-	actions mcpActions,
-	auth mcpAuthActions,
-) kitex.Node {
-	current := props.route
-	// useTarget runs a chosen prompt or resource, collecting arguments first when
-	// the prompt declares any. The browser hides the composer while open, so it
-	// closes before the turn is submitted.
-	useTarget := func(target mcpTarget) {
-		if target.kind == mcpTargetPrompt && mcpPromptNeedsArgs(target) {
-			nav.Push(mcpRoute{pane: mcpPaneArgs, server: target.server.Name, item: target.name})
-			return
-		}
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-		confirmMCPSubmission(st, target, "")
-	}
-
-	server, found := findMCPServer(servers, current.server)
-	if current.server != "" && !found && (current.pane != mcpPaneAuth || props.initialAuthServer == "") {
-		back := func() { nav.Reset(mcpRoute{}) }
-		if current.pane == mcpPaneAuth {
-			back = auth.leave
-		}
-
-		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
-			title:   current.server,
-			message: "This server is no longer configured.",
-			action:  back,
-		})
-	}
-
-	open := func(pane mcpPane) {
-		ui.setNotice("")
-		nav.Push(mcpRoute{pane: pane, server: current.server})
-	}
-	switch current.pane {
-	case mcpPaneAuth:
-		return mcpAuthScreen.Props(mcpAuthScreenProps{
-			state:    auth.state,
-			onSubmit: auth.submit,
-			onClose:  auth.leave,
-		})
-	case mcpPaneArgs:
-		target, found := mcpTargetFor(servers, current.server, mcpTargetPrompt, current.item)
-		if !found {
-			return mcpEmptyNotice.Props(
-				mcpEmptyNoticeProps{
-					title:   current.item,
-					message: "This prompt is no longer available.",
-					action:  nav.Pop,
-				},
-			)
-		}
-
-		return mcpArgsPrompt.Props(mcpArgsPromptProps{
-			target: target,
-			onSubmit: func(args map[string]string) {
-				submission := target
-				submission.args = args
-				st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-				confirmMCPSubmission(st, submission, "")
-			},
-			onCancel: nav.Pop,
-		})
-	case mcpPanePrompts, mcpPaneResources:
-		kind := mcpTargetPrompt
-		if current.pane == mcpPaneResources {
-			kind = mcpTargetResource
-		}
-
-		return mcpItemPicker.Props(mcpItemPickerProps{
-			server: server,
-			kind:   kind,
-			onBack: nav.Pop,
-			// Routing through useTarget lets a prompt that declares arguments
-			// collect them before it runs.
-			onSelect: useTarget,
-		})
-	case mcpPaneTools:
-		return mcpToolList.Props(mcpToolListProps{
-			server: server,
-			onBack: nav.Pop,
-			onSelect: func(tool api.MCPToolSummary) {
-				// A notice left over from another tool must not follow the user in here.
-				ui.setToolNotice("")
-				nav.Push(mcpRoute{pane: mcpPaneToolDetail, server: current.server, item: tool.Name})
-			},
-		})
-	case mcpPaneToolDetail:
-		idx := slices.IndexFunc(server.Tools, func(tool api.MCPToolSummary) bool { return tool.Name == current.item })
-		if idx < 0 {
-			return mcpEmptyNotice.Props(
-				mcpEmptyNoticeProps{title: current.item, message: "This tool is no longer available.", action: nav.Pop},
-			)
-		}
-		tool := server.Tools[idx]
-		// A prohibited tool can be permitted only where the manifest can be rewritten,
-		// so the shortcut appears exactly when pressing it would do something.
-		var onEnable func()
-		if !tool.Allowed && mcpEnableManifestReason(server) == "" {
-			onEnable = func() { actions.enableTool(server, tool) }
-		}
-
-		return mcpToolDetailView.Props(mcpToolDetailProps{
-			server:   server,
-			tool:     tool,
-			notice:   ui.read().toolNotice,
-			onEnable: onEnable,
-			onBack: func() {
-				ui.setToolNotice("")
-				nav.Pop()
-			},
-		})
-	case mcpPaneInspector:
-		return mcpInspector.Props(mcpInspectorProps{
-			server: server,
-			onBack: func() {
-				ui.setNotice("")
-				nav.Reset(mcpRoute{})
-			},
-			onTools:     func() { open(mcpPaneTools) },
-			onPrompts:   func() { open(mcpPanePrompts) },
-			onResources: func() { open(mcpPaneResources) },
-			onAuth:      func() { auth.open(server.Name) },
-			onRestart:   func() { actions.restart(server.Name) },
-			onToggle:    func() { actions.toggle(server.Name) },
-		})
-	}
-
-	if len(servers) == 0 {
-		message := "No MCP servers configured. Add one at .agents/mcps/<name>.mcp.yaml."
-		if note := notice; note != "" {
-			message = note
-		}
-
-		return mcpEmptyNotice.Props(mcpEmptyNoticeProps{
-			title:    "Manage MCP servers (0 configured)",
-			message:  message,
-			action:   func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
-			onReload: actions.reload,
-		})
-	}
-
-	listed := mcpGroupServers(servers)
-	nameCol, statusCol := mcpListColumns(listed, width)
-
-	// Each scope group is named once, from the first server listed in it, because
-	// the manifest path that reveals where the group lives is per-server.
-	headings := make(map[string]string, len(mcpScopeOrder))
-
-	options := make([]uicomponents.Option, len(listed))
-	for i, server := range listed {
-		scope := mcpScopeName(server)
-		if _, seen := headings[scope]; !seen {
-			headings[scope] = mcpScopeHeading(server)
-		}
-		status := mcpRowStatus(server, statusCol)
-		options[i] = uicomponents.Option{
-			Value:       server.Name,
-			Label:       mcpServerName(server),
-			Description: status,
-			Cells:       []string{mcpServerName(server), status},
-			Icon: kitex.Span.Style(sheet.iconColor(server.Status).Merge(sheet.icon),
-				kitex.Text(mcpStatusIcon(server.Status)),
-			),
-			CellNodes: []kitex.Node{
-				nil,
-				kitex.Box.Style(sheet.cell,
-					kitex.Span.Style(sheet.rowColor(server.Status).Merge(sheet.clipped), kitex.Text(status)),
-				),
-			},
-		}
-	}
-
-	inspect := func(opt uicomponents.Option) {
-		ui.setNotice("")
-		nav.Push(mcpRoute{pane: mcpPaneInspector, server: opt.Value})
-	}
-
-	title := "Manage MCP servers"
-
-	subtitle := mcpServerCountSubtitle(len(listed))
-	if disabled := countDisabledMCPServers(listed); disabled > 0 {
-		subtitle += fmt.Sprintf(" · %d disabled", disabled)
-	}
-
-	if note := strings.TrimSpace(notice); note != "" {
-		subtitle = subtitle + " · " + note
-	}
-
-	pickerProps := components.NewPicker(title, options, inspect)
-	pickerProps.Subtitle = subtitle
-	pickerProps.Columns = []uicomponents.Column{
-		{Width: nameCol, Align: style.TextAlignLeft},
-		{Width: statusCol, Align: style.TextAlignLeft},
-	}
-	pickerProps.GroupLabel = func(opt uicomponents.Option) string {
-		for _, server := range listed {
-			if server.Name == opt.Value {
-				return headings[mcpScopeName(server)]
-			}
-		}
-
-		return ""
-	}
-	// Screen 1 stays unfiltered on purpose: a filter input would swallow the
-	// printable keys this screen advertises, and every action is reachable from
-	// the server card that Enter opens.
-	pickerProps.Bindings = []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter", Label: "Open"},
-		{Key: "e", Label: "Toggle"},
-		{Key: "a", Label: "Auth"},
-		{Key: "r", Label: "Restart"},
-		{Key: "esc", Label: "Close"},
-	}
-	pickerProps.Keys = map[string]func(uicomponents.Option){
-		"i":     inspect,
-		"space": func(opt uicomponents.Option) { actions.toggle(opt.Value) },
-		"e":     func(opt uicomponents.Option) { actions.toggle(opt.Value) },
-		"a":     func(opt uicomponents.Option) { auth.open(opt.Value) },
-		"r":     func(opt uicomponents.Option) { actions.restart(opt.Value) },
-		// Reload keeps R and its chord: the hint row is exactly full at the
-		// narrowest supported width, so the toggle takes the advertised slot.
-		"R":      func(_ uicomponents.Option) { actions.reload() },
-		"ctrl+r": func(_ uicomponents.Option) { actions.reload() },
-	}
-	pickerProps.OnCancel = func() {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-		st.AppendCommandOutput("/mcp", "Exited /mcp command")
-	}
-
-	return components.Picker(pickerProps)
 }
 
 // mcpServerCountSubtitle renders the line under the browser title, singular for

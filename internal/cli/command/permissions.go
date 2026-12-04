@@ -2,7 +2,7 @@ package command
 
 import (
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -29,21 +29,18 @@ func (r *Registry) handlePermissions(_ []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: PermissionBrowser,
+		Data: slotView(PermissionBrowser),
 	}))
 
 	return nil
 }
 
 // PermissionBrowser renders an interactive permission configuration editor inside <Slot />.
-func PermissionBrowser(slotID string) kitex.Node {
-	return permissionBrowserFC.Props(slotID)
-}
-
-var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kitex.Node {
+var PermissionBrowser = kx.FC("PermissionBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
 	st := controller.Use()
 	c := st.Client()
-	errMsg, setErrMsg := kitex.UseState("")
+	errMsg, setErrMsg := kx.UseState("")
 
 	permsQuery := queries.UsePermissions()
 	done := func(err error) {
@@ -57,7 +54,7 @@ var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kite
 	removeMutation := queries.UseRemovePermissionRule(done)
 	editMutation := queries.UseEditPermissionRule(done)
 
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if c == nil {
 			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
@@ -80,14 +77,14 @@ var permissionBrowserFC = kitex.FC("PermissionBrowser", func(slotID string) kite
 	}
 
 	if permsQuery.IsLoading {
-		return loadingHint.Props("Loading permissions...")
+		return LoadingHint.Props("Loading permissions...")
 	}
 
 	if permsQuery.IsError {
 		return nil
 	}
 
-	return components.PermissionConfigEditor(components.PermissionConfigEditorProps{
+	return components.PermissionConfigEditor.Props(components.PermissionConfigEditorProps{
 		Permissions:  permsQuery.Data,
 		ErrorMessage: errMsg(),
 		OnAddRule: func(scope api.PermissionScope, effect api.PermissionEffect, rule string) {

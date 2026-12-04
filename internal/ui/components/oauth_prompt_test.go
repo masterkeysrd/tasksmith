@@ -40,7 +40,7 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 		OnClose:  func() { closes++ },
 	}
 
-	out := env.Render(components.OAuthPrompt(props))
+	out := env.Render(components.OAuthPrompt.Props(props))
 	for _, want := range []string{props.Title, props.Status, props.AuthURL, "ctrl+y", "Copy URL", "Back"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
@@ -54,7 +54,7 @@ func TestOAuthPromptCopySubmitAndClose(t *testing.T) {
 	}
 	props.Status = "Retry the callback"
 
-	out = env.Render(components.OAuthPrompt(props))
+	out = env.Render(components.OAuthPrompt.Props(props))
 	if strings.Contains(out, "Copied authorization URL") || !strings.Contains(out, props.Status) {
 		t.Fatalf("status did not refresh:\n%s", out)
 	}
@@ -93,7 +93,7 @@ func TestOAuthPromptBrowserOnly(t *testing.T) {
 		OnClose:  func() { closed = true },
 	}
 
-	out := env.Render(components.OAuthPrompt(props))
+	out := env.Render(components.OAuthPrompt.Props(props))
 	for _, hidden := range []string{props.AuthURL, "Copy URL", "Submit pasted URL", "URL >"} {
 		if strings.Contains(out, hidden) {
 			t.Fatalf("browser-only screen shows %q:\n%s", hidden, out)

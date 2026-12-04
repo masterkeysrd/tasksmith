@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -18,45 +18,26 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
-// mcpToolName renders the name a discovered tool is called by, preferring the
-// server's own name over the materialized "<server>__<tool>" form.
-func mcpToolName(tool api.MCPToolSummary) string {
-	if raw := strings.TrimSpace(tool.RawName); raw != "" {
-		return raw
-	}
-
-	return tool.Name
-}
-
-func mcpPolicyBadge(label string, allowed bool) kitex.Node {
-	tone := uicomponents.ToneError
-	if allowed {
-		tone = uicomponents.ToneSuccess
-	}
-
-	return uicomponents.Badge(uicomponents.BadgeProps{Label: label, Tone: tone})
-}
-
-type mcpToolListProps struct {
-	livePaneProps
-	server api.MCPServer
-	onBack func()
+type MCPToolListProps struct {
+	LivePaneProps
+	Server api.MCPServer
+	OnBack func()
 	// onSelect opens the detail view for the chosen tool.
-	onSelect func(tool api.MCPToolSummary)
+	OnSelect func(tool api.MCPToolSummary)
 }
 
-// mcpToolList lists one server's discovered tools. It stays filterable because a
+// MCPToolList lists one server's discovered tools. It stays filterable because a
 // server can expose dozens of tools and their names are the only handle on them.
-var mcpToolList = kitex.FC("MCPToolList", func(props mcpToolListProps) kitex.Node {
-	tools := props.server.Tools
+var MCPToolList = kx.FC("MCPToolList", func(props MCPToolListProps) kx.Node {
+	tools := props.Server.Tools
 
 	pickerProps := components.NewPicker(
-		fmt.Sprintf("%s — tools (%d)", props.server.Name, len(tools)),
+		fmt.Sprintf("%s — tools (%d)", props.Server.Name, len(tools)),
 		nil,
 		func(opt uicomponents.Option) {
 			for _, tool := range tools {
-				if tool.Name == opt.Value && props.onSelect != nil {
-					props.onSelect(tool)
+				if tool.Name == opt.Value && props.OnSelect != nil {
+					props.OnSelect(tool)
 					return
 				}
 			}
@@ -70,10 +51,16 @@ var mcpToolList = kitex.FC("MCPToolList", func(props mcpToolListProps) kitex.Nod
 			Label:       mcpToolName(tool),
 			Description: format.CompactSingleLine(tool.Description, 60),
 			Cells:       []string{mcpToolName(tool), mcpToolBadge(tool)},
-			Icon:        mcpPolicyBadge(map[bool]string{true: "✔", false: "✘"}[tool.Allowed], tool.Allowed),
-			CellNodes: []kitex.Node{
+			Icon: MCPPolicyBadge.Props(MCPPolicyBadgeProps{
+				Label:   map[bool]string{true: "✔", false: "✘"}[tool.Allowed],
+				Allowed: tool.Allowed,
+			}),
+			CellNodes: []kx.Node{
 				nil,
-				mcpPolicyBadge(mcpToolBadge(tool), tool.Allowed),
+				MCPPolicyBadge.Props(MCPPolicyBadgeProps{
+					Label:   mcpToolBadge(tool),
+					Allowed: tool.Allowed,
+				}),
 			},
 		}
 	}
@@ -90,13 +77,126 @@ var mcpToolList = kitex.FC("MCPToolList", func(props mcpToolListProps) kitex.Nod
 		{Key: "esc", Label: "Back"},
 	}
 	pickerProps.OnCancel = func() {
-		if props.onBack != nil {
-			props.onBack()
+		if props.OnBack != nil {
+			props.OnBack()
 		}
 	}
 
-	return components.Picker(pickerProps)
+	return components.Picker.Props(pickerProps)
 })
+
+type MCPToolDetailProps struct {
+	LivePaneProps
+	Server api.MCPServer
+	Tool   api.MCPToolSummary
+	// notice carries the outcome of the last action taken from this view, such as
+	// a manifest edit, so the result is visible where the action was taken.
+	Notice string
+	// onEnable permits this tool in the server manifest. It is nil when the tool is
+	// already allowed or the manifest cannot be rewritten, which is also when the
+	// view withholds the `e` shortcut.
+	OnEnable func()
+	OnBack   func()
+}
+
+// MCPToolDetail shows everything known about one discovered tool, including
+// the input schema it expects and, for a prohibited tool, the way to permit it.
+var MCPToolDetail = kx.FC("MCPToolDetail", func(props MCPToolDetailProps) kx.Node {
+	common := styles.UseCommon()
+	size := kx.UseViewportSize()
+	width := size.Width - mcpCardIndent
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Hint: "↑/↓", Label: "Scroll"},
+		{Keys: []string{"e"}, Label: "Enable in manifest", OnPress: props.OnEnable, Disabled: props.OnEnable == nil},
+		{Keys: []string{"esc", "escape"}, Label: "Back to tools", OnPress: props.OnBack},
+	}, true)
+	params := mcpToolParameters(props.Tool)
+	description := strings.TrimSpace(props.Tool.Description)
+
+	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
+		MaxHeight:  mcpInspectorHeight(size.Height),
+		OuterStyle: &common.Panel,
+		Bindings:   bindings,
+	},
+		MCPSectionHeading.Props(MCPSectionHeadingProps{
+			Style: common.Title,
+			Text:  mcpToolName(props.Tool),
+		}),
+		MCPSectionHeading.Props(MCPSectionHeadingProps{
+			Style: common.Muted,
+			Text:  props.Server.Name,
+		}),
+		kx.If(props.Notice != "", func() kx.Node {
+			return MCPWrappedLines.Props(MCPWrappedLinesProps{
+				Face:  common.Warning,
+				Text:  props.Notice,
+				Width: width,
+			})
+		}),
+		MCPBlankRow(),
+		uicomponents.KVList.Props(uicomponents.KVListProps{
+			Indent:        mcpCardIndent,
+			MinLabelWidth: len("Tool name:"),
+			Items: []uicomponents.KVItem{
+				mcpCardTextField("Tool name", mcpToolName(props.Tool), common.Secondary),
+				mcpCardTextField("Full name", props.Tool.Name, common.Secondary),
+				{Label: "Policy", ValueNode: MCPPolicyBadge.Props(MCPPolicyBadgeProps{
+					Label:   mcpToolPolicyLine(props.Tool),
+					Allowed: props.Tool.Allowed,
+				})},
+			},
+		}),
+		kx.If(description != "", func() kx.Node {
+			return kx.Fragment(
+				MCPBlankRow(), MCPSectionHeading.Props(MCPSectionHeadingProps{
+					Style: common.Title,
+					Text:  "Description:",
+				}),
+				MCPWrappedLines.Props(MCPWrappedLinesProps{
+					Face:  common.Secondary,
+					Text:  description,
+					Width: width,
+				}),
+			)
+		}),
+		kx.If(len(params) > 0, func() kx.Node {
+			return kx.Fragment(MCPBlankRow(), MCPSectionHeading.Props(MCPSectionHeadingProps{
+				Style: common.Title,
+				Text:  "Parameters:",
+			}),
+				kx.Map(params, func(param string, _ int) kx.Node {
+					return MCPSectionHeading.Props(MCPSectionHeadingProps{
+						Style: common.Secondary.WhiteSpace(style.WhiteSpacePre),
+						Text:  param,
+					})
+				}))
+		}),
+	)
+})
+
+type MCPPolicyBadgeProps struct {
+	Label   string
+	Allowed bool
+}
+
+var MCPPolicyBadge = kx.FC("MCPPolicyBadge", func(props MCPPolicyBadgeProps) kx.Node {
+	tone := uicomponents.ToneError
+	if props.Allowed {
+		tone = uicomponents.ToneSuccess
+	}
+
+	return uicomponents.Badge.Props(uicomponents.BadgeProps{Label: props.Label, Tone: tone})
+})
+
+// mcpToolName renders the name a discovered tool is called by, preferring the
+// server's own name over the materialized "<server>__<tool>" form.
+func mcpToolName(tool api.MCPToolSummary) string {
+	if raw := strings.TrimSpace(tool.RawName); raw != "" {
+		return raw
+	}
+
+	return tool.Name
+}
 
 // mcpToolPolicyLine renders a tool's policy verdict followed by its safety
 // annotations, e.g. `✔ Allowed · [ReadOnly]`. The verdict leads because it decides
@@ -127,69 +227,6 @@ func mcpToolPolicyLine(tool api.MCPToolSummary) string {
 
 	return line
 }
-
-type mcpToolDetailProps struct {
-	livePaneProps
-	server api.MCPServer
-	tool   api.MCPToolSummary
-	// notice carries the outcome of the last action taken from this view, such as
-	// a manifest edit, so the result is visible where the action was taken.
-	notice string
-	// onEnable permits this tool in the server manifest. It is nil when the tool is
-	// already allowed or the manifest cannot be rewritten, which is also when the
-	// view withholds the `e` shortcut.
-	onEnable func()
-	onBack   func()
-}
-
-// mcpToolDetailView shows everything known about one discovered tool, including
-// the input schema it expects and, for a prohibited tool, the way to permit it.
-var mcpToolDetailView = kitex.FC("MCPToolDetail", func(props mcpToolDetailProps) kitex.Node {
-	common := styles.UseCommon()
-	size := kitex.UseViewportSize()
-	width := size.Width - mcpCardIndent
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Hint: "↑/↓", Label: "Scroll"},
-		{Keys: []string{"e"}, Label: "Enable in manifest", OnPress: props.onEnable, Disabled: props.onEnable == nil},
-		{Keys: []string{"esc", "escape"}, Label: "Back to tools", OnPress: props.onBack},
-	}, true)
-	params := mcpToolParameters(props.tool)
-	description := strings.TrimSpace(props.tool.Description)
-
-	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
-		MaxHeight:  mcpInspectorHeight(size.Height),
-		OuterStyle: &common.Panel,
-		Bindings:   bindings,
-	},
-		sectionHeading(common.Title, mcpToolName(props.tool)),
-		sectionHeading(common.Muted, props.server.Name),
-		kitex.If(props.notice != "", func() kitex.Node {
-			return mcpWrappedLines(common.Warning, props.notice, width)
-		}),
-		blankRow(),
-		uicomponents.KVList(uicomponents.KVListProps{
-			Indent:        mcpCardIndent,
-			MinLabelWidth: len("Tool name:"),
-			Items: []uicomponents.KVItem{
-				mcpCardTextField("Tool name", mcpToolName(props.tool), common.Secondary),
-				mcpCardTextField("Full name", props.tool.Name, common.Secondary),
-				{Label: "Policy", ValueNode: mcpPolicyBadge(mcpToolPolicyLine(props.tool), props.tool.Allowed)},
-			},
-		}),
-		kitex.If(description != "", func() kitex.Node {
-			return kitex.Fragment(
-				blankRow(), sectionHeading(common.Title, "Description:"),
-				mcpWrappedLines(common.Secondary, description, width),
-			)
-		}),
-		kitex.If(len(params) > 0, func() kitex.Node {
-			return kitex.Fragment(blankRow(), sectionHeading(common.Title, "Parameters:"),
-				kitex.Map(params, func(param string, _ int) kitex.Node {
-					return sectionHeading(common.Secondary.WhiteSpace(style.WhiteSpacePre), param)
-				}))
-		}),
-	)
-})
 
 // mcpToolParameters renders a tool's input schema as parameter rows, required
 // parameters first and then optional ones alphabetically, because the required

@@ -11,7 +11,6 @@ import (
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -179,7 +178,7 @@ func TestModelPickerColumnsFitCells(t *testing.T) {
 func TestModelPickerNarrowLabel(t *testing.T) {
 	model := api.Model{Name: strings.Repeat("long model ", 8), QuotaBilled: true}
 	opts := modelPickerOptions([]api.Model{model}, "active")
-	out := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+	out := testutils.Render(t, uicomponents.OptionList.Props(uicomponents.OptionListProps{
 		Options: opts,
 		Columns: modelPickerColumns(opts, 60),
 	}), 60, 10)
@@ -200,7 +199,7 @@ func TestModelPickerUnpricedAndNarrowCurrentLayout(t *testing.T) {
 		t.Fatalf("unpriced columns = %d, want 2", len(cols))
 	}
 
-	out := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+	out := testutils.Render(t, uicomponents.OptionList.Props(uicomponents.OptionListProps{
 		Options: unpriced,
 		Columns: cols,
 	}), 80, 10)
@@ -218,7 +217,7 @@ func TestModelPickerUnpricedAndNarrowCurrentLayout(t *testing.T) {
 		},
 	}, "anthropic/claude-opus")
 
-	narrowOut := testutils.Render(t, uicomponents.OptionList(uicomponents.OptionListProps{
+	narrowOut := testutils.Render(t, uicomponents.OptionList.Props(uicomponents.OptionListProps{
 		Options: priced,
 		Columns: modelPickerColumns(priced, 48),
 	}), 48, 10)
@@ -283,11 +282,11 @@ func mountModelPicker(
 	}
 	st.InitSession(t.Context(), c, controller.InitSessionOptions{})
 
-	app := kitex.FC("ModelPickerTest", func(_ kitex.NoProps) kitex.Node { return ModelPicker("slot-model") })
+	app := ModelPicker.Props(SlotProps{SlotID: "slot-model"})
 	b := mock.New(100, 24)
 
 	inst, err := trail.New(
-		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app())),
+		controller.Provider(st, wind.Provider(wind.ProviderProps{Client: wind.NewClient()}, app)),
 		trail.WithBackend(b),
 	)
 	if err != nil {

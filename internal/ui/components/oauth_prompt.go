@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/clipboard"
@@ -14,28 +14,17 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type OAuthPromptProps struct {
-	Title       string
-	AuthURL     string
-	Status      string
-	BrowserOnly bool
-	EscLabel    string
-	OnCopy      func()
-	OnSubmit    func(callbackURL string)
-	OnClose     func()
-}
-
-type oauthPromptStyles struct {
+type OAuthPromptStyles struct {
 	styles.Common
 	Body  style.Style
 	URL   style.Style
 	Input style.Style
 }
 
-func newOAuthPromptStyles(s *theme.Scheme) oauthPromptStyles {
+func NewOAuthPromptStyles(s *theme.Scheme) OAuthPromptStyles {
 	common := styles.NewCommon(s)
 
-	return oauthPromptStyles{
+	return OAuthPromptStyles{
 		Common: common,
 		Body: common.Column.
 			Gap(1, 0),
@@ -48,24 +37,31 @@ func newOAuthPromptStyles(s *theme.Scheme) oauthPromptStyles {
 	}
 }
 
-func OAuthPrompt(props OAuthPromptProps) kitex.Node {
-	return oauthPromptFC.Props(props)
+type OAuthPromptProps struct {
+	Title       string
+	AuthURL     string
+	Status      string
+	BrowserOnly bool
+	EscLabel    string
+	OnCopy      func()
+	OnSubmit    func(callbackURL string)
+	OnClose     func()
 }
 
-var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.Node {
-	st := styles.Use(newOAuthPromptStyles)
-	term := kitex.UseTerminal()
-	input := kitex.UseRef[dom.Element](nil)
-	value, setValue := kitex.UseState("")
-	copyNotice, setCopyNotice := kitex.UseState("")
+var OAuthPrompt = kx.FC("OAuthPrompt", func(props OAuthPromptProps) kx.Node {
+	st := styles.Use(NewOAuthPromptStyles)
+	term := kx.UseTerminal()
+	input := kx.UseRef[dom.Element](nil)
+	value, setValue := kx.UseState("")
+	copyNotice, setCopyNotice := kx.UseState("")
 	trail.UseFocus(input, trail.FocusOptions{AutoFocus: true, IsActive: !props.BrowserOnly})
-	cancelWrite := kitex.UseRef[context.CancelFunc](nil)
+	cancelWrite := kx.UseRef[context.CancelFunc](nil)
 	stopWrite := func() {
 		if cancelWrite.Current != nil {
 			cancelWrite.Current()
 		}
 	}
-	kitex.UseEffectCleanup(func() func() {
+	kx.UseEffectCleanup(func() func() {
 		setCopyNotice("")
 		return stopWrite
 	}, props.Status, props.AuthURL)
@@ -124,32 +120,32 @@ var oauthPromptFC = kitex.FC("OAuthPrompt", func(props OAuthPromptProps) kitex.N
 		},
 	}, true)
 
-	line := func(face style.Style, text string) kitex.Node {
-		return kitex.Box.Style(st.Row,
-			kitex.Span.Style(face, kitex.Text(text)),
+	line := func(face style.Style, text string) kx.Node {
+		return kx.Box.Style(st.Row,
+			kx.Span.Style(face, kx.Text(text)),
 		)
 	}
 
-	return Panel(PanelProps{Title: props.Title, Bindings: bindings},
-		kitex.Box.Style(st.Body,
+	return Panel.Props(PanelProps{Title: props.Title, Bindings: bindings},
+		kx.Box.Style(st.Body,
 			line(st.Secondary, "✻ A browser window will open for authentication"),
-			kitex.If(props.Status != "", func() kitex.Node {
+			kx.If(props.Status != "", func() kx.Node {
 				return line(st.Warning, props.Status)
 			}),
-			kitex.If(!props.BrowserOnly, func() kitex.Node {
-				return kitex.Fragment(
+			kx.If(!props.BrowserOnly, func() kx.Node {
+				return kx.Fragment(
 					line(st.Secondary, "If your browser doesn't open automatically, copy this URL manually:"),
 					line(st.URL, cmp.Or(props.AuthURL, "Waiting for the authorization URL…")),
-					kitex.If(copyNotice() != "", func() kitex.Node {
+					kx.If(copyNotice() != "", func() kx.Node {
 						return line(st.Secondary, copyNotice())
 					}),
 					line(
 						st.Secondary,
 						"If the redirect page shows a connection error, paste the URL from your browser's address bar:",
 					),
-					kitex.Box.Style(st.Row,
-						kitex.Span.Style(st.Secondary, kitex.Text("URL > ")),
-						kitex.Input(kitex.InputProps{
+					kx.Box.Style(st.Row,
+						kx.Span.Style(st.Secondary, kx.Text("URL > ")),
+						kx.Input(kx.InputProps{
 							Ref:           input,
 							Style:         st.Input,
 							Value:         value(),

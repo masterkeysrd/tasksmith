@@ -3,7 +3,7 @@ package components
 import (
 	"image/color"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -67,20 +67,16 @@ type ButtonProps struct {
 	// ActiveStyle allows passing additional style overrides when the button is active.
 	ActiveStyle style.Style
 	// StartIcon is an optional icon to display before the text.
-	StartIcon kitex.Node
+	StartIcon kx.Node
 	// EndIcon is an optional icon to display after the text.
-	EndIcon kitex.Node
+	EndIcon kx.Node
 	// Children is the content of the button.
-	Children []kitex.Node
+	Children []kx.Node
 }
 
 // Button is an interactive component that triggers an action.
 // It integrates with the theme system to react to theme changes.
-func Button(props ButtonProps, children ...kitex.Node) kitex.Node {
-	return buttonFC.Props(props, children...)
-}
-
-var buttonFC = kitex.FCC("Button", func(props ButtonProps, children ...kitex.Node) kitex.Node {
+var Button = kx.FCC("Button", func(props ButtonProps, children ...kx.Node) kx.Node {
 	t := theme.UseTheme()
 
 	var textCol, bgCol, borderCol color.Color
@@ -122,8 +118,11 @@ var buttonFC = kitex.FCC("Button", func(props ButtonProps, children ...kitex.Nod
 
 	switch props.Variant {
 	case ButtonOutline:
-		s = s.Border(style.SingleBorder().Color(borderCol))
-		hover = hover.Background(t.Color.Surface.Hover).Border(style.SingleBorder().Color(t.Color.Border.Focus))
+		s = s.
+			Border(style.SingleBorder().Color(borderCol))
+		hover = hover.
+			Background(t.Color.Surface.Hover).
+			Border(style.SingleBorder().Color(t.Color.Border.Focus))
 		disabled = disabled.Border(style.SingleBorder().Color(t.Color.Border.Subtle))
 	case ButtonText:
 		hover = hover.Background(t.Color.Surface.Hover)
@@ -141,19 +140,19 @@ var buttonFC = kitex.FCC("Button", func(props ButtonProps, children ...kitex.Nod
 
 	s = s.Disabled(disabled)
 
-	var content []kitex.Node
+	var content []kx.Node
 	if props.StartIcon != nil {
-		content = append(content, kitex.Box(kitex.BoxProps{}, props.StartIcon))
+		content = append(content, kx.Box(kx.BoxProps{}, props.StartIcon))
 	}
 
 	content = append(content, props.Children...)
 	content = append(content, children...)
 
 	if props.EndIcon != nil {
-		content = append(content, kitex.Box(kitex.BoxProps{}, props.EndIcon))
+		content = append(content, kx.Box(kx.BoxProps{}, props.EndIcon))
 	}
 
-	return kitex.Button(kitex.ButtonProps{
+	return kx.Button(kx.ButtonProps{
 		Key:      props.Key,
 		Type:     props.Type,
 		Style:    s,

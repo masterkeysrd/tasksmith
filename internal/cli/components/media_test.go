@@ -402,7 +402,7 @@ func TestModelSwitchPromptRenderAndSelection(t *testing.T) {
 	var forced, canceled bool
 	env := testutils.NewEnv(t, 100, 20)
 
-	out := env.Render(controller.Provider(st, ModelSwitchPrompt(ModelSwitchPromptProps{
+	out := env.Render(controller.Provider(st, ModelSwitchPrompt.Props(ModelSwitchPromptProps{
 		Request: state.ModelSwitchRequest{
 			Model:             "local/llama",
 			MissingModalities: []string{"image", "pdf"},

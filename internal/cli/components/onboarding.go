@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -19,6 +19,33 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+type OnboardingWizardStyles struct {
+	Error, Root, TitleBar, Column, Title, Muted, Accent, Primary, Header, Row, Summary style.Style
+}
+
+func NewOnboardingWizardStyles(s *theme.Scheme) OnboardingWizardStyles {
+	c := styles.NewCommon(s)
+
+	return OnboardingWizardStyles{
+		Error: c.Error,
+		Root:  c.Column.Width(style.Percent(100)),
+		TitleBar: c.Row.
+			Display(style.DisplayFlex).
+			MarginBottom(1),
+		Column:  c.Column.Display(style.DisplayFlex),
+		Title:   c.Title,
+		Muted:   c.Muted,
+		Accent:  c.Accent,
+		Primary: c.Primary,
+		Header: c.Column.
+			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
+			Padding(1).
+			MarginBottom(1),
+		Row:     c.Row,
+		Summary: c.Column.MarginBottom(1),
+	}
+}
+
 // OnboardingWizardProps configures the interactive onboarding wizard.
 type OnboardingWizardProps struct {
 	Client   *client.Client
@@ -28,70 +55,100 @@ type OnboardingWizardProps struct {
 }
 
 // OnboardingWizard renders the multi-step onboarding/setup wizard matching §4.
-func OnboardingWizard(props OnboardingWizardProps) kitex.Node {
-	return onboardingWizardFC.Props(props)
-}
-
-var onboardingWizardFC = kitex.FC("OnboardingWizard", func(props OnboardingWizardProps) kitex.Node {
-	sheet := styles.Use(newOnboardingStyles)
+var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProps) kx.Node {
+	sheet := styles.Use(NewOnboardingWizardStyles)
 	appStore := controller.Use()
-	obStore := kitex.UseMemo(func() *kites.Store[OnboardingState] {
+	obStore := kx.UseMemo(func() *kites.Store[OnboardingState] {
 		return newOnboardingStore(props.Request)
 	}, props.Request)
 	st := onboardingActions{obStore}
 	state := kites.Use(obStore, func(s OnboardingState) OnboardingState { return s })
 	step := state.Step
 	active := state.Active
-	trustError, setTrustError := kitex.UseState("")
+	trustError, setTrustError := kx.UseState("")
 
 	if !active {
 		return nil
 	}
 
-	frame := wizardHeader(state.Workspace, step, sheet)
+	frame := WizardHeader.Props(WizardHeaderProps{
+		Workspace: state.Workspace,
+		Step:      step,
+	})
 
-	var content kitex.Node
+	var content kx.Node
 
 	switch step {
 	case StepTrust:
-		content = renderTrustStep(appStore, st, props, state, setTrustError)
+		content = TrustStep.Props(TrustStepProps{
+			AppStore: appStore,
+			Draft:    st,
+			Wizard:   props,
+			State:    state,
+			SetError: setTrustError,
+		})
 		if trustError() != "" {
-			content = kitex.Fragment(kitex.Span.Style(
-				sheet.error, kitex.Text(trustError())), content)
+			content = kx.Fragment(kx.Span.Style(
+				sheet.Error, kx.Text(trustError())), content)
 		}
 	case StepProviderSrc:
-		content = renderProviderSrcStep(st, props)
+		content = ProviderSourceStep.Props(ProviderSourceStepProps{
+			Draft:  st,
+			Wizard: props,
+		})
 	case StepProviderPick:
-		content = renderProviderPickStep(st, props, state)
+		content = ProviderPickStep.Props(ProviderPickStepProps{
+			Draft:  st,
+			Wizard: props,
+			State:  state,
+		})
 	case StepCredentials:
-		content = renderCredentialsStep(st, props, state)
+		content = CredentialsStep.Props(CredentialsStepProps{
+			Draft:  st,
+			Wizard: props,
+			State:  state,
+		})
 	case StepMode:
-		content = renderModeStep(st, props)
+		content = ModeStep.Props(ModeStepProps{
+			Draft:  st,
+			Wizard: props,
+		})
 	case StepTools:
-		content = renderToolsStep(st, props, state)
+		content = ToolsStep.Props(ToolsStepProps{
+			Draft:  st,
+			Wizard: props,
+			State:  state,
+		})
 	case StepReview:
-		content = renderReviewStep(appStore, st, props, state, sheet)
+		content = ReviewStep.Props(ReviewStepProps{
+			AppStore: appStore,
+			Draft:    st,
+			Wizard:   props,
+			State:    state,
+		})
 	default:
 		content = nil
 	}
 
-	return kitex.Box.Style(
-		sheet.root,
+	return kx.Box.Style(
+		sheet.Root,
 		frame,
 		content,
 	)
 })
 
-func renderWizardHeader(wsPath string, step OnboardingStep, scheme *theme.Scheme) kitex.Node {
-	return wizardHeader(wsPath, step, newOnboardingStyles(scheme))
+type WizardHeaderProps struct {
+	Workspace string
+	Step      OnboardingStep
 }
 
-func wizardHeader(wsPath string, step OnboardingStep, sheet onboardingStyles) kitex.Node {
-	shortPath := ShortenHomePath(wsPath)
+var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
+	sheet := styles.Use(NewOnboardingWizardStyles)
+	shortPath := ShortenHomePath(props.Workspace)
 
 	stepIndex := 0
 
-	switch step {
+	switch props.Step {
 	case StepTrust:
 		stepIndex = 0
 	case StepProviderSrc, StepProviderPick, StepCredentials:
@@ -105,47 +162,49 @@ func wizardHeader(wsPath string, step OnboardingStep, sheet onboardingStyles) ki
 	}
 
 	labels := []string{"Trust", "Provider", "Mode", "Tools", "Review"}
-	breadcrumbs := kitex.Map(labels, func(label string, i int) kitex.Node {
+	breadcrumbs := kx.Map(labels, func(label string, i int) kx.Node {
 		dot := "○ "
 		if i <= stepIndex {
 			dot = "● "
 		}
 
-		return kitex.Fragment(
-			kitex.If(i > 0, func() kitex.Node { return kitex.Span.Style(sheet.muted, kitex.Text(" ─ ")) }),
-			kitex.Span.Style(sheet.muted.When(i <= stepIndex, sheet.accent), kitex.Text(dot)),
-			kitex.Span.Style(sheet.primary, kitex.Text(label)),
+		return kx.Fragment(
+			kx.If(i > 0, func() kx.Node { return kx.Span.Style(sheet.Muted, kx.Text(" ─ ")) }),
+			kx.Span.Style(sheet.Muted.When(i <= stepIndex, sheet.Accent), kx.Text(dot)),
+			kx.Span.Style(sheet.Primary, kx.Text(label)),
 		)
 	})
-	titleBar := kitex.Box.Style(
-		sheet.titleBar,
-		animatedMascot(mascotIdleWait),
-		kitex.Box.Style(
-			sheet.column,
-			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
-				sheet.title, kitex.Text("TaskSmith setup"))),
-			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(
-				sheet.muted, kitex.Text(shortPath))),
+	titleBar := kx.Box.Style(
+		sheet.TitleBar,
+		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: mascotIdleWait}),
+		kx.Box.Style(
+			sheet.Column,
+			kx.Box(kx.BoxProps{}, kx.Span.Style(
+				sheet.Title, kx.Text("TaskSmith setup"))),
+			kx.Box(kx.BoxProps{}, kx.Span.Style(
+				sheet.Muted, kx.Text(shortPath))),
 		),
 	)
 
-	return kitex.Box.Style(
-		sheet.header,
+	return kx.Box.Style(
+		sheet.Header,
 		titleBar,
-		kitex.Box.Style(
-			sheet.row, breadcrumbs),
+		kx.Box.Style(
+			sheet.Row, breadcrumbs),
 	)
+})
+
+type TrustStepProps struct {
+	AppStore *controller.Controller
+	Draft    onboardingActions
+	Wizard   OnboardingWizardProps
+	State    OnboardingState
+	SetError func(string)
 }
 
-func renderTrustStep(
-	appStore *controller.Controller,
-	st onboardingActions,
-	props OnboardingWizardProps,
-	state OnboardingState,
-	setError func(string),
-) kitex.Node {
-	return TrustPrompt(TrustPromptProps{
-		Status: toTrustStatus(state.Status),
+var TrustStep = kx.FC("TrustStep", func(props TrustStepProps) kx.Node {
+	return TrustPrompt.Props(TrustPromptProps{
+		Status: toTrustStatus(props.State.Status),
 		OnSelect: func(decision TrustDecision) {
 			ctx := context.Background()
 
@@ -156,47 +215,46 @@ func renderTrustStep(
 					scope = api.TrustScopeParent
 				}
 
-				if err := appStore.TrustWorkspace(ctx, props.Client, scope, state.Status); err != nil {
-					setError("Could not trust workspace: " + err.Error())
+				if err := props.AppStore.TrustWorkspace(
+					ctx,
+					props.Wizard.Client,
+					scope,
+					props.State.Status,
+				); err != nil {
+					props.SetError("Could not trust workspace: " + err.Error())
 					return
 				}
-				setError("")
-				nextStepAfterTrust(st, state, appStore.App.Action((*uistate.AppState).CloseOnboarding))
+				props.SetError("")
+				nextStepAfterTrust(
+					props.Draft,
+					props.State,
+					props.AppStore.App.Action((*uistate.AppState).CloseOnboarding),
+				)
 			case TrustDecisionRestricted:
 				// Proceed into restricted mode session
-				if props.OnFinish != nil {
-					props.OnFinish(false)
+				if props.Wizard.OnFinish != nil {
+					props.Wizard.OnFinish(false)
 				}
 			case TrustDecisionExit:
-				if props.OnExit != nil {
-					props.OnExit()
+				if props.Wizard.OnExit != nil {
+					props.Wizard.OnExit()
 				}
 			}
 		},
 		OnCancel: func() {
-			if props.OnExit != nil {
-				props.OnExit()
+			if props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type ProviderSourceStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
 }
 
-func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard func()) {
-	switch {
-	case state.Status.IsConfigured:
-		if len(state.Status.MissingCredentials) > 0 {
-			st.GoToStep(StepCredentials)
-		} else {
-			closeWizard()
-		}
-	case len(state.Status.GlobalProviders) > 0:
-		st.GoToStep(StepProviderSrc)
-	default:
-		st.GoToStep(StepProviderPick)
-	}
-}
-
-func renderProviderSrcStep(st onboardingActions, props OnboardingWizardProps) kitex.Node {
+var ProviderSourceStep = kx.FC("ProviderSourceStep", func(props ProviderSourceStepProps) kx.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       "global",
@@ -215,7 +273,7 @@ func renderProviderSrcStep(st onboardingActions, props OnboardingWizardProps) ki
 		},
 	}
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    "How should this workspace connect to models?",
 		Subtitle: "Choose how to configure model providers for this directory.",
 		Options:  options,
@@ -227,25 +285,31 @@ func renderProviderSrcStep(st onboardingActions, props OnboardingWizardProps) ki
 		OnSelect: func(opt uicomponents.Option) {
 			switch opt.Value {
 			case "global":
-				st.SetOnboardingScope("user")
-				st.GoToStep(StepMode)
+				props.Draft.SetOnboardingScope("user")
+				props.Draft.GoToStep(StepMode)
 			case "project":
-				st.SetOnboardingScope("project")
-				st.GoToStep(StepProviderPick)
+				props.Draft.SetOnboardingScope("project")
+				props.Draft.GoToStep(StepProviderPick)
 			default:
-				st.SetOnboardingScope("workspace")
-				st.GoToStep(StepProviderPick)
+				props.Draft.SetOnboardingScope("workspace")
+				props.Draft.GoToStep(StepProviderPick)
 			}
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type ProviderPickStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+	State  OnboardingState
 }
 
-func renderProviderPickStep(st onboardingActions, props OnboardingWizardProps, state OnboardingState) kitex.Node {
+var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProps) kx.Node {
 	presetList := []struct {
 		name string
 		desc string
@@ -266,7 +330,7 @@ func renderProviderPickStep(st onboardingActions, props OnboardingWizardProps, s
 
 	for _, p := range presetList {
 		status := ""
-		if summary := state.ProviderSummary(p.name); summary != nil && summary.HasKey {
+		if summary := props.State.ProviderSummary(p.name); summary != nil && summary.HasKey {
 			status = "✓ key detected"
 
 			if summary.AuthType == "oauth2" {
@@ -291,9 +355,9 @@ func renderProviderPickStep(st onboardingActions, props OnboardingWizardProps, s
 		options = append(options, opt)
 	}
 
-	scopeHint := fmt.Sprintf("Scope: [%s]  (tab to change)", state.Scope)
+	scopeHint := fmt.Sprintf("Scope: [%s]  (tab to change)", props.State.Scope)
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    "Choose a provider",
 		Subtitle: scopeHint,
 		Options:  options,
@@ -305,44 +369,50 @@ func renderProviderPickStep(st onboardingActions, props OnboardingWizardProps, s
 		},
 		Keys: map[string]func(uicomponents.Option){
 			"tab": func(_ uicomponents.Option) {
-				switch state.Scope {
+				switch props.State.Scope {
 				case "user":
-					st.SetOnboardingScope("workspace")
+					props.Draft.SetOnboardingScope("workspace")
 				case "workspace":
-					st.SetOnboardingScope("project")
+					props.Draft.SetOnboardingScope("project")
 				default:
-					st.SetOnboardingScope("user")
+					props.Draft.SetOnboardingScope("user")
 				}
 			},
 		},
 		OnSelect: func(opt uicomponents.Option) {
-			st.SetOnboardingProvider(opt.Value)
-			summary := state.ProviderSummary(opt.Value)
+			props.Draft.SetOnboardingProvider(opt.Value)
+			summary := props.State.ProviderSummary(opt.Value)
 
-			isOAuth := (summary != nil && summary.AuthType == "oauth2") || state.AuthType == "oauth2"
-			if opt.Value == "ollama" || (state.IsProviderConfigured(opt.Value) && !isOAuth) {
-				st.GoToStep(StepMode)
+			isOAuth := (summary != nil && summary.AuthType == "oauth2") || props.State.AuthType == "oauth2"
+			if opt.Value == "ollama" || (props.State.IsProviderConfigured(opt.Value) && !isOAuth) {
+				props.Draft.GoToStep(StepMode)
 			} else {
-				st.GoToStep(StepCredentials)
+				props.Draft.GoToStep(StepCredentials)
 			}
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type CredentialsStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+	State  OnboardingState
 }
 
-func renderCredentialsStep(st onboardingActions, props OnboardingWizardProps, state OnboardingState) kitex.Node {
-	prov := state.SelectedProvider
-	if prov == "" && len(state.Status.MissingCredentials) > 0 {
-		prov = state.Status.MissingCredentials[0]
+var CredentialsStep = kx.FC("CredentialsStep", func(props CredentialsStepProps) kx.Node {
+	prov := props.State.SelectedProvider
+	if prov == "" && len(props.State.Status.MissingCredentials) > 0 {
+		prov = props.State.Status.MissingCredentials[0]
 	}
 
-	summary := state.ProviderSummary(prov)
-	if state.AuthType == "oauth2" || (summary != nil && summary.AuthType == "oauth2") {
-		return renderOAuthCredentialsStep(st, props, state)
+	summary := props.State.ProviderSummary(prov)
+	if props.State.AuthType == "oauth2" || (summary != nil && summary.AuthType == "oauth2") {
+		return OAuthCredentialsStep.Props(OAuthCredentialsStepProps(props))
 	}
 
 	options := []uicomponents.Option{
@@ -358,7 +428,7 @@ func renderCredentialsStep(st onboardingActions, props OnboardingWizardProps, st
 		},
 	}
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    fmt.Sprintf("Configure %s credentials", ProviderDisplayName(prov, "")),
 		Subtitle: "Enter the required API key or credentials.",
 		Options:  options,
@@ -366,135 +436,92 @@ func renderCredentialsStep(st onboardingActions, props OnboardingWizardProps, st
 			"key": {
 				Prompt: "API Key: ",
 				OnSubmit: func(_ uicomponents.Option, val string) {
-					st.SetOnboardingCredentials(val, state.Endpoint, state.AuthType, state.AuthEnv)
+					props.Draft.SetOnboardingCredentials(
+						val,
+						props.State.Endpoint,
+						props.State.AuthType,
+						props.State.AuthEnv,
+					)
 				},
 			},
 		},
 		OnSelect: func(opt uicomponents.Option) {
-			if opt.Value == "verify" && state.APIKey != "" {
+			if opt.Value == "verify" && props.State.APIKey != "" {
 				ctx := context.Background()
 
-				resp, err := props.Client.VerifyProvider(ctx, api.VerifyProviderRequest{
-					Provider: state.SelectedProvider,
-					APIKey:   state.APIKey,
+				resp, err := props.Wizard.Client.VerifyProvider(ctx, api.VerifyProviderRequest{
+					Provider: props.State.SelectedProvider,
+					APIKey:   props.State.APIKey,
 				})
 				if err == nil && resp.Valid {
-					st.GoToStep(StepMode)
+					props.Draft.GoToStep(StepMode)
 					return
 				}
 			}
-			st.GoToStep(StepMode)
+			props.Draft.GoToStep(StepMode)
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
-		},
-	})
-}
-
-type oauthWaiterProps struct {
-	Draft        onboardingActions
-	Client       *client.Client
-	Provider     string
-	OAuthAuthURL string
-}
-
-func oauthWaiter(props oauthWaiterProps) kitex.Node {
-	return oauthWaiterFC.Props(props)
-}
-
-var oauthWaiterFC = kitex.FC("OAuthWaiter", func(props oauthWaiterProps) kitex.Node {
-	st := props.Draft
-	kitex.UseInterval(func() {
-		resp, err := props.Client.GetProviderAuthStatus(context.Background(), props.Provider)
-		if err == nil && resp != nil {
-			switch resp.Status {
-			case "authenticated":
-				st.SetOnboardingOAuth("authenticated", "", resp.Account, "")
-				st.GoToStep(StepMode)
-			case "error":
-				st.SetOnboardingOAuth("error", "", "", resp.Error)
-			}
-		}
-	}, 500*time.Millisecond, st, props.Client, props.Provider)
-
-	options := []uicomponents.Option{
-		{
-			Value:       "cancel",
-			Label:       "Cancel authorization",
-			Description: "Abort browser login and return to provider options",
-		},
-	}
-
-	titleName := ProviderDisplayName(props.Provider, "")
-
-	subtitle := fmt.Sprintf("Waiting for %s authorization in the browser…", titleName)
-	if props.OAuthAuthURL != "" {
-		subtitle = fmt.Sprintf("If the browser did not open, visit:\n%s", props.OAuthAuthURL)
-	}
-
-	return Picker(PickerProps{
-		Title:    fmt.Sprintf("Authenticating with %s", titleName),
-		Subtitle: subtitle,
-		Options:  options,
-		OnSelect: func(_ uicomponents.Option) {
-			st.SetOnboardingOAuth("idle", "", "", "")
-		},
-		OnCancel: func() {
-			st.SetOnboardingOAuth("idle", "", "", "")
 		},
 	})
 })
 
-func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProps, state OnboardingState) kitex.Node {
-	prov := state.SelectedProvider
-	if prov == "" && len(state.Status.MissingCredentials) > 0 {
-		prov = state.Status.MissingCredentials[0]
+type OAuthCredentialsStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+	State  OnboardingState
+}
+
+var OAuthCredentialsStep = kx.FC("OAuthCredentialsStep", func(props OAuthCredentialsStepProps) kx.Node {
+	prov := props.State.SelectedProvider
+	if prov == "" && len(props.State.Status.MissingCredentials) > 0 {
+		prov = props.State.Status.MissingCredentials[0]
 	}
 
 	titleName := ProviderDisplayName(prov, "")
 
-	envVar := state.AuthEnv
+	envVar := props.State.AuthEnv
 	if envVar == "" {
 		envVar = strings.ToUpper(prov) + "_TOKEN"
 	}
 
-	if state.OAuthStatus == "authorizing" {
-		return oauthWaiter(oauthWaiterProps{
-			Draft:        st,
-			Client:       props.Client,
+	if props.State.OAuthStatus == "authorizing" {
+		return OAuthWaiter.Props(OAuthWaiterProps{
+			Draft:        props.Draft,
+			Client:       props.Wizard.Client,
 			Provider:     prov,
-			OAuthAuthURL: state.OAuthAuthURL,
+			OAuthAuthURL: props.State.OAuthAuthURL,
 		})
 	}
 
-	summary := state.ProviderSummary(prov)
+	summary := props.State.ProviderSummary(prov)
 	browserOnly := summary != nil && summary.BrowserAuthLabel != ""
 	startLogin := func() {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
-			resp, err := props.Client.StartProviderAuth(ctx, prov)
+			resp, err := props.Wizard.Client.StartProviderAuth(ctx, prov)
 			if err != nil {
-				st.SetOnboardingOAuth("error", "", "", err.Error())
+				props.Draft.SetOnboardingOAuth("error", "", "", err.Error())
 				return
 			}
-			st.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
+			props.Draft.SetOnboardingOAuth("authorizing", resp.AuthURL, "", "")
 
 			if resp.AuthURL != "" {
 				_ = auth.OpenBrowser(resp.AuthURL)
 			}
 		}()
 	}
-	isAuthenticated := (summary != nil && summary.HasKey) || state.OAuthStatus == "authenticated"
+	isAuthenticated := (summary != nil && summary.HasKey) || props.State.OAuthStatus == "authenticated"
 
 	currentAccount := ""
 	if summary != nil && summary.Account != "" {
 		currentAccount = summary.Account
-	} else if state.OAuthAccount != "" {
-		currentAccount = state.OAuthAccount
+	} else if props.State.OAuthAccount != "" {
+		currentAccount = props.State.OAuthAccount
 	}
 
 	if isAuthenticated {
@@ -526,7 +553,7 @@ func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProp
 			options = options[:2]
 		}
 
-		return Picker(PickerProps{
+		return Picker.Props(PickerProps{
 			Title:    fmt.Sprintf("%s Credentials", titleName),
 			Subtitle: fmt.Sprintf("✓ %s", accountDesc),
 			Options:  options,
@@ -534,22 +561,22 @@ func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProp
 				"env": {
 					Prompt: fmt.Sprintf("%s: ", envVar),
 					OnSubmit: func(_ uicomponents.Option, val string) {
-						st.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
-						st.GoToStep(StepMode)
+						props.Draft.SetOnboardingCredentials(val, props.State.Endpoint, "oauth2", envVar)
+						props.Draft.GoToStep(StepMode)
 					},
 				},
 			},
 			OnSelect: func(opt uicomponents.Option) {
 				switch opt.Value {
 				case "continue":
-					st.GoToStep(StepMode)
+					props.Draft.GoToStep(StepMode)
 				case "reauth":
 					startLogin()
 				}
 			},
 			OnCancel: func() {
-				if !st.GoBack() && props.OnExit != nil {
-					props.OnExit()
+				if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+					props.Wizard.OnExit()
 				}
 			},
 		})
@@ -579,11 +606,11 @@ func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProp
 	})
 
 	subtitle := fmt.Sprintf("Authenticate with %s to access its models.", titleName)
-	if state.OAuthError != "" {
-		subtitle = fmt.Sprintf("Authentication error: %s. Try again:", state.OAuthError)
+	if props.State.OAuthError != "" {
+		subtitle = fmt.Sprintf("Authentication error: %s. Try again:", props.State.OAuthError)
 	}
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    fmt.Sprintf("Configure %s Credentials", titleName),
 		Subtitle: subtitle,
 		Options:  options,
@@ -591,8 +618,8 @@ func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProp
 			"env": {
 				Prompt: fmt.Sprintf("%s: ", envVar),
 				OnSubmit: func(_ uicomponents.Option, val string) {
-					st.SetOnboardingCredentials(val, state.Endpoint, "oauth2", envVar)
-					st.GoToStep(StepMode)
+					props.Draft.SetOnboardingCredentials(val, props.State.Endpoint, "oauth2", envVar)
+					props.Draft.GoToStep(StepMode)
 				},
 			},
 		},
@@ -601,18 +628,73 @@ func renderOAuthCredentialsStep(st onboardingActions, props OnboardingWizardProp
 			case "login":
 				startLogin()
 			case "skip":
-				st.GoToStep(StepMode)
+				props.Draft.GoToStep(StepMode)
 			}
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type OAuthWaiterProps struct {
+	Draft        onboardingActions
+	Client       *client.Client
+	Provider     string
+	OAuthAuthURL string
 }
 
-func renderModeStep(st onboardingActions, props OnboardingWizardProps) kitex.Node {
+var OAuthWaiter = kx.FC("OAuthWaiter", func(props OAuthWaiterProps) kx.Node {
+	st := props.Draft
+	kx.UseInterval(func() {
+		resp, err := props.Client.GetProviderAuthStatus(context.Background(), props.Provider)
+		if err == nil && resp != nil {
+			switch resp.Status {
+			case "authenticated":
+				st.SetOnboardingOAuth("authenticated", "", resp.Account, "")
+				st.GoToStep(StepMode)
+			case "error":
+				st.SetOnboardingOAuth("error", "", "", resp.Error)
+			}
+		}
+	}, 500*time.Millisecond, st, props.Client, props.Provider)
+
+	options := []uicomponents.Option{
+		{
+			Value:       "cancel",
+			Label:       "Cancel authorization",
+			Description: "Abort browser login and return to provider options",
+		},
+	}
+
+	titleName := ProviderDisplayName(props.Provider, "")
+
+	subtitle := fmt.Sprintf("Waiting for %s authorization in the browser…", titleName)
+	if props.OAuthAuthURL != "" {
+		subtitle = fmt.Sprintf("If the browser did not open, visit:\n%s", props.OAuthAuthURL)
+	}
+
+	return Picker.Props(PickerProps{
+		Title:    fmt.Sprintf("Authenticating with %s", titleName),
+		Subtitle: subtitle,
+		Options:  options,
+		OnSelect: func(_ uicomponents.Option) {
+			st.SetOnboardingOAuth("idle", "", "", "")
+		},
+		OnCancel: func() {
+			st.SetOnboardingOAuth("idle", "", "", "")
+		},
+	})
+})
+
+type ModeStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+}
+
+var ModeStep = kx.FC("ModeStep", func(props ModeStepProps) kx.Node {
 	options := []uicomponents.Option{
 		{
 			Value:       string(api.ModeDefault),
@@ -641,23 +723,29 @@ func renderModeStep(st onboardingActions, props OnboardingWizardProps) kitex.Nod
 		},
 	}
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    "Default permission mode",
 		Subtitle: "Change any time with /mode or shift+tab (session only).",
 		Options:  options,
 		OnSelect: func(opt uicomponents.Option) {
-			st.SetOnboardingMode(api.PermissionMode(opt.Value))
-			st.GoToStep(StepTools)
+			props.Draft.SetOnboardingMode(api.PermissionMode(opt.Value))
+			props.Draft.GoToStep(StepTools)
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type ToolsStepProps struct {
+	Draft  onboardingActions
+	Wizard OnboardingWizardProps
+	State  OnboardingState
 }
 
-func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state OnboardingState) kitex.Node {
+var ToolsStep = kx.FC("ToolsStep", func(props ToolsStepProps) kx.Node {
 	availableTools := []struct {
 		name  string
 		group string
@@ -683,7 +771,7 @@ func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state On
 	var options []uicomponents.Option
 
 	for _, t := range availableTools {
-		enabled := !state.DisabledTools[t.name]
+		enabled := !props.State.DisabledTools[t.name]
 
 		glyph := "[x] "
 		if !enabled {
@@ -696,8 +784,8 @@ func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state On
 		})
 	}
 
-	for _, m := range state.Status.GlobalMCPs {
-		enabled := !state.DisabledMCPs[m]
+	for _, m := range props.State.Status.GlobalMCPs {
+		enabled := !props.State.DisabledMCPs[m]
 
 		glyph := "[x] "
 		if !enabled {
@@ -710,7 +798,7 @@ func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state On
 		})
 	}
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    "Which tools can agents use?",
 		Subtitle: "space to toggle · enter to continue · esc to go back",
 		Options:  options,
@@ -722,53 +810,59 @@ func renderToolsStep(st onboardingActions, props OnboardingWizardProps, state On
 		Keys: map[string]func(uicomponents.Option){
 			"space": func(opt uicomponents.Option) {
 				if after, ok := strings.CutPrefix(opt.Value, "mcp:"); ok {
-					st.ToggleOnboardingMCP(after)
+					props.Draft.ToggleOnboardingMCP(after)
 				} else {
-					st.ToggleOnboardingTool(opt.Value)
+					props.Draft.ToggleOnboardingTool(opt.Value)
 				}
 			},
 		},
 		OnSelect: func(opt uicomponents.Option) {
-			st.GoToStep(StepReview)
+			props.Draft.GoToStep(StepReview)
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+type ReviewStepProps struct {
+	AppStore *controller.Controller
+	Draft    onboardingActions
+	Wizard   OnboardingWizardProps
+	State    OnboardingState
 }
 
-func renderReviewStep(
-	appStore *controller.Controller,
-	st onboardingActions,
-	props OnboardingWizardProps,
-	state OnboardingState,
-	sheet onboardingStyles,
-) kitex.Node {
-	var changes []string
-	if state.Scope != "user" {
-		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+state.SelectedProvider+")")
+var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
+	sheet := styles.Use(NewOnboardingWizardStyles)
 
-		changes = append(changes, "+ .agents/providers/"+state.SelectedProvider+".yaml")
-		if state.APIKey != "" {
+	var changes []string
+	if props.State.Scope != "user" {
+		changes = append(changes, "+ WORKSPACE.md (defaultProvider: "+props.State.SelectedProvider+")")
+
+		changes = append(changes, "+ .agents/providers/"+props.State.SelectedProvider+".yaml")
+		if props.State.APIKey != "" {
 			changes = append(changes, "~ .env (git-ignored automatically)")
 			changes = append(changes, "~ .gitignore (+ .env)")
 		}
 	} else {
-		changes = append(changes, "• ~/.config/tasksmith/agents/providers/"+state.SelectedProvider+".yaml")
-		if state.APIKey != "" {
+		changes = append(changes, "• ~/.config/tasksmith/agents/providers/"+props.State.SelectedProvider+".yaml")
+		if props.State.APIKey != "" {
 			changes = append(changes, "• ~/.config/tasksmith/.env")
 		}
 	}
 
-	changes = append(changes, "• ~/.config/tasksmith/permissions.json (defaultMode: "+string(state.DefaultMode)+")")
+	changes = append(
+		changes,
+		"• ~/.config/tasksmith/permissions.json (defaultMode: "+string(props.State.DefaultMode)+")",
+	)
 	if excluded := countToggledOff(
-		state.DisabledTools,
+		props.State.DisabledTools,
 	) + countToggledOff(
-		state.DisabledMCPs,
+		props.State.DisabledMCPs,
 	); excluded > 0 &&
-		state.Scope != "user" {
+		props.State.Scope != "user" {
 		changes = append(changes, fmt.Sprintf("+ WORKSPACE.md policies (%d tool/MCP exclusions)", excluded))
 	}
 	changes = append(changes, "• trust.json, workspace.json")
@@ -786,11 +880,11 @@ func renderReviewStep(
 		},
 	}
 
-	summaryNode := kitex.Box.Style(sheet.summary, kitex.Map(changes, func(change string, _ int) kitex.Node {
-		return kitex.Span.Style(sheet.primary, kitex.Textf("  %s", change))
+	summaryNode := kx.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
+		return kx.Span.Style(sheet.Primary, kx.Textf("  %s", change))
 	}))
 
-	return Picker(PickerProps{
+	return Picker.Props(PickerProps{
 		Title:    "Ready to write",
 		Subtitle: "Review configuration before writing to disk.",
 		Header:   summaryNode,
@@ -798,23 +892,38 @@ func renderReviewStep(
 		OnSelect: func(opt uicomponents.Option) {
 			if opt.Value == "write" {
 				ctx := context.Background()
-				if skipped, err := CompleteOnboarding(ctx, props.Client, st.Store); err == nil {
-					appStore.AppendSkippedPresetAliasNotices(skipped)
+				if skipped, err := CompleteOnboarding(ctx, props.Wizard.Client, props.Draft.Store); err == nil {
+					props.AppStore.AppendSkippedPresetAliasNotices(skipped)
 
-					if props.OnFinish != nil {
-						props.OnFinish(st.Get().OfferInit)
+					if props.Wizard.OnFinish != nil {
+						props.Wizard.OnFinish(props.Draft.Get().OfferInit)
 					}
 				}
 			} else {
-				_ = st.GoBack()
+				_ = props.Draft.GoBack()
 			}
 		},
 		OnCancel: func() {
-			if !st.GoBack() && props.OnExit != nil {
-				props.OnExit()
+			if !props.Draft.GoBack() && props.Wizard.OnExit != nil {
+				props.Wizard.OnExit()
 			}
 		},
 	})
+})
+
+func nextStepAfterTrust(st onboardingActions, state OnboardingState, closeWizard func()) {
+	switch {
+	case state.Status.IsConfigured:
+		if len(state.Status.MissingCredentials) > 0 {
+			st.GoToStep(StepCredentials)
+		} else {
+			closeWizard()
+		}
+	case len(state.Status.GlobalProviders) > 0:
+		st.GoToStep(StepProviderSrc)
+	default:
+		st.GoToStep(StepProviderPick)
+	}
 }
 
 // countToggledOff reports how many entries in an onboarding toggle map were
@@ -838,32 +947,5 @@ func toTrustStatus(s api.WorkspaceStatus) api.TrustStatus {
 		IsTrusted:          s.IsTrusted,
 		FingerprintChanged: s.FingerprintChanged,
 		Executables:        s.Executables,
-	}
-}
-
-type onboardingStyles struct {
-	error, root, titleBar, column, title, muted, accent, primary, header, row, summary style.Style
-}
-
-func newOnboardingStyles(s *theme.Scheme) onboardingStyles {
-	c := styles.NewCommon(s)
-
-	return onboardingStyles{
-		error: c.Error,
-		root:  c.Column.Width(style.Percent(100)),
-		titleBar: c.Row.
-			Display(style.DisplayFlex).
-			MarginBottom(1),
-		column:  c.Column.Display(style.DisplayFlex),
-		title:   c.Title,
-		muted:   c.Muted,
-		accent:  c.Accent,
-		primary: c.Primary,
-		header: c.Column.
-			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
-			Padding(1).
-			MarginBottom(1),
-		row:     c.Row,
-		summary: c.Column.MarginBottom(1),
 	}
 }

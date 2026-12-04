@@ -8,7 +8,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/backend/mock"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -17,34 +17,34 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-type labelProps struct{ Text string }
+type LabelProps struct{ Text string }
 
-var label = kitex.FC("Label", func(props labelProps) kitex.Node {
-	return kitex.Span(kitex.SpanProps{
+var Label = kx.FC("Label", func(props LabelProps) kx.Node {
+	return kx.Span(kx.SpanProps{
 		Style: style.S().WhiteSpace(style.WhiteSpacePre),
-	}, kitex.Text(props.Text))
+	}, kx.Text(props.Text))
 })
 
-type keyProps struct {
-	onX func()
+type KeyEchoProps struct {
+	OnX func()
 }
 
-var keyEcho = kitex.FC("KeyEcho", func(props keyProps) kitex.Node {
-	text, setText := kitex.UseState("idle")
+var KeyEcho = kx.FC("KeyEcho", func(props KeyEchoProps) kx.Node {
+	text, setText := kx.UseState("idle")
 	trail.UseInput(func(_ string, k event.KeyEvent) {
 		if k.MatchString("x") {
-			if props.onX != nil {
-				props.onX()
+			if props.OnX != nil {
+				props.OnX()
 			}
 			setText("pressed")
 		}
 	})
 
-	return label.Props(labelProps{text()})
+	return Label.Props(LabelProps{text()})
 })
 
 func TestRenderShowsComponentText(t *testing.T) {
-	got := testutils.Render(t, label.Props(labelProps{"hello"}), 40, 5)
+	got := testutils.Render(t, Label.Props(LabelProps{"hello"}), 40, 5)
 	if got != "hello" {
 		t.Fatalf("testutils.Render() = %q, want %q", got, "hello")
 	}
@@ -52,11 +52,11 @@ func TestRenderShowsComponentText(t *testing.T) {
 
 func TestEnvReRendersSameContainer(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 5)
-	if got := env.Render(label.Props(labelProps{"first"})); got != "first" {
+	if got := env.Render(Label.Props(LabelProps{"first"})); got != "first" {
 		t.Fatalf("first render = %q", got)
 	}
 
-	if got := env.Render(label.Props(labelProps{"second"})); got != "second" {
+	if got := env.Render(Label.Props(LabelProps{"second"})); got != "second" {
 		t.Fatalf("second render = %q, want the container updated in place", got)
 	}
 }
@@ -88,7 +88,7 @@ func TestScrollbackTextSinceClear(t *testing.T) {
 
 func TestEnvHarnessQueries(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 5)
-	env.Render(label.Props(labelProps{"ready"}))
+	env.Render(Label.Props(LabelProps{"ready"}))
 	env.Expect(env.GetByText("ready")).ToHaveTextContent("ready")
 	env.ExpectScreen().ToContainText("ready")
 }
@@ -97,7 +97,7 @@ func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 	var fired int
 
 	env := testutils.NewEnv(t, 40, 5)
-	if got := env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }})); got != "idle" {
+	if got := env.Render(KeyEcho.Props(KeyEchoProps{OnX: func() { fired++ }})); got != "idle" {
 		t.Fatalf("initial render = %q, want %q", got, "idle")
 	}
 
@@ -113,7 +113,7 @@ func TestEnvPressFlushesBeforeReturning(t *testing.T) {
 func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 	var fired int
 	env := testutils.NewEnv(t, 40, 5)
-	env.Render(keyEcho.Props(keyProps{onX: func() { fired++ }}))
+	env.Render(KeyEcho.Props(KeyEchoProps{OnX: func() { fired++ }}))
 
 	if got := env.Press(key.Key{Code: 'z', Text: "z"}); got != "idle" {
 		t.Fatalf("after unbound key = %q, want %q", got, "idle")
@@ -127,7 +127,7 @@ func TestEnvPressIgnoresUnboundKey(t *testing.T) {
 func TestAppRendersAndAcceptsKeys(t *testing.T) {
 	var fired int
 
-	app := testutils.NewApp(t, keyEcho.Props(keyProps{onX: func() { fired++ }}), 40, 5)
+	app := testutils.NewApp(t, KeyEcho.Props(KeyEchoProps{OnX: func() { fired++ }}), 40, 5)
 	if got := app.Text(); got != "idle" {
 		t.Fatalf("App.Text() = %q, want %q", got, "idle")
 	}
@@ -142,7 +142,7 @@ func TestAppRendersAndAcceptsKeys(t *testing.T) {
 }
 
 func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
-	app := testutils.NewApp(t, label.Props(labelProps{"eventually"}), 40, 5)
+	app := testutils.NewApp(t, Label.Props(LabelProps{"eventually"}), 40, 5)
 
 	got := app.WaitFor(func(text string) bool {
 		return strings.Contains(text, "eventually")
@@ -153,19 +153,19 @@ func TestAppWaitForResolvesAsynchronousUpdate(t *testing.T) {
 }
 
 func TestAppWaitForPumpsFramesOnNewApp(t *testing.T) {
-	asyncLabel := kitex.FC("AsyncLabel", func(_ kitex.NoProps) kitex.Node {
-		text, setText := kitex.UseState("pending")
-		kitex.UseEffect(func() {
+	AsyncLabel := kx.FC("AsyncLabel", func(_ kx.NoProps) kx.Node {
+		text, setText := kx.UseState("pending")
+		kx.UseEffect(func() {
 			go func() {
 				time.Sleep(15 * time.Millisecond)
 				setText("ready")
 			}()
 		})
 
-		return label.Props(labelProps{text()})
+		return Label.Props(LabelProps{text()})
 	})
 
-	app := testutils.NewApp(t, asyncLabel(), 40, 5)
+	app := testutils.NewApp(t, AsyncLabel(), 40, 5)
 	if got := app.Text(); !strings.Contains(got, "pending") {
 		t.Fatalf("initial Text() = %q, want pending", got)
 	}
@@ -250,7 +250,7 @@ func TestSurfaceTextVariantsDifferOnBlankLines(t *testing.T) {
 // would silently change what an existing assertion matches.
 func TestRenderKeepsInteriorPadding(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 5)
-	got := env.Render(label.Props(labelProps{"alpha\nbeta"}))
+	got := env.Render(Label.Props(LabelProps{"alpha\nbeta"}))
 
 	if want := "alpha                                   \nbeta"; got != want {
 		t.Fatalf("testutils.Render() = %q, want %q", got, want)
@@ -278,7 +278,7 @@ func TestLineHelpers(t *testing.T) {
 // TestRenderDoesNotMutateInput guards the helper's contract that text is returned,
 // not written anywhere shared.
 func TestRenderIsRepeatable(t *testing.T) {
-	node := label.Props(labelProps{"same"})
+	node := Label.Props(LabelProps{"same"})
 	first := testutils.Render(t, node, 40, 5)
 
 	second := testutils.Render(t, node, 40, 5)
@@ -289,18 +289,18 @@ func TestRenderIsRepeatable(t *testing.T) {
 
 func TestEnvRerenderKeepsWindProviderAndHookState(t *testing.T) {
 	mounts := 0
-	probe := kitex.FC("RerenderProbe", func(text string) kitex.Node {
+	RerenderProbe := kx.FC("RerenderProbe", func(text string) kx.Node {
 		if wind.UseClient() == nil {
 			t.Fatal("wind client missing inside Env.Rerender")
 		}
-		kitex.UseEffect(func() { mounts++ })
+		kx.UseEffect(func() { mounts++ })
 
-		return kitex.Text(text)
+		return kx.Text(text)
 	})
 
 	env := testutils.NewEnv(t, 40, 5)
-	env.Render(probe.Props("first"))
-	env.Rerender(probe.Props("second"))
+	env.Render(RerenderProbe.Props("first"))
+	env.Rerender(RerenderProbe.Props("second"))
 
 	env.ExpectScreen().ToContainText("second")
 

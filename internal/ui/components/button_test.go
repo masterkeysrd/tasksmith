@@ -1,22 +1,23 @@
-package components
+package components_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestButton(t *testing.T) {
-	render := func(node kitex.Node) kitex.Node {
+	render := func(node kx.Node) kx.Node {
 		return node
 	}
 
 	t.Run("Basic", func(t *testing.T) {
-		node := render(Button(ButtonProps{
-			Children: []kitex.Node{kitex.Text("Click me")},
+		node := render(components.Button.Props(components.ButtonProps{
+			Children: []kx.Node{kx.Text("Click me")},
 		}))
 		if node == nil {
 			t.Fatal("Button returned nil node")
@@ -24,10 +25,10 @@ func TestButton(t *testing.T) {
 	})
 
 	t.Run("WithIcons", func(t *testing.T) {
-		node := render(Button(ButtonProps{
-			StartIcon: kitex.Text("["),
-			EndIcon:   kitex.Text("]"),
-			Children:  []kitex.Node{kitex.Text("Icons")},
+		node := render(components.Button.Props(components.ButtonProps{
+			StartIcon: kx.Text("["),
+			EndIcon:   kx.Text("]"),
+			Children:  []kx.Node{kx.Text("Icons")},
 		}))
 		if node == nil {
 			t.Fatal("Button with icons returned nil node")
@@ -35,9 +36,9 @@ func TestButton(t *testing.T) {
 	})
 
 	t.Run("Variants", func(t *testing.T) {
-		variants := []ButtonVariant{ButtonOutline, ButtonSolid, ButtonText}
+		variants := []components.ButtonVariant{components.ButtonOutline, components.ButtonSolid, components.ButtonText}
 		for _, v := range variants {
-			node := render(Button(ButtonProps{
+			node := render(components.Button.Props(components.ButtonProps{
 				Variant: v,
 			}))
 			if node == nil {
@@ -47,7 +48,7 @@ func TestButton(t *testing.T) {
 	})
 
 	t.Run("Disabled", func(t *testing.T) {
-		node := render(Button(ButtonProps{
+		node := render(components.Button.Props(components.ButtonProps{
 			Disabled: true,
 		}))
 		if node == nil {
@@ -59,8 +60,12 @@ func TestButton(t *testing.T) {
 func TestButtonSubmitsForm(t *testing.T) {
 	t.Run("non-submit button does not submit", func(t *testing.T) {
 		clicked, submits := 0, 0
-		node := kitex.Form(kitex.FormProps{OnSubmit: func(map[string]any) { submits++ }},
-			Button(ButtonProps{Type: "button", OnClick: func() { clicked++ }}, kitex.Text("Cancel")),
+		node := kx.Form(
+			kx.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+			components.Button.Props(
+				components.ButtonProps{Type: "button", OnClick: func() { clicked++ }},
+				kx.Text("Cancel"),
+			),
 		)
 		app := testutils.NewApp(t, node, 80, 8)
 		app.Press(key.Key{Code: key.KeyTab})
@@ -73,8 +78,8 @@ func TestButtonSubmitsForm(t *testing.T) {
 
 	t.Run("submit button submits", func(t *testing.T) {
 		submits := 0
-		node := kitex.Form(kitex.FormProps{OnSubmit: func(map[string]any) { submits++ }},
-			Button(ButtonProps{Type: "submit"}, kitex.Text("Create")),
+		node := kx.Form(kx.FormProps{OnSubmit: func(map[string]any) { submits++ }},
+			components.Button.Props(components.ButtonProps{Type: "submit"}, kx.Text("Create")),
 		)
 		app := testutils.NewApp(t, node, 80, 8)
 		app.Press(key.Key{Code: key.KeyTab})
@@ -87,11 +92,11 @@ func TestButtonSubmitsForm(t *testing.T) {
 }
 
 func TestButtonChildOrder(t *testing.T) {
-	node := Button(ButtonProps{
-		StartIcon: kitex.Text("start"),
-		Children:  []kitex.Node{kitex.Text("first")},
-		EndIcon:   kitex.Text("end"),
-	}, kitex.Text("second"))
+	node := components.Button.Props(components.ButtonProps{
+		StartIcon: kx.Text("start"),
+		Children:  []kx.Node{kx.Text("first")},
+		EndIcon:   kx.Text("end"),
+	}, kx.Text("second"))
 
 	out := testutils.Render(t, node, 80, 8)
 	if got := strings.Join(strings.Fields(out), ""); got != "startfirstsecondend" {

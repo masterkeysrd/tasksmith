@@ -235,7 +235,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	out := testutils.Render(t, controller.Provider(st, TimelineEvent(entry)), 100, 10)
+	out := testutils.Render(t, controller.Provider(st, TimelineEvent.Props(entry)), 100, 10)
 	if !strings.Contains(out, "Host access auto-approved · registry.npmjs.org (typesafe/jev-latest)") {
 		t.Fatalf("unexpected net auto-approval notice:\n%s", out)
 	}
@@ -250,7 +250,7 @@ func TestTimelineNoticeHostAccessAutoApproved(t *testing.T) {
 		},
 	}
 
-	outHuman := testutils.Render(t, controller.Provider(st, TimelineEvent(humanEntry)), 100, 10)
+	outHuman := testutils.Render(t, controller.Provider(st, TimelineEvent.Props(humanEntry)), 100, 10)
 	if strings.TrimSpace(outHuman) != "" {
 		t.Fatalf("human permission entry should render empty, got:\n%s", outHuman)
 	}

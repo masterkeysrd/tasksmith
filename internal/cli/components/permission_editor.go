@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -15,6 +15,23 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type PermissionConfigEditorStyles struct {
+	Row, Secondary, Input style.Style
+	Selected, Normal      style.Style
+}
+
+func NewPermissionConfigEditorStyles(s *theme.Scheme) PermissionConfigEditorStyles {
+	c := styles.NewCommon(s)
+
+	return PermissionConfigEditorStyles{
+		Row:       c.Row,
+		Secondary: c.Secondary,
+		Input:     style.S().Flex(1),
+		Selected:  c.Title.WhiteSpace(style.WhiteSpacePre),
+		Normal:    c.Secondary.WhiteSpace(style.WhiteSpacePre),
+	}
+}
 
 // PermissionConfigEditorProps defines the properties for the PermissionConfigEditor component.
 type PermissionConfigEditorProps struct {
@@ -27,64 +44,21 @@ type PermissionConfigEditorProps struct {
 	OnClearError func()
 }
 
-type editorStep int
-
-const (
-	stepScope editorStep = iota
-	stepRules
-	stepInput
-)
-
-type permissionEditorStyles struct {
-	row, secondary, input style.Style
-	selected, normal      style.Style
-}
-
-func newPermissionEditorStyles(s *theme.Scheme) permissionEditorStyles {
-	c := styles.NewCommon(s)
-
-	return permissionEditorStyles{
-		row:       c.Row,
-		secondary: c.Secondary,
-		input:     style.S().Flex(1),
-		selected:  c.Title.WhiteSpace(style.WhiteSpacePre),
-		normal:    c.Secondary.WhiteSpace(style.WhiteSpacePre),
-	}
-}
-
-func permissionEditorList(s permissionEditorStyles, items []string, cursor int) kitex.Node {
-	return kitex.Map(items, func(item string, i int) kitex.Node {
-		face, prefix := s.normal, "  "
-		if i == cursor {
-			face, prefix = s.selected, "❯ "
-		}
-
-		return kitex.Box.Style(
-			s.row,
-			kitex.Span.Style(face, kitex.Text(prefix+item)),
-		)
-	})
-}
-
 // PermissionConfigEditor is a 3-screen interactive permission rule configuration manager.
-func PermissionConfigEditor(props PermissionConfigEditorProps) kitex.Node {
-	return permissionConfigEditorFC.Props(props)
-}
+var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props PermissionConfigEditorProps) kx.Node {
+	sheet := styles.Use(NewPermissionConfigEditorStyles)
 
-var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props PermissionConfigEditorProps) kitex.Node {
-	sheet := styles.Use(newPermissionEditorStyles)
+	step, setStep := kx.UseState(stepScope)
+	scopeIndex, setScopeIndex := kx.UseState(0) // 0: Project, 1: Global
+	tab, setTab := kx.UseState(0)
+	initial, setInitial := kx.UseState(0)
 
-	step, setStep := kitex.UseState(stepScope)
-	scopeIndex, setScopeIndex := kitex.UseState(0) // 0: Project, 1: Global
-	tab, setTab := kitex.UseState(0)
-	initial, setInitial := kitex.UseState(0)
+	isEdit, setIsEdit := kx.UseState(false)
+	editTarget, setEditTarget := kx.UseState("")
+	inputText, setInputText := kx.UseState("")
+	localError, setLocalError := kx.UseState("")
 
-	isEdit, setIsEdit := kitex.UseState(false)
-	editTarget, setEditTarget := kitex.UseState("")
-	inputText, setInputText := kitex.UseState("")
-	localError, setLocalError := kitex.UseState("")
-
-	inputRef := kitex.UseRef[dom.Element](nil)
+	inputRef := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{
 		AutoFocus: true,
 		IsActive:  step() == stepInput,
@@ -152,26 +126,29 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 			notice = "Rules that apply across all projects"
 		}
 
-		return uicomponents.Panel(
+		return uicomponents.Panel.Props(
 			uicomponents.PanelProps{
 				Title:    "Permission Config Editor",
 				Notice:   notice,
 				Bindings: bindings,
 			},
-			kitex.Span.Style(sheet.secondary, kitex.Text("Select a config scope to edit:")),
-			permissionEditorList(sheet, []string{"Project", "Global"}, scopeIndex()),
+			kx.Span.Style(sheet.Secondary, kx.Text("Select a config scope to edit:")),
+			PermissionEditorList.Props(PermissionEditorListProps{
+				Items:  []string{"Project", "Global"},
+				Cursor: scopeIndex(),
+			}),
 		)
 	case stepRules:
 		active := tab()
 		makeTab := func(name string, rules []string) uicomponents.Tab {
-			return uicomponents.Tab{Label: fmt.Sprintf("%s (%d)", name, len(rules)), Content: func() kitex.Node {
-				return permissionRulesTab.Props(
-					permissionRulesProps{
-						name:    name,
-						rules:   rules,
-						initial: initial(),
-						open:    openInput,
-						remove: func(pattern string) {
+			return uicomponents.Tab{Label: fmt.Sprintf("%s (%d)", name, len(rules)), Content: func() kx.Node {
+				return PermissionRulesTab.Props(
+					PermissionRulesTabProps{
+						Name:    name,
+						Rules:   rules,
+						Initial: initial(),
+						Open:    openInput,
+						Remove: func(pattern string) {
 							if props.OnRemoveRule != nil {
 								props.OnRemoveRule(activeScope, effect, pattern)
 							}
@@ -181,7 +158,7 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 			}}
 		}
 
-		return uicomponents.Tabs(
+		return uicomponents.Tabs.Props(
 			uicomponents.TabsProps{
 				Title: "Permissions — " + scopeTitle,
 				Error: props.ErrorMessage,
@@ -209,7 +186,7 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 			verb = "Edit"
 		}
 
-		return uicomponents.Panel(
+		return uicomponents.Panel.Props(
 			uicomponents.PanelProps{
 				Title:  fmt.Sprintf("%s Rule — %s — %s", verb, scopeTitle, listName),
 				Notice: "Format: tool(pattern)",
@@ -219,13 +196,13 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 					{Key: "esc", Label: "Cancel"},
 				},
 			},
-			kitex.Span.Style(sheet.secondary, kitex.Text("Enter a permission rule:")),
-			kitex.Box.Style(sheet.row,
-				kitex.Span.Style(sheet.selected, kitex.Text("❯ ")),
-				kitex.Input(kitex.InputProps{
+			kx.Span.Style(sheet.Secondary, kx.Text("Enter a permission rule:")),
+			kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Selected, kx.Text("❯ ")),
+				kx.Input(kx.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
-					Style: sheet.input,
+					Style: sheet.Input,
 					OnValueChange: func(val string) {
 						setInputText(val)
 
@@ -278,42 +255,74 @@ var permissionConfigEditorFC = kitex.FC("PermissionConfigEditor", func(props Per
 	}
 })
 
-type permissionRulesProps struct {
-	name    string
-	rules   []string
-	initial int
-	open    func(bool, string, int)
-	remove  func(string)
+type PermissionRulesTabProps struct {
+	Name    string
+	Rules   []string
+	Initial int
+	Open    func(bool, string, int)
+	Remove  func(string)
 }
 
-var permissionRulesTab = kitex.FC("PermissionRulesTab", func(p permissionRulesProps) kitex.Node {
-	sheet := styles.Use(newPermissionEditorStyles)
-	rules := p.rules
-	cursor := uicomponents.UseCursor(len(rules), p.initial)
+var PermissionRulesTab = kx.FC("PermissionRulesTab", func(p PermissionRulesTabProps) kx.Node {
+	sheet := styles.Use(NewPermissionConfigEditorStyles)
+	rules := p.Rules
+	cursor := uicomponents.UseCursor(len(rules), p.Initial)
 	actions := []uicomponents.KeyAction{
 		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: "Navigate", OnPress: func() { cursor.Move(-1) }},
 		{Keys: []string{"down", "j", "ctrl+n"}, OnPress: func() { cursor.Move(1) }},
-		{Keys: []string{"a", "A"}, Label: "Add rule", OnPress: func() { p.open(false, "", cursor.Index) }},
+		{Keys: []string{"a", "A"}, Label: "Add rule", OnPress: func() { p.Open(false, "", cursor.Index) }},
 		{
 			Keys:     []string{"e", "E"},
 			Label:    "Edit rule",
 			Disabled: len(rules) == 0,
-			OnPress:  func() { p.open(true, rules[cursor.Index], cursor.Index) },
+			OnPress:  func() { p.Open(true, rules[cursor.Index], cursor.Index) },
 		},
 		{
 			Keys:     []string{"d", "D", "backspace", "delete"},
 			Hint:     "d/⌫",
 			Label:    "Delete rule",
 			Disabled: len(rules) == 0,
-			OnPress:  func() { p.remove(rules[cursor.Index]) },
+			OnPress:  func() { p.Remove(rules[cursor.Index]) },
 		},
 	}
 	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
 
-	return kitex.Fragment(
-		kitex.If(len(rules) == 0, func() kitex.Node {
-			return kitex.Span.Style(sheet.secondary, kitex.Text("No "+p.name+" rules."))
+	return kx.Fragment(
+		kx.If(len(rules) == 0, func() kx.Node {
+			return kx.Span.Style(sheet.Secondary, kx.Text("No "+p.Name+" rules."))
 		}),
-		permissionEditorList(sheet, rules, cursor.Index),
+		PermissionEditorList.Props(PermissionEditorListProps{
+			Items:  rules,
+			Cursor: cursor.Index,
+		}),
 	)
 })
+
+type PermissionEditorListProps struct {
+	Items  []string
+	Cursor int
+}
+
+var PermissionEditorList = kx.FC("PermissionEditorList", func(props PermissionEditorListProps) kx.Node {
+	s := styles.Use(NewPermissionConfigEditorStyles)
+
+	return kx.Map(props.Items, func(item string, i int) kx.Node {
+		face, prefix := s.Normal, "  "
+		if i == props.Cursor {
+			face, prefix = s.Selected, "❯ "
+		}
+
+		return kx.Box.Style(
+			s.Row,
+			kx.Span.Style(face, kx.Text(prefix+item)),
+		)
+	})
+})
+
+type editorStep int
+
+const (
+	stepScope editorStep = iota
+	stepRules
+	stepInput
+)

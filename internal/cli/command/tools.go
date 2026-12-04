@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -36,11 +36,385 @@ func (r *Registry) handleTools(args []string) error {
 	}
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: ToolsBrowser,
+		Data: slotView(ToolsBrowser),
 	}))
 
 	return nil
 }
+
+type ToolsStyles struct {
+	Outer, Title, Scope, Secondary, Wrapped, Muted, Row, Section, Code style.Style
+	Warning, Denied, Disabled, Cell, Badge, Empty                      style.Style
+}
+
+func NewToolsStyles(s *theme.Scheme) ToolsStyles {
+	common := styles.NewCommon(s)
+	border := style.SingleBorder().
+		Top(true).
+		Bottom(false).
+		Left(false).
+		Right(false).
+		Color(s.Color.Border.Default)
+	badge := style.S().
+		WhiteSpace(style.WhiteSpacePre).
+		MinWidth(style.Cells(0)).
+		Overflow(style.OverflowHidden)
+
+	return ToolsStyles{
+		Outer: style.S().Border(border),
+		Title: common.Title,
+		Scope: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary),
+		Secondary: common.Secondary,
+		Wrapped:   common.Secondary.WhiteSpace(style.WhiteSpacePreWrap),
+		Muted:     common.Muted,
+		Row:       common.Row,
+		Section:   common.Row.Margin(1, 0, 0, 0),
+		Code: style.S().
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Percent(0)),
+		Warning:  common.Warning.Bold(true),
+		Denied:   common.Error.Bold(true),
+		Disabled: common.Muted.Bold(true),
+		Cell: common.Row.
+			Width(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Badge: badge,
+		Empty: common.Secondary.
+			WhiteSpace(style.WhiteSpacePreWrap).
+			MarginBottom(1),
+	}
+}
+
+func (s ToolsStyles) status(status api.ToolStatus) style.Style {
+	switch status {
+	case api.ToolStatusEager:
+		return s.Scope
+	case api.ToolStatusDeferred:
+		return s.Warning
+	case api.ToolStatusDenied:
+		return s.Denied
+	case api.ToolStatusDisabled:
+		return s.Disabled
+	default:
+		return s.Muted
+	}
+}
+
+type ToolInspectorProps struct {
+	Tool    api.Tool
+	OnClose func()
+}
+
+type EmptyToolsViewProps struct {
+	SlotID   string
+	Notice   string
+	OnReload func()
+}
+
+type ToolsScreenProps struct {
+	SlotID string
+	Route  flight.Route
+}
+
+type ToolsListProps struct {
+	SlotID   string
+	Title    string
+	Tools    []api.Tool
+	OnToggle func(uicomponents.Option)
+	OnReload func()
+}
+
+type ToolDetailViewProps struct {
+	Name    string
+	Tools   []api.Tool
+	OnClose func()
+}
+
+// ToolsBrowser renders an interactive tool table and schema inspector inside <Slot />.
+var ToolsBrowser = kx.FC("ToolsBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+
+	return flight.Stack(flight.StackProps{
+		InitialRoute: toolsListRoute{},
+		RenderRoute: func(route flight.Route) kx.Node {
+			return ToolsScreen.Props(ToolsScreenProps{SlotID: slotID, Route: route})
+		},
+	})
+})
+
+var ToolsScreen = kx.FC("ToolsScreen", func(props ToolsScreenProps) kx.Node {
+	st := controller.Use()
+	cache := queries.UseCache()
+	nav := flight.UseNavigation()
+	slotID := props.SlotID
+	defaultAgent := state.UseWorkspace(state.WorkspaceState.SelectDefaultAgent)
+	sessionAgent := state.UseSession(func(s state.SessionState) string { return s.Config.Agent })
+	notice, setStatus := kx.UseState(resourceReload{})
+	setNotice := func(text string) { setStatus(resourceReload{notice: text}) }
+
+	agent := strings.TrimSpace(sessionAgent)
+	if agent == "" {
+		agent = strings.TrimSpace(defaultAgent)
+	}
+
+	toolsQuery := queries.UseTools(agent)
+	tools := toolsQuery.Data
+	kx.UseEffect(func() {
+		if err := toolsQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
+			st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
+		}
+	}, toolsQuery.Error)
+
+	c := st.Client()
+	reload := queries.UseReloadWorkspace(func() {
+		if c != nil {
+			queries.InvalidateTools(cache, c)
+		}
+		setStatus(resourceReload{reloaded: true})
+	}, func(err error) {
+		setNotice("Failed to reload workspace: " + err.Error())
+	})
+	doReload := func() {
+		if !reload.IsPending {
+			setNotice("Reloading workspace tools via registry.Reload...")
+			reload.Mutate(struct{}{})
+		}
+	}
+
+	// toggleEnabled flips one tool's availability through the daemon, which
+	// decides where the change lands: spec.enabled on a writable workspace
+	// manifest, or a WORKSPACE.md tools policy exclusion for inherited and
+	// built-in tools. The PATCH response already reflects the new state, but
+	// statuses are agent-classified, so the listing is refetched.
+	toggle := queries.UseSetToolEnabled(
+		func(target queries.ToolToggle) {
+			if target.Enabled {
+				setNotice("Enabled " + target.Name + ".")
+			} else {
+				setNotice("Disabled " + target.Name + ".")
+			}
+		},
+		func(target queries.ToolToggle, err error) {
+			if errors.Is(err, queries.ErrToolListingRefresh) {
+				setNotice("Updated " + target.Name + ", but " + err.Error())
+				return
+			}
+			setNotice("Failed to update " + target.Name + ": " + err.Error())
+		},
+	)
+	toggleEnabled := func(opt uicomponents.Option) {
+		if c == nil || toggle.IsPending {
+			return
+		}
+
+		for _, tool := range tools {
+			if tool.Name == opt.Value {
+				toggle.Mutate(queries.ToolToggle{
+					Agent:   agent,
+					Name:    tool.Name,
+					Enabled: !tool.Enabled,
+				})
+
+				return
+			}
+		}
+	}
+
+	if toolsQuery.IsLoading {
+		return LoadingHint.Props("Loading tools...")
+	}
+
+	if route, ok := props.Route.(toolDetailRoute); ok {
+		return ToolDetailView.Props(ToolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
+	}
+
+	enabledCount := 0
+
+	for i := range tools {
+		if tools[i].Enabled {
+			enabledCount++
+		}
+	}
+
+	message := notice().message("tools", enabledCount)
+
+	if len(tools) == 0 {
+		return EmptyToolsView.Props(EmptyToolsViewProps{
+			SlotID:   slotID,
+			Notice:   message,
+			OnReload: doReload,
+		})
+	}
+
+	title := fmt.Sprintf("Tools (%d available)", enabledCount)
+	if enabledCount < len(tools) {
+		title = fmt.Sprintf("Tools (%d of %d available)", enabledCount, len(tools))
+	}
+
+	if message != "" {
+		title = fmt.Sprintf("%s — %s", title, message)
+	}
+
+	return ToolsList.Props(ToolsListProps{
+		SlotID:   slotID,
+		Title:    title,
+		Tools:    tools,
+		OnToggle: toggleEnabled,
+		OnReload: doReload,
+	})
+})
+
+var ToolsList = kx.FC("ToolsList", func(props ToolsListProps) kx.Node {
+	sheet := styles.Use(NewToolsStyles)
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	nameCol, statusCol, scopeCol, annotationCol := toolColumnWidths(props.Tools)
+
+	opts := make([]uicomponents.Option, len(props.Tools))
+	for i, tl := range props.Tools {
+		statusBadge := toolStatusBadge(tl)
+		scopeBadge := fmt.Sprintf("[%s]", ToolScope(tl))
+		annotations := toolAnnotationBadges(tl)
+		desc := format.CompactSingleLine(tl.Description, 0)
+
+		statusNode := kx.Box.Style(sheet.Cell,
+			kx.Span.Style(sheet.status(tl.Status).Merge(sheet.Badge), kx.Text(statusBadge)),
+		)
+		descNode := ResourceDescription.Props(desc)
+
+		opts[i] = uicomponents.Option{
+			Value:       tl.Name,
+			Label:       tl.Name,
+			Description: desc,
+			Cells:       []string{tl.Name, statusBadge, scopeBadge, annotations, desc},
+			CellNodes:   []kx.Node{nil, statusNode, nil, nil, descNode},
+		}
+	}
+
+	inspect := func(opt uicomponents.Option) {
+		nav.Push(toolDetailRoute{Name: opt.Value})
+	}
+
+	pickerProps := components.NewPicker(props.Title, opts, inspect)
+	pickerProps.Columns = []uicomponents.Column{
+		{Width: nameCol, Align: style.TextAlignLeft},
+		{Width: statusCol, Align: style.TextAlignLeft},
+		{Width: scopeCol, Align: style.TextAlignLeft},
+		{Width: annotationCol, Align: style.TextAlignLeft},
+		{Width: 0, Align: style.TextAlignLeft},
+	}
+	pickerProps.Filterable = false
+	pickerProps.Bindings = []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "enter", Label: "Inspect tool"},
+		{Key: "space", Label: "Enable/disable"},
+		{Key: "r", Label: "Reload workspace"},
+		{Key: "esc", Label: "Close"},
+	}
+	pickerProps.Keys = map[string]func(uicomponents.Option){
+		"space": props.OnToggle,
+		"r": func(_ uicomponents.Option) {
+			props.OnReload()
+		},
+		"i": inspect,
+	}
+	pickerProps.OnCancel = func() {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+		st.AppendCommandOutput("/tools", "Exited /tools command")
+	}
+
+	return components.Picker.Props(pickerProps)
+})
+
+var EmptyToolsView = kx.FC("EmptyToolsView", func(props EmptyToolsViewProps) kx.Node {
+	sheet := styles.Use(NewToolsStyles)
+	st := controller.Use()
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: props.OnReload},
+		{
+			Keys:    []string{"esc", "escape"},
+			Label:   "Close",
+			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID)) },
+		},
+	}, true)
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
+		Title: "Tools (0 available)", Notice: props.Notice, Bindings: bindings,
+	}, kx.Span.Style(sheet.Empty, kx.Text("  No tools available in workspace.")))
+})
+
+var ToolDetailView = kx.FC("ToolDetailView", func(props ToolDetailViewProps) kx.Node {
+	for _, tool := range props.Tools {
+		if tool.Name == props.Name {
+			return ToolInspector.Props(ToolInspectorProps{Tool: tool, OnClose: props.OnClose})
+		}
+	}
+
+	return MissingToolView.Props(props.OnClose)
+})
+
+var ToolInspector = kx.FC("ToolInspector", func(props ToolInspectorProps) kx.Node {
+	sheet := styles.Use(NewToolsStyles)
+	tool := props.Tool
+	line := func(face style.Style, text string) kx.Node {
+		return kx.Box.Style(sheet.Row, kx.Span.Style(face, kx.Text(text)))
+	}
+	label := func(text string) kx.Node {
+		return kx.Box.Style(sheet.Section, kx.Span.Style(sheet.Title, kx.Text(text)))
+	}
+	schema := func(value map[string]any) kx.Node {
+		rendered := toolSchemaJSON(value)
+		if rendered == "" {
+			return line(sheet.Muted, "— (no schema declared)")
+		}
+
+		return uicomponents.CodeBlock.Props(uicomponents.CodeBlockProps{
+			Code:       rendered,
+			Lang:       "json",
+			HideHeader: true,
+			Compact:    true,
+			Wrap:       true,
+			Style:      sheet.Code,
+		})
+	}
+
+	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
+		Header: []kx.Node{
+			kx.Span.Style(sheet.Title, kx.Textf("Tool: %s  ", tool.Name)),
+			kx.Span.Style(sheet.Scope, kx.Textf("[%s]  ", ToolScope(tool))),
+			kx.Span.Style(sheet.status(tool.Status), kx.Textf("%s  ", toolStatusBadge(tool))),
+			kx.Span.Style(sheet.Secondary, kx.Textf("(est. %s tok)", format.Tokens(tool.Tokens))),
+		},
+		HeaderMarginBottom: 1,
+		Meta: []kx.Node{
+			kx.If(tool.DisplayName != "" && tool.DisplayName != tool.Name, func() kx.Node {
+				return line(sheet.Secondary, "Display name: "+tool.DisplayName)
+			}),
+			kx.If(tool.Description != "", func() kx.Node { return line(sheet.Secondary, tool.Description) }),
+			label("Command"), line(sheet.Wrapped, toolCommandLine(tool)),
+			label("Annotations"), line(sheet.Wrapped, toolInspectorAnnotations(tool)),
+		},
+		OuterStyle: &sheet.Outer,
+		OnClose:    props.OnClose,
+		Bindings: []uicomponents.KeyBinding{
+			{Key: "↑/↓ or j/k", Label: "Scroll"},
+			{Key: "pgup/pgdn", Label: "Page"},
+			{Key: "esc", Label: "Return to tools"},
+		},
+	}, label("inputSchema"), schema(tool.InputSchema), label("outputSchema"), schema(tool.OutputSchema))
+})
+
+var MissingToolView = kx.FC("MissingToolView", func(onClose func()) kx.Node {
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"esc", "escape"}, Label: "Return to tools", OnPress: onClose},
+	}, true)
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{Notice: "Tool no longer available.", Bindings: bindings})
+})
 
 // ToolScope returns the canonical scope string for a tool:
 // [Builtin], [Workspace], [Project], or [User].
@@ -136,68 +510,6 @@ func toolSchemaJSON(schema map[string]any) string {
 	return string(out)
 }
 
-type toolsStyles struct {
-	outer, title, scope, secondary, wrapped, muted, row, section, code style.Style
-	warning, denied, disabled, cell, badge, empty                      style.Style
-}
-
-func newToolsStyles(s *theme.Scheme) toolsStyles {
-	common := styles.NewCommon(s)
-	border := style.SingleBorder().
-		Top(true).
-		Bottom(false).
-		Left(false).
-		Right(false).
-		Color(s.Color.Border.Default)
-	badge := style.S().
-		WhiteSpace(style.WhiteSpacePre).
-		MinWidth(style.Cells(0)).
-		Overflow(style.OverflowHidden)
-
-	return toolsStyles{
-		outer: style.S().Border(border),
-		title: common.Title,
-		scope: style.S().
-			Bold(true).
-			Foreground(s.Color.Icon.Primary),
-		secondary: common.Secondary,
-		wrapped:   common.Secondary.WhiteSpace(style.WhiteSpacePreWrap),
-		muted:     common.Muted,
-		row:       common.Row,
-		section:   common.Row.Margin(1, 0, 0, 0),
-		code: style.S().
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
-			MinWidth(style.Percent(0)),
-		warning:  common.Warning.Bold(true),
-		denied:   common.Error.Bold(true),
-		disabled: common.Muted.Bold(true),
-		cell: common.Row.
-			Width(style.Percent(100)).
-			MinWidth(style.Cells(0)).
-			Overflow(style.OverflowHidden),
-		badge: badge,
-		empty: common.Secondary.
-			WhiteSpace(style.WhiteSpacePreWrap).
-			MarginBottom(1),
-	}
-}
-
-func (s toolsStyles) status(status api.ToolStatus) style.Style {
-	switch status {
-	case api.ToolStatusEager:
-		return s.scope
-	case api.ToolStatusDeferred:
-		return s.warning
-	case api.ToolStatusDenied:
-		return s.denied
-	case api.ToolStatusDisabled:
-		return s.disabled
-	default:
-		return s.muted
-	}
-}
-
 // toolColumnWidths sizes the browser's table columns so long tool names, status
 // badges, scopes, and annotation sets stay readable. OptionList renders a
 // fixed-width column as width minus its two-cell right padding (and the name
@@ -234,11 +546,6 @@ func toolColumnWidths(tools []api.Tool) (name, status, scope, annotations int) {
 	return name, status, scope, annotations
 }
 
-type toolInspectorProps struct {
-	tool    api.Tool
-	onClose func()
-}
-
 func toolInspectorAnnotations(tool api.Tool) string {
 	annotationText := toolAnnotationBadges(tool)
 	if tool.Annotations.IsIdempotent {
@@ -262,315 +569,6 @@ func toolInspectorAnnotations(tool api.Tool) string {
 	return annotationText
 }
 
-var toolInspector = kitex.FC("ToolInspector", func(props toolInspectorProps) kitex.Node {
-	sheet := styles.Use(newToolsStyles)
-	tool := props.tool
-	line := func(face style.Style, text string) kitex.Node {
-		return kitex.Box.Style(sheet.row, kitex.Span.Style(face, kitex.Text(text)))
-	}
-	label := func(text string) kitex.Node {
-		return kitex.Box.Style(sheet.section, kitex.Span.Style(sheet.title, kitex.Text(text)))
-	}
-	schema := func(value map[string]any) kitex.Node {
-		rendered := toolSchemaJSON(value)
-		if rendered == "" {
-			return line(sheet.muted, "— (no schema declared)")
-		}
-
-		return uicomponents.CodeBlock(uicomponents.CodeBlockProps{
-			Code:       rendered,
-			Lang:       "json",
-			HideHeader: true,
-			Compact:    true,
-			Wrap:       true,
-			Style:      sheet.code,
-		})
-	}
-
-	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
-		Header: []kitex.Node{
-			kitex.Span.Style(sheet.title, kitex.Textf("Tool: %s  ", tool.Name)),
-			kitex.Span.Style(sheet.scope, kitex.Textf("[%s]  ", ToolScope(tool))),
-			kitex.Span.Style(sheet.status(tool.Status), kitex.Textf("%s  ", toolStatusBadge(tool))),
-			kitex.Span.Style(sheet.secondary, kitex.Textf("(est. %s tok)", format.Tokens(tool.Tokens))),
-		},
-		HeaderMarginBottom: 1,
-		Meta: []kitex.Node{
-			kitex.If(tool.DisplayName != "" && tool.DisplayName != tool.Name, func() kitex.Node {
-				return line(sheet.secondary, "Display name: "+tool.DisplayName)
-			}),
-			kitex.If(tool.Description != "", func() kitex.Node { return line(sheet.secondary, tool.Description) }),
-			label("Command"), line(sheet.wrapped, toolCommandLine(tool)),
-			label("Annotations"), line(sheet.wrapped, toolInspectorAnnotations(tool)),
-		},
-		OuterStyle: &sheet.outer,
-		OnClose:    props.onClose,
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓ or j/k", Label: "Scroll"},
-			{Key: "pgup/pgdn", Label: "Page"},
-			{Key: "esc", Label: "Return to tools"},
-		},
-	}, label("inputSchema"), schema(tool.InputSchema), label("outputSchema"), schema(tool.OutputSchema))
-})
-
-type emptyToolsViewProps struct {
-	slotID   string
-	notice   string
-	onReload func()
-}
-
-var emptyToolsView = kitex.FC("EmptyToolsView", func(props emptyToolsViewProps) kitex.Node {
-	sheet := styles.Use(newToolsStyles)
-	st := controller.Use()
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: props.onReload},
-		{
-			Keys:    []string{"esc", "escape"},
-			Label:   "Close",
-			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
-		},
-	}, true)
-
-	return uicomponents.Panel(uicomponents.PanelProps{
-		Title: "Tools (0 available)", Notice: props.notice, Bindings: bindings,
-	}, kitex.Span.Style(sheet.empty, kitex.Text("  No tools available in workspace.")))
-})
-
 type toolsListRoute struct{}
 
 type toolDetailRoute struct{ Name string }
-
-type toolsScreenProps struct {
-	slotID string
-	route  flight.Route
-}
-
-// ToolsBrowser renders an interactive tool table and schema inspector inside <Slot />.
-func ToolsBrowser(slotID string) kitex.Node {
-	return toolsBrowserFC.Props(slotID)
-}
-
-var toolsBrowserFC = kitex.FC("ToolsBrowser", func(slotID string) kitex.Node {
-	return flight.Stack(flight.StackProps{
-		InitialRoute: toolsListRoute{},
-		RenderRoute: func(route flight.Route) kitex.Node {
-			return toolsScreen.Props(toolsScreenProps{slotID: slotID, route: route})
-		},
-	})
-})
-
-var toolsScreen = kitex.FC("ToolsScreen", func(props toolsScreenProps) kitex.Node {
-	st := controller.Use()
-	cache := queries.UseCache()
-	nav := flight.UseNavigation()
-	slotID := props.slotID
-	defaultAgent := state.UseWorkspace(state.WorkspaceState.SelectDefaultAgent)
-	sessionAgent := state.UseSession(func(s state.SessionState) string { return s.Config.Agent })
-	notice, setStatus := kitex.UseState(resourceReload{})
-	setNotice := func(text string) { setStatus(resourceReload{notice: text}) }
-
-	agent := strings.TrimSpace(sessionAgent)
-	if agent == "" {
-		agent = strings.TrimSpace(defaultAgent)
-	}
-
-	toolsQuery := queries.UseTools(agent)
-	tools := toolsQuery.Data
-	kitex.UseEffect(func() {
-		if err := toolsQuery.Error; err != nil && !errors.Is(err, queries.ErrClientUnavailable) {
-			st.AppendCommandOutput("/tools", "Failed to load workspace tools: "+err.Error())
-		}
-	}, toolsQuery.Error)
-
-	c := st.Client()
-	reload := queries.UseReloadWorkspace(func() {
-		if c != nil {
-			queries.InvalidateTools(cache, c)
-		}
-		setStatus(resourceReload{reloaded: true})
-	}, func(err error) {
-		setNotice("Failed to reload workspace: " + err.Error())
-	})
-	doReload := func() {
-		if !reload.IsPending {
-			setNotice("Reloading workspace tools via registry.Reload...")
-			reload.Mutate(struct{}{})
-		}
-	}
-
-	// toggleEnabled flips one tool's availability through the daemon, which
-	// decides where the change lands: spec.enabled on a writable workspace
-	// manifest, or a WORKSPACE.md tools policy exclusion for inherited and
-	// built-in tools. The PATCH response already reflects the new state, but
-	// statuses are agent-classified, so the listing is refetched.
-	toggle := queries.UseSetToolEnabled(
-		func(target queries.ToolToggle) {
-			if target.Enabled {
-				setNotice("Enabled " + target.Name + ".")
-			} else {
-				setNotice("Disabled " + target.Name + ".")
-			}
-		},
-		func(target queries.ToolToggle, err error) {
-			if errors.Is(err, queries.ErrToolListingRefresh) {
-				setNotice("Updated " + target.Name + ", but " + err.Error())
-				return
-			}
-			setNotice("Failed to update " + target.Name + ": " + err.Error())
-		},
-	)
-	toggleEnabled := func(opt uicomponents.Option) {
-		if c == nil || toggle.IsPending {
-			return
-		}
-
-		for _, tool := range tools {
-			if tool.Name == opt.Value {
-				toggle.Mutate(queries.ToolToggle{
-					Agent:   agent,
-					Name:    tool.Name,
-					Enabled: !tool.Enabled,
-				})
-
-				return
-			}
-		}
-	}
-
-	if toolsQuery.IsLoading {
-		return loadingHint.Props("Loading tools...")
-	}
-
-	if route, ok := props.route.(toolDetailRoute); ok {
-		return toolDetailView.Props(toolDetailViewProps{Name: route.Name, Tools: tools, OnClose: nav.Pop})
-	}
-
-	enabledCount := 0
-
-	for i := range tools {
-		if tools[i].Enabled {
-			enabledCount++
-		}
-	}
-
-	message := notice().message("tools", enabledCount)
-
-	if len(tools) == 0 {
-		return emptyToolsView.Props(emptyToolsViewProps{
-			slotID:   slotID,
-			notice:   message,
-			onReload: doReload,
-		})
-	}
-
-	title := fmt.Sprintf("Tools (%d available)", enabledCount)
-	if enabledCount < len(tools) {
-		title = fmt.Sprintf("Tools (%d of %d available)", enabledCount, len(tools))
-	}
-
-	if message != "" {
-		title = fmt.Sprintf("%s — %s", title, message)
-	}
-
-	return toolsListView.Props(toolsListViewProps{
-		slotID:   slotID,
-		title:    title,
-		tools:    tools,
-		onToggle: toggleEnabled,
-		onReload: doReload,
-	})
-})
-
-type toolsListViewProps struct {
-	slotID   string
-	title    string
-	tools    []api.Tool
-	onToggle func(uicomponents.Option)
-	onReload func()
-}
-
-var toolsListView = kitex.FC("ToolsList", func(props toolsListViewProps) kitex.Node {
-	sheet := styles.Use(newToolsStyles)
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	nameCol, statusCol, scopeCol, annotationCol := toolColumnWidths(props.tools)
-
-	opts := make([]uicomponents.Option, len(props.tools))
-	for i, tl := range props.tools {
-		statusBadge := toolStatusBadge(tl)
-		scopeBadge := fmt.Sprintf("[%s]", ToolScope(tl))
-		annotations := toolAnnotationBadges(tl)
-		desc := format.CompactSingleLine(tl.Description, 0)
-
-		statusNode := kitex.Box.Style(sheet.cell,
-			kitex.Span.Style(sheet.status(tl.Status).Merge(sheet.badge), kitex.Text(statusBadge)),
-		)
-		descNode := resourceDescription.Props(desc)
-
-		opts[i] = uicomponents.Option{
-			Value:       tl.Name,
-			Label:       tl.Name,
-			Description: desc,
-			Cells:       []string{tl.Name, statusBadge, scopeBadge, annotations, desc},
-			CellNodes:   []kitex.Node{nil, statusNode, nil, nil, descNode},
-		}
-	}
-
-	inspect := func(opt uicomponents.Option) {
-		nav.Push(toolDetailRoute{Name: opt.Value})
-	}
-
-	pickerProps := components.NewPicker(props.title, opts, inspect)
-	pickerProps.Columns = []uicomponents.Column{
-		{Width: nameCol, Align: style.TextAlignLeft},
-		{Width: statusCol, Align: style.TextAlignLeft},
-		{Width: scopeCol, Align: style.TextAlignLeft},
-		{Width: annotationCol, Align: style.TextAlignLeft},
-		{Width: 0, Align: style.TextAlignLeft},
-	}
-	pickerProps.Filterable = false
-	pickerProps.Bindings = []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter", Label: "Inspect tool"},
-		{Key: "space", Label: "Enable/disable"},
-		{Key: "r", Label: "Reload workspace"},
-		{Key: "esc", Label: "Close"},
-	}
-	pickerProps.Keys = map[string]func(uicomponents.Option){
-		"space": props.onToggle,
-		"r": func(_ uicomponents.Option) {
-			props.onReload()
-		},
-		"i": inspect,
-	}
-	pickerProps.OnCancel = func() {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-		st.AppendCommandOutput("/tools", "Exited /tools command")
-	}
-
-	return components.Picker(pickerProps)
-})
-
-type toolDetailViewProps struct {
-	Name    string
-	Tools   []api.Tool
-	OnClose func()
-}
-
-var toolDetailView = kitex.FC("ToolDetailView", func(props toolDetailViewProps) kitex.Node {
-	for _, tool := range props.Tools {
-		if tool.Name == props.Name {
-			return toolInspector.Props(toolInspectorProps{tool: tool, onClose: props.OnClose})
-		}
-	}
-
-	return missingToolView.Props(props.OnClose)
-})
-
-var missingToolView = kitex.FC("MissingToolView", func(onClose func()) kitex.Node {
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Return to tools", OnPress: onClose},
-	}, true)
-
-	return uicomponents.Panel(uicomponents.PanelProps{Notice: "Tool no longer available.", Bindings: bindings})
-})

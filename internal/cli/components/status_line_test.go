@@ -9,7 +9,7 @@ import (
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -34,7 +34,7 @@ func TestDefaultStatusLine(t *testing.T) {
 		Warnings: []string{"one", "two", "two", "three"},
 	}))
 
-	out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 6)
+	out := testutils.Render(t, controller.Provider(st, StatusLine()), 100, 6)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], state.DefaultHint) ||
@@ -48,7 +48,7 @@ func TestDefaultStatusLine(t *testing.T) {
 		t.Fatalf("bad bottom row:\n%s", out)
 	}
 
-	out = testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 24, 6)
+	out = testutils.Render(t, controller.Provider(st, StatusLine()), 24, 6)
 
 	lines = testutils.TrimmedLines(out)
 	if len(lines) != 2 || !strings.Contains(lines[0], "[edits]") || !strings.HasSuffix(lines[0], "⚠ 3") {
@@ -68,7 +68,7 @@ func TestRestrictedStatusLine(t *testing.T) {
 	st.Workspace.Update(func(w *state.WorkspaceState) { w.SetRestricted(true) })
 
 	for _, width := range []int{80, 18} {
-		out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), width, 6)
+		out := testutils.Render(t, controller.Provider(st, StatusLine()), width, 6)
 
 		row := testutils.TrimmedLines(out)[0]
 		if !strings.Contains(row, "⚠ restricted") || (width == 80 && !strings.Contains(row, "/setup")) {
@@ -79,7 +79,7 @@ func TestRestrictedStatusLine(t *testing.T) {
 
 	if out := testutils.Render(
 		t,
-		controller.Provider(st, DefaultStatusLine()),
+		controller.Provider(st, StatusLine()),
 		80,
 		6,
 	); strings.Contains(
@@ -120,7 +120,7 @@ func TestStatusLineModelProvider(t *testing.T) {
 			)
 			out := testutils.Render(
 				t,
-				controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())),
+				controller.Provider(st, state.StatusLineCtx.Provider(sl, StatusLine())),
 				tc.width,
 				5,
 			)
@@ -145,14 +145,14 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 	st.App.Update(kites.Bind((*state.AppState).SetHint, "custom picker hint"))
 	st.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{ID: "test", Kind: state.SlotKindPicker}))
 
-	out := testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
+	out := testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, StatusLine())), 80, 5)
 	if strings.Contains(out, "custom picker hint") ||
 		!strings.HasSuffix(strings.TrimSpace(out), "[plan]  TestModel  high") {
 		t.Fatalf("expected hint hidden while a slot is active:\n%s", out)
 	}
 	st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, true))
 
-	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
+	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, StatusLine())), 80, 5)
 	if !strings.Contains(out, state.CtrlCHint) {
 		t.Fatalf("exit confirmation must override slot hint hiding:\n%s", out)
 	}
@@ -162,7 +162,7 @@ func TestStatusLineHintAndCustomRows(t *testing.T) {
 			Rows: [][]state.StatusLineSegmentID{nil, {state.StatusLineEffort, state.StatusLineMode}},
 		},
 	)
-	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, DefaultStatusLine())), 80, 5)
+	out = testutils.Render(t, controller.Provider(st, state.StatusLineCtx.Provider(sl, StatusLine())), 80, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "high") || !strings.HasSuffix(lines[0], "[plan]") ||
@@ -190,9 +190,9 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		controller.Provider(st, kitex.Box.Style(
+		controller.Provider(st, kx.Box.Style(
 			style.S().FlexDirection(style.FlexColumn),
-			state.StatusLineCtx.Provider(sl, DefaultStatusLine()),
+			state.StatusLineCtx.Provider(sl, StatusLine()),
 			Transcript(),
 			Slot(),
 		)),
@@ -225,7 +225,7 @@ func TestStatusLineQuota(t *testing.T) {
 			Tokens:     api.UsageTokens{Input: 2_000_000, Output: 4_900},
 		},
 	}))
-	out := testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 5)
+	out := testutils.Render(t, controller.Provider(st, StatusLine()), 100, 5)
 
 	lines := testutils.TrimmedLines(out)
 	if len(lines) != 2 || strings.TrimSpace(lines[1]) != "Tokens ↑2.0M ↓4.9k" {
@@ -237,7 +237,7 @@ func TestStatusLineQuota(t *testing.T) {
 		Buckets: []api.QuotaBucket{{ID: "5h", RemainingFraction: 0.94, ResetAt: &reset}},
 	}))
 
-	out = testutils.Render(t, controller.Provider(st, DefaultStatusLine()), 100, 5)
+	out = testutils.Render(t, controller.Provider(st, StatusLine()), 100, 5)
 	if strings.Contains(out, "$") || !strings.Contains(out, "Quota 94% (↻ 3h") ||
 		!strings.Contains(out, ") · Tokens ↑2.0M ↓4.9k") {
 		t.Fatalf("expected quota and reset countdown, not dollars:\n%s", out)

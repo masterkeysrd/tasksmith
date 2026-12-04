@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
@@ -38,7 +38,7 @@ func (r *Registry) handleDaemon(args []string) error {
 	case "", "status":
 		r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 			Kind: state.SlotKindPicker,
-			Data: DaemonBrowser,
+			Data: slotView(DaemonBrowser),
 		}))
 
 		return nil
@@ -111,25 +111,9 @@ func (r *Registry) handleDaemon(args []string) error {
 	}
 }
 
-func completeDaemon(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	return []autocomplete.Candidate{
-		{Value: "status", Label: "status", Description: "Inspect daemon health and connection status"},
-		{Value: "restart", Label: "restart", Description: "Restart the background Brain Daemon"},
-		{Value: "start", Label: "start", Description: "Ensure the Brain Daemon is running"},
-		{Value: "stop", Label: "stop", Description: "Gracefully stop the Brain Daemon"},
-	}, nil
-}
-
 // DaemonBrowser renders an interactive view of daemon health and controls in <Slot />.
-func DaemonBrowser(slotID string) kitex.Node {
-	return daemonBrowserFC.Props(slotID)
-}
-
-var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
+var DaemonBrowser = kx.FC("DaemonBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
 	st := controller.Use()
 	status := state.UseDaemonStatus()
 	c := st.Client()
@@ -145,8 +129,8 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 			healthQuery.Refetch()
 		}
 	}
-	previousStatus := kitex.UseRef(status)
-	kitex.UseEffect(func() {
+	previousStatus := kx.UseRef(status)
+	kx.UseEffect(func() {
 		if previousStatus.Current != status {
 			previousStatus.Current = status
 			refreshHealth()
@@ -183,7 +167,7 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 		badge = uicomponents.BadgeProps{Icon: "●", Label: "Running", Tone: uicomponents.ToneSuccess}
 		notice = ""
 	}
-	items := []uicomponents.KVItem{{Label: "Status", ValueNode: uicomponents.Badge(badge)}}
+	items := []uicomponents.KVItem{{Label: "Status", ValueNode: uicomponents.Badge.Props(badge)}}
 
 	if running && !busy {
 		uptime := fmt.Sprintf("%s (started %s)",
@@ -201,23 +185,36 @@ var daemonBrowserFC = kitex.FC("DaemonBrowser", func(slotID string) kitex.Node {
 	if running && !busy {
 		items = append(items, uicomponents.KVItem{
 			Label: "Workspaces",
-			ValueNode: kitex.Box.Style(sheet.Column,
-				kitex.Span.Style(sheet.Primary,
-					kitex.Textf("%d active", len(h.Workspaces)),
+			ValueNode: kx.Box.Style(sheet.Column,
+				kx.Span.Style(sheet.Primary,
+					kx.Textf("%d active", len(h.Workspaces)),
 				),
-				kitex.Map(h.Workspaces, func(ws string, _ int) kitex.Node {
-					return kitex.Box.Style(sheet.Row,
-						kitex.Span.Style(sheet.Secondary, kitex.Text("• "+ws)),
+				kx.Map(h.Workspaces, func(ws string, _ int) kx.Node {
+					return kx.Box.Style(sheet.Row,
+						kx.Span.Style(sheet.Secondary, kx.Text("• "+ws)),
 					)
 				}),
 			),
 		})
 	}
 
-	return uicomponents.Panel(uicomponents.PanelProps{
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
 		Title: "Brain Daemon", Notice: notice, Bindings: bindings,
-	}, uicomponents.KVList(uicomponents.KVListProps{Items: items, Indent: 2}))
+	}, uicomponents.KVList.Props(uicomponents.KVListProps{Items: items, Indent: 2}))
 })
+
+func completeDaemon(ctx context.Context, _ autocomplete.Request) ([]autocomplete.Candidate, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return []autocomplete.Candidate{
+		{Value: "status", Label: "status", Description: "Inspect daemon health and connection status"},
+		{Value: "restart", Label: "restart", Description: "Restart the background Brain Daemon"},
+		{Value: "start", Label: "start", Description: "Ensure the Brain Daemon is running"},
+		{Value: "stop", Label: "stop", Description: "Gracefully stop the Brain Daemon"},
+	}, nil
+}
 
 // daemonDisplayVersion renders the daemon build version from a health
 // response, tolerating daemons that predate version reporting.

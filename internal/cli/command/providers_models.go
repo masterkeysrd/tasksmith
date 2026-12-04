@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -14,37 +14,29 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 )
 
-type providersModelsPaneProps struct {
-	provider api.WorkspaceProvider
-	busy     string
-	notice   string
-	onBack   func()
+type ProvidersModelsPaneProps struct {
+	Provider api.WorkspaceProvider
+	Busy     string
+	Notice   string
+	OnBack   func()
 	// onCatalog opens the provider-type catalog to pick additional models.
-	onCatalog func()
+	OnCatalog func()
 	// onSave commits the staged edits: model ids to remove, entries to add,
 	// and the model id to make the manifest default ("" keeps it).
-	onSave    func(remove []string, add []api.ProviderModelRequest, defaultModel string)
-	onAliases func(model api.ProviderModelInfo)
+	OnSave    func(remove []string, add []api.ProviderModelRequest, defaultModel string)
+	OnAliases func(model api.ProviderModelInfo)
 }
 
-// modelsPaneStaged is the pending edit set of the models pane. Removals and the
-// pending default are marked in-place; additions commit immediately through
-// onSave (the catalog pane and the custom-ID prompt each own their write).
-type modelsPaneStaged struct {
-	remove       map[string]bool
-	defaultModel string
-}
-
-// providersModelsPane lists a provider's declared models with per-row alias
+// ProvidersModelsPane lists a provider's declared models with per-row alias
 // editing (f2), removal marking (space), default selection (d), a custom model
 // id prompt (n), catalog browsing (c), and saving (s).
-var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersModelsPaneProps) kitex.Node {
-	width := kitex.UseViewportSize().Width
-	staged, setStaged := kitex.UseStateFunc(func() modelsPaneStaged {
+var ProvidersModelsPane = kx.FC("ProvidersModelsPane", func(props ProvidersModelsPaneProps) kx.Node {
+	width := kx.UseViewportSize().Width
+	staged, setStaged := kx.UseStateFunc(func() modelsPaneStaged {
 		return modelsPaneStaged{remove: map[string]bool{}}
 	})
 
-	provider := props.provider
+	provider := props.Provider
 	writable := provider.Writable
 	rows := provider.Models
 
@@ -58,7 +50,7 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 		sigParts = append(sigParts, m.ID)
 	}
 	modelSignature := strings.Join(sigParts, "|")
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		setStaged(modelsPaneStaged{remove: map[string]bool{}})
 	}, modelSignature)
 
@@ -88,7 +80,7 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 				remove = append(remove, id)
 			}
 		}
-		props.onSave(remove, nil, staged().defaultModel)
+		props.OnSave(remove, nil, staged().defaultModel)
 	}
 
 	options := make([]uicomponents.Option, 0, len(rows))
@@ -137,11 +129,11 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 		subtitle += " · no models declared"
 	}
 
-	if note := strings.TrimSpace(props.notice); note != "" {
+	if note := strings.TrimSpace(props.Notice); note != "" {
 		subtitle += " · " + note
 	}
 
-	if props.busy != "" {
+	if props.Busy != "" {
 		subtitle += " · saving…"
 	}
 
@@ -167,10 +159,10 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 			cells := options[i].Cells
 			cells[1] = format.CompactSingleLine(cells[1], idWidth-2)
 			cells[2] = format.CompactSingleLine(cells[2], max(1, detailWidth-2))
-			options[i].CellNodes = []kitex.Node{
+			options[i].CellNodes = []kx.Node{
 				nil,
 				nil,
-				uicomponents.Badge(uicomponents.BadgeProps{Label: cells[2], Tone: uicomponents.ToneMuted}),
+				uicomponents.Badge.Props(uicomponents.BadgeProps{Label: cells[2], Tone: uicomponents.ToneMuted}),
 			}
 		}
 		pickerProps.Columns = []uicomponents.Column{
@@ -208,18 +200,18 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 				return
 			}
 
-			if props.onCatalog != nil {
-				props.onCatalog()
+			if props.OnCatalog != nil {
+				props.OnCatalog()
 			}
 		},
 		"s": func(_ uicomponents.Option) {
-			if !writable || props.busy != "" {
+			if !writable || props.Busy != "" {
 				return
 			}
 			save()
 		},
 	}
-	if props.onAliases != nil {
+	if props.OnAliases != nil {
 		pickerProps.Keys["f2"] = func(opt uicomponents.Option) {
 			if opt.Value == emptyModelsRow || !writable {
 				return
@@ -227,7 +219,7 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 
 			for _, m := range rows {
 				if m.ID == opt.Value {
-					props.onAliases(m)
+					props.OnAliases(m)
 					return
 				}
 			}
@@ -245,18 +237,26 @@ var providersModelsPane = kitex.FC("ProvidersModelsPane", func(props providersMo
 			},
 			OnSubmit: func(opt uicomponents.Option, value string) {
 				id := strings.TrimSpace(value)
-				if id == "" || !writable || props.busy != "" {
+				if id == "" || !writable || props.Busy != "" {
 					return
 				}
 				add := []api.ProviderModelRequest{{ID: id, Name: id}}
-				props.onSave(nil, add, "")
+				props.OnSave(nil, add, "")
 			},
 		},
 	}
-	pickerProps.OnCancel = props.onBack
+	pickerProps.OnCancel = props.OnBack
 
-	return components.Picker(pickerProps)
+	return components.Picker.Props(pickerProps)
 })
+
+// modelsPaneStaged is the pending edit set of the models pane. Removals and the
+// pending default are marked in-place; additions commit immediately through
+// onSave (the catalog pane and the custom-ID prompt each own their write).
+type modelsPaneStaged struct {
+	remove       map[string]bool
+	defaultModel string
+}
 
 // emptyModelsRow is the placeholder row value shown when a provider declares no
 // models; keys that act on a model ignore it.

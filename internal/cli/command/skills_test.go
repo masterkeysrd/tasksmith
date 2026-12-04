@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -14,7 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
-func renderTestNode(t *testing.T, st *controller.Controller, node kitex.Node) string {
+func renderTestNode(t *testing.T, st *controller.Controller, node kx.Node) string {
 	t.Helper()
 	return testutils.Render(t, controller.Provider(st, node), 100, 24)
 }
@@ -84,7 +84,7 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	// 1. Empty state
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{}))
 
-	out := renderTestNode(t, st, SkillsBrowser("slot-1"))
+	out := renderTestNode(t, st, SkillsBrowser.Props(SlotProps{SlotID: "slot-1"}))
 	if !strings.Contains(out, "Skills (0 available)") || !strings.Contains(out, "No skills configured") {
 		t.Fatalf("unexpected empty browser output:\n%s", out)
 	}
@@ -112,7 +112,7 @@ func TestSkillsBrowserEmptyAndPopulatedRendering(t *testing.T) {
 	}
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, skills))
 
-	out = renderTestNode(t, st, SkillsBrowser("slot-2"))
+	out = renderTestNode(t, st, SkillsBrowser.Props(SlotProps{SlotID: "slot-2"}))
 
 	if !strings.Contains(out, "Skills (3 available)") {
 		t.Fatalf("expected title to show 3 available, got:\n%s", out)
@@ -145,7 +145,7 @@ func TestSkillsBrowserNavigation(t *testing.T) {
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, []api.Skill{sk}))
 
 	app := testutils.NewEnv(t, 100, 30)
-	app.Render(controller.Provider(st, SkillsBrowser("skills")))
+	app.Render(controller.Provider(st, SkillsBrowser.Props(SlotProps{SlotID: "skills"})))
 
 	if out := app.Press(key.Key{Code: key.KeyEnter}); !strings.Contains(out, "Skill: go-style") {
 		t.Fatal(out)
@@ -186,10 +186,10 @@ func TestSkillMarkdownViewerRendering(t *testing.T) {
 		Instructions: "# Go Guidelines\n\n- Write unit tests\n- Wrap errors with fmt.Errorf",
 	}
 
-	out := renderTestNode(t, st, skillMarkdownViewer.Props(skillMarkdownProps{
-		slotID:  "slot-3",
-		skill:   sk,
-		onClose: func() {},
+	out := renderTestNode(t, st, SkillMarkdownViewer.Props(SkillMarkdownViewerProps{
+		SlotID:  "slot-3",
+		Skill:   sk,
+		OnClose: func() {},
 	}))
 
 	if !strings.Contains(out, "Skill: go-style") {
@@ -247,10 +247,10 @@ func TestSkillMarkdownViewerKeyboardScrolling(t *testing.T) {
 
 	env := testutils.NewEnv(t, 100, 24)
 
-	initial := env.Render(controller.Provider(st, skillMarkdownViewer.Props(skillMarkdownProps{
-		slotID:  "slot-scroll",
-		skill:   sk,
-		onClose: func() {},
+	initial := env.Render(controller.Provider(st, SkillMarkdownViewer.Props(SkillMarkdownViewerProps{
+		SlotID:  "slot-scroll",
+		Skill:   sk,
+		OnClose: func() {},
 	})))
 	if !strings.Contains(initial, "Skill: long-runbook") {
 		t.Fatalf("expected header in surface, got:\n%s", initial)
@@ -330,7 +330,9 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, skills))
 
 	// 1. In a wide terminal (130 cols), the truncated description and its ellipsis "…" are visible
-	surfWide := testutils.Render(t, controller.Provider(st, SkillsBrowser("slot-trunc-wide")), 130, 24)
+	wide := SkillsBrowser.Props(SlotProps{SlotID: "slot-trunc-wide"})
+
+	surfWide := testutils.Render(t, controller.Provider(st, wide), 130, 24)
 	if !strings.Contains(surfWide, "…") {
 		t.Fatalf("expected ellipsis '…' in 130-col surface, got:\n%s", surfWide)
 	}
@@ -341,7 +343,8 @@ func TestSkillsBrowserDescriptionTruncationToSingleLine(t *testing.T) {
 	}
 
 	// 3. Render in a standard 80x24 terminal and verify line count per row
-	surf := testutils.Render(t, controller.Provider(st, SkillsBrowser("slot-trunc-80")), 80, 24)
+	standard := SkillsBrowser.Props(SlotProps{SlotID: "slot-trunc-80"})
+	surf := testutils.Render(t, controller.Provider(st, standard), 80, 24)
 
 	// Ensure each skill name appears on its own line and neither wraps onto subsequent lines
 	lines := strings.Split(surf, "\n")

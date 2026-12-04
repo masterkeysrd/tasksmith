@@ -5,11 +5,82 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type MascotMarkStyles struct {
+	Root, Top, Center, Base style.Style
+}
+
+func NewMascotMarkStyles(s *theme.Scheme) MascotMarkStyles {
+	row := style.S().WhiteSpace(style.WhiteSpacePre)
+	colors := s.Color.BrandMark
+
+	return MascotMarkStyles{
+		Root:   styles.NewCommon(s).Column.Display(style.DisplayFlex).MarginRight(3),
+		Top:    row.Foreground(colors.Top),
+		Center: row.Foreground(colors.Center),
+		Base:   row.Foreground(colors.Base),
+	}
+}
+
+type MascotMarkProps struct{ Pose mascotPose }
+
+var MascotMark = kx.FC("MascotMark", func(props MascotMarkProps) kx.Node {
+	sheet := styles.Use(NewMascotMarkStyles)
+	rows := mascotRows[props.Pose]
+
+	return kx.Box.Style(sheet.Root,
+		kx.Span.Style(sheet.Top, kx.Text(rows[0])),
+		kx.Span.Style(sheet.Center, kx.Text(rows[1])),
+		kx.Span.Style(sheet.Base, kx.Text(rows[2])),
+	)
+})
+
+type AnimatedMascotProps struct{ IdleWait time.Duration }
+
+var AnimatedMascot = kx.FC("AnimatedMascot", func(props AnimatedMascotProps) kx.Node {
+	getState, setState := kx.UseState(mascotAnimationState{})
+	state := getState()
+
+	frame := mascotAnimation[state.step]
+	if state.step == mascotIdleStep {
+		frame.delay = props.IdleWait
+	}
+
+	onInput := func() {
+		setState(mascotAnimationState{step: mascotIdleStep, activity: getState().activity + 1})
+	}
+	trail.UseInput(func(_ string, _ event.KeyEvent) { onInput() })
+
+	doc := kx.UseDocument()
+	kx.UseEffectCleanup(func() func() {
+		if d := doc(); d != nil {
+			sub := d.AddEventListener(event.EventPaste, func(event.Event) { onInput() }, event.Capture())
+			return sub.Cancel
+		}
+
+		return nil
+	})
+
+	kx.UseTimeout(func() {
+		if getState() != state {
+			return
+		}
+
+		next := state.step + 1
+		if next == len(mascotAnimation) {
+			next = mascotIdleStep
+		}
+		setState(mascotAnimationState{step: next, activity: state.activity})
+	}, frame.delay, state)
+
+	return MascotMark.Props(MascotMarkProps{Pose: frame.pose})
+})
 
 const (
 	logoLine1 = " ◥██████████◣"
@@ -54,27 +125,6 @@ var mascotRows = [...][3]string{
 	mascotRight: {mascotHelmet, "     █▛█▜    ", mascotBoots},
 }
 
-func mascotMark(pose mascotPose) kitex.Node {
-	return mascotMarkFC.Props(pose)
-}
-
-var mascotMarkFC = kitex.FC("MascotMark", func(pose mascotPose) kitex.Node {
-	scheme := theme.UseTheme()
-	rows := mascotRows[pose]
-	row := func(text string, fg color.Color) kitex.Node {
-		return kitex.Span.Style(
-			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(fg), kitex.Text(text))
-	}
-
-	colors := scheme.Color.BrandMark
-
-	return kitex.Box.Style(
-		style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexColumn).
-			MarginRight(3), row(rows[0], colors.Top), row(rows[1], colors.Center), row(rows[2], colors.Base))
-})
-
 var mascotAnimation = [...]struct {
 	pose  mascotPose
 	delay time.Duration
@@ -92,46 +142,3 @@ type mascotAnimationState struct {
 	step     int
 	activity uint64
 }
-
-func animatedMascot(idleWait time.Duration) kitex.Node {
-	return animatedMascotFC.Props(idleWait)
-}
-
-var animatedMascotFC = kitex.FC("AnimatedMascot", func(idleWait time.Duration) kitex.Node {
-	getState, setState := kitex.UseState(mascotAnimationState{})
-	state := getState()
-
-	frame := mascotAnimation[state.step]
-	if state.step == mascotIdleStep {
-		frame.delay = idleWait
-	}
-
-	onInput := func() {
-		setState(mascotAnimationState{step: mascotIdleStep, activity: getState().activity + 1})
-	}
-	trail.UseInput(func(_ string, _ event.KeyEvent) { onInput() })
-
-	doc := kitex.UseDocument()
-	kitex.UseEffectCleanup(func() func() {
-		if d := doc(); d != nil {
-			sub := d.AddEventListener(event.EventPaste, func(event.Event) { onInput() }, event.Capture())
-			return sub.Cancel
-		}
-
-		return nil
-	})
-
-	kitex.UseTimeout(func() {
-		if getState() != state {
-			return
-		}
-
-		next := state.step + 1
-		if next == len(mascotAnimation) {
-			next = mascotIdleStep
-		}
-		setState(mascotAnimationState{step: next, activity: state.activity})
-	}, frame.delay, state)
-
-	return mascotMark(frame.pose)
-})

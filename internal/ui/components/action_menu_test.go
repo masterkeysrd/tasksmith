@@ -1,14 +1,15 @@
-package components
+package components_test
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -27,7 +28,7 @@ func TestMenuDigit(t *testing.T) {
 		{name: "empty key", key: key.Key{}, want: 0},
 	}
 	for _, tt := range tests {
-		if got := MenuDigit(tt.key); got != tt.want {
+		if got := components.MenuDigit(tt.key); got != tt.want {
 			t.Errorf("%s: MenuDigit(%+v) = %d, want %d", tt.name, tt.key, got, tt.want)
 		}
 	}
@@ -38,8 +39,8 @@ func TestActionMenuRenderingAndAlignedBadges(t *testing.T) {
 	badgeStyle := style.S().Foreground(scheme.Color.Agent.Permission)
 
 	env := testutils.NewEnv(t, 80, 12)
-	env.Render(ActionMenu(ActionMenuProps{
-		Items: []ActionMenuItem{
+	env.Render(components.ActionMenu.Props(components.ActionMenuProps{
+		Items: []components.ActionMenuItem{
 			{ID: "once", Label: "Yes, allow once", Shortcut: "y"},
 			{ID: "short", Label: "Always allow bash(ls)", Badge: "[session]", BadgeStyle: &badgeStyle},
 			{ID: "long", Label: "Always allow bash(git status *)", Badge: "[session]", BadgeStyle: &badgeStyle},
@@ -72,7 +73,7 @@ func TestActionMenuRenderingAndAlignedBadges(t *testing.T) {
 }
 
 func TestActionMenuEmptyRendersNothing(t *testing.T) {
-	out := testutils.Render(t, ActionMenu(ActionMenuProps{}), 60, 10)
+	out := testutils.Render(t, components.ActionMenu.Props(components.ActionMenuProps{}), 60, 10)
 	if strings.TrimSpace(out) != "" {
 		t.Fatalf("expected empty ActionMenu to render nothing, got %q", out)
 	}
@@ -83,8 +84,8 @@ func TestActionMenuNumberedShortcutsAndNavigation(t *testing.T) {
 	var selections []string
 
 	env := testutils.NewEnv(t, 80, 12)
-	env.Render(ActionMenu(ActionMenuProps{
-		Items: []ActionMenuItem{
+	env.Render(components.ActionMenu.Props(components.ActionMenuProps{
+		Items: []components.ActionMenuItem{
 			{ID: "tools", Label: "View tools (2)"},
 			{ID: "prompts", Label: "Run prompt (2)", Shortcut: "p"},
 			{ID: "reconnect", Label: "Reconnect", Shortcut: "r"},
@@ -93,7 +94,7 @@ func TestActionMenuNumberedShortcutsAndNavigation(t *testing.T) {
 		OnChange: func(index int) {
 			changes = append(changes, index)
 		},
-		OnSelect: func(index int, item ActionMenuItem) {
+		OnSelect: func(index int, item components.ActionMenuItem) {
 			selections = append(selections, fmt.Sprintf("%d:%s", index, item.ID))
 		},
 	}))
@@ -136,21 +137,25 @@ func TestActionMenuNumberedShortcutsAndNavigation(t *testing.T) {
 
 func TestActionMenuControlledAndDisabled(t *testing.T) {
 	var selected []string
-	harness := kitex.FC("ControlledMenuHarness", func(disabled bool) kitex.Node {
-		sel, setSel := kitex.UseState(0)
+	type ControlledMenuHarnessProps struct{ Disabled bool }
+
+	ControlledMenuHarness := kx.FC("ControlledMenuHarness", func(p ControlledMenuHarnessProps) kx.Node {
+		disabled := p.Disabled
+
+		sel, setSel := kx.UseState(0)
 		idx := sel()
 
-		return kitex.Box.Style(style.S().FlexDirection(style.FlexColumn),
-			kitex.Textf("cursor=%d", idx),
-			ActionMenu(ActionMenuProps{
-				Items: []ActionMenuItem{
+		return kx.Box.Style(style.S().FlexDirection(style.FlexColumn),
+			kx.Textf("cursor=%d", idx),
+			components.ActionMenu.Props(components.ActionMenuProps{
+				Items: []components.ActionMenuItem{
 					{ID: "yes", Label: "Yes", Shortcut: "y"},
 					{ID: "no", Label: "No", Shortcut: "n"},
 				},
 				Selected: &idx,
 				Disabled: disabled,
 				OnChange: setSel,
-				OnSelect: func(_ int, item ActionMenuItem) {
+				OnSelect: func(_ int, item components.ActionMenuItem) {
 					selected = append(selected, item.ID)
 				},
 			}),
@@ -159,7 +164,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 
 	env := testutils.NewEnv(t, 60, 10)
 
-	out := env.Render(harness.Props(false))
+	out := env.Render(ControlledMenuHarness.Props(ControlledMenuHarnessProps{Disabled: false}))
 	if !strings.Contains(out, "cursor=0") {
 		t.Fatalf("expected cursor=0, got:\n%s", out)
 	}
@@ -170,7 +175,7 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 	}
 
 	// While disabled, keys must be completely ignored.
-	out = env.Render(harness.Props(true))
+	out = env.Render(ControlledMenuHarness.Props(ControlledMenuHarnessProps{Disabled: true}))
 	env.Press(key.Key{Code: 'y', Text: "y"})
 	env.Press(key.Key{Code: key.KeyUp})
 	env.Press(key.Key{Code: key.KeyEnter})

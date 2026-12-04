@@ -6,11 +6,194 @@ import (
 	"time"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/terminal"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
+
+// TerminalStatus is a headless component that mirrors the session's live state
+// onto the terminal itself: the window/tab title (OSC 2), the native progress
+// bar (OSC 9;4), and the Program Status Protocol (OSC 7501), so tabs, taskbars,
+// and multiplexers show when TaskSmith is working, blocked on the user, done,
+// or errored. It renders nothing, and every write is gated by the engine's
+// terminal capability probe, so unsupported terminals see nothing at all.
+var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
+	workspace := state.UseApp(func(s state.AppState) string { return s.Workspace })
+	onboardingActive := state.UseApp(func(s state.AppState) bool { return s.Onboarding != nil })
+	sessionID := state.UseSession(state.SessionState.SessionID)
+	sessionTitle := state.UseSession(func(s state.SessionState) string {
+		if s.Session == nil {
+			return ""
+		}
+
+		return s.Session.Title
+	})
+	activity := state.UseSession(func(s state.SessionState) string {
+		if s.Session == nil {
+			return ""
+		}
+
+		return s.Session.Activity
+	})
+	stream := state.UseStream(func(s state.StreamState) streamKey {
+		return streamKey{
+			Streaming:         s.Streaming,
+			WaitingPermission: s.WaitingPermission,
+			WaitingQuestion:   s.WaitingQuestion,
+			WaitingPlanReview: s.WaitingPlanReview,
+			TurnFailed:        s.TurnFailed,
+		}
+	})
+
+	live := liveTerminalState(stream, onboardingActive)
+	held, setHeld := kx.UseState(stateIdle)
+
+	display := live
+	if held() != stateIdle && live == stateIdle {
+		display = held()
+	}
+
+	titleText := terminalTitleText(sessionTitle, workspace)
+	messageText := statusMessageText(display, activity)
+
+	kind := terminal.ProgramStatusKind("")
+	if display == stateBlocked {
+		kind = blockedKind(stream, onboardingActive)
+	}
+
+	// The latest projection, readable from callbacks that outlive the render
+	// that created them.
+	type statusSnapshot struct {
+		state   terminalState
+		title   string
+		message string
+		kind    terminal.ProgramStatusKind
+	}
+	current := kx.UseRef(statusSnapshot{})
+	kx.UseLayoutEffect(func() {
+		current.Current = statusSnapshot{
+			state:   display,
+			title:   titleText,
+			message: messageText,
+			kind:    kind,
+		}
+	}, display, titleText, messageText, kind)
+
+	getTerm := kx.UseTerminal()
+	setProgressBar := kx.UseProgressBar()
+	setProgramResume := kx.UseProgramResume()
+	kx.UseEffect(func() {
+		if sessionID == "" {
+			setProgramResume(nil)
+			return
+		}
+
+		resumeDir := filepath.Clean(strings.TrimSpace(workspace))
+		if !filepath.IsAbs(resumeDir) {
+			resumeDir = ""
+		}
+
+		setProgramResume(&terminal.ProgramResume{
+			Args: []string{terminalAppName, "--session", sessionID},
+			Dir:  resumeDir,
+		})
+	}, sessionID, workspace)
+
+	// Title (OSC 2). kx.UseTitle re-applies the title whenever it changes;
+	// the engine drops the write when the terminal does not support titles.
+	_, setTitle := kx.UseTitle(titleText)
+	kx.UseEffect(func() {
+		setTitle(titleText)
+	}, titleText)
+
+	// Progress bar (OSC 9;4) and Program Status (OSC 7501) follow the
+	// displayed state. Neither is ever written before the terminal answers
+	// the Program Status capability probe, so a terminal that does not speak
+	// the protocol sees no records at all.
+	reportStatus := kx.UseCallback(func() {
+		term := getTerm()
+		if term == nil {
+			return
+		}
+		cur := current.Current
+		setProgressBar(progressBarState(cur.state), 0)
+		term.SetProgramStatus(&terminal.ProgramStatus{
+			State:   programState(cur.state),
+			App:     terminalAppName,
+			Kind:    cur.kind,
+			Title:   cur.title,
+			Message: cur.message,
+		})
+	}, display, titleText, messageText, kind)
+
+	kx.UseEffect(func() {
+		reportStatus()
+	}, display, titleText, messageText, kind, reportStatus)
+
+	// Terminals that answer the capability probe confirm Program Status
+	// support at runtime; re-report once so the first real record lands after
+	// the engine has enabled the capability.
+	doc := kx.UseDocument()
+	kx.UseEffectCleanup(func() func() {
+		d := doc()
+		if d == nil {
+			return nil
+		}
+		sub := d.AddEventListener(event.EventProgramStatusSupport, func(event.Event) {
+			kx.PostMacro(reportStatus)
+		})
+
+		return sub.Cancel
+	}, reportStatus)
+
+	// A failed turn or a finished one settles back to idle immediately, so
+	// hold the transient state briefly before clearing it. A turn that ends
+	// without an error projects as done — the point of the Program Status
+	// done state is that attention was requested, the user answered, and the
+	// work finished — while a session that never streamed stays idle.
+	// TurnFailed stays set until the next turn starts, so the failure is
+	// caught on its rising edge rather than as a level.
+	wasBusy := kx.UseRef(false)
+	prevFailed := kx.UseRef(false)
+	kx.UseEffect(func() {
+		failed := stream.TurnFailed
+		switch {
+		case failed && !prevFailed.Current:
+			setHeld(stateError)
+		case live == stateIdle && wasBusy.Current:
+			setHeld(stateDone)
+		case live != stateIdle:
+			setHeld(stateIdle)
+		}
+		prevFailed.Current = failed
+		wasBusy.Current = live == stateWorking || live == stateBlocked || stream.Streaming
+	}, live, stream.TurnFailed)
+	kx.UseTimeout(func() {
+		if isHeldState(held()) {
+			setHeld(stateIdle)
+		}
+	}, statusHold, held())
+
+	// Clear everything when the engine stops so the user's shell tab does not
+	// keep a stale TaskSmith status. OnClose also fires immediately if the
+	// engine has already stopped, and the writes are idempotent.
+	kx.UseEffectCleanup(func() func() {
+		term := getTerm()
+		if term == nil {
+			return nil
+		}
+		term.OnClose(func() {
+			term.SetTitle("")
+			term.SetProgressBar(terminal.ProgressBarHide, 0)
+			term.SetProgramStatus(nil)
+		})
+
+		return nil
+	})
+
+	return nil
+})
 
 // terminalAppName is the stable machine-readable program name reported through
 // the Program Status Protocol (OSC 7501).
@@ -184,186 +367,3 @@ func statusMessageText(state terminalState, activity string) string {
 		return "Idle"
 	}
 }
-
-// TerminalStatus is a headless component that mirrors the session's live state
-// onto the terminal itself: the window/tab title (OSC 2), the native progress
-// bar (OSC 9;4), and the Program Status Protocol (OSC 7501), so tabs, taskbars,
-// and multiplexers show when TaskSmith is working, blocked on the user, done,
-// or errored. It renders nothing, and every write is gated by the engine's
-// terminal capability probe, so unsupported terminals see nothing at all.
-var TerminalStatus = kitex.FC("TerminalStatus", func(_ kitex.NoProps) kitex.Node {
-	workspace := state.UseApp(func(s state.AppState) string { return s.Workspace })
-	onboardingActive := state.UseApp(func(s state.AppState) bool { return s.Onboarding != nil })
-	sessionID := state.UseSession(state.SessionState.SessionID)
-	sessionTitle := state.UseSession(func(s state.SessionState) string {
-		if s.Session == nil {
-			return ""
-		}
-
-		return s.Session.Title
-	})
-	activity := state.UseSession(func(s state.SessionState) string {
-		if s.Session == nil {
-			return ""
-		}
-
-		return s.Session.Activity
-	})
-	stream := state.UseStream(func(s state.StreamState) streamKey {
-		return streamKey{
-			Streaming:         s.Streaming,
-			WaitingPermission: s.WaitingPermission,
-			WaitingQuestion:   s.WaitingQuestion,
-			WaitingPlanReview: s.WaitingPlanReview,
-			TurnFailed:        s.TurnFailed,
-		}
-	})
-
-	live := liveTerminalState(stream, onboardingActive)
-	held, setHeld := kitex.UseState(stateIdle)
-
-	display := live
-	if held() != stateIdle && live == stateIdle {
-		display = held()
-	}
-
-	titleText := terminalTitleText(sessionTitle, workspace)
-	messageText := statusMessageText(display, activity)
-
-	kind := terminal.ProgramStatusKind("")
-	if display == stateBlocked {
-		kind = blockedKind(stream, onboardingActive)
-	}
-
-	// The latest projection, readable from callbacks that outlive the render
-	// that created them.
-	type statusSnapshot struct {
-		state   terminalState
-		title   string
-		message string
-		kind    terminal.ProgramStatusKind
-	}
-	current := kitex.UseRef(statusSnapshot{})
-	kitex.UseLayoutEffect(func() {
-		current.Current = statusSnapshot{
-			state:   display,
-			title:   titleText,
-			message: messageText,
-			kind:    kind,
-		}
-	}, display, titleText, messageText, kind)
-
-	getTerm := kitex.UseTerminal()
-	setProgressBar := kitex.UseProgressBar()
-	setProgramResume := kitex.UseProgramResume()
-	kitex.UseEffect(func() {
-		if sessionID == "" {
-			setProgramResume(nil)
-			return
-		}
-
-		resumeDir := filepath.Clean(strings.TrimSpace(workspace))
-		if !filepath.IsAbs(resumeDir) {
-			resumeDir = ""
-		}
-
-		setProgramResume(&terminal.ProgramResume{
-			Args: []string{terminalAppName, "--session", sessionID},
-			Dir:  resumeDir,
-		})
-	}, sessionID, workspace)
-
-	// Title (OSC 2). kitex.UseTitle re-applies the title whenever it changes;
-	// the engine drops the write when the terminal does not support titles.
-	_, setTitle := kitex.UseTitle(titleText)
-	kitex.UseEffect(func() {
-		setTitle(titleText)
-	}, titleText)
-
-	// Progress bar (OSC 9;4) and Program Status (OSC 7501) follow the
-	// displayed state. Neither is ever written before the terminal answers
-	// the Program Status capability probe, so a terminal that does not speak
-	// the protocol sees no records at all.
-	reportStatus := kitex.UseCallback(func() {
-		term := getTerm()
-		if term == nil {
-			return
-		}
-		cur := current.Current
-		setProgressBar(progressBarState(cur.state), 0)
-		term.SetProgramStatus(&terminal.ProgramStatus{
-			State:   programState(cur.state),
-			App:     terminalAppName,
-			Kind:    cur.kind,
-			Title:   cur.title,
-			Message: cur.message,
-		})
-	}, display, titleText, messageText, kind)
-
-	kitex.UseEffect(func() {
-		reportStatus()
-	}, display, titleText, messageText, kind, reportStatus)
-
-	// Terminals that answer the capability probe confirm Program Status
-	// support at runtime; re-report once so the first real record lands after
-	// the engine has enabled the capability.
-	doc := kitex.UseDocument()
-	kitex.UseEffectCleanup(func() func() {
-		d := doc()
-		if d == nil {
-			return nil
-		}
-		sub := d.AddEventListener(event.EventProgramStatusSupport, func(event.Event) {
-			kitex.PostMacro(reportStatus)
-		})
-
-		return sub.Cancel
-	}, reportStatus)
-
-	// A failed turn or a finished one settles back to idle immediately, so
-	// hold the transient state briefly before clearing it. A turn that ends
-	// without an error projects as done — the point of the Program Status
-	// done state is that attention was requested, the user answered, and the
-	// work finished — while a session that never streamed stays idle.
-	// TurnFailed stays set until the next turn starts, so the failure is
-	// caught on its rising edge rather than as a level.
-	wasBusy := kitex.UseRef(false)
-	prevFailed := kitex.UseRef(false)
-	kitex.UseEffect(func() {
-		failed := stream.TurnFailed
-		switch {
-		case failed && !prevFailed.Current:
-			setHeld(stateError)
-		case live == stateIdle && wasBusy.Current:
-			setHeld(stateDone)
-		case live != stateIdle:
-			setHeld(stateIdle)
-		}
-		prevFailed.Current = failed
-		wasBusy.Current = live == stateWorking || live == stateBlocked || stream.Streaming
-	}, live, stream.TurnFailed)
-	kitex.UseTimeout(func() {
-		if isHeldState(held()) {
-			setHeld(stateIdle)
-		}
-	}, statusHold, held())
-
-	// Clear everything when the engine stops so the user's shell tab does not
-	// keep a stale TaskSmith status. OnClose also fires immediately if the
-	// engine has already stopped, and the writes are idempotent.
-	kitex.UseEffectCleanup(func() func() {
-		term := getTerm()
-		if term == nil {
-			return nil
-		}
-		term.OnClose(func() {
-			term.SetTitle("")
-			term.SetProgressBar(terminal.ProgressBarHide, 0)
-			term.SetProgramStatus(nil)
-		})
-
-		return nil
-	})
-
-	return nil
-})

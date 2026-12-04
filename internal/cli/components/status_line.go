@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -17,21 +17,21 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-type statusLineStyles struct {
-	row         style.Style
-	full        style.Style
-	end         style.Style
-	column      style.Style
-	separator   style.Style
-	secondary   style.Style
-	warning     style.Style
-	failure     style.Style
-	restricted  style.Style
-	defaultMode style.Style
-	modes       map[api.PermissionMode]style.Style
+type StatusLineStyles struct {
+	Row         style.Style
+	Full        style.Style
+	End         style.Style
+	Column      style.Style
+	Separator   style.Style
+	Secondary   style.Style
+	Warning     style.Style
+	Failure     style.Style
+	Restricted  style.Style
+	DefaultMode style.Style
+	Modes       map[api.PermissionMode]style.Style
 }
 
-func newStatusLineStyles(s *theme.Scheme) *statusLineStyles {
+func NewStatusLineStyles(s *theme.Scheme) *StatusLineStyles {
 	c := styles.NewCommon(s)
 	row := c.Row.Display(style.DisplayFlex)
 	wide := row.Width(style.Percent(100))
@@ -39,20 +39,20 @@ func newStatusLineStyles(s *theme.Scheme) *statusLineStyles {
 	normal := pre.Bold(false)
 	bold := pre.Bold(true)
 
-	return &statusLineStyles{
-		row:  row,
-		full: wide.JustifyContent(style.JustifyBetween),
-		end:  wide.JustifyContent(style.JustifyEnd),
-		column: c.Column.
+	return &StatusLineStyles{
+		Row:  row,
+		Full: wide.JustifyContent(style.JustifyBetween),
+		End:  wide.JustifyContent(style.JustifyEnd),
+		Column: c.Column.
 			Display(style.DisplayFlex).
 			Width(style.Percent(100)),
-		separator:   pre,
-		secondary:   normal.Foreground(s.Color.Text.Secondary),
-		warning:     normal.Foreground(s.Color.Text.Warning),
-		failure:     normal.Foreground(s.Color.Text.Error),
-		restricted:  bold.Foreground(s.Color.Text.Warning),
-		defaultMode: bold.Foreground(s.Color.Mode.Default),
-		modes: map[api.PermissionMode]style.Style{
+		Separator:   pre,
+		Secondary:   normal.Foreground(s.Color.Text.Secondary),
+		Warning:     normal.Foreground(s.Color.Text.Warning),
+		Failure:     normal.Foreground(s.Color.Text.Error),
+		Restricted:  bold.Foreground(s.Color.Text.Warning),
+		DefaultMode: bold.Foreground(s.Color.Mode.Default),
+		Modes: map[api.PermissionMode]style.Style{
 			api.ModeAcceptEdits: bold.Foreground(s.Color.Mode.AcceptEdits),
 			api.ModePlan:        bold.Foreground(s.Color.Mode.Plan),
 			api.ModeAsk:         bold.Foreground(s.Color.Mode.Ask),
@@ -61,13 +61,108 @@ func newStatusLineStyles(s *theme.Scheme) *statusLineStyles {
 	}
 }
 
-func (s *statusLineStyles) mode(mode api.PermissionMode) style.Style {
-	if tone, ok := s.modes[mode]; ok {
+func (s *StatusLineStyles) mode(mode api.PermissionMode) style.Style {
+	if tone, ok := s.Modes[mode]; ok {
 		return tone
 	}
 
-	return s.defaultMode
+	return s.DefaultMode
 }
+
+var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
+	st := controller.Use()
+	sheet := styles.Use(NewStatusLineStyles)
+	width := kx.UseViewportSize().Width
+	cfg := state.UseStatusLine()
+	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
+	hint := state.UseApp(func(s state.AppState) string { return s.Hint })
+	hasSlot := state.UseHasActiveSlot()
+	mode := state.UseMode()
+	ctx := state.UseContext()
+	usage := state.UseUsageTotals()
+	quota := state.UseQuota()
+	billed := state.UseSession(func(s state.SessionState) bool { return s.ModelQuotaBilled })
+	quotaNow := useQuotaClock()
+	ready := state.UseSession(func(s state.SessionState) bool { return s.Ready })
+	model := state.UseSession(state.SessionState.ModelLabels)
+	effort := state.UseSession(func(s state.SessionState) string { return s.Thinking })
+	warningCount := len(state.UseWarnings())
+
+	switch {
+	case ctrlCPending:
+		hint = state.CtrlCHint
+	case hasSlot:
+		hint = ""
+	}
+	secondary := sheet.Secondary
+	fields := map[state.StatusLineSegmentID]statusField{
+		state.StatusLineHint:     {full: hint, tone: secondary},
+		state.StatusLineCost:     statusCost(usage, quota, billed, quotaNow, sheet),
+		state.StatusLineWarnings: statusWarningCount(warningCount, sheet),
+	}
+
+	if mode != "" {
+		text := "[" + strings.ReplaceAll(string(mode), "_", " ") + "]"
+
+		short := text
+		if mode == api.ModeAcceptEdits {
+			short = "[edits]"
+		}
+		fields[state.StatusLineMode] = statusField{
+			full:    text,
+			compact: short,
+			tone:    sheet.mode(mode),
+		}
+	}
+
+	if ready {
+		fields[state.StatusLineContext] = statusContext(ctx, sheet)
+		fields[state.StatusLineModel] = statusField{full: model.Full, compact: model.Compact, tone: secondary}
+
+		effort = strings.Join(strings.Fields(effort), " ")
+		if effort == "" || effort == state.ThinkingProviderDefault {
+			effort = "default effort"
+		}
+		fields[state.StatusLineEffort] = statusField{full: effort, tone: secondary}
+	}
+
+	if usage.Calls > 0 {
+		text := fmt.Sprintf("↑%s ↓%s", format.Tokens(int(usage.InputTokens)), format.Tokens(int(usage.OutputTokens)))
+		fields[state.StatusLineTokens] = statusField{full: "Tokens " + text, compact: text, tone: secondary}
+	}
+
+	rows := make([]kx.Node, 0, len(cfg.Rows))
+
+	restricted := state.UseWorkspace(func(s state.WorkspaceState) bool { return s.IsRestricted })
+	for i, row := range cfg.Rows {
+		if i == 0 && restricted {
+			const badge state.StatusLineSegmentID = "restricted"
+
+			label := "⚠ restricted (/setup)"
+			if width > 0 && width < 32 {
+				label = ansi.Truncate("⚠ restricted", width, "")
+			}
+
+			fields[badge] = statusField{full: label, tone: sheet.Restricted}
+			if width > 0 && width <= ansi.StringWidth(label)+2 {
+				row = nil
+			}
+			row = append([]state.StatusLineSegmentID{badge}, row...)
+		}
+
+		if node := renderStatusRow(st, sheet, width, i, cfg.Compact, row, fields, !hasSlot); node != nil {
+			rows = append(rows, node)
+		}
+	}
+
+	if len(rows) == 0 {
+		return nil
+	}
+
+	return kx.Box.Style(
+		sheet.Column,
+		rows...)
+})
 
 type statusField struct {
 	full    string
@@ -81,8 +176,8 @@ type statusPart struct {
 	text string
 }
 
-func statusContext(ctx api.ContextState, sheet *statusLineStyles) statusField {
-	col := sheet.secondary
+func statusContext(ctx api.ContextState, sheet *StatusLineStyles) statusField {
+	col := sheet.Secondary
 
 	if ctx.MaxTokens == 0 {
 		return statusField{}
@@ -91,9 +186,9 @@ func statusContext(ctx api.ContextState, sheet *statusLineStyles) statusField {
 	if ctx.TriggerTokens > 0 {
 		switch {
 		case ctx.UsedTokens >= ctx.TriggerTokens:
-			col = sheet.failure
+			col = sheet.Failure
 		case ctx.UsedTokens >= (ctx.TriggerTokens*3)/4:
-			col = sheet.warning
+			col = sheet.Warning
 		}
 	}
 	pct := fmt.Sprintf("%d%%", min(int(float64(ctx.UsedTokens)/float64(ctx.MaxTokens)*100), 100))
@@ -110,9 +205,9 @@ func statusCost(
 	quota state.QuotaSnapshot,
 	billed bool,
 	now time.Time,
-	sheet *statusLineStyles,
+	sheet *StatusLineStyles,
 ) statusField {
-	col := sheet.secondary
+	col := sheet.Secondary
 
 	if !billed {
 		if usage.Calls == 0 {
@@ -133,9 +228,9 @@ func statusCost(
 
 	switch {
 	case quota.RemainingPct <= 0:
-		col = sheet.failure
+		col = sheet.Failure
 	case quota.RemainingPct < 20:
-		col = sheet.warning
+		col = sheet.Warning
 	}
 	pct := fmt.Sprintf("%d%%", quota.RemainingPct)
 
@@ -147,7 +242,7 @@ func statusCost(
 	return statusField{full: full, compact: pct, tone: col}
 }
 
-func statusWarningCount(count int, sheet *statusLineStyles) statusField {
+func statusWarningCount(count int, sheet *StatusLineStyles) statusField {
 	if count == 0 {
 		return statusField{}
 	}
@@ -158,7 +253,7 @@ func statusWarningCount(count int, sheet *statusLineStyles) statusField {
 		label = " warning"
 	}
 
-	return statusField{full: short + label, compact: short, tone: sheet.warning}
+	return statusField{full: short + label, compact: short, tone: sheet.Warning}
 }
 
 func planStatusRow(
@@ -284,13 +379,13 @@ func planStatusRow(
 
 func renderStatusRow(
 	st *controller.Controller,
-	sheet *statusLineStyles,
+	sheet *StatusLineStyles,
 	width, index int,
 	compact bool,
 	row []state.StatusLineSegmentID,
 	fields map[state.StatusLineSegmentID]statusField,
 	canOpenWarnings bool,
-) kitex.Node {
+) kx.Node {
 	rightSeparator := ""
 	if index > 0 {
 		rightSeparator = " · "
@@ -311,128 +406,33 @@ func renderStatusRow(
 		rightGap = 0
 	}
 
-	children := make([]kitex.Node, 0, len(parts))
+	children := make([]kx.Node, 0, len(parts))
 	for i, part := range parts {
 		if i > rightFrom && rightSeparator != "" {
-			children = append(children, kitex.Span.Style(
-				sheet.separator, kitex.Text(rightSeparator)))
+			children = append(children, kx.Span.Style(
+				sheet.Separator, kx.Text(rightSeparator)))
 		}
 
-		props := kitex.SpanProps{
+		props := kx.SpanProps{
 			Style: part.tone,
 		}
 		if part.id == state.StatusLineWarnings && canOpenWarnings {
 			props.OnClick = func(*event.MouseEvent) { OpenWarnings(st) }
 		}
-		children = append(children, kitex.Span(props, kitex.Text(part.text)))
+		children = append(children, kx.Span(props, kx.Text(part.text)))
 	}
 
-	fullWidth := sheet.full.Gap(gap)
+	fullWidth := sheet.Full.Gap(gap)
 	if rightFrom == 0 {
-		return kitex.Box.Style(
-			sheet.end.Gap(rightGap),
+		return kx.Box.Style(
+			sheet.End.Gap(rightGap),
 			children...)
 	}
 
 	if len(children) == 1 {
-		return kitex.Box.Style(fullWidth, children[0])
+		return kx.Box.Style(fullWidth, children[0])
 	}
-	right := kitex.Box.Style(sheet.row.Gap(rightGap), children[rightFrom:]...)
+	right := kx.Box.Style(sheet.Row.Gap(rightGap), children[rightFrom:]...)
 
-	return kitex.Box.Style(fullWidth, children[0], right)
+	return kx.Box.Style(fullWidth, children[0], right)
 }
-
-var DefaultStatusLine = kitex.FC("DefaultStatusLine", func(_ kitex.NoProps) kitex.Node {
-	st := controller.Use()
-	sheet := styles.Use(newStatusLineStyles)
-	width := kitex.UseViewportSize().Width
-	cfg := state.UseStatusLine()
-	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
-	hint := state.UseApp(func(s state.AppState) string { return s.Hint })
-	hasSlot := state.UseHasActiveSlot()
-	mode := state.UseMode()
-	ctx := state.UseContext()
-	usage := state.UseUsageTotals()
-	quota := state.UseQuota()
-	billed := state.UseSession(func(s state.SessionState) bool { return s.ModelQuotaBilled })
-	quotaNow := useQuotaClock()
-	ready := state.UseSession(func(s state.SessionState) bool { return s.Ready })
-	model := state.UseSession(state.SessionState.ModelLabels)
-	effort := state.UseSession(func(s state.SessionState) string { return s.Thinking })
-	warningCount := len(state.UseWarnings())
-
-	switch {
-	case ctrlCPending:
-		hint = state.CtrlCHint
-	case hasSlot:
-		hint = ""
-	}
-	secondary := sheet.secondary
-	fields := map[state.StatusLineSegmentID]statusField{
-		state.StatusLineHint:     {full: hint, tone: secondary},
-		state.StatusLineCost:     statusCost(usage, quota, billed, quotaNow, sheet),
-		state.StatusLineWarnings: statusWarningCount(warningCount, sheet),
-	}
-
-	if mode != "" {
-		text := "[" + strings.ReplaceAll(string(mode), "_", " ") + "]"
-
-		short := text
-		if mode == api.ModeAcceptEdits {
-			short = "[edits]"
-		}
-		fields[state.StatusLineMode] = statusField{
-			full:    text,
-			compact: short,
-			tone:    sheet.mode(mode),
-		}
-	}
-
-	if ready {
-		fields[state.StatusLineContext] = statusContext(ctx, sheet)
-		fields[state.StatusLineModel] = statusField{full: model.Full, compact: model.Compact, tone: secondary}
-
-		effort = strings.Join(strings.Fields(effort), " ")
-		if effort == "" || effort == state.ThinkingProviderDefault {
-			effort = "default effort"
-		}
-		fields[state.StatusLineEffort] = statusField{full: effort, tone: secondary}
-	}
-
-	if usage.Calls > 0 {
-		text := fmt.Sprintf("↑%s ↓%s", format.Tokens(int(usage.InputTokens)), format.Tokens(int(usage.OutputTokens)))
-		fields[state.StatusLineTokens] = statusField{full: "Tokens " + text, compact: text, tone: secondary}
-	}
-
-	rows := make([]kitex.Node, 0, len(cfg.Rows))
-
-	restricted := state.UseWorkspace(func(s state.WorkspaceState) bool { return s.IsRestricted })
-	for i, row := range cfg.Rows {
-		if i == 0 && restricted {
-			const badge state.StatusLineSegmentID = "restricted"
-
-			label := "⚠ restricted (/setup)"
-			if width > 0 && width < 32 {
-				label = ansi.Truncate("⚠ restricted", width, "")
-			}
-
-			fields[badge] = statusField{full: label, tone: sheet.restricted}
-			if width > 0 && width <= ansi.StringWidth(label)+2 {
-				row = nil
-			}
-			row = append([]state.StatusLineSegmentID{badge}, row...)
-		}
-
-		if node := renderStatusRow(st, sheet, width, i, cfg.Compact, row, fields, !hasSlot); node != nil {
-			rows = append(rows, node)
-		}
-	}
-
-	if len(rows) == 0 {
-		return nil
-	}
-
-	return kitex.Box.Style(
-		sheet.column,
-		rows...)
-})

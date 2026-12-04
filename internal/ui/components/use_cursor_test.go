@@ -1,14 +1,15 @@
-package components
+package components_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 func TestClampCursor(t *testing.T) {
@@ -25,7 +26,7 @@ func TestClampCursor(t *testing.T) {
 		{99, 3, 2},
 	}
 	for _, tt := range tests {
-		if got := ClampCursor(tt.cur, tt.count); got != tt.want {
+		if got := components.ClampCursor(tt.cur, tt.count); got != tt.want {
 			t.Errorf("ClampCursor(%d, %d) = %d, want %d", tt.cur, tt.count, got, tt.want)
 		}
 	}
@@ -114,7 +115,7 @@ func TestStepCursor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			next, handled := StepCursor(tt.cur, tt.count, *event.NewKeyEvent(event.EventKeyPress, tt.k))
+			next, handled := components.StepCursor(tt.cur, tt.count, *event.NewKeyEvent(event.EventKeyPress, tt.k))
 			if next != tt.wantNext || handled != tt.wantHandled {
 				t.Errorf("StepCursor(%d, %d, %+v) = (%d, %v), want (%d, %v)",
 					tt.cur, tt.count, tt.k, next, handled, tt.wantNext, tt.wantHandled)
@@ -124,12 +125,12 @@ func TestStepCursor(t *testing.T) {
 }
 
 func TestUseCursorComponentInteraction(t *testing.T) {
-	type harnessProps struct {
-		count   int
-		initial int
+	type CursorHarnessProps struct {
+		Count   int
+		Initial int
 	}
-	harness := kitex.FC("CursorHarness", func(props harnessProps) kitex.Node {
-		cursor := UseCursor(props.count, props.initial)
+	CursorHarness := kx.FC("CursorHarness", func(props CursorHarnessProps) kx.Node {
+		cursor := components.UseCursor(props.Count, props.Initial)
 		trail.UseInput(func(_ string, k event.KeyEvent) {
 			if cursor.HandleKey(k) {
 				return
@@ -143,12 +144,12 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 			}
 		})
 
-		return kitex.Textf("index=%d", cursor.Index)
+		return kx.Textf("index=%d", cursor.Index)
 	})
 
 	env := testutils.NewEnv(t, 40, 8)
 
-	out := env.Render(harness.Props(harnessProps{count: 4, initial: 1}))
+	out := env.Render(CursorHarness.Props(CursorHarnessProps{Count: 4, Initial: 1}))
 	if !strings.Contains(out, "index=1") {
 		t.Fatalf("expected initial index=1, got:\n%s", out)
 	}
@@ -169,7 +170,7 @@ func TestUseCursorComponentInteraction(t *testing.T) {
 	}
 
 	// Shrinking count clamps rendered index without crashing.
-	out = env.Render(harness.Props(harnessProps{count: 2, initial: 1}))
+	out = env.Render(CursorHarness.Props(CursorHarnessProps{Count: 2, Initial: 1}))
 	if !strings.Contains(out, "index=1") {
 		t.Fatalf("expected clamped index=1 when count shrinks to 2, got:\n%s", out)
 	}

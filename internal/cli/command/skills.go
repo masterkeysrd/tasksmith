@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -39,11 +39,214 @@ func (r *Registry) handleSkills(args []string) error {
 	}
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: SkillsBrowser,
+		Data: slotView(SkillsBrowser),
 	}))
 
 	return nil
 }
+
+type ResourceInspectorProps struct {
+	Title, Scope, Tokens, Description string
+	Instructions, EmptyText           string
+	BackLabel, ActionLabel            string
+	Metadata                          []uicomponents.KVItem
+	OnClose, OnAction                 func()
+}
+
+type SkillMarkdownViewerProps struct {
+	SlotID  string
+	Skill   api.Skill
+	OnClose func()
+}
+
+type ResourceListProps struct {
+	SlotID, Title, InspectLabel string
+	Options                     []uicomponents.Option
+	Columns                     []uicomponents.Column
+	Reload                      resourceReload
+	OnReload                    func()
+	Detail                      func(string) flight.Route
+}
+
+type SkillDetailProps struct{ SlotID, Name string }
+
+// SkillsBrowser renders an interactive skills list and markdown inspector inside <Slot />.
+var SkillsBrowser = kx.FC("SkillsBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	st := controller.Use()
+	records := state.UseWorkspace(state.WorkspaceState.SelectSkills)
+	reload, onReload := useWorkspaceReload("skills", nil)
+	c := st.Client()
+	kx.UseAsyncEffect(func(ctx context.Context) {
+		if records != nil || c == nil {
+			return
+		}
+
+		items, err := c.ListSkills(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil {
+			st.AppendCommandOutput("/skills", "Failed to load workspace skills: "+err.Error())
+			return
+		}
+		st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, items))
+	}, st, records == nil, c == nil)
+
+	return flight.Stack(flight.StackProps{
+		InitialRoute: skillsListRoute{},
+		RenderRoute: func(route flight.Route) kx.Node {
+			if detail, ok := route.(skillDetailRoute); ok {
+				return SkillDetail.Props(SkillDetailProps{SlotID: slotID, Name: detail.Name})
+			}
+
+			return ResourceList.Props(ResourceListProps{
+				SlotID:       slotID,
+				Title:        "Skills",
+				InspectLabel: "Inspect runbook",
+				Options:      skillOptions(records),
+				Columns: []uicomponents.Column{
+					{Width: 30},
+					{Width: 10},
+					{Width: 8, Align: style.TextAlignRight},
+					{},
+				},
+				Reload:   reload,
+				OnReload: onReload,
+				Detail:   func(name string) flight.Route { return skillDetailRoute{Name: name} },
+			})
+		},
+	})
+})
+
+var ResourceList = kx.FC("ResourceList", func(p ResourceListProps) kx.Node {
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	sheet := styles.UseCommon()
+	kind := strings.ToLower(p.Title)
+	notice := p.Reload.message(kind, len(p.Options))
+	title := fmt.Sprintf("%s (%d available)", p.Title, len(p.Options))
+	closeSlot := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, p.SlotID)) }
+
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: p.OnReload},
+		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeSlot},
+	}, len(p.Options) == 0)
+	if len(p.Options) == 0 {
+		return uicomponents.Panel.Props(uicomponents.PanelProps{
+			Title: title, Notice: notice, Error: p.Reload.failure, Bindings: bindings,
+		}, kx.Span.Style(sheet.Secondary, kx.Text("  No "+kind+" configured in workspace.")))
+	}
+
+	if message := cmp.Or(p.Reload.failure, notice); message != "" {
+		title += " — " + message
+	}
+	inspect := func(opt uicomponents.Option) { nav.Push(p.Detail(opt.Value)) }
+	picker := components.NewPicker(title, p.Options, inspect)
+	picker.Filterable = false
+	picker.Columns = p.Columns
+	picker.Bindings = []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "enter/i", Label: p.InspectLabel},
+		{Key: "r", Label: "Reload workspace"},
+		{Key: "esc", Label: "Close"},
+	}
+	picker.Keys = map[string]func(uicomponents.Option){
+		"r": func(uicomponents.Option) { p.OnReload() },
+		"i": inspect,
+	}
+	picker.OnCancel = func() {
+		closeSlot()
+		st.AppendCommandOutput("/"+kind, "Exited /"+kind+" command")
+	}
+
+	return components.Picker.Props(picker)
+})
+
+var SkillDetail = kx.FC("SkillDetail", func(p SkillDetailProps) kx.Node {
+	nav := flight.UseNavigation()
+
+	for _, sk := range state.UseWorkspace(state.WorkspaceState.SelectSkills) {
+		if sk.Name == p.Name {
+			return SkillMarkdownViewer.Props(SkillMarkdownViewerProps{SlotID: p.SlotID, Skill: sk, OnClose: nav.Pop})
+		}
+	}
+
+	return MissingResource.Props("Skill")
+})
+
+var SkillMarkdownViewer = kx.FC("SkillMarkdownViewer", func(props SkillMarkdownViewerProps) kx.Node {
+	st := controller.Use()
+	sk := props.Skill
+
+	return ResourceInspector.Props(ResourceInspectorProps{
+		Title:       "Skill: " + sk.Name,
+		Scope:       SkillScope(sk),
+		Tokens:      resourceTokens(sk.Tokens, sk.Instructions),
+		Description: sk.Description,
+		Metadata: []uicomponents.KVItem{
+			{Label: "When to use", Value: sk.UseWhen, OmitEmpty: true},
+			{Label: "Usage", Value: sk.ArgumentHint, OmitEmpty: true},
+		},
+		Instructions: sk.Instructions,
+		EmptyText:    "(no markdown runbook or instructions defined for this skill)",
+		BackLabel:    "Return to skills",
+		ActionLabel:  "Invoke skill",
+		OnClose:      props.OnClose,
+		OnAction: func() {
+			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+			st.Send("/" + sk.Name)
+		},
+	})
+})
+
+var ResourceInspector = kx.FC("ResourceInspector", func(p ResourceInspectorProps) kx.Node {
+	st := styles.UseCommon()
+
+	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
+		OuterStyle: &st.Panel,
+		Header: []kx.Node{
+			kx.Span.Style(st.Title, kx.Text(p.Title+"  ")),
+			uicomponents.Badge.Props(uicomponents.BadgeProps{
+				Label: "[" + p.Scope + "]",
+				Tone:  uicomponents.ToneAccent,
+			}),
+			kx.Span.Style(st.Secondary, kx.Text("  (est. "+p.Tokens+" tok)")),
+		},
+		HeaderMarginBottom: 1,
+		Meta: []kx.Node{
+			kx.If(p.Description != "", func() kx.Node {
+				return kx.Span.Style(st.Secondary, kx.Text(p.Description))
+			}),
+			uicomponents.KVList.Props(uicomponents.KVListProps{Items: p.Metadata}),
+		},
+		Markdown:  p.Instructions,
+		EmptyText: p.EmptyText,
+		OnClose:   p.OnClose,
+		Actions:   []uicomponents.ScrollViewerAction{{Keys: []string{"enter"}, Handler: p.OnAction}},
+		Bindings: []uicomponents.KeyBinding{
+			{Key: "↑/↓ or j/k", Label: "Scroll"},
+			{Key: "pgup/pgdn", Label: "Page"},
+			{Key: "esc", Label: p.BackLabel},
+			{Key: "enter", Label: p.ActionLabel},
+		},
+	})
+})
+
+var ResourceDescription = kx.FC("ResourceDescription", func(text string) kx.Node {
+	common := styles.UseCommon()
+	return kx.Span.Style(common.Muted, kx.Text(text))
+})
+
+var MissingResource = kx.FC("MissingResource", func(kind string) kx.Node {
+	nav := flight.UseNavigation()
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"esc", "escape"}, Label: "Return to " + strings.ToLower(kind) + "s", OnPress: nav.Pop},
+	}, true)
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{Notice: kind + " no longer available.", Bindings: bindings})
+})
 
 // SkillScope returns the canonical scope string for a skill:
 // [Workspace], [Project], [User], or [Builtin] (System and Builtin are treated as Builtin).
@@ -85,75 +288,6 @@ func resourceTokens(tokens int, instructions string) string {
 	return format.Tokens(tokens)
 }
 
-type resourceInspectorProps struct {
-	title, scope, tokens, description string
-	instructions, emptyText           string
-	backLabel, actionLabel            string
-	metadata                          []uicomponents.KVItem
-	onClose, onAction                 func()
-}
-
-var resourceInspector = kitex.FC("ResourceInspector", func(p resourceInspectorProps) kitex.Node {
-	st := styles.UseCommon()
-
-	return uicomponents.ScrollViewer(uicomponents.ScrollViewerProps{
-		OuterStyle: &st.Panel,
-		Header: []kitex.Node{
-			kitex.Span.Style(st.Title, kitex.Text(p.title+"  ")),
-			uicomponents.Badge(uicomponents.BadgeProps{Label: "[" + p.scope + "]", Tone: uicomponents.ToneAccent}),
-			kitex.Span.Style(st.Secondary, kitex.Text("  (est. "+p.tokens+" tok)")),
-		},
-		HeaderMarginBottom: 1,
-		Meta: []kitex.Node{
-			kitex.If(p.description != "", func() kitex.Node {
-				return kitex.Span.Style(st.Secondary, kitex.Text(p.description))
-			}),
-			uicomponents.KVList(uicomponents.KVListProps{Items: p.metadata}),
-		},
-		Markdown:  p.instructions,
-		EmptyText: p.emptyText,
-		OnClose:   p.onClose,
-		Actions:   []uicomponents.ScrollViewerAction{{Keys: []string{"enter"}, Handler: p.onAction}},
-		Bindings: []uicomponents.KeyBinding{
-			{Key: "↑/↓ or j/k", Label: "Scroll"},
-			{Key: "pgup/pgdn", Label: "Page"},
-			{Key: "esc", Label: p.backLabel},
-			{Key: "enter", Label: p.actionLabel},
-		},
-	})
-})
-
-type skillMarkdownProps struct {
-	slotID  string
-	skill   api.Skill
-	onClose func()
-}
-
-var skillMarkdownViewer = kitex.FC("SkillMarkdownViewer", func(props skillMarkdownProps) kitex.Node {
-	st := controller.Use()
-	sk := props.skill
-
-	return resourceInspector.Props(resourceInspectorProps{
-		title:       "Skill: " + sk.Name,
-		scope:       SkillScope(sk),
-		tokens:      resourceTokens(sk.Tokens, sk.Instructions),
-		description: sk.Description,
-		metadata: []uicomponents.KVItem{
-			{Label: "When to use", Value: sk.UseWhen, OmitEmpty: true},
-			{Label: "Usage", Value: sk.ArgumentHint, OmitEmpty: true},
-		},
-		instructions: sk.Instructions,
-		emptyText:    "(no markdown runbook or instructions defined for this skill)",
-		backLabel:    "Return to skills",
-		actionLabel:  "Invoke skill",
-		onClose:      props.onClose,
-		onAction: func() {
-			st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-			st.Send("/" + sk.Name)
-		},
-	})
-})
-
 type resourceReload struct {
 	notice, failure string
 	reloaded        bool
@@ -168,7 +302,7 @@ func (r resourceReload) message(kind string, count int) string {
 }
 
 func useWorkspaceReload(kind string, refetch func()) (resourceReload, func()) {
-	status, setStatus := kitex.UseState(resourceReload{})
+	status, setStatus := kx.UseState(resourceReload{})
 	mutation := queries.UseReloadWorkspace(func() {
 		if refetch != nil {
 			refetch()
@@ -185,90 +319,9 @@ func useWorkspaceReload(kind string, refetch func()) (resourceReload, func()) {
 	return status(), func() { mutation.Mutate(struct{}{}) }
 }
 
-type resourceListProps struct {
-	slotID, title, inspectLabel string
-	options                     []uicomponents.Option
-	columns                     []uicomponents.Column
-	reload                      resourceReload
-	onReload                    func()
-	detail                      func(string) flight.Route
-}
-
-var resourceList = kitex.FC("ResourceList", func(p resourceListProps) kitex.Node {
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	sheet := styles.UseCommon()
-	kind := strings.ToLower(p.title)
-	notice := p.reload.message(kind, len(p.options))
-	title := fmt.Sprintf("%s (%d available)", p.title, len(p.options))
-	closeSlot := func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, p.slotID)) }
-
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"r"}, Label: "Reload workspace", OnPress: p.onReload},
-		{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: closeSlot},
-	}, len(p.options) == 0)
-	if len(p.options) == 0 {
-		return uicomponents.Panel(uicomponents.PanelProps{
-			Title: title, Notice: notice, Error: p.reload.failure, Bindings: bindings,
-		}, kitex.Span.Style(sheet.Secondary, kitex.Text("  No "+kind+" configured in workspace.")))
-	}
-
-	if message := cmp.Or(p.reload.failure, notice); message != "" {
-		title += " — " + message
-	}
-	inspect := func(opt uicomponents.Option) { nav.Push(p.detail(opt.Value)) }
-	picker := components.NewPicker(title, p.options, inspect)
-	picker.Filterable = false
-	picker.Columns = p.columns
-	picker.Bindings = []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter/i", Label: p.inspectLabel},
-		{Key: "r", Label: "Reload workspace"},
-		{Key: "esc", Label: "Close"},
-	}
-	picker.Keys = map[string]func(uicomponents.Option){
-		"r": func(uicomponents.Option) { p.onReload() },
-		"i": inspect,
-	}
-	picker.OnCancel = func() {
-		closeSlot()
-		st.AppendCommandOutput("/"+kind, "Exited /"+kind+" command")
-	}
-
-	return components.Picker(picker)
-})
-
-var resourceDescription = kitex.FC("ResourceDescription", func(text string) kitex.Node {
-	common := styles.UseCommon()
-	return kitex.Span.Style(common.Muted, kitex.Text(text))
-})
-
-var missingResource = kitex.FC("MissingResource", func(kind string) kitex.Node {
-	nav := flight.UseNavigation()
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Return to " + strings.ToLower(kind) + "s", OnPress: nav.Pop},
-	}, true)
-
-	return uicomponents.Panel(uicomponents.PanelProps{Notice: kind + " no longer available.", Bindings: bindings})
-})
-
 type skillsListRoute struct{}
 
 type skillDetailRoute struct{ Name string }
-
-type resourceDetailProps struct{ slotID, name string }
-
-var skillDetail = kitex.FC("SkillDetail", func(p resourceDetailProps) kitex.Node {
-	nav := flight.UseNavigation()
-
-	for _, sk := range state.UseWorkspace(state.WorkspaceState.SelectSkills) {
-		if sk.Name == p.name {
-			return skillMarkdownViewer.Props(skillMarkdownProps{slotID: p.slotID, skill: sk, onClose: nav.Pop})
-		}
-	}
-
-	return missingResource.Props("Skill")
-})
 
 func skillOptions(records []api.Skill) []uicomponents.Option {
 	if records == nil {
@@ -281,62 +334,9 @@ func skillOptions(records []api.Skill) []uicomponents.Option {
 		options = append(options, uicomponents.Option{
 			Value: sk.Name, Label: sk.Name, Description: desc,
 			Cells:     []string{sk.Name, "[" + SkillScope(sk) + "]", resourceTokens(sk.Tokens, sk.Instructions), desc},
-			CellNodes: []kitex.Node{nil, nil, nil, resourceDescription.Props(desc)},
+			CellNodes: []kx.Node{nil, nil, nil, ResourceDescription.Props(desc)},
 		})
 	}
 
 	return options
 }
-
-// SkillsBrowser renders an interactive skills list and markdown inspector inside <Slot />.
-func SkillsBrowser(slotID string) kitex.Node {
-	return skillsBrowserFC.Props(slotID)
-}
-
-var skillsBrowserFC = kitex.FC("SkillsBrowser", func(slotID string) kitex.Node {
-	st := controller.Use()
-	records := state.UseWorkspace(state.WorkspaceState.SelectSkills)
-	reload, onReload := useWorkspaceReload("skills", nil)
-	c := st.Client()
-	kitex.UseAsyncEffect(func(ctx context.Context) {
-		if records != nil || c == nil {
-			return
-		}
-
-		items, err := c.ListSkills(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			st.AppendCommandOutput("/skills", "Failed to load workspace skills: "+err.Error())
-			return
-		}
-		st.Workspace.Update(kites.Bind((*state.WorkspaceState).SetSkills, items))
-	}, st, records == nil, c == nil)
-
-	return flight.Stack(flight.StackProps{
-		InitialRoute: skillsListRoute{},
-		RenderRoute: func(route flight.Route) kitex.Node {
-			if detail, ok := route.(skillDetailRoute); ok {
-				return skillDetail.Props(resourceDetailProps{slotID: slotID, name: detail.Name})
-			}
-
-			return resourceList.Props(resourceListProps{
-				slotID:       slotID,
-				title:        "Skills",
-				inspectLabel: "Inspect runbook",
-				options:      skillOptions(records),
-				columns: []uicomponents.Column{
-					{Width: 30},
-					{Width: 10},
-					{Width: 8, Align: style.TextAlignRight},
-					{},
-				},
-				reload:   reload,
-				onReload: onReload,
-				detail:   func(name string) flight.Route { return skillDetailRoute{Name: name} },
-			})
-		},
-	})
-})

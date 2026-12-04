@@ -6,7 +6,7 @@ import (
 
 	"github.com/dustin/go-humanize"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -60,18 +60,15 @@ func (r *Registry) handleSessions(args []string) error {
 
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: SessionBrowser,
+		Data: slotView(SessionBrowser),
 	}))
 
 	return nil
 }
 
 // SessionBrowser renders an interactive session browser with rename (f2), fork (f3), and delete (f4).
-func SessionBrowser(slotID string) kitex.Node {
-	return sessionBrowserFC.Props(slotID)
-}
-
-var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node {
+var SessionBrowser = kx.FC("SessionBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
 	st := controller.Use()
 	c := st.Client()
 
@@ -79,7 +76,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 	renameMutation := queries.UseRenameSession()
 	deleteMutation := queries.UseDeleteSession()
 
-	kitex.UseEffect(func() {
+	kx.UseEffect(func() {
 		if c == nil {
 			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("Client unavailable.")
@@ -105,7 +102,7 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 	}
 
 	if result.IsLoading {
-		return loadingHint.Props("Loading sessions...")
+		return LoadingHint.Props("Loading sessions...")
 	}
 
 	if result.IsError || len(result.Data) == 0 {
@@ -189,5 +186,5 @@ var sessionBrowserFC = kitex.FC("SessionBrowser", func(slotID string) kitex.Node
 		},
 	}
 
-	return components.Picker(pickerProps)
+	return components.Picker.Props(pickerProps)
 })

@@ -9,7 +9,7 @@ import (
 
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
 	"github.com/masterkeysrd/kite/key"
@@ -26,31 +26,63 @@ import (
 // CtrlCTimeout is the duration before the Ctrl+C confirmation resets.
 const CtrlCTimeout = 2 * time.Second
 
-func isCtrlC(k event.KeyEvent) bool {
-	return k.Code == key.CtrlC || k.MatchString("ctrl+c")
+type AppProps struct {
+	Controller *controller.Controller
+	StatusLine *kites.Store[state.StatusLineState]
 }
 
-var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
+// App is the root REPL UI component, wrapped in a wind.Provider.
+var App = kx.FC("App", func(props AppProps) kx.Node {
+	queryClient := kx.UseMemo(wind.NewClient)
+	kx.UseEffectCleanup(func() func() {
+		return queryClient.Close
+	}, queryClient)
+
+	// TerminalStatus mounts beside the app rather than inside it because the
+	// onboarding wizard swaps the whole content subtree, and terminal status
+	// reporting must survive that swap.
+	sl := kx.UseMemo(func() *kites.Store[state.StatusLineState] {
+		if props.StatusLine != nil {
+			return props.StatusLine
+		}
+
+		return state.NewStatusLine()
+	}, props.StatusLine)
+
+	return state.StatusLineCtx.Provider(sl,
+		controller.Provider(props.Controller,
+			wind.Provider(wind.ProviderProps{Client: queryClient}, AppContent()),
+			components.TerminalStatus(),
+		),
+	)
+})
+
+var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	app := trail.UseApp()
-	exitRequested := state.UseApp(func(s state.AppState) bool { return s.ExitRequested })
+	exitRequested := state.UseApp(func(s state.AppState) bool {
+		return s.ExitRequested
+	})
 
-	kitex.UseLayoutEffect(func() {
+	kx.UseLayoutEffect(func() {
 		if exitRequested && app != nil {
 			app.Exit(nil)
 		}
 	}, exitRequested)
 
-	onboardingReq := state.UseApp(func(s state.AppState) *state.OnboardingRequest { return s.Onboarding })
+	onboardingReq := state.UseApp(func(s state.AppState) *state.OnboardingRequest {
+		return s.Onboarding
+	})
+
 	if onboardingReq != nil {
-		return kitex.Box(
-			kitex.BoxProps{
+		return kx.Box(
+			kx.BoxProps{
 				Key: "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
 				Style: style.S().
 					FlexDirection(style.FlexColumn).
 					Width(style.Percent(100)),
 			},
-			components.OnboardingWizard(components.OnboardingWizardProps{
+			components.OnboardingWizard.Props(components.OnboardingWizardProps{
 				Request: *onboardingReq,
 				Client:  st.Client(),
 				OnFinish: func(offerInit bool) {
@@ -73,10 +105,10 @@ var appContent = kitex.FC("AppContent", func(_ kitex.NoProps) kitex.Node {
 		)
 	}
 
-	return replShell()
+	return ReplShell()
 })
 
-var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
+var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	app := trail.UseApp()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
@@ -85,7 +117,7 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 	commands := state.UseWorkspace(state.WorkspaceState.SelectCommands)
 	skills := state.UseWorkspace(state.WorkspaceState.SelectSkills)
 
-	registry := kitex.UseMemo(func() *command.Registry {
+	registry := kx.UseMemo(func() *command.Registry {
 		r := command.NewRegistry(st)
 
 		r.RegisterWorkspace(commands, skills)
@@ -93,7 +125,7 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 		return r
 	}, st, commands, skills)
 
-	engine := kitex.UseMemo(func() *autocomplete.Engine {
+	engine := kx.UseMemo(func() *autocomplete.Engine {
 		e := autocomplete.New()
 		for _, s := range registry.Sources() {
 			_ = e.Register(s)
@@ -102,7 +134,7 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 		return e
 	}, registry)
 
-	views := kitex.UseMemo(func() map[string]uicomponents.AutocompleteView {
+	views := kx.UseMemo(func() map[string]uicomponents.AutocompleteView {
 		return command.CompletionViews(mode)
 	}, mode)
 
@@ -118,13 +150,13 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 		}
 	})
 
-	kitex.UseTimeout(func() {
+	kx.UseTimeout(func() {
 		if st.App.Get().CtrlCPending {
 			st.App.Update(kites.Bind((*state.AppState).SetCtrlCPending, false))
 		}
 	}, CtrlCTimeout, st, ctrlCPending)
 
-	return kitex.Box.Style(
+	return kx.Box.Style(
 		style.S().
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)),
@@ -133,7 +165,7 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 		components.Queue(),
 		components.SubagentAlert(),
 		components.DaemonAlert(),
-		components.Composer(components.ComposerProps{
+		components.Composer.Props(components.ComposerProps{
 			Autocomplete:    engine,
 			CompletionViews: views,
 			OnSubmit: func(text string, attachments []api.Attachment) {
@@ -173,37 +205,10 @@ var replShell = kitex.FC("ReplShell", func(_ kitex.NoProps) kitex.Node {
 		}),
 		components.Slot(),
 		components.Tasks(),
-		components.DefaultStatusLine(),
+		components.StatusLine(),
 	)
 })
 
-type AppProps struct {
-	Controller *controller.Controller
-	StatusLine *kites.Store[state.StatusLineState]
+func isCtrlC(k event.KeyEvent) bool {
+	return k.Code == key.CtrlC || k.MatchString("ctrl+c")
 }
-
-// App is the root REPL UI component, wrapped in a wind.Provider.
-func App(props AppProps) kitex.Node {
-	return appFC.Props(props)
-}
-
-var appFC = kitex.FC("App", func(props AppProps) kitex.Node {
-	queryClient := kitex.UseMemo(wind.NewClient)
-	kitex.UseEffectCleanup(func() func() { return queryClient.Close }, queryClient)
-
-	// TerminalStatus mounts beside the app rather than inside it because the
-	// onboarding wizard swaps the whole content subtree, and terminal status
-	// reporting must survive that swap.
-	sl := kitex.UseMemo(func() *kites.Store[state.StatusLineState] {
-		if props.StatusLine != nil {
-			return props.StatusLine
-		}
-
-		return state.NewStatusLine()
-	}, props.StatusLine)
-
-	return state.StatusLineCtx.Provider(sl, controller.Provider(props.Controller,
-		wind.Provider(wind.ProviderProps{Client: queryClient}, appContent()),
-		components.TerminalStatus(),
-	))
-})

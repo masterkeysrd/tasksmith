@@ -29,7 +29,7 @@ func TestChildPlanReviewPrompt(t *testing.T) {
 
 	out := testutils.Render(
 		t,
-		controller.Provider(st, command.SubagentViewer(command.SubagentViewerProps{SubagentID: "child"})),
+		controller.Provider(st, command.SubagentViewer.Props(command.SubagentViewerProps{SubagentID: "child"})),
 		100,
 		30,
 	)
@@ -145,7 +145,7 @@ func TestSubagentsBrowserRendering(t *testing.T) {
 
 	// 1. When no subagents at all
 	env := testutils.NewEnv(t, 100, 24)
-	browser := controller.Provider(st, command.SubagentsBrowser("slot-1"))
+	browser := controller.Provider(st, command.SubagentsBrowser.Props(command.SlotProps{SlotID: "slot-1"}))
 
 	got := env.Render(browser)
 	if !strings.Contains(got, "Subagents") || !strings.Contains(got, "No subagents.") {
@@ -208,7 +208,7 @@ func TestSubagentsBrowserNavigation(t *testing.T) {
 	)
 
 	app := testutils.NewEnv(t, 100, 30)
-	app.Render(controller.Provider(st, command.SubagentsBrowser("subagents")))
+	app.Render(controller.Provider(st, command.SubagentsBrowser.Props(command.SlotProps{SlotID: "subagents"})))
 
 	if out := app.Type("a"); !strings.Contains(out, "Subagents (all)") {
 		t.Fatal(out)
@@ -243,7 +243,7 @@ func TestSubagentViewerRendering(t *testing.T) {
 	}
 	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, sub))
 
-	viewer := command.SubagentViewer(command.SubagentViewerProps{SubagentID: sub.ID})
+	viewer := command.SubagentViewer.Props(command.SubagentViewerProps{SubagentID: sub.ID})
 	got := testutils.Render(t, controller.Provider(st, viewer), 100, 24)
 
 	// Header

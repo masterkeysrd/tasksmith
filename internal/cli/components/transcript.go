@@ -4,71 +4,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
-func renderTranscriptItem(item state.TranscriptItem, _ int) kitex.Node {
-	switch item.Kind {
-	case state.TranscriptKindHeader:
-		if d, ok := item.Data.(state.HeaderData); ok {
-			return Header(HeaderProps{HeaderData: d})
-		}
-	case state.TranscriptKindMessage:
-		if m, ok := item.Data.(state.Message); ok {
-			return MessageView.Props(MessageProps{Message: m})
-		}
-	case state.TranscriptKindTimeline:
-		if e, ok := item.Data.(api.TimelineEntry); ok {
-			return TimelineEvent(e)
-		}
-	case state.TranscriptKindNotice:
-		if d, ok := item.Data.(state.NoticeData); ok {
-			return Notice(d)
-		}
-	case state.TranscriptKindError:
-		if d, ok := item.Data.(state.ErrorData); ok {
-			return ErrorBanner(d)
-		}
-	case state.TranscriptKindCommand:
-		if d, ok := item.Data.(state.CommandData); ok {
-			return CommandOutput(d)
-		}
-	case state.TranscriptKindContextUsage:
-		if d, ok := item.Data.(state.ContextUsageData); ok {
-			return ContextUsage(d)
-		}
-	default:
-		return nil
-	}
-
-	return nil
-}
-
-var transcriptResizeDebounce = 150 * time.Millisecond
-
-var afterTranscriptResize = func(d time.Duration, fn func()) func() {
-	t := time.AfterFunc(d, fn)
-	return func() { t.Stop() }
-}
-
-type transcriptGeneration struct {
-	epoch, redraw int
-}
-
-type transcriptResizeSnapshot struct {
-	width         int
-	epoch         int
-	hasScrollback bool
-}
-
 // Transcript is the host component that prints the header and finalized items.
 // In draft mode (!Frozen), Header and draft command outputs remain live children.
 // When Frozen, the snapshot Header and items are frozen into trail.Static and flushed into scrollback.
-var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
+var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 	app := trail.UseApp()
 	liveHeader := state.UseHeaderData()
 	epoch := state.UseTranscript(func(s state.TranscriptState) int {
@@ -79,26 +25,26 @@ var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 	})
 	items := state.UseTranscript(state.TranscriptState.SelectItems)
 
-	width := kitex.UseViewportSize().Width
+	width := kx.UseViewportSize().Width
 	hasScrollback := frozen && len(items) > 0
-	lastWidth := kitex.UseRef(0)
-	latest := kitex.UseRef(transcriptResizeSnapshot{})
+	lastWidth := kx.UseRef(0)
+	latest := kx.UseRef(transcriptResizeSnapshot{})
 	latest.Current = transcriptResizeSnapshot{
 		width:         width,
 		epoch:         epoch,
 		hasScrollback: hasScrollback,
 	}
-	mounted := kitex.UseRef(true)
-	kitex.UseEffectCleanup(func() func() {
+	mounted := kx.UseRef(true)
+	kx.UseEffectCleanup(func() func() {
 		mounted.Current = true
 		return func() { mounted.Current = false }
 	})
 
-	redrawGen, setRedrawGen := kitex.UseState(0)
+	redrawGen, setRedrawGen := kx.UseState(0)
 	generation := transcriptGeneration{epoch, redrawGen()}
-	cleared, setCleared := kitex.UseState(generation)
+	cleared, setCleared := kx.UseState(generation)
 
-	kitex.UseLayoutEffect(func() {
+	kx.UseLayoutEffect(func() {
 		if generation == cleared() {
 			return
 		}
@@ -112,7 +58,7 @@ var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 		}
 	}, generation)
 
-	kitex.UseEffectCleanup(func() func() {
+	kx.UseEffectCleanup(func() func() {
 		if !hasScrollback || lastWidth.Current == 0 {
 			lastWidth.Current = width
 			return nil
@@ -146,12 +92,12 @@ var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 		}
 	}, width, hasScrollback, epoch)
 
-	var children []kitex.Node
+	var children []kx.Node
 
 	if generation == cleared() {
 		if !frozen {
-			children = make([]kitex.Node, 0, len(items)+1)
-			children = append(children, Header(HeaderProps{HeaderData: liveHeader, AnimateMascot: true}))
+			children = make([]kx.Node, 0, len(items)+1)
+			children = append(children, Header.Props(HeaderProps{HeaderData: liveHeader, AnimateMascot: true}))
 
 			for i, item := range items {
 				if n := renderTranscriptItem(item, i); n != nil {
@@ -160,15 +106,69 @@ var Transcript = kitex.FC("Transcript", func(_ kitex.NoProps) kitex.Node {
 			}
 		} else {
 			if len(items) > 0 {
-				children = []kitex.Node{trail.Static(items, renderTranscriptItem)}
+				children = []kx.Node{trail.Static(items, renderTranscriptItem)}
 			}
 		}
 	}
 
-	return kitex.Box(kitex.BoxProps{
+	return kx.Box(kx.BoxProps{
 		Key: fmt.Sprintf("transcript-%d-%d", cleared().epoch, cleared().redraw),
 		Style: style.S().
 			FlexDirection(style.FlexColumn).
 			Width(style.Percent(100)),
 	}, children...)
 })
+
+func renderTranscriptItem(item state.TranscriptItem, _ int) kx.Node {
+	switch item.Kind {
+	case state.TranscriptKindHeader:
+		if d, ok := item.Data.(state.HeaderData); ok {
+			return Header.Props(HeaderProps{HeaderData: d})
+		}
+	case state.TranscriptKindMessage:
+		if m, ok := item.Data.(state.Message); ok {
+			return Message.Props(MessageProps{Message: m})
+		}
+	case state.TranscriptKindTimeline:
+		if e, ok := item.Data.(api.TimelineEntry); ok {
+			return TimelineEvent.Props(e)
+		}
+	case state.TranscriptKindNotice:
+		if d, ok := item.Data.(state.NoticeData); ok {
+			return Notice.Props(d)
+		}
+	case state.TranscriptKindError:
+		if d, ok := item.Data.(state.ErrorData); ok {
+			return ErrorBanner.Props(d)
+		}
+	case state.TranscriptKindCommand:
+		if d, ok := item.Data.(state.CommandData); ok {
+			return CommandOutput.Props(d)
+		}
+	case state.TranscriptKindContextUsage:
+		if d, ok := item.Data.(state.ContextUsageData); ok {
+			return ContextUsage.Props(d)
+		}
+	default:
+		return nil
+	}
+
+	return nil
+}
+
+var transcriptResizeDebounce = 150 * time.Millisecond
+
+var afterTranscriptResize = func(d time.Duration, fn func()) func() {
+	t := time.AfterFunc(d, fn)
+	return func() { t.Stop() }
+}
+
+type transcriptGeneration struct {
+	epoch, redraw int
+}
+
+type transcriptResizeSnapshot struct {
+	width         int
+	epoch         int
+	hasScrollback bool
+}

@@ -4,13 +4,13 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 // LspKindIcon resolves a Nerd Font icon and theme color for a given LSP symbol kind.
-func LspKindIcon(kind string, t *theme.Scheme) (kitex.Node, color.Color) {
+func LspKindIcon(kind string, t *theme.Scheme) (kx.Node, color.Color) {
 	if t == nil {
 		t = theme.UseTheme()
 	}
@@ -62,5 +62,5 @@ func LspKindIcon(kind string, t *theme.Scheme) (kitex.Node, color.Color) {
 		col = t.Color.Text.Muted
 	}
 
-	return kitex.Span.Style(style.S().Foreground(col), kitex.Text(glyph)), col
+	return kx.Span.Style(style.S().Foreground(col), kx.Text(glyph)), col
 }

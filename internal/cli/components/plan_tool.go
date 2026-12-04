@@ -3,16 +3,15 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-var EnterPlanToolWidget = kitex.FC("EnterPlanToolWidget", func(props MessageToolProps) kitex.Node {
-	sheet := styles.Use(newMessageToolStyles)
-	scheme := theme.UseTheme()
+var EnterPlanToolWidget = kx.FC("EnterPlanToolWidget", func(props MessageToolProps) kx.Node {
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 
 	verb := "Entering plan mode"
@@ -25,16 +24,14 @@ var EnterPlanToolWidget = kitex.FC("EnterPlanToolWidget", func(props MessageTool
 	}
 
 	headerNodes := toolHeaderNodes(sheet, tool.Status, verb, false)
-	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
-		headerNodes = append(headerNodes, suffix)
-	}
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
-var ExitPlanToolWidget = kitex.FC("ExitPlanToolWidget", func(props MessageToolProps) kitex.Node {
+var ExitPlanToolWidget = kx.FC("ExitPlanToolWidget", func(props MessageToolProps) kx.Node {
 	scheme := theme.UseTheme()
-	sheet := styles.Use(newMessageToolStyles)
+	sheet := styles.Use(NewMessageToolStyles)
 	tool := props.Tool
 
 	input := tool.Input[api.ExitPlanModeInput]()
@@ -72,18 +69,16 @@ var ExitPlanToolWidget = kitex.FC("ExitPlanToolWidget", func(props MessageToolPr
 
 	headerNodes := toolTargetHeader(sheet, tool.Status, verb, targetPath, sheet.TargetDetail)
 
-	if suffix := toolStateSuffix(tool.Status, scheme); suffix != nil {
-		headerNodes = append(headerNodes, suffix)
-	}
+	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
 	var planSubline *ToolSublineData
 	if subline != "" {
 		planSubline = &ToolSublineData{
 			PrefixColor: scheme.Color.Text.Secondary,
 			Wrap:        true,
-			Nodes: []kitex.Node{
-				kitex.Span.Style(
-					sheet.WrappedDetail, kitex.Text(subline)),
+			Nodes: []kx.Node{
+				kx.Span.Style(
+					sheet.WrappedDetail, kx.Text(subline)),
 			},
 		}
 	}

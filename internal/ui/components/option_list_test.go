@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -13,7 +13,7 @@ import (
 
 // renderOptionList renders a node in a fixed-size terminal and returns its text so
 // assertions can read what a user would see.
-func renderOptionList(t *testing.T, node kitex.Node) string {
+func renderOptionList(t *testing.T, node kx.Node) string {
 	t.Helper()
 	return testutils.Render(t, node, 80, 24)
 }
@@ -32,7 +32,7 @@ func trimmedLines(out string) []string {
 
 func TestOptionListFlexibleColumnEllipsis(t *testing.T) {
 	desc := strings.Repeat("wide 界 ", 7) + "end"
-	list := components.OptionList(components.OptionListProps{
+	list := components.OptionList.Props(components.OptionListProps{
 		Options: []components.Option{{Cells: []string{"label", desc}}},
 		Columns: []components.Column{{Width: 12}, {}},
 	})
@@ -61,7 +61,7 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 			name: "icon",
 			option: components.Option{
 				Cells: []string{label, "$2"},
-				Icon:  kitex.Span(kitex.SpanProps{}, kitex.Text("✔")),
+				Icon:  kx.Span(kx.SpanProps{}, kx.Text("✔")),
 			},
 			narrow: "❯ ✔ abcdefgh…     $2",
 			wide:   "❯ ✔ " + label,
@@ -70,14 +70,14 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 			name: "cell node",
 			option: components.Option{
 				Cells:     []string{"", "$2"},
-				CellNodes: []kitex.Node{kitex.Span(kitex.SpanProps{}, kitex.Text(label))},
+				CellNodes: []kx.Node{kx.Span(kx.SpanProps{}, kx.Text(label))},
 			},
 			narrow: "abcdefghijkl…     $2",
 			wide:   label,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			list := components.OptionList(components.OptionListProps{
+			list := components.OptionList.Props(components.OptionListProps{
 				Options: []components.Option{tc.option},
 				Columns: []components.Column{{}, {Width: 5, Align: style.TextAlignRight}},
 			})
@@ -96,10 +96,10 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 
 func TestOptionListGroupsAndIcons(t *testing.T) {
 	scheme := theme.Get()
-	icon := func(text string) kitex.Node {
-		return kitex.Span.Style(
+	icon := func(text string) kx.Node {
+		return kx.Span.Style(
 			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Success),
-			kitex.Text(text),
+			kx.Text(text),
 		)
 	}
 	options := []components.Option{
@@ -109,7 +109,7 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 	}
 	groups := map[string]string{"a": "Workspace MCPs", "b": "Workspace MCPs", "c": "User MCPs"}
 
-	out := renderOptionList(t, components.OptionList(components.OptionListProps{
+	out := renderOptionList(t, components.OptionList.Props(components.OptionListProps{
 		Options:  options,
 		Selected: 0,
 		Columns:  []components.Column{{Width: 20}, {Width: 0}},
@@ -164,13 +164,32 @@ func TestOptionListGroupsAndIcons(t *testing.T) {
 	}
 }
 
+func TestOptionListScrolledGroup(t *testing.T) {
+	list := components.OptionList.Props(components.OptionListProps{
+		Options: []components.Option{
+			{Label: "alpha", Value: "first"},
+			{Label: "beta", Value: "first"},
+			{Label: "gamma", Value: "second"},
+			{Label: "delta", Value: "second"},
+		},
+		MaxVisible: 2,
+		Selected:   2,
+		GroupLabel: func(opt components.Option) string { return opt.Value },
+	})
+
+	out := testutils.Render(t, list, 40, 12)
+	if got, want := strings.Join(strings.Fields(out), " "), "↑ 1 more beta second ❯ gamma ↓ 1 more"; got != want {
+		t.Fatalf("visible window: got %q, want %q", got, want)
+	}
+}
+
 func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 	options := []components.Option{
 		{Value: "a", Label: "alpha", Cells: []string{"alpha", "ready"}},
 		{Value: "b", Label: "beta", Cells: []string{"beta", "ready"}},
 	}
 
-	out := renderOptionList(t, components.OptionList(components.OptionListProps{
+	out := renderOptionList(t, components.OptionList.Props(components.OptionListProps{
 		Options: options,
 		Columns: []components.Column{{Width: 20}, {Width: 0}},
 	}))
@@ -192,15 +211,15 @@ func TestOptionListWithoutGroupsOrIcons(t *testing.T) {
 func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 	scheme := theme.Get()
 
-	out := renderOptionList(t, components.OptionList(components.OptionListProps{
+	out := renderOptionList(t, components.OptionList.Props(components.OptionListProps{
 		Options: []components.Option{
 			{
 				Value:       "a",
 				Label:       "alpha",
 				Description: "ready",
-				Icon: kitex.Span.Style(
+				Icon: kx.Span.Style(
 					style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
-					kitex.Text("⚠"),
+					kx.Text("⚠"),
 				),
 			},
 		},

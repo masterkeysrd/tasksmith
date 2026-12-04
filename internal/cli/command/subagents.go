@@ -10,7 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/flight"
 	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -29,8 +29,8 @@ func (r *Registry) registerSubagentCommands() {
 		r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 			ID:   "subagent-viewer-" + subagentID,
 			Kind: state.SlotKindPicker,
-			Data: func(slotID string) kitex.Node {
-				return SubagentViewer(SubagentViewerProps{
+			Data: func(slotID string) kx.Node {
+				return SubagentViewer.Props(SubagentViewerProps{
 					SubagentID: subagentID,
 					OnClose: func() {
 						r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
@@ -51,22 +51,33 @@ func (r *Registry) registerSubagentCommands() {
 func (r *Registry) handleSubagents(_ []string) error {
 	r.ctrl.Slot.Update(kites.Bind((*state.SlotState).Enqueue, state.SlotItem{
 		Kind: state.SlotKindPicker,
-		Data: SubagentsBrowser,
+		Data: slotView(SubagentsBrowser),
 	}))
 
 	return nil
 }
 
-func formatSubagentStatus(s api.SessionStatus) string {
-	switch s {
-	case api.StatusWaitingPermission:
-		return "Waiting Permission"
-	case api.StatusWaitingQuestion:
-		return "Waiting Answer"
-	case api.StatusWaitingPlanReview:
-		return "Waiting Plan Review"
-	default:
-		return strings.ReplaceAll(string(s), "_", " ")
+type SubagentViewerStyles struct {
+	styles.Common
+	Header style.Style
+	Chat   style.Style
+}
+
+func NewSubagentViewerStyles(s *theme.Scheme) SubagentViewerStyles {
+	common := styles.NewCommon(s)
+
+	return SubagentViewerStyles{
+		Common: common,
+		Header: common.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MarginBottom(1),
+		Chat: common.Column.
+			MaxHeight(style.Cells(18)).
+			OverflowY(style.OverflowAuto).
+			ScrollbarY(true).
+			Width(style.Percent(100)).
+			MarginBottom(1),
 	}
 }
 
@@ -76,40 +87,227 @@ type SubagentViewerProps struct {
 	OnClose    func()
 }
 
-type subagentViewerStyles struct {
-	styles.Common
-	scheme *theme.Scheme
-	header style.Style
-	chat   style.Style
+type EmptySubagentsViewProps struct {
+	SlotID          string
+	Title           string
+	EmptyMsg        string
+	ToggleLabel     string
+	HasAllSubagents bool
+	OnToggle        func()
 }
 
-func newSubagentViewerStyles(s *theme.Scheme) subagentViewerStyles {
-	common := styles.NewCommon(s)
+type SubagentsListProps struct {
+	SlotID   string
+	ShowAll  bool
+	OnToggle func()
+}
 
-	return subagentViewerStyles{
-		Common: common,
-		scheme: s,
-		header: common.Row.
-			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MarginBottom(1),
-		chat: common.Column.
-			MaxHeight(style.Cells(18)).
-			OverflowY(style.OverflowAuto).
-			ScrollbarY(true).
-			Width(style.Percent(100)).
-			MarginBottom(1),
+// SubagentsBrowser renders an interactive subagents list and inline live viewer inside <Slot />.
+var SubagentsBrowser = kx.FC("SubagentsBrowser", func(props SlotProps) kx.Node {
+	slotID := props.SlotID
+	showAll, setShowAll := kx.UseState(false)
+
+	return flight.Stack(flight.StackProps{
+		InitialRoute: subagentsListRoute{},
+		RenderRoute: func(route flight.Route) kx.Node {
+			if detail, ok := route.(subagentDetailRoute); ok {
+				return SubagentDetailView.Props(detail.ID)
+			}
+
+			return SubagentsList.Props(SubagentsListProps{
+				SlotID: slotID, ShowAll: showAll(), OnToggle: func() { setShowAll(!showAll()) },
+			})
+		},
+	})
+})
+
+var SubagentsList = kx.FC("SubagentsList", func(props SubagentsListProps) kx.Node {
+	st := controller.Use()
+	nav := flight.UseNavigation()
+	allSubs := state.UseSubagents()
+
+	var visibleSubs []api.Session
+	if props.ShowAll {
+		visibleSubs = allSubs
+	} else {
+		for _, s := range allSubs {
+			if s.Status != "" && s.Status != api.StatusIdle {
+				visibleSubs = append(visibleSubs, s)
+			}
+		}
 	}
-}
+
+	toggleLabel := "Show all"
+	if props.ShowAll {
+		toggleLabel = "Hide idle"
+	}
+
+	title := "Subagents"
+	if props.ShowAll {
+		title = "Subagents (all)"
+	}
+
+	if len(visibleSubs) == 0 {
+		emptyMsg := "  No subagents."
+		if !props.ShowAll && len(allSubs) > 0 {
+			emptyMsg = "  No running subagents."
+		}
+
+		return EmptySubagentsView.Props(EmptySubagentsViewProps{
+			SlotID:          props.SlotID,
+			Title:           title,
+			EmptyMsg:        emptyMsg,
+			ToggleLabel:     toggleLabel,
+			HasAllSubagents: len(allSubs) > 0 || props.ShowAll,
+			OnToggle:        props.OnToggle,
+		})
+	}
+
+	mainSess := st.Session.Get().Session
+
+	opts := make([]uicomponents.Option, len(visibleSubs))
+	for i, s := range visibleSubs {
+		timeStr := "--:--:--"
+		if !s.CreatedAt.IsZero() {
+			timeStr = s.CreatedAt.Local().Format("15:04:05")
+		}
+
+		agentName := cmp.Or(s.Config.Agent, "subagent")
+
+		taskTitle := strings.TrimSpace(strings.ReplaceAll(s.Title, "\n", " "))
+		if taskTitle == "" {
+			taskTitle = s.ID
+		}
+
+		label := fmt.Sprintf("[%s] @%s · %s", timeStr, agentName, taskTitle)
+		if s.WorkDir != "" && mainSess != nil && mainSess.WorkDir != "" && s.WorkDir != mainSess.WorkDir {
+			label += " (worktree)"
+		}
+
+		var durStr string
+		if s.CreatedAt.IsZero() {
+			durStr = "-"
+		} else if s.Status != api.StatusIdle {
+			durStr = format.Duration(time.Since(s.CreatedAt))
+		} else if !s.UpdatedAt.IsZero() {
+			durStr = format.Duration(s.UpdatedAt.Sub(s.CreatedAt))
+		} else {
+			durStr = "-"
+		}
+
+		opts[i] = uicomponents.Option{
+			Value: s.ID,
+			Label: label,
+			Cells: []string{label, formatSubagentStatus(s.Status), durStr},
+			Icon:  components.SubagentModelBadge.Props(components.SubagentModelBadgeProps{Session: s}),
+		}
+	}
+
+	var hasKillable bool
+
+	for _, s := range visibleSubs {
+		if s.Status != api.StatusIdle {
+			hasKillable = true
+			break
+		}
+	}
+
+	bindings := []uicomponents.KeyBinding{
+		{Key: "↑/↓", Label: "Select"},
+		{Key: "enter", Label: "Inspect"},
+	}
+	if hasKillable {
+		bindings = append(bindings, uicomponents.KeyBinding{Key: "x", Label: "Kill"})
+	}
+	bindings = append(bindings,
+		uicomponents.KeyBinding{Key: "a", Label: toggleLabel},
+		uicomponents.KeyBinding{Key: "esc", Label: "Close"},
+	)
+
+	pickerProps := components.NewPicker(title, opts, func(opt uicomponents.Option) {
+		nav.Push(subagentDetailRoute{ID: opt.Value})
+	})
+	pickerProps.Columns = []uicomponents.Column{
+		{Width: 0},
+		{Width: 20, Align: style.TextAlignLeft},
+		{Width: 14, Align: style.TextAlignRight},
+	}
+	pickerProps.Filterable = false
+	pickerProps.Bindings = bindings
+	pickerProps.Keys = map[string]func(uicomponents.Option){
+		"a": func(_ uicomponents.Option) {
+			props.OnToggle()
+		},
+	}
+	pickerProps.OnCancel = func() {
+		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID))
+		st.AppendCommandOutput("/subagents", "Exited /subagents command")
+	}
+	pickerProps.ConfirmActions = map[string]components.ConfirmAction{
+		"x": {
+			DisabledReason: func(opt uicomponents.Option) string {
+				for _, s := range visibleSubs {
+					if s.ID == opt.Value {
+						if s.Status == api.StatusIdle {
+							return "Subagent is already idle."
+						}
+
+						return ""
+					}
+				}
+
+				return ""
+			},
+			Prompt: func(opt uicomponents.Option) string {
+				for _, s := range visibleSubs {
+					if s.ID == opt.Value {
+						if s.Status == api.StatusIdle {
+							return ""
+						}
+
+						return fmt.Sprintf("Kill subagent %s?", opt.Label)
+					}
+				}
+
+				return ""
+			},
+			OnConfirm: func(opt uicomponents.Option) {
+				_ = st.KillSubagent(opt.Value)
+			},
+		},
+	}
+
+	return components.Picker.Props(pickerProps)
+})
+
+var EmptySubagentsView = kx.FC("EmptySubagentsView", func(props EmptySubagentsViewProps) kx.Node {
+	st := controller.Use()
+	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
+		{Keys: []string{"a"}, Label: props.ToggleLabel, Disabled: !props.HasAllSubagents, OnPress: props.OnToggle},
+		{
+			Keys:    []string{"esc", "escape"},
+			Label:   "Close",
+			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.SlotID)) },
+		},
+	}, true)
+
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
+		Title:    props.Title,
+		Notice:   props.EmptyMsg,
+		Bindings: bindings,
+	})
+})
+
+var SubagentDetailView = kx.FC("SubagentDetailView", func(id string) kx.Node {
+	nav := flight.UseNavigation()
+	return SubagentViewer.Props(SubagentViewerProps{SubagentID: id, OnClose: nav.Pop})
+})
 
 // SubagentViewer renders a live, non-static, navigable chat view of a subagent session.
-func SubagentViewer(props SubagentViewerProps) kitex.Node {
-	return subagentViewerFC.Props(props)
-}
-
-var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps) kitex.Node {
+var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.Node {
 	st := controller.Use()
-	sheet := styles.Use(newSubagentViewerStyles)
+	sheet := styles.Use(NewSubagentViewerStyles)
+	scheme := theme.UseTheme()
 	liveSub := state.UseSession(kites.Select(state.SessionState.SubagentByID, props.SubagentID))
 
 	c := st.Client()
@@ -123,11 +321,11 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		sub = query.Data.Session
 	}
 
-	conv := kitex.UseMemo(func() *controller.SubagentConversation {
+	conv := kx.UseMemo(func() *controller.SubagentConversation {
 		return st.NewSubagentConversation(props.SubagentID)
 	}, st, props.SubagentID)
 
-	rev, setRev := kitex.UseState(0)
+	rev, setRev := kx.UseState(0)
 	bumpRev := func() {
 		setRev.Update(func(n int) int { return n + 1 })
 	}
@@ -137,7 +335,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 	})
 
 	ready := c != nil && !query.IsLoading && !query.IsFetching
-	kitex.UseAsyncEffect(func(ctx context.Context) {
+	kx.UseAsyncEffect(func(ctx context.Context) {
 		if !ready {
 			return
 		}
@@ -235,32 +433,34 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 			}
 		}
 	}
-	agentColor := components.SubagentColor(sheet.scheme, agentName)
+	agentColor := components.SubagentColor(scheme, agentName)
 
-	headerChildren := []kitex.Node{
-		kitex.Span.Style(sheet.Title.Foreground(agentColor), kitex.Text("@"+agentName)),
+	headerChildren := []kx.Node{
+		kx.Span.Style(sheet.Title.Foreground(agentColor), kx.Text("@"+agentName)),
 	}
+
 	if sub != nil {
-		headerChildren = append(headerChildren, components.SubagentModelBadge(sheet.scheme, *sub))
+		badge := components.SubagentModelBadge.Props(components.SubagentModelBadgeProps{Session: *sub})
+		headerChildren = append(headerChildren, badge)
 	}
 
 	headerChildren = append(
 		headerChildren,
-		kitex.Span.Style(sheet.Title, kitex.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
+		kx.Span.Style(sheet.Title, kx.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
 	)
 	if isWorktree {
-		headerChildren = append(headerChildren, kitex.Span.Style(sheet.Secondary, kitex.Text(" · worktree")))
+		headerChildren = append(headerChildren, kx.Span.Style(sheet.Secondary, kx.Text(" · worktree")))
 	}
 
 	if !scroll.AutoScroll && scroll.Pos > 0 {
-		headerChildren = append(headerChildren, kitex.Span.Style(sheet.Secondary, kitex.Text(" [scrolled up]")))
+		headerChildren = append(headerChildren, kx.Span.Style(sheet.Secondary, kx.Text(" [scrolled up]")))
 	}
 
-	headerNode := kitex.Box.Style(sheet.header, headerChildren...)
+	headerNode := kx.Box.Style(sheet.Header, headerChildren...)
 
-	chatChildren := make([]kitex.Node, 0)
+	chatChildren := make([]kx.Node, 0)
 	for _, msg := range conv.Messages() {
-		chatChildren = append(chatChildren, components.Message(components.MessageProps{Message: msg}))
+		chatChildren = append(chatChildren, components.Message.Props(components.MessageProps{Message: msg}))
 	}
 
 	if conv.IsStreaming() && status != api.StatusIdle && status != api.StatusWaitingPermission &&
@@ -283,17 +483,17 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 			Input:      input,
 			Output:     output,
 		}
-		chatChildren = append(chatChildren, components.Spinner(spinnerProps))
+		chatChildren = append(chatChildren, components.Spinner.Props(spinnerProps))
 	}
 
-	chatBox := kitex.Box(kitex.BoxProps{
+	chatBox := kx.Box(kx.BoxProps{
 		Ref:   scroll.Ref,
-		Style: sheet.chat,
+		Style: sheet.Chat,
 	}, chatChildren...)
 
-	var promptNode kitex.Node
+	var promptNode kx.Node
 	if len(perms) > 0 {
-		promptNode = components.PermissionPrompt(components.PermissionPromptProps{
+		promptNode = components.PermissionPrompt.Props(components.PermissionPromptProps{
 			Request: perms[0],
 			OnDecision: func(req api.PermissionRequest, dec api.PermissionDecision) {
 				conv.RemovePermission(req.ID)
@@ -301,7 +501,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 			},
 		})
 	} else if len(questions) > 0 {
-		promptNode = components.QuestionPrompt(components.QuestionPromptProps{
+		promptNode = components.QuestionPrompt.Props(components.QuestionPromptProps{
 			Request: questions[0],
 			OnSubmit: func(req api.QuestionRequest, resp api.QuestionResponse, done func(error)) {
 				conv.RemoveQuestion(req.ID)
@@ -309,7 +509,7 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 			},
 		})
 	} else if len(reviews) > 0 {
-		promptNode = components.PlanReviewPrompt(components.PlanReviewPromptProps{
+		promptNode = components.PlanReviewPrompt.Props(components.PlanReviewPromptProps{
 			Request: reviews[0],
 			OnSubmit: func(req api.PlanReviewRequest, dec api.PlanReviewDecision, done func(error)) {
 				st.SubmitSubagentPlanReview(props.SubagentID, req, dec, func(err error) {
@@ -327,227 +527,24 @@ var subagentViewerFC = kitex.FC("SubagentViewer", func(props SubagentViewerProps
 		})
 	}
 
-	return uicomponents.Panel(uicomponents.PanelProps{
+	return uicomponents.Panel.Props(uicomponents.PanelProps{
 		Header: headerNode, Bindings: bindings,
 	}, chatBox, promptNode)
 })
 
-type emptySubagentsViewProps struct {
-	slotID          string
-	title           string
-	emptyMsg        string
-	toggleLabel     string
-	hasAllSubagents bool
-	onToggle        func()
+func formatSubagentStatus(s api.SessionStatus) string {
+	switch s {
+	case api.StatusWaitingPermission:
+		return "Waiting Permission"
+	case api.StatusWaitingQuestion:
+		return "Waiting Answer"
+	case api.StatusWaitingPlanReview:
+		return "Waiting Plan Review"
+	default:
+		return strings.ReplaceAll(string(s), "_", " ")
+	}
 }
-
-var emptySubagentsView = kitex.FC("EmptySubagentsView", func(props emptySubagentsViewProps) kitex.Node {
-	st := controller.Use()
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"a"}, Label: props.toggleLabel, Disabled: !props.hasAllSubagents, OnPress: props.onToggle},
-		{
-			Keys:    []string{"esc", "escape"},
-			Label:   "Close",
-			OnPress: func() { st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID)) },
-		},
-	}, true)
-
-	return uicomponents.Panel(uicomponents.PanelProps{Title: props.title, Notice: props.emptyMsg, Bindings: bindings})
-})
 
 type subagentsListRoute struct{}
 
 type subagentDetailRoute struct{ ID string }
-
-type subagentsListProps struct {
-	slotID   string
-	showAll  bool
-	onToggle func()
-}
-
-// SubagentsBrowser renders an interactive subagents list and inline live viewer inside <Slot />.
-func SubagentsBrowser(slotID string) kitex.Node {
-	return subagentsBrowserFC.Props(slotID)
-}
-
-var subagentsBrowserFC = kitex.FC("SubagentsBrowser", func(slotID string) kitex.Node {
-	showAll, setShowAll := kitex.UseState(false)
-
-	return flight.Stack(flight.StackProps{
-		InitialRoute: subagentsListRoute{},
-		RenderRoute: func(route flight.Route) kitex.Node {
-			if detail, ok := route.(subagentDetailRoute); ok {
-				return subagentDetailView.Props(detail.ID)
-			}
-
-			return subagentsList.Props(subagentsListProps{
-				slotID: slotID, showAll: showAll(), onToggle: func() { setShowAll(!showAll()) },
-			})
-		},
-	})
-})
-
-var subagentDetailView = kitex.FC("SubagentDetailView", func(id string) kitex.Node {
-	nav := flight.UseNavigation()
-	return SubagentViewer(SubagentViewerProps{SubagentID: id, OnClose: nav.Pop})
-})
-
-var subagentsList = kitex.FC("SubagentsList", func(props subagentsListProps) kitex.Node {
-	st := controller.Use()
-	nav := flight.UseNavigation()
-	scheme := theme.UseTheme()
-	allSubs := state.UseSubagents()
-
-	var visibleSubs []api.Session
-	if props.showAll {
-		visibleSubs = allSubs
-	} else {
-		for _, s := range allSubs {
-			if s.Status != "" && s.Status != api.StatusIdle {
-				visibleSubs = append(visibleSubs, s)
-			}
-		}
-	}
-
-	toggleLabel := "Show all"
-	if props.showAll {
-		toggleLabel = "Hide idle"
-	}
-
-	title := "Subagents"
-	if props.showAll {
-		title = "Subagents (all)"
-	}
-
-	if len(visibleSubs) == 0 {
-		emptyMsg := "  No subagents."
-		if !props.showAll && len(allSubs) > 0 {
-			emptyMsg = "  No running subagents."
-		}
-
-		return emptySubagentsView.Props(emptySubagentsViewProps{
-			slotID:          props.slotID,
-			title:           title,
-			emptyMsg:        emptyMsg,
-			toggleLabel:     toggleLabel,
-			hasAllSubagents: len(allSubs) > 0 || props.showAll,
-			onToggle:        props.onToggle,
-		})
-	}
-
-	mainSess := st.Session.Get().Session
-
-	opts := make([]uicomponents.Option, len(visibleSubs))
-	for i, s := range visibleSubs {
-		timeStr := "--:--:--"
-		if !s.CreatedAt.IsZero() {
-			timeStr = s.CreatedAt.Local().Format("15:04:05")
-		}
-
-		agentName := cmp.Or(s.Config.Agent, "subagent")
-
-		taskTitle := strings.TrimSpace(strings.ReplaceAll(s.Title, "\n", " "))
-		if taskTitle == "" {
-			taskTitle = s.ID
-		}
-
-		label := fmt.Sprintf("[%s] @%s · %s", timeStr, agentName, taskTitle)
-		if s.WorkDir != "" && mainSess != nil && mainSess.WorkDir != "" && s.WorkDir != mainSess.WorkDir {
-			label += " (worktree)"
-		}
-
-		var durStr string
-		if s.CreatedAt.IsZero() {
-			durStr = "-"
-		} else if s.Status != api.StatusIdle {
-			durStr = format.Duration(time.Since(s.CreatedAt))
-		} else if !s.UpdatedAt.IsZero() {
-			durStr = format.Duration(s.UpdatedAt.Sub(s.CreatedAt))
-		} else {
-			durStr = "-"
-		}
-
-		opts[i] = uicomponents.Option{
-			Value: s.ID,
-			Label: label,
-			Cells: []string{label, formatSubagentStatus(s.Status), durStr},
-			Icon:  components.SubagentModelBadge(scheme, s),
-		}
-	}
-
-	var hasKillable bool
-
-	for _, s := range visibleSubs {
-		if s.Status != api.StatusIdle {
-			hasKillable = true
-			break
-		}
-	}
-
-	bindings := []uicomponents.KeyBinding{
-		{Key: "↑/↓", Label: "Select"},
-		{Key: "enter", Label: "Inspect"},
-	}
-	if hasKillable {
-		bindings = append(bindings, uicomponents.KeyBinding{Key: "x", Label: "Kill"})
-	}
-	bindings = append(bindings,
-		uicomponents.KeyBinding{Key: "a", Label: toggleLabel},
-		uicomponents.KeyBinding{Key: "esc", Label: "Close"},
-	)
-
-	pickerProps := components.NewPicker(title, opts, func(opt uicomponents.Option) {
-		nav.Push(subagentDetailRoute{ID: opt.Value})
-	})
-	pickerProps.Columns = []uicomponents.Column{
-		{Width: 0},
-		{Width: 20, Align: style.TextAlignLeft},
-		{Width: 14, Align: style.TextAlignRight},
-	}
-	pickerProps.Filterable = false
-	pickerProps.Bindings = bindings
-	pickerProps.Keys = map[string]func(uicomponents.Option){
-		"a": func(_ uicomponents.Option) {
-			props.onToggle()
-		},
-	}
-	pickerProps.OnCancel = func() {
-		st.Slot.Update(kites.Bind((*state.SlotState).Remove, props.slotID))
-		st.AppendCommandOutput("/subagents", "Exited /subagents command")
-	}
-	pickerProps.ConfirmActions = map[string]components.ConfirmAction{
-		"x": {
-			DisabledReason: func(opt uicomponents.Option) string {
-				for _, s := range visibleSubs {
-					if s.ID == opt.Value {
-						if s.Status == api.StatusIdle {
-							return "Subagent is already idle."
-						}
-
-						return ""
-					}
-				}
-
-				return ""
-			},
-			Prompt: func(opt uicomponents.Option) string {
-				for _, s := range visibleSubs {
-					if s.ID == opt.Value {
-						if s.Status == api.StatusIdle {
-							return ""
-						}
-
-						return fmt.Sprintf("Kill subagent %s?", opt.Label)
-					}
-				}
-
-				return ""
-			},
-			OnConfirm: func(opt uicomponents.Option) {
-				_ = st.KillSubagent(opt.Value)
-			},
-		},
-	}
-
-	return components.Picker(pickerProps)
-})

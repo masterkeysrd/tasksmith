@@ -23,7 +23,7 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text := testutils.Render(t, controller.Provider(st, TimelineEvent(fromEntry)), 80, 24)
+	text := testutils.Render(t, controller.Provider(st, TimelineEvent.Props(fromEntry)), 80, 24)
 	if !strings.Contains(text, `Forked from "Refactor parser"`) {
 		t.Fatalf("expected forked_from notice text, got:\n%s", text)
 	}
@@ -38,7 +38,7 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text = testutils.Render(t, controller.Provider(st, TimelineEvent(intoEntry)), 80, 24)
+	text = testutils.Render(t, controller.Provider(st, TimelineEvent.Props(intoEntry)), 80, 24)
 	if !strings.Contains(text, `Forked into "Refactor parser (fork)"`) {
 		t.Fatalf("expected forked_into notice text, got:\n%s", text)
 	}
@@ -52,12 +52,12 @@ func TestTimelineEventForked(t *testing.T) {
 		},
 	}
 
-	text = testutils.Render(t, controller.Provider(st, TimelineEvent(untitled)), 80, 24)
+	text = testutils.Render(t, controller.Provider(st, TimelineEvent.Props(untitled)), 80, 24)
 	if !strings.Contains(text, "Forked into a new session") {
 		t.Fatalf("expected untitled fork fallback text, got:\n%s", text)
 	}
 
-	empty := testutils.Render(t, controller.Provider(st, TimelineEvent(api.TimelineEntry{
+	empty := testutils.Render(t, controller.Provider(st, TimelineEvent.Props(api.TimelineEntry{
 		ID:   "tl-fork-4",
 		Kind: api.TimelineKindForked,
 	})), 80, 24)

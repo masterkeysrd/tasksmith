@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/tasksmith/internal/cli"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
@@ -14,7 +14,7 @@ type TUI struct{ d *Driver }
 
 func (d *Driver) TUI() TUI { return TUI{d} }
 
-func (ui TUI) Start(t *testing.T, view kitex.Node, width, height int) (*testutils.App, *controller.Controller) {
+func (ui TUI) Start(t *testing.T, view kx.Node, width, height int) (*testutils.App, *controller.Controller) {
 	t.Helper()
 	st := controller.New()
 	t.Cleanup(st.Close)

@@ -6,13 +6,36 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/key"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
+
+type ActionMenuStyles struct {
+	Menu       style.Style
+	Row        style.Style
+	Selected   style.Style
+	Unselected style.Style
+	Badge      style.Style
+}
+
+func NewActionMenuStyles(s *theme.Scheme) ActionMenuStyles {
+	common := styles.NewCommon(s)
+
+	return ActionMenuStyles{
+		Menu: common.Column.Width(style.Percent(100)),
+		Row:  common.Row.Width(style.Percent(100)),
+		Selected: style.S().
+			Bold(true).
+			Foreground(s.Color.Icon.Primary).
+			WhiteSpace(style.WhiteSpacePreWrap),
+		Unselected: common.Primary.WhiteSpace(style.WhiteSpacePreWrap),
+		Badge:      common.Muted.WhiteSpace(style.WhiteSpacePre),
+	}
+}
 
 // ActionMenuItem defines one selectable row in an [ActionMenu].
 type ActionMenuItem struct {
@@ -36,68 +59,10 @@ type ActionMenuProps struct {
 	UnselectedStyle *style.Style
 }
 
-// MenuDigit maps an unmodified '1'..'9' key press to its 1-based menu index,
-// returning 0 for any other key.
-func MenuDigit(k key.Key) int {
-	if k.Mod != 0 {
-		return 0
-	}
-
-	text := k.Text
-	if text == "" && k.Code >= '1' && k.Code <= '9' {
-		text = string(k.Code)
-	}
-
-	if utf8.RuneCountInString(text) != 1 {
-		return 0
-	}
-
-	digit, _ := utf8.DecodeRuneInString(text)
-	if digit < '1' || digit > '9' {
-		return 0
-	}
-
-	return int(digit - '0')
-}
-
-func matchMenuShortcut(input string, k event.KeyEvent, shortcut string) bool {
-	if shortcut == "" {
-		return false
-	}
-
-	if utf8.RuneCountInString(shortcut) == 1 {
-		if k.Mod&^(key.ModShift|key.ModCapsLock) != 0 {
-			return false
-		}
-
-		r, _ := utf8.DecodeRuneInString(shortcut)
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-			return strings.EqualFold(input, shortcut) ||
-				k.MatchString(strings.ToLower(shortcut), strings.ToUpper(shortcut))
-		}
-
-		return input == shortcut || k.MatchString(shortcut)
-	}
-
-	return k.MatchString(shortcut)
-}
-
-func actionMenuDisplayLabel(index int, item ActionMenuItem, numbered bool) string {
-	if numbered {
-		return fmt.Sprintf("%d. %s", index+1, item.Label)
-	}
-
-	return item.Label
-}
-
 // ActionMenu is an embeddable interactive selection menu supporting arrow/vi
 // navigation, optional numbering, per-item letter shortcuts, and aligned badges.
-func ActionMenu(props ActionMenuProps) kitex.Node {
-	return actionMenuFC.Props(props)
-}
-
-var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node {
-	sheet := styles.Use(newActionMenuStyles)
+var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
+	sheet := styles.Use(NewActionMenuStyles)
 	cursor := UseCursor(len(props.Items), props.InitialIndex)
 
 	cur := cursor.Index
@@ -186,7 +151,7 @@ var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node
 		indentStr = strings.Repeat(" ", props.Indent)
 	}
 
-	return kitex.Box.Style(sheet.Menu, kitex.Map(props.Items, func(item ActionMenuItem, i int) kitex.Node {
+	return kx.Box.Style(sheet.Menu, kx.Map(props.Items, func(item ActionMenuItem, i int) kx.Node {
 		label := actionMenuDisplayLabel(i, item, props.Numbered)
 		prefix := "  "
 		row := unselectedStyle
@@ -202,40 +167,71 @@ var actionMenuFC = kitex.FC("ActionMenu", func(props ActionMenuProps) kitex.Node
 			row = pre
 		}
 
-		return kitex.Box.Style(sheet.Row,
-			kitex.Span.Style(pre, kitex.Text(indentStr+prefix)),
-			kitex.Span.Style(row, kitex.Text(label)),
-			kitex.If(item.Badge != "", func() kitex.Node {
+		return kx.Box.Style(sheet.Row,
+			kx.Span.Style(pre, kx.Text(indentStr+prefix)),
+			kx.Span.Style(row, kx.Text(label)),
+			kx.If(item.Badge != "", func() kx.Node {
 				badge := sheet.Badge
 				if item.BadgeStyle != nil {
 					badge = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
 				}
 
-				return kitex.Span.Style(badge, kitex.Text(item.Badge))
+				return kx.Span.Style(badge, kx.Text(item.Badge))
 			}),
 		)
 	}))
 })
 
-type actionMenuStyles struct {
-	Menu       style.Style
-	Row        style.Style
-	Selected   style.Style
-	Unselected style.Style
-	Badge      style.Style
+// MenuDigit maps an unmodified '1'..'9' key press to its 1-based menu index,
+// returning 0 for any other key.
+func MenuDigit(k key.Key) int {
+	if k.Mod != 0 {
+		return 0
+	}
+
+	text := k.Text
+	if text == "" && k.Code >= '1' && k.Code <= '9' {
+		text = string(k.Code)
+	}
+
+	if utf8.RuneCountInString(text) != 1 {
+		return 0
+	}
+
+	digit, _ := utf8.DecodeRuneInString(text)
+	if digit < '1' || digit > '9' {
+		return 0
+	}
+
+	return int(digit - '0')
 }
 
-func newActionMenuStyles(s *theme.Scheme) actionMenuStyles {
-	common := styles.NewCommon(s)
-
-	return actionMenuStyles{
-		Menu: common.Column.Width(style.Percent(100)),
-		Row:  common.Row.Width(style.Percent(100)),
-		Selected: style.S().
-			Bold(true).
-			Foreground(s.Color.Icon.Primary).
-			WhiteSpace(style.WhiteSpacePreWrap),
-		Unselected: common.Primary.WhiteSpace(style.WhiteSpacePreWrap),
-		Badge:      common.Muted.WhiteSpace(style.WhiteSpacePre),
+func matchMenuShortcut(input string, k event.KeyEvent, shortcut string) bool {
+	if shortcut == "" {
+		return false
 	}
+
+	if utf8.RuneCountInString(shortcut) == 1 {
+		if k.Mod&^(key.ModShift|key.ModCapsLock) != 0 {
+			return false
+		}
+
+		r, _ := utf8.DecodeRuneInString(shortcut)
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return strings.EqualFold(input, shortcut) ||
+				k.MatchString(strings.ToLower(shortcut), strings.ToUpper(shortcut))
+		}
+
+		return input == shortcut || k.MatchString(shortcut)
+	}
+
+	return k.MatchString(shortcut)
+}
+
+func actionMenuDisplayLabel(index int, item ActionMenuItem, numbered bool) string {
+	if numbered {
+		return fmt.Sprintf("%d. %s", index+1, item.Label)
+	}
+
+	return item.Label
 }

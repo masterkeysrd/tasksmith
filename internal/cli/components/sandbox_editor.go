@@ -8,7 +8,7 @@ import (
 
 	"github.com/masterkeysrd/kite/dom"
 	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -18,17 +18,80 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
-// SandboxPolicyKnob identifies one boolean sandbox.json posture toggle.
-type SandboxPolicyKnob string
+type EditorStyles struct {
+	Primary   style.Style
+	Secondary style.Style
+	Muted     style.Style
+	Warn      style.Style
+}
 
-const (
-	// KnobFailIfUnavailable toggles hard failure when kernel sandboxing is absent.
-	KnobFailIfUnavailable SandboxPolicyKnob = "failIfUnavailable"
-	// KnobAllowUnsandboxed toggles per-command unsandboxed execution.
-	KnobAllowUnsandboxed SandboxPolicyKnob = "allowUnsandboxed"
-	// KnobAutoAllowBash toggles auto-approval of safe sandboxed bash plans.
-	KnobAutoAllowBash SandboxPolicyKnob = "autoAllowBash"
-)
+type SandboxConfigEditorStyles struct {
+	EditorStyles
+	ResolvedStyles
+	Column, Wrap, InputRow, Input style.Style
+}
+
+func NewSandboxConfigEditorStyles(s *theme.Scheme) SandboxConfigEditorStyles {
+	c := styles.NewCommon(s)
+	pre := style.WhiteSpacePre
+	heading := style.S().Foreground(s.Color.Icon.Primary).
+		Bold(true).
+		WhiteSpace(pre)
+	muted, secondary := c.Muted.WhiteSpace(pre), c.Secondary.WhiteSpace(pre)
+
+	return SandboxConfigEditorStyles{
+		Input: style.S().Flex(1),
+		InputRow: style.S().
+			Display(style.DisplayFlex).
+			FlexDirection(style.FlexRow).
+			AlignItems(style.AlignCenter).
+			Width(style.Percent(100)),
+		EditorStyles: EditorStyles{Primary: heading, Secondary: secondary, Muted: muted, Warn: c.Warning.Bold(true)},
+		ResolvedStyles: ResolvedStyles{
+			Heading:     heading,
+			PrimaryText: c.Primary.WhiteSpace(pre),
+			Secondary:   secondary,
+			Muted:       muted,
+			Accent:      c.Accent.WhiteSpace(pre),
+			Success:     c.Success.WhiteSpace(pre),
+			Warn:        c.Warning.WhiteSpace(pre),
+			Danger:      c.Error.WhiteSpace(pre),
+		},
+		Column: c.Column.Width(style.Percent(100)), Wrap: c.Muted.OverflowWrap(style.OverflowWrapAnywhere),
+	}
+}
+
+type ResolvedStyles struct {
+	Heading     style.Style
+	PrimaryText style.Style
+	Secondary   style.Style
+	Muted       style.Style
+	Accent      style.Style
+	Success     style.Style
+	Warn        style.Style
+	Danger      style.Style
+}
+
+func (s ResolvedStyles) styleFor(role sandboxLineRole) style.Style {
+	switch role {
+	case lineHeading:
+		return s.Heading
+	case linePrimaryText:
+		return s.PrimaryText
+	case lineMuted:
+		return s.Muted
+	case lineAccent:
+		return s.Accent
+	case lineSuccess:
+		return s.Success
+	case lineWarn:
+		return s.Warn
+	case lineDanger:
+		return s.Danger
+	default:
+		return s.Secondary
+	}
+}
 
 // SandboxConfigEditorProps defines the properties for the SandboxConfigEditor component.
 type SandboxConfigEditorProps struct {
@@ -61,6 +124,576 @@ type SandboxConfigEditorProps struct {
 	OnClose          func()
 	OnClearError     func()
 }
+
+// SandboxConfigEditor is a 3-tab interactive sandbox.json configuration manager.
+var SandboxConfigEditor = kx.FC("SandboxConfigEditor", func(props SandboxConfigEditorProps) kx.Node {
+	sheet := styles.Use(NewSandboxConfigEditorStyles)
+	winSize := kx.UseViewportSize()
+
+	scopeIndex, setScopeIndex := kx.UseState(0) // 0: Project, 1: Global
+	activeScope := api.ScopeProject
+	scopeTitle := "Project"
+	scopeSettings := props.Response.Project
+
+	if scopeIndex() == 1 {
+		activeScope = api.ScopeGlobal
+		scopeTitle = "Global"
+		scopeSettings = props.Response.Global
+	}
+
+	var contentWidth int
+	if winSize.Width > 0 {
+		contentWidth = max(winSize.Width-6, 24)
+	}
+	truncate := func(s string) string {
+		if contentWidth <= 0 {
+			return s
+		}
+		out, _ := strutils.TruncateLine(s, contentWidth, "…")
+
+		return out
+	}
+	row := func(st style.Style, text string) kx.Node {
+		if text == "" {
+			text = " "
+		}
+
+		return kx.Box(kx.BoxProps{}, kx.Span.Style(st, kx.Text(truncate(text))))
+	}
+	page := SandboxPageProps{
+		SandboxConfigEditorProps: props,
+		Scope:                    activeScope,
+		Title:                    scopeTitle,
+		Settings:                 scopeSettings,
+
+		Row:    row,
+		Width:  contentWidth,
+		Height: winSize.Height,
+		ChangeScope: func() {
+			setScopeIndex(1 - scopeIndex())
+
+			if props.OnClearError != nil {
+				props.OnClearError()
+			}
+		},
+	}
+
+	return uicomponents.Tabs.Props(
+		uicomponents.TabsProps{
+			Header:      row(sheet.Primary, "Sandbox"),
+			Error:       props.ErrorMessage,
+			ArrowKeys:   true,
+			SwitchHint:  "←/→",
+			SwitchLabel: "Tab",
+			Numbered:    true,
+			OnChange: func(int) {
+				if props.OnClearError != nil {
+					props.OnClearError()
+				}
+			},
+			FooterActions: []uicomponents.KeyAction{
+				{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.OnClose},
+			},
+			Tabs: []uicomponents.Tab{
+				{
+					Label:   "Policy",
+					Meta:    sandboxTabMeta(sandboxTabPolicy, scopeTitle, props.Saving),
+					Content: func() kx.Node { return SandboxPolicyPage.Props(page) },
+				},
+				{
+					Label:   fmt.Sprintf("Exclusions (%d)", len(scopeSettings.ExcludedCommands)),
+					Meta:    sandboxTabMeta(sandboxTabExcluded, scopeTitle, props.Saving),
+					Content: func() kx.Node { return SandboxExcludedPage.Props(page) },
+				},
+				{
+					Label:   "Effective",
+					Meta:    sandboxTabMeta(sandboxTabResolved, scopeTitle, props.Saving),
+					Content: func() kx.Node { return SandboxEffectivePage.Props(page) },
+				},
+			},
+		},
+	)
+})
+
+type SandboxPageProps struct {
+	SandboxConfigEditorProps
+	Scope    api.PermissionScope
+	Title    string
+	Settings api.SandboxSettings
+
+	Row           func(style.Style, string) kx.Node
+	Width, Height int
+	ChangeScope   func()
+}
+
+var SandboxPolicyPage = kx.FC("SandboxPolicyPage", func(props SandboxPageProps) kx.Node {
+	scopeSettings, activeScope := props.Settings, props.Scope
+	activeLocked := props.LockedKnobs[activeScope]
+	policyRows := sandboxPolicyRows()
+	cursor := uicomponents.UseCursor(len(policyRows), 0)
+	cur := cursor.Index
+	actions := props.actions(cursor)
+	row := policyRows[cur]
+	update := func(reset bool) {
+		if row.knob == "" {
+			if props.OnSetMode != nil {
+				var mode api.SandboxMode
+				if !reset {
+					mode = nextSandboxMode(scopeSettings.Mode, props.Response.Effective.Mode)
+				}
+				props.OnSetMode(activeScope, mode)
+			}
+
+			return
+		}
+
+		if activeLocked[row.knob] != "" || props.OnToggleKnob == nil {
+			return
+		}
+		var value *bool
+
+		if !reset {
+			base := cmp.Or(knobValue(scopeSettings, row.knob), knobValue(props.Response.Effective, row.knob))
+			if base == nil {
+				return
+			}
+			next := !*base
+			value = &next
+		}
+		props.OnToggleKnob(activeScope, row.knob, value)
+	}
+	actions = append(actions, []uicomponents.KeyAction{
+		{Keys: []string{"space", "enter", "t"}, Label: "Toggle", OnPress: func() { update(false) }},
+		{Keys: []string{"x", "X", "backspace", "delete"}, Label: "Reset", OnPress: func() { update(true) }},
+	}...)
+	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
+
+	return SandboxPolicyTab.Props(SandboxPolicyTabProps{
+		ScopeTitle:    props.Title,
+		ScopeSettings: scopeSettings,
+		Effective:     props.Response.Effective,
+		SessionMode:   props.SessionMode,
+		Availability:  props.Response.Availability,
+		Restricted:    props.Response.Restricted,
+		Locked:        activeLocked,
+		Cursor:        cur,
+
+		Row: props.Row,
+	})
+})
+
+type SandboxPolicyTabProps struct {
+	ScopeTitle    string
+	ScopeSettings api.SandboxSettings
+	Effective     api.SandboxSettings
+	SessionMode   api.SandboxMode
+	Availability  api.SandboxAvailability
+	Restricted    bool
+	Locked        map[SandboxPolicyKnob]string
+	Cursor        int
+
+	Row func(style.Style, string) kx.Node
+}
+
+var SandboxPolicyTab = kx.FC("SandboxPolicyTab", func(p SandboxPolicyTabProps) kx.Node {
+	palette := styles.Use(NewSandboxConfigEditorStyles)
+	sheet := palette.EditorStyles
+	wrapColumn := func(text string, indent int) kx.Node {
+		return kx.Box.Style(
+			palette.Column.PaddingLeft(indent), kx.Span.Style(palette.Wrap, kx.Text(text)))
+	}
+
+	session := "none"
+	if p.SessionMode != "" {
+		session = fmt.Sprintf("%s sandbox (mode edits apply to new sessions)", p.SessionMode)
+	}
+
+	backend := uicomponents.KVItem{
+		Label: "Host backend",
+		Value: "⚠ unavailable — sessions run with local isolation",
+		Tone:  uicomponents.ToneWarning,
+	}
+	if p.Availability.Available {
+		backend.Value = "✔ " + p.Availability.Backend + " available"
+		backend.Tone = uicomponents.ToneSuccess
+	} else if p.Availability.Backend != "" {
+		backend.Value = "⚠ " + p.Availability.Backend + " unavailable"
+	}
+
+	trust := uicomponents.KVItem{Label: "Workspace trust", Value: "✔ trusted", Tone: uicomponents.ToneSuccess}
+	if p.Restricted {
+		trust.Value = "⚠ untrusted (unsandboxed execution disabled)"
+		trust.Tone = uicomponents.ToneWarning
+	}
+	rows := sandboxPolicyRows()
+	selectedRow := rows[p.Cursor]
+
+	detail := p.Row(sheet.Muted, "  key: "+selectedRow.key)
+	if p.Locked[selectedRow.knob] != "" {
+		detail = wrapColumn(
+			"key: "+selectedRow.key+" · locked: edit that scope (s) or its pinning setting to change this",
+			2,
+		)
+	}
+
+	return kx.Fragment(
+		uicomponents.KVList.Props(
+			uicomponents.KVListProps{
+				MinLabelWidth: 17,
+				Items:         []uicomponents.KVItem{{Label: "Active session", Value: session}, backend},
+			},
+		),
+		kx.If(
+			!p.Availability.Available && p.Availability.Error != "",
+			func() kx.Node { return p.Row(sheet.Muted, "  error: "+p.Availability.Error) },
+		),
+		kx.If(
+			!p.Availability.Available && p.Availability.Remediation != "",
+			func() kx.Node { return wrapColumn("Fix: "+p.Availability.Remediation, 0) },
+		),
+		uicomponents.KVList.Props(uicomponents.KVListProps{MinLabelWidth: 17, Items: []uicomponents.KVItem{trust}}),
+		p.Row(sheet.Muted, ""),
+		p.Row(sheet.Muted, policyRowText("Setting", "Effective", p.ScopeTitle+" override")),
+		kx.Map(rows, func(r sandboxPolicyRow, i int) kx.Node {
+			selected := p.Cursor == i
+
+			rowStyle := sheet.Secondary
+			if selected {
+				rowStyle = sheet.Primary
+			}
+
+			var effectiveCell, overrideCell string
+
+			if r.knob == "" {
+				effMode := p.Effective.Mode
+				if effMode == "" {
+					effMode = api.SandboxLocal
+				}
+				effectiveCell = "● " + string(effMode)
+			} else {
+				eff := knobValue(p.Effective, r.knob)
+
+				effectiveCell = "○ off"
+				if eff != nil && *eff {
+					effectiveCell = "● on"
+				}
+			}
+
+			if reason, locked := p.Locked[r.knob]; locked {
+				overrideCell = "🔒 locked (" + reason + ")"
+			} else if r.knob == "" {
+				if p.ScopeSettings.Mode != "" {
+					overrideCell = string(p.ScopeSettings.Mode)
+				} else {
+					overrideCell = "inherited"
+				}
+			} else if val := knobValue(p.ScopeSettings, r.knob); val != nil {
+				overrideCell = fmt.Sprintf("%v", *val)
+			} else {
+				overrideCell = "inherited"
+			}
+
+			mark := "  "
+			if selected {
+				mark = "❯ "
+			}
+
+			return p.Row(rowStyle, mark+policyRowText(r.label, effectiveCell, overrideCell))
+		}),
+		p.Row(sheet.Muted, ""),
+		wrapColumn(selectedRow.desc, 2),
+		detail,
+	)
+})
+
+var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(props SandboxPageProps) kx.Node {
+	scopeTitle, activeScope := props.Title, props.Scope
+	sheet := styles.Use(NewSandboxConfigEditorStyles)
+	excluded := props.Settings.ExcludedCommands
+	inherited := props.Response.Global.ExcludedCommands
+	effExclusionsOff := knobValue(props.Response.Effective, KnobAllowUnsandboxed) != nil &&
+		!*knobValue(props.Response.Effective, KnobAllowUnsandboxed)
+	inInput, setInInput := kx.UseState(false)
+	editing, setEditing := kx.UseState("") // non-empty while editing a pattern in place
+	inputText, setInputText := kx.UseState("")
+	localError, setLocalError := kx.UseState("")
+
+	inputRef := kx.UseRef[dom.Element](nil)
+	trail.UseFocus(inputRef, trail.FocusOptions{
+		AutoFocus: true,
+		IsActive:  inInput(),
+	})
+	clearError := func() {
+		setLocalError("")
+
+		if props.OnClearError != nil {
+			props.OnClearError()
+		}
+	}
+	cursor := uicomponents.UseCursor(len(excluded), 0)
+	cur := cursor.Index
+	actions := props.actions(cursor)
+	open := func(pattern string) {
+		setEditing(pattern)
+		setInputText(pattern)
+		setInInput(true)
+		clearError()
+	}
+	actions = append(actions, []uicomponents.KeyAction{
+		{Keys: []string{"a", "A"}, Label: "Add", OnPress: func() { open("") }},
+		{
+			Keys:     []string{"e", "E"},
+			Label:    "Edit",
+			Disabled: len(excluded) == 0,
+			OnPress:  func() { open(excluded[cur]) },
+		},
+		{
+			Keys:     []string{"d", "D", "backspace", "delete"},
+			Label:    "Delete",
+			Disabled: len(excluded) == 0,
+			OnPress: func() {
+				if props.OnRemoveExcluded != nil {
+					props.OnRemoveExcluded(activeScope, excluded[cur])
+				}
+			},
+		},
+	}...)
+	uicomponents.UseTabChrome(
+		uicomponents.TabChrome{
+			Actions:          actions,
+			Error:            localError(),
+			LockKeys:         inInput(),
+			OverrideBindings: []uicomponents.KeyBinding{{Key: "enter", Label: "Save"}, {Key: "esc", Label: "Cancel"}},
+		},
+	)
+	listHeight := max(props.Height-12, 5)
+	start, end := windowIndex(cur, len(excluded), listHeight)
+	body := SandboxExcludedTab.Props(SandboxExcludedTabProps{
+		ScopeTitle:  scopeTitle,
+		Excluded:    excluded,
+		Inherited:   inherited,
+		ShowInherit: activeScope == api.ScopeProject && len(inherited) > 0,
+		Cursor:      cur,
+		Start:       start,
+		End:         end,
+		WarnOff:     effExclusionsOff,
+
+		Row: props.Row,
+	})
+	var prompt kx.Node
+
+	if inInput() {
+		inputTitle := fmt.Sprintf("Add excluded command pattern (%s):", scopeTitle)
+		if editing() != "" {
+			inputTitle = fmt.Sprintf("Edit excluded command pattern (%s):", scopeTitle)
+		}
+		prompt = kx.Fragment(
+			kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.Primary, kx.Text(inputTitle))),
+			kx.Box.Style(
+				sheet.InputRow,
+				kx.Span.Style(sheet.Primary, kx.Text("❯ ")),
+				kx.Input(kx.InputProps{
+					Ref:   inputRef,
+					Value: inputText(),
+					Style: sheet.Input,
+					OnValueChange: func(val string) {
+						setInputText(val)
+
+						if localError() != "" {
+							setLocalError("")
+						}
+					},
+					OnKeyDown: func(ke *event.KeyEvent) {
+						switch {
+						case ke.MatchString("enter"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+
+							pattern := strings.TrimSpace(inputText())
+							if pattern == "" {
+								setLocalError("Pattern must not be empty")
+								return
+							}
+
+							if strings.ContainsAny(pattern, "\n\r") {
+								setLocalError("Pattern must be a single line")
+								return
+							}
+
+							if editing() != "" {
+								if pattern != editing() {
+									if containsPattern(excluded, pattern) {
+										setLocalError("Another exclusion already uses that pattern")
+										return
+									}
+
+									if props.OnEditExcluded != nil {
+										props.OnEditExcluded(activeScope, editing(), pattern)
+									}
+								}
+							} else {
+								if containsPattern(excluded, pattern) {
+									setLocalError("That pattern is already excluded")
+									return
+								}
+
+								if props.OnAddExcluded != nil {
+									props.OnAddExcluded(activeScope, pattern)
+								}
+							}
+							setInInput(false)
+							setEditing("")
+							setInputText("")
+						case ke.MatchString("esc", "escape"):
+							ke.PreventDefault()
+							ke.StopPropagation()
+							clearError()
+							setInInput(false)
+							setEditing("")
+							setInputText("")
+						}
+					},
+				}),
+			),
+			kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.EditorStyles.Muted,
+				kx.Text("Examples: git commit *, docker build *, make release"))),
+		)
+	}
+
+	return kx.Fragment(body, prompt)
+})
+
+type SandboxExcludedTabProps struct {
+	ScopeTitle  string
+	Excluded    []string
+	Inherited   []string
+	ShowInherit bool
+	Cursor      int
+	Start       int
+	End         int
+	WarnOff     bool
+
+	Row func(style.Style, string) kx.Node
+}
+
+var SandboxExcludedTab = kx.FC("SandboxExcludedTab", func(p SandboxExcludedTabProps) kx.Node {
+	sheet := styles.Use(NewSandboxConfigEditorStyles).EditorStyles
+
+	return kx.Fragment(
+		kx.If(p.WarnOff, func() kx.Node {
+			return p.Row(
+				sheet.Warn,
+				`⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`,
+			)
+		}),
+		p.Row(sheet.Secondary, fmt.Sprintf("Excluded commands — %s (%d)", p.ScopeTitle, len(p.Excluded))),
+		kx.If(len(p.Excluded) == 0, func() kx.Node {
+			return p.Row(sheet.Secondary, `No excluded commands. Press a to add one (e.g. "git commit *").`)
+		}),
+		kx.If(p.Start > 0, func() kx.Node {
+			return p.Row(sheet.Muted, fmt.Sprintf("  ↑ %d more", p.Start))
+		}),
+		kx.Map(p.Excluded[p.Start:p.End], func(pattern string, i int) kx.Node {
+			if p.Start+i == p.Cursor {
+				return p.Row(sheet.Primary, "❯ "+pattern)
+			}
+
+			return p.Row(sheet.Secondary, "  "+pattern)
+		}),
+		kx.If(p.End < len(p.Excluded), func() kx.Node {
+			return p.Row(sheet.Muted, fmt.Sprintf("  ↓ %d more", len(p.Excluded)-p.End))
+		}),
+		kx.If(p.ShowInherit, func() kx.Node {
+			return kx.Fragment(
+				p.Row(sheet.Muted, ""),
+				p.Row(
+					sheet.Muted,
+					fmt.Sprintf("Inherited from Global (%d) — press s to edit Global", len(p.Inherited)),
+				),
+				kx.Map(
+					p.Inherited,
+					func(pattern string, _ int) kx.Node { return p.Row(sheet.Muted, "  "+pattern) },
+				),
+			)
+		}),
+	)
+})
+
+var SandboxEffectivePage = kx.FC("SandboxEffectivePage", func(props SandboxPageProps) kx.Node {
+	offset, setOffset := kx.UseState(0)
+	resolvedContent := resolvedLines(props.Response)
+	const reserved = 7
+
+	viewport := 22
+	if props.Height > 0 {
+		viewport = max(props.Height-reserved, 4)
+	}
+	maxOffset := max(0, len(resolvedContent)-viewport)
+	pos := min(offset(), maxOffset)
+	move := func(delta int) { setOffset(max(0, min(maxOffset, pos+delta))) }
+	actions := sandboxMoveActions(move, "Scroll")
+	actions = append(actions, []uicomponents.KeyAction{
+		{Keys: []string{"pgup"}, Hint: "pgup/pgdn", Label: "Page", OnPress: func() { move(-viewport) }},
+		{Keys: []string{"pgdown", "space"}, OnPress: func() { move(viewport) }},
+		{Keys: []string{"g"}, OnPress: func() { setOffset(0) }},
+		{Keys: []string{"G", "shift+g"}, OnPress: func() { setOffset(maxOffset) }},
+	}...)
+	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
+
+	return SandboxResolvedTab.Props(SandboxResolvedTabProps{
+		Lines:        resolvedContent,
+		Pos:          pos,
+		End:          min(len(resolvedContent), pos+viewport),
+		Total:        len(resolvedContent),
+		ContentWidth: props.Width,
+
+		Row: props.Row,
+	})
+})
+
+type SandboxResolvedTabProps struct {
+	Lines        []sandboxLine
+	Pos          int
+	End          int
+	Total        int
+	ContentWidth int
+
+	Row func(style.Style, string) kx.Node
+}
+
+var SandboxResolvedTab = kx.FC("SandboxResolvedTab", func(p SandboxResolvedTabProps) kx.Node {
+	sheet := styles.Use(NewSandboxConfigEditorStyles).ResolvedStyles
+
+	return kx.Fragment(
+		kx.Map(p.Lines[p.Pos:p.End], func(line sandboxLine, _ int) kx.Node {
+			if len(line.spans) == 0 {
+				return p.Row(sheet.Muted, "")
+			}
+
+			return kx.Box(
+				kx.BoxProps{},
+				kx.Map(truncateSandboxSpans(line.spans, p.ContentWidth), func(span sandboxSpan, _ int) kx.Node {
+					return kx.Span.Style(sheet.styleFor(span.role), kx.Text(span.text))
+				}),
+			)
+		}),
+		kx.If(p.Total > p.End-p.Pos, func() kx.Node {
+			return p.Row(sheet.Muted, fmt.Sprintf("lines %d-%d of %d", p.Pos+1, p.End, p.Total))
+		}),
+	)
+})
+
+// SandboxPolicyKnob identifies one boolean sandbox.json posture toggle.
+type SandboxPolicyKnob string
+
+const (
+	// KnobFailIfUnavailable toggles hard failure when kernel sandboxing is absent.
+	KnobFailIfUnavailable SandboxPolicyKnob = "failIfUnavailable"
+	// KnobAllowUnsandboxed toggles per-command unsandboxed execution.
+	KnobAllowUnsandboxed SandboxPolicyKnob = "allowUnsandboxed"
+	// KnobAutoAllowBash toggles auto-approval of safe sandboxed bash plans.
+	KnobAutoAllowBash SandboxPolicyKnob = "autoAllowBash"
+)
 
 type sandboxEditorTab int
 
@@ -171,111 +804,6 @@ func windowIndex(cur, count, size int) (start, end int) {
 	return start, start + size
 }
 
-// SandboxConfigEditor is a 3-tab interactive sandbox.json configuration manager.
-func SandboxConfigEditor(props SandboxConfigEditorProps) kitex.Node {
-	return sandboxConfigEditorFC.Props(props)
-}
-
-var sandboxConfigEditorFC = kitex.FC("SandboxConfigEditor", func(props SandboxConfigEditorProps) kitex.Node {
-	sheet := styles.Use(newSandboxEditorStyles)
-	winSize := kitex.UseViewportSize()
-
-	scopeIndex, setScopeIndex := kitex.UseState(0) // 0: Project, 1: Global
-	activeScope := api.ScopeProject
-	scopeTitle := "Project"
-	scopeSettings := props.Response.Project
-
-	if scopeIndex() == 1 {
-		activeScope = api.ScopeGlobal
-		scopeTitle = "Global"
-		scopeSettings = props.Response.Global
-	}
-
-	var contentWidth int
-	if winSize.Width > 0 {
-		contentWidth = max(winSize.Width-6, 24)
-	}
-	truncate := func(s string) string {
-		if contentWidth <= 0 {
-			return s
-		}
-		out, _ := strutils.TruncateLine(s, contentWidth, "…")
-
-		return out
-	}
-	row := func(st style.Style, text string) kitex.Node {
-		if text == "" {
-			text = " "
-		}
-
-		return kitex.Box(kitex.BoxProps{}, kitex.Span.Style(st, kitex.Text(truncate(text))))
-	}
-	page := sandboxPageProps{
-		SandboxConfigEditorProps: props,
-		scope:                    activeScope,
-		title:                    scopeTitle,
-		settings:                 scopeSettings,
-		sheet:                    sheet,
-		row:                      row,
-		width:                    contentWidth,
-		height:                   winSize.Height,
-		changeScope: func() {
-			setScopeIndex(1 - scopeIndex())
-
-			if props.OnClearError != nil {
-				props.OnClearError()
-			}
-		},
-	}
-
-	return uicomponents.Tabs(
-		uicomponents.TabsProps{
-			Header:      row(sheet.primary, "Sandbox"),
-			Error:       props.ErrorMessage,
-			ArrowKeys:   true,
-			SwitchHint:  "←/→",
-			SwitchLabel: "Tab",
-			Numbered:    true,
-			OnChange: func(int) {
-				if props.OnClearError != nil {
-					props.OnClearError()
-				}
-			},
-			FooterActions: []uicomponents.KeyAction{
-				{Keys: []string{"esc", "escape"}, Label: "Close", OnPress: props.OnClose},
-			},
-			Tabs: []uicomponents.Tab{
-				{
-					Label:   "Policy",
-					Meta:    sandboxTabMeta(sandboxTabPolicy, scopeTitle, props.Saving),
-					Content: func() kitex.Node { return sandboxPolicyPage.Props(page) },
-				},
-				{
-					Label:   fmt.Sprintf("Exclusions (%d)", len(scopeSettings.ExcludedCommands)),
-					Meta:    sandboxTabMeta(sandboxTabExcluded, scopeTitle, props.Saving),
-					Content: func() kitex.Node { return sandboxExcludedPage.Props(page) },
-				},
-				{
-					Label:   "Effective",
-					Meta:    sandboxTabMeta(sandboxTabResolved, scopeTitle, props.Saving),
-					Content: func() kitex.Node { return sandboxEffectivePage.Props(page) },
-				},
-			},
-		},
-	)
-})
-
-type sandboxPageProps struct {
-	SandboxConfigEditorProps
-	scope         api.PermissionScope
-	title         string
-	settings      api.SandboxSettings
-	sheet         sandboxEditorStyles
-	row           func(style.Style, string) kitex.Node
-	width, height int
-	changeScope   func()
-}
-
 func sandboxMoveActions(move func(int), moveLabel string) []uicomponents.KeyAction {
 	return []uicomponents.KeyAction{
 		{Keys: []string{"up", "k", "ctrl+p"}, Hint: "↑/↓", Label: moveLabel, OnPress: func() { move(-1) }},
@@ -283,323 +811,16 @@ func sandboxMoveActions(move func(int), moveLabel string) []uicomponents.KeyActi
 	}
 }
 
-func (p sandboxPageProps) actions(cursor uicomponents.Cursor) []uicomponents.KeyAction {
+func (p SandboxPageProps) actions(cursor uicomponents.Cursor) []uicomponents.KeyAction {
 	return append(
 		[]uicomponents.KeyAction{
-			{Keys: []string{"s"}, Label: "Scope", OnPress: func() { cursor.Set(0); p.changeScope() }},
+			{Keys: []string{"s"}, Label: "Scope", OnPress: func() { cursor.Set(0); p.ChangeScope() }},
 		},
 		sandboxMoveActions(cursor.Move, "Move")...)
 }
 
-var sandboxPolicyPage = kitex.FC("SandboxPolicyPage", func(props sandboxPageProps) kitex.Node {
-	scopeSettings, activeScope := props.settings, props.scope
-	sheet := props.sheet
-	activeLocked := props.LockedKnobs[activeScope]
-	policyRows := sandboxPolicyRows()
-	cursor := uicomponents.UseCursor(len(policyRows), 0)
-	cur := cursor.Index
-	actions := props.actions(cursor)
-	row := policyRows[cur]
-	update := func(reset bool) {
-		if row.knob == "" {
-			if props.OnSetMode != nil {
-				var mode api.SandboxMode
-				if !reset {
-					mode = nextSandboxMode(scopeSettings.Mode, props.Response.Effective.Mode)
-				}
-				props.OnSetMode(activeScope, mode)
-			}
-
-			return
-		}
-
-		if activeLocked[row.knob] != "" || props.OnToggleKnob == nil {
-			return
-		}
-		var value *bool
-
-		if !reset {
-			base := cmp.Or(knobValue(scopeSettings, row.knob), knobValue(props.Response.Effective, row.knob))
-			if base == nil {
-				return
-			}
-			next := !*base
-			value = &next
-		}
-		props.OnToggleKnob(activeScope, row.knob, value)
-	}
-	actions = append(actions, []uicomponents.KeyAction{
-		{Keys: []string{"space", "enter", "t"}, Label: "Toggle", OnPress: func() { update(false) }},
-		{Keys: []string{"x", "X", "backspace", "delete"}, Label: "Reset", OnPress: func() { update(true) }},
-	}...)
-	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
-
-	return policyTabNodes(policyTabParams{
-		scopeTitle:    props.title,
-		scopeSettings: scopeSettings,
-		effective:     props.Response.Effective,
-		sessionMode:   props.SessionMode,
-		availability:  props.Response.Availability,
-		restricted:    props.Response.Restricted,
-		locked:        activeLocked,
-		cursor:        cur,
-		styles:        sheet.editorStyles,
-		row:           props.row,
-		wrapColumn: func(text string, indent int) kitex.Node {
-			return kitex.Box.Style(
-				sheet.column.PaddingLeft(indent), kitex.Span.Style(sheet.wrap, kitex.Text(text)))
-		},
-	})
-})
-
-var sandboxEffectivePage = kitex.FC("SandboxEffectivePage", func(props sandboxPageProps) kitex.Node {
-	offset, setOffset := kitex.UseState(0)
-	resolvedContent := resolvedLines(props.Response)
-	const reserved = 7
-
-	viewport := 22
-	if props.height > 0 {
-		viewport = max(props.height-reserved, 4)
-	}
-	maxOffset := max(0, len(resolvedContent)-viewport)
-	pos := min(offset(), maxOffset)
-	move := func(delta int) { setOffset(max(0, min(maxOffset, pos+delta))) }
-	actions := sandboxMoveActions(move, "Scroll")
-	actions = append(actions, []uicomponents.KeyAction{
-		{Keys: []string{"pgup"}, Hint: "pgup/pgdn", Label: "Page", OnPress: func() { move(-viewport) }},
-		{Keys: []string{"pgdown", "space"}, OnPress: func() { move(viewport) }},
-		{Keys: []string{"g"}, OnPress: func() { setOffset(0) }},
-		{Keys: []string{"G", "shift+g"}, OnPress: func() { setOffset(maxOffset) }},
-	}...)
-	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions})
-
-	return resolvedTabNodes(resolvedTabParams{
-		lines:        resolvedContent,
-		pos:          pos,
-		end:          min(len(resolvedContent), pos+viewport),
-		total:        len(resolvedContent),
-		contentWidth: props.width,
-		styles:       props.sheet.resolvedStyles,
-		row:          props.row,
-	})
-})
-
-var sandboxExcludedPage = kitex.FC("SandboxExcludedPage", func(props sandboxPageProps) kitex.Node {
-	scopeTitle, activeScope := props.title, props.scope
-	sheet := props.sheet
-	excluded := props.settings.ExcludedCommands
-	inherited := props.Response.Global.ExcludedCommands
-	effExclusionsOff := knobValue(props.Response.Effective, KnobAllowUnsandboxed) != nil &&
-		!*knobValue(props.Response.Effective, KnobAllowUnsandboxed)
-	inInput, setInInput := kitex.UseState(false)
-	editing, setEditing := kitex.UseState("") // non-empty while editing a pattern in place
-	inputText, setInputText := kitex.UseState("")
-	localError, setLocalError := kitex.UseState("")
-
-	inputRef := kitex.UseRef[dom.Element](nil)
-	trail.UseFocus(inputRef, trail.FocusOptions{
-		AutoFocus: true,
-		IsActive:  inInput(),
-	})
-	clearError := func() {
-		setLocalError("")
-
-		if props.OnClearError != nil {
-			props.OnClearError()
-		}
-	}
-	cursor := uicomponents.UseCursor(len(excluded), 0)
-	cur := cursor.Index
-	actions := props.actions(cursor)
-	open := func(pattern string) {
-		setEditing(pattern)
-		setInputText(pattern)
-		setInInput(true)
-		clearError()
-	}
-	actions = append(actions, []uicomponents.KeyAction{
-		{Keys: []string{"a", "A"}, Label: "Add", OnPress: func() { open("") }},
-		{
-			Keys:     []string{"e", "E"},
-			Label:    "Edit",
-			Disabled: len(excluded) == 0,
-			OnPress:  func() { open(excluded[cur]) },
-		},
-		{
-			Keys:     []string{"d", "D", "backspace", "delete"},
-			Label:    "Delete",
-			Disabled: len(excluded) == 0,
-			OnPress: func() {
-				if props.OnRemoveExcluded != nil {
-					props.OnRemoveExcluded(activeScope, excluded[cur])
-				}
-			},
-		},
-	}...)
-	uicomponents.UseTabChrome(
-		uicomponents.TabChrome{
-			Actions:          actions,
-			Error:            localError(),
-			LockKeys:         inInput(),
-			OverrideBindings: []uicomponents.KeyBinding{{Key: "enter", Label: "Save"}, {Key: "esc", Label: "Cancel"}},
-		},
-	)
-	listHeight := max(props.height-12, 5)
-	start, end := windowIndex(cur, len(excluded), listHeight)
-	body := excludedTabNodes(excludedTabParams{
-		scopeTitle:  scopeTitle,
-		excluded:    excluded,
-		inherited:   inherited,
-		showInherit: activeScope == api.ScopeProject && len(inherited) > 0,
-		cursor:      cur,
-		start:       start,
-		end:         end,
-		warnOff:     effExclusionsOff,
-		styles:      sheet.editorStyles,
-		row:         props.row,
-	})
-	var prompt kitex.Node
-
-	if inInput() {
-		inputTitle := fmt.Sprintf("Add excluded command pattern (%s):", scopeTitle)
-		if editing() != "" {
-			inputTitle = fmt.Sprintf("Edit excluded command pattern (%s):", scopeTitle)
-		}
-		prompt = kitex.Fragment(
-			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.primary, kitex.Text(inputTitle))),
-			kitex.Box.Style(
-				sheet.inputRow,
-				kitex.Span.Style(sheet.primary, kitex.Text("❯ ")),
-				kitex.Input(kitex.InputProps{
-					Ref:   inputRef,
-					Value: inputText(),
-					Style: sheet.input,
-					OnValueChange: func(val string) {
-						setInputText(val)
-
-						if localError() != "" {
-							setLocalError("")
-						}
-					},
-					OnKeyDown: func(ke *event.KeyEvent) {
-						switch {
-						case ke.MatchString("enter"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-
-							pattern := strings.TrimSpace(inputText())
-							if pattern == "" {
-								setLocalError("Pattern must not be empty")
-								return
-							}
-
-							if strings.ContainsAny(pattern, "\n\r") {
-								setLocalError("Pattern must be a single line")
-								return
-							}
-
-							if editing() != "" {
-								if pattern != editing() {
-									if containsPattern(excluded, pattern) {
-										setLocalError("Another exclusion already uses that pattern")
-										return
-									}
-
-									if props.OnEditExcluded != nil {
-										props.OnEditExcluded(activeScope, editing(), pattern)
-									}
-								}
-							} else {
-								if containsPattern(excluded, pattern) {
-									setLocalError("That pattern is already excluded")
-									return
-								}
-
-								if props.OnAddExcluded != nil {
-									props.OnAddExcluded(activeScope, pattern)
-								}
-							}
-							setInInput(false)
-							setEditing("")
-							setInputText("")
-						case ke.MatchString("esc", "escape"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							clearError()
-							setInInput(false)
-							setEditing("")
-							setInputText("")
-						}
-					},
-				}),
-			),
-			kitex.Box(kitex.BoxProps{}, kitex.Span.Style(sheet.editorStyles.muted,
-				kitex.Text("Examples: git commit *, docker build *, make release"))),
-		)
-	}
-
-	return kitex.Fragment(body, prompt)
-})
-
 func containsPattern(patterns []string, pattern string) bool {
 	return slices.Contains(patterns, pattern)
-}
-
-type editorStyles struct {
-	primary   style.Style
-	secondary style.Style
-	muted     style.Style
-	warn      style.Style
-}
-
-type sandboxEditorStyles struct {
-	editorStyles
-	resolvedStyles
-	column, wrap, inputRow, input style.Style
-}
-
-func newSandboxEditorStyles(s *theme.Scheme) sandboxEditorStyles {
-	c := styles.NewCommon(s)
-	pre := style.WhiteSpacePre
-	heading := style.S().Foreground(s.Color.Icon.Primary).
-		Bold(true).
-		WhiteSpace(pre)
-	muted, secondary := c.Muted.WhiteSpace(pre), c.Secondary.WhiteSpace(pre)
-
-	return sandboxEditorStyles{
-		input: style.S().Flex(1),
-		inputRow: style.S().
-			Display(style.DisplayFlex).
-			FlexDirection(style.FlexRow).
-			AlignItems(style.AlignCenter).
-			Width(style.Percent(100)),
-		editorStyles: editorStyles{primary: heading, secondary: secondary, muted: muted, warn: c.Warning.Bold(true)},
-		resolvedStyles: resolvedStyles{
-			heading:     heading,
-			primaryText: c.Primary.WhiteSpace(pre),
-			secondary:   secondary,
-			muted:       muted,
-			accent:      c.Accent.WhiteSpace(pre),
-			success:     c.Success.WhiteSpace(pre),
-			warn:        c.Warning.WhiteSpace(pre),
-			danger:      c.Error.WhiteSpace(pre),
-		},
-		column: c.Column.Width(style.Percent(100)), wrap: c.Muted.OverflowWrap(style.OverflowWrapAnywhere),
-	}
-}
-
-type policyTabParams struct {
-	scopeTitle    string
-	scopeSettings api.SandboxSettings
-	effective     api.SandboxSettings
-	sessionMode   api.SandboxMode
-	availability  api.SandboxAvailability
-	restricted    bool
-	locked        map[SandboxPolicyKnob]string
-	cursor        int
-	styles        editorStyles
-	row           func(style.Style, string) kitex.Node
-	wrapColumn    func(string, int) kitex.Node
 }
 
 const policyLabelCol = 22
@@ -607,164 +828,6 @@ const policyLabelCol = 22
 // policyRowText joins one policy table row with fixed column offsets.
 func policyRowText(label, effective, override string) string {
 	return fmt.Sprintf("%-*s%-14s%s", policyLabelCol, label, effective, override)
-}
-
-func policyTabNodes(p policyTabParams) kitex.Node {
-	session := "none"
-	if p.sessionMode != "" {
-		session = fmt.Sprintf("%s sandbox (mode edits apply to new sessions)", p.sessionMode)
-	}
-
-	backend := uicomponents.KVItem{
-		Label: "Host backend",
-		Value: "⚠ unavailable — sessions run with local isolation",
-		Tone:  uicomponents.ToneWarning,
-	}
-	if p.availability.Available {
-		backend.Value = "✔ " + p.availability.Backend + " available"
-		backend.Tone = uicomponents.ToneSuccess
-	} else if p.availability.Backend != "" {
-		backend.Value = "⚠ " + p.availability.Backend + " unavailable"
-	}
-
-	trust := uicomponents.KVItem{Label: "Workspace trust", Value: "✔ trusted", Tone: uicomponents.ToneSuccess}
-	if p.restricted {
-		trust.Value = "⚠ untrusted (unsandboxed execution disabled)"
-		trust.Tone = uicomponents.ToneWarning
-	}
-	rows := sandboxPolicyRows()
-	selectedRow := rows[p.cursor]
-
-	detail := p.row(p.styles.muted, "  key: "+selectedRow.key)
-	if p.locked[selectedRow.knob] != "" {
-		detail = p.wrapColumn(
-			"key: "+selectedRow.key+" · locked: edit that scope (s) or its pinning setting to change this",
-			2,
-		)
-	}
-
-	return kitex.Fragment(
-		uicomponents.KVList(
-			uicomponents.KVListProps{
-				MinLabelWidth: 17,
-				Items:         []uicomponents.KVItem{{Label: "Active session", Value: session}, backend},
-			},
-		),
-		kitex.If(
-			!p.availability.Available && p.availability.Error != "",
-			func() kitex.Node { return p.row(p.styles.muted, "  error: "+p.availability.Error) },
-		),
-		kitex.If(
-			!p.availability.Available && p.availability.Remediation != "",
-			func() kitex.Node { return p.wrapColumn("Fix: "+p.availability.Remediation, 0) },
-		),
-		uicomponents.KVList(uicomponents.KVListProps{MinLabelWidth: 17, Items: []uicomponents.KVItem{trust}}),
-		p.row(p.styles.muted, ""),
-		p.row(p.styles.muted, policyRowText("Setting", "Effective", p.scopeTitle+" override")),
-		kitex.Map(rows, func(r sandboxPolicyRow, i int) kitex.Node {
-			selected := p.cursor == i
-
-			rowStyle := p.styles.secondary
-			if selected {
-				rowStyle = p.styles.primary
-			}
-
-			var effectiveCell, overrideCell string
-
-			if r.knob == "" {
-				effMode := p.effective.Mode
-				if effMode == "" {
-					effMode = api.SandboxLocal
-				}
-				effectiveCell = "● " + string(effMode)
-			} else {
-				eff := knobValue(p.effective, r.knob)
-
-				effectiveCell = "○ off"
-				if eff != nil && *eff {
-					effectiveCell = "● on"
-				}
-			}
-
-			if reason, locked := p.locked[r.knob]; locked {
-				overrideCell = "🔒 locked (" + reason + ")"
-			} else if r.knob == "" {
-				if p.scopeSettings.Mode != "" {
-					overrideCell = string(p.scopeSettings.Mode)
-				} else {
-					overrideCell = "inherited"
-				}
-			} else if val := knobValue(p.scopeSettings, r.knob); val != nil {
-				overrideCell = fmt.Sprintf("%v", *val)
-			} else {
-				overrideCell = "inherited"
-			}
-
-			mark := "  "
-			if selected {
-				mark = "❯ "
-			}
-
-			return p.row(rowStyle, mark+policyRowText(r.label, effectiveCell, overrideCell))
-		}),
-		p.row(p.styles.muted, ""),
-		p.wrapColumn(selectedRow.desc, 2),
-		detail,
-	)
-}
-
-type excludedTabParams struct {
-	scopeTitle  string
-	excluded    []string
-	inherited   []string
-	showInherit bool
-	cursor      int
-	start       int
-	end         int
-	warnOff     bool
-	styles      editorStyles
-	row         func(style.Style, string) kitex.Node
-}
-
-func excludedTabNodes(p excludedTabParams) kitex.Node {
-	return kitex.Fragment(
-		kitex.If(p.warnOff, func() kitex.Node {
-			return p.row(
-				p.styles.warn,
-				`⚠ Inactive: "Allow unsandboxed" is off, so excluded commands still run sandboxed.`,
-			)
-		}),
-		p.row(p.styles.secondary, fmt.Sprintf("Excluded commands — %s (%d)", p.scopeTitle, len(p.excluded))),
-		kitex.If(len(p.excluded) == 0, func() kitex.Node {
-			return p.row(p.styles.secondary, `No excluded commands. Press a to add one (e.g. "git commit *").`)
-		}),
-		kitex.If(p.start > 0, func() kitex.Node {
-			return p.row(p.styles.muted, fmt.Sprintf("  ↑ %d more", p.start))
-		}),
-		kitex.Map(p.excluded[p.start:p.end], func(pattern string, i int) kitex.Node {
-			if p.start+i == p.cursor {
-				return p.row(p.styles.primary, "❯ "+pattern)
-			}
-
-			return p.row(p.styles.secondary, "  "+pattern)
-		}),
-		kitex.If(p.end < len(p.excluded), func() kitex.Node {
-			return p.row(p.styles.muted, fmt.Sprintf("  ↓ %d more", len(p.excluded)-p.end))
-		}),
-		kitex.If(p.showInherit, func() kitex.Node {
-			return kitex.Fragment(
-				p.row(p.styles.muted, ""),
-				p.row(
-					p.styles.muted,
-					fmt.Sprintf("Inherited from Global (%d) — press s to edit Global", len(p.inherited)),
-				),
-				kitex.Map(
-					p.inherited,
-					func(pattern string, _ int) kitex.Node { return p.row(p.styles.muted, "  "+pattern) },
-				),
-			)
-		}),
-	)
 }
 
 type sandboxLineRole int
@@ -914,38 +977,6 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 	return lines
 }
 
-type resolvedStyles struct {
-	heading     style.Style
-	primaryText style.Style
-	secondary   style.Style
-	muted       style.Style
-	accent      style.Style
-	success     style.Style
-	warn        style.Style
-	danger      style.Style
-}
-
-func (s resolvedStyles) styleFor(role sandboxLineRole) style.Style {
-	switch role {
-	case lineHeading:
-		return s.heading
-	case linePrimaryText:
-		return s.primaryText
-	case lineMuted:
-		return s.muted
-	case lineAccent:
-		return s.accent
-	case lineSuccess:
-		return s.success
-	case lineWarn:
-		return s.warn
-	case lineDanger:
-		return s.danger
-	default:
-		return s.secondary
-	}
-}
-
 func truncateSandboxSpans(spans []sandboxSpan, maxBytes int) []sandboxSpan {
 	if maxBytes <= 0 {
 		return spans
@@ -982,34 +1013,4 @@ func truncateSandboxSpans(spans []sandboxSpan, maxBytes int) []sandboxSpan {
 	}
 
 	return out
-}
-
-type resolvedTabParams struct {
-	lines        []sandboxLine
-	pos          int
-	end          int
-	total        int
-	contentWidth int
-	styles       resolvedStyles
-	row          func(style.Style, string) kitex.Node
-}
-
-func resolvedTabNodes(p resolvedTabParams) kitex.Node {
-	return kitex.Fragment(
-		kitex.Map(p.lines[p.pos:p.end], func(line sandboxLine, _ int) kitex.Node {
-			if len(line.spans) == 0 {
-				return p.row(p.styles.muted, "")
-			}
-
-			return kitex.Box(
-				kitex.BoxProps{},
-				kitex.Map(truncateSandboxSpans(line.spans, p.contentWidth), func(span sandboxSpan, _ int) kitex.Node {
-					return kitex.Span.Style(p.styles.styleFor(span.role), kitex.Text(span.text))
-				}),
-			)
-		}),
-		kitex.If(p.total > p.end-p.pos, func() kitex.Node {
-			return p.row(p.styles.muted, fmt.Sprintf("lines %d-%d of %d", p.pos+1, p.end, p.total))
-		}),
-	)
 }
