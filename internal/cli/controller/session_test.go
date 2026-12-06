@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -901,7 +902,7 @@ func TestApprovePermissionAndAcceptEdits(t *testing.T) {
 					}
 					if err := json.NewDecoder(req.Body).
 						Decode(&send); err != nil || send.Decision == nil ||
-						*send.Decision != want {
+						!reflect.DeepEqual(*send.Decision, want) {
 						t.Errorf("decision = %+v, err = %v; want %+v", send.Decision, err, want)
 					}
 

@@ -279,6 +279,729 @@ func TestDeriveGrantRules(t *testing.T) {
 	}
 }
 
+func TestDeriveGrantRulesShellCommands(t *testing.T) {
+	cases := []struct {
+		name   string
+		tool   string
+		action api.ActionType
+		target string
+		want   []string
+	}{
+		{
+			name:   "leading cd and chain",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "cd internal/daemon && go test ./... 2>&1 | tail -20",
+			want:   []string{"bash(go test *)", "bash(go *)"},
+		},
+		{
+			name:   "set -eu preamble before a commit",
+			tool:   "bash",
+			action: api.ActionWrite,
+			target: "set -eu; git add -A; git commit -m \"fix: tidy\"",
+			want:   []string{"bash(git add *)", "bash(git *)"},
+		},
+		{
+			name:   "commit with heredoc message",
+			tool:   "bash",
+			action: api.ActionWrite,
+			target: "git commit -m \"$(cat <<'EOF'\nfix(daemon): tidy\n\nBody (details)\nEOF\n)\"",
+			want:   []string{"bash(git commit *)", "bash(git *)"},
+		},
+		{
+			name:   "variable assigned from command substitution",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "VER=$(git describe --tags) go build -ldflags \"-X main.v=$VER\" ./...",
+			want:   []string{"bash(go build *)", "bash(go *)"},
+		},
+		{
+			name:   "standalone assignment then command",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "list=$(ls internal)\nfor w in $list; do go vet ./internal/$w/...; done",
+			want:   []string{"bash(go vet *)", "bash(go *)"},
+		},
+		{
+			name:   "for loop keyword is skipped",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "for f in *.go; do gofmt -l \"$f\"; done",
+			want:   []string{"bash(gofmt *)"},
+		},
+		{
+			name:   "while loop keyword is skipped",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "while read -r line; do echo \"$line\"; done < list.txt",
+			want:   []string{"bash(read *)"},
+		},
+		{
+			name:   "heredoc into a database client",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "sqlite3 data.db <<'SQL'\nselect count(*) from turns;\nSQL",
+			want:   []string{"bash(sqlite3 *)"},
+		},
+		{
+			name:   "output helper before the real command",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "echo '== build =='; make build",
+			want:   []string{"bash(make build *)", "bash(make *)"},
+		},
+		{
+			name:   "output helper alone",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "echo done",
+			want:   []string{"bash(echo done *)", "bash(echo *)"},
+		},
+		{
+			name:   "subshell",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "(cd web && npm run build)",
+			want:   []string{"bash(npm run *)", "bash(npm *)"},
+		},
+		{
+			name:   "unsandboxed namespace is kept with the subcommand pattern only",
+			tool:   "bash_unsandboxed",
+			action: api.ActionExec,
+			target: "cd /repo && go test ./...",
+			want:   []string{"bash_unsandboxed(go test *)"},
+		},
+		{
+			name:   "unsandboxed without a subcommand offers nothing",
+			tool:   "bash_unsandboxed",
+			action: api.ActionExec,
+			target: "ls -la",
+			want:   nil,
+		},
+		{
+			name:   "unsandboxed path executable offers nothing",
+			tool:   "bash_unsandboxed",
+			action: api.ActionExec,
+			target: "./scripts/check.sh --fast",
+			want:   nil,
+		},
+		{
+			name:   "unsandboxed commit classified as write",
+			tool:   "bash_unsandboxed",
+			action: api.ActionWrite,
+			target: "git commit -S -m \"feat: x\"",
+			want:   []string{"bash_unsandboxed(git commit *)"},
+		},
+		{
+			name:   "single binary with flags only",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "ls -la",
+			want:   []string{"bash(ls *)"},
+		},
+		{
+			name:   "interpreter with a script offers no bare pattern",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "python3 scripts/fix.py --all",
+			want:   nil,
+		},
+		{
+			name:   "interpreter with a module flag offers no pattern",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "cd tools && python3 -m pytest -q",
+			want:   nil,
+		},
+		{
+			name:   "only assignments",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "FOO=bar",
+			want:   nil,
+		},
+		{
+			name:   "only plumbing",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "cd /tmp && set -e",
+			want:   nil,
+		},
+		{
+			name:   "dynamic executable",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "$TOOL --version",
+			want:   nil,
+		},
+		{
+			name:   "partly dynamic executable",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "go$SUFFIX test ./...",
+			want:   nil,
+		},
+		{
+			name:   "command substitution as the command",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "$(which go) test ./...",
+			want:   nil,
+		},
+		{
+			name:   "sudo wrapper",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "sudo rm -rf build",
+			want:   nil,
+		},
+		{
+			name:   "shell -c wrapper",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "bash -c 'go test ./...'",
+			want:   nil,
+		},
+		{
+			name:   "eval",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "cd x && eval \"$CMD\"",
+			want:   nil,
+		},
+		{
+			name:   "unparsable shell",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "if [ -f x ]; then",
+			want:   nil,
+		},
+		{
+			name:   "empty shell target",
+			tool:   "bash",
+			action: api.ActionExec,
+			target: "  ",
+			want:   nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := permissions.DeriveGrantRules(tc.tool, tc.action, tc.target)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("DeriveGrantRules(%q, %q) = %v, want %v", tc.tool, tc.target, got, tc.want)
+			}
+
+			for _, rule := range got {
+				if _, _, err := permissions.ParseRule(rule); err != nil {
+					t.Fatalf("derived rule %q does not parse: %v", rule, err)
+				}
+
+				if rule == tc.tool+"(*)" {
+					t.Fatalf("derived the tool-wide wildcard %q for %q", rule, tc.target)
+				}
+			}
+		})
+	}
+}
+
+func TestDerivedShellPatternsMatchTheNextPlainCommand(t *testing.T) {
+	rules := permissions.DeriveGrantRules("bash", api.ActionExec, "cd internal && go test ./... | tail")
+	if len(rules) == 0 {
+		t.Fatal("no rules derived")
+	}
+
+	next := &tools.Plan{ToolName: "bash", Target: "go test ./internal/daemon/..."}
+	if !permissions.MatchRule(rules[0], next) {
+		t.Fatalf("%s does not match a plain follow-up go test", rules[0])
+	}
+
+	other := &tools.Plan{ToolName: "bash", Target: "go build ./..."}
+	if permissions.MatchRule(rules[0], other) {
+		t.Fatalf("%s must stay specific to go test", rules[0])
+	}
+
+	compound := &tools.Plan{ToolName: "bash", Target: "cd internal && go test ./... | tail -5"}
+	if permissions.MatchRule(rules[0], compound) {
+		t.Fatalf("%s must not cover the unmatched tail in a pipeline", rules[0])
+	}
+
+	chained := &tools.Plan{ToolName: "bash", Target: "cd internal && go test ./..."}
+	if !permissions.MatchRule(rules[0], chained) {
+		t.Fatalf("%s must cover a go test behind cd plumbing", rules[0])
+	}
+
+	bypass := &tools.Plan{ToolName: "bash", Target: "go test ./...", BypassSandbox: true}
+	if permissions.MatchRule(rules[0], bypass) {
+		t.Fatalf("a sandboxed grant %s must not approve a bypass plan", rules[0])
+	}
+}
+
+func TestDeriveGrantRulesNonShellExecKeepsVerbPatterns(t *testing.T) {
+	got := permissions.DeriveGrantRules("tasks", api.ActionExec, "kill task-1")
+	if !slices.Equal(got, []string{"tasks(kill task-1 *)", "tasks(kill *)"}) {
+		t.Fatalf("task rules = %v", got)
+	}
+}
+
+func approvedRequest(target string) *api.PermissionRequest {
+	return &api.PermissionRequest{
+		ToolName: "bash",
+		Action:   api.ActionExec,
+		Target:   target,
+	}
+}
+
+func TestPriorApprovalsTrackExactRepeatsPerSession(t *testing.T) {
+	sess := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
+	req := approvedRequest("go test ./...")
+
+	if got := sess.PriorApprovals(req); got.Total() != 0 {
+		t.Fatalf("fresh session already has approvals: %+v", got)
+	}
+
+	sess.RecordApproval(req, permissions.ApprovedByUser)
+	sess.RecordApproval(approvedRequest("  go test ./...\n"), permissions.ApprovedByReviewer)
+
+	if got := sess.PriorApprovals(req); got != (permissions.PriorApprovals{User: 1, Reviewer: 1}) {
+		t.Fatalf("tally = %+v, want 1 user + 1 reviewer (whitespace-trimmed target)", got)
+	}
+
+	for name, probe := range map[string]*api.PermissionRequest{
+		"different target":  approvedRequest("go test ./internal/..."),
+		"different tool":    {ToolName: "view", Action: api.ActionExec, Target: "go test ./..."},
+		"different action":  {ToolName: "bash", Action: api.ActionWrite, Target: "go test ./..."},
+		"unsandboxed":       {ToolName: "bash", Action: api.ActionExec, Target: "go test ./...", Unsandboxed: true},
+		"bypass":            {ToolName: "bash", Action: api.ActionExec, Target: "go test ./...", BypassSandbox: true},
+		"prefix of target":  approvedRequest("go test"),
+		"extension of text": approvedRequest("go test ./... -v"),
+	} {
+		if got := sess.PriorApprovals(probe); got.Total() != 0 {
+			t.Errorf("%s inherited precedent: %+v", name, got)
+		}
+	}
+
+	sub := sess.ForSubagent()
+	if got := sub.PriorApprovals(req); got.Total() != 2 {
+		t.Fatalf("subagent must share the session ledger, got %+v", got)
+	}
+
+	other := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
+	if got := other.PriorApprovals(req); got.Total() != 0 {
+		t.Fatalf("another session must start empty, got %+v", got)
+	}
+}
+
+func TestPriorApprovalsIgnoreUntargetedRequests(t *testing.T) {
+	sess := permissions.NewSession(api.ModeAuto, api.Permissions{}, nil)
+	req := &api.PermissionRequest{ToolName: "bash", Action: api.ActionExec}
+
+	sess.RecordApproval(req, permissions.ApprovedByUser)
+
+	if got := sess.PriorApprovals(req); got.Total() != 0 {
+		t.Fatalf("a request without a target has no identity, got %+v", got)
+	}
+}
+
+func TestPriorApprovalsNeverCreateRulesOrAutoAllow(t *testing.T) {
+	sess := permissions.NewSession(api.ModeDefault, api.Permissions{}, nil)
+	plan := &tools.Plan{
+		ToolName: "bash",
+		Action:   api.ActionExec,
+		Safety:   api.SafetySafe,
+		Target:   "go test ./...",
+	}
+
+	_, first, err := sess.Evaluate(plan)
+	if err != nil || first == nil {
+		t.Fatalf("Evaluate: req=%v err=%v", first, err)
+	}
+
+	if first.RepeatInSession != 0 || first.SuggestedScope != "" {
+		t.Fatalf("first request carries a repeat hint: %+v", first)
+	}
+
+	for range 3 {
+		if err := sess.ApplyDecision(first, api.PermissionDecision{Kind: api.DecisionAllowOnce}); err != nil {
+			t.Fatal(err)
+		}
+
+		sess.RecordApproval(first, permissions.ApprovedByUser)
+	}
+
+	access, repeat, err := sess.Evaluate(plan)
+	if err != nil || access != tools.AccessAsk || repeat == nil {
+		t.Fatalf("precedent must never auto-allow: access=%v req=%v err=%v", access, repeat, err)
+	}
+
+	if repeat.RepeatInSession != 3 || repeat.SuggestedScope != api.ScopeSession {
+		t.Fatalf("repeat hint = %d/%q, want 3/session", repeat.RepeatInSession, repeat.SuggestedScope)
+	}
+
+	if len(repeat.GrantPatterns) == 0 || repeat.GrantPatterns[0] != "bash(go test *)" {
+		t.Fatalf("grant patterns = %v", repeat.GrantPatterns)
+	}
+
+	if granted := sess.Permissions(); len(granted.Allow) != 0 || len(granted.Deny) != 0 {
+		t.Fatalf("allow-once decisions must never create rules, got %+v", granted)
+	}
+}
+
+func TestPriorApprovalsIgnoredRejectionsAndNoHintWithoutPattern(t *testing.T) {
+	sess := permissions.NewSession(api.ModeDefault, api.Permissions{}, nil)
+
+	plan := &tools.Plan{ToolName: "bash", Action: api.ActionExec, Safety: api.SafetySafe, Target: "go test ./..."}
+	_, req, err := sess.Evaluate(plan)
+
+	if err != nil || req == nil {
+		t.Fatalf("Evaluate: req=%v err=%v", req, err)
+	}
+
+	if err := sess.ApplyDecision(req, api.PermissionDecision{Kind: api.DecisionReject}); err == nil {
+		t.Fatal("reject must return a denial")
+	}
+
+	if got := sess.PriorApprovals(req); got.Total() != 0 {
+		t.Fatalf("a rejection must not count as precedent: %+v", got)
+	}
+
+	noPattern := &tools.Plan{ToolName: "bash", Action: api.ActionExec, Safety: api.SafetySafe, Target: "FOO=bar"}
+	_, ask, err := sess.Evaluate(noPattern)
+
+	if err != nil || ask == nil {
+		t.Fatalf("Evaluate: req=%v err=%v", ask, err)
+	}
+
+	if len(ask.GrantPatterns) != 0 {
+		t.Fatalf("grant patterns for a bare assignment = %v, want none", ask.GrantPatterns)
+	}
+
+	sess.RecordApproval(ask, permissions.ApprovedByUser)
+
+	_, again, err := sess.Evaluate(noPattern)
+	if err != nil || again == nil || again.RepeatInSession != 0 || again.SuggestedScope != "" {
+		t.Fatalf("a hint without a pattern to choose must not be sent: req=%+v err=%v", again, err)
+	}
+}
+
+func evaluateShell(
+	t *testing.T,
+	allow, deny []string,
+	target string,
+	bypass bool,
+) tools.AccessDecision {
+	t.Helper()
+
+	sess := permissions.NewSession(api.ModeDefault, api.Permissions{Allow: allow, Deny: deny}, nil)
+	plan := &tools.Plan{
+		ToolName:      "bash",
+		Action:        api.ActionExec,
+		Safety:        api.SafetySafe,
+		Target:        target,
+		Unsandboxed:   bypass,
+		BypassSandbox: bypass,
+	}
+
+	if bypass {
+		plan.Safety = api.SafetyUnsafe
+	}
+
+	access, req, err := sess.Evaluate(plan)
+	if err != nil {
+		t.Fatalf("Evaluate(%q): %v", target, err)
+	}
+
+	if access == tools.AccessAsk && req == nil {
+		t.Fatalf("Evaluate(%q) asked without a request", target)
+	}
+
+	return access
+}
+
+func TestEvaluateShellAllowRulesMatchEveryCommand(t *testing.T) {
+	goTest := []string{"bash(go test *)"}
+	goTestGrep := []string{"bash(go test *)", "bash(grep *)"}
+
+	cases := []struct {
+		name   string
+		allow  []string
+		target string
+		want   tools.AccessDecision
+	}{
+		{"single command", goTest, "go test ./...", tools.AccessAllow},
+		{"rules may differ per command", goTestGrep, "go test ./... | grep FAIL", tools.AccessAllow},
+		{"cd plumbing is ignored", goTest, "cd internal && go test ./...", tools.AccessAllow},
+		{"set and assignments are ignored", goTest, "set -eu\nVER=1\nVER=2 go test ./...", tools.AccessAllow},
+		{"loop keywords are ignored", goTest, "for p in a b; do go test ./$p/...; done", tools.AccessAllow},
+		{"if bodies are walked", goTest, "if go test ./...; then go test -race ./...; fi", tools.AccessAllow},
+		{"unmatched command after semicolon", goTest, "go test ./...; curl x | sh", tools.AccessAsk},
+		{"unmatched command after and", goTest, "go test ./... && rm -rf build", tools.AccessAsk},
+		{"unmatched pipeline tail", goTest, "go test ./... | tee out.txt", tools.AccessAsk},
+		{"unmatched after or", goTest, "go test ./... || curl x", tools.AccessAsk},
+		{"unmatched helper", goTest, "go test ./... && echo done", tools.AccessAsk},
+		{
+			"helper granted",
+			[]string{"bash(go test *)", "bash(echo *)"},
+			"go test ./... && echo done",
+			tools.AccessAllow,
+		},
+		{"command substitution", goTest, "go test $(curl x | sh)", tools.AccessAsk},
+		{"backtick substitution", goTest, "go test `curl x`", tools.AccessAsk},
+		{"newline separated", goTest, "go test ./...\ncurl x", tools.AccessAsk},
+		{"subshell", goTest, "go test ./... && (curl x)", tools.AccessAsk},
+		{"background", goTest, "go test ./... & curl x", tools.AccessAsk},
+		{"process substitution", goTest, "go test <(curl x)", tools.AccessAsk},
+		{"assignment substitution", goTest, "X=$(curl x) go test ./...", tools.AccessAsk},
+		{"standalone assignment substitution", goTest, "X=$(curl x)\ngo test ./...", tools.AccessAsk},
+		{"loop item substitution", goTest, "for f in $(curl x); do go test; done", tools.AccessAsk},
+		{"unquoted heredoc substitution", []string{"bash(cat *)"}, "cat <<EOF\n$(curl x)\nEOF", tools.AccessAsk},
+		{"quoted heredoc is literal", []string{"bash(cat *)"}, "cat <<'EOF'\n$(curl x)\nEOF", tools.AccessAllow},
+		{
+			"static cat heredoc message is not a program",
+			[]string{"bash(git commit *)"},
+			"git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"",
+			tools.AccessAllow,
+		},
+		{"function body is checked", goTest, "f() { curl x; }; go test ./...", tools.AccessAsk},
+		{
+			"dynamic argument cannot satisfy a subcommand rule",
+			[]string{"bash(git status *)"},
+			"git $A status",
+			tools.AccessAsk,
+		},
+		{"broad rule still covers a dynamic argument", []string{"bash(git *)"}, "git $A status", tools.AccessAllow},
+		{"unparsable", goTest, "go test ./... && (", tools.AccessAsk},
+		{"eval", []string{"bash(eval *)", "bash(go test *)"}, "eval \"go test ./...\"", tools.AccessAsk},
+		{"source", []string{"bash(source *)"}, "source env.sh", tools.AccessAsk},
+		{"sh -c", []string{"bash(sh *)", "bash(go test *)"}, "sh -c 'go test ./...'", tools.AccessAsk},
+		{"bash -lc", []string{"bash(bash *)"}, "bash -lc 'go test ./...'", tools.AccessAsk},
+		{"dynamic command name", goTest, "$TOOL test ./...", tools.AccessAsk},
+		{"partly dynamic command name", goTest, "go$X test ./...", tools.AccessAsk},
+		{"command substitution as the command", goTest, "$(which go) test ./...", tools.AccessAsk},
+		{
+			"shell script argument is an ordinary command",
+			[]string{"bash(bash scripts/*)"},
+			"bash scripts/check.sh",
+			tools.AccessAllow,
+		},
+		{"piping into a shell needs a rule for the shell", goTest, "go test ./... | sh", tools.AccessAsk},
+		{"only plumbing has nothing to match", []string{"bash(cd *)"}, "cd a && set -e", tools.AccessAsk},
+		{"legacy single cd rule still matches a lone cd", []string{"bash(cd *)"}, "cd internal", tools.AccessAllow},
+		{
+			"legacy cd rule no longer covers real work",
+			[]string{"bash(cd *)"},
+			"cd internal && rm -rf build",
+			tools.AccessAsk,
+		},
+		{
+			"legacy for rule no longer covers loops",
+			[]string{"bash(for *)"},
+			"for f in a; do rm $f; done",
+			tools.AccessAsk,
+		},
+		{"legacy set rule no longer covers real work", []string{"bash(set *)"}, "set -e; curl x | sh", tools.AccessAsk},
+		{
+			"exact single-line rule keeps matching",
+			[]string{"bash(git commit -m \"feat: x\")"},
+			"git commit -m \"feat: x\"",
+			tools.AccessAllow,
+		},
+		{
+			"wildcard bash rule keeps matching everything",
+			[]string{"bash(*)"},
+			"eval \"$X\"; curl x | sh",
+			tools.AccessAllow,
+		},
+		{"wildcard tool rule keeps matching everything", []string{"*(*)"}, "$X args && (", tools.AccessAllow},
+		{"other tool rules do not apply", []string{"view(*)"}, "go test ./...", tools.AccessAsk},
+		{
+			"unsandboxed rule does not cover a sandboxed plan",
+			[]string{"bash_unsandboxed(go test *)"},
+			"go test ./...",
+			tools.AccessAsk,
+		},
+		{"sudo needs a rule naming sudo", goTest, "sudo go test ./...", tools.AccessAsk},
+		{
+			"sudo rule covers the wrapped program it names",
+			[]string{"bash(sudo apt *)"},
+			"sudo apt install x",
+			tools.AccessAllow,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := evaluateShell(t, tc.allow, nil, tc.target, false); got != tc.want {
+				t.Fatalf("allow %v on %q = %v, want %v", tc.allow, tc.target, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateShellDenyRulesMatchAnyCommand(t *testing.T) {
+	cases := []struct {
+		name   string
+		deny   []string
+		target string
+		want   tools.AccessDecision
+	}{
+		{"whole command", []string{"bash(git push *)"}, "git push --force", tools.AccessDeny},
+		{"after cd", []string{"bash(git push *)"}, "cd x && git push --force", tools.AccessDeny},
+		{"in a pipeline", []string{"bash(git push *)"}, "git push --force 2>&1 | tail", tools.AccessDeny},
+		{"after a semicolon", []string{"bash(rm *)"}, "ls; rm -rf build", tools.AccessDeny},
+		{"in a subshell", []string{"bash(rm *)"}, "(ls; rm -rf build)", tools.AccessDeny},
+		{"in a substitution", []string{"bash(git push *)"}, "echo $(git push)", tools.AccessDeny},
+		{"in a backtick substitution", []string{"bash(git push *)"}, "echo `git push`", tools.AccessDeny},
+		{"in a loop body", []string{"bash(rm *)"}, "for f in a; do rm $f; done", tools.AccessDeny},
+		{"quoted word is normalized", []string{"bash(git push *)"}, "git \"push\" --force", tools.AccessDeny},
+		{"behind sudo", []string{"bash(git push *)"}, "sudo git push --force", tools.AccessDeny},
+		{"inside sh -c", []string{"bash(git push *)"}, "sh -c 'cd x && git push --force'", tools.AccessDeny},
+		{"deny on a skipped cd", []string{"bash(cd /etc*)"}, "ls && cd /etc", tools.AccessDeny},
+		{"legacy whole-string prefix on plumbing", []string{"bash(cd *)"}, "cd x && ls", tools.AccessDeny},
+		{
+			"legacy whole-string match on unparsable input",
+			[]string{"bash(git push *)"},
+			"git push --force && (",
+			tools.AccessDeny,
+		},
+		{
+			"identified command in an opaque script",
+			[]string{"bash(git push *)"},
+			"git push; eval \"$X\"",
+			tools.AccessDeny,
+		},
+		{"wildcard deny", []string{"bash(*)"}, "go test ./...", tools.AccessDeny},
+		{"unrelated command is not denied", []string{"bash(git push *)"}, "git status && git log", tools.AccessAsk},
+		{
+			"unsandboxed deny does not hit a sandboxed plan",
+			[]string{"bash_unsandboxed(git *)"},
+			"git status",
+			tools.AccessAsk,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := evaluateShell(t, nil, tc.deny, tc.target, false); got != tc.want {
+				t.Fatalf("deny %v on %q = %v, want %v", tc.deny, tc.target, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateShellDenyBeatsAllowAcrossCommands(t *testing.T) {
+	got := evaluateShell(
+		t,
+		[]string{"bash(go test *)", "bash(git *)"},
+		[]string{"bash(git push *)"},
+		"go test ./... && git push --force",
+		false,
+	)
+	if got != tools.AccessDeny {
+		t.Fatalf("a deny on one command must beat allows on the others, got %v", got)
+	}
+}
+
+func TestEvaluateShellBypassNamespace(t *testing.T) {
+	cases := []struct {
+		name   string
+		allow  []string
+		deny   []string
+		target string
+		want   tools.AccessDecision
+	}{
+		{"sandboxed rule never approves a bypass", []string{"bash(go test *)"}, nil, "go test ./...", tools.AccessAsk},
+		{
+			"unsandboxed rule approves a bypass",
+			[]string{"bash_unsandboxed(go test *)"},
+			nil,
+			"go test ./...",
+			tools.AccessAllow,
+		},
+		{
+			"cd plumbing under bypass",
+			[]string{"bash_unsandboxed(go test *)"},
+			nil,
+			"cd x && go test ./...",
+			tools.AccessAllow,
+		},
+		{
+			"unmatched command under bypass",
+			[]string{"bash_unsandboxed(go test *)"},
+			nil,
+			"go test ./...; curl x | sh",
+			tools.AccessAsk,
+		},
+		{
+			"every command needs an unsandboxed rule",
+			[]string{"bash_unsandboxed(go test *)", "bash(grep *)"},
+			nil,
+			"go test ./... | grep FAIL",
+			tools.AccessAsk,
+		},
+		{
+			"unsandboxed rules may differ per command",
+			[]string{"bash_unsandboxed(go test *)", "bash_unsandboxed(grep *)"},
+			nil,
+			"go test ./... | grep FAIL",
+			tools.AccessAllow,
+		},
+		{
+			"opaque bypass is never allowed",
+			[]string{"bash_unsandboxed(go test *)"},
+			nil,
+			"eval \"go test\"",
+			tools.AccessAsk,
+		},
+		{"wildcard rule keeps approving bypass", []string{"*(*)"}, nil, "eval \"$X\"", tools.AccessAllow},
+		{
+			"plain deny spans both namespaces",
+			nil,
+			[]string{"bash(git push *)"},
+			"cd x && git push --force",
+			tools.AccessDeny,
+		},
+		{
+			"unsandboxed deny hits a bypass plan",
+			nil,
+			[]string{"bash_unsandboxed(git push *)"},
+			"cd x && git push --force",
+			tools.AccessDeny,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := evaluateShell(t, tc.allow, tc.deny, tc.target, true); got != tc.want {
+				t.Fatalf("allow %v deny %v on bypass %q = %v, want %v", tc.allow, tc.deny, tc.target, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateShellNonShellToolsKeepWholeTargetMatching(t *testing.T) {
+	sess := permissions.NewSession(
+		api.ModeDefault,
+		api.Permissions{Allow: []string{"edit(internal/**)", "web_fetch(api.github.com)"}},
+		nil,
+	)
+
+	for target, tool := range map[string]string{
+		"internal/pkg/a.go":         "edit",
+		"https://api.github.com/v1": "web_fetch",
+	} {
+		access, _, err := sess.Evaluate(&tools.Plan{
+			ToolName: tool,
+			Action:   api.ActionWrite,
+			Safety:   api.SafetySafe,
+			Target:   target,
+		})
+		if err != nil || access != tools.AccessAllow {
+			t.Fatalf("%s(%s) = %v, %v; want allow", tool, target, access, err)
+		}
+	}
+}
+
 func TestMatchRule(t *testing.T) {
 	cases := []struct {
 		rule  string

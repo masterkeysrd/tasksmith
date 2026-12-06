@@ -31,9 +31,10 @@ import (
 // interactive prompt path.
 type askingPermManager struct {
 	*stateSessionPermissions
-	mu       sync.Mutex
-	applied  []api.PermissionDecision
-	requests []*api.PermissionRequest
+	mu        sync.Mutex
+	applied   []api.PermissionDecision
+	requests  []*api.PermissionRequest
+	approvals []permissions.ApprovalSource
 }
 
 func newAskingPermManager() *askingPermManager {
@@ -48,6 +49,20 @@ func (m *askingPermManager) ApplyDecision(req *api.PermissionRequest, decision a
 	m.requests = append(m.requests, req)
 
 	return nil
+}
+
+func (m *askingPermManager) RecordApproval(_ *api.PermissionRequest, source permissions.ApprovalSource) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.approvals = append(m.approvals, source)
+}
+
+func (m *askingPermManager) recordedApprovals() []permissions.ApprovalSource {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.approvals)
 }
 
 func (m *askingPermManager) appliedDecisions() []api.PermissionDecision {
@@ -287,6 +302,10 @@ func TestHostApprovalPromptAllowOnce(t *testing.T) {
 	applied := perm.appliedDecisions()
 	if len(applied) != 1 || applied[0].Kind != api.DecisionAllowOnce {
 		t.Fatalf("ApplyDecision calls = %+v, want one AllowOnce", applied)
+	}
+
+	if got := perm.recordedApprovals(); !slices.Equal(got, []permissions.ApprovalSource{permissions.ApprovedByUser}) {
+		t.Fatalf("recorded approvals = %v, want one user approval", got)
 	}
 
 	state := sess.Clone()
@@ -807,6 +826,11 @@ func TestHostApprovalAutoReviewerApproves(t *testing.T) {
 	applied := perm.appliedDecisions()
 	if len(applied) != 1 || applied[0].Kind != api.DecisionAllowOnce {
 		t.Fatalf("ApplyDecision calls = %+v, want one AllowOnce (no rule persisted)", applied)
+	}
+
+	wantApprovals := []permissions.ApprovalSource{permissions.ApprovedByReviewer}
+	if got := perm.recordedApprovals(); !slices.Equal(got, wantApprovals) {
+		t.Fatalf("recorded approvals = %v, want one reviewer approval", got)
 	}
 }
 

@@ -876,8 +876,7 @@ func clonePermissionRequests(in []api.PermissionRequest) []api.PermissionRequest
 
 	out := make([]api.PermissionRequest, len(in))
 	for i, r := range in {
-		r.GrantPatterns = slices.Clone(r.GrantPatterns)
-		out[i] = r
+		out[i] = r.Clone()
 	}
 
 	return out

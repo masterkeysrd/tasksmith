@@ -2,7 +2,6 @@ package timeline
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
@@ -44,7 +43,7 @@ func (e Entry) Clone() Entry {
 	cp.Mode = ptr.Clone(e.Mode)
 	if e.Permission != nil {
 		perm := *e.Permission
-		perm.Request.GrantPatterns = slices.Clone(e.Permission.Request.GrantPatterns)
+		perm.Request = e.Permission.Request.Clone()
 		cp.Permission = &perm
 	}
 

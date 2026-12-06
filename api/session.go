@@ -592,6 +592,68 @@ type PermissionRequest struct {
 	// trusted excludedCommands match (which keeps ordinary tool(...) rules).
 	// Both variants set Unsandboxed so the UI warning badge shows for either.
 	BypassSandbox bool `json:"bypass_sandbox,omitempty"`
+	// RepeatInSession counts earlier allow-once approvals of this exact
+	// request (same tool, sandbox posture, and target) in the current session,
+	// whether granted by the user or by the auto-mode reviewer. It is zero
+	// when there are none or when no grant pattern is available to suggest.
+	// It is a hint only: clients must never choose a wider scope on the
+	// user's behalf.
+	RepeatInSession int `json:"repeat_in_session,omitempty"`
+	// SuggestedScope names the scope a client may highlight for an
+	// allow_session decision when RepeatInSession is positive (always
+	// [ScopeSession]). The default action stays allow once.
+	SuggestedScope PermissionScope `json:"suggested_scope,omitempty"`
+	// Parts breaks a compound shell command into the programs it runs (each
+	// command of "a && b | c", including substitutions), marking the ones an
+	// existing allow rule already covers. It is populated only for scripts the
+	// daemon fully understands, never for dangerous combinations (such as piping
+	// a download into a shell), unparsable scripts, or eval/"sh -c"/dynamic
+	// command names, and only when the script has more than one program and at
+	// least one is uncovered. GrantPatterns then derive only from the uncovered
+	// parts when PerPart is true, and are empty when four or more parts are
+	// uncovered.
+	Parts []PermissionPart `json:"parts,omitempty"`
+	// PerPart reports that one to three parts are uncovered, so a client
+	// should collect one choice per uncovered part and answer with
+	// [PermissionDecision.Parts]. When false, Parts is informational (four or
+	// more uncovered parts collapse to a whole-command prompt with empty
+	// GrantPatterns) and the request is decided as a whole.
+	PerPart bool `json:"per_part,omitempty"`
+}
+
+// Clone returns a deep copy of the request, so queued or recorded copies never
+// alias the slices of the one a client holds.
+func (r PermissionRequest) Clone() PermissionRequest {
+	r.GrantPatterns = slices.Clone(r.GrantPatterns)
+
+	if r.Parts != nil {
+		parts := make([]PermissionPart, len(r.Parts))
+
+		for i, part := range r.Parts {
+			part.GrantPatterns = slices.Clone(part.GrantPatterns)
+			parts[i] = part
+		}
+
+		r.Parts = parts
+	}
+
+	return r
+}
+
+// PermissionPart is one program of a compound shell command inside a
+// [PermissionRequest].
+type PermissionPart struct {
+	// ID identifies the part within its request ("p1", "p2", ...).
+	ID string `json:"id"`
+	// Command is the normalized program text ("go test ./...").
+	Command string `json:"command"`
+	// Covered marks a part an allow rule already approves: it is shown for
+	// context and takes no decision.
+	Covered bool `json:"covered,omitempty"`
+	// GrantPatterns are the rules a session or workspace grant of this part may
+	// persist, most specific first. Empty when no safe pattern exists, in which
+	// case only allow once or reject is possible.
+	GrantPatterns []string `json:"grant_patterns,omitempty"`
 }
 
 // PermissionReview is the audit receipt of a calibrated decision-model review
@@ -618,6 +680,51 @@ type PermissionDecision struct {
 	GrantPattern string          `json:"grant_pattern,omitempty"`
 	Scope        PermissionScope `json:"scope,omitempty"`
 	Feedback     string          `json:"feedback,omitempty"`
+	// Parts answers a request whose PerPart is true: exactly one entry per
+	// uncovered [PermissionPart]. Kind is then allow_once (approve, with each
+	// part's own choice deciding persistence) or reject; any rejected part
+	// rejects the whole call and persists nothing.
+	Parts []PermissionPartDecision `json:"parts,omitempty"`
+}
+
+// PermissionPartDecision is the choice for one uncovered [PermissionPart].
+type PermissionPartDecision struct {
+	PartID string `json:"part_id"`
+	// Kind is allow_once, allow_session (persist the part's rule at Scope), or
+	// reject.
+	Kind DecisionKind `json:"kind"`
+	// GrantPattern must be one of the part's GrantPatterns; empty selects the
+	// first.
+	GrantPattern string `json:"grant_pattern,omitempty"`
+	// Scope is session (default), project (the workspace), or global.
+	Scope PermissionScope `json:"scope,omitempty"`
+}
+
+// AllowsOnce reports whether the decision approved this execution without a
+// persistent rule for at least part of the request: a whole-call allow_once, or
+// an approving per-part decision (no rejected row) that includes an allow_once
+// row.
+func (d PermissionDecision) AllowsOnce() bool {
+	if len(d.Parts) == 0 {
+		return d.Kind == DecisionAllowOnce
+	}
+
+	if d.Kind == DecisionReject {
+		return false
+	}
+
+	once := false
+
+	for _, part := range d.Parts {
+		switch part.Kind {
+		case DecisionReject:
+			return false
+		case DecisionAllowOnce:
+			once = true
+		}
+	}
+
+	return once
 }
 
 // ChangeSource identifies whether a file change was made by the agent or externally.

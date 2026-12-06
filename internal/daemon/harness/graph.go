@@ -700,6 +700,7 @@ func (n *ToolsNode) reviewAutoAsk(
 		cloned.RequestID = req.ID
 		out := cached.res
 		out.Receipt = &cloned
+		n.permissions.RecordApproval(req, permissions.ApprovedByReviewer)
 
 		return out, true
 	}
@@ -737,6 +738,8 @@ func (n *ToolsNode) reviewAutoAsk(
 	if batchCache != nil {
 		batchCache[key] = cachedAutoReview{res: res, approved: true}
 	}
+
+	n.permissions.RecordApproval(req, permissions.ApprovedByReviewer)
 
 	return res, true
 }
@@ -1429,6 +1432,11 @@ func (n *ToolsNode) resumeSingleCall(
 		n.recordFailure(ctx, tc, err)
 		return newErrorToolMessage(tc, err.Error())
 	}
+
+	if dec.AllowsOnce() {
+		n.permissions.RecordApproval(&req, permissions.ApprovedByUser)
+	}
+
 	// The pending request carries the exact posture the user was shown and
 	// approved, so resume execution re-applies it instead of re-deriving.
 	toolMsg, err := n.executeTool(ctx, tc, planReadOnly, req.Unsandboxed)

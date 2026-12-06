@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/shellguard"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
 
@@ -51,24 +52,161 @@ func FormatRule(toolName, pattern string) string {
 	return fmt.Sprintf("%s(%s)", toolName, pattern)
 }
 
+const unsandboxedSuffix = "_unsandboxed"
+
 // UnsandboxedToolName maps a regular tool name to the rule namespace its
 // unsandboxed bypass plans are matched and granted under. Keeping unsandboxed
 // execution in a separate namespace means a regular bash(git *) allow rule can
 // never auto-approve a bypass_sandbox retry; users must grant
 // bash_unsandboxed(git *) explicitly.
 func UnsandboxedToolName(toolName string) string {
-	return toolName + "_unsandboxed"
+	return toolName + unsandboxedSuffix
 }
 
 // IsUnsandboxedToolName reports whether rule tool names target the
 // unsandboxed execution namespace.
 func IsUnsandboxedToolName(name string) bool {
-	return strings.HasSuffix(name, "_unsandboxed")
+	return strings.HasSuffix(name, unsandboxedSuffix)
 }
 
-// MatchRule checks whether rule matches the planned tool invocation.
+// shellToolName is the plan tool name whose targets are shell scripts. Both
+// rule namespaces (bash and bash_unsandboxed) match plans carrying this name.
+const shellToolName = "bash"
+
+// MatchRule reports whether a single allow rule covers the planned invocation.
+// For shell plans the rule must match every executed command (see
+// [planMatcher]); use [Evaluate] for the full allow/deny semantics across rules.
 func MatchRule(rule string, plan *tools.Plan) bool {
-	if plan == nil {
+	return newPlanMatcher(plan).allowedBy([]string{rule})
+}
+
+// ruleAppliesToTool reports whether a rule's tool part covers planTool inside
+// one rule namespace. Unsandboxed-namespace rules only cover bypass plans and
+// sandboxed rules never cover them, so granting one never widens the other.
+func ruleAppliesToTool(ruleTool, planTool string, unsandboxedNamespace bool) bool {
+	if unsandboxedNamespace {
+		return ruleTool == "*" || ruleTool == UnsandboxedToolName(planTool)
+	}
+
+	if IsUnsandboxedToolName(ruleTool) {
+		return false
+	}
+
+	return ruleTool == "*" || matchPattern(ruleTool, planTool)
+}
+
+// isWildcardPattern reports whether pattern matches every target.
+func isWildcardPattern(pattern string) bool {
+	return strings.Trim(strings.TrimSpace(pattern), "*") == ""
+}
+
+// planMatcher evaluates permission rules against one plan. A shell plan is
+// parsed once into the programs it executes, and rules match each program
+// rather than the whole command line:
+//
+//   - Allow: every executed program must be matched by some allow rule (the
+//     rules may differ), and the script must be statically understood. cd, set,
+//     and assignments are plumbing and need no rule. A script that does not
+//     parse, runs eval, source, a "-c" string, or a dynamically named command,
+//     or pipes a download into a shell or interpreter, is never matched by an
+//     allow rule.
+//   - Deny: any single program, or the whole command line, matching a deny rule
+//     is enough, so a deny can never be weaker than whole-string matching.
+//   - The "*" pattern, and every non-shell tool (paths, URLs, globs), keep
+//     whole-target matching.
+type planMatcher struct {
+	plan   *tools.Plan
+	shell  bool
+	script shellguard.Script
+}
+
+func newPlanMatcher(plan *tools.Plan) *planMatcher {
+	m := &planMatcher{plan: plan}
+
+	if plan != nil && plan.ToolName == shellToolName {
+		m.shell = true
+		m.script = shellguard.ParseScript(plan.Target)
+	}
+
+	return m
+}
+
+// applicablePatterns returns the patterns of every rule that applies to the
+// plan's tool and rule namespace. wildcard is true when one of them matches
+// every target, which covers the whole plan regardless of its shape.
+func (m *planMatcher) applicablePatterns(rules []string) (patterns []string, wildcard bool) {
+	for _, rule := range rules {
+		toolName, pattern, err := ParseRule(rule)
+		if err != nil || !ruleAppliesToTool(toolName, m.plan.ToolName, m.plan.BypassSandbox) {
+			continue
+		}
+
+		if isWildcardPattern(pattern) {
+			return nil, true
+		}
+
+		patterns = append(patterns, pattern)
+	}
+
+	return patterns, false
+}
+
+// allowedBy reports whether rules together permit the plan.
+func (m *planMatcher) allowedBy(rules []string) bool {
+	if m.plan == nil {
+		return false
+	}
+
+	patterns, wildcard := m.applicablePatterns(rules)
+	if wildcard {
+		return true
+	}
+
+	if !m.shell {
+		return matchesAnyPattern(patterns, m.plan.Target)
+	}
+
+	return m.allCommandsMatched(patterns)
+}
+
+func (m *planMatcher) allCommandsMatched(patterns []string) bool {
+	if len(patterns) == 0 || m.script.Opaque || m.script.Dangerous {
+		return false
+	}
+
+	if m.script.Whole != "" && matchesAnyPattern(patterns, m.script.Whole) {
+		return true
+	}
+
+	if len(m.script.Particles) == 0 {
+		return false
+	}
+
+	for _, particle := range m.script.Particles {
+		if !matchesAnyPattern(patterns, particle.Text) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func matchesAnyPattern(patterns []string, target string) bool {
+	for _, pattern := range patterns {
+		if matchTarget(pattern, target) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// deniedBy reports whether a deny rule blocks the plan. Unlike allow matching,
+// deny spans both rule namespaces: bash(git *) denies sandboxed and unsandboxed
+// git alike, while bash_unsandboxed(git *) denies only the variant that skips
+// the kernel sandbox (an explicit bypass or an excluded-command match).
+func (m *planMatcher) deniedBy(rule string) bool {
+	if m.plan == nil {
 		return false
 	}
 
@@ -77,27 +215,30 @@ func MatchRule(rule string, plan *tools.Plan) bool {
 		return false
 	}
 
-	if plan.BypassSandbox {
-		// A bypass plan only matches rules in its own unsandboxed namespace;
-		// the wildcard rule matches everything, as elsewhere.
-		if toolName != "*" && toolName != UnsandboxedToolName(plan.ToolName) {
-			return false
+	unsandboxedPlan := m.plan.Unsandboxed || m.plan.BypassSandbox
+	if !ruleAppliesToTool(toolName, m.plan.ToolName, unsandboxedPlan && IsUnsandboxedToolName(toolName)) {
+		return false
+	}
+
+	if isWildcardPattern(pattern) || matchTarget(pattern, m.plan.Target) {
+		return true
+	}
+
+	if !m.shell {
+		return false
+	}
+
+	return m.anyCommandMatches(pattern)
+}
+
+func (m *planMatcher) anyCommandMatches(pattern string) bool {
+	for _, command := range m.script.DenyTexts() {
+		if matchTarget(pattern, command) {
+			return true
 		}
-
-		return matchTarget(pattern, plan.Target)
 	}
 
-	// A sandboxed plan never matches an unsandboxed-namespace rule: granting
-	// bash_unsandboxed(...) must not silently widen sandboxed approvals.
-	if IsUnsandboxedToolName(toolName) {
-		return false
-	}
-
-	if toolName != "*" && !matchPattern(toolName, plan.ToolName) {
-		return false
-	}
-
-	return matchTarget(pattern, plan.Target)
+	return false
 }
 
 func matchTarget(pattern, target string) bool {
@@ -207,6 +348,46 @@ func isShellOperator(s string) bool {
 	}
 }
 
+// isShellTool reports whether toolName is the shell tool in either rule
+// namespace, so bypass plans (bash_unsandboxed) derive the same patterns as
+// sandboxed ones.
+func isShellTool(toolName string) bool {
+	return strings.TrimSuffix(toolName, unsandboxedSuffix) == "bash"
+}
+
+// deriveShellGrantRules derives patterns from the primary command of a shell
+// script, skipping plumbing such as "cd dir &&", "set -eu;", variable
+// assignments, and loop keywords. When no meaningful, safe pattern exists it
+// returns none rather than a broad one. The unsandboxed namespace gets the
+// subcommand-level pattern only.
+func deriveShellGrantRules(toolName, script string) []string {
+	cmd, ok := shellguard.PrimaryGrantCommand(script)
+	if !ok {
+		return nil
+	}
+
+	return grantRulesFor(toolName, cmd)
+}
+
+// grantRulesFor formats the patterns a grant for cmd offers, most specific
+// first. An unsandboxed grant removes the kernel boundary, so only the
+// subcommand-level pattern is ever offered for it, never a tool-wide one.
+func grantRulesFor(toolName string, cmd shellguard.GrantCommand) []string {
+	var rules []string
+
+	if cmd.Subcommand != "" {
+		rules = append(rules, FormatRule(toolName, cmd.Executable+" "+cmd.Subcommand+" *"))
+	}
+
+	if cmd.AllowBare && !IsUnsandboxedToolName(toolName) {
+		rules = append(rules, FormatRule(toolName, cmd.Executable+" *"))
+	}
+
+	return rules
+}
+
+// deriveCommandGrantRules derives patterns for non-shell tools whose target is
+// a simple "verb argument" string (for example a task-control action).
 func deriveCommandGrantRules(toolName, target string) []string {
 	fields := strings.Fields(target)
 	for len(fields) > 0 && isEnvAssignment(fields[0]) {
@@ -242,11 +423,16 @@ func deriveCommandGrantRules(toolName, target string) []string {
 // suitable for PermissionRequest.GrantPatterns based on action and target.
 func DeriveGrantRules(toolName string, action api.ActionType, target string) []string {
 	target = strings.TrimSpace(target)
+
+	if isShellTool(toolName) {
+		return deriveShellGrantRules(toolName, target)
+	}
+
 	if target == "" {
 		return []string{FormatRule(toolName, "*")}
 	}
 
-	if toolName == "bash" || action == api.ActionExec {
+	if action == api.ActionExec {
 		return deriveCommandGrantRules(toolName, target)
 	}
 

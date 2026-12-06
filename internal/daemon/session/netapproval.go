@@ -265,6 +265,7 @@ func (s *Session) tryAutoHostReview(
 
 		return true, false, wrapErr
 	}
+	perm.RecordApproval(&req, permissions.ApprovedByReviewer)
 
 	entry := timeline.NewPermissionEntry(api.PermissionRecord{
 		Request:  req,
@@ -558,6 +559,10 @@ func (s *Session) applyHostGrant(perm permissions.SessionManager, w *hostApprova
 	if perm != nil {
 		if err := perm.ApplyDecision(&w.request, dec); err != nil {
 			return fmt.Errorf("session: apply host approval decision: %w", err)
+		}
+
+		if dec.Kind == api.DecisionAllowOnce {
+			perm.RecordApproval(&w.request, permissions.ApprovedByUser)
 		}
 	}
 

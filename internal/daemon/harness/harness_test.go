@@ -4287,6 +4287,289 @@ func TestAutoPermissionReviewerMixedBatch(t *testing.T) {
 	}
 }
 
+func TestAutoPermissionApprovalsFeedSessionPrecedentOnly(t *testing.T) {
+	ctx := context.Background()
+	db := openTestSQLite(t)
+	_, reg, perm := newTestToolsRegistry(t)
+	perm.SetMode(api.ModeAuto)
+	autoPerm := &reviewingPermManager{SessionManager: perm}
+
+	prov := &fakeProvider{
+		stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+			if turn == 1 {
+				return []message.AssistantChunk{{
+					ID: "asst-precedent",
+					Content: []message.Block{
+						&message.ToolCall{ID: "call-auto", Name: "write", Args: map[string]any{
+							"path": "auto-approved.txt", "content": "reviewed",
+						}},
+						&message.ToolCall{ID: "call-ok", Name: "write", Args: map[string]any{
+							"path": "human-ok.txt", "content": "ok",
+						}},
+						&message.ToolCall{ID: "call-no", Name: "write", Args: map[string]any{
+							"path": "human-no.txt", "content": "no",
+						}},
+					},
+					Done: true,
+				}}, nil
+			}
+
+			return []message.AssistantChunk{{
+				ID:      "asst-after",
+				Content: []message.Block{&message.TextBlock{Text: "done"}},
+				Done:    true,
+			}}, nil
+		},
+	}
+
+	h, err := harness.New(harness.Config{
+		ID:          "thread-precedent",
+		DB:          db,
+		Bash:        &fakeBashRunner{},
+		Spiller:     newTestSpiller(t),
+		Permissions: autoPerm,
+		Queue:       &fakeQueue{},
+		Logger:      log.Default(),
+		Reviewer:    &autoReviewer{approveFor: "auto-approved.txt"},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+
+	var interrupted []api.PermissionRequest
+	var records []api.PermissionRecord
+
+	for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("write three files")}) {
+		if err != nil {
+			t.Fatalf("Stream: %v", err)
+		}
+
+		switch val := ev.(type) {
+		case harness.Interrupted:
+			interrupted = val.Permissions
+		case api.PermissionRecord:
+			records = append(records, val)
+		}
+	}
+
+	if len(records) != 1 || len(interrupted) != 2 {
+		t.Fatalf(
+			"records = %d, interrupted = %d; want 1 reviewer approval and 2 deferrals",
+			len(records),
+			len(interrupted),
+		)
+	}
+
+	if got := perm.PriorApprovals(&records[0].Request); got.Reviewer != 1 || got.User != 0 {
+		t.Fatalf("reviewer approval tally = %+v, want one reviewer approval", got)
+	}
+
+	decisions := make(map[string]api.PermissionDecision, len(interrupted))
+
+	for i := range interrupted {
+		kind := api.DecisionReject
+		if strings.Contains(interrupted[i].Target, "human-ok.txt") {
+			kind = api.DecisionAllowOnce
+		}
+
+		decisions[interrupted[i].ID] = api.PermissionDecision{Kind: kind}
+	}
+
+	for _, err := range h.Stream(ctx, harness.Input{Decisions: decisions}) {
+		if err != nil {
+			t.Fatalf("Resume: %v", err)
+		}
+	}
+
+	for i := range interrupted {
+		got := perm.PriorApprovals(&interrupted[i])
+		if strings.Contains(interrupted[i].Target, "human-ok.txt") {
+			if got.User != 1 || got.Reviewer != 0 {
+				t.Fatalf("human allow_once tally = %+v, want one user approval", got)
+			}
+
+			continue
+		}
+
+		if got.Total() != 0 {
+			t.Fatalf("rejected request counted as precedent: %+v", got)
+		}
+	}
+
+	if granted := perm.Permissions(); len(granted.Allow) != 0 || len(granted.Deny) != 0 {
+		t.Fatalf("one-shot approvals must never create permission rules, got %+v", granted)
+	}
+}
+
+func TestPerPartPermissionDecisionsGateExecutionAndPersistOnlyChosenRules(t *testing.T) {
+	const command = "touch one.txt && touch two.txt"
+
+	once := func(id string) api.PermissionPartDecision {
+		return api.PermissionPartDecision{PartID: id, Kind: api.DecisionAllowOnce}
+	}
+
+	cases := []struct {
+		name         string
+		decide       func(req api.PermissionRequest) api.PermissionDecision
+		wantExecuted bool
+		wantAllow    []string
+		wantError    bool
+	}{
+		{
+			name: "every row approved with one session grant",
+			decide: func(req api.PermissionRequest) api.PermissionDecision {
+				return api.PermissionDecision{
+					Kind: api.DecisionAllowOnce,
+					Parts: []api.PermissionPartDecision{
+						once(req.Parts[0].ID),
+						{PartID: req.Parts[1].ID, Kind: api.DecisionAllowSession, GrantPattern: "bash(touch *)"},
+					},
+				}
+			},
+			wantExecuted: true,
+			wantAllow:    []string{"bash(touch *)"},
+		},
+		{
+			name: "one rejected row rejects the call and persists nothing",
+			decide: func(req api.PermissionRequest) api.PermissionDecision {
+				return api.PermissionDecision{
+					Kind: api.DecisionAllowOnce,
+					Parts: []api.PermissionPartDecision{
+						{PartID: req.Parts[0].ID, Kind: api.DecisionAllowSession},
+						{PartID: req.Parts[1].ID, Kind: api.DecisionReject},
+					},
+				}
+			},
+		},
+		{
+			name: "a missing row fails closed",
+			decide: func(req api.PermissionRequest) api.PermissionDecision {
+				return api.PermissionDecision{
+					Kind:  api.DecisionAllowOnce,
+					Parts: []api.PermissionPartDecision{once(req.Parts[0].ID)},
+				}
+			},
+		},
+		{
+			name: "an unknown row fails closed",
+			decide: func(req api.PermissionRequest) api.PermissionDecision {
+				return api.PermissionDecision{
+					Kind:  api.DecisionAllowOnce,
+					Parts: []api.PermissionPartDecision{once(req.Parts[0].ID), once(req.Parts[1].ID), once("p9")},
+				}
+			},
+		},
+		{
+			name: "a whole-call allow once still runs the command",
+			decide: func(api.PermissionRequest) api.PermissionDecision {
+				return api.PermissionDecision{Kind: api.DecisionAllowOnce}
+			},
+			wantExecuted: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir, reg, perm := newTestToolsRegistry(t)
+
+			prov := &fakeProvider{
+				stepHandler: func(_ context.Context, _ *llm.Request, turn int) ([]message.AssistantChunk, error) {
+					if turn == 1 {
+						return []message.AssistantChunk{{
+							ID: "asst-parts",
+							Content: []message.Block{
+								&message.ToolCall{
+									ID:   "call-parts",
+									Name: "bash",
+									Args: map[string]any{"command": command},
+								},
+							},
+							Done: true,
+						}}, nil
+					}
+
+					return []message.AssistantChunk{{
+						ID:      "asst-after",
+						Content: []message.Block{&message.TextBlock{Text: "done"}},
+						Done:    true,
+					}}, nil
+				},
+			}
+
+			h, err := harness.New(harness.Config{
+				ID:          "thread-parts",
+				DB:          openTestSQLite(t),
+				Bash:        &fakeBashRunner{},
+				Spiller:     newTestSpiller(t),
+				Permissions: perm,
+				Queue:       &fakeQueue{},
+				Logger:      log.Default(),
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			if err := h.Configure(harness.NodeOptions{Model: newTestModel(t, prov), Tools: reg}); err != nil {
+				t.Fatalf("Configure: %v", err)
+			}
+
+			var interrupted []api.PermissionRequest
+
+			for ev, err := range h.Stream(ctx, harness.Input{Message: message.NewUserText("verify")}) {
+				if err != nil {
+					t.Fatalf("Stream: %v", err)
+				}
+
+				if val, ok := ev.(harness.Interrupted); ok {
+					interrupted = val.Permissions
+				}
+			}
+
+			if len(interrupted) != 1 || !interrupted[0].PerPart || len(interrupted[0].Parts) != 2 {
+				t.Fatalf("interrupted = %+v, want one per-part request with two commands", interrupted)
+			}
+
+			req := interrupted[0]
+			decision := tc.decide(req)
+			decision.RequestID = req.ID
+
+			var toolError bool
+
+			for ev, err := range h.Stream(ctx, harness.Input{
+				Decisions: map[string]api.PermissionDecision{req.ID: decision},
+			}) {
+				if err != nil {
+					t.Fatalf("Resume: %v", err)
+				}
+
+				if result, ok := ev.(*message.Tool); ok && result.IsError {
+					toolError = true
+				}
+			}
+
+			for _, name := range []string{"one.txt", "two.txt"} {
+				_, statErr := os.Stat(filepath.Join(dir, name))
+				if ran := statErr == nil; ran != tc.wantExecuted {
+					t.Fatalf("%s created = %v, want %v", name, ran, tc.wantExecuted)
+				}
+			}
+
+			if toolError == tc.wantExecuted {
+				t.Fatalf("tool error = %v, want %v", toolError, !tc.wantExecuted)
+			}
+
+			if got := perm.Permissions().Allow; !slices.Equal(got, tc.wantAllow) {
+				t.Fatalf("persisted allow rules = %v, want %v", got, tc.wantAllow)
+			}
+		})
+	}
+}
+
 func TestAutoPermissionReviewerSkipsSafePlans(t *testing.T) {
 	ctx := context.Background()
 	db := openTestSQLite(t)

@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/permissions"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tasks"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
@@ -1268,6 +1269,10 @@ func (s *Session) recordDecision(ctx context.Context, decision api.PermissionDec
 		return false, ErrPermissionNotFound
 	}
 
+	if err := permissions.ValidatePartDecision(matched, decision); err != nil {
+		return false, fmt.Errorf("%w: %v", ErrInvalidDecision, err)
+	}
+
 	return s.recordMatchedDecision(ctx, state.PendingPermissions, *matched, decision)
 }
 
@@ -1296,7 +1301,7 @@ func (s *Session) recordMatchedDecision(
 
 	for _, req := range pending {
 		if _, ok := s.decisions[req.ID]; !ok {
-			req.GrantPatterns = slices.Clone(req.GrantPatterns)
+			req = req.Clone()
 			remaining = append(remaining, req)
 		}
 	}
@@ -1312,7 +1317,7 @@ func (s *Session) recordMatchedDecision(
 	}
 	s.Unlock()
 
-	matched.GrantPatterns = slices.Clone(matched.GrantPatterns)
+	matched = matched.Clone()
 
 	entry := timeline.NewPermissionEntry(api.PermissionRecord{
 		Request:  matched,
@@ -1727,8 +1732,7 @@ func (s *Session) send(ctx context.Context, stream iter.Seq2[any, error]) (*mess
 
 			perms := make([]api.PermissionRequest, len(ev.Permissions))
 			for i, p := range ev.Permissions {
-				p.GrantPatterns = slices.Clone(p.GrantPatterns)
-				perms[i] = p
+				perms[i] = p.Clone()
 			}
 
 			questions := make([]api.QuestionRequest, len(ev.Questions))

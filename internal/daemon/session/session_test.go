@@ -718,6 +718,12 @@ func (*stateSessionPermissions) ApplyDecision(*api.PermissionRequest, api.Permis
 	return nil
 }
 
+func (*stateSessionPermissions) RecordApproval(*api.PermissionRequest, permissions.ApprovalSource) {}
+
+func (*stateSessionPermissions) PriorApprovals(*api.PermissionRequest) permissions.PriorApprovals {
+	return permissions.PriorApprovals{}
+}
+
 func (*stateSessionPermissions) Evaluate(*tools.Plan) (tools.AccessDecision, *api.PermissionRequest, error) {
 	return tools.AccessAllow, nil, nil
 }

@@ -599,7 +599,7 @@ func (acc *conversationAccumulator) addPermissionsLocked(requests []api.Permissi
 			return existing.ID == request.ID
 		})
 
-		request.GrantPatterns = slices.Clone(request.GrantPatterns)
+		request = request.Clone()
 		if index >= 0 {
 			acc.permissions[index] = request
 		} else {

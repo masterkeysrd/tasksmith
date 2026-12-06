@@ -19,6 +19,43 @@ import (
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
 
+func TestSeedPermissionsKeepsPerPartChoicesIndependentOfTheSource(t *testing.T) {
+	st := testStore(t)
+
+	acc := st.newConversationAccumulator()
+	acc.setSessionID("sess-1")
+
+	req := api.PermissionRequest{
+		ID:         "perm-parts",
+		ToolCallID: "tc-parts",
+		ToolName:   "bash",
+		Action:     api.ActionExec,
+		Target:     "go test ./... && git push",
+		PerPart:    true,
+		Parts: []api.PermissionPart{
+			{ID: "p1", Command: "go test ./...", Covered: true},
+			{ID: "p2", Command: "git push", GrantPatterns: []string{"bash(git push *)"}},
+		},
+	}
+	acc.SeedPermissions([]api.PermissionRequest{req})
+
+	req.Parts[1].GrantPatterns[0] = "bash(*)"
+
+	active := st.Slot.Get().Active
+	if active == nil {
+		t.Fatal("expected an active permission slot")
+	}
+
+	got, ok := active.Data.(api.PermissionRequest)
+	if !ok || !got.PerPart || len(got.Parts) != 2 {
+		t.Fatalf("slot data = %+v, want the per-part request", active.Data)
+	}
+
+	if patterns := got.Parts[1].GrantPatterns; !slices.Equal(patterns, []string{"bash(git push *)"}) {
+		t.Fatalf("per-part patterns alias the caller's slice: %v", patterns)
+	}
+}
+
 func TestThinkingTimelineMetadata(t *testing.T) {
 	st := testStore(t)
 

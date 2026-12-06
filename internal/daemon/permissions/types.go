@@ -10,6 +10,8 @@ var (
 	ErrInvalidConfig = errs.E(errs.Invalid, "permissions: invalid configuration")
 	ErrInvalidRule   = errs.E(errs.Invalid, "permissions: invalid rule")
 	ErrInvalidScope  = errs.E(errs.Invalid, "permissions: invalid scope")
+
+	ErrInvalidDecision = errs.E(errs.Invalid, "permissions: invalid permission decision")
 )
 
 // ValidatePermissions checks that every rule in Allow and Deny conforms to the "tool(pattern)" syntax.

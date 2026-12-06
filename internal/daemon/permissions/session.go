@@ -42,6 +42,13 @@ type SessionManager interface {
 	AddDeny(rule string) error
 	Clear() error
 	ApplyDecision(req *api.PermissionRequest, decision api.PermissionDecision) error
+	// RecordApproval notes one allow-once approval of req by source so later
+	// exact repeats can cite it as evidence. It never creates or widens a
+	// permission rule, and the record is discarded with the session.
+	RecordApproval(req *api.PermissionRequest, source ApprovalSource)
+	// PriorApprovals reports earlier allow-once approvals of an exact repeat
+	// of req in this session.
+	PriorApprovals(req *api.PermissionRequest) PriorApprovals
 	Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.PermissionRequest, error)
 }
 
@@ -69,6 +76,7 @@ type sessionState struct {
 	policies    *warp.Policies
 	runtime     *RuntimePolicy
 	onUpdate    func(api.Permissions) error
+	approvals   approvalLedger
 }
 
 type sessionManager struct {
@@ -310,6 +318,10 @@ func (s *sessionManager) Clear() error {
 
 // ApplyDecision processes a user's [api.PermissionDecision] for req.
 func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.PermissionDecision) error {
+	if len(decision.Parts) > 0 {
+		return s.applyPartDecisions(req, decision)
+	}
+
 	switch decision.Kind {
 	case api.DecisionAllowOnce:
 		return nil
@@ -374,29 +386,8 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 				scope = api.ScopeSession
 			}
 
-			switch scope {
-			case api.ScopeSession:
-				if err := s.AddAllow(rule); err != nil {
-					return err
-				}
-			case api.ScopeProject:
-				if s.manager == nil {
-					return ErrInvalidConfig
-				}
-
-				if err := s.manager.AddRule(api.ScopeProject, api.EffectAllow, rule); err != nil {
-					return err
-				}
-			case api.ScopeGlobal:
-				if s.manager == nil {
-					return ErrInvalidConfig
-				}
-
-				if err := s.manager.AddRule(api.ScopeGlobal, api.EffectAllow, rule); err != nil {
-					return err
-				}
-			default:
-				return fmt.Errorf("%w: %q", ErrInvalidScope, decision.Scope)
+			if err := s.grant(scope, rule); err != nil {
+				return err
 			}
 		}
 
@@ -412,36 +403,21 @@ func (s *sessionManager) ApplyDecision(req *api.PermissionRequest, decision api.
 	}
 }
 
-// matchDenyRule checks whether a deny rule covers plan. Unlike allow
-// matching, deny applies across both rule namespaces: bash(git *) denies
-// sandboxed and unsandboxed git commands alike, while bash_unsandboxed(git *)
-// denies only the variant that skips the kernel sandbox (an explicit bypass or
-// an excluded-command match).
-func matchDenyRule(rule string, plan *tools.Plan) bool {
-	if plan == nil {
-		return false
+// grant persists an allow rule at scope: in memory for the session, or in the
+// project or global permissions file.
+func (s *sessionManager) grant(scope api.PermissionScope, rule string) error {
+	switch scope {
+	case api.ScopeSession:
+		return s.AddAllow(rule)
+	case api.ScopeProject, api.ScopeGlobal:
+		if s.manager == nil {
+			return ErrInvalidConfig
+		}
+
+		return s.manager.AddRule(scope, api.EffectAllow, rule)
+	default:
+		return fmt.Errorf("%w: %q", ErrInvalidScope, scope)
 	}
-
-	if !plan.Unsandboxed && !plan.BypassSandbox {
-		return MatchRule(rule, plan)
-	}
-
-	toolName, _, err := ParseRule(rule)
-	if err != nil {
-		return false
-	}
-
-	if IsUnsandboxedToolName(toolName) {
-		probe := *plan
-		probe.BypassSandbox = true
-
-		return MatchRule(rule, &probe)
-	}
-	probe := *plan
-	probe.BypassSandbox = false
-	probe.Unsandboxed = false
-
-	return MatchRule(rule, &probe)
 }
 
 // Evaluate checks plan against workspace policies, active permission mode,
@@ -478,46 +454,22 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	}
 
 	// 3. Deny check first: if any deny rule matches, return AccessDeny.
-	// Deny spans both namespaces (see matchDenyRule).
-	for _, r := range sessPerms.Deny {
-		if matchDenyRule(r, plan) {
-			return tools.AccessDeny, nil, nil
-		}
-	}
+	// Deny spans both namespaces and, for shell plans, matches any single
+	// executed command or the whole line (see planMatcher.deniedBy).
+	matcher := newPlanMatcher(plan)
 
-	for _, r := range projPerms.Deny {
-		if matchDenyRule(r, plan) {
-			return tools.AccessDeny, nil, nil
-		}
-	}
-
-	for _, r := range globPerms.Deny {
-		if matchDenyRule(r, plan) {
+	for _, scopeDeny := range [][]string{sessPerms.Deny, projPerms.Deny, globPerms.Deny} {
+		if slices.ContainsFunc(scopeDeny, matcher.deniedBy) {
 			return tools.AccessDeny, nil, nil
 		}
 	}
 
 	// 4. Check mode and Allow rules.
-	hasMatchingAllow := func(p *tools.Plan) bool {
-		for _, r := range sessPerms.Allow {
-			if MatchRule(r, p) {
-				return true
-			}
-		}
-
-		for _, r := range projPerms.Allow {
-			if MatchRule(r, p) {
-				return true
-			}
-		}
-
-		for _, r := range globPerms.Allow {
-			if MatchRule(r, p) {
-				return true
-			}
-		}
-
-		return false
+	// Allow rules from every scope are combined: a compound shell plan is
+	// covered when each executed command is matched by some rule.
+	allowRules := slices.Concat(sessPerms.Allow, projPerms.Allow, globPerms.Allow)
+	hasMatchingAllow := func() bool {
+		return matcher.allowedBy(allowRules)
 	}
 
 	mode := s.Mode()
@@ -543,14 +495,14 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 	// A policy "ask" ceiling forces user confirmation unless the mode is auto or
 	// an explicit allow rule already matches the plan.
 	switch {
-	case policyAction == warp.ToolPolicyAsk && mode != api.ModeAuto && !hasMatchingAllow(plan):
+	case policyAction == warp.ToolPolicyAsk && mode != api.ModeAuto && !hasMatchingAllow():
 		// Fall through to minting an AccessAsk request.
 	case plan.BypassSandbox:
 		// An unsandboxed bypass retry lives in its own rule namespace: only a
 		// matching bash_unsandboxed(...) (or wildcard) allow rule can approve
 		// it, and every other mode — including auto and accept_edits — still
 		// prompts, because the kernel boundary disappears for this command.
-		if hasMatchingAllow(plan) {
+		if hasMatchingAllow() {
 			return tools.AccessAllow, nil, nil
 		}
 	case plan.Action == api.ActionNet && plan.ToolName == "net":
@@ -559,7 +511,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		// including auto, may silently open an unlisted host. Only an explicit
 		// net(host) (or wildcard) allow rule auto-approves; everything else
 		// falls through to a prompt.
-		if hasMatchingAllow(plan) {
+		if hasMatchingAllow() {
 			return tools.AccessAllow, nil, nil
 		}
 	default:
@@ -572,7 +524,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 			// unmatched outside-workspace, and non-reversible delete plans mint
 			// an AccessAsk for the calibrated reviewer.
 			if (plan.Safety == api.SafetySafe && (plan.Action != api.ActionDelete || plan.Reversible)) ||
-				(plan.Safety != api.SafetyUnsafe && hasMatchingAllow(plan)) {
+				(plan.Safety != api.SafetyUnsafe && hasMatchingAllow()) {
 				return tools.AccessAllow, nil, nil
 			}
 		default: // ModeDefault, ModeAcceptEdits, ModePlan, ModeAsk
@@ -594,7 +546,7 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 				}
 			}
 
-			if plan.Safety != api.SafetyUnsafe && hasMatchingAllow(plan) {
+			if plan.Safety != api.SafetyUnsafe && hasMatchingAllow() {
 				return tools.AccessAllow, nil, nil
 			}
 		}
@@ -619,6 +571,23 @@ func (s *sessionManager) Evaluate(plan *tools.Plan) (tools.AccessDecision, *api.
 		GrantPatterns: DeriveGrantRules(grantToolName, plan.Action, plan.Target),
 		Unsandboxed:   plan.Unsandboxed,
 		BypassSandbox: plan.BypassSandbox,
+	}
+
+	if matcher.script.Dangerous {
+		// No rule can make a download piped into a shell safe, so a standing
+		// grant for one of its programs would only mislead.
+		req.GrantPatterns = nil
+	}
+
+	if split, ok := matcher.splitPrompt(allowRules, grantToolName); ok {
+		req.Parts = split.parts
+		req.PerPart = split.perPart
+		req.GrantPatterns = split.patterns
+	}
+
+	if prior := s.PriorApprovals(req).Total(); prior > 0 && len(req.GrantPatterns) > 0 {
+		req.RepeatInSession = prior
+		req.SuggestedScope = api.ScopeSession
 	}
 
 	return tools.AccessAsk, req, nil

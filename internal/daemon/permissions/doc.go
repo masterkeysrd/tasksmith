@@ -28,6 +28,15 @@
 // turns a planned invocation into candidate grant patterns for a
 // [github.com/masterkeysrd/tasksmith/api.PermissionRequest.GrantPatterns] field.
 //
+// # Session Precedent
+//
+// [SessionManager.RecordApproval] and [SessionManager.PriorApprovals] keep an
+// in-memory, per-session tally of exact allow-once approvals (by the user or
+// the auto-mode reviewer). The tally is evidence only: it never creates a rule,
+// is never persisted, and never influences an allow or deny verdict. It feeds
+// the reviewer payload and the advisory RepeatInSession hint on a minted
+// request.
+//
 // # Scopes & Persistence
 //
 // [api.PermissionScope] values bound where rules live:

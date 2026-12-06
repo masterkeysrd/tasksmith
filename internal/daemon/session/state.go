@@ -71,14 +71,12 @@ func (s *State) Clone() *State {
 	if len(s.PendingPermissions) > 0 {
 		perms = make([]api.PermissionRequest, len(s.PendingPermissions))
 		for i, p := range s.PendingPermissions {
-			p.GrantPatterns = slices.Clone(p.GrantPatterns)
-			perms[i] = p
+			perms[i] = p.Clone()
 		}
 	}
 
 	for _, w := range s.hostApprovals {
-		req := w.request
-		req.GrantPatterns = slices.Clone(req.GrantPatterns)
+		req := w.request.Clone()
 		perms = append(perms, req)
 	}
 

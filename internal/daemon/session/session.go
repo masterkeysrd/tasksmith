@@ -353,8 +353,7 @@ func Open(ctx context.Context, dbSess *Session, cfg Config) (*Session, error) {
 
 			perms := make([]api.PermissionRequest, len(st.PendingPermissions))
 			for i, p := range st.PendingPermissions {
-				p.GrantPatterns = slices.Clone(p.GrantPatterns)
-				perms[i] = p
+				perms[i] = p.Clone()
 			}
 			sess.PendingPermissions = perms
 		}
