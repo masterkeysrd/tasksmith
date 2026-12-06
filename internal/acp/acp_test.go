@@ -35,6 +35,7 @@ type editor struct {
 	commands   chan struct{}
 	childScope sdk.SessionId
 	choices    chan sdk.PermissionOptionId
+	prompts    chan sdk.RequestPermissionRequest
 	forms      chan sdk.CreateElicitationRequest
 	responses  chan sdk.CreateElicitationResponse
 }
@@ -71,6 +72,10 @@ func (e editor) RequestPermission(
 ) (sdk.RequestPermissionResponse, error) {
 	select {
 	case choice := <-e.choices:
+		if e.prompts != nil {
+			e.prompts <- r
+		}
+
 		if r.ToolCall.ToolCallId == "child-perm" && r.SessionId != e.childScope {
 			return sdk.RequestPermissionResponse{}, fmt.Errorf("unexpected permission scope %s", r.SessionId)
 		}
@@ -310,6 +315,7 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 
 	ed := editor{
 		choices:   make(chan sdk.PermissionOptionId, 8),
+		prompts:   make(chan sdk.RequestPermissionRequest, 8),
 		forms:     make(chan sdk.CreateElicitationRequest, 1),
 		responses: make(chan sdk.CreateElicitationResponse, 1),
 	}
@@ -514,6 +520,113 @@ func testEditorBridge(t *testing.T, rich, children bool) {
 				t.Fatal(d)
 			}
 		}
+	}
+
+	for len(ed.prompts) > 0 {
+		<-ed.prompts
+	}
+
+	ed.choices <- "session:0"
+	events <- api.PermissionRequestedEvent{
+		SessionID: "s",
+		Permissions: []api.PermissionRequest{
+			{
+				ID:              "request-repeat",
+				ToolCallID:      "call",
+				ToolName:        "bash",
+				Target:          "go test ./...",
+				GrantPatterns:   []string{"bash(go test *)", "bash(go *)"},
+				RepeatInSession: 2,
+				SuggestedScope:  api.ScopeSession,
+			},
+		},
+	}
+
+	repeat := <-ed.prompts
+
+	title, _ := repeat.ToolCall.Title.Value()
+	if !strings.Contains(title, "allowed 2") {
+		t.Fatalf("repeat title = %q", title)
+	}
+
+	var suggested []string
+
+	for _, option := range repeat.Options {
+		if strings.Contains(option.Name, "suggested") {
+			suggested = append(suggested, option.Name)
+		}
+	}
+
+	if len(suggested) != 1 || !strings.Contains(suggested[0], "bash(go test *) in this session") {
+		t.Fatalf("suggested options = %v", suggested)
+	}
+
+	if d := next().Decision; d == nil ||
+		d.Kind != api.DecisionAllowSession ||
+		d.GrantPattern != "bash(go test *)" ||
+		d.Scope != api.ScopeSession {
+		t.Fatalf("repeat decision = %+v", d)
+	}
+
+	ed.choices <- "allow_once"
+	events <- api.PermissionRequestedEvent{
+		SessionID: "s",
+		Permissions: []api.PermissionRequest{
+			{
+				ID:         "request-parts",
+				ToolCallID: "call",
+				ToolName:   "bash",
+				Target:     "go test ./... && git push origin main",
+				PerPart:    true,
+				Parts: []api.PermissionPart{
+					{ID: "p1", Command: "go test ./...", Covered: true},
+					{
+						ID:            "p2",
+						Command:       "git push origin main",
+						GrantPatterns: []string{"bash(git push *)"},
+					},
+				},
+				GrantPatterns: []string{"bash(git push *)"},
+			},
+		},
+	}
+
+	split := <-ed.prompts
+
+	content, _ := split.ToolCall.Content.Value()
+	if len(content) != 1 || content[0].Content == nil || content[0].Content.Content.Text == nil {
+		t.Fatalf("per-part request content = %+v, want one text block listing the commands", content)
+	}
+
+	listing := content[0].Content.Content.Text.Text
+	for _, want := range []string{
+		"go test ./... (covered by an existing rule)",
+		"git push origin main (needs approval)",
+		"Allow once approves every command that needs approval",
+	} {
+		if !strings.Contains(listing, want) {
+			t.Fatalf("per-part listing %q is missing %q", listing, want)
+		}
+	}
+
+	var ruleOptions []string
+
+	for _, option := range split.Options {
+		if option.Kind == sdk.PermissionOptionKindAllowAlways {
+			ruleOptions = append(ruleOptions, option.Name)
+		}
+	}
+
+	if len(ruleOptions) != 2 || !strings.Contains(ruleOptions[0], "bash(git push *)") {
+		t.Fatalf("rule options = %v, want session and project options for the uncovered pattern only", ruleOptions)
+	}
+
+	if d := next().Decision; d == nil ||
+		d.Kind != api.DecisionAllowOnce ||
+		d.RequestID != "request-parts" ||
+		len(d.Parts) != 0 ||
+		d.GrantPattern != "" {
+		t.Fatalf("per-part fallback must answer the whole call once, got %+v", d)
 	}
 
 	entry := func(m api.Message) {

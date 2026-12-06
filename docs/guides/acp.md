@@ -93,7 +93,19 @@ require("avante").setup({
 
 Permission prompts let you allow once, grant a displayed pattern for the session or project,
 or reject. Dismissing the prompt does **not** grant access. **Always reject** saves the
-shown pattern as a project deny rule.
+shown pattern as a project deny rule. When the same request was already allowed once in the
+session, the prompt title notes it and the first session-scoped option is marked
+“suggested”; nothing is preselected for you. A request with no safe pattern offers only
+**Allow once** and **Reject**.
+
+For a compound shell command, the prompt also lists each command and whether an existing
+rule already covers it. ACP permission options cannot carry one choice per command, so
+the TaskSmith terminal's stepped per-command prompt falls back to a single whole-command prompt:
+**Allow once** approves every command that still needs approval, **Reject** rejects the
+whole call, and each rule option persists exactly the one pattern it names (patterns come
+from uncovered commands only). Dangerous combinations such as a download piped into a
+shell are never split and offer no rule. See
+[Approve only what is missing](./permissions.md#approve-only-what-is-missing).
 
 Use `!command` in a text prompt to run a shell command in the session sandbox. Attach workspace context with `@file`, `@rule:`, `@skill:`, or `@mcp:` mentions. If a model change would omit media from the active context, confirm the change in the editor's form or switch models in the terminal UI.
 

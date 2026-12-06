@@ -474,6 +474,8 @@ func (a *agent) permission(
 	}
 	denials := make(map[sdk.PermissionOptionId]string)
 
+	repeated := q.RepeatInSession > 0 && q.SuggestedScope != "" && len(q.GrantPatterns) > 0
+
 	for i, pattern := range q.GrantPatterns {
 		key := sdk.PermissionOptionId(fmt.Sprintf("deny:%d", i))
 		denials[key] = pattern
@@ -489,10 +491,16 @@ func (a *agent) permission(
 			api.ScopeProject,
 		} {
 			key := sdk.PermissionOptionId(fmt.Sprintf("%s:%d", scope, i))
+			name := fmt.Sprintf("Allow %s in this %s", pattern, scope)
+
+			if repeated && i == 0 && scope == q.SuggestedScope {
+				name += " (suggested: already allowed in this session)"
+			}
+
 			opts = append(opts, sdk.PermissionOption{
 				OptionId: key,
 				Kind:     sdk.PermissionOptionKindAllowAlways,
-				Name:     fmt.Sprintf("Allow %s in this %s", pattern, scope),
+				Name:     name,
 			})
 			choices[key] = api.PermissionDecision{
 				RequestID:    q.ID,
@@ -513,13 +521,27 @@ func (a *agent) permission(
 		title = "Outside sandbox: " + title
 	}
 
+	if repeated {
+		title += fmt.Sprintf(" (allowed %d× earlier in this session)", q.RepeatInSession)
+	}
+
 	tool := sdk.ToolCallUpdate{
 		ToolCallId: sdk.ToolCallId(q.ToolCallID),
 		Title:      sdk.PatchSet(title),
 		Kind:       sdk.PatchSet(kind(q.ToolName)),
 	}
+
+	var content []sdk.ToolCallContent
 	if q.Diff != "" {
-		tool.Content = sdk.PatchSet([]sdk.ToolCallContent{sdk.ToolContent(sdk.TextBlock(q.Diff))})
+		content = append(content, sdk.ToolContent(sdk.TextBlock(q.Diff)))
+	}
+
+	if len(q.Parts) > 0 {
+		content = append(content, sdk.ToolContent(sdk.TextBlock(permissionPartsText(q))))
+	}
+
+	if len(content) > 0 {
+		tool.Content = sdk.PatchSet(content)
 	}
 
 	res, err := a.conn.RequestPermission(ctx, sdk.RequestPermissionRequest{
@@ -560,4 +582,29 @@ func (a *agent) permission(
 	}
 
 	return c.Send(ctx, string(route.target), api.SendRequest{Decision: &decision})
+}
+
+// permissionPartsText lists the commands of a compound request for the editor.
+// ACP options cannot express one choice per command, so a request the daemon
+// split into per-part rows is answered as a whole: allow once approves every
+// uncovered command, and a rule option persists exactly the pattern it names.
+func permissionPartsText(q api.PermissionRequest) string {
+	var b strings.Builder
+
+	b.WriteString("Commands:\n")
+
+	for _, part := range q.Parts {
+		status := "needs approval"
+		if part.Covered {
+			status = "covered by an existing rule"
+		}
+
+		fmt.Fprintf(&b, "- %s (%s)\n", part.Command, status)
+	}
+
+	if q.PerPart {
+		b.WriteString("Allow once approves every command that needs approval; reject rejects the whole call.")
+	}
+
+	return strings.TrimRight(b.String(), "\n")
 }
