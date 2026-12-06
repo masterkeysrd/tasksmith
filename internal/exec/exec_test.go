@@ -890,6 +890,107 @@ func TestExecPlanReviewRoutingAndNonInteractiveGuard(t *testing.T) {
 	}
 }
 
+func TestExecForwardsRepeatPermissionHint(t *testing.T) {
+	d := newDaemon(t)
+	sent := d.sends(t, "fresh-1")
+	d.events(api.Event{
+		Topic: api.SessionStreamTopic("fresh-1"),
+		Type:  api.EventPermissionRequested,
+		Payload: api.PermissionRequestedEvent{
+			SessionID: "fresh-1",
+			Permissions: []api.PermissionRequest{
+				{
+					ID:              "perm-repeat",
+					ToolCallID:      "call",
+					ToolName:        "bash",
+					Target:          "go test ./...",
+					GrantPatterns:   []string{"bash(go test *)", "bash(go *)"},
+					RepeatInSession: 3,
+					SuggestedScope:  api.ScopeSession,
+				},
+			},
+		},
+	})
+	c := d.open(t, "")
+
+	got := c.next(t, string(api.EventPermissionRequested)).Event.Payload.(api.PermissionRequestedEvent)
+
+	req := got.Permissions[0]
+	if req.RepeatInSession != 3 || req.SuggestedScope != api.ScopeSession {
+		t.Fatalf("hint not forwarded byte-identically: %+v", req)
+	}
+
+	err := json.NewEncoder(c.input).Encode(api.ExecInputFrame{
+		Type: api.ExecInputPermission,
+		Permission: &api.PermissionDecision{
+			RequestID: "perm-repeat",
+			Kind:      api.DecisionAllowOnce,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+
+	decision := receive(t, sent).Decision
+	if decision == nil || decision.Kind != api.DecisionAllowOnce || decision.GrantPattern != "" {
+		t.Fatalf("exec must forward only the explicit choice, got %+v", decision)
+	}
+}
+
+func TestExecForwardsPerPartPermissionRequestAndDecision(t *testing.T) {
+	d := newDaemon(t)
+	sent := d.sends(t, "fresh-1")
+	want := api.PermissionRequest{
+		ID:         "perm-parts",
+		ToolCallID: "call",
+		ToolName:   "bash",
+		Target:     "go test ./... && git push origin main",
+		PerPart:    true,
+		Parts: []api.PermissionPart{
+			{ID: "p1", Command: "go test ./...", Covered: true},
+			{ID: "p2", Command: "git push origin main", GrantPatterns: []string{"bash(git push *)"}},
+		},
+		GrantPatterns: []string{"bash(git push *)"},
+	}
+	d.events(api.Event{
+		Topic: api.SessionStreamTopic("fresh-1"),
+		Type:  api.EventPermissionRequested,
+		Payload: api.PermissionRequestedEvent{
+			SessionID:   "fresh-1",
+			Permissions: []api.PermissionRequest{want},
+		},
+	})
+	c := d.open(t, "")
+
+	got := c.next(t, string(api.EventPermissionRequested)).Event.Payload.(api.PermissionRequestedEvent)
+	if len(got.Permissions) != 1 || !reflect.DeepEqual(got.Permissions[0], want) {
+		t.Fatalf("parts not forwarded byte-identically: %+v", got.Permissions)
+	}
+
+	decision := api.PermissionDecision{
+		RequestID: "perm-parts",
+		Kind:      api.DecisionAllowOnce,
+		Parts: []api.PermissionPartDecision{
+			{PartID: "p2", Kind: api.DecisionAllowSession, GrantPattern: "bash(git push *)", Scope: api.ScopeProject},
+		},
+	}
+
+	err := json.NewEncoder(c.input).Encode(api.ExecInputFrame{
+		Type:       api.ExecInputPermission,
+		Permission: &decision,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.finish(t, exec.ExitOK, api.ExecResultCompleted)
+
+	forwarded := receive(t, sent).Decision
+	if forwarded == nil || !reflect.DeepEqual(*forwarded, decision) {
+		t.Fatalf("exec must forward the per-part choices unchanged, got %+v", forwarded)
+	}
+}
+
 func TestReconcileInteractiveEmitsMissedElicitationsAndSettlement(t *testing.T) {
 	t.Run("elicitations", func(t *testing.T) {
 		d := newDaemon(t)

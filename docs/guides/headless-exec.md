@@ -102,7 +102,13 @@ To run a model turn, send a normal prompt. A live driver should:
    from its header. Keep stdin open and flush after each frame.
 2. Send the first prompt; read stdout continuously. Events include the root session
    **and its children**. Use their `session_id` to keep conversations separate.
-3. On `permission_requested`, present the action to the decision maker. On `question_requested`
+3. On `permission_requested`, present the action to the decision maker. A positive
+   `repeat_in_session` says the exact request was already allowed once in this session
+   and `suggested_scope` names `session`; both are hints, so your frame still decides
+   (`allow_once` stays the narrow choice). A request with `per_part: true` lists the
+   commands of a compound shell call in `parts`: answer each uncovered one in a `parts`
+   array, or send a plain whole-call frame (see
+   [per-part answers](../reference/exec.md#answer-a-compound-request-per-part)). On `question_requested`
    or `plan_review_requested`, collect the answer or plan decision instead.
 4. Copy the request's `id` into `request_id` and its `tool_call_id` into the matching reply.
    With these identifiers, exec routes replies to the owning session automatically.

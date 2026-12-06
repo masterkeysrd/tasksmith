@@ -81,12 +81,31 @@ stdin is a stream of newline-delimited JSON **control frames** (`api.ExecInputFr
 Payload field names (all snake_case, from the canonical `api/` structs):
 
 - **`send`** (`api.SendRequest`): `id`, `content`, `blocks`, `command`, `decision`, `question`, `plan_review`, `compact`, `attachments`.
-- **`permission`** (`api.PermissionDecision`): `request_id` and `tool_call_id` (copy both from the request you're answering), `kind` (`allow_once` / `allow_session` / `reject`), optional `grant_pattern`, `scope` (`session` / `project` / `global`), `feedback`.
+- **`permission`** (`api.PermissionDecision`): `request_id` and `tool_call_id` (copy both from the request you're answering), `kind` (`allow_once` / `allow_session` / `reject`), optional `grant_pattern`, `scope` (`session` / `project` / `global`), `feedback`, and `parts[]` for per-part answers (below).
 - **`question`** (`api.QuestionResponse`): `request_id`, `tool_call_id`, optional `canceled`, and `answers[]` — each `{question, confirmed?, selected?[], text?}`.
 - **`plan_review`** (`api.PlanReviewDecision`): `request_id`, `tool_call_id`, `approved` (`bool`), optional `mode` (`accept_edits` / `default` / `auto` when approved), `feedback` (when keeping planning), and `canceled`.
 - **`config`** (`api.UpdateSessionRequest`): `title` plus a `config` object (`agent`, `model`, `mode`, `thinking`).
 
 Blank lines between frames are ignored; a single frame may not exceed 8 MiB. If applying a control frame fails, JSONL stdout carries a `command_result` with `ok: false`, the frame type in `command`, and an `error` message. SDK consumers can use `ExecFrameReader.NextOutputFrame()` for mixed streams of session headers, command results, daemon events, and terminal results.
+
+### Answer a compound request per part
+
+A `permission_requested` request with `"per_part": true` carries `parts[]` for a compound shell command. Covered parts (`"covered": true`) need no answer. Answer **every** uncovered part with one `parts[]` entry in a single `permission` frame, with whole-call `kind` set to `allow_once` (or `reject`):
+
+```json
+{"type":"permission","permission":{"request_id":"REQ","tool_call_id":"CALL","kind":"allow_once","parts":[
+  {"part_id":"p2","kind":"allow_once"},
+  {"part_id":"p3","kind":"allow_session","grant_pattern":"bash(git push *)","scope":"project"}]}}
+```
+
+| Part field | Meaning |
+| :--- | :--- |
+| `part_id` | The `id` of an uncovered `parts[]` entry. |
+| `kind` | `allow_once` (this run only), `allow_session` (persist this part's rule at `scope`), or `reject`. |
+| `grant_pattern` | Optional; must be one of that part's own `grant_patterns` (default: the first). A part with no patterns accepts only `allow_once` or `reject`. |
+| `scope` | `session` (default), `project` (the workspace), or `global`. |
+
+The call runs only if every part is approved; one `reject` rejects the whole call and persists nothing. Session and workspace rows persist only that part's rule. The daemon validates the frame and fails closed: unknown, covered, duplicate, or missing part IDs, a foreign pattern, an unknown kind or scope, or `parts` on a request that is not `per_part` rejects the frame with a `command_result` `ok: false` and leaves the request pending. A frame **without** `parts` is the whole-call form and answers any request: with four or more uncovered parts (`per_part` absent and `grant_patterns` empty) it is the only form (`allow_once` or `reject`). `repeat_in_session` and `suggested_scope` stay hints; no frame is ever widened for you.
 
 ### Non-Interactive Guard
 
@@ -151,7 +170,7 @@ Event frames share the SSE envelope: `{"id":..., "type":..., "topic":..., "paylo
 | `chunk` | `chunk` (streaming delta: `id`, `content[]` blocks with optional `annotations[]`, `done`, cumulative `usage`) | Assistant text/reasoning/tool-call tokens and streaming citation annotations arrive. |
 | `entry_added` | `entry` (persisted conversation entry) | A message or tool result was persisted; its text supersedes streamed chunks. |
 | `status_changed` | session status (`thinking`, `executing`, `waiting_permission`, `idle`, ...) | Turn progress; `idle` also confirms a cancel finished. |
-| `permission_requested` | `permissions[]` (`id`, `tool_call_id`, `tool_name`, `summary`, `diff`, `grant_patterns`, `unsandboxed`) | Tool call awaiting a decision — answer with a `permission` frame. |
+| `permission_requested` | `permissions[]` (`id`, `tool_call_id`, `tool_name`, `summary`, `diff`, `grant_patterns`, `unsandboxed`, optional `repeat_in_session`, `suggested_scope`, `parts[]`, and `per_part`) | Tool call awaiting a decision — answer with a `permission` frame. `repeat_in_session` (> 0) counts earlier exact allow-once approvals in this session, and `suggested_scope` is then `session`; both are hints only and appear only when `grant_patterns` is non-empty. `grant_patterns` is empty when no safe pattern can be derived or when four or more compound parts are uncovered. Your frame decides; the daemon never widens it. `parts[]` (`id`, `command`, `covered`, `grant_patterns`) lists the commands of a compound shell request and appears only when at least one is uncovered; `per_part: true` means one to three parts are uncovered and the frame may answer per part (see [Answer a compound request per part](#answer-a-compound-request-per-part)). Dangerous combinations, unparsable scripts, and `eval`/`sh -c`/dynamic commands never carry `parts`. |
 | `question_requested` | `questions[]` | `ask_question` awaiting answers — reply with a `question` frame. |
 | `plan_review_requested` | `plan_reviews[]` (`id`, `tool_call_id`, `path`, `content`) | `exit_plan_mode` awaiting approval or feedback — reply with a `plan_review` frame. |
 | `usage_updated` | session usage totals | After each LLM call. |
