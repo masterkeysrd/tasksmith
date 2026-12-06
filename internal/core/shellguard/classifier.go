@@ -347,6 +347,19 @@ func (g *Guard) analyzeChain(commandStr string) (CommandChain, []Operation, erro
 
 	g.analyzePipelines(chain.Pipelines, state, &ops)
 
+	// Piping a download into a shell or interpreter is unsafe as a whole even
+	// when each program looks routine on its own, so it adds an unsafe
+	// operation that no per-command approval can offset.
+	if HasDangerousCombination(commandStr) {
+		ops = append(ops, Operation{
+			Command: &ParsedCommand{Raw: commandStr},
+			Action:  api.ActionExec,
+			Safety:  api.SafetyUnsafe,
+			Path:    g.workspaceDir,
+			CWD:     g.workspaceDir,
+		})
+	}
+
 	return chain, ops, nil
 }
 
