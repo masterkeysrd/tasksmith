@@ -293,3 +293,98 @@ func TestFormatErrorPreservesUnwrapAndIdempotency(t *testing.T) {
 		t.Errorf("expected nil error to return nil")
 	}
 }
+
+func TestFormatErrorPreservesSafeStructuredAndMultilineMessages(t *testing.T) {
+	req := httptest.NewRequest("POST", "/", nil)
+	req.Header.Set("Authorization", "Bearer my-live-credential")
+	req.Header.Set("Cookie", "session=private-cookie")
+
+	cases := []struct {
+		name    string
+		message string
+		want    string
+	}{
+		{
+			name:    "multiline message collapsed to single line",
+			message: "Model conflict:\n\tanother model is currently loading",
+			want:    "message: Model conflict: another model is currently loading",
+		},
+		{
+			name:    "json and braces preserved",
+			message: `Conflict for {"model": "Qwen4-35B"}: already unloading`,
+			want:    `message: Conflict for {"model": "Qwen4-35B"}: already unloading`,
+		},
+		{
+			name:    "angle brackets and comparisons preserved",
+			message: "temperature must be >= 0 and <= 2; unexpected <tool_call>",
+			want:    "message: temperature must be >= 0 and <= 2; unexpected <tool_call>",
+		},
+		{
+			name:    "prose containing basic preserved",
+			message: "basic chat template validation failed",
+			want:    "message: basic chat template validation failed",
+		},
+		{
+			name:    "cookie key name does not trigger false redaction",
+			message: "active session already running on this slot",
+			want:    "message: active session already running on this slot",
+		},
+		{
+			name:    "long safe message truncated instead of redacted",
+			message: strings.Repeat("a", maxDiagnosticDetailBytes+50),
+			want:    "message: " + strings.Repeat("a", maxDiagnosticDetailBytes) + "...",
+		},
+		{
+			name:    "secret past truncation boundary is still redacted",
+			message: strings.Repeat("a", maxDiagnosticDetailBytes+20) + " sk-live123456",
+			want:    "message: [redacted]",
+		},
+		{
+			name:    "basic auth header credentials still redacted",
+			message: "rejected Basic dXNlcjpwYXNz",
+			want:    "message: [redacted]",
+		},
+		{
+			name:    "ansi escape sequence still redacted",
+			message: "bad input \x1b[31mred\x1b[0m",
+			want:    "message: [redacted]",
+		},
+		{
+			name:    "raw html error page still redacted",
+			message: "<html><body>502 Bad Gateway</body></html>",
+			want:    "message: [redacted]",
+		},
+		{
+			name:    "actual authorization token still redacted",
+			message: "invalid credential my-live-credential",
+			want:    "message: [redacted]",
+		},
+		{
+			name:    "actual cookie value still redacted",
+			message: "unexpected private-cookie in payload",
+			want:    "message: [redacted]",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &openai.Error{
+				StatusCode: 409,
+				Request:    req,
+				Type:       "invalid_request_error",
+				Message:    tc.message,
+			}
+
+			got := FormatError(err).Error()
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("FormatError() = %q, want substring %q", got, tc.want)
+			}
+
+			if strings.Contains(got, "my-live-credential") ||
+				strings.Contains(got, "private-cookie") ||
+				strings.Contains(got, "sk-live123456") {
+				t.Fatalf("FormatError() leaked sensitive value: %q", got)
+			}
+		})
+	}
+}

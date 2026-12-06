@@ -18,11 +18,14 @@ import (
 	genaiapierrors "google.golang.org/genai/interactions/models/apierrors"
 
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
+	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
 // ErrInvalidConfig indicates that a provider rejected its configuration.
 var ErrInvalidConfig = errs.E(errs.Invalid, "gateway: invalid configuration")
+
+const maxDiagnosticDetailBytes = 1024
 
 // DiagnosticError wraps an upstream provider API error with a sanitized,
 // structured diagnostic message while preserving the original cause for
@@ -35,8 +38,12 @@ type DiagnosticError struct {
 func (d *DiagnosticError) Error() string { return d.text }
 func (d *DiagnosticError) Unwrap() error { return d.cause }
 
-var sensitiveDetail = regexp.MustCompile(`(?i:authorization|bearer\s|basic\s|cookie|\bapi[ _-]?key|` +
-	`(?:access|refresh|id)[ _-]?token|password|secret)|\bsk-[A-Za-z0-9]|AIza|gh[pousr]_|\beyJ|[\x00-\x1f{}<>]`)
+var sensitiveDetail = regexp.MustCompile(
+	`(?i:authorization|bearer\s|\bbasic\s+[A-Za-z0-9+/]{8,}={0,2}\b|cookie|` +
+		`\bapi[ _-]?key|(?:access|refresh|id)[ _-]?token|password|secret|` +
+		`<(?:!doctype|html|head|body|script)\b)|` +
+		`\bsk-[A-Za-z0-9]|AIza|gh[pousr]_|\beyJ|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`,
+)
 
 var sensitiveHeaderNames = regexp.MustCompile(`(?i)auth|key|token|secret|cookie|pass|cred`)
 
@@ -46,15 +53,20 @@ func safeDetail(value string, request *http.Request) string {
 		return ""
 	}
 
-	if sensitiveDetail.MatchString(trimmed) || len(trimmed) > 1024 {
+	if sensitiveDetail.MatchString(trimmed) {
 		return "[redacted]"
 	}
 
-	if request != nil && containsSensitiveHeaderValue(trimmed, request.Header) {
+	normalized := strings.Join(strings.Fields(trimmed), " ")
+
+	if request != nil && (containsSensitiveHeaderValue(trimmed, request.Header) ||
+		containsSensitiveHeaderValue(normalized, request.Header)) {
 		return "[redacted]"
 	}
 
-	return trimmed
+	out, _ := strutils.TruncateLine(normalized, maxDiagnosticDetailBytes, "...")
+
+	return out
 }
 
 func containsSensitiveHeaderValue(value string, headers http.Header) bool {
@@ -68,11 +80,7 @@ func containsSensitiveHeaderValue(value string, headers http.Header) bool {
 				return true
 			}
 
-			parts := strings.FieldsFunc(header, func(r rune) bool {
-				return strings.ContainsRune(" ;=", r)
-			})
-
-			for _, part := range parts {
+			for _, part := range sensitiveHeaderFragments(name, header) {
 				if len(part) >= 6 && strings.Contains(value, part) {
 					return true
 				}
@@ -81,6 +89,43 @@ func containsSensitiveHeaderValue(value string, headers http.Header) bool {
 	}
 
 	return false
+}
+
+func sensitiveHeaderFragments(name, header string) []string {
+	isAuthHeader := strings.EqualFold(name, "Authorization") ||
+		strings.EqualFold(name, "Proxy-Authorization")
+
+	var out []string
+
+	for segment := range strings.SplitSeq(header, ";") {
+		segment = strings.TrimSpace(segment)
+		if segment == "" {
+			continue
+		}
+
+		if _, val, ok := strings.Cut(segment, "="); ok {
+			segment = strings.TrimSpace(val)
+		}
+
+		for token := range strings.FieldsSeq(segment) {
+			if isAuthHeader && isAuthSchemeKeyword(token) {
+				continue
+			}
+
+			out = append(out, token)
+		}
+	}
+
+	return out
+}
+
+func isAuthSchemeKeyword(token string) bool {
+	switch strings.ToLower(token) {
+	case "bearer", "basic", "digest", "token", "negotiate", "ntlm":
+		return true
+	default:
+		return false
+	}
 }
 
 type UpstreamError struct {
