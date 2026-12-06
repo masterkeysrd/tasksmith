@@ -17,7 +17,8 @@ import (
 )
 
 type PermissionPromptStyles struct {
-	Row, Panel, Title, Scope, Warning, Tool, Secondary, Shell, Inspection, FeedbackRow, FeedbackLabel, Input style.Style
+	Row, Panel, Title, Scope, Hint, Warning, Tool, Secondary, Shell, Inspection style.Style
+	FeedbackRow, FeedbackLabel, Input                                           style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
@@ -34,6 +35,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePre),
 		Scope: scope.WhiteSpace(style.WhiteSpacePre),
+		Hint:  scope.WhiteSpace(style.WhiteSpacePreWrap),
 		Warning: c.Error.
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePre),
@@ -60,27 +62,26 @@ type PermissionPromptProps struct {
 	OnAcceptEdits func(req api.PermissionRequest)
 }
 
-// PermissionPrompt is a trail functional component rendering a tool authorization request.
+// PermissionPrompt is a trail functional component rendering a tool authorization request. A request the daemon
+// split into per-part choices gets one row per uncovered command; every other request is decided as a whole.
 var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProps) kx.Node {
+	return kx.IfElseFn(
+		props.Request.PerPart && len(uncoveredParts(props.Request)) > 0,
+		func() kx.Node { return PermissionPartsPrompt.Props(props) },
+		func() kx.Node { return PermissionCommandPrompt.Props(props) },
+	)
+})
+
+// PermissionCommandPrompt renders a request that is approved or denied as a whole.
+var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props PermissionPromptProps) kx.Node {
 	sheet := styles.Use(NewPermissionPromptStyles)
 	scope, setScope := kx.UseState(api.ScopeSession)
 	feedbackMode, setFeedbackMode := kx.UseState(false)
-	feedbackText, setFeedbackText := kx.UseState("")
-
-	feedbackInputRef := kx.UseRef[dom.Element](nil)
-	trail.UseFocus(feedbackInputRef, trail.FocusOptions{
-		AutoFocus: true,
-		IsActive:  feedbackMode(),
-	})
+	showParts, setShowParts := kx.UseState(false)
 
 	patterns := props.Request.GrantPatterns
-	if len(patterns) == 0 {
-		if props.Request.ToolName != "" {
-			patterns = []string{props.Request.ToolName + "(*)"}
-		} else {
-			patterns = []string{"*(*)"}
-		}
-	}
+	hasParts := len(props.Request.Parts) > 0
+	repeatHint := permissionRepeatHint(props.Request)
 
 	totalRows := len(patterns) + 2
 	if props.OnAcceptEdits != nil {
@@ -101,18 +102,19 @@ var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProp
 
 		switch {
 		case k.MatchString("tab"):
-			switch scope() {
-			case api.ScopeSession:
-				setScope(api.ScopeProject)
-			case api.ScopeProject:
-				setScope(api.ScopeGlobal)
-			default:
-				setScope(api.ScopeSession)
-			}
+			setScope.Update(nextScope)
+
+		case (input == "v" || input == "V" || k.MatchString("v")) && hasParts:
+			setShowParts.Update(func(v bool) bool { return !v })
 
 		case input == "a" || input == "A" || k.MatchString("a"):
+			if len(patterns) == 0 {
+				return
+			}
+
 			if cursor.Index < 1 || cursor.Index > len(patterns) {
 				cursor.Set(1)
+
 				return
 			}
 			submitDecision(api.PermissionDecision{
@@ -123,10 +125,9 @@ var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProp
 
 		case input == "r" || input == "R" || k.MatchString("r"):
 			setFeedbackMode(true)
-			setFeedbackText("")
 			cursor.Set(totalRows - 1)
 		}
-	})
+	}, trail.InputOptions{IsActive: !feedbackMode()})
 
 	menuItems := make([]components.ActionMenuItem, 0, totalRows)
 	menuItems = append(menuItems, components.ActionMenuItem{
@@ -158,22 +159,22 @@ var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProp
 		Shortcut: "n",
 	})
 
-	perm := props.Request
-
 	return kx.Box.Style(
 		sheet.Panel,
-		kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text("Permission required"))),
-		kx.If(perm.Unsandboxed, func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
-				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox")))
+		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
+		kx.If(hasParts, func() kx.Node {
+			return kx.Fragment(
+				kx.Box.Style(
+					sheet.Row,
+					kx.Span.Style(sheet.Secondary, kx.Text(permissionPartsSummaryLine(props.Request.Parts))),
+				),
+				kx.If(showParts(), func() kx.Node {
+					return PermissionPartsSummary.Props(PermissionPartsSummaryProps{Parts: props.Request.Parts})
+				}),
+			)
 		}),
-		PermissionSubtitle.Props(PermissionSubtitleProps{
-			Request: perm,
-		}),
-		kx.If(perm.Diff != "", func() kx.Node {
-			return kx.Fragment(trail.Newline(1), DiffView.Props(DiffProps{
-				Text: strings.TrimRight(perm.Diff, "\n"), Path: perm.Target,
-			}))
+		kx.If(repeatHint != "", func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text(repeatHint)))
 		}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{
@@ -203,35 +204,106 @@ var PermissionPrompt = kx.FC("PermissionPrompt", func(props PermissionPromptProp
 			return kx.Span.Style(sheet.Inspection, kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]))
 		}),
 		kx.If(feedbackMode(), func() kx.Node {
-			return kx.Box.Style(sheet.FeedbackRow, kx.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
-				kx.Input(kx.InputProps{
-					Ref:   feedbackInputRef,
-					Value: feedbackText(),
-					Style: sheet.Input,
-					OnValueChange: func(val string) {
-						setFeedbackText(val)
-					},
-					OnKeyDown: func(ke *event.KeyEvent) {
-						switch {
-						case ke.MatchString("enter"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							submitDecision(api.PermissionDecision{
-								Kind:     api.DecisionReject,
-								Feedback: feedbackText(),
-							})
-						case ke.MatchString("esc", "escape"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							setFeedbackMode(false)
-						}
-					},
-				}),
-			)
+			return PermissionFeedback.Props(PermissionFeedbackProps{
+				OnSubmit: func(feedback string) {
+					submitDecision(api.PermissionDecision{Kind: api.DecisionReject, Feedback: feedback})
+				},
+				OnCancel: func() { setFeedbackMode(false) },
+			})
 		}),
 		components.KeyboardHint.Props(
-			components.KeyboardHintProps{Bindings: permissionBindings(feedbackMode(), props.OnAcceptEdits != nil)},
+			components.KeyboardHintProps{
+				Bindings: permissionBindings(
+					feedbackMode(),
+					props.OnAcceptEdits != nil,
+					len(patterns) > 0,
+					hasParts,
+				),
+			},
 		),
+	)
+})
+
+// PermissionHeaderProps defines the properties for the shared permission card header.
+type PermissionHeaderProps struct {
+	Request api.PermissionRequest
+	Title   string
+}
+
+// PermissionHeader renders the card title, the unsandboxed warning, the tool and target line, and the diff.
+var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProps) kx.Node {
+	sheet := styles.Use(NewPermissionPromptStyles)
+	perm := props.Request
+
+	title := props.Title
+	if title == "" {
+		title = "Permission required"
+	}
+
+	return kx.Fragment(
+		kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text(title))),
+		kx.If(perm.Unsandboxed, func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
+				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox")))
+		}),
+		PermissionSubtitle.Props(PermissionSubtitleProps{Request: perm}),
+		kx.If(perm.Diff != "", func() kx.Node {
+			return kx.Fragment(trail.Newline(1), DiffView.Props(DiffProps{
+				Text: strings.TrimRight(perm.Diff, "\n"), Path: perm.Target,
+			}))
+		}),
+	)
+})
+
+// PermissionFeedbackProps defines the properties for the inline rejection feedback input.
+type PermissionFeedbackProps struct {
+	OnSubmit func(feedback string)
+	OnCancel func()
+}
+
+// PermissionFeedback renders the focused feedback input that rejects a request with a message for the model.
+var PermissionFeedback = kx.FC("PermissionFeedback", func(props PermissionFeedbackProps) kx.Node {
+	sheet := styles.Use(NewPermissionPromptStyles)
+	text, setText := kx.UseState("")
+
+	inputRef := kx.UseRef[dom.Element](nil)
+	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
+
+	return kx.Box.Style(sheet.FeedbackRow, kx.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
+		kx.Input(kx.InputProps{
+			Ref:           inputRef,
+			Value:         text(),
+			Style:         sheet.Input,
+			OnValueChange: func(val string) { setText(val) },
+			OnKeyDown: func(ke *event.KeyEvent) {
+				switch {
+				case ke.MatchString("enter"):
+					ke.PreventDefault()
+					ke.StopPropagation()
+					props.OnSubmit(text())
+				case ke.MatchString("esc", "escape"):
+					ke.PreventDefault()
+					ke.StopPropagation()
+					props.OnCancel()
+				}
+			},
+		}),
+	)
+})
+
+// PermissionPartsSummaryProps defines the properties for the read-only command list of a compound request.
+type PermissionPartsSummaryProps struct {
+	Parts []api.PermissionPart
+}
+
+// PermissionPartsSummary lists the commands of a compound request, marking the ones an existing rule covers.
+var PermissionPartsSummary = kx.FC("PermissionPartsSummary", func(props PermissionPartsSummaryProps) kx.Node {
+	sheet := styles.Use(NewPermissionPartsStyles)
+
+	return kx.Box.Style(sheet.List,
+		kx.Map(props.Parts, func(part api.PermissionPart, _ int) kx.Node {
+			return PermissionPartLine.Props(PermissionPartLineProps{Part: part})
+		}),
 	)
 })
 
@@ -274,11 +346,56 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 	)
 })
 
+// permissionRepeatHint explains that the daemon has already approved this exact
+// request once in the session and points at the session-scoped grant. It only
+// informs: the default choice stays allow once. It is empty when the daemon sent
+// no hint or no grant pattern exists to choose.
+func permissionRepeatHint(req api.PermissionRequest) string {
+	if req.RepeatInSession <= 0 || req.SuggestedScope == "" || len(req.GrantPatterns) == 0 {
+		return ""
+	}
+
+	count := "once"
+	if req.RepeatInSession > 1 {
+		count = fmt.Sprintf("%d times", req.RepeatInSession)
+	}
+
+	return fmt.Sprintf(
+		"Already allowed %s this session. Choose “Always allow” with [%s] scope to stop being asked.",
+		count,
+		req.SuggestedScope,
+	)
+}
+
 func compactSingleLine(s string, maxRunes int) string {
 	return format.CompactSingleLine(s, maxRunes)
 }
 
-func permissionBindings(feedback, acceptEdits bool) []components.KeyBinding {
+func permissionPartsSummaryLine(parts []api.PermissionPart) string {
+	uncovered := 0
+	covered := 0
+
+	for _, part := range parts {
+		if part.Covered {
+			covered++
+		} else {
+			uncovered++
+		}
+	}
+
+	phrase := fmt.Sprintf("%d commands need approval", uncovered)
+	if uncovered == 1 {
+		phrase = "1 command needs approval"
+	}
+
+	if covered > 0 {
+		return fmt.Sprintf("%s · %d already allowed", phrase, covered)
+	}
+
+	return phrase
+}
+
+func permissionBindings(feedback, acceptEdits, hasPatterns, hasParts bool) []components.KeyBinding {
 	if feedback {
 		return []components.KeyBinding{
 			{Key: "enter", Label: "Submit"},
@@ -288,10 +405,19 @@ func permissionBindings(feedback, acceptEdits bool) []components.KeyBinding {
 
 	bindings := []components.KeyBinding{
 		{Key: "↑/↓", Label: "Navigate"},
-		{Key: "tab", Label: "Scope"},
-		{Key: "enter", Label: "Confirm"},
-		{Key: "r", Label: "Feedback"},
 	}
+	if hasPatterns {
+		bindings = append(bindings, components.KeyBinding{Key: "tab", Label: "Scope"})
+	}
+
+	bindings = append(bindings, components.KeyBinding{Key: "enter", Label: "Confirm"})
+
+	if hasParts {
+		bindings = append(bindings, components.KeyBinding{Key: "v", Label: "Commands"})
+	}
+
+	bindings = append(bindings, components.KeyBinding{Key: "r", Label: "Feedback"})
+
 	if acceptEdits {
 		bindings = append(bindings, components.KeyBinding{Key: "e", Label: "Accept edits"})
 	}

@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/event"
@@ -84,6 +85,18 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 	trail.UseInput(func(input string, k event.KeyEvent) {
 		if props.Disabled || len(props.Items) == 0 {
 			return
+		}
+
+		for i, item := range props.Items {
+			if matchMenuShortcutExact(input, k, item.Shortcut) {
+				setIndex(i)
+
+				if props.OnSelect != nil {
+					props.OnSelect(i, item)
+				}
+
+				return
+			}
 		}
 
 		for i, item := range props.Items {
@@ -204,6 +217,29 @@ func MenuDigit(k key.Key) int {
 	}
 
 	return int(digit - '0')
+}
+
+func matchMenuShortcutExact(input string, k event.KeyEvent, shortcut string) bool {
+	if utf8.RuneCountInString(shortcut) != 1 {
+		return false
+	}
+
+	if k.Mod&^(key.ModShift|key.ModCapsLock) != 0 {
+		return false
+	}
+
+	r, _ := utf8.DecodeRuneInString(shortcut)
+	if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+		return false
+	}
+
+	shifted := k.Mod&key.ModShift != 0
+	if r >= 'A' && r <= 'Z' {
+		return input == shortcut || k.Code == r || (shifted && k.MatchString(strings.ToLower(shortcut), shortcut))
+	}
+
+	return !shifted && input != strings.ToUpper(shortcut) && k.Code != unicode.ToUpper(r) &&
+		(input == shortcut || k.MatchString(shortcut))
 }
 
 func matchMenuShortcut(input string, k event.KeyEvent, shortcut string) bool {

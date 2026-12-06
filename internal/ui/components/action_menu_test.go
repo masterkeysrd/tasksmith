@@ -188,3 +188,27 @@ func TestActionMenuControlledAndDisabled(t *testing.T) {
 		t.Fatalf("expected cursor to remain at 1 while disabled, got:\n%s", out)
 	}
 }
+
+func TestActionMenuCaseDistinctShortcuts(t *testing.T) {
+	var selected []string
+
+	env := testutils.NewEnv(t, 60, 10)
+	env.Render(components.ActionMenu.Props(components.ActionMenuProps{
+		Items: []components.ActionMenuItem{
+			{ID: "once", Label: "Yes, allow once", Shortcut: "y"},
+			{ID: "all_once", Label: "Yes, allow all remaining once", Shortcut: "Y"},
+		},
+		OnSelect: func(_ int, item components.ActionMenuItem) {
+			selected = append(selected, item.ID)
+		},
+	}))
+
+	env.Press(key.Key{Code: 'y', Text: "y"})
+	env.Press(key.Key{Code: 'y', Text: "Y", Mod: key.ModShift})
+	env.Press(key.Key{Code: 'Y', Text: "Y"})
+
+	want := "once,all_once,all_once"
+	if got := strings.Join(selected, ","); got != want {
+		t.Fatalf("selected = %q, want %q", got, want)
+	}
+}

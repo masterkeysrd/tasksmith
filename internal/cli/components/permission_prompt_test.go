@@ -224,7 +224,13 @@ func TestPermissionPromptKeyShortcuts(t *testing.T) {
 func TestPermissionPromptAcceptEditsKeys(t *testing.T) {
 	st := testStore(t)
 
-	req := api.PermissionRequest{ID: "write", ToolName: "write", Action: api.ActionWrite, Safety: api.SafetySafe}
+	req := api.PermissionRequest{
+		ID:            "write",
+		ToolName:      "write",
+		Action:        api.ActionWrite,
+		Safety:        api.SafetySafe,
+		GrantPatterns: []string{"write(*)"},
+	}
 	e := key.Key{Code: 'e', Text: "e"}
 	down := key.Key{Code: key.KeyDown}
 
@@ -466,6 +472,96 @@ func TestPermissionPromptShowsExactGrant(t *testing.T) {
 	}
 }
 
+func TestPermissionPromptRepeatHint(t *testing.T) {
+	st := testStore(t)
+
+	req := api.PermissionRequest{
+		ID:              "req-1",
+		ToolCallID:      "call-1",
+		ToolName:        "bash",
+		Target:          "go test ./...",
+		GrantPatterns:   []string{"bash(go test *)", "bash(go *)"},
+		RepeatInSession: 2,
+		SuggestedScope:  api.ScopeSession,
+	}
+
+	var got api.PermissionDecision
+
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: req,
+		OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
+			got = dec
+		},
+	})), 120, 24)
+
+	out := app.Text()
+	if !strings.Contains(out, "Already allowed 2 times this session") ||
+		!strings.Contains(out, "[session] scope") {
+		t.Fatalf("missing repeat hint:\n%s", out)
+	}
+
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	if got.Kind != api.DecisionAllowOnce || got.GrantPattern != "" || got.Scope != "" {
+		t.Fatalf("hint must not change the default action, got %+v", got)
+	}
+}
+
+func TestPermissionPromptWithoutRepeatHint(t *testing.T) {
+	st := testStore(t)
+
+	for name, req := range map[string]api.PermissionRequest{
+		"no repeat": {
+			ToolName:      "bash",
+			GrantPatterns: []string{"bash(go test *)"},
+		},
+		"no suggested scope": {
+			ToolName:        "bash",
+			GrantPatterns:   []string{"bash(go test *)"},
+			RepeatInSession: 1,
+		},
+		"no pattern to choose": {
+			ToolName:        "bash",
+			RepeatInSession: 1,
+			SuggestedScope:  api.ScopeSession,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+				Request: req,
+			})), 120, 24)
+
+			if out := app.Text(); strings.Contains(out, "Already allowed") {
+				t.Fatalf("unexpected repeat hint:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestPermissionPromptWithoutPatternsOffersNoStandingGrant(t *testing.T) {
+	st := testStore(t)
+
+	var got []api.PermissionDecision
+
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: api.PermissionRequest{ToolName: "bash", Target: "FOO=1"},
+		OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
+			got = append(got, dec)
+		},
+	})), 120, 24)
+
+	out := app.Text()
+	if strings.Contains(out, "Always allow") || strings.Contains(out, "(*)") {
+		t.Fatalf("a request without grant patterns must not offer a standing grant:\n%s", out)
+	}
+
+	app.Press(key.Key{Code: 'a', Text: "a"})
+
+	if len(got) != 0 {
+		t.Fatalf("'a' granted without a pattern: %+v", got)
+	}
+}
+
 func TestCompactSingleLine(t *testing.T) {
 	cases := []struct {
 		input    string
@@ -533,5 +629,84 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 	expectedPatternLabel := "Always allow " + compactSingleLine(longPattern, 60)
 	if !strings.Contains(out, expectedPatternLabel) {
 		t.Errorf("expected compacted pattern label %q in surface output, got:\n%s", expectedPatternLabel, out)
+	}
+}
+
+func TestPermissionPromptFourPlusPartsCompactFallbackAndToggle(t *testing.T) {
+	st := testStore(t)
+
+	req := api.PermissionRequest{
+		ID:         "req-4plus",
+		ToolCallID: "call-4plus",
+		ToolName:   "bash",
+		Action:     api.ActionExec,
+		Target:     "go vet ./... && go test ./... && grep FAIL out | tee copy | wc -l",
+		PerPart:    false,
+		Parts: []api.PermissionPart{
+			{ID: "p1", Command: "go vet ./...", Covered: true},
+			{ID: "p2", Command: "go test ./..."},
+			{ID: "p3", Command: "grep FAIL out"},
+			{ID: "p4", Command: "tee copy"},
+			{ID: "p5", Command: "wc -l"},
+		},
+	}
+
+	var got []api.PermissionDecision
+
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: req,
+		OnDecision: func(_ api.PermissionRequest, dec api.PermissionDecision) {
+			got = append(got, dec)
+		},
+	})), 110, 30)
+
+	out := app.Text()
+
+	for _, want := range []string{
+		"Permission required",
+		"4 commands need approval · 1 already allowed",
+		"Yes, allow once",
+		"No, deny",
+		"v Commands",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in collapsed 4+ fallback:\n%s", want, out)
+		}
+	}
+
+	for _, collapsed := range []string{
+		"covered by an existing rule",
+		"needs approval",
+		"Always allow",
+	} {
+		if strings.Contains(out, collapsed) {
+			t.Errorf("unexpected %q while collapsed:\n%s", collapsed, out)
+		}
+	}
+
+	// Pressing 'v' expands the full command breakdown.
+	expanded := app.Press(key.Key{Code: 'v', Text: "v"})
+	for _, want := range []string{
+		"✓ go vet ./...",
+		"covered by an existing rule",
+		"• go test ./...",
+		"• wc -l",
+		"needs approval",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Errorf("missing %q in expanded breakdown:\n%s", want, expanded)
+		}
+	}
+
+	// Pressing 'v' again collapses it back.
+	recollapsed := app.Press(key.Key{Code: 'v', Text: "v"})
+	if strings.Contains(recollapsed, "covered by an existing rule") {
+		t.Fatalf("expected breakdown to collapse again:\n%s", recollapsed)
+	}
+
+	app.Press(key.Key{Code: 'y', Text: "y"})
+
+	if len(got) != 1 || got[0].Kind != api.DecisionAllowOnce || len(got[0].Parts) != 0 {
+		t.Fatalf("decisions = %+v, want one whole-command allow once", got)
 	}
 }

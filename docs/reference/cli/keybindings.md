@@ -49,7 +49,15 @@ While browsing history, the composer's bottom border is replaced by a centered r
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
-| `a` | Permission prompt | Highlight the first persistent rule, or grant the highlighted persistent rule after inspecting its exact pattern and scope. |
+| `↑` / `k`, `↓` / `j` | Permission prompt | Move cursor between options. |
+| `Tab` | Permission prompt | Cycle grant scope (`[session]` → `[project]` → `[global]`) when grant patterns exist. |
+| `y` | Permission prompt | **Yes, allow once** (on stepped compound prompts, approves the current command once and advances, or submits on the final step). |
+| `a` | Permission prompt | Highlight the first persistent rule, or grant the highlighted persistent rule after inspecting its exact pattern and scope. Does nothing when the current command has no grant pattern. See [Choose a grant pattern](../../guides/permissions.md#choose-a-grant-pattern). |
+| `Y` (`Shift+Y`) | Stepped compound prompt | **Yes, allow all remaining once** (when 2+ uncovered commands remain): approves all remaining commands once and submits immediately. |
+| `Esc` / `Backspace` | Stepped compound prompt (step 2+) | Step back to revise the previous uncovered command's choice before submitting. |
+| `n` | Permission prompt | **No, deny** (on stepped compound prompts, rejects the whole call immediately and persists nothing). |
+| `v` | Whole-command compound fallback (4+ uncovered) | Expand or collapse the per-command breakdown. |
+| `r` | Permission prompt | Reject the whole call with feedback. |
 | `e` | Main session permission prompt | **Yes, and switch to accept_edits**: approve the selected write and switch the session to `accept_edits` without creating a rule. Available for writes not classified as unsafe, except explicit sandbox-bypass retries or when already in `accept_edits` or `auto`. See [Interactive Tool Approvals](../../guides/permissions.md#respond-to-interactive-approval-prompts). |
 
 ## Plan Review Prompt (`exit_plan_mode`)

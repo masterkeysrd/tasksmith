@@ -85,7 +85,26 @@ Project: `$XDG_DATA_HOME/tasksmith/workspaces/<hash>/`). Deny beats allow; a pla
 deny also blocks unsandboxed variants, while `bash_unsandboxed(...)` covers only bypass retries.
 At an approval prompt, highlight **Always allow** to inspect the full pattern and scope before
 confirming. `Tab` changes scope. From another row, `a` selects the first persistent rule;
-`Enter` or `a` confirms the inspected rule.
+`Enter` or `a` confirms the inspected rule. Patterns for compound shell commands name the first
+meaningful command (`cd dir && go test ./...` offers `bash(go test *)`); when no safe pattern
+exists (assignments only, `sudo`/`bash -c` wrappers, bare interpreters) the prompt offers only
+allow once and deny. Unsandboxed retries offer the subcommand pattern only (`bash_unsandboxed(go test *)`).
+If the same exact request was already allowed once in the session, the card
+adds an "Already allowed … this session" hint pointing at `[session]` scope; allow once stays the
+default and nothing is granted automatically.
+
+Shell rules match each command of a compound script (allow needs every command covered; deny fires on
+any command; unparsable, `eval`, `sh -c`, and dynamic commands never match an allow). When some commands
+are already covered, the prompt covers only the uncovered ones, with patterns from those alone: with one to
+three uncovered commands, the card steps through one uncovered command at a time while collapsing covered
+commands into a `✓ N already allowed` badge and keeping the full compound command in the subtitle (`↑`/`↓`
+navigate, `Tab` cycles `[session]`/`[project]`/`[global]`, `y` allows once, `a` inspects/confirms a
+pattern, `Y` allows all remaining uncovered commands once when 2+ remain, `Esc`/`Backspace` steps back on
+step 2+, `n` denies immediately, `r` rejects with feedback); the call runs only if every step is
+approved, and a persistent grant saves only that step's rule. Four or more uncovered commands, a dangerous
+combination (a download piped into a shell, always `unsafe`), an unparsable script, `eval`/`sh -c`, or a
+dynamic command get the single whole-command card with no partial standing rules (`v` toggles the full
+per-command breakdown on 4+ uncovered commands). Editor (ACP) clients always get the whole-command card.
 
 ## `/tools` & `/mcp` — tool and MCP availability
 
