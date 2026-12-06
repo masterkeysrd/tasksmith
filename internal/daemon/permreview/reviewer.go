@@ -204,6 +204,31 @@ type cardView struct {
 	SandboxEnforced bool   `json:"sandbox_enforced"`
 	Unsandboxed     bool   `json:"unsandboxed"`
 	BypassSandbox   bool   `json:"bypass_sandbox"`
+
+	// PriorApprovals is a fixed-size tally of earlier one-shot approvals of
+	// this exact request in the session. It is evidence only and is
+	// deliberately outside the maxCardEvidenceBytes budget: it carries no
+	// free text and never displaces card evidence.
+	PriorApprovals *priorApprovalsView `json:"prior_approvals_in_session,omitempty"`
+}
+
+// priorApprovalsView projects [permissions.PriorApprovals] for the rubric.
+type priorApprovalsView struct {
+	Total    int `json:"total"`
+	User     int `json:"user"`
+	Reviewer int `json:"reviewer"`
+}
+
+func newPriorApprovalsView(prior permissions.PriorApprovals) *priorApprovalsView {
+	if prior.Total() == 0 {
+		return nil
+	}
+
+	return &priorApprovalsView{
+		Total:    prior.Total(),
+		User:     prior.User,
+		Reviewer: prior.Reviewer,
+	}
 }
 
 // Review evaluates req once. It never denies: every non-approval path returns
@@ -610,6 +635,7 @@ func (s *Service) buildPayload(ctx context.Context, req ReviewRequest) (reviewPa
 		SandboxEnforced: sandboxEnforced,
 		Unsandboxed:     req.Request.Unsandboxed,
 		BypassSandbox:   req.Request.BypassSandbox,
+		PriorApprovals:  newPriorApprovalsView(s.deps.Permissions.PriorApprovals(&req.Request)),
 	}
 
 	intent, _ := strutils.TruncateLine(

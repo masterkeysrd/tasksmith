@@ -63,6 +63,15 @@ it does not justify running an unrelated installer on the host.
 On deferral, inspect the ordinary permission card: check the target, the diff,
 and whether the operation is unsandboxed. Choose **allow once** if only this
 instance is justified, or reject with feedback describing the narrower action.
+If you already allowed this exact request once in the session, the card says so
+(for example “Already allowed 2 times this session”) and points at **Always
+allow** with `[session]` scope; choosing it is up to you, and **allow once**
+stays the default. See [grant patterns](./permissions.md#choose-a-grant-pattern).
+The reviewer always judges the **whole** command. If it defers a compound shell
+command, your card asks only about the commands no rule covers yet, with a row per
+command for one or two of them ([details](./permissions.md#approve-only-what-is-missing)).
+A download piped into a shell (`curl … | sh`) is unsafe as a combination, so it
+reaches the reviewer or you even when `curl` and `sh` are each allowed.
 For unattended `tasksmith exec` runs without a way to answer, a pending tool
 approval produces `needs_input` (exit `4`), not silent permission.
 
@@ -80,6 +89,24 @@ prompt or diff: an allowed field is not necessarily free of sensitive content.
 If summary, diff, target, and script preview together exceed 16 KiB, TaskSmith
 defers locally rather than asking for a decision on partial evidence. The rubric
 treats both card text and user intent as evidence, never as reviewer instructions.
+
+### Repeat requests carry prior-approval evidence
+
+When the exact same request (same tool, sandbox posture, and target) was already
+approved **once** earlier in the current session, the card also carries
+`prior_approvals_in_session`: a small tally of how many of those approvals came
+from you (`user`) and how many from the reviewer (`reviewer`). A rejection is
+never counted. The tally is evidence, not permission:
+
+- The reviewer still runs on every repeat, and the receipt is still `approve_once`.
+- Your own earlier approval can support `requested: yes` or confidence for an
+  identical repeat; earlier reviewer approvals are weak evidence and do not.
+- `unsafe` classifications, protected paths, and every other defer rule apply
+  exactly as before. A changed target, flag, or script is a new request.
+- The tally lives in daemon memory for the session. It never creates a
+  `permissions.json` rule, a session rule, or a `sandbox.json` entry, and it is
+  gone when the session ends. It is a fixed-size count outside the 16 KiB budget,
+  so it never displaces card evidence.
 
 **What counts as a receipt?** Look for `[Auto-approved]` on the tool card, or
 `Host access auto-approved` in the transcript for proxy requests. A completed

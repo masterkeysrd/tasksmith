@@ -918,3 +918,178 @@ func attrValue(rec metrics.Record, key string) string {
 func mkdirAll(dir string) error { return os.MkdirAll(dir, 0o755) }
 
 func writeFile(path, content string) error { return os.WriteFile(path, []byte(content), 0o644) }
+
+type priorApprovalsPayload struct {
+	Total    int `json:"total"`
+	User     int `json:"user"`
+	Reviewer int `json:"reviewer"`
+}
+
+func cardPriorApprovals(t *testing.T, state json.RawMessage) (priorApprovalsPayload, bool) {
+	t.Helper()
+
+	var decoded struct {
+		Card map[string]json.RawMessage `json:"card"`
+	}
+	if err := json.Unmarshal(state, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, ok := decoded.Card["prior_approvals_in_session"]
+	if !ok {
+		return priorApprovalsPayload{}, false
+	}
+
+	var prior priorApprovalsPayload
+	if err := json.Unmarshal(raw, &prior); err != nil {
+		t.Fatal(err)
+	}
+
+	return prior, true
+}
+
+func TestReviewPayloadPriorApprovalsOnExactRepeatOnly(t *testing.T) {
+	repeat := testCard()
+	repeat.Target = "go test ./..."
+	repeat.Summary = "run the tests"
+
+	other := repeat
+	other.Target = "go test ./internal/..."
+
+	unsandboxed := repeat
+	unsandboxed.Unsandboxed = true
+	unsandboxed.BypassSandbox = true
+
+	svc, gw, sess, _ := newTestService(t, api.ModeAuto, "", true)
+
+	review := func(req api.PermissionRequest) recordedCall {
+		t.Helper()
+
+		res := svc.Review(t.Context(), permreview.ReviewRequest{Request: req, UserIntent: "run the tests"})
+		if res.Verdict != permreview.VerdictApproveOnce {
+			t.Fatalf("verdict = %s (%s), want approve_once", res.Verdict, res.ReasonCode)
+		}
+
+		return gw.native.lastCall(t, gw.native.count())
+	}
+
+	first := review(repeat)
+	if _, present := cardPriorApprovals(t, first.state); present {
+		t.Fatal("first request must not carry prior approvals")
+	}
+
+	if !strings.Contains(first.questions[1].Instructions, "prior_approvals_in_session") {
+		t.Fatalf("rubric does not explain prior approvals:\n%s", first.questions[1].Instructions)
+	}
+
+	sess.RecordApproval(&repeat, permissions.ApprovedByUser)
+	sess.RecordApproval(&repeat, permissions.ApprovedByReviewer)
+	sess.RecordApproval(&repeat, permissions.ApprovedByReviewer)
+
+	got, present := cardPriorApprovals(t, review(repeat).state)
+	if !present || got != (priorApprovalsPayload{Total: 3, User: 1, Reviewer: 2}) {
+		t.Fatalf("prior approvals on exact repeat = %+v (present=%t), want 1 user + 2 reviewer", got, present)
+	}
+
+	if _, present := cardPriorApprovals(t, review(other).state); present {
+		t.Fatal("a different target must not inherit precedent")
+	}
+
+	if _, present := cardPriorApprovals(t, review(unsandboxed).state); present {
+		t.Fatal("a different sandbox posture must not inherit precedent")
+	}
+}
+
+func TestReviewPriorApprovalsNeverOverrideUnsafeOrProtected(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		resp      *decision.Response
+		protected bool
+	}{
+		{
+			name: "unsafe classification",
+			resp: cannedClassification("exec", 0.99, "unsafe", 0.99, "yes", 0.99, false),
+		},
+		{
+			name:      "protected path",
+			resp:      cannedClassification("write", 0.99, "safe", 0.99, "yes", 0.99, false),
+			protected: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, gw, sess, _ := newTestService(t, api.ModeAuto, "", true)
+			gw.native.resp = tc.resp
+
+			req := testCard()
+			for range 5 {
+				sess.RecordApproval(&req, permissions.ApprovedByUser)
+			}
+
+			res := svc.Review(t.Context(), permreview.ReviewRequest{
+				Request:       req,
+				ProtectedPath: tc.protected,
+				UserIntent:    "clean the build directory",
+			})
+			if res.Verdict != permreview.VerdictDefer || res.Receipt != nil {
+				t.Fatalf("precedent must not turn %s into an approval: %+v", tc.name, res)
+			}
+
+			call := gw.native.lastCall(t, 1)
+			if prior, present := cardPriorApprovals(t, call.state); !present || prior.User != 5 {
+				t.Fatalf("the reviewer must still run with the evidence: %+v (present=%t)", prior, present)
+			}
+		})
+	}
+}
+
+func TestReviewPriorApprovalsStayOutsideEvidenceBudget(t *testing.T) {
+	svc, gw, sess, _ := newTestService(t, api.ModeAuto, "", true)
+
+	req := testCard()
+	req.Diff = strings.Repeat("x", maxCardEvidenceBytes-len(req.Summary)-len(req.Target))
+	sess.RecordApproval(&req, permissions.ApprovedByUser)
+
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: req, UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictApproveOnce {
+		t.Fatalf(
+			"a card exactly at the evidence budget must still be reviewed, got %s (%s)",
+			res.Verdict,
+			res.ReasonCode,
+		)
+	}
+
+	call := gw.native.lastCall(t, 1)
+
+	var decoded struct {
+		Card struct {
+			Diff string `json:"diff"`
+		} `json:"card"`
+	}
+	if err := json.Unmarshal(call.state, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(decoded.Card.Diff) != len(req.Diff) {
+		t.Fatalf("evidence was cut to fit: diff %d bytes, want %d", len(decoded.Card.Diff), len(req.Diff))
+	}
+
+	if prior, present := cardPriorApprovals(t, call.state); !present || prior.Total != 1 {
+		t.Fatalf("prior approvals = %+v (present=%t)", prior, present)
+	}
+}
+
+func TestReviewPriorApprovalsNeverCreateRules(t *testing.T) {
+	svc, _, sess, _ := newTestService(t, api.ModeAuto, "", true)
+
+	req := testCard()
+	sess.RecordApproval(&req, permissions.ApprovedByUser)
+
+	res := svc.Review(t.Context(), permreview.ReviewRequest{Request: req, UserIntent: "clean"})
+	if res.Verdict != permreview.VerdictApproveOnce {
+		t.Fatalf("verdict = %s (%s), want approve_once", res.Verdict, res.ReasonCode)
+	}
+
+	if granted := sess.Permissions(); len(granted.Allow) != 0 || len(granted.Deny) != 0 {
+		t.Fatalf("precedent must not create permission rules, got %+v", granted)
+	}
+}

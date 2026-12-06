@@ -33,7 +33,10 @@
 // The outbound payload is an allowlisted projection of the permission card
 // (including active sandbox enforcement posture and a bounded, non-secret
 // preview when bash invokes a workspace-confined script) plus the initiating
-// human prompt text only. Secrets, .env files, environment variables, prior
+// human prompt text only, together with a fixed-size tally of exact earlier
+// one-shot approvals in the session (evidence that never skips the review,
+// overrides an unsafe or protected-path classification, or counts against the
+// evidence budget). Secrets, .env files, environment variables, prior
 // tool outputs, and assistant messages are strictly excluded, and the rendered
 // rubric frames card and user_intent as untrusted data.
 package permreview
