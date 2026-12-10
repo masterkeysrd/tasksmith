@@ -652,6 +652,45 @@ func NewCompactionNode(cfg CompactionNodeConfig) *CompactionNode {
 	}
 }
 
+func (n *CompactionNode) historyExceedsBudget(
+	state State,
+	history message.MessageList,
+	promptTokens int,
+) bool {
+	limits := n.limits
+	if ceiling := state.EffectiveMaxTokens; ceiling > 0 && ceiling < limits.Context {
+		limits.Context = ceiling
+		limits.Output = min(limits.Output, ceiling/4)
+	}
+
+	contextLimit := limits.Context
+	if contextLimit <= 0 {
+		contextLimit = 128000
+	}
+
+	outputLimit := limits.Output
+	if outputLimit <= 0 {
+		outputLimit = 16384
+	}
+
+	if state.Context.UsedTokens >= contextLimit {
+		return true
+	}
+
+	budget := contextLimit - min(outputLimit, 32000) - n.static.Total() - promptTokens
+
+	return budget > 0 && estimateHistoryTokens(history) > budget
+}
+
+func estimateHistoryTokens(history message.MessageList) int {
+	total := 0
+	for _, msg := range history {
+		total += estimateFor(msg, messageEstimate{}).tokens
+	}
+
+	return total
+}
+
 // Execute performs in-chat summarization and atomically replaces state.Messages with <context_summary>.
 func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Command[State], error) {
 	focus := ""
@@ -705,13 +744,19 @@ func (n *CompactionNode) Execute(ctx context.Context, state State) (graph.Comman
 		return model.Invoke(compactCtxScope, hydrateMessagesForLLM(n.media, n.modelInfo, messages))
 	}
 
+	promptTokens := estimateTokens(buf.String())
+	tooLarge := func(err error, history message.MessageList) bool {
+		return err != nil &&
+			(gateway.IsContextLengthExceeded(err) || n.historyExceedsBudget(state, history, promptTokens))
+	}
+
 	resp, err := invoke(model, history)
-	if gateway.IsContextLengthExceeded(err) {
+	if tooLarge(err, history) {
 		pruned := pruneCompactionHistory(history)
 		resp, err = invoke(n.model, pruned)
 
 		for range maxCompactionTrimAttempts {
-			if !gateway.IsContextLengthExceeded(err) {
+			if !tooLarge(err, pruned) {
 				break
 			}
 

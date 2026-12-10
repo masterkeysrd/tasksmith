@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/masterkeysrd/loom/llm"
 	"github.com/openai/openai-go/v3"
 
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
@@ -34,6 +35,8 @@ func TestIsContextLengthExceeded(t *testing.T) {
 		{errors.New("exceeds the maximum number of tokens"), true},
 		{errors.New("input token count exceeds"), true},
 		{errors.New("request too large for model"), true},
+		{&llm.ContextOverflowError{Provider: "copilot", Err: errors.New("boom")}, true},
+		{errors.Join(context.Canceled, &llm.ContextOverflowError{Provider: "copilot"}), false},
 	} {
 		if got := gateway.IsContextLengthExceeded(tc.err); got != tc.want {
 			t.Errorf("IsContextLengthExceeded(%v) = %t, want %t", tc.err, got, tc.want)

@@ -14,8 +14,8 @@ spec:
       label: Claude Haiku 5.5
       aliases: [fast]
       limits:
-        context: 1000000
-        output: 128000
+        context: 200000
+        output: 32000
       capabilities:
         tools: true
         attachment: true
@@ -27,8 +27,8 @@ spec:
       label: Claude Sonnet 5.5
       aliases: [balanced]
       limits:
-        context: 1000000
-        output: 128000
+        context: 200000
+        output: 32000
       capabilities:
         tools: true
         attachment: true
@@ -40,8 +40,8 @@ spec:
       label: Claude Opus 5.5
       aliases: [smart]
       limits:
-        context: 1000000
-        output: 128000
+        context: 200000
+        output: 32000
       capabilities:
         tools: true
         attachment: true
@@ -53,8 +53,8 @@ spec:
       label: Claude Fable 5.2
       aliases: [flagship]
       limits:
-        context: 1000000
-        output: 128000
+        context: 200000
+        output: 32000
       capabilities:
         tools: true
         attachment: true

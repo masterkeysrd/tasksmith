@@ -458,7 +458,8 @@ func (n *AgentNode) Execute(ctx context.Context, state State) (graph.Command[Sta
 
 	resp, err := boundModel.Invoke(callCtx, llmMessages)
 	if err != nil {
-		if gateway.IsContextLengthExceeded(err) &&
+		overLimit := n.limits.Context > 0 && state.Context.UsedTokens >= n.limits.Context
+		if (gateway.IsContextLengthExceeded(err) || overLimit) &&
 			state.OverflowRetries < maxOverflowCompactionRetries &&
 			len(state.Messages) > 0 {
 			n.logger.Warn("context window exceeded; compacting before retry", log.String("error", err.Error()))

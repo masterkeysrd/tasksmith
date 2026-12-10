@@ -27,7 +27,7 @@ func IsContextLengthExceeded(err error) bool {
 		return false
 	}
 
-	if errors.Is(err, ErrContextLengthExceeded) {
+	if errors.Is(err, ErrContextLengthExceeded) || llm.IsContextOverflow(err) {
 		return true
 	}
 

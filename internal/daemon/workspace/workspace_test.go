@@ -2784,10 +2784,10 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			{"claude-fable-5-2", 1000000, 128000},
 		}, nil},
 		{"github-copilot", [4]presetModel{
-			{"claude-haiku-5.5", 1000000, 128000},
-			{"claude-sonnet-5.5", 1000000, 128000},
-			{"claude-opus-5.5", 1000000, 128000},
-			{"claude-fable-5.2", 1000000, 128000},
+			{"claude-haiku-5.5", 200000, 32000},
+			{"claude-sonnet-5.5", 200000, 32000},
+			{"claude-opus-5.5", 200000, 32000},
+			{"claude-fable-5.2", 200000, 32000},
 		}, []string{"mai-code-2-flash", "mai-code-2"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {

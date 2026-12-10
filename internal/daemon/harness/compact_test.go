@@ -224,6 +224,62 @@ func messageCost(msg message.Message) int {
 	return harness.State{}.AppendMessage(msg, harness.MessageUpdateOptions{}).Context.UsedTokens
 }
 
+func TestCompactionFitsOversizedHistoryWithoutOverflowSignal(t *testing.T) {
+	_, reg, _ := newTestToolsRegistry(t)
+	filler := strings.Repeat("a", 18000)
+
+	var history message.MessageList
+	for range 10 {
+		history = append(history, message.NewUserText(filler), message.NewAssistantText(filler))
+	}
+
+	history = append(history, message.NewUserText("last request"), message.NewAssistantText("ok"))
+
+	limits := models.Limits{Context: 50000, Output: 4000}
+	hardLimit := limits.Context - limits.Output
+
+	calls := 0
+	provider := &fakeProvider{handler: func(_ context.Context, req *llm.Request) ([]string, string, error) {
+		calls++
+
+		size := 0
+		for _, msg := range req.Messages {
+			size += len(msgText(msg))
+		}
+
+		if size/3 > hardLimit {
+			return nil, "", errors.New("Request exceeds the model's prompt budget")
+		}
+
+		return []string{"summary"}, "summary", nil
+	}}
+
+	node := harness.NewCompactionNode(harness.CompactionNodeConfig{Logger: log.Default()})
+	node.Configure(harness.NodeOptions{
+		Tools:  reg,
+		Model:  newTestModel(t, provider),
+		Limits: limits,
+	})
+
+	state := harness.State{
+		Messages:          history,
+		PendingCompaction: &api.CompactRequest{},
+	}
+
+	cmd, err := node.Execute(t.Context(), state)
+	if err != nil {
+		t.Fatalf("compaction of oversized history: %v", err)
+	}
+
+	if calls < 2 {
+		t.Fatalf("provider calls = %d, want the full history rejected and a shrunken retry accepted", calls)
+	}
+
+	if got := msgText(cmd.Apply(state).Messages[0]); !strings.Contains(got, "last request") {
+		t.Fatalf("summary lost the latest user request: %s", got)
+	}
+}
+
 func compactHistory(t *testing.T, state harness.State, summary string) message.Message {
 	t.Helper()
 	_, registry, _ := newTestToolsRegistry(t)
