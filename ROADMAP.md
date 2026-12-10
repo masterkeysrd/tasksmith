@@ -14,6 +14,7 @@ Stabilization, security hardening, and architectural cleanup of the `0.0.4` daem
 - **Reactive TUI & Kite overhaul**: decoupled UI state, cached query hooks, and daemon coordination; shared stylesheets, stateful tab views (`/usage`, `/stats`, `/permissions`, `/sandbox`), form-based `/providers` creation, and improved narrow-terminal and clipboard/scroll handling
 - **Three-tier verification & Go 1.27**: dedicated unit, in-process integration, and compiled-binary E2E test suites, Go 1.27 stdlib adoption, and managed verification hooks (`make check`, `lefthook`)
 - **Provider & daemon diagnostics**: structured upstream provider API errors with live OAuth credential reload, and stuck `brain.lock` holder diagnostics and recovery
+- **Permission prompts & provider fixes**: compound shell commands split into per-command grants with step-through approval in the TUI and ACP, assistant citations preserved across clients, native Gemini decisions, persistent Copilot sign-in in isolated profiles, and re-streamed Claude tool calls no longer corrupting arguments
 
 ---
 
