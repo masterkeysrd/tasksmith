@@ -57,7 +57,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `Esc` / `Backspace` | Stepped compound prompt (step 2+) | Step back to revise the previous uncovered command's choice before submitting. |
 | `n` | Permission prompt | **No, deny** (on stepped compound prompts, rejects the whole call immediately and persists nothing). |
 | `v` | Whole-command compound fallback (4+ uncovered) | Expand or collapse the per-command breakdown. |
-| `r` | Permission prompt | Reject the whole call with feedback. |
+| `r` | Permission prompt | Reject the whole call with feedback. The feedback editor wraps and grows with its content; `Shift+Enter` / `Alt+Enter` inserts a newline and `Enter` submits. |
 | `e` | Main session permission prompt | **Yes, and switch to accept_edits**: approve the selected write and switch the session to `accept_edits` without creating a rule. Available for writes not classified as unsafe, except explicit sandbox-bypass retries or when already in `accept_edits` or `auto`. See [Interactive Tool Approvals](../../guides/permissions.md#respond-to-interactive-approval-prompts). |
 
 ## Plan Review Prompt (`exit_plan_mode`)
@@ -70,6 +70,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `1` / `2` / `3` | Plan Review | Approve plan and switch to `accept_edits`, `default`, or `auto` mode. |
 | `4` / `r` | Plan Review | Open inline feedback input for **Keep planning**. |
 | `Enter` | Plan Review | Confirm highlighted choice (or submit feedback when editing). |
+| `Shift+Enter` / `Alt+Enter` | Plan Review (feedback) | Inserts a newline in the feedback editor, which wraps and grows with its content. |
 | `Esc` | Plan Review | Cancel review and stay in `plan` mode (or leave feedback input). |
 | `↑` / `↓` or `j` / `k` / `Ctrl+P` / `Ctrl+N` | Plan Viewer | Scroll plan Markdown one line up or down. |
 | `PgUp` / `PgDn` / `Space` / `b` / `f` / `Ctrl+U` / `Ctrl+D` / `Ctrl+B` / `Ctrl+F` | Plan Viewer | Scroll plan Markdown one page up or down. |

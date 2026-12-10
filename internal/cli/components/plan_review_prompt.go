@@ -47,7 +47,7 @@ func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 			Margin(1, 0),
 		Row:         row,
 		PromptRow:   row.Margin(1, 0),
-		FeedbackRow: row.MarginTop(1),
+		FeedbackRow: row.AlignItems(style.AlignStart).MarginTop(1),
 		Status:      width.MarginTop(1),
 		FullWidth:   width,
 		Error:       c.Error,
@@ -219,29 +219,21 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		kx.If(s.editing, func() kx.Node {
 			return kx.Box.Style(sheet.FeedbackRow,
 				kx.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
-				kx.Input(kx.InputProps{
+				FeedbackInput.Props(FeedbackInputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
-					Style: sheet.Input,
 					OnValueChange: func(val string) {
 						cur := state()
 						cur.feedback = val
 						setState(cur)
 					},
-					OnKeyDown: func(ke *event.KeyEvent) {
-						switch {
-						case ke.MatchString("enter"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							cur := state()
-							submit("keep_planning", cur.feedback, false)
-						case ke.MatchString("esc", "escape"):
-							ke.PreventDefault()
-							ke.StopPropagation()
-							cur := state()
-							cur.editing = false
-							setState(cur)
-						}
+					OnSubmit: func() {
+						submit("keep_planning", state().feedback, false)
+					},
+					OnCancel: func() {
+						cur := state()
+						cur.editing = false
+						setState(cur)
 					},
 				}),
 			)
@@ -257,6 +249,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			if s.editing {
 				bindings = []components.KeyBinding{
 					{Key: "enter", Label: "Submit"},
+					{Key: "shift+enter", Label: "Newline"},
 					{Key: "esc", Label: "Back"},
 				}
 			} else {

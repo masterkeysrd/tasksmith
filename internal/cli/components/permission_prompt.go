@@ -47,7 +47,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			OverflowWrap(style.OverflowWrapAnywhere),
 		FeedbackRow: c.Row.
 			Display(style.DisplayFlex).
-			AlignItems(style.AlignCenter).
+			AlignItems(style.AlignStart).
 			MarginTop(1).
 			Width(style.Percent(100)),
 		FeedbackLabel: scope.Bold(true),
@@ -270,23 +270,12 @@ var PermissionFeedback = kx.FC("PermissionFeedback", func(props PermissionFeedba
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 
 	return kx.Box.Style(sheet.FeedbackRow, kx.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
-		kx.Input(kx.InputProps{
+		FeedbackInput.Props(FeedbackInputProps{
 			Ref:           inputRef,
 			Value:         text(),
-			Style:         sheet.Input,
-			OnValueChange: func(val string) { setText(val) },
-			OnKeyDown: func(ke *event.KeyEvent) {
-				switch {
-				case ke.MatchString("enter"):
-					ke.PreventDefault()
-					ke.StopPropagation()
-					props.OnSubmit(text())
-				case ke.MatchString("esc", "escape"):
-					ke.PreventDefault()
-					ke.StopPropagation()
-					props.OnCancel()
-				}
-			},
+			OnValueChange: setText,
+			OnSubmit:      func() { props.OnSubmit(text()) },
+			OnCancel:      props.OnCancel,
 		}),
 	)
 })
@@ -399,6 +388,7 @@ func permissionBindings(feedback, acceptEdits, hasPatterns, hasParts bool) []com
 	if feedback {
 		return []components.KeyBinding{
 			{Key: "enter", Label: "Submit"},
+			{Key: "shift+enter", Label: "Newline"},
 			{Key: "esc", Label: "Cancel"},
 		}
 	}

@@ -456,6 +456,7 @@ func permissionPartsBindings(
 	if feedback {
 		return []components.KeyBinding{
 			{Key: "enter", Label: "Submit"},
+			{Key: "shift+enter", Label: "Newline"},
 			{Key: "esc", Label: "Cancel"},
 		}
 	}

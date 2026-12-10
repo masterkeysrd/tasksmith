@@ -177,6 +177,40 @@ func TestPlanReviewPromptNumberShortcutsAndFeedback(t *testing.T) {
 	}
 }
 
+func TestPlanReviewPromptFeedbackWrapsAndGrows(t *testing.T) {
+	st := testStore(t)
+
+	var got api.PlanReviewDecision
+	app := testutils.NewApp(t, controller.Provider(st, PlanReviewPrompt.Props(PlanReviewPromptProps{
+		Request: samplePlanReviewRequest(),
+		OnSubmit: func(_ api.PlanReviewRequest, dec api.PlanReviewDecision, _ func(error)) {
+			got = dec
+		},
+	})), 60, 35)
+
+	app.Type("r")
+	app.Type("first")
+	app.Press(key.Key{Code: key.KeyEnter, Mod: key.ModShift})
+
+	out := app.Type("second")
+	if !strings.Contains(out, "first") || !strings.Contains(out, "second") {
+		t.Fatalf("expected both feedback lines visible, got:\n%s", out)
+	}
+
+	long := strings.Repeat("word ", 30)
+	out = app.Type(long)
+
+	if !strings.Contains(out, "word") || strings.Count(out, "word word") < 2 {
+		t.Fatalf("expected long feedback to wrap across rows, got:\n%s", out)
+	}
+
+	app.Press(key.Key{Code: key.KeyEnter})
+
+	if !strings.HasPrefix(got.Feedback, "first\nsecond") {
+		t.Fatalf("unexpected feedback %q", got.Feedback)
+	}
+}
+
 func TestPlanReviewPromptEscCancels(t *testing.T) {
 	st := testStore(t)
 
