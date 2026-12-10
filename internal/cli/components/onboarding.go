@@ -203,11 +203,12 @@ type TrustStepProps struct {
 }
 
 var TrustStep = kx.FC("TrustStep", func(props TrustStepProps) kx.Node {
+	trusting, setTrusting := kx.UseState(false)
+
 	return TrustPrompt.Props(TrustPromptProps{
 		Status: toTrustStatus(props.State.Status),
+		Busy:   trusting(),
 		OnSelect: func(decision TrustDecision) {
-			ctx := context.Background()
-
 			switch decision {
 			case TrustDecisionFolder, TrustDecisionParent:
 				scope := api.TrustScopeFolder
@@ -215,21 +216,35 @@ var TrustStep = kx.FC("TrustStep", func(props TrustStepProps) kx.Node {
 					scope = api.TrustScopeParent
 				}
 
-				if err := props.AppStore.TrustWorkspace(
-					ctx,
-					props.Wizard.Client,
-					scope,
-					props.State.Status,
-				); err != nil {
-					props.SetError("Could not trust workspace: " + err.Error())
+				if trusting() {
 					return
 				}
+				setTrusting(true)
 				props.SetError("")
-				nextStepAfterTrust(
-					props.Draft,
-					props.State,
-					props.AppStore.App.Action((*uistate.AppState).CloseOnboarding),
-				)
+
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+
+					if err := props.AppStore.TrustWorkspace(
+						ctx,
+						props.Wizard.Client,
+						scope,
+						props.State.Status,
+					); err != nil {
+						setTrusting(false)
+						props.SetError("Could not trust workspace: " + err.Error())
+
+						return
+					}
+
+					setTrusting(false)
+					nextStepAfterTrust(
+						props.Draft,
+						props.State,
+						props.AppStore.App.Action((*uistate.AppState).CloseOnboarding),
+					)
+				}()
 			case TrustDecisionRestricted:
 				// Proceed into restricted mode session
 				if props.Wizard.OnFinish != nil {
@@ -836,6 +851,8 @@ type ReviewStepProps struct {
 
 var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 	sheet := styles.Use(NewOnboardingWizardStyles)
+	writing, setWriting := kx.UseState(false)
+	writeError, setWriteError := kx.UseState("")
 
 	var changes []string
 	if props.State.Scope != "user" {
@@ -867,11 +884,19 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 	}
 	changes = append(changes, "• trust.json, workspace.json")
 
+	writeLabel := "Write files and start"
+	writeDescription := "Apply configurations and begin session"
+
+	if writing() {
+		writeLabel = "Writing configuration…"
+		writeDescription = "Please wait while files are written"
+	}
+
 	options := []uicomponents.Option{
 		{
 			Value:       "write",
-			Label:       "Write files and start",
-			Description: "Apply configurations and begin session",
+			Label:       writeLabel,
+			Description: writeDescription,
 		},
 		{
 			Value:       "back",
@@ -883,22 +908,51 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 	summaryNode := kx.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
 		return kx.Span.Style(sheet.Primary, kx.Textf("  %s", change))
 	}))
+	headerNode := kx.Fragment(
+		summaryNode,
+		kx.If(writeError() != "", func() kx.Node {
+			return kx.Span.Style(sheet.Error, kx.Text(writeError()))
+		}),
+	)
 
 	return Picker.Props(PickerProps{
-		Title:    "Ready to write",
-		Subtitle: "Review configuration before writing to disk.",
-		Header:   summaryNode,
-		Options:  options,
+		Title: "Ready to write",
+		Subtitle: func() string {
+			if writing() {
+				return "Loading… Writing configuration to disk."
+			}
+
+			return "Review configuration before writing to disk."
+		}(),
+		Header:  headerNode,
+		Options: options,
 		OnSelect: func(opt uicomponents.Option) {
 			if opt.Value == "write" {
-				ctx := context.Background()
-				if skipped, err := CompleteOnboarding(ctx, props.Wizard.Client, props.Draft.Store); err == nil {
+				if writing() {
+					return
+				}
+				setWriting(true)
+				setWriteError("")
+
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+					defer cancel()
+
+					skipped, err := CompleteOnboarding(ctx, props.Wizard.Client, props.Draft.Store)
+					if err != nil {
+						setWriting(false)
+						setWriteError("Could not write configuration: " + err.Error())
+
+						return
+					}
+
+					setWriting(false)
 					props.AppStore.AppendSkippedPresetAliasNotices(skipped)
 
 					if props.Wizard.OnFinish != nil {
 						props.Wizard.OnFinish(props.Draft.Get().OfferInit)
 					}
-				}
+				}()
 			} else {
 				_ = props.Draft.GoBack()
 			}

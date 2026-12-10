@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
@@ -34,6 +35,7 @@ func NewTrustPromptStyles(s *theme.Scheme) TrustPromptStyles {
 // TrustPromptProps configures the interactive TrustPrompt component.
 type TrustPromptProps struct {
 	Status   api.TrustStatus
+	Busy     bool
 	OnSelect func(decision TrustDecision)
 	OnCancel func()
 }
@@ -54,6 +56,11 @@ var TrustPrompt = kx.FC("TrustPrompt", func(props TrustPromptProps) kx.Node {
 					sheet.Title, kx.Text(folderPath)),
 			),
 		),
+	}
+	if props.Busy {
+		headerNodes = append(headerNodes, kx.Span.Style(
+			sheet.Warning,
+			kx.Text("Loading… Applying trust decision.")))
 	}
 
 	if props.Status.FingerprintChanged {
@@ -168,6 +175,7 @@ var InlineTrustPrompt = kx.FC("InlineTrustPrompt", func(props InlineTrustPromptP
 	st := controller.Use()
 	sheet := styles.UseCommon()
 	failure, setFailure := kx.UseState("")
+	trusting, setTrusting := kx.UseState(false)
 
 	return kx.Fragment(
 		kx.If(failure() != "", func() kx.Node {
@@ -175,13 +183,29 @@ var InlineTrustPrompt = kx.FC("InlineTrustPrompt", func(props InlineTrustPromptP
 		}),
 		TrustPrompt.Props(TrustPromptProps{
 			Status: toTrustStatus(status),
+			Busy:   trusting(),
 			OnSelect: func(decision TrustDecision) {
 				switch decision {
 				case TrustDecisionFolder, TrustDecisionParent:
 					scope := api.TrustScope(decision)
-					if err := st.TrustWorkspace(context.Background(), st.Client(), scope, status); err != nil {
-						setFailure("Could not trust workspace: " + err.Error())
+
+					if trusting() {
+						return
 					}
+					setTrusting(true)
+					setFailure("")
+
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						defer cancel()
+
+						if err := st.TrustWorkspace(ctx, st.Client(), scope, status); err != nil {
+							setTrusting(false)
+							setFailure("Could not trust workspace: " + err.Error())
+						} else {
+							setTrusting(false)
+						}
+					}()
 				case TrustDecisionRestricted:
 					st.Slot.Update((*uistate.SlotState).DismissWorkspaceTrust)
 				case TrustDecisionExit:

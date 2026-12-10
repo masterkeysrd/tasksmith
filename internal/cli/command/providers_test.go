@@ -27,16 +27,18 @@ import (
 // so the /providers panes can be exercised without a running daemon. Mutations
 // update the in-memory listing, mirroring the daemon's patch-then-reload flow.
 type providerFixture struct {
-	t         *testing.T
-	mu        sync.Mutex
-	providers []api.WorkspaceProvider
-	aliases   []api.AliasAssignment
-	presets   []api.ProviderSummary
-	authURL   string
-	callback  chan string
-	catalog   []api.ProviderCatalogEntry
-	created   []api.CreateProviderRequest
-	assigned  []api.AssignModelAliasesRequest
+	t             *testing.T
+	mu            sync.Mutex
+	providers     []api.WorkspaceProvider
+	aliases       []api.AliasAssignment
+	presets       []api.ProviderSummary
+	authURL       string
+	callback      chan string
+	catalog       []api.ProviderCatalogEntry
+	created       []api.CreateProviderRequest
+	assigned      []api.AssignModelAliasesRequest
+	createStarted chan struct{}
+	createRelease chan struct{}
 }
 
 func newProviderFixture(t *testing.T, st *controller.Controller, providers []api.WorkspaceProvider) *providerFixture {
@@ -97,6 +99,35 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Method == http.MethodGet && r.URL.Path == "/v1/events" {
 		<-r.Context().Done()
 		return nil, r.Context().Err()
+	}
+
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/workspace/providers" {
+		var req api.CreateProviderRequest
+		if err := decodeJSONBody(r, &req); err != nil {
+			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
+		}
+		f.mu.Lock()
+		f.created = append(f.created, req)
+		f.mu.Unlock()
+
+		if f.createStarted != nil {
+			select {
+			case f.createStarted <- struct{}{}:
+			default:
+			}
+		}
+
+		if f.createRelease != nil {
+			select {
+			case <-f.createRelease:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+		}
+
+		return mcpJSONResponse(http.StatusOK, api.WorkspaceProvider{
+			Name: req.Name, Type: req.Type, Scope: req.Scope, Enabled: true, Status: "active", Writable: true,
+		})
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -163,17 +194,6 @@ func (f *providerFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/catalog"):
 		return mcpJSONResponse(http.StatusOK, f.catalog)
-
-	case r.Method == http.MethodPost && r.URL.Path == "/v1/workspace/providers":
-		var req api.CreateProviderRequest
-		if err := decodeJSONBody(r, &req); err != nil {
-			return mcpJSONResponse(http.StatusBadRequest, api.Error{Code: "bad_request", Message: err.Error()})
-		}
-		f.created = append(f.created, req)
-
-		return mcpJSONResponse(http.StatusOK, api.WorkspaceProvider{
-			Name: req.Name, Type: req.Type, Scope: req.Scope, Enabled: true, Status: "active", Writable: true,
-		})
 
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/workspace/model-aliases":
 		return mcpJSONResponse(http.StatusOK, f.aliases)
@@ -814,6 +834,10 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 			f.presets = []api.ProviderSummary{
 				{Name: tc.name, DisplayName: tc.name, AuthType: "oauth2", BrowserAuthLabel: "Continue in browser"},
 			}
+			createStarted := make(chan struct{}, 1)
+			createRelease := make(chan struct{})
+			f.createStarted = createStarted
+			f.createRelease = createRelease
 			f.mu.Unlock()
 			verdicts := make(chan string, 1)
 			app := testutils.NewApp(t, controller.Provider(st, ProvidersAddPane.Props(ProvidersAddPaneProps{
@@ -856,16 +880,17 @@ func TestProvidersAddBrowserOAuthPreset(t *testing.T) {
 					t.Errorf("unexpected %q in fixed form:\n%s", forbidden, frame)
 				}
 			}
-			app.Press(key.Key{Code: key.KeyEscape})
-			app.WaitFor(func(out string) bool {
-				return strings.Contains(out, "Pick a built-in preset")
-			})
 			app.Press(key.Key{Code: key.KeyEnter})
+
+			select {
+			case <-createStarted:
+			case <-time.After(time.Second):
+				t.Fatalf("create request did not start:\n%s", app.Text())
+			}
 			app.WaitFor(func(out string) bool {
-				return strings.Contains(out, "(•) User")
+				return strings.Contains(out, "Loading… Creating provider")
 			})
-			app.Press(key.Key{Code: key.KeyTab, Mod: key.ModShift})
-			app.Press(key.Key{Code: key.KeyEnter})
+			close(createRelease)
 			app.WaitFor(func(string) bool {
 				return len(verdicts) > 0
 			})

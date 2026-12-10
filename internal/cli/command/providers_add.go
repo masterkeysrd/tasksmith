@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/masterkeysrd/kite/dom"
+	"github.com/masterkeysrd/kite/event"
 	"github.com/masterkeysrd/kite/extras/form"
 	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
@@ -121,6 +122,7 @@ type ProviderAddFormProps struct {
 
 var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) kx.Node {
 	sheet := styles.Use(NewProvidersAddStyles)
+	creating, setCreating := kx.UseState(false)
 	f := form.Use(form.Options[providerAddFormData]{
 		InitialValues: providerAddFormData{
 			Scope: props.Scope,
@@ -140,7 +142,7 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 			return validateProviderAdd(d)
 		},
 	})
-	saving := f.State().IsSubmitting
+	saving := f.State().IsSubmitting || creating()
 	create := queries.UseCreateProvider(props.Client)
 	first := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(first, trail.FocusOptions{AutoFocus: true, IsActive: true})
@@ -153,6 +155,8 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 	}, true)
 
 	submit := f.HandleSubmitAsync(func(ctx context.Context, d providerAddFormData) error {
+		defer setCreating(false)
+
 		req := api.CreateProviderRequest{
 			Scope: d.Scope,
 			Name:  strings.TrimSpace(d.Name),
@@ -179,6 +183,7 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 		if saving || props.Busy || props.Client == nil {
 			return
 		}
+		setCreating(true)
 
 		if props.Preset.Name != "" {
 			raw["type"] = props.Preset.Name
@@ -188,6 +193,29 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 			raw["name"] = props.Preset.Name
 		}
 		submit(raw)
+	}
+	submitCurrentValues := func(ke *event.KeyEvent) {
+		if !ke.MatchString("enter") || saving || props.Busy || props.Client == nil {
+			return
+		}
+		ke.PreventDefault()
+		ke.StopPropagation()
+
+		values := f.State().Values
+
+		values.Scope = props.Scope
+		if props.Preset.Name != "" {
+			values.Name = props.Preset.Name
+			values.Type = props.Preset.Name
+		}
+		onSubmit(map[string]any{
+			"scope":    values.Scope,
+			"name":     values.Name,
+			"type":     values.Type,
+			"endpoint": values.Endpoint,
+			"auth_env": values.AuthEnv,
+			"api_key":  values.APIKey,
+		})
 	}
 	title := firstNonEmpty(props.Preset.Name, "custom")
 	subtitle := ""
@@ -202,6 +230,11 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 		rootError = "Failed to create provider: " + rootError
 	}
 
+	submitLabel := "Create provider"
+	if saving {
+		submitLabel = "Loading… Creating provider"
+	}
+
 	return uicomponents.Panel.Props(uicomponents.PanelProps{
 		Title:    "Add provider · " + title,
 		Error:    rootError,
@@ -213,7 +246,12 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 	},
 		kx.If(browserOnly, func() kx.Node { return kx.Span.Style(sheet.Muted, kx.Text(subtitle)) }),
 		kx.Text("Scope"),
-		kx.RadioGroup(kx.RadioGroupProps{Value: props.Scope, OnValueChange: props.OnScope, Style: sheet.Column},
+		kx.RadioGroup(kx.RadioGroupProps{
+			Value:         props.Scope,
+			OnValueChange: props.OnScope,
+			Style:         sheet.Column,
+			OnKeyDown:     submitCurrentValues,
+		},
 			kx.Radio(kx.RadioProps{
 				Ref:            first,
 				Name:           "scope",
@@ -237,11 +275,14 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 				Errs:   f.State().Errors,
 			})
 		}),
+		kx.If(saving, func() kx.Node {
+			return kx.Span.Style(sheet.Muted, kx.Text("Loading… Creating provider"))
+		}),
 		uicomponents.Button.Props(uicomponents.ButtonProps{
 			Type:     "submit",
 			Disabled: saving || props.Busy,
 			Variant:  uicomponents.ButtonText,
-		}, kx.Text("Create provider")),
+		}, kx.Text(submitLabel)),
 	))
 })
 
