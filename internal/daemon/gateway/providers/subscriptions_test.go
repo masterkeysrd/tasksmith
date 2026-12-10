@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,6 +97,44 @@ func TestCopilotLaunchDisablesHostKeyring(t *testing.T) {
 	cmd.Dir = runtime.WorkingDirectory
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("inference inherited the host keyring or token: %v", err)
+	}
+}
+
+func TestCopilotProfileEnablesFileTokenStore(t *testing.T) {
+	fakeSubscriptionBinary(t, "copilot", "exit 0")
+
+	profileDir := t.TempDir()
+	settingsPath := filepath.Join(profileDir, "settings.json")
+
+	err := os.WriteFile(settingsPath, []byte(`{"theme":"dark","storeTokenPlaintext":false}`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newCopilotCLI(profileDir); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var settings map[string]any
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+
+	if settings["storeTokenPlaintext"] != true || settings["theme"] != "dark" {
+		t.Fatalf("profile settings = %v, want storeTokenPlaintext enabled and theme kept", settings)
+	}
+
+	if err := os.WriteFile(settingsPath, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newCopilotCLI(profileDir); err == nil {
+		t.Fatal("malformed profile settings were silently replaced")
 	}
 }
 

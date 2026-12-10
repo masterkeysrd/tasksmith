@@ -2,15 +2,20 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/masterkeysrd/loom/llm"
 	loomcopilot "github.com/masterkeysrd/loom/providers/copilot"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -19,7 +24,7 @@ import (
 const GitHubCopilotName = "github-copilot"
 
 func newCopilotCLI(dir string) (auth.VendorCLI, error) {
-	return auth.NewVendorCLI(
+	cli, err := auth.NewVendorCLI(
 		"copilot",
 		"COPILOT_HOME",
 		dir,
@@ -27,6 +32,45 @@ func newCopilotCLI(dir string) (auth.VendorCLI, error) {
 		"COPILOT_PLUGIN_DIR_ONLY=true",
 		"USE_TGREP=false",
 	)
+	if err != nil {
+		return auth.VendorCLI{}, err
+	}
+
+	if err := enableCopilotProfileTokenStore(dir); err != nil {
+		return auth.VendorCLI{}, err
+	}
+
+	return cli, nil
+}
+
+// enableCopilotProfileTokenStore opts the isolated profile into file-based
+// token storage. Keytar is disabled and login runs without a TTY, so without
+// this setting the CLI finishes OAuth but refuses to persist the token.
+func enableCopilotProfileTokenStore(dir string) error {
+	path := filepath.Join(dir, "settings.json")
+	settings := map[string]any{}
+
+	data, err := fsutils.ReadRegularFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return fmt.Errorf("read GitHub Copilot profile settings: %w", err)
+	default:
+		if err := json.Unmarshal(data, &settings); err != nil || settings == nil {
+			return errors.New("GitHub Copilot profile settings.json is not a JSON object")
+		}
+	}
+
+	if enabled, ok := settings["storeTokenPlaintext"].(bool); ok && enabled {
+		return nil
+	}
+
+	settings["storeTokenPlaintext"] = true
+	if err := fsutils.WriteJSONAtomic(path, settings, 0o600); err != nil {
+		return fmt.Errorf("write GitHub Copilot profile settings: %w", err)
+	}
+
+	return nil
 }
 
 func newCopilotDriver(dir auth.CredentialsDir) auth.BrowserOAuthDriver {
