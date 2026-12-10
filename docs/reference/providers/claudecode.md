@@ -35,6 +35,19 @@ These are the Anthropic catalog limits Loom uses to enrich Claude Code model met
 | Sign-out | Clears TaskSmith's active registration even if `claude` is missing or incompatible. Vendor credential cleanup is best effort; local sign-out does not guarantee vendor-side revocation. |
 | Tools | Native Claude Code tools and configuration are disabled. TaskSmith tools still follow [TaskSmith permissions](../../guides/permissions.md) and its [sandbox](../../architecture/sandbox.md). |
 
+## Media input
+
+Images and PDFs you attach, and media that tools such as `view` return, reach the model as user-message attachments. Media inside a tool result is moved into a following user message, because this integration does not send media inside tool results.
+
+| Media | Support |
+| :--- | :--- |
+| Images | `image/png`, `image/jpeg`, `image/gif`, and `image/webp`. Several images can be sent in one turn. |
+| PDFs | `application/pdf`. |
+| Audio and video | Not supported. |
+| URL-only images or documents | Not supported; the file contents must be available to the daemon. |
+
+When TaskSmith has to start a fresh Claude Code session (for example after compaction, a cold restore, or a conversation that mixes tool results with new media), it sends the attachments from every user message in the conversation again, which costs extra tokens. Unsupported media fails the turn with an unsupported-modality error that names the offending message.
+
 ## Protocol trace
 
 To diagnose streaming problems, set `TASKSMITH_CLAUDECODE_TRACE` to a file path in the environment of the **daemon** (not the client), then restart the daemon. TaskSmith appends the raw `claude` protocol lines to that file, each prefixed with `[spawn]`, `[stdin]`, `[stdout]`, or `[stderr]`. The file is created with mode `0600`. Tracing is off when the variable is unset or empty.
