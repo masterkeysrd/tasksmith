@@ -176,6 +176,16 @@ When you exit, the goodbye block pairs the resume command with changed lines and
 elapsed time, token totals (including cache), and cost or quota. `—` means no pricing;
 subscription models show remaining quota and reset when known. Piped output and `NO_COLOR` stay plain.
 
+## Diagnose malformed tool calls
+
+If a model streams tool-call arguments that are not valid JSON, the turn fails with an error
+that names the tool, the argument size, the byte where parsing stopped, and a short excerpt
+around it. TaskSmith also saves the complete, unmodified arguments to
+`<session-dir>/diagnostics/toolcall-<tool>-<timestamp>.args.txt` (owner-only permissions) and
+prints the path in the error. The file can contain whatever the model tried to send, such as
+file contents, so treat it as sensitive. It is removed with the session. Send the prompt again
+to retry the turn.
+
 ## Next steps
 
 - [Plan the next change](./modes-and-planning.md) before editing.

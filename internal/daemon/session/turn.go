@@ -1489,6 +1489,10 @@ func (s *Session) handleAsyncError(runCtx context.Context, err error) {
 			errCode = authErr.Kind
 			errProvider = authErr.Provider
 		}
+
+		if described, ok := s.diagnosticsRecorder().Describe(err); ok {
+			errMsg = described
+		}
 	}
 
 	var parentPending bool

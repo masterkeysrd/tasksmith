@@ -3,10 +3,13 @@ package session_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"iter"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -779,10 +782,16 @@ func sessionConfig(t *testing.T) session.Config {
 func stateCoordinator(t *testing.T) *testCoordinator {
 	t.Helper()
 
+	return stateCoordinatorAt(t, "/session")
+}
+
+func stateCoordinatorAt(t *testing.T, root string) *testCoordinator {
+	t.Helper()
+
 	gw := newFakeGateway()
 	store := stateMetadata{rows: memdb.New(func(s *session.Session) string { return s.ID })}
 	cfg := sessionConfig(t)
-	cfg.Root = "/session"
+	cfg.Root = root
 	cfg.Gateway = func() session.Gateway { return gw }
 	cfg.Catalog = quotaTestCatalog(t, cfg.Workspace)
 	cfg.Publisher = &testPublisher{}
@@ -1138,6 +1147,68 @@ func TestManagerTurnErrorPublishing(t *testing.T) {
 
 	if !foundErrorEvent {
 		t.Errorf("expected ErrorEvent to be published: %+v", pub.recorded())
+	}
+}
+
+func TestManagerSavesMalformedToolCallArguments(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	mgr := stateCoordinatorAt(t, root)
+
+	raw := `{"command": "ls"} n trailing ` + strings.Repeat("x", 500)
+	mgr.cfg.Harness = streamHarness{run: func(context.Context) error {
+		return fmt.Errorf("harness: invoke llm: %w", &message.ToolCallArgsError{
+			Index:   1,
+			ID:      "call_1",
+			Name:    "bash",
+			RawArgs: raw,
+			Err:     &json.SyntaxError{Offset: 19},
+		})
+	}}
+
+	sess, _, err := mgr.Create(ctx, api.CreateSessionRequest{Title: "Malformed Args"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "run it"}); err != nil {
+		t.Fatalf("Send error: %v", err)
+	}
+
+	if err := sess.Wait(ctx); err == nil {
+		t.Fatalf("expected error from sess.Wait")
+	}
+
+	got, err := mgr.Get(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	files, err := filepath.Glob(filepath.Join(root, "diagnostics", "toolcall-bash-*.args.txt"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected one saved arguments file, got %v (err=%v)", files, err)
+	}
+
+	saved, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatalf("read saved arguments: %v", err)
+	}
+
+	if string(saved) != raw {
+		t.Fatalf("saved arguments differ from the raw arguments: %q", saved)
+	}
+
+	info, err := os.Stat(files[0])
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected a 0600 file, got %v (err=%v)", info, err)
+	}
+
+	if !strings.Contains(got.Error, files[0]) || !strings.Contains(got.Error, `"bash"`) {
+		t.Fatalf("expected the error to name the tool and the saved file, got %q", got.Error)
+	}
+
+	if strings.Contains(got.Error, strings.Repeat("x", 200)) {
+		t.Fatalf("expected a short excerpt, not the full arguments: %q", got.Error)
 	}
 }
 
