@@ -72,6 +72,7 @@ model the session is actually running is suffixed `current`.
 - **Alias editor (`F2`)**: opens the shared [Model Alias Editor](#model-alias-editor-f2) on the highlighted model. `F2` matches the `/sessions` rename chord, so printable characters keep feeding the live search filter without collision, and `Enter` stays a strictly ephemeral session model switch. The editor opens only for models owned by a configured provider manifest.
 - **Capability mismatch gate**: if switching to a model drops an input modality (`image`, `pdf`, `audio`) currently present in post-compaction session context, the REPL prompts in `<Slot />` to **Switch anyway** (retrying with `force: true` and omitting incompatible historical media on future turns) or **Cancel**. Passing `/model --force <id>` skips the prompt.
 - **Nothing chat-capable**: the picker closes and reports `No chat-capable models available.`
+- **Inline completion**: typing `/model ` followed by text suggests models by word match. Each space- or punctuation-separated word you type must appear inside some word of the model's ID, label, or `@alias`, in any order, so `/model sonnet` and `/model onnet` find `Claude Sonnet`, and `/model gemini 4` finds `Gemini 4 Pro`; no quoting is needed. Results are ranked: exact words first, then word prefixes, then substrings.
 
 ## Thinking Controls (`/effort`, `/budget`, `/thinking`)
 

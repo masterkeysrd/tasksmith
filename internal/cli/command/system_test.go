@@ -512,3 +512,59 @@ func TestModelCompletionWithDuplicateAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestModelCompletionMatchesMultiWordLabels(t *testing.T) {
+	st := testStore(t)
+
+	previous := st.Client()
+	t.Cleanup(func() { st.SetClient(previous) })
+
+	models := []api.Model{
+		{ID: "anthropic/claude-sonnet-4", Provider: "anthropic", Name: "Claude Sonnet 4"},
+		{ID: "google/gemini-4-pro", Provider: "google", Name: "Gemini 4 Pro"},
+		{ID: "google/gemini-3-flash", Provider: "google", Name: "Gemini 3 Flash"},
+	}
+
+	c, err := client.New("test.sock", client.WithCWD("."),
+		client.WithHTTPClient(&http.Client{Transport: &modelsTransport{models: models}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetClient(c)
+
+	engine := autocomplete.New()
+	for _, source := range NewRegistry(st).Sources() {
+		if err := engine.Register(source); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tt := range []struct {
+		input string
+		ids   []string
+	}{
+		{"/model sonnet", []string{"anthropic/claude-sonnet-4"}},
+		{"/model onnet", []string{"anthropic/claude-sonnet-4"}},
+		{"/model pro gemini", []string{"google/gemini-4-pro"}},
+		{"/model Gemini", []string{"google/gemini-4-pro", "google/gemini-3-flash"}},
+		{"/model Gemini 4", []string{"google/gemini-4-pro"}},
+		{"/model gemini 3 f", []string{"google/gemini-3-flash"}},
+		{"/model Gemini 9", nil},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			result, err := engine.Complete(t.Context(), tt.input, len(tt.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var ids []string
+			for _, candidate := range result.Candidates {
+				ids = append(ids, candidate.Value)
+			}
+
+			if !slices.Equal(ids, tt.ids) {
+				t.Fatalf("model IDs = %v, want %v", ids, tt.ids)
+			}
+		})
+	}
+}

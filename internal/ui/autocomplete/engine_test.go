@@ -704,6 +704,237 @@ func TestEnginePassthrough(t *testing.T) {
 	}
 }
 
+func TestGreedySourceSpansWhitespace(t *testing.T) {
+	engine := New()
+
+	err := engine.Register(Source{
+		Name:      "models",
+		Trigger:   "/model ",
+		StartOnly: true,
+		Greedy:    true,
+		Complete: Static(
+			Candidate{Value: "google/gemini-4", Label: "Gemini 4 Pro"},
+			Candidate{Value: "google/gemini-3", Label: "Gemini 3 Flash"},
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gemini4 := []string{"google/gemini-4"}
+	gemini3 := []string{"google/gemini-3"}
+
+	for _, tt := range []struct {
+		name   string
+		input  string
+		cursor int
+		query  string
+		want   []string
+		apply  string
+	}{
+		{
+			name:   "single word",
+			input:  "/model Gemini",
+			cursor: -1,
+			query:  "Gemini",
+			want:   []string{"google/gemini-4", "google/gemini-3"},
+			apply:  "/model google/gemini-4",
+		},
+		{
+			name:   "multi word",
+			input:  "/model Gemini 4",
+			cursor: -1,
+			query:  "Gemini 4",
+			want:   gemini4,
+			apply:  "/model google/gemini-4",
+		},
+		{
+			name:   "extra spaces",
+			input:  "/model   gemini 3",
+			cursor: -1,
+			query:  "gemini 3",
+			want:   gemini3,
+			apply:  "/model   google/gemini-3",
+		},
+		{
+			name:   "cursor mid token",
+			input:  "/model Gemini 4 Pro",
+			cursor: 15,
+			query:  "Gemini 4",
+			want:   gemini4,
+			apply:  "/model google/gemini-4 Pro",
+		},
+		{
+			name:   "no match",
+			input:  "/model Gemini 9",
+			cursor: -1,
+			query:  "Gemini 9",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cursor := tt.cursor
+			if cursor < 0 {
+				cursor = len(tt.input)
+			}
+
+			result, err := engine.Complete(t.Context(), tt.input, cursor)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if result.Source != "models" || result.Query != tt.query {
+				t.Fatalf("source = %q, query = %q; want models, %q", result.Source, result.Query, tt.query)
+			}
+
+			if got := candidateValues(result.Candidates); !slices.Equal(got, tt.want) {
+				t.Fatalf("candidates = %v, want %v", got, tt.want)
+			}
+
+			if tt.apply == "" {
+				return
+			}
+
+			text, _, err := result.Apply(0)
+			if err != nil || text != tt.apply {
+				t.Errorf("Apply = %q, %v; want %q", text, err, tt.apply)
+			}
+		})
+	}
+
+	for _, input := range []string{"/model", "/modelx Gemini 4"} {
+		request, err := engine.Match(input, len(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if request.Source != "" {
+			t.Errorf("Match(%q) source = %q, want none", input, request.Source)
+		}
+	}
+}
+
+func TestGreedyRegistrationRequirements(t *testing.T) {
+	for name, source := range map[string]Source{
+		"missing start only": {
+			Name:     "a",
+			Trigger:  "/model ",
+			Greedy:   true,
+			Complete: Static(),
+		},
+		"missing trailing space": {
+			Name:      "b",
+			Trigger:   "/model",
+			StartOnly: true,
+			Greedy:    true,
+			Complete:  Static(),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var engine Engine
+			if err := engine.Register(source); !errors.Is(err, ErrInvalidSource) {
+				t.Errorf("Register = %v, want ErrInvalidSource", err)
+			}
+		})
+	}
+}
+
+func TestMatchWords(t *testing.T) {
+	engine := New()
+
+	err := engine.Register(Source{
+		Name:      "models",
+		Trigger:   "/model ",
+		Match:     MatchWords,
+		Greedy:    true,
+		StartOnly: true,
+		Complete: Static(
+			Candidate{Value: "anthropic/claude-sonnet-4", Label: "Claude Sonnet 4", Aliases: []string{"@fast"}},
+			Candidate{Value: "google/gemini-4-pro", Label: "Gemini 4 Pro"},
+			Candidate{Value: "openai/gpt-5.5", Label: "GPT-5.5"},
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for query, want := range map[string][]string{
+		"":              {"anthropic/claude-sonnet-4", "google/gemini-4-pro", "openai/gpt-5.5"},
+		"sonnet":        {"anthropic/claude-sonnet-4"},
+		"SON 4":         {"anthropic/claude-sonnet-4"},
+		"4 sonnet":      {"anthropic/claude-sonnet-4"},
+		"claude-sonnet": {"anthropic/claude-sonnet-4"},
+		"pro":           {"google/gemini-4-pro"},
+		"gemini 4":      {"google/gemini-4-pro"},
+		"4":             {"anthropic/claude-sonnet-4", "google/gemini-4-pro"},
+		"gpt 5.5":       {"openai/gpt-5.5"},
+		"@fa":           {"anthropic/claude-sonnet-4"},
+		"openai/gpt":    {"openai/gpt-5.5"},
+		"onnet":         nil,
+		"sonnet 9":      nil,
+		"@":             {"anthropic/claude-sonnet-4"},
+	} {
+		input := "/model " + query
+
+		result, err := engine.Complete(t.Context(), input, len(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := candidateValues(result.Candidates); !slices.Equal(got, want) {
+			t.Errorf("query %q: candidates = %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestMatchContainsRanking(t *testing.T) {
+	engine := New()
+
+	err := engine.Register(Source{
+		Name:      "models",
+		Trigger:   "/model ",
+		Match:     MatchContains,
+		Greedy:    true,
+		StartOnly: true,
+		Complete: Static(
+			Candidate{Value: "a/claude-sonnet-4", Label: "Claude Sonnet 4"},
+			Candidate{Value: "b/sonnets-pro", Label: "Sonnets Pro"},
+			Candidate{Value: "c/mysonnet", Label: "MySonnet"},
+			Candidate{Value: "d/sonnet", Label: "Sonnet"},
+			Candidate{Value: "e/other", Label: "Other"},
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for query, want := range map[string][]string{
+		"sonnet":   {"a/claude-sonnet-4", "d/sonnet", "b/sonnets-pro", "c/mysonnet"},
+		"onnet":    {"a/claude-sonnet-4", "b/sonnets-pro", "c/mysonnet", "d/sonnet"},
+		"sonnet 4": {"a/claude-sonnet-4"},
+		"zzz":      nil,
+	} {
+		input := "/model " + query
+
+		result, err := engine.Complete(t.Context(), input, len(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := candidateValues(result.Candidates); !slices.Equal(got, want) {
+			t.Errorf("query %q: candidates = %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestMatchModeRegistration(t *testing.T) {
+	var engine Engine
+
+	err := engine.Register(Source{Name: "bad", Trigger: "/", Match: MatchMode(99), Complete: Static()})
+	if !errors.Is(err, ErrInvalidSource) {
+		t.Errorf("Register = %v, want ErrInvalidSource", err)
+	}
+}
+
 func ExampleEngine_Complete() {
 	engine := New()
 	for _, source := range []Source{

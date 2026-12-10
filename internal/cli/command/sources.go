@@ -77,18 +77,15 @@ func (r *Registry) Sources() []autocomplete.Source {
 			continue
 		}
 
-		priority := 0
-		if cmd.Name == "model" {
-			priority = 1
-		}
-
 		for _, key := range keys {
 			sources = append(sources, autocomplete.Source{
 				Name:      "commands:" + key,
 				Trigger:   "/" + key + " ",
 				StartOnly: true,
+				Greedy:    cmd.CompleteGreedy,
+				Match:     cmd.CompleteMatch,
 				Complete:  cmd.Complete,
-				Priority:  priority,
+				Priority:  cmd.CompletePriority,
 			})
 		}
 	}

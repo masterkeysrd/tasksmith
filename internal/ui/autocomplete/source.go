@@ -40,6 +40,27 @@ type Candidate struct {
 	Data any
 }
 
+// MatchMode selects how Engine.Complete filters a source's candidates.
+type MatchMode int
+
+const (
+	// MatchPrefix keeps candidates whose value, label, or alias starts with
+	// the query. It is the default.
+	MatchPrefix MatchMode = iota
+	// MatchWords splits the query and each candidate's value, label, and
+	// aliases into words (runs of letters and digits). A candidate matches when
+	// every query word is a prefix of some candidate word, in any order, so
+	// "sonnet 4" finds "Claude Sonnet 4" and "claude-sonnet-4". A query without
+	// any letters or digits falls back to prefix matching. Results are ranked:
+	// exact words before word prefixes, stable otherwise.
+	MatchWords
+	// MatchContains is like MatchWords, but a query word may also appear
+	// anywhere inside a candidate word, so "onnet" finds "Claude Sonnet".
+	// Results are ranked: exact words, then word prefixes, then substrings,
+	// summed over query words, with the completer's order kept for ties.
+	MatchContains
+)
+
 // Source associates a trigger with its candidates. For example, "/" can suggest
 // commands while "/mode " suggests mode values. Whitespace in a trigger matches
 // token separators; trailing whitespace begins completion of the next token.
@@ -50,6 +71,13 @@ type Source struct {
 	Priority int
 	// StartOnly restricts the trigger to the first non-whitespace token.
 	StartOnly bool
+	// Greedy makes the query span everything between the trigger and the cursor,
+	// including unquoted whitespace, so multi-word values such as "Gemini 4"
+	// resolve as one query. It requires StartOnly and a whitespace-terminated
+	// trigger.
+	Greedy bool
+	// Match selects the candidate filter; the zero value is MatchPrefix.
+	Match MatchMode
 	// CaseSensitive applies to trigger, value, label, and alias matching.
 	CaseSensitive bool
 	// Passthrough disables prefix filtering in Engine.Complete, returning

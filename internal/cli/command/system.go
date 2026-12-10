@@ -17,6 +17,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
+	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -49,6 +50,10 @@ func (r *Registry) registerSystemCommands() {
 		Description: "Select or switch the active model",
 		Handler:     r.handleModel,
 		Complete:    r.completeModels,
+
+		CompletePriority: 1,
+		CompleteGreedy:   true,
+		CompleteMatch:    autocomplete.MatchContains,
 	})
 	r.Register(Command{
 		Name:        "agent",

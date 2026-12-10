@@ -1,9 +1,11 @@
 package autocomplete
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -62,6 +64,19 @@ func (e *Engine) Register(source Source) error {
 		return fmt.Errorf("%w: trigger must not begin with whitespace", ErrInvalidSource)
 	}
 	last, _ := utf8.DecodeLastRuneInString(source.Trigger)
+
+	if source.Match < MatchPrefix || source.Match > MatchContains {
+		return fmt.Errorf("%w: source %q has unknown match mode %d", ErrInvalidSource, source.Name, source.Match)
+	}
+
+	if source.Greedy && (!source.StartOnly || !unicode.IsSpace(last)) {
+		return fmt.Errorf(
+			"%w: greedy source %q requires StartOnly and a whitespace-terminated trigger",
+			ErrInvalidSource,
+			source.Name,
+		)
+	}
+
 	registered := registeredSource{
 		Source: source, parts: strings.Fields(source.Trigger),
 		trailingSpace: unicode.IsSpace(last),
@@ -131,7 +146,7 @@ func (e *Engine) Complete(ctx context.Context, input string, cursor int) (Result
 		return Result{Request: req, Candidates: items}, nil
 	}
 
-	return Result{Request: req, Candidates: filter(items, req.Query, source.CaseSensitive)}, nil
+	return Result{Request: req, Candidates: filter(items, req.Query, source.CaseSensitive, source.Match)}, nil
 }
 
 // Match resolves the active source without invoking its completer. Source is
@@ -249,8 +264,14 @@ func validateCandidates(items []Candidate, caseSensitive bool) error {
 	return nil
 }
 
-func filter(items []Candidate, query string, caseSensitive bool) []Candidate {
+func filter(items []Candidate, query string, caseSensitive bool, mode MatchMode) []Candidate {
 	query = normalize(query, caseSensitive)
+	terms := words(query)
+
+	if mode != MatchPrefix && len(terms) > 0 {
+		return filterWords(items, terms, caseSensitive, mode)
+	}
+
 	var matches []Candidate
 
 	for _, item := range items {
@@ -266,6 +287,86 @@ func filter(items []Candidate, query string, caseSensitive bool) []Candidate {
 	}
 
 	return matches
+}
+
+func filterWords(items []Candidate, terms []string, caseSensitive bool, mode MatchMode) []Candidate {
+	type ranked struct {
+		item  Candidate
+		score int
+	}
+
+	var matches []ranked
+
+	for _, item := range items {
+		candidateWords := words(normalize(item.Value, caseSensitive))
+		candidateWords = append(candidateWords, words(normalize(item.Label, caseSensitive))...)
+
+		for _, alias := range item.Aliases {
+			candidateWords = append(candidateWords, words(normalize(alias, caseSensitive))...)
+		}
+
+		if score, ok := scoreTerms(candidateWords, terms, mode); ok {
+			matches = append(matches, ranked{item: item, score: score})
+		}
+	}
+
+	slices.SortStableFunc(matches, func(a, b ranked) int {
+		return cmp.Compare(a.score, b.score)
+	})
+
+	out := make([]Candidate, len(matches))
+	for i, m := range matches {
+		out[i] = m.item
+	}
+
+	return out
+}
+
+// scoreTerms sums, over every query term, the quality of its best candidate
+// word: 0 for an exact word, 1 for a word prefix, 2 for a substring. Lower is
+// better. ok is false when any term has no admissible match.
+func scoreTerms(candidateWords, terms []string, mode MatchMode) (int, bool) {
+	total := 0
+
+	for _, term := range terms {
+		best := -1
+
+		for _, word := range candidateWords {
+			rank := wordRank(word, term, mode)
+			if rank >= 0 && (best < 0 || rank < best) {
+				best = rank
+			}
+		}
+
+		if best < 0 {
+			return 0, false
+		}
+
+		total += best
+	}
+
+	return total, true
+}
+
+func wordRank(word, term string, mode MatchMode) int {
+	switch {
+	case word == term:
+		return 0
+	case strings.HasPrefix(word, term):
+		return 1
+	case mode == MatchContains && strings.Contains(word, term):
+		return 2
+	default:
+		return -1
+	}
+}
+
+// words splits value into runs of letters and digits, treating every other
+// rune (whitespace, '-', '/', '_', '.', '@') as a separator.
+func words(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
 }
 
 type token struct {
@@ -345,6 +446,15 @@ func findSource(
 		}
 
 		root := index - completed
+
+		if source.Greedy {
+			root = 0
+
+			if len(tokens) < completed || tokens[completed-1].end >= cursor {
+				continue
+			}
+		}
+
 		if root < 0 || (source.StartOnly && root != 0) {
 			continue
 		}
@@ -374,10 +484,27 @@ func findSource(
 			match = source
 			bestRoot = root
 			replacement.Start = active.start + length
+
+			if source.Greedy {
+				replacement.Start = skipSpace(input, tokens[completed-1].end, cursor)
+			}
 		}
 	}
 
 	return match.Source, replacement, bestRoot >= 0
+}
+
+func skipSpace(input string, from, limit int) int {
+	for from < limit {
+		r, size := utf8.DecodeRuneInString(input[from:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+
+		from += size
+	}
+
+	return from
 }
 
 func prefixLength(value, prefix string, caseSensitive bool) (int, bool) {

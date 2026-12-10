@@ -28,7 +28,13 @@ type Command struct {
 	Description string
 	Handler     Handler
 	Complete    autocomplete.Completer
-	skill       bool
+	// CompletePriority wins over other sources matching the same input.
+	CompletePriority int
+	// CompleteGreedy lets the argument query span whitespace.
+	CompleteGreedy bool
+	// CompleteMatch selects how Complete's candidates are filtered.
+	CompleteMatch autocomplete.MatchMode
+	skill         bool
 }
 
 // Registry maintains the collection of REPL slash commands.
