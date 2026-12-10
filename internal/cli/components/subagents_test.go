@@ -258,6 +258,34 @@ func TestTasksComponentUnifiedSubagentsAndTasks(t *testing.T) {
 	}
 }
 
+func TestSubagentAlertCompactsLongCommand(t *testing.T) {
+	st := testStore(t)
+
+	st.Session.Update(kites.Bind((*state.SessionState).UpsertSubagent, api.Session{
+		ID:        "sub-long",
+		Title:     "Write script",
+		Status:    api.StatusWaitingPermission,
+		CreatedAt: time.Now(),
+		Config:    api.SessionConfig{Agent: "general"},
+		PendingPermissions: []api.PermissionRequest{
+			{
+				ID:       "req-long",
+				ToolName: "bash",
+				Target:   "cat <<'EOF'\nfirst line\n" + strings.Repeat("payload ", 40) + "\nTAILMARKER\nEOF",
+			},
+		},
+	}))
+
+	got := renderComponent(t, st, 100)(SubagentAlert())
+	if !strings.Contains(got, "bash · cat <<'EOF' first line") || !strings.Contains(got, "…") {
+		t.Fatalf("expected a compact single-line command, got %q", got)
+	}
+
+	if strings.Contains(got, "TAILMARKER") {
+		t.Fatalf("expected the command tail to be hidden, got %q", got)
+	}
+}
+
 func TestSubagentAlert(t *testing.T) {
 	st := testStore(t)
 

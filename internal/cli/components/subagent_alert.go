@@ -12,6 +12,8 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
+const maxSubagentAlertTargetRunes = 80
+
 type SubagentAlertStyles struct {
 	Container style.Style
 	Header    style.Style
@@ -106,6 +108,8 @@ var SubagentAlert = kx.FC("SubagentAlert", func(_ kx.NoProps) kx.Node {
 		if targetOrSummary == "" {
 			targetOrSummary = req.ID
 		}
+
+		targetOrSummary = compactSingleLine(targetOrSummary, maxSubagentAlertTargetRunes)
 
 		toolLabel := req.ToolName
 		if toolLabel == "" {

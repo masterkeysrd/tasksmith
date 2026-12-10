@@ -651,6 +651,8 @@ var RemoveToolWidget = kx.FC("RemoveToolWidget", func(props MessageToolProps) kx
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
 
+const maxBashCommandRunes = 160
+
 var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Node {
 	scheme := theme.UseTheme()
 	sheet := styles.Use(NewMessageToolStyles)
@@ -715,7 +717,7 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 
 	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
 
-	cmd := strings.TrimSpace(strings.ReplaceAll(input.Command, "\n", " "))
+	cmd := format.CompactSingleLine(input.Command, maxBashCommandRunes)
 	var cmdSubline *ToolSublineData
 
 	if cmd != "" {

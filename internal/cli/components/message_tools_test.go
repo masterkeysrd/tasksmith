@@ -63,6 +63,31 @@ func TestToolCardAutoApprovedSucceeded(t *testing.T) {
 	}
 }
 
+func TestBashCardTruncatesLongCommand(t *testing.T) {
+	st := testStore(t)
+
+	command := "cat <<'EOF'\nfirst line\n" + strings.Repeat("payload ", 80) + "\nTAILMARKER\nEOF"
+	tool := state.ToolPart{
+		ID:     "tc-long",
+		Status: state.ToolRunning,
+		Call: &api.ToolCall{
+			ID:   "tc-long",
+			Name: "bash",
+			Args: map[string]any{"description": "Write script", "command": command},
+		},
+	}
+
+	out := testutils.Render(t, controller.Provider(st, MessageTool(MessageToolProps{Tool: tool})), 120, 24)
+
+	if !strings.Contains(out, "first line") || !strings.Contains(out, "…") {
+		t.Fatalf("expected a truncated command preview, got:\n%s", out)
+	}
+
+	if strings.Contains(out, "TAILMARKER") {
+		t.Fatalf("expected the command tail to be hidden, got:\n%s", out)
+	}
+}
+
 func TestToolCardAutoApprovedFailedKeepsExitStatusBadgeAndTreeConnectors(t *testing.T) {
 	st := testStore(t)
 
