@@ -25,6 +25,7 @@ type VendorCLI struct {
 	Executable string
 	ProfileDir string
 	WorkDir    string
+	HomeDir    string
 	Env        []string
 }
 
@@ -78,6 +79,7 @@ func NewVendorCLI(binary, configKey, dir string, extraEnv ...string) (VendorCLI,
 		Executable: executable,
 		ProfileDir: dir,
 		WorkDir:    work,
+		HomeDir:    home,
 		Env:        append(env, extraEnv...),
 	}, nil
 }

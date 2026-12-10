@@ -254,3 +254,57 @@ func TestWriteFileAtomicCopyFileAndLinkOrCopy(t *testing.T) {
 		t.Fatal("LinkOrCopy should hardlink when on same filesystem")
 	}
 }
+
+func TestEnsureSymlink(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	linkPath := filepath.Join(base, "nested", "link")
+	if err := EnsureSymlink(target, linkPath, 0o700); err != nil {
+		t.Fatalf("EnsureSymlink: %v", err)
+	}
+
+	got, err := os.Readlink(linkPath)
+	if err != nil || got != target {
+		t.Fatalf("Readlink = (%q, %v), want %q", got, err, target)
+	}
+
+	if err := EnsureSymlink(target, linkPath, 0o700); err != nil {
+		t.Fatalf("repeat EnsureSymlink: %v", err)
+	}
+
+	other := filepath.Join(base, "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := EnsureSymlink(other, linkPath, 0o700); err != nil {
+		t.Fatalf("replace stale EnsureSymlink: %v", err)
+	}
+
+	got, err = os.Readlink(linkPath)
+	if err != nil || got != other {
+		t.Fatalf("replaced Readlink = (%q, %v), want %q", got, err, other)
+	}
+
+	realFile := filepath.Join(base, "real.txt")
+	if err := os.WriteFile(realFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := EnsureSymlink(target, realFile, 0o700); err == nil {
+		t.Fatal("expected EnsureSymlink to reject existing non-symlink file")
+	}
+
+	if err := EnsureSymlink("", linkPath, 0o700); !errors.Is(err, ErrEmptyPath) {
+		t.Fatalf("empty target error = %v, want ErrEmptyPath", err)
+	}
+
+	if err := EnsureSymlink(target, " ", 0o700); !errors.Is(err, ErrEmptyPath) {
+		t.Fatalf("empty linkPath error = %v, want ErrEmptyPath", err)
+	}
+}

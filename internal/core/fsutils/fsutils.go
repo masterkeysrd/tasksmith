@@ -312,6 +312,49 @@ func LinkOrCopy(srcPath, dstPath string, perm fs.FileMode) error {
 	return CopyFile(srcPath, dstPath, perm)
 }
 
+// EnsureSymlink ensures linkPath is a symbolic link pointing to target, creating
+// missing parent directories with dirPerm and replacing any existing symlink
+// that points elsewhere. It returns an error if linkPath already exists and is
+// not a symbolic link.
+func EnsureSymlink(target, linkPath string, dirPerm fs.FileMode) error {
+	if strings.TrimSpace(target) == "" || strings.TrimSpace(linkPath) == "" {
+		return ErrEmptyPath
+	}
+
+	existing, err := os.Lstat(linkPath)
+	if err == nil {
+		if existing.Mode()&os.ModeSymlink == 0 {
+			return fmt.Errorf("fsutils: %q already exists and is not a symlink", linkPath)
+		}
+
+		if cur, readErr := os.Readlink(linkPath); readErr == nil && cur == target {
+			return nil
+		}
+
+		if removeErr := os.Remove(linkPath); removeErr != nil {
+			return fmt.Errorf("fsutils: remove stale symlink %q: %w", linkPath, removeErr)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("fsutils: inspect symlink %q: %w", linkPath, err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(linkPath), dirPerm); err != nil {
+		return fmt.Errorf("fsutils: create symlink parent directory: %w", err)
+	}
+
+	if err := os.Symlink(target, linkPath); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			if cur, readErr := os.Readlink(linkPath); readErr == nil && cur == target {
+				return nil
+			}
+		}
+
+		return fmt.Errorf("fsutils: create symlink %q -> %q: %w", linkPath, target, err)
+	}
+
+	return nil
+}
+
 func ReadRegularFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {

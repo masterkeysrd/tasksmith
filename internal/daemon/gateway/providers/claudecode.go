@@ -5,17 +5,58 @@ import (
 	"encoding/json"
 	"errors"
 	"net/mail"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	loomclaudecode "github.com/masterkeysrd/loom/providers/claudecode"
+	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway/auth"
 )
 
 const ClaudeCodeName = "claudecode"
 
 func newClaudeCLI(dir string) (auth.VendorCLI, error) {
-	return auth.NewVendorCLI("claude", "CLAUDE_CONFIG_DIR", dir)
+	cli, err := auth.NewVendorCLI("claude", "CLAUDE_CONFIG_DIR", dir)
+	if err != nil {
+		return auth.VendorCLI{}, err
+	}
+
+	if err := linkHostKeychains(cli.HomeDir); err != nil {
+		return auth.VendorCLI{}, err
+	}
+
+	return cli, nil
+}
+
+func linkHostKeychains(isolatedHome string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+
+	hostHome, err := os.UserHomeDir()
+	if err != nil || hostHome == "" {
+		return nil
+	}
+
+	return linkMacOSKeychains(hostHome, isolatedHome)
+}
+
+func linkMacOSKeychains(hostHome, isolatedHome string) error {
+	if filepath.Clean(hostHome) == filepath.Clean(isolatedHome) {
+		return nil
+	}
+
+	src := filepath.Join(hostHome, "Library", "Keychains")
+
+	info, err := os.Stat(src)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+
+	return fsutils.EnsureSymlink(src, filepath.Join(isolatedHome, "Library", "Keychains"), 0o700)
 }
 
 func newClaudeCodeDriver(dir auth.CredentialsDir) auth.BrowserOAuthDriver {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -95,5 +96,93 @@ func TestCopilotLaunchDisablesHostKeyring(t *testing.T) {
 	cmd.Dir = runtime.WorkingDirectory
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("inference inherited the host keyring or token: %v", err)
+	}
+}
+
+func TestLinkMacOSKeychains(t *testing.T) {
+	hostHome := t.TempDir()
+	isolatedHome := t.TempDir()
+
+	if err := linkMacOSKeychains(hostHome, isolatedHome); err != nil {
+		t.Fatalf("missing host keychains dir returned error: %v", err)
+	}
+
+	dst := filepath.Join(isolatedHome, "Library", "Keychains")
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		t.Fatalf("expected no keychain link when host has no Library/Keychains, got %v", err)
+	}
+
+	hostKeychains := filepath.Join(hostHome, "Library", "Keychains")
+	if err := os.MkdirAll(hostKeychains, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := linkMacOSKeychains(hostHome, isolatedHome); err != nil {
+		t.Fatalf("linkMacOSKeychains: %v", err)
+	}
+
+	target, err := os.Readlink(dst)
+	if err != nil || target != hostKeychains {
+		t.Fatalf("symlink target = %q (%v), want %q", target, err, hostKeychains)
+	}
+
+	if err := linkMacOSKeychains(hostHome, isolatedHome); err != nil {
+		t.Fatalf("repeat linkMacOSKeychains: %v", err)
+	}
+
+	staleTarget := t.TempDir()
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(staleTarget, dst); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := linkMacOSKeychains(hostHome, isolatedHome); err != nil {
+		t.Fatalf("replace stale keychain link: %v", err)
+	}
+
+	target, err = os.Readlink(dst)
+	if err != nil || target != hostKeychains {
+		t.Fatalf("replaced symlink target = %q (%v), want %q", target, err, hostKeychains)
+	}
+}
+
+func TestNewClaudeCLILinksMacOSKeychains(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS keychain symlink is darwin-only")
+	}
+
+	fakeSubscriptionBinary(t, "claude", "exit 0")
+
+	hostHome := t.TempDir()
+	hostKeychains := filepath.Join(hostHome, "Library", "Keychains")
+
+	if err := os.MkdirAll(hostKeychains, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HOME", hostHome)
+
+	profileDir := t.TempDir()
+
+	cli, err := newClaudeCLI(profileDir)
+	if err != nil {
+		t.Fatalf("newClaudeCLI: %v", err)
+	}
+
+	wantHome := filepath.Join(profileDir, "home")
+	if cli.HomeDir != wantHome {
+		t.Fatalf("HomeDir = %q, want %q", cli.HomeDir, wantHome)
+	}
+
+	if !slices.Contains(cli.Env, "HOME="+wantHome) {
+		t.Fatalf("Env %v missing isolated HOME=%s", cli.Env, wantHome)
+	}
+
+	target, err := os.Readlink(filepath.Join(cli.HomeDir, "Library", "Keychains"))
+	if err != nil || target != hostKeychains {
+		t.Fatalf("keychain link target = %q (%v), want %q", target, err, hostKeychains)
 	}
 }
