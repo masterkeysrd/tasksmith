@@ -236,6 +236,10 @@ github.com/masterkeysrd/loom v0.0.12-0.20261204221517-c52ff7dbc27a h1:qpsgA/aaLZ
 github.com/masterkeysrd/loom v0.0.12-0.20261204221517-c52ff7dbc27a/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
 github.com/masterkeysrd/loom v0.0.12-0.20261204233607-58ff60088fea h1:Mf6eRuykaMx0buYS/4e1dOSPrLUnkk043moWMPvC4go=
 github.com/masterkeysrd/loom v0.0.12-0.20261204233607-58ff60088fea/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
+github.com/masterkeysrd/loom v0.0.12-0.20261210052712-91908984c491 h1:aU+T4Hh/4h4bey8z4vL8RQZDPuz4gUgsj/vQSA7gGY8=
+github.com/masterkeysrd/loom v0.0.12-0.20261210052712-91908984c491/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
+github.com/masterkeysrd/loom v0.0.12-0.20261210135705-d074a0da6a65 h1:3W7jaOwCep47qzg3/kDy4RPh6psIBJ+rO6bxJz13SZk=
+github.com/masterkeysrd/loom v0.0.12-0.20261210135705-d074a0da6a65/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
 github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4 h1:Iq+ffgdmuk/2P1Rea18BcR4LZDiE/IFR9AdajskBqfY=
 github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4/go.mod h1:nuxCU+v0przM3fQ4FHRSSCADGjMJI8qKf67Os2JgpAA=
 github.com/mattn/go-colorable v0.1.13 h1:fFA4WZxdEF4tXPZVKMLwD8oUnCTTo08duU7wxecdEvA=

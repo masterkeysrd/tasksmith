@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/mail"
 	"os"
 	"os/exec"
@@ -82,10 +84,32 @@ func claudeRuntime(cli auth.VendorCLI) loomclaudecode.SpawnedStdio {
 	}
 }
 
+const claudeTraceEnv = "TASKSMITH_CLAUDECODE_TRACE"
+
+func claudeTraceWriter() (io.Writer, error) {
+	path := os.Getenv(claudeTraceEnv)
+	if path == "" {
+		return nil, nil
+	}
+
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open %s trace file: %w", claudeTraceEnv, err)
+	}
+
+	return file, nil
+}
+
 func newClaudeBackend(cli auth.VendorCLI) (*loomclaudecode.Provider, error) {
+	trace, err := claudeTraceWriter()
+	if err != nil {
+		return nil, err
+	}
+
 	return loomclaudecode.NewProvider(&loomclaudecode.Config{
-		Runtime: claudeRuntime(cli),
-		Session: loomclaudecode.SessionOptions{PermissionMode: "default"},
+		Runtime:       claudeRuntime(cli),
+		Session:       loomclaudecode.SessionOptions{PermissionMode: "default"},
+		Observability: loomclaudecode.ObservabilityOptions{TraceWriter: trace},
 	})
 }
 
