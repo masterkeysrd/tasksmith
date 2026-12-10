@@ -1877,10 +1877,11 @@ func (s *Session) Wait(ctx context.Context) error {
 	}
 	s.Lock()
 	done := s.done
+	finishedErr := s.err
 	s.Unlock()
 
 	if done == nil {
-		return nil
+		return finishedErr
 	}
 
 	select {
