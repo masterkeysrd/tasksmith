@@ -291,7 +291,7 @@ New entries inherit available limits, capabilities, supported reasoning settings
 
 ### Provider Model Catalog
 
-`c` opens `Catalog · <name>`. The gateway queries the configured provider's live catalog when its Loom driver supports discovery. A driver with a profile catalog alone supplies its known profiles. When the gateway has no catalog, the picker uses the bundled preset. The pane is filter-first: every plain printable keystroke types into the filter (so queries like `sonnet` work even though letters like `s` are actions in other panes), entries already declared in the manifest show `✔ … declared`, and `Ctrl+S` adds the checked entries to `spec.models` in one write.
+`c` opens `Catalog · <name>`. The gateway queries the configured provider's live catalog when its Loom driver supports discovery. A driver with a profile catalog alone supplies its known profiles. When the gateway has no catalog, the picker uses the bundled preset. The pane is filter-first: every plain printable keystroke types into the filter (so queries like `sonnet` work even though letters like `s` are actions in other panes), each row shows a status glyph (`☐` not selected, `☑` selected, green `✔` already declared in the manifest), the model name, its context and price, and its description when available, and `Ctrl+S` adds the checked entries to `spec.models` in one write.
 
 [Keyboard shortcuts](./keybindings.md#provider-model-catalog).
 

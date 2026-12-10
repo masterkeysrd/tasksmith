@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/backend"
 	"github.com/masterkeysrd/kite/extras/kites"
@@ -655,6 +656,91 @@ func TestProvidersCatalogPaneFilterTypingAndAdd(t *testing.T) {
 		}
 	}
 	t.Fatalf("ctrl+s never added the selected model: %+v", models)
+}
+
+func TestProvidersCatalogPaneAlignsGlyphsAndShowsDescription(t *testing.T) {
+	st := testStore(t)
+
+	f := newProviderFixture(t, st, testWorkspaceProviders())
+	f.mu.Lock()
+	f.catalog = []api.ProviderCatalogEntry{
+		{
+			ID:           "claude-sonnet-5",
+			Name:         "Claude Sonnet 5",
+			ContextLimit: 200000,
+			Description:  "Balanced everyday model",
+		},
+		{ID: "claude-opus-5", Name: "Claude Opus 5", Listed: true, Description: "Frontier model"},
+		{ID: "claude-haiku-5", Name: "Claude Haiku 5"},
+	}
+	f.mu.Unlock()
+
+	reg := NewRegistry(st)
+	if err := reg.Execute("/providers"); err != nil {
+		t.Fatalf("Execute(/providers): %v", err)
+	}
+
+	env := mountProviderList(t, st, "prova")
+	env.SendKey(key.Key{Code: 'm', Text: "m"})
+
+	if _, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Models · prova")
+	}); !ok {
+		t.Fatal("models pane did not open")
+	}
+	env.SendKey(key.Key{Code: 'c', Text: "c"})
+
+	text, ok := waitForText(env, 2*time.Second, func(s string) bool {
+		return strings.Contains(s, "Claude Haiku 5")
+	})
+	if !ok {
+		t.Fatalf("catalog pane did not open:\n%s", text)
+	}
+
+	sameRow := false
+
+	for line := range strings.SplitSeq(text, "\n") {
+		_, after, found := strings.Cut(line, "Claude Sonnet 5")
+		if !found {
+			continue
+		}
+
+		sameRow = strings.Contains(after, "Balanced everyday model")
+
+		if !strings.HasPrefix(after, "  ") {
+			t.Errorf("name runs into the details column: %q", line)
+		}
+	}
+
+	if strings.Contains(text, "declared") {
+		t.Errorf("status text duplicates the glyph:\n%s", text)
+	}
+
+	if !sameRow {
+		t.Errorf("description missing from its row:\n%s", text)
+	}
+
+	column := -1
+
+	for line := range strings.SplitSeq(text, "\n") {
+		for _, name := range []string{"Claude Sonnet 5", "Claude Opus 5", "Claude Haiku 5"} {
+			before, _, ok := strings.Cut(line, name)
+			if !ok {
+				continue
+			}
+
+			col := utf8.RuneCountInString(before)
+			if column >= 0 && col != column {
+				t.Errorf("label %q starts at column %d, want %d:\n%s", name, col, column, text)
+			}
+
+			column = col
+		}
+	}
+
+	if !strings.Contains(text, "✔ Claude Opus 5") || !strings.Contains(text, "☐ Claude Haiku 5") {
+		t.Errorf("row glyphs missing:\n%s", text)
+	}
 }
 
 func TestProvidersAliasPaneLoadsAndSaves(t *testing.T) {
