@@ -2775,19 +2775,20 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 	for _, tc := range []struct {
 		provider string
 		models   [4]presetModel
+		extra    []string
 	}{
 		{"claudecode", [4]presetModel{
 			{"claude-haiku-5-5", 1000000, 128000},
 			{"claude-sonnet-5-5", 1000000, 128000},
 			{"claude-opus-5-5", 1000000, 128000},
 			{"claude-fable-5-2", 1000000, 128000},
-		}},
+		}, nil},
 		{"github-copilot", [4]presetModel{
-			{"gpt-6-luna", 1050000, 128000},
-			{"gpt-6.2-sol", 1050000, 128000},
-			{"gpt-6.1-terra", 1050000, 128000},
-			{"gpt-6.2-astra", 1050000, 128000},
-		}},
+			{"claude-haiku-5.5", 1000000, 128000},
+			{"claude-sonnet-5.5", 1000000, 128000},
+			{"claude-opus-5.5", 1000000, 128000},
+			{"claude-fable-5.2", 1000000, 128000},
+		}, []string{"mai-code-2-flash", "mai-code-2"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			p := workspace.FindProviderPreset(tc.provider)
@@ -2810,11 +2811,17 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 					t.Errorf("expected only the balanced completion default, got %+v", spec.DefaultModels)
 				}
 
-				if len(spec.Models) != len(tc.models) {
-					t.Fatalf("got %d models, want %d", len(spec.Models), len(tc.models))
+				if len(spec.Models) != len(tc.models)+len(tc.extra) {
+					t.Fatalf("got %d models, want %d", len(spec.Models), len(tc.models)+len(tc.extra))
 				}
 
-				for i, m := range spec.Models {
+				for i, id := range tc.extra {
+					if got := spec.Models[len(tc.models)+i].ID; got != id {
+						t.Errorf("extra model %d = %q, want %q", i, got, id)
+					}
+				}
+
+				for i, m := range spec.Models[:len(tc.models)] {
 					want := tc.models[i]
 					if m.ID != want.id || m.Label == "" || !slices.Equal(m.Aliases, tiers[i:i+1]) {
 						t.Errorf("expected model %s with alias @%s, got %+v", want.id, tiers[i], m)
