@@ -34,3 +34,14 @@ These are the Anthropic catalog limits Loom uses to enrich Claude Code model met
 | Runtime | Loom's `SpawnedStdio` starts `claude` directly with an explicit allowlist of child environment variables. It does not use a shell wrapper or temporary launcher. |
 | Sign-out | Clears TaskSmith's active registration even if `claude` is missing or incompatible. Vendor credential cleanup is best effort; local sign-out does not guarantee vendor-side revocation. |
 | Tools | Native Claude Code tools and configuration are disabled. TaskSmith tools still follow [TaskSmith permissions](../../guides/permissions.md) and its [sandbox](../../architecture/sandbox.md). |
+
+## Protocol trace
+
+To diagnose streaming problems, set `TASKSMITH_CLAUDECODE_TRACE` to a file path in the environment of the **daemon** (not the client), then restart the daemon. TaskSmith appends the raw `claude` protocol lines to that file, each prefixed with `[spawn]`, `[stdin]`, `[stdout]`, or `[stderr]`. The file is created with mode `0600`. Tracing is off when the variable is unset or empty.
+
+| Behavior | Detail |
+| :--- | :--- |
+| Scope | Applies to every `claudecode` session started by that daemon. |
+| Content | Includes prompts, tool inputs, and model output in plain text. Treat the file as sensitive and delete it when done. |
+| Rotation | None. The file grows until you remove it. |
+| Failure | If the file cannot be opened, the provider fails to start and reports the error. |
