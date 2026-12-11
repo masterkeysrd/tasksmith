@@ -934,7 +934,7 @@ func mcpScopeLocation(server api.MCPServer) string {
 		return ""
 	}
 
-	return components.ShortenHomePath(filepath.FromSlash(dir))
+	return format.ShortenHomePath(filepath.FromSlash(dir))
 }
 
 // mcpScopeHeading renders the muted heading above one scope group, naming the
@@ -1305,7 +1305,7 @@ func mcpStyledFields(sheet MCPViewStyles, server api.MCPServer) []uicomponents.K
 	fields = append(fields, mcpCardTextField("Transport", mcpTransport(server), metaStyle))
 
 	if config := strings.TrimSpace(server.Path); config != "" {
-		location := components.ShortenHomePath(filepath.FromSlash(filepath.ToSlash(config)))
+		location := format.ShortenHomePath(filepath.FromSlash(filepath.ToSlash(config)))
 		fields = append(
 			fields,
 			uicomponents.KVItem{

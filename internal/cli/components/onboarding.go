@@ -15,6 +15,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -144,7 +145,7 @@ type WizardHeaderProps struct {
 
 var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
 	sheet := styles.Use(NewOnboardingWizardStyles)
-	shortPath := ShortenHomePath(props.Workspace)
+	shortPath := format.ShortenHomePath(props.Workspace)
 
 	stepIndex := 0
 

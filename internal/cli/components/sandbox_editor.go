@@ -14,6 +14,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -947,7 +948,7 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 		sandboxLine{},
 		sandboxLine{spans: []sandboxSpan{{text: "Filesystem", role: lineHeading}}},
 		sandboxLine{},
-		resolvedKVLine("Working directory:", ShortenHomePath(resp.ResolvedPaths.WorkDir), lineAccent),
+		resolvedKVLine("Working directory:", format.ShortenHomePath(resp.ResolvedPaths.WorkDir), lineAccent),
 	)
 
 	sections := []struct {
@@ -969,7 +970,7 @@ func resolvedLines(resp api.SandboxResponse) []sandboxLine {
 		lines = append(lines, resolvedKVLine(sec.title+":", fmt.Sprintf("%d", len(sec.paths)), sec.role))
 		for _, path := range sec.paths {
 			lines = append(lines, sandboxLine{spans: []sandboxSpan{
-				{text: "  " + ShortenHomePath(path), role: sec.role},
+				{text: "  " + format.ShortenHomePath(path), role: sec.role},
 			}})
 		}
 	}

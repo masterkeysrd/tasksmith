@@ -455,7 +455,10 @@ func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
 }
 
 func TestPermissionPromptFullCommandViewer(t *testing.T) {
-	command := strings.Repeat("go test ./... && ", 8) + "cat <<'EOF'\nfull command body\nEOF"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	command := "git -C " + home + "/Projects/tasksmith status && " +
+		strings.Repeat("go test ./... && ", 8) + "cat <<'EOF'\nfull command body\nEOF"
 	req := api.PermissionRequest{
 		ToolName: "bash",
 		Target:   command,
@@ -468,6 +471,10 @@ func TestPermissionPromptFullCommandViewer(t *testing.T) {
 	compact := app.Text()
 	if !strings.Contains(compact, "press p to view full command") || !strings.Contains(compact, "p View command") {
 		t.Fatalf("missing full-command affordance:\n%s", compact)
+	}
+
+	if strings.Contains(compact, home) || !strings.Contains(compact, "~/Projects/tasksmith") {
+		t.Fatalf("compact command did not shorten the home path:\n%s", compact)
 	}
 
 	if strings.Contains(compact, "full command body") {

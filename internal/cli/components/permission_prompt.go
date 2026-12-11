@@ -204,16 +204,21 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
 		kx.If(props.Request.ToolName == "bash" && props.Request.Target != "", func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")))
+			return kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
+			)
 		}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
-				kx.Box.Style(
-					sheet.Row,
-					kx.Span.Style(sheet.Secondary, kx.Text(permissionPartsSummaryLine(props.Request.Parts))),
+				kx.Box.Style(sheet.Row,
+					kx.Span.Style(sheet.Secondary,
+						kx.Text(permissionPartsSummaryLine(props.Request.Parts)),
+					),
 				),
 				kx.If(showParts(), func() kx.Node {
-					return PermissionPartsSummary.Props(PermissionPartsSummaryProps{Parts: props.Request.Parts})
+					return PermissionPartsSummary.Props(PermissionPartsSummaryProps{
+						Parts: props.Request.Parts,
+					})
 				}),
 			)
 		}),
@@ -245,12 +250,17 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			},
 		}),
 		kx.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kx.Node {
-			return kx.Span.Style(sheet.Inspection, kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]))
+			return kx.Span.Style(sheet.Inspection,
+				kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]),
+			)
 		}),
 		kx.If(feedbackMode(), func() kx.Node {
 			return PermissionFeedback.Props(PermissionFeedbackProps{
 				OnSubmit: func(feedback string) {
-					submitDecision(api.PermissionDecision{Kind: api.DecisionReject, Feedback: feedback})
+					submitDecision(api.PermissionDecision{
+						Kind:     api.DecisionReject,
+						Feedback: feedback,
+					})
 				},
 				OnCancel: func() { setFeedbackMode(false) },
 			})
@@ -266,7 +276,9 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 				),
 			},
 		),
-		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
+		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{
+			Request: props.Request,
+		}),
 	)
 })
 
@@ -288,19 +300,22 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 		title = "Permission required"
 	}
 
-	description := permissionDescription(perm)
+	description := format.ShortenHomeInText(permissionDescription(perm))
 
 	return kx.Fragment(
-		kx.Box.Style(
-			sheet.Header,
+		kx.Box.Style(sheet.Header,
 			kx.Span.Style(sheet.Title, kx.Text(title)),
 			kx.If(props.Total > 1 && props.Step >= 0, func() kx.Node {
-				return kx.Span.Style(sheet.Secondary, kx.Textf("%d/%d", props.Step+1, props.Total))
+				return kx.Span.Style(sheet.Secondary,
+					kx.Textf("%d/%d", props.Step+1, props.Total),
+				)
 			}),
 		),
 		trail.Newline(1),
 		kx.If(description != "", func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Secondary, kx.Text(description)))
+			return kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Secondary, kx.Text(description)),
+			)
 		}),
 		PermissionSubtitle.Props(PermissionSubtitleProps{Request: perm}),
 		kx.If(perm.Diff != "", func() kx.Node {
@@ -336,7 +351,11 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 				{Key: "g/G", Label: "Top/Bottom"},
 				{Key: "p/esc", Label: "Back to permission"},
 			},
-		}, kx.Span.Style(sheet.CommandViewer, kx.Text(props.Command))),
+		},
+			kx.Span.Style(sheet.CommandViewer,
+				kx.Text(format.ShortenHomeInText(props.Command)),
+			),
+		),
 	)
 })
 
@@ -355,8 +374,11 @@ var PermissionUnsandboxedWarning = kx.FC(
 
 		return kx.Fragment(
 			trail.Newline(1),
-			kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
-				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"))),
+			kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Warning,
+					kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
+				),
+			),
 		)
 	},
 )
@@ -414,7 +436,7 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 	if targetText == "" {
 		targetText = strings.TrimSpace(props.Request.Summary)
 	}
-	targetText = compactSingleLine(targetText, 0)
+	targetText = compactSingleLine(format.ShortenHomeInText(targetText), 0)
 
 	if targetText == "" && props.Request.ToolName == "" {
 		return nil

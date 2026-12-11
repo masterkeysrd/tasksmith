@@ -3,8 +3,6 @@ package components
 import (
 	"cmp"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	kx "github.com/masterkeysrd/kite/extras/kitex"
@@ -13,6 +11,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	tsversion "github.com/masterkeysrd/tasksmith/internal/version"
@@ -72,7 +71,7 @@ type HeaderProps struct {
 // Right: 3 session info lines:
 // 1. TaskSmith <version>
 // 2. <model> with <thinking> effort
-// 3. <ShortenHomePath(workspace)>
+// 3. <home-shortened workspace>
 // Below (optional): workspace warnings
 var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	sheet := styles.Use(NewHeaderStyles)
@@ -89,7 +88,7 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	if strings.HasPrefix(thinking, "budget ") || strings.HasPrefix(thinking, "thinking ") {
 		modelThinking = fmt.Sprintf("%s · %s", model, thinking)
 	}
-	workspace := ShortenHomePath(props.Workspace)
+	workspace := format.ShortenHomePath(props.Workspace)
 	sandboxLabel, sandboxStyle := sheet.sandboxBannerSuffix(props.SandboxMode)
 
 	line3 := []kx.Node{
@@ -160,24 +159,4 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 // NormalizeVersion ensures a version string starts with 'v' and defaults to build info or "v0.0.0-dev".
 func NormalizeVersion(version string) string {
 	return tsversion.Normalize(version)
-}
-
-// ShortenHomePath replaces a leading user home directory with "~".
-func ShortenHomePath(path string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return path
-	}
-	home = filepath.Clean(home)
-
-	cleaned := filepath.Clean(path)
-	if cleaned == home {
-		return "~"
-	}
-
-	if strings.HasPrefix(cleaned, home+string(filepath.Separator)) {
-		return "~" + cleaned[len(home):]
-	}
-
-	return path
 }

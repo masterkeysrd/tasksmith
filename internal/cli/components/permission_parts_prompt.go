@@ -10,6 +10,7 @@ import (
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -171,7 +172,9 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			Command:  currentPart.Command,
 		}),
 		kx.If(props.Request.ToolName == "bash", func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")))
+			return kx.Box.Style(sheet.Row,
+				kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
+			)
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
 			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text(repeatHint)))
@@ -213,7 +216,9 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			},
 		}),
 		kx.If(menuIndex >= 1 && menuIndex <= len(patterns), func() kx.Node {
-			return kx.Span.Style(sheet.Inspection, kx.Textf("Rule %s: %s", scopeTag, patterns[menuIndex-1]))
+			return kx.Span.Style(sheet.Inspection,
+				kx.Textf("Rule %s: %s", scopeTag, patterns[menuIndex-1]),
+			)
 		}),
 		kx.If(cur.Feedback, func() kx.Node {
 			return PermissionFeedback.Props(PermissionFeedbackProps{
@@ -254,16 +259,14 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 
 	label := "Needs approval: "
 
-	cmdText := compactSingleLine(props.Command, maxPartCommandRunes)
+	cmdText := compactSingleLine(format.ShortenHomeInText(props.Command), maxPartCommandRunes)
 
 	return kx.Box.Style(
 		partsSheet.PartRow,
 		kx.Span.Style(partsSheet.PartLabel, kx.Text(label)),
-		kx.IfElseFn(
-			props.ToolName == "bash",
+		kx.IfElseFn(props.ToolName == "bash",
 			func() kx.Node {
-				return kx.Span.Style(
-					partsSheet.Shell,
+				return kx.Span.Style(partsSheet.Shell,
 					components.HighlightShellSpans(cmdText, scheme, scheme.Color.Text.Primary)...,
 				)
 			},
@@ -299,7 +302,9 @@ var PermissionPartLine = kx.FC("PermissionPartLine", func(props PermissionPartLi
 	return kx.Box.Style(
 		sheet.Line,
 		kx.Span.Style(markerStyle, kx.Text(marker)),
-		kx.Span.Style(commandStyle, kx.Text(compactSingleLine(part.Command, maxPartCommandRunes))),
+		kx.Span.Style(commandStyle,
+			kx.Text(compactSingleLine(format.ShortenHomeInText(part.Command), maxPartCommandRunes)),
+		),
 		kx.Span.Style(sheet.Note, kx.Text(note)),
 	)
 })

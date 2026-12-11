@@ -479,9 +479,10 @@ var GrepToolWidget = kx.FC("GrepToolWidget", func(props MessageToolProps) kx.Nod
 		suffix = " (" + matchStr + ")"
 	}
 
-	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: suffix}))
-
-	headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}))
+	headerNodes = append(headerNodes,
+		ToolSuffix.Props(ToolSuffixProps{Text: suffix}),
+		ToolSuffix.Props(ToolSuffixProps{Text: stateSuffixText(tool.Status)}),
+	)
 
 	return ToolWidgetFrame.Props(ToolWidgetFrameProps{Tool: tool}, headerNodes...)
 })
@@ -1119,6 +1120,7 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 		return nil
 	}
 	clean := filepath.Clean(trimmed)
+	displayPath := format.ShortenHomePath(clean)
 
 	iconBox := kx.Span.Style(
 		sheet.Fixed,
@@ -1127,15 +1129,15 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 
 	nodes := []kx.Node{iconBox}
 
-	dir := filepath.Dir(clean)
+	dir := filepath.Dir(displayPath)
 	if dir != "." && dir != "/" {
 		dirSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(dir))
 
-		baseSpan := kx.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(clean)))
+		baseSpan := kx.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(displayPath)))
 
 		nodes = append(nodes, dirSpan, baseSpan)
 	} else {
-		fileSpan := kx.Span.Style(sheet.Primary, kx.Text(clean))
+		fileSpan := kx.Span.Style(sheet.Primary, kx.Text(displayPath))
 
 		nodes = append(nodes, fileSpan)
 	}

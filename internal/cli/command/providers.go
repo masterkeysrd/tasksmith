@@ -18,6 +18,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
+	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
 
@@ -499,7 +500,7 @@ func providerScopeHeading(p api.WorkspaceProvider) string {
 		return title
 	}
 
-	return title + " · " + components.ShortenHomePath(filepath.FromSlash(dir))
+	return title + " · " + format.ShortenHomePath(filepath.FromSlash(dir))
 }
 
 func providerByName(list []api.WorkspaceProvider, name string) api.WorkspaceProvider {

@@ -33,25 +33,6 @@ func TestNormalizeVersion(t *testing.T) {
 	}
 }
 
-func TestShortenHomePath(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory available")
-	}
-
-	if shortened := ShortenHomePath(filepath.Join(home, "projects", "tasksmith")); !strings.HasPrefix(shortened, "~") {
-		t.Errorf("expected ~ prefix for home path, got %q", shortened)
-	}
-
-	if got := ShortenHomePath(home); got != "~" {
-		t.Errorf("expected ~ for exact home, got %q", got)
-	}
-
-	if got := ShortenHomePath("/other/path"); got != "/other/path" {
-		t.Errorf("expected unchanged non-home path, got %q", got)
-	}
-}
-
 func TestHeaderRender(t *testing.T) {
 	st := testStore(t)
 

@@ -791,6 +791,19 @@ func TestEditToolWidget(t *testing.T) {
 	if !strings.Contains(got, "(3 replacements)") {
 		t.Fatalf("expected '(3 replacements)', got %q", got)
 	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	homeOutput := api.EditOutput{
+		Path:         home + "/Projects/tasksmith/internal/cli/components/permission_prompt.go",
+		Replacements: 1,
+	}
+	toolSucceeded.Response = updatedToolResponse(t, toolSucceeded.Response, homeOutput)
+
+	got = render(MessageTool(MessageToolProps{Tool: toolSucceeded}))
+	if strings.Contains(got, home) || !strings.Contains(got, "~/Projects/tasksmith/internal/cli/components") {
+		t.Fatalf("expected shortened home path in edit receipt, got %q", got)
+	}
 }
 
 func TestRemoveToolWidget(t *testing.T) {
