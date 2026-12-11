@@ -16,7 +16,7 @@ require (
 	github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4
 	github.com/mattn/go-isatty v0.0.24
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.3
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/ollama/ollama v0.40.19
 	github.com/openai/openai-go/v3 v3.108.0
 	github.com/spf13/cobra v1.10.2
