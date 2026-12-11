@@ -28,7 +28,14 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 				return nil, fmt.Errorf("unexpected diff path: %q", path)
 			}
 
-			return mcpJSONResponse(http.StatusOK, api.DiffResponse{Diff: "@@ -0,0 +1 @@\n+package main"})
+			lines := make([]string, 30)
+			for i := range lines {
+				lines[i] = fmt.Sprintf("+line %02d", i+1)
+			}
+
+			return mcpJSONResponse(http.StatusOK, api.DiffResponse{
+				Diff: "@@ -0,0 +1,30 @@\n" + strings.Join(lines, "\n"),
+			})
 		default:
 			return nil, fmt.Errorf("unexpected request: %s", req.URL)
 		}
@@ -46,10 +53,15 @@ func TestChangesBrowserDiffAndBack(t *testing.T) {
 	app.WaitFor(func(text string) bool { return strings.Contains(text, "main.go") })
 	app.Press(key.Key{Code: key.KeyEnter})
 	app.WaitFor(func(text string) bool {
-		return strings.Contains(text, "Diff for main.go (created):") && strings.Contains(text, "package main")
+		return strings.Contains(text, "Diff for main.go (created):") && strings.Contains(text, "line 01")
 	})
 
-	out := app.Press(key.Key{Code: key.KeyEscape})
+	out := app.Type("j")
+	if !strings.Contains(out, "line +1") {
+		t.Fatalf("expected scrolled diff position after j:\n%s", out)
+	}
+
+	out = app.Press(key.Key{Code: key.KeyEscape})
 	if !strings.Contains(out, "Tracked Changes") || !strings.Contains(out, "main.go") ||
 		strings.Contains(out, "Diff for") {
 		t.Fatalf("expected the changes list after Escape:\n%s", out)

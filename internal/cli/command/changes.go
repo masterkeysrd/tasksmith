@@ -242,15 +242,11 @@ type ChangeDiffViewerProps struct {
 var ChangeDiffViewer = kx.FC("ChangeDiffViewer", func(props ChangeDiffViewerProps) kx.Node {
 	st := controller.Use()
 	nav := flight.UseNavigation()
-	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
-		{Keys: []string{"esc", "escape"}, Label: "Return to changes", OnPress: nav.Pop},
-	}, true)
 	c := st.Client()
 	diff := queries.UseChangeDiff(props.SessionID, props.Path)
 
 	panel := uicomponents.PanelProps{
-		Title:    fmt.Sprintf("Diff for %s (%s):", props.Path, props.Kind),
-		Bindings: bindings,
+		Title: fmt.Sprintf("Diff for %s (%s):", props.Path, props.Kind),
 	}
 
 	switch {
@@ -261,10 +257,21 @@ var ChangeDiffViewer = kx.FC("ChangeDiffViewer", func(props ChangeDiffViewerProp
 	case diff.IsLoading:
 		panel.Notice = "Loading diff..."
 	default:
-		return uicomponents.Panel.Props(panel, components.DiffView.Props(components.DiffProps{
-			Text: diff.Data,
-			Path: props.Path,
-		}))
+		return uicomponents.Panel.Props(panel,
+			uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
+				Header:  []kx.Node{kx.Text("")},
+				OnClose: nav.Pop,
+				Bindings: []uicomponents.KeyBinding{
+					{Key: "↑/↓ or j/k", Label: "Scroll"},
+					{Key: "pgup/pgdn", Label: "Page"},
+					{Key: "g/G", Label: "Top/Bottom"},
+					{Key: "esc", Label: "Back"},
+				},
+			}, components.DiffView.Props(components.DiffProps{
+				Text: diff.Data,
+				Path: props.Path,
+			})),
+		)
 	}
 
 	return uicomponents.Panel.Props(panel)

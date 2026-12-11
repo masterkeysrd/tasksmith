@@ -104,9 +104,12 @@ While browsing history, the composer's bottom border is replaced by a centered r
 
 | Keybinding | Scope | Action |
 | :--- | :--- | :--- |
-| `Enter` | Changes Browser | Opens the full-screen unified diff viewer for the highlighted file change. |
+| `Enter` | Changes Browser | Opens the scrollable unified diff viewer for the highlighted file change. |
+| `↑` / `↓` or `j` / `k` | Diff Viewer | Scrolls one line. |
+| `PgUp` / `PgDn` | Diff Viewer | Scrolls one page. |
+| `g` / `G` | Diff Viewer | Jumps to the top or bottom. |
 | `r` | Changes Browser | Prompts confirmation to revert mutations on the highlighted file. |
-| `Esc` | Diff Viewer / Browser | Closes the diff viewer or returns to composer. |
+| `Esc` | Diff Viewer / Browser | Returns to the changes list or closes the browser. |
 
 ## Tasks Browser (`/tasks`)
 
