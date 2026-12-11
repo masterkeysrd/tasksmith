@@ -17,8 +17,8 @@ import (
 )
 
 type PermissionPromptStyles struct {
-	Row, Panel, Title, Scope, Hint, Warning, Tool, Secondary, Shell, Inspection style.Style
-	FeedbackRow, FeedbackLabel, Input                                           style.Style
+	Row, Panel, Title, Scope, Hint, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
+	Subtitle, Target, FeedbackRow, FeedbackLabel, Input                                    style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
@@ -38,10 +38,32 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 		Hint:  scope.WhiteSpace(style.WhiteSpacePreWrap),
 		Warning: c.Error.
 			Bold(true).
+			WhiteSpace(style.WhiteSpacePreWrap),
+		Tool: c.Title.
+			Flex(0, 0).
 			WhiteSpace(style.WhiteSpacePre),
-		Tool:      c.Title.WhiteSpace(style.WhiteSpacePre),
+		Delimiter: c.Secondary.
+			Flex(0, 0).
+			WhiteSpace(style.WhiteSpacePre),
 		Secondary: c.Secondary.WhiteSpace(style.WhiteSpacePre),
-		Shell:     style.S().WhiteSpace(style.WhiteSpacePreWrap),
+		Subtitle: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			MaxWidth(style.Percent(100)).
+			MinWidth(style.Cells(0)).
+			Overflow(style.OverflowHidden),
+		Target: c.Secondary.
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
+		Shell: style.S().
+			Flex(0, 1).
+			MinWidth(style.Cells(0)).
+			WhiteSpace(style.WhiteSpaceNoWrap).
+			Overflow(style.OverflowHidden).
+			TextOverflow(style.TextOverflowEllipsis),
 		Inspection: c.Primary.
 			WhiteSpace(style.WhiteSpacePreWrap).
 			OverflowWrap(style.OverflowWrapAnywhere),
@@ -221,6 +243,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 				),
 			},
 		),
+		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
 	)
 })
 
@@ -230,7 +253,7 @@ type PermissionHeaderProps struct {
 	Title   string
 }
 
-// PermissionHeader renders the card title, the unsandboxed warning, the tool and target line, and the diff.
+// PermissionHeader renders the card title, agent description, tool and target line, and diff.
 var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProps) kx.Node {
 	sheet := styles.Use(NewPermissionPromptStyles)
 	perm := props.Request
@@ -240,11 +263,13 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 		title = "Permission required"
 	}
 
+	description := permissionDescription(perm)
+
 	return kx.Fragment(
 		kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text(title))),
-		kx.If(perm.Unsandboxed, func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
-				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox")))
+		trail.Newline(1),
+		kx.If(description != "", func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Secondary, kx.Text(description)))
 		}),
 		PermissionSubtitle.Props(PermissionSubtitleProps{Request: perm}),
 		kx.If(perm.Diff != "", func() kx.Node {
@@ -254,6 +279,27 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 		}),
 	)
 })
+
+type PermissionUnsandboxedWarningProps struct {
+	Request api.PermissionRequest
+}
+
+var PermissionUnsandboxedWarning = kx.FC(
+	"PermissionUnsandboxedWarning",
+	func(props PermissionUnsandboxedWarningProps) kx.Node {
+		if !props.Request.Unsandboxed && !props.Request.BypassSandbox {
+			return nil
+		}
+
+		sheet := styles.Use(NewPermissionPromptStyles)
+
+		return kx.Fragment(
+			trail.Newline(1),
+			kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Warning,
+				kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"))),
+		)
+	},
+)
 
 // PermissionFeedbackProps defines the properties for the inline rejection feedback input.
 type PermissionFeedbackProps struct {
@@ -308,21 +354,21 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 	if targetText == "" {
 		targetText = strings.TrimSpace(props.Request.Summary)
 	}
-	targetText = compactSingleLine(targetText, 80)
+	targetText = compactSingleLine(targetText, 0)
 
 	if targetText == "" && props.Request.ToolName == "" {
 		return nil
 	}
 
 	return kx.Box.Style(
-		sheet.Row,
+		sheet.Subtitle,
 		kx.If(
 			props.Request.ToolName != "",
 			func() kx.Node { return kx.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
 		),
 		kx.If(
 			props.Request.ToolName != "" && targetText != "",
-			func() kx.Node { return kx.Span.Style(sheet.Secondary, kx.Text(" · ")) },
+			func() kx.Node { return kx.Span.Style(sheet.Delimiter, kx.Text(" · ")) },
 		),
 		kx.If(targetText != "", func() kx.Node {
 			if props.Request.ToolName == "bash" {
@@ -330,7 +376,7 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 					components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
 			}
 
-			return kx.Span.Style(sheet.Secondary, kx.Text(targetText))
+			return kx.Span.Style(sheet.Target, kx.Text(targetText))
 		}),
 	)
 })
@@ -358,6 +404,21 @@ func permissionRepeatHint(req api.PermissionRequest) string {
 
 func compactSingleLine(s string, maxRunes int) string {
 	return format.CompactSingleLine(s, maxRunes)
+}
+
+func permissionDescription(req api.PermissionRequest) string {
+	if req.ToolName != "bash" {
+		return ""
+	}
+
+	description := strings.TrimSpace(req.Summary)
+	description = strings.TrimPrefix(description, "Run UNSANDBOXED on host: ")
+
+	if description == "" || description == "Run shell command: "+strings.TrimSpace(req.Target) {
+		return ""
+	}
+
+	return compactSingleLine(description, 120)
 }
 
 func permissionPartsSummaryLine(parts []api.PermissionPart) string {

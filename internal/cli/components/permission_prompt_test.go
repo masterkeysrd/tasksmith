@@ -404,6 +404,56 @@ func TestPermissionPromptFeedbackMode(t *testing.T) {
 	}
 }
 
+func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
+	st := testStore(t)
+	description := "Run the full Go verification gate"
+	command := strings.Repeat("go test ./... && ", 8) + "golangci-lint run ./..."
+	req := api.PermissionRequest{
+		ID:            "req-unsandboxed",
+		ToolCallID:    "call-1",
+		ToolName:      "bash",
+		Action:        api.ActionExec,
+		Target:        command,
+		Summary:       "Run UNSANDBOXED on host: " + description,
+		Unsandboxed:   true,
+		GrantPatterns: []string{"bash_unsandboxed(go test *)"},
+	}
+
+	app := testutils.NewApp(t, controller.Provider(st, PermissionPrompt.Props(PermissionPromptProps{
+		Request: req,
+	})), 120, 30)
+	out := app.Text()
+
+	titleIndex := strings.Index(out, "Permission required")
+	descriptionIndex := strings.Index(out, description)
+	commandIndex := strings.Index(out, "bash · go test ./...")
+
+	warningIndex := strings.Index(out, "⚠ UNSANDBOXED")
+	if titleIndex < 0 || descriptionIndex < 0 || commandIndex < 0 || warningIndex < 0 {
+		t.Fatalf("missing permission details:\n%s", out)
+	}
+
+	if titleIndex >= descriptionIndex || descriptionIndex >= commandIndex || commandIndex >= warningIndex {
+		t.Fatalf("permission details are out of order:\n%s", out)
+	}
+
+	if titleEnd := titleIndex + len("Permission required"); strings.Count(out[titleEnd:descriptionIndex], "\n") < 2 {
+		t.Fatalf("missing blank line after title:\n%s", out)
+	}
+
+	if !strings.Contains(out[commandIndex:warningIndex], "…") {
+		t.Fatalf("long command is not ellipsized at the card width:\n%s", out)
+	}
+
+	if strings.Contains(out, "Run UNSANDBOXED on host:") {
+		t.Fatalf("transport warning leaked into the description:\n%s", out)
+	}
+
+	if denyIndex := strings.Index(out, "No, deny"); denyIndex < 0 || denyIndex >= warningIndex {
+		t.Fatalf("warning is not below the actions:\n%s", out)
+	}
+}
+
 func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	st := testStore(t)
 
@@ -615,10 +665,19 @@ func TestPermissionPromptMultilineTargetAndLongPattern(t *testing.T) {
 
 	out := testutils.SurfaceText(b)
 
-	// Subtitle should contain compacted target (with newlines replaced by space) and truncated at 80 runes with "…"
-	expectedTargetSub := compactSingleLine(multiLineTarget, 80)
-	if !strings.Contains(out, expectedTargetSub) {
-		t.Errorf("expected compacted target %q in surface output, got:\n%s", expectedTargetSub, out)
+	// Subtitle should contain a single-line target and let layout truncate it at the card edge.
+	commandStart := strings.Index(out, "bash · git commit --amend")
+	if commandStart < 0 {
+		t.Fatalf("expected compacted target in surface output, got:\n%s", out)
+	}
+
+	commandLine := out[commandStart:]
+	if lineEnd := strings.Index(commandLine, "\n"); lineEnd >= 0 {
+		commandLine = commandLine[:lineEnd]
+	}
+
+	if !strings.Contains(commandLine, "…") {
+		t.Errorf("expected layout ellipsis at the card edge, got:\n%s", commandLine)
 	}
 
 	if strings.Contains(out, "Detailed multiline body\n") {

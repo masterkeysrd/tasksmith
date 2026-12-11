@@ -223,6 +223,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 				props.OnAcceptEdits != nil,
 			),
 		}),
+		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
 	)
 })
 
