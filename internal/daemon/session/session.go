@@ -944,8 +944,11 @@ func (s *Session) initSubsystems(ctx context.Context, cfg Config) error {
 			return s.checkpoint(s.bgCtx)
 		})
 		s.PermManager.SetWorkspace(s.workspace)
+		// Subagents share the parent's permission state, so only the root
+		// session registers its plans directory; a child overwriting it would
+		// make the parent's own plan writes prompt.
+		s.PermManager.SetPlansDir(s.plansDir())
 	}
-	s.PermManager.SetPlansDir(s.plansDir())
 	s.pushRuntimePolicy()
 
 	s.permReviewer = cfg.Reviewer

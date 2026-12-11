@@ -12,8 +12,60 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 )
+
+// TestSubagentKeepsParentPlansDirAutoAllowed verifies that spawning a subagent,
+// which shares the parent's permission state, does not replace the parent's
+// plans directory and turn the parent's own plan writes into prompts.
+func TestSubagentKeepsParentPlansDirAutoAllowed(t *testing.T) {
+	ctx := context.Background()
+	_, ws, _, _, mgr := setupTestEnv(t, nil)
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	parent, _, err := mgr.Create(ctx, api.CreateSessionRequest{
+		Title:  "Parent",
+		Config: api.SessionConfig{Mode: api.ModePlan},
+	})
+	if err != nil {
+		t.Fatalf("Create parent: %v", err)
+	}
+
+	child, err := session.New(ctx, session.Config{
+		Title:       "Child",
+		ParentID:    parent.ID,
+		Parent:      parent,
+		Session:     api.SessionConfig{Agent: "explore"},
+		DB:          mgr.cfg.DB,
+		Workspace:   ws,
+		Gateway:     mgr.cfg.Gateway,
+		Permissions: mgr.cfg.Permissions,
+		Publisher:   mgr.cfg.Publisher,
+		Logger:      mgr.cfg.Logger,
+	})
+	if err != nil {
+		t.Fatalf("New subagent: %v", err)
+	}
+	defer closeTestResource(t, child)
+
+	if child.PlansDir() == parent.PlansDir() {
+		t.Fatalf("child and parent share plans dir %q; test cannot detect the overwrite", child.PlansDir())
+	}
+
+	plan, err := parent.Tools.Prepare(ctx, &message.ToolCall{
+		ID:   "tc-parent-plan",
+		Name: "write",
+		Args: map[string]any{"path": filepath.Join(parent.PlansDir(), "plan.md"), "content": "# Plan\n"},
+	})
+	if err != nil {
+		t.Fatalf("Prepare parent plan write: %v", err)
+	}
+
+	if dec, req, err := parent.PermManager.Evaluate(plan); err != nil || dec != tools.AccessAllow {
+		t.Fatalf("Evaluate parent plan write after subagent spawn = (%v, %+v, %v), want AccessAllow", dec, req, err)
+	}
+}
 
 func TestRestrictedWorkspaceStartsDefaultAndAllowsSessionPlansDir(t *testing.T) {
 	ctx := context.Background()
