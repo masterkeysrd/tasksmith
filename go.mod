@@ -12,7 +12,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/lrstanley/go-nf v0.0.0-20260418212552-215ab243b591
 	github.com/masterkeysrd/kite v0.0.7
-	github.com/masterkeysrd/loom v0.0.12-0.20261210224232-f43b12a0facd
+	github.com/masterkeysrd/loom v0.0.12-0.20261211214731-1dedb89a289e
 	github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4
 	github.com/mattn/go-isatty v0.0.24
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.3
