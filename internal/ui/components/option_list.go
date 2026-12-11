@@ -66,6 +66,7 @@ const DefaultAutocompleteMaxVisible = 5
 type Column struct {
 	Width int             // 0 = flexible / remaining space, >0 = fixed width in cells
 	Align style.TextAlign // style.TextAlignLeft (default), style.TextAlignCenter, style.TextAlignRight
+	Clip  bool            // clip fixed-width content with an ellipsis instead of allowing overlap
 	Style style.Style     // optional style override for unselected rows
 }
 
@@ -76,10 +77,14 @@ type Option struct {
 	Description string
 	// Search holds row text that should answer the picker's filter box without
 	// being rendered, e.g. a grouping key that only appears as a section heading.
-	Search    string
-	Cells     []string
-	CellNodes []kx.Node
-	Current   bool
+	Search      string
+	Cells       []string
+	CellNodes   []kx.Node
+	Current     bool
+	CurrentMark kx.Node
+	// HideCurrentSuffix keeps Current for the initial cursor but skips the
+	// trailing " • current" text, for rows that mark the current item themselves.
+	HideCurrentSuffix bool
 	// Icon renders in the cursor gutter between the selection marker and the first
 	// cell, so a row can carry a status glyph without spending a column on it.
 	Icon kx.Node
@@ -283,7 +288,7 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 	if p.HasCells && len(p.Option.Cells) > 0 {
 		cells := slices.Clone(p.Option.Cells)
 		last := len(cells) - 1
-		cells[last] = withCurrentSuffix(cells[last], p.Option.Current)
+		cells[last] = withCurrentSuffix(cells[last], p.Option.Current && !p.Option.HideCurrentSuffix)
 
 		for colIdx, cell := range cells {
 			tdStyle := sheet.Cell
@@ -299,8 +304,15 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 			if colIdx < len(p.Columns) {
 				colSpec := p.Columns[colIdx]
 				if colSpec.Width > 0 {
-					tdStyle = tdStyle.Width(style.Cells(colSpec.Width)).
+					tdStyle = tdStyle.
+						Width(style.Cells(colSpec.Width)).
 						MinWidth(style.Cells(colSpec.Width))
+					if colSpec.Clip {
+						tdStyle = tdStyle.
+							Overflow(style.OverflowHidden).
+							TextOverflow(style.TextOverflowEllipsis)
+					}
+
 					if colIdx != 0 {
 						tdStyle = tdStyle.WhiteSpace(style.WhiteSpaceNoWrap)
 					}
@@ -343,6 +355,10 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 				content = kx.Span.Style(spanStyle, kx.Text(text))
 			}
 
+			if colIdx == 0 && p.Option.Current && p.Option.CurrentMark != nil {
+				content = kx.Span(kx.SpanProps{}, content, p.Option.CurrentMark)
+			}
+
 			tds = append(tds, kx.TD(kx.TDProps{Style: tdStyle}, content))
 		}
 	} else {
@@ -359,11 +375,12 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 				Style:  labelStyle,
 			})
 		}
+		showCurrent := p.Option.Current && !p.Option.HideCurrentSuffix
 		tds = []kx.Node{
 			kx.TD(kx.TDProps{
 				Style: sheet.Cell.WhiteSpace(style.WhiteSpacePre),
 			}, labelCell),
-			kx.TD(kx.TDProps{}, kx.Span.Style(p.Description, kx.Text(withCurrentSuffix(desc, p.Option.Current)))),
+			kx.TD(kx.TDProps{}, kx.Span.Style(p.Description, kx.Text(withCurrentSuffix(desc, showCurrent)))),
 		}
 	}
 

@@ -73,7 +73,10 @@ type PickerProps struct {
 	FilterSafeKeys bool
 	// Footer renders a muted one-line detail for the highlighted option below
 	// the list, e.g. a model description that would not fit in a row.
-	Footer         func(opt components.Option) string
+	Footer func(opt components.Option) string
+	// FooterNode renders a custom detail block for the highlighted option below
+	// the list, e.g. a model's effort selector. A nil node renders nothing.
+	FooterNode     func(opt components.Option) kx.Node
 	OnOpen         func()
 	OnSelect       func(opt components.Option)
 	Keys           map[string]func(opt components.Option)
@@ -283,6 +286,9 @@ var Picker = kx.FC("Picker", func(props PickerProps) kx.Node {
 			Filtered: filtered,
 			Cursor:   cur,
 			Width:    winSize.Width,
+		}),
+		kx.If(props.FooterNode != nil && len(filtered) > 0, func() kx.Node {
+			return props.FooterNode(filtered[cur])
 		}),
 		kx.If(st.mode == pickerModeConfirm, func() kx.Node {
 			return PickerConfirmation.Props(PickerConfirmationProps{

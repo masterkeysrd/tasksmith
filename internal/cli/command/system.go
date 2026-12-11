@@ -20,6 +20,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
+	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -373,8 +374,10 @@ func (r *Registry) handleTheme(args []string) error {
 }
 
 type ModelPickerViewProps struct {
-	Picker  components.PickerProps
-	Aliases []api.AliasAssignment
+	Picker         components.PickerProps
+	Models         []api.Model
+	CurrentModelID string
+	EffortOverride string
 }
 
 // ModelPicker renders an interactive model picker querying daemon models via wind.
@@ -383,12 +386,26 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 	st := controller.Use()
 	c := st.Client()
 	currentModel := state.UseSession(state.SessionState.ActiveModelID)
+	effortOverride := state.UseSession(func(s state.SessionState) string {
+		cfg := s.Config
+		if s.Session != nil {
+			cfg = s.Session.Config
+		}
+
+		if cfg.Thinking == nil || cfg.Thinking.Type != "effort" {
+			return ""
+		}
+
+		return cfg.Thinking.Effort
+	})
 	result := queries.UseModels()
 	aliases := queries.UseAliasAssignments()
 	showEditor, setShowEditor := kx.UseState(false)
+	pendingEffort, setPendingEffort := kx.UseState("")
 	editorTarget := kx.UseRef(api.Model{})
 
-	opts := modelPickerOptions(result.Data, currentModel)
+	modelOptions := modelPickerOptions(result.Data, currentModel)
+	opts := append(modelAliasOptions(aliases.Data, result.Data), modelOptions...)
 
 	kx.UseEffect(func() {
 		if c == nil {
@@ -409,11 +426,20 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 		case len(result.Data) == 0:
 			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("No models available.")
-		case len(opts) == 0:
+		case len(modelOptions) == 0:
 			st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 			st.AppendNotice("No chat-capable models available.")
 		}
-	}, st, c == nil, result.IsLoading, result.IsFetching, result.IsError, result.Error, len(result.Data), len(opts))
+	},
+		st,
+		c == nil,
+		result.IsLoading,
+		result.IsFetching,
+		result.IsError,
+		result.Error,
+		len(result.Data),
+		len(modelOptions),
+	)
 
 	if c == nil {
 		return nil
@@ -423,7 +449,7 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 		return LoadingHint.Props("Loading models...")
 	}
 
-	if result.IsError || len(result.Data) == 0 || len(opts) == 0 {
+	if result.IsError || len(result.Data) == 0 || len(modelOptions) == 0 {
 		return nil
 	}
 
@@ -447,14 +473,30 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 	}
 
 	picker := components.NewPicker("Select model:", opts, func(opt uicomponents.Option) {
+		if opt.Value == "" {
+			return
+		}
+
 		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
+
+		if opt.Value == currentModel && pendingEffort() != "" && pendingEffort() != effortOverride {
+			st.SetThinking(
+				api.ThinkingSetting{Type: "effort", Effort: pendingEffort()},
+				"/effort "+pendingEffort(),
+				"Effort set to "+pendingEffort(),
+			)
+
+			return
+		}
+
 		st.SetModel(opt.Value)
 	})
 	picker.Filterable = true
 	picker.GroupLabel = modelPickerGroupLabel(result.Data)
-	picker.Footer = modelPickerFooter(result.Data)
 	picker.Bindings = append(slices.Clone(components.DefaultPickerBindings),
 		uicomponents.KeyBinding{Key: "f2", Label: "Edit aliases"},
+		uicomponents.KeyBinding{Key: "←/→", Label: "Effort"},
+		uicomponents.KeyBinding{Key: "✓", Label: "current"},
 	)
 	picker.Keys = map[string]func(uicomponents.Option){
 		// F2 matches /sessions' rename chord: function keys reach the picker
@@ -474,20 +516,71 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 				setShowEditor(true)
 			}
 		},
+		"left": func(opt uicomponents.Option) {
+			model, ok := modelByID(result.Data, opt.Value)
+			if !ok || opt.Value != currentModel {
+				return
+			}
+
+			levels := modelEffortLevels(model)
+			override := cmp.Or(pendingEffort(), effortOverride)
+			selected := modelEffortSelected(model, override, true)
+
+			setPendingEffort(nextModelEffort(levels, selected, -1))
+		},
+		"right": func(opt uicomponents.Option) {
+			model, ok := modelByID(result.Data, opt.Value)
+			if !ok || opt.Value != currentModel {
+				return
+			}
+
+			levels := modelEffortLevels(model)
+			override := cmp.Or(pendingEffort(), effortOverride)
+			selected := modelEffortSelected(model, override, true)
+
+			setPendingEffort(nextModelEffort(levels, selected, 1))
+		},
 	}
 	picker.OnCancel = func() {
 		st.Slot.Update(kites.Bind((*state.SlotState).Remove, slotID))
 		st.AppendCommandOutput("/model", "Exited /model command")
 	}
 
-	return ModelPickerView.Props(ModelPickerViewProps{Picker: picker, Aliases: aliases.Data})
+	return ModelPickerView.Props(ModelPickerViewProps{
+		Picker:         picker,
+		Models:         result.Data,
+		CurrentModelID: currentModel,
+		EffortOverride: cmp.Or(pendingEffort(), effortOverride),
+	})
 })
 
 var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) kx.Node {
 	width := kx.UseViewportSize().Width
 	picker := props.Picker
-	picker.Subtitle = modelAliasStatusLine(props.Aliases, width)
-	picker.Columns = modelPickerColumns(picker.Options, width)
+	picker.Options = modelPickerOptionsForWidth(picker.Options, width)
+	common := styles.UseCommon()
+
+	for i := range picker.Options {
+		if picker.Options[i].Current {
+			picker.Options[i].CurrentMark = kx.Span.Style(common.Success, kx.Text(" "+modelCurrentMark))
+		}
+	}
+
+	picker.FooterNode = func(opt uicomponents.Option) kx.Node {
+		model, ok := modelByID(props.Models, opt.Value)
+		if !ok {
+			return nil
+		}
+
+		return ModelEffortRow.Props(ModelEffortRowProps{
+			Model:    model,
+			Override: props.EffortOverride,
+			Current:  opt.Value == props.CurrentModelID,
+			Width:    width,
+		})
+	}
+	picker.Columns = modelPickerColumns(picker.Options)
+	picker.Columns[0].Style = style.S().Foreground(style.TerminalDefault)
 
 	return components.Picker.Props(picker)
 })
@@ -639,50 +732,38 @@ func modelPickerOptions(models []api.Model, currentID string) []uicomponents.Opt
 		return strings.Compare(cmp.Or(a.Label, a.Name, a.ID), cmp.Or(b.Label, b.Name, b.ID))
 	})
 
-	hasBilling := false
-
-	for _, m := range chat {
-		if m.ID == currentID || modelBillingCell(m) != "" {
-			hasBilling = true
-			break
-		}
-	}
-
 	opts := make([]uicomponents.Option, 0, len(chat))
 	for _, m := range chat {
 		label := cmp.Or(m.Label, m.Name, m.ID)
-		capacity := modelCapacityCell(m)
+		current := m.ID == currentID
 
-		cells := []string{label, capacity}
-		if hasBilling {
-			cells = append(cells, modelBillingCell(m))
-		}
 		opts = append(opts, uicomponents.Option{
 			Value:       m.ID,
 			Label:       label,
 			Description: strings.Join(modelAliasRefs(m.Aliases), " "),
 			Search:      m.Provider,
-			Cells:       cells,
-			Current:     m.ID == currentID,
+			Cells: []string{
+				label,
+				format.CompactSingleLine(strings.TrimSpace(m.Description), modelDescriptionMax),
+				modelContextCell(m),
+				strings.Join(modelAliasRefs(m.Aliases), ", "),
+				modelBillingCell(m),
+			},
+			Current:           current,
+			HideCurrentSuffix: true,
 		})
 	}
 
 	return opts
 }
 
-// modelCapacityCell renders the context window and typed aliases shown in a
-// /model row, e.g. "400k ctx · @fast, @default".
-func modelCapacityCell(m api.Model) string {
-	var parts []string
-	if m.ContextLimit > 0 {
-		parts = append(parts, format.Tokens(m.ContextLimit)+" ctx")
+// modelContextCell renders the context window of a /model row, e.g. "400k".
+func modelContextCell(m api.Model) string {
+	if m.ContextLimit <= 0 {
+		return ""
 	}
 
-	if aliases := modelAliasRefs(m.Aliases); len(aliases) > 0 {
-		parts = append(parts, strings.Join(aliases, ", "))
-	}
-
-	return strings.Join(parts, " · ")
+	return format.Tokens(m.ContextLimit)
 }
 
 // modelBillingCell renders how a model is billed: per-token input/output prices
@@ -706,62 +787,42 @@ func trimPrice(v float64) string {
 }
 
 // modelPickerColumns sizes the /model list columns from the rows actually
-// listed, like mcpListColumns. OptionList renders a fixed-width column as
-// width minus its two-cell right padding (a right-aligned last column carries
-// no padding), and appends " • current" to the last cell of the highlighted
-// row, so both are measured in. Column 0 is the sole flexible (Width: 0)
-// column so its label ellipsizes cleanly without splitting remaining width
-// with an empty or unmeasured billing column; narrow terminals shrink the
-// capacity column first while keeping billing visible.
-func modelPickerColumns(opts []uicomponents.Option, termWidth int) []uicomponents.Column {
+// listed: name, description, context, aliases and pricing. OptionList renders a
+// fixed-width column as width minus its two-cell right padding (a right-aligned
+// last column carries none), and column 0 also holds the two-cell cursor
+// prefix. The name column always reserves room for the current-model mark so
+// columns stay aligned. The description is the sole flexible column, so it is
+// what gives way on narrow terminals.
+func modelPickerColumns(opts []uicomponents.Option) []uicomponents.Column {
 	const (
-		cellPadding   = 2
-		currentSuffix = 10 // utf8.RuneCountInString(" • current")
-		minCapacity   = 12
-		maxCapacity   = 34
-		minLabel      = 18
+		cellPadding  = 2
+		cursorGutter = 2
+		maxName      = 30
+		maxAliases   = 24
 	)
-	longestCap, longestBill := 0, 0
+
+	var name, ctx, aliases, billing int
 
 	for _, opt := range opts {
-		if len(opt.Cells) > 1 {
-			longestCap = max(longestCap, utf8.RuneCountInString(opt.Cells[1]))
+		name = max(name, utf8.RuneCountInString(opt.Label))
+
+		if len(opt.Cells) < modelPickerCellCount {
+			continue
 		}
 
-		if len(opt.Cells) > 2 {
-			bill := utf8.RuneCountInString(opt.Cells[2])
-			if opt.Current {
-				// The suffix is appended to the cell; an empty cell becomes
-				// just "current".
-				if bill == 0 {
-					bill = currentSuffix - 2
-				} else {
-					bill += currentSuffix
-				}
-			}
-			longestBill = max(longestBill, bill)
-		}
-	}
-	capacity := min(max(longestCap+cellPadding, minCapacity), maxCapacity)
-
-	billing := longestBill
-	if billing == 0 {
-		return []uicomponents.Column{
-			{Width: 0, Align: style.TextAlignLeft},
-			{Width: capacity, Align: style.TextAlignLeft},
-		}
+		ctx = max(ctx, utf8.RuneCountInString(opt.Cells[2]))
+		aliases = max(aliases, utf8.RuneCountInString(opt.Cells[3]))
+		billing = max(billing, utf8.RuneCountInString(opt.Cells[4]))
 	}
 
-	if termWidth > 0 {
-		if budget := termWidth - minLabel - cellPadding; capacity+billing > budget {
-			capacity = max(minCapacity, budget-billing)
-		}
-	}
+	nameWidth := min(name+utf8.RuneCountInString(" "+modelCurrentMark), maxName) + cursorGutter + cellPadding
 
 	return []uicomponents.Column{
-		{Width: 0, Align: style.TextAlignLeft},
-		{Width: capacity, Align: style.TextAlignLeft},
-		{Width: billing, Align: style.TextAlignRight},
+		{Width: nameWidth, Align: style.TextAlignLeft, Clip: true},
+		{Width: 0, Align: style.TextAlignLeft, Clip: true},
+		{Width: ctx + cellPadding, Align: style.TextAlignLeft},
+		{Width: min(aliases, maxAliases) + cellPadding, Align: style.TextAlignLeft, Clip: true},
+		{Width: max(billing, 1), Align: style.TextAlignRight},
 	}
 }
 
@@ -773,30 +834,16 @@ func modelPickerGroupLabel(models []api.Model) func(opt uicomponents.Option) str
 	}
 
 	return func(opt uicomponents.Option) string {
+		if isModelAliasOption(opt) {
+			return "Aliases  F2 edit"
+		}
+
 		m, ok := byID[opt.Value]
 		if !ok {
 			return ""
 		}
 
 		return m.Provider
-	}
-}
-
-// modelPickerFooter renders the highlighted model's description as a muted
-// detail line under the list.
-func modelPickerFooter(models []api.Model) func(opt uicomponents.Option) string {
-	byID := make(map[string]api.Model, len(models))
-	for _, m := range models {
-		byID[m.ID] = m
-	}
-
-	return func(opt uicomponents.Option) string {
-		m, ok := byID[opt.Value]
-		if !ok {
-			return ""
-		}
-
-		return format.CompactSingleLine(strings.TrimSpace(m.Description), 100)
 	}
 }
 
@@ -820,44 +867,6 @@ func modelIDPart(id string) string {
 	}
 
 	return id
-}
-
-// modelAliasStatusLine renders the compact standard-alias line under the
-// /model title, e.g. "@default → anthropic/claude-x · @fast → unassigned".
-// The five standard tiers are always listed — unassigned ones included — so
-// the state the F2 editor will show is visible before opening it. The line is
-// clamped to the terminal width.
-func modelAliasStatusLine(assignments []api.AliasAssignment, width int) string {
-	byAlias := make(map[string]api.AliasAssignment, len(assignments))
-	for _, a := range assignments {
-		byAlias[a.Alias] = a
-	}
-	var parts []string
-
-	for _, std := range components.StandardModelAliases {
-		a, ok := byAlias[std.Name]
-		switch {
-		case std.Name == "default":
-			// @default has no per-model owner row unless a provider declares a
-			// completion default; the report covers it when present.
-			if ok && a.Provider != "" {
-				parts = append(parts, "@"+std.Name+" → "+a.Provider+"/"+a.Model)
-			} else {
-				parts = append(parts, "@"+std.Name+" → unassigned")
-			}
-		case !ok || a.Provider == "":
-			parts = append(parts, "@"+std.Name+" → unassigned")
-		default:
-			parts = append(parts, "@"+std.Name+" → "+a.Provider+"/"+a.Model)
-		}
-	}
-
-	line := strings.Join(parts, "  ·  ")
-	if width > 0 {
-		line = format.CompactSingleLine(line, max(20, width-2))
-	}
-
-	return line
 }
 
 // triggerBadge formats the trigger badge shown alongside an agent so the picker

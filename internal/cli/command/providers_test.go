@@ -841,33 +841,35 @@ func TestProvidersEmptyStateOpensAddPane(t *testing.T) {
 	}
 }
 
-// TestModelAliasStatusLineAlwaysShowsTiersAndClamps proves the /model subtitle
-// lists every standard tier (unassigned included) even when no alias resolves,
-// and clamps the line to the terminal width.
-func TestModelAliasStatusLineAlwaysShowsTiersAndClamps(t *testing.T) {
-	line := modelAliasStatusLine(nil, 200)
-	for _, want := range []string{"@default → unassigned", "@fast → unassigned", "@flagship → unassigned"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("empty-report line lacks %q: %q", want, line)
-		}
-	}
-
-	line = modelAliasStatusLine([]api.AliasAssignment{
+func TestModelAliasRowsAlwaysShowsStandardTiers(t *testing.T) {
+	rows := modelAliasRows([]api.AliasAssignment{
 		{Alias: "fast", Provider: "provb", Model: "b-fast"},
-	}, 200)
-	if !strings.Contains(line, "@fast → provb/b-fast") || !strings.Contains(line, "@default → unassigned") {
-		t.Errorf("mixed line = %q", line)
+	}, []api.Model{{
+		ID:           "provb/b-fast",
+		Provider:     "provb",
+		ContextLimit: 200000,
+		Pricing:      &api.ModelPricing{Input: 3, Output: 15},
+	}})
+
+	if len(rows) != len(components.StandardModelAliases) {
+		t.Fatalf("rows = %d, want %d", len(rows), len(components.StandardModelAliases))
 	}
 
-	clamped := modelAliasStatusLine([]api.AliasAssignment{
-		{Alias: "default", Provider: "verylongprovidername", Model: "very-long-model-identifier"},
-		{Alias: "fast", Provider: "anotherlongprovider", Model: "another-long-model-name"},
-		{Alias: "balanced", Provider: "thirdlongprovidername", Model: "third-long-model-identifier"},
-		{Alias: "smart", Provider: "fourthlongprovider", Model: "fourth-long-model-name"},
-		{Alias: "flagship", Provider: "fifthlongprovidername", Model: "fifth-long-model-ident"},
-	}, 40)
-	if d := len([]rune(clamped)); d > 38 {
-		t.Errorf("clamped line width = %d, want <= 38: %q", d, clamped)
+	byAlias := make(map[string]modelAliasRow, len(rows))
+	for _, row := range rows {
+		byAlias[row.Alias] = row
+	}
+
+	if byAlias["@fast"].Target != "provb/b-fast" || !byAlias["@fast"].Assigned {
+		t.Fatalf("assigned fast row = %+v", byAlias["@fast"])
+	}
+
+	if byAlias["@fast"].Context != "200.0k ctx" || byAlias["@fast"].Pricing != "$3/$15 /M" {
+		t.Fatalf("fast metadata = %+v", byAlias["@fast"])
+	}
+
+	if byAlias["@default"].Target != "unassigned" || byAlias["@flagship"].Target != "unassigned" {
+		t.Fatalf("unassigned tiers missing: %+v", rows)
 	}
 }
 

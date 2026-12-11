@@ -55,21 +55,16 @@ The session status shows the model resolved by the daemon and the thinking that 
 
 The picker lists the models the daemon reports as able to serve chat completion. Models that declare `completion: false` — embeddings, moderation, and similar — are left out, and the daemon rejects them for a session with `model "<id>" does not support chat completion`, so a session can never end up on a model it cannot converse with. A model that reports no completion capability at all is treated as chat-capable.
 
-Each row shows:
+The borderless list is grouped under provider headings and shows the label, description, context
+window, aliases, and billing. The active model has a green `✓` after its name. Billing is `quota` for
+subscription-billed providers, a per-million input/output pair such as `$3/$15 /M`, or blank when
+unknown. A standard-alias table appears above the model list on wide terminals and includes
+unassigned tiers.
 
-| Column | Content |
-| :--- | :--- |
-| Label | Model label, falling back to its name and then its id. Rows are grouped under a muted provider heading. |
-| Capacity | Context window (e.g. `400.0k ctx`) and the model's workspace aliases rendered as `@name`. |
-| Billing | Per-token prices in USD per million tokens (`$3/$15 /M` for input/output), or `quota` for subscription-billed providers. Blank when billing is unknown. |
-
-A muted detail line under the list shows the highlighted model's description, and the row of the
-model the session is actually running is suffixed `current`.
-
-- **Active model before a choice**: a fresh draft session has no model of its own, yet it already resolves to the workspace or agent default. That resolved model is marked `current`, and a session configured with an alias is marked on the model the alias resolves to.
-- **Search**: the picker filter matches the label, aliases, model ID, provider name, and billing cell. `/model` argument autocomplete matches model IDs, labels, and unique `@alias` values, and inserts the full `provider/model` ID. If multiple selectable models share an alias, autocomplete skips that alias but still lists the models by ID.
-- **Alias status line**: a muted line under the title shows where each standard tier currently resolves (`@default → anthropic/claude-x · @fast → unassigned`), so unassigned tiers are visible before editing anything.
-- **Alias editor (`F2`)**: opens the shared [Model Alias Editor](#model-alias-editor-f2) on the highlighted model. `F2` matches the `/sessions` rename chord, so printable characters keep feeding the live search filter without collision, and `Enter` stays a strictly ephemeral session model switch. The editor opens only for models owned by a configured provider manifest.
+- **Active model before a choice**: a fresh draft session has no model of its own, yet it already resolves to the workspace or agent default. That resolved model is marked `✓`, and a session configured with an alias is marked on the model the alias resolves to.
+- **Effort**: models with discrete effort levels show their selected and default values below the list. While the current model is highlighted, `←`/`→` previews another effort and `Enter` applies it; canceling leaves the session unchanged. Highlighted non-current models show read-only effort information.
+- **Search**: the picker filter matches the label, description, aliases, model ID, provider name, context, and billing. `/model` argument autocomplete matches model IDs, labels, and unique `@alias` values, and inserts the full `provider/model` ID. If multiple selectable models share an alias, autocomplete skips that alias but still lists the models by ID.
+- **Alias rows**: the standard aliases are selectable rows in the table on terminals at least 80 columns wide. `Enter` switches to an assigned alias target; `F2` opens the shared [Model Alias Editor](#model-alias-editor-f2) for that target. `F2` matches the `/sessions` rename chord, so printable characters keep feeding the live search filter without collision, and `Enter` stays a strictly ephemeral session model switch. The editor opens only for models owned by a configured provider manifest.
 - **Capability mismatch gate**: if switching to a model drops an input modality (`image`, `pdf`, `audio`) currently present in post-compaction session context, the REPL prompts in `<Slot />` to **Switch anyway** (retrying with `force: true` and omitting incompatible historical media on future turns) or **Cancel**. Passing `/model --force <id>` skips the prompt.
 - **Nothing chat-capable**: the picker closes and reports `No chat-capable models available.`
 - **Inline completion**: typing `/model ` followed by text suggests models by word match. Each space- or punctuation-separated word you type must appear inside some word of the model's ID, label, or `@alias`, in any order, so `/model sonnet` and `/model onnet` find `Claude Sonnet`, and `/model gemini 4` finds `Gemini 4 Pro`; no quoting is needed. Results are ranked: exact words first, then word prefixes, then substrings.

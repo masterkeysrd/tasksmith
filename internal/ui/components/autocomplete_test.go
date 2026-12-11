@@ -7,11 +7,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/masterkeysrd/kite/backend/mock"
 	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/extras/trail"
 	"github.com/masterkeysrd/kite/extras/wind"
+	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -280,6 +282,54 @@ func TestUseAutocompleteUnmountCancellation(t *testing.T) {
 	}
 }
 
+func TestAutocompleteDescriptionUsesRemainingWidth(t *testing.T) {
+	result := autocomplete.Result{Candidates: []autocomplete.Candidate{{
+		Value:       "mode",
+		Label:       "/mode [default|accept_edits|plan|ask|auto]",
+		Description: "Read or update the session permission mode",
+	}}}
+	out := testutils.Render(t, components.Autocomplete.Props(components.AutocompleteProps{
+		State: components.AutocompleteState{IsOpen: true, Result: result},
+	}), 80, 5)
+
+	row := strings.TrimRight(strings.Split(out, "\n")[0], " ")
+	if !strings.Contains(row, "…") || !strings.Contains(row, "Read or update") {
+		t.Fatalf("fixed label overlapped or hid the description: %q", row)
+	}
+}
+
+func TestAutocompleteAlignsSelectedAndUnselectedRows(t *testing.T) {
+	result := autocomplete.Result{Candidates: []autocomplete.Candidate{
+		{Label: "/help", Description: "Show available"},
+		{Label: "/cli-customizations", Description: "Configure and operate"},
+		{Label: "/mode [default|accept_edits|plan|ask|auto]", Description: "Read or update"},
+	}}
+	out := testutils.Render(t, components.Autocomplete.Props(components.AutocompleteProps{
+		State: components.AutocompleteState{IsOpen: true, Result: result},
+	}), 100, 8)
+	rows := strings.Split(out, "\n")
+
+	column := func(row, text string) int {
+		before, _, found := strings.Cut(row, text)
+		if !found {
+			t.Fatalf("%q missing from row %q", text, row)
+		}
+
+		return utf8.RuneCountInString(before)
+	}
+
+	want := column(rows[0], "Show available")
+	for i, text := range []string{"Configure and operate", "Read or update"} {
+		if got := column(rows[i+1], text); got != want {
+			t.Errorf("row %d description at column %d, want %d:\n%s", i+1, got, want, out)
+		}
+	}
+
+	if !strings.HasPrefix(rows[1], "  /cli-customizations") {
+		t.Errorf("unselected row lost its prefix indent: %q", rows[1])
+	}
+}
+
 func TestAutocompletePresentation(t *testing.T) {
 	type fileData struct{ Prefix, Kind, Path string }
 	for _, test := range []struct {
@@ -496,4 +546,43 @@ func TestUseAutocompleteNoFlickerWhileRefining(t *testing.T) {
 	}
 	close(gate)
 	awaitCompletion(t, inst, func() bool { return !latest.IsLoading })
+}
+
+func TestAutocompleteFirstColumnUsesTerminalDefaultColor(t *testing.T) {
+	result := autocomplete.Result{Candidates: []autocomplete.Candidate{
+		{Label: "/help", Description: "Show available"},
+		{Label: "/plan", Description: "Switch to plan mode"},
+	}}
+
+	backend := mock.New(80, 8)
+
+	inst, err := trail.New(components.Autocomplete.Props(components.AutocompleteProps{
+		State: components.AutocompleteState{IsOpen: true, Result: result},
+	}), trail.WithBackend(backend))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer inst.Unmount()
+	inst.Frame()
+
+	frame := backend.LastFrame().Surface
+	label := frame.CellAt(3, 1)
+	description := frame.CellAt(0, 1)
+
+	for x := 4; x < 80; x++ {
+		if frame.CellAt(x, 1).Content == "S" {
+			description = frame.CellAt(x, 1)
+
+			break
+		}
+	}
+
+	if label.Content != "p" || description.Content != "S" {
+		t.Fatalf("unexpected cells %q, %q", label.Content, description.Content)
+	}
+
+	if label.Fg == description.Fg {
+		t.Fatalf("first column shares the description color %v", label.Fg)
+	}
 }

@@ -1,6 +1,8 @@
 package components
 
 import (
+	"unicode/utf8"
+
 	kx "github.com/masterkeysrd/kite/extras/kitex"
 	"github.com/masterkeysrd/kite/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
@@ -65,11 +67,17 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 				label = candidate.Value
 			}
 			options[i] = Option{
-				Value: candidate.Value, Label: label, Description: candidate.Description,
+				Value:       candidate.Value,
+				Label:       label,
+				Description: candidate.Description,
+				Cells:       []string{label, candidate.Description},
 			}
 		}
 		content = OptionList.Props(OptionListProps{
-			Options: options, Selected: state.Selected, MaxVisible: DefaultAutocompleteMaxVisible,
+			Options:    options,
+			Selected:   state.Selected,
+			MaxVisible: DefaultAutocompleteMaxVisible,
+			Columns:    AutocompleteDescriptionColumns(options),
 		})
 	}
 
@@ -89,3 +97,30 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 		KeyboardHint.Props(KeyboardHintProps{Bindings: bindings}),
 	)
 })
+
+// AutocompleteDescriptionColumns sizes the fixed label column and leaves the description column flexible.
+func AutocompleteDescriptionColumns(options []Option) []Column {
+	width := 12
+
+	for _, option := range options {
+		label := option.Label
+		if label == "" {
+			label = option.Value
+		}
+
+		needed := utf8.RuneCountInString(label) + 4
+		if option.Icon != nil {
+			needed += 2
+		}
+		width = max(width, needed)
+	}
+
+	return []Column{
+		{
+			Width: min(width, 40),
+			Clip:  true,
+			Style: style.S().Foreground(style.TerminalDefault),
+		},
+		{},
+	}
+}

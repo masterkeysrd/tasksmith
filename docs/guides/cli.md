@@ -146,7 +146,7 @@ to choose. Some views also accept `k`/`j`.
 
 | Open | What you can do |
 | --- | --- |
-| `/model` | Filter chat-capable models; switch by ID or `@alias`. `F2` edits persistent aliases rather than switching the session. |
+| `/model` | Filter provider-grouped models, compare description/context/aliases/pricing, and switch by ID or `@alias`. A green `✓` marks the active model; `F2` edits aliases, and `←`/`→` previews supported effort until `Enter` applies it. |
 | `/providers` | Check provider health, sign in, enable/disable a provider, or manage its models and aliases. |
 | `/permissions` | Inspect project/global allow and deny rules. Read the pattern and scope before saving. |
 | `/sandbox` | Inspect kernel health and trust, adjust isolation, and compare scope overrides with effective policy. |

@@ -1,16 +1,22 @@
 # Model Billing, Quota Windows, & Provider Sign-In
 
-## `/model` picker columns
+## `/model` picker layout
 
-The `/model` picker groups models by provider and displays three columns:
+The borderless `/model` picker starts with its filter, then a standard-alias table on terminals at
+least 80 columns wide, followed by models grouped by provider. Rows show label, description, context
+window, aliases, and billing. A `✓` marks the active model. Billing is `"quota"`, a per-million
+input/output pair such as `"$3/$15 /M"`, or blank when unknown.
 
-1. **Label**: model display name (plus `• current` on the active model).
-2. **Capacity & aliases**: context window and typed aliases (for example, `"400.0k ctx · @fast, @default"`).
-3. **Billing**: `"quota"` for subscription-billed providers, `"$3/$15 /M"` for per-token input/output pricing, or blank when pricing is unknown.
+The footer shows effort levels for the highlighted model and identifies the model default. `←`/`→`
+previews effort when the active model is highlighted, and `Enter` applies it; other rows are read-only. Live
+filtering matches labels, descriptions, aliases, IDs, provider names, context, and billing. When
+typing `/model ` in the composer, autocomplete inserts full IDs from matching labels, IDs, and
+unique `@alias` values. Shared aliases are skipped while their models remain selectable by ID.
 
-A muted footer beneath the list describes the highlighted model. Live filtering matches labels, aliases, model IDs, provider names, and billing cells. When typing `/model ` in the composer, autocomplete matches unique `@alias` values and inserts the full `provider/model` ID. Shared aliases are skipped; their models are still selectable by ID.
-
-A muted alias status line under the title shows where each standard tier resolves (`@default → anthropic/claude-x · @fast → unassigned`). `Enter` stays a strictly ephemeral session model switch; `F2` opens the shared alias editor (below) on the highlighted model, and printable keys keep feeding the filter.
+`Enter` remains an ephemeral session model switch, while `F2` opens the shared alias editor below
+and printable keys keep feeding the filter. The alias table always includes unassigned standard
+tiers so `@default`, `@fast`, `@balanced`, `@smart`, and `@flagship` state is visible before editing.
+Alias rows share the picker cursor: `Enter` selects an assigned target and `F2` edits it.
 
 ## `/providers` browser & provider management
 

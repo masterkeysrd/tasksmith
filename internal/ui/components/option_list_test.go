@@ -48,6 +48,22 @@ func TestOptionListFlexibleColumnEllipsis(t *testing.T) {
 	}
 }
 
+func TestOptionListHideCurrentSuffix(t *testing.T) {
+	out := renderOptionList(t, components.OptionList.Props(components.OptionListProps{
+		Options: []components.Option{{
+			Cells:             []string{"Alpha", "metadata"},
+			Current:           true,
+			CurrentMark:       kx.Text(" ✓"),
+			HideCurrentSuffix: true,
+		}},
+		Columns: []components.Column{{}, {}},
+	}))
+
+	if !strings.Contains(out, "Alpha ✓") || strings.Contains(out, "current") {
+		t.Fatalf("current suffix was not hidden: %q", out)
+	}
+}
+
 func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 	const label = "abcdefghijklmnopqrstuvwxyz"
 

@@ -26,10 +26,16 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 			options := make([]uicomponents.Option, len(result.Candidates))
 			for i, candidate := range result.Candidates {
 				file, _ := candidate.Data.(api.WorkspaceFile)
+
+				label := candidate.Label
+				if label == "" {
+					label = candidate.Value
+				}
 				options[i] = uicomponents.Option{
 					Value:       candidate.Value,
-					Label:       candidate.Label,
+					Label:       label,
 					Description: candidate.Description,
+					Cells:       []string{label, candidate.Description},
 					Icon:        icon.FileIcon.Props(icon.FileIconProps{Path: file.Path, IsDir: file.IsDir}),
 				}
 			}
@@ -38,16 +44,23 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 				Options:    options,
 				Selected:   selected,
 				MaxVisible: uicomponents.DefaultAutocompleteMaxVisible,
+				Columns:    uicomponents.AutocompleteDescriptionColumns(options),
 			})
 		},
 		"commands:mode": func(result autocomplete.Result, selected int) kx.Node {
 			options := make([]uicomponents.Option, len(result.Candidates))
 			for i, candidate := range result.Candidates {
 				mode, ok := candidate.Data.(api.PermissionMode)
+
+				label := candidate.Label
+				if label == "" {
+					label = candidate.Value
+				}
 				options[i] = uicomponents.Option{
 					Value:       candidate.Value,
-					Label:       candidate.Label,
+					Label:       label,
 					Description: candidate.Description,
+					Cells:       []string{label, candidate.Description},
 					Current:     ok && mode == activeMode,
 				}
 			}
@@ -56,6 +69,7 @@ func CompletionViews(activeMode api.PermissionMode) map[string]uicomponents.Auto
 				Options:    options,
 				Selected:   selected,
 				MaxVisible: uicomponents.DefaultAutocompleteMaxVisible,
+				Columns:    uicomponents.AutocompleteDescriptionColumns(options),
 			})
 		},
 	}

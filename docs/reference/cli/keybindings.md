@@ -98,6 +98,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `a` / `n` | Providers Browser | Opens the [add-provider flow](./slash-commands.md#adding-a-provider). With no providers configured, the empty screen accepts `a` / `n` the same way. |
 | `Esc` | Providers Browser | Closes the browser and leaves `Exited /providers command` in the transcript. |
 | `F2` | Model Manager / Model Picker | Opens the shared model alias editor (see [Model Alias Editor](./slash-commands.md#model-alias-editor-f2)). |
+| `←` / `→` | Model Picker | Previews effort for the current model; `Enter` applies it. |
 
 ## Changes Browser (`/changes`)
 

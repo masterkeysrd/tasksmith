@@ -144,6 +144,22 @@ func TestPickerFooter(t *testing.T) {
 	}
 }
 
+func TestPickerFooterNode(t *testing.T) {
+	render := renderComponent(t, testStore(t), 80)
+
+	out := render(Picker.Props(PickerProps{
+		Title:   "Select model:",
+		Options: []uicomponents.Option{{Value: "a", Label: "Alpha"}},
+		FooterNode: func(opt uicomponents.Option) kx.Node {
+			return kx.Text("detail for " + opt.Label)
+		},
+	}))
+
+	if !strings.Contains(out, "detail for Alpha") {
+		t.Fatalf("custom footer node missing:\n%s", out)
+	}
+}
+
 func TestPickerComponentAndKeyboardHint(t *testing.T) {
 	st := testStore(t)
 
