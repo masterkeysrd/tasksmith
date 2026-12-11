@@ -129,7 +129,8 @@ to choose. Some views also accept `k`/`j`.
 
 ### Respond to an approval, question, or plan
 
-- **Permission:** inspect the target and any diff before choosing. `y` allows once;
+- **Permission:** inspect the target and any diff before choosing. For bash commands,
+  `p` opens the full scrollable command and `p` or `Esc` returns. `y` allows once;
   `a` highlights a persistent rule for inspection. Check its full pattern and scope, then
   press `Enter` or `a` to grant it. `Tab` cycles session, project, and global scope.
   `n` denies; `r` lets you explain why so the agent can take a different approach.

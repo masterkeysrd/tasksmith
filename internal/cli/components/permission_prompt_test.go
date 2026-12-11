@@ -454,6 +454,43 @@ func TestPermissionPromptUnsandboxedDescriptionAndWarningOrder(t *testing.T) {
 	}
 }
 
+func TestPermissionPromptFullCommandViewer(t *testing.T) {
+	command := strings.Repeat("go test ./... && ", 8) + "cat <<'EOF'\nfull command body\nEOF"
+	req := api.PermissionRequest{
+		ToolName: "bash",
+		Target:   command,
+		Summary:  "Run the verification script",
+	}
+	app := testutils.NewApp(t, controller.Provider(testStore(t), PermissionPrompt.Props(PermissionPromptProps{
+		Request: req,
+	})), 100, 30)
+
+	compact := app.Text()
+	if !strings.Contains(compact, "press p to view full command") || !strings.Contains(compact, "p View command") {
+		t.Fatalf("missing full-command affordance:\n%s", compact)
+	}
+
+	if strings.Contains(compact, "full command body") {
+		t.Fatalf("full command leaked into compact permission prompt:\n%s", compact)
+	}
+
+	viewed := app.Type("p")
+	for _, want := range []string{"Command preview", "go test ./...", "full command body", "Back to permission"} {
+		if !strings.Contains(viewed, want) {
+			t.Fatalf("missing %q in full-command viewer:\n%s", want, viewed)
+		}
+	}
+
+	if strings.Contains(viewed, "Yes, allow once") {
+		t.Fatalf("approval actions should be replaced by the viewer:\n%s", viewed)
+	}
+
+	returned := app.Type("p")
+	if !strings.Contains(returned, "Permission required") || strings.Contains(returned, "Command preview") {
+		t.Fatalf("pressing p did not return to permission prompt:\n%s", returned)
+	}
+}
+
 func TestPermissionPromptUnsandboxedBadge(t *testing.T) {
 	st := testStore(t)
 

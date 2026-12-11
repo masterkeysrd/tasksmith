@@ -56,6 +56,7 @@ While browsing history, the composer's bottom border is replaced by a centered r
 | `Y` (`Shift+Y`) | Stepped compound prompt | **Yes, allow all remaining once** (when 2+ uncovered commands remain): approves all remaining commands once and submits immediately. |
 | `Esc` / `Backspace` | Stepped compound prompt (step 2+) | Step back to revise the previous uncovered command's choice before submitting. |
 | `n` | Permission prompt | **No, deny** (on stepped compound prompts, rejects the whole call immediately and persists nothing). |
+| `p` | Bash permission prompt | Open the scrollable full-command preview. `p`, `q`, `Enter`, or `Esc` returns to the approval prompt. |
 | `v` | Whole-command compound fallback (4+ uncovered) | Expand or collapse the per-command breakdown. |
 | `r` | Permission prompt | Reject the whole call with feedback. The feedback editor wraps and grows with its content; `Shift+Enter` / `Alt+Enter` inserts a newline and `Enter` submits. |
 | `e` | Main session permission prompt | **Yes, and switch to accept_edits**: approve the selected write and switch the session to `accept_edits` without creating a rule. Available for writes not classified as unsafe, except explicit sandbox-bypass retries or when already in `accept_edits` or `auto`. See [Interactive Tool Approvals](../../guides/permissions.md#respond-to-interactive-approval-prompts). |

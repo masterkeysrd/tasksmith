@@ -96,10 +96,11 @@ func TestPermissionPartsPromptRendersSteppedSinglePartWithCompactCoveredBadge(t 
 	out := mountPartsPrompt(t, perPartRequest(), &got).Text()
 
 	for _, want := range []string{
-		"Permission required (1 of 2)",
+		"Permission required",
+		"1/2",
 		"bash · go test ./... && git push origin main && wc -l out.txt",
 		"✓ 1 already allowed",
-		"Part 1/2: git push origin main",
+		"Needs approval: git push origin main",
 		"Yes, allow once",
 		"Always allow bash(git push *)",
 		"[session]",
@@ -207,8 +208,8 @@ func TestPermissionPartsPromptStepsForwardAndResetsScopeAndCursor(t *testing.T) 
 	}
 
 	for _, want := range []string{
-		"Permission required (2 of 2)",
-		"Part 2/2: wc -l out.txt",
+		"2/2",
+		"Needs approval: wc -l out.txt",
 		"Always allow bash(wc *)",
 		"[session]",
 		"esc Back",
@@ -251,7 +252,7 @@ func TestPermissionPartsPromptBackWithEscAndBackspaceRevisesChoice(t *testing.T)
 	// Esc on step 1 is a no-op.
 	app.Press(key.Key{Code: key.KeyEscape})
 
-	if out := app.Text(); !strings.Contains(out, "Permission required (1 of 2)") {
+	if out := app.Text(); !strings.Contains(out, "1/2") {
 		t.Fatalf("esc on step 1 must stay on step 1, got:\n%s", out)
 	}
 
@@ -259,8 +260,8 @@ func TestPermissionPartsPromptBackWithEscAndBackspaceRevisesChoice(t *testing.T)
 	app.Press(letter('y'))
 
 	out := app.Press(key.Key{Code: key.KeyEscape})
-	if !strings.Contains(out, "Permission required (1 of 2)") ||
-		!strings.Contains(out, "Part 1/2: git push origin main") {
+	if !strings.Contains(out, "1/2") ||
+		!strings.Contains(out, "Needs approval: git push origin main") {
 		t.Fatalf("esc on step 2 must return to step 1, got:\n%s", out)
 	}
 
@@ -268,7 +269,7 @@ func TestPermissionPartsPromptBackWithEscAndBackspaceRevisesChoice(t *testing.T)
 	app.Press(letter('y'))
 
 	out = app.Press(key.Key{Code: key.KeyBackspace})
-	if !strings.Contains(out, "Permission required (1 of 2)") {
+	if !strings.Contains(out, "1/2") {
 		t.Fatalf("backspace on step 2 must return to step 1, got:\n%s", out)
 	}
 
@@ -300,7 +301,7 @@ func TestPermissionPartsPromptAllowAllRemainingOncePreservesPriorGrants(t *testi
 	app.Press(key.Key{Code: key.KeyDown})
 	app.Press(key.Key{Code: key.KeyEnter})
 
-	if out := app.Text(); !strings.Contains(out, "Permission required (2 of 3)") {
+	if out := app.Text(); !strings.Contains(out, "2/3") {
 		t.Fatalf("expected step 2 of 3, got:\n%s", out)
 	}
 
@@ -399,7 +400,7 @@ func TestPermissionPartsPromptFeedbackRejectsWithoutPartsAndEscPreservesStep(t *
 
 	app.Press(key.Key{Code: key.KeyEscape})
 
-	if out := app.Text(); strings.Contains(out, "Feedback:") || !strings.Contains(out, "Permission required (2 of 2)") {
+	if out := app.Text(); strings.Contains(out, "Feedback:") || !strings.Contains(out, "2/2") {
 		t.Fatalf("canceling feedback must stay on step 2, got:\n%s", out)
 	}
 
@@ -443,6 +444,30 @@ func TestPermissionPartsPromptRepeatHintPointsAtSessionScope(t *testing.T) {
 	out := mountPartsPrompt(t, req, &got).Text()
 	if !strings.Contains(out, "Already allowed 2 times this session") || !strings.Contains(out, "[session] scope") {
 		t.Fatalf("missing repeat hint in:\n%s", out)
+	}
+}
+
+func TestPermissionPartsPromptFullCommandViewer(t *testing.T) {
+	req := perPartRequest()
+	req.Target += "\n# full command detail"
+	req.Parts[1].Command = "git push origin main"
+
+	var got []api.PermissionDecision
+	app := mountPartsPrompt(t, req, &got)
+
+	compact := app.Text()
+	if !strings.Contains(compact, "press p to view full command") || !strings.Contains(compact, "p View command") {
+		t.Fatalf("missing per-part command affordance:\n%s", compact)
+	}
+
+	viewed := app.Type("p")
+	if !strings.Contains(viewed, "Command preview") || !strings.Contains(viewed, "# full command detail") {
+		t.Fatalf("missing full per-part command:\n%s", viewed)
+	}
+
+	returned := app.Type("p")
+	if !strings.Contains(returned, "1/2") {
+		t.Fatalf("viewer did not preserve the current part:\n%s", returned)
 	}
 }
 

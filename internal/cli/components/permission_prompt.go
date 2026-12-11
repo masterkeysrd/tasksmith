@@ -17,8 +17,8 @@ import (
 )
 
 type PermissionPromptStyles struct {
-	Row, Panel, Title, Scope, Hint, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
-	Subtitle, Target, FeedbackRow, FeedbackLabel, Input                                    style.Style
+	Row, Header, Panel, Title, Scope, Hint, Warning, Tool, Delimiter, Secondary, Shell, Inspection style.Style
+	Subtitle, Target, CommandViewer, FeedbackRow, FeedbackLabel, Input                             style.Style
 }
 
 func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
@@ -27,6 +27,10 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 
 	return PermissionPromptStyles{
 		Row: c.Row,
+		Header: c.Row.
+			Display(style.DisplayFlex).
+			Width(style.Percent(100)).
+			JustifyContent(style.JustifyBetween),
 		Panel: c.Column.
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
 			Padding(0, 1).
@@ -64,6 +68,10 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			WhiteSpace(style.WhiteSpaceNoWrap).
 			Overflow(style.OverflowHidden).
 			TextOverflow(style.TextOverflowEllipsis),
+		CommandViewer: c.Primary.
+			Width(style.Percent(100)).
+			WhiteSpace(style.WhiteSpacePreWrap).
+			OverflowWrap(style.OverflowWrapAnywhere),
 		Inspection: c.Primary.
 			WhiteSpace(style.WhiteSpacePreWrap).
 			OverflowWrap(style.OverflowWrapAnywhere),
@@ -100,6 +108,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 	scope, setScope := kx.UseState(api.ScopeSession)
 	feedbackMode, setFeedbackMode := kx.UseState(false)
 	showParts, setShowParts := kx.UseState(false)
+	viewingCommand, setViewingCommand := kx.UseState(false)
 
 	patterns := props.Request.GrantPatterns
 	hasParts := len(props.Request.Parts) > 0
@@ -118,11 +127,14 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 	}
 
 	trail.UseInput(func(input string, k event.KeyEvent) {
-		if feedbackMode() {
+		if feedbackMode() || viewingCommand() {
 			return
 		}
 
 		switch {
+		case props.Request.ToolName == "bash" && (input == "p" || input == "P" || k.MatchString("p")):
+			setViewingCommand(true)
+
 		case k.MatchString("tab"):
 			setScope.Update(nextScope)
 
@@ -149,7 +161,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			setFeedbackMode(true)
 			cursor.Set(totalRows - 1)
 		}
-	}, trail.InputOptions{IsActive: !feedbackMode()})
+	}, trail.InputOptions{IsActive: !feedbackMode() && !viewingCommand()})
 
 	menuItems := make([]components.ActionMenuItem, 0, totalRows)
 	menuItems = append(menuItems, components.ActionMenuItem{
@@ -181,9 +193,19 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		Shortcut: "n",
 	})
 
+	if viewingCommand() {
+		return PermissionCommandViewer.Props(PermissionCommandViewerProps{
+			Command: props.Request.Target,
+			OnClose: func() { setViewingCommand(false) },
+		})
+	}
+
 	return kx.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
+		kx.If(props.Request.ToolName == "bash" && props.Request.Target != "", func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")))
+		}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
 				kx.Box.Style(
@@ -240,6 +262,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 					props.OnAcceptEdits != nil,
 					len(patterns) > 0,
 					hasParts,
+					props.Request.ToolName == "bash" && props.Request.Target != "",
 				),
 			},
 		),
@@ -251,6 +274,8 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 type PermissionHeaderProps struct {
 	Request api.PermissionRequest
 	Title   string
+	Step    int
+	Total   int
 }
 
 // PermissionHeader renders the card title, agent description, tool and target line, and diff.
@@ -266,7 +291,13 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 	description := permissionDescription(perm)
 
 	return kx.Fragment(
-		kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Title, kx.Text(title))),
+		kx.Box.Style(
+			sheet.Header,
+			kx.Span.Style(sheet.Title, kx.Text(title)),
+			kx.If(props.Total > 1 && props.Step >= 0, func() kx.Node {
+				return kx.Span.Style(sheet.Secondary, kx.Textf("%d/%d", props.Step+1, props.Total))
+			}),
+		),
 		trail.Newline(1),
 		kx.If(description != "", func() kx.Node {
 			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Secondary, kx.Text(description)))
@@ -277,6 +308,35 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 				Text: strings.TrimRight(perm.Diff, "\n"), Path: perm.Target,
 			}))
 		}),
+	)
+})
+
+type PermissionCommandViewerProps struct {
+	Command string
+	OnClose func()
+}
+
+var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props PermissionCommandViewerProps) kx.Node {
+	sheet := styles.Use(NewPermissionPromptStyles)
+	closeViewer := props.OnClose
+
+	return kx.Box.Style(
+		sheet.Panel,
+		components.ScrollViewer.Props(components.ScrollViewerProps{
+			Header: []kx.Node{
+				kx.Span.Style(sheet.Title, kx.Text("Command preview")),
+			},
+			OnClose: closeViewer,
+			Actions: []components.ScrollViewerAction{
+				{Keys: []string{"p", "P", "q", "enter"}, Handler: closeViewer},
+			},
+			Bindings: []components.KeyBinding{
+				{Key: "↑/↓ or j/k", Label: "Scroll"},
+				{Key: "pgup/pgdn", Label: "Page"},
+				{Key: "g/G", Label: "Top/Bottom"},
+				{Key: "p/esc", Label: "Back to permission"},
+			},
+		}, kx.Span.Style(sheet.CommandViewer, kx.Text(props.Command))),
 	)
 })
 
@@ -445,7 +505,7 @@ func permissionPartsSummaryLine(parts []api.PermissionPart) string {
 	return phrase
 }
 
-func permissionBindings(feedback, acceptEdits, hasPatterns, hasParts bool) []components.KeyBinding {
+func permissionBindings(feedback, acceptEdits, hasPatterns, hasParts, hasCommandPreview bool) []components.KeyBinding {
 	if feedback {
 		return []components.KeyBinding{
 			{Key: "enter", Label: "Submit"},
@@ -462,6 +522,10 @@ func permissionBindings(feedback, acceptEdits, hasPatterns, hasParts bool) []com
 	}
 
 	bindings = append(bindings, components.KeyBinding{Key: "enter", Label: "Confirm"})
+
+	if hasCommandPreview {
+		bindings = append(bindings, components.KeyBinding{Key: "p", Label: "View command"})
+	}
 
 	if hasParts {
 		bindings = append(bindings, components.KeyBinding{Key: "v", Label: "Commands"})

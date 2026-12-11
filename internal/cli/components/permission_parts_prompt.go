@@ -61,6 +61,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 	state, setState := kx.UseStateFunc(func() permissionPartsState {
 		return newPermissionPartsState(len(uncovered))
 	})
+	viewingCommand, setViewingCommand := kx.UseState(false)
 
 	cur := state()
 	hasParts := len(uncovered) > 0
@@ -99,11 +100,14 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 
 	trail.UseInput(func(input string, k event.KeyEvent) {
 		s := state()
-		if !hasParts || s.Feedback {
+		if !hasParts || s.Feedback || viewingCommand() {
 			return
 		}
 
 		switch {
+		case props.Request.ToolName == "bash" && (input == "p" || input == "P" || k.MatchString("p")):
+			setViewingCommand(true)
+
 		case k.MatchString("tab"):
 			setState.Update(permissionPartsState.cycleScope)
 
@@ -132,17 +136,25 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 		case k.MatchString("esc", "escape", "backspace"):
 			setState.Update(permissionPartsState.goBack)
 		}
-	}, trail.InputOptions{IsActive: hasParts && !cur.Feedback})
+	}, trail.InputOptions{IsActive: hasParts && !cur.Feedback && !viewingCommand()})
 
 	if !hasParts {
 		return nil
+	}
+
+	if viewingCommand() {
+		return PermissionCommandViewer.Props(PermissionCommandViewerProps{
+			Command: props.Request.Target,
+			OnClose: func() { setViewingCommand(false) },
+		})
 	}
 
 	return kx.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{
 			Request: props.Request,
-			Title:   permissionStepTitle(step, len(uncovered)),
+			Step:    step,
+			Total:   len(uncovered),
 		}),
 		kx.If(coveredCount > 0, func() kx.Node {
 			return kx.Box.Style(
@@ -155,10 +167,11 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 			)
 		}),
 		PermissionPartHighlight.Props(PermissionPartHighlightProps{
-			Step:     step,
-			Total:    len(uncovered),
 			ToolName: props.Request.ToolName,
 			Command:  currentPart.Command,
+		}),
+		kx.If(props.Request.ToolName == "bash", func() kx.Node {
+			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")))
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
 			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text(repeatHint)))
@@ -221,6 +234,7 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 				canAllowAllOnce,
 				len(patterns) > 0,
 				props.OnAcceptEdits != nil,
+				props.Request.ToolName == "bash",
 			),
 		}),
 		PermissionUnsandboxedWarning.Props(PermissionUnsandboxedWarningProps{Request: props.Request}),
@@ -229,8 +243,6 @@ var PermissionPartsPrompt = kx.FC("PermissionPartsPrompt", func(props Permission
 
 // PermissionPartHighlightProps defines the properties for displaying the current step's command.
 type PermissionPartHighlightProps struct {
-	Step     int
-	Total    int
 	ToolName string
 	Command  string
 }
@@ -241,9 +253,6 @@ var PermissionPartHighlight = kx.FC("PermissionPartHighlight", func(props Permis
 	scheme := theme.UseTheme()
 
 	label := "Needs approval: "
-	if props.Total > 1 {
-		label = fmt.Sprintf("Part %d/%d: ", props.Step+1, props.Total)
-	}
 
 	cmdText := compactSingleLine(props.Command, maxPartCommandRunes)
 
@@ -439,20 +448,13 @@ func buildPartMenuItems(
 	return items
 }
 
-func permissionStepTitle(step, total int) string {
-	if total > 1 {
-		return fmt.Sprintf("Permission required (%d of %d)", step+1, total)
-	}
-
-	return "Permission required"
-}
-
 func permissionPartsBindings(
 	feedback bool,
 	canGoBack bool,
 	canAllowAllOnce bool,
 	hasPatterns bool,
 	acceptEdits bool,
+	hasCommandPreview bool,
 ) []components.KeyBinding {
 	if feedback {
 		return []components.KeyBinding{
@@ -470,6 +472,10 @@ func permissionPartsBindings(
 	}
 
 	bindings = append(bindings, components.KeyBinding{Key: "enter", Label: "Confirm"})
+
+	if hasCommandPreview {
+		bindings = append(bindings, components.KeyBinding{Key: "p", Label: "View command"})
+	}
 
 	if canAllowAllOnce {
 		bindings = append(bindings, components.KeyBinding{Key: "Y", Label: "Allow all once"})
