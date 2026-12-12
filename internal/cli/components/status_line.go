@@ -200,6 +200,13 @@ func statusContext(ctx api.ContextState, sheet *StatusLineStyles) statusField {
 	}
 }
 
+// statusQuotaDangerPct and statusQuotaWarnPct tone the quota cell red under
+// 20% remaining and amber under 40%, mirroring the /usage gauge bands.
+const (
+	statusQuotaDangerPct = 20
+	statusQuotaWarnPct   = 40
+)
+
 func statusCost(
 	usage state.UsageTotals,
 	quota state.QuotaSnapshot,
@@ -227,9 +234,9 @@ func statusCost(
 	}
 
 	switch {
-	case quota.RemainingPct <= 0:
+	case quota.RemainingPct < statusQuotaDangerPct:
 		col = sheet.Failure
-	case quota.RemainingPct < 20:
+	case quota.RemainingPct < statusQuotaWarnPct:
 		col = sheet.Warning
 	}
 	pct := fmt.Sprintf("%d%%", quota.RemainingPct)

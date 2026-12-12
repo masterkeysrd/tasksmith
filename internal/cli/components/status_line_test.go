@@ -1,6 +1,7 @@
 package components
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
+	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
 func TestDefaultStatusLine(t *testing.T) {
@@ -209,6 +211,43 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 		_, picker, found := strings.Cut(text, pickerTitle)
 		return found && strings.Contains(picker, routine) && strings.Contains(picker, security)
 	})
+}
+
+func TestStatusLineQuotaToneBands(t *testing.T) {
+	th, err := theme.Find("dark")
+	if err != nil {
+		t.Fatalf("Find(dark): %v", err)
+	}
+
+	scheme, err := theme.ResolveFor(th, theme.ClientCLI)
+	if err != nil {
+		t.Fatalf("ResolveFor(dark, cli): %v", err)
+	}
+	sheet := NewStatusLineStyles(scheme)
+
+	cases := []struct {
+		remaining int
+		want      color.Color
+	}{
+		{remaining: 100, want: scheme.Color.Text.Secondary},
+		{remaining: 40, want: scheme.Color.Text.Secondary},
+		{remaining: 39, want: scheme.Color.Text.Warning},
+		{remaining: 20, want: scheme.Color.Text.Warning},
+		{remaining: 19, want: scheme.Color.Text.Error},
+		{remaining: 0, want: scheme.Color.Text.Error},
+	}
+	for _, tc := range cases {
+		field := statusCost(
+			state.UsageTotals{Calls: 1},
+			state.QuotaSnapshot{Known: true, RemainingPct: tc.remaining},
+			true,
+			time.Now(),
+			sheet,
+		)
+		if got := field.tone.ForegroundOpt().Value(); got != tc.want {
+			t.Fatalf("remaining %d%% tone = %v, want %v", tc.remaining, got, tc.want)
+		}
+	}
 }
 
 func TestStatusLineQuota(t *testing.T) {
