@@ -24,8 +24,9 @@ The provider requires `metadata.name: codex`, `spec.type: codex`, and `spec.auth
 
 | Preset model | Aliases | Context | Output |
 | :--- | :--- | ---: | ---: |
+| `gpt-6.3-astra` | `@flagship`, `codex-astra-6.3` | 1,050,000 | 128,000 |
 | `gpt-6.2-sol` | `@default`, `@balanced` | 1,050,000 | 128,000 |
-| `gpt-6.2-astra` | `@smart`, `@flagship` | 1,050,000 | 128,000 |
+| `gpt-6.2-astra` | `@smart` | 1,050,000 | 128,000 |
 | `gpt-6-luna` | `@fast` | 1,050,000 | 128,000 |
 | `gpt-6.1-terra` | | 1,050,000 | 128,000 |
 

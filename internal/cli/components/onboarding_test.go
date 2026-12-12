@@ -93,7 +93,7 @@ func TestOnboardingShowsChatGPTBrowserSignIn(t *testing.T) {
 		"OpenAI",
 		"Google GenAI",
 		"sign in with ChatGPT",
-		"gpt-6.2-sol, gpt-6.2-astra",
+		"gpt-6.2-sol, gpt-6.3-astra",
 		"neon, hydrogen, carbon, argon",
 	} {
 		if !strings.Contains(picker, description) {

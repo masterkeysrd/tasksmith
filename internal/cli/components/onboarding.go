@@ -331,7 +331,7 @@ var ProviderPickStep = kx.FC("ProviderPickStep", func(props ProviderPickStepProp
 		desc string
 	}{
 		{"anthropic", "claude-sonnet-5-5, opus-5-5, haiku-5-5"},
-		{"openai", "gpt-6.2-sol, gpt-6.2-astra"},
+		{"openai", "gpt-6.2-sol, gpt-6.3-astra"},
 		{"codex", "sign in with ChatGPT"},
 		{"claudecode", "sign in with Claude on the daemon host"},
 		{"github-copilot", "sign in with GitHub on the daemon host"},

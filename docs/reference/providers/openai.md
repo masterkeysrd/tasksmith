@@ -8,14 +8,14 @@ The **OpenAI** provider connects TaskSmith to OpenAI's frontier reasoning and co
 
 TaskSmith's OpenAI provider integrates with both the traditional **Chat Completions API** (`/v1/chat/completions`) and the stateful **Responses API** (`/v1/responses`). It covers all three cognitive workload roles:
 
-- **Completion (`completion` — System 2)**: Multi-turn conversational reasoning, code generation, and function/tool execution. The preset includes `gpt-6.2-astra` and `gpt-6.2-sol` with their Loom model profiles.
+- **Completion (`completion` — System 2)**: Multi-turn conversational reasoning, code generation, and function/tool execution. The preset includes `gpt-6.3-astra`, `gpt-6.2-astra`, and `gpt-6.2-sol` with their Loom model profiles.
 - **Decision (`decision` — System 1)**: Calibrated probabilistic classification and routing, either via native decision models or via the gateway's automatic structured-output completion fallback adapter.
 - **Embedding (`embedding` — System 3)**: High-throughput dense vector embedding generation using `text-embedding-3-small` and `text-embedding-3-large`.
 
 | Preset alias | Model |
 | :--- | :--- |
 | `@default`, `@balanced`, `@smart` | `gpt-6.2-sol` |
-| `@flagship` | `gpt-6.2-astra` |
+| `@flagship` | `gpt-6.3-astra` |
 | `@fast` | `gpt-6-luna` |
 
 In addition to official OpenAI endpoints, this provider can connect to OpenAI-compatible inference servers, including **Azure OpenAI**, **vLLM**, **LiteLLM**, **OpenRouter**, **Together AI**, **Groq**, and self-hosted model gateways.

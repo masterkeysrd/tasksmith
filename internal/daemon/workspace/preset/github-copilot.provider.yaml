@@ -87,3 +87,15 @@ spec:
         modalities:
           input: [text, image, pdf]
           output: [text]
+    - id: gpt-6.3-astra
+      name: gpt-6.3-astra
+      label: GPT-6.3 Astra
+      limits:
+        context: 1050000
+        output: 128000
+      capabilities:
+        tools: true
+        attachment: true
+        modalities:
+          input: [text, image, pdf]
+          output: [text]

@@ -8,7 +8,7 @@ For Claude Code and GitHub Copilot, set `metadata.name` and `spec.type` to the s
 
 For ChatGPT plan inference, use `metadata.name: codex`, `spec.type: codex`, and `spec.auth.type: oauth2`. The driver manages the endpoint and credentials. Setup copies the preset models and aliases into the manifest. To browse models available to the signed-in account, use **Manage models** in `/providers`.
 
-OpenAI and Codex map `@fast` to `gpt-6-luna`, `@balanced` to `gpt-6.2-sol`, and `@flagship` to `gpt-6.2-astra`. OpenAI maps `@smart` to Sol, and Codex maps it to Astra. Google GenAI maps `@balanced` to `gemini-4-neon` and `@fast` to `gemini-4-hydrogen`.
+OpenAI and Codex map `@fast` to `gpt-6-luna`, `@balanced` to `gpt-6.2-sol`, and `@flagship` to `gpt-6.3-astra`. OpenAI maps `@smart` to Sol, and Codex maps it to `gpt-6.2-astra`. Google GenAI maps `@balanced` to `gemini-4-neon` and `@fast` to `gemini-4-hydrogen`.
 
 The three presets declare model names, limits, and aliases. Loom supplies model capabilities and API pricing at runtime. Codex uses ChatGPT plan billing.
 

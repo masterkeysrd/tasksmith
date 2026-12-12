@@ -27,6 +27,7 @@ These values come from Loom's GitHub Copilot catalog. In TaskSmith, nonzero mani
 | `claude-fable-5.2` (`@flagship`) | 1,000,000 | 128,000 |
 | `mai-code-2-flash` (`mai-flash`) | 1,050,000 | 128,000 |
 | `mai-code-2` (`mai`) | 1,050,000 | 128,000 |
+| `gpt-6.3-astra` | 1,050,000 | 128,000 |
 
 ## Runtime and credentials
 

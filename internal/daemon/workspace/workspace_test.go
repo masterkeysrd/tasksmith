@@ -2708,13 +2708,13 @@ func TestUpdatedProviderPresetModels(t *testing.T) {
 		{"openai", "gpt-6.2-sol", map[string]string{
 			"balanced": "gpt-6.2-sol",
 			"smart":    "gpt-6.2-sol",
-			"flagship": "gpt-6.2-astra",
+			"flagship": "gpt-6.3-astra",
 		}, "gpt-6-luna",
 		},
 		{"codex", "gpt-6.2-sol", map[string]string{
 			"balanced": "gpt-6.2-sol",
 			"smart":    "gpt-6.2-astra",
-			"flagship": "gpt-6.2-astra",
+			"flagship": "gpt-6.3-astra",
 		}, "gpt-6-luna",
 		},
 		{"google-genai", "gemini-4-neon", map[string]string{
@@ -2788,7 +2788,7 @@ func TestSubscriptionProviderPresets(t *testing.T) {
 			{"claude-sonnet-5.5", 200000, 32000},
 			{"claude-opus-5.5", 200000, 32000},
 			{"claude-fable-5.2", 200000, 32000},
-		}, []string{"mai-code-2-flash", "mai-code-2"}},
+		}, []string{"mai-code-2-flash", "mai-code-2", "gpt-6.3-astra"}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			p := workspace.FindProviderPreset(tc.provider)
