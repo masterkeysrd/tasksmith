@@ -17,7 +17,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	github.com/microsoft/copilot-sdk/go/v2 v2.0.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/ollama/ollama v0.40.19
+	github.com/ollama/ollama v0.40.21
 	github.com/openai/openai-go/v3 v3.108.0
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark v1.8.7
