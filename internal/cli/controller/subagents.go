@@ -273,7 +273,7 @@ func (s *Controller) NewSubagentConversation(sessionID string) *SubagentConversa
 	state.acc.hooks.onTranscript = func(items ...uistate.TranscriptItem) {
 		for _, item := range items {
 			if msg, ok := item.Data.(uistate.Message); ok {
-				state.history = append(state.history, msg)
+				state.history = append(state.history, uistate.CompactMessage(msg))
 			}
 		}
 	}

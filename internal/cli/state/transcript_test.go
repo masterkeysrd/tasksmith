@@ -1,8 +1,11 @@
 package state
 
 import (
+	"encoding/json"
+	"fmt"
 	"github.com/masterkeysrd/kite/extras/kites"
 	"reflect"
+	"strings"
 	"testing"
 
 	kx "github.com/masterkeysrd/kite/extras/kitex"
@@ -573,5 +576,229 @@ func TestUseTranscript(t *testing.T) {
 
 	if renderedEpoch != 1 {
 		t.Fatalf("expected renderedEpoch to update to 1, got %d", renderedEpoch)
+	}
+}
+
+func TestTranscriptAppendCompactsFinalizedToolPayloads(t *testing.T) {
+	huge := strings.Repeat("x", 3*MaxRetainedToolText)
+
+	structured, err := json.Marshal(map[string]any{
+		"path":        "internal/app.go",
+		"content":     huge,
+		"entries":     []map[string]string{{"name": "a"}, {"name": "b"}, {"name": "c"}},
+		"total_lines": int64(9007199254740993),
+		"truncated":   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	thought := &ThoughtPart{
+		Text:      "reasoning",
+		Signature: "opaque-signature",
+	}
+	tool := &ToolPart{
+		ID: "call-1",
+		Call: &api.ToolCall{
+			ID:   "call-1",
+			Name: "write",
+			Args: map[string]any{
+				"path":    "internal/app.go",
+				"content": huge,
+				"nested":  []any{huge, float64(3)},
+			},
+		},
+		Response: &api.Message{
+			ID:                "resp-1",
+			Role:              api.RoleTool,
+			Content:           []api.Block{{Type: api.BlockText, Text: huge}},
+			StructuredContent: structured,
+		},
+		Status: ToolSucceeded,
+	}
+	msg := Message{
+		ID:   "m-1",
+		Role: api.RoleAssistant,
+		Parts: []MessagePart{
+			{ID: "m-1:0", Type: PartThought, Thought: thought},
+			{ID: "m-1:1", Type: PartTool, Tool: tool},
+		},
+	}
+
+	transcript := NewTranscript()
+	transcript.Update(func(s *TranscriptState) {
+		s.Append(HeaderData{}, TranscriptItem{ID: msg.ID, Kind: TranscriptKindMessage, Data: msg})
+	})
+
+	got, ok := transcript.Get().Items[0].Data.(Message)
+	if !ok {
+		t.Fatalf("item data = %T, want Message", transcript.Get().Items[0].Data)
+	}
+
+	if sig := got.Parts[0].Thought.Signature; sig != "" || got.Parts[0].Thought.Text != "reasoning" {
+		t.Fatalf("thought = %+v, want text kept and signature dropped", got.Parts[0].Thought)
+	}
+
+	compactTool := got.Parts[1].Tool
+	maxLen := MaxRetainedToolText + len("…")
+
+	if content, _ := compactTool.Call.Args["content"].(string); len(content) > maxLen {
+		t.Fatalf("call content kept %d bytes, want at most %d", len(content), maxLen)
+	}
+
+	if nested, _ := compactTool.Call.Args["nested"].([]any); len(nested) != 2 || len(nested[0].(string)) > maxLen {
+		t.Fatalf("nested args not compacted: %v", len(nested))
+	}
+
+	if text := compactTool.Response.Content[0].Text; len(text) > maxLen {
+		t.Fatalf("response text kept %d bytes, want at most %d", len(text), maxLen)
+	}
+
+	type compactedOutput struct {
+		Path       string              `json:"path"`
+		Content    string              `json:"content"`
+		Entries    []map[string]string `json:"entries"`
+		TotalLines int64               `json:"total_lines"`
+		Truncated  bool                `json:"truncated"`
+	}
+
+	output := compactTool.Output[compactedOutput]()
+
+	if output.Path != "internal/app.go" ||
+		len(output.Entries) != 3 ||
+		output.TotalLines != 9007199254740993 ||
+		!output.Truncated ||
+		len(output.Content) > maxLen {
+		t.Fatalf("structured output summary changed: path=%q entries=%d total=%d truncated=%v content=%d",
+			output.Path, len(output.Entries), output.TotalLines, output.Truncated, len(output.Content))
+	}
+
+	if compactTool.Call.Args["path"] != "internal/app.go" || compactTool.Status != ToolSucceeded {
+		t.Fatalf("short tool fields changed: %+v", compactTool)
+	}
+
+	if thought.Signature != "opaque-signature" ||
+		tool.Call.Args["content"] != huge ||
+		tool.Response.Content[0].Text != huge ||
+		len(tool.Response.StructuredContent) != len(structured) {
+		t.Fatal("compaction mutated the caller's message")
+	}
+}
+
+func TestTranscriptAppendDropsCompactedSummary(t *testing.T) {
+	transcript := NewTranscript()
+	transcript.Update(func(s *TranscriptState) {
+		s.Append(HeaderData{}, TranscriptItem{
+			ID:   "tl-compacted",
+			Kind: TranscriptKindTimeline,
+			Data: api.TimelineEntry{
+				ID:   "tl-compacted",
+				Kind: api.TimelineKindCompacted,
+				Compacted: &api.CompactedRecord{
+					Summary:      strings.Repeat("summary ", 1000),
+					BeforeTokens: 1000,
+					AfterTokens:  100,
+				},
+			},
+		})
+	})
+
+	entry, ok := transcript.Get().Items[0].Data.(api.TimelineEntry)
+	if !ok {
+		t.Fatalf("item data = %T, want api.TimelineEntry", transcript.Get().Items[0].Data)
+	}
+
+	if entry.Compacted.Summary != "" || entry.Compacted.BeforeTokens != 1000 || entry.Compacted.AfterTokens != 100 {
+		t.Fatalf("compacted record = %+v, want summary dropped and token counts kept", entry.Compacted)
+	}
+}
+
+func TestTranscriptTrimsItemsBeyondRetainedWindow(t *testing.T) {
+	appendNotices := func(transcript *kites.Store[TranscriptState], from, to int) {
+		transcript.Update(func(s *TranscriptState) {
+			items := make([]TranscriptItem, 0, to-from)
+			for i := from; i < to; i++ {
+				items = append(items, TranscriptItem{
+					ID:   fmt.Sprintf("n-%d", i),
+					Kind: TranscriptKindNotice,
+					Data: NoticeData{Text: fmt.Sprintf("notice %d", i)},
+				})
+			}
+			s.Append(HeaderData{}, items...)
+		})
+	}
+
+	assertWindow := func(t *testing.T, state TranscriptState, total int) {
+		t.Helper()
+
+		if len(state.Items) != total+1 {
+			t.Fatalf("len(Items) = %d, want %d (slice must never shrink)", len(state.Items), total+1)
+		}
+
+		if state.Items[0].Kind != TranscriptKindHeader {
+			t.Fatalf("header was trimmed: %+v", state.Items[0])
+		}
+
+		boundary := len(state.Items) - MaxRetainedTranscriptItems
+		if state.TrimmedThrough != boundary || state.TrimmedCount != boundary-1 {
+			t.Fatalf("TrimmedThrough=%d TrimmedCount=%d, want %d and %d",
+				state.TrimmedThrough, state.TrimmedCount, boundary, boundary-1)
+		}
+
+		markers := 0
+
+		for i, item := range state.Items[1:boundary] {
+			if item.Kind != TranscriptKindTrimmed || item.ID != fmt.Sprintf("n-%d", i) {
+				t.Fatalf("item %d = %+v, want trimmed placeholder keeping its ID", i+1, item)
+			}
+
+			if data, ok := item.Data.(TrimmedData); ok {
+				markers++
+
+				if i+1 != boundary-1 || data.Count != boundary-1 {
+					t.Fatalf("marker at %d with count %d, want at %d with count %d",
+						i+1, data.Count, boundary-1, boundary-1)
+				}
+			}
+		}
+
+		if markers != 1 {
+			t.Fatalf("trimmed markers = %d, want 1", markers)
+		}
+
+		for _, item := range state.Items[boundary:] {
+			if item.Kind != TranscriptKindNotice {
+				t.Fatalf("retained item trimmed: %+v", item)
+			}
+		}
+	}
+
+	transcript := NewTranscript()
+	transcript.Update(kites.Bind((*TranscriptState).Freeze, HeaderData{}))
+
+	limit := MaxRetainedTranscriptItems + transcriptTrimBatch
+	appendNotices(transcript, 0, limit-1)
+
+	if got := transcript.Get(); got.TrimmedThrough != 0 || got.TrimmedCount != 0 {
+		t.Fatalf("trimmed before exceeding the batch threshold: %+v", got.TrimmedCount)
+	}
+
+	appendNotices(transcript, limit-1, limit)
+	assertWindow(t, transcript.Get(), limit)
+
+	appendNotices(transcript, limit, 2*limit)
+	assertWindow(t, transcript.Get(), 2*limit)
+
+	appendNotices(transcript, 0, 1)
+
+	if got := len(transcript.Get().Items); got != 2*limit+1 {
+		t.Fatalf("re-appending a trimmed item ID changed the transcript length to %d", got)
+	}
+
+	transcript.Update(kites.Bind((*TranscriptState).ResetForSessionSwitch, HeaderData{}))
+
+	if got := transcript.Get(); got.TrimmedThrough != 0 || got.TrimmedCount != 0 || len(got.Items) != 1 {
+		t.Fatalf("session switch kept trimming state: through=%d count=%d items=%d",
+			got.TrimmedThrough, got.TrimmedCount, len(got.Items))
 	}
 }

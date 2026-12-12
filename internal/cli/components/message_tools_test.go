@@ -1,6 +1,7 @@
 package components
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -324,5 +325,146 @@ func TestToolCardReadsToolPartPermissionReview(t *testing.T) {
 
 	if strings.Contains(out, "Reviewer:") {
 		t.Fatalf("plan tool must not render separate Reviewer subline:\n%s", out)
+	}
+}
+
+func TestToolCardsRenderTheSameAfterTranscriptCompaction(t *testing.T) {
+	huge := strings.Repeat("line of output\n", 2*state.MaxRetainedToolText)
+
+	structured := func(t *testing.T, v any) json.RawMessage {
+		t.Helper()
+
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return data
+	}
+
+	matches := make([]map[string]any, 400)
+	for i := range matches {
+		matches[i] = map[string]any{"path": "internal/app.go", "line": i + 1, "text": huge[:200]}
+	}
+
+	for _, tc := range []struct {
+		name string
+		tool state.ToolPart
+	}{
+		{
+			name: "view",
+			tool: state.ToolPart{
+				ID:     "view-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "view-1",
+					Name: "view",
+					Args: map[string]any{"path": "internal/app.go"},
+				},
+				Response: &api.Message{
+					ID:      "view-r",
+					Role:    api.RoleTool,
+					Content: []api.Block{{Type: api.BlockText, Text: huge}},
+					StructuredContent: structured(t, map[string]any{
+						"path":        "internal/app.go",
+						"content":     huge,
+						"start_line":  1,
+						"end_line":    2000,
+						"total_lines": 9000,
+					}),
+				},
+			},
+		},
+		{
+			name: "bash failure",
+			tool: state.ToolPart{
+				ID:     "bash-1",
+				Status: state.ToolFailed,
+				Call: &api.ToolCall{
+					ID:   "bash-1",
+					Name: "bash",
+					Args: map[string]any{"description": "Run tests", "command": "go test ./... " + huge},
+				},
+				Response: &api.Message{
+					ID:      "bash-r",
+					Role:    api.RoleTool,
+					IsError: true,
+					Content: []api.Block{{Type: api.BlockText, Text: "FAIL: TestThing\n" + huge}},
+					StructuredContent: structured(t, map[string]any{
+						"output":      huge,
+						"exit_code":   1,
+						"duration_ms": 1234,
+					}),
+				},
+			},
+		},
+		{
+			name: "grep",
+			tool: state.ToolPart{
+				ID:     "grep-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "grep-1",
+					Name: "grep",
+					Args: map[string]any{"pattern": "func ", "path": "internal"},
+				},
+				Response: &api.Message{
+					ID:   "grep-r",
+					Role: api.RoleTool,
+					StructuredContent: structured(t, map[string]any{
+						"pattern":   "func ",
+						"matches":   matches,
+						"truncated": true,
+					}),
+				},
+			},
+		},
+		{
+			name: "write",
+			tool: state.ToolPart{
+				ID:     "write-1",
+				Status: state.ToolSucceeded,
+				Call: &api.ToolCall{
+					ID:   "write-1",
+					Name: "write",
+					Args: map[string]any{"path": "internal/app.go", "content": huge},
+				},
+				Response: &api.Message{
+					ID:   "write-r",
+					Role: api.RoleTool,
+					StructuredContent: structured(t, map[string]any{
+						"path":      "internal/app.go",
+						"additions": 120,
+						"deletions": 4,
+					}),
+				},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := testStore(t)
+
+			original := state.Message{
+				ID:    "m-1",
+				Role:  api.RoleAssistant,
+				Parts: []state.MessagePart{{ID: "m-1:0", Type: state.PartTool, Tool: &tc.tool}},
+			}
+			compacted := state.CompactMessage(original)
+
+			render := func(msg state.Message) string {
+				return testutils.Render(t, controller.Provider(st, Message.Props(MessageProps{Message: msg})), 120, 24)
+			}
+
+			want := render(original)
+			got := render(compacted)
+
+			if want == "" {
+				t.Fatal("original card rendered empty")
+			}
+
+			if got != want {
+				t.Fatalf("compacted card differs from original\nwant:\n%s\ngot:\n%s", want, got)
+			}
+		})
 	}
 }

@@ -108,6 +108,33 @@ func TestTranscriptFreezesMascotInReadyPose(t *testing.T) {
 	}
 }
 
+func TestTranscriptRendersOneNoticeForTrimmedItems(t *testing.T) {
+	st := testStore(t)
+	st.FreezeTranscript()
+
+	st.Transcript.Update(kites.Bind((*state.TranscriptState).ResetItems, []state.TranscriptItem{
+		{ID: "header", Kind: state.TranscriptKindHeader, Data: state.HeaderData{Version: "1.0.0"}},
+		{ID: "old-1", Kind: state.TranscriptKindTrimmed},
+		{ID: "old-2", Kind: state.TranscriptKindTrimmed, Data: state.TrimmedData{Count: 2}},
+		{ID: "new-1", Kind: state.TranscriptKindNotice, Data: state.NoticeData{Text: "latest notice"}},
+	}))
+
+	b := mock.New(100, 24)
+	inst := mountTranscript(t, controller.Provider(st, Transcript()), b)
+	inst.Frame()
+
+	got := testutils.ScrollbackText(b)
+	notice := "2 earlier transcript items not shown to limit memory use"
+
+	if strings.Count(got, notice) != 1 || !strings.Contains(got, "latest notice") {
+		t.Fatalf("want one trimmed notice followed by retained items, got:\n%s", got)
+	}
+
+	if strings.Index(got, notice) > strings.Index(got, "latest notice") {
+		t.Fatalf("trimmed notice printed after retained items:\n%s", got)
+	}
+}
+
 func TestTranscriptPlaceholderKinds(t *testing.T) {
 	st := testStore(t)
 

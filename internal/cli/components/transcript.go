@@ -149,11 +149,29 @@ func renderTranscriptItem(item state.TranscriptItem, _ int) kx.Node {
 		if d, ok := item.Data.(state.ContextUsageData); ok {
 			return ContextUsage.Props(d)
 		}
+	case state.TranscriptKindTrimmed:
+		if d, ok := item.Data.(state.TrimmedData); ok {
+			return Notice.Props(state.NoticeData{Text: trimmedTranscriptNotice(d.Count)})
+		}
 	default:
 		return nil
 	}
 
 	return nil
+}
+
+func trimmedTranscriptNotice(count int) string {
+	noun := "items"
+	if count == 1 {
+		noun = "item"
+	}
+
+	return fmt.Sprintf(
+		"%d earlier transcript %s not shown to limit memory use (showing the latest %d)",
+		count,
+		noun,
+		state.MaxRetainedTranscriptItems,
+	)
 }
 
 var transcriptResizeDebounce = 150 * time.Millisecond
