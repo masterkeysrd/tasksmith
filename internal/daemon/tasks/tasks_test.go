@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -851,5 +852,48 @@ func TestTailAvoidsTruncatedLeadingLineAndSplitUTF8(t *testing.T) {
 
 	if !strings.HasPrefix(utf8Tail, "✓") {
 		t.Fatalf("Tail split UTF-8 rune at seek boundary: prefix bytes=%x", utf8Tail[:min(len(utf8Tail), 8)])
+	}
+}
+
+func TestTaskWriteRollingBufferWrapAndZeroSteadyStateAllocs(t *testing.T) {
+	task := &Task{ID: "ring-test"}
+
+	var expected bytes.Buffer
+
+	// Write varied chunk sizes crossing the 64 KiB boundary multiple times.
+	chunk := make([]byte, 4096)
+	for i := range 40 {
+		for j := range chunk {
+			chunk[j] = byte('a' + (i+j)%26)
+		}
+
+		if _, err := task.Write(chunk); err != nil {
+			t.Fatalf("Write(%d): %v", i, err)
+		}
+
+		expected.Write(chunk)
+	}
+
+	wantTail := expected.Bytes()[expected.Len()-MaxLogMemBytes:]
+	if got := task.buf.String(); got != string(wantTail) {
+		t.Fatalf("rolling buffer mismatch after wrap: len=%d want=%d", len(got), len(wantTail))
+	}
+
+	// Verify WriteTo preserves exact chronological order across the wrap boundary.
+	var written bytes.Buffer
+	if n, err := task.buf.WriteTo(&written); err != nil || n != MaxLogMemBytes {
+		t.Fatalf("WriteTo: n=%d err=%v", n, err)
+	}
+
+	if !bytes.Equal(written.Bytes(), wantTail) {
+		t.Fatal("WriteTo bytes mismatch after wrap")
+	}
+
+	// Steady-state writes without subscribers must perform zero heap allocations.
+	allocs := testing.AllocsPerRun(50, func() {
+		_, _ = task.Write(chunk)
+	})
+	if allocs != 0 {
+		t.Fatalf("steady-state Task.Write allocs = %.1f, want 0", allocs)
 	}
 }

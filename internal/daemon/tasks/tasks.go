@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/masterkeysrd/tasksmith/api"
+	"github.com/masterkeysrd/tasksmith/internal/core/buffer"
 	"github.com/masterkeysrd/tasksmith/internal/core/errs"
 	"github.com/masterkeysrd/tasksmith/internal/core/memdb"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
@@ -61,7 +62,7 @@ type Task struct {
 	logFile      *os.File
 	writtenBytes int64
 	logTruncated bool
-	buf          bytes.Buffer
+	buf          buffer.Ring
 	stdinR       *os.File
 	stdinW       *os.File
 	cancel       context.CancelFunc
@@ -361,6 +362,10 @@ func (t *Task) Write(p []byte) (n int, err error) {
 		return 0, nil
 	}
 
+	if t.buf.Cap() == 0 {
+		t.buf = buffer.NewRing(MaxLogMemBytes)
+	}
+
 	// Spill to disk before the rolling buffer evicts bytes so a foreground
 	// command that later transitions to background never loses its prefix.
 	if t.logFile == nil && t.RegisterOnBackground && t.outputsDir != "" && t.buf.Len()+len(p) > MaxLogMemBytes {
@@ -368,21 +373,7 @@ func (t *Task) Write(p []byte) (n int, err error) {
 	}
 
 	// 1. In-memory rolling buffer capped at MaxLogMemBytes (64 KB)
-	if len(p) >= MaxLogMemBytes {
-		t.buf.Reset()
-		t.buf.Write(p[len(p)-MaxLogMemBytes:])
-	} else {
-		t.buf.Write(p)
-
-		if t.buf.Len() > MaxLogMemBytes {
-			overflow := t.buf.Len() - MaxLogMemBytes
-			b := t.buf.Bytes()[overflow:]
-			trimmed := make([]byte, len(b))
-			copy(trimmed, b)
-			t.buf.Reset()
-			t.buf.Write(trimmed)
-		}
-	}
+	_, _ = t.buf.Write(p)
 
 	// 2. Disk logging capped at MaxLogDiskBytes (16 MB)
 	if t.logFile != nil {
@@ -406,12 +397,14 @@ func (t *Task) Write(p []byte) (n int, err error) {
 		}
 	}
 
-	chunk := string(p)
+	if len(t.subscribers) > 0 {
+		chunk := string(p)
 
-	for ch := range t.subscribers {
-		select {
-		case ch <- chunk:
-		default:
+		for ch := range t.subscribers {
+			select {
+			case ch <- chunk:
+			default:
+			}
 		}
 	}
 
@@ -434,7 +427,7 @@ func (t *Task) openLogLocked() error {
 		return fmt.Errorf("tasks: open log file: %w", err)
 	}
 
-	n, err := f.Write(t.buf.Bytes())
+	n, err := t.buf.WriteTo(f)
 	if err != nil {
 		_ = f.Close()
 		return fmt.Errorf("tasks: seed task log: %w", err)
@@ -442,7 +435,7 @@ func (t *Task) openLogLocked() error {
 
 	t.logPath = path
 	t.logFile = f
-	t.writtenBytes = int64(n)
+	t.writtenBytes = n
 
 	return nil
 }

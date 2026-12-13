@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/masterkeysrd/tasksmith/internal/core/buffer"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
@@ -307,8 +308,9 @@ func (s *spiller) NewWriter(ctx context.Context) SpillWriter {
 	}
 
 	return &spillWriter{
-		ctx: ctx,
-		s:   s,
+		ctx:     ctx,
+		s:       s,
+		tailBuf: buffer.NewRing(s.maxBytes),
 	}
 }
 
@@ -327,7 +329,7 @@ type spillWriter struct {
 	writtenDisk  int
 	headBuf      bytes.Buffer
 	headLinesCnt int
-	tailBuf      []byte
+	tailBuf      buffer.Ring
 	closed       bool
 }
 
@@ -360,12 +362,7 @@ func (w *spillWriter) feedHeadLocked(p []byte) {
 }
 
 func (w *spillWriter) appendTailLocked(p []byte) {
-	w.tailBuf = append(w.tailBuf, p...)
-	if len(w.tailBuf) > w.s.maxBytes {
-		discard := len(w.tailBuf) - w.s.maxBytes
-		copy(w.tailBuf, w.tailBuf[discard:])
-		w.tailBuf = w.tailBuf[:w.s.maxBytes]
-	}
+	_, _ = w.tailBuf.Write(p)
 }
 
 func (w *spillWriter) Write(p []byte) (int, error) {
@@ -614,8 +611,10 @@ func (w *spillWriter) String() string {
 
 	totalLines := w.calcLinesLocked()
 
+	tailRaw := w.tailBuf.Bytes()
+
 	headStr, headOk := extractHeadLines(w.headBuf.Bytes(), w.s.headLines)
-	tailStr, tailOk := extractTailLines(w.tailBuf, w.s.tailLines, w.totalBytes)
+	tailStr, tailOk := extractTailLines(tailRaw, w.s.tailLines, w.totalBytes)
 
 	if headOk && tailOk && totalLines > w.s.headLines+w.s.tailLines && len(headStr)+len(tailStr) <= w.s.maxBytes {
 		omittedLines := totalLines - w.s.headLines - w.s.tailLines
@@ -639,7 +638,7 @@ func (w *spillWriter) String() string {
 
 	half := w.s.maxBytes / 2
 	headBytes := truncateUTF8Start(w.headBuf.String(), half)
-	tailBytes := truncateUTF8End(string(w.tailBuf), half)
+	tailBytes := truncateUTF8End(string(tailRaw), half)
 	omittedBytes := w.totalBytes - len(headBytes) - len(tailBytes)
 
 	var notice string
