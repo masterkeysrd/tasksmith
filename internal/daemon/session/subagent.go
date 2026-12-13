@@ -19,6 +19,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 	"github.com/masterkeysrd/warp"
@@ -688,9 +689,23 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
 		}
 
-		var output string
+		var (
+			output string
+			asst   *message.Assistant
+			err    error
+		)
 
-		asst, err := child.Timeline.LastAssistantMessage(ctx)
+		if child.Timeline != nil {
+			asst, err = child.Timeline.LastAssistantMessage(ctx)
+		} else if s.db != nil {
+			tl, tlErr := timeline.New(ctx, s.db, child.ID)
+			if tlErr != nil {
+				return api.ManageAgentsOutput{}, tlErr
+			}
+
+			asst, err = tl.LastAssistantMessage(ctx)
+		}
+
 		if err != nil {
 			return api.ManageAgentsOutput{}, err
 		}
@@ -702,6 +717,10 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		child.Lock()
 		st := string(child.Status)
 		child.Unlock()
+
+		if st == "" {
+			st = string(api.StatusIdle)
+		}
 
 		return api.ManageAgentsOutput{
 			SessionID: child.ID,
@@ -722,6 +741,19 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		child, ok := s.Child(sessionID)
 		if !ok {
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
+		}
+
+		if !child.IsHydrated() {
+			if s.hydrateChild == nil {
+				return api.ManageAgentsOutput{}, ErrSessionNotFound
+			}
+
+			live, err := s.hydrateChild(ctx, child.ID)
+			if err != nil {
+				return api.ManageAgentsOutput{}, err
+			}
+
+			child = live
 		}
 
 		if err := child.sendWithUserIntent(
@@ -753,6 +785,17 @@ func (s *Session) ManageSubagents(ctx context.Context, in api.ManageAgentsInput)
 		child, ok := s.Child(sessionID)
 		if !ok {
 			return api.ManageAgentsOutput{}, ErrSessionNotFound
+		}
+
+		if !child.IsHydrated() {
+			return api.ManageAgentsOutput{
+				SessionID: child.ID,
+				Agent:     child.Config.Agent,
+				Title:     child.Title,
+				Status:    string(api.StatusIdle),
+				WorkDir:   child.WorkDir,
+				Message:   fmt.Sprintf("Canceled subagent %s", child.ID),
+			}, nil
 		}
 
 		if err := child.Cancel(ctx); err != nil {

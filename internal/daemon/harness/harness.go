@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/masterkeysrd/loom/checkpoint"
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/message"
@@ -187,7 +188,7 @@ type harness struct {
 	graph        *graph.Graph[State]
 	options      *atomic.Pointer[NodeOptions]
 	queue        Queue
-	checkpointer graph.Checkpointer
+	checkpointer checkpoint.Checkpointer
 }
 
 var _ Harness = (*harness)(nil)
@@ -283,7 +284,7 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 
 		runCtx := scope.With(ctx, scope.Scope{SessionID: h.id})
 
-		stream, err := h.graph.Stream(runCtx, update, &graph.Location{ThreadID: h.id})
+		stream, err := h.graph.Stream(runCtx, update, &checkpoint.Location{ThreadID: h.id})
 		if err != nil {
 			yield(nil, err)
 			return
@@ -293,22 +294,63 @@ func (h *harness) Stream(ctx context.Context, input Input) iter.Seq2[any, error]
 	}
 }
 
-func DeleteCheckpoints(ctx context.Context, tx *sql.Tx, threadID string) error {
-	var exists bool
-
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'checkpoints')`).
-		Scan(&exists)
-	if err != nil || !exists {
-		return err
+// DeleteCheckpoints removes all persisted graph checkpoints, writes, and blobs
+// belonging to threadID via the loom SQLite checkpointer.
+func DeleteCheckpoints(ctx context.Context, db *sql.DB, threadID string) error {
+	if db == nil {
+		return nil
 	}
 
-	for _, table := range []string{"checkpoint_writes", "checkpoint_blobs", "checkpoints"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE thread_id = ?", threadID); err != nil {
-			return fmt.Errorf("delete %s for %q: %w", table, threadID, err)
+	cp, err := sqlite.NewCheckpointer(db)
+	if err != nil {
+		return fmt.Errorf("harness: open checkpointer for delete %q: %w", threadID, err)
+	}
+
+	return cp.DeleteThread(ctx, threadID)
+}
+
+// InterruptedThreads inspects the latest checkpoint metadata for each ID in
+// threadIDs via [checkpoint.Checkpointer.LoadMetadata] and returns the subset
+// whose graph is still paused with pending next nodes (for example, waiting on
+// a permission, question, or plan review). No channel blobs are loaded.
+func InterruptedThreads(ctx context.Context, db *sql.DB, threadIDs []string) (map[string]bool, error) {
+	if db == nil || len(threadIDs) == 0 {
+		return nil, nil
+	}
+
+	cp, err := sqlite.NewCheckpointer(db)
+	if err != nil {
+		return nil, fmt.Errorf("harness: open checkpointer for metadata: %w", err)
+	}
+
+	var interrupted map[string]bool
+
+	for _, id := range threadIDs {
+		info, err := cp.LoadMetadata(ctx, checkpoint.Location{ThreadID: id})
+		if err != nil {
+			return nil, fmt.Errorf("harness: load metadata for %q: %w", id, err)
+		}
+
+		if info != nil && hasPendingNext(info.Next) {
+			if interrupted == nil {
+				interrupted = make(map[string]bool)
+			}
+
+			interrupted[id] = true
 		}
 	}
 
-	return nil
+	return interrupted, nil
+}
+
+func hasPendingNext(next []string) bool {
+	for _, n := range next {
+		if n != graph.END {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (h *harness) prepareInput(
@@ -601,8 +643,8 @@ func (h *harness) loadSnapshot(ctx context.Context) (graph.Snapshot[State], erro
 		return graph.Snapshot[State]{}, err
 	}
 
-	snap, err := h.graph.Load(ctx, graph.Location{ThreadID: h.id})
-	if errors.Is(err, graph.ErrCheckpointNotFound) {
+	snap, err := h.graph.Load(ctx, checkpoint.Location{ThreadID: h.id})
+	if errors.Is(err, checkpoint.ErrNotFound) {
 		return graph.Snapshot[State]{}, nil
 	}
 
@@ -632,9 +674,9 @@ func (h *harness) ForkFrom(ctx context.Context, parentThreadID string) error {
 		return nil
 	}
 
-	parentCP, err := h.checkpointer.Load(ctx, graph.Location{ThreadID: parentThreadID})
+	parentCP, err := h.checkpointer.Load(ctx, checkpoint.Location{ThreadID: parentThreadID})
 	if err != nil {
-		if errors.Is(err, graph.ErrCheckpointNotFound) {
+		if errors.Is(err, checkpoint.ErrNotFound) {
 			return nil
 		}
 
@@ -645,7 +687,7 @@ func (h *harness) ForkFrom(ctx context.Context, parentThreadID string) error {
 		return nil
 	}
 
-	clonedState := make(graph.StateMap, len(parentCP.State))
+	clonedState := make(checkpoint.StateMap, len(parentCP.State))
 	for channel, value := range parentCP.State {
 		clonedState[channel] = slices.Clone(value)
 	}
@@ -656,8 +698,8 @@ func (h *harness) ForkFrom(ctx context.Context, parentThreadID string) error {
 		"parent_checkpoint_id": parentCP.Location.CheckpointID,
 	})
 
-	return h.checkpointer.Record(ctx, graph.Checkpoint{
-		Location: graph.Location{
+	return h.checkpointer.Record(ctx, checkpoint.Checkpoint{
+		Location: checkpoint.Location{
 			ThreadID:     h.id,
 			CheckpointNS: parentCP.Location.CheckpointNS,
 			CheckpointID: uuid.NewString(),

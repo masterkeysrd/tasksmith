@@ -228,12 +228,10 @@ github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBql
 github.com/lucasb-eyer/go-colorful v1.4.1/go.mod h1:R4dSotOR9KMtayYi1e77YzuveK+i7ruzyGqttikkLy0=
 github.com/mailru/easyjson v0.9.2 h1:dX8U45hQsZpxd80nLvDGihsQ/OxlvTkVUXH2r/8cb2M=
 github.com/mailru/easyjson v0.9.2/go.mod h1:1+xMtQp2MRNVL/V1bOzuP3aP8VNwRW55fQUto+XFtTU=
-github.com/masterkeysrd/kite v0.0.8-0.20261213022750-a6caa5186ce3 h1:L97QuvZG9QMZW6ARPYFCEt2zDem55f4c3RCA2Q4WZ3g=
-github.com/masterkeysrd/kite v0.0.8-0.20261213022750-a6caa5186ce3/go.mod h1:YF9ri2RRu5NEyYRnX4xLHtJm9o40sCJucy0Oln4uXtE=
 github.com/masterkeysrd/kite v0.0.8-0.20261213050206-340f611ffafa h1:AV0S/4gy3cuxApoTkDcc7LoXV/ltErFmAH/+QSOIzNA=
 github.com/masterkeysrd/kite v0.0.8-0.20261213050206-340f611ffafa/go.mod h1:YF9ri2RRu5NEyYRnX4xLHtJm9o40sCJucy0Oln4uXtE=
-github.com/masterkeysrd/loom v0.0.12-0.20261213015036-c452f0106afc h1:av1Ny0GQCUuQxKBZiHPcbKhmq5KLK+LOweHuzX5u+dc=
-github.com/masterkeysrd/loom v0.0.12-0.20261213015036-c452f0106afc/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
+github.com/masterkeysrd/loom v0.0.12-0.20261213180347-6336b828fbbb h1:rrg8kDrEa6ykHvrm+VWHEjAjDVSXfkjn7/sRVk5uzgg=
+github.com/masterkeysrd/loom v0.0.12-0.20261213180347-6336b828fbbb/go.mod h1:Ao/7W3WFMWRobzgWKstDaPewWKYjiO0Nbs9mU9mSq3g=
 github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4 h1:Iq+ffgdmuk/2P1Rea18BcR4LZDiE/IFR9AdajskBqfY=
 github.com/masterkeysrd/warp v0.0.7-0.20261120020207-9b2980bf4ae4/go.mod h1:nuxCU+v0przM3fQ4FHRSSCADGjMJI8qKf67Os2JgpAA=
 github.com/mattn/go-colorable v0.1.13 h1:fFA4WZxdEF4tXPZVKMLwD8oUnCTTo08duU7wxecdEvA=

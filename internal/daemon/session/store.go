@@ -236,13 +236,7 @@ func (s *sqliteStore) List(ctx context.Context, filter ListFilter) ([]*Session, 
 }
 
 func (s *sqliteStore) Delete(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("session: delete session %q: %w", id, err)
 	}
@@ -256,11 +250,7 @@ func (s *sqliteStore) Delete(ctx context.Context, id string) error {
 		return ErrSessionNotFound
 	}
 
-	if err := harness.DeleteCheckpoints(ctx, tx, id); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+	return harness.DeleteCheckpoints(ctx, s.db, id)
 }
 
 type rowScanner interface {

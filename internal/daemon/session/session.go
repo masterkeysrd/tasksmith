@@ -109,6 +109,9 @@ type Config struct {
 	WaitGroup       *sync.WaitGroup
 	OnDiscard       func(context.Context, string) error
 	OnUpdate        func(ctx context.Context, s *Session) error
+	// HydrateChild lazily opens and attaches a cold historical child session by
+	// ID when an operation needs a live runtime (such as manage_agents send).
+	HydrateChild func(ctx context.Context, id string) (*Session, error)
 	// MCPCaller resolves the MCP runtime for this session's workspace, or nil when
 	// no MCP manager is attached. It is a function rather than a value because a
 	// workspace reload replaces the runtime's context while sessions stay alive, so
@@ -211,6 +214,7 @@ func initSession(ctx context.Context, sess *Session, cfg Config) error {
 	sess.wg = cfg.WaitGroup
 	sess.onDiscard = cfg.OnDiscard
 	sess.onUpdate = cfg.OnUpdate
+	sess.hydrateChild = cfg.HydrateChild
 	sess.mcpCaller = cfg.MCPCaller
 	sess.db = cfg.DB
 
@@ -495,6 +499,14 @@ type Session struct {
 	onDiscard     func(context.Context, string) error
 	metadataStore Store
 	onUpdate      func(ctx context.Context, s *Session) error
+	hydrateChild  func(ctx context.Context, id string) (*Session, error)
+}
+
+// IsHydrated reports whether this session has an initialized live runtime
+// (workspace, sandbox, harness) rather than being a cold SQLite metadata
+// snapshot attached for listing.
+func (s *Session) IsHydrated() bool {
+	return s != nil && s.workspace != nil
 }
 
 // Clone returns a deep copy of the session and its exported execution state,
@@ -1444,6 +1456,10 @@ func (s *Session) ReclaimIdleSubagents(cutoff time.Time) {
 }
 
 func (s *Session) reclaimIdleSubtree(cutoff time.Time) {
+	if !s.IsHydrated() {
+		return
+	}
+
 	if !s.reconfigureMu.TryLock() {
 		return
 	}
@@ -1497,6 +1513,10 @@ func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 	var claim func(*Session) bool
 
 	claim = func(node *Session) bool {
+		if !node.IsHydrated() {
+			return true
+		}
+
 		if !node.TryLock() {
 			return false
 		}
@@ -1527,6 +1547,10 @@ func (s *Session) ClaimIdleTree(cutoff time.Time) []*Session {
 
 // Close closes session-scoped runtime resources like the Sandbox.
 func (s *Session) Close() error {
+	if !s.IsHydrated() {
+		return nil
+	}
+
 	s.Lock()
 	s.closing = true
 	cancel := s.cancel

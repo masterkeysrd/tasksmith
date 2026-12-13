@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/masterkeysrd/loom/checkpoint"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/llm"
 	"github.com/masterkeysrd/loom/message"
@@ -73,7 +74,7 @@ type Node interface {
 }
 
 type GraphConfig struct {
-	Checkpointer graph.Checkpointer
+	Checkpointer checkpoint.Checkpointer
 	Permissions  permissions.SessionManager
 	Queue        Queue
 	Bash         BashRunner

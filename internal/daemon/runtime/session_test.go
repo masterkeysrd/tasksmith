@@ -13,14 +13,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/loom/checkpoint"
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
-	"github.com/masterkeysrd/loom/graph"
+	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/gateway"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/runtime"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/sandbox"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 	"github.com/masterkeysrd/tasksmith/test/testutil"
 )
 
@@ -88,13 +90,13 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 	}
 
 	for _, id := range []string{parent.ID, "untouched"} {
-		if err := cp.Record(ctx, graph.Checkpoint{
-			Location: graph.Location{
+		if err := cp.Record(ctx, checkpoint.Checkpoint{
+			Location: checkpoint.Location{
 				ThreadID:     id,
 				CheckpointNS: "test",
 				CheckpointID: "seed",
 			},
-			State: graph.StateMap{"channel": []byte(`"seed"`)},
+			State: checkpoint.StateMap{"channel": []byte(`"seed"`)},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +135,7 @@ func TestSessionDeleteDuringRestore(t *testing.T) {
 	}
 
 	for _, id := range []string{parent.ID, "untouched"} {
-		point, err := cp.Load(ctx, graph.Location{
+		point, err := cp.Load(ctx, checkpoint.Location{
 			ThreadID:     id,
 			CheckpointNS: "test",
 			CheckpointID: "seed",
@@ -432,9 +434,26 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		t.Fatalf("idle session did not reopen: %v", err)
 	}
 
-	tree, ok := reopened.Child(child.ID)
-	if !ok || tree.Title != child.Title {
+	coldChild, ok := reopened.Child(child.ID)
+	if !ok || coldChild.Title != child.Title {
 		t.Fatal("restored tree is missing the updated child")
+	}
+
+	if coldChild.IsHydrated() {
+		t.Fatal("completed historical child was eagerly hydrated on parent resume")
+	}
+
+	tree, err := rt.GetSession(ctx, child.ID)
+	if err != nil {
+		t.Fatalf("hydrate child on demand: %v", err)
+	}
+
+	if !tree.IsHydrated() {
+		t.Fatal("GetSession did not hydrate child session")
+	}
+
+	if attached, ok := reopened.Child(child.ID); !ok || attached != tree {
+		t.Fatal("hydrated child did not replace cold stub on parent")
 	}
 	tree.Lock()
 	tree.Running = true
@@ -535,5 +554,164 @@ func TestColdSessionProjectionAndIdleEviction(t *testing.T) {
 		if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("scope root %q after manager close: %v, want not found", root, err)
 		}
+	}
+}
+
+func TestLazySubagentHydrationOnParentResume(t *testing.T) {
+	var (
+		store    session.Store
+		dbHandle *sql.DB
+	)
+
+	d := newManager(t, gateway.NewPool(), func(cfg *runtime.ManagerConfig) {
+		cfg.IdleSessionTTL = testTTL
+		cfg.NewSessionStore = func(ctx context.Context, db *sql.DB) (session.Store, error) {
+			dbHandle = db
+
+			st, err := session.NewStore(ctx, db)
+			store = st
+
+			return st, err
+		}
+	})
+	ctx := t.Context()
+
+	dir := t.TempDir()
+
+	rt, err := d.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parent := createSession(t, rt, "parent")
+	waitForEviction(t, parent)
+
+	cp, err := sqlite.NewCheckpointer(dbHandle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doneChild := &session.Session{
+		ID:       uuid.NewString(),
+		ParentID: parent.ID,
+		Title:    "completed-subagent",
+		WorkDir:  dir,
+		Config:   api.SessionConfig{Agent: "explore"},
+	}
+	if err := store.Save(ctx, doneChild); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cp.Record(ctx, checkpoint.Checkpoint{
+		Location: checkpoint.Location{
+			ThreadID:     doneChild.ID,
+			CheckpointID: uuid.NewString(),
+		},
+		State: checkpoint.StateMap{"messages": []byte(`[]`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tl, err := timeline.New(ctx, dbHandle, doneChild.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tl.Append(ctx, timeline.NewMessageEntry(message.NewAssistantText("cold subagent answer"))); err != nil {
+		t.Fatal(err)
+	}
+
+	pausedChild := &session.Session{
+		ID:       uuid.NewString(),
+		ParentID: parent.ID,
+		Title:    "paused-subagent",
+		WorkDir:  dir,
+		Config:   api.SessionConfig{Agent: "explore"},
+	}
+	if err := store.Save(ctx, pausedChild); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cp.Record(ctx, checkpoint.Checkpoint{
+		Location: checkpoint.Location{
+			ThreadID:     pausedChild.ID,
+			CheckpointID: uuid.NewString(),
+		},
+		State: checkpoint.StateMap{"messages": []byte(`[]`)},
+		Next:  []string{"tools"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := rt.GetSession(ctx, parent.ID)
+	if err != nil {
+		t.Fatalf("GetSession(parent): %v", err)
+	}
+
+	// Completed child stays cold; interrupted child is eagerly hydrated.
+	gotDone, ok := reopened.Child(doneChild.ID)
+	if !ok {
+		t.Fatal("completed child missing from reopened parent")
+	}
+
+	if gotDone.IsHydrated() || gotDone.Sandbox != nil {
+		t.Fatal("completed child should remain cold on parent resume")
+	}
+
+	gotPaused, ok := reopened.Child(pausedChild.ID)
+	if !ok {
+		t.Fatal("paused child missing from reopened parent")
+	}
+
+	if !gotPaused.IsHydrated() {
+		t.Fatal("interrupted child with pending next nodes must be eagerly hydrated")
+	}
+
+	// ToAPISession and ManageSubagents list/status/kill work without hydrating doneChild.
+	apiParent := session.ToAPISession(reopened)
+	if len(apiParent.Subagents) != 2 {
+		t.Fatalf("ToAPISession subagents = %d, want 2", len(apiParent.Subagents))
+	}
+
+	listOut, err := reopened.ManageSubagents(ctx, api.ManageAgentsInput{Action: "list"})
+	if err != nil || len(listOut.Agents) != 2 {
+		t.Fatalf("ManageSubagents(list): err=%v len=%d", err, len(listOut.Agents))
+	}
+
+	statusOut, err := reopened.ManageSubagents(ctx, api.ManageAgentsInput{
+		Action:    "status",
+		SessionID: doneChild.ID,
+	})
+	if err != nil {
+		t.Fatalf("ManageSubagents(status) on cold child: %v", err)
+	}
+
+	if statusOut.Output != "cold subagent answer" {
+		t.Fatalf("ManageSubagents(status) output = %q, want %q", statusOut.Output, "cold subagent answer")
+	}
+
+	if _, err := reopened.ManageSubagents(ctx, api.ManageAgentsInput{
+		Action:    "kill",
+		SessionID: doneChild.ID,
+	}); err != nil {
+		t.Fatalf("ManageSubagents(kill) on cold child: %v", err)
+	}
+
+	if stillCold, _ := reopened.Child(doneChild.ID); stillCold.IsHydrated() {
+		t.Fatal("list/status/kill unexpectedly hydrated completed cold child")
+	}
+
+	// Direct GetSession on the cold child hydrates it on demand and replaces the stub.
+	liveDone, err := rt.GetSession(ctx, doneChild.ID)
+	if err != nil {
+		t.Fatalf("GetSession(doneChild): %v", err)
+	}
+
+	if !liveDone.IsHydrated() {
+		t.Fatal("GetSession(doneChild) did not hydrate child")
+	}
+
+	if attached, _ := reopened.Child(doneChild.ID); attached != liveDone {
+		t.Fatal("hydrated child was not attached to parent")
 	}
 }

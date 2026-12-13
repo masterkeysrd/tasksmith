@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masterkeysrd/loom/checkpoint"
 	"github.com/masterkeysrd/loom/checkpoint/sqlite"
 	"github.com/masterkeysrd/loom/graph"
 	"github.com/masterkeysrd/loom/llm"
@@ -60,9 +61,9 @@ func TestDeleteCheckpointsRemovesThreadTables(t *testing.T) {
 	}
 
 	for _, id := range []string{"target", "untouched"} {
-		if err := cp.Record(ctx, graph.Checkpoint{
-			Location: graph.Location{ThreadID: id, CheckpointID: "seed"},
-			State:    graph.StateMap{"channel": []byte(`"seed"`)},
+		if err := cp.Record(ctx, checkpoint.Checkpoint{
+			Location: checkpoint.Location{ThreadID: id, CheckpointID: "seed"},
+			State:    checkpoint.StateMap{"channel": []byte(`"seed"`)},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -88,21 +89,7 @@ func TestDeleteCheckpointsRemovesThreadTables(t *testing.T) {
 	}
 	assertRows(1)
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			t.Error(err)
-		}
-	}()
-
-	if err := harness.DeleteCheckpoints(ctx, tx, "target"); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := tx.Commit(); err != nil {
+	if err := harness.DeleteCheckpoints(ctx, db, "target"); err != nil {
 		t.Fatal(err)
 	}
 	assertRows(0)
@@ -2894,13 +2881,13 @@ func TestForkFromCopiesAllChannelsAndRecordsMetadata(t *testing.T) {
 		Context: api.ContextState{UsedTokens: 42, MaxTokens: 1000},
 	}
 
-	parentMap, err := graph.DecomposeState(parentState)
+	parentMap, err := checkpoint.DecomposeState(parentState)
 	if err != nil {
 		t.Fatalf("DecomposeState: %v", err)
 	}
 
-	if err := cp.Record(ctx, graph.Checkpoint{
-		Location:  graph.Location{ThreadID: "parent-thread", CheckpointID: "cp-parent-1"},
+	if err := cp.Record(ctx, checkpoint.Checkpoint{
+		Location:  checkpoint.Location{ThreadID: "parent-thread", CheckpointID: "cp-parent-1"},
 		State:     parentMap,
 		Next:      []string{graph.END},
 		Timestamp: time.Now().UTC(),
@@ -2974,7 +2961,7 @@ func TestForkFromCopiesAllChannelsAndRecordsMetadata(t *testing.T) {
 	}
 
 	// The forked checkpoint must record fork provenance metadata.
-	childCP, err := cp.Load(ctx, graph.Location{ThreadID: "child-thread"})
+	childCP, err := cp.Load(ctx, checkpoint.Location{ThreadID: "child-thread"})
 	if err != nil {
 		t.Fatalf("load child checkpoint: %v", err)
 	}
@@ -5328,14 +5315,16 @@ func TestPrepareResponsesNormalizesAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	channels, err := graph.DecomposeState(state)
+	channels, err := checkpoint.DecomposeState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := cp.Record(t.Context(), graph.Checkpoint{
-		Location: graph.Location{ThreadID: t.Name(), CheckpointID: uuid.NewString()},
-		State:    channels, Next: []string{graph.END}, Timestamp: time.Now().UTC(),
+	if err := cp.Record(t.Context(), checkpoint.Checkpoint{
+		Location:  checkpoint.Location{ThreadID: t.Name(), CheckpointID: uuid.NewString()},
+		State:     channels,
+		Next:      []string{graph.END},
+		Timestamp: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

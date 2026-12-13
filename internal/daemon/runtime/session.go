@@ -12,8 +12,11 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/fsutils"
 	"github.com/masterkeysrd/tasksmith/internal/core/log"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/journal"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/models"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/session"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
 )
 
 func (w *Workspace) sessionOwnerOrSelf() *Workspace {
@@ -133,6 +136,9 @@ func (w *Workspace) loadOrCacheSession(
 		Context:         owner.bgCtx,
 		WaitGroup:       &owner.wg,
 		OnDiscard:       owner.discardSession,
+		HydrateChild: func(ctx context.Context, id string) (*session.Session, error) {
+			return sessionRT.GetSession(ctx, id)
+		},
 		// Restored sessions need the caller too, or a session resumed after a
 		// daemon restart would silently lose every MCP tool.
 		MCPCaller: sessionRT.mcpCaller,
@@ -174,18 +180,65 @@ func (w *Workspace) loadOrCacheSession(
 	}
 
 	if sess.ParentID == "" {
-		children, err := owner.sessionStore.List(ctx, session.ListFilter{ParentID: new(sess.ID)})
-		if err == nil {
-			for _, chDB := range children {
-				if child, err := sessionRT.getLiveSessionWithLock(ctx, chDB.ID, createMuHeld); err == nil {
-					sess.AddChild(child)
-					child.SetParent(sess)
-				}
-			}
-		}
+		owner.attachChildren(ctx, sessionRT, sess, createMuHeld)
 	}
 
 	return sess, nil
+}
+
+// attachChildren links persisted child sessions onto a newly opened parent.
+// Already-resident children and children paused on interactive prompts
+// (permissions, questions, or plan reviews) are attached live; completed
+// historical children remain cold metadata snapshots until interacted with.
+func (w *Workspace) attachChildren(
+	ctx context.Context,
+	sessionRT *Workspace,
+	parent *session.Session,
+	createMuHeld bool,
+) {
+	children, err := w.sessionStore.List(ctx, session.ListFilter{ParentID: new(parent.ID)})
+	if err != nil || len(children) == 0 {
+		return
+	}
+
+	resident := w.sessions.Snapshot()
+
+	var coldChildren []*session.Session
+
+	for _, chDB := range children {
+		if live, ok := resident.Get(chDB.ID); ok && live.Touch() {
+			parent.AddChild(live)
+			live.SetParent(parent)
+
+			continue
+		}
+
+		coldChildren = append(coldChildren, chDB)
+	}
+
+	if len(coldChildren) == 0 {
+		return
+	}
+
+	coldIDs := make([]string, len(coldChildren))
+	for i, ch := range coldChildren {
+		coldIDs[i] = ch.ID
+	}
+
+	interrupted, _ := harness.InterruptedThreads(ctx, w.db, coldIDs)
+
+	for _, chDB := range coldChildren {
+		if interrupted[chDB.ID] {
+			if live, err := sessionRT.getLiveSessionWithLock(ctx, chDB.ID, createMuHeld); err == nil {
+				parent.AddChild(live)
+				live.SetParent(parent)
+
+				continue
+			}
+		}
+
+		parent.AddChild(chDB)
+	}
 }
 
 // CreateSession initializes and registers a new session in SQLite and in-memory cache.
@@ -236,8 +289,11 @@ func (w *Workspace) CreateSession(ctx context.Context, req api.CreateSessionRequ
 		Context:         owner.bgCtx,
 		WaitGroup:       &owner.wg,
 		OnDiscard:       owner.discardSession,
-		MCPCaller:       w.mcpCaller,
-		OnUpdate:        owner.persistSession,
+		HydrateChild: func(ctx context.Context, id string) (*session.Session, error) {
+			return w.GetSession(ctx, id)
+		},
+		MCPCaller: w.mcpCaller,
+		OnUpdate:  owner.persistSession,
 	}
 
 	newSession, err := session.New(ctx, cfg)
@@ -489,43 +545,31 @@ func (w *Workspace) DeleteSession(ctx context.Context, id string) error {
 	}
 
 	owner.reloadMu.RLock()
-	sess, _ := w.getLiveSession(ctx, id)
+	live, _ := owner.sessions.Snapshot().Get(id)
+
+	var cold *session.Session
+	if live == nil {
+		cold, _ = owner.sessionStore.Get(ctx, id)
+	}
 	owner.reloadMu.RUnlock()
 
-	if sess != nil {
-		if parent := sess.Parent(); parent != nil {
-			parent.RemoveChild(sess.ID)
-		}
-		_ = sess.Cancel(ctx)
+	var (
+		workDir       string
+		parentWorkDir string
+	)
 
-		_ = sess.Close()
-		for _, child := range sess.Children() {
-			if err := w.DeleteSession(ctx, child.ID); err != nil {
-				return err
-			}
-		}
+	if live != nil {
+		var err error
 
-		if sess.Timeline != nil {
-			_ = sess.Timeline.Delete(ctx)
+		workDir, parentWorkDir, err = w.teardownLiveSession(ctx, live)
+		if err != nil {
+			return err
 		}
-
-		if sess.Journal != nil {
-			_ = sess.Journal.Delete(ctx)
-		}
-		// Only remove managed subagent git worktrees under <wsDataDir>/trees/;
-		// never delete a user subproject WorkDir.
-		if wsDataDir, dirErr := xdg.WorkspaceDir(owner.ws.RootDir()); dirErr == nil && sess.WorkDir != "" {
-			treesDir := filepath.Join(wsDataDir, "trees")
-			if fsutils.IsInsideDir(sess.WorkDir, treesDir) && sess.WorkDir != treesDir {
-				repoDir := owner.ws.RootDir()
-				if p := sess.Parent(); p != nil && p.WorkDir != "" {
-					repoDir = p.WorkDir
-				}
-				_ = exec.CommandContext(ctx, "git", "-C", repoDir, "worktree", "remove", "--force", sess.WorkDir).Run()
-				_ = os.RemoveAll(sess.WorkDir)
-			}
-		}
+	} else if cold != nil {
+		workDir, parentWorkDir = owner.deleteColdArtifacts(ctx, cold)
 	}
+
+	owner.removeManagedWorktree(ctx, workDir, parentWorkDir)
 
 	children, err := owner.sessionStore.List(ctx, session.ListFilter{ParentID: &id})
 	if err != nil {
@@ -563,6 +607,85 @@ func (w *Workspace) DeleteSession(ctx context.Context, id string) error {
 	owner.publisher.DeleteTopic(api.SessionStreamTopic(id))
 
 	return nil
+}
+
+func (w *Workspace) teardownLiveSession(ctx context.Context, live *session.Session) (string, string, error) {
+	var parentWorkDir string
+	if parent := live.Parent(); parent != nil {
+		parentWorkDir = parent.WorkDir
+		parent.RemoveChild(live.ID)
+	}
+
+	_ = live.Cancel(ctx)
+	_ = live.Close()
+
+	for _, child := range live.Children() {
+		if err := w.DeleteSession(ctx, child.ID); err != nil {
+			return "", "", err
+		}
+	}
+
+	if live.Timeline != nil {
+		_ = live.Timeline.Delete(ctx)
+	}
+
+	if live.Journal != nil {
+		_ = live.Journal.Delete(ctx)
+	}
+
+	return live.WorkDir, parentWorkDir, nil
+}
+
+func (w *Workspace) deleteColdArtifacts(ctx context.Context, cold *session.Session) (string, string) {
+	var parentWorkDir string
+
+	if cold.ParentID != "" {
+		if parent, ok := w.sessions.Snapshot().Get(cold.ParentID); ok {
+			parentWorkDir = parent.WorkDir
+			parent.RemoveChild(cold.ID)
+		}
+	}
+
+	if w.db != nil {
+		if tl, err := timeline.New(ctx, w.db, cold.ID); err == nil {
+			_ = tl.Delete(ctx)
+		}
+
+		if sessDir, err := session.SessionDir(w.ws.RootDir(), cold.ID); err == nil {
+			blobsDir := filepath.Join(sessDir, "blobs")
+			if jr, err := journal.New(ctx, w.db, cold.ID, blobsDir); err == nil {
+				_ = jr.Delete(ctx)
+			}
+		}
+	}
+
+	return cold.WorkDir, parentWorkDir
+}
+
+// removeManagedWorktree removes a managed subagent git worktree under
+// <wsDataDir>/trees/, never touching a user checkout or subproject WorkDir.
+func (w *Workspace) removeManagedWorktree(ctx context.Context, workDir, parentWorkDir string) {
+	if workDir == "" {
+		return
+	}
+
+	wsDataDir, err := xdg.WorkspaceDir(w.ws.RootDir())
+	if err != nil {
+		return
+	}
+
+	treesDir := filepath.Join(wsDataDir, "trees")
+	if !fsutils.IsInsideDir(workDir, treesDir) || workDir == treesDir {
+		return
+	}
+
+	repoDir := w.ws.RootDir()
+	if parentWorkDir != "" {
+		repoDir = parentWorkDir
+	}
+
+	_ = exec.CommandContext(ctx, "git", "-C", repoDir, "worktree", "remove", "--force", workDir).Run()
+	_ = os.RemoveAll(workDir)
 }
 
 // refreshSessions re-evaluates model diagnostics and harnesses for all live sessions.
