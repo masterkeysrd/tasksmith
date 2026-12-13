@@ -101,12 +101,52 @@ func renderWorkspaceRules(resolved *warp.ResolvedAgent, cat *workspace.Catalog, 
 	return b.String()
 }
 
-func (s *Session) renderSystemPrompt(agentName string) string {
+func (s *Session) runtimeEnv() workspace.RuntimeEnv {
+	cat := s.workspace.Catalog()
+	base := cat.RuntimeEnv()
+
+	workDir := strings.TrimSpace(s.WorkDir)
+	if workDir == "" {
+		return base
+	}
+
+	return base.ForDir(s.bgCtx, workDir, s.workspace.IsRestricted())
+}
+
+func (s *Session) runtimeLimits() workspace.RuntimeLimits {
+	s.Lock()
+	sp := s.spiller
+	ctxTokens := s.Context.MaxTokens
+	outTokens := s.Context.OutputLimit
+	modelName := cmp.Or(s.turnOverride, s.Config.Model)
+	s.Unlock()
+
+	if ctxTokens == 0 && outTokens == 0 && modelName != "" && s.catalog != nil {
+		if model, ok := s.catalog().Get(models.ID(modelName)); ok {
+			ctxTokens = model.Limits.Context
+			outTokens = model.Limits.Output
+		}
+	}
+
+	limits := tools.DefaultRuntimeLimits(sp)
+	limits.ContextTokens = ctxTokens
+	limits.OutputTokens = outTokens
+
+	return limits
+}
+
+func (s *Session) baseRenderGlobals() map[string]any {
+	return workspace.RenderGlobals(s.runtimeEnv(), s.runtimeLimits())
+}
+
+func (s *Session) renderSystemPrompt(agentName string, baseGlobals map[string]any) string {
 	cat := s.workspace.Catalog()
 
 	var wsPrompt string
 	if wsSpec := cat.WorkspaceSpec(); wsSpec != nil {
-		wsPrompt, _ = wsSpec.Render(&warp.WorkspaceRenderOptions{})
+		wsPrompt, _ = wsSpec.Render(&warp.WorkspaceRenderOptions{
+			Globals: workspace.MergeGlobals(baseGlobals),
+		})
 	}
 
 	if agentName == "" {
@@ -119,7 +159,7 @@ func (s *Session) renderSystemPrompt(agentName string) string {
 
 	if r, err := cat.ResolveAgent(agentName); err == nil && r != nil && r.Agent != nil {
 		resolved = r
-		globals = cat.AgentRenderGlobals(resolved)
+		globals = workspace.MergeGlobals(cat.AgentRenderGlobals(resolved), baseGlobals)
 		agentPrompt, _ = resolved.Agent.Render(&warp.AgentRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
@@ -295,7 +335,10 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 		subagent := ctxMode == warp.CommandContextClean || ctxMode == warp.CommandContextFork ||
 			(cmd.Def.Spec.Agent != "" && !strings.EqualFold(cmd.Def.Spec.Agent, s.Config.Agent))
 
-		positionalArgs, mergedGlobals := prepareSlashArgs(cmd.Def.Spec.Arguments, rawArgs)
+		baseGlobals := s.baseRenderGlobals()
+
+		positionalArgs, argGlobals := prepareSlashArgs(cmd.Def.Spec.Arguments, rawArgs)
+		mergedGlobals := workspace.MergeGlobals(baseGlobals, argGlobals)
 		mergedGlobals["RawArguments"] = strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
 
 		rendered, err := cmd.Def.Render(&warp.CommandRenderOptions{
@@ -322,6 +365,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Workspace: cat.WorkspaceSpec(),
 					Project:   cat.Project(),
 					Agent:     activeAgent,
+					Globals:   workspace.MergeGlobals(baseGlobals),
 				})
 				if rerr != nil {
 					return nil, errs.E(
@@ -344,6 +388,7 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 					Workspace: cat.WorkspaceSpec(),
 					Project:   cat.Project(),
 					Agent:     activeAgent,
+					Globals:   workspace.MergeGlobals(baseGlobals),
 				})
 				if rerr != nil {
 					return nil, errs.E(
@@ -404,7 +449,8 @@ func (s *Session) resolveCommandExecution(msg message.Message) (*commandExecutio
 			activeAgent = resolved.Agent
 		}
 
-		positionalArgs, mergedGlobals := prepareSlashArgs(sk.Def.Spec.Arguments, rawArgs)
+		positionalArgs, argGlobals := prepareSlashArgs(sk.Def.Spec.Arguments, rawArgs)
+		mergedGlobals := workspace.MergeGlobals(s.baseRenderGlobals(), argGlobals)
 
 		rendered, err := sk.Def.Render(&warp.SkillRenderOptions{
 			Workspace: cat.WorkspaceSpec(),
@@ -747,6 +793,7 @@ func (s *Session) generateTitle(userText string) {
 			Workspace: cat.WorkspaceSpec(),
 			Project:   cat.Project(),
 			Resolved:  resolvedTitle,
+			Globals:   s.baseRenderGlobals(),
 		})
 		if err != nil || strings.TrimSpace(sysPrompt) == "" {
 			if err != nil {

@@ -374,3 +374,122 @@ func TestThinkingDiagnostics(t *testing.T) {
 		t.Fatalf("model change: %+v, %v", sess.Diagnostics, err)
 	}
 }
+
+func TestSlashCommandAndSkillReceiveRuntimeEnvAndLimits(t *testing.T) {
+	ctx := t.Context()
+	cfg := sessionConfig(t)
+	reg := warp.NewRegistry(nil)
+
+	sk := &warp.Skill{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindSkill,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "env-skill", Description: "Env skill"},
+		Spec: warp.SkillSpec{
+			Instructions: "skill-cwd={{.Environment.CWD}} " +
+				"skill-rg={{.Environment.RgAvailable}} skill-ctx={{.Limits.ContextTokens}}",
+		},
+	}
+	rl := &warp.Rule{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindRule,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "env-rule", Description: "Env rule"},
+		Spec: warp.RuleSpec{
+			Instructions: "rule-gh={{.Environment.GhAvailable}} rule-lines={{.Limits.OutputMaxLines}}",
+		},
+	}
+	cmd := &warp.Command{
+		APIVersion: warp.APIVersion,
+		Kind:       warp.KindCommand,
+		Namespace:  warp.NamespaceWorkspace,
+		Metadata:   warp.Metadata{Name: "env-cmd", Description: "Env command"},
+		Spec: warp.CommandSpec{
+			Skills: []string{"env-skill"},
+			Rules:  []string{"env-rule"},
+			Instructions: "cmd-git={{.Environment.GitAvailable}} " +
+				"cmd-out={{.Limits.OutputTokens}} arg={{.RawArguments}}",
+		},
+	}
+
+	reg.Set(sk.QualifiedName(), sk)
+	reg.Set(rl.QualifiedName(), rl)
+	reg.Set(cmd.QualifiedName(), cmd)
+
+	cat := workspace.NewCatalog(reg, cfg.WorkDir, cfg.WorkDir)
+	cat.SetRuntimeEnv(workspace.RuntimeEnv{
+		CWD:          cfg.WorkDir,
+		GitAvailable: true,
+		RgAvailable:  true,
+		GhAvailable:  false,
+	})
+
+	ws := catalogWorkspace{View: cfg.Workspace, catalog: cat}
+	cfg.Workspace = ws
+	cfg.Catalog = testCatalog(t, ws, warp.ProviderModel{
+		ID: "sized",
+		Limits: warp.ProviderModelLimits{
+			Context: 128000,
+			Output:  8192,
+		},
+	})
+	cfg.Session.Model = "local/sized"
+
+	var delivered []string
+
+	cfg.Harness = scriptedHarness{stream: func(_ context.Context, in harness.Input) iter.Seq2[any, error] {
+		return func(yield func(any, error) bool) {
+			delivered = append(delivered, in.Message.GetContent().Text())
+			yield(harness.Completed{}, nil)
+		}
+	}}
+
+	sess := openSession(t, cfg)
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "/env-cmd hello"}); err != nil {
+		t.Fatalf("Send(/env-cmd): %v", err)
+	}
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait(/env-cmd): %v", err)
+	}
+
+	if err := sess.Send(ctx, api.SendRequest{Content: "/env-skill"}); err != nil {
+		t.Fatalf("Send(/env-skill): %v", err)
+	}
+
+	if err := sess.Wait(ctx); err != nil {
+		t.Fatalf("Wait(/env-skill): %v", err)
+	}
+
+	if len(delivered) != 2 {
+		t.Fatalf("delivered %d turns, want 2", len(delivered))
+	}
+
+	cmdText := delivered[0]
+	for _, want := range []string{
+		"skill-cwd=" + cfg.WorkDir,
+		"skill-rg=true",
+		"skill-ctx=128000",
+		"rule-gh=false",
+		"rule-lines=500",
+		"cmd-git=true",
+		"cmd-out=8192",
+		"arg=hello",
+	} {
+		if !strings.Contains(cmdText, want) {
+			t.Errorf("command turn missing %q in:\n%s", want, cmdText)
+		}
+	}
+
+	skillText := delivered[1]
+	for _, want := range []string{
+		"skill-cwd=" + cfg.WorkDir,
+		"skill-rg=true",
+		"skill-ctx=128000",
+	} {
+		if !strings.Contains(skillText, want) {
+			t.Errorf("skill turn missing %q in:\n%s", want, skillText)
+		}
+	}
+}

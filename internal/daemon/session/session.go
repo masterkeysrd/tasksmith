@@ -1671,9 +1671,11 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 
 	limits, staticCtx := s.updateContextLimits(agentName, modelName)
 
-	systemPrompt := s.renderSystemPrompt(agentName)
+	baseGlobals := s.baseRenderGlobals()
 
-	container, err := s.buildToolsForAgent(agentName)
+	systemPrompt := s.renderSystemPrompt(agentName, baseGlobals)
+
+	container, err := s.buildToolsForAgent(agentName, baseGlobals)
 	if err != nil {
 		err = fmt.Errorf("session: build tools for agent %q: %w", agentName, err)
 		s.Lock()
@@ -1698,7 +1700,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 
 	var renderGlobals map[string]any
 	if resolved != nil {
-		renderGlobals = cat.AgentRenderGlobals(resolved)
+		renderGlobals = workspace.MergeGlobals(cat.AgentRenderGlobals(resolved), baseGlobals)
 		ruleMatcher = harness.NewRuleMatcher(resolved, cat.WorkspaceSpec(), cat.Project(), renderGlobals)
 	}
 
@@ -1757,6 +1759,7 @@ func (s *Session) configureHarnessLocked(ctx context.Context) error {
 		MCPCaller:        s.mcpCaller,
 		MediaStore:       s.mediaStore,
 		SupportsModality: s.supportsMediaModality,
+		RenderGlobals:    baseGlobals,
 		Logger:           s.logger,
 	})
 	if err != nil {
@@ -1919,7 +1922,7 @@ func ensureSystemToolsAllowed(policies *warp.Policies, names ...string) *warp.Po
 	return clone
 }
 
-func (s *Session) buildToolsForAgent(agentName string) (tools.Container, error) {
+func (s *Session) buildToolsForAgent(agentName string, renderGlobals map[string]any) (tools.Container, error) {
 	cat := s.workspace.Catalog()
 	if agentName == "" {
 		agentName = cat.DefaultAgentName()
@@ -2004,6 +2007,7 @@ func (s *Session) buildToolsForAgent(agentName string) (tools.Container, error) 
 		MCPCaller:        mcpCaller,
 		MediaStore:       s.mediaStore,
 		SupportsModality: s.supportsMediaModality,
+		RenderGlobals:    renderGlobals,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: initialize builtin tools: %w", err)
@@ -2021,6 +2025,7 @@ func (s *Session) buildToolsForAgent(agentName string) (tools.Container, error) 
 		MCPCaller:     mcpCaller,
 		CommandRunner: s.Std,
 		Tasks:         s.Tasks,
+		RenderGlobals: renderGlobals,
 		ToolSearchFactory: func(defs []tool.Definition) tools.Tool {
 			return builtin.NewToolSearch(defs, s.workspace)
 		},

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/masterkeysrd/loom/message"
@@ -40,6 +41,7 @@ type AttachmentResolverConfig struct {
 	MCPCaller        func() tools.MCPCaller
 	MediaStore       AttachmentMedia
 	SupportsModality func(media.Modality) (modelID string, supported bool)
+	RenderGlobals    map[string]any
 	Logger           log.Interface
 }
 
@@ -79,6 +81,7 @@ type AttachmentResolver struct {
 	mcpCaller        func() tools.MCPCaller
 	mediaStore       AttachmentMedia
 	supportsModality func(media.Modality) (string, bool)
+	renderGlobals    map[string]any
 	logger           log.Interface
 }
 
@@ -100,6 +103,7 @@ func NewAttachmentResolver(cfg AttachmentResolverConfig) (*AttachmentResolver, e
 		mcpCaller:        cfg.MCPCaller,
 		mediaStore:       cfg.MediaStore,
 		supportsModality: cfg.SupportsModality,
+		renderGlobals:    maps.Clone(cfg.RenderGlobals),
 		logger:           cmp.Or(cfg.Logger, log.Default()),
 	}, nil
 }
@@ -325,12 +329,18 @@ func (r *AttachmentResolver) ResolveUserMessage(
 
 func (r *AttachmentResolver) renderContext() (*warp.Workspace, *warp.Project, *warp.Agent, map[string]any) {
 	cat := r.workspace.Catalog()
+
 	var activeAgent *warp.Agent
-	var globals map[string]any
+	var agentGlobals map[string]any
 
 	if resolved, err := cat.ResolveAgent(r.agentName); err == nil {
 		activeAgent = resolved.Agent
-		globals = cat.AgentRenderGlobals(resolved)
+		agentGlobals = cat.AgentRenderGlobals(resolved)
+	}
+
+	globals := workspace.MergeGlobals(agentGlobals, r.renderGlobals)
+	if len(globals) == 0 {
+		globals = nil
 	}
 
 	return cat.WorkspaceSpec(), cat.Project(), activeAgent, globals
