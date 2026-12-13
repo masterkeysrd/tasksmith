@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"maps"
 	"strings"
 
 	"github.com/masterkeysrd/loom/tool"
@@ -77,6 +78,10 @@ type Config struct {
 	// Plans coordinates enter_plan_mode and exit_plan_mode on top-level
 	// sessions. When nil (e.g., delegated subagents), plan-mode tools are omitted.
 	Plans PlanController
+	// RenderGlobals supplies extra WARP template globals (such as Env and Limits)
+	// for built-in tool instructions, load_skill, and load_rule. When nil, defaults
+	// are derived from Workspace and default tool limits.
+	RenderGlobals map[string]any
 }
 
 // Validate ensures that all required dependencies are non-nil. Zero silent
@@ -109,6 +114,16 @@ func New(cfg Config) ([]tools.Tool, error) {
 	tasksMgr := cfg.Tasks
 	if tasksMgr == nil {
 		tasksMgr = tasks.New(tasks.Config{})
+	}
+
+	renderGlobals := maps.Clone(cfg.RenderGlobals)
+	if renderGlobals == nil {
+		var env workspace.RuntimeEnv
+		if cfg.Workspace != nil && cfg.Workspace.Catalog() != nil {
+			env = cfg.Workspace.Catalog().RuntimeEnv()
+		}
+
+		renderGlobals = workspace.RenderGlobals(env, tools.DefaultRuntimeLimits(nil))
 	}
 
 	isAllowed := func(name string) bool {
@@ -187,11 +202,22 @@ func New(cfg Config) ([]tools.Tool, error) {
 			return tools.NewHandler(
 				ToolLoadSkill,
 				m,
-				newLoadSkillTool(cfg.Skills, cfg.Workspace, cfg.AgentName, cfg.Agent, cfg.DeferredTools),
+				newLoadSkillTool(
+					cfg.Skills,
+					cfg.Workspace,
+					cfg.AgentName,
+					cfg.Agent,
+					cfg.DeferredTools,
+					renderGlobals,
+				),
 			)
 		}},
 		{ToolLoadRule, func(m tools.Metadata) tools.Tool {
-			return tools.NewHandler(ToolLoadRule, m, newLoadRuleTool(cfg.Rules, cfg.Workspace, cfg.Agent))
+			return tools.NewHandler(
+				ToolLoadRule,
+				m,
+				newLoadRuleTool(cfg.Rules, cfg.Workspace, cfg.Agent, renderGlobals),
+			)
 		}},
 	}
 
@@ -278,7 +304,7 @@ func New(cfg Config) ([]tools.Tool, error) {
 				}
 
 				if wsTool.Spec.Instructions != "" {
-					meta.Description = wsTool.Spec.Instructions
+					meta.Description = renderBuiltinToolInstructions(wsTool, cfg.Workspace, cfg.Agent, renderGlobals)
 				} else {
 					meta.Description = wsTool.Metadata.Description
 				}
@@ -299,4 +325,32 @@ func New(cfg Config) ([]tools.Tool, error) {
 	}
 
 	return out, nil
+}
+
+func renderBuiltinToolInstructions(
+	wsTool *warp.Tool,
+	ws workspace.View,
+	agent *warp.Agent,
+	globals map[string]any,
+) string {
+	raw := wsTool.Spec.Instructions
+	if !strings.Contains(raw, "{{") {
+		return raw
+	}
+
+	opts := &warp.ToolRenderOptions{
+		Agent:   agent,
+		Globals: maps.Clone(globals),
+	}
+	if ws != nil && ws.Catalog() != nil {
+		opts.Workspace = ws.Catalog().WorkspaceSpec()
+		opts.Project = ws.Catalog().Project()
+	}
+
+	rendered, err := wsTool.Render(opts)
+	if err != nil || strings.Contains(rendered, "<no value>") {
+		return raw
+	}
+
+	return strings.TrimSpace(rendered)
 }

@@ -744,3 +744,112 @@ func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+func TestCustomToolRendersRuntimeEnvAndLimits(t *testing.T) {
+	manifests := map[string]string{
+		"env_probe.tool.md": `---
+apiVersion: warp/v1alpha1
+kind: Tool
+metadata:
+  name: env_probe
+  description: Fallback description.
+spec:
+  command:
+    - sh
+    - -c
+    - >
+      printf 'rg={{.Environment.RgAvailable}} git={{.Environment.GitAvailable}}
+      lines={{.Limits.OutputMaxLines}} stdin='; cat
+  inputSchema:
+    type: object
+    properties:
+      OS:
+        type: string
+  annotations:
+    isReadOnly: true
+---
+Output cap is {{.Limits.OutputMaxLines}} lines (rg={{.Environment.RgAvailable}}, gh={{.Environment.GhAvailable}}).`,
+	}
+
+	testutils.SetupXDG(t, "tasksmith-custom-env-test")
+
+	dir := t.TempDir()
+	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = realDir
+	}
+
+	toolsDir := filepath.Join(dir, ".agents", "tools")
+	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, content := range manifests {
+		if err := os.WriteFile(filepath.Join(toolsDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ws, err := workspace.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("workspace.Open: %v", err)
+	}
+
+	sb, err := sandbox.New(sandbox.Config{Mode: sandbox.ModeLocal, WorkDir: dir})
+	if err != nil {
+		t.Fatalf("sandbox.New: %v", err)
+	}
+	t.Cleanup(func() { _ = sb.Close() })
+
+	stdLib, err := std.New(std.Config{Sandbox: sb, Tracker: std.NewMemoryTracker(), Logger: log.Default()})
+	if err != nil {
+		t.Fatalf("std.New: %v", err)
+	}
+
+	store := tasks.New(tasks.Config{Context: context.Background()})
+	t.Cleanup(func() { _ = store.Close() })
+
+	renderGlobals := workspace.RenderGlobals(
+		workspace.RuntimeEnv{
+			OS:           "linux",
+			GitAvailable: true,
+			RgAvailable:  true,
+			GhAvailable:  false,
+		},
+		workspace.RuntimeLimits{
+			OutputMaxLines: 250,
+			OutputMaxBytes: 16384,
+		},
+	)
+
+	c, err := tools.NewContainer(tools.Config{
+		Sandbox:       sb,
+		Workspace:     ws,
+		Logger:        log.Default(),
+		AllowedTools:  []string{"env_probe"},
+		CommandRunner: stdLib,
+		Tasks:         store,
+		RenderGlobals: renderGlobals,
+	})
+	if err != nil {
+		t.Fatalf("tools.NewContainer: %v", err)
+	}
+
+	registered, ok := c.Get("env_probe")
+	if !ok {
+		t.Fatal("env_probe tool not registered")
+	}
+
+	wantDesc := "Output cap is 250 lines (rg=true, gh=false)."
+	if gotDesc := registered.Definition().Description; gotDesc != wantDesc {
+		t.Fatalf("Description = %q, want %q", gotDesc, wantDesc)
+	}
+
+	out := mustExec(t, c, "env_probe", map[string]any{"OS": "arg-val"})
+	if !strings.Contains(out, "rg=true git=true lines=250 stdin=") {
+		t.Fatalf("rendered command output = %q, want env/limits interpolation", out)
+	}
+
+	if !strings.Contains(out, `"OS":"arg-val"`) {
+		t.Fatalf("expected unconsumed input arg JSON on stdin, got %q", out)
+	}
+}

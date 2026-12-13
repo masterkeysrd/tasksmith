@@ -48,6 +48,7 @@ type customTool struct {
 	wsTool              *warp.Tool
 	workspace           workspace.View
 	agent               *warp.Agent
+	renderGlobals       map[string]any
 }
 
 func (c *container) registerCustomTools() error {
@@ -168,6 +169,7 @@ func (c *container) buildCustomTool(wsTool *warp.Tool) (Tool, error) {
 		wsTool:              wsTool,
 		workspace:           c.workspace,
 		agent:               c.agent,
+		renderGlobals:       c.renderGlobals,
 	}
 
 	desc := ct.renderInstructions()
@@ -204,9 +206,14 @@ func (ct *customTool) SetDeferLoading(deferLoading bool) {
 }
 
 // renderOptions builds the WARP render context from the active workspace, its
-// project scope, the invoking agent, and the current call arguments under Input.
+// project scope, the invoking agent, session environment/limits globals, and
+// the current call arguments under Input.
 func (ct *customTool) renderOptions(args map[string]any) *warp.ToolRenderOptions {
-	opts := &warp.ToolRenderOptions{Agent: ct.agent, Input: args}
+	opts := &warp.ToolRenderOptions{
+		Agent:   ct.agent,
+		Input:   args,
+		Globals: maps.Clone(ct.renderGlobals),
+	}
 	if ct.workspace != nil {
 		if cat := ct.workspace.Catalog(); cat != nil {
 			opts.Workspace = cat.WorkspaceSpec()
@@ -261,7 +268,7 @@ func commandConsumesArgs(command []string, args map[string]any) bool {
 			}
 
 			for key := range args {
-				if key != "" && strings.Contains(action, "."+key) {
+				if key != "" && actionReferencesTopLevelKey(action, key) {
 					return true
 				}
 			}
@@ -269,6 +276,37 @@ func commandConsumesArgs(command []string, args map[string]any) bool {
 	}
 
 	return false
+}
+
+func actionReferencesTopLevelKey(action, key string) bool {
+	needle := "." + key
+	offset := 0
+
+	for {
+		idx := strings.Index(action[offset:], needle)
+		if idx < 0 {
+			return false
+		}
+
+		pos := offset + idx
+		end := pos + len(needle)
+
+		precededByIdent := pos > 0 && isTemplateIdentByte(action[pos-1])
+		followedByIdent := end < len(action) && isTemplateIdentByte(action[end])
+
+		if !precededByIdent && !followedByIdent {
+			return true
+		}
+
+		offset = pos + 1
+	}
+}
+
+func isTemplateIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9') ||
+		b == '_'
 }
 
 // renderCommand resolves the argv to execute for args. It also reports whether an

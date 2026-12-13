@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -63,6 +64,10 @@ type Config struct {
 	// tools run as tasks so a slow tool auto-backgrounds at the wait window
 	// instead of blocking the turn indefinitely.
 	Tasks tasks.Store
+	// RenderGlobals supplies extra WARP template globals (such as Env and Limits)
+	// when rendering custom tool instructions and commands. When nil, defaults are
+	// derived from Workspace and Spiller.
+	RenderGlobals map[string]any
 }
 
 // Validate ensures that all required dependencies are non-nil. Zero silent
@@ -116,6 +121,7 @@ type container struct {
 	mcpCaller     MCPCaller
 	commandRunner CommandRunner
 	tasks         tasks.Store
+	renderGlobals map[string]any
 	order         []string
 	tools         map[string]Tool
 	locksMu       sync.Mutex
@@ -142,6 +148,16 @@ func NewContainer(cfg Config) (Container, error) {
 		}
 	}
 
+	renderGlobals := maps.Clone(cfg.RenderGlobals)
+	if renderGlobals == nil {
+		var env workspace.RuntimeEnv
+		if cat := cfg.Workspace.Catalog(); cat != nil {
+			env = cat.RuntimeEnv()
+		}
+
+		renderGlobals = workspace.RenderGlobals(env, DefaultRuntimeLimits(sp))
+	}
+
 	c := &container{
 		sandbox:       cfg.Sandbox,
 		workspace:     cfg.Workspace,
@@ -151,6 +167,7 @@ func NewContainer(cfg Config) (Container, error) {
 		mcpCaller:     cfg.MCPCaller,
 		commandRunner: cfg.CommandRunner,
 		tasks:         cfg.Tasks,
+		renderGlobals: renderGlobals,
 		tools:         make(map[string]Tool, len(cfg.Tools)),
 		pathLocks:     make(map[string]*sync.Mutex),
 		allowedTools:  cfg.AllowedTools,

@@ -16,6 +16,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/scope"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/std"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
 )
 
@@ -41,11 +42,21 @@ type SpillWriter interface {
 	Path() string
 }
 
+// SpillLimits reports the active output-spilling thresholds for a [Spiller].
+type SpillLimits struct {
+	MaxBytes     int
+	MaxLines     int
+	HeadLines    int
+	TailLines    int
+	MaxDiskBytes int
+}
+
 // Spiller intercepts large tool output and spills the full content to disk,
 // returning a truncated preview with navigational guidance.
 type Spiller interface {
 	Spill(ctx context.Context, text string) string
 	NewWriter(ctx context.Context) SpillWriter
+	Limits() SpillLimits
 }
 
 // SpillerConfig configures the Spiller.
@@ -119,6 +130,48 @@ func NewSpiller(cfg SpillerConfig) (Spiller, error) {
 		tailLines:    tailLines,
 		maxDiskBytes: maxDiskBytes,
 	}, nil
+}
+
+func (s *spiller) Limits() SpillLimits {
+	return SpillLimits{
+		MaxBytes:     s.maxBytes,
+		MaxLines:     s.maxLines,
+		HeadLines:    s.headLines,
+		TailLines:    s.tailLines,
+		MaxDiskBytes: s.maxDiskBytes,
+	}
+}
+
+// DefaultRuntimeLimits constructs a [workspace.RuntimeLimits] populated from
+// the active [Spiller] thresholds (or package defaults when sp is nil) and the
+// built-in [std] tool caps.
+func DefaultRuntimeLimits(sp Spiller) workspace.RuntimeLimits {
+	spill := SpillLimits{
+		MaxBytes:     DefaultSpillMaxBytes,
+		MaxLines:     DefaultSpillMaxLines,
+		HeadLines:    DefaultSpillHeadLines,
+		TailLines:    DefaultSpillTailLines,
+		MaxDiskBytes: DefaultSpillMaxDiskBytes,
+	}
+	if sp != nil {
+		spill = sp.Limits()
+	}
+
+	return workspace.RuntimeLimits{
+		OutputMaxBytes:   spill.MaxBytes,
+		OutputMaxLines:   spill.MaxLines,
+		OutputHeadLines:  spill.HeadLines,
+		OutputTailLines:  spill.TailLines,
+		ViewDefaultLines: std.DefaultViewLimit,
+		ViewMaxLines:     std.MaxViewLimit,
+		ViewMaxBytes:     std.MaxViewBytes,
+		GrepDefaultLimit: std.DefaultGrepLimit,
+		GrepMaxLimit:     std.MaxGrepLimit,
+		GlobDefaultLimit: std.DefaultGlobLimit,
+		GlobMaxLimit:     std.MaxGlobLimit,
+		ListDefaultLimit: std.DefaultListLimit,
+		ListMaxLimit:     std.MaxListLimit,
+	}
 }
 
 type spillerContextKey struct{}

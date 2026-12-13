@@ -3,6 +3,7 @@ package builtin
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -14,12 +15,18 @@ import (
 )
 
 type loadRuleTool struct {
-	rules map[string]*warp.Rule
-	ws    workspace.View
-	agent *warp.Agent
+	rules         map[string]*warp.Rule
+	ws            workspace.View
+	agent         *warp.Agent
+	renderGlobals map[string]any
 }
 
-func newLoadRuleTool(rules []warp.Rule, ws workspace.View, agent *warp.Agent) *loadRuleTool {
+func newLoadRuleTool(
+	rules []warp.Rule,
+	ws workspace.View,
+	agent *warp.Agent,
+	renderGlobals map[string]any,
+) *loadRuleTool {
 	allowed := make(map[string]*warp.Rule, len(rules)*3)
 	for i := range rules {
 		rl := &rules[i]
@@ -38,9 +45,10 @@ func newLoadRuleTool(rules []warp.Rule, ws workspace.View, agent *warp.Agent) *l
 	}
 
 	return &loadRuleTool{
-		rules: allowed,
-		ws:    ws,
-		agent: agent,
+		rules:         allowed,
+		ws:            ws,
+		agent:         agent,
+		renderGlobals: maps.Clone(renderGlobals),
 	}
 }
 
@@ -82,6 +90,7 @@ func (t *loadRuleTool) Execute(_ context.Context, in api.LoadRuleInput) (api.Loa
 		Workspace: wsSpec,
 		Project:   project,
 		Agent:     t.agent,
+		Globals:   maps.Clone(t.renderGlobals),
 	})
 	if err != nil {
 		return api.LoadRuleOutput{}, err

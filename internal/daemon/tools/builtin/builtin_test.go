@@ -30,6 +30,7 @@ import (
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/tools/builtin"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/workspace"
+	"github.com/masterkeysrd/warp"
 )
 
 func TestMain(m *testing.M) {
@@ -2947,5 +2948,200 @@ func TestWriteEditRemoveDiffCap(t *testing.T) {
 
 	if !strings.HasPrefix(writeOut.Diff, "[diff omitted:") {
 		t.Fatalf("expected capped diff notice in WriteOutput.Diff, got: %q", writeOut.Diff)
+	}
+}
+
+func TestBuiltinToolsRenderEnvAndLimits(t *testing.T) {
+	ctx := context.Background()
+	dir, _, stdLib, sb, ws := setupBuiltinEnv(t, false)
+	guard := shellguard.New(shellguard.Config{WorkspaceDir: dir})
+
+	cases := []struct {
+		name           string
+		env            workspace.RuntimeEnv
+		wantGitSection bool
+		wantGHSection  bool
+	}{
+		{
+			name:           "no git or gh",
+			env:            workspace.RuntimeEnv{GitAvailable: false, GhAvailable: false},
+			wantGitSection: false,
+			wantGHSection:  false,
+		},
+		{
+			name:           "git without gh",
+			env:            workspace.RuntimeEnv{GitAvailable: true, GhAvailable: false},
+			wantGitSection: true,
+			wantGHSection:  false,
+		},
+		{
+			name:           "git and gh",
+			env:            workspace.RuntimeEnv{GitAvailable: true, GhAvailable: true},
+			wantGitSection: true,
+			wantGHSection:  true,
+		},
+	}
+
+	limits := workspace.RuntimeLimits{
+		OutputMaxLines:  250,
+		OutputMaxBytes:  16384,
+		OutputHeadLines: 40,
+		OutputTailLines: 60,
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			built, err := builtin.New(builtin.Config{
+				Std:           stdLib,
+				Sandbox:       sb,
+				Guard:         guard,
+				Workspace:     ws,
+				AllowedTools:  []string{builtin.ToolBash, builtin.ToolWebFetch},
+				RenderGlobals: workspace.RenderGlobals(tc.env, limits),
+			})
+			if err != nil {
+				t.Fatalf("builtin.New: %v", err)
+			}
+
+			defs := make(map[string]string, len(built))
+			for _, tl := range built {
+				defs[tl.Name()] = tl.Definition().Description
+			}
+
+			bashDesc := defs[builtin.ToolBash]
+			if strings.Contains(bashDesc, "<no value>") {
+				t.Fatalf("bash description contains unresolved <no value>: %q", bashDesc)
+			}
+
+			wantTrunc := "Output exceeding 250 lines or 16384 bytes is truncated (keeping first 40 and last 60 lines)"
+			if !strings.Contains(bashDesc, wantTrunc) {
+				t.Errorf("bash description missing rendered truncation limits:\n%s", bashDesc)
+			}
+
+			hasGit := strings.Contains(bashDesc, "<git_and_pr_guidelines>")
+			if hasGit != tc.wantGitSection {
+				t.Errorf("has <git_and_pr_guidelines> = %v, want %v", hasGit, tc.wantGitSection)
+			}
+
+			if tc.wantGitSection && !strings.Contains(bashDesc, `git commit -m "$(cat <<'EOF'`) {
+				t.Errorf("bash description corrupted shell command substitution in git snippet")
+			}
+
+			hasGH := strings.Contains(bashDesc, "gh pr create")
+			if hasGH != tc.wantGHSection {
+				t.Errorf("has gh pr create = %v, want %v", hasGH, tc.wantGHSection)
+			}
+
+			fetchDesc := defs[builtin.ToolWebFetch]
+			if !strings.Contains(fetchDesc, "Responses exceeding 250 lines or 16384 bytes") {
+				t.Errorf("web_fetch description missing rendered limits: %q", fetchDesc)
+			}
+		})
+	}
+
+	// Verify load_skill and load_rule receive RenderGlobals (.Env and .Limits).
+	skillsDir := filepath.Join(dir, ".agents", "skills", "env-skill")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	skillMD := `---
+apiVersion: warp/v1alpha1
+kind: Skill
+metadata:
+  name: env-skill
+  description: Skill checking env and limits.
+---
+rg={{.Environment.RgAvailable}} maxLines={{.Limits.OutputMaxLines}}`
+	if err := os.WriteFile(filepath.Join(skillsDir, "SKILL.md"), []byte(skillMD), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rulesDir := filepath.Join(dir, ".agents", "rules")
+	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ruleMD := `---
+apiVersion: warp/v1alpha1
+kind: Rule
+metadata:
+  name: env-rule
+  description: Rule checking env and limits.
+---
+git={{.Environment.GitAvailable}} maxBytes={{.Limits.OutputMaxBytes}}`
+	if err := os.WriteFile(filepath.Join(rulesDir, "env-rule.rule.md"), []byte(ruleMD), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ws.Reload(ctx); err != nil {
+		t.Fatalf("ws.Reload: %v", err)
+	}
+
+	skSnap, ok := ws.Catalog().GetSkill("env-skill")
+	if !ok {
+		t.Fatal("env-skill not discovered")
+	}
+
+	rlSnap, ok := ws.Catalog().GetRule("env-rule")
+	if !ok {
+		t.Fatal("env-rule not discovered")
+	}
+
+	globals := workspace.RenderGlobals(
+		workspace.RuntimeEnv{GitAvailable: true, RgAvailable: true},
+		limits,
+	)
+
+	built, err := builtin.New(builtin.Config{
+		Std:           stdLib,
+		Sandbox:       sb,
+		Guard:         guard,
+		Workspace:     ws,
+		AllowedTools:  []string{builtin.ToolLoadSkill, builtin.ToolLoadRule},
+		Skills:        []warp.Skill{*skSnap.Def},
+		Rules:         []warp.Rule{*rlSnap.Def},
+		RenderGlobals: globals,
+	})
+	if err != nil {
+		t.Fatalf("builtin.New(load_skill/load_rule): %v", err)
+	}
+
+	c, err := tools.NewContainer(withExecDeps(t, tools.Config{
+		Tools:         built,
+		Sandbox:       sb,
+		Workspace:     ws,
+		Logger:        log.Default(),
+		AllowedTools:  []string{builtin.ToolLoadSkill, builtin.ToolLoadRule},
+		RenderGlobals: globals,
+	}))
+	if err != nil {
+		t.Fatalf("tools.NewContainer: %v", err)
+	}
+
+	skRes, err := c.Execute(ctx, &message.ToolCall{
+		ID:   "call-env-skill",
+		Name: builtin.ToolLoadSkill,
+		Args: map[string]any{"skill": "env-skill"},
+	})
+	if err != nil || skRes.IsError {
+		t.Fatalf("Execute(load_skill): err=%v res=%+v", err, skRes)
+	}
+
+	if !strings.Contains(skRes.Content.Text(), "rg=true maxLines=250") {
+		t.Errorf("load_skill output = %q, want rg=true maxLines=250", skRes.Content.Text())
+	}
+
+	rlRes, err := c.Execute(ctx, &message.ToolCall{
+		ID:   "call-env-rule",
+		Name: builtin.ToolLoadRule,
+		Args: map[string]any{"rule": "env-rule"},
+	})
+	if err != nil || rlRes.IsError {
+		t.Fatalf("Execute(load_rule): err=%v res=%+v", err, rlRes)
+	}
+
+	if !strings.Contains(rlRes.Content.Text(), "git=true maxBytes=16384") {
+		t.Errorf("load_rule output = %q, want git=true maxBytes=16384", rlRes.Content.Text())
 	}
 }

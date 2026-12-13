@@ -65,7 +65,7 @@ Execute shell commands via `sh -c` inside the workspace sandbox (capturing combi
 <usage_and_execution>
 - **Prefer dedicated tools**: Use `grep` and `glob` instead of `grep` or `find`; `view` and `ls` instead of `cat`, `head`, `tail`, or `ls`; and `write`, `edit`, and `remove` instead of `sed`, `awk`, `echo >`, or `rm`.
 - **Subshell & flags**: Each call runs in an independent subshell (no `cd` or env persistence between calls). Prefer setting `dir` or passing direct paths over `cd` (use `cd` only if requested), chain dependent commands with `&&`, and pass non-interactive flags (`--no-pager`, `-y`) — never run interactive TUI editors or pagers (`git rebase -i`, `git add -i`).
-- **Output truncation**: Output exceeding 500 lines or 32 KB is truncated (keeping first 100 and last 100 lines) with the saved log file path in the notice — inspect omitted output with `view` (`offset`/`limit`) or `grep` instead of re-running.
+- **Output truncation**: Output exceeding {{if and .Limits .Limits.OutputMaxLines}}{{.Limits.OutputMaxLines}}{{else}}500{{end}} lines or {{if and .Limits .Limits.OutputMaxBytes}}{{.Limits.OutputMaxBytes}} bytes{{else}}32 KB{{end}} is truncated (keeping first {{if and .Limits .Limits.OutputHeadLines}}{{.Limits.OutputHeadLines}}{{else}}100{{end}} and last {{if and .Limits .Limits.OutputTailLines}}{{.Limits.OutputTailLines}}{{else}}100{{end}} lines) with the saved log file path in the notice — inspect omitted output with `view` (`offset`/`limit`) or `grep` instead of re-running.
 </usage_and_execution>
 
 <background_execution>
@@ -85,6 +85,7 @@ Commands normally run inside the OS sandbox. Some commands genuinely need host a
 - `excludedCommands` in `sandbox.json` may pre-exempt trusted command patterns while keeping normal permission rules.
 </unsandboxed_execution>
 
+{{if and .Environment .Environment.GitAvailable}}
 <git_and_pr_guidelines>
 - **Commit & PR message quality**: Write for someone unfamiliar with the codebase — a reader seeing only the commit message or PR title/body should understand what problem it solves, why it matters, and its impact without reading the diff or knowing internal identifiers/filenames.
   - First line `< 72` chars using accurate verbs (`add`, `update`, `fix`, `refactor`); wrap an optional context/tradeoff body at 72 chars.
@@ -99,7 +100,7 @@ Commands normally run inside the OS sandbox. Some commands genuinely need host a
      Commit message here.
      EOF
      )"
-     ```
+     ```{{if .Environment.GhAvailable}}
 - **Pull requests** (`gh`, when asked):
   1. Run `git status`, `git diff`, remote tracking check, and `git log` + `git diff main...HEAD` in parallel.
   2. Create a branch, commit, and push with `-u` if needed; summarize **all** changes since diverging from `main` (1–2 "why"-focused bullets):
@@ -108,5 +109,5 @@ Commands normally run inside the OS sandbox. Some commands genuinely need host a
      Summary here.
      EOF
      )"
-     ```
-</git_and_pr_guidelines>
+     ```{{end}}
+</git_and_pr_guidelines>{{end}}

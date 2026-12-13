@@ -3,6 +3,7 @@ package builtin
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/masterkeysrd/tasksmith/api"
@@ -13,11 +14,12 @@ import (
 )
 
 type loadSkillTool struct {
-	skills      map[string]*warp.Skill
-	ws          workspace.View
-	agentName   string
-	agent       *warp.Agent
-	deferredSet map[string]bool
+	skills        map[string]*warp.Skill
+	ws            workspace.View
+	agentName     string
+	agent         *warp.Agent
+	deferredSet   map[string]bool
+	renderGlobals map[string]any
 }
 
 func newLoadSkillTool(
@@ -26,6 +28,7 @@ func newLoadSkillTool(
 	agentName string,
 	agent *warp.Agent,
 	deferredTools []string,
+	renderGlobals map[string]any,
 ) *loadSkillTool {
 	allowed := make(map[string]*warp.Skill, len(skills)*3)
 	for i := range skills {
@@ -50,11 +53,12 @@ func newLoadSkillTool(
 	}
 
 	return &loadSkillTool{
-		skills:      allowed,
-		ws:          ws,
-		agentName:   agentName,
-		agent:       agent,
-		deferredSet: deferredSet,
+		skills:        allowed,
+		ws:            ws,
+		agentName:     agentName,
+		agent:         agent,
+		deferredSet:   deferredSet,
+		renderGlobals: maps.Clone(renderGlobals),
 	}
 }
 
@@ -93,7 +97,7 @@ func (t *loadSkillTool) Execute(_ context.Context, in api.LoadSkillInput) (api.L
 	}
 
 	positionalArgs := workspace.BuildPositionalArgs(sk.Spec.Arguments, in.Arguments)
-	globals := workspace.MergeStringArgs(in.Arguments, nil)
+	globals := workspace.MergeGlobals(t.renderGlobals, workspace.MergeStringArgs(in.Arguments, nil))
 
 	rendered, err := sk.Render(&warp.SkillRenderOptions{
 		Workspace: wsSpec,
