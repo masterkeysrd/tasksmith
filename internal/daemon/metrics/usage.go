@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"sort"
@@ -284,8 +285,8 @@ ORDER BY r.created_at, r.id`, sessionID, sessionID)
 			createdAt string
 			kind, st  string
 			attrsJSON string
-			metric    *string
-			value     *int64
+			metric    sql.NullString
+			value     sql.NullInt64
 		)
 		if err := rows.Scan(&e.ID, &createdAt, &kind, &st, &e.WorkspaceRoot, &e.SessionID, &e.ParentSessionID,
 			&e.TurnID, &e.MessageID, &e.Agent, &attrsJSON, &metric, &value); err != nil {
@@ -305,8 +306,8 @@ ORDER BY r.created_at, r.id`, sessionID, sessionID)
 			cur = &out[len(out)-1]
 		}
 
-		if metric != nil && value != nil {
-			cur.Measurements = append(cur.Measurements, Measurement{Metric: Metric(*metric), Value: *value})
+		if metric.Valid && value.Valid {
+			cur.Measurements = append(cur.Measurements, Measurement{Metric: Metric(metric.String), Value: value.Int64})
 		}
 	}
 
@@ -327,15 +328,79 @@ func (s *Store) SessionUsage(ctx context.Context, sessionID string) (api.Session
 	return u.Snapshot(), nil
 }
 
+// loadUsage streams persisted metric rows for sessionID and its child sessions
+// directly into a [Usage] accumulator without materializing an intermediate
+// []Entry slice. Only the columns consumed by [Usage.Apply] are queried.
 func (s *Store) loadUsage(ctx context.Context, sessionID string) (*Usage, error) {
-	entries, err := s.LoadEntries(ctx, sessionID)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT r.id, r.created_at, r.kind, r.status, r.session_id, r.attrs, m.metric, m.value
+FROM metrics_records r LEFT JOIN metrics_measurements m ON m.record_id = r.id
+WHERE r.session_id = ? OR r.parent_session_id = ?
+ORDER BY r.created_at, r.id`, sessionID, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("metrics: load usage: %w", err)
 	}
+	defer func() { _ = rows.Close() }()
 
 	u := NewUsage(sessionID)
-	for _, e := range entries {
-		u.Apply(e)
+
+	var (
+		cur    Entry
+		hasCur bool
+	)
+
+	for rows.Next() {
+		var (
+			id        string
+			createdAt string
+			kind      string
+			st        string
+			rowSessID string
+			attrsJSON string
+			metric    sql.NullString
+			value     sql.NullInt64
+		)
+		if err := rows.Scan(&id, &createdAt, &kind, &st, &rowSessID, &attrsJSON, &metric, &value); err != nil {
+			return nil, fmt.Errorf("metrics: scan usage entry: %w", err)
+		}
+
+		if !hasCur || cur.ID != id {
+			if hasCur {
+				u.Apply(cur)
+			}
+
+			attrs, err := decodeAttrs(attrsJSON)
+			if err != nil {
+				return nil, err
+			}
+
+			ts, _ := time.Parse(time.RFC3339Nano, createdAt)
+			cur = Entry{
+				ID:           id,
+				CreatedAt:    ts,
+				SessionID:    rowSessID,
+				Kind:         Kind(kind),
+				Status:       Status(st),
+				Attrs:        attrs,
+				Measurements: cur.Measurements[:0],
+			}
+			hasCur = true
+		}
+
+		if metric.Valid && value.Valid {
+			cur.Measurements = append(cur.Measurements, Measurement{
+				Metric: Metric(metric.String),
+				Value:  value.Int64,
+			})
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("metrics: load usage rows: %w", err)
+	}
+
+	if hasCur {
+		u.Apply(cur)
 	}
 
 	return u, nil
