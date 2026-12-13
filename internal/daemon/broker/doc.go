@@ -23,10 +23,11 @@
 // # Topic ring buffers & replay
 //
 // Each topic maintains a ring buffer ([DefaultRingSize] capacity by default,
-// configurable via [WithTopicBufferSize]). [Subscriber.SubscribeSince] replays
-// messages with ID greater than a given cursor from the ring buffer, enabling
-// gap-free reconnection. If the cursor is older than the oldest retained
-// message, the subscription fails with [ErrNeedSync].
+// configurable via [WithTopicBufferSize], and bounded to 4 MiB of retained
+// payload bytes per topic). [Subscriber.SubscribeSince] replays messages with ID
+// greater than a given cursor from the ring buffer, enabling gap-free
+// reconnection. If the cursor is older than the oldest retained message (or
+// evicted by the byte cap), the subscription fails with [ErrNeedSync].
 //
 // # Integration
 //

@@ -1624,3 +1624,166 @@ func startCoordinatorGatedTurn(
 
 	return sess, func() { close(gate) }
 }
+
+func TestSessionRegistersBrokerEventSizers(t *testing.T) {
+	b := broker.New()
+	topic := api.SessionStreamTopic("s1")
+
+	live := broker.NewSubscriber("live")
+	if err := b.Add(live); err != nil {
+		t.Fatalf("Add(live): %v", err)
+	}
+
+	if _, err := live.Subscribe(topic); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	receiveID := func(sub *broker.Subscriber) string {
+		t.Helper()
+
+		select {
+		case msg := <-sub.Ch():
+			return msg.ID
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for broker message")
+			return ""
+		}
+	}
+
+	// EntryAddedEvent (~1.5 MiB) + ChunkEvent (~1.5 MiB) fit within the 4 MiB ring cap.
+	b.Publish(topic, api.EntryAddedEvent{
+		SessionID: "s1",
+		Entry: api.TimelineEntry{
+			ID:   "e1",
+			Kind: api.TimelineKindMessage,
+			Message: &api.Message{
+				ID:   "m1",
+				Role: api.RoleAssistant,
+				Content: []api.Block{
+					{
+						Type: api.BlockText,
+						Text: strings.Repeat("a", 1536<<10),
+					},
+				},
+			},
+		},
+	})
+	idEntry := receiveID(live)
+
+	b.Publish(topic, api.ChunkEvent{
+		SessionID: "s1",
+		Chunk: api.Chunk{
+			ID: "c1",
+			Content: []api.Block{
+				{
+					Type: api.BlockText,
+					Text: strings.Repeat("b", 1536<<10),
+				},
+			},
+		},
+	})
+	idChunk := receiveID(live)
+
+	// PermissionRequestedEvent (~2 MiB) pushes total past 4 MiB and evicts idEntry,
+	// while idChunk and idPerm remain replayable.
+	b.Publish(topic, api.PermissionRequestedEvent{
+		SessionID: "s1",
+		Permissions: []api.PermissionRequest{
+			{
+				ID:   "p1",
+				Diff: strings.Repeat("+", 2<<20),
+			},
+		},
+	})
+	idPerm := receiveID(live)
+
+	staleEntry := broker.NewSubscriber("stale-entry")
+	if err := b.Add(staleEntry); err != nil {
+		t.Fatalf("Add(stale-entry): %v", err)
+	}
+
+	if _, err := staleEntry.SubscribeSince(idEntry, topic); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(idEntry) err = %v, want ErrNeedSync", err)
+	}
+
+	replayChunk := broker.NewSubscriber("replay-chunk")
+	if err := b.Add(replayChunk); err != nil {
+		t.Fatalf("Add(replay-chunk): %v", err)
+	}
+
+	if _, err := replayChunk.SubscribeSince(idChunk, topic); err != nil {
+		t.Fatalf("SubscribeSince(idChunk) err = %v, want nil", err)
+	}
+
+	if got := receiveID(replayChunk); got != idPerm {
+		t.Fatalf("replayed ID = %q, want %q", got, idPerm)
+	}
+
+	// PlanReviewRequestedEvent (~3 MiB) evicts idChunk and idPerm.
+	b.Publish(topic, api.PlanReviewRequestedEvent{
+		SessionID: "s1",
+		PlanReviews: []api.PlanReviewRequest{
+			{
+				ID:      "pr1",
+				Content: strings.Repeat("#", 3<<20),
+			},
+		},
+	})
+	idPlan := receiveID(live)
+
+	stalePerm := broker.NewSubscriber("stale-perm")
+	if err := b.Add(stalePerm); err != nil {
+		t.Fatalf("Add(stale-perm): %v", err)
+	}
+
+	if _, err := stalePerm.SubscribeSince(idPerm, topic); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(idPerm) err = %v, want ErrNeedSync", err)
+	}
+
+	caughtUp := broker.NewSubscriber("caught-up")
+	if err := b.Add(caughtUp); err != nil {
+		t.Fatalf("Add(caught-up): %v", err)
+	}
+
+	if _, err := caughtUp.SubscribeSince(idPlan, topic); err != nil {
+		t.Fatalf("SubscribeSince(idPlan) err = %v, want nil", err)
+	}
+
+	// SessionUpdatedEvent (~3 MiB nested subagent payload) evicts idPlan.
+	b.Publish(topic, api.SessionUpdatedEvent{
+		Workspace: "/repo",
+		Session: api.Session{
+			ID: "s1",
+			Subagents: []api.Session{
+				{
+					ID: "sub-1",
+					PendingPlanReviews: []api.PlanReviewRequest{
+						{
+							ID:      "sub-pr",
+							Content: strings.Repeat("p", 3<<20),
+						},
+					},
+				},
+			},
+		},
+	})
+	idSession := receiveID(live)
+
+	stalePlan := broker.NewSubscriber("stale-plan")
+	if err := b.Add(stalePlan); err != nil {
+		t.Fatalf("Add(stale-plan): %v", err)
+	}
+
+	if _, err := stalePlan.SubscribeSince(idPlan, topic); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(idPlan) after session update err = %v, want ErrNeedSync", err)
+	}
+
+	caughtUpSession := broker.NewSubscriber("caught-up-session")
+	if err := b.Add(caughtUpSession); err != nil {
+		t.Fatalf("Add(caught-up-session): %v", err)
+	}
+
+	if _, err := caughtUpSession.SubscribeSince(idSession, topic); err != nil {
+		t.Fatalf("SubscribeSince(idSession) err = %v, want nil", err)
+	}
+}

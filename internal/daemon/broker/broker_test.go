@@ -578,3 +578,228 @@ func TestResumeMultiTopicReplay(t *testing.T) {
 		b.Remove(sub)
 	}
 }
+
+type sizedEvent struct {
+	name  string
+	bytes int
+}
+
+func (e sizedEvent) EventType() string { return e.name }
+
+type payloadEvent struct {
+	kind string
+	body string
+}
+
+func (e payloadEvent) EventType() string { return e.kind }
+
+type blobEvent struct {
+	kind string
+	diff string
+}
+
+func (e blobEvent) EventType() string { return e.kind }
+
+func init() {
+	broker.RegisterSizer[sizedEvent](nil) // nil sizer must be ignored safely
+	broker.RegisterSizer(func(e sizedEvent) int {
+		return e.bytes
+	})
+	broker.RegisterSizer(func(e payloadEvent) int {
+		return 128 + len(e.kind) + len(e.body)
+	})
+	broker.RegisterSizer(func(e blobEvent) int {
+		return 128 + len(e.kind) + len(e.diff)
+	})
+}
+
+func TestTopicByteCapEvictsBeforeRingSize(t *testing.T) {
+	b := broker.New()
+
+	sub := registered(t, b, "live")
+	if _, err := sub.Subscribe("sessions.stream"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each payload is ~1 MiB, so 5 messages (~5 MiB) exceed the 4 MiB per-topic
+	// byte cap well before DefaultRingSize (128).
+	chunkPayload := strings.Repeat("a", 1<<20)
+
+	var ids []string
+
+	for i := range 3 {
+		ev := payloadEvent{
+			kind: fmt.Sprintf("entry-%d", i),
+			body: chunkPayload,
+		}
+		b.Publish("sessions.stream", ev)
+		ids = append(ids, receive(t, sub).ID)
+	}
+
+	for i := range 2 {
+		ev := payloadEvent{
+			kind: fmt.Sprintf("chunk-%d", i),
+			body: chunkPayload,
+		}
+		b.Publish("sessions.stream", ev)
+		ids = append(ids, receive(t, sub).ID)
+	}
+
+	// Oldest messages (ids[0], ids[1]) were evicted by the 4 MiB cap; ids[2..4] remain.
+	stale := registered(t, b, "stale")
+	if _, err := stale.SubscribeSince(ids[0], "sessions.stream"); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(ids[0]) err = %v, want ErrNeedSync", err)
+	}
+
+	recent := registered(t, b, "recent")
+	if _, err := recent.SubscribeSince(ids[2], "sessions.stream"); err != nil {
+		t.Fatalf("SubscribeSince(ids[2]) err = %v, want nil", err)
+	}
+
+	for _, wantID := range ids[3:] {
+		got := receive(t, recent)
+		if got.ID != wantID {
+			t.Fatalf("replayed ID = %q, want %q", got.ID, wantID)
+		}
+	}
+
+	assertNothing(t, recent)
+}
+
+func TestOversizedEventDeliveredLiveNotRetainedAndSweptSafely(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := broker.New(broker.WithIdleTTL(time.Minute))
+
+		sub := registered(t, b, "live")
+		if _, err := sub.Subscribe("sessions.stream"); err != nil {
+			t.Fatal(err)
+		}
+
+		b.Publish("sessions.stream", payloadEvent{
+			kind: "entry_added",
+			body: "before oversized",
+		})
+		smallID := receive(t, sub).ID
+
+		// Exceed 4 MiB in a single event.
+		oversized := payloadEvent{
+			kind: "entry_added",
+			body: strings.Repeat("x", (4<<20)+1024),
+		}
+		b.Publish("sessions.stream", oversized)
+
+		gotOversized := receive(t, sub)
+		if gotOversized.Event.EventType() != "entry_added" {
+			t.Fatalf("live oversized event type = %q, want %q", gotOversized.Event.EventType(), "entry_added")
+		}
+
+		// Older cursor before the oversized event must fail with ErrNeedSync.
+		stale := registered(t, b, "stale")
+		if _, err := stale.SubscribeSince(smallID, "sessions.stream"); !errors.Is(err, broker.ErrNeedSync) {
+			t.Fatalf("SubscribeSince(smallID) err = %v, want ErrNeedSync", err)
+		}
+
+		// Client that already received the oversized event (since == latestID) is caught up.
+		caughtUp := registered(t, b, "caught-up")
+		if _, err := caughtUp.SubscribeSince(gotOversized.ID, "sessions.stream"); err != nil {
+			t.Fatalf("SubscribeSince(latestID) err = %v, want nil", err)
+		}
+
+		assertNothing(t, caughtUp)
+
+		// Drop all subscribers and let idle sweep reclaim the emptied ring (count == 0).
+		sub.Close()
+		caughtUp.Close()
+		synctest.Sleep(2 * time.Minute)
+
+		// Trigger sweep via Publish on another topic; must not panic on count == 0.
+		b.Publish("sessions.other", sizedEvent{name: "ping", bytes: 256})
+
+		afterSweepStale := registered(t, b, "after-sweep-stale")
+		if _, err := afterSweepStale.SubscribeSince(smallID, "sessions.stream"); !errors.Is(err, broker.ErrNeedSync) {
+			t.Fatalf("SubscribeSince(smallID) after sweep err = %v, want ErrNeedSync", err)
+		}
+
+		afterSweepLatest := registered(t, b, "after-sweep-latest")
+		if _, err := afterSweepLatest.SubscribeSince(gotOversized.ID, "sessions.stream"); err != nil {
+			t.Fatalf("SubscribeSince(latestID) after sweep err = %v, want nil", err)
+		}
+	})
+}
+
+func TestByteCapEstimationVariants(t *testing.T) {
+	b := broker.New()
+
+	sub := registered(t, b, "live")
+	if _, err := sub.Subscribe("t.variants"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Custom registered sizer at 2 MiB: two fit, third evicts first.
+	b.Publish("t.variants", sizedEvent{name: "first", bytes: 2 << 20})
+	id1 := receive(t, sub).ID
+
+	b.Publish("t.variants", sizedEvent{name: "second", bytes: 2 << 20})
+	id2 := receive(t, sub).ID
+
+	// Both id1 and id2 fit within 4 MiB, so subscribing since id1 replays id2.
+	checkFit := registered(t, b, "fit")
+	if _, err := checkFit.SubscribeSince(id1, "t.variants"); err != nil {
+		t.Fatalf("SubscribeSince(id1) before eviction err = %v, want nil", err)
+	}
+
+	if got := receive(t, checkFit); got.ID != id2 {
+		t.Fatalf("replayed ID = %q, want %q", got.ID, id2)
+	}
+
+	checkFit.Close()
+
+	// Large blobEvent (~3 MiB) evicts id1 and id2.
+	b.Publish("t.variants", blobEvent{
+		kind: "permission_requested",
+		diff: strings.Repeat("+", 3<<20),
+	})
+	id3 := receive(t, sub).ID
+
+	stale := registered(t, b, "stale")
+	if _, err := stale.SubscribeSince(id1, "t.variants"); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(id1) after diff eviction err = %v, want ErrNeedSync", err)
+	}
+
+	// Non-positive sizer return, unregistered event, and nil event fall back to baseline (128 bytes)
+	// and fit alongside id3 (~3 MiB) without evicting id3.
+	b.Publish("t.variants", sizedEvent{name: "non-positive", bytes: -1})
+	_ = receive(t, sub)
+
+	b.Publish("t.variants", testEvent{name: "unregistered"})
+	_ = receive(t, sub)
+
+	b.Publish("t.variants", nil)
+	_ = receive(t, sub)
+
+	stillRetained := registered(t, b, "still-retained")
+	if _, err := stillRetained.SubscribeSince(id3, "t.variants"); err != nil {
+		t.Fatalf("SubscribeSince(id3) after baseline events err = %v, want nil", err)
+	}
+
+	stillRetained.Close()
+
+	// Large payloadEvent (~3 MiB) evicts id3.
+	b.Publish("t.variants", payloadEvent{
+		kind: "plan_review_requested",
+		body: strings.Repeat("#", 3<<20),
+	})
+	id4 := receive(t, sub).ID
+
+	stalePlan := registered(t, b, "stale-plan")
+	if _, err := stalePlan.SubscribeSince(id3, "t.variants"); !errors.Is(err, broker.ErrNeedSync) {
+		t.Fatalf("SubscribeSince(id3) after plan eviction err = %v, want ErrNeedSync", err)
+	}
+
+	caughtUp := registered(t, b, "caught-up")
+	if _, err := caughtUp.SubscribeSince(id4, "t.variants"); err != nil {
+		t.Fatalf("SubscribeSince(id4) err = %v, want nil", err)
+	}
+
+	assertNothing(t, caughtUp)
+}

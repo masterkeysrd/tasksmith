@@ -3,6 +3,7 @@ package broker
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -36,9 +37,66 @@ const (
 	// DefaultRingSize is the default topic ring buffer capacity.
 	DefaultRingSize = 128
 
+	// defaultRingMaxBytes bounds the retained payload bytes per topic ring buffer.
+	defaultRingMaxBytes = 4 << 20
+
+	// eventBaselineBytes is the fallback byte estimate for events without a
+	// registered sizer or whose sizer reports a non-positive size.
+	eventBaselineBytes = 128
+
 	// MaxTopics bounds the number of topics a single subscriber may hold.
 	MaxTopics = 256
 )
+
+var (
+	sizerMu sync.RWMutex
+	sizers  = make(map[reflect.Type]func(Event) int)
+)
+
+// RegisterSizer registers a byte-size estimator for events of type T so the
+// broker can bound per-topic ring retention without importing concrete event
+// schemas. A nil fn is ignored.
+func RegisterSizer[T Event](fn func(T) int) {
+	if fn == nil {
+		return
+	}
+
+	typ := reflect.TypeFor[T]()
+
+	sizerMu.Lock()
+	defer sizerMu.Unlock()
+
+	sizers[typ] = func(ev Event) int {
+		typed, ok := ev.(T)
+		if !ok {
+			return 0
+		}
+
+		return fn(typed)
+	}
+}
+
+func estimateEventBytes(ev Event) int {
+	if ev == nil {
+		return eventBaselineBytes
+	}
+
+	typ := reflect.TypeOf(ev)
+
+	sizerMu.RLock()
+	fn := sizers[typ]
+	sizerMu.RUnlock()
+
+	if fn == nil {
+		return eventBaselineBytes
+	}
+
+	if n := fn(ev); n > 0 {
+		return n
+	}
+
+	return eventBaselineBytes
+}
 
 var (
 	// ErrClosed is the reason of a subscriber that was closed by its owner.
@@ -112,13 +170,17 @@ func WithIdleTTL(ttl time.Duration) Option {
 }
 
 type topicRing struct {
-	lastUse time.Time
-	floor   string
-	buf     []Message
-	cap     int
-	start   int
-	count   int
-	evicted bool
+	lastUse  time.Time
+	floor    string
+	latestID string
+	buf      []Message
+	sizes    []int
+	cap      int
+	start    int
+	count    int
+	bytes    int
+	maxBytes int
+	evicted  bool
 }
 
 func newTopicRing(capacity int) *topicRing {
@@ -127,21 +189,65 @@ func newTopicRing(capacity int) *topicRing {
 	}
 
 	return &topicRing{
-		buf: make([]Message, capacity),
-		cap: capacity,
+		buf:      make([]Message, capacity),
+		sizes:    make([]int, capacity),
+		cap:      capacity,
+		maxBytes: defaultRingMaxBytes,
 	}
 }
 
 func (r *topicRing) push(msg Message) {
+	r.latestID = msg.ID
+	msgBytes := estimateEventBytes(msg.Event)
+
+	if msgBytes > r.maxBytes {
+		if r.count > 0 {
+			clear(r.buf)
+			clear(r.sizes)
+		}
+
+		r.start = 0
+		r.count = 0
+		r.bytes = 0
+		r.evicted = true
+		r.floor = max(r.floor, msg.ID)
+
+		return
+	}
+
+	for r.count > 0 && r.bytes+msgBytes > r.maxBytes {
+		r.evictOldest()
+	}
+
 	if r.count < r.cap {
 		idx := (r.start + r.count) % r.cap
 		r.buf[idx] = msg
+		r.sizes[idx] = msgBytes
 		r.count++
-	} else {
-		r.buf[r.start] = msg
-		r.start = (r.start + 1) % r.cap
-		r.evicted = true
+		r.bytes += msgBytes
+
+		return
 	}
+
+	evicted := r.buf[r.start]
+	r.bytes -= r.sizes[r.start]
+	r.buf[r.start] = msg
+	r.sizes[r.start] = msgBytes
+	r.bytes += msgBytes
+	r.start = (r.start + 1) % r.cap
+	r.evicted = true
+	r.floor = max(r.floor, evicted.ID)
+}
+
+func (r *topicRing) evictOldest() {
+	evicted := r.buf[r.start]
+	r.bytes -= r.sizes[r.start]
+	r.buf[r.start] = Message{}
+	r.sizes[r.start] = 0
+	r.start = (r.start + 1) % r.cap
+	r.count--
+	r.evicted = true
+	r.floor = max(r.floor, evicted.ID)
 }
 
 func (r *topicRing) oldest() Message {
@@ -223,10 +329,10 @@ func (b *Broker) sweepLocked(now time.Time) {
 	}
 
 	b.nextSweep = now.Add(b.idleTTL)
+
 	for topic, ring := range b.rings {
 		if len(b.topics[topic]) == 0 && now.Sub(ring.lastUse) >= b.idleTTL {
-			latest := ring.buf[(ring.start+ring.count-1)%ring.cap].ID
-			b.reclaimed = max(b.reclaimed, latest)
+			b.reclaimed = max(b.reclaimed, ring.latestID)
 			delete(b.rings, topic)
 		}
 	}

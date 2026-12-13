@@ -8,6 +8,7 @@ import (
 	"github.com/masterkeysrd/loom/message"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/uuid"
+	"github.com/masterkeysrd/tasksmith/internal/daemon/broker"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/harness"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/media"
 	"github.com/masterkeysrd/tasksmith/internal/daemon/timeline"
@@ -468,4 +469,255 @@ func ToAPITimelineEntry(entry timeline.Entry) (api.TimelineEntry, error) {
 	}
 
 	return out, nil
+}
+
+const (
+	eventSizerBaselineBytes = 128
+	maxSizerDepth           = 8
+)
+
+func init() {
+	broker.RegisterSizer(entryAddedEventBytes)
+	broker.RegisterSizer(chunkEventBytes)
+	broker.RegisterSizer(permissionRequestedEventBytes)
+	broker.RegisterSizer(questionRequestedEventBytes)
+	broker.RegisterSizer(planReviewRequestedEventBytes)
+	broker.RegisterSizer(queueUpdatedEventBytes)
+	broker.RegisterSizer(sessionCreatedEventBytes)
+	broker.RegisterSizer(sessionUpdatedEventBytes)
+}
+
+func entryAddedEventBytes(e api.EntryAddedEvent) int {
+	return eventSizerBaselineBytes + len(e.SessionID) + timelineEntryBytes(e.Entry)
+}
+
+func chunkEventBytes(e api.ChunkEvent) int {
+	return eventSizerBaselineBytes + len(e.SessionID) + len(e.Chunk.ID) + blocksBytes(e.Chunk.Content)
+}
+
+func permissionRequestedEventBytes(e api.PermissionRequestedEvent) int {
+	n := eventSizerBaselineBytes + len(e.SessionID)
+	for _, req := range e.Permissions {
+		n += permissionRequestBytes(req)
+	}
+
+	return n
+}
+
+func questionRequestedEventBytes(e api.QuestionRequestedEvent) int {
+	n := eventSizerBaselineBytes + len(e.SessionID)
+	for _, req := range e.Questions {
+		n += questionRequestBytes(req)
+	}
+
+	return n
+}
+
+func planReviewRequestedEventBytes(e api.PlanReviewRequestedEvent) int {
+	n := eventSizerBaselineBytes + len(e.SessionID)
+	for _, req := range e.PlanReviews {
+		n += planReviewRequestBytes(req)
+	}
+
+	return n
+}
+
+func queueUpdatedEventBytes(e api.QueueUpdatedEvent) int {
+	return eventSizerBaselineBytes + len(e.SessionID) + queueItemsBytes(e.Queue)
+}
+
+func sessionCreatedEventBytes(e api.SessionCreatedEvent) int {
+	return eventSizerBaselineBytes + len(e.Workspace) + sessionBytes(e.Session, 0)
+}
+
+func sessionUpdatedEventBytes(e api.SessionUpdatedEvent) int {
+	return eventSizerBaselineBytes + len(e.Workspace) + sessionBytes(e.Session, 0)
+}
+
+func queueItemsBytes(items []api.QueueItem) int {
+	n := 0
+
+	for _, item := range items {
+		n += len(item.ID) + len(item.Kind) + len(item.Command) + 32
+		if item.Message != nil {
+			n += messageBytes(*item.Message)
+		}
+
+		if item.Compact != nil {
+			n += len(item.Compact.Focus)
+		}
+	}
+
+	return n
+}
+
+func sessionBytes(s api.Session, depth int) int {
+	if depth >= maxSizerDepth {
+		return 128
+	}
+
+	n := 256 + len(s.ID) + len(s.Title) + len(s.ParentID) + len(s.ForkedFrom) + len(s.WorkDir) + len(s.Activity)
+	n += queueItemsBytes(s.Queue)
+
+	for _, p := range s.PendingPermissions {
+		n += permissionRequestBytes(p)
+	}
+
+	for _, q := range s.PendingQuestions {
+		n += questionRequestBytes(q)
+	}
+
+	for _, pr := range s.PendingPlanReviews {
+		n += planReviewRequestBytes(pr)
+	}
+
+	for _, todo := range s.Todos {
+		n += len(todo.Content) + len(todo.ActiveText) + len(todo.Status) + 48
+	}
+
+	for _, task := range s.Tasks {
+		n += len(task.ID) + len(task.Title) + len(task.Command) + len(task.Error) + len(task.LogPath) + 64
+	}
+
+	for _, diag := range s.Diagnostics {
+		n += len(diag.Code) + len(diag.Setting) + len(diag.Message) + 32
+	}
+
+	for _, sub := range s.Subagents {
+		n += sessionBytes(sub, depth+1)
+	}
+
+	return n
+}
+
+func timelineEntryBytes(entry api.TimelineEntry) int {
+	n := len(entry.ID) + len(entry.SessionID) + len(entry.Kind) + 64
+	if entry.Message != nil {
+		n += messageBytes(*entry.Message)
+	}
+
+	if entry.Command != nil {
+		n += len(entry.Command.Command) + len(entry.Command.Output)
+	}
+
+	if entry.Permission != nil {
+		n += permissionRequestBytes(entry.Permission.Request) + len(entry.Permission.Decision.Feedback)
+	}
+
+	if entry.Question != nil {
+		n += questionRequestBytes(entry.Question.Request)
+		for _, ans := range entry.Question.Response.Answers {
+			n += len(ans.Question) + len(ans.Text)
+		}
+	}
+
+	if entry.PlanReview != nil {
+		n += planReviewRequestBytes(entry.PlanReview.Request) + len(entry.PlanReview.Decision.Feedback)
+	}
+
+	if entry.Compacted != nil {
+		n += len(entry.Compacted.Focus) + len(entry.Compacted.Summary)
+	}
+
+	return n
+}
+
+func messageBytes(msg api.Message) int {
+	n := len(msg.ID) + len(msg.Role) + len(msg.StructuredContent) + len(msg.ToolCallID) + len(msg.Name) + 64
+	n += blocksBytes(msg.Content)
+
+	for _, att := range msg.Attachments {
+		n += len(att.Ref) + len(att.Target) + 32
+	}
+
+	return n
+}
+
+func blocksBytes(blocks []api.Block) int {
+	n := 0
+	for _, block := range blocks {
+		n += len(block.Type) + len(block.Text) + len(block.Signature) + 32
+		if block.ToolCall != nil {
+			n += len(block.ToolCall.ID) + len(block.ToolCall.Name) + mapBytes(block.ToolCall.Args, 0)
+		}
+
+		for _, ann := range block.Annotations {
+			n += len(ann.URL) + len(ann.Title) + mapBytes(ann.Fields, 0)
+		}
+	}
+
+	return n
+}
+
+func permissionRequestBytes(req api.PermissionRequest) int {
+	n := len(req.ID) + len(req.ToolCallID) + len(req.Target) + len(req.Summary) + len(req.Diff) + 64
+	for _, part := range req.Parts {
+		n += len(part.Command) + 32
+	}
+
+	return n
+}
+
+func questionRequestBytes(req api.QuestionRequest) int {
+	n := len(req.ID) + len(req.Title) + len(req.Description) + 64
+	for _, q := range req.Questions {
+		n += len(q.Question) + len(q.Description) + 32
+		for _, opt := range q.Options {
+			n += len(opt.Label) + len(opt.Description) + 24
+		}
+	}
+
+	return n
+}
+
+func planReviewRequestBytes(req api.PlanReviewRequest) int {
+	return len(req.ID) + len(req.ToolCallID) + len(req.Path) + len(req.Content) + 64
+}
+
+func mapBytes(m map[string]any, depth int) int {
+	if len(m) == 0 {
+		return 0
+	}
+
+	if depth >= maxSizerDepth {
+		return len(m) * 16
+	}
+
+	n := 0
+	for k, v := range m {
+		n += len(k) + anyBytes(v, depth+1) + 16
+	}
+
+	return n
+}
+
+func anyBytes(v any, depth int) int {
+	if depth >= maxSizerDepth {
+		return 16
+	}
+
+	switch val := v.(type) {
+	case string:
+		return len(val)
+	case []byte:
+		return len(val)
+	case []string:
+		n := 0
+		for _, s := range val {
+			n += len(s) + 16
+		}
+
+		return n
+	case []any:
+		n := 0
+		for _, item := range val {
+			n += anyBytes(item, depth+1) + 16
+		}
+
+		return n
+	case map[string]any:
+		return mapBytes(val, depth+1)
+	default:
+		return 8
+	}
 }
