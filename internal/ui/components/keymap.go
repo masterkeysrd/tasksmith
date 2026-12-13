@@ -3,8 +3,8 @@ package components
 import (
 	"cmp"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/trail"
 )
 
 type KeyAction struct {

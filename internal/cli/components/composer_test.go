@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/engine"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/trail"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -368,7 +368,7 @@ func TestComposerDeletedImageDoesNotReattach(t *testing.T) {
 	coretestutils.SetupXDG(t, "tasksmith")
 
 	cb := &staticMapClipboard{items: map[string][]byte{"image/png": {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1}}}
-	inst, b := createComposerInstance(t, st, ComposerProps{}, trail.WithEngineOptions(engine.Options{Clipboard: cb}))
+	inst, b := createComposerInstance(t, st, ComposerProps{}, trail.WithEngineOptions(term.Options{Clipboard: cb}))
 	pressKey(inst, 'v', key.ModCtrl)
 	deadline := time.Now().Add(time.Second)
 	for !strings.Contains(testutils.SurfaceText(b), "Image #1 ·") {

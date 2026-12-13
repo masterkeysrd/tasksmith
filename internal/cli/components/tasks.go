@@ -4,8 +4,9 @@ import (
 	"strings"
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -51,11 +52,11 @@ func NewTasksBarStyles(s *theme.Scheme) TasksBarStyles {
 	return TasksBarStyles{
 		Container: c.Column.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			Border(border),
 		Row: c.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
 		Dot:       dot,
@@ -124,28 +125,28 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 			elapsed = format.Duration(time.Since(sub.CreatedAt).Truncate(time.Second))
 		}
 
-		subagentRow := kx.Box.Style(
+		subagentRow := term.Box.Style(
 			sheet.Row,
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.Agent.Foreground(agentColor),
 				kx.Text("● "),
 			),
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.Label,
 				kx.Text("Agent("),
 			),
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.AgentName.Foreground(agentColor),
 				kx.Text(sub.Config.Agent),
 			),
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.Title,
 				kx.Text(": "+title+")"),
 			),
 			SubagentModelBadge.Props(SubagentModelBadgeProps{Session: sub}),
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.Activity, kx.Text(activity)),
-			kx.Span.Style(
+			term.Span.Style(
 				sheet.Elapsed,
 				kx.Text(" · "+elapsed),
 			),
@@ -174,17 +175,17 @@ var TasksBar = kx.FC("TasksBar", func(props TasksBarProps) kx.Node {
 		}
 
 		rowChildren := []kx.Node{
-			kx.Span.Style(sheet.Dot, kx.Text("● ")),
-			kx.Span.Style(sheet.Time, kx.Text("["+timeStr+"] ")),
-			kx.Span.Style(sheet.Summary, kx.Text(summaryText)),
-			kx.Span.Style(sheet.Status, kx.Text(string(t.Status))),
+			term.Span.Style(sheet.Dot, kx.Text("● ")),
+			term.Span.Style(sheet.Time, kx.Text("["+timeStr+"] ")),
+			term.Span.Style(sheet.Summary, kx.Text(summaryText)),
+			term.Span.Style(sheet.Status, kx.Text(string(t.Status))),
 		}
 
-		rows = append(rows, kx.Box.Style(
+		rows = append(rows, term.Box.Style(
 			sheet.Row, rowChildren...))
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Container, rows...)
 })
 

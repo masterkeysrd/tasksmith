@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -71,7 +72,7 @@ func TestShellSurfaces(t *testing.T) {
 		}
 	})
 	t.Run("narrow container and tabs stay single line", func(t *testing.T) {
-		boxed := kx.Box.Style(
+		boxed := term.Box.Style(
 			style.S().Width(style.Cells(28)),
 			widget("git commit -m \"hello\t"+strings.Repeat("world ", 10)+"\""),
 		)

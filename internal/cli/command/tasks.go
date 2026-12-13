@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/flight"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/flight"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -210,15 +211,15 @@ var TaskOutputViewer = kx.FC("TaskOutputViewer", func(props TaskOutputViewerProp
 		Title: fmt.Sprintf("%s (%s):", title, t.Status), Notice: notice(), Bindings: bindings,
 	},
 		kx.If(cmd != "", func() kx.Node {
-			return kx.Span.Style(sheet.Command, kx.Text("$ "+cmd))
+			return term.Span.Style(sheet.Command, kx.Text("$ "+cmd))
 		}),
-		kx.Span.Style(sheet.Output, kx.Text(text)),
+		term.Span.Style(sheet.Output, kx.Text(text)),
 	)
 })
 
 var MissingTask = kx.FC("MissingTask", func(back func()) kx.Node {
 	kx.UseEffect(back)
-	return kx.Box(kx.BoxProps{})
+	return term.Box(term.BoxProps{})
 })
 
 type tasksListRoute struct{}

@@ -9,8 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -103,8 +104,8 @@ type MCPToolDetailProps struct {
 // the input schema it expects and, for a prohibited tool, the way to permit it.
 var MCPToolDetail = kx.FC("MCPToolDetail", func(props MCPToolDetailProps) kx.Node {
 	common := styles.UseCommon()
-	size := kx.UseViewportSize()
-	width := size.Width - mcpCardIndent
+	size := term.UseViewportSize()
+	width := int(size.Width) - mcpCardIndent
 	bindings := uicomponents.UseKeyMap([]uicomponents.KeyAction{
 		{Hint: "↑/↓", Label: "Scroll"},
 		{Keys: []string{"e"}, Label: "Enable in manifest", OnPress: props.OnEnable, Disabled: props.OnEnable == nil},
@@ -114,7 +115,7 @@ var MCPToolDetail = kx.FC("MCPToolDetail", func(props MCPToolDetailProps) kx.Nod
 	description := strings.TrimSpace(props.Tool.Description)
 
 	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
-		MaxHeight:  mcpInspectorHeight(size.Height),
+		MaxHeight:  mcpInspectorHeight(int(size.Height)),
 		OuterStyle: &common.Panel,
 		Bindings:   bindings,
 	},

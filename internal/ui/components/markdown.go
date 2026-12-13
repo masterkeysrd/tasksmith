@@ -7,8 +7,9 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components/icon"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -32,9 +33,9 @@ type MarkdownStyles struct {
 func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 	common := styles.NewCommon(s)
 	block := style.S().
-		Width(style.Percent(100)).
-		MaxWidth(style.Percent(100)).
-		MinWidth(style.Percent(0))
+		Width(style.Pct(100)).
+		MaxWidth(style.Pct(100)).
+		MinWidth(style.Pct(0))
 	wrap := style.S().
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
@@ -63,7 +64,7 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 		Gap:      style.S().MarginBottom(1),
 		NoGap:    style.S().MarginBottom(0),
 		TitleGap: style.S().MarginBottom(2),
-		Narrow:   style.S().MinWidth(style.Percent(0)),
+		Narrow:   style.S().MinWidth(style.Pct(0)),
 		Quote: style.S().
 			PaddingLeft(1).
 			BorderLeft(true, style.SingleBorder(), s.Color.Border.Default),
@@ -86,9 +87,9 @@ func NewMarkdownStyles(s *theme.Scheme) MarkdownStyles {
 		List: common.Column.
 			Display(style.DisplayFlex).
 			PaddingLeft(2).
-			MinWidth(style.Percent(0)),
+			MinWidth(style.Pct(0)),
 		Table: style.S().
-			MaxWidth(style.Percent(100)).
+			MaxWidth(style.Pct(100)).
 			MinWidth(style.Cells(0)),
 		TableCode: common.Accent.OverflowWrap(style.OverflowWrapBreakWord),
 		HeaderCell: cell.Bold(true).
@@ -173,7 +174,7 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 		}
 
 		if isDir {
-			iconNode = kx.Span.Style(p.Sheet.Directory, icon.Directory)
+			iconNode = term.Span.Style(p.Sheet.Directory, icon.Directory)
 		} else {
 			iconNode = icon.FileIcon.Props(icon.FileIconProps{Path: cmp.Or(p.Ref.Target, p.Ref.Label)})
 		}
@@ -186,20 +187,20 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 		}
 		labelText = p.Ref.Label
 	case "skill":
-		iconNode = kx.Span.Style(p.Sheet.Info, icon.Plugin)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Plugin)
 		labelText = p.Ref.Label
 	case "rule":
-		iconNode = kx.Span.Style(p.Sheet.Info, icon.Shield)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Shield)
 		labelText = p.Ref.Label
 	case "mcp":
-		iconNode = kx.Span.Style(p.Sheet.Info, icon.Network)
+		iconNode = term.Span.Style(p.Sheet.Info, icon.Network)
 		labelText = p.Ref.Label
 	case "media":
 		iconNode = icon.FileIcon.Props(icon.FileIconProps{Path: cmp.Or(p.Ref.Target, "image.png")})
 		labelText = p.Ref.Label
 	}
 
-	labelNode := kx.Span.Style(p.Sheet.Label, kx.Text(labelText))
+	labelNode := term.Span.Style(p.Sheet.Label, kx.Text(labelText))
 	var contentNode kx.Node
 
 	if p.OnClick != nil {
@@ -219,13 +220,13 @@ var AttachmentRefPill = kx.FC("AttachmentRefPill", func(p AttachmentRefPillProps
 			labelNode,
 		)
 	} else {
-		contentNode = kx.Box.Style(p.Sheet.Pill,
+		contentNode = term.Box.Style(p.Sheet.Pill,
 			iconNode,
 			labelNode,
 		)
 	}
 
-	return kx.Span.Style(p.Sheet.Inline, contentNode)
+	return term.Span.Style(p.Sheet.Inline, contentNode)
 })
 
 type MarkdownListProps struct {
@@ -271,9 +272,9 @@ var MarkdownList = kx.FC("MarkdownList", func(p MarkdownListProps) kx.Node {
 			continue
 		}
 
-		items = append(items, kx.Box.Style(p.Sheet.ListRow,
-			kx.Box.Style(p.Sheet.Bullet, kx.Text(bullet)),
-			kx.Box.Style(p.Sheet.ListContent, content...),
+		items = append(items, term.Box.Style(p.Sheet.ListRow,
+			term.Box.Style(p.Sheet.Bullet, kx.Text(bullet)),
+			term.Box.Style(p.Sheet.ListContent, content...),
 		))
 	}
 
@@ -281,7 +282,7 @@ var MarkdownList = kx.FC("MarkdownList", func(p MarkdownListProps) kx.Node {
 		return nil
 	}
 
-	return kx.Box.Style(p.Sheet.List.MarginBottom(markdownGap(p.List)), items...)
+	return term.Box.Style(p.Sheet.List.MarginBottom(markdownGap(p.List)), items...)
 })
 
 type MarkdownTableCell struct {
@@ -297,11 +298,11 @@ type MarkdownTableProps struct {
 
 var MarkdownTable = kx.FC("MarkdownTable", func(p MarkdownTableProps) kx.Node {
 	sheet := styles.Use(NewMarkdownStyles)
-	viewport := kx.UseViewportSize()
+	viewportWidth := int(term.UseViewportSize().Width)
 	columns := len(p.Rows[0])
 
-	if viewport.Width > 0 && columns > 2 && viewport.Width/columns < 12 && len(p.Rows) > 1 {
-		return kx.Box.Style(sheet.Block.MarginBottom(p.Gap),
+	if viewportWidth > 0 && columns > 2 && viewportWidth/columns < 12 && len(p.Rows) > 1 {
+		return term.Box.Style(sheet.Block.MarginBottom(p.Gap),
 			kx.Map(p.Rows[1:], func(row []MarkdownTableCell, i int) kx.Node {
 				return MarkdownTableCard.Props(MarkdownTableCardProps{
 					Headers: p.Rows[0],
@@ -313,26 +314,26 @@ var MarkdownTable = kx.FC("MarkdownTable", func(p MarkdownTableProps) kx.Node {
 	}
 
 	renderRow := func(row []MarkdownTableCell, base, divider style.Style) kx.Node {
-		return kx.TR(kx.TRProps{}, kx.Map(row, func(cell MarkdownTableCell, colIdx int) kx.Node {
+		return term.TR(term.TRProps{}, kx.Map(row, func(cell MarkdownTableCell, colIdx int) kx.Node {
 			hasDivider := colIdx < columns-1
 
 			s := markdownCellStyle(base, cell.Alignment).When(hasDivider, divider)
-			if viewport.Width > 0 {
+			if viewportWidth > 0 {
 				width := cell.NaturalWidth + 2
 				if hasDivider {
 					width++
 				}
 
-				s = s.MinWidth(style.Cells(min(width, viewport.Width/columns)))
+				s = s.MinWidth(style.Cells(min(width, viewportWidth/columns)))
 			}
 
-			return kx.TD(kx.TDProps{Style: s}, cell.Content...)
+			return term.TD(term.TDProps{Style: s}, cell.Content...)
 		}))
 	}
 
-	return kx.Table(kx.TableProps{Style: sheet.Table.MarginBottom(p.Gap)},
-		kx.THead(kx.THeadProps{}, renderRow(p.Rows[0], sheet.HeaderCell, sheet.HeaderColDivider)),
-		kx.TBody(kx.TBodyProps{}, kx.Map(p.Rows[1:], func(row []MarkdownTableCell, _ int) kx.Node {
+	return term.Table(term.TableProps{Style: sheet.Table.MarginBottom(p.Gap)},
+		term.THead(term.THeadProps{}, renderRow(p.Rows[0], sheet.HeaderCell, sheet.HeaderColDivider)),
+		term.TBody(term.TBodyProps{}, kx.Map(p.Rows[1:], func(row []MarkdownTableCell, _ int) kx.Node {
 			return renderRow(row, sheet.BodyCell, sheet.TableColDivider)
 		})),
 	)
@@ -347,10 +348,10 @@ type MarkdownTableCardProps struct {
 var MarkdownTableCard = kx.FC("MarkdownTableCard", func(p MarkdownTableCardProps) kx.Node {
 	sheet := styles.Use(NewMarkdownStyles)
 
-	return kx.Box.Style(sheet.Table.PaddingHorizontal(1).When(p.Gap, sheet.Gap),
+	return term.Box.Style(sheet.Table.PaddingHorizontal(1).When(p.Gap, sheet.Gap),
 		kx.Map(p.Row, func(cell MarkdownTableCell, i int) kx.Node {
-			return kx.Box.Style(sheet.Wrap,
-				kx.Span.Style(sheet.Bold, p.Headers[i].Content...),
+			return term.Box.Style(sheet.Wrap,
+				term.Span.Style(sheet.Bold, p.Headers[i].Content...),
 				kx.Text(": "),
 				kx.Fragment(cell.Content...),
 			)
@@ -378,7 +379,7 @@ type markdownRenderer struct {
 
 func mathSpan(seg mathSegment, sheet *MarkdownStyles) kx.Node {
 	s := sheet.Empty.When(seg.style&mathBold != 0, sheet.Bold).When(seg.style&mathMono != 0, sheet.Mono)
-	return kx.Span.Style(s, kx.Text(seg.text))
+	return term.Span.Style(s, kx.Text(seg.text))
 }
 
 func (r *markdownRenderer) inlineChildren(parent ast.Node) []kx.Node {
@@ -429,7 +430,7 @@ func (r *markdownRenderer) inlineChildren(parent ast.Node) []kx.Node {
 				literal += after[:consumedPunctuation]
 			}
 
-			out = append(out, kx.Span.Style(r.sheet.TableCode, kx.Text(literal)))
+			out = append(out, term.Span.Style(r.sheet.TableCode, kx.Text(literal)))
 		} else {
 			flushText()
 
@@ -480,7 +481,7 @@ func (r *markdownRenderer) inline(n ast.Node) kx.Node {
 		return kx.Text(val)
 
 	case *ast.CodeSpan:
-		return kx.Span.Style(sheet.CodeSpan, kx.Text(codeSpanText(node, r.src)))
+		return term.Span.Style(sheet.CodeSpan, kx.Text(codeSpanText(node, r.src)))
 	case *ast.Emphasis:
 		children := r.inlineChildren(node)
 		if len(children) == 0 {
@@ -492,7 +493,7 @@ func (r *markdownRenderer) inline(n ast.Node) kx.Node {
 			empStyle = sheet.Italic
 		}
 
-		return kx.Span.Style(empStyle, children...)
+		return term.Span.Style(empStyle, children...)
 
 	case *ast.Link:
 		children := r.inlineChildren(node)
@@ -500,7 +501,7 @@ func (r *markdownRenderer) inline(n ast.Node) kx.Node {
 			return nil
 		}
 
-		return kx.Span.Style(sheet.Link, children...)
+		return term.Span.Style(sheet.Link, children...)
 	case *ast.AutoLink:
 		return kx.Text(string(node.Label(r.src)))
 
@@ -524,7 +525,7 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 	sheet := r.sheet
 	switch node := n.(type) {
 	case *ast.Document:
-		return kx.Box.Style(sheet.Document.Merge(r.props.Style), r.blockChildren(node)...)
+		return term.Box.Style(sheet.Document.Merge(r.props.Style), r.blockChildren(node)...)
 	case *MathBlockNode:
 		children := kx.Map(translateMath(node.Raw), func(seg mathSegment, _ int) kx.Node {
 			if seg.style == 0 {
@@ -534,9 +535,9 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 			return mathSpan(seg, sheet)
 		})
 
-		return kx.Box.Style(
+		return term.Box.Style(
 			sheet.Indent.When(node.NextSibling() != nil, sheet.Gap),
-			kx.Span(kx.SpanProps{}, children),
+			term.Span(term.SpanProps{}, children),
 		)
 	case *ast.Paragraph:
 		children := r.inlineChildren(node)
@@ -550,7 +551,7 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 		}
 		paragraph := sheet.Block.When(inList, sheet.TopGap).When(!inList && node.NextSibling() != nil, sheet.Gap)
 
-		return kx.Box.Style(paragraph, kx.Span.Style(sheet.Wrap, children...))
+		return term.Box.Style(paragraph, term.Span.Style(sheet.Wrap, children...))
 	case *ast.TextBlock:
 		children := r.inlineChildren(node)
 		if len(children) == 0 {
@@ -564,7 +565,7 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 			}
 		}
 
-		return kx.Box.Style(sheet.Block, kx.Span.Style(sheet.Wrap, children...))
+		return term.Box.Style(sheet.Block, term.Span.Style(sheet.Wrap, children...))
 	case *ast.Heading:
 		children := r.inlineChildren(node)
 		if len(children) == 0 {
@@ -576,9 +577,9 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 			gap = sheet.TitleGap
 		}
 
-		return kx.Box.Style(
+		return term.Box.Style(
 			sheet.Block.When(node.NextSibling() != nil, gap),
-			kx.Span.Style(sheet.Heading, children...),
+			term.Span.Style(sheet.Heading, children...),
 		)
 	case *ast.CodeBlock, *ast.FencedCodeBlock:
 		lang := "code"
@@ -610,9 +611,9 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 			return nil
 		}
 
-		return kx.Box.Style(sheet.Narrow.MarginBottom(markdownGap(node)), kx.Box.Style(sheet.Quote, children...))
+		return term.Box.Style(sheet.Narrow.MarginBottom(markdownGap(node)), term.Box.Style(sheet.Quote, children...))
 	case *ast.ThematicBreak:
-		return kx.Box.Style(sheet.Divider.MarginBottom(markdownGap(node)))
+		return term.Box.Style(sheet.Divider.MarginBottom(markdownGap(node)))
 	case *extast.Table:
 		return r.table(node)
 
@@ -628,7 +629,7 @@ func (r *markdownRenderer) block(n ast.Node) kx.Node {
 
 		inlineChildren := r.inlineChildren(node)
 		if len(inlineChildren) > 0 {
-			return kx.Box(kx.BoxProps{}, inlineChildren...)
+			return term.Box(term.BoxProps{}, inlineChildren...)
 		}
 
 		return nil

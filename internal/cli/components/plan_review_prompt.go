@@ -3,11 +3,12 @@ package components
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -21,8 +22,8 @@ type PlanReviewPromptStyles struct {
 
 func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 	c := styles.NewCommon(s)
-	row := c.Row.Width(style.Percent(100))
-	width := style.S().Width(style.Percent(100))
+	row := c.Row.Width(style.Pct(100))
+	width := style.S().Width(style.Pct(100))
 	option := c.Primary.WhiteSpace(style.WhiteSpacePreWrap)
 	border := style.SingleBorder().
 		Top(true).
@@ -54,7 +55,7 @@ func NewPlanReviewPromptStyles(s *theme.Scheme) PlanReviewPromptStyles {
 		Panel: c.Column.
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
 			Padding(0, 1).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 	}
 }
 
@@ -133,14 +134,14 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 	hasContent := strings.TrimSpace(planContent) != ""
 
 	header := kx.Fragment(
-		kx.Span.Style(sheet.Title, kx.Text("Plan review")),
+		term.Span.Style(sheet.Title, kx.Text("Plan review")),
 		kx.If(
 			planPath != "",
-			func() kx.Node { return kx.Span.Style(sheet.Path, kx.Textf(" · %s", planPath)) },
+			func() kx.Node { return term.Span.Style(sheet.Path, kx.Textf(" · %s", planPath)) },
 		),
 		kx.If(hasContent, func() kx.Node {
 			lineCount := strings.Count(strings.TrimRight(planContent, "\r\n"), "\n") + 1
-			return kx.Span.Style(sheet.Muted, kx.Textf("  (%d lines)", lineCount))
+			return term.Span.Style(sheet.Muted, kx.Textf("  (%d lines)", lineCount))
 		}),
 	)
 
@@ -151,7 +152,7 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			setState(cur)
 		}
 
-		return kx.Box.Style(sheet.Panel, components.ScrollViewer.Props(components.ScrollViewerProps{
+		return term.Box.Style(sheet.Panel, components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:        []kx.Node{header},
 			Markdown:      planContent,
 			EmptyText:     "(empty plan file)",
@@ -188,11 +189,11 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 		menuItems[i] = item
 	}
 
-	return kx.Box.Style(sheet.Panel,
-		kx.Box.Style(sheet.Row, header),
-		kx.Box.Style(sheet.PromptRow,
-			kx.Span.Style(sheet.Option, kx.Text("Approve implementation plan?")),
-			kx.Span.Style(sheet.Muted, kx.Text("  (press p to view full plan)")),
+	return term.Box.Style(sheet.Panel,
+		term.Box.Style(sheet.Row, header),
+		term.Box.Style(sheet.PromptRow,
+			term.Span.Style(sheet.Option, kx.Text("Approve implementation plan?")),
+			term.Span.Style(sheet.Muted, kx.Text("  (press p to view full plan)")),
 		),
 		components.ActionMenu.Props(components.ActionMenuProps{
 			Items:    menuItems,
@@ -217,8 +218,8 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			},
 		}),
 		kx.If(s.editing, func() kx.Node {
-			return kx.Box.Style(sheet.FeedbackRow,
-				kx.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
+			return term.Box.Style(sheet.FeedbackRow,
+				term.Span.Style(sheet.Title, kx.Text("Feedback (optional): ")),
 				FeedbackInput.Props(FeedbackInputProps{
 					Ref:   feedbackRef,
 					Value: s.feedback,
@@ -239,10 +240,10 @@ var PlanReviewPrompt = kx.FC("PlanReviewPrompt", func(props PlanReviewPromptProp
 			)
 		}),
 		kx.If(s.submitting, func() kx.Node {
-			return kx.Box.Style(sheet.Status, kx.Span.Style(sheet.Muted, kx.Text("Submitting…")))
+			return term.Box.Style(sheet.Status, term.Span.Style(sheet.Muted, kx.Text("Submitting…")))
 		}),
 		kx.If(s.err != "", func() kx.Node {
-			return kx.Box.Style(sheet.FullWidth, kx.Span.Style(sheet.Error, kx.Text(s.err)))
+			return term.Box.Style(sheet.FullWidth, term.Span.Style(sheet.Error, kx.Text(s.err)))
 		}),
 		kx.If(!s.submitting, func() kx.Node {
 			var bindings []components.KeyBinding

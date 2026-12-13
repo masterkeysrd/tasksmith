@@ -6,11 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -46,7 +47,7 @@ func NewSandboxConfigEditorStyles(s *theme.Scheme) SandboxConfigEditorStyles {
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
 			AlignItems(style.AlignCenter).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		EditorStyles: EditorStyles{Primary: heading, Secondary: secondary, Muted: muted, Warn: c.Warning.Bold(true)},
 		ResolvedStyles: ResolvedStyles{
 			Heading:     heading,
@@ -58,7 +59,7 @@ func NewSandboxConfigEditorStyles(s *theme.Scheme) SandboxConfigEditorStyles {
 			Warn:        c.Warning.WhiteSpace(pre),
 			Danger:      c.Error.WhiteSpace(pre),
 		},
-		Column: c.Column.Width(style.Percent(100)), Wrap: c.Muted.OverflowWrap(style.OverflowWrapAnywhere),
+		Column: c.Column.Width(style.Pct(100)), Wrap: c.Muted.OverflowWrap(style.OverflowWrapAnywhere),
 	}
 }
 
@@ -129,7 +130,7 @@ type SandboxConfigEditorProps struct {
 // SandboxConfigEditor is a 3-tab interactive sandbox.json configuration manager.
 var SandboxConfigEditor = kx.FC("SandboxConfigEditor", func(props SandboxConfigEditorProps) kx.Node {
 	sheet := styles.Use(NewSandboxConfigEditorStyles)
-	winSize := kx.UseViewportSize()
+	winSize := term.UseViewportSize()
 
 	scopeIndex, setScopeIndex := kx.UseState(0) // 0: Project, 1: Global
 	activeScope := api.ScopeProject
@@ -144,7 +145,7 @@ var SandboxConfigEditor = kx.FC("SandboxConfigEditor", func(props SandboxConfigE
 
 	var contentWidth int
 	if winSize.Width > 0 {
-		contentWidth = max(winSize.Width-6, 24)
+		contentWidth = max(int(winSize.Width)-6, 24)
 	}
 	truncate := func(s string) string {
 		if contentWidth <= 0 {
@@ -159,7 +160,7 @@ var SandboxConfigEditor = kx.FC("SandboxConfigEditor", func(props SandboxConfigE
 			text = " "
 		}
 
-		return kx.Box(kx.BoxProps{}, kx.Span.Style(st, kx.Text(truncate(text))))
+		return term.Box(term.BoxProps{}, term.Span.Style(st, kx.Text(truncate(text))))
 	}
 	page := SandboxPageProps{
 		SandboxConfigEditorProps: props,
@@ -169,7 +170,7 @@ var SandboxConfigEditor = kx.FC("SandboxConfigEditor", func(props SandboxConfigE
 
 		Row:    row,
 		Width:  contentWidth,
-		Height: winSize.Height,
+		Height: int(winSize.Height),
 		ChangeScope: func() {
 			setScopeIndex(1 - scopeIndex())
 
@@ -300,8 +301,8 @@ var SandboxPolicyTab = kx.FC("SandboxPolicyTab", func(p SandboxPolicyTabProps) k
 	palette := styles.Use(NewSandboxConfigEditorStyles)
 	sheet := palette.EditorStyles
 	wrapColumn := func(text string, indent int) kx.Node {
-		return kx.Box.Style(
-			palette.Column.PaddingLeft(indent), kx.Span.Style(palette.Wrap, kx.Text(text)))
+		return term.Box.Style(
+			palette.Column.PaddingLeft(indent), term.Span.Style(palette.Wrap, kx.Text(text)))
 	}
 
 	session := "none"
@@ -489,11 +490,11 @@ var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(props SandboxPagePro
 			inputTitle = fmt.Sprintf("Edit excluded command pattern (%s):", scopeTitle)
 		}
 		prompt = kx.Fragment(
-			kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.Primary, kx.Text(inputTitle))),
-			kx.Box.Style(
+			term.Box(term.BoxProps{}, term.Span.Style(sheet.Primary, kx.Text(inputTitle))),
+			term.Box.Style(
 				sheet.InputRow,
-				kx.Span.Style(sheet.Primary, kx.Text("❯ ")),
-				kx.Input(kx.InputProps{
+				term.Span.Style(sheet.Primary, kx.Text("❯ ")),
+				term.Input(term.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
 					Style: sheet.Input,
@@ -556,7 +557,7 @@ var SandboxExcludedPage = kx.FC("SandboxExcludedPage", func(props SandboxPagePro
 					},
 				}),
 			),
-			kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.EditorStyles.Muted,
+			term.Box(term.BoxProps{}, term.Span.Style(sheet.EditorStyles.Muted,
 				kx.Text("Examples: git commit *, docker build *, make release"))),
 		)
 	}
@@ -671,10 +672,10 @@ var SandboxResolvedTab = kx.FC("SandboxResolvedTab", func(p SandboxResolvedTabPr
 				return p.Row(sheet.Muted, "")
 			}
 
-			return kx.Box(
-				kx.BoxProps{},
+			return term.Box(
+				term.BoxProps{},
 				kx.Map(truncateSandboxSpans(line.spans, p.ContentWidth), func(span sandboxSpan, _ int) kx.Node {
-					return kx.Span.Style(sheet.styleFor(span.role), kx.Text(span.text))
+					return term.Span.Style(sheet.styleFor(span.role), kx.Text(span.text))
 				}),
 			)
 		}),

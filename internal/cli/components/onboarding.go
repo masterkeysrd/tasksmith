@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/loom/auth"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
@@ -29,7 +30,7 @@ func NewOnboardingWizardStyles(s *theme.Scheme) OnboardingWizardStyles {
 
 	return OnboardingWizardStyles{
 		Error: c.Error,
-		Root:  c.Column.Width(style.Percent(100)),
+		Root:  c.Column.Width(style.Pct(100)),
 		TitleBar: c.Row.
 			Display(style.DisplayFlex).
 			MarginBottom(1),
@@ -89,7 +90,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 			SetError: setTrustError,
 		})
 		if trustError() != "" {
-			content = kx.Fragment(kx.Span.Style(
+			content = kx.Fragment(term.Span.Style(
 				sheet.Error, kx.Text(trustError())), content)
 		}
 	case StepProviderSrc:
@@ -131,7 +132,7 @@ var OnboardingWizard = kx.FC("OnboardingWizard", func(props OnboardingWizardProp
 		content = nil
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Root,
 		frame,
 		content,
@@ -170,27 +171,27 @@ var WizardHeader = kx.FC("WizardHeader", func(props WizardHeaderProps) kx.Node {
 		}
 
 		return kx.Fragment(
-			kx.If(i > 0, func() kx.Node { return kx.Span.Style(sheet.Muted, kx.Text(" ─ ")) }),
-			kx.Span.Style(sheet.Muted.When(i <= stepIndex, sheet.Accent), kx.Text(dot)),
-			kx.Span.Style(sheet.Primary, kx.Text(label)),
+			kx.If(i > 0, func() kx.Node { return term.Span.Style(sheet.Muted, kx.Text(" ─ ")) }),
+			term.Span.Style(sheet.Muted.When(i <= stepIndex, sheet.Accent), kx.Text(dot)),
+			term.Span.Style(sheet.Primary, kx.Text(label)),
 		)
 	})
-	titleBar := kx.Box.Style(
+	titleBar := term.Box.Style(
 		sheet.TitleBar,
 		AnimatedMascot.Props(AnimatedMascotProps{IdleWait: mascotIdleWait}),
-		kx.Box.Style(
+		term.Box.Style(
 			sheet.Column,
-			kx.Box(kx.BoxProps{}, kx.Span.Style(
+			term.Box(term.BoxProps{}, term.Span.Style(
 				sheet.Title, kx.Text("TaskSmith setup"))),
-			kx.Box(kx.BoxProps{}, kx.Span.Style(
+			term.Box(term.BoxProps{}, term.Span.Style(
 				sheet.Muted, kx.Text(shortPath))),
 		),
 	)
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Header,
 		titleBar,
-		kx.Box.Style(
+		term.Box.Style(
 			sheet.Row, breadcrumbs),
 	)
 })
@@ -906,13 +907,13 @@ var ReviewStep = kx.FC("ReviewStep", func(props ReviewStepProps) kx.Node {
 		},
 	}
 
-	summaryNode := kx.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
-		return kx.Span.Style(sheet.Primary, kx.Textf("  %s", change))
+	summaryNode := term.Box.Style(sheet.Summary, kx.Map(changes, func(change string, _ int) kx.Node {
+		return term.Span.Style(sheet.Primary, kx.Textf("  %s", change))
 	}))
 	headerNode := kx.Fragment(
 		summaryNode,
 		kx.If(writeError() != "", func() kx.Node {
-			return kx.Span.Style(sheet.Error, kx.Text(writeError()))
+			return term.Span.Style(sheet.Error, kx.Text(writeError()))
 		}),
 	)
 

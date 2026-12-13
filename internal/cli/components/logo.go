@@ -4,10 +4,11 @@ import (
 	"image/color"
 	"time"
 
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -34,10 +35,10 @@ var MascotMark = kx.FC("MascotMark", func(props MascotMarkProps) kx.Node {
 	sheet := styles.Use(NewMascotMarkStyles)
 	rows := mascotRows[props.Pose]
 
-	return kx.Box.Style(sheet.Root,
-		kx.Span.Style(sheet.Top, kx.Text(rows[0])),
-		kx.Span.Style(sheet.Center, kx.Text(rows[1])),
-		kx.Span.Style(sheet.Base, kx.Text(rows[2])),
+	return term.Box.Style(sheet.Root,
+		term.Span.Style(sheet.Top, kx.Text(rows[0])),
+		term.Span.Style(sheet.Center, kx.Text(rows[1])),
+		term.Span.Style(sheet.Base, kx.Text(rows[2])),
 	)
 })
 
@@ -57,7 +58,7 @@ var AnimatedMascot = kx.FC("AnimatedMascot", func(props AnimatedMascotProps) kx.
 	}
 	trail.UseInput(func(_ string, _ event.KeyEvent) { onInput() })
 
-	doc := kx.UseDocument()
+	doc := term.UseDocument()
 	kx.UseEffectCleanup(func() func() {
 		if d := doc(); d != nil {
 			sub := d.AddEventListener(event.EventPaste, func(event.Event) { onInput() }, event.Capture())

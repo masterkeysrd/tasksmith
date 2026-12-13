@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/engine"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/promise"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/promise"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -77,7 +76,7 @@ func (s *stubImageClipboard) Read(mime string) *promise.Promise[[]byte] {
 	return promise.Resolved(s.images[cur])
 }
 
-var _ terminal.Clipboard = (*stubImageClipboard)(nil)
+var _ term.Clipboard = (*stubImageClipboard)(nil)
 
 func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 	st := testStore(t)
@@ -99,7 +98,7 @@ func TestComposerClipboardImagePasteAndPill(t *testing.T) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	}, trail.WithEngineOptions(engine.Options{Clipboard: cbStub}))
+	}, trail.WithEngineOptions(term.Options{Clipboard: cbStub}))
 
 	// Ctrl+V with both image/png and text/plain on the clipboard pastes only [Image #1].
 	pressKey(inst, 'v', key.ModCtrl)
@@ -220,7 +219,7 @@ func TestComposerClipboardFileCopyAndDrop(t *testing.T) {
 			submittedText = text
 			submittedAtts = atts
 		},
-	}, trail.WithEngineOptions(engine.Options{Clipboard: cb}))
+	}, trail.WithEngineOptions(term.Options{Clipboard: cb}))
 
 	waitForSurface := func(substr string) string {
 		var surf string

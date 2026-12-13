@@ -3,7 +3,7 @@ package components
 import (
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/kitex"
 )
 
 // quotaClockInterval bounds how stale a rendered quota countdown can get. The

@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -75,12 +76,12 @@ var AppContent = kx.FC("AppContent", func(_ kx.NoProps) kx.Node {
 	})
 
 	if onboardingReq != nil {
-		return kx.Box(
-			kx.BoxProps{
+		return term.Box(
+			term.BoxProps{
 				Key: "onboarding-" + strconv.FormatUint(onboardingReq.ID, 10),
 				Style: style.S().
 					FlexDirection(style.FlexColumn).
-					Width(style.Percent(100)),
+					Width(style.Pct(100)),
 			},
 			components.OnboardingWizard.Props(components.OnboardingWizardProps{
 				Request: *onboardingReq,
@@ -156,10 +157,10 @@ var ReplShell = kx.FC("ReplShell", func(_ kx.NoProps) kx.Node {
 		}
 	}, CtrlCTimeout, st, ctrlCPending)
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		style.S().
 			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		components.Transcript(),
 		components.ActiveStream(),
 		components.Queue(),

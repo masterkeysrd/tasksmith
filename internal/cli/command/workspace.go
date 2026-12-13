@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
+	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"

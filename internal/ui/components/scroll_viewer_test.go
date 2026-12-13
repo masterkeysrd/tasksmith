@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
@@ -28,9 +29,9 @@ func TestUseScrollPageOnlyAndFollowTail(t *testing.T) {
 			scroll.HandleKey(input, k)
 		})
 
-		return kx.Box.Style(style.S().FlexDirection(style.FlexColumn),
+		return term.Box.Style(style.S().FlexDirection(style.FlexColumn),
 			kx.Textf("pos=%d auto=%v", scroll.Pos, scroll.AutoScroll),
-			kx.Box(kx.BoxProps{
+			term.Box(term.BoxProps{
 				Ref: scroll.Ref,
 				Style: style.S().
 					MaxHeight(style.Cells(5)).
@@ -156,7 +157,7 @@ func TestScrollViewerMarkdownScrollingActionsAndEmptyState(t *testing.T) {
 
 func TestScrollViewerLongDocumentEnd(t *testing.T) {
 	env := testutils.NewEnv(t, 40, 10)
-	body := kx.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(strings.Repeat("x\n", 10010)+"end"))
+	body := term.Span.Style(style.S().WhiteSpace(style.WhiteSpacePre), kx.Text(strings.Repeat("x\n", 10010)+"end"))
 	env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
 		Header:    []kx.Node{kx.Text("Header")},
 		MaxHeight: 5,
@@ -206,8 +207,8 @@ func TestScrollViewerCustomChildren(t *testing.T) {
 	out := testutils.Render(t, components.ScrollViewer.Props(components.ScrollViewerProps{
 		Header: []kx.Node{kx.Text("Custom Body")},
 	},
-		kx.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 1")),
-		kx.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 2")),
+		term.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 1")),
+		term.Box.Style(style.S().FlexDirection(style.FlexRow), kx.Text("Child row 2")),
 	), 80, 16)
 
 	for _, want := range []string{"Custom Body", "Child row 1", "Child row 2"} {
@@ -222,7 +223,7 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 
 	t.Run("shrink re-clamps stale offset", func(t *testing.T) {
 		env := testutils.NewEnv(t, 40, 10)
-		longBody := kx.Span.Style(pre, kx.Text(strings.Repeat("x\n", 20)+"end"))
+		longBody := term.Span.Style(pre, kx.Text(strings.Repeat("x\n", 20)+"end"))
 		env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:    []kx.Node{kx.Text("Header")},
 			MaxHeight: 5,
@@ -231,7 +232,7 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 		env.KeyPress("end")
 		env.ExpectScreen().ToContainText("line +16")
 
-		shortBody := kx.Span.Style(pre, kx.Text("short"))
+		shortBody := term.Span.Style(pre, kx.Text("short"))
 		env.Rerender(components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:    []kx.Node{kx.Text("Header")},
 			MaxHeight: 5,
@@ -242,7 +243,7 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 
 	t.Run("follow-tail tracks growth without ExtraDeps", func(t *testing.T) {
 		env := testutils.NewEnv(t, 40, 10)
-		first := kx.Span.Style(pre, kx.Text(strings.Repeat("a\n", 8)+"tail-1"))
+		first := term.Span.Style(pre, kx.Text(strings.Repeat("a\n", 8)+"tail-1"))
 		env.Render(components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:     []kx.Node{kx.Text("Log")},
 			MaxHeight:  4,
@@ -250,7 +251,7 @@ func TestScrollViewerReclampsOnShrinkAndFollowsTailOnGrowth(t *testing.T) {
 		}, first))
 		env.ExpectScreen().ToContainText("tail-1")
 
-		grown := kx.Span.Style(pre, kx.Text(strings.Repeat("a\n", 14)+"tail-2"))
+		grown := term.Span.Style(pre, kx.Text(strings.Repeat("a\n", 14)+"tail-2"))
 		env.Rerender(components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header:     []kx.Node{kx.Text("Log")},
 			MaxHeight:  4,

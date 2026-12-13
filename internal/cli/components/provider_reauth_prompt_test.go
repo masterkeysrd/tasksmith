@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/kites"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"

@@ -11,13 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/flight"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/flight"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -79,7 +80,7 @@ func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
 		Info:    style.S().Foreground(s.Color.Text.Info),
 		Muted:   common.Muted,
 		Cell: common.Row.
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
 		Clipped: icon.
@@ -87,7 +88,7 @@ func NewMCPViewStyles(s *theme.Scheme) MCPViewStyles {
 			Overflow(style.OverflowHidden),
 		Icon: icon,
 		Viewport: common.Column.
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			OverflowY(style.OverflowAuto).
 			ScrollbarY(true),
 		Heading:   common.Row.MarginBottom(1),
@@ -171,7 +172,7 @@ var MCPBrowser = kx.FC("MCPBrowser", func(props MCPBrowserProps) kx.Node {
 	return flight.Stack(flight.StackProps{
 		InitialRoute: mcpRoute{},
 		RenderRoute: func(r flight.Route) kx.Node {
-			return kx.Box.Style(common.Column, MCPScreen.Props(MCPScreenProps{props, r.(mcpRoute)}))
+			return term.Box.Style(common.Column, MCPScreen.Props(MCPScreenProps{props, r.(mcpRoute)}))
 		},
 	})
 })
@@ -376,7 +377,7 @@ type MCPServerListProps struct {
 
 var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Node {
 	sheet := styles.Use(NewMCPViewStyles)
-	size := kx.UseViewportSize()
+	size := term.UseViewportSize()
 	st := controller.Use()
 	nav := flight.UseNavigation()
 
@@ -395,7 +396,7 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 	}
 
 	listed := mcpGroupServers(props.Servers)
-	nameCol, statusCol := mcpListColumns(listed, size.Width)
+	nameCol, statusCol := mcpListColumns(listed, int(size.Width))
 
 	// Each scope group is named once, from the first server listed in it, because
 	// the manifest path that reveals where the group lives is per-server.
@@ -413,13 +414,13 @@ var MCPServerList = kx.FC("MCPServerList", func(props MCPServerListProps) kx.Nod
 			Label:       mcpServerName(server),
 			Description: status,
 			Cells:       []string{mcpServerName(server), status},
-			Icon: kx.Span.Style(sheet.iconColor(server.Status).Merge(sheet.Icon),
+			Icon: term.Span.Style(sheet.iconColor(server.Status).Merge(sheet.Icon),
 				kx.Text(mcpStatusIcon(server.Status)),
 			),
 			CellNodes: []kx.Node{
 				nil,
-				kx.Box.Style(sheet.Cell,
-					kx.Span.Style(sheet.rowColor(server.Status).Merge(sheet.Clipped), kx.Text(status)),
+				term.Box.Style(sheet.Cell,
+					term.Span.Style(sheet.rowColor(server.Status).Merge(sheet.Clipped), kx.Text(status)),
 				),
 			},
 		}
@@ -502,7 +503,7 @@ type MCPServerInspectorProps struct {
 var MCPServerInspector = kx.FC("MCPServerInspector", func(props MCPServerInspectorProps) kx.Node {
 	st := styles.Use(NewMCPViewStyles)
 	scroll := uicomponents.UseScroll(uicomponents.ScrollOptions{PageOnly: true})
-	winSize := kx.UseViewportSize()
+	winSize := term.UseViewportSize()
 
 	actions := mcpMenuActions{
 		onBack:      props.OnBack,
@@ -534,10 +535,10 @@ var MCPServerInspector = kx.FC("MCPServerInspector", func(props MCPServerInspect
 
 	return uicomponents.Panel.Props(
 		uicomponents.PanelProps{},
-		kx.Box(
-			kx.BoxProps{
+		term.Box(
+			term.BoxProps{
 				Ref:   scroll.Ref,
-				Style: st.Viewport.MaxHeight(style.Cells(mcpInspectorHeight(winSize.Height))),
+				Style: st.Viewport.MaxHeight(style.Cells(mcpInspectorHeight(int(winSize.Height)))),
 			},
 			MCPOverviewCard.Props(MCPOverviewCardProps{Server: props.Server}),
 			MCPBlankRow(),
@@ -550,7 +551,7 @@ var MCPServerInspector = kx.FC("MCPServerInspector", func(props MCPServerInspect
 				},
 			}),
 			uicomponents.KeyboardHint.Props(
-				uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, winSize.Width)},
+				uicomponents.KeyboardHintProps{Bindings: mcpInspectorBindings(items, int(winSize.Width))},
 			),
 		),
 	)
@@ -568,8 +569,8 @@ var MCPOverviewCard = kx.FC("MCPOverviewCard", func(props MCPOverviewCardProps) 
 	server := props.Server
 
 	return kx.Fragment(
-		kx.Box.Style(sheet.Heading,
-			kx.Span.Style(sheet.Title, kx.Text(mcpServerName(server)+" MCP Server")),
+		term.Box.Style(sheet.Heading,
+			term.Span.Style(sheet.Title, kx.Text(mcpServerName(server)+" MCP Server")),
 		),
 		kx.If(strings.TrimSpace(server.Description) != "", func() kx.Node {
 			return MCPSectionHeading.Props(MCPSectionHeadingProps{
@@ -739,9 +740,9 @@ var MCPArgsPrompt = kx.FC("MCPArgsPrompt", func(props MCPArgsPromptProps) kx.Nod
 
 	return uicomponents.Panel.Props(
 		uicomponents.PanelProps{Title: "Arguments for " + props.Target.ref(), Bindings: bindings},
-		kx.Box.Style(sheet.Row,
-			kx.Span.Style(sheet.Secondary, kx.Text("> ")),
-			kx.Input(kx.InputProps{
+		term.Box.Style(sheet.Row,
+			term.Span.Style(sheet.Secondary, kx.Text("> ")),
+			term.Input(term.InputProps{
 				Ref:           inputRef,
 				Value:         value(),
 				Style:         sheet.Input,
@@ -817,7 +818,7 @@ type MCPProhibitedHeaderProps struct{ Message string }
 var MCPProhibitedHeader = kx.FC("MCPProhibitedHeader", func(props MCPProhibitedHeaderProps) kx.Node {
 	sheet := styles.Use(NewMCPPromptStyles)
 
-	return kx.Box.Style(sheet.Header, kx.Span.Style(sheet.Warning, kx.Text(props.Message)))
+	return term.Box.Style(sheet.Header, term.Span.Style(sheet.Warning, kx.Text(props.Message)))
 })
 
 type MCPWrappedLinesProps struct {
@@ -842,12 +843,12 @@ type MCPSectionHeadingProps struct {
 }
 
 var MCPSectionHeading = kx.FC("MCPSectionHeading", func(props MCPSectionHeadingProps) kx.Node {
-	return MCPDetailRow(kx.Span.Style(props.Style, kx.Text(props.Text)))
+	return MCPDetailRow(term.Span.Style(props.Style, kx.Text(props.Text)))
 })
 
 // blankRow renders the empty line that separates two blocks of a card.
 var MCPBlankRow = kx.FC("MCPBlankRow", func(_ kx.NoProps) kx.Node {
-	return MCPDetailRow(kx.Span(kx.SpanProps{}, kx.Text("")))
+	return MCPDetailRow(term.Span(term.SpanProps{}, kx.Text("")))
 })
 
 // MCPDetailRow renders one logical inspector line. Each line needs its own
@@ -855,7 +856,7 @@ var MCPBlankRow = kx.FC("MCPBlankRow", func(_ kx.NoProps) kx.Node {
 var MCPDetailRow = kx.FCC("MCPDetailRow", func(_ kx.NoProps, items ...kx.Node) kx.Node {
 	common := styles.UseCommon()
 
-	return kx.Box.Style(common.Row, items...)
+	return term.Box.Style(common.Row, items...)
 })
 
 // mcpScope renders a server's scope badge, falling back to the namespace and
@@ -1199,7 +1200,7 @@ func mcpCardTextField(label, text string, face style.Style) uicomponents.KVItem 
 	return uicomponents.KVItem{
 		Label:     label,
 		Value:     text,
-		ValueNode: kx.Span.Style(face.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(text)),
+		ValueNode: term.Span.Style(face.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(text)),
 	}
 }
 
@@ -1312,10 +1313,10 @@ func mcpStyledFields(sheet MCPViewStyles, server api.MCPServer) []uicomponents.K
 				Label: "Config location",
 				Value: location + " " + mcpScope(server),
 				ValueNode: MCPDetailRow(
-					kx.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
+					term.Span.Style(metaStyle.WhiteSpace(style.WhiteSpacePreWrap),
 						kx.Text(location),
 					),
-					kx.Span.Style(sheet.Scope, kx.Text(" "+mcpScope(server))),
+					term.Span.Style(sheet.Scope, kx.Text(" "+mcpScope(server))),
 				),
 			},
 		)

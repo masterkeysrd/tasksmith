@@ -8,11 +8,11 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"

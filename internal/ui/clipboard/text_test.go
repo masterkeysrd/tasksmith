@@ -4,20 +4,20 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/masterkeysrd/kite/promise"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/promise"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/ui/clipboard"
 )
 
 type stubTerminal struct {
-	terminal.Terminal
-	cb terminal.Clipboard
+	term.Terminal
+	cb term.Clipboard
 }
 
-func (s stubTerminal) Clipboard() terminal.Clipboard { return s.cb }
+func (s stubTerminal) Clipboard() term.Clipboard { return s.cb }
 
 type stubTextClipboard struct {
-	terminal.Clipboard
+	term.Clipboard
 	written string
 	result  *promise.Promise[struct{}]
 }

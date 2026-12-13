@@ -5,22 +5,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )
 
 type LabelProps struct{ Text string }
 
 var Label = kx.FC("Label", func(props LabelProps) kx.Node {
-	return kx.Span(kx.SpanProps{
+	return term.Span(term.SpanProps{
 		Style: style.S().WhiteSpace(style.WhiteSpacePre),
 	}, kx.Text(props.Text))
 })
@@ -62,10 +62,10 @@ func TestEnvReRendersSameContainer(t *testing.T) {
 }
 
 func TestEnvWithClipboard(t *testing.T) {
-	cb := &struct{ terminal.Clipboard }{}
+	cb := &struct{ term.Clipboard }{}
 	env := testutils.NewEnv(t, 40, 5, testutils.WithClipboard(cb))
 
-	if env.Document().Terminal().Clipboard() != cb {
+	if term.TerminalFrom(env.Document()).Clipboard() != cb {
 		t.Fatal("terminal did not expose the supplied clipboard")
 	}
 }

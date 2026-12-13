@@ -3,7 +3,8 @@ package components
 import (
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -48,7 +49,7 @@ var LoadResourceToolWidget = kx.FC("LoadResourceToolWidget", func(p LoadResource
 		warnSubline = &ToolSublineData{
 			PrefixColor: scheme.Color.Text.Warning,
 			Nodes: []kx.Node{
-				kx.Span.Style(
+				term.Span.Style(
 					sheet.WarningDetail,
 					kx.Textf("⚠ %s exceeds size limit (500 lines / 32 KB) and was truncated", p.Kind)),
 			},

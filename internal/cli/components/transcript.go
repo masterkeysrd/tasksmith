@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 )
@@ -25,7 +26,7 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 	})
 	items := state.UseTranscript(state.TranscriptState.SelectItems)
 
-	width := kx.UseViewportSize().Width
+	width := int(term.UseViewportSize().Width)
 	hasScrollback := frozen && len(items) > 0
 	lastWidth := kx.UseRef(0)
 	latest := kx.UseRef(transcriptResizeSnapshot{})
@@ -111,11 +112,11 @@ var Transcript = kx.FC("Transcript", func(_ kx.NoProps) kx.Node {
 		}
 	}
 
-	return kx.Box(kx.BoxProps{
+	return term.Box(term.BoxProps{
 		Key: fmt.Sprintf("transcript-%d-%d", cleared().epoch, cleared().redraw),
 		Style: style.S().
 			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 	}, children...)
 })
 

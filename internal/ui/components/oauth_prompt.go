@@ -5,10 +5,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/clipboard"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -50,7 +51,7 @@ type OAuthPromptProps struct {
 
 var OAuthPrompt = kx.FC("OAuthPrompt", func(props OAuthPromptProps) kx.Node {
 	st := styles.Use(NewOAuthPromptStyles)
-	term := kx.UseTerminal()
+	terminal := term.UseTerminal()
 	input := kx.UseRef[dom.Element](nil)
 	value, setValue := kx.UseState("")
 	copyNotice, setCopyNotice := kx.UseState("")
@@ -76,7 +77,7 @@ var OAuthPrompt = kx.FC("OAuthPrompt", func(props OAuthPromptProps) kx.Node {
 				stopWrite()
 				setCopyNotice("")
 
-				write := clipboard.WriteText(term(), props.AuthURL)
+				write := clipboard.WriteText(terminal(), props.AuthURL)
 				if write == nil {
 					setCopyNotice("Clipboard unavailable.")
 					return
@@ -121,13 +122,13 @@ var OAuthPrompt = kx.FC("OAuthPrompt", func(props OAuthPromptProps) kx.Node {
 	}, true)
 
 	line := func(face style.Style, text string) kx.Node {
-		return kx.Box.Style(st.Row,
-			kx.Span.Style(face, kx.Text(text)),
+		return term.Box.Style(st.Row,
+			term.Span.Style(face, kx.Text(text)),
 		)
 	}
 
 	return Panel.Props(PanelProps{Title: props.Title, Bindings: bindings},
-		kx.Box.Style(st.Body,
+		term.Box.Style(st.Body,
 			line(st.Secondary, "✻ A browser window will open for authentication"),
 			kx.If(props.Status != "", func() kx.Node {
 				return line(st.Warning, props.Status)
@@ -143,9 +144,9 @@ var OAuthPrompt = kx.FC("OAuthPrompt", func(props OAuthPromptProps) kx.Node {
 						st.Secondary,
 						"If the redirect page shows a connection error, paste the URL from your browser's address bar:",
 					),
-					kx.Box.Style(st.Row,
-						kx.Span.Style(st.Secondary, kx.Text("URL > ")),
-						kx.Input(kx.InputProps{
+					term.Box.Style(st.Row,
+						term.Span.Style(st.Secondary, kx.Text("URL > ")),
+						term.Input(term.InputProps{
 							Ref:           input,
 							Style:         st.Input,
 							Value:         value(),

@@ -7,8 +7,9 @@ import (
 	"path"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -48,13 +49,13 @@ var InvokeAgentToolWidget = kx.FC("InvokeAgentToolWidget", func(props MessageToo
 
 	headerNodes := toolHeaderNodes(sheet, status, verb, true)
 
-	headerNodes = append(headerNodes, kx.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)))
+	headerNodes = append(headerNodes, term.Span.Style(sheet.agentStyle(agentName), kx.Text("@"+agentName)))
 	if badge := subagentModelBadge(sheet, output.ModelLabel, output.Model); badge != nil {
 		headerNodes = append(headerNodes, badge)
 	}
 
 	if title != "" {
-		headerNodes = append(headerNodes, kx.Span.Style(sheet.Primary, kx.Text(" "+title)))
+		headerNodes = append(headerNodes, term.Span.Style(sheet.Primary, kx.Text(" "+title)))
 	}
 
 	var suffix string
@@ -171,7 +172,7 @@ var ManageAgentsToolWidget = kx.FC("ManageAgentsToolWidget", func(props MessageT
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		targetSpan := kx.Span.Style(sheet.Primary, kx.Text(target))
+		targetSpan := term.Span.Style(sheet.Primary, kx.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
@@ -214,7 +215,7 @@ func subagentModelBadge(sheet *MessageToolStyles, label, id string) kx.Node {
 		label = format.CompactSingleLine(path.Base(id), 24)
 	}
 
-	return kx.Span.Style(sheet.Secondary, kx.Text(" ["+label+"]"))
+	return term.Span.Style(sheet.Secondary, kx.Text(" ["+label+"]"))
 }
 
 // SubagentColor deterministically picks a palette color for an agent persona.

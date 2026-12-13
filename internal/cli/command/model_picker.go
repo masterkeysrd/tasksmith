@@ -4,8 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -223,8 +224,8 @@ var ModelEffortRow = kx.FC("ModelEffortRow", func(props ModelEffortRowProps) kx.
 		line = format.CompactSingleLine(line, props.Width-2)
 	}
 
-	return kx.Box.Style(style.S().Margin(1, 0, 0, 0),
-		kx.Box.Style(common.Row, kx.Span.Style(common.Title, kx.Text(title))),
-		kx.Box.Style(common.Row, kx.Span.Style(common.Muted, kx.Text(line))),
+	return term.Box.Style(style.S().Margin(1, 0, 0, 0),
+		term.Box.Style(common.Row, term.Span.Style(common.Title, kx.Text(title))),
+		term.Box.Style(common.Row, term.Span.Style(common.Muted, kx.Text(line))),
 	)
 })

@@ -4,8 +4,9 @@ import (
 	"image/color"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -62,5 +63,5 @@ func LspKindIcon(kind string, t *theme.Scheme) (kx.Node, color.Color) {
 		col = t.Color.Text.Muted
 	}
 
-	return kx.Span.Style(style.S().Foreground(col), kx.Text(glyph)), col
+	return term.Span.Style(style.S().Foreground(col), kx.Text(glyph)), col
 }

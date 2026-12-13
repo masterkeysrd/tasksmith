@@ -1,7 +1,7 @@
 package components
 
 import (
-	kx "github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/kitex"
 	"github.com/masterkeysrd/tasksmith/api"
 )
 

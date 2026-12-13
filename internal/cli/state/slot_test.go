@@ -3,7 +3,7 @@ package state
 import (
 	"testing"
 
-	"github.com/masterkeysrd/kite/extras/kites"
+	"github.com/masterkeysrd/kite/kites"
 )
 
 func TestSlotKindHidesComposer(t *testing.T) {

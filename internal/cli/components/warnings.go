@@ -4,11 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -55,7 +56,7 @@ type WarningsViewProps struct{ SlotID string }
 var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 	st := controller.Use()
 	sheet := styles.Use(NewWarningsViewStyles)
-	window := kx.UseViewportSize()
+	window := term.UseViewportSize()
 	warnings := state.UseWarnings()
 	cursor := uicomponents.UseCursor(len(warnings), 0)
 	selected, setSelected := kx.UseState(state.WarningItem{})
@@ -82,28 +83,28 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 		}
 	}, trail.InputOptions{IsActive: !inspecting})
 
-	title := kx.Span.Style(
+	title := term.Span.Style(
 		sheet.Heading,
 		kx.Textf("Warnings · %d unresolved", len(warnings)))
 	if inspecting {
 		return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
 			Header: []kx.Node{title},
-			Meta: []kx.Node{kx.Span.Style(
+			Meta: []kx.Node{term.Span.Style(
 				sheet.Meta, kx.Text("Source: "+detail.Source))},
-			MaxHeight: max(1, min(20, window.Height-6)),
+			MaxHeight: max(1, min(20, int(window.Height)-6)),
 			Bindings: []uicomponents.KeyBinding{
 				{Key: warningNavigationKeys, Label: "Scroll"},
 				{Key: "esc", Label: "Back"},
 			},
 			OnClose: func() { setSelected(state.WarningItem{}) },
-		}, kx.Span.Style(
+		}, term.Span.Style(
 			sheet.Detail,
 			kx.Text(detail.Message)))
 	}
 
 	options := make([]uicomponents.Option, 0, len(warnings))
 	for i, warning := range warnings {
-		options = append(options, warningPreviewOption(warning, max(1, window.Width-6), i == cursor.Index, sheet))
+		options = append(options, warningPreviewOption(warning, max(1, int(window.Width)-6), i == cursor.Index, sheet))
 	}
 
 	bindings := []uicomponents.KeyBinding{{Key: "esc", Label: "Close"}}
@@ -115,14 +116,14 @@ var WarningsView = kx.FC("WarningsView", func(props WarningsViewProps) kx.Node {
 		}
 	}
 
-	return kx.Box.Style(sheet.Column,
+	return term.Box.Style(sheet.Column,
 		title,
 		uicomponents.OptionList.Props(uicomponents.OptionListProps{
 			Options:    options,
 			Selected:   cursor.Index,
 			EmptyText:  "No unresolved warnings.",
 			Columns:    []uicomponents.Column{{Width: 4}, {}},
-			MaxVisible: max(1, min(uicomponents.DefaultPickerMaxVisible, (window.Height-6)/4)),
+			MaxVisible: max(1, min(uicomponents.DefaultPickerMaxVisible, (int(window.Height)-6)/4)),
 		}),
 		uicomponents.KeyboardHint.Props(uicomponents.KeyboardHintProps{Bindings: bindings}),
 	)
@@ -211,7 +212,7 @@ func warningPreviewOption(
 	}
 
 	line := func(text string, sty style.Style) kx.Node {
-		return kx.Box(kx.BoxProps{}, kx.Span.Style(sty,
+		return term.Box(term.BoxProps{}, term.Span.Style(sty,
 			kx.Text(format.CompactSingleLine(text, width))))
 	}
 
@@ -226,8 +227,8 @@ func warningPreviewOption(
 
 	return uicomponents.Option{
 		Cells: []string{"", ""},
-		Icon:  kx.Span.Style(sheet.Icon, kx.Text("⚠")),
-		CellNodes: []kx.Node{nil, kx.Box.Style(
+		Icon:  term.Span.Style(sheet.Icon, kx.Text("⚠")),
+		CellNodes: []kx.Node{nil, term.Box.Style(
 			sheet.Preview, lines...)},
 	}
 }

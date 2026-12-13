@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -132,7 +133,7 @@ var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props Permissi
 				Notice:   notice,
 				Bindings: bindings,
 			},
-			kx.Span.Style(sheet.Secondary, kx.Text("Select a config scope to edit:")),
+			term.Span.Style(sheet.Secondary, kx.Text("Select a config scope to edit:")),
 			PermissionEditorList.Props(PermissionEditorListProps{
 				Items:  []string{"Project", "Global"},
 				Cursor: scopeIndex(),
@@ -196,10 +197,10 @@ var PermissionConfigEditor = kx.FC("PermissionConfigEditor", func(props Permissi
 					{Key: "esc", Label: "Cancel"},
 				},
 			},
-			kx.Span.Style(sheet.Secondary, kx.Text("Enter a permission rule:")),
-			kx.Box.Style(sheet.Row,
-				kx.Span.Style(sheet.Selected, kx.Text("❯ ")),
-				kx.Input(kx.InputProps{
+			term.Span.Style(sheet.Secondary, kx.Text("Enter a permission rule:")),
+			term.Box.Style(sheet.Row,
+				term.Span.Style(sheet.Selected, kx.Text("❯ ")),
+				term.Input(term.InputProps{
 					Ref:   inputRef,
 					Value: inputText(),
 					Style: sheet.Input,
@@ -289,7 +290,7 @@ var PermissionRulesTab = kx.FC("PermissionRulesTab", func(p PermissionRulesTabPr
 
 	return kx.Fragment(
 		kx.If(len(rules) == 0, func() kx.Node {
-			return kx.Span.Style(sheet.Secondary, kx.Text("No "+p.Name+" rules."))
+			return term.Span.Style(sheet.Secondary, kx.Text("No "+p.Name+" rules."))
 		}),
 		PermissionEditorList.Props(PermissionEditorListProps{
 			Items:  rules,
@@ -312,9 +313,9 @@ var PermissionEditorList = kx.FC("PermissionEditorList", func(props PermissionEd
 			face, prefix = s.Selected, "❯ "
 		}
 
-		return kx.Box.Style(
+		return term.Box.Style(
 			s.Row,
-			kx.Span.Style(face, kx.Text(prefix+item)),
+			term.Span.Style(face, kx.Text(prefix+item)),
 		)
 	})
 })

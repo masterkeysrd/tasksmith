@@ -11,13 +11,14 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/element"
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/element"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -57,13 +58,13 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 	c := styles.NewCommon(s)
 	outer := c.Column.
 		Display(style.DisplayFlex).
-		Width(style.Percent(100))
+		Width(style.Pct(100))
 	prompt := style.S().
 		Bold(true).
 		Margin(0, 1, 0, 0)
 	base := c.Row.
 		Display(style.DisplayFlex).
-		Width(style.Percent(100)).
+		Width(style.Pct(100)).
 		AlignItems(style.AlignStart)
 	frame := func(col color.Color) ComposerFrameStyles {
 		border := style.SingleBorder().
@@ -90,7 +91,7 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 		BashPrompt: prompt.Foreground(s.Color.Mode.Bash),
 		Input: style.S().
 			Flex(1).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			Height(style.Content).
 			MinHeight(style.Cells(1)).
 			Scrollbar(style.Scrollbar{Y: style.Some(false)}),
@@ -108,7 +109,7 @@ func NewComposerStyles(s *theme.Scheme) ComposerStyles {
 			FlexWrap(style.FlexWrapOn).
 			Gap(1).
 			MarginTop(0),
-		RuleRow: style.S().Width(style.Percent(100)),
+		RuleRow: style.S().Width(style.Pct(100)),
 	}
 }
 
@@ -129,7 +130,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 	hide := state.UseHideComposer()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	sheet := styles.Use(NewComposerStyles)
-	winSize := kx.UseViewportSize()
+	winSize := term.UseViewportSize()
 
 	draft, setDraft := kx.UseState(DraftEdit{})
 	attachments, setAttachments := kx.UseState([]api.Attachment(nil))
@@ -440,7 +441,7 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 
 			if txa, ok := inputRef.Current.(*element.TextAreaElement); ok {
 				lineCount := strings.Count(txa.TextContent(), "\n") + 1
-				if txa.CaretPosition().Y < lineCount-1 {
+				if int(txa.CaretPosition().Y) < lineCount-1 {
 					return
 				}
 			}
@@ -633,13 +634,13 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 		}
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		outerStyle,
-		kx.Box.Style(
+		term.Box.Style(
 			composerStyle,
-			kx.Span.Style(
+			term.Span.Style(
 				promptStyle, kx.Text(promptIndicator)),
-			kx.TextArea(kx.TextAreaProps{
+			term.TextArea(term.TextAreaProps{
 				Ref:               inputRef,
 				Value:             draft().Value,
 				Disabled:          disabled,
@@ -665,29 +666,29 @@ var Composer = kx.FC("Composer", func(props ComposerProps) kx.Node {
 				if att.Media != nil && att.Media.DisplayName != "" {
 					name = att.Media.DisplayName
 				}
-				pillNodes = append(pillNodes, kx.Box.Style(
+				pillNodes = append(pillNodes, term.Box.Style(
 					sheet.Pill,
 					icon.FileIcon.Props(icon.FileIconProps{Path: name}),
-					kx.Span.Style(
+					term.Span.Style(
 						sheet.PillTitle, kx.Text(label)),
 				))
 			}
 
-			return kx.Box.Style(
+			return term.Box.Style(
 				sheet.Pills, pillNodes...)
 		}),
 		kx.If(browsing, func() kx.Node {
 			label := fmt.Sprintf(" history (%d/%d) ", history.HistoryIdx+1, len(history.History))
 
-			width := winSize.Width
+			width := int(winSize.Width)
 			if width <= 0 {
 				width = 40
 			}
 			side := max(1, (width-len(label))/2)
 			rule := strings.Repeat("─", side) + label + strings.Repeat("─", side)
 
-			return kx.Box.Style(
-				sheet.RuleRow, kx.Span.Style(
+			return term.Box.Style(
+				sheet.RuleRow, term.Span.Style(
 					frame.Rule, kx.Text(rule)))
 		}),
 		uicomponents.Autocomplete.Props(uicomponents.AutocompleteProps{

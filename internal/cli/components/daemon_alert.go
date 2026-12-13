@@ -6,8 +6,9 @@ import (
 	"math"
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -31,7 +32,7 @@ func NewDaemonAlertStyles(s *theme.Scheme) DaemonAlertStyles {
 		Left(true)
 	container := c.Column.
 		Display(style.DisplayFlex).
-		Width(style.Percent(100)).
+		Width(style.Pct(100)).
 		PaddingLeft(1).
 		MarginBottom(1)
 
@@ -40,7 +41,7 @@ func NewDaemonAlertStyles(s *theme.Scheme) DaemonAlertStyles {
 		Restarting: container.Border(border.Color(s.Color.Border.Warning)),
 		Header: c.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			WhiteSpace(style.WhiteSpaceNoWrap),
 		ErrorTitle: c.Error.
 			Bold(true).
@@ -92,14 +93,14 @@ var DaemonAlert = kx.FC("DaemonAlert", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		container,
-		kx.Box.Style(sheet.Header,
-			kx.Span.Style(
+		term.Box.Style(sheet.Header,
+			term.Span.Style(
 				title, kx.Text(line1Text)),
 		),
-		kx.Box.Style(sheet.Header,
-			kx.Span.Style(
+		term.Box.Style(sheet.Header,
+			term.Span.Style(
 				sheet.Detail, kx.Text(line2Text), detail),
 		),
 	)

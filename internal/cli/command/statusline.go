@@ -5,11 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -50,7 +51,7 @@ func NewStatusLineEditorStyles(s *theme.Scheme) StatusLineEditorStyles {
 	common := styles.NewCommon(s)
 
 	return StatusLineEditorStyles{
-		Column:  common.Column.Width(style.Percent(100)),
+		Column:  common.Column.Width(style.Pct(100)),
 		Title:   common.Title,
 		Warning: common.Warning.OverflowWrap(style.OverflowWrapAnywhere),
 		Compact: style.S().Foreground(s.Color.Mode.Plan),
@@ -164,10 +165,10 @@ var StatusLineEditor = kx.FC("StatusLineEditor", func(props SlotProps) kx.Node {
 		})
 	}
 
-	return kx.Box.Style(sheet.Column,
-		kx.Box.Style(sheet.Title, kx.Text("Status line configuration")),
+	return term.Box.Style(sheet.Column,
+		term.Box.Style(sheet.Title, kx.Text("Status line configuration")),
 		kx.If(len(issues.Current) > 0, func() kx.Node {
-			return kx.Box(kx.BoxProps{}, kx.Span.Style(sheet.Warning,
+			return term.Box(term.BoxProps{}, term.Span.Style(sheet.Warning,
 				kx.Textf("Ignored entries: %s", strings.Join(issues.Current, ", ")),
 			))
 		}),
@@ -184,7 +185,7 @@ var StatusLineEditor = kx.FC("StatusLineEditor", func(props SlotProps) kx.Node {
 				return fmt.Sprintf("Row %d", row+1)
 			},
 		}),
-		kx.Box.Style(sheet.Compact,
+		term.Box.Style(sheet.Compact,
 			kx.Textf("compact: %s (c to toggle)", onOff(draft().Compact)),
 		),
 		uicomponents.KeyboardHint.Props(uicomponents.KeyboardHintProps{

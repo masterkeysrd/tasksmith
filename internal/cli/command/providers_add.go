@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/form"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/form"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -28,13 +29,13 @@ type ProvidersAddStyles struct {
 
 func NewProvidersAddStyles(s *theme.Scheme) ProvidersAddStyles {
 	common := styles.NewCommon(s)
-	common.Column = common.Column.Display(style.DisplayFlex).Width(style.Percent(100))
+	common.Column = common.Column.Display(style.DisplayFlex).Width(style.Pct(100))
 	control := common.Primary.Focus(common.Selected)
 
 	return ProvidersAddStyles{
 		Common:  common,
 		Control: control,
-		Input:   control.Height(style.Cells(1)).Width(style.Percent(100)),
+		Input:   control.Height(style.Cells(1)).Width(style.Pct(100)),
 	}
 }
 
@@ -239,20 +240,20 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 		Title:    "Add provider · " + title,
 		Error:    rootError,
 		Bindings: bindings,
-	}, kx.Form(kx.FormProps{
+	}, term.Form(term.FormProps{
 		Ref:      f.Ref,
 		Style:    sheet.Column,
 		OnSubmit: onSubmit,
 	},
-		kx.If(browserOnly, func() kx.Node { return kx.Span.Style(sheet.Muted, kx.Text(subtitle)) }),
+		kx.If(browserOnly, func() kx.Node { return term.Span.Style(sheet.Muted, kx.Text(subtitle)) }),
 		kx.Text("Scope"),
-		kx.RadioGroup(kx.RadioGroupProps{
+		term.RadioGroup(term.RadioGroupProps{
 			Value:         props.Scope,
 			OnValueChange: props.OnScope,
 			Style:         sheet.Column,
 			OnKeyDown:     submitCurrentValues,
 		},
-			kx.Radio(kx.RadioProps{
+			term.Radio(term.RadioProps{
 				Ref:            first,
 				Name:           "scope",
 				Value:          "workspace",
@@ -260,7 +261,7 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 				CheckedGlyph:   "(•) Workspace (.agents/providers)",
 				UncheckedGlyph: "( ) Workspace (.agents/providers)",
 			}),
-			kx.Radio(kx.RadioProps{
+			term.Radio(term.RadioProps{
 				Name:           "scope",
 				Value:          "user",
 				Style:          sheet.Control,
@@ -276,7 +277,7 @@ var ProviderAddForm = kx.FC("ProviderAddForm", func(props ProviderAddFormProps) 
 			})
 		}),
 		kx.If(saving, func() kx.Node {
-			return kx.Span.Style(sheet.Muted, kx.Text("Loading… Creating provider"))
+			return term.Span.Style(sheet.Muted, kx.Text("Loading… Creating provider"))
 		}),
 		uicomponents.Button.Props(uicomponents.ButtonProps{
 			Type:     "submit",
@@ -324,9 +325,9 @@ var ProviderAddField = kx.FC("ProviderAddField", func(p ProviderAddFieldProps) k
 	value, setValue := kx.UseState(p.Initial)
 	id := "provider-add-" + p.Name
 
-	return kx.Box.Style(p.Sheet.Column,
-		kx.Label(kx.LabelProps{For: id}, kx.Text(p.Label)),
-		kx.Input(kx.InputProps{
+	return term.Box.Style(p.Sheet.Column,
+		term.Label(term.LabelProps{For: id}, kx.Text(p.Label)),
+		term.Input(term.InputProps{
 			ID:               id,
 			Name:             p.Name,
 			Password:         p.Name == "api_key",
@@ -336,7 +337,7 @@ var ProviderAddField = kx.FC("ProviderAddField", func(p ProviderAddFieldProps) k
 			PlaceholderStyle: p.Sheet.Muted,
 			Style:            p.Sheet.Input,
 		}),
-		kx.If(p.Err != "", func() kx.Node { return kx.Span.Style(p.Sheet.Error, kx.Text(p.Err)) }),
+		kx.If(p.Err != "", func() kx.Node { return term.Span.Style(p.Sheet.Error, kx.Text(p.Err)) }),
 	)
 })
 

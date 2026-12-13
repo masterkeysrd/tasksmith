@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/flight"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/flight"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -174,7 +175,7 @@ var ChangesStack = kx.FC("ChangesStack", func(props ChangesListProps) kx.Node {
 				return MissingChange()
 			}
 
-			return kx.Box(kx.BoxProps{}, kx.IfElse(props.Loading,
+			return term.Box(term.BoxProps{}, kx.IfElse(props.Loading,
 				LoadingHint.Props("Loading changes..."),
 				ChangesList.Props(props),
 			))
@@ -200,10 +201,10 @@ var ChangesList = kx.FC("ChangesList", func(props ChangesListProps) kx.Node {
 	opts := make([]uicomponents.Option, len(props.Changes))
 	for i, ch := range props.Changes {
 		added, removed := "+"+format.Tokens(ch.Additions), "-"+format.Tokens(ch.Deletions)
-		stats := kx.Span.Style(sheet.Stats,
-			kx.Span.Style(sheet.Added, kx.Text(added)),
-			kx.Span.Style(sheet.Separator, kx.Text("/")),
-			kx.Span.Style(sheet.Removed, kx.Text(removed)),
+		stats := term.Span.Style(sheet.Stats,
+			term.Span.Style(sheet.Added, kx.Text(added)),
+			term.Span.Style(sheet.Separator, kx.Text("/")),
+			term.Span.Style(sheet.Removed, kx.Text(removed)),
 		)
 		opts[i] = uicomponents.Option{
 			Value: ch.Path, Label: ch.Path,
@@ -281,7 +282,7 @@ var MissingChange = kx.FC("MissingChange", func(_ kx.NoProps) kx.Node {
 	nav := flight.UseNavigation()
 	kx.UseEffect(nav.Pop)
 
-	return kx.Box(kx.BoxProps{})
+	return term.Box(term.BoxProps{})
 })
 
 func aggregateFileChanges(entries []api.FileChange) []api.FileChange {

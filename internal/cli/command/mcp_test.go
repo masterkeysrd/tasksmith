@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/element"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/promise"
-	"github.com/masterkeysrd/kite/terminal"
-	"github.com/masterkeysrd/kite/testenv"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/promise"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/element"
+	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -388,7 +388,7 @@ func waitFor(t *testing.T, condition func() bool) bool {
 // waitForRender polls the rendered screen until it shows every want string or the
 // deadline passes, for assertions about what a view shows after a background action
 // changed the store.
-func waitForRender(t *testing.T, env *testenv.Environment, want ...string) (string, bool) {
+func waitForRender(t *testing.T, env *termtest.Environment, want ...string) (string, bool) {
 	t.Helper()
 	var out string
 	ok := waitFor(t, func() bool {
@@ -1003,7 +1003,7 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := testenv.New(t, 100, 40)
+	env := termtest.New(t, 100, 40)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1011,7 +1011,7 @@ func TestMCPOverviewTracksLiveListing(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-live-overview"})), container)
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -1806,7 +1806,7 @@ func TestMCPInspectorNavigation(t *testing.T) {
 
 	servers := mcpTestServers()
 	var back, tools, prompts, resources, auth, restart int
-	env := testenv.New(t, 100, 30)
+	env := termtest.New(t, 100, 30)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1814,7 +1814,7 @@ func TestMCPInspectorNavigation(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
+	term.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
 		Server:      servers[0],
 		OnBack:      func() { back++ },
 		OnTools:     func() { tools++ },
@@ -1861,7 +1861,7 @@ func TestMCPInspectorMenuSelectsByDigitAndEnter(t *testing.T) {
 
 	servers := mcpTestServers()
 	var back, tools, prompts, resources, restart int
-	env := testenv.New(t, 100, 30)
+	env := termtest.New(t, 100, 30)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -1869,7 +1869,7 @@ func TestMCPInspectorMenuSelectsByDigitAndEnter(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
+	term.Render(controller.Provider(st, MCPServerInspector.Props(MCPServerInspectorProps{
 		Server:      servers[0],
 		OnBack:      func() { back++ },
 		OnTools:     func() { tools++ },
@@ -2104,7 +2104,7 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 
-	env := testenv.New(t, 100, 40)
+	env := termtest.New(t, 100, 40)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2112,7 +2112,7 @@ func TestMCPToolDetailEnablesProhibitedTool(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-tool"})), container)
 	env.Flush()
 
 	// Screen 1 -> 2 -> 3, then open the second tool, the prohibited one.
@@ -2208,7 +2208,7 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	fixture := newMCPFixture(t, st, []api.MCPServer{mcpToolDetailServer()})
 	fixture.failPolicyAllow = "read-only manifest"
 
-	env := testenv.New(t, 100, 40)
+	env := termtest.New(t, 100, 40)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2216,7 +2216,7 @@ func TestMCPToolDetailReportsEnableFailureInPlace(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-fails"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-enable-fails"})), container)
 	env.Flush()
 
 	env.SendKey(key.Key{Code: key.KeyEnter})
@@ -2293,7 +2293,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 
 	newMCPFixture(t, st, mcpTestServers())
 
-	env := testenv.New(t, 100, 40)
+	env := termtest.New(t, 100, 40)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -2301,7 +2301,7 @@ func TestMCPBrowserOpensToolDetailView(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-tools-drill"})), container)
 
 	if _, ok := waitForRender(t, env, "notes", "sentry"); !ok {
 		t.Fatal(env.DumpText())
@@ -3376,7 +3376,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := testenv.New(t, 100, 40)
+	env := termtest.New(t, 100, 40)
 	// Close only after background actions finish, so an action cannot report
 	// progress into an environment that is already gone.
 	defer func() {
@@ -3385,7 +3385,7 @@ func TestMCPBrowserSurvivesPaneSwitches(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-switch"})), container)
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3439,7 +3439,7 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := testStore(t)
 			fixture := newMCPFixture(t, st, mcpTestServers())
-			env := testenv.New(t, 100, 40)
+			env := termtest.New(t, 100, 40)
 
 			defer func() {
 				mcpBackground.Wait()
@@ -3447,7 +3447,7 @@ func TestMCPReloadWorkspaceKey(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})), container)
+			term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-reload"})), container)
 			env.Flush()
 
 			if got := len(fixture.pathCalls("/workspace/reload")); got != 0 {
@@ -3477,7 +3477,7 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 
 	fixture := newMCPFixture(t, st, nil)
 
-	env := testenv.New(t, 100, 30)
+	env := termtest.New(t, 100, 30)
 
 	defer func() {
 		mcpBackground.Wait()
@@ -3485,7 +3485,7 @@ func TestMCPReloadFromEmptyNotice(t *testing.T) {
 	}()
 	container := element.NewBox(env.Document())
 	env.Mount(container)
-	kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})), container)
+	term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-empty-reload"})), container)
 	env.Flush()
 
 	if out := strings.TrimSpace(env.DumpText()); !strings.Contains(out, "No MCP servers configured") {
@@ -3525,7 +3525,7 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			fixture.authorizeThenConnect = true
 			mcpStubAuthFlow(t)
 
-			env := testenv.New(t, 100, 40)
+			env := termtest.New(t, 100, 40)
 
 			defer func() {
 				mcpBackground.Wait()
@@ -3533,7 +3533,7 @@ func TestMCPBrowserActionKeys(t *testing.T) {
 			}()
 			container := element.NewBox(env.Document())
 			env.Mount(container)
-			kx.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})), container)
+			term.Render(controller.Provider(st, MCPBrowser.Props(MCPBrowserProps{SlotID: "slot-actions"})), container)
 			env.Flush()
 
 			env.SendKey(key.Key{Code: tc.key, Text: tc.char})
@@ -3692,7 +3692,7 @@ func TestMCPStaticAuthInstructionNamesTheCredential(t *testing.T) {
 }
 
 type mcpRecordingClipboard struct {
-	terminal.Clipboard
+	term.Clipboard
 	recorded *mcpOpenedURLs
 }
 
@@ -3707,7 +3707,7 @@ func (c *mcpRecordingClipboard) WriteText(text string) *promise.Promise[struct{}
 func waitForTranscript(
 	t *testing.T,
 	st *controller.Controller,
-	env *testenv.Environment,
+	env *termtest.Environment,
 	want ...string,
 ) (string, bool) {
 	t.Helper()
@@ -3731,7 +3731,7 @@ func mcpMountBrowser(
 	st *controller.Controller,
 	props MCPBrowserProps,
 	opts ...testutils.EnvOption,
-) *testenv.Environment {
+) *termtest.Environment {
 	t.Helper()
 
 	if props.SlotID == "" {
@@ -3749,7 +3749,7 @@ func mcpMountBrowser(
 // mcpMountActiveSlot renders whichever browser the slot queue is holding, which is
 // how the app shows it. An authorization only starts once its screen renders, so a
 // test of a composer command has to mount what the command enqueued.
-func mcpMountActiveSlot(t *testing.T, st *controller.Controller, opts ...testutils.EnvOption) *testenv.Environment {
+func mcpMountActiveSlot(t *testing.T, st *controller.Controller, opts ...testutils.EnvOption) *termtest.Environment {
 	t.Helper()
 
 	item := st.Slot.Get().Active

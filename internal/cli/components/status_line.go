@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -34,7 +35,7 @@ type StatusLineStyles struct {
 func NewStatusLineStyles(s *theme.Scheme) *StatusLineStyles {
 	c := styles.NewCommon(s)
 	row := c.Row.Display(style.DisplayFlex)
-	wide := row.Width(style.Percent(100))
+	wide := row.Width(style.Pct(100))
 	pre := style.S().WhiteSpace(style.WhiteSpacePre)
 	normal := pre.Bold(false)
 	bold := pre.Bold(true)
@@ -45,7 +46,7 @@ func NewStatusLineStyles(s *theme.Scheme) *StatusLineStyles {
 		End:  wide.JustifyContent(style.JustifyEnd),
 		Column: c.Column.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		Separator:   pre,
 		Secondary:   normal.Foreground(s.Color.Text.Secondary),
 		Warning:     normal.Foreground(s.Color.Text.Warning),
@@ -72,7 +73,7 @@ func (s *StatusLineStyles) mode(mode api.PermissionMode) style.Style {
 var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	sheet := styles.Use(NewStatusLineStyles)
-	width := kx.UseViewportSize().Width
+	width := int(term.UseViewportSize().Width)
 	cfg := state.UseStatusLine()
 	ctrlCPending := state.UseApp(state.AppState.IsCtrlCPending)
 	hint := state.UseApp(func(s state.AppState) string { return s.Hint })
@@ -159,7 +160,7 @@ var StatusLine = kx.FC("StatusLine", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Column,
 		rows...)
 })
@@ -416,30 +417,30 @@ func renderStatusRow(
 	children := make([]kx.Node, 0, len(parts))
 	for i, part := range parts {
 		if i > rightFrom && rightSeparator != "" {
-			children = append(children, kx.Span.Style(
+			children = append(children, term.Span.Style(
 				sheet.Separator, kx.Text(rightSeparator)))
 		}
 
-		props := kx.SpanProps{
+		props := term.SpanProps{
 			Style: part.tone,
 		}
 		if part.id == state.StatusLineWarnings && canOpenWarnings {
 			props.OnClick = func(*event.MouseEvent) { OpenWarnings(st) }
 		}
-		children = append(children, kx.Span(props, kx.Text(part.text)))
+		children = append(children, term.Span(props, kx.Text(part.text)))
 	}
 
 	fullWidth := sheet.Full.Gap(gap)
 	if rightFrom == 0 {
-		return kx.Box.Style(
+		return term.Box.Style(
 			sheet.End.Gap(rightGap),
 			children...)
 	}
 
 	if len(children) == 1 {
-		return kx.Box.Style(fullWidth, children[0])
+		return term.Box.Style(fullWidth, children[0])
 	}
-	right := kx.Box.Style(sheet.Row.Gap(rightGap), children[rightFrom:]...)
+	right := term.Box.Style(sheet.Row.Gap(rightGap), children[rightFrom:]...)
 
-	return kx.Box.Style(fullWidth, children[0], right)
+	return term.Box.Style(fullWidth, children[0], right)
 }

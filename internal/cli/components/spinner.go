@@ -6,8 +6,9 @@ import (
 	"strings"
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -83,17 +84,17 @@ var Spinner = kx.FC("Spinner", func(props SpinnerProps) kx.Node {
 	text := cmp.Or(props.Text, defaultText)
 
 	children := []kx.Node{
-		kx.Span.Style(
+		term.Span.Style(
 			glyph, kx.Text(frameGlyph+" ")),
-		kx.Span.Style(
+		term.Span.Style(
 			sheet.Label, kx.Text(text)),
 	}
 	if stats := SpinnerStats(props.StartedAt, props.Input, props.Output, time.Now()); stats != "" {
-		children = append(children, kx.Span.Style(
+		children = append(children, term.Span.Style(
 			sheet.Stats, kx.Text("  "+stats)))
 	}
 
-	return kx.Box(kx.BoxProps{}, children...)
+	return term.Box(term.BoxProps{}, children...)
 })
 
 // SpinnerFrames defines the braille spinner glyph animation cycle.

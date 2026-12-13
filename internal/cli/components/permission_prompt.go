@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
@@ -29,12 +30,12 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 		Row: c.Row,
 		Header: c.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			JustifyContent(style.JustifyBetween),
 		Panel: c.Column.
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
 			Padding(0, 1).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		Title: scope.
 			Bold(true).
 			WhiteSpace(style.WhiteSpacePre),
@@ -52,8 +53,8 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 		Secondary: c.Secondary.WhiteSpace(style.WhiteSpacePre),
 		Subtitle: c.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
+			Width(style.Pct(100)).
+			MaxWidth(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
 		Target: c.Secondary.
@@ -69,7 +70,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			Overflow(style.OverflowHidden).
 			TextOverflow(style.TextOverflowEllipsis),
 		CommandViewer: c.Primary.
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			WhiteSpace(style.WhiteSpacePreWrap).
 			OverflowWrap(style.OverflowWrapAnywhere),
 		Inspection: c.Primary.
@@ -79,7 +80,7 @@ func NewPermissionPromptStyles(s *theme.Scheme) PermissionPromptStyles {
 			Display(style.DisplayFlex).
 			AlignItems(style.AlignStart).
 			MarginTop(1).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		FeedbackLabel: scope.Bold(true),
 		Input:         style.S().Flex(1),
 	}
@@ -200,18 +201,18 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 		})
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Panel,
 		PermissionHeader.Props(PermissionHeaderProps{Request: props.Request}),
 		kx.If(props.Request.ToolName == "bash" && props.Request.Target != "", func() kx.Node {
-			return kx.Box.Style(sheet.Row,
-				kx.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
+			return term.Box.Style(sheet.Row,
+				term.Span.Style(sheet.Hint, kx.Text("press p to view full command")),
 			)
 		}),
 		kx.If(hasParts, func() kx.Node {
 			return kx.Fragment(
-				kx.Box.Style(sheet.Row,
-					kx.Span.Style(sheet.Secondary,
+				term.Box.Style(sheet.Row,
+					term.Span.Style(sheet.Secondary,
 						kx.Text(permissionPartsSummaryLine(props.Request.Parts)),
 					),
 				),
@@ -223,7 +224,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			)
 		}),
 		kx.If(repeatHint != "", func() kx.Node {
-			return kx.Box.Style(sheet.Row, kx.Span.Style(sheet.Hint, kx.Text(repeatHint)))
+			return term.Box.Style(sheet.Row, term.Span.Style(sheet.Hint, kx.Text(repeatHint)))
 		}),
 		trail.Newline(1),
 		components.ActionMenu.Props(components.ActionMenuProps{
@@ -250,7 +251,7 @@ var PermissionCommandPrompt = kx.FC("PermissionCommandPrompt", func(props Permis
 			},
 		}),
 		kx.If(cursor.Index >= 1 && cursor.Index <= len(patterns), func() kx.Node {
-			return kx.Span.Style(sheet.Inspection,
+			return term.Span.Style(sheet.Inspection,
 				kx.Textf("Rule %s: %s", scopeTag, patterns[cursor.Index-1]),
 			)
 		}),
@@ -303,18 +304,18 @@ var PermissionHeader = kx.FC("PermissionHeader", func(props PermissionHeaderProp
 	description := format.ShortenHomeInText(permissionDescription(perm))
 
 	return kx.Fragment(
-		kx.Box.Style(sheet.Header,
-			kx.Span.Style(sheet.Title, kx.Text(title)),
+		term.Box.Style(sheet.Header,
+			term.Span.Style(sheet.Title, kx.Text(title)),
 			kx.If(props.Total > 1 && props.Step >= 0, func() kx.Node {
-				return kx.Span.Style(sheet.Secondary,
+				return term.Span.Style(sheet.Secondary,
 					kx.Textf("%d/%d", props.Step+1, props.Total),
 				)
 			}),
 		),
 		trail.Newline(1),
 		kx.If(description != "", func() kx.Node {
-			return kx.Box.Style(sheet.Row,
-				kx.Span.Style(sheet.Secondary, kx.Text(description)),
+			return term.Box.Style(sheet.Row,
+				term.Span.Style(sheet.Secondary, kx.Text(description)),
 			)
 		}),
 		PermissionSubtitle.Props(PermissionSubtitleProps{Request: perm}),
@@ -335,11 +336,11 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 	sheet := styles.Use(NewPermissionPromptStyles)
 	closeViewer := props.OnClose
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Panel,
 		components.ScrollViewer.Props(components.ScrollViewerProps{
 			Header: []kx.Node{
-				kx.Span.Style(sheet.Title, kx.Text("Command preview")),
+				term.Span.Style(sheet.Title, kx.Text("Command preview")),
 			},
 			OnClose: closeViewer,
 			Actions: []components.ScrollViewerAction{
@@ -352,7 +353,7 @@ var PermissionCommandViewer = kx.FC("PermissionCommandViewer", func(props Permis
 				{Key: "p/esc", Label: "Back to permission"},
 			},
 		},
-			kx.Span.Style(sheet.CommandViewer,
+			term.Span.Style(sheet.CommandViewer,
 				kx.Text(format.ShortenHomeInText(props.Command)),
 			),
 		),
@@ -374,8 +375,8 @@ var PermissionUnsandboxedWarning = kx.FC(
 
 		return kx.Fragment(
 			trail.Newline(1),
-			kx.Box.Style(sheet.Row,
-				kx.Span.Style(sheet.Warning,
+			term.Box.Style(sheet.Row,
+				term.Span.Style(sheet.Warning,
 					kx.Text("⚠ UNSANDBOXED — runs directly on the host, outside the OS sandbox"),
 				),
 			),
@@ -397,7 +398,7 @@ var PermissionFeedback = kx.FC("PermissionFeedback", func(props PermissionFeedba
 	inputRef := kx.UseRef[dom.Element](nil)
 	trail.UseFocus(inputRef, trail.FocusOptions{AutoFocus: true, IsActive: true})
 
-	return kx.Box.Style(sheet.FeedbackRow, kx.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
+	return term.Box.Style(sheet.FeedbackRow, term.Span.Style(sheet.FeedbackLabel, kx.Text("Feedback: ")),
 		FeedbackInput.Props(FeedbackInputProps{
 			Ref:           inputRef,
 			Value:         text(),
@@ -417,7 +418,7 @@ type PermissionPartsSummaryProps struct {
 var PermissionPartsSummary = kx.FC("PermissionPartsSummary", func(props PermissionPartsSummaryProps) kx.Node {
 	sheet := styles.Use(NewPermissionPartsStyles)
 
-	return kx.Box.Style(sheet.List,
+	return term.Box.Style(sheet.List,
 		kx.Map(props.Parts, func(part api.PermissionPart, _ int) kx.Node {
 			return PermissionPartLine.Props(PermissionPartLineProps{Part: part})
 		}),
@@ -442,23 +443,23 @@ var PermissionSubtitle = kx.FC("PermissionSubtitle", func(props PermissionSubtit
 		return nil
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Subtitle,
 		kx.If(
 			props.Request.ToolName != "",
-			func() kx.Node { return kx.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
+			func() kx.Node { return term.Span.Style(sheet.Tool, kx.Text(props.Request.ToolName)) },
 		),
 		kx.If(
 			props.Request.ToolName != "" && targetText != "",
-			func() kx.Node { return kx.Span.Style(sheet.Delimiter, kx.Text(" · ")) },
+			func() kx.Node { return term.Span.Style(sheet.Delimiter, kx.Text(" · ")) },
 		),
 		kx.If(targetText != "", func() kx.Node {
 			if props.Request.ToolName == "bash" {
-				return kx.Span.Style(sheet.Shell,
+				return term.Span.Style(sheet.Shell,
 					components.HighlightShellSpans(targetText, scheme, scheme.Color.Text.Primary)...)
 			}
 
-			return kx.Span.Style(sheet.Target, kx.Text(targetText))
+			return term.Span.Style(sheet.Target, kx.Text(targetText))
 		}),
 	)
 })

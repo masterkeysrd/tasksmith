@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/extras/wind"
+	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"

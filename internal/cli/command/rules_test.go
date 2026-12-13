@@ -2,14 +2,14 @@ package command
 
 import (
 	"encoding/json"
-	"github.com/masterkeysrd/kite/extras/kites"
 	"regexp"
 	"strings"
 	"testing"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -201,7 +201,7 @@ func TestRulesBrowserEmptyAndPopulatedRendering(t *testing.T) {
 }
 
 func TestRulesBrowserNarrowDescriptions(t *testing.T) {
-	view := kx.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser.Props(SlotProps{SlotID: "rules"}))
+	view := term.Box.Style(style.S().Width(style.Cells(80)), RulesBrowser.Props(SlotProps{SlotID: "rules"}))
 	_, app, update := listingBrowser[api.Rule](t, "rules", view, queries.InvalidateRules)
 	update([]api.Rule{
 		{Name: "first-rule", Description: strings.Repeat("rule text ", 12)},

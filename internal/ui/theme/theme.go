@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/core/xdg"
 )
 

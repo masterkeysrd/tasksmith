@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -44,8 +45,8 @@ var Notice = kx.FC("Notice", func(props NoticeProps) kx.Node {
 		s = sheet.Warning
 	}
 
-	return kx.Box.Style(s,
-		kx.Span(kx.SpanProps{}, kx.Text(props.Text)),
+	return term.Box.Style(s,
+		term.Span(term.SpanProps{}, kx.Text(props.Text)),
 	)
 })
 
@@ -74,10 +75,10 @@ var ErrorBanner = kx.FC("ErrorBanner", func(props ErrorBannerProps) kx.Node {
 		title = "error"
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Row,
-		kx.Span.Style(sheet.Badge, kx.Text(title+": ")),
-		kx.Span.Style(sheet.Message, kx.Text(props.Message)),
+		term.Span.Style(sheet.Badge, kx.Text(title+": ")),
+		term.Span.Style(sheet.Message, kx.Text(props.Message)),
 	)
 })
 
@@ -103,15 +104,15 @@ type CommandOutputProps = state.CommandData
 var CommandOutput = kx.FC("CommandOutput", func(props CommandOutputProps) kx.Node {
 	sheet := styles.Use(NewCommandOutputStyles)
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Root,
-		kx.Box.Style(sheet.Prompt,
-			kx.Span.Style(sheet.Bold, kx.Text("> ")),
-			kx.Span(kx.SpanProps{}, kx.Text(props.Command)),
+		term.Box.Style(sheet.Prompt,
+			term.Span.Style(sheet.Bold, kx.Text("> ")),
+			term.Span(term.SpanProps{}, kx.Text(props.Command)),
 		),
-		kx.Box.Style(sheet.Output,
-			kx.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
-			kx.Span(kx.SpanProps{}, kx.Text(props.Output)),
+		term.Box.Style(sheet.Output,
+			term.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+			term.Span(term.SpanProps{}, kx.Text(props.Output)),
 		),
 	)
 })
@@ -136,7 +137,7 @@ func NewBashCommandStyles(s *theme.Scheme) *BashCommandStyles {
 		Exit:    common.Error.WhiteSpace(style.WhiteSpacePre),
 		Row: common.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 		Prefix: common.Secondary.
 			WhiteSpace(style.WhiteSpacePre).
 			Flex(0, 0),
@@ -146,8 +147,8 @@ func NewBashCommandStyles(s *theme.Scheme) *BashCommandStyles {
 			MinWidth(style.Cells(0)),
 		Root: common.Column.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
+			Width(style.Pct(100)).
+			MaxWidth(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			MarginBottom(1),
 	}
@@ -161,29 +162,29 @@ var BashCommand = kx.FC("BashCommand", func(record BashCommandProps) kx.Node {
 	scheme := theme.UseTheme()
 
 	headerChildren := []kx.Node{
-		kx.Span.Style(sheet.Marker, kx.Text("! ")),
-		kx.Span.Style(sheet.Command,
+		term.Span.Style(sheet.Marker, kx.Text("! ")),
+		term.Span.Style(sheet.Command,
 			components.HighlightShellSpans(record.Command, scheme, scheme.Color.Text.Primary)...),
 	}
 	if record.ExitCode != 0 {
-		headerChildren = append(headerChildren, kx.Span.Style(
+		headerChildren = append(headerChildren, term.Span.Style(
 			sheet.Exit,
 			kx.Textf(" (exit %d)", record.ExitCode)))
 	}
 
-	row1 := kx.Box.Style(sheet.Row, headerChildren...)
+	row1 := term.Box.Style(sheet.Row, headerChildren...)
 
 	outText := record.Output
 	if strings.TrimSpace(outText) == "" {
 		outText = "(no output)"
 	}
-	row2 := kx.Box.Style(
+	row2 := term.Box.Style(
 		sheet.Row,
-		kx.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
-		kx.Span.Style(sheet.Output, kx.Text(outText)),
+		term.Span.Style(sheet.Prefix, kx.Text("  ⎿  ")),
+		term.Span.Style(sheet.Output, kx.Text(outText)),
 	)
 
-	return kx.Box.Style(sheet.Root, row1, row2)
+	return term.Box.Style(sheet.Root, row1, row2)
 })
 
 type TimelineEventProps = api.TimelineEntry

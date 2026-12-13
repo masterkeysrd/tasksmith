@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
+	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/daemon"
 	"github.com/masterkeysrd/tasksmith/internal/version"

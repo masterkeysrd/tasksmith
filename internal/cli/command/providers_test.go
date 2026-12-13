@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/extras/kites"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/testenv"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/termtest"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
@@ -303,7 +303,7 @@ func mountProvidersCommand(t *testing.T, st *controller.Controller) *providerFix
 	return f
 }
 
-func mountProviderList(t *testing.T, st *controller.Controller, row string) *testenv.Environment {
+func mountProviderList(t *testing.T, st *controller.Controller, row string) *termtest.Environment {
 	t.Helper()
 
 	env := mcpMountActiveSlot(t, st)

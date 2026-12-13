@@ -2,8 +2,9 @@ package icon
 
 import (
 	"github.com/lrstanley/go-nf/glyphs/neo"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -21,13 +22,13 @@ var FileIcon = kx.FC("FileIcon", func(props FileIconProps) kx.Node {
 	dark := t.Type != "light"
 
 	if props.IsDir {
-		return kx.Span.Style(style.S().Foreground(t.Color.Text.Secondary), Directory)
+		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), Directory)
 	}
 
 	res := neo.ByPath(props.Path)
 	if res == nil {
-		return kx.Span.Style(style.S().Foreground(t.Color.Text.Secondary), File)
+		return term.Span.Style(style.S().Foreground(t.Color.Text.Secondary), File)
 	}
 
-	return kx.Span.Style(style.S().Foreground(res.Color(dark)), kx.Text(res.String()))
+	return term.Span.Style(style.S().Foreground(res.Color(dark)), kx.Text(res.String()))
 })

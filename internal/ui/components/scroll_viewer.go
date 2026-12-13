@@ -4,12 +4,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -27,13 +28,13 @@ func NewScrollViewerStyles(s *theme.Scheme) ScrollViewerStyles {
 	common := styles.NewCommon(s)
 
 	return ScrollViewerStyles{
-		Outer:    common.Column.Width(style.Percent(100)),
-		Header:   common.Row.Width(style.Percent(100)),
+		Outer:    common.Column.Width(style.Pct(100)),
+		Header:   common.Row.Width(style.Pct(100)),
 		Position: common.Muted.WhiteSpace(style.WhiteSpacePreWrap),
 		Body:     common.Column,
 		Empty:    common.Muted,
 		Viewport: style.S().
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			OverflowY(style.OverflowAuto).
 			ScrollbarY(true),
 	}
@@ -72,7 +73,7 @@ type ScrollViewerProps struct {
 // custom key actions, and a bottom [KeyboardHint] bar.
 var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChildren ...kx.Node) kx.Node {
 	sheet := styles.Use(NewScrollViewerStyles)
-	winSize := kx.UseViewportSize()
+	winSize := term.UseViewportSize()
 
 	scroll := UseScroll(ScrollOptions{
 		InitialPos: props.InitialScroll,
@@ -108,8 +109,8 @@ var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChil
 
 	maxHeight := props.MaxHeight
 	if maxHeight <= 0 {
-		if winSize.Height > 0 {
-			maxHeight = max(10, min(28, winSize.Height-6))
+		if winHeight := int(winSize.Height); winHeight > 0 {
+			maxHeight = max(10, min(28, winHeight-6))
 		} else {
 			maxHeight = 18
 		}
@@ -119,13 +120,13 @@ var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChil
 
 	switch {
 	case len(bodyChildren) > 0:
-		viewportContent = kx.Box.Style(sheet.Body, bodyChildren...)
+		viewportContent = term.Box.Style(sheet.Body, bodyChildren...)
 	case strings.TrimSpace(props.Markdown) != "":
 		viewportContent = Markdown.Props(MarkdownProps{
 			Source: props.Markdown,
 		})
 	case props.EmptyText != "":
-		viewportContent = kx.Span.Style(sheet.Empty, kx.Text(props.EmptyText))
+		viewportContent = term.Span.Style(sheet.Empty, kx.Text(props.EmptyText))
 	}
 
 	viewportStyle := sheet.Viewport.MaxHeight(style.Cells(maxHeight))
@@ -138,7 +139,7 @@ var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChil
 		outerStyle = outerStyle.Merge(*props.OuterStyle)
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		outerStyle,
 		kx.If(len(props.Header) > 0, func() kx.Node {
 			header := sheet.Header
@@ -146,16 +147,16 @@ var ScrollViewer = kx.FCC("ScrollViewer", func(props ScrollViewerProps, bodyChil
 				header = header.Margin(0, 0, props.HeaderMarginBottom, 0)
 			}
 
-			return kx.Box.Style(
+			return term.Box.Style(
 				header,
 				kx.Fragment(props.Header...),
 				kx.If(!scroll.AutoScroll && scroll.Pos > 0, func() kx.Node {
-					return kx.Span.Style(sheet.Position, kx.Textf("  •  line +%d", scroll.Pos))
+					return term.Span.Style(sheet.Position, kx.Textf("  •  line +%d", scroll.Pos))
 				}),
 			)
 		}),
 		kx.Fragment(props.Meta...),
-		kx.Box(kx.BoxProps{Ref: scroll.Ref, Style: viewportStyle}, viewportContent),
+		term.Box(term.BoxProps{Ref: scroll.Ref, Style: viewportStyle}, viewportContent),
 		kx.If(len(props.Bindings) > 0, func() kx.Node {
 			return KeyboardHint.Props(KeyboardHintProps{
 				Bindings: props.Bindings,
@@ -185,7 +186,7 @@ type ScrollState struct {
 }
 
 // UseScroll manages vertical scroll state and layout-effect synchronization for a
-// scrollable [kx.Box].
+// scrollable [term.Box].
 func UseScroll(opts ScrollOptions) ScrollState {
 	pageStep := opts.PageStep
 	if pageStep <= 0 {
@@ -205,7 +206,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 
 		_, bottom := el.OwnerDocument().DefaultView().GetMaxScroll(el)
 
-		return bottom
+		return int(bottom)
 	}
 
 	setPos := func(next int) {
@@ -227,7 +228,7 @@ func UseScroll(opts ScrollOptions) ScrollState {
 				next = maxScroll()
 			}
 			setPos(next)
-			el.ScrollTo(0, pos())
+			el.ScrollTo(0, float32(pos()))
 		}
 	})
 

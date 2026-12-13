@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -77,7 +78,7 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 			name: "icon",
 			option: components.Option{
 				Cells: []string{label, "$2"},
-				Icon:  kx.Span(kx.SpanProps{}, kx.Text("✔")),
+				Icon:  term.Span(term.SpanProps{}, kx.Text("✔")),
 			},
 			narrow: "❯ ✔ abcdefgh…     $2",
 			wide:   "❯ ✔ " + label,
@@ -86,7 +87,7 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 			name: "cell node",
 			option: components.Option{
 				Cells:     []string{"", "$2"},
-				CellNodes: []kx.Node{kx.Span(kx.SpanProps{}, kx.Text(label))},
+				CellNodes: []kx.Node{term.Span(term.SpanProps{}, kx.Text(label))},
 			},
 			narrow: "abcdefghijkl…     $2",
 			wide:   label,
@@ -113,7 +114,7 @@ func TestOptionListFlexibleIconAndCellNode(t *testing.T) {
 func TestOptionListGroupsAndIcons(t *testing.T) {
 	scheme := theme.Get()
 	icon := func(text string) kx.Node {
-		return kx.Span.Style(
+		return term.Span.Style(
 			style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Success),
 			kx.Text(text),
 		)
@@ -233,7 +234,7 @@ func TestOptionListIconInLabelOnlyRows(t *testing.T) {
 				Value:       "a",
 				Label:       "alpha",
 				Description: "ready",
-				Icon: kx.Span.Style(
+				Icon: term.Span.Style(
 					style.S().WhiteSpace(style.WhiteSpacePre).Foreground(scheme.Color.Text.Warning),
 					kx.Text("⚠"),
 				),

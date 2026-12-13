@@ -7,7 +7,7 @@ import (
 
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 
-	"github.com/masterkeysrd/kite/key"
+	"github.com/masterkeysrd/kite/core/key"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 )

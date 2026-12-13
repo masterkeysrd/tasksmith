@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strconv"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term/style"
 )
 
 type Tab struct {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
+	"github.com/masterkeysrd/kite/term/backend"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 

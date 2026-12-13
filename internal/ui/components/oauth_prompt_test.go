@@ -6,15 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/promise"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/key"
+	"github.com/masterkeysrd/kite/core/promise"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 )
 
 type oauthClipboard struct {
-	terminal.Clipboard
+	term.Clipboard
 	err    error
 	writes []string
 }

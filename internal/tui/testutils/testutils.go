@@ -2,7 +2,7 @@
 //
 // Two rendering strategies exist because components have different needs:
 //
-//   - [Render] and [NewEnv] run headlessly through kitextest.
+//   - [Render] and [NewEnv] run headlessly through termtest.
 //     This is the default: fast, deterministic, and enough for anything that only
 //     reads props and kitex state.
 //   - [NewApp] boots a real trail runtime on a mock backend. Use it when the
@@ -20,16 +20,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/engine"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/kitex/kitextest"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/extras/wind"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/terminal"
-	"github.com/masterkeysrd/kite/testenv"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/term/termtest"
+	"github.com/masterkeysrd/kite/trail"
+	"github.com/masterkeysrd/kite/wind"
 )
 
 // DefaultWaitTimeout bounds [App.WaitFor] when no other timeout is set.
@@ -45,16 +43,16 @@ const waitInterval = 5 * time.Millisecond
 // which is what you want when asserting that a state change updated the screen.
 type Env struct {
 	t *testing.T
-	*kitextest.Harness
+	*termtest.Harness
 	rawEnvironment
 	queryClient *wind.Client
 }
 
-type envOptions struct{ clipboard terminal.Clipboard }
+type envOptions struct{ clipboard term.Clipboard }
 
 type EnvOption func(*envOptions)
 
-func WithClipboard(cb terminal.Clipboard) EnvOption {
+func WithClipboard(cb term.Clipboard) EnvOption {
 	return func(opts *envOptions) { opts.clipboard = cb }
 }
 
@@ -72,17 +70,23 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 		opt(&cfg)
 	}
 
-	renderOpts := []kitextest.Option{kitextest.WithSize(width, height)}
+	renderOpts := []termtest.RenderOption{termtest.WithSize(width, height)}
 	if cb := cfg.clipboard; cb != nil {
 		b := mock.New(width, height)
-		eng := engine.New(b, engine.Options{
-			Clipboard:         cb,
-			MacroTaskDuration: engine.UnlimitedMacroTaskDuration,
-		})
-		renderOpts = append(renderOpts, kitextest.WithEnvOptions(testenv.WithBackend(b), testenv.WithEngine(eng)))
+		eng := term.New(
+			b,
+			term.WithOptions(term.Options{
+				Clipboard:         cb,
+				MacroTaskDuration: term.UnlimitedMacroTaskDuration,
+			}),
+		)
+		renderOpts = append(
+			renderOpts,
+			termtest.WithEnvOptions(termtest.WithBackend(b), termtest.WithEngine(eng)),
+		)
 	}
 
-	h := kitextest.Render(t, nil, renderOpts...)
+	h := termtest.Render(t, nil, renderOpts...)
 
 	return &Env{
 		t:              t,
@@ -92,7 +96,7 @@ func NewEnv(t *testing.T, width, height int, opts ...EnvOption) *Env {
 	}
 }
 
-type rawEnvironment struct{ *testenv.Environment }
+type rawEnvironment struct{ *termtest.Environment }
 
 // Rerender reconciles node inside the environment's wind.Provider and flushes.
 func (e *Env) Rerender(node kx.Node) {

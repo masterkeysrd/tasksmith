@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/wind"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 )
 

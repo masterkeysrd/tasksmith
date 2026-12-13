@@ -1,8 +1,9 @@
 package components
 
 import (
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 )
@@ -18,8 +19,8 @@ var WarningPrompt = kx.FC("WarningPrompt", func(p WarningPromptProps) kx.Node {
 
 	return Picker.Props(PickerProps{
 		Title: p.Title,
-		Header: kx.Box.Style(common.Column.MarginBottom(1),
-			kx.Span.Style(common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(p.Message))),
+		Header: term.Box.Style(common.Column.MarginBottom(1),
+			term.Span.Style(common.Warning.WhiteSpace(style.WhiteSpacePreWrap), kx.Text(p.Message))),
 		Bindings: []uicomponents.KeyBinding{
 			{Key: "↑/↓", Label: "navigate"},
 			{Key: "enter", Label: "select"},

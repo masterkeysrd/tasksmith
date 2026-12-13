@@ -6,14 +6,15 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 	"mvdan.cc/sh/v3/syntax"
 )
 
 func HighlightShellSpans(cmd string, scheme *theme.Scheme, base color.Color) []kx.Node {
 	span := func(text string, kind chroma.TokenType) kx.Node {
-		return kx.Span.Style(resolveTokenStyle(scheme, kind, base), kx.Text(text))
+		return term.Span.Style(resolveTokenStyle(scheme, kind, base), kx.Text(text))
 	}
 	parser := syntax.NewParser(syntax.KeepComments(true), syntax.Variant(syntax.LangBash))
 	file, err := parser.Parse(strings.NewReader(cmd), "")

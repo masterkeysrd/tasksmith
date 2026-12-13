@@ -3,17 +3,17 @@ package clipboard
 import (
 	"strings"
 
-	"github.com/masterkeysrd/kite/promise"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/promise"
+	"github.com/masterkeysrd/kite/term"
 )
 
 // WriteText returns the clipboard write result, or nil if no write was dispatched.
-func WriteText(term terminal.Terminal, text string) *promise.Promise[struct{}] {
-	if term == nil || strings.TrimSpace(text) == "" {
+func WriteText(t term.Terminal, text string) *promise.Promise[struct{}] {
+	if t == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
 
-	cb := term.Clipboard()
+	cb := t.Clipboard()
 	if cb == nil {
 		return nil
 	}

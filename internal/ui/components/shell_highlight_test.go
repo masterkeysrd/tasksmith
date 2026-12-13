@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/tui/testutils"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -82,7 +82,7 @@ func TestShellHighlight(t *testing.T) {
 		t.Run(tc.cmd, func(t *testing.T) {
 			env := testutils.NewEnv(t, 120, 8)
 			out := env.Render(
-				kx.Span.Style(style.S().WhiteSpace(style.WhiteSpacePreWrap),
+				term.Span.Style(style.S().WhiteSpace(style.WhiteSpacePreWrap),
 					components.HighlightShellSpans(tc.cmd, scheme, base)...),
 			)
 

@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/engine"
-	"github.com/masterkeysrd/kite/extras/clipboard"
-	"github.com/masterkeysrd/kite/extras/trail"
+	"github.com/masterkeysrd/kite/platform/clipboard"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/client"
 	"github.com/masterkeysrd/tasksmith/internal/cli/command"
@@ -110,7 +110,7 @@ func runWithStore(ctx context.Context, opts Options, st *controller.Controller) 
 
 	trailOpts := []trail.Option{
 		trail.WithCtrlCExit(false),
-		trail.WithEngineOptions(engine.Options{Clipboard: clipboard.New()}),
+		trail.WithEngineOptions(term.Options{Clipboard: clipboard.New()}),
 	}
 	if opts.Backend != nil {
 		trailOpts = append(trailOpts, trail.WithBackend(opts.Backend))

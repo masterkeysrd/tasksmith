@@ -4,8 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/format"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -51,7 +52,7 @@ func NewOptionTableStyles(s *theme.Scheme) OptionTableStyles {
 		IconRow:     common.Row.MinWidth(style.Cells(0)),
 		Cell:        style.S().Padding(0, 2, 0, 0),
 		Pre:         style.S().WhiteSpace(style.WhiteSpacePre),
-		Full:        style.S().Width(style.Percent(100)),
+		Full:        style.S().Width(style.Pct(100)),
 		Outer:       common.Column,
 	}
 }
@@ -155,8 +156,8 @@ var OptionList = kx.FC("OptionList", func(props OptionListProps) kx.Node {
 			return nil
 		}
 
-		return kx.Box.Style(sheet.Row,
-			kx.Span.Style(rows.Option.WhiteSpace(style.WhiteSpacePre),
+		return term.Box.Style(sheet.Row,
+			term.Span.Style(rows.Option.WhiteSpace(style.WhiteSpacePre),
 				kx.Text(props.EmptyText),
 			),
 		)
@@ -175,7 +176,7 @@ var OptionList = kx.FC("OptionList", func(props OptionListProps) kx.Node {
 	below := len(props.Options) - end
 	fullWidth := len(props.Columns) > 0 || start > 0 || below > 0
 
-	return kx.Box.Style(sheet.Outer.When(fullWidth, sheet.Full),
+	return term.Box.Style(sheet.Outer.When(fullWidth, sheet.Full),
 		OptionOverflowRow.Props(OptionOverflowRowProps{
 			Count: start,
 			Arrow: "↑",
@@ -210,8 +211,8 @@ var OptionOverflowRow = kx.FC("OptionOverflowRow", func(p OptionOverflowRowProps
 		return nil
 	}
 
-	return kx.Box.Style(sheet.Row,
-		kx.Span.Style(p.Style.Merge(sheet.Pre), kx.Textf("  %s %d more", p.Arrow, p.Count)),
+	return term.Box.Style(sheet.Row,
+		term.Span.Style(p.Style.Merge(sheet.Pre), kx.Textf("  %s %d more", p.Arrow, p.Count)),
 	)
 })
 
@@ -265,9 +266,9 @@ var OptionTable = kx.FC("OptionTable", func(p OptionTableProps) kx.Node {
 
 	tableStyle := (style.Style{}).When(len(p.Columns) > 0, sheet.Full)
 
-	return kx.Table(kx.TableProps{
+	return term.Table(term.TableProps{
 		Style: tableStyle,
-	}, kx.TBody(kx.TBodyProps{}, trs...))
+	}, term.TBody(term.TBodyProps{}, trs...))
 })
 
 type OptionRowProps struct {
@@ -317,7 +318,7 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 						tdStyle = tdStyle.WhiteSpace(style.WhiteSpaceNoWrap)
 					}
 				} else {
-					tdStyle = tdStyle.Width(style.Percent(100)).
+					tdStyle = tdStyle.Width(style.Pct(100)).
 						WhiteSpace(style.WhiteSpacePre).
 						Overflow(style.OverflowHidden).
 						TextOverflow(style.TextOverflowEllipsis)
@@ -352,21 +353,21 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 			case colIdx < len(p.Option.CellNodes) && p.Option.CellNodes[colIdx] != nil:
 				content = p.Option.CellNodes[colIdx]
 			default:
-				content = kx.Span.Style(spanStyle, kx.Text(text))
+				content = term.Span.Style(spanStyle, kx.Text(text))
 			}
 
 			if colIdx == 0 && p.Option.Current && p.Option.CurrentMark != nil {
-				content = kx.Span(kx.SpanProps{}, content, p.Option.CurrentMark)
+				content = term.Span(term.SpanProps{}, content, p.Option.CurrentMark)
 			}
 
-			tds = append(tds, kx.TD(kx.TDProps{Style: tdStyle}, content))
+			tds = append(tds, term.TD(term.TDProps{Style: tdStyle}, content))
 		}
 	} else {
 		desc := format.CompactSingleLine(p.Option.Description, 60)
 
 		labelStyle := p.RowStyle.WhiteSpace(style.WhiteSpacePre)
 
-		labelCell := kx.Span.Style(labelStyle, kx.Text(p.Prefix+p.Option.Label))
+		labelCell := term.Span.Style(labelStyle, kx.Text(p.Prefix+p.Option.Label))
 		if p.Option.Icon != nil {
 			labelCell = OptionIconRow.Props(OptionIconRowProps{
 				Prefix: p.Prefix,
@@ -377,14 +378,14 @@ var OptionRow = kx.FC("OptionRow", func(p OptionRowProps) kx.Node {
 		}
 		showCurrent := p.Option.Current && !p.Option.HideCurrentSuffix
 		tds = []kx.Node{
-			kx.TD(kx.TDProps{
+			term.TD(term.TDProps{
 				Style: sheet.Cell.WhiteSpace(style.WhiteSpacePre),
 			}, labelCell),
-			kx.TD(kx.TDProps{}, kx.Span.Style(p.Description, kx.Text(withCurrentSuffix(desc, showCurrent)))),
+			term.TD(term.TDProps{}, term.Span.Style(p.Description, kx.Text(withCurrentSuffix(desc, showCurrent)))),
 		}
 	}
 
-	return kx.TR(kx.TRProps{}, tds...)
+	return term.TR(term.TRProps{}, tds...)
 })
 
 type OptionSectionRowProps struct {
@@ -396,10 +397,10 @@ type OptionSectionRowProps struct {
 var OptionSectionRow = kx.FC("OptionSectionRow", func(p OptionSectionRowProps) kx.Node {
 	sheet := styles.Use(NewOptionTableStyles)
 
-	return kx.TR(kx.TRProps{}, kx.TD(kx.TDProps{
+	return term.TR(term.TRProps{}, term.TD(term.TDProps{
 		Style:   sheet.SectionCell.When(!p.First, sheet.SectionGap),
 		ColSpan: p.NumCols,
-	}, kx.Span.Style(sheet.Heading, kx.Text(p.Label))))
+	}, term.Span.Style(sheet.Heading, kx.Text(p.Label))))
 })
 
 type OptionIconRowProps struct {
@@ -412,10 +413,10 @@ type OptionIconRowProps struct {
 var OptionIconRow = kx.FC("OptionIconRow", func(p OptionIconRowProps) kx.Node {
 	sheet := styles.Use(NewOptionTableStyles)
 
-	return kx.Box.Style(sheet.IconRow,
-		kx.Span.Style(sheet.Pre, kx.Text(p.Prefix)),
+	return term.Box.Style(sheet.IconRow,
+		term.Span.Style(sheet.Pre, kx.Text(p.Prefix)),
 		p.Icon,
-		kx.If(p.Cell != "", func() kx.Node { return kx.Span.Style(p.Style, kx.Textf(" %s", p.Cell)) }),
+		kx.If(p.Cell != "", func() kx.Node { return term.Span.Style(p.Style, kx.Textf(" %s", p.Cell)) }),
 	)
 })
 

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/wind"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/client"
 )
 

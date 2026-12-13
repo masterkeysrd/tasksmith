@@ -1,7 +1,7 @@
 package styles
 
 import (
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
 
@@ -52,7 +52,7 @@ func NewCommon(s *theme.Scheme) Common {
 		Column:  style.S().FlexDirection(style.FlexColumn),
 		Panel: style.S().
 			Border(border).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			FlexDirection(style.FlexColumn),
 		Selected: style.S().Background(s.Color.Surface.Selected),
 	}

@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/geom"
+	"github.com/masterkeysrd/kite/core/geom"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -345,7 +345,7 @@ func TestTranscriptResize(t *testing.T) {
 			})
 
 			for i, w := range tc.widths {
-				size := geom.Size{Width: w, Height: 25 + i}
+				size := geom.CellSize{Width: w, Height: 25 + i}
 				frames := b.FrameCount()
 				b.Resize(size)
 				inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: w, Height: size.Height})
@@ -440,7 +440,7 @@ func TestTranscriptResize(t *testing.T) {
 		})
 
 		frames := b.FrameCount()
-		b.Resize(geom.Size{Width: 60, Height: 24})
+		b.Resize(geom.CellSize{Width: 60, Height: 24})
 		inst.Engine().ProcessRawEvent(&backend.RawResizeEvent{Width: 60, Height: 24})
 		checkFrame(t, inst, b, func() bool {
 			return b.FrameCount() > frames && b.LastFrame().Surface.Width == 60

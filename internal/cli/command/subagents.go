@@ -7,12 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/flight"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/flight"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -70,13 +71,13 @@ func NewSubagentViewerStyles(s *theme.Scheme) SubagentViewerStyles {
 		Common: common,
 		Header: common.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MarginBottom(1),
 		Chat: common.Column.
 			MaxHeight(style.Cells(18)).
 			OverflowY(style.OverflowAuto).
 			ScrollbarY(true).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MarginBottom(1),
 	}
 }
@@ -436,7 +437,7 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 	agentColor := components.SubagentColor(scheme, agentName)
 
 	headerChildren := []kx.Node{
-		kx.Span.Style(sheet.Title.Foreground(agentColor), kx.Text("@"+agentName)),
+		term.Span.Style(sheet.Title.Foreground(agentColor), kx.Text("@"+agentName)),
 	}
 
 	if sub != nil {
@@ -446,17 +447,17 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 
 	headerChildren = append(
 		headerChildren,
-		kx.Span.Style(sheet.Title, kx.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
+		term.Span.Style(sheet.Title, kx.Text(" · "+title+" ("+formatSubagentStatus(status)+")")),
 	)
 	if isWorktree {
-		headerChildren = append(headerChildren, kx.Span.Style(sheet.Secondary, kx.Text(" · worktree")))
+		headerChildren = append(headerChildren, term.Span.Style(sheet.Secondary, kx.Text(" · worktree")))
 	}
 
 	if !scroll.AutoScroll && scroll.Pos > 0 {
-		headerChildren = append(headerChildren, kx.Span.Style(sheet.Secondary, kx.Text(" [scrolled up]")))
+		headerChildren = append(headerChildren, term.Span.Style(sheet.Secondary, kx.Text(" [scrolled up]")))
 	}
 
-	headerNode := kx.Box.Style(sheet.Header, headerChildren...)
+	headerNode := term.Box.Style(sheet.Header, headerChildren...)
 
 	chatChildren := make([]kx.Node, 0)
 	for _, msg := range conv.Messages() {
@@ -486,7 +487,7 @@ var SubagentViewer = kx.FC("SubagentViewer", func(props SubagentViewerProps) kx.
 		chatChildren = append(chatChildren, components.Spinner.Props(spinnerProps))
 	}
 
-	chatBox := kx.Box(kx.BoxProps{
+	chatBox := term.Box(term.BoxProps{
 		Ref:   scroll.Ref,
 		Style: sheet.Chat,
 	}, chatChildren...)

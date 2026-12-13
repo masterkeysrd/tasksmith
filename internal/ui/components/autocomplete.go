@@ -3,8 +3,9 @@ package components
 import (
 	"unicode/utf8"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/ui/autocomplete"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
@@ -16,7 +17,7 @@ type AutocompleteStyles struct {
 
 func NewAutocompleteStyles(s *theme.Scheme) AutocompleteStyles {
 	common := styles.NewCommon(s)
-	return AutocompleteStyles{Column: common.Column.Width(style.Percent(100)), Failure: common.Error}
+	return AutocompleteStyles{Column: common.Column.Width(style.Pct(100)), Failure: common.Error}
 }
 
 // AutocompleteView renders a source's candidates without changing their order.
@@ -46,7 +47,7 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 	}
 
 	if state.Error != nil {
-		return kx.Span.Style(
+		return term.Span.Style(
 			sheet.Failure,
 			kx.Textf("Autocomplete: %v", state.Error),
 		)
@@ -91,7 +92,7 @@ var Autocomplete = kx.FC("Autocomplete", func(props AutocompleteProps) kx.Node {
 		bindings = defaultAutocompleteBindings
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Column,
 		content,
 		KeyboardHint.Props(KeyboardHintProps{Bindings: bindings}),

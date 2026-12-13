@@ -3,9 +3,10 @@ package components
 import (
 	"fmt"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -165,11 +166,11 @@ var SlotContent = kx.FC("SlotContent", func(props SlotContentProps) kx.Node {
 		return nil
 	}
 
-	return kx.Box(kx.BoxProps{
+	return term.Box(term.BoxProps{
 		Key: active.ID,
 		Style: style.S().
 			FlexDirection(style.FlexColumn).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 	}, child)
 })
 

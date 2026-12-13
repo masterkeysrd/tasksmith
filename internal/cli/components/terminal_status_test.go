@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/backend/mock"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/backend/mock"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	uistate "github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -45,9 +45,9 @@ func statusBackend(t *testing.T, st *controller.Controller) (*mock.Backend, *tra
 func waitForStatus(
 	b *mock.Backend,
 	inst *trail.Instance,
-	cond func(*terminal.ProgramStatus) bool,
-) *terminal.ProgramStatus {
-	var last *terminal.ProgramStatus
+	cond func(*term.ProgramStatus) bool,
+) *term.ProgramStatus {
+	var last *term.ProgramStatus
 	testutil.WaitUntil(time.Second, func() bool {
 		inst.Frame()
 		last = b.CurrentProgramStatus()
@@ -102,7 +102,7 @@ func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 
 	b, inst := statusBackend(t, st)
 
-	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil })
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
 
 	if got := b.Title(); got != "tasksmith" {
 		t.Errorf("expected workspace title, got %q", got)
@@ -113,7 +113,7 @@ func TestTerminalStatusIdleWritesTitleAndIdleRecord(t *testing.T) {
 		t.Fatalf("expected an idle program status record, got none\noutput: %q", b.Output.String())
 	}
 
-	if ps.State != terminal.ProgramStateIdle || ps.App != "tasksmith" {
+	if ps.State != term.ProgramStateIdle || ps.App != "tasksmith" {
 		t.Errorf("expected idle record for app tasksmith, got %+v", ps)
 	}
 
@@ -182,10 +182,10 @@ func TestTerminalStatusWorkingWhileStreaming(t *testing.T) {
 		},
 	})
 
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateWorking
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
 	})
-	if ps == nil || ps.State != terminal.ProgramStateWorking {
+	if ps == nil || ps.State != term.ProgramStateWorking {
 		t.Fatalf("expected working program status while streaming, got %+v", ps)
 	}
 
@@ -218,14 +218,14 @@ func TestTerminalStatusBlockedOnPermission(t *testing.T) {
 		}},
 	})
 
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateBlocked
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateBlocked
 	})
-	if ps == nil || ps.State != terminal.ProgramStateBlocked {
+	if ps == nil || ps.State != term.ProgramStateBlocked {
 		t.Fatalf("expected blocked program status, got %+v", ps)
 	}
 
-	if ps.Kind != terminal.ProgramStatusKindPermission {
+	if ps.Kind != term.ProgramStatusKindPermission {
 		t.Errorf("expected blocked kind permission, got %q", ps.Kind)
 	}
 
@@ -241,14 +241,14 @@ func TestTerminalStatusBlockedOnAuthDuringOnboarding(t *testing.T) {
 
 	b, inst := statusBackend(t, st)
 
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateBlocked
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateBlocked
 	})
-	if ps == nil || ps.State != terminal.ProgramStateBlocked {
+	if ps == nil || ps.State != term.ProgramStateBlocked {
 		t.Fatalf("expected blocked program status during onboarding, got %+v", ps)
 	}
 
-	if ps.Kind != terminal.ProgramStatusKindAuth {
+	if ps.Kind != term.ProgramStatusKindAuth {
 		t.Errorf("expected blocked kind auth, got %q", ps.Kind)
 	}
 }
@@ -270,25 +270,25 @@ func TestTerminalStatusDoneAfterTurnCompletes(t *testing.T) {
 		},
 	})
 
-	if ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateWorking
+	if ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
 	}); ps == nil {
 		t.Fatalf("expected working status before completion, got %+v", ps)
 	}
 
 	st.ApplyEvent(api.Event{Type: api.EventCompleted, Payload: api.CompletedEvent{}})
 
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateDone
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateDone
 	})
-	if ps == nil || ps.State != terminal.ProgramStateDone {
+	if ps == nil || ps.State != term.ProgramStateDone {
 		t.Fatalf("expected done program status after completion, got %+v", ps)
 	}
 
-	ps = waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateIdle
+	ps = waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateIdle
 	})
-	if ps == nil || ps.State != terminal.ProgramStateIdle {
+	if ps == nil || ps.State != term.ProgramStateIdle {
 		t.Fatalf("expected the done hold to expire back to idle, got %+v", ps)
 	}
 }
@@ -309,16 +309,16 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 			Chunk: api.Chunk{ID: "asst-1", Content: []api.Block{{Type: api.BlockText, Text: "partial"}}},
 		},
 	})
-	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateWorking
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateWorking
 	})
 
 	st.ApplyEvent(api.Event{Type: api.EventError, Payload: api.ErrorEvent{Error: "provider exploded"}})
 
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateError
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateError
 	})
-	if ps == nil || ps.State != terminal.ProgramStateError {
+	if ps == nil || ps.State != term.ProgramStateError {
 		t.Fatalf("expected error program status after a failed turn, got %+v", ps)
 	}
 
@@ -326,10 +326,10 @@ func TestTerminalStatusErrorAfterTurnFails(t *testing.T) {
 		t.Errorf("expected error progress bar write, got output %q", b.Output.String())
 	}
 
-	ps = waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool {
-		return ps != nil && ps.State == terminal.ProgramStateIdle
+	ps = waitForStatus(b, inst, func(ps *term.ProgramStatus) bool {
+		return ps != nil && ps.State == term.ProgramStateIdle
 	})
-	if ps == nil || ps.State != terminal.ProgramStateIdle {
+	if ps == nil || ps.State != term.ProgramStateIdle {
 		t.Fatalf("expected the error hold to expire back to idle, got %+v", ps)
 	}
 }
@@ -343,7 +343,7 @@ func TestTerminalStatusTitleFollowsSessionTitle(t *testing.T) {
 	st.SetSession(&api.Session{ID: "s-1", Title: "Refactor the gateway"})
 	inst.Frame()
 
-	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil })
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
 
 	if got := b.Title(); got != "Refactor the gateway" {
 		t.Errorf("expected title to follow the session title, got %q", got)
@@ -398,9 +398,9 @@ func TestTerminalStatusReportsAfterSupportProbe(t *testing.T) {
 	}
 
 	inst.Engine().ProcessRawEvent(&backend.RawProgramStatusSupportEvent{})
-	ps := waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil })
+	ps := waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
 
-	if ps == nil || ps.State != terminal.ProgramStateIdle {
+	if ps == nil || ps.State != term.ProgramStateIdle {
 		t.Fatalf("expected the idle record to be re-reported after the support probe, got %+v", ps)
 	}
 }
@@ -411,7 +411,7 @@ func TestTerminalStatusClearsOnEngineStop(t *testing.T) {
 	uistate.SetHeaderMeta(st.App, "1.2.3", "/w")
 
 	b, inst := statusBackend(t, st)
-	waitForStatus(b, inst, func(ps *terminal.ProgramStatus) bool { return ps != nil })
+	waitForStatus(b, inst, func(ps *term.ProgramStatus) bool { return ps != nil })
 
 	if b.Title() == "" {
 		t.Fatalf("expected a title before exit")

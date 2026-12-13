@@ -6,11 +6,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/key"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/core/key"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
 	"github.com/masterkeysrd/tasksmith/internal/ui/theme"
 )
@@ -27,8 +28,8 @@ func NewActionMenuStyles(s *theme.Scheme) ActionMenuStyles {
 	common := styles.NewCommon(s)
 
 	return ActionMenuStyles{
-		Menu: common.Column.Width(style.Percent(100)),
-		Row:  common.Row.Width(style.Percent(100)),
+		Menu: common.Column.Width(style.Pct(100)),
+		Row:  common.Row.Width(style.Pct(100)),
 		Selected: style.S().
 			Bold(true).
 			Foreground(s.Color.Icon.Primary).
@@ -164,7 +165,7 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 		indentStr = strings.Repeat(" ", props.Indent)
 	}
 
-	return kx.Box.Style(sheet.Menu, kx.Map(props.Items, func(item ActionMenuItem, i int) kx.Node {
+	return term.Box.Style(sheet.Menu, kx.Map(props.Items, func(item ActionMenuItem, i int) kx.Node {
 		label := actionMenuDisplayLabel(i, item, props.Numbered)
 		prefix := "  "
 		row := unselectedStyle
@@ -180,16 +181,16 @@ var ActionMenu = kx.FC("ActionMenu", func(props ActionMenuProps) kx.Node {
 			row = pre
 		}
 
-		return kx.Box.Style(sheet.Row,
-			kx.Span.Style(pre, kx.Text(indentStr+prefix)),
-			kx.Span.Style(row, kx.Text(label)),
+		return term.Box.Style(sheet.Row,
+			term.Span.Style(pre, kx.Text(indentStr+prefix)),
+			term.Span.Style(row, kx.Text(label)),
 			kx.If(item.Badge != "", func() kx.Node {
 				badge := sheet.Badge
 				if item.BadgeStyle != nil {
 					badge = item.BadgeStyle.WhiteSpace(style.WhiteSpacePre)
 				}
 
-				return kx.Span.Style(badge, kx.Text(item.Badge))
+				return term.Span.Style(badge, kx.Text(item.Badge))
 			}),
 		)
 	}))

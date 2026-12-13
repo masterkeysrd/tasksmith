@@ -6,8 +6,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -31,7 +32,7 @@ type ProvidersModelsPaneProps struct {
 // editing (f2), removal marking (space), default selection (d), a custom model
 // id prompt (n), catalog browsing (c), and saving (s).
 var ProvidersModelsPane = kx.FC("ProvidersModelsPane", func(props ProvidersModelsPaneProps) kx.Node {
-	width := kx.UseViewportSize().Width
+	width := int(term.UseViewportSize().Width)
 	staged, setStaged := kx.UseStateFunc(func() modelsPaneStaged {
 		return modelsPaneStaged{remove: map[string]bool{}}
 	})

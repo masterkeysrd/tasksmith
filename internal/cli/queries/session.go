@@ -5,7 +5,7 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/wind"
+	"github.com/masterkeysrd/kite/wind"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 )

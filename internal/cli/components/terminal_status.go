@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/terminal"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
 )
@@ -57,7 +57,7 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	titleText := terminalTitleText(sessionTitle, workspace)
 	messageText := statusMessageText(display, activity)
 
-	kind := terminal.ProgramStatusKind("")
+	kind := term.ProgramStatusKind("")
 	if display == stateBlocked {
 		kind = blockedKind(stream, onboardingActive)
 	}
@@ -68,7 +68,7 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 		state   terminalState
 		title   string
 		message string
-		kind    terminal.ProgramStatusKind
+		kind    term.ProgramStatusKind
 	}
 	current := kx.UseRef(statusSnapshot{})
 	kx.UseLayoutEffect(func() {
@@ -80,9 +80,9 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 		}
 	}, display, titleText, messageText, kind)
 
-	getTerm := kx.UseTerminal()
-	setProgressBar := kx.UseProgressBar()
-	setProgramResume := kx.UseProgramResume()
+	getTerm := term.UseTerminal()
+	setProgressBar := term.UseProgressBar()
+	setProgramResume := term.UseProgramResume()
 	kx.UseEffect(func() {
 		if sessionID == "" {
 			setProgramResume(nil)
@@ -94,15 +94,15 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 			resumeDir = ""
 		}
 
-		setProgramResume(&terminal.ProgramResume{
+		setProgramResume(&term.ProgramResume{
 			Args: []string{terminalAppName, "--session", sessionID},
 			Dir:  resumeDir,
 		})
 	}, sessionID, workspace)
 
-	// Title (OSC 2). kx.UseTitle re-applies the title whenever it changes;
+	// Title (OSC 2). term.UseTitle re-applies the title whenever it changes;
 	// the engine drops the write when the terminal does not support titles.
-	_, setTitle := kx.UseTitle(titleText)
+	_, setTitle := term.UseTitle(titleText)
 	kx.UseEffect(func() {
 		setTitle(titleText)
 	}, titleText)
@@ -112,13 +112,13 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	// the Program Status capability probe, so a terminal that does not speak
 	// the protocol sees no records at all.
 	reportStatus := kx.UseCallback(func() {
-		term := getTerm()
-		if term == nil {
+		trm := getTerm()
+		if trm == nil {
 			return
 		}
 		cur := current.Current
 		setProgressBar(progressBarState(cur.state), 0)
-		term.SetProgramStatus(&terminal.ProgramStatus{
+		trm.SetProgramStatus(&term.ProgramStatus{
 			State:   programState(cur.state),
 			App:     terminalAppName,
 			Kind:    cur.kind,
@@ -134,13 +134,13 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	// Terminals that answer the capability probe confirm Program Status
 	// support at runtime; re-report once so the first real record lands after
 	// the engine has enabled the capability.
-	doc := kx.UseDocument()
+	doc := term.UseDocument()
 	kx.UseEffectCleanup(func() func() {
 		d := doc()
 		if d == nil {
 			return nil
 		}
-		sub := d.AddEventListener(event.EventProgramStatusSupport, func(event.Event) {
+		sub := d.AddEventListener(term.EventProgramStatusSupport, func(event.Event) {
 			kx.PostMacro(reportStatus)
 		})
 
@@ -179,14 +179,14 @@ var TerminalStatus = kx.FC("TerminalStatus", func(_ kx.NoProps) kx.Node {
 	// keep a stale TaskSmith status. OnClose also fires immediately if the
 	// engine has already stopped, and the writes are idempotent.
 	kx.UseEffectCleanup(func() func() {
-		term := getTerm()
-		if term == nil {
+		trm := getTerm()
+		if trm == nil {
 			return nil
 		}
-		term.OnClose(func() {
-			term.SetTitle("")
-			term.SetProgressBar(terminal.ProgressBarHide, 0)
-			term.SetProgramStatus(nil)
+		trm.OnClose(func() {
+			trm.SetTitle("")
+			trm.SetProgressBar(term.ProgressBarHide, 0)
+			trm.SetProgramStatus(nil)
 		})
 
 		return nil
@@ -260,14 +260,14 @@ func liveTerminalState(stream streamKey, onboardingActive bool) terminalState {
 
 // blockedKind says what a blocked session is waiting for, per the Program
 // Status Protocol's Kind field.
-func blockedKind(stream streamKey, onboardingActive bool) terminal.ProgramStatusKind {
+func blockedKind(stream streamKey, onboardingActive bool) term.ProgramStatusKind {
 	switch {
 	case stream.WaitingPermission:
-		return terminal.ProgramStatusKindPermission
+		return term.ProgramStatusKindPermission
 	case stream.WaitingQuestion, stream.WaitingPlanReview:
-		return terminal.ProgramStatusKindQuestion
+		return term.ProgramStatusKindQuestion
 	case onboardingActive:
-		return terminal.ProgramStatusKindAuth
+		return term.ProgramStatusKindAuth
 	default:
 		return ""
 	}
@@ -276,32 +276,32 @@ func blockedKind(stream streamKey, onboardingActive bool) terminal.ProgramStatus
 // progressBarState maps a terminalState onto the native progress bar (OSC 9;4).
 // Idle and done hide the bar; done is deliberately not a full bar, since the
 // session has no measurable progress toward anything.
-func progressBarState(state terminalState) terminal.ProgressBarState {
+func progressBarState(state terminalState) term.ProgressBarState {
 	switch state {
 	case stateWorking:
-		return terminal.ProgressBarIndeterminate
+		return term.ProgressBarIndeterminate
 	case stateBlocked:
-		return terminal.ProgressBarPaused
+		return term.ProgressBarPaused
 	case stateError:
-		return terminal.ProgressBarError
+		return term.ProgressBarError
 	default:
-		return terminal.ProgressBarHide
+		return term.ProgressBarHide
 	}
 }
 
 // programState maps a terminalState onto the Program Status Protocol states.
-func programState(state terminalState) terminal.ProgramState {
+func programState(state terminalState) term.ProgramState {
 	switch state {
 	case stateWorking:
-		return terminal.ProgramStateWorking
+		return term.ProgramStateWorking
 	case stateBlocked:
-		return terminal.ProgramStateBlocked
+		return term.ProgramStateBlocked
 	case stateDone:
-		return terminal.ProgramStateDone
+		return term.ProgramStateDone
 	case stateError:
-		return terminal.ProgramStateError
+		return term.ProgramStateError
 	default:
-		return terminal.ProgramStateIdle
+		return term.ProgramStateIdle
 	}
 }
 

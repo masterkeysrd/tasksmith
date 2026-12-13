@@ -3,8 +3,9 @@ package components
 import (
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -25,11 +26,11 @@ func NewQueueStyles(s *theme.Scheme) QueueStyles {
 	return QueueStyles{
 		Container: c.Column.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MarginBottom(1),
 		Row: c.Row.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			Foreground(s.Color.Transcript.QueuedText),
 		Prefix: text.
 			Bold(true).
@@ -64,12 +65,12 @@ var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 			prefix = "! "
 		}
 
-		rows = append(rows, kx.Box(kx.BoxProps{
+		rows = append(rows, term.Box(term.BoxProps{
 			Style: sheet.Row,
 			Key:   item.ID,
 		},
-			kx.Span.Style(sheet.Prefix, kx.Text(prefix)),
-			kx.Span.Style(sheet.Text, kx.Text(txt)),
+			term.Span.Style(sheet.Prefix, kx.Text(prefix)),
+			term.Span.Style(sheet.Text, kx.Text(txt)),
 		))
 	}
 
@@ -77,7 +78,7 @@ var Queue = kx.FC("Queue", func(_ kx.NoProps) kx.Node {
 		return nil
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Container, rows...)
 })
 

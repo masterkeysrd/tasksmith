@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/core/strutils"
@@ -92,20 +93,20 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	sandboxLabel, sandboxStyle := sheet.sandboxBannerSuffix(props.SandboxMode)
 
 	line3 := []kx.Node{
-		kx.Span.Style(sheet.Workspace, kx.Text(workspace)),
+		term.Span.Style(sheet.Workspace, kx.Text(workspace)),
 	}
 
 	if props.Branch != "" {
 		branch, _ := strutils.TruncateLine(props.Branch, 40, "…")
-		line3 = append(line3, kx.Span.Style(sheet.Meta, kx.Text(" · "+branch)))
+		line3 = append(line3, term.Span.Style(sheet.Meta, kx.Text(" · "+branch)))
 	}
 
 	if sandboxLabel != "" {
-		line3 = append(line3, kx.Span.Style(sandboxStyle, kx.Text(sandboxLabel)))
+		line3 = append(line3, term.Span.Style(sandboxStyle, kx.Text(sandboxLabel)))
 	}
 
 	if props.IsRestricted {
-		line3 = append(line3, kx.Span.Style(
+		line3 = append(line3, term.Span.Style(
 			sheet.Warning,
 			kx.Text(" · restricted (read-only)")))
 	}
@@ -116,43 +117,43 @@ var Header = kx.FC("Header", func(props HeaderProps) kx.Node {
 	}
 	bannerContent := []kx.Node{
 		mascot,
-		kx.Box.Style(
+		term.Box.Style(
 			sheet.Column,
 			// Line 1: TaskSmith (bold purple) + <version> (secondary)
-			kx.Box.Style(
+			term.Box.Style(
 				sheet.Row,
-				kx.Span.Style(
+				term.Span.Style(
 					sheet.Title, kx.Text("TaskSmith")),
-				kx.Span.Style(
+				term.Span.Style(
 					sheet.Meta, kx.Text(" "+version)),
 			),
 			// Line 2: <model> with <thinking> effort (secondary)
-			kx.Box.Style(
+			term.Box.Style(
 				sheet.Row,
-				kx.Span.Style(
+				term.Span.Style(
 					sheet.Meta, kx.Text(modelThinking)),
 			),
 			// Line 3: <shortened workspace path> (tertiary) + sandbox backend
-			kx.Box.Style(sheet.Row, line3...),
+			term.Box.Style(sheet.Row, line3...),
 		),
 	}
 
 	if len(props.Warnings) == 0 {
-		return kx.Box.Style(sheet.Banner, bannerContent...)
+		return term.Box.Style(sheet.Banner, bannerContent...)
 	}
 
 	warningNodes := make([]kx.Node, 0, len(props.Warnings))
 	for _, w := range props.Warnings {
-		warningNodes = append(warningNodes, kx.Box.Style(
+		warningNodes = append(warningNodes, term.Box.Style(
 			sheet.Row,
-			kx.Span.Style(sheet.Warning, icon.Warning, kx.Text(" "+w)),
+			term.Span.Style(sheet.Warning, icon.Warning, kx.Text(" "+w)),
 		))
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Stack,
-		kx.Box.Style(sheet.Row, bannerContent...),
-		kx.Box.Style(sheet.Warnings, warningNodes...),
+		term.Box.Style(sheet.Row, bannerContent...),
+		term.Box.Style(sheet.Warnings, warningNodes...),
 	)
 })
 

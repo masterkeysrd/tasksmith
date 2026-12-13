@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/masterkeysrd/kite/backend"
-	"github.com/masterkeysrd/kite/event"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/event"
+	"github.com/masterkeysrd/kite/kites"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/backend"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -192,7 +192,7 @@ func TestStatusLineBadgeOpensWarnings(t *testing.T) {
 
 	app := testutils.NewApp(
 		t,
-		controller.Provider(st, kx.Box.Style(
+		controller.Provider(st, term.Box.Style(
 			style.S().FlexDirection(style.FlexColumn),
 			state.StatusLineCtx.Provider(sl, StatusLine()),
 			Transcript(),

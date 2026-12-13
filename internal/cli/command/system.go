@@ -9,9 +9,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -555,14 +556,14 @@ var ModelPicker = kx.FC("ModelPicker", func(props SlotProps) kx.Node {
 })
 
 var ModelPickerView = kx.FC("ModelPickerView", func(props ModelPickerViewProps) kx.Node {
-	width := kx.UseViewportSize().Width
+	width := int(term.UseViewportSize().Width)
 	picker := props.Picker
 	picker.Options = modelPickerOptionsForWidth(picker.Options, width)
 	common := styles.UseCommon()
 
 	for i := range picker.Options {
 		if picker.Options[i].Current {
-			picker.Options[i].CurrentMark = kx.Span.Style(common.Success, kx.Text(" "+modelCurrentMark))
+			picker.Options[i].CurrentMark = term.Span.Style(common.Success, kx.Text(" "+modelCurrentMark))
 		}
 	}
 

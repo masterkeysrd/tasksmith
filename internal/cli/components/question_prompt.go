@@ -6,11 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/masterkeysrd/kite/dom"
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/extras/trail"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/core/dom"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
+	"github.com/masterkeysrd/kite/trail"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -30,7 +31,7 @@ func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
 	highlight := style.S().
 		Bold(true).
 		Foreground(s.Color.Icon.Primary)
-	row := c.Row.Width(style.Percent(100))
+	row := c.Row.Width(style.Pct(100))
 
 	return QuestionPromptStyles{
 		Primary: primary,
@@ -42,14 +43,14 @@ func NewQuestionPromptStyles(s *theme.Scheme) QuestionPromptStyles {
 		Title:       highlight.WhiteSpace(style.WhiteSpacePreWrap),
 		ActiveTab:   highlight.WhiteSpace(style.WhiteSpacePre),
 		InactiveTab: c.Secondary.WhiteSpace(style.WhiteSpacePre),
-		Width:       style.S().Width(style.Percent(100)),
+		Width:       style.S().Width(style.Pct(100)),
 		Row:         row,
 		TabRow:      row.MarginTop(1),
 		Error:       c.Error,
 		Panel: c.Column.
 			Border(style.RoundedBorder().Color(s.Color.Border.Default)).
 			Padding(0, 1).
-			Width(style.Percent(100)),
+			Width(style.Pct(100)),
 	}
 }
 
@@ -322,9 +323,9 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 				Form:     f,
 			}),
 			kx.If(f.editing && !f.canceling, func() kx.Node {
-				return kx.Box.Style(sheet.Row,
-					kx.Span.Style(sheet.Primary, kx.Text("Answer: ")),
-					kx.Input(kx.InputProps{
+				return term.Box.Style(sheet.Row,
+					term.Span.Style(sheet.Primary, kx.Text("Answer: ")),
+					term.Input(term.InputProps{
 						Ref:   inputRef,
 						Value: f.input,
 						Style: sheet.Input,
@@ -394,7 +395,7 @@ var QuestionPrompt = kx.FC("QuestionPrompt", func(props QuestionPromptProps) kx.
 		)
 	}
 
-	return kx.Box.Style(
+	return term.Box.Style(
 		sheet.Panel,
 		questionLine(sheet.Width, sheet.Title, cmp.Or(req.Title, "Question")),
 		kx.If(
@@ -435,12 +436,12 @@ var QuestionTabs = kx.FC("QuestionTabs", func(props QuestionTabsProps) kx.Node {
 		}
 
 		return kx.Fragment(
-			kx.If(index > 0, func() kx.Node { return kx.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
-			kx.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
+			kx.If(index > 0, func() kx.Node { return term.Span.Style(sheet.InactiveTab, kx.Text("  ")) }),
+			term.Span.Style(sheet.InactiveTab.When(index == props.Step, sheet.ActiveTab), kx.Text(label)),
 		)
 	}
 
-	return kx.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
+	return term.Box.Style(sheet.TabRow, kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
 		return tab(fmt.Sprintf("%d %s", i+1, questionLabel(q)), i)
 	}), tab("Review", len(props.Questions)))
 })
@@ -455,9 +456,9 @@ var QuestionReview = kx.FC("QuestionReview", func(props QuestionReviewProps) kx.
 
 	return kx.Fragment(questionLine(sheet.Width, sheet.Title, "Review your answers"), trail.Newline(1),
 		kx.Map(props.Questions, func(q api.Question, i int) kx.Node {
-			return kx.Box.Style(sheet.Row,
-				kx.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
-				kx.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
+			return term.Box.Style(sheet.Row,
+				term.Span.Style(sheet.Secondary, kx.Textf("%s: ", questionLabel(q))),
+				term.Span.Style(sheet.Answer, kx.Text(questionAnswerText(q, props.Answers[i]))),
 			)
 		}), trail.Newline(1), questionLine(sheet.Width, sheet.Answer, "❯ Submit answers"))
 })
@@ -606,5 +607,5 @@ func questionBindings(req api.QuestionRequest, f questionForm) []components.KeyB
 }
 
 func questionLine(width, face style.Style, text string) kx.Node {
-	return kx.Box.Style(width, kx.Span.Style(face, kx.Text(text)))
+	return term.Box.Style(width, term.Span.Style(face, kx.Text(text)))
 }

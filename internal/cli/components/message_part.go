@@ -3,8 +3,9 @@ package components
 import (
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	uicomponents "github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -106,18 +107,18 @@ var MessageSources = kx.FC("MessageSources", func(props MessageSourcesProps) kx.
 		WhiteSpace(style.WhiteSpacePreWrap).
 		OverflowWrap(style.OverflowWrapAnywhere)
 
-	return kx.Box.Style(common.Column.Display(style.DisplayFlex),
+	return term.Box.Style(common.Column.Display(style.DisplayFlex),
 		kx.If(strings.TrimSpace(props.Text) != "", func() kx.Node {
 			return uicomponents.Markdown.Props(uicomponents.MarkdownProps{Source: props.Text})
 		}),
-		kx.Span.Style(common.Muted, kx.Text("Sources")),
+		term.Span.Style(common.Muted, kx.Text("Sources")),
 		kx.Map(props.Citations, func(citation api.Annotation, i int) kx.Node {
 			label := citation.URL
 			if citation.Title != "" && citation.Title != citation.URL {
 				label = citation.Title + " · " + citation.URL
 			}
 
-			return kx.Span.Style(source, kx.Textf("[%d] %s", i+1, label))
+			return term.Span.Style(source, kx.Textf("[%d] %s", i+1, label))
 		}),
 	)
 })
@@ -135,8 +136,8 @@ func NewMessageThoughtStyles(s *theme.Scheme) *MessageThoughtStyles {
 		Row: style.S().
 			Display(style.DisplayFlex).
 			FlexDirection(style.FlexRow).
-			Width(style.Percent(100)).
-			MaxWidth(style.Percent(100)).
+			Width(style.Pct(100)).
+			MaxWidth(style.Pct(100)).
 			MinWidth(style.Cells(0)).
 			Overflow(style.OverflowHidden),
 		Label: common.Secondary.
@@ -176,9 +177,9 @@ var MessageThought = kx.FC("MessageThought", func(props MessageThoughtProps) kx.
 		prefix = "○ Thinking ("
 	}
 
-	return kx.Box.Style(sheet.Row,
-		kx.Span.Style(sheet.Label, kx.Text(prefix)),
-		kx.Span.Style(sheet.Details, kx.Text(line)),
-		kx.Span.Style(sheet.Label, kx.Text(")")),
+	return term.Box.Style(sheet.Row,
+		term.Span.Style(sheet.Label, kx.Text(prefix)),
+		term.Span.Style(sheet.Details, kx.Text(line)),
+		term.Span.Style(sheet.Label, kx.Text(")")),
 	)
 })

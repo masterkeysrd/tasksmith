@@ -3,8 +3,9 @@ package components
 import (
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/styles"
@@ -41,13 +42,13 @@ func NewQuestionToolStyles(s *theme.Scheme) *QuestionToolStyles {
 			Flex(1, 1).
 			MinWidth(style.Cells(0)),
 		Row: common.Row.
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)),
 		Prefix: style.S().
 			WhiteSpace(style.WhiteSpacePre).
 			Flex(0, 0),
 		Column: common.Column.
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)),
 	}
 }
@@ -98,15 +99,15 @@ var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps
 	}
 
 	row := func(prefix, text string, textStyle style.Style) kx.Node {
-		return kx.Box.Style(
+		return term.Box.Style(
 			sheet.Row,
-			kx.Span.Style(sheet.Prefix, kx.Text(prefix)),
-			kx.Span.Style(textStyle, kx.Text(text)),
+			term.Span.Style(sheet.Prefix, kx.Text(prefix)),
+			term.Span.Style(textStyle, kx.Text(text)),
 		)
 	}
-	headerRow := kx.Box.Style(
+	headerRow := term.Box.Style(
 		sheet.Row,
-		kx.Span.Style(sheet.Header, kx.Text(heading)),
+		term.Span.Style(sheet.Header, kx.Text(heading)),
 		ToolAutoApprovedBadge.Props(MessageToolProps{Tool: tool}),
 	)
 	children := []kx.Node{headerRow}
@@ -133,5 +134,5 @@ var QuestionToolWidget = kx.FC("QuestionToolWidget", func(props MessageToolProps
 		children = append(children, ToolSubline.Props(ToolSublineProps{Subline: err, Prefix: toolSublineLastPrefix}))
 	}
 
-	return kx.Box.Style(sheet.Column, children...)
+	return term.Box.Style(sheet.Column, children...)
 })

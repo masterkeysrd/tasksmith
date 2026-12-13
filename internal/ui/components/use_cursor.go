@@ -1,8 +1,8 @@
 package components
 
 import (
-	"github.com/masterkeysrd/kite/event"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
+	"github.com/masterkeysrd/kite/core/event"
+	kx "github.com/masterkeysrd/kite/kitex"
 )
 
 // Cursor holds the clamped index and movement helpers returned by [UseCursor].

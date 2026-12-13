@@ -1,6 +1,6 @@
 package icon
 
-import kx "github.com/masterkeysrd/kite/extras/kitex"
+import kx "github.com/masterkeysrd/kite/kitex"
 
 var (
 	// Check is a success icon (✔).

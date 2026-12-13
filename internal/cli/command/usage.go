@@ -7,9 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
 	"github.com/masterkeysrd/tasksmith/internal/cli/queries"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
@@ -200,13 +201,13 @@ var SummaryUsageTab = kx.FC("SummaryUsageTab", func(scope usageTab) kx.Node {
 var QuotaUsageTab = kx.FC("QuotaUsageTab", func(_ kx.NoProps) kx.Node {
 	st := controller.Use()
 	_ = state.UseQuota()
-	winSize := kx.UseViewportSize()
+	winSize := term.UseViewportSize()
 	showModels, setShowModels := kx.UseState(false)
 	offset, setOffset := kx.UseState(0)
 
 	viewWidth := wrapWidth
 	if winSize.Width > 0 {
-		viewWidth = max(48, winSize.Width-2)
+		viewWidth = max(48, int(winSize.Width)-2)
 	}
 	period := usageRanges[2]
 	usageQuery := queries.UseUsage(usageTabQuotas, usageGroupKeys[0].By, period.Key, period.since)
@@ -316,7 +317,7 @@ var ReportBody = kx.FC("ReportBody", func(p ReportBodyProps) kx.Node {
 	actions = append(actions, uicomponents.KeyAction{Keys: []string{"r"}, Label: "Refresh", OnPress: p.Refresh})
 	uicomponents.UseTabChrome(uicomponents.TabChrome{Actions: actions, Meta: p.Meta})
 
-	return kx.Box.Style(st.Body,
+	return term.Box.Style(st.Body,
 		kx.Map(p.Lines[pos:end], func(l usageLine, _ int) kx.Node { return renderUsageLine(st, l) }),
 		kx.If(maxOffset > 0, func() kx.Node {
 			return renderUsageLine(st, usageLine{
@@ -353,23 +354,23 @@ func queryErrorMessage(err error) string {
 
 func renderUsageLine(st ReportPanelStyles, l usageLine) kx.Node {
 	span := func(text string, face style.Style) kx.Node {
-		return kx.Span.Style(face.WhiteSpace(style.WhiteSpacePre), kx.Text(text))
+		return term.Span.Style(face.WhiteSpace(style.WhiteSpacePre), kx.Text(text))
 	}
 
 	if len(l.Spans) > 0 {
-		return kx.Box(kx.BoxProps{}, kx.Map(l.Spans, func(sp usageSpan, _ int) kx.Node {
+		return term.Box(term.BoxProps{}, kx.Map(l.Spans, func(sp usageSpan, _ int) kx.Node {
 			return span(sp.Text, st.Lines[sp.Style].Bold(sp.Bold || sp.Style == lineHeading))
 		}))
 	}
 
 	text := cmp.Or(l.Text, " ")
 	if l.LabelLen > 0 && l.LabelLen <= len(text) {
-		return kx.Box(
-			kx.BoxProps{},
+		return term.Box(
+			term.BoxProps{},
 			span(text[:l.LabelLen], st.Label),
 			span(text[l.LabelLen:], st.Lines[l.Style]),
 		)
 	}
 
-	return kx.Box(kx.BoxProps{}, span(text, st.Lines[l.Style]))
+	return term.Box(term.BoxProps{}, span(text, st.Lines[l.Style]))
 }

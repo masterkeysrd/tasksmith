@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/state"
 	"github.com/masterkeysrd/tasksmith/internal/ui/components"
@@ -39,8 +40,8 @@ func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
 		TextOverflow(style.TextOverflowEllipsis)
 	row := common.Row.
 		Display(style.DisplayFlex).
-		Width(style.Percent(100)).
-		MaxWidth(style.Percent(100)).
+		Width(style.Pct(100)).
+		MaxWidth(style.Pct(100)).
 		MinWidth(style.Cells(0))
 
 	verb := fixed.
@@ -78,7 +79,7 @@ func NewMessageToolStyles(s *theme.Scheme) *MessageToolStyles {
 		ClippedRow: row.Overflow(style.OverflowHidden),
 		Column: common.Column.
 			Display(style.DisplayFlex).
-			Width(style.Percent(100)).
+			Width(style.Pct(100)).
 			MinWidth(style.Cells(0)),
 	}
 }
@@ -94,7 +95,7 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 ) kx.Node {
 	sheet := styles.Use(NewMessageToolStyles)
 	headerNodes = append(headerNodes, ToolAutoApprovedBadge.Props(MessageToolProps{Tool: props.Tool}))
-	headerRow := kx.Box.Style(sheet.ClippedRow, headerNodes...)
+	headerRow := term.Box.Style(sheet.ClippedRow, headerNodes...)
 
 	var activeSubs []*ToolSublineData
 
@@ -123,7 +124,7 @@ var ToolWidgetFrame = kx.FCC("ToolWidgetFrame", func(
 		rows = append(rows, ToolSubline.Props(ToolSublineProps{Subline: sub, Prefix: prefix}))
 	}
 
-	return kx.Box.Style(sheet.Column, rows...)
+	return term.Box.Style(sheet.Column, rows...)
 })
 
 const (
@@ -156,11 +157,11 @@ var ToolSubline = kx.FC("ToolSubline", func(props ToolSublineProps) kx.Node {
 		rowStyle = sheet.Row
 	}
 	children := make([]kx.Node, 0, len(sub.Nodes)+1)
-	children = append(children, kx.Span.Style(
+	children = append(children, term.Span.Style(
 		prefixStyle, kx.Text(props.Prefix)))
 	children = append(children, sub.Nodes...)
 
-	return kx.Box.Style(rowStyle, children...)
+	return term.Box.Style(rowStyle, children...)
 })
 
 type ToolSuffixProps struct {
@@ -174,7 +175,7 @@ var ToolSuffix = kx.FC("ToolSuffix", func(props ToolSuffixProps) kx.Node {
 		return nil
 	}
 
-	return kx.Span.Style(sheet.Secondary, kx.Text(props.Text))
+	return term.Span.Style(sheet.Secondary, kx.Text(props.Text))
 })
 
 type ToolDiffStatsProps struct {
@@ -197,23 +198,23 @@ var ToolDiffStats = kx.FC("ToolDiffStats", func(props ToolDiffStatsProps) kx.Nod
 	showDel := props.Deletions > 0 || (props.Additions > 0 && props.Replacements > 0)
 
 	return kx.Fragment(
-		kx.Span.Style(sheet.Secondary, kx.Text(" (")),
+		term.Span.Style(sheet.Secondary, kx.Text(" (")),
 		kx.If(showAdd, func() kx.Node {
-			return kx.Span.Style(sheet.Added, kx.Textf("+%d", props.Additions))
+			return term.Span.Style(sheet.Added, kx.Textf("+%d", props.Additions))
 		}),
 		kx.If(showAdd && showDel, func() kx.Node {
-			return kx.Span.Style(sheet.Secondary, kx.Text(" "))
+			return term.Span.Style(sheet.Secondary, kx.Text(" "))
 		}),
 		kx.If(showDel, func() kx.Node {
-			return kx.Span.Style(sheet.Removed, kx.Textf("-%d", props.Deletions))
+			return term.Span.Style(sheet.Removed, kx.Textf("-%d", props.Deletions))
 		}),
 		kx.If(hasLines && hasRepl, func() kx.Node {
-			return kx.Span.Style(sheet.Secondary, kx.Text(", "))
+			return term.Span.Style(sheet.Secondary, kx.Text(", "))
 		}),
 		kx.If(hasRepl, func() kx.Node {
-			return kx.Span.Style(sheet.Secondary, kx.Textf("%d replacements", props.Replacements))
+			return term.Span.Style(sheet.Secondary, kx.Textf("%d replacements", props.Replacements))
 		}),
-		kx.Span.Style(sheet.Secondary, kx.Text(")")),
+		term.Span.Style(sheet.Secondary, kx.Text(")")),
 	)
 })
 
@@ -224,7 +225,7 @@ var ToolAutoApprovedBadge = kx.FC("ToolAutoApprovedBadge", func(props MessageToo
 		return nil
 	}
 
-	return kx.Span.Style(sheet.Info, kx.Text(" [Auto-approved]"))
+	return term.Span.Style(sheet.Info, kx.Text(" [Auto-approved]"))
 })
 
 var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Node {
@@ -299,7 +300,7 @@ var ViewToolWidget = kx.FC("ViewToolWidget", func(props MessageToolProps) kx.Nod
 		warnSubline = &ToolSublineData{
 			PrefixColor: scheme.Color.Text.Warning,
 			Nodes: []kx.Node{
-				kx.Span.Style(sheet.WarningDetail, kx.Text(output.Content)),
+				term.Span.Style(sheet.WarningDetail, kx.Text(output.Content)),
 			},
 		}
 	}
@@ -392,12 +393,12 @@ var GlobToolWidget = kx.FC("GlobToolWidget", func(props MessageToolProps) kx.Nod
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if input.Pattern != "" {
-		patternSpan := kx.Span.Style(sheet.Primary, kx.Text(input.Pattern))
+		patternSpan := term.Span.Style(sheet.Primary, kx.Text(input.Pattern))
 		headerNodes = append(headerNodes, patternSpan)
 	}
 
 	if input.Path != "" && input.Path != "." {
-		inSpan := kx.Span.Style(sheet.Secondary, kx.Text(" in "))
+		inSpan := term.Span.Style(sheet.Secondary, kx.Text(" in "))
 		headerNodes = append(headerNodes, inSpan)
 		headerNodes = append(headerNodes, toolPathNodes(sheet, input.Path, true)...)
 	}
@@ -448,17 +449,17 @@ var GrepToolWidget = kx.FC("GrepToolWidget", func(props MessageToolProps) kx.Nod
 
 	if input.Pattern != "" {
 		quotedPattern := fmt.Sprintf("%q", input.Pattern)
-		patternSpan := kx.Span.Style(sheet.Primary, kx.Text(quotedPattern))
+		patternSpan := term.Span.Style(sheet.Primary, kx.Text(quotedPattern))
 		headerNodes = append(headerNodes, patternSpan)
 	}
 
 	if input.Include != "" {
-		includeSpan := kx.Span.Style(sheet.Secondary, kx.Text(" ("+input.Include+")"))
+		includeSpan := term.Span.Style(sheet.Secondary, kx.Text(" ("+input.Include+")"))
 		headerNodes = append(headerNodes, includeSpan)
 	}
 
 	if input.Path != "" && input.Path != "." {
-		inSpan := kx.Span.Style(sheet.Secondary, kx.Text(" in "))
+		inSpan := term.Span.Style(sheet.Secondary, kx.Text(" in "))
 		headerNodes = append(headerNodes, inSpan)
 		headerNodes = append(headerNodes, toolPathNodes(sheet, input.Path, true)...)
 	}
@@ -517,7 +518,7 @@ var ToolDefaultWidget = kx.FC("ToolDefaultWidget", func(props MessageToolProps) 
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasArg)
 
 	if hasArg {
-		argSpan := kx.Span.Style(sheet.Secondary, kx.Text("("+arg+")"))
+		argSpan := term.Span.Style(sheet.Secondary, kx.Text("("+arg+")"))
 		headerNodes = append(headerNodes, argSpan)
 	}
 
@@ -682,7 +683,7 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		descSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(desc))
+		descSpan := term.Span.Style(sheet.TargetDetail, kx.Text(desc))
 		headerNodes = append(headerNodes, descSpan)
 	}
 
@@ -700,16 +701,16 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 			errStyle := sheet.Error
 
 			headerNodes = append(headerNodes,
-				kx.Span.Style(secStyle, kx.Text(" (")),
-				kx.Span.Style(errStyle, kx.Textf("exit %d", output.ExitCode)),
+				term.Span.Style(secStyle, kx.Text(" (")),
+				term.Span.Style(errStyle, kx.Textf("exit %d", output.ExitCode)),
 			)
 			if durStr != "" {
 				headerNodes = append(headerNodes,
-					kx.Span.Style(secStyle, kx.Text(", "+durStr)),
+					term.Span.Style(secStyle, kx.Text(", "+durStr)),
 				)
 			}
 			headerNodes = append(headerNodes,
-				kx.Span.Style(secStyle, kx.Text(")")),
+				term.Span.Style(secStyle, kx.Text(")")),
 			)
 		} else if durStr != "" {
 			headerNodes = append(headerNodes, ToolSuffix.Props(ToolSuffixProps{Text: " (" + durStr + ")"}))
@@ -723,13 +724,13 @@ var BashToolWidget = kx.FC("BashToolWidget", func(props MessageToolProps) kx.Nod
 
 	if cmd != "" {
 		line2Nodes := []kx.Node{
-			kx.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal, kx.Text(" ")),
-			kx.Span.Style(
+			term.Span.Style(sheet.Secondary, icon.FontAwesomeTerminal, kx.Text(" ")),
+			term.Span.Style(
 				sheet.Command,
 				components.HighlightShellSpans(cmd, scheme, scheme.Color.Text.Secondary)...),
 		}
 		if input.Dir != "" && input.Dir != "." {
-			line2Nodes = append(line2Nodes, kx.Span.Style(sheet.Secondary, kx.Text(" (in "+input.Dir+")")))
+			line2Nodes = append(line2Nodes, term.Span.Style(sheet.Secondary, kx.Text(" (in "+input.Dir+")")))
 		}
 		cmdSubline = &ToolSublineData{
 
@@ -772,9 +773,9 @@ var WebFetchToolWidget = kx.FC("WebFetchToolWidget", func(props MessageToolProps
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := kx.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
+		iconBox := term.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
 
-		urlSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(rawURL))
+		urlSpan := term.Span.Style(sheet.TargetDetail, kx.Text(rawURL))
 
 		headerNodes = append(headerNodes, iconBox, urlSpan)
 	}
@@ -826,9 +827,9 @@ var WebSearchToolWidget = kx.FC("WebSearchToolWidget", func(props MessageToolPro
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		iconBox := kx.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
+		iconBox := term.Span.Style(sheet.Fixed, icon.Globe, kx.Text(" "))
 
-		querySpan := kx.Span.Style(sheet.TargetDetail, kx.Text(query))
+		querySpan := term.Span.Style(sheet.TargetDetail, kx.Text(query))
 
 		headerNodes = append(headerNodes, iconBox, querySpan)
 	}
@@ -962,7 +963,7 @@ var TasksToolWidget = kx.FC("TasksToolWidget", func(props MessageToolProps) kx.N
 	headerNodes := toolHeaderNodes(sheet, status, verb, hasTarget)
 
 	if hasTarget {
-		targetSpan := kx.Span.Style(sheet.Primary, kx.Text(target))
+		targetSpan := term.Span.Style(sheet.Primary, kx.Text(target))
 		headerNodes = append(headerNodes, targetSpan)
 	}
 
@@ -1051,9 +1052,9 @@ func toolHeaderNodes(
 		verbText += " "
 	}
 
-	dotNode := kx.Span.Style(dotStyle, kx.Text(dotChar+" "))
+	dotNode := term.Span.Style(dotStyle, kx.Text(dotChar+" "))
 
-	verbNode := kx.Span.Style(sheet.Verb, kx.Text(verbText))
+	verbNode := term.Span.Style(sheet.Verb, kx.Text(verbText))
 
 	return []kx.Node{dotNode, verbNode}
 }
@@ -1066,7 +1067,7 @@ func toolTargetHeader(
 ) []kx.Node {
 	nodes := toolHeaderNodes(sheet, status, verb, target != "")
 	if target != "" {
-		nodes = append(nodes, kx.Span.Style(face, kx.Text(target)))
+		nodes = append(nodes, term.Span.Style(face, kx.Text(target)))
 	}
 
 	return nodes
@@ -1109,7 +1110,7 @@ func toolErrorSubline(tool state.ToolPart, sheet *MessageToolStyles) *ToolSublin
 
 	return &ToolSublineData{
 		Nodes: []kx.Node{
-			kx.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+firstLine)),
+			term.Span.Style(sheet.ErrorDetail, kx.Text("✗ "+firstLine)),
 		},
 	}
 }
@@ -1122,7 +1123,7 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 	clean := filepath.Clean(trimmed)
 	displayPath := format.ShortenHomePath(clean)
 
-	iconBox := kx.Span.Style(
+	iconBox := term.Span.Style(
 		sheet.Fixed,
 		icon.FileIcon.Props(icon.FileIconProps{Path: clean, IsDir: isDir}),
 		kx.Text(" "))
@@ -1131,13 +1132,13 @@ func toolPathNodes(sheet *MessageToolStyles, rawPath string, isDir bool) []kx.No
 
 	dir := filepath.Dir(displayPath)
 	if dir != "." && dir != "/" {
-		dirSpan := kx.Span.Style(sheet.TargetDetail, kx.Text(dir))
+		dirSpan := term.Span.Style(sheet.TargetDetail, kx.Text(dir))
 
-		baseSpan := kx.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(displayPath)))
+		baseSpan := term.Span.Style(sheet.Primary, kx.Text("/"+filepath.Base(displayPath)))
 
 		nodes = append(nodes, dirSpan, baseSpan)
 	} else {
-		fileSpan := kx.Span.Style(sheet.Primary, kx.Text(displayPath))
+		fileSpan := term.Span.Style(sheet.Primary, kx.Text(displayPath))
 
 		nodes = append(nodes, fileSpan)
 	}

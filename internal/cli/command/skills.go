@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/masterkeysrd/kite/extras/flight"
-	"github.com/masterkeysrd/kite/extras/kites"
-	kx "github.com/masterkeysrd/kite/extras/kitex"
-	"github.com/masterkeysrd/kite/style"
+	"github.com/masterkeysrd/kite/flight"
+	"github.com/masterkeysrd/kite/kites"
+	kx "github.com/masterkeysrd/kite/kitex"
+	"github.com/masterkeysrd/kite/term"
+	"github.com/masterkeysrd/kite/term/style"
 	"github.com/masterkeysrd/tasksmith/api"
 	"github.com/masterkeysrd/tasksmith/internal/cli/components"
 	"github.com/masterkeysrd/tasksmith/internal/cli/controller"
@@ -136,7 +137,7 @@ var ResourceList = kx.FC("ResourceList", func(p ResourceListProps) kx.Node {
 	if len(p.Options) == 0 {
 		return uicomponents.Panel.Props(uicomponents.PanelProps{
 			Title: title, Notice: notice, Error: p.Reload.failure, Bindings: bindings,
-		}, kx.Span.Style(sheet.Secondary, kx.Text("  No "+kind+" configured in workspace.")))
+		}, term.Span.Style(sheet.Secondary, kx.Text("  No "+kind+" configured in workspace.")))
 	}
 
 	if message := cmp.Or(p.Reload.failure, notice); message != "" {
@@ -207,17 +208,17 @@ var ResourceInspector = kx.FC("ResourceInspector", func(p ResourceInspectorProps
 	return uicomponents.ScrollViewer.Props(uicomponents.ScrollViewerProps{
 		OuterStyle: &st.Panel,
 		Header: []kx.Node{
-			kx.Span.Style(st.Title, kx.Text(p.Title+"  ")),
+			term.Span.Style(st.Title, kx.Text(p.Title+"  ")),
 			uicomponents.Badge.Props(uicomponents.BadgeProps{
 				Label: "[" + p.Scope + "]",
 				Tone:  uicomponents.ToneAccent,
 			}),
-			kx.Span.Style(st.Secondary, kx.Text("  (est. "+p.Tokens+" tok)")),
+			term.Span.Style(st.Secondary, kx.Text("  (est. "+p.Tokens+" tok)")),
 		},
 		HeaderMarginBottom: 1,
 		Meta: []kx.Node{
 			kx.If(p.Description != "", func() kx.Node {
-				return kx.Span.Style(st.Secondary, kx.Text(p.Description))
+				return term.Span.Style(st.Secondary, kx.Text(p.Description))
 			}),
 			uicomponents.KVList.Props(uicomponents.KVListProps{Items: p.Metadata}),
 		},
@@ -236,7 +237,7 @@ var ResourceInspector = kx.FC("ResourceInspector", func(p ResourceInspectorProps
 
 var ResourceDescription = kx.FC("ResourceDescription", func(text string) kx.Node {
 	common := styles.UseCommon()
-	return kx.Span.Style(common.Muted, kx.Text(text))
+	return term.Span.Style(common.Muted, kx.Text(text))
 })
 
 var MissingResource = kx.FC("MissingResource", func(kind string) kx.Node {
