@@ -136,6 +136,8 @@ its lock before reporting success. If it times out, follow the recovery guidance
 
 To profile a foreground daemon, start it with `tasksmith daemon serve --pprof`.
 Profiling is off by default and uses the existing Unix socket, not a TCP port.
+To profile the terminal UI itself, start it with `tasksmith --pprof`; a startup notice
+shows its private profiling socket and a command that captures a heap profile.
 
 ## Try common workflows
 

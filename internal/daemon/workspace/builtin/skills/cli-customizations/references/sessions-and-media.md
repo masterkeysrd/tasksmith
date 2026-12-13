@@ -5,6 +5,8 @@
 - `tasksmith -c` / `--continue` (supported on the REPL, `tasksmith exec`, and `tasksmith -p`) resumes the workspace's most recently updated top-level session without needing its session ID.
 - On REPL resume, a restricted workspace shows an inline trust choice, not the full setup wizard. Staying restricted leaves a read-only badge; use `/setup` to reconsider trust.
 - `--session <id>` takes precedence over `-c`.
+- To bound client memory, once a REPL transcript holds more than 1,250 items only the latest 1,000 are kept for reprinting; resume and resize redraws show one notice for older items. The full history stays in the daemon session journal.
+- `tasksmith --pprof` serves Go profiles for the terminal UI process on a private `client-<pid>.pprof.sock` beside the daemon socket; the startup notice prints the path and a `curl --unix-socket … /debug/pprof/heap` command. Suggest it when diagnosing high client memory.
 - When the workspace has no prior sessions, `-c` quietly starts a fresh session rather than failing — never promise that `-c` errors on an empty workspace.
 
 ## Session forking (`/fork`, `--fork`, & `/sessions`)

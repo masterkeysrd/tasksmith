@@ -59,6 +59,7 @@ The following flags are accepted by `tasksmith` and `tasksmith repl` (also share
 | `--model <id>` | | Provider default | Upstream model identifier (e.g., `openai/gpt-5.5` or `ollama/qwen3.8`). |
 | `--title <title>` | | *(none)* | Optional human-readable title assigned to a newly created session. |
 | `--sandbox <mode>` | | `native` when available | Sandbox isolation backend for sessions this client creates: `native` (OS kernel sandboxes) or `local` (in-process confinement). The mode is resolved per session at creation — one daemon can serve native and local sessions side by side — and cannot be changed afterwards (resuming an existing session with a differing request surfaces a warning instead). `native` requests degrade to `local` with a warning when a host probe shows kernel sandboxing is unusable (`sandbox-exec`/`bwrap` missing, restricted containers, nested sandboxes). |
+| `--pprof` | | `false` | Serve Go `net/http/pprof` endpoints for this terminal UI process on a private (`0600`) Unix socket beside the daemon socket, named `client-<pid>.pprof.sock`. A startup notice shows the path and a `curl --unix-socket` command to capture a heap profile. No TCP port is opened, and the socket is removed on exit. |
 
 ## Headless Execution Flags (`exec` / `--print`)
 

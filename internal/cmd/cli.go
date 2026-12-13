@@ -25,6 +25,7 @@ type replOptions struct {
 	model        string
 	title        string
 	sandboxMode  string
+	pprof        bool
 	backend      backend.Backend
 }
 
@@ -59,6 +60,10 @@ func bindREPLFlags(cmd *cobra.Command, opts *replOptions) {
 		&opts.sandboxMode, "sandbox", "",
 		"Sandbox isolation backend for new sessions: \"native\" (OS kernel sandboxes) "+
 			"or \"local\" (in-process confinement)",
+	)
+	cmd.Flags().BoolVar(
+		&opts.pprof, "pprof", false,
+		"Serve Go profiling endpoints for this terminal UI on a private Unix socket",
 	)
 }
 
@@ -103,6 +108,16 @@ func runREPL(cmd *cobra.Command, rootOpts *rootOptions, opts *replOptions) error
 		return fmt.Errorf("connect to daemon: %w", err)
 	}
 	defer c.CloseIdleConnections()
+
+	if opts.pprof {
+		profilePath, stopProfiler, err := startClientProfiler(sockPath)
+		if err != nil {
+			return fmt.Errorf("start client profiler: %w", err)
+		}
+		defer stopProfiler()
+
+		notices = append(notices, clientProfilerNotice(profilePath))
+	}
 
 	sessionID := strings.TrimSpace(opts.sessionID)
 	if opts.continueLast && sessionID == "" {

@@ -13,6 +13,7 @@ those files before quoting any flag, frame field, or exit code.
   daemon HTTP + SSE API.
 - Daemon profiling: `tasksmith daemon serve --pprof` exposes Go profiles, including
   `/debug/pprof/goroutineleak`, only on the daemon Unix socket. Profiling is off by default.
+  The interactive terminal UI has its own `tasksmith --pprof` (see `sessions-and-media.md`).
 
 ## Flags
 
