@@ -26,6 +26,9 @@ tasksmith --session 018f3a52-9b24-7800-842a-594247e62a1c
 ```
 
 Use your own ID. The flag is `--session` (no `-s` shorthand); it takes precedence over `-c`.
+To bound memory, once a transcript holds more than 1,250 items the terminal UI keeps only the
+latest 1,000 for reprinting. Resuming or redrawing after a resize then shows a single notice in
+place of older items. The full history stays in the session journal.
 Inside the terminal UI, `/sessions` lets you find a conversation without knowing the ID:
 
 | Key | Action |
